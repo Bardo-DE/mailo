@@ -19,10 +19,10 @@ authors = ["Po Hsuan Lai <pohsuanlai0208@gmail.com>"]
 mail-client.workspace = true
 mail-domain.workspace = true
 mail-logic.workspace = true
-base-words = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
-settings-types = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
-settings-store = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
-settings-store-fs = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
+base-words = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
+settings-types = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
+settings-store = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
+settings-store-fs = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
 serde.workspace = true
 mail-reader.workspace = true
 # The accounts service's account service, hosted in this process for the Add account window

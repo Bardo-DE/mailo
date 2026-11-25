@@ -366,8 +366,9 @@ fn a_whole_browser_add_opens_the_page_copies_the_link_and_adds_when_signed_in() 
         [AUTHORIZE],
         "the browser was opened with the page"
     );
+    // `html()` serialises the document, where a text node's `&` is written `&amp;`.
     assert!(
-        w.harness.html().contains(AUTHORIZE),
+        w.harness.html().contains(&AUTHORIZE.replace('&', "&amp;")),
         "the page is shown to copy"
     );
     click_text(&mut w, ".ds-acc-actions > :nth-child(1)");

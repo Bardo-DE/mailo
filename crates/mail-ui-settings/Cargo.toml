@@ -47,13 +47,13 @@ uuid = { workspace = true }
 # The renderer is the UI kit's `ui-blitz` (Blitz, drawn with wgpu); dioxus itself brings none.
 dioxus = { version = "0.8.0-alpha.3" }
 # keymap, the keymap core the UI kit resolves keys with. The rev the UI kit pins, so one keymap is built.
-keymap = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
+keymap = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
 # the UI kit, the shared design system, pinned as the desktop manifest pins it.
-ui-components = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
-ui-settings = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1", features = ["dioxus"] }
-settings-types = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
-ui-host-hooks = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
-ui-blitz = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1", features = ["pdf", "print", "spell"] }
+ui-components = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
+ui-settings = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2", features = ["dioxus"] }
+settings-types = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
+ui-host-hooks = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
+ui-blitz = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2", features = ["pdf", "print", "spell"] }
 base64 = { version = "0.22" }
 toml = { version = "1" }
 

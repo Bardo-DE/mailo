@@ -77,7 +77,7 @@ fn a_colour_and_a_theme_picked_are_written() {
     // System, Light, Dark.
     click(
         &mut dom,
-        seen.after("aria-label", copy::fields::APPEARANCE, "aria-pressed")[2],
+        seen.after("aria-label", copy::fields::APPEARANCE, "aria-checked")[2],
     );
     assert_eq!(
         on_disk(&built).current().look.theme,

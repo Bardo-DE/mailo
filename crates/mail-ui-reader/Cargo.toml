@@ -63,19 +63,19 @@ dioxus = { version = "0.8.0-alpha.3" }
 # keymap, the keymap core the UI kit resolves keys with (actions, chords with a `Primary` modifier, the
 # display). the UI kit re-exports only `StandardAction`; mailo names `Action`, `AppAction`, `Context` and
 # `Chord` as well. The rev the UI kit pins (`docs/workspace-deps.toml`), so one keymap is built.
-keymap = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
-ui-components = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
+keymap = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
+ui-components = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
 # anyview, the viewer's light tier, at the rev of its main that names the UI kit rev above (the same
 # spelling as the UI kit, so one the UI kit is built). `anyview-core` is the vocabulary (`Input`, `ReadAt`:
 # how the store's bytes go in); `anyview-peek` the peek worker and, with `pane`, the card that draws
 # what was peeked. Headless otherwise: no media player, no D-Bus.
-anyview-core = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1", optional = true }
-anyview-peek = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1", default-features = false, features = ["pane"], optional = true }
+anyview-core = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2", optional = true }
+anyview-peek = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2", default-features = false, features = ["pane"], optional = true }
 # The window: the UI kit's Blitz host (the window, its fonts, focus, clipboard, PDF output), and
 # `print`: the system's print dialog for a PDF (the desktop portal on Linux, else the PDF opened
 # in the viewer); `spell`: the composer's spelling, against the system's Hunspell dictionaries
 # (none is bundled); `pdf` also rasterises a PDF attachment's first page (`PdfFileThumb`).
-ui-blitz = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1", features = ["pdf", "print", "spell"] }
+ui-blitz = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2", features = ["pdf", "print", "spell"] }
 blitz-dom = { workspace = true }
 dioxus-native-dom = { workspace = true }
 base64 = { version = "0.22" }

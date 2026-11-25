@@ -88,7 +88,7 @@ mod searching_in_the_window {
     async fn typing(store: Arc<SqliteStore>, typed: &str, landed: impl Fn(&str) -> bool) -> String {
         dispatching();
         let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
-        dom.rebuild_in_place();
+        crate::ui::fixtures::rebuild_into(&mut dom);
         // Let the mount-time effects run: the label index is one of them, and the whole
         // question is whether it is there by the time someone types.
         tokio::time::timeout(std::time::Duration::from_millis(500), dom.wait_for_work())

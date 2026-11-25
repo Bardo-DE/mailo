@@ -369,7 +369,7 @@ async fn a_rule_can_match_any_of_its_conditions_and_notify() {
     // Any: the second segment of the Match control.
     click(
         &mut dom,
-        joined.after("aria-label", copy::fields::MATCHES, "aria-pressed")[1],
+        joined.after("aria-label", copy::fields::MATCHES, "aria-checked")[1],
     );
     let opened = click(&mut dom, seen.one("aria-label", copy::aria::ADD_ACTION));
     let opened = landed(&mut dom, opened).await;
@@ -721,7 +721,7 @@ async fn every_state(store: &Arc<SqliteStore>) -> String {
     };
 
     let mut phases = VirtualDom::new(Phases);
-    phases.rebuild_in_place();
+    crate::ui::fixtures::rebuild_into(&mut phases);
     dioxus_ssr::render(&list)
         + &dioxus_ssr::render(&rule)
         + &dioxus_ssr::render(&rows)

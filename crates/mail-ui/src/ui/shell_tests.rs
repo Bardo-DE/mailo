@@ -11,7 +11,7 @@ fn page_of(store: Arc<SqliteStore>, dirs: Option<mail_ui_kit::appearance::Window
     if let Some(dirs) = dirs {
         dom = dom.with_root_context(dirs);
     }
-    dom.rebuild_in_place();
+    crate::ui::fixtures::rebuild_into(&mut dom);
     dioxus_ssr::render(&dom)
 }
 
@@ -85,10 +85,9 @@ async fn three_accounts_show_an_all_tile_and_the_microsoft_tile_filters() {
         "no +:\n{page}"
     );
 
-    let tile = seen.one_in(
-        "aria-label",
-        mail_ui_model::copy::aria::ACCOUNTS_IN_SPACE,
-        "p.lai@corp.example",
+    let tile = seen.one_with(
+        ("aria-label", "p.lai@corp.example"),
+        ("data-face", "account"),
     );
     let _ = super::fixtures::click(&mut dom, tile);
     // The list's query answers off the render, so one render after the click can still show the

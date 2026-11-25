@@ -51,7 +51,7 @@ fn no_host_runs_nothing_and_a_recorder_keeps_each_ask() {
         if *recording {
             dom = dom.with_root_context(recorder.host());
         }
-        dom.rebuild_in_place();
+        crate::ui::fixtures::rebuild_into(&mut dom);
         dom.in_scope(ScopeId::ROOT, ask_everything);
         assert!(scripts.all().is_empty(), "{name}: {:?}", scripts.all());
         if *recording {

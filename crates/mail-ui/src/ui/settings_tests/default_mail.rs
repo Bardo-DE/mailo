@@ -235,7 +235,7 @@ fn a_declined_request_leaves_the_row_offering_it() {
 #[test]
 fn without_a_handler_there_is_no_row() {
     let mut dom = VirtualDom::new(Row);
-    dom.rebuild_in_place();
+    crate::ui::fixtures::rebuild_into(&mut dom);
     let page = dioxus_ssr::render(&dom);
     assert!(!page.contains(copy::fields::DEFAULT_MAIL_APP), "{page}");
 }

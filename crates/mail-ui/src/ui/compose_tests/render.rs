@@ -84,7 +84,7 @@ pub(super) fn window_with(
     let mut dom = VirtualDom::new(App)
         .with_root_context(crate::ui::fixtures::client(&built.store))
         .with_root_context(built.dirs.clone());
-    dom.rebuild_in_place();
+    crate::ui::fixtures::rebuild_into(&mut dom);
     key(&mut dom, "c");
     let desk = dom.in_scope(dioxus_core::ScopeId::APP, consume_context::<Desk>);
     let mut page = dom.in_runtime(|| {
@@ -180,9 +180,9 @@ async fn the_composed_message_draws_every_kind_of_node_on_the_surface() {
     for needle in [
         r#"<h2 data-edit-node="0">"#,
         r#"<ul><li data-edit-node="2">"#,
-        r#"<ul class="todo"><li data-edit-node="4" class="done">"#,
+        r#"<ul class="todo"><li class="done" data-edit-node="4">"#,
         r#"<blockquote data-edit-node="6">"#,
-        r#"class="obj o-img" data-edit-node="8" data-edit-kind="atom""#,
+        r#"class="obj o-img" data-edit-kind="atom" data-edit-node="8""#,
         // The surface is `.c-body` itself: the UI kit's class, then mailo's, and no wrapper inside.
         r#"class="ds-edit c-body""#,
         r#"class="c-float" data-anchor="below""#,

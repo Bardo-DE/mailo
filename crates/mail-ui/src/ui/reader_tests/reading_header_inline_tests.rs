@@ -60,7 +60,7 @@ fn drawn(message: Message, detail: Detail) -> String {
         }
     }
     let mut dom = dioxus_core::VirtualDom::new_with_props(Head, HeadProps { message, detail });
-    dom.rebuild_in_place();
+    crate::ui::fixtures::rebuild_into(&mut dom);
     dioxus_ssr::render(&dom)
 }
 

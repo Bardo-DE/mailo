@@ -332,7 +332,7 @@ fn a_delete_that_takes_mail_is_asked_first_and_offers_no_undo() {
 
 fn frame(store: Arc<SqliteStore>) -> String {
     let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
-    dom.rebuild_in_place();
+    crate::ui::fixtures::rebuild_into(&mut dom);
     dioxus_ssr::render(&dom)
 }
 
@@ -413,7 +413,7 @@ async fn the_menu_and_the_field_are_the_shared_ones_and_styled() {
     let naming = dioxus_ssr::render(&dom);
     // The shared field: the UI kit's `TextField`, without its bezel.
     assert!(
-        naming.contains("class=\"ds-input\" data-variant=\"plain\""),
+        naming.contains("class=\"ds-input\" autocomplete=\"off\" data-variant=\"plain\""),
         "{naming}"
     );
     assert!(
@@ -460,7 +460,7 @@ async fn a_rename_is_written_in_the_name_s_place_and_enter_makes_it() {
     let page = dioxus_ssr::render(&dom);
     let slot = editing_markup(&page).unwrap_or_else(|| panic!("no editing slot:\n{page}"));
     assert!(
-        slot.contains("class=\"ds-input\" data-variant=\"plain\"")
+        slot.contains("class=\"ds-input\" autocomplete=\"off\" data-variant=\"plain\"")
             && slot.contains("value=\"Projects\""),
         "{slot}"
     );

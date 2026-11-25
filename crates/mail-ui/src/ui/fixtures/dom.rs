@@ -340,18 +340,35 @@ const LISTENER: &str = "(listener)";
 /// elements the render gave an id, and found with [`Seen::fixed`].
 #[derive(Default)]
 pub(in crate::ui) struct Seen {
-    attrs: Vec<(String, String, dioxus_core::ElementId)>,
-    statics: Vec<(String, String, dioxus_core::ElementId)>,
+    attrs: Vec<Attr>,
+    statics: Vec<Attr>,
     /// Every node the render wrote, by index; the stack and the id table point into it.
     nodes: Vec<Node>,
     stack: Vec<usize>,
     by_id: std::collections::HashMap<dioxus_core::ElementId, usize>,
+    /// The ids this render made over or took out of the tree: what an earlier render wrote on
+    /// them is not on the page any more (see [`Seen::merge`]).
+    renewed: std::collections::HashSet<dioxus_core::ElementId>,
+}
+
+/// One attribute of the live tree: what it is set to, on which element and which node.
+///
+/// Element ids are reused as elements are removed and made again, so the node is what says
+/// whether the attribute still belongs to the tree.
+#[derive(Clone)]
+struct Attr {
+    name: String,
+    value: String,
+    id: dioxus_core::ElementId,
+    node: usize,
 }
 
 /// One node of the tree the renderer's mutations build.
 #[derive(Default, Clone)]
 struct Node {
     id: Option<dioxus_core::ElementId>,
+    /// Whether the node listens for `keydown`.
+    keydown: bool,
     fixed: Vec<(String, String)>,
     children: Vec<usize>,
     parent: Option<usize>,
@@ -361,9 +378,9 @@ impl Seen {
     /// Every element the render gave an id whose template writes `name="value"`, in paint order.
     pub(in crate::ui) fn fixed(&self, name: &str, value: &str) -> Vec<dioxus_core::ElementId> {
         let mut ids = Vec::new();
-        for (got_name, got_value, id) in &self.statics {
-            if got_name == name && got_value == value && !ids.contains(id) {
-                ids.push(*id);
+        for got in &self.statics {
+            if got.name == name && got.value == value && !ids.contains(&got.id) {
+                ids.push(got.id);
             }
         }
         ids
@@ -371,9 +388,9 @@ impl Seen {
 
     fn ids(&self, name: &str, value: &str) -> Vec<dioxus_core::ElementId> {
         let mut ids = Vec::new();
-        for (got_name, got_value, id) in &self.attrs {
-            if got_name == name && got_value == value && !ids.contains(id) {
-                ids.push(*id);
+        for got in &self.attrs {
+            if got.name == name && got.value == value && !ids.contains(&got.id) {
+                ids.push(got.id);
             }
         }
         ids
@@ -393,8 +410,12 @@ impl Seen {
     /// This render's attributes and then `later`'s: what several renders set between them, for
     /// a list that lands a frame or two after the click that asked for it.
     pub(in crate::ui) fn merge(mut self, later: Seen) -> Seen {
+        self.attrs.retain(|attr| !later.renewed.contains(&attr.id));
+        self.statics
+            .retain(|attr| !later.renewed.contains(&attr.id));
         self.attrs.extend(later.attrs);
         self.statics.extend(later.statics);
+        self.renewed.extend(later.renewed);
         self
     }
 
@@ -410,14 +431,14 @@ impl Seen {
         let Some(start) = self
             .attrs
             .iter()
-            .position(|(got_name, got_value, _)| got_name == name && got_value == value)
+            .position(|got| got.name == name && got.value == value)
         else {
             return Vec::new();
         };
         let mut ids = Vec::new();
-        for (got_name, _, id) in &self.attrs[start + 1..] {
-            if got_name == then && !ids.contains(id) {
-                ids.push(*id);
+        for got in &self.attrs[start + 1..] {
+            if got.name == then && !ids.contains(&got.id) {
+                ids.push(got.id);
             }
         }
         ids
@@ -429,27 +450,26 @@ impl Seen {
         self.one("data-place", path)
     }
 
-    /// The one element whose dynamic `name` attribute equals `value` that was made after the
-    /// element whose `name` is `inside`, the group it is in: an account tile, after the tiles'
-    /// row, rather than a list row that names the same account.
-    pub(in crate::ui) fn one_in(
+    /// The one element whose dynamic `name` attribute equals `value` and whose `also` attribute
+    /// equals `also_value`: an account tile (`data-face="account"`) rather than a list row's mark
+    /// that names the same account.
+    pub(in crate::ui) fn one_with(
         &self,
-        name: &str,
-        inside: &str,
-        value: &str,
+        (name, value): (&str, &str),
+        (also, also_value): (&str, &str),
     ) -> dioxus_core::ElementId {
-        let group = self.one(name, inside);
-        let after: Vec<dioxus_core::ElementId> = self
+        let marked = self.ids(also, also_value);
+        let both: Vec<dioxus_core::ElementId> = self
             .ids(name, value)
             .into_iter()
-            .filter(|id| id.raw() > group.raw())
+            .filter(|id| marked.contains(id))
             .collect();
         assert_eq!(
-            after.len(),
+            both.len(),
             1,
-            "{name}={value:?} after {inside:?}: {after:?}"
+            "{name}={value:?} with {also}={also_value:?}: {both:?}"
         );
-        after[0]
+        both[0]
     }
 
     /// The one element whose dynamic `name` attribute equals `value`.
@@ -462,7 +482,8 @@ impl Seen {
             ids.len(),
             self.attrs
                 .iter()
-                .filter(|(got_name, _, _)| got_name == name)
+                .filter(|got| got.name == name)
+                .map(|got| (&got.name, &got.value, got.id))
                 .collect::<Vec<_>>()
         );
         ids[0]
@@ -510,6 +531,58 @@ impl Seen {
         Some((parent, at))
     }
 
+    /// `node` and every node under it.
+    fn subtree(&self, node: usize) -> std::collections::HashSet<usize> {
+        let mut found = std::collections::HashSet::new();
+        let mut open = vec![node];
+        while let Some(next) = open.pop() {
+            if found.insert(next) {
+                open.extend(self.nodes[next].children.iter().copied());
+            }
+        }
+        found
+    }
+
+    /// `node` has left the document: it and what is under it are no longer on the page, and
+    /// what they wrote and the ids they held go with them.
+    fn forget(&mut self, node: usize) {
+        self.detach(node);
+        let gone = self.subtree(node);
+        self.renewed
+            .extend(gone.iter().filter_map(|gone| self.nodes[*gone].id));
+        self.attrs.retain(|attr| !gone.contains(&attr.node));
+        self.statics.retain(|attr| !gone.contains(&attr.node));
+        self.by_id.retain(|_, held| !gone.contains(held));
+    }
+
+    /// `name` taken off `node`, as an attribute set to nothing does.
+    fn unset(&mut self, node: usize, name: &str) {
+        self.nodes[node].fixed.retain(|(fixed, _)| fixed != name);
+        self.attrs
+            .retain(|attr| attr.node != node || attr.name != name);
+        self.statics
+            .retain(|attr| attr.node != node || attr.name != name);
+    }
+
+    /// The first element in the document, in paint order, that has an id and listens for keys.
+    fn first_key_listener(&self) -> Option<dioxus_core::ElementId> {
+        let mut open: Vec<usize> = (0..self.nodes.len())
+            .rev()
+            .filter(|node| self.nodes[*node].parent.is_none())
+            .collect();
+        while let Some(next) = open.pop() {
+            let node = &self.nodes[next];
+            if let Some(id) = node.id
+                && node.keydown
+                && self.by_id.get(&id) == Some(&next)
+            {
+                return Some(id);
+            }
+            open.extend(node.children.iter().rev().copied());
+        }
+        None
+    }
+
     fn deep_clone(&mut self, node: usize) -> usize {
         let mut copy = self.nodes[node].clone();
         copy.id = None;
@@ -529,17 +602,30 @@ impl dioxus_core::WriteMutations for Seen {
         false
     }
 
+    /// An element this render did not make (an update to one drawn on an earlier render) is
+    /// stood in for by a node that holds the id, so what the render sets on it is kept.
     fn push_id(&mut self, id: dioxus_core::ElementId) {
-        if let Some(node) = self.by_id.get(&id) {
-            self.stack.push(*node);
-        }
+        let node = match self.by_id.get(&id) {
+            Some(node) => *node,
+            None => {
+                let node = self.add(Node {
+                    id: Some(id),
+                    ..Node::default()
+                });
+                self.by_id.insert(id, node);
+                node
+            }
+        };
+        self.stack.push(node);
     }
 
     fn child(&mut self, index: usize) {
-        if let Some(top) = self.stack.pop()
-            && let Some(child) = self.nodes[top].children.get(index)
-        {
-            self.stack.push(*child);
+        if let Some(top) = self.stack.pop() {
+            let child = match self.nodes[top].children.get(index) {
+                Some(child) => *child,
+                None => self.add(Node::default()),
+            };
+            self.stack.push(child);
         }
     }
 
@@ -577,7 +663,7 @@ impl dioxus_core::WriteMutations for Seen {
         if let Some(target) = self.stack.pop()
             && let Some((parent, at)) = self.position(target)
         {
-            self.detach(target);
+            self.forget(target);
             self.adopt(parent, at, nodes);
         }
     }
@@ -611,9 +697,29 @@ impl dioxus_core::WriteMutations for Seen {
             other => format!("{other:?}"),
         };
         let Some(top) = self.top() else { return };
+        if matches!(value, Value::None) {
+            self.unset(top, name);
+            return;
+        }
         match self.nodes[top].id {
-            Some(id) => self.attrs.push((name.to_owned(), rendered, id)),
-            None => self.nodes[top].fixed.push((name.to_owned(), rendered)),
+            Some(id) => {
+                if name == "data-peek" {
+                    SHELL.with(|shell| shell.set(Some(id)));
+                }
+                self.attrs.push(Attr {
+                    name: name.to_owned(),
+                    value: rendered,
+                    id,
+                    node: top,
+                });
+            }
+            None => {
+                let fixed = &mut self.nodes[top].fixed;
+                match fixed.iter_mut().find(|(fixed, _)| fixed == name) {
+                    Some((_, was)) => *was = rendered,
+                    None => fixed.push((name.to_owned(), rendered)),
+                }
+            }
         }
     }
 
@@ -622,8 +728,18 @@ impl dioxus_core::WriteMutations for Seen {
     fn add_event_listener(&mut self, name: &str) {
         // Kept beside the attributes, in order, so an element with a handler and no attribute
         // of its own (a the UI kit tree item's name) can be found after one that has them.
-        if let Some(id) = self.top().and_then(|top| self.nodes[top].id) {
-            self.attrs.push((LISTENER.to_owned(), name.to_owned(), id));
+        if let Some(top) = self.top() {
+            if name == "keydown" {
+                self.nodes[top].keydown = true;
+            }
+            if let Some(id) = self.nodes[top].id {
+                self.attrs.push(Attr {
+                    name: LISTENER.to_owned(),
+                    value: name.to_owned(),
+                    id,
+                    node: top,
+                });
+            }
         }
     }
 
@@ -631,24 +747,42 @@ impl dioxus_core::WriteMutations for Seen {
 
     fn remove(&mut self) {
         if let Some(top) = self.stack.pop() {
-            self.detach(top);
+            self.forget(top);
         }
     }
 
     fn set_id(&mut self, id: dioxus_core::ElementId) {
         let Some(top) = self.top() else { return };
+        // Ids are reused: from here the id is this element's, and what an element that held it
+        // before wrote is not on the page.
+        self.attrs.retain(|attr| attr.id != id || attr.node == top);
+        self.statics
+            .retain(|attr| attr.node != top && (attr.id != id || attr.node == top));
+        self.renewed.insert(id);
         self.nodes[top].id = Some(id);
         self.by_id.insert(id, top);
         let fixed = self.nodes[top].fixed.clone();
         self.statics
-            .extend(fixed.into_iter().map(|(name, value)| (name, value, id)));
+            .extend(fixed.into_iter().map(|(name, value)| Attr {
+                name,
+                value,
+                id,
+                node: top,
+            }));
     }
 }
 
-/// Render `dom` from scratch, recording the dynamic attributes of that first paint.
+/// Render `dom` from scratch, recording the dynamic attributes of that first paint, and which
+/// element the window's keys go to (the one that carries `data-peek`, or the first that listens).
 pub(in crate::ui) fn rebuild_into(dom: &mut VirtualDom) -> Seen {
+    SHELL.with(|shell| shell.set(None));
     let mut seen = Seen::default();
     dom.rebuild(&mut seen);
+    // A window with no peek (the settings window) takes its keys on the first element that
+    // listens for them.
+    if SHELL.with(std::cell::Cell::get).is_none() {
+        SHELL.with(|shell| shell.set(seen.first_key_listener()));
+    }
     seen
 }
 
@@ -665,8 +799,11 @@ pub(in crate::ui) fn deliver(
     event: std::rc::Rc<dyn std::any::Any>,
     element: dioxus_core::ElementId,
 ) {
-    dom.runtime()
-        .handle_event(name, dioxus_core::Event::new(event, true), element);
+    dom.runtime().handle_event(
+        name,
+        dioxus_core::Event::new(event, true),
+        resolved(element),
+    );
 }
 
 /// Click `element` and return the attributes the resulting render set.
@@ -720,14 +857,31 @@ pub(in crate::ui) fn press(dom: &mut VirtualDom, key: &'static str, element: u32
     dom.render_immediate(&mut NoOpMutations);
 }
 
-/// An element inside the shell, to deliver key presses to.
+/// Stands for an element inside the shell, to deliver key presses to.
 ///
-/// The exact id does not matter — `bubbling: true` means the event climbs to the handler on
-/// the root, as it does in a browser — but it has to be *inside*: ids 1 to 5 are the UI kit
-/// root, its stylesheet and frame layers and mailo's stylesheet, all outside `.app`, and an
-/// event dispatched there reaches nothing. 6 is `.app` itself (the element that carries
-/// `data-peek`), found by reading the ids the first render hands out.
-pub(in crate::ui) const INSIDE_THE_SHELL: u32 = 6;
+/// The exact element does not matter (`bubbling: true` means the event climbs to the handler on
+/// the window's root, as it does in a browser) but it has to be *inside* it: the elements the
+/// document draws before `.app` (the UI kit root, its stylesheet and frame layers) hear nothing.
+/// The renderer numbers elements as it creates them, so the number is not written down here:
+/// [`deliver`] swaps this for `.app` (the element that carries `data-peek`), as the render that
+/// built the document recorded it.
+pub(in crate::ui) const INSIDE_THE_SHELL: u32 = u32::MAX;
+
+thread_local! {
+    /// The element `.app` was given in the document most lately built on this thread.
+    static SHELL: std::cell::Cell<Option<dioxus_core::ElementId>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// `element`, or `.app` when it is [`INSIDE_THE_SHELL`].
+pub(in crate::ui) fn resolved(element: dioxus_core::ElementId) -> dioxus_core::ElementId {
+    if element.raw() != INSIDE_THE_SHELL as usize {
+        return element;
+    }
+    SHELL
+        .with(std::cell::Cell::get)
+        .expect("a document is built with `rebuild_into` before a key goes to the shell")
+}
 
 /// What the window draws over the next moments: a picked menu item blinks, then closes, then
 /// acts, on the UI kit's clock.

@@ -179,7 +179,7 @@ fn BodyHarness(initial: Page) -> Element {
 
 fn body_dom(page: Page) -> (VirtualDom, Signal<Page>) {
     let mut dom = VirtualDom::new_with_props(BodyHarness, BodyHarnessProps { initial: page });
-    dom.rebuild_in_place();
+    crate::ui::fixtures::rebuild_into(&mut dom);
     let signal = BODY_PAGE
         .with(Cell::get)
         .unwrap_or_else(|| panic!("the harness did not render"));

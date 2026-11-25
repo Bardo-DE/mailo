@@ -44,7 +44,7 @@ fn card(calendar: &str, answered: Option<(Attendance, u32)>) -> Card {
 
 fn drawn(card: Card) -> String {
     let mut dom = VirtualDom::new_with_props(Alone, AloneProps { card });
-    dom.rebuild_in_place();
+    crate::ui::fixtures::rebuild_into(&mut dom);
     dioxus_ssr::render(&dom).replace("&#39;", "'")
 }
 

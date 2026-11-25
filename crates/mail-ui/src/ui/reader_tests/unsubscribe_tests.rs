@@ -245,7 +245,7 @@ fn Popover(offer: Offer) -> Element {
 fn alert(headers: &str) -> String {
     let offer = offer_from(headers).unwrap();
     let mut dom = VirtualDom::new_with_props(Popover, PopoverProps { offer });
-    dom.rebuild_in_place();
+    crate::ui::fixtures::rebuild_into(&mut dom);
     crate::ui::fixtures::drain(&mut dom);
     // The renderer escapes the apostrophe; the words are compared as they read.
     dioxus_ssr::render(&dom).replace("&#39;", "'")
@@ -345,7 +345,7 @@ fn archive_all_is_one_undo_for_the_whole_list() {
     let mut dom = VirtualDom::new(Archiver)
         .with_root_context(crate::ui::fixtures::client(&store))
         .with_root_context(Handed(store.clone(), entries.clone()));
-    dom.rebuild_in_place();
+    crate::ui::fixtures::rebuild_into(&mut dom);
     assert_eq!(entries.load(Ordering::SeqCst), 1, "one list, one undo");
     for thread in listed {
         let loaded = store.thread(thread).unwrap();

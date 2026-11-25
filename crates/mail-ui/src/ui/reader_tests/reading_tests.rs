@@ -459,7 +459,7 @@ async fn a_message_past_the_frames_room_is_rendered_off_the_thread_and_then_draw
     ]);
     let mut dom = VirtualDom::new_with_props(Open, OpenProps { thread })
         .with_root_context(crate::ui::fixtures::client(&store));
-    dom.rebuild_in_place();
+    crate::ui::fixtures::rebuild_into(&mut dom);
     let first = dioxus_ssr::render(&dom);
     assert_eq!(first.matches("<iframe").count(), 1, "{first}");
     assert!(iframe_srcdoc(&first).contains("the short one"), "{first}");
@@ -571,7 +571,7 @@ async fn an_unusable_route_says_so_in_place_of_load_images() {
             },
         )
         .with_root_context(crate::ui::fixtures::client(&store));
-        dom.rebuild_in_place();
+        crate::ui::fixtures::rebuild_into(&mut dom);
         let markup = dioxus_ssr::render(&dom);
         assert!(
             markup.contains(mail_ui_model::copy::status::images_not_routed(problem)),

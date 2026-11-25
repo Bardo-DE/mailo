@@ -510,7 +510,7 @@ fn every_tone_draws_its_own_look() {
         },
         tones,
     );
-    dom.rebuild_in_place();
+    crate::ui::fixtures::rebuild_into(&mut dom);
     let page = dioxus_ssr::render(&dom);
     let looks: Vec<String> = lines(&page).into_iter().map(|(look, _)| look).collect();
     assert_eq!(

@@ -52,7 +52,7 @@ async fn every_icon_button_in_the_window_has_a_tip() {
     dispatching();
     let (store, _dir) = realistic();
     let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
-    dom.rebuild_in_place();
+    crate::ui::fixtures::rebuild_into(&mut dom);
     // A conversation open, so the reader's toolbar is drawn beside the list's.
     key(&mut dom, "j");
     drain_seen(&mut dom);
@@ -64,7 +64,7 @@ async fn every_icon_button_in_the_composer_has_a_tip() {
     dispatching();
     let (store, _dir) = realistic();
     let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
-    dom.rebuild_in_place();
+    crate::ui::fixtures::rebuild_into(&mut dom);
     // A new message: the composer's head, its property rows and its foot.
     key(&mut dom, "c");
     drain_seen(&mut dom);

@@ -190,9 +190,9 @@ async fn every_state(store: &Arc<SqliteStore>, root: &Path) -> String {
             query: "inbox".to_owned(),
         },
     );
-    export.rebuild_in_place();
+    crate::ui::fixtures::rebuild_into(&mut export);
     let mut phases = VirtualDom::new(Phases);
-    phases.rebuild_in_place();
+    crate::ui::fixtures::rebuild_into(&mut phases);
     dioxus_ssr::render(&import) + &dioxus_ssr::render(&export) + &dioxus_ssr::render(&phases)
 }
 

@@ -17,7 +17,7 @@ async fn the_foot_dots_are_buttons_that_say_which_space_is_on() {
     let mut dom = VirtualDom::new(App)
         .with_root_context(crate::ui::fixtures::client(&store))
         .with_root_context(spaces);
-    dom.rebuild_in_place();
+    crate::ui::fixtures::rebuild_into(&mut dom);
     let page = dioxus_ssr::render(&dom);
     let dots = buttons_in(&page, "ds-spaces-dots");
     let labels: Vec<&str> = dots
@@ -51,7 +51,7 @@ async fn the_foot_holds_the_dots_and_one_menu_button_and_no_settings_or_sidebar_
     let mut dom = VirtualDom::new(App)
         .with_root_context(crate::ui::fixtures::client(&store))
         .with_root_context(spaces);
-    dom.rebuild_in_place();
+    crate::ui::fixtures::rebuild_into(&mut dom);
     let page = dioxus_ssr::render(&dom);
     let buttons = buttons_in(&page, "ds-spaces-foot");
     let labels: Vec<&str> = buttons
@@ -104,7 +104,7 @@ async fn the_space_s_name_heads_the_sidebar_and_a_second_space_brings_the_dots()
         let mut dom = VirtualDom::new(App)
             .with_root_context(crate::ui::fixtures::client(&store))
             .with_root_context(spaces);
-        dom.rebuild_in_place();
+        crate::ui::fixtures::rebuild_into(&mut dom);
         dioxus_ssr::render(&dom)
     };
     let one = page(&["Work"]);

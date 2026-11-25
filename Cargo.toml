@@ -48,7 +48,7 @@ rust-version = "1.92"
 
 [workspace.dependencies]
 # The per-user agent lifecycle, its own repo since 2026-10-07 (split from crates/service-locator here).
-service-locator    = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
+service-locator    = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
 mail-appkit = { path = "crates/mail-appkit" }
 mail-client = { path = "crates/mail-client" }
 mail-os = { path = "crates/mail-os" }
@@ -88,42 +88,42 @@ mail-store  = { path = "crates/mail-store" }
 # target in mail-runtime's own Cargo.toml: `oo7` on Linux, `keyring` on macOS and Windows. It
 # enters mail-runtime, the I/O crate, and no pure crate: mail-domain, -mime, -crypto, -archive, -proto and -pim
 # stay free of zbus and tokio (`scripts/check-boundary.sh`).
-account-core = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
-account-provider = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
-account-secrets = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1", default-features = false }
+account-core = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
+account-provider = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
+account-secrets = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2", default-features = false }
 # Discovery. account-discover without its `io` feature is pure parsers and two seams (no
 # tokio, no hickory); mail-runtime implements `account_discover::Dns` and `http_core::Http` over
 # the resolver and the HTTP client mailo already has, so neither dependency is added for them.
-account-discover = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1", default-features = false }
+account-discover = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2", default-features = false }
 # OAuth. Without its `io` feature account-oauth is the rules, the registry and the exchanges
 # over `http_core::Http` (no tokio); only mail-runtime, the I/O crate, turns `io` on, for the
 # loopback listener.
-account-oauth = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1", default-features = false }
-http-core = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1", default-features = false }
+account-oauth = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2", default-features = false }
+http-core = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2", default-features = false }
 # The values that name nothing of accounts (units, `WebUrl`, the clock seam), the capability
 # vocabulary (`CapabilityKind`, `Toggle`, the offers) and the add-account sheet's machine and the
 # wire an app speaks to the service, each split out of account-core: every caller names them directly.
-base-time = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
-base-url = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
-account-capability = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
-account-sheet = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
-account-wire = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
+base-time = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
+base-url = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
+account-capability = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
+account-sheet = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
+account-wire = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
 # `ReqwestHttp`, the one direct-connection client behind `http_core::Http`.
-http-reqwest = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
+http-reqwest = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
 # WebDAV, CalDAV and CardDAV as text with no I/O (request bodies, multistatus replies), from the accounts service,
 # and the Windows time zone names to IANA ones, from bardo: used here by the pure `mail-pim`.
-account-dav-proto = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
-windows-zones = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
+account-dav-proto = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
+windows-zones = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
 # A keyring-core store that keeps a value too long for one entry in several (the Windows
 # Credential Manager's 2560 bytes): the signing keys' store in `mail-runtime`.
-account-keyring-chunked = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
+account-keyring-chunked = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
 # account-client is the app-facing API: the relay's byte stream `mail-runtime`'s transport can wrap.
 # account-client-inproc is its in-process transport: the add-account window hosts the accounts service's account
 # service and draws its sheet. Neither brings in zbus: mailo keeps its own accounts and credentials.
 # The calendar store every the accounts service client shares (`CalendarStore`): mailo puts invitations in it.
-account-calendar = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
-account-client = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
-account-client-inproc = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
+account-calendar = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
+account-client = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
+account-client-inproc = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
 serde       = { version = "1", features = ["derive"] }
 chrono      = { version = "0.4", features = ["serde"] }
 uuid        = { version = "1", features = ["v4", "serde"] }
@@ -139,8 +139,8 @@ log         = { version = "0.4" }
 # whether or not that layout is built, and without it the line breaker handed a paragraph holding
 # one (a newsletter's `<img align="left">`) loops for ever. Features unify, so naming it here turns
 # it on for the one blitz-dom every crate shares (`lanes/floats.rs`).
-blitz-dom = { git = "https://github.com/Bardo-DE/blitz", rev = "89b978c3aa5c52762467f9450d2409d6beb4ed95", default-features = false, features = ["svg", "system-fonts", "custom-widget", "accessibility", "floats"] }
-dioxus-native-dom = { git = "https://github.com/Bardo-DE/blitz", rev = "89b978c3aa5c52762467f9450d2409d6beb4ed95", default-features = false, features = ["svg", "system-fonts", "accessibility"] }
+blitz-dom = { git = "https://github.com/Bardo-DE/blitz", rev = "dffe9454b2e7dad22b381bfdc1c333e21f1565ee", default-features = false, features = ["svg", "system-fonts", "custom-widget", "accessibility", "floats"] }
+dioxus-native-dom = { git = "https://github.com/Bardo-DE/blitz", rev = "dffe9454b2e7dad22b381bfdc1c333e21f1565ee", default-features = false, features = ["svg", "system-fonts", "accessibility"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -240,8 +240,42 @@ anyrender = {git = "https://github.com/Bardo-DE/anyrender", rev = "a494b4848f971
 anyrender_svg = {git = "https://github.com/Bardo-DE/anyrender", rev = "a494b4848f971650cd9fb54fe06bec4dda7805a3"}
 anyrender_vello_cpu = {git = "https://github.com/Bardo-DE/anyrender", rev = "a494b4848f971650cd9fb54fe06bec4dda7805a3"}
 anyrender_vello_gpu = {git = "https://github.com/Bardo-DE/anyrender", rev = "a494b4848f971650cd9fb54fe06bec4dda7805a3"}
+const-serialize = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
+const-serialize-macro = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
+dioxus = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
+dioxus-asset-resolver = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
+dioxus-cli-config = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
+dioxus-config-macro = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
+dioxus-config-macros = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
+dioxus-const-vec = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
+dioxus-core = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
+dioxus-core-macro = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
+dioxus-core-template = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
+dioxus-core-types = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
+dioxus-devtools = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
+dioxus-devtools-types = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
+dioxus-document = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
+dioxus-history = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
+dioxus-hooks = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
+dioxus-html = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
+dioxus-html-internal-macro = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
+dioxus-interpreter-js = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
+dioxus-logger = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
+dioxus-rsx = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
+dioxus-signals = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
+dioxus-ssr = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
+dioxus-stores = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
+dioxus-stores-macro = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
+dioxus-web = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
+generational-box = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
 glifo = {git = "https://github.com/Bardo-DE/vello", rev = "b73a8dfa23c4e34eeda7f73c1bb2beb10ead5a6a"}
+lazy-js-bundle = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
+manganis = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
+manganis-core = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
+manganis-macro = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
 pdfrum-anyrender = {git = "https://github.com/PoHsuanLai/pdfrum", rev = "dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de"}
+subsecond = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
+subsecond-types = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
 vello_common = {git = "https://github.com/Bardo-DE/vello", rev = "b73a8dfa23c4e34eeda7f73c1bb2beb10ead5a6a"}
 vello_cpu = {git = "https://github.com/Bardo-DE/vello", rev = "b73a8dfa23c4e34eeda7f73c1bb2beb10ead5a6a"}
 vello_gpu = {git = "https://github.com/Bardo-DE/vello", rev = "b73a8dfa23c4e34eeda7f73c1bb2beb10ead5a6a"}

@@ -46,7 +46,7 @@ fn with_rule(actions: Vec<RuleAction>) -> bool {
     let mut dom = VirtualDom::new(Asker)
         .with_root_context(crate::ui::fixtures::client(&store))
         .with_root_context(Probe(vec![thread], asked.clone()));
-    dom.rebuild_in_place();
+    crate::ui::fixtures::rebuild_into(&mut dom);
     asked.load(Ordering::SeqCst)
 }
 

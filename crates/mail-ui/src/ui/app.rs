@@ -1022,7 +1022,7 @@ mod tests {
         dispatching();
         let (store, _dir) = empty();
         let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
-        dom.rebuild_in_place();
+        crate::ui::fixtures::rebuild_into(&mut dom);
         assert!(
             !dioxus_ssr::render(&dom).contains("No account to send from"),
             "the alert is up before anything asked for a message"
@@ -1086,7 +1086,7 @@ mod tests {
         // A future started at mount runs, so a periodic sync can be an ordinary `use_future`.
         MOUNTED_SPAWN_RAN.store(false, std::sync::atomic::Ordering::SeqCst);
         let mut dom = VirtualDom::new(MountedSpawnProbe);
-        dom.rebuild_in_place();
+        crate::ui::fixtures::rebuild_into(&mut dom);
         tokio::time::timeout(std::time::Duration::from_millis(500), dom.wait_for_work())
             .await
             .ok();
@@ -1104,7 +1104,7 @@ mod tests {
         dispatching();
         SPAWN_RAN.store(false, std::sync::atomic::Ordering::SeqCst);
         let mut dom = VirtualDom::new(SpawnProbe);
-        dom.rebuild_in_place();
+        crate::ui::fixtures::rebuild_into(&mut dom);
         crate::ui::fixtures::deliver(
             &dom,
             "keydown",
@@ -1131,7 +1131,7 @@ mod tests {
         dispatching();
         let (store, _dir) = realistic();
         let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
-        dom.rebuild_in_place();
+        crate::ui::fixtures::rebuild_into(&mut dom);
 
         let before = store
             .threads(&inbox_query(), chrono::Utc::now())
@@ -1162,7 +1162,7 @@ mod tests {
         dispatching();
         let (store, _dir) = realistic();
         let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
-        dom.rebuild_in_place();
+        crate::ui::fixtures::rebuild_into(&mut dom);
         let before = store.drafts(acct_account()).unwrap().len();
 
         press(&mut dom, "j", INSIDE_THE_SHELL);
@@ -1195,7 +1195,7 @@ mod tests {
         dispatching();
         let (store, _dir) = realistic();
         let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
-        dom.rebuild_in_place();
+        crate::ui::fixtures::rebuild_into(&mut dom);
         let before = store.drafts(acct_account()).unwrap().len();
 
         // No `j` first, deliberately: nothing is open and nothing needs to be.
@@ -1227,7 +1227,7 @@ mod tests {
         dispatching();
         let (store, _dir) = realistic();
         let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
-        dom.rebuild_in_place();
+        crate::ui::fixtures::rebuild_into(&mut dom);
         press(&mut dom, "c", INSIDE_THE_SHELL);
 
         let page = dioxus_ssr::render(&dom);
@@ -1255,7 +1255,7 @@ mod tests {
         dispatching();
         let (store, _dir) = realistic();
         let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
-        dom.rebuild_in_place();
+        crate::ui::fixtures::rebuild_into(&mut dom);
 
         let drafts_before = store.drafts(acct_account()).unwrap().len();
         press(&mut dom, "j", INSIDE_THE_SHELL);
@@ -1338,7 +1338,7 @@ mod tests {
         // after it, and the first render alone would never show it.
         let (store, _dir) = seeded();
         let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
-        dom.rebuild_in_place();
+        crate::ui::fixtures::rebuild_into(&mut dom);
         for _ in 0..3 {
             dom.mark_dirty(dioxus_core::ScopeId::APP);
             dom.render_immediate(&mut NoOpMutations);
@@ -1414,7 +1414,7 @@ mod tests {
         dispatching();
         let (store, _dir) = realistic();
         let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
-        dom.rebuild_in_place();
+        crate::ui::fixtures::rebuild_into(&mut dom);
         let mut seen = crate::ui::fixtures::Seen::default();
 
         let mut failures = Vec::new();

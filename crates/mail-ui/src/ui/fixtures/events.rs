@@ -49,8 +49,11 @@ impl dioxus::html::HasKeyboardData for FakeChord {
 
 fn dispatch(dom: &mut VirtualDom, name: &str, data: PlatformEventData, element: ElementId) -> Seen {
     let data: Rc<dyn std::any::Any> = Rc::new(data);
-    dom.runtime()
-        .handle_event(name, dioxus_core::Event::new(data, true), element);
+    dom.runtime().handle_event(
+        name,
+        dioxus_core::Event::new(data, true),
+        super::dom::resolved(element),
+    );
     let mut seen = Seen::default();
     dom.render_immediate(&mut seen);
     seen

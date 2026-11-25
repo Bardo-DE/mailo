@@ -93,6 +93,8 @@ mod tests {
             let _ = socket.write_all(head.as_bytes()).await;
             let _ = socket.write_all(&body).await;
         });
+        // reqwest is built without a crypto provider: this client is built before any other.
+        crate::roots::install_provider();
         reqwest::get(format!("http://{at}/")).await.unwrap()
     }
 

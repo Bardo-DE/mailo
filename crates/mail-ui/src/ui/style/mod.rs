@@ -122,10 +122,10 @@ pub(in crate::ui) mod tests {
         let mut dom = VirtualDom::new(App)
             .with_root_context(crate::ui::fixtures::client(&built.store))
             .with_root_context(built.dirs);
-        dom.rebuild_in_place();
+        crate::ui::fixtures::rebuild_into(&mut dom);
         let mut menus = VirtualDom::new(crate::ui::command::pictures::OpenMenus)
             .with_root_context(crate::ui::fixtures::client(&store));
-        menus.rebuild_in_place();
+        crate::ui::fixtures::rebuild_into(&mut menus);
         // The palette floats in the root's overlay, drawn the render after it asks.
         crate::ui::fixtures::drain(&mut menus);
         dioxus_ssr::render(&dom) + &dioxus_ssr::render(&menus)

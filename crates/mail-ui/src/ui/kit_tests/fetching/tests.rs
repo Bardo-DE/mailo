@@ -350,7 +350,7 @@ async fn the_accounts_that_come_and_go_get_and_lose_their_link() {
     let mut dom = VirtualDom::new(Probe)
         .with_root_context(crate::ui::fixtures::client(&store))
         .with_root_context(passer);
-    dom.rebuild_in_place();
+    crate::ui::fixtures::rebuild_into(&mut dom);
     settle_quiet(&mut dom).await;
     assert!(matches!(link(&dom), Link::Current { .. }));
 

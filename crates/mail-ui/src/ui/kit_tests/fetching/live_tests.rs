@@ -214,7 +214,7 @@ fn window(store: Arc<SqliteStore>, script: &Script) -> VirtualDom {
         .with_root_context(crate::ui::fixtures::client(&store))
         .with_root_context(script.passer())
         .with_root_context(script.listener());
-    dom.rebuild_in_place();
+    crate::ui::fixtures::rebuild_into(&mut dom);
     dom
 }
 

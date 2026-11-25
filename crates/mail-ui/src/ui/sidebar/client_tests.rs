@@ -67,7 +67,7 @@ fn window(
     let mut dom = VirtualDom::new(App)
         .with_root_context(spaces)
         .with_root_context(client);
-    dom.rebuild_in_place();
+    crate::ui::fixtures::rebuild_into(&mut dom);
     (dom, store, dir)
 }
 

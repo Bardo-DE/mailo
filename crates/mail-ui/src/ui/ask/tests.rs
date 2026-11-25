@@ -211,7 +211,7 @@ fn a_window_started_on_a_thread_opens_it_in_the_reader() {
         if let Some(start) = start {
             dom = dom.with_root_context(start);
         }
-        dom.rebuild_in_place();
+        crate::ui::fixtures::rebuild_into(&mut dom);
         dioxus_ssr::render(&dom)
     };
     let heading =
@@ -261,7 +261,7 @@ fn a_window_started_on_a_thread_opens_in_the_space_that_holds_its_account() {
             .with_root_context(crate::ui::fixtures::client(&store))
             .with_root_context(spaces.clone())
             .with_root_context(start);
-        dom.rebuild_in_place();
+        crate::ui::fixtures::rebuild_into(&mut dom);
         dioxus_ssr::render(&dom)
     };
     let head = |html: &str| {
@@ -334,7 +334,7 @@ fn a_mailto_link_saves_the_draft_it_asks_for() {
 async fn a_window_started_from_a_mailto_link_opens_the_composer_on_its_draft() {
     let (store, _dir) = realistic();
     // The composer's subject field holding the link's subject, and its recipient chip.
-    let subject = r#"aria-label="Subject" aria-placeholder="Subject" autocomplete="off" value="Lunch on Friday""#;
+    let subject = r#"aria-label="Subject" aria-placeholder="Subject" value="Lunch on Friday""#;
     let chip = r#"aria-label="Remove someone""#;
     let inbox = started_on(&store, Open::raise(), subject).await;
     assert!(

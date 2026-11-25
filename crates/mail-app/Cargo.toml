@@ -122,9 +122,9 @@ log.workspace = true
 # `mail-edge`'s.
 tokio = { version = "1", features = ["sync"] }
 # Settings I/O: `appearance.toml` (imported once from `appearance.json`), the settings portal.
-ui-settings = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1", features = ["dioxus"] }
-settings-types = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
-settings-store-fs = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
+ui-settings = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2", features = ["dioxus"] }
+settings-types = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
+settings-store-fs = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # The account secrets in the Secret Service through oo7: Linux's store, which the other platforms
@@ -139,16 +139,16 @@ service-locator.workspace = true
 mail-ui = { workspace = true, features = ["testing"] }
 # The window's integration tests drive it as the launched program does (`tests/app`).
 dioxus = { version = "0.8.0-alpha.3" }
-ui-components = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
+ui-components = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
 # The account sheets' views: `ui_shell::accounts`, the parts the shell draws the same sheet with.
 # Only the accounts module is used; the shell's own surfaces (bar, dock, lock) are not drawn here.
-ui-shell = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
+ui-shell = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
 # The window: the UI kit's Blitz host (the window, its fonts, focus, clipboard, PDF output), and
 # `print`: the system's print dialog for a PDF (the desktop portal on Linux, else the PDF opened
 # in the viewer); `spell`: the composer's spelling, against the system's Hunspell dictionaries
 # (none is bundled); `pdf` also rasterises a PDF attachment's first page (`PdfFileThumb`).
-ui-blitz = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1", features = ["pdf", "print", "spell"] }
-ui-host-hooks = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
+ui-blitz = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2", features = ["pdf", "print", "spell"] }
+ui-host-hooks = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
 base64 = { version = "0.22" }
 blitz-dom = { workspace = true }
 dioxus-native-dom = { workspace = true }
@@ -182,8 +182,8 @@ uuid = { workspace = true }
 # The linter (`lint::assert_clean`, the markup lint) and the test driver (`Harness`, `Driver`,
 # `Query`, `snapshot`; `pdf` is `Harness::pdf` for the print tests): the UI kit's own crates, at the
 # same tag.
-ui-lint = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
-ui-harness = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1", features = ["pdf"] }
+ui-lint = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
+ui-harness = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2", features = ["pdf"] }
 
 [lints]
 workspace = true

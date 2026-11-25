@@ -266,12 +266,18 @@ fn para_style(kind: ParaKind, layout: Layout, marker: Option<String>) -> Option<
     style_of(style)
 }
 
-/// A paragraph's text. Blitz lays a line out after a trailing line break, so a line break that
-/// ends the text needs nothing after it to show its empty line, where a browser needs a `<br>`.
-/// An empty paragraph holds a non-breaking space, so it is one line high and the caret has a line
-/// to stand on: a `<br>` alone would be a line and the empty one after it, Blitz drops a plain
-/// space, and a heading's weight gives a zero-width space no height.
+/// A paragraph's text. A line break that ends the text, and an empty paragraph, each hold a
+/// non-breaking space after the runs: Blitz lays no line out after a trailing line break, where a
+/// browser needs a `<br>`, so the space is the empty line the break makes, one line high with a
+/// line for the caret to stand on. A `<br>` alone would be a line and the empty one after it,
+/// Blitz drops a plain space, and a heading's weight gives a zero-width space no height.
+///
+/// The space is a text node of its own after the runs, so a position at the end of the text
+/// (the byte the runs' length names) is the start of it: the line after the break. The editor
+/// clamps a position read back from the layout into the paragraph's text, so the space is never
+/// counted as text.
 fn text(runs: &[Run], kind: ParaKind) -> Element {
+    let ends_in_break = runs.last().is_none_or(|run| run.text.ends_with('\n'));
     rsx! {
         for (index, run) in runs.iter().enumerate() {
             if let Some(url) = &run.marks.link {
@@ -280,7 +286,7 @@ fn text(runs: &[Run], kind: ParaKind) -> Element {
                 span { key: "{index}", class: "{mark_class(run)}", style: run_style(run, kind), "{run.text}" }
             }
         }
-        if runs.is_empty() {
+        if ends_in_break {
             "\u{A0}"
         }
     }
