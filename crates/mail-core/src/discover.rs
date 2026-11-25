@@ -150,7 +150,6 @@ async fn find<H: Http, D: Dns>(
 }
 
 #[cfg(test)]
-#[cfg(test)]
 mod tests {
     use super::*;
     use account_discover::{DnsError, MxRecord, SrvRecord};
@@ -162,6 +161,10 @@ mod tests {
     use mail_logic::discover::Source;
     use std::collections::HashMap;
     use std::sync::Mutex;
+
+    /// Held by the tests that read or set the process-wide personal-Microsoft judge, which run as
+    /// threads of one process: one test's judge must not answer another's addresses.
+    static PERSONAL_JUDGE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
     fn now() -> DateTime<Utc> {
         DateTime::parse_from_rfc3339("2026-09-24T12:00:00Z")
@@ -494,6 +497,7 @@ mod tests {
     /// OAuth, so it is told why instead of being configured; a tenant's mailbox is not.
     #[tokio::test]
     async fn a_personal_microsoft_mailbox_is_refused_and_a_tenants_is_not() {
+        let _judge = PERSONAL_JUDGE.lock().await;
         for address in [
             "me@outlook.com",
             "me@Hotmail.com",
@@ -529,6 +533,7 @@ mod tests {
     /// account instead of refused; a tenant's is unchanged.
     #[tokio::test]
     async fn a_personal_microsoft_mailbox_is_set_up_once_a_client_takes_it() {
+        let _judge = PERSONAL_JUDGE.lock().await;
         let mut client = mail_secrets::clients::entry(Issuer::Microsoft, "client-id", None);
         client.endpoints = Some(account_provider::IssuerEndpoints {
             authorize: account_core::EndpointUrl::parse("https://login.example/common/authorize")
