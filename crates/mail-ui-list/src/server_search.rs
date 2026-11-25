@@ -12,21 +12,21 @@
 //! not), and only once per line and account. What searches is a root context, [`ServerSearcher`],
 //! so a test can answer for a server.
 
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
-use ds::components::controls::button_model::{Bezel, ImagePosition};
-use ds::host::measure::MountedRef;
-use ds::prelude::*;
-use ds::root::common::Common;
-use ds::style::tokens::control_size::ControlSize;
 use mail_client::Client;
 use mail_domain::ThreadId;
 use mail_proto::search::Searched;
 use mail_ui_kit::menu::anchor_at;
 use mail_ui_kit::press::on_primary;
 use mail_ui_model::copy;
-use porter_core::AccountId;
 use std::sync::Arc;
+use ui_components::components::controls::button_model::{Bezel, ImagePosition};
+use ui_components::host::measure::MountedRef;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
+use ui_components::style::tokens::control_size::ControlSize;
 
 /// Search one account's server for a typed line: the signature of [`mail_client::server_search::search`].
 pub type Search =
@@ -306,7 +306,7 @@ pub fn ServerStrip(
                     label,
                     icon: Some(IconSource::Glyph(Icon::Globe)),
                     title: Some(label.to_owned()),
-                    shown: if open() { Shown::Visible } else { Shown::Hidden },
+                    shown: open(),
                     common: Common {
                         aria_label: Some(label.to_owned()),
                         mounted: Some(EventHandler::new(move |event: MountedEvent| {

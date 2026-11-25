@@ -7,9 +7,9 @@
 pub mod direct;
 
 use crate::space::{self, SpaceId, Spaces};
+use account_core::AccountId;
 use dioxus::prelude::*;
 use mail_client::profile::ProfileId;
-use porter_core::AccountId;
 use std::sync::{Arc, OnceLock};
 
 /// What the window opens with: the address of an account being signed in again, already typed,
@@ -35,14 +35,14 @@ pub enum Join {
     Nowhere,
 }
 
-/// Whatever opens the add-account window: quire's event loop in the launched window, a recorder
+/// Whatever opens the add-account window: the UI kit's event loop in the launched window, a recorder
 /// in a test.
 pub trait OpenAddAccount: Send + Sync + 'static {
     /// Open the window for `ask`, or raise it when it is open.
     fn open(&self, ask: Ask);
 }
 
-/// Where "Add account…" goes, as a root context. Without one it is quire's `open_window_with`.
+/// Where "Add account…" goes, as a root context. Without one it is the UI kit's `open_window_with`.
 #[derive(Clone)]
 pub struct AddAccountWindows(pub Arc<dyn OpenAddAccount>);
 

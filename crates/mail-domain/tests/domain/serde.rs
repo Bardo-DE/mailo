@@ -27,10 +27,10 @@
 //! Every time is a fixed instant. Nothing here calls `Utc::now()` — a test that moves with
 //! the clock cannot be re-run against a failure.
 
+use account_core::AccountId;
+use account_provider::Issuer;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
-use porter_core::AccountId;
-use porter_provider::Issuer;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::fmt::Debug;
@@ -1380,11 +1380,11 @@ fn fixture_dir() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
 }
 
-/// Porter's types are persisted through mailo's now, so their spellings are mailo's data: a
-/// rename on porter's side must fail here, where the stored rows are, not at a user's first sync.
+/// The accounts service's types are persisted through mailo's now, so their spellings are mailo's data: a
+/// rename on the accounts service's side must fail here, where the stored rows are, not at a user's first sync.
 #[test]
 fn porter_types_persist_as_mailo_always_wrote_them() {
-    use porter_provider::Issuer;
+    use account_provider::Issuer;
     assert_eq!(
         serde_json::to_value(Issuer::Google).unwrap(),
         serde_json::json!("google")
@@ -1407,15 +1407,15 @@ fn porter_types_persist_as_mailo_always_wrote_them() {
 }
 
 fixtures! {
-    // The two OAuth issuers an `AccountPlan` can name, as stored: the issuer is porter's type
+    // The two OAuth issuers an `AccountPlan` can name, as stored: the issuer is the accounts service's type
     // and its spelling here is what every saved OAuth account already holds.
     "auth_plans_oauth.json" => Vec<AuthPlan> = vec![
         AuthPlan::OAuth {
-            issuer: porter_provider::Issuer::Google,
+            issuer: account_provider::Issuer::Google,
             scopes: vec!["https://mail.google.com/".to_owned()],
         },
         AuthPlan::OAuth {
-            issuer: porter_provider::Issuer::Microsoft,
+            issuer: account_provider::Issuer::Microsoft,
             scopes: vec!["https://outlook.office.com/IMAP.AccessAsUser.All".to_owned()],
         },
     ],

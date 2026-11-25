@@ -7,6 +7,9 @@
 //! `submission_end_to_end.rs` (SMTP) and `graph_send.rs` (Graph).
 
 use crate::fixture::now;
+use account_core::SecretText;
+use account_core::{AccountId, Credential, SecretKey, SecretPurpose};
+use account_secrets::MemorySecrets;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_engine::AccountEngine;
@@ -15,9 +18,6 @@ use mail_proto::backend::{Authenticate, ImapBackend};
 use mail_proto::{ImapAuth, ImapCommand, ImapSession};
 use mail_secrets::AccountSecrets;
 use mail_store::{SqliteStore, Store};
-use porter_core::SecretText;
-use porter_core::{AccountId, Credential, SecretKey, SecretPurpose};
-use porter_secrets::MemorySecrets;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};

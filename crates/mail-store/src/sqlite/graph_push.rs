@@ -4,7 +4,7 @@ use super::SqliteStore;
 use super::row::{from_time, time};
 use crate::StoreError;
 use crate::graph_push::{GraphPush, Registered, Subscribed};
-use porter_core::AccountId;
+use account_core::AccountId;
 use rusqlite::{OptionalExtension, params};
 
 impl SqliteStore {

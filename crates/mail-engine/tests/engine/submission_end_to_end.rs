@@ -11,6 +11,9 @@
 //! envelope, and that the blind ones were named *nowhere else*.
 
 use crate::fixture::{IDENTITY, acct_account, now};
+use account_core::SecretText;
+use account_core::{Credential, SecretKey, SecretPurpose};
+use account_secrets::MemorySecrets;
 use mail_domain::*;
 use mail_engine::AccountEngine;
 use mail_mime::posting;
@@ -18,9 +21,6 @@ use mail_proto::backend::{Authenticate, Pop3Backend};
 use mail_proto::{Pop3Command, Pop3Session};
 use mail_secrets::AccountSecrets;
 use mail_store::{SqliteStore, Store};
-use porter_core::SecretText;
-use porter_core::{Credential, SecretKey, SecretPurpose};
-use porter_secrets::MemorySecrets;
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;

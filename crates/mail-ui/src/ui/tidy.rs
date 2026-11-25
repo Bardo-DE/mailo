@@ -8,18 +8,6 @@
 
 use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
-use ds::components::content::avatar::{
-    AvatarFace, AvatarShape, AvatarSize, AvatarTone, person_hue,
-};
-use ds::components::content::label::{Label, LabelStyle};
-use ds::components::controls::button_model::Answers;
-use ds::components::fields::field_row::FieldRow;
-use ds::components::lists::list::model::ListStyle;
-use ds::components::lists::row::size::RowSize;
-use ds::components::menus::item::item::MenuItem;
-use ds::components::menus::pop_up_button::PopUpButton;
-use ds::components::overlays::sheet_attach::Attach;
-use ds::prelude::*;
 use mail_client::Client;
 use mail_domain::*;
 use mail_logic::when::Clock;
@@ -27,6 +15,18 @@ use mail_ui_kit::common::in_card;
 use mail_ui_kit::press::{SheetClose, available, on_primary};
 use mail_ui_kit::view::{Age, Shell};
 use mail_ui_model::copy;
+use ui_components::components::content::avatar::{
+    AvatarFace, AvatarShape, AvatarSize, AvatarTone, person_hue,
+};
+use ui_components::components::content::label::{Label, LabelStyle};
+use ui_components::components::controls::button_model::Answers;
+use ui_components::components::fields::field_row::FieldRow;
+use ui_components::components::lists::list::model::ListStyle;
+use ui_components::components::lists::row::size::RowSize;
+use ui_components::components::menus::item::item::MenuItem;
+use ui_components::components::menus::pop_up_button::PopUpButton;
+use ui_components::components::overlays::sheet_attach::Attach;
+use ui_components::prelude::*;
 
 /// How many conversations one page of the search reads.
 const PAGE: u32 = 500;

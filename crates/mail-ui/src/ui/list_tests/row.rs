@@ -100,7 +100,7 @@ async fn mark_as_read_from_the_menu_is_undone_like_any_op() {
         &mut dom,
         "z",
         crate::ui::fixtures::PRIMARY,
-        ElementId(INSIDE_THE_SHELL as usize),
+        ElementId::from_raw(INSIDE_THE_SHELL as usize),
     );
     assert_eq!(
         store.thread(dana).unwrap().summary.read,

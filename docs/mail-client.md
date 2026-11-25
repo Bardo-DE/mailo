@@ -121,9 +121,9 @@ impl<T> Live<T> {
 - **Time.** Snoozes, follow-ups and scheduled sends change as time passes: the `CLOCK` topic is
   invalidated at the next due instant by `mailo-clock`, which finds that instant again whenever
   a commit touches the conversations. A caller whose clock the client cannot sleep on (a test's
-  window, on quire's virtual time, or one whose client reads on its thread) waits for
+  window, on the UI kit's virtual time, or one whose client reads on its thread) waits for
   `Client::next_clock` itself and says when it has passed (`use_snooze_wake`). A caller whose
-  time is not the system's (a test's window, on quire's virtual clock) gives the client its own
+  time is not the system's (a test's window, on the UI kit's virtual clock) gives the client its own
   with `Client::set_clock`, which reads again what reads the clock.
 
 ## Invalidation

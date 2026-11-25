@@ -1,9 +1,9 @@
 //! Looking an address up over the network, for the servers the built-in table does not know.
 //!
-//! What a domain's servers are, and where to look, is `porter-discover`'s; what the answer comes
+//! What a domain's servers are, and where to look, is `account-discover`'s; what the answer comes
 //! to, the table of addresses that need no lookup, and the provider files are
 //! `mail_logic::discover`'s. The lookup runs over mailo's own resolver and HTTP client
-//! (`mail_net::lookup`, which implements the two seams `porter-discover` asks through). Saying
+//! (`mail_net::lookup`, which implements the two seams `account-discover` asks through). Saying
 //! what was found, and getting a yes before any of it is used, is the front-end's: at the
 //! terminal, `mail_cli::discover`.
 
@@ -13,12 +13,12 @@ pub use jmap::find as find_jmap;
 pub use offer::{Looked, resolve, settle, typed, typed_domain};
 
 use crate::error::CoreError;
+use account_discover::{Dns, Outcome, SearchError, SearchOptions};
 use chrono::{DateTime, Utc};
+use http_core::Http;
 use mail_domain::Retry;
 use mail_logic::discover::providers;
 use mail_logic::discover::{Failed, Found, Gap, classify, map};
-use porter_discover::{Dns, NotFound, Outcome, SearchOptions};
-use porter_http::Http;
 
 /// Record the clients that decide whether a personal Microsoft account (`outlook.com`,
 /// `hotmail.com`) can be signed in: it can when they hold a Microsoft client registered for
@@ -129,9 +129,10 @@ async fn find<H: Http, D: Dns>(
     dns: &D,
     address: &str,
     options: &SearchOptions,
-) -> Result<Outcome, NotFound> {
+) -> Result<Outcome, SearchError> {
     let providers = providers::set();
-    let outcome = porter_discover::discover_mail_with(http, dns, providers, address, options).await;
+    let outcome =
+        account_discover::discover_mail_with(http, dns, providers, address, options).await;
     match outcome {
         Ok(Outcome::Servers(servers))
             if options.oauth_only_ok
@@ -142,7 +143,7 @@ async fn find<H: Http, D: Dns>(
                 oauth_only_ok: false,
                 ..*options
             };
-            porter_discover::discover_mail_with(http, dns, providers, address, &without).await
+            account_discover::discover_mail_with(http, dns, providers, address, &without).await
         }
         other => other,
     }
@@ -152,13 +153,13 @@ async fn find<H: Http, D: Dns>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use account_discover::{DnsError, MxRecord, SrvRecord};
+    use account_provider::{DomainName, Issuer};
+    use http_core::http::{Request, Response, StatusCode};
+    use http_core::{Http, HttpError};
     use mail_domain::presets;
     use mail_domain::{AuthPlan, Incoming, Outgoing, SaslMech, Tls, Username};
     use mail_logic::discover::Source;
-    use porter_discover::{DnsFault, MxRecord, SrvRecord};
-    use porter_http::http::{Request, Response, StatusCode};
-    use porter_http::{Http, HttpError};
-    use porter_provider::{DomainName, Issuer};
     use std::collections::HashMap;
     use std::sync::Mutex;
 
@@ -197,15 +198,15 @@ mod tests {
     }
 
     impl Dns for Net {
-        async fn srv(&self, _: &str) -> Result<Vec<SrvRecord>, DnsFault> {
-            Err(DnsFault::NoRecords)
+        async fn srv(&self, _: &str) -> Result<Vec<SrvRecord>, DnsError> {
+            Err(DnsError::NoRecords)
         }
 
-        async fn mx(&self, domain: &DomainName) -> Result<Vec<MxRecord>, DnsFault> {
+        async fn mx(&self, domain: &DomainName) -> Result<Vec<MxRecord>, DnsError> {
             self.mx
                 .get(domain.as_str())
                 .cloned()
-                .ok_or(DnsFault::NoRecords)
+                .ok_or(DnsError::NoRecords)
         }
     }
 
@@ -529,10 +530,10 @@ mod tests {
     #[tokio::test]
     async fn a_personal_microsoft_mailbox_is_set_up_once_a_client_takes_it() {
         let mut client = mail_secrets::clients::entry(Issuer::Microsoft, "client-id", None);
-        client.endpoints = Some(porter_provider::IssuerEndpoints {
-            authorize: porter_core::EndpointUrl::parse("https://login.example/common/authorize")
+        client.endpoints = Some(account_provider::IssuerEndpoints {
+            authorize: account_core::EndpointUrl::parse("https://login.example/common/authorize")
                 .unwrap(),
-            token: porter_core::EndpointUrl::parse("https://login.example/common/token").unwrap(),
+            token: account_core::EndpointUrl::parse("https://login.example/common/token").unwrap(),
             revoke: None,
         });
         judge_personal_microsoft_by(Some(crate::OAuthClients::Given(

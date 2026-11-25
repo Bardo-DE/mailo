@@ -1,5 +1,5 @@
 //! The keys Settings lists, as drawn on an account's page then on Other Keys: the user's keys
-//! first, and the two acts that cannot be undone each asked again, in quire's alert, before
+//! first, and the two acts that cannot be undone each asked again, in the UI kit's alert, before
 //! anything happens.
 
 use crate::ui::fixtures::settle_until;
@@ -23,13 +23,13 @@ use crate::ui::fixtures::{
 use mail_ui_kit::pgp::keys::{KeysPage, Whose, ordered};
 use mail_ui_kit::pgp::short;
 
-/// The page inside a quire root, as the Settings window has it: its alerts and sheets float in
+/// The page inside a the UI kit root, as the Settings window has it: its alerts and sheets float in
 /// the root's overlay.
 #[component]
 fn Page() -> Element {
     rsx! {
-        ds::prelude::Ds { appearance: ds::prelude::Appearance::default(), material: ds::prelude::Material::Window,
-            ds::prelude::Form {
+        ui_components::prelude::Ds { appearance: ui_components::prelude::Appearance::default(), material: ui_components::prelude::Material::Window,
+            ui_components::prelude::Form {
                 KeysPage { whose: Whose::Account(super::pgp_tests::ME.to_owned()) }
                 KeysPage { whose: Whose::Others }
             }
@@ -51,7 +51,7 @@ pub(super) fn sheet(
 }
 
 /// Open the ⋯ menu of the row whose short id is `id` and pick `name` from it: what the renders
-/// after the pick set, its alert or sheet among them. quire's menu floats in the root's overlay,
+/// after the pick set, its alert or sheet among them. the UI kit's menu floats in the root's overlay,
 /// drawn a render or two after the press that asks for it.
 pub(super) async fn pick(dom: &mut VirtualDom, seen: &Seen, id: &str, name: &str) -> Seen {
     let mut opened = click(dom, seen.one("aria-label", &format!("Actions for {id}")));
@@ -74,7 +74,7 @@ pub(super) async fn pick(dom: &mut VirtualDom, seen: &Seen, id: &str, name: &str
 }
 
 /// The alert's button that answers `answers` ("return" for its default, "escape" for a Cancel
-/// that is not), or its destructive one for `None`: quire's alert names its buttons by their
+/// that is not), or its destructive one for `None`: the UI kit's alert names its buttons by their
 /// words, which a render's attributes do not carry.
 pub(super) fn alert_button(asked: &Seen, answers: Option<&str>) -> dioxus_core::ElementId {
     let found = match answers {
@@ -102,7 +102,7 @@ fn working(dom: &VirtualDom) -> bool {
 }
 
 /// Let the sheet's job on its blocking thread land and redraw: until the sheet is no longer
-/// working and nothing more is pending, for at most [`SETTLE_BOUND`] (quire's `settle_until`,
+/// working and nothing more is pending, for at most [`SETTLE_BOUND`] (the UI kit's `settle_until`,
 /// for a `VirtualDom`). A job's thread wakes nothing while it runs, so a quiet spell alone does
 /// not mean it is done. Panics with the markup if it is still working at the bound.
 pub(super) async fn settle(dom: &mut VirtualDom, seen: &mut Seen) {

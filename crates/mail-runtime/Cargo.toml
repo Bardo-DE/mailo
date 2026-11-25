@@ -8,10 +8,10 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-porter-core.workspace = true
-porter-provider.workspace = true
+account-core.workspace = true
+account-provider.workspace = true
 # CardDAV's request bodies and `207 Multi-Status` replies, as text.
-dav-proto.workspace = true
+account-dav-proto.workspace = true
 mail-domain.workspace = true
 mail-logic.workspace = true
 mail-proto.workspace = true
@@ -27,34 +27,34 @@ chrono.workspace = true
 thiserror.workspace = true
 log.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync"] }
-blake3 = "1"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "charset", "http2"] }
-url = "2"
+blake3 = { version = "1" }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json", "charset", "http2"] }
+url = { version = "2.5" }
 # Push for a Graph account (`graph/push.rs`): the WebSocket to the relay, over the TLS this crate
 # already opens (`transport.rs`). tungstenite is already in the tree at this version; only its
 # handshake, no TLS or connector of its own. MIT. futures-util (MIT OR Apache-2.0, already in the
 # tree) for the socket's `Stream` and `Sink`.
 tokio-tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
 futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
-base64 = "0.22"
+base64 = { version = "0.22" }
 # A random WebSocket key (`graph/push.rs`).
 rand = "0.8"
 serde = { workspace = true }
-serde_json = "1"
+serde_json = { version = "1" }
 uuid = { workspace = true }
 # The registered domain of a host, for BIMI's organisational domain.
 psl = "2"
 # Brand logos (`bimi/`): an SVG drawn to pixels off the thread that draws the window. resvg
 # (Apache-2.0 OR MIT) over the usvg and tiny-skia already in the tree through Blitz. Default
 # features off: no system fonts, no raster images, so a logo can load nothing but itself.
-resvg = { version = "0.48", default-features = false }
+resvg = { version = "0.50", default-features = false }
 # The logo's cache key. Already here through S/MIME.
-sha2 = "0.10"
+sha2 = { version = "0.10" }
 # A logo read as XML before it is drawn, to refuse what SVG Tiny PS leaves out. The parser usvg
 # already uses, at its version; it expands no entities and reads no DTD.
-roxmltree = "0.21"
+roxmltree = { version = "0.21" }
 # An S/MIME private key on its way to and from the keyring is wiped after. Already in the tree.
-zeroize = "1"
+zeroize = { version = "1" }
 
 # The quarantine mark on files written out of a message (`quarantine.rs`). Already in the tree.
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -69,19 +69,19 @@ default = []
 testing = ["mail-secrets/testing", "mail-net/testing"]
 
 [dev-dependencies]
-porter-ids.workspace = true
-porter-secrets = { workspace = true, features = ["testing", "keyring"] }
+base-time.workspace = true
+account-secrets = { workspace = true, features = ["testing", "keyring"] }
 # The relay stream the drive tests build their far ends with.
-porter-client.workspace = true
+account-client.workspace = true
 # Seeding a store without writing SQL (`mail_store::testing`): the program never has it.
 mail-store = { workspace = true, features = ["testing"] }
 # Its own tests use the doubles it exports.
 mail-runtime = { path = ".", features = ["testing"] }
 # `test-util` for the tests that wait out a deadline on a paused clock (`tests/runtime/drive.rs`).
 tokio = { version = "1", features = ["full", "test-util"] }
-tempfile = "3"
+tempfile = { version = "3" }
 # The sequences of outcomes `tests/runtime/settling.rs` holds the settlement to.
-proptest = "1"
+proptest = { version = "1" }
 # The throwaway mark verifying authority `tests/runtime/bimi.rs` builds its certificates with.
 mail-crypto = { workspace = true, features = ["testing"] }
 

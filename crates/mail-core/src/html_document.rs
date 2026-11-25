@@ -2,7 +2,7 @@
 //!
 //! The document itself is [`mail_reader::print`], which is pure. This module is the part that
 //! reads the store — which messages, their stored bytes — and the part that writes a file.
-//! The window prints the same [`document`], as a PDF made by quire (`ui/print/paper.rs`), which
+//! The window prints the same [`document`], as a PDF made by the UI kit (`ui/print/paper.rs`), which
 //! adds its named faces ([`document_with`]) and, for a conversation whose remote images the
 //! reader consented to, those images ([`Pictures`]).
 

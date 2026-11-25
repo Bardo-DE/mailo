@@ -6,6 +6,9 @@
 //! loopback server in `mail-runtime/tests/runtime/sieve.rs`.
 
 use crate::store::acct_account;
+use account_core::SecretText;
+use account_core::{AccountId, Credential};
+use account_secrets::MemorySecrets;
 use chrono::{DateTime, TimeZone, Utc};
 use mail_cli as cli;
 use mail_core::fixtures::AccountEngine;
@@ -15,9 +18,6 @@ use mail_core::{SqliteStore, Store};
 use mail_domain::*;
 use mail_proto::backend::{Authenticate, ImapBackend};
 use mail_proto::{ImapAuth, ImapCommand, ImapSession};
-use porter_core::SecretText;
-use porter_core::{AccountId, Credential};
-use porter_secrets::MemorySecrets;
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -297,7 +297,7 @@ fn server_side_rules_and_vacation_are_refused_where_the_provider_has_no_managesi
     let dir = tempfile::tempdir().unwrap();
     let store = Arc::new(SqliteStore::in_memory(dir.path()).unwrap());
     let gmail =
-        presets::preset_for_issuer(porter_provider::Issuer::Google, "someone@gmail.com", now())
+        presets::preset_for_issuer(account_provider::Issuer::Google, "someone@gmail.com", now())
             .expect("gmail preset");
     configure(&store, acct_account(), &gmail.plan, &gmail.expected_caps);
 

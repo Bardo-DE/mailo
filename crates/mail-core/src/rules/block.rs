@@ -9,12 +9,12 @@
 
 use crate::error::CoreError;
 use crate::notify::own_addresses;
+use account_core::AccountId;
 use chrono::Utc;
 use mail_domain::{AfterMatch, Rule, RuleAction, RuleId, RuleState, ThreadId};
 pub use mail_logic::rules::block::Blocked;
 use mail_logic::rules::block::{blocks, condition, newest_outside};
 use mail_store::{SqliteStore, Store};
-use porter_core::AccountId;
 
 /// The address to block for a conversation: the sender of its newest message that is not one of
 /// the user's own addresses (an account's, or an identity's), since a conversation's last word is

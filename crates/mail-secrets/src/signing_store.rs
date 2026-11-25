@@ -1,12 +1,12 @@
 //! mailo's own store for signing keys: an OpenPGP secret key or an S/MIME private key, in the
 //! platform keyring, never SQLite.
 //!
-//! Account secrets (passwords, tokens) are not here: they are porter's, filed through
-//! `porter_secrets::Secrets` (`account_secrets.rs`). A signing key is mailo's alone (an account
+//! Account secrets (passwords, tokens) are not here: they are the accounts service's, filed through
+//! `account_secrets::Secrets` (`account_secrets.rs`). A signing key is mailo's alone (an account
 //! has none of them, and the accounts daemon never holds one), so it keeps the entries it has
 //! always had, service `mailo`, named by the key, in the JSON of [`stored`], frozen by
 //! `tests/fixtures/keyring/`. What does not fit one entry on the Windows Credential Manager (an
-//! armored key routinely exceeds 2560 bytes) is cut into parts by `keyring-chunked`, under the
+//! armored key routinely exceeds 2560 bytes) is cut into parts by `account-keyring-chunked`, under the
 //! marker [`MARK`].
 //!
 //! This path is blocking keyring-core calls, run on a thread of its own ([`off_runtime`]). That
@@ -16,7 +16,7 @@
 pub(crate) mod stored;
 
 use crate::CredentialError;
-use keyring_chunked::{ChunkedStore, Limit};
+use account_keyring_chunked::{ChunkedStore, Limit};
 use keyring_core::CredentialStore;
 use keyring_core::api::CredentialStoreApi;
 use mail_domain::signing::{SigningKeyId, SigningKeyRef, SigningSecret};
@@ -181,7 +181,7 @@ pub(crate) trait Slots {
 const MARK: &str = "mailo-parts:";
 
 /// One keyring-core store's entries under one service, as [`Slots`]. A value over the `limit` is
-/// kept in several entries by `keyring-chunked`; with no limit, every value is one entry.
+/// kept in several entries by `account-keyring-chunked`; with no limit, every value is one entry.
 #[derive(Clone)]
 pub(crate) struct StoreSlots {
     store: ChunkedStore,
@@ -302,7 +302,7 @@ impl Slots for Keyring {
 ///
 /// `dev/scenarios` runs the real `mailo watch` on a private bus with no Secret Service on it, and
 /// must never reach the person's keyring; `MAILO_TEST_SECRETS_DIR` names a scratch directory and
-/// each credential is a file in it. Compiled out of a release build, like sill's `--fake-ddc`: a
+/// each credential is a file in it. Compiled out of a release build, like the shell's `--fake-ddc`: a
 /// binary a person installs has no way to keep a password in a file.
 #[cfg(debug_assertions)]
 pub(crate) mod scenario {
@@ -526,7 +526,7 @@ fn on_store<T>(
 /// Run `work` on a thread of its own and wait for it.
 ///
 /// On Linux the keyring reaches the Secret Service through zbus's blocking API, and a build that
-/// turns on zbus's `tokio` feature anywhere (quire's settings crate does) makes that API start a
+/// turns on zbus's `tokio` feature anywhere (the UI kit's settings crate does) makes that API start a
 /// Tokio runtime of its own for each call. Starting one on a thread already driving a runtime
 /// panics, and the keyring is read from inside every sync's runtime. A plain thread drives none,
 /// whichever executor zbus was built for. The Keychain and the Credential Manager are plain

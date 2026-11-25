@@ -1,7 +1,7 @@
 //! One row of the list: a conversation or a draft, drawn alike.
 //!
 //! What a row says, its menu and what a click opens are worked out in [`listed`]; [`ListRow`]
-//! draws it and does what it asks. Each row is quire's `ThreadRow` inside mailo's `.row`, the box
+//! draws it and does what it asks. Each row is the UI kit's `ThreadRow` inside mailo's `.row`, the box
 //! the row's own menus and the snooze float are placed against. A click anywhere on a row only
 //! opens or picks it, and it draws no buttons: its actions are in its menu ([`menu`]), opened by
 //! a right click. Split from [`super::app`].
@@ -13,20 +13,8 @@ mod listed_tests;
 mod tests;
 
 use crate::marked::{Piece, pieces};
-use chordkit::Platform;
 use dioxus::prelude::*;
-use ds::base::command::holds_primary;
-use ds::base::press::{PointerButton, Press};
-use ds::base::vocab::RowState;
-use ds::components::app::thread_row::ThreadRow;
-use ds::components::content::text_runs::{RunTone, TextRun};
-use ds::components::controls::chip::{Chip, ChipVariant};
-use ds::components::menus::item::item::{MenuImage, MenuItem as DsMenuItem};
-use ds::host::measure::MountedRef;
-use ds::prelude::*;
-use ds::root::common::Common;
-use ds::root::pass_through::{DataAttr, DataName};
-use ds::style::icon::render::Glyph;
+use keymap::Platform;
 use listed::{Listed, Opens, RowModel};
 use mail_client::provider::Provider;
 use mail_domain::*;
@@ -43,8 +31,20 @@ use mail_ui_kit::view::{Opened, Shell};
 use mail_ui_model::copy;
 use mail_ui_model::selection::Click;
 use std::ops::Range;
+use ui_components::base::command::holds_primary;
+use ui_components::base::press::{PointerButton, Press};
+use ui_components::base::vocab::RowState;
+use ui_components::components::app::thread_row::ThreadRow;
+use ui_components::components::content::text_runs::{RunTone, TextRun};
+use ui_components::components::controls::chip::{Chip, ChipVariant};
+use ui_components::components::menus::item::item::{MenuImage, MenuItem as DsMenuItem};
+use ui_components::host::measure::MountedRef;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
+use ui_components::root::pass_through::{DataAttr, DataName};
+use ui_components::style::icon::render::Glyph;
 
-/// `text` as quire's line, with a search's `marks` as `Mark` runs; plain when nothing is marked.
+/// `text` as the UI kit's line, with a search's `marks` as `Mark` runs; plain when nothing is marked.
 fn runs(text: &str, marks: &[Range<usize>]) -> TextLine {
     if marks.is_empty() {
         return TextLine::Plain(text.to_owned());
@@ -71,7 +71,7 @@ pub fn ListRow(
     /// Whose conversation it is, drawn only while the list shows more than one account.
     via: Option<AccountMark>,
     /// Picked, or open with nothing picked, asked by the list, which knows what is listed.
-    selection: Selection,
+    selection: bool,
 ) -> Element {
     let platform = use_platform();
     let keys = use_keys();

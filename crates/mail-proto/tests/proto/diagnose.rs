@@ -131,10 +131,10 @@ fn an_error_that_is_not_a_refusal_is_not_diagnosed() {
 
 /// Honouring `LOGINDISABLED`, which outlook.office365.com really does advertise.
 mod login_disabled {
+    use account_core::{Credential, SecretText};
     use mail_domain::SaslMech;
     use mail_proto::machine::{IoReady, Machine, Progress};
     use mail_proto::{ImapAuth, ImapCommand, ImapSession, has_capability};
-    use porter_core::{Credential, SecretText};
 
     /// The exact capability line outlook.office365.com sent on 2026-09-22.
     const EXCHANGE: &[u8] = b"* CAPABILITY IMAP4 IMAP4rev1 AUTH=XOAUTH2 LOGINDISABLED SASL-IR \

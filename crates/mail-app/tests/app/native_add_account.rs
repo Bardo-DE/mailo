@@ -1,21 +1,21 @@
 //! The add-account window on Blitz, driven the way a person drives it, over fakes that count: a
 //! whole password add, a whole browser add and a whole add of servers typed by hand through
-//! quire's parts and porter's service; Escape cancelling, a failure and Try Again; the size each
+//! the UI kit's parts and the accounts service's service; Escape cancelling, a failure and Try Again; the size each
 //! step asks of the window; and the markup lint. The window is the real one
 //! (`mail_ui::ui::native::add_account_root`); the lookup, the browser sign-in, the browser and the
 //! add are fakes, the store is a `TempDir`'s, and nothing reaches the network or a keyring.
 
-use ds_blitz::Extent;
-use ds_harness::{Clock, Harness, HarnessConfig, Viewport};
+use account_core::{Credential, SecretText};
 use mail_core::SqliteStore;
 use mail_domain::presets;
 use mail_logic::discover::{Failed, Found, Gap, Source};
 use mail_ui::ui::native::{AddAccountOpened, AddAccountWiring, add_account_root};
 use mail_ui_model::add_account::provider::{Request, Seams};
-use porter_core::{Credential, SecretText};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::Notify;
+use ui_blitz::Extent;
+use ui_harness::{Clock, Harness, HarnessConfig, Viewport};
 
 use crate::drive;
 use drive::{Drive, Key};
@@ -124,8 +124,8 @@ const VIEW: Viewport = Viewport {
 };
 
 /// The desktop's look, fixed: `theme`, and the system's own preferences as a test has them.
-fn environment(theme: ds::prelude::Theme) -> ds_settings::Environment {
-    let mut environment = ds_settings::Environment::default();
+fn environment(theme: ui_components::prelude::Theme) -> ui_settings::Environment {
+    let mut environment = ui_settings::Environment::default();
     environment.settings.appearance.theme = theme;
     environment
 }
@@ -157,7 +157,7 @@ fn open(script: Script, prefill: Option<&str>) -> Window {
             store,
             Arc::new(mail_core::mail::SystemClock),
         ))
-        .with_context(environment(ds::prelude::Theme::Light))
+        .with_context(environment(ui_components::prelude::Theme::Light))
         .with_context(AddAccountOpened::new(wiring, prefill.map(str::to_owned)));
     let mut harness = Harness::new(add_account_root, config);
     harness.advance(Duration::from_millis(300));
@@ -215,13 +215,13 @@ fn type_text(w: &mut Window, text: &str) {
 }
 
 /// The markup lint's offences in `html`, against the window's own styles.
-fn lint(html: &str) -> Vec<ds_lint::Offence> {
+fn lint(html: &str) -> Vec<ui_lint::Offence> {
     let css = format!(
         "{}\n{}",
-        ds_shell::stylesheet(),
+        ui_shell::stylesheet(),
         include_str!("../../../mail-ui/src/ui/style/accounts.css")
     );
-    ds_lint::markup(html, &css, &ds_lint::LintConfig::new(&ds_shell::kits()))
+    ui_lint::markup(html, &css, &ui_lint::LintConfig::new(&ui_shell::kits()))
 }
 
 /// What the window asked for, each size once in a row.

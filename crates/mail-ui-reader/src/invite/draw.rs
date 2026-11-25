@@ -2,18 +2,6 @@
 
 use super::{CHIPS, Calendar, Card, Stand, answer, cached, lookup, save_ics};
 use dioxus::prelude::*;
-use ds::components::content::avatar::{
-    AvatarFace, AvatarShape, AvatarSize, AvatarTone, person_hue,
-};
-use ds::components::content::label::{LabelRole, LabelStyle};
-use ds::components::controls::button_model::{Answers, Bezel};
-use ds::components::controls::chip::{Chip, ChipVariant};
-use ds::components::controls::segmented::Tracking;
-use ds::components::fields::fact_list::{Fact, FactList};
-use ds::components::overlays::inline_banner::InlineBanner;
-use ds::prelude::*;
-use ds::root::common::Common;
-use ds::root::pass_through::ExtraClass;
 use mail_client::message::Looks;
 use mail_domain::{Attendance, BlobId, MessageId};
 use mail_ui_kit::menu::{MenuKey, menu_key};
@@ -21,6 +9,18 @@ use mail_ui_kit::motion::{Follow, tell};
 use mail_ui_kit::press::{available, on_primary};
 use mail_ui_model::copy::{aria, controls, errors, fields, toasts};
 use std::sync::Arc;
+use ui_components::components::content::avatar::{
+    AvatarFace, AvatarShape, AvatarSize, AvatarTone, person_hue,
+};
+use ui_components::components::content::label::{LabelRole, LabelStyle};
+use ui_components::components::controls::button_model::{Answers, Bezel};
+use ui_components::components::controls::chip::{Chip, ChipVariant};
+use ui_components::components::controls::segmented::Tracking;
+use ui_components::components::fields::fact_list::{Fact, FactList};
+use ui_components::components::overlays::inline_banner::InlineBanner;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
+use ui_components::root::pass_through::ExtraClass;
 
 /// A description longer than this many lines or characters is folded, with More.
 const FOLD_LINES: usize = 3;

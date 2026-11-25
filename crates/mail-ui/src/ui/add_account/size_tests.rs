@@ -1,14 +1,14 @@
 //! The window's width for each step, and the size it opens at. Its height is measured from the
 //! step as it is laid out (`tests/app/native_add_account.rs`).
 
-use porter_core::ProviderId;
-use porter_sheet::{
+use account_core::ProviderId;
+use account_sheet::{
     FieldKind, FieldSpec, Protocol, SheetView, SignInFault, SignInView, manual_form,
 };
 
 use super::map::{Sheet, Step, shown, step_of};
 use super::size::{least, opening, width};
-use ds_blitz::Extent;
+use ui_blitz::Extent;
 
 fn id(text: &str) -> ProviderId {
     ProviderId::parse(text).unwrap()
@@ -30,8 +30,8 @@ fn step(view: SheetView) -> Step {
 fn spec(kind: FieldKind) -> FieldSpec {
     FieldSpec {
         kind,
-        entry: porter_sheet::Entry::Plain,
-        presence: porter_sheet::Presence::Required,
+        entry: account_sheet::Entry::Plain,
+        required: true,
         prefill: None,
     }
 }

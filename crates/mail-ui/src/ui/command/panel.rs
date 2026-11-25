@@ -5,7 +5,6 @@ use super::items::{restate_sidebar, rows_of, search_now};
 use super::sections::{Destination, TEMPLATES, places_for, sections};
 use chrono::Utc;
 use dioxus::prelude::*;
-use ds::prelude::*;
 use mail_client::Client;
 use mail_client::search::Results;
 use mail_ui_kit::debounce::{Settled, use_debounced};
@@ -21,7 +20,7 @@ pub(super) struct World<'a> {
     pub spaces: &'a Spaces,
     pub client: &'a Client,
     /// The window's keymap, for the hints beside the commands.
-    pub keymap: &'a chordkit::Keymap,
+    pub keymap: &'a keymap::Keymap,
     /// What was opened and put aside, for Recent while nothing is typed.
     pub today: &'a Today,
     /// How the person keeps the hours, for the times Recent's rows say.
@@ -35,7 +34,7 @@ pub(super) fn panel_rows(
     world: &World,
     drawn: &Drawn,
     listing: &BarListing,
-    sidebar: Shown,
+    sidebar: bool,
 ) -> Vec<MenuItem> {
     let World {
         shell,

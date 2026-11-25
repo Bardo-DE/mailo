@@ -1,6 +1,6 @@
 //! The root of the Settings window: the sidebar and its pages, and the sheets they open.
 //!
-//! quire gives this VirtualDom the same root contexts as the first window. What the window keeps
+//! the UI kit gives this VirtualDom the same root contexts as the first window. What the window keeps
 //! for itself is made here again: its `Shell` (which page is shown, which sheet is open) and its
 //! toast host. An account added or removed the other windows hear from the client; a setting or a
 //! key binding it tells them (`ui::configured`). It opens where the main
@@ -9,17 +9,17 @@
 
 use super::{SettingsView, Slots};
 use dioxus::prelude::*;
-use ds::base::spawner::Spawner;
-use ds::components::app::spaces::{Switched, use_spaces};
-use ds_settings::use_environment;
 use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_kit::frame::Frame;
 use mail_ui_kit::settings_at::SettingsAsked;
 use mail_ui_kit::space::{Recall, Spaces};
 use mail_ui_kit::view::{PageId, Shell};
 use std::sync::Arc;
+use ui_components::components::app::spaces::{Switched, use_spaces};
+use ui_components::spawn::Spawner;
+use ui_settings::use_environment;
 
-/// The window as quire opens it: the desktop's settings and mailo's own watched as the first
+/// The window as the UI kit opens it: the desktop's settings and mailo's own watched as the first
 /// window's root watches them, then [`SettingsShell`].
 pub fn settings_window_with(slots: Slots) -> Element {
     rsx! { Watched { slots } }
@@ -28,7 +28,7 @@ pub fn settings_window_with(slots: Slots) -> Element {
 #[component]
 fn Watched(slots: Slots) -> Element {
     let desktop = mail_ui_kit::program::DesktopSettings::current();
-    let spawner: Arc<dyn Spawner> = Arc::new(ds_blitz::TokioSpawner::current());
+    let spawner: Arc<dyn Spawner> = Arc::new(ui_host_hooks::TokioSpawner::current());
     let environment = use_environment(desktop.store(), desktop.prefs.clone(), spawner);
     use_context_provider(|| environment);
     mail_ui_kit::prefs::use_window_settings();

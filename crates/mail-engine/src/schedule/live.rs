@@ -20,11 +20,11 @@
 //!   without push does.
 
 use super::{Host, Note};
+use account_core::AccountId;
 use mail_domain::Retry;
 pub use mail_logic::schedule::{Daemon, Lost};
 use mail_runtime::Woke;
 use mail_runtime::fetch::{self, BACKOFF_CEILING, Event, Link, Live, Trigger};
-use porter_core::AccountId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};

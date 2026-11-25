@@ -2,8 +2,8 @@
 
 use super::hover;
 use dioxus::prelude::*;
-use ds::components::app::link_pill::{LinkPill as Pill, LinkTarget};
 use mail_logic::trust::Destination;
+use ui_components::components::app::link_pill::{LinkPill as Pill, LinkTarget};
 
 /// Where the link under the pointer goes, like a browser's status bar, and loud when its text
 /// names somewhere else. Drawn in the reader; the link reports itself from the parsed blocks.
@@ -15,7 +15,7 @@ pub fn LinkPill() -> Element {
     let Some(link) = state.link.read().clone() else {
         return rsx! {};
     };
-    // quire's pill: honest or lying, keyed by where it goes so a new link plays its entrance. A
+    // the UI kit's pill: honest or lying, keyed by where it goes so a new link plays its entrance. A
     // target with no registered domain (a `mailto:`) is shown as its scheme and its rest.
     let on_copy = EventHandler::new(|address: String| crate::host::Host::copy(&address));
     match link {

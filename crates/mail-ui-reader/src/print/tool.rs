@@ -3,11 +3,11 @@
 
 use super::{Job, print, save};
 use dioxus::prelude::*;
-use ds::host::measure::MountedRef;
-use ds::prelude::*;
 use mail_domain::ThreadId;
 use mail_reader::Pages;
 use mail_ui_kit::menu::anchor_at;
+use ui_components::host::measure::MountedRef;
+use ui_components::prelude::*;
 
 /// What a row of the menu does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -3,16 +3,16 @@
 //! to the mail already here goes. On an account whose server cannot run rules, one line says they
 //! run only while mailo is open.
 //!
-//! A rule's row opens its page. Its right-click menu moves it up or down the order (quire's lists
+//! A rule's row opens its page. Its right-click menu moves it up or down the order (the UI kit's lists
 //! have no drag to reorder), or deletes it.
 
 use dioxus::prelude::*;
-use ds::base::press::{PointerButton, Press};
-use ds::components::lists::list::model::ListStyle;
-use ds::components::lists::row::size::RowSize;
-use ds::prelude::*;
-use ds::root::common::Common;
 use mail_domain::{Rule, RuleState};
+use ui_components::base::press::{PointerButton, Press};
+use ui_components::components::lists::list::model::ListStyle;
+use ui_components::components::lists::row::size::RowSize;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
 
 use super::server::reach;
 use super::work::{self, Listed, Step};

@@ -2,6 +2,7 @@
 //! directory: formats in, the local-only account, idempotency, a search out, and the local
 //! account's absence from everything that talks to a server.
 
+use account_core::{AccountId, Credential, SecretKey};
 use chrono::{DateTime, TimeZone, Utc};
 use mail_archive::maildir::INFO;
 use mail_archive::mbox;
@@ -15,7 +16,6 @@ use mail_core::sync;
 use mail_core::{SqliteStore, Store};
 use mail_domain::id::new_account_id;
 use mail_domain::*;
-use porter_core::{AccountId, Credential, SecretKey};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -586,18 +586,22 @@ fn a_message_rebuilt_from_its_parts_is_not_exported_as_the_message_even_once_its
 #[derive(Default)]
 struct Counting(AtomicUsize);
 
-impl porter_secrets::Secrets for Counting {
-    async fn get(&self, _: &SecretKey) -> Result<Credential, porter_secrets::SecretsError> {
+impl account_secrets::Secrets for Counting {
+    async fn get(&self, _: &SecretKey) -> Result<Credential, account_secrets::SecretsError> {
         self.0.fetch_add(1, Ordering::SeqCst);
-        Err(porter_secrets::SecretsError::Missing)
+        Err(account_secrets::SecretsError::Missing)
     }
-    async fn put(&self, _: &SecretKey, _: &Credential) -> Result<(), porter_secrets::SecretsError> {
+    async fn put(
+        &self,
+        _: &SecretKey,
+        _: &Credential,
+    ) -> Result<(), account_secrets::SecretsError> {
         Ok(())
     }
-    async fn delete(&self, _: &SecretKey) -> Result<(), porter_secrets::SecretsError> {
+    async fn delete(&self, _: &SecretKey) -> Result<(), account_secrets::SecretsError> {
         Ok(())
     }
-    async fn delete_account(&self, _: &AccountId) -> Result<(), porter_secrets::SecretsError> {
+    async fn delete_account(&self, _: &AccountId) -> Result<(), account_secrets::SecretsError> {
         Ok(())
     }
 }

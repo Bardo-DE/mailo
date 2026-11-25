@@ -6,6 +6,7 @@ use super::super::app::App;
 use super::folder_tests::{acct_imap, folder};
 use crate::ui::fixtures::settle_quiet;
 use crate::ui::fixtures::{Seen, click, dispatching, empty, rebuild_into};
+use account_core::AccountId;
 use chrono::Utc;
 use dioxus::prelude::*;
 use dioxus_core::{NoOpMutations, VirtualDom};
@@ -16,7 +17,6 @@ use mail_domain::*;
 use mail_ui_kit::fetching::folder_open::Fetcher;
 use mail_ui_kit::motion::belongs;
 use mail_ui_kit::view::{Shell, folder_of, places_with};
-use porter_core::AccountId;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -194,7 +194,7 @@ fn row<'a>(page: &'a str, path: &str, _name: &str) -> &'a str {
     &page[start..end]
 }
 
-/// The count a row's badge shows: quire's row count, as a place's row has it.
+/// The count a row's badge shows: the UI kit's row count, as a place's row has it.
 fn count(row: &str) -> Option<&str> {
     const LABEL: &str = "class=\"ds-row-count\">";
     let text = &row[row.find(LABEL)? + LABEL.len()..];

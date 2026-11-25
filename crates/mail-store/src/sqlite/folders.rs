@@ -5,12 +5,12 @@ use super::SqliteStore;
 use super::row::{json, to_json, uuid};
 use crate::StoreError;
 use crate::changes::Topics;
+use account_core::AccountId;
 use mail_domain::folder::{layered, renamed};
 use mail_domain::{
     Folder, FolderContents, FolderWork, LabelId, LabelOrigin, MailboxRef, MessageId, ProtoOp,
     ThreadId,
 };
-use porter_core::AccountId;
 use rusqlite::params;
 use std::collections::BTreeSet;
 

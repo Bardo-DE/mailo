@@ -2,7 +2,7 @@
 //! content with them, and the swipe ends on the Space beside this one, or back on this one.
 //!
 //! What it hears is the window's scroll, as the host publishes every wheel and touchpad event
-//! (`ds::host::gesture`): a touchpad's pixels on a Mac, a precision touchpad on Windows and
+//! (`ui_components::host::gesture`): a touchpad's pixels on a Mac, a precision touchpad on Windows and
 //! libinput on Wayland and X11 alike, and a wheel's detents. Nothing here is one platform's
 //! gesture.
 //!
@@ -15,20 +15,20 @@
 //!   [`FLICK`] once past [`FLICK_MIN`], it switches; a sideways wheel's detent is a step of its
 //!   own. Fingers that lift under both spring back.
 //! - **One Space a gesture.** Decided, it hears nothing more until the hand has been still for
-//!   `DelayToken::SwipeQuiet` (the same quiet quire's swipe to dismiss waits for): a touchpad's
+//!   `DelayToken::SwipeQuiet` (the same quiet the UI kit's swipe to dismiss waits for): a touchpad's
 //!   momentum after the lift, which a Mac sends as more of the same scroll, never chains a second
 //!   switch. Fingers that touch down again (`Began`) are a new gesture at once.
 //!
 //! Where a source carries no phases (a Windows touchpad, an X11 smooth scroll), the quiet is the
 //! gesture's end as well: it springs back then.
 
-use ds::base::geometry::units::Px;
-use ds::base::machine::{Elapsed, Machine};
-use ds::base::time::stamp::Stamp;
-use ds::host::gesture::GesturePhase;
-use ds::motion::rubber::resist;
-use ds::style::appearance::motion::MotionLevel;
-use ds::style::tokens::delay::DelayToken;
+use ui_components::base::geometry::units::Px;
+use ui_components::base::machine::{Elapsed, Machine};
+use ui_components::base::time::stamp::Stamp;
+use ui_components::host::gesture::GesturePhase;
+use ui_components::motion::rubber::resist;
+use ui_components::style::appearance::motion::MotionLevel;
+use ui_components::style::tokens::delay::DelayToken;
 
 /// How far a gesture moves before its axis is locked, px: the engine's touchpad lock.
 pub(super) const LOCK_PX: f32 = 10.0;
@@ -51,7 +51,7 @@ pub(super) const DETENT_PX: f32 = 30.0;
 /// The furthest the content is drawn towards an end of the list, px: a small band.
 pub(super) const RUBBER_MAX: f32 = 24.0;
 
-/// How long the last moves are that a flick's speed is measured over, ms: quire's release
+/// How long the last moves are that a flick's speed is measured over, ms: the UI kit's release
 /// window.
 fn speed_window() -> u64 {
     u64::try_from(DelayToken::ReleaseWindow.delay().as_millis()).unwrap_or(u64::MAX)

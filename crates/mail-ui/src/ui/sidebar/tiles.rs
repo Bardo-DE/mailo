@@ -2,7 +2,7 @@
 //! count and its provider's mark, and "All" before them when there are several.
 //!
 //! A press on a tile narrows the list to that account inside the Space (`Shell::account`); All
-//! is every account the Space shows. Each tile carries its account's trouble as quire's warning
+//! is every account the Space shows. Each tile carries its account's trouble as the UI kit's warning
 //! mark, its status line's words as the mark's tip; pressing the mark asks again about a sign-in
 //! put off, or opens the account's settings. The "+" after them brings in an account the Space
 //! does not show yet, or adds a new one ([`super::join`]). A right click on a tile opens its
@@ -11,13 +11,8 @@
 use super::join::{self, Plus};
 use super::tile_menu::TileMenu;
 use crate::ui::reauth::Reauth;
+use account_core::AccountId;
 use dioxus::prelude::*;
-use ds::components::app::pin_tile::{PinFace, PinStatus};
-use ds::components::app::pin_tiles::{PinAdd, PinItem, PinMenu, PinTiles};
-use ds::components::content::provider_mark::{MarkProvider, MarkStyle};
-use ds::host::measure::MountedRef;
-use ds::prelude::Point;
-use ds::root::common::Common;
 use mail_client::profile::ProfileId;
 use mail_client::provider::{Provider, provider};
 use mail_client::query::{Account, Counted, Counts};
@@ -30,7 +25,12 @@ use mail_ui_kit::space::{Handle, Space};
 use mail_ui_kit::view::Shell;
 use mail_ui_model::copy;
 use mail_ui_model::fetching::status::{StatusLine, Tone};
-use porter_core::AccountId;
+use ui_components::components::app::pin_tile::{PinFace, PinStatus};
+use ui_components::components::app::pin_tiles::{PinAdd, PinItem, PinMenu, PinTiles};
+use ui_components::components::content::provider_mark::{MarkProvider, MarkStyle};
+use ui_components::host::measure::MountedRef;
+use ui_components::prelude::Point;
+use ui_components::root::common::Common;
 
 /// One account's tile, as the client has it.
 #[derive(Debug, Clone, PartialEq)]
@@ -123,7 +123,7 @@ fn count_of(n: u64) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
-/// An account's colour: quire's person hue for its name, the one its avatar has everywhere.
+/// An account's colour: the UI kit's person hue for its name, the one its avatar has everywhere.
 fn colour_of(name: &str) -> String {
     mail_ui_kit::avatar::avatar_color(name)
 }
@@ -138,7 +138,7 @@ pub(super) fn AccountTiles(
     // The "+" menu while it is open: the accounts it offers, hung from the row of tiles.
     let mut joining = use_signal(|| None::<Vec<(AccountId, String)>>);
     // The add menu while it is open: the providers that sign in straight in the browser.
-    let mut adding = use_signal(|| None::<Vec<(porter_provider::Issuer, String)>>);
+    let mut adding = use_signal(|| None::<Vec<(account_provider::Issuer, String)>>);
     let mut row_at = use_signal(|| None::<MountedRef>);
     // A tile's right-click menu while it is open: which tile (`None` for All), and where.
     let mut menu = use_signal(|| None::<(Option<AccountId>, Point)>);
@@ -164,7 +164,7 @@ pub(super) fn AccountTiles(
         );
     }
     for (row, status) in rows.iter().zip(statuses) {
-        // Local folders are on no provider: quire's neutral folder mark.
+        // Local folders are on no provider: the UI kit's neutral folder mark.
         let (provider, mark) = match row.via {
             Some(via) => (mark_of(via), mark_style(via, marks, MarkAt::Tile)),
             None => (MarkProvider::Local, MarkStyle::Letter),
@@ -292,9 +292,9 @@ fn bring_in(handle: Handle, account: AccountId) {
 #[cfg(test)]
 mod tests {
     use super::{all_status, status_of};
-    use ds::components::app::pin_tile::PinStatus;
     use mail_ui_model::copy;
     use mail_ui_model::fetching::status::{StatusLine, Tone};
+    use ui_components::components::app::pin_tile::PinStatus;
 
     fn line(text: &str, tone: Tone) -> StatusLine {
         StatusLine {
@@ -356,8 +356,8 @@ mod tests {
     /// Space no longer shows narrows nothing.
     #[test]
     fn a_pressed_tile_wins_over_the_space_only_while_the_space_shows_it() {
+        use account_core::AccountId;
         use mail_ui_kit::space::Scope;
-        use porter_core::AccountId;
         let account = |n: u128| -> AccountId {
             mail_domain::id::account_id_from_uuid(uuid::Uuid::from_u128(n))
         };

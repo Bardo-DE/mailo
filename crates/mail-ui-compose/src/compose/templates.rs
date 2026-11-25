@@ -4,14 +4,13 @@
 //! Every write goes through `mail_client::template`, the module `mailo template` uses. Templates are
 //! local only; see `mail_domain::template`.
 
-use ds::base::geometry::placement::{Align, Side};
-use ds::components::content::avatar::AvatarSize;
-use ds::components::content::label::LabelRole;
-use ds::components::overlays::popover::Arrow;
-use ds::host::measure::MountedRef;
-use ds::prelude::*;
-use ds::root::common::Common;
-use ds::root::pass_through::ExtraClass;
+use ui_components::base::geometry::placement::{Align, Side};
+use ui_components::components::content::avatar::AvatarSize;
+use ui_components::components::content::label::LabelRole;
+use ui_components::host::measure::MountedRef;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
+use ui_components::root::pass_through::ExtraClass;
 
 use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
@@ -249,7 +248,7 @@ pub(crate) fn TemplateFloat(
                     anchor: anchor_at(at),
                     placement: Placement::new(Side::Bottom, Align::Start),
                     gap: Px(4.0),
-                    arrow: Arrow::None,
+                    arrow: false,
                     onclose: move |()| page.write().float = Float::Closed,
                     div {
                         class: "tpl-save",
@@ -283,7 +282,7 @@ pub(crate) fn TemplateFloat(
     }
 }
 
-/// The templates to start from: quire's palette over the window, narrowed as the person types,
+/// The templates to start from: the UI kit's palette over the window, narrowed as the person types,
 /// each row's x deleting it and picking nothing. The few templates a person keeps are in memory,
 /// so the list narrows on every keystroke with no pause.
 #[component]

@@ -19,8 +19,8 @@ mod templates;
 mod wire;
 
 use crate::ui::row::listed::Listed;
-use ds::prelude::*;
 use std::cell::Cell;
+use ui_components::prelude::*;
 
 use chrono::{DateTime, TimeZone, Utc};
 use dioxus::prelude::*;
@@ -200,12 +200,12 @@ fn PageHarness(draft: Draft) -> Element {
     DESK.with(|slot| slot.set(Some(desk)));
     SHELL.with(|slot| slot.set(Some(shell)));
     let open = composing(&shell.read());
-    // Inside a quire root, as the window has it: the page's menus float in its overlay.
+    // Inside a the UI kit root, as the window has it: the page's menus float in its overlay.
     rsx! {
         Ds {
             appearance: Appearance::default(),
             material: Material::Window,
-            stylesheet: ds::assembly::ds::Inject::Host,
+            stylesheet: ui_components::assembly::ds::Inject::Host,
             div { class: "app",
                 if let Some((id, _)) = open {
                     ComposerPage { key: "{id}", draft: id, shell }
@@ -241,7 +241,7 @@ fn ScheduledRows(shell: Signal<Shell>) -> Element {
                 shell,
                 chips: Vec::new(),
                 via: None,
-                selection: Selection::Unselected,
+                selection: false,
             }
         }
     }

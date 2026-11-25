@@ -1,4 +1,4 @@
-//! The schema detent reads, and `settings.toml` read, started from the old files and written.
+//! The schema Settings reads, and `settings.toml` read, started from the old files and written.
 
 use super::{
     AttachmentSettings, BrandLogos, KeepCalendar, ListOrder, LoadRemoteImages, MailSettings,
@@ -6,8 +6,8 @@ use super::{
     ReadReceipts, ReadingSettings, RelayKind, RemoveUnedited, RouteProblem, ServerSearch, Spelling,
     TextZoom, ZoomStep, change, load, schema, store,
 };
-use ds_settings::ConfigRoot;
-use ds_settings::schema::{KeyKind, Page, Schema};
+use settings_store_fs::ConfigRoot;
+use settings_types::schema::{KeyKind, Page, Schema};
 use std::path::Path;
 
 fn scratch() -> (tempfile::TempDir, ConfigRoot) {
@@ -30,10 +30,10 @@ fn write(dir: &Path, name: &str, text: &str) {
 fn the_schema_names_every_key_on_mailo_s_page_in_mailo_s_file() {
     let schema = schema();
     assert_eq!(schema.app.0, "mailo");
-    // detent skips a schema whose file is not `<app>/<name>.toml`.
+    // Settings skips a schema whose file is not `<app>/<name>.toml`.
     assert_eq!(schema.file.0, "mailo/settings.toml");
-    let pair = |a: &str, b: &str| KeyKind::Toggle {
-        variants: [a.to_owned(), b.to_owned()],
+    let pair = |a: &str, b: &str| KeyKind::Segmented {
+        variants: vec![a.to_owned(), b.to_owned()],
     };
     // (path, its kind: the words it is stored as, or a list of text)
     let want: Vec<(String, KeyKind)> = [
@@ -229,7 +229,7 @@ fn load_remote_images_says_what_trusted_means_and_starts_at_ask() {
 #[test]
 fn the_schema_reads_back_as_it_was_written() {
     let dir = tempfile::tempdir().unwrap();
-    let path = schema().write_to(dir.path()).unwrap();
+    let path = settings_store_fs::write_schema(&schema(), dir.path()).unwrap();
     assert_eq!(path.file_name().unwrap(), "mailo.settings.toml");
     let back = Schema::from_toml(&std::fs::read_to_string(&path).unwrap()).unwrap();
     assert_eq!(back, schema());

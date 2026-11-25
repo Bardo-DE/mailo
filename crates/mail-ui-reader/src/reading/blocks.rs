@@ -1,12 +1,12 @@
 //! The sandboxed frame displaying the message body.
 
-use chordkit::StandardAction;
 use dioxus::core::Task;
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
-use ds::prelude::use_keys;
+use keymap::StandardAction;
 use mail_domain::MessageId;
 use std::rc::Rc;
+use ui_components::prelude::use_keys;
 
 use super::words;
 

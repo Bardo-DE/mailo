@@ -1,4 +1,4 @@
-//! A link inside the Original frame on Blitz: quire's `FrameLinks::intercept(..).with_hover(..)`.
+//! A link inside the Original frame on Blitz: the UI kit's `FrameLinks::intercept(..).with_hover(..)`.
 //!
 //! The frame never navigates (ds-native gives every frame document a navigation provider that
 //! only reports the click), so a stranger's page is never loaded into the reader. The click
@@ -22,11 +22,11 @@
 //! the frame's tag and the `src` the image was drawn from. The reader that drew the frame opens
 //! it in Peek when it is one of that message's own parts ([`FrameImages`]).
 
-use ds::prelude::Point;
-use ds_blitz::{FrameImageClick, FrameLink, FrameLinkHover, FrameLinkMenu, FrameLinks, HoverPhase};
 use mail_reader::SafeUrl;
 use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::watch;
+use ui_blitz::{FrameImageClick, FrameLink, FrameLinkHover, FrameLinkMenu, FrameLinks, HoverPhase};
+use ui_components::prelude::Point;
 
 /// Whatever opens a link: the system browser in the window, a recorder in a test.
 pub trait Browse: Send + Sync + 'static {
@@ -51,7 +51,7 @@ pub struct Pointed {
     pub href: String,
 }
 
-/// The link under the pointer in any Original frame, as the window's root context. quire reports
+/// The link under the pointer in any Original frame, as the window's root context. the UI kit reports
 /// a crossing on the UI thread, outside any component; the reader's pill hears it here
 /// (`ui/hover`). Cloning shares it.
 #[derive(Clone)]
@@ -64,7 +64,7 @@ impl std::fmt::Debug for FramePill {
 }
 
 impl FramePill {
-    /// A pill no link is under yet, and the sender quire's hover handler writes to.
+    /// A pill no link is under yet, and the sender the UI kit's hover handler writes to.
     pub fn new() -> (FramePill, watch::Sender<Option<Pointed>>) {
         let (sender, receiver) = watch::channel(None);
         (FramePill(receiver), sender)
@@ -89,7 +89,7 @@ pub struct LinkAsked {
 }
 
 /// The last context menu asked over a link in any Original frame, until the reader's own
-/// `oncontextmenu` for the same press takes it, as the window's root context. quire reports it
+/// `oncontextmenu` for the same press takes it, as the window's root context. the UI kit reports it
 /// on the UI thread, outside any component. Taken, not read: a right click that lands on no link
 /// reports nothing, and must not find the last link's menu still waiting. Cloning shares it.
 #[derive(Clone)]
@@ -151,7 +151,7 @@ pub struct ImageClicked {
     pub src: String,
 }
 
-/// The last image clicked in any Original frame, as the window's root context. quire reports the
+/// The last image clicked in any Original frame, as the window's root context. the UI kit reports the
 /// click on the UI thread, outside any component; the reader that drew the frame hears it here
 /// and opens the image in Peek (`ui/reading`). Cloning shares it.
 #[derive(Clone)]
@@ -164,7 +164,7 @@ impl std::fmt::Debug for FrameImages {
 }
 
 impl FrameImages {
-    /// Nothing clicked yet, and the sender quire's image handler writes to.
+    /// Nothing clicked yet, and the sender the UI kit's image handler writes to.
     pub fn new() -> (FrameImages, watch::Sender<Option<ImageClicked>>) {
         let (sender, receiver) = watch::channel(None);
         (FrameImages(receiver), sender)

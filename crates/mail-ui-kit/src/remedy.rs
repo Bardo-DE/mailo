@@ -62,8 +62,8 @@ pub fn plainly(said: &str, why: impl std::fmt::Display) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use account_provider::Issuer;
     use mail_client::Fault;
-    use porter_provider::Issuer;
 
     fn address() -> String {
         "ada@example.test".to_owned()

@@ -4,13 +4,13 @@
 //! the loop behaves when bytes arrive in pieces or a peer hangs up, and a mock transport would
 //! only assert my own assumptions back at me.
 
+use account_client::AuthenticatedStream;
+use account_core::stream::{ByteStream, DuplexEnd, duplex};
 use mail_domain::{Retry, Retryable, Tls};
 use mail_net::Transport;
 use mail_proto::{IoNeed, IoReady, Machine, Progress, ProtoError, Refusal};
 use mail_runtime::drive::{QUIET, WIND_DOWN};
 use mail_runtime::{RuntimeError, drive};
-use porter_client::AuthenticatedStream;
-use porter_core::stream::{ByteStream, DuplexEnd, duplex};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;

@@ -7,10 +7,10 @@ use crate::changes::Topics;
 use crate::contact::learn::{self, Event, NameRank, Needle, Row, Seen};
 use crate::contact::ledger::{self, Ledger};
 use crate::contact::{AddressBook, Contact, Origin, Tally};
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::{Address, BlobId, DraftId, MailboxRole, Message, MessageId, SendState};
-use porter_core::AccountId;
 use rusqlite::{Connection, OptionalExtension, params};
 
 const COLUMNS: &str = "address, name, name_rank, name_at, written_count, written_last, \

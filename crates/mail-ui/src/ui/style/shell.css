@@ -3,10 +3,10 @@
    the keyboard, without a ring around the entire window. */
 .app:focus { outline: none; }
 /* Line heights, named once: message text 1.65, a title 1.15 (the subject, tight over the lines
-   under it), a heading written in a message 1.25. quire has no line-height token. */
+   under it), a heading written in a message 1.25. the UI kit has no line-height token. */
 .app, .add-account-window { --lh-read: 1.65; --lh-title: 1.15; --lh-head: 1.25; }
 /* One line, cut short with an ellipsis where it no longer fits (Blitz draws `text-overflow`), and
-   whole where it does: no fade over text that fits. mailo's own, since a `ds-` class is quire's to
+   whole where it does: no fade over text that fits. mailo's own, since a `ds-` class is the UI kit's to
    put on its elements (`common::classed`). */
 .truncate { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 /* Positioned: the edge strip, the peeking sidebar and the send pill are placed against the window. */
@@ -19,7 +19,7 @@
   color: var(--f-ink);
   background: transparent;
 }
-/* The window is quire's `SplitView`: the sidebar pane, then the card. Hidden, the sidebar's edge
+/* The window is the UI kit's `SplitView`: the sidebar pane, then the card. Hidden, the sidebar's edge
    and its peek live in a zero-width host at the window's left edge, which the peek floats from. */
 .edge-host { position: absolute; left: 0; top: 0; bottom: 0; width: 0; }
 /* The frame's two gradient layers are the `Ds` root's (`.ds-layer`): it cross-fades them itself
@@ -28,8 +28,8 @@
 .side, .card { min-height: 0; min-width: 0; }
 /* Pinned, the sidebar fills its pane; peeking it is placed by its own rule. */
 .side[*|data-side="shown"] { height: 100%; box-sizing: border-box; }
-/* The sidebar is quire's `EdgePeek` (`nav.ds-side`): pinned it is this column; hidden and peeking
-   quire floats it over the card, so nothing here may set its `position`. */
+/* The sidebar is the UI kit's `EdgePeek` (`nav.ds-side`): pinned it is this column; hidden and peeking
+   the UI kit floats it over the card, so nothing here may set its `position`. */
 .side {
   display: flex; flex-direction: column; gap: var(--s-8);
   padding: var(--s-10) var(--s-10) var(--s-8); min-height: 0; color: var(--f-ink); overflow: hidden;
@@ -38,20 +38,20 @@
 .slide { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: var(--s-4); }
 /* A sideways swipe over the sidebar carries the Space's name and its lists with the fingers, and
    springs them home from where they were left (`sidebar::pager`, which sets `--space-dx` on each
-   while it is off its place). A switch plays quire's Space slide on them instead. */
+   while it is off its place). A switch plays the UI kit's Space slide on them instead. */
 .side-title[*|data-swipe="live"], .slide[*|data-swipe="live"] { transform: translateX(var(--space-dx)); }
 /* A folder the person does not follow is drawn quieter. */
 .dim:not([*|aria-selected="true"]) { color: var(--ink-faint); }
-/* The sidebar's head and foot are quire's Spaces kit (`SpaceHead`, `SpacesFoot`). The head is
+/* The sidebar's head and foot are the UI kit's Spaces kit (`SpaceHead`, `SpacesFoot`). The head is
    a row of mailo's: the Space's name takes what is free on the left, Downloads stands at the
    right inset, where the foot's chevron stands below it. */
 .side-head { display: flex; align-items: center; gap: var(--s-6); min-width: 0; }
 .side-head > .side-title { flex: 1 1 auto; min-width: 0; }
 .side-head > .downloads-hold { flex: none; }
-/* The foot's two ends are mailo's holds. quire's dots group takes the foot's free width and
+/* The foot's two ends are mailo's holds. the UI kit's dots group takes the foot's free width and
    sets its dots from its start; the ends here outweigh it a thousand to one for that width and
    share it equally, so the group is left as wide as its dots and stands at the foot's centre
-   whatever either end holds. The dots' size and the gap between them are quire's
+   whatever either end holds. The dots' size and the gap between them are the UI kit's
    (`space_editor.css`, `spaces.css`). */
 .side .foot-lead, .side .foot-end { display: flex; align-items: center; flex: 1000 1 0; }
 .side .foot-end { justify-content: flex-end; }
@@ -81,7 +81,7 @@
 .app.message-window { grid-template-columns: minmax(0, 1fr); }
 .message-window .card { grid-template-columns: minmax(0, 1fr); }
 .list-col { position: relative; display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; background: var(--surface); }
-/* The list's header: quire's `Toolbar` holds it as its centre. */
+/* The list's header: the UI kit's `Toolbar` holds it as its centre. */
 .list-head { display: flex; align-items: center; gap: var(--s-8); width: 100%; min-width: 0; }
 .list-head h2 { font-size: var(--fs-title); min-width: 0; flex: 0 1 auto; white-space: nowrap; overflow: hidden; }
 /* A line of what the list is doing or why it is not: faint, and in the danger ink when it is bad.

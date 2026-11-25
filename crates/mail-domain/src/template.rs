@@ -17,8 +17,8 @@ use crate::draft::{Draft, PendingAttachment, SendState};
 use crate::id::{DraftId, IdentityId, TemplateId};
 use crate::protect::{self, Mode};
 use crate::receipt::ReceiptRequest;
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
-use porter_core::AccountId;
 use serde::{Deserialize, Serialize};
 
 /// What a template is called when neither its maker nor its subject says.

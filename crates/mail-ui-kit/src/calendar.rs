@@ -4,7 +4,7 @@
 //! fake in the tests, which must never reach a calendar. Both the reader (Add to Calendar) and
 //! Settings (which calendar) draw over it, so it sits below them.
 
-use porter_calendar::{CalendarError, CalendarRef, CalendarStore, Event, Stored};
+use account_calendar::{CalendarError, CalendarRef, CalendarStore, Event, Stored};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -12,7 +12,7 @@ use std::sync::Arc;
 /// A future the seam hands back: boxed, so [`Desk`] can be a trait object.
 pub type Boxed<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-/// [`CalendarStore`], object-safe. Every store is one: implement the porter trait, and this
+/// [`CalendarStore`], object-safe. Every store is one: implement the accounts service trait, and this
 /// comes with it.
 pub trait Desk: Send + Sync {
     /// Every calendar the store holds.

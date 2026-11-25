@@ -39,6 +39,7 @@ mod vacation;
 pub use client::{Auth, Client, find_session, safe_url};
 
 use crate::{RuntimeError, SyncReport};
+use account_core::{AccountId, Credential, SecretKey, SecretPurpose};
 use chrono::{DateTime, Utc};
 use mail_domain::{
     AccountCaps, AccountPlan, ArchiveMeans, Condstore, ConnectionBudget, ExpungeMeans, HttpAuth,
@@ -49,7 +50,6 @@ use mail_net::Failure;
 use mail_proto::jmap::{Identity, Mailboxes};
 use mail_secrets::AccountSecrets;
 use mail_store::{SqliteStore, Store};
-use porter_core::{AccountId, Credential, SecretKey, SecretPurpose};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -165,13 +165,6 @@ impl JmapEngine {
             (Credential::ApiKey(_) | Credential::KeyPair { .. }, _) => {
                 return Err(RuntimeError::Secrets(Failure::said(
                     "the credential kept for this account is not a password or token",
-                )));
-            }
-            // A kind this build does not know is not read as "no sign-in", which asks the person
-            // to sign in again and writes over it: the account waits for a build that knows it.
-            _ => {
-                return Err(RuntimeError::Connect(Failure::said(
-                    "the credential kept for this account is of a kind this build does not know",
                 )));
             }
         })

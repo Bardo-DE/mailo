@@ -14,7 +14,7 @@ use mail_ui_reader::invite::draw::{Disclosure, InviteCard};
 /// The card with its Details open, so every part of it is drawn.
 fn Alone(card: Card) -> Element {
     let known = use_signal(|| None);
-    rsx! { ds::prelude::Ds { appearance: ds::prelude::Appearance::default(), material: ds::prelude::Material::Window, InviteCard { card, known, opens: Disclosure::Open } } }
+    rsx! { ui_components::prelude::Ds { appearance: ui_components::prelude::Appearance::default(), material: ui_components::prelude::Material::Window, InviteCard { card, known, opens: Disclosure::Open } } }
 }
 
 /// Nine hours east of UTC: never Berlin's offset, so the organiser's time always differs.

@@ -10,6 +10,7 @@
 
 use super::Destination;
 use super::parse::{Parsed, learns_from};
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_domain::autocrypt::{Sighting, effective_date};
 use mail_domain::threading::{self, PROVIDER_PREFIX};
@@ -18,7 +19,6 @@ use mail_domain::{
     MessageKey, PartContent, ReadState, RemoteRef, Row, Star, SyncCursor, Taught, ThreadId,
     UidValidity,
 };
-use porter_core::AccountId;
 use std::collections::HashMap;
 
 /// What the store already holds that a batch's threading asks about: the conversation a

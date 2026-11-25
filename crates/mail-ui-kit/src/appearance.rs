@@ -6,31 +6,33 @@
 //! to the file that holds someone's mail, or be able to fail a migration.
 //!
 //! The look of the window is the desktop's, not mailo's: theme, accent, motion and Look are
-//! `quire/appearance.toml`, the one file the shell and detent read and write too, and the
+//! `bardo/appearance.toml`, the one file the shell and Settings read and write too, and the
 //! window follows it live (`launch::DesktopSettings`). mailo keeps no appearance file of its own
 //! and writes none. Three older files are still read from mailo's own directory:
 //!
 //! - `mailo.toml` held mailo's own choice of provider marks. That is a key of
 //!   `mailo/settings.toml` now (`mail_ui_model::settings`), which read it once; nothing writes it.
-//! - `appearance.toml` is what mailo kept for quire between v0.2.0 and the desktop's own store.
+//! - `appearance.toml` is what mailo kept for the UI kit between v0.2.0 and the desktop's own store.
 //!   [`adopt`] copies it into the desktop's directory once, when the desktop has none, and never
 //!   writes or deletes it, so going back to an older build loses nothing.
-//! - `appearance.json` is what mailo wrote before quire. Read, never written or deleted
+//! - `appearance.json` is what mailo wrote before the UI kit. Read, never written or deleted
 //!   ([`legacy`]); its theme seeds the desktop's file when nothing else does.
 
 use crate::view::Marks;
-use ds::prelude::*;
-use ds_settings::{AppName, AppearanceFile, ConfigRoot};
 use mail_client::config::{read_json, write_text};
 use serde::Deserialize;
 use serde::de::Deserializer;
+use settings_store_fs::ConfigRoot;
+use settings_types::AppName;
 use std::path::{Path, PathBuf};
+use ui_components::prelude::*;
+use ui_settings::AppearanceFile;
 
-/// What mailo wrote before quire: theme, motion and marks in one JSON file.
+/// What mailo wrote before the UI kit: theme, motion and marks in one JSON file.
 pub const LEGACY_FILE_NAME: &str = "appearance.json";
 
 /// The desktop's appearance file, and the person's stylesheet beside it.
-const QUIRE_FILE_NAME: &str = "appearance.toml";
+const DESKTOP_FILE_NAME: &str = "appearance.toml";
 const STYLE_FILE_NAME: &str = "style.css";
 
 /// What [`adopt`] did, for the one line `main` may say about it.
@@ -48,22 +50,22 @@ pub enum Adopted {
 
 /// Bring mailo's old appearance into the desktop's store, once.
 ///
-/// `from` is mailo's config directory and `to` the desktop's (`quire/`). The desktop's
+/// `from` is mailo's config directory and `to` the desktop's (`bardo/`). The desktop's
 /// `appearance.toml` wins whenever it exists: it is the person's, set in Settings or by another
 /// program, and a file mailo kept for itself must never override it. Only when it is missing is
 /// mailo's `appearance.toml` copied over byte for byte (its keys are the desktop's: it was
-/// quire's file), else the theme of `appearance.json` seeds one; the accents mailo had are
+/// the UI kit's file), else the theme of `appearance.json` seeds one; the accents mailo had are
 /// retired and motion is an accessibility preference now, so neither carries. The person's
 /// `style.css` follows the same rule. Nothing in `from` is written, moved or deleted, and once
 /// `to` has the file this does nothing, so mailo stops touching its own copy for good.
 pub fn adopt(from: &Path, to: &Path) -> Adopted {
-    let mut adopted = adopt_file(from, to, QUIRE_FILE_NAME).unwrap_or_else(|| {
-        if to.join(QUIRE_FILE_NAME).exists() {
+    let mut adopted = adopt_file(from, to, DESKTOP_FILE_NAME).unwrap_or_else(|| {
+        if to.join(DESKTOP_FILE_NAME).exists() {
             Adopted::Nothing
         } else if from.join(LEGACY_FILE_NAME).exists() {
             let mut file = AppearanceFile::default();
             file.appearance.theme = legacy(from).theme;
-            match toml::to_string(&file).map(|text| write_text(to, QUIRE_FILE_NAME, &text)) {
+            match toml::to_string(&file).map(|text| write_text(to, DESKTOP_FILE_NAME, &text)) {
                 Ok(Ok(())) => Adopted::FromJson,
                 _ => Adopted::FirstRun,
             }
@@ -136,12 +138,12 @@ fn de_marks<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Marks, D::Erro
         .unwrap_or_default())
 }
 
-/// Where the desktop keeps its appearance: [`ConfigRoot::Xdg`] on every platform, the `quire`
-/// directory. On macOS that is `~/.config/quire`, and on Windows, where `HOME` is not usually
-/// set, it is None and the window's look is quire's default. quire owns that rule, so the
+/// Where the desktop keeps its appearance: [`ConfigRoot::Xdg`] on every platform, the `bardo`
+/// directory. On macOS that is `~/.config/bardo`, and on Windows, where `HOME` is not usually
+/// set, it is None and the window's look is the UI kit's default. The UI kit owns that rule, so the
 /// migration ([`adopt`]) is handed this directory and not mailo's.
 pub fn desktop_dir() -> Option<PathBuf> {
-    ConfigRoot::Xdg.dir(AppName::QUIRE)
+    ConfigRoot::Xdg.dir(AppName::BARDO)
 }
 
 /// Config and state directories the window reads and writes.
@@ -158,8 +160,8 @@ pub struct WindowDirs {
 mod tests {
     use super::{Adopted, Legacy, adopt, legacy};
     use crate::view::{Marks, Theme};
-    use ds::prelude::{Accent, Motion};
     use std::path::Path;
+    use ui_components::prelude::{Accent, Motion};
 
     fn entries(dir: &Path) -> Vec<String> {
         let mut names = std::fs::read_dir(dir)
@@ -272,7 +274,7 @@ mod tests {
         // design/22-SETTINGS.md section 2, "Mailo migration": mailo's file is read once, when
         // the desktop has none, and written nowhere. TempDirs, never the real config directory.
         let root = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-        let (mailo, desktop) = (root.path().join("mailo"), root.path().join("quire"));
+        let (mailo, desktop) = (root.path().join("mailo"), root.path().join("bardo"));
         let kept = "[appearance]\ntheme = \"dark\"\naccent = \"green\"\n";
         write(&mailo, "appearance.toml", kept);
         write(&mailo, "style.css", "body { color: red }");
@@ -305,7 +307,7 @@ mod tests {
     #[test]
     fn a_desktop_that_has_an_appearance_is_never_overwritten() {
         let root = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-        let (mailo, desktop) = (root.path().join("mailo"), root.path().join("quire"));
+        let (mailo, desktop) = (root.path().join("mailo"), root.path().join("bardo"));
         write(
             &mailo,
             "appearance.toml",
@@ -326,12 +328,12 @@ mod tests {
     #[test]
     fn appearance_json_seeds_the_desktops_file_when_it_is_all_there_is() {
         let root = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-        let (mailo, desktop) = (root.path().join("mailo"), root.path().join("quire"));
+        let (mailo, desktop) = (root.path().join("mailo"), root.path().join("bardo"));
         let json = r#"{"theme":"dark","motion":"calm","marks":"letters"}"#;
         write(&mailo, "appearance.json", json);
 
         assert_eq!(adopt(&mailo, &desktop), Adopted::FromJson);
-        let file: ds_settings::AppearanceFile =
+        let file: ui_settings::AppearanceFile =
             toml::from_str(&read(&desktop, "appearance.toml")).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(file.appearance.theme, Theme::Dark);
         // Motion is an accessibility preference now, and mailo's "calm" was a style: it starts
@@ -348,7 +350,7 @@ mod tests {
         // A second run reads nothing from the JSON any more.
         write(&mailo, "appearance.json", r#"{"theme":"light"}"#);
         assert_eq!(adopt(&mailo, &desktop), Adopted::Nothing);
-        let again: ds_settings::AppearanceFile =
+        let again: ui_settings::AppearanceFile =
             toml::from_str(&read(&desktop, "appearance.toml")).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(again, file);
     }
@@ -356,7 +358,7 @@ mod tests {
     #[test]
     fn nothing_old_is_a_first_run_and_writes_nothing() {
         let root = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-        let (mailo, desktop) = (root.path().join("mailo"), root.path().join("quire"));
+        let (mailo, desktop) = (root.path().join("mailo"), root.path().join("bardo"));
         assert_eq!(adopt(&mailo, &desktop), Adopted::FirstRun);
         assert!(!desktop.exists());
     }

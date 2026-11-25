@@ -11,7 +11,7 @@
 # - Microsoft: an app registration that accepts personal Microsoft accounts and work or school
 #   accounts, as a public client with a loopback redirect. Its endpoints below name the `common`
 #   tenant; that is what lets a personal Outlook.com or Hotmail address sign in.
-# - Yahoo: waits on porter naming Yahoo as an issuer; see the pull request.
+# - Yahoo: waits on the accounts service naming Yahoo as an issuer; see the pull request.
 
 [[client]]
 issuer = "google"

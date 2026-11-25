@@ -13,9 +13,9 @@
 
 pub use mail_logic::account::RemoveError;
 
+use account_core::AccountId;
 use mail_secrets::AccountSecrets;
 use mail_store::{Freed, SqliteStore};
-use porter_core::AccountId;
 
 /// An account that was removed.
 #[derive(Debug, Clone, PartialEq, Eq)]

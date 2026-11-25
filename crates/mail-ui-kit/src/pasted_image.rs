@@ -1,10 +1,10 @@
 //! A picture on the clipboard, pasted into the composer's body.
 //!
-//! quire's clipboard (`ds_blitz::clipboard`) reads text, HTML and files, and an edit surface's
-//! paste hands over only text or HTML (`ds::host::pasted::Pasted`): a clipboard that holds only a
+//! the UI kit's clipboard (`ui_blitz::clipboard`) reads text, HTML and files, and an edit surface's
+//! paste hands over only text or HTML (`ui_components::host::pasted::Pasted`): a clipboard that holds only a
 //! picture (a screenshot, an image copied from a browser or a viewer) pastes nothing at all. So
 //! when the paste chord brought the body nothing, the body asks here, and the picture is read
-//! from the clipboard as PNG. gap(quire): a `Pasted::Image` from the surface would make this one
+//! from the clipboard as PNG. gap(the UI kit): a `Pasted::Image` from the surface would make this one
 //! paste, the Edit menu's Paste included.
 //!
 //! What reads it is a [`ClipboardImage`] seam, like `pick::Dialogs`: a test hands the window its

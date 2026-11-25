@@ -12,8 +12,6 @@
 //! ([`mail_os::update::Running::here`]): a test's window, and a mailo built by hand, never do.
 
 use dioxus::prelude::*;
-use ds::prelude::*;
-use ds::style::tokens::control_size::ControlSize;
 use mail_os::update::{Channel, Failure, Running, fetch, install, manifest};
 use mail_ui_kit::press::on_primary;
 use mail_ui_model::copy;
@@ -22,6 +20,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+use ui_components::prelude::*;
+use ui_components::style::tokens::control_size::ControlSize;
 
 /// How long after the first window opens the first look waits, so it is not in the launch's way.
 const FIRST: Duration = Duration::from_secs(60);
@@ -228,7 +228,7 @@ pub(super) fn UpdateBanner() -> Element {
         {
             pending.relaunch = true;
         }
-        if let Some(app) = try_consume_context::<ds_blitz::AppHandle>() {
+        if let Some(app) = try_consume_context::<ui_blitz::AppHandle>() {
             let _ = app.quit();
         }
     };

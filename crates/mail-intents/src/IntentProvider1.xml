@@ -1,7 +1,7 @@
 <!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN"
  "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
 <node>
- <interface name="org.quire.IntentProvider1">
+ <interface name="org.bardo.IntentProvider1">
    <method name="Perform">
      <arg name="invocation" type="s" direction="in"/>
      <arg name="options" type="a{sv}" direction="in"/>

@@ -4,14 +4,15 @@
 //! words, not an empty folder. The window is handed no directories, so nothing here writes
 //! outside the `TempDir`.
 
-use ds_blitz::{FocusFallback, NetPolicy};
-use ds_harness::{Clock, Harness, HarnessConfig, Viewport};
+use ui_blitz::NetPolicy;
+use ui_harness::{Clock, Harness, HarnessConfig, Viewport};
+use ui_host_hooks::FocusFallback;
 
 use crate::settle;
+use account_core::AccountId;
 use mail_core::{SqliteStore, Store};
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
-use porter_core::AccountId;
 use settle::settle_until;
 use std::sync::{Arc, mpsc};
 use std::time::Duration;

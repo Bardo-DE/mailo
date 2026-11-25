@@ -1,6 +1,7 @@
 //! The client over real stores: values shared, read again when a commit touches what they read
 //! and not otherwise, gathered, dropped, and heard from another process.
 
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_client::query::{Accounts, Counts};
 use mail_client::{Client, ClientConfig, ClientError, Live, Query, Snapshot, Topics};
@@ -11,7 +12,6 @@ use mail_domain::{
 };
 use mail_store::testing::{in_memory, seed_account, seed_label};
 use mail_store::{SqliteStore, Store};
-use porter_core::AccountId;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};

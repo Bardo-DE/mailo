@@ -10,12 +10,12 @@ use crate::ui::fixtures::{settle_quiet, settle_until, step_clock, step_clock_unt
 use dioxus::html::input_data::keyboard_types::Modifiers;
 use dioxus::prelude::*;
 use dioxus_core::{ElementId, VirtualDom};
-use ds::base::time::clock::VirtualClock;
-use ds::motion::settle::settle as anim_settle;
-use ds::prelude::*;
 use mail_client::testing::{SqliteStore, Store};
 use mail_domain::*;
 use std::sync::Arc;
+use ui_components::base::time::clock::VirtualClock;
+use ui_components::motion::settle::settle as anim_settle;
+use ui_components::prelude::*;
 
 const DANA: &str = "Re: UIDL stability across a UIDVALIDITY change";
 /// The row under Dana's in the Inbox: the next newest.
@@ -106,7 +106,7 @@ async fn undo_restores_the_mailboxes_exactly() {
 
     archive_dana(&mut dom, &seen, &store, dana).await;
     assert_ne!(mailboxes(&store, dana), before, "the archive did nothing");
-    // The toast is quire's, and its host lays it out a frame after the push: draw until it has,
+    // The toast is the UI kit's, and its host lays it out a frame after the push: draw until it has,
     // and it names the op and offers the undo.
     let mut page = String::new();
     for _ in 0..8 {
@@ -124,7 +124,7 @@ async fn undo_restores_the_mailboxes_exactly() {
         &mut dom,
         "z",
         crate::ui::fixtures::PRIMARY,
-        ElementId(INSIDE_THE_SHELL as usize),
+        ElementId::from_raw(INSIDE_THE_SHELL as usize),
     );
 
     assert_eq!(
@@ -243,7 +243,7 @@ async fn an_opened_conversation_is_in_command_k_recent_and_never_leaves_on_the_c
         &mut dom,
         "k",
         crate::ui::fixtures::PRIMARY,
-        ElementId(INSIDE_THE_SHELL as usize),
+        ElementId::from_raw(INSIDE_THE_SHELL as usize),
     );
     settle_quiet(&mut dom).await;
     let recent = words_after(&dioxus_ssr::render(&dom), "Recent");
@@ -262,7 +262,7 @@ async fn an_opened_conversation_is_in_command_k_recent_and_never_leaves_on_the_c
         space,
         thread,
         mail_ui_kit::today::at(
-            now - chrono::Duration::from_std(ds::components::app::spaces::IDLE).unwrap()
+            now - chrono::Duration::from_std(ui_components::components::app::spaces::IDLE).unwrap()
                 - chrono::TimeDelta::seconds(5),
         ),
     );
@@ -320,7 +320,7 @@ async fn escape_drops_nothing() {
         &mut dom,
         "Escape",
         Modifiers::empty(),
-        ElementId(INSIDE_THE_SHELL as usize),
+        ElementId::from_raw(INSIDE_THE_SHELL as usize),
     );
     pointer(&mut dom, "pointerup", archive, at(120.0, 300.0));
 
@@ -365,7 +365,7 @@ async fn the_star_marks_only_starred_rows_and_a_press_unstars_that_one() {
 /// leaving unseen and the rows under it healed for nothing. The exit it interrupted settles on
 /// its own clock, and the row must outlive it, drawn once and no longer leaving.
 ///
-/// Quire's clock is the test's: the undo lands while the exit is under way however long the
+/// The UI kit's clock is the test's: the undo lands while the exit is under way however long the
 /// machine takes to get there, and only then do the exit's and the heal's timers run.
 #[tokio::test]
 async fn an_undo_mid_exit_keeps_the_row_once_and_heals_nothing() {
@@ -401,7 +401,7 @@ async fn an_undo_mid_exit_keeps_the_row_once_and_heals_nothing() {
         &mut dom,
         "z",
         crate::ui::fixtures::PRIMARY,
-        ElementId(INSIDE_THE_SHELL as usize),
+        ElementId::from_raw(INSIDE_THE_SHELL as usize),
     );
     settle_until(
         &mut dom,

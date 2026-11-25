@@ -7,11 +7,11 @@
 //! under the head, as banners nobody can miss.
 
 use dioxus::prelude::*;
-use ds::components::content::label::{LabelRole, LabelStyle};
-use ds::components::overlays::inline_banner::InlineBanner;
-use ds::prelude::*;
 use mail_domain::{BlobId, MessageId};
 use std::sync::Arc;
+use ui_components::components::content::label::{LabelRole, LabelStyle};
+use ui_components::components::overlays::inline_banner::InlineBanner;
+use ui_components::prelude::*;
 
 use super::said::{Said, Tone};
 use super::{Busy, Look, Unlock, cached, lookup, seams, short, unlock};

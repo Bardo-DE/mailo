@@ -4,12 +4,12 @@
 use super::{RemoveError, remove};
 use crate::account::{Credentials, add_with_password};
 use crate::support_tests::{now, pop3};
+use account_core::{AccountId, Credential, SecretKey, SecretPurpose};
+use account_secrets::{MemorySecrets, Secrets, SecretsError};
 use mail_domain::id::new_account_id;
 use mail_logic::password::Password;
 use mail_secrets::{ClientRegistry, block_on};
 use mail_store::SqliteStore;
-use porter_core::{AccountId, Credential, SecretKey, SecretPurpose};
-use porter_secrets::{MemorySecrets, Secrets, SecretsError};
 
 const KEPT: &str = "kept@example.edu";
 const GONE: &str = "gone@example.edu";
@@ -155,8 +155,8 @@ fn a_keyring_that_will_not_forget_stops_the_removal_with_nothing_deleted() {
 
 #[test]
 fn removing_an_account_forgets_every_purpose_of_it_through_delete_account() {
-    use porter_capability::CapabilityKind;
-    use porter_core::SecretText;
+    use account_capability::CapabilityKind;
+    use account_core::SecretText;
     let secrets = MemorySecrets::default();
     let store = two_accounts(&secrets);
     let gone = account_of(&store, GONE);

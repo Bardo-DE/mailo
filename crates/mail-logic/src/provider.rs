@@ -6,9 +6,9 @@
 //! which has no host. A lookalike (`imap.gmail.com.evil.test`) is not Google.
 
 use crate::discover::known;
+use account_provider::Issuer;
 use chrono::{DateTime, Utc};
 use mail_domain::{AccountPlan, AuthPlan, Incoming, Outgoing};
-use porter_provider::Issuer;
 
 /// A mail host the window knows by name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

@@ -1,4 +1,4 @@
-//! The Space's menu: quire's (`SpaceMenu`), with mail's Accounts ▸ in its slot.
+//! The Space's menu: the UI kit's (`SpaceMenu`), with mail's Accounts ▸ in its slot.
 //!
 //! Appearance, New Space and Delete are the kit's; Edit Space… opens the Space's page in Settings
 //! (`settings_window::open_space`), where its name, colour, theme and accounts are. Accounts
@@ -9,10 +9,8 @@
 //! Today.
 
 use crate::ui::add_account::{AddPick, Join, add_menu, offered_redirects, picked};
+use account_core::AccountId;
 use dioxus::prelude::*;
-use ds::components::app::spaces::SpaceMenu;
-use ds::components::menus::item::item::{AfterPick, MenuItem};
-use ds::prelude::{Availability, Check, Icon, MenuImage};
 use mail_client::profile::ProfileId;
 use mail_ui_kit::appearance::WindowDirs;
 pub(in crate::ui) use mail_ui_kit::data::account_names as accounts;
@@ -21,7 +19,9 @@ pub(in crate::ui) use mail_ui_kit::space::toggled;
 use mail_ui_kit::space::{Handle, Mail, Recall, SpaceId};
 use mail_ui_kit::today::Today;
 use mail_ui_model::copy;
-use porter_core::AccountId;
+use ui_components::components::app::spaces::SpaceMenu;
+use ui_components::components::menus::item::item::MenuItem;
+use ui_components::prelude::{Availability, Check, Icon, MenuImage};
 
 /// A pick in Accounts ▸: an account put in or taken out, or a way to add one.
 #[derive(Debug, Clone, PartialEq)]
@@ -37,7 +37,7 @@ pub(in crate::ui) enum AccountPick {
 pub(in crate::ui) fn accounts_menu(
     shown: &[AccountId],
     accounts: &[(AccountId, String)],
-    redirects: &[(porter_provider::Issuer, String)],
+    redirects: &[(account_provider::Issuer, String)],
 ) -> Vec<MenuItem<AccountPick>> {
     let mut rows: Vec<MenuItem<AccountPick>> = accounts
         .iter()
@@ -45,7 +45,7 @@ pub(in crate::ui) fn accounts_menu(
             let on = shown.contains(id);
             MenuItem::new(AccountPick::Toggle(id.clone()), name.clone())
                 .with_check(if on { Check::On } else { Check::Off })
-                .with_after(AfterPick::KeepOpen)
+                .with_keep_open(true)
         })
         .collect();
     if !rows.is_empty() {

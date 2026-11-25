@@ -18,11 +18,11 @@ pub mod signing_store;
 pub mod testing;
 pub mod tokens;
 
+pub use account_oauth::ClientRegistry;
 pub use account_secrets::{
     AccountSecrets, PlatformSecrets, SecretTrouble, block_on, platform_secrets,
 };
 pub use error::CredentialError;
 pub use no_keyring::NoKeyring;
-pub use porter_oauth::ClientRegistry;
 pub use signing_store::{KeyringSigningStore, SigningStore, off_runtime};
 pub use tokens::{AfterRefusal, Held, OAuthTokens, Token, TokenSource};

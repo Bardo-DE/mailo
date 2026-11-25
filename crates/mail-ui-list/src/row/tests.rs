@@ -5,9 +5,9 @@ use dioxus::html::input_data::keyboard_types::Modifiers;
 
 #[test]
 fn only_the_primary_button_opens_or_picks_a_row() {
-    use chordkit::{Desktop, Platform};
-    use ds::base::press::{PointerButton, Press};
+    use keymap::{Desktop, Platform};
     use mail_ui_model::selection::Click;
+    use ui_components::base::press::{PointerButton, Press};
     let ours = Platform::Linux {
         desktop: Desktop::Ours,
     };
@@ -32,7 +32,7 @@ fn only_the_primary_button_opens_or_picks_a_row() {
             "command on our desktop",
             ours,
             PointerButton::Primary,
-            Modifiers::SUPER,
+            Modifiers::META,
             Some(Click::Toggle),
         ),
         (
@@ -60,7 +60,7 @@ fn only_the_primary_button_opens_or_picks_a_row() {
             "shift wins over the primary key",
             ours,
             PointerButton::Primary,
-            Modifiers::SHIFT | Modifiers::SUPER,
+            Modifiers::SHIFT | Modifiers::META,
             Some(Click::Range),
         ),
         (

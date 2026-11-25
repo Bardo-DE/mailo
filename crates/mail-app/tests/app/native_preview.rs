@@ -9,9 +9,9 @@
 //! request its documents make beyond inline `data:` goes to a recorder that refuses it.
 
 use base64::Engine as _;
-use ds::prelude::ShortcutKey as Key;
-use ds_blitz::{AppNet, NetDecision, NetPolicy, NetReply, NetRequest};
-use ds_harness::{Clock, Harness, HarnessConfig, Viewport};
+use ui_blitz::{AppNet, NetDecision, NetPolicy, NetReply, NetRequest};
+use ui_components::prelude::ShortcutKey as Key;
+use ui_harness::{Clock, Harness, HarnessConfig, Viewport};
 
 use crate::settle;
 use settle::settle_until;
@@ -253,9 +253,9 @@ pub(super) fn open_row(harness: &mut Harness, n: usize) {
     let rect = harness
         .rect(&subject)
         .unwrap_or_else(|| panic!("{subject} is not drawn:\n{}", harness.html()));
-    harness.click(ds::prelude::Point {
-        x: ds::prelude::Px(rect.origin.x.0 + 24.0),
-        y: ds::prelude::Px(rect.origin.y.0 + rect.size.height.0 / 2.0),
+    harness.click(ui_components::prelude::Point {
+        x: ui_components::prelude::Px(rect.origin.x.0 + 24.0),
+        y: ui_components::prelude::Px(rect.origin.y.0 + rect.size.height.0 / 2.0),
     });
     harness.advance(ms(300));
 }
@@ -273,7 +273,7 @@ pub(super) fn item(n: usize) -> String {
     format!(".attachments .att-strip > .att-tile:nth-child({n})")
 }
 
-/// quire's Peek, the one preview.
+/// the UI kit's Peek, the one preview.
 pub(super) const PEEK: &str = ".ds-peek";
 const PICTURE: &str = ".ds-peek .peek-picture";
 const PAGE: &str = ".ds-peek .peek-page";
@@ -291,7 +291,7 @@ fn head_button(harness: &Harness, label: &str) -> String {
 
 /// A stored PNG leads its row with a thumbnail drawn from its bytes, and a press opens Peek on
 /// it, larger, with Save; Esc closes Peek and leaves the conversation open. A stored PDF in the
-/// same conversation leads its row with quire's first-page thumbnail; Peek shows its pages one at
+/// same conversation leads its row with the UI kit's first-page thumbnail; Peek shows its pages one at
 /// a time, the up and down arrows turn them, and they stop at the last.
 #[test]
 fn a_stored_picture_and_pdf_show_thumbnails_that_open_peek() {

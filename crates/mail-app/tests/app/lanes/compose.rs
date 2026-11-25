@@ -6,13 +6,13 @@
 //! ⌘K's Recent brings back, and a draft in Drafts opens in place and is deleted from its menu. A
 //! `mailto:` link opens the window on its composer and sends nothing.
 
-use ds::base::press::PointerButton;
-use ds::file_drop::drag::{DropAcceptance, FileDragInput, Offer};
-use ds_harness::Harness;
 use mail_core::Store;
 use mail_domain::SendState;
 use mail_ui_model::copy;
 use std::path::PathBuf;
+use ui_components::base::press::PointerButton;
+use ui_components::file_drop::drag::{DropAcceptance, FileDragInput, Offer};
+use ui_harness::Harness;
 
 use super::drive::{Drive, Key, PRIMARY};
 use super::look::{composer_sizes_hold, send};
@@ -30,7 +30,11 @@ const UNDO: &str = ".send-at .ds-send-pill-undo";
 
 /// Drag `paths` in from a file manager and let go at `at`: what the window told the platform
 /// just before the release.
-fn drop_at(harness: &mut Harness, at: ds::prelude::Point, paths: Vec<PathBuf>) -> DropAcceptance {
+fn drop_at(
+    harness: &mut Harness,
+    at: ui_components::prelude::Point,
+    paths: Vec<PathBuf>,
+) -> DropAcceptance {
     harness.file_drag(FileDragInput::Entered { point: Some(at) });
     harness.file_drag(FileDragInput::Offered(Offer::Files(paths)));
     let told = harness.file_drag(FileDragInput::Moved { point: at });

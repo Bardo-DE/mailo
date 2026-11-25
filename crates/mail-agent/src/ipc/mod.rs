@@ -8,7 +8,7 @@
 //! # What is here, and what is not
 //!
 //! Where the door is, who is allowed to be behind it, and how a client starts one are all in
-//! [`latchkey`], because none of that is about mail. That separation was made the day the second
+//! [`service-locator`], because none of that is about mail. That separation was made the day the second
 //! race was found in it: deciding "is an agent already running" correctly is a problem with
 //! exactly one right answer and several plausible wrong ones, and it does not belong in a mail
 //! client where it is read by nobody looking for it.
@@ -23,7 +23,7 @@
 //! that costs: `mail-runtime/src/loopback.rs` validates the OAuth `state` parameter precisely
 //! because "a loopback listener is reachable by anything on the machine". A socket in a
 //! directory only this user can read needs no such argument — the filesystem is the
-//! authentication, which is why `latchkey` makes that directory `0700`.
+//! authentication, which is why `service-locator` makes that directory `0700`.
 use mail_core::CoreError;
 
 pub mod client;
@@ -36,6 +36,6 @@ pub mod wire;
 ///
 /// Short name on purpose: on macOS the whole socket path has 104 bytes to fit in, and `TMPDIR`
 /// has already spent forty of them before anything of ours is appended.
-pub fn agent() -> Result<latchkey::Agent, CoreError> {
-    latchkey::Agent::new("mailo").map_err(CoreError::from)
+pub fn agent() -> Result<service_locator::Agent, CoreError> {
+    service_locator::Agent::new("mailo").map_err(CoreError::from)
 }

@@ -181,7 +181,7 @@ pub(super) fn outbox(store: &SqliteStore) -> usize {
 #[derive(Clone)]
 pub(super) struct Saves(pub(super) std::path::PathBuf);
 
-/// The `n`th segment of the card's Accept / Maybe / Decline control: quire's segments carry no
+/// The `n`th segment of the card's Accept / Maybe / Decline control: the UI kit's segments carry no
 /// label of their own, so each is found as the nth after the group's.
 pub(super) fn answer(seen: &Seen, n: usize) -> dioxus_core::ElementId {
     seen.after("aria-label", "Answer", "aria-pressed")[n]
@@ -192,7 +192,7 @@ pub(super) fn Open(thread: ThreadId) -> Element {
     let shell = use_signal(Shell::default);
     let saves = use_context::<Saves>();
     use_context_provider(|| SaveDir(saves.0.clone()));
-    rsx! { ds::prelude::Ds { appearance: ds::prelude::Appearance::default(), material: ds::prelude::Material::Window, Reader { thread, shell } } }
+    rsx! { ui_components::prelude::Ds { appearance: ui_components::prelude::Appearance::default(), material: ui_components::prelude::Material::Window, Reader { thread, shell } } }
 }
 
 pub(super) fn markup(dom: &VirtualDom) -> String {

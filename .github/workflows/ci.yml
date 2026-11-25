@@ -44,7 +44,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The window is quire's `ds-blitz` (Blitz, wgpu), and the one system library that stack
+      # The window is the UI kit's `ui-blitz` (Blitz, wgpu), and the one system library that stack
       # links at build time is fontconfig (parley's font discovery, `yeslogic-fontconfig-sys`).
       # Wayland, X11 and xkbcommon are opened at run time, and wgpu finds its drivers the same
       # way, so the tests that drive the window headlessly (`tests/app/native_harness.rs`) need no GPU
@@ -111,9 +111,9 @@ jobs:
       - name: The window's words are in copy/
         run: ./scripts/check-copy.sh
 
-      # The [patch] block is quire's fork block exactly (vello, anyrender, dioxus): checked against
-      # quire's own docs/fork-patches.toml at the pinned rev, never against a copy kept here.
-      - name: The fork patches are quire's
+      # The [patch] block is the UI kit's fork block exactly (vello, anyrender, dioxus): checked against
+      # the UI kit's own docs/fork-patches.toml at the pinned rev, never against a copy kept here.
+      - name: The fork patches are the UI kit's
         run: ./scripts/check-fork-patches.sh
 
       # The portable core builds without our desktop's extras (design/36 section 4): the proxy,
@@ -224,9 +224,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
-      # `--no-default-features`: the `quire-desktop` feature (opening a saved file in anyview over
+      # `--no-default-features`: the `desktop` feature (opening a saved file in anyview over
       # the session bus) is our desktop's extras and is on by default for a Linux build; here the
-      # portable build is what is built and tested (quire design/36 rule 3).
+      # portable build is what is built and tested (the UI kit design/36 rule 3).
       - name: Clippy
         run: cargo clippy --workspace --all-targets --no-default-features -- -D warnings
       - uses: taiki-e/install-action@v2

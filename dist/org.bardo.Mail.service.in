@@ -1,11 +1,11 @@
 # D-Bus activation for mailo's intents provider. The desktop's intent router asks for the bus name
-# org.quire.Mail when something wants mailo to do an action (an agent archiving mail, a command
-# typed to `quire-do mail`); the bus starts `mailo intents`, which has no window and answers for
+# org.bardo.Mail when something wants mailo to do an action (an agent archiving mail, a command
+# typed to `bardo-do mail`); the bus starts `mailo intents`, which has no window and answers for
 # the name until the session ends. dist/install.sh writes this with @BIN@ replaced by where it put
 # the binary; the packages ship it with /usr/bin/mailo. Where a systemd user manager runs the bus,
 # the provider is started as the unit `SystemdService=` names (dist/systemd), so it is a unit the
 # router can know; a bus without one runs `Exec` itself.
 [D-BUS Service]
-Name=org.quire.Mail
+Name=org.bardo.Mail
 Exec=@BIN@ intents
-SystemdService=org.quire.Mail.service
+SystemdService=org.bardo.Mail.service

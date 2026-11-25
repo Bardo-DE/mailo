@@ -72,6 +72,13 @@ pub fn server_roots() -> Arc<RootCertStore> {
         .clone()
 }
 
+/// Install ring as the process's rustls provider, once: reqwest is built without one, so every
+/// client is built after this. A second install, or one another crate made first, is refused and
+/// harmless.
+pub fn install_provider() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+}
+
 /// `builder`, also trusting the system's authorities: for an HTTP client that reaches a server
 /// an account is set up with. reqwest keeps its bundled roots alongside.
 pub fn trusting_system(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
@@ -84,6 +91,7 @@ fn trusting(
     builder: reqwest::ClientBuilder,
     ders: &[CertificateDer<'_>],
 ) -> reqwest::ClientBuilder {
+    install_provider();
     ders.iter()
         .filter(|der| usable(der))
         // `usable` already kept only certificates that parse; one that still does not is left out.

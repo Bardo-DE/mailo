@@ -8,13 +8,13 @@
 //! like a search and not be one.
 
 use crate::{ClientError, Query as Asked, Topics};
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_core::search::StoreSource;
 use mail_domain::Term;
 use mail_domain::{Filter, LabelId, MessageId, PageReq, Query, ThreadId, ThreadSummary};
 use mail_logic::search::{self, Highlight, Source};
 use mail_store::{SqliteStore, Store};
-use porter_core::AccountId;
 
 /// Which conversations.
 #[derive(Debug, Clone, PartialEq, Eq)]

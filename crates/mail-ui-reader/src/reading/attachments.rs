@@ -20,17 +20,17 @@
 //! what is stored is only its wrapping, the signature or the ciphertext. Those parts are in
 //! memory, in what the reader was opened to; Save writes one off the thread that draws.
 
-use ds::components::content::label::{LabelRole, LabelStyle};
-use ds::components::controls::button_model::Bezel;
-use ds::components::menus::item::item::MenuItem;
-use ds::host::measure::{Anchor, RectProbe, use_rect};
-use ds::prelude::*;
-use ds::root::common::Common;
-use ds::style::icon::render::Glyph;
 use mail_client::Client;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use ui_components::components::content::label::{LabelRole, LabelStyle};
+use ui_components::components::controls::button_model::Bezel;
+use ui_components::components::menus::item::item::MenuItem;
+use ui_components::host::measure::{Anchor, RectProbe, use_rect};
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
+use ui_components::style::icon::render::Glyph;
 
 use dioxus::prelude::*;
 use mail_client::fetch::{Download, DownloadEffect, DownloadEvent};
@@ -105,7 +105,7 @@ pub(super) fn Attachments(
     shell: Signal<Shell>,
 ) -> Element {
     let downloads: Downloads = use_signal(HashMap::new);
-    let toasts = use_hook(try_consume_context::<ds::stack::toast_hub::ToastHub>);
+    let toasts = use_hook(try_consume_context::<ui_components::stack::toast_hub::ToastHub>);
     let looks = mail_ui_kit::cache::use_looks();
     let reauth = try_consume_context::<SignAgain>();
     let mut menu = use_signal(|| None::<Held>);
@@ -503,7 +503,7 @@ fn send(mut downloads: Downloads, index: usize, event: DownloadEvent) -> Option<
     effect
 }
 
-type Toasts = Option<ds::stack::toast_hub::ToastHub>;
+type Toasts = Option<ui_components::stack::toast_hub::ToastHub>;
 
 /// Begin saving one row into `dir`: from a press, which is where a task is polled.
 fn start(saver: &Saver, part: Part, dir: PathBuf) {

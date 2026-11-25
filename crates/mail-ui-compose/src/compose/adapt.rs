@@ -1,9 +1,9 @@
-//! The adapter between quire's `EditSurface` and the editor core, as pure functions.
+//! The adapter between the UI kit's `EditSurface` and the editor core, as pure functions.
 //!
 //! - [`asked`] reads one [`EditInput`] as what it asks of the page: an editor [`InputEvent`],
 //!   a caret move, or a clipboard gesture. The `/` and `@` menus' keys and the editor's actions
 //!   (bold, undo…) are read before it (`body::key_taken`).
-//! - [`pos_of`] and [`text_position`] convert positions both ways. quire counts UTF-8 bytes into
+//! - [`pos_of`] and [`text_position`] convert positions both ways. the UI kit counts UTF-8 bytes into
 //!   a paragraph's own text; the editor counts grapheme clusters. A paragraph's text on the
 //!   surface is its runs' text as written (the surface is `white-space: pre-wrap`), so the
 //!   conversion goes through `runs_text`. An object is an atom: 0 before it, 1 after it, in both.
@@ -11,14 +11,15 @@
 //!   selections the browser used to make, over the document alone. Up, Down, Home and End need
 //!   the laid-out lines and are the surface's (`surface.rs`).
 
-use chordkit::Platform;
+use dioxus::html::input_data::keyboard_types::NamedKey;
 use dioxus::prelude::{Key, Modifiers};
-use ds::base::command::holds_primary;
-use ds::edit::input::{Composition, EditInput, KeyInput};
-use ds::edit::pointer::{EditPointer, Extend};
-use ds::host::captured::PointerPhase;
-use ds::host::pasted::Pasted;
-use ds::host::position::TextPosition;
+use keymap::Platform;
+use ui_components::base::command::holds_primary;
+use ui_components::edit::input::{Composition, EditInput, KeyInput};
+use ui_components::edit::pointer::{EditPointer, Extend};
+use ui_components::host::captured::PointerPhase;
+use ui_components::host::pasted::Pasted;
+use ui_components::host::position::TextPosition;
 use unicode_segmentation::UnicodeSegmentation;
 
 use mail_editor::{Doc, InputEvent, Node, Pos, Range, node_len, runs_text};
@@ -106,7 +107,7 @@ fn edit(input_type: &str, data: Option<String>, composing: bool) -> Asked {
 /// A key the surface did not turn into text.
 ///
 /// Select all is not here: the keymap names it (`Standard(SelectAll)`) and the surface asks for
-/// it before this. Word and document moves have no action in chordkit, so they stay a modifier
+/// it before this. Word and document moves have no action in keymap, so they stay a modifier
 /// rule: the platform's primary key (Command on a Mac and our desktop, Ctrl elsewhere) or Alt
 /// takes the step by a word, and the primary key takes Home and End to the document's ends.
 fn key_asked(key: &KeyInput, platform: Platform) -> Asked {
@@ -120,27 +121,29 @@ fn key_asked(key: &KeyInput, platform: Platform) -> Asked {
     let word = command || held.contains(Modifiers::ALT);
     match &key.key {
         // The primary key with Enter is Send, the page's.
-        Key::Enter if command => Asked::Nothing,
-        Key::Enter if held.contains(Modifiers::SHIFT) => edit("insertLineBreak", None, false),
-        Key::Enter => edit("insertParagraph", None, false),
-        Key::Backspace if word => edit("deleteWordBackward", None, false),
-        Key::Backspace => edit("deleteContentBackward", None, false),
-        Key::Delete => edit("deleteContentForward", None, false),
-        Key::ArrowLeft if word => Asked::Move(Step::WordLeft, reach),
-        Key::ArrowRight if word => Asked::Move(Step::WordRight, reach),
-        Key::ArrowLeft => Asked::Move(Step::Left, reach),
-        Key::ArrowRight => Asked::Move(Step::Right, reach),
-        Key::ArrowUp => Asked::Move(Step::Up, reach),
-        Key::ArrowDown => Asked::Move(Step::Down, reach),
-        Key::Home if command => Asked::Move(Step::DocStart, reach),
-        Key::End if command => Asked::Move(Step::DocEnd, reach),
-        Key::Home => Asked::Move(Step::LineStart, reach),
-        Key::End => Asked::Move(Step::LineEnd, reach),
+        Key::Named(NamedKey::Enter) if command => Asked::Nothing,
+        Key::Named(NamedKey::Enter) if held.contains(Modifiers::SHIFT) => {
+            edit("insertLineBreak", None, false)
+        }
+        Key::Named(NamedKey::Enter) => edit("insertParagraph", None, false),
+        Key::Named(NamedKey::Backspace) if word => edit("deleteWordBackward", None, false),
+        Key::Named(NamedKey::Backspace) => edit("deleteContentBackward", None, false),
+        Key::Named(NamedKey::Delete) => edit("deleteContentForward", None, false),
+        Key::Named(NamedKey::ArrowLeft) if word => Asked::Move(Step::WordLeft, reach),
+        Key::Named(NamedKey::ArrowRight) if word => Asked::Move(Step::WordRight, reach),
+        Key::Named(NamedKey::ArrowLeft) => Asked::Move(Step::Left, reach),
+        Key::Named(NamedKey::ArrowRight) => Asked::Move(Step::Right, reach),
+        Key::Named(NamedKey::ArrowUp) => Asked::Move(Step::Up, reach),
+        Key::Named(NamedKey::ArrowDown) => Asked::Move(Step::Down, reach),
+        Key::Named(NamedKey::Home) if command => Asked::Move(Step::DocStart, reach),
+        Key::Named(NamedKey::End) if command => Asked::Move(Step::DocEnd, reach),
+        Key::Named(NamedKey::Home) => Asked::Move(Step::LineStart, reach),
+        Key::Named(NamedKey::End) => Asked::Move(Step::LineEnd, reach),
         _ => Asked::Nothing,
     }
 }
 
-/// The editor position quire's `at` names, clamped into the document. `None` when `at` names
+/// The editor position the UI kit's `at` names, clamped into the document. `None` when `at` names
 /// no node of it.
 pub(super) fn pos_of(doc: &Doc, at: &TextPosition) -> Option<Pos> {
     let node: usize = at.node.0.parse().ok()?;
@@ -162,7 +165,7 @@ pub(super) fn pos_of(doc: &Doc, at: &TextPosition) -> Option<Pos> {
     }
 }
 
-/// quire's name for the editor position `pos`: its node's key, and bytes into its text.
+/// the UI kit's name for the editor position `pos`: its node's key, and bytes into its text.
 pub(super) fn text_position(doc: &Doc, pos: Pos) -> TextPosition {
     let offset = match doc.nodes.get(pos.node) {
         Some(Node::Para { runs, .. }) => byte_of(&runs_text(runs), pos.offset),

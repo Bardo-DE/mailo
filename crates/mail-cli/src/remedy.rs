@@ -3,9 +3,9 @@
 //! `mail-core` says which step mends a failure and names no command; this is where the terminal
 //! turns it into one. A failure is told as its own words, a semicolon, then the step.
 
+use account_provider::Issuer;
 use mail_core::error::CoreError;
 use mail_logic::remedy::{Remedy, SignInWith};
-use porter_provider::Issuer;
 
 /// The step, as a clause that reads after the failure's own words.
 pub fn words(remedy: &Remedy) -> String {

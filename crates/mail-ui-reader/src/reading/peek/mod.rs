@@ -1,5 +1,5 @@
 //! Peek, the one preview: an attachment, an inline picture, a forwarded message or a link's
-//! destination, in quire's `Peek` over the window (docs/design-language.md §0.5).
+//! destination, in the UI kit's `Peek` over the window (docs/design-language.md §0.5).
 //!
 //! What it shows is held in `Shell::preview`, so the window's keyboard gives it its keys before
 //! anything else: Esc closes it, the left and right arrows move to the message's previous or next
@@ -21,9 +21,9 @@ pub use part::sweep_left_open;
 pub(super) use previewer::{HEAD, mailo_draws};
 
 use dioxus::prelude::*;
-use ds::prelude::Keys;
 use mail_client::Client;
 use mail_domain::MessageId;
+use ui_components::prelude::Keys;
 
 use mail_ui_kit::view::{LinkCard, Preview, Shell, Viewing};
 

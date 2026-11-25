@@ -32,13 +32,13 @@ use super::access::{Access, Wait, access};
 use super::report::Failure;
 use super::run::Run;
 use super::{Configured, connected_one};
+use account_core::AccountId;
 use mail_domain::*;
 use mail_logic::accounts::Accounts;
 use mail_runtime::graph::push::SUBSCRIPTIONS;
 use mail_runtime::{Cancel, RuntimeError, Woke};
 use mail_secrets::{AccountSecrets, ClientRegistry};
 use mail_store::SqliteStore;
-use porter_core::AccountId;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::watch;
@@ -332,7 +332,7 @@ mod tests {
         let (store, account) = configured_account();
         let run = Run {
             store: &store,
-            secrets: Arc::new(porter_secrets::MemorySecrets::default()),
+            secrets: Arc::new(account_secrets::MemorySecrets::default()),
             registry: &ClientRegistry::default(),
             now: chrono::Utc::now(),
             account: &account,

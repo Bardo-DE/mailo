@@ -2,10 +2,10 @@
 //! named, where the sign-in stands once the account is added, and what minting its Graph token
 //! came to, and why a sign-in or a removal ended without one. Doing it, against the keyring and the store, is `mail_core::account`'s.
 
+use account_provider::Issuer;
 use chrono::{DateTime, Utc};
 use mail_domain::presets;
 use mail_domain::{HttpAuth, SaslMech};
-use porter_provider::Issuer;
 use std::time::Duration;
 
 /// Servers the user named, for an address the preset table does not cover.

@@ -2,6 +2,9 @@
 
 use crate::common;
 
+use account_core::Credential;
+use account_core::SecretText;
+use base_time::UnixSeconds;
 use chrono::{DateTime, TimeZone, Utc};
 use common::replay;
 use mail_domain::testing::account;
@@ -14,9 +17,6 @@ use mail_proto::sieve::{
     Active, Compiled, Deleted, Places, ScriptEntry, SieveAuthentication, SieveJob, SieveLogin,
     SieveOutcome, SieveSession, Takeover, Unmappable, VacationPlaced, compile, quoted,
 };
-use porter_core::Credential;
-use porter_core::SecretText;
-use porter_ids::UnixSeconds;
 
 fn at(day: u32) -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 10, day, 0, 0, 0).unwrap()
@@ -468,7 +468,7 @@ fn status_upgrades_first_then_lists_and_fetches_our_script() {
     assert_eq!(ours.as_deref(), Some("keep;\r\n# done\r\n"));
 }
 
-/// A porter relay's connection is signed in and upgraded already: the session asks for neither,
+/// A the accounts service relay's connection is signed in and upgraded already: the session asks for neither,
 /// even though the plan says the real server wants `STARTTLS`.
 #[test]
 fn a_relayed_session_lists_scripts_with_no_starttls_and_no_authenticate() {
@@ -619,9 +619,9 @@ fn a_refused_sign_in_asks_for_reauthentication() {
 
 #[test]
 fn the_server_is_the_incoming_host_on_4190_with_starttls_required() {
+    use account_provider::Issuer;
     use mail_domain::{AccountPlan, AuthPlan, Incoming, Outgoing, SaslMech, Username};
     use mail_proto::sieve::{Endpoint, NoSieve, endpoint};
-    use porter_provider::Issuer;
     let plan = |host: &str, auth: AuthPlan| AccountPlan {
         address: "me@example.test".to_owned(),
         incoming: Incoming::Imap {

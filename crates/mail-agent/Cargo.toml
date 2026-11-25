@@ -30,12 +30,12 @@ mail-core.workspace = true
 mail-logic.workspace = true
 mail-domain.workspace = true
 mail-store.workspace = true
-porter-core.workspace = true
-latchkey.workspace = true
-# The door's stream, for its receive timeout: the version latchkey's own `Stream` is.
-interprocess = "2"
+account-core.workspace = true
+service-locator.workspace = true
+# The door's stream, for its receive timeout: the version service-locator's own `Stream` is.
+interprocess = { version = "2.4" }
 serde.workspace = true
-serde_json = "1"
+serde_json = { version = "1" }
 tokio = { version = "1", features = ["rt", "macros", "time", "net", "io-util", "sync"] }
 log.workspace = true
 thiserror.workspace = true
@@ -61,7 +61,7 @@ notify-rust = { version = "4.18", optional = true }
 
 [dev-dependencies]
 mail-domain = { workspace = true, features = ["testing"] }
-tempfile = "3"
+tempfile = { version = "3" }
 tokio = { version = "1", features = ["test-util"] }
 
 [lints]

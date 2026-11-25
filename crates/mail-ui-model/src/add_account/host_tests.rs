@@ -1,16 +1,16 @@
-//! porter's account service hosted in process, the window's end of it driven by hand: a whole
+//! the accounts service's account service hosted in process, the window's end of it driven by hand: a whole
 //! password add and a whole browser add over mailo's providers, with the fakes of
 //! `provider_tests`; the sheet closing when the person leaves; nothing added by a dismissal.
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use mail_client::discover::{Failed, Gap};
-use porter_capability::{CapabilityKind, KindToggle, Toggle};
-use porter_core::{ProviderId, SecretText};
-use porter_sheet::{
+use account_capability::{CapabilityKind, KindToggle};
+use account_core::{ProviderId, SecretText};
+use account_sheet::{
     FieldAnswer, FieldKind, FieldValue, ProblemKind, SheetInput, SheetView, SignInFault,
 };
+use mail_client::discover::{Failed, Gap};
 
 use super::host::{self, Ended, Shown, WindowEnd};
 use super::provider::{Added, offered};
@@ -49,7 +49,7 @@ fn submit(answers: Vec<(FieldKind, FieldValue)>) -> SheetInput {
 fn confirm() -> SheetInput {
     SheetInput::Confirm(vec![KindToggle {
         kind: CapabilityKind::Mail,
-        toggle: Toggle::On,
+        toggle: true,
     }])
 }
 

@@ -7,6 +7,7 @@
 //! it, never as it arrives.
 
 use crate::RuntimeError;
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_crypto::smime::{self, Cert, Keys, PrivateKey};
 use mail_domain::signing::{SigningKeyId, SigningKeyRef, SigningSecret};
@@ -14,7 +15,6 @@ use mail_domain::{CertFingerprint, CertProblem, CertSource, SmimeVerification};
 use mail_net::Failure;
 use mail_secrets::SigningStore;
 use mail_store::Store;
-use porter_core::AccountId;
 use std::sync::OnceLock;
 
 fn entry(account: AccountId, fingerprint: CertFingerprint) -> SigningKeyRef {

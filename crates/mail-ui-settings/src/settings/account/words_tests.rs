@@ -1,4 +1,5 @@
 use super::{asking, refused, settings, storage};
+use account_provider::Issuer;
 use mail_client::testing::core::Storage;
 use mail_client::testing::core::account::RemoveError;
 use mail_domain::human_size as amount;
@@ -7,7 +8,6 @@ use mail_domain::{
     SaslMech, Tls, Username,
 };
 use mail_ui_model::copy::status::account::{storage_nearly_full, storage_used};
-use porter_provider::Issuer;
 
 const ADDRESS: &str = "ada@example.com";
 

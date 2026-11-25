@@ -5,11 +5,11 @@ use super::swipe::{
     COMMIT_SHARE, DETENT_PX, FLICK_MIN, RUBBER_MAX, Room, SpaceSwipe, SwipeIn, SwipeOut, Toward,
     Turn, drawn,
 };
-use ds::base::geometry::units::Px;
-use ds::base::machine::Machine;
-use ds::base::time::stamp::Stamp;
-use ds::host::gesture::GesturePhase::{self, Began, Cancelled, Changed, Ended};
-use ds::style::appearance::motion::MotionLevel;
+use ui_components::base::geometry::units::Px;
+use ui_components::base::machine::Machine;
+use ui_components::base::time::stamp::Stamp;
+use ui_components::host::gesture::GesturePhase::{self, Began, Cancelled, Changed, Ended};
+use ui_components::style::appearance::motion::MotionLevel;
 
 // The cases below lean on these: the twitch's 20 px is under a flick's least distance, and the
 // host's 60 px detent is a step.

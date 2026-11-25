@@ -6,7 +6,7 @@
 //! The window is `mail_ui::ui::native::root` over a store seeded in a `TempDir`. The harness has
 //! no GPU, so a picture's pixels are not drawn; the card's own markup says what it was given.
 
-use ds::prelude::ShortcutKey as Key;
+use ui_components::prelude::ShortcutKey as Key;
 
 use super::native_preview::{
     PEEK, acct_account, carrying, click, item, ms, open_row, with_account,

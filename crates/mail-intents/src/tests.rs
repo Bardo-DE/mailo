@@ -81,7 +81,7 @@ impl Drop for Bus {
 /// turns it on for account secrets) `zbus::block_on` is a tokio runtime's, and one inside
 /// another panics.
 async fn proxy<'a>(connection: &'a zbus::Connection) -> zbus::Proxy<'a> {
-    zbus::Proxy::new(connection, APP, PATH, "org.quire.IntentProvider1")
+    zbus::Proxy::new(connection, APP, PATH, "org.bardo.IntentProvider1")
         .await
         .expect("a proxy")
 }
@@ -364,13 +364,13 @@ fn the_packaged_service_files_are_the_installed_ones_with_the_packages_path() {
             .collect()
     };
     let installed =
-        include_str!("../../../dist/org.quire.Mail.service.in").replace("@BIN@", "/usr/bin/mailo");
-    let packaged = include_str!("../../../packaging/org.quire.Mail.service");
+        include_str!("../../../dist/org.bardo.Mail.service.in").replace("@BIN@", "/usr/bin/mailo");
+    let packaged = include_str!("../../../packaging/org.bardo.Mail.service");
     assert_eq!(body(&installed), body(packaged));
     assert!(body(packaged).contains(&format!("Name={APP}")));
-    let installed = include_str!("../../../dist/systemd/org.quire.Mail.service.in")
+    let installed = include_str!("../../../dist/systemd/org.bardo.Mail.service.in")
         .replace("@BIN@", "/usr/bin/mailo");
-    let packaged = include_str!("../../../packaging/systemd/org.quire.Mail.service");
+    let packaged = include_str!("../../../packaging/systemd/org.bardo.Mail.service");
     assert_eq!(body(&installed), body(packaged));
 }
 
@@ -402,15 +402,15 @@ fn the_entry_the_window_the_manifest_and_the_provider_unit_are_one_app() {
     }
     let unit = format!("SystemdService={APP}.service");
     for file in [
-        "dist/org.quire.Mail.service.in",
-        "packaging/org.quire.Mail.service",
+        "dist/org.bardo.Mail.service.in",
+        "packaging/org.bardo.Mail.service",
     ] {
         let text = std::fs::read_to_string(root.join(file)).expect(file);
         assert!(text.lines().any(|line| line == unit), "{file}");
     }
     for unit in [
-        "dist/systemd/org.quire.Mail.service.in",
-        "packaging/systemd/org.quire.Mail.service",
+        "dist/systemd/org.bardo.Mail.service.in",
+        "packaging/systemd/org.bardo.Mail.service",
     ] {
         let text = std::fs::read_to_string(root.join(unit)).expect(unit);
         assert!(

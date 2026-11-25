@@ -6,7 +6,7 @@
 //! aside ([`set_aside`]) and opens on the defaults, Quit leaves every file as it was. The command
 //! line says what is wrong and stops (`cli::exec`).
 
-use ds_settings::ConfigRoot;
+use settings_store_fs::ConfigRoot;
 use std::path::{Path, PathBuf};
 
 /// One file that cannot be used, and why.
@@ -22,7 +22,7 @@ pub struct Damaged {
 enum Fix {
     /// `settings.toml`: written again from what could be read. A value that was not valid takes
     /// its default and every other line, comment and unknown key stays; a file that could not be
-    /// read at all is moved aside by the write (`ds_settings::Store::save`).
+    /// read at all is moved aside by the write (`settings_store_fs::Store::save`).
     Rewrite(ConfigRoot),
     /// Moved aside to `<name>.bad-<seconds>`, so the next write starts a new one.
     MoveAside,

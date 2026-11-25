@@ -3,8 +3,8 @@
 //! copy is removed. [`Kept`] is the stored setting, and `mail-core` reads and writes the file it
 //! lives in; the choices and what they mean are decided here.
 
+use account_core::AccountId;
 use chrono::{DateTime, TimeDelta, Utc};
-use porter_core::AccountId;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The file the setting is kept in, in the config directory.

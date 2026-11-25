@@ -1,9 +1,9 @@
 //! What a person does to any window (the main one, Settings): wait for what they are looking
 //! for, click it, type, press keys. Every wait is for a state, bounded by the machine's time.
 
-use ds::prelude::*;
-use ds_harness::Harness;
 use std::time::{Duration, Instant};
+use ui_components::prelude::*;
+use ui_harness::Harness;
 
 use super::drive::{Drive, Key};
 use super::settle::WAIT_BOUND;

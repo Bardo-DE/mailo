@@ -22,17 +22,17 @@ mail-mime.workspace = true
 chrono.workspace = true
 ammonia = "4"
 # The tokenizer ammonia and the renderer already use: the reader frame's kept CSS is read with it.
-cssparser = "0.38"
-base64 = "0.22"
+cssparser = { version = "0.37" }
+base64 = { version = "0.22" }
 # Already here through ammonia. Parses the URLs in a message's links and images, which are untrusted.
-url = "2"
+url = { version = "2.5" }
 # Pinned to ammonia 4.2's own html5ever, deliberately: the block parser reads the sanitizer's
 # output, so it must tokenize it with the same parser that produced it. If an ammonia bump
 # moves this, move this line in the same commit.
 html5ever = "0.40"
 
 [dev-dependencies]
-proptest = "1"
+proptest = { version = "1" }
 # The values a test starts from (`mail_domain::testing`): the program never has them.
 mail-domain = { workspace = true, features = ["testing"] }
 

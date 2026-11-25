@@ -1,15 +1,15 @@
 //! Where the Settings window is asked to be, as the parts that open it see it: a page, an account's
 //! page, a Space's, a person's card ([`SettingsAt`]); where it is asked to be next
 //! ([`SettingsAsked`]); and what opens it ([`SettingsWindows`], a root context the program
-//! gives, quire's event loop or a test's recorder). The window itself is `mail-ui`'s.
+//! gives, the UI kit's event loop or a test's recorder). The window itself is `mail-ui`'s.
 
 use crate::space::SpaceId;
 use crate::view::{AccountStep, AccountsPage, AccountsPane, ContactsPage, PageId, SpacesPage};
+use account_core::AccountId;
 use dioxus::prelude::*;
-use ds::prelude::*;
-use porter_core::AccountId;
 use std::sync::Arc;
 use tokio::sync::watch;
+use ui_components::prelude::*;
 
 /// Where the Settings window is asked to be: a page, one account's page pushed over Accounts,
 /// one Space's pushed over Spaces, or one person's card pushed over Contacts.
@@ -73,7 +73,7 @@ impl Default for SettingsAt {
     }
 }
 
-/// Whatever opens the Settings window: quire's event loop in the launched window, a recorder in
+/// Whatever opens the Settings window: the UI kit's event loop in the launched window, a recorder in
 /// a test.
 pub trait OpenSettings: Send + Sync + 'static {
     /// Open the Settings window, or raise it when it is open, turned to `at` when it is asked
@@ -119,7 +119,7 @@ impl SettingsAsked {
     }
 }
 
-/// Where ⌘, goes, as a root context: the program's (quire's `open_window`), or a test's recorder.
+/// Where ⌘, goes, as a root context: the program's (the UI kit's `open_window`), or a test's recorder.
 #[derive(Clone)]
 pub struct SettingsWindows(pub Arc<dyn OpenSettings>);
 

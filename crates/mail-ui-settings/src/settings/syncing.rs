@@ -7,18 +7,18 @@
 //! cannot be written is said in a dialog, and the menu stays as it was.
 
 use dioxus::prelude::*;
-use ds::components::fields::field_row::FieldRow;
-use ds::components::menus::item::item::MenuItem;
-use ds::components::menus::pop_up_button::PopUpButton;
-use ds::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
-use ds::prelude::*;
-use ds::root::common::Common;
 use mail_client::offline::{self, Every, Kept, Remove, Window};
 use mail_domain::Incoming;
 use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_kit::common::Problem;
 use mail_ui_kit::data::AccountRow;
 use mail_ui_model::copy;
+use ui_components::components::fields::field_row::FieldRow;
+use ui_components::components::menus::item::item::MenuItem;
+use ui_components::components::menus::pop_up_button::PopUpButton;
+use ui_components::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
 
 /// What Check for New Mail calls `every`.
 pub fn every_label(every: Every) -> String {

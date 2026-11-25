@@ -2,10 +2,10 @@
 //! around it is in `sidebar/folder_place_tests.rs`.
 
 use crate::view::{Shell, folder_of, places_with};
+use account_core::AccountId;
 use chrono::{DateTime, TimeZone, Utc};
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
-use porter_core::AccountId;
 
 fn acct_one() -> AccountId {
     account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000c1"))

@@ -4,11 +4,11 @@
 //! never see the columns they are kept in.
 
 use crate::StoreError;
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_domain::{
     AccountCaps, AccountPlan, ArchiveMeans, FolderRoles, Identity, MailboxRole, ServerLabels,
 };
-use porter_core::AccountId;
 
 /// One account as it is stored.
 ///

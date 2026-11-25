@@ -8,15 +8,15 @@ use crate::CredentialError;
 use crate::account_secrets::AccountSecrets;
 use crate::signing_store::stored::Stored;
 use crate::signing_store::{SigningStore, signing_entry_name, signing_secret, stored_signing};
+use account_core::EndpointUrl;
+use account_oauth::ClientRegistry;
+use account_provider::{ClientEntry, Issuer, IssuerEndpoints};
 use mail_domain::signing::{SigningKeyRef, SigningSecret};
 use mail_net::Failure;
-use porter_core::EndpointUrl;
-use porter_oauth::ClientRegistry;
-use porter_provider::{ClientEntry, Issuer, IssuerEndpoints};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-pub use porter_secrets::MemorySecrets;
+pub use account_secrets::MemorySecrets;
 
 /// Account secrets that live in a map, empty to begin with.
 pub fn memory_secrets() -> Arc<dyn AccountSecrets> {

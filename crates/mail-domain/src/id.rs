@@ -1,7 +1,7 @@
 //! Locally-assigned identifiers. Every id in this crate is local; the mapping to a remote
 //! server's notion of identity is [`crate::RemoteRef`], and it is many-to-one.
 
-use porter_core::AccountId;
+use account_core::AccountId;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use uuid::Uuid;
@@ -9,7 +9,7 @@ use uuid::Uuid;
 /// A fresh account id: a random UUID, which is a valid [`AccountId`] in its hyphenated lowercase
 /// form.
 ///
-/// A function here rather than a method because [`AccountId`] is porter's, and what porter's
+/// A function here rather than a method because [`AccountId`] is the accounts service's, and what the accounts service's
 /// type holds is text: how mailo mints one is mailo's.
 pub fn new_account_id() -> AccountId {
     account_id_from_uuid(Uuid::new_v4())

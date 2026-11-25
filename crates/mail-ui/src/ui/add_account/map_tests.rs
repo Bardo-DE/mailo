@@ -1,19 +1,19 @@
 //! The mapping, as tables: every view is the right props, every event the right input.
 
-use ds_shell::accounts::hidden::Hidden;
-use ds_shell::accounts::model::{
+use ui_shell::accounts::hidden::Hidden;
+use ui_shell::accounts::model::{
     FieldRole, FieldText, FormPart, Limitation, ProblemKind as ShellProblemKind, ProviderPick,
-    Requirement, ServiceKey, ServiceOffer, SignInFault as ShellFault,
+    ServiceKey, ServiceOffer, SignInFault as ShellFault,
 };
 
-use porter_capability::{AbsentReason, CapabilityKind, Toggle};
-use porter_core::{AccountLabel, EndpointUrl, LimitReason, ProviderId};
-use porter_ids::WebUrl;
-use porter_sheet::{
-    Entry, FieldKind, FieldProblem, FieldSpec, FieldValue, Presence, ProblemKind, Protocol,
-    ProviderRow, Review, ReviewView, RowKind, ServiceRow, ServiceState, SheetInput, SheetView,
-    SignInFault, SignInView, UserCode, manual_form,
+use account_capability::{AbsentReason, CapabilityKind};
+use account_core::{AccountLabel, EndpointUrl, LimitReason, ProviderId};
+use account_sheet::{
+    Entry, FieldKind, FieldProblem, FieldSpec, FieldValue, ProblemKind, Protocol, ProviderRow,
+    Review, ReviewView, RowKind, ServiceRow, ServiceState, SheetInput, SheetView, SignInFault,
+    SignInView, UserCode, manual_form,
 };
+use base_url::WebUrl;
 
 use super::map::{
     Action, Sheet, Step, acted, choice_label, fault_of, kind_of, list_key, mark_of, provider_label,
@@ -52,7 +52,7 @@ fn spec(kind: FieldKind, entry: Entry) -> FieldSpec {
     FieldSpec {
         kind,
         entry,
-        presence: Presence::Required,
+        required: true,
         prefill: None,
     }
 }
@@ -81,13 +81,13 @@ fn review() -> SheetView {
             services: vec![
                 ServiceRow {
                     kind: CapabilityKind::Mail,
-                    state: ServiceState::Offered(Toggle::On),
+                    state: ServiceState::Offered(true),
                     limit: None,
                     access: None,
                 },
                 ServiceRow {
                     kind: CapabilityKind::Storage,
-                    state: ServiceState::Offered(Toggle::Off),
+                    state: ServiceState::Offered(false),
                     limit: Some(LimitReason::AppFolderOnly),
                     access: None,
                 },
@@ -262,7 +262,7 @@ fn no_switch_is_drawn_for_a_service_the_add_does_nothing_with() {
     let (_, input) = acted(sheet, Action::Confirm);
     assert!(matches!(
         input,
-        Some(SheetInput::Confirm(choices)) if choices.iter().all(|c| c.toggle == Toggle::On || c.kind == CapabilityKind::Storage)
+        Some(SheetInput::Confirm(choices)) if choices.iter().all(|c| c.toggle || c.kind == CapabilityKind::Storage)
     ));
 }
 
@@ -289,13 +289,13 @@ fn the_parts_events_map_back_to_porters_values() {
     assert_eq!(list_key(&ProviderPick::Other), Some(ListKey::Other));
     assert_eq!(
         list_key(&ProviderPick::Provider(
-            ds_shell::accounts::model::ProviderKey("fastmail".to_owned())
+            ui_shell::accounts::model::ProviderKey("fastmail".to_owned())
         )),
         Some(ListKey::Provider(id("fastmail")))
     );
     assert_eq!(
         list_key(&ProviderPick::Provider(
-            ds_shell::accounts::model::ProviderKey("Not An Id".to_owned())
+            ui_shell::accounts::model::ProviderKey("Not An Id".to_owned())
         )),
         None
     );
@@ -336,7 +336,7 @@ fn every_fault_has_its_sentence_and_every_provider_its_words() {
 // ---------------------------------------------------------------------------------------------
 // The server form typed by hand.
 
-/// The form porter asks when the lookup found no server: IMAP, guessed from `example.test`.
+/// The form the accounts service asks when the lookup found no server: IMAP, guessed from `example.test`.
 fn servers() -> SheetView {
     SheetView::SignIn(SignInView {
         row: None,
@@ -393,7 +393,7 @@ fn the_server_form_is_drawn_in_parts_with_its_choices_and_the_usual_ports_as_hin
             incoming, incoming, incoming, incoming, outgoing, outgoing, outgoing, sign_in
         ]
     );
-    // Choices are the three fields porter says are choices, in mailo's words.
+    // Choices are the three fields the accounts service says are choices, in mailo's words.
     let choices = |role: FieldRole| -> Option<Vec<(String, String)>> {
         form.fields
             .iter()
@@ -427,17 +427,17 @@ fn the_server_form_is_drawn_in_parts_with_its_choices_and_the_usual_ports_as_hin
     for role in [FieldRole::Server, FieldRole::Port, FieldRole::Username] {
         assert_eq!(choices(role), None, "{role:?} is typed");
     }
-    // Ports are optional with the usual number as the hint; the rest follow porter's presence.
+    // Ports are optional with the usual number as the hint; the rest follow the sheet's required flag.
     let field = |role: FieldRole| form.fields.iter().find(|f| f.role == role).unwrap();
     for (role, hint) in [(FieldRole::Port, "993"), (FieldRole::OutgoingPort, "465")] {
-        assert_eq!(field(role).requirement, Requirement::Optional);
+        assert!(!field(role).required);
         assert_eq!(field(role).hint.as_deref(), Some(hint));
     }
-    assert_eq!(field(FieldRole::Server).requirement, Requirement::Required);
+    assert!(field(FieldRole::Server).required);
     assert_eq!(
         field(FieldRole::Server).text,
         FieldText::Plain("imap.example.test".to_owned()),
-        "the guess is what porter prefilled"
+        "the guess is what the accounts service prefilled"
     );
     assert_eq!(
         field(FieldRole::Protocol).text,
@@ -459,7 +459,7 @@ fn a_choice_arrives_as_exactly_its_slug_and_goes_back_as_the_same_slug() {
             .find(|f| f.role == role)
             .and_then(|f| f.choices.clone())
             .unwrap();
-        // Each option is one of porter's slugs, all of them, in porter's order.
+        // Each option is one of the accounts service's slugs, all of them, in the accounts service's order.
         let slugs: Vec<&str> = choices.iter().map(|c| c.slug.as_str()).collect();
         assert_eq!(slugs, kind.choices());
         for choice in &choices {

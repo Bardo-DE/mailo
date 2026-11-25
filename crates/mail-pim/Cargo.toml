@@ -25,12 +25,12 @@ chrono.workspace = true
 # brings nothing but `phf`.
 chrono-tz = "0.10"
 # Charsets named by vCard 2.1's `CHARSET` parameter. Already in the tree through reqwest.
-encoding_rs = "0.8"
+encoding_rs = { version = "0.8" }
 # The Windows zone names Outlook and Exchange write in `TZID`, as IANA ones (CLDR's table).
 windows-zones.workspace = true
 
 [dev-dependencies]
-proptest = "1"
+proptest = { version = "1" }
 
 [lints]
 workspace = true

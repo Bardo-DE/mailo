@@ -12,8 +12,8 @@
 //! (`editor/keys.rs`), not these.
 //!
 //! This table is what a person can change, and the defaults it holds are what mailo declares to
-//! chordkit as its actions (`ui::actions`), which resolves every press. The keys the person
-//! chose reach it as chordkit `Overrides` ([`Keymap::overrides`]), which the launch lays over
+//! keymap as its actions (`ui::actions`), which resolves every press. The keys the person
+//! chose reach it as keymap `Overrides` ([`Keymap::overrides`]), which the launch lays over
 //! the system's keymap (`AppConfig::with_keymap_overrides`), so they are read once, as mailo
 //! opens.
 
@@ -94,9 +94,9 @@ impl Keymap {
         }
     }
 
-    /// The keys the user chose, as chordkit's changes to its keymap: what the launch gives quire
+    /// The keys the user chose, as keymap's changes to its keymap: what the launch gives the UI kit
     /// so the keymap holds them.
-    pub fn overrides(&self) -> chordkit::Overrides {
+    pub fn overrides(&self) -> keymap::Overrides {
         crate::actions::overrides_of(self)
     }
 

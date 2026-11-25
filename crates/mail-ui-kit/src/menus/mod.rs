@@ -17,18 +17,17 @@ use crate::picks::label_all;
 use crate::view::Shell;
 use chrono::{DateTime, TimeZone, Utc};
 use dioxus::prelude::*;
-use ds::base::geometry::placement::{Align, Side};
-use ds::components::content::avatar::AvatarSize;
-use ds::components::fields::text_field_model::Invalid;
-use ds::components::overlays::popover::Arrow;
-use ds::host::measure::{Anchor, MountedRef};
-use ds::motion::detail::stamp::EventStamp;
-use ds::prelude::*;
-use ds::root::common::Common;
-use ds::root::pass_through::ExtraClass;
 use mail_domain::*;
 use mail_logic::when::Clock;
 use mail_ui_model::copy;
+use ui_components::base::geometry::placement::{Align, Side};
+use ui_components::components::content::avatar::AvatarSize;
+use ui_components::components::fields::text_field_model::Invalid;
+use ui_components::host::measure::{Anchor, MountedRef};
+use ui_components::motion::detail::stamp::EventStamp;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
+use ui_components::root::pass_through::ExtraClass;
 
 /// The four times the snooze menu offers, as `(what it says, the phrase it means)`.
 const SNOOZE: &[(&str, &str)] = &[
@@ -273,7 +272,7 @@ fn ChooseTime(
             anchor,
             placement: Placement::new(Side::Bottom, Align::Start),
             gap: Px(4.0),
-            arrow: Arrow::None,
+            arrow: false,
             onclose: move |()| on_close.call(()),
             div {
                 class: "pick-time",
@@ -321,7 +320,7 @@ pub fn LabelMenu(
 ) -> Element {
     let mut done = move || shell.write().further = None;
     // The labels are in memory, so the list narrows on every keystroke. Escape closes the list
-    // whatever the field holds, as in Move to (quire's `PickList` owns the field's keys).
+    // whatever the field holds, as in Move to (the UI kit's `PickList` owns the field's keys).
     let mut typed = use_signal(String::new);
     let (create, base): (Vec<MenuItem>, Vec<MenuItem>) =
         label_items(&shell.read().labels, &summary, &typed())

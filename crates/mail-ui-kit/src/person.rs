@@ -7,10 +7,10 @@ use crate::menu::MenuItem;
 use crate::motion::{Follow, tell};
 use crate::view::Shell;
 use dioxus::prelude::*;
-use ds::prelude::Icon;
 use mail_client::Client;
 use mail_domain::Address;
 use mail_ui_model::copy;
+use ui_components::prelude::Icon;
 
 /// Someone named in mail: their address, and the name the mail or the book gave them (empty
 /// for none).

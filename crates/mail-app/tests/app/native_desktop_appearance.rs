@@ -1,18 +1,20 @@
 //! mailo follows the one desktop appearance, live: the launched window's root over a scratch
-//! `quire/appearance.toml`, changed while the window runs, as detent or the control centre changes
+//! `bardo/appearance.toml`, changed while the window runs, as Settings or the control centre changes
 //! it. The window is the real one (`mail_ui::ui::native::live_root`, with its watch on the
 //! settings directory); the store it watches is a `TempDir` standing in for `$XDG_CONFIG_HOME`
 //! and the desktop's preferences are fixed, so nothing here reads or watches the real
 //! `~/.config`, and nothing reaches the session bus.
 
 use crate::settle::settle_until;
-use ds::prelude::*;
-use ds_blitz::NetPolicy;
-use ds_harness::{Clock, Harness, HarnessConfig, Viewport};
-use ds_settings::{AppName, AppearanceFile, ConfigRoot, Store, SystemPrefsSource};
 use mail_core::SqliteStore;
 use mail_ui::ui::native::DesktopSettings;
+use settings_store_fs::{ConfigRoot, Store};
+use settings_types::AppName;
 use std::sync::Arc;
+use ui_blitz::NetPolicy;
+use ui_components::prelude::*;
+use ui_harness::{Clock, Harness, HarnessConfig, Viewport};
+use ui_settings::{AppearanceFile, SystemSettingsSource};
 
 const VIEW: Viewport = Viewport {
     width: 1200,
@@ -21,7 +23,7 @@ const VIEW: Viewport = Viewport {
 };
 
 fn desktop(root: &std::path::Path) -> Store {
-    Store::new(ConfigRoot::Scratch(root.to_path_buf()), AppName::QUIRE)
+    Store::new(ConfigRoot::Scratch(root.to_path_buf()), AppName::BARDO)
 }
 
 fn saved(store: &Store, theme: Theme, accent: Accent, motion: Motion) {
@@ -67,7 +69,7 @@ fn a_change_to_the_desktops_appearance_restyles_the_running_window() {
     )
     .with(DesktopSettings {
         root: ConfigRoot::Scratch(config.clone()),
-        prefs: SystemPrefsSource::Fixed(SystemPrefs::default()),
+        prefs: SystemSettingsSource::Fixed(SystemSettings::default()),
     });
     let config = HarnessConfig::new(VIEW)
         .with_net(NetPolicy::Local)

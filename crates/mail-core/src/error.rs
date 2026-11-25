@@ -244,7 +244,7 @@ pub enum CoreError {
     #[error("{0}")]
     Wire(String),
     #[error(transparent)]
-    Door(#[from] latchkey::Error),
+    Door(#[from] service_locator::Error),
 
     // ---- discovery, server search
     #[error(transparent)]
@@ -524,9 +524,9 @@ impl From<mail_runtime::unsubscribe::UnsubscribeFailure> for CoreError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use account_secrets::SecretsError;
     use mail_net::Failure;
     use mail_secrets::{CredentialError, SecretTrouble};
-    use porter_secrets::SecretsError;
 
     fn read_failed(why: SecretsError) -> SecretTrouble {
         SecretTrouble::of(&CredentialError::Secrets(Failure::caused(why)))
@@ -537,7 +537,7 @@ mod tests {
     #[test]
     fn a_locked_keyring_is_a_wait_and_only_a_missing_credential_is_a_sign_in() {
         let auth = mail_domain::AuthPlan::OAuth {
-            issuer: porter_provider::Issuer::Google,
+            issuer: account_provider::Issuer::Google,
             scopes: Vec::new(),
         };
         let missing = CoreError::unread_credential(

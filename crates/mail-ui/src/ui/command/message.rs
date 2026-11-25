@@ -8,14 +8,15 @@
 //! ordinary search again. Escape is the card's, as in every mode (`super::keys`): the text, then
 //! the card. Leaving the card leaves the marks, so ⌘G goes on stepping.
 
-use chordkit::StandardAction;
+use dioxus::html::input_data::keyboard_types::NamedKey;
 use dioxus::prelude::*;
-use ds::prelude::*;
+use keymap::StandardAction;
 use mail_client::search::Step;
 use mail_ui_kit::actions::{self, Heard, Own};
 use mail_ui_kit::summon::FIELD;
 use mail_ui_kit::view::{Bar, BarListing, Finding, Shell};
 use mail_ui_model::copy;
+use ui_components::prelude::*;
 
 /// Whether the card is listing the message's find.
 pub(super) fn is_on(shell: &Shell) -> bool {
@@ -107,14 +108,16 @@ pub(super) fn on_key(
     }
     let modifiers = event.modifiers();
     match event.key() {
-        Key::Enter => {
+        Key::Named(NamedKey::Enter) => {
             let back = modifiers.contains(Modifiers::SHIFT);
             shell
                 .write()
                 .step_find(if back { Step::Previous } else { Step::Next });
             taken(event)
         }
-        Key::Backspace if modifiers.is_empty() && text(&shell.peek()).is_empty() => {
+        Key::Named(NamedKey::Backspace)
+            if modifiers.is_empty() && text(&shell.peek()).is_empty() =>
+        {
             to_search(shell, pages);
             taken(event)
         }

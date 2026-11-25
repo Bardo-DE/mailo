@@ -13,7 +13,7 @@
 //! push` does ([`server`]), and only a failure is said, at the head of the page. An account
 //! whose server runs no rules keeps them here, and nothing is said.
 //!
-//! The pages are quire's `PaneStack`; which are shown is the window's `Shell` (`rules_pane`).
+//! The pages are the UI kit's `PaneStack`; which are shown is the window's `Shell` (`rules_pane`).
 
 pub mod apply;
 pub mod away;
@@ -27,10 +27,11 @@ pub mod work;
 
 use chrono::Utc;
 use dioxus::prelude::*;
-use ds::prelude::*;
-use ds::root::common::Common;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
 
 use crate::settings::account_list::{self, AccountList};
+use account_core::AccountId;
 use editor::RulePage;
 use list::RulesList;
 use mail_client::rules::server::AwayServer;
@@ -40,7 +41,6 @@ use mail_ui_kit::data::AccountRow;
 use mail_ui_kit::files::{Phase, run};
 use mail_ui_kit::view::{RulesAt, Shell};
 use mail_ui_model::copy;
-use porter_core::AccountId;
 use server::{AwaySetter, Pusher, put, reach, reach_away, set_away};
 pub use vacation::{VacationPage, back as vacation_back};
 

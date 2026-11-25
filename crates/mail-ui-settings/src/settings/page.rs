@@ -6,9 +6,9 @@
 
 use super::pages::{self, Line, Section};
 use dioxus::prelude::*;
-use ds::prelude::*;
 use mail_ui_kit::view::{PageId, Shell};
 use mail_ui_model::copy;
+use ui_components::prelude::*;
 
 /// A page of Settings.
 pub trait Page: Sync {

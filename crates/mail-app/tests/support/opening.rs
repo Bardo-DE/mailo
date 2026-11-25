@@ -7,12 +7,13 @@
 
 use crate::settle::settle_until;
 use dioxus::prelude::Element;
-use ds_blitz::{FocusFallback, NetPolicy, PrintOutcome, RootContexts};
-use ds_harness::{Clock, Harness, HarnessConfig, Viewport};
 use mail_core::SqliteStore;
 use mail_ui_kit::appearance::WindowDirs;
 use std::sync::Arc;
 use std::time::Duration;
+use ui_blitz::{NetPolicy, PrintOutcome, RootContexts};
+use ui_harness::{Clock, Harness, HarnessConfig, Viewport};
+use ui_host_hooks::FocusFallback;
 
 /// The viewport most tests draw in.
 pub const VIEW: Viewport = Viewport {
@@ -24,7 +25,7 @@ pub const VIEW: Viewport = Viewport {
 /// What [`open_window`] waits for before it hands the window back.
 #[derive(Clone, Copy)]
 pub enum Wait {
-    /// The entrances quire runs on a frame's wait after mount.
+    /// The entrances the UI kit runs on a frame's wait after mount.
     Entrances,
     /// The entrances, then at least one conversation.
     SomeList,

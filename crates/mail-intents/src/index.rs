@@ -1,5 +1,5 @@
 //! The window keeping the router's index of mail: the recent conversations and the people in the
-//! address book, pushed to `org.quire.Intents1.Index` so the desktop's launcher finds them as the
+//! address book, pushed to `org.bardo.Intents1.Index` so the desktop's launcher finds them as the
 //! person types without starting mail.
 //!
 //! What is pushed is [`mail_core::findable`]'s, as [`IndexEntry`]s. Only the window pushes:
@@ -31,13 +31,13 @@ use zbus::blocking::Connection;
 use zbus::blocking::fdo::DBusProxy;
 
 /// Where the router serves its index.
-pub const PATH: &str = "/org/quire/Intents1";
+pub const PATH: &str = "/org/bardo/Intents1";
 
 /// The router's index interface.
-pub const INTERFACE: &str = "org.quire.Intents1.Index";
+pub const INTERFACE: &str = "org.bardo.Intents1.Index";
 
 /// The error the router answers a push in another epoch with.
-const MALFORMED: &str = "org.quire.Intents1.Error.Malformed";
+const MALFORMED: &str = "org.bardo.Intents1.Error.Malformed";
 
 /// The most entries, upserts and removals together, in one push.
 pub const BATCH: usize = 500;

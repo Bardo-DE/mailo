@@ -21,9 +21,9 @@ pub mod graph;
 pub mod imap;
 pub mod jmap;
 
+use account_core::AccountId;
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use mail_domain::{DateRange, Filter, MailboxRole, MessageId, TextMatch, Words};
-use porter_core::AccountId;
 
 /// What of a query cannot be asked of a server faithfully, each as the words a person typed or
 /// would have.

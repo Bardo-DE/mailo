@@ -2,10 +2,10 @@
 
 use super::field::{malformed, opt_string, string, unsigned};
 use crate::ProtoError;
+use account_core::AccountId;
 use mail_domain::{
     Folder, FolderRoles, Holds, JmapMailboxId, MailboxRole, SpecialUse, Subscription,
 };
-use porter_core::AccountId;
 use serde_json::Value;
 
 /// The separator this client puts between a mailbox and its parent's name.

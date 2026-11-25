@@ -1,34 +1,34 @@
 //! The Space swipe in the sidebar: [`super::swipe`]'s machine fed from the window's scroll, the
 //! content it carries drawn and sprung home, and the slide a switch plays.
 //!
-//! The scroll is heard from the host's gesture bus (`ds::host::gesture`), not from the
+//! The scroll is heard from the host's gesture bus (`ui_components::host::gesture`), not from the
 //! document's `onwheel`: the window's scroll engine takes a wheel over a scroller before the
 //! document sees it, and the bus hears every one, with the touchpad's phases where the platform
 //! gives them. A gesture is the sidebar's when it starts over it; the vertical ones go on
 //! scrolling the lists as before, since nothing here takes the wheel from the engine.
 //!
 //! A switch is the Spaces' own (`Handle::switch_index`), as a click on a dot in the foot is, so the
-//! Space shows where it was left the same way. Every switch, a swipe's or a click's, plays quire's
+//! Space shows where it was left the same way. Every switch, a swipe's or a click's, plays the UI kit's
 //! Space slide (`Anim::SlideR`, `Anim::SlideL`) on the sidebar's content, from the side the Space
-//! stands on; under Reduced motion quire's stylesheet makes it a fade.
+//! stands on; under Reduced motion the UI kit's stylesheet makes it a fade.
 
 use super::swipe::{DETENT_PX, Room, SpaceSwipe, SwipeIn, SwipeOut, Toward, Turn, drawn};
 use dioxus::core::queue_effect;
 use dioxus::prelude::*;
-use ds::base::geometry::units::{Point, Px, Rect};
-use ds::base::machine::Machine;
-use ds::components::app::spaces::SlideIn;
-use ds::host::gesture::{Gesture, GesturePhase, ScrollSource, use_gestures};
-use ds::host::measure::{RectProbe, use_rect};
-use ds::motion::anim::Anim;
-use ds::motion::detail::touch::Touch;
-use ds::motion::machine::{MachineRef, use_machine};
-use ds::motion::pulse_key::PulseKey;
-use ds::motion::spring_spec::SpringSpec;
-use ds::motion::timeline::spring::PxPerUnit;
-use ds::motion::use_spring::{SpringMotion, use_spring_motion};
-use ds::style::appearance::motion::MotionLevel;
 use mail_ui_kit::space::{Handle, SpaceId};
+use ui_components::base::geometry::units::{Point, Px, Rect};
+use ui_components::base::machine::Machine;
+use ui_components::components::app::spaces::SlideIn;
+use ui_components::host::gesture::{Gesture, GesturePhase, ScrollSource, use_gestures};
+use ui_components::host::measure::{RectProbe, use_rect};
+use ui_components::motion::anim::Anim;
+use ui_components::motion::detail::touch::Touch;
+use ui_components::motion::machine::{MachineRef, use_machine};
+use ui_components::motion::pulse_key::PulseKey;
+use ui_components::motion::spring_spec::SpringSpec;
+use ui_components::motion::timeline::spring::PxPerUnit;
+use ui_components::motion::use_spring::{SpringMotion, use_spring_motion};
+use ui_components::style::appearance::motion::MotionLevel;
 
 /// What the last render drew of the carried content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -181,7 +181,7 @@ impl Pager {
     }
 
     /// The class and `data-pulse` of the slide the last switch plays on the sidebar's content,
-    /// once a switch has happened: quire's Space slide from the side the new Space is on,
+    /// once a switch has happened: the UI kit's Space slide from the side the new Space is on,
     /// restarted under its other alias by the next switch.
     pub(super) fn arrival(&self) -> Option<(String, &'static str)> {
         let now = self.handle.current();

@@ -16,16 +16,16 @@ authors = ["Po Hsuan Lai <pohsuanlai0208@gmail.com>"]
 # Desktop extras (design/36 rule 3): what only our desktop has. Here: a saved file opens in
 # anyview, the desktop's viewer, over the session bus (`downloads/open.rs`), with the system's
 # app when anyview does not answer. Off, a file opens in the system's app alone.
-quire-desktop = []
+desktop = []
 # The doubles the window's own tests drive its hooks with (a host that records its asks, a dialog
 # that answers, a write applied at once): off in the program.
 testing = []
 
 [dependencies]
-porter-core.workspace = true
+account-core.workspace = true
 # `CalendarStore`, which the window's calendar seam (`calendar.rs`) is built over.
-porter-calendar.workspace = true
-porter-provider.workspace = true
+account-calendar.workspace = true
+account-provider.workspace = true
 mail-domain.workspace = true
 mail-logic.workspace = true
 # Everything the window knows of mail: values read, commands made, servers asked, all through the
@@ -47,48 +47,51 @@ mail-editor.workspace = true
 serde.workspace = true
 # What the window logs; the program installs the one logger it goes through.
 log.workspace = true
-serde_json = "1"
+serde_json = { version = "1" }
 # `sync` for the channel the Original frame's image fetches reach their worker through
-# (`original/net.rs`); already in the tree through reqwest and ds-blitz.
+# (`original/net.rs`); already in the tree through reqwest and ui-blitz.
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "time", "net", "io-util", "sync"] }
 chrono.workspace = true
-# The renderer is quire's `ds-blitz` (Blitz, drawn with wgpu); dioxus itself brings none.
-dioxus = { version = "0.7" }
-# quire, the shared design system (github.com/Bardo-DE/quire), pinned as the desktop manifest pins
+# The renderer is the UI kit's `ui-blitz` (Blitz, drawn with wgpu); dioxus itself brings none.
+dioxus = { version = "0.8.0-alpha.3" }
+# the UI kit, the shared design system (github.com/Bardo-DE/bardo), pinned as the desktop manifest pins
 # it: the `.git` URL and the release's full rev, the release named after it. The same spelling as
-# every other consumer (anyview, porter), or cargo holds two quires that no [patch] unifies.
-# To try an unreleased quire, put a `[patch]` naming a checkout in a `.cargo/config.toml` in the
+# every other consumer (anyview, the accounts service), or cargo holds two quires that no [patch] unifies.
+# To try an unreleased the UI kit, put a `[patch]` naming a checkout in a `.cargo/config.toml` in the
 # work directory above the checkouts (cargo reads it from parent directories), never in this repo:
 # its own `.cargo/config.toml`, if any, holds build settings only.
-# chordkit, the keymap core quire resolves keys with (actions, chords with a `Primary` modifier, the
-# display). quire re-exports only `StandardAction`; mailo names `Action`, `AppAction`, `Context` and
-# `Chord` as well. The rev quire pins (`docs/workspace-deps.toml`), so one chordkit is built.
-chordkit = { git = "https://github.com/Bardo-DE/chordkit.git", rev = "99eec9ddd03ee345b669fcc7954ed44590724290" }
-ds = { git = "https://github.com/Bardo-DE/quire.git", rev = "e8ee4fb35c23b1e7531814e55c4fa50fcd59258a" }  # c5a80212 (master, palette-rows-menu-place-tokens merged; forks blitz 841386a7, blitz-kit 5b5380d0)
+# keymap, the keymap core the UI kit resolves keys with (actions, chords with a `Primary` modifier, the
+# display). the UI kit re-exports only `StandardAction`; mailo names `Action`, `AppAction`, `Context` and
+# `Chord` as well. The rev the UI kit pins (`docs/workspace-deps.toml`), so one keymap is built.
+keymap = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
+ui-components = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
 # Settings I/O: `appearance.toml` (imported once from `appearance.json`), the settings portal.
-ds-settings = { git = "https://github.com/Bardo-DE/quire.git", rev = "e8ee4fb35c23b1e7531814e55c4fa50fcd59258a", features = ["dioxus"] }  # c5a80212 (master, palette-rows-menu-place-tokens merged; forks blitz 841386a7, blitz-kit 5b5380d0)
+ui-settings = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1", features = ["dioxus"] }
+settings-types = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
+settings-store-fs = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
+ui-host-hooks = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
 # `mailo.toml`, and the `appearance.toml` written once on the first run after the move.
-toml = "1"
-# The window: quire's Blitz host (the window, its fonts, focus, clipboard, PDF output).
-ds-blitz = { git = "https://github.com/Bardo-DE/quire.git", rev = "e8ee4fb35c23b1e7531814e55c4fa50fcd59258a", features = ["pdf", "print", "spell"] }  # c5a80212 (master, palette-rows-menu-place-tokens merged; forks blitz 841386a7, blitz-kit 5b5380d0)
+toml = { version = "1" }
+# The window: the UI kit's Blitz host (the window, its fonts, focus, clipboard, PDF output).
+ui-blitz = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1", features = ["pdf", "print", "spell"] }
 blitz-dom = { workspace = true }
 dioxus-native-dom = { workspace = true }
 # A contact photo as a `data:` address (`book.rs`).
-base64 = "0.22"
-# A picture on the clipboard, pasted into the composer's body (`pasted_image.rs`): quire's
-# clipboard reads text, HTML and files only. The arboard quire's window already reads the
+base64 = { version = "0.22" }
+# A picture on the clipboard, pasted into the composer's body (`pasted_image.rs`): the UI kit's
+# clipboard reads text, HTML and files only. The arboard the UI kit's window already reads the
 # clipboard with, its `image-data` read switched on (TIFF decoding on a Mac, PNG elsewhere).
 arboard = { version = "3.6", default-features = false, features = ["image-data"] }
 # The pasted picture's pixels written out as PNG, the one form the body's picture is stored in.
 # Already in the lock through blitz-dom and arboard.
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25.6", default-features = false, features = ["png"] }
 # Already a dependency of every id type. Named here for the ids the window makes and parses.
 uuid = { workspace = true }
 # Opens a link from an Original frame in the system's browser (`original/links.rs`). Already in the
 # lock through dioxus-native, at this version and with its default (empty) features. MIT OR Apache-2.0.
-webbrowser = "=1.2.4"
+webbrowser = { version = "1.0" }
 # A link read into its parts (`original/consent.rs`).
-url = "2"
+url = { version = "2.5" }
 
 # The native file dialog beside the Import and Export sheets' typed path (`pick`). Pinned at the
 # version dioxus-desktop linked when the window was a webview; moving it is a decision of its own.
@@ -99,7 +102,7 @@ rfd = { version = "=0.17.2", default-features = false, features = ["xdg-portal"]
 # The portal that opens a file (`downloads/open.rs`): the session bus. Already in the lock through
 # notify-rust and the keyring's Secret Service store, at this version and with these (its default)
 # features. MIT.
-zbus = "5.19"
+zbus = { version = "5.19" }
 
 # On macOS and Windows, the system's own dialog, which rfd uses with no feature at all.
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
@@ -107,16 +110,16 @@ rfd = { version = "=0.17.2", default-features = false }
 
 [dev-dependencies]
 # The issuer a sign-in names, for the words said when it fails (`remedy`).
-porter-provider.workspace = true
+account-provider.workspace = true
 # The folder a test keeps its files in, made fresh and taken away with it.
-tempfile = "3"
+tempfile = { version = "3" }
 # The values a test starts from (`mail_domain::testing`): the program never has them.
 mail-domain = { workspace = true, features = ["testing"] }
 # A test's double at a seam keeping what a server gave in the window's store
 # (`Client::store_for_test`): the program never has it.
 mail-client = { workspace = true, features = ["testing"] }
 tokio = { version = "1", features = ["test-util"] }
-dioxus-ssr = "0.7"
+dioxus-ssr = { version = "0.8.0-alpha.3" }
 
 [lints]
 workspace = true

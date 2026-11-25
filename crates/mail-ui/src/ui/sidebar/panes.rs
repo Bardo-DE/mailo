@@ -2,18 +2,6 @@
 
 use super::lit::{Landing, Under, lit};
 use dioxus::prelude::*;
-use ds::base::press::{PointerButton, Press};
-use ds::base::vocab::{Emphasis, RowState};
-use ds::components::content::avatar::{AvatarFace, AvatarShape, AvatarSize, AvatarTone};
-use ds::components::controls::badge::{Badge, BadgeContent, BadgeTone};
-use ds::components::lists::list::model::{ListItem, ListStyle};
-use ds::components::lists::row::row::RowMounted;
-use ds::components::menus::item::item::{MenuImage, MenuItem};
-use ds::host::measure::MountedRef;
-use ds::prelude::*;
-use ds::root::common::Common;
-use ds::style::tokens::control_size::ControlSize;
-use ds::style::tokens::person::PersonSwatch;
 use mail_client::query::{self};
 use mail_domain::*;
 use mail_logic::mailbox_filter::{for_role, pending_snooze};
@@ -25,6 +13,18 @@ use mail_ui_kit::view::{
     Place, Shell, SideList, Source, folder_of, is_label_place, is_vips, saved_of,
 };
 use mail_ui_model::copy;
+use ui_components::base::press::{PointerButton, Press};
+use ui_components::base::vocab::RowState;
+use ui_components::components::content::avatar::{AvatarFace, AvatarShape, AvatarSize, AvatarTone};
+use ui_components::components::controls::badge::{Badge, BadgeContent, BadgeTone};
+use ui_components::components::lists::list::model::{ListItem, ListStyle};
+use ui_components::components::lists::row::row::RowMounted;
+use ui_components::components::menus::item::item::{MenuImage, MenuItem};
+use ui_components::host::measure::MountedRef;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
+use ui_components::style::tokens::control_size::ControlSize;
+use ui_components::style::tokens::person::PersonSwatch;
 
 /// The most pinned conversations Favourites shows: the most recently pinned. Every pinned
 /// conversation is in Pinned.
@@ -52,7 +52,7 @@ pub(super) struct Counts {
 pub(super) fn pins_of(
     space: &Space,
     labels: &[(String, LabelId)],
-    accounts: &[(String, porter_core::AccountId)],
+    accounts: &[(String, account_core::AccountId)],
 ) -> query::Pins {
     let known = mail_logic::query::Known { labels, accounts };
     query::Pins {
@@ -253,7 +253,7 @@ pub(super) fn PlaceList(
     }
 }
 
-/// One place's row: quire's `Row` in the source list, its unread count a badge, outlined while
+/// One place's row: the UI kit's `Row` in the source list, its unread count a badge, outlined while
 /// a dragged row could land on it and lit under the pointer.
 fn place_item(
     index: usize,
@@ -301,7 +301,7 @@ fn PlaceRow(
     let leading = match hue {
         Some(hue) => RowLeading::Element(rsx! {
             span { class: "label-hue", "data-hue": hue.as_str(),
-                ds::style::icon::render::Glyph { icon, size: IconSize::Compact }
+                ui_components::style::icon::render::Glyph { icon, size: IconSize::Compact }
             }
         }),
         None => RowLeading::Icon(icon),
@@ -352,7 +352,7 @@ fn PlaceRow(
             accessory,
             onmounted: RowMounted::new(move |event: MountedEvent| { let mut at = row_ref; at.set(Some(MountedRef(event.data()))); }),
             state: RowState {
-                selection: if on { Selection::Selected } else { Selection::Unselected },
+                selection: on,
                 drop,
                 ..RowState::default()
             },
@@ -435,8 +435,8 @@ pub(super) fn Favourites(
                 title: pinned.title.clone(),
                 common: tagged("favourite", pinned.title.clone()),
                 state: RowState {
-                    selection: if open() == Some(thread) { Selection::Selected } else { Selection::Unselected },
-                    emphasis: if pinned.unread { Emphasis::Strong } else { Emphasis::Plain },
+                    selection: open() == Some(thread),
+                    emphasis: pinned.unread,
                     ..RowState::default()
                 },
                 onclick: move |_| shell.write().open_from(thread, SideList::Favourites),

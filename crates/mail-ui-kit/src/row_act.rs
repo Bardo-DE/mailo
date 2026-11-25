@@ -7,9 +7,9 @@ use crate::ops::{Writes, composes, open_composer};
 use crate::picks::mute_all;
 use crate::view::{Further, FurtherMenu, Opened, Shell};
 use dioxus::prelude::*;
-use ds::prelude::*;
 use mail_client::Client;
 use mail_domain::*;
+use ui_components::prelude::*;
 
 /// Which of the row's actions was picked from its menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

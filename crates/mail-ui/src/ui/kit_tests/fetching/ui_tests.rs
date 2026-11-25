@@ -219,7 +219,7 @@ async fn an_account_removed_in_settings_leaves_the_links() {
     settle_quiet_seen(&mut dom).await;
 
     let account = acct_account();
-    let secrets = porter_secrets::MemorySecrets::default();
+    let secrets = account_secrets::MemorySecrets::default();
     mail_client::testing::core::account::remove(&store, &secrets, account)
         .await
         .unwrap_or_else(|why| panic!("{why:?}"));
@@ -247,7 +247,7 @@ async fn sync_while_a_pass_runs_says_it_is_already_checking() {
     dom.in_scope(ScopeId::APP, || {
         mail_ui_kit::fetching::sync_now(&mail_ui_kit::view::Shell::default());
     });
-    // The toast is quire's, and its host lays it out a frame after the push.
+    // The toast is the UI kit's, and its host lays it out a frame after the push.
     let mut page = String::new();
     for _ in 0..8 {
         settle_quiet(&mut dom).await;

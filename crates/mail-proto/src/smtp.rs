@@ -5,10 +5,10 @@
 //! Nothing here reads a socket.
 
 use crate::machine::{IoNeed, IoReady, Machine, Progress, ProtoError, Refusal};
+use account_core::Credential;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use mail_domain::{SaslMech, Tls};
-use porter_core::Credential;
 use std::fmt;
 
 /// A reply longer than this is rejected. Real EHLO banners are a few kilobytes.
@@ -113,7 +113,7 @@ pub struct ReplyText {
 pub struct SmtpReply {
     /// Extensions from the `EHLO` that preceded authentication.
     pub extensions: EhloExtensions,
-    /// The mechanism the server accepted. `None` on a porter relay's connection
+    /// The mechanism the server accepted. `None` on a the accounts service relay's connection
     /// ([`Authentication::Relayed`]), which signed in before the session began.
     pub mechanism: Option<SaslMech>,
     /// The positive reply to the terminating dot. This is the acceptance.
@@ -131,7 +131,7 @@ pub struct SmtpReply {
 pub enum Authentication {
     /// The session signs in itself, after `STARTTLS` when the plan requires it.
     SignIn(SignIn),
-    /// The connection is a porter relay's: already authenticated, and as secure as the relay
+    /// The connection is a the accounts service relay's: already authenticated, and as secure as the relay
     /// made it, so the session offers no `STARTTLS` and no `AUTH` of its own and goes from the
     /// `EHLO` reply to `MAIL FROM`.
     Relayed,
@@ -1448,9 +1448,6 @@ fn password(cred: &Credential) -> Result<&str, ProtoError> {
         Credential::Bearer(_) => Err(ProtoError::Unsupported(
             "a bearer token signs in to JMAP only, not SMTP".into(),
         )),
-        _ => Err(ProtoError::Unsupported(
-            "a credential of a kind this build does not know".into(),
-        )),
     }
 }
 
@@ -1465,9 +1462,6 @@ fn access_token(cred: &Credential) -> Result<&str, ProtoError> {
         )),
         Credential::Bearer(_) => Err(ProtoError::Unsupported(
             "a bearer token signs in to JMAP only, not SMTP".into(),
-        )),
-        _ => Err(ProtoError::Unsupported(
-            "a credential of a kind this build does not know".into(),
         )),
     }
 }
@@ -1752,8 +1746,6 @@ fn secret_strings(sub: &Submission) -> Vec<String> {
         // Never sent here (SMTP refuses it), but redacted all the same should one reach a log.
         Credential::Bearer(token) => push_secret(&mut out, token.expose()),
         Credential::KeyPair { secret, .. } => push_secret(&mut out, secret.expose()),
-        // A kind this build does not know has no field it could redact.
-        _ => {}
     }
     out
 }
@@ -1769,9 +1761,9 @@ fn push_secret(out: &mut Vec<String>, secret: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use porter_core::Credential;
-    use porter_core::SecretText;
-    use porter_ids::UnixSeconds;
+    use account_core::Credential;
+    use account_core::SecretText;
+    use base_time::UnixSeconds;
 
     const PASSWORD: &str = "s3cr3t-password";
 

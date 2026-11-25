@@ -1,23 +1,23 @@
 //! The sheets as drawn, every class they use styled, a file of each to look at, and local folders
 //! as the frame draws them: named so, and with nothing to sync.
 
-use ds::prelude::*;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use ui_components::prelude::*;
 
+use account_core::AccountId;
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
 use mail_client::testing::{SqliteStore, Store};
 use mail_domain::*;
-use porter_core::AccountId;
 
 use crate::ui::fixtures::{Seen, click, dispatching, drain_seen, rebuild_into};
 use mail_ui_kit::files::work::{Dest, Looked, import_now, look};
 use mail_ui_kit::files::{FilesSheet, Phase, Report};
 use mail_ui_kit::view::{FileSheet, Shell};
 
-/// The first render, then the ones after it, keeping every attribute they set: a quire sheet is
-/// drawn a frame after the one that asked for it, on quire's clock.
+/// The first render, then the ones after it, keeping every attribute they set: a the UI kit sheet is
+/// drawn a frame after the one that asked for it, on the UI kit's clock.
 async fn landed(dom: &mut VirtualDom) -> Seen {
     let mut seen = rebuild_into(dom);
     for _ in 0..40 {
@@ -40,12 +40,12 @@ fn Sheet(open: FileSheet) -> Element {
         files: Some(open.clone()),
         ..Shell::default()
     });
-    // Inside a quire root, as the window has it: the sheet's menu floats in its overlay.
+    // Inside a the UI kit root, as the window has it: the sheet's menu floats in its overlay.
     rsx! {
         Ds {
             appearance: Appearance::default(),
             material: Material::Window,
-            stylesheet: ds::assembly::ds::Inject::Host,
+            stylesheet: ui_components::assembly::ds::Inject::Host,
             FilesSheet { shell }
         }
     }
@@ -226,7 +226,7 @@ async fn local_folders_leak_no_address_and_have_nothing_to_sync() {
     let everything = mail_ui_kit::space::built(
         vec![(
             "Mail".to_owned(),
-            ds::prelude::SpaceLook::default(),
+            ui_components::prelude::SpaceLook::default(),
             mail_ui_kit::space::Mail::of(known),
         )],
         0,

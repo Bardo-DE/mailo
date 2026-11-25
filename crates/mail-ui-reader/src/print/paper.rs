@@ -1,11 +1,11 @@
 //! The printout on paper, for the `native` frontend: [`mail_client::html_document`]'s document made into a PDF
-//! by quire (`ds_blitz::pdf`), with no webview anywhere.
+//! by the UI kit (`ui_blitz::pdf`), with no webview anywhere.
 //!
-//! Blitz lays the document out and quire cuts it into pages. Neither reads CSS fragmentation
+//! Blitz lays the document out and the UI kit cuts it into pages. Neither reads CSS fragmentation
 //! (`break-before`, `break-inside`, `@page`), so the page rules `mail_reader::print` writes as CSS
-//! are dropped; the builder writes the same things in the markers quire reads
+//! are dropped; the builder writes the same things in the markers the UI kit reads
 //! (`data-break-before`, `data-break-inside`: see `mail_reader::print`), and `@page`'s margins
-//! are the [`PageSpec`]'s, which are quire's default (18 mm above and below, 16 mm at the sides:
+//! are the [`PageSpec`]'s, which are the UI kit's default (18 mm above and below, 16 mm at the sides:
 //! the same as the document asks for). Nothing here edits the markup the builder wrote.
 //!
 //! What this module adds, through `mail_reader::Options`:
@@ -28,10 +28,10 @@
 //! the caller through the reader's own fetcher (`native_print`); every other remote image is
 //! named, as the document's `<p class="missing">`.
 
-use ds_blitz::{Margins, PageSize, PageSpec};
 use mail_client::Client;
 use mail_client::html_document::{LABELS, Pictures, Printed};
 use mail_reader::{Options, Script};
+use ui_blitz::{Margins, PageSize, PageSpec};
 
 /// What the top of a printout says when it names a picture instead of drawing it.
 pub const PICTURES_NOTE: &str = "Other pictures are named, not printed.";
@@ -92,7 +92,7 @@ pub struct Paper {
 
 impl Paper {
     /// A4, and Traditional Chinese first: what a printout gets when the locale says nothing.
-    /// The margins are quire's default, 18 mm above and below and 16 mm at the sides: what the
+    /// The margins are the UI kit's default, 18 mm above and below and 16 mm at the sides: what the
     /// document's own `@page` asks for, which Blitz does not read.
     pub fn plain() -> Paper {
         Paper {
@@ -333,5 +333,5 @@ where
 /// `printed` as a PDF on `paper`. Blocking, and slow next to a click (the layout, and the first
 /// time in a process a scan of the system's fonts): never on the render path.
 pub fn pdf(printed: &Printed, paper: &Paper) -> Result<Vec<u8>, String> {
-    ds_blitz::pdf(&printed.html, paper.spec).map_err(|error| error.to_string())
+    ui_blitz::pdf(&printed.html, paper.spec).map_err(|error| error.to_string())
 }

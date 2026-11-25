@@ -18,12 +18,12 @@
 //! If nothing is listening the test says so and returns, because a test that fails when a
 //! developer has not started a daemon is a test people learn to ignore.
 
+use account_core::Credential;
+use account_core::SecretText;
 use mail_domain::{SaslMech, Tls};
 use mail_net::Transport;
 use mail_proto::{Authentication, SignIn, SmtpSession, Submission};
 use mail_runtime::drive;
-use porter_core::Credential;
-use porter_core::SecretText;
 use tokio::sync::watch;
 
 const PORT: u16 = 12525;

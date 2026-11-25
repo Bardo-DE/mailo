@@ -1,10 +1,10 @@
 //! Store failures.
 
+use account_core::AccountId;
 use mail_domain::{
     CertFingerprint, DraftId, Fingerprint, IdentityId, MessageId, Retry, Retryable, RuleId,
     SignatureId, TemplateId, ThreadId, ViewId,
 };
-use porter_core::AccountId;
 use std::time::Duration;
 
 /// What a failure carries as its cause, kept as the error it was rather than as its text.

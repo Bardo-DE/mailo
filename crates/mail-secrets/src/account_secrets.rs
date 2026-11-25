@@ -1,12 +1,12 @@
-//! Where an account's passwords and tokens live: porter's store, never SQLite.
+//! Where an account's passwords and tokens live: the accounts service's store, never SQLite.
 //!
-//! The store is `porter_secrets`'. On Linux that is `Oo7Secrets`, the Secret Service through
+//! The store is `account_secrets`'. On Linux that is `Oo7Secrets`, the Secret Service through
 //! oo7, standalone: nothing of ours has to be running. On macOS and Windows it is
 //! `KeyringSecrets`, the login keychain and the Credential Manager, which cuts what the
 //! Credential Manager cannot hold into parts itself. Which one is chosen by target here and in
 //! `Cargo.toml`, and nowhere else.
 //!
-//! Every call is porter's async trait, all the way down: no account secret is read or written by
+//! Every call is the accounts service's async trait, all the way down: no account secret is read or written by
 //! a blocking keyring call on any platform. [`AccountSecrets`] is that trait made object safe,
 //! for the places that hold the store as `Arc<dyn AccountSecrets>`; it adds nothing to it.
 //!
@@ -21,10 +21,10 @@
 //! Signing keys are not here: they are mailo's own (`signing_store.rs`).
 
 use crate::CredentialError;
+use account_core::{AccountId, Credential, SecretKey};
+use account_secrets::{Secrets, SecretsError};
 use mail_domain::Retry;
 use mail_net::Failure;
-use porter_core::{AccountId, Credential, SecretKey};
-use porter_secrets::{Secrets, SecretsError};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -35,7 +35,7 @@ type Answer<'a, T> = Pin<Box<dyn Future<Output = Result<T, CredentialError>> + S
 
 /// A store of account secrets, held as a trait object.
 ///
-/// porter's [`Secrets`] answers with `impl Future`, which cannot be a trait object, so this is the
+/// the accounts service's [`Secrets`] answers with `impl Future`, which cannot be a trait object, so this is the
 /// same four calls with boxed futures and mailo's error. Every `Secrets` is one, and the
 /// production one is [`platform_secrets`].
 pub trait AccountSecrets: Send + Sync {
@@ -49,7 +49,7 @@ pub trait AccountSecrets: Send + Sync {
     fn forget_account<'a>(&'a self, account: &'a AccountId) -> Answer<'a, ()>;
 }
 
-/// Every secret failure is `Secrets`, with porter's error kept underneath it: what it asks of the
+/// Every secret failure is `Secrets`, with the accounts service's error kept underneath it: what it asks of the
 /// person is [`SecretTrouble::of`]'s to say, not this conversion's.
 fn refused(why: SecretsError) -> CredentialError {
     CredentialError::Secrets(Failure::caused(why))
@@ -87,14 +87,16 @@ impl SecretTrouble {
     /// What `failure`, the store's, asks of the person. For a caller that holds the failure
     /// inside an error of its own.
     pub fn of_failure(failure: &Failure) -> Self {
-        let porter = std::error::Error::source(failure)
+        let cause = std::error::Error::source(failure)
             .and_then(|source| source.downcast_ref::<SecretsError>());
-        match porter {
+        match cause {
             Some(SecretsError::Locked) => SecretTrouble::Unreachable("the keyring is locked"),
             Some(SecretsError::Unavailable) => {
                 SecretTrouble::Unreachable("the keyring is not reachable")
             }
-            Some(SecretsError::Missing | SecretsError::Unreadable) | None => SecretTrouble::Absent,
+            Some(SecretsError::Missing | SecretsError::Unreadable(_)) | None => {
+                SecretTrouble::Absent
+            }
             // A fault this build does not know: nothing says the secret is not there, so it is
             // not read as absent (which prompts a sign-in and may write a fresh credential). It
             // fails closed, as a keyring that is down does.
@@ -163,10 +165,10 @@ pub fn block_on<T>(work: impl Future<Output = T>) -> T {
 
 /// This platform's store of account secrets.
 #[cfg(all(feature = "oo7", target_os = "linux"))]
-type Native = porter_secrets::Oo7Secrets;
+type Native = account_secrets::Oo7Secrets;
 /// This platform's store of account secrets.
 #[cfg(all(feature = "keyring", any(target_os = "macos", windows)))]
-type Native = porter_secrets::KeyringSecrets;
+type Native = account_secrets::KeyringSecrets;
 
 /// What a build without this platform's store feature (`oo7` on Linux, `keyring` on macOS and
 /// Windows) has for a platform store: one that holds nothing and answers every call as
@@ -209,7 +211,7 @@ impl Secrets for NoStore {
 
 /// The platform's store, every call run on the [`Handle`] it was given.
 ///
-/// oo7 opens one Secret Service connection and keeps it for the process (porter-secrets caches
+/// oo7 opens one Secret Service connection and keeps it for the process (account-secrets caches
 /// it), and under zbus's `tokio` feature that connection's tasks live on the runtime that was
 /// current when it opened. A caller that waits on a short-lived runtime would let the connection
 /// die with it, so the store is handed the long-lived one, the application's, and callers await
@@ -306,14 +308,14 @@ pub(crate) fn scenario_files() -> Option<scenario::Files> {
 #[cfg(debug_assertions)]
 mod scenario {
     use super::*;
-    use porter_secrets::attributes;
+    use account_secrets::attributes;
     use std::path::PathBuf;
 
     #[derive(Debug)]
     pub(crate) struct Files(pub(super) PathBuf);
 
     fn stem(account: &AccountId) -> String {
-        format!("porter.{account}.")
+        format!("accounts.{account}.")
     }
 
     fn file(dir: &std::path::Path, key: &SecretKey) -> PathBuf {
@@ -327,14 +329,14 @@ mod scenario {
 
     impl Secrets for Files {
         async fn put(&self, key: &SecretKey, value: &Credential) -> Result<(), SecretsError> {
-            let text = serde_json::to_string(value).map_err(|_| SecretsError::Unreadable)?;
+            let text = serde_json::to_string(value).map_err(SecretsError::unreadable)?;
             std::fs::create_dir_all(&self.0).map_err(|_| SecretsError::Unavailable)?;
             std::fs::write(file(&self.0, key), text).map_err(|_| SecretsError::Unavailable)
         }
 
         async fn get(&self, key: &SecretKey) -> Result<Credential, SecretsError> {
             match std::fs::read_to_string(file(&self.0, key)) {
-                Ok(text) => serde_json::from_str(&text).map_err(|_| SecretsError::Unreadable),
+                Ok(text) => serde_json::from_str(&text).map_err(SecretsError::unreadable),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(SecretsError::Missing),
                 Err(_) => Err(SecretsError::Unavailable),
             }
@@ -366,10 +368,10 @@ mod scenario {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use account_capability::CapabilityKind;
+    use account_core::{SecretPurpose, SecretText};
+    use account_secrets::MemorySecrets;
     use mail_domain::id::account_id_from_uuid;
-    use porter_capability::CapabilityKind;
-    use porter_core::{SecretPurpose, SecretText};
-    use porter_secrets::MemorySecrets;
 
     fn key(purpose: SecretPurpose) -> SecretKey {
         SecretKey {
@@ -419,19 +421,20 @@ mod tests {
         assert!(matches!(err.retry(), Retry::NeedsReauth), "{err:?}");
     }
 
-    /// Every porter fault this build knows is classed on purpose. A fault porter adds later
+    /// Every the accounts service fault this build knows is classed on purpose. A fault the accounts service adds later
     /// cannot be built here (the enum is non-exhaustive); it falls to `Some(_)`, which is
     /// `Unreachable`, never `Absent`.
     #[test]
     fn each_known_keyring_fault_is_classed_and_none_but_missing_ones_prompt() {
         for (fault, absent) in [
             (SecretsError::Missing, true),
-            (SecretsError::Unreadable, true),
+            (SecretsError::Unreadable(None), true),
             (SecretsError::Locked, false),
             (SecretsError::Unavailable, false),
         ] {
+            let shown = format!("{fault:?}");
             let trouble = SecretTrouble::of(&refused(fault));
-            assert_eq!(trouble == SecretTrouble::Absent, absent, "{fault:?}");
+            assert_eq!(trouble == SecretTrouble::Absent, absent, "{shown}");
         }
     }
 
@@ -447,7 +450,7 @@ mod tests {
         assert_eq!(SecretTrouble::of(&missing).retry(), Retry::NeedsReauth);
         // An item that does not decode is replaced by signing in again.
         assert_eq!(
-            SecretTrouble::of(&refused(SecretsError::Unreadable)),
+            SecretTrouble::of(&refused(SecretsError::Unreadable(None))),
             SecretTrouble::Absent
         );
 
@@ -471,14 +474,14 @@ mod tests {
     /// The panic this path once had: zbus's blocking API, with its `tokio` feature on (it is, in
     /// this build, through oo7), starts a runtime of its own for each call, and starting one on a
     /// thread already driving a runtime panics. Account secrets are read from inside every
-    /// sync's runtime. The path here is porter's async trait through [`PlatformSecrets`], and
+    /// sync's runtime. The path here is the accounts service's async trait through [`PlatformSecrets`], and
     /// nothing in it blocks: it is awaited from a multi-thread runtime's task, from a
     /// current-thread runtime (a front-end's own), and from a
     /// thread with no runtime at all through [`block_on`], over a store that chunks as the
     /// Credential Manager's does.
     #[test]
     fn the_account_path_runs_on_any_executor_without_a_blocking_call() {
-        use porter_secrets::StoreSecrets;
+        use account_secrets::StoreSecrets;
         let store = keyring_core::mock::Store::new().unwrap();
         let multi = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)

@@ -1,4 +1,4 @@
-//! The actions mailo declares (`dist/intents/org.quire.Mail.toml`), as a type: the name the
+//! The actions mailo declares (`dist/intents/org.bardo.Mail.toml`), as a type: the name the
 //! router sends, parsed once, so that the provider matches on a closed set and the manifest's
 //! list and this one are held to each other by a test.
 

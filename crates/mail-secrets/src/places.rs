@@ -18,8 +18,8 @@
 //! with local data, as their own applications do. No two places hold a file of the same name, so
 //! sharing a folder is safe.
 //!
-//! quire resolves its own `appearance.toml` by the XDG rule on every platform
-//! (`ds_settings::config_dir`); `mail-app`'s `appearance` module says what follows from that.
+//! the UI kit resolves its own `appearance.toml` by the XDG rule on every platform
+//! (`ui_settings::config_dir`); `mail-app`'s `appearance` module says what follows from that.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -43,10 +43,11 @@ pub fn dir(place: Place) -> Option<PathBuf> {
     base(place).map(|base| base.join(APP))
 }
 
-/// Where porter keeps the person's own files (`clients.toml`): `porter` in the config place.
-/// mailo only reads there; the file's one writer is porter's Settings (`clients`).
-pub fn porter_config() -> Option<PathBuf> {
-    base(Place::Config).map(|base| base.join("porter"))
+/// Where the accounts service keeps the person's own files (`clients.toml`): `bardo/accounts` in
+/// the config place. mailo only reads there; the file's one writer is the Settings app
+/// (`clients`).
+pub fn accounts_config() -> Option<PathBuf> {
+    base(Place::Config).map(|base| base.join("bardo").join("accounts"))
 }
 
 /// The user's home directory.

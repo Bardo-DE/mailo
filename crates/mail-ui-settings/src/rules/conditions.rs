@@ -3,15 +3,15 @@
 //! hold. Either way the rule keeps the text; the rows write it as they change.
 
 use dioxus::prelude::*;
-use ds::components::controls::button_model::{Bezel, ImagePosition};
-use ds::components::controls::segmented::Tracking;
-use ds::components::fields::text_field_model::Invalid;
-use ds::components::menus::item::item::MenuItem as Choice;
-use ds::components::menus::pop_up_button::PopUpButton;
-use ds::motion::detail::stamp::EventStamp;
-use ds::prelude::*;
-use ds::root::common::Common;
 use mail_domain::LabelId;
+use ui_components::components::controls::button_model::{Bezel, ImagePosition};
+use ui_components::components::controls::segmented::Tracking;
+use ui_components::components::fields::text_field_model::Invalid;
+use ui_components::components::menus::item::item::MenuItem as Choice;
+use ui_components::components::menus::pop_up_button::PopUpButton;
+use ui_components::motion::detail::stamp::EventStamp;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
 
 use super::when::{self, Condition, Field, Joined, STATES, Test};
 use super::work;
@@ -101,8 +101,8 @@ pub fn ConditionRows(
                         SegmentedControl::<Joined> {
                             label: copy::fields::MATCHES.to_owned(),
                             choices: vec![
-                                ds::prelude::Choice::new(Joined::All, copy::fields::ALL_OF_THEM),
-                                ds::prelude::Choice::new(Joined::Any, copy::fields::ANY_OF_THEM),
+                                ui_components::prelude::Choice::new(Joined::All, copy::fields::ALL_OF_THEM),
+                                ui_components::prelude::Choice::new(Joined::Any, copy::fields::ANY_OF_THEM),
                             ],
                             tracking: Tracking::SelectOne(joined()),
                             common: Common { id: Some("rule-joined".to_owned()), ..Common::default() },
@@ -273,7 +273,7 @@ fn row_validity(row: &Condition, labels: &[(String, LabelId)]) -> Validity {
     }
 }
 
-/// A refusal quire's field draws under itself: the words, and one stamp for each phrasing.
+/// A refusal the UI kit's field draws under itself: the words, and one stamp for each phrasing.
 pub fn refusal(why: &str) -> Validity {
     Validity::Invalid(Invalid {
         message: why.to_owned().into(),

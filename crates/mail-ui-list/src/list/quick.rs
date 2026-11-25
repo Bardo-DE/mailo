@@ -3,14 +3,14 @@
 //! search line, which this draws as pressed or not and writes into the line when they turn.
 
 use dioxus::prelude::*;
-use ds::components::controls::button_model::{Bezel, ImagePosition};
-use ds::components::controls::chip::{Chip, ChipVariant};
-use ds::prelude::*;
-use ds::style::tokens::control_size::ControlSize;
 use mail_ui_kit::press::on_primary;
 use mail_ui_kit::quick::{self, Row, Toggle};
 use mail_ui_kit::view::Shell;
 use mail_ui_model::copy;
+use ui_components::components::controls::button_model::{Bezel, ImagePosition};
+use ui_components::components::controls::chip::{Chip, ChipVariant};
+use ui_components::prelude::*;
+use ui_components::style::tokens::control_size::ControlSize;
 
 /// Turn `toggle`'s operator on or off in the search, from the first page of what it leaves.
 /// Turned on, it shows the row, so what narrows the list is always on screen.
@@ -59,7 +59,7 @@ pub fn FilterButton(shell: Signal<Shell>, mut pages: Signal<u32>) -> Element {
             icon: Some(IconSource::Glyph(Icon::Switches)),
             title: Some(copy::tooltips::FILTER.to_owned()),
             value: Some(if active { Check::On } else { Check::Off }),
-            shown: Some(if row == Row::Shown { Shown::Visible } else { Shown::Hidden }),
+            shown: Some(row == Row::Shown),
             onclick: on_primary(move || {
                 if row == Row::Shown {
                     clear(shell, pages);

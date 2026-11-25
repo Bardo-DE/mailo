@@ -34,6 +34,7 @@ pub(crate) fn client() -> Result<reqwest::Client, IconError> {
     if let Some(client) = CLIENT.get() {
         return Ok(client.clone());
     }
+    mail_net::roots::install_provider();
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(5))
         .connect_timeout(Duration::from_secs(5))

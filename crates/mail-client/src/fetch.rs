@@ -16,6 +16,7 @@
 //! ([`outbox`]).
 
 use crate::client::Shared;
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_core::fetch::{FolderEffect, FolderEvent};
 use mail_core::schedule::{
@@ -28,7 +29,6 @@ use mail_logic::accounts::Accounts;
 pub use mail_logic::fetch::{Event, FolderFetch, Link, Trigger};
 use mail_store::{SqliteStore, Store};
 use parking_lot::Mutex;
-use porter_core::AccountId;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;

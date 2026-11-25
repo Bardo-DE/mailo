@@ -7,13 +7,13 @@
 //! "dana" would never be a person. Who the People rows are is the contact book's answer
 //! (`people.rs`), the one the composer's To field gets.
 
-use ds::prelude::*;
 use mail_ui_kit::avatar::avatar_color;
 use std::collections::HashMap;
+use ui_components::prelude::*;
 
 use super::commands::{COMMANDS, Command};
-use chordkit::Keymap;
 use chrono::{DateTime, Utc};
+use keymap::Keymap;
 use mail_client::Client;
 use mail_client::search::{self, ActionHit, PersonHit, Results, Top};
 use mail_domain::ThreadId;
@@ -169,8 +169,8 @@ fn person_item(
 /// The sidebar row, worded for the sidebar as it is: "Hide sidebar" while it is pinned, "Show
 /// sidebar" while it is hidden. The key (and so what a pick does) stays the same; the marks are
 /// the query's against the new wording, since the old ones indexed the old one.
-pub(in crate::ui) fn restate_sidebar(mut item: MenuItem, sidebar: Shown, query: &str) -> MenuItem {
-    if item.key != SIDEBAR_KEY || sidebar == Shown::Visible {
+pub(in crate::ui) fn restate_sidebar(mut item: MenuItem, sidebar: bool, query: &str) -> MenuItem {
+    if item.key != SIDEBAR_KEY || sidebar {
         return item;
     }
     item.name = menus::SHOW_SIDEBAR.to_owned();

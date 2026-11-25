@@ -9,8 +9,8 @@ use crate::jmap_id::JmapEmailId;
 use crate::receipt::DeliveryReport;
 use crate::section::Section;
 use crate::state::MailboxRole;
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
-use porter_core::AccountId;
 use serde::{Deserialize, Serialize};
 
 /// An IMAP system flag a message can be uploaded with (RFC 3501 §2.3.2).

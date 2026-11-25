@@ -2,13 +2,13 @@
 //! Accounts, Settings, and the dialog's sign-in again.
 //!
 //! The add-account window is a window of its own, as Settings is: a separate top-level window,
-//! raised when it is already open, that draws porter's accounts sheet with quire's
-//! `ds-shell::accounts` parts. The sheet is porter's: its machine
-//! (`porter_sheet`) says what to draw and asks a provider's sign-in what to do next, and
-//! porter's account service runs them in this process (`host`). What is mailo's is the sign-in
+//! raised when it is already open, that draws the accounts service's accounts sheet with the UI kit's
+//! `ui-shell::accounts` parts. The sheet is the accounts service's: its machine
+//! (`account_sheet`) says what to draw and asks a provider's sign-in what to do next, and
+//! the accounts service's account service runs them in this process (`host`). What is mailo's is the sign-in
 //! itself, which looks an address up, signs in in a browser where the address wants one and adds
 //! the account to mailo's client (`provider`), and the one mapping between the sheet's values and
-//! quire's parts (`map`). `window` is the window, [`Ask`] and [`AddAccountWindows`] the way it is
+//! the UI kit's parts (`map`). `window` is the window, [`Ask`] and [`AddAccountWindows`] the way it is
 //! opened.
 //!
 //! **Straight to the browser** (`direct`). A provider whose accounts sign in with an OAuth redirect
@@ -35,7 +35,7 @@ pub use window::{Browse, Opened, Wiring, add_account_root};
 use std::cell::RefCell;
 
 use dioxus::prelude::*;
-use ds_blitz::{WindowHandle, WindowSpec};
+use ui_blitz::{WindowHandle, WindowSpec};
 
 /// What the window and its command are called.
 pub(in crate::ui) const TITLE: &str = "Add Account";
@@ -46,8 +46,8 @@ thread_local! {
     static OPEN: RefCell<Option<WindowHandle>> = const { RefCell::new(None) };
 }
 
-/// Ask quire's event loop for the window, or raise the one already open.
-pub(super) fn quire(ask: Ask) {
+/// Ask the UI kit's event loop for the window, or raise the one already open.
+pub(super) fn open_window(ask: Ask) {
     let existing = OPEN.with(|open| open.borrow().clone());
     if let Some(handle) = existing.filter(|handle| crate::ui::window::raise(Some(handle.life()))) {
         handle.focus();
@@ -62,12 +62,12 @@ pub(super) fn quire(ask: Ask) {
         join: ask.join,
     };
     // It opens at the size of the list, its first step, fitted to the screen (`size`).
-    let screen = try_consume_context::<ds_blitz::AppHandle>().and_then(|app| app.screen_extent());
+    let screen = try_consume_context::<ui_blitz::AppHandle>().and_then(|app| app.screen_extent());
     let spec = WindowSpec::new(TITLE, size::opening(screen));
-    match ds_blitz::open_window_with(spec, window::AddAccountWindow, props) {
-        Ok(handle) => OPEN.with(|open| *open.borrow_mut() = Some(handle)),
-        Err(why) => {
-            log::warn!("the Add Account window would not open: {why}");
+    match ui_blitz::open_window_with(spec, window::AddAccountWindow, props) {
+        Some(handle) => OPEN.with(|open| *open.borrow_mut() = Some(handle)),
+        None => {
+            log::warn!("the Add Account window would not open: the app has no event loop to ask");
             mail_ui_kit::motion::tell(
                 mail_ui_model::copy::toasts::would_not_open(TITLE),
                 mail_ui_kit::motion::Follow::Nothing,

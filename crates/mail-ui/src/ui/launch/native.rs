@@ -1,26 +1,26 @@
-//! The window: quire's `ds-blitz`, Blitz drawn with wgpu. The only frontend.
+//! The window: the UI kit's `ui-blitz`, Blitz drawn with wgpu. The only frontend.
 //!
 //! The seven values the window reads reach it as root contexts through
 //! `AppConfig::with_context`, the same call a test makes through `HarnessConfig`
 //! ([`contexts`]). Nothing is passed through a global.
 //!
-//! `ds-blitz` registers the fonts itself, holds and places the focus (`ds_blitz::focus`), and
+//! `ui-blitz` registers the fonts itself, holds and places the focus (`ui_blitz::focus`), and
 //! runs no script, so there is no keep-focus script, no "nothing mounted" note and no debug probe.
 
 use super::{Opening, Shell, ShellRoot};
 use dioxus::prelude::*;
-use ds_blitz::{AppConfig, AppId, RootContexts};
 use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_kit::original::Original;
 use mail_ui_kit::space::Spaces;
 use mail_ui_kit::view::Appearance;
+use ui_blitz::{AppConfig, AppId, RootContexts};
 
 /// The main window's title, which the system's window lists show.
 const TITLE: &str = "mailo";
 
 /// The main window's size as it opens, the first time and each time it is opened again.
-fn size() -> ds_blitz::WindowSize {
-    ds_blitz::WindowSize::new(1200, 800)
+fn size() -> ui_blitz::WindowSize {
+    ui_blitz::WindowSize::new(1200, 800)
 }
 
 /// Open the window on Blitz.
@@ -31,7 +31,7 @@ fn size() -> ds_blitz::WindowSize {
 /// window's own document keeps its `file:` and `data:` and is refused everything else, so the
 /// Reader view's consented images are fetched by mailo on "Show images" and drawn as `data:`
 /// (`reading/remote.rs`). A link clicked in a frame opens in the browser.
-pub(super) fn run(opening: Opening) -> Result<(), ds_blitz::LaunchError> {
+pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
     let Opening {
         program,
         look,
@@ -79,14 +79,14 @@ pub(super) fn run(opening: Opening) -> Result<(), ds_blitz::LaunchError> {
     let sign_ins = crate::ui::add_account::DirectSignIns::real(client.clone());
     let keys = mail_ui_kit::pgp::Seams::real(&client);
     let removals = crate::ui::settings::AccountSeams::real();
-    // The keys the person chose, as the windows open: quire lays them over the system's keymap
+    // The keys the person chose, as the windows open: the UI kit lays them over the system's keymap
     // for every window, so they are the keymap's own chords. A change made in Settings reaches
     // the running windows through `Keys::set_overrides` (`frame::use_followed_configuration`).
     let chosen = dirs
         .as_ref()
         .map(|dirs| mail_ui_kit::keymap::load(&dirs.config).overrides());
     // How the app opens its main window again, from a thread that is not the window's.
-    let app = ds_blitz::AppHandle::new();
+    let app = ui_blitz::AppHandle::new();
     let stays = resident.stays;
     let config = AppConfig::new(TITLE, size())
         .with_last_window(resident.last_window())
@@ -98,7 +98,7 @@ pub(super) fn run(opening: Opening) -> Result<(), ds_blitz::LaunchError> {
         // the settings: blitz-shell would otherwise zoom the whole window on them before the
         // window hears them, and forget it at the next launch. Its Alt+D, Alt+H and Alt+T
         // overlays go with them, which leaves those keys to the window too.
-        .with_shell_keys(ds_blitz::ShellKeys::App)
+        .with_shell_keys(ui_blitz::ShellKeys::App)
         .with_contexts(window_contexts(
             client.clone(),
             look,
@@ -191,7 +191,7 @@ pub(super) fn run(opening: Opening) -> Result<(), ds_blitz::LaunchError> {
             #[cfg(target_os = "macos")]
             requests.open_with(move || {
                 app.open_window(
-                    ds_blitz::WindowSpec::new(TITLE, size()),
+                    ui_blitz::WindowSpec::new(TITLE, size()),
                     super::ReopenedRoot,
                 )
                 .is_ok()
@@ -206,7 +206,7 @@ pub(super) fn run(opening: Opening) -> Result<(), ds_blitz::LaunchError> {
         Some(notices) => config.with_context(notices),
         None => config,
     };
-    let ran = ds_blitz::launch(ShellRoot, config);
+    let ran = ui_blitz::launch(ShellRoot, config);
     // The last window closed: the copies Open wrote go now, unedited, when the setting says so,
     // as it says by then.
     clean_up_at_quit(quit_root.as_ref());
@@ -217,7 +217,7 @@ pub(super) fn run(opening: Opening) -> Result<(), ds_blitz::LaunchError> {
 
 /// What the quit removes: the copies Open wrote, unedited, when the setting under `root` says so.
 /// No settings to ask, nothing removed.
-fn clean_up_at_quit(root: Option<&ds_settings::ConfigRoot>) {
+fn clean_up_at_quit(root: Option<&settings_store_fs::ConfigRoot>) {
     if let Some(root) = root {
         mail_ui_kit::downloads::unedited::remove_on_quit(
             mail_ui_model::settings::load(root)
@@ -370,7 +370,7 @@ pub fn live_root() -> Element {
 
 /// The window as a test drives it: everything the launched window draws, but not its watch on
 /// the settings directory, so a test never reads or watches the real `~/.config`. Hand it to
-/// `ds_blitz::Harness` with [`contexts`], and with an [`Original`]'s `harness` for frames held
+/// `ui_blitz::Harness` with [`contexts`], and with an [`Original`]'s `harness` for frames held
 /// as the window holds them.
 pub fn root() -> Element {
     rsx! { Shell {} }

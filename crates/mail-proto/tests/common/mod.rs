@@ -8,6 +8,7 @@
 //! The harness is the only thing that knows how to drive a [`Machine`]. A test supplies a
 //! machine and a trace and asserts on what comes back; it never writes a pump loop.
 
+use account_core::{Credential, SecretText};
 use mail_domain::testing::{account, now};
 use mail_domain::{
     AccountCaps, ArchiveMeans, Condstore, ConnectionBudget, ExpungeMeans, FolderRoles, MoveExt,
@@ -18,7 +19,6 @@ use mail_proto::{
     Backend, ImapAuth, ImapCommand, ImapSession, IoNeed, IoReady, Machine, Progress, ProtoError,
     ProtoOutcome,
 };
-use porter_core::{Credential, SecretText};
 
 /// A plain IMAP server's capabilities: no labels, no CONDSTORE, no MOVE, an Archive folder to
 /// archive into, and expunging forbidden. A test names only what its server does otherwise.

@@ -10,12 +10,12 @@
 
 use crate::error::CoreError;
 use crate::error::Logged;
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_domain::*;
 use mail_pim::ical::{self, Answering};
 use mail_pim::{Invite, Kind, Me};
 use mail_store::{SqliteStore, Store};
-use porter_core::AccountId;
 
 /// What `PRODID` says of a calendar object mailo wrote.
 fn product() -> String {

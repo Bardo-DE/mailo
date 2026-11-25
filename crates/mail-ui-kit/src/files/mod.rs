@@ -16,8 +16,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use dioxus::prelude::*;
-use ds::components::content::label::{LabelRole, LabelStyle};
-use ds::prelude::*;
+use ui_components::components::content::label::{LabelRole, LabelStyle};
+use ui_components::prelude::*;
 
 use crate::motion::{Follow, tell};
 use crate::pending::Meter;
@@ -133,7 +133,7 @@ pub fn run(
     });
 }
 
-/// The progress line and bar, or the result, under a sheet's fields: quire's progress bar and
+/// The progress line and bar, or the result, under a sheet's fields: the UI kit's progress bar and
 /// labels.
 #[component]
 pub fn Report(phase: Phase, verb: &'static str) -> Element {

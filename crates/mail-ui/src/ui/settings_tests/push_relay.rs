@@ -4,13 +4,13 @@
 //! nothing is registered or subscribed from a page.
 
 use crate::ui::fixtures::{Work, chord, drain_seen, type_into, work};
+use account_core::AccountId;
 use dioxus::html::Modifiers;
 use mail_client::testing::core::sync::graph_push;
 use mail_domain::Incoming;
 use mail_ui_kit::data::account_rows;
 use mail_ui_model::copy::errors::{RELAY_EXTRAS, RELAY_NOT_HTTPS};
 use mail_ui_model::copy::fields::account::{PUSH_RELAY, PUSH_RELAY_EXAMPLE};
-use porter_core::AccountId;
 
 const ADDRESS: &str = "poh@acme.example";
 

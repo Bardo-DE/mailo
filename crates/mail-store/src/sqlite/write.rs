@@ -9,12 +9,12 @@ use super::read::Recipients;
 use super::row::{from_time, json, to_json, uuid};
 use crate::changes::Topics;
 use crate::{Ingested, StoreError};
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_domain::{
     AccountCaps, Body, Change, FolderRoles, Import, Ingest, LabelOrigin, MailboxRole, Membership,
     Message, MessageId, Patch, RemoteRef, Row, ThreadId, ThreadSummary, UidValidity,
 };
-use porter_core::AccountId;
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 use std::collections::BTreeSet;
 

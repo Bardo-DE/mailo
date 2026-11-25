@@ -7,12 +7,12 @@
 //! IME is composing in, since during a composition the document does not change at all.
 
 use dioxus::prelude::*;
-use ds::components::content::text_runs::RunTone;
-use ds::components::controls::button_model::Bezel;
-use ds::host::measure::MountedRef;
-use ds::host::position::{EDIT_KIND_ATTR, EDIT_NODE_ATTR, EditKind};
-use ds::prelude::*;
-use ds::style::icon::render::Glyph;
+use ui_components::components::content::text_runs::RunTone;
+use ui_components::components::controls::button_model::Bezel;
+use ui_components::host::measure::MountedRef;
+use ui_components::host::position::{EDIT_KIND_ATTR, EDIT_NODE_ATTR, EditKind};
+use ui_components::prelude::*;
+use ui_components::style::icon::render::Glyph;
 
 use super::float::{object_items, pick_object};
 use super::page::{Float, Fold, Page};
@@ -38,7 +38,7 @@ pub fn reset_para_renders() {
     PARA_RENDERS.with(|renders| renders.borrow_mut().clear());
 }
 
-/// What marks a paragraph as node `n`: `data-edit-node`, which quire's `EditSurface` resolves
+/// What marks a paragraph as node `n`: `data-edit-node`, which the UI kit's `EditSurface` resolves
 /// positions against.
 fn node_attrs(n: usize) -> Vec<Attribute> {
     vec![Attribute::new(EDIT_NODE_ATTR, n.to_string(), None, false)]
@@ -347,7 +347,7 @@ fn grip(
     mut handle: Signal<Option<MountedRef>>,
 ) -> Element {
     rsx! {
-        // quire's tip, not a `title`: the Mac help tag every other control in the window shows.
+        // the UI kit's tip, not a `title`: the Mac help tag every other control in the window shows.
         Tooltip { text: "Options".to_owned(),
             span {
                 class: "ograb",

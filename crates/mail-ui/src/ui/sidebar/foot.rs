@@ -8,24 +8,25 @@
 
 use crate::ui::command::{Acts, Command, Settings, Sidebar, TidyUp, perform};
 use dioxus::prelude::*;
-use ds::host::measure::MountedRef;
-use ds::prelude::*;
-use ds::root::common::Common;
 use mail_ui_kit::actions::tip_standard;
 use mail_ui_model::copy;
+use ui_components::host::measure::MountedRef;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
 
 /// The menu's rows: Tidy Up…, Settings and the sidebar's toggle, named by whether the sidebar is pinned
 /// open (`sidebar`).
-pub(super) fn menu_items(sidebar: Shown) -> Vec<MenuItem<&'static dyn Command>> {
-    let toggle = match sidebar {
-        Shown::Visible => copy::menus::HIDE_SIDEBAR,
-        Shown::Hidden => copy::menus::SHOW_SIDEBAR,
+pub(super) fn menu_items(sidebar: bool) -> Vec<MenuItem<&'static dyn Command>> {
+    let toggle = if sidebar {
+        copy::menus::HIDE_SIDEBAR
+    } else {
+        copy::menus::SHOW_SIDEBAR
     };
     vec![
         row(&TidyUp, TidyUp.label()),
         MenuItem::Separator,
-        row(&Settings, Settings.label()).with_key(tip_standard(chordkit::StandardAction::Settings)),
-        row(&Sidebar, toggle).with_key(tip_standard(chordkit::StandardAction::ToggleSidebar)),
+        row(&Settings, Settings.label()).with_key(tip_standard(keymap::StandardAction::Settings)),
+        row(&Sidebar, toggle).with_key(tip_standard(keymap::StandardAction::ToggleSidebar)),
     ]
 }
 
@@ -36,21 +37,17 @@ fn row(command: &'static dyn Command, name: &str) -> MenuItem<&'static dyn Comma
     MenuItem::new(command, name).with_image(MenuImage::Icon(command.icon()))
 }
 
-/// The chevron at the foot's right and the menu it opens: quire's pull-down in its chevron face.
+/// The chevron at the foot's right and the menu it opens: the UI kit's pull-down in its chevron face.
 #[component]
 pub(in crate::ui) fn MoreMenu(
     shell: Signal<mail_ui_kit::view::Shell>,
     pages: Signal<u32>,
     side_hidden: Signal<bool>,
 ) -> Element {
-    let mut open = use_signal(|| Shown::Hidden);
+    let mut open = use_signal(|| false);
     let mut tool = use_signal(|| None::<MountedRef>);
-    let items = if open() == Shown::Visible {
-        menu_items(if side_hidden() {
-            Shown::Hidden
-        } else {
-            Shown::Visible
-        })
+    let items = if open() {
+        menu_items(!side_hidden())
     } else {
         Vec::new()
     };
@@ -59,7 +56,7 @@ pub(in crate::ui) fn MoreMenu(
             face: PullDownFace::Chevron,
             items,
             open: Some(open()),
-            on_open_change: move |to: Shown| open.set(to),
+            on_open_change: move |to: bool| open.set(to),
             // A window with no renderer (the tests) has no rect to hang the menu from.
             anchor: Some(mail_ui_kit::menu::anchor_at(tool())),
             common: Common {

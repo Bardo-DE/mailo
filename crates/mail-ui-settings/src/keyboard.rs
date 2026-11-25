@@ -1,7 +1,7 @@
 //! The Keyboard page of Settings: which key does what, and the user's own keys.
 //!
 //! Opened from Settings' sidebar and from the search bar's "Keyboard Shortcuts Settings". Each
-//! action's keys sit in quire's shortcut recorder, in its single-key mode: a click makes it
+//! action's keys sit in the UI kit's shortcut recorder, in its single-key mode: a click makes it
 //! listen, the next key is offered to the action, and a key it cannot take is refused in a
 //! dialog that says why (which action holds it already). Each action can be put back as it ships, and so can all of them
 //! (Restore Defaults, drawn only while something differs). Every
@@ -14,14 +14,6 @@
 //! bound does nothing else.
 
 use dioxus::prelude::*;
-use ds::components::content::label::LabelRole;
-use ds::components::controls::key_equivalent::{KeyEquivalent, KeyStyle};
-use ds::components::fields::field_row::FieldRow;
-use ds::prelude::{
-    Button, Form, FormSection, Label, PageHeader, Shortcut as Caps, ShortcutField,
-    ShortcutKey as Key, ShortcutKinds, ShortcutRecorded, Tooltip, use_keys,
-};
-use ds::root::common::Common;
 use mail_ui_kit::actions::{chord_of_key, key_of_chord};
 use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_kit::common::Problem;
@@ -29,6 +21,14 @@ use mail_ui_kit::keymap::{self, DEFAULTS, Keymap, Refused};
 use mail_ui_kit::press::{available, on_primary};
 use mail_ui_kit::view::{KeySaid, KeyboardPage as Showing, Shell, Shortcut};
 use mail_ui_model::copy;
+use ui_components::components::content::label::LabelRole;
+use ui_components::components::controls::key_equivalent::{KeyEquivalent, KeyStyle};
+use ui_components::components::fields::field_row::FieldRow;
+use ui_components::prelude::{
+    Button, Form, FormSection, Label, PageHeader, Shortcut as Caps, ShortcutField,
+    ShortcutKey as Key, ShortcutRecorded, Tooltip, use_keys,
+};
+use ui_components::root::common::Common;
 
 /// Change the page's state.
 fn edit(mut shell: Signal<Shell>, change: impl FnOnce(&mut Showing)) {
@@ -89,7 +89,7 @@ fn settle(mut shell: Signal<Shell>, changed: Result<Keymap, Refused>) {
     edit(shell, |page| page.said = said);
 }
 
-/// The caps quire draws for a key as the DOM names it: a capital letter is Shift and the letter.
+/// The caps the UI kit draws for a key as the DOM names it: a capital letter is Shift and the letter.
 fn caps(key: &str) -> Vec<Key> {
     let mut chars = key.chars();
     match (chars.next(), chars.next()) {
@@ -117,7 +117,7 @@ fn caps(key: &str) -> Vec<Key> {
     }
 }
 
-/// One key, as caps where quire has them and in words where it does not (F5).
+/// One key, as caps where the UI kit has them and in words where it does not (F5).
 #[component]
 fn KeyCaps(named: String) -> Element {
     let drawn = caps(&named);
@@ -217,7 +217,7 @@ fn KeyRow(shell: Signal<Shell>, action: Shortcut, keys: Vec<String>, changed: bo
                 label: format!("Change the key for {name}"),
                 value,
                 more,
-                accepts: ShortcutKinds::SingleKeys,
+                single_keys: true,
                 onrecord: move |got: ShortcutRecorded| recorded(shell, action, got),
             }
             if changed {

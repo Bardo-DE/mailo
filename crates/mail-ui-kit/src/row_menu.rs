@@ -19,14 +19,14 @@
 use crate::row_act::{Pressed, op_icon};
 use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
-use ds::components::menus::item::item::{MenuImage, MenuItem};
-use ds::host::measure::MountedRef;
-use ds::prelude::*;
-use ds::root::common::Common;
-use ds::style::tokens::system_hue::SystemHue;
 use mail_client::conversation::{offers, says};
 use mail_domain::{Hue, MailboxRole, OpKind, ReadState, Star, ThreadSummary};
 use mail_ui_model::copy::menus;
+use ui_components::components::menus::item::item::{MenuImage, MenuItem};
+use ui_components::host::measure::MountedRef;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
+use ui_components::style::tokens::system_hue::SystemHue;
 
 /// A row of the menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -245,7 +245,7 @@ fn icon(pick: Pick) -> Icon {
     }
 }
 
-/// quire's dot for a flag's colour: the tag colour of the same name.
+/// the UI kit's dot for a flag's colour: the tag colour of the same name.
 pub fn swatch(hue: Hue) -> SystemHue {
     match hue {
         Hue::Red => SystemHue::Red,
@@ -282,7 +282,7 @@ pub(crate) fn flag_rows(summary: &ThreadSummary) -> Vec<MenuItem<Pick>> {
     out
 }
 
-/// The groups as quire's menu rows, a rule between each group, named for `summary` at `now`.
+/// The groups as the UI kit's menu rows, a rule between each group, named for `summary` at `now`.
 pub fn rows(
     groups: &[Vec<Pick>],
     summary: &ThreadSummary,

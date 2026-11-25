@@ -10,7 +10,7 @@ rust-version.workspace = true
 # The engines that run an account (sync passes, the outbox, the scheduler) over `mail-runtime`'s
 # drivers. The drivers name no engine: this crate depends on them, and not the other way round.
 [dependencies]
-porter-core.workspace = true
+account-core.workspace = true
 mail-domain.workspace = true
 mail-logic.workspace = true
 mail-proto.workspace = true
@@ -35,18 +35,18 @@ testing = ["mail-runtime/testing"]
 [dev-dependencies]
 mail-engine = { path = ".", features = ["testing"] }
 mail-store = { workspace = true, features = ["testing"] }
-porter-ids.workspace = true
-porter-provider.workspace = true
-porter-secrets = { workspace = true, features = ["testing"] }
-base64 = "0.22"
-serde_json = "1"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
-url = "2"
+base-time.workspace = true
+account-provider.workspace = true
+account-secrets = { workspace = true, features = ["testing"] }
+base64 = { version = "0.22" }
+serde_json = { version = "1" }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+url = { version = "2.5" }
 # The DEFLATE the compression test builds its far end with.
-flate2 = "1"
+flate2 = { version = "1.1.10" }
 # `test-util` for the tests that wait out a deadline on a paused clock (`silent_server`).
 tokio = { version = "1", features = ["full", "test-util"] }
-tempfile = "3"
+tempfile = { version = "3" }
 
 [lints]
 workspace = true

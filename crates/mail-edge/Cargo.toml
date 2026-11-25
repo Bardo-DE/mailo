@@ -20,7 +20,7 @@ mail-logic.workspace = true
 tokio = { version = "1", features = ["rt", "rt-multi-thread"] }
 
 [dev-dependencies]
-tempfile = "3"
+tempfile = { version = "3" }
 
 [lints]
 workspace = true

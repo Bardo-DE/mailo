@@ -27,7 +27,7 @@ version="$(cargo pkgid -p mail-app | sed 's/.*[#@]//')"
 # reads MAILO_BUILD and MAILO_CHANNEL from the environment it is compiled in.
 build="${MAILO_BUILD:-0}"
 
-# `quire-desktop` is our desktop's extras (the link to accountd over D-Bus): not in a macOS build.
+# `desktop` is our desktop's extras (the link to accountd over D-Bus): not in a macOS build.
 cargo build --release --locked --no-default-features -p mail-app --bin mailo
 
 rm -rf "$out"

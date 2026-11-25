@@ -12,6 +12,7 @@ pub use mail_logic::signature::{
 
 use crate::compose::{doc_of, identity_of, save};
 use crate::error::CoreError;
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_domain::{
     Draft, DraftId, Identity, IdentityId, IsDefault, Signature, SignatureId, SignatureUse,
@@ -19,7 +20,6 @@ use mail_domain::{
 };
 use mail_editor::{Doc, Node, Object, apply, to_flowed, to_html};
 use mail_store::{SqliteStore, Store};
-use porter_core::AccountId;
 
 /// The identity's signatures, oldest first.
 pub fn of_identity(store: &SqliteStore, identity: IdentityId) -> Result<Vec<Signature>, CoreError> {

@@ -5,14 +5,15 @@
 //! place and "Notify for: VIPs only" all read it there. Pinned people are a Space's shortcuts and
 //! stay so; they are offered here, never made VIPs by being pinned.
 
+use dioxus::html::input_data::keyboard_types::NamedKey;
 use dioxus::prelude::*;
-use ds::components::fields::field_row::FieldRow;
-use ds::prelude::*;
-use ds::root::common::Common;
 use mail_client::vip::{Mark, Vip, Vips};
 use mail_ui_kit::press::on_primary;
 use mail_ui_kit::space::Pinned;
 use mail_ui_model::copy;
+use ui_components::components::fields::field_row::FieldRow;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
 
 /// A person a row names: their name with their address, or the address alone.
 fn shown(name: Option<&str>, address: &str) -> String {
@@ -152,7 +153,7 @@ pub fn VipsPage() -> Element {
                     div {
                         class: "vip-add",
                         onkeydown: move |event: KeyboardEvent| {
-                            if event.key() == Key::Enter {
+                            if event.key() == Key::Named(NamedKey::Enter) {
                                 event.prevent_default();
                                 on_enter();
                             }

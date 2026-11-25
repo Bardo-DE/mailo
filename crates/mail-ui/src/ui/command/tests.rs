@@ -6,10 +6,9 @@ use super::items::{
 };
 use super::*;
 use crate::ui::fixtures::work;
-use chordkit::Platform;
 use chrono::Utc;
 use dioxus_core::VirtualDom;
-use ds::prelude::*;
+use keymap::Platform;
 use mail_client::search::{Results, Top};
 use mail_client::testing::SqliteStore;
 use mail_ui_kit::menu::Right;
@@ -18,8 +17,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 /// `platform`'s conventions as a window's keymap, for the hints beside the commands.
-fn conventional(platform: Platform) -> chordkit::Keymap {
-    chordkit::Keymap::conventional(platform)
+fn conventional(platform: Platform) -> keymap::Keymap {
+    keymap::Keymap::conventional(platform)
 }
 
 fn at_dana(store: &Arc<SqliteStore>) -> (Results, HashMap<String, String>) {
@@ -77,7 +76,7 @@ fn the_sidebar_row_names_what_a_pick_does() {
     let built = work();
     let (results, names) = search_now(&crate::ui::fixtures::client(&built.store), "", Utc::now());
     let items = rows_of(&results, &names, "", &conventional(Platform::MacOs));
-    let wording = |sidebar: Shown, query: &str| -> Vec<(String, String)> {
+    let wording = |sidebar: bool, query: &str| -> Vec<(String, String)> {
         items
             .iter()
             .cloned()
@@ -90,24 +89,16 @@ fn the_sidebar_row_names_what_a_pick_does() {
             .find(|(k, _)| k == key)
             .map(|(_, name)| name.clone())
     };
-    const CASES: &[(&str, Shown, &str)] = &[
-        (
-            "pinned",
-            Shown::Visible,
-            mail_ui_model::copy::menus::HIDE_SIDEBAR,
-        ),
-        (
-            "hidden",
-            Shown::Hidden,
-            mail_ui_model::copy::menus::SHOW_SIDEBAR,
-        ),
+    const CASES: &[(&str, bool, &str)] = &[
+        ("pinned", true, mail_ui_model::copy::menus::HIDE_SIDEBAR),
+        ("hidden", false, mail_ui_model::copy::menus::SHOW_SIDEBAR),
     ];
     for (name, sidebar, want) in CASES {
         let rows = wording(*sidebar, "");
         assert_eq!(at(&rows, SIDEBAR_KEY).as_deref(), Some(*want), "{name}");
     }
     // Every other row keeps its name.
-    let (pinned, hidden) = (wording(Shown::Visible, ""), wording(Shown::Hidden, ""));
+    let (pinned, hidden) = (wording(true, ""), wording(false, ""));
     let others = |rows: &[(String, String)]| -> Vec<(String, String)> {
         rows.iter()
             .filter(|(k, _)| k != SIDEBAR_KEY)
@@ -131,7 +122,7 @@ fn the_renamed_sidebar_row_is_marked_for_its_own_wording() {
         .into_iter()
         .find(|item| item.key == SIDEBAR_KEY)
         .expect("the sidebar row matches");
-    let renamed = restate_sidebar(row, Shown::Hidden, "sidebar");
+    let renamed = restate_sidebar(row, false, "sidebar");
     assert_eq!(renamed.name, mail_ui_model::copy::menus::SHOW_SIDEBAR);
     let marked: String = renamed
         .name
@@ -204,7 +195,7 @@ fn an_offered_chip_is_typed_and_a_held_one_removed() {
     }
 }
 
-/// The People row's name keeps the typed characters marked, as the ⌘K menu drew them. quire's
+/// The People row's name keeps the typed characters marked, as the ⌘K menu drew them. the UI kit's
 /// `Menu` draws no marks in a title yet, so they are data the panel holds, not markup.
 #[test]
 fn dana_is_marked_in_the_persons_name() {

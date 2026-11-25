@@ -8,8 +8,8 @@
 
 use crate::appearance::WindowDirs;
 use dioxus::prelude::*;
-use ds_settings::ConfigRoot;
 use mail_ui_model::settings::{self, MailSettings};
+use settings_store_fs::ConfigRoot;
 
 /// Where the window's settings are written: `None` keeps them in memory only.
 #[derive(Debug, Clone, PartialEq)]
@@ -110,8 +110,8 @@ pub fn use_window_settings() {
     });
     use_future(move || {
         let root = root.clone();
-        let spawner: std::sync::Arc<dyn ds::base::spawner::Spawner> =
-            std::sync::Arc::new(ds_blitz::TokioSpawner::current());
+        let spawner: std::sync::Arc<dyn ui_components::spawn::Spawner> =
+            std::sync::Arc::new(ui_host_hooks::TokioSpawner::current());
         async move {
             let Some(root) = root else { return };
             let mut watch = settings::store(root).watch::<MailSettings>(&*spawner);
@@ -262,7 +262,7 @@ pub fn change_later(
 /// rows hand it back. A value the settings cannot hold changes nothing.
 ///
 /// The key is set on the settings as `change` loads them from `settings.toml`, not on the
-/// window's copy, so an edit made meanwhile elsewhere (detent, `mailo notify`) is kept.
+/// window's copy, so an edit made meanwhile elsewhere (Settings, `mailo notify`) is kept.
 pub fn change_key(path: &str, value: toml::Value) -> Result<(), String> {
     let mut refused = None;
     change(|settings| match with_key(settings, path, value) {

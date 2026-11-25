@@ -4,8 +4,8 @@
 //! is wrong; what to do about it is a [`mail_logic::remedy::Remedy`], which the front end words, so that this
 //! file holds no command line.
 
+use account_provider::Issuer;
 use mail_domain::AuthPlan;
-use porter_provider::Issuer;
 
 /// What to tell someone whose account has no credential stored yet.
 ///

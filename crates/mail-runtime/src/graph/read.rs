@@ -49,6 +49,7 @@ pub use search::{GraphFound, GraphHit};
 use crate::RuntimeError;
 use crate::error::Logged;
 use crate::graph::{detail, refusal_text, retry_after, segment};
+use account_core::AccountId;
 use base64::Engine as _;
 use chrono::{DateTime, Utc};
 use mail_domain::{
@@ -58,7 +59,6 @@ use mail_domain::{
 };
 use mail_net::Failure;
 use mail_proto::ProtoOutcome;
-use porter_core::AccountId;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::time::Duration;

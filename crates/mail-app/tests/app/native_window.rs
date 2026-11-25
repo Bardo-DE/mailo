@@ -1,19 +1,19 @@
 //! A conversation in a window of its own, driven in the real window on Blitz
-//! (`ds_harness::Harness`): the reader's menu, a row's context menu and Shift+Enter ask for the
+//! (`ui_harness::Harness`): the reader's menu, a row's context menu and Shift+Enter ask for the
 //! window, and the window's root draws the reader alone and follows what the main window does to
 //! the conversation, and the other way round.
 //!
-//! quire's harness has no event loop to open a second window on (`open_window` answers
+//! the UI kit's harness has no event loop to open a second window on (`open_window` answers
 //! `NoHost` there), so the main window is handed a recorder as its `Windows` and the asks are
 //! read from it; the second window is its root in a harness of its own, over the same store, as
-//! quire hands a real second window the first one's root contexts.
+//! the UI kit hands a real second window the first one's root contexts.
 //!
 //! Every store is seeded in a `TempDir`, and no window is handed directories, so nothing here
 //! writes a file anywhere else.
 
-use ds::prelude::{Point, ShortcutKey as Key};
-use ds_blitz::{NetPolicy, PrintOutcome, RootContexts};
-use ds_harness::{Clock, Harness, HarnessConfig, Viewport};
+use ui_blitz::{NetPolicy, PrintOutcome, RootContexts};
+use ui_components::prelude::{Point, ShortcutKey as Key};
+use ui_harness::{Clock, Harness, HarnessConfig, Viewport};
 
 use crate::settle;
 use settle::settle_until;
@@ -37,7 +37,7 @@ const VIEW: Viewport = Viewport {
     scale_percent: 100,
 };
 
-/// The size quire opens a conversation's window at.
+/// The size the UI kit opens a conversation's window at.
 const WINDOW: Viewport = Viewport {
     width: 760,
     height: 720,
@@ -144,7 +144,7 @@ fn main_window_on(clock: Clock, store: &Arc<SqliteStore>) -> (Harness, Arc<Recor
     (harness, recorder)
 }
 
-/// `thread`'s own window over `store`, as quire opens it, first frame drawn.
+/// `thread`'s own window over `store`, as the UI kit opens it, first frame drawn.
 fn message_window(store: &Arc<SqliteStore>, thread: ThreadId) -> Harness {
     message_window_on(Clock::Virtual, store, thread)
 }
@@ -174,8 +174,8 @@ fn on_row(harness: &Harness, n: usize) -> Point {
         .rect(&subject)
         .unwrap_or_else(|| panic!("{subject} is not drawn:\n{}", harness.html()));
     Point {
-        x: ds::prelude::Px(rect.origin.x.0 + 24.0),
-        y: ds::prelude::Px(rect.origin.y.0 + rect.size.height.0 / 2.0),
+        x: ui_components::prelude::Px(rect.origin.x.0 + 24.0),
+        y: ui_components::prelude::Px(rect.origin.y.0 + rect.size.height.0 / 2.0),
     }
 }
 
@@ -448,7 +448,7 @@ fn show_all_headers_opens_a_sheet_in_a_window_of_its_own() {
 /// A banner's click, or `mailo open` from a terminal, reaches the running window over the session
 /// bus as a request (`ui/handoff`); here the bus is left out and the request is pushed straight
 /// into the window's queue, and the window opens that conversation itself, where the person is
-/// reading, instead of in a window of its own. (The raise with the click's token is quire's
+/// reading, instead of in a window of its own. (The raise with the click's token is the UI kit's
 /// event loop, which the harness has none of.)
 #[cfg(not(any(target_os = "macos", windows)))]
 #[test]

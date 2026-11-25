@@ -1,8 +1,8 @@
 //! The alert a new message gets when there is no account to send it from: the pencil, ⌘N and
 //! ⌘K's Compose all start one, and with no account each would otherwise do nothing at all.
 
-use ds::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
-use ds::prelude::*;
+use ui_components::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
+use ui_components::prelude::*;
 
 use dioxus::prelude::*;
 

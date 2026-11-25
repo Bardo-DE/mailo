@@ -19,8 +19,8 @@
 
 use crate::config::{json_damage, read_json, write_json};
 use crate::error::CoreError;
+use account_core::AccountId;
 use mail_store::{Offline, Store};
-use porter_core::AccountId;
 use std::path::Path;
 
 pub use mail_logic::offline::{Every, FILE_NAME, Keep, Kept, Remove, Window};

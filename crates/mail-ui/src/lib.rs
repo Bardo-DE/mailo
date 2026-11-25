@@ -1,4 +1,4 @@
-//! mailo's window, drawn with quire, over a [`mail_client::Client`] and nothing below it.
+//! mailo's window, drawn with the UI kit, over a [`mail_client::Client`] and nothing below it.
 //!
 //! This crate names no `mail-core`, `mail-store` or `mail-runtime` (`docs/mail-client.md`): what
 //! the window shows of the mail it reads from the client as values, and what it changes it hands
@@ -16,8 +16,8 @@ pub mod handoff;
 pub mod testing;
 pub mod ui;
 
-/// The desktop entry's name (`packaging/org.quire.Mail.desktop`), which notifications name too:
+/// The desktop entry's name (`packaging/org.bardo.Mail.desktop`), which notifications name too:
 /// the window's app id (the Wayland `app_id` and X11 `WM_CLASS`, so the desktop matches the window
 /// to its entry), and the app the desktop's intent router knows (`mail_intents::APP`), so the
 /// scope a launcher starts the window in names it.
-pub const APP_ID: &str = "org.quire.Mail";
+pub const APP_ID: &str = "org.bardo.Mail";

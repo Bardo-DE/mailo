@@ -7,7 +7,6 @@ use mail_client::testing::Store;
 
 use super::*;
 use crate::ui::fixtures::{acct_account, seeded};
-use ds::components::menus::item::item::MenuItem as Line;
 use mail_client::testing::SqliteStore;
 use mail_ui_compose::compose::foot::{More, more_items, pick_more, pick_send, send_items};
 use mail_ui_compose::compose::page::Float;
@@ -16,6 +15,7 @@ use mail_ui_compose::compose::protection::{self, Protection};
 use mail_ui_compose::compose::receipt;
 use mail_ui_compose::compose::remind::{self, Remind};
 use mail_ui_kit::lines::List;
+use ui_components::components::menus::item::item::MenuItem as Line;
 
 /// Every row a choice or a list can draw, by its `data-row`.
 const OPTIONAL: [&str; 8] = [

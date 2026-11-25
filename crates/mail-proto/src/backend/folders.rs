@@ -6,10 +6,10 @@
 use crate::imap::ImapCommand;
 use crate::machine::ProtoError;
 use crate::mutf7;
+use account_core::AccountId;
 use mail_domain::{
     Folder, FolderRoles, FolderWork, Holds, MailboxRole, NonEmpty, SpecialUse, Subscription,
 };
-use porter_core::AccountId;
 
 /// The commands one piece of folder work is, in order, on one connection.
 pub(crate) fn folder_commands(work: &FolderWork) -> Vec<ImapCommand> {

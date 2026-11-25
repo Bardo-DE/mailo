@@ -1,7 +1,7 @@
 /* THE COMPOSER — a page, not a panel. Ported from the Spaces mockup's `.cpage`, `.c-props`,
    `.c-body` and the rest; the one departure is that every paragraph is drawn by Rust. */
-/* THE COMPOSER: a page in the reader's column. Its parts are quire's (the title is a plain
-   `TextField`, the property lines quire's `Label`s and controls, the foot's `Button`s); what is here
+/* THE COMPOSER: a page in the reader's column. Its parts are the UI kit's (the title is a plain
+   `TextField`, the property lines the UI kit's `Label`s and controls, the foot's `Button`s); what is here
    places them, and styles the message body, which is the person's text and not chrome. */
 /* The page is set as the reader sets a message (`reader.css`), on the reader's ground and at its
    inset, `--s-18`, on every edge: the subject in the head band where a message's title is, the
@@ -122,7 +122,7 @@
 /* the / and @ menus sit at the caret; the glue measures where that is */
 .c-float { position: absolute; left: 0; top: 0; z-index: var(--z-menu); }
 
-/* the format bar over a selection: quire's pop-up, segmented control and buttons in a row */
+/* the format bar over a selection: the UI kit's pop-up, segmented control and buttons in a row */
 .bubble {
   position: absolute; left: 0; top: 0; z-index: var(--z-menu); display: flex; align-items: center; gap: var(--s-4);
   padding: var(--s-4); background: var(--raise); border: var(--hair) solid var(--line); border-radius: var(--r-panel);
@@ -162,7 +162,7 @@
 /* a parked draft in Today */
 .today-at.draft { font-style: italic; }
 
-/* undo send: quire's SendPill, centred over the card rather than the window. The box is the
+/* undo send: the UI kit's SendPill, centred over the card rather than the window. The box is the
    pill's own size, centred between the card's edges by its auto margins, so it covers nothing
    the pointer wants and the pill inside it is hit where it is drawn. */
 .send-at {

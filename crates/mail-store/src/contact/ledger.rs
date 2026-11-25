@@ -8,9 +8,9 @@
 use super::Kind;
 use super::learn::{self, Event, Seen};
 use crate::StoreError;
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_domain::{Address, BlobId, Draft, MailboxRole, Message, MessageId};
-use porter_core::AccountId;
 
 /// The rows the learning policy reads and writes.
 pub(crate) trait Ledger {

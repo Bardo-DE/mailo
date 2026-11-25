@@ -1,4 +1,4 @@
-//! What the window knows and says, with none of the drawing: nothing here names dioxus, quire's
+//! What the window knows and says, with none of the drawing: nothing here names dioxus, the UI kit's
 //! `ds` or a renderer, so a crate that only needs a value of the window's (the command line reads
 //! its settings files) does not build the toolkit to get it.
 //!

@@ -1,6 +1,7 @@
 //! What a folder action does from the window: through `folder::change`, the one path the CLI
 //! takes too, onto the undo stack, and into words.
 use super::folder_tree::{AccountFolders, Mailboxes, placed};
+use account_core::AccountId;
 use dioxus::prelude::*;
 use mail_client::Client;
 use mail_client::folder::Refusal;
@@ -10,7 +11,6 @@ use mail_logic::undo::{Undo, reverse_folder};
 use mail_ui_kit::motion::record;
 use mail_ui_kit::view::Shell;
 use mail_ui_model::copy;
-use porter_core::AccountId;
 
 /// Every account in `scope` (empty meaning all), with what the section needs of each, from the
 /// accounts the client keeps read.

@@ -43,15 +43,18 @@ pub fn take_profile_flag(
 
 /// How the person keeps the hours of the day, for what the command line and `mailo intents`
 /// write (`main` hands it down as `Environment::hours`): the desktop's one `[region] hours`
-/// setting in `quire/appearance.toml`, Automatic settled by the session's locale.
+/// setting in `bardo/appearance.toml`, Automatic settled by the session's locale.
 ///
 /// Read once, as the process starts. The window does not ask here: it follows the same setting
 /// live, through the desktop settings it already watches (`ui::clock::hours`).
 pub fn clock() -> Clock {
     // The desktop's store, as the window's `DesktopSettings` opens it.
-    let store = ds_settings::Store::new(ds_settings::ConfigRoot::Xdg, ds_settings::AppName::QUIRE);
+    let store = settings_store_fs::Store::new(
+        settings_store_fs::ConfigRoot::Xdg,
+        settings_types::AppName::BARDO,
+    );
     let hours = store
-        .load::<ds_settings::AppearanceFile>()
+        .load::<ui_settings::AppearanceFile>()
         .value
         .region
         .hours;
@@ -148,7 +151,7 @@ mod tests {
 
     #[test]
     fn the_desktop_setting_and_the_locale_say_which_clock_the_person_keeps() {
-        use ds_settings::{HourCycle, time_locale};
+        use settings_types::{HourCycle, time_locale};
         const AUTO: HourCycle = HourCycle::Auto;
         type Case = (
             HourCycle,

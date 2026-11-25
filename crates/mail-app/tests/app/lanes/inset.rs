@@ -3,8 +3,8 @@
 //! every message lines up with the reader's header; and a sender's ground still reaches the
 //! frame's edges.
 
-use ds::prelude::{Point, Px};
-use ds_harness::Harness;
+use ui_components::prelude::{Point, Px};
+use ui_harness::Harness;
 
 use super::drive::Drive;
 use super::window::{Window, deliver, ms};

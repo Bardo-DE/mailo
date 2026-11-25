@@ -1,10 +1,10 @@
 use super::*;
 use crate::support_tests::{account, caps, now, with_password};
 use crate::sync::run_with;
+use account_secrets::MemorySecrets;
 use mail_domain::*;
 use mail_secrets::ClientRegistry;
 use mail_store::SqliteStore;
-use porter_secrets::MemorySecrets;
 use std::sync::Arc;
 
 /// A store with one IMAP account at `port` over plaintext, with capabilities fresh enough that a

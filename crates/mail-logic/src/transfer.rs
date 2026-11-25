@@ -3,7 +3,7 @@
 //! message's source. Doing it, against the store and the disk, is `mail_core::import`,
 //! `mail_core::export` and `mail_core::transfer`.
 
-use porter_core::AccountId;
+use account_core::AccountId;
 use std::io::ErrorKind;
 
 /// Where imported mail goes.

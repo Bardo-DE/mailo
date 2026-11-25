@@ -51,10 +51,10 @@ mod shell_tests;
 #[cfg(test)]
 mod tips_tests;
 
-pub use ds_blitz::LaunchError;
 pub use launch::{KeepBadge, Program, Resident, run};
+pub use ui_blitz::LaunchError;
 
-/// The window on Blitz, for a test to drive through `ds_harness::Harness`.
+/// The window on Blitz, for a test to drive through `ui_harness::Harness`.
 pub mod native {
     pub use super::add_account::{
         AddAccountWindows, Ask as AddAccountAsk, Browse as AddAccountBrowse, DirectSignIns,

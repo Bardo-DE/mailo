@@ -37,7 +37,7 @@ pub fn accounts(store: &SqliteStore, settings: &Settings) -> Result<Accounts, Co
 /// Why `account` is not among [`accounts`], when it is stored and its plan or capabilities will
 /// not read: the error a call for that one account answers with, so that it is not reported as an
 /// account that does not exist. `None` for one that reads, and for one that is not stored.
-pub fn unreadable(store: &SqliteStore, account: &porter_core::AccountId) -> Option<CoreError> {
+pub fn unreadable(store: &SqliteStore, account: &account_core::AccountId) -> Option<CoreError> {
     let stored = store
         .list_accounts()
         .or_log("the accounts could not be read")?
@@ -115,7 +115,7 @@ pub fn thread_view(store: &SqliteStore, thread: mail_domain::ThreadId) -> Option
 /// The label that marks junk on `account`, if it has one.
 pub fn junk_label(
     store: &SqliteStore,
-    account: &porter_core::AccountId,
+    account: &account_core::AccountId,
 ) -> Option<mail_domain::LabelId> {
     store
         .labels(account.clone())
@@ -142,7 +142,7 @@ impl ArrivalInput {
     /// server was seen to support.
     pub fn snapshot<'a>(
         &'a self,
-        account: &'a porter_core::AccountId,
+        account: &'a account_core::AccountId,
         has_server: bool,
         caps: &'a mail_domain::AccountCaps,
         policy: mail_logic::junk::Policy,
@@ -169,7 +169,7 @@ impl ArrivalInput {
 /// counts of the words) is read for the messages it can judge, and not at all with the filter off.
 pub fn arrival_input(
     store: &SqliteStore,
-    account: &porter_core::AccountId,
+    account: &account_core::AccountId,
     messages: &[mail_domain::MessageId],
     rules: Vec<mail_domain::Rule>,
     policy: &mail_logic::junk::Policy,

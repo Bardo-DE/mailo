@@ -9,10 +9,10 @@
 //! Rather than check in a binary fixture, each version is built by applying the migrations up to
 //! it: the SQL is the fixture, and it cannot drift from the migration it describes.
 
+use account_core::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_store::migrate::{self, EXPECTED_VERSION, MIGRATIONS};
 use mail_store::{SqliteStore, Store};
-use porter_core::AccountId;
 use rusqlite::Connection;
 
 /// The account, thread and message [`seed`] writes.

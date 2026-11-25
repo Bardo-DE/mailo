@@ -25,12 +25,12 @@ mod resolve;
 
 use crate::RuntimeError;
 use crate::error::Logged;
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use commit::Gather;
 use mail_domain::*;
 use mail_store::{SqliteStore, Store};
 use parse::{Provenance, Reading, learns_from};
-use porter_core::AccountId;
 use resolve::{Entry, Frame, Ids, Tiebreak, message_key};
 
 /// What arrived, and where from.

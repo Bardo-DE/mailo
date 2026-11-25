@@ -1,20 +1,13 @@
 //! The saved-view sheet: make a view, change one, or forget it.
 //!
 //! Opened by "Save as view" beside a search, by "Edit view" while a view is shown, and by
-//! "New view…" in the search bar. Drawn as the other sheets are, in quire's `Sheet` with a form's
+//! "New view…" in the search bar. Drawn as the other sheets are, in the UI kit's `Sheet` with a form's
 //! rows: a view is a search that stays, and the field that keeps a rule's search is the one
 //! people already know. What it writes is [`mail_ui_kit::saved`]'s to decide; this only draws the draft and hands it
 //! to the client.
 
 use crate::page::{SORT_KEYS, sorts_by};
 use dioxus::prelude::*;
-use ds::components::content::label::{Label, LabelStyle};
-use ds::components::controls::button_model::Answers;
-use ds::components::fields::field_row::{FieldGroup, FieldRow, RowLayout};
-use ds::components::overlays::sheet_attach::Attach;
-use ds::host::measure::MountedRef;
-use ds::prelude::*;
-use ds::root::common::Common;
 use mail_domain::{Property, SortDir, View};
 use mail_ui_kit::common::{Seg, in_card, refusal};
 use mail_ui_kit::menu::{Floating, MenuItem, Right, Tile};
@@ -22,6 +15,13 @@ use mail_ui_kit::press::{SheetClose, on_primary};
 use mail_ui_kit::saved::{self, ViewDraft, group_choices, group_name};
 use mail_ui_kit::view::Shell;
 use mail_ui_model::copy;
+use ui_components::components::content::label::{Label, LabelStyle};
+use ui_components::components::controls::button_model::Answers;
+use ui_components::components::fields::field_row::{FieldGroup, FieldRow, RowLayout};
+use ui_components::components::overlays::sheet_attach::Attach;
+use ui_components::host::measure::MountedRef;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
 
 /// Open the sheet on a new view of what `search` finds.
 pub fn open_new(mut shell: Signal<Shell>, search: &str) {
@@ -202,7 +202,7 @@ pub fn ViewSheet(shell: Signal<Shell>, pages: Signal<u32>) -> Element {
                             Button {
                                 label: group_label.clone(),
                                 icon: Icon::Group,
-                                shown: Some(if grouping() { Shown::Visible } else { Shown::Hidden }),
+                                shown: Some(grouping()),
                                 common: Common {
                                     aria_label: Some(format!("Group by: {group_label}")),
                                     data: mail_ui_kit::common::tagged("view", "group").data,
@@ -237,7 +237,7 @@ pub fn ViewSheet(shell: Signal<Shell>, pages: Signal<u32>) -> Element {
                         div {
                             Button {
                                 label: sort_label.to_owned(),
-                                shown: Some(if sorting() { Shown::Visible } else { Shown::Hidden }),
+                                shown: Some(sorting()),
                                 common: Common {
                                     aria_label: Some(format!("{}: {sort_label}", copy::fields::SORT_BY)),
                                     data: mail_ui_kit::common::tagged("view", "sort").data,

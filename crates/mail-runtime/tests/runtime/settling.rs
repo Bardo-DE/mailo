@@ -7,13 +7,13 @@
 //! person closed the app), pass after pass, and what the outbox and the drafts hold is checked
 //! after each.
 
+use account_core::AccountId;
 use chrono::{DateTime, TimeDelta, TimeZone, Utc};
 use mail_domain::*;
 use mail_proto::{ProtoError, Refusal};
 use mail_runtime::RuntimeError;
 use mail_runtime::sending::{Login, Outcome, Then, mark_draft, settle};
 use mail_store::{SqliteStore, Store};
-use porter_core::AccountId;
 use proptest::prelude::*;
 use std::collections::HashMap;
 

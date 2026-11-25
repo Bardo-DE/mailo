@@ -1,9 +1,9 @@
 # D-Bus activation for mailo's intents provider, as the .deb and the .rpm ship it (dist/install.sh
 # writes the same file for a source install, with the binary where it put it). The desktop's intent
-# router asks for the bus name org.quire.Mail; the bus starts `mailo intents`, which has no window
+# router asks for the bus name org.bardo.Mail; the bus starts `mailo intents`, which has no window
 # and answers for the name until the session ends, as the user unit `SystemdService=` names
-# (packaging/systemd/org.quire.Mail.service) where a systemd user manager runs the bus.
+# (packaging/systemd/org.bardo.Mail.service) where a systemd user manager runs the bus.
 [D-BUS Service]
-Name=org.quire.Mail
+Name=org.bardo.Mail
 Exec=/usr/bin/mailo intents
-SystemdService=org.quire.Mail.service
+SystemdService=org.bardo.Mail.service

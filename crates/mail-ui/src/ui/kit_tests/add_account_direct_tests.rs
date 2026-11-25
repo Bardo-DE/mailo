@@ -3,9 +3,9 @@
 
 use crate::ui::fixtures::settle_quiet_seen;
 use crate::ui::fixtures::{dispatching, empty, rebuild_into};
+use account_provider::Issuer;
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
-use ds::prelude::MenuItem;
 use mail_client::testing::core::account::{Mode, SignInError};
 use mail_client::testing::core::{ClientRegistry, Environment};
 use mail_domain::AuthPlan;
@@ -15,8 +15,8 @@ use mail_ui_kit::add_account::direct::{
 };
 use mail_ui_kit::add_account::{AddAccountWindows, Ask, Join, OpenAddAccount};
 use mail_ui_model::add_account::provider::offered_specs;
-use porter_provider::Issuer;
 use std::sync::{Arc, Mutex};
+use ui_components::prelude::MenuItem;
 
 fn with_clients(clients: &'static [Issuer]) -> impl Fn(Issuer) -> bool {
     move |issuer| clients.contains(&issuer)
@@ -233,7 +233,7 @@ async fn keep_account(store: &mail_client::testing::SqliteStore, address: &str) 
         mail_client::testing::core::account::Credentials {
             password: None,
             saved: &ClientRegistry::default(),
-            secrets: &porter_secrets::MemorySecrets::default(),
+            secrets: &account_secrets::MemorySecrets::default(),
             environment: &Environment::default(),
             on_url: &|_| {},
             signed: None,

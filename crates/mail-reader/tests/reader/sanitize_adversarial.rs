@@ -239,7 +239,7 @@ fn hostile_shapes_do_not_panic() {
 /// run or fetch, their obfuscated values, and stray bytes between them.
 mod any_markup {
     use super::{FETCHERS, PAYLOADS, tags_of};
-    use cssparser::{ParseError, Parser, Token as Css};
+    use cssparser::{ParseError, Parser, ParserInput, Token as Css};
     use html5ever::buffer_queue::BufferQueue;
     use html5ever::tendril::StrTendril;
     use html5ever::tokenizer::{
@@ -435,7 +435,7 @@ mod any_markup {
     /// Whether `css`, read as CSS is, names something to fetch: a `url()` or another fetching
     /// function, an unquoted url, or an `@import`. A string that merely spells `url(` is text.
     fn css_fetches(css: &str) -> bool {
-        fn walk(parser: &mut Parser<'_>) -> bool {
+        fn walk(parser: &mut Parser<'_, '_>) -> bool {
             while let Ok(token) = parser.next_including_whitespace_and_comments().cloned() {
                 match token {
                     Css::UnquotedUrl(_) | Css::BadUrl(_) => return true,
@@ -462,7 +462,8 @@ mod any_markup {
             }
             false
         }
-        walk(&mut Parser::new(css))
+        let mut input = ParserInput::new(css);
+        walk(&mut Parser::new(&mut input))
     }
 
     fn is_remote(value: &str) -> bool {

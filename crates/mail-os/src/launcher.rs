@@ -21,7 +21,7 @@
 //! - macOS: the Dock tile's badge (`dock`).
 //! - Windows: nothing yet. The taskbar's overlay icon is `ITaskbarList3::SetOverlayIcon`, a COM
 //!   call on the window's handle, which only `unsafe` code can make and which the window's owner
-//!   (quire's launch loop) holds.
+//!   (the UI kit's launch loop) holds.
 
 pub mod unity;
 

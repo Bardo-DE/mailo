@@ -12,13 +12,8 @@
 //! Undo puts the signature back. The composer reads the client when it opens a message, so the
 //! next one is signed with what was kept here.
 
+use account_core::AccountId;
 use dioxus::prelude::*;
-use ds::components::controls::button_model::ButtonRole;
-use ds::components::fields::field_row::FieldRow;
-use ds::components::lists::list::model::ListStyle;
-use ds::components::lists::row::size::RowSize;
-use ds::prelude::*;
-use ds::root::common::Common;
 use mail_client::Logged;
 use mail_client::signature;
 use mail_domain::{Draft, Identity, IdentityId, IsDefault, Signature, SignatureId, SignatureUse};
@@ -29,7 +24,11 @@ use mail_ui_kit::motion::{Follow, Restore, tell};
 use mail_ui_kit::view::{Shell, SignaturesAt};
 use mail_ui_model::copy;
 use mail_ui_settings::settings::account_list::{self, AccountList};
-use porter_core::AccountId;
+use ui_components::components::fields::field_row::FieldRow;
+use ui_components::components::lists::list::model::ListStyle;
+use ui_components::components::lists::row::size::RowSize;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
 
 /// The stack's element id: its back buttons are `signatures-pane-back-root` and `-detail`. The
 /// accounts' rows are `signatures-pane-open-<account>`.
@@ -430,7 +429,7 @@ fn SignatureEditor(shell: Signal<Shell>, kept: Signature, identity: Identity) ->
             div { class: "acct-actions",
                 Button {
                     label: copy::controls::DELETE_SIGNATURE,
-                    role: ButtonRole::Destructive,
+                    destructive: true,
                     common: Common { aria_label: Some(copy::aria::delete_signature(&name)), ..Common::default() },
                     onclick: mail_ui_kit::press::on_primary(move || {
                         let client = mail_ui_kit::live::client();

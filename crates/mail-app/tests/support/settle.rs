@@ -1,6 +1,6 @@
 //! Waiting for the window, the same way in every native test.
 //!
-//! The tests run the harness on [`Clock::Virtual`](ds_harness::Clock::Virtual): `advance` moves
+//! The tests run the harness on [`Clock::Virtual`](ui_harness::Clock::Virtual): `advance` moves
 //! the harness's own clock, so what a timer, a hold or an animation has done depends only on what
 //! the test did, never on how loaded the machine is. What that clock cannot reach is work off the
 //! harness's thread: the store's reads run on a blocking thread, which takes real time however far
@@ -8,8 +8,8 @@
 //! little virtual time per step, lets the other threads run, and gives up only on a bound of the
 //! machine's own time, so a slow runner waits longer instead of failing.
 
-use ds_harness::Harness;
 use std::time::{Duration, Instant};
+use ui_harness::Harness;
 
 /// The most real time a wait may take before the test calls it hung. Far above any runner's
 /// slowest settle, far below the CI job's own timeout.

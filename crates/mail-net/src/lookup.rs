@@ -1,27 +1,27 @@
 //! The network half of looking things up: DNS and plain HTTPS fetches.
 //!
-//! Account discovery itself is `porter-discover`'s (what each answer means, and the order the
-//! sources are asked in); it asks through two seams, `porter_discover::Dns` and
-//! `porter_http::Http`. The first this module implements over the system resolver (hickory);
-//! the second is porter's own client (`porter_http_reqwest`), set to this module's limits.
+//! Account discovery itself is `account-discover`'s (what each answer means, and the order the
+//! sources are asked in); it asks through two seams, `account_discover::Dns` and
+//! `http_core::Http`. The first this module implements over the system resolver (hickory);
+//! the second is the accounts service's own client (`http_reqwest`), set to this module's limits.
 //!
 //! [`SystemDns`] also answers BIMI's TXT lookups (`mail_runtime::bimi::Txt`), which is why it is a
 //! type of its own and not part of a discovery module.
 //!
 //! HTTPS only, with certificate verification, and no plain-HTTP fallback: a configuration
-//! document fetched in the clear could name any server at all (porter's client dials `http` only
-//! to this computer). Porter's client follows no redirect; `porter-discover` reads a `Location`
+//! document fetched in the clear could name any server at all (the accounts service's client dials `http` only
+//! to this computer). The accounts service's client follows no redirect; `account-discover` reads a `Location`
 //! where it means to follow one, and discovery's fetches go through [`follow`]. [`client_builder`]'s
 //! clients follow them to `https:` only.
 //! Each request has [`PER_REQUEST`], and a caller that wants a bound on a whole search wraps it
 //! in [`TOTAL`].
 
 use crate::error::Failure;
-use porter_discover::{Dns, DnsFault, MxRecord, SrvRecord};
-use porter_http::http::{Method, Request, Response, Uri, header};
-use porter_http::{HeaderText, Http, HttpError};
-use porter_http_reqwest::{Limits, ReqwestHttp};
-use porter_provider::DomainName;
+use account_discover::{Dns, DnsError, MxRecord, SrvRecord};
+use account_provider::DomainName;
+use http_core::http::{Method, Request, Response, Uri, header};
+use http_core::{HeaderText, Http, HttpError};
+use http_reqwest::{Limits, ReqwestHttp};
 use std::fmt;
 use std::time::Duration;
 
@@ -31,7 +31,7 @@ pub const PER_REQUEST: Duration = Duration::from_secs(4);
 /// How long a whole discovery search may take.
 pub const TOTAL: Duration = Duration::from_secs(25);
 
-/// The most a fetched document may weigh: a longer one is [`porter_http::HttpError::TooLarge`]. Real
+/// The most a fetched document may weigh: a longer one is [`http_core::HttpError::TooLarge`]. Real
 /// configuration documents are a few kilobytes.
 pub const DOCUMENT_LIMIT: usize = 256 * 1024;
 
@@ -89,9 +89,9 @@ impl SystemDns {
     }
 }
 
-/// `porter-discover`'s DNS seam over the system resolver.
+/// `account-discover`'s DNS seam over the system resolver.
 impl Dns for SystemDns {
-    async fn srv(&self, name: &str) -> Result<Vec<SrvRecord>, DnsFault> {
+    async fn srv(&self, name: &str) -> Result<Vec<SrvRecord>, DnsError> {
         use hickory_resolver::proto::rr::RData;
         let lookup = self.0.srv_lookup(name).await.map_err(fault)?;
         Ok(lookup
@@ -110,7 +110,7 @@ impl Dns for SystemDns {
             .collect())
     }
 
-    async fn mx(&self, domain: &DomainName) -> Result<Vec<MxRecord>, DnsFault> {
+    async fn mx(&self, domain: &DomainName) -> Result<Vec<MxRecord>, DnsError> {
         use hickory_resolver::proto::rr::RData;
         let lookup = self.0.mx_lookup(domain.as_str()).await.map_err(fault)?;
         Ok(lookup
@@ -136,10 +136,11 @@ fn dns_miss(e: hickory_resolver::net::NetError) -> Miss {
     }
 }
 
-fn fault(e: hickory_resolver::net::NetError) -> DnsFault {
-    match dns_miss(e) {
-        Miss::Absent => DnsFault::NoRecords,
-        Miss::Unreachable(_) => DnsFault::Unreachable,
+fn fault(e: hickory_resolver::net::NetError) -> DnsError {
+    if e.is_no_records_found() {
+        DnsError::NoRecords
+    } else {
+        DnsError::resolver(e)
     }
 }
 
@@ -166,8 +167,8 @@ pub fn client_builder() -> reqwest::ClientBuilder {
         }))
 }
 
-/// The client discovery fetches through: porter's, with [`PER_REQUEST`] for a whole exchange and
-/// [`DOCUMENT_LIMIT`] bytes of body (a longer one is [`porter_http::HttpError::TooLarge`]), and
+/// The client discovery fetches through: the accounts service's, with [`PER_REQUEST`] for a whole exchange and
+/// [`DOCUMENT_LIMIT`] bytes of body (a longer one is [`http_core::HttpError::TooLarge`]), and
 /// redirects followed by [`follow`].
 pub fn http() -> Following<ReqwestHttp> {
     Following(ReqwestHttp::new().with_limits(Limits {
@@ -186,7 +187,7 @@ impl<H: Http> Http for Following<H> {
     }
 }
 
-/// Sends `request` and follows its redirects, which porter's client does not.
+/// Sends `request` and follows its redirects, which the accounts service's client does not.
 ///
 /// The one rule every discovery fetch goes by: at most [`REDIRECTS`] hops, and only to `https:`.
 /// Discovery starts from the person's own address, so a redirect to a server on their own network

@@ -12,10 +12,10 @@
 //! mail that would look like a search and not be one.
 
 use crate::view::{Listing, Shell};
+use account_core::AccountId;
 use mail_client::query::{Conversations, Found, How};
 use mail_client::search::{self, Highlight};
 use mail_domain::{Filter, LabelId, MessageId, Query, ThreadSummary};
-use porter_core::AccountId;
 use std::ops::Range;
 
 /// What the list pane was asked for, taken out of the shell.

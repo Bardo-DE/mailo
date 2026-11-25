@@ -1,44 +1,44 @@
-//! Which OAuth client this build signs in as: porter's registry, with mailo's earlier file read
+//! Which OAuth client this build signs in as: the accounts service's registry, with mailo's earlier file read
 //! as a fallback.
 //!
 //! A client id is deployment configuration, not a property of an account (`AuthPlan::OAuth`
-//! carries none), so it is looked up by issuer. The lookup is [`porter_oauth::ClientRegistry`]:
-//! the clients porter ships (`/usr/share/porter/clients.toml`) with the person's own laid over
-//! them (`$XDG_CONFIG_HOME/porter/clients.toml`). **mailo never writes either file**: the
-//! person's own is written by porter's Settings alone.
+//! carries none), so it is looked up by issuer. The lookup is [`account_oauth::ClientRegistry`]:
+//! the clients the accounts service ships (`/usr/share/bardo/accounts/clients.toml`) with the person's own laid over
+//! them (`$XDG_CONFIG_HOME/bardo/accounts/clients.toml`). **mailo never writes either file**: the
+//! person's own is written by the accounts service's Settings alone.
 //!
 //! mailo's own earlier registry, `oauth.json` (`signin::ClientRegistry`), is still read for each
-//! issuer the porter files do not cover, so a client id registered through mailo keeps working.
-//! It is a fallback to be dropped once porter has imported it.
+//! issuer the accounts service files do not cover, so a client id registered through mailo keeps working.
+//! It is a fallback to be dropped once the accounts service has imported it.
 //!
 //! [`remember`] is the one write left, and it is to mailo's own `oauth.json`, as before: an
 //! account signed in with `MAILO_OAUTH_CLIENT_ID` could not be renewed an hour later otherwise.
 
 use crate::CredentialError;
-use mail_net::Failure;
-use porter_core::{EndpointUrl, SecretText};
-use porter_oauth::ClientRegistry;
-use porter_provider::{
+use account_core::{EndpointUrl, SecretText};
+use account_oauth::ClientRegistry;
+use account_provider::{
     ClientChannel, ClientEntry, ClientId, ClientsFile, Issuer, IssuerEndpoints, parse_clients,
 };
+use mail_net::Failure;
 use std::path::{Path, PathBuf};
 
 /// The channel mailo's ids are registered for. mailo has no build channels of its own.
 pub const CHANNEL: ClientChannel = ClientChannel::Stable;
 
-/// Where porter ships its clients, on a system that has porter installed.
+/// Where the accounts service ships its clients, on a system that has it installed.
 const SHIPPED: Option<&str> = if cfg!(any(target_os = "macos", windows)) {
     None
 } else {
-    Some("/usr/share/porter/clients.toml")
+    Some("/usr/share/bardo/accounts/clients.toml")
 };
 
 /// The clients file this repository ships (`packaging/oauth/clients.toml`), on every OS so a test
 /// can read it; only macOS and Windows build it into the program, where there is no
-/// `/usr/share/porter` to read.
+/// `/usr/share/bardo/accounts` to read.
 const PACKAGED: &str = include_str!("../../../packaging/oauth/clients.toml");
 
-/// The clients built into this program: [`PACKAGED`] where there is no porter install to read.
+/// The clients built into this program: [`PACKAGED`] where there is no accounts service install to read.
 const BUILT_IN: Option<&str> = if cfg!(any(target_os = "macos", windows)) {
     Some(PACKAGED)
 } else {
@@ -59,9 +59,9 @@ fn is_placeholder(entry: &ClientEntry) -> bool {
 pub struct Files {
     /// The clients built into the program (a `clients.toml`'s text), under the shipped file.
     pub built_in: Option<&'static str>,
-    /// porter's shipped clients.
+    /// the accounts service's shipped clients.
     pub shipped: Option<PathBuf>,
-    /// The person's own clients (porter's file; read only).
+    /// The person's own clients (the accounts service's file; read only).
     pub own: Option<PathBuf>,
     /// mailo's earlier `oauth.json`.
     pub legacy: Option<PathBuf>,
@@ -73,7 +73,7 @@ impl Files {
         Self {
             built_in: BUILT_IN,
             shipped: SHIPPED.map(PathBuf::from),
-            own: crate::places::porter_config().map(|dir| dir.join("clients.toml")),
+            own: crate::places::accounts_config().map(|dir| dir.join("clients.toml")),
             legacy: legacy_path(),
         }
     }
@@ -89,7 +89,7 @@ pub fn load_default() -> Result<ClientRegistry, CredentialError> {
     load(&Files::here())
 }
 
-/// The registry from `files`: the built-in clients, porter's over them, then mailo's earlier file
+/// The registry from `files`: the built-in clients, the accounts service's over them, then mailo's earlier file
 /// for each issuer they do not cover. A file that does not exist is empty; one that is damaged
 /// is an error, never read as empty (that would report a configured client as missing). Nothing
 /// is written.
@@ -117,7 +117,7 @@ pub fn load(files: &Files) -> Result<ClientRegistry, CredentialError> {
     if let Some(path) = &files.legacy
         && let Some(text) = text(path)?
     {
-        let legacy = porter_oauth::from_mailo(&text, CHANNEL).map_err(|e| {
+        let legacy = account_oauth::from_mailo(&text, CHANNEL).map_err(|e| {
             CredentialError::Secrets(Failure::new(format!("{}: unreadable", path.display()), e))
         })?;
         for entry in legacy.clients {
@@ -205,7 +205,7 @@ pub fn endpoints(client: &ClientEntry) -> Result<IssuerEndpoints, CredentialErro
 }
 
 /// Record the client an account signed in with in mailo's own `oauth.json`, so it can be renewed
-/// later. Never porter's file. Returns where it was written, or `None` when this machine has no
+/// later. Never the accounts service's file. Returns where it was written, or `None` when this machine has no
 /// config directory.
 pub fn remember(
     legacy: Option<&Path>,
@@ -322,7 +322,7 @@ mod tests {
             Some("shipped-ms")
         );
         assert_eq!(id(&registry, Issuer::Google).as_deref(), Some("own-g"));
-        // An issuer porter has no client for is mailo's.
+        // An issuer the accounts service has no client for is mailo's.
         assert_eq!(id(&registry, Issuer::Dropbox).as_deref(), Some("legacy-db"));
         assert_eq!(id(&registry, Issuer::Box), None);
         // Nothing was written: no file changed and none appeared.

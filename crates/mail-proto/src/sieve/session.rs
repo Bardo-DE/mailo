@@ -15,10 +15,10 @@
 
 use super::wire::{self, Token};
 use crate::machine::{IoNeed, IoReady, Machine, Progress, ProtoError, Refusal};
+use account_core::Credential;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use mail_domain::Tls;
-use porter_core::Credential;
 
 /// Who the session signs in as, or that a relay already did.
 ///
@@ -29,7 +29,7 @@ pub enum SieveAuthentication {
         username: String,
         credential: Credential,
     },
-    /// The connection is a porter relay's, signed in before the session began: no `STARTTLS` and
+    /// The connection is a the accounts service relay's, signed in before the session began: no `STARTTLS` and
     /// no `AUTHENTICATE` of its own, the first thing sent is `LISTSCRIPTS`.
     Relayed,
 }
@@ -433,11 +433,6 @@ impl SieveSession {
             Credential::Bearer(_) => {
                 return Step::Fail(ProtoError::Unsupported(
                     "a bearer token signs in to JMAP only, not ManageSieve".to_owned(),
-                ));
-            }
-            _ => {
-                return Step::Fail(ProtoError::Unsupported(
-                    "a credential of a kind this build does not know".to_owned(),
                 ));
             }
         };

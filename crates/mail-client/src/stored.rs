@@ -5,6 +5,7 @@
 //! a query ([`crate::Query`]) instead, read off the caller's thread and read again as it moves.
 
 use crate::{CallError, Client};
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_domain::{
     CertFingerprint, Draft, DraftId, Filter, Fingerprint, Folder, InviteAnswer, Label, LabelId,
@@ -15,7 +16,6 @@ use mail_store::{
     Blobs, Contact, Group, GroupId, Offline, Origin, OutboxEntry, SenderRecord, Store,
     StoredAccount,
 };
-use porter_core::AccountId;
 
 /// The store's answers, through a client ([`Client::stored`]).
 ///

@@ -13,11 +13,11 @@
 use super::{Added, Credentials, Receive, Requested, add_receiving, microsoft_account_of};
 use crate::error::CoreError;
 use crate::sync::report::Offer;
+use account_core::{AccountId, SecretKey, SecretPurpose};
+use account_provider::Issuer;
 use mail_domain::presets::MicrosoftAccount;
 use mail_domain::{AccountPlan, AuthPlan, Outgoing};
 use mail_store::SqliteStore;
-use porter_core::{AccountId, SecretKey, SecretPurpose};
-use porter_provider::Issuer;
 
 /// What the window offers beside a pass that ended with the protocol refused: Graph, for a
 /// work or school Microsoft account that reads over IMAP, and nothing for any other.
@@ -95,13 +95,13 @@ mod tests {
     use crate::account::Outcome;
     use crate::environment::Environment;
     use crate::support_tests::now;
+    use account_core::{Credential, SecretText};
+    use account_secrets::MemorySecrets;
+    use base_time::UnixSeconds;
     use mail_domain::{Incoming, MailboxRef, RemoteRef, SyncCursor};
     use mail_runtime::Arrival;
     use mail_secrets::{AccountSecrets, ClientRegistry};
     use mail_store::Store;
-    use porter_core::{Credential, SecretText};
-    use porter_ids::UnixSeconds;
-    use porter_secrets::MemorySecrets;
 
     const ADDRESS: &str = "someone@contoso.onmicrosoft.com";
 

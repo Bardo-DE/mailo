@@ -6,15 +6,15 @@
 //! What can fail is a network call, so both calls go through [`Fetchers`]: the window runs the
 //! real ones, a test provides its own and never touches a network.
 
+use account_core::AccountId;
 use dioxus::prelude::*;
-use ds::prelude::*;
-use ds::root::common::Common;
 use mail_client::Client;
 use mail_client::fetch::{Body as BodyState, BodyEffect, BodyEvent};
 use mail_domain::{MessageId, Retry};
-use porter_core::AccountId;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
 
 use mail_ui_kit::need::Need;
 use mail_ui_kit::press::on_primary;

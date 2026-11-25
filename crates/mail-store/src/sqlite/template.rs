@@ -8,9 +8,9 @@ use super::read::Recipients;
 use super::row::{asked, from_time, json, time, to_asked, to_json, uuid};
 use crate::StoreError;
 use crate::changes::Topics;
+use account_core::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::{IdentityId, PendingAttachment, Template, TemplateId};
-use porter_core::AccountId;
 use rusqlite::params;
 
 /// The columns a [`Template`] is read back from, in the order [`SqliteStore::read_template`]

@@ -4,7 +4,6 @@
 use crate::ui::fixtures::{acct_account, click, dispatching, drain_seen, rebuild_into};
 use dioxus::dioxus_core::VirtualDom;
 use dioxus::prelude::*;
-use ds::prelude::*;
 use mail_os::mail_handler::{Done, Handler, Made, MailHandler, MailHandlers};
 use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_kit::view::Shell;
@@ -13,6 +12,7 @@ use mail_ui_settings::default_mail::{
     Asked, DefaultMailQuestion, DefaultMailRow, load, name_of, save,
 };
 use std::sync::{Arc, Mutex};
+use ui_components::prelude::*;
 
 /// A handler that answers `current` from memory, and on a request records it and makes mailo
 /// the handler when `agrees`, as the system's dialog does when the person picks mailo.

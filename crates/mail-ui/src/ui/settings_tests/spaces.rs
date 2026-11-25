@@ -5,11 +5,11 @@
 use crate::ui::fixtures::{Work, click, drain_seen, type_into, work};
 use crate::ui::settings_tests::window::opened_on;
 use dioxus::dioxus_core::VirtualDom;
-use ds::style::appearance::theme::Theme;
-use ds::style::space::presets::PRESETS;
 use mail_ui_kit::space::{Spaces, stored};
 use mail_ui_kit::view::PageId;
 use mail_ui_model::copy;
+use ui_components::style::appearance::theme::Theme;
+use ui_components::style::space::presets::PRESETS;
 
 /// The Spaces as the file holds them now.
 fn on_disk(built: &Work) -> Spaces {

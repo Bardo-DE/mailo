@@ -1,15 +1,15 @@
 //! The page against a real store: the guards, autosave, Esc, and Send then Undo.
 
-use ds::prelude::*;
 use mail_client::testing::Store;
+use ui_components::prelude::*;
 
 use super::*;
 use crate::ui::fixtures::{acct_account, click, press, seeded};
-use ds_harness::harness::SETTLE_BOUND;
 use mail_client::testing::SqliteStore;
 use mail_editor::{to_flowed, to_html};
 use mail_ui_compose::compose::desk::reopen;
 use mail_ui_compose::compose::page::{Guard, Phase};
+use ui_harness::harness::SETTLE_BOUND;
 
 fn far() -> DateTime<Utc> {
     Utc::now() + chrono::TimeDelta::days(365)
@@ -207,7 +207,7 @@ async fn send_with_nobody_to_send_to_queues_nothing_and_marks_the_to_field_inval
         "the To field was not marked and did not say why:\n{markup}"
     );
 
-    // A second press is a new refusal: the guard counts it, so quire's field treats it as one.
+    // A second press is a new refusal: the guard counts it, so the UI kit's field treats it as one.
     click(&mut window.dom, send);
     let markup = window.render();
     assert_eq!(
@@ -389,7 +389,7 @@ async fn esc_on_a_draft_with_nothing_in_it_throws_it_away() {
     press(
         &mut window.dom,
         "Escape",
-        u32::try_from(root_id.0).unwrap_or(0),
+        u32::try_from(root_id.raw()).unwrap_or(0),
     );
     window.render();
     let shell = window.shell;
@@ -441,7 +441,7 @@ async fn esc_parks_the_draft_in_today_and_the_entry_brings_it_back_exactly() {
     press(
         &mut window.dom,
         "Escape",
-        u32::try_from(root_id.0).unwrap_or(0),
+        u32::try_from(root_id.raw()).unwrap_or(0),
     );
     window.render();
     let (shell, desk) = (window.shell, window.desk);
@@ -479,7 +479,7 @@ async fn esc_parks_the_draft_in_today_and_the_entry_brings_it_back_exactly() {
     );
 }
 
-/// Draw what lands until `done` holds of the markup, for at most `bound` of quire's clock. The
+/// Draw what lands until `done` holds of the markup, for at most `bound` of the UI kit's clock. The
 /// markup `done` last saw, and when it first held (or when the bound ran out).
 async fn run_until(
     window: &mut Window,
@@ -645,7 +645,7 @@ async fn send_then_undo_withdraws_the_submission_and_restores_the_draft() {
         Some(0)
     );
 
-    // quire's pill names its button by its word alone, a static class and its text.
+    // the UI kit's pill names its button by its word alone, a static class and its text.
     click(
         &mut window.dom,
         painted.fixed("class", "ds-send-pill-undo")[0],

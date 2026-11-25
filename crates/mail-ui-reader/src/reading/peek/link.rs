@@ -4,12 +4,12 @@
 //! draw it: the card is the address, read, and Open Link is the only way to the page.
 
 use dioxus::prelude::*;
-use ds::components::controls::button_model::Answers;
-use ds::prelude::*;
-use ds::style::appearance::peek::PeekMode;
-use ds::style::icon::family::PlateFamily;
-use ds::style::icon::render::IconPx;
 use mail_logic::trust::Destination;
+use ui_components::components::controls::button_model::Answers;
+use ui_components::prelude::*;
+use ui_components::style::appearance::peek::PeekMode;
+use ui_components::style::icon::family::PlateFamily;
+use ui_components::style::icon::render::IconPx;
 
 use mail_ui_kit::view::{LinkCard, Shell};
 use mail_ui_model::copy;
@@ -69,7 +69,7 @@ pub(super) fn LinkPeek(card: LinkCard, shell: Signal<Shell>) -> Element {
     } = said(&card);
     let href = card.href.clone();
     rsx! {
-        ds::components::app::peek::Peek {
+        ui_components::components::app::peek::Peek {
             mode: PeekMode::Center,
             label: copy::aria::LINK_DESTINATION.to_owned(),
             onclose: move |()| super::close(shell),

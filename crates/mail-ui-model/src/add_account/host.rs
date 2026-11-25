@@ -1,23 +1,23 @@
-//! Hosting porter's account service in this process, with the add-account window as the host
+//! Hosting the accounts service's account service in this process, with the add-account window as the host
 //! that draws its sheet.
 //!
-//! `porter_sheet::host::Sheets` is the seam between the service (which runs the sheet's machine and
+//! `account_sheet::host::Sheets` is the seam between the service (which runs the sheet's machine and
 //! the provider's sign-in) and whoever draws: here a pair of channels. The service end, a
 //! [`WindowSheets`], is handed the views and reads the person's inputs; the window's end
 //! ([`Ends::window`]) is what the window draws from and answers into. Nothing crosses them but
-//! porter's values: a typed password travels as `SheetInput::Submit` and is gone from the window
+//! the accounts service's values: a typed password travels as `SheetInput::Submit` and is gone from the window
 //! the moment it is sent.
 
 use std::sync::{Arc, Mutex};
 
-use porter_client_inproc::{HostConfig, hosted};
-use porter_core::consent::{ConsentAnswer, ConsentAsk};
-use porter_core::{AppId, ProviderHint};
-use porter_provider::Provider;
-use porter_secrets::{Secrets, SecretsError};
-use porter_sheet::host::{SheetFault, SheetLink, SheetOpen, Sheets};
-use porter_sheet::{SheetInput, SheetView};
-use porter_wire::ParentWindow;
+use account_client_inproc::{HostConfig, hosted};
+use account_core::consent::{ConsentAnswer, ConsentAsk};
+use account_core::{AppId, ProviderHint};
+use account_provider::Provider;
+use account_secrets::{Secrets, SecretsError};
+use account_sheet::host::{SheetError, SheetLink, SheetOpen, Sheets};
+use account_sheet::{SheetInput, SheetView};
+use account_wire::ParentWindow;
 use tokio::sync::{mpsc, watch};
 
 use super::provider::{Added, Seams, offered};
@@ -42,7 +42,7 @@ pub struct WindowEnd {
     pub inputs: mpsc::UnboundedSender<SheetInput>,
 }
 
-/// The service's end, as `porter_sheet::host::Sheets`.
+/// The service's end, as `account_sheet::host::Sheets`.
 #[derive(Debug)]
 pub struct WindowSheets {
     views: Arc<watch::Sender<Shown>>,
@@ -73,14 +73,14 @@ pub struct WindowLink {
 }
 
 impl SheetLink for WindowLink {
-    async fn update(&mut self, view: SheetView) -> Result<(), SheetFault> {
+    async fn update(&mut self, view: SheetView) -> Result<(), SheetError> {
         self.views
             .send(Shown::View(Box::new(view)))
-            .map_err(|_| SheetFault::Closed)
+            .map_err(|_| SheetError::Closed)
     }
 
-    async fn input(&mut self) -> Result<SheetInput, SheetFault> {
-        self.inputs.recv().await.ok_or(SheetFault::Closed)
+    async fn input(&mut self) -> Result<SheetInput, SheetError> {
+        self.inputs.recv().await.ok_or(SheetError::Closed)
     }
 }
 
@@ -99,13 +99,13 @@ impl Sheets for WindowSheets {
         ConsentAnswer::Dismissed
     }
 
-    async fn conversation(&self, open: SheetOpen) -> Result<WindowLink, SheetFault> {
+    async fn conversation(&self, open: SheetOpen) -> Result<WindowLink, SheetError> {
         let inputs = self
             .inputs
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .take()
-            .ok_or(SheetFault::Unavailable)?;
+            .ok_or(SheetError::Unavailable)?;
         self.views.send_replace(Shown::View(Box::new(open.view)));
         Ok(WindowLink {
             views: Arc::clone(&self.views),
@@ -122,24 +122,24 @@ pub struct NoSecrets;
 impl Secrets for NoSecrets {
     async fn put(
         &self,
-        _key: &porter_core::SecretKey,
-        _value: &porter_core::Credential,
+        _key: &account_core::SecretKey,
+        _value: &account_core::Credential,
     ) -> Result<(), SecretsError> {
         Err(SecretsError::Unavailable)
     }
 
     async fn get(
         &self,
-        _key: &porter_core::SecretKey,
-    ) -> Result<porter_core::Credential, SecretsError> {
+        _key: &account_core::SecretKey,
+    ) -> Result<account_core::Credential, SecretsError> {
         Err(SecretsError::Missing)
     }
 
-    async fn delete(&self, _key: &porter_core::SecretKey) -> Result<(), SecretsError> {
+    async fn delete(&self, _key: &account_core::SecretKey) -> Result<(), SecretsError> {
         Ok(())
     }
 
-    async fn delete_account(&self, _account: &porter_core::AccountId) -> Result<(), SecretsError> {
+    async fn delete_account(&self, _account: &account_core::AccountId) -> Result<(), SecretsError> {
         Ok(())
     }
 }
@@ -147,9 +147,9 @@ impl Secrets for NoSecrets {
 /// Who asks the service: this app, hosting it itself.
 fn caller() -> AppId {
     AppId {
-        name: porter_core::AppName::parse("org.quire.Mail")
+        name: account_core::AppName::parse("org.bardo.Mail")
             .unwrap_or_else(|_| unreachable!("a reverse-DNS name")),
-        isolation: porter_core::Isolation::InProcess,
+        isolation: account_core::Isolation::InProcess,
     }
 }
 
@@ -165,8 +165,8 @@ pub enum Ended {
 /// Run the add-account conversation to its end: the service over `providers`, the sheet through
 /// `sheets`. Resolves when the sheet closes.
 pub async fn run<P: Provider + 'static>(providers: Vec<P>, sheets: WindowSheets) -> Ended {
-    let porter = hosted(HostConfig::new(caller(), providers, NoSecrets, sheets));
-    match porter
+    let service = hosted(HostConfig::new(caller(), providers, NoSecrets, sheets));
+    match service
         .accounts()
         .add(ProviderHint::Any, &ParentWindow::Unparented)
         .await

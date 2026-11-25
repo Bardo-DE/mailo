@@ -1,7 +1,7 @@
 //! A calendar that lives in memory, for the tests: every call is recorded and nothing leaves the
 //! process, so no test reaches a real calendar.
 
-use porter_calendar::{CalendarError, CalendarRef, CalendarStore, Event, Stored};
+use account_calendar::{CalendarError, CalendarRef, CalendarStore, Event, Stored};
 use std::sync::Mutex;
 
 /// An in-memory [`CalendarStore`].

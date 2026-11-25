@@ -1,6 +1,6 @@
 //! The Original view's guarantees on Blitz, against the reader's real frame
 //! (`mail_ui::ui::native::OriginalFrame`, the `Sandbox` iframe in mailo's stylesheet) in a
-//! headless Blitz document (`ds_blitz::Harness`).
+//! headless Blitz document (`ui_blitz::Harness`).
 //!
 //! The webview's frame was held by its markup, and `crates/mail-ui/src/ui/reading/tests.rs` asserts that markup
 //! (`sandbox=""`, no parent between the article and the iframe, the "sandboxed frame" note).
@@ -22,11 +22,11 @@
 use crate::drive;
 use dioxus::prelude::*;
 use drive::Drive;
-use ds_harness::{Clock, Harness, HarnessConfig, Viewport};
 use mail_ui::ui::native::OriginalFrame;
 use mail_ui_kit::original::{Browse, Fetch, Original};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
+use ui_harness::{Clock, Harness, HarnessConfig, Viewport};
 
 const VIEW: Viewport = Viewport {
     width: 800,
@@ -168,7 +168,7 @@ fn frame_width(harness: &Harness, selector: &str) -> f32 {
 /// No same-origin: the window's queries never see the frame's nodes, and the frame's never see
 /// the window's; a class the sender copies from mailo's markup finds only its own element. A
 /// `<style>` resurrected in the frame, aimed at every element and at mailo's classes, leaves the
-/// window's elements as they were; mailo's CSS and its custom properties (the way every quire
+/// window's elements as they were; mailo's CSS and its custom properties (the way every the UI kit
 /// token is spelled) do not reach the frame, however hard its rules insist. A `<script>` is
 /// inert text.
 #[test]

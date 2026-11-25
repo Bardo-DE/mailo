@@ -15,8 +15,8 @@ use crate::message::ThreadSummary;
 use crate::state::{
     Attachments, FollowUp, IsDefault, MailboxRole, MailboxSet, Mute, Pin, ReadState, Snooze, Star,
 };
+use account_core::AccountId;
 use chrono::{DateTime, TimeZone, Utc};
-use porter_core::AccountId;
 use uuid::Uuid;
 
 /// The one account a test's records belong to.

@@ -5,9 +5,9 @@ use super::SqliteStore;
 use super::row::uuid;
 use crate::StoreError;
 use crate::changes::Topics;
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_domain::{MessageId, RemoteRef, ThreadId};
-use porter_core::AccountId;
 use rusqlite::{OptionalExtension, params};
 
 impl SqliteStore {

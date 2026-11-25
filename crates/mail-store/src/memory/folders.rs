@@ -2,11 +2,11 @@
 //! tests in `tests/store/folders.rs` hold it to.
 
 use super::Inner;
+use account_core::AccountId;
 use mail_domain::folder::{layered, renamed};
 use mail_domain::{
     Folder, FolderContents, FolderWork, LabelId, LabelOrigin, MailboxRef, MessageId, ProtoOp,
 };
-use porter_core::AccountId;
 
 impl Inner {
     pub(super) fn folders_of(&self, account: AccountId) -> Vec<Folder> {

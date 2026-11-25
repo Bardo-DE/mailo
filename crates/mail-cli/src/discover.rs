@@ -11,11 +11,11 @@
 //! since there is nobody to ask and silence is not consent.
 
 use super::{Command, Consent};
+use account_provider::Issuer;
 use mail_core::account::Setup;
 use mail_domain::presets::Preset;
 use mail_domain::{AuthPlan, Incoming, Outgoing, Tls, Username};
 use mail_logic::discover::{Failed, Found, Gap};
-use porter_provider::Issuer;
 use std::fmt::Write as _;
 
 /// What was found, for the user to judge.

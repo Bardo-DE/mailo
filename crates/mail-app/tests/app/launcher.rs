@@ -2,6 +2,7 @@
 //! mail does. Nothing here reaches a desktop; the message the count becomes is a table in
 //! `launcher/unity.rs`.
 
+use account_core::AccountId;
 use chrono::{DateTime, TimeZone, Utc};
 use mail_cli::session::unread;
 use mail_core::notify::Places;
@@ -12,7 +13,6 @@ use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_logic::scope::Scope;
 use mail_os::launcher::Unread;
-use porter_core::AccountId;
 
 fn acct_work() -> AccountId {
     account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000a1"))

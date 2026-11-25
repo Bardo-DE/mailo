@@ -23,7 +23,7 @@
 #
 # Needs: dbus-daemon, dbus-monitor, python3 with PIL, uv (for the fake server's Twisted, installed
 # by prebuild), the sill checkout beside this one (../sill, or MAILO_SILL) with casement,
-# shell-host, quire, blitz-kit, keycap and palmrest beside it, as sill's own scripts need, and for
+# shell-host, the UI kit, blitz-kit, keycap and palmrest beside it, as sill's own scripts need, and for
 # casement the desktop jail (../desktop/harness/jail.sh). MAILO_BIN and SILL_BIN name already
 # built debug binaries.
 
@@ -147,7 +147,7 @@ install_mailo() {
     "$MAILO_REPO/dist/install.sh" --no-build)
   "${run[@]}" >"$OUT_DIR/install.log" 2>&1 || { cat "$OUT_DIR/install.log" >&2; return 1; }
   "${run[@]}" >"$OUT_DIR/install-again.log" 2>&1 || return 1
-  grep -q "unchanged: $PREFIX_DIR/share/applications/org.quire.Mail.desktop" "$OUT_DIR/install-again.log"
+  grep -q "unchanged: $PREFIX_DIR/share/applications/org.bardo.Mail.desktop" "$OUT_DIR/install-again.log"
 }
 
 # ---- the fake mail server ----
@@ -267,7 +267,7 @@ last_badge() {
   bus_py '
 last = ""
 for b in blocks:
-    if "LauncherEntry" in b and "string \"application://org.quire.Mail.desktop\"" in b:
+    if "LauncherEntry" in b and "string \"application://org.bardo.Mail.desktop\"" in b:
         m = re.search(r"string \"count\"\s+variant\s+int64 (\d+)", b)
         v = re.search(r"string \"count-visible\"\s+variant\s+boolean (\w+)", b)
         if m:
@@ -282,7 +282,7 @@ badge_senders() {
   bus_py '
 senders = set()
 for b in blocks:
-    if "LauncherEntry" in b and "application://org.quire.Mail.desktop" in b:
+    if "LauncherEntry" in b and "application://org.bardo.Mail.desktop" in b:
         m = re.search(r"sender=(\S+)", b)
         if m: senders.add(m.group(1))
 print(len(senders))'

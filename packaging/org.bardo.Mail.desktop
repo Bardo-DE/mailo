@@ -10,15 +10,15 @@ Categories=Network;Email;
 MimeType=x-scheme-handler/mailto;
 Keywords=mail;email;imap;pop3;smtp;
 StartupNotify=true
-StartupWMClass=org.quire.Mail
+StartupWMClass=org.bardo.Mail
 # The id this entry had before it was named for the app: a shell carries pins, layout and history
 # kept under the old id over to this one.
 X-Flatpak-RenamedFrom=mailo.desktop;
 # Who this entry is on the session bus: the name the running window answers on (`handoff.rs`)
-# and the intents app (`dist/intents/org.quire.Mail.toml`), so the shell finds the app behind a
+# and the intents app (`dist/intents/org.bardo.Mail.toml`), so the shell finds the app behind a
 # bus name or an intent without a table of its own.
-X-Quire-BusNames=io.github.PoHsuanLai.mailo;org.quire.Mail;
-X-Quire-IntentsApp=org.quire.Mail
-# mailo resolves keys to actions itself (chordkit, through quire), so the desktop's key remapper
+X-Bardo-BusNames=io.github.PoHsuanLai.mailo;org.bardo.Mail;
+X-Bardo-IntentsApp=org.bardo.Mail
+# mailo resolves keys to actions itself (keymap, through the UI kit), so the desktop's key remapper
 # passes ⌘ through as Super rather than rewriting it as Ctrl for this window.
 X-Keycap-Profile=keymap-aware

@@ -2,13 +2,13 @@
 //! OpenPGP and S/MIME make of it. The two files differ in the account, the clock, and the one
 //! field of the draft that asks for sealing; the rest is written here once.
 
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_cli as cli;
 use mail_core::compose;
 use mail_core::testing::MapSigningStore;
 use mail_core::{SqliteStore, Store};
 use mail_domain::*;
-use porter_core::AccountId;
 
 /// `addresses` as bare recipients.
 pub fn to(addresses: &[&str]) -> Vec<Address> {

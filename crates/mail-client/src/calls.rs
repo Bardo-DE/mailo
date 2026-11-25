@@ -71,10 +71,10 @@ pub use attach::Attach;
 mod compose {
     use crate::CallError;
     use crate::Client;
+    use account_core::AccountId;
     use chrono::{DateTime, Utc};
     use mail_core::compose::*;
     use mail_domain::*;
-    use porter_core::AccountId;
 
     /// What the client calls in `mail_core::compose`.
     #[derive(Clone, Copy, Debug)]
@@ -561,10 +561,10 @@ pub use export::Export;
 
 mod folder {
     use crate::Client;
+    use account_core::AccountId;
     use chrono::{DateTime, Utc};
     use mail_core::folder::*;
     use mail_domain::*;
-    use porter_core::AccountId;
 
     /// What the client calls in `mail_core::folder`.
     #[derive(Clone, Copy, Debug)]
@@ -716,7 +716,7 @@ mod invite {
             &self,
             message: MessageId,
             zone: &Z,
-        ) -> Result<porter_calendar::Event, CallError> {
+        ) -> Result<account_calendar::Event, CallError> {
             let store = self.0.store();
             let answered = match state(store, &store.message(message).map_err(CallError::from)?)
                 .map_err(CallError::from)?
@@ -736,7 +736,7 @@ mod invite {
             message: MessageId,
             attendance: Attendance,
             zone: &Z,
-        ) -> Result<porter_calendar::Event, CallError> {
+        ) -> Result<account_calendar::Event, CallError> {
             event_of(self.0.store(), message, Some(attendance), zone).map_err(CallError::from)
         }
 
@@ -1018,7 +1018,7 @@ mod query {
         }
 
         /// `mail_core::query::known_accounts`.
-        pub fn known_accounts(&self) -> Vec<(String, porter_core::AccountId)> {
+        pub fn known_accounts(&self) -> Vec<(String, account_core::AccountId)> {
             mail_core::query::known_accounts(self.0.store())
         }
     }
@@ -1061,12 +1061,12 @@ pub use receipt::Receipt;
 mod rules_manage {
     use crate::CallError;
     use crate::Client;
+    use account_core::AccountId;
     use chrono::{DateTime, TimeZone, Utc};
     use mail_core::rules::ListedRule;
     use mail_core::rules::manage::Draft;
     use mail_core::rules::manage::*;
     use mail_domain::*;
-    use porter_core::AccountId;
 
     /// What the client calls in `mail_core::rules::manage`.
     #[derive(Clone, Copy, Debug)]
@@ -1286,7 +1286,7 @@ pub use snooze::Snooze;
 
 mod sync {
     use crate::Client;
-    use porter_core::AccountId;
+    use account_core::AccountId;
 
     /// What the client calls in `mail_core::sync`.
     #[derive(Clone, Copy, Debug)]
@@ -1365,9 +1365,9 @@ mod transfer {
     use crate::CallError;
     use crate::Client;
     use crate::files::Source;
+    use account_core::AccountId;
     use chrono::{DateTime, Utc};
     use mail_logic::transfer::{Destination, Imported, Upload};
-    use porter_core::AccountId;
 
     /// What the client calls in `mail_core::transfer`.
     #[derive(Clone, Copy, Debug)]

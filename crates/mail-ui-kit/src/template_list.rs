@@ -3,10 +3,10 @@
 //! same labels, narrowed by the same matcher as every other picker ([`narrowed`]).
 
 use crate::menu::{MenuItem, Right, narrowed};
-use ds::prelude::Icon;
 use mail_client::Client;
 use mail_domain::{Template, TemplateId};
 use mail_ui_model::copy;
+use ui_components::prelude::Icon;
 
 /// How much of a template's first line its row shows.
 const FIRST_LINE: usize = 60;

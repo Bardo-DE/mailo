@@ -34,7 +34,7 @@ async fn command_k_brings_up_the_panel_with_the_keyboard_in_its_field() {
         &mut dom,
         "k",
         crate::ui::fixtures::PRIMARY,
-        ElementId(INSIDE_THE_SHELL as usize),
+        ElementId::from_raw(INSIDE_THE_SHELL as usize),
     );
     assert!(
         recorder.asked().contains(&Ask::FocusAll(FIELD)),
@@ -106,7 +106,7 @@ async fn return_on_a_search_leaves_it_in_the_list_until_it_is_cleared() {
         &mut dom,
         "k",
         crate::ui::fixtures::PRIMARY,
-        ElementId(INSIDE_THE_SHELL as usize),
+        ElementId::from_raw(INSIDE_THE_SHELL as usize),
     );
     let seen = drain_seen(&mut dom);
     let field = *seen
@@ -171,7 +171,7 @@ async fn tidy_up_is_a_command() {
         &mut dom,
         "k",
         crate::ui::fixtures::PRIMARY,
-        ElementId(INSIDE_THE_SHELL as usize),
+        ElementId::from_raw(INSIDE_THE_SHELL as usize),
     );
     let seen = drain_seen(&mut dom);
     let field = *seen

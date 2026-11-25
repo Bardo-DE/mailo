@@ -5,8 +5,8 @@
 //! so it is done on a blocking thread started by the click or the key that asked for it, and never
 //! from a component body.
 //!
-//! There is no webview anywhere. The document becomes a PDF through quire (`ds_blitz::pdf`,
-//! [`paper`]), and Print hands that PDF to the system's print dialog (`ds_blitz::print_dialog`,
+//! There is no webview anywhere. The document becomes a PDF through the UI kit (`ui_blitz::pdf`,
+//! [`paper`]), and Print hands that PDF to the system's print dialog (`ui_blitz::print_dialog`,
 //! through a [`Printer`], which a test replaces). Save for printing writes the same PDF into the
 //! downloads directory, beside where an attachment goes, and says where. A remote image prints
 //! only when the reader's consent covers its message as the PDF is made; it is then fetched
@@ -173,7 +173,6 @@ pub mod native_print {
     use super::paper::{self, Paper};
     use chrono::{DateTime, TimeZone, Utc};
     use dioxus::prelude::*;
-    use ds_blitz::{PrintError, PrintOutcome};
     use mail_client::html_document::{Pictures, Printed};
     use mail_domain::MessageId;
     use mail_ui_kit::motion::{motion, tell_through};
@@ -182,6 +181,7 @@ pub mod native_print {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::{Duration, Instant};
+    use ui_blitz::{PrintError, PrintOutcome};
 
     /// Where a printout's consented remote images come from: the reader's [`Consent`], which
     /// says whose images may be fetched, and the [`ReaderNet`] the Reader view fetches its own
@@ -312,7 +312,7 @@ pub mod native_print {
     /// The call that puts a PDF in front of the person: `(pdf, title)`.
     type Dialog = dyn Fn(&[u8], &str) -> Result<PrintOutcome, PrintError> + Send + Sync;
 
-    /// How a printout reaches paper: the system's print dialog (`ds_blitz::print_dialog`), or,
+    /// How a printout reaches paper: the system's print dialog (`ui_blitz::print_dialog`), or,
     /// in a test, whatever the test puts in its place. A root context: the window without one
     /// uses the system's.
     ///
@@ -334,7 +334,7 @@ pub mod native_print {
 
     impl Printer {
         /// A printer whose dialog is `dialog`, called with the PDF and its title off the UI
-        /// thread, and answering as `ds_blitz::print_dialog` would. For tests: no real dialog.
+        /// thread, and answering as `ui_blitz::print_dialog` would. For tests: no real dialog.
         pub fn with_dialog(
             dialog: impl Fn(&[u8], &str) -> Result<PrintOutcome, PrintError> + Send + Sync + 'static,
         ) -> Printer {
@@ -358,7 +358,7 @@ pub mod native_print {
                 });
             }
             Printer {
-                dialog: Arc::new(ds_blitz::print_dialog),
+                dialog: Arc::new(ui_blitz::print_dialog),
                 busy: Arc::clone(&BUSY),
             }
         }

@@ -1,10 +1,10 @@
 //! The account, identity, clock and store most tests here start from.
 
+use account_core::AccountId;
 use chrono::{DateTime, TimeZone, Utc};
 use mail_domain::MailboxRef;
 use mail_domain::id::account_id_from_uuid;
 use mail_store::SqliteStore;
-use porter_core::AccountId;
 
 /// The one account a test syncs, unless it says otherwise.
 pub fn acct_account() -> AccountId {

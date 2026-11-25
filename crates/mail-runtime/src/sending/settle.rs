@@ -232,7 +232,7 @@ mod tests {
     fn append() -> ProtoOp {
         ProtoOp::Append {
             mailbox: mail_domain::MailboxRef {
-                account: porter_core::AccountId::parse("acct-a").unwrap(),
+                account: account_core::AccountId::parse("acct-a").unwrap(),
                 path: "Archive".to_owned(),
             },
             flags: Vec::new(),

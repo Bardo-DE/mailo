@@ -7,10 +7,10 @@
 
 use crate::RuntimeError;
 use crate::error::Logged;
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_domain::{MailboxRef, MessageId, Retry};
 use mail_store::{Settle, SqliteStore, Store};
-use porter_core::AccountId;
 use std::sync::Arc;
 use std::time::Duration;
 

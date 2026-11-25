@@ -8,13 +8,13 @@
 use super::{SmimeError, epoch_changed};
 use crate::pgp::WithSecret;
 use crate::pgp::keys::identity_for;
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_crypto::smime::{self, Cert, Identity};
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_secrets::SigningStore;
 use mail_store::{SqliteStore, Store};
-use porter_core::AccountId;
 
 /// The user's own current certificate for `address`: one whose private key the keyring holds and
 /// that is valid at `now`, best first.

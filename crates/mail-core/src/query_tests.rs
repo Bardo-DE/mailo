@@ -2,6 +2,7 @@
 //! the store listing what a typed `is:vip` asks for. Reading the line is `mail_logic::query`'s.
 
 use crate::support_tests::{account as in_store, at, message};
+use account_core::AccountId;
 use chrono::Utc;
 use mail_domain::{
     Address, Change, ChangeId, Filter, PageReq, Patch, Property, Query, ReadState, Sort, SortDir,
@@ -10,7 +11,6 @@ use mail_domain::{
 use mail_logic::query::{Known, parse_with};
 use mail_logic::search::parse as split;
 use mail_store::{MemoryStore, Store};
-use porter_core::AccountId;
 
 fn account(n: u128) -> AccountId {
     mail_domain::id::account_id_from_uuid(uuid::Uuid::from_u128(n))

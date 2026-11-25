@@ -1,36 +1,36 @@
-//! The provider mark on a row or in a field: quire's `ProviderMark`, given the cached icon
+//! The provider mark on a row or in a field: the UI kit's `ProviderMark`, given the cached icon
 //! when the setting says icons.
 
 use dioxus::prelude::*;
-use ds::components::content::provider_mark::{MarkProvider, MarkStyle};
-use ds::prelude::*;
-use ds::root::common::Common;
-use ds::root::pass_through::ExtraClass;
-use ds::style::tokens::control_size::ControlSize;
 use mail_client::provider::Provider;
 use mail_client::provider::icon::Loaded;
+use ui_components::components::content::provider_mark::{MarkProvider, MarkStyle};
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
+use ui_components::root::pass_through::ExtraClass;
+use ui_components::style::tokens::control_size::ControlSize;
 
 use crate::data::AccountRow;
 
 /// Where a mark is drawn, which is how many CSS px across its picture is.
 ///
-/// quire draws a favicon at a size of its own choosing, and the renderer resamples whatever it is
+/// the UI kit draws a favicon at a size of its own choosing, and the renderer resamples whatever it is
 /// handed to that size with a bilinear filter. A 96 px file squeezed into a 20 px box that way
 /// comes out soft, and a 32 px file stretched over a 96 px header comes out blurred, so each place
 /// is handed a picture already drawn at its own size on the screen ([`SIDES`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MarkAt {
-    /// quire's `ProviderMark` at `ControlSize::Small`, on a row or in the composer's From: the
+    /// the UI kit's `ProviderMark` at `ControlSize::Small`, on a row or in the composer's From: the
     /// 13 px chip less its padding (`ds/src/components/content/provider_mark.css`).
     Row,
     /// `ProviderMark` at `ControlSize::Regular`, the badge on an account tile: 14 px less its
     /// padding.
     Tile,
-    /// A row of Add Account's provider list: quire's `mark_leading` asks for 28 px
-    /// (`ds-shell/src/accounts/adapter.rs`), and the settings-density row's leading box,
+    /// A row of Add Account's provider list: the UI kit's `mark_leading` asks for 28 px
+    /// (`ui-shell/src/accounts/adapter.rs`), and the settings-density row's leading box,
     /// `--row-avatar`, stretches it to 32 (`ds/src/components/lists/row/row.css`).
     List,
-    /// The header of an Add Account step: quire's `Disc` at `Size48`.
+    /// The header of an Add Account step: the UI kit's `Disc` at `Size48`.
     Header,
 }
 
@@ -107,7 +107,7 @@ pub fn use_fetch_missing(mut icons: Signal<Loaded>) {
     });
 }
 
-/// quire's name for `provider`: the two tables are the same six, letter for letter.
+/// the UI kit's name for `provider`: the two tables are the same six, letter for letter.
 pub fn mark_of(provider: Provider) -> MarkProvider {
     match provider {
         Provider::Google => MarkProvider::Google,
@@ -119,7 +119,7 @@ pub fn mark_of(provider: Provider) -> MarkProvider {
     }
 }
 
-/// mailo's provider behind quire's `mark`: the inverse of [`mark_of`], over the five it names.
+/// mailo's provider behind the UI kit's `mark`: the inverse of [`mark_of`], over the five it names.
 /// IMAP and local folders have no icon of their own.
 pub(crate) fn provider_of_mark(mark: MarkProvider) -> Option<Provider> {
     match mark {
@@ -132,7 +132,7 @@ pub(crate) fn provider_of_mark(mark: MarkProvider) -> Option<Provider> {
     }
 }
 
-/// How quire's `mark` is drawn under the provider-marks setting: [`mark_style`] for the provider
+/// How the UI kit's `mark` is drawn under the provider-marks setting: [`mark_style`] for the provider
 /// behind it, else the letter. For parts that name a mark rather than one of mailo's providers
 /// (Add Account's list and its steps).
 pub fn style_of_mark(mark: MarkProvider, marks: crate::view::Marks, at: MarkAt) -> MarkStyle {
@@ -168,7 +168,7 @@ pub fn ProvChip(provider: Provider, marks: crate::view::Marks) -> Element {
 pub fn account_mark(row: &AccountRow) -> RowLeading {
     let provider = mail_client::provider::provider(&row.plan);
     let marks = crate::view::Marks::from(crate::prefs::current().window.provider_marks);
-    let quire = if row.is_local() {
+    let mark = if row.is_local() {
         MarkProvider::Local
     } else {
         mark_of(provider)
@@ -176,7 +176,7 @@ pub fn account_mark(row: &AccountRow) -> RowLeading {
     let style = mark_style(provider, marks, MarkAt::List);
     RowLeading::Element(rsx! {
         ProviderMark {
-            provider: quire,
+            provider: mark,
             size: ControlSize::Regular,
             style,
             common: Common { extra_class: ExtraClass::parse("acct-mark").ok(), ..Common::default() },

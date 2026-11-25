@@ -10,8 +10,8 @@
 //! [`crate::query::parse_with`], except that `label:` resolves against the one account being
 //! searched and a `re:/…/` pattern, which no server matches, is said rather than dropped.
 
+use account_core::AccountId;
 use mail_domain::{Filter, LabelId};
-use porter_core::AccountId;
 
 /// Whether a search shown in the list is asked of the server without being asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]

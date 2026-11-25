@@ -1,6 +1,6 @@
 //! Switching Space: where each Space was left.
 //!
-//! quire's kit switches (`SpacesHandle::switch`): it remembers where the window is for the Space
+//! the UI kit's kit switches (`SpacesHandle::switch`): it remembers where the window is for the Space
 //! being left, writes `spaces.json`, cross-fades the frame, and hands back where the Space
 //! arrived at was left. This is mailo's side of that: what "where" is ([`recall_of`]), and
 //! showing it again ([`restore`]). The Space's accounts follow on their own (`App` copies the

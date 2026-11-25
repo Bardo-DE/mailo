@@ -5,6 +5,7 @@
 //! here decrypts anything — mail is decrypted when the reader opens it, never as it arrives.
 
 use crate::RuntimeError;
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_crypto::openpgp::{AutocryptHeader, SecretCert};
 use mail_domain::autocrypt::{self, effective_date};
@@ -13,7 +14,6 @@ use mail_domain::{Fingerprint, KeySource};
 use mail_net::Failure;
 use mail_secrets::SigningStore;
 use mail_store::Store;
-use porter_core::AccountId;
 
 fn entry(account: AccountId, fingerprint: Fingerprint) -> SigningKeyRef {
     SigningKeyRef {

@@ -17,10 +17,7 @@ fn read(rows: &[MenuItem<&'static dyn Command>]) -> Vec<(String, bool)> {
 #[test]
 fn the_menu_holds_exactly_tidy_up_settings_and_the_sidebar_toggle() {
     use mail_ui_model::copy::menus::{HIDE_SIDEBAR, SETTINGS, SHOW_SIDEBAR, TIDY_UP};
-    for (shown, toggle) in [
-        (Shown::Visible, HIDE_SIDEBAR),
-        (Shown::Hidden, SHOW_SIDEBAR),
-    ] {
+    for (shown, toggle) in [(true, HIDE_SIDEBAR), (false, SHOW_SIDEBAR)] {
         assert_eq!(
             read(&menu_items(shown)),
             [
@@ -32,7 +29,7 @@ fn the_menu_holds_exactly_tidy_up_settings_and_the_sidebar_toggle() {
             "{toggle}"
         );
     }
-    let picks: Vec<&str> = menu_items(Shown::Visible)
+    let picks: Vec<&str> = menu_items(true)
         .into_iter()
         .filter_map(|row| match row {
             MenuItem::Item { value, .. } => Some(value.key()),

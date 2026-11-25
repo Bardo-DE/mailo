@@ -4,8 +4,8 @@
 //! more thing, a token kept for as long as a pass runs, so the motion it draws runs unbroken
 //! from the pass's start to its end.
 
-use ds::motion::detail::operation::{Operation, PendingToken};
 use mail_client::fetch::Link;
+use ui_components::motion::detail::operation::{Operation, PendingToken};
 
 /// The operation to show once `link` is what it is: running only while a pass is, and under the
 /// token it started with.

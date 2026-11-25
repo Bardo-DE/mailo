@@ -1,16 +1,16 @@
 //! The browser sign-in against a token endpoint in this process, with the "browser" a thread
 //! that answers the authorize URL by calling the loopback listener back.
 //!
-//! These are the cases mailo's own loopback and OAuth tests held before `porter-oauth` took the
+//! These are the cases mailo's own loopback and OAuth tests held before `account-oauth` took the
 //! flow over: the redirect URI without a trailing slash, a redirect with the wrong `state`
 //! not ending the wait, a token answer without `expires_in`, and the issuer's own words in a
 //! refusal.
 
+use account_core::{Credential, EndpointUrl};
+use account_provider::{ClientEntry, Issuer, IssuerEndpoints};
+use base_time::UnixSeconds;
 use mail_secrets::CredentialError;
 use mail_secrets::authorize::sign_in_within;
-use porter_core::{Credential, EndpointUrl};
-use porter_ids::UnixSeconds;
-use porter_provider::{ClientEntry, Issuer, IssuerEndpoints};
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::sync::{Arc, Mutex};

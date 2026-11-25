@@ -4,7 +4,6 @@
 
 use crate::ui::fixtures::{acct_account, seeded};
 use chrono::TimeZone;
-use ds_blitz::{PageSize, PrintError, PrintOutcome};
 use mail_client::testing::core::html_document::Printed;
 use mail_client::testing::{SqliteStore, Store};
 use mail_domain::*;
@@ -17,6 +16,7 @@ use mail_ui_reader::print::paper::{self, Cjk, Families, PICTURES_NOTE, Paper};
 use mail_ui_reader::print::{Job, build};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
+use ui_blitz::{PageSize, PrintError, PrintOutcome};
 
 const SUBJECT: &str = "Quarterly figures 季度報告";
 /// A Latin word only the first message has.
@@ -354,7 +354,7 @@ fn the_latin_and_cjk_text_of_the_thread_can_be_copied_out() {
         "no Traditional Chinese face was embedded: {fonts:?}"
     );
     // On Linux: the serif body's in Noto Serif CJK (fontique's own fallback is a sans), the
-    // headers' in Noto Sans CJK. Needs the Noto CJK faces installed, as quire's own PDF tests do.
+    // headers' in Noto Sans CJK. Needs the Noto CJK faces installed, as the UI kit's own PDF tests do.
     // (A variable CJK face is named after its default instance, `...-Thin`, while it prints at
     // the layout's weight.)
     if cfg!(target_os = "linux") {
@@ -516,8 +516,8 @@ fn a_header_or_an_attachment_list_is_never_cut_by_a_page_end() {
             .map(|(filler, html)| {
                 scope.spawn(move || {
                     let spec = Paper::plain().spec;
-                    let kept = ds_blitz::pdf(html, spec).unwrap();
-                    let loose = ds_blitz::pdf(&unmarked(html), spec).unwrap();
+                    let kept = ui_blitz::pdf(html, spec).unwrap();
+                    let loose = ui_blitz::pdf(&unmarked(html), spec).unwrap();
                     (*filler, cut(&open(&kept)), cut(&open(&loose)))
                 })
             })
@@ -645,7 +645,7 @@ fn the_locale_chooses_the_paper_and_the_cjk_face() {
                 paper.spec.size, paper.cjk
             ));
         }
-        assert_eq!(paper.spec.margins, ds_blitz::Margins::default());
+        assert_eq!(paper.spec.margins, ui_blitz::Margins::default());
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

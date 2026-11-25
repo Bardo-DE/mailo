@@ -1,14 +1,14 @@
 //! The Import sheet: a path, what is at it, where it goes, and the run.
 
-use ds::base::press::Press;
-use ds::components::content::avatar::AvatarSize;
-use ds::components::controls::button_model::Answers;
-use ds::components::fields::field_row::{FieldGroup, FieldRow, RowLayout};
-use ds::components::fields::text_field_model::Invalid;
-use ds::host::measure::MountedRef;
-use ds::motion::detail::stamp::EventStamp;
-use ds::prelude::*;
-use ds::root::common::Common;
+use ui_components::base::press::Press;
+use ui_components::components::content::avatar::AvatarSize;
+use ui_components::components::controls::button_model::Answers;
+use ui_components::components::fields::field_row::{FieldGroup, FieldRow, RowLayout};
+use ui_components::components::fields::text_field_model::Invalid;
+use ui_components::host::measure::MountedRef;
+use ui_components::motion::detail::stamp::EventStamp;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
 
 use crate::common::in_card;
 use dioxus::prelude::*;
@@ -164,7 +164,7 @@ pub(super) fn ImportSheet(shell: Signal<Shell>) -> Element {
                             label: chosen.label(),
                             icon: if chosen == Dest::Local { Icon::Inbox } else { Icon::Mail },
                             trailing: Some(Icon::ChevronDown),
-                            shown: Some(if menu_open() { Shown::Visible } else { Shown::Hidden }),
+                            shown: Some(menu_open()),
                             onclick: move |_: Press| menu_open.set(!menu_open()),
                             common: Common {
                                 aria_label: Some(format!("Import into: {}", chosen.label())),

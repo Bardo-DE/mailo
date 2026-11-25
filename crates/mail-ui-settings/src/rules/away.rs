@@ -9,13 +9,13 @@
 
 use chrono::{DateTime, TimeZone, Utc};
 use dioxus::prelude::*;
-use ds::components::fields::field_row::FieldRow;
-use ds::components::fields::text_field_model::{FieldRows, Invalid};
-use ds::motion::detail::stamp::EventStamp;
-use ds::prelude::*;
 use mail_client::Client;
 use mail_domain::{DateRange, Vacation};
 use mail_logic::when::Clock;
+use ui_components::components::fields::field_row::FieldRow;
+use ui_components::components::fields::text_field_model::{FieldRows, Invalid};
+use ui_components::motion::detail::stamp::EventStamp;
+use ui_components::prelude::*;
 
 use super::server::{configured, reach_away};
 use mail_ui_kit::common::Problem;

@@ -4,17 +4,17 @@
 
 use std::sync::{Arc, Mutex};
 
+use account_core::{Credential, ProviderId, SecretText};
+use account_provider::{Issuer, Provider, SignIn, SignInMode, SignInStart, SignInStep};
+use account_sheet::{
+    Entry, FieldAnswer, FieldKind, FieldSpec, FieldValue, Protocol, SignInFault, SignInInput,
+    manual_form,
+};
 use chrono::Utc;
 use mail_client::discover::{Failed, Found, Gap, Source};
 use mail_client::testing::core::account::Setup;
 use mail_domain::presets::{self, Manual};
 use mail_domain::{HttpAuth, Incoming, LeaveOnServer, Outgoing, Tls};
-use porter_core::{Credential, ProviderId, SecretText};
-use porter_provider::{Issuer, Provider, SignIn, SignInMode, SignInStart, SignInStep};
-use porter_sheet::{
-    Entry, FieldAnswer, FieldKind, FieldSpec, FieldValue, Presence, Protocol, SignInFault,
-    SignInInput, manual_form,
-};
 use tokio::sync::Notify;
 
 use super::provider::{AddError, AddFault, Added, MailProvider, Request, Seams, offered};
@@ -205,10 +205,7 @@ async fn a_password_form_asks_for_an_address_and_a_password_and_an_oauth_one_for
             kinds,
             "{id}"
         );
-        assert!(
-            fields.iter().all(|f| f.presence == Presence::Required),
-            "{id}"
-        );
+        assert!(fields.iter().all(|f| f.required), "{id}");
         assert_eq!(
             fields[0].prefill.as_deref(),
             Some("ada@example.test"),
@@ -345,7 +342,7 @@ async fn a_password_account_is_looked_up_once_reviewed_and_added_only_on_confirm
     };
     assert!(
         signed.credentials.is_empty(),
-        "porter's store is handed no secret"
+        "the accounts service's store is handed no secret"
     );
     assert!(!format!("{signed:?}{sign_in:?}").contains(PASSWORD));
 }
@@ -424,11 +421,11 @@ async fn asked_servers(
 #[tokio::test]
 async fn no_servers_found_asks_for_the_typed_server_form_and_adds_imap_and_smtp_there() {
     let (mut sign_in, fields, seen) = asked_servers(&nothing_found()).await;
-    // Porter's form, guessed from the address's domain, with no password asked twice.
+    // The accounts service's form, guessed from the address's domain, with no password asked twice.
     assert_eq!(
         fields,
         manual_form(Protocol::Imap, Some("example.test")),
-        "the form is porter's"
+        "the form is the accounts service's"
     );
     assert!(fields.iter().all(|f| f.kind != FieldKind::Password));
     let review = sign_in

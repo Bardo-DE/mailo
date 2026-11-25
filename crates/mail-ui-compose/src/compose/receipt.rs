@@ -7,8 +7,8 @@
 
 use super::props::ChoiceRow;
 use dioxus::prelude::*;
-use ds::prelude::*;
 use mail_domain::ReceiptRequest;
+use ui_components::prelude::*;
 
 use super::page::{Float, Page};
 use mail_ui_kit::menu::{MenuItem, Right};

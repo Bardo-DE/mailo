@@ -4,10 +4,10 @@ use super::SqliteStore;
 use super::row::{from_time, json, to_json, uuid};
 use crate::StoreError;
 use crate::changes::Topics;
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::{Rule, RuleId, Vacation};
-use porter_core::AccountId;
 use rusqlite::{OptionalExtension, params};
 
 const RULE_COLUMNS: &str =

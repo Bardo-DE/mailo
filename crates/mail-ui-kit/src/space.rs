@@ -1,6 +1,6 @@
 //! Spaces: a tint, and whose mail they show.
 //!
-//! The Spaces are quire's kit (`ds::components::app::spaces`): the list, its ids, switching,
+//! The Spaces are the UI kit's kit (`ui_components::components::app::spaces`): the list, its ids, switching,
 //! the look, the menu and Today are the same in every app. What a Space holds that is mail's is
 //! its [`Mail`] payload: whose mail it shows and what stays pinned. Where
 //! a Space was left is mailo's [`Recall`].
@@ -11,36 +11,36 @@
 //! in Settings › Accounts.
 //!
 //! Stored in `spaces.json` under the config directory, beside appearance and not in the mail
-//! database: a cosmetic choice must not be a write against someone's mail. quire reads the file
+//! database: a cosmetic choice must not be a write against someone's mail. the UI kit reads the file
 //! leniently, field by field; [`Mail`] reads its own fields the same way.
 
 use crate::appearance::{Legacy, WindowDirs};
-use ds::components::app::spaces;
-use ds::prelude::SpaceLook;
-use ds_settings::{Fixup, SpacesStorage};
+use account_core::AccountId;
 use mail_client::profile::ProfileId;
-use porter_core::AccountId;
 use serde::de::Deserializer;
 use serde::{Deserialize, Serialize};
+use ui_components::components::app::spaces;
+use ui_components::prelude::SpaceLook;
+use ui_settings::{Fixup, SpacesStorage};
 
 mod forget;
 mod member;
 mod recall;
 mod upgrade;
 
-pub use ds::components::app::spaces::SpaceId;
 pub use forget::{Forgot, forget_account, forget_unknown};
 pub use mail_logic::scope::Scope;
 pub use member::{Member, with_member};
 pub use recall::Recall;
+pub use ui_components::components::app::spaces::SpaceId;
 
-/// One context: quire's Space over mail's payload.
+/// One context: the UI kit's Space over mail's payload.
 pub type Space = spaces::Space<Mail>;
 
 /// Every Space, which one is on screen, and where each was left.
 pub type Spaces = spaces::Spaces<Mail, Recall>;
 
-/// The window's Spaces as quire's controller drives them: switching, the menu, and writing.
+/// The window's Spaces as the UI kit's controller drives them: switching, the menu, and writing.
 pub type Handle = spaces::SpacesHandle<Mail, Recall>;
 
 /// A shortcut that stays in the sidebar.
@@ -156,7 +156,7 @@ pub fn holding(spaces: &Spaces, account: &AccountId) -> Option<SpaceId> {
         .map(|space| space.id)
 }
 
-/// One Space per account, named "Space 1" onward and tinted from quire's presets in order; no
+/// One Space per account, named "Space 1" onward and tinted from the UI kit's presets in order; no
 /// accounts is one Space of none, so the window has somewhere to put the first one added.
 /// Nothing is pinned.
 pub fn first_run(accounts: &[AccountId]) -> Spaces {
@@ -248,13 +248,13 @@ pub fn load(dirs: &WindowDirs) -> Spaces {
 /// The Spaces stored in `dirs`, if there are any that can be used. Nothing is written.
 pub fn stored(dirs: &WindowDirs) -> Option<Spaces> {
     match read(dirs) {
-        ds_settings::SpacesLoad::Stored(spaces) => Some(spaces),
+        ui_settings::SpacesLoad::Stored(spaces) => Some(spaces),
         _ => None,
     }
 }
 
 /// The Spaces file in `dirs` as it reads, without writing.
-fn read(dirs: &WindowDirs) -> ds_settings::SpacesLoad<Mail, Recall> {
+fn read(dirs: &WindowDirs) -> ui_settings::SpacesLoad<Mail, Recall> {
     let raw_fix = |value: &mut serde_json::Value| {
         upgrade::name_accounts(value, &[]);
     };
@@ -267,7 +267,7 @@ pub const FILE_NAME: &str = "spaces.json";
 /// Why `spaces.json` in `dirs` cannot be used: `None` when it is missing or reads.
 pub fn damage(dirs: &WindowDirs) -> Option<String> {
     match read(dirs) {
-        ds_settings::SpacesLoad::Damaged(damaged) => Some(damaged.reason),
+        ui_settings::SpacesLoad::Damaged(damaged) => Some(damaged.reason),
         _ => None,
     }
 }
@@ -284,7 +284,7 @@ pub fn save(dirs: Option<&WindowDirs>, spaces: &Spaces) -> Result<(), String> {
 
 /// Says where a file that could not be read was moved before a new one took its place (the
 /// moved file's name says which it was).
-pub fn kept(saved: &ds_settings::Saved) {
+pub fn kept(saved: &settings_store_fs::Saved) {
     if let Some(at) = &saved.kept_at {
         log::warn!(
             "mailo: a file that could not be read was kept at {} and a new one written",

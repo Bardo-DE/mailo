@@ -1,11 +1,11 @@
 //! The Export sheet: which messages, how many, in which format, to where, and the run.
 
-use ds::components::controls::button_model::Answers;
-use ds::components::controls::segmented::Tracking;
-use ds::components::fields::field_row::{FieldGroup, FieldRow, RowLayout};
-use ds::components::fields::text_field_model::Invalid;
-use ds::motion::detail::stamp::EventStamp;
-use ds::prelude::*;
+use ui_components::components::controls::button_model::Answers;
+use ui_components::components::controls::segmented::Tracking;
+use ui_components::components::fields::field_row::{FieldGroup, FieldRow, RowLayout};
+use ui_components::components::fields::text_field_model::Invalid;
+use ui_components::motion::detail::stamp::EventStamp;
+use ui_components::prelude::*;
 
 use crate::common::in_card;
 use dioxus::prelude::*;
@@ -179,7 +179,7 @@ pub(super) fn ExportSheet(shell: Signal<Shell>) -> Element {
     }
 }
 
-/// A refusal quire's field draws under itself: the words, and one stamp for each phrasing.
+/// A refusal the UI kit's field draws under itself: the words, and one stamp for each phrasing.
 fn refusal(why: &str) -> Validity {
     Validity::Invalid(Invalid {
         message: why.to_owned().into(),

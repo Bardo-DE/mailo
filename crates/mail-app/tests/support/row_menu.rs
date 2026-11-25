@@ -6,8 +6,8 @@
 
 use super::drive::Drive;
 use super::settle::settle_until;
-use ds::base::press::PointerButton;
-use ds_harness::Harness;
+use ui_components::base::press::PointerButton;
+use ui_harness::Harness;
 
 /// The open menu's children, items and rules alike, by position (1-based).
 fn child(n: usize) -> String {
@@ -59,7 +59,7 @@ pub fn click_menu_item(harness: &mut Harness, name: &str) -> String {
 }
 
 /// Press the open menu's item named `name` once it stands where it is drawn, and wait for the
-/// menu to go: quire blinks the item, then acts. A pick that opens a further menu (Snooze…,
+/// menu to go: the UI kit blinks the item, then acts. A pick that opens a further menu (Snooze…,
 /// Label…, Move to…) leaves that one up.
 pub fn press_menu_item(harness: &mut Harness, name: &str) {
     let item = click_menu_item(harness, name);

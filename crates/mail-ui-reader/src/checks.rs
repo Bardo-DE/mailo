@@ -12,20 +12,20 @@
 //! OpenPGP or S/MIME says is the seal's to find; this reads what the seal kept.
 
 use dioxus::prelude::*;
-use ds::base::geometry::placement::{Align, Side};
-use ds::components::content::label::{LabelRole, LabelStyle};
-use ds::components::controls::button_model::{Bezel, ImagePosition};
-use ds::host::measure::MountedRef;
-use ds::prelude::*;
-use ds::root::common::Common;
-use ds::root::pass_through::ExtraClass;
-use ds::style::tokens::control_size::ControlSize;
 use mail_client::auth::{Standing, standing};
 use mail_domain::{BlobId, MessageId};
 use mail_mime::AuthResults;
 use mail_ui_kit::menu::anchor_at;
 use mail_ui_kit::pgp::{Look, Mark, Said, Tone};
 use mail_ui_model::copy;
+use ui_components::base::geometry::placement::{Align, Side};
+use ui_components::components::content::label::{LabelRole, LabelStyle};
+use ui_components::components::controls::button_model::{Bezel, ImagePosition};
+use ui_components::host::measure::MountedRef;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
+use ui_components::root::pass_through::ExtraClass;
+use ui_components::style::tokens::control_size::ControlSize;
 
 /// What the head says about a message's sender, worked out from what is known so far.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

@@ -220,7 +220,10 @@ impl SqliteStore {
         Self::from_connection(db, blob_root)
     }
 
-    fn from_connection(db: Connection, blob_root: impl AsRef<Path>) -> Result<Self, StoreError> {
+    fn from_connection(
+        mut db: Connection,
+        blob_root: impl AsRef<Path>,
+    ) -> Result<Self, StoreError> {
         // WAL lets a reader run while a writer commits, which is what keeps the UI responsive
         // during a sync — and that is true across *connections*, which is why read-only ones
         // are opened beside this handle. NORMAL trades a fsync per commit for the small risk of
@@ -731,6 +734,7 @@ impl Drop for Pinned<'_> {
 
 use crate::contact::{AddressBook, Contact, Origin};
 use crate::{OutboxEntry, Settle, Store, Swept, sql};
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_domain::Term;
 use mail_domain::{
@@ -738,7 +742,6 @@ use mail_domain::{
     Page, Patch, Property, Query, RemoteIntent, RemoteRef, SendState, SortDir, SyncCursor,
     Template, TemplateId, Thread, ThreadId, ThreadSummary,
 };
-use porter_core::AccountId;
 
 /// The `thread_summary` column a [`Property`] sorts on, and whether it holds a number.
 ///

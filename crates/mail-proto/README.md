@@ -10,7 +10,7 @@ recorded transcript.
 use mail_domain::SaslMech;
 use mail_proto::machine::{IoNeed, IoReady, Machine, Progress};
 use mail_proto::{ImapAuth, ImapCommand, ImapSession};
-use porter_core::{Credential, SecretText};
+use account_core::{Credential, SecretText};
 
 let mut session = ImapSession::new(
     ImapAuth {

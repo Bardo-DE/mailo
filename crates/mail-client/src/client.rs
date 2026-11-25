@@ -25,6 +25,7 @@
 use crate::act::{Act, Ticket};
 use crate::fetch::{Fetched, Fetcher, Seams};
 use crate::live::{Entry, Job, Live, Query};
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_core::fetch::Event;
 use mail_core::mail::{Clock, SystemClock};
@@ -32,7 +33,6 @@ use mail_domain::MailboxRef;
 use mail_runtime::Logged;
 use mail_store::{Checkpoint, Committed, SqliteStore, Topics};
 use parking_lot::{Condvar, Mutex};
-use porter_core::AccountId;
 use std::any::{Any, TypeId};
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};

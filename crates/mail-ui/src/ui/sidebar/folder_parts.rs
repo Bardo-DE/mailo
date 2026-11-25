@@ -4,18 +4,18 @@ use super::folder_act::child_path;
 use super::folder_row::run;
 use super::folder_tree::{Kind, Node};
 use super::folders::{Note, Open, Spot, Wires};
+use account_core::AccountId;
 use dioxus::prelude::*;
-use ds::components::content::label::LabelRole;
-use ds::components::lists::row::row::Outline;
-use ds::focus::request::use_focus_request;
-use ds::prelude::*;
 use mail_domain::{FolderWork, Subscription};
 use mail_ui_kit::menu::MenuItem;
 use mail_ui_model::copy;
-use porter_core::AccountId;
+use ui_components::components::content::label::LabelRole;
+use ui_components::components::lists::row::row::Outline;
+use ui_components::focus::request::use_focus_request;
+use ui_components::prelude::*;
 
 /// The row for a new folder's name, under the folder it goes in (or at the top of the list):
-/// quire's `Row`, its words the name field.
+/// the UI kit's `Row`, its words the name field.
 #[component]
 pub(super) fn Naming(
     wires: Wires,
@@ -81,7 +81,7 @@ pub(super) fn Said(wires: Wires, account: Option<AccountId>, path: Option<String
     }
 }
 
-/// A folder's name, written where the row says it: quire's `TextField` without its bezel, with
+/// A folder's name, written where the row says it: the UI kit's `TextField` without its bezel, with
 /// the keyboard as it mounts and the old name selected. Enter makes it so and Esc leaves it;
 /// the row takes the field away to end it.
 #[component]
@@ -99,7 +99,7 @@ pub(super) fn NameField(
             label: copy::fields::FOLDER_NAME.to_owned(),
             value,
             placeholder,
-            bezel: FieldBezel::Plain,
+            bezeled: false,
             focus,
             oninput: move |text: String| on_input.call(text),
             onkey: move |event: KeyboardEvent| {

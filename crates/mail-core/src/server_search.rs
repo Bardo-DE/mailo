@@ -17,10 +17,10 @@
 use crate::config::read_json;
 
 use crate::error::CoreError;
+use account_core::AccountId;
 use mail_domain::LabelId;
 pub use mail_logic::server_search::{Automatic, filter_of, needs_server};
 use mail_runtime::Searched;
-use porter_core::AccountId;
 use std::path::Path;
 
 const FILE_NAME: &str = "server-search.json";

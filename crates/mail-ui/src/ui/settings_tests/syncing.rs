@@ -2,6 +2,7 @@
 //! temporary config directory only, and Remove from Server is a POP3 account's alone.
 
 use crate::ui::fixtures::{Work, work};
+use account_core::AccountId;
 use mail_client::testing::core::offline::{self, Every, Remove, Window};
 use mail_domain::*;
 use mail_ui_kit::data::account_rows;
@@ -9,7 +10,6 @@ use mail_ui_model::copy;
 use mail_ui_settings::settings::syncing::{
     asked, asks_first, every_label, remove_label, window_label,
 };
-use porter_core::AccountId;
 
 const ADDRESS: &str = "poh@acme.example";
 

@@ -10,12 +10,12 @@
 //! would sign; the capabilities are the ones a pass records for a server that offers IDLE, so the
 //! watch holds a connection open and hears new mail pushed rather than polling every five minutes.
 
+use account_core::SecretText;
+use account_core::{AccountId, Credential, SecretKey, SecretPurpose};
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_secrets::platform_secrets;
 use mail_store::SqliteStore;
-use porter_core::SecretText;
-use porter_core::{AccountId, Credential, SecretKey, SecretPurpose};
 
 fn acct_account() -> AccountId {
     account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000c1"))

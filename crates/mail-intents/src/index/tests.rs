@@ -27,7 +27,7 @@ enum Heard {
 }
 
 #[derive(Debug, zbus::DBusError)]
-#[zbus(prefix = "org.quire.Intents1.Error")]
+#[zbus(prefix = "org.bardo.Intents1.Error")]
 enum Refusal {
     #[zbus(error)]
     ZBus(zbus::Error),
@@ -71,7 +71,7 @@ impl Index {
     }
 }
 
-#[zbus::interface(name = "org.quire.Intents1.Index")]
+#[zbus::interface(name = "org.bardo.Intents1.Index")]
 impl Index {
     fn reset(&self, epoch: u64) {
         let mut router = self.router();

@@ -16,11 +16,11 @@ use mail_domain::AuthPlan;
 use mail_domain::presets::{self, Preset};
 use mail_secrets::authorize::{SignInFault, identity_scopes, sign_in_told, whoami};
 
+use account_provider::Issuer;
 /// Where the issuer is asked whose account signed in; the real endpoints by default.
 pub use mail_secrets::authorize::Profiles;
 use mail_secrets::{AccountSecrets, ClientRegistry};
 use mail_store::SqliteStore;
-use porter_provider::Issuer;
 
 pub use mail_logic::account::{Mode, SignInError, WAIT, name_of, signs_in_directly};
 
@@ -106,7 +106,7 @@ pub async fn sign_in_with(
             let _ = unopened.send(why.to_string());
         }
     };
-    let at = porter_ids::UnixSeconds(now.timestamp());
+    let at = base_time::UnixSeconds(now.timestamp());
     let signing = sign_in_told(&client, &scopes, &on_url, at, wait);
     let credential = tokio::select! {
         biased;

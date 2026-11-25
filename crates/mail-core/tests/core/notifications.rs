@@ -6,6 +6,9 @@
 //! quiet, and a watch's passes fetching new mail from an IMAP server and announcing it.
 
 use crate::support::account;
+use account_core::Credential;
+use account_core::SecretText;
+use account_secrets::MemorySecrets;
 use chrono::{DateTime, TimeZone, Utc};
 use mail_core::notify::{self, Notification, Notifier, Opens};
 use mail_core::sync;
@@ -14,9 +17,6 @@ use mail_engine::AccountEngine;
 use mail_proto::backend::{Authenticate, ImapBackend};
 use mail_proto::{ImapAuth, ImapCommand, ImapSession};
 use mail_store::{SqliteStore, Store};
-use porter_core::Credential;
-use porter_core::SecretText;
-use porter_secrets::MemorySecrets;
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;

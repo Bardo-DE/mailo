@@ -1,14 +1,15 @@
 //! The adapter's tables: every input it reads, and positions both ways.
 
-use chordkit::{Desktop, Platform};
+use dioxus::html::input_data::keyboard_types::NamedKey;
 use dioxus::prelude::{Key, Modifiers};
-use ds::edit::clicks::Clicks;
-use ds::edit::input::{Composition, EditInput, KeyInput};
-use ds::edit::pointer::{EditPointer, Extend};
-use ds::host::captured::PointerPhase;
-use ds::host::pasted::Pasted;
-use ds::host::position::TextPosition;
-use ds::prelude::Point;
+use keymap::{Desktop, Platform};
+use ui_components::edit::clicks::Clicks;
+use ui_components::edit::input::{Composition, EditInput, KeyInput};
+use ui_components::edit::pointer::{EditPointer, Extend};
+use ui_components::host::captured::PointerPhase;
+use ui_components::host::pasted::Pasted;
+use ui_components::host::position::TextPosition;
+use ui_components::prelude::Point;
 
 use super::{
     Asked, Reach, Step, asked, para_at, pointer_selection, pos_of, selected_text, step,
@@ -41,7 +42,7 @@ fn every_input_reads_as_the_event_the_glue_would_have_sent() {
     let none = Modifiers::empty();
     // The primary key of the platform the cases are read on: Command, which our desktop delivers
     // as Super. The word moves are Alt on any platform and the primary key on this one.
-    let primary = Modifiers::SUPER;
+    let primary = Modifiers::META;
     let shift = Modifiers::SHIFT;
     let mut html = InputEvent::new(
         "insertFromPaste",
@@ -55,61 +56,64 @@ fn every_input_reads_as_the_event_the_glue_would_have_sent() {
             EditInput::Text("a".to_owned()),
             event("insertText", Some("a"), false),
         ),
-        (key(Key::Enter, none), event("insertParagraph", None, false)),
         (
-            key(Key::Enter, shift),
+            key(Key::Named(NamedKey::Enter), none),
+            event("insertParagraph", None, false),
+        ),
+        (
+            key(Key::Named(NamedKey::Enter), shift),
             event("insertLineBreak", None, false),
         ),
-        (key(Key::Enter, primary), Asked::Nothing),
+        (key(Key::Named(NamedKey::Enter), primary), Asked::Nothing),
         (
-            key(Key::Backspace, none),
+            key(Key::Named(NamedKey::Backspace), none),
             event("deleteContentBackward", None, false),
         ),
         (
-            key(Key::Backspace, primary),
+            key(Key::Named(NamedKey::Backspace), primary),
             event("deleteWordBackward", None, false),
         ),
         (
-            key(Key::Backspace, Modifiers::ALT),
+            key(Key::Named(NamedKey::Backspace), Modifiers::ALT),
             event("deleteWordBackward", None, false),
         ),
         (
-            key(Key::Delete, none),
+            key(Key::Named(NamedKey::Delete), none),
             event("deleteContentForward", None, false),
         ),
         (
-            key(Key::ArrowLeft, none),
+            key(Key::Named(NamedKey::ArrowLeft), none),
             Asked::Move(Step::Left, Reach::Collapse),
         ),
         (
-            key(Key::ArrowRight, shift),
+            key(Key::Named(NamedKey::ArrowRight), shift),
             Asked::Move(Step::Right, Reach::Extend),
         ),
         (
-            key(Key::ArrowLeft, primary),
+            key(Key::Named(NamedKey::ArrowLeft), primary),
             Asked::Move(Step::WordLeft, Reach::Collapse),
         ),
         (
-            key(Key::ArrowUp, none),
+            key(Key::Named(NamedKey::ArrowUp), none),
             Asked::Move(Step::Up, Reach::Collapse),
         ),
         (
-            key(Key::ArrowDown, shift),
+            key(Key::Named(NamedKey::ArrowDown), shift),
             Asked::Move(Step::Down, Reach::Extend),
         ),
         (
-            key(Key::Home, none),
+            key(Key::Named(NamedKey::Home), none),
             Asked::Move(Step::LineStart, Reach::Collapse),
         ),
         (
-            key(Key::End, shift),
+            key(Key::Named(NamedKey::End), shift),
             Asked::Move(Step::LineEnd, Reach::Extend),
         ),
         (
-            key(Key::Home, primary),
+            key(Key::Named(NamedKey::Home), primary),
             Asked::Move(Step::DocStart, Reach::Collapse),
         ),
-        (key(Key::Tab, none), Asked::Nothing),
+        (key(Key::Named(NamedKey::Tab), none), Asked::Nothing),
         (
             EditInput::Composition(Composition::Start),
             event("compositionstart", None, true),

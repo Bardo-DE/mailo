@@ -11,7 +11,7 @@ emits, and where each part is tested. Nothing here needs the shell to know anyth
 a window. `dist/install.sh` installs it into `/etc/systemd/user` and enables it for every user's
 graphical session (`systemctl --global enable`); `dist/uninstall.sh` reverses it.
 
-`mailo watch` takes a per-user lock (`mail_agent::ipc::watching`, a latchkey file lock under the
+`mailo watch` takes a per-user lock (`mail_agent::ipc::watching`, a service-locator file lock under the
 name `mailo-watch`), and a second one exits 0 saying so: a person typing it in a terminal while the
 unit runs must not make every message announce twice, and a unit that starts while one runs by
 hand must not restart in a loop.
@@ -20,8 +20,8 @@ hand must not restart in a loop.
 
 | To | How | Where |
 | --- | --- | --- |
-| The notification server | `org.freedesktop.Notifications.Notify`: app name `mailo`, icon `mailo`, summary the sender, body the subject, action `default`, hints `category=email.arrived`, `desktop-entry=org.quire.Mail`, `x-mailo-thread`, `x-mailo-account` | `mail-agent/src/notify/desktop.rs` |
-| The dock | `com.canonical.Unity.LauncherEntry.Update("application://org.quire.Mail.desktop", {count, count-visible})`, every account's unread inbox conversations, polled every 2 s and said again every minute | `mail-cli/src/session.rs`, `mail-os/src/launcher/` |
+| The notification server | `org.freedesktop.Notifications.Notify`: app name `mailo`, icon `mailo`, summary the sender, body the subject, action `default`, hints `category=email.arrived`, `desktop-entry=org.bardo.Mail`, `x-mailo-thread`, `x-mailo-account` | `mail-agent/src/notify/desktop.rs` |
+| The dock | `com.canonical.Unity.LauncherEntry.Update("application://org.bardo.Mail.desktop", {count, count-visible})`, every account's unread inbox conversations, polled every 2 s and said again every minute | `mail-cli/src/session.rs`, `mail-os/src/launcher/` |
 
 With a watch running, the window leaves the launcher count to it (`mail_agent::ipc::watching::running`):
 a dock forgets a count when its sender leaves the bus, so a count sent by a window would vanish when
@@ -41,30 +41,30 @@ in the watch (`notify/click.rs`) hears both for the notifications it showed and 
 `io.github.PoHsuanLai.mailo` on the session bus and answers `org.freedesktop.Application`, and
 `Open(["mailo:thread/<id>"], {"activation-token": token})` opens the conversation in that window, where
 the person is already reading, and raises the window: the request keeps the token
-(`handoff::ActivationToken`) and the window hands it to quire's
+(`handoff::ActivationToken`) and the window hands it to the UI kit's
 `use_window_handle().focus_with_token(token)`, which on Wayland is xdg-activation's `activate` for the
 window's surface (the only way a compositor lets a window that exists take the keyboard; on X11, with
 no token, or without xdg-activation it is a plain focus). A token is good once, so of several URIs in
 one `Open` only the first request carries it. Only when no window answers does `mailo open` open one.
-The name is the Flatpak's app id; the desktop entry's id (`org.quire.Mail`, the window's `app_id`)
+The name is the Flatpak's app id; the desktop entry's id (`org.bardo.Mail`, the window's `app_id`)
 is the intents app's, which `mailo intents` owns. There is no D-Bus activation file:
 nothing yet needs a closed mailo to be started by a method call, because the watch starts it.
 
 ## What it answers
 
 `mailo intents` is mailo as a provider for the desktop's intent router (docket's `intentd`), the
-way a companion, the launcher or `quire-do mail` ask it to do something without its window. It owns
-`org.quire.Mail` on the session bus and serves `org.quire.IntentProvider1` at
-`/org/quire/IntentProvider1` (`crates/mail-intents/src`). The router starts it by D-Bus
-activation (`dbus-1/services/org.quire.Mail.service`, installed by `dist/install.sh` and by the
+way a companion, the launcher or `bardo-do mail` ask it to do something without its window. It owns
+`org.bardo.Mail` on the session bus and serves `org.bardo.IntentProvider1` at
+`/org/bardo/IntentProvider1` (`crates/mail-intents/src`). The router starts it by D-Bus
+activation (`dbus-1/services/org.bardo.Mail.service`, installed by `dist/install.sh` and by the
 packages) and it stays until the bus goes away; a second one finds the name taken and exits 0.
 Where systemd runs the bus, the service file's `SystemdService=` starts it as the user unit
-`org.quire.Mail.service` (`dist/systemd`, `packaging/systemd`; installed, never enabled), so the
+`org.bardo.Mail.service` (`dist/systemd`, `packaging/systemd`; installed, never enabled), so the
 router, which knows a caller by its unit or app scope and never by a bus name, knows it by that
-unit. The window is known by the scope a launcher starts it in, `app-<launcher>-org.quire.Mail-<n>.scope`,
-because the desktop entry is `org.quire.Mail.desktop` and the window's `app_id` is the same.
+unit. The window is known by the scope a launcher starts it in, `app-<launcher>-org.bardo.Mail-<n>.scope`,
+because the desktop entry is `org.bardo.Mail.desktop` and the window's `app_id` is the same.
 
-The manifest, `dist/intents/org.quire.Mail.toml`, installed under `$XDG_DATA_DIRS/quire/intents/`,
+The manifest, `dist/intents/org.bardo.Mail.toml`, installed under `$XDG_DATA_DIRS/bardo/intents/`,
 declares three kinds, `mail.thread`, `mail.draft` and `mail.contact`, and these actions:
 
 | Action | Effect | Takes | Undo |
@@ -100,7 +100,7 @@ Decisions:
   `Summon` declines; a window that answers its own `Context` is a later step (the name is owned by
   one process).
 - **Only the router calls.** Every member but `Summon` is refused for a caller that does not own
-  `org.quire.Intents1`, so a process that knows mailo's bus name gets no way round the gate.
+  `org.bardo.Intents1`, so a process that knows mailo's bus name gets no way round the gate.
 - **The window hears what the provider writes** through its look at the store's data version (above).
 
 ### What the launcher finds without asking
@@ -115,38 +115,38 @@ launcher starts nothing. The window keeps mail's part of it (`intents/index.rs`,
   card's other addresses and organisation). Keyed as the intents key them; found in every Space.
   Mail's own search box stays the way to search what the mail says.
 - **When.** `Reset` with a fresh epoch and everything, in batches of 500, once the window's store is
-  open and whenever `org.quire.Intents1` comes onto the bus; then, when the store is written to
+  open and whenever `org.bardo.Intents1` comes onto the bus; then, when the store is written to
   (`ui::on_write`), what moved since the last push, at most once every two seconds. A push the
   router refuses as `Malformed` (it restarted, or forgot mail) is a `Reset` and everything again.
 - **Without a router** nothing is read or pushed, and a debug line says so; the window shows nothing.
 - **Who is pushing.** The router knows the window by its scope, which carries the desktop entry's id
-  (above), so the push is mail's own only because the entry is `org.quire.Mail.desktop`.
+  (above), so the push is mail's own only because the entry is `org.bardo.Mail.desktop`.
 
 ## What it reads
 
-The look is the desktop's: `$XDG_CONFIG_HOME/quire/appearance.toml` and `style.css`, read and
-watched through `ds_settings::use_environment` with `AppName::QUIRE`, the store sill and detent
+The look is the desktop's: `$XDG_CONFIG_HOME/bardo/appearance.toml` and `style.css`, read and
+watched through `ui_settings::use_environment` with `AppName::BARDO`, the store the shell and Settings
 use. A theme, accent or motion change restyles a running window. mailo writes none of it. Files
 mailo kept for itself are brought over once, when the desktop has none (`ui::appearance::adopt`):
 `mailo/appearance.toml` and `mailo/style.css` are copied, else the theme in `appearance.json`
 seeds the desktop's file; nothing in mailo's directory is written or deleted.
 
-## Building against quire master
+## Building against a bardo checkout
 
-`crates/mail-app/Cargo.toml` names quire by commit (a tag again once quire's next release is cut). To build against a checkout, put this in an
-uncommitted `.cargo/config.toml` (the file is in `.git/info/exclude` in the integration worktree):
+`Cargo.toml` names bardo by tag. To build against a checkout, put this in an
+uncommitted `.cargo/config.toml`:
 
 ```toml
-[patch."https://github.com/Bardo-DE/quire"]
-ds = { path = "../quire/crates/ds" }
-ds-settings = { path = "../quire/crates/ds-settings" }
-ds-blitz = { path = "../quire/crates/ds-blitz" }
-ds-lint = { path = "../quire/crates/ds-lint" }
-ds-harness = { path = "../quire/crates/ds-harness" }
+[patch."https://github.com/Bardo-DE/bardo"]
+ui-components = { path = "../bardo/crates/ui/ui-components" }
+ui-settings = { path = "../bardo/crates/ui/ui-settings" }
+ui-blitz = { path = "../bardo/crates/ui/ui-blitz" }
+ui-lint = { path = "../bardo/crates/ui/ui-lint" }
+ui-harness = { path = "../bardo/crates/ui/ui-harness" }
 ```
 
-Against quire master the one source change was `Toolbar::onpick`, which now hands the pick and
-its anchor over (`Picked<T>`), and pdfrum moved to the rev quire's pinned block names.
+Against the UI kit master the one source change was `Toolbar::onpick`, which now hands the pick and
+its anchor over (`Picked<T>`), and pdfrum moved to the rev the UI kit's pinned block names.
 
 ## The scenarios
 

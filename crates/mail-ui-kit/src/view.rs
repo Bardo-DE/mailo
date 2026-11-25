@@ -4,8 +4,7 @@
 //! open and what the reader should do with a body are all decisions that can be wrong, and none
 //! of them needs a window to be wrong in. The rendering layer reads this and draws it.
 
-use ds::prelude::*;
-use ds::style::appearance::peek::PeekMode;
+use account_core::AccountId;
 use mail_client::compose::addresses::{join_addresses, parse_addresses};
 use mail_client::conversation::{mute_for_all, offers};
 use mail_domain::*;
@@ -13,9 +12,10 @@ use mail_logic::mailbox_filter::for_role;
 use mail_reader::{RemoteImages, SanitizePolicy};
 use mail_ui_model::copy;
 use mail_ui_model::selection::{Click, Picked, Toward};
-use porter_core::AccountId;
 use serde::de::Deserializer;
 use serde::{Deserialize, Serialize};
+use ui_components::prelude::*;
+use ui_components::style::appearance::peek::PeekMode;
 
 pub use mail_client::conversation::{
     Place, Source, default_places, find_place, folder_filter, folder_of, is_label_place, is_vips,
@@ -59,8 +59,8 @@ pub fn mute_label(summaries: &[ThreadSummary]) -> &'static str {
     }
 }
 
-/// Which palette a Space resolves to: quire's, with its three states.
-pub use ds::prelude::Theme;
+/// Which palette a Space resolves to: the UI kit's, with its three states.
+pub use ui_components::prelude::Theme;
 
 /// Whether a provider chip draws the cached icon or the letter.
 ///
@@ -162,9 +162,9 @@ impl Marks {
 
 /// The window's own preferences: what is mailo's rather than the design system's.
 ///
-/// Theme, accent and motion are quire's [`ds::Appearance`], in `appearance.toml`
+/// Theme, accent and motion are the UI kit's [`ui_components::Appearance`], in `appearance.toml`
 /// (`crate::appearance`); a Space's theme and motion are the Space's. What is left here is
-/// mail policy with no place in any quire type: whether a provider chip shows its icon.
+/// mail policy with no place in any the UI kit type: whether a provider chip shows its icon.
 ///
 /// A missing field is the first-run value, and an unknown word is that field's default, not a
 /// failure of the whole value. An unknown field is ignored.
@@ -187,7 +187,7 @@ where
 
 /// Where the open reader sits. Per session, and not persisted.
 ///
-/// Side is the grid's third column, and mailo's own: quire's [`PeekMode`] is only the two
+/// Side is the grid's third column, and mailo's own: the UI kit's [`PeekMode`] is only the two
 /// that float. Floating is a stylesheet change on `div.app` — the reader component stays where
 /// it is in the tree, because moving it would reload the sandboxed frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -456,7 +456,7 @@ pub enum AccountsPage {
     OtherKeys,
 }
 
-/// Settings' Accounts pane: the pages shown (quire's `PanePath`, the list at its root), and how
+/// Settings' Accounts pane: the pages shown (the UI kit's `PanePath`, the list at its root), and how
 /// far a removal on an account's page has got. It keeps nothing of the account itself, which the
 /// page reads from the client.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1680,7 +1680,7 @@ pub enum Shortcut {
 }
 
 /// The shortcut a key press means with the keys the window ships with, or `None` for a key that
-/// is not one: the table alone, as the settings read it. The window asks chordkit instead
+/// is not one: the table alone, as the settings read it. The window asks keymap instead
 /// (`ui::actions::heard`), with the user's own keys over these.
 ///
 /// Keys are named as the DOM names them, so the caller does not have to invent a second
@@ -2727,7 +2727,7 @@ mod appearance {
     #[test]
     fn system_follows_the_desktop_and_light_or_dark_do_not() {
         // mailo used to leave `data-theme` off for System so a media query could decide.
-        // quire resolves the scheme in Rust and always writes one, so the guarantee is now
+        // the UI kit resolves the scheme in Rust and always writes one, so the guarantee is now
         // about the resolution: System is the desktop's, Light and Dark are themselves.
         const CASES: &[(Theme, Scheme, Scheme)] = &[
             (Theme::System, Scheme::Dark, Scheme::Dark),
@@ -2736,8 +2736,8 @@ mod appearance {
             (Theme::Dark, Scheme::Light, Scheme::Dark),
         ];
         for &(theme, desktop, expect) in CASES {
-            let system = SystemPrefs::default().with_scheme(desktop);
-            let resolved = resolve(ds::prelude::Appearance::default(), theme, system);
+            let system = SystemSettings::default().with_scheme(desktop);
+            let resolved = resolve(ui_components::prelude::Appearance::default(), theme, system);
             assert_eq!(
                 resolved.scheme, expect,
                 "{theme:?} on a {desktop:?} desktop"

@@ -8,15 +8,15 @@
 //! was attached, and the smaller copies are made as Send freezes the message.
 
 use dioxus::prelude::*;
-use ds::components::content::label::{LabelRole, LabelStyle};
-use ds::components::controls::button_model::Bezel;
-use ds::components::overlays::inline_banner::InlineBanner;
-use ds::host::measure::MountedRef;
-use ds::prelude::*;
-use ds::root::common::Common;
 use mail_client::compose::{Fit, SendLimit, Weight, fit};
 use mail_domain::human_size;
 use mail_logic::picture::PictureSize;
+use ui_components::components::content::label::{LabelRole, LabelStyle};
+use ui_components::components::controls::button_model::Bezel;
+use ui_components::components::overlays::inline_banner::InlineBanner;
+use ui_components::host::measure::MountedRef;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
 
 use super::page::{Float, Guard, Page};
 use mail_ui_kit::menu::{Floating, MenuItem, Right};
@@ -141,7 +141,7 @@ pub(super) fn Sizing(page: Signal<Page>) -> Element {
                 bezel: Bezel::Inline,
                 label: label.clone(),
                 trailing: Some(Icon::ChevronDown),
-                shown: Some(if open { Shown::Visible } else { Shown::Hidden }),
+                shown: Some(open),
                 onclick: on_primary(move || {
                     let next = if open { Float::Closed } else { Float::Pictures };
                     page.write().float = next;

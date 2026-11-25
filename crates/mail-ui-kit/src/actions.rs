@@ -1,6 +1,6 @@
 //! What a key press means in a mailo window, and the shortcuts mailo shows for it.
 //!
-//! mailo never reads which modifier is held. quire's [`Keys`] turns a press into chordkit's
+//! mailo never reads which modifier is held. the UI kit's [`Keys`] turns a press into keymap's
 //! `Action` in a `Context` (the window's keymap follows the system's own shortcut settings),
 //! and this file is the three things mailo adds to that:
 //!
@@ -11,29 +11,28 @@
 //!   Standard actions are never declared: ⌘N is `StandardAction::New`, ⌘F `Find`, ⌘P `Print`,
 //!   ⌘Z `Undo`, ⌘, `Settings`, ⌃⌘S `ToggleSidebar`, ⌘A `SelectAll`, ⌘⌫ `MoveToTrash` (Delete
 //!   where the platform says so), ⌘B, ⌘I, ⌘U the editor's.
-//!   ⌘1 to ⌘9 are quire's: the Spaces kit reads `SwitchChord::Primary` itself.
+//!   ⌘1 to ⌘9 are the UI kit's: the Spaces kit reads `SwitchChord::Primary` itself.
 //! - [`heard`], which names what a press asks of mailo. The keys the person chose in
-//!   `keyboard.json` are chordkit `Overrides` ([`overrides_of`]) that the launch lays over the
+//!   `keyboard.json` are keymap `Overrides` ([`overrides_of`]) that the launch lays over the
 //!   keymap, so they are the keymap's own chords and nothing here looks at that file.
 //! - the tips: [`tip`], [`tip_own`] and `Shortcut::standard`, which a control draws after its
-//!   name through chordkit's display, so a rebinding shows in the tip.
+//!   name through keymap's display, so a rebinding shows in the tip.
 //!
-//! A bare key is only an action outside a text field: chordkit's `Context::TextEntry` keeps
+//! A bare key is only an action outside a text field: keymap's `Context::TextEntry` keeps
 //! typing keys for the field, which is what the old `typing` test was for.
 
 use crate::keymap::{DEFAULTS, Keymap};
 use crate::view::Shortcut;
-use chordkit::{
-    Action, AppAction, AppId, Chord, Context, DefaultChord, Key as ChordKey, Modifier,
-    Modifiers as Mods, NamedKey, OverrideEntry, Overrides, Platform, Registration, StandardAction,
+use dioxus::prelude::{Key, KeyboardEvent, ModifiersInteraction, try_consume_context, use_hook};
+use keymap::keyboard_types::{Modifiers, NamedKey};
+use keymap::{
+    Action, AppAction, AppId, Chord, Context, DefaultChord, Key as ChordKey, OverrideEntry,
+    Overrides, Platform, Registration, StandardAction,
 };
-use dioxus::prelude::{
-    Key, KeyboardEvent, Modifiers, ModifiersInteraction, try_consume_context, use_hook,
-};
-use ds::base::command::{chord_of, resolve, shortcut_text_for};
-use ds::prelude::{Keys, Shortcut as Tip, ShortcutKey, use_keys_provider};
+use ui_components::base::command::{chord_of, resolve, shortcut_text_for};
+use ui_components::prelude::{Keys, Shortcut as Tip, ShortcutKey, use_keys_provider};
 
-/// mailo's name to chordkit: the first part of every action id.
+/// mailo's name to keymap: the first part of every action id.
 const APP: &str = "mail";
 
 /// The id of each single-key action. Esc ([`Shortcut::Back`]) has none: it is not in the table
@@ -170,12 +169,12 @@ fn own_of(action: &AppAction) -> Option<Own> {
         .map(|(own, _, _)| *own)
 }
 
-/// The chordkit action of a single-key action.
+/// The keymap action of a single-key action.
 fn app_action(shortcut: Shortcut) -> Option<AppAction> {
     id_of(shortcut).and_then(|id| AppAction::new(id).ok())
 }
 
-/// The chordkit action of an [`Own`] action.
+/// The keymap action of an [`Own`] action.
 fn own_action(own: Own) -> Option<AppAction> {
     OWN.iter()
         .find(|(one, _, _)| *one == own)
@@ -194,12 +193,12 @@ fn rows(action: &str, chords: &[&str]) -> Vec<(AppAction, DefaultChord)> {
         .collect()
 }
 
-/// A key as the keymap writes it (`m`, `J` for Shift+J, ` `, `ArrowDown`, `F5`) as the chordkit
-/// key and whether Shift is part of it. `None` for a key with no chordkit name.
+/// A key as the keymap writes it (`m`, `J` for Shift+J, ` `, `ArrowDown`, `F5`) as the keymap
+/// key and whether Shift is part of it. `None` for a key with no keymap name.
 fn key_of(key: &str) -> Option<(ChordKey, bool)> {
     let mut chars = key.chars();
     match (chars.next(), chars.next()) {
-        (Some(' '), None) => Some((ChordKey::Named(NamedKey::Space), false)),
+        (Some(' '), None) => Some((ChordKey::SPACE, false)),
         (Some(c), None) => Some((ChordKey::character(c), c.is_uppercase())),
         _ => {
             let named = match key {
@@ -213,10 +212,10 @@ fn key_of(key: &str) -> Option<(ChordKey, bool)> {
                 "End" => NamedKey::End,
                 "PageUp" => NamedKey::PageUp,
                 "PageDown" => NamedKey::PageDown,
-                "ArrowUp" => NamedKey::Up,
-                "ArrowDown" => NamedKey::Down,
-                "ArrowLeft" => NamedKey::Left,
-                "ArrowRight" => NamedKey::Right,
+                "ArrowUp" => NamedKey::ArrowUp,
+                "ArrowDown" => NamedKey::ArrowDown,
+                "ArrowLeft" => NamedKey::ArrowLeft,
+                "ArrowRight" => NamedKey::ArrowRight,
                 _ => {
                     let number = key.strip_prefix('F')?.parse().ok()?;
                     return Some((ChordKey::function(number)?, false));
@@ -231,9 +230,9 @@ fn key_of(key: &str) -> Option<(ChordKey, bool)> {
 pub fn chord_of_key(key: &str) -> Option<Chord> {
     let (base, shifted) = key_of(key)?;
     let held = if shifted {
-        Mods::NONE.with(Modifier::Shift)
+        Modifiers::SHIFT
     } else {
-        Mods::NONE
+        Modifiers::empty()
     };
     Some(Chord::new(held, base))
 }
@@ -244,7 +243,7 @@ pub fn chord_of_key(key: &str) -> Option<Chord> {
 /// name there).
 pub fn key_of_chord(chord: &Chord) -> Option<String> {
     let held = chord.modifiers();
-    let shifted = held == Mods::NONE.with(Modifier::Shift);
+    let shifted = held == Modifiers::SHIFT;
     if !held.is_empty() && !shifted {
         return None;
     }
@@ -253,8 +252,6 @@ pub fn key_of_chord(chord: &Chord) -> Option<String> {
         ChordKey::Char(c) if shifted && c.is_alphanumeric() => None,
         ChordKey::Char(c) => Some(c.to_string()),
         ChordKey::Named(_) if shifted => None,
-        ChordKey::Named(NamedKey::Space) => Some(" ".to_owned()),
-        ChordKey::Named(NamedKey::F(n)) => Some(format!("F{n}")),
         ChordKey::Named(named) => {
             let name = match named {
                 NamedKey::Escape => "Escape",
@@ -267,16 +264,19 @@ pub fn key_of_chord(chord: &Chord) -> Option<String> {
                 NamedKey::End => "End",
                 NamedKey::PageUp => "PageUp",
                 NamedKey::PageDown => "PageDown",
-                NamedKey::Up => "ArrowUp",
-                NamedKey::Down => "ArrowDown",
-                NamedKey::Left => "ArrowLeft",
-                NamedKey::Right => "ArrowRight",
-                _ => return None,
+                NamedKey::ArrowUp => "ArrowUp",
+                NamedKey::ArrowDown => "ArrowDown",
+                NamedKey::ArrowLeft => "ArrowLeft",
+                NamedKey::ArrowRight => "ArrowRight",
+                // A modifier tapped alone is no key of the keymap's: it is none of the F keys.
+                _ => {
+                    return (1..=24)
+                        .find(|number| ChordKey::function(*number) == Some(chord.key()))
+                        .map(|number| format!("F{number}"));
+                }
             };
             Some(name.to_owned())
         }
-        // A modifier tapped alone is no key of the keymap's.
-        _ => None,
     }
 }
 
@@ -290,7 +290,7 @@ fn chords_of_key(key: &str) -> Vec<DefaultChord> {
     let mut declared = vec![DefaultChord::from(chord)];
     let symbol = matches!(chord.key(), ChordKey::Char(c) if !c.is_alphanumeric());
     if symbol && chord.modifiers().is_empty() {
-        let with_shift = Chord::new(Mods::NONE.with(Modifier::Shift), chord.key());
+        let with_shift = Chord::new(Modifiers::SHIFT, chord.key());
         declared.push(DefaultChord::from(with_shift));
     }
     declared
@@ -367,16 +367,16 @@ fn settle<E: std::fmt::Display>(
 /// Registers what mailo declares on a keymap that is not a window's (the tests'), as a window
 /// does; what was refused is returned.
 #[cfg(test)]
-pub(crate) fn register_on(map: &mut chordkit::Keymap, app: &AppId) -> Vec<String> {
+pub(crate) fn register_on(map: &mut keymap::Keymap, app: &AppId) -> Vec<String> {
     settle(app, |registration| map.register_with(registration))
 }
 
-/// mailo's name as chordkit takes it.
+/// mailo's name as keymap takes it.
 pub fn app_id() -> Option<AppId> {
     AppId::new(APP).ok()
 }
 
-/// The keys the person chose, as the changes to the keymap chordkit lays over a platform's:
+/// The keys the person chose, as the changes to the keymap keymap lays over a platform's:
 /// each changed action answers to its one key, and its defaults are gone. Nothing for an action
 /// left as it ships.
 pub(crate) fn overrides_of(user: &Keymap) -> Overrides {
@@ -402,7 +402,7 @@ pub(crate) fn overrides_of(user: &Keymap) -> Overrides {
 
 /// The window's keymap, made here because mailo's root sits above its `Ds`: the keymap is the
 /// root context's `KeySource` (the system's own shortcut settings with the person's keys laid
-/// over them; the platform's conventions without any), and quire's `Ds` adopts the one already
+/// over them; the platform's conventions without any), and the UI kit's `Ds` adopts the one already
 /// provided. Call it first in the root of every window that reads keys, before anything
 /// (`use_spaces`) that would take a default one.
 pub fn use_window_keys() -> Keys {
@@ -444,7 +444,7 @@ pub fn heard_key(keys: Keys, key: &Key, modifiers: Modifiers, typing: bool) -> O
 /// a chord (Ctrl, Alt or the command key held) never is.
 fn is_plain(platform: Platform, key: &Key, modifiers: Modifiers) -> bool {
     chord_of(platform, key, modifiers)
-        .is_some_and(|chord| chord.modifiers().without(Modifier::Shift).is_empty())
+        .is_some_and(|chord| chord.modifiers().difference(Modifiers::SHIFT).is_empty())
 }
 
 /// Whether the press is a chord of the platform (something besides Shift held), for the
@@ -458,12 +458,12 @@ pub fn is_chord(keys: Keys, key: &Key, modifiers: Modifiers) -> bool {
 /// Esc is always [`Shortcut::Back`], even while typing: closing what you are typing in is the one
 /// thing a field cannot own.
 pub(crate) fn heard_in(
-    chords: &chordkit::Keymap,
+    chords: &keymap::Keymap,
     key: &Key,
     modifiers: Modifiers,
     typing: bool,
 ) -> Option<Heard> {
-    if *key == Key::Escape {
+    if *key == Key::Named(NamedKey::Escape) {
         return Some(Heard::Mail(Shortcut::Back));
     }
     let context = if typing {
@@ -478,11 +478,10 @@ pub(crate) fn heard_in(
             Some(shortcut) => Some(Heard::Mail(shortcut)),
             None => own_of(&action).map(Heard::Own),
         },
-        _ => None,
     }
 }
 
-/// A chord as a tip draws it. Drawn by quire through chordkit's display, in the platform's own
+/// A chord as a tip draws it. Drawn by the UI kit through keymap's display, in the platform's own
 /// order and words.
 fn tip_of(chord: Chord) -> Option<Tip> {
     Tip::from_default_chord(DefaultChord::from(chord))
@@ -503,12 +502,12 @@ pub fn tip(shortcut: Shortcut) -> Option<Tip> {
 /// The hint beside a command that is a standard action: its first chord in `keymap`, in the
 /// words of `keymap`'s platform (`Ctrl+N` on Windows, ⌘N on a Mac). Pure, for the rows that are
 /// built without a runtime. `None` when the keymap binds the action to nothing.
-pub fn hint_standard(keymap: &chordkit::Keymap, action: StandardAction) -> Option<String> {
+pub fn hint_standard(keymap: &keymap::Keymap, action: StandardAction) -> Option<String> {
     shortcut_text_for(keymap, &Action::Standard(action))
 }
 
 /// [`hint_standard`] for one of mailo's chords.
-pub fn hint_own(keymap: &chordkit::Keymap, own: Own) -> Option<String> {
+pub fn hint_own(keymap: &keymap::Keymap, own: Own) -> Option<String> {
     shortcut_text_for(keymap, &Action::App(own_action(own)?))
 }
 
@@ -520,7 +519,7 @@ pub fn tip_own(own: Own) -> Option<Tip> {
     live.first().copied().and_then(tip_of)
 }
 
-/// The tip of a standard action the window offers. quire draws the chord the keymap really
+/// The tip of a standard action the window offers. the UI kit draws the chord the keymap really
 /// binds it to.
 pub fn tip_standard(action: StandardAction) -> Tip {
     Tip::standard(action)
@@ -530,8 +529,8 @@ pub fn tip_standard(action: StandardAction) -> Tip {
 /// elsewhere): a key of Peek, not an action of the keymap.
 fn open_in_app() -> DefaultChord {
     DefaultChord::new(
-        chordkit::PrimaryUse::Held,
-        Chord::new(Mods::NONE, ChordKey::Named(NamedKey::Enter)),
+        true,
+        Chord::new(Modifiers::empty(), ChordKey::Named(NamedKey::Enter)),
     )
 }
 

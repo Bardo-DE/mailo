@@ -10,10 +10,10 @@
 
 use super::Configured;
 use crate::error::{CoreError, Logged};
+use account_core::AccountId;
 use mail_domain::Incoming;
 use mail_runtime::graph::push::Relay;
 use mail_store::SqliteStore;
-use porter_core::AccountId;
 
 /// The relay `account` is pushed through, as it was set. `None` when it is polled.
 pub fn relay(store: &SqliteStore, account: AccountId) -> Option<String> {

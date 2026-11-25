@@ -1,10 +1,10 @@
-//! The add-account window: porter's sheet, drawn with quire's account parts, in a window of its
+//! The add-account window: the accounts service's sheet, drawn with the UI kit's account parts, in a window of its
 //! own.
 //!
 //! The window hosts the service. As it mounts it makes the two ends of a conversation
-//! (`host::ends`), hands the service end to porter's account service over mailo's providers
+//! (`host::ends`), hands the service end to the accounts service's account service over mailo's providers
 //! (`host::run_mail`) and draws what the window end shows: each `SheetView` through
-//! [`map::step_of`] into one of quire's parts, each thing the person does through [`map::acted`]
+//! [`map::step_of`] into one of the UI kit's parts, each thing the person does through [`map::acted`]
 //! into the `SheetInput` the service is told. When the service ends the window closes; when the
 //! person closes the window, the service's wait ends with it (its channel is gone) and so does a
 //! browser sign-in that was waiting.
@@ -13,18 +13,19 @@
 //! window's notice: the current Space takes it in when it shows some accounts and not others.
 //! Every window draws the new account as the client says the store moved.
 
+use dioxus::html::input_data::keyboard_types::NamedKey;
 use mail_ui_kit::provider_chip::{MarkAt, style_of_mark};
 use mail_ui_kit::view::Marks;
 use std::sync::Arc;
 
 use dioxus::prelude::*;
-use ds::base::spawner::Spawner;
-use ds_settings::use_environment;
-use ds_shell::accounts::model::StepTitle;
-use ds_shell::prelude::{
+use mail_client::Client;
+use ui_components::spawn::Spawner;
+use ui_settings::use_environment;
+use ui_shell::accounts::model::StepTitle;
+use ui_shell::prelude::{
     BrowserWait, ProviderList, ReviewServices, ShowCode, SignInFailed, SignInForm, SignInWorking,
 };
-use mail_client::Client;
 
 use super::Join;
 use super::map::{self, Action, Out, Sheet, Step};
@@ -69,12 +70,12 @@ impl Wiring {
     }
 }
 
-/// The window as quire opens it: the desktop's settings watched as the first window's root
+/// The window as the UI kit opens it: the desktop's settings watched as the first window's root
 /// watches them, then [`AddAccountShell`].
 #[component]
 pub(super) fn AddAccountWindow(wiring: Wiring, prefill: Option<String>, join: Join) -> Element {
     let desktop = crate::ui::launch::DesktopSettings::current();
-    let spawner: Arc<dyn Spawner> = Arc::new(ds_blitz::TokioSpawner::current());
+    let spawner: Arc<dyn Spawner> = Arc::new(ui_host_hooks::TokioSpawner::current());
     let environment = use_environment(desktop.store(), desktop.prefs.clone(), spawner);
     use_context_provider(|| environment);
     mail_ui_kit::prefs::use_window_settings();
@@ -214,7 +215,7 @@ fn AddAccountShell(wiring: Wiring, prefill: Option<String>, join: Join) -> Eleme
     };
 
     // The service ended: an account added is the app's to draw, and the window is done.
-    let handle = ds_blitz::use_window_handle();
+    let handle = ui_blitz::use_window_handle();
     let added_to = added.clone();
     use_effect(move || {
         let Some(ended) = finished() else { return };
@@ -235,17 +236,17 @@ fn AddAccountShell(wiring: Wiring, prefill: Option<String>, join: Join) -> Eleme
     let step = map::step_of(&sheet.read()).map(|step| step.said(added.said()));
     // The window is as tall as the step it shows, measured after each layout, at the step's
     // width (`size`).
-    let fit = ds_blitz::use_content_fit(size::width(step.as_ref()), size::least());
+    let fit = ui_blitz::use_content_fit(size::width(step.as_ref()), size::least());
     let slug = step.as_ref().map_or("none", Step::slug);
     rsx! {
-        Frame { spaces, sheet: Some(ds_shell::stylesheet()),
+        Frame { spaces, sheet: Some(ui_shell::stylesheet()),
             style { {*STYLE} }
             div {
                 class: "add-account-window",
                 "data-step": slug,
                 tabindex: "0",
                 onkeydown: move |event| {
-                    if event.key() == Key::Escape {
+                    if event.key() == Key::Named(NamedKey::Escape) {
                         send.call(Action::Cancel);
                     }
                 },
@@ -265,7 +266,7 @@ fn AddAccountShell(wiring: Wiring, prefill: Option<String>, join: Join) -> Eleme
 }
 
 /// One step's column, with every event sent as an [`Action`].
-/// One step as quire's part, its provider marks drawn as `marks` says.
+/// One step as the UI kit's part, its provider marks drawn as `marks` says.
 fn body(step: Step, send: Callback<Action>, marks: Marks) -> Element {
     let cancel = move |()| send.call(Action::Cancel);
     let back = move |()| send.call(Action::Back);

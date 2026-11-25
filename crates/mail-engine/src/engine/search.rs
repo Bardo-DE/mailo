@@ -154,7 +154,7 @@ impl<B: Backend> AccountEngine<B> {
             tokens.ahead(Token::Incoming).await?;
         }
         let token = match self.presented(Token::Sending).await {
-            Ok(porter_core::Credential::OAuth { access, .. }) => access,
+            Ok(account_core::Credential::OAuth { access, .. }) => access,
             _ => {
                 return Err(RuntimeError::Secrets(Failure::said(format!(
                     "no Microsoft Graph sign-in is stored for {}",

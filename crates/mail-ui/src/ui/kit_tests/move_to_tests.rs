@@ -5,6 +5,7 @@
 use crate::ui::fixtures::settle_quiet;
 use std::sync::Arc;
 
+use account_core::AccountId;
 use chrono::Utc;
 use dioxus::html::input_data::keyboard_types::Modifiers;
 use dioxus::prelude::*;
@@ -12,7 +13,6 @@ use dioxus_core::VirtualDom;
 use mail_client::testing::{SqliteStore, Store};
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
-use porter_core::AccountId;
 
 use crate::ui::fixtures::{
     FakePointer, INSIDE_THE_SHELL, Seen, chord, click, dispatching, empty, listed_subjects,
@@ -271,7 +271,7 @@ async fn moving_to_a_folder_files_it_there_and_undo_brings_it_back() {
     let picked = pick_named(&mut dom, &opened, mail_ui_model::copy::menus::MOVE_TO).await;
     let menu = floated(&mut dom, picked).await;
     let page = dioxus_ssr::render(&dom);
-    // quire's pick list floats where the row's menu stood, in the root's overlay, not in the row.
+    // the UI kit's pick list floats where the row's menu stood, in the root's overlay, not in the row.
     let drawn = &page[page
         .find("class=\"ds-pick-list")
         .expect("the picker did not open")..];
@@ -320,7 +320,7 @@ async fn moving_to_a_folder_files_it_there_and_undo_brings_it_back() {
         &mut dom,
         "z",
         crate::ui::fixtures::PRIMARY,
-        dioxus_core::ElementId(INSIDE_THE_SHELL as usize),
+        dioxus_core::ElementId::from_raw(INSIDE_THE_SHELL as usize),
     );
     settle_quiet(&mut dom).await;
     assert_eq!(
@@ -336,7 +336,7 @@ async fn moving_to_a_folder_files_it_there_and_undo_brings_it_back() {
     );
 }
 
-/// Draw until the menu a click opened has floated into the root's overlay: quire's menu is
+/// Draw until the menu a click opened has floated into the root's overlay: the UI kit's menu is
 /// placed a frame after it is asked for.
 async fn floated(dom: &mut VirtualDom, mut drawn: Seen) -> Seen {
     for _ in 0..8 {
@@ -451,7 +451,7 @@ async fn a_row_dropped_on_a_folder_is_filed_there() {
     assert!(!folder_accepts(&page), "the drag outlived the drop: {page}");
 }
 
-/// Whether a folder's row (quire's `Row`, carrying `data-place`) is drawn as taking the row
+/// Whether a folder's row (the UI kit's `Row`, carrying `data-place`) is drawn as taking the row
 /// being dragged.
 fn folder_accepts(page: &str) -> bool {
     page.match_indices("data-drop=\"accepts\"").any(|(at, _)| {

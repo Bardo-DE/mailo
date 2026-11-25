@@ -205,7 +205,10 @@ fn a_selection_takes_marks_from_the_bubble_and_the_keys_and_backspace_unstyles_b
 
 /// Where a drag over `word` in the body's only paragraph starts and ends: the paragraph's text
 /// is laid out in one line, so the word's ends are found by its letters' share of the line.
-fn word_ends(window: &Window, word: &str) -> (ds::prelude::Point, ds::prelude::Point) {
+fn word_ends(
+    window: &Window,
+    word: &str,
+) -> (ui_components::prelude::Point, ui_components::prelude::Point) {
     let line = window
         .harness
         .rect(".c-body > p")
@@ -227,9 +230,9 @@ fn word_ends(window: &Window, word: &str) -> (ds::prelude::Point, ds::prelude::P
     let y = rects.first().map_or(line.origin.y.0 + 8.0, |r| {
         r.origin.y.0 + r.size.height.0 / 2.0
     });
-    let at = |chars: usize| ds::prelude::Point {
-        x: ds::prelude::Px(left + per * chars as f32),
-        y: ds::prelude::Px(y),
+    let at = |chars: usize| ui_components::prelude::Point {
+        x: ui_components::prelude::Px(left + per * chars as f32),
+        y: ui_components::prelude::Px(y),
     };
     (at(start), at(start + word.chars().count()))
 }
@@ -652,9 +655,11 @@ fn typing_past_the_bottom_keeps_the_caret_in_view() {
     );
     // Wheeled away, the view stays until the caret moves again.
     let at = window.harness.centre(".c-body").expect("the body");
-    window
-        .harness
-        .wheel(at, ds::prelude::Px(0.0), ds::prelude::Px(240.0));
+    window.harness.wheel(
+        at,
+        ui_components::prelude::Px(0.0),
+        ui_components::prelude::Px(240.0),
+    );
     window.harness.advance(ms(300));
     let wheeled = window.harness.rect(".c-caret").expect("the caret");
     assert!(
@@ -964,13 +969,13 @@ fn a_font_picked_in_the_bubble_sets_the_words_in_it() {
     );
 }
 
-/// The `/` menu opens where it stays: quire places a menu it caps to the room below the line at
+/// The `/` menu opens where it stays: the UI kit places a menu it caps to the room below the line at
 /// that height from its first frame, so a tall menu low in the window is never drawn higher up
 /// for a frame before it drops into place.
 #[test]
 fn the_slash_menu_opens_where_it_stays() {
     let mut window = composing();
-    window.harness.resize_window(ds_blitz::Extent {
+    window.harness.resize_window(ui_blitz::Extent {
         width: 1100,
         height: 640,
     });

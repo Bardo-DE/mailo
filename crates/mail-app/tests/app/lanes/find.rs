@@ -8,7 +8,7 @@
 //! A conversation opened from a search marks the search's words. There is no second search field
 //! in the window.
 
-use ds_harness::Harness;
+use ui_harness::Harness;
 
 use super::drive::{Drive, Key, PRIMARY};
 use super::window::{INBOX, Window, deliver};
@@ -123,9 +123,9 @@ fn count(harness: &Harness) -> Option<String> {
 
 /// A press outside the card: it goes, and the marks stay.
 fn put_away(window: &mut Window) {
-    window.harness.click(ds::prelude::Point {
-        x: ds::prelude::Px(4.0),
-        y: ds::prelude::Px(4.0),
+    window.harness.click(ui_components::prelude::Point {
+        x: ui_components::prelude::Px(4.0),
+        y: ui_components::prelude::Px(4.0),
     });
     window.until("the card goes", |h| h.count(".ds-search-card") == 0);
 }

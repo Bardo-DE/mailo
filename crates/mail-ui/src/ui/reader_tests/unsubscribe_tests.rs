@@ -9,7 +9,6 @@ use crate::ui::fixtures::{
 };
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
-use ds::prelude::*;
 use mail_client::message::{Looks, Read};
 use mail_client::testing::core::message::offer_of;
 use mail_client::testing::core::unsubscribe::{Found, Outcome};
@@ -22,6 +21,7 @@ use mail_ui_reader::unsubscribe::head::{Confirm, Phase};
 use mail_ui_reader::unsubscribe::{Offer, archive_from, ask, leave};
 use std::sync::Arc;
 use std::time::Duration;
+use ui_components::prelude::*;
 
 const ONE_CLICK: &str = "List-Id: Rust Weekly <weekly.rust.test>\r\n\
      List-Unsubscribe: <https://lists.rust.test/u/abc>, <mailto:leave@rust.test>\r\n\
@@ -138,7 +138,7 @@ fn offer_from(raw_headers: &str) -> Option<Offer> {
 #[component]
 fn Open(thread: ThreadId) -> Element {
     let shell = use_signal(Shell::default);
-    rsx! { ds::prelude::Ds { appearance: ds::prelude::Appearance::default(), material: ds::prelude::Material::Window, Reader { thread, shell, tools: true } } }
+    rsx! { ui_components::prelude::Ds { appearance: ui_components::prelude::Appearance::default(), material: ui_components::prelude::Material::Window, Reader { thread, shell, tools: true } } }
 }
 
 /// Open the reader's ⋯ and return the names it lists.
@@ -192,7 +192,7 @@ async fn the_more_menu_offers_unsubscribe_only_when_the_thread_has_a_way_out() {
 fn Moving(first: ThreadId) -> Element {
     let shell = use_signal(Shell::default);
     let thread = use_context_provider(|| Signal::new(first));
-    rsx! { ds::prelude::Ds { appearance: ds::prelude::Appearance::default(), material: ds::prelude::Material::Window, Reader { thread: thread(), shell, tools: true } } }
+    rsx! { ui_components::prelude::Ds { appearance: ui_components::prelude::Appearance::default(), material: ui_components::prelude::Material::Window, Reader { thread: thread(), shell, tools: true } } }
 }
 
 #[tokio::test]

@@ -1,6 +1,6 @@
 //! The root of a conversation's own window: the reader, and what it needs to act.
 //!
-//! quire gives this VirtualDom the same root contexts as the first window: the client, the look,
+//! the UI kit gives this VirtualDom the same root contexts as the first window: the client, the look,
 //! the Spaces, the directories and the frames' network. Everything a window keeps for itself is
 //! made here again: its `Shell` (so its consent, its find and its undo are its own), its hover
 //! and motion state, its toast host and a composer desk for a reply.
@@ -8,12 +8,8 @@
 use super::note::left;
 use crate::ui::style::STYLE;
 use crate::ui::window_core::{use_window_core, use_window_desk};
-use chordkit::StandardAction;
 use dioxus::prelude::*;
-use ds::base::spawner::Spawner;
-use ds::components::overlays::inline_banner::InlineBanner;
-use ds::prelude::*;
-use ds_settings::use_environment;
+use keymap::StandardAction;
 use mail_domain::*;
 use mail_ui_compose::compose::{self, SendPill};
 use mail_ui_kit::actions::{self, Heard};
@@ -23,18 +19,22 @@ use mail_ui_kit::space::Spaces;
 use mail_ui_kit::view::{Shell, Shortcut};
 use mail_ui_reader::reading::{ReaderIn, reading_column};
 use std::sync::Arc;
+use ui_components::components::overlays::inline_banner::InlineBanner;
+use ui_components::prelude::*;
+use ui_components::spawn::Spawner;
+use ui_settings::use_environment;
 
 /// The conversation a window shows, as a root context: how a test's harness, which renders a
 /// root without props, names it ([`message_root`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MessageOpen(pub ThreadId);
 
-/// The window as quire opens it: the settings watched as the first window's root watches them,
+/// The window as the UI kit opens it: the settings watched as the first window's root watches them,
 /// then [`MessageShell`].
 #[component]
 pub(super) fn MessageWindow(thread: ThreadId) -> Element {
     let desktop = crate::ui::launch::DesktopSettings::current();
-    let spawner: Arc<dyn Spawner> = Arc::new(ds_blitz::TokioSpawner::current());
+    let spawner: Arc<dyn Spawner> = Arc::new(ui_host_hooks::TokioSpawner::current());
     let environment = use_environment(desktop.store(), desktop.prefs.clone(), spawner);
     use_context_provider(|| environment);
     mail_ui_kit::prefs::use_window_settings();
@@ -57,7 +57,7 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
     use_context_provider(|| icons);
     mail_ui_kit::provider_chip::use_fetch_missing(icons);
     mail_ui_kit::host::use_window_host();
-    // "Open in new window" from here opens through quire too, unless a test gave a recorder.
+    // "Open in new window" from here opens through the UI kit too, unless a test gave a recorder.
     super::use_windows();
     // The settings its root watches (brand logos, spelling, server search), or, drawn by a test,
     // read from its config directory.

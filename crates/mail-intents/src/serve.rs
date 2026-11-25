@@ -1,4 +1,4 @@
-//! The bus side: `org.quire.IntentProvider1` at [`PATH`], on the name [`APP`].
+//! The bus side: `org.bardo.IntentProvider1` at [`PATH`], on the name [`APP`].
 //!
 //! Each member decodes the JSON text of its argument, calls the [`Provider`] and answers JSON
 //! text. Only the router calls a provider: a method call from any other connection is refused,
@@ -69,7 +69,7 @@ pub(super) struct Object {
     pub(super) provider: Provider,
 }
 
-#[zbus::interface(name = "org.quire.IntentProvider1")]
+#[zbus::interface(name = "org.bardo.IntentProvider1")]
 impl Object {
     async fn perform(
         &self,

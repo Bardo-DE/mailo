@@ -13,17 +13,16 @@ use crate::motion::{Follow, Restore, tell};
 use crate::ops::newest;
 use crate::view::Shell;
 use dioxus::prelude::*;
-use ds::base::geometry::placement::{Align, Side};
-use ds::components::fields::text_field_model::Invalid;
-use ds::components::overlays::popover::Arrow;
-use ds::host::measure::MountedRef;
-use ds::motion::detail::stamp::EventStamp;
-use ds::prelude::*;
-use ds::root::common::Common;
-use ds::root::pass_through::ExtraClass;
 use mail_client::Client;
 use mail_domain::*;
 use mail_ui_model::copy;
+use ui_components::base::geometry::placement::{Align, Side};
+use ui_components::components::fields::text_field_model::Invalid;
+use ui_components::host::measure::MountedRef;
+use ui_components::motion::detail::stamp::EventStamp;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
+use ui_components::root::pass_through::ExtraClass;
 
 /// What pressing Return with `typed` in the field comes to: the addresses, or why there are none.
 pub(super) fn recipients(typed: &str) -> Result<Vec<Address>, String> {
@@ -79,7 +78,7 @@ pub(crate) fn RedirectMenu(
             anchor: anchor_for(anchor, placed),
             placement: Placement::new(Side::Bottom, Align::Start),
             gap: Px(4.0),
-            arrow: Arrow::None,
+            arrow: false,
             onclose: move |()| done(),
             div {
                 class: "pick-time redirect",

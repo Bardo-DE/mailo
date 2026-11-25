@@ -35,12 +35,12 @@ build() {
 package() {
   cd "$(_root)"
   install -Dm755 "$srcdir/target/release/mailo" "$pkgdir/usr/bin/mailo"
-  install -Dm644 packaging/org.quire.Mail.desktop "$pkgdir/usr/share/applications/org.quire.Mail.desktop"
-  install -Dm644 dist/intents/org.quire.Mail.toml "$pkgdir/usr/share/quire/intents/org.quire.Mail.toml"
-  install -Dm644 dist/skills/mail/SKILL.md "$pkgdir/usr/share/quire/skills/mail/SKILL.md"
-  install -Dm644 dist/skills/mail/skill.toml "$pkgdir/usr/share/quire/skills/mail/skill.toml"
-  install -Dm644 packaging/org.quire.Mail.service "$pkgdir/usr/share/dbus-1/services/org.quire.Mail.service"
-  install -Dm644 packaging/systemd/org.quire.Mail.service "$pkgdir/usr/lib/systemd/user/org.quire.Mail.service"
+  install -Dm644 packaging/org.bardo.Mail.desktop "$pkgdir/usr/share/applications/org.bardo.Mail.desktop"
+  install -Dm644 dist/intents/org.bardo.Mail.toml "$pkgdir/usr/share/bardo/intents/org.bardo.Mail.toml"
+  install -Dm644 dist/skills/mail/SKILL.md "$pkgdir/usr/share/bardo/skills/mail/SKILL.md"
+  install -Dm644 dist/skills/mail/skill.toml "$pkgdir/usr/share/bardo/skills/mail/skill.toml"
+  install -Dm644 packaging/org.bardo.Mail.service "$pkgdir/usr/share/dbus-1/services/org.bardo.Mail.service"
+  install -Dm644 packaging/systemd/org.bardo.Mail.service "$pkgdir/usr/lib/systemd/user/org.bardo.Mail.service"
   for size in 16 32 48 64 128 256 512; do
     install -Dm644 "packaging/icons/hicolor/${size}x${size}/apps/mailo.png" "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/mailo.png"
   done

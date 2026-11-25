@@ -1,19 +1,19 @@
-//! The words the window's tests drive quire's `Harness` with.
+//! The words the window's tests drive the UI kit's `Harness` with.
 //!
-//! `ds_harness` has one way in, `Harness::send(Input::..)`, and reads through `Harness`'s query
+//! `ui_harness` has one way in, `Harness::send(Input::..)`, and reads through `Harness`'s query
 //! methods. The tests here click, press and chord hundreds of times, so this names each of those
 //! once and leaves every call a line that reads as what a person did. Nothing here reaches past
 //! the harness's own inputs: each method is one `Input` sent, and the reads are `Harness`'s.
 
 use dioxus::html::Modifiers;
-use ds::base::press::PointerButton;
-use ds::file_drop::drag::{DropAcceptance, FileDragInput};
-use ds::prelude::*;
-use ds_harness::{Harness, Input, PointerAction, PointerInput};
 use std::time::Duration;
+use ui_components::base::press::PointerButton;
+use ui_components::file_drop::drag::{DropAcceptance, FileDragInput};
+use ui_components::prelude::*;
+use ui_harness::{Harness, Input, PointerAction, PointerInput};
 
 /// A key the tests press: the words the window's own shortcuts are written in.
-pub use ds::prelude::ShortcutKey as Key;
+pub use ui_components::prelude::ShortcutKey as Key;
 
 /// The platform's primary key as the harness's windows have it: their keymap is our desktop's
 /// (the harness's default), where Command is the primary modifier and arrives as Super. A test

@@ -3,10 +3,10 @@
 //! What it says is [`face`], a function of the send, the stored `SendState` and the time, so the
 //! three `Retry` faces are a table in the tests rather than something to catch on screen.
 
-use ds::components::app::send_mood::SendMood;
-use ds::components::app::send_pill::{PillAction, SendPill as Pill};
-use ds::motion::detail::operation::{Operation, PendingToken};
-use ds::prelude::*;
+use ui_components::components::app::send_mood::SendMood;
+use ui_components::components::app::send_pill::{PillAction, SendPill as Pill};
+use ui_components::motion::detail::operation::{Operation, PendingToken};
+use ui_components::prelude::*;
 
 use chrono::{DateTime, TimeZone, Utc};
 use dioxus::prelude::*;
@@ -132,7 +132,7 @@ where
 const STILL: Fraction = Fraction(702);
 
 impl Face {
-    /// How much of the grace period has gone, for quire's ring, which shows what is left. `due` is
+    /// How much of the grace period has gone, for the UI kit's ring, which shows what is left. `due` is
     /// when the grace period ends, which a countdown drains towards from `grace` before it. Every
     /// other face is drawn as a ring with nothing gone, except a stopped one, which rests where it
     /// failed.
@@ -151,9 +151,9 @@ impl Face {
 }
 
 impl Mood {
-    /// quire's pill knows two: calm, and danger. A send that will retry by itself is calm; one
+    /// the UI kit's pill knows two: calm, and danger. A send that will retry by itself is calm; one
     /// that needs the person, or will never go, is danger.
-    fn quire(self) -> SendMood {
+    fn to_kit(self) -> SendMood {
         match self {
             Mood::Calm | Mood::Nudge => SendMood::Calm,
             Mood::Shake | Mood::Fatal => SendMood::Fatal,
@@ -162,7 +162,7 @@ impl Mood {
 }
 
 impl Offer {
-    fn quire(self) -> PillAction {
+    fn to_kit(self) -> PillAction {
         match self {
             Offer::Undo => PillAction::Undo,
             Offer::Cancel => PillAction::Cancel,
@@ -171,7 +171,7 @@ impl Offer {
     }
 }
 
-/// The pill at the bottom of the card: quire's `SendPill`, in a box of mailo's that centres it
+/// The pill at the bottom of the card: the UI kit's `SendPill`, in a box of mailo's that centres it
 /// over the card rather than the window.
 #[component]
 pub fn SendPill(shell: Signal<Shell>) -> Element {
@@ -222,8 +222,8 @@ pub fn SendPill(shell: Signal<Shell>) -> Element {
                 text: face.text,
                 progress,
                 operation,
-                mood: face.mood.quire(),
-                action: face.offer.quire(),
+                mood: face.mood.to_kit(),
+                action: face.offer.to_kit(),
                 refusal: out.refused,
                 // Refused, it is said on the pill and in the toast; nothing else to do here.
                 onundo: move |()| {

@@ -3,11 +3,11 @@
 //! account's own address, and picking it moves the draft to it; the alias is removed on the same
 //! page, and the draft written as it goes back to the account's own address.
 
-use ds_harness::Harness;
 use mail_core::{SqliteStore, Store};
 use mail_domain::{IdentityId, IsDefault};
 use mail_ui_model::copy;
 use std::sync::Arc;
+use ui_harness::Harness;
 
 use super::drive::{Key, PRIMARY};
 use super::hands::{click, press, scroll_to, type_text, until};

@@ -1,13 +1,13 @@
 //! The list's own words: each row's second line and its icon.
 
 use chrono::{DateTime, Utc};
-use ds::prelude::Icon;
 use mail_domain::ThreadId;
 use mail_logic::when::Clock;
 use mail_ui_kit::downloads::Origin;
 use mail_ui_kit::downloads::log::Entry;
 use mail_ui_kit::downloads::panel::{detail, icon_of};
 use std::path::PathBuf;
+use ui_components::prelude::Icon;
 
 fn at(hours: i64) -> DateTime<Utc> {
     DateTime::from_timestamp(1_700_000_000, 0).unwrap_or_else(|| panic!("a valid timestamp"))

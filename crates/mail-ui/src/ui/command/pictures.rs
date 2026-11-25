@@ -3,11 +3,11 @@
 
 use super::*;
 use chrono::Utc;
-use ds::prelude::*;
 use mail_client::search::Source as _;
 use mail_domain::Filter;
 use mail_ui_kit::view::Shell;
 use std::cell::Cell;
+use ui_components::prelude::*;
 
 thread_local! {
     static HELD: Cell<Option<Held>> = const { Cell::new(None) };
@@ -26,7 +26,7 @@ pub(in crate::ui) fn held() -> Held {
         .unwrap_or_else(|| panic!("no search panel was drawn"))
 }
 
-/// The search panel alone, up over `typed`, inside a quire root as the window has it: the panel
+/// The search panel alone, up over `typed`, inside a the UI kit root as the window has it: the panel
 /// floats in the root's overlay.
 #[component]
 pub(in crate::ui) fn BarAlone(typed: String) -> Element {
@@ -46,7 +46,7 @@ pub(in crate::ui) fn BarAlone(typed: String) -> Element {
         Ds {
             appearance: Appearance::default(),
             material: Material::Window,
-            stylesheet: ds::assembly::ds::Inject::Host,
+            stylesheet: ui_components::assembly::ds::Inject::Host,
             Spotlight { shell, pages, in_a_field, side_hidden, spaces }
         }
     }
@@ -72,8 +72,8 @@ pub(in crate::ui) fn OpenMenus() -> Element {
         Ds {
             appearance: Appearance::default(),
             material: Material::Window,
-            stylesheet: ds::assembly::ds::Inject::Host,
-            // quire's menu, floating in the root's overlay.
+            stylesheet: ui_components::assembly::ds::Inject::Host,
+            // the UI kit's menu, floating in the root's overlay.
             if let Some(summary) = summary {
                 {
                     let id = summary.id;

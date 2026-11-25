@@ -3,10 +3,10 @@
 //! a plain-text message are copied by ⌘C, a right click on them offers Copy, and ⌘A with the
 //! keyboard in the message selects the message's words, not every conversation in the list.
 
-use ds::base::press::PointerButton;
-use ds::prelude::{Point, Px};
-use ds_harness::Harness;
 use mail_ui_model::copy;
+use ui_components::base::press::PointerButton;
+use ui_components::prelude::{Point, Px};
+use ui_harness::Harness;
 
 use super::drive::{Drive, Key, PRIMARY};
 use super::look::row;

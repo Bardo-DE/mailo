@@ -71,11 +71,11 @@ pub(super) fn search(
 
 #[cfg(test)]
 mod tests {
+    use account_core::AccountId;
     use chrono::{DateTime, TimeZone, Utc};
     use mail_core::{FixedClock, SqliteStore, Store};
     use mail_domain::*;
     use mail_logic::search::Affinity;
-    use porter_core::AccountId;
     use std::sync::Arc;
 
     fn acct_account() -> AccountId {

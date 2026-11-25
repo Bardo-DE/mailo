@@ -9,15 +9,15 @@
 //! real mail store or the real config. The component-level guarantees, with bodies fed around
 //! the sanitizer, are `tests/app/native_frame.rs`.
 
-use ds::prelude::*;
-use ds_blitz::{AppNet, FrameId, NetDecision, NetPolicy, NetReply, NetRequest, RootContexts};
-use ds_harness::{Clock, Harness, HarnessConfig, Viewport};
 use mail_core::SqliteStore;
 use mail_core::{Arrival, absorb};
 use mail_domain::*;
 use mail_ui_kit::original::{Browse, Fetch, Original};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
+use ui_blitz::{AppNet, FrameId, NetDecision, NetPolicy, NetReply, NetRequest, RootContexts};
+use ui_components::prelude::*;
+use ui_harness::{Clock, Harness, HarnessConfig, Viewport};
 
 use crate::drive;
 use crate::native::click;
@@ -301,7 +301,8 @@ fn hover_rows(harness: &mut Harness, rows: std::ops::RangeInclusive<usize>) {
             .centre(&format!("{} .ds-thread-from", thread(n)))
             .expect("a row's sender");
         harness.pointer_move(at);
-        harness.advance(ds::style::tokens::delay::DelayToken::CardOpen.delay() + ms(250));
+        harness
+            .advance(ui_components::style::tokens::delay::DelayToken::CardOpen.delay() + ms(250));
     }
 }
 

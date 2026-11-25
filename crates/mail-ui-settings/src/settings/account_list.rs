@@ -11,19 +11,19 @@
 //! With no account at all there is nothing to open: [`NoAccounts`] stands in for the list, saying
 //! so with an Add Account… to start from, as the Notifications switches say it.
 
+use account_core::AccountId;
 use dioxus::prelude::*;
-use ds::components::fields::field_row::FieldRow;
-use ds::components::lists::list::model::ListStyle;
-use ds::components::lists::row::size::RowSize;
-use ds::host::measure::MountedRef;
-use ds::prelude::*;
-use ds::root::common::Common;
-use ds::style::tokens::control_size::ControlSize;
 use mail_ui_kit::add_account::Join;
 use mail_ui_kit::data::AccountRow;
 use mail_ui_kit::press::on_primary;
 use mail_ui_model::copy;
-use porter_core::AccountId;
+use ui_components::components::fields::field_row::FieldRow;
+use ui_components::components::lists::list::model::ListStyle;
+use ui_components::components::lists::row::size::RowSize;
+use ui_components::host::measure::MountedRef;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
+use ui_components::style::tokens::control_size::ControlSize;
 
 /// The element id of the row that opens `account` on the page whose pane is `pane`, where the
 /// keyboard goes back to.
@@ -103,7 +103,7 @@ pub fn AccountList(
 /// that sign in straight in the browser while it is open, and the element it hangs from.
 #[derive(Clone, Copy)]
 pub struct Adding {
-    offered: Signal<Option<Vec<(porter_provider::Issuer, String)>>>,
+    offered: Signal<Option<Vec<(account_provider::Issuer, String)>>>,
     anchor: Signal<Option<MountedRef>>,
 }
 

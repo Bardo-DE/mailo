@@ -11,17 +11,17 @@
 //! not interrupted by it.
 
 use dioxus::prelude::*;
-use ds::components::fields::field_row::FieldRow;
-use ds::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
-use ds::prelude::*;
-use ds::root::common::Common;
-use ds::style::tokens::control_size::ControlSize;
 use mail_os::mail_handler::{Handler, Made, MailHandlers};
 use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_kit::press::on_primary;
 use mail_ui_kit::view::Shell;
 use mail_ui_model::copy;
 use std::path::Path;
+use ui_components::components::fields::field_row::FieldRow;
+use ui_components::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
+use ui_components::style::tokens::control_size::ControlSize;
 
 /// Settings' Make Default button.
 pub const MAKE_DEFAULT_ID: &str = "default-mail-make";

@@ -37,12 +37,12 @@ mail-runtime.workspace = true
 mail-net.workspace = true
 mail-secrets.workspace = true
 mail-proto.workspace = true
-reqwest = { version = "0.12", default-features = false }
+reqwest = { version = "0.13", default-features = false }
 uuid.workspace = true
-porter-core.workspace = true
-porter-provider.workspace = true
+account-core.workspace = true
+account-provider.workspace = true
 # The calendar store's values an invitation's event is handed back in (`Invite`).
-porter-calendar.workspace = true
+account-calendar.workspace = true
 chrono.workspace = true
 # The bounds on what `config::read_json` and `write_json` take.
 serde.workspace = true
@@ -53,14 +53,14 @@ parking_lot = "0.12"
 # the runtime the fetch thread runs the scheduler on (`fetch`).
 tokio = { version = "1", features = ["sync", "rt", "time", "macros"] }
 # Another process's commits are heard by watching the store's file (`external`). The version the app already locks.
-notify = "8.2"
+notify = { version = "8.2" }
 
 [dev-dependencies]
 mail-client = { path = ".", features = ["testing"] }
 mail-core = { workspace = true, features = ["testing"] }
 mail-domain = { workspace = true, features = ["testing"] }
 mail-store = { workspace = true, features = ["testing"] }
-tempfile = "3"
+tempfile = { version = "3" }
 # To await a change in a test (`Live::changed`).
 tokio = { version = "1", features = ["rt", "time", "sync"] }
 

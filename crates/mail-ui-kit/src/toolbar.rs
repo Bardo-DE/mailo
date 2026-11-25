@@ -9,12 +9,12 @@
 use crate::row_act::op_icon;
 use crate::view::Shortcut;
 use dioxus::prelude::*;
-use ds::base::press::Press;
-use ds::components::controls::button_model::{Bezel, ImagePosition};
-use ds::prelude::*;
-use ds::root::common::Common;
-use ds::style::tokens::control_size::ControlSize;
 use mail_domain::OpKind;
+use ui_components::base::press::Press;
+use ui_components::components::controls::button_model::{Bezel, ImagePosition};
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
+use ui_components::style::tokens::control_size::ControlSize;
 
 /// The key that does what `kind` does, for a tooltip's hint. Both sides of a pair share one key,
 /// as the keymap's toggles do. `None` for what no key reaches.

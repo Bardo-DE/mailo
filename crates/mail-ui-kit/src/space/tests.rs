@@ -1,16 +1,16 @@
 //! mailo's part of the Spaces: what a Space holds that is mail's, how the window boots them, and
-//! that every `spaces.json` mailo ever wrote still reads as it did. How quire's kit reads a file
-//! field by field is quire's to test; these are mailo's files through it.
+//! that every `spaces.json` mailo ever wrote still reads as it did. How the UI kit's kit reads a file
+//! field by field is the UI kit's to test; these are mailo's files through it.
 
 use super::{Mail, Pinned, Recall, Scope, SpaceId, Spaces, boot, first_run, load};
 use crate::appearance::{Legacy, WindowDirs};
-use ds::prelude::{SpaceLook, Theme};
-use ds::style::space::palette::Dot;
-use ds::style::space::presets::PRESETS;
+use account_core::AccountId;
 use mail_client::profile::ProfileId;
 use mail_domain::ThreadId;
 use mail_domain::id::account_id_from_uuid;
-use porter_core::AccountId;
+use ui_components::prelude::{SpaceLook, Theme};
+use ui_components::style::space::palette::Dot;
+use ui_components::style::space::presets::PRESETS;
 use uuid::Uuid;
 
 fn account(n: u128) -> AccountId {
@@ -47,7 +47,7 @@ fn shown(spaces: &Spaces) -> Vec<(String, SpaceLook, Mail)> {
         .collect()
 }
 
-/// A `spaces.json` exactly as mailo wrote it before the look was quire's: flat look fields, the
+/// A `spaces.json` exactly as mailo wrote it before the look was the UI kit's: flat look fields, the
 /// card accent spelled `hint`, a `motion` nobody reads, each Space over every account. It must
 /// still load to the same Spaces, each naming the accounts the store has, and the file written
 /// back must keep the flat shape and read back unchanged.
@@ -63,7 +63,7 @@ fn a_spaces_file_from_before_quire_still_loads_and_round_trips() {
         (
             "Work".to_owned(),
             SpaceLook {
-                grain: ds::prelude::Grain(35),
+                grain: ui_components::prelude::Grain(35),
                 dots: vec![
                     Dot {
                         hue: 268.0,
@@ -88,7 +88,7 @@ fn a_spaces_file_from_before_quire_still_loads_and_round_trips() {
         (
             "Home".to_owned(),
             SpaceLook {
-                grain: ds::prelude::Grain(55),
+                grain: ui_components::prelude::Grain(55),
                 dots: vec![Dot {
                     hue: 152.0,
                     chroma: 0.62,

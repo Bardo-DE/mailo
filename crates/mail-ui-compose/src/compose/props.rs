@@ -5,24 +5,24 @@
 //! words at the end of the To row) or while someone is on them; From only when more than one
 //! address can send; Sends, Remind, Security and Receipt only while they are not the default, each
 //! with a menu that sets it back ("Now", "Off", "None"). The choices themselves live under Send ▾
-//! and the foot's ⋯ (`foot.rs`). Every choice is a quire `Menu` and every input a quire
+//! and the foot's ⋯ (`foot.rs`). Every choice is a the UI kit `Menu` and every input a the UI kit
 //! `TextField`.
 
-use ds::components::content::avatar::{
+use ui_components::components::content::avatar::{
     AvatarFace, AvatarShape, AvatarSize, AvatarTone, person_hue,
 };
 
-use ds::components::controls::button_marks::Leading;
-use ds::components::controls::button_model::Bezel;
-use ds::components::controls::chip::{Chip, ChipVariant};
-use ds::components::fields::text_field_model::Invalid;
-use ds::host::measure::MountedRef;
-use ds::motion::detail::stamp::EventStamp;
-use ds::prelude::*;
-use ds::root::common::Common;
-use ds::root::pass_through::ExtraClass;
 use mail_client::Client;
 use mail_ui_kit::press::on_primary;
+use ui_components::components::controls::button_marks::Leading;
+use ui_components::components::controls::button_model::Bezel;
+use ui_components::components::controls::chip::{Chip, ChipVariant};
+use ui_components::components::fields::text_field_model::Invalid;
+use ui_components::host::measure::MountedRef;
+use ui_components::motion::detail::stamp::EventStamp;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
+use ui_components::root::pass_through::ExtraClass;
 
 use dioxus::prelude::*;
 
@@ -166,7 +166,7 @@ pub(super) fn ChoiceRow(
                 bezel: Bezel::Inline,
                 label: value.clone(),
                 trailing: Some(Icon::ChevronDown),
-                shown: Some(if open { Shown::Visible } else { Shown::Hidden }),
+                shown: Some(open),
                 onclick: on_primary(move || {
                     let next = if open { Float::Closed } else { toggling.clone() };
                     page.write().float = next;
@@ -265,13 +265,13 @@ fn FromRow(page: Signal<Page>, shell: Signal<Shell>) -> Element {
             Button {
                 bezel: Bezel::Inline,
                 label: address,
-                // The provider's mark leads the value, inside it: quire's `ProviderMark` at its
+                // The provider's mark leads the value, inside it: the UI kit's `ProviderMark` at its
                 // inline size, drawn from the cached icon or the letter.
                 leading: via.map(|via| Leading::Mark(rsx! {
                     ProvChip { provider: via, marks }
                 })),
                 trailing: Some(Icon::ChevronDown),
-                shown: Some(if open { Shown::Visible } else { Shown::Hidden }),
+                shown: Some(open),
                 onclick: on_primary(move || {
                     let next = if open { Float::Closed } else { Float::From };
                     page.write().float = next;
@@ -554,7 +554,7 @@ fn Recipients(page: Signal<Page>, list: List, refused: Option<u32>) -> Element {
             },
             TextField {
                 label: list_label(list).to_owned(),
-                bezel: FieldBezel::Plain,
+                bezeled: false,
                 placeholder: placeholder.to_owned(),
                 focus,
                 validity,
@@ -574,7 +574,7 @@ fn Recipients(page: Signal<Page>, list: List, refused: Option<u32>) -> Element {
             }
             if let Some(active) = menu {
                 if !items.is_empty() {
-                    // quire's menu under the field, its cursor the field's: the field keeps the
+                    // the UI kit's menu under the field, its cursor the field's: the field keeps the
                     // keyboard and picks with the row it knows.
                     Menu::<String> {
                         placement: MenuPlacement::Popup,

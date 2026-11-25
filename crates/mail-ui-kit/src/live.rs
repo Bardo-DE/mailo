@@ -15,7 +15,7 @@ use std::sync::Arc;
 /// The app's client: the one the program gave every window (a test's, one that reads on the
 /// thread that draws).
 ///
-/// A window with a [`WallClock`] of its own (a test's, which follows quire's virtual clock and
+/// A window with a [`WallClock`] of its own (a test's, which follows the UI kit's virtual clock and
 /// jumps ahead) gives the client its time, so what the client reads by the clock — a snooze
 /// ending, a reminder coming due — is read at the window's time.
 pub fn use_client() -> Client {
@@ -155,7 +155,7 @@ impl Clock for Wall {
 }
 
 /// The window's clock for a client that reads on threads of its own: how far the window's time
-/// is from the system's, taken on the thread that draws. A test's window clock follows quire's
+/// is from the system's, taken on the thread that draws. A test's window clock follows the UI kit's
 /// virtual clock, which only that thread has, so the client's threads keep the system's time
 /// moved on by how far the window's was ahead when it was last told.
 struct Ahead(chrono::TimeDelta);

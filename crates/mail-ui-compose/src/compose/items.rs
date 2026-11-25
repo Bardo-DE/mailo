@@ -2,10 +2,10 @@
 //! [`MenuItem`] for the one shared [`mail_ui_kit::menu::Menu`].
 
 use super::page::Page;
-use ds::prelude::*;
 use mail_client::search::match_list;
 use mail_editor::{Action, Item, ParaKind, Person, filter, turn_into};
 use mail_ui_kit::menu::{MenuItem, Right, Tile};
+use ui_components::prelude::*;
 
 fn tile(item: &Item) -> Tile {
     match item.action {

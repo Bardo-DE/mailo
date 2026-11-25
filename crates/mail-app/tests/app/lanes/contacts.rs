@@ -82,7 +82,7 @@ fn a_sender_is_renamed_from_their_name_in_the_reader() {
     let at = window.centre(name);
     window
         .harness
-        .press(at, ds::base::press::PointerButton::Secondary);
+        .press(at, ui_components::base::press::PointerButton::Secondary);
     window.menu_item(copy::menus::EDIT_CONTACT);
     window.until("the editor asks for the name", |h| {
         h.is_focused(".contact-editor input")

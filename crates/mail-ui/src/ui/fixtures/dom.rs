@@ -1,12 +1,12 @@
 use super::super::app::App;
 use dioxus::prelude::*;
 use dioxus_core::{NoOpMutations, VirtualDom};
-use ds::prelude::*;
 use mail_client::testing::{SqliteStore, Store};
 use mail_domain::*;
 use mail_ui_kit::view::Shell;
 use mail_ui_reader::reading::Reader;
 use std::sync::Arc;
+use ui_components::prelude::*;
 
 /// The shell's markup, rendered from the real components against a real database.
 ///
@@ -18,7 +18,7 @@ pub(in crate::ui) fn markup(store: Arc<SqliteStore>) -> String {
     dioxus_ssr::render(&dom)
 }
 
-/// The value of `name` on the window's quire root (`div.ds`), as the first frame or a later
+/// The value of `name` on the window's the UI kit root (`div.ds`), as the first frame or a later
 /// render has it: what the frame is painted as, read the way a browser would.
 pub(in crate::ui) fn root_attr(page: &str, name: &str) -> Option<String> {
     let at = page.find("<div class=\"ds\"")?;
@@ -30,7 +30,7 @@ pub(in crate::ui) fn root_attr(page: &str, name: &str) -> Option<String> {
 }
 
 /// Run what a render left queued (effects, woken tasks) and draw again, until nothing is left
-/// or a few rounds have passed: a quire menu or toast asked for in one render is placed in the
+/// or a few rounds have passed: a the UI kit menu or toast asked for in one render is placed in the
 /// root's overlay by an effect, and only drawn on the render after it.
 pub(in crate::ui) fn drain(dom: &mut VirtualDom) {
     for _ in 0..8 {
@@ -39,7 +39,7 @@ pub(in crate::ui) fn drain(dom: &mut VirtualDom) {
     }
 }
 
-/// [`drain`], keeping the attributes those renders set: what a quire overlay (a palette, a
+/// [`drain`], keeping the attributes those renders set: what a the UI kit overlay (a palette, a
 /// menu) drew on the renders after the one that asked for it.
 pub(in crate::ui) fn drain_seen(dom: &mut VirtualDom) -> Seen {
     let mut seen = Seen::default();
@@ -58,7 +58,7 @@ pub(in crate::ui) fn drain_seen(dom: &mut VirtualDom) -> Seen {
 #[component]
 fn ReaderHarness(thread: ThreadId) -> Element {
     let shell = use_signal(Shell::default);
-    // The reader draws quire's components, which read the `Ds` root's scope.
+    // The reader draws the UI kit's components, which read the `Ds` root's scope.
     rsx! {
         Ds { appearance: Appearance::default(), material: Material::Window,
             div { class: "app",
@@ -238,7 +238,10 @@ impl dioxus::html::HtmlEventConverter for TestEvents {
     }
 
     fn convert_animation_data(&self, _: &PlatformEventData) -> dioxus::html::AnimationData {
-        unimplemented!("motion is timed by quire's clock; nothing here hears an animation end")
+        unimplemented!("motion is timed by the UI kit's clock; nothing here hears an animation end")
+    }
+    fn convert_before_input_data(&self, _: &PlatformEventData) -> dioxus::html::BeforeInputData {
+        unimplemented!("convert_before_input_data is not what these tests dispatch")
     }
     fn convert_cancel_data(&self, _: &PlatformEventData) -> dioxus::html::CancelData {
         unimplemented!("convert_cancel_data is not what these tests dispatch")
@@ -328,17 +331,30 @@ const LISTENER: &str = "(listener)";
 
 /// Dynamic attributes set during one render, and which element each landed on.
 ///
-/// Static attributes live in the template, so a control is found by an attribute the component
-/// computes — an `aria-label` built from a value, not a literal. A quire component's own
-/// controls often carry only static attributes (its class, its fixed name); those are kept
-/// apart, for the elements the render gave an id (a listener or a dynamic attribute), and found
-/// with [`Seen::fixed`].
+/// The renderer writes a template as a stack machine: a static prototype is built (its fixed
+/// attributes set on elements that have no id yet), and an element is given an id only when it
+/// carries a listener or a dynamic attribute. Attributes set on an element that already has an id
+/// are the dynamic ones, so a control is found by an attribute the component computes, an
+/// `aria-label` built from a value, not a literal. A the UI kit component's own controls often
+/// carry only fixed attributes (its class, its fixed name); those are kept apart, for the
+/// elements the render gave an id, and found with [`Seen::fixed`].
 #[derive(Default)]
 pub(in crate::ui) struct Seen {
     attrs: Vec<(String, String, dioxus_core::ElementId)>,
     statics: Vec<(String, String, dioxus_core::ElementId)>,
-    /// The template root loaded last: `assign_node_id` paths are relative to it.
-    root: Option<&'static dioxus_core::TemplateNode>,
+    /// Every node the render wrote, by index; the stack and the id table point into it.
+    nodes: Vec<Node>,
+    stack: Vec<usize>,
+    by_id: std::collections::HashMap<dioxus_core::ElementId, usize>,
+}
+
+/// One node of the tree the renderer's mutations build.
+#[derive(Default, Clone)]
+struct Node {
+    id: Option<dioxus_core::ElementId>,
+    fixed: Vec<(String, String)>,
+    children: Vec<usize>,
+    parent: Option<usize>,
 }
 
 impl Seen {
@@ -351,21 +367,6 @@ impl Seen {
             }
         }
         ids
-    }
-
-    fn keep_statics(
-        &mut self,
-        node: &'static dioxus_core::TemplateNode,
-        id: dioxus_core::ElementId,
-    ) {
-        if let dioxus_core::TemplateNode::Element { attrs, .. } = node {
-            for attr in attrs.iter() {
-                if let dioxus_core::TemplateAttribute::Static { name, value, .. } = attr {
-                    self.statics
-                        .push(((*name).to_owned(), (*value).to_owned(), id));
-                }
-            }
-        }
     }
 
     fn ids(&self, name: &str, value: &str) -> Vec<dioxus_core::ElementId> {
@@ -398,7 +399,7 @@ impl Seen {
     }
 
     /// The elements carrying a dynamic `then` attribute that were drawn after the element whose
-    /// `name` is `value`, in paint order. A quire segmented control computes only its group's
+    /// `name` is `value`, in paint order. A the UI kit segmented control computes only its group's
     /// label and each segment's `aria-pressed`, so a segment is found as the nth after its group.
     pub(in crate::ui) fn after(
         &self,
@@ -423,7 +424,7 @@ impl Seen {
     }
 
     /// The element a click on the folder row whose path is `path` lands on: the row itself,
-    /// which is quire's `Row` carrying `data-place="{path}"`.
+    /// which is the UI kit's `Row` carrying `data-place="{path}"`.
     pub(in crate::ui) fn folder(&self, path: &str) -> dioxus_core::ElementId {
         self.one("data-place", path)
     }
@@ -441,7 +442,7 @@ impl Seen {
         let after: Vec<dioxus_core::ElementId> = self
             .ids(name, value)
             .into_iter()
-            .filter(|id| id.0 > group.0)
+            .filter(|id| id.raw() > group.raw())
             .collect();
         assert_eq!(
             after.len(),
@@ -468,65 +469,180 @@ impl Seen {
     }
 }
 
-impl dioxus_core::WriteMutations for Seen {
-    fn set_attribute(
-        &mut self,
-        name: &'static str,
-        _ns: Option<&'static str>,
-        value: &dioxus_core::AttributeValue,
-        id: dioxus_core::ElementId,
-    ) {
-        let rendered = match value {
-            dioxus_core::AttributeValue::Text(text) => text.clone(),
-            dioxus_core::AttributeValue::Float(n) => n.to_string(),
-            dioxus_core::AttributeValue::Int(n) => n.to_string(),
-            dioxus_core::AttributeValue::Bool(b) => b.to_string(),
-            other => format!("{other:?}"),
-        };
-        self.attrs.push((name.to_owned(), rendered, id));
+impl Seen {
+    fn add(&mut self, node: Node) -> usize {
+        self.nodes.push(node);
+        self.nodes.len() - 1
     }
 
-    fn append_children(&mut self, _: dioxus_core::ElementId, _: usize) {}
-    fn assign_node_id(&mut self, path: &'static [u8], id: dioxus_core::ElementId) {
-        let mut node = self.root;
-        for step in path {
-            node = match node {
-                Some(dioxus_core::TemplateNode::Element { children, .. }) => {
-                    children.get(usize::from(*step))
-                }
-                _ => None,
-            };
-        }
-        if let Some(node) = node {
-            self.keep_statics(node, id);
+    fn top(&self) -> Option<usize> {
+        self.stack.last().copied()
+    }
+
+    /// The top `m` nodes of the stack, taken off it, in the order they were pushed.
+    fn take(&mut self, m: usize) -> Vec<usize> {
+        let at = self.stack.len().saturating_sub(m);
+        self.stack.split_off(at)
+    }
+
+    fn detach(&mut self, node: usize) {
+        if let Some(parent) = self.nodes[node].parent.take() {
+            self.nodes[parent].children.retain(|child| *child != node);
         }
     }
-    fn create_placeholder(&mut self, _: dioxus_core::ElementId) {}
-    fn create_text_node(&mut self, _: &str, _: dioxus_core::ElementId) {}
-    fn load_template(
+
+    /// `nodes` made the children of `parent` from position `at`.
+    fn adopt(&mut self, parent: usize, at: usize, nodes: Vec<usize>) {
+        for node in &nodes {
+            self.detach(*node);
+            self.nodes[*node].parent = Some(parent);
+        }
+        let at = at.min(self.nodes[parent].children.len());
+        self.nodes[parent].children.splice(at..at, nodes);
+    }
+
+    fn position(&self, node: usize) -> Option<(usize, usize)> {
+        let parent = self.nodes[node].parent?;
+        let at = self.nodes[parent]
+            .children
+            .iter()
+            .position(|c| *c == node)?;
+        Some((parent, at))
+    }
+
+    fn deep_clone(&mut self, node: usize) -> usize {
+        let mut copy = self.nodes[node].clone();
+        copy.id = None;
+        copy.parent = None;
+        let children = std::mem::take(&mut copy.children);
+        let made = self.add(copy);
+        let children: Vec<usize> = children.into_iter().map(|c| self.deep_clone(c)).collect();
+        self.adopt(made, 0, children);
+        made
+    }
+}
+
+impl dioxus_core::WriteMutations for Seen {
+    /// The prototype is written afresh for every element, so a fixed attribute is recorded
+    /// against the element that carries it, never a cached copy.
+    fn can_cache_template_roots(&mut self) -> bool {
+        false
+    }
+
+    fn push_id(&mut self, id: dioxus_core::ElementId) {
+        if let Some(node) = self.by_id.get(&id) {
+            self.stack.push(*node);
+        }
+    }
+
+    fn child(&mut self, index: usize) {
+        if let Some(top) = self.stack.pop()
+            && let Some(child) = self.nodes[top].children.get(index)
+        {
+            self.stack.push(*child);
+        }
+    }
+
+    fn pop(&mut self) {
+        self.stack.pop();
+    }
+
+    fn create_element(&mut self, _: &str, _: Option<&str>) {
+        let node = self.add(Node::default());
+        self.stack.push(node);
+    }
+
+    fn create_text(&mut self, _: &str) {
+        let node = self.add(Node::default());
+        self.stack.push(node);
+    }
+
+    fn clone(&mut self) {
+        if let Some(top) = self.stack.pop() {
+            let copy = self.deep_clone(top);
+            self.stack.push(copy);
+        }
+    }
+
+    fn append_children(&mut self, m: usize) {
+        let nodes = self.take(m);
+        if let Some(parent) = self.top() {
+            let at = self.nodes[parent].children.len();
+            self.adopt(parent, at, nodes);
+        }
+    }
+
+    fn replace_with(&mut self, m: usize) {
+        let nodes = self.take(m);
+        if let Some(target) = self.stack.pop()
+            && let Some((parent, at)) = self.position(target)
+        {
+            self.detach(target);
+            self.adopt(parent, at, nodes);
+        }
+    }
+
+    fn insert_after(&mut self, m: usize) {
+        let nodes = self.take(m);
+        if let Some((parent, at)) = self.top().and_then(|anchor| self.position(anchor)) {
+            self.adopt(parent, at + 1, nodes);
+        }
+    }
+
+    fn insert_before(&mut self, m: usize) {
+        let nodes = self.take(m);
+        if let Some((parent, at)) = self.top().and_then(|anchor| self.position(anchor)) {
+            self.adopt(parent, at, nodes);
+        }
+    }
+
+    fn set_attribute(
         &mut self,
-        template: dioxus_core::Template,
-        index: usize,
-        id: dioxus_core::ElementId,
+        name: &str,
+        _ns: Option<&str>,
+        value: dioxus_core::BorrowedAttributeValue<'_>,
     ) {
-        self.root = template.roots.get(index);
-        if let Some(root) = self.root {
-            self.keep_statics(root, id);
+        use dioxus_core::BorrowedAttributeValue as Value;
+        let rendered = match value {
+            Value::Text(text) => text.to_owned(),
+            Value::Float(n) => n.to_string(),
+            Value::Int(n) => n.to_string(),
+            Value::Bool(b) => b.to_string(),
+            other => format!("{other:?}"),
+        };
+        let Some(top) = self.top() else { return };
+        match self.nodes[top].id {
+            Some(id) => self.attrs.push((name.to_owned(), rendered, id)),
+            None => self.nodes[top].fixed.push((name.to_owned(), rendered)),
         }
     }
-    fn replace_node_with(&mut self, _: dioxus_core::ElementId, _: usize) {}
-    fn replace_placeholder_with_nodes(&mut self, _: &'static [u8], _: usize) {}
-    fn insert_nodes_after(&mut self, _: dioxus_core::ElementId, _: usize) {}
-    fn insert_nodes_before(&mut self, _: dioxus_core::ElementId, _: usize) {}
-    fn set_node_text(&mut self, _: &str, _: dioxus_core::ElementId) {}
-    fn create_event_listener(&mut self, name: &'static str, id: dioxus_core::ElementId) {
+
+    fn set_text(&mut self, _: &str) {}
+
+    fn add_event_listener(&mut self, name: &str) {
         // Kept beside the attributes, in order, so an element with a handler and no attribute
-        // of its own (a quire tree item's name) can be found after one that has them.
-        self.attrs.push((LISTENER.to_owned(), name.to_owned(), id));
+        // of its own (a the UI kit tree item's name) can be found after one that has them.
+        if let Some(id) = self.top().and_then(|top| self.nodes[top].id) {
+            self.attrs.push((LISTENER.to_owned(), name.to_owned(), id));
+        }
     }
-    fn remove_event_listener(&mut self, _: &'static str, _: dioxus_core::ElementId) {}
-    fn remove_node(&mut self, _: dioxus_core::ElementId) {}
-    fn push_root(&mut self, _: dioxus_core::ElementId) {}
+
+    fn remove_event_listener(&mut self, _: &str) {}
+
+    fn remove(&mut self) {
+        if let Some(top) = self.stack.pop() {
+            self.detach(top);
+        }
+    }
+
+    fn set_id(&mut self, id: dioxus_core::ElementId) {
+        let Some(top) = self.top() else { return };
+        self.nodes[top].id = Some(id);
+        self.by_id.insert(id, top);
+        let fixed = self.nodes[top].fixed.clone();
+        self.statics
+            .extend(fixed.into_iter().map(|(name, value)| (name, value, id)));
+    }
 }
 
 /// Render `dom` from scratch, recording the dynamic attributes of that first paint.
@@ -585,7 +701,7 @@ pub(in crate::ui) fn key(dom: &mut VirtualDom, key_name: &'static str) -> Seen {
         dom,
         "keydown",
         std::rc::Rc::new(PlatformEventData::new(Box::new(FakeKey(key_name)))),
-        dioxus_core::ElementId(INSIDE_THE_SHELL as usize),
+        dioxus_core::ElementId::from_raw(INSIDE_THE_SHELL as usize),
     );
     paint(dom)
 }
@@ -599,7 +715,7 @@ pub(in crate::ui) fn press(dom: &mut VirtualDom, key: &'static str, element: u32
         dom,
         "keydown",
         std::rc::Rc::new(PlatformEventData::new(Box::new(FakeKey(key)))),
-        dioxus_core::ElementId(element as usize),
+        dioxus_core::ElementId::from_raw(element as usize),
     );
     dom.render_immediate(&mut NoOpMutations);
 }
@@ -607,14 +723,14 @@ pub(in crate::ui) fn press(dom: &mut VirtualDom, key: &'static str, element: u32
 /// An element inside the shell, to deliver key presses to.
 ///
 /// The exact id does not matter — `bubbling: true` means the event climbs to the handler on
-/// the root, as it does in a browser — but it has to be *inside*: ids 1 to 5 are the quire
+/// the root, as it does in a browser — but it has to be *inside*: ids 1 to 5 are the UI kit
 /// root, its stylesheet and frame layers and mailo's stylesheet, all outside `.app`, and an
 /// event dispatched there reaches nothing. 6 is `.app` itself (the element that carries
 /// `data-peek`), found by reading the ids the first render hands out.
 pub(in crate::ui) const INSIDE_THE_SHELL: u32 = 6;
 
 /// What the window draws over the next moments: a picked menu item blinks, then closes, then
-/// acts, on quire's clock.
+/// acts, on the UI kit's clock.
 ///
 /// The blink is about 140 ms and then the field is drawn. Counting out a fixed number of
 /// renders stops before that when every wait returns at once: ten of them are over in a few

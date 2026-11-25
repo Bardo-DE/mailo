@@ -17,21 +17,21 @@ categories = ["email", "data-structures"]
 name = "mail_domain"
 
 [dependencies]
-porter-core.workspace = true
-porter-provider.workspace = true
+account-core.workspace = true
+account-provider.workspace = true
 serde.workspace = true
 chrono.workspace = true
 uuid.workspace = true
 thiserror.workspace = true
-url = "2"
+url = { version = "2.5" }
 
 [features]
 # The values a test starts from (`mail_domain::testing`): off in the program.
 testing = []
 
 [dev-dependencies]
-serde_json = "1"
-proptest = "1"
+serde_json = { version = "1" }
+proptest = { version = "1" }
 # Its own tests use the same defaults the crates above do.
 mail-domain = { package = "mailo-domain", path = ".", features = ["testing"] }
 

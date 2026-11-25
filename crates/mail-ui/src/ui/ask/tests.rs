@@ -245,12 +245,12 @@ fn a_window_started_on_a_thread_opens_in_the_space_that_holds_its_account() {
         vec![
             (
                 "Elsewhere".to_owned(),
-                ds::prelude::SpaceLook::default(),
+                ui_components::prelude::SpaceLook::default(),
                 mail_ui_kit::space::Mail::of(Vec::new()),
             ),
             (
                 "Supervision".to_owned(),
-                ds::prelude::SpaceLook::default(),
+                ui_components::prelude::SpaceLook::default(),
                 mail_ui_kit::space::Mail::of(vec![account]),
             ),
         ],
@@ -397,7 +397,7 @@ async fn a_window_started_on_an_archive_archives_it_and_offers_undo() {
         &mut dom,
         "z",
         PRIMARY,
-        dioxus::dioxus_core::ElementId(INSIDE_THE_SHELL as usize),
+        dioxus::dioxus_core::ElementId::from_raw(INSIDE_THE_SHELL as usize),
     );
     assert!(in_inbox(&built.store), "Undo did not put it back");
 }

@@ -10,12 +10,12 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use dioxus::prelude::*;
-use ds::components::controls::button_model::{Bezel, ImagePosition};
-use ds::file_drop::drag::FileDrop;
-use ds::file_drop::hook::{FileDropHandle, use_file_drop};
-use ds::prelude::*;
-use ds::root::common::Common;
 use mail_client::{CallError, Fault};
+use ui_components::components::controls::button_model::{Bezel, ImagePosition};
+use ui_components::file_drop::drag::FileDrop;
+use ui_components::file_drop::hook::{FileDropHandle, use_file_drop};
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
 
 use super::life;
 use super::page::{Guard, Page};
@@ -40,7 +40,7 @@ pub(super) fn Attach(page: Signal<Page>, label: &'static str, bezel: Bezel) -> E
             icon: Icon::Paperclip,
             title: (image == ImagePosition::Only).then(|| label.to_owned()),
             onclick: on_primary(move || choose(page)),
-            // The composer's tests find this button by its accessible name, which quire copies
+            // The composer's tests find this button by its accessible name, which the UI kit copies
             // onto aria-label only for an icon-only button; a labelled one names it here.
             common: Common { aria_label: Some(label.to_owned()), ..Common::default() },
         }

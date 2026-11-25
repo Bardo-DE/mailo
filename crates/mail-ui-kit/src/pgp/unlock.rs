@@ -7,15 +7,15 @@
 //! zeroed wherever it is dropped. The field is [`FieldKind::Secret`], which never draws a value:
 //! the markup never holds it.
 
-use ds::components::content::label::LabelRole;
-use ds::components::controls::button_model::Answers;
-use ds::components::fields::text_field_model::Invalid;
-use ds::motion::detail::stamp::EventStamp;
-use ds::prelude::*;
-use ds::root::common::Common;
-use ds::root::pass_through::ExtraClass;
 use std::cell::RefCell;
 use std::rc::Rc;
+use ui_components::components::content::label::LabelRole;
+use ui_components::components::controls::button_model::Answers;
+use ui_components::components::fields::text_field_model::Invalid;
+use ui_components::motion::detail::stamp::EventStamp;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
+use ui_components::root::pass_through::ExtraClass;
 
 use dioxus::prelude::*;
 

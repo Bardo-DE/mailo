@@ -5,17 +5,17 @@
 //! institution or a real person's mailbox.
 
 use super::store::gmail_caps;
+use account_core::AccountId;
 use chrono::Datelike;
-use ds::prelude::{SpaceLook, Theme};
-use ds::style::space::palette::Dot;
 use mail_client::testing::{SqliteStore, Store};
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_kit::space::{self, Pinned};
 use mail_ui_kit::today::{self, Today};
-use porter_core::AccountId;
 use std::sync::Arc;
+use ui_components::prelude::{SpaceLook, Theme};
+use ui_components::style::space::palette::Dot;
 
 pub(in crate::ui) struct Work {
     pub store: Arc<SqliteStore>,
@@ -229,7 +229,7 @@ pub(in crate::ui) fn work() -> Work {
         ingest(&store, account, built.messages, built.names);
     }
     let work = SpaceLook {
-        grain: ds::prelude::Grain(35),
+        grain: ui_components::prelude::Grain(35),
         dots: vec![
             Dot {
                 hue: 268.0,

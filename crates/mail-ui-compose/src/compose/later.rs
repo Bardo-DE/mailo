@@ -4,14 +4,13 @@
 //! The times are the snooze menu's: a typed phrase goes through [`mail_logic::snooze::snooze_until`],
 //! and every time is written by [`when_words`], so "Tomorrow 08:00" reads the same everywhere.
 
-use ds::base::geometry::placement::{Align, Side};
-use ds::components::fields::text_field_model::Invalid;
-use ds::components::overlays::popover::Arrow;
-use ds::host::measure::MountedRef;
-use ds::motion::detail::stamp::EventStamp;
-use ds::prelude::*;
-use ds::root::common::Common;
-use ds::root::pass_through::ExtraClass;
+use ui_components::base::geometry::placement::{Align, Side};
+use ui_components::components::fields::text_field_model::Invalid;
+use ui_components::host::measure::MountedRef;
+use ui_components::motion::detail::stamp::EventStamp;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
+use ui_components::root::pass_through::ExtraClass;
 
 use chrono::{DateTime, TimeZone, Utc};
 use dioxus::prelude::*;
@@ -141,7 +140,7 @@ pub fn PickTime(page: Signal<Page>, anchor: Option<MountedRef>) -> Element {
             anchor: mail_ui_kit::menu::anchor_at(anchor),
             placement: Placement::new(Side::Bottom, Align::Start),
             gap: Px(4.0),
-            arrow: Arrow::None,
+            arrow: false,
             onclose: move |()| page.write().float = Float::Closed,
             div {
                 class: "pick-time",
@@ -189,9 +188,9 @@ pub fn scheduled(client: &Client, scope: &Scope) -> Vec<Draft> {
 
 /// The accounts of `shell` that send, among those `scope` shows: whose drafts Scheduled lists.
 pub fn sending_in(
-    sending: &[(String, porter_core::AccountId)],
+    sending: &[(String, account_core::AccountId)],
     scope: &Scope,
-) -> Vec<porter_core::AccountId> {
+) -> Vec<account_core::AccountId> {
     sending
         .iter()
         .filter(|(_, account)| scope.shows(account.clone()))

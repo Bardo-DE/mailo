@@ -1,18 +1,18 @@
 //! One OpenPGP key in the keys Settings lists, its actions, and the questions the page
 //! asks again before an act that cannot be undone — for the certificates' rows too.
 
-use ds::base::press::{PointerButton, Press};
-use ds::components::content::label::LabelRole;
-use ds::components::content::text_runs::RunTone;
-use ds::components::controls::button_model::Answers;
-use ds::components::lists::row::size::RowSize;
-use ds::components::menus::item::item::MenuItem as Line;
-use ds::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
-use ds::components::overlays::sheet_width::SheetWidth;
-use ds::prelude::*;
-use ds::root::common::Common;
-use ds::style::icon::family::PlateFamily;
 use std::path::PathBuf;
+use ui_components::base::press::{PointerButton, Press};
+use ui_components::components::content::label::LabelRole;
+use ui_components::components::content::text_runs::RunTone;
+use ui_components::components::controls::button_model::Answers;
+use ui_components::components::lists::row::size::RowSize;
+use ui_components::components::menus::item::item::MenuItem as Line;
+use ui_components::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
+use ui_components::components::overlays::sheet_width::SheetWidth;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
+use ui_components::style::icon::family::PlateFamily;
 
 use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
@@ -169,7 +169,7 @@ pub fn KeyRow(pgp: PgpKey, confirm: Signal<Confirm>, run: Callback<Job>, busy: B
     }
 }
 
-/// The question the page is asking, if any: quire's alert before an act that cannot be undone,
+/// The question the page is asking, if any: the UI kit's alert before an act that cannot be undone,
 /// or a sheet for an identity file's password. The key or certificate is read again by its
 /// fingerprint, so a question about one that is gone asks nothing.
 #[component]

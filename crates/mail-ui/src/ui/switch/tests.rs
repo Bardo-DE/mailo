@@ -3,17 +3,17 @@ use crate::ui::app::App;
 use crate::ui::fixtures::{
     INSIDE_THE_SHELL, Scripts, Work, chord, dispatching, rebuild_into, root_attr, work,
 };
+use account_core::AccountId;
 use dioxus::prelude::*;
 use dioxus_core::{ElementId, VirtualDom};
-use ds::prelude::{Scheme, SpaceLook, Theme, Word};
-use ds::style::space::frame_vars::FrameVars;
-use ds::style::space::palette::{Dot, derive, gradient};
-use ds::style::space::presets::PRESETS;
 use mail_domain::ThreadId;
 use mail_domain::id::account_id_from_uuid;
 use mail_ui_kit::space::{self, Mail, Scope, SpaceId};
 use mail_ui_kit::view::Shell;
-use porter_core::AccountId;
+use ui_components::prelude::{Scheme, SpaceLook, Theme, Word};
+use ui_components::style::space::frame_vars::FrameVars;
+use ui_components::style::space::palette::{Dot, derive, gradient};
+use ui_components::style::space::presets::PRESETS;
 use uuid::Uuid;
 
 fn account(n: u128) -> AccountId {
@@ -45,7 +45,7 @@ fn dotted(dots: &[Dot]) -> SpaceLook {
     }
 }
 
-/// quire's kit hands back what [`recall_of`] took when the Space was left; [`restore`] shows it
+/// the UI kit's kit hands back what [`recall_of`] took when the Space was left; [`restore`] shows it
 /// again, and what belonged to the Space left (a search, a selection) does not follow.
 #[test]
 fn a_space_gets_its_place_and_thread_back_and_nothing_else() {
@@ -109,10 +109,10 @@ fn rows(page: &str) -> usize {
     page.matches("aria-label=\"Open ").count()
 }
 
-/// Render `dom` as work lands until `done` holds of the page, for at most quire's settle bound
+/// Render `dom` as work lands until `done` holds of the page, for at most the UI kit's settle bound
 /// of wall clock; the page `done` last saw.
 async fn drawn_when(dom: &mut VirtualDom, done: impl Fn(&str) -> bool) -> String {
-    let until = tokio::time::Instant::now() + ds_harness::harness::SETTLE_BOUND;
+    let until = tokio::time::Instant::now() + ui_harness::harness::SETTLE_BOUND;
     loop {
         dom.render_immediate(&mut dioxus_core::NoOpMutations);
         let page = dioxus_ssr::render(dom);
@@ -147,7 +147,7 @@ async fn ctrl_2_repaints_the_frame_and_scopes_the_list() {
         &mut dom,
         "2",
         crate::ui::fixtures::PRIMARY,
-        ElementId(INSIDE_THE_SHELL as usize),
+        ElementId::from_raw(INSIDE_THE_SHELL as usize),
     );
     // The list keeps what it drew until the new Space's query, on its blocking thread, lands:
     // wait for that rather than reading the page once, which raced the thread.
@@ -214,7 +214,7 @@ fn switch_to(dom: &mut VirtualDom, digit: &'static str) -> String {
         dom,
         digit,
         crate::ui::fixtures::PRIMARY,
-        ElementId(INSIDE_THE_SHELL as usize),
+        ElementId::from_raw(INSIDE_THE_SHELL as usize),
     );
     dioxus_ssr::render(dom)
 }
@@ -245,7 +245,7 @@ fn layers(page: &str) -> Vec<(Option<String>, String)> {
 
 /// What `paint.rs` guaranteed, carried to the `Ds` root: the first frame and a switch paint a
 /// Space from the same values. There they were the same `setProperty` pairs in the head script
-/// and the switch script; here they are `ds::FrameVars` of the Space in the resolved scheme,
+/// and the switch script; here they are `ui_components::FrameVars` of the Space in the resolved scheme,
 /// whether the window opened on the Space or switched to it.
 #[tokio::test]
 async fn the_first_frame_and_a_switch_paint_a_space_the_same() {
@@ -254,7 +254,7 @@ async fn the_first_frame_and_a_switch_paint_a_space_the_same() {
         (
             "dark, a preset's dots",
             SpaceLook {
-                grain: ds::prelude::Grain(35),
+                grain: ui_components::prelude::Grain(35),
                 dots: PRESETS[1].dots.to_vec(),
                 theme: Theme::Dark,
             },
@@ -271,7 +271,7 @@ async fn the_first_frame_and_a_switch_paint_a_space_the_same() {
         (
             "system, a hand-made dot",
             SpaceLook {
-                grain: ds::prelude::Grain(35),
+                grain: ui_components::prelude::Grain(35),
                 ..dotted(&[Dot {
                     hue: 164.066_35,
                     chroma: 0.7,
@@ -312,7 +312,7 @@ async fn the_first_frame_and_a_switch_paint_a_space_the_same() {
 
 /// `a_crossfade_freezes_the_old_layer_and_fades_the_other_in`, carried to `Ds`: after a
 /// switch the old gradient is still on a layer, now the hidden one the stylesheet fades out,
-/// and the new one is on the front layer, which fades in. quire's own `FrameLayers` tests
+/// and the new one is on the front layer, which fades in. the UI kit's own `FrameLayers` tests
 /// cover the swap itself; this is the window doing it on a real switch.
 #[tokio::test]
 async fn a_switch_keeps_the_old_gradient_behind_the_new_one() {

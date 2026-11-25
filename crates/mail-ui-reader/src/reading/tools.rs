@@ -18,11 +18,6 @@
 use super::fetch;
 use crate::unsubscribe::{Confirm, Offer, Phase, ask};
 use dioxus::prelude::*;
-use ds::components::controls::button_model::{Bezel, ImagePosition};
-use ds::host::measure::MountedRef;
-use ds::prelude::*;
-use ds::root::common::Common;
-use ds::style::tokens::control_size::ControlSize;
 use mail_client::Client;
 use mail_client::conversation::says;
 use mail_domain::*;
@@ -38,6 +33,11 @@ use mail_ui_kit::view::{FurtherMenu, Opened, Peek, Shell};
 use mail_ui_model::copy;
 use mail_ui_model::copy::menus::offered;
 use std::path::{Path, PathBuf};
+use ui_components::components::controls::button_model::{Bezel, ImagePosition};
+use ui_components::host::measure::MountedRef;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
+use ui_components::style::tokens::control_size::ControlSize;
 
 /// The view menu's modes, in the order it lists them.
 const MODES: [Peek; 3] = [Peek::Side, Peek::CENTER, Peek::FULL];
@@ -52,7 +52,7 @@ fn mode_icon(peek: Peek) -> Icon {
 }
 
 /// The view menu's rows: each mode, the one in use checked, then a window of its own.
-pub(super) fn view_items(current: Peek, keymap: &chordkit::Keymap) -> Vec<MenuItem> {
+pub(super) fn view_items(current: Peek, keymap: &keymap::Keymap) -> Vec<MenuItem> {
     let mut items: Vec<MenuItem> = MODES
         .iter()
         .map(|peek| MenuItem {
@@ -200,7 +200,9 @@ pub(super) fn ReaderMore(
     ));
     if let Some((_, 1)) = files {
         for row in &mut items {
-            if let ds::components::menus::item::item::MenuItem::Item { value, title, .. } = row
+            if let ui_components::components::menus::item::item::MenuItem::Item {
+                value, title, ..
+            } = row
                 && *value == Pick::SaveFiles
             {
                 *title = copy::menus::SAVE_ATTACHMENT.to_owned();
@@ -293,7 +295,7 @@ pub(super) fn ReaderMore(
 fn block_sender(
     shell: Signal<Shell>,
     thread: ThreadId,
-    account: porter_core::AccountId,
+    account: account_core::AccountId,
     email: &str,
 ) {
     let client = mail_ui_kit::live::client();
@@ -333,10 +335,10 @@ pub fn compose_on(shell: Signal<Shell>, thread: ThreadId, what: Composes) {
 /// `items` with the chords of those that have one of mailo's own (Show All Headers, View Source)
 /// beside them, as the window's keymap has them now.
 fn with_keys(
-    items: Vec<ds::components::menus::item::item::MenuItem<Pick>>,
-) -> Vec<ds::components::menus::item::item::MenuItem<Pick>> {
-    use ds::components::menus::item::item::MenuItem as Row;
+    items: Vec<ui_components::components::menus::item::item::MenuItem<Pick>>,
+) -> Vec<ui_components::components::menus::item::item::MenuItem<Pick>> {
     use mail_ui_kit::actions::{Own, tip_own};
+    use ui_components::components::menus::item::item::MenuItem as Row;
     items
         .into_iter()
         .map(|item| {
@@ -429,7 +431,7 @@ fn download(thread: ThreadId) {
     // when it is written.
     let saving = Saving::quick();
     let client = mail_ui_kit::live::client();
-    let toasts = try_consume_context::<ds::stack::toast_hub::ToastHub>();
+    let toasts = try_consume_context::<ui_components::stack::toast_hub::ToastHub>();
     let dir = mail_ui_kit::files::save_dir();
     spawn(async move {
         let done = tokio::task::spawn_blocking(move || save_thread(&client, thread, &dir))
@@ -498,7 +500,7 @@ mod tests {
         for current in MODES {
             let items = view_items(
                 current,
-                &chordkit::Keymap::conventional(chordkit::Platform::MacOs),
+                &keymap::Keymap::conventional(keymap::Platform::MacOs),
             );
             let checked: Vec<&str> = items
                 .iter()

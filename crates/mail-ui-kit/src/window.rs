@@ -3,10 +3,10 @@
 //! context) and not theirs.
 
 use dioxus::prelude::*;
-use ds::prelude::Icon;
-use ds_blitz::WindowLife;
 use mail_domain::ThreadId;
 use std::sync::Arc;
+use ui_blitz::WindowLife;
+use ui_components::prelude::Icon;
 
 /// A conversation to open in a window of its own, and the window's title.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,7 +16,7 @@ pub struct Ask {
     pub title: String,
 }
 
-/// Whatever opens a conversation's window: quire's event loop in the launched window, a recorder
+/// Whatever opens a conversation's window: the UI kit's event loop in the launched window, a recorder
 /// in a test.
 pub trait OpenWindow: Send + Sync + 'static {
     /// Open `ask`'s conversation in a window of its own.
@@ -54,7 +54,7 @@ pub const OPEN_NAME: &str = "Open in new window";
 
 /// The menu row that opens a conversation in its own window, with the key that does it as
 /// `keymap` has it (no key beside it when the keymap binds none).
-pub fn menu_item(keymap: &chordkit::Keymap) -> crate::menu::MenuItem {
+pub fn menu_item(keymap: &keymap::Keymap) -> crate::menu::MenuItem {
     let shortcut = crate::actions::hint_own(keymap, crate::actions::Own::OpenInWindow);
     crate::menu::MenuItem {
         right: shortcut.map_or(crate::menu::Right::None, crate::menu::Right::Shortcut),

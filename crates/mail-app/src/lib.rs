@@ -1,6 +1,6 @@
 //! `mailo`, the application: a window and a command line over one store.
 //!
-//! The two front-ends sit side by side. `mail_ui::ui` is the window, drawn with quire over
+//! The two front-ends sit side by side. `mail_ui::ui` is the window, drawn with the UI kit over
 //! the one client; `mail-cli` is the terminal. Neither names the other: what they share is
 //! `mail_core`, which has no window and no terminal in it (`scripts/check-boundary.sh` holds both
 //! lines). `mail-intents` is a third face, with neither: what the desktop's intent router asks of

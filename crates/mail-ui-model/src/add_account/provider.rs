@@ -1,7 +1,7 @@
-//! What signing mail in means to mailo, as a porter provider: the conversation the add-account
+//! What signing mail in means to mailo, as a the accounts service provider: the conversation the add-account
 //! window's sheet runs.
 //!
-//! porter's sheet machine (`porter_sheet`, driven by the service `porter_client_inproc` hosts) is
+//! the accounts service's sheet machine (`account_sheet`, driven by the service `account_client_inproc` hosts) is
 //! the add-account flow: it asks nothing and clients nothing by itself, it says what to draw and
 //! asks a provider's sign-in what to do next. This file is that sign-in for mail, over what mailo
 //! already has: the address's lookup (`mail_client::discover`), the browser sign-in
@@ -10,7 +10,7 @@
 //! kept here: look only when asked (the lookup sends the domain and nothing else), add only when
 //! told to (`Confirm`), the password goes to the add and nowhere else.
 //!
-//! When the person's own accounts are porter's, the provider is `porter-families`'
+//! When the person's own accounts are the accounts service's, the provider is `account-families`'
 //! and this file goes; the window and its mapping stay as they are.
 
 use mail_client::Client;
@@ -18,6 +18,17 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
+use account_capability::{CapabilityKind, Claim, Offer, Provenance, Subject};
+use account_core::{Account, AccountId, AccountLabel, AuthKind, Credential, Restriction};
+use account_provider::{
+    Issuer, Presented, Provider, ProviderError, ProviderSession, ProviderSpec, RevokeOutcome,
+    SignIn, SignInMode, SignInStart, SignInStep, Signed,
+};
+use account_sheet::{
+    Entry, FieldAnswer, FieldKind, FieldSpec, FieldValue, Manual as Typed, Protocol, SignInFault,
+    SignInInput, manual_form, parse_manual,
+};
+use base_url::WebUrl;
 use chrono::{DateTime, Utc};
 use mail_client::Fault;
 use mail_client::account::{Outcome, Setup};
@@ -25,17 +36,6 @@ use mail_client::discover::{Failed, Found, Looked as Resolved};
 use mail_domain::presets::{self, Preset};
 use mail_domain::{AuthPlan, HttpAuth};
 use mail_logic::password::Password;
-use porter_capability::{CapabilityKind, Claim, Offer, Provenance, Subject};
-use porter_core::{Account, AccountId, AccountLabel, AuthKind, Credential, Restriction};
-use porter_ids::WebUrl;
-use porter_provider::{
-    Issuer, Presented, Provider, ProviderError, ProviderSession, ProviderSpec, RevokeOutcome,
-    SignIn, SignInMode, SignInStart, SignInStep, Signed,
-};
-use porter_sheet::{
-    Entry, FieldAnswer, FieldKind, FieldSpec, FieldValue, Manual as Typed, Presence, Protocol,
-    SignInFault, SignInInput, manual_form, parse_manual,
-};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
@@ -221,7 +221,7 @@ pub fn offered_specs() -> Vec<ProviderSpec> {
     let known = mail_client::discover::providers::set();
     OFFERED
         .iter()
-        .filter_map(|id| porter_core::ProviderId::parse(id).ok())
+        .filter_map(|id| account_core::ProviderId::parse(id).ok())
         .filter_map(|id| known.get(&id))
         .cloned()
         .collect()
@@ -292,15 +292,15 @@ pub fn offered(seams: &Seams, added: &Added, prefill: Option<String>) -> Vec<Mai
         .collect()
 }
 
-/// The session of a mail account in porter's sense: there is none, mailo opens its own.
+/// The session of a mail account in the accounts service's sense: there is none, mailo opens its own.
 #[derive(Debug)]
 pub enum NoSession {}
 
 impl ProviderSession for NoSession {
     async fn access_token(
         &self,
-        _audience: &porter_core::Audience,
-    ) -> Result<porter_core::IssuedToken, ProviderError> {
+        _audience: &account_core::Audience,
+    ) -> Result<account_core::IssuedToken, ProviderError> {
         match *self {}
     }
 
@@ -317,7 +317,7 @@ impl Provider for MailProvider {
         &self.spec
     }
 
-    // The accounts mailo signs in are mailo's, not porter's: nothing asks the service for what
+    // The accounts mailo signs in are mailo's, not the accounts service's: nothing asks the service for what
     // an account can do, a session or a revoke.
     async fn discover(
         &self,
@@ -496,13 +496,13 @@ fn form(wants: Wants, prefill: Option<&str>) -> Vec<FieldSpec> {
     let address = FieldSpec {
         kind: FieldKind::Address,
         entry: Entry::Plain,
-        presence: Presence::Required,
+        required: true,
         prefill: prefill.map(str::to_owned),
     };
     let secret = |kind| FieldSpec {
         kind,
         entry: Entry::Secret,
-        presence: Presence::Required,
+        required: true,
         prefill: None,
     };
     let mut fields = vec![address];

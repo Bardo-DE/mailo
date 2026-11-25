@@ -4,6 +4,7 @@
 //! in when that one does, else the first that does, switched to as ⌘1-9 would. Two accounts, two
 //! Spaces, and nothing reaches the desktop: the store and config are a `TempDir`'s.
 
+use account_core::AccountId;
 use mail_core::{Arrival, SqliteStore, Store as _, absorb};
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::{
@@ -13,7 +14,6 @@ use mail_ui::ui::ask::{Inbox, Open, Thread};
 use mail_ui::ui::native::{ActivationToken, Requests};
 use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_kit::space::{self, Mail};
-use porter_core::AccountId;
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::seed::with_account;
@@ -86,7 +86,7 @@ fn dinner(store: &SqliteStore) -> ThreadId {
 fn two_spaces(work: Vec<AccountId>, home: Vec<AccountId>) -> (Window, UnboundedSender<Open>) {
     let (requests, queue): (Requests, UnboundedSender<Open>) = Requests::local();
     let window = Window::open_with(chrono::Utc::now(), with_home, move |dir, contexts| {
-        let look = ds::prelude::SpaceLook::default;
+        let look = ui_components::prelude::SpaceLook::default;
         let spaces = space::built(
             vec![
                 ("Work".to_owned(), look(), Mail::of(work)),

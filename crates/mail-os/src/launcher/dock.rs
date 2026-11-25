@@ -1,7 +1,7 @@
 //! The count on the macOS Dock tile: `NSApp.dockTile.badgeLabel`.
 //!
 //! AppKit may only be touched on the main thread. A count said there (a window's document runs on
-//! it: winit's loop, which quire's `launch` runs, is the main thread's run loop on macOS) is drawn
+//! it: winit's loop, which the UI kit's `launch` runs, is the main thread's run loop on macOS) is drawn
 //! at once; one said on another thread (mailo.app's own count, kept by a thread of its own while
 //! no window is open) is handed to the main queue, which that run loop drains, and drawn there.
 //! Nothing unsafe is done either way. Zero clears the badge. The Dock drops it when mailo quits.

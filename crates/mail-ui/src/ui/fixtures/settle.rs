@@ -5,16 +5,16 @@
 //! ([`settle_for`]), and render until the page says it is done ([`settle_until`]). What differed
 //! between copies of one kind was a number.
 //!
-//! The fourth is for a test that looks at a state lasting only until one of quire's timers
+//! The fourth is for a test that looks at a state lasting only until one of the UI kit's timers
 //! fires, a row's exit under way: on the wall clock a loaded machine lets the timer run out
 //! before the test's next step, so the test installs a [`VirtualClock`] before it builds the dom
-//! and moves it itself ([`step_clock_until`], [`step_clock`]). Quire's timers then wait for the
+//! and moves it itself ([`step_clock_until`], [`step_clock`]). The UI kit's timers then wait for the
 //! test, and everything else (the store, the dom's own tasks) still runs on real time.
 
 use super::dom::Seen;
 use dioxus::dioxus_core::{NoOpMutations, VirtualDom};
-use ds::base::time::clock::VirtualClock;
 use std::time::Duration;
+use ui_components::base::time::clock::VirtualClock;
 
 /// Render whatever the dom has pending until it has been quiet for 80 ms, for at most twelve
 /// renders. What a test calls after an event whose work is a task or two.
@@ -79,7 +79,7 @@ pub(in crate::ui) async fn settle_until(
     }
 }
 
-/// Step quire's `clock` timer by timer until `done` holds, rendering until quiet after each
+/// Step the UI kit's `clock` timer by timer until `done` holds, rendering until quiet after each
 /// step, for at most `bound` of that clock. While no timer is waiting, the dom's other work (a
 /// store write, a reload) is waited for on real time instead, for at most ten seconds of it.
 /// Panics with the page if `done` never holds.
@@ -100,14 +100,14 @@ pub(in crate::ui) async fn step_clock_until(
             Some(due) => clock.advance_to(due),
             None => assert!(
                 started.elapsed() < Duration::from_secs(10),
-                "the page never got there within {bound:?} of quire's clock:\n{}",
+                "the page never got there within {bound:?} of the UI kit's clock:\n{}",
                 dioxus_ssr::render(dom)
             ),
         }
     }
 }
 
-/// Move quire's `clock` on by `span`, stopping at each timer due inside it, in order, and at
+/// Move the UI kit's `clock` on by `span`, stopping at each timer due inside it, in order, and at
 /// the span's end; at each stop render until quiet and hand `each` the page.
 pub(in crate::ui) async fn step_clock(
     dom: &mut VirtualDom,

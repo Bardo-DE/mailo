@@ -8,6 +8,7 @@
 //! the junk filter in sequence, as a sync pass did; the expectations have not changed since.
 
 use crate::support::{account, store};
+use account_core::AccountId;
 use chrono::{DateTime, TimeZone, Utc};
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
@@ -15,7 +16,6 @@ use mail_logic::arrival::{ArrivalEffect, Speaking};
 use mail_logic::junk::{ENOUGH, Filtering, Order, Policy, Treat};
 use mail_store::SqliteStore;
 use mail_store::Store;
-use porter_core::AccountId;
 
 pub(crate) fn other() -> AccountId {
     account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000a2"))

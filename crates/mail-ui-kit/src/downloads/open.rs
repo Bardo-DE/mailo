@@ -1,5 +1,5 @@
 //! A saved file, opened in the app the system gives its kind, or shown in its folder. On the
-//! quire desktop a file opens in anyview, the desktop's viewer, which shows nearly every kind an
+//! the UI kit desktop a file opens in anyview, the desktop's viewer, which shows nearly every kind an
 //! attachment comes in. Elsewhere, or when anyview does not answer, the desktop's own
 //! open-a-file service hands it to the app the person chose for its kind; the system's opener
 //! program is the way when no such service runs.
@@ -61,7 +61,7 @@ fn opened(
 
 /// `path` opened in its app: anyview, else the desktop's service, else the system's opener.
 fn launch(path: &Path) -> Result<(), NotOpened> {
-    #[cfg(all(feature = "quire-desktop", not(any(target_os = "macos", windows))))]
+    #[cfg(all(feature = "desktop", not(any(target_os = "macos", windows))))]
     if in_anyview(path).is_ok() {
         return Ok(());
     }
@@ -173,9 +173,9 @@ fn by_service(path: &Path) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// anyview's `Open` on the session bus (`org.quire.Anyview1`, which starts anyview when it is not
+/// anyview's `Open` on the session bus (`org.bardo.Anyview1`, which starts anyview when it is not
 /// running): an array of absolute paths to files that exist.
-#[cfg(all(feature = "quire-desktop", not(any(target_os = "macos", windows))))]
+#[cfg(all(feature = "desktop", not(any(target_os = "macos", windows))))]
 fn in_anyview(path: &Path) -> Result<(), String> {
     let full = path.canonicalize().map_err(|e| e.to_string())?;
     let full = full
@@ -184,9 +184,9 @@ fn in_anyview(path: &Path) -> Result<(), String> {
     let connection = zbus::blocking::Connection::session().map_err(|e| e.to_string())?;
     connection
         .call_method(
-            Some("org.quire.Anyview1"),
-            "/org/quire/Anyview1",
-            Some("org.quire.Anyview1"),
+            Some("org.bardo.Anyview1"),
+            "/org/bardo/Anyview1",
+            Some("org.bardo.Anyview1"),
             "Open",
             &(vec![full],),
         )

@@ -1,4 +1,4 @@
-//! The JSON that crosses `org.quire.IntentProvider1`, written out here rather than shared.
+//! The JSON that crosses `org.bardo.IntentProvider1`, written out here rather than shared.
 //!
 //! The desktop's router (docket) sends an invocation as JSON text and reads back JSON text, and
 //! its Rust types are what define the forms. They live in a repository mailo does not depend on,

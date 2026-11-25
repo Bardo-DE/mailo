@@ -2,11 +2,11 @@
 //! finished pass of it, and what its server allows between passes.
 
 use crate::{ClientError, Query, Topics};
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_core::sync::fresh::pace_of;
 use mail_logic::fetch::fresh::Pace;
 use mail_store::SqliteStore;
-use porter_core::AccountId;
 
 /// The [`Pace`] of each of the accounts asked.
 #[derive(Debug, Clone, PartialEq, Eq)]

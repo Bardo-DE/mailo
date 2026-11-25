@@ -2,7 +2,7 @@
 //! the activation token the server minted for the click.
 //!
 //! One listener for the whole process, on a session-bus connection of its own, instead of a
-//! thread parked on each notification shown. The server (sill's, or any that speaks version 1.2 of
+//! thread parked on each notification shown. The server (the shell's, or any that speaks version 1.2 of
 //! the specification) emits `ActivationToken(id, token)` and then `ActionInvoked(id, action)`
 //! when the bubble is clicked, and `NotificationClosed(id, reason)` when it goes. `notify-rust`
 //! does not surface the first, and a window opened without the token may open behind the one in
@@ -219,7 +219,7 @@ mod tests {
         Opens::Thread(ThreadId::from_uuid(uuid::Uuid::from_u128(n)))
     }
 
-    fn account() -> porter_core::AccountId {
+    fn account() -> account_core::AccountId {
         mail_domain::id::account_id_from_uuid(uuid::Uuid::from_u128(0xacc))
     }
 

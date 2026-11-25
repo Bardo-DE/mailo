@@ -4,7 +4,7 @@
 use blitz_dom::BaseDocument;
 use dioxus::prelude::*;
 use dioxus_native_dom::NodeHandle;
-use ds::base::time::{FRAME_SLACK, clock::sleep};
+use ui_components::base::time::{FRAME_SLACK, clock::sleep};
 
 /// How many frames a task waits for the window's document to be free before it gives up.
 const TRIES: usize = 30;

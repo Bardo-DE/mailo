@@ -6,14 +6,14 @@
 //! when the file turns out to need one: typed into a [`Password`], moved into the one import
 //! that uses it, and dropped with it — never drawn, never in a signal.
 
-use ds::base::press::{PointerButton, Press};
-use ds::components::content::text_runs::RunTone;
-use ds::components::lists::row::size::RowSize;
-use ds::components::menus::item::item::MenuItem as Line;
-use ds::prelude::*;
-use ds::root::common::Common;
-use ds::style::icon::family::PlateFamily;
 use std::path::{Path, PathBuf};
+use ui_components::base::press::{PointerButton, Press};
+use ui_components::components::content::text_runs::RunTone;
+use ui_components::components::lists::row::size::RowSize;
+use ui_components::components::menus::item::item::MenuItem as Line;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
+use ui_components::style::icon::family::PlateFamily;
 
 use chrono::{DateTime, Utc};
 use dioxus::prelude::*;

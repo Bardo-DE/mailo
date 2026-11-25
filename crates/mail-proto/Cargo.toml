@@ -17,13 +17,13 @@ categories = ["email", "network-programming"]
 name = "mail_proto"
 
 [dependencies]
-porter-core.workspace = true
-porter-provider.workspace = true
+account-core.workspace = true
+account-provider.workspace = true
 mail-domain.workspace = true
 mail-mime.workspace = true
 chrono.workspace = true
 thiserror.workspace = true
-base64 = "0.22"
+base64 = { version = "0.22" }
 # A-labels for an envelope domain when the server did not list SMTPUTF8 (RFC 6531).
 # The major is already locked at 1.1.0 by the `url` crate; this calls `idna::domain_to_ascii`.
 idna = "1"
@@ -33,16 +33,16 @@ idna = "1"
 imap-proto = "0.16"
 nom = "7"
 # JMAP's requests and responses (`jmap`). Already in the lock through mail-runtime.
-serde_json = "1"
+serde_json = { version = "1" }
 
 [lints]
 workspace = true
 
 [dev-dependencies]
-porter-ids.workspace = true
+base-time.workspace = true
 # The values a test starts from (`mail_domain::testing`): the program never has them.
 mail-domain = { workspace = true, features = ["testing"] }
-proptest = "1"
+proptest = { version = "1" }
 chrono.workspace = true
 nom = "7"
 uuid = { workspace = true }

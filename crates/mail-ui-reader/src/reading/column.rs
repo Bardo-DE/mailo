@@ -10,10 +10,10 @@
 
 use super::{Reader, ReaderIn};
 use dioxus::prelude::*;
-use ds::components::overlays::empty_state::{EmptyForm, EmptyState};
 use mail_domain::ThreadId;
 use mail_ui_kit::composing::Composing;
 use mail_ui_kit::view::Shell;
+use ui_components::components::overlays::empty_state::{EmptyForm, EmptyState};
 
 /// Draw the open conversation with the reply under it, or the composer's page, or, with nothing
 /// open, the empty state.

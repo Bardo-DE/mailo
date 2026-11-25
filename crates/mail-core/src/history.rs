@@ -39,13 +39,13 @@ pub fn listed(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use account_core::AccountId;
     use chrono::TimeZone;
     use mail_domain::id::account_id_from_uuid;
     use mail_domain::{
         Address, Body, Change, ChangeId, MailboxRole, Message, MessageId, MessageKey, Patch,
         ReadState, Star,
     };
-    use porter_core::AccountId;
 
     fn account(n: u128) -> AccountId {
         account_id_from_uuid(uuid::Uuid::from_u128(0xa0 + n))

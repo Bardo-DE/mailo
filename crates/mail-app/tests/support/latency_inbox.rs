@@ -1,13 +1,13 @@
 //! The inbox `native_latency` times against: one account, [`THREADS`] conversations of a few
 //! kilobytes of HTML each, and the window's configuration over it.
 
-use ds_blitz::{NetPolicy, PrintOutcome};
-use ds_harness::{Clock, HarnessConfig, Viewport};
 use mail_core::SqliteStore;
 use mail_core::{Arrival, absorb};
 use mail_domain::*;
 use mail_ui_kit::appearance::WindowDirs;
 use std::sync::Arc;
+use ui_blitz::{NetPolicy, PrintOutcome};
+use ui_harness::{Clock, HarnessConfig, Viewport};
 
 use crate::store::acct_account;
 

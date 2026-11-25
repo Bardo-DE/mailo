@@ -1,5 +1,5 @@
 /* ---- a calendar invitation: a card at the top of the message, drawn by us, never inside the
-   sender's HTML. Layout only: the words are quire's Label, the tag and the attendees its Chip,
+   sender's HTML. Layout only: the words are the UI kit's Label, the tag and the attendees its Chip,
    the three answers its SegmentedControl. ---- */
 .invite {
   display: grid; gap: var(--s-10); margin: 0 0 var(--s-14); padding: var(--s-12) var(--s-14);

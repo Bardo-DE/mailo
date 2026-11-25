@@ -1,5 +1,5 @@
 //! The add-account flow's draft: what the person has typed or switched on the step on screen,
-//! and the conversation between that and porter's `SheetView` / `SheetInput`.
+//! and the conversation between that and the accounts service's `SheetView` / `SheetInput`.
 //!
 //! The flow is controlled: the service says what to show (a [`SheetView`]) and the window owns
 //! every value a step shows (what is typed, the cursor, the switches) in a [`Draft`]. Everything
@@ -8,18 +8,18 @@
 //! Nothing here draws, reads a secret store or talks to a service; how a step is drawn is the
 //! front-end's.
 //!
-//! A typed password lives in the draft and nowhere else, as porter's `SecretText` (its `Debug`
+//! A typed password lives in the draft and nowhere else, as the accounts service's `SecretText` (its `Debug`
 //! prints nothing); the draft empties it as it sends.
 
-use porter_capability::KindToggle;
-use porter_core::{ProviderId, SecretText};
-use porter_ids::WebUrl;
-use porter_sheet::{
-    Entry, FieldAnswer, FieldKind, FieldProblem, FieldSpec, FieldValue, Presence, ProviderRow,
-    RowKind, ServiceState, SheetInput, SheetView, SignInFault, form_problem, refit,
+use account_capability::KindToggle;
+use account_core::{ProviderId, SecretText};
+use account_sheet::{
+    Entry, FieldAnswer, FieldKind, FieldProblem, FieldSpec, FieldValue, ProviderRow, RowKind,
+    ServiceState, SheetInput, SheetView, SignInFault, form_problem, refit,
 };
+use base_url::WebUrl;
 
-/// A row of the provider list: a provider, or the generic "Other…" row quire's list adds.
+/// A row of the provider list: a provider, or the generic "Other…" row the UI kit's list adds.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ListKey {
     /// A provider of the list.
@@ -45,7 +45,7 @@ pub enum CopyMark {
 pub struct FieldDraft {
     pub kind: FieldKind,
     pub entry: Entry,
-    pub presence: Presence,
+    pub required: bool,
     pub value: FieldValue,
 }
 
@@ -61,13 +61,13 @@ impl FieldDraft {
         FieldDraft {
             kind: spec.kind,
             entry: spec.entry,
-            presence: spec.presence,
+            required: spec.required,
             value,
         }
     }
 
     /// The field as a refit form shapes it: what it prefills, except a secret, which stays what
-    /// was typed (porter's form has none to carry).
+    /// was typed (the accounts service's form has none to carry).
     fn refitted(spec: &FieldSpec, kept: Option<&FieldDraft>) -> FieldDraft {
         let value = match (spec.entry, kept.map(|field| &field.value)) {
             (Entry::Secret, Some(secret @ FieldValue::Secret(_))) => secret.clone(),
@@ -78,7 +78,7 @@ impl FieldDraft {
         FieldDraft {
             kind: spec.kind,
             entry: spec.entry,
-            presence: spec.presence,
+            required: spec.required,
             value,
         }
     }
@@ -257,7 +257,7 @@ pub fn acted(flow: Sheet, action: Action) -> (Sheet, Option<SheetInput>) {
     )
 }
 
-/// Whether porter's flow tries a sign-in again after `fault`: not after a refusal by the
+/// Whether the accounts service's flow tries a sign-in again after `fault`: not after a refusal by the
 /// organisation or a missing client id, which asking again does not change (its `retryable`).
 /// A retry it would not answer is never sent: the flow would wait for a view that never comes,
 /// and drop every press after it, Back and all.
@@ -358,7 +358,7 @@ fn answers_of(draft: &Draft) -> Vec<FieldAnswer> {
     draft.fields.iter().map(FieldDraft::answer).collect()
 }
 
-/// The form `specs` as the draft's answers shape it: porter's `refit`, so the draft and the
+/// The form `specs` as the draft's answers shape it: the accounts service's `refit`, so the draft and the
 /// service agree on which fields there are.
 fn shaped(specs: &[FieldSpec], draft: &Draft) -> Vec<FieldSpec> {
     refit(specs, &answers_of(draft))
@@ -377,7 +377,7 @@ fn reshaped(specs: &[FieldSpec], draft: Draft) -> Draft {
     Draft { fields, ..draft }
 }
 
-/// What is wrong with the form as typed, if anything: porter's `form_problem`, the one rule the
+/// What is wrong with the form as typed, if anything: the accounts service's `form_problem`, the one rule the
 /// service sends by too.
 pub fn problem_of(specs: &[FieldSpec], draft: &Draft) -> Option<FieldProblem> {
     form_problem(&shaped(specs, draft), &answers_of(draft))
@@ -413,9 +413,9 @@ fn submit(specs: &[FieldSpec], draft: Draft) -> (Draft, Option<SheetInput>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use porter_capability::{AbsentReason, CapabilityKind, Toggle};
-    use porter_core::{AccountLabel, LimitReason};
-    use porter_sheet::{
+    use account_capability::{AbsentReason, CapabilityKind};
+    use account_core::{AccountLabel, LimitReason};
+    use account_sheet::{
         ProblemKind, Protocol, Review, ReviewView, ServiceRow, SignInFault, SignInView, manual_form,
     };
 
@@ -450,7 +450,7 @@ mod tests {
         FieldSpec {
             kind,
             entry,
-            presence: Presence::Required,
+            required: true,
             prefill: None,
         }
     }
@@ -479,13 +479,13 @@ mod tests {
                 services: vec![
                     ServiceRow {
                         kind: CapabilityKind::Mail,
-                        state: ServiceState::Offered(Toggle::On),
+                        state: ServiceState::Offered(true),
                         limit: None,
                         access: None,
                     },
                     ServiceRow {
                         kind: CapabilityKind::Storage,
-                        state: ServiceState::Offered(Toggle::Off),
+                        state: ServiceState::Offered(false),
                         limit: Some(LimitReason::AppFolderOnly),
                         access: None,
                     },
@@ -503,7 +503,7 @@ mod tests {
         })
     }
 
-    /// The form porter asks when the lookup found no server: IMAP, guessed from `example.test`.
+    /// The form the accounts service asks when the lookup found no server: IMAP, guessed from `example.test`.
     fn servers() -> SheetView {
         SheetView::SignIn(SignInView {
             row: None,
@@ -653,11 +653,11 @@ mod tests {
                 Some(SheetInput::Confirm(vec![
                     KindToggle {
                         kind: CapabilityKind::Mail,
-                        toggle: Toggle::On,
+                        toggle: true,
                     },
                     KindToggle {
                         kind: CapabilityKind::Storage,
-                        toggle: Toggle::Off,
+                        toggle: false,
                     },
                 ])),
             ),

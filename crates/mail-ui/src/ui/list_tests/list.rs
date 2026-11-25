@@ -101,7 +101,7 @@ mod searching_in_the_window {
             &mut dom,
             "k",
             crate::ui::fixtures::PRIMARY,
-            dioxus_core::ElementId(crate::ui::fixtures::INSIDE_THE_SHELL as usize),
+            dioxus_core::ElementId::from_raw(crate::ui::fixtures::INSIDE_THE_SHELL as usize),
         );
         let drawn = crate::ui::fixtures::drain_seen(&mut dom);
         let field = *drawn
@@ -191,7 +191,7 @@ async fn the_unread_filter_key_waits_for_an_open_menu() {
         .with_root_context(built.dirs.clone());
     let seen = rebuild_into(&mut dom);
     let seen = seen.merge(drain_seen(&mut dom));
-    let shell = dioxus_core::ElementId(INSIDE_THE_SHELL as usize);
+    let shell = dioxus_core::ElementId::from_raw(INSIDE_THE_SHELL as usize);
     let page = until(&mut dom, |page| page.contains("ds-list-item")).await;
     assert!(!page.contains(FILTER_ROW), "the row before any key");
 

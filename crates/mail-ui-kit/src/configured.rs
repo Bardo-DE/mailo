@@ -2,7 +2,7 @@
 //! `settings.toml`, `keyboard.json` or `spaces.json`, the others read theirs again.
 //!
 //! A `Signal` belongs to one VirtualDom, so a window cannot read another's. [`Counter`] is the
-//! count every window gets as a root context (quire hands each window the same `AppConfig`
+//! count every window gets as a root context (the UI kit hands each window the same `AppConfig`
 //! contexts). Each window publishes its own moves to it and follows everyone else's: a move it
 //! hears from another window moves its own count by one. [`Bridge`] is that bookkeeping, pure,
 //! so a window never re-publishes what it only followed (two windows would otherwise wake each

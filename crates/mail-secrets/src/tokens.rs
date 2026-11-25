@@ -4,8 +4,8 @@
 //! An access token lasts about an hour. [`TokenSource`] is what an engine asks before every
 //! operation, and again when a server refuses a token that looked valid: "give me the credential
 //! to present", "renew it once, because it was refused". The engine takes tokens from nowhere
-//! else. [`OAuthTokens`] is the source that renews in process, through porter-oauth, over the
-//! account's secrets (`porter_secrets`).
+//! else. [`OAuthTokens`] is the source that renews in process, through account-oauth, over the
+//! account's secrets (`account_secrets`).
 //!
 //! It holds each of the account's access tokens to the issuer's schedule, not the pass's: the
 //! incoming one in a [`Held`] cell that the backend's session factory reads each time it
@@ -17,13 +17,13 @@ use crate::CredentialError;
 use crate::SecretTrouble;
 use crate::authorize::exchange_failure;
 use crate::clients;
+use account_core::{AccountId, Credential, GrantedScopes, SecretKey, SecretPurpose, SecretText};
+use account_oauth::{is_due, redeem_scope, refresh_scoped_detailed};
+use account_provider::ClientEntry;
+use base_time::UnixSeconds;
 use chrono::{DateTime, Utc};
 use mail_domain::{AccountPlan, AuthPlan, Incoming, Outgoing, Retry, Retryable};
 use mail_net::Failure;
-use porter_core::{AccountId, Credential, GrantedScopes, SecretKey, SecretPurpose, SecretText};
-use porter_ids::UnixSeconds;
-use porter_oauth::{is_due, redeem_scope, refresh_scoped_detailed};
-use porter_provider::ClientEntry;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
@@ -244,7 +244,7 @@ pub(crate) async fn refresh(
 }
 
 /// The scopes the issuer says `tokens` were granted, or unknown where its answer does not say.
-pub(crate) fn granted(tokens: &porter_oauth::TokenResponse) -> GrantedScopes {
+pub(crate) fn granted(tokens: &account_oauth::TokenResponse) -> GrantedScopes {
     let scopes = tokens.granted_scopes();
     if scopes.is_empty() {
         GrantedScopes::unknown()
@@ -450,11 +450,6 @@ async fn sign_in_refresh(
         | Credential::KeyPair { .. } => Err(CredentialError::Secrets(Failure::said(
             "sending through Graph needs a Microsoft sign-in",
         ))),
-        // A kind this build does not know is not read as "no sign-in" (which asks the person to
-        // sign in again and writes over it): the account waits for a build that knows it.
-        _ => Err(CredentialError::connect(Failure::said(
-            "the credential kept for this account is of a kind this build does not know",
-        ))),
     }
 }
 
@@ -471,7 +466,7 @@ struct Spent {
     refused_sending: Option<String>,
 }
 
-/// One OAuth account's tokens, kept fresh in process through porter-oauth.
+/// One OAuth account's tokens, kept fresh in process through account-oauth.
 pub struct OAuthTokens {
     account: AccountId,
     address: String,
@@ -740,7 +735,7 @@ mod tests {
     use super::*;
 
     /// A keyring that answers every read with one refusal.
-    struct Refusing(fn() -> porter_secrets::SecretsError);
+    struct Refusing(fn() -> account_secrets::SecretsError);
 
     impl AccountSecrets for Refusing {
         fn get<'a>(
@@ -779,10 +774,10 @@ mod tests {
         let account = mail_domain::id::account_id_from_uuid(uuid::uuid!(
             "00000000-0000-4000-8000-0000000000a1"
         ));
-        let empty = porter_secrets::MemorySecrets::default();
+        let empty = account_secrets::MemorySecrets::default();
         assert!(kept_graph(&empty, account.clone()).await.unwrap().is_none());
 
-        let locked = Refusing(|| porter_secrets::SecretsError::Locked);
+        let locked = Refusing(|| account_secrets::SecretsError::Locked);
         let why = kept_graph(&locked, account).await.unwrap_err();
         assert_eq!(
             SecretTrouble::of(&why),

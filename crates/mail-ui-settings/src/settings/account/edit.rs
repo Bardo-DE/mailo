@@ -10,11 +10,6 @@
 //! the next refresh of the server's folders keeps it; "Automatic" gives the role back.
 
 use dioxus::prelude::*;
-use ds::components::fields::field_row::FieldRow;
-use ds::components::menus::item::item::MenuItem;
-use ds::components::menus::pop_up_button::PopUpButton;
-use ds::prelude::*;
-use ds::root::common::Common;
 use mail_client::Syncing;
 use mail_domain::MailboxRole;
 use mail_ui_kit::common::Problem;
@@ -22,6 +17,11 @@ use mail_ui_kit::data::AccountRow;
 use mail_ui_model::copy;
 use mail_ui_model::copy::fields::account as field;
 use mail_ui_model::copy::status::account as said;
+use ui_components::components::fields::field_row::FieldRow;
+use ui_components::components::menus::item::item::MenuItem;
+use ui_components::components::menus::pop_up_button::PopUpButton;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
 
 /// Write one preference with `write`, off the thread that draws (the store's writer may be
 /// held by a sync): what names the account reads it again when the client sees the store move,

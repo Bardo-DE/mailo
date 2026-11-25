@@ -15,11 +15,11 @@
 use std::sync::Mutex;
 
 use dioxus::prelude::*;
-use ds::components::content::pdf_thumb::PdfPage;
-use ds::prelude::*;
-use ds::style::icon::render::Glyph;
 use mail_client::Client;
 use mail_domain::MessageId;
+use ui_components::components::content::pdf_thumb::PdfPage;
+use ui_components::prelude::*;
+use ui_components::style::icon::render::Glyph;
 
 use mail_client::attachment_image::{self, Kind, Picture, Unavailable};
 use mail_ui_kit::view::Shell;
@@ -103,9 +103,9 @@ pub(super) fn thumbnail(client: &Client, message: MessageId, index: usize) -> Sh
         return had;
     }
     let shown = match client.preview().load(message, index) {
-        Ok((Kind::Pdf, bytes)) => Shown::Pdf(ds_blitz::pdf_thumb_bytes(
+        Ok((Kind::Pdf, bytes)) => Shown::Pdf(ui_blitz::pdf_thumb_bytes(
             bytes,
-            ds_blitz::DeviceBox {
+            ui_blitz::DeviceBox {
                 width: attachment_image::SMALL.width,
                 height: attachment_image::SMALL.height,
             },

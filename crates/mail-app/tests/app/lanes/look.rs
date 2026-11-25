@@ -2,12 +2,12 @@
 //! search panel's rows, an open menu's items, and the outbox's submissions.
 
 use chrono::{DateTime, Utc};
-use ds_harness::Harness;
 use mail_core::{SqliteStore, Store};
 use mail_domain::{
     DraftId, Filter, MailboxRole, PageReq, Property, ProtoOp, Query, Sort, SortDir, TextMatch,
     ThreadSummary,
 };
+use ui_harness::Harness;
 
 use super::seed::account;
 
@@ -78,7 +78,7 @@ pub fn submenu_item_of(harness: &Harness, name: &str) -> Option<usize> {
     })
 }
 
-/// A submenu's rows: quire draws each submenu as a menu panel one level deeper.
+/// A submenu's rows: the UI kit draws each submenu as a menu panel one level deeper.
 pub const SUBMENU_LIST: &str = ".ds-menu[*|data-depth=\"1\"] .ds-menu-list";
 
 /// One submission waiting in the outbox: its draft, recipients and bytes.
@@ -172,9 +172,9 @@ fn named(harness: &Harness, selector: &str) -> String {
 }
 
 /// The button size rule, on what `harness` draws now (`screen` names it): nothing mailo sizes is
-/// Mini (its list, reader and composer, and every button; quire's own parts, a Space tile's badge
-/// among them, keep the sizes quire gives them); a Large button is a toolbar's; and a glyph on a
-/// row, in the reader or in the composer is 14 px or larger, quire's 11 and 13 px rungs unused.
+/// Mini (its list, reader and composer, and every button; the UI kit's own parts, a Space tile's badge
+/// among them, keep the sizes the UI kit gives them); a Large button is a toolbar's; and a glyph on a
+/// row, in the reader or in the composer is 14 px or larger, the UI kit's 11 and 13 px rungs unused.
 pub fn sizes_hold(harness: &Harness, screen: &str) {
     for mini in [
         ".list [*|data-size=\"mini\"]",

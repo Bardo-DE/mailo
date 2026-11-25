@@ -121,7 +121,7 @@ cargo test --doc --workspace
 - Protocol tests are byte transcripts (`crates/mail-proto/tests/traces/FORMAT.md`).
 - No test touches the network. Live tests are `#[ignore]`d and run by `./scripts/live-tests.sh`,
   which starts the servers they need from committed scripts.
-- A conclusion about what the user sees is checked in the real window: `ds_harness::Harness`
+- A conclusion about what the user sees is checked in the real window: `ui_harness::Harness`
   drives Blitz headlessly (`crates/mail-app/tests/app/native_harness.rs`).
 
 ### An assertion that was already true proves nothing
@@ -170,7 +170,7 @@ for s in scripts/check-*.sh; do bash "$s"; done
   is propagated, shown to the person, logged with `Logged::or_log`, or ignored with a reason.
 - `check-copy.sh`: visible string literals under `crates/mail-ui/src/ui` outside `crates/mail-ui-model/src/copy/` are
   counted against `scripts/copy-literals.txt`.
-- `check-fork-patches.sh`: the `[patch.crates-io]` block matches quire's at the pinned rev.
+- `check-fork-patches.sh`: the `[patch.crates-io]` block matches the UI kit's at the pinned rev.
 - `check-nodef.sh`: every library crate builds with no default features.
 
 A ratchet fails when a count rises, and also when it falls until the list is updated to match:
@@ -190,15 +190,15 @@ Ellipsis is `…` and the apostrophe `’`. `docs/design-language.md` has the re
 ## CSS
 
 mailo's stylesheets (`crates/mail-ui/src/ui/style/*.css`) say where things go, never how they
-look: every colour, size, radius, weight, shadow and duration is a quire token, every control a
-quire component. The style tests hold four coherence rules:
+look: every colour, size, radius, weight, shadow and duration is a the UI kit token, every control a
+the UI kit component. The style tests hold four coherence rules:
 
-1. mailo's stylesheet lints clean at quire's `Profile::Strict`, spacing included.
+1. mailo's stylesheet lints clean at the UI kit's `Profile::Strict`, spacing included.
 2. The rendered window has no class nothing styles, no raw control, no raw vector and no literal
    colour in a `style`.
-3. A value or component quire lacks is requested from quire, never written as a literal or
+3. A value or component the UI kit lacks is requested from the UI kit, never written as a literal or
    patched here. An exception in `ui/style/exceptions.rs` names its selector and its reason.
-4. Motion is quire's, timed by quire's motion clock, never by an `animationend` event.
+4. Motion is the UI kit's, timed by the UI kit's motion clock, never by an `animationend` event.
 
 ## Borrowing from other projects
 

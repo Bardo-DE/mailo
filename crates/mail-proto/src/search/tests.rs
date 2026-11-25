@@ -9,11 +9,11 @@ use super::jmap::{self, JmapCtx};
 use super::{Asked, Unsaid};
 use crate::imap::Untagged;
 use crate::jmap::Mailboxes;
+use account_core::AccountId;
 use chrono::{DateTime, TimeZone, Utc};
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::testing::account;
 use mail_domain::*;
-use porter_core::AccountId;
 use serde_json::{Value, json};
 
 fn acct_other() -> AccountId {

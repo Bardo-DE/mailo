@@ -1,7 +1,7 @@
 //! What the daemon and its clients say to each other.
 //!
 //! Only the conversation is here. Where the door is, who may be behind it and how a client
-//! starts one moved to `latchkey` along with their tests, because none of it was about mail —
+//! starts one moved to `service-locator` along with their tests, because none of it was about mail —
 //! and keeping a second copy here would mean two places to fix the next race found in it.
 
 use mail_agent::ipc::wire;
@@ -72,25 +72,25 @@ fn rubbish_is_an_error_rather_than_a_panic() {
 
 /// A door in `dir`, never the person's, as this platform makes one: a socket in `dir`, or on
 /// Windows a named pipe with its lock in `dir`.
-fn scratch(dir: &std::path::Path, name: &str) -> latchkey::Agent {
+fn scratch(dir: &std::path::Path, name: &str) -> service_locator::Agent {
     // The test directory's own name keeps two runs' pipes apart: a pipe's namespace is the
     // machine's, not the directory's.
     let unique = dir
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or("test");
-    let environment = latchkey::Environment {
+    let environment = service_locator::Environment {
         runtime_dir: Some(dir.as_os_str().to_owned()),
         tmpdir: Some(dir.as_os_str().to_owned()),
         home: None,
         local_app_data: Some(dir.as_os_str().to_owned()),
         user: Some(unique.to_owned()),
     };
-    latchkey::Agent::in_environment(name, latchkey::here(), &environment).unwrap()
+    service_locator::Agent::in_environment(name, service_locator::here(), &environment).unwrap()
 }
 
 /// Say `line` at `agent`'s door as a client of any build would, and read the one answer.
-fn knock(agent: &latchkey::Agent, line: &str) -> Response {
+fn knock(agent: &service_locator::Agent, line: &str) -> Response {
     use std::io::{BufRead, BufReader, Write};
     let mut stream = agent.connect().unwrap().unwrap();
     stream.write_all(line.as_bytes()).unwrap();

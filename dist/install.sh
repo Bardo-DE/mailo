@@ -47,14 +47,14 @@ fi
 
 step "3/5 the binary, the desktop entry, the icon and the intents"
 put 755 "$BUILT" "$BIN_DEST"
-put 644 "$DIST/org.quire.Mail.desktop" "$DESKTOP_DEST"
+put 644 "$DIST/org.bardo.Mail.desktop" "$DESKTOP_DEST"
 gone "$OLD_DESKTOP_DEST"
 for size in $ICON_SIZES; do
   put 644 "$(icon_src "$size")" "$(icon_dest "$size")"
 done
 gone "$OLD_ICON_DEST"
 # What the desktop's intent router reads, and the activation that starts `mailo intents` for it.
-put 644 "$DIST/intents/org.quire.Mail.toml" "$INTENTS_DEST"
+put 644 "$DIST/intents/org.bardo.Mail.toml" "$INTENTS_DEST"
 put 644 "$DIST/skills/mail/SKILL.md" "$SKILL_DIR/SKILL.md"
 put 644 "$DIST/skills/mail/skill.toml" "$SKILL_DIR/skill.toml"
 SERVICE_TMP="$(mktemp)"

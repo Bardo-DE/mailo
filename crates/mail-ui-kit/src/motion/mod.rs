@@ -1,12 +1,12 @@
 //! Motion keyed to state.
 //!
 //! Every animation here starts because something the window already knows became true, never
-//! because a timer stands in for it, and every one is quire's, timed by quire's motion clock
-//! (`ds::prelude::settle`), never by an `animationend` event (coherence rule 4):
+//! because a timer stands in for it, and every one is the UI kit's, timed by the UI kit's motion clock
+//! (`ui_components::prelude::settle`), never by an `animationend` event (coherence rule 4):
 //!
-//! - a row leaves because an op was applied and the row no longer belongs to the list: quire's
+//! - a row leaves because an op was applied and the row no longer belongs to the list: the UI kit's
 //!   `List` plays the exit for a key that stops being listed and closes the gap;
-//! - the undo toast is up because an op was applied, and it names it (quire's `ToastHost`).
+//! - the undo toast is up because an op was applied, and it names it (the UI kit's `ToastHost`).
 //!
 //! **The row leaves on the press.** The write goes to the client (`mail_client::Act`), which
 //! applies it off the thread that draws; the list stops drawing what it takes out at once
@@ -21,13 +21,13 @@ pub use toast::Toast;
 use crate::ops::resolve;
 use crate::view::Shell;
 use dioxus::prelude::*;
-use ds::stack::toast_hub::{ToastAction, ToastHub, UndoToken};
 use mail_client::Client;
 use mail_client::act::{Keep, TookBack};
 use mail_client::{Acted, Destroy, Perform, TakeBack, Ticket};
 use mail_domain::*;
 use mail_logic::undo::{Undo, UndoHandle};
 use mail_ui_model::copy;
+use ui_components::stack::toast_hub::{ToastAction, ToastHub, UndoToken};
 
 /// What the toast says, and which op it belongs to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -139,7 +139,7 @@ fn not_put_back(why: impl std::fmt::Display) -> String {
     crate::remedy::plainly(mail_ui_model::copy::errors::NOT_KEPT_HERE, why)
 }
 
-/// quire's toast host, and what its buttons do: made by a component that lives as long as the
+/// the UI kit's toast host, and what its buttons do: made by a component that lives as long as the
 /// window, because the handler belongs to the scope that made it and must outlive the toast.
 #[derive(Debug, Clone, Copy)]
 pub struct Toasts {
@@ -161,7 +161,7 @@ pub struct Toasts {
 pub struct Motion {
     /// The follow-up a toast on screen offers that is not an undo (archive what a list already
     /// sent, or take a block back), kept here for its button's handler to read. The toast
-    /// itself is quire's, through [`Motion::toasts`].
+    /// itself is the UI kit's, through [`Motion::toasts`].
     pub toast: Signal<Option<Said>>,
     /// The window root's toast host and the handlers its buttons call, once the list has mounted
     /// under the root. Not reactive: only a toast being said reads it.
@@ -276,7 +276,7 @@ pub fn act(client: &Client, shell: Signal<Shell>, thread: ThreadId, op: Op) -> b
 ///
 /// `Op::apply` is about one thread, so the ops are applied one by one; what makes them one
 /// gesture is that their undos are kept together (`UndoStack::push_all`). A row that no longer
-/// belongs to the list leaves with it: quire's `List` plays that exit.
+/// belongs to the list leaves with it: the UI kit's `List` plays that exit.
 pub fn act_all(client: &Client, shell: Signal<Shell>, ops: Vec<(ThreadId, Op)>) -> usize {
     act_saying(client, shell, ops, None)
 }
@@ -588,7 +588,7 @@ pub fn act_kind_all(
 /// Delete forever what each of `threads` holds in `bin`, as one gesture the user has already
 /// confirmed. Nothing goes on the undo stack, and what is there about those messages is
 /// forgotten, so ⌘Z cannot claim to bring any of them back. Returns how many messages were
-/// deleted. The rows leave with the list: quire's `List` plays the exit, and the toast has no
+/// deleted. The rows leave with the list: the UI kit's `List` plays the exit, and the toast has no
 /// Undo.
 pub fn destroy_all(_store: &Client, mut shell: Signal<Shell>, threads: &[ThreadId]) -> usize {
     if threads.is_empty() {
@@ -769,7 +769,7 @@ fn restore(
     if !asked {
         return false;
     }
-    // A row listed again while it leaves stays where it was (quire's `List`), and one whose
+    // A row listed again while it leaves stays where it was (the UI kit's `List`), and one whose
     // exit has settled enters again: the list is told nothing.
     if let Some(mut motion) = motion {
         motion.toast.set(None);
@@ -801,7 +801,7 @@ pub fn key(name: &str, undo: bool, typing: bool, shell: Signal<Shell>) -> bool {
 
 impl Motion {
     /// Put up the toast. The next op replaces it; otherwise it leaves on its own. All of them are
-    /// quire's: an undo, plain words, or one button of the follow-up's own ("Archive All", or
+    /// the UI kit's: an undo, plain words, or one button of the follow-up's own ("Archive All", or
     /// "Undo" for a block).
     fn say(mut self, text: String, follow: Follow) {
         let toasts = *self.toasts.peek();

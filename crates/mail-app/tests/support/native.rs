@@ -1,8 +1,8 @@
 //! What the native tests say the same way: how long, which row, and a click that waits.
 
 use crate::drive::Drive;
-use ds_harness::Harness;
 use std::time::Duration;
+use ui_harness::Harness;
 
 /// `n` milliseconds, for the harness's clock.
 pub fn ms(n: u64) -> Duration {

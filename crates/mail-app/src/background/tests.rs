@@ -44,15 +44,19 @@ fn the_app_s_lock_is_the_watch_s_own_and_refuses_a_second_holder() {
         .and_then(|name| name.to_str())
         .unwrap_or("background")
         .to_owned();
-    let environment = latchkey::Environment {
+    let environment = service_locator::Environment {
         runtime_dir: Some(scratch.path().as_os_str().to_owned()),
         tmpdir: Some(scratch.path().as_os_str().to_owned()),
         home: None,
         local_app_data: Some(scratch.path().as_os_str().to_owned()),
         user: Some(unique),
     };
-    let agent = latchkey::Agent::in_environment("mailo-bg-test", latchkey::here(), &environment)
-        .unwrap_or_else(|e| panic!("{e}"));
+    let agent = service_locator::Agent::in_environment(
+        "mailo-bg-test",
+        service_locator::here(),
+        &environment,
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
     let first = step(mail_agent::ipc::watching::claim_at(&agent));
     assert!(matches!(first, Step::Watch(_)), "{first:?}");
     let second = step(mail_agent::ipc::watching::claim_at(&agent));

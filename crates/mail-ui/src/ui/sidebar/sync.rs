@@ -14,8 +14,6 @@
 
 use crate::ui::reauth::Reauth;
 use dioxus::prelude::*;
-use ds::components::controls::button_model::{Bezel, BusyLook, ImagePosition};
-use ds::prelude::*;
 use mail_client::fetch::Link;
 use mail_ui_kit::data::syncs_nothing;
 use mail_ui_kit::fetching::{Fetching, sync_availability, use_status};
@@ -23,6 +21,8 @@ use mail_ui_kit::press::on_primary;
 use mail_ui_kit::view::Shell;
 use mail_ui_model::copy;
 use mail_ui_model::fetching::status::{StatusLine, Tone};
+use ui_components::components::controls::button_model::{Bezel, BusyLook, ImagePosition};
+use ui_components::prelude::*;
 
 /// The mark's tip: its name, then the line when there is one, in the line's own fewer words
 /// for a tip ([`StatusLine::tip`]): "Sync · 3 min ago".
@@ -79,7 +79,7 @@ pub(super) fn SyncMark(shell: Signal<Shell>) -> Element {
         })
         .unwrap_or_default();
     // The accounts in view waiting for a sign-in: a press asks about them again.
-    let needing: Vec<porter_core::AccountId> = try_consume_context::<Fetching>()
+    let needing: Vec<account_core::AccountId> = try_consume_context::<Fetching>()
         .map(|fetching| fetching.needs_in_view(&shell.read()))
         .unwrap_or_default()
         .into_iter()

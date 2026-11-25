@@ -6,9 +6,9 @@ pub mod addresses;
 pub mod doc;
 pub mod weight;
 
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_domain::{DraftId, ReplyScope};
-use porter_core::AccountId;
 
 /// Where [`copy_myself`] puts the sender's own address.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

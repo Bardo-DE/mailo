@@ -9,15 +9,8 @@ use crate::row::listed::Listed;
 use crate::row::{AccountMark, ListRow};
 use crate::server_search::{Asked, found_threads};
 use crate::view_groups::group_list;
+use account_core::AccountId;
 use dioxus::prelude::*;
-use ds::components::app::thread_height::{ThreadLines, thread_card_gap, thread_card_height};
-use ds::components::chrome::toolbar::view::Toolbar;
-use ds::components::content::label::{Label, LabelStyle};
-use ds::components::controls::button_model::{Bezel, ImagePosition};
-use ds::components::lists::virtual_list::{RowHeight, VirtualList};
-use ds::components::overlays::empty_state::EmptyForm;
-use ds::prelude::*;
-use ds::style::tokens::control_size::ControlSize;
 use mail_client::fetch::Link;
 use mail_client::provider::provider;
 use mail_domain::*;
@@ -33,8 +26,17 @@ use mail_ui_kit::press::on_primary;
 use mail_ui_kit::reauth::{SIGN_IN, SignAgain};
 use mail_ui_kit::view::{Nothing, Shell};
 use mail_ui_model::copy;
-use porter_core::AccountId;
 use std::collections::BTreeMap;
+use ui_components::components::app::thread_height::{
+    ThreadLines, thread_card_gap, thread_card_height,
+};
+use ui_components::components::chrome::toolbar::view::Toolbar;
+use ui_components::components::content::label::{Label, LabelStyle};
+use ui_components::components::controls::button_model::{Bezel, ImagePosition};
+use ui_components::components::lists::virtual_list::{RowHeight, VirtualList};
+use ui_components::components::overlays::empty_state::EmptyForm;
+use ui_components::prelude::*;
+use ui_components::style::tokens::control_size::ControlSize;
 
 mod first_sync;
 pub mod quick;
@@ -49,8 +51,8 @@ const HEADING_PITCH: f32 = 27.0;
 
 /// How tall an item is: a row with `lines` of text, or a heading (`None`). Each is held to its
 /// height (`style/list.css`), so a font that sets a line a fraction taller cannot push the rows
-/// off the offsets the window is computed from. A row's is quire's card `ThreadRow` with its
-/// lines of text and the gap under it, both computed from quire's own tokens, so a change to its
+/// off the offsets the window is computed from. A row's is the UI kit's card `ThreadRow` with its
+/// lines of text and the gap under it, both computed from the UI kit's own tokens, so a change to its
 /// type scale moves the pitch with it. A row is as tall as what it draws: one with no snippet
 /// leaves no gap where a snippet would be.
 fn pitch(lines: Option<ThreadLines>) -> f32 {
@@ -85,7 +87,7 @@ fn overscan() -> usize {
     }
 }
 
-/// What a list item is, by identity: the same key on every render, so quire's `VirtualList` keeps a
+/// What a list item is, by identity: the same key on every render, so the UI kit's `VirtualList` keeps a
 /// row where it is, plays an exit for one that stops being listed and an entrance for a new one.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum Slot {
@@ -112,13 +114,13 @@ enum Slot {
 /// costs the rows that page shows, not every row listed.
 #[derive(Default)]
 struct Held {
-    rows: std::collections::HashMap<Slot, (Listed, Selection)>,
+    rows: std::collections::HashMap<Slot, (Listed, bool)>,
     headings: std::collections::HashMap<Slot, Element>,
 }
 
 impl Held {
     /// `slot`'s element: a heading's as made, a row's by `make` from its data.
-    fn draw(&self, slot: &Slot, make: impl FnOnce(Listed, Selection) -> Element) -> Element {
+    fn draw(&self, slot: &Slot, make: impl FnOnce(Listed, bool) -> Element) -> Element {
         if let Some(heading) = self.headings.get(slot) {
             return heading.clone();
         }
@@ -306,16 +308,11 @@ pub fn ThreadList(
     // message's row is the open one only while it is the message the reader shows.
     let selection_of = |id: ThreadId, message: Option<MessageId>| {
         let current = shell.read();
-        let selected = match message {
+        match message {
             Some(message) if !current.picked.any(&keys) => {
                 current.open == Some(id) && current.focus == Some(message)
             }
             _ => current.is_selected(id, &keys),
-        };
-        if selected {
-            Selection::Selected
-        } else {
-            Selection::Unselected
         }
     };
     // Which conversation each listed message is of, for the keyboard's cursor to open one.
@@ -344,18 +341,14 @@ pub fn ThreadList(
     let now = chrono::Utc::now();
     let hours = mail_ui_kit::clock::hours();
     // Every row, a conversation or a draft, is the one `ListRow`, drawn from its `RowModel`.
-    let mut push_row = |slot: Slot, listed: Listed, selection: Selection, order: &mut Vec<Slot>| {
+    let mut push_row = |slot: Slot, listed: Listed, selection: bool, order: &mut Vec<Slot>| {
         lines.insert(slot.clone(), listed.lines(snippets));
         order.push(slot.clone());
         held.rows.insert(slot, (listed, selection));
     };
     // A draft is selected while its composer is open.
     for draft in drafts() {
-        let selection = if composing == Some(draft.id) {
-            Selection::Selected
-        } else {
-            Selection::Unselected
-        };
+        let selection = composing == Some(draft.id);
         let slot = Slot::Draft(draft.id.to_string());
         push_row(slot, Listed::Draft(draft), selection, &mut order);
     }
@@ -540,7 +533,7 @@ pub fn ThreadList(
     let retry = EventHandler::new(move |()| mail_ui_kit::fetching::sync_now(&shell.read()));
     rsx! {
         div { class: "list-col",
-            // The list's header is quire's 52 px `Toolbar`: the place's title, New Message, the
+            // The list's header is the UI kit's 52 px `Toolbar`: the place's title, New Message, the
             // quick filter's button, the search and a ⋯ for the rest (`page::ListMore`). How fresh the mail is, and any
             // warning, is the sidebar's sync mark's to say. While anything listed is picked, the
             // bar is the selection's: its count and its actions, and nothing else. While a search
@@ -558,7 +551,7 @@ pub fn ThreadList(
                                 label: copy::aria::SHOW_SIDEBAR,
                                 icon: Some(IconSource::Glyph(Icon::PanelLeft)),
                                 title: Some(copy::tooltips::SHOW_SIDEBAR.to_owned()),
-                                title_shortcut: mail_ui_kit::actions::tip_standard(chordkit::StandardAction::ToggleSidebar),
+                                title_shortcut: mail_ui_kit::actions::tip_standard(keymap::StandardAction::ToggleSidebar),
                                 onclick: on_primary(move || side_hidden.set(false)),
                             }
                         }
@@ -578,7 +571,7 @@ pub fn ThreadList(
             if face == ListFace::FirstSync {
                 ListProgress { shell }
             }
-            // quire's list: it keeps each row by its key, so a row that leaves plays its exit and
+            // the UI kit's list: it keeps each row by its key, so a row that leaves plays its exit and
             // the rows below close the gap. A `Loadable` decides what the pane holds: outline rows
             // while the first mail comes, the failure when no account can be reached, else the
             // rows, which fade in when they arrive. Keyed by the question, so another place or
@@ -739,7 +732,7 @@ fn PlaceTools(
                 label: copy::aria::NEW_MESSAGE,
                 icon: Some(IconSource::Glyph(Icon::Pen)),
                 title: Some(copy::tooltips::NEW_MESSAGE.to_owned()),
-                title_shortcut: mail_ui_kit::actions::tip_standard(chordkit::StandardAction::New),
+                title_shortcut: mail_ui_kit::actions::tip_standard(keymap::StandardAction::New),
                 onclick: on_primary(move || {
                     let client = mail_ui_kit::live::client();
                     if open_composer(&client, shell, Writes::New).is_ok() {

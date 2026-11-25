@@ -7,6 +7,7 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use account_core::AccountId;
 use chrono::{DateTime, SecondsFormat, TimeDelta, Utc};
 use mail_domain::{
     AccountCaps, Change, ChangeId, Cursor, Draft, DraftId, Filter, FollowUp, Ingest, Label,
@@ -15,7 +16,6 @@ use mail_domain::{
     Retry, SendState, Snooze, SortDir, Star, SyncCursor, Template, TemplateId, Thread, ThreadId,
     ThreadSummary, UidValidity,
 };
-use porter_core::AccountId;
 use serde::Serialize;
 
 use crate::{Dispatch, OutboxEntry, Settle, Store, StoreError, Swept};

@@ -3,14 +3,14 @@
 
 use super::{Ask, Bodies, Offer, ask, cached, http, leave, lookup, said};
 use dioxus::prelude::*;
-use ds::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
-use ds::prelude::*;
-use ds::root::common::Common;
 use mail_client::unsubscribe::Outcome;
 use mail_domain::ThreadId;
 use mail_ui_kit::hover::copy;
 use mail_ui_kit::motion::{Deed, Follow, tell};
 use mail_ui_kit::queued::ShowQueued;
+use ui_components::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
 
 /// Where the alert is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,7 +63,7 @@ pub fn Lookout(
     rsx! {}
 }
 
-/// What will happen, and the one button that does it: a quire alert. A page gets its address and
+/// What will happen, and the one button that does it: a the UI kit alert. A page gets its address and
 /// Copy instead: this client never opens it and never fetches it. While the way out is being
 /// taken the alert stays up and shows a spinner with "Working…", and a failure is said in its message.
 #[component]

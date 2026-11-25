@@ -8,9 +8,9 @@
 
 use super::drive::{Drive, Key};
 use super::settle::settle_until;
-use ds::prelude::Rect;
-use ds_harness::Harness;
 use std::time::{Duration, Instant};
+use ui_components::prelude::Rect;
+use ui_harness::Harness;
 
 /// The caret the page draws over the body.
 pub const CARET: &str = ".c-marks .c-caret";

@@ -119,7 +119,7 @@ mod tests {
 
     #[test]
     fn the_directories_are_mailos() {
-        // The XDG resolution itself moved to `ds_settings::dirs`, with its tests; what is
+        // The XDG resolution itself moved to `ui_settings::dirs`, with its tests; what is
         // left to hold here is that mailo asks for its own name.
         for dir in [config_dir(), state_dir(), cache_dir()]
             .into_iter()

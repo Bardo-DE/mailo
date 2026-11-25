@@ -3,12 +3,12 @@
 //! A CLI can be driven from a test where a window cannot. The window calls the same `Store`
 //! methods.
 
+use account_core::AccountId;
 use chrono::Local;
 use mail_core::account::{Receive, Setup};
 use mail_core::{Mail, SqliteStore, Store};
 use mail_domain::*;
 use mail_logic::when::Stamp;
-use porter_core::AccountId;
 use std::fmt::Write as _;
 
 mod account;
@@ -169,7 +169,7 @@ pub enum Command {
     /// Answer the desktop's intent router for as long as the session lasts.
     Intents,
     /// `--write-schema <dir>`: write `mailo.settings.toml`, the schema the desktop's Settings
-    /// app draws mailo's page from (quire design/22 section 9.2).
+    /// app draws mailo's page from (the UI kit design/22 section 9.2).
     WriteSchema { dir: std::path::PathBuf },
     /// Turn new-mail notifications on or off, or say which they are.
     Notify {

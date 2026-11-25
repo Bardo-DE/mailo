@@ -41,8 +41,8 @@ fn row_containing(page: &str, subject: &str) -> String {
     page[start..end].to_owned()
 }
 
-/// Each account tile on `page`, as the markup after its class: quire's `PinTile`s (not the
-/// Add tile after them), local folders' among them, on quire's folder mark.
+/// Each account tile on `page`, as the markup after its class: the UI kit's `PinTile`s (not the
+/// Add tile after them), local folders' among them, on the UI kit's folder mark.
 fn account_tiles(page: &str) -> Vec<&str> {
     page.split("class=\"ds-pin-tile\"")
         .skip(1)
@@ -301,7 +301,7 @@ async fn scheduled_is_in_the_sidebar_only_while_a_send_waits_in_the_space() {
     }
     let mine = super::fixtures::acct_account();
     let theirs = mail_domain::id::new_account_id();
-    let over = |account: &porter_core::AccountId| {
+    let over = |account: &account_core::AccountId| {
         mail_ui_kit::space::first_run(std::slice::from_ref(account))
     };
     assert!(

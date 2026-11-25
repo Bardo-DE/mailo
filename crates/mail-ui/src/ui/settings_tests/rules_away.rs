@@ -4,13 +4,13 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use account_core::AccountId;
 use chrono::{TimeZone, Utc};
 use mail_client::testing::{SqliteStore, Store};
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_proto::sieve::Pushed;
 use mail_proto::sieve::{Compiled, SieveCaps, SieveOutcome, Unmappable, VacationPlaced};
-use porter_core::AccountId;
 
 use mail_ui_kit::data::{AccountRow, account_rows};
 use mail_ui_settings::rules::away::{self, Away, Reply};

@@ -215,7 +215,7 @@ async fn ctrl_p_with_nothing_open_does_nothing_and_with_a_thread_starts_printing
         .with_root_context(built.dirs)
         .with_root_context(scripts.document());
     let seen = rebuild_into(&mut dom);
-    let shell = ElementId(INSIDE_THE_SHELL as usize);
+    let shell = ElementId::from_raw(INSIDE_THE_SHELL as usize);
 
     let before = dioxus_ssr::render(&dom);
     chord(&mut dom, "p", crate::ui::fixtures::PRIMARY, shell);
@@ -246,11 +246,11 @@ async fn ctrl_p_with_nothing_open_does_nothing_and_with_a_thread_starts_printing
 fn Head(thread: ThreadId) -> Element {
     let mut open = use_signal(|| false);
     rsx! {
-        ds::prelude::Ds { appearance: ds::prelude::Appearance::default(), material: ds::prelude::Material::Window,
+        ui_components::prelude::Ds { appearance: ui_components::prelude::Appearance::default(), material: ui_components::prelude::Material::Window,
             div { class: "bar-tools",
-                ds::prelude::Button {
+                ui_components::prelude::Button {
                     label: "Print this conversation",
-                    common: ds::root::common::Common {
+                    common: ui_components::root::common::Common {
                         aria_label: Some("Print this conversation".to_owned()),
                         ..Default::default()
                     },

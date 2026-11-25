@@ -87,6 +87,7 @@ pub struct ImageFetcher {
 impl ImageFetcher {
     /// A fetcher whose fetches go by `route`, on `runtime`.
     pub fn new(runtime: Handle, route: Route) -> Result<Self, NetError> {
+        crate::roots::install_provider();
         let builder = reqwest::Client::builder()
             .timeout(Duration::from_secs(20))
             .connect_timeout(Duration::from_secs(10))

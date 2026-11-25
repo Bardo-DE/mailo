@@ -1,8 +1,8 @@
 use super::{AccountPick, accounts_menu, toggled};
 use crate::ui::add_account::AddPick;
-use ds::components::menus::item::item::{AfterPick, MenuItem};
-use ds::prelude::{Availability, Check};
-use porter_core::AccountId;
+use account_core::AccountId;
+use ui_components::components::menus::item::item::MenuItem;
+use ui_components::prelude::{Availability, Check};
 use uuid::Uuid;
 
 fn account(n: u128) -> AccountId {
@@ -37,13 +37,9 @@ fn rows(items: &[MenuItem<AccountPick>]) -> Vec<(String, Check, bool)> {
             MenuItem::Item {
                 title,
                 check,
-                after,
+                keep_open,
                 ..
-            } => vec![(
-                title.clone(),
-                check.unwrap_or(Check::Off),
-                *after == AfterPick::KeepOpen,
-            )],
+            } => vec![(title.clone(), check.unwrap_or(Check::Off), *keep_open)],
             MenuItem::Separator => vec![("-".to_owned(), Check::Off, false)],
             MenuItem::Submenu {
                 title, children, ..
@@ -117,7 +113,7 @@ fn add_account_ends_the_accounts_menu() {
         rows(&accounts_menu(&[], &[], &[])),
         [add(mail_ui_model::copy::menus::ADD_ACCOUNT)]
     );
-    let google = (porter_provider::Issuer::Google, "Google".to_owned());
+    let google = (account_provider::Issuer::Google, "Google".to_owned());
     assert_eq!(
         rows(&accounts_menu(&ids(&[1]), &named(&[1]), &[google])),
         [

@@ -26,12 +26,12 @@ use mail_ui_kit::pgp::key_row::lifetime;
 use mail_ui_kit::pgp::keys::{KeysPage, Whose};
 use mail_ui_kit::pgp::{Seams, cert_short, short};
 
-/// The page inside a quire root, as the Settings window has it.
+/// The page inside a the UI kit root, as the Settings window has it.
 #[component]
 fn Page() -> Element {
     rsx! {
-        ds::prelude::Ds { appearance: ds::prelude::Appearance::default(), material: ds::prelude::Material::Window,
-            ds::prelude::Form {
+        ui_components::prelude::Ds { appearance: ui_components::prelude::Appearance::default(), material: ui_components::prelude::Material::Window,
+            ui_components::prelude::Form {
                 KeysPage { whose: Whose::Account(super::pgp_tests::ME.to_owned()) }
                 KeysPage { whose: Whose::Others }
             }
@@ -316,7 +316,7 @@ pub(in crate::ui) async fn drawn_states() -> String {
     .await;
     settle(&mut dom, &mut untrusted).await;
     page += &markup(&dom);
-    // What a change came to is said in quire's banner.
+    // What a change came to is said in the UI kit's banner.
     assert!(page.contains("ds-inline-banner"), "{page}");
     pick(
         &mut dom,
@@ -325,7 +325,7 @@ pub(in crate::ui) async fn drawn_states() -> String {
         mail_ui_model::copy::menus::DELETE,
     )
     .await;
-    // The question is quire's alert, drawn in the root's overlay the render after it asks.
+    // The question is the UI kit's alert, drawn in the root's overlay the render after it asks.
     crate::ui::fixtures::drain(&mut dom);
     page += &markup(&dom);
     assert!(

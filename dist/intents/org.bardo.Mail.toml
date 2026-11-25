@@ -1,7 +1,7 @@
-# mailo's intents manifest: what an agent, the launcher or `quire-do` can ask of mailo, in the
+# mailo's intents manifest: what an agent, the launcher or `bardo-do` can ask of mailo, in the
 # vocabulary the desktop's intent router reads. Installed as
-# `$XDG_DATA_DIRS/quire/intents/org.quire.Mail.toml` beside the D-Bus service file that starts
-# `mailo intents`, which answers `org.quire.IntentProvider1` for every action named here
+# `$XDG_DATA_DIRS/bardo/intents/org.bardo.Mail.toml` beside the D-Bus service file that starts
+# `mailo intents`, which answers `org.bardo.IntentProvider1` for every action named here
 # (`crates/mail-intents/src`). Every field is written; names carry the app's prefix `mail.`.
 #
 # A conversation is `mail.thread`, keyed by its id; a draft is `mail.draft`; a person in the
@@ -17,7 +17,7 @@
 # kind's `.open` action. Drafts are not: they are found from the window. Mail's own search box is
 # the way to search what the mail says.
 vocab = 1
-app = "org.quire.Mail"
+app = "org.bardo.Mail"
 
 [[entities]]
 kind = "mail.thread"

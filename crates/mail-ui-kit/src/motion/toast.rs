@@ -1,6 +1,6 @@
 //! The window's toast host: what its buttons do.
 //!
-//! Every toast is quire's, through the window root's host: an undo, plain words, and the one
+//! Every toast is the UI kit's, through the window root's host: an undo, plain words, and the one
 //! action that is not an undo (leaving a mailing list offers to archive what it already sent;
 //! blocking a sender offers to take the block back; a sign-in in the browser that did not work
 //! offers to try again; a rule or a key deleted in Settings offers to put it back). The handlers belong to the scope that made
@@ -10,9 +10,9 @@
 use super::{Follow, Toasts, motion, undo_by};
 use crate::view::Shell;
 use dioxus::prelude::*;
-use ds::prelude::*;
-use ds::stack::toast_hub::UndoToken;
 use mail_logic::undo::UndoHandle;
+use ui_components::prelude::*;
+use ui_components::stack::toast_hub::UndoToken;
 
 #[component]
 pub fn Toast(shell: Signal<Shell>) -> Element {

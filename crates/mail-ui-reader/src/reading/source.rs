@@ -9,9 +9,6 @@
 //! writes all of it.
 
 use dioxus::prelude::*;
-use ds::components::content::label::{Label, LabelRole, LabelStyle};
-use ds::components::overlays::sheet_attach::Attach;
-use ds::prelude::*;
 use mail_client::CallError;
 use mail_client::Client;
 use mail_client::export::RawHead;
@@ -20,6 +17,9 @@ use mail_ui_kit::common::in_card;
 use mail_ui_kit::press::{SheetClose, on_primary};
 use mail_ui_kit::view::{Raw, RawAsked, Shell};
 use mail_ui_model::copy;
+use ui_components::components::content::label::{Label, LabelRole, LabelStyle};
+use ui_components::components::overlays::sheet_attach::Attach;
+use ui_components::prelude::*;
 
 /// The most of a message the sheet lays out, in bytes.
 const SHOWN: usize = 128 * 1024;

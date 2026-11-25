@@ -9,13 +9,13 @@
 
 use chrono::{DateTime, TimeZone, Utc};
 use dioxus::prelude::*;
-use ds::components::controls::button_model::{Answers, Bezel, ImagePosition};
-use ds::components::menus::item::item::MenuItem as Line;
-use ds::host::measure::MountedRef;
-use ds::prelude::*;
-use ds::root::common::Common;
-use ds::style::tokens::control_size::ControlSize;
 use mail_ui_model::copy;
+use ui_components::components::controls::button_model::{Answers, Bezel, ImagePosition};
+use ui_components::components::menus::item::item::MenuItem as Line;
+use ui_components::host::measure::MountedRef;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
+use ui_components::style::tokens::control_size::ControlSize;
 
 use super::later::{PICK_KEY as LATER_PICK, PICK_LABEL, PickTime};
 use super::page::{Float, Fold, Page, When};
@@ -295,15 +295,15 @@ pub(super) fn SendButton(page: Signal<Page>, on_send: EventHandler<()>) -> Eleme
                 face: PullDownFace::Chevron,
                 bezel: Bezel::Toolbar,
                 items,
-                open: Some(if open { Shown::Visible } else { Shown::Hidden }),
-                on_open_change: move |to: Shown| {
+                open: Some(open),
+                on_open_change: move |to: bool| {
                     let mut page = page;
                     let now_open = page.peek().float == Float::SendMenu;
                     match (to, now_open) {
-                        (Shown::Visible, _) => page.write().float = Float::SendMenu,
-                        (Shown::Hidden, true) => page.write().float = Float::Closed,
+                        (true, _) => page.write().float = Float::SendMenu,
+                        (false, true) => page.write().float = Float::Closed,
                         // A pick already opened a time field: closing the menu leaves it.
-                        (Shown::Hidden, false) => {}
+                        (false, false) => {}
                     }
                 },
                 // A window with no renderer (the tests) has no rect to hang the menu from.
@@ -357,7 +357,7 @@ pub(super) fn MoreButton(
             icon: Some(IconSource::Glyph(Icon::Ellipsis)),
             label: MORE.to_owned(),
             title: Some(MORE.to_owned()),
-            shown: Some(if open { Shown::Visible } else { Shown::Hidden }),
+            shown: Some(open),
             common: Common {
                 mounted: Some(EventHandler::new(move |event: MountedEvent| {
                     at.set(Some(MountedRef(event.data())));

@@ -39,8 +39,8 @@ modules:
       - cargo --offline build --release --locked -p mail-app --bin mailo
       - install -Dm755 target/release/mailo /app/bin/mailo
       # Exported files must carry the app id, so the entry and the icon are renamed to it. The
-      # window's own app id stays `org.quire.Mail`, which StartupWMClass names.
-      - install -Dm644 packaging/org.quire.Mail.desktop /app/share/applications/${FLATPAK_ID}.desktop
+      # window's own app id stays `org.bardo.Mail`, which StartupWMClass names.
+      - install -Dm644 packaging/org.bardo.Mail.desktop /app/share/applications/${FLATPAK_ID}.desktop
       - desktop-file-edit --set-icon=${FLATPAK_ID} /app/share/applications/${FLATPAK_ID}.desktop
       - for size in 16 32 48 64 128 256 512; do install -Dm644 packaging/icons/hicolor/${size}x${size}/apps/mailo.png /app/share/icons/hicolor/${size}x${size}/apps/${FLATPAK_ID}.png; done
     sources:

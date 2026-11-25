@@ -5,18 +5,18 @@
 //! row says what the setting holds. The choice is `calendar.default`, an id the store gave the
 //! calendar; an empty one is the first calendar that takes events.
 
+use account_calendar::CalendarRef;
 use dioxus::prelude::*;
-use ds::components::fields::field_row::FieldRow;
-use ds::components::menus::item::item::MenuItem;
-use ds::components::menus::pop_up_button::PopUpButton;
-use ds::prelude::*;
-use ds::root::common::Common;
-use ds::style::tokens::control_size::ControlSize;
 use mail_ui_kit::calendar::Calendars;
 use mail_ui_kit::common::Problem;
 use mail_ui_kit::press::on_primary;
 use mail_ui_model::copy;
-use porter_calendar::CalendarRef;
+use ui_components::components::fields::field_row::FieldRow;
+use ui_components::components::menus::item::item::MenuItem;
+use ui_components::components::menus::pop_up_button::PopUpButton;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
+use ui_components::style::tokens::control_size::ControlSize;
 
 /// The pop-up's item for "whichever takes events first": no calendar has an empty id.
 const FIRST: &str = "";

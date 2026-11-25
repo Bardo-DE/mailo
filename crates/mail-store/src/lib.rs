@@ -73,6 +73,7 @@ pub struct Ingested {
     pub keys_changed: bool,
 }
 
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_domain::{
     AccountCaps, AutocryptPeer, BlobId, Change, Draft, DraftId, Filter, Fingerprint, Folder,
@@ -81,7 +82,6 @@ use mail_domain::{
     RemoteIntent, RemoteRef, Retry, Rule, RuleId, SendState, SmimeCert, SyncCursor, Template,
     TemplateId, Term, Thread, ThreadId, ThreadSummary, Vacation, View, ViewId,
 };
-use porter_core::AccountId;
 
 /// One queued unit of remote work, with everything needed to retry or abandon it.
 #[derive(Debug, Clone, PartialEq, Eq)]

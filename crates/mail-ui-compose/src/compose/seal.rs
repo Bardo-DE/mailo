@@ -7,9 +7,9 @@
 //! that draws, with an OpenPGP key's passphrase asked for in the bar when it has one. S/MIME's
 //! private keys have none.
 
-use ds::components::overlays::inline_banner::InlineBanner;
-use ds::prelude::*;
-use ds::root::common::Common;
+use ui_components::components::overlays::inline_banner::InlineBanner;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
 
 use chrono::{DateTime, Utc};
 use dioxus::prelude::*;

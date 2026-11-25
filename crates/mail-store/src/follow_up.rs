@@ -1,8 +1,8 @@
 //! The order the waiting list is read in, shared by both stores so they cannot disagree.
 
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_domain::{DraftId, FollowUp, ThreadId, ThreadSummary};
-use porter_core::AccountId;
 
 /// A composer's reminder, waiting for its message to leave (migration 0027).
 ///

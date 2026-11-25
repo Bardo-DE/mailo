@@ -6,9 +6,9 @@ mod offer;
 
 pub use offer::{Offer, offer_of};
 
+use account_core::AccountId;
 use mail_domain::{Address, DraftId, MessageId};
 use mail_mime::ListHeaders;
-use porter_core::AccountId;
 
 /// A message's way out of its list, with what is needed to take it.
 #[derive(Debug, Clone, PartialEq, Eq)]

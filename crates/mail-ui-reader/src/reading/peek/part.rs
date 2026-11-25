@@ -11,11 +11,11 @@
 use std::path::{Path, PathBuf};
 
 use dioxus::prelude::*;
-use ds::components::controls::button_model::{Bezel, ImagePosition};
-use ds::prelude::*;
-use ds::style::appearance::peek::PeekMode;
 use mail_client::Client;
 use mail_domain::MessageId;
+use ui_components::components::controls::button_model::{Bezel, ImagePosition};
+use ui_components::prelude::*;
+use ui_components::style::appearance::peek::PeekMode;
 
 use super::own::Sheet;
 use super::previewer::{self, HEAD, Part};
@@ -161,7 +161,7 @@ fn name_of(client: &Client, viewing: Viewing) -> String {
         .unwrap_or_default()
 }
 
-type Toasts = Option<ds::stack::toast_hub::ToastHub>;
+type Toasts = Option<ui_components::stack::toast_hub::ToastHub>;
 
 /// Save the part to the downloads folder, as the strip's Save does, and say where in a toast.
 fn save(viewing: Viewing, toasts: Toasts) {
@@ -315,7 +315,7 @@ pub fn write_for_open(client: &Client, root: &Path, viewing: Viewing) -> Result<
 /// opener run off the thread that draws, and only a failure is said.
 pub(super) fn open_in_app(viewing: Viewing) {
     let client = mail_ui_kit::live::client();
-    let toasts = try_consume_context::<ds::stack::toast_hub::ToastHub>();
+    let toasts = try_consume_context::<ui_components::stack::toast_hub::ToastHub>();
     spawn(async move {
         let said = copy::errors::ATTACHMENT_NOT_OPENED;
         let opened = tokio::task::spawn_blocking(move || {
@@ -335,7 +335,7 @@ pub(super) fn open_in_app(viewing: Viewing) {
 #[component]
 pub(super) fn PartPeek(shell: Signal<Shell>) -> Element {
     let client = mail_ui_kit::live::use_client();
-    let toasts = use_hook(try_consume_context::<ds::stack::toast_hub::ToastHub>);
+    let toasts = use_hook(try_consume_context::<ui_components::stack::toast_hub::ToastHub>);
     // The part and the page, and nothing else of the shell: the count written back below must
     // not draw the page again.
     let wanted = use_memo(move || {
@@ -410,7 +410,7 @@ pub(super) fn PartPeek(shell: Signal<Shell>) -> Element {
         Some(Drawn::Said(why)) => rsx! { EmptyState { title: why } },
     };
     rsx! {
-        ds::components::app::peek::Peek {
+        ui_components::components::app::peek::Peek {
             mode: PeekMode::Center,
             label: name.clone(),
             onclose: move |()| super::close(shell),
@@ -424,7 +424,7 @@ pub(super) fn PartPeek(shell: Signal<Shell>) -> Element {
                             icon: Some(IconSource::Glyph(Icon::ChevronUp)),
                             label: copy::aria::PREVIOUS_PAGE.to_owned(),
                             title: Some(copy::aria::PREVIOUS_PAGE.to_owned()),
-                            title_shortcut: Some(ds::prelude::Shortcut(vec![ShortcutKey::Up])),
+                            title_shortcut: Some(ui_components::prelude::Shortcut(vec![ShortcutKey::Up])),
                             availability: mail_ui_kit::press::available(viewing.page > 0),
                             onclick: mail_ui_kit::press::on_primary(move || super::pressed(|| super::turn(shell, -1))),
                         }
@@ -435,7 +435,7 @@ pub(super) fn PartPeek(shell: Signal<Shell>) -> Element {
                             icon: Some(IconSource::Glyph(Icon::ChevronDown)),
                             label: copy::aria::NEXT_PAGE.to_owned(),
                             title: Some(copy::aria::NEXT_PAGE.to_owned()),
-                            title_shortcut: Some(ds::prelude::Shortcut(vec![ShortcutKey::Down])),
+                            title_shortcut: Some(ui_components::prelude::Shortcut(vec![ShortcutKey::Down])),
                             availability: mail_ui_kit::press::available(viewing.page + 1 < count),
                             onclick: mail_ui_kit::press::on_primary(move || super::pressed(|| super::turn(shell, 1))),
                         }
@@ -459,15 +459,17 @@ pub(super) fn PartPeek(shell: Signal<Shell>) -> Element {
 /// A calendar, a contact or a message: its title, its facts and its text.
 #[component]
 fn SheetView(sheet: Sheet) -> Element {
-    let facts: Vec<ds::components::fields::fact_list::Fact> = sheet
+    let facts: Vec<ui_components::components::fields::fact_list::Fact> = sheet
         .facts
         .iter()
-        .map(|(label, value)| ds::components::fields::fact_list::Fact::new(*label, value.as_str()))
+        .map(|(label, value)| {
+            ui_components::components::fields::fact_list::Fact::new(*label, value.as_str())
+        })
         .collect();
     rsx! {
         div { class: "peek-own",
             h2 { class: "peek-own-title", "{sheet.title}" }
-            ds::components::fields::fact_list::FactList { facts }
+            ui_components::components::fields::fact_list::FactList { facts }
             if let Some(text) = sheet.text {
                 p { class: "peek-own-text", "{text}" }
             }

@@ -1,15 +1,15 @@
 //! mailo's own settings, the window-wide ones: one file, `mailo/settings.toml`, and the schema
-//! that describes it (quire design/22 section 9).
+//! that describes it (the UI kit design/22 section 9).
 //!
-//! Each table is a struct deriving `SettingsSchema`, so the desktop's Settings app (detent) draws
+//! Each table is a struct deriving `SettingsSchema`, so the desktop's Settings app draws
 //! a Mail page from the schema `mailo --write-schema <dir>` writes, and writes the same
-//! file mailo reads; mailo's own Settings sheet draws the same keys. `ds_settings::Store` reads
+//! file mailo reads; mailo's own Settings sheet draws the same keys. `settings_store_fs::Store` reads
 //! the file leniently (a bad value costs only its key), writes it atomically and watches it, so a
-//! change made in detent reaches an open window.
+//! change made in Settings reaches an open window.
 //!
 //! What is not a key here stays where it was: the Spaces (`spaces.json`), the keyboard
 //! (`keyboard.json`), which accounts are kept offline (`offline.json`, per account), and the
-//! look, which is the desktop's (`quire/appearance.toml`).
+//! look, which is the desktop's (`bardo/appearance.toml`).
 //!
 //! Before this file existed each switch had a file of its own. The first load with no
 //! `settings.toml` reads them ([`legacy`]) and writes this file once; they are left where they
@@ -29,29 +29,33 @@ pub use words::{
     ZoomStep,
 };
 
-use ds_core::word::Word;
-use ds_settings::schema::{AppId, FilePath, KeySpec, Page, Schema, SettingsSchema, WordLabels};
-use ds_settings::{AppName, FileName, Format, SettingsDoc, Store};
+use base_words::Word;
+use settings_store::{FileName, Format, SettingsDoc};
+use settings_store_fs::Store;
+use settings_types::AppName;
+use settings_types::schema::{AppId, FilePath, KeySpec, Page, Schema, SettingsSchema, WordLabels};
 // The root every settings call takes, named here for the callers (`mail-cli`) that hold one and
-// should not need `ds-settings` to say so.
-pub use ds_settings::ConfigRoot;
+// should not need `settings-store-fs` to say so.
 use serde::{Deserialize, Serialize};
+pub use settings_store_fs::ConfigRoot;
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
 /// The directory under the config root, and the schema's app id.
-pub const APP: AppName = AppName("mailo");
+pub const APP: AppName = AppName::MAILO;
 
 /// The settings file, relative to the config root, as the schema names it.
 const FILE: &str = "mailo/settings.toml";
 
 /// The page mailo's keys are on in the Settings app: mailo's own.
 fn page() -> Page {
-    Page::App(APP.0.to_owned())
+    Page::App(APP.name().to_owned())
 }
 
 /// `window.*`: how the window draws mail.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, ds_settings::SettingsSchema)]
+#[derive(
+    Debug, Clone, PartialEq, Default, Serialize, Deserialize, settings_types::SettingsSchema,
+)]
 #[serde(default)]
 #[settings(file = "mailo/settings.toml", domain = "window", page = page())]
 pub struct WindowSettings {
@@ -135,7 +139,9 @@ impl<'de> Deserialize<'de> for ListOrder {
 }
 
 /// `notifications.*`: what is said on the desktop.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, ds_settings::SettingsSchema)]
+#[derive(
+    Debug, Clone, PartialEq, Default, Serialize, Deserialize, settings_types::SettingsSchema,
+)]
 #[serde(default)]
 #[settings(file = "mailo/settings.toml", domain = "notifications", page = page())]
 pub struct NotificationSettings {
@@ -192,7 +198,9 @@ impl NotificationSettings {
 }
 
 /// `compose.*`: writing mail.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, ds_settings::SettingsSchema)]
+#[derive(
+    Debug, Clone, PartialEq, Default, Serialize, Deserialize, settings_types::SettingsSchema,
+)]
 #[serde(default)]
 #[settings(file = "mailo/settings.toml", domain = "compose", page = page())]
 pub struct ComposeSettings {
@@ -247,7 +255,9 @@ impl ComposeSettings {
 }
 
 /// `reading.*`: reading mail.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, ds_settings::SettingsSchema)]
+#[derive(
+    Debug, Clone, PartialEq, Default, Serialize, Deserialize, settings_types::SettingsSchema,
+)]
 #[serde(default)]
 #[settings(file = "mailo/settings.toml", domain = "reading", page = page())]
 pub struct ReadingSettings {
@@ -341,7 +351,9 @@ impl ReadingSettings {
 }
 
 /// `search.*`: searching mail.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, ds_settings::SettingsSchema)]
+#[derive(
+    Debug, Clone, PartialEq, Default, Serialize, Deserialize, settings_types::SettingsSchema,
+)]
 #[serde(default)]
 #[settings(file = "mailo/settings.toml", domain = "search", page = page())]
 pub struct SearchSettings {
@@ -354,7 +366,9 @@ pub struct SearchSettings {
 }
 
 /// `sync.*`: checking for mail.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, ds_settings::SettingsSchema)]
+#[derive(
+    Debug, Clone, PartialEq, Default, Serialize, Deserialize, settings_types::SettingsSchema,
+)]
 #[serde(default)]
 #[settings(file = "mailo/settings.toml", domain = "sync", page = page())]
 pub struct SyncSettings {
@@ -371,7 +385,9 @@ pub struct SyncSettings {
 pub const WHILE_QUIT: &str = "sync.while_quit";
 
 /// `attachments.*`: where attachments are saved, and what becomes of the ones opened.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, ds_settings::SettingsSchema)]
+#[derive(
+    Debug, Clone, PartialEq, Default, Serialize, Deserialize, settings_types::SettingsSchema,
+)]
 #[serde(default)]
 #[settings(file = "mailo/settings.toml", domain = "attachments", page = page())]
 pub struct AttachmentSettings {
@@ -401,7 +417,9 @@ impl AttachmentSettings {
 }
 
 /// `privacy.*`: what a message's remote content may learn about the reader.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, ds_settings::SettingsSchema)]
+#[derive(
+    Debug, Clone, PartialEq, Default, Serialize, Deserialize, settings_types::SettingsSchema,
+)]
 #[serde(default)]
 #[settings(file = "mailo/settings.toml", domain = "privacy", page = page())]
 pub struct PrivacySettings {
@@ -481,7 +499,9 @@ impl PrivacySettings {
 }
 
 /// `mailboxes.*`: deleting, and how long Trash and Spam keep mail.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, ds_settings::SettingsSchema)]
+#[derive(
+    Debug, Clone, PartialEq, Default, Serialize, Deserialize, settings_types::SettingsSchema,
+)]
 #[serde(default)]
 #[settings(file = "mailo/settings.toml", domain = "mailboxes", page = page())]
 pub struct MailboxSettings {
@@ -517,7 +537,9 @@ impl MailboxSettings {
 }
 
 /// `junk.*`: the junk filter of mailo's own, which learns from Spam and Not Spam.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, ds_settings::SettingsSchema)]
+#[derive(
+    Debug, Clone, PartialEq, Default, Serialize, Deserialize, settings_types::SettingsSchema,
+)]
 #[serde(default)]
 #[settings(file = "mailo/settings.toml", domain = "junk", page = page())]
 pub struct JunkSettings {
@@ -608,7 +630,9 @@ fn url_with_host(text: &str) -> Option<url::Url> {
 }
 
 /// `calendar.*`: the calendar invitations go to.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, ds_settings::SettingsSchema)]
+#[derive(
+    Debug, Clone, PartialEq, Default, Serialize, Deserialize, settings_types::SettingsSchema,
+)]
 #[serde(default)]
 #[settings(file = "mailo/settings.toml", domain = "calendar", page = page())]
 pub struct CalendarSettings {
@@ -629,7 +653,9 @@ pub struct CalendarSettings {
 }
 
 /// `updates.*`: how mailo updates itself.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, ds_settings::SettingsSchema)]
+#[derive(
+    Debug, Clone, PartialEq, Default, Serialize, Deserialize, settings_types::SettingsSchema,
+)]
 #[serde(default)]
 #[settings(file = "mailo/settings.toml", domain = "updates", page = page())]
 pub struct UpdateSettings {
@@ -685,7 +711,7 @@ pub fn schema() -> Schema {
     .map(with_word_labels)
     .collect();
     Schema {
-        app: AppId(APP.0.to_owned()),
+        app: AppId(APP.name().to_owned()),
         file: FilePath(FILE.to_owned()),
         version: 1,
         key,
@@ -773,7 +799,9 @@ fn badge_places_under(
 /// root of its own, so `settings.toml` lands in its `mailo/` and never beside it.
 pub fn root_for(config_dir: &Path) -> ConfigRoot {
     match (config_dir.file_name(), config_dir.parent()) {
-        (Some(name), Some(parent)) if name == APP.0 => ConfigRoot::Scratch(parent.to_path_buf()),
+        (Some(name), Some(parent)) if name == APP.name() => {
+            ConfigRoot::Scratch(parent.to_path_buf())
+        }
         _ => ConfigRoot::Scratch(config_dir.to_path_buf()),
     }
 }
@@ -933,7 +961,7 @@ pub fn with_value(mut values: toml::Value, path: &str, value: toml::Value) -> to
 
 /// `mailo --write-schema <dir>`: write `mailo.settings.toml` into `dir`.
 pub fn write_schema(dir: &Path) -> Result<String, String> {
-    let path = schema().write_to(dir).map_err(|e| e.to_string())?;
+    let path = settings_store_fs::write_schema(&schema(), dir).map_err(|e| e.to_string())?;
     Ok(format!("wrote {}\n", path.display()))
 }
 

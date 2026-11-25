@@ -6,8 +6,8 @@ use crate::id::LabelId;
 use crate::message::ThreadSummary;
 use crate::remote::MailboxRef;
 use crate::state::{Attachments, MailboxRole, Pin, ReadState, Snooze, Star};
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
-use porter_core::AccountId;
 use serde::{Deserialize, Serialize};
 
 mod fold;

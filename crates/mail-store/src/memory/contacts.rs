@@ -9,9 +9,9 @@ use crate::StoreError;
 use crate::contact::learn::{self, Event, Needle, Row};
 use crate::contact::ledger::{self, Ledger};
 use crate::contact::{AddressBook, Contact, Origin};
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_domain::{BlobId, DraftId, Message, MessageId};
-use porter_core::AccountId;
 
 impl Inner {
     pub(super) fn learn_fetched(&mut self, account: AccountId, id: MessageId, message: &Message) {

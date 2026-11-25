@@ -41,7 +41,7 @@ impl std::fmt::Debug for ReaderNet {
 pub struct Original {
     consent: Consent,
     net: std::sync::Arc<net::MailNet>,
-    links: ds_blitz::FrameLinks,
+    links: ui_blitz::FrameLinks,
     pill: FramePill,
     menus: FrameMenus,
     clicked: FrameImages,
@@ -100,12 +100,12 @@ impl Original {
     }
 
     /// The network policy: every request beyond `data:` and the app's own `file:` is mailo's.
-    pub fn net(&self) -> ds_blitz::NetPolicy {
-        ds_blitz::NetPolicy::Custom(self.net.clone())
+    pub fn net(&self) -> ui_blitz::NetPolicy {
+        ui_blitz::NetPolicy::Custom(self.net.clone())
     }
 
     /// What a link clicked in a frame does, and where the pointer crossing one is reported.
-    pub fn links(&self) -> ds_blitz::FrameLinks {
+    pub fn links(&self) -> ui_blitz::FrameLinks {
         self.links.clone()
     }
 
@@ -129,8 +129,8 @@ impl Original {
 
     /// The root contexts the window's own `launch` gives it beside the net and the links: what
     /// a test's `HarnessConfig` takes through `with_contexts`, with `net()` and `links()`.
-    pub fn contexts(&self) -> ds_blitz::RootContexts {
-        ds_blitz::RootContexts::new()
+    pub fn contexts(&self) -> ui_blitz::RootContexts {
+        ui_blitz::RootContexts::new()
             .with(self.consent())
             .with(self.pill())
             .with(self.menus())

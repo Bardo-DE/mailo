@@ -5,20 +5,20 @@
 use crate::ui::app::App;
 use crate::ui::fixtures::settle_quiet;
 use crate::ui::fixtures::{Seen, click, dispatching, empty, rebuild_into};
+use account_core::AccountId;
 use chrono::Utc;
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
-use ds::motion::detail::operation::Operation;
 use mail_client::testing::core::fetch::{Count, Event, First, Link, Step, Trigger};
 use mail_client::testing::core::sync::report::{AccountReport, Counts, PassEnd, Progress};
 use mail_client::testing::{SqliteStore, Store};
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_ui_kit::fetching::{Fetching, Passer};
-use porter_core::AccountId;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
+use ui_components::motion::detail::operation::Operation;
 
 pub(super) fn acct_account() -> AccountId {
     account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000c9"))

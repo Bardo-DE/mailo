@@ -2,8 +2,8 @@
 //!
 //! Nothing here is a domain concept. The runtime replaces the expected capabilities with what
 //! the server actually advertises. Which provider an address belongs to is not decided here:
-//! that is porter's provider files (`porter_provider`, claimed by `matching`) and its discovery
-//! (`porter_discover`), and `mail_core::discover` maps what they answer onto these builders.
+//! that is the accounts service's provider files (`account_provider`, claimed by `matching`) and its discovery
+//! (`account_discover`), and `mail_core::discover` maps what they answer onto these builders.
 //! What stays here is what a provider file has no place for: the capabilities we expect of a
 //! server, the OAuth presets of the two issuers mailo reads mail through, the Graph policy, and
 //! the plans for servers named by hand.
@@ -14,8 +14,8 @@ use crate::account::{
     Supported, Tls, Username, WatchMode,
 };
 use crate::state::MailboxRole;
+use account_provider::Issuer;
 use chrono::{DateTime, Utc};
-use porter_provider::Issuer;
 use std::time::Duration;
 
 mod jmap;
@@ -138,7 +138,7 @@ fn gmail(address: &str, now: DateTime<Utc>) -> Preset {
 /// The preset that signs in with `issuer`.
 ///
 /// Each issuer mailo has a mail provider for serves exactly one, so naming the issuer names the
-/// servers too. `None` for an issuer that hosts no mail mailo reads (porter's list is longer
+/// servers too. `None` for an issuer that hosts no mail mailo reads (the accounts service's list is longer
 /// than mailo's: Dropbox is not a mail provider).
 ///
 /// Microsoft's is a work or school account's, which reads and sends through Graph

@@ -1,12 +1,12 @@
-//! One place for every list of choices: quire's `Menu`, `CommandPalette` and `PickList`.
+//! One place for every list of choices: the UI kit's `Menu`, `CommandPalette` and `PickList`.
 //!
 //! mailo describes its rows as [`MenuItem`]s (a tile, a name, one line of help, and a shortcut, a
-//! hint, a check or a remove on the right) and hands them to quire as one of two things:
+//! hint, a check or a remove on the right) and hands them to the UI kit as one of two things:
 //!
 //! - [`Floating`]: an `NSMenu`, a short list of commands hung from the control that opened it.
 //!   The Mac's menu has no help line and no filter, so a row's help is not drawn here; its
 //!   [`Right::Hint`] is, at the trailing end. A menu of toggles (`toggles`) stays open on a pick.
-//! - [`palette_groups`]: the rows of quire's `PickList` (a popover under its control, a field
+//! - [`palette_groups`]: the rows of the UI kit's `PickList` (a popover under its control, a field
 //!   narrowing the rows, a row that toggles keeps it open) and of the command palette. A list a
 //!   person narrows by typing (Move to, Import into, Labels) is a `PickList` whose caller holds
 //!   the query and narrows the items with [`narrowed`].
@@ -14,16 +14,18 @@
 mod state;
 
 use dioxus::prelude::*;
-use ds::components::content::avatar::{AvatarFace, AvatarShape, AvatarSize, AvatarTone};
-use ds::components::content::text_runs::{RunTone, TextRun};
-use ds::components::menus::item::item::MenuImage;
-use ds::components::menus::palette::palette_group::{PaletteGroup, PaletteGroups, PaletteRow};
-use ds::host::measure::{Anchor, MountedRef};
-use ds::prelude::*;
 use mail_client::search::match_list;
 pub use state::{MenuItem, MenuKey, Piece, Right, Run, Tile, Tone, menu_key, pieces};
+use ui_components::components::content::avatar::{AvatarFace, AvatarShape, AvatarSize, AvatarTone};
+use ui_components::components::content::text_runs::{RunTone, TextRun};
+use ui_components::components::menus::item::item::MenuImage;
+use ui_components::components::menus::palette::palette_group::{
+    PaletteGroup, PaletteGroups, PaletteRow,
+};
+use ui_components::host::measure::{Anchor, MountedRef};
+use ui_components::prelude::*;
 
-/// A list of commands drawn by quire's `Menu`: floating over the window, anchored to the element
+/// A list of commands drawn by the UI kit's `Menu`: floating over the window, anchored to the element
 /// that opened it, holding the keyboard while it is open. `anchor` is `None` only before that
 /// element has mounted, as in a document with no renderer, where the menu sits at the corner.
 ///
@@ -54,10 +56,12 @@ pub fn Floating(
     let anchor = anchor_for(anchor, placed);
     let mut choices = menu_items(&title, &items, toggles);
     if let Some(note) = note {
-        choices.push(ds::components::menus::item::item::MenuItem::Info {
-            title: note,
-            detail: None,
-        });
+        choices.push(
+            ui_components::components::menus::item::item::MenuItem::Info {
+                title: note,
+                detail: None,
+            },
+        );
     }
     rsx! {
         Menu::<String> {
@@ -78,8 +82,8 @@ pub fn menu_items(
     title: &str,
     items: &[MenuItem],
     toggles: bool,
-) -> Vec<ds::components::menus::item::item::MenuItem<String>> {
-    use ds::components::menus::item::item::MenuItem as Line;
+) -> Vec<ui_components::components::menus::item::item::MenuItem<String>> {
+    use ui_components::components::menus::item::item::MenuItem as Line;
     let mut out = Vec::new();
     if !title.is_empty() {
         out.push(Line::Header(title.to_owned()));
@@ -93,7 +97,7 @@ pub fn menu_items(
             last = Some(group);
         }
         let mut line = Line::new(item.key.clone(), plain(item));
-        // The row's second line. A trailing hint, when the item has one, replaces it: quire's
+        // The row's second line. A trailing hint, when the item has one, replaces it: the UI kit's
         // menu has one faint word at the end, and that word is the hint.
         if let Some(help) = &item.help {
             line = line.with_hint(help.clone());
@@ -105,7 +109,7 @@ pub fn menu_items(
                 let check = if *on { Check::On } else { Check::Off };
                 let line = line.with_check(check);
                 if toggles {
-                    line.with_after(AfterPick::KeepOpen)
+                    line.with_keep_open(true)
                 } else {
                     line
                 }
@@ -171,7 +175,7 @@ pub fn palette_groups(
 }
 
 fn push(group: &mut PaletteGroup<String>, row: PaletteRow<String>) {
-    if let ds::components::menus::palette::palette_group::GroupEntries::List(rows) =
+    if let ui_components::components::menus::palette::palette_group::GroupEntries::List(rows) =
         &mut group.entries
     {
         rows.push(row);
@@ -214,21 +218,18 @@ fn palette_row(
         _ => None,
     };
     // A row that toggles a set member keeps the list open, and the caller redraws its check.
-    let after = match item.right {
-        Right::Check(_) => AfterPick::KeepOpen,
-        _ => AfterPick::Close,
-    };
+    let keep_open = matches!(item.right, Right::Check(_));
     PaletteRow {
         detail,
         leading: leading(&item.tile, avatar),
         accessory,
         action,
-        after,
+        keep_open,
         ..PaletteRow::new(item.key.clone(), title)
     }
 }
 
-/// Runs as quire's line: plain when nothing in them is marked or toned.
+/// Runs as the UI kit's line: plain when nothing in them is marked or toned.
 fn line_of(parts: &[Run]) -> TextLine {
     let plain = parts
         .iter()

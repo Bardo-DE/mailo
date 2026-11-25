@@ -2,6 +2,9 @@
 
 use crate::common;
 
+use account_core::Credential;
+use account_core::SecretText;
+use base_time::UnixSeconds;
 use common::replay;
 use mail_domain::{SaslMech, Tls};
 use mail_proto::smtp::{Notify, Receipt, Return};
@@ -9,9 +12,6 @@ use mail_proto::{
     Advertised, Authentication, EhloExtensions, ProtoError, Refusal, SignIn, SmtpSession,
     Submission,
 };
-use porter_core::Credential;
-use porter_core::SecretText;
-use porter_ids::UnixSeconds;
 
 const USER: &str = "ada@example.com";
 const PASSWORD: &str = "s3cr3t-password";
@@ -149,7 +149,7 @@ fn submit_plain_stuffs_a_leading_dot_and_records_extensions() {
     assert_secrets_absent(&format!("{session:?} {reply:?}"));
 }
 
-/// On a porter relay's connection the session never authenticates, and does not ask for
+/// On a the accounts service relay's connection the session never authenticates, and does not ask for
 /// `STARTTLS` the plan says the real server wants: the relay owns both (`Authentication::Relayed`).
 #[test]
 fn a_relayed_session_goes_from_ehlo_to_mail_from_without_auth_or_starttls() {

@@ -9,11 +9,11 @@ pub use mail_logic::rules::manage::{Draft, Sending, Step};
 use super::ListedRule;
 use crate::error::CoreError;
 use crate::error::Logged;
+use account_core::AccountId;
 use chrono::{DateTime, TimeZone, Utc};
 use mail_domain::{AfterMatch, Filter, LabelId, Rule, RuleAction, RuleId, RuleState};
 use mail_logic::rules::condition::{ConditionError, read_condition};
 use mail_store::{SqliteStore, Store};
-use porter_core::AccountId;
 
 /// How many conversations "Run on existing mail" takes at a time: `mailo rules run`'s batch.
 pub const BATCH: u32 = 200;

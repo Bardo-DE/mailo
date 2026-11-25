@@ -4,10 +4,10 @@
 
 use crate::own::Own;
 use crate::vip::Vips;
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_domain::ThreadId;
 use mail_domain::{MailboxRole, Message, ReadState, Snooze};
-use porter_core::AccountId;
 
 /// Whether `mailo watch` raises notifications. On unless someone turned it off.
 ///

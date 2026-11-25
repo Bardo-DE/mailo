@@ -3,8 +3,8 @@
 //! lists are called.
 
 use dioxus::prelude::*;
-use ds::components::content::label::{LabelRole, LabelStyle};
-use ds::prelude::*;
+use ui_components::components::content::label::{LabelRole, LabelStyle};
+use ui_components::prelude::*;
 
 /// Which recipient list a chip or a typed address belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

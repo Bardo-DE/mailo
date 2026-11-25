@@ -2,18 +2,21 @@
 //! picker or the `:` menu does beyond the document, which is to remember the emoji. The system's
 //! own picker types into the body as any text does.
 //!
-//! The picker is quire's popover at the caret (`body.rs`): a search field that keeps the keyboard, a tab
-//! per group with the recent emoji first, and quire's `EmojiGrid`, whose glyphs are drawn in
+//! The picker is the UI kit's popover at the caret (`body.rs`): a search field that keeps the keyboard, a tab
+//! per group with the recent emoji first, and the UI kit's `EmojiGrid`, whose glyphs are drawn in
 //! colour through `.ds-emoji-text` where the system's Noto Color Emoji is the COLRv1 build (a
 //! CBDT one, Ubuntu's, is not drawn at all). The arrows move through the grid from the field, Enter
 //! picks, and Escape closes; a pick goes in at the body's caret as one undo step
 //! ([`super::float::insert_emoji`]) and the body takes the keyboard back.
 
+use dioxus::html::input_data::keyboard_types::NamedKey;
 use dioxus::prelude::*;
-use ds::components::controls::segmented::Tracking;
-use ds::components::lists::emoji_grid::grid::EmojiCell;
-use ds::components::lists::emoji_grid::nav::{GridMove, GridStep, grid_step};
-use ds::prelude::{Choice, EmojiGrid, FieldFocus, FieldKind, Px, SegmentedControl, TextField};
+use ui_components::components::controls::segmented::Tracking;
+use ui_components::components::lists::emoji_grid::grid::EmojiCell;
+use ui_components::components::lists::emoji_grid::nav::{GridMove, GridStep, grid_step};
+use ui_components::prelude::{
+    Choice, EmojiGrid, FieldFocus, FieldKind, Px, SegmentedControl, TextField,
+};
 
 use super::desk::Desk;
 use super::float::{insert_emoji, pick_emoji};
@@ -26,7 +29,7 @@ use mail_ui_model::copy;
 /// Cells per row of the picker's grid: as wide as the ten tabs over it.
 const COLUMNS: u8 = 10;
 
-/// A cell's side: quire's glyph is 30 px, and this leaves it room.
+/// A cell's side: the UI kit's glyph is 30 px, and this leaves it room.
 const CELL: Px = Px(50.0);
 
 /// The most cells a search shows.
@@ -116,11 +119,11 @@ pub(super) fn Picker(page: Signal<Page>, on_done: EventHandler<()>) -> Element {
             return;
         }
         let step = match event.key() {
-            Key::ArrowUp => GridStep::Up,
-            Key::ArrowDown => GridStep::Down,
-            Key::ArrowLeft => GridStep::Left,
-            Key::ArrowRight => GridStep::Right,
-            Key::Enter => {
+            Key::Named(NamedKey::ArrowUp) => GridStep::Up,
+            Key::Named(NamedKey::ArrowDown) => GridStep::Down,
+            Key::Named(NamedKey::ArrowLeft) => GridStep::Left,
+            Key::Named(NamedKey::ArrowRight) => GridStep::Right,
+            Key::Named(NamedKey::Enter) => {
                 event.prevent_default();
                 if let Some(emoji) = chosen {
                     pick(emoji);

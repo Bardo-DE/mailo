@@ -14,11 +14,11 @@
 //!
 //! Its own test binary: beside hundreds of tests running in parallel, the timings get noisy.
 
+use account_core::AccountId;
 use chrono::{DateTime, TimeZone, Utc};
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_store::{SqliteStore, Store};
-use porter_core::AccountId;
 use std::time::Instant;
 
 fn acct_account() -> AccountId {

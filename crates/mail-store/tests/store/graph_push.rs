@@ -2,10 +2,10 @@
 //! belongs to the relay it was registered with, a subscription to its key, and the row goes with
 //! its account.
 
+use account_core::AccountId;
 use chrono::{DateTime, TimeDelta, TimeZone, Utc};
 use mail_domain::id::account_id_from_uuid;
 use mail_store::{GraphPush, Registered, Subscribed};
-use porter_core::AccountId;
 
 fn account() -> AccountId {
     account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000c7"))

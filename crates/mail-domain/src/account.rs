@@ -10,9 +10,9 @@ use crate::content::Address;
 use crate::id::IdentityId;
 use crate::incoming::Server;
 use crate::state::{IsDefault, MailboxRole};
+use account_core::AccountId;
+use account_provider::Issuer;
 use chrono::{DateTime, Utc};
-use porter_core::AccountId;
-use porter_provider::Issuer;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
@@ -189,7 +189,7 @@ pub enum AuthPlan {
     /// The OAuth client id is deliberately absent. It is deployment configuration — it differs
     /// per build channel and is not a property of the user's account — so it lives in runtime
     /// config, keyed by [`Issuer`], and never in a persisted `AccountPlan`. That config is
-    /// `mail_secrets::clients` (porter-oauth's `ClientRegistry`); without it an expired token cannot be renewed,
+    /// `mail_secrets::clients` (account-oauth's `ClientRegistry`); without it an expired token cannot be renewed,
     /// which is what an OAuth account needs about once an hour.
     OAuth { issuer: Issuer, scopes: Vec<String> },
     Password {

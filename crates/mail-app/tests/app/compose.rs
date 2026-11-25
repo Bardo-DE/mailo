@@ -4,6 +4,7 @@
 //! survives into the outbox; these tests cover each of the three.
 
 use crate::store::acct_account;
+use account_core::AccountId;
 use chrono::{DateTime, TimeZone, Utc};
 use mail_cli::compose as words;
 use mail_core::compose;
@@ -11,7 +12,6 @@ use mail_core::{SqliteStore, Store};
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_ui_kit::view;
-use porter_core::AccountId;
 
 const IDENTITY: IdentityId =
     IdentityId::from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000b1"));

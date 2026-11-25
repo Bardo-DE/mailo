@@ -1,18 +1,18 @@
-//! A settings schema's keys drawn as rows, the way the desktop's Settings app (detent) draws them:
-//! one row per key, and the control a key's kind gets (quire design/22 section 9.1). Nothing here knows a key by name, so it can move to quire's proposed shared
+//! A settings schema's keys drawn as rows, the way the desktop's Settings app draws them:
+//! one row per key, and the control a key's kind gets (the UI kit design/22 section 9.1). Nothing here knows a key by name, so it can move to the UI kit's proposed shared
 //! `SettingsPage` whole; the values are the caller's (`value_of`, `settings::with_value`), and a change is
 //! handed back as the new value.
 
 use dioxus::prelude::*;
-use ds::components::controls::segmented::Tracking;
-use ds::components::fields::field_row::FieldRow;
-use ds::components::menus::item::item::MenuItem;
-use ds::components::menus::pop_up_button::PopUpButton;
-use ds::prelude::*;
-use ds::root::common::Common;
-use ds_settings::schema::{KeyKind, KeySpec};
+use settings_types::schema::{KeyKind, KeySpec};
+use ui_components::components::controls::segmented::Tracking;
+use ui_components::components::fields::field_row::FieldRow;
+use ui_components::components::menus::item::item::MenuItem;
+use ui_components::components::menus::pop_up_button::PopUpButton;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
 
-/// Words that are the off side of a pair (detent's `TogglePair` rule, design/22 section 9.1).
+/// Words that are the off side of a pair (the settings schema's two-word switch rule).
 const OFF_WORDS: [&str; 5] = ["off", "hide", "never", "none", "nothing"];
 
 /// Pairs that are a switch though neither word is off: (on, off).
@@ -70,12 +70,16 @@ pub enum Control {
 /// What draws `kind`.
 pub fn control_of(kind: &KeyKind) -> Control {
     match kind {
-        KeyKind::Toggle { variants } => Pair::of(variants)
-            .map(Control::Switch)
-            .unwrap_or_else(|| choice(variants.to_vec())),
-        KeyKind::Segmented { variants } => choice(variants.clone()),
+        KeyKind::Segmented { variants } => match variants.as_slice() {
+            [first, second] => Pair::of(&[first.clone(), second.clone()])
+                .map(Control::Switch)
+                .unwrap_or_else(|| choice(variants.clone())),
+            _ => choice(variants.clone()),
+        },
         KeyKind::Menu { variants } => Control::PopUp(variants.clone()),
-        KeyKind::Fixed { .. }
+        // mailo's settings declare no `bool` key.
+        KeyKind::Toggle
+        | KeyKind::Fixed { .. }
         | KeyKind::Bounded { .. }
         | KeyKind::Text
         | KeyKind::Colour

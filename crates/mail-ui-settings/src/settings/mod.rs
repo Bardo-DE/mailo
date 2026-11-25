@@ -1,18 +1,18 @@
 //! Settings: a window of its own, as the desktop's Settings app is and as a Mac app's settings
 //! are, opened with ⌘, the gear in the sidebar's foot or the command menu, and raised if it is
-//! already open. Laid out as detent lays out a program's page: a sidebar of pages, each a column
+//! already open. Laid out as Settings lays out a program's page: a sidebar of pages, each a column
 //! of titled groups of rows.
 //!
 //! Pages: General, Accounts, Contacts, Signatures, Spaces, Composing, Viewing, Notifications, Privacy, Junk Mail, Rules,
 //! Vacation Reply and Keyboard. General, Composing, Viewing, Notifications, Privacy and Junk Mail draw
 //! mailo's settings schema (`mail_ui_model::settings`) as groups of rows ([`pages`], each row a key's,
-//! drawn by [`keys`]), the same keys detent draws on mailo's page and writes to the same
+//! drawn by [`keys`]), the same keys Settings draws on mailo's page and writes to the same
 //! `mailo/settings.toml`. Accounts lists each account, whose row pushes its own page into the
 //! pane ([`account`]): its mail kept here, its encryption keys, and its removal. Signatures lists
 //! every address's signatures, each written in the composer's body on a page of its own
 //! ([`signatures`]). Rules and Keyboard are drawn by their
 //! modules (`rules`, `keyboard`). A page that has pages of its own pushes them, as System
-//! Settings does, with quire's `PaneStack`; a sheet is only for making something or asking
+//! Settings does, with the UI kit's `PaneStack`; a sheet is only for making something or asking
 //! before something goes. Spaces lists each Space, whose row pushes its page: its name, colour,
 //! theme and accounts, and its deletion ([`spaces`]); the Space's menu, a right click on the
 //! Space's name, is the quick way to the same, and its Edit Space… opens the Space's page here
@@ -24,13 +24,13 @@
 //! an account's keys opens it on that account's page ([`open_account`]): where it is asked to be
 //! is put in [`SettingsAsked`], which every window shares, and the Settings window follows it.
 //!
-//! The window is quire's (`ds_blitz::open_window`), with the root contexts every window of the
+//! The window is the UI kit's (`ui_blitz::open_window`), with the root contexts every window of the
 //! app is given. It keeps its own `Shell` for its pages and the sheets it opens. What it changes
 //! in the store every window hears from the one client; what it writes to the configuration files
 //! it tells the other windows (`ui::configured`), which read the settings, the keymap and the
 //! Spaces again, so a switch here is followed there without a watch on the file. The call goes
 //! through [`SettingsWindows`] when the window was given one, which is how a test sees what would
-//! open: quire's harness has no event loop to open a window on.
+//! open: the UI kit's harness has no event loop to open a window on.
 
 pub mod account;
 pub mod account_list;
@@ -52,10 +52,6 @@ pub use page::PAGES;
 pub use root::{settings_root_with, settings_window_with};
 
 use dioxus::prelude::*;
-use ds::components::chrome::sidebar::Sidebar;
-use ds::components::chrome::sidebar_model::SidebarSection;
-use ds::prelude::*;
-use ds_blitz::{WindowHandle, WindowSpec};
 use mail_ui_kit::settings_at::{OpenSettings, SettingsAsked, SettingsAt, SettingsWindows};
 use mail_ui_kit::view::{
     AccountStep, AccountsPane, ContactsPage, PageId, RulesAt, Shell, SignaturesAt, SpacesPage,
@@ -65,6 +61,10 @@ use mail_ui_model::copy;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
+use ui_blitz::{WindowHandle, WindowSpec};
+use ui_components::components::chrome::sidebar::Sidebar;
+use ui_components::components::chrome::sidebar_model::SidebarSection;
+use ui_components::prelude::*;
 
 /// What the window and its command are called.
 pub const TITLE: &str = copy::titles::SETTINGS;
@@ -95,24 +95,24 @@ pub struct SettingsOpened(Rc<RefCell<Option<WindowHandle>>>);
 /// Keep the Settings window this one opens. Called once, from `App`.
 pub fn use_settings_opened(root: fn() -> Element) {
     use_context_provider(SettingsOpened::default);
-    // Where "Settings" goes when the program gave nothing else: quire's event loop.
+    // Where "Settings" goes when the program gave nothing else: the UI kit's event loop.
     use_hook(|| {
         if try_consume_context::<SettingsWindows>().is_none() {
-            provide_context(SettingsWindows(Arc::new(Quire(root))));
+            provide_context(SettingsWindows(Arc::new(Launched(root))));
         }
     });
 }
 
-/// [`OpenSettings`] as the program has it: the window asked for, quire's event loop, raised if
+/// [`OpenSettings`] as the program has it: the window asked for, the UI kit's event loop, raised if
 /// it is already open.
-struct Quire(fn() -> Element);
+struct Launched(fn() -> Element);
 
-impl OpenSettings for Quire {
+impl OpenSettings for Launched {
     fn open(&self, at: Option<SettingsAt>) {
         if let (Some(at), Some(asked)) = (at, try_consume_context::<SettingsAsked>()) {
             asked.ask(at);
         }
-        quire(self.0);
+        open_window(self.0);
     }
 }
 
@@ -151,8 +151,8 @@ pub fn go_to(shell: Signal<Shell>, at: SettingsAt) {
     }
 }
 
-/// Ask quire's event loop for the window, or raise the one already open.
-fn quire(root: fn() -> Element) {
+/// Ask the UI kit's event loop for the window, or raise the one already open.
+fn open_window(root: fn() -> Element) {
     let opened = try_consume_context::<SettingsOpened>().unwrap_or_default();
     let existing = opened.0.borrow().clone();
     if let Some(handle) = existing.filter(|handle| mail_ui_kit::window::raise(Some(handle.life())))
@@ -160,15 +160,15 @@ fn quire(root: fn() -> Element) {
         handle.focus();
         return;
     }
-    match ds_blitz::open_window(
-        WindowSpec::new(TITLE, ds_blitz::WindowSize::new(SIZE.0, SIZE.1)),
+    match ui_blitz::open_window(
+        WindowSpec::new(TITLE, ui_blitz::WindowSize::new(SIZE.0, SIZE.1)),
         root,
     ) {
-        Ok(handle) => {
+        Some(handle) => {
             *opened.0.borrow_mut() = Some(handle);
         }
-        Err(why) => {
-            log::warn!("the Settings window would not open: {why}");
+        None => {
+            log::warn!("the Settings window would not open: the app has no event loop to ask");
             mail_ui_kit::motion::tell(
                 mail_ui_model::copy::toasts::would_not_open(TITLE),
                 mail_ui_kit::motion::Follow::Nothing,
@@ -186,11 +186,7 @@ pub fn SettingsView(shell: Signal<Shell>) -> Element {
         .copied()
         .map(|each| {
             let id = each.id();
-            let selection = if id == current {
-                Selection::Selected
-            } else {
-                Selection::Unselected
-            };
+            let selection = id == current;
             ListItem::row(
                 id,
                 each.name(),
@@ -198,8 +194,8 @@ pub fn SettingsView(shell: Signal<Shell>) -> Element {
                     Row {
                         title: TextLine::from(each.name()),
                         leading: RowLeading::Icon(each.icon()),
-                        state: ds::base::vocab::RowState { selection, ..Default::default() },
-                        common: ds::root::common::Common {
+                        state: ui_components::base::vocab::RowState { selection, ..Default::default() },
+                        common: ui_components::root::common::Common {
                             aria_label: Some(each.name().to_owned()),
                             ..Default::default()
                         },

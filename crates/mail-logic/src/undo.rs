@@ -7,12 +7,12 @@
 //!
 //! [`Applied`]: mail_domain::Applied
 
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_domain::{
     Change, DraftId, FolderWork, Hue, LabelId, MailboxRole, Membership, MessageId, NonEmpty, Patch,
     ReadState, RemoteIntent, Star, Subscription, ThreadId,
 };
-use porter_core::AccountId;
 use std::collections::BTreeMap;
 
 /// How many operations the window remembers.

@@ -6,13 +6,13 @@
 
 use super::{PgpError, WithSecret, epoch_changed};
 use crate::error::Logged;
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_crypto::openpgp::{self, Cert, Protection, ReadKey, SecretCert};
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_secrets::SigningStore;
 use mail_store::{SqliteStore, Store};
-use porter_core::AccountId;
 
 /// An identity of the user's, found by its address on any account.
 pub(crate) fn identity_for(store: &SqliteStore, address: &str) -> Option<Identity> {

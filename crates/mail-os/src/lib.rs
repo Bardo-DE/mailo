@@ -2,7 +2,7 @@
 //! ([`launcher`]), the login item that checks mail while mailo is quit ([`login_item`]), the
 //! system's mail-link handler ([`mail_handler`]), the desktop's notification service ([`desktop`]), the fonts installed ([`fonts`]), a newer mailo put in place of this one ([`update`]) and what an operation says of itself ([`said`]).
 //!
-//! This crate names no dioxus, no quire and no `mail-ui`: the window draws over these seams and
+//! This crate names no dioxus, no the UI kit and no `mail-ui`: the window draws over these seams and
 //! the command line prints through them, and neither names the other.
 
 pub mod desktop;

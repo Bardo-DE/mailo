@@ -2,12 +2,12 @@
 # Scenario (a): a dark-mode switch restyles a running mailo.
 #
 # The real window, on a headless compositor, reads the desktop's one appearance file
-# (`$XDG_CONFIG_HOME/quire/appearance.toml`, the store the shell and detent write). The file is
+# (`$XDG_CONFIG_HOME/bardo/appearance.toml`, the store the shell and detent write). The file is
 # changed from outside while the window runs, as detent's Appearance page or the control centre
 # change it, and the window's own pixels are read back through the compositor's screenshot:
 #
 #   1. mailo's old `mailo/appearance.toml` (dark) and no desktop file: the window starts dark
-#      (the one-time migration), `quire/appearance.toml` now exists, and mailo's own copy is
+#      (the one-time migration), `bardo/appearance.toml` now exists, and mailo's own copy is
 #      byte for byte what it was.
 #   2. The desktop file says light: the window turns light, with no restart.
 #   3. It says dark again: the window turns dark.
@@ -39,13 +39,13 @@ OLD_SUM=$(sha256sum "$CONFIG/mailo/appearance.toml" | cut -d' ' -f1)
 
 start_window
 check "1. starts dark from mailo's old file" wait_for 60 dim start
-check "1. the desktop's file now exists" test -s "$CONFIG/quire/appearance.toml"
+check "1. the desktop's file now exists" test -s "$CONFIG/bardo/appearance.toml"
 check "1. mailo's own copy is untouched" \
   test "$(sha256sum "$CONFIG/mailo/appearance.toml" | cut -d' ' -f1)" = "$OLD_SUM"
 
-printf '%s' "$LIGHT_FILE" >"$CONFIG/quire/appearance.toml"
+printf '%s' "$LIGHT_FILE" >"$CONFIG/bardo/appearance.toml"
 check "2. the desktop says light: the running window turns light" wait_for 30 bright light
-printf '%s' "$DARK_FILE" >"$CONFIG/quire/appearance.toml"
+printf '%s' "$DARK_FILE" >"$CONFIG/bardo/appearance.toml"
 check "3. the desktop says dark: the running window turns dark" wait_for 30 dim dark
 
 check "4. mailo wrote no appearance file of its own" \

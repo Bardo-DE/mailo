@@ -11,9 +11,9 @@
 use super::SqliteStore;
 use super::row::{from_time, to_json};
 use crate::StoreError;
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_domain::{MailboxRef, MailboxRole, RemoteRef};
-use porter_core::AccountId;
 use rusqlite::params;
 
 impl SqliteStore {

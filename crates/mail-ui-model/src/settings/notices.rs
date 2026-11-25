@@ -6,8 +6,8 @@
 //! next start.
 
 use super::{MailSettings, NewMail, load};
-use ds_settings::ConfigRoot;
 use mail_client::notify::{Interest, Notification, Notifier, Sound, Whom};
+use settings_store_fs::ConfigRoot;
 
 /// How a notification reaches the desktop, with the sound the settings choose.
 pub type Shows = Box<dyn Fn(&Notification, Sound) + Send + Sync>;

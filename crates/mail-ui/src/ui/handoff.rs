@@ -35,7 +35,7 @@ pub(in crate::ui) fn use_handoff(shell: Signal<Shell>, spaces: Handle) {
             }
         }
     });
-    let window = ds_blitz::use_window_handle();
+    let window = ui_blitz::use_window_handle();
     use_future(move || {
         let requests = requests.clone();
         let window = window.clone();

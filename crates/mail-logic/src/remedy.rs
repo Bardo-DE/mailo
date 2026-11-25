@@ -6,8 +6,8 @@
 //! `ui::remedy`).
 //! `mail-core` never names a command.
 
+use account_provider::Issuer;
 use mail_domain::Fingerprint;
-use porter_provider::Issuer;
 
 /// What a person can do about a pass that failed, when it is neither waiting nor signing in
 /// again: the one action the window offers beside the failure.

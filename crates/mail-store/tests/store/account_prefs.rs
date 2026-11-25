@@ -8,7 +8,7 @@ use mail_domain::{FolderRoles, MailboxRole, ServerLabels};
 use mail_store::testing::in_memory;
 use mail_store::{AccountPrefs, NewAccount, Store, StoreError, Syncing};
 
-fn added(store: &mail_store::SqliteStore) -> porter_core::AccountId {
+fn added(store: &mail_store::SqliteStore) -> account_core::AccountId {
     let id = new_account_id();
     let preset = presets::manual(
         "ada@example.test",

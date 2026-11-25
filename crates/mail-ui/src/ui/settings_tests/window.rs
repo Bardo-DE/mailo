@@ -10,11 +10,11 @@ use crate::ui::fixtures::{
 use crate::ui::settings::settings_root;
 use dioxus::dioxus_core::{self, VirtualDom};
 use dioxus::prelude::*;
-use ds::prelude::*;
 use mail_ui_kit::settings_at::{OpenSettings, SettingsAt, SettingsWindows};
 use mail_ui_kit::view::PageId;
 use mail_ui_model::settings::{BrandLogos, LoadRemoteImages, MailSettings, Spelling};
 use std::sync::{Arc, Mutex};
+use ui_components::prelude::*;
 
 /// The Settings window over `built`, on `page`.
 pub(in crate::ui) fn opened_on(built: &Work, page: PageId) -> (VirtualDom, Seen) {
@@ -94,7 +94,7 @@ async fn command_comma_and_the_foot_menu_ask_for_the_settings_window() {
         &mut dom,
         ",",
         crate::ui::fixtures::PRIMARY,
-        dioxus_core::ElementId(INSIDE_THE_SHELL as usize),
+        dioxus_core::ElementId::from_raw(INSIDE_THE_SHELL as usize),
     );
     assert_eq!(asked.asks(), [None], "⌘, asked for nothing");
     let opened = click(
@@ -191,7 +191,7 @@ async fn each_page_draws_its_rows_in_order() {
 }
 
 /// Every key of the schema is a row of one page, but the two left on purpose: the provider marks
-/// are detent's to set, and the trusted senders and the muted accounts are lists drawn by rows of
+/// are Settings' to set, and the trusted senders and the muted accounts are lists drawn by rows of
 /// their own. No key is on
 /// two pages.
 #[test]
@@ -626,7 +626,7 @@ fn Listed(rows: Vec<mail_ui_kit::data::AccountRow>) -> Element {
         Ds {
             appearance: Appearance::default(),
             material: Material::Window,
-            stylesheet: ds::assembly::ds::Inject::Host,
+            stylesheet: ui_components::assembly::ds::Inject::Host,
             mail_ui_settings::settings::account_list::AccountList {
                 pane: "solo-pane",
                 label: "Accounts",

@@ -1,15 +1,15 @@
 //! The keys and certificates Settings lists: an account's own on its page (its Encryption
 //! group), and every other on the Other Keys page under Accounts. OpenPGP keys come first, then
-//! S/MIME certificates, each a row of quire's list with its actions; under them, a list of its
+//! S/MIME certificates, each a row of the UI kit's list with its actions; under them, a list of its
 //! own of what adds to them, a key to make when the account has none and Import for each kind;
 //! and the questions asked before an act that cannot be undone (`key_row::Asking`).
 
 use dioxus::prelude::*;
-use ds::components::lists::list::model::ListStyle;
-use ds::components::lists::row::size::RowSize;
-use ds::prelude::*;
-use ds::root::common::Common;
 use mail_domain::SecretHeld;
+use ui_components::components::lists::list::model::ListStyle;
+use ui_components::components::lists::row::size::RowSize;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
 
 use super::certs::{IMPORT, cert_items, quiet_item};
 use super::key_row::{Asking, Confirm, KeyRow};

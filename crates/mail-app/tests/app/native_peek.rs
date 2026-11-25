@@ -7,16 +7,16 @@
 //! The window is `mail_ui::ui::native::root` over a store seeded in a `TempDir`, with an
 //! `Original` whose fetcher and browser are recorders: nothing here touches the network.
 
-use ds::base::press::PointerButton;
-use ds::prelude::*;
-use ds_blitz::FocusFallback;
-use ds_harness::{Clock, Harness, HarnessConfig};
 use mail_core::{Arrival, SqliteStore, absorb};
 use mail_domain::*;
 use mail_ui_kit::original::{Browse, Fetch, Original};
 use mail_ui_model::copy;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use ui_components::base::press::PointerButton;
+use ui_components::prelude::*;
+use ui_harness::{Clock, Harness, HarnessConfig};
+use ui_host_hooks::FocusFallback;
 
 use super::native_preview::{
     PEEK, TWO_PAGES, VIEW, acct_account, carrying, item, ms, png, with_account,

@@ -3,17 +3,17 @@
 //! it to the mail already here. Save keeps it, puts the account's rules on its server, starts the
 //! run when asked and goes back to the list; the back button leaves it as it was.
 
+use account_core::AccountId;
 use dioxus::prelude::*;
-use ds::components::content::avatar::AvatarSize;
-use ds::components::controls::button_model::{Bezel, ImagePosition};
-use ds::components::controls::segmented::Tracking;
-use ds::components::fields::field_row::FieldRow;
-use ds::host::measure::MountedRef;
-use ds::prelude::*;
-use ds::root::common::Common;
-use ds::style::icon::render::Glyph;
 use mail_domain::{AfterMatch, Rule, RuleAction};
-use porter_core::AccountId;
+use ui_components::components::content::avatar::AvatarSize;
+use ui_components::components::controls::button_model::{Bezel, ImagePosition};
+use ui_components::components::controls::segmented::Tracking;
+use ui_components::components::fields::field_row::FieldRow;
+use ui_components::host::measure::MountedRef;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
+use ui_components::style::icon::render::Glyph;
 
 use super::conditions::{self, ConditionRows};
 use super::when::Joined;
@@ -380,7 +380,7 @@ fn RuleEditor(
                     Button {
                         label: copy::aria::ADD_ACTION,
                         icon: Icon::Plus,
-                        shown: Some(if kinds_open { Shown::Visible } else { Shown::Hidden }),
+                        shown: Some(kinds_open),
                         onclick: on_primary(move || {
                             let next = if adding() == Adding::Closed { Adding::Kinds } else { Adding::Closed };
                             adding.set(next);
@@ -509,7 +509,7 @@ fn RuleEditor(
     }
 }
 
-/// Which label or folder an action names: quire's `PickList` under the Add button, the rows
+/// Which label or folder an action names: the UI kit's `PickList` under the Add button, the rows
 /// narrowed as the person types. A label typed that the account lacks is offered as "Create".
 #[component]
 fn ActionPicker(
@@ -522,7 +522,7 @@ fn ActionPicker(
     on_close: EventHandler<()>,
 ) -> Element {
     // The names are in memory, so the list narrows on every keystroke. Escape closes the list
-    // whatever the field holds, as in Move to (quire's `PickList` owns the field's keys).
+    // whatever the field holds, as in Move to (the UI kit's `PickList` owns the field's keys).
     let mut query = use_signal(String::new);
     let (label, placeholder, items) = match adding {
         Adding::Labels => (

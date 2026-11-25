@@ -1,6 +1,6 @@
-//! The Original frame's network on Blitz: quire's `NetPolicy::Custom`, answered by mailo.
+//! The Original frame's network on Blitz: the UI kit's `NetPolicy::Custom`, answered by mailo.
 //!
-//! ds-blitz puts every request a frame makes (anything but inline `data:`) to [`MailNet`], and
+//! ui-blitz puts every request a frame makes (anything but inline `data:`) to [`MailNet`], and
 //! every request the window's own document makes beyond its `file:` and `data:`. The answer:
 //! - **The window's own document: refused.** mailo's markup names no remote resource, and a
 //!   request from the app document cannot be told apart by who drew it: a hover card and the
@@ -19,10 +19,10 @@
 //! fetching and that rule are `mail_client::remote_image`'s; this is the window's use of them.
 
 use super::consent::{Consent, Holder};
-use ds_blitz::{AppNet, NetDecision, NetReply, NetRequest};
 use mail_client::remote_image::{ImageFetcher, Route};
 use mail_domain::MessageId;
 use std::sync::{Arc, Mutex, PoisonError};
+use ui_blitz::{AppNet, NetDecision, NetReply, NetRequest};
 
 /// Whatever fetches an admitted image: the web in the window, a recorder in a test.
 pub trait Fetch: Send + Sync + 'static {

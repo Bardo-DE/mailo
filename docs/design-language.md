@@ -1,8 +1,8 @@
 # mailo's design language
 
-This file states what mailo looks like and why. It builds on quire, the design system mailo draws with (`quire/design/00-PRINCIPLES.md`, `34-MODERN-LOOK.md`, `09-ARC-HEURISTICS.md`). quire decides the tokens: type, colour, radii, control sizes, motion. This file decides how mailo puts those to use.
+This file states what mailo looks like and why. It builds on the UI kit, the design system mailo draws with (`crates/ui/design/00-PRINCIPLES.md`, `34-MODERN-LOOK.md`, `09-ARC-HEURISTICS.md`). The UI kit decides the tokens: type, colour, radii, control sizes, motion. This file decides how mailo puts those to use.
 
-When a screen and this file disagree, the screen is wrong. When this file and quire disagree on a value, quire wins.
+When a screen and this file disagree, the screen is wrong. When this file and the UI kit disagree on a value, the UI kit wins.
 
 ## 0. Start from the person, then fold the spec in
 
@@ -164,7 +164,7 @@ These decide most open questions. Apply them in order.
 
 ## 4. Type
 
-These are quire's styles. mailo uses only these:
+These are the UI kit's styles. mailo uses only these:
 
 | Role | Style |
 | --- | --- |
@@ -181,13 +181,13 @@ A screen uses at most three text styles above the body. If it needs a fourth, it
 
 ## 5. Colour
 
-These are quire's colours. mailo adds nothing:
+These are the UI kit's colours. mailo adds nothing:
 
 - Chrome is greyscale.
 - The accent marks the one primary action on a screen and the selection, nothing else.
 - Hue states a fact: unread, flagged, destructive, which account. It never decorates.
 - Ink ladder: content `--ink`, labels `--ink-soft`, metadata `--ink-faint`.
-- State styling (hover, pressed, disabled) is quire's. mailo does not invent opacities.
+- State styling (hover, pressed, disabled) is the UI kit's. mailo does not invent opacities.
 
 ## 6. Controls
 
@@ -216,7 +216,7 @@ These are quire's colours. mailo adds nothing:
 
 ## 8. Motion
 
-quire's motion, nothing else:
+the UI kit's motion, nothing else:
 
 - Every animation names a state change.
 - Springs only where a hand touched.

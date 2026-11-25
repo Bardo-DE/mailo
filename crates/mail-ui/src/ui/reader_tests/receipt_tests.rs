@@ -140,7 +140,7 @@ fn Open(thread: ThreadId, policy: Option<ReadReceipts>, mark: MarkRead) -> Eleme
             provide_context(Signal::new(settings));
         }
     });
-    rsx! { ds::prelude::Ds { appearance: ds::prelude::Appearance::default(), material: ds::prelude::Material::Window, Reader { thread, shell } } }
+    rsx! { ui_components::prelude::Ds { appearance: ui_components::prelude::Appearance::default(), material: ui_components::prelude::Material::Window, Reader { thread, shell } } }
 }
 
 /// The reader on `thread` under `policy` (none: no window's settings), once its lookups have

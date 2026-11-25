@@ -3,11 +3,11 @@
 //! message as it came; and a conversation opened under "mark as read: never" stays unread, as
 //! one passed over before "after a delay" is up does.
 
-use ds_harness::Harness;
 use mail_core::Store;
 use mail_domain::ReadState;
 use mail_ui_model::copy;
 use mail_ui_model::settings::{MailSettings, MarkRead, MarkReadDelay, TextZoom};
+use ui_harness::Harness;
 
 use super::drive::{Key, PRIMARY};
 use super::look::conversation;

@@ -1,14 +1,14 @@
-/* The list inside the card: the header is in shell.css, the rows are quire's `VirtualList` of
-   `ThreadRow`s (they enter, leave and close the gap on quire's roster); this is layout only. */
+/* The list inside the card: the header is in shell.css, the rows are the UI kit's `VirtualList` of
+   `ThreadRow`s (they enter, leave and close the gap on the UI kit's roster); this is layout only. */
 .list-title { display: flex; flex-direction: column; min-width: 0; flex: 0 1 auto; overflow: hidden; }
 /* The title starts where the rows' words do: a row's text sits the list's margin, the card's
-   hairline, quire's thread padding, its dot column (10 px, one --s-10) and the dot's gap in
-   (quire thread_row.css); the toolbar puts its first item its padding and one gap in. With the
+   hairline, the UI kit's thread padding, its dot column (10 px, one --s-10) and the dot's gap in
+   (the UI kit thread_row.css); the toolbar puts its first item its padding and one gap in. With the
    sidebar hidden its toggle leads the bar instead, and the title follows it. */
 .list-head > .list-title:first-child {
   margin-left: calc(var(--s-4) + var(--hair) + var(--s-11) + 2 * var(--s-10) - var(--s-12) - var(--s-8));
 }
-/* A long place name gives way to the tools: it fades out (quire's `.ds-truncate`), never under
+/* A long place name gives way to the tools: it fades out (the UI kit's `.ds-truncate`), never under
    a button. */
 .list-title > * { min-width: 0; overflow: hidden; white-space: nowrap; }
 /* The toolbar's search, after its tools, where the Mac keeps it: the magnifier. */
@@ -50,16 +50,16 @@
 }
 .search-server-said.bad { color: var(--danger); }
 .search-server .pending { min-width: 0; }
-/* The search panel: quire's search card hangs from a line across the window a little way down from
-   its top, centred under it, as Spotlight sits on the screen. The card and its rows are quire's
+/* The search panel: the UI kit's search card hangs from a line across the window a little way down from
+   its top, centred under it, as Spotlight sits on the screen. The card and its rows are the UI kit's
    (`.ds-search-card`); this is only the line. */
 .spotlight-line { position: absolute; left: 0; right: 0; top: 14%; height: var(--hair); pointer-events: none; }
-/* The box around quire's list. The list scrolls itself (`VirtualList` holds the scroller), so this
+/* The box around the UI kit's list. The list scrolls itself (`VirtualList` holds the scroller), so this
    does not, and its padding goes to the sides of each item: at the top or bottom it would shift
    every row off the offsets the window is computed from. Each item is held to its slot. */
 .list { margin: 0; padding: 0; overflow: hidden; display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .list .row, .list .band { height: 100%; margin: 0 var(--s-4); overflow: hidden; }
-/* mailo's box around each quire row: one flexible track, and the place the row's menus sit
+/* mailo's box around each the UI kit row: one flexible track, and the place the row's menus sit
    against. */
 .row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); }
 .via { display: inline-flex; align-items: center; gap: var(--s-2); flex: none; }
@@ -87,7 +87,7 @@
 .doctor { display: flex; flex-direction: column; gap: var(--s-12); padding: var(--s-16); }
 .doctor-foot { display: flex; justify-content: flex-end; gap: var(--s-8); }
 .doctor-acts { display: flex; align-items: center; gap: var(--s-4); }
-/* A flag's colour: the row's star (quire draws it in --warn) and the reader's mark before the
+/* A flag's colour: the row's star (the UI kit draws it in --warn) and the reader's mark before the
    subject wear the tag colour of the flag's name, which has its own dark value; a label's tag in
    the sidebar wears its colour the same way. */
 .row[data-flag="red"], .flag-mark[data-flag="red"], .label-hue[data-hue="red"] { --warn: var(--tag-red); }

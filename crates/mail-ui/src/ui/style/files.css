@@ -1,9 +1,9 @@
-/* The layout of the sheets that ask for a file or a rule: quire's `Sheet` is the panel, and
+/* The layout of the sheets that ask for a file or a rule: the UI kit's `Sheet` is the panel, and
    what is here places the parts inside it. A column of form rows, then a row of buttons at the
    trailing end with the default one last. */
 .sheet-form { display: grid; gap: var(--s-12); padding: var(--s-16); min-width: 0; }
-/* Tidy Up: a Settings page in a sheet. quire's `Form` brings the 20 margin; the title above it
-   and the buttons below share it, as quire's Edit Space sheet does. */
+/* Tidy Up: a Settings page in a sheet. the UI kit's `Form` brings the 20 margin; the title above it
+   and the buttons below share it, as the UI kit's Edit Space sheet does. */
 .tidy-sheet { display: flex; flex-direction: column; min-width: 0; }
 .tidy-title { padding: var(--s-20) var(--s-20) 0; }
 .tidy-sheet > .sheet-actions { padding: 0 var(--s-20) var(--s-20); }

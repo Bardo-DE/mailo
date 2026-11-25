@@ -6,12 +6,12 @@
 
 use super::frame;
 use dioxus::prelude::*;
-use ds::prelude::Keys;
 use mail_ui_compose::compose::{self, Desk};
 use mail_ui_kit::space::{Handle, Spaces};
 use mail_ui_kit::today::Today;
 use mail_ui_kit::view::Shell;
 use mail_ui_kit::{actions, appearance::WindowDirs, hover, motion};
+use ui_components::prelude::Keys;
 
 /// The handles the first hook makes, which the window's own keys and writes go through.
 #[derive(Clone, Copy)]

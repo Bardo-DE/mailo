@@ -6,9 +6,6 @@
 
 use chrono::{DateTime, Local, Utc};
 use dioxus::prelude::*;
-use ds::components::overlays::inline_banner::InlineBanner;
-use ds::prelude::*;
-use ds::root::common::Common;
 use mail_client::compose::addresses::join_addresses;
 use mail_domain::{Address, Draft};
 use mail_ui_kit::lines::List;
@@ -17,6 +14,9 @@ use mail_ui_kit::menus::when_words;
 use mail_ui_kit::press::on_primary;
 use mail_ui_kit::view::Shell;
 use mail_ui_model::copy;
+use ui_components::components::overlays::inline_banner::InlineBanner;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
 
 /// `draft`, held to leave `at`.
 #[component]

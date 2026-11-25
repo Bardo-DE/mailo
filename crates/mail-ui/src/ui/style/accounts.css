@@ -1,4 +1,4 @@
-/* The add-account window: quire's `ds-shell::accounts` parts in a window of their own. What is
+/* The add-account window: the UI kit's `ds-shell::accounts` parts in a window of their own. What is
    left here is the window's column, centred in the window. An account's own page in Settings
    (`settings_window::account`) lines its Remove Account… up under its servers, at the end. */
 .add-account-window { display: flex; justify-content: center; align-items: flex-start; box-sizing: border-box; min-height: 100vh; color: var(--ink); }
@@ -9,5 +9,5 @@
 /* An alias's Save, Remove Alias and Cancel, in a row under its fields at the end. */
 .alias-actions { display: flex; justify-content: flex-end; gap: var(--s-8); }
 /* An account's row in Settings › Accounts leads with its provider's mark at the size of a row's
-   tile, as Add Account…'s is: quire's marks step from 14 to a 64 px avatar, with none between. */
+   tile, as Add Account…'s is: the UI kit's marks step from 14 to a 64 px avatar, with none between. */
 .acct-mark { width: var(--row-icon-tile); height: var(--row-icon-tile); border-radius: var(--r-tiny); font-size: var(--fs-control); }

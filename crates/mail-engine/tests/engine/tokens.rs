@@ -11,6 +11,11 @@
 //! for a new token on every operation of every pass.
 
 use crate::fixture::{IDENTITY, acct_account};
+use account_core::EndpointUrl;
+use account_core::{Credential, SecretKey, SecretPurpose, SecretText};
+use account_provider::{ClientEntry, Issuer, IssuerEndpoints};
+use account_secrets::MemorySecrets;
+use base_time::UnixSeconds;
 use base64::Engine as _;
 use chrono::{DateTime, TimeDelta, TimeZone, Utc};
 use mail_domain::*;
@@ -22,11 +27,6 @@ use mail_runtime::RuntimeError;
 use mail_secrets::tokens::Now;
 use mail_secrets::{AccountSecrets, Held, OAuthTokens, Token, TokenSource};
 use mail_store::{SqliteStore, Store};
-use porter_core::EndpointUrl;
-use porter_core::{Credential, SecretKey, SecretPurpose, SecretText};
-use porter_ids::UnixSeconds;
-use porter_provider::{ClientEntry, Issuer, IssuerEndpoints};
-use porter_secrets::MemorySecrets;
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -454,7 +454,7 @@ async fn an_engine_that_outlives_its_token_renews_it_without_restarting() {
     ask(&mut it).await.expect("the first token is good");
     assert!(asked.lock().unwrap().is_empty(), "renewed a good token");
 
-    // Thirty seconds from expiry: inside porter's margin, so renewed before anything presents it.
+    // Thirty seconds from expiry: inside the accounts service's margin, so renewed before anything presents it.
     it.clock
         .set(t0() + minutes(60) - TimeDelta::try_seconds(30).unwrap());
     ask(&mut it).await.expect("renewed in place");

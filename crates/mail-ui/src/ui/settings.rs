@@ -17,7 +17,7 @@ fn use_slots() -> Slots {
     }
 }
 
-/// The window as quire opens it, with the desktop's settings and mailo's own watched.
+/// The window as the UI kit opens it, with the desktop's settings and mailo's own watched.
 pub(in crate::ui) fn settings_window() -> Element {
     settings::settings_window_with(use_slots())
 }

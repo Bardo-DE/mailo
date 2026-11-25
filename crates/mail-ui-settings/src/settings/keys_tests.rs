@@ -1,14 +1,14 @@
 use super::{Control, Pair, control_of, shown, value_of, word_label};
-use ds_settings::schema::KeyKind;
 use mail_ui_model::settings::with_value;
+use settings_types::schema::KeyKind;
 
 fn words(list: &[&str]) -> Vec<String> {
     list.iter().map(|word| (*word).to_owned()).collect()
 }
 
 fn toggle(a: &str, b: &str) -> KeyKind {
-    KeyKind::Toggle {
-        variants: [a.to_owned(), b.to_owned()],
+    KeyKind::Segmented {
+        variants: words(&[a, b]),
     }
 }
 

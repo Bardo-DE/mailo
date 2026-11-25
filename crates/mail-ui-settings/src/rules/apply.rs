@@ -6,13 +6,13 @@
 
 use super::work::apply_to;
 use dioxus::prelude::*;
-use ds::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
-use ds::prelude::*;
 use mail_client::Client;
 use mail_client::rules::manage::Sending;
 use mail_domain::ThreadId;
 use mail_ui_kit::view::Shell;
 use mail_ui_model::copy;
+use ui_components::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
+use ui_components::prelude::*;
 
 /// Apply the rules to `threads`: at once when none of them would send, else ask first.
 pub fn apply_or_ask(client: &Client, mut shell: Signal<Shell>, threads: Vec<ThreadId>) {

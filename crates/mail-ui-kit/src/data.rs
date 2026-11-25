@@ -1,8 +1,8 @@
+use account_core::AccountId;
 use dioxus::prelude::*;
 use mail_client::Client;
 use mail_client::Syncing;
 use mail_domain::*;
-use porter_core::AccountId;
 
 /// How many rows the list pane asks for at a time.
 pub const PAGE: u32 = 100;

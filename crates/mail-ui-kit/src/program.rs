@@ -3,9 +3,11 @@
 //! schedules it.
 
 use dioxus::prelude::*;
-use ds_settings::{AppName, ConfigRoot, Store, SystemPrefsSource};
 use mail_client::profile::ProfileId;
+use settings_store_fs::{ConfigRoot, Store};
+use settings_types::AppName;
 use std::sync::OnceLock;
+use ui_settings::SystemSettingsSource;
 
 static PROFILE: OnceLock<ProfileId> = OnceLock::new();
 static WATCHING_HERE: OnceLock<fn() -> bool> = OnceLock::new();
@@ -36,14 +38,14 @@ pub fn watching_here() -> bool {
 #[derive(Debug, Clone)]
 pub struct DesktopSettings {
     pub root: ConfigRoot,
-    pub prefs: SystemPrefsSource,
+    pub prefs: SystemSettingsSource,
 }
 
 impl Default for DesktopSettings {
     fn default() -> Self {
         DesktopSettings {
             root: ConfigRoot::Xdg,
-            prefs: SystemPrefsSource::Portal,
+            prefs: SystemSettingsSource::Portal,
         }
     }
 }
@@ -54,9 +56,9 @@ impl DesktopSettings {
         try_consume_context::<DesktopSettings>().unwrap_or_default()
     }
 
-    /// The desktop's one store, `quire/` in the config root, which the shell and detent read
+    /// The desktop's one store, `bardo/` in the config root, which the shell and Settings read
     /// and write too. mailo keeps no appearance file of its own.
     pub fn store(&self) -> Store {
-        Store::new(self.root.clone(), AppName::QUIRE)
+        Store::new(self.root.clone(), AppName::BARDO)
     }
 }

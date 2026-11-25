@@ -2,9 +2,9 @@
 //! provider files, and the mapping of a discovery answer onto an account plan. No lookup is made
 //! here.
 //!
-//! What a domain's servers are, and where to look, is `porter-discover`'s, and which provider an
-//! address belongs to is porter's provider files' (`matching`): [`providers`] ships them. This is
-//! the part between porter's answer and the account: [`map`] turns it into mailo's [`Found`] (an
+//! What a domain's servers are, and where to look, is `account-discover`'s, and which provider an
+//! address belongs to is the accounts service's provider files' (`matching`): [`providers`] ships them. This is
+//! the part between the accounts service's answer and the account: [`map`] turns it into mailo's [`Found`] (an
 //! account plan and where it came from), and a miss into a typed [`Failed`]. The lookup itself,
 //! over `mail-core`'s resolver and HTTP client, is `mail_core::discover`.
 //!
@@ -19,13 +19,13 @@ pub mod providers;
 
 pub use offer::{Looked, settle, typed, typed_domain};
 
+use account_core::{Family, ServiceEndpoint, Tls as Wire};
+use account_discover::{Found as Servers, Outcome, ProviderLead, SearchError, Source as Via};
+use account_provider::{DomainMatch, DomainName, Issuer, ProviderSpec};
+use base_url::UrlScheme;
 use chrono::{DateTime, Utc};
 use mail_domain::presets::{self, Manual, ManualPop3, Preset};
 use mail_domain::{AuthPlan, Outgoing, Retry, SaslMech, Tls, Username};
-use porter_core::{Family, ServiceEndpoint, Tls as Wire};
-use porter_discover::{Found as Servers, NotFound, Outcome, ProviderLead, Source as Via};
-use porter_ids::UrlScheme;
-use porter_provider::{DomainMatch, DomainName, Issuer, ProviderSpec};
 use std::sync::RwLock;
 
 /// Where a configuration came from, which is what the user is asked to trust.
@@ -98,7 +98,7 @@ pub enum Failed {
     NoServers {
         address: String,
         gap: Gap,
-        /// Every step tried and what came of it, as `NotFound` prints them.
+        /// Every step tried and what came of it, as `SearchError` prints them.
         tried: String,
     },
     /// Nothing answered at all: most likely this computer is offline.
@@ -181,7 +181,7 @@ fn domain_of(address: &str) -> Option<DomainName> {
 ///
 /// Basic authentication was retired on personal Outlook.com on 2024-09-16, and recently created
 /// personal mailboxes are reported to have SMTP client authentication permanently off, failing
-/// even under OAuth. porter's `microsoft.toml` claims both through one multi-tenant client; such
+/// even under OAuth. the accounts service's `microsoft.toml` claims both through one multi-tenant client; such
 /// an address is set up only where an installed client signs personal accounts in
 /// ([`personal_preset`]), and otherwise told why not, rather than configured to fail at sending.
 fn personal_microsoft(spec: &ProviderSpec, domain: &DomainName) -> bool {
@@ -278,7 +278,7 @@ fn from_file(spec: &ProviderSpec, address: &str, now: DateTime<Utc>) -> Result<P
         spec.capabilities
             .iter()
             .find(|row| row.family == family)
-            .and_then(|row| porter_core::EndpointUrl::parse(&row.endpoint.as_ref()?.0).ok())
+            .and_then(|row| account_core::EndpointUrl::parse(row.endpoint.as_deref()?).ok())
             .map(|url| url.origin())
     };
     let (Some(imap), Some(smtp)) = (origin(Family::Imap), origin(Family::Smtp)) else {
@@ -527,7 +527,7 @@ fn no_servers(address: &str, gap: Gap, tried: &str) -> Failed {
 }
 
 /// What a search that found nothing means for `address`.
-pub fn classify(address: &str, why: &NotFound) -> Failed {
+pub fn classify(address: &str, why: &SearchError) -> Failed {
     if why.offline() {
         return Failed::Unreachable {
             address: address.to_owned(),
@@ -541,9 +541,9 @@ pub fn classify(address: &str, why: &NotFound) -> Failed {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use account_core::{EndpointUrl, LoginName};
+    use account_discover::{Miss, SearchOptions, Tried, parse_autoconfig, parse_autoconfig_with};
     use mail_domain::Incoming;
-    use porter_core::{EndpointUrl, LoginName};
-    use porter_discover::{Miss, SearchOptions, Tried, parse_autoconfig, parse_autoconfig_with};
 
     fn now() -> DateTime<Utc> {
         DateTime::parse_from_rfc3339("2026-09-24T12:00:00Z")
@@ -827,7 +827,7 @@ mod tests {
         }
     }
 
-    // ---- mailo's own selection rules over the porter-discover seams -----------------------------
+    // ---- mailo's own selection rules over the account-discover seams -----------------------------
     //
     // OAuth2 and issuers, POP3 only as a last resort, and STARTTLS-only documents as misses.
 
@@ -1033,7 +1033,7 @@ mod tests {
             what: "https://example.test/".to_owned(),
             miss,
         };
-        let offline = NotFound {
+        let offline = SearchError {
             tried: vec![tried(Miss::Unreachable)],
         };
         assert!(matches!(
@@ -1043,7 +1043,7 @@ mod tests {
                 ..
             }
         ));
-        let nothing = NotFound {
+        let nothing = SearchError {
             tried: vec![tried(Miss::Absent)],
         };
         let failed = classify("me@example.test", &nothing);

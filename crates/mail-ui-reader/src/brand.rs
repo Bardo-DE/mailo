@@ -12,12 +12,12 @@
 
 use base64::Engine as _;
 use dioxus::prelude::*;
-use ds::components::content::avatar::AvatarSize;
 use mail_client::bimi::{Cached, Lookup, cached};
 use mail_client::bimi::{Setting, domain_of};
 use mail_domain::{BlobId, MessageId};
 use mail_ui_kit::appearance::WindowDirs;
 use std::path::PathBuf;
+use ui_components::components::content::avatar::AvatarSize;
 
 /// Where drawn logos are kept: the cache directory's `bimi/`. A root context; a window without
 /// one shows no logos.
@@ -132,7 +132,7 @@ async fn ask(
     mail_client::bimi::brand_logo(Setting::On, Some(results), from, &lookup, dir).await
 }
 
-/// How many px across an avatar of `size` is: quire's `data-size`, which it keeps to itself. A
+/// How many px across an avatar of `size` is: the UI kit's `data-size`, which it keeps to itself. A
 /// logo stands where the avatar would, at the same size.
 fn side_of(size: AvatarSize) -> u8 {
     match size {
@@ -168,14 +168,14 @@ fn use_card_photo(from: String) -> Signal<Option<String>> {
 }
 
 /// The message header's avatar: the photo on the sender's card when there is one, else their
-/// logo when there is one, else quire's avatar with their initial. Keyed by its parent on the
+/// logo when there is one, else the UI kit's avatar with their initial. Keyed by its parent on the
 /// message and its body, as the checks line is.
 #[component]
 pub fn ReaderAvatar(
     message: MessageId,
     body: Option<BlobId>,
     from: String,
-    face: ds::components::content::avatar::AvatarFace,
+    face: ui_components::components::content::avatar::AvatarFace,
 ) -> Element {
     let photo = use_card_photo(from.clone());
     let logo = use_brand_logo(message, body, from.clone());
@@ -200,7 +200,7 @@ pub fn ReaderAvatar(
         }
         None => rsx! {
             div { class: "reader-av",
-                ds::components::content::avatar::Avatar { initial: face.initial, size: face.size, tone: face.tone }
+                ui_components::components::content::avatar::Avatar { initial: face.initial, size: face.size, tone: face.tone }
             }
         },
     }

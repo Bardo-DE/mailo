@@ -10,15 +10,15 @@
 //! scheduler reads again which accounts are pushed to.
 
 use dioxus::prelude::*;
-use ds::components::fields::field_row::FieldRow;
-use ds::components::fields::text_field_model::Invalid;
-use ds::motion::detail::stamp::EventStamp;
-use ds::prelude::*;
 use mail_client::RelayRefused;
 use mail_client::{CallError, Fault};
 use mail_ui_kit::data::AccountRow;
 use mail_ui_model::copy::errors;
 use mail_ui_model::copy::fields::account as row;
+use ui_components::components::fields::field_row::FieldRow;
+use ui_components::components::fields::text_field_model::Invalid;
+use ui_components::motion::detail::stamp::EventStamp;
+use ui_components::prelude::*;
 
 /// The account's field. Only a Graph account has one (the caller's to know).
 #[component]

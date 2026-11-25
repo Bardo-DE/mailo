@@ -4,9 +4,9 @@
 //! A Space that shows every account there is has nothing to bring in, and its "+" goes straight
 //! to adding a new one.
 
+use account_core::AccountId;
 use mail_ui_kit::menu::{MenuItem, Tile};
 use mail_ui_model::copy;
-use porter_core::AccountId;
 
 /// The menu's key for Add Account….
 pub(super) const NEW: &str = "new";
@@ -60,7 +60,7 @@ pub(super) fn items(
         .collect();
     rows.push(row(
         NEW.to_owned(),
-        Tile::Icon(ds::prelude::Icon::Plus),
+        Tile::Icon(ui_components::prelude::Icon::Plus),
         copy::menus::ADD_ACCOUNT.to_owned(),
         copy::headers::NEW_ACCOUNT,
     ));
@@ -79,7 +79,7 @@ pub(super) fn picked(key: &str, outside: &[(AccountId, String)]) -> Option<Accou
 #[cfg(test)]
 mod tests {
     use super::{NEW, Plus, items, picked, plus};
-    use porter_core::AccountId;
+    use account_core::AccountId;
     use uuid::Uuid;
 
     fn account(n: u128) -> (AccountId, String) {

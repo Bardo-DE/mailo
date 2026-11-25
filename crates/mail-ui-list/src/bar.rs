@@ -5,19 +5,19 @@
 //! typed here.
 
 use crate::server_search::Asked;
+use account_core::AccountId;
 use chrono::Utc;
 use dioxus::prelude::*;
-use ds::components::controls::button_model::{Bezel, ImagePosition};
-use ds::components::controls::chip::{Chip, ChipVariant};
-use ds::prelude::*;
-use ds::style::icon::render::IconPx;
-use ds::style::tokens::control_size::ControlSize;
 use mail_client::search;
 use mail_ui_kit::press::on_primary;
 use mail_ui_kit::summon::summon;
 use mail_ui_kit::view::{Bar, Shell};
 use mail_ui_model::copy;
-use porter_core::AccountId;
+use ui_components::components::controls::button_model::{Bezel, ImagePosition};
+use ui_components::components::controls::chip::{Chip, ChipVariant};
+use ui_components::prelude::*;
+use ui_components::style::icon::render::IconPx;
+use ui_components::style::tokens::control_size::ControlSize;
 
 /// What the toolbar's search is called, to a screen reader and to a test.
 pub const BOX_LABEL: &str = "Search";

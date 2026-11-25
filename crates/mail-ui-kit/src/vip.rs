@@ -8,10 +8,10 @@
 use crate::motion::tell_through;
 use crate::view::Shell;
 use dioxus::prelude::*;
-use ds::prelude::*;
-use ds::style::icon::render::Glyph;
 use mail_client::vip::Mark;
 use mail_ui_model::copy;
+use ui_components::prelude::*;
+use ui_components::style::icon::render::Glyph;
 
 /// Where a mark made in the reader lands: the window's shell.
 /// The reader provides it, so the sender's name below it can mark without being handed both.

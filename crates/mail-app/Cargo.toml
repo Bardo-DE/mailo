@@ -27,12 +27,12 @@ depends = "$auto"
 recommends = "xdg-desktop-portal"
 assets = [
     ["target/release/mailo", "usr/bin/", "755"],
-    ["../../packaging/org.quire.Mail.desktop", "usr/share/applications/", "644"],
-    ["../../dist/intents/org.quire.Mail.toml", "usr/share/quire/intents/", "644"],
-    ["../../dist/skills/mail/SKILL.md", "usr/share/quire/skills/mail/", "644"],
-    ["../../dist/skills/mail/skill.toml", "usr/share/quire/skills/mail/", "644"],
-    ["../../packaging/org.quire.Mail.service", "usr/share/dbus-1/services/", "644"],
-    ["../../packaging/systemd/org.quire.Mail.service", "usr/lib/systemd/user/", "644"],
+    ["../../packaging/org.bardo.Mail.desktop", "usr/share/applications/", "644"],
+    ["../../dist/intents/org.bardo.Mail.toml", "usr/share/bardo/intents/", "644"],
+    ["../../dist/skills/mail/SKILL.md", "usr/share/bardo/skills/mail/", "644"],
+    ["../../dist/skills/mail/skill.toml", "usr/share/bardo/skills/mail/", "644"],
+    ["../../packaging/org.bardo.Mail.service", "usr/share/dbus-1/services/", "644"],
+    ["../../packaging/systemd/org.bardo.Mail.service", "usr/lib/systemd/user/", "644"],
     ["../../packaging/icons/hicolor/16x16/apps/mailo.png", "usr/share/icons/hicolor/16x16/apps/", "644"],
     ["../../packaging/icons/hicolor/32x32/apps/mailo.png", "usr/share/icons/hicolor/32x32/apps/", "644"],
     ["../../packaging/icons/hicolor/48x48/apps/mailo.png", "usr/share/icons/hicolor/48x48/apps/", "644"],
@@ -48,12 +48,12 @@ name = "mailo"
 summary = "A desktop mail client"
 assets = [
     { source = "target/release/mailo", dest = "/usr/bin/mailo", mode = "755" },
-    { source = "../../packaging/org.quire.Mail.desktop", dest = "/usr/share/applications/org.quire.Mail.desktop", mode = "644" },
-    { source = "../../dist/intents/org.quire.Mail.toml", dest = "/usr/share/quire/intents/org.quire.Mail.toml", mode = "644" },
-    { source = "../../dist/skills/mail/SKILL.md", dest = "/usr/share/quire/skills/mail/SKILL.md", mode = "644" },
-    { source = "../../dist/skills/mail/skill.toml", dest = "/usr/share/quire/skills/mail/skill.toml", mode = "644" },
-    { source = "../../packaging/org.quire.Mail.service", dest = "/usr/share/dbus-1/services/org.quire.Mail.service", mode = "644" },
-    { source = "../../packaging/systemd/org.quire.Mail.service", dest = "/usr/lib/systemd/user/org.quire.Mail.service", mode = "644" },
+    { source = "../../packaging/org.bardo.Mail.desktop", dest = "/usr/share/applications/org.bardo.Mail.desktop", mode = "644" },
+    { source = "../../dist/intents/org.bardo.Mail.toml", dest = "/usr/share/bardo/intents/org.bardo.Mail.toml", mode = "644" },
+    { source = "../../dist/skills/mail/SKILL.md", dest = "/usr/share/bardo/skills/mail/SKILL.md", mode = "644" },
+    { source = "../../dist/skills/mail/skill.toml", dest = "/usr/share/bardo/skills/mail/skill.toml", mode = "644" },
+    { source = "../../packaging/org.bardo.Mail.service", dest = "/usr/share/dbus-1/services/org.bardo.Mail.service", mode = "644" },
+    { source = "../../packaging/systemd/org.bardo.Mail.service", dest = "/usr/lib/systemd/user/org.bardo.Mail.service", mode = "644" },
     { source = "../../packaging/icons/hicolor/16x16/apps/mailo.png", dest = "/usr/share/icons/hicolor/16x16/apps/mailo.png", mode = "644" },
     { source = "../../packaging/icons/hicolor/32x32/apps/mailo.png", dest = "/usr/share/icons/hicolor/32x32/apps/mailo.png", mode = "644" },
     { source = "../../packaging/icons/hicolor/48x48/apps/mailo.png", dest = "/usr/share/icons/hicolor/48x48/apps/mailo.png", mode = "644" },
@@ -80,8 +80,8 @@ path = "src/main.rs"
 # anyview, the desktop's viewer, over the session bus (`downloads/open.rs` in `mail-ui-kit`), with
 # the system's app when anyview does not answer. On by default; a build for another desktop, and the portable
 # gate (`cargo check --workspace --no-default-features`), opens files in the system's app alone.
-default = ["quire-desktop", "anyview"]
-quire-desktop = ["mail-ui-kit/quire-desktop"]
+default = ["desktop", "anyview"]
+desktop = ["mail-ui-kit/desktop"]
 # anyview's peek and card (github.com/Bardo-DE/anyview) for the attachments mailo does not draw
 # itself: a picture in the reader's strip and a card in Peek, both over the stored bytes
 # (`reading/anyview.rs` in `mail-ui-reader`). On by default; off, the strip shows a picture's or a PDF's thumbnail
@@ -91,10 +91,10 @@ quire-desktop = ["mail-ui-kit/quire-desktop"]
 anyview = ["mail-ui-reader/anyview"]
 
 [dependencies]
-porter-core.workspace = true
+account-core.workspace = true
 mail-logic.workspace = true
 # PDF previews are a mail-core feature, and the desktop's notifications a mail-agent one, that the window and the watch use;
-# they stay on in a build without the desktop extras (`quire-desktop`).
+# they stay on in a build without the desktop extras (`desktop`).
 mail-core = { workspace = true, features = ["pdf", "keyring"] }
 mail-agent = { workspace = true, features = ["desktop"] }
 # The process records its runtime, environment, Profile and OAuth clients here, for the three below.
@@ -122,7 +122,9 @@ log.workspace = true
 # `mail-edge`'s.
 tokio = { version = "1", features = ["sync"] }
 # Settings I/O: `appearance.toml` (imported once from `appearance.json`), the settings portal.
-ds-settings = { git = "https://github.com/Bardo-DE/quire.git", rev = "e8ee4fb35c23b1e7531814e55c4fa50fcd59258a", features = ["dioxus"] }  # c5a80212 (master, palette-rows-menu-place-tokens merged; forks blitz 841386a7, blitz-kit 5b5380d0)
+ui-settings = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1", features = ["dioxus"] }
+settings-types = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
+settings-store-fs = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # The account secrets in the Secret Service through oo7: Linux's store, which the other platforms
@@ -132,21 +134,22 @@ mail-core = { workspace = true, features = ["oo7"] }
 [dev-dependencies]
 # A watch's lock in a scratch directory (`background/tests.rs`), never the person's: the one
 # `mail-core` takes. Already in the lock.
-latchkey.workspace = true
+service-locator.workspace = true
 # The words the tests drive the harness with (`mail_ui::testing::drive`).
 mail-ui = { workspace = true, features = ["testing"] }
 # The window's integration tests drive it as the launched program does (`tests/app`).
-dioxus = { version = "0.7" }
-ds = { git = "https://github.com/Bardo-DE/quire.git", rev = "e8ee4fb35c23b1e7531814e55c4fa50fcd59258a" }  # c5a80212 (master, palette-rows-menu-place-tokens merged; forks blitz 841386a7, blitz-kit 5b5380d0)
-# The account sheets' views: `ds_shell::accounts`, the parts `sill` draws the same sheet with.
+dioxus = { version = "0.8.0-alpha.3" }
+ui-components = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
+# The account sheets' views: `ui_shell::accounts`, the parts the shell draws the same sheet with.
 # Only the accounts module is used; the shell's own surfaces (bar, dock, lock) are not drawn here.
-ds-shell = { git = "https://github.com/Bardo-DE/quire.git", rev = "e8ee4fb35c23b1e7531814e55c4fa50fcd59258a" }  # c5a80212 (master, palette-rows-menu-place-tokens merged; forks blitz 841386a7, blitz-kit 5b5380d0)
-# The window: quire's Blitz host (the window, its fonts, focus, clipboard, PDF output), and
+ui-shell = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
+# The window: the UI kit's Blitz host (the window, its fonts, focus, clipboard, PDF output), and
 # `print`: the system's print dialog for a PDF (the desktop portal on Linux, else the PDF opened
 # in the viewer); `spell`: the composer's spelling, against the system's Hunspell dictionaries
 # (none is bundled); `pdf` also rasterises a PDF attachment's first page (`PdfFileThumb`).
-ds-blitz = { git = "https://github.com/Bardo-DE/quire.git", rev = "e8ee4fb35c23b1e7531814e55c4fa50fcd59258a", features = ["pdf", "print", "spell"] }  # c5a80212 (master, palette-rows-menu-place-tokens merged; forks blitz 841386a7, blitz-kit 5b5380d0)
-base64 = "0.22"
+ui-blitz = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1", features = ["pdf", "print", "spell"] }
+ui-host-hooks = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
+base64 = { version = "0.22" }
 blitz-dom = { workspace = true }
 dioxus-native-dom = { workspace = true }
 # The values a test starts from (`mail_domain::testing`): the program never has them.
@@ -157,14 +160,14 @@ mail-domain = { workspace = true, features = ["testing"] }
 mail-client = { workspace = true, features = ["testing"] }
 # The doubles at the runtime's seams (`mail_core::testing`): the program never has them.
 mail-core = { workspace = true, features = ["testing"] }
-porter-secrets = { workspace = true, features = ["testing"] }
+account-secrets = { workspace = true, features = ["testing"] }
 # The pictures the preview tests make to attach (`tests/app/native_preview.rs`). Already in the
-# lock through blitz-dom and quire, with these codecs.
-image = { version = "0.25", default-features = false, features = ["ico", "png", "jpeg", "gif", "webp"] }
+# lock through blitz-dom and the UI kit, with these codecs.
+image = { version = "0.25.6", default-features = false, features = ["ico", "png", "jpeg", "gif", "webp"] }
 # A seeded generator for the OpenPGP tests (`tests/app/pgp.rs`): rPGP's own `rand` generation;
 # already in the tree.
 rand = "0.8"
-# Reads the printed PDF back in the print test (`tests/app/lanes/print.rs`). The same version quire
+# Reads the printed PDF back in the print test (`tests/app/lanes/print.rs`). The same version the UI kit
 # names, so the tree holds one pdfrum.
 pdfrum = { version = "0.5", default-features = false, features = ["vello-cpu"] }
 # The throwaway certificate authority `tests/app/smime.rs` builds its fixtures with.
@@ -173,14 +176,14 @@ mail-crypto = { workspace = true, features = ["testing"] }
 mail-mime.workspace = true
 mail-reader.workspace = true
 # A watch's scratch directory (`background/tests.rs`).
-tempfile = "3"
+tempfile = { version = "3" }
 chrono.workspace = true
 uuid = { workspace = true }
 # The linter (`lint::assert_clean`, the markup lint) and the test driver (`Harness`, `Driver`,
-# `Query`, `snapshot`; `pdf` is `Harness::pdf` for the print tests): quire's own crates, at the
+# `Query`, `snapshot`; `pdf` is `Harness::pdf` for the print tests): the UI kit's own crates, at the
 # same tag.
-ds-lint = { git = "https://github.com/Bardo-DE/quire.git", rev = "e8ee4fb35c23b1e7531814e55c4fa50fcd59258a" }  # c5a80212 (master, palette-rows-menu-place-tokens merged; forks blitz 841386a7, blitz-kit 5b5380d0)
-ds-harness = { git = "https://github.com/Bardo-DE/quire.git", rev = "e8ee4fb35c23b1e7531814e55c4fa50fcd59258a", features = ["pdf"] }  # c5a80212 (master, palette-rows-menu-place-tokens merged; forks blitz 841386a7, blitz-kit 5b5380d0)
+ui-lint = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1" }
+ui-harness = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.1", features = ["pdf"] }
 
 [lints]
 workspace = true

@@ -6,14 +6,14 @@
 //! mailbox is selected when, and what a message held in two of them becomes.
 
 use crate::support::{account, now};
+use account_core::SecretText;
+use account_core::{Credential, SecretKey, SecretPurpose};
+use account_secrets::MemorySecrets;
 use mail_core::sync;
 use mail_core::sync::report::{AccountReport, Hooks, PassEnd};
 use mail_domain::*;
 use mail_secrets::{AccountSecrets, ClientRegistry};
 use mail_store::{SqliteStore, Store};
-use porter_core::SecretText;
-use porter_core::{Credential, SecretKey, SecretPurpose};
-use porter_secrets::MemorySecrets;
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
@@ -691,10 +691,10 @@ fn which_mailboxes_a_pass_fetches() {
 /// why, and the account is not asked to sign in to receive.
 mod sending_apart {
     use super::*;
+    use account_core::EndpointUrl;
+    use account_provider::{ClientEntry, Issuer, IssuerEndpoints};
+    use base_time::UnixSeconds;
     use mail_secrets::clients;
-    use porter_core::EndpointUrl;
-    use porter_ids::UnixSeconds;
-    use porter_provider::{ClientEntry, Issuer, IssuerEndpoints};
     use std::io::Read as _;
 
     /// An issuer's token endpoint that refuses every renewal, as Microsoft does once consent to

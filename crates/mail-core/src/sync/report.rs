@@ -10,12 +10,12 @@ pub use mail_logic::remedy::Offer;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use account_core::AccountId;
 use mail_domain::{MessageId, Retry, Retryable};
 use mail_net::NetError;
 use mail_proto::ProtoError;
 use mail_runtime::pass::Verdict;
 use mail_runtime::{RuntimeError, SyncReport};
-use porter_core::AccountId;
 use tokio::sync::watch;
 
 use crate::fetch::Pause;

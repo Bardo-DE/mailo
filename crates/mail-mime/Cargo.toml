@@ -24,19 +24,19 @@ thiserror.workspace = true
 # and in RFC 2047 encoded-words alike — is decoded as if it were UTF-8, which is to say lost.
 mail-parser = { version = "0.11", features = ["full_encoding"] }
 mail-builder = "1"
-base64 = "0.22"
+base64 = { version = "0.22" }
 # Parses the URLs in `List-Unsubscribe`, which are untrusted.
-url = "2"
+url = { version = "2.5" }
 # Raw 8-bit headers (see `charset.rs`): decoding by label, and guessing when there is none.
-encoding_rs = "0.8"
-chardetng = "1"
+encoding_rs = { version = "0.8" }
+chardetng = { version = "1" }
 
 [dev-dependencies]
 uuid.workspace = true
 # The values a test starts from (`mail_domain::testing`): the program never has them.
 mail-domain = { workspace = true, features = ["testing"] }
 chrono.workspace = true
-proptest = "1"
+proptest = { version = "1" }
 
 [lints]
 workspace = true

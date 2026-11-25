@@ -1,4 +1,4 @@
-/* The Rules page of Settings is quire's groups of rows; what it sizes here is a control in a
+/* The Rules page of Settings is the UI kit's groups of rows; what it sizes here is a control in a
    row: the vacation reply's fields. */
 .rules-field { width: 18rem; max-width: 100%; }
 /* The Keyboard page: an action's keys, side by side in its row. */

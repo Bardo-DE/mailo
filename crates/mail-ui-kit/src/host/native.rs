@@ -2,30 +2,30 @@
 //!
 //! - The window itself, `.app`: its mounted handle is kept as it mounts, focused then so the
 //!   keyboard has somewhere to land from the first key, and given the keyboard back through
-//!   `focus_soon`, which waits out a busy document. The rest is quire's, under
-//!   `ds_blitz::launch`'s `FocusFallback::Ancestor`: after a click on nothing focusable the
+//!   `focus_soon`, which waits out a busy document. The rest is the UI kit's, under
+//!   `ui_blitz::launch`'s `FocusFallback::Ancestor`: after a click on nothing focusable the
 //!   keyboard stays on `.app`, and when what had it is removed (a menu closed on Escape, a sheet,
-//!   a folder's rename field) its opener or nearest focusable ancestor takes it, and a quire
+//!   a folder's rename field) its opener or nearest focusable ancestor takes it, and a the UI kit
 //!   control that keeps its click to itself (a strip button, a tree row's name) takes the
-//!   keyboard as a browser's button would (quire).
+//!   keyboard as a browser's button would (the UI kit).
 //! - A field or element named by selector: `focus_by_selector`, which waits up to twenty
 //!   frames for the element to be drawn, as the webview's scripts did, and tells a `TextInput`
 //!   it found its `onfocus` once.
 //! - A scroll into view: the element is found in the Blitz document reached through `.app`'s
 //!   handle and scrolled, retried a frame later while the document is busy or the element is
 //!   not drawn yet.
-//! - The clipboard: `ds_blitz::clipboard::write_text`.
+//! - The clipboard: `ui_host_hooks::clipboard::write_text`.
 
 use super::Ask;
 use blitz_dom::{NodeId, ScrollBehavior, ScrollLogicalPosition};
 use dioxus::prelude::*;
 use dioxus_native_dom::NodeHandle;
-use ds::base::time::{FRAME_SLACK, clock::sleep};
-use ds::focus::select::Select;
-use ds::focus::selector::focus_by_selector;
-use ds::focus::soon::focus_soon;
 use std::cell::RefCell;
 use std::rc::Rc;
+use ui_components::base::time::{FRAME_SLACK, clock::sleep};
+use ui_components::focus::select::Select;
+use ui_components::focus::selector::focus_by_selector;
+use ui_components::focus::soon::focus_soon;
 
 /// Frames a scroll waits for its element to be drawn, as the webview's scripts did.
 const TRIES: usize = 20;
@@ -84,7 +84,7 @@ impl Blitz {
             Ask::Copy(text) => {
                 // Best-effort, as the webview's `navigator.clipboard` was: a desktop with no
                 // clipboard leaves the address where it was, and nothing else depends on it.
-                let _ = ds_blitz::clipboard::write_text(&text);
+                let _ = ui_host_hooks::clipboard::write_text(&text);
             }
         }
     }

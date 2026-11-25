@@ -11,7 +11,7 @@ use mail_ui_model::copy;
 use super::drive::{Drive, Key, PRIMARY};
 use super::look::conversation;
 use super::window::{INBOX, Window, account, deliver, hours_ago, ms};
-use ds_harness::Harness;
+use ui_harness::Harness;
 
 /// The newest conversation, unread, carrying a file.
 const CONTRACT: &str = "The signed contract";

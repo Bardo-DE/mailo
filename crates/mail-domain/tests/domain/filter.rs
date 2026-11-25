@@ -4,13 +4,13 @@
 //! `ThreadSummary::derive`: these cases are about the predicate, not about the derivation,
 //! and they must not fail for the derivation's reason.
 
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::{
     Address, Attachments, DateRange, Filter, LabelId, MailboxRole, MailboxSet, MatchCtx, Pin,
     ReadState, Snooze, Star, TextMatch, ThreadId, ThreadSummary,
 };
-use porter_core::AccountId;
 use uuid::Uuid;
 
 fn acct_account_a() -> AccountId {

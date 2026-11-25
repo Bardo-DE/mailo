@@ -29,12 +29,12 @@ use mail_mime::{ReceiptAsk, ReturnPath};
 use mail_ui_model::settings::{MailSettings, ReadReceipts};
 use std::sync::Mutex;
 
-use ds::components::controls::button_model::{Bezel, ImagePosition};
-use ds::host::measure::MountedRef;
-use ds::prelude::*;
-use ds::root::common::Common;
 use mail_ui_kit::press::on_primary;
 use mail_ui_model::copy::{controls, status, tooltips};
+use ui_components::components::controls::button_model::{Bezel, ImagePosition};
+use ui_components::host::measure::MountedRef;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
 
 // One message's standing, with the name of its sender.
 pub use mail_client::message::Receipt as Standing;

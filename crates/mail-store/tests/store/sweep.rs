@@ -2,12 +2,12 @@
 //! they have gone unused for an hour, and nothing that is still named is.
 
 use crate::support::*;
+use account_core::AccountId;
 use chrono::{Duration, Utc};
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_store::testing::{seed_account, seed_identity_for};
 use mail_store::{SqliteStore, Store};
-use porter_core::AccountId;
 use std::path::Path;
 
 const IDENTITY: IdentityId =

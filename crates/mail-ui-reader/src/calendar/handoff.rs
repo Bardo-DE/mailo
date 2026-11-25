@@ -6,7 +6,7 @@
 //! say: it has one "calendar" (the application), it cannot find an event it handed over, and it
 //! cannot take one back. The opening is a seam ([`Opens`]) so a test never launches anything.
 
-use porter_calendar::{CalendarError, CalendarRef, CalendarStore, Event, Stored};
+use account_calendar::{CalendarError, CalendarRef, CalendarStore, Event, Stored};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -122,10 +122,14 @@ impl CalendarStore for Handoff {
     }
 
     async fn put(&self, calendar: &str, event: &Event) -> Result<Stored, CalendarError> {
-        std::fs::create_dir_all(&self.dir).map_err(|e| CalendarError::Bus(e.to_string()))?;
+        std::fs::create_dir_all(&self.dir)
+            .map_err(|e| CalendarError::service("make the events folder", e))?;
         let path = self.dir.join(file_name(&event.uid));
-        write_new(&path, event.ics.as_bytes()).map_err(|e| CalendarError::Bus(e.to_string()))?;
-        self.opens.open(&path).map_err(CalendarError::Bus)?;
+        write_new(&path, event.ics.as_bytes())
+            .map_err(|e| CalendarError::service("write the event file", e))?;
+        self.opens
+            .open(&path)
+            .map_err(|why| CalendarError::service_failed(format!("open the event file: {why}")))?;
         Ok(Stored {
             calendar: calendar.to_owned(),
             uid: event.uid.clone(),
@@ -144,7 +148,7 @@ impl CalendarStore for Handoff {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use porter_calendar::When;
+    use account_calendar::When;
     use std::sync::Mutex;
 
     /// Remembers what it was asked to open, and opens nothing.
@@ -172,8 +176,8 @@ mod tests {
             ics: "BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n".to_owned(),
             summary: "Review".to_owned(),
             when: When::Timed {
-                start: porter_calendar::Instant(1_790_000_000),
-                end: porter_calendar::Instant(1_790_003_600),
+                start: account_calendar::Instant(1_790_000_000),
+                end: account_calendar::Instant(1_790_003_600),
             },
             location: None,
             description: None,
@@ -234,8 +238,8 @@ mod tests {
     async fn it_cannot_find_or_take_back_an_event_and_says_so_when_nothing_opens_it() {
         let dir = tempfile::tempdir().unwrap();
         let handoff = Handoff::under(Arc::new(Refuses), dir.path().to_owned());
-        assert_eq!(handoff.find(APPLICATION, "a").await, Ok(None));
-        assert_eq!(handoff.remove(APPLICATION, "a").await, Ok(false));
+        assert!(matches!(handoff.find(APPLICATION, "a").await, Ok(None)));
+        assert!(matches!(handoff.remove(APPLICATION, "a").await, Ok(false)));
         assert!(handoff.put(APPLICATION, &event("a")).await.is_err());
     }
 }

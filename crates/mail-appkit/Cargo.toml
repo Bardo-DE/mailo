@@ -18,12 +18,12 @@ missing_debug_implementations = "warn"
 [lints.clippy]
 todo = "allow"
 
-# The calendar store's trait and values, which EventKit implements here: porter forbids `unsafe`,
+# The calendar store's trait and values, which EventKit implements here: the accounts service forbids `unsafe`,
 # so the macOS backend lives in this crate. No `eds`: nothing here reaches a bus.
 [dependencies]
-porter-calendar.workspace = true
+account-calendar.workspace = true
 # A oneshot to carry an EventKit answer back to the future that asked: `sync` only, no runtime.
-tokio = { version = "1", default-features = false, features = ["sync"] }
+tokio = { version = "1", features = ["sync"], default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"

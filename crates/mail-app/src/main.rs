@@ -41,7 +41,7 @@ fn main() {
     }
     environment.hours = mail_app::edge::clock();
     mail_edge::install_environment(environment);
-    // The OAuth clients it signs in as: porter's files and mailo's earlier one. Chosen here and
+    // The OAuth clients it signs in as: the accounts service's files and mailo's earlier one. Chosen here and
     // handed down, so no library and no test reads them for itself.
     mail_edge::install_clients(mail_core::OAuthClients::here());
 
@@ -182,13 +182,13 @@ fn main() {
                 .provider_marks
                 .into(),
         };
-        // What mailo wrote before quire: read only, for Spaces made before theme and motion
+        // What mailo wrote before the UI kit: read only, for Spaces made before theme and motion
         // were theirs.
         let legacy = config
             .as_deref()
             .map(mail_ui_kit::appearance::legacy)
             .unwrap_or_default();
-        // The look is the desktop's (`quire/appearance.toml`), which the window follows live.
+        // The look is the desktop's (`bardo/appearance.toml`), which the window follows live.
         // What mailo kept for itself is brought over once, when the desktop has none, and
         // never written again.
         if let (Some(from), Some(to)) = (config.as_deref(), mail_ui_kit::appearance::desktop_dir())
@@ -218,7 +218,7 @@ fn main() {
 }
 
 /// Account ids in the order they were added, for the first-run Spaces.
-fn account_ids(store: &SqliteStore) -> Vec<porter_core::AccountId> {
+fn account_ids(store: &SqliteStore) -> Vec<account_core::AccountId> {
     store
         .list_accounts()
         .unwrap_or_default()

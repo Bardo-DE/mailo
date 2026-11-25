@@ -4,12 +4,8 @@ use super::sidebar::Places;
 use super::style::STYLE;
 use super::window_core::{use_window_core, use_window_desk};
 use crate::ui::ask::{self, Open, Window};
-use chordkit::StandardAction;
 use dioxus::prelude::*;
-use ds::components::app::spaces::{Showing, SwitchChord, Switched, use_spaces};
-use ds::components::chrome::split_view::model::{Collapsing, PaneSize, PaneSpec, SplitPane};
-use ds::components::chrome::split_view::view::SplitView;
-use ds::prelude::*;
+use keymap::StandardAction;
 use mail_client::profile::ProfileId;
 use mail_domain::*;
 use mail_ui_compose::compose::{self, SendPill};
@@ -26,6 +22,10 @@ use mail_ui_kit::view::{
 };
 use mail_ui_model::selection::Toward;
 use mail_ui_reader::reading::{ReaderIn, reading_column};
+use ui_components::components::app::spaces::{Showing, SwitchChord, Switched, use_spaces};
+use ui_components::components::chrome::split_view::model::{PaneSize, PaneSpec, SplitPane};
+use ui_components::components::chrome::split_view::view::SplitView;
+use ui_components::prelude::*;
 
 /// The Spaces the window opens on, `first` as stored: a window started from a click (`mailo
 /// open`, its conversation already in the shell) opens on the Space [`ask::space_for`] chooses
@@ -83,7 +83,7 @@ pub(super) fn App() -> Element {
     super::window::use_opened();
     super::settings::use_settings_opened(super::settings::settings_window);
     let boot = use_hook(frame::load_boot);
-    // quire's Spaces: the list, switching, the look and the menu. Where a Space was left is the
+    // the UI kit's Spaces: the list, switching, the look and the menu. Where a Space was left is the
     // shell's place and open thread; arriving shows where the Space was left.
     // How many pages of the list have been asked for. Reset whenever the list itself changes,
     // because "page 3" of the Inbox means nothing once the user is looking at Archive.
@@ -340,7 +340,7 @@ pub(super) fn App() -> Element {
     });
 
     // How the list is drawn is kept (`window.snippets`, `window.label_chips`,
-    // `window.group_by_date`): the list's ⋯ menu writes it, and detent or another window may.
+    // `window.group_by_date`): the list's ⋯ menu writes it, and Settings or another window may.
     // Memoised, so a change to any other setting does not run the effect.
     let drawn = use_memo(move || {
         let window = prefs.read().window.clone();
@@ -367,7 +367,7 @@ pub(super) fn App() -> Element {
         }
     });
 
-    // Provider marks are a setting (`window.provider_marks`), which detent may change while the
+    // Provider marks are a setting (`window.provider_marks`), which Settings may change while the
     // window is open.
     use_effect(move || {
         let marks = mail_ui_kit::view::Marks::from(prefs.read().window.provider_marks);
@@ -465,7 +465,7 @@ pub(super) fn App() -> Element {
                 .map(|accounts| accounts.iter().map(|account| account.id.clone()).collect())
                 .unwrap_or_default(),
             Listing::Scheduled => {
-                let sending: Vec<(String, porter_core::AccountId)> = every
+                let sending: Vec<(String, account_core::AccountId)> = every
                     .read()
                     .value()
                     .map(|accounts| {
@@ -599,7 +599,7 @@ pub(super) fn App() -> Element {
             return;
         }
         // A Space's menu, or the part it opened, owns the keyboard while it shows: the name
-        // field takes letters, the colour field's handles the arrows, and quire's layer stack
+        // field takes letters, the colour field's handles the arrows, and the UI kit's layer stack
         // closes it on Escape. A part that holds no focus (the Delete question) never sees the
         // key, so an Escape that reaches the window closes it here. Edit Space… opens Settings
         // instead of the kit's sheet (`space_menu`), so `Edit` never shows here.
@@ -616,7 +616,7 @@ pub(super) fn App() -> Element {
             return;
         }
         let typing_now = in_a_field() || shell.read().composing.is_some();
-        // What the press asks, from chordkit's keymap with the user's keys over it: a standard
+        // What the press asks, from keymap's keymap with the user's keys over it: a standard
         // action (⌘F, ⌘P, ⌘Z), one of mailo's chords (⌘K, ⌘1), or a mail key (j, e, #).
         let heard = actions::heard(keys, &event, typing_now);
         let scope = if typing_now {
@@ -633,7 +633,7 @@ pub(super) fn App() -> Element {
         ) {
             return;
         }
-        // ⌘1 to ⌘9 are Space n: quire's kit says which, on the platform's primary key.
+        // ⌘1 to ⌘9 are Space n: the UI kit's kit says which, on the platform's primary key.
         if let Some(number) =
             SwitchChord::Primary.pressed(keys.platform(), &event.key(), event.modifiers())
         {
@@ -831,16 +831,12 @@ pub(super) fn App() -> Element {
 
     let peek = shell.read().peek;
     let frame_class = if side_hidden() { "app no-side" } else { "app" };
-    // The open thread or the composer: a column of the card, or, floating, quire's `Peek` over it.
+    // The open thread or the composer: a column of the card, or, floating, the UI kit's `Peek` over it.
     let reading = rsx! {
         {reading_column(shell.read().open, shell, ReaderIn::Pane, compose::beside(shell))}
     };
     let floating = shell.read().open.is_some() || compose::composing(&shell.read()).is_some();
-    let pinned = if side_hidden() {
-        Shown::Hidden
-    } else {
-        Shown::Visible
-    };
+    let pinned = !side_hidden();
     let side_body = if side_hidden() {
         rsx! {}
     } else {
@@ -866,7 +862,7 @@ pub(super) fn App() -> Element {
                 section { class: "reader",
                     match (peek, floating) {
                         (Peek::Float(mode), true) => rsx! {
-                            ds::components::app::peek::Peek {
+                            ui_components::components::app::peek::Peek {
                                 mode,
                                 label: "Reader",
                                 onclose: move |()| shell.write().close(),
@@ -898,14 +894,14 @@ pub(super) fn App() -> Element {
                 mail_ui_kit::motion::drag::release(shell);
             },
             "data-peek": peek.slug(),
-            // The window is quire's `SplitView`: the sidebar pane, resizable and folding away past
+            // The window is the UI kit's `SplitView`: the sidebar pane, resizable and folding away past
             // half its least, then the card. Pinned, the sidebar is the pane's body; hidden, its
             // `EdgePeek` moves out of the pane (which clips what floats over it) into a
             // zero-width host at the window's edge.
             SplitView {
                 label: "Mail",
                 panes: vec![SplitPane::new(SIDEBAR, side_body).shown(pinned)],
-                on_shown: move |(_, shown): (usize, Shown)| side_hidden.set(shown == Shown::Hidden),
+                on_shown: move |(_, shown): (usize, bool)| side_hidden.set(!shown),
                 {card}
             }
             if side_hidden() {
@@ -963,7 +959,7 @@ const SIDEBAR: PaneSpec = PaneSpec {
     preferred: PaneSize::Fixed(Px(SIDEBAR_WIDTH)),
     min: PaneSize::Fixed(Px(212.0)),
     max: PaneSize::Fixed(Px(320.0)),
-    collapsing: Collapsing::Snaps,
+    collapsing: true,
 };
 
 /// The list pane: 400 wide, 280 to 640, and it does not fold.
@@ -971,7 +967,7 @@ const LIST: PaneSpec = PaneSpec {
     preferred: PaneSize::Fixed(Px(400.0)),
     min: PaneSize::Fixed(Px(280.0)),
     max: PaneSize::Fixed(Px(640.0)),
-    collapsing: Collapsing::Never,
+    collapsing: false,
 };
 
 /// The ids of `spaces`, in order.
@@ -1033,7 +1029,7 @@ mod tests {
         );
 
         press(&mut dom, "c", INSIDE_THE_SHELL);
-        // The alert is a quire sheet: placed in the root's overlay by an effect, drawn after.
+        // The alert is a the UI kit sheet: placed in the root's overlay by an effect, drawn after.
         drain(&mut dom);
 
         let page = dioxus_ssr::render(&dom);
@@ -1113,7 +1109,7 @@ mod tests {
             &dom,
             "keydown",
             std::rc::Rc::new(PlatformEventData::new(Box::new(FakeKey("j")))),
-            ElementId(1),
+            ElementId::from_raw(1),
         );
         // One turn of the loop, which is what a spawned task needs to be picked up.
         tokio::time::timeout(std::time::Duration::from_millis(500), dom.wait_for_work())
@@ -1369,12 +1365,12 @@ mod tests {
         rest.split('"').next().unwrap_or("").to_owned()
     }
 
-    /// How many of quire's `Peek` panels are up: the reader over the card.
+    /// How many of the UI kit's `Peek` panels are up: the reader over the card.
     fn peeks_up(page: &str) -> usize {
         page.matches(r#"class="ds-peek""#).count()
     }
 
-    /// `(what to do, the data-peek value, whether quire's peek panel is up)`.
+    /// `(what to do, the data-peek value, whether the UI kit's peek panel is up)`.
     ///
     /// The slugs are literals. The shell writes `Peek::slug()`; if this table called `slug()`
     /// too, the two would agree whatever the function returned.
@@ -1390,7 +1386,7 @@ mod tests {
         ("Side peek", "side", false),
     ];
 
-    /// A press on the reader's ⋯, its View row, then `label` in the view menu, once quire's
+    /// A press on the reader's ⋯, its View row, then `label` in the view menu, once the UI kit's
     /// blink has passed and the pick has acted: what the window drew.
     async fn pick_view(
         dom: &mut VirtualDom,
@@ -1428,7 +1424,7 @@ mod tests {
                 "open" | "escape" => {
                     let key_name = if *action == "open" { "j" } else { "Escape" };
                     seen = key(&mut dom, key_name);
-                    // A panel quire floats is drawn on the render after the one that asked.
+                    // A panel the UI kit floats is drawn on the render after the one that asked.
                     let later = crate::ui::fixtures::drain_seen(&mut dom);
                     seen = seen.merge(later);
                 }

@@ -75,7 +75,7 @@ article.frame header.reader-meta {
 article.frame + article.frame header.reader-meta { padding-top: var(--s-12); }
 /* An earlier message folded to one line: who, a snippet of what, and when; a press opens it. */
 .fold-line { display: flex; align-items: center; gap: var(--s-8); min-width: 0; margin-top: var(--s-10); margin-bottom: var(--s-10); }
-/* The name is drawn whole; the snippet takes what is left and fades out at its end, as quire's
+/* The name is drawn whole; the snippet takes what is left and fades out at its end, as the UI kit's
    `.ds-truncate` does (Blitz draws no ellipsis; a mask reads only the alpha). */
 .fold-name { flex: none; white-space: nowrap; }
 .fold-snippet { flex: 1 1 0; overflow: hidden; white-space: nowrap; min-width: 0; mask-image: linear-gradient(to right, var(--ink) calc(100% - 1.5em), transparent); }
@@ -129,7 +129,7 @@ article.frame:last-of-type .html { height: auto; min-height: 320px; flex: 1 0 32
 /* anyview's card in the tile, its picture alone: the media box takes the tile, not its own room. */
 .att-thumb .anyview-pane { width: 100%; height: 100%; }
 .att-thumb .anyview-pane-media { flex: 1 1 0; }
-/* Peek (quire's panel): the part's head sits on the row of Peek's close tool, so the panel has one
+/* Peek (the UI kit's panel): the part's head sits on the row of Peek's close tool, so the panel has one
    bar, not two: the body is drawn up over that row and lets presses through to the close tool beside
    the head. What is shown fills what is left; the head starts on the content's leading edge. */
 .peek-body {
@@ -175,7 +175,7 @@ article.frame:last-of-type .html { height: auto; min-height: 320px; flex: 1 0 32
 /* Banners in the reader's flow: one above another, a gap under the last. */
 .banners { display: grid; gap: var(--s-8); margin: var(--s-10) var(--s-18) 0; }
 .banners:empty { display: none; }
-/* The centre and full peeks are quire's `Peek`, drawn over the window: nothing here places them. */
+/* The centre and full peeks are the UI kit's `Peek`, drawn over the window: nothing here places them. */
 
 /* The reader's trust glyph popover. */
 .trust-said { display: grid; gap: var(--s-6); width: 320px; }

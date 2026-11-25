@@ -7,10 +7,10 @@
 use crate::NetError;
 use crate::deflate::Deflate;
 use crate::error::{Failure, within};
+use account_client::AuthenticatedStream;
+use account_core::stream::{ByteStream, DuplexEnd};
 use mail_domain::Tls;
 use mail_proto::{IoNeed, IoReady};
-use porter_client::AuthenticatedStream;
-use porter_core::stream::{ByteStream, DuplexEnd};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -38,7 +38,7 @@ pub const OPENING: Duration = Duration::from_secs(30);
 /// speaks again. A probe a minute keeps the mapping warm and finds a dead end within a few.
 const KEEPALIVE_IDLE: Duration = Duration::from_secs(60);
 
-/// An open connection, plaintext or TLS, or a porter relay's stream.
+/// An open connection, plaintext or TLS, or a the accounts service relay's stream.
 ///
 /// Not a trait. There are a few cases and no more planned; an enum keeps the match exhaustive and
 /// costs nothing.
@@ -46,7 +46,7 @@ const KEEPALIVE_IDLE: Duration = Duration::from_secs(60);
 enum Stream {
     Plain(TcpStream),
     Tls(Box<TlsStream<TcpStream>>),
-    /// A porter relay, as a Unix socket it handed over: the relay dialled the server, secured
+    /// A the accounts service relay, as a Unix socket it handed over: the relay dialled the server, secured
     /// the connection and signed in before this end saw a byte ([`Transport::relayed`]).
     #[cfg(unix)]
     Relay(tokio::net::UnixStream),
@@ -148,7 +148,7 @@ impl Transport {
         Ok(Self::of(stream))
     }
 
-    /// A connection that is already open and already authenticated: the end of a porter relay
+    /// A connection that is already open and already authenticated: the end of a the accounts service relay
     /// (`Accounts::open_authenticated`). The relay owns TLS and the sign-in, so [`Transport::upgrade`]
     /// has nothing to do on it, and the machine driven over it must not authenticate (the IMAP
     /// session without a `LOGIN`, the SMTP and ManageSieve ones `relayed`).

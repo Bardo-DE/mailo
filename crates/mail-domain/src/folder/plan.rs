@@ -9,7 +9,7 @@ use crate::id::{ChangeId, LabelId, MessageId};
 use crate::op::{Applied, Change, Patch, RemoteIntent};
 use crate::remote::MailboxRef;
 use crate::state::{LabelOrigin, Membership};
-use porter_core::AccountId;
+use account_core::AccountId;
 
 /// What this client holds in one folder, for deciding whether deleting it loses mail.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

@@ -3,8 +3,8 @@
 
 use super::Inner;
 use crate::StoreError;
+use account_core::AccountId;
 use mail_domain::{Template, TemplateId};
-use porter_core::AccountId;
 
 impl Inner {
     pub(super) fn template(&self, id: TemplateId) -> Result<Template, StoreError> {

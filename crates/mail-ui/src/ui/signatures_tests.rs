@@ -65,7 +65,7 @@ async fn a_deleted_signature_is_said_with_an_undo_that_puts_it_back() {
     let _ = drain_seen(&mut dom);
     assert!(built.store.signature(made.id).is_err(), "not deleted");
 
-    // The toast is quire's, laid out a frame after the push.
+    // The toast is the UI kit's, laid out a frame after the push.
     let mut page = String::new();
     for _ in 0..8 {
         settle_quiet(&mut dom).await;

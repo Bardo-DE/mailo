@@ -16,8 +16,8 @@ pub use session::{
     SieveOutcome, SieveSession, Takeover,
 };
 
+use account_provider::Issuer;
 use mail_domain::{AccountPlan, AuthPlan, Incoming, Tls};
-use porter_provider::Issuer;
 
 /// What a push wrote, and what the server said to it.
 #[derive(Debug, Clone, PartialEq, Eq)]

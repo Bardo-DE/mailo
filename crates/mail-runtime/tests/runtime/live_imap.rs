@@ -13,12 +13,12 @@
 //! cargo test -p mail-runtime --test runtime -- --ignored --nocapture live_imap::
 //! ```
 
+use account_core::Credential;
+use account_core::SecretText;
 use mail_domain::{SaslMech, Tls};
 use mail_net::Transport;
 use mail_proto::{Access, ImapAuth, ImapCommand, ImapSession};
 use mail_runtime::drive;
-use porter_core::Credential;
-use porter_core::SecretText;
 use tokio::sync::watch;
 
 const PORT: u16 = 11143;

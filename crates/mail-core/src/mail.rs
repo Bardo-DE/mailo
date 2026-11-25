@@ -75,7 +75,7 @@ impl Clock for FixedClock {
 pub enum OAuthClients {
     /// Exactly these.
     Given(ClientRegistry),
-    /// Read from these files at each use, so a client a sign-in records, or one set up in porter's
+    /// Read from these files at each use, so a client a sign-in records, or one set up in the accounts service's
     /// Settings while the program runs, is the next sign-in's and the next renewal's.
     Files(mail_secrets::clients::Files),
 }
@@ -88,7 +88,7 @@ impl Default for OAuthClients {
 }
 
 impl OAuthClients {
-    /// This installation's: porter's shipped clients, the person's own, and mailo's earlier
+    /// This installation's: the accounts service's shipped clients, the person's own, and mailo's earlier
     /// `oauth.json`. For the program's edge alone: a test that called it
     /// would sign in as mailo with whatever the machine it runs on has set up.
     pub fn here() -> Self {
@@ -346,8 +346,8 @@ pub struct DiscoverOps<'a>(pub(crate) &'a Mail);
 #[cfg(test)]
 mod tests {
     use super::*;
+    use account_secrets::MemorySecrets;
     use chrono::TimeZone;
-    use porter_secrets::MemorySecrets;
 
     fn handle() -> (Mail, tokio::runtime::Runtime) {
         let store = Arc::new(mail_store::testing::in_memory());

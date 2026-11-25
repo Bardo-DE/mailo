@@ -4,15 +4,16 @@
 //! directories and fixed desktop preferences, so nothing here reads the real config.
 
 use crate::drive::Drive;
-use ds::prelude::{ShortcutKey as Key, SystemPrefs};
-use ds_blitz::NetPolicy;
-use ds_harness::{Clock, Harness, HarnessConfig, Viewport};
-use ds_settings::{ConfigRoot, SystemPrefsSource};
 use mail_core::SqliteStore;
 use mail_ui::ui::native::{DesktopSettings, Found, damaged_files};
 use mail_ui_kit::appearance::WindowDirs;
+use settings_store_fs::ConfigRoot;
 use std::sync::Arc;
 use std::time::Duration;
+use ui_blitz::NetPolicy;
+use ui_components::prelude::{ShortcutKey as Key, SystemSettings};
+use ui_harness::{Clock, Harness, HarnessConfig, Viewport};
+use ui_settings::SystemSettingsSource;
 
 const VIEW: Viewport = Viewport {
     width: 1200,
@@ -63,7 +64,7 @@ fn a_damaged_settings_file_is_asked_about_and_kept_aside_before_the_window_opens
     .with(Found(found))
     .with(DesktopSettings {
         root: ConfigRoot::Scratch(dir.path().join("desktop")),
-        prefs: SystemPrefsSource::Fixed(SystemPrefs::default()),
+        prefs: SystemSettingsSource::Fixed(SystemSettings::default()),
     });
     let config = HarnessConfig::new(VIEW)
         .with_net(NetPolicy::Local)

@@ -11,14 +11,14 @@
 use super::sender_face;
 use crate::checks::{TrustMark, trust_of, use_checks};
 use dioxus::prelude::*;
-use ds::components::content::avatar::{AvatarFace, AvatarSize};
-use ds::components::content::label::{LabelRole, LabelStyle};
-use ds::components::overlays::inline_banner::InlineBanner;
-use ds::prelude::*;
 use mail_domain::{BlobId, Message, MessageId};
 use mail_ui_kit::lines::{Line, List, list_label};
 use mail_ui_kit::person::Person;
 use mail_ui_kit::text::{address, from_name};
+use ui_components::components::content::avatar::{AvatarFace, AvatarSize};
+use ui_components::components::content::label::{LabelRole, LabelStyle};
+use ui_components::components::overlays::inline_banner::InlineBanner;
+use ui_components::prelude::*;
 
 /// How much a message's header says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

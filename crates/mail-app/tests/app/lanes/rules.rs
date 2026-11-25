@@ -2,10 +2,10 @@
 //! on New Rule…'s page, from its From row, with "Also apply" checked; saving files the message,
 //! and the main window's inbox follows.
 
-use ds_harness::Harness;
 use mail_core::SqliteStore;
 use mail_ui_model::copy;
 use std::sync::Arc;
+use ui_harness::Harness;
 
 use super::drive::Drive;
 use super::hands::{click, scroll_to, type_text, until};

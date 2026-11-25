@@ -6,6 +6,8 @@ mod signature {
     use crate::CallError;
     use crate::Client;
     #[allow(unused_imports)]
+    use account_core::AccountId;
+    #[allow(unused_imports)]
     use chrono::{DateTime, Utc};
     #[allow(unused_imports)]
     use mail_core::signature::*;
@@ -17,8 +19,6 @@ mod signature {
     use mail_editor::Doc;
     #[allow(unused_imports)]
     use mail_store::*;
-    #[allow(unused_imports)]
-    use porter_core::AccountId;
 
     /// What the client calls in `mail_core::signature`.
     #[derive(Clone, Copy, Debug)]
@@ -61,6 +61,8 @@ mod identity {
     use crate::CallError;
     use crate::Client;
     #[allow(unused_imports)]
+    use account_core::AccountId;
+    #[allow(unused_imports)]
     use chrono::{DateTime, Utc};
     #[allow(unused_imports)]
     use mail_core::identity::*;
@@ -72,8 +74,6 @@ mod identity {
     use mail_editor::Doc;
     #[allow(unused_imports)]
     use mail_store::*;
-    #[allow(unused_imports)]
-    use porter_core::AccountId;
 
     /// What the client calls in `mail_core::identity`.
     #[derive(Clone, Copy, Debug)]
@@ -117,6 +117,8 @@ mod rules_block {
     use crate::CallError;
     use crate::Client;
     #[allow(unused_imports)]
+    use account_core::AccountId;
+    #[allow(unused_imports)]
     use chrono::{DateTime, Utc};
     #[allow(unused_imports)]
     use mail_core::rules::block::*;
@@ -128,8 +130,6 @@ mod rules_block {
     use mail_editor::Doc;
     #[allow(unused_imports)]
     use mail_store::*;
-    #[allow(unused_imports)]
-    use porter_core::AccountId;
 
     /// What the client calls in `mail_core::rules::block`.
     #[derive(Clone, Copy, Debug)]
@@ -163,6 +163,8 @@ mod erase {
     use crate::CallError;
     use crate::Client;
     #[allow(unused_imports)]
+    use account_core::AccountId;
+    #[allow(unused_imports)]
     use chrono::{DateTime, Utc};
     #[allow(unused_imports)]
     use mail_core::erase::*;
@@ -174,8 +176,6 @@ mod erase {
     use mail_editor::Doc;
     #[allow(unused_imports)]
     use mail_store::*;
-    #[allow(unused_imports)]
-    use porter_core::AccountId;
 
     /// What the client calls in `mail_core::erase`.
     #[derive(Clone, Copy, Debug)]
@@ -209,6 +209,8 @@ mod export {
     #[allow(unused_imports)]
     use crate::CallError;
     #[allow(unused_imports)]
+    use account_core::AccountId;
+    #[allow(unused_imports)]
     use chrono::{DateTime, Utc};
     #[allow(unused_imports)]
     use mail_core::export::*;
@@ -220,8 +222,6 @@ mod export {
     use mail_editor::Doc;
     #[allow(unused_imports)]
     use mail_store::*;
-    #[allow(unused_imports)]
-    use porter_core::AccountId;
 
     impl super::super::export::Export<'_> {
         /// `mail_core::export::raw_message`.
@@ -235,6 +235,8 @@ mod signature_more {
     #[allow(unused_imports)]
     use crate::CallError;
     #[allow(unused_imports)]
+    use account_core::AccountId;
+    #[allow(unused_imports)]
     use chrono::{DateTime, Utc};
     #[allow(unused_imports)]
     use mail_core::signature::*;
@@ -246,8 +248,6 @@ mod signature_more {
     use mail_editor::Doc;
     #[allow(unused_imports)]
     use mail_store::*;
-    #[allow(unused_imports)]
-    use porter_core::AccountId;
 
     impl super::signature::SignatureCalls<'_> {
         /// `mail_core::signature::every`.
@@ -293,6 +293,8 @@ mod identity_more {
     #[allow(unused_imports)]
     use crate::CallError;
     #[allow(unused_imports)]
+    use account_core::AccountId;
+    #[allow(unused_imports)]
     use chrono::{DateTime, Utc};
     #[allow(unused_imports)]
     use mail_core::identity::*;
@@ -304,8 +306,6 @@ mod identity_more {
     use mail_editor::Doc;
     #[allow(unused_imports)]
     use mail_store::*;
-    #[allow(unused_imports)]
-    use porter_core::AccountId;
 
     impl super::identity::IdentityCalls<'_> {
         /// `mail_core::identity::remove_alias`.
@@ -319,6 +319,8 @@ mod graph_push {
     use crate::CallError;
     use crate::Client;
     #[allow(unused_imports)]
+    use account_core::AccountId;
+    #[allow(unused_imports)]
     use chrono::{DateTime, Utc};
     #[allow(unused_imports)]
     use mail_core::sync::Configured;
@@ -330,8 +332,6 @@ mod graph_push {
     use mail_editor::Doc;
     #[allow(unused_imports)]
     use mail_store::*;
-    #[allow(unused_imports)]
-    use porter_core::AccountId;
 
     /// What the client calls in `mail_core::sync::graph_push`.
     #[derive(Clone, Copy, Debug)]
@@ -373,6 +373,8 @@ mod rules_manage {
     #[allow(unused_imports)]
     use crate::CallError;
     #[allow(unused_imports)]
+    use account_core::AccountId;
+    #[allow(unused_imports)]
     use chrono::{DateTime, Utc};
     #[allow(unused_imports)]
     use mail_core::rules::manage::*;
@@ -384,8 +386,6 @@ mod rules_manage {
     use mail_editor::Doc;
     #[allow(unused_imports)]
     use mail_store::*;
-    #[allow(unused_imports)]
-    use porter_core::AccountId;
 
     impl super::super::rules_manage::RulesManage<'_> {
         /// `mail_core::rules::manage::templates`.
@@ -415,6 +415,8 @@ mod compose {
     #[allow(unused_imports)]
     use crate::CallError;
     #[allow(unused_imports)]
+    use account_core::AccountId;
+    #[allow(unused_imports)]
     use chrono::{DateTime, Utc};
     #[allow(unused_imports)]
     use mail_core::compose::*;
@@ -426,8 +428,6 @@ mod compose {
     use mail_editor::Doc;
     #[allow(unused_imports)]
     use mail_store::*;
-    #[allow(unused_imports)]
-    use porter_core::AccountId;
 
     impl super::super::compose::Compose<'_> {
         /// `mail_core::compose::sending_identities`.
@@ -441,6 +441,8 @@ mod compose_weight {
     #[allow(unused_imports)]
     use crate::CallError;
     #[allow(unused_imports)]
+    use account_core::AccountId;
+    #[allow(unused_imports)]
     use chrono::{DateTime, Utc};
     #[allow(unused_imports)]
     use mail_core::compose::*;
@@ -452,8 +454,6 @@ mod compose_weight {
     use mail_editor::Doc;
     #[allow(unused_imports)]
     use mail_store::*;
-    #[allow(unused_imports)]
-    use porter_core::AccountId;
 
     impl super::super::compose::Compose<'_> {
         /// `mail_core::compose::send_limit`.
@@ -477,6 +477,8 @@ mod compose_modes {
     #[allow(unused_imports)]
     use crate::CallError;
     #[allow(unused_imports)]
+    use account_core::AccountId;
+    #[allow(unused_imports)]
     use chrono::{DateTime, Utc};
     #[allow(unused_imports)]
     use mail_core::compose::*;
@@ -488,8 +490,6 @@ mod compose_modes {
     use mail_editor::Doc;
     #[allow(unused_imports)]
     use mail_store::*;
-    #[allow(unused_imports)]
-    use porter_core::AccountId;
 
     impl super::super::compose::Compose<'_> {
         /// `mail_core::compose::redirect`.
@@ -510,6 +510,8 @@ mod sync_caps {
     #[allow(unused_imports)]
     use crate::CallError;
     #[allow(unused_imports)]
+    use account_core::AccountId;
+    #[allow(unused_imports)]
     use chrono::{DateTime, Utc};
     #[allow(unused_imports)]
     use mail_core::sync::Configured;
@@ -521,8 +523,6 @@ mod sync_caps {
     use mail_editor::Doc;
     #[allow(unused_imports)]
     use mail_store::*;
-    #[allow(unused_imports)]
-    use porter_core::AccountId;
 
     impl super::super::sync::Sync<'_> {
         /// `mail_core::sync::caps_of`.

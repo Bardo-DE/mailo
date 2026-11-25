@@ -6,13 +6,13 @@
 //! ends is `sync::live`'s own tests, against a protocol with no server.
 
 use crate::support::{account, now};
+use account_core::SecretText;
+use account_core::{AccountId, Credential, SecretKey, SecretPurpose};
+use account_secrets::MemorySecrets;
 use mail_core::sync::live::{self, Heard};
 use mail_domain::*;
 use mail_secrets::{AccountSecrets, ClientRegistry};
 use mail_store::SqliteStore;
-use porter_core::SecretText;
-use porter_core::{AccountId, Credential, SecretKey, SecretPurpose};
-use porter_secrets::MemorySecrets;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};

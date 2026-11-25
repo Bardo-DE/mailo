@@ -7,10 +7,6 @@
 //! puts a conversation in a folder of its account and leaves it where it was, so both list it,
 //! and Ctrl-Z takes the copy back.
 
-use ds::base::geometry::units::Px;
-use ds::base::press::PointerButton;
-use ds::host::gesture::GesturePhase;
-use ds_harness::Input;
 use mail_core::{SqliteStore, Store};
 use mail_domain::{AccountCaps, ArchiveMeans, Folder, Holds, ProtoOp, Subscription, presets};
 use mail_ui_kit::appearance::WindowDirs;
@@ -18,6 +14,10 @@ use mail_ui_kit::settings_at::{OpenSettings, SettingsAt, SettingsWindows};
 use mail_ui_kit::space::{self, Mail};
 use mail_ui_model::copy;
 use std::sync::{Arc, Mutex};
+use ui_components::base::geometry::units::Px;
+use ui_components::base::press::PointerButton;
+use ui_components::host::gesture::GesturePhase;
+use ui_harness::Input;
 
 use super::drive::{Drive, Key, PRIMARY};
 use super::hands::{menu_item, ms, text};
@@ -99,7 +99,7 @@ fn the_sidebar_s_tiles_spaces_and_folders_answer_their_menus() {
             let two = space::built(
                 (1..=2)
                     .map(|n| {
-                        let look = ds::prelude::SpaceLook::default();
+                        let look = ui_components::prelude::SpaceLook::default();
                         (format!("Space {n}"), look, Mail::of(vec![account()]))
                     })
                     .collect(),
@@ -262,7 +262,7 @@ fn a_sideways_swipe_over_the_sidebar_moves_one_space_and_a_scroll_down_does_not(
             let two = space::built(
                 (1..=2)
                     .map(|n| {
-                        let look = ds::prelude::SpaceLook::default();
+                        let look = ui_components::prelude::SpaceLook::default();
                         (format!("Space {n}"), look, Mail::of(vec![account()]))
                     })
                     .collect(),
@@ -333,7 +333,7 @@ fn fingers_down_elsewhere_end_a_swipe_the_momentum_would_have_switched() {
         let two = space::built(
             (1..=2)
                 .map(|n| {
-                    let look = ds::prelude::SpaceLook::default();
+                    let look = ui_components::prelude::SpaceLook::default();
                     (format!("Space {n}"), look, Mail::of(vec![account()]))
                 })
                 .collect(),

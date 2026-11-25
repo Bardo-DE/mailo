@@ -4,13 +4,13 @@
 //! its back button the way home. An account whose server cannot send a reply is listed all the
 //! same, saying so, and its page's switch is greyed.
 
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
-use ds::prelude::*;
-use ds::root::common::Common;
 use mail_client::Client;
 use mail_logic::when::Clock;
-use porter_core::AccountId;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
 
 use super::away::AwayPage;
 use super::server::reach_away;

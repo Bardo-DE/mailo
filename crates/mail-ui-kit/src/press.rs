@@ -1,13 +1,13 @@
-//! What a quire control's press does in mailo.
+//! What a the UI kit control's press does in mailo.
 //!
-//! quire's `Button` and `IconButton` report every press: the primary button, a right-click and
+//! the UI kit's `Button` and `IconButton` report every press: the primary button, a right-click and
 //! a middle click alike (`Press`). A mailo button only ever answered the primary one, so a
 //! right-click on Delete must still do nothing.
 
 use dioxus::prelude::*;
-use ds::base::press::{PointerButton, Press};
-use ds::components::controls::button_model::Answers;
-use ds::prelude::*;
+use ui_components::base::press::{PointerButton, Press};
+use ui_components::components::controls::button_model::Answers;
+use ui_components::prelude::*;
 
 /// `act`, on a primary press (a click, or the keyboard) and on no other.
 pub fn on_primary(mut act: impl FnMut() + 'static) -> impl FnMut(Press) + 'static {
@@ -18,7 +18,7 @@ pub fn on_primary(mut act: impl FnMut() + 'static) -> impl FnMut(Press) + 'stati
     }
 }
 
-/// A sheet's Close: quire's push button answering Escape, as an `NSAlert`'s Cancel does, so
+/// A sheet's Close: the UI kit's push button answering Escape, as an `NSAlert`'s Cancel does, so
 /// Escape and a click do the same and the sheet shows no key of its own.
 #[component]
 pub fn SheetClose(
@@ -46,9 +46,9 @@ pub fn available(enabled: bool) -> Availability {
 #[cfg(test)]
 mod tests {
     use super::on_primary;
-    use ds::base::press::{PointerButton, Press};
     use std::cell::Cell;
     use std::rc::Rc;
+    use ui_components::base::press::{PointerButton, Press};
 
     #[test]
     fn only_a_primary_press_acts() {

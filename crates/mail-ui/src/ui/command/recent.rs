@@ -9,7 +9,6 @@
 
 use super::items::RECENT;
 use chrono::{DateTime, Utc};
-use ds::prelude::*;
 use mail_client::Client;
 use mail_domain::{Draft, DraftId, ThreadId};
 use mail_ui_kit::avatar::avatar_color;
@@ -17,6 +16,7 @@ use mail_ui_kit::menu::{MenuItem, Tile};
 use mail_ui_kit::space::SpaceId;
 use mail_ui_kit::today::Today;
 use mail_ui_model::copy;
+use ui_components::prelude::*;
 
 /// How many conversations Recent lists. The rest are still a search away.
 const SHOWN: usize = 8;

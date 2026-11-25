@@ -109,6 +109,7 @@ pub fn url_is_public(url: &reqwest::Url) -> bool {
 /// `builder` with a resolver that keeps only the public addresses a name resolves to, and fails
 /// a name that has none, and with no proxy, which would resolve the name past that resolver.
 pub fn guarded(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
+    crate::roots::install_provider();
     builder.dns_resolver(Arc::new(PublicOnly)).no_proxy()
 }
 

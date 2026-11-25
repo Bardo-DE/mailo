@@ -2,14 +2,11 @@
 //!
 //! The window reads seven values as root contexts: the client, the look, the Spaces, the provider
 //! icons, where it opens, the directories it writes (when there are any), and where brand logos
-//! are cached (when there is a cache directory). `native.rs` hands them over to quire's Blitz
+//! are cached (when there is a cache directory). `native.rs` hands them over to the UI kit's Blitz
 //! window.
 
 use super::app::App;
 use dioxus::prelude::*;
-use ds::base::spawner::Spawner;
-use ds::style::kit::{StyleHomes, Styles, UserStyle};
-use ds_settings::use_environment;
 use mail_client::Client;
 use mail_client::profile::ProfileId;
 use mail_client::provider::icon::Loaded;
@@ -17,6 +14,9 @@ use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_kit::space::Spaces;
 use mail_ui_kit::view::Appearance;
 use std::sync::Arc;
+use ui_components::spawn::Spawner;
+use ui_components::style::kit::{StyleHomes, Styles, UserStyle};
+use ui_settings::use_environment;
 
 pub(super) mod gate;
 pub(super) mod native;
@@ -68,13 +68,13 @@ impl std::fmt::Debug for Resident {
 
 impl Resident {
     /// What the app does when its last window closes: on macOS it stays, for as long as it runs
-    /// (a linger too long to add to any instant never ends, `ds_blitz::LastWindowClosed`), and ⌘Q
+    /// (a linger too long to add to any instant never ends, `ui_blitz::LastWindowClosed`), and ⌘Q
     /// or the Dock's Quit ends it; elsewhere it ends.
-    pub fn last_window(&self) -> ds_blitz::LastWindowClosed {
+    pub fn last_window(&self) -> ui_blitz::LastWindowClosed {
         if self.stays {
-            ds_blitz::LastWindowClosed::StayFor(std::time::Duration::MAX)
+            ui_blitz::LastWindowClosed::StayFor(std::time::Duration::MAX)
         } else {
-            ds_blitz::LastWindowClosed::Exit
+            ui_blitz::LastWindowClosed::Exit
         }
     }
 
@@ -112,8 +112,8 @@ pub fn run(
     spaces: Spaces,
     dirs: Option<WindowDirs>,
     start: crate::ui::ask::Open,
-) -> Result<(), ds_blitz::LaunchError> {
-    mail_ui_kit::add_account::record_opener(super::add_account::quire);
+) -> Result<(), ui_blitz::LaunchError> {
+    mail_ui_kit::add_account::record_opener(super::add_account::open_window);
     mail_ui_kit::program::record(program.profile.clone(), program.resident.watching_here);
     let cache = mail_client::config::cache_dir();
     let icons = cache
@@ -139,11 +139,11 @@ pub use mail_ui_kit::program::DesktopSettings;
 
 /// The launched window's root: the window's settings, then [`Shell`].
 ///
-/// The settings are the desktop's, quire's (`quire/appearance.toml`, the same store the shell
-/// and detent use) and the desktop's preferences, both watched, as one signal `App`'s root
-/// reads (`ds_settings::use_environment`), so a theme, accent or motion change restyles this
+/// The settings are the desktop's, the UI kit's (`bardo/appearance.toml`, the same store the shell
+/// and Settings use) and the desktop's preferences, both watched, as one signal `App`'s root
+/// reads (`ui_settings::use_environment`), so a theme, accent or motion change restyles this
 /// window while it runs; the person's own `style.css`, watched the same way and drawn after
-/// quire's and mailo's sheets unless "Use my styles" is off (CONSUMING.md section 12); and mailo's own settings
+/// the UI kit's and mailo's sheets unless "Use my styles" is off (CONSUMING.md section 12); and mailo's own settings
 /// (`mail_ui_model::settings`), watched so a change made in the desktop's Settings app reaches the window. `main` migrated mailo's old appearance
 /// file into the desktop's before the window opened (`appearance::adopt`). Only the launched
 /// window watches; a test renders `App` (or [`Shell`]) without this and never touches the real
@@ -152,10 +152,10 @@ pub use mail_ui_kit::program::DesktopSettings;
 pub(super) fn ShellRoot() -> Element {
     let settings = DesktopSettings::current();
     let store = settings.store();
-    let spawner: Arc<dyn Spawner> = Arc::new(ds_blitz::TokioSpawner::current());
+    let spawner: Arc<dyn Spawner> = Arc::new(ui_host_hooks::TokioSpawner::current());
     let environment = use_environment(store.clone(), settings.prefs.clone(), Arc::clone(&spawner));
     use_context_provider(|| environment);
-    // The person's stylesheet, the desktop's `quire/style.css`, allowed to name files in its own
+    // The person's stylesheet, the desktop's `bardo/style.css`, allowed to name files in its own
     // folder. mailo reads no `style.css` of its own: `appearance::adopt` brought the one it had
     // into the desktop's folder, where it is now, and drawing the old copy too would apply it
     // twice.
@@ -181,7 +181,7 @@ pub(super) fn ShellRoot() -> Element {
         }
     });
     use_context_provider(|| ReadSignal::new(styles));
-    // mailo's own settings (`mailo/settings.toml`), watched the same way: detent writes the same
+    // mailo's own settings (`mailo/settings.toml`), watched the same way: Settings writes the same
     // file, and the window follows it.
     mail_ui_kit::prefs::use_window_settings();
     rsx! { gate::Gate {} }
@@ -226,13 +226,13 @@ mod tests {
         };
         assert_eq!(
             stays.last_window(),
-            ds_blitz::LastWindowClosed::StayFor(Duration::MAX)
+            ui_blitz::LastWindowClosed::StayFor(Duration::MAX)
         );
-        // The linger is too long to add to any instant, which is what makes ds-blitz run for ever.
+        // The linger is too long to add to any instant, which is what makes ui-blitz run for ever.
         assert!(Instant::now().checked_add(Duration::MAX).is_none());
         assert_eq!(
             Resident::ends_with_the_window().last_window(),
-            ds_blitz::LastWindowClosed::Exit
+            ui_blitz::LastWindowClosed::Exit
         );
     }
 }

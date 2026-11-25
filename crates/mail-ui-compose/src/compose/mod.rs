@@ -4,14 +4,14 @@
 //! Attach, ⋯ and Send ▾. Every other header row is drawn only while it says something that is not
 //! the default (`props.rs`), and the choices that set them are in the foot's menus (`foot.rs`). A
 //! reply is the same grid and foot under the thread it answers, with no bar and no subject. The body is one
-//! root, quire's `EditSurface`, whose every edit goes through `mail_editor`; the page never edits
+//! root, the UI kit's `EditSurface`, whose every edit goes through `mail_editor`; the page never edits
 //! text itself. `adapt` turns what the surface hands over into editor events, and [`wire`] applies
 //! them to the page.
 //!
 //! Esc parks the draft in Today; Send folds the page away and hands it to the outbox pill,
 //! whose Undo brings back exactly what was sent.
 
-// The adapter from quire's `EditSurface` to the editor core, and the surface: the body.
+// The adapter from the UI kit's `EditSurface` to the editor core, and the surface: the body.
 pub mod adapt;
 pub mod attach;
 pub mod body;
@@ -40,12 +40,12 @@ pub mod surface;
 pub mod templates;
 pub mod wire;
 
-use ds::components::controls::button_model::Bezel;
-use ds::components::overlays::inline_banner::InlineBanner;
-use ds::prelude::*;
-use ds::root::common::Common;
-use ds::root::pass_through::ExtraClass;
 use mail_ui_kit::actions::{self, Heard, Own};
+use ui_components::components::controls::button_model::Bezel;
+use ui_components::components::overlays::inline_banner::InlineBanner;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
+use ui_components::root::pass_through::ExtraClass;
 
 use dioxus::prelude::*;
 use mail_client::Client;
@@ -75,11 +75,11 @@ use mail_ui_kit::press::on_primary;
 use mail_ui_kit::view::Shell;
 use mail_ui_model::copy;
 
-/// The fold after Send: quire's timer for the fade, and what happens once it has
+/// The fold after Send: the UI kit's timer for the fade, and what happens once it has
 /// settled, which is that the page is taken away. Made by the page, so it belongs to it.
 #[derive(Clone, Copy)]
 struct Folding {
-    timer: ds::motion::timer::MotionTimer,
+    timer: ui_components::motion::timer::MotionTimer,
     then: EventHandler<()>,
 }
 
@@ -342,7 +342,7 @@ fn PageView(initial: Page, shell: Signal<Shell>) -> Element {
                         }
                         TextField {
                             label: copy::fields::SUBJECT.to_owned(),
-                            bezel: FieldBezel::Plain,
+                            bezeled: false,
                             placeholder: copy::fields::SUBJECT.to_owned(),
                             value: subject,
                             oninput: move |value: String| {
@@ -541,7 +541,7 @@ fn queued(page: Signal<Page>, mut desk: Desk, folding: Folding, sent: Sent) {
             };
             desk.outbox.set(Some(outgoing));
             desk::unpark(desk, draft);
-            // The page folds away on quire's clock, and goes once the fold has settled.
+            // The page folds away on the UI kit's clock, and goes once the fold has settled.
             folding.start();
         }
         // Sealing is answered by the send that started it; a stop has already said why.

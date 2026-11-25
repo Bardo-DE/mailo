@@ -2,7 +2,7 @@
 //! button and opens from there; its right click shows it in its folder, leads back to its
 //! message, and clears the list while the file stays.
 
-use ds::prelude::{Point, Px};
+use ui_components::prelude::{Point, Px};
 
 use super::window::{Window, deliver, hours_ago, ms};
 
@@ -44,13 +44,13 @@ fn row_menu(window: &mut Window) {
     let at = window.centre(&format!("{LIST} .ds-row"));
     window
         .harness
-        .press(at, ds::base::press::PointerButton::Secondary);
+        .press(at, ui_components::base::press::PointerButton::Secondary);
     window.until("the row's menu opens", |h| {
         h.count(".ds-menu .ds-menu-item") > 0
     });
 }
 
-fn listed(h: &ds_harness::Harness) -> bool {
+fn listed(h: &ui_harness::Harness) -> bool {
     h.text_of(LIST).is_some_and(|list| list.contains(NAME))
 }
 
@@ -361,7 +361,7 @@ fn tile_menu(window: &mut Window, tile: usize, n: usize) {
     ));
     window
         .harness
-        .press(at, ds::base::press::PointerButton::Secondary);
+        .press(at, ui_components::base::press::PointerButton::Secondary);
     window.until("the tile's menu opens", |h| {
         h.count(".ds-menu .ds-menu-item") > 0
     });

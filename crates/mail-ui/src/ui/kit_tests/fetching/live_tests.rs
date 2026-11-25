@@ -3,6 +3,7 @@
 
 use crate::ui::fixtures::settle_quiet;
 use crate::ui::fixtures::{dispatching, empty};
+use account_core::AccountId;
 use chrono::Utc;
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
@@ -16,7 +17,6 @@ use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_ui_kit::fetching::live::Listener;
 use mail_ui_kit::fetching::{Fetching, Passer};
-use porter_core::AccountId;
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};

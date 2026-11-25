@@ -3,8 +3,8 @@
 //! The menu offers the contact groups whose name fits what was typed above the people, and
 //! choosing a group puts each of its members on the message (`contacts::groups`).
 
-use ds::prelude::Icon;
 use mail_client::Client;
+use ui_components::prelude::Icon;
 
 use super::float::people_rows;
 use super::page::{Float, Misread, Page, person};

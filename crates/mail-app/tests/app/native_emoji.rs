@@ -1,12 +1,12 @@
-//! Emoji in the composer, on the real window (Blitz, through `ds_harness::Harness`): `:smi` offers
+//! Emoji in the composer, on the real window (Blitz, through `ui_harness::Harness`): `:smi` offers
 //! emoji by name and Enter puts the first in the body, where one Ctrl Z takes it out again; `/` ›
 //! Emoji… opens the picker at the caret (the foot has no emoji button), where a click picks; and
 //! what was picked is first in a new window's picker.
 //!
 //! The recent emoji are kept in the window's state directory, here a `TempDir`.
 
-use ds::prelude::{Point, ShortcutKey as Key};
-use ds_harness::{Clock, Harness};
+use ui_components::prelude::{Point, ShortcutKey as Key};
+use ui_harness::{Clock, Harness};
 
 use crate::settle;
 use settle::settle_until;

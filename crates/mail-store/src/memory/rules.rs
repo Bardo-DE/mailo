@@ -3,8 +3,8 @@
 
 use super::Inner;
 use crate::StoreError;
+use account_core::AccountId;
 use mail_domain::{Label, Rule, RuleId, Vacation};
-use porter_core::AccountId;
 
 impl Inner {
     pub(super) fn rules_of(&self, account: AccountId) -> Vec<Rule> {

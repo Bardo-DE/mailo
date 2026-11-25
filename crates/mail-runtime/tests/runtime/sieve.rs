@@ -6,14 +6,14 @@
 //! by the transcripts in `mail-proto/tests/proto/sieve.rs`, and the last test below checks the one
 //! thing only a socket can — that a server without it never hears a credential.
 
+use account_core::SecretText;
+use account_core::{AccountId, Credential};
 use chrono::{TimeZone, Utc};
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::{AfterMatch, Filter, Rule, RuleAction, RuleId, RuleState, TextMatch, Tls};
 use mail_proto::sieve::{Deleted, Endpoint, Places, SieveOutcome, Takeover, Unmappable};
 use mail_runtime::RuntimeError;
 use mail_runtime::sieve::{SieveAuth, Wanted, push};
-use porter_core::SecretText;
-use porter_core::{AccountId, Credential};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;

@@ -15,21 +15,20 @@
 //! write moves the pane's `edits`, which the pages read, so what they list follows.
 
 use dioxus::prelude::*;
-use ds::components::content::avatar::{
-    AvatarFace, AvatarShape, AvatarSize, AvatarTone, person_hue,
-};
-use ds::components::controls::button_model::ButtonRole;
-use ds::components::fields::field_row::FieldRow;
-use ds::components::fields::text_field_model::{FieldKind, FieldRows};
-use ds::components::lists::list::model::ListStyle;
-use ds::components::lists::row::size::RowSize;
-use ds::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
-use ds::prelude::*;
-use ds::root::common::Common;
 use mail_client::Client;
 use mail_client::contacts::people::Details;
 use mail_client::contacts::{CardId, GroupHome, GroupId, PersonCard};
 use mail_pim::Postal;
+use ui_components::components::content::avatar::{
+    AvatarFace, AvatarShape, AvatarSize, AvatarTone, person_hue,
+};
+use ui_components::components::fields::field_row::FieldRow;
+use ui_components::components::fields::text_field_model::{FieldKind, FieldRows};
+use ui_components::components::lists::list::model::ListStyle;
+use ui_components::components::lists::row::size::RowSize;
+use ui_components::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
 
 use mail_ui_kit::book;
 use mail_ui_kit::debounce::use_debounced_text;
@@ -441,7 +440,7 @@ fn CardPage(shell: Signal<Shell>, edits: Signal<u64>, id: Option<CardId>) -> Ele
                 if local {
                     Button {
                         label: copy::controls::DELETE_CONTACT,
-                        role: ButtonRole::Destructive,
+                        destructive: true,
                         common: Common { aria_label: Some(copy::confirm::delete_contact(&name)), ..Common::default() },
                         onclick: on_primary(move || deleting.set(Deleting::Asking)),
                     }
@@ -680,7 +679,7 @@ fn GroupPage(shell: Signal<Shell>, edits: Signal<u64>, id: GroupId) -> Element {
                 div { class: "acct-actions",
                     Button {
                         label: copy::controls::DELETE_GROUP,
-                        role: ButtonRole::Destructive,
+                        destructive: true,
                         common: Common { aria_label: Some(copy::confirm::delete_group(&group.name)), ..Common::default() },
                         onclick: on_primary(move || deleting.set(Deleting::Asking)),
                     }

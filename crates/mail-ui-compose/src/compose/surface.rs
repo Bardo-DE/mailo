@@ -1,4 +1,4 @@
-//! The message body: quire's `EditSurface` as `.c-body` itself, holding the paragraphs
+//! The message body: the UI kit's `EditSurface` as `.c-body` itself, holding the paragraphs
 //! `render.rs` draws, with the page's own caret and selection over them.
 //!
 //! The surface owns the focus and the IME and hands over input; it never edits text and never
@@ -11,7 +11,7 @@
 //!    page's own selection as the range, the `/` and `@` menus following.
 //!
 //! The caret and the selection are the page's (`Page::session.caret`, `Page::selection`), and
-//! are drawn in the frame that draws the text they follow: quire's `use_caret_rect` and
+//! are drawn in the frame that draws the text they follow: the UI kit's `use_caret_rect` and
 //! `use_selection_rects` have the window publish their boxes between layout and paint. The boxes
 //! are the surface's; the marks layers are placed from `.c-edit`'s corner (where the floats are
 //! placed too), which `.c-body`'s gutter puts left of the surface's, so each box is moved by the
@@ -21,27 +21,27 @@
 //! rect as given, `--caret-w` wide. The caret's rect in the window is also where the IME's
 //! candidate window goes and where the `/` and `@` menus float (`Marks::at`).
 //!
-//! Spelling is quire's: the surface checks, marks and offers suggestions itself (`spell.rs` says
+//! Spelling is the UI kit's: the surface checks, marks and offers suggestions itself (`spell.rs` says
 //! with which checker). The page hands it the setting, its caret, so the word being typed waits
 //! until the caret leaves it, and takes a picked suggestion back as one editor edit.
 
-use ds::prelude::*;
 use std::cell::Cell;
 use std::rc::Rc;
+use ui_components::prelude::*;
 
-use chordkit::StandardAction;
 use dioxus::prelude::*;
-use ds::edit::caret::use_caret_rect;
-use ds::edit::handle::{EditHandle, use_edit_handle};
-use ds::edit::input::{Composition, EditInput};
-use ds::edit::pointer::{EditFocus, EditPointer};
-use ds::edit::selection::use_selection_rects;
-use ds::host::found::Found;
-use ds::host::position::{TextPosition, TextRange};
-use ds::host::reveal::reveal;
-use ds::root::common::Common;
-use ds::root::pass_through::ExtraClass;
-use ds::spell::marks::SpellReplace;
+use keymap::StandardAction;
+use ui_components::edit::caret::use_caret_rect;
+use ui_components::edit::handle::{EditHandle, use_edit_handle};
+use ui_components::edit::input::{Composition, EditInput};
+use ui_components::edit::pointer::{EditFocus, EditPointer};
+use ui_components::edit::selection::use_selection_rects;
+use ui_components::host::found::Found;
+use ui_components::host::position::{TextPosition, TextRange};
+use ui_components::host::reveal::reveal;
+use ui_components::root::common::Common;
+use ui_components::root::pass_through::ExtraClass;
+use ui_components::spell::marks::SpellReplace;
 
 use super::adapt::{self, Asked, Reach, Step};
 use super::body::{key_taken, now_ms};
@@ -208,7 +208,7 @@ pub(super) fn Surface(
         }
     });
 
-    // Spelling: quire checks and marks; the word at the caret stays unmarked while it is typed.
+    // Spelling: the UI kit checks and marks; the word at the caret stays unmarked while it is typed.
     let spell = super::spell::spell_of(
         try_use_context::<Desk>()
             .map(|desk| (desk.spelling)())
@@ -328,7 +328,8 @@ impl Follow {
         asked.set(turn);
         let view = scroller_of(&page.peek());
         spawn(async move {
-            ds::base::time::clock::sleep(ds::base::time::FRAME_TICK * 2).await;
+            ui_components::base::time::clock::sleep(ui_components::base::time::FRAME_TICK * 2)
+                .await;
             let Some(item) = mark.peek().clone().filter(|_| asked() == turn) else {
                 return;
             };
@@ -347,7 +348,7 @@ async fn settle(
     mut place: Signal<Option<Place>>,
 ) {
     for _ in 0..TRIES {
-        ds::base::time::clock::sleep(ds::base::time::FRAME_TICK).await;
+        ui_components::base::time::clock::sleep(ui_components::base::time::FRAME_TICK).await;
         let Some(read) = corner
             .try_peek()
             .ok()
@@ -525,7 +526,7 @@ fn edit(mut page: Signal<Page>, event: InputEvent) {
     }
 }
 
-/// A suggestion picked from the spelling menu: the misspelt word, as quire's byte range, replaced
+/// A suggestion picked from the spelling menu: the misspelt word, as the UI kit's byte range, replaced
 /// by one `insertReplacementText` over the same graphemes, so it is one step for Ctrl Z.
 fn replaced(page: Signal<Page>, replace: SpellReplace) {
     let range = {

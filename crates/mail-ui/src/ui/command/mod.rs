@@ -4,7 +4,7 @@
 //! panel keeps the places, people and commands the text names.
 //!
 //! The rows are built in [`items`], regrouped into the panel's sections in [`sections`] and
-//! drawn as quire's result rows by [`suggest`]; the toolbar's affordance is [`bar`], the panel
+//! drawn as the UI kit's result rows by [`suggest`]; the toolbar's affordance is [`bar`], the panel
 //! [`spotlight`], its keys [`keys`]; the commands are [`commands`], one type each; this file is
 //! what a pick does.
 

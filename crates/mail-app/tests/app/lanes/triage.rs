@@ -28,7 +28,7 @@ fn item(n: usize) -> String {
 }
 
 /// Whether the reader shows `subject`.
-fn reading(harness: &ds_harness::Harness, subject: &str) -> bool {
+fn reading(harness: &ui_harness::Harness, subject: &str) -> bool {
     harness
         .text_of(".reader-head")
         .is_some_and(|head| head.contains(subject))
@@ -55,9 +55,9 @@ fn click_row(window: &mut Window, n: usize, held: &[Key]) {
         .rect(&line)
         .unwrap_or_else(|| panic!("{line} is not drawn"));
     window.harness.click_with(
-        ds::prelude::Point {
-            x: ds::prelude::Px(rect.origin.x.0 + 24.0),
-            y: ds::prelude::Px(rect.origin.y.0 + rect.size.height.0 / 2.0),
+        ui_components::prelude::Point {
+            x: ui_components::prelude::Px(rect.origin.x.0 + 24.0),
+            y: ui_components::prelude::Px(rect.origin.y.0 + rect.size.height.0 / 2.0),
         },
         held,
     );
@@ -157,7 +157,7 @@ fn the_keyboard_and_the_menus_walk_star_mute_archive_trash_and_undo() {
     // The row leaves on the press; the toast says it once the archive is written.
     window.until("e archives it", |h| row_of(h, second).is_none());
     window.until("archiving says so", |h| h.count(".ds-toast") == 1);
-    let hold = ds::style::tokens::delay::DelayToken::ToastHold.delay();
+    let hold = ui_components::style::tokens::delay::DelayToken::ToastHold.delay();
     window.harness.advance(hold / 2);
     assert_eq!(
         window.harness.count(".ds-toast"),
@@ -469,7 +469,7 @@ fn in_trash_a_row_is_deleted_forever_and_the_trash_emptied_only_once_asked() {
 /// the pointer: the conversation neither leaves nor opens.
 #[test]
 fn a_click_on_a_row_opens_it_and_a_right_click_only_opens_its_menu_at_the_pointer() {
-    use ds::prelude::{Point, Px};
+    use ui_components::prelude::{Point, Px};
     let mut window = Window::open(|_| {});
     let first = window.text(&format!("{} .ds-thread-sub", item(1)));
     assert!(!first.is_empty(), "the first row reads no subject");
@@ -486,7 +486,7 @@ fn a_click_on_a_row_opens_it_and_a_right_click_only_opens_its_menu_at_the_pointe
     let at = window.centre(&line);
     window
         .harness
-        .press(at, ds::base::press::PointerButton::Secondary);
+        .press(at, ui_components::base::press::PointerButton::Secondary);
     window.until("the right click opens the row's menu", |h| {
         h.count(".ds-menu .ds-menu-item") > 0
     });
@@ -585,6 +585,6 @@ fn undo_once_kept(window: &mut Window) {
 }
 
 /// The list's item reading `subject`, from the harness alone.
-fn row_for_in(harness: &ds_harness::Harness, subject: &str) -> String {
+fn row_for_in(harness: &ui_harness::Harness, subject: &str) -> String {
     item(row_of(harness, subject).unwrap_or_else(|| panic!("no row reads {subject:?}")))
 }

@@ -2,14 +2,14 @@
 
 use super::listed::{Listed, Opens};
 use chrono::{DateTime, TimeZone, Utc};
-use ds::components::app::thread_height::ThreadLines;
-use ds::components::menus::item::item::MenuItem;
-use ds::prelude::*;
 use mail_domain::*;
 use mail_ui_kit::list_search::RowHit;
 use mail_ui_kit::row_menu::{self as menu, Pick};
 use mail_ui_model::copy;
 use mail_ui_model::selection::Click;
+use ui_components::components::app::thread_height::ThreadLines;
+use ui_components::components::menus::item::item::MenuItem;
+use ui_components::prelude::*;
 
 fn now() -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 10, 19, 12, 0, 0).unwrap()
@@ -131,24 +131,22 @@ fn each_row_draws_the_lines_it_has() {
 #[test]
 fn a_row_is_drawn_from_its_state_and_its_search() {
     let unread = Listed::Thread(summary("Three blockers left", ReadState::Unread));
-    assert_eq!(
+    assert!(
         unread
             .row(None, true, now(), &Utc, mail_logic::when::Clock::H24)
-            .emphasis,
-        Emphasis::Strong
+            .emphasis
     );
     let read = Listed::Thread(summary("Three blockers left", ReadState::Read));
-    assert_eq!(
-        read.row(None, true, now(), &Utc, mail_logic::when::Clock::H24)
-            .emphasis,
-        Emphasis::Plain
+    assert!(
+        !read
+            .row(None, true, now(), &Utc, mail_logic::when::Clock::H24)
+            .emphasis
     );
     let drafted = Listed::Draft(draft("Notes", &[], SendState::Editing));
-    assert_eq!(
-        drafted
+    assert!(
+        !drafted
             .row(None, true, now(), &Utc, mail_logic::when::Clock::H24)
-            .emphasis,
-        Emphasis::Plain
+            .emphasis
     );
 
     let hit = RowHit {

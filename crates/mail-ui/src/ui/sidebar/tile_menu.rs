@@ -4,16 +4,16 @@
 //! ([`items`]); [`TileMenu`] draws them at the press and does the pick.
 
 use crate::ui::reauth::Reauth;
+use account_core::AccountId;
 use dioxus::prelude::*;
-use ds::components::menus::item::item::MenuItem;
-use ds::host::measure::Anchor;
-use ds::prelude::*;
-use ds::root::common::Common;
 use mail_ui_kit::fetching::Fetching;
 use mail_ui_kit::space::{Handle, Member, with_member};
 use mail_ui_kit::view::Shell;
 use mail_ui_model::copy;
-use porter_core::AccountId;
+use ui_components::components::menus::item::item::MenuItem;
+use ui_components::host::measure::Anchor;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
 
 /// What a row of the menu asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,7 +76,7 @@ pub(super) fn TileMenu(
             placement: MenuPlacement::Context,
             anchor: Anchor::Point(at),
             items: items(standing),
-            unavailable: ContextUnavailable::Dim,
+            dim_unavailable: true,
             common: Common { aria_label: Some(copy::aria::ACCOUNT_MENU.to_owned()), ..Common::default() },
             onpick: move |pick: Pick| {
                 onclose.call(());
@@ -116,8 +116,8 @@ fn picked(pick: Pick, mut shell: Signal<Shell>, handle: Handle, account: Option<
 #[cfg(test)]
 mod tests {
     use super::{Pick, Standing, items};
-    use ds::components::menus::item::item::MenuItem;
-    use ds::prelude::Availability;
+    use ui_components::components::menus::item::item::MenuItem;
+    use ui_components::prelude::Availability;
 
     /// Each row's pick and whether it can be picked, a separator as `None`.
     fn rows(standing: Option<Standing>) -> Vec<Option<(Pick, bool)>> {

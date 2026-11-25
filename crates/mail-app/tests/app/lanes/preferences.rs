@@ -5,12 +5,12 @@
 //! dragging a row's grip; an account's page names it, pauses it and shows its servers without
 //! editing them; and every page keeps the button size rule.
 
-use ds::prelude::{Point, Px};
-use ds_harness::{Harness, Input};
 use mail_ui_kit::keymap;
 use mail_ui_kit::space;
 use mail_ui_kit::view::Shortcut;
 use mail_ui_model::copy;
+use ui_components::prelude::{Point, Px};
+use ui_harness::{Harness, Input};
 
 use super::drive::{Drive, Key};
 use super::hands::{centre, click, scroll_to, type_text, until};
@@ -165,7 +165,7 @@ fn settings_rebinds_a_key_for_the_open_window_pushes_an_account_and_orders_the_s
         ["Home", "Work", "Travel"]
             .into_iter()
             .map(|name| {
-                let look = ds::prelude::SpaceLook::default();
+                let look = ui_components::prelude::SpaceLook::default();
                 (name.to_owned(), look, space::Mail::default())
             })
             .collect(),
@@ -308,7 +308,7 @@ fn typed_by_hand() -> mail_domain::AccountPlan {
 
 /// Lane 14, the account's page: a description typed there names the account in the main
 /// window, the Sync switch pauses it, and its servers are shown as they are, with nothing to
-/// type into: editing them is porter's server editor's.
+/// type into: editing them is the accounts service's server editor's.
 #[test]
 fn an_account_s_page_names_pauses_and_shows_its_servers() {
     let plan = typed_by_hand();

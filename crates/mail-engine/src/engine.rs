@@ -5,6 +5,7 @@
 //! misrepresent ownership, and `Box<dyn Store>` per account would be worse. Time is an argument
 //! rather than a `Clock` trait (`CONTRIBUTING.md`, "Time").
 
+use account_core::{AccountId, Credential, SecretKey, SecretPurpose};
 use chrono::{DateTime, Utc};
 use mail_domain::{
     AccountCaps, AccountPlan, BlobId, Condstore, FetchSince, MailboxRef, MailboxRole, MessageId,
@@ -24,7 +25,6 @@ use mail_runtime::{Cancel, RuntimeError, SyncReport, drive, drive_within};
 use mail_secrets::AccountSecrets;
 use mail_secrets::tokens::{AfterRefusal, Token, TokenSource};
 use mail_store::{Dispatch, OutboxEntry, Settle, SqliteStore, Store};
-use porter_core::{AccountId, Credential, SecretKey, SecretPurpose};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -981,7 +981,7 @@ impl<B: Backend> AccountEngine<B> {
         rcpt_to: &[String],
     ) -> Result<ProtoOutcome, RuntimeError> {
         let credential = self.presented(Token::Sending).await?;
-        let porter_core::Credential::OAuth { access, .. } = credential else {
+        let account_core::Credential::OAuth { access, .. } = credential else {
             return Err(RuntimeError::Secrets(Failure::said(
                 "sending through Graph needs a Microsoft sign-in, not a password",
             )));
@@ -2628,11 +2628,11 @@ impl<B: Backend> AccountEngine<B> {
     /// The account's stored credential, refreshed if it is close to expiring.
     pub async fn credential(
         &self,
-        purpose: porter_core::SecretPurpose,
-    ) -> Result<porter_core::Credential, RuntimeError> {
+        purpose: account_core::SecretPurpose,
+    ) -> Result<account_core::Credential, RuntimeError> {
         Ok(self
             .secrets
-            .get(&porter_core::SecretKey {
+            .get(&account_core::SecretKey {
                 account: self.account.clone(),
                 purpose,
             })

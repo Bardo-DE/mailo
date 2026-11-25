@@ -10,13 +10,13 @@
 
 use crate::common;
 
+use account_core::Credential;
+use account_core::SecretText;
 use common::{Driven, replay};
 use mail_domain::testing::account;
 use mail_domain::*;
 use mail_proto::backend::{Authenticate, Pop3Backend, ServerCopies};
 use mail_proto::{Backend, IoNeed, IoReady, Machine, Pop3Command, Progress, ProtoOutcome};
-use porter_core::Credential;
-use porter_core::SecretText;
 
 fn caps() -> AccountCaps {
     AccountCaps {

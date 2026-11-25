@@ -10,6 +10,11 @@
 //! plays Graph's side of that, mostly with small [`Limits`] so crossing them takes kilobytes.
 
 use crate::fixture::{IDENTITY, acct_account, now};
+use account_core::SecretText;
+use account_core::{Credential, SecretKey, SecretPurpose};
+use account_provider::Issuer;
+use account_secrets::MemorySecrets;
+use base_time::UnixSeconds;
 use base64::Engine as _;
 use mail_domain::*;
 use mail_engine::AccountEngine;
@@ -19,11 +24,6 @@ use mail_proto::{Pop3Command, Pop3Session};
 use mail_runtime::graph::{Limits, send_mime_within};
 use mail_secrets::AccountSecrets;
 use mail_store::{SqliteStore, Store};
-use porter_core::SecretText;
-use porter_core::{Credential, SecretKey, SecretPurpose};
-use porter_ids::UnixSeconds;
-use porter_provider::Issuer;
-use porter_secrets::MemorySecrets;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -550,7 +550,10 @@ fn json(request: &Request) -> serde_json::Value {
 
 async fn send_small(port: u16, mime: &[u8]) -> Result<(), mail_runtime::RuntimeError> {
     send_mime_within(
-        &reqwest::Client::new(),
+        &{
+            mail_net::roots::install_provider();
+            reqwest::Client::new()
+        },
         &format!("http://127.0.0.1:{port}/v1.0/me/sendMail"),
         "graph-token",
         mime,
@@ -827,7 +830,10 @@ async fn a_message_larger_than_graph_sends_is_refused_before_anything_is_asked()
     let port = serve_script(seen.clone(), drafting(take_the_range, None)).await;
 
     let result = send_mime_within(
-        &reqwest::Client::new(),
+        &{
+            mail_net::roots::install_provider();
+            reqwest::Client::new()
+        },
         &format!("http://127.0.0.1:{port}/v1.0/me/sendMail"),
         "graph-token",
         &message_with(&[("big.bin", 10_000)]),

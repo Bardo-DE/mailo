@@ -5,6 +5,7 @@ use mail_ui_kit::lines::List;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use account_core::AccountId;
 use chrono::{DateTime, Datelike, Duration, NaiveTime, TimeZone, Utc};
 use mail_domain::{
     Address, DeliveryReport, Draft, DraftId, IdentityId, Priority, ReceiptRequest, SignatureId,
@@ -12,7 +13,6 @@ use mail_domain::{
 use mail_logic::picture::PictureSize;
 use mail_logic::when::Clock;
 use mail_ui_model::settings::MessageFormat;
-use porter_core::AccountId;
 
 use mail_client::compose::doc_of;
 use mail_editor::{Person, Pos, Range, Session};

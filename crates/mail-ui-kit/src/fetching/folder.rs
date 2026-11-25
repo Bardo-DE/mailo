@@ -21,7 +21,7 @@ impl Fetching {
     #[cfg(any(test, feature = "testing"))]
     pub fn folder(
         &self,
-        account: porter_core::AccountId,
+        account: account_core::AccountId,
         path: &str,
     ) -> mail_client::fetch::FolderFetch {
         self.folders

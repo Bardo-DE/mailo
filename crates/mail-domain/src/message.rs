@@ -6,8 +6,8 @@ use crate::id::{LabelId, MessageId, ThreadId};
 use crate::state::{
     Attachments, FollowUp, MailboxRole, MailboxSet, Mute, Pin, ReadState, Snooze, Star,
 };
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
-use porter_core::AccountId;
 use serde::{Deserialize, Serialize};
 
 /// How we recognise the *same* message arriving again under a different [`crate::RemoteRef`].

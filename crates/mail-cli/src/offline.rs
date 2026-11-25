@@ -1,9 +1,9 @@
 //! `mailo offline [<address> [on|off]]`: set one account, or say where each stands.
 
 use super::Store;
+use account_core::AccountId;
 use mail_core::error::CoreError;
 use mail_core::offline::{Keep, Standing, said, standing};
-use porter_core::AccountId;
 use std::path::Path;
 
 /// Run `mailo offline …`. `dir` is `None` when there is no home directory to keep the setting

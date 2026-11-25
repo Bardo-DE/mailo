@@ -172,7 +172,7 @@ pub(in crate::ui) fn drawn_states() -> String {
         .collect()
 }
 
-/// Every kind of node, marked for quire's `EditSurface`: `data-edit-node` on each, every object
+/// Every kind of node, marked for the UI kit's `EditSurface`: `data-edit-node` on each, every object
 /// an atom, the surface itself `.c-body`, and no `contenteditable` and no wire at all.
 #[tokio::test]
 async fn the_composed_message_draws_every_kind_of_node_on_the_surface() {
@@ -183,7 +183,7 @@ async fn the_composed_message_draws_every_kind_of_node_on_the_surface() {
         r#"<ul class="todo"><li data-edit-node="4" class="done">"#,
         r#"<blockquote data-edit-node="6">"#,
         r#"class="obj o-img" data-edit-node="8" data-edit-kind="atom""#,
-        // The surface is `.c-body` itself: quire's class, then mailo's, and no wrapper inside.
+        // The surface is `.c-body` itself: the UI kit's class, then mailo's, and no wrapper inside.
         r#"class="ds-edit c-body""#,
         r#"class="c-float" data-anchor="below""#,
         r#"class="ds-inline-banner""#,

@@ -5,8 +5,8 @@
 //! its `Known`.
 
 use crate::error::Logged;
+use account_core::AccountId;
 use mail_domain::LabelId;
-use porter_core::AccountId;
 
 /// Every label name in the store, with the label that bears it.
 ///
@@ -18,7 +18,7 @@ use porter_core::AccountId;
 /// A name can appear more than once: `UNIQUE (account, name)` is per account, so the same word
 /// on two accounts is two labels, and someone typing it means both.
 pub fn known_labels(store: &mail_store::SqliteStore) -> Vec<(String, LabelId)> {
-    let accounts: Vec<porter_core::AccountId> = store
+    let accounts: Vec<account_core::AccountId> = store
         .list_accounts()
         .or_log_default("the accounts could not be read for their labels")
         .into_iter()

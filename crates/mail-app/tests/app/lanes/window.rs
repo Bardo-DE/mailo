@@ -11,9 +11,6 @@
 //!
 //! Nothing here reads or touches the real store, config, keyring, downloads or network.
 
-use ds::prelude::*;
-use ds_blitz::{FocusFallback, PrintOutcome, RootContexts};
-use ds_harness::{Clock, Harness, HarnessConfig, Viewport};
 use mail_core::SqliteStore;
 use mail_core::notify::{Notification, Notifier};
 use mail_ui_kit::appearance::WindowDirs;
@@ -23,6 +20,10 @@ use mail_ui_kit::files::SaveDir;
 use mail_ui_kit::original::{Browse, Fetch, Original};
 use mail_ui_kit::pick::{Ask as DialogAsk, Dialogs};
 use std::path::PathBuf;
+use ui_blitz::{PrintOutcome, RootContexts};
+use ui_components::prelude::*;
+use ui_harness::{Clock, Harness, HarnessConfig, Viewport};
+use ui_host_hooks::FocusFallback;
 
 pub use super::look::{panel_row, panel_settled, parsed, queued, row_of};
 pub use super::seed::{INBOX, account, deliver, hours_ago};
@@ -267,13 +268,14 @@ impl Window {
         let launched = Launched::default();
         let notices = Arc::new(Notices::default());
         let jumped = Arc::new(AtomicI64::new(0));
-        // Read first on the harness's thread, where quire's clock is the virtual one.
+        // Read first on the harness's thread, where the UI kit's clock is the virtual one.
         let origin: Arc<OnceLock<Instant>> = Arc::new(OnceLock::new());
         let clock = WallClock::new({
             let jumped = Arc::clone(&jumped);
             move || {
-                let since =
-                    ds::base::time::clock::since(*origin.get_or_init(ds::base::time::clock::now));
+                let since = ui_components::base::time::clock::since(
+                    *origin.get_or_init(ui_components::base::time::clock::now),
+                );
                 base + chrono::TimeDelta::from_std(since).unwrap_or_default()
                     + chrono::TimeDelta::seconds(jumped.load(Ordering::Relaxed))
             }

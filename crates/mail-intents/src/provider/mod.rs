@@ -1,6 +1,6 @@
 //! Mailo as an intent provider: what the router asks of it, answered over the store.
 //!
-//! [`Provider`] is the typed side of `org.quire.IntentProvider1` and knows nothing of the bus:
+//! [`Provider`] is the typed side of `org.bardo.IntentProvider1` and knows nothing of the bus:
 //! `serve` decodes the router's JSON, calls it and encodes what it returns, so everything here
 //! runs in a test against a store and nothing else.
 
@@ -93,7 +93,7 @@ impl Opener {
 
 /// Whether the running window took the ask. The handoff is zbus's blocking API, and
 /// the provider is called on zbus's executor, which is a tokio runtime once zbus's `tokio`
-/// feature is on (porter-secrets' oo7 turns it on): blocking there panics "Cannot start a runtime
+/// feature is on (account-secrets' oo7 turns it on): blocking there panics "Cannot start a runtime
 /// from within a runtime". So the call is made off the runtime.
 fn handed_to_window(ask: &dyn Ask, token: Option<&str>) -> bool {
     let profile = mail_edge::profile();

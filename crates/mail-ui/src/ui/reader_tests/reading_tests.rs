@@ -31,9 +31,9 @@ fn the_avatar_is_the_first_character_not_the_first_byte() {
 }
 
 fn text_of(markup: &str, class: &str) -> String {
-    // The avatar is quire's `span.ds-avatar`, the sender's name its first headline `Label`.
+    // The avatar is the UI kit's `span.ds-avatar`, the sender's name its first headline `Label`.
     let needles: Vec<String> = match class {
-        // Quire's avatar, or the letter the brand logo falls back to.
+        // The UI kit's avatar, or the letter the brand logo falls back to.
         "reader-av" => vec![
             r#"class="ds-avatar""#.to_owned(),
             r#"class="reader-av""#.to_owned(),
@@ -58,7 +58,7 @@ fn no_div_between_article_and_iframe(markup: &str) {
     let Some(start) = markup.find("<article") else {
         panic!("no article:\n{markup}");
     };
-    // The head holds the Reader / Original switch, which is quire's `div`: the frame's parent is
+    // The head holds the Reader / Original switch, which is the UI kit's `div`: the frame's parent is
     // what must not change, so what is measured is what follows the head.
     let start = start + markup[start..].find("</header>").unwrap_or(0);
     let Some(rel) = markup[start..].find("<iframe") else {
@@ -130,7 +130,7 @@ async fn the_reader_offers_to_load_images_when_it_blocked_some() {
 #[component]
 fn Open(thread: ThreadId) -> Element {
     let shell = use_signal(Shell::default);
-    rsx! { ds::prelude::Ds { appearance: ds::prelude::Appearance::default(), material: ds::prelude::Material::Window, Reader { thread, shell } } }
+    rsx! { ui_components::prelude::Ds { appearance: ui_components::prelude::Appearance::default(), material: ui_components::prelude::Material::Window, Reader { thread, shell } } }
 }
 
 fn consent_buttons(markup: &str) -> usize {
@@ -195,7 +195,7 @@ fn attachment_tiles(markup: &str) -> Vec<&str> {
 }
 
 fn tile_has(tile: &str, name: &str, size: &str, action: &str) -> Result<(), String> {
-    // quire's Button sets its label in a span.
+    // the UI kit's Button sets its label in a span.
     let button = format!(">{action}</span></button>");
     let mut missing = Vec::new();
     for needle in [name, size, button.as_str()] {
@@ -547,7 +547,7 @@ fn OpenRouted(thread: ThreadId, problem: Option<mail_ui_model::settings::RoutePr
     let routed = use_memo(move || problem);
     use_context_provider(|| routed);
     let shell = use_signal(Shell::default);
-    rsx! { ds::prelude::Ds { appearance: ds::prelude::Appearance::default(), material: ds::prelude::Material::Window, Reader { thread, shell } } }
+    rsx! { ui_components::prelude::Ds { appearance: ui_components::prelude::Appearance::default(), material: ui_components::prelude::Material::Window, Reader { thread, shell } } }
 }
 
 /// A relay or proxy that cannot be used is said where Load Images would be, and offers neither it
@@ -647,7 +647,7 @@ fn OpenConfigured(thread: ThreadId) -> Element {
     let dirs = try_consume_context::<mail_ui_kit::appearance::WindowDirs>();
     let _ = mail_ui_kit::prefs::use_prefs(dirs.as_ref());
     let shell = use_signal(Shell::default);
-    rsx! { ds::prelude::Ds { appearance: ds::prelude::Appearance::default(), material: ds::prelude::Material::Window, Reader { thread, shell } } }
+    rsx! { ui_components::prelude::Ds { appearance: ui_components::prelude::Appearance::default(), material: ui_components::prelude::Material::Window, Reader { thread, shell } } }
 }
 
 /// One message from `from` in a thread of its own, opened under `dirs`' settings.

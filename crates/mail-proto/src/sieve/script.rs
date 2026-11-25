@@ -9,11 +9,11 @@
 //! Where both run a rule, the second run finds the work done: a message filed on delivery never
 //! arrives in the inbox, and one already marked read is not marked again.
 
+use account_core::AccountId;
 use mail_domain::{
     AccountCaps, AfterMatch, ArchiveMeans, Filter, MailboxRole, Rule, RuleAction, TextMatch,
     Vacation,
 };
-use porter_core::AccountId;
 use std::collections::BTreeSet;
 use std::fmt;
 

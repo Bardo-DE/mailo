@@ -42,7 +42,7 @@ fn window() -> Window {
         &mut dom,
         "k",
         crate::ui::fixtures::PRIMARY,
-        ElementId(crate::ui::fixtures::INSIDE_THE_SHELL as usize),
+        ElementId::from_raw(crate::ui::fixtures::INSIDE_THE_SHELL as usize),
     );
     let seen = crate::ui::fixtures::drain_seen(&mut dom);
     let search = *seen

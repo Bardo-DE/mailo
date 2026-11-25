@@ -16,6 +16,7 @@
 //! question for someone who has never used their calendar from here.
 #![allow(unsafe_code)]
 
+use account_calendar::{CalendarError, CalendarRef, CalendarStore, Date, Event, Stored, When};
 use block2::RcBlock;
 use chrono::{Local, NaiveDate, NaiveTime, TimeZone};
 use objc2::rc::Retained;
@@ -25,7 +26,6 @@ use objc2_event_kit::{
     EKAuthorizationStatus, EKCalendar, EKEntityType, EKEvent, EKEventStore, EKSpan,
 };
 use objc2_foundation::{NSArray, NSDate, NSError, NSString, NSURL};
-use porter_calendar::{CalendarError, CalendarRef, CalendarStore, Date, Event, Stored, When};
 use std::sync::mpsc;
 
 /// How far back and forward [`find`](CalendarStore::find) looks. EventKit answers over a span of
@@ -78,7 +78,7 @@ pub(crate) fn day_edge(date: Date, last_second: bool) -> Option<i64> {
 
 /// The kinds of failure EventKit's answers come to.
 fn failed(what: &str, error: &NSError) -> CalendarError {
-    CalendarError::Bus(format!("{what}: {}", error.localizedDescription()))
+    CalendarError::service_failed(format!("{what}: {}", error.localizedDescription()))
 }
 
 /// Run `work` on a thread of its own, with a fresh event store, and await what it returns.
@@ -94,7 +94,7 @@ async fn on_a_thread<T: Send + 'static>(
     });
     heard
         .await
-        .unwrap_or_else(|_| Err(CalendarError::Bus("the calendar thread ended".to_owned())))
+        .unwrap_or_else(|_| Err(CalendarError::service_failed("the calendar thread ended")))
 }
 
 /// What the person has decided about this app reaching their events.

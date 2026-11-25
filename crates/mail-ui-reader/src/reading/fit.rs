@@ -22,11 +22,11 @@ use dioxus::prelude::*;
 use dioxus_native_dom::NodeHandle;
 
 use super::subdoc;
-use ds::base::time::clock::sleep;
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 use std::time::Duration;
+use ui_components::base::time::clock::sleep;
 
 /// How often a frame is read again, and for how long after it mounts: long enough for the
 /// pictures a person allowed to arrive.
@@ -46,7 +46,7 @@ fn content_height(frame: &MountedData) -> Option<f32> {
     let layout = root.final_layout();
     let height = layout
         .scrollable_overflow_rect
-        .bottom
+        .bottom()
         .max(layout.size.height);
     (height > 0.0).then_some(height.ceil())
 }

@@ -3,9 +3,9 @@
 //! `javascript:` link does nothing. A right click on a link offers it to copy or open, and a
 //! right click off a link offers no link.
 
-use ds::base::press::PointerButton;
-use ds::prelude::Point;
 use mail_ui_model::copy;
+use ui_components::base::press::PointerButton;
+use ui_components::prelude::Point;
 
 use super::drive::{Drive, Key};
 use super::hands::menu_item;
@@ -134,8 +134,8 @@ fn a_hovered_link_names_its_destination_and_a_click_opens_only_what_is_safe() {
         .and_then(|frame| frame.centre("p"))
         .expect("the paragraph is drawn");
     let off = Point {
-        x: ds::prelude::Px(words.x.0),
-        y: ds::prelude::Px(words.y.0 + 40.0),
+        x: ui_components::prelude::Px(words.x.0),
+        y: ui_components::prelude::Px(words.y.0 + 40.0),
     };
     window.harness.press(off, PointerButton::Secondary);
     window.harness.advance(ms(300));

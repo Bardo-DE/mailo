@@ -22,11 +22,11 @@
 use blitz_dom::{Attribute, BaseDocument, LocalName, Namespace, NodeId, QualName, ScrollBehavior};
 use dioxus::prelude::*;
 use dioxus_native_dom::NodeHandle;
-use ds::base::time::{FRAME_SLACK, clock::sleep};
 use mail_client::search::{Found, MOST_FOUND, find_terms};
 use mail_domain::MessageId;
 use mail_reader::{FOUND_CURRENT, FOUND_MARK};
 use mail_ui_kit::view::{Finding, Shell};
+use ui_components::base::time::{FRAME_SLACK, clock::sleep};
 
 use super::subdoc::{free, in_frame};
 use std::cell::RefCell;
@@ -403,7 +403,7 @@ fn line_of(doc: &BaseDocument, mark: NodeId) -> Option<(f32, f32)> {
     for line in layout.lines() {
         let ours = line.runs().any(|run| {
             run.clusters().any(|cluster| {
-                let id = cluster.first_style().brush.id;
+                let id = cluster.style().brush.id;
                 id == mark || Some(id) == words
             })
         });

@@ -1,25 +1,25 @@
-# How the desktop's companion should use mailo's actions (dist/intents/org.quire.Mail.toml).
-# Installed as `$XDG_DATA_DIRS/quire/skills/mail/` beside SKILL.md. A skill teaches; it grants
+# How the desktop's companion should use mailo's actions (dist/intents/org.bardo.Mail.toml).
+# Installed as `$XDG_DATA_DIRS/bardo/skills/mail/` beside SKILL.md. A skill teaches; it grants
 # nothing, so every action named here still goes through the router's policy and confirmations.
 # `mail.thread.open` is not here: it is hidden from agents, and a skill that used it would not be
 # offered.
 vocab = 1
 id = "mail"
-owner = "org.quire.Mail"
+owner = "org.bardo.Mail"
 version = "0.1.0"
 uses = [
-  "org.quire.Mail:mail.thread.search",
-  "org.quire.Mail:mail.thread.read",
-  "org.quire.Mail:mail.contact.search",
-  "org.quire.Mail:mail.thread.archive",
-  "org.quire.Mail:mail.thread.star",
-  "org.quire.Mail:mail.thread.unstar",
-  "org.quire.Mail:mail.thread.label",
-  "org.quire.Mail:mail.thread.unlabel",
-  "org.quire.Mail:mail.thread.snooze",
-  "org.quire.Mail:mail.draft.create",
-  "org.quire.Mail:mail.message.send",
-  "org.quire.Mail:mail.message.forward",
+  "org.bardo.Mail:mail.thread.search",
+  "org.bardo.Mail:mail.thread.read",
+  "org.bardo.Mail:mail.contact.search",
+  "org.bardo.Mail:mail.thread.archive",
+  "org.bardo.Mail:mail.thread.star",
+  "org.bardo.Mail:mail.thread.unstar",
+  "org.bardo.Mail:mail.thread.label",
+  "org.bardo.Mail:mail.thread.unlabel",
+  "org.bardo.Mail:mail.thread.snooze",
+  "org.bardo.Mail:mail.draft.create",
+  "org.bardo.Mail:mail.message.send",
+  "org.bardo.Mail:mail.message.forward",
 ]
 
 [when]

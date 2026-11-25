@@ -9,5 +9,5 @@ Documentation=https://github.com/Bardo-DE/mailo
 
 [Service]
 Type=dbus
-BusName=org.quire.Mail
+BusName=org.bardo.Mail
 ExecStart=/usr/bin/mailo intents

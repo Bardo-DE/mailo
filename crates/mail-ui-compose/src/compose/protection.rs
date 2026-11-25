@@ -10,8 +10,8 @@
 
 use super::props::ChoiceRow;
 use dioxus::prelude::*;
-use ds::prelude::*;
 use mail_domain::{Draft, Mode};
+use ui_components::prelude::*;
 
 use super::page::{Float, Page};
 use super::seal::SealBar;

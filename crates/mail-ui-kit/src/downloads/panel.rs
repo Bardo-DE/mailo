@@ -12,17 +12,16 @@ use super::{Shelf, forget, opener, reread};
 use crate::motion::{motion, tell_through};
 use crate::view::Shell;
 use dioxus::prelude::*;
-use ds::base::geometry::placement::{Align, Side};
-use ds::components::content::label::LabelRole;
-use ds::components::controls::button_model::{Bezel, ImagePosition};
-use ds::components::menus::item::item::MenuItem;
-use ds::components::overlays::popover::Arrow;
-use ds::host::measure::{Anchor, MountedRef};
-use ds::prelude::*;
-use ds::root::common::Common;
-use ds::root::pass_through::ExtraClass;
 use mail_domain::ThreadId;
 use std::path::{Path, PathBuf};
+use ui_components::base::geometry::placement::{Align, Side};
+use ui_components::components::content::label::LabelRole;
+use ui_components::components::controls::button_model::{Bezel, ImagePosition};
+use ui_components::components::menus::item::item::MenuItem;
+use ui_components::host::measure::{Anchor, MountedRef};
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
+use ui_components::root::pass_through::ExtraClass;
 
 /// A row of the list: a file being saved, or one saved.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -182,7 +181,7 @@ fn DownloadsList(
             anchor,
             placement: Placement::new(Side::Bottom, Align::Start),
             gap: Px(6.0),
-            arrow: Arrow::None,
+            arrow: false,
             common: Common { aria_label: Some("Downloads".to_owned()), ..Common::default() },
             onclose: move |()| {
                 // A pick in a row's menu lands outside the list; the menu says what closes.

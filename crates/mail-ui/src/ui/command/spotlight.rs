@@ -6,7 +6,7 @@
 //! the card shows none. Under the field, chips show the search's syntax while nothing is typed or
 //! while the last word starts an operator, which Tab or a press on the chip completes; once the
 //! search holds operators, the chips are those, each with a remove button that takes it out.
-//! The card is quire's `SearchField` in its card form (the field and its rows as one surface,
+//! The card is the UI kit's `SearchField` in its card form (the field and its rows as one surface,
 //! floated from the line at the top; a press outside it closes it, with no scrim). The rows show
 //! at once (`Panel::Shown`) and the arrows stop at the ends (`stop_at_ends`); the keyboard stays in
 //! the field, which moves the highlight and runs it, and mailo's [`super::keys`] completes it and
@@ -22,15 +22,15 @@ use super::panel::{Drawn, Fetch, World, panel_rows};
 use super::sections::{completion, lights};
 use super::suggest::suggestions;
 use dioxus::prelude::*;
-use ds::base::geometry::placement::{Align, Side};
-use ds::host::measure::MountedRef;
-use ds::prelude::*;
-use ds::style::tokens::control_size::ControlSize;
 use mail_client::search::without_operator;
 use mail_ui_kit::menu::anchor_at;
 use mail_ui_kit::space::Spaces;
 use mail_ui_kit::view::{Bar, BarListing, BarOpen, Shell};
 use mail_ui_model::copy;
+use ui_components::base::geometry::placement::{Align, Side};
+use ui_components::host::measure::MountedRef;
+use ui_components::prelude::*;
+use ui_components::style::tokens::control_size::ControlSize;
 
 /// What the panel's field is called, to a screen reader and to a test.
 pub(in crate::ui) const LABEL: &str = "Search mail and commands";
@@ -56,11 +56,7 @@ pub(in crate::ui) fn Spotlight(
         Bar::Open(open) => Some(open.clone()),
         Bar::Closed => None,
     };
-    let sidebar = if side_hidden() {
-        Shown::Hidden
-    } else {
-        Shown::Visible
-    };
+    let sidebar = !side_hidden();
     let rows = open.as_ref().map_or_else(Vec::new, |open| {
         keys.with_keymap(|keymap| {
             let none = mail_ui_kit::today::Today::default();
@@ -148,7 +144,7 @@ pub(in crate::ui) fn Spotlight(
         open.listing,
         BarListing::Person { .. } | BarListing::Recipient(_)
     );
-    // The highlighted row, by its key: quire's cursor names a row by what picking it hands back.
+    // The highlighted row, by its key: the UI kit's cursor names a row by what picking it hands back.
     // Typed text lights a row only once it names it, or once a key or the pointer chose one.
     let lit = rows
         .get(open.active.min(rows.len().saturating_sub(1)))
@@ -210,7 +206,7 @@ pub(in crate::ui) fn Spotlight(
 /// A key in the panel's field: what [`step`] decides, done.
 fn on_key(ctx: Ctx, keys: Keys, rows: &[mail_ui_kit::menu::MenuItem], event: KeyboardEvent) {
     let shell = ctx.shell;
-    // ⌘K again, ⌘F, ⌘G: the panel's field is in quire's overlay, outside the window's own keys,
+    // ⌘K again, ⌘F, ⌘G: the panel's field is in the UI kit's overlay, outside the window's own keys,
     // so it answers the chords itself. ⌘K selects what is typed so the next key replaces it;
     // ⌘F is the find in the message; ⌘G and Return step through its matches.
     if message::on_key(shell, ctx.pages, keys, &event) {
@@ -239,9 +235,9 @@ fn on_key(ctx: Ctx, keys: Keys, rows: &[mail_ui_kit::menu::MenuItem], event: Key
         set_text(shell, ctx.pages, done);
         return;
     }
-    // Return runs the highlighted row through the field's own pick, which quire makes before it
+    // Return runs the highlighted row through the field's own pick, which the UI kit makes before it
     // lets this hear the key, so this only keeps the key from the window. The arrows are
-    // quire's too: they reach here only with no rows to move over, where they do nothing.
+    // the UI kit's too: they reach here only with no rows to move over, where they do nothing.
     if key == BarKey::Return {
         if !rows.is_empty() {
             event.prevent_default();

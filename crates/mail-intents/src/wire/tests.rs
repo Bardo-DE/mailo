@@ -8,7 +8,7 @@ use serde_json::{Value as Json, json};
 
 fn id(kind: &str, key: &str) -> EntityId {
     EntityId {
-        app: "org.quire.Mail".to_owned(),
+        app: "org.bardo.Mail".to_owned(),
         kind: kind.to_owned(),
         key: key.to_owned(),
     }
@@ -81,9 +81,9 @@ fn a_join_takes_the_worse_of_each_half() {
     assert_eq!(chosen.join(&chosen), chosen);
 }
 
-/// Written by docket-core's own `Invocation` (a `quire-do` call: the actor and origin are the
+/// Written by docket-core's own `Invocation` (a `bardo-do` call: the actor and origin are the
 /// terminal's), serialized with its `serde_json`.
-const FROM_THE_ROUTER: &str = r#"{"call":41,"action":"mail.thread.label","target":{"kind":"entities","v":[{"app":"org.quire.Mail","kind":"mail.thread","key":"t-1"}]},"args":{"label":{"value":{"kind":"text","v":"Work"},"label":{"integrity":"trusted","confidentiality":{"kind":"public"},"classes":[],"sources":[{"kind":"user"}]}},"until":{"value":{"kind":"date_time","v":1700000000},"label":{"integrity":"trusted","confidentiality":{"kind":"public"},"classes":[],"sources":[{"kind":"user"}]}}},"actor":{"kind":"cli"},"origin":"cli","space":"work"}"#;
+const FROM_THE_ROUTER: &str = r#"{"call":41,"action":"mail.thread.label","target":{"kind":"entities","v":[{"app":"org.bardo.Mail","kind":"mail.thread","key":"t-1"}]},"args":{"label":{"value":{"kind":"text","v":"Work"},"label":{"integrity":"trusted","confidentiality":{"kind":"public"},"classes":[],"sources":[{"kind":"user"}]}},"until":{"value":{"kind":"date_time","v":1700000000},"label":{"integrity":"trusted","confidentiality":{"kind":"public"},"classes":[],"sources":[{"kind":"user"}]}}},"actor":{"kind":"cli"},"origin":"cli","space":"work"}"#;
 
 /// A launcher's call carries the activation token it minted, at the invocation's top level.
 #[test]
@@ -158,7 +158,7 @@ fn an_outcome_is_written_as_the_router_reads_it() {
     let outcome = Outcome {
         value: Some(Labelled {
             value: Output::Entities(vec![id("mail.thread", "t-1")]),
-            label: Label::own("org.quire.Mail"),
+            label: Label::own("org.bardo.Mail"),
         }),
         said: Some("Archived".to_owned()),
         show: Preview::None,
@@ -169,9 +169,9 @@ fn an_outcome_is_written_as_the_router_reads_it() {
         json_of(&outcome),
         json!({
             "value": {
-                "value": { "kind": "entities", "v": [{ "app": "org.quire.Mail", "kind": "mail.thread", "key": "t-1" }] },
+                "value": { "kind": "entities", "v": [{ "app": "org.bardo.Mail", "kind": "mail.thread", "key": "t-1" }] },
                 "label": { "integrity": "trusted", "confidentiality": { "kind": "public" },
-                           "classes": [], "sources": [{ "kind": "app", "v": "org.quire.Mail" }] },
+                           "classes": [], "sources": [{ "kind": "app", "v": "org.bardo.Mail" }] },
             },
             "said": "Archived",
             "show": { "kind": "none" },
@@ -211,7 +211,7 @@ fn refusals_are_written_as_the_router_reads_them() {
         ),
         (
             AppRefusal::NotFound(thread.clone()),
-            json!({ "kind": "not_found", "v": { "app": "org.quire.Mail", "kind": "mail.thread", "key": "t-1" } }),
+            json!({ "kind": "not_found", "v": { "app": "org.bardo.Mail", "kind": "mail.thread", "key": "t-1" } }),
         ),
         (
             AppRefusal::NeedsParam {
@@ -241,7 +241,7 @@ fn answers_are_ok_and_err_with_nothing_as_null() {
 fn previews_hits_and_the_context_are_written_as_the_router_reads_them() {
     let own = |value: &str| Labelled {
         value: value.to_owned(),
-        label: Label::own("org.quire.Mail"),
+        label: Label::own("org.bardo.Mail"),
     };
     let message = Preview::Message {
         to: vec![own("ada@b.c")],
@@ -276,7 +276,7 @@ fn previews_hits_and_the_context_are_written_as_the_router_reads_them() {
     assert_eq!(written["why"], Json::Null);
 
     let context = Context {
-        app: "org.quire.Mail".to_owned(),
+        app: "org.bardo.Mail".to_owned(),
         window: own(""),
         here: Here::Nowhere,
         selection: Selection::Nothing,
@@ -302,7 +302,7 @@ fn previews_hits_and_the_context_are_written_as_the_router_reads_them() {
 #[test]
 fn a_suggest_ask_is_read() {
     let ask: SuggestAsk = serde_json::from_value(json!({
-        "action": { "app": "org.quire.Mail", "name": "mail.thread.label" },
+        "action": { "app": "org.bardo.Mail", "name": "mail.thread.label" },
         "param": "label",
         "typed": "wo",
     }))

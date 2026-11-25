@@ -24,11 +24,11 @@ pub use mail_logic::notify::{
 
 use crate::error::CoreError;
 use crate::error::Logged;
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_domain::{Message, MessageId};
 use mail_logic::own::Own;
 use mail_store::{SqliteStore, Store as _};
-use porter_core::AccountId;
 use std::collections::HashSet;
 use std::path::Path;
 

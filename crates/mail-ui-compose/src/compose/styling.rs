@@ -3,12 +3,13 @@
 //! committed as one undo step with the selection kept, as the marks are. A size or a colour with
 //! nothing selected is what the next typed text takes.
 
+use dioxus::html::input_data::keyboard_types::NamedKey;
 use dioxus::prelude::*;
-use ds::components::controls::button_model::{Bezel, ImagePosition};
-use ds::components::controls::radio_group::Arrangement;
-use ds::components::menus::pull_down_button::PullDownButton;
-use ds::prelude::*;
-use ds::root::common::Common;
+use ui_components::components::controls::button_model::{Bezel, ImagePosition};
+use ui_components::components::controls::radio_group::Arrangement;
+use ui_components::components::menus::pull_down_button::PullDownButton;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
 
 use super::float::commit;
 use super::page::{Float, Page};
@@ -284,7 +285,7 @@ fn size_items(now: Option<TextSize>) -> Vec<MenuItem> {
 
 /// The Paragraph pull-down: the alignments, the current one checked, then the levels with the
 /// keys that do them as `keymap` has them.
-fn paragraph_items(now: Align, keymap: &chordkit::Keymap) -> Vec<MenuItem> {
+fn paragraph_items(now: Align, keymap: &keymap::Keymap) -> Vec<MenuItem> {
     let aligns = [
         (Align::Left, LEFT, copy::menus::ALIGN_LEFT),
         (Align::Center, CENTER, copy::menus::ALIGN_CENTER),
@@ -368,8 +369,8 @@ pub(super) fn Controls(page: Signal<Page>) -> Element {
                     aria_label: Some(copy::aria::FONT.to_owned()),
                     ..Common::default()
                 },
-                on_open_change: move |to: Shown| {
-                    if to == Shown::Visible {
+                on_open_change: move |to: bool| {
+                    if to {
                         reread();
                     }
                     menu_shown(page, to);
@@ -377,7 +378,7 @@ pub(super) fn Controls(page: Signal<Page>) -> Element {
                 onpick: move |key: String| font_picked(page, &key),
             }
         }
-        // quire's tip around the pull-down: on its own it would say "Menu". The tip is the
+        // the UI kit's tip around the pull-down: on its own it would say "Menu". The tip is the
         // control's name, the same words its aria label carries.
         Tooltip { text: copy::aria::TEXT_SIZE.to_owned(),
             PullDownButton::<String> {
@@ -387,7 +388,7 @@ pub(super) fn Controls(page: Signal<Page>) -> Element {
                     aria_label: Some(copy::aria::TEXT_SIZE.to_owned()),
                     ..Common::default()
                 },
-                on_open_change: move |to: Shown| menu_shown(page, to),
+                on_open_change: move |to: bool| menu_shown(page, to),
                 onpick: move |key: String| picked(page, &key),
             }
         }
@@ -407,14 +408,14 @@ pub(super) fn Controls(page: Signal<Page>) -> Element {
                     aria_label: Some(copy::aria::PARAGRAPH.to_owned()),
                     ..Common::default()
                 },
-                on_open_change: move |to: Shown| menu_shown(page, to),
+                on_open_change: move |to: bool| menu_shown(page, to),
                 onpick: move |key: String| picked(page, &key),
             }
         }
     }
 }
 
-/// The colours, in the bar's place: quire's swatches, the selection's colour checked. A pick
+/// The colours, in the bar's place: the UI kit's swatches, the selection's colour checked. A pick
 /// colours the selection and gives the bar back; Escape gives it back as it was.
 #[component]
 pub(super) fn Swatches(page: Signal<Page>) -> Element {
@@ -431,7 +432,7 @@ pub(super) fn Swatches(page: Signal<Page>) -> Element {
             class: "c-swatches",
             style: palette_vars(),
             onkeydown: move |event: KeyboardEvent| {
-                if event.key() == Key::Escape {
+                if event.key() == Key::Named(NamedKey::Escape) {
                     event.prevent_default();
                     back_to_bar(page);
                 }
@@ -453,16 +454,16 @@ pub(super) fn Swatches(page: Signal<Page>) -> Element {
 /// One of the bar's menus opens or closes. The menu takes the keyboard from the body, so the bar,
 /// which is drawn while the body has it, stays while the menu is open; when it goes, the body has
 /// the keyboard back.
-pub(super) fn menu_shown(mut page: Signal<Page>, to: Shown) {
+pub(super) fn menu_shown(mut page: Signal<Page>, to: bool) {
     let open = page.peek().float == Float::FormatMenu;
     match (to, open) {
-        (Shown::Visible, _) => page.write().float = Float::FormatMenu,
-        (Shown::Hidden, true) => {
+        (true, _) => page.write().float = Float::FormatMenu,
+        (false, true) => {
             page.write().float = Float::Closed;
             mail_ui_kit::host::Host::focus_next_frame(".c-body");
         }
         // A pick already opened a float of its own: closing the menu leaves it.
-        (Shown::Hidden, false) => {}
+        (false, false) => {}
     }
 }
 

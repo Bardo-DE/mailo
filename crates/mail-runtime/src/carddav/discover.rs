@@ -8,8 +8,10 @@
 
 use super::{CardDavFailure, Dav, same};
 use crate::RuntimeError;
-use dav_proto::carddav::Props;
-use dav_proto::names::{ADDRESSBOOK_HOME_SET, CURRENT_USER_PRINCIPAL, DISPLAYNAME, RESOURCETYPE};
+use account_dav_proto::carddav::Props;
+use account_dav_proto::names::{
+    ADDRESSBOOK_HOME_SET, CURRENT_USER_PRINCIPAL, DISPLAYNAME, RESOURCETYPE,
+};
 use url::Url;
 
 /// One address book found.
@@ -31,7 +33,7 @@ pub async fn discover(dav: &Dav, start: &Url) -> Result<Vec<Collection>, Runtime
     let mut homes: Vec<Url> = Vec::new();
     let mut principal: Option<Url> = None;
     for candidate in &candidates {
-        let asked = dav_proto::propfind(&[
+        let asked = account_dav_proto::propfind(&[
             RESOURCETYPE,
             DISPLAYNAME,
             CURRENT_USER_PRINCIPAL,
@@ -72,7 +74,7 @@ pub async fn discover(dav: &Dav, start: &Url) -> Result<Vec<Collection>, Runtime
         let Some(principal) = principal else {
             return Err(CardDavFailure::NotFound(start.to_string()).into());
         };
-        let asked = dav_proto::propfind(&[ADDRESSBOOK_HOME_SET]);
+        let asked = account_dav_proto::propfind(&[ADDRESSBOOK_HOME_SET]);
         let (url, reply) = dav
             .multistatus("PROPFIND", &principal, "0", asked, "the principal PROPFIND")
             .await?;
@@ -85,7 +87,7 @@ pub async fn discover(dav: &Dav, start: &Url) -> Result<Vec<Collection>, Runtime
 
     let mut found = Vec::new();
     for home in &homes {
-        let asked = dav_proto::propfind(&[RESOURCETYPE, DISPLAYNAME]);
+        let asked = account_dav_proto::propfind(&[RESOURCETYPE, DISPLAYNAME]);
         let (url, reply) = dav
             .multistatus(
                 "PROPFIND",

@@ -18,6 +18,7 @@ use crate::act::{Act, ThreadView, applied};
 use crate::junk::{
     self, Acquaintance, Filtering, Heed, JUNK_LABEL, Order, Policy, THRESHOLD, Treat,
 };
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_domain::filter::{MatchCtx, Placed};
 use mail_domain::rule::{self, one_message};
@@ -26,7 +27,6 @@ use mail_domain::{
     LabelOrigin, MailboxRef, MailboxRole, Membership, Message, MessageId, Mute, Op, Patch, Placing,
     Queue, ReadState, RemoteIntent, Rule, RuleAction, RuleId, Star, Target,
 };
-use porter_core::AccountId;
 
 /// The fresh identifiers a decision needs, handed in so that none is drawn inside it.
 pub trait Fresh {

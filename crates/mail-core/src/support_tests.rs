@@ -40,14 +40,14 @@ pub fn caps() -> AccountCaps {
 }
 
 /// [`account`]'s incoming password, kept in `secrets`.
-pub fn with_password(secrets: &porter_secrets::MemorySecrets, password: &str) {
+pub fn with_password(secrets: &account_secrets::MemorySecrets, password: &str) {
     use mail_secrets::AccountSecrets as _;
     mail_secrets::block_on(secrets.put(
-        &porter_core::SecretKey {
+        &account_core::SecretKey {
             account: account(),
-            purpose: porter_core::SecretPurpose::IncomingPassword,
+            purpose: account_core::SecretPurpose::IncomingPassword,
         },
-        &porter_core::Credential::Password(porter_core::SecretText::new(password.to_owned())),
+        &account_core::Credential::Password(account_core::SecretText::new(password.to_owned())),
     ))
     .unwrap();
 }

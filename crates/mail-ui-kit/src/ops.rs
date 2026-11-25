@@ -1,10 +1,10 @@
 use crate::view::Shell;
+use account_core::AccountId;
 use dioxus::prelude::{ReadableExt, Signal, WritableExt};
 use mail_client::Client;
 use mail_client::compose::{Answer, Quote};
 use mail_client::conversation::{mute_op, op_for, reply_target};
 use mail_domain::*;
-use porter_core::AccountId;
 
 /// The composer pane.
 ///

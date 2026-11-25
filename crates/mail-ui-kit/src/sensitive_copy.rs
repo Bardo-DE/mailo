@@ -1,11 +1,11 @@
 //! A copy that clipboard history and cloud sync do not keep: a one-time code.
 //!
-//! quire's clipboard (`ds_blitz::clipboard`) writes plain text, which a clipboard manager, the
+//! the UI kit's clipboard (`ui_blitz::clipboard`) writes plain text, which a clipboard manager, the
 //! desktop's history and a synced clipboard all keep, so a code copied there outlives its use
 //! (and is shown to anyone who opens the history). The window's Copy Code goes through here
 //! instead, to the system clipboard through `arboard` with the platform's own exclusion set:
 //! `exclude_from_history` on Linux and macOS, and on Windows also `exclude_from_cloud` and
-//! `exclude_from_monitoring`. gap(quire): a `write_sensitive` on the clipboard would make this
+//! `exclude_from_monitoring`. gap(the UI kit): a `write_sensitive` on the clipboard would make this
 //! one write.
 //!
 //! What copies is a [`SensitiveCopy`] seam, like [`ClipboardImage`](crate::pasted_image): a test

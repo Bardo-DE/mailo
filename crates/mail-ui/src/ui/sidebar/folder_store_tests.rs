@@ -8,6 +8,7 @@ use super::folder_tree::{Show, arrange};
 use crate::ui::fixtures::{
     chord, click, dispatching, empty, later, rebuild_into, right_click, type_into,
 };
+use account_core::AccountId;
 use chrono::Utc;
 use dioxus::prelude::*;
 use dioxus_core::ElementId;
@@ -16,7 +17,6 @@ use mail_client::testing::core::folder::Refusal;
 use mail_client::testing::{SqliteStore, Store};
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
-use porter_core::AccountId;
 use std::sync::Arc;
 
 fn configure(store: &SqliteStore, id: AccountId, preset: presets::Preset) {
@@ -385,7 +385,7 @@ async fn the_menu_and_the_field_are_the_shared_ones_and_styled() {
     let seen = rebuild_into(&mut dom);
     // A folder's menu is its right-click, as a place's is.
     let mut seen = right_click(&mut dom, seen.folder("Projects"));
-    // quire's menu floats in the root's overlay, drawn on the render after it is asked for.
+    // the UI kit's menu floats in the root's overlay, drawn on the render after it is asked for.
     for _ in 0..8 {
         dom.process_events();
         let mut more = crate::ui::fixtures::Seen::default();
@@ -411,7 +411,7 @@ async fn the_menu_and_the_field_are_the_shared_ones_and_styled() {
     type_into(&mut dom, field, "a/b");
     chord(&mut dom, "Enter", Modifiers::empty(), field);
     let naming = dioxus_ssr::render(&dom);
-    // The shared field: quire's `TextField`, without its bezel.
+    // The shared field: the UI kit's `TextField`, without its bezel.
     assert!(
         naming.contains("class=\"ds-input\" data-variant=\"plain\""),
         "{naming}"
@@ -445,7 +445,7 @@ async fn renaming_projects() -> (VirtualDom, ElementId, Arc<SqliteStore>, tempfi
     (dom, field, store, dir)
 }
 
-/// The rename field: quire's `TextField` in the row's words, in place of the name.
+/// The rename field: the UI kit's `TextField` in the row's words, in place of the name.
 fn editing_markup(page: &str) -> Option<&str> {
     let at = page.find("aria-label=\"Folder name\"")?;
     let start = page[..at].rfind("<input")?;

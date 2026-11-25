@@ -8,9 +8,6 @@
 
 use super::runs;
 use chrono::{DateTime, TimeZone, Utc};
-use ds::components::app::thread_height::ThreadLines;
-use ds::components::menus::item::item::MenuItem;
-use ds::prelude::*;
 use mail_domain::{Draft, DraftId, MessageId, ReadState, SendState, ThreadId, ThreadSummary};
 use mail_ui_kit::list_search::RowHit;
 use mail_ui_kit::menus::when_words;
@@ -18,6 +15,9 @@ use mail_ui_kit::row_menu::{self as menu, Pick};
 use mail_ui_kit::text::sender;
 use mail_ui_model::copy;
 use mail_ui_model::selection::Click;
+use ui_components::components::app::thread_height::ThreadLines;
+use ui_components::components::menus::item::item::MenuItem;
+use ui_components::prelude::*;
 
 /// One row of the list.
 #[derive(Debug, Clone, PartialEq)]
@@ -37,7 +37,7 @@ pub struct RowModel {
     pub subject: TextLine,
     pub snippet: Option<TextLine>,
     pub time: String,
-    pub emphasis: Emphasis,
+    pub emphasis: bool,
     /// What a press on the row reads as: "Open Offsite plans".
     pub label: String,
     /// How many lines of text it draws, which is what its height is computed from.
@@ -130,11 +130,7 @@ impl Listed {
                     lines: lines(snippet.is_some()),
                     snippet,
                     time: mail_logic::when::listed(summary.last_date, now, zone, clock),
-                    emphasis: if summary.read == ReadState::Unread {
-                        Emphasis::Strong
-                    } else {
-                        Emphasis::Plain
-                    },
+                    emphasis: summary.read == ReadState::Unread,
                     label,
                 }
             }
@@ -159,7 +155,7 @@ impl Listed {
                     lines: lines(snippet.is_some()),
                     snippet,
                     time,
-                    emphasis: Emphasis::Plain,
+                    emphasis: false,
                     label,
                 }
             }

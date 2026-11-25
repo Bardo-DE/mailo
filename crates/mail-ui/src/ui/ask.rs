@@ -10,10 +10,11 @@
 //!
 //! `mailo open --reply <thread>` and `--archive <thread>` are a banner's buttons;
 //! `mailo open --inbox <account>` is a summary's click. `mailo mailto:…` is how the desktop
-//! runs the scheme's handler (`packaging/org.quire.Mail.desktop`, `%u`). Everything else on the
+//! runs the scheme's handler (`packaging/org.bardo.Mail.desktop`, `%u`). Everything else on the
 //! command line is the CLI's, and [`parse_args`] says so by answering `None`.
 
 use crate::handoff::ActivationToken;
+use account_core::AccountId;
 use dioxus::prelude::*;
 use mail_client::Client;
 use mail_domain::{DraftId, ThreadId};
@@ -22,7 +23,6 @@ use mail_ui_kit::motion::{Follow, tell};
 use mail_ui_kit::space::{Handle, SpaceId, Spaces};
 use mail_ui_kit::view::Shell;
 use mail_ui_model::copy::errors;
-use porter_core::AccountId;
 use std::sync::Arc;
 
 /// Something a person or another program asks the window to open.
@@ -70,7 +70,7 @@ impl Window {
     /// Show `ask`: first in the Space [`space_for`] chooses, switched to as ⌘1-9 would (where the
     /// window was is remembered for the Space it leaves), then what it shows there. No switch
     /// when the window is already in a Space that shows the account, when none does, or while a
-    /// Space's part is open (quire refuses one then); it is then shown in the Space on screen.
+    /// Space's part is open (the UI kit refuses one then); it is then shown in the Space on screen.
     pub fn arrive(self, ask: &dyn Ask) {
         let client = mail_ui_kit::live::client();
         let (chosen, current) = {

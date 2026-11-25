@@ -5,9 +5,9 @@
 //! scenario runs against SQLite and memory, compares, and names the numbers it must produce.
 
 use crate::support::*;
+use account_core::AccountId;
 use mail_domain::*;
 use mail_store::{MemoryStore, Offline, RemotePart, Store};
-use porter_core::AccountId;
 
 const MB: u64 = 1024 * 1024;
 

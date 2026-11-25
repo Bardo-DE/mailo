@@ -5,6 +5,9 @@
 //! folder names it is told to. Its replies are written from RFC 3501 §6.3, not recorded.
 
 use crate::fixture::{acct_account, now};
+use account_core::SecretText;
+use account_core::{Credential, SecretKey, SecretPurpose};
+use account_secrets::MemorySecrets;
 use mail_domain::folder::{FolderContents, FolderCtx, plan};
 use mail_domain::*;
 use mail_engine::AccountEngine;
@@ -12,9 +15,6 @@ use mail_proto::backend::{Authenticate, ImapBackend};
 use mail_proto::{ImapAuth, ImapCommand, ImapSession};
 use mail_secrets::AccountSecrets;
 use mail_store::{SqliteStore, Store};
-use porter_core::SecretText;
-use porter_core::{Credential, SecretKey, SecretPurpose};
-use porter_secrets::MemorySecrets;
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;

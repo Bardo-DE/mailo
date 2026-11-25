@@ -10,12 +10,12 @@ use super::row::{from_time, json, to_json};
 use crate::changes::Topics;
 use crate::dispatch::{Answered, Place};
 use crate::{Dispatch, OutboxEntry, Settle, StoreError};
+use account_core::AccountId;
 use chrono::{DateTime, TimeDelta, Utc};
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::{
     FolderWork, MessageId, OutboxId, Patch, ProtoOp, RemoteIntent, RemoteRef, Retry,
 };
-use porter_core::AccountId;
 use rusqlite::{OptionalExtension, params};
 
 /// Backoff for a retryable failure: 1s, 2s, 4s … capped at an hour.

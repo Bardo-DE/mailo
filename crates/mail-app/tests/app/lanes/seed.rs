@@ -59,7 +59,7 @@ pub fn hours_ago(hours: i64) -> String {
 }
 
 /// Add the account `id`, at `address`, with an identity named Me.
-pub fn with_account(store: &SqliteStore, id: porter_core::AccountId, address: &str) {
+pub fn with_account(store: &SqliteStore, id: account_core::AccountId, address: &str) {
     mail_core::fixtures::seed::seed_account(store, id.clone(), address);
     mail_core::fixtures::seed::seed_identity_for(
         store,

@@ -3,9 +3,9 @@
 
 use super::{Inner, same_remote};
 use crate::StoreError;
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_domain::{MessageId, RemoteRef, ThreadId};
-use porter_core::AccountId;
 
 impl Inner {
     pub(super) fn mark_found(

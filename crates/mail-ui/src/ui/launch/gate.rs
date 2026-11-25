@@ -5,14 +5,14 @@
 
 use super::Shell;
 use dioxus::prelude::*;
-use ds::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
-use ds::prelude::*;
 use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_kit::common::Problem;
 use mail_ui_kit::frame::Frame;
 use mail_ui_kit::{keymap, space, today};
 use mail_ui_model::copy;
 use mail_ui_model::damage::{Damaged, moved, of_config, set_aside};
+use ui_components::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
+use ui_components::prelude::*;
 
 /// The damaged files the window was opened over: a root context, found by [`found`] before the
 /// window opened. None, or no context, opens the window at once.
@@ -61,7 +61,7 @@ pub(super) fn Gate() -> Element {
         found_now.set(left);
     };
     let quit = move |()| {
-        if let Some(app) = try_consume_context::<ds_blitz::AppHandle>() {
+        if let Some(app) = try_consume_context::<ui_blitz::AppHandle>() {
             let _ = app.quit();
         }
     };

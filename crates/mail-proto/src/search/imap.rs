@@ -21,12 +21,12 @@ use super::{
 };
 use crate::imap::{Untagged, has_capability};
 use crate::machine::ProtoError;
+use account_core::AccountId;
 use chrono::NaiveDate;
 use mail_domain::{
     Filter, Folder, FolderRoles, LabelId, MailboxRole, ReadState, ServerLabels, SpecialUse, Star,
     TextMatch,
 };
-use porter_core::AccountId;
 
 /// One search key (RFC 3501 §6.4.4), as a tree rather than text so a test can read it and nothing
 /// but these reaches the wire.

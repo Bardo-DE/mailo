@@ -16,7 +16,7 @@ pub use plan::{FolderContents, FolderCtx, plan};
 
 pub use crate::error::FolderError;
 use crate::state::MailboxRole;
-use porter_core::AccountId;
+use account_core::AccountId;
 use serde::{Deserialize, Serialize};
 
 /// One mailbox on a server, as the last listing (and anything since queued) describes it.

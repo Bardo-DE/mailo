@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
-use ds::prelude::*;
 use mail_client::testing::{SqliteStore, Store};
+use ui_components::prelude::*;
 
 use crate::ui::fixtures::{
     Seen, click, dispatching, drain_seen, pick_named, rebuild_into, right_click, type_into,
@@ -39,7 +39,7 @@ fn the_field_starts_with_the_books_name_else_the_one_the_mail_gave() {
     );
 }
 
-/// A sender's name, inside a quire root as the reader has it: the menu and the editor float in
+/// A sender's name, inside a the UI kit root as the reader has it: the menu and the editor float in
 /// its overlay.
 #[component]
 fn Named() -> Element {
@@ -47,7 +47,7 @@ fn Named() -> Element {
         Ds {
             appearance: Appearance::default(),
             material: Material::Window,
-            stylesheet: ds::assembly::ds::Inject::Host,
+            stylesheet: ui_components::assembly::ds::Inject::Host,
             PersonName { person: Person { address: HEARD.to_owned(), name: "Dana".to_owned() } }
         }
     }

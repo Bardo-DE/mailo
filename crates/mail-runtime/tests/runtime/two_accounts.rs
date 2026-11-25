@@ -7,11 +7,11 @@
 //! label name meaning two different labels, a count that adds up the wrong mailboxes.
 
 use crate::fixture::now;
+use account_core::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_runtime::{Arrival, absorb};
 use mail_store::{SqliteStore, Store};
-use porter_core::AccountId;
 
 fn acct_a() -> AccountId {
     account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000a1"))

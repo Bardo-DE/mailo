@@ -8,14 +8,14 @@
 //! - each tile pressed, then another Space;
 //! - every message read, then every message deleted.
 
-use ds_harness::Harness;
+use account_core::AccountId;
 use mail_core::{Arrival, SqliteStore, Store};
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_kit::space::{self, Mail};
 use mail_ui_model::copy;
-use porter_core::AccountId;
+use ui_harness::Harness;
 
 use super::drive::Drive;
 use super::hands::menu_item;
@@ -178,7 +178,7 @@ fn two_accounts(store: &SqliteStore) {
 /// The window over [`two_accounts`], with a Space of both and a Space of the first alone.
 fn opened() -> Window {
     Window::open_with(chrono::Utc::now(), two_accounts, |dir, contexts| {
-        let look = ds::prelude::SpaceLook::default();
+        let look = ui_components::prelude::SpaceLook::default();
         let spaces = space::built(
             vec![
                 (
@@ -220,7 +220,7 @@ fn drawn(h: &Harness, list: &str, name: &str) -> Drawn {
     if h.count(&row) == 0 {
         return Drawn::Not;
     }
-    // A place's count is its row's; a folder's is a badge of quire's beside its name.
+    // A place's count is its row's; a folder's is a badge of the UI kit's beside its name.
     let count = h
         .text_of(&format!("{row} .ds-row-count"))
         .or_else(|| h.text_of(&format!("{row} .ds-badge")));
@@ -329,7 +329,7 @@ fn take_out(window: &mut Window, address: &str) {
     let at = window.centre(&tile(address));
     window
         .harness
-        .press(at, ds::base::press::PointerButton::Secondary);
+        .press(at, ui_components::base::press::PointerButton::Secondary);
     menu_item(&mut window.harness, copy::menus::REMOVE_FROM_SPACE);
     window.until("the menu goes", |h| h.count(".ds-menu") == 0);
 }

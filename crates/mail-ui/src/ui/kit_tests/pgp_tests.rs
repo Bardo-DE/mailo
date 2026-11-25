@@ -134,7 +134,7 @@ thread_local! {
 fn Open(thread: ThreadId) -> Element {
     let shell = use_signal(Shell::default);
     SHELL.with(|slot| slot.set(Some(shell)));
-    rsx! { ds::prelude::Ds { appearance: ds::prelude::Appearance::default(), material: ds::prelude::Material::Window, Reader { thread, shell } } }
+    rsx! { ui_components::prelude::Ds { appearance: ui_components::prelude::Appearance::default(), material: ui_components::prelude::Material::Window, Reader { thread, shell } } }
 }
 
 /// The reader on `thread`, with `secrets` as the keyring, and the lookups it uses: the ones the
@@ -189,7 +189,7 @@ pub(super) async fn until(
 }
 
 /// The seal's lines, in order, as `(class, words)`.
-/// `page` without the list rows that are leaving: a quire `List` keeps a removed row drawn while
+/// `page` without the list rows that are leaving: a the UI kit `List` keeps a removed row drawn while
 /// it fades out, so what a list holds now is what is not `data-presence="leaving"`.
 pub(super) fn without_leaving(page: &str) -> String {
     let mut out = String::new();
@@ -220,7 +220,7 @@ pub(super) fn without_leaving(page: &str) -> String {
 
 /// What the reader says about a message's protection, in the order it says it: each line's
 /// look (`seal-line`, then `good`, `unknown`, `warn`, `bad` or `detail` after a space) and its
-/// words. The lines are quire's: a `Label` in a status colour (good, unknown), a plain or quiet
+/// words. The lines are the UI kit's: a `Label` in a status colour (good, unknown), a plain or quiet
 /// one, or an `InlineBanner` (warn, bad), directly under the `.seal` box; the passphrase field
 /// under it is not a line.
 pub(super) fn lines(page: &str) -> Vec<(String, String)> {

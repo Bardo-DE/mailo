@@ -1,20 +1,20 @@
-//! The search panel's rows as quire draws a result list: each section under its header with a
+//! The search panel's rows as the UI kit draws a result list: each section under its header with a
 //! rule between sections, a row's title with the characters the query matched in semibold, a
 //! second line under it (a mail's sender and snippet, a person's address), and an avatar or a
-//! glyph before it. Pure: mailo's rows in, quire's menu items out.
+//! glyph before it. Pure: mailo's rows in, the UI kit's menu items out.
 
-use ds::components::content::avatar::{AvatarFace, AvatarShape, AvatarSize, AvatarTone};
-use ds::prelude::{Marks, MenuImage};
 use mail_ui_kit::common::hex_colour;
 use mail_ui_kit::menu::{MenuItem, Right, Tile};
+use ui_components::components::content::avatar::{AvatarFace, AvatarShape, AvatarSize, AvatarTone};
+use ui_components::prelude::{Marks, MenuImage};
 
-/// A quire menu item whose pick hands back the row's key.
-pub(super) type Line = ds::prelude::MenuItem<String>;
+/// A the UI kit menu item whose pick hands back the row's key.
+pub(super) type Line = ui_components::prelude::MenuItem<String>;
 
 /// The avatar a result row leads with: a menu's rich tile, smaller than the reader's.
 const FACE: AvatarSize = AvatarSize::Size28;
 
-/// `rows` in the panel's order as quire's items: a header where the group changes, a rule
+/// `rows` in the panel's order as the UI kit's items: a header where the group changes, a rule
 /// before every header but the first.
 pub(super) fn suggestions(rows: &[MenuItem]) -> Vec<Line> {
     let mut out = Vec::new();
@@ -50,7 +50,7 @@ pub(super) fn suggestion(row: &MenuItem) -> Line {
     }
 }
 
-/// The marked characters, as ranges quire merges where they touch.
+/// The marked characters, as ranges the UI kit merges where they touch.
 fn marks(indices: &[u32]) -> Marks {
     Marks::over(indices.iter().map(|&at| {
         let at = at as usize;
@@ -83,8 +83,8 @@ fn image(tile: &Tile) -> Option<MenuImage> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ds::prelude::Icon;
     use mail_ui_kit::menu::{Run, Tone};
+    use ui_components::prelude::Icon;
 
     fn row(key: &str, name: &str, group: &str) -> MenuItem {
         MenuItem {

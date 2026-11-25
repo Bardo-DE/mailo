@@ -13,10 +13,10 @@
 //! and on Gmail, where one message is at two addresses, it has it for the message. The next sync
 //! says what the server holds either way.
 
+use account_core::AccountId;
 use mail_domain::{MessageId, Patch, ProtoOp, RemoteRef};
 use mail_runtime::RuntimeError;
 use mail_store::{Store, StoreError};
-use porter_core::AccountId;
 
 /// How far a split operation got: the parts the server answered, in order, and the parts it did
 /// not, the first of them the one that failed.

@@ -8,9 +8,8 @@
 //! connections are Settings' own, one row away.
 
 use super::close;
-use chordkit::StandardAction;
 use dioxus::prelude::*;
-use ds::prelude::Icon;
+use keymap::StandardAction;
 use mail_domain::ThreadId;
 use mail_logic::mailbox_filter::for_role;
 use mail_ui_kit::bin::Bin;
@@ -18,6 +17,7 @@ use mail_ui_kit::motion::{Follow, tell};
 use mail_ui_kit::ops::{Composes, Writes, open_composer};
 use mail_ui_kit::view::{Bar, BarListing, Shell, Source};
 use mail_ui_model::copy::{menus, status, toasts};
+use ui_components::prelude::Icon;
 
 /// What a command acts on: the window's shell, the list's pages and whether the sidebar is
 /// hidden.

@@ -52,9 +52,9 @@ fn drawn(message: Message, detail: Detail) -> String {
     #[component]
     fn Head(message: Message, detail: Detail) -> Element {
         rsx! {
-            ds::prelude::Ds {
-                appearance: ds::prelude::Appearance::default(),
-                material: ds::prelude::Material::Window,
+            ui_components::prelude::Ds {
+                appearance: ui_components::prelude::Appearance::default(),
+                material: ui_components::prelude::Material::Window,
                 MessageHead { message, detail, when: ("07:13".to_owned(), "2023-11-15 07:13".to_owned()) }
             }
         }
@@ -163,9 +163,9 @@ async fn the_count_of_the_rest_names_them_when_pressed() {
             .map(|name| person(name, &format!("{}@example.test", name.to_lowercase())))
             .to_vec();
         rsx! {
-            ds::prelude::Ds {
-                appearance: ds::prelude::Appearance::default(),
-                material: ds::prelude::Material::Window,
+            ui_components::prelude::Ds {
+                appearance: ui_components::prelude::Appearance::default(),
+                material: ui_components::prelude::Material::Window,
                 mail_ui_reader::sender::People { people }
             }
         }

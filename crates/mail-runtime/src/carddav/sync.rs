@@ -24,9 +24,9 @@ use super::group::{self, Unwritten, put_group};
 use super::person::{self, put_person};
 use super::{CardDavFailure, Dav, same};
 use crate::RuntimeError;
-use dav_proto::carddav::{Props, Resource};
-use dav_proto::names::{GETETAG, RESOURCETYPE};
-use dav_proto::{Multiget, SyncLevel};
+use account_dav_proto::carddav::{Props, Resource};
+use account_dav_proto::names::{GETETAG, RESOURCETYPE};
+use account_dav_proto::{Multiget, SyncLevel};
 use mail_store::{AddressBook, BookCard, CardId, GroupId, Origin, Store};
 use url::Url;
 
@@ -217,7 +217,7 @@ async fn report_changes(
                 "REPORT",
                 collection,
                 "0",
-                dav_proto::sync_collection(
+                account_dav_proto::sync_collection(
                     from.as_deref().unwrap_or(""),
                     SyncLevel::One,
                     &[GETETAG],
@@ -274,7 +274,7 @@ async fn etags(dav: &Dav, collection: &Url) -> Result<Listing, CardDavFailure> {
             "PROPFIND",
             collection,
             "1",
-            dav_proto::propfind(&[GETETAG, RESOURCETYPE]),
+            account_dav_proto::propfind(&[GETETAG, RESOURCETYPE]),
             "the etag PROPFIND",
         )
         .await?;
@@ -309,7 +309,7 @@ async fn multiget(
             "REPORT",
             collection,
             "1",
-            dav_proto::multiget(Multiget::Addressbook, &paths),
+            account_dav_proto::multiget(Multiget::Addressbook, &paths),
             "addressbook-multiget",
         )
         .await?;

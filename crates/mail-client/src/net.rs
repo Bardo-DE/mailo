@@ -7,6 +7,7 @@
 //! those: no keyring, so nothing signs in, which is what a test wants of a call it did not fake.
 
 use crate::{CallError, Client, SigningKeys};
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_core::account::{Added, Credentials, RemoveError, Removed, Setup};
 use mail_core::sync::Configured;
@@ -14,7 +15,6 @@ use mail_core::sync::report::PassEnd;
 use mail_core::{AccountSecrets, Environment, Mail, NoKeyring, Pushed, Searched, SigningStore};
 use mail_domain::{MessageId, PgpKey, Retry, Section};
 use mail_store::SqliteStore;
-use porter_core::AccountId;
 use std::future::Future;
 use std::sync::{Arc, OnceLock};
 
@@ -186,7 +186,7 @@ impl Net<'_> {
 
     /// Whether an OAuth client for `issuer` is at hand: one typed in the environment, or one of
     /// the program's.
-    pub fn has_oauth_client(&self, issuer: porter_provider::Issuer) -> bool {
+    pub fn has_oauth_client(&self, issuer: account_provider::Issuer) -> bool {
         let mail = self.mail();
         mail_core::account::oauth_client(issuer, mail.environment(), &mail.oauth_clients().saved())
             .is_some()
@@ -196,11 +196,11 @@ impl Net<'_> {
     /// to open. Waits on the person, so it runs on a thread of its own ([`Net::on_thread`]).
     pub async fn authorize(
         &self,
-        issuer: porter_provider::Issuer,
+        issuer: account_provider::Issuer,
         scopes: &[String],
         on_url: &dyn Fn(&str),
         now: DateTime<Utc>,
-    ) -> Result<porter_core::Credential, String> {
+    ) -> Result<account_core::Credential, String> {
         let mail = self.mail();
         let saved = mail.oauth_clients().saved();
         let client = mail_core::account::oauth_client(issuer, mail.environment(), &saved)
@@ -463,7 +463,7 @@ pub struct Proof<'a> {
     pub on_url: &'a dyn Fn(&str),
     /// The credential a sign-in already obtained, for an account that signs in in a browser.
     /// `None` signs in here.
-    pub signed: Option<&'a porter_core::Credential>,
+    pub signed: Option<&'a account_core::Credential>,
 }
 
 impl<'a> Proof<'a> {
@@ -510,7 +510,7 @@ impl Net<'_> {
     /// Add an account by signing in to `issuer` in the browser, until `cancel` ends it.
     pub fn sign_in(
         &self,
-        issuer: porter_provider::Issuer,
+        issuer: account_provider::Issuer,
         mode: mail_core::account::Mode,
         given: SignIn<'_>,
         cancel: impl Future<Output = ()>,

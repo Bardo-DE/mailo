@@ -6,6 +6,7 @@
 //! the moment the user pressed the key would lose the message on a train.
 
 use crate::error::{CoreError, Logged};
+use account_core::AccountId;
 use chrono::{DateTime, Local, Utc};
 use mail_domain::signing::{SigningKeyRef, SigningSecret};
 use mail_domain::*;
@@ -15,7 +16,6 @@ use mail_logic::snooze::TimeError;
 use mail_net::Failure;
 use mail_secrets::CredentialError;
 use mail_store::{SqliteStore, Store};
-use porter_core::AccountId;
 
 /// The recipient box's two directions: [`mail_logic::compose::addresses`], with the error a
 /// caller of the core shows.

@@ -1,12 +1,12 @@
 //! How big the add-account window is: as tall as the step it shows, measured after layout by
-//! quire's `use_content_fit` (capped to 85% of the screen, left alone once the person has resized
+//! the UI kit's `use_content_fit` (capped to 85% of the screen, left alone once the person has resized
 //! the window), at the width this module names for the step.
 //!
 //! Only the window's first size is an estimate: it opens at the list, its first step, before
 //! anything is laid out (`WindowSize::fitting`), and the measured height follows the first
 //! layout.
 
-use ds_blitz::{Extent, WindowSize};
+use ui_blitz::{Extent, WindowSize};
 
 use super::map::Step;
 
@@ -15,7 +15,7 @@ const NARROW: u32 = 480;
 /// The width of the server form: a label and an entry side by side, in titled parts.
 const WIDE: u32 = 560;
 
-/// The list as `ds-shell::accounts` draws it: the title, the search field and the room under
+/// The list as `ui-shell::accounts` draws it: the title, the search field and the room under
 /// them, then the rows and the button. What the window opens at.
 const LIST: u32 = 157;
 /// One provider of the list.

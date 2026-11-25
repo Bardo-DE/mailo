@@ -5,14 +5,8 @@ use super::folder_parts::{NameField, Naming, Said, actions};
 use super::folder_tree::{Kind, Node};
 use super::folders::{Note, Open, Spot, Wires};
 use super::lit::{Landing, Under, lit};
+use account_core::AccountId;
 use dioxus::prelude::*;
-use ds::base::press::Press;
-use ds::base::vocab::RowState;
-use ds::components::controls::button_model::ButtonRole;
-use ds::components::lists::row::confirm::RowConfirm;
-use ds::components::lists::row::row::{Outline, RowMounted};
-use ds::host::measure::MountedRef;
-use ds::prelude::*;
 use mail_client::folder::Refusal;
 use mail_domain::{Filter, FolderError, FolderWork, Holds, MailboxRef, NonEmpty, Subscription};
 use mail_ui_kit::common::tagged;
@@ -21,9 +15,14 @@ use mail_ui_kit::menu::Floating;
 use mail_ui_kit::move_to;
 use mail_ui_kit::view::{Source, folder_of};
 use mail_ui_model::copy;
-use porter_core::AccountId;
+use ui_components::base::press::Press;
+use ui_components::base::vocab::RowState;
+use ui_components::components::lists::row::confirm::RowConfirm;
+use ui_components::components::lists::row::row::{Outline, RowMounted};
+use ui_components::host::measure::MountedRef;
+use ui_components::prelude::*;
 
-/// One folder and, beneath it, what it holds: quire's `Row`, a branch while it has children or
+/// One folder and, beneath it, what it holds: the UI kit's `Row`, a branch while it has children or
 /// something open under it, drawn as the places above it are, with a folder's glyph and the same
 /// unread badge. Its name chooses it, and a right-click opens the folder's menu.
 #[component]
@@ -99,7 +98,7 @@ pub(super) fn FolderRow(
     let parent = !node.children.is_empty();
     // Open until the person closes it; a folder whose new-folder field or note is showing stays
     // open so they show.
-    let mut disclosure = use_signal(|| Shown::Visible);
+    let mut disclosure = use_signal(|| true);
     let now = open.read().clone();
     let renaming = match &now {
         Open::Renaming { spot: at, text } if *at == spot => Some(text.clone()),
@@ -125,7 +124,7 @@ pub(super) fn FolderRow(
     // right-click is the menu's, whatever the folder is.
     let context_spot = spot.clone();
     let onclick = EventHandler::new(move |press: Press| {
-        if press.button == ds::base::press::PointerButton::Secondary {
+        if press.button == ui_components::base::press::PointerButton::Secondary {
             note.set(None);
             open.set(Open::Actions(context_spot.clone()));
             return;
@@ -192,17 +191,8 @@ pub(super) fn FolderRow(
         },
         _ => rsx! {},
     };
-    let selection = if current {
-        Selection::Selected
-    } else {
-        Selection::Unselected
-    };
     let outline = if parent || showing_below {
-        Outline::Branch(if showing_below {
-            Shown::Visible
-        } else {
-            disclosure()
-        })
+        Outline::Branch(showing_below || disclosure())
     } else {
         Outline::Leaf
     };
@@ -213,7 +203,7 @@ pub(super) fn FolderRow(
             Some(RowConfirm {
                 question: copy::confirm::delete_folder(&name, &copy::status::messages(*messages)),
                 confirm: copy::controls::DELETE_FOLDER_AND_MAIL.to_owned(),
-                role: ButtonRole::Destructive,
+                destructive: true,
                 on_confirm: EventHandler::new({
                     let account = account.clone();
                     move |()| {
@@ -253,7 +243,7 @@ pub(super) fn FolderRow(
             edit: editing,
             accessory,
             confirm,
-            state: RowState { selection, drop, ..RowState::default() },
+            state: RowState { selection: current, drop, ..RowState::default() },
             outline,
             on_toggle: move |to| disclosure.set(to),
             onclick,

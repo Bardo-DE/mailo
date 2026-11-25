@@ -6,21 +6,15 @@
 //! stand. Sign In goes to the browser or the Add Account window. Later puts the dialog off for
 //! the rest of the session: it comes back for an account only when that account recovers and
 //! needs the person again, or when the sidebar foot's sync mark is pressed. A lone account is
-//! asked in quire's alert; several are asked in a sheet with a row, and a Sign In, for each.
+//! asked in the UI kit's alert; several are asked in a sheet with a row, and a Sign In, for each.
 //!
 //! The one other thing only the person can answer is asked the same way, after any sign-in: a
 //! work or school Microsoft account whose organisation switched IMAP off is offered Microsoft
 //! Graph, which signs it in again for Graph in the browser. Everything else a connection can
 //! suffer it retries by itself, and the sidebar foot's mark says while it does.
 
+use account_core::AccountId;
 use dioxus::prelude::*;
-use ds::components::content::label::{Label, LabelStyle};
-use ds::components::lists::row::row::Outline;
-use ds::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
-use ds::components::overlays::sheet_attach::Attach;
-use ds::prelude::*;
-use ds::root::common::Common;
-use ds::style::tokens::control_size::ControlSize;
 use mail_client::fetch::Link;
 use mail_client::sync::report::Offer;
 use mail_ui_kit::common::in_card;
@@ -30,8 +24,14 @@ use mail_ui_kit::need::{Need, Needing};
 use mail_ui_kit::press::{SheetClose, on_primary};
 use mail_ui_kit::reauth::{SIGN_IN, SignAgain};
 use mail_ui_model::copy;
-use porter_core::AccountId;
 use std::collections::{BTreeMap, BTreeSet};
+use ui_components::components::content::label::{Label, LabelStyle};
+use ui_components::components::lists::row::row::Outline;
+use ui_components::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
+use ui_components::components::overlays::sheet_attach::Attach;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
+use ui_components::style::tokens::control_size::ControlSize;
 
 /// The button that puts the question off.
 const LATER: &str = "Later";

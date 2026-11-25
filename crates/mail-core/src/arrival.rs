@@ -11,12 +11,12 @@
 //! over the mail already here.
 
 use crate::error::CoreError;
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_domain::{AccountCaps, ChangeId, Filter, LabelId, MailboxRole, MessageId, Rule};
 use mail_logic::arrival::{Arrival, ArrivalEffect, Fresh, Speaking};
 use mail_logic::junk::Policy;
 use mail_store::{SqliteStore, Store};
-use porter_core::AccountId;
 
 /// What an arrival came to, once written.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

@@ -1,15 +1,15 @@
 //! Spelling in the body: which checker the window's composer asks, whether it asks at all, and
 //! what the settings say about the dictionaries.
 //!
-//! quire does the checking, the marks and the menu (`EditSurface`'s `spell`, `caret` and
-//! `on_replace`); `surface.rs` hands it those. The checker is the `SpellService` `ds_blitz`
+//! the UI kit does the checking, the marks and the menu (`EditSurface`'s `spell`, `caret` and
+//! `on_replace`); `surface.rs` hands it those. The checker is the `SpellService` `ui_blitz`
 //! provides, over the system's Hunspell dictionaries in the locale's language. A test hands the
 //! window [`Dictionaries`] instead, and the window checks against those, so no test reads the
 //! system's dictionaries or writes the user's learned words.
 
 use dioxus::prelude::*;
-use ds::spell::lang::{Lang, Spell};
-use ds_blitz::spell::SpellConfig;
+use ui_blitz::spell::SpellConfig;
+use ui_components::spell::lang::{Lang, Spell};
 
 use crate::spelling::Setting;
 
@@ -22,10 +22,11 @@ pub struct Dictionaries {
 }
 
 /// Provide the checker over [`Dictionaries`] when the window was handed them. Called once, at
-/// the top of the app; without them the checker `ds_blitz` provides at launch stands.
+/// the top of the app; without them the checker `ui_blitz` provides at launch stands.
 pub fn use_test_dictionaries() {
     if let Some(Dictionaries { config, languages }) = try_consume_context::<Dictionaries>() {
-        ds_blitz::spell::provide_with(config, languages);
+        // The call provides the checker as a context; the handle it returns is not needed.
+        drop(ui_blitz::spell::provide_with(config, languages));
     }
 }
 

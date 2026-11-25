@@ -8,10 +8,10 @@
 use super::SqliteStore;
 use super::row::uuid;
 use crate::StoreError;
+use account_core::AccountId;
 use mail_domain::{
     Label, LabelId, LabelOrigin, Patch, RemoteIntent, ServerLabels, THUNDERBIRD_TAGS, label_keyword,
 };
-use porter_core::AccountId;
 use rusqlite::params;
 
 /// The account's labels that have a keyword, each with it.

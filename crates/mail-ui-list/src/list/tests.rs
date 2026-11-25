@@ -5,7 +5,7 @@ use super::{Said, pitch, searched};
 /// heading is shorter still. Which a row draws is `row::listed`'s.
 #[test]
 fn a_row_is_as_tall_as_the_lines_it_draws() {
-    use ds::components::app::thread_height::ThreadLines;
+    use ui_components::components::app::thread_height::ThreadLines;
     let three = pitch(Some(ThreadLines::Three));
     let two = pitch(Some(ThreadLines::Two));
     let heading = pitch(None);
@@ -95,7 +95,6 @@ fn a_page_costs_the_rows_it_shows() {
     use super::{Held, Slot};
     use crate::row::listed::Listed;
     use dioxus::prelude::*;
-    use ds::prelude::Selection;
     use std::cell::Cell;
 
     let listed = |n: usize| {
@@ -103,10 +102,7 @@ fn a_page_costs_the_rows_it_shows() {
         for at in 0..n {
             held.rows.insert(
                 Slot::Draft(format!("{at}")),
-                (
-                    Listed::Thread(mail_domain::testing::summary()),
-                    Selection::Unselected,
-                ),
+                (Listed::Thread(mail_domain::testing::summary()), false),
             );
         }
         held

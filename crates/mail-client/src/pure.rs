@@ -206,7 +206,7 @@ pub mod import {
 }
 pub mod invite {
     use crate::CallError;
-    use porter_calendar::{CalendarRef, CalendarStore, Event, Stored};
+    use account_calendar::{CalendarRef, CalendarStore, Event, Stored};
 
     pub use mail_domain::invite::Answered;
     pub use mail_logic::invite::{Followed, pick, repeats_words, say_when};
@@ -302,7 +302,7 @@ pub mod offline {
 
     /// Set what `account` keeps, leaving every other account as it was. A file that cannot be
     /// read is left as it is, and nothing is set.
-    pub fn save(dir: &Path, account: porter_core::AccountId, keep: Keep) -> Result<(), CallError> {
+    pub fn save(dir: &Path, account: account_core::AccountId, keep: Keep) -> Result<(), CallError> {
         Ok(mail_core::offline::save(dir, account, keep)?)
     }
 

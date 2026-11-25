@@ -4,7 +4,7 @@
 //! Add Account…; then Other Keys, the keys and certificates no account here owns. No protocol is
 //! named here: that is the account's page's.
 //!
-//! The pages are quire's `PaneStack`; which are shown is the window's `Shell`
+//! The pages are the UI kit's `PaneStack`; which are shown is the window's `Shell`
 //! (`accounts_pane.path`), so a window can be asked onto an account's page (`SettingsAt::Account`)
 //! and a removal can go back to the list. The stack takes the back button, Escape and ⌘[, moves
 //! the keyboard to the pushed page's back button and, on the way back, to the row that opened it.
@@ -14,15 +14,15 @@
 use super::account::{AccountPage, back};
 use super::account_list::{AccountList, row_id, use_adding};
 use super::rows::link_row;
+use account_core::AccountId;
 use dioxus::prelude::*;
-use ds::components::lists::list::model::ListStyle;
-use ds::prelude::*;
-use ds::root::common::Common;
-use ds::style::icon::family::PlateFamily;
 use mail_ui_kit::common::{add_mark, tile};
 use mail_ui_kit::view::{AccountStep, AccountsPage, Shell};
 use mail_ui_model::copy;
-use porter_core::AccountId;
+use ui_components::components::lists::list::model::ListStyle;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
+use ui_components::style::icon::family::PlateFamily;
 
 /// The key of the Add Account… row, which no account id can be.
 const ADD: &str = " add";

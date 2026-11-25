@@ -10,8 +10,8 @@ use super::access::access;
 use super::run::Run;
 use super::{connected_one, gone, pass_error};
 use crate::error::CoreError;
+use account_core::AccountId;
 use mail_proto::Storage;
-use porter_core::AccountId;
 
 impl crate::mail::SyncOps<'_> {
     /// `account`'s storage as its server counts it: `None` where the server keeps no quota or

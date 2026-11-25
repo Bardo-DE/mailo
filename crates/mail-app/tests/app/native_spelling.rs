@@ -1,21 +1,22 @@
-//! Spelling in the composer, on the real window (Blitz, through `ds_harness::Harness`): a
+//! Spelling in the composer, on the real window (Blitz, through `ui_harness::Harness`): a
 //! misspelling is marked once the caret has left it, the word being typed is not, the menu
 //! taking the keyboard neither parks nor closes the draft, a suggestion picked from it replaces
 //! the word as one undo step, and turning spelling off takes the marks away.
 //!
-//! quire checks and draws; what is tested here is mailo's side: the setting, the caret it hands
+//! the UI kit checks and draws; what is tested here is mailo's side: the setting, the caret it hands
 //! the surface, and the replacement turned into one editor edit. The dictionary is a tiny one
 //! written into a `TempDir` ([`Dictionaries`]), never the system's, and learned words go under
 //! it too. Each case runs in a child process whose `HOME` and `XDG_DATA_HOME` are a `TempDir`, so
 //! nothing it does can reach the user's own spelling list either (the workspace forbids the
 //! `unsafe` that setting them in-process would need).
 
-use ds::base::press::PointerButton;
-use ds::prelude::{Point, Px, ShortcutKey as Key};
-use ds::spell::lang::Lang;
-use ds_blitz::spell::SpellConfig;
-use ds_blitz::{FocusFallback, NetPolicy, PrintOutcome, RootContexts};
-use ds_harness::{Clock, Harness, HarnessConfig, Viewport};
+use ui_blitz::spell::SpellConfig;
+use ui_blitz::{NetPolicy, PrintOutcome, RootContexts};
+use ui_components::base::press::PointerButton;
+use ui_components::prelude::{Point, Px, ShortcutKey as Key};
+use ui_components::spell::lang::Lang;
+use ui_harness::{Clock, Harness, HarnessConfig, Viewport};
+use ui_host_hooks::FocusFallback;
 
 use crate::settle;
 use settle::settle_until;
@@ -53,9 +54,9 @@ const CHILD: &str = "MAILO_SPELLING_CHILD";
 const AFF: &str = "SET UTF-8\nTRY esianrtolcdugmphbyfvkwz\n";
 const DIC: &str = "7\nthe\ncat\nsat\non\nmat\nhello\nworld\n";
 
-/// How long quire waits after typing stops before it checks.
+/// How long the UI kit waits after typing stops before it checks.
 fn debounce() -> Duration {
-    ds::style::tokens::delay::DelayToken::SpellDebounce.delay()
+    ui_components::style::tokens::delay::DelayToken::SpellDebounce.delay()
 }
 
 /// Run `case` in a child process of this test binary with `HOME` and `XDG_DATA_HOME` in a
@@ -87,7 +88,7 @@ fn isolated(name: &str, case: fn()) {
     assert!(out.status.success(), "{name} failed:\n{said}");
     assert!(said.contains("1 passed"), "{name} did not run:\n{said}");
     assert!(
-        !data.join("quire").exists(),
+        !data.join("bardo").exists(),
         "the system's spelling list was written"
     );
 }

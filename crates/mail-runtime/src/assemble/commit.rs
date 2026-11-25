@@ -9,10 +9,10 @@ use super::parse::Parsed;
 use super::resolve::ThreadIndex;
 use crate::RuntimeError;
 use crate::error::Logged;
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_domain::{BlobId, Ingest, Patch, RemoteRef, Row};
 use mail_store::{SqliteStore, Store, StoreError};
-use porter_core::AccountId;
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 

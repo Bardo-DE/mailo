@@ -6,6 +6,7 @@
 //! script written for exactly that.
 
 use crate::{Cancel, RuntimeError, drive};
+use account_core::Credential;
 use chrono::{DateTime, Utc};
 use mail_domain::{Rule, Vacation};
 use mail_net::Transport;
@@ -14,7 +15,6 @@ use mail_proto::sieve::{
     Endpoint, Places, SieveAuthentication, SieveJob, SieveLogin, SieveOutcome, SieveSession,
     Takeover, compile,
 };
-use porter_core::Credential;
 
 /// Who to sign in as.
 ///

@@ -4,12 +4,12 @@
 //! Only ds's own pieces are used and no word is written here: each caller brings its own.
 
 use dioxus::prelude::*;
-use ds::components::content::label::{LabelRole, LabelStyle};
-use ds::components::controls::progress::model::{Progress, ProgressStyle};
-use ds::components::controls::progress::view::ProgressIndicator;
-use ds::motion::detail::operation::{Operation, PendingToken};
-use ds::prelude::*;
-use ds::style::tokens::control_size::ControlSize;
+use ui_components::components::content::label::{LabelRole, LabelStyle};
+use ui_components::components::controls::progress::model::{Progress, ProgressStyle};
+use ui_components::components::controls::progress::view::ProgressIndicator;
+use ui_components::motion::detail::operation::{Operation, PendingToken};
+use ui_components::prelude::*;
+use ui_components::style::tokens::control_size::ControlSize;
 
 /// Rows in outline where content will be: two lines each, the third row's title short. The same
 /// rows whichever pane waits, so only how many differs.

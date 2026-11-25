@@ -23,12 +23,6 @@ mod words;
 use attachments::Attachments;
 pub use column::reading_column;
 use dioxus::prelude::*;
-use ds::components::content::avatar::{
-    AvatarFace, AvatarShape, AvatarSize, AvatarTone, person_hue,
-};
-use ds::components::content::label::LabelStyle;
-use ds::components::overlays::empty_state::EmptyForm;
-use ds::prelude::*;
 use mail_client::Client;
 use mail_client::Snapshot;
 use mail_client::message::{INLINE_BYTES, Sent};
@@ -49,6 +43,12 @@ use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 pub use tools::compose_on;
+use ui_components::components::content::avatar::{
+    AvatarFace, AvatarShape, AvatarSize, AvatarTone, person_hue,
+};
+use ui_components::components::content::label::LabelStyle;
+use ui_components::components::overlays::empty_state::EmptyForm;
+use ui_components::prelude::*;
 
 /// Whether what is shown is unread now, as the client has the conversation read: `message` when
 /// it was opened alone, else any of `thread`. A conversation not read yet, or gone, is not
@@ -111,7 +111,7 @@ pub fn zoom(step: mail_ui_model::settings::ZoomStep) {
     let mine = PRESSES.press();
     let write = mail_ui_kit::prefs::change_later(move |settings| settings.reading.text_zoom = next);
     dioxus::dioxus_core::spawn_forever(async move {
-        ds::base::time::clock::sleep(ZOOM_SETTLES).await;
+        ui_components::base::time::clock::sleep(ZOOM_SETTLES).await;
         if !PRESSES.is_last(mine) {
             return;
         }
@@ -333,16 +333,18 @@ pub fn Reader(
                 }
                 marking::Mark::Leave => pending.borrow_mut().left(),
                 marking::Mark::After(wait) => {
-                    pending
-                        .borrow_mut()
-                        .shown(thread, ds::base::time::clock::now(), wait);
+                    pending.borrow_mut().shown(
+                        thread,
+                        ui_components::base::time::clock::now(),
+                        wait,
+                    );
                     let pending = pending.clone();
                     let client = client.clone();
                     spawn(async move {
-                        ds::base::time::clock::sleep(wait).await;
+                        ui_components::base::time::clock::sleep(wait).await;
                         let due = pending
                             .borrow_mut()
-                            .due(thread, ds::base::time::clock::now());
+                            .due(thread, ui_components::base::time::clock::now());
                         if due && is_unread(&read.peek(), thread, only) {
                             mark_read(&client, thread, only);
                         }
@@ -634,7 +636,7 @@ pub fn Reader(
                 if loaded.summary.star == Star::Starred {
                     span { class: "flag-mark", "data-flag": loaded.summary.flag.as_str(),
                         role: "img", aria_label: mail_ui_model::copy::aria::flagged(loaded.summary.flag),
-                        ds::style::icon::render::Glyph { icon: Icon::Star, size: IconSize::Compact }
+                        ui_components::style::icon::render::Glyph { icon: Icon::Star, size: IconSize::Compact }
                     }
                 }
                 Label { text: subject, style: LabelStyle::Title, common: mail_ui_kit::common::classed("reader-subject") }
@@ -771,7 +773,7 @@ pub fn Reader(
 /// Each shown message and the images its frame embeds (`FrameBody::embedded`).
 type Embedded = Vec<(MessageId, Vec<mail_mime::EmbeddedImage>)>;
 
-/// On Blitz, a click on an image in an Original frame is reported by quire outside any component
+/// On Blitz, a click on an image in an Original frame is reported by the UI kit outside any component
 /// (`ui/original/links.rs`). One in a frame this reader drew (its tag names `holder`), drawn from
 /// one of that message's own parts, opens the part in Peek, as its tile in the strip does. Any
 /// other image, a remote one among them, does nothing.
@@ -824,19 +826,19 @@ fn ImagesHidden(
     offer: Option<String>,
     problem: Option<mail_ui_model::settings::RouteProblem>,
 ) -> Element {
-    use ds::components::controls::button_model::Bezel;
-    use ds::root::common::Common;
     use mail_ui_model::copy::{controls, status};
+    use ui_components::components::controls::button_model::Bezel;
+    use ui_components::root::common::Common;
     if let Some(problem) = problem {
         return rsx! {
             p { class: "images-hidden", role: "status",
-                Label { text: status::images_not_routed(problem), role: ds::components::content::label::LabelRole::Tertiary, style: LabelStyle::Footnote }
+                Label { text: status::images_not_routed(problem), role: ui_components::components::content::label::LabelRole::Tertiary, style: LabelStyle::Footnote }
             }
         };
     }
     rsx! {
         p { class: "images-hidden", role: "status",
-            Label { text: status::IMAGES_HIDDEN, role: ds::components::content::label::LabelRole::Tertiary, style: LabelStyle::Footnote }
+            Label { text: status::IMAGES_HIDDEN, role: ui_components::components::content::label::LabelRole::Tertiary, style: LabelStyle::Footnote }
             Button {
                 bezel: Bezel::Inline,
                 label: controls::LOAD_IMAGES,
@@ -983,7 +985,7 @@ const VIEW_SOURCE: &str = "view-source";
 
 /// A message's own menu's rows, each with its chord as `keymap` has it.
 fn message_items(
-    keymap: &chordkit::Keymap,
+    keymap: &keymap::Keymap,
     copy: bool,
     receipt: bool,
 ) -> Vec<mail_ui_kit::menu::MenuItem> {

@@ -13,9 +13,9 @@
 pub use mail_domain::account::Typed;
 
 use crate::error::{CoreError, Logged};
+use account_core::AccountId;
 use mail_domain::{Address, Identity, IdentityId, IsDefault};
 use mail_store::SqliteStore;
-use porter_core::AccountId;
 
 /// The `From` that `typed` says: the name trimmed, and none when it is blank, which goes out as
 /// the bare address rather than as an empty quoted name.

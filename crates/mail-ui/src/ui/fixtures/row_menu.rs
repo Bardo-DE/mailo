@@ -5,7 +5,7 @@ use super::dom::{Seen, click, right_click};
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
 
-/// The renders after an event: quire's menu floats in the root's overlay, drawn a render or two
+/// The renders after an event: the UI kit's menu floats in the root's overlay, drawn a render or two
 /// after it is asked for.
 pub(in crate::ui) fn settle(dom: &mut VirtualDom, mut seen: Seen) -> Seen {
     for _ in 0..8 {
@@ -53,7 +53,7 @@ pub(in crate::ui) fn menu_names(page: &str) -> Vec<String> {
 }
 
 /// Pick the open menu's item named `name`, `opened` being what the renders that drew the menu
-/// set. Quire blinks the item, closes the menu, then acts, on its clock; what the window drew
+/// set. The UI kit blinks the item, closes the menu, then acts, on its clock; what the window drew
 /// over that time comes back.
 pub(in crate::ui) async fn pick_named(dom: &mut VirtualDom, opened: &Seen, name: &str) -> Seen {
     pick_until(dom, opened, name, || false).await

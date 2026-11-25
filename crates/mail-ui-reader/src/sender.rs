@@ -6,25 +6,24 @@
 //! never renames it. Escape or a click outside leaves the book as it was.
 
 use dioxus::prelude::*;
-use ds::base::geometry::placement::{Align, Side};
-use ds::components::content::label::{LabelRole, LabelStyle};
-use ds::components::controls::button_model::Bezel;
-use ds::components::overlays::popover::Arrow;
-use ds::host::measure::MountedRef;
-use ds::prelude::*;
-use ds::root::common::Common;
 use mail_client::Client;
 use mail_domain::Address;
+use ui_components::base::geometry::placement::{Align, Side};
+use ui_components::components::content::label::{LabelRole, LabelStyle};
+use ui_components::components::controls::button_model::Bezel;
+use ui_components::host::measure::MountedRef;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
 
-use ds::components::content::avatar::{
-    AvatarFace, AvatarShape, AvatarSize, AvatarTone, person_hue,
-};
 use mail_ui_kit::book;
 use mail_ui_kit::menu::{MenuItem, MenuKey, anchor_at, menu_key};
 use mail_ui_kit::motion::{Follow, tell};
 use mail_ui_kit::person::{Act, Person};
 use mail_ui_kit::press::on_primary;
 use mail_ui_model::copy;
+use ui_components::components::content::avatar::{
+    AvatarFace, AvatarShape, AvatarSize, AvatarTone, person_hue,
+};
 
 /// The name the field starts with: the book's, else the one the mail gave.
 pub fn starting_name(client: &Client, address: &str, in_mail: &str) -> String {
@@ -67,7 +66,7 @@ pub fn ContactEditor(
             anchor: anchor_at(anchor),
             placement: Placement::new(Side::Bottom, Align::Start),
             gap: Px(4.0),
-            arrow: Arrow::None,
+            arrow: false,
             onclose: move |()| on_close.call(()),
             div {
                 class: "contact-editor",
@@ -258,7 +257,7 @@ fn PersonCard(
             anchor: anchor_at(anchor),
             placement: Placement::new(Side::Bottom, Align::Start),
             gap: Px(4.0),
-            arrow: Arrow::None,
+            arrow: false,
             onclose: move |()| on_close.call(()),
             div { class: "person-card",
                 div { class: "person-card-head",

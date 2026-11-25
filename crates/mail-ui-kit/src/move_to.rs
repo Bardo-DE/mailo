@@ -19,15 +19,15 @@ use crate::motion::drag::Drag;
 use crate::motion::with_selection;
 use crate::motion::{act_all, motion};
 use crate::view::Shell;
+use account_core::AccountId;
 use dioxus::prelude::*;
-use ds::components::content::avatar::AvatarSize;
-use ds::host::measure::MountedRef;
-use ds::prelude::*;
 use mail_client::Client;
 use mail_domain::Label;
 use mail_domain::*;
 use mail_ui_model::copy;
-use porter_core::AccountId;
+use ui_components::components::content::avatar::AvatarSize;
+use ui_components::host::measure::MountedRef;
+use ui_components::prelude::*;
 
 /// What a pick in the menu does with the conversation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -185,7 +185,7 @@ pub fn items(destinations: &[Destination]) -> Vec<MenuItem> {
         .collect()
 }
 
-/// The folders `thread` can be moved or copied to, and the move or the copy: quire's `PickList`
+/// The folders `thread` can be moved or copied to, and the move or the copy: the UI kit's `PickList`
 /// under the control that opened it, its field narrowing the account's folders as it is typed
 /// into.
 #[component]
@@ -207,7 +207,7 @@ pub(crate) fn MoveMenu(
         .clone()
         .map_or_else(Vec::new, |a| destinations(&client, a));
     // The folders are in memory, so the list narrows on every keystroke. Escape closes the list
-    // whatever the field holds: quire's `PickList` keeps the field's keys to itself and its
+    // whatever the field holds: the UI kit's `PickList` keeps the field's keys to itself and its
     // popover takes Escape, so the clear-then-close rule (`escape`) cannot be put in front.
     let mut query = use_signal(String::new);
     let rows = match (gesture, &account) {

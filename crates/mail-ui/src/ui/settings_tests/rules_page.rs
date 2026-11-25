@@ -3,16 +3,16 @@
 //! server and says only a failure, the menu that moves a rule, the provider with no server to put
 //! rules on, every class styled, and files of it to look at.
 
-use ds::prelude::*;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use ui_components::prelude::*;
 
+use account_core::AccountId;
 use chrono::Utc;
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
 use mail_client::testing::{SqliteStore, Store};
 use mail_domain::*;
-use porter_core::AccountId;
 
 use crate::ui::fixtures::{
     Seen, acct_account, click, dispatching, drain_seen, rebuild_into, right_click, type_into,
@@ -28,8 +28,8 @@ use mail_ui_settings::rules::server::{AwaySetter, Pusher, reach};
 use mail_ui_settings::rules::work::{self, Draft};
 
 /// The first render, then the ones after it, keeping every attribute they set: what floats in
-/// quire's overlay, and a page the stack pushes, are drawn the frames after the one that asked
-/// for them, on quire's clock. Waits too for a push on its blocking thread to land.
+/// the UI kit's overlay, and a page the stack pushes, are drawn the frames after the one that asked
+/// for them, on the UI kit's clock. Waits too for a push on its blocking thread to land.
 async fn landed(dom: &mut VirtualDom, mut seen: Seen) -> Seen {
     for _ in 0..40 {
         let quiet = std::time::Duration::from_millis(150);
@@ -68,13 +68,13 @@ fn Page(account: Option<AccountId>, at: RulesAt, #[props(default)] vacation: boo
         }
     });
     mail_ui_kit::motion::use_motion();
-    // Inside a quire root, as the window has it: the menus float in its overlay, and a toast is
+    // Inside a the UI kit root, as the window has it: the menus float in its overlay, and a toast is
     // said through the window's host.
     rsx! {
         Ds {
             appearance: Appearance::default(),
             material: Material::Window,
-            stylesheet: ds::assembly::ds::Inject::Host,
+            stylesheet: ui_components::assembly::ds::Inject::Host,
             if vacation {
                 mail_ui_settings::rules::VacationPage { shell }
             } else {
@@ -699,7 +699,7 @@ async fn every_state(store: &Arc<SqliteStore>) -> String {
         "frm:bank",
     );
     click(&mut rule, seen.one("aria-label", copy::aria::ADD_ACTION));
-    // The action menu is quire's, drawn in the root's overlay the render after it asks.
+    // The action menu is the UI kit's, drawn in the root's overlay the render after it asks.
     crate::ui::fixtures::drain(&mut rule);
 
     // And a new rule's rows, to draw them.

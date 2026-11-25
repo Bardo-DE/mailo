@@ -1,5 +1,5 @@
 /* ---- OpenPGP and S/MIME ----
-   What a message's signature and encryption say, under its head: quire's Label per line, a
+   What a message's signature and encryption say, under its head: the UI kit's Label per line, a
    mark before it that says how it went. A bad signature is the one line that must not be
    missed, so it alone takes the danger ground; a signature nobody can check is amber, never
    green. */
@@ -13,5 +13,5 @@
 
 
 /* The keys and certificates Settings lists, an account's on its page and the rest on Other Keys:
-   one group of quire's rows; the identity file's password is asked in a sheet. */
+   one group of the UI kit's rows; the identity file's password is asked in a sheet. */
 .keys-ask { display: grid; gap: var(--s-12); }

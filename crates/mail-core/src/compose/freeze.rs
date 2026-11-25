@@ -222,7 +222,7 @@ pub fn freeze(
 /// name the outbox keys the submission by, and `post` the bytes, already in the blob store as
 /// `raw`. The message leaves at `leaves`, and a commit that places nothing is refused whole.
 pub fn unattached(
-    account: porter_core::AccountId,
+    account: account_core::AccountId,
     id: mail_domain::DraftId,
     (post, raw): (&Posting, BlobId),
     leaves: DateTime<Utc>,
@@ -340,7 +340,7 @@ mod tests {
         Utc.timestamp_opt(1_700_000_000 + n, 0).unwrap()
     }
 
-    fn account() -> porter_core::AccountId {
+    fn account() -> account_core::AccountId {
         mail_domain::id::account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000a1"))
     }
 

@@ -2,7 +2,7 @@
 
 mailo is a desktop mail client written in Rust. It keeps your mail in a local SQLite database,
 talks to servers over IMAP, POP3, JMAP and Microsoft Graph, sends over SMTP, JMAP or Graph, and
-draws its window with [quire](https://github.com/Bardo-DE/quire) (Blitz and wgpu; there is no
+draws its window with [the UI kit](https://github.com/Bardo-DE/bardo) (Blitz and wgpu; there is no
 webview). One binary, `mailo`, is both the window (no arguments) and a command line (anything
 else), over the same store.
 
@@ -19,8 +19,8 @@ the least exercised.
 - OAuth sign-in for Google and Microsoft accounts, with an OAuth client id of your own: no
   registered client id ships with mailo yet (`packaging/oauth/clients.toml` holds placeholders for
   the macOS and Windows builds). Give one in `MAILO_OAUTH_CLIENT_ID` (and `MAILO_OAUTH_CLIENT_SECRET`
-  where the client has a secret), in porter's `clients.toml`
-  (`$XDG_CONFIG_HOME/porter/clients.toml`), or in mailo's `oauth.json` in its config folder.
+  where the client has a secret), in the accounts service's `clients.toml`
+  (`$XDG_CONFIG_HOME/bardo/accounts/clients.toml`), or in mailo's `oauth.json` in its config folder.
   Passwords and PLAIN/LOGIN-style SASL for the rest. Server settings are discovered from the
   address where possible.
 - Offline use: actions are queued in an outbox and replayed when the server is reachable.
@@ -107,7 +107,7 @@ must be running.
 
 The minimum supported Rust is 1.92 (`rust-version` in `Cargo.toml`). The repository has no
 `rust-toolchain.toml`; CI uses current stable. There is no `.cargo/config.toml`: a plain clone
-builds, with quire, porter, anyview and latchkey fetched from GitHub at the revisions `Cargo.toml`
+builds, with the UI kit, the accounts service, anyview and service-locator fetched from GitHub at the revisions `Cargo.toml`
 pins.
 
 ```sh
@@ -124,7 +124,7 @@ cargo build --release -p mail-app      # produces target/release/mailo
   `--no-default-features`, then `cargo wix --package mail-app` with `packaging/windows/main.wxs`
   makes the MSI (WiX Toolset v3).
 
-The default features (`quire-desktop`, `anyview`) add links to the quire desktop's own services;
+The default features (`desktop`, `anyview`) add links to the UI kit desktop's own services;
 the macOS and Windows packages are built without them.
 
 The checks CI runs:
@@ -161,9 +161,9 @@ Run `mailo` with an unknown command to print the full command list.
   mailo asks once whether to become the default mail app, and Settings > General shows the current
   handler with a Make Default button; the system confirms the change. A link opened while mailo is
   running is handed to that window. A copy run from a terminal is not a bundle and cannot be chosen.
-- **Linux:** the desktop entry (`packaging/org.quire.Mail.desktop`, installed by the packages) registers the
+- **Linux:** the desktop entry (`packaging/org.bardo.Mail.desktop`, installed by the packages) registers the
   handler. Choose it in your desktop's settings, or with
-  `xdg-mime default org.quire.Mail.desktop x-scheme-handler/mailto`. A running window is reached over D-Bus.
+  `xdg-mime default org.bardo.Mail.desktop x-scheme-handler/mailto`. A running window is reached over D-Bus.
 - **Windows:** the MSI registers mailo for `mailto:`; choose it in Default apps. There is no
   hand-off to a running window, so a link starts a new mailo.
 
@@ -179,7 +179,7 @@ Do Not Disturb is the system's.
 - **Windows:** toasts are shown under Windows PowerShell's name, since an unregistered app id
   shows nothing at all.
 
-On a desktop running quire's intent router, `mailo intents` lets an agent or `quire-do mail`
+On a desktop running the UI kit's intent router, `mailo intents` lets an agent or `bardo-do mail`
 search, read, archive, star, label and snooze conversations and write or send mail, without the
 window (`docs/desktop-member.md`).
 

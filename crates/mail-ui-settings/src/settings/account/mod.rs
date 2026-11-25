@@ -11,8 +11,8 @@
 //! server answers, and for good when it cannot or keeps none: the page is about the account, and
 //! a server that is slow or away must not hold it up or fill it with an error.
 //!
-//! The servers are read, not edited: changing them is porter's server editor's, which the page
-//! will offer once mailo is on a porter that has it. Remove asks first in quire's alert, naming
+//! The servers are read, not edited: changing them is the accounts service's server editor's, which the page
+//! will offer once mailo is on a the accounts service that has it. Remove asks first in the UI kit's alert, naming
 //! how much mail goes and whether the server still has it. Only the
 //! confirming button removes; Escape and Cancel leave the page as it was. A removal runs off the
 //! thread that draws (the keyring blocks), on the window's own task, so turning to another page
@@ -25,14 +25,8 @@ pub mod edit;
 pub mod sends_as;
 pub mod words;
 
+use account_core::AccountId;
 use dioxus::prelude::*;
-use ds::components::content::label::Label;
-use ds::components::controls::button_model::ButtonRole;
-use ds::components::fields::field_row::FieldRow;
-use ds::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
-use ds::prelude::*;
-use ds::root::common::Common;
-use ds::style::tokens::control_size::ControlSize;
 use mail_client::Storage;
 use mail_ui_kit::common::Problem;
 use mail_ui_kit::data::{AccountRow, use_account_rows};
@@ -42,8 +36,13 @@ use mail_ui_kit::press::on_primary;
 use mail_ui_kit::reauth::SIGN_IN;
 use mail_ui_kit::view::{AccountStep, AccountsPage, Shell};
 use mail_ui_model::copy;
-use porter_core::AccountId;
 use std::sync::Arc;
+use ui_components::components::content::label::Label;
+use ui_components::components::fields::field_row::FieldRow;
+use ui_components::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
+use ui_components::style::tokens::control_size::ControlSize;
 
 /// What the button that asks says.
 const ASK: &str = "Remove Account\u{2026}";
@@ -356,7 +355,7 @@ pub fn AccountPage(shell: Signal<Shell>, account: AccountId) -> Element {
             div { class: "acct-actions",
                 Button {
                     label: ASK,
-                    role: ButtonRole::Destructive,
+                    destructive: true,
                     common: Common { aria_label: Some(format!("Remove {name}")), ..Common::default() },
                     availability: removing,
                     onclick: on_primary(move || to(shell, AccountStep::Asking)),

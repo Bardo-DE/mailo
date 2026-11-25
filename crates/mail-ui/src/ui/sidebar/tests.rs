@@ -1,8 +1,8 @@
 use super::super::app::App;
 use crate::ui::fixtures::empty;
 use dioxus::prelude::*;
-use ds::prelude::SpaceLook;
 use mail_ui_kit::space::{Mail, built};
+use ui_components::prelude::SpaceLook;
 
 #[tokio::test]
 async fn the_foot_dots_are_buttons_that_say_which_space_is_on() {
@@ -30,7 +30,7 @@ async fn the_foot_dots_are_buttons_that_say_which_space_is_on() {
         ["Home Space"],
         "{page}"
     );
-    // Each dot's tip, which names its key, is quire's hover tip: `tests/app/native_harness.rs`
+    // Each dot's tip, which names its key, is the UI kit's hover tip: `tests/app/native_harness.rs`
     // rests the pointer on one and reads it.
     assert!(
         !page.contains("class=\"appearance"),

@@ -1,8 +1,8 @@
 //! What the sync button shows of the links behind it: a pure mapping from fetch state to the
-//! availability quire draws, so it can be tested with a table.
+//! availability the UI kit draws, so it can be tested with a table.
 
-use ds::prelude::Availability;
 use mail_client::fetch::Link;
+use ui_components::prelude::Availability;
 
 /// The sync button's availability: busy while any account in view is fetching.
 pub fn sync_availability(links: &[&Link]) -> Availability {

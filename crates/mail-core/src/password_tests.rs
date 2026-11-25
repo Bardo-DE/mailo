@@ -3,12 +3,12 @@
 use crate::Environment;
 use crate::account::{Credentials, Outcome, add_with_password};
 use crate::support_tests::{now, pop3};
+use account_core::SecretText;
+use account_core::{AccountId, Credential, SecretKey, SecretPurpose};
+use account_secrets::MemorySecrets;
 use mail_logic::password::Password;
 use mail_secrets::{AccountSecrets, ClientRegistry};
 use mail_store::SqliteStore;
-use porter_core::SecretText;
-use porter_core::{AccountId, Credential, SecretKey, SecretPurpose};
-use porter_secrets::MemorySecrets;
 
 const SECRET: &str = "hunter2-correct-horse";
 
@@ -186,7 +186,7 @@ fn a_credential_a_sign_in_already_made_is_filed_without_asking_for_a_browser_aga
     let store = mail_store::testing::in_memory();
     let secrets = MemorySecrets::default();
     let saved = mail_secrets::clients::registry_of(vec![mail_secrets::clients::entry(
-        porter_provider::Issuer::Google,
+        account_provider::Issuer::Google,
         "client-id",
         Some("client-secret"),
     )]);

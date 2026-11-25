@@ -168,8 +168,8 @@ fn two_thoughts(store: &mail_core::SqliteStore) {
 
 #[test]
 fn a_reply_with_text_selected_in_the_message_quotes_only_that() {
-    use ds::prelude::{Point, Px};
-    use ds_harness::Input;
+    use ui_components::prelude::{Point, Px};
+    use ui_harness::Input;
     let mut window = Window::open(two_thoughts);
     window.open_subject(SELECTED_SUBJECT);
     let frame = ".reader article.frame iframe";

@@ -6,9 +6,9 @@ use crate::appearance::WindowDirs;
 use crate::space::{self, Spaces};
 use crate::today::{self, Today};
 use dioxus::prelude::*;
-use ds::prelude::*;
-use ds::style::kit::Styles;
-use ds_settings::Environment;
+use ui_components::prelude::*;
+use ui_components::style::kit::Styles;
+use ui_settings::Environment;
 
 /// What the first render needs, and nothing it has to ask the disk for again.
 #[derive(Clone)]
@@ -33,7 +33,7 @@ pub fn load_boot() -> Boot {
     let dirs = try_consume_dirs();
     let client = crate::live::client();
     let ids = crate::data::accounts(&client);
-    // What mailo wrote before quire, read only: the window-wide theme a Space without one of its
+    // What mailo wrote before the UI kit, read only: the window-wide theme a Space without one of its
     // own starts from.
     let legacy = dirs
         .as_ref()
@@ -83,7 +83,7 @@ pub fn use_followed_configuration(
     mut shell: Signal<crate::view::Shell>,
     mut spaces: Signal<Spaces>,
     handle: Option<crate::space::Handle>,
-    keys: ds::prelude::Keys,
+    keys: ui_components::prelude::Keys,
 ) {
     let mut applied = use_hook(|| CopyValue::new(shell.peek().keymap.overrides()));
     use_effect(move || {
@@ -120,7 +120,7 @@ pub fn use_followed_configuration(
 /// What the window resolves its look from: the live settings and desktop preferences `launch`
 /// provides, else a fixed value a test provides, else the first run.
 ///
-/// A test never reaches `ds_settings::use_environment`, so it never reads or watches the real
+/// A test never reaches `ui_settings::use_environment`, so it never reads or watches the real
 /// config directory.
 pub fn environment() -> Environment {
     if let Some(live) = try_consume_context::<ReadSignal<Environment>>() {
@@ -137,15 +137,15 @@ pub fn styles() -> ReadSignal<Styles> {
     }
 }
 
-/// The quire root the window draws inside, wearing the current Space.
+/// The UI kit root the window draws inside, wearing the current Space.
 ///
 /// Its own component so a Space change re-renders only the root's attributes and frame
 /// layers, not `App`: the children are `App`'s, unchanged. The Space's look is the frame (the
 /// sidebar sits on its colour, the card on paper); its motion is the root's motion level, since
-/// quire's `SpaceLook` has none (reported to quire); the rest of the appearance, the type
+/// the UI kit's `SpaceLook` has none (reported to the UI kit); the rest of the appearance, the type
 /// included, is `appearance.toml`'s. A switch or an edit only writes the Spaces, and `Ds`
 /// cross-fades the frame's layers itself. `sheet` is the design system's stylesheet when a window
-/// needs more than `ds::stylesheet()`: the add-account window's parts are `ds-shell`'s.
+/// needs more than `ui_components::stylesheet()`: the add-account window's parts are `ui-shell`'s.
 #[component]
 pub fn Frame(
     spaces: Signal<Spaces>,
@@ -172,6 +172,6 @@ pub fn Frame(
 
 /// `appearance.toml`'s appearance. How much the window moves is the person's motion setting and
 /// the desktop's reduced-motion preference (`Ds { system }`), never a Space's.
-pub fn window_appearance(environment: &Environment) -> ds::prelude::Appearance {
+pub fn window_appearance(environment: &Environment) -> ui_components::prelude::Appearance {
     environment.settings.appearance.appearance()
 }

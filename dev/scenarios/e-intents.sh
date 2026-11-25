@@ -7,10 +7,10 @@
 #
 #   1. dist/install.sh puts the intents manifest and the D-Bus service file where the session
 #      reads them, naming the binary it installed.
-#   2. A call to `org.quire.Mail` on a bus with nothing running starts `mailo intents` through
+#   2. A call to `org.bardo.Mail` on a bus with nothing running starts `mailo intents` through
 #      that service file, and `Summon`, the one member anybody may call, answers "declined".
 #   3. The provider is running, in the scratch home and never the person's.
-#   4. A caller that does not own `org.quire.Intents1` is refused `Perform`, `Search` and the rest.
+#   4. A caller that does not own `org.bardo.Intents1` is refused `Perform`, `Search` and the rest.
 #   5. A second `mailo intents` finds the name taken and leaves quietly (exit 0).
 #   6. The provider ends with the bus, which is the session.
 #
@@ -26,12 +26,12 @@ gone() { ! kill -0 "$1" 2>/dev/null; }
 provider_pid() { pgrep -u "$(id -u)" -f "^$MAILO_BIN intents$" | head -1; }
 busctl_bus() { busctl --address="$BUS" "$@"; }
 summon() {
-  busctl_bus call org.quire.Mail /org/quire/IntentProvider1 org.quire.IntentProvider1 \
+  busctl_bus call org.bardo.Mail /org/bardo/IntentProvider1 org.bardo.IntentProvider1 \
     Summon ts 1 '{"kind":"double_tap"}'
 }
 refused() { # refused MEMBER SIGNATURE ARGS...
   local out
-  out=$(busctl_bus call org.quire.Mail /org/quire/IntentProvider1 org.quire.IntentProvider1 "$@" 2>&1)
+  out=$(busctl_bus call org.bardo.Mail /org/bardo/IntentProvider1 org.bardo.IntentProvider1 "$@" 2>&1)
   [ $? -ne 0 ] && grep -qi "access denied" <<<"$out"
 }
 
@@ -63,9 +63,9 @@ install_into_scratch() {
 }
 check "1. dist/install.sh installs the manifest and the service file" install_into_scratch
 check "1. the manifest is where the router reads it" \
-  cmp -s "$MAILO_REPO/dist/intents/org.quire.Mail.toml" "$PREFIX_DIR/share/quire/intents/org.quire.Mail.toml"
+  cmp -s "$MAILO_REPO/dist/intents/org.bardo.Mail.toml" "$PREFIX_DIR/share/bardo/intents/org.bardo.Mail.toml"
 check "1. the service file names the installed binary" \
-  grep -qx "Exec=$PREFIX_DIR/bin/mailo intents" "$PREFIX_DIR/share/dbus-1/services/org.quire.Mail.service"
+  grep -qx "Exec=$PREFIX_DIR/bin/mailo intents" "$PREFIX_DIR/share/dbus-1/services/org.bardo.Mail.service"
 
 # The stock private bus config of sill's scripts, with the scratch prefix's service directory added.
 sed "s|</busconfig>|  <servicedir>$PREFIX_DIR/share/dbus-1/services</servicedir>\n</busconfig>|" \
@@ -77,8 +77,8 @@ BUS_PID=$(sed -n 2p <<<"$out")
 case "$BUS" in unix:*) ;; *) die "no private bus address: $out" ;; esac
 [ "$BUS" != "${DBUS_SESSION_BUS_ADDRESS:-}" ] || die "not a private bus"
 
-check "2. nothing answers for org.quire.Mail yet" \
-  bash -c '! busctl --address="$1" status org.quire.Mail >/dev/null 2>&1' _ "$BUS"
+check "2. nothing answers for org.bardo.Mail yet" \
+  bash -c '! busctl --address="$1" status org.bardo.Mail >/dev/null 2>&1' _ "$BUS"
 answered=$(summon 2>"$OUT_DIR/summon.err")
 check "2. a call starts the provider, and Summon is declined" test "$answered" = 's "\"declined\""'
 

@@ -42,7 +42,7 @@ code does about that, as of 0.1.0:
 - **Untrusted input is bounded.** Server responses (IMAP literals, JMAP event streams, POP3
   multi-line answers) and fetched bodies are read up to a fixed size.
 - **Secrets are kept in the OS keychain:** the login keychain on macOS, the Credential Manager on
-  Windows, the Secret Service on Linux. Account passwords and OAuth tokens are filed there through porter, and
+  Windows, the Secret Service on Linux. Account passwords and OAuth tokens are filed there through the accounts service, and
   OpenPGP and S/MIME private keys are kept there, never in SQLite.
 - **Attachment names are not trusted.** A name chosen by the sender is reduced to one safe path
   component before anything is written, so a name like `../../x` cannot escape the folder.

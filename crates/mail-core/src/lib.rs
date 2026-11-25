@@ -11,8 +11,8 @@
 //! This crate starts no runtime and reads no environment variable; the front-end owns both and
 //! hands them in.
 //!
-//! This crate never depends on a toolkit that draws (`dioxus`, `ds`, `ds-settings`,
-//! `ds-blitz`): `scripts/check-boundary.sh` fails the build if it does. A function here returns
+//! This crate never depends on a toolkit that draws (`dioxus`, `ds`, `ui-settings`,
+//! `ui-blitz`): `scripts/check-boundary.sh` fails the build if it does. A function here returns
 //! a value for a front-end to word, not the words of one; the modules that still return
 //! terminal prose are named in `scripts/core-prose-allowlist.txt`, to be converted.
 

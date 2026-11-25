@@ -3,10 +3,10 @@
 //! cannot disagree about any of it — they differ only in where the rows live.
 
 use super::{Contact, Kind, Origin, Tally};
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_domain::filter::search_tokens;
 use mail_domain::{Address, MailboxRole};
-use porter_core::AccountId;
 #[cfg(any(test, feature = "testing"))]
 use std::cmp::Ordering;
 

@@ -9,13 +9,13 @@ use super::row::{from_time, json, time, to_json, uuid};
 use crate::account::{NewAccount, StoredAccount};
 use crate::changes::Topics;
 use crate::{FollowUpHold, SenderRecord, StoreError};
+use account_core::AccountId;
 use chrono::{DateTime, NaiveDateTime, Utc};
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::{
     AccountCaps, AccountPlan, Address, DraftId, Identity, IdentityId, IsDefault, LabelId,
     LabelOrigin, MessageId, RemoteRef, ThreadId,
 };
-use porter_core::AccountId;
 use rusqlite::{OptionalExtension, Row, params};
 
 /// The columns of an identity, in the order [`identity_of`] reads them.

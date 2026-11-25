@@ -28,7 +28,7 @@
 //! allows remote images: only an `<img>`'s address is on the consented list.
 
 use cssparser::{
-    ParseError, Parser, ToCss, Token, TokenSerializationType, serialize_identifier,
+    ParseError, Parser, ParserInput, ToCss, Token, TokenSerializationType, serialize_identifier,
     serialize_string,
 };
 use std::borrow::Cow;
@@ -102,7 +102,8 @@ pub(super) fn scrub(css: &str, context: Context) -> Cow<'_, str> {
     if plainly_safe(css) {
         return Cow::Borrowed(css);
     }
-    let mut parser = Parser::new(css);
+    let mut input = ParserInput::new(css);
+    let mut parser = Parser::new(&mut input);
     let mut out = Out {
         css: String::with_capacity(css.len()),
         last: TokenSerializationType::Nothing,
@@ -135,7 +136,7 @@ impl Out {
 }
 
 /// Write `parser`'s tokens, read as `context`, into `out`.
-fn walk(parser: &mut Parser<'_>, context: Context, out: &mut Out) {
+fn walk(parser: &mut Parser<'_, '_>, context: Context, out: &mut Out) {
     // A declaration starts at the head of a block and after each `;`.
     let mut declaration_start = true;
     // The at-keyword the rule being read began with, until its block or `;`.
@@ -203,8 +204,8 @@ fn walk(parser: &mut Parser<'_>, context: Context, out: &mut Out) {
 /// The block is read through and the parser put back where it was, so it is still the caller's
 /// to read. Best-effort: a name split across two selectors or built by a substring match
 /// (`[class*=ilo-ins]`) is not seen, which is why the frame's inset also carries its rules inline.
-fn names_own(parser: &mut Parser<'_>) -> bool {
-    fn read(inner: &mut Parser<'_>) -> bool {
+fn names_own(parser: &mut Parser<'_, '_>) -> bool {
+    fn read(inner: &mut Parser<'_, '_>) -> bool {
         let mut named = false;
         while let Ok(token) = inner.next_including_whitespace_and_comments().cloned() {
             match &token {
@@ -243,7 +244,7 @@ fn says_own(text: &str) -> bool {
 }
 
 /// Write one token that is not structure the walk itself reads.
-fn write(parser: &mut Parser<'_>, token: &Token<'_>, out: &mut Out) {
+fn write(parser: &mut Parser<'_, '_>, token: &Token<'_>, out: &mut Out) {
     match token {
         Token::Ident(name) | Token::IDHash(name) | Token::Hash(name) if is_own(name) => {
             let mut ident = String::with_capacity(name.len() + 3);
@@ -301,7 +302,7 @@ fn unmarked(css: &str) -> Cow<'_, str> {
 }
 
 /// The block just opened, between `open` and `close`, its inside read as `context`.
-fn block(parser: &mut Parser<'_>, open: char, close: char, context: Context, out: &mut Out) {
+fn block(parser: &mut Parser<'_, '_>, open: char, close: char, context: Context, out: &mut Out) {
     let kind = match open {
         '(' => TokenSerializationType::OpenParen,
         _ => TokenSerializationType::Other,
@@ -319,7 +320,7 @@ fn block(parser: &mut Parser<'_>, open: char, close: char, context: Context, out
 
 /// Pass over the rest of a declaration or an at-rule's prelude, through its `;` or to the end of
 /// the block it is in (the parser steps over nested blocks whole).
-fn skip_declaration(parser: &mut Parser<'_>) {
+fn skip_declaration(parser: &mut Parser<'_, '_>) {
     while let Ok(token) = parser.next() {
         if matches!(token, Token::Semicolon) {
             break;

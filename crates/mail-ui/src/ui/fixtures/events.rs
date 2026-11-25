@@ -12,9 +12,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 /// The platform's primary key as the fixtures' windows have it: their keymap is our desktop's
-/// (quire's default for a root with no launcher), where Command, the primary modifier, arrives as
+/// (the UI kit's default for a root with no launcher), where Command, the primary modifier, arrives as
 /// Super. A test that presses a chord of the window holds this, never Ctrl.
-pub(in crate::ui) const PRIMARY: Modifiers = Modifiers::SUPER;
+pub(in crate::ui) const PRIMARY: Modifiers = Modifiers::META;
 
 /// A key pressed with modifiers held: Primary 2, Shift and an arrow.
 #[derive(Debug, Clone)]

@@ -1,5 +1,5 @@
-//! The add-account window's one mapping: porter's `SheetView` to the props of quire's
-//! `ds-shell::accounts` parts, and what the parts report back to the `SheetInput` the service
+//! The add-account window's one mapping: the accounts service's `SheetView` to the props of the UI kit's
+//! `ui-shell::accounts` parts, and what the parts report back to the `SheetInput` the service
 //! is told. The same mapping sill's accounts sheet makes (`sill-overlays/src/accounts_sheet`), in
 //! this window: the sheet is controlled, so the window owns every value a step shows (what is
 //! typed, the cursor, the switches) in a [`Draft`], which with its transitions
@@ -19,36 +19,36 @@
 //! | `Done`        | nothing           | (the window closes)                                     |
 //! | `Consent`     | nothing           | mailo asks no one's consent: it is its service's only caller |
 //!
-//! The server form a person types by hand (porter's `manual_form`) is the same `SignIn` view with
+//! The server form a person types by hand (the accounts service's `manual_form`) is the same `SignIn` view with
 //! more fields: a protocol, a server, a security and a port for each direction, the login name,
 //! and for JMAP a session URL and a token. Three of them are choices (the protocol and the two
 //! securities, `FieldKind::choices()` worded here), a pick refits the form at once
-//! (`porter_sheet::refit`: JMAP has no outgoing server, a port follows protocol and
+//! (`account_sheet::refit`: JMAP has no outgoing server, a port follows protocol and
 //! security until one is typed), and a form `form_problem` finds wrong is not sent: its field is
-//! marked as it is typed, which quire draws as Continue disabled.
+//! marked as it is typed, which the UI kit draws as Continue disabled.
 //!
-//! A typed password lives in the draft and nowhere else, as porter's `SecretText` (its `Debug`
-//! prints nothing); it reaches the parts as quire's `Hidden` and the service as the one
+//! A typed password lives in the draft and nowhere else, as the accounts service's `SecretText` (its `Debug`
+//! prints nothing); it reaches the parts as the UI kit's `Hidden` and the service as the one
 //! `SheetInput::Submit`, and the draft empties it as it sends.
 
-use ds::components::content::provider_mark::MarkProvider;
-use ds_shell::accounts::hidden::Hidden;
-use ds_shell::accounts::model::{
-    Attempt, Choice, CopyState, FieldProblem as ShellProblem, FieldRole, FieldText, FormField,
-    FormPart, Limitation, ProblemKind as ShellProblemKind, ProviderEntry, ProviderKey,
-    ProviderPick, Requirement, ServiceKey, ServiceLine, ServiceOffer, SignInFault as ShellFault,
+use account_capability::{AbsentReason, CapabilityKind};
+use account_core::{LimitReason, ProviderId, SecretText};
+use account_sheet::{
+    FieldKind, FieldProblem, FieldSpec, FieldValue, ProblemKind, RowKind, ServiceState, SheetView,
+    SignInFault,
 };
-use ds_shell::prelude::Recovery;
 pub(super) use mail_client::account::draft::{Action, Out, Sheet, acted, shown};
 use mail_client::account::draft::{
     CopyMark, Draft, FieldDraft, ListKey, is_manual, problem_of, retries,
 };
-use porter_capability::{AbsentReason, CapabilityKind};
-use porter_core::{LimitReason, ProviderId, SecretText};
-use porter_sheet::{
-    FieldKind, FieldProblem, FieldSpec, FieldValue, Presence, ProblemKind, RowKind, ServiceState,
-    SheetView, SignInFault,
+use ui_components::components::content::provider_mark::MarkProvider;
+use ui_shell::accounts::hidden::Hidden;
+use ui_shell::accounts::model::{
+    Attempt, Choice, FieldProblem as ShellProblem, FieldRole, FieldText, FormField, FormPart,
+    Limitation, ProblemKind as ShellProblemKind, ProviderEntry, ProviderKey, ProviderPick,
+    ServiceKey, ServiceLine, ServiceOffer, SignInFault as ShellFault,
 };
+use ui_shell::prelude::Recovery;
 
 // ---------------------------------------------------------------------------------------------
 // Props: what each step is given.
@@ -87,13 +87,13 @@ pub(super) enum Step {
         provider: String,
         mark: MarkProvider,
         url: String,
-        copied: CopyState,
+        copied: bool,
     },
     Code {
         provider: String,
         code: String,
         url: String,
-        copied: CopyState,
+        copied: bool,
     },
     Review(ReviewProps),
     Working {
@@ -107,7 +107,7 @@ pub(super) enum Step {
         /// was given. The window fills it in from what the add was told ([`Step::said`]); the
         /// sheet's view of a failure carries only the fault.
         detail: Option<String>,
-        /// No "Try Again" where porter does not try again ([`retries`]); else quire's default.
+        /// No "Try Again" where the accounts service does not try again ([`retries`]); else the UI kit's default.
         recovery: Option<Recovery>,
     },
 }
@@ -155,8 +155,8 @@ pub(super) fn step_of(sheet: &Sheet) -> Option<Step> {
             providers: rows
                 .iter()
                 .filter(|row| row.kind == RowKind::Provider)
-                // gap(quire): porter's `row.mark_face` has nowhere to go until ProviderEntry
-                // takes a face (`.faced`, quire v0.2.31); the mark id picks a known one.
+                // gap(the UI kit): the accounts service's `row.mark_face` has nowhere to go until ProviderEntry
+                // takes a face (`.faced`, the UI kit v0.2.31); the mark id picks a known one.
                 .map(|row| {
                     ProviderEntry::new(
                         ProviderKey(row.id.as_str().to_owned()),
@@ -241,17 +241,13 @@ pub(super) fn step_of(sheet: &Sheet) -> Option<Step> {
     })
 }
 
-/// One field of the form, as quire's part is given it.
+/// One field of the form, as the UI kit's part is given it.
 fn form_field(field: &FieldDraft, draft: &Draft, manual: bool) -> FormField {
-    let requirement = match field.presence {
-        Presence::Required => Requirement::Required,
-        Presence::Optional => Requirement::Optional,
-    };
     let text = match &field.value {
         FieldValue::Secret(text) => FieldText::Secret(Hidden::new(text.expose())),
         FieldValue::Plain(text) => FieldText::Plain(text.clone()),
     };
-    let mut out = FormField::new(role_of(field.kind), requirement, text);
+    let mut out = FormField::new(role_of(field.kind), field.required, text);
     if !field.kind.choices().is_empty() {
         out = out.choosing(choices_of(field.kind));
     }
@@ -260,7 +256,7 @@ fn form_field(field: &FieldDraft, draft: &Draft, manual: bool) -> FormField {
     }
     // The server form is long enough to be read in parts; the first form (an address, a
     // password) is one group. A port and a security choice have a usual answer, so they wait
-    // under Advanced; quire opens it when one of them is marked.
+    // under Advanced; the UI kit opens it when one of them is marked.
     match manual {
         true if is_advanced(field.kind) => out.in_part(part_of(field.kind)).advanced(),
         true => out.in_part(part_of(field.kind)),
@@ -280,7 +276,7 @@ fn is_advanced(kind: FieldKind) -> bool {
 }
 
 /// The field to mark: what the service said was wrong, or the first field that cannot be right as
-/// typed. An `Invalid` mark is also what quire draws Continue disabled for.
+/// typed. An `Invalid` mark is also what the UI kit draws Continue disabled for.
 fn form_marked(
     specs: &[FieldSpec],
     said: Option<FieldProblem>,
@@ -292,8 +288,6 @@ fn form_marked(
             ProblemKind::Missing => ShellProblemKind::Missing,
             ProblemKind::Refused => ShellProblemKind::Refused,
             ProblemKind::Invalid => ShellProblemKind::Invalid,
-            // A problem this build does not know is read as an invalid entry.
-            _ => ShellProblemKind::Invalid,
         },
         attempt: Attempt(attempt),
     };
@@ -322,13 +316,13 @@ fn part_of(kind: FieldKind) -> FormPart {
         | FieldKind::AppPassword
         | FieldKind::ApiKey
         | FieldKind::Token => FormPart::SignIn,
-        // A kind porter added after these (an AI server's address, `ServerUrl`) is asked where
+        // A kind the accounts service added after these (an AI server's address, `ServerUrl`) is asked where
         // the account is found, with the incoming server's fields.
         _ => FormPart::Incoming,
     }
 }
 
-/// The options of a choice field, each of porter's slugs in mailo's words.
+/// The options of a choice field, each of the accounts service's slugs in mailo's words.
 fn choices_of(kind: FieldKind) -> Vec<Choice> {
     kind.choices()
         .iter()
@@ -379,11 +373,8 @@ fn usual_port(port: FieldKind, draft: &Draft) -> u16 {
     }
 }
 
-fn copy_state(draft: &Draft) -> CopyState {
-    match draft.copied {
-        CopyMark::Idle => CopyState::Idle,
-        CopyMark::Copied => CopyState::Copied,
-    }
+fn copy_state(draft: &Draft) -> bool {
+    draft.copied == CopyMark::Copied
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -409,7 +400,7 @@ pub(super) fn typed(role: FieldRole, text: FieldText) -> Action {
 // ---------------------------------------------------------------------------------------------
 // Words and marks.
 
-/// The role a porter field kind plays in the form.
+/// The role a the accounts service field kind plays in the form.
 pub(super) fn role_of(kind: FieldKind) -> FieldRole {
     match kind {
         FieldKind::Address => FieldRole::Address,
@@ -427,7 +418,7 @@ pub(super) fn role_of(kind: FieldKind) -> FieldRole {
         FieldKind::OutgoingSecurity => FieldRole::OutgoingSecurity,
         FieldKind::SessionUrl => FieldRole::SessionUrl,
         FieldKind::ServerUrl => FieldRole::ServerUrl,
-        // A kind porter adds after these has no role of its own in quire's form yet: it is drawn
+        // A kind the accounts service adds after these has no role of its own in the UI kit's form yet: it is drawn
         // as a server. mailo offers only its mail providers (`run_mail`), none of which asks for
         // one, so `kind_of` never needs the way back.
         _ => FieldRole::Server,
@@ -486,8 +477,8 @@ pub(super) fn mark_of(mark: &str) -> MarkProvider {
     }
 }
 
-/// What a kind of service is called on the review: porter's own name for it, so mailo's review
-/// and porter's say the same.
+/// What a kind of service is called on the review: the accounts service's own name for it, so mailo's review
+/// and the accounts service's say the same.
 pub(super) fn service_name(kind: CapabilityKind) -> &'static str {
     kind.name()
 }
@@ -499,8 +490,6 @@ pub(super) fn limit_of(reason: LimitReason) -> Limitation {
         LimitReason::PickerOnly => Limitation::PickerOnly,
         LimitReason::AppFolderOnly => Limitation::AppFolderOnly,
         LimitReason::ProviderOffersNone => Limitation::ProviderOffersNone,
-        // A limit this build does not know is read as the provider offering none.
-        _ => Limitation::ProviderOffersNone,
     }
 }
 
@@ -512,8 +501,6 @@ pub(super) fn absence_of(reason: AbsentReason) -> Limitation {
         AbsentReason::UnverifiedBuild => Limitation::UnverifiedBuild,
         AbsentReason::TurnedOff => Limitation::TurnedOff,
         AbsentReason::NotOnServer => Limitation::NotOnServer,
-        // A reason this build does not know is read as the provider offering none.
-        _ => Limitation::ProviderOffersNone,
     }
 }
 
@@ -528,19 +515,17 @@ pub(super) fn fault_of(fault: SignInFault) -> ShellFault {
         SignInFault::Cancelled => ShellFault::Cancelled,
         SignInFault::Forbidden => ShellFault::Forbidden,
         SignInFault::StoreFailed => ShellFault::StoreFailed,
-        // An agent's own login, never a mail account's; said as quire's sheet says them.
+        // An agent's own login, never a mail account's; said as the UI kit's sheet says them.
         SignInFault::NoLauncher => ShellFault::NoLauncher,
         SignInFault::NotInstalled => ShellFault::NotInstalled,
         // The launcher did not answer in time: the person waited and nothing came.
         SignInFault::Expired => ShellFault::TimedOut,
         SignInFault::AlreadyAdded => ShellFault::AlreadyAdded,
         // A program on this computer that holds its own sign-in (Tailscale): never a mail
-        // account's either, said as quire's sheet says them.
+        // account's either, said as the UI kit's sheet says them.
         SignInFault::NotRunning => ShellFault::NotRunning,
         SignInFault::SignedOut => ShellFault::SignedOut,
         SignInFault::NotAllowed => ShellFault::NotAllowed,
-        // A fault newer than this build: the sheet says it could not read the answer.
-        _ => ShellFault::Unreadable,
     }
 }
 

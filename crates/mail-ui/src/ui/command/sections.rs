@@ -7,8 +7,8 @@
 //! the mail; the panel keeps the places, people and commands it names, so Return on one goes
 //! there, and with none of them named Return leaves the panel for the list.
 
-use ds::prelude::Icon;
 use mail_client::search::{Results, match_list};
+use ui_components::prelude::Icon;
 
 use super::items::{self, Pick, interpret};
 use mail_ui_kit::menu::MenuItem;
@@ -51,7 +51,7 @@ pub(in crate::ui) struct Destination {
 /// The panel's rows for `query`: `rows` (Recent's, and [`super::items::rows_of`]'s people and
 /// commands) and `places` under the panel's titles, in the panel's order. With nothing typed:
 /// Recent, Places, Commands. Typed: Places and People, then Commands, each capped. A row keeps
-/// its tile: a person leads with their avatar, as quire's result rows draw one.
+/// its tile: a person leads with their avatar, as the UI kit's result rows draw one.
 pub(in crate::ui) fn sections(
     rows: Vec<MenuItem>,
     places: Vec<MenuItem>,

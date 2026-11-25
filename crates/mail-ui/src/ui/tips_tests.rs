@@ -1,5 +1,5 @@
 //! Every button that draws only its icon says what it does on hover, as a Mac control's help
-//! tag does. Under quire's `Ds` a titled button's tip is written as its `aria-description` (the
+//! tag does. Under the UI kit's `Ds` a titled button's tip is written as its `aria-description` (the
 //! web's AXHelp: what a screen reader reads after the name), unless a `Tooltip` wraps it, whose
 //! text is then the tip. A tip that equals the button's name is written as `data-tip` instead of
 //! a description, which would be read twice.
@@ -8,7 +8,7 @@ use super::app::App;
 use super::fixtures::{dispatching, drain_seen, key, realistic};
 use dioxus::prelude::*;
 
-/// An icon-only button's opening tag, and whether the element just before it is a quire
+/// An icon-only button's opening tag, and whether the element just before it is a the UI kit
 /// `Tooltip`'s wrapper.
 struct IconButton<'a> {
     tag: &'a str,
@@ -32,7 +32,7 @@ fn icon_buttons(page: &str) -> Vec<IconButton<'_>> {
         .collect()
 }
 
-/// Whether `tag` is a button whose tip is its own name: quire leaves its `aria-description` out
+/// Whether `tag` is a button whose tip is its own name: the UI kit leaves its `aria-description` out
 /// (it would be read twice) and writes the tip as `data-tip` instead.
 fn tip_is_name(tag: &str) -> bool {
     tag.split_once(r#"data-tip=""#)
@@ -75,8 +75,8 @@ async fn every_icon_button_in_the_composer_has_a_tip() {
 
 /// Every icon-only button in `page` has one tip, and there are at least `least` of them.
 fn every_tip(page: &str, least: usize) {
-    // A tip is quire's: no element carries a bare `title` the browser would draw its own way. An
-    // iframe's title is its accessible name, not a tip. gap(quire): quire's own provider mark
+    // A tip is the UI kit's: no element carries a bare `title` the browser would draw its own way. An
+    // iframe's title is its accessible name, not a tip. gap(the UI kit): the UI kit's own provider mark
     // and Space dot still write one.
     let raw: Vec<&str> = page
         .split('<')
@@ -85,7 +85,7 @@ fn every_tip(page: &str, least: usize) {
         .collect();
     assert!(
         raw.is_empty(),
-        "a bare title where a quire tip belongs:\n{}",
+        "a bare title where a the UI kit tip belongs:\n{}",
         raw.join("\n")
     );
     let buttons = icon_buttons(page);

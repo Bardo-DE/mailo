@@ -2,13 +2,13 @@
 //! temporary config directory only.
 
 use crate::ui::fixtures::{Seen, Work, click, work};
+use account_core::AccountId;
 use dioxus::dioxus_core::VirtualDom;
-use ds::prelude::Check;
 use mail_client::testing::Store as _;
 use mail_client::testing::core::offline::{self, Keep};
 use mail_domain::*;
 use mail_ui_kit::data::account_rows;
-use porter_core::AccountId;
+use ui_components::prelude::Check;
 
 const ADDRESS: &str = "poh@acme.example";
 

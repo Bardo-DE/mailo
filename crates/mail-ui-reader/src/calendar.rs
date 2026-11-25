@@ -3,7 +3,7 @@
 //! The same two questions as the mail-link handler: *what* the window says about it is the
 //! UI's; *where* the calendar is comes from a seam ([`Desk`]), which is the platform's in the
 //! launched window ([`platform`]) and a fake in the tests, which must never reach a real
-//! calendar. The calendar itself is [`porter_calendar::CalendarStore`], the trait every porter
+//! calendar. The calendar itself is [`account_calendar::CalendarStore`], the trait every the accounts service
 //! client shares; [`Desk`] is the same four calls made object-safe so one can be a root context.
 //!
 //! What each platform does:

@@ -28,7 +28,7 @@ pub fn use_hover() -> Hover {
     hover
 }
 
-/// On Blitz, a link in an Original frame is reported by quire as the pointer crosses it, outside
+/// On Blitz, a link in an Original frame is reported by the UI kit as the pointer crosses it, outside
 /// any component (`ui/original/links.rs`): this sets the same `link` a Reader view link sets, read
 /// through the same honesty check, and clears it as the pointer leaves. One report per crossing,
 /// so nothing to debounce.

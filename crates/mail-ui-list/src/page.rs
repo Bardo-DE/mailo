@@ -6,15 +6,11 @@
 //! Conversation does too: it is the place's own choice ([`super::organise`]), and a message to a
 //! row is another list.
 
-use ds::prelude::*;
 use std::collections::BTreeMap;
+use ui_components::prelude::*;
 
 use chrono::{DateTime, TimeZone, Utc};
 use dioxus::prelude::*;
-use ds::components::controls::button_model::{Bezel, ImagePosition};
-use ds::host::measure::MountedRef;
-use ds::root::common::Common;
-use ds::style::tokens::control_size::ControlSize;
 use mail_domain::{Property, Sort, SortDir, ThreadSummary, Threading};
 use mail_ui_kit::fetching::use_status;
 use mail_ui_kit::menu::anchor_at;
@@ -22,6 +18,10 @@ use mail_ui_kit::press::on_primary;
 use mail_ui_kit::view::{PageGroup, PageMenu, PageParts, RowPart, Shell, SortKept};
 use mail_ui_model::copy;
 use std::borrow::Borrow;
+use ui_components::components::controls::button_model::{Bezel, ImagePosition};
+use ui_components::host::measure::MountedRef;
+use ui_components::root::common::Common;
+use ui_components::style::tokens::control_size::ControlSize;
 
 /// One band of the loaded page: its rows, each a conversation's summary or something that holds
 /// one (a message to a row holds its own, beside which message it is).
@@ -190,8 +190,7 @@ pub fn more_items(
     sync: Option<String>,
 ) -> Vec<MenuItem<More>> {
     let toggle = |key: &'static str, part: RowPart, show: &str, hide: &str| {
-        MenuItem::new(More::Part(key), if part.shown() { hide } else { show })
-            .with_after(AfterPick::KeepOpen)
+        MenuItem::new(More::Part(key), if part.shown() { hide } else { show }).with_keep_open(true)
     };
     let mut rows: Vec<MenuItem<More>> = sort
         .map(|sort| MenuItem::Submenu {
@@ -309,7 +308,7 @@ pub fn ListMore(shell: Signal<Shell>, syncs: bool, side_hidden: Signal<bool>) ->
             label: copy::aria::MORE,
             title: Some(copy::tooltips::MORE.to_owned()),
             icon: Some(IconSource::Glyph(Icon::Ellipsis)),
-            shown: if open { Shown::Visible } else { Shown::Hidden },
+            shown: open,
             common: Common {
                 mounted: Some(EventHandler::new(move |event: MountedEvent| {
                     tool.set(Some(MountedRef(event.data())));
@@ -361,7 +360,7 @@ pub fn ListMore(shell: Signal<Shell>, syncs: bool, side_hidden: Signal<bool>) ->
                         shell.write().page_menu = PageMenu::Closed;
                         crate::organise::turn(shell);
                     }
-                    // The menu stays up for the next toggle (`AfterPick::KeepOpen`).
+                    // The menu stays up for the next toggle (`MenuItem::with_keep_open`).
                     More::Part(key) => {
                         let parts = {
                             let mut written = shell.write();
@@ -387,8 +386,8 @@ pub fn ListMore(shell: Signal<Shell>, syncs: bool, side_hidden: Signal<bool>) ->
 mod tests {
     use super::*;
     use chrono::TimeZone;
-    use ds::prelude::{AfterPick, Check, MenuItem};
     use mail_ui_kit::view::RowPart;
+    use ui_components::prelude::{Check, MenuItem};
 
     use mail_domain::*;
 
@@ -534,7 +533,7 @@ mod tests {
         assert!(rows[2..].iter().all(|row| matches!(
             row,
             MenuItem::Item {
-                after: AfterPick::KeepOpen,
+                keep_open: true,
                 ..
             }
         )));

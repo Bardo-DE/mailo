@@ -1,24 +1,24 @@
 //! The Folders section: an account's own mailboxes, nested, and what can be done to them.
 //!
-//! Each folder is quire's `Row` in a source list: a parent is an outline branch that opens and
-//! closes as its triangle asks, its name chooses it, and a right-click opens quire's menu. A new
+//! Each folder is the UI kit's `Row` in a source list: a parent is an outline branch that opens and
+//! closes as its triangle asks, its name chooses it, and a right-click opens the UI kit's menu. A new
 //! folder is named in a row of its own under the folder it goes in; a rename is written in the
 //! name's own place.
 
 use super::folder_parts::{Naming, Said, item};
 use super::folder_row::FolderRow;
 use super::folder_tree::{Section, Show};
+use account_core::AccountId;
 use dioxus::prelude::*;
-use ds::components::lists::list::model::{ListItem, ListStyle};
-use ds::components::lists::row::row::Outline;
-use ds::components::lists::section_header::HeaderAction;
-use ds::host::measure::MountedRef;
-use ds::prelude::*;
 use mail_domain::id::account_id_from_uuid;
 use mail_ui_kit::menu::{Floating, MenuItem};
 use mail_ui_kit::view::Shell;
 use mail_ui_model::copy;
-use porter_core::AccountId;
+use ui_components::components::lists::list::model::{ListItem, ListStyle};
+use ui_components::components::lists::row::row::Outline;
+use ui_components::components::lists::section_header::HeaderAction;
+use ui_components::host::measure::MountedRef;
+use ui_components::prelude::*;
 
 /// One folder, by account and path.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -1,7 +1,7 @@
+use account_core::AccountId;
 use mail_client::testing::{SqliteStore, Store};
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
-use porter_core::AccountId;
 use std::sync::Arc;
 
 /// `account` sending as `email` under `identity`: the default identity a fixture's account is

@@ -5,10 +5,10 @@
 //! no daemon: it answers just enough of the protocol for one `UID FETCH`.
 
 use crate::support::{account, caps, now, with_password};
+use account_secrets::MemorySecrets;
 use mail_domain::*;
 use mail_secrets::ClientRegistry;
 use mail_store::{SqliteStore, Store};
-use porter_secrets::MemorySecrets;
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::net::TcpListener;
 use std::sync::Arc;

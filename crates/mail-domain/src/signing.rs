@@ -1,6 +1,6 @@
 //! The user's own signing and decryption keys, and where they are kept.
 //!
-//! mailo's, not porter's: an account's secrets (passwords, OAuth tokens) are the accounts
+//! mailo's, not the accounts service's: an account's secrets (passwords, OAuth tokens) are the accounts
 //! system's business, but an OpenPGP or S/MIME key belongs to the person and outlives any one
 //! account, so it stays in mailo's own store (design/31, D14).
 //!
@@ -9,7 +9,7 @@
 
 use crate::pgp::Fingerprint;
 use crate::smime::CertFingerprint;
-use porter_core::AccountId;
+use account_core::AccountId;
 use std::fmt;
 
 /// Which key, by the name its kind is known by everywhere else.

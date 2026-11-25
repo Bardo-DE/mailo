@@ -2,10 +2,10 @@
 //! way, and the order is kept in `settings.toml` under the inbox's key; a window opened over a
 //! kept order lists the inbox in it from its first rows.
 
-use ds_harness::Harness;
 use mail_domain::{Property, Sort, SortDir};
 use mail_ui_model::copy;
 use mail_ui_model::settings::ListOrder;
+use ui_harness::Harness;
 
 use super::look::row;
 use super::seed::INBOX;

@@ -4,43 +4,42 @@
 //! there yet: nothing is added until its Create Space, with a name, and going back drops it. A
 //! Space's row leads with its grip: dragged up or down by it, the Space takes its new place in the
 //! order, which is the sidebar's and ⌘1 to ⌘9's. A Space's page is what the Space's menu holds (Appearance, Accounts ▸), and where its
-//! Edit Space… opens: its name, its colour (quire's presets, and Custom, whose popover holds the
+//! Edit Space… opens: its name, its colour (the UI kit's presets, and Custom, whose popover holds the
 //! colour field), its theme, the accounts it shows, and, last and alone, Delete Space…, which asks
 //! first and is there only while another Space is.
 //!
 //! The Space's menu, a right click on the Space's name, stays the quick way in; this is where
 //! the same things are found. A Space needs a name: an emptied name field is its error and is
 //! not kept, and leaving the field puts the name back. The window edits the Spaces through its
-//! own quire handle ([`super::root`]): a pick is written at once (`frame::keep`) and the other windows read the
+//! own the UI kit handle ([`super::root`]): a pick is written at once (`frame::keep`) and the other windows read the
 //! file again. A name is changed as it is typed and written when the field is left, on Return,
 //! or when the page is left. A colour is shown as it is dragged and written when Custom's popover
 //! closes, or at once for a preset.
 
+use account_core::AccountId;
 use dioxus::prelude::*;
-use ds::components::app::space_editor::swatches::PresetSwatches;
-use ds::components::controls::button_model::ButtonRole;
-use ds::components::controls::choice::Choice;
-use ds::components::controls::segmented::{SegmentedControl, Tracking};
-use ds::components::fields::field_row::FieldRow;
-use ds::components::fields::text_field_model::{Invalid, Validity};
-use ds::components::lists::list::model::ListStyle;
-use ds::components::lists::row::size::RowSize;
-use ds::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
-use ds::motion::detail::stamp::EventStamp;
-use ds::prelude::*;
-use ds::root::common::Common;
-use ds::style::appearance::theme::Theme;
-use ds::style::scope::use_scope;
-use ds::style::space::dot_paint::DotPaint;
-use ds::style::space::look::SpaceLook;
-use ds::style::space::palette::derive;
 use mail_client::profile::ProfileId;
 use mail_ui_kit::data::account_names as accounts;
 use mail_ui_kit::space::toggled;
 use mail_ui_kit::space::{Handle, Mail, Space, SpaceId};
 use mail_ui_kit::view::{Shell, SpacesPage};
 use mail_ui_model::copy;
-use porter_core::AccountId;
+use ui_components::components::app::space_editor::swatches::PresetSwatches;
+use ui_components::components::controls::choice::Choice;
+use ui_components::components::controls::segmented::{SegmentedControl, Tracking};
+use ui_components::components::fields::field_row::FieldRow;
+use ui_components::components::fields::text_field_model::{Invalid, Validity};
+use ui_components::components::lists::list::model::ListStyle;
+use ui_components::components::lists::row::size::RowSize;
+use ui_components::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
+use ui_components::motion::detail::stamp::EventStamp;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
+use ui_components::style::appearance::theme::Theme;
+use ui_components::style::scope::use_scope;
+use ui_components::style::space::dot_paint::DotPaint;
+use ui_components::style::space::look::SpaceLook;
+use ui_components::style::space::palette::derive;
 
 /// The key of the New Space row, which no Space's id can be.
 const NEW: &str = " new";
@@ -272,7 +271,7 @@ fn SpacePage(shell: Signal<Shell>, handle: Handle, space: SpaceId) -> Element {
                 div { class: "acct-actions",
                     Button {
                         label: copy::controls::DELETE_SPACE,
-                        role: ButtonRole::Destructive,
+                        destructive: true,
                         common: Common { aria_label: Some(copy::confirm::delete_space(&name)), ..Common::default() },
                         onclick: mail_ui_kit::press::on_primary(move || deleting.set(Deleting::Asking)),
                     }

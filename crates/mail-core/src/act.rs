@@ -8,13 +8,13 @@
 //! same undo.
 
 use crate::error::Logged;
+use account_core::AccountId;
 use chrono::Utc;
 use mail_domain::*;
 use mail_logic::accounts::Accounts;
 use mail_logic::act::{Act, ActSnapshot, TakeBackSnapshot, Waiting};
 use mail_logic::undo::Undo;
 use mail_store::{SqliteStore, Store};
-use porter_core::AccountId;
 
 /// Take back one operation: its inverse, written like any other patch, and the reverse queued
 /// for the server when the operation had told it anything.

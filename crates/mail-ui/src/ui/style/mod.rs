@@ -1,12 +1,12 @@
 //! The shell's stylesheet: layout only.
 //!
-//! Real `.css` files, stitched at compile time and drawn by `ds::prelude::AppStyle`, which puts
-//! them in quire's `app` cascade layer (after `ds`, before the person's own `style.css`). What
+//! Real `.css` files, stitched at compile time and drawn by `ui_components::prelude::AppStyle`, which puts
+//! them in the UI kit's `app` cascade layer (after `ds`, before the person's own `style.css`). What
 //! these files hold is where mailo puts things (the window's grid, the reader's column, the
-//! composer's page); how anything looks is quire's: every colour, size, radius, weight, shadow
-//! and duration is a token, every control a quire component, every animation quire's. quire's
+//! composer's page); how anything looks is the UI kit's: every colour, size, radius, weight, shadow
+//! and duration is a token, every control a the UI kit component, every animation the UI kit's. the UI kit's
 //! lint holds the line (`lint::assert_clean` at `Profile::Strict`, and the markup lint over the
-//! rendered window); a rule that needs a value quire has no token for is a request to quire,
+//! rendered window); a rule that needs a value the UI kit has no token for is a request to the UI kit,
 //! never a literal here.
 //!
 //! The order below is the cascade and is load-bearing. Each run of files is one `concat!` and not
@@ -39,11 +39,11 @@ pub(super) static STYLE: std::sync::LazyLock<&'static str> = std::sync::LazyLock
 #[cfg(test)]
 pub(in crate::ui) mod tests {
     use super::STYLE;
-    use ds_lint::{LintConfig, Offence, Profile, Rule, assert_clean, markup};
+    use ui_lint::{LintConfig, Offence, Profile, Rule, assert_clean, markup};
 
-    /// Everything the window's markup is styled by: quire's stylesheet, then mailo's.
+    /// Everything the window's markup is styled by: the UI kit's stylesheet, then mailo's.
     pub(in crate::ui) fn full_css() -> String {
-        format!("{}\n{}", ds::stylesheet(), *STYLE)
+        format!("{}\n{}", ui_components::stylesheet(), *STYLE)
     }
 
     /// The custom properties mailo's own rules use that the stylesheet does not declare: the
@@ -56,11 +56,11 @@ pub(in crate::ui) mod tests {
             profile: Profile::Strict,
             own_vars: PER_ELEMENT.iter().map(|name| (*name).to_owned()).collect(),
             exceptions: super::exceptions::STYLE,
-            ..LintConfig::new(&ds::kits())
+            ..LintConfig::new(&ui_components::kits())
         }
     }
 
-    /// The offences the markup lint finds in `html` drawn with mailo's and quire's sheets: raw
+    /// The offences the markup lint finds in `html` drawn with mailo's and the UI kit's sheets: raw
     /// controls, raw vectors and literal colours in a `style`, beside unstyled classes.
     pub(in crate::ui) fn markup_offences(html: &str) -> Vec<Offence> {
         markup(
@@ -68,7 +68,7 @@ pub(in crate::ui) mod tests {
             &full_css(),
             &LintConfig {
                 exceptions: super::exceptions::MARKUP,
-                ..LintConfig::new(&ds::kits())
+                ..LintConfig::new(&ui_components::kits())
             },
         )
     }
@@ -112,7 +112,7 @@ pub(in crate::ui) mod tests {
     }
 
     /// The window's first frame with a conversation open in the reader, and the command menu's
-    /// open menus. The Space's menu and its parts are quire's, styled by quire's sheet.
+    /// open menus. The Space's menu and its parts are the UI kit's, styled by the UI kit's sheet.
     async fn frame_markup() -> String {
         use crate::ui::app::App;
         use crate::ui::fixtures::work;
@@ -131,7 +131,7 @@ pub(in crate::ui) mod tests {
         dioxus_ssr::render(&dom) + &dioxus_ssr::render(&menus)
     }
 
-    /// Coherence rule 1: mailo's own stylesheet at quire's strictest profile, spacing included.
+    /// Coherence rule 1: mailo's own stylesheet at the UI kit's strictest profile, spacing included.
     /// Every exception is named with its reason, and one that no longer suppresses anything
     /// fails here (`assert_clean` reports a stale exception) rather than hiding a later offence.
     #[test]
@@ -473,7 +473,7 @@ pub(in crate::ui) mod tests {
     }
 
     /// Colour rule: the stylesheet names no colour. A hex, a colour function or a named colour in
-    /// a property that paints is a value nobody can retheme; quire's tokens are the palette.
+    /// a property that paints is a value nobody can retheme; the UI kit's tokens are the palette.
     #[test]
     fn the_stylesheet_names_no_colour() {
         const PAINTS: &[&str] = &[
@@ -527,8 +527,8 @@ pub(in crate::ui) mod tests {
 
     /// Colour rule: the ink ladder. Text is `--ink` (content), `--ink-soft` (labels) or
     /// `--ink-faint` (metadata); a status says a fact in `--danger` or `--warn`; the frame's own
-    /// ink is the sidebar's. And state is quire's: nothing here dims by opacity but to fade a part
-    /// in or out (0 and 1), so hover, pressed, disabled and selected are drawn by quire alone.
+    /// ink is the sidebar's. And state is the UI kit's: nothing here dims by opacity but to fade a part
+    /// in or out (0 and 1), so hover, pressed, disabled and selected are drawn by the UI kit alone.
     #[test]
     fn ink_is_a_ladder_and_state_is_not_an_opacity() {
         const INKS: &[&str] = &[
@@ -554,7 +554,7 @@ pub(in crate::ui) mod tests {
         assert!(dimmed.is_empty(), "state drawn by opacity: {dimmed:#?}");
     }
 
-    /// Colour rule: the accent is for the primary action, which is quire's button. In mailo's own
+    /// Colour rule: the accent is for the primary action, which is the UI kit's button. In mailo's own
     /// rules it appears only where the person's text takes it: the caret, a selection, a link, a
     /// ticked box, and the ring round a drop target.
     #[test]
@@ -805,7 +805,7 @@ pub(in crate::ui) mod tests {
         }
     }
 
-    /// The `.card` rule's declarations that matter. The window is quire's `SplitView`, whose last
+    /// The `.card` rule's declarations that matter. The window is the UI kit's `SplitView`, whose last
     /// pane takes what the others leave; without `min-width: 0` on the card a long subject widens
     /// the window past the screen. The card is paper, not frame: it resets the text colour to the
     /// paper's ink, or anything on it would inherit the frame's ink, which reads in one scheme and

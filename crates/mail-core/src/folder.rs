@@ -8,12 +8,12 @@
 pub use mail_domain::folder::Refusal;
 
 use crate::error::{CoreError, Logged};
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_domain::folder::{FolderContents, FolderCtx, plan};
 use mail_domain::{Applied, Folder, FolderWork, Incoming, MailboxRef};
 use mail_logic::accounts::Accounts;
 use mail_store::{SqliteStore, Store};
-use porter_core::AccountId;
 
 /// Make a folder change: here at once, on the server when the outbox next drains.
 ///

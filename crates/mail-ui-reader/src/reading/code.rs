@@ -8,13 +8,13 @@
 //! clipboard history and cloud sync, which the host's plain copy does not do.
 
 use dioxus::prelude::*;
-use ds::components::content::label::{LabelRole, LabelStyle};
-use ds::components::controls::button_model::Bezel;
-use ds::prelude::*;
-use ds::root::common::Common;
 use mail_domain::{BlobId, MessageId};
 use mail_ui_kit::press::on_primary;
 use mail_ui_model::copy::{controls, status, toasts};
+use ui_components::components::content::label::{LabelRole, LabelStyle};
+use ui_components::components::controls::button_model::Bezel;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
 
 /// The line for one message, once its code is known; nothing for a message with none.
 ///

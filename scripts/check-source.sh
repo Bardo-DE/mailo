@@ -3,7 +3,7 @@
 #
 # Which crate may depend on which is `scripts/boundary.toml`, checked by `scripts/check-boundary.sh`.
 # This script holds the rest: words the lower crates may not use, the paths that may name anyview,
-# the files still listed in the ratchets, symbols that moved to porter, and what a library may do
+# the files still listed in the ratchets, symbols that moved to the accounts service, and what a library may do
 # (start a runtime, read the environment, print, speak SQL).
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
@@ -128,8 +128,8 @@ if library_code crates/mail-logic/src crates/mail-core/src \
   echo "mail-core touches the terminal: return a typed outcome and let mail-cli word and print it (log:: is fine)"
   fail=1
 fi
-# Names that moved to porter, or went with the types they named, must not creep back in. mailo
-# names accounts, secrets and OAuth issuers with `porter_core` and `porter_provider`'s types
+# Names that moved to the accounts service, or went with the types they named, must not creep back in. mailo
+# names accounts, secrets and OAuth issuers with `account_core` and `account_provider`'s types
 # (`AccountId`, `SecretKey`, `SecretPurpose`, `Credential`, `Issuer`), and keeps its own signing
 # keys in `mail_domain::signing`. So there is no `OAuthIssuer`; no `mail_domain::AccountId` (or
 # `Credential`, `SecretKey`, `SecretPurpose`) to import; no `AccountId` minted from a UUID by a
@@ -137,34 +137,34 @@ fi
 # as a `SecretPurpose` or a `Credential`.
 #
 # Then what went with account secrets: mailo's own `Secrets` trait, `KeyringSecrets` and
-# `MapSecrets` (an account's secrets are `porter_secrets::Secrets`, held as
+# `MapSecrets` (an account's secrets are `account_secrets::Secrets`, held as
 # `mail_runtime::AccountSecrets`; signing keys are `SigningStore`), the `secrets` module they
 # lived in, and the signing methods the one trait carried (`get_signing`, `put_signing`,
-# `forget_signing`). `mail_runtime::KeyringSecrets` is porter's `KeyringSecrets` under another
-# crate's name, so it is forbidden by that path and `porter_secrets::KeyringSecrets` is not.
+# `forget_signing`). `mail_runtime::KeyringSecrets` is the accounts service's `KeyringSecrets` under another
+# crate's name, so it is forbidden by that path and `account_secrets::KeyringSecrets` is not.
 #
 # Then what went with account discovery: the preset table's lookup by address
 # (`presets::preset_for`, `preset_for_mail_exchanger`, which provider an address belongs to is
-# porter's provider files' `matching` now, and what is built-in is `mail_core::discover::known`),
-# the personal-Microsoft test (`is_personal_microsoft`; `issuer_named` stays in mailo: porter-discover
+# the accounts service's provider files' `matching` now, and what is built-in is `mail_core::discover::known`),
+# the personal-Microsoft test (`is_personal_microsoft`; `issuer_named` stays in mailo: account-discover
 # hands over the document's issuer as data, the mapping to a preset is mailo's), and the two modules
 # that held discovery: `mail_proto::discover` (what each answer meant) and `mail_runtime::discover` (the search, over reqwest and hickory), which are
-# `porter_discover`'s now, over `mail_runtime::lookup`'s two seams.
+# `account_discover`'s now, over `mail_runtime::lookup`'s two seams.
 #
 # Then what went with OAuth: the four modules (`mail_runtime::oauth`, `signin`, `renewal`,
 # `loopback`, and inside the crate `crate::oauth` and the like) and the types they held
 # (`OAuthRegistry`, `Registration`, `Renewal`, `Loopback`, `Pending`, `Freshness`, the
 # `oauth2` crate). PKCE, the loopback listener, the exchanges and the client registry are
-# `porter_oauth`'s; keeping a token fresh is `mail_runtime::tokens`, behind `TokenSource`.
+# `account_oauth`'s; keeping a token fresh is `mail_runtime::tokens`, behind `TokenSource`.
 #
 # Then what went with the add-account sheet: its three modules (`add_account::flow`, `sheet` and
 # `copy`, the machine, the sheet drawn over it and the words for its refusals) and the sheet itself
-# (`AddAccountSheet`), with the `Shell::adding` it was open by. The machine is porter's
-# (`porter_sheet`), run by the service `porter_client_inproc` hosts, and the window is `add_account::window`, drawn
-# with `ds-shell::accounts`.
+# (`AddAccountSheet`), with the `Shell::adding` it was open by. The machine is the accounts service's
+# (`account_sheet`), run by the service `account_client_inproc` hosts, and the window is `add_account::window`, drawn
+# with `ui-shell::accounts`.
 FORBIDDEN_SYMBOLS='\bOAuthRegistry\b|\bmail_(runtime|secrets|net|engine)::adopt\b|\bmail_app::adoption\b|\bunadopted_accounts\b|\bmark_secrets_adopted\b|\bmail_(runtime|secrets|net|engine)::(oauth|signin|renewal|loopback)\b|\bmail_(runtime|secrets|net|engine)::\{[^}]*\b(oauth|signin|renewal|loopback|Renewal|Registration|Loopback)\b|\bmail_(runtime|secrets|net|engine)::(Renewal|Registration|Loopback)\b|\bcrate::(oauth|signin|renewal|loopback)\b|\bsignin::(http_client|renew|graph_token|default_path)\b|\boauth2::|\bwith_renewal\b|\bOAuthIssuer\b|\bAccountId::(from_uuid|generate)\b|\bSecretPurpose::(AddressBook|OpenPgp|Smime)\b|\bCredential::(OpenPgp|SmimeKey)\b|\bmail_domain::(AccountId|Credential|SecretKey|SecretPurpose)\b|\bMapSecrets\b|\bmail_(runtime|secrets|net|engine)::(KeyringSecrets|Secrets|MapSecrets|secrets)\b|\bmail_(runtime|secrets|net|engine)::\{[^}]*\b(KeyringSecrets|Secrets|MapSecrets)\b|\bdyn Secrets\b|\b(get|put|forget)_signing\b|\bcrate::secrets\b|\bpresets::preset_for\b|\bpresets::\{[^}]*\bpreset_for\b|\bpreset_for\(|\bpreset_for_mail_exchanger\b|\bis_personal_microsoft\b|\bmail_proto::discover\b|\bmail_(runtime|secrets|net|engine)::discover\b|\bmail_(proto|runtime|secrets|net|engine)::\{[^}]*\bdiscover\b|\badd_account::(flow|sheet|copy)\b|\bAddAccountSheet\b|\bshell\.(read|write)\(\)\.adding\b'
 if grep -rnE "$FORBIDDEN_SYMBOLS" crates --include='*.rs' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//'; then
-  echo "a symbol that moved to porter (or was deleted with its type) is back: see FORBIDDEN_SYMBOLS in scripts/check-source.sh"
+  echo "a symbol that moved to the accounts service (or was deleted with its type) is back: see FORBIDDEN_SYMBOLS in scripts/check-source.sh"
   fail=1
 fi
 
@@ -172,7 +172,7 @@ fi
 # accountd's. The link (`mail_runtime::link`, its secrets and tokens, `Link`, `Accountd`), the
 # `granted` plan, the held accounts it set aside and the app's `accountd` module are not to come
 # back by name; accountd's sign-in help, when it comes, is a sign-in like any other.
-LINKED_SYMBOLS='\b(porter_dbus|ds_desktop)\b|\bmail_(runtime|secrets|net|engine|core)::link\b|\bLinkedSecrets\b|\bLinkedTokens\b|\bAuthPlan::Granted\b|\bset_granted_only\b|\bheld_accounts\b|\bHELD_LINE\b|\bcrate::accountd\b|\bmail_app::accountd\b|\binstall_link\b'
+LINKED_SYMBOLS='\b(account_dbus|ui_desktop)\b|\bmail_(runtime|secrets|net|engine|core)::link\b|\bLinkedSecrets\b|\bLinkedTokens\b|\bAuthPlan::Granted\b|\bset_granted_only\b|\bheld_accounts\b|\bHELD_LINE\b|\bcrate::accountd\b|\bmail_app::accountd\b|\binstall_link\b'
 if grep -rnE "$LINKED_SYMBOLS" crates --include='*.rs' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//'; then
   echo "linked mode is gone: see LINKED_SYMBOLS in scripts/check-source.sh"
   fail=1
@@ -196,10 +196,10 @@ fi
 # A library crate pays for nothing it was not asked for: its default features carry none of the
 # platform keyring, the desktop's extras, the Secret Service or the test doubles. `mail-crypto`'s
 # halves and `mail-core`'s `pdf` and `mail-agent`'s `desktop` are the defaults a plain user expects; the rest the
-# program names. (`mail-app` is the program: its own `quire-desktop` default is its build's choice.)
+# program names. (`mail-app` is the program: its own `desktop` default is its build's choice.)
 for crate in mail-domain mail-mime mail-crypto mail-archive mail-pim mail-editor mail-reader mail-logic mail-store mail-proto mail-net mail-secrets mail-runtime mail-engine mail-agent mail-core; do
-  if grep -E '^default[[:space:]]*=' "crates/$crate/Cargo.toml" | grep -E 'quire-desktop|keyring|oo7|testing'; then
-    echo "crates/$crate/Cargo.toml: a library's default features must not include quire-desktop, keyring, oo7 or testing"
+  if grep -E '^default[[:space:]]*=' "crates/$crate/Cargo.toml" | grep -E 'desktop|keyring|oo7|testing'; then
+    echo "crates/$crate/Cargo.toml: a library's default features must not include desktop, keyring, oo7 or testing"
     fail=1
   fi
 done

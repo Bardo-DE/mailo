@@ -7,6 +7,8 @@
 //! new connection.
 
 use crate::fixture::now;
+use account_core::stream::{ByteStream, DuplexEnd};
+use account_core::{AccountId, Credential, SecretText};
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_engine::AccountEngine;
@@ -17,8 +19,6 @@ use mail_proto::{ImapAuth, ImapCommand, ImapSession};
 use mail_runtime::{IDLE_REARM, RuntimeError, Woke};
 use mail_secrets::testing::memory_secrets;
 use mail_store::SqliteStore;
-use porter_core::stream::{ByteStream, DuplexEnd};
-use porter_core::{AccountId, Credential, SecretText};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

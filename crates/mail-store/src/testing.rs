@@ -6,13 +6,13 @@
 //! is `{}`, the oldest shape the fixtures wrote) asks for it here.
 
 use crate::SqliteStore;
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::{
     AccountPlan, DraftId, Identity, IdentityId, IsDefault, LabelId, LabelOrigin, MessageId,
     SyncCursor,
 };
-use porter_core::AccountId;
 use rusqlite::{Connection, params};
 
 /// A store in memory, with a scratch directory for its blobs that goes when it does.

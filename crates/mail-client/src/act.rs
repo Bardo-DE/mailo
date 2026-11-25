@@ -8,6 +8,7 @@
 //! What a caller shows meanwhile is its own: [`after`] says what an op will make of a
 //! conversation, as near as its summary tells, so a caller can stop listing it at once.
 
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_domain::{
     Filter, LabelId, MatchCtx, MessageId, Op, OpPreview, Target, ThreadId, ThreadSummary, View,
@@ -15,7 +16,6 @@ use mail_domain::{
 };
 use mail_logic::undo::Undo;
 use mail_store::{Generation, SqliteStore, Store};
-use porter_core::AccountId;
 
 /// A change the client makes, on a thread of its own.
 ///

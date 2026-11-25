@@ -11,14 +11,14 @@ use crate::press::on_primary;
 use crate::toolbar::{Tool, ToolButton};
 use crate::view::{Shell, Shortcut, mute_label, op_for_selection};
 use dioxus::prelude::*;
-use ds::components::controls::button_model::{Bezel, ImagePosition};
-use ds::prelude::*;
-use ds::root::common::Common;
-use ds::style::tokens::control_size::ControlSize;
 use mail_client::Client;
 use mail_client::conversation::mute_for_all;
 use mail_domain::*;
 use mail_ui_model::copy::{aria, menus, status, tooltips};
+use ui_components::components::controls::button_model::{Bezel, ImagePosition};
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
+use ui_components::style::tokens::control_size::ControlSize;
 
 /// What `action` does to the conversations it means among `listed`: the picked ones, or with
 /// none picked the open one. One gesture, one undo. Returns how many it reached.

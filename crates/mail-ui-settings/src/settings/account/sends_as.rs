@@ -8,24 +8,23 @@
 //! off the account at once; a draft written as it goes back to the account's own address
 //! (`mail_core::identity::remove_alias`), so nothing is lost and nothing asks first.
 //!
-//! The add sheet has no name field: its fields are porter's sign-in form, which names none, and a
+//! The add sheet has no name field: its fields are the accounts service's sign-in form, which names none, and a
 //! browser sign-in has no form at all. So the name is given here, for a new account and an old
 //! one alike.
 
+use account_core::AccountId;
 use dioxus::prelude::*;
-use ds::components::content::label::Label;
-use ds::components::controls::button_model::ButtonRole;
-use ds::components::fields::field_row::FieldRow;
-use ds::components::lists::list::model::ListStyle;
-use ds::components::lists::row::size::RowSize;
-use ds::prelude::*;
-use ds::root::common::Common;
 use mail_client::identity::Typed;
 use mail_domain::{Identity, IdentityId, IsDefault};
 use mail_ui_kit::common::Problem;
 use mail_ui_kit::press::on_primary;
 use mail_ui_model::copy;
-use porter_core::AccountId;
+use ui_components::components::content::label::Label;
+use ui_components::components::fields::field_row::FieldRow;
+use ui_components::components::lists::list::model::ListStyle;
+use ui_components::components::lists::row::size::RowSize;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
 
 /// The key of the Add Alias… row, which no identity's id can be.
 const ADD: &str = " add-alias";
@@ -290,7 +289,7 @@ pub fn SendsAs(account: AccountId) -> Element {
                 if let Some(id) = open.id {
                     Button {
                         label: copy::controls::REMOVE_ALIAS,
-                        role: ButtonRole::Destructive,
+                        destructive: true,
                         common: Common { aria_label: Some(copy::controls::REMOVE_ALIAS.to_owned()), ..Common::default() },
                         onclick: on_primary(move || remove(id, editing)),
                     }

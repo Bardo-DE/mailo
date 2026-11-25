@@ -7,6 +7,9 @@
 
 use crate::jmap_fake;
 
+use account_core::SecretText;
+use account_core::{AccountId, Credential, SecretKey, SecretPurpose};
+use account_secrets::MemorySecrets;
 use chrono::{DateTime, TimeZone, Utc};
 use jmap_fake::{Fake, PASSWORD, USER};
 use mail_domain::id::account_id_from_uuid;
@@ -14,9 +17,6 @@ use mail_domain::*;
 use mail_runtime::{JmapEngine, Searched, SyncReport, Woke};
 use mail_secrets::AccountSecrets;
 use mail_store::{SqliteStore, Store};
-use porter_core::SecretText;
-use porter_core::{AccountId, Credential, SecretKey, SecretPurpose};
-use porter_secrets::MemorySecrets;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::watch;

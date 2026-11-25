@@ -5,9 +5,10 @@ use super::{
 use crate::intent::{Intent, Scope, intent};
 use crate::keymap::{Keymap as User, bind, load, save};
 use crate::view::Shortcut;
-use chordkit::{Action, Context, Desktop, Keymap as Chords, Overrides, Platform, StandardAction};
+use dioxus::html::input_data::keyboard_types::NamedKey;
 use dioxus::prelude::{Key, Modifiers};
-use ds::base::command::shortcut_text;
+use keymap::{Action, Context, Desktop, Keymap as Chords, Overrides, Platform, StandardAction};
+use ui_components::base::command::shortcut_text;
 
 fn ours() -> Platform {
     Platform::Linux {
@@ -33,7 +34,7 @@ fn every_platform() -> [Platform; 6] {
 }
 
 /// `platform`'s conventions with the keys the person chose laid over them and every action mailo
-/// declares registered, as a window has them: quire applies the overrides to what the source
+/// declares registered, as a window has them: the UI kit applies the overrides to what the source
 /// gives, then makes the registration, a chord at a time. What was refused comes back too.
 fn settled_with(platform: Platform, user: &User) -> (Chords, Vec<String>) {
     let (mut map, problems) = Chords::conventional(platform).with_overrides(&overrides_of(user));
@@ -118,7 +119,7 @@ fn character(text: &str) -> Key {
 fn a_press_is_the_action_the_platform_s_chord_names() {
     const NONE: Modifiers = Modifiers::empty();
     const SHIFT: Modifiers = Modifiers::SHIFT;
-    const SUPER: Modifiers = Modifiers::SUPER;
+    const META: Modifiers = Modifiers::META;
     const CTRL: Modifiers = Modifiers::CONTROL;
     use Heard::{Mail, Own as Chord, Standard};
     let windows = Platform::Windows;
@@ -145,16 +146,23 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
         (
             "Down",
             ours(),
-            Key::ArrowDown,
+            Key::Named(NamedKey::ArrowDown),
             NONE,
             false,
             Some(Mail(Shortcut::Next)),
         ),
-        ("Down in a field", ours(), Key::ArrowDown, NONE, true, None),
+        (
+            "Down in a field",
+            ours(),
+            Key::Named(NamedKey::ArrowDown),
+            NONE,
+            true,
+            None,
+        ),
         (
             "Up",
             ours(),
-            Key::ArrowUp,
+            Key::Named(NamedKey::ArrowUp),
             NONE,
             false,
             Some(Mail(Shortcut::Previous)),
@@ -178,7 +186,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
         (
             "Shift Down",
             ours(),
-            Key::ArrowDown,
+            Key::Named(NamedKey::ArrowDown),
             SHIFT,
             false,
             Some(Mail(Shortcut::ExtendNext)),
@@ -186,7 +194,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
         (
             "Shift Up",
             ours(),
-            Key::ArrowUp,
+            Key::Named(NamedKey::ArrowUp),
             SHIFT,
             false,
             Some(Mail(Shortcut::ExtendPrevious)),
@@ -210,7 +218,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
         (
             mail_ui_model::copy::menus::DELETE,
             ours(),
-            Key::Delete,
+            Key::Named(NamedKey::Delete),
             NONE,
             false,
             Some(Mail(Shortcut::Trash)),
@@ -234,7 +242,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
         (
             "Esc",
             ours(),
-            Key::Escape,
+            Key::Named(NamedKey::Escape),
             NONE,
             false,
             Some(Mail(Shortcut::Back)),
@@ -242,7 +250,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
         (
             "Esc in a field",
             ours(),
-            Key::Escape,
+            Key::Named(NamedKey::Escape),
             NONE,
             true,
             Some(Mail(Shortcut::Back)),
@@ -275,7 +283,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
             "⌘N is New",
             ours(),
             character("n"),
-            SUPER,
+            META,
             true,
             Some(Standard(StandardAction::New)),
         ),
@@ -283,7 +291,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
             "⌘K",
             ours(),
             character("k"),
-            SUPER,
+            META,
             false,
             Some(Chord(Own::Search)),
         ),
@@ -291,22 +299,22 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
             "⌘K in a field",
             ours(),
             character("k"),
-            SUPER,
+            META,
             true,
             Some(Chord(Own::Search)),
         ),
         (
             "⌘⌫",
             ours(),
-            Key::Backspace,
-            SUPER,
+            Key::Named(NamedKey::Backspace),
+            META,
             false,
             Some(Standard(StandardAction::MoveToTrash)),
         ),
         (
             mail_ui_model::copy::menus::DELETE,
             ours(),
-            Key::Delete,
+            Key::Named(NamedKey::Delete),
             NONE,
             false,
             Some(Mail(Shortcut::Trash)),
@@ -314,7 +322,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
         (
             "Delete in CUA",
             windows,
-            Key::Delete,
+            Key::Named(NamedKey::Delete),
             NONE,
             false,
             Some(Standard(StandardAction::MoveToTrash)),
@@ -330,8 +338,8 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
         (
             "⌘Return",
             ours(),
-            Key::Enter,
-            SUPER,
+            Key::Named(NamedKey::Enter),
+            META,
             true,
             Some(Chord(Own::Send)),
         ),
@@ -339,7 +347,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
             "⌥⌘C is Cc",
             ours(),
             character("c"),
-            SUPER | Modifiers::ALT,
+            META | Modifiers::ALT,
             true,
             Some(Chord(Own::AddCc)),
         ),
@@ -347,7 +355,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
             "⌥⌘B is Bcc",
             ours(),
             character("b"),
-            SUPER | Modifiers::ALT,
+            META | Modifiers::ALT,
             true,
             Some(Chord(Own::AddBcc)),
         ),
@@ -355,7 +363,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
             "⌥⌘U is the quick filter's Unread",
             ours(),
             character("u"),
-            SUPER | Modifiers::ALT,
+            META | Modifiers::ALT,
             false,
             Some(Chord(Own::FilterUnread)),
         ),
@@ -363,7 +371,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
             "⌥⌘U on a Mac",
             Platform::MacOs,
             character("u"),
-            SUPER | Modifiers::ALT,
+            META | Modifiers::ALT,
             false,
             Some(Chord(Own::FilterUnread)),
         ),
@@ -379,7 +387,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
             "⌘U is still the editor's underline",
             ours(),
             character("u"),
-            SUPER,
+            META,
             true,
             Some(Standard(StandardAction::Underline)),
         ),
@@ -387,7 +395,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
             "⇧⌘C is Show Colors on a Mac, as everywhere there",
             Platform::MacOs,
             character("C"),
-            SUPER | SHIFT,
+            META | SHIFT,
             true,
             Some(Standard(StandardAction::ShowColors)),
         ),
@@ -395,7 +403,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
             "⇧⌘S is strikethrough, not Save As",
             ours(),
             character("S"),
-            SUPER | SHIFT,
+            META | SHIFT,
             true,
             Some(Chord(Own::Strikethrough)),
         ),
@@ -403,7 +411,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
             "⌘E is code, not Use Selection for Find",
             ours(),
             character("e"),
-            SUPER,
+            META,
             true,
             Some(Chord(Own::Code)),
         ),
@@ -426,7 +434,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
         (
             "Shift Return",
             ours(),
-            Key::Enter,
+            Key::Named(NamedKey::Enter),
             SHIFT,
             false,
             Some(Chord(Own::OpenInWindow)),
@@ -434,7 +442,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
         (
             "Shift Return in a field",
             ours(),
-            Key::Enter,
+            Key::Named(NamedKey::Enter),
             SHIFT,
             true,
             None,
@@ -443,7 +451,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
             "⌘] indents, as in Apple Mail",
             Platform::MacOs,
             character("]"),
-            SUPER,
+            META,
             true,
             Some(Chord(Own::Indent)),
         ),
@@ -451,7 +459,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
             "⌘[ outdents",
             Platform::MacOs,
             character("["),
-            SUPER,
+            META,
             true,
             Some(Chord(Own::Outdent)),
         ),
@@ -459,7 +467,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
             "⌘' quotes a level more",
             Platform::MacOs,
             character("'"),
-            SUPER,
+            META,
             true,
             Some(Chord(Own::QuoteMore)),
         ),
@@ -467,7 +475,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
             "⌥⌘' quotes a level less",
             Platform::MacOs,
             character("'"),
-            SUPER | Modifiers::ALT,
+            META | Modifiers::ALT,
             true,
             Some(Chord(Own::QuoteLess)),
         ),
@@ -475,7 +483,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
             "⌘{ aligns left, pressed with Shift",
             Platform::MacOs,
             character("{"),
-            SUPER | SHIFT,
+            META | SHIFT,
             true,
             Some(Chord(Own::AlignLeft)),
         ),
@@ -483,7 +491,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
             "⌘| centres",
             Platform::MacOs,
             character("|"),
-            SUPER | SHIFT,
+            META | SHIFT,
             true,
             Some(Chord(Own::AlignCenter)),
         ),
@@ -491,7 +499,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
             "⌘} aligns right",
             Platform::MacOs,
             character("}"),
-            SUPER | SHIFT,
+            META | SHIFT,
             true,
             Some(Chord(Own::AlignRight)),
         ),
@@ -499,7 +507,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
             "⌘+ is the standard Bigger, which the window's zoom answers first",
             Platform::MacOs,
             character("="),
-            SUPER,
+            META,
             true,
             Some(Standard(StandardAction::Bigger)),
         ),
@@ -507,7 +515,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
             "⌘> is a size bigger",
             Platform::MacOs,
             character(">"),
-            SUPER | SHIFT,
+            META | SHIFT,
             true,
             Some(Chord(Own::TextBigger)),
         ),
@@ -515,7 +523,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
             "⌘< is a size smaller",
             Platform::MacOs,
             character("<"),
-            SUPER | SHIFT,
+            META | SHIFT,
             true,
             Some(Chord(Own::TextSmaller)),
         ),
@@ -531,7 +539,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
             "⌘Z",
             ours(),
             character("z"),
-            SUPER,
+            META,
             false,
             Some(Standard(StandardAction::Undo)),
         ),
@@ -547,7 +555,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
             "⇧⌘Z",
             ours(),
             character("Z"),
-            SUPER | SHIFT,
+            META | SHIFT,
             false,
             Some(Standard(StandardAction::Redo)),
         ),
@@ -555,7 +563,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
             "⌘P",
             ours(),
             character("p"),
-            SUPER,
+            META,
             false,
             Some(Standard(StandardAction::Print)),
         ),
@@ -563,7 +571,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
             "⌘F",
             ours(),
             character("f"),
-            SUPER,
+            META,
             false,
             Some(Standard(StandardAction::Find)),
         ),
@@ -572,7 +580,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
             "⌘G",
             ours(),
             character("g"),
-            SUPER,
+            META,
             false,
             Some(Standard(StandardAction::FindNext)),
         ),
@@ -580,7 +588,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
             "⇧⌘G",
             ours(),
             character("G"),
-            SUPER | SHIFT,
+            META | SHIFT,
             false,
             Some(Standard(StandardAction::FindPrevious)),
         ),
@@ -588,7 +596,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
             "⌘,",
             ours(),
             character(","),
-            SUPER,
+            META,
             false,
             Some(Standard(StandardAction::Settings)),
         ),
@@ -596,7 +604,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
             "⌃⌘S",
             ours(),
             character("s"),
-            CTRL | SUPER,
+            CTRL | META,
             false,
             Some(Standard(StandardAction::ToggleSidebar)),
         ),
@@ -604,7 +612,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
             "⌘A",
             ours(),
             character("a"),
-            SUPER,
+            META,
             false,
             Some(Standard(StandardAction::SelectAll)),
         ),
@@ -612,7 +620,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
             "⌘B",
             ours(),
             character("b"),
-            SUPER,
+            META,
             true,
             Some(Standard(StandardAction::Bold)),
         ),
@@ -620,7 +628,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
             "⌘I",
             ours(),
             character("i"),
-            SUPER,
+            META,
             true,
             Some(Standard(StandardAction::Italic)),
         ),
@@ -628,7 +636,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
             "⌘U",
             ours(),
             character("u"),
-            SUPER,
+            META,
             true,
             Some(Standard(StandardAction::Underline)),
         ),
@@ -668,7 +676,7 @@ fn a_press_is_the_action_the_platform_s_chord_names() {
             "Super K on Windows",
             windows,
             character("k"),
-            SUPER,
+            META,
             false,
             None,
         ),
@@ -755,7 +763,7 @@ fn keyboard_json_keys_take_effect_over_the_defaults() {
     }
     // And a key with the command key held is the platform's chord (Cut), not the person's key.
     let map = registered_with(ours(), &user);
-    let held = heard_in(&map, &character("x"), Modifiers::SUPER, false);
+    let held = heard_in(&map, &character("x"), Modifiers::META, false);
     assert_eq!(held, Some(Heard::Standard(StandardAction::Cut)));
 }
 
@@ -808,7 +816,7 @@ fn a_tip_shows_the_chord_the_resolver_would_use() {
         let held = if platform == Platform::Windows {
             Modifiers::CONTROL | Modifiers::SHIFT
         } else {
-            Modifiers::SUPER | Modifiers::SHIFT
+            Modifiers::META | Modifiers::SHIFT
         };
         assert_eq!(
             heard_in(&rebound, &character("M"), held, false),
@@ -832,7 +840,7 @@ fn a_chord_of_mailo_s_is_drawn_in_the_platform_s_words() {
     ] {
         let map = registered(platform);
         let action =
-            Action::App(chordkit::AppAction::new("mail.search").expect("a well-formed action id"));
+            Action::App(keymap::AppAction::new("mail.search").expect("a well-formed action id"));
         let tip = map.chords_of(&action).first().copied().and_then(tip_of);
         assert_eq!(
             tip.map(|tip| shortcut_text(&map, &tip)).as_deref(),
@@ -866,7 +874,7 @@ fn the_hints_beside_commands_follow_the_platform() {
 #[test]
 fn every_key_of_the_keymap_is_a_chord_and_back() {
     use super::{chord_of_key, key_of_chord};
-    use chordkit::{Chord, Key as ChordKey, Modifier, Modifiers as Mods};
+    use keymap::{Chord, Key as ChordKey};
     for (action, keys) in crate::keymap::DEFAULTS {
         for key in *keys {
             let chord = chord_of_key(key).unwrap_or_else(|| panic!("{action:?}'s {key:?}"));
@@ -874,10 +882,10 @@ fn every_key_of_the_keymap_is_a_chord_and_back() {
         }
     }
     // The recorder hands a symbol over with the Shift that typed it; the keymap keeps the symbol.
-    let shifted = |c| Chord::new(Mods::NONE.with(Modifier::Shift), ChordKey::Char(c));
+    let shifted = |c| Chord::new(Modifiers::SHIFT, ChordKey::Char(c));
     assert_eq!(key_of_chord(&shifted('#')).as_deref(), Some("#"));
     assert_eq!(key_of_chord(&shifted('j')).as_deref(), Some("J"));
     // A chord held with Ctrl is the window's, never a key of the keymap.
-    let ctrl = Chord::new(Mods::NONE.with(Modifier::Ctrl), ChordKey::Char('e'));
+    let ctrl = Chord::new(Modifiers::CONTROL, ChordKey::Char('e'));
     assert_eq!(key_of_chord(&ctrl), None);
 }

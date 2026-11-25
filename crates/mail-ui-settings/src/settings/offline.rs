@@ -6,13 +6,13 @@
 //! cannot be written is said in a dialog, and the switch stays as it was.
 
 use dioxus::prelude::*;
-use ds::components::fields::field_row::FieldRow;
-use ds::prelude::*;
 use mail_client::offline::{self, Keep};
 use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_kit::common::Problem;
 use mail_ui_kit::data::AccountRow;
 use mail_ui_model::copy;
+use ui_components::components::fields::field_row::FieldRow;
+use ui_components::prelude::*;
 
 /// The account's switch. Mail kept only here has no server to keep a copy of, so its page has
 /// none (the caller's to know).

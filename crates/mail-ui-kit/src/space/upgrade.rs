@@ -6,10 +6,10 @@
 //! Space of another Profile, whose store is not open here, cannot be told its accounts, and
 //! names none.
 
-use ds_settings::Fixup;
+use account_core::AccountId;
 use mail_client::profile::ProfileId;
-use porter_core::AccountId;
 use serde_json::{Map, Value};
+use ui_settings::Fixup;
 
 /// Give each Space in `file` that has no `accounts` the ones its old `scope` stood for, `known`
 /// standing for every account in the default Profile. Whether any Space changed.
@@ -57,9 +57,9 @@ fn accounts_of(space: &Map<String, Value>, known: &[AccountId]) -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use super::name_accounts;
-    use ds_settings::Fixup;
-    use porter_core::AccountId;
+    use account_core::AccountId;
     use serde_json::{Value, json};
+    use ui_settings::Fixup;
     use uuid::Uuid;
 
     fn account(n: u128) -> AccountId {

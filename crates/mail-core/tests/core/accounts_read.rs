@@ -3,13 +3,13 @@
 //! of them holds was pinned before that, from `sync::configured` read one store call at a time.
 
 use crate::support::{caps, now};
+use account_core::AccountId;
 use mail_core::offline::{Every, Keep, Kept, Remove, Window};
 use mail_core::sync::{self, due, live};
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_logic::accounts::{Accounts, Settings};
 use mail_store::{SqliteStore, Syncing};
-use porter_core::AccountId;
 use std::time::Duration;
 
 fn id(n: u128) -> AccountId {
@@ -211,7 +211,9 @@ fn removing_an_account_drops_its_syncing_choices_from_the_file() {
         .build()
         .unwrap();
     let mail = mail_core::Mail::new(store, runtime.handle().clone())
-        .with_secrets(std::sync::Arc::new(porter_secrets::MemorySecrets::default()))
+        .with_secrets(std::sync::Arc::new(
+            account_secrets::MemorySecrets::default(),
+        ))
         .with_config(Some(dir.path().to_path_buf()));
     runtime.block_on(mail.accounts().remove(id(1))).unwrap();
     let after = mail_core::offline::load(dir.path());
@@ -242,8 +244,9 @@ fn a_call_for_an_account_whose_plan_does_not_read_is_told_why() {
         .enable_all()
         .build()
         .unwrap();
-    let mail = mail_core::Mail::new(store, runtime.handle().clone())
-        .with_secrets(std::sync::Arc::new(porter_secrets::MemorySecrets::default()));
+    let mail = mail_core::Mail::new(store, runtime.handle().clone()).with_secrets(
+        std::sync::Arc::new(account_secrets::MemorySecrets::default()),
+    );
     let sync = mail.sync();
     let broken = runtime.block_on(sync.quota(id(5)));
     assert!(

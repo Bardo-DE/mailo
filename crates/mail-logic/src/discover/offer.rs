@@ -9,10 +9,11 @@
 use super::{Failed, Found, Gap};
 use crate::account::Setup;
 use crate::password::Password;
+use account_core::Tls as Secured;
+use account_sheet::{Hop, MailServers, Manual as Typed};
 use chrono::{DateTime, Utc};
 use mail_domain::presets::{self, Manual, ManualPop3, Preset};
 use mail_domain::{HttpAuth, Incoming, Outgoing, Tls};
-use porter_sheet::{Hop, MailServers, Manual as Typed, Security};
 
 /// What looking an address up came to.
 #[derive(Debug, Clone, PartialEq)]
@@ -119,12 +120,10 @@ pub fn typed(
 /// implicit TLS).
 fn secured(mut preset: Preset, servers: &MailServers) -> Preset {
     let tls = |hop: &Hop| match hop.security {
-        Security::Tls => Tls::Implicit,
-        Security::StartTls => Tls::StartTlsRequired,
-        // Porter accepts it for a server on this computer only, where nothing can listen in.
-        Security::Plain => Tls::Plaintext,
-        // A security this build does not know is read as the encrypted one, never as plain.
-        _ => Tls::Implicit,
+        Secured::Implicit => Tls::Implicit,
+        Secured::StartTls => Tls::StartTlsRequired,
+        // The sheet accepts it for a server on this computer only, where nothing can listen in.
+        Secured::Plain => Tls::Plaintext,
     };
     match &mut preset.plan.incoming {
         Incoming::Imap { tls: at, .. } | Incoming::Pop3 { tls: at, .. } => {

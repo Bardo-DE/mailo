@@ -1,17 +1,17 @@
 //! The browser sign-in: PKCE, a loopback redirect, and the exchange of the code.
 //!
-//! The rules (the authorize URL, what a redirect may be, the exchange) are porter-oauth's; this
-//! is the part that needs a socket and randomness, which porter-oauth takes as arguments.
+//! The rules (the authorize URL, what a redirect may be, the exchange) are account-oauth's; this
+//! is the part that needs a socket and randomness, which account-oauth takes as arguments.
 
 use crate::CredentialError;
-use mail_net::{Failure, NetError};
-use porter_core::Credential;
-use porter_ids::UnixSeconds;
-use porter_oauth::{
-    ExchangeFailure, ExchangeFault, LoopbackFault, LoopbackServer, Pkce, RedirectPath,
+use account_core::Credential;
+use account_oauth::{
+    ExchangeCauseError, ExchangeError, LoopbackError, LoopbackServer, Pkce, RedirectPath,
     authorize_url, exchange_code_scoped_detailed, redeem_scope,
 };
-use porter_provider::{ClientEntry, Issuer};
+use account_provider::{ClientEntry, Issuer};
+use base_time::UnixSeconds;
+use mail_net::{Failure, NetError};
 use std::time::Duration;
 
 /// Give up if no browser arrives. The user may have closed the tab or never signed in.
@@ -20,12 +20,12 @@ const WAIT: Duration = Duration::from_secs(300);
 /// What a failed exchange with an issuer means. Only the issuer's own refusal is `Secrets`, which
 /// reads as `NeedsReauth`: an issuer that cannot be reached this minute has refused nothing, and
 /// calling it a rejected sign-in would stop a watch that only had to wait.
-pub(crate) fn exchange_fault(what: &str, fault: ExchangeFault) -> CredentialError {
+pub(crate) fn exchange_fault(what: &str, fault: ExchangeCauseError) -> CredentialError {
     match fault {
-        ExchangeFault::Refused => {
+        ExchangeCauseError::Refused => {
             CredentialError::Secrets(Failure::said(format!("{what}: the issuer refused it")))
         }
-        ExchangeFault::Unreachable => {
+        ExchangeCauseError::Unreachable => {
             CredentialError::connect(Failure::said(format!("{what}: token endpoint unreachable")))
         }
         // Unreadable, and a fault this build does not know, which is read as the same.
@@ -37,7 +37,7 @@ pub(crate) fn exchange_fault(what: &str, fault: ExchangeFault) -> CredentialErro
 
 /// [`exchange_fault`] for a `*_detailed` call: the same meaning, and the issuer's own
 /// `error_description` (its `error` code when it gave none) after the fault, as mailo always showed it.
-pub(crate) fn exchange_failure(what: &str, failure: ExchangeFailure) -> CredentialError {
+pub(crate) fn exchange_failure(what: &str, failure: ExchangeError) -> CredentialError {
     let said = failure
         .says
         .and_then(|says| says.description.or(says.error))
@@ -88,11 +88,11 @@ pub enum SignInFault {
     #[error("authorization declined: {0}")]
     Declined(String),
     /// No browser came back before the wait ran out.
-    #[error("the sign-in did not complete: {}", LoopbackFault::TimedOut)]
+    #[error("the sign-in did not complete: {}", LoopbackError::TimedOut)]
     TimedOut,
     /// The browser came back with something that was not this sign-in's answer.
     #[error("the sign-in did not complete: {0}")]
-    Unfinished(LoopbackFault),
+    Unfinished(LoopbackError),
     /// The listener, the exchange or the issuer's answer failed.
     #[error(transparent)]
     Failed(CredentialError),
@@ -108,7 +108,7 @@ impl From<SignInFault> for CredentialError {
             }
             SignInFault::TimedOut => CredentialError::Secrets(Failure::new(
                 "the sign-in did not complete",
-                LoopbackFault::TimedOut,
+                LoopbackError::TimedOut,
             )),
             SignInFault::Unfinished(other) => {
                 CredentialError::Secrets(Failure::new("the sign-in did not complete", other))
@@ -137,8 +137,8 @@ pub async fn sign_in_told(
         .wait_until(&pkce.state, wait)
         .await
         .map_err(|fault| match fault {
-            LoopbackFault::Refused(why) => SignInFault::Declined(why),
-            LoopbackFault::TimedOut => SignInFault::TimedOut,
+            LoopbackError::Refused(why) => SignInFault::Declined(why),
+            LoopbackError::TimedOut => SignInFault::TimedOut,
             other => SignInFault::Unfinished(other),
         })?;
     let http = mail_net::http::oauth_http();

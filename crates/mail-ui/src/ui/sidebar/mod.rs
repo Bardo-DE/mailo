@@ -21,17 +21,17 @@ pub(in crate::ui) use self::panes::place_icon;
 use self::panes::{Favourites, PlaceList, counted_of, pins_of};
 use self::tiles::{AccountTiles, tile_filter, tile_rows};
 use dioxus::prelude::*;
-use ds::components::app::edge_peek::EdgePeek;
-use ds::components::app::spaces::{SpaceHead, SpacesFoot};
-use ds::prelude::*;
-use ds::root::common::Common;
-use ds::root::pass_through::ExtraClass;
-use ds::style::scope::use_scope;
 use mail_client::profile::ProfileId;
 use mail_ui_kit::live::use_live;
 use mail_ui_kit::space::{Handle, Mail};
 use mail_ui_kit::view::Shell;
 use mail_ui_model::copy;
+use ui_components::components::app::edge_peek::EdgePeek;
+use ui_components::components::app::spaces::{SpaceHead, SpacesFoot};
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
+use ui_components::root::pass_through::ExtraClass;
+use ui_components::style::scope::use_scope;
 
 /// Go to the place at `index`, from the first page of its list: the one way a click, a ⌘K pick
 /// or a drop of the sidebar's own rows turns the window to another place.
@@ -69,7 +69,7 @@ pub(super) fn Places(
             .value()
             .map_or(&[][..], |accounts| accounts.as_slice());
         let labels = folder_act::known_labels(accounts);
-        let named: Vec<(String, porter_core::AccountId)> = accounts
+        let named: Vec<(String, account_core::AccountId)> = accounts
             .iter()
             .map(|account| (account.address.clone(), account.id.clone()))
             .collect();
@@ -124,7 +124,7 @@ pub(super) fn Places(
     let desk = try_use_context::<mail_ui_compose::compose::Desk>();
     let held = use_live(move || {
         let accounts = accounts.read();
-        let sending: Vec<(String, porter_core::AccountId)> = accounts
+        let sending: Vec<(String, account_core::AccountId)> = accounts
             .value()
             .map(|accounts| {
                 accounts
@@ -166,11 +166,7 @@ pub(super) fn Places(
         .unwrap_or_default();
     let space_id = space.id;
     let counts_now = counted.read().clone();
-    let pinned = if side_hidden() {
-        Shown::Hidden
-    } else {
-        Shown::Visible
-    };
+    let pinned = !side_hidden();
     // A sideways swipe over the sidebar goes to the Space beside this one (`pager`): the
     // Space's name and its lists follow the fingers (`--space-dx`), and every switch slides
     // them in from the side the new Space stands on.
@@ -185,7 +181,7 @@ pub(super) fn Places(
         None => base.to_owned(),
     };
     // The current Space's name heads the sidebar, one Space or several: it says where you are.
-    // The dots stand in the foot only once there are several to tell apart (quire's `SpacesFoot`
+    // The dots stand in the foot only once there are several to tell apart (the UI kit's `SpacesFoot`
     // draws none for one).
     //
     // A right click anywhere in the sidebar is the Space's menu, unless what it landed on has a
@@ -207,7 +203,7 @@ pub(super) fn Places(
     };
     rsx! {
         // Hidden, the sidebar floats over the card from the edge while the pointer is there
-        // (quire's `EdgePeek`), and a click on the edge pins it again.
+        // (the UI kit's `EdgePeek`), and a click on the edge pins it again.
         EdgePeek {
             label: copy::aria::SIDEBAR,
             pinned,
@@ -251,7 +247,7 @@ pub(super) fn Places(
                 SpacesFoot {
                     handle,
                     new_payload: move |()| Mail::new_in(&ProfileId::default()),
-                    new_space: Shown::Hidden,
+                    new_space: false,
                     leading: rsx! {
                         div { class: "foot-lead",
                             sync::SyncMark { shell }

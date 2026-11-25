@@ -1,5 +1,5 @@
 //! A label's editor: its right-click menu in the sidebar offers Edit Label…, and this popover hangs from the
-//! row. It holds the label's colour, none or one of the seven a flag can be, as quire's row of
+//! row. It holds the label's colour, none or one of the seven a flag can be, as the UI kit's row of
 //! swatches; a pick is kept at once, and Escape or a click outside closes it.
 //!
 //! The colour is this computer's: no server keeps a label's colour where mailo can write it.
@@ -7,13 +7,12 @@
 use mail_client::Client;
 
 use dioxus::prelude::*;
-use ds::base::geometry::placement::{Align, Side};
-use ds::components::content::label::{LabelRole, LabelStyle};
-use ds::components::controls::radio_group::Arrangement;
-use ds::components::overlays::popover::Arrow;
-use ds::host::measure::MountedRef;
-use ds::prelude::*;
 use mail_domain::{Change, ChangeId, Hue, Label, LabelId, Patch};
+use ui_components::base::geometry::placement::{Align, Side};
+use ui_components::components::content::label::{LabelRole, LabelStyle};
+use ui_components::components::controls::radio_group::Arrangement;
+use ui_components::host::measure::MountedRef;
+use ui_components::prelude::*;
 
 use mail_ui_kit::menu::anchor_at;
 use mail_ui_kit::motion::{Follow, tell};
@@ -90,7 +89,7 @@ pub(super) fn LabelEditor(
             anchor: anchor_at(anchor),
             placement: Placement::new(Side::Bottom, Align::Start),
             gap: Px(4.0),
-            arrow: Arrow::None,
+            arrow: false,
             onclose: move |()| on_close.call(()),
             div { class: "label-editor",
                 Label { text: name, role: LabelRole::Secondary, style: LabelStyle::Footnote }

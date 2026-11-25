@@ -3,11 +3,11 @@
 //! of what is known of the key, with one control in it rather than a button for each act.
 
 use dioxus::prelude::*;
-use ds::components::controls::button_model::{Bezel, ImagePosition};
-use ds::components::menus::item::item::MenuItem as Line;
-use ds::host::measure::{Anchor, MountedRef};
-use ds::prelude::*;
-use ds::root::common::Common;
+use ui_components::components::controls::button_model::{Bezel, ImagePosition};
+use ui_components::components::menus::item::item::MenuItem as Line;
+use ui_components::host::measure::{Anchor, MountedRef};
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
 
 use crate::menu::anchor_at;
 use mail_ui_model::copy;
@@ -61,7 +61,7 @@ pub(crate) fn RowActions(
             icon: Some(IconSource::Glyph(Icon::Ellipsis)),
             label: copy::aria::MORE.to_owned(),
             title: Some(copy::tooltips::MORE.to_owned()),
-            shown: Some(if now == Opened::Below { Shown::Visible } else { Shown::Hidden }),
+            shown: Some(now == Opened::Below),
             onclick: move |_| {
                 let next = if *opened.peek() == Opened::Below { Opened::Closed } else { Opened::Below };
                 opened.set(next);

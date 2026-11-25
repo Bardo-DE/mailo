@@ -17,7 +17,7 @@
 //! The name is mailo's own, and an `Open` carries the click's activation token in
 //! `platform_data["activation-token"]`. An ask keeps it ([`ActivationToken`], in an [`Open`]);
 //! the window opens the conversation where the person is already reading and raises itself with
-//! the token (`ds_blitz::WindowHandle::focus_with_token`), which on Wayland is how a compositor
+//! the token (`ui_blitz::WindowHandle::focus_with_token`), which on Wayland is how a compositor
 //! lets a window that exists take the keyboard. A token is good once, so only the first ask of a
 //! call has it.
 //!
@@ -68,7 +68,7 @@ impl ActivationToken {
         Some(text.into()).filter(|text| !text.is_empty()).map(Self)
     }
 
-    /// The token as quire's `focus_with_token` takes it.
+    /// The token as the UI kit's `focus_with_token` takes it.
     pub fn into_string(self) -> String {
         self.0
     }
@@ -197,8 +197,8 @@ mod tests {
             crate::APP_ID.to_owned(),
         );
         for entry in [
-            "packaging/org.quire.Mail.desktop",
-            "dist/org.quire.Mail.desktop",
+            "packaging/org.bardo.Mail.desktop",
+            "dist/org.bardo.Mail.desktop",
         ] {
             let text = std::fs::read_to_string(root.join(entry)).expect(entry);
             let key = |name: &str| {
@@ -208,7 +208,7 @@ mod tests {
                     .to_owned()
             };
             assert_eq!(
-                (key("X-Quire-BusNames"), key("X-Quire-IntentsApp")),
+                (key("X-Bardo-BusNames"), key("X-Bardo-IntentsApp")),
                 want,
                 "{entry}"
             );

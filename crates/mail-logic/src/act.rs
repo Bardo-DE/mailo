@@ -8,6 +8,7 @@
 
 use crate::accounts::Accounts;
 use crate::undo::{Undo, reverse_intent};
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_domain::{
     AccountCaps, ArchiveMeans, Change, Commit, Condstore, ExpungeMeans, FolderRoles, Judged,
@@ -15,7 +16,6 @@ use mail_domain::{
     Queue, RemoteIntent, Resolve, Row, ServerLabels, ServerThreads, Supported, Target, Thread,
     ThreadId, Unplaced, WatchMode,
 };
-use porter_core::AccountId;
 
 /// What the server was last seen to support, or, before the first sync, nothing: a change is then
 /// made here alone and the server hears nothing, rather than hearing a guess.

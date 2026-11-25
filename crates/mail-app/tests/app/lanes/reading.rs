@@ -5,11 +5,11 @@
 //! message moves the whole conversation; a newsletter wider than the reader is drawn smaller to
 //! fit it; a verification email's one-time code is offered under its header, and copied.
 
-use ds::prelude::{Point, Px};
-use ds_harness::{Harness, Input};
 use mail_os::launcher::{Badge, Launcher, Unread};
 use mail_ui_model::copy;
 use std::sync::{Arc, Mutex};
+use ui_components::prelude::{Point, Px};
+use ui_harness::{Harness, Input};
 
 use super::drive::{Drive, Key, PRIMARY};
 use super::look::sizes_hold;

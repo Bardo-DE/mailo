@@ -202,9 +202,9 @@ fn search(window: &mut Window, text: &str) {
 
 /// A press outside the panel: it goes, and its search stays the list's.
 fn put_away(window: &mut Window) {
-    window.harness.click(ds::prelude::Point {
-        x: ds::prelude::Px(4.0),
-        y: ds::prelude::Px(4.0),
+    window.harness.click(ui_components::prelude::Point {
+        x: ui_components::prelude::Px(4.0),
+        y: ui_components::prelude::Px(4.0),
     });
     window.until("the panel goes", |h| h.count(".ds-search-card") == 0);
 }

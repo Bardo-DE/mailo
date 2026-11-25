@@ -7,7 +7,7 @@ use dioxus::prelude::*;
 #[component]
 pub fn OriginalFrame(html: String) -> Element {
     rsx! {
-        style { {ds::stylesheet()} }
+        style { {ui_components::stylesheet()} }
         style { {*crate::ui::style::STYLE} }
         div { class: "reader-body",
             article { class: "frame",

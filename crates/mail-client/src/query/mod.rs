@@ -5,10 +5,10 @@
 //! the saved views, and a number beside one is a [`Counts`] of the filter it lists.
 
 use crate::{ClientError, Query, Topics};
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_domain::{AccountPlan, Filter, Folder, Incoming, Label, ServerLabels, View};
 use mail_store::{SqliteStore, Store};
-use porter_core::AccountId;
 
 /// Every account, oldest first, with its mailboxes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

@@ -28,11 +28,11 @@
 
 use crate::machine::{IoNeed, IoReady, Machine, Progress, ProtoError, Refusal};
 use crate::mutf7;
+use account_core::Credential;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use imap_proto::Response;
 use mail_domain::SaslMech;
-use porter_core::Credential;
 use std::fmt;
 
 /// The most a response may hold before it is complete: a message's bytes in a `FETCH`, with room
@@ -420,7 +420,7 @@ enum Phase {
 /// use mail_domain::SaslMech;
 /// use mail_proto::machine::{IoNeed, IoReady, Machine, Progress};
 /// use mail_proto::{ImapAuth, ImapCommand, ImapSession, has_capability};
-/// use porter_core::{Credential, SecretText};
+/// use account_core::{Credential, SecretText};
 ///
 /// let auth = ImapAuth {
 ///     username: "me@example.test".to_owned(),

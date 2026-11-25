@@ -1,9 +1,9 @@
 //! What is in Trash and Spam, and since when (migration 0046): what erasing them after a while,
 //! or at once under "Delete deletes it now", is decided from.
 
+use account_core::AccountId;
 use chrono::{DateTime, Utc};
 use mail_domain::{MailboxRole, MessageId, ThreadId};
-use porter_core::AccountId;
 
 /// One message in Trash or Spam, as [`crate::SqliteStore::binned`] finds it.
 #[derive(Debug, Clone, PartialEq, Eq)]

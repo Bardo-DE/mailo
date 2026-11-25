@@ -3,13 +3,13 @@
 
 use super::super::app::App;
 use crate::ui::fixtures::empty;
+use account_core::AccountId;
 use dioxus::prelude::*;
-use ds::prelude::SpaceLook;
 use mail_client::testing::seed::{seed_account, seed_label};
 use mail_domain::{LabelId, LabelOrigin};
 use mail_ui_kit::space::{Mail, built};
-use porter_core::AccountId;
 use std::time::{Duration, Instant};
+use ui_components::prelude::SpaceLook;
 
 fn account(n: u128) -> AccountId {
     mail_domain::id::account_id_from_uuid(uuid::Uuid::from_u128(n))

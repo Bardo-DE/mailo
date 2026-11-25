@@ -3,7 +3,7 @@
 //!
 //! `frame_budget` times what the store and the reader do on the render thread. This times what a
 //! person waits for: from the key going in to the frame that shows its answer painted, through
-//! the components, the off-thread reads, style, layout and paint (`ds_harness::Harness`). `j`,
+//! the components, the off-thread reads, style, layout and paint (`ui_harness::Harness`). `j`,
 //! `k`, `e`, opening a row, a search, the window's cold start to its first painted list, and
 //! letters typed into the composer's body, to the frame whose caret has moved.
 //!
@@ -29,12 +29,12 @@ use crate::settle;
 use crate::typing;
 
 use drive::{Drive, Key, PRIMARY};
-use ds::prelude::{Point, Px};
-use ds_harness::Harness;
 use inbox::{THREADS, TOPICS, VIEW, config, seeded};
 use settle::{WAIT_BOUND, settle_until};
 use std::time::{Duration, Instant};
 use typing::{TYPED, fill_body, report_typing, type_timed};
+use ui_components::prelude::{Point, Px};
+use ui_harness::Harness;
 
 /// Presses of each key timed.
 const PRESSES: usize = 20;

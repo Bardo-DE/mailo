@@ -4,7 +4,6 @@ use crate::ui::fixtures::{
 };
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
-use ds::prelude::*;
 use mail_client::fetch::Body as BodyState;
 use mail_client::testing::{SqliteStore, Store as _};
 use mail_domain::*;
@@ -14,6 +13,7 @@ use mail_ui_reader::reading::fetch::*;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
+use ui_components::prelude::*;
 
 fn failed(retry: Retry, why: &str) -> BodyState {
     BodyState::Failed {

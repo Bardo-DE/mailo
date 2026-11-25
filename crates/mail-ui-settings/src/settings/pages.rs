@@ -1,28 +1,28 @@
 //! The pages that draw mailo's settings: General, Composing, Viewing, Notifications, Privacy and Junk Mail.
 //!
 //! Each page is a list of groups of [`Line`]s ([`super::page::Page::sections`]): a key of the
-//! schema, drawn by its kind ([`super::keys`]) as detent draws it, the row that opens the trusted senders, or the row
+//! schema, drawn by its kind ([`super::keys`]) as Settings draws it, the row that opens the trusted senders, or the row
 //! that sets the default mail application. A key is on a page once it is named there, and the
-//! tests hold every key of the schema to being named or left to detent on purpose (the provider
-//! marks, and the calendar's id, which the pop-up sets). The help the schema gives each key is detent's; the pages draw no captions.
+//! tests hold every key of the schema to being named or left to Settings on purpose (the provider
+//! marks, and the calendar's id, which the pop-up sets). The help the schema gives each key is Settings'; the pages draw no captions.
 //!
 //! The trusted senders are a page of Privacy's own, as System Settings pushes a list it keeps: a
-//! row per sender with its Remove. The pages are quire's `PaneStack`, its path each page's own.
+//! row per sender with its Remove. The pages are the UI kit's `PaneStack`, its path each page's own.
 
 use super::keys::{KeyRow, value_of};
 use super::rows::link_row;
 use dioxus::prelude::*;
-use ds::components::fields::field_row::FieldRow;
-use ds::components::fields::text_field_model::Invalid;
-use ds::components::lists::list::model::ListStyle;
-use ds::motion::detail::stamp::EventStamp;
-use ds::prelude::*;
-use ds::root::common::Common;
-use ds::style::tokens::control_size::ControlSize;
-use ds_settings::schema::{Help, KeySpec};
 use mail_ui_kit::common::Problem;
 use mail_ui_kit::press::on_primary;
 use mail_ui_model::copy;
+use settings_types::schema::{Help, KeySpec};
+use ui_components::components::fields::field_row::FieldRow;
+use ui_components::components::fields::text_field_model::Invalid;
+use ui_components::components::lists::list::model::ListStyle;
+use ui_components::motion::detail::stamp::EventStamp;
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
+use ui_components::style::tokens::control_size::ControlSize;
 
 /// One row of a page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -131,7 +131,7 @@ pub fn Page(name: &'static str, sections: &'static [Section]) -> Element {
     }
 }
 
-/// The schema's key at `path`, its help left to detent.
+/// The schema's key at `path`, its help left to Settings.
 fn key_at(path: &str) -> Option<KeySpec> {
     mail_ui_model::settings::schema()
         .key

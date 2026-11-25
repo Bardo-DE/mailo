@@ -1,7 +1,7 @@
 //! An invitation in a calendar: the event a message holds as a calendar store takes it, and what
 //! an answer or a cancellation does to the one already stored.
 //!
-//! The store is [`porter_calendar::CalendarStore`], whatever the platform's is (EventKit,
+//! The store is [`account_calendar::CalendarStore`], whatever the platform's is (EventKit,
 //! Evolution Data Server, a CalDAV or Graph account); this module is generic over it and knows
 //! none of them, so the window's tests hand it a fake. The iCalendar text is `mail-pim`'s, from
 //! the message; the store keeps it whole where it can, and takes the few fields beside it where
@@ -13,12 +13,12 @@
 
 use super::{Followed, addresses, product, raw_of};
 use crate::error::{CoreError, Logged};
+use account_calendar::{CalendarRef, CalendarStore, Date, Event, Instant, Stored};
 use chrono::{Datelike, LocalResult, TimeZone};
 use mail_domain::{Attendance, MessageId};
 use mail_pim::ical::{self, PartStat, Standing};
 use mail_pim::{Me, When};
 use mail_store::{SqliteStore, Store};
-use porter_calendar::{CalendarRef, CalendarStore, Date, Event, Instant, Stored};
 
 /// The event `message` holds, as a store takes it. With `attendance`, the reader's own line in
 /// it says that answer; without, the invitation is as it was sent.
@@ -69,7 +69,7 @@ pub fn event_in<Z: TimeZone>(
 }
 
 /// A store's time for `when`.
-fn placed<Z: TimeZone>(when: &When, zone: &Z) -> Result<porter_calendar::When, CoreError> {
+fn placed<Z: TimeZone>(when: &When, zone: &Z) -> Result<account_calendar::When, CoreError> {
     let date = |day: chrono::NaiveDate| Date {
         year: day.year(),
         month: day.month() as u8,
@@ -82,20 +82,20 @@ fn placed<Z: TimeZone>(when: &When, zone: &Z) -> Result<porter_calendar::When, C
     };
     Ok(match when {
         When::Unstated => return Err(CoreError::NoTimeToKeep),
-        When::AllDay { first, last } => porter_calendar::When::AllDay {
+        When::AllDay { first, last } => account_calendar::When::AllDay {
             first: date(*first),
             last: date(*last),
         },
         When::Timed { start, end, .. } => {
             let start = Instant(start.timestamp());
-            porter_calendar::When::Timed {
+            account_calendar::When::Timed {
                 start,
                 end: end.map_or(start, |end| Instant(end.timestamp())),
             }
         }
         When::Floating { start, end, .. } => {
             let first = local(*start).ok_or(CoreError::NoTimeToKeep)?;
-            porter_calendar::When::Timed {
+            account_calendar::When::Timed {
                 start: first,
                 end: end.and_then(local).unwrap_or(first),
             }

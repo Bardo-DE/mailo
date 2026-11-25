@@ -5,10 +5,10 @@
 //! Message-ID prefix and the inbox they held. A test that asserts a message id keeps its prefix
 //! through [`Seed::prefix`]; the rest is written here once.
 
+use account_core::AccountId;
 use mail_core::{Arrival, SqliteStore, absorb};
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
-use porter_core::AccountId;
 use std::path::Path;
 use std::sync::Arc;
 

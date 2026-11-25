@@ -11,14 +11,14 @@ use crate::motion::destroy_all;
 use crate::press::on_primary;
 use crate::view::Shell;
 use dioxus::prelude::*;
-use ds::components::controls::button_model::{Bezel, ImagePosition};
-use ds::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
-use ds::prelude::*;
-use ds::root::common::Common;
-use ds::style::tokens::control_size::ControlSize;
 use mail_client::Client;
 use mail_domain::*;
 use mail_ui_model::copy;
+use ui_components::components::controls::button_model::{Bezel, ImagePosition};
+use ui_components::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
+use ui_components::style::tokens::control_size::ControlSize;
 
 /// How many conversations one page of the Empty count reads.
 const PAGE: u32 = 500;
@@ -131,7 +131,7 @@ fn confirm(shell: Signal<Shell>) {
     destroy_all(&client, shell, &asked.threads);
 }
 
-/// The confirmation, quire's critical alert over the window while it is open: its Cancel answers
+/// The confirmation, the UI kit's critical alert over the window while it is open: its Cancel answers
 /// Escape and only its destructive button deletes.
 #[component]
 pub fn DestroyAlert(shell: Signal<Shell>) -> Element {

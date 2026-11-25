@@ -5,13 +5,13 @@
 //! a removal into a success. The words are the window's sheet's, said for a terminal.
 
 use super::{Consent, account_named};
+use account_provider::Issuer;
 use mail_core::account::{
     Added, ClientRecord, GraphSetup, Listed, MicrosoftRoute, Outcome, Readiness,
 };
 use mail_core::{Mail, SqliteStore, Store};
 use mail_domain::presets::PasswordWarning;
 use mail_domain::{AccountPlan, Incoming, LeaveOnServer, SaslMech};
-use porter_provider::Issuer;
 use std::fmt::Write as _;
 
 /// Remove the account at `address`, or say what removing it would take.
@@ -272,7 +272,7 @@ fn where_to_get_one(issuer: Issuer) -> &'static str {
             "managed tenant may also require an administrator to consent to the scopes below ",
             "before any sign-in succeeds."
         ),
-        // porter names more issuers than mailo reads mail from, and nothing here creates an
+        // the accounts service names more issuers than mailo reads mail from, and nothing here creates an
         // account that signs in with one.
         _ => "mailo has no mail sign-in through this issuer.",
     }
@@ -301,9 +301,9 @@ fn password_warning_words(warning: PasswordWarning) -> &'static str {
 mod tests {
     use super::{asking, remove};
     use crate::Consent;
+    use account_secrets::MemorySecrets;
     use mail_core::SqliteStore;
     use mail_domain::{Incoming, LeaveOnServer, Tls, presets};
-    use porter_secrets::MemorySecrets;
 
     const ADDRESS: &str = "me@nowhere.example";
 
@@ -384,11 +384,11 @@ mod tests {
 #[cfg(test)]
 mod render_tests {
     use super::{added, listed, print_signin};
+    use account_provider::Issuer;
     use mail_core::account::{
         Added, ClientRecord, GraphSetup, Listed, MicrosoftRoute, Outcome, Readiness,
     };
     use mail_domain::SaslMech;
-    use porter_provider::Issuer;
 
     /// The command line's sign-in prompt is byte for byte what `authorize` printed itself before
     /// the address went through `on_url`: scripts that read it keep working.

@@ -1,18 +1,18 @@
-//! The message body: quire's `EditSurface` (`surface.rs`), the `/`, `@` and `:` menus at the
+//! The message body: the UI kit's `EditSurface` (`surface.rs`), the `/`, `@` and `:` menus at the
 //! caret, and the selection bubble.
 //!
 //! Every handler here calls `mail_editor::` through [`super::wire`] and [`super::float`]. The only
 //! thing this file decides is which key goes where.
 
-use chordkit::StandardAction;
 use dioxus::prelude::*;
-use ds::base::geometry::placement::{Align, Side};
-use ds::components::controls::button_model::{Bezel, ImagePosition};
-use ds::components::controls::segmented::Tracking;
-use ds::components::menus::pop_up_button::PopUpButton;
-use ds::edit::pointer::EditFocus;
-use ds::host::measure::{Anchor, MountedRef};
-use ds::prelude::*;
+use keymap::StandardAction;
+use ui_components::base::geometry::placement::{Align, Side};
+use ui_components::components::controls::button_model::{Bezel, ImagePosition};
+use ui_components::components::controls::segmented::Tracking;
+use ui_components::components::menus::pop_up_button::PopUpButton;
+use ui_components::edit::pointer::EditFocus;
+use ui_components::host::measure::{Anchor, MountedRef};
+use ui_components::prelude::*;
 
 use super::float::{
     Picked, commit, current_kind, emoji_items, mention_items, pick_mention, pick_slash, pick_turn,
@@ -49,7 +49,7 @@ fn hinted(nodes: &[Node]) -> bool {
 
 #[component]
 pub fn Body(page: Signal<Page>, shell: Signal<Shell>, on_attach: EventHandler<()>) -> Element {
-    // The float's box: quire's menus float against it when the caret has no rect yet.
+    // The float's box: the UI kit's menus float against it when the caret has no rect yet.
     let mut at_caret = use_signal(|| None::<MountedRef>);
     // The surface measures the caret and the selection itself.
     let marks = use_signal(super::surface::Marks::default);
@@ -92,8 +92,8 @@ pub fn Body(page: Signal<Page>, shell: Signal<Shell>, on_attach: EventHandler<()
                 div { class: "c-hint", {copy::fields::WRITE_OR_SLASH} }
             }
             match float {
-                // quire's menus, their cursor the editor's: the caret keeps the keyboard, and
-                // the page's keys move `active` and pick with it. A pick is followed by quire's
+                // the UI kit's menus, their cursor the editor's: the caret keeps the keyboard, and
+                // the page's keys move `active` and pick with it. A pick is followed by the UI kit's
                 // close, which must not undo a float the pick opened (Save as template…).
                 // A `/` or `@` that finds nothing draws no menu, and stays open: a Backspace may
                 // find something again.
@@ -324,7 +324,7 @@ pub(super) fn key_taken(
     }
 }
 
-/// quire's menu closed (Esc, a press outside, or after a pick): the `/`, `@` or `:` menu goes,
+/// the UI kit's menu closed (Esc, a press outside, or after a pick): the `/`, `@` or `:` menu goes,
 /// and whatever a pick opened in its place stays.
 fn close_float(mut page: Signal<Page>) {
     if matches!(
@@ -416,7 +416,7 @@ pub fn covered(page: &Page, range: Range, mark: Mark) -> bool {
         })
 }
 
-/// The format bar over a selection: Turn into (a pop-up button), the four marks (a quire
+/// The format bar over a selection: Turn into (a pop-up button), the four marks (a the UI kit
 /// segmented control that holds any number down), inline code and a link.
 #[component]
 fn Bubble(page: Signal<Page>, place: Option<String>) -> Element {
@@ -443,7 +443,7 @@ fn Bubble(page: Signal<Page>, place: Option<String>) -> Element {
         .find(|item| matches!(item.right, mail_ui_kit::menu::Right::Check(true)))
         .map(|item| item.key.clone());
     let marks = vec![
-        // Named, since a segment that is a picture alone says nothing else. gap(quire): a named
+        // Named, since a segment that is a picture alone says nothing else. gap(the UI kit): a named
         // image-only segment takes no tip yet.
         Choice::new(Mark::Bold, "")
             .with_icon(Icon::Bold)
@@ -486,7 +486,7 @@ fn Bubble(page: Signal<Page>, place: Option<String>) -> Element {
                         },
                         TextField {
                             label: "Paste a link, then Enter".to_owned(),
-                            bezel: FieldBezel::Plain,
+                            bezeled: false,
                             placeholder: "Paste a link, then Enter".to_owned(),
                             value: typed,
                             common: classed("link-field"),
@@ -497,12 +497,12 @@ fn Bubble(page: Signal<Page>, place: Option<String>) -> Element {
                 Float::Colour => rsx! { styling::Swatches { page } },
                 // The bar acts on a press and leaves the keyboard in the body, as a Mac format
                 // bar does: Bold, then Ctrl-I, italicises the same words.
-                _ => rsx! { FocusOnPressScope { focus: FocusOnPress::Refuses,
+                _ => rsx! { FocusOnPressScope { refuses: true,
                     PopUpButton::<String> {
                         items: menu_items("", &turn, false),
                         value: now,
                         title: "Text".to_owned(),
-                        on_open_change: move |to: Shown| styling::menu_shown(page, to),
+                        on_open_change: move |to: bool| styling::menu_shown(page, to),
                         onpick: move |key: String| pick_turn(&mut page.write(), &key),
                     }
                     SegmentedControl::<Mark> {
