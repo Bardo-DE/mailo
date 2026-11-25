@@ -44,7 +44,7 @@ homepage = "https://github.com/Bardo-DE/mailo"
 # dependency — `fs4` or `rustix` — for a two-line call that std now has, on a release from
 # August 2025. 1.91 is what the UI kit, the design system `mail-app` draws with, declares. Raised
 # deliberately rather than by drift.
-rust-version = "1.92"
+rust-version = "1.98"
 
 [workspace.dependencies]
 # The per-user agent lifecycle, its own repo since 2026-10-07 (split from crates/service-locator here).

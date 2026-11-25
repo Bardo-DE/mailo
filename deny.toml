@@ -71,6 +71,11 @@ confidence-threshold = 0.9
 name = "webpki-roots"
 allow = ["CDLA-Permissive-2.0"]
 
+# The same CA list as certificates, via reqwest → rustls-platform-verifier.
+[[licenses.exceptions]]
+name = "webpki-root-certs"
+allow = ["CDLA-Permissive-2.0"]
+
 # The Windows clipboard, for the window: clipboard-win and its error type
 # ← arboard ← blitz-shell ← ui-blitz (copy and paste in every field, `ui_blitz::clipboard`).
 # Boost's licence, permissive with no obligation on a binary; scoped to the two crates rather than
@@ -81,6 +86,11 @@ allow = ["BSL-1.0"]
 
 [[licenses.exceptions]]
 name = "error-code"
+allow = ["BSL-1.0"]
+
+# The xxHash port dioxus-core 0.8 hashes templates with: the Boost licence, permissive, attribution only.
+[[licenses.exceptions]]
+name = "xxhash-rust"
 allow = ["BSL-1.0"]
 
 # The bzip2 library, ported to Rust: libbz2-rs-sys ← bzip2 ← anyview-archive ← anyview-peek
