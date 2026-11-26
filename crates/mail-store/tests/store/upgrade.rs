@@ -1295,7 +1295,7 @@ const LANDED_ON_MASTER: [(u32, &str); 40] = [
     ),
     (
         28,
-        "2d96ee017910bc51c82d48c1223bd7027f78f3f5846c38b60323e8665a756322",
+        "630f9654db4c00fb79d7f556feaad3b18f3816018f7f8790f39e63413ce1015f",
     ),
     (
         29,
