@@ -11,6 +11,7 @@ use account_oauth::{
 };
 use account_provider::{ClientEntry, Issuer};
 use base_time::UnixSeconds;
+use jiff::Timestamp;
 use mail_net::{Failure, NetError};
 use std::time::Duration;
 
@@ -216,7 +217,7 @@ pub async fn whoami(
     client: &ClientEntry,
     credential: &Credential,
     at: &Profiles,
-    now: chrono::DateTime<chrono::Utc>,
+    now: Timestamp,
 ) -> Result<String, CredentialError> {
     let Credential::OAuth {
         access, refresh, ..

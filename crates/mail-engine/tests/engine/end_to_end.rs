@@ -518,7 +518,7 @@ mod repeated_passes {
             present.store(left, std::sync::atomic::Ordering::SeqCst);
 
             // The expunge interval is the longest of the three, so a sweep now would not be due.
-            let later = now() + chrono::TimeDelta::try_hours(2).unwrap();
+            let later = now() + jiff::SignedDuration::from_hours(2);
             it.engine.sweep(&inbox(), &mut cancel, later).await.unwrap();
 
             assert_eq!(

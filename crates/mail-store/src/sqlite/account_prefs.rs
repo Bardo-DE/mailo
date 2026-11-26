@@ -57,7 +57,7 @@ impl SqliteStore {
         &self,
         account: AccountId,
         keeps: bool,
-        now: chrono::DateTime<chrono::Utc>,
+        now: jiff::Timestamp,
     ) -> Result<(), StoreError> {
         let was_keywords = self.labels_as_keywords(account.clone())?;
         {

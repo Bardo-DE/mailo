@@ -1,6 +1,5 @@
 //! The list's own words: each row's second line and its icon.
 
-use chrono::{DateTime, Utc};
 use mail_domain::ThreadId;
 use mail_logic::when::Clock;
 use mail_ui_kit::downloads::Origin;
@@ -9,9 +8,10 @@ use mail_ui_kit::downloads::panel::{detail, icon_of};
 use std::path::PathBuf;
 use ui_components::prelude::Icon;
 
-fn at(hours: i64) -> DateTime<Utc> {
-    DateTime::from_timestamp(1_700_000_000, 0).unwrap_or_else(|| panic!("a valid timestamp"))
-        + chrono::Duration::hours(hours)
+fn at(hours: i64) -> jiff::Timestamp {
+    jiff::Timestamp::from_second(1_700_000_000)
+        .unwrap_or_else(|why| panic!("a valid timestamp: {why}"))
+        + jiff::SignedDuration::from_hours(hours)
 }
 
 fn entry(origin: Option<Origin>) -> Entry {
@@ -32,7 +32,7 @@ fn a_rows_second_line() {
         subject: "  Minutes of the board ".to_owned(),
     };
     let size = mail_client::testing::core::attach::human_size(2048);
-    let when = mail_logic::when::upcoming(at(0), at(1), &chrono::Local, Clock::H24);
+    let when = mail_logic::when::upcoming(at(0), at(1), &jiff::tz::TimeZone::system(), Clock::H24);
     let cases = [
         (
             "from a message",

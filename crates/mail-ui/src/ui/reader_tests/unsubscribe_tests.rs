@@ -53,7 +53,7 @@ fn put(store: &SqliteStore, sender: &str, headers: &str, held: Held) -> ThreadId
         thread: ThreadId::generate(),
         account: acct_account(),
         key: MessageKey::Rfc(rfc.clone()),
-        date: chrono::Utc::now(),
+        date: jiff::Timestamp::now(),
         from: Address {
             name: Some("News".to_owned()),
             email: sender.to_owned(),
@@ -106,7 +106,7 @@ fn put(store: &SqliteStore, sender: &str, headers: &str, held: Held) -> ThreadId
                 provider_threads: Vec::new(),
                 gone: vec![],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     // The ingest threads it; ask the store which thread it landed in.
@@ -290,7 +290,7 @@ fn a_web_page_is_never_given_a_client() {
     let outcome = leave(
         &crate::ui::fixtures::client(&store),
         &offer.found,
-        chrono::Utc::now(),
+        jiff::Timestamp::now(),
         || panic!("a client was built for a page"),
     );
     assert_eq!(

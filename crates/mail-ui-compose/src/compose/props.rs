@@ -12,6 +12,7 @@ use ui_components::components::content::avatar::{
     AvatarFace, AvatarShape, AvatarSize, AvatarTone, person_hue,
 };
 
+use jiff::tz::TimeZone;
 use mail_client::Client;
 use mail_ui_kit::press::on_primary;
 use ui_components::components::controls::button_marks::Leading;
@@ -306,7 +307,7 @@ fn close(mut page: Signal<Page>, was: &Float) {
 /// is read back over.
 fn move_to(mut page: Signal<Page>, key: &str) {
     let client = mail_ui_kit::live::client();
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let mut write = page.write();
     write.float = Float::Closed;
     let Some(identity) = offered(&client, &write)
@@ -339,15 +340,12 @@ fn move_to(mut page: Signal<Page>, key: &str) {
 
 /// The Sends row's menu: "Now" first, the way back to the default, then the two named times and
 /// "Pick a Time…". A named time's hint is the date it resolves to, as the snooze menu writes one.
-pub fn sends_items<Tz: chrono::TimeZone>(
+pub fn sends_items(
     page: &Page,
-    now: chrono::DateTime<chrono::Utc>,
-    zone: &Tz,
+    now: jiff::Timestamp,
+    zone: &TimeZone,
     clock: mail_logic::when::Clock,
-) -> Vec<MenuItem>
-where
-    Tz::Offset: std::fmt::Display,
-{
+) -> Vec<MenuItem> {
     let when = page.when;
     let row = |key: &str, icon, name: String, help: Option<String>, on: bool| MenuItem {
         help,
@@ -391,15 +389,15 @@ fn SendsRow(page: Signal<Page>) -> Element {
     if when == When::Now {
         return rsx! {};
     }
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let hours = mail_ui_kit::clock::hours();
-    let items = sends_items(&page.read(), now, &chrono::Local, hours);
+    let items = sends_items(&page.read(), now, &jiff::tz::TimeZone::system(), hours);
     rsx! {
         ChoiceRow {
             page,
             label: "Sends",
             row: "sends",
-            value: when.shown(now, &chrono::Local, hours),
+            value: when.shown(now, &jiff::tz::TimeZone::system(), hours),
             float: Float::Sends,
             items,
             on_pick: move |key: String| {

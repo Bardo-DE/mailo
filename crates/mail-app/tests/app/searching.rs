@@ -5,15 +5,18 @@
 //! does not select is worse than no filter — what the store returns for it.
 
 use crate::store::acct_account;
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::{
+    Timestamp,
+    tz::{Offset, TimeZone},
+};
 use mail_core::query;
 use mail_core::{Arrival, absorb};
 use mail_core::{SqliteStore, Store};
 use mail_domain::*;
 use mail_ui_kit::view;
 
-fn taipei() -> chrono::FixedOffset {
-    chrono::FixedOffset::east_opt(8 * 3600).unwrap()
+fn taipei() -> TimeZone {
+    TimeZone::fixed(Offset::constant(8))
 }
 
 fn parse(input: &str) -> Filter {
@@ -143,7 +146,7 @@ mod what_it_builds {
             panic!("not a date filter");
         };
         assert_eq!(
-            range.from.unwrap().format("%Y-%m-%d %H:%M").to_string(),
+            range.from.unwrap().strftime("%Y-%m-%d %H:%M").to_string(),
             "2026-09-21 16:00"
         );
         assert!(range.to.is_none());
@@ -155,7 +158,7 @@ mod what_it_builds {
         };
         assert!(range.from.is_none());
         assert_eq!(
-            range.to.unwrap().format("%Y-%m-%d %H:%M").to_string(),
+            range.to.unwrap().strftime("%Y-%m-%d %H:%M").to_string(),
             "2026-09-24 16:00"
         );
     }
@@ -165,8 +168,12 @@ mod what_it_builds {
 mod what_the_store_returns {
     use super::*;
 
-    fn now() -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 9, 22, 6, 0, 0).unwrap()
+    fn now() -> Timestamp {
+        jiff::civil::date(2026, 9, 22)
+            .at(6, 0, 0, 0)
+            .to_zoned(jiff::tz::TimeZone::UTC)
+            .unwrap()
+            .timestamp()
     }
 
     fn seeded() -> (SqliteStore, tempfile::TempDir) {
@@ -404,8 +411,12 @@ mod labels {
 mod a_label_typed_into_the_window_finds_the_mail {
     use super::*;
 
-    fn now() -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 9, 22, 6, 0, 0).unwrap()
+    fn now() -> Timestamp {
+        jiff::civil::date(2026, 9, 22)
+            .at(6, 0, 0, 0)
+            .to_zoned(jiff::tz::TimeZone::UTC)
+            .unwrap()
+            .timestamp()
     }
 
     /// Two messages, one of them labelled `travel` by the server.
@@ -463,7 +474,7 @@ mod a_label_typed_into_the_window_finds_the_mail {
                     provider_threads: Vec::new(),
                     gone: vec![],
                 },
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
             )
             .unwrap();
         (store, dir)
@@ -515,7 +526,7 @@ mod a_label_typed_into_the_window_finds_the_mail {
                     provider_threads: Vec::new(),
                     gone: vec![],
                 },
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
             )
             .unwrap();
 

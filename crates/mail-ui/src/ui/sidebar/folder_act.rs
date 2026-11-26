@@ -100,7 +100,7 @@ pub(in crate::ui) fn perform(
 ) -> Result<Done, Refusal> {
     let applied = client
         .folder()
-        .change(account.clone(), work.clone(), chrono::Utc::now())?;
+        .change(account.clone(), work.clone(), jiff::Timestamp::now())?;
     let said = told(&work, delimiter);
     let undo = reverse_folder(&work).map(|_| Undo {
         thread: None,

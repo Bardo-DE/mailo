@@ -121,7 +121,7 @@ fn DownloadsList(
 ) -> Element {
     let held = shelf.read();
     let empty = held.log.entries.is_empty() && held.going.is_empty();
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let hours = crate::clock::hours();
     let mut items: Vec<ListItem<Key>> = held
         .going
@@ -270,7 +270,7 @@ fn RowMenu(
 pub fn detail(
     entry: &Entry,
     here: bool,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
     clock: mail_logic::when::Clock,
 ) -> String {
     if !here {
@@ -278,7 +278,7 @@ pub fn detail(
     }
     let mut parts = vec![
         mail_client::attach::human_size(entry.bytes),
-        mail_logic::when::upcoming(entry.at, now, &chrono::Local, clock),
+        mail_logic::when::upcoming(entry.at, now, &jiff::tz::TimeZone::system(), clock),
     ];
     if let Some(origin) = &entry.origin
         && !origin.subject.trim().is_empty()

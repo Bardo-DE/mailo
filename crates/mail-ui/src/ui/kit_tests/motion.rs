@@ -255,15 +255,16 @@ async fn an_opened_conversation_is_in_command_k_recent_and_never_leaves_on_the_c
 
     // Nothing drops off by time: an entry idle past the kit's `IDLE` is still listed.
     let space = mail_ui_kit::space::SpaceId(0);
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let mut today = mail_ui_kit::today::Today::default();
     let thread = ThreadId::generate();
     today.opened(
         space,
         thread,
         mail_ui_kit::today::at(
-            now - chrono::Duration::from_std(ui_components::components::app::spaces::IDLE).unwrap()
-                - chrono::TimeDelta::seconds(5),
+            now - jiff::SignedDuration::try_from(ui_components::components::app::spaces::IDLE)
+                .unwrap()
+                - jiff::SignedDuration::from_secs(5),
         ),
     );
     assert_eq!(today.all(space).len(), 1);

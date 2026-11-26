@@ -22,7 +22,7 @@
 
 use crate::store::acct_account;
 use account_core::AccountId;
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use mail_core::query;
 use mail_core::{SqliteStore, Store};
 use mail_domain::*;
@@ -37,8 +37,8 @@ const MESSAGES: i64 = 10_000;
 /// Messages in the conversation that gets opened.
 const THREAD_LENGTH: usize = 40;
 
-fn at(n: i64) -> DateTime<Utc> {
-    Utc.timestamp_opt(1_700_000_000 + n * 60, 0).unwrap()
+fn at(n: i64) -> Timestamp {
+    jiff::Timestamp::from_second(1_700_000_000 + n * 60).unwrap()
 }
 
 fn policy() -> SanitizePolicy {
@@ -142,7 +142,7 @@ fn generated() -> (SqliteStore, tempfile::TempDir) {
                     provider_threads: Vec::new(),
                     gone: vec![],
                 },
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
             )
             .unwrap();
     }
@@ -205,7 +205,7 @@ fn timed(times: usize, mut body: impl FnMut()) -> Duration {
 fn what_one_frame_of_the_window_costs() {
     let frames = mail_core::message::Frames::plain();
     let (store, _dir, what) = subject();
-    let now = Utc::now();
+    let now = Timestamp::now();
     println!("\n  against {what}\n");
 
     // 1. The list. One query for the whole visible list, deliberately — see `ui::App`.
@@ -292,7 +292,7 @@ fn what_one_frame_of_the_window_costs() {
     let search = timed(7, || {
         let filter = mail_logic::query::parse_with(
             &needle,
-            &chrono::Local,
+            &jiff::tz::TimeZone::system(),
             &mail_logic::query::named(&index),
         );
         let _ = store.threads(&page(50, filter), now);
@@ -343,7 +343,7 @@ fn rendering_the_same_message_twice_does_not_cost_twice() {
     let frames = mail_core::message::Frames::plain();
     let (store, _dir, _) = subject();
     let message = store
-        .threads(&page(1, Filter::All), Utc::now())
+        .threads(&page(1, Filter::All), Timestamp::now())
         .unwrap()
         .items
         .first()
@@ -377,7 +377,7 @@ fn rendering_the_same_message_twice_does_not_cost_twice() {
 fn opening_a_long_conversation() {
     let frames = mail_core::message::Frames::plain();
     let (store, _dir, what) = subject();
-    let now = Utc::now();
+    let now = Timestamp::now();
     let mut candidates = store.threads(&page(500, Filter::All), now).unwrap().items;
     candidates.extend(
         store

@@ -19,7 +19,7 @@ use crate::junk::{
     self, Acquaintance, Filtering, Heed, JUNK_LABEL, Order, Policy, THRESHOLD, Treat,
 };
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::filter::{MatchCtx, Placed};
 use mail_domain::rule::{self, one_message};
 use mail_domain::{
@@ -99,7 +99,7 @@ pub struct DraftRequest {
     pub action: RuleAction,
     pub rule: RuleId,
     /// When the rule was made: it sends only for mail dated after.
-    pub made: DateTime<Utc>,
+    pub made: Timestamp,
     /// For a Reply, the days it leaves between two answers to one sender.
     pub reply_days: u32,
 }
@@ -149,7 +149,7 @@ impl Arrival {
 pub fn on_arrival(
     snapshot: &ArrivalSnapshot<'_>,
     arrived: &[MessageId],
-    now: DateTime<Utc>,
+    now: Timestamp,
     fresh: &mut dyn Fresh,
 ) -> Arrival {
     let ordered = rule::ordered(snapshot.rules);
@@ -183,7 +183,7 @@ pub fn apply_rules(
     snapshot: &ArrivalSnapshot<'_>,
     picked: &[MessageId],
     speaking: Speaking,
-    now: DateTime<Utc>,
+    now: Timestamp,
     fresh: &mut dyn Fresh,
 ) -> Arrival {
     let ordered = rule::ordered(snapshot.rules);
@@ -205,7 +205,7 @@ pub fn apply_rules(
 
 struct Fold<'a> {
     snapshot: ArrivalSnapshot<'a>,
-    now: DateTime<Utc>,
+    now: Timestamp,
     fresh: &'a mut dyn Fresh,
     /// The conversations as the operations decided so far leave them.
     views: Vec<ThreadView>,
@@ -226,7 +226,7 @@ struct Fold<'a> {
 }
 
 impl<'a> Fold<'a> {
-    fn new(snapshot: ArrivalSnapshot<'a>, now: DateTime<Utc>, fresh: &'a mut dyn Fresh) -> Self {
+    fn new(snapshot: ArrivalSnapshot<'a>, now: Timestamp, fresh: &'a mut dyn Fresh) -> Self {
         Fold {
             views: snapshot.threads.to_vec(),
             labels: snapshot.labels.to_vec(),

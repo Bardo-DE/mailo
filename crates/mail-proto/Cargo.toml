@@ -21,7 +21,7 @@ account-core.workspace = true
 account-provider.workspace = true
 mail-domain.workspace = true
 mail-mime.workspace = true
-chrono.workspace = true
+jiff.workspace = true
 thiserror.workspace = true
 base64 = { version = "0.22" }
 # A-labels for an envelope domain when the server did not list SMTPUTF8 (RFC 6531).
@@ -43,6 +43,6 @@ base-time.workspace = true
 # The values a test starts from (`mail_domain::testing`): the program never has them.
 mail-domain = { workspace = true, features = ["testing"] }
 proptest = { version = "1" }
-chrono.workspace = true
+jiff.workspace = true
 nom = "7"
 uuid = { workspace = true }

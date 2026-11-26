@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use chrono::Utc;
+use jiff::Timestamp;
 use mail_client::Client;
 use mail_client::SigningKeys;
 use mail_client::message::{Looks, Opening, Protection, Sealed};
@@ -143,7 +143,7 @@ pub fn lookup(
     look_of(
         client
             .looking(looks)
-            .sealed(secrets, message, body, Utc::now()),
+            .sealed(secrets, message, body, Timestamp::now()),
     )
 }
 
@@ -160,7 +160,7 @@ pub fn unlock(
     look_of(
         client
             .looking(looks)
-            .unlocked(secrets, message, body, passphrase, Utc::now()),
+            .unlocked(secrets, message, body, passphrase, Timestamp::now()),
     )
 }
 

@@ -2,7 +2,7 @@
 //! reading its tables.
 
 use account_core::AccountId;
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use mail_domain::id::{account_id_from_uuid, new_account_id};
 use mail_domain::presets::{self, Manual};
 use mail_domain::{
@@ -11,8 +11,12 @@ use mail_domain::{
 use mail_store::testing::{in_memory, seed_default_identity};
 use mail_store::{FollowUpHold, NewAccount, StoreError};
 
-fn at(day: u32) -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 9, day, 12, 0, 0).unwrap()
+fn at(day: u32) -> Timestamp {
+    jiff::civil::date(2026, 9, i8::try_from(day).unwrap())
+        .at(12, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp()
 }
 
 fn preset(address: &str, host: &str) -> presets::Preset {
@@ -397,7 +401,7 @@ fn a_message_is_found_by_the_message_id_it_came_with() {
                 id: mail_domain::ChangeId::generate(),
                 changes: vec![mail_domain::Change::MessageUpsert(Box::new(message))],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
 
@@ -492,7 +496,7 @@ fn an_alias_is_added_edited_and_removed_and_its_drafts_go_to_the_default() {
             id: mail_domain::ChangeId::generate(),
             changes: vec![mail_domain::Change::DraftUpsert(Box::new(draft.clone()))],
         },
-        chrono::Utc::now(),
+        jiff::Timestamp::now(),
     )
     .unwrap();
     store.remove_identity(alias.id).unwrap();

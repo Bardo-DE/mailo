@@ -11,7 +11,7 @@
 //! the original's name.
 
 use crate::error::CoreError;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::*;
 use mail_editor::plain_to_flowed;
 use mail_store::{SqliteStore, Store};
@@ -53,7 +53,7 @@ pub fn draft_forward_attached(
     message: MessageId,
     to: &[Address],
     body: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Draft, CoreError> {
     let original = store.message(message)?;
     let raw = sent_bytes(store, &original)?;

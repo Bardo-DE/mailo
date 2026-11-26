@@ -97,7 +97,7 @@ fn queue_flags(
 fn arrive(f: &Fixture, m: &Message, mailbox: &str, uid: u32) {
     let batch = ingest_of(mailbox, vec![fetched(m, imap(mailbox, uid))]);
     f.store
-        .ingest(acct_account(), batch, chrono::Utc::now())
+        .ingest(acct_account(), batch, jiff::Timestamp::now())
         .unwrap();
 }
 
@@ -143,7 +143,7 @@ fn server_truth_does_not_overwrite_a_pending_local_change() {
     let starred = patch(vec![Change::MessageStar(m.id, Star::Starred)]);
     let undo = patch(vec![Change::MessageStar(m.id, Star::Unstarred)]);
     f.store
-        .apply(acct_account(), &starred, chrono::Utc::now())
+        .apply(acct_account(), &starred, jiff::Timestamp::now())
         .unwrap();
     let queued = queue_flags(&f, &m, None, Some(Star::Starred), &undo);
     assert!(
@@ -155,7 +155,7 @@ fn server_truth_does_not_overwrite_a_pending_local_change() {
     let mut stale = ingest_of("INBOX", vec![]);
     stale.flags = vec![(imap("INBOX", 5), ReadState::Unread, Star::Unstarred)];
     f.store
-        .ingest(acct_account(), stale, chrono::Utc::now())
+        .ingest(acct_account(), stale, jiff::Timestamp::now())
         .unwrap();
 
     assert_eq!(
@@ -180,7 +180,7 @@ fn a_confirmed_change_stops_being_re_layered() {
         .apply(
             acct_account(),
             &patch(vec![Change::MessageStar(m.id, Star::Starred)]),
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     let id = queue_flags(&f, &m, None, Some(Star::Starred), &undo).unwrap();
@@ -191,7 +191,7 @@ fn a_confirmed_change_stops_being_re_layered() {
     let mut later = ingest_of("INBOX", vec![]);
     later.flags = vec![(imap("INBOX", 5), ReadState::Unread, Star::Unstarred)];
     f.store
-        .ingest(acct_account(), later, chrono::Utc::now())
+        .ingest(acct_account(), later, jiff::Timestamp::now())
         .unwrap();
 
     assert_eq!(f.store.message(m.id).unwrap().star, Star::Unstarred);
@@ -210,7 +210,7 @@ fn a_fatal_failure_undoes_the_optimistic_change() {
         .apply(
             acct_account(),
             &patch(vec![Change::MessageMailbox(m.id, MailboxRole::Archive)]),
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     let undo = patch(vec![Change::MessageMailbox(m.id, MailboxRole::Inbox)]);
@@ -266,7 +266,7 @@ fn expunge_drops_the_mapping_and_only_then_the_message() {
     let mut gone = ingest_of("INBOX", vec![]);
     gone.gone = vec![imap("INBOX", 5)];
     f.store
-        .ingest(acct_account(), gone, chrono::Utc::now())
+        .ingest(acct_account(), gone, jiff::Timestamp::now())
         .unwrap();
     assert!(
         f.store.message(m.id).is_ok(),
@@ -276,7 +276,7 @@ fn expunge_drops_the_mapping_and_only_then_the_message() {
     let mut gone_too = ingest_of("[Gmail]/All Mail", vec![]);
     gone_too.gone = vec![imap("[Gmail]/All Mail", 99)];
     f.store
-        .ingest(acct_account(), gone_too, chrono::Utc::now())
+        .ingest(acct_account(), gone_too, jiff::Timestamp::now())
         .unwrap();
     assert!(f.store.message(m.id).is_err(), "no mailbox holds it now");
 }
@@ -292,7 +292,7 @@ fn a_uidvalidity_reset_invalidates_the_mailbox_mapping() {
     let mut reset = ingest_of("INBOX", vec![]);
     reset.validity = UidValidity::Reset;
     f.store
-        .ingest(acct_account(), reset, chrono::Utc::now())
+        .ingest(acct_account(), reset, jiff::Timestamp::now())
         .unwrap();
 
     let maps: i64 = f
@@ -322,7 +322,7 @@ fn enqueue_returns_none_when_nothing_is_addressable() {
         .apply(
             acct_account(),
             &patch(vec![Change::MessageUpsert(Box::new(m.clone()))]),
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
 
@@ -436,7 +436,7 @@ fn syncing_the_same_mailbox_again_does_not_duplicate_its_rows() {
         for _ in 0..3 {
             let batch = ingest_of("INBOX", vec![fetched(&message, remote.clone())]);
             f.store
-                .ingest(acct_account(), batch, chrono::Utc::now())
+                .ingest(acct_account(), batch, jiff::Timestamp::now())
                 .unwrap();
         }
         assert_eq!(count(&f.store, "remote_map"), 1, "{remote:?}");
@@ -466,7 +466,7 @@ mod labels {
                     color: None,
                     origin: LabelOrigin::Provider,
                 })]),
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
             )
             .unwrap();
     }
@@ -485,7 +485,7 @@ mod labels {
             .apply(
                 acct_account(),
                 &patch(vec![Change::MessageLabel(m, LABEL, membership)]),
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
             )
             .unwrap();
         let queued = f
@@ -526,7 +526,7 @@ mod labels {
         let mut stale = ingest_of("INBOX", vec![]);
         stale.label_names = vec![(imap("INBOX", 5), vec![])];
         f.store
-            .ingest(acct_account(), stale, chrono::Utc::now())
+            .ingest(acct_account(), stale, jiff::Timestamp::now())
             .unwrap();
 
         assert!(
@@ -549,7 +549,7 @@ mod labels {
         let mut sweep = ingest_of("INBOX", vec![]);
         sweep.label_names = vec![(imap("INBOX", 5), vec!["travel".to_owned()])];
         f.store
-            .ingest(acct_account(), sweep, chrono::Utc::now())
+            .ingest(acct_account(), sweep, jiff::Timestamp::now())
             .unwrap();
         assert!(labelled(&f, m.id));
         queue(&f, m.id, Membership::Out);
@@ -559,7 +559,7 @@ mod labels {
         let mut stale = ingest_of("INBOX", vec![]);
         stale.label_names = vec![(imap("INBOX", 5), vec!["travel".to_owned()])];
         f.store
-            .ingest(acct_account(), stale, chrono::Utc::now())
+            .ingest(acct_account(), stale, jiff::Timestamp::now())
             .unwrap();
 
         assert!(
@@ -588,7 +588,7 @@ mod labels {
         let mut elsewhere = ingest_of("INBOX", vec![]);
         elsewhere.label_names = vec![(imap("INBOX", 5), vec![])];
         f.store
-            .ingest(acct_account(), elsewhere, chrono::Utc::now())
+            .ingest(acct_account(), elsewhere, jiff::Timestamp::now())
             .unwrap();
 
         assert!(

@@ -384,8 +384,11 @@ fn configured_accounts_contribute_their_provider_once() {
             address,
             &plan,
             Some(
-                chrono::TimeZone::with_ymd_and_hms(&chrono::Utc, 2026, 1, n as u32 + 1, 0, 0, 0)
-                    .unwrap(),
+                jiff::civil::date(2026, 1, n as i8 + 1)
+                    .at(0, 0, 0, 0)
+                    .to_zoned(jiff::tz::TimeZone::UTC)
+                    .unwrap()
+                    .timestamp(),
             ),
         );
     }

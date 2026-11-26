@@ -110,8 +110,8 @@ fn takeout_envelopes_and_labels_are_read() {
     let back = read_all(bytes);
     assert_eq!(back.len(), 1);
     assert_eq!(
-        back[0].envelope.date.map(|d| d.to_rfc3339()),
-        Some("2023-11-07T13:20:51+00:00".to_owned())
+        back[0].envelope.date.map(|d| d.to_string()),
+        Some("2023-11-07T13:20:51Z".to_owned())
     );
     let placed = placement(&back[0].raw, Some("All mail Including Spam and Trash"));
     assert_eq!(placed.role, MailboxRole::Inbox);

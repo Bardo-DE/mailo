@@ -10,7 +10,7 @@ use crate::receipt::DeliveryReport;
 use crate::section::Section;
 use crate::state::MailboxRole;
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// An IMAP system flag a message can be uploaded with (RFC 3501 §2.3.2).
@@ -242,7 +242,7 @@ pub enum ProtoOp {
         /// The internal date to give it, so an old message sorts where it belongs rather than
         /// as the newest thing in the folder. `None` leaves it to the server: now.
         #[serde(default)]
-        date: Option<DateTime<Utc>>,
+        date: Option<Timestamp>,
         raw: BlobId,
     },
     /// Hand one composed message to the submission server.

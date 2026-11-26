@@ -302,13 +302,13 @@ fn RuleEditor(
     let templates = client.rules_manage().templates(account.clone());
     // Read as it is written: a condition that cannot be read is its field's error, and Save waits
     // for one that can, with every row's value in.
-    let filter = work::read_condition(&draft.query, &index, &chrono::Local).ok();
+    let filter = work::read_condition(&draft.query, &index, &jiff::tz::TimeZone::system()).ok();
     let readable = conditions::ready(writing(), &rows(), filter.is_some());
     // A size is measured on this computer, which a server may count differently.
     let sized = draft.query.contains("larger:") || draft.query.contains("smaller:");
-    let matching = filter
-        .filter(|_| readable)
-        .and_then(|filter| work::matching(&client, account.clone(), filter, chrono::Utc::now()));
+    let matching = filter.filter(|_| readable).and_then(|filter| {
+        work::matching(&client, account.clone(), filter, jiff::Timestamp::now())
+    });
     let mut add = move |action: RuleAction| {
         if let Some(draft) = editing.write().as_mut()
             && !draft.actions.contains(&action)
@@ -492,7 +492,7 @@ fn RuleEditor(
                     onclick: on_primary(move || {
                         let Some(draft) = editing.peek().clone() else { return };
                         let client = mail_ui_kit::live::client();
-                        match work::save(&client, account.clone(), &draft, &chrono::Local) {
+                        match work::save(&client, account.clone(), &draft, &jiff::tz::TimeZone::system()) {
                             Ok(rule) => {
                                 refused.set(None);
                                 on_saved.call((rule, apply()));

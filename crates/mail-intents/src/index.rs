@@ -81,7 +81,7 @@ pub fn start(store: Arc<SqliteStore>) {
             };
             let reading = store.clone();
             let read = move || {
-                findable::read(&reading, chrono::Utc::now())
+                findable::read(&reading, jiff::Timestamp::now())
                     .map_err(|why| log::debug!("mail could not be read for the launcher: {why}"))
                     .ok()
             };

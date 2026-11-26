@@ -212,7 +212,7 @@ fn token(access: &str) -> Credential {
     Credential::OAuth {
         access: SecretText::new(access.to_owned()),
         refresh: SecretText::new("refresh".to_owned()),
-        expires_at: UnixSeconds((now() + chrono::TimeDelta::try_hours(1).unwrap()).timestamp()),
+        expires_at: UnixSeconds((now() + jiff::SignedDuration::from_hours(1)).as_second()),
         granted: Default::default(),
     }
 }
@@ -266,7 +266,7 @@ fn compose_as(port: u16, message: Option<Vec<u8>>) -> Sending {
                 id: ChangeId::generate(),
                 changes: vec![Change::DraftUpsert(Box::new(draft.clone()))],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     let post = posting(&draft, &identity(), None, &[]).expect("the draft has recipients");

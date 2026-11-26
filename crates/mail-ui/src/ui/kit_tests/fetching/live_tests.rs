@@ -4,7 +4,6 @@
 use crate::ui::fixtures::settle_quiet;
 use crate::ui::fixtures::{dispatching, empty};
 use account_core::AccountId;
-use chrono::Utc;
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
 use mail_client::schedule::Daemon;
@@ -44,13 +43,13 @@ fn account() -> (Arc<SqliteStore>, tempfile::TempDir) {
         smtp_port: 465,
         login: None,
     };
-    let preset = presets::manual("me@nowhere.example", &manual, Utc::now());
+    let preset = presets::manual("me@nowhere.example", &manual, jiff::Timestamp::now());
     mail_client::testing::seed::seed_account_plan(
         &store,
         acct_account(),
         &preset.plan.address,
         &preset.plan,
-        Some(Utc::now()),
+        Some(jiff::Timestamp::now()),
     );
     mail_client::testing::seed::seed_sync_state(
         &store,
@@ -60,7 +59,11 @@ fn account() -> (Arc<SqliteStore>, tempfile::TempDir) {
         None,
     );
     store
-        .put_caps(acct_account(), &preset.expected_caps, Utc::now())
+        .put_caps(
+            acct_account(),
+            &preset.expected_caps,
+            jiff::Timestamp::now(),
+        )
         .unwrap();
     (store, dir)
 }

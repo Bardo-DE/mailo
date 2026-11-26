@@ -275,10 +275,10 @@ async fn new_from_template_lists_the_templates_in_the_panel_and_starts_one() {
         &[],
         "Weekly notes",
         "Here is what moved this week.",
-        chrono::Utc::now(),
+        jiff::Timestamp::now(),
     )
     .unwrap_or_else(|why| panic!("a draft: {why}"));
-    mail_client::testing::core::template::save(&store, draft.id, "Weekly", chrono::Utc::now())
+    mail_client::testing::core::template::save(&store, draft.id, "Weekly", jiff::Timestamp::now())
         .unwrap_or_else(|why| panic!("a template: {why}"));
     // The row, not the field's own value, which holds the same words.
     let action = commands::FromTemplate.label();

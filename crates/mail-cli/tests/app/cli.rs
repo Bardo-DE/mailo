@@ -6,7 +6,7 @@
 //! open a sign-in and wait.
 
 use crate::store::acct_account;
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use mail_cli as cli;
 use mail_core::{SqliteStore, Store};
 use mail_domain::*;
@@ -16,7 +16,7 @@ use std::sync::Arc;
 fn exercise(
     store: &Arc<SqliteStore>,
     command: &cli::Command,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<String, String> {
     cli::run(&crate::cli_mail::mail_at(store, now), command)
 }
@@ -41,9 +41,7 @@ fn seeded() -> (Arc<SqliteStore>, tempfile::TempDir, ThreadId) {
             thread,
             account: acct_account(),
             key: MessageKey::Rfc(format!("m{i}@example.test")),
-            date: Utc
-                .timestamp_opt(1_700_000_000 + i as i64 * 3600, 0)
-                .unwrap(),
+            date: Timestamp::from_second(1_700_000_000 + i as i64 * 3600).unwrap(),
             from: Address {
                 name: Some(format!("Sender {i}")),
                 email: format!("s{i}@example.test"),
@@ -84,15 +82,15 @@ fn seeded() -> (Arc<SqliteStore>, tempfile::TempDir, ThreadId) {
                     id: ChangeId::generate(),
                     changes: vec![Change::MessageUpsert(Box::new(message))],
                 },
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
             )
             .unwrap();
     }
     (Arc::new(store), dir, first.unwrap())
 }
 
-fn now() -> chrono::DateTime<Utc> {
-    Utc.timestamp_opt(1_800_000_000, 0).unwrap()
+fn now() -> jiff::Timestamp {
+    Timestamp::from_second(1_800_000_000).unwrap()
 }
 
 #[test]

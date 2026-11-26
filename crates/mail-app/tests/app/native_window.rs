@@ -93,7 +93,7 @@ fn thread(store: &SqliteStore, subject: &str) -> ThreadSummary {
         },
     };
     store
-        .threads(&query, chrono::Utc::now())
+        .threads(&query, jiff::Timestamp::now())
         .unwrap()
         .items
         .into_iter()

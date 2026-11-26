@@ -5,7 +5,7 @@
 //! pure predicate test cannot show.
 
 use crate::store::acct_account;
-use chrono::{DateTime, TimeDelta, TimeZone, Utc};
+use jiff::Timestamp;
 use mail_cli as cli;
 use mail_core::snooze;
 use mail_core::{Arrival, absorb};
@@ -13,8 +13,12 @@ use mail_core::{SqliteStore, Store};
 use mail_domain::*;
 use mail_ui_kit::view;
 
-fn now() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 9, 22, 6, 0, 0).unwrap()
+fn now() -> Timestamp {
+    jiff::civil::date(2026, 9, 22)
+        .at(6, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp()
 }
 
 fn seeded() -> (SqliteStore, tempfile::TempDir, ThreadId) {
@@ -59,7 +63,7 @@ fn query(filter: Filter) -> Query {
     }
 }
 
-fn listed(store: &SqliteStore, filter: Filter, at: DateTime<Utc>) -> Vec<ThreadId> {
+fn listed(store: &SqliteStore, filter: Filter, at: Timestamp) -> Vec<ThreadId> {
     store
         .threads(&query(filter), at)
         .unwrap()
@@ -101,7 +105,7 @@ fn a_snoozed_conversation_leaves_the_inbox_and_returns_by_itself() {
 
     // And back on its own. Nothing ran in between: `SnoozeDue` is resolved against `now` at
     // query time, so the conversation returns whether the client was awake or not.
-    let later = now() + TimeDelta::try_days(2).unwrap();
+    let later = now() + jiff::SignedDuration::from_hours(24 * 2);
     assert_eq!(
         listed(&store, inbox(), later),
         vec![thread],
@@ -152,7 +156,7 @@ fn snoozing_does_not_archive_it() {
     // was never in would be a different bug wearing the same button.
     let (store, _dir, thread) = seeded();
     snooze::snooze(&store, thread, "+2h", now()).unwrap();
-    let later = now() + TimeDelta::try_hours(3).unwrap();
+    let later = now() + jiff::SignedDuration::from_hours(3);
     assert_eq!(
         listed(&store, Filter::InMailbox(MailboxRole::Inbox), later),
         vec![thread]
@@ -217,7 +221,7 @@ mod pinning {
         let summary = store.thread(thread).unwrap().summary;
         assert_eq!(
             summary.pin,
-            Pin::Rank(now().timestamp()),
+            Pin::Rank(now().as_second()),
             "the rank is the moment it was pinned, so the newest sorts first"
         );
 

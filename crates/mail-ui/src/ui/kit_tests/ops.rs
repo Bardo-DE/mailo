@@ -18,7 +18,7 @@ mod tests {
 
         fn first_thread(client: &SqliteStore) -> ThreadId {
             client
-                .threads(&inbox_query(), chrono::Utc::now())
+                .threads(&inbox_query(), jiff::Timestamp::now())
                 .unwrap()
                 .items
                 .first()
@@ -40,7 +40,7 @@ mod tests {
             ));
 
             let queued = client
-                .outbox_due(acct_account(), chrono::Utc::now())
+                .outbox_due(acct_account(), jiff::Timestamp::now())
                 .unwrap();
             let intents: Vec<&ProtoOp> = queued.iter().map(|entry| &entry.op).collect();
             assert!(
@@ -69,7 +69,7 @@ mod tests {
             ));
 
             let queued = client
-                .outbox_due(acct_account(), chrono::Utc::now())
+                .outbox_due(acct_account(), jiff::Timestamp::now())
                 .unwrap();
             assert!(
                 queued
@@ -95,7 +95,7 @@ mod tests {
                 &client,
                 acct_account(),
                 &local_only,
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
             )
             .unwrap();
             let thread = first_thread(&client);
@@ -106,7 +106,7 @@ mod tests {
                 OpKind::Archive
             ));
             let queued = client
-                .outbox_due(acct_account(), chrono::Utc::now())
+                .outbox_due(acct_account(), jiff::Timestamp::now())
                 .unwrap();
             assert!(
                 !queued
@@ -129,7 +129,7 @@ mod tests {
                 OpKind::Pin
             ));
             let queued = client
-                .outbox_due(acct_account(), chrono::Utc::now())
+                .outbox_due(acct_account(), jiff::Timestamp::now())
                 .unwrap();
             assert!(
                 queued.is_empty(),

@@ -4,24 +4,21 @@
 
 use crate::accounts::Configured;
 use crate::snooze::TimeError;
-use chrono::{DateTime, NaiveDate, NaiveDateTime, TimeZone, Utc};
+use jiff::Timestamp;
+use jiff::civil::{Date, DateTime, Time};
 use mail_domain::{AccountPlan, DateRange, Incoming, IsDefault, Vacation};
 use mail_proto::sieve::{NoSieve, endpoint};
 
 /// A date or a date and time, in `zone`, as an instant.
-pub fn instant<Tz: TimeZone>(text: &str, zone: &Tz) -> Result<DateTime<Utc>, TimeError> {
-    let local = NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M")
-        .or_else(|_| NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M"))
-        .or_else(|_| {
-            NaiveDate::parse_from_str(text, "%Y-%m-%d").map(|d| d.and_time(Default::default()))
-        })
+pub fn instant(text: &str, zone: &jiff::tz::TimeZone) -> Result<Timestamp, TimeError> {
+    let local = DateTime::strptime("%Y-%m-%dT%H:%M", text)
+        .or_else(|_| DateTime::strptime("%Y-%m-%d %H:%M", text))
+        .or_else(|_| Date::strptime("%Y-%m-%d", text).map(|d| d.to_datetime(Time::midnight())))
         .map_err(|_| TimeError::NotADate {
             text: text.to_owned(),
         })?;
-    zone.from_local_datetime(&local)
-        .earliest()
-        .map(|t| t.with_timezone(&Utc))
-        .ok_or_else(|| TimeError::NoSuchInstant {
+    zone.to_timestamp(local)
+        .map_err(|_| TimeError::NoSuchInstant {
             text: text.to_owned(),
         })
 }

@@ -6,7 +6,6 @@
 
 use super::items::RECENT;
 use super::recent::{thread_key, thread_of};
-use chrono::Utc;
 use dioxus::prelude::*;
 use mail_client::Client;
 use mail_client::search::match_list;
@@ -218,9 +217,11 @@ pub(super) fn Threads(shell: Signal<Shell>, threads: Signal<Vec<ThreadSummary>>)
             threads.set(Vec::new());
             let found = tokio::task::spawn_blocking(move || {
                 use mail_client::search::Source as _;
-                client
-                    .source()
-                    .listed(&filter, mail_client::search::first(THREADS), Utc::now())
+                client.source().listed(
+                    &filter,
+                    mail_client::search::first(THREADS),
+                    jiff::Timestamp::now(),
+                )
             })
             .await
             .unwrap_or_default();

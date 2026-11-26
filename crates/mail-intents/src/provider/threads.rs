@@ -7,7 +7,7 @@ use super::act::Thread;
 use super::token::Token;
 use super::{Provider, outcome};
 use crate::wire::{AppRefusal, EntityId, Invocation, Outcome, Target, UndoFault};
-use chrono::Local;
+use jiff::tz::TimeZone;
 use mail_core::{SqliteStore, Store};
 use mail_domain::{LabelId, Membership, Op, Snooze, Star, ThreadId};
 use mail_logic::undo::Undo;
@@ -62,7 +62,8 @@ fn op_of(store: &SqliteStore, kind: Thread, invocation: &Invocation) -> Result<O
             let at = invocation
                 .instant("until")
                 .ok_or_else(|| missing("until"))?;
-            chrono::DateTime::from_timestamp(at, 0)
+            jiff::Timestamp::from_second(at)
+                .ok()
                 .map(|at| Op::SetSnooze(Snooze::Until(at)))
                 .ok_or_else(|| AppRefusal::Failed("that is not a time".to_owned()))
         }
@@ -98,7 +99,12 @@ impl Provider {
                 }
             }
         }
-        let said = mail_ui_model::copy::toasts::performed_on(&op, done.len(), &Local, self.hours);
+        let said = mail_ui_model::copy::toasts::performed_on(
+            &op,
+            done.len(),
+            &TimeZone::system(),
+            self.hours,
+        );
         let handle = self
             .stack
             .lock()

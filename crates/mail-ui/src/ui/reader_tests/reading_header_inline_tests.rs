@@ -28,7 +28,7 @@ fn message(to: Vec<Address>, cc: Vec<Address>) -> Message {
         thread: ThreadId::generate(),
         account: crate::ui::fixtures::acct_account(),
         key: MessageKey::Rfc("m1@example.test".to_owned()),
-        date: chrono::Utc::now(),
+        date: jiff::Timestamp::now(),
         from: person("Bob", "bob@example.test"),
         reply_to: vec![],
         to,

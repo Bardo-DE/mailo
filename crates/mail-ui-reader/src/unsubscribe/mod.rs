@@ -14,8 +14,8 @@ pub mod head;
 
 pub use head::{Confirm, Lookout, Phase};
 
-use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
+use jiff::Timestamp;
 use mail_client::Client;
 use mail_client::message::Looks;
 use mail_client::unsubscribe::{Found, Outcome};
@@ -109,7 +109,7 @@ pub fn lookup(looks: &Looks, client: &Client, thread: ThreadId, key: &Bodies) ->
 pub fn leave(
     client: &Client,
     found: &Found,
-    now: DateTime<Utc>,
+    now: Timestamp,
     http: impl FnOnce() -> Result<reqwest::Client, String>,
 ) -> Result<Outcome, String> {
     match found.list.preferred() {
@@ -149,7 +149,7 @@ fn inbox_from(client: &Client, sender: &str) -> Vec<ThreadId> {
             limit: 500,
         },
     };
-    let Ok(page) = client.stored().threads(&query, Utc::now()) else {
+    let Ok(page) = client.stored().threads(&query, Timestamp::now()) else {
         return Vec::new();
     };
     page.items.iter().map(|thread| thread.id).collect()

@@ -5,7 +5,7 @@
 //! opened. The invitations are synthetic, in the shape calendar servers send them.
 
 use crate::store::acct_account;
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use mail_cli as cli;
 use mail_cli::invite::{InviteAction, InviteCommand};
 use mail_core::{SqliteStore, Store};
@@ -18,8 +18,8 @@ const ALIAS: IdentityId =
     IdentityId::from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000b2"));
 const INVITE: MessageId = MessageId::from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000c1"));
 
-fn at(n: i64) -> DateTime<Utc> {
-    Utc.timestamp_opt(1_790_000_000 + n, 0).unwrap()
+fn at(n: i64) -> Timestamp {
+    Timestamp::from_second(1_790_000_000 + n).unwrap()
 }
 
 fn exercise(store: &Arc<SqliteStore>, command: &cli::Command) -> Result<String, String> {
@@ -188,7 +188,7 @@ fn seeded(raw: Option<Vec<u8>>) -> (Arc<SqliteStore>, tempfile::TempDir, ThreadI
                 provider_threads: Vec::new(),
                 gone: vec![],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     (Arc::new(store), dir, thread)

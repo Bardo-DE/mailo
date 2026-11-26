@@ -6,7 +6,7 @@ use super::row::uuid;
 use crate::StoreError;
 use crate::changes::Topics;
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{MessageId, RemoteRef, ThreadId};
 use rusqlite::{OptionalExtension, params};
 
@@ -15,7 +15,7 @@ impl SqliteStore {
         &self,
         account: AccountId,
         messages: &[MessageId],
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), StoreError> {
         let db = self.touch(Topics::SUMMARIES);
         let tx = db.unchecked_transaction()?;
@@ -37,7 +37,7 @@ impl SqliteStore {
             .execute(params![
                 message.to_string(),
                 account.to_string(),
-                now.to_rfc3339()
+                now.display_with_offset(jiff::tz::Offset::UTC).to_string()
             ])?;
         }
         tx.commit()?;

@@ -85,7 +85,7 @@ pub(in crate::ui) fn thread_like(store: &SqliteStore, needle: &str) -> ThreadId 
                     limit: 50,
                 },
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap()
         .items

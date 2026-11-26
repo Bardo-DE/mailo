@@ -341,7 +341,7 @@ pub enum CoreError {
     #[error("{stamp} has already passed; to send it now, leave out --at")]
     SendTimePassed { stamp: String },
     #[error("that draft was already sent at {at}")]
-    DraftSentAt { at: chrono::DateTime<chrono::Utc> },
+    DraftSentAt { at: jiff::Timestamp },
     #[error("that message is already being sent")]
     AlreadySending,
     #[error("that message was already sent")]

@@ -20,7 +20,7 @@ mail-runtime.workspace = true
 mail-store.workspace = true
 mail-mime.workspace = true
 mail-archive.workspace = true
-chrono.workspace = true
+jiff.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync"] }
 uuid = { workspace = true }
 log.workspace = true

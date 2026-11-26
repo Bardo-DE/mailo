@@ -6,7 +6,7 @@
 //! it, and the loop that calls them is left with the reads and the writes.
 
 use super::{UNREADABLE_RETRY, by_band};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{FetchSince, RemoteRef, SyncCursor, ThreadId, UidValidity};
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
@@ -19,7 +19,7 @@ pub(super) struct MailboxState {
     /// The cursor the last write left (`Store::cursor`).
     pub cursor: Option<SyncCursor>,
     /// When the whole listing for deletions was last made (`Swept::expunges`).
-    pub expunges_swept: Option<DateTime<Utc>>,
+    pub expunges_swept: Option<Timestamp>,
 }
 
 /// How a survey of a mailbox is asked.
@@ -69,7 +69,7 @@ impl Survey {
 pub(super) fn resume_point(
     state: &MailboxState,
     expunges_every: Duration,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Option<SyncCursor> {
     let held @ SyncCursor::Imap {
         uidvalidity,
@@ -96,7 +96,7 @@ pub(super) fn resume_point(
 pub(super) fn survey_kind(
     state: &MailboxState,
     expunges_every: Duration,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Survey {
     resume_point(state, expunges_every, now).map_or(Survey::Whole, Survey::From)
 }
@@ -257,7 +257,7 @@ pub(super) fn backlog_asked(limit: u32, resting: &HashSet<RemoteRef>) -> u32 {
 }
 
 /// When a message that could not be read is asked for again.
-pub(super) fn resting_since(now: DateTime<Utc>) -> DateTime<Utc> {
+pub(super) fn resting_since(now: Timestamp) -> Timestamp {
     now - UNREADABLE_RETRY
 }
 
@@ -265,13 +265,13 @@ pub(super) fn resting_since(now: DateTime<Utc>) -> DateTime<Utc> {
 ///
 /// Never having run counts as due, so a fresh account sweeps once immediately rather than
 /// waiting out a full interval before it can show a flag change.
-pub(super) fn due(last: Option<DateTime<Utc>>, every: Duration, now: DateTime<Utc>) -> bool {
+pub(super) fn due(last: Option<Timestamp>, every: Duration, now: Timestamp) -> bool {
     let Some(last) = last else {
         return true;
     };
-    match chrono::TimeDelta::from_std(every) {
-        Ok(delta) => now - last >= delta,
-        // An interval too large for TimeDelta is not a reason to sweep constantly.
+    match jiff::SignedDuration::try_from(every) {
+        Ok(delta) => now.duration_since(last) >= delta,
+        // An interval too large for SignedDuration is not a reason to sweep constantly.
         Err(_) => false,
     }
 }

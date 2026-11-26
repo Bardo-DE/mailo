@@ -8,7 +8,7 @@
 use crate::environment::Environment;
 use crate::error::CoreError;
 use crate::import::{AppleMail, Eml, Emlx, Items, Maildir, Mbox, Thunderbird};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::Message;
 use mail_store::SqliteStore;
 use std::fmt::Debug;
@@ -64,7 +64,7 @@ pub trait Sink {
 pub struct Ctx<'a> {
     pub store: &'a SqliteStore,
     pub env: &'a Environment,
-    pub now: DateTime<Utc>,
+    pub now: Timestamp,
 }
 
 impl PartialEq for dyn Archive {

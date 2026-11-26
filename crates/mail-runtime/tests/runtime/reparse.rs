@@ -4,7 +4,7 @@
 //! again, so the migration runs over rows exactly as an upgrade would find them.
 
 use crate::fixture::acct_account;
-use chrono::{TimeZone, Utc};
+use jiff::Timestamp;
 use mail_domain::*;
 use mail_store::{SqliteStore, Store};
 
@@ -23,7 +23,7 @@ fn message(n: u128, subject: &str, body: Body) -> Message {
         thread: ThreadId::from_uuid(uuid::Uuid::from_u128(0x7000 + n)),
         account: acct_account(),
         key: MessageKey::Rfc(format!("m{n}@example.test")),
-        date: Utc.timestamp_opt(1_700_000_000 + n as i64, 0).unwrap(),
+        date: Timestamp::from_second(1_700_000_000 + n as i64).unwrap(),
         from: Address {
             // What the old parser made of the GBK name.
             name: Some("\u{FFFD}\u{FFFD}\u{FFFD}".to_owned()),
@@ -79,7 +79,7 @@ fn garbled_messages_held_whole_are_re_read_and_the_rest_are_left_alone() {
                         .map(|m| Change::MessageUpsert(Box::new(m.clone())))
                         .collect(),
                 },
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
             )
             .unwrap();
         (garbled.id, clean.id, headers_only.id)
@@ -98,7 +98,7 @@ fn garbled_messages_held_whole_are_re_read_and_the_rest_are_left_alone() {
     );
 
     assert_eq!(
-        mail_runtime::reparse_queued(&store, chrono::Utc::now()).unwrap(),
+        mail_runtime::reparse_queued(&store, jiff::Timestamp::now()).unwrap(),
         1
     );
     let fixed = store.message(garbled).unwrap();
@@ -123,7 +123,7 @@ fn garbled_messages_held_whole_are_re_read_and_the_rest_are_left_alone() {
     );
     assert!(store.reparse_queue().unwrap().is_empty(), "done once");
     assert_eq!(
-        mail_runtime::reparse_queued(&store, chrono::Utc::now()).unwrap(),
+        mail_runtime::reparse_queued(&store, jiff::Timestamp::now()).unwrap(),
         0
     );
 }

@@ -1,12 +1,12 @@
 //! A folder fetched because someone opened it. Keyed by (account, mailbox) by the caller.
 
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::{SignedDuration, Timestamp};
 
 /// How long an opened folder is left alone before opening it fetches again.
 ///
 /// The same sixty seconds `ui::folder_open` has always used: clicking between two folders must
 /// not become a fetch per click.
-pub const AGAIN: TimeDelta = TimeDelta::seconds(60);
+pub const AGAIN: SignedDuration = SignedDuration::from_secs(60);
 
 /// Where one folder's on-demand fetch stands.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -17,7 +17,7 @@ pub enum FolderFetch {
     /// A fetch is running.
     Fetching,
     /// Fetched at this time.
-    Fetched { at: DateTime<Utc> },
+    Fetched { at: Timestamp },
     /// The server said no, and what it said.
     Refused(String),
 }
@@ -43,13 +43,11 @@ pub enum FolderEffect {
 
 impl FolderFetch {
     /// What `event` does to the folder at `now`.
-    pub fn step(
-        &self,
-        event: FolderEvent,
-        now: DateTime<Utc>,
-    ) -> (FolderFetch, Option<FolderEffect>) {
+    pub fn step(&self, event: FolderEvent, now: Timestamp) -> (FolderFetch, Option<FolderEffect>) {
         match (self, event) {
-            (FolderFetch::Fetched { at }, FolderEvent::Open) if *at <= now && now - *at < AGAIN => {
+            (FolderFetch::Fetched { at }, FolderEvent::Open)
+                if *at <= now && now.duration_since(*at) < AGAIN =>
+            {
                 (self.clone(), None)
             }
             (FolderFetch::Fetching, FolderEvent::Open) => (FolderFetch::Fetching, None),
@@ -65,10 +63,14 @@ impl FolderFetch {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
 
-    fn t(second: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 10, 1, 12, 0, 0).unwrap() + TimeDelta::seconds(second as i64)
+    fn t(second: u32) -> Timestamp {
+        jiff::civil::date(2026, 10, 1)
+            .at(12, 0, 0, 0)
+            .to_zoned(jiff::tz::TimeZone::UTC)
+            .unwrap()
+            .timestamp()
+            + SignedDuration::from_secs(second as i64)
     }
 
     #[test]

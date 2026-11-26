@@ -35,11 +35,11 @@ use crate::block::{
 };
 use crate::sanitize::{RemoteImages, SanitizePolicy, sanitize};
 use crate::script::{Script, script_of, script_of_parsed};
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use mail_domain::{Address, Body, Message, human_size};
 use mail_mime::Parsed;
 use std::collections::BTreeMap;
-use std::fmt::Display;
 use std::fmt::Write as _;
 
 /// One message to print, and what its stored bytes said.
@@ -151,16 +151,12 @@ pub enum Pages {
 ///
 /// The caller orders a thread (oldest first reads as a conversation). Dates are shown in
 /// `zone`; `now` is the "printed" line at the top. The title is the first message's subject.
-pub fn print_with<Tz>(
+pub fn print_with(
     sheets: &[Sheet<'_>],
-    zone: &Tz,
-    now: DateTime<Utc>,
+    zone: &TimeZone,
+    now: Timestamp,
     options: &Options<'_>,
-) -> String
-where
-    Tz: TimeZone,
-    Tz::Offset: Display,
-{
+) -> String {
     let labels = &options.labels;
     // The messages first, so the top can say whether an image in them was left out.
     let mut messages = String::new();
@@ -363,11 +359,7 @@ border-top: 1px solid #ccc; margin-top: 1em; padding-top: .5em; }
 .attachments .size { color: #555; }
 ";
 
-fn header<Tz>(out: &mut String, message: &Message, zone: &Tz, options: &Options<'_>)
-where
-    Tz: TimeZone,
-    Tz::Offset: Display,
-{
+fn header(out: &mut String, message: &Message, zone: &TimeZone, options: &Options<'_>) {
     let labels = &options.labels;
     let _ = writeln!(out, "<header class=\"headers\"{KEEP}>");
     let subject = message.subject.trim();
@@ -417,15 +409,11 @@ fn addresses(list: &[Address]) -> String {
 ///
 /// The hour is written as `mail-core`'s `when::time_of_day` writes it, which this crate cannot
 /// call; a test there holds the two to the same words.
-fn when<Tz>(instant: DateTime<Utc>, zone: &Tz, twelve_hour: bool) -> String
-where
-    Tz: TimeZone,
-    Tz::Offset: Display,
-{
+fn when(instant: Timestamp, zone: &TimeZone, twelve_hour: bool) -> String {
     let hour = if twelve_hour { "%-I:%M %p" } else { "%H:%M" };
     instant
-        .with_timezone(zone)
-        .format(&format!("%a, %-d %b %Y {hour} %:z"))
+        .to_zoned(zone.clone())
+        .strftime(&format!("%a, %-d %b %Y {hour} %:z"))
         .to_string()
 }
 

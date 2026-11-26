@@ -1,6 +1,6 @@
 //! Push through a relay for an account that reads through Microsoft Graph (migration 0033).
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 
 /// What the store holds about one account's push: the relay it is set to, and what was set up
 /// there and with Graph.
@@ -28,5 +28,5 @@ pub struct Subscribed {
     /// Graph's id for it.
     pub id: String,
     /// When Graph ends it, unless it is renewed first.
-    pub expires: DateTime<Utc>,
+    pub expires: Timestamp,
 }

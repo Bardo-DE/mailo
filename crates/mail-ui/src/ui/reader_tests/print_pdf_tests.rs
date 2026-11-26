@@ -3,7 +3,6 @@
 //! its text and its images. No test here opens a print dialog: the [`Printer`] is a recorder.
 
 use crate::ui::fixtures::{acct_account, seeded};
-use chrono::TimeZone;
 use mail_client::testing::core::html_document::Printed;
 use mail_client::testing::{SqliteStore, Store};
 use mail_domain::*;
@@ -61,9 +60,15 @@ fn thread_of(store: &SqliteStore, seeds: Vec<Seed>) -> ThreadId {
                 thread,
                 account: acct_account(),
                 key: MessageKey::Rfc(key.clone()),
-                date: chrono::Utc
-                    .with_ymd_and_hms(2026, 9, 1 + index as u32, 9, 0, 0)
-                    .unwrap(),
+                date: jiff::civil::date(
+                    2026,
+                    9,
+                    1 + i8::try_from(index).expect("a day of September"),
+                )
+                .at(9, 0, 0, 0)
+                .to_zoned(jiff::tz::TimeZone::UTC)
+                .unwrap()
+                .timestamp(),
                 from: Address {
                     name: None,
                     email: seed.from.to_owned(),
@@ -129,7 +134,7 @@ fn thread_of(store: &SqliteStore, seeds: Vec<Seed>) -> ThreadId {
                 provider_threads: Vec::new(),
                 gone: vec![],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     thread
@@ -216,8 +221,12 @@ fn conversation(store: &SqliteStore) -> ThreadId {
     )
 }
 
-fn now() -> chrono::DateTime<chrono::Utc> {
-    chrono::Utc.with_ymd_and_hms(2026, 9, 24, 12, 0, 0).unwrap()
+fn now() -> jiff::Timestamp {
+    jiff::civil::date(2026, 9, 24)
+        .at(12, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp()
 }
 
 /// `job` as the document Print makes, on A4 with Traditional Chinese first, fetching through
@@ -228,7 +237,7 @@ fn paper_document(store: &Arc<SqliteStore>, job: Job, sources: &Sources) -> Prin
         job,
         &Paper::plain(),
         sources,
-        &chrono::Utc,
+        &jiff::tz::TimeZone::UTC,
         now(),
         mail_logic::when::Clock::H24,
     )
@@ -590,7 +599,7 @@ fn the_markers_are_the_builders_and_a_subject_cannot_add_one() {
             thread,
             pages: Pages::PerMessage,
         },
-        &chrono::Utc,
+        &jiff::tz::TimeZone::UTC,
         now(),
         mail_logic::when::Clock::H24,
     )
@@ -1122,7 +1131,7 @@ fn print_hands_the_pdf_to_the_dialog_and_says_what_became_of_it() {
             &printer,
             &Sources::default(),
             Dated {
-                zone: &chrono::Utc,
+                zone: &jiff::tz::TimeZone::UTC,
                 now: now(),
                 clock: mail_logic::when::Clock::H24,
             },
@@ -1147,7 +1156,7 @@ fn a_thread_that_is_gone_is_said_and_no_dialog_opens() {
         &printer,
         &Sources::default(),
         Dated {
-            zone: &chrono::Utc,
+            zone: &jiff::tz::TimeZone::UTC,
             now: now(),
             clock: mail_logic::when::Clock::H24,
         },

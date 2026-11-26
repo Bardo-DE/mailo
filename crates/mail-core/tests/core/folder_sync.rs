@@ -762,7 +762,7 @@ mod sending_apart {
         let signed_in = Credential::OAuth {
             access: SecretText::new("imap-token".to_owned()),
             refresh: SecretText::new("refresh-token".to_owned()),
-            expires_at: UnixSeconds(now().timestamp() + 3600),
+            expires_at: UnixSeconds(now().as_second() + 3600),
             granted: Default::default(),
         };
         for purpose in [SecretPurpose::IncomingPassword, SecretPurpose::OAuthRefresh] {
@@ -824,7 +824,7 @@ mod sending_apart {
                     id: ChangeId::generate(),
                     changes: vec![Change::DraftUpsert(Box::new(draft.clone()))],
                 },
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
             )
             .unwrap();
         let post = mail_mime::posting(&draft, &identity, None, &[]).expect("it has a recipient");

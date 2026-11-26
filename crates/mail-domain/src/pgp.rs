@@ -7,7 +7,7 @@
 //! them.
 
 use crate::error::ParseFingerprintError;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::str::FromStr;
@@ -226,18 +226,18 @@ pub struct PgpKey {
     /// The transferable public key, binary. Never a secret key.
     pub key: Vec<u8>,
     pub source: KeySource,
-    pub first_seen: DateTime<Utc>,
-    pub last_seen: DateTime<Utc>,
+    pub first_seen: Timestamp,
+    pub last_seen: Timestamp,
     pub trust: KeyTrust,
     pub secret: SecretHeld,
     /// When the primary key was made, from the key itself. `None` only for a key kept before
     /// this was recorded, until the store is next opened and it is read from the key's bytes.
     #[serde(default)]
-    pub created: Option<DateTime<Utc>>,
+    pub created: Option<Timestamp>,
     /// When the key stops being valid, from its newest self-signature. `None` when it does not
     /// expire — or, with `created` also `None`, when that is not recorded yet.
     #[serde(default)]
-    pub expires: Option<DateTime<Utc>>,
+    pub expires: Option<Timestamp>,
 }
 
 impl PgpKey {
@@ -384,7 +384,7 @@ mod tests {
     use super::*;
 
     fn key(source: KeySource, seen: i64, bytes: &[u8]) -> PgpKey {
-        let at = DateTime::from_timestamp(1_700_000_000 + seen, 0).unwrap();
+        let at = Timestamp::from_second(1_700_000_000 + seen).unwrap();
         PgpKey {
             fingerprint: Fingerprint::V4([7; 20]),
             key_ids: vec![KeyId([7; 8])],

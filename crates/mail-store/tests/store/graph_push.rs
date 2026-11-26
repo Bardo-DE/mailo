@@ -3,7 +3,7 @@
 //! its account.
 
 use account_core::AccountId;
-use chrono::{DateTime, TimeDelta, TimeZone, Utc};
+use jiff::{SignedDuration, Timestamp};
 use mail_domain::id::account_id_from_uuid;
 use mail_store::{GraphPush, Registered, Subscribed};
 
@@ -11,8 +11,8 @@ fn account() -> AccountId {
     account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000c7"))
 }
 
-fn at(minutes: i64) -> DateTime<Utc> {
-    Utc.timestamp_opt(1_700_000_000, 0).unwrap() + TimeDelta::minutes(minutes)
+fn at(minutes: i64) -> Timestamp {
+    Timestamp::from_second(1_700_000_000).unwrap() + SignedDuration::from_mins(minutes)
 }
 
 fn registered(relay: &str, key: &str) -> Registered {

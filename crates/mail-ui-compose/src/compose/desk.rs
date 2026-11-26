@@ -2,8 +2,8 @@
 //! still be taken back. One context, provided by the app, so the keyboard, the sidebar and the
 //! outbox pill all reach the same drafts.
 
-use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
+use jiff::Timestamp;
 use mail_client::Client;
 use mail_domain::DraftId;
 
@@ -21,10 +21,10 @@ use mail_ui_kit::view::Shell;
 pub struct Outgoing {
     pub draft: DraftId,
     /// When it may leave the outbox.
-    pub due: DateTime<Utc>,
+    pub due: Timestamp,
     pub when: When,
     /// How long Undo was given when it was sent: what the pill's ring counts down from.
-    pub grace: chrono::TimeDelta,
+    pub grace: jiff::SignedDuration,
     /// The page as it was sent, so Undo brings back exactly this.
     pub page: Page,
     /// Why the last Undo or Cancel was refused, said on the pill.
@@ -48,7 +48,7 @@ pub struct Desk {
     /// How long a send waits in the outbox before it may leave, which is how long Undo has: the
     /// person's `compose.undo_send`, read when Send is pressed, so a change in Settings counts
     /// from the next send and never moves one already counting down. `Off` is no wait at all.
-    pub grace: Memo<chrono::TimeDelta>,
+    pub grace: Memo<jiff::SignedDuration>,
     /// The emoji picked last, newest first: `emoji.json` in the state directory.
     pub emoji: Signal<Vec<&'static crate::emoji::Emoji>>,
 }
@@ -79,7 +79,7 @@ pub fn use_desk(today: Signal<Today>, spaces: Signal<Spaces>, dirs: Option<Windo
             desk,
             &mail_ui_kit::live::client(),
             draft,
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         );
     });
     use_context_provider(|| mail_ui_kit::queued::ShowQueued(queued));
@@ -138,7 +138,7 @@ pub(crate) fn keep_page(mut desk: Desk, snapshot: Page) {
         &mut desk.parked.write(),
         &mut desk.today.write(),
         space,
-        Utc::now(),
+        Timestamp::now(),
     );
     if let Err(why) = parked {
         log::warn!("park: {why}");
@@ -154,7 +154,7 @@ pub(crate) fn unpark(mut desk: Desk, draft: DraftId) {
 
 /// A send queued from somewhere other than a page — an unsubscribe message — on the pill like
 /// any other: waiting in the outbox, with Undo bringing it back as a page.
-pub(crate) fn show_queued(mut desk: Desk, client: &Client, draft: DraftId, now: DateTime<Utc>) {
+pub(crate) fn show_queued(mut desk: Desk, client: &Client, draft: DraftId, now: Timestamp) {
     let compose = mail_ui_kit::prefs::current().compose;
     let Some(page) = life::load(client, draft, &mut Vec::new(), &compose) else {
         return;
@@ -164,7 +164,7 @@ pub(crate) fn show_queued(mut desk: Desk, client: &Client, draft: DraftId, now: 
         due: now,
         when: When::Now,
         // Queued to leave at once: there is nothing to count down.
-        grace: chrono::TimeDelta::zero(),
+        grace: jiff::SignedDuration::ZERO,
         page,
         refused: None,
     }));
@@ -198,7 +198,7 @@ pub fn refusal(why: &str) -> String {
 /// pill still holds it, else the draft as the client has it.
 pub fn take_back(mut desk: Desk, mut shell: Signal<Shell>, draft: DraftId) -> Result<(), String> {
     let client = mail_ui_kit::live::client();
-    let draft = life::unsend(&client, draft, Utc::now())?;
+    let draft = life::unsend(&client, draft, Timestamp::now())?;
     let held = desk
         .outbox
         .peek()

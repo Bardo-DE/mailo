@@ -75,7 +75,7 @@ impl Seams {
             lookup: Arc::new(|client, address| {
                 client
                     .net()
-                    .lookup_key(address, chrono::Utc::now())
+                    .lookup_key(address, jiff::Timestamp::now())
                     .map_err(|e| e.to_string())
             }),
             pick: Arc::new(|| rfd::FileDialog::new().pick_file()),

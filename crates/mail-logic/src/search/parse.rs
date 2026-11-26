@@ -4,7 +4,6 @@
 //! it does in the rest of the app. The free words stay separate because prefix expansion
 //! completes only the last one, and only while it is still being typed.
 
-use chrono::TimeZone;
 use mail_domain::{Filter, TextMatch};
 use std::ops::Range;
 
@@ -56,7 +55,7 @@ impl Parsed {
 ///
 /// Terms joined by `OR` or `|` are one operator, typed as they were joined: an either-or of
 /// words is not a word to complete.
-pub fn parse<Tz: TimeZone>(input: &str, zone: &Tz, label: &dyn crate::query::Names) -> Parsed {
+pub fn parse(input: &str, zone: &jiff::tz::TimeZone, label: &dyn crate::query::Names) -> Parsed {
     let ended_with_space = input.ends_with(char::is_whitespace);
     let mut operators = Vec::new();
     let mut operator_tokens = Vec::new();
@@ -180,11 +179,10 @@ fn close_quote(chars: &mut std::iter::Peekable<std::str::CharIndices<'_>>, to: &
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Utc;
 
     /// What each operator's spans cut out of `input`, one string per token it was read from.
     fn cut(input: &str) -> Vec<Vec<&str>> {
-        parse(input, &Utc, &crate::query::unnamed)
+        parse(input, &jiff::tz::TimeZone::UTC, &crate::query::unnamed)
             .operator_spans
             .iter()
             .map(|spans| spans.iter().map(|span| &input[span.clone()]).collect())
@@ -217,7 +215,7 @@ mod tests {
     #[test]
     fn what_is_not_an_operator_is_the_rest() {
         let rest = |input: &str| -> Vec<String> {
-            parse(input, &Utc, &crate::query::unnamed)
+            parse(input, &jiff::tz::TimeZone::UTC, &crate::query::unnamed)
                 .rest_spans
                 .iter()
                 .map(|span| input[span.clone()].to_owned())

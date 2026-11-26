@@ -425,7 +425,7 @@ pub(super) fn App() -> Element {
             return;
         };
         let space = spaces.peek().current().id;
-        let now = chrono::Utc::now();
+        let now = jiff::Timestamp::now();
         // Off the thread that draws: the store's writer may be held by a sync.
         let client = mail_ui_kit::live::client();
         drop(tokio::task::spawn_blocking(move || {
@@ -1134,7 +1134,7 @@ mod tests {
         crate::ui::fixtures::rebuild_into(&mut dom);
 
         let before = store
-            .threads(&inbox_query(), chrono::Utc::now())
+            .threads(&inbox_query(), jiff::Timestamp::now())
             .unwrap()
             .items
             .len();
@@ -1144,7 +1144,7 @@ mod tests {
         press(&mut dom, "e", INSIDE_THE_SHELL);
 
         let after = store
-            .threads(&inbox_query(), chrono::Utc::now())
+            .threads(&inbox_query(), jiff::Timestamp::now())
             .unwrap()
             .items
             .len();
@@ -1269,7 +1269,7 @@ mod tests {
         );
 
         let before = store
-            .threads(&inbox_query(), chrono::Utc::now())
+            .threads(&inbox_query(), jiff::Timestamp::now())
             .unwrap()
             .items
             .len();
@@ -1277,7 +1277,7 @@ mod tests {
 
         assert_eq!(
             store
-                .threads(&inbox_query(), chrono::Utc::now())
+                .threads(&inbox_query(), jiff::Timestamp::now())
                 .unwrap()
                 .items
                 .len(),

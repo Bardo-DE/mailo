@@ -11,7 +11,7 @@
 use super::Destination;
 use super::parse::{Parsed, learns_from};
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::autocrypt::{Sighting, effective_date};
 use mail_domain::threading::{self, PROVIDER_PREFIX};
 use mail_domain::{
@@ -81,7 +81,7 @@ pub(super) struct Ids<'a> {
 pub(super) struct Frame<'a> {
     pub account: &'a AccountId,
     /// The server's idea of when a message arrived, used when its `Date` is missing.
-    pub fallback: DateTime<Utc>,
+    pub fallback: Timestamp,
 }
 
 /// One readable message of a batch: its parse, the identity it is deduplicated by, and where it
@@ -323,7 +323,13 @@ pub(super) fn message_key(fields: &mail_mime::Parsed, tiebreak: Tiebreak<'_>) ->
             .as_bytes(),
     );
     if let Some(date) = fields.date {
-        hasher.update(date.to_rfc3339().as_bytes());
+        // The text chrono wrote, so a message without an id keeps the id it was stored under.
+        hasher.update(
+            date.display_with_offset(jiff::tz::Offset::UTC)
+                .to_string()
+                .to_string()
+                .as_bytes(),
+        );
     }
     // The address is included only as a last resort tiebreak: without it, two genuinely
     // different messages with no Message-ID, the same subject, sender and timestamp would
@@ -349,11 +355,10 @@ pub(super) fn message_key(fields: &mail_mime::Parsed, tiebreak: Tiebreak<'_>) ->
 mod tests {
     use super::*;
     use crate::assemble::parse::{Provenance, Reading, parse};
-    use chrono::TimeZone;
     use uuid::Uuid;
 
-    fn at() -> DateTime<Utc> {
-        Utc.timestamp_opt(1_700_000_000, 0).unwrap()
+    fn at() -> Timestamp {
+        Timestamp::from_second(1_700_000_000).unwrap()
     }
 
     fn account() -> AccountId {
@@ -504,7 +509,11 @@ mod tests {
         // The message's own date, as it is earlier than when it arrived.
         assert_eq!(
             sighting.at,
-            Utc.with_ymd_and_hms(2023, 11, 14, 22, 13, 20).unwrap()
+            jiff::civil::date(2023, 11, 14)
+                .at(22, 13, 20, 0)
+                .to_zoned(jiff::tz::TimeZone::UTC)
+                .unwrap()
+                .timestamp()
         );
 
         let sent = Destination {

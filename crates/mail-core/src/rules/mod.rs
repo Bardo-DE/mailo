@@ -15,7 +15,7 @@ pub mod server;
 pub mod speak;
 
 use crate::error::CoreError;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{AfterMatch, Filter, LabelId, Rule, RuleAction, RuleId, RuleState};
 use mail_logic::accounts::Accounts;
 use mail_store::{SqliteStore, Store};
@@ -121,7 +121,7 @@ pub fn run(
     store: &SqliteStore,
     accounts: &Accounts,
     command: &RulesCmd,
-    now: DateTime<Utc>,
+    now: Timestamp,
     progress: &mut dyn FnMut(RunProgress),
 ) -> Result<RulesDone, CoreError> {
     match command {
@@ -171,7 +171,8 @@ pub fn run(
                 .map(|l| (l.name, l.id))
                 .collect();
             let named = mail_logic::query::named(&index);
-            let filter = mail_logic::query::parse_with(query, &chrono::Local, &named);
+            let filter =
+                mail_logic::query::parse_with(query, &jiff::tz::TimeZone::system(), &named);
             let position = store
                 .rules(account.id.clone())?
                 .iter()
@@ -187,7 +188,7 @@ pub fn run(
                 filter,
                 actions: actions.clone(),
                 after: *after,
-                made: Utc::now(),
+                made: Timestamp::now(),
                 reply_days: mail_domain::rule::DEFAULT_REPLY_DAYS,
             };
             store.put_rule(&rule)?;

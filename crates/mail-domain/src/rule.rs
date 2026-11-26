@@ -19,7 +19,7 @@ use crate::id::RuleId;
 use crate::message::{Message, ThreadSummary};
 use crate::state::{FollowUp, Mute, Pin, Snooze};
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// A filter and what to do with the mail it matches.
@@ -40,7 +40,7 @@ pub struct Rule {
     /// after it, so mail downloaded again, or fetched anew after a mailbox's UIDVALIDITY reset,
     /// never sends the history.
     #[serde(default = "epoch")]
-    pub made: DateTime<Utc>,
+    pub made: Timestamp,
     /// A Reply answers one sender at most once in this many days.
     #[serde(default = "default_reply_days")]
     pub reply_days: u32,
@@ -53,8 +53,8 @@ fn default_reply_days() -> u32 {
     DEFAULT_REPLY_DAYS
 }
 
-fn epoch() -> DateTime<Utc> {
-    DateTime::<Utc>::UNIX_EPOCH
+fn epoch() -> Timestamp {
+    Timestamp::UNIX_EPOCH
 }
 
 /// Whether a rule runs.
@@ -221,7 +221,7 @@ impl Vacation {
     pub const DEFAULT_DAYS: u16 = 7;
 
     /// Whether the reply should be going out at `now`.
-    pub fn active_at(&self, now: DateTime<Utc>) -> bool {
+    pub fn active_at(&self, now: Timestamp) -> bool {
         self.during.from.is_none_or(|from| now >= from) && self.during.to.is_none_or(|to| now < to)
     }
 }

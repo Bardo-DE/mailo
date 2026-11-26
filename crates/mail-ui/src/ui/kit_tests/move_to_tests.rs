@@ -6,7 +6,6 @@ use crate::ui::fixtures::settle_quiet;
 use std::sync::Arc;
 
 use account_core::AccountId;
-use chrono::Utc;
 use dioxus::html::input_data::keyboard_types::Modifiers;
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
@@ -50,7 +49,7 @@ fn store() -> (Arc<SqliteStore>, tempfile::TempDir, Vec<ThreadId>) {
         smtp_port: 465,
         login: None,
     };
-    let preset = presets::manual("me@nowhere.example", &manual, Utc::now());
+    let preset = presets::manual("me@nowhere.example", &manual, jiff::Timestamp::now());
     // As a first sync finds a server that files: its Archive folder is named, so a move to a
     // folder is something the server is told.
     let caps = AccountCaps {
@@ -62,9 +61,11 @@ fn store() -> (Arc<SqliteStore>, tempfile::TempDir, Vec<ThreadId>) {
         acct_imap(),
         &preset.plan.address,
         &preset.plan,
-        Some(Utc::now()),
+        Some(jiff::Timestamp::now()),
     );
-    store.put_caps(acct_imap(), &caps, Utc::now()).unwrap();
+    store
+        .put_caps(acct_imap(), &caps, jiff::Timestamp::now())
+        .unwrap();
     store
         .put_folders(
             acct_imap(),
@@ -92,7 +93,7 @@ fn store() -> (Arc<SqliteStore>, tempfile::TempDir, Vec<ThreadId>) {
                     origin: LabelOrigin::User,
                 })],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     let threads = [(1, "Q3 plan draft"), (2, "Budget for the Q3 plan")]
@@ -111,7 +112,7 @@ fn deliver(store: &SqliteStore, uid: u32, subject: &str) -> ThreadId {
         thread,
         account: acct_imap(),
         key: MessageKey::Rfc(format!("m{uid}@example.test")),
-        date: Utc::now() - chrono::TimeDelta::hours(i64::from(uid)),
+        date: jiff::Timestamp::now() - jiff::SignedDuration::from_hours(i64::from(uid)),
         from: Address {
             name: None,
             email: "someone@example.test".to_owned(),
@@ -157,7 +158,7 @@ fn deliver(store: &SqliteStore, uid: u32, subject: &str) -> ThreadId {
         gone: vec![],
     };
     store
-        .ingest(acct_imap(), ingest, chrono::Utc::now())
+        .ingest(acct_imap(), ingest, jiff::Timestamp::now())
         .unwrap();
     thread
 }
@@ -168,18 +169,20 @@ fn in_folder(store: &SqliteStore, path: &str) -> u64 {
         account: acct_imap(),
         path: path.to_owned(),
     });
-    store.count(&place, Utc::now()).unwrap()
+    store.count(&place, jiff::Timestamp::now()).unwrap()
 }
 
 /// How many conversations carry the label a move into `path` files under.
 fn filed_in(store: &Arc<SqliteStore>, path: &str) -> u64 {
     let label = folder_label(&crate::ui::fixtures::client(store), acct_imap(), path).unwrap();
-    store.count(&Filter::HasLabel(label), Utc::now()).unwrap()
+    store
+        .count(&Filter::HasLabel(label), jiff::Timestamp::now())
+        .unwrap()
 }
 
 /// Filing moves still waiting for the server.
 fn queued_moves(store: &SqliteStore) -> usize {
-    let later = Utc::now() + chrono::TimeDelta::days(1);
+    let later = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(24);
     store
         .outbox_due(acct_imap(), later)
         .unwrap()
@@ -356,7 +359,7 @@ async fn floated(dom: &mut VirtualDom, mut drawn: Seen) -> Seen {
 
 /// The folders of the moves still waiting for the server, oldest first.
 fn queued_folders(store: &SqliteStore) -> Vec<String> {
-    let later = Utc::now() + chrono::TimeDelta::days(1);
+    let later = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(24);
     store
         .outbox_due(acct_imap(), later)
         .unwrap()

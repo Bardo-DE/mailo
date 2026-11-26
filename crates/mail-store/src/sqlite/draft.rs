@@ -156,7 +156,7 @@ impl SqliteStore {
         &self,
         id: DraftId,
         state: &SendState,
-        now: chrono::DateTime<chrono::Utc>,
+        now: jiff::Timestamp,
     ) -> Result<(), StoreError> {
         let changed = self.touch(Topics::DRAFTS).execute(
             "UPDATE drafts SET state = ?2, updated_at = ?3 WHERE id = ?1",

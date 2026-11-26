@@ -6,7 +6,7 @@
 //! found on the server.
 
 use super::AccountEngine;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{Filter, LabelId, MailboxRef, ProtoOp, RemoteRef, Retry, Retryable};
 use mail_net::Failure;
 use mail_proto::backend::{Found, ImapBackend};
@@ -30,7 +30,7 @@ impl AccountEngine<ImapBackend> {
         filter: &Filter,
         labels: &[(LabelId, String)],
         cancel: &mut Cancel,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Searched, RuntimeError> {
         let folders = self.store.folders(self.account.clone())?;
         let caps = self.caps().clone();
@@ -143,7 +143,7 @@ impl<B: Backend> AccountEngine<B> {
     pub async fn search_graph(
         &mut self,
         filter: &Filter,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Searched, RuntimeError> {
         let plan = match graph::translate(&filter.at(now), self.account.clone()) {
             Err(unsaid) => return Ok(Searched::Unsaid(unsaid)),
@@ -246,7 +246,7 @@ impl<B: Backend> AccountEngine<B> {
         mailbox: &MailboxRef,
         items: Vec<(RemoteRef, Vec<u8>)>,
         said: super::Said,
-        now: DateTime<Utc>,
+        now: Timestamp,
         hits: &mut ServerHits,
     ) -> Result<(), RuntimeError> {
         // What a search could not read is logged where it was skipped; a search has no pass to

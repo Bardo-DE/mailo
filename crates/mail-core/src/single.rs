@@ -15,7 +15,7 @@
 //! one alone.
 
 use crate::error::CoreError;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{
     Filter, MatchCtx, Message, MessageId, Page, PageReq, Placed, Query, ThreadSummary,
 };
@@ -53,7 +53,7 @@ pub fn fits(
     message: &Message,
     folders: &[Placed],
     vips: &[String],
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> bool {
     filter.fit(&MatchCtx {
         summary,
@@ -84,7 +84,7 @@ fn names_folder(filter: &Filter) -> bool {
 pub fn listed(
     store: &SqliteStore,
     query: &Query,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Page<Single>, CoreError> {
     let limit = query.page.limit;
     let folders = names_folder(&query.filter);

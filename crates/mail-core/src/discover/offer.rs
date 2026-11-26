@@ -2,7 +2,7 @@
 //! reading what that comes to ([`settle`]), which is `mail_logic::discover::offer`'s.
 
 use super::{find_jmap, search};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::presets;
 
 pub use mail_logic::discover::offer::{Looked, settle, typed, typed_domain};
@@ -10,7 +10,7 @@ pub use mail_logic::discover::offer::{Looked, settle, typed, typed_domain};
 /// Look `address` up over the network: the autoconfig search and the domain's `/.well-known/jmap`
 /// side by side. Each is handed only what it needs, the address and the well-known URL. The
 /// built-in table ([`super::known`]) is the caller's to ask first, since it needs no lookup.
-pub async fn resolve(address: &str, now: DateTime<Utc>) -> Looked {
+pub async fn resolve(address: &str, now: Timestamp) -> Looked {
     let jmap = async {
         match presets::well_known(address) {
             Some(url) => find_jmap(&url).await.ok(),

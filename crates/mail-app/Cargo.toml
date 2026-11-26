@@ -125,6 +125,7 @@ tokio = { version = "1", features = ["sync"] }
 ui-settings = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2", features = ["dioxus"] }
 settings-types = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
 settings-store-fs = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
+jiff.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # The account secrets in the Secret Service through oo7: Linux's store, which the other platforms
@@ -177,7 +178,7 @@ mail-mime.workspace = true
 mail-reader.workspace = true
 # A watch's scratch directory (`background/tests.rs`).
 tempfile = { version = "3" }
-chrono.workspace = true
+jiff.workspace = true
 uuid = { workspace = true }
 # The linter (`lint::assert_clean`, the markup lint) and the test driver (`Harness`, `Driver`,
 # `Query`, `snapshot`; `pdf` is `Harness::pdf` for the print tests): the UI kit's own crates, at the

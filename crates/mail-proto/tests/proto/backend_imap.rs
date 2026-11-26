@@ -49,10 +49,7 @@ fn backend(caps: AccountCaps) -> ImapBackend {
                     credential: Credential::OAuth {
                         access: SecretText::new("ya29.token".to_owned()),
                         refresh: SecretText::new("1//refresh".to_owned()),
-                        expires_at: UnixSeconds(
-                            (chrono::DateTime::from_timestamp(2_000_000_000, 0).unwrap())
-                                .timestamp(),
-                        ),
+                        expires_at: UnixSeconds(2_000_000_000),
                         granted: Default::default(),
                     },
                     sasl: vec![SaslMech::XOauth2],

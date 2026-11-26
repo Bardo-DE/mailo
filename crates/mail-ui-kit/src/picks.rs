@@ -119,7 +119,7 @@ pub fn PickBar(shell: Signal<Shell>, threads: Memo<Vec<ThreadSummary>>) -> Eleme
         .cloned()
         .collect();
     let offered = |action| op_for_selection(action, &summaries);
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     // Each button is the action's own menu row: the glyph and the side of it the picked mail is
     // offered, so Mark as Unread and Unstar read as the row's menu would.
     let buttons: Vec<(Shortcut, ToolButton)> = [

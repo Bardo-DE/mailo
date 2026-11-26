@@ -4,30 +4,31 @@
 //! to the stylesheet or to whitespace does not break a test about what the document says.
 
 use crate::support::{self, addr};
-use chrono::{DateTime, FixedOffset, TimeZone, Utc};
 use html5ever::buffer_queue::BufferQueue;
 use html5ever::tendril::StrTendril;
 use html5ever::tokenizer::{
     Tag, TagKind, Token, TokenSink, TokenSinkResult, Tokenizer, TokenizerOpts,
 };
+use jiff::Timestamp;
+use jiff::tz::{Offset, TimeZone};
 use mail_domain::*;
 use mail_mime::parse;
 use mail_reader::{Labels, Options, Pages, Remote, Script, Sheet, print_with, remote_images};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
-fn at(n: i64) -> DateTime<Utc> {
-    Utc.timestamp_opt(1_790_000_000 + n, 0).unwrap()
+fn at(n: i64) -> Timestamp {
+    Timestamp::from_second(1_790_000_000 + n).unwrap()
 }
 
 /// UTC+8, so a test that passed only because the zone was ignored would fail.
-fn zone() -> FixedOffset {
-    FixedOffset::east_opt(8 * 3600).unwrap()
+fn zone() -> TimeZone {
+    Offset::constant(8).to_time_zone()
 }
 
-fn message(subject: &str, date: DateTime<Utc>, body: Body) -> Message {
+fn message(subject: &str, date: Timestamp, body: Body) -> Message {
     Message {
-        key: MessageKey::Rfc(format!("{}@example.test", date.timestamp())),
+        key: MessageKey::Rfc(format!("{}@example.test", date.as_second())),
         date,
         from: addr(Some("Ada Lovelace"), "ada@example.test"),
         cc: vec![addr(Some("Bo"), "bo@example.test")],
@@ -60,11 +61,7 @@ const LABELS: Labels<'static> = Labels {
 };
 
 /// A printout with the test wording.
-fn print<Tz>(sheets: &[Sheet<'_>], zone: &Tz, now: DateTime<Utc>, pages: Pages) -> String
-where
-    Tz: TimeZone,
-    Tz::Offset: std::fmt::Display,
-{
+fn print(sheets: &[Sheet<'_>], zone: &TimeZone, now: Timestamp, pages: Pages) -> String {
     print_with(sheets, zone, now, &Options::new(pages, LABELS))
 }
 
@@ -291,10 +288,10 @@ fn a_text_message_prints_its_headers_in_the_given_zone_and_its_text_with_quotes_
     let tokens = tokens(&html);
 
     assert_eq!(text_of(&tokens, "title", 0), "Lunch on Friday");
-    let date = zone()
-        .timestamp_opt(1_790_000_000, 0)
+    let date = Timestamp::from_second(1_790_000_000)
         .unwrap()
-        .format("%a, %-d %b %Y %H:%M +08:00")
+        .to_zoned(zone())
+        .strftime("%a, %-d %b %Y %H:%M +08:00")
         .to_string();
     assert_eq!(
         header_rows(&tokens),

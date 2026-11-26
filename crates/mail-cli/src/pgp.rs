@@ -5,7 +5,7 @@
 //! the arguments, asks for a passphrase on the terminal, and says what happened.
 
 use super::usage::UsageError;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_core::Environment;
 use mail_core::SigningStore;
 use mail_core::error::CoreError;
@@ -202,7 +202,7 @@ pub fn run(
     store: &SqliteStore,
     secrets: &dyn SigningStore,
     command: &PgpCommand,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<String, CoreError> {
     run_typed(store, secrets, command, now).map_err(CoreError::from)
 }
@@ -211,7 +211,7 @@ fn run_typed(
     store: &SqliteStore,
     secrets: &dyn SigningStore,
     command: &PgpCommand,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<String, PgpError> {
     match command {
         PgpCommand::Keys => Ok(listing(&store.pgp_keys()?)),
@@ -312,7 +312,7 @@ pub fn listing(keys: &[mail_domain::PgpKey]) -> String {
             key.fingerprint,
             key.emails.join(", "),
             if mine.is_empty() { "" } else { ", " },
-            key.last_seen.format("%Y-%m-%d")
+            key.last_seen.strftime("%Y-%m-%d")
         );
     }
     out

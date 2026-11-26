@@ -14,7 +14,7 @@
 //! the same account is pushed by a watch and polled by a window beside it.
 
 use super::{IDLE_REARM, Link};
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::{SignedDuration, Timestamp};
 use mail_domain::WatchMode;
 use std::time::Duration;
 
@@ -44,14 +44,14 @@ pub enum Freshness {
     /// A pass finished as recently as the schedule promises.
     Current,
     /// No pass has finished since `since`, which is longer ago than the schedule allows.
-    Stale { since: DateTime<Utc> },
+    Stale { since: Timestamp },
 }
 
 /// What an account's freshness is judged by besides its link.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Pace {
     /// When the store last recorded a finished pass of the account, by any process.
-    pub recorded: Option<DateTime<Utc>>,
+    pub recorded: Option<Timestamp>,
     /// The longest the account goes between finished passes before it is stale.
     pub allowed: Duration,
 }
@@ -76,7 +76,7 @@ impl Pace {
 
     /// When `link` last finished a pass: the later of what it holds and what the store
     /// recorded. `None` for a link that is not at rest and current.
-    pub fn finished(&self, link: &Link) -> Option<DateTime<Utc>> {
+    pub fn finished(&self, link: &Link) -> Option<Timestamp> {
         match link {
             Link::Current { at, .. } => {
                 Some(self.recorded.map_or(*at, |recorded| recorded.max(*at)))
@@ -88,16 +88,12 @@ impl Pace {
 
 /// How current an account is at `now`, given when its last pass `finished` and what it is
 /// `allowed`.
-pub fn freshness(
-    finished: Option<DateTime<Utc>>,
-    allowed: Duration,
-    now: DateTime<Utc>,
-) -> Freshness {
+pub fn freshness(finished: Option<Timestamp>, allowed: Duration, now: Timestamp) -> Freshness {
     let Some(finished) = finished else {
         return Freshness::Unknown;
     };
-    let allowed = TimeDelta::from_std(allowed).unwrap_or(TimeDelta::MAX);
-    match now.signed_duration_since(finished) > allowed {
+    let allowed = SignedDuration::try_from(allowed).unwrap_or(SignedDuration::MAX);
+    match now.duration_since(finished) > allowed {
         true => Freshness::Stale { since: finished },
         false => Freshness::Current,
     }
@@ -106,7 +102,7 @@ pub fn freshness(
 /// How current `link` is at `now`, judged for a link at rest that says it is current. A running
 /// pass, a wait after a failure and a stop that needs the person each say more than staleness
 /// would, and are [`Freshness::Unknown`] here.
-pub fn of_link(link: &Link, pace: Pace, now: DateTime<Utc>) -> Freshness {
+pub fn of_link(link: &Link, pace: Pace, now: Timestamp) -> Freshness {
     freshness(pace.finished(link), pace.allowed, now)
 }
 
@@ -114,10 +110,14 @@ pub fn of_link(link: &Link, pace: Pace, now: DateTime<Utc>) -> Freshness {
 mod tests {
     use super::*;
     use crate::fetch::link::{First, Live, PUSH_SILENCE, Pause, Step};
-    use chrono::TimeZone;
 
-    fn t(minutes: i64) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 10, 1, 12, 0, 0).unwrap() + TimeDelta::minutes(minutes)
+    fn t(minutes: i64) -> Timestamp {
+        jiff::civil::date(2026, 10, 1)
+            .at(12, 0, 0, 0)
+            .to_zoned(jiff::tz::TimeZone::UTC)
+            .unwrap()
+            .timestamp()
+            + SignedDuration::from_mins(minutes)
     }
 
     const FIVE: Duration = Duration::from_secs(5 * 60);
@@ -136,9 +136,9 @@ mod tests {
         // (name, finished, allowed, now, expected)
         type Row = (
             &'static str,
-            Option<DateTime<Utc>>,
+            Option<Timestamp>,
             Duration,
-            DateTime<Utc>,
+            Timestamp,
             Freshness,
         );
         let rows: Vec<Row> = vec![

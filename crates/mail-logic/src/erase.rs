@@ -2,7 +2,7 @@
 //! how long Trash and Spam keep a message. Which messages are due, and erasing them, are
 //! `mail_core::erase`'s.
 
-use chrono::TimeDelta;
+use jiff::SignedDuration;
 
 /// What Delete does to mail outside Trash and Spam.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -27,12 +27,12 @@ pub enum Keep {
 
 impl Keep {
     /// How long, when it ends.
-    pub fn span(self) -> Option<TimeDelta> {
+    pub fn span(self) -> Option<SignedDuration> {
         match self {
             Keep::Always => None,
-            Keep::Day => Some(TimeDelta::days(1)),
-            Keep::Week => Some(TimeDelta::weeks(1)),
-            Keep::Month => Some(TimeDelta::days(30)),
+            Keep::Day => Some(SignedDuration::from_hours(24)),
+            Keep::Week => Some(SignedDuration::from_hours(24 * 7)),
+            Keep::Month => Some(SignedDuration::from_hours(24 * 30)),
         }
     }
 }

@@ -4,8 +4,8 @@
 //! reach what leaves. The bar over it names the time and offers Cancel Sending, which makes it a
 //! draft again; the page then opens it in the composer, where it can be changed and sent anew.
 
-use chrono::{DateTime, Local, Utc};
 use dioxus::prelude::*;
+use jiff::Timestamp;
 use mail_client::compose::addresses::join_addresses;
 use mail_domain::{Address, Draft};
 use mail_ui_kit::lines::List;
@@ -22,7 +22,7 @@ use ui_components::root::common::Common;
 #[component]
 pub(super) fn HeldPage(
     draft: Draft,
-    at: DateTime<Utc>,
+    at: Timestamp,
     shell: Signal<Shell>,
     /// Cancel Sending went through: the message is a draft again, to be written.
     on_cancelled: EventHandler<()>,
@@ -31,8 +31,8 @@ pub(super) fn HeldPage(
     let subject = mail_domain::subject_or_none(&draft.subject).into_owned();
     let leaves = copy::status::leaves(&when_words(
         at,
-        Utc::now(),
-        &Local,
+        Timestamp::now(),
+        &jiff::tz::TimeZone::system(),
         mail_ui_kit::clock::hours(),
     ));
     let lines = [

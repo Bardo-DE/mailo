@@ -234,10 +234,10 @@ fn a_run_that_could_not_happen_waits_and_backs_off_like_any_failure() {
         count: None,
         after: Box::new(Link::Fresh),
     };
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let (link, effects) = step(&syncing, event, now, secs(300));
     assert!(matches!(link, Link::Waiting { .. }), "{link:?}");
     assert!(
-        matches!(effects.as_slice(), [Effect::WakeAt(at)] if *at >= now + chrono::TimeDelta::seconds(300))
+        matches!(effects.as_slice(), [Effect::WakeAt(at)] if *at >= now + jiff::SignedDuration::from_secs(300))
     );
 }

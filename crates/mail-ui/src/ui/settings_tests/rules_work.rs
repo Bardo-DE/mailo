@@ -3,7 +3,6 @@
 
 use std::sync::Mutex;
 
-use chrono::Utc;
 use mail_client::testing::Store;
 use mail_domain::*;
 
@@ -39,7 +38,7 @@ fn a_condition_the_rules_cannot_read_is_refused_and_not_kept() {
             &crate::ui::fixtures::client(&store)
                 .rules_manage()
                 .labels(acct_account()),
-            &Utc,
+            &jiff::tz::TimeZone::UTC,
         );
         match refused {
             Err(why) => assert!(said.insert(why.clone()), "{typed:?}: {why} said twice"),
@@ -49,7 +48,7 @@ fn a_condition_the_rules_cannot_read_is_refused_and_not_kept() {
             &crate::ui::fixtures::client(&store),
             acct_account(),
             &draft("Bad", typed, vec![RuleAction::Archive]),
-            &Utc,
+            &jiff::tz::TimeZone::UTC,
         );
         assert!(saved.is_err(), "{typed:?} was kept");
     }
@@ -64,7 +63,7 @@ fn running_a_rule_acts_on_what_matches_and_counts_to_the_end() {
     let (store, _dir) = realistic();
     let receipt = crate::ui::fixtures::thread_like(&store, "Your receipt from");
     let others: Vec<ThreadId> = store
-        .threads(&crate::ui::fixtures::inbox_query(), Utc::now())
+        .threads(&crate::ui::fixtures::inbox_query(), jiff::Timestamp::now())
         .unwrap()
         .items
         .into_iter()
@@ -83,20 +82,20 @@ fn running_a_rule_acts_on_what_matches_and_counts_to_the_end() {
             "from:receipts@stripe.test",
             vec![RuleAction::Star],
         ),
-        &Utc,
+        &jiff::tz::TimeZone::UTC,
     )
     .unwrap();
     let total = mail_client::testing::core::rules::manage::conversations(
         &store,
         acct_account(),
-        Utc::now(),
+        jiff::Timestamp::now(),
     );
     assert_eq!(total, others.len() + 1);
     let seen = Mutex::new(Vec::new());
     let said = work::run(
         &crate::ui::fixtures::client(&store),
         &rule,
-        Utc::now(),
+        jiff::Timestamp::now(),
         &|done| seen.lock().unwrap().push(done),
     )
     .unwrap();

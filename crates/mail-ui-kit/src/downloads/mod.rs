@@ -105,7 +105,7 @@ impl Saving {
         };
         let entry = Entry {
             path: path.to_owned(),
-            at: chrono::Utc::now(),
+            at: jiff::Timestamp::now(),
             bytes: std::fs::metadata(path).map_or(0, |meta| meta.len()),
             origin,
         };

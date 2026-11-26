@@ -12,7 +12,7 @@ use account_core::{Credential, SecretKey, SecretPurpose};
 use account_provider::{ClientEntry, Issuer, IssuerEndpoints};
 use account_secrets::MemorySecrets;
 use base_time::UnixSeconds;
-use chrono::TimeDelta;
+use jiff::SignedDuration;
 use mail_domain::*;
 use mail_engine::AccountEngine;
 use mail_runtime::Searched;
@@ -296,7 +296,7 @@ fn token(access: &str) -> Credential {
     Credential::OAuth {
         access: SecretText::new(access.to_owned()),
         refresh: SecretText::new("r1".to_owned()),
-        expires_at: UnixSeconds((now() + TimeDelta::try_hours(1).unwrap()).timestamp()),
+        expires_at: UnixSeconds((now() + SignedDuration::from_hours(1)).as_second()),
         granted: Default::default(),
     }
 }
@@ -587,7 +587,7 @@ async fn an_interval_stored_when_graph_polled_every_minute_is_asked_again_at_onc
     assert!(!it.engine.caps_are_stale(now()), "settled by one refresh");
     let next = engine(port, stored, &it.store, &it.secrets);
     assert!(!next.caps_are_stale(now()), "and the next pass agrees");
-    assert!(next.caps_are_stale(now() + TimeDelta::try_days(2).unwrap()));
+    assert!(next.caps_are_stale(now() + SignedDuration::from_hours(24 * 2)));
 }
 
 /// A pass over a folder with a stored delta link asks that link and nothing else: no listing
@@ -955,7 +955,7 @@ async fn a_copy_posts_the_copy_and_keeps_the_original_and_the_copy() {
                 id: ChangeId::generate(),
                 changes: vec![Change::LabelUpsert(projects.clone())],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     queue(

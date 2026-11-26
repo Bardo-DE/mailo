@@ -9,7 +9,7 @@ fn surveyed(both: &Both, path: &str) {
         let mut survey = ingest(path);
         survey.cursor = Some(SyncCursor::Pop);
         store
-            .ingest(acct_account(), survey, chrono::Utc::now())
+            .ingest(acct_account(), survey, jiff::Timestamp::now())
             .unwrap();
     }
 }

@@ -4,7 +4,7 @@
 //! lives in; the choices and what they mean are decided here.
 
 use account_core::AccountId;
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::{SignedDuration, Timestamp};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The file the setting is kept in, in the config directory.
@@ -75,10 +75,10 @@ impl Window {
     ];
 
     /// The oldest a message may be dated at `now` and still be downloaded; `None` for all of it.
-    pub fn since(self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    pub fn since(self, now: Timestamp) -> Option<Timestamp> {
         match self {
             Window::All => None,
-            Window::Days(days) => Some(now - TimeDelta::days(i64::from(days))),
+            Window::Days(days) => Some(now - SignedDuration::from_hours(24 * i64::from(days))),
         }
     }
 }
@@ -207,8 +207,11 @@ mod tests {
 
     #[test]
     fn a_window_reaches_back_its_days_and_all_of_it_reaches_back_for_ever() {
-        let now = DateTime::UNIX_EPOCH + TimeDelta::days(1000);
+        let now = Timestamp::UNIX_EPOCH + SignedDuration::from_hours(24 * 1000);
         assert_eq!(Window::All.since(now), None);
-        assert_eq!(Window::Days(30).since(now), Some(now - TimeDelta::days(30)));
+        assert_eq!(
+            Window::Days(30).since(now),
+            Some(now - SignedDuration::from_hours(24 * 30))
+        );
     }
 }

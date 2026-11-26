@@ -6,7 +6,7 @@
 //! without a window.
 
 use crate::view::{Place, Shell, saved_of, saved_place};
-use chrono::TimeZone;
+use jiff::tz::TimeZone;
 use mail_domain::{GroupKey, LabelId, Property, View, ViewId};
 use mail_logic::query::Known;
 use mail_logic::saved_search::{Draft, Refusal};
@@ -50,7 +50,7 @@ impl ViewDraft {
     }
 
     /// `view`, opened for editing, its filter written back as words where they say exactly it.
-    pub fn of<Tz: TimeZone>(view: &View, names: &Known<'_>, zone: &Tz) -> Self {
+    pub fn of(view: &View, names: &Known<'_>, zone: &TimeZone) -> Self {
         Self {
             draft: Draft::of(view, names, zone),
             refused: None,
@@ -58,7 +58,7 @@ impl ViewDraft {
     }
 
     /// The view this draft saves as, or why it cannot be one yet, in words.
-    pub fn build<Tz: TimeZone>(&self, names: &Known<'_>, zone: &Tz) -> Result<View, String> {
+    pub fn build(&self, names: &Known<'_>, zone: &TimeZone) -> Result<View, String> {
         self.draft.build(names, zone).map_err(|refusal| {
             match refusal {
                 Refusal::NoName => "Give the view a name.",

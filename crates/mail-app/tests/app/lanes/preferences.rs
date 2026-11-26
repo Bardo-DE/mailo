@@ -64,7 +64,7 @@ fn drag(settings: &mut Harness, from: Point, to: Point, during: impl FnOnce(&mut
 fn settings_rebinds_a_key_for_the_open_window_pushes_an_account_and_orders_the_spaces() {
     let mut window = Window::open(|_| {});
     let dirs = window.dirs();
-    let inbox = |window: &Window| inbox_at(&window.store, chrono::Utc::now()).len();
+    let inbox = |window: &Window| inbox_at(&window.store, jiff::Timestamp::now()).len();
     window.open_subject(INBOX[0].1);
 
     // A key another action holds is refused, and nothing is kept; a free one is.
@@ -98,7 +98,7 @@ fn settings_rebinds_a_key_for_the_open_window_pushes_an_account_and_orders_the_s
     window.press(&[], Key::Char('x'), 1);
     window.until("the new key archives", |h| row_of(h, INBOX[0].1).is_none());
     window.until_stored("the new key's archive is written", |store| {
-        inbox_at(store, chrono::Utc::now()).len() == INBOX.len() - 1
+        inbox_at(store, jiff::Timestamp::now()).len() == INBOX.len() - 1
     });
 
     // Reset puts the shipped key back, and with nothing changed there is nothing to restore.
@@ -224,7 +224,7 @@ fn the_list_opens_the_way_it_was_left() {
     assert_eq!(kept.window.group_by_date, GroupByDate::On);
 
     let mut next = Window::open_with(
-        chrono::Utc::now(),
+        jiff::Timestamp::now(),
         |_| {},
         |dir, contexts| {
             store(root_for(&dir.join("config")))

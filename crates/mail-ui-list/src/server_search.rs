@@ -13,7 +13,6 @@
 //! so a test can answer for a server.
 
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
 use mail_client::Client;
 use mail_domain::ThreadId;
@@ -30,7 +29,7 @@ use ui_components::style::tokens::control_size::ControlSize;
 
 /// Search one account's server for a typed line: the signature of [`mail_client::server_search::search`].
 pub type Search =
-    Arc<dyn Fn(Client, AccountId, &str, DateTime<Utc>) -> Result<Searched, String> + Send + Sync>;
+    Arc<dyn Fn(Client, AccountId, &str, jiff::Timestamp) -> Result<Searched, String> + Send + Sync>;
 
 /// What searches an account's server. The server itself unless a test provided its own.
 #[derive(Clone)]
@@ -156,7 +155,7 @@ pub fn start(mut asked: Signal<Vec<Asked>>, input: String, account: AccountId) {
         // `spawn_blocking`: the search waits on the application's runtime (`Client::net`), which
         // an async task must not.
         let done = tokio::task::spawn_blocking(move || {
-            let searched = (search.0)(client.clone(), searched_for, &line, Utc::now());
+            let searched = (search.0)(client.clone(), searched_for, &line, jiff::Timestamp::now());
             searched.map(|searched| match searched {
                 Searched::Unsaid(unsaid) => Answer::Unsaid(unsaid.to_string()),
                 Searched::Found(hits) => {

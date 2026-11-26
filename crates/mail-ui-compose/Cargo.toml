@@ -35,7 +35,7 @@ mail-os.workspace = true
 log.workspace = true
 # The runtime the composer's sends and saves run on.
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "time", "net", "io-util", "sync"] }
-chrono.workspace = true
+jiff.workspace = true
 # The renderer is the UI kit's `ui-blitz` (Blitz, drawn with wgpu); dioxus itself brings none.
 dioxus = { version = "0.8.0-alpha.3" }
 # the UI kit, the shared design system (github.com/Bardo-DE/bardo), pinned as the desktop manifest pins

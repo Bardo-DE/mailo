@@ -2,12 +2,12 @@
 //! each finds what an older build left unfinished and finishes it, and finds nothing after.
 
 use crate::CoreError;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_store::{SqliteStore, Store};
 
 /// Messages an older parser misread are read again from their stored bytes. How many were
 /// rewritten. Usually an empty queue and one query.
-pub fn reparse_queued(store: &SqliteStore, now: DateTime<Utc>) -> Result<usize, CoreError> {
+pub fn reparse_queued(store: &SqliteStore, now: Timestamp) -> Result<usize, CoreError> {
     Ok(mail_runtime::reparse_queued(store, now)?)
 }
 

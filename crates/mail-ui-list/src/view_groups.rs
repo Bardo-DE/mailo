@@ -5,7 +5,6 @@
 //! from the same pieces. Like the menu's, the bands are over the rows loaded, in list order.
 
 use crate::page::{Band, by_key, date_bands, group_page, titled};
-use chrono::{DateTime, TimeZone, Utc};
 use mail_domain::{
     Attachments, GroupKey, LabelId, MailboxRole, Pin, Property, ReadState, Star, ThreadSummary,
 };
@@ -14,32 +13,26 @@ use std::borrow::Borrow;
 use std::collections::BTreeMap;
 
 /// Group `threads` the way the list is grouped now ([`mail_ui_kit::view::Shell::grouping`]).
-pub fn group_list<T: Borrow<ThreadSummary>, Tz: TimeZone>(
+pub fn group_list<T: Borrow<ThreadSummary>>(
     threads: Vec<T>,
     by: &Grouping,
     names: &BTreeMap<LabelId, String>,
-    now: DateTime<Utc>,
-    zone: &Tz,
-) -> Vec<Band<T>>
-where
-    Tz::Offset: std::fmt::Display,
-{
+    now: jiff::Timestamp,
+    zone: &jiff::tz::TimeZone,
+) -> Vec<Band<T>> {
     match by {
         Grouping::Page(page) => group_page(threads, *page, now, zone),
         Grouping::Saved(key) => saved_bands(threads, key, names, now, zone),
     }
 }
 
-fn saved_bands<T: Borrow<ThreadSummary>, Tz: TimeZone>(
+fn saved_bands<T: Borrow<ThreadSummary>>(
     threads: Vec<T>,
     key: &GroupKey,
     names: &BTreeMap<LabelId, String>,
-    now: DateTime<Utc>,
-    zone: &Tz,
-) -> Vec<Band<T>>
-where
-    Tz::Offset: std::fmt::Display,
-{
+    now: jiff::Timestamp,
+    zone: &jiff::tz::TimeZone,
+) -> Vec<Band<T>> {
     match key {
         GroupKey::Read => two(threads, "Unread", "Read", |t| t.read == ReadState::Unread),
         GroupKey::Star => two(threads, "Starred", "Not starred", |t| {
@@ -116,7 +109,7 @@ mod tests {
                 name: None,
                 email: "a@example.test".to_owned(),
             },
-            last_date: Utc::now(),
+            last_date: jiff::Timestamp::now(),
             read,
             star,
             labels,
@@ -210,7 +203,13 @@ mod tests {
             ),
         ];
         for (name, threads, grouping, want) in cases {
-            let bands = group_list(threads, &grouping, &labels, Utc::now(), &Utc);
+            let bands = group_list(
+                threads,
+                &grouping,
+                &labels,
+                jiff::Timestamp::now(),
+                &jiff::tz::TimeZone::UTC,
+            );
             let want: Vec<(String, Vec<String>)> = want
                 .iter()
                 .map(|(title, subjects)| {

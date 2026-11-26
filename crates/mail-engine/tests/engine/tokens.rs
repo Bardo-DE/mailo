@@ -17,7 +17,7 @@ use account_provider::{ClientEntry, Issuer, IssuerEndpoints};
 use account_secrets::MemorySecrets;
 use base_time::UnixSeconds;
 use base64::Engine as _;
-use chrono::{DateTime, TimeDelta, TimeZone, Utc};
+use jiff::{SignedDuration, Timestamp};
 use mail_domain::*;
 use mail_engine::AccountEngine;
 use mail_mime::posting;
@@ -37,12 +37,12 @@ use tokio::sync::watch;
 const ADDRESS: &str = "me@example.test";
 const IMAP_SCOPE: &str = "https://outlook.office.com/IMAP.AccessAsUser.All";
 
-fn t0() -> DateTime<Utc> {
-    Utc.timestamp_opt(1_700_000_000, 0).unwrap()
+fn t0() -> Timestamp {
+    Timestamp::from_second(1_700_000_000).unwrap()
 }
 
-fn minutes(n: i64) -> TimeDelta {
-    TimeDelta::try_minutes(n).unwrap()
+fn minutes(n: i64) -> SignedDuration {
+    SignedDuration::from_mins(n)
 }
 
 /// A clock the test moves.
@@ -50,19 +50,17 @@ fn minutes(n: i64) -> TimeDelta {
 struct Clock(Arc<AtomicI64>);
 
 impl Clock {
-    fn at(when: DateTime<Utc>) -> Self {
-        Self(Arc::new(AtomicI64::new(when.timestamp())))
+    fn at(when: Timestamp) -> Self {
+        Self(Arc::new(AtomicI64::new(when.as_second())))
     }
 
-    fn set(&self, when: DateTime<Utc>) {
-        self.0.store(when.timestamp(), Ordering::SeqCst);
+    fn set(&self, when: Timestamp) {
+        self.0.store(when.as_second(), Ordering::SeqCst);
     }
 
     fn now(&self) -> Now {
         let seconds = self.0.clone();
-        Arc::new(move || {
-            DateTime::from_timestamp(seconds.load(Ordering::SeqCst), 0).expect("in range")
-        })
+        Arc::new(move || Timestamp::from_second(seconds.load(Ordering::SeqCst)).expect("in range"))
     }
 }
 
@@ -324,11 +322,11 @@ fn caps() -> AccountCaps {
 }
 
 /// An OAuth credential expiring at `expires_at`.
-fn token(access: &str, refresh: &str, expires_at: DateTime<Utc>) -> Credential {
+fn token(access: &str, refresh: &str, expires_at: Timestamp) -> Credential {
     Credential::OAuth {
         access: SecretText::new(access),
         refresh: SecretText::new(refresh),
-        expires_at: UnixSeconds(expires_at.timestamp()),
+        expires_at: UnixSeconds(expires_at.as_second()),
         granted: Default::default(),
     }
 }
@@ -456,7 +454,7 @@ async fn an_engine_that_outlives_its_token_renews_it_without_restarting() {
 
     // Thirty seconds from expiry: inside the accounts service's margin, so renewed before anything presents it.
     it.clock
-        .set(t0() + minutes(60) - TimeDelta::try_seconds(30).unwrap());
+        .set(t0() + minutes(60) - SignedDuration::from_secs(30));
     ask(&mut it).await.expect("renewed in place");
     assert_eq!(
         asked.lock().unwrap().len(),
@@ -774,7 +772,7 @@ fn queued(graph_port: u16, registration: ClientEntry, graph: Credential) -> Send
                 id: ChangeId::generate(),
                 changes: vec![Change::DraftUpsert(Box::new(draft.clone()))],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     let post = posting(&draft, &identity(), None, &[]).unwrap();
@@ -843,11 +841,7 @@ async fn a_graph_token_near_expiry_is_renewed_before_sending() {
     let mut it = queued(
         graph_port,
         registration,
-        token(
-            "graph-old",
-            "r1",
-            t0() + TimeDelta::try_seconds(30).unwrap(),
-        ),
+        token("graph-old", "r1", t0() + SignedDuration::from_secs(30)),
     );
     let (_tx, mut cancel) = watch::channel(false);
 

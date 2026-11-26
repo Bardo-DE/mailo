@@ -22,7 +22,9 @@ pub mod imap;
 pub mod jmap;
 
 use account_core::AccountId;
-use chrono::{DateTime, Datelike, NaiveDate, Utc};
+use jiff::Timestamp;
+use jiff::civil::{Date, Time};
+use jiff::tz::TimeZone;
 use mail_domain::{DateRange, Filter, MailboxRole, MessageId, TextMatch, Words};
 
 /// What of a query cannot be asked of a server faithfully, each as the words a person typed or
@@ -233,12 +235,12 @@ fn kept_here(filter: &Filter) -> Unsaid {
 /// `after:2026-01-10 before:2026-01-11`, typed east of Greenwich, into no day at all.
 ///
 /// `None` for an end the range leaves open.
-fn whole_days(range: &DateRange) -> (Option<NaiveDate>, Option<NaiveDate>) {
-    let nearest = |at: DateTime<Utc>| {
-        let day = at.date_naive();
-        if at.time() >= chrono::NaiveTime::from_hms_opt(12, 0, 0).unwrap_or(chrono::NaiveTime::MIN)
-        {
-            day.succ_opt().unwrap_or(day)
+fn whole_days(range: &DateRange) -> (Option<Date>, Option<Date>) {
+    let nearest = |at: Timestamp| {
+        let zoned = at.to_zoned(TimeZone::UTC);
+        let day = zoned.date();
+        if zoned.time() >= Time::constant(12, 0, 0, 0) {
+            day.tomorrow().unwrap_or(day)
         } else {
             day
         }
@@ -247,16 +249,8 @@ fn whole_days(range: &DateRange) -> (Option<NaiveDate>, Option<NaiveDate>) {
 }
 
 /// `date` as IMAP's `date` (RFC 3501 §9: `d-Mon-yyyy`), in English whatever the locale.
-fn imap_date(date: NaiveDate) -> String {
-    const MONTHS: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ];
-    format!(
-        "{}-{}-{}",
-        date.day(),
-        MONTHS[date.month0() as usize],
-        date.year()
-    )
+fn imap_date(date: Date) -> String {
+    date.strftime("%-d-%b-%Y").to_string()
 }
 
 /// The name `labels` gives `label`.

@@ -7,7 +7,7 @@
 use super::{PgpError, WithSecret, epoch_changed};
 use crate::error::Logged;
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_crypto::openpgp::{self, Cert, Protection, ReadKey, SecretCert};
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
@@ -34,7 +34,7 @@ pub fn own_key(store: &SqliteStore, address: &str) -> Result<Option<PgpKey>, Pgp
 pub fn key_for(
     store: &SqliteStore,
     address: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Option<(PgpKey, Cert)>, PgpError> {
     for key in store.pgp_keys_for(address)? {
         let Ok(cert) = Cert::from_bytes(&key.key) else {
@@ -56,7 +56,7 @@ pub fn generate(
     store: &SqliteStore,
     secrets: &dyn SigningStore,
     address: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<PgpKey, PgpError> {
     let identity =
         identity_for(store, address).ok_or_else(|| PgpError::NoIdentity(address.to_owned()))?;
@@ -95,7 +95,7 @@ pub fn import(
     store: &SqliteStore,
     secrets: &dyn SigningStore,
     bytes: &[u8],
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Vec<Imported>, PgpError> {
     let mut out = Vec::new();
     for key in openpgp::read_keys(bytes)? {
@@ -118,7 +118,7 @@ fn import_secret(
     store: &SqliteStore,
     secrets: &dyn SigningStore,
     secret: &SecretCert,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Imported, PgpError> {
     let public = secret.public();
     let identity = public

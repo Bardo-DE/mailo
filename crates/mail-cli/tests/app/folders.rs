@@ -2,15 +2,15 @@
 //! server, and what is refused before anything is.
 
 use account_core::AccountId;
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use mail_cli as cli;
 use mail_core::{SqliteStore, Store};
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use std::sync::Arc;
 
-fn now() -> DateTime<Utc> {
-    Utc.timestamp_opt(1_700_000_000, 0).unwrap()
+fn now() -> Timestamp {
+    Timestamp::from_second(1_700_000_000).unwrap()
 }
 
 fn run(store: &Arc<SqliteStore>, words: &str) -> Result<String, String> {
@@ -192,7 +192,7 @@ fn deleting_a_folder_with_mail_in_it_needs_saying_so() {
                 provider_threads: Vec::new(),
                 gone: vec![],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
 

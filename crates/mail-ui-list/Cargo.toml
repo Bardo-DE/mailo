@@ -18,6 +18,7 @@ testing = []
 
 [dependencies]
 account-core.workspace = true
+jiff.workspace = true
 mail-domain.workspace = true
 mail-logic.workspace = true
 # Everything the window knows of mail: values read, commands made, servers asked, all through the
@@ -32,7 +33,6 @@ mail-proto.workspace = true
 # What the window logs; the program installs the one logger it goes through.
 log.workspace = true
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "time", "net", "io-util", "sync"] }
-chrono.workspace = true
 # The renderer is the UI kit's `ui-blitz` (Blitz, drawn with wgpu); dioxus itself brings none.
 dioxus = { version = "0.8.0-alpha.3" }
 # keymap, the keymap core the UI kit resolves keys with. The rev the UI kit pins, so one keymap is built.

@@ -132,7 +132,6 @@ pub fn use_needs() -> Signal<Vec<(AccountId, Need)>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{TimeZone, Utc};
     use mail_client::fetch::{First, Live, Pause, Step};
     use mail_domain::id::account_id_from_uuid;
 
@@ -156,7 +155,11 @@ mod tests {
 
     fn current() -> Link {
         Link::Current {
-            at: Utc.with_ymd_and_hms(2026, 10, 1, 12, 0, 0).unwrap(),
+            at: jiff::civil::date(2026, 10, 1)
+                .at(12, 0, 0, 0)
+                .to_zoned(jiff::tz::TimeZone::UTC)
+                .unwrap()
+                .timestamp(),
             trouble: vec![],
             live: Live::Polling,
         }
@@ -178,7 +181,11 @@ mod tests {
             first: First::No,
         };
         let offline = Link::Waiting {
-            until: Utc.with_ymd_and_hms(2026, 10, 1, 12, 0, 0).unwrap(),
+            until: jiff::civil::date(2026, 10, 1)
+                .at(12, 0, 0, 0)
+                .to_zoned(jiff::tz::TimeZone::UTC)
+                .unwrap()
+                .timestamp(),
             why: Pause::Unreachable,
             failures: 1,
             first: First::No,

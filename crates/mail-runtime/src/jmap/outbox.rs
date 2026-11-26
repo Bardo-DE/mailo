@@ -11,7 +11,7 @@
 use super::{Client, JmapEngine, email_ids};
 use crate::sending::{self, Login, Outcome, Then};
 use crate::{RuntimeError, SyncReport};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{
     BlobId, DeliveryReport, JmapEmailId, JmapMailboxId, MailboxRef, MailboxRole, ProtoOp,
     RemoteRef, SendState, SystemFlag,
@@ -31,14 +31,14 @@ struct Sending<'a> {
     mail_from: &'a str,
     rcpt_to: &'a [String],
     delivery: DeliveryReport,
-    leaving: Option<DateTime<Utc>>,
+    leaving: Option<Timestamp>,
 }
 
 impl JmapEngine {
     /// Drain the outbox into `report`, stopping at the first failure so nothing overtakes it.
     pub(super) async fn drain_into(
         &mut self,
-        now: DateTime<Utc>,
+        now: Timestamp,
         report: &mut SyncReport,
     ) -> Result<(), RuntimeError> {
         for entry in self.store.outbox_due(self.account.clone(), now)? {
@@ -147,14 +147,14 @@ impl JmapEngine {
             .store
             .outbox_due(
                 self.account.clone(),
-                now + chrono::TimeDelta::try_days(365).unwrap_or_default(),
+                now + jiff::SignedDuration::from_hours(24 * 365),
             )
             .map(|due| due.len())
             .unwrap_or(0);
         Ok(())
     }
 
-    fn mark_draft(&self, draft: mail_domain::DraftId, state: SendState, now: DateTime<Utc>) {
+    fn mark_draft(&self, draft: mail_domain::DraftId, state: SendState, now: Timestamp) {
         crate::sending::mark_draft(&*self.store, draft, state, now);
     }
 
@@ -163,7 +163,7 @@ impl JmapEngine {
     fn drop_draft_copies(
         &self,
         draft: mail_domain::DraftId,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), RuntimeError> {
         let Some(path) = self.mailboxes.as_ref().and_then(|m| {
             m.id_for_role(MailboxRole::Drafts)
@@ -190,7 +190,7 @@ impl JmapEngine {
         &self,
         (mailbox, flags, raw): (MailboxRef, Vec<SystemFlag>, BlobId),
         remote: RemoteRef,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), RuntimeError> {
         let bytes = self.store.blobs().get(raw)?;
         let role = self
@@ -228,19 +228,19 @@ impl JmapEngine {
             return Ok(mailboxes);
         }
         self.mailboxes = None;
-        self.refresh_mailboxes(Utc::now()).await
+        self.refresh_mailboxes(Timestamp::now()).await
     }
 
     /// Do one operation. `leaving` is when a submission leaves, stamped into its `Date`.
     async fn run(
         &mut self,
         op: ProtoOp,
-        leaving: Option<DateTime<Utc>>,
+        leaving: Option<Timestamp>,
     ) -> Result<ProtoOutcome, RuntimeError> {
         let client = self.client().await?.clone();
         let mailboxes = match &self.mailboxes {
             Some(m) => m.clone(),
-            None => self.refresh_mailboxes(Utc::now()).await?,
+            None => self.refresh_mailboxes(Timestamp::now()).await?,
         };
         let account = client.session.account.clone();
         let patch_each = |remotes: &[RemoteRef], patch: Map<String, Value>| {

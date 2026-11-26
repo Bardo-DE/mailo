@@ -38,7 +38,7 @@ fn stores() -> Both {
         .import(
             acct_account(),
             Import { messages: vec![] },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     both

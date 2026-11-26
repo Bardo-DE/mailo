@@ -8,7 +8,7 @@ use mail_os::said::export::said;
 /// `mailo export QUERY… --mbox FILE | --maildir DIR | --eml DIR`: what matches is counted on
 /// stderr, then progress every hundred, then the answer.
 pub fn run(store: &SqliteStore, query: &str, target: &Target) -> Result<String, CoreError> {
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let chosen = export::select(store, query, now)?;
     eprintln!("{} message(s) match", chosen.len());
     let done = export::export(

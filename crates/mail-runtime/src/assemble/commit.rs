@@ -10,7 +10,7 @@ use super::resolve::ThreadIndex;
 use crate::RuntimeError;
 use crate::error::Logged;
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{BlobId, Ingest, Patch, RemoteRef, Row};
 use mail_store::{SqliteStore, Store, StoreError};
 use std::collections::HashMap;
@@ -108,7 +108,7 @@ pub(super) fn write(
     account: AccountId,
     ingest: Ingest,
     rows: &[Row],
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Patch, StoreError> {
     match store.ingest_with(account, ingest, rows, now) {
         Ok(ingested) => {

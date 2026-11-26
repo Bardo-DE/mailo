@@ -3,7 +3,7 @@
 
 use crate::view::{Shell, folder_of, places_with};
 use account_core::AccountId;
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 
@@ -14,8 +14,8 @@ fn acct_two() -> AccountId {
     account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000c2"))
 }
 
-fn at(seconds: i64) -> DateTime<Utc> {
-    Utc.timestamp_opt(1_750_000_000 + seconds, 0).unwrap()
+fn at(seconds: i64) -> Timestamp {
+    jiff::Timestamp::from_second(1_750_000_000 + seconds).unwrap()
 }
 
 fn mailbox(account: AccountId, path: &str) -> MailboxRef {

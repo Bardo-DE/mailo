@@ -2,7 +2,7 @@
 //! and not otherwise, gathered, dropped, and heard from another process.
 
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_client::query::{Accounts, Counts};
 use mail_client::{Client, ClientConfig, ClientError, Live, Query, Snapshot, Topics};
 use mail_domain::id::account_id_from_uuid;
@@ -108,7 +108,7 @@ impl Query for Counted {
     type Output = usize;
     const READS: Topics = Topics::VIEWS;
 
-    fn run(&self, store: &SqliteStore, _now: DateTime<Utc>) -> Result<usize, ClientError> {
+    fn run(&self, store: &SqliteStore, _now: Timestamp) -> Result<usize, ClientError> {
         self.runs.fetch_add(1, Ordering::SeqCst);
         if let Some(gate) = &self.gate {
             gate.lock().unwrap().recv().unwrap();
@@ -132,7 +132,7 @@ impl Query for Unrelated {
     type Output = ();
     const READS: Topics = Topics::SUMMARIES;
 
-    fn run(&self, _store: &SqliteStore, _now: DateTime<Utc>) -> Result<(), ClientError> {
+    fn run(&self, _store: &SqliteStore, _now: Timestamp) -> Result<(), ClientError> {
         self.0.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
@@ -459,19 +459,19 @@ fn a_change_anywhere_is_told_to_whoever_follows_the_store() {
 struct Now;
 
 impl Query for Now {
-    type Output = DateTime<Utc>;
+    type Output = Timestamp;
     const READS: Topics = Topics::CLOCK;
 
-    fn run(&self, _: &SqliteStore, now: DateTime<Utc>) -> Result<DateTime<Utc>, ClientError> {
+    fn run(&self, _: &SqliteStore, now: Timestamp) -> Result<Timestamp, ClientError> {
         Ok(now)
     }
 }
 
 /// A clock that always says the same time.
-struct Stopped(DateTime<Utc>);
+struct Stopped(Timestamp);
 
 impl mail_core::mail::Clock for Stopped {
-    fn now(&self) -> DateTime<Utc> {
+    fn now(&self) -> Timestamp {
         self.0
     }
 }
@@ -480,7 +480,7 @@ impl mail_core::mail::Clock for Stopped {
 fn a_new_clock_reads_again_what_reads_the_clock_at_its_time() {
     let (store, _dir) = on_disk();
     let client = client(&store);
-    let ahead = Utc::now() + chrono::TimeDelta::days(1);
+    let ahead = Timestamp::now() + jiff::SignedDuration::from_hours(24);
     let now = client.live(Now);
     now.wait();
 
@@ -560,16 +560,16 @@ fn imap_account(store: &SqliteStore, n: u128) -> AccountId {
         login: None,
     };
     let address = format!("me{n}@nowhere.example");
-    let preset = mail_domain::presets::manual(&address, &manual, Utc::now());
+    let preset = mail_domain::presets::manual(&address, &manual, Timestamp::now());
     mail_store::testing::seed_account_plan(
         store,
         account(n),
         &preset.plan.address,
         &preset.plan,
-        Some(Utc::now()),
+        Some(Timestamp::now()),
     );
     store
-        .put_caps(account(n), &preset.expected_caps, Utc::now())
+        .put_caps(account(n), &preset.expected_caps, Timestamp::now())
         .unwrap();
     account(n)
 }
@@ -666,7 +666,7 @@ fn a_pass_is_handed_what_its_clients_window_wants() {
 }
 
 /// A send in `account`'s outbox that is due at `due`.
-fn queue_send(store: &SqliteStore, account: &AccountId, due: DateTime<Utc>) {
+fn queue_send(store: &SqliteStore, account: &AccountId, due: Timestamp) {
     store
         .enqueue(
             account.clone(),
@@ -704,7 +704,11 @@ fn held(seams: &mut mail_client::fetch::Seams) -> Arc<std::sync::atomic::AtomicB
 fn a_send_already_due_when_fetching_begins_goes_with_the_first_pass_and_is_not_asked_for_again() {
     let (store, _dir) = on_disk();
     let one = imap_account(&store, 1);
-    queue_send(&store, &one, Utc::now() - chrono::TimeDelta::seconds(5));
+    queue_send(
+        &store,
+        &one,
+        Timestamp::now() - jiff::SignedDuration::from_secs(5),
+    );
     let client = client(&store);
     let (seams, passes) = counting();
     client.fetch(seams);
@@ -725,7 +729,7 @@ fn a_send_that_comes_due_while_its_account_is_fetching_is_asked_for_when_the_pas
     // A pass is counted only once it is let go of, so none is counted while the link is busy.
     client.fetch(seams);
     std::thread::sleep(Duration::from_millis(150));
-    let due = Utc::now() + chrono::TimeDelta::milliseconds(200);
+    let due = Timestamp::now() + jiff::SignedDuration::from_millis(200);
     queue_send(&store, &one, due);
     // Past due, the link still busy: nothing can have been asked for.
     std::thread::sleep(Duration::from_millis(600));
@@ -747,7 +751,7 @@ fn two_sends_due_at_one_instant_ask_their_account_once() {
     seams.timing.beat = Duration::from_secs(3600);
     client.fetch(seams);
     std::thread::sleep(Duration::from_millis(100));
-    let due = Utc::now() + chrono::TimeDelta::milliseconds(300);
+    let due = Timestamp::now() + jiff::SignedDuration::from_millis(300);
     queue_send(&store, &one, due);
     queue_send(&store, &one, due);
     until("the account asked for a pass", || {
@@ -826,12 +830,12 @@ fn a_send_that_comes_due_asks_its_account_for_a_pass_then() {
     std::thread::sleep(Duration::from_millis(100));
     assert!(passes.lock().unwrap().is_empty());
 
-    let due = Utc::now() + chrono::TimeDelta::milliseconds(300);
+    let due = Timestamp::now() + jiff::SignedDuration::from_millis(300);
     queue_send(&store, &one, due);
     until("the account asked for a pass", || {
         passes.lock().unwrap().contains(&one)
     });
-    assert!(Utc::now() >= due, "not before the send was due");
+    assert!(Timestamp::now() >= due, "not before the send was due");
     client.shutdown(Duration::from_secs(1));
 }
 
@@ -847,7 +851,7 @@ fn seed_conversation(store: &SqliteStore) -> mail_domain::ThreadId {
         thread,
         account: account(1),
         key: MessageKey::Rfc("snoozed@example.test".to_owned()),
-        date: Utc::now(),
+        date: Timestamp::now(),
         from: Address {
             name: None,
             email: "ada@example.test".to_owned(),
@@ -875,7 +879,7 @@ fn seed_conversation(store: &SqliteStore) -> mail_domain::ThreadId {
                 id: ChangeId::generate(),
                 changes: vec![Change::MessageUpsert(Box::new(message))],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     thread
@@ -890,7 +894,7 @@ fn what_reads_the_clock_is_read_again_when_a_snooze_ends_with_nobody_asking() {
     let now = client.live(Now);
     now.wait();
 
-    let ends = Utc::now() + chrono::TimeDelta::milliseconds(400);
+    let ends = Timestamp::now() + jiff::SignedDuration::from_millis(400);
     mail_core::act::perform(
         &store,
         thread,
@@ -930,7 +934,7 @@ impl Query for Panics {
     type Output = ();
     const READS: Topics = Topics::VIEWS;
 
-    fn run(&self, _store: &SqliteStore, _now: DateTime<Utc>) -> Result<(), ClientError> {
+    fn run(&self, _store: &SqliteStore, _now: Timestamp) -> Result<(), ClientError> {
         panic!("boom")
     }
 }
@@ -1005,7 +1009,7 @@ impl Query for OnDrafts {
     type Output = ();
     const READS: Topics = Topics::DRAFTS;
 
-    fn run(&self, _store: &SqliteStore, _now: DateTime<Utc>) -> Result<(), ClientError> {
+    fn run(&self, _store: &SqliteStore, _now: Timestamp) -> Result<(), ClientError> {
         self.0.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
@@ -1097,13 +1101,13 @@ fn futures_block<T>(future: impl std::future::Future<Output = T>) -> T {
 #[test]
 fn a_local_accounts_labels_are_read_with_it() {
     let store = Arc::new(in_memory());
-    let preset = mail_domain::presets::local_folders(Utc::now());
+    let preset = mail_domain::presets::local_folders(Timestamp::now());
     mail_store::testing::seed_account_plan(
         &store,
         account(3),
         &preset.plan.address,
         &preset.plan,
-        Some(Utc::now()),
+        Some(Timestamp::now()),
     );
     seed_label(
         &store,

@@ -5,8 +5,8 @@ use crate::common;
 use account_core::Credential;
 use account_core::SecretText;
 use base_time::UnixSeconds;
-use chrono::{DateTime, TimeZone, Utc};
 use common::replay;
+use jiff::Timestamp;
 use mail_domain::testing::account;
 use mail_domain::{
     AfterMatch, DateRange, Filter, LabelId, MailboxRole, Rule, RuleAction, RuleId, RuleState,
@@ -18,8 +18,12 @@ use mail_proto::sieve::{
     SieveOutcome, SieveSession, Takeover, Unmappable, VacationPlaced, compile, quoted,
 };
 
-fn at(day: u32) -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 10, day, 0, 0, 0).unwrap()
+fn at(day: i8) -> Timestamp {
+    jiff::civil::date(2026, 10, day)
+        .at(0, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp()
 }
 
 fn rule(position: u32, name: &str, filter: Filter, actions: Vec<RuleAction>) -> Rule {
@@ -375,7 +379,11 @@ For \"urgent\" things, call the desk.";
         (at(7), VacationPlaced::Undated),
         (at(8), VacationPlaced::Outside),
         (
-            Utc.with_ymd_and_hms(2026, 9, 30, 23, 59, 59).unwrap(),
+            jiff::civil::date(2026, 9, 30)
+                .at(23, 59, 59, 0)
+                .to_zoned(jiff::tz::TimeZone::UTC)
+                .unwrap()
+                .timestamp(),
             VacationPlaced::Outside,
         ),
     ];
@@ -602,7 +610,7 @@ fn a_refused_sign_in_asks_for_reauthentication() {
     let bearer = Credential::OAuth {
         access: SecretText::new("ya29.token".to_owned()),
         refresh: SecretText::new("refresh".to_owned()),
-        expires_at: UnixSeconds((at(9)).timestamp()),
+        expires_at: UnixSeconds((at(9)).as_second()),
         granted: Default::default(),
     };
     let err = replay(

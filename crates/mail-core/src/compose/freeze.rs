@@ -21,7 +21,7 @@ use crate::error::CoreError;
 use crate::pgp::{Ask, OpenPgp};
 use crate::protect::{Keyed, Seal};
 use crate::smime::Smime;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{
     BlobId, Change, ChangeId, Commit, Draft, Expect, Identity, Message, Patch, Queue, RemoteIntent,
     Resolve, Row, SendState, ThreadId, Unplaced,
@@ -109,7 +109,7 @@ pub fn keys(
     secrets: &dyn SigningStore,
     ask: Ask<'_>,
     snapshot: &Snapshot,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Keys, CoreError> {
     let Snapshot {
         draft, identity, ..
@@ -132,8 +132,8 @@ pub struct Frozen {
     pulled_back: Option<Draft>,
     ids: Ids,
     state: SendState,
-    leaves: DateTime<Utc>,
-    now: DateTime<Utc>,
+    leaves: Timestamp,
+    now: Timestamp,
     held: Option<Held>,
 }
 
@@ -142,7 +142,7 @@ pub struct Frozen {
 struct Held {
     message_id: String,
     thread: Option<ThreadId>,
-    due: DateTime<Utc>,
+    due: Timestamp,
 }
 
 /// `draft` frozen: the bytes of the message it is, protected as it asks with `keys`, and the
@@ -157,8 +157,8 @@ pub fn freeze(
     snapshot: &Snapshot,
     keys: Keys,
     leaves: Leaves,
-    remind: Option<DateTime<Utc>>,
-    now: DateTime<Utc>,
+    remind: Option<Timestamp>,
+    now: Timestamp,
     ids: Ids,
 ) -> Result<Frozen, CoreError> {
     let Snapshot {
@@ -225,7 +225,7 @@ pub fn unattached(
     account: account_core::AccountId,
     id: mail_domain::DraftId,
     (post, raw): (&Posting, BlobId),
-    leaves: DateTime<Utc>,
+    leaves: Timestamp,
     ids: Ids,
 ) -> Commit {
     Commit {
@@ -333,11 +333,10 @@ impl Frozen {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
     use mail_domain::{Address, DraftId, IdentityId, IsDefault, ReceiptRequest};
 
-    fn at(n: i64) -> DateTime<Utc> {
-        Utc.timestamp_opt(1_700_000_000 + n, 0).unwrap()
+    fn at(n: i64) -> Timestamp {
+        Timestamp::from_second(1_700_000_000 + n).unwrap()
     }
 
     fn account() -> account_core::AccountId {

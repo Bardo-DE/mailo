@@ -44,7 +44,7 @@ fn put(store: &SqliteStore, headers: &str, held: Held) -> (ThreadId, MessageId) 
         thread: ThreadId::generate(),
         account: acct_account(),
         key: MessageKey::Rfc(rfc.clone()),
-        date: chrono::Utc::now(),
+        date: jiff::Timestamp::now(),
         from: Address {
             name: Some("Ada".to_owned()),
             email: "ada@example.test".to_owned(),
@@ -97,14 +97,14 @@ fn put(store: &SqliteStore, headers: &str, held: Held) -> (ThreadId, MessageId) 
                 provider_threads: Vec::new(),
                 gone: vec![],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     (store.message(id).unwrap().thread, id)
 }
 
-fn far() -> chrono::DateTime<chrono::Utc> {
-    chrono::Utc::now() + chrono::TimeDelta::days(365)
+fn far() -> jiff::Timestamp {
+    jiff::Timestamp::now() + jiff::SignedDuration::from_hours(8760)
 }
 
 /// Every submission waiting in the outbox.
@@ -406,7 +406,7 @@ fn answering_twice_queues_one_receipt() {
         sender: "Ada".to_owned(),
         state: ask("ada@example.test", ReturnPath::Agrees),
     }];
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let before = submissions(&store);
     assert_eq!(
         answer_asked(
@@ -643,6 +643,6 @@ fn an_answer_that_cannot_be_kept_is_said_not_to_have_been() {
         &client,
         gone,
         ReceiptAnswer::Sent,
-        chrono::Utc::now()
+        jiff::Timestamp::now()
     ));
 }

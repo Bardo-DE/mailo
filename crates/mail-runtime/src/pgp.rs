@@ -6,7 +6,7 @@
 
 use crate::RuntimeError;
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_crypto::openpgp::{AutocryptHeader, SecretCert};
 use mail_domain::autocrypt::{self, effective_date};
 use mail_domain::signing::{SigningKeyId, SigningKeyRef, SigningSecret};
@@ -65,8 +65,8 @@ pub fn learn_gossip(
     store: &dyn Store,
     gossip: &[AutocryptHeader],
     recipients: &[String],
-    date: Option<DateTime<Utc>>,
-    arrived: DateTime<Utc>,
+    date: Option<Timestamp>,
+    arrived: Timestamp,
 ) -> Result<(), RuntimeError> {
     let at = effective_date(date, arrived);
     for header in gossip {

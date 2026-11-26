@@ -1,6 +1,5 @@
 use super::*;
 use crate::support_tests::account;
-use chrono::TimeZone;
 use mail_domain::{Address, Body, ChangeId, Message, MessageKey, Patch, ReadState, Star, ThreadId};
 use mail_store::Store;
 
@@ -9,8 +8,13 @@ fn accounts_of(store: &SqliteStore) -> mail_logic::accounts::Accounts {
     crate::gather::accounts(store, &Default::default()).unwrap()
 }
 
-fn day(n: i64) -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 9, 28, 12, 0, 0).unwrap() + TimeDelta::days(n)
+fn day(n: i64) -> Timestamp {
+    jiff::civil::date(2026, 9, 28)
+        .at(12, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp()
+        + jiff::SignedDuration::from_hours(24 * n)
 }
 
 fn id(n: u128) -> MessageId {
@@ -200,7 +204,7 @@ fn store(dir: &std::path::Path) -> SqliteStore {
                     id: ChangeId::generate(),
                     changes: vec![Change::MessageUpsert(Box::new(message(n, mailbox)))],
                 },
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
             )
             .unwrap();
         mail_store::testing::seed_remote_uid(&store, account(), folder, n as u32, id(n));
@@ -261,7 +265,7 @@ fn deleting_now_erases_once_the_move_has_landed() {
         ]),
         ..crate::support_tests::caps()
     };
-    mail_store::testing::seed_caps(&store, account(), &caps, chrono::Utc::now()).unwrap();
+    mail_store::testing::seed_caps(&store, account(), &caps, jiff::Timestamp::now()).unwrap();
     // Message 1 was in Trash already; Delete moves message 3 there now.
     assert!(sweep(&store, &accounts_of(&store), &policy, day(0)).is_empty());
     let undo =
@@ -313,7 +317,7 @@ fn a_message_that_leaves_trash_and_returns_between_sweeps_starts_again() {
                     id: ChangeId::generate(),
                     changes: vec![mail_domain::Change::MessageMailbox(id(1), role)],
                 },
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
             )
             .unwrap();
     };

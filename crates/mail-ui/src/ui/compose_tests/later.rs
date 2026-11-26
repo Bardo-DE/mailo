@@ -14,16 +14,30 @@ use mail_ui_compose::compose::props::pick_sends;
 use mail_ui_kit::space::Scope;
 
 /// 2026-09-23 10:00 UTC, a Wednesday, read in UTC.
-fn wednesday(hour: u32, minute: u32) -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 9, 23, hour, minute, 0)
-        .single()
-        .unwrap_or_else(|| panic!("a real instant"))
+fn wednesday(hour: u32, minute: u32) -> jiff::Timestamp {
+    jiff::civil::date(2026, 9, 23)
+        .at(
+            i8::try_from(hour).unwrap(),
+            i8::try_from(minute).unwrap(),
+            0,
+            0,
+        )
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap_or_else(|why| panic!("a real instant: {why}"))
+        .timestamp()
 }
 
-fn day(date: u32, hour: u32, minute: u32) -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 9, date, hour, minute, 0)
-        .single()
-        .unwrap_or_else(|| panic!("a real instant"))
+fn day(date: u32, hour: u32, minute: u32) -> jiff::Timestamp {
+    jiff::civil::date(2026, 9, i8::try_from(date).unwrap())
+        .at(
+            i8::try_from(hour).unwrap(),
+            i8::try_from(minute).unwrap(),
+            0,
+            0,
+        )
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap_or_else(|why| panic!("a real instant: {why}"))
+        .timestamp()
 }
 
 #[test]
@@ -50,7 +64,12 @@ fn the_sends_choice_is_when_the_outbox_lets_it_leave() {
         ),
     ];
     for (name, when, want) in cases {
-        let got = leaves(*when, now, &Utc, mail_logic::when::Clock::H24);
+        let got = leaves(
+            *when,
+            now,
+            &jiff::tz::TimeZone::UTC,
+            mail_logic::when::Clock::H24,
+        );
         match (want, &got) {
             (Ok(want), Ok(got)) => assert_eq!(got, want, "{name}"),
             (Err(words), Err(said)) => assert!(said.starts_with(words), "{name}: {said}"),
@@ -63,14 +82,19 @@ fn the_sends_choice_is_when_the_outbox_lets_it_leave() {
 fn a_typed_phrase_is_read_the_way_snooze_reads_it_and_a_past_one_is_refused() {
     let now = wednesday(10, 0);
     // The phrases themselves are core's `snooze` tests; here is what the field adds to them.
-    let cases: &[(&str, Result<DateTime<Utc>, &str>)] = &[
+    let cases: &[(&str, Result<jiff::Timestamp, &str>)] = &[
         ("tomorrow 9", Ok(day(24, 9, 0))),
         ("2026-09-01 10:00", Err("Tue 1 Sep 10:00 has passed")),
         ("today 8", Err("Today 08:00 has passed")),
         ("", Err("Type a time")),
     ];
     for (typed, want) in cases {
-        let got = pick_time(typed, now, &Utc, mail_logic::when::Clock::H24);
+        let got = pick_time(
+            typed,
+            now,
+            &jiff::tz::TimeZone::UTC,
+            mail_logic::when::Clock::H24,
+        );
         match (want, &got) {
             (Ok(want), Ok(got)) => assert_eq!(got, want, "{typed:?}"),
             (Err(words), Err(said)) => assert!(said.starts_with(words), "{typed:?}: {said}"),
@@ -101,32 +125,49 @@ fn pick_a_time_opens_a_field_and_enter_makes_the_typed_time_the_choice() {
 
     // A time that has gone leaves the field open and the choice alone.
     page.float = Float::PickTime("today 8".to_owned());
-    assert!(choose_time(&mut page, now, &Utc, mail_logic::when::Clock::H24).is_err());
+    assert!(
+        choose_time(
+            &mut page,
+            now,
+            &jiff::tz::TimeZone::UTC,
+            mail_logic::when::Clock::H24
+        )
+        .is_err()
+    );
     assert_eq!(page.when, When::Now);
     assert_eq!(page.float, Float::PickTime("today 8".to_owned()));
 
     page.float = Float::PickTime("fri 17:00".to_owned());
     assert_eq!(
-        choose_time(&mut page, now, &Utc, mail_logic::when::Clock::H24),
+        choose_time(
+            &mut page,
+            now,
+            &jiff::tz::TimeZone::UTC,
+            mail_logic::when::Clock::H24
+        ),
         Ok(day(25, 17, 0))
     );
     assert_eq!(page.when, When::At(day(25, 17, 0)));
     assert_eq!(page.float, Float::Closed);
     assert_eq!(
-        leaves(page.when, now, &Utc, mail_logic::when::Clock::H24),
+        leaves(
+            page.when,
+            now,
+            &jiff::tz::TimeZone::UTC,
+            mail_logic::when::Clock::H24
+        ),
         Ok(Leaves::At(day(25, 17, 0)))
     );
 }
 
 /// A whole second a day from now: the store keeps what it is given, and the test compares it.
-fn a_day_from_now() -> DateTime<Utc> {
-    let later = Utc::now() + chrono::TimeDelta::days(1);
-    Utc.timestamp_opt(later.timestamp(), 0)
-        .single()
-        .unwrap_or_else(|| panic!("a real instant"))
+fn a_day_from_now() -> jiff::Timestamp {
+    let later = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(24);
+    jiff::Timestamp::from_second(later.as_second())
+        .unwrap_or_else(|why| panic!("a real instant: {why}"))
 }
 
-fn outbox(store: &SqliteStore, by: DateTime<Utc>) -> usize {
+fn outbox(store: &SqliteStore, by: jiff::Timestamp) -> usize {
     store
         .outbox_due(acct_account(), by)
         .unwrap_or_else(|why| panic!("the outbox: {why}"))
@@ -134,7 +175,7 @@ fn outbox(store: &SqliteStore, by: DateTime<Utc>) -> usize {
 }
 
 /// A page addressed and written, with the Sends row set to `at`, and its body as HTML.
-fn scheduled_page(window: &mut Window, at: DateTime<Utc>) -> String {
+fn scheduled_page(window: &mut Window, at: jiff::Timestamp) -> String {
     let mut page = window.page();
     window.dom.in_runtime(|| {
         let mut write = page.write();
@@ -148,8 +189,15 @@ fn scheduled_page(window: &mut Window, at: DateTime<Utc>) -> String {
 }
 
 fn fresh(store: &SqliteStore) -> Draft {
-    mail_client::testing::core::compose::draft_new(store, acct_account(), &[], "", "", Utc::now())
-        .unwrap_or_else(|why| panic!("a new draft: {why}"))
+    mail_client::testing::core::compose::draft_new(
+        store,
+        acct_account(),
+        &[],
+        "",
+        "",
+        jiff::Timestamp::now(),
+    )
+    .unwrap_or_else(|why| panic!("a new draft: {why}"))
 }
 
 #[tokio::test]
@@ -163,9 +211,9 @@ async fn scheduling_holds_the_draft_until_its_time_and_cancel_brings_back_the_pa
         None,
     );
     let before_body = scheduled_page(&mut window, at);
-    let far = at + chrono::TimeDelta::days(1);
+    let far = at + jiff::SignedDuration::from_hours(24);
     let (before_due, before_all) = (
-        outbox(&store, at - chrono::TimeDelta::seconds(1)),
+        outbox(&store, at - jiff::SignedDuration::from_secs(1)),
         outbox(&store, far),
     );
 
@@ -182,7 +230,7 @@ async fn scheduling_holds_the_draft_until_its_time_and_cancel_brings_back_the_pa
     );
     assert_eq!(outbox(&store, far), before_all + 1, "nothing was queued");
     assert_eq!(
-        outbox(&store, at - chrono::TimeDelta::seconds(1)),
+        outbox(&store, at - jiff::SignedDuration::from_secs(1)),
         before_due,
         "the send may leave before its time"
     );
@@ -274,9 +322,9 @@ async fn cancel_sending_from_scheduled_is_undone_to_its_time() {
     );
     // The send is queued through the client, a moment after the click.
     let sent = sent.merge(crate::ui::fixtures::settle_quiet_seen(&mut window.dom).await);
-    let far = at + chrono::TimeDelta::days(1);
+    let far = at + jiff::SignedDuration::from_hours(24);
     let queued = outbox(&store, far);
-    let early = outbox(&store, at - chrono::TimeDelta::seconds(1));
+    let early = outbox(&store, at - jiff::SignedDuration::from_secs(1));
     let desk = window.desk;
     window.dom.in_runtime(|| {
         let mut outbox = desk.outbox;
@@ -339,7 +387,7 @@ async fn cancel_sending_from_scheduled_is_undone_to_its_time() {
     );
     assert_eq!(outbox(&store, far), queued, "the undo queued nothing");
     assert_eq!(
-        outbox(&store, at - chrono::TimeDelta::seconds(1)),
+        outbox(&store, at - jiff::SignedDuration::from_secs(1)),
         early,
         "the undone send may leave before its time"
     );
@@ -379,8 +427,8 @@ async fn a_scheduled_message_opens_held_and_cancel_writes_it() {
     );
     let leaves = mail_ui_model::copy::status::leaves(&mail_ui_kit::menus::when_words(
         at,
-        Utc::now(),
-        &chrono::Local,
+        jiff::Timestamp::now(),
+        &jiff::tz::TimeZone::system(),
         mail_logic::when::Clock::H24,
     ));
     assert!(
@@ -421,7 +469,11 @@ fn scheduled_lists_only_the_spaces_accounts() {
     let draft = fresh(&store);
     let at = a_day_from_now();
     store
-        .set_send_state(draft.id, &SendState::Scheduled { at }, Utc::now())
+        .set_send_state(
+            draft.id,
+            &SendState::Scheduled { at },
+            jiff::Timestamp::now(),
+        )
         .unwrap_or_else(|why| panic!("{why}"));
     let ids = |scope: &Scope| -> Vec<DraftId> {
         scheduled(&crate::ui::fixtures::client(&store), scope)
@@ -456,11 +508,11 @@ async fn cancel_of_a_send_already_on_the_wire_says_so_and_changes_nothing() {
         &mut window.dom,
         seen.one("aria-label", mail_ui_model::copy::controls::SEND),
     );
-    let far = at + chrono::TimeDelta::days(1);
+    let far = at + jiff::SignedDuration::from_hours(24);
     let queued = outbox(&store, far);
     // The outbox took it between the pill being drawn and the press.
     store
-        .set_send_state(draft.id, &SendState::Sending, Utc::now())
+        .set_send_state(draft.id, &SendState::Sending, jiff::Timestamp::now())
         .unwrap_or_else(|why| panic!("{why}"));
 
     click(

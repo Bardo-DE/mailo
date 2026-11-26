@@ -9,7 +9,7 @@ use crate::fixture::acct_account;
 use account_core::SecretText;
 use account_core::{Credential, SecretKey, SecretPurpose};
 use account_secrets::MemorySecrets;
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use mail_domain::*;
 use mail_engine::AccountEngine;
 use mail_proto::backend::{Authenticate, ImapBackend};
@@ -25,8 +25,8 @@ use tokio::sync::watch;
 const PASSWORD: &str = "s3cr3t";
 const ALL_MAIL: &str = "[Gmail]/All Mail";
 
-fn now() -> DateTime<Utc> {
-    Utc.timestamp_opt(1_790_000_000, 0).unwrap()
+fn now() -> Timestamp {
+    Timestamp::from_second(1_790_000_000).unwrap()
 }
 
 /// What All Mail holds: UID, and the message. 503 is also in the inbox, where a sync found it.

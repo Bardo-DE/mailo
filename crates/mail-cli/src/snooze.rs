@@ -1,11 +1,15 @@
 //! What `mailo snooze`, `mailo wake` and `mailo pin` say once they have done it.
 
-use chrono::{DateTime, Local, Utc};
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use mail_logic::when::{Clock, Stamp, stamp};
 
 /// `mailo snooze`: the instant the phrase meant, in the user's time and by their `clock`.
-pub fn snoozed(at: DateTime<Utc>, clock: Clock) -> String {
-    format!("snoozed until {}\n", stamp(at, &Local, Stamp::Full, clock))
+pub fn snoozed(at: Timestamp, clock: Clock) -> String {
+    format!(
+        "snoozed until {}\n",
+        stamp(at, &TimeZone::system(), Stamp::Full, clock)
+    )
 }
 
 /// `mailo wake`.

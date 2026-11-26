@@ -13,15 +13,15 @@
 
 use crate::error::CoreError;
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_store::SqliteStore;
 
 /// The account's floor, arming it at `now` if nothing has watched it before.
 pub fn armed(
     store: &SqliteStore,
     account: AccountId,
-    now: DateTime<Utc>,
-) -> Result<DateTime<Utc>, CoreError> {
+    now: Timestamp,
+) -> Result<Timestamp, CoreError> {
     store
         .arm_notify_floor(account, now)
         .map_err(|e| CoreError::cannot("arm notifications", e))

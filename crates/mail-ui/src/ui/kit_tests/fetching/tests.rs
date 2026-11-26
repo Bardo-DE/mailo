@@ -6,7 +6,6 @@ use crate::ui::app::App;
 use crate::ui::fixtures::settle_quiet;
 use crate::ui::fixtures::{Seen, click, dispatching, empty, rebuild_into};
 use account_core::AccountId;
-use chrono::Utc;
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
 use mail_client::testing::core::fetch::{Count, Event, First, Link, Step, Trigger};
@@ -34,13 +33,13 @@ pub(super) fn account(fetched: bool) -> (Arc<SqliteStore>, tempfile::TempDir) {
         smtp_port: 465,
         login: None,
     };
-    let preset = presets::manual("me@nowhere.example", &manual, Utc::now());
+    let preset = presets::manual("me@nowhere.example", &manual, jiff::Timestamp::now());
     mail_client::testing::seed::seed_account_plan(
         &store,
         acct_account(),
         &preset.plan.address,
         &preset.plan,
-        Some(Utc::now()),
+        Some(jiff::Timestamp::now()),
     );
     if fetched {
         mail_client::testing::seed::seed_sync_state(
@@ -52,7 +51,11 @@ pub(super) fn account(fetched: bool) -> (Arc<SqliteStore>, tempfile::TempDir) {
         );
     }
     store
-        .put_caps(acct_account(), &preset.expected_caps, Utc::now())
+        .put_caps(
+            acct_account(),
+            &preset.expected_caps,
+            jiff::Timestamp::now(),
+        )
         .unwrap();
     (store, dir)
 }
@@ -362,16 +365,16 @@ async fn the_accounts_that_come_and_go_get_and_lose_their_link() {
         smtp_port: 465,
         login: None,
     };
-    let preset = presets::manual("two@other.example", &manual, Utc::now());
+    let preset = presets::manual("two@other.example", &manual, jiff::Timestamp::now());
     mail_client::testing::seed::seed_account_plan(
         &store,
         acct_later(),
         &preset.plan.address,
         &preset.plan,
-        Some(Utc::now()),
+        Some(jiff::Timestamp::now()),
     );
     store
-        .put_caps(acct_later(), &preset.expected_caps, Utc::now())
+        .put_caps(acct_later(), &preset.expected_caps, jiff::Timestamp::now())
         .unwrap();
     settle_quiet(&mut dom).await;
     let added = dom.in_scope(ScopeId::APP, || fetching(&dom).link(acct_later()));
@@ -423,7 +426,7 @@ fn arriving() -> Passer {
             thread: ThreadId::generate(),
             account: account.clone(),
             key: MessageKey::Rfc("new@example.test".to_owned()),
-            date: started + chrono::TimeDelta::minutes(1),
+            date: started + jiff::SignedDuration::from_mins(1),
             from: Address {
                 name: Some("Bea".to_owned()),
                 email: "bea@example.test".to_owned(),
@@ -451,7 +454,7 @@ fn arriving() -> Passer {
                     id: ChangeId::generate(),
                     changes: vec![Change::MessageUpsert(Box::new(message))],
                 },
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
             )
             .map_err(|e| e.to_string())?;
         Ok(vec![PassEnd::Finished(AccountReport {

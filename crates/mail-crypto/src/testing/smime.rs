@@ -6,9 +6,9 @@
 //! build their fixtures the same way.
 
 use crate::smime::{Cert, Identity, PrivateKey};
-use chrono::{DateTime, TimeZone, Utc};
 use der::asn1::{Ia5String, OctetString, SetOfVec};
 use der::{Any, Decode, Encode};
+use jiff::Timestamp;
 use rand::SeedableRng;
 use rand::rngs::StdRng;
 use spki::SubjectPublicKeyInfoOwned;
@@ -27,23 +27,27 @@ pub const EMAIL_PROTECTION: const_oid::ObjectIdentifier =
 pub const SERVER_AUTH: const_oid::ObjectIdentifier =
     const_oid::ObjectIdentifier::new_unwrap("1.3.6.1.5.5.7.3.1");
 
-pub fn at(y: i32, m: u32, d: u32) -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(y, m, d, 12, 0, 0).unwrap()
+pub fn at(y: i16, m: i8, d: i8) -> Timestamp {
+    jiff::civil::date(y, m, d)
+        .at(12, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp()
 }
 
 /// The instant tests read and send mail at.
-pub fn now() -> DateTime<Utc> {
+pub fn now() -> Timestamp {
     at(2026, 9, 24)
 }
 
-fn time(when: DateTime<Utc>) -> Time {
+fn time(when: Timestamp) -> Time {
     Time::UtcTime(
-        der::asn1::UtcTime::from_unix_duration(Duration::from_secs(when.timestamp() as u64))
+        der::asn1::UtcTime::from_unix_duration(Duration::from_secs(when.as_second() as u64))
             .unwrap(),
     )
 }
 
-fn validity(from: DateTime<Utc>, to: DateTime<Utc>) -> Validity {
+fn validity(from: Timestamp, to: Timestamp) -> Validity {
     Validity {
         not_before: time(from),
         not_after: time(to),
@@ -152,7 +156,7 @@ pub struct Person<'a> {
     pub name: &'a str,
     /// The addresses in its subject alternative name.
     pub emails: &'a [&'a str],
-    pub valid: (DateTime<Utc>, DateTime<Utc>),
+    pub valid: (Timestamp, Timestamp),
     /// Its extended key usage; `None` for none stated.
     pub purposes: Option<Vec<const_oid::ObjectIdentifier>>,
     pub serial: u32,

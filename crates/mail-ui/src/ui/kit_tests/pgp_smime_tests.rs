@@ -7,7 +7,6 @@
 
 use std::sync::Arc;
 
-use chrono::{DateTime, Utc};
 use mail_client::testing::MapSigningStore;
 use mail_client::testing::SqliteStore;
 use mail_crypto::smime::{Cert, Identity, Sealing};
@@ -43,7 +42,7 @@ pub(super) fn with_identity(store: &SqliteStore, secrets: &MapSigningStore) -> S
         secrets,
         &identity_file(),
         &given,
-        Utc::now(),
+        jiff::Timestamp::now(),
     )
     .unwrap()
     .remove(0)
@@ -57,7 +56,7 @@ pub(super) fn trust_root(store: &SqliteStore, secrets: &MapSigningStore) {
         secrets,
         pki().root.cert.pem().as_bytes(),
         &|| None,
-        Utc::now(),
+        jiff::Timestamp::now(),
     )
     .unwrap();
     mail_client::testing::core::smime::certs::trust(
@@ -90,7 +89,7 @@ fn sealed(raw: &str, mode: Mode, signer: &Identity, to: &[Cert]) -> Vec<u8> {
             mode,
             signer: Some(signer),
             recipients: to,
-            now: Utc::now(),
+            now: jiff::Timestamp::now(),
             boundary_prefix: "mailo",
         },
         &mut rng(9),
@@ -98,7 +97,7 @@ fn sealed(raw: &str, mode: Mode, signer: &Identity, to: &[Cert]) -> Vec<u8> {
     .unwrap()
 }
 
-fn at(y: i32, m: u32, d: u32) -> DateTime<Utc> {
+fn at(y: i16, m: i8, d: i8) -> jiff::Timestamp {
     crate::ui::fixtures::smime_support::at(y, m, d)
 }
 

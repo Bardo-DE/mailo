@@ -14,7 +14,7 @@ use crate::error::CoreError;
 use crate::message::{Protection, Scheme};
 use crate::pgp::{Ask, OpenPgp};
 use crate::smime::Smime;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::*;
 use mail_mime::Parsed;
 use mail_secrets::SigningStore;
@@ -45,14 +45,14 @@ pub trait Seal {
     fn own(
         store: &SqliteStore,
         address: &str,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Option<Self::Own>, Self::Error>;
 
     /// What to encrypt to for `address` at `now`, when there is something.
     fn recipient(
         store: &SqliteStore,
         address: &str,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Option<Self::Cert>, Self::Error>;
 
     /// The secret that signs for `own`, unlocked: `ask` is asked for the passphrase of one that
@@ -72,7 +72,7 @@ pub trait Seal {
         signer: Option<&Self::Signer>,
         to: Vec<(String, Self::Cert)>,
         own: &Self::Own,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Vec<u8>, Self::Error>;
 
     /// `message` opened: its signature checked and its encryption decrypted. `None` when it
@@ -82,7 +82,7 @@ pub trait Seal {
         secrets: &dyn SigningStore,
         message: &Message,
         ask: Ask<'_>,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Option<Self::Protected>, Self::Error>;
 
     /// What was found, in the form the reader keeps it.
@@ -128,7 +128,7 @@ pub trait Seal {
         store: &SqliteStore,
         draft: &Draft,
         identity: &Identity,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Option<Ready<Self>>, Self::Error>
     where
         Self: Sized,
@@ -172,7 +172,7 @@ pub trait Seal {
         store: &SqliteStore,
         draft: &Draft,
         identity: &Identity,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), Self::Error>
     where
         Self: Sized,
@@ -189,7 +189,7 @@ pub trait Seal {
         ask: Ask<'_>,
         draft: &Draft,
         identity: &Identity,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Keyed<Self>, Self::Error>
     where
         Self: Sized,
@@ -246,7 +246,7 @@ impl<S: Seal> Keyed<S> {
     ///
     /// Everything it needs was found by [`Seal::keyed`]; the only thing drawn here is the
     /// randomness sealing needs.
-    pub fn seal(self, frozen: Vec<u8>, now: DateTime<Utc>) -> Result<Vec<u8>, S::Error> {
+    pub fn seal(self, frozen: Vec<u8>, now: Timestamp) -> Result<Vec<u8>, S::Error> {
         let bytes = match &self.header {
             Some(field) => mail_crypto::openpgp::with_field(&frozen, field),
             None => frozen,
@@ -289,7 +289,7 @@ pub fn check_both(
     store: &SqliteStore,
     draft: &Draft,
     identity: &Identity,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<(), CoreError> {
     Smime::check(store, draft, identity, now)?;
     OpenPgp::check(store, draft, identity, now)?;

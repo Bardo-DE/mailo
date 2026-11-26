@@ -24,7 +24,7 @@
 //! ```
 
 use crate::support::account;
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use mail_core::search::StoreSource;
 use mail_domain::*;
 use mail_logic::search::{Affinity, Source, first, search_list};
@@ -111,9 +111,9 @@ const PLACED: &[(&str, usize)] = &[
     ("uint", 6_000),
 ];
 
-fn at(n: u64) -> DateTime<Utc> {
+fn at(n: u64) -> Timestamp {
     let offset = i64::try_from(n).unwrap_or(i64::MAX) * 60;
-    Utc.timestamp_opt(1_700_000_000 + offset, 0).unwrap()
+    Timestamp::from_second(1_700_000_000 + offset).unwrap()
 }
 
 /// The vocabulary in rank order: the common words, the placed ones at their ranks, and
@@ -268,7 +268,7 @@ fn fill(store: &SqliteStore) {
                     provider_threads: Vec::new(),
                     gone: vec![],
                 },
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
             )
             .unwrap();
     }
@@ -299,7 +299,7 @@ impl Source for Timed<'_> {
         terms
     }
 
-    fn listed(&self, filter: &Filter, page: PageReq, now: DateTime<Utc>) -> Vec<ThreadSummary> {
+    fn listed(&self, filter: &Filter, page: PageReq, now: Timestamp) -> Vec<ThreadSummary> {
         let start = Instant::now();
         let rows = Source::listed(&StoreSource(self.store), filter, page, now);
         self.listed.set(self.listed.get() + start.elapsed());
@@ -311,7 +311,7 @@ impl Source for Timed<'_> {
         filter: &Filter,
         k: usize,
         window: &[ThreadId],
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Vec<(ThreadSummary, f64)> {
         let start = Instant::now();
         let rows = Source::top(&StoreSource(self.store), filter, k, window, now);
@@ -327,11 +327,11 @@ struct Cost {
     listed: Duration,
     top: Duration,
     best: Option<String>,
-    newest: Option<DateTime<Utc>>,
+    newest: Option<Timestamp>,
 }
 
 /// One keystroke: the typed text through the list box's whole pipeline, one page and the strip.
-fn keystroke(store: &SqliteStore, typed: &str, now: DateTime<Utc>) -> Cost {
+fn keystroke(store: &SqliteStore, typed: &str, now: Timestamp) -> Cost {
     let timed = Timed {
         store,
         vocabulary: Cell::new(Duration::ZERO),
@@ -343,7 +343,7 @@ fn keystroke(store: &SqliteStore, typed: &str, now: DateTime<Utc>) -> Cost {
         typed,
         &timed,
         &Affinity::default(),
-        &Utc,
+        &jiff::tz::TimeZone::UTC,
         &mail_logic::query::unnamed,
         first(PAGE),
         now,

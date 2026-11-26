@@ -7,7 +7,7 @@ use super::read::qualified_summary_columns;
 use super::row::from_time;
 use crate::StoreError;
 use crate::changes::Topics;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{ThreadId, ThreadSummary};
 use rusqlite::params;
 
@@ -15,11 +15,7 @@ impl SqliteStore {
     /// Note that `thread` was opened at `at`: its row moves to the newest if it has one and is
     /// made if not, and every row older than the retention goes. A conversation the store does
     /// not hold is not recorded, since there would be nothing to list.
-    pub(super) fn write_opened(
-        &self,
-        thread: ThreadId,
-        at: DateTime<Utc>,
-    ) -> Result<(), StoreError> {
+    pub(super) fn write_opened(&self, thread: ThreadId, at: Timestamp) -> Result<(), StoreError> {
         let db = self.touch(Topics::SUMMARIES);
         db.execute(
             "INSERT INTO opened (thread, opened_at)

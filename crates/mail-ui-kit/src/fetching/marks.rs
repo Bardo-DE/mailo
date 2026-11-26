@@ -16,13 +16,16 @@ pub fn sync_availability(links: &[&Link]) -> Availability {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{TimeZone, Utc};
     use mail_client::fetch::{First, Live, Step};
 
     #[test]
     fn the_sync_button_is_busy_while_any_link_runs() {
         let idle = Link::Current {
-            at: Utc.with_ymd_and_hms(2026, 10, 1, 12, 30, 0).unwrap(),
+            at: jiff::civil::date(2026, 10, 1)
+                .at(12, 30, 0, 0)
+                .to_zoned(jiff::tz::TimeZone::UTC)
+                .unwrap()
+                .timestamp(),
             live: Live::Polling,
             trouble: vec![],
         };

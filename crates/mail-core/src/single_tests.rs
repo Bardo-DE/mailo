@@ -1,14 +1,19 @@
 use super::*;
 use crate::support_tests::account;
-use chrono::{TimeDelta, TimeZone};
+use jiff::Timestamp;
 use mail_domain::{
     Address, Body, Change, ChangeId, MailboxRole, MessageKey, Mute, Patch, Pin, ReadState, Sort,
     SortDir, Star, ThreadId,
 };
 
 /// Noon on 2026-09-28, and whole days from it.
-fn day(n: i64) -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 9, 28, 12, 0, 0).unwrap() + TimeDelta::days(n)
+fn day(n: i64) -> Timestamp {
+    jiff::civil::date(2026, 9, 28)
+        .at(12, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp()
+        + jiff::SignedDuration::from_hours(24 * n)
 }
 
 fn thread(n: u128) -> ThreadId {
@@ -24,7 +29,7 @@ fn message(
     n: u128,
     t: ThreadId,
     from: &str,
-    at: DateTime<Utc>,
+    at: Timestamp,
     role: MailboxRole,
     read: ReadState,
 ) -> Message {
@@ -105,7 +110,7 @@ fn store(dir: &std::path::Path) -> SqliteStore {
                 id: ChangeId::generate(),
                 changes,
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     store

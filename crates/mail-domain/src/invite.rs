@@ -6,7 +6,7 @@
 //! the user changes their mind.
 
 use crate::MessageId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// The three answers a person gives an invitation. `PARTSTAT` has more values, but the others
@@ -38,5 +38,5 @@ pub struct InviteAnswer {
     pub sequence: u32,
     /// The note sent with the answer, if any.
     pub comment: Option<String>,
-    pub answered_at: DateTime<Utc>,
+    pub answered_at: Timestamp,
 }

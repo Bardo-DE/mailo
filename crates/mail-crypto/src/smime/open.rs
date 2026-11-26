@@ -19,10 +19,10 @@ use super::verify::signed_data;
 use crate::openpgp::entity::{
     ContentType, Entity, MAX_DEPTH, crlf, field_name, fields, is_content_field,
 };
-use chrono::{DateTime, TimeZone, Utc};
 use cms::content_info::ContentInfo;
 use cms::enveloped_data::{EnvelopedData, RecipientIdentifier, RecipientInfo, RecipientInfos};
 use der::{Decode, Encode};
+use jiff::Timestamp;
 use mail_domain::{BadSignature, Coverage, SmimeEncryption, SmimeVerification};
 
 /// What [`open`] may use.
@@ -35,7 +35,7 @@ pub struct Keys<'a> {
     /// Trust anchors: the operating system's, and certificates the user trusts.
     pub anchors: &'a [Cert],
     /// Now: when a signature states no signing time, its certificate is checked for now.
-    pub now: DateTime<Utc>,
+    pub now: Timestamp,
 }
 
 /// The certificate a signature was made with, and the issuers the message carried beside it:
@@ -193,7 +193,7 @@ pub fn open(raw: &[u8], keys: &Keys<'_>) -> Option<Opened> {
 }
 
 /// The sender's address and the message's date, from its header.
-fn sender(head: &[u8]) -> (Option<String>, Option<DateTime<Utc>>) {
+fn sender(head: &[u8]) -> (Option<String>, Option<Timestamp>) {
     let mut block = head.to_vec();
     block.extend_from_slice(b"\r\n");
     let Some(parsed) = mail_parser::MessageParser::default().parse_headers(&block) else {
@@ -206,7 +206,7 @@ fn sender(head: &[u8]) -> (Option<String>, Option<DateTime<Utc>>) {
         .map(|a| a.trim().to_ascii_lowercase());
     let date = parsed
         .date()
-        .and_then(|d| Utc.timestamp_opt(d.to_timestamp(), 0).single());
+        .and_then(|d| Timestamp::from_second(d.to_timestamp()).ok());
     (from, date)
 }
 
@@ -237,12 +237,7 @@ pub(super) fn auth_enveloped(info: &ContentInfo) -> Option<asn1::AuthEnvelopedDa
 
 /// An `application/pkcs7-mime` part: signed-data opened and checked, or enveloped data
 /// decrypted and whatever is inside it read in turn.
-fn opaque(
-    top: Entity<'_>,
-    keys: &Keys<'_>,
-    from: Option<&str>,
-    date: Option<DateTime<Utc>>,
-) -> Opened {
+fn opaque(top: Entity<'_>, keys: &Keys<'_>, from: Option<&str>, date: Option<Timestamp>) -> Opened {
     let unreadable = |why: &str| Opened {
         message: top.raw.to_vec(),
         encryption: SmimeEncryption::Unreadable {
@@ -300,7 +295,7 @@ fn within(
     plain: &[u8],
     keys: &Keys<'_>,
     from: Option<&str>,
-    date: Option<DateTime<Utc>>,
+    date: Option<Timestamp>,
     depth: usize,
 ) -> Checked {
     let entity = Entity::of(plain);

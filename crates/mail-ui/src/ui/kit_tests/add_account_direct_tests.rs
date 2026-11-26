@@ -60,7 +60,7 @@ fn each_offered_provider_goes_where_its_sign_in_does() {
 /// Signing an account in again follows the same rule, through the plan it was added with.
 #[test]
 fn an_account_signs_in_again_where_its_plan_says() {
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let gmail = mail_domain::presets::preset_for_issuer(Issuer::Google, "you@gmail.com", now)
         .unwrap()
         .plan
@@ -219,7 +219,7 @@ impl SignInDirectly for Fake {
 
 /// Keep `address` as a Google account, as the sign-in's add does (here with no sign-in to keep).
 async fn keep_account(store: &mail_client::testing::SqliteStore, address: &str) {
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let preset = mail_domain::presets::preset_for_issuer(Issuer::Google, address, now).unwrap();
     mail_client::testing::core::account::add_with_password(
         store,

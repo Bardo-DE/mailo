@@ -3,7 +3,6 @@
 //!
 //! The deciding is [`mail_logic::follow_up`]'s; this is when it runs and how it is shown.
 
-use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
 use std::time::Duration;
 
@@ -19,8 +18,8 @@ const LONGEST: Duration = Duration::from_secs(300);
 ///
 /// A `next` already gone means the sweep just before this failed (a successful one brings every
 /// due reminder back), so it is tried again after the longest wait rather than in a tight loop.
-pub(in crate::ui) fn wait(next: Option<DateTime<Utc>>, now: DateTime<Utc>) -> Duration {
-    match next.map(|next| (next - now).to_std()) {
+pub(in crate::ui) fn wait(next: Option<jiff::Timestamp>, now: jiff::Timestamp) -> Duration {
+    match next.map(|next| Duration::try_from(next.duration_since(now))) {
         Some(Ok(until)) => until.clamp(Duration::from_secs(1), LONGEST),
         Some(Err(_)) | None => LONGEST,
     }
@@ -48,7 +47,7 @@ const SWEEP_EVERY: Duration = Duration::from_secs(5);
 pub(in crate::ui) fn use_reminders() {
     // When the last sweep began, kept across the runs a commit starts, so a run that is started
     // again before its turn waits only for what is left of the time, not for all of it.
-    let mut began = use_hook(|| CopyValue::new(None::<DateTime<Utc>>));
+    let mut began = use_hook(|| CopyValue::new(None::<jiff::Timestamp>));
     let _sweeping = use_resource(move || {
         let _ = mail_ui_kit::live::moved_for(
             mail_client::Topics::SUMMARIES
@@ -59,7 +58,8 @@ pub(in crate::ui) fn use_reminders() {
             loop {
                 let last = *began.peek();
                 if let Some(turn) = last.map(|last| last + SWEEP_EVERY)
-                    && let Ok(left) = (turn - mail_ui_kit::clock::now()).to_std()
+                    && let Ok(left) =
+                        Duration::try_from(turn.duration_since(mail_ui_kit::clock::now()))
                 {
                     ui_components::base::time::clock::sleep(left).await;
                 }
@@ -135,10 +135,13 @@ pub(in crate::ui) fn use_snooze_wake() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
 
-    fn at(hour: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 9, 28, hour, 0, 0).unwrap()
+    fn at(hour: i8) -> jiff::Timestamp {
+        jiff::civil::date(2026, 9, 28)
+            .at(hour, 0, 0, 0)
+            .to_zoned(jiff::tz::TimeZone::UTC)
+            .unwrap()
+            .timestamp()
     }
 
     #[test]
@@ -149,12 +152,12 @@ mod tests {
             ("an hour away", Some(at(13)), LONGEST),
             (
                 "a minute away",
-                Some(now + chrono::TimeDelta::minutes(1)),
+                Some(now + jiff::SignedDuration::from_mins(1)),
                 Duration::from_secs(60),
             ),
             (
                 "half a second away",
-                Some(now + chrono::TimeDelta::milliseconds(500)),
+                Some(now + jiff::SignedDuration::from_millis(500)),
                 Duration::from_secs(1),
             ),
             (

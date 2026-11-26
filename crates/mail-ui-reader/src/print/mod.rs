@@ -20,8 +20,8 @@ pub mod paper;
 
 pub use tool::PrintMenu;
 
-use chrono::{DateTime, TimeZone, Utc};
 use dioxus::prelude::*;
+use jiff::{Timestamp, tz::TimeZone};
 use mail_client::Client;
 #[cfg(any(test, feature = "testing"))]
 use mail_client::html_document::Printed;
@@ -55,17 +55,13 @@ pub fn job_for(open: Option<ThreadId>) -> Option<Job> {
 /// The document `mailo print` writes. The window's printout is
 /// [`paper::printed`], the same document with its faces named for paper.
 #[cfg(any(test, feature = "testing"))]
-pub fn build<Tz>(
+pub fn build(
     client: &Client,
     job: Job,
-    zone: &Tz,
-    now: DateTime<Utc>,
+    zone: &TimeZone,
+    now: Timestamp,
     clock: mail_logic::when::Clock,
-) -> Result<Printed, String>
-where
-    Tz: TimeZone,
-    Tz::Offset: std::fmt::Display,
-{
+) -> Result<Printed, String> {
     client
         .print()
         .document(*job.thread.as_uuid(), zone, now, job.pages, clock)
@@ -78,19 +74,15 @@ pub const SAVED_AS: &str = "pdf";
 /// Build `job` and write it into `dir` beside anything already there, and answer where it went,
 /// or the sentence that says why it did not. Blocking. A PDF, with the remote images `sources`
 /// consents to.
-pub fn save_into<Tz>(
+pub fn save_into(
     client: &Client,
     job: Job,
     sources: &Sources,
     dir: &Path,
-    zone: &Tz,
-    now: DateTime<Utc>,
+    zone: &TimeZone,
+    now: Timestamp,
     clock: mail_logic::when::Clock,
-) -> Result<std::path::PathBuf, String>
-where
-    Tz: TimeZone,
-    Tz::Offset: std::fmt::Display,
-{
+) -> Result<std::path::PathBuf, String> {
     saved_bytes(client, job, sources, zone, now, clock)
         .and_then(|(subject, bytes)| {
             mail_client::html_document::write_file_into(dir, &subject, SAVED_AS, &bytes)
@@ -140,8 +132,8 @@ pub fn save(job: Job) {
                 job,
                 &sources,
                 &dir,
-                &chrono::Local,
-                Utc::now(),
+                &jiff::tz::TimeZone::system(),
+                Timestamp::now(),
                 hours,
             )
         })
@@ -171,8 +163,8 @@ pub fn save(job: Job) {
 pub mod native_print {
     use super::Job;
     use super::paper::{self, Paper};
-    use chrono::{DateTime, TimeZone, Utc};
     use dioxus::prelude::*;
+    use jiff::{Timestamp, tz::TimeZone};
     use mail_client::html_document::{Pictures, Printed};
     use mail_domain::MessageId;
     use mail_ui_kit::motion::{motion, tell_through};
@@ -240,19 +232,15 @@ pub mod native_print {
     /// printed is what stands when the print is made. Only the messages the grant covers are
     /// fetched for, only the images their printout draws (`mail_reader::remote_images`), and if
     /// the grant is taken back while they come, none of them is drawn.
-    pub fn made<Tz>(
+    pub fn made(
         client: &mail_client::Client,
         job: Job,
         paper: &Paper,
         sources: &Sources,
-        zone: &Tz,
-        now: DateTime<Utc>,
+        zone: &TimeZone,
+        now: Timestamp,
         clock: mail_logic::when::Clock,
-    ) -> Result<Printed, String>
-    where
-        Tz: TimeZone,
-        Tz::Offset: std::fmt::Display,
-    {
+    ) -> Result<Printed, String> {
         let (Some(consent), Some(net)) = (&sources.consent, &sources.net) else {
             return paper::printed(client, job, paper, None, zone, now, clock);
         };
@@ -412,8 +400,8 @@ pub mod native_print {
                     &printer,
                     &sources,
                     Dated {
-                        zone: &chrono::Local,
-                        now: Utc::now(),
+                        zone: &jiff::tz::TimeZone::system(),
+                        now: Timestamp::now(),
                         clock: hours,
                     },
                 )
@@ -429,13 +417,13 @@ pub mod native_print {
 
     /// When and where a printout is dated: the zone its times are shown in, the moment it is made,
     /// and the clock they are read on.
-    pub struct Dated<'a, Tz> {
-        pub zone: &'a Tz,
-        pub now: DateTime<Utc>,
+    pub struct Dated<'a> {
+        pub zone: &'a TimeZone,
+        pub now: Timestamp,
         pub clock: mail_logic::when::Clock,
     }
 
-    impl<Tz> std::fmt::Debug for Dated<'_, Tz> {
+    impl std::fmt::Debug for Dated<'_> {
         fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
             f.debug_struct("Dated").finish_non_exhaustive()
         }
@@ -444,18 +432,14 @@ pub mod native_print {
     /// Build `job` with the remote images `sources` consents to, make it a PDF on `paper`, hand
     /// it to `printer`'s dialog, and say what became of it. Blocking, for as long as the fetches
     /// and the dialog take.
-    pub fn print_through<Tz>(
+    pub fn print_through(
         client: &mail_client::Client,
         job: Job,
         paper: &Paper,
         printer: &Printer,
         sources: &Sources,
-        dated: Dated<'_, Tz>,
-    ) -> String
-    where
-        Tz: TimeZone,
-        Tz::Offset: std::fmt::Display,
-    {
+        dated: Dated<'_>,
+    ) -> String {
         let Dated { zone, now, clock } = dated;
         let made = made(client, job, paper, sources, zone, now, clock).and_then(|printed| {
             let pdf = paper::pdf(&printed, paper)?;
@@ -489,18 +473,14 @@ pub mod native_print {
     }
 
     /// What Save for printing writes: the PDF Print would make, on the locale's paper.
-    pub fn saved_bytes<Tz>(
+    pub fn saved_bytes(
         client: &mail_client::Client,
         job: Job,
         sources: &Sources,
-        zone: &Tz,
-        now: DateTime<Utc>,
+        zone: &TimeZone,
+        now: Timestamp,
         clock: mail_logic::when::Clock,
-    ) -> Result<(String, Vec<u8>), String>
-    where
-        Tz: TimeZone,
-        Tz::Offset: std::fmt::Display,
-    {
+    ) -> Result<(String, Vec<u8>), String> {
         let paper = Paper::from_env();
         let printed = made(client, job, &paper, sources, zone, now, clock)?;
         let pdf = paper::pdf(&printed, &paper)?;

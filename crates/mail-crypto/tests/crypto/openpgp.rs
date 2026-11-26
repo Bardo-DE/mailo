@@ -5,7 +5,7 @@
 //! are the same on every run and nothing secret sits in the repository pretending to be test data.
 
 use crate::support::{self, addr, sender};
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use mail_crypto::CryptoError;
 use mail_crypto::openpgp::{
     self, Cert, Keys, KnownCert, Protection, ReadKey, Sealing, SecretCert, Unlocking, wkd,
@@ -17,8 +17,12 @@ use mail_mime::{Disclosure, build, parse, restamp};
 use rand::SeedableRng;
 use rand::rngs::StdRng;
 
-fn at() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 9, 24, 17, 0, 0).unwrap()
+fn at() -> Timestamp {
+    jiff::civil::date(2026, 9, 24)
+        .at(17, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp()
 }
 
 fn rng(seed: u64) -> StdRng {
@@ -224,7 +228,11 @@ fn restamping_the_date_after_signing_leaves_the_signature_good() {
         &mut rng(9),
     )
     .unwrap();
-    let leaving = Utc.with_ymd_and_hms(2026, 9, 25, 9, 0, 0).unwrap();
+    let leaving = jiff::civil::date(2026, 9, 25)
+        .at(9, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp();
     let stamped = restamp(&sealed, leaving);
     assert_ne!(stamped, sealed, "the restamp changed the bytes");
     assert_eq!(parse(&stamped).unwrap().date, Some(leaving));

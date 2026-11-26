@@ -19,7 +19,7 @@ name = "mail_crypto"
 [dependencies]
 mail-domain.workspace = true
 mail-mime.workspace = true
-chrono.workspace = true
+jiff.workspace = true
 thiserror.workspace = true
 base64 = { version = "0.22" }
 # The header block of a CMS signature's signed content is read with it (`smime/open.rs`).

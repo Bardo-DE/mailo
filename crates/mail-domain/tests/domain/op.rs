@@ -5,7 +5,7 @@
 //! below is a witness for one way those two differ; `inverse_restores_the_prior_state` is the
 //! general statement.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::testing::{account, now};
 use mail_domain::{
     AccountCaps, ArchiveMeans, Attachments, BlobId, Body, Change, Condstore, ConnectionBudget,
@@ -19,7 +19,7 @@ use std::time::Duration;
 use uuid::Uuid;
 
 // ---------------------------------------------------------------------------------------
-// Fixtures. Every instant is fixed: nothing below `mail-runtime` calls `Utc::now()`, tests
+// Fixtures. Every instant is fixed: nothing below `mail-runtime` calls `Timestamp::now()`, tests
 // included, so that a failure reproduces.
 // ---------------------------------------------------------------------------------------
 
@@ -40,8 +40,8 @@ const LABEL_B: LabelId = lid(0xb2);
 const LABEL_C: LabelId = lid(0xc3);
 
 /// A fixed instant, `secs` seconds after the epoch.
-fn at(secs: i64) -> DateTime<Utc> {
-    DateTime::from_timestamp(secs, 0).expect("a small positive timestamp is always in range")
+fn at(secs: i64) -> Timestamp {
+    Timestamp::from_second(secs).expect("a small positive timestamp is always in range")
 }
 
 fn addr(name: Option<&str>, email: &str) -> Address {

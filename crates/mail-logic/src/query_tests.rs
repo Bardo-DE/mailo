@@ -20,7 +20,7 @@ fn parse(input: &str) -> Filter {
         labels: &[],
         accounts: &accounts,
     };
-    parse_with(input, &Utc, &known)
+    parse_with(input, &jiff::tz::TimeZone::UTC, &known)
 }
 
 fn text(word: &str) -> Filter {
@@ -141,7 +141,11 @@ fn each_new_operator_builds_its_filter() {
 #[test]
 fn without_accounts_an_account_term_is_text() {
     for typed in ["account:work", "account:me@home.example"] {
-        assert_eq!(parse_with(typed, &Utc, &unnamed), text(typed), "{typed}");
+        assert_eq!(
+            parse_with(typed, &jiff::tz::TimeZone::UTC, &unnamed),
+            text(typed),
+            "{typed}"
+        );
     }
 }
 
@@ -244,7 +248,7 @@ fn a_filter_is_spelled_in_the_words_it_was_written_in() {
     let label_id = index[0].1;
     let filter = parse_with(
         "from:bank.example -is:read label:money \"due date\"",
-        &Utc,
+        &jiff::tz::TimeZone::UTC,
         &named(&index),
     );
     let name = |id: LabelId| {

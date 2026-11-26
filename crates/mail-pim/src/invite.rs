@@ -8,7 +8,8 @@ use crate::ical::{
     Attendee, Calendar, End, EventStatus, EventZone, Method, Moment, PartStat, Party, Placed,
     Repeats, place,
 };
-use chrono::{DateTime, NaiveDate, NaiveDateTime, TimeDelta, Utc};
+use jiff::civil::{Date, DateTime};
+use jiff::{SignedDuration, Timestamp};
 
 /// What an invitation says, for the reader.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -81,17 +82,17 @@ pub enum When {
     /// No `DTSTART`.
     Unstated,
     /// Whole days, `last` included.
-    AllDay { first: NaiveDate, last: NaiveDate },
+    AllDay { first: Date, last: Date },
     Timed {
-        start: DateTime<Utc>,
-        end: Option<DateTime<Utc>>,
+        start: Timestamp,
+        end: Option<Timestamp>,
         /// The zone the organiser wrote the time in.
         zone: EventZone,
     },
     /// A clock reading that could not be placed on the time line.
     Floating {
-        start: NaiveDateTime,
-        end: Option<NaiveDateTime>,
+        start: DateTime,
+        end: Option<DateTime>,
         why: Unplaced,
     },
 }
@@ -166,9 +167,9 @@ fn when(start: Option<&Moment>, end: Option<&End>, calendar: &Calendar) -> When 
     match place(start, &calendar.zones) {
         Placed::Day(first) => {
             let last = match end {
-                Some(Ok(Placed::Day(end))) => end.pred_opt().unwrap_or(end),
+                Some(Ok(Placed::Day(end))) => end.yesterday().unwrap_or(end),
                 Some(Err(delta)) => first
-                    .checked_add_signed(TimeDelta::days(delta.num_days() - 1))
+                    .checked_add(SignedDuration::from_hours(24 * (delta.as_hours() / 24 - 1)))
                     .unwrap_or(first),
                 _ => first,
             };
@@ -180,7 +181,7 @@ fn when(start: Option<&Moment>, end: Option<&End>, calendar: &Calendar) -> When 
         Placed::At { utc, zone } => {
             let end = match end {
                 Some(Ok(Placed::At { utc: end, .. })) => Some(end),
-                Some(Err(delta)) => utc.checked_add_signed(delta),
+                Some(Err(delta)) => utc.checked_add(delta).ok(),
                 _ => None,
             };
             When::Timed {
@@ -194,10 +195,10 @@ fn when(start: Option<&Moment>, end: Option<&End>, calendar: &Calendar) -> When 
     }
 }
 
-fn floating(start: NaiveDateTime, end: Option<Result<Placed, TimeDelta>>, why: Unplaced) -> When {
+fn floating(start: DateTime, end: Option<Result<Placed, SignedDuration>>, why: Unplaced) -> When {
     let end = match end {
         Some(Ok(Placed::Floating(end) | Placed::UnknownZone { local: end, .. })) => Some(end),
-        Some(Err(delta)) => start.checked_add_signed(delta),
+        Some(Err(delta)) => start.checked_add(delta).ok(),
         _ => None,
     };
     When::Floating {

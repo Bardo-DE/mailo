@@ -3,11 +3,13 @@
 //! `mail-pim` reads a calendar object into values ([`When`], [`Repeats`]); the wording is a
 //! front-end's, so it lives here, above the parser, where a translation can replace it.
 
-use chrono::{NaiveDateTime, Offset, TimeZone, Weekday};
+use jiff::Timestamp;
+use jiff::civil::{DateTime, Weekday};
+use jiff::tz::TimeZone;
 use mail_pim::ical::{EventZone, RepeatEnd, RepeatUnit, Repeats};
 use mail_pim::{Unplaced, When};
 
-use crate::when::{Clock, time_of_day};
+use crate::when::{Clock, hour_text};
 
 /// A time said for the reader.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,7 +24,7 @@ const DAY: &str = "%a %-d %b %Y";
 
 /// `when` said in the reader's zone, and in the organiser's when that reads differently, the
 /// hours as the reader's `clock` writes them.
-pub fn say_when<Z: TimeZone>(when: &When, reader: &Z, clock: Clock) -> WhenSaid {
+pub fn say_when(when: &When, reader: &jiff::tz::TimeZone, clock: Clock) -> WhenSaid {
     match when {
         When::Unstated => WhenSaid {
             yours: "no time given".to_owned(),
@@ -30,37 +32,34 @@ pub fn say_when<Z: TimeZone>(when: &When, reader: &Z, clock: Clock) -> WhenSaid 
         },
         When::AllDay { first, last } => WhenSaid {
             yours: if first == last {
-                format!("{}, all day", first.format(DAY))
+                format!("{}, all day", first.strftime(DAY))
             } else {
-                format!("{} – {}, all day", first.format(DAY), last.format(DAY))
+                format!("{} – {}, all day", first.strftime(DAY), last.strftime(DAY))
             },
             theirs: None,
         },
         When::Timed { start, end, zone } => {
+            let local = |at: &Timestamp, zone: &TimeZone| at.to_zoned(zone.clone()).datetime();
             let yours = span(
                 clock,
-                start.with_timezone(reader).naive_local(),
-                end.map(|e| e.with_timezone(reader).naive_local()),
+                local(start, reader),
+                end.as_ref().map(|e| local(e, reader)),
             );
-            let reader_offset = start.with_timezone(reader).offset().fix();
+            let reader_offset = start.to_zoned(reader.clone()).offset();
             let theirs = match zone {
                 EventZone::Utc => None,
                 EventZone::Iana(tz) => {
-                    let at = start.with_timezone(tz);
-                    (at.offset().fix() != reader_offset).then(|| {
-                        let text = span(
-                            clock,
-                            at.naive_local(),
-                            end.map(|e| e.with_timezone(tz).naive_local()),
-                        );
-                        format!("{text} ({})", tz.name())
+                    let at = start.to_zoned(tz.clone());
+                    (at.offset() != reader_offset).then(|| {
+                        let text = span(clock, at.datetime(), end.as_ref().map(|e| local(e, tz)));
+                        format!("{text} ({})", tz.iana_name().unwrap_or_default())
                     })
                 }
                 EventZone::Rules { tzid, offset } => (*offset != reader_offset).then(|| {
                     let text = span(
                         clock,
-                        start.with_timezone(offset).naive_local(),
-                        end.map(|e| e.with_timezone(offset).naive_local()),
+                        offset.to_datetime(*start),
+                        end.map(|e| offset.to_datetime(e)),
                     );
                     format!("{text} ({tzid})")
                 }),
@@ -86,13 +85,13 @@ pub fn say_when<Z: TimeZone>(when: &When, reader: &Z, clock: Clock) -> WhenSaid 
 }
 
 /// "Thu 1 Oct 2026, 09:00–10:00", or with both days when it ends on another.
-fn span(clock: Clock, start: NaiveDateTime, end: Option<NaiveDateTime>) -> String {
-    let hour = |at: &NaiveDateTime| time_of_day(at, clock);
-    let first = format!("{}, {}", start.format(DAY), hour(&start));
+fn span(clock: Clock, start: DateTime, end: Option<DateTime>) -> String {
+    let hour = |at: &DateTime| hour_text(at.time(), clock);
+    let first = format!("{}, {}", start.strftime(DAY), hour(&start));
     match end {
         None => first,
         Some(end) if end.date() == start.date() => format!("{first}–{}", hour(&end)),
-        Some(end) => format!("{first} – {}, {}", end.format(DAY), hour(&end)),
+        Some(end) => format!("{first} – {}, {}", end.strftime(DAY), hour(&end)),
     }
 }
 
@@ -119,20 +118,20 @@ pub fn repeats_words(repeats: &Repeats) -> String {
         RepeatEnd::Never => {}
         RepeatEnd::Count(1) => out.push_str(", once"),
         RepeatEnd::Count(n) => out.push_str(&format!(", {n} times")),
-        RepeatEnd::Until(day) => out.push_str(&format!(", until {}", day.format(DAY))),
+        RepeatEnd::Until(day) => out.push_str(&format!(", until {}", day.strftime(DAY))),
     }
     out
 }
 
 fn day_name(day: Weekday) -> &'static str {
     match day {
-        Weekday::Mon => "Monday",
-        Weekday::Tue => "Tuesday",
-        Weekday::Wed => "Wednesday",
-        Weekday::Thu => "Thursday",
-        Weekday::Fri => "Friday",
-        Weekday::Sat => "Saturday",
-        Weekday::Sun => "Sunday",
+        Weekday::Monday => "Monday",
+        Weekday::Tuesday => "Tuesday",
+        Weekday::Wednesday => "Wednesday",
+        Weekday::Thursday => "Thursday",
+        Weekday::Friday => "Friday",
+        Weekday::Saturday => "Saturday",
+        Weekday::Sunday => "Sunday",
     }
 }
 
@@ -148,10 +147,9 @@ fn list(items: &[&str]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
     use mail_pim::ical::{Recurrence, resolve_iana};
 
-    fn at(text: &str) -> DateTime<Utc> {
+    fn at(text: &str) -> Timestamp {
         text.parse().unwrap()
     }
 
@@ -204,10 +202,10 @@ mod tests {
             end: Some(at("2026-07-10T17:30:00Z")),
             zone: EventZone::Rules {
                 tzid: "Customized Time Zone".to_owned(),
-                offset: FixedOffset::west_opt(7 * 3600).unwrap(),
+                offset: jiff::tz::Offset::from_seconds(-7 * 3600).unwrap(),
             },
         };
-        let shown = say_when(&when, &Utc, Clock::H24);
+        let shown = say_when(&when, &jiff::tz::TimeZone::UTC, Clock::H24);
         assert_eq!(shown.yours, "Fri 10 Jul 2026, 16:00–17:30");
         assert_eq!(
             shown.theirs.as_deref(),
@@ -217,13 +215,13 @@ mod tests {
 
     #[test]
     fn all_day_events_and_missing_times_are_said_plainly() {
-        let day = |d| NaiveDate::from_ymd_opt(2026, 10, d).unwrap();
+        let day = |d| jiff::civil::date(2026, 10, d);
         let two = When::AllDay {
             first: day(1),
             last: day(2),
         };
         assert_eq!(
-            say_when(&two, &Utc, Clock::H24).yours,
+            say_when(&two, &jiff::tz::TimeZone::UTC, Clock::H24).yours,
             "Thu 1 Oct 2026 – Fri 2 Oct 2026, all day"
         );
         let one = When::AllDay {
@@ -231,29 +229,26 @@ mod tests {
             last: day(1),
         };
         assert_eq!(
-            say_when(&one, &Utc, Clock::H24).yours,
+            say_when(&one, &jiff::tz::TimeZone::UTC, Clock::H24).yours,
             "Thu 1 Oct 2026, all day"
         );
         assert_eq!(
-            say_when(&When::Unstated, &Utc, Clock::H24).yours,
+            say_when(&When::Unstated, &jiff::tz::TimeZone::UTC, Clock::H24).yours,
             "no time given"
         );
     }
 
     #[test]
     fn a_clock_reading_says_why_it_could_not_be_placed() {
-        let start = NaiveDate::from_ymd_opt(2026, 10, 1)
-            .unwrap()
-            .and_hms_opt(9, 0, 0)
-            .unwrap();
-        let end = start + chrono::TimeDelta::hours(1);
+        let start = jiff::civil::date(2026, 10, 1).at(9, 0, 0, 0);
+        let end = start + jiff::SignedDuration::from_hours(1);
         let as_written = When::Floating {
             start,
             end: Some(end),
             why: Unplaced::AsWritten,
         };
         assert_eq!(
-            say_when(&as_written, &Utc, Clock::H24).yours,
+            say_when(&as_written, &jiff::tz::TimeZone::UTC, Clock::H24).yours,
             "Thu 1 Oct 2026, 09:00–10:00 (local time, wherever you are)"
         );
         let unknown = When::Floating {
@@ -262,7 +257,7 @@ mod tests {
             why: Unplaced::UnknownZone("Nowhere/Bogus".to_owned()),
         };
         assert!(
-            say_when(&unknown, &Utc, Clock::H24)
+            say_when(&unknown, &jiff::tz::TimeZone::UTC, Clock::H24)
                 .yours
                 .contains("which could not be identified")
         );
@@ -270,7 +265,7 @@ mod tests {
 
     #[test]
     fn repetitions_are_said_in_words_and_others_are_not_guessed() {
-        let day = NaiveDate::from_ymd_opt(2026, 11, 30).unwrap();
+        let day = jiff::civil::date(2026, 11, 30);
         let rule = |unit, interval, days: &[Weekday], end| {
             Repeats::Every(Recurrence {
                 unit,
@@ -294,14 +289,14 @@ mod tests {
                 "every day, 5 times",
             ),
             (
-                rule(RepeatUnit::Week, 1, &[Weekday::Mon], RepeatEnd::Never),
+                rule(RepeatUnit::Week, 1, &[Weekday::Monday], RepeatEnd::Never),
                 "every week on Monday",
             ),
             (
                 rule(
                     RepeatUnit::Week,
                     2,
-                    &[Weekday::Mon, Weekday::Thu],
+                    &[Weekday::Monday, Weekday::Thursday],
                     RepeatEnd::Never,
                 ),
                 "every 2 weeks on Monday and Thursday",
@@ -310,7 +305,7 @@ mod tests {
                 rule(
                     RepeatUnit::Week,
                     1,
-                    &[Weekday::Mon, Weekday::Wed, Weekday::Fri],
+                    &[Weekday::Monday, Weekday::Wednesday, Weekday::Friday],
                     RepeatEnd::Until(day),
                 ),
                 "every week on Monday, Wednesday and Friday, until Mon 30 Nov 2026",

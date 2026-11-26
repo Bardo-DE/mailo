@@ -5,7 +5,7 @@
 //! paginated like a place, and ranks only a small strip of top results chosen from a capped
 //! window of the newest matches. The window bounds the scoring cost whatever the word.
 
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use mail_domain::{Filter, PageReq, ThreadId, ThreadSummary};
 
 use super::RankedMail;
@@ -37,10 +37,10 @@ pub struct Prepared {
 }
 
 /// Parse and expand `input`. An invalid `re:/pattern/` is `Err` of the `regex` crate's message.
-pub fn prepare<Tz: TimeZone>(
+pub fn prepare(
     input: &str,
     source: &dyn Source,
-    zone: &Tz,
+    zone: &jiff::tz::TimeZone,
     label: &dyn crate::query::Names,
 ) -> Result<Prepared, regex::Error> {
     let extracted = extract(input)?;
@@ -88,7 +88,7 @@ impl Prepared {
         affinity: &Affinity,
         k: usize,
         window: &[ThreadId],
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Vec<(ThreadSummary, f64)> {
         if !self.has_text() {
             return Vec::new();
@@ -109,12 +109,7 @@ impl Prepared {
     ///
     /// A pattern is applied to the page the store returned, so a page under `re:/…/` can hold
     /// fewer rows than it asked for.
-    pub fn listed(
-        &self,
-        source: &dyn Source,
-        page: PageReq,
-        now: DateTime<Utc>,
-    ) -> Vec<ThreadSummary> {
+    pub fn listed(&self, source: &dyn Source, page: PageReq, now: Timestamp) -> Vec<ThreadSummary> {
         if self.is_blank() {
             return Vec::new();
         }
@@ -173,14 +168,14 @@ impl Searched {
 /// Parse and expand `input`, then ask for one `page` of its matches and its [`TOP_LIMIT`] top hits.
 ///
 /// An invalid `re:/pattern/` is `Err` of the `regex` crate's message.
-pub fn search_list<Tz: TimeZone>(
+pub fn search_list(
     input: &str,
     source: &dyn Source,
     affinity: &Affinity,
-    zone: &Tz,
+    zone: &jiff::tz::TimeZone,
     label: &dyn crate::query::Names,
     page: PageReq,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Searched, regex::Error> {
     let prepared = prepare(input, source, zone, label)?;
     let rows = prepared.listed(source, page, now);

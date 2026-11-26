@@ -29,7 +29,6 @@ use account_sheet::{
     SignInInput, manual_form, parse_manual,
 };
 use base_url::WebUrl;
-use chrono::{DateTime, Utc};
 use mail_client::Fault;
 use mail_client::account::{Outcome, Setup};
 use mail_client::discover::{Failed, Found, Looked as Resolved};
@@ -126,7 +125,7 @@ impl Seams {
         Seams {
             lookup: Arc::new({
                 let client = client.clone();
-                move |address| client.net().discover(address, Utc::now())
+                move |address| client.net().discover(address, jiff::Timestamp::now())
             }),
             jmap: Arc::new({
                 let client = client.clone();
@@ -149,7 +148,7 @@ impl Seams {
                         let on_url = |url: &str| urls(url);
                         let net = client.net();
                         tokio::select! {
-                            signed = net.authorize(issuer, &scopes, &on_url, Utc::now()) => signed,
+                            signed = net.authorize(issuer, &scopes, &on_url, jiff::Timestamp::now()) => signed,
                             _ = stopped => Err("cancelled".to_owned()),
                         }
                     })
@@ -171,7 +170,7 @@ impl Seams {
                         Some(&setup),
                         false,
                         false,
-                        Utc::now(),
+                        jiff::Timestamp::now(),
                         mail_client::Proof {
                             password: password.as_ref(),
                             // The sign-in has been made and its address shown already.
@@ -184,7 +183,9 @@ impl Seams {
                 // now, while the form is still up: a wrong user name or password is said here in
                 // the server's words, not found at the first sync as "sign in again".
                 if matches!(added.outcome, Outcome::PasswordStored { bearer: false, .. }) {
-                    let checked = client.net().check_sign_in(&added.address, Utc::now());
+                    let checked = client
+                        .net()
+                        .check_sign_in(&added.address, jiff::Timestamp::now());
                     if let Err(why) = checked {
                         // An account that is new and cannot sign in is not kept, so the person
                         // is not left with one that says "sign in again" and can only be
@@ -411,7 +412,7 @@ impl Proposal {
         address: &str,
         typed: Typed,
         password: Option<Password>,
-        now: DateTime<Utc>,
+        now: jiff::Timestamp,
     ) -> (Proposal, Option<Password>) {
         let (setup, password) = mail_client::discover::typed(address, typed, password, now);
         let proposal = Proposal {
@@ -438,7 +439,7 @@ enum Looked {
 /// which it reduces to the domain, and the JMAP search the domain's well-known URL. When both
 /// answer, what the autoconfig named is the offer, as it was the first of the two the old sheet
 /// showed.
-fn look(typed: &str, seams: &Seams, now: DateTime<Utc>) -> Looked {
+fn look(typed: &str, seams: &Seams, now: jiff::Timestamp) -> Looked {
     let address = typed.trim().to_lowercase();
     let (Some(_), Some(well_known)) = (
         mail_client::discover::typed_domain(&address),
@@ -654,7 +655,8 @@ impl MailSignIn {
             .or_else(|| secret_of(&answers, FieldKind::AppPassword));
         let seams = self.seams.clone();
         let typed = address.clone();
-        let looked = tokio::task::spawn_blocking(move || look(&typed, &seams, Utc::now())).await;
+        let looked =
+            tokio::task::spawn_blocking(move || look(&typed, &seams, jiff::Timestamp::now())).await;
         match looked {
             Ok(Looked::Found(offer)) => self.found(offer, password).await,
             Ok(Looked::Ask) => {
@@ -678,7 +680,7 @@ impl MailSignIn {
             return self.failed(SignInFault::Unreadable);
         };
         let Held { address, password } = held;
-        let (offer, password) = Proposal::typed(&address, typed, password, Utc::now());
+        let (offer, password) = Proposal::typed(&address, typed, password, jiff::Timestamp::now());
         self.found(offer, password).await
     }
 

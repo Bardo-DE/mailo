@@ -3,7 +3,7 @@
 use super::Mailboxes;
 use super::field::{date, malformed, opt_string, string, strings, true_ids, true_keys, unsigned};
 use crate::ProtoError;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{
     Address, JmapBlobId, JmapEmailId, JmapMailboxId, JmapThreadId, MailboxRole, ReadState, Star,
 };
@@ -57,7 +57,7 @@ pub struct EmailSummary {
     pub mailbox_ids: Vec<JmapMailboxId>,
     pub keywords: Vec<String>,
     pub size: u64,
-    pub received_at: Option<DateTime<Utc>>,
+    pub received_at: Option<Timestamp>,
     pub message_id: Vec<String>,
     pub in_reply_to: Vec<String>,
     pub references: Vec<String>,
@@ -67,7 +67,7 @@ pub struct EmailSummary {
     pub bcc: Vec<Address>,
     pub reply_to: Vec<Address>,
     pub subject: Option<String>,
-    pub sent_at: Option<DateTime<Utc>>,
+    pub sent_at: Option<Timestamp>,
     pub has_attachment: HasAttachment,
     pub preview: String,
     /// Every header field, name and raw value, in the order the message has them.

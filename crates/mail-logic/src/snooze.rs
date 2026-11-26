@@ -3,7 +3,9 @@
 //! Resolved in the reader's zone against a `now` the caller supplies, so a call never depends on
 //! when it runs. Putting a conversation off, and bringing it back, is `mail_core::snooze`.
 
-use chrono::{DateTime, Datelike, TimeDelta, TimeZone, Timelike, Utc, Weekday};
+use jiff::civil::{Date, DateTime, Time, Weekday};
+use jiff::tz::TimeZone;
+use jiff::{SignedDuration, Timestamp};
 
 /// When a conversation should come back.
 ///
@@ -26,88 +28,88 @@ use chrono::{DateTime, Datelike, TimeDelta, TimeZone, Timelike, Utc, Weekday};
 /// | `+90m`, `+2h`, `+3d` | that much from now |
 /// | `2026-09-25` | 09:00 that day |
 /// | `2026-09-25 14:30` | exactly that |
-pub fn snooze_until<Tz: TimeZone>(
-    phrase: &str,
-    now: DateTime<Utc>,
-    zone: &Tz,
-) -> Result<DateTime<Utc>, TimeError>
-where
-    Tz::Offset: std::fmt::Display,
-{
+pub fn snooze_until(phrase: &str, now: Timestamp, zone: &TimeZone) -> Result<Timestamp, TimeError> {
     /// The hour a morning starts, for every phrase that means "a day" rather than "a time".
-    const MORNING: u32 = 9;
+    const MORNING: i8 = 9;
     /// And an evening.
-    const EVENING: u32 = 19;
+    const EVENING: i8 = 19;
 
-    let here = now.with_timezone(zone);
+    let here = now.to_zoned(zone.clone());
     let phrase = phrase.trim().to_ascii_lowercase();
-    let at = |day: chrono::NaiveDate, hour: u32| -> Result<DateTime<Utc>, TimeError> {
-        let naive = day
-            .and_hms_opt(hour, 0, 0)
-            .ok_or(TimeError::NotAnHour { hour })?;
-        // `earliest`: a local time can be skipped by a daylight-saving jump, in which case the
-        // next valid instant is the honest answer rather than an error about clocks.
-        zone.from_local_datetime(&naive)
-            .earliest()
-            .map(|t| t.with_timezone(&Utc))
-            .ok_or(TimeError::NoLocalTime)
+    let at = |day: Date, hour: i8| -> Result<Timestamp, TimeError> {
+        let time = Time::new(hour, 0, 0, 0).map_err(|_| TimeError::NotAnHour {
+            hour: u32::from(hour.unsigned_abs()),
+        })?;
+        local_instant(zone, day.to_datetime(time))
     };
 
     if let Some(rest) = phrase.strip_prefix('+') {
         return relative(rest, now);
     }
-    let today = here.date_naive();
+    let today = here.date();
     match phrase.as_str() {
-        "later" => return Ok(now + TimeDelta::try_hours(3).unwrap_or_default()),
+        "later" => return Ok(now + SignedDuration::from_hours(3)),
         "tonight" | "evening" => {
             // If the evening has already gone, the next one is tomorrow's — not one in the past.
             return if here.hour() < EVENING {
                 at(today, EVENING)
             } else {
-                at(today.succ_opt().ok_or(TimeError::NoTomorrow)?, EVENING)
+                at(
+                    today.tomorrow().map_err(|_| TimeError::NoTomorrow)?,
+                    EVENING,
+                )
             };
         }
-        "tomorrow" => return at(today.succ_opt().ok_or(TimeError::NoTomorrow)?, MORNING),
-        "weekend" | "saturday" | "sat" => return at(next_weekday(today, Weekday::Sat), MORNING),
+        "tomorrow" => {
+            return at(
+                today.tomorrow().map_err(|_| TimeError::NoTomorrow)?,
+                MORNING,
+            );
+        }
+        "weekend" | "saturday" | "sat" => {
+            return at(next_weekday(today, Weekday::Saturday), MORNING);
+        }
         _ => {}
     }
     if let Some(day) = weekday_named(&phrase) {
         return at(next_weekday(today, day), MORNING);
     }
-    if let Ok(date) = chrono::NaiveDate::parse_from_str(&phrase, "%Y-%m-%d") {
+    if let Ok(date) = Date::strptime("%Y-%m-%d", &phrase) {
         return at(date, MORNING);
     }
-    if let Ok(naive) = chrono::NaiveDateTime::parse_from_str(&phrase, "%Y-%m-%d %H:%M") {
-        return zone
-            .from_local_datetime(&naive)
-            .earliest()
-            .map(|t| t.with_timezone(&Utc))
-            .ok_or(TimeError::NoLocalTime);
+    if let Ok(naive) = DateTime::strptime("%Y-%m-%d %H:%M", &phrase) {
+        return local_instant(zone, naive);
     }
     if let Some((day, clock)) = phrase.split_once(char::is_whitespace)
         && let Some((hour, minute)) = clock_of(clock.trim())
     {
         let date = match day {
             "today" => Some(today),
-            "tomorrow" => today.succ_opt(),
-            "weekend" | "saturday" | "sat" => Some(next_weekday(today, Weekday::Sat)),
+            "tomorrow" => today.tomorrow().ok(),
+            "weekend" | "saturday" | "sat" => Some(next_weekday(today, Weekday::Saturday)),
             _ => weekday_named(day)
                 .map(|named| next_weekday(today, named))
-                .or_else(|| chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").ok()),
+                .or_else(|| Date::strptime("%Y-%m-%d", day).ok()),
         };
-        if let Some(naive) = date.and_then(|date| date.and_hms_opt(hour, minute, 0)) {
-            return zone
-                .from_local_datetime(&naive)
-                .earliest()
-                .map(|t| t.with_timezone(&Utc))
-                .ok_or(TimeError::NoLocalTime);
+        if let Some(naive) = date.and_then(|date| {
+            Time::new(hour, minute, 0, 0)
+                .ok()
+                .map(|time| date.to_datetime(time))
+        }) {
+            return local_instant(zone, naive);
         }
     }
     Err(TimeError::Unknown { phrase })
 }
 
+/// The instant a local time names in `zone`. A time a daylight-saving jump skipped resolves to
+/// the next valid instant, the honest answer rather than an error about clocks.
+fn local_instant(zone: &TimeZone, local: DateTime) -> Result<Timestamp, TimeError> {
+    zone.to_timestamp(local).map_err(|_| TimeError::NoLocalTime)
+}
+
 /// `9`, `17`, `9:30`, `17:00`: an hour of the day, with its minutes when they are written.
-fn clock_of(text: &str) -> Option<(u32, u32)> {
+fn clock_of(text: &str) -> Option<(i8, i8)> {
     let (hour, minute) = match text.split_once(':') {
         Some((hour, minute)) if minute.len() == 2 => (hour, minute),
         Some(_) => return None,
@@ -117,12 +119,12 @@ fn clock_of(text: &str) -> Option<(u32, u32)> {
     if !all_digits(hour) || hour.len() > 2 || !all_digits(minute) {
         return None;
     }
-    let (hour, minute) = (hour.parse().ok()?, minute.parse().ok()?);
+    let (hour, minute) = (hour.parse::<i8>().ok()?, minute.parse::<i8>().ok()?);
     (hour < 24 && minute < 60).then_some((hour, minute))
 }
 
 /// `90m`, `2h`, `3d` — the part after a `+`.
-fn relative(rest: &str, now: DateTime<Utc>) -> Result<DateTime<Utc>, TimeError> {
+fn relative(rest: &str, now: Timestamp) -> Result<Timestamp, TimeError> {
     let rest = rest.trim();
     let (digits, unit) = rest.split_at(rest.len().saturating_sub(1));
     let count: i64 = digits.parse().map_err(|_| TimeError::NotACount {
@@ -131,40 +133,44 @@ fn relative(rest: &str, now: DateTime<Utc>) -> Result<DateTime<Utc>, TimeError> 
     if count <= 0 {
         return Err(TimeError::Backwards);
     }
-    let delta = match unit {
-        "m" => TimeDelta::try_minutes(count),
-        "h" => TimeDelta::try_hours(count),
-        "d" => TimeDelta::try_days(count),
+    let seconds_each: i64 = match unit {
+        "m" => 60,
+        "h" => 3600,
+        "d" => 86_400,
         _ => {
             return Err(TimeError::BadUnit {
                 unit: unit.to_owned(),
             });
         }
-    }
-    .ok_or_else(|| TimeError::TooLong {
+    };
+    let too_long = || TimeError::TooLong {
         rest: rest.to_owned(),
-    })?;
-    Ok(now + delta)
+    };
+    let delta = count
+        .checked_mul(seconds_each)
+        .map(SignedDuration::from_secs)
+        .ok_or_else(too_long)?;
+    now.checked_add(delta).map_err(|_| too_long())
 }
 
 fn weekday_named(name: &str) -> Option<Weekday> {
     Some(match name {
-        "monday" | "mon" => Weekday::Mon,
-        "tuesday" | "tue" => Weekday::Tue,
-        "wednesday" | "wed" => Weekday::Wed,
-        "thursday" | "thu" => Weekday::Thu,
-        "friday" | "fri" => Weekday::Fri,
-        "sunday" | "sun" => Weekday::Sun,
+        "monday" | "mon" => Weekday::Monday,
+        "tuesday" | "tue" => Weekday::Tuesday,
+        "wednesday" | "wed" => Weekday::Wednesday,
+        "thursday" | "thu" => Weekday::Thursday,
+        "friday" | "fri" => Weekday::Friday,
+        "sunday" | "sun" => Weekday::Sunday,
         _ => return None,
     })
 }
 
 /// The next `want` strictly after `from`. Never today: "monday" said on a Monday means the one
 /// coming, not the hour that has already passed.
-fn next_weekday(from: chrono::NaiveDate, want: Weekday) -> chrono::NaiveDate {
+fn next_weekday(from: Date, want: Weekday) -> Date {
     let mut day = from;
     for _ in 0..7 {
-        day = day.succ_opt().unwrap_or(day);
+        day = day.tomorrow().unwrap_or(day);
         if day.weekday() == want {
             return day;
         }
@@ -216,21 +222,25 @@ impl From<TimeError> for String {
 mod snoozing {
     use super::*;
 
-    fn taipei() -> chrono::FixedOffset {
-        chrono::FixedOffset::east_opt(8 * 3600).unwrap()
+    fn taipei() -> TimeZone {
+        TimeZone::fixed(jiff::tz::Offset::from_seconds(8 * 3600).unwrap())
     }
 
     /// Tuesday 2026-09-22, 14:00 in Taipei (06:00 UTC).
-    fn now() -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 9, 22, 6, 0, 0).unwrap()
+    fn now() -> Timestamp {
+        jiff::civil::date(2026, 9, 22)
+            .at(6, 0, 0, 0)
+            .to_zoned(TimeZone::UTC)
+            .unwrap()
+            .timestamp()
     }
 
     /// What a phrase resolves to, written in the reader's zone.
     fn until(phrase: &str) -> String {
         snooze_until(phrase, now(), &taipei())
             .map(|t| {
-                t.with_timezone(&taipei())
-                    .format("%a %Y-%m-%d %H:%M")
+                t.to_zoned(taipei())
+                    .strftime("%a %Y-%m-%d %H:%M")
                     .to_string()
             })
             .unwrap_or_else(|e| format!("error: {e}"))
@@ -257,11 +267,15 @@ mod snoozing {
     fn tonight_after_the_evening_is_tomorrow_evening() {
         // 22:00 in Taipei, which is 14:00 UTC. The alternative is a snooze into the past, which
         // `Filter::SnoozeDue` would make due immediately — a snooze that appears to do nothing.
-        let late = Utc.with_ymd_and_hms(2026, 9, 22, 14, 0, 0).unwrap();
+        let late = jiff::civil::date(2026, 9, 22)
+            .at(14, 0, 0, 0)
+            .to_zoned(TimeZone::UTC)
+            .unwrap()
+            .timestamp();
         let got = snooze_until("tonight", late, &taipei()).unwrap();
         assert_eq!(
-            got.with_timezone(&taipei())
-                .format("%a %Y-%m-%d %H:%M")
+            got.to_zoned(taipei())
+                .strftime("%a %Y-%m-%d %H:%M")
                 .to_string(),
             "Wed 2026-09-23 19:00"
         );
@@ -282,10 +296,13 @@ mod snoozing {
         // 09:00 on Christmas morning in Taipei is 01:00 UTC. Read as UTC it would land at
         // 17:00 local — the afternoon of a day the user said "morning" about.
         let at = snooze_until("2026-12-25", now(), &taipei()).unwrap();
-        assert_eq!(at.format("%Y-%m-%d %H:%M").to_string(), "2026-12-25 01:00");
-        let in_utc = snooze_until("2026-12-25", now(), &Utc).unwrap();
         assert_eq!(
-            in_utc.format("%Y-%m-%d %H:%M").to_string(),
+            at.strftime("%Y-%m-%d %H:%M").to_string(),
+            "2026-12-25 01:00"
+        );
+        let in_utc = snooze_until("2026-12-25", now(), &TimeZone::UTC).unwrap();
+        assert_eq!(
+            in_utc.strftime("%Y-%m-%d %H:%M").to_string(),
             "2026-12-25 09:00"
         );
     }

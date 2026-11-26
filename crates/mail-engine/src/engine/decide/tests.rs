@@ -1,9 +1,8 @@
 use super::*;
-use chrono::TimeZone;
 use mail_domain::SyncCursor;
 
-fn at(secs: i64) -> DateTime<Utc> {
-    Utc.timestamp_opt(1_700_000_000 + secs, 0).unwrap()
+fn at(secs: i64) -> Timestamp {
+    Timestamp::from_second(1_700_000_000 + secs).unwrap()
 }
 
 fn imap(validity: u32, next: u32) -> SyncCursor {

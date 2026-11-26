@@ -23,7 +23,7 @@ use account_core::{Family, ServiceEndpoint, Tls as Wire};
 use account_discover::{Found as Servers, Outcome, ProviderLead, SearchError, Source as Via};
 use account_provider::{DomainMatch, DomainName, Issuer, ProviderSpec};
 use base_url::UrlScheme;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::presets::{self, Manual, ManualPop3, Preset};
 use mail_domain::{AuthPlan, Outgoing, Retry, SaslMech, Tls, Username};
 use std::sync::RwLock;
@@ -224,7 +224,7 @@ pub fn microsoft_domain(address: &str) -> presets::MicrosoftAccount {
 /// accounts in ([`judge_personal_microsoft_by`]), sets it up as a personal account.
 ///
 /// The address is kept exactly as typed; only the lookup folds case.
-pub fn known(address: &str, now: DateTime<Utc>) -> Option<Preset> {
+pub fn known(address: &str, now: Timestamp) -> Option<Preset> {
     let domain = domain_of(address)?;
     let (spec, via) = providers::set().claiming(&domain, &[]).into_iter().next()?;
     if via != DomainMatch::Domain || personal_microsoft(spec, &domain) {
@@ -236,7 +236,7 @@ pub fn known(address: &str, now: DateTime<Utc>) -> Option<Preset> {
 /// A search's answer as an account plan, and where it came from.
 ///
 /// Pure: what the network said is already in `outcome`.
-pub fn map(outcome: Outcome, address: &str, now: DateTime<Utc>) -> Result<Found, Failed> {
+pub fn map(outcome: Outcome, address: &str, now: Timestamp) -> Result<Found, Failed> {
     match outcome {
         Outcome::Provider(lead) => from_provider(&lead, address, now),
         Outcome::Servers(servers) => from_servers(&servers, address, now),
@@ -245,7 +245,7 @@ pub fn map(outcome: Outcome, address: &str, now: DateTime<Utc>) -> Result<Found,
 
 /// A provider file that claims the address: its issuer's preset when it signs in with OAuth,
 /// otherwise a password plan at the servers the file names.
-fn from_provider(lead: &ProviderLead, address: &str, now: DateTime<Utc>) -> Result<Found, Failed> {
+fn from_provider(lead: &ProviderLead, address: &str, now: Timestamp) -> Result<Found, Failed> {
     let Some(spec) = providers::set().get(&lead.provider) else {
         return Err(no_servers(address, Gap::Nothing, "no such provider"));
     };
@@ -273,7 +273,7 @@ fn from_provider(lead: &ProviderLead, address: &str, now: DateTime<Utc>) -> Resu
 /// The file is curated, so a submission server that upgrades with STARTTLS (`smtp://`) is used,
 /// required, as Microsoft's is; an IMAP server that does so is not, because mailo's IMAP has no
 /// STARTTLS.
-fn from_file(spec: &ProviderSpec, address: &str, now: DateTime<Utc>) -> Result<Preset, Failed> {
+fn from_file(spec: &ProviderSpec, address: &str, now: Timestamp) -> Result<Preset, Failed> {
     let origin = |family: Family| {
         spec.capabilities
             .iter()
@@ -335,7 +335,7 @@ fn from_file(spec: &ProviderSpec, address: &str, now: DateTime<Utc>) -> Result<P
 /// the issuer's own preset is used whole, because its scopes and capabilities were measured and a
 /// document's were not. Otherwise the account signs in with a password, on the IMAP server, or
 /// on the first POP3 server when the document names no IMAP one.
-fn from_servers(servers: &Servers, address: &str, now: DateTime<Utc>) -> Result<Found, Failed> {
+fn from_servers(servers: &Servers, address: &str, now: Timestamp) -> Result<Found, Failed> {
     let source = match servers.source {
         Via::Srv => Source::Srv,
         Via::Mx => Source::MxAutoconfig,
@@ -447,7 +447,7 @@ pub fn oauth_issuer(servers: &Servers) -> Option<Issuer> {
 
 /// Refuse the managed-tenant preset for a personal Microsoft address, however it was reached,
 /// unless a client signs personal accounts in: then the personal preset takes its place.
-fn guard(address: &str, preset: Preset, now: DateTime<Utc>) -> Result<Preset, Failed> {
+fn guard(address: &str, preset: Preset, now: Timestamp) -> Result<Preset, Failed> {
     let tenant = matches!(
         preset.plan.auth,
         AuthPlan::OAuth {
@@ -465,7 +465,7 @@ fn guard(address: &str, preset: Preset, now: DateTime<Utc>) -> Result<Preset, Fa
 
 /// The personal Microsoft preset for `address`, or why there is none: no installed client signs
 /// personal accounts in.
-fn personal_preset(address: &str, now: DateTime<Utc>) -> Result<Preset, Failed> {
+fn personal_preset(address: &str, now: Timestamp) -> Result<Preset, Failed> {
     if personal_microsoft_open() {
         Ok(presets::microsoft_for(
             presets::MicrosoftAccount::Personal,
@@ -545,10 +545,8 @@ mod tests {
     use account_discover::{Miss, SearchOptions, Tried, parse_autoconfig, parse_autoconfig_with};
     use mail_domain::Incoming;
 
-    fn now() -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2026-09-24T12:00:00Z")
-            .unwrap()
-            .with_timezone(&Utc)
+    fn now() -> Timestamp {
+        "2026-09-24T12:00:00Z".parse().unwrap()
     }
 
     fn document(servers: &str) -> String {

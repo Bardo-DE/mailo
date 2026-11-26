@@ -323,9 +323,8 @@ const INDEX_BATCH: &str = r#"{"epoch":7,"upserts":[{"key":"00000000-0000-0000-00
 
 #[test]
 fn an_index_batch_is_written_as_the_router_reads_it() {
-    use chrono::TimeZone;
     use mail_core::findable::{Findable, Kind};
-    let at = |secs| chrono::Utc.timestamp_opt(secs, 0).single().expect("a time");
+    let at = |secs| jiff::Timestamp::from_second(secs).expect("a time");
     let thread = mail_domain::ThreadId::from_uuid(uuid::Uuid::from_u128(0x7001));
     let gone = mail_domain::ThreadId::from_uuid(uuid::Uuid::from_u128(0x7002));
     let conversation = Findable {

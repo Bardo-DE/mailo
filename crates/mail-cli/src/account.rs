@@ -322,7 +322,7 @@ mod tests {
             smtp_port: 465,
             login: None,
         };
-        let preset = presets::manual(ADDRESS, &manual, chrono::Utc::now());
+        let preset = presets::manual(ADDRESS, &manual, jiff::Timestamp::now());
         mail_core::fixtures::seed::seed_account_plan(
             &store,
             mail_domain::id::new_account_id(),

@@ -1,7 +1,7 @@
 //! `mailo rules`, `mailo sieve` and `mailo vacation`: the words typed after them, as the commands
 //! [`mail_core::rules`] runs.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_core::Mail;
 use mail_core::SqliteStore;
 use mail_core::error::CoreError;
@@ -244,7 +244,7 @@ pub fn run(
     store: &SqliteStore,
     accounts: &mail_logic::accounts::Accounts,
     command: &RulesCmd,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<String, CoreError> {
     let done = mail_core::rules::run(store, accounts, command, now, &mut |batch: RunProgress| {
         eprintln!("  {} looked at, {} matched", batch.examined, batch.matched);
@@ -386,8 +386,13 @@ fn shown(kept: &KeptVacation, clock: mail_logic::when::Clock) -> String {
     let v = &kept.vacation;
     let mut out = format!("{}: vacation reply {:?}", kept.address, v.subject);
     // Shown, not read back: `--from` and `--until` are typed afresh, so this follows the clock.
-    let when = |t: DateTime<Utc>| {
-        mail_logic::when::stamp(t, &chrono::Local, mail_logic::when::Stamp::Full, clock)
+    let when = |t: Timestamp| {
+        mail_logic::when::stamp(
+            t,
+            &jiff::tz::TimeZone::system(),
+            mail_logic::when::Stamp::Full,
+            clock,
+        )
     };
     match (v.during.from, v.during.to) {
         (None, None) => out.push_str(", from now until turned off"),

@@ -173,15 +173,15 @@ fn certificate(cert: &SmimeCert) -> String {
     }
     parts.push(words::issued_by(&cert.issuer));
     parts.push(words::valid(
-        &cert.not_before.format("%Y-%m-%d").to_string(),
-        &cert.not_after.format("%Y-%m-%d").to_string(),
+        &cert.not_before.strftime("%Y-%m-%d").to_string(),
+        &cert.not_after.strftime("%Y-%m-%d").to_string(),
     ));
     parts.join(" · ")
 }
 
 /// One thing wrong with the certificate behind a signature that matches, and what it means.
 pub fn doubt(problem: &CertProblem) -> String {
-    let day = |at: &chrono::DateTime<chrono::Utc>| at.format("%Y-%m-%d").to_string();
+    let day = |at: &jiff::Timestamp| at.strftime("%Y-%m-%d").to_string();
     match problem {
         CertProblem::Untrusted => words::UNTRUSTED.to_owned(),
         CertProblem::Expired { not_after } => words::expired(&day(not_after)),

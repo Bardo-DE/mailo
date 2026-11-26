@@ -10,7 +10,9 @@ use crate::account::{NewAccount, StoredAccount};
 use crate::changes::Topics;
 use crate::{FollowUpHold, SenderRecord, StoreError};
 use account_core::AccountId;
-use chrono::{DateTime, NaiveDateTime, Utc};
+use jiff::Timestamp;
+use jiff::civil::DateTime;
+use jiff::tz::TimeZone;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::{
     AccountCaps, AccountPlan, Address, DraftId, Identity, IdentityId, IsDefault, LabelId,
@@ -131,7 +133,9 @@ impl SqliteStore {
                 account,
                 new.address,
                 to_json("AccountPlan", new.plan)?,
-                new.at.to_rfc3339()
+                new.at
+                    .display_with_offset(jiff::tz::Offset::UTC)
+                    .to_string()
             ],
         )?;
         for identity in new.identities {
@@ -173,7 +177,14 @@ impl SqliteStore {
                 )?;
             }
         }
-        super::account_prefs::write_caps(&tx, new.id, new.caps, &new.at.to_rfc3339())?;
+        super::account_prefs::write_caps(
+            &tx,
+            new.id,
+            new.caps,
+            &new.at
+                .display_with_offset(jiff::tz::Offset::UTC)
+                .to_string(),
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -239,7 +250,7 @@ impl SqliteStore {
 
     /// When the last pass of `account` finished, as the store recorded it: the newest of its
     /// mailboxes' stamps, which every ingest that knows where a mailbox got to writes.
-    pub fn last_synced(&self, account: AccountId) -> Result<Option<DateTime<Utc>>, StoreError> {
+    pub fn last_synced(&self, account: AccountId) -> Result<Option<Timestamp>, StoreError> {
         let stamp: Option<String> = self.reader().query_row(
             "SELECT MAX(synced_at) FROM sync_state WHERE account = ?1",
             [account.to_string()],
@@ -248,8 +259,9 @@ impl SqliteStore {
         // Written by SQLite's own `datetime('now')`, which is not RFC 3339.
         stamp
             .map(|text| {
-                NaiveDateTime::parse_from_str(&text, "%Y-%m-%d %H:%M:%S")
-                    .map(|naive| naive.and_utc())
+                DateTime::strptime("%Y-%m-%d %H:%M:%S", &text)
+                    .and_then(|civil| civil.to_zoned(TimeZone::UTC))
+                    .map(|zoned| zoned.timestamp())
                     .map_err(|e| StoreError::Decode {
                         what: "sync_state.synced_at".to_owned(),
                         why: e.to_string(),
@@ -569,12 +581,15 @@ impl SqliteStore {
     pub fn arm_notify_floor(
         &self,
         account: AccountId,
-        now: DateTime<Utc>,
-    ) -> Result<DateTime<Utc>, StoreError> {
+        now: Timestamp,
+    ) -> Result<Timestamp, StoreError> {
         let db = self.touch(Topics::ACCOUNTS);
         db.execute(
             "INSERT OR IGNORE INTO notify_floor (account, armed_at) VALUES (?1, ?2)",
-            params![account.to_string(), now.to_rfc3339()],
+            params![
+                account.to_string(),
+                now.display_with_offset(jiff::tz::Offset::UTC).to_string()
+            ],
         )?;
         let stored: String = db.query_row(
             "SELECT armed_at FROM notify_floor WHERE account = ?1",

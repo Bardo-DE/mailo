@@ -2,7 +2,6 @@ use crate::ui::app::App;
 use crate::ui::fixtures::{
     INSIDE_THE_SHELL, Scripts, acct_account, chord, click, dispatching, rebuild_into, seeded, work,
 };
-use chrono::TimeZone;
 use dioxus::prelude::*;
 use dioxus_core::{ElementId, VirtualDom};
 use mail_client::testing::{SqliteStore, Store};
@@ -39,9 +38,15 @@ fn conversation() -> (Arc<SqliteStore>, ThreadId, tempfile::TempDir) {
                 thread,
                 account: acct_account(),
                 key: MessageKey::Rfc(format!("print{index}@example.test")),
-                date: chrono::Utc
-                    .with_ymd_and_hms(2026, 9, 1 + index as u32, 9, 0, 0)
-                    .unwrap(),
+                date: jiff::civil::date(
+                    2026,
+                    9,
+                    1 + i8::try_from(index).expect("a day of September"),
+                )
+                .at(9, 0, 0, 0)
+                .to_zoned(jiff::tz::TimeZone::UTC)
+                .unwrap()
+                .timestamp(),
                 from: Address {
                     name: Some("Ada".to_owned()),
                     email: "ada@example.test".to_owned(),
@@ -90,14 +95,18 @@ fn conversation() -> (Arc<SqliteStore>, ThreadId, tempfile::TempDir) {
                 provider_threads: Vec::new(),
                 gone: vec![],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     (store, thread, dir)
 }
 
-fn now() -> chrono::DateTime<chrono::Utc> {
-    chrono::Utc.with_ymd_and_hms(2026, 9, 24, 12, 0, 0).unwrap()
+fn now() -> jiff::Timestamp {
+    jiff::civil::date(2026, 9, 24)
+        .at(12, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp()
 }
 
 #[test]
@@ -109,7 +118,7 @@ fn the_two_page_choices_print_differently_and_both_are_safe() {
             thread,
             pages: Pages::Flow,
         },
-        &chrono::Utc,
+        &jiff::tz::TimeZone::UTC,
         now(),
         mail_logic::when::Clock::H24,
     )
@@ -120,7 +129,7 @@ fn the_two_page_choices_print_differently_and_both_are_safe() {
             thread,
             pages: Pages::PerMessage,
         },
-        &chrono::Utc,
+        &jiff::tz::TimeZone::UTC,
         now(),
         mail_logic::when::Clock::H24,
     )
@@ -153,7 +162,7 @@ fn save_for_printing_writes_beside_what_is_there_and_says_where() {
         job,
         &Sources::none(),
         into.path(),
-        &chrono::Utc,
+        &jiff::tz::TimeZone::UTC,
         now(),
         mail_logic::when::Clock::H24,
     );
@@ -162,7 +171,7 @@ fn save_for_printing_writes_beside_what_is_there_and_says_where() {
         job,
         &Sources::none(),
         into.path(),
-        &chrono::Utc,
+        &jiff::tz::TimeZone::UTC,
         now(),
         mail_logic::when::Clock::H24,
     );
@@ -195,7 +204,7 @@ fn a_thread_that_is_gone_says_so_rather_than_saving_nothing() {
         job,
         &Sources::none(),
         into.path(),
-        &chrono::Utc,
+        &jiff::tz::TimeZone::UTC,
         now(),
         mail_logic::when::Clock::H24,
     )

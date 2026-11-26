@@ -3,7 +3,6 @@
 
 use super::items::{restate_sidebar, rows_of, search_now};
 use super::sections::{Destination, TEMPLATES, places_for, sections};
-use chrono::Utc;
 use dioxus::prelude::*;
 use mail_client::Client;
 use mail_client::search::Results;
@@ -72,7 +71,7 @@ pub(super) fn panel_rows(
                     client,
                     today,
                     spaces.current().id,
-                    chrono::Utc::now(),
+                    jiff::Timestamp::now(),
                     *hours,
                 );
                 recent.append(&mut rows);
@@ -127,7 +126,7 @@ impl Default for Drawn {
 impl Drawn {
     /// Search for `settled`. Blocking: the client is read.
     fn of(client: &Client, settled: Settled) -> Self {
-        let (results, names) = search_now(client, &settled.text, Utc::now());
+        let (results, names) = search_now(client, &settled.text, jiff::Timestamp::now());
         Self {
             settled,
             results,

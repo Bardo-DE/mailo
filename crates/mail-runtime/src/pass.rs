@@ -8,7 +8,7 @@
 use crate::RuntimeError;
 use crate::error::Logged;
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{MailboxRef, MessageId, Retry};
 use mail_store::{Settle, SqliteStore, Store};
 use std::sync::Arc;
@@ -159,7 +159,7 @@ pub fn given_up(
     store: &dyn Store,
     id: mail_domain::OutboxId,
     reason: String,
-    now: DateTime<Utc>,
+    now: Timestamp,
     report: &mut SyncReport,
 ) -> Result<(), RuntimeError> {
     let retry = Retry::Fatal(reason.clone());
@@ -235,11 +235,11 @@ impl SyncReport {
 pub async fn due_alarm(
     store: Arc<SqliteStore>,
     account: AccountId,
-    after: DateTime<Utc>,
+    after: Timestamp,
     every: Duration,
 ) {
     loop {
-        let now = Utc::now();
+        let now = Timestamp::now();
         let next = store
             .outbox_next(account.clone(), after)
             .or_log("the outbox's next attempt could not be read")
@@ -248,7 +248,7 @@ pub async fn due_alarm(
             return;
         }
         let until = next
-            .and_then(|at| (at - now).to_std().ok())
+            .and_then(|at| std::time::Duration::try_from(at.duration_since(now)).ok())
             .map_or(every, |left| left.min(every));
         tokio::time::sleep(until).await;
     }

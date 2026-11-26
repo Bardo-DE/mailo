@@ -27,7 +27,7 @@ pub(super) fn calendar(message: MessageId, bytes: &[u8], clock: Clock) -> Option
     let text = String::from_utf8_lossy(bytes);
     let calendar = mail_pim::ical::parse(&text).ok()?;
     let invite = mail_pim::summarise(&calendar, &[])?;
-    let card = crate::invite::card_of(message, &invite, None, &chrono::Local, clock);
+    let card = crate::invite::card_of(message, &invite, None, &jiff::tz::TimeZone::system(), clock);
     let facts = [
         Some((copy::fields::WHEN, card.when)),
         card.repeats.map(|repeats| (copy::fields::REPEATS, repeats)),
@@ -87,7 +87,12 @@ pub(super) fn message(bytes: &[u8], clock: Clock) -> Option<Sheet> {
         parsed.date.map(|date| {
             (
                 copy::fields::DATE,
-                mail_logic::when::stamp(date, &chrono::Local, mail_logic::when::Stamp::Full, clock),
+                mail_logic::when::stamp(
+                    date,
+                    &jiff::tz::TimeZone::system(),
+                    mail_logic::when::Stamp::Full,
+                    clock,
+                ),
             )
         }),
     ];

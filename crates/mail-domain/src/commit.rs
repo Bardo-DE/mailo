@@ -12,7 +12,7 @@ use crate::op::{Applied, Patch, RemoteIntent};
 use crate::pgp::PgpKey;
 use crate::smime::SmimeCert;
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 
 /// Names the changes one act made, so taking it back finds the queued work that act left: the id
 /// of the patch it applied.
@@ -23,7 +23,7 @@ pub type UndoId = ChangeId;
 pub struct Commit {
     pub account: AccountId,
     /// When it was decided: the time queued work is stamped with.
-    pub at: DateTime<Utc>,
+    pub at: Timestamp,
     /// The local change.
     pub forward: Patch,
     /// The server's half: work to queue, each with where in the commit it is resolved.
@@ -90,7 +90,7 @@ pub enum Row {
     SendState {
         draft: DraftId,
         state: SendState,
-        at: DateTime<Utc>,
+        at: Timestamp,
     },
     /// A composer's reminder, kept by its draft until the message has left; replaces the draft's
     /// earlier one.
@@ -102,9 +102,9 @@ pub enum Row {
         /// The conversation a reply answers.
         thread: Option<ThreadId>,
         /// When the reminder is due.
-        due: DateTime<Utc>,
+        due: Timestamp,
         /// When the message leaves.
-        set: DateTime<Utc>,
+        set: Timestamp,
     },
     /// A draft's held reminder goes: its send was taken back, or sent again without one.
     FollowUpReleased { draft: DraftId },
@@ -139,7 +139,7 @@ pub enum Expect {
     /// The draft is as it was read: last saved at `updated` and in `state`.
     Draft {
         draft: DraftId,
-        updated: DateTime<Utc>,
+        updated: Timestamp,
         state: SendState,
     },
 }
@@ -161,7 +161,7 @@ impl Applied {
     ///
     /// A deletion is addressed before its patch is written; everything else after. Work that names
     /// nothing the server holds is skipped, and the change is made here alone.
-    pub fn into_commit(self, account: AccountId, at: DateTime<Utc>, tells_server: bool) -> Commit {
+    pub fn into_commit(self, account: AccountId, at: Timestamp, tells_server: bool) -> Commit {
         let queue = self
             .remote
             .filter(|_| tells_server)

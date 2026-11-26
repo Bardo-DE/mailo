@@ -5,7 +5,6 @@
 
 use super::*;
 use crate::tests::Bus;
-use chrono::TimeZone;
 use mail_core::findable::{Findable, Kind};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -137,10 +136,7 @@ fn contact(n: usize) -> Findable {
         title: format!("Person {n}"),
         subtitle: format!("p{n}@example.test"),
         keywords: Vec::new(),
-        updated: chrono::Utc
-            .timestamp_opt(1_700_000_000, 0)
-            .single()
-            .expect("a time"),
+        updated: jiff::Timestamp::from_second(1_700_000_000).expect("a time"),
     }
 }
 

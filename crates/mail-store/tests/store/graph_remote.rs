@@ -41,7 +41,7 @@ fn a_move_remaps_the_message_to_its_new_id_and_folder() {
         let mut left = ingest("INBOX");
         left.gone.push(graph("INBOX", "old"));
         store
-            .ingest(acct_account(), left, chrono::Utc::now())
+            .ingest(acct_account(), left, jiff::Timestamp::now())
             .unwrap();
         // And the folder it arrived in reports it read, under the new id.
         let mut arrived = ingest("Archive");
@@ -49,7 +49,7 @@ fn a_move_remaps_the_message_to_its_new_id_and_folder() {
             .flags
             .push((graph("Archive", "new"), ReadState::Read, Star::Unstarred));
         store
-            .ingest(acct_account(), arrived, chrono::Utc::now())
+            .ingest(acct_account(), arrived, jiff::Timestamp::now())
             .unwrap();
         let held = store.message(m.id).unwrap();
         (
@@ -77,7 +77,7 @@ fn a_remap_onto_an_address_a_sync_already_mapped_leaves_one_row() {
             message: m.clone(),
         });
         store
-            .ingest(acct_account(), there, chrono::Utc::now())
+            .ingest(acct_account(), there, jiff::Timestamp::now())
             .unwrap();
         store
             .remap(

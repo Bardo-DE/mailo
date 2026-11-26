@@ -7,7 +7,6 @@
 //! not send one itself (`rules::server` says why), so on those accounts there is the reason and
 //! no form.
 
-use chrono::{DateTime, TimeZone, Utc};
 use dioxus::prelude::*;
 use mail_client::Client;
 use mail_domain::{DateRange, Vacation};
@@ -53,19 +52,22 @@ pub struct Away {
 /// Twenty-four hours whatever the person's clock: the field is typed into and read back
 /// (`rules::server::instant`), and this is the form its refusal asks for, so what it holds must be
 /// what it takes. Every time the page *says* follows the clock ([`span`]).
-fn typed<Tz: TimeZone>(at: Option<DateTime<Utc>>, zone: &Tz) -> String
-where
-    Tz::Offset: std::fmt::Display,
-{
-    at.map(|t| t.with_timezone(zone).format("%Y-%m-%d %H:%M").to_string())
-        .unwrap_or_default()
+fn typed(at: Option<jiff::Timestamp>, zone: &jiff::tz::TimeZone) -> String {
+    at.map(|t| {
+        t.to_zoned(zone.clone())
+            .strftime("%Y-%m-%d %H:%M")
+            .to_string()
+    })
+    .unwrap_or_default()
 }
 
 /// The form for `row`: its reply as kept, or an empty one that answers for its addresses.
-pub fn load<Tz: TimeZone>(client: &Client, row: &AccountRow, now: DateTime<Utc>, zone: &Tz) -> Away
-where
-    Tz::Offset: std::fmt::Display,
-{
+pub fn load(
+    client: &Client,
+    row: &AccountRow,
+    now: jiff::Timestamp,
+    zone: &jiff::tz::TimeZone,
+) -> Away {
     match client.stored().vacation(row.id.clone()).ok().flatten() {
         Some(kept) => Away {
             reply: Reply::On,
@@ -99,14 +101,11 @@ where
 
 /// An instant as typed in `zone`: `2026-10-08`, `2026-10-08 09:00`, or what a snooze takes
 /// (`tomorrow`, `monday`, `+3d`). Empty is no bound.
-pub fn when<Tz: TimeZone>(
+pub fn when(
     text: &str,
-    now: DateTime<Utc>,
-    zone: &Tz,
-) -> Result<Option<DateTime<Utc>>, String>
-where
-    Tz::Offset: std::fmt::Display,
-{
+    now: jiff::Timestamp,
+    zone: &jiff::tz::TimeZone,
+) -> Result<Option<jiff::Timestamp>, String> {
     let text = text.trim();
     if text.is_empty() {
         return Ok(None);
@@ -128,17 +127,14 @@ fn kept_here(client: &Client, row: &AccountRow) -> bool {
 }
 
 /// Keep what the form says on `row`, returning what the page says of it.
-pub fn save<Tz: TimeZone>(
+pub fn save(
     client: &Client,
     row: &AccountRow,
     away: &Away,
-    now: DateTime<Utc>,
-    zone: &Tz,
+    now: jiff::Timestamp,
+    zone: &jiff::tz::TimeZone,
     clock: Clock,
-) -> Result<String, String>
-where
-    Tz::Offset: std::fmt::Display,
-{
+) -> Result<String, String> {
     // Refused before anything is kept, as `vacation on` refuses: a reply nobody will send is
     // worse than none, because the user believes it is going out.
     reach_away(&row.plan)?;
@@ -213,11 +209,13 @@ fn addresses(typed: &str) -> Result<Vec<String>, String> {
 }
 
 /// When a reply runs, in words.
-fn span<Tz: TimeZone>(during: &DateRange, now: DateTime<Utc>, zone: &Tz, clock: Clock) -> String
-where
-    Tz::Offset: std::fmt::Display,
-{
-    let at = |t: DateTime<Utc>| when_words(t, now, zone, clock);
+fn span(
+    during: &DateRange,
+    now: jiff::Timestamp,
+    zone: &jiff::tz::TimeZone,
+    clock: Clock,
+) -> String {
+    let at = |t: jiff::Timestamp| when_words(t, now, zone, clock);
     copy::status::vacation::runs(during.from.map(at).as_deref(), during.to.map(at).as_deref())
 }
 
@@ -233,7 +231,12 @@ pub fn AwayPage(row: AccountRow, pushed: Callback<AccountRow>) -> Element {
         let row = row.clone();
         move || {
             let client = mail_ui_kit::live::client();
-            load(&client, &row, Utc::now(), &chrono::Local)
+            load(
+                &client,
+                &row,
+                jiff::Timestamp::now(),
+                &jiff::tz::TimeZone::system(),
+            )
         }
     });
     // An account whose server takes no vacation reply has its switch, greyed: there is nothing
@@ -256,12 +259,12 @@ pub fn AwayPage(row: AccountRow, pushed: Callback<AccountRow>) -> Element {
         };
     }
     let (asks_subject, asks_addresses) = server.as_ref().map_or((true, true), fields_for);
-    let now = Utc::now();
+    let now = jiff::Timestamp::now();
     let hours = mail_ui_kit::clock::hours();
     let form = away();
     let on = form.reply == Reply::On;
     // A date that cannot be read is its field's error, and Keep Reply waits for both to read.
-    let validity = |text: &str| match when(text, now, &chrono::Local) {
+    let validity = |text: &str| match when(text, now, &jiff::tz::TimeZone::system()) {
         Ok(_) => Validity::Valid,
         Err(why) => Validity::Invalid(Invalid {
             message: why.clone().into(),
@@ -290,7 +293,7 @@ pub fn AwayPage(row: AccountRow, pushed: Callback<AccountRow>) -> Element {
                             // Switching off says nothing to a server that was never told: a
                             // reply set elsewhere stays, as `mailo vacation off` leaves it.
                             let had = kept_here(&client, &off);
-                            match save(&client, &off, &form, Utc::now(), &chrono::Local, hours) {
+                            match save(&client, &off, &form, jiff::Timestamp::now(), &jiff::tz::TimeZone::system(), hours) {
                                 Ok(_) => {
                                     refused.set(None);
                                     if mail_client::rules::server::off_reaches_server(had, true) {
@@ -374,7 +377,7 @@ pub fn AwayPage(row: AccountRow, pushed: Callback<AccountRow>) -> Element {
                         onclick: on_primary(move || {
                             let client = mail_ui_kit::live::client();
                             let form = away.peek().clone();
-                            match save(&client, &keep, &form, Utc::now(), &chrono::Local, hours) {
+                            match save(&client, &keep, &form, jiff::Timestamp::now(), &jiff::tz::TimeZone::system(), hours) {
                                 Ok(_) => {
                                     refused.set(None);
                                     pushed.call(keep.clone());

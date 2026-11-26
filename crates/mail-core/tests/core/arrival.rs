@@ -9,7 +9,7 @@
 
 use crate::support::{account, store};
 use account_core::AccountId;
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_logic::arrival::{ArrivalEffect, Speaking};
@@ -21,8 +21,8 @@ pub(crate) fn other() -> AccountId {
     account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000a2"))
 }
 
-pub(crate) fn at(n: i64) -> DateTime<Utc> {
-    Utc.timestamp_opt(1_700_000_000 + n, 0).unwrap()
+pub(crate) fn at(n: i64) -> Timestamp {
+    Timestamp::from_second(1_700_000_000 + n).unwrap()
 }
 
 pub(crate) fn caps(labels: ServerLabels, archive: ArchiveMeans) -> AccountCaps {
@@ -213,7 +213,7 @@ fn arrive(
     caps: &AccountCaps,
     arrived: &[MessageId],
     policy: Policy,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Seen {
     seen(mail_core::arrival::arrive(store, &account(), true, caps, arrived, policy, now).unwrap())
 }
@@ -223,7 +223,7 @@ fn arrive_rules(
     store: &SqliteStore,
     caps: &AccountCaps,
     arrived: &[MessageId],
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Seen {
     arrive(store, caps, arrived, Policy::default(), now)
 }
@@ -234,7 +234,7 @@ fn run_now(
     rule: &Rule,
     within: &Filter,
     batch: u32,
-    now: DateTime<Utc>,
+    now: Timestamp,
     progress: &mut dyn FnMut(usize),
 ) -> Seen {
     seen(
@@ -250,7 +250,7 @@ fn apply_to(
     account: AccountId,
     caps: &AccountCaps,
     picked: &[MessageId],
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Seen {
     seen(
         mail_core::arrival::apply_to(store, &account, true, caps, picked, Speaking::Yes, now)
@@ -284,7 +284,7 @@ fn a_rule_acts_once_on_arriving_mail_and_the_server_is_told_as_the_user_would_te
         .ingest(
             account(),
             ingest(vec![bank.clone(), friend.clone()]),
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     let new = arrived(&patch);
@@ -343,7 +343,11 @@ fn a_rule_acts_once_on_arriving_mail_and_the_server_is_told_as_the_user_would_te
 
     // The same messages again: stored already, so they did not arrive.
     let patch = store
-        .ingest(account(), ingest(vec![bank, friend]), chrono::Utc::now())
+        .ingest(
+            account(),
+            ingest(vec![bank, friend]),
+            jiff::Timestamp::now(),
+        )
         .unwrap();
     let again = arrive_rules(&store, &gmail(), &arrived(&patch), at(20));
     assert!(again.acted.is_empty(), "nothing arrived the second time");
@@ -367,7 +371,7 @@ fn a_rule_that_labels_a_message_makes_the_label_even_when_it_is_already_there() 
     let m = arriving(1, "ada@example.test", MailboxRole::Inbox, raw);
     let id = m.message.id;
     let patch = store
-        .ingest(account(), ingest(vec![m]), chrono::Utc::now())
+        .ingest(account(), ingest(vec![m]), jiff::Timestamp::now())
         .unwrap();
     let seen = arrive_rules(&store, &gmail(), &arrived(&patch), at(10));
     // The second names the first's label in another case, and finds it: one label, one op.
@@ -394,7 +398,7 @@ fn run_now_reaches_mail_that_was_already_here_in_batches() {
         .chain([arriving(5, "news@lists.example", MailboxRole::Sent, raw)])
         .collect();
     store
-        .ingest(account(), ingest(old), chrono::Utc::now())
+        .ingest(account(), ingest(old), jiff::Timestamp::now())
         .unwrap();
 
     let news = rule(
@@ -407,7 +411,7 @@ fn run_now_reaches_mail_that_was_already_here_in_batches() {
 
     let fresh = arriving(6, "news@lists.example", MailboxRole::Inbox, raw);
     let patch = store
-        .ingest(account(), ingest(vec![fresh]), chrono::Utc::now())
+        .ingest(account(), ingest(vec![fresh]), jiff::Timestamp::now())
         .unwrap();
     let at_arrival = arrive_rules(&store, &folders(), &arrived(&patch), at(10));
     assert_eq!(
@@ -464,7 +468,7 @@ fn a_later_rule_sees_what_an_earlier_one_did_and_stop_means_stop() {
     let m = arriving(1, "ada@example.test", MailboxRole::Inbox, raw);
     let id = m.message.id;
     let patch = store
-        .ingest(account(), ingest(vec![m]), chrono::Utc::now())
+        .ingest(account(), ingest(vec![m]), jiff::Timestamp::now())
         .unwrap();
     let seen = arrive_rules(&store, &folders(), &arrived(&patch), at(10));
     assert_eq!(
@@ -495,7 +499,7 @@ fn filing_on_a_server_with_folders_queues_one_move_into_the_folder() {
     let m = arriving(3, "ada@example.test", MailboxRole::Inbox, raw);
     let id = m.message.id;
     let patch = store
-        .ingest(account(), ingest(vec![m]), chrono::Utc::now())
+        .ingest(account(), ingest(vec![m]), jiff::Timestamp::now())
         .unwrap();
     arrive_rules(&store, &folders(), &arrived(&patch), at(10));
     assert_eq!(
@@ -553,7 +557,7 @@ fn a_rule_about_a_folder_asks_the_messages_own_addresses() {
         .unwrap();
     let m = arriving(1, "ada@example.test", MailboxRole::Inbox, raw);
     let patch = store
-        .ingest(account(), ingest(vec![m]), chrono::Utc::now())
+        .ingest(account(), ingest(vec![m]), jiff::Timestamp::now())
         .unwrap();
     let seen = arrive_rules(&store, &folders(), &arrived(&patch), at(10));
     assert_eq!(seen.acted, vec![vec!["from the inbox".to_owned()]]);
@@ -587,7 +591,7 @@ fn a_rule_that_files_a_message_takes_it_out_of_its_folder_for_the_rules_after() 
     let m = arriving(1, "ada@example.test", MailboxRole::Inbox, raw);
     let id = m.message.id;
     let patch = store
-        .ingest(account(), ingest(vec![m]), chrono::Utc::now())
+        .ingest(account(), ingest(vec![m]), jiff::Timestamp::now())
         .unwrap();
     let seen = arrive_rules(&store, &folders(), &arrived(&patch), at(10));
     assert_eq!(seen.acted, vec![vec!["file it".to_owned()]]);
@@ -624,7 +628,7 @@ pub(crate) fn set_mute(store: &SqliteStore, thread: ThreadId, mute: Mute) -> Pat
     );
     assert_eq!(applied.remote, None, "mute is this client's own state");
     store
-        .apply(account(), &applied.forward, chrono::Utc::now())
+        .apply(account(), &applied.forward, jiff::Timestamp::now())
         .unwrap();
     applied.inverse
 }
@@ -649,7 +653,7 @@ fn a_muted_conversations_reply_arrives_read_and_archived_and_an_unmuted_ones_doe
         .ingest(
             account(),
             ingest(vec![first.clone(), elsewhere_first.clone()]),
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     let thread = first.message.thread;
@@ -663,7 +667,7 @@ fn a_muted_conversations_reply_arrives_read_and_archived_and_an_unmuted_ones_doe
         .ingest(
             account(),
             ingest(vec![reply.clone(), elsewhere.clone(), junk.clone()]),
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     let seen = arrive_rules(&store, &gmail(), &arrived(&patch), at(10));
@@ -727,11 +731,17 @@ fn a_muted_conversations_reply_arrives_read_and_archived_and_an_unmuted_ones_doe
         ]
     );
 
-    store.apply(account(), &undo, chrono::Utc::now()).unwrap();
+    store
+        .apply(account(), &undo, jiff::Timestamp::now())
+        .unwrap();
     assert_eq!(store.thread(thread).unwrap().summary.mute, Mute::Unmuted);
     let late = reply_in(&first, 6, "ada@example.test", raw);
     let patch = store
-        .ingest(account(), ingest(vec![late.clone()]), chrono::Utc::now())
+        .ingest(
+            account(),
+            ingest(vec![late.clone()]),
+            jiff::Timestamp::now(),
+        )
         .unwrap();
     arrive_rules(&store, &gmail(), &arrived(&patch), at(20));
     assert_eq!(
@@ -748,7 +758,11 @@ fn two_replies_to_a_muted_conversation_are_both_kept_out() {
     let (store, raw) = fixture();
     let first = arriving(1, "ada@example.test", MailboxRole::Inbox, raw);
     store
-        .ingest(account(), ingest(vec![first.clone()]), chrono::Utc::now())
+        .ingest(
+            account(),
+            ingest(vec![first.clone()]),
+            jiff::Timestamp::now(),
+        )
         .unwrap();
     set_mute(&store, first.message.thread, Mute::Muted);
     let a = reply_in(&first, 2, "ada@example.test", raw);
@@ -757,7 +771,7 @@ fn two_replies_to_a_muted_conversation_are_both_kept_out() {
         .ingest(
             account(),
             ingest(vec![a.clone(), b.clone()]),
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     let seen = arrive_rules(&store, &folders(), &arrived(&patch), at(10));
@@ -799,7 +813,7 @@ fn what_a_rule_says_or_sends_is_left_to_the_caller_and_never_done_over_the_backl
     let boss = arriving(1, "boss@example.test", MailboxRole::Inbox, raw);
     let id = boss.message.id;
     let patch = store
-        .ingest(account(), ingest(vec![boss]), chrono::Utc::now())
+        .ingest(account(), ingest(vec![boss]), jiff::Timestamp::now())
         .unwrap();
     let seen = arrive_rules(&store, &gmail(), &arrived(&patch), at(10));
     let spoken = vec![
@@ -874,7 +888,7 @@ fn trained() -> (SqliteStore, BlobId) {
                         id: ChangeId::generate(),
                         changes: vec![Change::MessageUpsert(Box::new(m.clone()))],
                     },
-                    chrono::Utc::now(),
+                    jiff::Timestamp::now(),
                 )
                 .unwrap();
             mail_core::junk::learn(&store, &[m], judged).unwrap();
@@ -901,7 +915,7 @@ fn junk_and_good(store: &SqliteStore, _raw: BlobId) -> (Fetched, Fetched, Vec<Me
         .ingest(
             account(),
             ingest(vec![junk.clone(), good.clone()]),
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     let new = arrived(&patch);
@@ -1020,7 +1034,7 @@ fn a_rule_that_sends_mail_to_spam_does_not_teach_the_filter() {
     let before = store.junk_counts(account(), &[]).unwrap();
     let m = arriving(1, "news@junk.example", MailboxRole::Inbox, raw);
     let patch = store
-        .ingest(account(), ingest(vec![m]), chrono::Utc::now())
+        .ingest(account(), ingest(vec![m]), jiff::Timestamp::now())
         .unwrap();
     arrive(
         &store,
@@ -1039,7 +1053,7 @@ fn mail_the_server_filed_as_spam_teaches_the_filter() {
     let before = store.junk_counts(account(), &[]).unwrap();
     let m = arriving(1, "promo@prizes.example", MailboxRole::Spam, raw);
     let patch = store
-        .ingest(account(), ingest(vec![m]), chrono::Utc::now())
+        .ingest(account(), ingest(vec![m]), jiff::Timestamp::now())
         .unwrap();
     arrive(
         &store,

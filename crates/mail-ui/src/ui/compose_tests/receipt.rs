@@ -10,8 +10,15 @@ use mail_ui_compose::compose::page::{Float, Saved};
 use mail_ui_compose::compose::receipt::{ASK, KEY, OFF_KEY};
 
 fn fresh_draft(store: &SqliteStore) -> Draft {
-    mail_client::testing::core::compose::draft_new(store, acct_account(), &[], "", "", Utc::now())
-        .unwrap_or_else(|why| panic!("a new draft: {why}"))
+    mail_client::testing::core::compose::draft_new(
+        store,
+        acct_account(),
+        &[],
+        "",
+        "",
+        jiff::Timestamp::now(),
+    )
+    .unwrap_or_else(|why| panic!("a new draft: {why}"))
 }
 
 /// Let the page's autosave run until the stored draft asks as `want`, or give up.

@@ -3,11 +3,12 @@
 
 use super::asn1;
 use super::open::{Keys, auth_enveloped, enveloped, ids};
-use chrono::{DateTime, TimeZone, Utc};
 use cms::content_info::ContentInfo;
 use cms::enveloped_data::RecipientInfo;
 use der::Encode;
 use der::asn1::OctetString;
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use mail_domain::SmimeEncryption;
 use spki::AlgorithmIdentifierOwned;
 use zeroize::Zeroizing;
@@ -16,7 +17,7 @@ use zeroize::Zeroizing;
 pub(super) fn decrypt(
     info: &ContentInfo,
     keys: &Keys<'_>,
-    date: Option<DateTime<Utc>>,
+    date: Option<Timestamp>,
 ) -> Result<Zeroizing<Vec<u8>>, SmimeEncryption> {
     let unreadable = |why: &str| SmimeEncryption::Unreadable {
         why: why.to_owned(),
@@ -78,10 +79,11 @@ pub(super) fn decrypt(
 
 /// When triple DES stops being read: NIST disallowed it for encryption after 2023 (SP 800-131A
 /// rev. 2), so mail dated later that uses it was made by something that should not have.
-fn tdes_cutoff() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2024, 1, 1, 0, 0, 0)
-        .single()
-        .unwrap_or(DateTime::<Utc>::MIN_UTC)
+fn tdes_cutoff() -> Timestamp {
+    jiff::civil::date(2024, 1, 1)
+        .at(0, 0, 0, 0)
+        .to_zoned(TimeZone::UTC)
+        .map_or(Timestamp::MIN, |at| at.timestamp())
 }
 
 fn content_decrypt(
@@ -89,7 +91,7 @@ fn content_decrypt(
     key: &[u8],
     ciphertext: &[u8],
     auth: Option<&(Vec<u8>, Vec<u8>)>,
-    date: Option<DateTime<Utc>>,
+    date: Option<Timestamp>,
 ) -> Result<Zeroizing<Vec<u8>>, String> {
     use cbc::cipher::{BlockDecryptMut, KeyIvInit, block_padding::Pkcs7};
     let damaged = |_| "the content could not be decrypted: damaged, or not for this key".to_owned();

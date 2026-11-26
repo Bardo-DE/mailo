@@ -22,7 +22,9 @@ const FRAME: &str = ".reader-body article.frame:last-of-type iframe.html";
 
 fn letters(store: &mail_core::SqliteStore) {
     deliver(store, "notice", NOTICE);
-    let date = chrono::Utc::now().to_rfc2822();
+    let date =
+        jiff::fmt::rfc2822::to_string(&jiff::Timestamp::now().to_zoned(jiff::tz::TimeZone::UTC))
+            .expect("a date");
     deliver(
         store,
         "plain",

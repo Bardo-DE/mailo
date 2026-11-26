@@ -12,7 +12,6 @@ use std::collections::HashMap;
 use ui_components::prelude::*;
 
 use super::commands::{COMMANDS, Command};
-use chrono::{DateTime, Utc};
 use keymap::Keymap;
 use mail_client::Client;
 use mail_client::search::{self, ActionHit, PersonHit, Results, Top};
@@ -244,7 +243,9 @@ pub(in crate::ui) fn chips(query: &str) -> Chips {
     if !started.is_empty() {
         return Chips::Offered(started);
     }
-    Chips::Held(search::parse(query, &Utc, &mail_logic::query::unnamed).operator_tokens)
+    Chips::Held(
+        search::parse(query, &jiff::tz::TimeZone::UTC, &mail_logic::query::unnamed).operator_tokens,
+    )
 }
 
 /// `query` with the offered `chip` typed: in place of the word it completes, or as the whole
@@ -290,7 +291,7 @@ pub(in crate::ui) fn complete_syntax(query: &str) -> Option<String> {
 pub(in crate::ui) fn search_now(
     client: &Client,
     query: &str,
-    now: DateTime<Utc>,
+    now: jiff::Timestamp,
 ) -> (Results, HashMap<String, String>) {
     let history = mail_ui_kit::history::history(client);
     let (affinity, mut names) = (history.affinity(), history.names());

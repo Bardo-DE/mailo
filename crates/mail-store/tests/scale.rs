@@ -15,7 +15,7 @@
 //! Its own test binary: beside hundreds of tests running in parallel, the timings get noisy.
 
 use account_core::AccountId;
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_store::{SqliteStore, Store};
@@ -25,8 +25,8 @@ fn acct_account() -> AccountId {
     account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000a1"))
 }
 
-fn at(n: i64) -> DateTime<Utc> {
-    Utc.timestamp_opt(1_700_000_000 + n * 60, 0).unwrap()
+fn at(n: i64) -> Timestamp {
+    Timestamp::from_second(1_700_000_000 + n * 60).unwrap()
 }
 
 fn store() -> (SqliteStore, tempfile::TempDir) {
@@ -109,7 +109,7 @@ fn fill(store: &SqliteStore, count: i64) {
                     provider_threads: Vec::new(),
                     gone: vec![],
                 },
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
             )
             .unwrap();
     }
@@ -355,7 +355,7 @@ mod ingest_throughput {
                 .ingest(
                     acct_account(),
                     batch(&store, b * 500, 500, None),
-                    chrono::Utc::now(),
+                    jiff::Timestamp::now(),
                 )
                 .unwrap();
         }
@@ -385,7 +385,7 @@ mod ingest_throughput {
             .ingest(
                 acct_account(),
                 batch(&store, 0, 10, None),
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
             )
             .unwrap();
         let listed = store.threads(&page(1, Filter::All), at(0)).unwrap();
@@ -398,7 +398,7 @@ mod ingest_throughput {
             std::thread::spawn(move || {
                 let start = Instant::now();
                 store
-                    .ingest(acct_account(), big, chrono::Utc::now())
+                    .ingest(acct_account(), big, jiff::Timestamp::now())
                     .unwrap();
                 done.store(true, Ordering::SeqCst);
                 start.elapsed()
@@ -415,7 +415,7 @@ mod ingest_throughput {
                         id: ChangeId::generate(),
                         changes: vec![Change::MessageStar(message, Star::Starred)],
                     },
-                    chrono::Utc::now(),
+                    jiff::Timestamp::now(),
                 )
                 .unwrap();
             worst = worst.max(start.elapsed());
@@ -448,7 +448,7 @@ mod ingest_throughput {
                 .ingest(
                     acct_account(),
                     batch(&store, 0, 200, Some(thread)),
-                    chrono::Utc::now(),
+                    jiff::Timestamp::now(),
                 )
                 .unwrap();
             start.elapsed()
@@ -459,7 +459,7 @@ mod ingest_throughput {
                 .ingest(
                     acct_account(),
                     batch(&store, b * 200, 200, Some(thread)),
-                    chrono::Utc::now(),
+                    jiff::Timestamp::now(),
                 )
                 .unwrap();
         }
@@ -469,7 +469,7 @@ mod ingest_throughput {
                 .ingest(
                     acct_account(),
                     batch(&store, 9 * 200, 200, Some(thread)),
-                    chrono::Utc::now(),
+                    jiff::Timestamp::now(),
                 )
                 .unwrap();
             start.elapsed()

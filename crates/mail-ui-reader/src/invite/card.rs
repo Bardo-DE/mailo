@@ -1,7 +1,7 @@
 //! What the invitation card says, worked out from the invitation. Pure, so every wording is a
 //! table test away, and the time zone is an argument so a test can name one.
 
-use chrono::TimeZone;
+use jiff::tz::TimeZone;
 use mail_client::invite::{repeats_words, say_when};
 use mail_domain::{Attendance, InviteAnswer, MessageId};
 use mail_pim::ical::{PartStat, Party};
@@ -116,11 +116,11 @@ pub enum Calendar {
 }
 
 /// The card for `invite` in `message`, with times in `zone` by `clock`.
-pub fn card_of<Z: TimeZone>(
+pub fn card_of(
     message: MessageId,
     invite: &Invite,
     answered: Option<&InviteAnswer>,
-    zone: &Z,
+    zone: &TimeZone,
     clock: mail_logic::when::Clock,
 ) -> Card {
     let when = say_when(&invite.when, zone, clock);

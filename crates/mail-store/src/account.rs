@@ -5,7 +5,7 @@
 
 use crate::StoreError;
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{
     AccountCaps, AccountPlan, ArchiveMeans, FolderRoles, Identity, MailboxRole, ServerLabels,
 };
@@ -38,7 +38,7 @@ pub struct NewAccount<'a> {
     /// set survives an account being added again.
     pub identities: &'a [Identity],
     /// When the account was created, kept as it was if the address is already here.
-    pub at: DateTime<Utc>,
+    pub at: Timestamp,
 }
 
 /// Whether an account syncs. Paused, it keeps its mail and its settings and is left out of every

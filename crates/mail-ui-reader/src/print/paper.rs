@@ -28,6 +28,7 @@
 //! the caller through the reader's own fetcher (`native_print`); every other remote image is
 //! named, as the document's `<p class="missing">`.
 
+use jiff::tz::TimeZone;
 use mail_client::Client;
 use mail_client::html_document::{LABELS, Pictures, Printed};
 use mail_reader::{Options, Script};
@@ -303,19 +304,15 @@ pub fn paper_css(default: Cjk) -> String {
 /// `job`'s printout, made for paper: the builder's document with [`paper_css`]'s faces and the
 /// note on pictures, and the consented messages' remote images when `pictures` fetches them.
 /// Blocking: it reads the stored mail, and may fetch.
-pub fn printed<Tz>(
+pub fn printed(
     client: &Client,
     job: super::Job,
     paper: &Paper,
     pictures: Option<&Pictures<'_>>,
-    zone: &Tz,
-    now: chrono::DateTime<chrono::Utc>,
+    zone: &TimeZone,
+    now: jiff::Timestamp,
     clock: mail_logic::when::Clock,
-) -> Result<Printed, String>
-where
-    Tz: chrono::TimeZone,
-    Tz::Offset: std::fmt::Display,
-{
+) -> Result<Printed, String> {
     let style = paper_css(paper.cjk);
     let options = Options {
         pages: job.pages,

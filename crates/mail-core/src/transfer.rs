@@ -14,7 +14,7 @@ use crate::export;
 use crate::formats::Writer;
 use crate::import::{self, Destination, Imported, Source};
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_store::{SqliteStore, Store};
 use std::ffi::OsStr;
 use std::io::ErrorKind;
@@ -132,7 +132,7 @@ pub fn import_into(
     accounts: &mail_logic::accounts::Accounts,
     source: &Source,
     into: &Destination,
-    now: DateTime<Utc>,
+    now: Timestamp,
     progress: &mut dyn FnMut(&Imported),
 ) -> Result<(Imported, Option<AccountId>), CoreError> {
     match into {
@@ -176,7 +176,7 @@ fn slug(query: &str) -> String {
 pub fn selection_size(
     store: &SqliteStore,
     query: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<usize, CoreError> {
     Ok(export::select(store, query, now)?.len())
 }

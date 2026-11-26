@@ -6,7 +6,7 @@
 
 use crate::{ClientError, Query, Topics};
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{AccountPlan, Filter, Folder, Incoming, Label, ServerLabels, View};
 use mail_store::{SqliteStore, Store};
 
@@ -64,7 +64,7 @@ impl Query for Accounts {
 
     /// A plan that does not parse is read as a server's, so the account still has its folders;
     /// an account whose folders or labels cannot be read has none, and the others still do.
-    fn run(&self, store: &SqliteStore, _now: DateTime<Utc>) -> Result<Vec<Account>, ClientError> {
+    fn run(&self, store: &SqliteStore, _now: Timestamp) -> Result<Vec<Account>, ClientError> {
         Ok(store
             .list_accounts()?
             .into_iter()
@@ -121,7 +121,7 @@ impl Query for Views {
 
     const READS: Topics = Topics::VIEWS;
 
-    fn run(&self, store: &SqliteStore, _now: DateTime<Utc>) -> Result<Vec<View>, ClientError> {
+    fn run(&self, store: &SqliteStore, _now: Timestamp) -> Result<Vec<View>, ClientError> {
         Ok(store.views()?)
     }
 }
@@ -153,7 +153,7 @@ impl Query for Counts {
     /// The clock too: a snoozed conversation comes back when its time comes.
     const READS: Topics = Topics::SUMMARIES.union(Topics::LABELS).union(Topics::CLOCK);
 
-    fn run(&self, store: &SqliteStore, now: DateTime<Utc>) -> Result<Counted, ClientError> {
+    fn run(&self, store: &SqliteStore, now: Timestamp) -> Result<Counted, ClientError> {
         Ok(self
             .0
             .iter()
@@ -194,7 +194,7 @@ impl Query for Pins {
 
     const READS: Topics = Topics::SUMMARIES.union(Topics::LABELS).union(Topics::CLOCK);
 
-    fn run(&self, store: &SqliteStore, now: DateTime<Utc>) -> Result<Pinned, ClientError> {
+    fn run(&self, store: &SqliteStore, now: Timestamp) -> Result<Pinned, ClientError> {
         use mail_domain::{PageReq, Property, Query as Asked, ReadState, Sort, SortDir};
         let unread = self
             .pins
@@ -247,7 +247,7 @@ impl Query for DraftsOf {
 
     const READS: Topics = Topics::DRAFTS.union(Topics::OUTBOX);
 
-    fn run(&self, store: &SqliteStore, _now: DateTime<Utc>) -> Result<Self::Output, ClientError> {
+    fn run(&self, store: &SqliteStore, _now: Timestamp) -> Result<Self::Output, ClientError> {
         let mut out = Vec::new();
         for account in &self.0 {
             out.extend(store.drafts(account.clone())?);
@@ -277,7 +277,7 @@ impl Query for VipList {
     fn run(
         &self,
         store: &SqliteStore,
-        _now: DateTime<Utc>,
+        _now: Timestamp,
     ) -> Result<mail_core::vip::Vips, ClientError> {
         Ok(mail_core::vip::read(store))
     }

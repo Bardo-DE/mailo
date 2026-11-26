@@ -26,7 +26,7 @@ pub use cache::{Cached, cached, remember};
 pub use draw::{SIZE, draw};
 
 use crate::error::Logged;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_crypto::smime::Cert;
 use mail_crypto::vmc::{self, MarkProblem};
 use mail_mime::bimi::{self, BimiRecord};
@@ -128,7 +128,7 @@ pub struct Lookup<'a, D> {
     pub http: &'a reqwest::Client,
     /// The mark verifying authorities' roots a certificate must chain to.
     pub anchors: &'a [Cert],
-    pub now: DateTime<Utc>,
+    pub now: Timestamp,
 }
 
 /// Why a domain shows no logo.

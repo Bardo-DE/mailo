@@ -4,7 +4,7 @@
 //! came from so the menu does not show it twice. Mail keeps at most six rows, people at most
 //! three. An empty query is not a search: it is the actions and the five most recent threads.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{Filter, ThreadSummary};
 
 use super::RankedMail;
@@ -85,7 +85,7 @@ pub struct Results {
 ///
 /// `top` is the newest thread. It is not repeated in `mail`, so `top` plus `mail` is those five
 /// (or fewer, when the store has fewer).
-pub fn empty_query(source: &dyn Source, commands: &[Command], now: DateTime<Utc>) -> Results {
+pub fn empty_query(source: &dyn Source, commands: &[Command], now: Timestamp) -> Results {
     let recent = source.listed(&Filter::All, first(RECENT), now);
     let mut mail: Vec<MailHit> = recent
         .into_iter()

@@ -112,7 +112,7 @@ mod tests {
     #[test]
     fn a_paused_account_is_never_due() {
         let store = mail_store::testing::in_memory();
-        let now = chrono::DateTime::UNIX_EPOCH;
+        let now = jiff::Timestamp::UNIX_EPOCH;
         for (id, address) in [
             (acct_imap(), "ada@example.test"),
             (acct_new(), "bo@example.test"),

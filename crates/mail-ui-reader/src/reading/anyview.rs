@@ -217,7 +217,7 @@ pub(super) fn see(client: &Client, message: MessageId, index: usize) -> Seen {
         FileStamp {
             len: ByteLen(len),
             // The message's date stands for the part's: it has no clock of its own.
-            modified: ModTime(message.date.timestamp_nanos_opt().unwrap_or(0)),
+            modified: ModTime(i64::try_from(message.date.as_nanosecond()).unwrap_or(0)),
         },
         Arc::new(BlobBytes::new(client.clone(), blob, len, BUDGET.bytes.0)),
     );

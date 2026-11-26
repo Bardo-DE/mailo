@@ -26,7 +26,7 @@ use crate::act::{Act, Ticket};
 use crate::fetch::{Fetched, Fetcher, Seams};
 use crate::live::{Entry, Job, Live, Query};
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_core::fetch::Event;
 use mail_core::mail::{Clock, SystemClock};
 use mail_domain::MailboxRef;
@@ -379,7 +379,7 @@ impl Client {
     /// threads of its own marks it stale then, at its clock's time; a caller whose time moves
     /// otherwise (a test's virtual clock), or whose client reads on its thread, waits for it and
     /// says so ([`Client::set_clock`], [`Client::invalidate`]).
-    pub fn next_clock(&self) -> Option<DateTime<Utc>> {
+    pub fn next_clock(&self) -> Option<Timestamp> {
         let shared = &self.0.shared;
         crate::clock::next(&shared.store, shared.now())
     }
@@ -706,7 +706,7 @@ impl Shared {
         self.stopping.load(Ordering::Acquire)
     }
 
-    pub(crate) fn now(&self) -> DateTime<Utc> {
+    pub(crate) fn now(&self) -> Timestamp {
         self.clock.read().now()
     }
 

@@ -377,9 +377,7 @@ const CASES: &[Case] = &[
             )
             .unwrap();
             let state = serde_json::to_string(&mail_domain::SendState::Sent {
-                at: chrono::DateTime::parse_from_rfc3339("2023-01-02T00:00:00Z")
-                    .unwrap()
-                    .to_utc(),
+                at: "2023-01-02T00:00:00Z".parse::<jiff::Timestamp>().unwrap(),
                 message: None,
             })
             .unwrap();
@@ -1126,7 +1124,7 @@ fn own_plan() -> mail_domain::AccountPlan {
         smtp_port: 465,
         login: None,
     };
-    let at = chrono::DateTime::from_timestamp(1_700_000_000, 0).unwrap();
+    let at = jiff::Timestamp::from_second(1_700_000_000).unwrap();
     mail_domain::presets::manual("me@example.test", &manual, at).plan
 }
 
@@ -1497,7 +1495,7 @@ fn the_account_preferences_work_on_a_database_that_was_at_the_last_version_on_ma
     let store = SqliteStore::open(&path, dir.path()).unwrap();
     assert!(!store.account_prefs(account()).unwrap().keep_labels);
     store
-        .set_account_keeps_labels(account(), true, chrono::Utc::now())
+        .set_account_keeps_labels(account(), true, jiff::Timestamp::now())
         .unwrap();
     assert!(store.account_prefs(account()).unwrap().keep_labels);
 }

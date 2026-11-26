@@ -64,7 +64,7 @@ impl IndexEntry {
             title: found.title.clone(),
             subtitle: found.subtitle.clone(),
             keywords: found.keywords.clone(),
-            updated: found.updated.timestamp(),
+            updated: found.updated.as_second(),
             space: SpaceScope::Any,
         }
     }

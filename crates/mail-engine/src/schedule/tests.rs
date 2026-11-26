@@ -2,7 +2,6 @@
 //! scripted, nothing that reaches a server.
 
 use super::*;
-use chrono::TimeZone;
 use mail_domain::Retry;
 use mail_domain::SyncCursor;
 use mail_domain::id::account_id_from_uuid;
@@ -24,8 +23,13 @@ fn acct_gone() -> AccountId {
     account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000a3"))
 }
 
-fn at(second: i64) -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 10, 1, 12, 0, 0).unwrap() + TimeDelta::seconds(second)
+fn at(second: i64) -> Timestamp {
+    jiff::civil::date(2026, 10, 1)
+        .at(12, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp()
+        + SignedDuration::from_secs(second)
 }
 
 fn current(live: Live) -> Link {
@@ -71,7 +75,7 @@ fn a_wake_sleeps_until_its_time_and_a_moment_over() {
 
 #[test]
 fn a_wake_at_the_end_of_time_is_capped_not_overflowed() {
-    assert_eq!(delay(DateTime::<Utc>::MAX_UTC, at(0)), FAR + SLACK);
+    assert_eq!(delay(Timestamp::MAX, at(0)), FAR + SLACK);
 }
 
 #[test]
@@ -432,7 +436,11 @@ fn an_account_with_a_recorded_pass_begins_current_as_of_it() {
     stamped(&store, acct_known(), "INBOX", "2026-10-01 11:55:30");
     // The newest of its mailboxes' stamps, not the first.
     stamped(&store, acct_known(), "Sent", "2026-10-01 11:58:00");
-    let stamp = Utc.with_ymd_and_hms(2026, 10, 1, 11, 58, 0).unwrap();
+    let stamp = jiff::civil::date(2026, 10, 1)
+        .at(11, 58, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp();
     assert_eq!(last_synced(&store, acct_known()), Some(stamp));
     assert_eq!(
         probe(&store, acct_known(), at(0)),
@@ -448,14 +456,14 @@ fn an_account_with_a_recorded_pass_begins_current_as_of_it() {
 
 #[test]
 fn the_table_of_what_a_link_begins_as() {
-    let earlier = at(0) - TimeDelta::minutes(3);
-    let later = at(0) + TimeDelta::minutes(3);
+    let earlier = at(0) - SignedDuration::from_mins(3);
+    let later = at(0) + SignedDuration::from_mins(3);
     let rests = |at| Link::Current {
         at,
         trouble: vec![],
         live: Live::Polling,
     };
-    let cases: [(&str, Option<DateTime<Utc>>, bool, Link); 5] = [
+    let cases: [(&str, Option<Timestamp>, bool, Link); 5] = [
         ("nothing at all", None, false, Link::Fresh),
         ("mail but no time", None, true, rests(at(0))),
         ("a time", Some(earlier), false, rests(earlier)),
@@ -583,8 +591,8 @@ impl Scripted {
 }
 
 impl Host for Scripted {
-    fn now(&self) -> DateTime<Utc> {
-        Utc::now()
+    fn now(&self) -> Timestamp {
+        Timestamp::now()
     }
 
     fn schedule(&self) -> Schedule {

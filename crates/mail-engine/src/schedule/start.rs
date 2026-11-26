@@ -1,7 +1,7 @@
 //! Where each account's link begins, and how the set of links follows the set of accounts.
 
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{Filter, JMAP_ALL, MailboxRef};
 use mail_runtime::Logged;
 use mail_runtime::fetch::{Link, Live};
@@ -13,7 +13,7 @@ use std::time::Duration;
 /// (`SqliteStore::passes`), or where there is none yet the newest mailbox stamp, which is all a
 /// store from before that record has. The stamp moves as a pass ingests, so it says progress
 /// rather than a pass that ran to its end, and is only the fallback.
-pub fn last_synced(store: &SqliteStore, account: AccountId) -> Option<DateTime<Utc>> {
+pub fn last_synced(store: &SqliteStore, account: AccountId) -> Option<Timestamp> {
     let finished = store
         .passes(account.clone())
         .or_log("how the account's last pass ended could not be read")
@@ -28,7 +28,7 @@ pub fn last_synced(store: &SqliteStore, account: AccountId) -> Option<DateTime<U
 
 /// Whether the store holds anything of `account`'s: a cursor, or mail that an import left
 /// without one.
-fn has_mail(store: &SqliteStore, account: AccountId, now: DateTime<Utc>) -> bool {
+fn has_mail(store: &SqliteStore, account: AccountId, now: Timestamp) -> bool {
     let cursor = |path: &str| {
         store
             .cursor(&MailboxRef {
@@ -53,7 +53,7 @@ fn has_mail(store: &SqliteStore, account: AccountId, now: DateTime<Utc>) -> bool
 /// said to be current as of `now`, so that it is not shown as stale for a reason nobody can
 /// give. Either way it polls again at once: a window opening on mail that is minutes old is
 /// what the old loop answered with a pass a beat after the first paint.
-pub fn link_for(last: Option<DateTime<Utc>>, mail: bool, now: DateTime<Utc>) -> Link {
+pub fn link_for(last: Option<Timestamp>, mail: bool, now: Timestamp) -> Link {
     match (last, mail) {
         (None, false) => Link::Fresh,
         (last, _) => Link::Current {
@@ -65,7 +65,7 @@ pub fn link_for(last: Option<DateTime<Utc>>, mail: bool, now: DateTime<Utc>) -> 
 }
 
 /// [`link_for`], asking the store.
-pub fn probe(store: &SqliteStore, account: AccountId, now: DateTime<Utc>) -> Link {
+pub fn probe(store: &SqliteStore, account: AccountId, now: Timestamp) -> Link {
     link_for(
         last_synced(store, account.clone()),
         has_mail(store, account, now),
@@ -77,7 +77,7 @@ pub fn probe(store: &SqliteStore, account: AccountId, now: DateTime<Utc>) -> Lin
 pub fn initial(
     store: &SqliteStore,
     accounts: &[(AccountId, Duration)],
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> BTreeMap<AccountId, Link> {
     accounts
         .iter()

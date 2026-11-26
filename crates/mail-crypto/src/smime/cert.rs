@@ -4,8 +4,8 @@
 use super::asn1;
 use super::smime_error;
 use crate::CryptoError;
-use chrono::{DateTime, Utc};
 use der::{Decode, Encode};
+use jiff::Timestamp;
 use mail_domain::{CertFingerprint, CertSource, KeyTrust, SecretHeld, SmimeCert};
 use sha2::{Digest, Sha256};
 use x509_cert::Certificate;
@@ -106,11 +106,11 @@ impl Cert {
             .collect()
     }
 
-    pub fn not_before(&self) -> DateTime<Utc> {
+    pub fn not_before(&self) -> Timestamp {
         instant(self.inner.tbs_certificate.validity.not_before)
     }
 
-    pub fn not_after(&self) -> DateTime<Utc> {
+    pub fn not_after(&self) -> Timestamp {
         instant(self.inner.tbs_certificate.validity.not_after)
     }
 
@@ -249,7 +249,7 @@ impl Cert {
     }
 
     /// The store's record of it: `chain` is the issuers that came with it.
-    pub fn record(&self, chain: &[Cert], source: CertSource, now: DateTime<Utc>) -> SmimeCert {
+    pub fn record(&self, chain: &[Cert], source: CertSource, now: Timestamp) -> SmimeCert {
         SmimeCert {
             fingerprint: self.fingerprint(),
             subject: self.subject(),
@@ -269,11 +269,11 @@ impl Cert {
     }
 }
 
-fn instant(time: x509_cert::time::Time) -> DateTime<Utc> {
+fn instant(time: x509_cert::time::Time) -> Timestamp {
     let since = time.to_unix_duration();
-    DateTime::from_timestamp(
+    Timestamp::new(
         i64::try_from(since.as_secs()).unwrap_or(i64::MAX),
-        since.subsec_nanos(),
+        i32::try_from(since.subsec_nanos()).unwrap_or(0),
     )
-    .unwrap_or(DateTime::<Utc>::MAX_UTC)
+    .unwrap_or(Timestamp::MAX)
 }

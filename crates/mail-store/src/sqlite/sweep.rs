@@ -29,7 +29,7 @@
 use super::SqliteStore;
 use super::forget::{Scan, each_text, select, tables, uuids};
 use crate::StoreError;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::{Duration, SystemTime};
@@ -68,7 +68,7 @@ pub struct BlobsSwept {
 impl SqliteStore {
     /// Sweep the blobs at most once a day, whichever process asks: `None` when one ran within the
     /// day before `now`. Takes the time a sweep ran from a marker beside the blobs.
-    pub fn sweep_blobs_daily(&self, now: DateTime<Utc>) -> Result<Option<BlobsSwept>, StoreError> {
+    pub fn sweep_blobs_daily(&self, now: Timestamp) -> Result<Option<BlobsSwept>, StoreError> {
         let marker = self.files().root().join(MARKER);
         let at = SystemTime::from(now);
         let recent = std::fs::metadata(&marker)
@@ -80,7 +80,12 @@ impl SqliteStore {
         }
         let swept = self.sweep_blobs(now)?;
         std::fs::create_dir_all(self.files().root())
-            .and_then(|()| std::fs::write(&marker, now.to_rfc3339()))
+            .and_then(|()| {
+                std::fs::write(
+                    &marker,
+                    now.display_with_offset(jiff::tz::Offset::UTC).to_string(),
+                )
+            })
             .map_err(|e| StoreError::Blob(MARKER.to_owned(), e.to_string()))?;
         Ok(Some(swept))
     }
@@ -91,12 +96,12 @@ impl SqliteStore {
     ///
     /// Reads under no lock but a reader's, and holds the writer only to delete rows and move their
     /// files aside; the files are deleted after, with it let go of.
-    pub fn sweep_blobs(&self, now: DateTime<Utc>) -> Result<BlobsSwept, StoreError> {
+    pub fn sweep_blobs(&self, now: Timestamp) -> Result<BlobsSwept, StoreError> {
         // As SQLite writes `datetime('now')`, which is what a row's time is, so the two compare as
         // text.
         let cutoff: String = self.reader().query_row(
             "SELECT datetime(?1, 'unixepoch')",
-            [(now - BLOB_GRACE).timestamp()],
+            [(now - BLOB_GRACE).as_second()],
             |r| r.get(0),
         )?;
         let mut swept = BlobsSwept::default();
@@ -138,7 +143,7 @@ impl SqliteStore {
         // Seen unnamed before, long enough ago, is what is taken; the rest wait, and are kept on
         // the list with the time they were first seen.
         let before = self.candidates_seen();
-        let first_time = now.timestamp();
+        let first_time = now.as_second();
         let ripe = first_time - BLOB_GRACE_DELETE.as_secs() as i64;
         let mut next: HashMap<(&'static str, String), i64> = HashMap::new();
         unused.retain(|id, _| match before.get(&("blob", id.clone())) {

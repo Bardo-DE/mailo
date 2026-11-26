@@ -2,7 +2,7 @@
 //! for, such as the matches a server's search found.
 
 use crate::{ClientError, Query, Topics};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{ThreadId, ThreadSummary};
 use mail_store::{SqliteStore, Store, StoreError};
 
@@ -21,11 +21,7 @@ impl Query for Summaries {
 
     const READS: Topics = Topics::SUMMARIES;
 
-    fn run(
-        &self,
-        store: &SqliteStore,
-        _now: DateTime<Utc>,
-    ) -> Result<Vec<ThreadSummary>, ClientError> {
+    fn run(&self, store: &SqliteStore, _now: Timestamp) -> Result<Vec<ThreadSummary>, ClientError> {
         let mut found = Vec::with_capacity(self.0.len());
         for id in &self.0 {
             match store.thread(*id) {

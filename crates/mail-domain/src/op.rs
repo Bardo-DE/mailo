@@ -34,7 +34,7 @@ use crate::remote::MailboxRef;
 use crate::state::{
     FollowUp, MailboxRole, MailboxSet, Membership, Mute, Pin, ReadState, Snooze, Star,
 };
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// What an operation acts on. Plural: "mark 40 as read" is one action with one undo entry
@@ -268,7 +268,7 @@ pub enum RemoteIntent {
     Append {
         mailbox: MailboxRef,
         flags: Vec<crate::remote::SystemFlag>,
-        date: Option<DateTime<Utc>>,
+        date: Option<Timestamp>,
         raw: BlobId,
     },
     /// Keep a copy of a draft in the server's Drafts mailbox, in place of any copy put there
@@ -368,7 +368,7 @@ impl Op {
         thread: &Thread,
         messages: &[Message],
         caps: &AccountCaps,
-        _now: DateTime<Utc>,
+        _now: Timestamp,
     ) -> Applied {
         let selected = select(target, messages);
         let id = thread.summary.id;

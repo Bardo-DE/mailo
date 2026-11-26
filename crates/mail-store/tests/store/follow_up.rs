@@ -102,7 +102,7 @@ fn both_stores_keep_the_reminder_and_list_the_waiting_in_due_order() {
         let step = patch(changes);
         for (store_name, store) in stores {
             store
-                .apply(acct_account(), &step, chrono::Utc::now())
+                .apply(acct_account(), &step, jiff::Timestamp::now())
                 .unwrap();
             let listed: Vec<ThreadId> = store
                 .follow_ups()
@@ -183,7 +183,7 @@ fn an_undone_reminder_is_what_it_was_in_both_stores() {
             at(60),
         );
         store
-            .apply(acct_account(), &applied.forward, chrono::Utc::now())
+            .apply(acct_account(), &applied.forward, jiff::Timestamp::now())
             .unwrap();
         assert_eq!(
             store.thread(thread(2)).unwrap().summary.follow_up,
@@ -191,7 +191,7 @@ fn an_undone_reminder_is_what_it_was_in_both_stores() {
         );
         assert_eq!(store.follow_ups().unwrap().len(), 1);
         store
-            .apply(acct_account(), &applied.inverse, chrono::Utc::now())
+            .apply(acct_account(), &applied.inverse, jiff::Timestamp::now())
             .unwrap();
         assert_eq!(
             store.thread(thread(2)).unwrap().summary.follow_up,

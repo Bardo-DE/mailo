@@ -6,7 +6,6 @@
 //! draws what these answer, so the tests drive these and not the markup.
 
 use account_core::AccountId;
-use chrono::{DateTime, TimeZone, Utc};
 use mail_client::Client;
 use mail_client::rules::manage::{self, ConditionError, SaveError};
 use mail_domain::{AfterMatch, Filter, LabelId, Rule, RuleId, RuleState};
@@ -53,7 +52,7 @@ pub fn matching(
     client: &Client,
     account: AccountId,
     filter: Filter,
-    now: DateTime<Utc>,
+    now: jiff::Timestamp,
 ) -> Option<usize> {
     client
         .rules_manage()
@@ -67,7 +66,7 @@ pub fn apply_to(
     client: &Client,
     threads: &[mail_domain::ThreadId],
     sending: mail_client::rules::manage::Sending,
-    now: DateTime<Utc>,
+    now: jiff::Timestamp,
 ) -> String {
     match client.rules_manage().apply_to(threads, sending, now) {
         Ok(acted) => copy::status::rules_applied(acted),
@@ -89,10 +88,10 @@ pub fn does(rule: &Rule) -> String {
 }
 
 /// The condition `text` means, or why a rule cannot use it, in words.
-pub fn read_condition<Tz: TimeZone>(
+pub fn read_condition(
     text: &str,
     labels: &[(String, LabelId)],
-    zone: &Tz,
+    zone: &jiff::tz::TimeZone,
 ) -> Result<Filter, String> {
     manage::read_condition(text, labels, zone).map_err(|why| refusal(&why))
 }
@@ -120,11 +119,11 @@ fn refusal(why: &ConditionError) -> String {
 }
 
 /// Keep `draft` as a rule on `account`, or say why not.
-pub fn save<Tz: TimeZone>(
+pub fn save(
     client: &Client,
     account: AccountId,
     draft: &Draft,
-    zone: &Tz,
+    zone: &jiff::tz::TimeZone,
 ) -> Result<Rule, String> {
     client
         .rules_manage()
@@ -171,7 +170,7 @@ pub fn delete(client: &Client, rule: &Rule) -> Result<String, String> {
 pub fn run(
     client: &Client,
     rule: &Rule,
-    now: DateTime<Utc>,
+    now: jiff::Timestamp,
     report: &(dyn Fn(usize) + Sync),
 ) -> Result<String, String> {
     let ran = client

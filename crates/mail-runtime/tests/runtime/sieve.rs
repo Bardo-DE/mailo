@@ -8,7 +8,6 @@
 
 use account_core::SecretText;
 use account_core::{AccountId, Credential};
-use chrono::{TimeZone, Utc};
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::{AfterMatch, Filter, Rule, RuleAction, RuleId, RuleState, TextMatch, Tls};
 use mail_proto::sieve::{Deleted, Endpoint, Places, SieveOutcome, Takeover, Unmappable};
@@ -163,8 +162,12 @@ fn rule(position: u32, name: &str, filter: Filter, actions: Vec<RuleAction>) -> 
     }
 }
 
-fn now() -> chrono::DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 10, 1, 0, 0, 0).unwrap()
+fn now() -> jiff::Timestamp {
+    jiff::civil::date(2026, 10, 1)
+        .at(0, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp()
 }
 
 fn rules() -> Vec<Rule> {

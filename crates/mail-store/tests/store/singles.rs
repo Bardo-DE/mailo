@@ -20,7 +20,7 @@ fn put(store: &SqliteStore, messages: &[Message]) {
         .map(|m| Change::MessageUpsert(Box::new(m.clone())))
         .collect();
     store
-        .apply(acct_account(), &patch(changes), chrono::Utc::now())
+        .apply(acct_account(), &patch(changes), jiff::Timestamp::now())
         .unwrap();
 }
 

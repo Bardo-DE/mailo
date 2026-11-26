@@ -4,7 +4,7 @@
 //! what fills them is read from the client's store.
 
 use crate::Client;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_core::SigningStore;
 use mail_core::message as core;
 use mail_domain::{BlobId, Message, MessageId, ThreadId};
@@ -205,7 +205,7 @@ impl Looking<'_> {
         secrets: &dyn SigningStore,
         message: MessageId,
         body: Option<BlobId>,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Opening {
         self.of
             .sealed(self.client.store(), secrets, message, body, now)
@@ -218,7 +218,7 @@ impl Looking<'_> {
         message: MessageId,
         body: Option<BlobId>,
         passphrase: Password,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Opening {
         self.of
             .unlocked(self.client.store(), secrets, message, body, passphrase, now)

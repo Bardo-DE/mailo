@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use account_core::AccountId;
-use chrono::{DateTime, SecondsFormat, TimeDelta, Utc};
+use jiff::{SignedDuration, Timestamp};
 use mail_domain::{
     AccountCaps, Change, ChangeId, Cursor, Draft, DraftId, Filter, FollowUp, Ingest, Label,
     LabelId, MailboxRef, MatchCtx, Membership, Message, MessageId, MessageKey, Mute, OutboxId,
@@ -43,7 +43,7 @@ pub struct MemoryStore {
 }
 
 /// A message that could not be read, and when it was last tried.
-type Tried = (mail_domain::RemoteRef, DateTime<Utc>);
+type Tried = (mail_domain::RemoteRef, Timestamp);
 
 #[derive(Debug, Clone)]
 struct Inner {
@@ -60,7 +60,7 @@ struct Inner {
     /// Addresses of messages deleted forever, until the server no longer lists them.
     destroyed: Vec<destroyed::DestroyedRow>,
     /// Messages a search of the server brought here, with when. Dropped with the message.
-    found: BTreeMap<MessageId, (AccountId, DateTime<Utc>)>,
+    found: BTreeMap<MessageId, (AccountId, Timestamp)>,
     /// Messages the server moved to where it did not say, until a sync finds them: the
     /// `unplaced` table, with how long each has been looked for.
     unplaced: BTreeMap<(AccountId, MessageId), crate::dispatch::Unplaced>,
@@ -72,7 +72,7 @@ struct Inner {
     /// Saved views, by id, each with its place among them.
     views: BTreeMap<mail_domain::ViewId, (i64, mail_domain::View)>,
     /// When each conversation was last opened: History.
-    opened: BTreeMap<ThreadId, DateTime<Utc>>,
+    opened: BTreeMap<ThreadId, Timestamp>,
     /// The VIPs, by address, each with the name they were marked with.
     vips: BTreeMap<String, Option<String>>,
     rules: BTreeMap<mail_domain::RuleId, mail_domain::Rule>,
@@ -152,7 +152,7 @@ struct OutboxRow {
     /// The act that queued it: the id of the patch it applied.
     forward: Option<mail_domain::UndoId>,
     attempts: u32,
-    next_attempt: DateTime<Utc>,
+    next_attempt: Timestamp,
 }
 
 #[derive(Debug, Clone)]
@@ -240,15 +240,11 @@ impl MemoryStore {
 }
 
 impl Store for MemoryStore {
-    fn threads(
-        &self,
-        query: &Query,
-        now: DateTime<Utc>,
-    ) -> Result<Page<ThreadSummary>, StoreError> {
+    fn threads(&self, query: &Query, now: Timestamp) -> Result<Page<ThreadSummary>, StoreError> {
         self.inner.borrow().threads(query, now)
     }
 
-    fn count(&self, filter: &Filter, now: DateTime<Utc>) -> Result<u64, StoreError> {
+    fn count(&self, filter: &Filter, now: Timestamp) -> Result<u64, StoreError> {
         Ok(self.inner.borrow().matching(filter, now).len() as u64)
     }
 
@@ -266,7 +262,7 @@ impl Store for MemoryStore {
         filter: &Filter,
         k: usize,
         window: &[ThreadId],
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Vec<(ThreadSummary, f64)>, StoreError> {
         if crate::sql::match_needles(filter).is_empty() {
             return Ok(Vec::new());
@@ -289,11 +285,11 @@ impl Store for MemoryStore {
     fn unfetched_in(
         &self,
         mailbox: &MailboxRef,
-        since: Option<DateTime<Utc>>,
+        since: Option<Timestamp>,
         limit: u32,
     ) -> Result<Vec<RemoteRef>, StoreError> {
         let inner = self.inner.borrow();
-        let mut with_dates: Vec<(DateTime<Utc>, MessageId, RemoteRef)> = Vec::new();
+        let mut with_dates: Vec<(Timestamp, MessageId, RemoteRef)> = Vec::new();
         for m in inner.messages.values() {
             if !matches!(m.body, mail_domain::Body::Absent) || since.is_some_and(|at| m.date < at) {
                 continue;
@@ -320,7 +316,7 @@ impl Store for MemoryStore {
         limit: u32,
     ) -> Result<Vec<(ThreadId, RemoteRef)>, StoreError> {
         let inner = self.inner.borrow();
-        let mut with_dates: Vec<(DateTime<Utc>, MessageId, ThreadId, RemoteRef)> = Vec::new();
+        let mut with_dates: Vec<(Timestamp, MessageId, ThreadId, RemoteRef)> = Vec::new();
         for m in inner.messages.values() {
             if !matches!(m.body, mail_domain::Body::Absent) || !threads.contains(&m.thread) {
                 continue;
@@ -363,18 +359,14 @@ impl Store for MemoryStore {
             }))
     }
 
-    fn mark_flags_swept(&self, mailbox: &MailboxRef, at: DateTime<Utc>) -> Result<(), StoreError> {
+    fn mark_flags_swept(&self, mailbox: &MailboxRef, at: Timestamp) -> Result<(), StoreError> {
         self.inner
             .borrow_mut()
             .mark_swept(mailbox, |s| s.flags = Some(at));
         Ok(())
     }
 
-    fn mark_expunges_swept(
-        &self,
-        mailbox: &MailboxRef,
-        at: DateTime<Utc>,
-    ) -> Result<(), StoreError> {
+    fn mark_expunges_swept(&self, mailbox: &MailboxRef, at: Timestamp) -> Result<(), StoreError> {
         self.inner
             .borrow_mut()
             .mark_swept(mailbox, |s| s.expunges = Some(at));
@@ -407,7 +399,7 @@ impl Store for MemoryStore {
     fn unreadable_since(
         &self,
         mailbox: &MailboxRef,
-        since: DateTime<Utc>,
+        since: Timestamp,
     ) -> Result<Vec<mail_domain::RemoteRef>, StoreError> {
         Ok(self
             .inner
@@ -425,7 +417,7 @@ impl Store for MemoryStore {
         &self,
         mailbox: &MailboxRef,
         remotes: &[mail_domain::RemoteRef],
-        at: DateTime<Utc>,
+        at: Timestamp,
     ) -> Result<(), StoreError> {
         let mut inner = self.inner.borrow_mut();
         let tried = inner
@@ -462,7 +454,7 @@ impl Store for MemoryStore {
         &self,
         account: AccountId,
         caps: &AccountCaps,
-        _now: DateTime<Utc>,
+        _now: Timestamp,
     ) -> Result<(), StoreError> {
         self.inner.borrow_mut().caps.insert(account, caps.clone());
         Ok(())
@@ -643,7 +635,7 @@ impl Store for MemoryStore {
         &self,
         account: AccountId,
         messages: &[MessageId],
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), StoreError> {
         self.inner.borrow_mut().mark_found(account, messages, now)
     }
@@ -680,7 +672,7 @@ impl Store for MemoryStore {
         &self,
         id: DraftId,
         state: &SendState,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), StoreError> {
         let mut inner = self.inner.borrow_mut();
         let draft = inner.drafts.get_mut(&id).ok_or(StoreError::NoDraft(id))?;
@@ -718,7 +710,7 @@ impl Store for MemoryStore {
         )))
     }
 
-    fn record_opened(&self, thread: ThreadId, at: DateTime<Utc>) -> Result<(), StoreError> {
+    fn record_opened(&self, thread: ThreadId, at: Timestamp) -> Result<(), StoreError> {
         self.inner.borrow_mut().record_opened(thread, at);
         Ok(())
     }
@@ -760,7 +752,7 @@ impl Store for MemoryStore {
         &self,
         account: AccountId,
         vacation: Option<&mail_domain::Vacation>,
-        _now: DateTime<Utc>,
+        _now: Timestamp,
     ) -> Result<(), StoreError> {
         self.inner.borrow_mut().put_vacation(account, vacation);
         Ok(())
@@ -778,12 +770,7 @@ impl Store for MemoryStore {
         Ok(message)
     }
 
-    fn apply(
-        &self,
-        account: AccountId,
-        patch: &Patch,
-        _now: DateTime<Utc>,
-    ) -> Result<(), StoreError> {
+    fn apply(&self, account: AccountId, patch: &Patch, _now: Timestamp) -> Result<(), StoreError> {
         let mut inner = self.inner.borrow_mut();
         inner.accounts.insert(account);
         for change in &patch.changes {
@@ -797,7 +784,7 @@ impl Store for MemoryStore {
         account: AccountId,
         ingest: Ingest,
         rows: &[mail_domain::Row],
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<crate::Ingested, StoreError> {
         self.inner.borrow_mut().ingest(account, &ingest, rows, now)
     }
@@ -806,7 +793,7 @@ impl Store for MemoryStore {
         &self,
         account: AccountId,
         filed: &[(RemoteRef, mail_domain::MailboxRole)],
-        _now: DateTime<Utc>,
+        _now: Timestamp,
     ) -> Result<Patch, StoreError> {
         self.inner.borrow_mut().refile(account, filed)
     }
@@ -815,7 +802,7 @@ impl Store for MemoryStore {
         &self,
         account: AccountId,
         import: mail_domain::Import,
-        _now: DateTime<Utc>,
+        _now: Timestamp,
     ) -> Result<Patch, StoreError> {
         self.inner.borrow_mut().import(account, &import)
     }
@@ -829,7 +816,7 @@ impl Store for MemoryStore {
         account: AccountId,
         intent: RemoteIntent,
         undo: &Patch,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Option<OutboxId>, StoreError> {
         self.inner
             .borrow_mut()
@@ -853,7 +840,7 @@ impl Store for MemoryStore {
     fn outbox_due(
         &self,
         account: AccountId,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Vec<OutboxEntry>, StoreError> {
         self.inner.borrow().outbox_due(account, now)
     }
@@ -865,8 +852,8 @@ impl Store for MemoryStore {
     fn outbox_next(
         &self,
         account: AccountId,
-        after: DateTime<Utc>,
-    ) -> Result<Option<DateTime<Utc>>, StoreError> {
+        after: Timestamp,
+    ) -> Result<Option<Timestamp>, StoreError> {
         Ok(self
             .inner
             .borrow()
@@ -883,7 +870,7 @@ impl Store for MemoryStore {
         limit: u32,
     ) -> Result<Vec<mail_domain::RemoteRef>, StoreError> {
         let inner = self.inner.borrow();
-        let mut with_dates: Vec<(chrono::DateTime<chrono::Utc>, mail_domain::RemoteRef)> = inner
+        let mut with_dates: Vec<(jiff::Timestamp, mail_domain::RemoteRef)> = inner
             .messages
             .values()
             .filter(|m| m.account == account && matches!(m.body, mail_domain::Body::Absent))
@@ -932,7 +919,7 @@ impl Store for MemoryStore {
         &self,
         id: OutboxId,
         settle: Settle,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), StoreError> {
         self.inner.borrow_mut().outbox_settle(id, settle, now)
     }
@@ -945,7 +932,7 @@ impl Store for MemoryStore {
         &self,
         message: MessageId,
         answer: ReceiptAnswer,
-        _now: DateTime<Utc>,
+        _now: Timestamp,
     ) -> Result<ReceiptAnswer, StoreError> {
         let mut inner = self.inner.borrow_mut();
         if !inner.messages.contains_key(&message) {
@@ -1170,11 +1157,7 @@ impl Inner {
     }
 
     /// One page, filtered only by [`Filter::fit`].
-    fn threads(
-        &self,
-        query: &Query,
-        now: DateTime<Utc>,
-    ) -> Result<Page<ThreadSummary>, StoreError> {
+    fn threads(&self, query: &Query, now: Timestamp) -> Result<Page<ThreadSummary>, StoreError> {
         let property = query.sort.property;
         let mut keyed = Vec::new();
         for summary in self.matching(&query.filter, now) {
@@ -1214,7 +1197,7 @@ impl Inner {
     /// `body_text` is every message body, oldest first, joined with newlines. Co-occurrence
     /// is defined on the whole thread, and [`MatchCtx`] has one body slot. A phrase can
     /// therefore sit across that join; FTS5 will not, because a phrase cannot cross rows.
-    fn matching(&self, filter: &Filter, now: DateTime<Utc>) -> Vec<ThreadSummary> {
+    fn matching(&self, filter: &Filter, now: Timestamp) -> Vec<ThreadSummary> {
         let ids: Vec<ThreadId> = self.threads.keys().copied().collect();
         let vips: Vec<String> = self.vips.keys().cloned().collect();
         let mut out = Vec::new();
@@ -1504,7 +1487,7 @@ impl Inner {
         account: AccountId,
         ingest: &Ingest,
         rows: &[mail_domain::Row],
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<crate::Ingested, StoreError> {
         self.accounts.insert(account.clone());
         let mut changes = Vec::new();
@@ -1824,7 +1807,7 @@ impl Inner {
         intent: &RemoteIntent,
         undo: &Patch,
         forward: Option<mail_domain::UndoId>,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Option<OutboxId>, StoreError> {
         let Some(op) = self.resolve_intent(account.clone(), intent)? else {
             return Ok(None);
@@ -1950,7 +1933,7 @@ impl Inner {
 
     /// One [`mail_domain::Row`], as `SqliteStore::write_row` writes it. Whether it changed the
     /// keys or certificates held.
-    fn write_row(&mut self, row: &mail_domain::Row, at: DateTime<Utc>) -> Result<bool, StoreError> {
+    fn write_row(&mut self, row: &mail_domain::Row, at: Timestamp) -> Result<bool, StoreError> {
         use mail_domain::Row;
         match row {
             Row::JunkTaught {
@@ -2013,7 +1996,7 @@ impl Inner {
         &mut self,
         forward: mail_domain::UndoId,
         inverse: &Patch,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), StoreError> {
         let Some(id) = self
             .outbox
@@ -2237,7 +2220,7 @@ impl Inner {
     fn outbox_due(
         &self,
         account: AccountId,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Vec<OutboxEntry>, StoreError> {
         let lookup = |m: MessageId| self.addresses_now(account.clone(), m);
         let mut out = Vec::new();
@@ -2282,7 +2265,7 @@ impl Inner {
         &mut self,
         id: OutboxId,
         settle: Settle,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), StoreError> {
         // As `SqliteStore::settle`: a draft's upload replaced while it ran has no row to settle,
         // and no other row is gone.
@@ -2317,14 +2300,14 @@ impl Inner {
                     let attempts = self.outbox[&id].attempts;
                     let floor = match &retry {
                         Retry::After(delay) => {
-                            TimeDelta::from_std(*delay).unwrap_or(TimeDelta::zero())
+                            SignedDuration::try_from(*delay).unwrap_or(SignedDuration::ZERO)
                         }
-                        _ => TimeDelta::zero(),
+                        _ => SignedDuration::ZERO,
                     };
                     // `attempts` is the count before this failure, matching `sqlite::outbox`.
                     let wait = backoff(attempts).max(floor);
-                    let when = now.checked_add_signed(wait).ok_or_else(|| {
-                        StoreError::db("next_attempt overflowed DateTime".to_owned())
+                    let when = now.checked_add(wait).map_err(|e| {
+                        StoreError::db(format!("next_attempt overflowed Timestamp: {e}"))
                     })?;
                     let row = self
                         .outbox
@@ -2334,8 +2317,8 @@ impl Inner {
                     row.next_attempt = when;
                 }
                 Retry::NeedsReauth | Retry::NeedsGrant => {
-                    let when = now.checked_add_signed(reauth_delay()).ok_or_else(|| {
-                        StoreError::db("next_attempt overflowed DateTime".to_owned())
+                    let when = now.checked_add(reauth_delay()).map_err(|e| {
+                        StoreError::db(format!("next_attempt overflowed Timestamp: {e}"))
                     })?;
                     self.outbox
                         .get_mut(&id)
@@ -2410,8 +2393,8 @@ fn thread_corpus(messages: &[Message]) -> Option<String> {
 }
 
 /// Fixed nine-digit nanoseconds, the same text `sqlite::row::from_time` stores.
-fn timestamp(at: DateTime<Utc>) -> String {
-    at.to_rfc3339_opts(SecondsFormat::Nanos, true)
+fn timestamp(at: Timestamp) -> String {
+    format!("{:.9}", at)
 }
 
 /// Where a thread stands in a sort: its value for the sort, then its date and its id, the
@@ -2524,14 +2507,13 @@ fn row_to_remote(row: &RemoteRow) -> Result<RemoteRef, StoreError> {
 }
 
 /// 1s, 2s, 4s … capped at an hour. `attempts` is the count already recorded.
-fn backoff(attempts: u32) -> TimeDelta {
+fn backoff(attempts: u32) -> SignedDuration {
     let secs = 1i64 << attempts.min(12);
-    TimeDelta::try_seconds(secs.min(3600)).unwrap_or(TimeDelta::zero())
+    SignedDuration::from_secs(secs.min(3600))
 }
 
-fn reauth_delay() -> TimeDelta {
-    TimeDelta::try_hours(24)
-        .unwrap_or_else(|| TimeDelta::try_seconds(24 * 3600).unwrap_or(TimeDelta::zero()))
+fn reauth_delay() -> SignedDuration {
+    SignedDuration::from_hours(24)
 }
 
 impl crate::learned::Held for Inner {

@@ -449,7 +449,7 @@ fn give(
                 message,
                 attendance,
                 note,
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
                 hours,
             )
         })
@@ -573,7 +573,7 @@ fn propose(message: MessageId, start: String, note: String, mut phase: Signal<Ph
             let note = Some(note.as_str()).filter(|note| !note.trim().is_empty());
             client
                 .invite()
-                .propose(message, start, note, chrono::Utc::now())
+                .propose(message, start, note, jiff::Timestamp::now())
         })
         .await;
         match done {

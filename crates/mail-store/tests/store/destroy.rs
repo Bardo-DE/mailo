@@ -47,7 +47,7 @@ fn deliver(store: &dyn Store, m: &Message, remote: RemoteRef) {
         message: m.clone(),
     });
     store
-        .ingest(acct_account(), batch, chrono::Utc::now())
+        .ingest(acct_account(), batch, jiff::Timestamp::now())
         .unwrap();
 }
 
@@ -74,7 +74,7 @@ fn delete_forever(store: &dyn Store, m: &Message) -> Option<OutboxId> {
             .unwrap()
     });
     store
-        .apply(acct_account(), &applied.forward, chrono::Utc::now())
+        .apply(acct_account(), &applied.forward, jiff::Timestamp::now())
         .unwrap();
     queued
 }
@@ -127,7 +127,7 @@ fn a_confirmed_deletion_keeps_the_address_until_a_sync_no_longer_finds_it() {
         let mut sweep = ingest("Trash");
         sweep.gone = vec![imap("Trash", 10)];
         store
-            .ingest(acct_account(), sweep, chrono::Utc::now())
+            .ingest(acct_account(), sweep, jiff::Timestamp::now())
             .unwrap();
         (
             settled,
@@ -226,7 +226,7 @@ fn a_move_to_trash_still_queued_takes_the_deletion_with_it() {
             .unwrap()
             .expect("queued");
         store
-            .apply(acct_account(), &trashed.forward, chrono::Utc::now())
+            .apply(acct_account(), &trashed.forward, jiff::Timestamp::now())
             .unwrap();
         let second = delete_forever(store, &m).expect("queued");
 
@@ -286,7 +286,7 @@ fn a_renumbered_or_deleted_trash_forgets_what_it_kept() {
         let mut reset = ingest("Trash");
         reset.validity = UidValidity::Reset;
         store
-            .ingest(acct_account(), reset, chrono::Utc::now())
+            .ingest(acct_account(), reset, jiff::Timestamp::now())
             .unwrap();
         (
             store.remote_refs(&mailbox("Trash")).unwrap(),

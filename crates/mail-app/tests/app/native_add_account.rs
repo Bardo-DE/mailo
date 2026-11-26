@@ -79,7 +79,7 @@ fn seams(script: &Script, log: &Arc<Log>) -> Seams {
         };
         Ok(Found {
             source: Source::Autoconfig,
-            preset: presets::manual(address, &manual, chrono::Utc::now()),
+            preset: presets::manual(address, &manual, jiff::Timestamp::now()),
         })
     };
     let (s, l) = (script.clone(), log.clone());

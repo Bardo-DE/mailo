@@ -11,7 +11,7 @@
 //! into an export; the walking is the caller's, and everything decidable from one file is here.
 
 use super::{Placement, folder_placement};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{MailboxRole, SystemFlag};
 
 // The bits of the `flags` property this reads. Apple Mail sets others: encrypted, recent,
@@ -41,7 +41,7 @@ pub struct Emlx<'a> {
     /// The `flags` property, where the file has one.
     pub flags: Option<u64>,
     /// The `date-received` property, where the file has one.
-    pub received: Option<DateTime<Utc>>,
+    pub received: Option<Timestamp>,
 }
 
 /// Split an `.emlx` into its message and its properties.
@@ -62,7 +62,7 @@ pub fn split(bytes: &[u8]) -> Option<Emlx<'_>> {
     Some(Emlx {
         raw,
         flags: integer(&plist, "flags").and_then(|n| u64::try_from(n).ok()),
-        received: integer(&plist, "date-received").and_then(|s| DateTime::from_timestamp(s, 0)),
+        received: integer(&plist, "date-received").and_then(|s| Timestamp::from_second(s).ok()),
     })
 }
 
@@ -142,7 +142,7 @@ mod tests {
         let split = split(&bytes).expect("an emlx");
         assert_eq!(split.raw, MESSAGE);
         assert_eq!(split.flags, Some(8_590_195_729));
-        assert_eq!(split.received, DateTime::from_timestamp(1_700_000_000, 0));
+        assert_eq!(split.received, Timestamp::from_second(1_700_000_000).ok());
     }
 
     #[test]

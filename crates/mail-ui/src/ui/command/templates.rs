@@ -2,7 +2,6 @@
 //! starts a draft from it and opens that draft as a composer page. A template is deleted from
 //! the composer's own list of them, whose rows carry the ×; a menu row has none.
 
-use chrono::Utc;
 use dioxus::prelude::*;
 use mail_client::Client;
 use mail_domain::Draft;
@@ -17,7 +16,7 @@ pub(in crate::ui) fn start(client: &Client, key: &str) -> Result<Draft, String> 
     let id = named(&every(client), key).ok_or_else(|| "that template is gone".to_owned())?;
     client
         .template()
-        .start(id, &[], Utc::now())
+        .start(id, &[], jiff::Timestamp::now())
         .map_err(mail_ui_kit::remedy::told)
 }
 

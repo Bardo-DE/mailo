@@ -23,8 +23,15 @@ const OPTIONAL: [&str; 8] = [
 ];
 
 fn fresh_draft(store: &SqliteStore) -> Draft {
-    mail_client::testing::core::compose::draft_new(store, acct_account(), &[], "", "", Utc::now())
-        .unwrap_or_else(|why| panic!("a new draft: {why}"))
+    mail_client::testing::core::compose::draft_new(
+        store,
+        acct_account(),
+        &[],
+        "",
+        "",
+        jiff::Timestamp::now(),
+    )
+    .unwrap_or_else(|why| panic!("a new draft: {why}"))
 }
 
 fn row(name: &str) -> String {
@@ -221,7 +228,7 @@ async fn bcc_is_written_to_the_draft() {
         mail_ui_compose::compose::life::save(
             &crate::ui::fixtures::client(&store),
             &mut write,
-            Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap_or_else(|why| panic!("{why}"));
     });
@@ -249,14 +256,19 @@ fn each_rows_menu_sets_it_back_first() {
             .map(|item| (item.key.clone(), item.name.clone()))
     };
     assert_eq!(
-        first(sends_items(&page, now, &Utc, mail_logic::when::Clock::H24)),
+        first(sends_items(
+            &page,
+            now,
+            &jiff::tz::TimeZone::UTC,
+            mail_logic::when::Clock::H24
+        )),
         Some(("now".to_owned(), "Now".to_owned()))
     );
     assert_eq!(
         first(remind::remind_items(
             Remind::After("three-days"),
             now,
-            &Utc,
+            &jiff::tz::TimeZone::UTC,
             mail_logic::when::Clock::H24
         )),
         Some((remind::OFF_KEY.to_owned(), "Off".to_owned()))
@@ -279,7 +291,7 @@ fn send_menu_and_more_hold_every_choice_once() {
         titles(&send_items(
             &page,
             at(0),
-            &Utc,
+            &jiff::tz::TimeZone::UTC,
             mail_logic::when::Clock::H24
         )),
         [

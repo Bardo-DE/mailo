@@ -9,7 +9,7 @@ pub use mail_domain::folder::Refusal;
 
 use crate::error::{CoreError, Logged};
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::folder::{FolderContents, FolderCtx, plan};
 use mail_domain::{Applied, Folder, FolderWork, Incoming, MailboxRef};
 use mail_logic::accounts::Accounts;
@@ -24,7 +24,7 @@ pub fn change(
     accounts: &Accounts,
     account: AccountId,
     work: FolderWork,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Applied, Refusal> {
     let configured = crate::sync::connected_one(accounts, &account).ok_or(Refusal::NoAccount)?;
     let failed = |e: mail_store::StoreError| Refusal::Store(e.to_string());

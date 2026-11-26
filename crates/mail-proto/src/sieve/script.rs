@@ -10,6 +10,7 @@
 //! arrives in the inbox, and one already marked read is not marked again.
 
 use account_core::AccountId;
+use jiff::Timestamp;
 use mail_domain::{
     AccountCaps, AfterMatch, ArchiveMeans, Filter, MailboxRole, Rule, RuleAction, TextMatch,
     Vacation,
@@ -137,7 +138,7 @@ pub fn compile(
     extensions: &[String],
     places: &Places,
     client: &str,
-    now: chrono::DateTime<chrono::Utc>,
+    now: Timestamp,
 ) -> Compiled {
     let has = |name: &str| extensions.iter().any(|e| e.eq_ignore_ascii_case(name));
     let ordered = mail_domain::rule::ordered(rules);
@@ -375,13 +376,13 @@ fn vacation_block(v: &Vacation, dated: bool) -> String {
         if let Some(from) = v.during.from {
             bounds.push(format!(
                 "currentdate :zone \"+0000\" :value \"ge\" \"iso8601\" {}",
-                quoted(&from.format("%Y-%m-%dT%H:%M:%S").to_string())
+                quoted(&from.strftime("%Y-%m-%dT%H:%M:%S").to_string())
             ));
         }
         if let Some(to) = v.during.to {
             bounds.push(format!(
                 "currentdate :zone \"+0000\" :value \"lt\" \"iso8601\" {}",
-                quoted(&to.format("%Y-%m-%dT%H:%M:%S").to_string())
+                quoted(&to.strftime("%Y-%m-%dT%H:%M:%S").to_string())
             ));
         }
     }

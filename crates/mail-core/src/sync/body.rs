@@ -46,7 +46,7 @@ pub async fn fetch_body_with(
     registry: &ClientRegistry,
     accounts: &Accounts,
     message: mail_domain::MessageId,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
 ) -> Result<(), (Retry, String)> {
     use mail_store::Store as _;
     let fatal = |why: String| (Retry::Fatal(why.clone()), why);

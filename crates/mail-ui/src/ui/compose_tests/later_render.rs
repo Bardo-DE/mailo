@@ -47,7 +47,7 @@ fn window(dress: impl FnOnce(&mut Page), before: Before) -> (String, Work) {
             mail_ui_compose::compose::templates::save_named(
                 &crate::ui::fixtures::client(&built.store),
                 &mut write,
-                Utc::now(),
+                jiff::Timestamp::now(),
             )
         });
         kept.unwrap_or_else(|why| panic!("a template: {why}"));
@@ -57,14 +57,14 @@ fn window(dress: impl FnOnce(&mut Page), before: Before) -> (String, Work) {
             &[],
             "Thanks for the interview",
             "Thank you for your time today.",
-            Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap_or_else(|why| panic!("{why}"));
         mail_client::testing::core::template::save(
             &built.store,
             other.id,
             "Interview thanks",
-            Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap_or_else(|why| panic!("{why}"));
         // The page's own words were the template's; it starts empty again.
@@ -92,10 +92,10 @@ fn window(dress: impl FnOnce(&mut Page), before: Before) -> (String, Work) {
                 )),
                 &mut write,
                 Anyway::Yes,
-                chrono::TimeDelta::seconds(5),
+                jiff::SignedDuration::from_secs(5),
                 life::Dated {
-                    now: Utc::now(),
-                    zone: &chrono::Local,
+                    now: jiff::Timestamp::now(),
+                    zone: &jiff::tz::TimeZone::system(),
                     clock: mail_logic::when::Clock::H24,
                 },
             );

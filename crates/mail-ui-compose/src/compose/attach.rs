@@ -230,7 +230,7 @@ fn take(mut page: Signal<Page>, paths: Vec<(PathBuf, Lands)>) {
 fn as_file(mut page: Signal<Page>, name: &str, bytes: &[u8]) -> Result<(), String> {
     let client = mail_ui_kit::live::client();
     let draft = page.peek().draft;
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let stored = life::save(&client, &mut page.write(), now).and_then(|_| {
         client
             .compose()
@@ -249,7 +249,7 @@ fn as_file(mut page: Signal<Page>, name: &str, bytes: &[u8]) -> Result<(), Strin
 fn into_body(mut page: Signal<Page>, name: &str, bytes: &[u8]) -> Result<(), BodyRefused> {
     let client = mail_ui_kit::live::client();
     let draft = page.peek().draft;
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     life::save(&client, &mut page.write(), now).map_err(BodyRefused::Said)?;
     let (stored, cid) = client
         .compose()

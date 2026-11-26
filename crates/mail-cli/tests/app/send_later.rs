@@ -5,7 +5,8 @@
 //! `cli::parse` and `cli::run` against a real store, as a user would reach them.
 
 use crate::store::acct_account;
-use chrono::{DateTime, FixedOffset, TimeZone, Utc};
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use mail_cli as cli;
 use mail_core::compose;
 use mail_core::template;
@@ -17,12 +18,16 @@ const IDENTITY: IdentityId =
     IdentityId::from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000b1"));
 
 /// Thursday 24 September 2026, 17:00 UTC.
-fn now() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 9, 24, 17, 0, 0).unwrap()
+fn now() -> Timestamp {
+    jiff::civil::date(2026, 9, 24)
+        .at(17, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp()
 }
 
-fn utc() -> FixedOffset {
-    FixedOffset::east_opt(0).unwrap()
+fn utc() -> TimeZone {
+    TimeZone::UTC
 }
 
 fn args(s: &str) -> Vec<String> {
@@ -70,7 +75,7 @@ fn a_draft(store: &SqliteStore) -> Draft {
 }
 
 fn submissions(store: &SqliteStore) -> Vec<mail_core::OutboxEntry> {
-    let far = now() + chrono::TimeDelta::try_days(3650).unwrap();
+    let far = now() + jiff::SignedDuration::from_hours(24 * 3650);
     store.outbox_due(acct_account(), far).unwrap()
 }
 
@@ -254,14 +259,18 @@ mod sending_later {
         assert!(out.contains("Tomorrow 09:00"), "{out}");
         assert!(out.contains(&format!("mailo unsend {}", draft.id)), "{out}");
 
-        let leaves = Utc.with_ymd_and_hms(2026, 9, 25, 9, 0, 0).unwrap();
+        let leaves = jiff::civil::date(2026, 9, 25)
+            .at(9, 0, 0, 0)
+            .to_zoned(jiff::tz::TimeZone::UTC)
+            .unwrap()
+            .timestamp();
         assert_eq!(
             store.draft(draft.id).unwrap().state,
             SendState::Scheduled { at: leaves }
         );
         assert!(
             store
-                .outbox_due(acct_account(), leaves - chrono::TimeDelta::seconds(1))
+                .outbox_due(acct_account(), leaves - jiff::SignedDuration::from_secs(1))
                 .unwrap()
                 .is_empty(),
             "it would leave early"
@@ -284,7 +293,7 @@ mod sending_later {
         assert_eq!(
             store.draft(draft.id).unwrap().state,
             SendState::Scheduled {
-                at: now() + chrono::TimeDelta::try_hours(2).unwrap()
+                at: now() + jiff::SignedDuration::from_hours(2)
             }
         );
     }
@@ -330,7 +339,11 @@ mod sending_later {
         assert_eq!(queued.len(), 1, "two submissions of one message");
         assert_eq!(
             queued[0].next_attempt,
-            Utc.with_ymd_and_hms(2026, 9, 26, 9, 0, 0).unwrap()
+            jiff::civil::date(2026, 9, 26)
+                .at(9, 0, 0, 0)
+                .to_zoned(jiff::tz::TimeZone::UTC)
+                .unwrap()
+                .timestamp()
         );
     }
 

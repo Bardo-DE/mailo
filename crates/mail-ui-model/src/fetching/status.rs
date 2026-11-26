@@ -1,6 +1,5 @@
 //! What mail fetching is doing, in a few words: the sidebar sync mark's tip and its warning.
 
-use chrono::{DateTime, TimeZone, Utc};
 use mail_client::fetch::{Count, Link, Live, Pause, Step};
 use mail_client::sync::fresh::{self, Freshness, Pace};
 use mail_logic::when::Clock;
@@ -52,15 +51,12 @@ fn line(text: impl Into<String>, tone: Tone) -> StatusLine {
 /// allows (`mail_client::sync::fresh`), because "up to date" would be a lie; then how long ago
 /// the least recently updated account was, because the line is only as fresh as its stalest
 /// part.
-pub fn status_line<Tz: TimeZone>(
+pub fn status_line(
     paced: &[(&Link, Pace)],
-    now: DateTime<Utc>,
-    zone: &Tz,
+    now: jiff::Timestamp,
+    zone: &jiff::tz::TimeZone,
     clock: Clock,
-) -> StatusLine
-where
-    Tz::Offset: std::fmt::Display,
-{
+) -> StatusLine {
     let links: Vec<&Link> = paced.iter().map(|(link, _)| *link).collect();
     if let Some(busy) = busy(&links) {
         return busy;
@@ -76,7 +72,7 @@ where
 }
 
 /// The oldest finished pass among `paced` that is older than its schedule allows.
-fn stalest(paced: &[(&Link, Pace)], now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+fn stalest(paced: &[(&Link, Pace)], now: jiff::Timestamp) -> Option<jiff::Timestamp> {
     paced
         .iter()
         .filter_map(|(link, pace)| match fresh::of_link(link, *pace, now) {
@@ -87,22 +83,19 @@ fn stalest(paced: &[(&Link, Pace)], now: DateTime<Utc>) -> Option<DateTime<Utc>>
 }
 
 /// "Not updated since 15:12", with the day when it was not today.
-pub(super) fn not_updated_since<Tz: TimeZone>(
-    since: DateTime<Utc>,
-    now: DateTime<Utc>,
-    zone: &Tz,
+pub(super) fn not_updated_since(
+    since: jiff::Timestamp,
+    now: jiff::Timestamp,
+    zone: &jiff::tz::TimeZone,
     clock: Clock,
-) -> String
-where
-    Tz::Offset: std::fmt::Display,
-{
-    let (then, today) = (since.with_timezone(zone), now.with_timezone(zone));
-    if then.date_naive() == today.date_naive() {
+) -> String {
+    let (then, today) = (since.to_zoned(zone.clone()), now.to_zoned(zone.clone()));
+    if then.date() == today.date() {
         format!("Not updated since {}", clock_at(since, zone, clock))
     } else {
         format!(
             "Not updated since {}, {}",
-            then.format("%b %-d"),
+            then.strftime("%b %-d"),
             mail_logic::when::time_of_day(&then, clock)
         )
     }
@@ -162,10 +155,7 @@ fn trouble_rank(link: &Link) -> Option<u8> {
     }
 }
 
-fn trouble<Tz: TimeZone>(link: &Link, zone: &Tz, clock: Clock) -> StatusLine
-where
-    Tz::Offset: std::fmt::Display,
-{
+fn trouble(link: &Link, zone: &jiff::tz::TimeZone, clock: Clock) -> StatusLine {
     match link {
         Link::Broken { .. } => line("Can\u{2019}t fetch mail", Tone::Danger),
         Link::NeedsSignIn { .. } => line("Sign-in needed", Tone::Warn),
@@ -190,16 +180,13 @@ where
 
 /// How long ago the least recently updated account finished a pass: by its own link, or by a
 /// pass another process recorded since (`Pace::finished`).
-fn updated<Tz: TimeZone>(
+fn updated(
     paced: &[(&Link, Pace)],
-    now: DateTime<Utc>,
-    zone: &Tz,
+    now: jiff::Timestamp,
+    zone: &jiff::tz::TimeZone,
     clock: Clock,
-) -> StatusLine
-where
-    Tz::Offset: std::fmt::Display,
-{
-    let currents: Vec<(DateTime<Utc>, usize, Live)> = paced
+) -> StatusLine {
+    let currents: Vec<(jiff::Timestamp, usize, Live)> = paced
         .iter()
         .filter_map(|(link, pace)| match link {
             Link::Current { at, trouble, live } => {
@@ -245,17 +232,14 @@ where
     }
 }
 
-pub(super) fn ago<Tz: TimeZone>(
-    at: DateTime<Utc>,
-    now: DateTime<Utc>,
-    zone: &Tz,
+pub(super) fn ago(
+    at: jiff::Timestamp,
+    now: jiff::Timestamp,
+    zone: &jiff::tz::TimeZone,
     clock: Clock,
-) -> String
-where
-    Tz::Offset: std::fmt::Display,
-{
-    let minutes = (now - at).num_minutes();
-    match (now - at).num_seconds() {
+) -> String {
+    let minutes = now.duration_since(at).as_mins();
+    match now.duration_since(at).as_secs() {
         ..60 => "Updated just now".to_owned(),
         _ if minutes == 1 => "Updated 1 minute ago".to_owned(),
         _ if minutes < 60 => format!("Updated {minutes} minutes ago"),
@@ -264,12 +248,14 @@ where
 }
 
 /// [`ago`] in the sync mark's tip's fewer words: "3 min ago", "just now", "at 12:00".
-fn ago_short<Tz: TimeZone>(at: DateTime<Utc>, now: DateTime<Utc>, zone: &Tz, clock: Clock) -> String
-where
-    Tz::Offset: std::fmt::Display,
-{
-    let minutes = (now - at).num_minutes();
-    match (now - at).num_seconds() {
+fn ago_short(
+    at: jiff::Timestamp,
+    now: jiff::Timestamp,
+    zone: &jiff::tz::TimeZone,
+    clock: Clock,
+) -> String {
+    let minutes = now.duration_since(at).as_mins();
+    match now.duration_since(at).as_secs() {
         ..60 => crate::copy::status::JUST_NOW.to_owned(),
         _ if minutes < 60 => crate::copy::status::minutes_ago(minutes),
         _ => crate::copy::status::at_clock(&clock_at(at, zone, clock)),
@@ -277,25 +263,26 @@ where
 }
 
 /// The time of day in the person's zone, by their clock: `14:05`, or `2:05 PM`.
-pub(super) fn clock_at<Tz: TimeZone>(at: DateTime<Utc>, zone: &Tz, clock: Clock) -> String
-where
-    Tz::Offset: std::fmt::Display,
-{
+pub(super) fn clock_at(at: jiff::Timestamp, zone: &jiff::tz::TimeZone, clock: Clock) -> String {
     mail_logic::when::stamp(at, zone, mail_logic::when::Stamp::Clock, clock)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeDelta;
+    use jiff::SignedDuration;
     use mail_client::fetch::{First, Trouble};
     use mail_domain::{Retry, WatchMode};
     use std::time::Duration;
 
-    fn t(minute: i64, second: i64) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 10, 1, 12, 0, 0).unwrap()
-            + TimeDelta::minutes(minute)
-            + TimeDelta::seconds(second)
+    fn t(minute: i64, second: i64) -> jiff::Timestamp {
+        jiff::civil::date(2026, 10, 1)
+            .at(12, 0, 0, 0)
+            .to_zoned(jiff::tz::TimeZone::UTC)
+            .unwrap()
+            .timestamp()
+            + SignedDuration::from_mins(minute)
+            + SignedDuration::from_secs(second)
     }
 
     /// Every account polled hourly, so that an age reads as an age here; when an account is
@@ -306,12 +293,12 @@ mod tests {
         })
     }
 
-    fn say(links: &[Link], now: DateTime<Utc>) -> StatusLine {
+    fn say(links: &[Link], now: jiff::Timestamp) -> StatusLine {
         let paced: Vec<(&Link, Pace)> = links.iter().map(|link| (link, hourly())).collect();
-        status_line(&paced, now, &Utc, Clock::H24)
+        status_line(&paced, now, &jiff::tz::TimeZone::UTC, Clock::H24)
     }
 
-    fn current(at: DateTime<Utc>, live: Live, folders: usize) -> Link {
+    fn current(at: jiff::Timestamp, live: Live, folders: usize) -> Link {
         let one = Trouble {
             mailbox: None,
             retry: Retry::Now,
@@ -333,7 +320,7 @@ mod tests {
         }
     }
 
-    fn waiting(why: Pause, until: DateTime<Utc>) -> Link {
+    fn waiting(why: Pause, until: jiff::Timestamp) -> Link {
         Link::Waiting {
             until,
             why,
@@ -417,7 +404,7 @@ mod tests {
         type Row = (
             &'static str,
             Vec<Link>,
-            DateTime<Utc>,
+            jiff::Timestamp,
             &'static str,
             Option<Tone>,
         );
@@ -554,7 +541,7 @@ mod tests {
         type Row<'a> = (
             &'static str,
             Vec<(&'a Link, Pace)>,
-            DateTime<Utc>,
+            jiff::Timestamp,
             &'static str,
             Tone,
         );
@@ -610,7 +597,7 @@ mod tests {
             ),
         ];
         for (name, links, now, text, tone) in cases {
-            let got = status_line(&links, now, &Utc, Clock::H24);
+            let got = status_line(&links, now, &jiff::tz::TimeZone::UTC, Clock::H24);
             assert_eq!((got.text.as_str(), got.tone), (text, tone), "{name}");
         }
     }

@@ -25,7 +25,7 @@ fn seed() {
     let store = SqliteStore::open(base.join("mail.db"), base.join("blobs")).unwrap();
     mail_store::testing::seed_account(&store, account(), "me@example.test");
 
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     for (n, subject) in ["flight to taipei", "the invoice"].iter().enumerate() {
         let raw = format!(
             "From: ada@example.test\r\nTo: me@example.test\r\nSubject: {subject}\r\n\
@@ -75,7 +75,7 @@ fn seed() {
                 provider_threads: Vec::new(),
                 gone: vec![],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     eprintln!("seeded {}", base.display());

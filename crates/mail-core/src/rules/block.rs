@@ -10,7 +10,7 @@
 use crate::error::CoreError;
 use crate::notify::own_addresses;
 use account_core::AccountId;
-use chrono::Utc;
+use jiff::Timestamp;
 use mail_domain::{AfterMatch, Rule, RuleAction, RuleId, RuleState, ThreadId};
 pub use mail_logic::rules::block::Blocked;
 use mail_logic::rules::block::{blocks, condition, newest_outside};
@@ -64,7 +64,7 @@ pub fn block(store: &SqliteStore, account: AccountId, email: &str) -> Result<Blo
         filter: condition(email),
         actions: vec![RuleAction::Spam],
         after: AfterMatch::Stop,
-        made: Utc::now(),
+        made: Timestamp::now(),
         reply_days: mail_domain::rule::DEFAULT_REPLY_DAYS,
     };
     store.put_rule(&rule)?;

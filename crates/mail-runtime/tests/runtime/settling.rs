@@ -8,7 +8,7 @@
 //! after each.
 
 use account_core::AccountId;
-use chrono::{DateTime, TimeDelta, TimeZone, Utc};
+use jiff::{SignedDuration, Timestamp};
 use mail_domain::*;
 use mail_proto::{ProtoError, Refusal};
 use mail_runtime::RuntimeError;
@@ -21,8 +21,8 @@ fn account() -> AccountId {
     mail_domain::id::account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000c9"))
 }
 
-fn start() -> DateTime<Utc> {
-    Utc.timestamp_opt(1_790_000_000, 0).unwrap()
+fn start() -> Timestamp {
+    Timestamp::from_second(1_790_000_000).unwrap()
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -100,7 +100,7 @@ fn queued(count: usize) -> (tempfile::TempDir, SqliteStore, Vec<DraftId>) {
                     id: ChangeId::generate(),
                     changes: vec![Change::DraftUpsert(Box::new(draft.clone()))],
                 },
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
             )
             .unwrap();
         let raw = store
@@ -136,7 +136,7 @@ fn queued(count: usize) -> (tempfile::TempDir, SqliteStore, Vec<DraftId>) {
 /// The drafts whose submissions are in the outbox, however far off they are due.
 fn waiting(store: &SqliteStore) -> Vec<DraftId> {
     store
-        .outbox_due(account(), start() + TimeDelta::try_days(10_000).unwrap())
+        .outbox_due(account(), start() + SignedDuration::from_hours(24 * 10_000))
         .unwrap()
         .into_iter()
         .filter_map(|entry| match entry.op {
@@ -165,7 +165,7 @@ proptest! {
         let mut script = script.into_iter();
         let mut now = start();
         'passes: for _ in 0..40 {
-            now += TimeDelta::try_days(1).unwrap();
+            now += SignedDuration::from_hours(24);
             for entry in store.outbox_due(account(), now).unwrap() {
                 let Some((login, said)) = script.next() else { break 'passes };
                 let ProtoOp::Submit { draft, .. } = &entry.op else { unreachable!() };

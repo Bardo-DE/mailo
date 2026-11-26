@@ -86,7 +86,7 @@ impl SqliteStore {
     pub(super) fn push_keyword_labels(
         &self,
         account: AccountId,
-        now: chrono::DateTime<chrono::Utc>,
+        now: jiff::Timestamp,
     ) -> Result<(), StoreError> {
         for (label, _) in self.keyed_labels(account.clone())? {
             let messages = {

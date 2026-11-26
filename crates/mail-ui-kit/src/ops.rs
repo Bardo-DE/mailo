@@ -68,7 +68,7 @@ pub fn start_new(
     // the window keeps it.
     client
         .compose()
-        .draft_new(account, to, "", "", chrono::Utc::now())
+        .draft_new(account, to, "", "", jiff::Timestamp::now())
         .map_err(String::from)
 }
 
@@ -193,7 +193,7 @@ pub(crate) fn start_composing_on(
             };
             client
                 .compose()
-                .draft_again(target, chrono::Utc::now())
+                .draft_again(target, jiff::Timestamp::now())
                 .map_err(String::from)
         }
         Composes::Forward | Composes::ForwardAttached => {
@@ -217,11 +217,11 @@ pub(crate) fn start_composing_on(
                 Composes::ForwardAttached => {
                     client
                         .compose()
-                        .draft_forward_attached(target, &[], "", chrono::Utc::now())
+                        .draft_forward_attached(target, &[], "", jiff::Timestamp::now())
                 }
                 _ => client
                     .compose()
-                    .draft_forward(target, &[], "", chrono::Utc::now()),
+                    .draft_forward(target, &[], "", jiff::Timestamp::now()),
             };
             forwarded.map_err(String::from)
         }
@@ -260,7 +260,7 @@ fn start_reply(
         .placement();
     client
         .compose()
-        .draft_answer(target, to, quote, chrono::Utc::now(), placement)
+        .draft_answer(target, to, quote, jiff::Timestamp::now(), placement)
         .map_err(String::from)
 }
 
@@ -297,7 +297,7 @@ pub fn resolve(client: &Client, thread: ThreadId, kind: OpKind) -> Option<Op> {
             let loaded = client.stored().thread(thread).ok()?;
             Some(mail_logic::mailbox_filter::pin_op(
                 &loaded.summary,
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
             ))
         }
         OpKind::Mute => {

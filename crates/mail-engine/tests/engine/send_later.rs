@@ -8,7 +8,7 @@ use crate::fixture::{IDENTITY, acct_account};
 use account_core::SecretText;
 use account_core::{Credential, SecretKey, SecretPurpose};
 use account_secrets::MemorySecrets;
-use chrono::{DateTime, TimeDelta, TimeZone, Utc};
+use jiff::{SignedDuration, Timestamp};
 use mail_domain::*;
 use mail_engine::AccountEngine;
 use mail_engine::engine::Cadence;
@@ -24,13 +24,21 @@ use tokio::net::TcpListener;
 use tokio::sync::watch;
 
 /// When the message was written and frozen.
-fn written() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 9, 24, 17, 0, 0).unwrap()
+fn written() -> Timestamp {
+    jiff::civil::date(2026, 9, 24)
+        .at(17, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp()
 }
 
 /// When it was asked to leave.
-fn leaves() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 9, 25, 9, 0, 0).unwrap()
+fn leaves() -> Timestamp {
+    jiff::civil::date(2026, 9, 25)
+        .at(9, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp()
 }
 
 /// What the submission server was given: the `DATA` payloads, in order.
@@ -235,7 +243,7 @@ async fn fixture(watch: WatchMode) -> Fixture {
 
 /// Write a draft at [`written`], freeze it, and queue it to leave at `at` — what
 /// `compose::queue` does with `Leaves::At`.
-fn schedule(store: &SqliteStore, at: DateTime<Utc>) -> Draft {
+fn schedule(store: &SqliteStore, at: Timestamp) -> Draft {
     let draft = Draft {
         id: DraftId::generate(),
         account: acct_account(),
@@ -268,7 +276,7 @@ fn schedule(store: &SqliteStore, at: DateTime<Utc>) -> Draft {
                 id: ChangeId::generate(),
                 changes: vec![Change::DraftUpsert(Box::new(draft.clone()))],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     let post = posting(&draft, &identity(), None, &[]).unwrap();
@@ -312,7 +320,7 @@ async fn a_scheduled_send_waits_for_its_time_and_then_goes() {
 
     let early = it
         .engine
-        .drain_outbox(&mut cancel, leaves() - TimeDelta::seconds(1))
+        .drain_outbox(&mut cancel, leaves() - SignedDuration::from_secs(1))
         .await
         .unwrap();
     assert_eq!(early.submitted, 0, "it left early");
@@ -340,14 +348,18 @@ async fn the_date_it_carries_is_when_it_left_not_when_it_was_written() {
     schedule(&it.store, leaves());
     let (_tx, mut cancel) = watch::channel(false);
     // Later than asked, as after a night with the lid shut.
-    let left = leaves() + TimeDelta::minutes(40);
+    let left = leaves() + SignedDuration::from_mins(40);
     it.engine.drain_outbox(&mut cancel, left).await.unwrap();
 
     let delivered = it.delivered.lock().unwrap();
     let message = delivered.first().expect("delivered");
     assert_eq!(
         date_header(message),
-        Some(left.to_rfc2822().as_str()),
+        Some(
+            jiff::fmt::rfc2822::to_string(&left.to_zoned(jiff::tz::TimeZone::UTC))
+                .unwrap()
+                .as_str()
+        ),
         "{message}"
     );
     assert_eq!(
@@ -366,7 +378,7 @@ async fn woken_for(mode: WatchMode) -> (Result<Woke, mail_runtime::RuntimeError>
     // The clock starts where the due time is taken, not after the send is filed: on a loaded
     // runner filing it took over 100 ms, and a wake exactly on time then read as early.
     let started = Instant::now();
-    let soon = Utc::now() + TimeDelta::milliseconds(300);
+    let soon = Timestamp::now() + SignedDuration::from_millis(300);
     schedule(&it.store, soon);
     let (_tx, mut cancel) = watch::channel(false);
     let inbox = MailboxRef {
@@ -423,7 +435,7 @@ async fn a_send_scheduled_while_the_watch_waits_is_noticed() {
     };
     let later = tokio::spawn(async move {
         tokio::time::sleep(Duration::from_millis(150)).await;
-        schedule(&store, Utc::now() + TimeDelta::milliseconds(150));
+        schedule(&store, Timestamp::now() + SignedDuration::from_millis(150));
     });
     let woke = tokio::time::timeout(
         Duration::from_secs(10),
@@ -443,7 +455,7 @@ async fn nothing_due_means_the_watch_waits_out_its_interval() {
     })
     .await;
     // Due long after the interval: the interval ends the wait, not the send.
-    schedule(&it.store, Utc::now() + TimeDelta::hours(1));
+    schedule(&it.store, Timestamp::now() + SignedDuration::from_hours(1));
     let (_tx, mut cancel) = watch::channel(false);
     let inbox = MailboxRef {
         account: acct_account(),

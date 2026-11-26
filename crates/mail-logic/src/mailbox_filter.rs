@@ -3,7 +3,7 @@
 //! Listing them, with their unread counts and the selected row, is the window's
 //! (`mail_ui::ui::view`); the filters here are the part both front-ends must agree on.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{Filter, MailboxRole, Op, Pin, Star, ThreadSummary};
 
 /// What an unread count counts in `place`: its conversations that are unread.
@@ -57,10 +57,10 @@ pub fn role_of(filter: &Filter) -> Option<MailboxRole> {
 /// when they are ordered by it. `Op::SetPin` needs a payload, which is why `op_for` cannot
 /// produce it and this can: the current state decides the direction and the clock decides the
 /// rank.
-pub fn pin_op(summary: &ThreadSummary, now: DateTime<Utc>) -> Op {
+pub fn pin_op(summary: &ThreadSummary, now: Timestamp) -> Op {
     match summary.pin {
         Pin::Rank(_) => Op::SetPin(Pin::Unpinned),
-        Pin::Unpinned => Op::SetPin(Pin::Rank(now.timestamp())),
+        Pin::Unpinned => Op::SetPin(Pin::Rank(now.as_second())),
     }
 }
 

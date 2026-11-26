@@ -18,7 +18,7 @@ name = "mail_mime"
 
 [dependencies]
 mail-domain.workspace = true
-chrono.workspace = true
+jiff.workspace = true
 thiserror.workspace = true
 # `full_encoding`: without it every multi-byte charset — Big5, GBK, Shift_JIS, EUC-KR, in bodies
 # and in RFC 2047 encoded-words alike — is decoded as if it were UTF-8, which is to say lost.
@@ -35,7 +35,7 @@ chardetng = { version = "1" }
 uuid.workspace = true
 # The values a test starts from (`mail_domain::testing`): the program never has them.
 mail-domain = { workspace = true, features = ["testing"] }
-chrono.workspace = true
+jiff.workspace = true
 proptest = { version = "1" }
 
 [lints]

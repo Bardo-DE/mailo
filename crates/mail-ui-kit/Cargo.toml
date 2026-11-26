@@ -51,7 +51,7 @@ serde_json = { version = "1" }
 # `sync` for the channel the Original frame's image fetches reach their worker through
 # (`original/net.rs`); already in the tree through reqwest and ui-blitz.
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "time", "net", "io-util", "sync"] }
-chrono.workspace = true
+jiff.workspace = true
 # The renderer is the UI kit's `ui-blitz` (Blitz, drawn with wgpu); dioxus itself brings none.
 dioxus = { version = "0.8.0-alpha.3" }
 # the UI kit, the shared design system (github.com/Bardo-DE/bardo), pinned as the desktop manifest pins

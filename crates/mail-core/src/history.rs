@@ -6,28 +6,24 @@
 //! when a conversation is shown, and the store forgets the old ones in the same write.
 
 use crate::error::Logged;
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::Timestamp;
 use mail_domain::{Filter, ThreadId, ThreadSummary};
 use mail_logic::follow_up::in_scope;
 use mail_store::{SqliteStore, Store};
 
 /// How long a conversation stays in History after it was last opened.
-pub const KEPT: TimeDelta = mail_store::OPENED_KEPT;
+pub const KEPT: jiff::SignedDuration = mail_store::OPENED_KEPT;
 
 /// Note that `thread` was opened at `now`. A store that cannot write it is logged and the open
 /// goes ahead: History is a convenience, and failing to keep it must not stop anyone reading.
-pub fn record(store: &SqliteStore, thread: ThreadId, now: DateTime<Utc>) {
+pub fn record(store: &SqliteStore, thread: ThreadId, now: Timestamp) {
     store
         .record_opened(thread, now)
         .or_log_default("the open could not be added to History");
 }
 
 /// Every conversation opened, newest first, each once, narrowed to `scope`: the History place.
-pub fn listed(
-    store: &SqliteStore,
-    scope: Option<&Filter>,
-    now: DateTime<Utc>,
-) -> Vec<ThreadSummary> {
+pub fn listed(store: &SqliteStore, scope: Option<&Filter>, now: Timestamp) -> Vec<ThreadSummary> {
     store
         .opened()
         .or_log_default("History could not be read")
@@ -40,7 +36,6 @@ pub fn listed(
 mod tests {
     use super::*;
     use account_core::AccountId;
-    use chrono::TimeZone;
     use mail_domain::id::account_id_from_uuid;
     use mail_domain::{
         Address, Body, Change, ChangeId, MailboxRole, Message, MessageId, MessageKey, Patch,
@@ -55,8 +50,13 @@ mod tests {
         ThreadId::from_uuid(uuid::Uuid::from_u128(0x7000 + n))
     }
 
-    fn day(n: i64) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 9, 28, 12, 0, 0).unwrap() + TimeDelta::days(n)
+    fn day(n: i64) -> Timestamp {
+        jiff::civil::date(2026, 9, 28)
+            .at(12, 0, 0, 0)
+            .to_zoned(jiff::tz::TimeZone::UTC)
+            .unwrap()
+            .timestamp()
+            + jiff::SignedDuration::from_hours(24 * n)
     }
 
     /// One conversation of one message in `owner`'s account.
@@ -94,7 +94,7 @@ mod tests {
                     id: ChangeId::generate(),
                     changes: vec![Change::MessageUpsert(Box::new(message))],
                 },
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
             )
             .unwrap();
     }
@@ -127,6 +127,6 @@ mod tests {
 
     #[test]
     fn history_is_kept_ninety_days() {
-        assert_eq!(KEPT, TimeDelta::days(90));
+        assert_eq!(KEPT, jiff::SignedDuration::from_hours(24 * 90));
     }
 }

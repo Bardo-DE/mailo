@@ -12,7 +12,7 @@ use mail_ui_kit::view::Listing;
 fn list_for(
     store: &mail_client::testing::SqliteStore,
     listing: Listing,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
 ) -> Vec<ThreadSummary> {
     use mail_client::Query as _;
     mail_ui_kit::list_search::Request::Place(listing)
@@ -60,7 +60,7 @@ mod tests {
             .position(|place| place.source == mail_ui_kit::view::Source::History)
             .expect("there is a History place");
         shell.select(history);
-        let now = chrono::Utc::now();
+        let now = jiff::Timestamp::now();
         assert!(list_for(&store, shell.listing(PAGE), now).is_empty());
 
         let hi = thread_like(&store, "hi");
@@ -77,7 +77,7 @@ fn count_badges(store: &SqliteStore, filters: &[Option<Filter>]) -> Vec<Option<u
     use mail_client::Query as _;
     let asked: Vec<Filter> = filters.iter().flatten().cloned().collect();
     let counted = mail_client::query::Counts(asked)
-        .run(store, chrono::Utc::now())
+        .run(store, jiff::Timestamp::now())
         .expect("counted");
     filters
         .iter()
@@ -94,7 +94,7 @@ mod badge_tests {
     fn listed(
         store: &SqliteStore,
         shell: &Shell,
-        now: chrono::DateTime<chrono::Utc>,
+        now: jiff::Timestamp,
     ) -> Option<Vec<ThreadSummary>> {
         match shell.listing(1000) {
             listing @ (Listing::Threads(_) | Listing::Inbox { .. }) => {
@@ -112,7 +112,7 @@ mod badge_tests {
     fn every_badge_counts_the_unread_its_place_lists_in_every_scope() {
         let work = crate::ui::fixtures::work();
         let store = &work.store;
-        let now = chrono::Utc::now();
+        let now = jiff::Timestamp::now();
         let mut shell = Shell {
             places: default_places(),
             ..Shell::default()
@@ -199,7 +199,7 @@ mod quick_tests {
     fn the_toggles_narrow_each_place_and_page_it_as_the_store_does() {
         let work = crate::ui::fixtures::work();
         let store = &work.store;
-        let now = chrono::Utc::now();
+        let now = jiff::Timestamp::now();
         let mut narrowed = 0;
         for (index, place) in default_places().iter().enumerate() {
             if !matches!(place.source, Source::Mail(_) | Source::Saved(_)) {

@@ -5,7 +5,7 @@
 //! migration or a `#[serde(default)]` that was not added when a field was.
 
 use crate::StoreError;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use uuid::Uuid;
@@ -38,25 +38,23 @@ pub fn uuid(what: &str, text: &str) -> Result<Uuid, StoreError> {
 ///
 /// Stored in RFC 3339 UTC so the text sorts in the same order as the instants, which is what
 /// lets the keyset pagination index work without parsing every row.
-pub fn time(what: &str, text: &str) -> Result<DateTime<Utc>, StoreError> {
-    DateTime::parse_from_rfc3339(text)
-        .map(|t| t.with_timezone(&Utc))
-        .map_err(|e| StoreError::Decode {
-            what: what.to_owned(),
-            why: e.to_string(),
-        })
+pub fn time(what: &str, text: &str) -> Result<Timestamp, StoreError> {
+    text.parse::<Timestamp>().map_err(|e| StoreError::Decode {
+        what: what.to_owned(),
+        why: e.to_string(),
+    })
 }
 
 /// Encode a timestamp for storage.
-pub fn from_time(at: DateTime<Utc>) -> String {
+pub fn from_time(at: Timestamp) -> String {
     // Nanoseconds, and always nine digits. Fixed width is what makes the text sort in the same
-    // order as the instants, which is what the keyset pagination index relies on — chrono's
-    // serde form is variable width, where `...06.001Z` sorts BEFORE `...06Z`.
+    // order as the instants, which is what the keyset pagination index relies on — a plain RFC 3339
+    // form is variable width, where `...06.001Z` sorts BEFORE `...06Z`.
     //
     // Nine digits rather than three because a `DateRange` boundary inside the same millisecond
     // would otherwise compare equal here while `Filter::fit` compares the real instants, and
     // the two would disagree.
-    at.to_rfc3339_opts(chrono::SecondsFormat::Nanos, true)
+    format!("{:.9}", at)
 }
 
 /// Encode what a draft or template asks of a protection scheme, as it has always been written:

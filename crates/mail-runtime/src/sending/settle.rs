@@ -14,7 +14,7 @@
 //! tests of `tests/runtime/settling.rs` hold the drains to that.
 
 use crate::RuntimeError;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{DraftId, MessageId, ProtoOp, Retry, Retryable, SendState};
 use mail_store::Settle;
 
@@ -53,7 +53,7 @@ pub enum Mark {
     /// Accepted by the server, at this time. Its stored copy is filled in by the drain that kept
     /// one.
     Sent {
-        at: DateTime<Utc>,
+        at: Timestamp,
     },
     Failed {
         reason: String,
@@ -108,7 +108,7 @@ pub struct Settled {
 }
 
 /// How `op`'s `outcome` settles, signed in as `login` at `now`.
-pub fn settle(op: &ProtoOp, login: Login, outcome: Outcome<'_>, now: DateTime<Utc>) -> Settled {
+pub fn settle(op: &ProtoOp, login: Login, outcome: Outcome<'_>, now: Timestamp) -> Settled {
     let draft = match op {
         ProtoOp::Submit { draft, .. } => Some(*draft),
         _ => None,
@@ -213,8 +213,8 @@ mod tests {
     use mail_proto::{ProtoError, Refusal};
     use std::time::Duration;
 
-    fn now() -> DateTime<Utc> {
-        DateTime::from_timestamp(1_790_000_000, 0).unwrap()
+    fn now() -> Timestamp {
+        Timestamp::from_second(1_790_000_000).unwrap()
     }
 
     fn submit() -> (ProtoOp, DraftId) {

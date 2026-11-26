@@ -7,7 +7,7 @@
 
 use crate::error::{CoreError, Logged};
 use account_core::AccountId;
-use chrono::{DateTime, Local, Utc};
+use jiff::Timestamp;
 use mail_domain::signing::{SigningKeyRef, SigningSecret};
 use mail_domain::*;
 use mail_editor::{FORWARDED, plain_to_flowed};
@@ -95,9 +95,16 @@ pub fn draft_reply(
     message: MessageId,
     scope: ReplyScope,
     body: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Draft, CoreError> {
-    draft_reply_in(store, message, scope, body, now, &Local)
+    draft_reply_in(
+        store,
+        message,
+        scope,
+        body,
+        now,
+        &jiff::tz::TimeZone::system(),
+    )
 }
 
 /// [`draft_reply`], its signature where `placement` puts it: the window's, which follows the
@@ -107,10 +114,18 @@ pub fn draft_reply_placed(
     message: MessageId,
     scope: ReplyScope,
     body: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
     placement: Placement,
 ) -> Result<Draft, CoreError> {
-    reply_in(store, message, scope, body, now, &Local, placement)
+    reply_in(
+        store,
+        message,
+        scope,
+        body,
+        now,
+        &jiff::tz::TimeZone::system(),
+        placement,
+    )
 }
 
 /// The same, with the zone the attribution line is written in named.
@@ -118,17 +133,14 @@ pub fn draft_reply_placed(
 /// Named rather than read from the machine, because the attribution line leaves this machine:
 /// a test that let `Local` decide would assert whatever zone the test runner happens to be in,
 /// and on a runner set to UTC that is the bug passing.
-pub fn draft_reply_in<Tz: chrono::TimeZone>(
+pub fn draft_reply_in(
     store: &SqliteStore,
     message: MessageId,
     scope: ReplyScope,
     body: &str,
-    now: DateTime<Utc>,
-    zone: &Tz,
-) -> Result<Draft, CoreError>
-where
-    Tz::Offset: std::fmt::Display,
-{
+    now: Timestamp,
+    zone: &jiff::tz::TimeZone,
+) -> Result<Draft, CoreError> {
     reply_in(store, message, scope, body, now, zone, Placement::default())
 }
 
@@ -136,18 +148,15 @@ where
 ///
 /// The signature is the identity's default for replies, as text: the composer that opens the
 /// draft puts the signature's own formatting back (`crate::signature::recognise`).
-fn reply_in<Tz: chrono::TimeZone>(
+fn reply_in(
     store: &SqliteStore,
     message: MessageId,
     scope: ReplyScope,
     body: &str,
-    now: DateTime<Utc>,
-    zone: &Tz,
+    now: Timestamp,
+    zone: &jiff::tz::TimeZone,
     placement: Placement,
-) -> Result<Draft, CoreError>
-where
-    Tz::Offset: std::fmt::Display,
-{
+) -> Result<Draft, CoreError> {
     draft_answer_in(
         store,
         message,
@@ -175,26 +184,23 @@ pub fn draft_forward(
     message: MessageId,
     to: &[Address],
     body: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Draft, CoreError> {
-    draft_forward_in(store, message, to, body, now, &Local)
+    draft_forward_in(store, message, to, body, now, &jiff::tz::TimeZone::system())
 }
 
 /// The same, with the zone the forwarded header block is written in named.
 ///
 /// Named for the reason [`draft_reply_in`] names it: the block leaves this machine, and a
 /// function that reads the machine's zone can only be tested against whatever that machine is.
-pub fn draft_forward_in<Tz: chrono::TimeZone>(
+pub fn draft_forward_in(
     store: &SqliteStore,
     message: MessageId,
     to: &[Address],
     body: &str,
-    now: DateTime<Utc>,
-    zone: &Tz,
-) -> Result<Draft, CoreError>
-where
-    Tz::Offset: std::fmt::Display,
-{
+    now: Timestamp,
+    zone: &jiff::tz::TimeZone,
+) -> Result<Draft, CoreError> {
     let draft = forward_unsaved_in(store, message, to, body, now, zone)?;
     save(store, &draft)?;
     Ok(draft)
@@ -202,17 +208,14 @@ where
 
 /// The forward [`draft_forward_in`] makes, not saved: what a preview shows of one before it
 /// exists.
-pub fn forward_unsaved_in<Tz: chrono::TimeZone>(
+pub fn forward_unsaved_in(
     store: &SqliteStore,
     message: MessageId,
     to: &[Address],
     body: &str,
-    now: DateTime<Utc>,
-    zone: &Tz,
-) -> Result<Draft, CoreError>
-where
-    Tz::Offset: std::fmt::Display,
-{
+    now: Timestamp,
+    zone: &jiff::tz::TimeZone,
+) -> Result<Draft, CoreError> {
     let original = store.message(message)?;
     let identity = identity_of(store, original.account.clone(), answering(store, &original))?;
     // A forward is signed as a reply is, and above the forwarded block whatever a reply does:
@@ -335,7 +338,7 @@ pub fn draft_new(
     to: &[Address],
     subject: &str,
     body: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Draft, CoreError> {
     let identity = identity_of(store, account, None)?;
     let mut draft = Draft::blank(&identity, now);
@@ -360,7 +363,7 @@ pub fn draft_mailto(
     store: &SqliteStore,
     account: AccountId,
     link: &mail_mime::MailtoUri,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Draft, CoreError> {
     let identity = identity_of(store, account, None)?;
     let mut draft = Draft::blank(&identity, now);
@@ -388,7 +391,7 @@ pub fn draft_exact(
     to: &[Address],
     subject: &str,
     body: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Draft, CoreError> {
     let identity = identity_of(store, account, identity)?;
     let mut draft = Draft::blank(&identity, now);
@@ -486,7 +489,7 @@ pub fn move_draft_to_identity(
     store: &SqliteStore,
     draft: DraftId,
     identity: IdentityId,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Draft, CoreError> {
     let mut draft = store.draft(draft)?;
     if draft.identity == identity {
@@ -544,7 +547,7 @@ pub fn attach_bytes(
     draft: DraftId,
     name: &str,
     bytes: &[u8],
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Draft, CoreError> {
     let mut draft = store.draft(draft)?;
     if on_its_way(&draft.state) {
@@ -592,7 +595,7 @@ pub fn attach_inline(
     draft: DraftId,
     name: &str,
     bytes: &[u8],
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<(Draft, String), CoreError> {
     let mut draft = store.draft(draft)?;
     if on_its_way(&draft.state) {
@@ -683,7 +686,7 @@ pub fn attach_file(
     store: &SqliteStore,
     draft: DraftId,
     path: &std::path::Path,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Draft, CoreError> {
     // Checked before reading, so attaching a 4 GB file is an error rather than 4 GB of memory.
     let size = std::fs::metadata(path)
@@ -713,7 +716,7 @@ pub fn detach(
     store: &SqliteStore,
     draft: DraftId,
     index: usize,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Draft, CoreError> {
     let mut draft = store.draft(draft)?;
     if index >= draft.attachments.len() {
@@ -805,7 +808,7 @@ pub fn move_draft_to(
     store: &SqliteStore,
     draft: DraftId,
     account: AccountId,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Draft, CoreError> {
     let draft = store.draft(draft)?;
     if draft.account == account {
@@ -834,7 +837,7 @@ pub fn new_message(
     subject: &str,
     body: &str,
     receipt: ReceiptRequest,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Composed, CoreError> {
     new_sealed_message(
         store,
@@ -858,7 +861,7 @@ pub fn new_sealed_message(
     subject: &str,
     body: &str,
     (receipt, openpgp, smime): (ReceiptRequest, Option<Mode>, Option<Mode>),
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Composed, CoreError> {
     let account = account_for(store, from)?;
     let mut draft = draft_new(store, account, to, subject, body, now)?;
@@ -888,10 +891,7 @@ pub fn new_sealed_message(
 /// Not `>`-quoted. A forward is the message itself being passed on rather than answered, and
 /// every client in the world writes it this way — headers first, then the text as it was — so a
 /// recipient can see who sent it and when without taking our word for it.
-fn forwarded<Tz: chrono::TimeZone>(body: &str, original: &Message, zone: &Tz) -> String
-where
-    Tz::Offset: std::fmt::Display,
-{
+fn forwarded(body: &str, original: &Message, zone: &jiff::tz::TimeZone) -> String {
     let mut out = String::new();
     if !body.is_empty() {
         out.push_str(body.trim_end());
@@ -941,7 +941,7 @@ pub fn forward(
     to: &[Address],
     body: &str,
     carry: Carry,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Draft, CoreError> {
     match carry {
         Carry::Inline => draft_forward(store, message, to, body, now),
@@ -1005,7 +1005,7 @@ pub fn discard(store: &SqliteStore, draft: DraftId) -> Result<String, CoreError>
     // And off the server, where its copy was kept ([`keep_on_server`]). Discarded whatever
     // becomes of that: the draft is gone here, and a copy left there is only a copy.
     if let Some(mailbox) = drafts_on_server(store, &draft.account) {
-        mail_runtime::server_drafts::queue_drop(store, &draft, mailbox, Utc::now())
+        mail_runtime::server_drafts::queue_drop(store, &draft, mailbox, Timestamp::now())
             .or_log("the discarded draft's copy on the server was not queued to go");
     }
     Ok(draft.subject)
@@ -1029,7 +1029,7 @@ pub fn discard(store: &SqliteStore, draft: DraftId) -> Result<String, CoreError>
 pub fn keep_on_server(
     store: &SqliteStore,
     draft: DraftId,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<bool, CoreError> {
     let draft = store.draft(draft)?;
     if draft.state != SendState::Editing {
@@ -1160,10 +1160,7 @@ pub fn set_signature(
 ///
 /// Plain `>` quoting and nothing cleverer: this is the one format every mail client in the
 /// world renders correctly, including the ones that predate HTML mail.
-fn quoted<Tz: chrono::TimeZone>(body: &str, original: &Message, zone: &Tz) -> String
-where
-    Tz::Offset: std::fmt::Display,
-{
+fn quoted(body: &str, original: &Message, zone: &jiff::tz::TimeZone) -> String {
     // The text part, when there is one. A message whose body was never fetched quotes nothing
     // rather than quoting the word "None".
     let text = match &original.body {
@@ -1177,15 +1174,12 @@ where
 
 /// [`quoted`], quoting `text` beneath the attribution line rather than the whole of the
 /// original's: what a reply to a selection quotes.
-fn quoting<Tz: chrono::TimeZone>(
+fn quoting(
     body: &str,
     original: &Message,
     text: Option<&str>,
-    zone: &Tz,
-) -> String
-where
-    Tz::Offset: std::fmt::Display,
-{
+    zone: &jiff::tz::TimeZone,
+) -> String {
     let who = original
         .from
         .name
@@ -1238,7 +1232,7 @@ fn on_its_way(state: &SendState) -> bool {
 pub fn send(
     store: &SqliteStore,
     draft: DraftId,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<(Draft, mail_mime::Posting), CoreError> {
     Ok(send_with(
         store,
@@ -1338,7 +1332,7 @@ pub fn send_with(
     secrets: &dyn mail_secrets::SigningStore,
     ask: crate::pgp::Ask<'_>,
     draft: DraftId,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<(Draft, mail_mime::Posting), SendError> {
     queue_with(store, secrets, ask, draft, Leaves::Now, now)
 }
@@ -1348,7 +1342,7 @@ pub fn send_with(
 pub struct Scheduled {
     pub draft: Draft,
     pub post: mail_mime::Posting,
-    pub at: DateTime<Utc>,
+    pub at: Timestamp,
 }
 
 /// Queue a draft to leave at `phrase`, in the words [`mail_logic::snooze::snooze_until`] takes:
@@ -1357,9 +1351,9 @@ pub fn send_later(
     store: &SqliteStore,
     draft: DraftId,
     phrase: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Scheduled, CoreError> {
-    send_later_in(store, draft, phrase, now, &Local)
+    send_later_in(store, draft, phrase, now, &jiff::tz::TimeZone::system())
 }
 
 /// [`send_later`], with the keyring and the passphrase prompt named, as [`send_with`] has them.
@@ -1369,24 +1363,21 @@ pub fn send_later_with(
     ask: crate::pgp::Ask<'_>,
     draft: DraftId,
     phrase: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Scheduled, SendError> {
-    let at = mail_logic::snooze::snooze_until(phrase, now, &Local)?;
+    let at = mail_logic::snooze::snooze_until(phrase, now, &jiff::tz::TimeZone::system())?;
     let (draft, post) = queue_with(store, secrets, ask, draft, Leaves::At(at), now)?;
     Ok(Scheduled { draft, post, at })
 }
 
 /// The same, with the zone `phrase` is read in named.
-pub fn send_later_in<Tz: chrono::TimeZone>(
+pub fn send_later_in(
     store: &SqliteStore,
     draft: DraftId,
     phrase: &str,
-    now: DateTime<Utc>,
-    zone: &Tz,
-) -> Result<Scheduled, CoreError>
-where
-    Tz::Offset: std::fmt::Display,
-{
+    now: Timestamp,
+    zone: &jiff::tz::TimeZone,
+) -> Result<Scheduled, CoreError> {
     let at = mail_logic::snooze::snooze_until(phrase, now, zone)?;
     let (draft, post) = queue(store, draft, Leaves::At(at), now)?;
     Ok(Scheduled { draft, post, at })
@@ -1403,7 +1394,7 @@ pub fn queue(
     store: &SqliteStore,
     draft: DraftId,
     leaves: Leaves,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<(Draft, mail_mime::Posting), CoreError> {
     queue_inner(
         store,
@@ -1426,7 +1417,7 @@ pub fn queue_with(
     ask: crate::pgp::Ask<'_>,
     draft: DraftId,
     leaves: Leaves,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<(Draft, mail_mime::Posting), SendError> {
     queue_sized(store, secrets, ask, draft, leaves, PictureSize::Actual, now)
 }
@@ -1442,7 +1433,7 @@ pub fn queue_sized(
     draft: DraftId,
     leaves: Leaves,
     pictures: PictureSize,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<(Draft, mail_mime::Posting), SendError> {
     queue_reminding(store, secrets, ask, (draft, pictures), (leaves, None), now)
 }
@@ -1455,8 +1446,8 @@ pub fn queue_reminding(
     secrets: &dyn mail_secrets::SigningStore,
     ask: crate::pgp::Ask<'_>,
     (draft, pictures): (DraftId, PictureSize),
-    (leaves, remind): (Leaves, Option<DateTime<Utc>>),
-    now: DateTime<Utc>,
+    (leaves, remind): (Leaves, Option<Timestamp>),
+    now: Timestamp,
 ) -> Result<(Draft, mail_mime::Posting), SendError> {
     queue_inner(
         store,
@@ -1478,8 +1469,8 @@ fn queue_inner(
     secrets: &dyn mail_secrets::SigningStore,
     ask: crate::pgp::Ask<'_>,
     (draft, pictures): (DraftId, PictureSize),
-    (leaves, remind): (Leaves, Option<DateTime<Utc>>),
-    now: DateTime<Utc>,
+    (leaves, remind): (Leaves, Option<Timestamp>),
+    now: Timestamp,
 ) -> Result<(Draft, mail_mime::Posting), CoreError> {
     // Before anything is read, so a time that has gone leaves an existing schedule alone.
     if let Leaves::At(at) = leaves
@@ -1490,7 +1481,7 @@ fn queue_inner(
             // has passed before it gets here, in its own words.
             stamp: mail_logic::when::stamp(
                 at,
-                &Local,
+                &jiff::tz::TimeZone::system(),
                 mail_logic::when::Stamp::Full,
                 mail_logic::when::Clock::H24,
             ),
@@ -1530,7 +1521,7 @@ fn queue_inner(
 /// entry (334b758), and the upsert puts the same draft back as `Editing`, so what comes back is
 /// exactly what was sent.
 /// A draft already `Sending` is on the wire and cannot be recalled; `Sent` is history.
-pub fn unsend(store: &SqliteStore, draft: DraftId, now: DateTime<Utc>) -> Result<Draft, CoreError> {
+pub fn unsend(store: &SqliteStore, draft: DraftId, now: Timestamp) -> Result<Draft, CoreError> {
     for _ in 0..DECISIONS {
         let stored = store.draft(draft)?;
         match stored.state {
@@ -1683,7 +1674,10 @@ mod server_copy_tests {
     /// Everything queued, whenever it is due: a discard queues at the clock's now.
     fn queued(store: &SqliteStore) -> Vec<ProtoOp> {
         store
-            .outbox_due(account(), Utc::now() + chrono::TimeDelta::days(1))
+            .outbox_due(
+                account(),
+                Timestamp::now() + jiff::SignedDuration::from_hours(24),
+            )
             .unwrap()
             .into_iter()
             .map(|entry| entry.op)

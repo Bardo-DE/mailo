@@ -11,7 +11,7 @@ use mail_store::{SqliteStore, Store};
 
 const WORK: LabelId = LabelId::from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000b1"));
 
-fn now() -> chrono::DateTime<chrono::Utc> {
+fn now() -> jiff::Timestamp {
     at(3_600_000)
 }
 
@@ -30,7 +30,7 @@ fn ingest_twenty() -> (SqliteStore, Vec<ThreadId>) {
         .apply(
             acct_account(),
             &patch(vec![Change::LabelUpsert(work)]),
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     let subjects = [
@@ -80,7 +80,7 @@ fn ingest_twenty() -> (SqliteStore, Vec<ThreadId>) {
             .apply(
                 acct_account(),
                 &patch(vec![Change::MessageUpsert(Box::new(message))]),
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
             )
             .unwrap();
     }
@@ -144,7 +144,7 @@ fn twenty_messages_are_archived_labelled_searched_and_paged() {
     // Archive one, and the undo the op computed undoes it against real storage.
     let archived = apply_to(&store, Op::Archive, threads[3]);
     store
-        .apply(acct_account(), &archived.forward, chrono::Utc::now())
+        .apply(acct_account(), &archived.forward, jiff::Timestamp::now())
         .unwrap();
     assert_eq!(
         count(inbox.clone()),
@@ -153,7 +153,7 @@ fn twenty_messages_are_archived_labelled_searched_and_paged() {
     );
     assert_eq!(count(Filter::InMailbox(MailboxRole::Archive)), 1);
     store
-        .apply(acct_account(), &archived.inverse, chrono::Utc::now())
+        .apply(acct_account(), &archived.inverse, jiff::Timestamp::now())
         .unwrap();
     assert_eq!(
         count(inbox.clone()),
@@ -161,13 +161,13 @@ fn twenty_messages_are_archived_labelled_searched_and_paged() {
         "the inverse restores the inbox exactly"
     );
     store
-        .apply(acct_account(), &archived.forward, chrono::Utc::now())
+        .apply(acct_account(), &archived.forward, jiff::Timestamp::now())
         .unwrap();
 
     // Label one. Under ServerLabels::Supported this is remote work, not a local-only change.
     let labelled = apply_to(&store, Op::Label(WORK, Membership::In), threads[7]);
     store
-        .apply(acct_account(), &labelled.forward, chrono::Utc::now())
+        .apply(acct_account(), &labelled.forward, jiff::Timestamp::now())
         .unwrap();
     assert_eq!(listed(Filter::HasLabel(WORK)), [threads[7]]);
     assert!(labelled.remote.is_some(), "a server label change is queued");

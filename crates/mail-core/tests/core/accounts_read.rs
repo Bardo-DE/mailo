@@ -48,7 +48,7 @@ fn seed(
     incoming: Incoming,
     caps: Option<AccountCaps>,
 ) {
-    let at = now() + chrono::TimeDelta::seconds(n as i64);
+    let at = now() + jiff::SignedDuration::from_secs(n as i64);
     mail_store::testing::seed_account_plan(
         store,
         id(n),

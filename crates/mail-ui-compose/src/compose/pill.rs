@@ -8,8 +8,8 @@ use ui_components::components::app::send_pill::{PillAction, SendPill as Pill};
 use ui_components::motion::detail::operation::{Operation, PendingToken};
 use ui_components::prelude::*;
 
-use chrono::{DateTime, TimeZone, Utc};
 use dioxus::prelude::*;
+use jiff::{Timestamp, tz::TimeZone};
 use mail_domain::{Retry, SendState};
 
 use super::desk::{Desk, Outgoing, take_back_said};
@@ -18,7 +18,7 @@ use mail_ui_kit::menus::when_in_sentence;
 use mail_ui_kit::view::Shell;
 
 /// How long "Sent" stays before the pill leaves.
-const SENT_STAYS: chrono::TimeDelta = chrono::TimeDelta::seconds(2);
+const SENT_STAYS: jiff::SignedDuration = jiff::SignedDuration::from_secs(2);
 
 /// The ring beside the words.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,16 +65,13 @@ pub struct Face {
 }
 
 /// The pill for `out`, given what the client says about it now. `None`: the pill is gone.
-pub fn face<Tz: TimeZone>(
+pub fn face(
     out: &Outgoing,
     state: Option<&SendState>,
-    now: DateTime<Utc>,
-    zone: &Tz,
+    now: Timestamp,
+    zone: &TimeZone,
     clock: mail_logic::when::Clock,
-) -> Option<Face>
-where
-    Tz::Offset: std::fmt::Display,
-{
+) -> Option<Face> {
     let calm = |text: String, ring, offer| Face {
         text,
         ring,
@@ -82,7 +79,9 @@ where
         offer,
     };
     if now < out.due && out.when == When::Now && matches!(state, Some(SendState::Queued)) {
-        let left = (out.due - now).num_milliseconds().max(0);
+        let left = i64::try_from(out.due.duration_since(now).as_millis())
+            .unwrap_or(i64::MAX)
+            .max(0);
         let seconds = (left + 999) / 1000;
         return Some(calm(
             format!("Sending in {seconds} s"),
@@ -109,9 +108,8 @@ where
             Offer::Cancel,
         )),
         SendState::Sending => Some(calm("Sending…".to_owned(), Ring::Spin, Offer::Nothing)),
-        SendState::Sent { at, .. } => {
-            (now - *at < SENT_STAYS).then(|| calm("Sent".to_owned(), Ring::Full, Offer::Nothing))
-        }
+        SendState::Sent { at, .. } => (now.duration_since(*at) < SENT_STAYS)
+            .then(|| calm("Sent".to_owned(), Ring::Full, Offer::Nothing)),
         SendState::Failed { retry, reason } => Some(match retry {
             Retry::Now => calm("Trying again…".to_owned(), Ring::Spin, Offer::Nothing),
             Retry::After(_) => failed("Not sent yet · will try again".to_owned(), Mood::Nudge),
@@ -136,11 +134,14 @@ impl Face {
     /// when the grace period ends, which a countdown drains towards from `grace` before it. Every
     /// other face is drawn as a ring with nothing gone, except a stopped one, which rests where it
     /// failed.
-    fn gone(&self, due: DateTime<Utc>, grace: chrono::TimeDelta, now: DateTime<Utc>) -> Fraction {
+    fn gone(&self, due: Timestamp, grace: jiff::SignedDuration, now: Timestamp) -> Fraction {
         match self.ring {
             Ring::Countdown => {
-                let grace = grace.num_milliseconds().max(1);
-                let left = (due - now).num_milliseconds().clamp(0, grace);
+                let millis = |span: jiff::SignedDuration| {
+                    i64::try_from(span.as_millis()).unwrap_or(i64::MAX)
+                };
+                let grace = millis(grace).max(1);
+                let left = millis(due.duration_since(now)).clamp(0, grace);
                 let share = (grace - left) * 1000 / grace;
                 Fraction(u16::try_from(share).unwrap_or(1000))
             }
@@ -200,12 +201,12 @@ pub fn SendPill(shell: Signal<Shell>) -> Element {
         .draft(out.draft)
         .ok()
         .map(|draft| draft.state);
-    let now = Utc::now();
+    let now = Timestamp::now();
     let Some(face) = face(
         &out,
         state.as_ref(),
         now,
-        &chrono::Local,
+        &jiff::tz::TimeZone::system(),
         mail_ui_kit::clock::hours(),
     ) else {
         return rsx! {};

@@ -3,7 +3,7 @@
 
 use crate::support::*;
 use account_core::AccountId;
-use chrono::{Duration, Utc};
+use jiff::{SignedDuration, Timestamp};
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_store::testing::{seed_account, seed_identity_for};
@@ -74,8 +74,8 @@ fn age_all(store: &SqliteStore) {
         .unwrap();
 }
 
-fn later() -> chrono::DateTime<Utc> {
-    Utc::now() + Duration::hours(2)
+fn later() -> Timestamp {
+    Timestamp::now() + SignedDuration::from_hours(2)
 }
 
 /// Two sweeps a day apart, the second's, after the first has seen what is unnamed: what it takes
@@ -87,7 +87,9 @@ fn sweep_twice(store: &SqliteStore) -> mail_store::BlobsSwept {
         (0, 0),
         "the first sweep takes nothing"
     );
-    store.sweep_blobs(later() + Duration::hours(25)).unwrap()
+    store
+        .sweep_blobs(later() + SignedDuration::from_hours(25))
+        .unwrap()
 }
 
 #[test]
@@ -105,19 +107,19 @@ fn the_blobs_of_a_deleted_message_go_with_their_files_and_a_kept_message_keeps_i
             Import {
                 messages: vec![doomed, kept("kept@x", kept_raw, &[])],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     store
         .apply(
             account(),
             &patch(vec![Change::MessageDelete(doomed_id)]),
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
 
     // Not yet an hour: it may be about to be named again.
-    let nothing = store.sweep_blobs(Utc::now()).unwrap();
+    let nothing = store.sweep_blobs(Timestamp::now()).unwrap();
     assert_eq!(nothing.blobs, 0);
     assert!(held(&store, gone_raw));
 
@@ -125,7 +127,9 @@ fn the_blobs_of_a_deleted_message_go_with_their_files_and_a_kept_message_keeps_i
     let first = store.sweep_blobs(later()).unwrap();
     assert_eq!(first.blobs, 0);
     assert!(held(&store, gone_raw));
-    let swept = store.sweep_blobs(later() + Duration::hours(25)).unwrap();
+    let swept = store
+        .sweep_blobs(later() + SignedDuration::from_hours(25))
+        .unwrap();
 
     assert_eq!((swept.blobs, swept.files, swept.left), (2, 1, 0));
     assert!(!held(&store, gone_raw));
@@ -178,7 +182,7 @@ fn a_blob_a_draft_or_a_queued_send_names_survives_and_one_nothing_names_does_not
         .apply(
             account(),
             &patch(vec![Change::DraftUpsert(Box::new(draft))]),
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     store
@@ -207,8 +211,10 @@ fn a_blob_put_a_moment_ago_survives_though_nothing_names_it_yet() {
     let store = opened(dir.path());
     let fresh = store.blobs().put(&large(4)).unwrap();
 
-    let swept = store.sweep_blobs(Utc::now()).unwrap();
-    let again = store.sweep_blobs(Utc::now() + Duration::hours(25)).unwrap();
+    let swept = store.sweep_blobs(Timestamp::now()).unwrap();
+    let again = store
+        .sweep_blobs(Timestamp::now() + SignedDuration::from_hours(25))
+        .unwrap();
 
     assert_eq!((swept.blobs, again.blobs), (0, 0));
     assert!(held(&store, fresh));
@@ -228,12 +234,14 @@ fn bytes_put_again_are_in_use_again_however_long_they_sat() {
         )
         .unwrap();
     // Seen unnamed two days ago, so the next sweep would take it...
-    let seen = store.sweep_blobs(Utc::now() - Duration::days(2)).unwrap();
+    let seen = store
+        .sweep_blobs(Timestamp::now() - SignedDuration::from_hours(48))
+        .unwrap();
     assert_eq!(seen.blobs, 0);
 
     // ...but a message about to name it, as a re-fetch is, puts it again first.
     assert_eq!(store.blobs().put(&bytes).unwrap(), id);
-    store.sweep_blobs(Utc::now()).unwrap();
+    store.sweep_blobs(Timestamp::now()).unwrap();
 
     assert!(held(&store, id));
 }
@@ -249,14 +257,16 @@ fn a_file_no_row_names_goes_once_it_is_an_hour_old_and_so_does_a_half_written_on
     std::fs::write(&orphan, b"left by a row that was never written").unwrap();
     std::fs::write(&half, b"cut off").unwrap();
 
-    store.sweep_blobs(Utc::now()).unwrap();
+    store.sweep_blobs(Timestamp::now()).unwrap();
     assert!(orphan.exists() && half.exists(), "an hour has not passed");
 
     // The half-written one is only an hour's wait; the orphan a day's more, over two sweeps.
     let swept = store.sweep_blobs(later()).unwrap();
     assert_eq!(swept.files, 1);
     assert!(orphan.exists() && !half.exists());
-    let swept = store.sweep_blobs(later() + Duration::hours(25)).unwrap();
+    let swept = store
+        .sweep_blobs(later() + SignedDuration::from_hours(25))
+        .unwrap();
     assert_eq!(swept.files, 1);
     assert!(!orphan.exists());
 }
@@ -273,7 +283,7 @@ fn a_file_a_row_names_is_kept_however_old() {
             Import {
                 messages: vec![kept("named@x", held_file, &[])],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     age_all(&store);
@@ -288,19 +298,19 @@ fn a_file_a_row_names_is_kept_however_old() {
 fn the_daily_sweep_runs_once_a_day() {
     let dir = tempfile::tempdir().unwrap();
     let store = opened(dir.path());
-    let now = Utc::now();
+    let now = Timestamp::now();
 
     assert!(store.sweep_blobs_daily(now).unwrap().is_some());
     assert!(store.sweep_blobs_daily(now).unwrap().is_none());
     assert!(
         store
-            .sweep_blobs_daily(now + Duration::hours(23))
+            .sweep_blobs_daily(now + SignedDuration::from_hours(23))
             .unwrap()
             .is_none()
     );
     assert!(
         store
-            .sweep_blobs_daily(now + Duration::hours(25))
+            .sweep_blobs_daily(now + SignedDuration::from_hours(25))
             .unwrap()
             .is_some()
     );
@@ -322,11 +332,15 @@ fn a_blob_named_again_without_a_put_between_two_sweeps_survives() {
             Import {
                 messages: vec![kept("restored@x", id, &[])],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
-    store.sweep_blobs(later() + Duration::hours(25)).unwrap();
-    let third = store.sweep_blobs(later() + Duration::hours(50)).unwrap();
+    store
+        .sweep_blobs(later() + SignedDuration::from_hours(25))
+        .unwrap();
+    let third = store
+        .sweep_blobs(later() + SignedDuration::from_hours(50))
+        .unwrap();
 
     assert_eq!(third.blobs, 0);
     assert!(held(&store, id));
@@ -357,7 +371,9 @@ fn a_list_of_candidates_that_does_not_read_deletes_nothing() {
     )
     .unwrap();
 
-    let swept = store.sweep_blobs(later() + Duration::hours(25)).unwrap();
+    let swept = store
+        .sweep_blobs(later() + SignedDuration::from_hours(25))
+        .unwrap();
 
     assert_eq!(swept.blobs, 0);
     assert!(held(&store, id));

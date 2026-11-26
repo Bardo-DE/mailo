@@ -18,7 +18,7 @@ pub use mail_logic::rules::server::{
 
 use crate::error::CoreError;
 use account_core::{Credential, SecretKey, SecretPurpose};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{AccountPlan, DateRange, Incoming, Vacation};
 use mail_logic::accounts::Accounts;
 use mail_proto::sieve::{
@@ -223,7 +223,7 @@ pub async fn run_vacation(
     secrets: Arc<dyn AccountSecrets>,
     command: &VacationCmd,
     saved: &ClientRegistry,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<VacationDone, CoreError> {
     match command {
         VacationCmd::Show { account } => {
@@ -255,11 +255,11 @@ pub async fn run_vacation(
             let during = DateRange {
                 from: from
                     .as_deref()
-                    .map(|t| instant(t, &chrono::Local))
+                    .map(|t| instant(t, &jiff::tz::TimeZone::system()))
                     .transpose()?,
                 to: until
                     .as_deref()
-                    .map(|t| instant(t, &chrono::Local))
+                    .map(|t| instant(t, &jiff::tz::TimeZone::system()))
                     .transpose()?,
             };
             if let (Some(a), Some(b)) = (during.from, during.to)
@@ -298,7 +298,7 @@ pub async fn put_away(
     secrets: Arc<dyn AccountSecrets>,
     account: &crate::sync::Configured,
     saved: &ClientRegistry,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> PushDone {
     let set = |on, done: Result<(), CoreError>| match done {
         Ok(()) => PushDone::Set {
@@ -389,7 +389,7 @@ async fn set_graph(
     secrets: &dyn AccountSecrets,
     account: &crate::sync::Configured,
     saved: &ClientRegistry,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<(), CoreError> {
     let vacation = store.vacation(account.id.clone())?;
     mail_runtime::graph::replies::set(
@@ -411,7 +411,7 @@ async fn push_now(
     account: &crate::sync::Configured,
     takeover: Takeover,
     saved: &ClientRegistry,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> PushDone {
     match pushed(store, secrets, account, takeover, saved, now).await {
         Ok(pushed) => PushDone::Pushed {
@@ -422,7 +422,7 @@ async fn push_now(
     }
 }
 
-fn kept(address: &str, vacation: Vacation, now: DateTime<Utc>) -> KeptVacation {
+fn kept(address: &str, vacation: Vacation, now: Timestamp) -> KeptVacation {
     KeptVacation {
         address: address.to_owned(),
         in_effect: vacation.active_at(now),
@@ -437,7 +437,7 @@ pub async fn run_sieve(
     secrets: &dyn AccountSecrets,
     command: &SieveCmd,
     saved: &ClientRegistry,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<SieveDone, CoreError> {
     match command {
         SieveCmd::Push { account, takeover } => {
@@ -462,7 +462,7 @@ async fn auth(
     account: &crate::sync::Configured,
     secrets: &dyn AccountSecrets,
     saved: &ClientRegistry,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<SieveAuth, CoreError> {
     let stored: Credential = secrets
         .get(&SecretKey {
@@ -494,7 +494,7 @@ pub async fn pushed(
     account: &crate::sync::Configured,
     takeover: Takeover,
     saved: &ClientRegistry,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Pushed, CoreError> {
     let at = endpoint(&account.plan).map_err(|why| CoreError::NoSieve {
         address: account.address.clone(),
@@ -538,7 +538,7 @@ async fn status(
     secrets: &dyn AccountSecrets,
     account: &crate::sync::Configured,
     saved: &ClientRegistry,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<SieveStatus, CoreError> {
     let at = endpoint(&account.plan).map_err(|why| CoreError::NoSieve {
         address: account.address.clone(),

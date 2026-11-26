@@ -39,7 +39,7 @@ fn stored_where(window: &Window, keep: impl Fn(&ThreadSummary) -> bool) -> Vec<S
     listed(
         &window.store,
         mail_domain::Filter::Account(account()),
-        chrono::Utc::now(),
+        jiff::Timestamp::now(),
     )
     .into_iter()
     .filter(|thread| keep(thread))
@@ -240,7 +240,7 @@ fn rows_picked_together_are_acted_on_as_one_gesture_and_one_undo() {
         listed(
             store,
             mail_domain::Filter::Account(account()),
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .iter()
         .filter(|t| t.star == Star::Starred)
@@ -254,7 +254,7 @@ fn rows_picked_together_are_acted_on_as_one_gesture_and_one_undo() {
         listed(
             store,
             mail_domain::Filter::Account(account()),
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .iter()
         .all(|t| t.star != Star::Starred)
@@ -266,7 +266,7 @@ fn rows_picked_together_are_acted_on_as_one_gesture_and_one_undo() {
         listed(
             store,
             mail_domain::Filter::Account(account()),
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .iter()
         .filter(|t| t.mute == Mute::Muted)
@@ -279,7 +279,7 @@ fn rows_picked_together_are_acted_on_as_one_gesture_and_one_undo() {
         listed(
             store,
             mail_domain::Filter::Account(account()),
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .iter()
         .all(|t| t.mute != Mute::Muted)
@@ -303,7 +303,7 @@ fn rows_picked_together_are_acted_on_as_one_gesture_and_one_undo() {
     window.press(&[], Key::Char('e'), 1);
     window.until("the three leave", |h| h.count(".list .ds-thread") == 1);
     window.until_stored("the three are archived", |store| {
-        inbox_at(store, chrono::Utc::now()) == [subjects[0]]
+        inbox_at(store, jiff::Timestamp::now()) == [subjects[0]]
     });
     undo_once_kept(&mut window);
     window.until("one Ctrl-Z brings all three back", |h| {
@@ -312,13 +312,13 @@ fn rows_picked_together_are_acted_on_as_one_gesture_and_one_undo() {
     assert_eq!(window.subjects(), subjects);
     window.press(&[PRIMARY], Key::Char('z'), 1);
     assert_eq!(
-        inbox_at(&window.store, chrono::Utc::now()).len(),
+        inbox_at(&window.store, jiff::Timestamp::now()).len(),
         INBOX.len()
     );
 }
 
 /// Snooze `subject` until tomorrow from its row's menu.
-fn snooze_until_tomorrow(window: &mut Window, subject: &str) -> chrono::DateTime<chrono::Utc> {
+fn snooze_until_tomorrow(window: &mut Window, subject: &str) -> jiff::Timestamp {
     let row = row_for(window, subject);
     row_action(&mut window.harness, &row, copy::menus::SNOOZE);
     window.menu_item(copy::menus::TOMORROW);
@@ -339,15 +339,23 @@ fn snooze_puts_a_conversation_away_until_its_time_and_pop_has_no_folder_to_move_
     let mut window = Window::open(|_| {});
     let subject = INBOX[3].1;
     let at = snooze_until_tomorrow(&mut window, subject);
-    let now = chrono::Utc::now();
-    assert!(at > now + chrono::Duration::hours(1), "not tomorrow: {at}");
-    assert!(at < now + chrono::Duration::hours(48), "not tomorrow: {at}");
+    let now = jiff::Timestamp::now();
     assert!(
-        !inbox_at(&window.store, at - chrono::Duration::minutes(1)).contains(&subject.to_owned()),
+        at > now + jiff::SignedDuration::from_hours(1),
+        "not tomorrow: {at}"
+    );
+    assert!(
+        at < now + jiff::SignedDuration::from_hours(48),
+        "not tomorrow: {at}"
+    );
+    assert!(
+        !inbox_at(&window.store, at - jiff::SignedDuration::from_mins(1))
+            .contains(&subject.to_owned()),
         "back before its time"
     );
     assert!(
-        inbox_at(&window.store, at + chrono::Duration::minutes(1)).contains(&subject.to_owned()),
+        inbox_at(&window.store, at + jiff::SignedDuration::from_mins(1))
+            .contains(&subject.to_owned()),
         "not back once its time has come"
     );
 
@@ -367,7 +375,7 @@ fn a_snoozed_conversation_comes_back_to_the_inbox_when_the_window_s_clock_passes
     let mut window = Window::open(|_| {});
     let subject = INBOX[3].1;
     let at = snooze_until_tomorrow(&mut window, subject);
-    let wait = (at - window.now()).to_std().unwrap_or_default();
+    let wait = std::time::Duration::try_from(at.duration_since(window.now())).unwrap_or_default();
     window.harness.wait(wait.as_millis() as u64 + 60_000);
     window.until("the conversation is back in the inbox", |h| {
         row_of(h, subject).is_some()
@@ -376,7 +384,7 @@ fn a_snoozed_conversation_comes_back_to_the_inbox_when_the_window_s_clock_passes
 
 /// The deletions forever waiting in the outbox, each as how many server addresses it names.
 fn deletions(window: &Window) -> Vec<usize> {
-    let far = chrono::Utc::now() + chrono::Duration::days(3650);
+    let far = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(24 * 3650);
     window
         .store
         .outbox_due(account(), far)
@@ -406,7 +414,7 @@ fn in_trash_a_row_is_deleted_forever_and_the_trash_emptied_only_once_asked() {
             changes,
         };
         store
-            .apply(account(), &patch, chrono::Utc::now())
+            .apply(account(), &patch, jiff::Timestamp::now())
             .expect("filed in Trash");
     });
     let alert = ".ds-alert";
@@ -449,7 +457,7 @@ fn in_trash_a_row_is_deleted_forever_and_the_trash_emptied_only_once_asked() {
     window.until("the list empties", |h| h.count(".list .ds-thread") == 0);
     assert_eq!(in_trash(&window), 0);
     assert_eq!(
-        inbox_at(&window.store, chrono::Utc::now()),
+        inbox_at(&window.store, jiff::Timestamp::now()),
         [INBOX[0].1],
         "the inbox is untouched"
     );

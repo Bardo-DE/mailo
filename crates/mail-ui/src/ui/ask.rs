@@ -415,11 +415,7 @@ impl Mailto {
     ///
     /// From the first sending account, as the window's Compose does (`ui::ops::start_new`): the
     /// composer shows who it is from and lets that be changed before anything is sent.
-    pub fn draft(
-        &self,
-        client: &Client,
-        now: chrono::DateTime<chrono::Utc>,
-    ) -> Result<DraftId, String> {
+    pub fn draft(&self, client: &Client, now: jiff::Timestamp) -> Result<DraftId, String> {
         let account = match client.compose().sending_accounts().first() {
             Some((_, id)) => id.clone(),
             None => client.compose().account_for(None)?,
@@ -444,7 +440,7 @@ impl Ask for Mailto {
     /// The draft is saved first, then the composer opens on it.
     fn run(&self, window: Window) {
         let client = mail_ui_kit::live::client();
-        match self.draft(&client, chrono::Utc::now()) {
+        match self.draft(&client, jiff::Timestamp::now()) {
             Ok(id) => {
                 let mut shell = window.shell;
                 if let Err(why) = shell.write().compose_id(&client, id) {

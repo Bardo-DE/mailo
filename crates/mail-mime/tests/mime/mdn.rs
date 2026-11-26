@@ -1,7 +1,7 @@
 //! Read receipts: seeing a request, and the RFC 8098 report that answers one.
 
 use crate::support::{addr, sender};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{DraftId, Identity};
 use mail_mime::{
     Human, OriginalHeaders, ReceiptAsk, Reporting, ReturnPath, Words, receipt, receipt_asked,
@@ -25,10 +25,10 @@ Disposition-Notification-To: Ada <ada@example.test>\r\n\
 Please confirm you have seen these.\r\n\
 ";
 
-fn at() -> DateTime<Utc> {
-    DateTime::parse_from_rfc3339("2026-09-02T08:00:00Z")
+fn at() -> Timestamp {
+    "2026-09-02T08:00:00Z"
+        .parse::<Timestamp>()
         .expect("literal is valid RFC 3339")
-        .with_timezone(&Utc)
 }
 
 fn reader() -> Identity {

@@ -40,7 +40,7 @@ fn ingested(
         thread: ThreadId::generate(),
         account: account(),
         key: MessageKey::Rfc(format!("{}@example.test", uuid::Uuid::new_v4())),
-        date: chrono::Utc::now(),
+        date: jiff::Timestamp::now(),
         from: Address {
             name: None,
             email: "sender@example.test".to_owned(),
@@ -98,7 +98,7 @@ fn ingested(
                 provider_threads: Vec::new(),
                 gone: vec![],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     id
@@ -374,7 +374,7 @@ JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZz4+ZW5kb2JqCg==\r\n\
                 raw: RAW.to_vec(),
             }],
             false,
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
 
@@ -391,7 +391,7 @@ JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZz4+ZW5kb2JqCg==\r\n\
                         limit: 10,
                     },
                 },
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
             )
             .unwrap();
         let message_id = store.thread(threads.items[0].id).unwrap().messages[0];

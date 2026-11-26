@@ -1,7 +1,7 @@
 //! What the person says about an account beyond its plan: a description, a paused switch, and
 //! the folders picked for roles, which a refresh of the capabilities must not undo.
 
-use chrono::{TimeZone, Utc};
+use jiff::Timestamp;
 use mail_domain::id::new_account_id;
 use mail_domain::presets::{self, Manual};
 use mail_domain::{FolderRoles, MailboxRole, ServerLabels};
@@ -19,7 +19,7 @@ fn added(store: &mail_store::SqliteStore) -> account_core::AccountId {
             smtp_port: 465,
             login: None,
         },
-        Utc.with_ymd_and_hms(2026, 9, 1, 12, 0, 0).unwrap(),
+        "2026-09-01T12:00:00Z".parse::<Timestamp>().unwrap(),
     );
     store
         .upsert_account(&NewAccount {
@@ -28,7 +28,7 @@ fn added(store: &mail_store::SqliteStore) -> account_core::AccountId {
             plan: &preset.plan,
             caps: &preset.expected_caps,
             identities: &[],
-            at: Utc::now(),
+            at: Timestamp::now(),
         })
         .unwrap();
     id
@@ -79,7 +79,9 @@ fn a_picked_folder_survives_a_refresh_of_the_capabilities() {
         ("Sent".to_owned(), MailboxRole::Sent),
         ("Bin".to_owned(), MailboxRole::Trash),
     ]);
-    store.put_caps(id.clone(), &observed, Utc::now()).unwrap();
+    store
+        .put_caps(id.clone(), &observed, Timestamp::now())
+        .unwrap();
     store
         .set_folder_role(id.clone(), MailboxRole::Sent, Some("Outbox/Sent Items"))
         .unwrap();
@@ -95,7 +97,9 @@ fn a_picked_folder_survives_a_refresh_of_the_capabilities() {
     );
 
     // What a refresh writes: the server's own answer again, which still names `Sent`.
-    store.put_caps(id.clone(), &observed, Utc::now()).unwrap();
+    store
+        .put_caps(id.clone(), &observed, Timestamp::now())
+        .unwrap();
     let refreshed = store.account_caps(id.clone()).unwrap().unwrap();
     assert_eq!(
         refreshed.folders.path(MailboxRole::Sent),
@@ -133,7 +137,9 @@ fn a_role_given_back_before_any_refresh_plays_the_folder_first_observed() {
     let id = added(&store);
     let mut observed = store.account_caps(id.clone()).unwrap().unwrap();
     observed.folders = FolderRoles(vec![("Junk".to_owned(), MailboxRole::Spam)]);
-    store.put_caps(id.clone(), &observed, Utc::now()).unwrap();
+    store
+        .put_caps(id.clone(), &observed, Timestamp::now())
+        .unwrap();
     store
         .set_folder_role(id.clone(), MailboxRole::Spam, Some("Spam"))
         .unwrap();
@@ -180,7 +186,9 @@ fn labels_stay_here_until_the_person_keeps_them_on_the_server() {
     let id = added(&store);
     let mut observed = store.account_caps(id.clone()).unwrap().unwrap();
     observed.labels = ServerLabels::Keywords;
-    store.put_caps(id.clone(), &observed, Utc::now()).unwrap();
+    store
+        .put_caps(id.clone(), &observed, Timestamp::now())
+        .unwrap();
     let labels =
         |store: &mail_store::SqliteStore| store.account_caps(id.clone()).unwrap().unwrap().labels;
     assert!(!store.account_prefs(id.clone()).unwrap().keep_labels);
@@ -191,15 +199,17 @@ fn labels_stay_here_until_the_person_keeps_them_on_the_server() {
     );
 
     store
-        .set_account_keeps_labels(id.clone(), true, Utc::now())
+        .set_account_keeps_labels(id.clone(), true, Timestamp::now())
         .unwrap();
     assert_eq!(labels(&store), ServerLabels::Keywords);
     // A refresh of what the server says keeps the choice.
-    store.put_caps(id.clone(), &observed, Utc::now()).unwrap();
+    store
+        .put_caps(id.clone(), &observed, Timestamp::now())
+        .unwrap();
     assert_eq!(labels(&store), ServerLabels::Keywords);
 
     store
-        .set_account_keeps_labels(id.clone(), false, Utc::now())
+        .set_account_keeps_labels(id.clone(), false, Timestamp::now())
         .unwrap();
     assert_eq!(labels(&store), ServerLabels::LocalOnly);
 }
@@ -210,14 +220,16 @@ fn a_label_whose_keyword_another_already_makes_is_refused_where_labels_are_kept_
     let id = added(&store);
     let mut observed = store.account_caps(id.clone()).unwrap().unwrap();
     observed.labels = ServerLabels::Keywords;
-    store.put_caps(id.clone(), &observed, Utc::now()).unwrap();
+    store
+        .put_caps(id.clone(), &observed, Timestamp::now())
+        .unwrap();
 
     // Kept here alone, a name is only its own.
     store.create_label(id.clone(), "Project X").unwrap();
     store.create_label(id.clone(), "Project_X").unwrap();
 
     store
-        .set_account_keeps_labels(id.clone(), true, Utc::now())
+        .set_account_keeps_labels(id.clone(), true, Timestamp::now())
         .unwrap();
     store.create_label(id.clone(), "Café").unwrap();
     for clash in ["project x", "Project  X", "Caf"] {

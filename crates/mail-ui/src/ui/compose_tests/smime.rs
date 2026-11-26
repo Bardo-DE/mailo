@@ -43,7 +43,7 @@ fn asking(store: &SqliteStore, openpgp: Option<Mode>, smime: Option<Mode>) -> Dr
         &to,
         "Plans",
         "see you there",
-        Utc::now(),
+        jiff::Timestamp::now(),
     )
     .unwrap();
     draft.openpgp = openpgp;
@@ -168,7 +168,7 @@ async fn the_row_offers_both_schemes_in_one_menu_and_saves_the_choice() {
         mail_ui_compose::compose::life::save(
             &crate::ui::fixtures::client(&store),
             &mut page.write(),
-            Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     });
@@ -219,7 +219,7 @@ async fn what_smime_check_says_stands_in_the_way_is_said_in_the_bar() {
         secrets.as_ref(),
         &file,
         &|| Some(PASSWORD.to_owned()),
-        Utc::now(),
+        jiff::Timestamp::now(),
     )
     .unwrap();
     let after = click(
@@ -254,7 +254,7 @@ fn a_locked_openpgp_key_is_known_by_the_sends_typed_error() {
     let secrets = Arc::new(MapSigningStore::default());
     let key = mail_crypto::openpgp::generate(
         "Me <me@example.test>",
-        Utc::now(),
+        jiff::Timestamp::now(),
         &mut rand::rngs::StdRng::seed_from_u64(83),
     )
     .unwrap()
@@ -264,7 +264,7 @@ fn a_locked_openpgp_key_is_known_by_the_sends_typed_error() {
         &store,
         secrets.as_ref(),
         key.armored().unwrap().as_bytes(),
-        Utc::now(),
+        jiff::Timestamp::now(),
     )
     .unwrap();
     let draft = asking(&store, Some(Mode::Sign), None);
@@ -276,7 +276,7 @@ fn a_locked_openpgp_key_is_known_by_the_sends_typed_error() {
         &mail_client::testing::core::pgp::no_passphrase,
         draft.id,
         mail_client::testing::core::compose::Leaves::Now,
-        Utc::now(),
+        jiff::Timestamp::now(),
     )
     .unwrap_err();
     assert_eq!(refused.locked(), Some(key.fingerprint()));
@@ -289,7 +289,7 @@ fn a_locked_openpgp_key_is_known_by_the_sends_typed_error() {
         &wrong,
         draft.id,
         mail_client::testing::core::compose::Leaves::Now,
-        Utc::now(),
+        jiff::Timestamp::now(),
     )
     .unwrap_err();
     assert_eq!(refused.locked(), Some(key.fingerprint()));
@@ -298,7 +298,10 @@ fn a_locked_openpgp_key_is_known_by_the_sends_typed_error() {
 
 fn queued_nothing(store: &SqliteStore) -> bool {
     store
-        .outbox_due(acct_account(), Utc::now() + chrono::TimeDelta::days(365))
+        .outbox_due(
+            acct_account(),
+            jiff::Timestamp::now() + jiff::SignedDuration::from_hours(8760),
+        )
         .unwrap()
         .is_empty()
 }

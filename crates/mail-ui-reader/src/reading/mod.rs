@@ -144,12 +144,8 @@ fn sender_face(message: &Message) -> AvatarFace {
 
 /// When `message` came, as a list row writes it: the time today, a weekday this week, a date
 /// beyond. The header's tooltip has the full date.
-fn when_short(
-    message: &Message,
-    now: chrono::DateTime<chrono::Utc>,
-    clock: mail_logic::when::Clock,
-) -> String {
-    mail_logic::when::listed(message.date, now, &chrono::Local, clock)
+fn when_short(message: &Message, now: jiff::Timestamp, clock: mail_logic::when::Clock) -> String {
+    mail_logic::when::listed(message.date, now, &jiff::tz::TimeZone::system(), clock)
 }
 
 /// The key [`crate::unsubscribe::Lookout`] and [`crate::receipt::Receipts`] are mounted under:

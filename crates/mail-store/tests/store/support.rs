@@ -5,7 +5,7 @@
 //! of one scenario on both stores that the parity tests compare.
 
 use account_core::AccountId;
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_store::testing::{in_memory, seed_account};
@@ -20,8 +20,8 @@ pub fn acct_other() -> AccountId {
 }
 
 /// `n` seconds into the tests' day.
-pub fn at(n: i64) -> DateTime<Utc> {
-    Utc.timestamp_opt(1_700_000_000 + n, 0).unwrap()
+pub fn at(n: i64) -> Timestamp {
+    Timestamp::from_second(1_700_000_000 + n).unwrap()
 }
 
 /// A SQLite store in memory, with the rows of both accounts its foreign keys need.
@@ -43,10 +43,10 @@ pub fn both_on_disk(
     for message in messages {
         let upsert = patch(vec![Change::MessageUpsert(Box::new(message))]);
         sqlite
-            .apply(acct_account(), &upsert, chrono::Utc::now())
+            .apply(acct_account(), &upsert, jiff::Timestamp::now())
             .unwrap();
         memory
-            .apply(acct_account(), &upsert, chrono::Utc::now())
+            .apply(acct_account(), &upsert, jiff::Timestamp::now())
             .unwrap();
     }
     (sqlite, memory)
@@ -170,7 +170,7 @@ pub fn deliver(store: &dyn Store, m: &Message, remote: RemoteRef) {
         message: m.clone(),
     });
     store
-        .ingest(acct_account(), batch, chrono::Utc::now())
+        .ingest(acct_account(), batch, jiff::Timestamp::now())
         .unwrap();
 }
 

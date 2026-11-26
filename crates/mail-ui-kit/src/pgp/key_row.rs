@@ -14,8 +14,8 @@ use ui_components::prelude::*;
 use ui_components::root::common::Common;
 use ui_components::style::icon::family::PlateFamily;
 
-use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
+use jiff::Timestamp;
 use mail_domain::{CertFingerprint, Fingerprint, KeySource, KeyTrust, PgpKey, SecretHeld};
 
 use super::actions::{Act, Opened, RowActions, line};
@@ -56,8 +56,8 @@ fn source(key: &PgpKey) -> &'static str {
 
 /// When a key was made and until when it holds, as far as that is recorded. A key whose dates
 /// were never read says nothing of either, rather than "does not expire".
-pub fn lifetime(key: &PgpKey, now: DateTime<Utc>) -> Vec<String> {
-    let day = |at: DateTime<Utc>| at.format("%Y-%m-%d").to_string();
+pub fn lifetime(key: &PgpKey, now: Timestamp) -> Vec<String> {
+    let day = |at: Timestamp| at.strftime("%Y-%m-%d").to_string();
     let mut out = Vec::new();
     if let Some(created) = key.created {
         out.push(format!("created {}", day(created)));
@@ -82,8 +82,8 @@ pub fn KeyRow(pgp: PgpKey, confirm: Signal<Confirm>, run: Callback<Job>, busy: B
     let mine = pgp.secret == SecretHeld::Held;
     let verified = pgp.trust == KeyTrust::Verified;
     let mut meta = vec![pgp.emails.join(", ")];
-    meta.extend(lifetime(&pgp, Utc::now()));
-    meta.push(format!("added {}", pgp.first_seen.format("%Y-%m-%d")));
+    meta.extend(lifetime(&pgp, Timestamp::now()));
+    meta.push(format!("added {}", pgp.first_seen.strftime("%Y-%m-%d")));
     meta.push(source(&pgp).to_owned());
     meta.push(
         if verified {

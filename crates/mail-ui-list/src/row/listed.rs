@@ -7,7 +7,6 @@
 //! leaves — and each has its menu on a right click, built here from its own state.
 
 use super::runs;
-use chrono::{DateTime, TimeZone, Utc};
 use mail_domain::{Draft, DraftId, MessageId, ReadState, SendState, ThreadId, ThreadSummary};
 use mail_ui_kit::list_search::RowHit;
 use mail_ui_kit::menus::when_words;
@@ -78,7 +77,7 @@ impl Listed {
     }
 
     /// When a draft is held to leave; `None` for any other row.
-    pub fn held(&self) -> Option<DateTime<Utc>> {
+    pub fn held(&self) -> Option<jiff::Timestamp> {
         match self {
             Listed::Draft(Draft {
                 state: SendState::Scheduled { at },
@@ -101,17 +100,14 @@ impl Listed {
 
     /// The row as drawn at `now` in `zone`, its hours by `clock`: with a search's marks (`hit`), and a line of
     /// snippet when `snippets` are shown.
-    pub fn row<Tz: TimeZone>(
+    pub fn row(
         &self,
         hit: Option<&RowHit>,
         snippets: bool,
-        now: DateTime<Utc>,
-        zone: &Tz,
+        now: jiff::Timestamp,
+        zone: &jiff::tz::TimeZone,
         clock: mail_logic::when::Clock,
-    ) -> RowModel
-    where
-        Tz::Offset: std::fmt::Display,
-    {
+    ) -> RowModel {
         let subject = self.subject();
         let label = copy::aria::open_row(&subject);
         match self {
@@ -164,7 +160,7 @@ impl Listed {
 
     /// The row's right-click menu at `now`: a conversation's actions, as its state offers them;
     /// a draft's Delete Draft, or a held one's Cancel Sending.
-    pub fn menu(&self, now: DateTime<Utc>) -> Vec<MenuItem<Pick>> {
+    pub fn menu(&self, now: jiff::Timestamp) -> Vec<MenuItem<Pick>> {
         match self {
             Listed::Thread(summary) | Listed::Message(summary, _) => {
                 menu::rows(&menu::groups(summary), summary, now)

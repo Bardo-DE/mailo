@@ -9,13 +9,13 @@ use mail_ui_compose::compose::pill::{Face, Mood, Offer, Ring, face};
 type Case = (&'static str, When, SendState, i64, Option<Want>);
 type Want = (&'static str, Ring, Mood, Offer);
 
-fn outgoing(when: When, due: DateTime<Utc>) -> Outgoing {
+fn outgoing(when: When, due: jiff::Timestamp) -> Outgoing {
     let page = page_of("hello");
     Outgoing {
         draft: page.draft,
         due,
         when,
-        grace: chrono::TimeDelta::seconds(5),
+        grace: jiff::SignedDuration::from_secs(5),
         page,
         refused: None,
     }
@@ -23,13 +23,13 @@ fn outgoing(when: When, due: DateTime<Utc>) -> Outgoing {
 
 #[test]
 fn the_pill_wears_the_face_of_the_send() {
-    let due = at(0) + chrono::TimeDelta::seconds(5);
+    let due = at(0) + jiff::SignedDuration::from_secs(5);
     let failed = |retry: Retry| SendState::Failed {
         reason: "the server said no".to_owned(),
         retry,
     };
     let sent = SendState::Sent {
-        at: at(0) + chrono::TimeDelta::seconds(6),
+        at: at(0) + jiff::SignedDuration::from_secs(6),
         message: None,
     };
     let cases: Vec<Case> = vec![
@@ -108,12 +108,12 @@ fn the_pill_wears_the_face_of_the_send() {
         ("undone", When::Now, SendState::Editing, 1000, None),
     ];
     for (name, when, state, after_ms, want) in cases {
-        let now = at(0) + chrono::TimeDelta::milliseconds(after_ms);
+        let now = at(0) + jiff::SignedDuration::from_millis(after_ms);
         let got = face(
             &outgoing(when, due),
             Some(&state),
             now,
-            &Utc,
+            &jiff::tz::TimeZone::UTC,
             mail_logic::when::Clock::H24,
         );
         let want = want.map(|(text, ring, mood, offer)| Face {
@@ -137,13 +137,13 @@ fn a_scheduled_send_reads_scheduled_for_with_cancel() {
     ];
     for (when, want) in cases {
         let due = when
-            .due(at(0), &Utc)
+            .due(at(0), &jiff::tz::TimeZone::UTC)
             .unwrap_or_else(|| panic!("{when:?} is a time"));
         let got = face(
             &outgoing(*when, due),
             Some(&SendState::Scheduled { at: due }),
             at(0),
-            &Utc,
+            &jiff::tz::TimeZone::UTC,
             mail_logic::when::Clock::H24,
         )
         .unwrap_or_else(|| panic!("no pill for {when:?}"));

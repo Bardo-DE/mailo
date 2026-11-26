@@ -3,7 +3,7 @@
 //! field of the draft that asks for sealing; the rest is written here once.
 
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_cli as cli;
 use mail_core::compose;
 use mail_core::testing::MapSigningStore;
@@ -26,7 +26,7 @@ pub fn to(addresses: &[&str]) -> Vec<Address> {
 pub fn draft(
     store: &SqliteStore,
     account: AccountId,
-    now: DateTime<Utc>,
+    now: Timestamp,
     ask: impl FnOnce(&mut Draft),
     recipients: &[&str],
     bcc: &[&str],
@@ -50,15 +50,15 @@ pub fn draft(
 pub fn submissions(
     store: &SqliteStore,
     account: AccountId,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Vec<mail_core::OutboxEntry> {
     store
-        .outbox_due(account, now + chrono::TimeDelta::try_days(365).unwrap())
+        .outbox_due(account, now + jiff::SignedDuration::from_hours(24 * 365))
         .unwrap()
 }
 
 /// The frozen bytes of the only queued submission.
-pub fn frozen(store: &SqliteStore, account: AccountId, now: DateTime<Utc>) -> Vec<u8> {
+pub fn frozen(store: &SqliteStore, account: AccountId, now: Timestamp) -> Vec<u8> {
     let entries = submissions(store, account, now);
     assert_eq!(entries.len(), 1, "one submission queued");
     let ProtoOp::Submit { raw, .. } = &entries[0].op else {
@@ -72,7 +72,7 @@ pub fn send(
     store: &SqliteStore,
     secrets: &MapSigningStore,
     draft: DraftId,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<String, String> {
     compose::send_with(store, secrets, &mail_core::pgp::no_passphrase, draft, now)
         .map(|(draft, post)| cli::compose::queued(&draft, &post))

@@ -10,7 +10,7 @@ rust-version.workspace = true
 [dependencies]
 account-core.workspace = true
 mail-domain.workspace = true
-chrono.workspace = true
+jiff.workspace = true
 log.workspace = true
 thiserror.workspace = true
 serde.workspace = true

@@ -9,7 +9,7 @@ use super::{SmimeError, epoch_changed};
 use crate::pgp::WithSecret;
 use crate::pgp::keys::identity_for;
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_crypto::smime::{self, Cert, Identity};
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
@@ -21,7 +21,7 @@ use mail_store::{SqliteStore, Store};
 pub fn own_cert(
     store: &SqliteStore,
     address: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Option<SmimeCert>, SmimeError> {
     Ok(store
         .smime_certs_for(address)?
@@ -34,7 +34,7 @@ pub fn own_cert(
 pub fn cert_for(
     store: &SqliteStore,
     address: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Option<(SmimeCert, Cert)>, SmimeError> {
     for record in store.smime_certs_for(address)? {
         let Ok(cert) = Cert::from_der(&record.der) else {
@@ -64,7 +64,7 @@ pub fn import(
     secrets: &dyn SigningStore,
     bytes: &[u8],
     password: &dyn Fn() -> Option<String>,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Vec<Imported>, SmimeError> {
     if let Ok(certs) = smime::read_certs(bytes)
         && !certs.is_empty()
@@ -87,7 +87,7 @@ pub fn import_identity(
     store: &SqliteStore,
     secrets: &dyn SigningStore,
     identity: &Identity,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Imported, SmimeError> {
     let emails = identity.cert.emails();
     let owner = emails

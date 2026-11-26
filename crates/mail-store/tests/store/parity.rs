@@ -10,7 +10,7 @@
 //! marks that end one — exercised end to end through both implementations.
 
 use crate::support::*;
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use mail_domain::*;
 use mail_store::testing::seed_account;
 use mail_store::{MemoryStore, SqliteStore, Store};
@@ -20,13 +20,13 @@ use std::collections::BTreeSet;
 const LABEL_A: LabelId = LabelId::from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000b1"));
 const LABEL_B: LabelId = LabelId::from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000b2"));
 
-fn at(secs: i64) -> DateTime<Utc> {
+fn at(secs: i64) -> Timestamp {
     // Whole seconds: from_time writes fixed nine-digit nanoseconds, and sub-second corpora only
     // test the formatter, not the semantics.
-    Utc.timestamp_opt(1_700_000_000 + secs, 0).unwrap()
+    Timestamp::from_second(1_700_000_000 + secs).unwrap()
 }
 
-fn now() -> DateTime<Utc> {
+fn now() -> Timestamp {
     at(5_000)
 }
 
@@ -294,10 +294,10 @@ fn build(specs: &[Spec]) -> Both {
         };
         let patch = patch(vec![Change::LabelUpsert(label)]);
         sqlite
-            .apply(acct_account(), &patch, chrono::Utc::now())
+            .apply(acct_account(), &patch, jiff::Timestamp::now())
             .unwrap();
         memory
-            .apply(acct_account(), &patch, chrono::Utc::now())
+            .apply(acct_account(), &patch, jiff::Timestamp::now())
             .unwrap();
     }
 
@@ -372,10 +372,10 @@ fn build(specs: &[Spec]) -> Both {
         };
         let patch = patch(vec![Change::MessageUpsert(Box::new(message.clone()))]);
         sqlite
-            .apply(acct_account(), &patch, chrono::Utc::now())
+            .apply(acct_account(), &patch, jiff::Timestamp::now())
             .unwrap();
         memory
-            .apply(acct_account(), &patch, chrono::Utc::now())
+            .apply(acct_account(), &patch, jiff::Timestamp::now())
             .unwrap();
         if s.vip {
             sqlite.put_vip(&message.from.email, None).unwrap();
@@ -421,10 +421,10 @@ fn build(specs: &[Spec]) -> Both {
             gone: Vec::new(),
         };
         sqlite
-            .ingest(acct_account(), ingest.clone(), chrono::Utc::now())
+            .ingest(acct_account(), ingest.clone(), jiff::Timestamp::now())
             .unwrap();
         memory
-            .ingest(acct_account(), ingest, chrono::Utc::now())
+            .ingest(acct_account(), ingest, jiff::Timestamp::now())
             .unwrap();
     }
 
@@ -454,7 +454,7 @@ fn build(specs: &[Spec]) -> Both {
                 now(),
             );
             store
-                .apply(acct_account(), &applied.forward, chrono::Utc::now())
+                .apply(acct_account(), &applied.forward, jiff::Timestamp::now())
                 .unwrap();
             if let Some(intent) = applied.remote {
                 store

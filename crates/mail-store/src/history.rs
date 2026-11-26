@@ -1,6 +1,6 @@
 //! What the store knows of the people who write to the user.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 
 /// One sender, over every message the store holds from them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -12,7 +12,7 @@ pub struct SenderRecord {
     /// In how many conversations they have written.
     pub threads: u32,
     /// When their newest message is dated.
-    pub last: DateTime<Utc>,
+    pub last: Timestamp,
     /// Whether any of the user's accounts has written to this address.
     pub replied: bool,
 }

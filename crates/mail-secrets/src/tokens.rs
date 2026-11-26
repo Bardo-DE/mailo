@@ -21,7 +21,7 @@ use account_core::{AccountId, Credential, GrantedScopes, SecretKey, SecretPurpos
 use account_oauth::{is_due, redeem_scope, refresh_scoped_detailed};
 use account_provider::ClientEntry;
 use base_time::UnixSeconds;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{AccountPlan, AuthPlan, Incoming, Outgoing, Retry, Retryable};
 use mail_net::Failure;
 use std::future::Future;
@@ -38,7 +38,7 @@ type Answer<'a, T> = Pin<Box<dyn Future<Output = Result<T, CredentialError>> + S
 /// an `IDLE` sits parked or a first backfill runs for half an hour, and the `now` a pass began
 /// with is stale by then. Injected, so a test fixes it, and a one-shot pass can hand in the
 /// instant it was given.
-pub type Now = Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>;
+pub type Now = Arc<dyn Fn() -> Timestamp + Send + Sync>;
 
 /// Which of an account's access tokens an operation presents.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,13 +119,13 @@ impl Held {
     }
 }
 
-fn unix(now: DateTime<Utc>) -> UnixSeconds {
-    UnixSeconds(now.timestamp())
+fn unix(now: Timestamp) -> UnixSeconds {
+    UnixSeconds(now.as_second())
 }
 
 /// The refresh token to spend, when `credential` is an OAuth one that is due; none for a password,
 /// which does not expire on a schedule, and for a token with time left.
-fn due_refresh(credential: &Credential, now: DateTime<Utc>) -> Option<Zeroizing<String>> {
+fn due_refresh(credential: &Credential, now: Timestamp) -> Option<Zeroizing<String>> {
     match credential {
         Credential::OAuth {
             refresh,
@@ -137,7 +137,7 @@ fn due_refresh(credential: &Credential, now: DateTime<Utc>) -> Option<Zeroizing<
 }
 
 /// Whether `credential` can be used as it stands.
-pub fn is_fresh(credential: &Credential, now: DateTime<Utc>) -> bool {
+pub fn is_fresh(credential: &Credential, now: Timestamp) -> bool {
     due_refresh(credential, now).is_none()
 }
 
@@ -220,7 +220,7 @@ pub(crate) async fn refresh(
     client: &ClientEntry,
     refresh_token: &str,
     scopes: &[String],
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Credential, CredentialError> {
     let endpoints = clients::endpoints(client)?;
     let http = mail_net::http::oauth_http();
@@ -264,7 +264,7 @@ pub async fn renew(
     scopes: &[String],
     credential: Credential,
     secrets: &dyn AccountSecrets,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Credential, CredentialError> {
     let Some(refresh_token) = due_refresh(&credential, now) else {
         return Ok(credential);
@@ -288,7 +288,7 @@ async fn renew_incoming(
     scopes: &[String],
     refresh_token: &str,
     secrets: &dyn AccountSecrets,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Credential, CredentialError> {
     let renewed = refresh(client, refresh_token, scopes, now).await?;
     // Both entries, because `account add` wrote both. The sync path reads `IncomingPassword`
@@ -352,7 +352,7 @@ pub async fn graph_token(
     client: &ClientEntry,
     reach: GraphReach,
     secrets: &dyn AccountSecrets,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Credential, CredentialError> {
     let held = kept_graph(secrets, account.clone()).await?;
     let refresh_token = match held {
@@ -416,7 +416,7 @@ async fn mint_graph(
     reach: GraphReach,
     refresh_token: &str,
     secrets: &dyn AccountSecrets,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Credential, CredentialError> {
     let minted = refresh(client, refresh_token, &reach.scopes(), now).await?;
     secrets
@@ -518,7 +518,7 @@ impl OAuthTokens {
             incoming: plan.incoming.clone(),
             secrets,
             held,
-            now: Arc::new(Utc::now),
+            now: Arc::new(Timestamp::now),
             spent: Mutex::new(Spent::default()),
             renewing: tokio::sync::Mutex::new(()),
         }
@@ -611,7 +611,7 @@ impl OAuthTokens {
     async fn incoming(
         &self,
         refresh_token: &str,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Credential, CredentialError> {
         let renewed = renew_incoming(
             self.account.clone(),
@@ -898,11 +898,11 @@ mod tests {
 
     #[test]
     fn a_token_is_due_inside_porters_margin_and_a_password_never_is() {
-        let now = DateTime::from_timestamp(1_700_000_000, 0).unwrap();
+        let now = Timestamp::from_second(1_700_000_000).unwrap();
         let oauth = |seconds: i64| Credential::OAuth {
             access: SecretText::new("a"),
             refresh: SecretText::new("the-refresh-token"),
-            expires_at: UnixSeconds(now.timestamp() + seconds),
+            expires_at: UnixSeconds(now.as_second() + seconds),
             granted: Default::default(),
         };
         assert!(is_fresh(&oauth(30 * 60), now));

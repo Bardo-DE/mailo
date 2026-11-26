@@ -68,7 +68,7 @@ fn messages_gmail_threads_together_are_one_thread_with_nothing_else_to_join_them
     let seen = surveyed(&[(10, "111"), (11, "111"), (12, "222")]);
     assert_eq!(seen.provider_threads.len(), 3, "the survey carried no ids");
     store
-        .ingest(acct_account(), seen, chrono::Utc::now())
+        .ingest(acct_account(), seen, jiff::Timestamp::now())
         .unwrap();
 
     let a = arrive(&store, 10);
@@ -79,7 +79,11 @@ fn messages_gmail_threads_together_are_one_thread_with_nothing_else_to_join_them
 
     // A reply in the same Gmail thread, arriving on a later pass, joins what is stored.
     store
-        .ingest(acct_account(), surveyed(&[(13, "111")]), chrono::Utc::now())
+        .ingest(
+            acct_account(),
+            surveyed(&[(13, "111")]),
+            jiff::Timestamp::now(),
+        )
         .unwrap();
     let later = arrive(&store, 13);
     assert_eq!(later.message.thread, a.message.thread);

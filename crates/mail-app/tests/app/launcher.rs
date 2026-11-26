@@ -3,7 +3,7 @@
 //! `launcher/unity.rs`.
 
 use account_core::AccountId;
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use mail_cli::session::unread;
 use mail_core::notify::Places;
 use mail_core::snooze;
@@ -21,8 +21,12 @@ fn acct_home() -> AccountId {
     account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000b2"))
 }
 
-fn now() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 9, 27, 9, 0, 0).unwrap()
+fn now() -> Timestamp {
+    jiff::civil::date(2026, 9, 27)
+        .at(9, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp()
 }
 
 fn arrive(store: &SqliteStore, account: AccountId, id: &str, extra: &str) {
@@ -102,7 +106,7 @@ fn change(store: &SqliteStore, account: AccountId, change: Change) {
                 id: ChangeId::generate(),
                 changes: vec![change],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
 }
@@ -183,7 +187,7 @@ fn reading_snoozing_or_archiving_one_takes_it_off_the_count() {
     );
 
     // And back: the snooze wakes by itself, the unread count with it.
-    let later = now() + chrono::TimeDelta::try_days(3).unwrap();
+    let later = now() + jiff::SignedDuration::from_hours(24 * 3);
     assert_eq!(
         unread(
             &store,

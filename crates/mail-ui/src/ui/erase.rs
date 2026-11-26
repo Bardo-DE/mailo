@@ -39,7 +39,7 @@ pub(super) fn use_eraser(shell: Signal<Shell>) {
                 return;
             }
             let erased = tokio::task::spawn_blocking(move || {
-                client.erasing().sweep(&policy, chrono::Utc::now())
+                client.erasing().sweep(&policy, jiff::Timestamp::now())
             })
             .await;
             match erased {

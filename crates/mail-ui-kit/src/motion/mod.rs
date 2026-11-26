@@ -365,7 +365,9 @@ fn performed(
     let count = done.len();
     let said = match done.as_slice() {
         [] => return (0, None),
-        [(_, op, _), ..] => copy::toasts::performed_on(op, count, &chrono::Local, hours),
+        [(_, op, _), ..] => {
+            copy::toasts::performed_on(op, count, &jiff::tz::TimeZone::system(), hours)
+        }
     };
     let said = instead.unwrap_or(said);
     let undos = done.into_iter().map(|(.., undo)| undo).collect();
@@ -875,12 +877,7 @@ impl Motion {
 /// list draws is the client's own answer to that query; this asks it of one thread, for the
 /// tests that pin the two to each other.
 #[cfg(any(test, feature = "testing"))]
-pub fn belongs(
-    client: &Client,
-    shell: &Shell,
-    thread: ThreadId,
-    now: chrono::DateTime<chrono::Utc>,
-) -> bool {
+pub fn belongs(client: &Client, shell: &Shell, thread: ThreadId, now: jiff::Timestamp) -> bool {
     if shell.replaces_place() {
         return true;
     }

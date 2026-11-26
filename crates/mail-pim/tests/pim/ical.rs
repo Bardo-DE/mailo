@@ -5,8 +5,9 @@
 //! zone names and `VTIMEZONE` blocks, a phone calendar's IANA zones with `EMAIL` parameters. No
 //! real invitation was copied; every address is under `example.test`.
 
-use chrono::{DateTime, NaiveDate, Utc, Weekday};
-use chrono_tz::Tz;
+use jiff::Timestamp;
+use jiff::civil::{Date, Weekday};
+use jiff::tz::TimeZone;
 use mail_domain::Attendance;
 use mail_pim::ical::{self, Answering, End, EventZone, Method, Moment, PartStat, Role, Rsvp};
 use mail_pim::ical::{Recurrence, RepeatEnd, RepeatUnit, Repeats};
@@ -170,20 +171,20 @@ ATTENDEE;CN=Me;CUTYPE=INDIVIDUAL;EMAIL=me@example.test;PARTSTAT=NEEDS-ACTIO\r\n\
 END:VEVENT\r\n\
 END:VCALENDAR\r\n";
 
-fn at(s: &str) -> DateTime<Utc> {
-    DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&Utc)
+fn at(s: &str) -> Timestamp {
+    s.parse::<Timestamp>().unwrap()
 }
 
-fn day(y: i32, m: u32, d: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(y, m, d).unwrap()
+fn day(y: i16, m: i8, d: i8) -> Date {
+    jiff::civil::date(y, m, d)
 }
 
 fn read_invite(text: &str) -> Invite {
     summarise(&ical::parse(text).unwrap(), ME).unwrap()
 }
 
-fn tz(name: &str) -> Tz {
-    name.parse().unwrap()
+fn tz(name: &str) -> TimeZone {
+    TimeZone::get(name).unwrap()
 }
 
 #[test]
@@ -293,7 +294,7 @@ fn a_zone_known_only_by_its_rules_is_evaluated_from_them() {
     assert_eq!(*end, Some(at("2026-07-10T17:30:00Z")));
     assert!(
         matches!(zone, EventZone::Rules { tzid, offset }
-            if tzid == "Customized Time Zone" && offset.local_minus_utc() == -7 * 3600),
+            if tzid == "Customized Time Zone" && offset.seconds() == -7 * 3600),
         "{zone:?}"
     );
 }
@@ -317,7 +318,7 @@ fn a_phone_invitation_finds_addresses_in_email_parameters_and_says_its_rule() {
         Some(Repeats::Every(Recurrence {
             unit: RepeatUnit::Week,
             interval: 1,
-            days: vec![Weekday::Mon, Weekday::Wed],
+            days: vec![Weekday::Monday, Weekday::Wednesday],
             end: RepeatEnd::Count(10),
         }))
     );
@@ -419,7 +420,7 @@ fn a_single_occurrence_says_which_one_it_is() {
     assert_eq!(
         invite.recurrence_id,
         Some(Moment::Zoned {
-            local: day(2026, 11, 9).and_hms_opt(10, 0, 0).unwrap(),
+            local: day(2026, 11, 9).at(10, 0, 0, 0),
             tzid: "Europe/Berlin".into()
         })
     );
@@ -663,7 +664,7 @@ fn a_duration_end_and_a_dtend_end_are_both_read() {
     let calendar = ical::parse(CUSTOM_ZONE).unwrap();
     assert!(matches!(
         calendar.events[0].end,
-        Some(End::Lasts(d)) if d.num_minutes() == 90
+        Some(End::Lasts(d)) if d.as_mins() == 90
     ));
 }
 

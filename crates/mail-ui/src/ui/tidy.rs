@@ -6,7 +6,6 @@
 //! a reply. What the sheet lists is what its button archives ([`candidates`] is both), as one
 //! gesture with one undo.
 
-use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
 use mail_client::Client;
 use mail_domain::*;
@@ -40,7 +39,7 @@ pub(in crate::ui) fn candidates(
     client: &Client,
     scope: Option<Filter>,
     age: Age,
-    now: DateTime<Utc>,
+    now: jiff::Timestamp,
 ) -> Vec<ThreadSummary> {
     let filter = Filter::And(vec![
         mail_logic::mailbox_filter::for_role(MailboxRole::Inbox),
@@ -100,7 +99,7 @@ fn run(shell: Signal<Shell>, threads: &[ThreadId]) {
 
 /// One conversation Tidy Up would archive, drawn as a row like the app's other lists: the
 /// sender's face, the subject, who sent it, and when.
-fn row(summary: &ThreadSummary, now: DateTime<Utc>, clock: Clock) -> ListItem<String> {
+fn row(summary: &ThreadSummary, now: jiff::Timestamp, clock: Clock) -> ListItem<String> {
     let subject = mail_domain::subject_or_none(&summary.subject).into_owned();
     let face = AvatarFace {
         initial: summary
@@ -121,7 +120,7 @@ fn row(summary: &ThreadSummary, now: DateTime<Utc>, clock: Clock) -> ListItem<St
                 leading: RowLeading::Avatar(face),
                 title: subject,
                 detail: Some(TextLine::from(summary.from.shown().to_owned())),
-                accessory: Accessory::Text(mail_logic::when::listed(summary.last_date, now, &chrono::Local, clock)),
+                accessory: Accessory::Text(mail_logic::when::listed(summary.last_date, now, &jiff::tz::TimeZone::system(), clock)),
                 size: RowSize::Settings,
             }
         },

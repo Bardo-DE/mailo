@@ -83,7 +83,7 @@ fn a_kept_order_is_the_list_s_when_the_window_opens() {
         dir: SortDir::Asc,
     };
     let mut window = Window::open_with(
-        chrono::Utc::now(),
+        jiff::Timestamp::now(),
         |_| {},
         |dir, contexts| {
             let root = mail_ui_model::settings::root_for(&dir.join("config"));

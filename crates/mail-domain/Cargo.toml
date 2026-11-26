@@ -20,7 +20,7 @@ name = "mail_domain"
 account-core.workspace = true
 account-provider.workspace = true
 serde.workspace = true
-chrono.workspace = true
+jiff.workspace = true
 uuid.workspace = true
 thiserror.workspace = true
 url = { version = "2.5" }

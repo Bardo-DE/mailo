@@ -16,7 +16,7 @@ use super::entity::{Entity, crlf, field_name, fields, is_content_field};
 use super::keys::{Cert, live, newest, timestamp};
 use super::{Rng, Unlocking, pgp_error};
 use crate::CryptoError;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{Mode, PreferEncrypt};
 use pgp::composed::{
     ArmorOptions, DetachedSignature, MessageBuilder, SignedPublicKey, SignedPublicSubKey,
@@ -40,7 +40,7 @@ pub struct Sealing<'a> {
     /// `(address, key)`. Empty for one recipient, where there is nobody to tell.
     pub gossip: &'a [(String, Cert)],
     /// The signature's creation time.
-    pub now: DateTime<Utc>,
+    pub now: Timestamp,
     /// What the MIME boundary opens with, before `-pgp-` and the random part: the caller's own
     /// product token, so this crate names no product.
     pub boundary_prefix: &'a str,
@@ -207,7 +207,7 @@ fn protected(
 }
 
 /// The signature subpackets, with the creation time we were given rather than the clock's.
-fn subpackets(key: &dyn SigningKey, now: DateTime<Utc>) -> Result<SubpacketConfig, CryptoError> {
+fn subpackets(key: &dyn SigningKey, now: Timestamp) -> Result<SubpacketConfig, CryptoError> {
     let hashed = vec![
         Subpacket::regular(SubpacketData::IssuerFingerprint(key.fingerprint()))
             .map_err(pgp_error)?,
@@ -224,7 +224,7 @@ fn subpackets(key: &dyn SigningKey, now: DateTime<Utc>) -> Result<SubpacketConfi
 fn detached(
     data: &[u8],
     signer: &Unlocking,
-    now: DateTime<Utc>,
+    now: Timestamp,
     rng: &mut impl Rng,
 ) -> Result<String, CryptoError> {
     let secret = unlocked(signer)?;
@@ -253,7 +253,7 @@ fn encrypt(
     plaintext: &[u8],
     recipients: &[Cert],
     signer: Option<&Unlocking>,
-    now: DateTime<Utc>,
+    now: Timestamp,
     rng: &mut impl Rng,
 ) -> Result<String, CryptoError> {
     let mut builder = MessageBuilder::from_bytes("", plaintext.to_vec())
@@ -337,7 +337,7 @@ pub(super) enum Target<'a> {
 /// The part of `cert` to encrypt to at `now`: its newest live subkey flagged for encryption,
 /// or the primary key when it is flagged for encryption itself and no subkey is. Empty when
 /// nothing in it can be encrypted to.
-pub(super) fn encryption_keys(cert: &Cert, now: DateTime<Utc>) -> Vec<Target<'_>> {
+pub(super) fn encryption_keys(cert: &Cert, now: Timestamp) -> Vec<Target<'_>> {
     let key = &cert.inner;
     let newest_sub = key
         .public_subkeys

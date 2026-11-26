@@ -252,7 +252,7 @@ impl Reauth {
                     .net()
                     .switch_to_graph(
                         switching,
-                        chrono::Utc::now(),
+                        jiff::Timestamp::now(),
                         mail_client::Proof {
                             password: None,
                             on_url: &browse,
@@ -432,7 +432,6 @@ pub(in crate::ui) fn ReauthPrompt() -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{TimeZone, Utc};
     use mail_client::fetch::{First, Live, Step};
     use mail_domain::id::account_id_from_uuid;
 
@@ -449,7 +448,11 @@ mod tests {
 
     fn current() -> Link {
         Link::Current {
-            at: Utc.with_ymd_and_hms(2026, 10, 1, 12, 0, 0).unwrap(),
+            at: jiff::civil::date(2026, 10, 1)
+                .at(12, 0, 0, 0)
+                .to_zoned(jiff::tz::TimeZone::UTC)
+                .unwrap()
+                .timestamp(),
             trouble: vec![],
             live: Live::Polling,
         }

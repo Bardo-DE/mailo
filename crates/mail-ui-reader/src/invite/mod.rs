@@ -22,7 +22,7 @@ pub use card::card_of;
 use card::{CHIPS, Calendar, Card, Stand};
 pub use draw::Invitation;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_client::Client;
 use mail_client::message::{Invited, Looks};
 use mail_domain::*;
@@ -36,7 +36,7 @@ fn card_from(message: MessageId, invited: &Invited, clock: Clock) -> Card {
         message,
         &invited.invite,
         invited.answered.as_ref(),
-        &chrono::Local,
+        &jiff::tz::TimeZone::system(),
         clock,
     )
 }
@@ -83,7 +83,7 @@ pub fn answer(
     message: MessageId,
     attendance: Attendance,
     note: Option<&str>,
-    now: DateTime<Utc>,
+    now: Timestamp,
     clock: Clock,
 ) -> Result<(String, Option<Card>), String> {
     let answered = client.invite().answer(message, attendance, note, now)?;

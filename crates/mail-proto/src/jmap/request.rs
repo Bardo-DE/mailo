@@ -4,6 +4,7 @@
 //! request can name its result: `Email/get` given `#ids` from an `Email/query` fetches what the
 //! query found without a second round trip (RFC 8620 §3.7).
 
+use jiff::Timestamp;
 use mail_domain::{JmapAccountId, JmapBlobId, JmapEmailId, JmapMailboxId};
 use serde_json::{Map, Value, json};
 
@@ -247,7 +248,7 @@ pub fn email_import(
     blob: &JmapBlobId,
     mailbox: &JmapMailboxId,
     keywords: &[&str],
-    received_at: Option<chrono::DateTime<chrono::Utc>>,
+    received_at: Option<Timestamp>,
     id: &str,
 ) -> Call {
     let mut mailbox_ids = Map::new();
@@ -261,10 +262,7 @@ pub fn email_import(
     email.insert("mailboxIds".to_owned(), Value::Object(mailbox_ids));
     email.insert("keywords".to_owned(), Value::Object(keywords));
     if let Some(at) = received_at {
-        email.insert(
-            "receivedAt".to_owned(),
-            json!(at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)),
-        );
+        email.insert("receivedAt".to_owned(), json!(format!("{:.0}", at)));
     }
     let mut args = base(account);
     args.insert("emails".to_owned(), json!({ "import": email }));

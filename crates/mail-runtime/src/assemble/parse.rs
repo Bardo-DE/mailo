@@ -5,7 +5,7 @@
 //! (which thread a message belongs to, which blob holds it, what it is called here) is for
 //! [`super::resolve`], and writing any of it is for [`super::commit`].
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_crypto::openpgp::{AutocryptHeader, autocrypt_of};
 use mail_domain::{MailboxRole, SmimeCert};
 use mail_mime::MimeError;
@@ -27,7 +27,7 @@ pub(super) struct Reading {
     /// Whether to read what the message teaches about its sender's keys.
     pub learns: bool,
     /// When it arrived: the date of a signature check, and the latest a key's date may claim.
-    pub at: DateTime<Utc>,
+    pub at: Timestamp,
 }
 
 /// Whether mail filed under `role` teaches anything about its sender's keys. Not our own sent

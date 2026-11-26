@@ -6,7 +6,6 @@
 
 use super::store::gmail_caps;
 use account_core::AccountId;
-use chrono::Datelike;
 use mail_client::testing::{SqliteStore, Store};
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
@@ -57,7 +56,7 @@ pub(in crate::ui) fn work() -> Work {
     let state = root.path().join("state");
     let store = Arc::new(SqliteStore::in_memory(root.path()).unwrap());
     let monday = {
-        let today = chrono::Local::now().weekday().num_days_from_monday() as i64;
+        let today = i64::from(jiff::Zoned::now().weekday().to_monday_zero_offset());
         if today == 0 { 7 } else { today }
     };
     let mail = [
@@ -278,9 +277,13 @@ pub(in crate::ui) fn work() -> Work {
     today.opened(
         first,
         sam.expect("sam"),
-        today::at(chrono::Utc::now() - chrono::TimeDelta::minutes(30)),
+        today::at(jiff::Timestamp::now() - jiff::SignedDuration::from_mins(30)),
     );
-    today.opened(first, dana.expect("dana"), today::at(chrono::Utc::now()));
+    today.opened(
+        first,
+        dana.expect("dana"),
+        today::at(jiff::Timestamp::now()),
+    );
     today::save(&state, &today).unwrap();
     Work {
         store,
@@ -315,18 +318,24 @@ fn insert_account(store: &SqliteStore, id: AccountId, address: &str, host: &str,
         identities: Vec::new(),
     };
     mail_client::testing::seed::seed_account_plan(store, id.clone(), address, &plan, None);
-    mail_client::testing::seed::seed_caps(store, id.clone(), &gmail_caps(), chrono::Utc::now())
+    mail_client::testing::seed::seed_caps(store, id.clone(), &gmail_caps(), jiff::Timestamp::now())
         .unwrap();
 }
 
-fn at(days: i64, hour: u32, min: u32) -> chrono::DateTime<chrono::Utc> {
-    let day = chrono::Local::now().date_naive() - chrono::TimeDelta::days(days);
-    let naive = day.and_hms_opt(hour, min, 0).expect("that hour exists");
-    naive
-        .and_local_timezone(chrono::Local)
-        .earliest()
-        .expect("that local time exists")
-        .with_timezone(&chrono::Utc)
+fn at(days: i64, hour: u32, min: u32) -> jiff::Timestamp {
+    let day = jiff::Zoned::now()
+        .date()
+        .checked_sub(jiff::Span::new().days(days))
+        .expect("that day exists");
+    day.at(
+        i8::try_from(hour).expect("that hour exists"),
+        i8::try_from(min).expect("that minute exists"),
+        0,
+        0,
+    )
+    .to_zoned(jiff::tz::TimeZone::system())
+    .expect("that local time exists")
+    .timestamp()
 }
 
 fn ensure_label(store: &SqliteStore, account: AccountId, name: &str) -> LabelId {
@@ -349,7 +358,7 @@ fn ensure_label(store: &SqliteStore, account: AccountId, name: &str) -> LabelId 
                     origin: LabelOrigin::User,
                 })],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     id
@@ -482,7 +491,7 @@ fn ingest(
                 provider_threads: Vec::new(),
                 gone: vec![],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
 }

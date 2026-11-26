@@ -92,7 +92,7 @@ pub(super) fn put(store: &SqliteStore, calendar: &str, method: &str) -> (ThreadI
         thread: ThreadId::generate(),
         account: acct_account(),
         key: MessageKey::Rfc(rfc.clone()),
-        date: chrono::Utc::now(),
+        date: jiff::Timestamp::now(),
         from: Address {
             name: Some("Ada Lovelace".to_owned()),
             email: "ada@example.test".to_owned(),
@@ -142,14 +142,14 @@ pub(super) fn put(store: &SqliteStore, calendar: &str, method: &str) -> (ThreadI
                 provider_threads: Vec::new(),
                 gone: vec![],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     (store.message(id).unwrap().thread, id)
 }
 
-pub(super) fn far() -> chrono::DateTime<chrono::Utc> {
-    chrono::Utc::now() + chrono::TimeDelta::days(365)
+pub(super) fn far() -> jiff::Timestamp {
+    jiff::Timestamp::now() + jiff::SignedDuration::from_hours(8760)
 }
 
 /// Every submission waiting in the outbox, as its frozen bytes.
@@ -472,7 +472,7 @@ fn the_answer_says_who_it_goes_to() {
         message,
         Attendance::Tentative,
         None,
-        chrono::Utc::now(),
+        jiff::Timestamp::now(),
         mail_logic::when::Clock::H24,
     )
     .unwrap();

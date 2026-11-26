@@ -51,7 +51,7 @@ use crate::error::Logged;
 use crate::graph::{detail, refusal_text, retry_after, segment};
 use account_core::AccountId;
 use base64::Engine as _;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{
     AccountCaps, FetchSince, Folder, FolderRoles, FolderWork, Holds, Ingest, MailboxRole, ProtoOp,
     ReadState, RemoteRef, Retry, SpecialUse, Star, Subscription, SyncCursor, UidValidity,
@@ -162,7 +162,7 @@ impl Reader {
     /// The poll interval is set here too, from the folders, rather than kept from when the
     /// account was added: what Graph offers is this client's to decide, and an interval stored
     /// before it changed would otherwise stay for as long as the account does.
-    pub fn observed(&mut self, now: DateTime<Utc>, folders: usize) -> AccountCaps {
+    pub fn observed(&mut self, now: Timestamp, folders: usize) -> AccountCaps {
         self.caps.observed_at = now;
         self.caps.watch = WatchMode::Poll {
             every: graph_poll_every(folders),
@@ -1054,9 +1054,11 @@ fn describe(item: &Value) -> Described {
     }
     let date = text("sentDateTime")
         .or_else(|| text("receivedDateTime"))
-        .and_then(|d| DateTime::parse_from_rfc3339(d).ok());
-    if let Some(date) = date {
-        header(&mut h, "Date", &date.to_rfc2822());
+        .and_then(|d| d.parse::<Timestamp>().ok());
+    if let Some(date) = date
+        && let Ok(written) = jiff::fmt::rfc2822::to_string(&date.to_zoned(jiff::tz::TimeZone::UTC))
+    {
+        header(&mut h, "Date", &written);
     }
     if let Some(id) = text("internetMessageId") {
         header(&mut h, "Message-ID", id);

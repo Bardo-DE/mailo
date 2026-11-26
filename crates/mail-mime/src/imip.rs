@@ -6,7 +6,7 @@
 
 use crate::MimeError;
 use crate::build::Posting;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_builder::MessageBuilder;
 use mail_builder::headers::content_type::ContentType;
 use mail_builder::mime::{BodyPart, MimePart};
@@ -92,7 +92,7 @@ pub struct CalendarReply<'a> {
     /// Names the message. Its `Message-ID` and MIME boundary are derived from it, so the same
     /// inputs build the same bytes.
     pub id: DraftId,
-    pub at: DateTime<Utc>,
+    pub at: Timestamp,
 }
 
 /// The message answering the invitation in `original`: a `multipart/alternative` of the text
@@ -132,7 +132,7 @@ pub fn calendar_reply(original: &[u8], reply: &CalendarReply<'_>) -> Result<Post
         .from(crate::build::mail_addr(reply.from))
         .to(crate::build::mail_addr(reply.to))
         .subject(one_line(reply.subject))
-        .date(reply.at.timestamp())
+        .date(reply.at.as_second())
         .message_id(message_id);
     if let Some(parent) = parent {
         builder = builder.in_reply_to(parent.clone()).references(parent);

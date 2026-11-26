@@ -9,7 +9,7 @@ use crate::fixture::now;
 use account_core::SecretText;
 use account_core::{AccountId, Credential, SecretKey, SecretPurpose};
 use account_secrets::MemorySecrets;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_engine::AccountEngine;
@@ -721,7 +721,7 @@ async fn pass(
     it: &mut Fixture,
     cancel: &mut tokio::sync::watch::Receiver<bool>,
     paths: &[&str],
-    at: DateTime<Utc>,
+    at: Timestamp,
 ) -> mail_runtime::SyncReport {
     for path in paths {
         it.engine
@@ -752,7 +752,7 @@ async fn archived_then_trashed(
                 id: ChangeId::generate(),
                 changes: vec![Change::MessageMailbox(message, MailboxRole::Trash)],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     it.store
@@ -993,8 +993,8 @@ async fn in_two_mailboxes(
     (at("INBOX"), at("Work"))
 }
 
-fn later() -> DateTime<Utc> {
-    now() + chrono::TimeDelta::try_hours(1).unwrap()
+fn later() -> Timestamp {
+    now() + jiff::SignedDuration::from_hours(1)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1141,7 +1141,7 @@ fn queue_applied(
                 id: ChangeId::generate(),
                 changes: forward,
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     store

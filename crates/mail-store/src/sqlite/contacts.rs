@@ -8,7 +8,7 @@ use crate::contact::learn::{self, Event, NameRank, Needle, Row, Seen};
 use crate::contact::ledger::{self, Ledger};
 use crate::contact::{AddressBook, Contact, Origin, Tally};
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::{Address, BlobId, DraftId, MailboxRole, Message, MessageId, SendState};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -51,7 +51,7 @@ impl SqliteStore {
         draft: DraftId,
         mail_from: &str,
         rcpt_to: &[String],
-        at: DateTime<Utc>,
+        at: Timestamp,
     ) -> Result<(), StoreError> {
         // A draft gone since it was sent has nothing more to teach; any other failure is one.
         let draft = match self.load_draft(draft) {
@@ -339,7 +339,7 @@ impl Ledger for Rows<'_> {
         Ok(counted > 0)
     }
 
-    fn keep_print(&mut self, print: &str, at: DateTime<Utc>) -> Result<(), StoreError> {
+    fn keep_print(&mut self, print: &str, at: Timestamp) -> Result<(), StoreError> {
         self.db
             .prepare_cached("INSERT INTO contacts_sent (fingerprint, at) VALUES (?1, ?2)")?
             .execute(params![print, from_time(at)])?;
@@ -392,12 +392,11 @@ fn save(db: &Connection, row: &Row) -> Result<(), StoreError> {
 }
 
 fn read_row(r: &rusqlite::Row<'_>) -> Result<Row, StoreError> {
-    let when =
-        |i: usize, what: &str| -> Result<Option<chrono::DateTime<chrono::Utc>>, StoreError> {
-            r.get::<_, Option<String>>(i)?
-                .map(|t| time(what, &t))
-                .transpose()
-        };
+    let when = |i: usize, what: &str| -> Result<Option<jiff::Timestamp>, StoreError> {
+        r.get::<_, Option<String>>(i)?
+            .map(|t| time(what, &t))
+            .transpose()
+    };
     let count = |i: usize| -> Result<u32, StoreError> {
         Ok(u32::try_from(r.get::<_, i64>(i)?.max(0)).unwrap_or(u32::MAX))
     };

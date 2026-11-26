@@ -54,7 +54,7 @@ fn the_reported_parity_hazards_are_actually_closed() {
         .unwrap();
     assert_eq!(cols, 1, "from_name must be indexed");
 
-    // 2. Fixed-width nanosecond timestamps sort as text in instant order. chrono's serde form
+    // 2. Fixed-width nanosecond timestamps sort as text in instant order. a plain RFC 3339 form
     //    does not: ...06.001Z sorts BEFORE ...06Z, which silently inverts a range query.
     let variable = ["2026-01-09T04:05:06Z", "2026-01-09T04:05:06.001Z"];
     assert!(variable[1] < variable[0], "the hazard is real");
@@ -99,7 +99,6 @@ fn the_reported_parity_hazards_are_actually_closed() {
 /// and the rest of the search work should stop rather than invent a second index.
 #[test]
 fn fts5vocab_row_accepts_the_external_content_index() {
-    use chrono::{TimeZone, Utc};
     use mail_domain::*;
     use mail_store::Store;
 
@@ -123,7 +122,7 @@ fn fts5vocab_row_accepts_the_external_content_index() {
         thread: ThreadId::generate(),
         account: account.clone(),
         key: MessageKey::Rfc("vocab@example.test".into()),
-        date: Utc.timestamp_opt(1_700_000_000, 0).unwrap(),
+        date: jiff::Timestamp::from_second(1_700_000_000).unwrap(),
         from: Address {
             name: None,
             email: "a@b.test".into(),
@@ -142,7 +141,7 @@ fn fts5vocab_row_accepts_the_external_content_index() {
                 id: ChangeId::generate(),
                 changes: vec![Change::MessageUpsert(Box::new(message))],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
 
@@ -191,7 +190,7 @@ fn nested_connection_access_does_not_deadlock() {
         thread,
         account: account.clone(),
         key: MessageKey::Rfc("deadlock@example.test".into()),
-        date: chrono::DateTime::from_timestamp(1_700_000_000, 0).unwrap(),
+        date: jiff::Timestamp::from_second(1_700_000_000).unwrap(),
         from: Address {
             name: None,
             email: "a@b.test".into(),
@@ -212,7 +211,7 @@ fn nested_connection_access_does_not_deadlock() {
                 id: ChangeId::generate(),
                 changes: vec![Change::MessageUpsert(Box::new(message))],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .expect("a nested take of the connection must not hang");
 

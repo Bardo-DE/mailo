@@ -9,7 +9,7 @@ use super::Kind;
 use super::learn::{self, Event, Seen};
 use crate::StoreError;
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{Address, BlobId, Draft, MailboxRole, Message, MessageId};
 
 /// The rows the learning policy reads and writes.
@@ -24,7 +24,7 @@ pub(crate) trait Ledger {
     fn take_print(&mut self, print: &str) -> Result<bool, StoreError>;
 
     /// Remember a confirmed submission's fingerprint, so its Sent copy is not counted again.
-    fn keep_print(&mut self, print: &str, at: DateTime<Utc>) -> Result<(), StoreError>;
+    fn keep_print(&mut self, print: &str, at: Timestamp) -> Result<(), StoreError>;
 
     /// Apply each event to its address's row.
     fn hear(
@@ -109,7 +109,7 @@ pub(crate) fn learn_sent(
     draft: Option<&Draft>,
     mail_from: &str,
     rcpt_to: &[String],
-    at: DateTime<Utc>,
+    at: Timestamp,
 ) -> Result<(), StoreError> {
     let envelope: Vec<Address> = rcpt_to
         .iter()

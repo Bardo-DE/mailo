@@ -1,6 +1,5 @@
 use crate::ui::app::App;
 use crate::ui::fixtures::{acct_account, dispatching, inbox_query, realistic};
-use chrono::TimeZone;
 use dioxus::prelude::*;
 use dioxus_core::{NoOpMutations, VirtualDom};
 use mail_client::testing::{SqliteStore, Store};
@@ -33,7 +32,7 @@ mod naming_a_conversation {
         let (store, _dir) = realistic();
         let travel = a_label(&store, "travel");
         let thread = store
-            .threads(&inbox_query(), chrono::Utc::now())
+            .threads(&inbox_query(), jiff::Timestamp::now())
             .unwrap()
             .items[0]
             .id;
@@ -78,7 +77,7 @@ mod naming_a_conversation {
         let (store, _dir) = realistic();
         let travel = a_label(&store, "travel");
         let thread = store
-            .threads(&inbox_query(), chrono::Utc::now())
+            .threads(&inbox_query(), jiff::Timestamp::now())
             .unwrap()
             .items[0]
             .id;
@@ -91,7 +90,7 @@ mod naming_a_conversation {
         );
 
         let queued = store
-            .outbox_due(acct_account(), chrono::Utc::now())
+            .outbox_due(acct_account(), jiff::Timestamp::now())
             .unwrap();
         assert!(
             queued.iter().any(|entry| matches!(
@@ -130,8 +129,12 @@ mod naming_a_conversation {
 
 #[test]
 fn snooze_help_is_the_time_snooze_until_resolves() {
-    let now = chrono::Utc.with_ymd_and_hms(2026, 9, 23, 15, 0, 0).unwrap();
-    let zone = chrono::Utc;
+    let now = jiff::civil::date(2026, 9, 23)
+        .at(15, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp();
+    let zone = jiff::tz::TimeZone::UTC;
     let items = mail_ui_kit::menus::snooze_items(now, &zone, Clock::H24);
     let expect = [
         ("later", mail_ui_model::copy::menus::LATER_TODAY),
@@ -174,8 +177,12 @@ fn snooze_help_is_the_time_snooze_until_resolves() {
 #[test]
 fn the_snooze_menu_writes_its_hours_by_the_persons_clock() {
     // It alone wrote twelve hours, whatever the person kept; now it follows them either way.
-    let now = chrono::Utc.with_ymd_and_hms(2026, 9, 23, 15, 0, 0).unwrap();
-    let zone = chrono::Utc;
+    let now = jiff::civil::date(2026, 9, 23)
+        .at(15, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp();
+    let zone = jiff::tz::TimeZone::UTC;
     let hint = |phrase: &str, clock| {
         let at = mail_logic::snooze::snooze_until(phrase, now, &zone).expect(phrase);
         mail_ui_kit::menus::snooze_hint(at, now, &zone, clock)
@@ -185,7 +192,11 @@ fn the_snooze_menu_writes_its_hours_by_the_persons_clock() {
     assert_eq!(hint("weekend", Clock::H24), "Sat 09:00");
     assert_eq!(hint("weekend", Clock::H12), "Sat 9:00 AM");
     // Past the week the day is enough, and there is no hour to write.
-    let far = chrono::Utc.with_ymd_and_hms(2026, 10, 12, 9, 0, 0).unwrap();
+    let far = jiff::civil::date(2026, 10, 12)
+        .at(9, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp();
     assert_eq!(
         mail_ui_kit::menus::snooze_hint(far, now, &zone, Clock::H12),
         "Mon 12 Oct"
@@ -194,11 +205,19 @@ fn the_snooze_menu_writes_its_hours_by_the_persons_clock() {
 
 #[test]
 fn a_typed_time_is_read_as_snooze_reads_it_and_must_be_to_come() {
-    let now = chrono::Utc.with_ymd_and_hms(2026, 9, 23, 15, 0, 0).unwrap();
-    let zone = chrono::Utc;
+    let now = jiff::civil::date(2026, 9, 23)
+        .at(15, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp();
+    let zone = jiff::tz::TimeZone::UTC;
     assert_eq!(
         mail_ui_kit::menus::chosen_time("+2h", now, &zone, Clock::H24),
-        Ok(chrono::Utc.with_ymd_and_hms(2026, 9, 23, 17, 0, 0).unwrap())
+        Ok(jiff::civil::date(2026, 9, 23)
+            .at(17, 0, 0, 0)
+            .to_zoned(jiff::tz::TimeZone::UTC)
+            .unwrap()
+            .timestamp())
     );
     assert_eq!(
         mail_ui_kit::menus::chosen_time("  ", now, &zone, Clock::H24),
@@ -220,7 +239,7 @@ fn create_appears_only_for_a_new_name_and_checks_follow_the_thread() {
             name: None,
             email: "a@b.c".to_owned(),
         },
-        last_date: chrono::Utc::now(),
+        last_date: jiff::Timestamp::now(),
         labels: vec![travel],
         ..mail_domain::testing::summary()
     };

@@ -86,7 +86,7 @@ async fn a_sender_marked_vip_in_the_reader_is_marked_and_listed_in_the_vips_plac
                     limit: 50,
                 },
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap()
         .items

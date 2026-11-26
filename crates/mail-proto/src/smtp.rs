@@ -2263,7 +2263,7 @@ mod tests {
         let token = Credential::OAuth {
             access: SecretText::new("tok"),
             refresh: SecretText::new("ref"),
-            expires_at: UnixSeconds((chrono_expiry()).timestamp()),
+            expires_at: UnixSeconds((fixed_expiry()).as_second()),
             granted: Default::default(),
         };
         assert_eq!(
@@ -2340,7 +2340,7 @@ mod tests {
             credential: Credential::OAuth {
                 access: SecretText::new("tok"),
                 refresh: SecretText::new("ref"),
-                expires_at: UnixSeconds((chrono_expiry()).timestamp()),
+                expires_at: UnixSeconds((fixed_expiry()).as_second()),
                 granted: Default::default(),
             },
             sasl: vec![SaslMech::XOauth2],
@@ -2450,7 +2450,7 @@ mod tests {
         assert!(matches!(err, Progress::Failed(ProtoError::Malformed(_))));
     }
 
-    fn chrono_expiry() -> chrono::DateTime<chrono::Utc> {
-        chrono::DateTime::from_timestamp(1_700_000_000, 0).expect("timestamp in range")
+    fn fixed_expiry() -> jiff::Timestamp {
+        jiff::Timestamp::from_second(1_700_000_000).expect("timestamp in range")
     }
 }

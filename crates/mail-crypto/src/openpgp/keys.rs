@@ -6,7 +6,7 @@
 
 use super::{Rng, convert_fingerprint, convert_key_id, pgp_error};
 use crate::CryptoError;
-use chrono::{DateTime, Utc};
+use jiff::{SignedDuration, Timestamp};
 use mail_domain::{Fingerprint, KeyId, KeySource, KeyTrust, PgpKey, SecretHeld};
 use pgp::composed::{
     ArmorOptions, EncryptionCaps, KeyType, PublicOrSecret, SecretKeyParamsBuilder, SignedPublicKey,
@@ -17,7 +17,7 @@ use pgp::crypto::hash::HashAlgorithm;
 use pgp::crypto::sym::SymmetricKeyAlgorithm;
 use pgp::packet::Signature;
 use pgp::ser::Serialize as _;
-use pgp::types::{CompressionAlgorithm, KeyDetails, Password, Timestamp};
+use pgp::types::{CompressionAlgorithm, KeyDetails, Password, Timestamp as PgpTimestamp};
 use std::fmt;
 
 /// A public key — a correspondent's, or the public half of the user's own.
@@ -115,7 +115,7 @@ impl Cert {
 
     /// The key as a store row, seen at `now` by way of `source`, for `extra` addresses beside
     /// those in its user ids (the address an Autocrypt header or WKD lookup delivered it for).
-    pub fn record(&self, source: KeySource, now: DateTime<Utc>, extra: &[&str]) -> PgpKey {
+    pub fn record(&self, source: KeySource, now: Timestamp, extra: &[&str]) -> PgpKey {
         let mut emails = self.emails();
         for address in extra {
             let address = address.trim().to_ascii_lowercase();
@@ -140,28 +140,28 @@ impl Cert {
     }
 
     /// When the primary key was made.
-    pub fn created(&self) -> DateTime<Utc> {
+    pub fn created(&self) -> Timestamp {
         let secs = self.inner.primary_key.created_at().as_secs();
-        DateTime::from_timestamp(i64::from(secs), 0).unwrap_or_default()
+        Timestamp::from_second(i64::from(secs)).unwrap_or_default()
     }
 
     /// When the key expires, by its newest self-signature — a direct-key signature or a user id
     /// binding. `None` when it does not.
-    pub fn expires(&self) -> Option<DateTime<Utc>> {
+    pub fn expires(&self) -> Option<Timestamp> {
         let details = &self.inner.details;
         let newest = details
             .direct_signatures
             .iter()
             .chain(details.users.iter().flat_map(|u| u.signatures.iter()))
-            .max_by_key(|sig| sig.created().map(Timestamp::as_secs).unwrap_or(0))?;
+            .max_by_key(|sig| sig.created().map(PgpTimestamp::as_secs).unwrap_or(0))?;
         match newest.key_expiration_time().map(|d| d.as_secs()) {
             None | Some(0) => None,
-            Some(secs) => Some(self.created() + chrono::TimeDelta::seconds(i64::from(secs))),
+            Some(secs) => Some(self.created() + SignedDuration::from_secs(i64::from(secs))),
         }
     }
 
     /// Whether some part of this key can be encrypted to at `now`.
-    pub fn can_encrypt(&self, now: DateTime<Utc>) -> bool {
+    pub fn can_encrypt(&self, now: Timestamp) -> bool {
         !super::seal::encryption_keys(self, now).is_empty()
     }
 
@@ -337,7 +337,7 @@ pub(super) fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
 /// protects it, as it protects the account passwords.
 pub fn generate(
     user_id: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
     rng: &mut impl Rng,
 ) -> Result<SecretCert, CryptoError> {
     let created = timestamp(now);
@@ -372,10 +372,10 @@ pub fn generate(
     Ok(SecretCert { inner })
 }
 
-pub(super) fn timestamp(at: DateTime<Utc>) -> Timestamp {
+pub(super) fn timestamp(at: Timestamp) -> PgpTimestamp {
     // OpenPGP times are unsigned 32-bit seconds; outside that range is not a time a message is
     // sent at, and clamping keeps a broken clock from failing a send.
-    Timestamp::from_secs(u32::try_from(at.timestamp().max(0)).unwrap_or(u32::MAX))
+    PgpTimestamp::from_secs(u32::try_from(at.as_second().max(0)).unwrap_or(u32::MAX))
 }
 
 fn fingerprint_of(fp: &pgp::types::Fingerprint) -> Fingerprint {
@@ -397,11 +397,11 @@ fn address_in(user_id: &str) -> Option<String> {
 pub(super) fn newest(signatures: &[Signature]) -> Option<&Signature> {
     signatures
         .iter()
-        .max_by_key(|sig| sig.created().map(Timestamp::as_secs).unwrap_or(0))
+        .max_by_key(|sig| sig.created().map(PgpTimestamp::as_secs).unwrap_or(0))
 }
 
 /// Whether a subkey's newest binding still holds at `now`: not expired.
-pub(super) fn live(sub: &SignedPublicSubKey, now: DateTime<Utc>) -> bool {
+pub(super) fn live(sub: &SignedPublicSubKey, now: Timestamp) -> bool {
     let Some(binding) = newest(&sub.signatures) else {
         return false;
     };
@@ -409,7 +409,7 @@ pub(super) fn live(sub: &SignedPublicSubKey, now: DateTime<Utc>) -> bool {
         None | Some(0) => true,
         Some(secs) => {
             let created = i64::from(sub.key.created_at().as_secs());
-            now.timestamp() < created + i64::from(secs)
+            now.as_second() < created + i64::from(secs)
         }
     }
 }

@@ -11,7 +11,7 @@ use crate::changes::Topics;
 use crate::dispatch::{Answered, Place};
 use crate::{Dispatch, OutboxEntry, Settle, StoreError};
 use account_core::AccountId;
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::{SignedDuration, Timestamp};
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::{
     FolderWork, MessageId, OutboxId, Patch, ProtoOp, RemoteIntent, RemoteRef, Retry,
@@ -22,9 +22,9 @@ use rusqlite::{OptionalExtension, params};
 ///
 /// Capped rather than unbounded because the common cause is a laptop lid, and a user who opens
 /// it after a long flight should not wait a day for their mail.
-fn backoff(attempts: u32) -> TimeDelta {
+fn backoff(attempts: u32) -> SignedDuration {
     let secs = 1i64 << attempts.min(12);
-    TimeDelta::try_seconds(secs.min(3600)).unwrap_or_else(|| TimeDelta::try_seconds(60).unwrap())
+    SignedDuration::from_secs(secs.min(3600))
 }
 
 impl SqliteStore {
@@ -192,7 +192,7 @@ impl SqliteStore {
         account: AccountId,
         intent: RemoteIntent,
         undo: &Patch,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Option<OutboxId>, StoreError> {
         // Taken before the reads that decide what is queued, so they read through it: where a
         // message is addressed and what is written about it are one answer, not two.
@@ -211,7 +211,7 @@ impl SqliteStore {
         intent: RemoteIntent,
         undo: &Patch,
         forward: Option<mail_domain::UndoId>,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Option<OutboxId>, StoreError> {
         let Some(op) = self.resolve_intent(account.clone(), &intent)? else {
             return Ok(None);
@@ -302,7 +302,7 @@ impl SqliteStore {
     pub(super) fn due(
         &self,
         account: AccountId,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Vec<OutboxEntry>, StoreError> {
         // Insertion order, not next_attempt order. Two operations on one thread must reach the
         // server in the order the user performed them, or the result is whichever won the race.
@@ -394,8 +394,8 @@ impl SqliteStore {
     pub(super) fn next_fresh(
         &self,
         account: AccountId,
-        after: DateTime<Utc>,
-    ) -> Result<Option<DateTime<Utc>>, StoreError> {
+        after: Timestamp,
+    ) -> Result<Option<Timestamp>, StoreError> {
         let next: Option<String> = self.reader().query_row(
             "SELECT min(next_attempt) FROM outbox
              WHERE account = ?1 AND attempts = 0 AND next_attempt > ?2",
@@ -410,7 +410,7 @@ impl SqliteStore {
         &self,
         id: OutboxId,
         settle: Settle,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), StoreError> {
         let db = self.touch(Topics::OUTBOX);
         let tx = db.unchecked_transaction()?;
@@ -424,7 +424,7 @@ impl SqliteStore {
         &self,
         id: OutboxId,
         settle: Settle,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), StoreError> {
         // Taken out of the outbox while it ran: a draft's upload that a later one replaced
         // (`queue`). Whatever it did is the later one's to correct, and there is no row to settle.
@@ -481,8 +481,10 @@ impl SqliteStore {
                         |r| r.get(0),
                     )?;
                     let floor = match retry {
-                        Retry::After(d) => TimeDelta::from_std(d).unwrap_or(TimeDelta::zero()),
-                        _ => TimeDelta::zero(),
+                        Retry::After(d) => {
+                            SignedDuration::try_from(d).unwrap_or(SignedDuration::ZERO)
+                        }
+                        _ => SignedDuration::ZERO,
                     };
                     let wait = backoff(attempts as u32).max(floor);
                     self.connection().execute(
@@ -499,7 +501,7 @@ impl SqliteStore {
                         "UPDATE outbox SET next_attempt = ?2, last_error = ?3 WHERE id = ?1",
                         params![
                             id.as_i64(),
-                            from_time(now + TimeDelta::try_hours(24).expect("24h is in range")),
+                            from_time(now + SignedDuration::from_hours(24)),
                             reason
                         ],
                     )?;
@@ -529,7 +531,7 @@ impl SqliteStore {
         &self,
         forward: mail_domain::UndoId,
         inverse: &Patch,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), StoreError> {
         let found: Vec<(i64, String, Option<String>)> = {
             let db = self.connection();
@@ -564,7 +566,7 @@ impl SqliteStore {
         &self,
         id: OutboxId,
         done: &[MessageId],
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), StoreError> {
         let undo: String = self.connection().query_row(
             "SELECT undo FROM outbox WHERE id = ?1",

@@ -2,7 +2,7 @@
 //! time, listed newest first, forgotten after ninety days, and survives a reopen.
 
 use crate::support::*;
-use chrono::TimeDelta;
+use jiff::SignedDuration;
 use mail_domain::*;
 use mail_store::{OPENED_KEPT, SqliteStore, Store};
 
@@ -75,7 +75,7 @@ fn both_stores_list_the_newest_open_first_and_each_conversation_once() {
 
 #[test]
 fn both_stores_forget_what_was_opened_over_ninety_days_before_the_latest_open() {
-    assert_eq!(OPENED_KEPT, TimeDelta::days(90));
+    assert_eq!(OPENED_KEPT, SignedDuration::from_hours(24 * 90));
     let dir = tempfile::tempdir().unwrap();
     let (sqlite, memory) = both(dir.path());
     let stores: [(&str, &dyn Store); 2] = [("sqlite", &sqlite), ("memory", &memory)];

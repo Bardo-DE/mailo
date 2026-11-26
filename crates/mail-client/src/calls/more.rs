@@ -8,8 +8,6 @@ mod signature {
     #[allow(unused_imports)]
     use account_core::AccountId;
     #[allow(unused_imports)]
-    use chrono::{DateTime, Utc};
-    #[allow(unused_imports)]
     use mail_core::signature::*;
     #[allow(unused_imports)]
     use mail_core::sync::Configured;
@@ -62,8 +60,6 @@ mod identity {
     use crate::Client;
     #[allow(unused_imports)]
     use account_core::AccountId;
-    #[allow(unused_imports)]
-    use chrono::{DateTime, Utc};
     #[allow(unused_imports)]
     use mail_core::identity::*;
     #[allow(unused_imports)]
@@ -119,8 +115,6 @@ mod rules_block {
     #[allow(unused_imports)]
     use account_core::AccountId;
     #[allow(unused_imports)]
-    use chrono::{DateTime, Utc};
-    #[allow(unused_imports)]
     use mail_core::rules::block::*;
     #[allow(unused_imports)]
     use mail_core::sync::Configured;
@@ -165,7 +159,7 @@ mod erase {
     #[allow(unused_imports)]
     use account_core::AccountId;
     #[allow(unused_imports)]
-    use chrono::{DateTime, Utc};
+    use jiff::Timestamp;
     #[allow(unused_imports)]
     use mail_core::erase::*;
     #[allow(unused_imports)]
@@ -190,7 +184,7 @@ mod erase {
 
     impl EraseCalls<'_> {
         /// `mail_core::erase::sweep`.
-        pub fn sweep(&self, policy: &Policy, now: DateTime<Utc>) -> Vec<MessageId> {
+        pub fn sweep(&self, policy: &Policy, now: Timestamp) -> Vec<MessageId> {
             if policy.idle() {
                 return Vec::new();
             }
@@ -210,8 +204,6 @@ mod export {
     use crate::CallError;
     #[allow(unused_imports)]
     use account_core::AccountId;
-    #[allow(unused_imports)]
-    use chrono::{DateTime, Utc};
     #[allow(unused_imports)]
     use mail_core::export::*;
     #[allow(unused_imports)]
@@ -236,8 +228,6 @@ mod signature_more {
     use crate::CallError;
     #[allow(unused_imports)]
     use account_core::AccountId;
-    #[allow(unused_imports)]
-    use chrono::{DateTime, Utc};
     #[allow(unused_imports)]
     use mail_core::signature::*;
     #[allow(unused_imports)]
@@ -295,8 +285,6 @@ mod identity_more {
     #[allow(unused_imports)]
     use account_core::AccountId;
     #[allow(unused_imports)]
-    use chrono::{DateTime, Utc};
-    #[allow(unused_imports)]
     use mail_core::identity::*;
     #[allow(unused_imports)]
     use mail_core::sync::Configured;
@@ -320,8 +308,6 @@ mod graph_push {
     use crate::Client;
     #[allow(unused_imports)]
     use account_core::AccountId;
-    #[allow(unused_imports)]
-    use chrono::{DateTime, Utc};
     #[allow(unused_imports)]
     use mail_core::sync::Configured;
     #[allow(unused_imports)]
@@ -375,7 +361,7 @@ mod rules_manage {
     #[allow(unused_imports)]
     use account_core::AccountId;
     #[allow(unused_imports)]
-    use chrono::{DateTime, Utc};
+    use jiff::Timestamp;
     #[allow(unused_imports)]
     use mail_core::rules::manage::*;
     #[allow(unused_imports)]
@@ -398,7 +384,7 @@ mod rules_manage {
             &self,
             threads: &[mail_domain::ThreadId],
             sending: Sending,
-            now: DateTime<Utc>,
+            now: Timestamp,
         ) -> Result<usize, CallError> {
             mail_core::rules::manage::apply_to(self.0.store(), threads, sending, now)
                 .map_err(crate::CallError::from)
@@ -416,8 +402,6 @@ mod compose {
     use crate::CallError;
     #[allow(unused_imports)]
     use account_core::AccountId;
-    #[allow(unused_imports)]
-    use chrono::{DateTime, Utc};
     #[allow(unused_imports)]
     use mail_core::compose::*;
     #[allow(unused_imports)]
@@ -442,8 +426,6 @@ mod compose_weight {
     use crate::CallError;
     #[allow(unused_imports)]
     use account_core::AccountId;
-    #[allow(unused_imports)]
-    use chrono::{DateTime, Utc};
     #[allow(unused_imports)]
     use mail_core::compose::*;
     #[allow(unused_imports)]
@@ -479,7 +461,7 @@ mod compose_modes {
     #[allow(unused_imports)]
     use account_core::AccountId;
     #[allow(unused_imports)]
-    use chrono::{DateTime, Utc};
+    use jiff::Timestamp;
     #[allow(unused_imports)]
     use mail_core::compose::*;
     #[allow(unused_imports)]
@@ -497,8 +479,8 @@ mod compose_modes {
             &self,
             message: MessageId,
             to: &[Address],
-            grace: chrono::TimeDelta,
-            now: DateTime<Utc>,
+            grace: jiff::SignedDuration,
+            now: Timestamp,
         ) -> Result<Redirected, CallError> {
             mail_core::compose::redirect(self.0.store(), message, to, grace, now)
                 .map_err(crate::CallError::from)
@@ -511,8 +493,6 @@ mod sync_caps {
     use crate::CallError;
     #[allow(unused_imports)]
     use account_core::AccountId;
-    #[allow(unused_imports)]
-    use chrono::{DateTime, Utc};
     #[allow(unused_imports)]
     use mail_core::sync::Configured;
     #[allow(unused_imports)]

@@ -27,7 +27,7 @@ pub fn run_with(
     store: Arc<SqliteStore>,
     secrets: Arc<dyn AccountSecrets>,
     registry: &ClientRegistry,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
     hooks: Hooks<'_>,
 ) -> Result<Vec<PassEnd>, CoreError> {
     let accounts = crate::support::accounts(&store);
@@ -42,7 +42,7 @@ pub fn folder_now_with(
     registry: &ClientRegistry,
     account: AccountId,
     path: &str,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
 ) -> Result<PassEnd, CoreError> {
     let accounts = crate::support::accounts(&store);
     let mailbox = mail_domain::MailboxRef {
@@ -66,7 +66,7 @@ pub fn fetch_part_with(
     registry: &ClientRegistry,
     message: MessageId,
     section: &mail_domain::Section,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
 ) -> Result<(), CoreError> {
     let accounts = crate::support::accounts(store);
     block_on(sync::fetch_part_with(
@@ -79,7 +79,7 @@ pub fn fetch_body_with(
     secrets: Arc<dyn AccountSecrets>,
     registry: &ClientRegistry,
     message: MessageId,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
 ) -> Result<(), (mail_domain::Retry, String)> {
     let accounts = crate::support::accounts(&store);
     block_on(sync::fetch_body_with(

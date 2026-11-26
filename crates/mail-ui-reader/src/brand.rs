@@ -56,7 +56,7 @@ fn local(
     if !mail_mime::bimi::dmarc_passed_for(&results, domain) {
         return Local::Nothing;
     }
-    match cached(cache, domain, chrono::Utc::now()) {
+    match cached(cache, domain, jiff::Timestamp::now()) {
         Cached::Logo(png) => Local::Drawn(png),
         Cached::None => Local::Nothing,
         Cached::Unknown => Local::Ask(mail_client::bimi::anchors(config), results),
@@ -127,7 +127,7 @@ async fn ask(
         dns: &shared.dns,
         http: &shared.http,
         anchors,
-        now: chrono::Utc::now(),
+        now: jiff::Timestamp::now(),
     };
     mail_client::bimi::brand_logo(Setting::On, Some(results), from, &lookup, dir).await
 }

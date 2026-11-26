@@ -6,7 +6,7 @@
 //! conversations or the clock is moved.
 
 use crate::client::Shared;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_store::{SqliteStore, Topics};
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -22,14 +22,16 @@ pub(crate) const MOVES: Topics = Topics::SUMMARIES.union(Topics::CLOCK);
 
 /// The next moment, after `now`, that what reads the clock reads differently: the earliest
 /// snooze still ahead.
-pub(crate) fn next(store: &SqliteStore, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+pub(crate) fn next(store: &SqliteStore, now: Timestamp) -> Option<Timestamp> {
     mail_core::snooze::next_wake(store, now)
 }
 
 /// How long to sleep from `now` until `next`, never longer than [`LONGEST`].
-fn wait(next: Option<DateTime<Utc>>, now: DateTime<Utc>) -> Duration {
+fn wait(next: Option<Timestamp>, now: Timestamp) -> Duration {
     next.map_or(LONGEST, |at| {
-        (at - now).to_std().unwrap_or(Duration::ZERO).min(LONGEST)
+        Duration::try_from(at.duration_since(now))
+            .unwrap_or(Duration::ZERO)
+            .min(LONGEST)
     })
 }
 
@@ -56,10 +58,14 @@ pub(crate) fn start(shared: Arc<Shared>) -> JoinHandle<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
 
-    fn at(minute: i64) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 10, 1, 12, 0, 0).unwrap() + chrono::TimeDelta::minutes(minute)
+    fn at(minute: i64) -> Timestamp {
+        jiff::civil::date(2026, 10, 1)
+            .at(12, 0, 0, 0)
+            .to_zoned(jiff::tz::TimeZone::UTC)
+            .unwrap()
+            .timestamp()
+            + jiff::SignedDuration::from_mins(minute)
     }
 
     #[test]

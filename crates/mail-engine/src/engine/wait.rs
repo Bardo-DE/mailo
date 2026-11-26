@@ -7,7 +7,7 @@
 //! the outbox side is local: a query against the store, never a connection.
 
 use super::{AccountEngine, Notify};
-use chrono::Utc;
+use jiff::Timestamp;
 use mail_domain::{MailboxRef, WatchMode};
 use mail_proto::Backend;
 use mail_runtime::pass::due_alarm;
@@ -44,7 +44,7 @@ impl<B: Backend> AccountEngine<B> {
         cancel: &mut Cancel,
         poll: Duration,
     ) -> Result<Woke, RuntimeError> {
-        let started = Utc::now();
+        let started = Timestamp::now();
         let (store, account, every) = (
             self.store.clone(),
             self.account.clone(),

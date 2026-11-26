@@ -8,7 +8,7 @@
 
 use crate::RuntimeError;
 use account_core::{AccountId, Credential};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{AccountPlan, AuthPlan, Retry, Vacation};
 use mail_net::Failure;
 use mail_proto::automatic_replies::MAILBOX_SETTINGS;
@@ -25,7 +25,7 @@ pub async fn set(
     vacation: Option<&Vacation>,
     saved: &ClientRegistry,
     secrets: &dyn AccountSecrets,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<(), RuntimeError> {
     let AuthPlan::OAuth { issuer, .. } = &plan.auth else {
         return Err(RuntimeError::Secrets(Failure::said(

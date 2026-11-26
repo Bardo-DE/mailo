@@ -4,7 +4,7 @@
 use super::*;
 use crate::wire::{Integrity, Invocation, Label, Output, Target};
 use account_core::AccountId;
-use chrono::{TimeZone, Utc};
+use jiff::Timestamp;
 use mail_core::Store;
 use mail_core::testing::MapSigningStore;
 use mail_domain::id::{account_id_from_uuid, new_account_id};
@@ -26,10 +26,7 @@ fn message(store: &SqliteStore, n: u128, subject: &str, body: &str) -> Message {
         thread: thread_of(n),
         account: acct_account(),
         key: MessageKey::Rfc(format!("m{n}@b.c")),
-        date: Utc
-            .timestamp_opt(1_700_000_000 + n as i64 * 60, 0)
-            .single()
-            .expect("time"),
+        date: jiff::Timestamp::from_second(1_700_000_000 + n as i64 * 60).expect("time"),
         from: Address {
             name: Some("Ada".to_owned()),
             email: "ada@b.c".to_owned(),
@@ -68,7 +65,7 @@ fn caps() -> AccountCaps {
         top: Supported::Absent,
         pipelining: Supported::Yes,
         connections: ConnectionBudget::default(),
-        observed_at: Utc::now(),
+        observed_at: Timestamp::now(),
     }
 }
 
@@ -88,7 +85,7 @@ fn world_opening(opener: Opener) -> (Provider, Arc<SqliteStore>, tempfile::TempD
         smtp_port: 465,
         login: None,
     };
-    let preset = presets::manual("me@example.test", &manual, Utc::now());
+    let preset = presets::manual("me@example.test", &manual, Timestamp::now());
     {
         mail_core::fixtures::seed::seed_account_plan(
             &store,
@@ -104,8 +101,13 @@ fn world_opening(opener: Opener) -> (Provider, Arc<SqliteStore>, tempfile::TempD
             "me@example.test",
             None,
         );
-        mail_core::fixtures::seed::seed_caps(&store, acct_account(), &caps(), chrono::Utc::now())
-            .unwrap();
+        mail_core::fixtures::seed::seed_caps(
+            &store,
+            acct_account(),
+            &caps(),
+            jiff::Timestamp::now(),
+        )
+        .unwrap();
     }
     for (n, subject, body) in [
         (1, "Lunch on Friday", "Shall we eat at noon?"),
@@ -120,7 +122,7 @@ fn world_opening(opener: Opener) -> (Provider, Arc<SqliteStore>, tempfile::TempD
                     id: ChangeId::generate(),
                     changes: vec![upsert],
                 },
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
             )
             .expect("apply");
         // Where the server keeps it, so that what is done here has a server half to queue.
@@ -233,7 +235,10 @@ fn archiving_takes_the_conversation_out_of_the_inbox_and_the_token_puts_it_back(
     );
     // The server is told too, as a click tells it.
     let queued = store
-        .outbox_due(acct_account(), Utc::now() + chrono::TimeDelta::days(1))
+        .outbox_due(
+            acct_account(),
+            Timestamp::now() + jiff::SignedDuration::from_hours(24),
+        )
         .expect("outbox");
     assert!(
         queued.iter().any(|entry| matches!(
@@ -368,7 +373,7 @@ fn a_label_is_put_on_and_taken_off_by_name_and_only_when_it_exists() {
                 id: ChangeId::generate(),
                 changes: vec![Change::LabelUpsert(label.clone())],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .expect("label");
     let outcome = provider
@@ -414,7 +419,7 @@ fn a_label_is_put_on_and_taken_off_by_name_and_only_when_it_exists() {
 #[test]
 fn snoozing_sets_the_time_and_undo_brings_the_conversation_back() {
     let (provider, store, _dir) = world();
-    let until = Utc::now().timestamp() + 3600;
+    let until = Timestamp::now().as_second() + 3600;
     let outcome = provider
         .perform(&call(
             "mail.thread.snooze",
@@ -426,7 +431,7 @@ fn snoozing_sets_the_time_and_undo_brings_the_conversation_back() {
         ))
         .expect("snoozed");
     assert!(
-        matches!(summary(&store, 1).snooze, Snooze::Until(at) if at.timestamp() == until),
+        matches!(summary(&store, 1).snooze, Snooze::Until(at) if at.as_second() == until),
         "{:?}",
         summary(&store, 1).snooze
     );
@@ -699,7 +704,10 @@ fn a_send_is_queued_and_can_be_taken_back_to_a_draft_until_it_is_delivered() {
     assert_eq!(store.draft(draft).expect("kept").state, SendState::Queued);
     assert!(
         store
-            .outbox_due(acct_account(), Utc::now() + chrono::TimeDelta::days(1))
+            .outbox_due(
+                acct_account(),
+                Timestamp::now() + jiff::SignedDuration::from_hours(24)
+            )
             .expect("outbox")
             .iter()
             .any(|entry| matches!(entry.op, ProtoOp::Submit { .. })),
@@ -1025,7 +1033,7 @@ fn the_window_handoff_answers_from_inside_zbus_executor() {
 fn what_the_index_is_handed_is_keyed_as_the_intents_key_it() {
     let (provider, store, _dir) = world();
     befriend(&store);
-    let found = mail_core::findable::read(&store, Utc::now()).expect("read");
+    let found = mail_core::findable::read(&store, Timestamp::now()).expect("read");
     let (conversations, contacts): (Vec<_>, Vec<_>) = found
         .values()
         .partition(|f| f.kind == mail_core::findable::Kind::Conversation);

@@ -8,7 +8,6 @@
 //! and Today, so a table test can say it.
 
 use super::items::RECENT;
-use chrono::{DateTime, Utc};
 use mail_client::Client;
 use mail_domain::{Draft, DraftId, ThreadId};
 use mail_ui_kit::avatar::avatar_color;
@@ -47,7 +46,7 @@ pub(super) fn rows(
     client: &Client,
     today: &Today,
     space: SpaceId,
-    now: DateTime<Utc>,
+    now: jiff::Timestamp,
     clock: mail_logic::when::Clock,
 ) -> Vec<MenuItem> {
     let mut opened: Vec<_> = today
@@ -83,7 +82,7 @@ pub(super) fn rows(
             help: Some(copy::status::draft_touched(&mail_logic::when::listed(
                 draft.updated,
                 now,
-                &chrono::Local,
+                &jiff::tz::TimeZone::system(),
                 clock,
             ))),
             ..row(

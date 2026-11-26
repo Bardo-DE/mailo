@@ -11,7 +11,7 @@ pub use mail_logic::receipt::ReceiptState;
 use crate::error::CoreError;
 use crate::error::Logged;
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::*;
 use mail_mime::{Human, OriginalHeaders, Reporting, Words};
 use mail_store::{SqliteStore, Store};
@@ -92,7 +92,7 @@ pub fn answer(
     store: &SqliteStore,
     message: MessageId,
     answer: ReceiptAnswer,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Settled, CoreError> {
     let original = store.message(message)?;
     let ask = match state(store, &original)? {

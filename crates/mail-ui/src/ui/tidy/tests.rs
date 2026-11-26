@@ -4,7 +4,6 @@ use crate::ui::fixtures::{
     INSIDE_THE_SHELL, PRIMARY, chord, click, dispatching, pick_named, rebuild_into, settle,
     thread_like, work,
 };
-use chrono::{TimeDelta, Utc};
 use dioxus::prelude::*;
 use mail_client::testing::{SqliteStore, Store};
 use mail_domain::*;
@@ -15,7 +14,7 @@ use std::sync::Arc;
 const ACCEPTED: &str = "Accepted: Design review, Thursday 14:00";
 
 fn subjects(store: &Arc<SqliteStore>, scope: Option<Filter>, age: Age) -> Vec<String> {
-    let later = Utc::now() + TimeDelta::days(30);
+    let later = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(24 * 30);
     candidates(&crate::ui::fixtures::client(store), scope, age, later)
         .into_iter()
         .map(|summary| summary.subject)
@@ -41,7 +40,10 @@ fn only_old_read_conversations_nobody_marked_are_offered() {
     // Thirty days on, nothing in the fixture is three months old.
     assert!(subjects(&store, None, Age::ThreeMonths).is_empty());
     let accepted = thread_like(&store, "Accepted");
-    assert!(mail_client::testing::core::snooze::pin(&store, accepted, Utc::now()).unwrap_or(false));
+    assert!(
+        mail_client::testing::core::snooze::pin(&store, accepted, jiff::Timestamp::now())
+            .unwrap_or(false)
+    );
     assert!(
         subjects(&store, None, Age::OneWeek).is_empty(),
         "a pinned conversation is offered"
@@ -62,7 +64,7 @@ fn only_the_spaces_accounts_are_offered() {
 async fn the_sheet_archives_what_it_lists_and_undo_restores_it() {
     dispatching();
     let built = work();
-    let later = Utc::now() + TimeDelta::days(30);
+    let later = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(24 * 30);
     let mut dom = VirtualDom::new(App)
         .with_root_context(crate::ui::fixtures::client(&built.store))
         .with_root_context(built.dirs.clone())

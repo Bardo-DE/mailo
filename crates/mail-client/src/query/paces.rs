@@ -3,7 +3,7 @@
 
 use crate::{ClientError, Query, Topics};
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_core::sync::fresh::pace_of;
 use mail_logic::fetch::fresh::Pace;
 use mail_store::SqliteStore;
@@ -26,7 +26,7 @@ impl Query for Paces {
     fn run(
         &self,
         store: &SqliteStore,
-        _now: DateTime<Utc>,
+        _now: Timestamp,
     ) -> Result<Vec<(AccountId, Pace)>, ClientError> {
         Ok(self
             .0

@@ -2,7 +2,7 @@
 //! means, and whether a rule already is one. Writing the rule is `mail_core::rules::block`.
 
 use crate::own::Own;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{Filter, Rule, RuleAction, TextMatch};
 
 /// What blocking did.
@@ -20,7 +20,7 @@ pub fn condition(email: &str) -> Filter {
 }
 
 /// The address of the newest of `senders` (dated, then the address) that `own` does not include.
-pub fn newest_outside(senders: Vec<(DateTime<Utc>, String)>, own: &Own) -> Option<String> {
+pub fn newest_outside(senders: Vec<(Timestamp, String)>, own: &Own) -> Option<String> {
     senders
         .into_iter()
         .filter(|(_, email)| !own.includes(email))
@@ -40,10 +40,13 @@ pub fn blocks(rule: &Rule, email: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
 
-    fn at(hour: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 9, 24, hour, 0, 0).unwrap()
+    fn at(hour: i8) -> Timestamp {
+        jiff::civil::date(2026, 9, 24)
+            .at(hour, 0, 0, 0)
+            .to_zoned(jiff::tz::TimeZone::UTC)
+            .unwrap()
+            .timestamp()
     }
 
     #[test]

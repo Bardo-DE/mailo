@@ -18,7 +18,7 @@ use crate::id::{DraftId, IdentityId, TemplateId};
 use crate::protect::{self, Mode};
 use crate::receipt::ReceiptRequest;
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// What a template is called when neither its maker nor its subject says.
@@ -53,7 +53,7 @@ pub struct Template {
     /// The same for S/MIME, carried for the same reason.
     #[serde(default, with = "protect::asked")]
     pub smime: Option<Mode>,
-    pub updated: DateTime<Utc>,
+    pub updated: Timestamp,
 }
 
 impl Template {
@@ -64,7 +64,7 @@ impl Template {
     ///
     /// `in_reply_to` and `forward_of` are left behind: the template is the message, not the
     /// conversation it was first written in.
-    pub fn from_draft(draft: &Draft, name: &str, now: DateTime<Utc>) -> Template {
+    pub fn from_draft(draft: &Draft, name: &str, now: Timestamp) -> Template {
         let name = [name, draft.subject.as_str()]
             .into_iter()
             .map(str::trim)
@@ -91,7 +91,7 @@ impl Template {
     }
 
     /// A new draft, started from this template. The template itself is left as it was.
-    pub fn draft(&self, now: DateTime<Utc>) -> Draft {
+    pub fn draft(&self, now: Timestamp) -> Draft {
         Draft {
             id: DraftId::generate(),
             account: self.account.clone(),
@@ -125,10 +125,10 @@ mod tests {
     use crate::id::new_account_id;
     use crate::id::{BlobId, MessageId};
 
-    fn at(hour: u32) -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339(&format!("2026-03-01T{hour:02}:00:00Z"))
+    fn at(hour: u32) -> Timestamp {
+        format!("2026-03-01T{hour:02}:00:00Z")
+            .parse::<Timestamp>()
             .expect("literal is valid RFC 3339")
-            .with_timezone(&Utc)
     }
 
     fn addr(email: &str) -> Address {

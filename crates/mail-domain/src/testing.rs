@@ -16,7 +16,7 @@ use crate::state::{
     Attachments, FollowUp, IsDefault, MailboxRole, MailboxSet, Mute, Pin, ReadState, Snooze, Star,
 };
 use account_core::AccountId;
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::{SignedDuration, Timestamp};
 use uuid::Uuid;
 
 /// The one account a test's records belong to.
@@ -25,13 +25,13 @@ pub fn account() -> AccountId {
 }
 
 /// The instant a test's clock reads: 2023-11-14 22:13:20 UTC.
-pub fn now() -> DateTime<Utc> {
-    Utc.timestamp_opt(1_700_000_000, 0).unwrap()
+pub fn now() -> Timestamp {
+    Timestamp::from_second(1_700_000_000).unwrap()
 }
 
 /// `secs` seconds after [`now`].
-pub fn at(secs: i64) -> DateTime<Utc> {
-    now() + chrono::TimeDelta::seconds(secs)
+pub fn at(secs: i64) -> Timestamp {
+    now() + SignedDuration::from_secs(secs)
 }
 
 /// An unread, unstarred one-message conversation in the Inbox, from `a@example.test`, on an

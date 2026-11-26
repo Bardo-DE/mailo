@@ -151,7 +151,7 @@ pub async fn add(
     secrets: &dyn AccountSecrets,
     saved: &ClientRegistry,
     on_url: &dyn Fn(&str),
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
 ) -> Result<Added, CoreError> {
     // A JMAP account given `MAILO_JMAP_TOKEN` signs in with that token as a bearer; the token
     // then travels where a password would, through `Credentials`, so the window can do the same
@@ -229,7 +229,7 @@ pub async fn add_with_password(
     manual: Option<&crate::account::Setup>,
     microsoft: bool,
     graph: bool,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
     credentials: Credentials<'_>,
 ) -> Result<Added, CoreError> {
     add_receiving(
@@ -252,7 +252,7 @@ pub async fn add_with_password(
 pub async fn add_receiving(
     store: &SqliteStore,
     account: Requested<'_>,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
     credentials: Credentials<'_>,
 ) -> Result<Added, CoreError> {
     let Credentials {
@@ -549,10 +549,7 @@ pub async fn add_receiving(
 ///
 /// No identity and no credential: it sends nothing and signs in nowhere. Its capabilities are
 /// stored like any account's, because everything that lists accounts reads them.
-pub fn local(
-    store: &SqliteStore,
-    now: chrono::DateTime<chrono::Utc>,
-) -> Result<AccountId, CoreError> {
+pub fn local(store: &SqliteStore, now: jiff::Timestamp) -> Result<AccountId, CoreError> {
     let address = mail_domain::presets::LOCAL_FOLDERS;
     let existing = store
         .account_by_address(address)
@@ -635,7 +632,7 @@ pub fn microsoft_account_of(
 pub fn microsoft_preset_for(
     address: &str,
     credential: Option<&Credential>,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
 ) -> mail_domain::presets::Preset {
     mail_domain::presets::microsoft_for(microsoft_account_of(address, credential), address, now)
 }
@@ -650,7 +647,7 @@ pub fn microsoft_preset_for(
 /// local account is the exception: its capabilities are the truth, with no server to ask.
 pub(crate) fn unobserved(expected: &AccountCaps) -> AccountCaps {
     AccountCaps {
-        observed_at: chrono::DateTime::<chrono::Utc>::UNIX_EPOCH,
+        observed_at: jiff::Timestamp::UNIX_EPOCH,
         ..expected.clone()
     }
 }
@@ -694,7 +691,7 @@ async fn graph_token(
     client: &ClientEntry,
     reach: tokens::GraphReach,
     secrets: &dyn AccountSecrets,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
 ) -> Result<(), CoreError> {
     tokens::graph_token(account, client, reach, secrets, now)
         .await
@@ -729,13 +726,13 @@ pub async fn authorize(
     client: &ClientEntry,
     scopes: &[String],
     on_url: &dyn Fn(&str),
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
 ) -> Result<Credential, CoreError> {
     mail_secrets::authorize::sign_in(
         client,
         scopes,
         on_url,
-        base_time::UnixSeconds(now.timestamp()),
+        base_time::UnixSeconds(now.as_second()),
     )
     .await
     .map_err(CoreError::from)
@@ -1069,10 +1066,7 @@ mod tests {
             .expect("the account")
             .id;
         let caps = crate::sync::caps_of(&store, id).expect("capabilities stored");
-        assert_eq!(
-            caps.observed_at,
-            chrono::DateTime::<chrono::Utc>::UNIX_EPOCH
-        );
+        assert_eq!(caps.observed_at, jiff::Timestamp::UNIX_EPOCH);
         let expected = microsoft_preset_for(address, None, now()).expected_caps;
         assert_eq!(caps, super::unobserved(&expected), "nothing else changed");
     }

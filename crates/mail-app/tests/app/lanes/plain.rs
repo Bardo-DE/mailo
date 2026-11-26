@@ -11,7 +11,7 @@ const TO: &str = ".c-props [*|data-row=to] .c-pin input";
 /// The window, its `settings.toml` first changed by `edit`.
 fn open_with(edit: impl FnOnce(&mut mail_ui_model::settings::MailSettings) + 'static) -> Window {
     Window::open_with(
-        chrono::Utc::now(),
+        jiff::Timestamp::now(),
         |_| {},
         move |dir, contexts| {
             mail_ui_model::settings::change(

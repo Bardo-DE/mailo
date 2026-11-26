@@ -121,10 +121,14 @@ fn seeded(dir: &std::path::Path) -> Arc<SqliteStore> {
             None,
         );
     }
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let bodies: [fn(&str) -> String; 3] = [newsletter, other, plain];
     for (n, body) in bodies.iter().enumerate() {
-        let date = (now - chrono::Duration::hours(n as i64 + 1)).to_rfc2822();
+        let date = jiff::fmt::rfc2822::to_string(
+            &(now - jiff::SignedDuration::from_hours(n as i64 + 1))
+                .to_zoned(jiff::tz::TimeZone::UTC),
+        )
+        .expect("a date");
         absorb(
             &store,
             acct_account(),

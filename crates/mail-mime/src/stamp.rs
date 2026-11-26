@@ -10,7 +10,7 @@
 //! only safe because nothing here signs the bytes: a DKIM signature added by this client would
 //! cover `Date` and break. Signing, when it exists, has to happen after this.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 
 /// `message` with its `Date` header field saying `at`, and every other byte as it was.
 ///
@@ -24,11 +24,11 @@ use chrono::{DateTime, Utc};
 /// and goes out unchanged, and the moment it leaves is its newest `Resent-Date`, the one at the
 /// top of the block the redirect put first (RFC 5322 §3.6.6). That one is replaced in place, and
 /// an older block's, from an earlier redirect, is history and stays.
-pub fn restamp(message: &[u8], at: DateTime<Utc>) -> Vec<u8> {
+pub fn restamp(message: &[u8], at: Timestamp) -> Vec<u8> {
     if is_resent(message) {
         return restamp_resent(message, at);
     }
-    let stamped = format!("Date: {}\r\n", at.to_rfc2822());
+    let stamped = format!("Date: {}\r\n", at.strftime("%a, %-d %b %Y %H:%M:%S %z"));
     let (head, body) = split_head(message);
 
     let mut out = Vec::with_capacity(message.len() + stamped.len());
@@ -185,8 +185,11 @@ pub fn is_resent(message: &[u8]) -> bool {
 
 /// [`restamp`] for a redirected message: its first `Resent-Date` says `at`, or one is put at the
 /// top of its block when the block has none.
-fn restamp_resent(message: &[u8], at: DateTime<Utc>) -> Vec<u8> {
-    let stamped = format!("Resent-Date: {}\r\n", at.to_rfc2822());
+fn restamp_resent(message: &[u8], at: Timestamp) -> Vec<u8> {
+    let stamped = format!(
+        "Resent-Date: {}\r\n",
+        at.strftime("%a, %-d %b %Y %H:%M:%S %z")
+    );
     let (head, body) = split_head(message);
     let mut out = Vec::with_capacity(message.len() + stamped.len());
     let mut placed = false;
@@ -210,10 +213,13 @@ fn restamp_resent(message: &[u8], at: DateTime<Utc>) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
 
-    fn leaving() -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 9, 25, 9, 0, 0).unwrap()
+    fn leaving() -> Timestamp {
+        jiff::civil::date(2026, 9, 25)
+            .at(9, 0, 0, 0)
+            .to_zoned(jiff::tz::TimeZone::UTC)
+            .unwrap()
+            .timestamp()
     }
 
     const STAMP: &str = "Date: Fri, 25 Sep 2026 09:00:00 +0000\r\n";

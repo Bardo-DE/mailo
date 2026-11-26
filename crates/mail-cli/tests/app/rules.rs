@@ -9,7 +9,7 @@ use crate::store::acct_account;
 use account_core::SecretText;
 use account_core::{AccountId, Credential};
 use account_secrets::MemorySecrets;
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use mail_cli as cli;
 use mail_core::fixtures::AccountEngine;
 use mail_core::sync;
@@ -22,8 +22,8 @@ use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
-fn now() -> DateTime<Utc> {
-    Utc.timestamp_opt(1_700_000_000, 0).unwrap()
+fn now() -> Timestamp {
+    Timestamp::from_second(1_700_000_000).unwrap()
 }
 
 fn run(store: &Arc<SqliteStore>, words: &[&str]) -> Result<String, String> {
@@ -84,7 +84,7 @@ fn caps() -> AccountCaps {
         pipelining: Supported::Absent,
         connections: ConnectionBudget { max: 1 },
         // Fresh, so a pass does not stop to re-read capabilities.
-        observed_at: Utc::now(),
+        observed_at: Timestamp::now(),
     }
 }
 
@@ -174,7 +174,7 @@ fn held(store: &SqliteStore, uid: u32, from: &str) -> MessageId {
         thread: ThreadId::generate(),
         account: acct_account(),
         key: MessageKey::Rfc(key.clone()),
-        date: now() - chrono::Duration::days(i64::from(uid)),
+        date: now() - jiff::SignedDuration::from_hours(24 * i64::from(uid)),
         from: Address {
             name: None,
             email: from.to_owned(),
@@ -226,7 +226,7 @@ fn held(store: &SqliteStore, uid: u32, from: &str) -> MessageId {
                 provider_threads: Vec::new(),
                 gone: vec![],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     id
@@ -266,7 +266,7 @@ fn rules_run_reaches_the_mail_already_here_and_queues_what_the_user_would() {
         (MailboxRole::Inbox, ReadState::Unread)
     );
     let ops: Vec<ProtoOp> = store
-        .outbox_due(acct_account(), now() + chrono::Duration::days(1))
+        .outbox_due(acct_account(), now() + jiff::SignedDuration::from_hours(24))
         .unwrap()
         .into_iter()
         .map(|e| e.op)
@@ -348,7 +348,7 @@ fn raw(uid: u32, from: &str, subject: &str) -> String {
     format!(
         "From: {from}\r\nTo: {ME}\r\nSubject: {subject}\r\nDate: {}\r\n\
          Message-ID: <{uid}@example.test>\r\n\r\nbody of {uid}\r\n",
-        now().to_rfc2822()
+        jiff::fmt::rfc2822::to_string(&now().to_zoned(jiff::tz::TimeZone::UTC)).unwrap()
     )
 }
 
@@ -488,7 +488,7 @@ async fn one_pass(port: u16, store: &Arc<SqliteStore>) -> AccountReport {
         path: "INBOX".to_owned(),
     }];
     let (_tx, mut cancel) = tokio::sync::watch::channel(false);
-    match sync::drive(&mut engine, &account, &inbox, &mut cancel, Utc::now()).await {
+    match sync::drive(&mut engine, &account, &inbox, &mut cancel, Timestamp::now()).await {
         PassEnd::Finished(report) => report,
         other => panic!("the pass did not run to its end: {other:?}"),
     }

@@ -14,7 +14,7 @@
 use super::{Followed, addresses, product, raw_of};
 use crate::error::{CoreError, Logged};
 use account_calendar::{CalendarRef, CalendarStore, Date, Event, Instant, Stored};
-use chrono::{Datelike, LocalResult, TimeZone};
+use jiff::tz::TimeZone;
 use mail_domain::{Attendance, MessageId};
 use mail_pim::ical::{self, PartStat, Standing};
 use mail_pim::{Me, When};
@@ -25,11 +25,11 @@ use mail_store::{SqliteStore, Store};
 ///
 /// A time written without a zone is placed in `zone`, the reader's: a store keeps instants.
 /// [`CoreError::NoTimeToKeep`] when the event has no time at all.
-pub fn event_of<Z: TimeZone>(
+pub fn event_of(
     store: &SqliteStore,
     message: MessageId,
     attendance: Option<Attendance>,
-    zone: &Z,
+    zone: &TimeZone,
 ) -> Result<Event, CoreError> {
     let original = store.message(message)?;
     let bytes = raw_of(store, &original)?.ok_or(CoreError::HeadersOnly)?;
@@ -39,11 +39,11 @@ pub fn event_of<Z: TimeZone>(
 }
 
 /// [`event_of`] over a message's bytes: pure, for the window to call on bytes it holds.
-pub fn event_in<Z: TimeZone>(
+pub fn event_in(
     raw: &[u8],
     me: &[&str],
     attendance: Option<Attendance>,
-    zone: &Z,
+    zone: &TimeZone,
 ) -> Result<Event, CoreError> {
     let part = mail_mime::calendar_part(raw).ok_or(CoreError::NoCalendar)?;
     let calendar =
@@ -69,16 +69,18 @@ pub fn event_in<Z: TimeZone>(
 }
 
 /// A store's time for `when`.
-fn placed<Z: TimeZone>(when: &When, zone: &Z) -> Result<account_calendar::When, CoreError> {
-    let date = |day: chrono::NaiveDate| Date {
-        year: day.year(),
+fn placed(when: &When, zone: &TimeZone) -> Result<account_calendar::When, CoreError> {
+    let date = |day: jiff::civil::Date| Date {
+        year: i32::from(day.year()),
         month: day.month() as u8,
         day: day.day() as u8,
     };
-    let local = |at: chrono::NaiveDateTime| match zone.from_local_datetime(&at) {
-        // The earlier of two readings a clock change repeats; a reading it skips has none.
-        LocalResult::Single(at) | LocalResult::Ambiguous(at, _) => Some(Instant(at.timestamp())),
-        LocalResult::None => None,
+    // The earlier of two readings a clock change repeats; a reading it skips has none.
+    let local = |at: jiff::civil::DateTime| {
+        zone.to_ambiguous_timestamp(at)
+            .earlier()
+            .ok()
+            .map(|at| Instant(at.as_second()))
     };
     Ok(match when {
         When::Unstated => return Err(CoreError::NoTimeToKeep),
@@ -87,10 +89,10 @@ fn placed<Z: TimeZone>(when: &When, zone: &Z) -> Result<account_calendar::When, 
             last: date(*last),
         },
         When::Timed { start, end, .. } => {
-            let start = Instant(start.timestamp());
+            let start = Instant(start.as_second());
             account_calendar::When::Timed {
                 start,
-                end: end.map_or(start, |end| Instant(end.timestamp())),
+                end: end.map_or(start, |end| Instant(end.as_second())),
             }
         }
         When::Floating { start, end, .. } => {

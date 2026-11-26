@@ -9,7 +9,7 @@
 use super::{Calendar, Event, PartStat};
 use crate::PimError;
 use crate::line::{ContentLine, escape};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 
 /// Where the reader stands, to be written into the event.
 #[derive(Debug, Clone, Copy)]
@@ -56,12 +56,12 @@ pub fn stored(
 pub struct Proposing<'a> {
     /// The attendee's address, as the invitation spelled it.
     pub attendee: &'a str,
-    pub start: DateTime<Utc>,
-    pub end: DateTime<Utc>,
+    pub start: Timestamp,
+    pub end: Timestamp,
     /// Sent as `COMMENT`: why.
     pub comment: Option<&'a str>,
     /// `DTSTAMP`: when it was proposed.
-    pub at: DateTime<Utc>,
+    pub at: Timestamp,
     pub product: &'a str,
 }
 
@@ -83,8 +83,8 @@ pub fn counter(event: &Event, proposing: &Proposing<'_>) -> Result<String, PimEr
             "the invitation does not list that address among its attendees",
         ))?;
     let echo = |name: &str| event.lines.iter().find(|l| l.name == name).cloned();
-    let utc = |name: &str, at: DateTime<Utc>| {
-        ContentLine::new(name, at.format("%Y%m%dT%H%M%SZ").to_string())
+    let utc = |name: &str, at: Timestamp| {
+        ContentLine::new(name, at.strftime("%Y%m%dT%H%M%SZ").to_string())
     };
     let mut body: Vec<ContentLine> = Vec::new();
     body.extend(echo("UID"));

@@ -61,7 +61,7 @@ testing = []
 [dev-dependencies]
 mail-net = { path = ".", features = ["testing"] }
 tokio = { version = "1", features = ["full", "test-util"] }
-chrono.workspace = true
+jiff.workspace = true
 rand = "0.8"
 
 [lints]

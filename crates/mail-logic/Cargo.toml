@@ -34,7 +34,7 @@ account-capability.workspace = true
 account-sheet.workspace = true
 account-calendar.workspace = true
 thiserror.workspace = true
-chrono.workspace = true
+jiff.workspace = true
 serde.workspace = true
 # The registered domain of a host, for the brand check and the link pill. Chosen over `publicsuffix`,
 # which needs the list shipped and parsed at run time; this one compiles the list in, so a check

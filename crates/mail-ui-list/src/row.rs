@@ -104,7 +104,7 @@ pub fn ListRow(
             .vips
             .any(std::iter::once(&summary.from).chain(&summary.participants))
     });
-    let mut menu_rows = listed.menu(chrono::Utc::now());
+    let mut menu_rows = listed.menu(jiff::Timestamp::now());
     if let Some((email, _)) = sender
         .as_ref()
         .filter(|(email, _)| mail_ui_kit::vip::markable(&shell.read(), email))

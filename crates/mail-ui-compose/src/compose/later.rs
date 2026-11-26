@@ -12,8 +12,8 @@ use ui_components::prelude::*;
 use ui_components::root::common::Common;
 use ui_components::root::pass_through::ExtraClass;
 
-use chrono::{DateTime, TimeZone, Utc};
 use dioxus::prelude::*;
+use jiff::{Timestamp, tz::TimeZone};
 use mail_client::Client;
 use mail_domain::{ChangeId, Draft, DraftId, Patch, SendState};
 use mail_logic::undo::{Resend, Undo};
@@ -39,15 +39,7 @@ const TRY: &str = "Type a time, like tomorrow 9";
 
 /// What Send does with the Sends row's choice. A time that has already gone is refused, in
 /// words, rather than sent at once: the person asked for later, and "now" is not later.
-pub fn leaves<Tz: TimeZone>(
-    when: When,
-    now: DateTime<Utc>,
-    zone: &Tz,
-    clock: Clock,
-) -> Result<Leaves, String>
-where
-    Tz::Offset: std::fmt::Display,
-{
+pub fn leaves(when: When, now: Timestamp, zone: &TimeZone, clock: Clock) -> Result<Leaves, String> {
     match when.due(now, zone) {
         None => Ok(Leaves::Now),
         Some(at) if at <= now => Err(passed(at, now, zone, clock)),
@@ -56,15 +48,12 @@ where
 }
 
 /// The time a phrase typed into "Pick a time…" names, if it is one still to come.
-pub fn pick_time<Tz: TimeZone>(
+pub fn pick_time(
     typed: &str,
-    now: DateTime<Utc>,
-    zone: &Tz,
+    now: Timestamp,
+    zone: &TimeZone,
     clock: Clock,
-) -> Result<DateTime<Utc>, String>
-where
-    Tz::Offset: std::fmt::Display,
-{
+) -> Result<Timestamp, String> {
     if typed.trim().is_empty() {
         return Err(TRY.to_owned());
     }
@@ -75,10 +64,7 @@ where
     Ok(at)
 }
 
-fn passed<Tz: TimeZone>(at: DateTime<Utc>, now: DateTime<Utc>, zone: &Tz, clock: Clock) -> String
-where
-    Tz::Offset: std::fmt::Display,
-{
+fn passed(at: Timestamp, now: Timestamp, zone: &TimeZone, clock: Clock) -> String {
     format!(
         "{} has passed. Pick a later time, or send it now.",
         when_words(at, now, zone, clock)
@@ -87,15 +73,12 @@ where
 
 /// Enter in the field: the typed time becomes the Sends row's choice. Refused, the field stays
 /// open with its reason under it.
-pub fn choose_time<Tz: TimeZone>(
+pub fn choose_time(
     page: &mut Page,
-    now: DateTime<Utc>,
-    zone: &Tz,
+    now: Timestamp,
+    zone: &TimeZone,
     clock: Clock,
-) -> Result<DateTime<Utc>, String>
-where
-    Tz::Offset: std::fmt::Display,
-{
+) -> Result<Timestamp, String> {
     let Float::PickTime(typed) = &page.float else {
         return Err(TRY.to_owned());
     };
@@ -114,16 +97,16 @@ pub fn PickTime(page: Signal<Page>, anchor: Option<MountedRef>) -> Element {
     let Float::PickTime(typed) = page.read().float.clone() else {
         return rsx! {};
     };
-    let now = Utc::now();
+    let now = Timestamp::now();
     let hours = mail_ui_kit::clock::hours();
-    let reading = pick_time(&typed, now, &chrono::Local, hours);
+    let reading = pick_time(&typed, now, &jiff::tz::TimeZone::system(), hours);
     // What it reads is help under the field; a phrase it cannot read is the field's own refusal.
     let (validity, says) = match &reading {
         Ok(at) => (
             Validity::Valid,
             Some(format!(
                 "Leaves {}",
-                when_in_sentence(*at, now, &chrono::Local, hours)
+                when_in_sentence(*at, now, &jiff::tz::TimeZone::system(), hours)
             )),
         ),
         Err(why) if typed.trim().is_empty() => (Validity::Valid, Some(why.clone())),
@@ -148,7 +131,7 @@ pub fn PickTime(page: Signal<Page>, anchor: Option<MountedRef>) -> Element {
                     match menu_key(&event.key().to_string()) {
                         Some(MenuKey::Enter) => {
                             event.prevent_default();
-                            let _ = choose_time(&mut page.write(), Utc::now(), &chrono::Local, hours);
+                            let _ = choose_time(&mut page.write(), Timestamp::now(), &jiff::tz::TimeZone::system(), hours);
                         }
                         Some(MenuKey::Escape) => {
                             event.stop_propagation();
@@ -200,7 +183,7 @@ pub fn sending_in(
 
 /// The drafts among `drafts` held for later, soonest first.
 pub fn scheduled_in(drafts: Vec<Draft>) -> Vec<Draft> {
-    let mut out: Vec<(DateTime<Utc>, Draft)> = drafts
+    let mut out: Vec<(Timestamp, Draft)> = drafts
         .into_iter()
         .filter_map(|draft| match draft.state {
             SendState::Scheduled { at } => Some((at, draft)),
@@ -223,7 +206,7 @@ pub fn cancel_scheduled(shell: Signal<Shell>, draft: DraftId) -> Result<(), Stri
     let SendState::Scheduled { at } = held.state else {
         return Ok(());
     };
-    if let Err(why) = super::life::unsend(&client, draft, Utc::now()) {
+    if let Err(why) = super::life::unsend(&client, draft, Timestamp::now()) {
         let said = refusal(&why);
         tell(said.clone(), Follow::Nothing);
         return Err(said);
@@ -274,11 +257,11 @@ pub fn send_again(client: &Client, resend: Resend) -> bool {
         // gone by now, so the size is the one the send was queued with.
         super::life::Going {
             leaves: Leaves::At(resend.at),
-            grace: chrono::TimeDelta::zero(),
+            grace: jiff::SignedDuration::ZERO,
             pictures: resend.pictures,
         },
         None,
-        Utc::now(),
+        Timestamp::now(),
     )
     .is_ok()
 }

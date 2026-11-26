@@ -2,7 +2,6 @@
 //! back, and beside a label menu for the stylesheet test.
 
 use super::*;
-use chrono::Utc;
 use mail_client::search::Source as _;
 use mail_domain::Filter;
 use mail_ui_kit::view::Shell;
@@ -64,7 +63,11 @@ pub(in crate::ui) fn OpenMenus() -> Element {
     });
     let summary = client
         .source()
-        .listed(&Filter::All, mail_client::search::first(1), Utc::now())
+        .listed(
+            &Filter::All,
+            mail_client::search::first(1),
+            jiff::Timestamp::now(),
+        )
         .into_iter()
         .next();
     rsx! {

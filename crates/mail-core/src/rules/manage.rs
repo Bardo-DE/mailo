@@ -10,7 +10,7 @@ use super::ListedRule;
 use crate::error::CoreError;
 use crate::error::Logged;
 use account_core::AccountId;
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use mail_domain::{AfterMatch, Filter, LabelId, Rule, RuleAction, RuleId, RuleState};
 use mail_logic::rules::condition::{ConditionError, read_condition};
 use mail_store::{SqliteStore, Store};
@@ -82,7 +82,7 @@ pub fn apply_to(
     store: &SqliteStore,
     threads: &[mail_domain::ThreadId],
     sending: Sending,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<usize, CoreError> {
     let mut by_account: Vec<(AccountId, Vec<mail_domain::MessageId>)> = Vec::new();
     for thread in threads {
@@ -160,18 +160,18 @@ pub fn matching(
     store: &SqliteStore,
     account: AccountId,
     filter: Filter,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<u64, CoreError> {
     Ok(store.count(&Filter::And(vec![Filter::Account(account), filter]), now)?)
 }
 
 /// Keep `draft` as a rule on `account`, or say why not. A new rule goes last and starts on; an
 /// edited one keeps its place and its switch.
-pub fn save<Tz: TimeZone>(
+pub fn save(
     store: &SqliteStore,
     account: AccountId,
     draft: &Draft,
-    zone: &Tz,
+    zone: &jiff::tz::TimeZone,
 ) -> Result<Rule, SaveError> {
     let name = draft.name.trim();
     if name.is_empty() {
@@ -219,7 +219,7 @@ pub fn save<Tz: TimeZone>(
         {
             rule.made
         }
-        _ => Utc::now(),
+        _ => Timestamp::now(),
     };
     let rule = Rule {
         id,
@@ -288,7 +288,7 @@ pub fn restore(store: &SqliteStore, rule: &Rule) -> Result<(), CoreError> {
 }
 
 /// The conversations "Run on existing mail" goes through: every one on the account.
-pub fn conversations(store: &SqliteStore, account: AccountId, now: DateTime<Utc>) -> usize {
+pub fn conversations(store: &SqliteStore, account: AccountId, now: Timestamp) -> usize {
     store
         .count(&Filter::Account(account), now)
         .or_log("the account's conversations could not be counted")
@@ -304,7 +304,7 @@ pub fn conversations(store: &SqliteStore, account: AccountId, now: DateTime<Utc>
 pub fn run(
     store: &SqliteStore,
     rule: &Rule,
-    now: DateTime<Utc>,
+    now: Timestamp,
     report: &(dyn Fn(usize) + Sync),
 ) -> Result<crate::arrival::Arrived, CoreError> {
     let caps = crate::act::caps_here(store, rule.account.clone(), now);
@@ -330,7 +330,6 @@ pub fn run(
 mod tests {
     use super::*;
     use crate::support_tests::account;
-    use chrono::Utc;
 
     /// A store with the one account the rules belong to.
     fn seeded() -> SqliteStore {
@@ -352,7 +351,9 @@ mod tests {
     fn a_draft_is_refused_for_its_name_its_condition_or_its_idleness_and_nothing_is_kept() {
         let store = seeded();
         let account = account();
-        let refused = |draft: &Draft| save(&store, account.clone(), draft, &Utc).unwrap_err();
+        let refused = |draft: &Draft| {
+            save(&store, account.clone(), draft, &jiff::tz::TimeZone::UTC).unwrap_err()
+        };
         assert!(matches!(
             refused(&draft(" ", "from:a", vec![RuleAction::Star])),
             SaveError::NoName
@@ -371,7 +372,7 @@ mod tests {
             &store,
             account.clone(),
             &draft("Twice", "from:a", vec![RuleAction::Star]),
-            &Utc,
+            &jiff::tz::TimeZone::UTC,
         )
         .unwrap();
         assert!(matches!(
@@ -390,7 +391,7 @@ mod tests {
                 &store,
                 account.clone(),
                 &draft(name, query, vec![RuleAction::Archive]),
-                &Utc,
+                &jiff::tz::TimeZone::UTC,
             )
             .unwrap()
         };
@@ -419,7 +420,7 @@ mod tests {
         let mut edit = Draft::of(&listed_now[1]);
         assert_eq!(edit.query, "from:bank.example subject:statement");
         edit.query = "from:bank.example".to_owned();
-        let edited = save(&store, account.clone(), &edit, &Utc).unwrap();
+        let edited = save(&store, account.clone(), &edit, &jiff::tz::TimeZone::UTC).unwrap();
         assert_eq!((edited.id, edited.position), (bills.id, 2));
 
         switch(&store, &edited, RuleState::Disabled).unwrap();

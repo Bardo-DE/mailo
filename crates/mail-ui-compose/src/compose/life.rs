@@ -3,7 +3,7 @@
 //! Every write goes through `mail_client::compose`, the module the command line uses, so the window and
 //! `mailo send` cannot disagree about what a draft is.
 
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::{Timestamp, tz::TimeZone};
 use mail_client::Client;
 use mail_client::SigningKeys;
 use mail_client::compose::Leaves;
@@ -109,7 +109,7 @@ pub(crate) fn format_of(
 }
 
 /// Write the page to its draft. The dot goes clean only when the client took it.
-pub fn save(client: &Client, page: &mut Page, now: DateTime<Utc>) -> Result<Draft, String> {
+pub fn save(client: &Client, page: &mut Page, now: Timestamp) -> Result<Draft, String> {
     let edited = {
         let ledger = ledger(client);
         let mut written = ledger.written();
@@ -134,7 +134,7 @@ pub fn save_stamped(
     client: &Client,
     page: &Page,
     stamp: u64,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Option<Draft>, String> {
     let ledger = ledger(client);
     let mut written = ledger.written();
@@ -174,12 +174,12 @@ pub fn discard(client: &Client, draft: DraftId) -> Result<String, mail_client::C
 /// copy is an upload of the whole message, attachments and all, and the server copy is for
 /// finishing the draft elsewhere, not a keystroke log. Closing or parking the page keeps one at
 /// once, whenever the last was.
-pub const KEEP_EVERY: chrono::TimeDelta = chrono::TimeDelta::seconds(30);
+pub const KEEP_EVERY: jiff::SignedDuration = jiff::SignedDuration::from_secs(30);
 
 /// When each draft's copy was last queued for the server, so autosave asks for one no more often
 /// than [`KEEP_EVERY`].
 #[derive(Debug, Default)]
-pub struct Kept(BTreeMap<DraftId, DateTime<Utc>>);
+pub struct Kept(BTreeMap<DraftId, Timestamp>);
 
 /// Whether an autosave asks for a copy, or the page is going and one is kept regardless.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -192,12 +192,12 @@ pub enum Keeping {
 
 impl Kept {
     /// Whether a copy of `draft` is to be queued at `now`, noting that it is when it is.
-    pub fn due(&mut self, draft: DraftId, now: DateTime<Utc>, keeping: Keeping) -> bool {
+    pub fn due(&mut self, draft: DraftId, now: Timestamp, keeping: Keeping) -> bool {
         let due = keeping == Keeping::Now
             || self
                 .0
                 .get(&draft)
-                .is_none_or(|last| now - *last >= KEEP_EVERY);
+                .is_none_or(|last| now.duration_since(*last) >= KEEP_EVERY);
         if due {
             self.0.insert(draft, now);
         }
@@ -213,7 +213,7 @@ impl Kept {
 pub fn keep_on_server(
     client: &Client,
     draft: DraftId,
-    now: DateTime<Utc>,
+    now: Timestamp,
     keeping: Keeping,
 ) -> Result<bool, String> {
     let ledger = ledger(client);
@@ -234,7 +234,7 @@ pub fn keep_on_server(
     }
 }
 
-fn put(client: &Client, page: &Page, now: DateTime<Utc>) -> Result<Draft, String> {
+fn put(client: &Client, page: &Page, now: Timestamp) -> Result<Draft, String> {
     let base = client
         .stored()
         .draft(page.draft)
@@ -253,7 +253,7 @@ pub fn park(
     parked: &mut Vec<Page>,
     today: &mut Today,
     space: mail_ui_kit::space::SpaceId,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<(), String> {
     let saved = save(client, &mut page, now);
     if saved.as_ref().is_ok_and(Draft::untouched) {
@@ -298,9 +298,9 @@ pub enum Sent {
     /// given, which the pill's ring counts down from.
     Queued {
         draft: DraftId,
-        due: DateTime<Utc>,
+        due: Timestamp,
         when: When,
-        grace: chrono::TimeDelta,
+        grace: jiff::SignedDuration,
     },
     /// Saved and cleared to go, and to be signed or encrypted, or have its pictures made smaller,
     /// first. That reads the keyring and may ask for a passphrase, or decodes every picture, so
@@ -309,7 +309,7 @@ pub enum Sent {
     /// size; `remind` is the reminder's time, if one was asked for.
     Sealing {
         going: Going,
-        remind: Option<DateTime<Utc>>,
+        remind: Option<Timestamp>,
     },
 }
 
@@ -318,19 +318,19 @@ pub enum Sent {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Going {
     pub leaves: Leaves,
-    pub grace: chrono::TimeDelta,
+    pub grace: jiff::SignedDuration,
     pub pictures: PictureSize,
 }
 
 /// When and where a send is made: the moment, the zone its times are shown in, and the clock
 /// they are read on.
-pub struct Dated<'a, Tz> {
-    pub now: DateTime<Utc>,
-    pub zone: &'a Tz,
+pub struct Dated<'a> {
+    pub now: Timestamp,
+    pub zone: &'a TimeZone,
     pub clock: mail_logic::when::Clock,
 }
 
-impl<Tz> std::fmt::Debug for Dated<'_, Tz> {
+impl std::fmt::Debug for Dated<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Dated").finish_non_exhaustive()
     }
@@ -341,17 +341,14 @@ impl<Tz> std::fmt::Debug for Dated<'_, Tz> {
 /// encrypt as it asks says why in the same bar. A plain draft is queued here, with `secrets` as
 /// the keyring; a draft to be sealed comes back as [`Sent::Sealing`]. A send that leaves now waits
 /// `grace` first ([`grace`]).
-pub fn send<Tz: TimeZone>(
+pub fn send(
     client: &Client,
     secrets: &SigningKeys,
     page: &mut Page,
     anyway: Anyway,
-    grace: chrono::TimeDelta,
-    dated: Dated<'_, Tz>,
-) -> Result<Sent, String>
-where
-    Tz::Offset: std::fmt::Display,
-{
+    grace: jiff::SignedDuration,
+    dated: Dated<'_>,
+) -> Result<Sent, String> {
     let Dated { now, zone, clock } = dated;
     if !commit_typed(page, List::To)
         || !commit_typed(page, List::Cc)
@@ -440,11 +437,11 @@ pub fn queue(
     ask: mail_client::pgp::Ask<'_>,
     draft: DraftId,
     leaves: Leaves,
-    now: DateTime<Utc>,
-) -> Result<DateTime<Utc>, mail_client::compose::SendError> {
+    now: Timestamp,
+) -> Result<Timestamp, mail_client::compose::SendError> {
     let going = Going {
         leaves,
-        grace: chrono::TimeDelta::seconds(5),
+        grace: jiff::SignedDuration::from_secs(5),
         pictures: PictureSize::Actual,
     };
     queue_reminding(client, secrets, ask, draft, going, None, now)
@@ -468,9 +465,9 @@ pub(crate) fn queue_reminding(
         grace,
         pictures,
     }: Going,
-    remind: Option<DateTime<Utc>>,
-    now: DateTime<Utc>,
-) -> Result<DateTime<Utc>, mail_client::compose::SendError> {
+    remind: Option<Timestamp>,
+    now: Timestamp,
+) -> Result<Timestamp, mail_client::compose::SendError> {
     // The reminder is held in the commit that queues the send, so the two stand or fall together.
     let queue = |leaves, now| {
         client
@@ -497,7 +494,7 @@ pub(crate) fn queue_reminding(
 }
 
 /// The page once its draft is queued to leave at `due`, after `grace`: folding away.
-pub fn folded(page: &mut Page, due: DateTime<Utc>, grace: chrono::TimeDelta) -> Sent {
+pub fn folded(page: &mut Page, due: Timestamp, grace: jiff::SignedDuration) -> Sent {
     page.seal_bar = SealBar::Clear;
     page.phase = Phase::Folding;
     page.float = super::page::Float::Closed;
@@ -510,7 +507,7 @@ pub fn folded(page: &mut Page, due: DateTime<Utc>, grace: chrono::TimeDelta) -> 
 }
 
 /// Undo a send: the queued submission is withdrawn and the draft is editable again.
-pub(crate) fn unsend(client: &Client, draft: DraftId, now: DateTime<Utc>) -> Result<Draft, String> {
+pub(crate) fn unsend(client: &Client, draft: DraftId, now: Timestamp) -> Result<Draft, String> {
     client
         .compose()
         .unsend(draft, now)

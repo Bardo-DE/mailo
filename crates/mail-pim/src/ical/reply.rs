@@ -9,7 +9,7 @@
 use super::{Calendar, Event};
 use crate::PimError;
 use crate::line::{ContentLine, escape};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::Attendance;
 
 /// Who answers, and what.
@@ -21,7 +21,7 @@ pub struct Answering<'a> {
     /// Sent as `COMMENT`: a note to the organiser with the answer.
     pub comment: Option<&'a str>,
     /// `DTSTAMP`: when the answer was given.
-    pub at: DateTime<Utc>,
+    pub at: Timestamp,
     /// `PRODID`, e.g. `-//mailo//mailo 0.1.0//EN`.
     pub product: &'a str,
 }
@@ -75,7 +75,7 @@ pub fn reply(
         if *name == "SEQUENCE" {
             body.push(ContentLine::new(
                 "DTSTAMP",
-                answering.at.format("%Y%m%dT%H%M%SZ").to_string(),
+                answering.at.strftime("%Y%m%dT%H%M%SZ").to_string(),
             ));
         }
     }

@@ -118,8 +118,8 @@ fn key(fingerprint: u8, secret: SecretHeld) -> PgpKey {
         emails: vec![],
         key: vec![],
         source: KeySource::Imported,
-        first_seen: chrono::Utc::now(),
-        last_seen: chrono::Utc::now(),
+        first_seen: jiff::Timestamp::now(),
+        last_seen: jiff::Timestamp::now(),
         trust: KeyTrust::Unverified,
         created: None,
         expires: None,
@@ -143,7 +143,7 @@ fn two_keys() -> (
         &store,
         secrets.as_ref(),
         armored.as_bytes(),
-        chrono::Utc::now(),
+        jiff::Timestamp::now(),
     )
     .unwrap()
     .remove(0)

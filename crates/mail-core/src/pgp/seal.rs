@@ -22,7 +22,7 @@ use super::keys::{key_for, own_key, unlocking};
 use super::{Ask, PgpError, Protected, open_message};
 use crate::message::{Protection, Scheme};
 use crate::protect::Seal;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_crypto::openpgp::{self, Cert, Sealing, Unlocking};
 use mail_domain::*;
 use mail_mime::Parsed;
@@ -50,7 +50,7 @@ impl Seal for OpenPgp {
     fn own(
         store: &SqliteStore,
         address: &str,
-        _now: DateTime<Utc>,
+        _now: Timestamp,
     ) -> Result<Option<PgpKey>, PgpError> {
         own_key(store, address)
     }
@@ -58,7 +58,7 @@ impl Seal for OpenPgp {
     fn recipient(
         store: &SqliteStore,
         address: &str,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Option<Cert>, PgpError> {
         Ok(key_for(store, address, now)?.map(|(_, cert)| cert))
     }
@@ -80,7 +80,7 @@ impl Seal for OpenPgp {
         signer: Option<&Unlocking>,
         to: Vec<(String, Cert)>,
         own: &PgpKey,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Vec<u8>, PgpError> {
         let mut recipients: Vec<Cert> = Vec::new();
         let mut gossip: Vec<(String, Cert)> = Vec::new();
@@ -110,7 +110,7 @@ impl Seal for OpenPgp {
         secrets: &dyn SigningStore,
         message: &Message,
         ask: Ask<'_>,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Option<Protected>, PgpError> {
         open_message(store, secrets, message, ask, now)
     }

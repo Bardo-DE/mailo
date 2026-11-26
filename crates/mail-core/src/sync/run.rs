@@ -13,7 +13,7 @@ pub(crate) struct Run<'a> {
     pub store: &'a Arc<SqliteStore>,
     pub secrets: Arc<dyn AccountSecrets>,
     pub registry: &'a ClientRegistry,
-    pub now: chrono::DateTime<chrono::Utc>,
+    pub now: jiff::Timestamp,
     pub account: &'a Configured,
     /// What the window is about to read and fetching itself, for the passes that fetch bodies
     /// (an empty one, for the rest).

@@ -202,7 +202,7 @@ pub async fn listen_at(
         secrets,
         registry,
         // The wall clock, because a watch outlives any `now` it could be handed.
-        now: chrono::Utc::now(),
+        now: jiff::Timestamp::now(),
         account,
         wanted: Default::default(),
     };
@@ -334,7 +334,7 @@ mod tests {
             store: &store,
             secrets: Arc::new(account_secrets::MemorySecrets::default()),
             registry: &ClientRegistry::default(),
-            now: chrono::Utc::now(),
+            now: jiff::Timestamp::now(),
             account: &account,
             wanted: Default::default(),
         };

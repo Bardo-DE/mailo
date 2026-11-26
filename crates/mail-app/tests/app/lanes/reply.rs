@@ -13,7 +13,7 @@ const REPLY: &str = ".inline-reply";
 #[test]
 fn a_reply_goes_out_quoted_its_answer_threads_back_and_reply_all_answers_everyone() {
     let mut window = Window::open_with(
-        chrono::Utc::now(),
+        jiff::Timestamp::now(),
         |_| {},
         |dir, contexts| {
             mail_ui_model::settings::change(
@@ -119,12 +119,13 @@ fn a_reply_goes_out_quoted_its_answer_threads_back_and_reply_all_answers_everyon
     // took is pressed again, and only while no composer is open to type into.
     // It goes when Send's hold is over, which is the window's clock running on, not the machine's:
     // ten milliseconds a try would need more tries than a busy machine makes in its time.
-    let hold = mail_ui_model::settings::MailSettings::default()
-        .compose
-        .undo_send
-        .grace()
-        .to_std()
-        .unwrap_or_default();
+    let hold = std::time::Duration::try_from(
+        mail_ui_model::settings::MailSettings::default()
+            .compose
+            .undo_send
+            .grace(),
+    )
+    .unwrap_or_default();
     window
         .harness
         .advance(hold + std::time::Duration::from_secs(1));

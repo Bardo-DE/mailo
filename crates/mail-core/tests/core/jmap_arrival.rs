@@ -14,7 +14,7 @@ mod jmap_fake;
 use crate::support::account;
 use account_core::{Credential, SecretKey, SecretPurpose, SecretText};
 use account_secrets::MemorySecrets;
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use jmap_fake::{Fake, PASSWORD, USER};
 use mail_core::sync::report::{Hooks, PassEnd};
 use mail_domain::*;
@@ -23,8 +23,12 @@ use mail_store::{SqliteStore, Store};
 use std::sync::Arc;
 
 /// Just after the mail below was dated, so it is fresh enough for a rule to answer.
-fn now() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 9, 1, 12, 0, 0).unwrap()
+fn now() -> Timestamp {
+    jiff::civil::date(2026, 9, 1)
+        .at(12, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp()
 }
 
 /// The fake, served from a runtime of its own so that the pass under test can run its own.
@@ -132,7 +136,7 @@ impl Setup {
                 filter,
                 actions,
                 after: AfterMatch::Continue,
-                made: now() - chrono::TimeDelta::days(30),
+                made: now() - jiff::SignedDuration::from_hours(24 * 30),
                 reply_days: 4,
             })
             .unwrap();

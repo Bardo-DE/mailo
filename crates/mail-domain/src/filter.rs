@@ -7,7 +7,7 @@ use crate::message::ThreadSummary;
 use crate::remote::MailboxRef;
 use crate::state::{Attachments, MailboxRole, Pin, ReadState, Snooze, Star};
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 
 mod fold;
@@ -41,8 +41,8 @@ pub enum TextMatch {
 /// A half-open interval, `[from, to)`. Both ends optional.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct DateRange {
-    pub from: Option<DateTime<Utc>>,
-    pub to: Option<DateTime<Utc>>,
+    pub from: Option<Timestamp>,
+    pub to: Option<Timestamp>,
 }
 
 /// A predicate over threads.
@@ -170,7 +170,7 @@ pub enum Filter {
 impl Filter {
     /// This filter with each relative date fixed against `now`, as a [`Filter::Date`]: what a
     /// server is asked, which has no clause that counts back from its own clock.
-    pub fn at(&self, now: chrono::DateTime<chrono::Utc>) -> Filter {
+    pub fn at(&self, now: Timestamp) -> Filter {
         let each = |fs: &[Filter]| fs.iter().map(|f| f.at(now)).collect();
         match self {
             Filter::And(fs) => Filter::And(each(fs)),
@@ -190,8 +190,8 @@ impl Filter {
 }
 
 /// `days` whole days before `now`.
-fn days_before(now: chrono::DateTime<chrono::Utc>, days: u32) -> chrono::DateTime<chrono::Utc> {
-    now - chrono::TimeDelta::days(i64::from(days))
+fn days_before(now: Timestamp, days: u32) -> Timestamp {
+    now - SignedDuration::from_hours(24 * i64::from(days))
 }
 
 /// How large a message is, as `larger:` and `smaller:` measure it: the bytes of its text, and
@@ -283,7 +283,7 @@ pub struct MatchCtx<'a> {
     pub sizes: &'a [u64],
     pub cc: &'a [Address],
     pub vips: &'a [String],
-    pub now: DateTime<Utc>,
+    pub now: Timestamp,
 }
 
 /// One message's server address, with what decides whether the message is still filed there.

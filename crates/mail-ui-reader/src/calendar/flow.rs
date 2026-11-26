@@ -7,7 +7,6 @@
 
 use super::{Calendars, handoff};
 use account_calendar::{CalendarRef, CalendarStore};
-use chrono::Local;
 use mail_client::Client;
 use mail_client::invite::{self, Followed};
 use mail_domain::{Attendance, MessageId};
@@ -79,7 +78,11 @@ pub async fn add(
     wanted: &str,
 ) -> Result<Added, String> {
     let read = client.clone();
-    let event = blocking(move || read.invite().event_to_add(message, &Local)).await?;
+    let event = blocking(move || {
+        read.invite()
+            .event_to_add(message, &jiff::tz::TimeZone::system())
+    })
+    .await?;
     let calendar = target(calendars, wanted).await?;
     invite::add(calendars, &calendar.id, &event)
         .await
@@ -100,7 +103,11 @@ pub async fn follow(
     attendance: Attendance,
 ) -> Result<Kept, String> {
     let read = client.clone();
-    let event = blocking(move || read.invite().event_answered(message, attendance, &Local)).await?;
+    let event = blocking(move || {
+        read.invite()
+            .event_answered(message, attendance, &jiff::tz::TimeZone::system())
+    })
+    .await?;
     let Some(calendar) = holder(calendars, &event.uid).await else {
         return Ok(Kept::NotThere);
     };
@@ -136,11 +143,11 @@ pub async fn cancel(
 
 /// A time the person typed, `2026-11-02 14:30`, in their own zone, as an instant. `None` for
 /// anything else, and for a clock reading their zone skips or the date does not have.
-pub fn local_time(text: &str) -> Option<chrono::DateTime<chrono::Utc>> {
-    use chrono::TimeZone;
-    let at = chrono::NaiveDateTime::parse_from_str(text.trim(), "%Y-%m-%d %H:%M").ok()?;
-    Local
-        .from_local_datetime(&at)
-        .earliest()
-        .map(|at| at.with_timezone(&chrono::Utc))
+pub fn local_time(text: &str) -> Option<jiff::Timestamp> {
+    let at = jiff::civil::DateTime::strptime("%Y-%m-%d %H:%M", text.trim()).ok()?;
+    let at = jiff::tz::TimeZone::system().to_ambiguous_zoned(at);
+    if matches!(at.offset(), jiff::tz::AmbiguousOffset::Gap { .. }) {
+        return None;
+    }
+    at.earlier().ok().map(|at| at.timestamp())
 }

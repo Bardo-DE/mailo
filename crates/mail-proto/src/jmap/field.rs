@@ -4,6 +4,7 @@
 //! belongs produces an error that says which field, not a bare "invalid type".
 
 use crate::ProtoError;
+use jiff::Timestamp;
 use serde_json::{Map, Value};
 
 pub(super) fn malformed(what: impl Into<String>) -> ProtoError {
@@ -95,9 +96,7 @@ pub(super) fn unsigned(value: &Value, key: &str, default: u64) -> Result<u64, Pr
 /// Unreadable is `None` rather than an error because every date here has a fallback — the
 /// `Date` header, or the moment of the sync — and one server's odd timestamp must not stop a
 /// thousand emails arriving.
-pub(super) fn date(value: &Value, key: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+pub(super) fn date(value: &Value, key: &str) -> Option<Timestamp> {
     let text = value.get(key)?.as_str()?;
-    chrono::DateTime::parse_from_rfc3339(text)
-        .ok()
-        .map(|d| d.with_timezone(&chrono::Utc))
+    text.parse::<Timestamp>().ok()
 }

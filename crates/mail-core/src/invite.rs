@@ -11,7 +11,7 @@
 use crate::error::CoreError;
 use crate::error::Logged;
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::*;
 use mail_pim::ical::{self, Answering};
 use mail_pim::{Invite, Kind, Me};
@@ -142,7 +142,7 @@ pub fn answer(
     message: MessageId,
     attendance: Attendance,
     comment: Option<&str>,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Answered, CoreError> {
     let Asked {
         original,
@@ -215,7 +215,7 @@ fn queue(
     from: &Address,
     to: &Address,
     itip: &Itip<'_>,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Vec<String>, CoreError> {
     let id = DraftId::generate();
     let post = mail_mime::calendar_reply(
@@ -300,7 +300,11 @@ fn human_text(
     let title = invite.title.as_deref().unwrap_or("(no title)");
     // Written for the organiser, in their zone or in UTC: their clock is not known here, and
     // twenty-four hours is the reading no one takes for the other half of the day.
-    let when = say_when(&invite.when, &Utc, mail_logic::when::Clock::H24);
+    let when = say_when(
+        &invite.when,
+        &jiff::tz::TimeZone::UTC,
+        mail_logic::when::Clock::H24,
+    );
     let mut out = format!(
         "{who} has {} the invitation to \"{}\".\r\n",
         match attendance {

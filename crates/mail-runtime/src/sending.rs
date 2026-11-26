@@ -17,7 +17,7 @@ mod settle;
 pub use settle::{Login, Mark, Outcome, Settled, Then, settle};
 
 use crate::RuntimeError;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{AccountPlan, DraftId, Incoming, Outgoing, ProtoOp, Retry, Retryable, SendState};
 use std::time::Duration;
 
@@ -79,12 +79,7 @@ pub fn sent_copy(plan: &AccountPlan, sent_folder: Option<String>) -> SentCopy {
 /// outbox was backed off, and the message either was or was not accepted regardless. Failing
 /// here would leave the outbox entry settled and the pass reporting an error about something
 /// nobody is waiting on.
-pub fn mark_draft(
-    store: &dyn mail_store::Store,
-    draft: DraftId,
-    state: SendState,
-    now: DateTime<Utc>,
-) {
+pub fn mark_draft(store: &dyn mail_store::Store, draft: DraftId, state: SendState, now: Timestamp) {
     crate::pass::note_state(store.set_send_state(draft, &state, now));
 }
 

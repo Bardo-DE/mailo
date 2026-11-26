@@ -1,7 +1,6 @@
 //! The card, drawn for every kind of invitation and every place the reader can stand in one.
 
 use super::invite_tests::{ME, ics, request};
-use chrono::{FixedOffset, TimeZone, Utc};
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
 use mail_domain::*;
@@ -18,8 +17,8 @@ fn Alone(card: Card) -> Element {
 }
 
 /// Nine hours east of UTC: never Berlin's offset, so the organiser's time always differs.
-fn east() -> FixedOffset {
-    FixedOffset::east_opt(9 * 3600).unwrap()
+fn east() -> jiff::tz::TimeZone {
+    jiff::tz::TimeZone::fixed(jiff::tz::Offset::from_seconds(9 * 3600).unwrap())
 }
 
 fn card(calendar: &str, answered: Option<(Attendance, u32)>) -> Card {
@@ -31,7 +30,7 @@ fn card(calendar: &str, answered: Option<(Attendance, u32)>) -> Card {
         attendance,
         sequence,
         comment: Some("See you there".to_owned()),
-        answered_at: Utc.timestamp_opt(1_790_000_000, 0).unwrap(),
+        answered_at: jiff::Timestamp::from_second(1_790_000_000).unwrap(),
     });
     card_of(
         message,
@@ -199,7 +198,7 @@ fn the_organisers_time_is_said_only_when_it_differs() {
     let parsed = mail_pim::ical::parse(&request(0)).unwrap();
     let invite = mail_pim::summarise(&parsed, &[ME]).unwrap();
     // Berlin in October is two hours east of UTC.
-    let berlin = FixedOffset::east_opt(2 * 3600).unwrap();
+    let berlin = jiff::tz::TimeZone::fixed(jiff::tz::Offset::from_seconds(2 * 3600).unwrap());
     let same = card_of(
         MessageId::generate(),
         &invite,

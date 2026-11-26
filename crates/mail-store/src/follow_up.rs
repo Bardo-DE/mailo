@@ -1,7 +1,7 @@
 //! The order the waiting list is read in, shared by both stores so they cannot disagree.
 
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{DraftId, FollowUp, ThreadId, ThreadSummary};
 
 /// A composer's reminder, waiting for its message to leave (migration 0027).
@@ -16,9 +16,9 @@ pub struct FollowUpHold {
     pub message_id: String,
     /// The conversation a reply answers.
     pub thread: Option<ThreadId>,
-    pub at: DateTime<Utc>,
+    pub at: Timestamp,
     /// When the message leaves.
-    pub set: DateTime<Utc>,
+    pub set: Timestamp,
 }
 
 /// Conversations with a reminder, soonest due first, ties by thread id. A summary with no

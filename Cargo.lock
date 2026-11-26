@@ -1716,30 +1716,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "chrono"
-version = "0.4.45"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1aa79e62e7697b8e29b513a68abacf485adcd1fe8284a4316c5ae868e6633327"
-dependencies = [
- "iana-time-zone",
- "js-sys",
- "num-traits",
- "serde",
- "wasm-bindgen",
- "windows-link",
-]
-
-[[package]]
-name = "chrono-tz"
-version = "0.10.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a6139a8597ed92cf816dfb33f5dd6cf0bb93a6adc938f11039f371bc5bcd26c3"
-dependencies = [
- "chrono",
- "phf 0.12.1",
-]
-
-[[package]]
 name = "cipher"
 version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4146,30 +4122,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "iana-time-zone"
-version = "0.1.65"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e31bc9ad994ba00e440a8aa5c9ef0ec67d5cb5e5cb0cc7f8b744a35b389cc470"
-dependencies = [
- "android_system_properties",
- "core-foundation-sys",
- "iana-time-zone-haiku",
- "js-sys",
- "log",
- "wasm-bindgen",
- "windows-core",
-]
-
-[[package]]
-name = "iana-time-zone-haiku"
-version = "0.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f31827a206f56af32e590ba56d5d2d085f558508192593743f16b2306495269f"
-dependencies = [
- "cc",
-]
-
-[[package]]
 name = "icns"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4517,6 +4469,7 @@ dependencies = [
  "defmt",
  "jiff-core",
  "jiff-static",
+ "jiff-tzdb",
  "jiff-tzdb-platform",
  "log",
  "portable-atomic",
@@ -5287,10 +5240,10 @@ dependencies = [
  "account-secrets",
  "base64 0.22.1",
  "blitz-dom",
- "chrono",
  "dioxus",
  "dioxus-native-dom",
  "image",
+ "jiff",
  "log",
  "mail-agent",
  "mail-cli",
@@ -5332,7 +5285,7 @@ version = "0.1.0"
 dependencies = [
  "account-calendar",
  "block2 0.6.2",
- "chrono",
+ "jiff",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-event-kit",
@@ -5357,8 +5310,8 @@ dependencies = [
  "account-core",
  "account-provider",
  "account-secrets",
- "chrono",
  "image",
+ "jiff",
  "log",
  "mail-agent",
  "mail-client",
@@ -5388,7 +5341,7 @@ dependencies = [
  "account-calendar",
  "account-core",
  "account-provider",
- "chrono",
+ "jiff",
  "log",
  "mail-agent",
  "mail-client",
@@ -5428,10 +5381,10 @@ dependencies = [
  "account-sheet",
  "base-time",
  "base64 0.22.1",
- "chrono",
  "futures-util",
  "http-core",
  "image",
+ "jiff",
  "log",
  "mail-engine",
  "mail-net",
@@ -5484,8 +5437,8 @@ dependencies = [
  "account-secrets",
  "base-time",
  "base64 0.22.1",
- "chrono",
  "flate2",
+ "jiff",
  "log",
  "mail-engine",
  "mail-net",
@@ -5510,8 +5463,8 @@ name = "mail-intents"
 version = "0.1.0"
 dependencies = [
  "account-core",
- "chrono",
  "futures-util",
+ "jiff",
  "log",
  "mail-client",
  "mail-core",
@@ -5538,12 +5491,12 @@ dependencies = [
  "account-discover",
  "account-provider",
  "base64 0.22.1",
- "chrono",
  "flate2",
  "hickory-resolver",
  "hmac 0.12.1",
  "http-core",
  "http-reqwest",
+ "jiff",
  "log",
  "mail-net",
  "mailo-crypto",
@@ -5611,8 +5564,8 @@ dependencies = [
  "base-time",
  "base64 0.22.1",
  "blake3",
- "chrono",
  "futures-util",
+ "jiff",
  "log",
  "mail-net",
  "mail-runtime",
@@ -5657,8 +5610,8 @@ dependencies = [
  "apple-native-keyring-store",
  "base-time",
  "base64 0.22.1",
- "chrono",
  "dirs",
+ "jiff",
  "keyring-core",
  "mail-net",
  "mail-secrets",
@@ -5683,7 +5636,7 @@ dependencies = [
  "account-core",
  "bitflags 2.13.2",
  "blake3",
- "chrono",
+ "jiff",
  "log",
  "mail-store",
  "mailo-domain",
@@ -5713,11 +5666,11 @@ dependencies = [
  "base-url",
  "base64 0.22.1",
  "blitz-dom",
- "chrono",
  "dioxus",
  "dioxus-native-dom",
  "dioxus-ssr",
  "image",
+ "jiff",
  "keymap",
  "log",
  "mail-appkit",
@@ -5770,9 +5723,9 @@ version = "0.1.0"
 dependencies = [
  "account-core",
  "base64 0.22.1",
- "chrono",
  "dioxus",
  "image",
+ "jiff",
  "keymap",
  "log",
  "mail-client",
@@ -5802,11 +5755,11 @@ dependencies = [
  "arboard",
  "base64 0.22.1",
  "blitz-dom",
- "chrono",
  "dioxus",
  "dioxus-native-dom",
  "dioxus-ssr",
  "image",
+ "jiff",
  "keymap",
  "log",
  "mail-client",
@@ -5842,9 +5795,9 @@ name = "mail-ui-list"
 version = "0.1.0"
 dependencies = [
  "account-core",
- "chrono",
  "dioxus",
  "dioxus-ssr",
+ "jiff",
  "keymap",
  "log",
  "mail-client",
@@ -5872,7 +5825,7 @@ dependencies = [
  "account-wire",
  "base-url",
  "base-words",
- "chrono",
+ "jiff",
  "log",
  "mail-client",
  "mailo-domain",
@@ -5900,11 +5853,11 @@ dependencies = [
  "anyview-peek",
  "base64 0.22.1",
  "blitz-dom",
- "chrono",
  "dioxus",
  "dioxus-native-dom",
  "dioxus-ssr",
  "image",
+ "jiff",
  "keymap",
  "log",
  "mail-appkit",
@@ -5935,9 +5888,9 @@ dependencies = [
  "account-core",
  "account-provider",
  "base64 0.22.1",
- "chrono",
  "dioxus",
  "dioxus-ssr",
+ "jiff",
  "keymap",
  "log",
  "mail-client",
@@ -5968,7 +5921,7 @@ dependencies = [
 name = "mailo-archive"
 version = "0.1.0"
 dependencies = [
- "chrono",
+ "jiff",
  "mailo-domain",
  "thiserror 2.0.21",
 ]
@@ -5981,13 +5934,13 @@ dependencies = [
  "aes-gcm",
  "base64 0.22.1",
  "cbc 0.1.2",
- "chrono",
  "cms",
  "const-oid 0.9.6",
  "der",
  "des",
  "flate2",
  "hmac 0.12.1",
+ "jiff",
  "mail-parser",
  "mailo-crypto",
  "mailo-domain",
@@ -6017,7 +5970,7 @@ version = "0.1.0"
 dependencies = [
  "account-core",
  "account-provider",
- "chrono",
+ "jiff",
  "mailo-domain",
  "proptest",
  "serde",
@@ -6050,7 +6003,7 @@ dependencies = [
  "account-sheet",
  "aho-corasick",
  "base-url",
- "chrono",
+ "jiff",
  "mailo-archive",
  "mailo-domain",
  "mailo-editor",
@@ -6074,8 +6027,8 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "chardetng",
- "chrono",
  "encoding_rs",
+ "jiff",
  "mail-builder",
  "mail-parser",
  "mailo-domain",
@@ -6089,9 +6042,8 @@ dependencies = [
 name = "mailo-pim"
 version = "0.1.0"
 dependencies = [
- "chrono",
- "chrono-tz",
  "encoding_rs",
+ "jiff",
  "mailo-domain",
  "proptest",
  "thiserror 2.0.21",
@@ -6106,9 +6058,9 @@ dependencies = [
  "account-provider",
  "base-time",
  "base64 0.22.1",
- "chrono",
  "idna",
  "imap-proto",
+ "jiff",
  "mailo-domain",
  "mailo-mime",
  "nom 7.1.3",
@@ -6124,9 +6076,9 @@ version = "0.1.0"
 dependencies = [
  "ammonia",
  "base64 0.22.1",
- "chrono",
  "cssparser 0.37.0",
  "html5ever",
+ "jiff",
  "mailo-domain",
  "mailo-mime",
  "proptest",
@@ -7824,15 +7776,6 @@ dependencies = [
 
 [[package]]
 name = "phf"
-version = "0.12.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "913273894cec178f401a31ec4b656318d95473527be05c0752cc41cdc32be8b7"
-dependencies = [
- "phf_shared 0.12.1",
-]
-
-[[package]]
-name = "phf"
 version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c1562dc717473dbaa4c1f85a36410e03c047b2e7df7f45ee938fbef64ae7fadf"
@@ -7914,15 +7857,6 @@ name = "phf_shared"
 version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "67eabc2ef2a60eb7faa00097bd1ffdb5bd28e62bf39990626a582201b7a754e5"
-dependencies = [
- "siphasher",
-]
-
-[[package]]
-name = "phf_shared"
-version = "0.12.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "06005508882fb681fd97892ecff4b7fd0fee13ef1aa569f8695dae7ab9099981"
 dependencies = [
  "siphasher",
 ]

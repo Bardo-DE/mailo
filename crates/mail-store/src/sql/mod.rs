@@ -5,7 +5,7 @@
 //! defence is `tests/store/parity.rs`, which asserts `fit(f, ctx) == (id in sql(f))` over generated
 //! filters and corpora. If that test is ever skipped or weakened, the bug ships.
 
-use chrono::{DateTime, SecondsFormat, Utc};
+use jiff::Timestamp;
 use mail_domain::{DateRange, Filter, TextMatch};
 use serde::Serialize;
 
@@ -39,7 +39,7 @@ pub struct SqlFilter {
 /// `ts.labels`, which is already the union over the thread.
 ///
 /// `now` resolves [`Filter::SnoozeDue`]; it is never read from the clock here.
-pub fn compile(filter: &Filter, now: DateTime<Utc>) -> SqlFilter {
+pub fn compile(filter: &Filter, now: Timestamp) -> SqlFilter {
     compile_knowing(filter, now, &|_| false)
 }
 
@@ -72,7 +72,7 @@ pub const FEW_TO_COUNT: i64 = 5_000;
 /// membership index is searched first instead, and the summaries are found from what it holds.
 pub fn compile_knowing(
     filter: &Filter,
-    now: DateTime<Utc>,
+    now: Timestamp,
     few: &dyn Fn(Member<'_>) -> bool,
 ) -> SqlFilter {
     let mut params = Vec::new();
@@ -85,7 +85,7 @@ pub fn compile_knowing(
 
 fn predicate(
     filter: &Filter,
-    now: DateTime<Utc>,
+    now: Timestamp,
     params: &mut Vec<SqlValue>,
     few: &dyn Fn(Member<'_>) -> bool,
 ) -> String {
@@ -284,7 +284,7 @@ fn combine(
     children: &[Filter],
     op: &str,
     empty: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
     params: &mut Vec<SqlValue>,
     few: &dyn Fn(Member<'_>) -> bool,
 ) -> String {
@@ -352,8 +352,8 @@ fn escape_like(needle: &str) -> String {
 /// Must match `sqlite::row::from_time` exactly, or a comparison here is against text written
 /// in a different shape. Fixed nine-digit nanoseconds: a shorter RFC 3339 form does not sort
 /// against that text, because `...06.000000000Z` is less than `...06Z`.
-fn summary_timestamp(at: DateTime<Utc>) -> String {
-    at.to_rfc3339_opts(SecondsFormat::Nanos, true)
+fn summary_timestamp(at: Timestamp) -> String {
+    format!("{:.9}", at)
 }
 
 fn date_predicate(range: &DateRange, params: &mut Vec<SqlValue>) -> String {
@@ -375,17 +375,15 @@ fn date_predicate(range: &DateRange, params: &mut Vec<SqlValue>) -> String {
     }
 }
 
-fn snooze_due(now: DateTime<Utc>, params: &mut Vec<SqlValue>) -> String {
+fn snooze_due(now: Timestamp, params: &mut Vec<SqlValue>) -> String {
     params.push(SqlValue::Text("until".to_owned()));
     // Nine fractional digits, so the bound matches the padded column text below.
-    params.push(SqlValue::Text(
-        now.to_rfc3339_opts(SecondsFormat::Nanos, true),
-    ));
-    // Chrono serde (`SecondsFormat::AutoSi`) omits fractional seconds when they are zero
+    params.push(SqlValue::Text(format!("{:.9}", now)));
+    // A variable-width RFC 3339 form omits fractional seconds when they are zero
     // and drops trailing zeros otherwise. Those strings do not order: `...06.001Z` is
     // less than `...06Z` as text, but the instant is later. Pad both sides to nine digits
-    // and compare that text. Years 0000–9999 then sort as `DateTime` does. `rtrim` only
-    // strips the `Z` suffix chrono writes (`use_z`).
+    // and compare that text. Years 0000–9999 then sort as `Timestamp` does. `rtrim` only
+    // strips the `Z` suffix written above.
     r#"(json_extract(ts.snooze, '$.kind') = ? AND (
         SELECT CASE
             WHEN instr(t, '.') = 0 THEN t || '.000000000Z'

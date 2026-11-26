@@ -6,7 +6,9 @@ use super::{
 };
 use crate::PimError;
 use crate::line::{self, ContentLine, unescape};
-use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, TimeDelta, Utc};
+use jiff::SignedDuration;
+use jiff::civil::{Date, DateTime};
+use jiff::tz::{Offset, TimeZone};
 
 /// The largest calendar object read, in bytes. An invitation for a meeting with a few hundred
 /// people and a long agenda is tens of kilobytes; this is room for a hundred of those, and a
@@ -276,7 +278,7 @@ pub(super) fn moment(line: &ContentLine) -> Option<Moment> {
 
 pub(super) fn moment_value(value: &str, date_only: bool, tzid: Option<&str>) -> Option<Moment> {
     if date_only || value.len() == 8 {
-        return NaiveDate::parse_from_str(value.get(..8)?, "%Y%m%d")
+        return Date::strptime("%Y%m%d", value.get(..8)?)
             .ok()
             .map(Moment::Date);
     }
@@ -284,9 +286,9 @@ pub(super) fn moment_value(value: &str, date_only: bool, tzid: Option<&str>) -> 
         Some(clock) => (clock, true),
         None => (value, false),
     };
-    let local = NaiveDateTime::parse_from_str(clock, "%Y%m%dT%H%M%S").ok()?;
+    let local = DateTime::strptime("%Y%m%dT%H%M%S", clock).ok()?;
     Some(match (utc, tzid) {
-        (true, _) => Moment::Utc(DateTime::from_naive_utc_and_offset(local, Utc)),
+        (true, _) => Moment::Utc(local.to_zoned(TimeZone::UTC).ok()?.timestamp()),
         (false, Some(tzid)) => Moment::Zoned {
             local,
             tzid: tzid.to_owned(),
@@ -297,11 +299,11 @@ pub(super) fn moment_value(value: &str, date_only: bool, tzid: Option<&str>) -> 
 
 /// `DURATION` (RFC 5545 §3.3.6): `P3W`, `P1DT2H`, `PT15M`. `None` for a negative or
 /// malformed one, or one too long to be an event.
-pub(super) fn duration(value: &str) -> Option<TimeDelta> {
+pub(super) fn duration(value: &str) -> Option<SignedDuration> {
     let value = value.trim();
     let value = value.strip_prefix('+').unwrap_or(value);
     let rest = value.strip_prefix(['P', 'p'])?;
-    let mut total = TimeDelta::zero();
+    let mut total = SignedDuration::ZERO;
     let mut number = String::new();
     let mut any = false;
     for ch in rest.chars() {
@@ -312,13 +314,13 @@ pub(super) fn duration(value: &str) -> Option<TimeDelta> {
                 let n: i64 = number.parse().ok()?;
                 number.clear();
                 let part = match unit {
-                    'W' => TimeDelta::try_weeks(n)?,
-                    'D' => TimeDelta::try_days(n)?,
-                    'H' => TimeDelta::try_hours(n)?,
-                    'M' => TimeDelta::try_minutes(n)?,
-                    _ => TimeDelta::try_seconds(n)?,
+                    'W' => SignedDuration::from_secs(n * 604_800),
+                    'D' => SignedDuration::from_hours(24 * n),
+                    'H' => SignedDuration::from_hours(n),
+                    'M' => SignedDuration::from_mins(n),
+                    _ => SignedDuration::from_secs(n),
                 };
-                total = total.checked_add(&part)?;
+                total = total.checked_add(part)?;
                 any = true;
             }
             _ => return None,
@@ -328,7 +330,7 @@ pub(super) fn duration(value: &str) -> Option<TimeDelta> {
 }
 
 /// A `UTC-OFFSET` value: `+0800`, `-0500`, `+053000`.
-fn offset(value: &str) -> Option<FixedOffset> {
+fn offset(value: &str) -> Option<Offset> {
     let value = value.trim();
     let (sign, digits) = match value.split_at_checked(1)? {
         ("+", digits) => (1, digits),
@@ -340,7 +342,7 @@ fn offset(value: &str) -> Option<FixedOffset> {
     }
     let field = |range: std::ops::Range<usize>| digits.get(range)?.parse::<i32>().ok();
     let seconds = field(0..2)? * 3600 + field(2..4)? * 60 + field(4..6).unwrap_or(0);
-    FixedOffset::east_opt(sign * seconds)
+    Offset::from_seconds(sign * seconds).ok()
 }
 
 /// An `ORGANIZER` or `ATTENDEE`: `mailto:` stripped, or the `EMAIL` parameter when the value
@@ -410,8 +412,8 @@ fn observance(kind: ObservanceKind, lines: &[ContentLine]) -> Option<Observance>
     let find = |name: &str| lines.iter().find(|l| l.name == name);
     let start = match moment(find("DTSTART")?)? {
         Moment::Floating(local) | Moment::Zoned { local, .. } => local,
-        Moment::Utc(at) => at.naive_utc(),
-        Moment::Date(day) => day.and_hms_opt(0, 0, 0)?,
+        Moment::Utc(at) => at.to_zoned(TimeZone::UTC).datetime(),
+        Moment::Date(day) => day.at(0, 0, 0, 0),
     };
     let dates = lines
         .iter()
@@ -453,11 +455,7 @@ mod tests {
             ("PT99999999999H", None),
         ];
         for (input, seconds) in CASES {
-            assert_eq!(
-                duration(input).map(|d| d.num_seconds()),
-                *seconds,
-                "{input}"
-            );
+            assert_eq!(duration(input).map(|d| d.as_secs()), *seconds, "{input}");
         }
     }
 
@@ -473,25 +471,26 @@ mod tests {
             ("+ab00", None),
         ];
         for (input, seconds) in CASES {
-            assert_eq!(
-                offset(input).map(|o| o.local_minus_utc()),
-                *seconds,
-                "{input}"
-            );
+            assert_eq!(offset(input).map(|o| o.seconds()), *seconds, "{input}");
         }
     }
 
     #[test]
     fn a_moment_is_a_date_a_utc_time_a_zoned_time_or_floating() {
-        let at = |s| NaiveDateTime::parse_from_str(s, "%Y%m%dT%H%M%S").unwrap();
+        let at = |s| DateTime::strptime("%Y%m%dT%H%M%S", s).unwrap();
         let line = |s: &str| line::parse(s).unwrap();
         assert_eq!(
             moment(&line("DTSTART;VALUE=DATE:20261001")),
-            Some(Moment::Date(NaiveDate::from_ymd_opt(2026, 10, 1).unwrap()))
+            Some(Moment::Date(jiff::civil::date(2026, 10, 1)))
         );
         assert_eq!(
             moment(&line("DTSTART:20261001T090000Z")),
-            Some(Moment::Utc(at("20261001T090000").and_utc()))
+            Some(Moment::Utc(
+                at("20261001T090000")
+                    .to_zoned(TimeZone::UTC)
+                    .unwrap()
+                    .timestamp()
+            ))
         );
         assert_eq!(
             moment(&line(

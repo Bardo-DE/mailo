@@ -16,6 +16,7 @@ authors = ["Po Hsuan Lai <pohsuanlai0208@gmail.com>"]
 # settings value is stored as) and `ui-settings` (the settings-file library, built without its
 # `dioxus` feature) are the UI kit's pure parts and are all of the UI kit it names.
 [dependencies]
+jiff.workspace = true
 mail-client.workspace = true
 mail-domain.workspace = true
 mail-logic.workspace = true
@@ -38,7 +39,6 @@ account-client-inproc.workspace = true
 account-secrets.workspace = true
 # The channels the sheet's two ends speak through, and the task a browser wait runs on.
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "time", "sync"] }
-chrono.workspace = true
 log.workspace = true
 serde_json = { version = "1" }
 # A link read into its host (`settings::url_with_host`).

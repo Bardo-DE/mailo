@@ -92,7 +92,9 @@ pub(super) fn titled(subject: &str) -> String {
 fn pin_filter(pin: &Pinned, known: &mail_logic::query::Known<'_>) -> Filter {
     match pin {
         Pinned::Person { email, .. } => Filter::From(TextMatch::Contains(email.clone())),
-        Pinned::Search { query, .. } => mail_logic::query::parse_with(query, &chrono::Local, known),
+        Pinned::Search { query, .. } => {
+            mail_logic::query::parse_with(query, &jiff::tz::TimeZone::system(), known)
+        }
     }
 }
 

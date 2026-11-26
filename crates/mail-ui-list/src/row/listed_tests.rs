@@ -1,7 +1,6 @@
 //! What a row says, its menu and what a click on it opens, for each kind of row.
 
 use super::listed::{Listed, Opens};
-use chrono::{DateTime, TimeZone, Utc};
 use mail_domain::*;
 use mail_ui_kit::list_search::RowHit;
 use mail_ui_kit::row_menu::{self as menu, Pick};
@@ -11,8 +10,12 @@ use ui_components::components::app::thread_height::ThreadLines;
 use ui_components::components::menus::item::item::MenuItem;
 use ui_components::prelude::*;
 
-fn now() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 10, 19, 12, 0, 0).unwrap()
+fn now() -> jiff::Timestamp {
+    jiff::civil::date(2026, 10, 19)
+        .at(12, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp()
 }
 
 fn summary(snippet: &str, read: ReadState) -> ThreadSummary {
@@ -60,7 +63,11 @@ fn picks(items: &[MenuItem<Pick>]) -> Vec<Pick> {
 /// third line.
 #[test]
 fn each_row_draws_the_lines_it_has() {
-    let at = Utc.with_ymd_and_hms(2026, 10, 20, 9, 0, 0).unwrap();
+    let at = jiff::civil::date(2026, 10, 20)
+        .at(9, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp();
     let cases: &[(Listed, bool, ThreadLines, &str)] = &[
         (
             Listed::Thread(summary("Three blockers left", ReadState::Read)),
@@ -104,7 +111,13 @@ fn each_row_draws_the_lines_it_has() {
         ),
     ];
     for (listed, snippets, lines, name) in cases {
-        let row = listed.row(None, *snippets, now(), &Utc, mail_logic::when::Clock::H24);
+        let row = listed.row(
+            None,
+            *snippets,
+            now(),
+            &jiff::tz::TimeZone::UTC,
+            mail_logic::when::Clock::H24,
+        );
         assert_eq!(
             (row.lines, row.name.as_str()),
             (*lines, *name),
@@ -117,10 +130,21 @@ fn each_row_draws_the_lines_it_has() {
         );
     }
     let held = Listed::Draft(draft("", &[], SendState::Scheduled { at }));
-    let row = held.row(None, true, now(), &Utc, mail_logic::when::Clock::H24);
+    let row = held.row(
+        None,
+        true,
+        now(),
+        &jiff::tz::TimeZone::UTC,
+        mail_logic::when::Clock::H24,
+    );
     assert_eq!(
         row.time,
-        mail_ui_kit::menus::when_words(at, now(), &Utc, mail_logic::when::Clock::H24)
+        mail_ui_kit::menus::when_words(
+            at,
+            now(),
+            &jiff::tz::TimeZone::UTC,
+            mail_logic::when::Clock::H24
+        )
     );
     assert_eq!(row.label, copy::aria::open_row(copy::empty::NO_SUBJECT));
     assert_eq!(held.held(), Some(at));
@@ -133,19 +157,37 @@ fn a_row_is_drawn_from_its_state_and_its_search() {
     let unread = Listed::Thread(summary("Three blockers left", ReadState::Unread));
     assert!(
         unread
-            .row(None, true, now(), &Utc, mail_logic::when::Clock::H24)
+            .row(
+                None,
+                true,
+                now(),
+                &jiff::tz::TimeZone::UTC,
+                mail_logic::when::Clock::H24
+            )
             .emphasis
     );
     let read = Listed::Thread(summary("Three blockers left", ReadState::Read));
     assert!(
         !read
-            .row(None, true, now(), &Utc, mail_logic::when::Clock::H24)
+            .row(
+                None,
+                true,
+                now(),
+                &jiff::tz::TimeZone::UTC,
+                mail_logic::when::Clock::H24
+            )
             .emphasis
     );
     let drafted = Listed::Draft(draft("Notes", &[], SendState::Editing));
     assert!(
         !drafted
-            .row(None, true, now(), &Utc, mail_logic::when::Clock::H24)
+            .row(
+                None,
+                true,
+                now(),
+                &jiff::tz::TimeZone::UTC,
+                mail_logic::when::Clock::H24
+            )
             .emphasis
     );
 
@@ -154,7 +196,13 @@ fn a_row_is_drawn_from_its_state_and_its_search() {
         snippet: "blockers left".into(),
         snippet_marks: std::iter::once(0..8).collect(),
     };
-    let row = read.row(Some(&hit), true, now(), &Utc, mail_logic::when::Clock::H24);
+    let row = read.row(
+        Some(&hit),
+        true,
+        now(),
+        &jiff::tz::TimeZone::UTC,
+        mail_logic::when::Clock::H24,
+    );
     assert!(
         matches!(row.subject, TextLine::Runs(_)),
         "{:?}",
@@ -226,7 +274,7 @@ fn a_rows_lines_are_known_before_it_is_drawn() {
                 None,
                 snippets,
                 now(),
-                &Utc,
+                &jiff::tz::TimeZone::UTC,
                 mail_logic::when::Clock::default(),
             );
             assert_eq!(model.lines, row.lines(snippets), "{row:?} {snippets}");

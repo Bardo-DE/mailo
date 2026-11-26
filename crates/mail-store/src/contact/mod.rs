@@ -31,7 +31,7 @@ pub use learn::normalise;
 pub use vip::Vip;
 
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -57,7 +57,7 @@ pub struct Contact {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Tally {
     pub count: u32,
-    pub last: Option<DateTime<Utc>>,
+    pub last: Option<Timestamp>,
 }
 
 /// Where an entry came from, which decides whether mail may rename it.

@@ -26,8 +26,8 @@ mod resolve;
 use crate::RuntimeError;
 use crate::error::Logged;
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
 use commit::Gather;
+use jiff::Timestamp;
 use mail_domain::*;
 use mail_store::{SqliteStore, Store};
 use parse::{Provenance, Reading, learns_from};
@@ -55,7 +55,7 @@ impl Assembly {
         self,
         store: &dyn Store,
         account: AccountId,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Patch, RuntimeError> {
         commit::write(store, account, self.ingest, &self.rows, now).map_err(RuntimeError::Store)
     }
@@ -73,7 +73,7 @@ pub fn assemble(
     role: MailboxRole,
     cursor: Option<SyncCursor>,
     arrivals: Vec<Arrival>,
-    fallback_date: DateTime<Utc>,
+    fallback_date: Timestamp,
 ) -> Result<Assembly, RuntimeError> {
     assemble_as(
         store,
@@ -101,7 +101,7 @@ fn assemble_as(
     cursor: Option<SyncCursor>,
     arrivals: Vec<Arrival>,
     provenance: Provenance,
-    fallback_date: DateTime<Utc>,
+    fallback_date: Timestamp,
 ) -> Result<Assembled, RuntimeError> {
     let how = Reading {
         provenance,
@@ -193,7 +193,7 @@ pub fn keep(
     store: &SqliteStore,
     account: AccountId,
     batch: Vec<Keep>,
-    fallback_date: DateTime<Utc>,
+    fallback_date: Timestamp,
 ) -> Result<Kept, RuntimeError> {
     let (kept, unreadable) = prepare(store, account.clone(), batch, fallback_date)?;
     let offered = kept.len();
@@ -225,7 +225,7 @@ pub fn sent(
     store: &SqliteStore,
     account: AccountId,
     raw: Vec<u8>,
-    at: DateTime<Utc>,
+    at: Timestamp,
 ) -> Result<Option<MessageId>, RuntimeError> {
     let placement =
         mail_archive::Placement::new(MailboxRole::Sent, vec![SystemFlag::Seen], Vec::new());
@@ -260,7 +260,7 @@ fn prepare(
     store: &SqliteStore,
     account: AccountId,
     batch: Vec<Keep>,
-    fallback_date: DateTime<Utc>,
+    fallback_date: Timestamp,
 ) -> Result<(Vec<mail_domain::Kept>, usize), RuntimeError> {
     // Imported mail teaches nothing about anyone's keys: it is not mail from them to us.
     let how = Reading {
@@ -338,7 +338,7 @@ pub fn appended(
     remote: RemoteRef,
     raw: Vec<u8>,
     flags: &[SystemFlag],
-    fallback_date: DateTime<Utc>,
+    fallback_date: Timestamp,
 ) -> Result<Patch, RuntimeError> {
     let Assembly { mut ingest, rows } = assemble_as(
         store,
@@ -372,7 +372,7 @@ pub fn assemble_headers(
     role: MailboxRole,
     cursor: Option<SyncCursor>,
     arrivals: Vec<Arrival>,
-    fallback_date: DateTime<Utc>,
+    fallback_date: Timestamp,
 ) -> Result<Assembly, RuntimeError> {
     assemble_headers_counted(
         store,
@@ -392,7 +392,7 @@ fn assemble_headers_counted(
     into: Destination,
     cursor: Option<SyncCursor>,
     arrivals: Vec<Arrival>,
-    fallback_date: DateTime<Utc>,
+    fallback_date: Timestamp,
 ) -> Result<Assembled, RuntimeError> {
     let mut assembled = assemble_as(
         store,
@@ -423,7 +423,7 @@ pub fn absorb(
     cursor: Option<SyncCursor>,
     arrivals: Vec<Arrival>,
     headers_only: bool,
-    fallback_date: DateTime<Utc>,
+    fallback_date: Timestamp,
 ) -> Result<Patch, RuntimeError> {
     absorb_into(
         store,
@@ -462,7 +462,7 @@ pub fn absorb_into(
     cursor: Option<SyncCursor>,
     arrivals: Vec<Arrival>,
     headers_only: bool,
-    fallback_date: DateTime<Utc>,
+    fallback_date: Timestamp,
 ) -> Result<Patch, RuntimeError> {
     absorb_counted(
         store,
@@ -498,7 +498,7 @@ pub fn absorb_counted(
     cursor: Option<SyncCursor>,
     arrivals: Vec<Arrival>,
     headers_only: bool,
-    fallback_date: DateTime<Utc>,
+    fallback_date: Timestamp,
 ) -> Result<Absorbed, RuntimeError> {
     let Assembled {
         assembly,
@@ -540,7 +540,7 @@ pub fn absorb_rebuilt_into(
     account: AccountId,
     into: Destination,
     arrivals: Vec<Arrival>,
-    fallback_date: DateTime<Utc>,
+    fallback_date: Timestamp,
 ) -> Result<Patch, RuntimeError> {
     assemble_as(
         store,

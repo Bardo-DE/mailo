@@ -4,7 +4,7 @@
 //! no store. This is the index that answers with the real one.
 
 use crate::error::Logged;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{Filter, PageReq, Property, Query, Sort, SortDir, Term, ThreadId, ThreadSummary};
 use mail_logic::search::Source;
 use mail_store::Store;
@@ -30,7 +30,7 @@ impl<S: Store + ?Sized> Source for StoreSource<'_, S> {
             .or_log_default("search: the store could not suggest terms")
     }
 
-    fn listed(&self, filter: &Filter, page: PageReq, now: DateTime<Utc>) -> Vec<ThreadSummary> {
+    fn listed(&self, filter: &Filter, page: PageReq, now: Timestamp) -> Vec<ThreadSummary> {
         let query = Query {
             filter: filter.clone(),
             sort: Sort {
@@ -51,7 +51,7 @@ impl<S: Store + ?Sized> Source for StoreSource<'_, S> {
         filter: &Filter,
         k: usize,
         window: &[ThreadId],
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Vec<(ThreadSummary, f64)> {
         Store::top_hits(self.0, filter, k, window, now)
             .or_log_default("search: the store could not rank the matches")

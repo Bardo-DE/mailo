@@ -39,7 +39,7 @@ fn redirect(client: &Client, id: ThreadId, to: &[Address]) -> (String, Follow) {
     let went = newest(client, id).and_then(|message| {
         client
             .compose()
-            .redirect(message, to, grace, chrono::Utc::now())
+            .redirect(message, to, grace, jiff::Timestamp::now())
             .map_err(String::from)
     });
     match went {

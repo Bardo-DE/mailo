@@ -25,7 +25,7 @@ fn opened() -> (
         &[],
         "",
         "",
-        Utc::now(),
+        jiff::Timestamp::now(),
     )
     .unwrap_or_else(|why| panic!("a new draft: {why}"));
     let (window, seen) = Window::open(crate::ui::fixtures::client(&store), draft, None);
@@ -105,7 +105,8 @@ fn the_search_bar_and_the_composer_list_the_same_template_rows() {
             let mut write = page.write();
             write.subject = name.to_owned();
             write.float = Float::SaveTemplate(name.to_owned());
-            save_named(&client, &mut write, Utc::now()).unwrap_or_else(|why| panic!("{why}"));
+            save_named(&client, &mut write, jiff::Timestamp::now())
+                .unwrap_or_else(|why| panic!("{why}"));
         });
     }
     for typed in ["", "wee", "notes", "zzz"] {
@@ -131,7 +132,8 @@ async fn escape_in_the_template_list_clears_the_text_before_it_closes_the_list()
         let mut write = page.write();
         write.subject = "Weekly notes".to_owned();
         write.float = Float::SaveTemplate("Weekly notes".to_owned());
-        save_named(&client, &mut write, Utc::now()).unwrap_or_else(|why| panic!("{why}"));
+        save_named(&client, &mut write, jiff::Timestamp::now())
+            .unwrap_or_else(|why| panic!("{why}"));
         write.float = Float::Templates { active: 0 };
     });
     let seen = drain_seen(&mut window.dom);

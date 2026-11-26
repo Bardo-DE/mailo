@@ -21,7 +21,9 @@
 
 use super::{Placement, folder_placement, header, lines, trim_eol};
 pub use crate::error::MboxError;
-use chrono::{DateTime, NaiveDateTime, Utc};
+use jiff::Timestamp;
+use jiff::civil::DateTime;
+use jiff::tz::TimeZone;
 use mail_domain::SystemFlag;
 use std::io::{self, BufRead, Write};
 
@@ -32,7 +34,7 @@ pub struct Envelope {
     /// The envelope sender, or `MAILER-DAEMON` where there was none.
     pub sender: String,
     /// When it was delivered. `None` when the line's date could not be read.
-    pub date: Option<DateTime<Utc>>,
+    pub date: Option<Timestamp>,
 }
 
 /// One message out of an mbox, unquoted, without its envelope line or separating blank line.
@@ -264,8 +266,12 @@ pub fn write<W: Write>(out: &mut W, envelope: &Envelope, raw: &[u8]) -> io::Resu
     } else {
         sender
     };
-    let date = envelope.date.unwrap_or(DateTime::<Utc>::UNIX_EPOCH);
-    writeln!(out, "From {sender} {}", date.format("%a %b %e %H:%M:%S %Y"))?;
+    let date = envelope.date.unwrap_or(Timestamp::UNIX_EPOCH);
+    writeln!(
+        out,
+        "From {sender} {}",
+        date.strftime("%a %b %e %H:%M:%S %Y")
+    )?;
     let unix = super::lf(raw);
     for line in lines(&unix) {
         if needs_quote(line) {
@@ -281,7 +287,7 @@ pub fn write<W: Write>(out: &mut W, envelope: &Envelope, raw: &[u8]) -> io::Resu
 
 /// The envelope to write for a message: its `Return-Path` where it has one, else its `From`
 /// address, and `date`.
-pub fn envelope_of(raw: &[u8], date: Option<DateTime<Utc>>) -> Envelope {
+pub fn envelope_of(raw: &[u8], date: Option<Timestamp>) -> Envelope {
     let sender = header(raw, "Return-Path")
         .map(|v| match mail_domain::Address::split_angled(&v) {
             Some((_, inside)) => inside.trim().to_owned(),
@@ -417,20 +423,21 @@ fn parse_envelope(line: &[u8]) -> Envelope {
 
 /// An envelope date: ctime's `Sat Jan  1 00:00:00 2022`, with or without a zone after the year,
 /// or Takeout's `Sat Jan 01 00:00:00 +0000 2022`.
-fn parse_date(text: &str) -> Option<DateTime<Utc>> {
+fn parse_date(text: &str) -> Option<Timestamp> {
     let words: Vec<&str> = text.split_whitespace().collect();
     let joined = words.join(" ");
     for format in ["%a %b %d %H:%M:%S %z %Y", "%a %b %d %H:%M:%S %Y %z"] {
-        if let Ok(date) = DateTime::parse_from_str(&joined, format) {
-            return Some(date.with_timezone(&Utc));
+        if let Ok(date) = Timestamp::strptime(format, &joined) {
+            return Some(date);
         }
     }
     // No zone: ctime is local time on the machine that delivered it, which nobody recorded.
     // UTC is as good a guess as any and better than none.
     let zoneless = words.get(..5).map(|w| w.join(" "))?;
-    NaiveDateTime::parse_from_str(&zoneless, "%a %b %d %H:%M:%S %Y")
+    DateTime::strptime("%a %b %d %H:%M:%S %Y", &zoneless)
         .ok()
-        .map(|naive| naive.and_utc())
+        .and_then(|naive| naive.to_zoned(TimeZone::UTC).ok())
+        .map(|at| at.timestamp())
 }
 
 #[cfg(test)]

@@ -5,7 +5,10 @@
 
 use crate::store::acct_account;
 use account_core::AccountId;
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::{
+    Timestamp,
+    tz::{Offset, TimeZone},
+};
 use mail_cli::compose as words;
 use mail_core::compose;
 use mail_core::{SqliteStore, Store};
@@ -18,8 +21,8 @@ const IDENTITY: IdentityId =
 const ORIGINAL: MessageId =
     MessageId::from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000c1"));
 
-fn at(n: i64) -> DateTime<Utc> {
-    Utc.timestamp_opt(1_700_000_000 + n, 0).unwrap()
+fn at(n: i64) -> Timestamp {
+    jiff::Timestamp::from_second(1_700_000_000 + n).unwrap()
 }
 
 fn identity() -> Identity {
@@ -135,7 +138,7 @@ fn seeded() -> (SqliteStore, tempfile::TempDir) {
                 provider_threads: Vec::new(),
                 gone: vec![],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     (store, dir)
@@ -251,12 +254,12 @@ fn a_reply_with_nobody_to_send_it_to_says_so_rather_than_offering_to_send_it() {
 fn the_attribution_line_is_in_the_senders_zone_not_utc() {
     // This line leaves the machine. It is written into the body of a reply, so a wrong time is
     // wrong in the recipient's mailbox permanently and no later fix reaches it — and it was
-    // wrong, because every date in this application was rendered straight off its `DateTime
-    // <Utc>`. The original here is 22:13 UTC on Tuesday the 14th, which in Taipei is 06:13 on
+    // wrong, because every date in this application was rendered straight off its `Timestamp`.
+    // The original here is 22:13 UTC on Tuesday the 14th, which in Taipei is 06:13 on
     // Wednesday the 15th: a different hour, a different day and a different weekday, so an
     // assertion on it cannot pass by accident.
     let (store, _dir) = seeded();
-    let taipei = chrono::FixedOffset::east_opt(8 * 3600).unwrap();
+    let taipei = TimeZone::fixed(Offset::constant(8));
     compose::draft_reply_in(
         &store,
         ORIGINAL,
@@ -282,7 +285,7 @@ fn the_attribution_line_is_in_the_senders_zone_not_utc() {
         ReplyScope::Sender,
         "one o'clock suits",
         at(10),
-        &Utc,
+        &jiff::tz::TimeZone::UTC,
     )
     .unwrap();
     assert!(
@@ -358,7 +361,7 @@ fn own_message(store: &SqliteStore) -> MessageId {
                 provider_threads: Vec::new(),
                 gone: vec![],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     id
@@ -419,7 +422,7 @@ fn headers_only(store: &SqliteStore) -> MessageId {
                 provider_threads: Vec::new(),
                 gone: vec![],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     id
@@ -504,7 +507,7 @@ fn the_queued_bytes_are_frozen_against_a_later_edit() {
                 id: ChangeId::generate(),
                 changes: vec![Change::DraftUpsert(Box::new(draft.clone()))],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
 
@@ -708,7 +711,7 @@ mod closing {
     use view::Composing;
 
     /// What the Close button does: save, and only then drop the widgets.
-    fn close(store: &SqliteStore, editing: &Composing, now: DateTime<Utc>) -> Result<(), String> {
+    fn close(store: &SqliteStore, editing: &Composing, now: Timestamp) -> Result<(), String> {
         let base = store.draft(editing.draft).map_err(|e| e.to_string())?;
         let edited = editing.apply_to(&base, now)?;
         compose::save(store, &edited).map_err(String::from)
@@ -822,7 +825,7 @@ mod discarding {
             retry: Retry::NeedsReauth,
         };
         compose::save(&store, &draft).unwrap();
-        let far = at(20) + chrono::TimeDelta::try_days(365).unwrap();
+        let far = at(20) + jiff::SignedDuration::from_hours(24 * 365);
         assert_eq!(
             store.outbox_due(acct_account(), far).unwrap().len(),
             1,
@@ -869,8 +872,8 @@ mod discarding {
 mod forwarding {
     use super::*;
 
-    fn taipei() -> chrono::FixedOffset {
-        chrono::FixedOffset::east_opt(8 * 3600).unwrap()
+    fn taipei() -> TimeZone {
+        TimeZone::fixed(Offset::constant(8))
     }
 
     fn to() -> Vec<Address> {
@@ -1086,7 +1089,7 @@ mod forwarding_as_an_attachment {
                     provider_threads: Vec::new(),
                     gone: vec![],
                 },
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
             )
             .unwrap();
         id
@@ -1542,7 +1545,7 @@ mod choosing_the_sender {
             acct_second(),
             "work@example.test",
             &plan,
-            Some(chrono::Utc::now() + chrono::Duration::seconds(1)),
+            Some(jiff::Timestamp::now() + jiff::SignedDuration::from_secs(1)),
         );
         mail_core::fixtures::seed::seed_identity_for(
             store,

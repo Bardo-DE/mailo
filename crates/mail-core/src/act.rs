@@ -9,7 +9,7 @@
 
 use crate::error::Logged;
 use account_core::AccountId;
-use chrono::Utc;
+use jiff::Timestamp;
 use mail_domain::*;
 use mail_logic::accounts::Accounts;
 use mail_logic::act::{Act, ActSnapshot, TakeBackSnapshot, Waiting};
@@ -60,7 +60,7 @@ pub fn take_back_with(store: &SqliteStore, accounts: &Accounts, entry: &Undo) ->
                 waiting: &waiting,
                 junk_label: crate::gather::junk_label(store, &entry.account),
             };
-            let commit = mail_logic::act::take_back(&snapshot, entry, Utc::now())?;
+            let commit = mail_logic::act::take_back(&snapshot, entry, Timestamp::now())?;
             store
                 .commit(&commit)
                 .or_log("an undo could not be applied")
@@ -73,19 +73,15 @@ pub fn take_back_with(store: &SqliteStore, accounts: &Accounts, entry: &Undo) ->
 
 /// A moment after every queued entry's next attempt, so that `outbox_due` lists the whole queue.
 ///
-/// Year 9999 rather than `DateTime::MAX_UTC`: the store compares times as fixed-width text, and
-/// a signed six-digit year sorts before every real one.
-fn queue_horizon() -> chrono::DateTime<chrono::Utc> {
-    chrono::DateTime::from_timestamp(253_402_300_799, 0).unwrap_or_else(chrono::Utc::now)
+/// `Timestamp::MAX` is in year 9999 (four digits), so as the fixed-width text the store compares
+/// it still sorts after every real time.
+fn queue_horizon() -> jiff::Timestamp {
+    jiff::Timestamp::MAX
 }
 
 /// What the server was last seen to support, or, before the first sync, nothing: a change is
 /// then made here alone and the server hears nothing, rather than hearing a guess.
-pub fn caps_here(
-    store: &SqliteStore,
-    account: AccountId,
-    now: chrono::DateTime<chrono::Utc>,
-) -> AccountCaps {
+pub fn caps_here(store: &SqliteStore, account: AccountId, now: jiff::Timestamp) -> AccountCaps {
     crate::sync::caps_of(store, account).unwrap_or_else(|| mail_logic::act::local_caps(now))
 }
 
@@ -153,7 +149,7 @@ fn decide(
         accounts,
         junk_labels: &junk_labels,
     };
-    mail_logic::act::act(&snapshot, &[Act { thread, target, op }], Utc::now()).pop()
+    mail_logic::act::act(&snapshot, &[Act { thread, target, op }], Timestamp::now()).pop()
 }
 
 /// Delete forever what `thread` holds in Trash or Spam, here and on the server. Returns the

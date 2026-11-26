@@ -34,7 +34,7 @@ pub(in crate::ui) fn gmail_caps() -> AccountCaps {
         top: Supported::Absent,
         pipelining: Supported::Yes,
         connections: ConnectionBudget::default(),
-        observed_at: chrono::Utc::now(),
+        observed_at: jiff::Timestamp::now(),
     }
 }
 
@@ -53,7 +53,7 @@ pub(in crate::ui) fn seeded() -> (Arc<SqliteStore>, tempfile::TempDir) {
             &store,
             acct_account(),
             &gmail_caps(),
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     }
@@ -67,7 +67,7 @@ pub(in crate::ui) fn seeded() -> (Arc<SqliteStore>, tempfile::TempDir) {
         thread: ThreadId::generate(),
         account: acct_account(),
         key: MessageKey::Rfc("m1@example.test".to_owned()),
-        date: chrono::Utc::now(),
+        date: jiff::Timestamp::now(),
         from: Address {
             name: Some("Ada".to_owned()),
             email: "ada@example.test".to_owned(),
@@ -116,7 +116,7 @@ pub(in crate::ui) fn seeded() -> (Arc<SqliteStore>, tempfile::TempDir) {
                 provider_threads: Vec::new(),
                 gone: vec![],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
 
@@ -148,10 +148,10 @@ pub(in crate::ui) fn seeded() -> (Arc<SqliteStore>, tempfile::TempDir) {
                     delivery: mail_domain::DeliveryReport::Unrequested,
                     automatic: false,
                     state: SendState::Editing,
-                    updated: chrono::Utc::now(),
+                    updated: jiff::Timestamp::now(),
                 }))],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     (store, dir)
@@ -258,7 +258,7 @@ pub(in crate::ui) fn realistic() -> (Arc<SqliteStore>, tempfile::TempDir) {
             account: acct_account(),
             key: MessageKey::Rfc(format!("real{n}@example.test")),
             // Spread over days, so the date column has more than one shape in it.
-            date: chrono::Utc::now() - chrono::TimeDelta::try_hours(n as i64 * 19).unwrap(),
+            date: jiff::Timestamp::now() - jiff::SignedDuration::from_hours(n as i64 * 19),
             from: Address {
                 name: Some((*name).to_owned()),
                 email: (*email).to_owned(),
@@ -311,7 +311,7 @@ pub(in crate::ui) fn realistic() -> (Arc<SqliteStore>, tempfile::TempDir) {
                     provider_threads: Vec::new(),
                     gone: vec![],
                 },
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
             )
             .unwrap();
     }
@@ -341,7 +341,7 @@ pub(in crate::ui) fn held_and_remote() -> (Arc<SqliteStore>, tempfile::TempDir) 
         thread: ThreadId::generate(),
         account: acct_account(),
         key: MessageKey::Rfc("quarterly@example.test".to_owned()),
-        date: chrono::Utc::now(),
+        date: jiff::Timestamp::now(),
         from: Address {
             name: Some("Ada".to_owned()),
             email: "ada@example.test".to_owned(),
@@ -407,7 +407,7 @@ pub(in crate::ui) fn held_and_remote() -> (Arc<SqliteStore>, tempfile::TempDir) 
                 provider_threads: Vec::new(),
                 gone: vec![],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     (store, dir)

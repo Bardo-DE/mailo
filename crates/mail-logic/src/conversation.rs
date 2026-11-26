@@ -7,7 +7,7 @@
 
 use crate::mailbox_filter::{for_role, pending_snooze};
 use crate::vip::Vips;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{
     Filter, FollowUp, LabelId, MailboxRef, MailboxRole, MailboxSet, Membership, Message, Mute, Op,
     OpKind, Pin, ReadState, Snooze, Star, ThreadSummary, Threading, View,
@@ -121,7 +121,7 @@ pub enum Say {
 /// Restore, pin, mute, snooze and the follow-up are one kind each whose direction the
 /// conversation's state decides, and this names that direction. `now` is for the snooze alone:
 /// one whose time has passed is back, and is offered Snooze again.
-pub fn says(kind: OpKind, summary: &ThreadSummary, now: DateTime<Utc>) -> Say {
+pub fn says(kind: OpKind, summary: &ThreadSummary, now: Timestamp) -> Say {
     match kind {
         OpKind::Archive => Say::Archive,
         OpKind::Restore => match Whereabouts::of(summary.mailboxes) {
@@ -161,7 +161,7 @@ pub fn says(kind: OpKind, summary: &ThreadSummary, now: DateTime<Utc>) -> Say {
 ///
 /// For a bar over several conversations: Not Spam when everything it reaches is in Spam, Move to
 /// Inbox when some of it is archived.
-pub fn says_for_all(kind: OpKind, summaries: &[ThreadSummary], now: DateTime<Utc>) -> Option<Say> {
+pub fn says_for_all(kind: OpKind, summaries: &[ThreadSummary], now: Timestamp) -> Option<Say> {
     let mut sides = summaries
         .iter()
         .filter(|summary| offers(summary, kind))
@@ -179,14 +179,14 @@ pub fn says_for_all(kind: OpKind, summaries: &[ThreadSummary], now: DateTime<Utc
 }
 
 /// Snoozed, and its time not yet come.
-fn away(summary: &ThreadSummary, now: DateTime<Utc>) -> bool {
+fn away(summary: &ThreadSummary, now: Timestamp) -> bool {
     matches!(summary.snooze, Snooze::Until(at) if at > now)
 }
 
 /// What picking `kind` does at once when it is offered as the way out of a state the
 /// conversation is in: Unsnooze and Stop Reminding. `None` when it opens its menu of times
 /// instead, and for every other kind.
-pub fn turns_off(kind: OpKind, summary: &ThreadSummary, now: DateTime<Utc>) -> Option<Op> {
+pub fn turns_off(kind: OpKind, summary: &ThreadSummary, now: Timestamp) -> Option<Op> {
     match says(kind, summary, now) {
         Say::Unsnooze => Some(Op::SetSnooze(Snooze::Inactive)),
         Say::StopReminding => Some(Op::SetFollowUp(FollowUp::Inactive)),
@@ -690,7 +690,7 @@ pub fn unread_filter(source: &Source) -> Option<Filter> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{TimeZone, Utc};
+    use jiff::Timestamp;
     use mail_domain::id::new_account_id;
     use mail_domain::*;
 
@@ -856,10 +856,10 @@ mod tests {
                     s.star = Star::Starred;
                     s.pin = Pin::Rank(1);
                     s.mute = Mute::Muted;
-                    s.snooze = Snooze::Until(Utc.timestamp_opt(1_700_100_000, 0).unwrap());
+                    s.snooze = Snooze::Until(Timestamp::from_second(1_700_100_000).unwrap());
                     s.follow_up = FollowUp::Until {
-                        at: Utc.timestamp_opt(1_700_100_000, 0).unwrap(),
-                        set: Utc.timestamp_opt(1_600_000_000, 0).unwrap(),
+                        at: Timestamp::from_second(1_700_100_000).unwrap(),
+                        set: Timestamp::from_second(1_600_000_000).unwrap(),
                     };
                 },
                 [
@@ -874,10 +874,10 @@ mod tests {
             (
                 "its snooze come due, its reminder come back",
                 |s| {
-                    s.snooze = Snooze::Until(Utc.timestamp_opt(1_600_000_000, 0).unwrap());
+                    s.snooze = Snooze::Until(Timestamp::from_second(1_600_000_000).unwrap());
                     s.follow_up = FollowUp::Returned {
-                        at: Utc.timestamp_opt(1_600_000_000, 0).unwrap(),
-                        set: Utc.timestamp_opt(1_500_000_000, 0).unwrap(),
+                        at: Timestamp::from_second(1_600_000_000).unwrap(),
+                        set: Timestamp::from_second(1_500_000_000).unwrap(),
                     };
                 },
                 [
@@ -923,7 +923,7 @@ mod tests {
     #[test]
     fn a_way_out_of_a_state_is_one_pick_and_the_way_in_opens_its_times() {
         let now = mail_domain::testing::now();
-        let soon = Utc.timestamp_opt(1_700_100_000, 0).unwrap();
+        let soon = Timestamp::from_second(1_700_100_000).unwrap();
         let fresh = summary(|_| {});
         let snoozed = summary(|s| s.snooze = Snooze::Until(soon));
         let reminding = summary(|s| s.follow_up = FollowUp::Until { at: soon, set: now });
@@ -974,7 +974,7 @@ mod tests {
             thread: ThreadId::generate(),
             account: new_account_id(),
             key: MessageKey::Rfc(format!("m{n}@example.test")),
-            date: Utc.timestamp_opt(1_700_000_000 + n, 0).unwrap(),
+            date: Timestamp::from_second(1_700_000_000 + n).unwrap(),
             from: Address {
                 name: None,
                 email: format!("s{n}@example.test"),
@@ -1250,7 +1250,7 @@ mod tests {
                     labels: &[],
                     accounts: &[],
                 },
-                &Utc,
+                &jiff::tz::TimeZone::UTC,
             )
             .unwrap();
         let place = saved_place(&view);

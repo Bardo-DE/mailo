@@ -11,7 +11,7 @@ pub use mail_logic::protection::smime::Protected;
 use super::certs::identity_of;
 use super::{SmimeError, epoch};
 use crate::error::Logged;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_crypto::smime::{self, Cert, Identity, Keys};
 use mail_domain::*;
 use mail_secrets::SigningStore;
@@ -53,7 +53,7 @@ pub fn open_message(
     store: &SqliteStore,
     secrets: &dyn SigningStore,
     message: &Message,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Option<Protected>, SmimeError> {
     let Some(raw_id) = message.body.raw() else {
         return Ok(None);
@@ -85,7 +85,7 @@ pub fn open_bytes(
     store: &SqliteStore,
     secrets: &dyn SigningStore,
     raw: &[u8],
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Option<Protected>, SmimeError> {
     Ok(opened(store, secrets, raw, now)?.map(|(protected, _)| protected))
 }
@@ -94,7 +94,7 @@ fn opened(
     store: &SqliteStore,
     secrets: &dyn SigningStore,
     raw: &[u8],
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Option<(Protected, smime::Opened)>, SmimeError> {
     let identities = identities_for(store, secrets, raw)?;
     let held = store.smime_certs()?;

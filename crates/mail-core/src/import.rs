@@ -19,7 +19,7 @@ use crate::error::CoreError;
 use crate::export;
 use crate::formats::{self, Archive, Writer};
 use account_core::AccountId;
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::Timestamp;
 use mail_archive::{self as archive, Placement, Sniffed, emlx, maildir, mbox, thunderbird};
 use mail_domain::{ChangeId, MailboxRef, Patch, ProtoOp, RemoteIntent};
 pub use mail_logic::transfer::{Destination, Imported};
@@ -178,7 +178,7 @@ pub struct Item {
     pub placement: Placement,
     /// When the source says it arrived: the mbox envelope's date, or the time in a Maildir
     /// file's name. The upload's internal date, with the `Date` header as the fallback.
-    pub received: Option<DateTime<Utc>>,
+    pub received: Option<Timestamp>,
     pub completeness: Completeness,
 }
 
@@ -634,9 +634,9 @@ fn maildir_files(root: &Path) -> Result<Vec<Found>, CoreError> {
 }
 
 /// The delivery time a Maildir unique name begins with, in seconds since the epoch.
-fn delivered_at(unique: &str) -> Option<DateTime<Utc>> {
+fn delivered_at(unique: &str) -> Option<Timestamp> {
     let secs: i64 = unique.split('.').next()?.parse().ok()?;
-    DateTime::from_timestamp(secs, 0)
+    Timestamp::from_second(secs).ok()
 }
 
 /// Import `source` into the local-only account, creating the account on first use.
@@ -645,7 +645,7 @@ fn delivered_at(unique: &str) -> Option<DateTime<Utc>> {
 pub fn into_local(
     store: &SqliteStore,
     source: &Source,
-    now: DateTime<Utc>,
+    now: Timestamp,
     progress: &mut dyn FnMut(&Imported),
 ) -> Result<Imported, CoreError> {
     let account = crate::account::local(store, now)?;
@@ -682,7 +682,7 @@ fn keep(
     store: &SqliteStore,
     account: AccountId,
     batch: Vec<Keep>,
-    now: DateTime<Utc>,
+    now: Timestamp,
     total: &mut Imported,
 ) -> Result<(), CoreError> {
     let kept = assemble::keep(store, account, batch, now)?;
@@ -705,7 +705,7 @@ pub fn queue_uploads(
     address: &str,
     folder: &str,
     source: &Source,
-    now: DateTime<Utc>,
+    now: Timestamp,
     progress: &mut dyn FnMut(&Imported),
 ) -> Result<(AccountId, Imported), CoreError> {
     let address = address.to_lowercase();
@@ -733,7 +733,7 @@ pub fn queue_uploads(
     let mut waiting: Vec<mail_domain::BlobId> = store
         .outbox_due(
             account.id.clone(),
-            now + TimeDelta::try_days(3650).unwrap_or_default(),
+            now + jiff::SignedDuration::from_hours(24 * 3650),
         )?
         .into_iter()
         .filter_map(|entry| match entry.op {
@@ -970,7 +970,7 @@ mod tests {
         let source = detect(&one).unwrap();
         assert_eq!(source, Source::new(&Emlx, one.clone()));
         let item = source.items().unwrap().next().unwrap().unwrap();
-        assert_eq!(item.received, DateTime::from_timestamp(1_699_363_251, 0));
+        assert_eq!(item.received, Timestamp::from_second(1_699_363_251).ok());
         assert!(item.raw.ends_with(b"body\r\n"), "only the message, in CRLF");
 
         let broken = dir.path().join("broken.emlx");

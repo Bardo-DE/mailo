@@ -25,7 +25,7 @@ pub use mail_logic::notify::{
 use crate::error::CoreError;
 use crate::error::Logged;
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{Message, MessageId};
 use mail_logic::own::Own;
 use mail_store::{SqliteStore, Store as _};
@@ -95,7 +95,7 @@ pub fn announce(
     noted: &[MessageId],
     notifier: &dyn Notifier,
     whom: Whom,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<usize, CoreError> {
     let floor = floor::armed(store, account.clone(), now)?;
     if arrived.is_empty() {
@@ -207,13 +207,16 @@ mod tests {
     use super::*;
     use crate::support_tests::account;
     use crate::vip::Vips;
-    use chrono::TimeZone;
     use mail_domain::{MailboxRole, ReadState, Snooze, ThreadId};
 
     use mail_domain::{Address, Body, MessageKey, Star};
 
-    fn at(hour: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 9, 24, hour, 0, 0).unwrap()
+    fn at(hour: i8) -> Timestamp {
+        jiff::civil::date(2026, 9, 24)
+            .at(hour, 0, 0, 0)
+            .to_zoned(jiff::tz::TimeZone::UTC)
+            .unwrap()
+            .timestamp()
     }
 
     fn message(n: u128, from: (&str, &str), subject: &str) -> Message {

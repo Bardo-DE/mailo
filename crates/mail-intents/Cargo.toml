@@ -25,7 +25,7 @@ mail-edge.workspace = true
 mail-ui.workspace = true
 mail-ui-model.workspace = true
 account-core.workspace = true
-chrono.workspace = true
+jiff.workspace = true
 log.workspace = true
 serde.workspace = true
 serde_json = { version = "1" }

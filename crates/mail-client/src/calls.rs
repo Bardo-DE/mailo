@@ -72,7 +72,7 @@ mod compose {
     use crate::CallError;
     use crate::Client;
     use account_core::AccountId;
-    use chrono::{DateTime, Utc};
+    use jiff::Timestamp;
     use mail_core::compose::*;
     use mail_domain::*;
 
@@ -99,7 +99,7 @@ mod compose {
             draft: DraftId,
             name: &str,
             bytes: &[u8],
-            now: DateTime<Utc>,
+            now: Timestamp,
         ) -> Result<Draft, CallError> {
             mail_core::compose::attach_bytes(self.0.store(), draft, name, bytes, now)
                 .map_err(crate::CallError::from)
@@ -121,7 +121,7 @@ mod compose {
             message: MessageId,
             to: &[Address],
             body: &str,
-            now: DateTime<Utc>,
+            now: Timestamp,
         ) -> Result<Draft, CallError> {
             mail_core::compose::draft_forward(self.0.store(), message, to, body, now)
                 .map_err(crate::CallError::from)
@@ -133,7 +133,7 @@ mod compose {
             message: MessageId,
             to: &[Address],
             body: &str,
-            now: DateTime<Utc>,
+            now: Timestamp,
         ) -> Result<Draft, CallError> {
             mail_core::compose::draft_forward_attached(self.0.store(), message, to, body, now)
                 .map_err(crate::CallError::from)
@@ -144,7 +144,7 @@ mod compose {
             &self,
             account: AccountId,
             link: &mail_mime::MailtoUri,
-            now: DateTime<Utc>,
+            now: Timestamp,
         ) -> Result<Draft, CallError> {
             mail_core::compose::draft_mailto(self.0.store(), account, link, now)
                 .map_err(crate::CallError::from)
@@ -157,7 +157,7 @@ mod compose {
             to: &[Address],
             subject: &str,
             body: &str,
-            now: DateTime<Utc>,
+            now: Timestamp,
         ) -> Result<Draft, CallError> {
             mail_core::compose::draft_new(self.0.store(), account, to, subject, body, now)
                 .map_err(crate::CallError::from)
@@ -169,7 +169,7 @@ mod compose {
             message: MessageId,
             scope: ReplyScope,
             body: &str,
-            now: DateTime<Utc>,
+            now: Timestamp,
         ) -> Result<Draft, CallError> {
             mail_core::compose::draft_reply(self.0.store(), message, scope, body, now)
                 .map_err(crate::CallError::from)
@@ -190,7 +190,7 @@ mod compose {
             &self,
             draft: DraftId,
             account: AccountId,
-            now: DateTime<Utc>,
+            now: Timestamp,
         ) -> Result<Draft, CallError> {
             mail_core::compose::move_draft_to(self.0.store(), draft, account, now)
                 .map_err(crate::CallError::from)
@@ -203,7 +203,7 @@ mod compose {
             ask: mail_core::pgp::Ask<'_>,
             draft: DraftId,
             leaves: Leaves,
-            now: DateTime<Utc>,
+            now: Timestamp,
         ) -> Result<(Draft, mail_mime::Posting), crate::protect::SendError> {
             mail_core::compose::queue_with(self.0.store(), secrets, ask, draft, leaves, now)
                 .map_err(crate::protect::SendError::from)
@@ -225,7 +225,7 @@ mod compose {
             draft: DraftId,
             name: &str,
             bytes: &[u8],
-            now: DateTime<Utc>,
+            now: Timestamp,
         ) -> Result<(Draft, String), CallError> {
             mail_core::compose::attach_inline(self.0.store(), draft, name, bytes, now)
                 .map_err(crate::CallError::from)
@@ -238,11 +238,7 @@ mod compose {
         }
 
         /// `mail_core::compose::draft_again`.
-        pub fn draft_again(
-            &self,
-            message: MessageId,
-            now: DateTime<Utc>,
-        ) -> Result<Draft, CallError> {
+        pub fn draft_again(&self, message: MessageId, now: Timestamp) -> Result<Draft, CallError> {
             mail_core::compose::draft_again(self.0.store(), message, now)
                 .map_err(crate::CallError::from)
         }
@@ -253,7 +249,7 @@ mod compose {
             message: MessageId,
             to: Answer,
             quote: Quote<'_>,
-            now: DateTime<Utc>,
+            now: Timestamp,
             placement: mail_core::signature::Placement,
         ) -> Result<Draft, CallError> {
             mail_core::compose::draft_answer(self.0.store(), message, to, quote, now, placement)
@@ -266,11 +262,7 @@ mod compose {
         }
 
         /// `mail_core::compose::keep_on_server`.
-        pub fn keep_on_server(
-            &self,
-            draft: DraftId,
-            now: DateTime<Utc>,
-        ) -> Result<bool, CallError> {
+        pub fn keep_on_server(&self, draft: DraftId, now: Timestamp) -> Result<bool, CallError> {
             mail_core::compose::keep_on_server(self.0.store(), draft, now)
                 .map_err(crate::CallError::from)
         }
@@ -280,7 +272,7 @@ mod compose {
             &self,
             draft: DraftId,
             identity: IdentityId,
-            now: DateTime<Utc>,
+            now: Timestamp,
         ) -> Result<Draft, CallError> {
             mail_core::compose::move_draft_to_identity(self.0.store(), draft, identity, now)
                 .map_err(crate::CallError::from)
@@ -294,7 +286,7 @@ mod compose {
             draft: DraftId,
             leaves: Leaves,
             pictures: mail_logic::picture::PictureSize,
-            now: DateTime<Utc>,
+            now: Timestamp,
         ) -> Result<(Draft, mail_mime::Posting), crate::protect::SendError> {
             mail_core::compose::queue_sized(
                 self.0.store(),
@@ -314,8 +306,8 @@ mod compose {
             secrets: &dyn mail_secrets::SigningStore,
             ask: mail_core::pgp::Ask<'_>,
             (draft, pictures): (DraftId, mail_logic::picture::PictureSize),
-            (leaves, remind): (Leaves, Option<DateTime<Utc>>),
-            now: DateTime<Utc>,
+            (leaves, remind): (Leaves, Option<Timestamp>),
+            now: Timestamp,
         ) -> Result<(Draft, mail_mime::Posting), crate::protect::SendError> {
             mail_core::compose::queue_reminding(
                 self.0.store(),
@@ -340,7 +332,7 @@ mod compose {
         }
 
         /// `mail_core::compose::unsend`.
-        pub fn unsend(&self, draft: DraftId, now: DateTime<Utc>) -> Result<Draft, CallError> {
+        pub fn unsend(&self, draft: DraftId, now: Timestamp) -> Result<Draft, CallError> {
             mail_core::compose::unsend(self.0.store(), draft, now).map_err(crate::CallError::from)
         }
     }
@@ -505,7 +497,7 @@ mod export {
     use crate::CallError;
     use crate::Client;
     use crate::files::Target;
-    use chrono::{DateTime, Utc};
+    use jiff::Timestamp;
     use mail_domain::*;
     use mail_logic::transfer::{Exported, RawHead};
     use std::path::{Path, PathBuf};
@@ -527,7 +519,7 @@ mod export {
             &self,
             messages: &[MessageId],
             target: &Target,
-            now: DateTime<Utc>,
+            now: Timestamp,
             progress: &mut dyn FnMut(&Exported),
         ) -> Result<Exported, CallError> {
             mail_core::export::export(
@@ -552,7 +544,7 @@ mod export {
         }
 
         /// `mail_core::export::select`.
-        pub fn select(&self, query: &str, now: DateTime<Utc>) -> Result<Vec<MessageId>, CallError> {
+        pub fn select(&self, query: &str, now: Timestamp) -> Result<Vec<MessageId>, CallError> {
             mail_core::export::select(self.0.store(), query, now).map_err(crate::CallError::from)
         }
     }
@@ -562,7 +554,7 @@ pub use export::Export;
 mod folder {
     use crate::Client;
     use account_core::AccountId;
-    use chrono::{DateTime, Utc};
+    use jiff::Timestamp;
     use mail_core::folder::*;
     use mail_domain::*;
 
@@ -583,7 +575,7 @@ mod folder {
             &self,
             account: AccountId,
             work: FolderWork,
-            now: DateTime<Utc>,
+            now: Timestamp,
         ) -> Result<Applied, Refusal> {
             let accounts = self
                 .0
@@ -599,7 +591,7 @@ pub use folder::Folder;
 mod follow_up {
     use crate::CallError;
     use crate::Client;
-    use chrono::{DateTime, Utc};
+    use jiff::Timestamp;
     use mail_core::follow_up::*;
     use mail_core::notify::Notifier;
     use mail_domain::*;
@@ -621,15 +613,15 @@ mod follow_up {
             &self,
             draft: &Draft,
             raw: &[u8],
-            at: Option<DateTime<Utc>>,
-            set: DateTime<Utc>,
+            at: Option<Timestamp>,
+            set: Timestamp,
         ) -> Result<(), CallError> {
             mail_core::follow_up::after_queue(self.0.store(), draft, raw, at, set)
                 .map_err(crate::CallError::from)
         }
 
         /// `mail_core::follow_up::next_due`.
-        pub fn next_due(&self) -> Option<DateTime<Utc>> {
+        pub fn next_due(&self) -> Option<Timestamp> {
             mail_core::follow_up::next_due(self.0.store())
         }
 
@@ -637,7 +629,7 @@ mod follow_up {
         pub fn sweep_and_announce(
             &self,
             notifier: Option<&dyn Notifier>,
-            now: DateTime<Utc>,
+            now: Timestamp,
         ) -> Result<Swept, CallError> {
             mail_core::follow_up::sweep_and_announce(self.0.store(), notifier, now)
                 .map_err(crate::CallError::from)
@@ -648,7 +640,7 @@ pub use follow_up::FollowUp;
 
 mod history {
     use crate::Client;
-    use chrono::{DateTime, Utc};
+    use jiff::Timestamp;
     use mail_domain::*;
 
     /// What the client calls in `mail_core::history`.
@@ -664,7 +656,7 @@ mod history {
 
     impl History<'_> {
         /// `mail_core::history::record`.
-        pub fn record(&self, thread: ThreadId, now: DateTime<Utc>) {
+        pub fn record(&self, thread: ThreadId, now: Timestamp) {
             mail_core::history::record(self.0.store(), thread, now)
         }
     }
@@ -674,7 +666,7 @@ pub use history::History;
 mod invite {
     use crate::CallError;
     use crate::Client;
-    use chrono::{DateTime, Utc};
+    use jiff::Timestamp;
     use mail_core::Store as _;
     use mail_core::error::CoreError;
     use mail_core::invite::*;
@@ -698,7 +690,7 @@ mod invite {
             message: MessageId,
             attendance: Attendance,
             comment: Option<&str>,
-            now: DateTime<Utc>,
+            now: Timestamp,
         ) -> Result<Answered, CallError> {
             mail_core::invite::answer(self.0.store(), message, attendance, comment, now)
                 .map_err(crate::CallError::from)
@@ -712,10 +704,10 @@ mod invite {
         /// The event of `message`'s invitation as Add to Calendar puts it in a calendar: with the
         /// answer the reader gave it, when that answer is to this version of it. Times are
         /// written in `zone`.
-        pub fn event_to_add<Z: chrono::TimeZone>(
+        pub fn event_to_add(
             &self,
             message: MessageId,
-            zone: &Z,
+            zone: &jiff::tz::TimeZone,
         ) -> Result<account_calendar::Event, CallError> {
             let store = self.0.store();
             let answered = match state(store, &store.message(message).map_err(CallError::from)?)
@@ -731,11 +723,11 @@ mod invite {
 
         /// `mail_core::invite::event_of`, as `message`'s invitation reads once `attendance` is
         /// the answer.
-        pub fn event_answered<Z: chrono::TimeZone>(
+        pub fn event_answered(
             &self,
             message: MessageId,
             attendance: Attendance,
-            zone: &Z,
+            zone: &jiff::tz::TimeZone,
         ) -> Result<account_calendar::Event, CallError> {
             event_of(self.0.store(), message, Some(attendance), zone).map_err(CallError::from)
         }
@@ -757,9 +749,9 @@ mod invite {
         pub fn propose(
             &self,
             message: MessageId,
-            start: DateTime<Utc>,
+            start: Timestamp,
             comment: Option<&str>,
-            now: DateTime<Utc>,
+            now: Timestamp,
         ) -> Result<Proposed, CallError> {
             mail_core::invite::propose(self.0.store(), message, start, comment, now)
                 .map_err(CallError::from)
@@ -770,7 +762,7 @@ pub use invite::Invite;
 
 mod pgp {
     use crate::Client;
-    use chrono::{DateTime, Utc};
+    use jiff::Timestamp;
     use mail_core::protect::Seal;
     use mail_domain::*;
 
@@ -791,7 +783,7 @@ mod pgp {
             &self,
             draft: &Draft,
             identity: &Identity,
-            now: DateTime<Utc>,
+            now: Timestamp,
         ) -> Result<(), crate::protect::PgpError> {
             mail_core::pgp::OpenPgp::check(self.0.store(), draft, identity, now)
                 .map_err(crate::protect::PgpError::from)
@@ -807,7 +799,7 @@ pub use pgp::Pgp;
 
 mod pgp_keys {
     use crate::Client;
-    use chrono::{DateTime, Utc};
+    use jiff::Timestamp;
     use mail_core::pgp::keys::*;
     use mail_domain::*;
     use mail_logic::protection::WithSecret;
@@ -851,7 +843,7 @@ mod pgp_keys {
             &self,
             secrets: &dyn SigningStore,
             address: &str,
-            now: DateTime<Utc>,
+            now: Timestamp,
         ) -> Result<PgpKey, crate::protect::PgpError> {
             mail_core::pgp::keys::generate(self.0.store(), secrets, address, now)
                 .map_err(crate::protect::PgpError::from)
@@ -862,7 +854,7 @@ mod pgp_keys {
             &self,
             secrets: &dyn SigningStore,
             bytes: &[u8],
-            now: DateTime<Utc>,
+            now: Timestamp,
         ) -> Result<Vec<Imported>, crate::protect::PgpError> {
             mail_core::pgp::keys::import(self.0.store(), secrets, bytes, now)
                 .map_err(crate::protect::PgpError::from)
@@ -915,7 +907,7 @@ pub use preview::Preview;
 mod print {
     use crate::CallError;
     use crate::Client;
-    use chrono::{DateTime, TimeZone, Utc};
+    use jiff::Timestamp;
     use mail_core::html_document::*;
     use mail_logic::when::Clock;
     use mail_reader::print::{Options, Pages};
@@ -933,35 +925,27 @@ mod print {
 
     impl Print<'_> {
         /// `mail_core::html_document::document`.
-        pub fn document<Tz>(
+        pub fn document(
             &self,
             id: uuid::Uuid,
-            zone: &Tz,
-            now: DateTime<Utc>,
+            zone: &jiff::tz::TimeZone,
+            now: Timestamp,
             pages: Pages,
             clock: Clock,
-        ) -> Result<Printed, CallError>
-        where
-            Tz: TimeZone,
-            Tz::Offset: std::fmt::Display,
-        {
+        ) -> Result<Printed, CallError> {
             mail_core::html_document::document(self.0.store(), id, zone, now, pages, clock)
                 .map_err(crate::CallError::from)
         }
 
         /// `mail_core::html_document::document_with`.
-        pub fn document_with<Tz>(
+        pub fn document_with(
             &self,
             id: uuid::Uuid,
-            zone: &Tz,
-            now: DateTime<Utc>,
+            zone: &jiff::tz::TimeZone,
+            now: Timestamp,
             options: &Options<'_>,
             pictures: Option<&Pictures<'_>>,
-        ) -> Result<Printed, CallError>
-        where
-            Tz: TimeZone,
-            Tz::Offset: std::fmt::Display,
-        {
+        ) -> Result<Printed, CallError> {
             mail_core::html_document::document_with(
                 self.0.store(),
                 id,
@@ -1028,7 +1012,7 @@ pub use query::Query;
 mod receipt {
     use crate::CallError;
     use crate::Client;
-    use chrono::{DateTime, Utc};
+    use jiff::Timestamp;
     use mail_core::receipt::*;
     use mail_domain::*;
 
@@ -1049,7 +1033,7 @@ mod receipt {
             &self,
             message: MessageId,
             answer: ReceiptAnswer,
-            now: DateTime<Utc>,
+            now: Timestamp,
         ) -> Result<Settled, CallError> {
             mail_core::receipt::answer(self.0.store(), message, answer, now)
                 .map_err(crate::CallError::from)
@@ -1062,7 +1046,7 @@ mod rules_manage {
     use crate::CallError;
     use crate::Client;
     use account_core::AccountId;
-    use chrono::{DateTime, TimeZone, Utc};
+    use jiff::Timestamp;
     use mail_core::rules::ListedRule;
     use mail_core::rules::manage::Draft;
     use mail_core::rules::manage::*;
@@ -1081,7 +1065,7 @@ mod rules_manage {
 
     impl RulesManage<'_> {
         /// `mail_core::rules::manage::conversations`.
-        pub fn conversations(&self, account: AccountId, now: DateTime<Utc>) -> usize {
+        pub fn conversations(&self, account: AccountId, now: Timestamp) -> usize {
             mail_core::rules::manage::conversations(self.0.store(), account, now)
         }
 
@@ -1106,7 +1090,7 @@ mod rules_manage {
             &self,
             account: AccountId,
             filter: Filter,
-            now: DateTime<Utc>,
+            now: Timestamp,
         ) -> Result<u64, CallError> {
             mail_core::rules::manage::matching(self.0.store(), account, filter, now)
                 .map_err(crate::CallError::from)
@@ -1127,7 +1111,7 @@ mod rules_manage {
         pub fn run(
             &self,
             rule: &Rule,
-            now: DateTime<Utc>,
+            now: Timestamp,
             report: &(dyn Fn(usize) + Sync),
         ) -> Result<mail_core::arrival::Arrived, CallError> {
             mail_core::rules::manage::run(self.0.store(), rule, now, report)
@@ -1135,11 +1119,11 @@ mod rules_manage {
         }
 
         /// `mail_core::rules::manage::save`.
-        pub fn save<Tz: TimeZone>(
+        pub fn save(
             &self,
             account: AccountId,
             draft: &Draft,
-            zone: &Tz,
+            zone: &jiff::tz::TimeZone,
         ) -> Result<Rule, crate::saved::SaveError> {
             mail_core::rules::manage::save(self.0.store(), account, draft, zone)
                 .map_err(crate::saved::SaveError::from)
@@ -1156,7 +1140,7 @@ pub use rules_manage::RulesManage;
 
 mod smime_certs {
     use crate::Client;
-    use chrono::{DateTime, Utc};
+    use jiff::Timestamp;
     use mail_core::smime::certs::*;
     use mail_domain::*;
     use mail_logic::protection::WithSecret;
@@ -1191,7 +1175,7 @@ mod smime_certs {
             secrets: &dyn SigningStore,
             bytes: &[u8],
             password: &dyn Fn() -> Option<String>,
-            now: DateTime<Utc>,
+            now: Timestamp,
         ) -> Result<Vec<Imported>, crate::protect::SmimeError> {
             mail_core::smime::certs::import(self.0.store(), secrets, bytes, password, now)
                 .map_err(crate::protect::SmimeError::from)
@@ -1218,7 +1202,7 @@ pub use smime_certs::SmimeCerts;
 
 mod smime {
     use crate::Client;
-    use chrono::{DateTime, Utc};
+    use jiff::Timestamp;
     use mail_core::protect::Seal;
     use mail_domain::*;
 
@@ -1239,7 +1223,7 @@ mod smime {
             &self,
             draft: &Draft,
             identity: &Identity,
-            now: DateTime<Utc>,
+            now: Timestamp,
         ) -> Result<(), crate::protect::SmimeError> {
             mail_core::smime::Smime::check(self.0.store(), draft, identity, now)
                 .map_err(crate::protect::SmimeError::from)
@@ -1249,7 +1233,7 @@ mod smime {
         pub fn own_cert(
             &self,
             address: &str,
-            now: DateTime<Utc>,
+            now: Timestamp,
         ) -> Result<Option<SmimeCert>, crate::protect::SmimeError> {
             mail_core::smime::own_cert(self.0.store(), address, now)
                 .map_err(crate::protect::SmimeError::from)
@@ -1261,7 +1245,7 @@ pub use smime::Smime;
 mod snooze {
     use crate::CallError;
     use crate::Client;
-    use chrono::{DateTime, Utc};
+    use jiff::Timestamp;
     use mail_domain::*;
 
     /// What the client calls in `mail_core::snooze`.
@@ -1277,7 +1261,7 @@ mod snooze {
 
     impl Snooze<'_> {
         /// `mail_core::snooze::pin`.
-        pub fn pin(&self, thread: ThreadId, now: DateTime<Utc>) -> Result<bool, CallError> {
+        pub fn pin(&self, thread: ThreadId, now: Timestamp) -> Result<bool, CallError> {
             mail_core::snooze::pin(self.0.store(), thread, now).map_err(crate::CallError::from)
         }
     }
@@ -1311,7 +1295,7 @@ pub use sync::Sync;
 mod template {
     use crate::CallError;
     use crate::Client;
-    use chrono::{DateTime, Utc};
+    use jiff::Timestamp;
     use mail_domain::*;
 
     /// What the client calls in `mail_core::template`.
@@ -1341,7 +1325,7 @@ mod template {
             &self,
             draft: DraftId,
             name: &str,
-            now: DateTime<Utc>,
+            now: Timestamp,
         ) -> Result<Template, CallError> {
             mail_core::template::save(self.0.store(), draft, name, now)
                 .map_err(crate::CallError::from)
@@ -1352,7 +1336,7 @@ mod template {
             &self,
             template: TemplateId,
             to: &[Address],
-            now: DateTime<Utc>,
+            now: Timestamp,
         ) -> Result<Draft, CallError> {
             mail_core::template::start(self.0.store(), template, to, now)
                 .map_err(crate::CallError::from)
@@ -1366,7 +1350,7 @@ mod transfer {
     use crate::Client;
     use crate::files::Source;
     use account_core::AccountId;
-    use chrono::{DateTime, Utc};
+    use jiff::Timestamp;
     use mail_logic::transfer::{Destination, Imported, Upload};
 
     /// What the client calls in `mail_core::transfer`.
@@ -1386,7 +1370,7 @@ mod transfer {
             &self,
             source: &Source,
             into: &Destination,
-            now: DateTime<Utc>,
+            now: Timestamp,
             progress: &mut dyn FnMut(&Imported),
         ) -> Result<(Imported, Option<AccountId>), CallError> {
             let accounts = self.0.net().roster()?;
@@ -1402,7 +1386,7 @@ mod transfer {
         }
 
         /// `mail_core::transfer::selection_size`.
-        pub fn selection_size(&self, query: &str, now: DateTime<Utc>) -> Result<usize, CallError> {
+        pub fn selection_size(&self, query: &str, now: Timestamp) -> Result<usize, CallError> {
             mail_core::transfer::selection_size(self.0.store(), query, now)
                 .map_err(crate::CallError::from)
         }

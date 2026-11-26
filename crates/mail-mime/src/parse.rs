@@ -2,7 +2,7 @@
 
 use crate::MimeError;
 use crate::flowed::{Delsp, Flowed};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{Address, Inline, normalize_id};
 use mail_parser::{HeaderName, HeaderValue, Message, MessageParser, MimeHeaders, PartType};
 use std::collections::HashSet;
@@ -41,7 +41,7 @@ pub struct Parsed {
     pub rfc_message_id: Option<String>,
     /// `None` when the `Date` header is absent or unparseable — common, and not an error.
     /// The caller substitutes the server's internal date.
-    pub date: Option<DateTime<Utc>>,
+    pub date: Option<Timestamp>,
     pub from: Option<Address>,
     /// Empty when absent. A reply goes here in preference to `from`.
     pub reply_to: Vec<Address>,
@@ -180,12 +180,12 @@ fn assemble(message: &Message<'_>, markers: Markers) -> Parsed {
     }
 }
 
-fn message_date(message: &Message<'_>) -> Option<DateTime<Utc>> {
+fn message_date(message: &Message<'_>) -> Option<Timestamp> {
     let parsed = message.date()?;
     if !parsed.is_valid() {
         return None;
     }
-    DateTime::from_timestamp(parsed.to_timestamp(), 0)
+    Timestamp::from_second(parsed.to_timestamp()).ok()
 }
 
 fn addresses(message: &Message<'_>, name: HeaderName<'static>) -> Vec<Address> {

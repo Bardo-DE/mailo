@@ -161,7 +161,7 @@ async fn signing_in_with_google_opens_the_page_once_and_adds_the_account_it_name
             browse: &browse,
             profiles: &profiles(port),
             wait: WAIT,
-            now: chrono::Utc::now(),
+            now: jiff::Timestamp::now(),
         },
         never(),
     )
@@ -219,7 +219,7 @@ async fn a_microsoft_sign_in_reads_the_address_from_graph_with_a_profile_token()
             browse: &browse,
             profiles: &profiles(port),
             wait: WAIT,
-            now: chrono::Utc::now(),
+            now: jiff::Timestamp::now(),
         },
         never(),
     )
@@ -277,7 +277,7 @@ async fn closing_the_page_in_the_browser_is_a_cancelled_sign_in_and_adds_nothing
             browse: &browse,
             profiles: &profiles(port),
             wait: WAIT,
-            now: chrono::Utc::now(),
+            now: jiff::Timestamp::now(),
         },
         never(),
     )
@@ -305,7 +305,7 @@ async fn no_client_for_the_issuer_opens_no_page() {
             browse: &browse,
             profiles: &Profiles::default(),
             wait: WAIT,
-            now: chrono::Utc::now(),
+            now: jiff::Timestamp::now(),
         },
         never(),
     )
@@ -332,7 +332,7 @@ async fn nobody_coming_back_ends_at_the_deadline() {
             browse: &browse,
             profiles: &Profiles::default(),
             wait: WAIT,
-            now: chrono::Utc::now(),
+            now: jiff::Timestamp::now(),
         },
         never(),
     )
@@ -366,7 +366,7 @@ async fn cancelling_ends_the_wait_and_frees_the_listener() {
             browse: &browse,
             profiles: &Profiles::default(),
             wait: WAIT,
-            now: chrono::Utc::now(),
+            now: jiff::Timestamp::now(),
         },
         async move {
             let _ = stopped.await;
@@ -404,7 +404,7 @@ async fn signing_in_again_as_someone_else_keeps_nothing() {
             browse: &browse,
             profiles: &profiles(first_port),
             wait: WAIT,
-            now: chrono::Utc::now(),
+            now: jiff::Timestamp::now(),
         },
         never(),
     )
@@ -424,7 +424,7 @@ async fn signing_in_again_as_someone_else_keeps_nothing() {
             browse: &browse,
             profiles: &profiles(port),
             wait: WAIT,
-            now: chrono::Utc::now(),
+            now: jiff::Timestamp::now(),
         },
         never(),
     )

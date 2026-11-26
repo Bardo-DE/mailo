@@ -6,7 +6,7 @@
 //! question.
 
 use crate::support::*;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::*;
 use mail_store::testing::{seed_account, seed_identity_for};
 use mail_store::{Settle, SqliteStore, Store};
@@ -58,13 +58,13 @@ fn draft() -> Draft {
 }
 
 /// Save `draft`, and queue its submission to leave at `leaves`, as `compose::queue` does.
-fn schedule(store: &dyn Store, draft: &Draft, leaves: DateTime<Utc>) -> OutboxId {
+fn schedule(store: &dyn Store, draft: &Draft, leaves: Timestamp) -> OutboxId {
     let empty = patch(Vec::new());
     store
         .apply(
             acct_account(),
             &patch(vec![Change::DraftUpsert(Box::new(draft.clone()))]),
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     let id = store
@@ -203,7 +203,7 @@ fn taking_the_draft_back_takes_the_send_with_it() {
                     Change::DraftDelete(draft.id),
                     Change::DraftUpsert(Box::new(back.clone())),
                 ]),
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
             )
             .unwrap();
         assert_eq!(

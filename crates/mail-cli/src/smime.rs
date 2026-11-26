@@ -5,7 +5,7 @@
 //! arguments, asks for a PKCS#12 password on the terminal, and says what happened.
 
 use super::usage::UsageError;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_core::Environment;
 use mail_core::SigningStore;
 use mail_core::error::CoreError;
@@ -146,7 +146,7 @@ pub fn run(
     secrets: &dyn SigningStore,
     password: &dyn Fn() -> Option<String>,
     command: &SmimeCommand,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<String, CoreError> {
     run_typed(store, secrets, password, command, now).map_err(CoreError::from)
 }
@@ -156,7 +156,7 @@ fn run_typed(
     secrets: &dyn SigningStore,
     password: &dyn Fn() -> Option<String>,
     command: &SmimeCommand,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<String, SmimeError> {
     match command {
         SmimeCommand::List => Ok(listing(&store.smime_certs()?)),
@@ -213,8 +213,8 @@ fn run_typed(
                             signer.fingerprint,
                             signer.subject,
                             signer.issuer,
-                            signer.not_before.format("%Y-%m-%d"),
-                            signer.not_after.format("%Y-%m-%d")
+                            signer.not_before.strftime("%Y-%m-%d"),
+                            signer.not_after.strftime("%Y-%m-%d")
                         );
                     }
                     if out.is_empty() {
@@ -258,8 +258,8 @@ pub fn listing(certs: &[SmimeCert]) -> String {
             out,
             "{}  {who}\n    {source}{trust}{key}, valid {} to {}, issued by {}",
             cert.fingerprint,
-            cert.not_before.format("%Y-%m-%d"),
-            cert.not_after.format("%Y-%m-%d"),
+            cert.not_before.strftime("%Y-%m-%d"),
+            cert.not_after.strftime("%Y-%m-%d"),
             cert.issuer
         );
     }
@@ -344,12 +344,12 @@ fn problem(problem: &CertProblem) -> String {
         CertProblem::Expired { not_after } => {
             format!(
                 "a certificate in it expired on {}",
-                not_after.format("%Y-%m-%d")
+                not_after.strftime("%Y-%m-%d")
             )
         }
         CertProblem::NotYetValid { not_before } => format!(
             "a certificate in it wasn't valid until {}",
-            not_before.format("%Y-%m-%d")
+            not_before.strftime("%Y-%m-%d")
         ),
         CertProblem::NotForEmail => "its certificate isn't for signing mail".to_owned(),
         CertProblem::NotFrom { from } if from.is_empty() => {

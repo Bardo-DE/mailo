@@ -7,12 +7,13 @@ use super::cert::Cert;
 use super::chain;
 use super::open::{Checked, Keys, Signer, inner};
 use super::sign::{DigestAlg, signature_digest, verifies};
-use chrono::{DateTime, TimeDelta, TimeZone, Utc};
 use cms::cert::CertificateChoices;
 use cms::content_info::ContentInfo;
 use cms::signed_data::{SignedData, SignerIdentifier, SignerInfo};
 use der::asn1::OctetString;
 use der::{Decode, Encode};
+use jiff::tz::TimeZone;
+use jiff::{SignedDuration, Timestamp};
 use mail_domain::{BadSignature, Coverage, SmimeVerification};
 
 /// SignedData checked. `detached` is the content for a detached signature; otherwise the content
@@ -95,10 +96,11 @@ pub(super) fn signed_data(
 
 /// The last instant a SHA-1 signature is believed (RFC 8551 §2.2: SHA-1 is historic; this client
 /// takes 2020 as when collisions became practical).
-fn sha1_cutoff() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2021, 1, 1, 0, 0, 0)
-        .single()
-        .unwrap_or(DateTime::<Utc>::MIN_UTC)
+fn sha1_cutoff() -> Timestamp {
+    jiff::civil::date(2021, 1, 1)
+        .at(0, 0, 0, 0)
+        .to_zoned(TimeZone::UTC)
+        .map_or(Timestamp::MIN, |at| at.timestamp())
 }
 
 fn one_signer(
@@ -189,7 +191,7 @@ fn one_signer(
     // Checked for when it says it was signed — unless that is in the future, which nobody can
     // have done — and for now when it does not say.
     let at = signed_at
-        .filter(|at| *at <= keys.now + TimeDelta::days(1))
+        .filter(|at| *at <= keys.now + SignedDuration::from_hours(24))
         .unwrap_or(keys.now);
     let problems = chain::problems(&cert, &pool, keys.anchors, at, from);
     let signer_fp = cert.fingerprint();
@@ -231,10 +233,10 @@ fn attribute<'a>(
         .and_then(|a| a.values.iter().next())
 }
 
-fn signing_time(attrs: &x509_cert::attr::Attributes) -> Option<DateTime<Utc>> {
+fn signing_time(attrs: &x509_cert::attr::Attributes) -> Option<Timestamp> {
     let time =
         x509_cert::time::Time::from_der(&attribute(attrs, &asn1::SIGNING_TIME)?.to_der().ok()?)
             .ok()?;
     let since = time.to_unix_duration();
-    DateTime::from_timestamp(i64::try_from(since.as_secs()).ok()?, 0)
+    Timestamp::from_second(i64::try_from(since.as_secs()).ok()?).ok()
 }

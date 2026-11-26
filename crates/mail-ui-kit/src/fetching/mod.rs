@@ -21,8 +21,8 @@ mod scope;
 
 use crate::view::Shell;
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
+use jiff::Timestamp;
 use mail_client::fetch::{Announce, Fetched, Seams, Speaking};
 use mail_client::fetch::{Event, FolderFetch, Link, Trigger};
 use mail_client::schedule::Timing;
@@ -183,24 +183,29 @@ impl Fetching {
 
     /// `account`'s own status line, what its tile's mark says: `None` for an account with
     /// nothing to fetch (local folders).
-    pub fn account_line(&self, account: &AccountId, now: DateTime<Utc>) -> Option<StatusLine> {
+    pub fn account_line(&self, account: &AccountId, now: Timestamp) -> Option<StatusLine> {
         let link = self.links.read().get(account).cloned()?;
         Some(status_line(
             &[(&link, self.pace(account))],
             now,
-            &chrono::Local,
+            &jiff::tz::TimeZone::system(),
             crate::clock::hours(),
         ))
     }
 
-    pub fn status(&self, shell: &Shell, now: DateTime<Utc>) -> StatusLine {
+    pub fn status(&self, shell: &Shell, now: Timestamp) -> StatusLine {
         let links = self.links.read();
         let shown: Vec<(&Link, Pace)> = self
             .in_view(shell)
             .iter()
             .filter_map(|id| links.get(id).map(|link| (link, self.pace(id))))
             .collect();
-        status_line(&shown, now, &chrono::Local, crate::clock::hours())
+        status_line(
+            &shown,
+            now,
+            &jiff::tz::TimeZone::system(),
+            crate::clock::hours(),
+        )
     }
 }
 

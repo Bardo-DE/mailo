@@ -177,8 +177,8 @@ pub enum UndoSend {
 
 impl UndoSend {
     /// How long Undo has.
-    pub fn grace(self) -> chrono::TimeDelta {
-        chrono::TimeDelta::seconds(match self {
+    pub fn grace(self) -> jiff::SignedDuration {
+        jiff::SignedDuration::from_secs(match self {
             UndoSend::Off => 0,
             UndoSend::Seconds5 => 5,
             UndoSend::Seconds10 => 10,

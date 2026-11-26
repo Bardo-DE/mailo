@@ -13,7 +13,7 @@
 
 use crate::error::CoreError;
 use crate::notify::own_addresses;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{
     Address, Filter, LabelId, MailboxRole, PageReq, Property, Query, Sort, SortDir, ThreadSummary,
     subject_or_none,
@@ -62,7 +62,7 @@ pub struct Findable {
     /// The words that find it beyond those: addresses, names, label names, an organisation.
     pub keywords: Vec<String>,
     /// When it last changed: a conversation's newest message, the last mail to or from a person.
-    pub updated: DateTime<Utc>,
+    pub updated: Timestamp,
 }
 
 impl Findable {
@@ -109,7 +109,7 @@ pub fn changes(before: &Findables, after: &Findables) -> Changes {
 
 /// Everything to hand on: the [`CONVERSATIONS`] newest conversations and the [`CONTACTS`] first
 /// people. `now` decides which snoozes are due, as it does for any listing.
-pub fn read(store: &SqliteStore, now: DateTime<Utc>) -> Result<Findables, CoreError> {
+pub fn read(store: &SqliteStore, now: Timestamp) -> Result<Findables, CoreError> {
     let own = own_addresses(store)?;
     let mut all = conversations(store, &own, CONVERSATIONS, now)?;
     all.extend(contacts(store, CONTACTS)?);
@@ -136,7 +136,7 @@ pub fn conversations(
     store: &SqliteStore,
     own: &Own,
     limit: usize,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Vec<Findable>, StoreError> {
     let labels: HashMap<LabelId, String> = store
         .list_accounts()?
@@ -277,7 +277,7 @@ pub fn contacts(store: &SqliteStore, limit: usize) -> Result<Vec<Findable>, Stor
                     .written
                     .last
                     .max(contact.received.last)
-                    .unwrap_or(DateTime::UNIX_EPOCH),
+                    .unwrap_or(Timestamp::UNIX_EPOCH),
                 key: contact.address,
             }
         })

@@ -4,7 +4,7 @@
 //! `mail-core` puts behind this trait (`StoreSource`). [`Source`] is the seam so a test can
 //! assert against terms and scores it chose, which a real index would not give it on demand.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{Filter, PageReq, ThreadId, ThreadSummary};
 
 use mail_domain::Term;
@@ -20,7 +20,7 @@ pub trait Source {
 
     /// One page of the threads matching `filter`, newest first: what a place lists, and what a
     /// search lists under its top results. Cheap, because it is paginated and never scores.
-    fn listed(&self, filter: &Filter, page: PageReq, now: DateTime<Utc>) -> Vec<ThreadSummary>;
+    fn listed(&self, filter: &Filter, page: PageReq, now: Timestamp) -> Vec<ThreadSummary>;
 
     /// The best `k` of `window` by full-text relevance to `filter`, best first, each with a
     /// bm25 score where higher is better.
@@ -34,7 +34,7 @@ pub trait Source {
         filter: &Filter,
         k: usize,
         window: &[ThreadId],
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Vec<(ThreadSummary, f64)>;
 }
 

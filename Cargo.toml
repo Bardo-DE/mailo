@@ -125,7 +125,7 @@ account-calendar = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
 account-client = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
 account-client-inproc = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
 serde       = { version = "1", features = ["derive"] }
-chrono      = { version = "0.4", features = ["serde"] }
+jiff        = { version = "0.2", features = ["serde", "tzdb-bundle-always"] }
 uuid        = { version = "1", features = ["v4", "serde"] }
 thiserror   = { version = "2" }
 # The logging facade the libraries write diagnostics through; mail-app installs the one logger.

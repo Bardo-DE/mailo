@@ -5,7 +5,6 @@
 //! listener. The URLs are the ones `mail_crypto::openpgp::wkd::urls` derives, with the
 //! listener's port added — a directory on port 443 is not something a test can open.
 
-use chrono::{TimeZone, Utc};
 use mail_crypto::openpgp::{self, SecretCert, wkd};
 use mail_net::testing::tls::{
     NOT_FOUND, hang_up, header, ok, read_request, reply, root, serve_tls,
@@ -18,7 +17,11 @@ use std::sync::{Arc, Mutex};
 type Seen = Arc<Mutex<Vec<String>>>;
 
 fn key_for(address: &str, seed: u64) -> SecretCert {
-    let at = Utc.with_ymd_and_hms(2026, 9, 24, 12, 0, 0).unwrap();
+    let at = jiff::civil::date(2026, 9, 24)
+        .at(12, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp();
     openpgp::generate(
         &format!("Someone <{address}>"),
         at,

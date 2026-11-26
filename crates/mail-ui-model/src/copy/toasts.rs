@@ -2,7 +2,6 @@
 //!
 //! Case: One short sentence, sentence case ("Moved to Archive.").
 
-use chrono::{DateTime, TimeZone, Utc};
 use mail_domain::{FollowUp, Membership, Mute, Op, Pin, ReadState, Snooze, Star};
 use mail_logic::when::{Clock, Stamp, stamp};
 
@@ -138,11 +137,8 @@ pub fn added_to_contacts(name: &str) -> String {
 }
 
 /// What one operation did, in words: "Archived". A time in it is written as `clock` says.
-pub fn performed<Tz: TimeZone>(op: &Op, zone: &Tz, clock: Clock) -> String
-where
-    Tz::Offset: std::fmt::Display,
-{
-    let when = |at: DateTime<Utc>| stamp(at, zone, Stamp::Weekday, clock);
+pub fn performed(op: &Op, zone: &jiff::tz::TimeZone, clock: Clock) -> String {
+    let when = |at: jiff::Timestamp| stamp(at, zone, Stamp::Weekday, clock);
     match op {
         Op::Archive => "Archived".to_owned(),
         Op::Trash => "Moved to Trash".to_owned(),
@@ -174,10 +170,7 @@ where
 
 /// What one gesture did to `count` conversations: "Archived · 3 conversations". One
 /// conversation is said as [`performed`] says it.
-pub fn performed_on<Tz: TimeZone>(op: &Op, count: usize, zone: &Tz, clock: Clock) -> String
-where
-    Tz::Offset: std::fmt::Display,
-{
+pub fn performed_on(op: &Op, count: usize, zone: &jiff::tz::TimeZone, clock: Clock) -> String {
     let one = performed(op, zone, clock);
     if count == 1 {
         one
@@ -220,21 +213,28 @@ mod tests {
 
     #[test]
     fn a_gesture_on_several_conversations_counts_them() {
-        assert_eq!(performed_on(&Op::Archive, 1, &Utc, Clock::H24), "Archived");
         assert_eq!(
-            performed_on(&Op::Archive, 3, &Utc, Clock::H24),
+            performed_on(&Op::Archive, 1, &jiff::tz::TimeZone::UTC, Clock::H24),
+            "Archived"
+        );
+        assert_eq!(
+            performed_on(&Op::Archive, 3, &jiff::tz::TimeZone::UTC, Clock::H24),
             "Archived · 3 conversations"
         );
         assert_eq!(
-            performed_on(&Op::Trash, 2, &Utc, Clock::H24),
+            performed_on(&Op::Trash, 2, &jiff::tz::TimeZone::UTC, Clock::H24),
             "Moved to Trash · 2 conversations"
         );
     }
 
     #[test]
     fn an_operation_is_said_as_what_it_did() {
-        let at = Utc.with_ymd_and_hms(2026, 9, 24, 9, 0, 0).unwrap();
-        type Make = fn(DateTime<Utc>) -> Op;
+        let at = jiff::civil::date(2026, 9, 24)
+            .at(9, 0, 0, 0)
+            .to_zoned(jiff::tz::TimeZone::UTC)
+            .unwrap()
+            .timestamp();
+        type Make = fn(jiff::Timestamp) -> Op;
         const CASES: &[(Make, &str)] = &[
             (|_| Op::Archive, "Archived"),
             (|_| Op::Trash, "Moved to Trash"),
@@ -245,7 +245,10 @@ mod tests {
             ),
         ];
         for (make, want) in CASES {
-            assert_eq!(performed(&make(at), &Utc, Clock::H24), *want);
+            assert_eq!(
+                performed(&make(at), &jiff::tz::TimeZone::UTC, Clock::H24),
+                *want
+            );
         }
     }
 }

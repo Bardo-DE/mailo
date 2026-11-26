@@ -11,11 +11,9 @@
 
 use super::rrule::{parts, weekday};
 use super::{Moment, Observance, ZoneRules};
-use chrono::{
-    DateTime, Datelike, FixedOffset, LocalResult, NaiveDate, NaiveDateTime, TimeDelta, TimeZone,
-    Utc, Weekday,
-};
-use chrono_tz::Tz;
+use jiff::Timestamp;
+use jiff::civil::{Date, DateTime, Weekday};
+use jiff::tz::{Offset, TimeZone};
 
 /// The zone an event's times were written in.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,26 +21,26 @@ pub enum EventZone {
     /// Written in UTC, which says nothing about where the organiser is.
     Utc,
     /// An IANA zone, found by name.
-    Iana(Tz),
+    Iana(TimeZone),
     /// A zone known only by the calendar's own rules for it, and the offset they give at the
     /// time in question.
-    Rules { tzid: String, offset: FixedOffset },
+    Rules { tzid: String, offset: Offset },
 }
 
 /// A [`Moment`] placed on the time line, as far as it can be.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Placed {
     /// A whole day, in no zone.
-    Day(NaiveDate),
+    Day(Date),
     At {
-        utc: DateTime<Utc>,
+        utc: Timestamp,
         zone: EventZone,
     },
     /// A clock reading meant to be read in whatever zone the reader is in.
-    Floating(NaiveDateTime),
+    Floating(DateTime),
     /// A clock reading in a zone nothing could identify.
     UnknownZone {
-        local: NaiveDateTime,
+        local: DateTime,
         tzid: String,
     },
 }
@@ -58,16 +56,25 @@ pub fn place(moment: &Moment, zones: &[ZoneRules]) -> Placed {
         Moment::Floating(local) => Placed::Floating(*local),
         Moment::Zoned { local, tzid } => {
             if let Some(tz) = resolve_iana(tzid) {
-                return Placed::At {
-                    utc: from_local(&tz, *local),
-                    zone: EventZone::Iana(tz),
+                return match from_local(&tz, *local) {
+                    Some(utc) => Placed::At {
+                        utc,
+                        zone: EventZone::Iana(tz),
+                    },
+                    // A reading outside the time line's range.
+                    None => Placed::UnknownZone {
+                        local: *local,
+                        tzid: tzid.clone(),
+                    },
                 };
             }
             let rules = zones.iter().find(|z| z.tzid == *tzid);
-            match rules.and_then(|rules| offset_at(rules, *local)) {
-                Some(offset) => Placed::At {
-                    utc: (*local - TimeDelta::seconds(i64::from(offset.local_minus_utc())))
-                        .and_utc(),
+            let placed = rules
+                .and_then(|rules| offset_at(rules, *local))
+                .and_then(|offset| Some((offset, offset.to_timestamp(*local).ok()?)));
+            match placed {
+                Some((offset, utc)) => Placed::At {
+                    utc,
                     zone: EventZone::Rules {
                         tzid: tzid.clone(),
                         offset,
@@ -84,21 +91,21 @@ pub fn place(moment: &Moment, zones: &[ZoneRules]) -> Placed {
 
 /// The IANA zone a `TZID` names: an IANA name, a Windows name, or an IANA name at the end of a
 /// sender's path prefix.
-pub fn resolve_iana(tzid: &str) -> Option<Tz> {
+pub fn resolve_iana(tzid: &str) -> Option<TimeZone> {
     let tzid = tzid.trim();
     if tzid.is_empty() || tzid.len() > 200 {
         return None;
     }
-    if let Ok(tz) = tzid.parse::<Tz>() {
+    if let Ok(tz) = TimeZone::get(tzid) {
         return Some(tz);
     }
     if let Some(iana) = windows(tzid) {
-        return iana.parse().ok();
+        return TimeZone::get(iana).ok();
     }
     // `/example.org/20260101_1/America/New_York`: the longest tail that is a zone name.
     let segments: Vec<&str> = tzid.split('/').filter(|s| !s.is_empty()).collect();
     (1..segments.len())
-        .filter_map(|skip| segments[skip..].join("/").parse::<Tz>().ok())
+        .filter_map(|skip| TimeZone::get(&segments[skip..].join("/")).ok())
         .next()
 }
 
@@ -113,22 +120,14 @@ fn windows(name: &str) -> Option<&'static str> {
 
 /// A clock reading in `tz` as an instant. In an autumn overlap the earlier of the two; in a
 /// spring gap, the reading an hour on — what a clock that skipped the hour would have shown.
-fn from_local(tz: &Tz, local: NaiveDateTime) -> DateTime<Utc> {
-    let found = match tz.from_local_datetime(&local) {
-        LocalResult::None => tz.from_local_datetime(&(local + TimeDelta::hours(1))),
-        other => other,
-    };
-    match found {
-        LocalResult::Single(at) | LocalResult::Ambiguous(at, _) => at.with_timezone(&Utc),
-        // Only a zone with a gap longer than an hour at this reading; read it as UTC rather
-        // than invent an offset.
-        LocalResult::None => local.and_utc(),
-    }
+/// `None` only for a reading outside the range of the time line.
+fn from_local(tz: &TimeZone, local: DateTime) -> Option<Timestamp> {
+    tz.to_ambiguous_timestamp(local).compatible().ok()
 }
 
 /// The offset `rules` give at the clock reading `local`: that of the latest onset at or before
 /// it. Before every onset, the first observance's offset before it.
-pub(super) fn offset_at(rules: &ZoneRules, local: NaiveDateTime) -> Option<FixedOffset> {
+pub(super) fn offset_at(rules: &ZoneRules, local: DateTime) -> Option<Offset> {
     let latest = rules
         .observances
         .iter()
@@ -147,7 +146,7 @@ pub(super) fn offset_at(rules: &ZoneRules, local: NaiveDateTime) -> Option<Fixed
 
 /// The observance's onsets in `year` and the year before: enough to find the latest one before
 /// any reading in `year`.
-fn onsets_near(o: &Observance, year: i32) -> impl Iterator<Item = NaiveDateTime> + '_ {
+fn onsets_near(o: &Observance, year: i16) -> impl Iterator<Item = DateTime> + '_ {
     let ruled = o
         .rule
         .as_deref()
@@ -163,7 +162,7 @@ fn onsets_near(o: &Observance, year: i32) -> impl Iterator<Item = NaiveDateTime>
 /// `BYMONTH` with an ordinal `BYDAY` (`2SU`, `-1SU`), or a plain `BYDAY` narrowed by
 /// `BYMONTHDAY` (the older "first Sunday on or after the 8th"). Other rules give nothing, and
 /// the observance's own start and dates stand.
-fn yearly_onset(rule: &str, start: NaiveDateTime, year: i32) -> Option<NaiveDateTime> {
+fn yearly_onset(rule: &str, start: DateTime, year: i16) -> Option<DateTime> {
     if year < start.year() {
         return None;
     }
@@ -182,7 +181,7 @@ fn yearly_onset(rule: &str, start: NaiveDateTime, year: i32) -> Option<NaiveDate
         None => start.month(),
     };
     let day = match get("BYDAY") {
-        None => NaiveDate::from_ymd_opt(year, month, start.day())?,
+        None => Date::new(year, month, start.day()).ok()?,
         Some(byday) => {
             let byday = byday.split(',').next()?.trim();
             let split = byday.len().checked_sub(2)?;
@@ -190,24 +189,24 @@ fn yearly_onset(rule: &str, start: NaiveDateTime, year: i32) -> Option<NaiveDate
             let weekday = weekday(code)?;
             match ordinal {
                 "" | "+" => {
-                    let days: Vec<u32> = get("BYMONTHDAY")?
+                    let days: Vec<i8> = get("BYMONTHDAY")?
                         .split(',')
                         .filter_map(|d| d.trim().parse().ok())
                         .collect();
                     days.into_iter()
-                        .filter_map(|d| NaiveDate::from_ymd_opt(year, month, d))
+                        .filter_map(|d| Date::new(year, month, d).ok())
                         .find(|d| d.weekday() == weekday)?
                 }
                 n => nth_weekday(year, month, weekday, n.parse().ok()?)?,
             }
         }
     };
-    let onset = day.and_time(start.time());
+    let onset = day.to_datetime(start.time());
     let until = get("UNTIL").and_then(|u| {
         super::read::moment_value(u, false, None).and_then(|m| match m {
-            Moment::Utc(at) => Some(at.naive_utc()),
+            Moment::Utc(at) => Some(at.to_zoned(TimeZone::UTC).datetime()),
             Moment::Floating(local) => Some(local),
-            Moment::Date(day) => day.and_hms_opt(23, 59, 59),
+            Moment::Date(day) => Some(day.at(23, 59, 59, 0)),
             Moment::Zoned { .. } => None,
         })
     });
@@ -215,23 +214,11 @@ fn yearly_onset(rule: &str, start: NaiveDateTime, year: i32) -> Option<NaiveDate
 }
 
 /// The `n`th `weekday` of a month, counting from the end when `n` is negative.
-fn nth_weekday(year: i32, month: u32, weekday: Weekday, n: i32) -> Option<NaiveDate> {
-    match n {
-        1..=5 => NaiveDate::from_weekday_of_month_opt(year, month, weekday, n as u8),
-        -5..=-1 => {
-            let next = if month == 12 {
-                NaiveDate::from_ymd_opt(year + 1, 1, 1)?
-            } else {
-                NaiveDate::from_ymd_opt(year, month + 1, 1)?
-            };
-            let last = next.pred_opt()?;
-            let back =
-                (last.weekday().num_days_from_monday() + 7 - weekday.num_days_from_monday()) % 7;
-            let found = last - TimeDelta::days(i64::from(back) + 7 * i64::from(-n - 1));
-            (found.month() == month).then_some(found)
-        }
-        _ => None,
-    }
+fn nth_weekday(year: i16, month: i8, weekday: Weekday, n: i8) -> Option<Date> {
+    Date::new(year, month, 1)
+        .ok()?
+        .nth_weekday_of_month(n, weekday)
+        .ok()
 }
 
 #[cfg(test)]
@@ -239,12 +226,12 @@ mod tests {
     use super::*;
     use crate::ical::ObservanceKind;
 
-    fn at(s: &str) -> NaiveDateTime {
-        NaiveDateTime::parse_from_str(s, "%Y%m%dT%H%M%S").unwrap()
+    fn at(s: &str) -> DateTime {
+        DateTime::strptime("%Y%m%dT%H%M%S", s).unwrap()
     }
 
-    fn offset(hours: i32) -> FixedOffset {
-        FixedOffset::east_opt(hours * 3600).unwrap()
+    fn offset(hours: i32) -> Offset {
+        Offset::from_seconds(hours * 3600).unwrap()
     }
 
     /// US Pacific as Outlook writes it: onsets since 1601, by rule.
@@ -299,7 +286,7 @@ mod tests {
     #[test]
     fn the_last_weekday_of_a_month_counts_from_its_end() {
         /// Year, month, which Sunday, and the (month, day) it falls on.
-        type Case = (i32, u32, i32, Option<(u32, u32)>);
+        type Case = (i16, i8, i8, Option<(i8, i8)>);
         const CASES: &[Case] = &[
             (2026, 3, -1, Some((3, 29))),
             (2026, 10, -1, Some((10, 25))),
@@ -310,7 +297,8 @@ mod tests {
             (2026, 3, 0, None),
         ];
         for (year, month, n, expected) in CASES {
-            let found = nth_weekday(*year, *month, Weekday::Sun, *n).map(|d| (d.month(), d.day()));
+            let found =
+                nth_weekday(*year, *month, Weekday::Sunday, *n).map(|d| (d.month(), d.day()));
             assert_eq!(found, *expected, "{year}-{month} {n}");
         }
     }
@@ -332,7 +320,7 @@ mod tests {
             ("Mars/Olympus_Mons", None),
         ];
         for (tzid, expected) in CASES {
-            let found = resolve_iana(tzid).map(|tz| tz.name().to_owned());
+            let found = resolve_iana(tzid).and_then(|tz| tz.iana_name().map(str::to_owned));
             // CLDR's representative for India is the older spelling, a link to the same zone.
             let found = found.map(|n| {
                 if n == "Asia/Calcutta" {
@@ -348,17 +336,22 @@ mod tests {
     #[test]
     fn every_windows_name_maps_to_a_zone_this_build_knows() {
         for (windows, iana) in windows_zones::WINDOWS_ZONES {
-            assert!(iana.parse::<Tz>().is_ok(), "{windows} -> {iana}");
+            assert!(TimeZone::get(iana).is_ok(), "{windows} -> {iana}");
         }
     }
 
     #[test]
     fn a_reading_in_a_spring_gap_moves_on_an_hour() {
-        let tz: Tz = "Europe/Berlin".parse().unwrap();
+        let tz = TimeZone::get("Europe/Berlin").unwrap();
         // 29 March 2026, 02:30 does not exist in Berlin; 03:30 CEST is 01:30 UTC.
         assert_eq!(
             from_local(&tz, at("20260329T023000")),
-            at("20260329T013000").and_utc()
+            Some(
+                at("20260329T013000")
+                    .to_zoned(TimeZone::UTC)
+                    .unwrap()
+                    .timestamp()
+            )
         );
     }
 }

@@ -10,7 +10,7 @@ pub use mail_logic::html_document::{LABELS, Pictures, Printed};
 
 use crate::error::CoreError;
 use crate::error::Logged;
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use mail_domain::{Message, MessageId, ThreadId};
 use mail_logic::when::Clock;
 use mail_mime::Parsed;
@@ -45,18 +45,14 @@ pub fn messages(store: &SqliteStore, id: uuid::Uuid) -> Result<Vec<Message>, Cor
 
 /// The printable document for a message or thread, dates in `zone` and hours as `clock` writes
 /// them.
-pub fn document<Tz>(
+pub fn document(
     store: &SqliteStore,
     id: uuid::Uuid,
-    zone: &Tz,
-    now: DateTime<Utc>,
+    zone: &jiff::tz::TimeZone,
+    now: Timestamp,
     pages: Pages,
     clock: Clock,
-) -> Result<Printed, CoreError>
-where
-    Tz: TimeZone,
-    Tz::Offset: std::fmt::Display,
-{
+) -> Result<Printed, CoreError> {
     let messages = messages(store, id)?;
     Ok(of_messages(store, &messages, zone, now, pages, clock))
 }
@@ -73,36 +69,28 @@ pub fn options(pages: Pages, clock: Clock) -> Options<'static> {
 /// [`document`] for messages already in hand, in the order given.
 ///
 /// For the window, which holds the open thread's messages already.
-pub fn of_messages<Tz>(
+pub fn of_messages(
     store: &SqliteStore,
     messages: &[Message],
-    zone: &Tz,
-    now: DateTime<Utc>,
+    zone: &jiff::tz::TimeZone,
+    now: Timestamp,
     pages: Pages,
     clock: Clock,
-) -> Printed
-where
-    Tz: TimeZone,
-    Tz::Offset: std::fmt::Display,
-{
+) -> Printed {
     of_messages_with(store, messages, zone, now, &options(pages, clock), None)
 }
 
 /// [`of_messages`], made as `options` say, with the consented messages' remote images drawn
 /// when `pictures` fetches them. Without `pictures` nothing is fetched and every remote image
 /// is named, as [`of_messages`] does. Blocking: it reads the stored mail, and fetches.
-pub fn of_messages_with<Tz>(
+pub fn of_messages_with(
     store: &SqliteStore,
     messages: &[Message],
-    zone: &Tz,
-    now: DateTime<Utc>,
+    zone: &jiff::tz::TimeZone,
+    now: Timestamp,
     options: &Options<'_>,
     pictures: Option<&Pictures<'_>>,
-) -> Printed
-where
-    Tz: TimeZone,
-    Tz::Offset: std::fmt::Display,
-{
+) -> Printed {
     let parsed: Vec<Option<Parsed>> = messages
         .iter()
         .map(|message| parse_body(store, message))
@@ -163,18 +151,14 @@ fn documents<'a>(
 }
 
 /// [`document`], made as [`of_messages_with`] makes it.
-pub fn document_with<Tz>(
+pub fn document_with(
     store: &SqliteStore,
     id: uuid::Uuid,
-    zone: &Tz,
-    now: DateTime<Utc>,
+    zone: &jiff::tz::TimeZone,
+    now: Timestamp,
     options: &Options<'_>,
     pictures: Option<&Pictures<'_>>,
-) -> Result<Printed, CoreError>
-where
-    Tz: TimeZone,
-    Tz::Offset: std::fmt::Display,
-{
+) -> Result<Printed, CoreError> {
     let messages = messages(store, id)?;
     Ok(of_messages_with(
         store, &messages, zone, now, options, pictures,
@@ -245,25 +229,27 @@ pub fn write_file_into(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::FixedOffset;
     use mail_logic::when::time_of_day;
 
     #[test]
     fn a_printout_writes_its_hours_as_the_rest_of_mail_does() {
         // `mail-mime` writes the header's date itself, below `when::time_of_day`; this holds the
         // two to the same words, midnight and noon included.
-        let zone = FixedOffset::east_opt(8 * 3600).unwrap();
+        let zone = jiff::tz::Offset::from_seconds(8 * 3600)
+            .unwrap()
+            .to_time_zone();
         for (hour, minute) in [(0, 0), (12, 0), (14, 5), (9, 30), (23, 59)] {
-            let at = zone
-                .with_ymd_and_hms(2026, 9, 22, hour, minute, 0)
+            let at = jiff::civil::date(2026, 9, 22)
+                .at(hour, minute, 0, 0)
+                .to_zoned(zone.clone())
                 .unwrap()
-                .with_timezone(&Utc);
+                .timestamp();
             for clock in [Clock::H12, Clock::H24] {
                 let html = mail_reader::print_with(&[], &zone, at, &options(Pages::Flow, clock));
-                let there = at.with_timezone(&zone);
+                let there = at.to_zoned(zone.clone());
                 let line = format!(
                     "Printed {} {} +08:00",
-                    there.format("%a, %-d %b %Y"),
+                    there.strftime("%a, %-d %b %Y"),
                     time_of_day(&there, clock)
                 );
                 assert!(html.contains(&line), "{clock:?}: {line} not in {html}");

@@ -9,7 +9,7 @@
 
 use crate::{ClientError, Query as Asked, Topics};
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_core::search::StoreSource;
 use mail_domain::Term;
 use mail_domain::{Filter, LabelId, MessageId, PageReq, Query, ThreadId, ThreadSummary};
@@ -92,7 +92,7 @@ impl Asked for Conversations {
         .union(Topics::FOLLOW_UPS)
         .union(Topics::CLOCK);
 
-    fn run(&self, store: &SqliteStore, now: DateTime<Utc>) -> Result<Found, ClientError> {
+    fn run(&self, store: &SqliteStore, now: Timestamp) -> Result<Found, ClientError> {
         let listed = |threads| Found {
             threads,
             ..Found::default()
@@ -130,24 +130,21 @@ impl Asked for Conversations {
 fn matching(
     store: &SqliteStore,
     query: &Query,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Vec<ThreadSummary>, ClientError> {
     Ok(store.threads(query, now)?.items)
 }
 
-fn searched(
-    store: &SqliteStore,
-    search: &Search,
-    now: DateTime<Utc>,
-) -> Result<Found, ClientError> {
+fn searched(store: &SqliteStore, search: &Search, now: Timestamp) -> Result<Found, ClientError> {
     let label = mail_logic::query::Known {
         labels: &search.labels,
         accounts: &search.accounts,
     };
-    let highlight = match search::list_highlight(&search.input, &chrono::Local, &label) {
-        Ok(highlight) => highlight,
-        Err(why) => return Ok(invalid(why.to_string())),
-    };
+    let highlight =
+        match search::list_highlight(&search.input, &jiff::tz::TimeZone::system(), &label) {
+            Ok(highlight) => highlight,
+            Err(why) => return Ok(invalid(why.to_string())),
+        };
     // Nothing but a pattern: no operator, no word, no phrase to narrow the candidates with.
     let bare = highlight.pattern.is_some()
         && search::extract(&search.input).is_ok_and(|extracted| extracted.rest.trim().is_empty());
@@ -176,7 +173,7 @@ fn searched(
         &search.input,
         &scoped,
         &search::Affinity::default(),
-        &chrono::Local,
+        &jiff::tz::TimeZone::system(),
         &label,
         search::first(usize::try_from(search.limit).unwrap_or(usize::MAX)),
         now,
@@ -226,7 +223,7 @@ impl Source for Scoped<'_> {
         Source::terms_with_prefix(&StoreSource(self.store), prefix, limit)
     }
 
-    fn listed(&self, filter: &Filter, page: PageReq, now: DateTime<Utc>) -> Vec<ThreadSummary> {
+    fn listed(&self, filter: &Filter, page: PageReq, now: Timestamp) -> Vec<ThreadSummary> {
         Source::listed(&StoreSource(self.store), &self.narrow(filter), page, now)
     }
 
@@ -235,7 +232,7 @@ impl Source for Scoped<'_> {
         filter: &Filter,
         k: usize,
         window: &[ThreadId],
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Vec<(ThreadSummary, f64)> {
         Source::top(
             &StoreSource(self.store),

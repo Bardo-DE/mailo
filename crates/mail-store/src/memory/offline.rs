@@ -10,7 +10,7 @@ use std::cmp::Reverse;
 
 impl Inner {
     pub(super) fn remote_parts_in(&self, mailbox: &MailboxRef, limit: u32) -> Vec<RemotePart> {
-        let mut parts: Vec<(RemotePart, chrono::DateTime<chrono::Utc>)> = self
+        let mut parts: Vec<(RemotePart, jiff::Timestamp)> = self
             .messages
             .values()
             .filter(|m| m.account == mailbox.account)

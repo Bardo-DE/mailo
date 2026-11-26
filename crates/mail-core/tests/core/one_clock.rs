@@ -1,7 +1,7 @@
 //! One writer for the hours of the day.
 //!
 //! The snooze menu wrote twelve hours while every other surface wrote twenty-four, each with a
-//! chrono pattern of its own. Every time of day a person reads now goes through
+//! strftime pattern of its own. Every time of day a person reads now goes through
 //! `mail_logic::when::time_of_day`, which takes the person's clock; this keeps a surface from
 //! writing an hour by itself again. The files below write or read hours for machines, not for
 //! people, and say so.
@@ -16,6 +16,10 @@ const ALLOWED: &[(&str, &str)] = &[
         "mail-reader/src/print.rs",
         "below mail-core, so it cannot call time_of_day; told the clock as a bool, and \
          mail-core's print tests hold the two to the same words",
+    ),
+    (
+        "mail-mime/src/stamp.rs",
+        "the RFC 5322 Date header a sent message carries, read by mail programs, not by a person",
     ),
     (
         "mail-logic/src/snooze.rs",
@@ -56,7 +60,7 @@ const ALLOWED: &[(&str, &str)] = &[
     ),
 ];
 
-/// chrono's hour patterns: `%H:%M` and every one that writes a twelve-hour clock or a whole
+/// strftime's hour patterns: `%H:%M` and every one that writes a twelve-hour clock or a whole
 /// time. Each but the first must not run on into a letter or digit, so `%PDF` is not `%P`.
 const PATTERNS: &[&str] = &[
     "%H:%M", "%I", "%-I", "%l", "%p", "%P", "%r", "%R", "%T", "%X", "%k",

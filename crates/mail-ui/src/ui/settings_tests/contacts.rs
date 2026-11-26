@@ -3,7 +3,6 @@
 
 use std::sync::Arc;
 
-use chrono::{DateTime, TimeZone, Utc};
 use mail_client::testing::core::contacts::Origin;
 use mail_client::testing::{SqliteStore, Store};
 use mail_domain::*;
@@ -22,10 +21,9 @@ pub(in crate::ui) const HEARD: &str = "dana@example.test";
 /// A no-reply sender, never written to: never suggested.
 pub(in crate::ui) const NO_REPLY: &str = "no-reply@daily.example.test";
 
-fn at(day: i64) -> DateTime<Utc> {
-    Utc.timestamp_opt(1_700_000_000 + day * 86_400, 0)
-        .single()
-        .unwrap_or_else(|| panic!("a real instant"))
+fn at(day: i64) -> jiff::Timestamp {
+    jiff::Timestamp::from_second(1_700_000_000 + day * 86_400)
+        .unwrap_or_else(|why| panic!("a real instant: {why}"))
 }
 
 fn addr(name: Option<&str>, email: &str) -> Address {
@@ -96,7 +94,7 @@ fn deliver(store: &SqliteStore, m: &Message) {
                 provider_threads: Vec::new(),
                 gone: vec![],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap_or_else(|why| panic!("ingest {}: {why}", m.subject));
 }

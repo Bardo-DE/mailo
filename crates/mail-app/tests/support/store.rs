@@ -31,7 +31,7 @@ pub fn gmail_caps() -> AccountCaps {
         top: Supported::Absent,
         pipelining: Supported::Yes,
         connections: ConnectionBudget::default(),
-        observed_at: chrono::Utc::now(),
+        observed_at: jiff::Timestamp::now(),
     }
 }
 
@@ -83,7 +83,8 @@ pub fn account(
         None,
     );
     if let Some(caps) = caps {
-        mail_core::fixtures::seed::seed_caps(&store, account, caps, chrono::Utc::now()).unwrap();
+        mail_core::fixtures::seed::seed_caps(&store, account, caps, jiff::Timestamp::now())
+            .unwrap();
     }
     store
 }
@@ -110,7 +111,7 @@ pub fn deliver(store: &SqliteStore, account: AccountId, uidl: &str, raw: String)
             raw: raw.into_bytes(),
         }],
         false,
-        chrono::Utc::now(),
+        jiff::Timestamp::now(),
     )
     .unwrap();
 }
@@ -118,9 +119,13 @@ pub fn deliver(store: &SqliteStore, account: AccountId, uidl: &str, raw: String)
 /// A store in `dir` holding what `seed` says.
 pub fn seeded_with(dir: &Path, seed: Seed) -> Arc<SqliteStore> {
     let store = account(dir, seed.account.clone(), seed.address, seed.caps.as_ref());
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     for (n, (from, subject)) in seed.inbox.iter().enumerate() {
-        let date = (now - chrono::Duration::hours(n as i64 + 1)).to_rfc2822();
+        let date = jiff::fmt::rfc2822::to_string(
+            &(now - jiff::SignedDuration::from_hours(n as i64 + 1))
+                .to_zoned(jiff::tz::TimeZone::UTC),
+        )
+        .expect("a date");
         let prefix = seed.prefix;
         // So a test can tell the letters apart by their text.
         let text = format!("The body of {subject}.");

@@ -34,7 +34,7 @@ mail-pim.workspace = true
 account-core.workspace = true
 account-provider.workspace = true
 account-secrets.workspace = true
-chrono.workspace = true
+jiff.workspace = true
 log.workspace = true
 # The folder Open writes a part into before the system opens it: made fresh for each run, named so
 # no one can guess it, and only its owner's.

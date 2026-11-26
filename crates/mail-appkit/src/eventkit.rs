@@ -18,7 +18,6 @@
 
 use account_calendar::{CalendarError, CalendarRef, CalendarStore, Date, Event, Stored, When};
 use block2::RcBlock;
-use chrono::{Local, NaiveDate, NaiveTime, TimeZone};
 use objc2::rc::Retained;
 use objc2::runtime::{Bool, NSObjectProtocol};
 use objc2::sel;
@@ -64,16 +63,21 @@ pub(crate) fn urn(uid: &str) -> String {
 
 /// Seconds since the epoch of local midnight on `date`, or of its last second.
 pub(crate) fn day_edge(date: Date, last_second: bool) -> Option<i64> {
-    let day = NaiveDate::from_ymd_opt(date.year, u32::from(date.month), u32::from(date.day))?;
+    let day = jiff::civil::Date::new(
+        i16::try_from(date.year).ok()?,
+        i8::try_from(date.month).ok()?,
+        i8::try_from(date.day).ok()?,
+    )
+    .ok()?;
     let time = if last_second {
-        NaiveTime::from_hms_opt(23, 59, 59)?
+        jiff::civil::time(23, 59, 59, 0)
     } else {
-        NaiveTime::MIN
+        jiff::civil::Time::MIN
     };
-    Local
-        .from_local_datetime(&day.and_time(time))
-        .earliest()
-        .map(|at| at.timestamp())
+    day.to_datetime(time)
+        .to_zoned(jiff::tz::TimeZone::system())
+        .ok()
+        .map(|at| at.timestamp().as_second())
 }
 
 /// The kinds of failure EventKit's answers come to.
@@ -143,7 +147,7 @@ fn calendar_in(store: &EKEventStore, id: &str) -> Option<Retained<EKCalendar>> {
 
 /// The event with `uid` in `calendar` (or anywhere when `calendar` is empty or unknown).
 fn locate(store: &EKEventStore, calendar: &str, uid: &str) -> Option<Retained<EKEvent>> {
-    let now = chrono::Utc::now().timestamp();
+    let now = jiff::Timestamp::now().as_second();
     let day = 86_400;
     // SAFETY: dates, a predicate and a search on a store this thread owns.
     unsafe {

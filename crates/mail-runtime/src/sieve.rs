@@ -7,7 +7,7 @@
 
 use crate::{Cancel, RuntimeError, drive};
 use account_core::Credential;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{Rule, Vacation};
 use mail_net::Transport;
 pub use mail_proto::sieve::Pushed;
@@ -70,7 +70,7 @@ pub async fn push(
     auth: &SieveAuth,
     wanted: Wanted<'_>,
     takeover: Takeover,
-    now: DateTime<Utc>,
+    now: Timestamp,
     cancel: &mut Cancel,
 ) -> Result<Pushed, RuntimeError> {
     let Wanted {

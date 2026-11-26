@@ -26,7 +26,7 @@ fn seeded(dir: &std::path::Path) -> SqliteStore {
             smtp_port: 465,
             login: None,
         },
-        chrono::Utc::now(),
+        jiff::Timestamp::now(),
     )
     .plan;
     mail_store::testing::seed_account_plan(&store, account(), "me@provider.example", &plan, None);
@@ -55,7 +55,7 @@ fn arrive(store: &SqliteStore, n: u32, from: &str, headers: &str) -> Message {
             raw: raw.into_bytes(),
         }],
         false,
-        chrono::Utc::now(),
+        jiff::Timestamp::now(),
     )
     .unwrap();
     let rfc = format!("note{n}@sender.example");
@@ -72,7 +72,7 @@ fn arrive(store: &SqliteStore, n: u32, from: &str, headers: &str) -> Message {
                     limit: 5,
                 },
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap()
         .items
@@ -148,7 +148,7 @@ fn blocking_makes_exactly_one_rule_and_unblocking_takes_it_back() {
     let matching = store
         .count(
             &Filter::And(vec![Filter::Account(account()), kept.filter.clone()]),
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     assert_eq!(matching, 1);

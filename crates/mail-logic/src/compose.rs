@@ -7,7 +7,7 @@ pub mod doc;
 pub mod weight;
 
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{DraftId, ReplyScope};
 
 /// Where [`copy_myself`] puts the sender's own address.
@@ -71,7 +71,7 @@ pub enum Leaves {
     /// As soon as a pass drains the outbox.
     Now,
     /// Not before this instant. The draft shows [`SendState::Scheduled`] until it goes.
-    At(DateTime<Utc>),
+    At(Timestamp),
 }
 
 /// The media type an attached message goes as.
@@ -107,7 +107,7 @@ pub struct Redirected {
     /// The id its outbox entry is keyed by. No draft has it.
     pub draft: DraftId,
     /// When it was redirected.
-    pub at: DateTime<Utc>,
+    pub at: Timestamp,
 }
 
 /// What a message's body was written as.

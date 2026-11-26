@@ -66,7 +66,7 @@ tokio = { version = "1", features = ["rt", "macros", "time", "net", "io-util", "
 # several servers, and running them one after another spends the sum of their waiting.
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json", "charset", "http2"] }
-chrono.workspace = true
+jiff.workspace = true
 # Only the error type: a `re:/pattern/` the search refuses is `CoreError::Regex`. The search is `mail-logic`'s.
 regex = { version = "1" }
 # Provider icons, and the reader's attachment previews (`preview.rs`): PNG, JPEG, GIF and WebP,

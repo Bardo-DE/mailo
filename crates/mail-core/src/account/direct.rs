@@ -11,7 +11,7 @@
 use std::future::Future;
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::AuthPlan;
 use mail_domain::presets::{self, Preset};
 use mail_secrets::authorize::{SignInFault, identity_scopes, sign_in_told, whoami};
@@ -42,7 +42,7 @@ pub struct Direct<'a> {
     pub profiles: &'a Profiles,
     /// How long the browser has to come back ([`WAIT`]).
     pub wait: Duration,
-    pub now: DateTime<Utc>,
+    pub now: Timestamp,
 }
 
 // By hand: the browser is a closure.
@@ -106,7 +106,7 @@ pub async fn sign_in_with(
             let _ = unopened.send(why.to_string());
         }
     };
-    let at = base_time::UnixSeconds(now.timestamp());
+    let at = base_time::UnixSeconds(now.as_second());
     let signing = sign_in_told(&client, &scopes, &on_url, at, wait);
     let credential = tokio::select! {
         biased;
@@ -167,7 +167,7 @@ fn stored(
     store: &SqliteStore,
     address: &str,
     issuer: Issuer,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Preset, SignInError> {
     let address = address.to_lowercase();
     let account = store

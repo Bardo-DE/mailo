@@ -1,7 +1,7 @@
 //! A value read from the store and kept read: what a [`Query`] answers, as a [`Live`].
 
 use crate::ClientError;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_store::{Generation, SqliteStore, Topics};
 use parking_lot::Mutex;
 use std::sync::Arc;
@@ -28,7 +28,7 @@ pub trait Query: Clone + Eq + Send + Sync + 'static {
 
     /// Read it. Every read made here is of one moment of the database
     /// ([`SqliteStore::read_pinned`]), and `now` is the client's clock.
-    fn run(&self, store: &SqliteStore, now: DateTime<Utc>) -> Result<Self::Output, ClientError>;
+    fn run(&self, store: &SqliteStore, now: Timestamp) -> Result<Self::Output, ClientError>;
 }
 
 /// A [`Query::bucket`] from what a query is made of.
@@ -204,7 +204,7 @@ pub(crate) trait Job: Send + Sync {
     fn stale(&self) -> bool;
     /// Read it, and keep the answer. Whether it went stale while being read and wants the queue
     /// again.
-    fn run(&self, store: &SqliteStore, now: DateTime<Utc>) -> bool;
+    fn run(&self, store: &SqliteStore, now: Timestamp) -> bool;
 }
 
 /// One query's value, shared by every [`Live`] for it.
@@ -276,7 +276,7 @@ impl<Q: Query> Job for Entry<Q> {
         true
     }
 
-    fn run(&self, store: &SqliteStore, now: DateTime<Utc>) -> bool {
+    fn run(&self, store: &SqliteStore, now: Timestamp) -> bool {
         {
             let mut state = self.state.lock();
             state.queued = false;

@@ -1,7 +1,7 @@
 //! A composer's reminder, held in `follow_up_held` (migration 0027) until its message has left.
 
 use crate::error::{CoreError, Logged};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{Draft, DraftId, SendState, ThreadId};
 use mail_store::{SqliteStore, Store};
 
@@ -14,8 +14,8 @@ pub fn after_queue(
     store: &SqliteStore,
     draft: &Draft,
     raw: &[u8],
-    at: Option<DateTime<Utc>>,
-    set: DateTime<Utc>,
+    at: Option<Timestamp>,
+    set: Timestamp,
 ) -> Result<(), CoreError> {
     release(store, draft.id)?;
     let Some(at) = at else {

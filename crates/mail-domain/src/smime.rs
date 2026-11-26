@@ -12,7 +12,7 @@
 
 use crate::error::ParseFingerprintError;
 use crate::pgp::{Coverage, KeyTrust, SecretHeld};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::str::FromStr;
@@ -105,8 +105,8 @@ pub struct SmimeCert {
     /// The addresses it is for, lower-cased: its subject alternative name's `rfc822Name`s, or
     /// when it has none, its subject's `emailAddress`.
     pub emails: Vec<String>,
-    pub not_before: DateTime<Utc>,
-    pub not_after: DateTime<Utc>,
+    pub not_before: Timestamp,
+    pub not_after: Timestamp,
     /// The certificate, DER.
     pub der: Vec<u8>,
     /// The issuers' certificates that came with it (DER, nearest first): from the identity file
@@ -114,8 +114,8 @@ pub struct SmimeCert {
     /// chain is built from when a message does not carry one.
     pub chain: Vec<Vec<u8>>,
     pub source: CertSource,
-    pub first_seen: DateTime<Utc>,
-    pub last_seen: DateTime<Utc>,
+    pub first_seen: Timestamp,
+    pub last_seen: Timestamp,
     /// Whether the user has said to trust it: a certificate marked [`KeyTrust::Verified`] is a
     /// trust anchor of its own, beside the operating system's, for itself and for everything it
     /// issued.
@@ -186,7 +186,7 @@ impl SmimeCert {
     }
 
     /// Whether it is valid at `at` by its own dates. Says nothing of who issued it.
-    pub fn current_at(&self, at: DateTime<Utc>) -> bool {
+    pub fn current_at(&self, at: Timestamp) -> bool {
         self.not_before <= at && at <= self.not_after
     }
 }
@@ -200,9 +200,9 @@ pub enum CertProblem {
     Untrusted,
     /// It, or an issuer in its chain, had expired at the moment it was checked for: the signing
     /// time the message states, or now when it states none.
-    Expired { not_after: DateTime<Utc> },
+    Expired { not_after: Timestamp },
     /// It, or an issuer in its chain, was not yet valid at that moment.
-    NotYetValid { not_before: DateTime<Utc> },
+    NotYetValid { not_before: Timestamp },
     /// Its key usage or extended key usage does not allow signing mail (RFC 8550 §4.4).
     NotForEmail,
     /// It does not name the address the message is from.
@@ -283,7 +283,7 @@ mod tests {
     use super::*;
 
     fn cert(source: CertSource, seen: i64) -> SmimeCert {
-        let at = DateTime::from_timestamp(1_700_000_000 + seen, 0).unwrap();
+        let at = Timestamp::from_second(1_700_000_000 + seen).unwrap();
         SmimeCert {
             fingerprint: CertFingerprint([9; 32]),
             subject: "CN=A".to_owned(),

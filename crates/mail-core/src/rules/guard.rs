@@ -7,7 +7,7 @@
 //! decides.
 
 use crate::error::CoreError;
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::Timestamp;
 use mail_domain::Message;
 use mail_logic::arrival::DraftRequest;
 use mail_logic::own::Own;
@@ -22,7 +22,7 @@ pub fn guard(
     message: &Message,
     own: &Own,
     occasion: Occasion,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<(), Refusal> {
     let Some(sends) = Sends::of(&left.action) else {
         // Saying it arrived sends nothing.
@@ -33,7 +33,7 @@ pub fn guard(
         .or_else_none("a rule could not read a message");
     headers_allow(raw.as_deref(), &message.from.email, own, sends)?;
     if sends == Sends::Reply {
-        let within = TimeDelta::days(i64::from(left.reply_days));
+        let within = jiff::SignedDuration::from_hours(24 * i64::from(left.reply_days));
         let free = store
             .claim_reply(left.rule, &message.from.email, now, within)
             .unwrap_or(false);

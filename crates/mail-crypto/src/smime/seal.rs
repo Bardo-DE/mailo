@@ -20,7 +20,6 @@ use super::smime_error;
 use crate::CryptoError;
 use crate::openpgp::Rng;
 use crate::openpgp::entity::{Entity, crlf, field_name, fields, is_content_field};
-use chrono::{DateTime, Utc};
 use cms::builder::{
     ContentEncryptionAlgorithm, EnvelopedDataBuilder, KeyEncryptionInfo,
     KeyTransRecipientInfoBuilder,
@@ -33,6 +32,7 @@ use cms::signed_data::{
 };
 use der::asn1::{OctetString, SetOfVec};
 use der::{Any, Decode, Encode};
+use jiff::Timestamp;
 use mail_domain::Mode;
 use x509_cert::attr::Attribute;
 
@@ -46,7 +46,7 @@ pub struct Sealing<'a> {
     /// Required to encrypt.
     pub recipients: &'a [Cert],
     /// The signing time.
-    pub now: DateTime<Utc>,
+    pub now: Timestamp,
     /// What the MIME boundary opens with, before `-smime-` and the random part: the caller's own
     /// product token, so this crate names no product.
     pub boundary_prefix: &'a str,
@@ -108,7 +108,7 @@ fn base64_lines(bytes: &[u8]) -> Vec<u8> {
 fn signed(
     entity: &[u8],
     signer: &Identity,
-    now: DateTime<Utc>,
+    now: Timestamp,
     boundary_prefix: &str,
     rng: &mut impl Rng,
 ) -> Result<Vec<u8>, CryptoError> {
@@ -173,10 +173,10 @@ fn signed_data(
     entity: &[u8],
     signer: &Identity,
     digest: DigestAlg,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Vec<u8>, CryptoError> {
     let content_digest = digest.hash(entity);
-    let since = std::time::Duration::from_secs(u64::try_from(now.timestamp()).unwrap_or(0));
+    let since = std::time::Duration::from_secs(u64::try_from(now.as_second()).unwrap_or(0));
     // UTCTime through 2049, GeneralizedTime after (RFC 5652 §11.3).
     let time = match der::asn1::UtcTime::from_unix_duration(since) {
         Ok(utc) => x509_cert::time::Time::UtcTime(utc),

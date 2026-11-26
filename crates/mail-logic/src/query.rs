@@ -36,7 +36,8 @@
 //! its own rather than together.
 
 use account_core::AccountId;
-use chrono::{DateTime, NaiveDate, TimeZone, Utc};
+use jiff::Timestamp;
+use jiff::civil::Date;
 use mail_domain::{
     Category, DateRange, Filter, LabelId, MailboxRole, ReadState, Star, TextMatch, Words,
 };
@@ -140,7 +141,7 @@ impl Names for Known<'_> {
 ///
 /// A *list* rather than one id, because `UNIQUE (account, name)` means the same word can name a
 /// label on each account, and someone who types `label:travel` means the word.
-pub fn parse_with<Tz: TimeZone>(input: &str, zone: &Tz, label: &dyn Names) -> Filter {
+pub fn parse_with(input: &str, zone: &jiff::tz::TimeZone, label: &dyn Names) -> Filter {
     let mut clauses: Vec<Filter> = Vec::new();
     let mut words: Vec<String> = Vec::new();
 
@@ -295,7 +296,7 @@ fn tokenize(input: &str) -> Vec<Token> {
 }
 
 /// The filter one token means, or `None` when it is just a word.
-fn term<Tz: TimeZone>(token: &Token, zone: &Tz, names: &dyn Names) -> Option<Filter> {
+fn term(token: &Token, zone: &jiff::tz::TimeZone, names: &dyn Names) -> Option<Filter> {
     let wrap = |f: Filter| {
         if token.negated {
             Filter::Not(Box::new(f))
@@ -387,11 +388,10 @@ fn mailbox(value: &str) -> Option<MailboxRole> {
 ///
 /// In their zone and not UTC for the reason every date in this project is: "after 2026-09-22"
 /// typed in Taipei means after midnight there, which is eight hours before midnight in London.
-fn midnight<Tz: TimeZone>(value: &str, zone: &Tz) -> Option<DateTime<Utc>> {
-    let date = NaiveDate::parse_from_str(value, "%Y-%m-%d").ok()?;
-    zone.from_local_datetime(&date.and_hms_opt(0, 0, 0)?)
-        .earliest()
-        .map(|t| t.with_timezone(&Utc))
+fn midnight(value: &str, zone: &jiff::tz::TimeZone) -> Option<Timestamp> {
+    let date = Date::strptime("%Y-%m-%d", value).ok()?;
+    zone.to_timestamp(date.to_datetime(jiff::civil::Time::midnight()))
+        .ok()
 }
 
 /// A span typed as a count and a unit: `7d`, `2w`, `3m` (months of thirty days), `1y`. A bare
@@ -472,7 +472,7 @@ mod category_tests {
     use super::*;
 
     fn parsed(input: &str) -> Filter {
-        parse_with(input, &Utc, &super::unnamed)
+        parse_with(input, &jiff::tz::TimeZone::UTC, &super::unnamed)
     }
 
     #[test]

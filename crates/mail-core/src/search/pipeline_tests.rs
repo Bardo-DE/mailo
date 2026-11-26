@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{Filter, PageReq, ReadState, Star, ThreadId, ThreadSummary};
 
 use mail_domain::Term;
@@ -16,7 +16,7 @@ fn searched(input: &str, store: &mail_store::SqliteStore) -> Searched {
         input,
         &StoreSource(store),
         &Affinity::default(),
-        &Utc,
+        &jiff::tz::TimeZone::UTC,
         &mail_logic::query::unnamed,
         first(100),
         at(10_000),
@@ -99,7 +99,7 @@ impl Source for Asked {
         Vec::new()
     }
 
-    fn listed(&self, _: &Filter, page: PageReq, _: DateTime<Utc>) -> Vec<ThreadSummary> {
+    fn listed(&self, _: &Filter, page: PageReq, _: Timestamp) -> Vec<ThreadSummary> {
         self.listed.borrow_mut().push(page.limit);
         // A full page, so the window the strip is handed can be told apart from none at all.
         (0..u128::from(page.limit))
@@ -112,7 +112,7 @@ impl Source for Asked {
         _: &Filter,
         k: usize,
         window: &[ThreadId],
-        _: DateTime<Utc>,
+        _: Timestamp,
     ) -> Vec<(ThreadSummary, f64)> {
         self.top.borrow_mut().push((k, window.len()));
         Vec::new()
@@ -137,7 +137,7 @@ fn a_search_asks_for_one_page_and_a_bounded_window_never_every_match() {
             input,
             &asked,
             &Affinity::default(),
-            &Utc,
+            &jiff::tz::TimeZone::UTC,
             &mail_logic::query::unnamed,
             first(100),
             at(0),

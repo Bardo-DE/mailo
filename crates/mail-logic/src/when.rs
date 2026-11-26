@@ -1,7 +1,9 @@
 //! Writing an instant the way the person reading it keeps time: the list's column, the
 //! reader's header, the attribution line above quoted text.
 
-use chrono::{DateTime, Datelike as _, NaiveDate, NaiveTime, TimeZone, Timelike, Utc};
+use jiff::civil::{Date, Time};
+use jiff::tz::TimeZone;
+use jiff::{Timestamp, Zoned};
 
 /// How the person reading keeps the hours of the day: `14:05` or `2:05 PM`.
 ///
@@ -22,15 +24,19 @@ pub enum Clock {
 ///
 /// The one place an hour is written for a person. The snooze menu wrote twelve hours while
 /// everything around it wrote twenty-four, each with its own pattern; every stamp below, and
-/// every surface that shows an hour, now comes here. Takes anything with a time of day, so a
-/// calendar's floating times (no zone) are written the same way as an instant in one.
-pub fn time_of_day(at: &impl Timelike, clock: Clock) -> String {
-    let time = NaiveTime::from_hms_opt(at.hour(), at.minute(), 0).unwrap_or(NaiveTime::MIN);
+/// every surface that shows an hour, now comes here. A calendar's floating times (no zone) come through
+/// `hour_text`, which writes them the same way.
+pub fn time_of_day(at: &Zoned, clock: Clock) -> String {
+    hour_text(at.time(), clock)
+}
+
+/// [`time_of_day`] for a time with no zone: a calendar's floating times.
+pub(crate) fn hour_text(at: Time, clock: Clock) -> String {
     let pattern = match clock {
         Clock::H12 => "%-I:%M %p",
         Clock::H24 => "%H:%M",
     };
-    time.format(pattern).to_string()
+    at.strftime(pattern).to_string()
 }
 
 /// Where an instant appears, and therefore how much of it is written.
@@ -77,60 +83,44 @@ impl Stamp {
 ///
 /// `now` is a parameter for the usual reason: a function that reads the clock decides its own
 /// test's answer.
-pub fn listed<Tz: TimeZone>(
-    instant: DateTime<Utc>,
-    now: DateTime<Utc>,
-    zone: &Tz,
-    clock: Clock,
-) -> String
-where
-    Tz::Offset: std::fmt::Display,
-{
-    let then = instant.with_timezone(zone);
-    let today = now.with_timezone(zone);
+pub fn listed(instant: Timestamp, now: Timestamp, zone: &TimeZone, clock: Clock) -> String {
+    let then = instant.to_zoned(zone.clone());
+    let today = now.to_zoned(zone.clone());
     // Calendar days, not elapsed hours: 23:50 yesterday is not "today" because it is within
     // twenty-four hours, and 00:10 this morning is.
-    let days = days_between(then.date_naive(), today.date_naive());
+    let days = days_between(then.date(), today.date());
     if days == 0 {
         time_of_day(&then, clock)
     } else if (1..7).contains(&days) {
-        then.format("%a").to_string()
-    } else if then.format("%Y").to_string() == today.format("%Y").to_string() {
-        then.format("%b %d").to_string()
+        then.strftime("%a").to_string()
+    } else if then.year() == today.year() {
+        then.strftime("%b %d").to_string()
     } else {
         // A year old. The year is the only part that still says anything.
-        then.format("%Y-%m-%d").to_string()
+        then.strftime("%Y-%m-%d").to_string()
     }
 }
 
 /// How many calendar days `to` is after `from`; negative when it is before.
-fn days_between(from: NaiveDate, to: NaiveDate) -> i64 {
-    to.signed_duration_since(from).num_days()
+fn days_between(from: Date, to: Date) -> i64 {
+    i64::from((to - from).get_days())
 }
 
 /// A time to come as a person says it: `Today 17:00`, `Tomorrow 08:00`, `Tue 08:00` within the
 /// week, `Tue 6 Oct 08:00` past it, with the year only when it is not this one. The one wording
 /// for a time something waits until: the window's Sends menu and outbox pill, and the command
 /// line's scheduled sends.
-pub fn upcoming<Tz: TimeZone>(
-    instant: DateTime<Utc>,
-    now: DateTime<Utc>,
-    zone: &Tz,
-    clock: Clock,
-) -> String
-where
-    Tz::Offset: std::fmt::Display,
-{
-    let there = instant.with_timezone(zone);
-    let here = now.with_timezone(zone);
+pub fn upcoming(instant: Timestamp, now: Timestamp, zone: &TimeZone, clock: Clock) -> String {
+    let there = instant.to_zoned(zone.clone());
+    let here = now.to_zoned(zone.clone());
     let clock = time_of_day(&there, clock);
-    match days_between(here.date_naive(), there.date_naive()) {
+    match days_between(here.date(), there.date()) {
         -1 => format!("Yesterday {clock}"),
         0 => format!("Today {clock}"),
         1 => format!("Tomorrow {clock}"),
-        2..=6 => format!("{} {clock}", there.format("%a")),
-        _ if there.year() == here.year() => format!("{} {clock}", there.format("%a %-d %b")),
-        _ => format!("{} {clock}", there.format("%a %-d %b %Y")),
+        2..=6 => format!("{} {clock}", there.strftime("%a")),
+        _ if there.year() == here.year() => format!("{} {clock}", there.strftime("%a %-d %b")),
+        _ => format!("{} {clock}", there.strftime("%a %-d %b %Y")),
     }
 }
 
@@ -138,7 +128,7 @@ where
 ///
 /// Every instant is stored in UTC, which is the only sane way to keep one, and every instant a
 /// person reads is in their own zone. Nothing converted between the two: the list, the reader
-/// and the drafts list each formatted the `DateTime<Utc>` directly. On this machine —
+/// and the drafts list each formatted the `Timestamp` directly. On this machine —
 /// `Asia/Taipei`, `+0800` — mail that arrived at 09:02 was shown as 01:02, and every message
 /// that arrived after 16:00 was filed under the previous day. At the moment this was found the
 /// clock read 07:25 on the 22nd and the whole application was showing the 21st.
@@ -148,14 +138,11 @@ where
 /// machine set to UTC is the bug passing.
 ///
 /// The hour is written as `clock` says ([`time_of_day`]).
-pub fn stamp<Tz: TimeZone>(instant: DateTime<Utc>, zone: &Tz, stamp: Stamp, clock: Clock) -> String
-where
-    Tz::Offset: std::fmt::Display,
-{
-    let there = instant.with_timezone(zone);
+pub fn stamp(instant: Timestamp, zone: &TimeZone, stamp: Stamp, clock: Clock) -> String {
+    let there = instant.to_zoned(zone.clone());
     let time = time_of_day(&there, clock);
     match stamp.day() {
-        Some(day) => format!("{} {time}", there.format(day)),
+        Some(day) => format!("{} {time}", there.strftime(day)),
         None => time,
     }
 }
@@ -164,15 +151,19 @@ where
 #[cfg(test)]
 mod stamps {
     use super::*;
-    use chrono::FixedOffset;
+    use jiff::tz::Offset;
 
-    fn taipei() -> FixedOffset {
-        FixedOffset::east_opt(8 * 3600).unwrap()
+    fn taipei() -> TimeZone {
+        TimeZone::fixed(Offset::from_seconds(8 * 3600).unwrap())
     }
 
     /// 2026-09-22 09:02 in Taipei, which is 01:02 the same day in UTC.
-    fn morning() -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 9, 22, 1, 2, 0).unwrap()
+    fn morning() -> Timestamp {
+        jiff::civil::date(2026, 9, 22)
+            .at(1, 2, 0, 0)
+            .to_zoned(TimeZone::UTC)
+            .unwrap()
+            .timestamp()
     }
 
     #[test]
@@ -195,20 +186,31 @@ mod stamps {
         // arrived after 16:00 local carried the previous day's date — which is precisely the
         // state the application was in when this was found: the clock read the 22nd and every
         // row said the 21st.
-        let evening = Utc.with_ymd_and_hms(2026, 9, 21, 23, 30, 0).unwrap();
+        let evening = jiff::civil::date(2026, 9, 21)
+            .at(23, 30, 0, 0)
+            .to_zoned(TimeZone::UTC)
+            .unwrap()
+            .timestamp();
         assert_eq!(
             stamp(evening, &taipei(), Stamp::Row, Clock::H24),
             "09-22 07:30"
         );
-        assert_eq!(stamp(evening, &Utc, Stamp::Row, Clock::H24), "09-21 23:30");
+        assert_eq!(
+            stamp(evening, &TimeZone::UTC, Stamp::Row, Clock::H24),
+            "09-21 23:30"
+        );
     }
 
     #[test]
     fn a_zone_behind_utc_rolls_the_other_way() {
         // Not "add eight hours somewhere". New York is five behind, so the same instant is the
         // day before, and a client that only ever shifted forward would be wrong here.
-        let newyork = FixedOffset::west_opt(5 * 3600).unwrap();
-        let just_after_midnight = Utc.with_ymd_and_hms(2026, 9, 22, 3, 15, 0).unwrap();
+        let newyork = TimeZone::fixed(jiff::tz::Offset::from_seconds(-5 * 3600).unwrap());
+        let just_after_midnight = jiff::civil::date(2026, 9, 22)
+            .at(3, 15, 0, 0)
+            .to_zoned(TimeZone::UTC)
+            .unwrap()
+            .timestamp();
         assert_eq!(
             stamp(just_after_midnight, &newyork, Stamp::Row, Clock::H24),
             "09-21 22:15"
@@ -216,8 +218,12 @@ mod stamps {
     }
 
     /// The clock reads 2026-09-22 14:00 in Taipei.
-    fn now() -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 9, 22, 6, 0, 0).unwrap()
+    fn now() -> Timestamp {
+        jiff::civil::date(2026, 9, 22)
+            .at(6, 0, 0, 0)
+            .to_zoned(TimeZone::UTC)
+            .unwrap()
+            .timestamp()
     }
 
     #[test]
@@ -227,13 +233,25 @@ mod stamps {
         let zone = taipei();
         assert_eq!(listed(morning(), now(), &zone, Clock::H24), "09:02");
         // Yesterday evening in Taipei, which is a different calendar day and so not a time.
-        let yesterday = Utc.with_ymd_and_hms(2026, 9, 21, 12, 0, 0).unwrap();
+        let yesterday = jiff::civil::date(2026, 9, 21)
+            .at(12, 0, 0, 0)
+            .to_zoned(TimeZone::UTC)
+            .unwrap()
+            .timestamp();
         assert_eq!(listed(yesterday, now(), &zone, Clock::H24), "Mon");
         // Three weeks: past the weekday window, inside the year.
-        let weeks_ago = Utc.with_ymd_and_hms(2026, 9, 1, 2, 0, 0).unwrap();
+        let weeks_ago = jiff::civil::date(2026, 9, 1)
+            .at(2, 0, 0, 0)
+            .to_zoned(TimeZone::UTC)
+            .unwrap()
+            .timestamp();
         assert_eq!(listed(weeks_ago, now(), &zone, Clock::H24), "Sep 01");
         // Last year, where the year is the only part still worth printing.
-        let old = Utc.with_ymd_and_hms(2024, 11, 14, 22, 13, 0).unwrap();
+        let old = jiff::civil::date(2024, 11, 14)
+            .at(22, 13, 0, 0)
+            .to_zoned(TimeZone::UTC)
+            .unwrap()
+            .timestamp();
         assert_eq!(listed(old, now(), &zone, Clock::H24), "2024-11-15");
     }
 
@@ -242,12 +260,20 @@ mod stamps {
         // 00:10 this morning is today although it is fourteen hours ago; 23:50 last night is
         // not, although it is fourteen hours ago too. Elapsed-hours arithmetic gets both wrong.
         let zone = taipei();
-        let just_after_midnight = Utc.with_ymd_and_hms(2026, 9, 21, 16, 10, 0).unwrap();
+        let just_after_midnight = jiff::civil::date(2026, 9, 21)
+            .at(16, 10, 0, 0)
+            .to_zoned(TimeZone::UTC)
+            .unwrap()
+            .timestamp();
         assert_eq!(
             listed(just_after_midnight, now(), &zone, Clock::H24),
             "00:10"
         );
-        let late_last_night = Utc.with_ymd_and_hms(2026, 9, 21, 15, 50, 0).unwrap();
+        let late_last_night = jiff::civil::date(2026, 9, 21)
+            .at(15, 50, 0, 0)
+            .to_zoned(TimeZone::UTC)
+            .unwrap()
+            .timestamp();
         assert_eq!(listed(late_last_night, now(), &zone, Clock::H24), "Mon");
     }
 
@@ -255,7 +281,7 @@ mod stamps {
     fn the_list_stamp_is_in_the_readers_zone_too() {
         // The same instant is today in Taipei and yesterday in New York, so the two disagree
         // about which shape to use at all — not just about the digits.
-        let newyork = chrono::FixedOffset::west_opt(5 * 3600).unwrap();
+        let newyork = TimeZone::fixed(jiff::tz::Offset::from_seconds(-5 * 3600).unwrap());
         assert_eq!(listed(morning(), now(), &taipei(), Clock::H24), "09:02");
         assert_eq!(listed(morning(), now(), &newyork, Clock::H24), "Mon");
     }
@@ -265,14 +291,14 @@ mod stamps {
         // Someone whose machine is on UTC must see what was stored — this is the case that
         // made the bug invisible, because it is the one every test machine is in.
         assert_eq!(
-            stamp(morning(), &Utc, Stamp::Full, Clock::H24),
+            stamp(morning(), &TimeZone::UTC, Stamp::Full, Clock::H24),
             "2026-09-22 01:02"
         );
     }
 
     #[test]
     fn the_hour_is_written_as_the_person_keeps_time() {
-        let at = |h, m| NaiveTime::from_hms_opt(h, m, 0).unwrap();
+        let at = |h, m| Time::new(h, m, 0, 0).unwrap();
         for (time, h24, h12) in [
             (at(14, 5), "14:05", "2:05 PM"),
             (at(0, 0), "00:00", "12:00 AM"),
@@ -280,8 +306,8 @@ mod stamps {
             (at(9, 30), "09:30", "9:30 AM"),
             (at(23, 59), "23:59", "11:59 PM"),
         ] {
-            assert_eq!(time_of_day(&time, Clock::H24), h24);
-            assert_eq!(time_of_day(&time, Clock::H12), h12);
+            assert_eq!(hour_text(time, Clock::H24), h24);
+            assert_eq!(hour_text(time, Clock::H12), h12);
         }
         // Twenty-four hours is what nothing chosen means: what every stamp wrote before.
         assert_eq!(Clock::default(), Clock::H24);
@@ -314,9 +340,17 @@ mod stamps {
         let zone = taipei();
         assert_eq!(listed(morning(), now(), &zone, Clock::H12), "9:02 AM");
         // Only today's row is an hour; the other shapes have none to write.
-        let yesterday = Utc.with_ymd_and_hms(2026, 9, 21, 12, 0, 0).unwrap();
+        let yesterday = jiff::civil::date(2026, 9, 21)
+            .at(12, 0, 0, 0)
+            .to_zoned(TimeZone::UTC)
+            .unwrap()
+            .timestamp();
         assert_eq!(listed(yesterday, now(), &zone, Clock::H12), "Mon");
-        let tomorrow_evening = Utc.with_ymd_and_hms(2026, 9, 23, 11, 0, 0).unwrap();
+        let tomorrow_evening = jiff::civil::date(2026, 9, 23)
+            .at(11, 0, 0, 0)
+            .to_zoned(TimeZone::UTC)
+            .unwrap()
+            .timestamp();
         assert_eq!(
             upcoming(tomorrow_evening, now(), &zone, Clock::H12),
             "Tomorrow 7:00 PM"

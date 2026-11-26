@@ -4,7 +4,7 @@
 //! methods.
 
 use account_core::AccountId;
-use chrono::Local;
+use jiff::tz::TimeZone;
 use mail_core::account::{Receive, Setup};
 use mail_core::{Mail, SqliteStore, Store};
 use mail_domain::*;
@@ -1532,7 +1532,7 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
                     "\n--- {} <{}>  {}\n    {}",
                     message.from.name.as_deref().unwrap_or(""),
                     message.from.email,
-                    mail_logic::when::stamp(message.date, &Local, Stamp::Full, clock),
+                    mail_logic::when::stamp(message.date, &TimeZone::system(), Stamp::Full, clock),
                     message.id
                 );
                 // Asked here rather than only in a window, so a request is never answered by
@@ -1665,7 +1665,7 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
             when,
             now,
         )
-        .map(|held| compose::scheduled(&held, now, &Local, clock))
+        .map(|held| compose::scheduled(&held, now, &TimeZone::system(), clock))
         .map_err(remedy::error),
         Command::Unsend { draft } => mail_core::compose::unsend(store, *draft, now)
             .map(|back| compose::unsent(&back))
@@ -1823,9 +1823,15 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
             mail_edge::block_on(contacts::run(mail, command)).map_err(remedy::error)
         }
         Command::Print { target, out, pages } => {
-            let printed =
-                mail_core::html_document::document(store, *target, &Local, now, *pages, clock)
-                    .map_err(remedy::error)?;
+            let printed = mail_core::html_document::document(
+                store,
+                *target,
+                &TimeZone::system(),
+                now,
+                *pages,
+                clock,
+            )
+            .map_err(remedy::error)?;
             match out {
                 PrintTo::Unsaid | PrintTo::Stdout => Ok(printed.html),
                 PrintTo::File(path) => std::fs::write(path, &printed.html)
@@ -2003,7 +2009,7 @@ fn render_list(items: &[ThreadSummary], clock: mail_logic::when::Clock) -> Strin
             } else {
                 " "
             },
-            mail_logic::when::stamp(summary.last_date, &Local, Stamp::Row, clock),
+            mail_logic::when::stamp(summary.last_date, &TimeZone::system(), Stamp::Row, clock),
             summary.from.shown(),
             summary.subject,
             summary.id

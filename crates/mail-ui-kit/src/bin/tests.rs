@@ -8,7 +8,7 @@ fn summary_in(roles: &[MailboxRole]) -> ThreadSummary {
             name: None,
             email: "a@example.test".to_owned(),
         },
-        last_date: chrono::DateTime::from_timestamp(1_700_000_000, 0).unwrap(),
+        last_date: jiff::Timestamp::from_second(1_700_000_000).unwrap(),
         read: ReadState::Read,
         mailboxes: roles.iter().copied().collect(),
         ..mail_domain::testing::summary()

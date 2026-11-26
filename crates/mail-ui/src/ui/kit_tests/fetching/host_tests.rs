@@ -1,10 +1,14 @@
 //! The link a fetched account starts from, read from a seeded store.
 
-use chrono::{DateTime, TimeZone, Utc};
 use mail_client::fetch::{Link, Live};
 
-fn at(second: i64) -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 10, 1, 12, 0, 0).unwrap() + chrono::TimeDelta::seconds(second)
+fn at(second: i64) -> jiff::Timestamp {
+    jiff::civil::date(2026, 10, 1)
+        .at(12, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp()
+        + jiff::SignedDuration::from_secs(second)
 }
 
 #[test]

@@ -266,7 +266,7 @@ fn an_operation_whose_messages_are_all_gone_has_nothing_to_send() {
         let mut batch = ingest("INBOX");
         batch.gone.push(imap("INBOX", 10));
         store
-            .ingest(acct_account(), batch, chrono::Utc::now())
+            .ingest(acct_account(), batch, jiff::Timestamp::now())
             .unwrap();
         let dispatch = store.outbox_dispatch(moved).unwrap();
         store.outbox_settle(moved, Settle::Ok, at(1)).unwrap();
@@ -327,7 +327,11 @@ fn queue_undoable(
     undo: Change,
 ) -> OutboxId {
     store
-        .apply(acct_account(), &patch(vec![forward]), chrono::Utc::now())
+        .apply(
+            acct_account(),
+            &patch(vec![forward]),
+            jiff::Timestamp::now(),
+        )
         .unwrap();
     store
         .enqueue(acct_account(), intent, &patch(vec![undo]), at(0))
@@ -583,7 +587,7 @@ fn a_refusal_after_part_was_done_puts_back_only_the_rest() {
             Change::MessageMailbox(n.id, MailboxRole::Trash),
         ]);
         store
-            .apply(acct_account(), &forward, chrono::Utc::now())
+            .apply(acct_account(), &forward, jiff::Timestamp::now())
             .unwrap();
         let id = store
             .enqueue(
@@ -650,7 +654,7 @@ fn a_held_thread_id_follows_its_message_and_goes_with_its_address() {
         .provider_threads
         .push((imap("INBOX", 5), "thr-1".to_owned()));
     store
-        .ingest(acct_account(), batch, chrono::Utc::now())
+        .ingest(acct_account(), batch, jiff::Timestamp::now())
         .unwrap();
     let joined = |store: &SqliteStore| {
         store
@@ -682,7 +686,7 @@ fn a_held_thread_id_follows_its_message_and_goes_with_its_address() {
     let mut reset = ingest("Archive");
     reset.validity = UidValidity::Reset;
     store
-        .ingest(acct_account(), reset, chrono::Utc::now())
+        .ingest(acct_account(), reset, jiff::Timestamp::now())
         .unwrap();
     assert_eq!(
         store

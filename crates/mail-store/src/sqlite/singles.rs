@@ -10,7 +10,7 @@
 use super::SqliteStore;
 use super::read::MESSAGE_COLUMNS;
 use crate::{StoreError, sql};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{Cursor, Message, MessageId, Page, Property, Query, SortDir, ThreadSummary};
 use std::collections::HashMap;
 
@@ -70,7 +70,7 @@ impl SqliteStore {
     pub fn messages_listed(
         &self,
         query: &Query,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Page<MessageRow>, StoreError> {
         let compiled = sql::compile(&query.filter, now);
         let column = message_column(query.sort.property);

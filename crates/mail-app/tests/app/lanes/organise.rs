@@ -145,7 +145,7 @@ fn archiving_the_message_shown_alone_leaves_the_rest_of_its_conversation_in_the_
                 limit: 100,
             },
         };
-        let threads = store.threads(&query, chrono::Utc::now()).unwrap().items;
+        let threads = store.threads(&query, jiff::Timestamp::now()).unwrap().items;
         threads
             .iter()
             .filter_map(|summary| store.thread(summary.id).ok())

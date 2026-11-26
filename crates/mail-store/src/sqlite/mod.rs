@@ -735,7 +735,7 @@ impl Drop for Pinned<'_> {
 use crate::contact::{AddressBook, Contact, Origin};
 use crate::{OutboxEntry, Settle, Store, Swept, sql};
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::Term;
 use mail_domain::{
     AccountCaps, Cursor, Draft, DraftId, Filter, Ingest, MailboxRef, Message, MessageId, OutboxId,
@@ -850,11 +850,7 @@ impl Store for SqliteStore {
         Ok(followed)
     }
 
-    fn threads(
-        &self,
-        query: &Query,
-        now: DateTime<Utc>,
-    ) -> Result<Page<ThreadSummary>, StoreError> {
+    fn threads(&self, query: &Query, now: Timestamp) -> Result<Page<ThreadSummary>, StoreError> {
         let db = self.reader();
         let compiled = sql::compile_knowing(&query.filter, now, &|member| {
             few_in(&db, member, sql::FEW_TO_LIST)
@@ -954,14 +950,14 @@ impl Store for SqliteStore {
         filter: &Filter,
         k: usize,
         window: &[ThreadId],
-        _now: DateTime<Utc>,
+        _now: Timestamp,
     ) -> Result<Vec<(ThreadSummary, f64)>, StoreError> {
         // `now` is unused: the window already answered every clause that reads the clock.
         let db = self.reader();
         search::top_hits(self, &db, filter, k, window)
     }
 
-    fn count(&self, filter: &Filter, now: DateTime<Utc>) -> Result<u64, StoreError> {
+    fn count(&self, filter: &Filter, now: Timestamp) -> Result<u64, StoreError> {
         let db = self.reader();
         let compiled = sql::compile_knowing(filter, now, &|member| {
             few_in(&db, member, sql::FEW_TO_COUNT)
@@ -998,12 +994,7 @@ impl Store for SqliteStore {
         }
     }
 
-    fn apply(
-        &self,
-        _account: AccountId,
-        patch: &Patch,
-        now: DateTime<Utc>,
-    ) -> Result<(), StoreError> {
+    fn apply(&self, _account: AccountId, patch: &Patch, now: Timestamp) -> Result<(), StoreError> {
         self.write_patch(patch, now)
     }
 
@@ -1011,7 +1002,7 @@ impl Store for SqliteStore {
         &self,
         account: AccountId,
         import: mail_domain::Import,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Patch, StoreError> {
         self.write_import(account, import, now)
     }
@@ -1025,7 +1016,7 @@ impl Store for SqliteStore {
         account: AccountId,
         ingest: Ingest,
         rows: &[mail_domain::Row],
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<crate::Ingested, StoreError> {
         self.write_ingest(account, ingest, rows, now)
     }
@@ -1034,7 +1025,7 @@ impl Store for SqliteStore {
         &self,
         account: AccountId,
         filed: &[(RemoteRef, mail_domain::MailboxRole)],
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Patch, StoreError> {
         self.write_refile(account, filed, now)
     }
@@ -1044,7 +1035,7 @@ impl Store for SqliteStore {
         account: AccountId,
         intent: RemoteIntent,
         undo: &Patch,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Option<OutboxId>, StoreError> {
         self.queue(account, intent, undo, now)
     }
@@ -1059,7 +1050,7 @@ impl Store for SqliteStore {
     fn outbox_due(
         &self,
         account: AccountId,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Vec<OutboxEntry>, StoreError> {
         self.due(account, now)
     }
@@ -1067,8 +1058,8 @@ impl Store for SqliteStore {
     fn outbox_next(
         &self,
         account: AccountId,
-        after: DateTime<Utc>,
-    ) -> Result<Option<DateTime<Utc>>, StoreError> {
+        after: Timestamp,
+    ) -> Result<Option<Timestamp>, StoreError> {
         self.next_fresh(account, after)
     }
 
@@ -1103,7 +1094,7 @@ impl Store for SqliteStore {
     fn unfetched_in(
         &self,
         mailbox: &MailboxRef,
-        since: Option<DateTime<Utc>>,
+        since: Option<Timestamp>,
         limit: u32,
     ) -> Result<Vec<RemoteRef>, StoreError> {
         // The address in this mailbox, one per message: a server may hold two copies of one
@@ -1213,7 +1204,7 @@ impl Store for SqliteStore {
         })
     }
 
-    fn mark_flags_swept(&self, mailbox: &MailboxRef, at: DateTime<Utc>) -> Result<(), StoreError> {
+    fn mark_flags_swept(&self, mailbox: &MailboxRef, at: Timestamp) -> Result<(), StoreError> {
         self.connection().execute(
             "UPDATE sync_state SET flags_swept_at = ?3 WHERE account = ?1 AND mailbox = ?2",
             rusqlite::params![
@@ -1225,11 +1216,7 @@ impl Store for SqliteStore {
         Ok(())
     }
 
-    fn mark_expunges_swept(
-        &self,
-        mailbox: &MailboxRef,
-        at: DateTime<Utc>,
-    ) -> Result<(), StoreError> {
+    fn mark_expunges_swept(&self, mailbox: &MailboxRef, at: Timestamp) -> Result<(), StoreError> {
         self.connection().execute(
             "UPDATE sync_state SET expunges_swept_at = ?3 WHERE account = ?1 AND mailbox = ?2",
             rusqlite::params![
@@ -1274,7 +1261,7 @@ impl Store for SqliteStore {
     fn unreadable_since(
         &self,
         mailbox: &MailboxRef,
-        since: DateTime<Utc>,
+        since: Timestamp,
     ) -> Result<Vec<RemoteRef>, StoreError> {
         let db = self.reader();
         let mut stmt = db.prepare_cached(
@@ -1296,7 +1283,7 @@ impl Store for SqliteStore {
         &self,
         mailbox: &MailboxRef,
         remotes: &[RemoteRef],
-        at: DateTime<Utc>,
+        at: Timestamp,
     ) -> Result<(), StoreError> {
         let db = self.connection();
         let tx = db.unchecked_transaction()?;
@@ -1340,7 +1327,7 @@ impl Store for SqliteStore {
         &self,
         account: AccountId,
         caps: &AccountCaps,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), StoreError> {
         let was_keywords = self.labels_as_keywords(account.clone())?;
         // What was observed, with what the person picked laid over it: a refresh replaces the
@@ -1447,7 +1434,7 @@ impl Store for SqliteStore {
         &self,
         account: AccountId,
         messages: &[MessageId],
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), StoreError> {
         self.write_found(account, messages, now)
     }
@@ -1518,7 +1505,7 @@ impl Store for SqliteStore {
         &self,
         id: DraftId,
         state: &SendState,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), StoreError> {
         SqliteStore::set_send_state(self, id, state, now)
     }
@@ -1547,7 +1534,7 @@ impl Store for SqliteStore {
         self.load_follow_ups()
     }
 
-    fn record_opened(&self, thread: ThreadId, at: DateTime<Utc>) -> Result<(), StoreError> {
+    fn record_opened(&self, thread: ThreadId, at: Timestamp) -> Result<(), StoreError> {
         self.write_opened(thread, at)
     }
 
@@ -1588,7 +1575,7 @@ impl Store for SqliteStore {
         &self,
         account: AccountId,
         vacation: Option<&mail_domain::Vacation>,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), StoreError> {
         self.write_vacation(account, vacation, now)
     }
@@ -1624,7 +1611,7 @@ impl Store for SqliteStore {
         &self,
         id: OutboxId,
         settle: Settle,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), StoreError> {
         self.settle(id, settle, now)
     }
@@ -1640,7 +1627,7 @@ impl Store for SqliteStore {
         &self,
         message: MessageId,
         answer: mail_domain::ReceiptAnswer,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<mail_domain::ReceiptAnswer, StoreError> {
         self.write_receipt_answer(message, answer, now)
     }

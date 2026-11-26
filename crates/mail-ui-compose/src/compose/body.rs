@@ -31,12 +31,12 @@ use mail_ui_model::copy;
 
 /// Milliseconds on the wall clock, which is what groups typing into undo steps.
 pub(crate) fn now_ms() -> u64 {
-    u64::try_from(chrono::Utc::now().timestamp_millis()).unwrap_or(0)
+    u64::try_from(jiff::Timestamp::now().as_millisecond()).unwrap_or(0)
 }
 
 /// Today, written out, for `/date`.
 fn today_words() -> String {
-    chrono::Local::now().format("%A %-d %B %Y").to_string()
+    jiff::Zoned::now().strftime("%A %-d %B %Y").to_string()
 }
 
 /// Whether the body is one empty paragraph of plain text, which is what the hint stands in for.

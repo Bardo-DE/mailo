@@ -4,7 +4,7 @@ use super::SqliteStore;
 use super::row::{from_time, time, to_json, uuid};
 use crate::StoreError;
 use crate::binned::{Binned, Settled, Soon};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{MailboxRole, MessageId, ThreadId};
 use rusqlite::params;
 
@@ -12,7 +12,7 @@ impl SqliteStore {
     /// Every message in Trash or Spam, with since when it has been there, after bringing that up
     /// to `now`: a message there that had no row is there since `now`, and a row whose message
     /// has left goes, so a message that comes back starts its time again.
-    pub fn binned(&self, now: DateTime<Utc>) -> Result<Vec<Binned>, StoreError> {
+    pub fn binned(&self, now: Timestamp) -> Result<Vec<Binned>, StoreError> {
         let trash = to_json("MailboxRole", &MailboxRole::Trash)?;
         let spam = to_json("MailboxRole", &MailboxRole::Spam)?;
         {
@@ -71,7 +71,7 @@ impl SqliteStore {
 
     /// `messages`, just moved to Trash by Delete under "Delete deletes it now", are to be erased
     /// as soon as the server holds them there. A message not in Trash here is left alone.
-    pub fn erase_soon(&self, messages: &[MessageId], now: DateTime<Utc>) -> Result<(), StoreError> {
+    pub fn erase_soon(&self, messages: &[MessageId], now: Timestamp) -> Result<(), StoreError> {
         let trash = to_json("MailboxRole", &MailboxRole::Trash)?;
         let db = self.connection();
         let tx = db.unchecked_transaction()?;

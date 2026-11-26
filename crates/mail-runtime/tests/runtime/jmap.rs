@@ -10,7 +10,7 @@ use crate::jmap_fake;
 use account_core::SecretText;
 use account_core::{AccountId, Credential, SecretKey, SecretPurpose};
 use account_secrets::MemorySecrets;
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use jmap_fake::{Fake, PASSWORD, USER};
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
@@ -25,8 +25,8 @@ fn acct_account() -> AccountId {
     account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000c1"))
 }
 
-fn now() -> DateTime<Utc> {
-    Utc.timestamp_opt(1_790_000_000, 0).unwrap()
+fn now() -> Timestamp {
+    Timestamp::from_second(1_790_000_000).unwrap()
 }
 
 fn raw(n: u32, subject: &str, body: &str) -> Vec<u8> {
@@ -303,7 +303,7 @@ async fn a_flag_changed_here_reaches_the_server_as_a_patch() {
                 id: ChangeId::generate(),
                 changes: vec![Change::MessageStar(hello.id, Star::Starred)],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     s.store
@@ -377,7 +377,7 @@ async fn a_copy_to_a_folder_adds_the_mailbox_and_keeps_the_rest() {
         now(),
     );
     s.store
-        .apply(acct_account(), &applied.forward, chrono::Utc::now())
+        .apply(acct_account(), &applied.forward, jiff::Timestamp::now())
         .unwrap();
     s.store
         .enqueue(
@@ -573,7 +573,7 @@ fn delete_forever(store: &SqliteStore, message: &Message) {
         .unwrap()
         .expect("queued");
     store
-        .apply(acct_account(), &applied.forward, chrono::Utc::now())
+        .apply(acct_account(), &applied.forward, jiff::Timestamp::now())
         .unwrap();
 }
 
@@ -803,7 +803,7 @@ async fn a_draft_kept_twice_leaves_one_copy_in_drafts_and_dropping_it_leaves_non
                     id: ChangeId::generate(),
                     changes: vec![Change::DraftUpsert(Box::new(draft))],
                 },
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
             )
             .unwrap();
     };
@@ -918,7 +918,7 @@ fn move_to(store: &SqliteStore, message: &Message, folder: &str) {
                         id: ChangeId::generate(),
                         changes: vec![Change::LabelUpsert(label.clone())],
                     },
-                    chrono::Utc::now(),
+                    jiff::Timestamp::now(),
                 )
                 .unwrap();
             label.id
@@ -941,7 +941,7 @@ fn move_to(store: &SqliteStore, message: &Message, folder: &str) {
         .unwrap()
         .expect("queued");
     store
-        .apply(acct_account(), &applied.forward, chrono::Utc::now())
+        .apply(acct_account(), &applied.forward, jiff::Timestamp::now())
         .unwrap();
 }
 
@@ -1161,7 +1161,7 @@ fn queued_send(s: &Setup, identity: IdentityId, subject: &str) -> DraftId {
                 id: ChangeId::generate(),
                 changes: vec![Change::DraftUpsert(Box::new(draft.clone()))],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     let frozen = format!(
@@ -1210,7 +1210,7 @@ async fn refused_sends(kind: &str) -> (SyncReport, SendState, SendState, Vec<Str
         .store
         .outbox_due(
             acct_account(),
-            now() + chrono::TimeDelta::try_days(365).unwrap(),
+            now() + jiff::SignedDuration::from_hours(24 * 365),
         )
         .unwrap()
         .into_iter()

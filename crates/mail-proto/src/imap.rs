@@ -32,6 +32,7 @@ use account_core::Credential;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use imap_proto::Response;
+use jiff::Timestamp;
 use mail_domain::SaslMech;
 use std::fmt;
 
@@ -132,7 +133,7 @@ pub enum ImapCommand {
         /// `\\Seen`, `\\Draft` and so on. Rendered verbatim inside the parentheses.
         flags: Vec<String>,
         /// The internal date to give the message; the server uses now when absent.
-        date: Option<chrono::DateTime<chrono::Utc>>,
+        date: Option<Timestamp>,
         raw: Vec<u8>,
     },
     /// `UID EXPUNGE <set>` (RFC 4315 §2.1): expunge exactly these UIDs, and no other message
@@ -963,7 +964,7 @@ impl ImapSession {
                 }
                 // RFC 3501's date-time, always in UTC so the zone is never a guess.
                 let date = date
-                    .map(|d| format!(" \"{}\"", d.format("%d-%b-%Y %H:%M:%S +0000")))
+                    .map(|d| format!(" \"{}\"", d.strftime("%d-%b-%Y %H:%M:%S +0000")))
                     .unwrap_or_default();
                 let plus = if self.non_synchronizing(raw.len()) {
                     "+"

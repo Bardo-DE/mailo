@@ -17,7 +17,7 @@ use crate::SigningStore;
 use crate::pgp::{Ask, OpenPgp};
 use crate::protect::Seal;
 use crate::smime::Smime;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::*;
 use mail_logic::password::Password;
 use mail_mime::Parsed;
@@ -62,7 +62,7 @@ impl Looks {
         secrets: &dyn SigningStore,
         message: MessageId,
         body: Option<BlobId>,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Opening {
         if let Some(had) = self.sealed_cached(message, body) {
             return had;
@@ -89,7 +89,7 @@ impl Looks {
         message: MessageId,
         body: Option<BlobId>,
         passphrase: Password,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Opening {
         let ask = |_: Fingerprint| Some(passphrase.expose().to_owned());
         let found = self.open(store, secrets, message, &ask, Tried::Wrong, now);
@@ -142,7 +142,7 @@ impl Looks {
         message: MessageId,
         ask: Ask<'_>,
         tried: Tried,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Opening {
         self.count(Read::Seal);
         let Ok(stored) = store.message(message) else {
@@ -177,7 +177,7 @@ fn try_open<S: Seal>(
     message: &Message,
     ask: Ask<'_>,
     tried: Tried,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Option<Opening> {
     Some(match S::open(store, secrets, message, ask, now) {
         Ok(None) => return None,

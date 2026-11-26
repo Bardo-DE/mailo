@@ -221,7 +221,7 @@ fn a_draft_keeps_what_it_asks_openpgp_to_do() {
         s.apply(
             account.clone(),
             &patch(vec![Change::DraftUpsert(Box::new(draft.clone()))]),
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
         assert_eq!(

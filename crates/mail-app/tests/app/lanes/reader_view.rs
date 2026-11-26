@@ -42,7 +42,11 @@ fn letters(store: &mail_core::SqliteStore) {
             "To: me@example.test\r\nFrom: ada@example.test\r\nSubject: {subject}\r\n\
              Message-ID: {id}\r\n{MAILER}\r\nDate: {}\r\nMIME-Version: 1.0\r\n\
              Content-Type: text/html; charset=utf-8\r\n\r\n{body}\r\n",
-            (chrono::Utc::now() - chrono::Duration::minutes(10 - n as i64)).to_rfc2822()
+            jiff::fmt::rfc2822::to_string(
+                &(jiff::Timestamp::now() - jiff::SignedDuration::from_mins(10 - n as i64))
+                    .to_zoned(jiff::tz::TimeZone::UTC)
+            )
+            .expect("a date")
         );
         deliver(store, uidl, &raw);
     }
@@ -50,7 +54,7 @@ fn letters(store: &mail_core::SqliteStore) {
 
 /// The window over the seeded inbox and [`letters`], its settings first changed by `edit`.
 fn open(edit: impl FnOnce(&mut MailSettings) + 'static) -> Window {
-    Window::open_with(chrono::Utc::now(), letters, move |dir, contexts| {
+    Window::open_with(jiff::Timestamp::now(), letters, move |dir, contexts| {
         let root = mail_ui_model::settings::root_for(&dir.join("config"));
         mail_ui_model::settings::change(&root, edit).expect("the settings are written");
         contexts

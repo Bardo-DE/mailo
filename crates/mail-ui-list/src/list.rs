@@ -338,7 +338,7 @@ pub fn ThreadList(
     let snippets = shell.read().parts.snippet.shown();
     let mut lines: std::collections::HashMap<Slot, ThreadLines> = std::collections::HashMap::new();
     let composing = shell.read().composing.as_ref().map(|open| open.draft);
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let hours = mail_ui_kit::clock::hours();
     // Every row, a conversation or a draft, is the one `ListRow`, drawn from its `RowModel`.
     let mut push_row = |slot: Slot, listed: Listed, selection: bool, order: &mut Vec<Slot>| {
@@ -377,8 +377,8 @@ pub fn ThreadList(
         shown,
         &shell.read().grouping(),
         &names,
-        chrono::Utc::now(),
-        &chrono::Local,
+        jiff::Timestamp::now(),
+        &jiff::tz::TimeZone::system(),
     ) {
         if let Some(title) = band.title {
             let slot = Slot::Band(title.clone());
@@ -431,7 +431,13 @@ pub fn ThreadList(
                 }
                 Listed::Draft(_) => Dress::default(),
             };
-            let model = listed.row(hit.as_ref(), snippets, now, &chrono::Local, hours);
+            let model = listed.row(
+                hit.as_ref(),
+                snippets,
+                now,
+                &jiff::tz::TimeZone::system(),
+                hours,
+            );
             debug_assert_eq!(model.lines, listed.lines(snippets));
             rsx! { ListRow { listed, model, shell, chips, via, selection } }
         })

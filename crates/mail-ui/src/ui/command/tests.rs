@@ -6,7 +6,6 @@ use super::items::{
 };
 use super::*;
 use crate::ui::fixtures::work;
-use chrono::Utc;
 use dioxus_core::VirtualDom;
 use keymap::Platform;
 use mail_client::search::{Results, Top};
@@ -22,12 +21,20 @@ fn conventional(platform: Platform) -> keymap::Keymap {
 }
 
 fn at_dana(store: &Arc<SqliteStore>) -> (Results, HashMap<String, String>) {
-    search_now(&crate::ui::fixtures::client(store), "dana", Utc::now())
+    search_now(
+        &crate::ui::fixtures::client(store),
+        "dana",
+        jiff::Timestamp::now(),
+    )
 }
 
 /// The addresses the ⌘K menu's person rows name for `query`, top hit first, as drawn.
 pub(in crate::ui) fn people_for(store: &Arc<SqliteStore>, query: &str) -> Vec<String> {
-    let (results, names) = search_now(&crate::ui::fixtures::client(store), query, Utc::now());
+    let (results, names) = search_now(
+        &crate::ui::fixtures::client(store),
+        query,
+        jiff::Timestamp::now(),
+    );
     rows_of(&results, &names, query, &conventional(Platform::MacOs))
         .into_iter()
         .filter_map(|item| item.key.strip_prefix("person:").map(str::to_owned))
@@ -74,7 +81,11 @@ fn the_panel_draws_no_mail_of_its_own() {
 fn the_sidebar_row_names_what_a_pick_does() {
     use super::items::{SIDEBAR_KEY, restate_sidebar};
     let built = work();
-    let (results, names) = search_now(&crate::ui::fixtures::client(&built.store), "", Utc::now());
+    let (results, names) = search_now(
+        &crate::ui::fixtures::client(&built.store),
+        "",
+        jiff::Timestamp::now(),
+    );
     let items = rows_of(&results, &names, "", &conventional(Platform::MacOs));
     let wording = |sidebar: bool, query: &str| -> Vec<(String, String)> {
         items
@@ -115,7 +126,7 @@ fn the_renamed_sidebar_row_is_marked_for_its_own_wording() {
     let (results, names) = search_now(
         &crate::ui::fixtures::client(&built.store),
         "sidebar",
-        Utc::now(),
+        jiff::Timestamp::now(),
     );
     let items = rows_of(&results, &names, "sidebar", &conventional(Platform::MacOs));
     let row = items
@@ -366,7 +377,11 @@ async fn settings_opens_the_settings_window() {
 #[test]
 fn a_command_s_hint_is_drawn_for_the_platform() {
     let built = work();
-    let (results, names) = search_now(&crate::ui::fixtures::client(&built.store), "", Utc::now());
+    let (results, names) = search_now(
+        &crate::ui::fixtures::client(&built.store),
+        "",
+        jiff::Timestamp::now(),
+    );
     let hint = |platform: Platform, key: &str| -> Option<String> {
         rows_of(&results, &names, "", &conventional(platform))
             .into_iter()

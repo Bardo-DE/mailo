@@ -6,7 +6,7 @@
 
 use crate::{CallError, Client};
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{
     CertFingerprint, Draft, DraftId, Filter, Fingerprint, Folder, InviteAnswer, Label, LabelId,
     Message, MessageId, Page, Patch, PgpKey, Placed, Query, ReceiptAnswer, Rule, SmimeCert, Thread,
@@ -112,7 +112,7 @@ impl Stored<'_> {
     }
 
     /// What the account's server was last seen to support ([`mail_core::act::caps_here`]).
-    pub fn caps(&self, account: AccountId, now: DateTime<Utc>) -> mail_domain::AccountCaps {
+    pub fn caps(&self, account: AccountId, now: Timestamp) -> mail_domain::AccountCaps {
         mail_core::act::caps_here(self.0.store(), account, now)
     }
 
@@ -130,7 +130,7 @@ impl Stored<'_> {
         &self,
         account: AccountId,
         patch: &Patch,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), CallError> {
         self.0
             .store()
@@ -142,7 +142,7 @@ impl Stored<'_> {
         &self,
         account: AccountId,
         vacation: Option<&Vacation>,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), CallError> {
         self.0
             .store()
@@ -158,15 +158,11 @@ impl Stored<'_> {
         self.0.store().thread(id).map_err(CallError::from)
     }
 
-    pub fn threads(
-        &self,
-        query: &Query,
-        now: DateTime<Utc>,
-    ) -> Result<Page<ThreadSummary>, CallError> {
+    pub fn threads(&self, query: &Query, now: Timestamp) -> Result<Page<ThreadSummary>, CallError> {
         self.0.store().threads(query, now).map_err(CallError::from)
     }
 
-    pub fn count(&self, filter: &Filter, now: DateTime<Utc>) -> Result<u64, CallError> {
+    pub fn count(&self, filter: &Filter, now: Timestamp) -> Result<u64, CallError> {
         self.0.store().count(filter, now).map_err(CallError::from)
     }
 
@@ -189,7 +185,7 @@ impl Stored<'_> {
     pub fn outbox_due(
         &self,
         account: AccountId,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Vec<OutboxEntry>, CallError> {
         self.0
             .store()
@@ -231,7 +227,7 @@ impl Stored<'_> {
     ) -> Result<(), CallError> {
         self.0
             .store()
-            .set_account_keeps_labels(account, keeps, chrono::Utc::now())
+            .set_account_keeps_labels(account, keeps, jiff::Timestamp::now())
             .map_err(CallError::from)
     }
 

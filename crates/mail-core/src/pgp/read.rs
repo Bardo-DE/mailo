@@ -10,7 +10,7 @@ pub use mail_logic::protection::pgp::Protected;
 
 use super::keys::unlocking;
 use super::{Ask, PgpError, epoch};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_crypto::openpgp::{self, Cert, Keys, KnownCert};
 use mail_domain::*;
 use mail_secrets::SigningStore;
@@ -53,7 +53,7 @@ pub fn open_message(
     secrets: &dyn SigningStore,
     message: &Message,
     ask: Ask<'_>,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Option<Protected>, PgpError> {
     let Some(raw_id) = message.body.raw() else {
         return Ok(None);

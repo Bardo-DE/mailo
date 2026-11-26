@@ -6,7 +6,7 @@
 //! rather than a `Clock` trait (`CONTRIBUTING.md`, "Time").
 
 use account_core::{AccountId, Credential, SecretKey, SecretPurpose};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{
     AccountCaps, AccountPlan, BlobId, Condstore, FetchSince, MailboxRef, MailboxRole, MessageId,
     Outgoing, PartTree, ProtoOp, RemoteRef, Resync, Retry, Retryable, SendState, SyncCursor,
@@ -63,7 +63,7 @@ const PARTED_ABOVE: u64 = BANDS[1];
 
 /// How long a message that could not be read is left alone before it is asked for again, in
 /// case it was the server's fault and not the message's.
-const UNREADABLE_RETRY: chrono::TimeDelta = chrono::TimeDelta::days(1);
+const UNREADABLE_RETRY: jiff::SignedDuration = jiff::SignedDuration::from_hours(24);
 
 /// Which leaves of a large message to download with it.
 ///
@@ -187,7 +187,7 @@ pub struct AccountEngine<B: Backend> {
     /// The oldest a message may be dated and still have its body fetched by a body pass
     /// ([`AccountEngine::downloading_since`]). `None`, every message, unless the account was set
     /// to be downloaded only so far back.
-    since: Option<DateTime<Utc>>,
+    since: Option<Timestamp>,
     /// What the window is about to read and fetching itself, which a body pass fetches first and
     /// around ([`AccountEngine::with_wanted`]). Nothing, for an engine nobody gave any.
     wanted: mail_runtime::wanted::Wanted,
@@ -411,7 +411,7 @@ impl<B: Backend> AccountEngine<B> {
 
     /// Fetch bodies in a body pass only for messages dated at `since` or later: an account
     /// downloaded only so far back. What the window shows or opens is fetched whatever its age.
-    pub fn downloading_since(mut self, since: Option<DateTime<Utc>>) -> Self {
+    pub fn downloading_since(mut self, since: Option<Timestamp>) -> Self {
         self.since = since;
         self
     }
@@ -482,7 +482,7 @@ impl<B: Backend> AccountEngine<B> {
         &mut self,
         op: ProtoOp,
         cancel: &mut Cancel,
-        leaving: Option<DateTime<Utc>>,
+        leaving: Option<Timestamp>,
         progress: &mut partial::Progress,
     ) -> Result<ProtoOutcome, RuntimeError> {
         let mut parts = split::per_mailbox(op);
@@ -519,7 +519,7 @@ impl<B: Backend> AccountEngine<B> {
         &mut self,
         op: ProtoOp,
         cancel: &mut Cancel,
-        leaving: Option<DateTime<Utc>>,
+        leaving: Option<Timestamp>,
     ) -> Result<ProtoOutcome, RuntimeError> {
         let Some(tokens) = &self.tokens else {
             return self.run_once(op, cancel, leaving).await;
@@ -573,7 +573,7 @@ impl<B: Backend> AccountEngine<B> {
         &mut self,
         op: ProtoOp,
         cancel: &mut Cancel,
-        leaving: Option<DateTime<Utc>>,
+        leaving: Option<Timestamp>,
     ) -> Result<ProtoOutcome, RuntimeError> {
         // Submission is a different server on a different port speaking a different protocol.
         // Sending it to the incoming backend is how `ProtoOp::Submit` got refused by POP3 as
@@ -759,7 +759,7 @@ impl<B: Backend> AccountEngine<B> {
         &mut self,
         op: ProtoOp,
         cancel: &mut Cancel,
-        leaving: Option<DateTime<Utc>>,
+        leaving: Option<Timestamp>,
     ) -> Result<ProtoOutcome, RuntimeError> {
         let ProtoOp::Submit {
             raw,
@@ -909,7 +909,7 @@ impl<B: Backend> AccountEngine<B> {
     fn leaving_bytes(
         &self,
         raw: BlobId,
-        leaving: Option<DateTime<Utc>>,
+        leaving: Option<Timestamp>,
     ) -> Result<Vec<u8>, RuntimeError> {
         let frozen = self.store.blobs().get(raw)?;
         Ok(match leaving {
@@ -935,7 +935,7 @@ impl<B: Backend> AccountEngine<B> {
         how: &SentCopy,
         raw: BlobId,
         rcpt_to: &[String],
-        at: DateTime<Utc>,
+        at: Timestamp,
     ) -> Result<Option<MessageId>, RuntimeError> {
         let sent = self.leaving_bytes(raw, Some(at))?;
         let copy = mail_mime::with_blind(&sent, rcpt_to);
@@ -1012,7 +1012,7 @@ impl<B: Backend> AccountEngine<B> {
     pub async fn drain_outbox(
         &mut self,
         cancel: &mut Cancel,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<SyncReport, RuntimeError> {
         let drained = self.drain_passes(cancel, now).await;
         self.quit_sending().await;
@@ -1023,7 +1023,7 @@ impl<B: Backend> AccountEngine<B> {
     async fn drain_passes(
         &mut self,
         cancel: &mut Cancel,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<SyncReport, RuntimeError> {
         let (mut report, mut again) = self.drain_pass(cancel, now).await?;
         // A copy queued by a submission goes in the same call, unless something failed: the Sent
@@ -1042,7 +1042,7 @@ impl<B: Backend> AccountEngine<B> {
     async fn drain_pass(
         &mut self,
         cancel: &mut Cancel,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(SyncReport, bool), RuntimeError> {
         let mut report = SyncReport::default();
         let mut copy_queued = false;
@@ -1209,7 +1209,7 @@ impl<B: Backend> AccountEngine<B> {
             .store
             .outbox_due(
                 self.account.clone(),
-                now + chrono::TimeDelta::try_days(365).unwrap_or_default(),
+                now + jiff::SignedDuration::from_hours(24 * 365),
             )
             .map(|due| due.len())
             .unwrap_or(0);
@@ -1223,7 +1223,7 @@ impl<B: Backend> AccountEngine<B> {
     fn addressed(
         &self,
         entry: OutboxEntry,
-        now: DateTime<Utc>,
+        now: Timestamp,
         report: &mut SyncReport,
     ) -> Result<Option<OutboxEntry>, RuntimeError> {
         match self.store.outbox_dispatch(entry.id)? {
@@ -1298,7 +1298,7 @@ impl<B: Backend> AccountEngine<B> {
         &self,
         (mailbox, flags, raw): (MailboxRef, Vec<SystemFlag>, mail_domain::BlobId),
         remote: Option<RemoteRef>,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), RuntimeError> {
         let bytes = self.store.blobs().get(raw)?;
         let role = self.role_of(&mailbox);
@@ -1336,7 +1336,7 @@ impl<B: Backend> AccountEngine<B> {
     /// the outbox was backed off, and the message either was or was not accepted regardless.
     /// Failing here would leave the outbox entry settled and the pass reporting an error about
     /// something nobody is waiting on.
-    fn mark_draft(&self, draft: mail_domain::DraftId, state: SendState, now: DateTime<Utc>) {
+    fn mark_draft(&self, draft: mail_domain::DraftId, state: SendState, now: Timestamp) {
         sending::mark_draft(&*self.store, draft, state, now);
     }
 
@@ -1355,7 +1355,7 @@ impl<B: Backend> AccountEngine<B> {
     pub async fn refresh_caps(
         &mut self,
         cancel: &mut Cancel,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<AccountCaps, RuntimeError> {
         if let ProtoOutcome::Caps(caps) = self.run(ProtoOp::FetchCaps, cancel).await? {
             self.store.put_caps(self.account.clone(), &caps, now)?;
@@ -1402,7 +1402,7 @@ impl<B: Backend> AccountEngine<B> {
     pub async fn refresh_folders(
         &mut self,
         cancel: &mut Cancel,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Vec<mail_domain::Folder>, RuntimeError> {
         // A protocol without folders answers something else, and that is not a failure.
         if let ProtoOutcome::Folders { caps, listed } =
@@ -1459,7 +1459,7 @@ impl<B: Backend> AccountEngine<B> {
     fn drop_draft_copies(
         &self,
         draft: mail_domain::DraftId,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<bool, RuntimeError> {
         // Where the server keeps drafts, if it does: not a Graph account's, nor Gmail's.
         let Some(path) =
@@ -1567,9 +1567,9 @@ impl<B: Backend> AccountEngine<B> {
     /// when Graph was polled every minute, and would otherwise keep that for up to a day. The
     /// folders are counted as the store holds them, as [`AccountEngine::refresh_caps`] counts
     /// them, so a refresh settles it and the next pass does not ask again.
-    pub fn caps_are_stale(&self, now: DateTime<Utc>) -> bool {
-        let dated = now.signed_duration_since(self.caps().observed_at)
-            > chrono::TimeDelta::try_hours(24).expect("24h is in range");
+    pub fn caps_are_stale(&self, now: Timestamp) -> bool {
+        let dated =
+            now.duration_since(self.caps().observed_at) > jiff::SignedDuration::from_hours(24);
         dated
             || self.graph.as_ref().is_some_and(|reader| {
                 self.store
@@ -1588,7 +1588,7 @@ impl<B: Backend> AccountEngine<B> {
         &mut self,
         mailbox: &MailboxRef,
         cancel: &mut Cancel,
-        now: DateTime<Utc>,
+        now: Timestamp,
         budget: usize,
     ) -> Result<SyncReport, RuntimeError> {
         if self.graph.is_some() {
@@ -1826,7 +1826,7 @@ impl<B: Backend> AccountEngine<B> {
         mailbox: &MailboxRef,
         items: Vec<(RemoteRef, Vec<u8>)>,
         said: Said,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<mail_runtime::assemble::Absorbed, RuntimeError> {
         let arrivals = items
             .into_iter()
@@ -1899,7 +1899,7 @@ impl<B: Backend> AccountEngine<B> {
         &mut self,
         mailbox: &MailboxRef,
         cancel: &mut Cancel,
-        now: DateTime<Utc>,
+        now: Timestamp,
         budget: usize,
     ) -> Result<SyncReport, RuntimeError> {
         let mut report = SyncReport::default();
@@ -2003,7 +2003,7 @@ impl<B: Backend> AccountEngine<B> {
         &mut self,
         mailbox: &MailboxRef,
         cancel: &mut Cancel,
-        now: DateTime<Utc>,
+        now: Timestamp,
         budget: usize,
     ) -> Result<SyncReport, RuntimeError> {
         let mut report = SyncReport::default();
@@ -2033,7 +2033,7 @@ impl<B: Backend> AccountEngine<B> {
         wanted: Vec<(RemoteRef, u64)>,
         mailbox: &MailboxRef,
         cancel: &mut Cancel,
-        now: DateTime<Utc>,
+        now: Timestamp,
         report: &mut SyncReport,
     ) -> Result<bool, RuntimeError> {
         // A size of `u64::MAX` is "unknown", not "enormous": no survey this session. Those are
@@ -2079,7 +2079,7 @@ impl<B: Backend> AccountEngine<B> {
         batch: Vec<RemoteRef>,
         mailbox: &MailboxRef,
         cancel: &mut Cancel,
-        now: DateTime<Utc>,
+        now: Timestamp,
         report: &mut SyncReport,
     ) -> Result<bool, RuntimeError> {
         match self
@@ -2111,7 +2111,7 @@ impl<B: Backend> AccountEngine<B> {
         &self,
         items: Vec<(RemoteRef, Vec<u8>)>,
         mailbox: &MailboxRef,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(usize, Vec<RemoteRef>), RuntimeError> {
         let arrivals = items
             .into_iter()
@@ -2144,7 +2144,7 @@ impl<B: Backend> AccountEngine<B> {
         &mut self,
         message: MessageId,
         cancel: &mut Cancel,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), RuntimeError> {
         let graph = self.graph.is_some();
         let (remote, path) = self
@@ -2204,7 +2204,7 @@ impl<B: Backend> AccountEngine<B> {
         remotes: Vec<RemoteRef>,
         mailbox: &MailboxRef,
         cancel: &mut Cancel,
-        now: DateTime<Utc>,
+        now: Timestamp,
         report: &mut SyncReport,
     ) -> Result<Vec<RemoteRef>, RuntimeError> {
         let trees = match self
@@ -2387,7 +2387,7 @@ impl<B: Backend> AccountEngine<B> {
         &mut self,
         mailbox: &MailboxRef,
         cancel: &mut Cancel,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<SyncReport, RuntimeError> {
         let mut report = SyncReport::default();
         // Graph's delta already said what changed and what left, in the same pass's sync.
@@ -2571,7 +2571,7 @@ impl<B: Backend> AccountEngine<B> {
         &self,
         mailbox: &MailboxRef,
         limit: u32,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(Vec<(RemoteRef, u64)>, usize), RuntimeError> {
         // Those that could not be read when last asked for.
         let resting: std::collections::HashSet<RemoteRef> = self
@@ -2739,10 +2739,9 @@ pub(crate) struct Said {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
 
-    fn at(secs: i64) -> DateTime<Utc> {
-        Utc.timestamp_opt(1_700_000_000 + secs, 0).unwrap()
+    fn at(secs: i64) -> Timestamp {
+        Timestamp::from_second(1_700_000_000 + secs).unwrap()
     }
 
     fn pop(uidl: &str, size: u64) -> (RemoteRef, u64) {

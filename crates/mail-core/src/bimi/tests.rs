@@ -74,7 +74,7 @@ async fn nothing_is_looked_up_unless_the_setting_is_on_and_dmarc_passed_for_the_
             dns: &dns,
             http: &http,
             anchors: &[],
-            now: chrono::Utc::now(),
+            now: jiff::Timestamp::now(),
         };
         let found = brand_logo(*setting, *results, from, &lookup, cache.path()).await;
         assert_eq!(found, None, "case: {name}");
@@ -92,7 +92,7 @@ async fn nothing_is_looked_up_unless_the_setting_is_on_and_dmarc_passed_for_the_
         cache.path(),
         "brand.example",
         Some(b"\x89PNG\r\n\x1a\nlogo"),
-        chrono::Utc::now(),
+        jiff::Timestamp::now(),
     )
     .unwrap();
     let dns = Counting::default();
@@ -100,7 +100,7 @@ async fn nothing_is_looked_up_unless_the_setting_is_on_and_dmarc_passed_for_the_
         dns: &dns,
         http: &http,
         anchors: &[],
-        now: chrono::Utc::now(),
+        now: jiff::Timestamp::now(),
     };
     let on = brand_logo(
         Setting::On,

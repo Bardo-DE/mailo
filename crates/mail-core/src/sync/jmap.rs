@@ -16,7 +16,7 @@ pub(super) async fn drive(
     engine: &mut JmapEngine,
     account: &Configured,
     cancel: &mut mail_runtime::Cancel,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
     emit: Emit<'_>,
 ) -> Result<Done, Failure> {
     // One request round covers the account, so there is nothing finer to say than that it began.

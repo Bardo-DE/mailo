@@ -12,7 +12,7 @@ use crate::fixture::{acct_account, inbox, now};
 use account_core::SecretText;
 use account_core::{Credential, SecretKey, SecretPurpose};
 use account_secrets::MemorySecrets;
-use chrono::{TimeZone, Utc};
+use jiff::Timestamp;
 use mail_domain::*;
 use mail_engine::AccountEngine;
 use mail_proto::backend::{Authenticate, ImapBackend};
@@ -1149,7 +1149,7 @@ async fn a_sweep_removes_what_was_deleted_elsewhere_and_nothing_else() {
         seen.lock().unwrap().commands.clear();
         // The expunge interval is the longest of the three, so a sweep at `now()` would not be
         // due.
-        let later = now() + chrono::TimeDelta::try_hours(2).unwrap();
+        let later = now() + jiff::SignedDuration::from_hours(2);
         it.engine.sweep(&inbox(), &mut cancel, later).await.unwrap();
 
         assert_eq!(
@@ -1195,7 +1195,7 @@ async fn a_sweep_is_not_repeated_by_the_next_pass_before_it_is_due() {
         .await
         .unwrap();
 
-    let swept_on_a_fresh_engine = |at: chrono::DateTime<chrono::Utc>| {
+    let swept_on_a_fresh_engine = |at: jiff::Timestamp| {
         let store = it.store.clone();
         let seen = seen.clone();
         async move {
@@ -1210,8 +1210,8 @@ async fn a_sweep_is_not_repeated_by_the_next_pass_before_it_is_due() {
         }
     };
 
-    let start = now() + chrono::TimeDelta::try_hours(2).unwrap();
-    let seconds = |n| chrono::TimeDelta::try_seconds(n).unwrap();
+    let start = now() + jiff::SignedDuration::from_hours(2);
+    let seconds = |n| jiff::SignedDuration::from_secs(n);
     assert_eq!(
         swept_on_a_fresh_engine(start).await,
         (true, true),
@@ -1240,7 +1240,7 @@ async fn a_pass(
     port: u16,
     store: &Arc<SqliteStore>,
     seen: &Shared,
-    at: chrono::DateTime<chrono::Utc>,
+    at: jiff::Timestamp,
 ) -> Vec<String> {
     let mut engine = engine_over(port, store.clone(), caps_with(Condstore::Absent));
     let (_tx, mut cancel) = watch::channel(false);
@@ -1259,8 +1259,8 @@ fn surveys(sent: &[String]) -> Vec<&str> {
         .collect()
 }
 
-fn later(seconds: i64) -> chrono::DateTime<chrono::Utc> {
-    now() + chrono::TimeDelta::try_seconds(seconds).unwrap()
+fn later(seconds: i64) -> jiff::Timestamp {
+    now() + jiff::SignedDuration::from_secs(seconds)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1415,7 +1415,7 @@ mod round_trip {
         let loaded = store.thread(id).unwrap();
         let applied = op.apply(&Target::Threads(vec![id]), &loaded, &messages, caps, now());
         store
-            .apply(acct_account(), &applied.forward, chrono::Utc::now())
+            .apply(acct_account(), &applied.forward, jiff::Timestamp::now())
             .unwrap();
         if let Some(intent) = applied.remote {
             store
@@ -1652,7 +1652,7 @@ mod archiving {
         let applied =
             Op::Archive.apply(&Target::Threads(vec![id]), &loaded, &messages, caps, now());
         it.store
-            .apply(acct_account(), &applied.forward, chrono::Utc::now())
+            .apply(acct_account(), &applied.forward, jiff::Timestamp::now())
             .unwrap();
         if let Some(intent) = applied.remote {
             it.store
@@ -1720,7 +1720,7 @@ mod archiving {
                 .await
                 .unwrap();
             archive(&mut it, &caps, &mut cancel).await;
-            let later = now() + chrono::TimeDelta::try_hours(2).unwrap();
+            let later = now() + jiff::SignedDuration::from_hours(2);
             it.engine.sweep(&inbox(), &mut cancel, later).await.unwrap();
 
             for command in commands(&seen) {
@@ -1761,7 +1761,7 @@ mod discovery {
             .put_caps(
                 acct_account(),
                 &caps(),
-                now() - chrono::TimeDelta::try_days(7).unwrap(),
+                now() - jiff::SignedDuration::from_hours(24 * 7),
             )
             .unwrap();
         it
@@ -1848,7 +1848,7 @@ mod discovery {
         // A day later it is.
         assert!(
             it.engine
-                .caps_are_stale(now() + chrono::TimeDelta::try_days(2).unwrap())
+                .caps_are_stale(now() + jiff::SignedDuration::from_hours(24 * 2))
         );
 
         it.engine.refresh_caps(&mut cancel, now()).await.unwrap();
@@ -2001,7 +2001,7 @@ kept for years\r\n";
                 RemoteIntent::Append {
                     mailbox: mailbox.clone(),
                     flags: vec![SystemFlag::Seen],
-                    date: Some(Utc.timestamp_opt(1_600_000_000, 0).unwrap()),
+                    date: Some(Timestamp::from_second(1_600_000_000).unwrap()),
                     raw,
                 },
                 &Patch {

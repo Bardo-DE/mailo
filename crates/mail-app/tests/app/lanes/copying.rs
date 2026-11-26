@@ -27,7 +27,8 @@ fn letters(store: &mail_core::SqliteStore) {
         "From: Ada <ada@example.test>\r\nTo: me@example.test\r\nSubject: {PLAIN_SUBJECT}\r\n\
          Date: {}\r\nMessage-ID: <plain-copy@example.test>\r\n\
          Content-Type: text/plain; charset=utf-8\r\n\r\nFirst line to copy.\r\n\r\nSecond line.\r\n",
-        chrono::Utc::now().to_rfc2822()
+        jiff::fmt::rfc2822::to_string(&jiff::Timestamp::now().to_zoned(jiff::tz::TimeZone::UTC))
+            .expect("a date")
     );
     deliver(store, "plain", &plain);
 }

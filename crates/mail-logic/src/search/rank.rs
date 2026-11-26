@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::ThreadSummary;
 use mail_domain::filter::search_tokens;
 
@@ -102,7 +102,7 @@ pub fn rank(
     rows: Vec<(ThreadSummary, f64)>,
     affinity: &Affinity,
     parsed: &Parsed,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Vec<(ThreadSummary, f64)> {
     let words = parsed.query_words();
     let mut rows: Vec<(ThreadSummary, f64)> = rows
@@ -126,7 +126,7 @@ fn score(
     words: &[String],
     phrases: &[String],
     affinity: &Affinity,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> f64 {
     let mut total = WEIGHTS.bm25 * bm25 + WEIGHTS.recency * recency(summary.last_date, now);
     if summary.read == mail_domain::ReadState::Unread {
@@ -145,8 +145,8 @@ fn score(
     total
 }
 
-fn recency(last: DateTime<Utc>, now: DateTime<Utc>) -> f64 {
-    let age = (now - last).num_seconds();
+fn recency(last: Timestamp, now: Timestamp) -> f64 {
+    let age = now.duration_since(last).as_secs();
     let age = if age < 0 { 0.0 } else { age as f64 };
     (-age / THIRTY_DAYS_SECS).exp()
 }
@@ -191,7 +191,6 @@ fn field_has(field: &str, needle: &[String]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
     use mail_domain::{ReadState, Star, ThreadSummary};
 
     use super::super::parsing::parse;
@@ -205,7 +204,7 @@ mod tests {
     }
 
     fn words(text: &str) -> super::super::Parsed {
-        parse(text, &Utc, &crate::query::unnamed)
+        parse(text, &jiff::tz::TimeZone::UTC, &crate::query::unnamed)
     }
 
     #[test]

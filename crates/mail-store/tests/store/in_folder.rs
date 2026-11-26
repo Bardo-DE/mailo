@@ -33,7 +33,7 @@ fn deliver(store: &dyn Store, m: &Message, remote: RemoteRef) {
         message: m.clone(),
     });
     store
-        .ingest(acct_account(), batch, chrono::Utc::now())
+        .ingest(acct_account(), batch, jiff::Timestamp::now())
         .unwrap();
 }
 
@@ -45,7 +45,7 @@ fn gone(store: &dyn Store, remote: RemoteRef) {
     let mut batch = ingest(path);
     batch.gone.push(remote);
     store
-        .ingest(acct_account(), batch, chrono::Utc::now())
+        .ingest(acct_account(), batch, jiff::Timestamp::now())
         .unwrap();
 }
 
@@ -336,7 +336,7 @@ fn a_move_made_here_and_not_yet_sent_is_not_undone_by_the_server() {
         deliver(store, &message(1, MailboxRole::Inbox), imap("INBOX", 1));
         let filed = patch(vec![Change::MessageMailbox(id, MailboxRole::Archive)]);
         store
-            .apply(acct_account(), &filed, chrono::Utc::now())
+            .apply(acct_account(), &filed, jiff::Timestamp::now())
             .unwrap();
         store
             .enqueue(
@@ -383,7 +383,7 @@ fn act(store: &dyn Store, op: Op, n: u128) {
         at(1),
     );
     store
-        .apply(acct_account(), &applied.forward, chrono::Utc::now())
+        .apply(acct_account(), &applied.forward, jiff::Timestamp::now())
         .unwrap();
     let intent = applied.remote.expect("a server with folders is told");
     store
@@ -416,7 +416,7 @@ fn moved_out_and_back(store: &dyn Store) -> Views {
                 color: None,
                 origin: LabelOrigin::Provider,
             })]),
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     deliver(store, &message(1, MailboxRole::Inbox), imap("INBOX", 1));
@@ -491,7 +491,7 @@ fn label_named(store: &dyn Store, path: &str) -> LabelId {
                 color: None,
                 origin: LabelOrigin::Provider,
             })]),
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     id

@@ -654,13 +654,15 @@ pub enum Age {
 impl Age {
     pub const ALL: [Age; 4] = [Age::OneWeek, Age::TwoWeeks, Age::OneMonth, Age::ThreeMonths];
 
-    pub fn span(self) -> chrono::TimeDelta {
-        chrono::TimeDelta::days(match self {
-            Age::OneWeek => 7,
-            Age::TwoWeeks => 14,
-            Age::OneMonth => 30,
-            Age::ThreeMonths => 91,
-        })
+    pub fn span(self) -> jiff::SignedDuration {
+        jiff::SignedDuration::from_hours(
+            24 * match self {
+                Age::OneWeek => 7,
+                Age::TwoWeeks => 14,
+                Age::OneMonth => 30,
+                Age::ThreeMonths => 91,
+            },
+        )
     }
 
     pub fn label(self) -> &'static str {
@@ -951,11 +953,7 @@ impl Composing {
     /// Takes the stored draft rather than building one, so everything the composer does not
     /// show — the identity, the message being replied to, the attachments — survives an edit
     /// instead of being reset to a default the user never chose.
-    pub fn apply_to(
-        &self,
-        base: &Draft,
-        now: chrono::DateTime<chrono::Utc>,
-    ) -> Result<Draft, String> {
+    pub fn apply_to(&self, base: &Draft, now: jiff::Timestamp) -> Result<Draft, String> {
         let to = parse_addresses(&self.to).map_err(|e| format!("To: {e}"))?;
         let cc = parse_addresses(&self.cc).map_err(|e| format!("Cc: {e}"))?;
         Ok(Draft {
@@ -1095,7 +1093,7 @@ impl Shell {
                 | None => Filter::All,
             }
         } else {
-            mail_logic::query::parse_with(needle, &chrono::Local, &self.known())
+            mail_logic::query::parse_with(needle, &jiff::tz::TimeZone::system(), &self.known())
         };
         let filter = self.with_account(filter);
         Query {
@@ -1487,7 +1485,11 @@ impl Shell {
         if self.open.is_none() {
             return Vec::new();
         }
-        mail_client::search::text_words(&self.search, &chrono::Utc, &mail_logic::query::unnamed)
+        mail_client::search::text_words(
+            &self.search,
+            &jiff::tz::TimeZone::UTC,
+            &mail_logic::query::unnamed,
+        )
     }
 
     /// What the reader marks in the open conversation: the text of a find that was typed, as one
@@ -1872,7 +1874,7 @@ mod composer_tests {
             subject: "Re: lunch".to_owned(),
             in_reply_to: Some(MessageId::generate()),
             text: "body".to_owned(),
-            ..Draft::blank(&mail_domain::testing::identity(), chrono::Utc::now())
+            ..Draft::blank(&mail_domain::testing::identity(), jiff::Timestamp::now())
         }
     }
 
@@ -1884,7 +1886,7 @@ mod composer_tests {
         let base = draft_of(vec![addr(None, "ada@example.test")]);
         let mut editing = Composing::of(&base);
         editing.subject = "Re: lunch, moved".to_owned();
-        let now = chrono::Utc::now();
+        let now = jiff::Timestamp::now();
 
         let edited = editing.apply_to(&base, now).unwrap();
         assert_eq!(edited.subject, "Re: lunch, moved");
@@ -1903,7 +1905,7 @@ mod composer_tests {
         editing.cc = "not-an-address".to_owned();
 
         let err = editing
-            .apply_to(&base, chrono::Utc::now())
+            .apply_to(&base, jiff::Timestamp::now())
             .expect_err("the Cc box is wrong");
         assert!(err.starts_with("Cc:"), "{err}");
     }
@@ -2123,7 +2125,11 @@ mod listing_tests {
         // Words make it a search of all mail, which the toggle holds as part of the line.
         shell.search = "lunch is:unread".to_owned();
         assert!(shell.replaces_place());
-        let asked = mail_logic::query::parse_with(&shell.search, &chrono::Local, &shell.known());
+        let asked = mail_logic::query::parse_with(
+            &shell.search,
+            &jiff::tz::TimeZone::system(),
+            &shell.known(),
+        );
         assert_eq!(shell.query(50).filter, shell.with_account(asked));
         assert!(matches!(shell.listing(50), Listing::Threads(_)));
 
@@ -2245,7 +2251,6 @@ pub fn discard_click(composing: Option<&Composing>) -> Option<Discarding> {
 #[cfg(test)]
 mod keyboard {
     use super::*;
-    use chrono::{TimeZone, Utc};
     use mail_client::conversation::{allowed_actions, op_for, step};
     use mail_logic::mailbox_filter::pin_op;
 
@@ -2256,7 +2261,11 @@ mod keyboard {
                 name: None,
                 email: "ada@example.test".to_owned(),
             },
-            last_date: Utc.with_ymd_and_hms(2026, 9, 22, 0, 0, 0).unwrap(),
+            last_date: jiff::civil::date(2026, 9, 22)
+                .at(0, 0, 0, 0)
+                .to_zoned(jiff::tz::TimeZone::UTC)
+                .unwrap()
+                .timestamp(),
             read,
             star,
             mailboxes: MailboxSet::only(mailbox),
@@ -2385,14 +2394,18 @@ mod keyboard {
 
     #[test]
     fn p_pins_and_unpins_and_the_rank_is_the_clock() {
-        let now = Utc.with_ymd_and_hms(2026, 9, 22, 6, 0, 0).unwrap();
+        let now = jiff::civil::date(2026, 9, 22)
+            .at(6, 0, 0, 0)
+            .to_zoned(jiff::tz::TimeZone::UTC)
+            .unwrap()
+            .timestamp();
         assert_eq!(shortcut("p", false), Some(Shortcut::TogglePin));
         assert_eq!(shortcut("p", true), None, "fired while typing");
 
         let unpinned = summary(ReadState::Read, Star::Unstarred, MailboxRole::Inbox);
         assert_eq!(
             pin_op(&unpinned, now),
-            Op::SetPin(Pin::Rank(now.timestamp()))
+            Op::SetPin(Pin::Rank(now.as_second()))
         );
         let mut pinned = unpinned.clone();
         pinned.pin = Pin::Rank(1);
@@ -2654,7 +2667,6 @@ mod nothing_tests {
 #[cfg(test)]
 mod discarding {
     use super::*;
-    use chrono::{TimeZone, Utc};
     use mail_domain::id::new_account_id;
 
     fn composing() -> Composing {
@@ -2702,7 +2714,11 @@ mod discarding {
             subject: "Re: lunch".to_owned(),
             ..Draft::blank(
                 &mail_domain::testing::identity(),
-                Utc.with_ymd_and_hms(2026, 9, 22, 0, 0, 0).unwrap(),
+                jiff::civil::date(2026, 9, 22)
+                    .at(0, 0, 0, 0)
+                    .to_zoned(jiff::tz::TimeZone::UTC)
+                    .unwrap()
+                    .timestamp(),
             )
         };
         let mut shell = Shell::default();

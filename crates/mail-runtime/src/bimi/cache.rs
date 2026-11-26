@@ -6,15 +6,15 @@
 //! half-overwritten one. The domain is a checked DNS name ([`super::normalise`]), so it is a
 //! safe file name. Written through a temporary file and a rename.
 
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::{SignedDuration, Timestamp};
 use sha2::Digest as _;
 use std::path::{Path, PathBuf};
 
 /// How long a drawn logo is used before it is looked up again.
-pub const LOGO_FOR: TimeDelta = TimeDelta::days(7);
+pub const LOGO_FOR: SignedDuration = SignedDuration::from_hours(24 * 7);
 
 /// How long a domain found to have no logo is not asked again.
-pub const NONE_FOR: TimeDelta = TimeDelta::days(1);
+pub const NONE_FOR: SignedDuration = SignedDuration::from_hours(24);
 
 /// What the cache knows about a domain.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,13 +29,13 @@ pub enum Cached {
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Index {
-    checked: DateTime<Utc>,
+    checked: Timestamp,
     /// The drawing's hash, hex; `None` for a domain with no logo.
     logo: Option<String>,
 }
 
 /// What the cache under `dir` knows about `domain` at `now`.
-pub fn cached(dir: &Path, domain: &str, now: DateTime<Utc>) -> Cached {
+pub fn cached(dir: &Path, domain: &str, now: Timestamp) -> Cached {
     let Some(domain) = super::normalise(domain) else {
         return Cached::Unknown;
     };
@@ -46,8 +46,8 @@ pub fn cached(dir: &Path, domain: &str, now: DateTime<Utc>) -> Cached {
         return Cached::Unknown;
     };
     // A date in the future is a clock that moved back, or a file someone wrote: not fresh.
-    let age = now - index.checked;
-    if age < TimeDelta::zero() {
+    let age = now.duration_since(index.checked);
+    if age < SignedDuration::ZERO {
         return Cached::Unknown;
     }
     match index.logo {
@@ -68,7 +68,7 @@ pub fn remember(
     dir: &Path,
     domain: &str,
     png: Option<&[u8]>,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> std::io::Result<()> {
     let Some(domain) = super::normalise(domain) else {
         return Err(std::io::Error::other("not a domain"));
@@ -127,7 +127,6 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
 
     fn png(n: u8) -> Vec<u8> {
         let mut out = PNG_MAGIC.to_vec();
@@ -138,15 +137,19 @@ mod tests {
     #[test]
     fn a_logo_is_kept_a_week_and_no_logo_a_day() {
         let dir = tempfile::tempdir().unwrap();
-        let at = Utc.with_ymd_and_hms(2026, 9, 27, 12, 0, 0).unwrap();
+        let at = jiff::civil::date(2026, 9, 27)
+            .at(12, 0, 0, 0)
+            .to_zoned(jiff::tz::TimeZone::UTC)
+            .unwrap()
+            .timestamp();
         assert_eq!(cached(dir.path(), "brand.example", at), Cached::Unknown);
 
         remember(dir.path(), "Brand.Example", Some(&png(1)), at).unwrap();
         let cases = [
-            (TimeDelta::zero(), Cached::Logo(png(1))),
-            (TimeDelta::days(6), Cached::Logo(png(1))),
-            (TimeDelta::days(8), Cached::Unknown),
-            (TimeDelta::days(-1), Cached::Unknown),
+            (SignedDuration::ZERO, Cached::Logo(png(1))),
+            (SignedDuration::from_hours(24 * 6), Cached::Logo(png(1))),
+            (SignedDuration::from_hours(24 * 8), Cached::Unknown),
+            (SignedDuration::from_hours(-24), Cached::Unknown),
         ];
         for (later, want) in cases {
             assert_eq!(
@@ -158,11 +161,19 @@ mod tests {
 
         remember(dir.path(), "none.example", None, at).unwrap();
         assert_eq!(
-            cached(dir.path(), "none.example", at + TimeDelta::hours(23)),
+            cached(
+                dir.path(),
+                "none.example",
+                at + SignedDuration::from_hours(23)
+            ),
             Cached::None
         );
         assert_eq!(
-            cached(dir.path(), "none.example", at + TimeDelta::hours(25)),
+            cached(
+                dir.path(),
+                "none.example",
+                at + SignedDuration::from_hours(25)
+            ),
             Cached::Unknown
         );
     }
@@ -170,7 +181,11 @@ mod tests {
     #[test]
     fn a_new_logo_replaces_the_old_file_and_a_damaged_one_is_unknown() {
         let dir = tempfile::tempdir().unwrap();
-        let at = Utc.with_ymd_and_hms(2026, 9, 27, 12, 0, 0).unwrap();
+        let at = jiff::civil::date(2026, 9, 27)
+            .at(12, 0, 0, 0)
+            .to_zoned(jiff::tz::TimeZone::UTC)
+            .unwrap()
+            .timestamp();
         remember(dir.path(), "brand.example", Some(&png(1)), at).unwrap();
         remember(dir.path(), "brand.example", Some(&png(2)), at).unwrap();
         assert_eq!(
@@ -198,7 +213,11 @@ mod tests {
     #[test]
     fn a_name_that_is_not_a_domain_is_never_a_file() {
         let dir = tempfile::tempdir().unwrap();
-        let at = Utc.with_ymd_and_hms(2026, 9, 27, 12, 0, 0).unwrap();
+        let at = jiff::civil::date(2026, 9, 27)
+            .at(12, 0, 0, 0)
+            .to_zoned(jiff::tz::TimeZone::UTC)
+            .unwrap()
+            .timestamp();
         assert!(remember(dir.path(), "../escape", None, at).is_err());
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
     }

@@ -5,7 +5,6 @@
 
 use std::sync::Arc;
 
-use chrono::{TimeDelta, Utc};
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
 use mail_client::testing::MapSigningStore;
@@ -54,7 +53,7 @@ fn markup(dom: &VirtualDom) -> String {
 }
 
 fn cert(fingerprint: u8, secret: SecretHeld) -> SmimeCert {
-    let at = Utc::now();
+    let at = jiff::Timestamp::now();
     SmimeCert {
         fingerprint: CertFingerprint([fingerprint; 32]),
         subject: format!("CN=Cert {fingerprint}"),
@@ -159,9 +158,13 @@ async fn an_identity_files_password_is_asked_in_a_sheet_and_never_drawn() {
     );
     assert!(!page.contains(PASSWORD), "the password is in the markup");
     assert!(!page.contains(prompt), "still asking: {page}");
-    let own = mail_client::testing::core::smime::own_cert(&store, "me@example.test", Utc::now())
-        .unwrap()
-        .unwrap();
+    let own = mail_client::testing::core::smime::own_cert(
+        &store,
+        "me@example.test",
+        jiff::Timestamp::now(),
+    )
+    .unwrap()
+    .unwrap();
     assert!(holds(&secrets, &own));
 }
 
@@ -202,7 +205,7 @@ async fn a_certificate_is_trusted_and_the_trust_taken_back() {
         secrets.as_ref(),
         pki().root.cert.pem().as_bytes(),
         &|| None,
-        Utc::now(),
+        jiff::Timestamp::now(),
     )
     .unwrap();
     let (mut dom, seen) = sheet(&store, seams_with(secrets));
@@ -220,7 +223,7 @@ async fn a_certificate_is_trusted_and_the_trust_taken_back() {
 
 #[test]
 fn a_keys_dates_are_said_as_far_as_they_are_known() {
-    let now = Utc::now();
+    let now = jiff::Timestamp::now();
     let key = |created: Option<i64>, expires: Option<i64>| PgpKey {
         fingerprint: Fingerprint::V4([1; 20]),
         key_ids: vec![],
@@ -231,11 +234,15 @@ fn a_keys_dates_are_said_as_far_as_they_are_known() {
         first_seen: now,
         last_seen: now,
         trust: KeyTrust::Unverified,
-        created: created.map(|days| now + TimeDelta::days(days)),
-        expires: expires.map(|days| now + TimeDelta::days(days)),
+        created: created.map(|days| now + jiff::SignedDuration::from_hours(24 * days)),
+        expires: expires.map(|days| now + jiff::SignedDuration::from_hours(24 * days)),
         secret: SecretHeld::Absent,
     };
-    let day = |days: i64| (now + TimeDelta::days(days)).format("%Y-%m-%d").to_string();
+    let day = |days: i64| {
+        (now + jiff::SignedDuration::from_hours(24 * days))
+            .strftime("%Y-%m-%d")
+            .to_string()
+    };
     let cases = [
         (
             key(Some(-30), None),
@@ -282,7 +289,7 @@ async fn the_sheet_says_when_a_key_was_made_and_until_when_it_holds() {
     let (dom, _) = sheet(&store, seams_with(secrets));
     let page = markup(&dom);
     assert!(page.contains(&short(key.fingerprint)), "{page}");
-    for said in lifetime(&stored, Utc::now()) {
+    for said in lifetime(&stored, jiff::Timestamp::now()) {
         assert!(page.contains(&said), "{said} missing: {page}");
     }
 }

@@ -41,8 +41,11 @@ fn bmp(width: u32, height: u32) -> Vec<u8> {
 
 fn seeded(dir: &std::path::Path) -> Arc<SqliteStore> {
     let store = with_account(dir);
-    let now = chrono::Utc::now();
-    let date = (now - chrono::Duration::hours(1)).to_rfc2822();
+    let now = jiff::Timestamp::now();
+    let date = jiff::fmt::rfc2822::to_string(
+        &(now - jiff::SignedDuration::from_hours(1)).to_zoned(jiff::tz::TimeZone::UTC),
+    )
+    .expect("a date");
     let raw = carrying(
         "Scans",
         "scans",

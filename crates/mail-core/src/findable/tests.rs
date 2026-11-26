@@ -3,16 +3,13 @@
 
 use super::*;
 use crate::support_tests::account;
-use chrono::TimeZone;
 use mail_domain::{
     Body, Change, ChangeId, Message, MessageId, MessageKey, Patch, ReadState, Star, ThreadId,
 };
 use mail_store::Origin;
 
-fn at(minute: i64) -> DateTime<Utc> {
-    Utc.timestamp_opt(1_700_000_000 + minute * 60, 0)
-        .single()
-        .expect("a time")
+fn at(minute: i64) -> Timestamp {
+    Timestamp::from_second(1_700_000_000 + minute * 60).expect("a time")
 }
 
 fn person(name: &str, email: &str) -> Address {
@@ -64,7 +61,7 @@ fn store_of(messages: Vec<Message>) -> (SqliteStore, tempfile::TempDir) {
                 id: ChangeId::generate(),
                 changes,
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .expect("the messages");
     (store, dir)

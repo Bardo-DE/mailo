@@ -7,6 +7,7 @@
 use super::{DateRange, Filter, TextMatch};
 use crate::id::LabelId;
 use crate::state::{ReadState, Star};
+use jiff::Timestamp;
 
 /// The parts of a filter the search language has no word for, spelled by the caller.
 pub struct Words<'a> {
@@ -118,7 +119,7 @@ fn one_term(spelled: &str) -> bool {
 }
 
 fn dates(range: &DateRange, any: &str) -> String {
-    let day = |d: &chrono::DateTime<chrono::Utc>| d.format("%Y-%m-%d").to_string();
+    let day = |d: &Timestamp| d.strftime("%Y-%m-%d").to_string();
     match (&range.from, &range.to) {
         (Some(from), Some(to)) => format!("after:{} before:{}", day(from), day(to)),
         (Some(from), None) => format!("after:{}", day(from)),

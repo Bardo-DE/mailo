@@ -7,7 +7,7 @@ use crate::environment::Environment;
 use crate::error::CoreError;
 use account_capability::CapabilityKind;
 use account_core::{Credential, SecretKey, SecretPurpose, SecretText};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_pim::vcard::{self, Card, Email};
 use mail_runtime::carddav::{self, Dav, DavAuth};
 use mail_secrets::{AccountSecrets, ClientRegistry};
@@ -236,7 +236,7 @@ struct SignIn<'a> {
     secrets: &'a dyn AccountSecrets,
     env: &'a Environment,
     saved: &'a ClientRegistry,
-    now: DateTime<Utc>,
+    now: Timestamp,
 }
 
 /// Sync the address book at `url`, or every one synced before when there is none, over the

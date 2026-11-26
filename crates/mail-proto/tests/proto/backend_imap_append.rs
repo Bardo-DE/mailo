@@ -27,7 +27,7 @@ fn append() -> Driven<ImapBackend> {
                 path: "Archive".to_owned(),
             },
             flags: vec![SystemFlag::Seen, SystemFlag::Flagged],
-            date: chrono::DateTime::from_timestamp(1_641_032_430, 0),
+            date: jiff::Timestamp::from_second(1_641_032_430).ok(),
             raw: BlobId::generate(),
         }),
     }

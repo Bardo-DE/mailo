@@ -12,8 +12,8 @@ use ui_components::prelude::*;
 use ui_components::root::common::Common;
 use ui_components::root::pass_through::ExtraClass;
 
-use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
+use jiff::Timestamp;
 use mail_client::Client;
 use mail_domain::{Draft, TemplateId};
 
@@ -128,7 +128,7 @@ pub fn forget(client: &Client, key: &str) -> Result<String, String> {
 
 /// Keep the page's message as a template under the name typed, returning what the toast says.
 /// A blank name is the subject's, as `mailo template save` has it.
-pub fn save_named(client: &Client, page: &mut Page, now: DateTime<Utc>) -> Result<String, String> {
+pub fn save_named(client: &Client, page: &mut Page, now: Timestamp) -> Result<String, String> {
     let Float::SaveTemplate(name) = page.float.clone() else {
         return Err("there is no name to save it under".to_owned());
     };
@@ -145,7 +145,7 @@ pub(crate) fn start_from(
     client: &Client,
     page: &Page,
     template: TemplateId,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Draft, String> {
     let to: Vec<_> = page.to.iter().map(address).collect();
     let started = client.template().start(template, &to, now)?;
@@ -159,7 +159,7 @@ fn start_here(mut page: Signal<Page>, mut shell: Signal<Shell>, key: &str) {
     let Some(id) = named(&every(&client), key) else {
         return;
     };
-    let started = start_from(&client, &page.peek(), id, Utc::now());
+    let started = start_from(&client, &page.peek(), id, Timestamp::now());
     match started {
         Ok(draft) => {
             let old = page.peek().draft;
@@ -190,7 +190,7 @@ fn forget_here(mut page: Signal<Page>, key: &str) {
 /// Enter or Save in the name field.
 fn save_here(mut page: Signal<Page>) {
     let client = mail_ui_kit::live::client();
-    let saved = save_named(&client, &mut page.write(), Utc::now());
+    let saved = save_named(&client, &mut page.write(), Timestamp::now());
     match saved {
         Ok(said) => tell(said, Follow::Nothing),
         Err(why) => page.write().notice = Some(why),

@@ -1,7 +1,7 @@
 //! What the tests of `mail-mime` share, declared once: the draft, sender and parent a built
 //! message starts from.
 
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use mail_domain::id::new_account_id;
 use mail_domain::{
     Address, BlobId, Body, Draft, DraftId, Identity, IdentityId, MailboxRole, Message, MessageId,
@@ -16,8 +16,12 @@ pub fn addr(name: Option<&str>, email: &str) -> Address {
 }
 
 /// Sunday 2026-03-15, 12:00 UTC: when a draft was last edited and its parent arrived.
-pub fn at() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 3, 15, 12, 0, 0).unwrap()
+pub fn at() -> Timestamp {
+    jiff::civil::date(2026, 3, 15)
+        .at(12, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp()
 }
 
 /// The default identity, sending as `name <email>`.

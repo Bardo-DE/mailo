@@ -53,7 +53,7 @@ fn with_home(store: &SqliteStore) {
             raw: raw.into_bytes(),
         }],
         false,
-        chrono::Utc::now(),
+        jiff::Timestamp::now(),
     )
     .expect("the message is absorbed");
 }
@@ -72,7 +72,7 @@ fn dinner(store: &SqliteStore) -> ThreadId {
         },
     };
     store
-        .threads(&query, chrono::Utc::now())
+        .threads(&query, jiff::Timestamp::now())
         .expect("the home account's mail")
         .items
         .iter()
@@ -85,7 +85,7 @@ fn dinner(store: &SqliteStore) -> ThreadId {
 /// the window in Work; and the queue a click's request is pushed into.
 fn two_spaces(work: Vec<AccountId>, home: Vec<AccountId>) -> (Window, UnboundedSender<Open>) {
     let (requests, queue): (Requests, UnboundedSender<Open>) = Requests::local();
-    let window = Window::open_with(chrono::Utc::now(), with_home, move |dir, contexts| {
+    let window = Window::open_with(jiff::Timestamp::now(), with_home, move |dir, contexts| {
         let look = ui_components::prelude::SpaceLook::default;
         let spaces = space::built(
             vec![

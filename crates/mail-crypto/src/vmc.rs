@@ -19,8 +19,8 @@
 use crate::smime::Cert;
 use crate::smime::chain_to_anchor;
 use base64::Engine as _;
-use chrono::{DateTime, Utc};
 use const_oid::ObjectIdentifier as Oid;
+use jiff::Timestamp;
 use sha2::Digest as _;
 use std::io::Read as _;
 use x509_cert::ext::pkix::name::GeneralName;
@@ -62,7 +62,7 @@ pub fn verified_logo(
     pem: &[u8],
     domain: &str,
     anchors: &[Cert],
-    at: DateTime<Utc>,
+    at: Timestamp,
 ) -> Result<Vec<u8>, MarkProblem> {
     let certs = crate::smime::read_certs(pem).map_err(|_| MarkProblem::Unreadable)?;
     let (leaf, pool) = certs.split_first().ok_or(MarkProblem::Unreadable)?;

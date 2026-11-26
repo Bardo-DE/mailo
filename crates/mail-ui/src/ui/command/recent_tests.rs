@@ -1,6 +1,5 @@
 use super::{SHOWN, draft_key, draft_of, rows, thread_key, thread_of};
 use crate::ui::fixtures::{acct_account, inbox_query, seeded, work};
-use chrono::{TimeZone, Utc};
 use mail_client::testing::SqliteStore;
 use mail_client::testing::Store;
 use mail_domain::{Address, Draft, DraftId, ThreadId};
@@ -8,8 +7,8 @@ use mail_logic::when::Clock;
 use mail_ui_kit::space::SpaceId;
 use mail_ui_kit::today::{Today, at};
 
-fn time(minute: i64) -> chrono::DateTime<Utc> {
-    Utc.timestamp_opt(1_700_000_000 + minute * 60, 0).unwrap()
+fn time(minute: i64) -> jiff::Timestamp {
+    jiff::Timestamp::from_second(1_700_000_000 + minute * 60).unwrap()
 }
 
 /// What was opened last comes first, the drafts put aside after, and only this Space's.
@@ -18,7 +17,7 @@ fn recent_lists_this_spaces_conversations_newest_first_then_its_drafts() {
     let built = work();
     let store = built.store.clone();
     let threads: Vec<ThreadId> = store
-        .threads(&inbox_query(), Utc::now())
+        .threads(&inbox_query(), jiff::Timestamp::now())
         .unwrap()
         .items
         .into_iter()
@@ -69,7 +68,7 @@ fn recent_lists_at_most_a_handful_of_conversations() {
     let built = work();
     let store = built.store.clone();
     let threads: Vec<ThreadId> = store
-        .threads(&inbox_query(), Utc::now())
+        .threads(&inbox_query(), jiff::Timestamp::now())
         .unwrap()
         .items
         .into_iter()
@@ -163,7 +162,12 @@ fn each_draft_is_named_by_what_is_in_it_and_an_empty_or_gone_one_is_left_out() {
     let when = |draft: &Draft| {
         Some(format!(
             "Draft \u{b7} {}",
-            mail_logic::when::listed(draft.updated, time(10), &chrono::Local, Clock::H24)
+            mail_logic::when::listed(
+                draft.updated,
+                time(10),
+                &jiff::tz::TimeZone::system(),
+                Clock::H24
+            )
         ))
     };
     // Newest put aside first.

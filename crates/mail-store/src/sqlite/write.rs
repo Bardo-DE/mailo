@@ -10,7 +10,7 @@ use super::row::{from_time, json, to_json, uuid};
 use crate::changes::Topics;
 use crate::{Ingested, StoreError};
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{
     AccountCaps, Body, Change, FolderRoles, Import, Ingest, LabelOrigin, MailboxRole, Membership,
     Message, MessageId, Patch, RemoteRef, Row, ThreadId, ThreadSummary, UidValidity,
@@ -20,8 +20,8 @@ use std::collections::BTreeSet;
 
 /// A time as SQLite's own `datetime('now')` writes it, which is what `sync_state.synced_at` and
 /// the blobs' times are, and what [`SqliteStore::last_synced`] reads.
-fn sqlite_time(at: DateTime<Utc>) -> String {
-    at.format("%Y-%m-%d %H:%M:%S").to_string()
+fn sqlite_time(at: Timestamp) -> String {
+    at.strftime("%Y-%m-%d %H:%M:%S").to_string()
 }
 
 /// A message joining a label. Written both when a message arrives and when a label is added.
@@ -152,7 +152,7 @@ impl SqliteStore {
     pub(super) fn write_change(
         &self,
         change: &Change,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Option<ThreadId>, StoreError> {
         // Held for the change, so what it touches is said with the commit of the write it is
         // part of: a patch of drafts says drafts, and one of stars says summaries.
@@ -341,7 +341,7 @@ impl SqliteStore {
     }
 
     /// Store `m`; a message first stored here is stamped `now`.
-    pub(super) fn upsert_message(&self, m: &Message, now: DateTime<Utc>) -> Result<(), StoreError> {
+    pub(super) fn upsert_message(&self, m: &Message, now: Timestamp) -> Result<(), StoreError> {
         self.connection()
             .prepare_cached(
                 "INSERT OR IGNORE INTO threads (id, account, snooze, pin)
@@ -546,7 +546,7 @@ impl SqliteStore {
     }
 
     /// Write a local patch, atomically, and rebuild whatever summaries it disturbed.
-    pub(super) fn write_patch(&self, patch: &Patch, now: DateTime<Utc>) -> Result<(), StoreError> {
+    pub(super) fn write_patch(&self, patch: &Patch, now: Timestamp) -> Result<(), StoreError> {
         let db = self.connection();
         let tx = Transaction::new_unchecked(&db, TransactionBehavior::Immediate)?;
         self.write_patch_in(patch, now)?;
@@ -555,11 +555,7 @@ impl SqliteStore {
     }
 
     /// [`Self::write_patch`], inside a transaction the caller holds.
-    pub(super) fn write_patch_in(
-        &self,
-        patch: &Patch,
-        now: DateTime<Utc>,
-    ) -> Result<(), StoreError> {
+    pub(super) fn write_patch_in(&self, patch: &Patch, now: Timestamp) -> Result<(), StoreError> {
         let mut touched = BTreeSet::new();
         for change in &patch.changes {
             if let Some(t) = self.write_change(change, now)? {
@@ -591,7 +587,7 @@ impl SqliteStore {
         account: AccountId,
         ingest: Ingest,
         rows: &[Row],
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Ingested, StoreError> {
         let mut changes = Vec::new();
         let mut keys_changed = false;
@@ -642,7 +638,7 @@ impl SqliteStore {
         account: AccountId,
         ingest: Ingest,
         rows: &[Row],
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(Vec<Change>, bool), StoreError> {
         let db = self.touch(Topics::SUMMARIES | Topics::LABELS | Topics::CONTACTS);
         let tx = Transaction::new_unchecked(&db, TransactionBehavior::Immediate)?;
@@ -898,7 +894,7 @@ impl SqliteStore {
                     ingest.mailbox.path,
                     to_json("SyncCursor", cursor)?,
                     sqlite_time(now),
-                    sqlite_time(now - chrono::Duration::seconds(60)),
+                    sqlite_time(now - jiff::SignedDuration::from_secs(60)),
                 ],
             )?;
         }
@@ -915,7 +911,7 @@ impl SqliteStore {
         &self,
         account: AccountId,
         filed: &[(RemoteRef, MailboxRole)],
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Patch, StoreError> {
         let db = self.touch(Topics::SUMMARIES);
         let tx = Transaction::new_unchecked(&db, TransactionBehavior::Immediate)?;
@@ -958,7 +954,7 @@ impl SqliteStore {
         &self,
         account: AccountId,
         import: Import,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Patch, StoreError> {
         let db = self.touch(Topics::SUMMARIES | Topics::LABELS | Topics::CONTACTS);
         let tx = Transaction::new_unchecked(&db, TransactionBehavior::Immediate)?;

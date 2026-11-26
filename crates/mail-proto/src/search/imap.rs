@@ -22,7 +22,7 @@ use super::{
 use crate::imap::{Untagged, has_capability};
 use crate::machine::ProtoError;
 use account_core::AccountId;
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use mail_domain::{
     Filter, Folder, FolderRoles, LabelId, MailboxRole, ReadState, ServerLabels, SpecialUse, Star,
     TextMatch,
@@ -43,9 +43,9 @@ pub enum SearchKey {
     Subject(String),
     Body(String),
     /// `SENTSINCE`: the `Date` header's day is this one or later.
-    SentSince(NaiveDate),
+    SentSince(Date),
     /// `SENTBEFORE`: the `Date` header's day is before this one.
-    SentBefore(NaiveDate),
+    SentBefore(Date),
     /// Gmail's `X-GM-LABELS` (its IMAP extensions): the message bears this label.
     GmailLabel(String),
     /// `LARGER`: the message is larger than this many octets, as the server counts them (its

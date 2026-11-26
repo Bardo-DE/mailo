@@ -3,7 +3,7 @@
 //! opening a marked program or script, as it does for one a browser downloaded; an unmarked one
 //! it opens without a word. Nothing on other systems, which keep no such mark.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use std::path::Path;
 
 /// The extended attribute macOS reads.
@@ -12,8 +12,8 @@ const ATTRIBUTE: &str = "com.apple.quarantine";
 
 /// The attribute's value: `flags;time;agent;event`. `0081` is a download no one has approved
 /// yet, the time is seconds since 1970 in hexadecimal, and the event is left empty.
-pub fn value(agent: &str, now: DateTime<Utc>) -> String {
-    format!("0081;{:08x};{agent};", now.timestamp().max(0))
+pub fn value(agent: &str, now: Timestamp) -> String {
+    format!("0081;{:08x};{agent};", now.as_second().max(0))
 }
 
 /// Mark `path` as come from elsewhere, written by `agent` at `now`.
@@ -21,7 +21,7 @@ pub fn value(agent: &str, now: DateTime<Utc>) -> String {
 /// # Errors
 /// When the attribute cannot be set: a file system that keeps no extended attributes.
 #[cfg(target_os = "macos")]
-pub fn mark(path: &Path, agent: &str, now: DateTime<Utc>) -> std::io::Result<()> {
+pub fn mark(path: &Path, agent: &str, now: Timestamp) -> std::io::Result<()> {
     xattr::set(path, ATTRIBUTE, value(agent, now).as_bytes())
 }
 
@@ -30,7 +30,7 @@ pub fn mark(path: &Path, agent: &str, now: DateTime<Utc>) -> std::io::Result<()>
 /// # Errors
 /// Never.
 #[cfg(not(target_os = "macos"))]
-pub fn mark(_path: &Path, _agent: &str, _now: DateTime<Utc>) -> std::io::Result<()> {
+pub fn mark(_path: &Path, _agent: &str, _now: Timestamp) -> std::io::Result<()> {
     Ok(())
 }
 
@@ -39,7 +39,7 @@ pub fn mark(_path: &Path, _agent: &str, _now: DateTime<Utc>) -> std::io::Result<
 /// # Errors
 /// As [`mark`].
 pub fn mark_now(path: &Path, agent: &str) -> std::io::Result<()> {
-    mark(path, agent, Utc::now())
+    mark(path, agent, Timestamp::now())
 }
 
 /// The mark on `path`, if it has one.
@@ -53,14 +53,17 @@ pub fn read(path: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
 
     #[test]
     fn the_value_is_an_unapproved_download_at_its_time_by_its_agent() {
-        let at = Utc.with_ymd_and_hms(2026, 10, 24, 0, 0, 0).unwrap();
+        let at = jiff::civil::date(2026, 10, 24)
+            .at(0, 0, 0, 0)
+            .to_zoned(jiff::tz::TimeZone::UTC)
+            .unwrap()
+            .timestamp();
         assert_eq!(
             value("mailo", at),
-            format!("0081;{:08x};mailo;", at.timestamp())
+            format!("0081;{:08x};mailo;", at.as_second())
         );
     }
 
@@ -71,7 +74,11 @@ mod tests {
         let file = dir.path().join("x.command");
         std::fs::write(&file, b"echo hi").unwrap();
         assert_eq!(read(&file), None);
-        let at = Utc.with_ymd_and_hms(2026, 10, 24, 0, 0, 0).unwrap();
+        let at = jiff::civil::date(2026, 10, 24)
+            .at(0, 0, 0, 0)
+            .to_zoned(jiff::tz::TimeZone::UTC)
+            .unwrap()
+            .timestamp();
         mark(&file, "mailo", at).unwrap();
         assert_eq!(read(&file), Some(value("mailo", at)));
     }

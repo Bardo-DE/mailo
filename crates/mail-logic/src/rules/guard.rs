@@ -22,7 +22,7 @@
 //! or a mailbox fetched anew after its UIDVALIDITY changed, never sends the history.
 
 use crate::own::Own;
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::{SignedDuration, Timestamp};
 use mail_domain::{Message, ReadState, RuleAction};
 
 /// What the rule does with the mail it is guarded for.
@@ -62,8 +62,8 @@ pub enum Refusal {
 }
 
 /// How long after its date mail still counts as having just arrived: a day.
-fn fresh() -> TimeDelta {
-    TimeDelta::days(1)
+fn fresh() -> SignedDuration {
+    SignedDuration::from_hours(24)
 }
 
 impl Sends {
@@ -169,9 +169,9 @@ pub enum Occasion {
 /// just arrived must be dated after the rule, unread and no older than a day.
 pub fn timely(
     occasion: Occasion,
-    made: DateTime<Utc>,
+    made: Timestamp,
     message: &Message,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<(), Refusal> {
     if occasion == Occasion::Arrival && message.date < made {
         return Err(Refusal::BeforeTheRule);

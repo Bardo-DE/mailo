@@ -4,15 +4,15 @@
 //! and writes files.
 
 use crate::store::acct_account;
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use mail_cli::{self as cli, Command, PrintTo};
 use mail_core::{SqliteStore, Store};
 use mail_domain::*;
 use mail_reader::Pages;
 use std::sync::Arc;
 
-fn at(n: i64) -> DateTime<Utc> {
-    Utc.timestamp_opt(1_700_000_000 + n, 0).unwrap()
+fn at(n: i64) -> Timestamp {
+    Timestamp::from_second(1_700_000_000 + n).unwrap()
 }
 
 fn args(words: &[&str]) -> Vec<String> {
@@ -120,7 +120,7 @@ fn stored(
                 provider_threads: Vec::new(),
                 gone: vec![],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     let thread = store.message(id).unwrap().thread;

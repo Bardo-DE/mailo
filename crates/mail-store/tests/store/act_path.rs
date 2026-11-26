@@ -34,9 +34,9 @@ pub fn server_caps() -> AccountCaps {
     }
 }
 
-/// Year 9999, which lists the whole queue.
-pub fn horizon() -> chrono::DateTime<chrono::Utc> {
-    chrono::DateTime::from_timestamp(253_402_300_799, 0).unwrap()
+/// The last instant there is, which lists the whole queue.
+pub fn horizon() -> jiff::Timestamp {
+    jiff::Timestamp::MAX
 }
 
 #[derive(Debug, Clone)]
@@ -146,7 +146,7 @@ pub fn seed(stores: &[&dyn Store], specs: &[Spec]) -> [Vec<MessageId>; 2] {
             })
             .collect();
         store
-            .apply(acct_account(), &patch(labels), chrono::Utc::now())
+            .apply(acct_account(), &patch(labels), jiff::Timestamp::now())
             .unwrap();
     }
     for (n, spec) in specs.iter().enumerate() {
@@ -181,7 +181,7 @@ pub fn seed(stores: &[&dyn Store], specs: &[Spec]) -> [Vec<MessageId>; 2] {
                             Change::MessageRead(m.id, m.read),
                             Change::MessageStar(m.id, m.star),
                         ]),
-                        chrono::Utc::now(),
+                        jiff::Timestamp::now(),
                     )
                     .unwrap();
                 for l in &m.labels {
@@ -189,7 +189,7 @@ pub fn seed(stores: &[&dyn Store], specs: &[Spec]) -> [Vec<MessageId>; 2] {
                         .apply(
                             acct_account(),
                             &patch(vec![Change::MessageLabel(m.id, *l, Membership::In)]),
-                            chrono::Utc::now(),
+                            jiff::Timestamp::now(),
                         )
                         .unwrap();
                 }
@@ -198,7 +198,7 @@ pub fn seed(stores: &[&dyn Store], specs: &[Spec]) -> [Vec<MessageId>; 2] {
                     .apply(
                         acct_account(),
                         &patch(vec![Change::MessageUpsert(Box::new(m.clone()))]),
-                        chrono::Utc::now(),
+                        jiff::Timestamp::now(),
                     )
                     .unwrap();
             }
@@ -275,7 +275,7 @@ pub fn decide(store: &dyn Store, threads: &[Vec<MessageId>; 2], step: &Step) -> 
 /// if the queue failed. The one way of writing an `Applied`, before `commit`.
 pub fn write_by_hand(store: &dyn Store, applied: &Applied, server: bool) -> Result<(), String> {
     store
-        .apply(acct_account(), &applied.forward, chrono::Utc::now())
+        .apply(acct_account(), &applied.forward, jiff::Timestamp::now())
         .map_err(|e| e.to_string())?;
     if let Some(intent) = applied.remote.clone().filter(|_| server)
         && store
@@ -283,7 +283,7 @@ pub fn write_by_hand(store: &dyn Store, applied: &Applied, server: bool) -> Resu
             .is_err()
     {
         store
-            .apply(acct_account(), &applied.inverse, chrono::Utc::now())
+            .apply(acct_account(), &applied.inverse, jiff::Timestamp::now())
             .ok();
         return Err("not queued".to_owned());
     }
@@ -299,7 +299,7 @@ pub fn write_in_order(store: &dyn Store, applied: &Applied, server: bool) -> Res
                 .map_err(|e| e.to_string())?;
         }
         return store
-            .apply(acct_account(), &applied.forward, chrono::Utc::now())
+            .apply(acct_account(), &applied.forward, jiff::Timestamp::now())
             .map_err(|e| e.to_string());
     }
     write_by_hand(store, applied, server)
@@ -340,7 +340,7 @@ proptest! {
             let before = held(store, &threads).threads;
             let Some(applied) = decide(store, &threads, &step) else { continue };
             write_in_order(store, &applied, step.server).unwrap();
-            store.apply(acct_account(), &applied.inverse, chrono::Utc::now()).unwrap();
+            store.apply(acct_account(), &applied.inverse, jiff::Timestamp::now()).unwrap();
             let mut after = held(store, &threads).threads;
             let mut before = before;
             for (_, messages) in before.iter_mut().chain(after.iter_mut()) {

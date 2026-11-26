@@ -71,7 +71,7 @@ fn read(store: &SqliteStore, subject: &str) {
                 id: ChangeId::generate(),
                 changes,
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .expect("read");
 }

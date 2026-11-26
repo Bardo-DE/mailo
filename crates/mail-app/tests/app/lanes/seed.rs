@@ -48,14 +48,18 @@ pub fn deliver(store: &SqliteStore, uidl: &str, raw: &str) {
             raw: raw.as_bytes().to_vec(),
         }],
         false,
-        chrono::Utc::now(),
+        jiff::Timestamp::now(),
     )
     .expect("the message is absorbed");
 }
 
 /// A date header `hours` before now.
 pub fn hours_ago(hours: i64) -> String {
-    (chrono::Utc::now() - chrono::Duration::hours(hours)).to_rfc2822()
+    jiff::fmt::rfc2822::to_string(
+        &(jiff::Timestamp::now() - jiff::SignedDuration::from_hours(hours))
+            .to_zoned(jiff::tz::TimeZone::UTC),
+    )
+    .expect("a date")
 }
 
 /// Add the account `id`, at `address`, with an identity named Me.
@@ -88,9 +92,10 @@ pub fn seeded(dir: &Path) -> Arc<SqliteStore> {
             top: Supported::Absent,
             pipelining: Supported::Yes,
             connections: ConnectionBudget::default(),
-            observed_at: chrono::Utc::now(),
+            observed_at: jiff::Timestamp::now(),
         };
-        mail_core::fixtures::seed::seed_caps(&store, account(), &caps, chrono::Utc::now()).unwrap();
+        mail_core::fixtures::seed::seed_caps(&store, account(), &caps, jiff::Timestamp::now())
+            .unwrap();
     }
     for (n, (from, subject)) in INBOX.iter().enumerate() {
         let raw = format!(
@@ -123,7 +128,7 @@ pub fn sent_copy(store: &SqliteStore, uidl: &str, raw: &[u8]) {
             raw: raw.to_vec(),
         }],
         false,
-        chrono::Utc::now(),
+        jiff::Timestamp::now(),
     )
     .expect("the Sent copy is absorbed");
 }

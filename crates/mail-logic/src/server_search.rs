@@ -48,7 +48,7 @@ pub fn filter_of(
     }
     let known = crate::query::Known { labels, accounts };
     Ok(with_vips(
-        crate::query::parse_with(&extracted.rest, &chrono::Local, &known),
+        crate::query::parse_with(&extracted.rest, &jiff::tz::TimeZone::system(), &known),
         vips,
     ))
 }

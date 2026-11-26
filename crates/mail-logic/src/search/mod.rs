@@ -24,7 +24,7 @@ mod source;
 mod terms;
 mod within;
 
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use mail_domain::{ThreadId, ThreadSummary};
 
 pub use expanding::{Expansion, expand, suggestions};
@@ -49,7 +49,7 @@ pub struct RankedMail {
 }
 
 /// The newest [`NEWEST_POOL`] matches of `prepared`: the window its top hits are chosen from.
-fn newest(prepared: &Prepared, source: &dyn Source, now: DateTime<Utc>) -> Vec<ThreadId> {
+fn newest(prepared: &Prepared, source: &dyn Source, now: Timestamp) -> Vec<ThreadId> {
     prepared
         .listed(source, first(NEWEST_POOL), now)
         .iter()
@@ -65,14 +65,14 @@ fn newest(prepared: &Prepared, source: &dyn Source, now: DateTime<Utc>) -> Vec<T
 ///
 /// Operators alone rank nothing: `hits` is empty, and the date-ordered list is the answer.
 /// An invalid `re:/pattern/` is `Err` of the `regex` crate's message.
-pub fn rank_query<Tz: TimeZone>(
+pub fn rank_query(
     input: &str,
     source: &dyn Source,
     affinity: &Affinity,
-    zone: &Tz,
+    zone: &jiff::tz::TimeZone,
     label: &dyn crate::query::Names,
     k: usize,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<RankedMail, ::regex::Error> {
     let prepared = prepare(input, source, zone, label)?;
     let hits = prepared.top(source, affinity, k, &newest(&prepared, source, now), now);
@@ -90,12 +90,17 @@ pub fn run(
     source: &dyn Source,
     affinity: &Affinity,
     commands: &[Command],
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Results {
     if input.trim().is_empty() {
         return group::empty_query(source, commands, now);
     }
-    let Ok(prepared) = prepare(input, source, &Utc, &crate::query::unnamed) else {
+    let Ok(prepared) = prepare(
+        input,
+        source,
+        &jiff::tz::TimeZone::UTC,
+        &crate::query::unnamed,
+    ) else {
         return Results::default();
     };
     let hits = if prepared.has_text() {

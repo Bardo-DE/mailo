@@ -18,7 +18,7 @@ account-oauth = { workspace = true, features = ["io"] }
 account-secrets.workspace = true
 mail-domain.workspace = true
 mail-net.workspace = true
-chrono.workspace = true
+jiff.workspace = true
 thiserror.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync"] }
 # The PKCE verifier and state of a sign-in (account-oauth takes its randomness as arguments).

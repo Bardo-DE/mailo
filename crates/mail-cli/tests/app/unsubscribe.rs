@@ -7,7 +7,7 @@
 //! that could are the one-click ones, and no fixture below offers one-click to the CLI.
 
 use crate::store::acct_account;
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use mail_cli::{self as cli, Command, UnsubscribeStep};
 use mail_core::{SqliteStore, Store};
 use mail_domain::*;
@@ -18,8 +18,8 @@ const DEFAULT_IDENTITY: IdentityId =
 const ALIAS_IDENTITY: IdentityId =
     IdentityId::from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000b2"));
 
-fn at(n: i64) -> DateTime<Utc> {
-    Utc.timestamp_opt(1_700_000_000 + n, 0).unwrap()
+fn at(n: i64) -> Timestamp {
+    Timestamp::from_second(1_700_000_000 + n).unwrap()
 }
 
 fn exercise(store: &Arc<SqliteStore>, command: &Command) -> Result<String, String> {
@@ -150,7 +150,7 @@ fn list_message(
                 provider_threads: Vec::new(),
                 gone: vec![],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     let thread = store.message(id).unwrap().thread;

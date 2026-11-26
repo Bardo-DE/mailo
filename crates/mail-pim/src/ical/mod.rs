@@ -23,7 +23,9 @@ pub use rrule::{Recurrence, RepeatEnd, RepeatUnit, Repeats};
 pub use zone::{EventZone, Placed, place, resolve_iana};
 
 use crate::line::ContentLine;
-use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, TimeDelta, Utc};
+use jiff::civil::{Date, DateTime};
+use jiff::tz::Offset;
+use jiff::{SignedDuration, Timestamp};
 
 /// One `VCALENDAR`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,7 +62,7 @@ pub struct Event {
     /// Zero when absent.
     pub sequence: u32,
     /// `DTSTAMP`: when this object was written.
-    pub stamp: Option<DateTime<Utc>>,
+    pub stamp: Option<Timestamp>,
     /// `DTSTART`.
     pub start: Option<Moment>,
     /// `DTEND` or `DURATION`.
@@ -86,13 +88,13 @@ pub struct Event {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Moment {
     /// `VALUE=DATE`: a day rather than a time, which is how an all-day event is written.
-    Date(NaiveDate),
+    Date(Date),
     /// A time ending in `Z`.
-    Utc(DateTime<Utc>),
+    Utc(Timestamp),
     /// A clock reading in the zone `TZID` names.
-    Zoned { local: NaiveDateTime, tzid: String },
+    Zoned { local: DateTime, tzid: String },
     /// A clock reading with no zone: the same reading wherever the reader is (RFC 5545 §3.3.5).
-    Floating(NaiveDateTime),
+    Floating(DateTime),
 }
 
 /// How an event ends.
@@ -101,7 +103,7 @@ pub enum End {
     /// `DTEND`: exclusive, so an all-day event on the 1st ends on the 2nd.
     At(Moment),
     /// `DURATION`.
-    Lasts(TimeDelta),
+    Lasts(SignedDuration),
 }
 
 /// Someone named by a `cal-address`: an organiser or an attendee.
@@ -171,13 +173,13 @@ pub struct ZoneRules {
 pub struct Observance {
     pub kind: ObservanceKind,
     /// `DTSTART`: the first onset, as a clock reading in the offset that was in force before it.
-    pub start: NaiveDateTime,
-    pub offset_from: FixedOffset,
-    pub offset_to: FixedOffset,
+    pub start: DateTime,
+    pub offset_from: Offset,
+    pub offset_to: Offset,
     /// `RRULE`, as written: when the onset recurs.
     pub rule: Option<String>,
     /// `RDATE`s: further onsets.
-    pub dates: Vec<NaiveDateTime>,
+    pub dates: Vec<DateTime>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

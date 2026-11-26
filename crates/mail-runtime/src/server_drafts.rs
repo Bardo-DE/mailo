@@ -8,7 +8,7 @@
 //! is how each operation finds the ones before it.
 
 use crate::RuntimeError;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{
     AccountCaps, ArchiveMeans, ChangeId, Draft, DraftId, MailboxRef, Patch, RemoteIntent, SendState,
 };
@@ -98,7 +98,7 @@ pub fn queue_keep(
     store: &SqliteStore,
     draft: &Draft,
     mailbox: MailboxRef,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<bool, RuntimeError> {
     let Some(message_id) = message_id(store, draft)? else {
         return Ok(false);
@@ -121,7 +121,7 @@ pub fn queue_drop(
     store: &SqliteStore,
     draft: &Draft,
     mailbox: MailboxRef,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<bool, RuntimeError> {
     let Some(message_id) = message_id(store, draft)? else {
         return Ok(false);
@@ -142,7 +142,7 @@ fn queue(
     store: &SqliteStore,
     draft: &Draft,
     intent: RemoteIntent,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<bool, RuntimeError> {
     let queued = store.enqueue(
         draft.account.clone(),
@@ -178,7 +178,7 @@ mod tests {
             top: Supported::Absent,
             pipelining: Supported::Absent,
             connections: ConnectionBudget::default(),
-            observed_at: chrono::DateTime::from_timestamp(1_790_000_000, 0).unwrap(),
+            observed_at: jiff::Timestamp::from_second(1_790_000_000).unwrap(),
         }
     }
 

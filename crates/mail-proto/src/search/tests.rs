@@ -10,7 +10,7 @@ use super::{Asked, Unsaid};
 use crate::imap::Untagged;
 use crate::jmap::Mailboxes;
 use account_core::AccountId;
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::{SignedDuration, Timestamp};
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::testing::account;
 use mail_domain::*;
@@ -38,11 +38,16 @@ fn not(f: Filter) -> Filter {
 }
 
 /// Midnight of a day in Taipei, UTC+8, as `after:`/`before:` resolve there.
-fn taipei_midnight(y: i32, m: u32, d: u32) -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(y, m, d, 0, 0, 0).unwrap() - chrono::TimeDelta::hours(8)
+fn taipei_midnight(y: i16, m: i8, d: i8) -> Timestamp {
+    jiff::civil::date(y, m, d)
+        .at(0, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp()
+        - SignedDuration::from_hours(8)
 }
 
-fn between(from: Option<DateTime<Utc>>, to: Option<DateTime<Utc>>) -> Filter {
+fn between(from: Option<Timestamp>, to: Option<Timestamp>) -> Filter {
     Filter::Date(DateRange { from, to })
 }
 

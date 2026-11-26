@@ -375,7 +375,7 @@ fn save_to_asks_for_a_folder_and_save_follows_the_setting() {
     let folder = tempfile::tempdir().expect("the folder Save is set to");
     let set = folder.path().to_path_buf();
     let mut window = Window::open_with(
-        chrono::Utc::now(),
+        jiff::Timestamp::now(),
         with_three_parts,
         move |dir, contexts| {
             let settings = mail_ui_model::settings::root_for(&dir.join("config"));

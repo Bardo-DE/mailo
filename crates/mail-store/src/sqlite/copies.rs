@@ -12,7 +12,7 @@ use super::SqliteStore;
 use super::row::{from_time, to_json};
 use crate::StoreError;
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{MailboxRef, MailboxRole, RemoteRef};
 use rusqlite::params;
 
@@ -23,7 +23,7 @@ impl SqliteStore {
     pub fn copies_held_before(
         &self,
         mailbox: &MailboxRef,
-        before: DateTime<Utc>,
+        before: Timestamp,
         limit: u32,
     ) -> Result<Vec<RemoteRef>, StoreError> {
         let db = self.reader();

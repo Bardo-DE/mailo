@@ -5,7 +5,6 @@
 //! same, saying so, and its page's switch is greyed.
 
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
 use mail_client::Client;
 use mail_logic::when::Clock;
@@ -98,7 +97,7 @@ fn VacationList(shell: Signal<Shell>) -> Element {
         mail_ui_kit::live::moved_for(mail_client::Topics::RULES | mail_client::Topics::ACCOUNTS);
     let rows = replying(&use_account_rows().read());
     let client = mail_ui_kit::live::client();
-    let now = Utc::now();
+    let now = jiff::Timestamp::now();
     let clock = mail_ui_kit::clock::hours();
     let statuses: Vec<(AccountId, String)> = rows
         .iter()
@@ -120,7 +119,7 @@ fn VacationList(shell: Signal<Shell>) -> Element {
 
 /// What an account's row says of its reply: off, on, on until or from a time, ended, or that its
 /// server cannot send one.
-fn status(client: &Client, row: &AccountRow, now: DateTime<Utc>, clock: Clock) -> String {
+fn status(client: &Client, row: &AccountRow, now: jiff::Timestamp, clock: Clock) -> String {
     use copy::status::vacation as words;
     if reach_away(&row.plan).is_err() {
         return words::UNAVAILABLE.to_owned();
@@ -131,7 +130,7 @@ fn status(client: &Client, row: &AccountRow, now: DateTime<Utc>, clock: Clock) -
         Ok(None) => return words::OFF.to_owned(),
         Err(_) => return words::UNAVAILABLE.to_owned(),
     };
-    let at = |t| when_words(t, now, &chrono::Local, clock);
+    let at = |t| when_words(t, now, &jiff::tz::TimeZone::system(), clock);
     match (kept.during.from, kept.during.to) {
         (_, Some(end)) if end <= now => words::ENDED.to_owned(),
         (Some(start), _) if now < start => words::from(&at(start)),

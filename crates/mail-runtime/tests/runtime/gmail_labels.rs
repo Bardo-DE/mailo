@@ -8,7 +8,7 @@ use crate::fixture::{acct_account, now, store};
 use account_core::Credential;
 use account_core::SecretText;
 use base_time::UnixSeconds;
-use chrono::{TimeZone, Utc};
+use jiff::Timestamp;
 use mail_domain::*;
 use mail_proto::backend::{Authenticate, ImapBackend};
 use mail_proto::{Backend, ImapAuth, ImapCommand, ImapSession, IoReady, Progress, ProtoOutcome};
@@ -48,7 +48,7 @@ fn backend() -> ImapBackend {
                         access: SecretText::new("ya29.token".to_owned()),
                         refresh: SecretText::new("1//refresh".to_owned()),
                         expires_at: UnixSeconds(
-                            (Utc.timestamp_opt(2_000_000_000, 0).unwrap()).timestamp(),
+                            (Timestamp::from_second(2_000_000_000).unwrap()).as_second(),
                         ),
                         granted: Default::default(),
                     },
@@ -148,7 +148,7 @@ fn a_label_on_the_wire_becomes_a_label_you_can_search_for() {
                 provider_threads: Vec::new(),
                 gone: vec![],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
 
@@ -167,7 +167,7 @@ fn a_label_on_the_wire_becomes_a_label_you_can_search_for() {
     );
 
     store
-        .ingest(acct_account(), ingest, chrono::Utc::now())
+        .ingest(acct_account(), ingest, jiff::Timestamp::now())
         .unwrap();
 
     // And it is findable by the thing the user typed.

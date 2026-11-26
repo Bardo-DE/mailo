@@ -4,7 +4,7 @@
 
 use crate::own::Own;
 use crate::snooze::TimeError;
-use chrono::{DateTime, TimeDelta, TimeZone, Utc};
+use jiff::{Span, Timestamp};
 use mail_domain::{Filter, FollowUp, MatchCtx, Message, Op, ThreadId, ThreadSummary};
 
 /// The times a reminder offers by name, as `(key, what it says)`. A typed time is the rest.
@@ -18,21 +18,24 @@ pub const CHOICES: [(&str, &str); 3] = [
 /// [`CHOICES`]' keys, or a time typed the way snooze reads one (`fri 17:00`, `+2h`,
 /// `2026-10-02`). A time that is not after `from` is refused, in words (its hour as `clock`
 /// writes it): a reminder for a moment already gone would come back before anyone could answer.
-pub fn due<Tz: TimeZone>(
+pub fn due(
     choice: &str,
-    from: DateTime<Utc>,
-    zone: &Tz,
+    from: Timestamp,
+    zone: &jiff::tz::TimeZone,
     clock: crate::when::Clock,
-) -> Result<DateTime<Utc>, TimeError>
-where
-    Tz::Offset: std::fmt::Display,
-{
+) -> Result<Timestamp, TimeError> {
     let phrase = match choice {
         "tomorrow" => "tomorrow".to_owned(),
         // Three mornings on: the day someone can be expected to have answered by.
         "three-days" => {
-            let day = from.with_timezone(zone).date_naive() + TimeDelta::days(3);
-            day.format("%Y-%m-%d").to_string()
+            let day = from
+                .to_zoned(zone.clone())
+                .date()
+                .checked_add(Span::new().days(3))
+                .map_err(|_| TimeError::NoSuchInstant {
+                    text: choice.to_owned(),
+                })?;
+            day.strftime("%Y-%m-%d").to_string()
         }
         "next-week" => "monday".to_owned(),
         typed => typed.trim().to_owned(),
@@ -50,7 +53,7 @@ where
 }
 
 /// Whether a conversation belongs where the list is narrowed to.
-pub fn in_scope(summary: &ThreadSummary, scope: Option<&Filter>, now: DateTime<Utc>) -> bool {
+pub fn in_scope(summary: &ThreadSummary, scope: Option<&Filter>, now: Timestamp) -> bool {
     scope.is_none_or(|filter| {
         filter.fit(&MatchCtx {
             summary,
@@ -85,12 +88,12 @@ pub fn returned_words(follow_up: &FollowUp) -> Option<&'static str> {
 }
 
 /// The op a menu applies to set a reminder at `at`, asked for at `set`.
-pub fn remind(at: DateTime<Utc>, set: DateTime<Utc>) -> Op {
+pub fn remind(at: Timestamp, set: Timestamp) -> Op {
     Op::SetFollowUp(FollowUp::Until { at, set })
 }
 
 /// Whether anyone other than the user has written in `messages` since `set`.
-pub fn replied(messages: &[Message], own: &Own, set: DateTime<Utc>) -> bool {
+pub fn replied(messages: &[Message], own: &Own, set: Timestamp) -> bool {
     messages
         .iter()
         .any(|message| message.date > set && !own.includes(&message.from.email))
@@ -99,40 +102,67 @@ pub fn replied(messages: &[Message], own: &Own, set: DateTime<Utc>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use jiff::SignedDuration;
 
     /// Noon on a Monday, 2026-09-28, and whole days from it.
-    fn day(n: i64) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 9, 28, 12, 0, 0).unwrap() + TimeDelta::days(n)
+    fn day(n: i64) -> Timestamp {
+        jiff::civil::date(2026, 9, 28)
+            .at(12, 0, 0, 0)
+            .to_zoned(jiff::tz::TimeZone::UTC)
+            .unwrap()
+            .timestamp()
+            + SignedDuration::from_hours(24 * n)
     }
 
     #[test]
     fn the_named_times_and_a_typed_one_resolve_from_when_it_leaves() {
         // Monday noon in UTC.
         let from = day(0);
-        let cases: [(&str, Result<DateTime<Utc>, ()>); 7] = [
+        let cases: [(&str, Result<Timestamp, ()>); 7] = [
             (
                 "tomorrow",
-                Ok(Utc.with_ymd_and_hms(2026, 9, 29, 9, 0, 0).unwrap()),
+                Ok(jiff::civil::date(2026, 9, 29)
+                    .at(9, 0, 0, 0)
+                    .to_zoned(jiff::tz::TimeZone::UTC)
+                    .unwrap()
+                    .timestamp()),
             ),
             (
                 "three-days",
-                Ok(Utc.with_ymd_and_hms(2026, 10, 1, 9, 0, 0).unwrap()),
+                Ok(jiff::civil::date(2026, 10, 1)
+                    .at(9, 0, 0, 0)
+                    .to_zoned(jiff::tz::TimeZone::UTC)
+                    .unwrap()
+                    .timestamp()),
             ),
             (
                 "next-week",
-                Ok(Utc.with_ymd_and_hms(2026, 10, 5, 9, 0, 0).unwrap()),
+                Ok(jiff::civil::date(2026, 10, 5)
+                    .at(9, 0, 0, 0)
+                    .to_zoned(jiff::tz::TimeZone::UTC)
+                    .unwrap()
+                    .timestamp()),
             ),
-            ("+2h", Ok(from + TimeDelta::hours(2))),
+            ("+2h", Ok(from + SignedDuration::from_hours(2))),
             (
                 "2026-10-02 17:30",
-                Ok(Utc.with_ymd_and_hms(2026, 10, 2, 17, 30, 0).unwrap()),
+                Ok(jiff::civil::date(2026, 10, 2)
+                    .at(17, 30, 0, 0)
+                    .to_zoned(jiff::tz::TimeZone::UTC)
+                    .unwrap()
+                    .timestamp()),
             ),
             // Gone already, and not a time at all.
             ("2026-09-01", Err(())),
             ("", Err(())),
         ];
         for (choice, want) in cases {
-            let got = due(choice, from, &Utc, crate::when::Clock::H24);
+            let got = due(
+                choice,
+                from,
+                &jiff::tz::TimeZone::UTC,
+                crate::when::Clock::H24,
+            );
             match want {
                 Ok(at) => assert_eq!(got, Ok(at), "{choice:?}"),
                 Err(()) => assert!(got.is_err(), "{choice:?} should be refused: {got:?}"),

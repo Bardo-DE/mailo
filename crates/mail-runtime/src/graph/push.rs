@@ -32,8 +32,8 @@ use crate::{Cancel, IDLE_REARM, RuntimeError, Woke};
 use account_core::{AccountId, Credential, SecretKey, SecretPurpose, SecretText};
 use account_provider::ClientEntry;
 use base64::Engine as _;
-use chrono::{DateTime, TimeDelta, Utc};
 use futures_util::{SinkExt, StreamExt};
+use jiff::{SignedDuration, Timestamp};
 use mail_domain::{AccountPlan, Retry};
 use mail_net::{Failure, within};
 use mail_secrets::AccountSecrets;
@@ -61,11 +61,11 @@ pub const RESOURCE: &str = "me/mailFolders('inbox')/messages";
 /// three days) was the limit before, and is what is asked for, so a tenant or a cloud that still
 /// holds to the older one does not refuse it. Graph's documentation warns that asking for more
 /// than the limit will fail, not be shortened.
-pub const LIFETIME: TimeDelta = TimeDelta::minutes(4230);
+pub const LIFETIME: SignedDuration = SignedDuration::from_mins(4230);
 
 /// A subscription with less than this left is renewed. A day leaves a computer that was asleep
 /// for most of one room to wake and renew before Graph lets the subscription go.
-pub const RENEW_WITHIN: TimeDelta = TimeDelta::hours(24);
+pub const RENEW_WITHIN: SignedDuration = SignedDuration::from_hours(24);
 
 /// How often the socket is pinged. The relay answers without waking (Cloudflare's hibernation
 /// auto-response); a NAT that forgot the connection is found by the silence after.
@@ -106,19 +106,19 @@ const PONG: &str = "pong";
 const RANDOM_BYTES: usize = 32;
 
 /// When a subscription made at `now` is asked to end.
-pub fn expiry(now: DateTime<Utc>) -> DateTime<Utc> {
+pub fn expiry(now: Timestamp) -> Timestamp {
     now + LIFETIME
 }
 
 /// Whether a subscription ending at `expires` is renewed at `now`: it has less than
 /// [`RENEW_WITHIN`] left, or has ended.
-pub fn renewal_due(expires: DateTime<Utc>, now: DateTime<Utc>) -> bool {
-    expires - now <= RENEW_WITHIN
+pub fn renewal_due(expires: Timestamp, now: Timestamp) -> bool {
+    expires.duration_since(now) <= RENEW_WITHIN
 }
 
 /// Whether a subscription ending at `expires` has ended at `now`, so is made again rather than
 /// renewed.
-pub fn lapsed(expires: DateTime<Utc>, now: DateTime<Utc>) -> bool {
+pub fn lapsed(expires: Timestamp, now: Timestamp) -> bool {
     expires <= now
 }
 
@@ -370,7 +370,7 @@ pub async fn subscribe(
     relay: &Relay,
     key: &str,
     secret: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Subscribed, RuntimeError> {
     let notify = relay.notify(key);
     let body = json!({
@@ -411,7 +411,7 @@ pub async fn subscribe(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Renewed {
     /// The subscription now ends then.
-    Until(DateTime<Utc>),
+    Until(Timestamp),
     /// Graph no longer has it: it is made again.
     Gone,
 }
@@ -423,7 +423,7 @@ pub async fn renew(
     subscriptions: &str,
     access: &str,
     id: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Renewed, RuntimeError> {
     let wanted = expiry(now);
     let url = format!("{subscriptions}/{}", segment(id));
@@ -513,17 +513,16 @@ async fn graph(
 }
 
 /// An instant as Graph writes one.
-fn stamp(at: DateTime<Utc>) -> String {
-    at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+fn stamp(at: Timestamp) -> String {
+    format!("{:.0}", at)
 }
 
 /// When Graph says a subscription ends.
-fn ends(answer: &Value) -> Option<DateTime<Utc>> {
+fn ends(answer: &Value) -> Option<Timestamp> {
     let text = answer.get("expirationDateTime")?.as_str()?;
-    DateTime::parse_from_rfc3339(text)
+    text.parse::<Timestamp>()
         // An instant written some other way is the one asked for: the caller falls back to it.
         .ok()
-        .map(|at| at.with_timezone(&Utc))
 }
 
 /// A byte stream a socket is held over: plain on loopback, TLS everywhere else.
@@ -765,7 +764,7 @@ impl Listener {
                 this.register_again().await?;
             }
         }
-        this.keep_subscribed(Utc::now(), false).await?;
+        this.keep_subscribed(Timestamp::now(), false).await?;
         Ok(this)
     }
 
@@ -788,7 +787,7 @@ impl Listener {
             &self.client,
             self.reach,
             self.secrets.as_ref(),
-            Utc::now(),
+            Timestamp::now(),
         )
         .await?;
         match credential {
@@ -842,7 +841,7 @@ impl Listener {
     /// (or `now` regardless, with `reauthorize`), made again when Graph no longer has it.
     async fn keep_subscribed(
         &mut self,
-        now: DateTime<Utc>,
+        now: Timestamp,
         reauthorize: bool,
     ) -> Result<(), RuntimeError> {
         if let Some(held) = &self.subscription {
@@ -870,7 +869,7 @@ impl Listener {
     }
 
     /// Make a new subscription, the one before it (if any) being gone.
-    async fn subscribe_again(&mut self, now: DateTime<Utc>) -> Result<(), RuntimeError> {
+    async fn subscribe_again(&mut self, now: Timestamp) -> Result<(), RuntimeError> {
         self.subscription = None;
         self.store.push_subscribed(self.account.clone(), None)?;
         let access = self.access().await?;
@@ -921,7 +920,7 @@ impl Listener {
         if std::mem::take(&mut self.owed) {
             return Ok(Woke::Mail);
         }
-        let started = Utc::now();
+        let started = Timestamp::now();
         self.keep_subscribed(started, false).await?;
         let alarm = due_alarm(
             self.store.clone(),
@@ -946,7 +945,7 @@ impl Listener {
                             self.let_go(&old.id).await;
                         }
                         self.register_again().await?;
-                        self.subscribe_again(Utc::now()).await?;
+                        self.subscribe_again(Timestamp::now()).await?;
                         self.owed = false;
                         return Ok(Woke::Mail);
                     }
@@ -972,12 +971,12 @@ impl Listener {
             match step {
                 Step::Alert(Ok(Alert::Mail | Alert::Missed)) => return Ok(Woke::Mail),
                 Step::Alert(Ok(Alert::Removed(id))) if self.current(&id) => {
-                    self.subscribe_again(Utc::now()).await?;
+                    self.subscribe_again(Timestamp::now()).await?;
                     self.owed = false;
                     return Ok(Woke::Mail);
                 }
                 Step::Alert(Ok(Alert::Reauthorize(id))) if self.current(&id) => {
-                    self.keep_subscribed(Utc::now(), true).await?;
+                    self.keep_subscribed(Timestamp::now(), true).await?;
                     if std::mem::take(&mut self.owed) {
                         return Ok(Woke::Mail);
                     }
@@ -1003,16 +1002,15 @@ impl Listener {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
 
-    fn at(minutes: i64) -> DateTime<Utc> {
-        Utc.timestamp_opt(1_700_000_000, 0).unwrap() + TimeDelta::minutes(minutes)
+    fn at(minutes: i64) -> Timestamp {
+        Timestamp::from_second(1_700_000_000).unwrap() + SignedDuration::from_mins(minutes)
     }
 
     #[test]
     fn a_subscription_is_asked_for_within_graph_s_limit_for_messages() {
         // 10 080 minutes today, 4 230 before: what is asked for is under both.
-        assert!(LIFETIME <= TimeDelta::minutes(4230));
+        assert!(LIFETIME <= SignedDuration::from_mins(4230));
         assert_eq!(expiry(at(0)), at(4230));
         assert!(RENEW_WITHIN < LIFETIME);
     }

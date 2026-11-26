@@ -4,7 +4,7 @@
 
 use crate::sealed::{self, to};
 use crate::store::acct_account;
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use mail_cli as cli;
 use mail_core::compose;
 use mail_core::pgp;
@@ -23,8 +23,12 @@ const IDENTITY: IdentityId =
 const ME: &str = "me@example.test";
 const BEA: &str = "bea@example.test";
 
-fn now() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 9, 24, 17, 0, 0).unwrap()
+fn now() -> Timestamp {
+    jiff::civil::date(2026, 9, 24)
+        .at(17, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp()
 }
 
 fn seed(store: &SqliteStore) {
@@ -345,7 +349,11 @@ mod sending {
         );
 
         // The outbox rewrites `Date` as the message leaves; the signature must survive it.
-        let leaving = Utc.with_ymd_and_hms(2026, 9, 25, 9, 0, 0).unwrap();
+        let leaving = jiff::civil::date(2026, 9, 25)
+            .at(9, 0, 0, 0)
+            .to_zoned(jiff::tz::TimeZone::UTC)
+            .unwrap()
+            .timestamp();
         let stamped = mail_mime::restamp(&sealed, leaving);
         assert_eq!(mail_mime::parse(&stamped).unwrap().date, Some(leaving));
         let cert = openpgp::Cert::from_bytes(&key.key).unwrap();

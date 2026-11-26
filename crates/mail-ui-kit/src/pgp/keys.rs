@@ -12,7 +12,7 @@
 //! Nothing here clears what the reader found when it opened a message: every change moves the
 //! count of key changes, and the reader opens a message again when that has moved.
 
-use chrono::Utc;
+use jiff::Timestamp;
 use mail_client::Client;
 use mail_client::SigningKeys;
 use mail_domain::{Fingerprint, PgpKey, SecretHeld};
@@ -134,7 +134,7 @@ pub fn work(client: &Client, seams: &Seams, job: Job) -> Result<Done, String> {
 fn generate(client: &Client, secrets: &SigningKeys, address: &str) -> Result<String, String> {
     let key = client
         .keys()
-        .generate(secrets, address, Utc::now())
+        .generate(secrets, address, Timestamp::now())
         .map_err(|e| e.to_string())?;
     Ok(format!(
         "Made a key for {address}, {}",
@@ -146,7 +146,7 @@ fn import(client: &Client, secrets: &SigningKeys, path: &Path) -> Result<String,
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let imported = client
         .keys()
-        .import(secrets, &bytes, Utc::now())
+        .import(secrets, &bytes, Timestamp::now())
         .map_err(|e| e.to_string())?;
     let names: Vec<String> = imported.iter().map(|one| who(&one.key)).collect();
     let secret = imported.iter().filter(|one| one.secret.is_some()).count();

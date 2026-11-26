@@ -7,7 +7,7 @@
 
 use crate::discover::known;
 use account_provider::Issuer;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{AccountPlan, AuthPlan, Incoming, Outgoing};
 
 /// A mail host the window knows by name.
@@ -64,7 +64,7 @@ impl Provider {
 /// call must not depend on when it runs.
 pub fn provider(plan: &AccountPlan) -> Provider {
     // `known` stores `now` on the expected capabilities and does not branch on it.
-    let now = DateTime::<Utc>::UNIX_EPOCH;
+    let now = Timestamp::UNIX_EPOCH;
     if let Some(preset) = known(&plan.address, now) {
         return match preset.plan.auth {
             AuthPlan::OAuth {

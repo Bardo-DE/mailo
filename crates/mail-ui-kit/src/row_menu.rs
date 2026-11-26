@@ -17,8 +17,8 @@
 //! forever, and lands on the undo stack like any other op.
 
 use crate::row_act::{Pressed, op_icon};
-use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
+use jiff::Timestamp;
 use mail_client::conversation::{offers, says};
 use mail_domain::{Hue, MailboxRole, OpKind, ReadState, Star, ThreadSummary};
 use mail_ui_model::copy::menus;
@@ -187,7 +187,7 @@ pub fn with_files(mut groups: Vec<Vec<Pick>>) -> Vec<Vec<Pick>> {
 /// What a row is called: the side of its action the conversation is offered
 /// ([`mail_client::conversation::says`]), so an archived one says Move to Inbox and a pinned one Unpin. One
 /// that opens a further menu or a sheet ends in "…", as the Mac's do.
-pub fn name(pick: Pick, summary: &ThreadSummary, now: DateTime<Utc>) -> &'static str {
+pub fn name(pick: Pick, summary: &ThreadSummary, now: Timestamp) -> &'static str {
     match pick {
         Pick::Download => menus::DOWNLOAD,
         Pick::SaveFiles => menus::SAVE_ATTACHMENTS,
@@ -283,11 +283,7 @@ pub(crate) fn flag_rows(summary: &ThreadSummary) -> Vec<MenuItem<Pick>> {
 }
 
 /// The groups as the UI kit's menu rows, a rule between each group, named for `summary` at `now`.
-pub fn rows(
-    groups: &[Vec<Pick>],
-    summary: &ThreadSummary,
-    now: DateTime<Utc>,
-) -> Vec<MenuItem<Pick>> {
+pub fn rows(groups: &[Vec<Pick>], summary: &ThreadSummary, now: Timestamp) -> Vec<MenuItem<Pick>> {
     let mut out = Vec::new();
     for (n, group) in groups.iter().enumerate() {
         if n > 0 {
@@ -316,7 +312,7 @@ pub fn rows(
 pub fn rows_blocking(
     groups: &[Vec<Pick>],
     summary: &ThreadSummary,
-    now: DateTime<Utc>,
+    now: Timestamp,
     blocking: Option<&str>,
 ) -> Vec<MenuItem<Pick>> {
     let mut out = rows(groups, summary, now);
@@ -371,13 +367,13 @@ pub fn RowMenu(
 mod tests {
     use super::*;
     use crate::view::Shell;
-    use chrono::TimeZone;
+    use jiff::Timestamp;
     use mail_ui_model::copy::menus as m;
 
     use mail_domain::*;
 
-    fn now() -> DateTime<Utc> {
-        Utc.timestamp_opt(1_700_000_000, 0).unwrap()
+    fn now() -> Timestamp {
+        jiff::Timestamp::from_second(1_700_000_000).unwrap()
     }
 
     fn summary(tweak: impl FnOnce(&mut ThreadSummary)) -> ThreadSummary {
@@ -546,7 +542,7 @@ mod tests {
         let archived = summary(|s| {
             s.mailboxes = MailboxSet::only(MailboxRole::Archive);
             s.pin = mail_domain::Pin::Rank(1);
-            s.snooze = Snooze::Until(Utc.timestamp_opt(1_800_000_000, 0).unwrap());
+            s.snooze = Snooze::Until(jiff::Timestamp::from_second(1_800_000_000).unwrap());
         });
         let listed = names(&archived);
         for want in [m::MOVE_TO_INBOX, m::UNPIN, m::UNSNOOZE] {
@@ -565,7 +561,7 @@ mod tests {
     fn the_row_menu_leaves_the_quieter_actions_to_the_reader() {
         let reminded = summary(|s| {
             s.follow_up = FollowUp::Until {
-                at: Utc.timestamp_opt(1_800_000_000, 0).unwrap(),
+                at: jiff::Timestamp::from_second(1_800_000_000).unwrap(),
                 set: now(),
             };
         });

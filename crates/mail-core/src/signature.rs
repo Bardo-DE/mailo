@@ -13,7 +13,7 @@ pub use mail_logic::signature::{
 use crate::compose::{doc_of, identity_of, save};
 use crate::error::CoreError;
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{
     Draft, DraftId, Identity, IdentityId, IsDefault, Signature, SignatureId, SignatureUse,
     UNNAMED_SIGNATURE,
@@ -194,7 +194,7 @@ pub fn send_as(
     draft: DraftId,
     account: AccountId,
     identity: Option<IdentityId>,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Draft, CoreError> {
     let had = store.draft(draft)?;
     let next = identity_of(store, account.clone(), identity)?;

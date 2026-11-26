@@ -17,7 +17,7 @@ pub use mail_logic::erase::{Delete, Keep, Policy};
 
 use crate::error::Logged;
 use account_core::AccountId;
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::Timestamp;
 use mail_domain::{Change, MailboxRole, MessageId, ThreadId};
 use mail_logic::undo::Undo;
 use mail_store::SqliteStore;
@@ -26,14 +26,14 @@ use std::collections::BTreeMap;
 
 /// How long a message Delete sent to Trash to be erased at once is kept first, so Undo can still
 /// bring it back.
-pub const UNDO_GRACE: TimeDelta = TimeDelta::seconds(30);
+pub const UNDO_GRACE: jiff::SignedDuration = jiff::SignedDuration::from_secs(30);
 
 /// Whether `binned` is erased now under `policy`. Pure, so the whole table is a test.
 ///
 /// Only a message whose place the server has confirmed is erased, or one wholly here
 /// (`local`: its account has no server). A message marked by Delete is erased at once only
 /// while Delete still means "now" and only from Trash; otherwise it waits like any other.
-pub fn due(policy: &Policy, binned: &Binned, local: bool, now: DateTime<Utc>) -> bool {
+pub fn due(policy: &Policy, binned: &Binned, local: bool, now: Timestamp) -> bool {
     let settled = match binned.settled {
         Settled::Yes => true,
         Settled::Unplaced => local,
@@ -47,7 +47,7 @@ pub fn due(policy: &Policy, binned: &Binned, local: bool, now: DateTime<Utc>) ->
             if binned.soon == Soon::Asked && policy.delete == Delete::Now {
                 // Not before the Undo the Delete offered has run out: erased at once, it would
                 // leave Undo nothing to bring back.
-                return now.signed_duration_since(binned.since) >= UNDO_GRACE;
+                return now.duration_since(binned.since) >= UNDO_GRACE;
             }
             policy.trash
         }
@@ -55,7 +55,7 @@ pub fn due(policy: &Policy, binned: &Binned, local: bool, now: DateTime<Utc>) ->
         _ => return false,
     };
     keep.span()
-        .is_some_and(|span| now.signed_duration_since(binned.since) >= span)
+        .is_some_and(|span| now.duration_since(binned.since) >= span)
 }
 
 /// Erase what `policy` says is due, here and on the server (the deletion leaves with the next
@@ -65,7 +65,7 @@ pub fn sweep(
     store: &SqliteStore,
     accounts: &mail_logic::accounts::Accounts,
     policy: &Policy,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Vec<MessageId> {
     if policy.idle() {
         return Vec::new();
@@ -93,7 +93,7 @@ pub fn sweep(
 
 /// Mark what `undos` moved to Trash to be erased as soon as the server holds it there: Delete,
 /// under [`Delete::Now`]. Anything else they did is left alone.
-pub fn mark_deleted(store: &SqliteStore, undos: &[Undo], now: DateTime<Utc>) {
+pub fn mark_deleted(store: &SqliteStore, undos: &[Undo], now: Timestamp) {
     let trashed: Vec<MessageId> = undos
         .iter()
         .flat_map(|undo| &undo.forward.changes)

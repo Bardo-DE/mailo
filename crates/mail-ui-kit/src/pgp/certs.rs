@@ -15,8 +15,8 @@ use ui_components::prelude::*;
 use ui_components::root::common::Common;
 use ui_components::style::icon::family::PlateFamily;
 
-use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
+use jiff::Timestamp;
 use mail_client::Client;
 use mail_client::SigningKeys;
 use mail_domain::{CertFingerprint, CertSource, KeyTrust, SecretHeld, SmimeCert};
@@ -122,7 +122,10 @@ fn import(
 ) -> Result<Done, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let given = || password.as_ref().map(|typed| typed.expose().to_owned());
-    let imported = match client.certs().import(secrets, &bytes, &given, Utc::now()) {
+    let imported = match client
+        .certs()
+        .import(secrets, &bytes, &given, Timestamp::now())
+    {
         Err(SmimeError::NoPassword) => return Ok(Done::Password(path.to_owned())),
         other => other.map_err(|e| e.to_string())?,
     };
@@ -152,8 +155,8 @@ fn source(cert: &SmimeCert) -> &'static str {
 }
 
 /// How long a certificate holds, in words.
-pub fn validity(cert: &SmimeCert, now: DateTime<Utc>) -> String {
-    let day = |at: DateTime<Utc>| at.format("%Y-%m-%d").to_string();
+pub fn validity(cert: &SmimeCert, now: Timestamp) -> String {
+    let day = |at: Timestamp| at.strftime("%Y-%m-%d").to_string();
     if cert.not_after < now {
         format!("expired {}", day(cert.not_after))
     } else if now < cert.not_before {
@@ -238,7 +241,7 @@ fn CertRow(cert: SmimeCert, confirm: Signal<Confirm>, run: Callback<Job>, busy: 
     let trusted = cert.trust == KeyTrust::Verified;
     let mut meta = vec![
         cert.emails.join(", "),
-        validity(&cert, Utc::now()),
+        validity(&cert, Timestamp::now()),
         format!("issued by {}", cert.issuer),
         source(&cert).to_owned(),
         if trusted {

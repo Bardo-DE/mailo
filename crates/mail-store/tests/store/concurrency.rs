@@ -10,7 +10,7 @@
 //! arrives, with nothing logged and nothing to see.
 
 use crate::support::*;
-use chrono::Utc;
+use jiff::Timestamp;
 use mail_domain::*;
 use mail_store::testing::{count, seed_account};
 use mail_store::{SqliteStore, Store, StoreError};
@@ -86,7 +86,7 @@ fn a_sync_writing_while_the_window_reads_does_not_deadlock() {
                     .ingest(
                         acct_account(),
                         ingest_of(&store, b * 50, 50),
-                        chrono::Utc::now(),
+                        jiff::Timestamp::now(),
                     )
                     .unwrap();
             }
@@ -122,7 +122,7 @@ fn a_reader_is_not_starved_by_a_writer() {
         .ingest(
             acct_account(),
             ingest_of(&store, 0, 200),
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
 
@@ -146,7 +146,7 @@ fn a_reader_is_not_starved_by_a_writer() {
                     .ingest(
                         acct_account(),
                         ingest_of(&store, b * 200, 200),
-                        chrono::Utc::now(),
+                        jiff::Timestamp::now(),
                     )
                     .unwrap();
             }
@@ -174,7 +174,7 @@ fn two_writers_do_not_corrupt_the_mailbox() {
                     .ingest(
                         acct_account(),
                         ingest_of(&store, b * 20, 20),
-                        chrono::Utc::now(),
+                        jiff::Timestamp::now(),
                     )
                     .unwrap();
             }
@@ -188,7 +188,7 @@ fn two_writers_do_not_corrupt_the_mailbox() {
                     .ingest(
                         acct_account(),
                         ingest_of(&store, 1_000 + b * 20, 20),
-                        chrono::Utc::now(),
+                        jiff::Timestamp::now(),
                     )
                     .unwrap();
             }
@@ -239,7 +239,7 @@ mod a_reader_that_is_not_the_writer {
 
         // And the list is asked for while that is still true.
         let started = Instant::now();
-        let listed = store.threads(&query(Filter::All, 50), Utc::now());
+        let listed = store.threads(&query(Filter::All, 50), Timestamp::now());
         let waited = started.elapsed();
         writer.join().unwrap();
 
@@ -265,7 +265,7 @@ mod a_reader_that_is_not_the_writer {
             id: MessageId::generate(),
             thread,
             key: MessageKey::Rfc("m@example.test".to_owned()),
-            date: Utc::now(),
+            date: Timestamp::now(),
             subject: "written just now".to_owned(),
             rfc_message_id: Some("m@example.test".to_owned()),
             body: Body::Present {
@@ -299,11 +299,13 @@ mod a_reader_that_is_not_the_writer {
                     provider_threads: Vec::new(),
                     gone: vec![],
                 },
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
             )
             .unwrap();
 
-        let listed = store.threads(&query(Filter::All, 50), Utc::now()).unwrap();
+        let listed = store
+            .threads(&query(Filter::All, 50), Timestamp::now())
+            .unwrap();
         assert_eq!(
             listed.items.len(),
             1,
@@ -333,7 +335,7 @@ mod a_reader_that_is_not_the_writer {
                             limit: 10
                         },
                     },
-                    Utc::now(),
+                    Timestamp::now(),
                 )
                 .is_ok()
         );
@@ -347,7 +349,7 @@ mod a_reader_that_is_not_the_writer {
 
     /// Every read the window makes while it draws, against a store holding one conversation.
     fn the_window_reads(thread: ThreadId, message: MessageId) -> Vec<Read> {
-        let now = Utc::now();
+        let now = Timestamp::now();
         let inbox = mailbox("INBOX");
         vec![
             ("list_accounts", Box::new(|s| s.list_accounts().map(drop))),
@@ -510,9 +512,15 @@ mod a_reader_that_is_not_the_writer {
         // through the writer waited for whatever batch a sync was committing.
         let (store, _dir) = on_disk();
         store
-            .ingest(acct_account(), ingest_of(&store, 0, 1), chrono::Utc::now())
+            .ingest(
+                acct_account(),
+                ingest_of(&store, 0, 1),
+                jiff::Timestamp::now(),
+            )
             .unwrap();
-        let listed = store.threads(&query(Filter::All, 1), Utc::now()).unwrap();
+        let listed = store
+            .threads(&query(Filter::All, 1), Timestamp::now())
+            .unwrap();
         let thread = listed.items[0].id;
         let message = store.thread(thread).unwrap().messages[0];
 
@@ -556,7 +564,7 @@ mod a_reader_that_is_not_the_writer {
         }
         // And what they read is what was committed, not the write still open beside them.
         let subject = store
-            .threads(&query(Filter::All, 1), Utc::now())
+            .threads(&query(Filter::All, 1), Timestamp::now())
             .unwrap()
             .items[0]
             .subject
@@ -575,7 +583,11 @@ mod a_reader_that_is_not_the_writer {
         // writer, sees what that write has not committed yet.
         let (store, _dir) = on_disk();
         store
-            .ingest(acct_account(), ingest_of(&store, 0, 1), chrono::Utc::now())
+            .ingest(
+                acct_account(),
+                ingest_of(&store, 0, 1),
+                jiff::Timestamp::now(),
+            )
             .unwrap();
         let db = store.raw_connection();
         db.execute_batch(
@@ -584,7 +596,7 @@ mod a_reader_that_is_not_the_writer {
         )
         .unwrap();
         let inside = store
-            .threads(&query(Filter::All, 1), Utc::now())
+            .threads(&query(Filter::All, 1), Timestamp::now())
             .unwrap()
             .items[0]
             .subject
@@ -699,7 +711,7 @@ mod an_ingest_in_chunks {
             .map(|m| (m.remote.clone(), ReadState::Read, Star::Starred))
             .collect();
         let patch = store
-            .ingest(acct_account(), batch, chrono::Utc::now())
+            .ingest(acct_account(), batch, jiff::Timestamp::now())
             .unwrap();
 
         let total = total as u64;
@@ -743,7 +755,7 @@ mod an_ingest_in_chunks {
         });
         let batch = ingest_of(&store, 0, (INGEST_CHUNK + 50) as i64);
         let error = store
-            .ingest(acct_account(), batch, chrono::Utc::now())
+            .ingest(acct_account(), batch, jiff::Timestamp::now())
             .unwrap_err();
         let written = error.written().expect("the error carries what was written");
         let upserts = written
@@ -775,7 +787,7 @@ mod an_ingest_in_chunks {
         let mut batch = ingest_of(&store, 0, total as i64);
         batch.validity = mail_domain::UidValidity::Reset;
         store
-            .ingest(acct_account(), batch, chrono::Utc::now())
+            .ingest(acct_account(), batch, jiff::Timestamp::now())
             .unwrap();
         assert_eq!(*seen.lock().unwrap(), vec![(total as u64, false)]);
     }
@@ -790,7 +802,7 @@ mod an_ingest_in_chunks {
                     cursor: Some(SyncCursor::Pop),
                     ..ingest("INBOX")
                 },
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
             )
             .unwrap();
         assert_eq!(

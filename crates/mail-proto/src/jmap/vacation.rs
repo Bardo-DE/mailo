@@ -9,7 +9,7 @@ use super::field::malformed;
 use super::request::Call;
 use super::set::SetResult;
 use crate::ProtoError;
-use chrono::{DateTime, SecondsFormat, Utc};
+use jiff::Timestamp;
 use mail_domain::{JmapAccountId, Vacation};
 use serde_json::{Value, json};
 
@@ -20,10 +20,8 @@ pub const VACATION: &str = "urn:ietf:params:jmap:vacationresponse";
 /// The id of the one `VacationResponse` an account has.
 const SINGLETON: &str = "singleton";
 
-fn date(at: Option<DateTime<Utc>>) -> Value {
-    at.map_or(Value::Null, |at| {
-        json!(at.to_rfc3339_opts(SecondsFormat::Secs, true))
-    })
+fn date(at: Option<Timestamp>) -> Value {
+    at.map_or(Value::Null, |at| json!(format!("{:.0}", at)))
 }
 
 /// `VacationResponse/set` making the account's reply `vacation`, or switching it off for `None`.
@@ -63,12 +61,11 @@ pub fn vacation_set_done(args: &Value) -> Result<(), ProtoError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
     use mail_domain::DateRange;
     use mail_domain::id::new_account_id;
 
     fn away(from: Option<i64>, to: Option<i64>) -> Vacation {
-        let at = |s: i64| Utc.timestamp_opt(s, 0).unwrap();
+        let at = |s: i64| Timestamp::from_second(s).unwrap();
         Vacation {
             account: new_account_id(),
             subject: "Away".to_owned(),

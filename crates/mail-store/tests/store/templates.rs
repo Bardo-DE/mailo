@@ -157,7 +157,7 @@ fn a_draft_started_from_a_template_is_saved_beside_it_and_leaves_it_alone() {
     let patch = patch(vec![Change::DraftUpsert(Box::new(started.clone()))]);
     for store in [&b.sqlite as &dyn Store, &b.memory] {
         store
-            .apply(acct_account(), &patch, chrono::Utc::now())
+            .apply(acct_account(), &patch, jiff::Timestamp::now())
             .unwrap();
         assert_eq!(store.draft(started.id).unwrap(), started);
         assert_eq!(store.template(kept.id).unwrap(), kept);

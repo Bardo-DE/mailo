@@ -53,7 +53,7 @@ fn deliver(store: &dyn Store, m: &Message, remote: RemoteRef) {
                 provider_threads: Vec::new(),
                 gone: vec![],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
 }
@@ -101,7 +101,7 @@ fn the_server_refiles_a_message_moved_elsewhere() {
             .refile(
                 acct_account(),
                 &[(jmap("M1"), MailboxRole::Archive)],
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
             )
             .unwrap();
         let after = role(store, 1);
@@ -113,7 +113,7 @@ fn the_server_refiles_a_message_moved_elsewhere() {
                     (jmap("M1"), MailboxRole::Archive),
                     (jmap("unknown"), MailboxRole::Trash),
                 ],
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
             )
             .unwrap();
         (before, moved.changes, after, again.changes)
@@ -139,7 +139,7 @@ fn a_local_move_the_server_has_not_seen_survives_refiling() {
         let forward = patch(vec![Change::MessageMailbox(id, MailboxRole::Trash)]);
         let undo = patch(vec![Change::MessageMailbox(id, MailboxRole::Inbox)]);
         store
-            .apply(acct_account(), &forward, chrono::Utc::now())
+            .apply(acct_account(), &forward, jiff::Timestamp::now())
             .unwrap();
         store
             .enqueue(
@@ -156,7 +156,7 @@ fn a_local_move_the_server_has_not_seen_survives_refiling() {
             .refile(
                 acct_account(),
                 &[(jmap("M1"), MailboxRole::Archive)],
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
             )
             .unwrap();
         let queued: Vec<ProtoOp> = store
@@ -199,7 +199,7 @@ fn an_email_gone_from_the_account_is_gone_from_here() {
                     provider_threads: Vec::new(),
                     gone: vec![jmap("M1")],
                 },
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
             )
             .unwrap();
         (

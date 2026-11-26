@@ -19,11 +19,7 @@ name = "mail_pim"
 [dependencies]
 mail-domain.workspace = true
 thiserror.workspace = true
-chrono.workspace = true
-# The IANA zones an invitation's `TZID` names, and their rules, compiled in: no zoneinfo files
-# are read. MIT/Apache-2.0; its build script is only for optional features, so by default it
-# brings nothing but `phf`.
-chrono-tz = "0.10"
+jiff.workspace = true
 # Charsets named by vCard 2.1's `CHARSET` parameter. Already in the tree through reqwest.
 encoding_rs = { version = "0.8" }
 # The Windows zone names Outlook and Exchange write in `TZID`, as IANA ones (CLDR's table).

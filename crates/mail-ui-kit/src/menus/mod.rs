@@ -15,8 +15,8 @@ use crate::motion::with_selection;
 use crate::motion::{act, act_all};
 use crate::picks::label_all;
 use crate::view::Shell;
-use chrono::{DateTime, TimeZone, Utc};
 use dioxus::prelude::*;
+use jiff::{Timestamp, tz::TimeZone};
 use mail_domain::*;
 use mail_logic::when::Clock;
 use mail_ui_model::copy;
@@ -41,10 +41,7 @@ const SNOOZE: &[(&str, &str)] = &[
 pub const CHOOSE: &str = "choose";
 
 /// How a resolved snooze time is written on the row, its hour by `clock`.
-pub fn snooze_help<Tz: TimeZone>(at: DateTime<Utc>, zone: &Tz, clock: Clock) -> String
-where
-    Tz::Offset: std::fmt::Display,
-{
+pub fn snooze_help(at: Timestamp, zone: &TimeZone, clock: Clock) -> String {
     mail_logic::when::stamp(at, zone, mail_logic::when::Stamp::Full, clock)
 }
 
@@ -53,22 +50,19 @@ where
 ///
 /// The one menu that wrote twelve hours while every other time in the window wrote
 /// twenty-four; now the hour is `clock`'s, as everywhere else.
-pub fn snooze_hint<Tz: TimeZone>(
-    at: DateTime<Utc>,
-    now: DateTime<Utc>,
-    zone: &Tz,
-    clock: Clock,
-) -> String
-where
-    Tz::Offset: std::fmt::Display,
-{
-    let there = at.with_timezone(zone);
-    let days = (there.date_naive() - now.with_timezone(zone).date_naive()).num_days();
+pub fn snooze_hint(at: Timestamp, now: Timestamp, zone: &TimeZone, clock: Clock) -> String {
+    let there = at.to_zoned(zone.clone());
+    let days = now
+        .to_zoned(zone.clone())
+        .date()
+        .duration_until(there.date())
+        .as_hours()
+        / 24;
     let hour = mail_logic::when::time_of_day(&there, clock);
     match days {
         ..=1 => hour,
-        2..=6 => format!("{} {hour}", there.format("%a")),
-        _ => there.format("%a %-d %b").to_string(),
+        2..=6 => format!("{} {hour}", there.strftime("%a")),
+        _ => there.strftime("%a %-d %b").to_string(),
     }
 }
 
@@ -76,15 +70,7 @@ where
 pub use mail_logic::when::upcoming as when_words;
 
 /// [`when_words`] inside a sentence: "Scheduled for tomorrow 08:00".
-pub fn when_in_sentence<Tz: TimeZone>(
-    at: DateTime<Utc>,
-    now: DateTime<Utc>,
-    zone: &Tz,
-    clock: Clock,
-) -> String
-where
-    Tz::Offset: std::fmt::Display,
-{
+pub fn when_in_sentence(at: Timestamp, now: Timestamp, zone: &TimeZone, clock: Clock) -> String {
     let words = mail_logic::when::upcoming(at, now, zone, clock);
     for day in ["Yesterday", "Today", "Tomorrow"] {
         if let Some(rest) = words.strip_prefix(day) {
@@ -96,10 +82,7 @@ where
 
 /// The snooze menu's rows: the four times, each with [`snooze_hint`] of
 /// [`mail_logic::snooze::snooze_until`] at its end, then Choose Time….
-pub fn snooze_items<Tz: TimeZone>(now: DateTime<Utc>, zone: &Tz, clock: Clock) -> Vec<MenuItem>
-where
-    Tz::Offset: std::fmt::Display,
-{
+pub fn snooze_items(now: Timestamp, zone: &TimeZone, clock: Clock) -> Vec<MenuItem> {
     let row = |key: &str, name: &str, right: Right| MenuItem {
         right,
         ..MenuItem::plain(key, name)
@@ -120,15 +103,12 @@ where
 
 /// The time a phrase typed into Choose Time… names, if it is one still to come. Read as
 /// `mailo snooze` reads it, so "fri 17:00" means the same in both.
-pub fn chosen_time<Tz: TimeZone>(
+pub fn chosen_time(
     typed: &str,
-    now: DateTime<Utc>,
-    zone: &Tz,
+    now: Timestamp,
+    zone: &TimeZone,
     clock: Clock,
-) -> Result<DateTime<Utc>, String>
-where
-    Tz::Offset: std::fmt::Display,
-{
+) -> Result<Timestamp, String> {
     if typed.trim().is_empty() {
         return Err(copy::fields::TYPE_A_TIME.to_owned());
     }
@@ -181,7 +161,7 @@ pub(crate) fn SnoozeMenu(
     let mut choosing = use_signal(|| false);
     // The whole selection when this row is picked, as one gesture, through the op `mailo snooze`
     // applies; only the undo, the curl and the toast are the window's.
-    let snooze = move |at: DateTime<Utc>| {
+    let snooze = move |at: Timestamp| {
         let client = crate::live::client();
         let ops = with_selection(shell, id)
             .into_iter()
@@ -193,7 +173,7 @@ pub(crate) fn SnoozeMenu(
         return rsx! {
             ChooseTime {
                 anchor: anchor_for(anchor, placed),
-                on_chosen: move |at: DateTime<Utc>| {
+                on_chosen: move |at: Timestamp| {
                     done();
                     snooze(at);
                 },
@@ -203,7 +183,7 @@ pub(crate) fn SnoozeMenu(
     }
     let now = crate::clock::now();
     // The Mac's menu has no second line, so each choice says its time at its trailing end.
-    let items = snooze_items(now, &chrono::Local, crate::clock::hours());
+    let items = snooze_items(now, &jiff::tz::TimeZone::system(), crate::clock::hours());
     rsx! {
         Floating {
             anchor,
@@ -215,7 +195,7 @@ pub(crate) fn SnoozeMenu(
                     choosing.set(true);
                     return;
                 }
-                match mail_logic::snooze::snooze_until(&phrase, crate::clock::now(), &chrono::Local) {
+                match mail_logic::snooze::snooze_until(&phrase, crate::clock::now(), &jiff::tz::TimeZone::system()) {
                     Ok(at) => {
                         done();
                         snooze(at);
@@ -240,13 +220,13 @@ pub(crate) fn SnoozeMenu(
 #[component]
 fn ChooseTime(
     anchor: Anchor,
-    on_chosen: EventHandler<DateTime<Utc>>,
+    on_chosen: EventHandler<Timestamp>,
     on_close: EventHandler<()>,
 ) -> Element {
     let mut typed = use_signal(String::new);
     let now = crate::clock::now();
     let hours = crate::clock::hours();
-    let reading = chosen_time(&typed(), now, &chrono::Local, hours);
+    let reading = chosen_time(&typed(), now, &jiff::tz::TimeZone::system(), hours);
     // What it reads is help under the field; a phrase it cannot read is the field's own refusal.
     let (validity, says) = match &reading {
         Ok(at) => (
@@ -254,7 +234,7 @@ fn ChooseTime(
             Some(copy::fields::back_at(&when_in_sentence(
                 *at,
                 now,
-                &chrono::Local,
+                &jiff::tz::TimeZone::system(),
                 hours,
             ))),
         ),
@@ -280,7 +260,7 @@ fn ChooseTime(
                     match menu_key(&event.key().to_string()) {
                         Some(MenuKey::Enter) => {
                             event.prevent_default();
-                            if let Ok(at) = chosen_time(&typed(), crate::clock::now(), &chrono::Local, hours) {
+                            if let Ok(at) = chosen_time(&typed(), crate::clock::now(), &jiff::tz::TimeZone::system(), hours) {
                                 on_chosen.call(at);
                             }
                         }

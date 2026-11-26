@@ -3,7 +3,8 @@
 //! The rules live in [`mail_core::compose`], which hands back the draft and what was queued;
 //! the words, and the `mailo` commands they point at, are this front-end's.
 
-use chrono::{DateTime, Local, TimeZone, Utc};
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use mail_core::compose::{AttachedFile, Composed, Scheduled, SignatureChange};
 use mail_domain::{Address, Draft, Mode, ReceiptRequest, SendState};
 use mail_logic::when::Clock;
@@ -119,15 +120,12 @@ pub fn queued(draft: &Draft, post: &mail_mime::Posting) -> String {
 
 /// A send held for later, as `mailo send --at` reports it, the time written in `zone` as the
 /// window writes it, against `now`.
-pub fn scheduled<Tz: TimeZone>(
+pub fn scheduled(
     held: &Scheduled,
-    now: DateTime<Utc>,
-    zone: &Tz,
+    now: Timestamp,
+    zone: &jiff::tz::TimeZone,
     clock: Clock,
-) -> String
-where
-    Tz::Offset: std::fmt::Display,
-{
+) -> String {
     let Scheduled { draft, post, at } = held;
     let when = mail_logic::when::upcoming(*at, now, zone, clock);
     let mut out = format!("{} will leave at {when}\n", draft.id);
@@ -152,20 +150,17 @@ pub fn unsent(back: &Draft) -> String {
 }
 
 /// Every draft and where it got to, as `mailo drafts` lists them.
-pub fn drafts(drafts: &[Draft], now: DateTime<Utc>, clock: Clock) -> String {
-    drafts_in(drafts, now, &Local, clock)
+pub fn drafts(drafts: &[Draft], now: Timestamp, clock: Clock) -> String {
+    drafts_in(drafts, now, &TimeZone::system(), clock)
 }
 
 /// The same, with the zone a scheduled send's time is written in named.
-pub fn drafts_in<Tz: TimeZone>(
+pub fn drafts_in(
     drafts: &[Draft],
-    now: DateTime<Utc>,
-    zone: &Tz,
+    now: Timestamp,
+    zone: &jiff::tz::TimeZone,
     clock: Clock,
-) -> String
-where
-    Tz::Offset: std::fmt::Display,
-{
+) -> String {
     let mut out = String::new();
     for draft in drafts {
         let _ = write!(

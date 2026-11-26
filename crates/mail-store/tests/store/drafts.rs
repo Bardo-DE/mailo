@@ -69,10 +69,10 @@ fn full_draft(in_reply_to: Option<MessageId>) -> Draft {
 fn upsert(b: &Both, draft: &Draft) {
     let patch = patch(vec![Change::DraftUpsert(Box::new(draft.clone()))]);
     b.sqlite
-        .apply(acct_account(), &patch, chrono::Utc::now())
+        .apply(acct_account(), &patch, jiff::Timestamp::now())
         .unwrap();
     b.memory
-        .apply(acct_account(), &patch, chrono::Utc::now())
+        .apply(acct_account(), &patch, jiff::Timestamp::now())
         .unwrap();
 }
 
@@ -169,7 +169,7 @@ fn drafts_in_both_stores_list_newest_first_resave_in_place_and_delete() {
     let patch = patch(vec![Change::DraftDelete(newer.id)]);
     for (label, store) in b.each() {
         store
-            .apply(acct_account(), &patch, chrono::Utc::now())
+            .apply(acct_account(), &patch, jiff::Timestamp::now())
             .unwrap();
         assert!(
             matches!(store.draft(newer.id), Err(StoreError::NoDraft(_))),
@@ -263,10 +263,10 @@ fn ingest_one(b: &Both) -> MessageId {
         gone: vec![],
     };
     b.sqlite
-        .ingest(acct_account(), ingest.clone(), chrono::Utc::now())
+        .ingest(acct_account(), ingest.clone(), jiff::Timestamp::now())
         .unwrap();
     b.memory
-        .ingest(acct_account(), ingest, chrono::Utc::now())
+        .ingest(acct_account(), ingest, jiff::Timestamp::now())
         .unwrap();
     id
 }

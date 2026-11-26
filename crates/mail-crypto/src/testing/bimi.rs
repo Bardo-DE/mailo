@@ -7,9 +7,9 @@
 //! `mail-runtime`'s, through the `testing` feature.
 
 use crate::smime::Cert;
-use chrono::{DateTime, TimeZone, Utc};
 use der::asn1::Ia5String;
 use der::{Encode, Length, Writer};
+use jiff::Timestamp;
 use rand::SeedableRng;
 use rand::rngs::StdRng;
 use sha2::Digest;
@@ -32,23 +32,27 @@ pub const SERVER_AUTH: const_oid::ObjectIdentifier =
 /// A small SVG Tiny PS logo: a filled square and a circle, no text, nothing external.
 pub const LOGO: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" version="1.2" baseProfile="tiny-ps" viewBox="0 0 64 64"><title>Brand</title><rect width="64" height="64" fill="#1a73e8"/><circle cx="32" cy="32" r="16" fill="#ffffff"/></svg>"##;
 
-pub fn at(y: i32, m: u32, d: u32) -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(y, m, d, 12, 0, 0).unwrap()
+pub fn at(y: i16, m: i8, d: i8) -> Timestamp {
+    jiff::civil::date(y, m, d)
+        .at(12, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp()
 }
 
 /// The instant the tests check certificates at.
-pub fn now() -> DateTime<Utc> {
+pub fn now() -> Timestamp {
     at(2026, 9, 27)
 }
 
-fn time(when: DateTime<Utc>) -> Time {
+fn time(when: Timestamp) -> Time {
     Time::UtcTime(
-        der::asn1::UtcTime::from_unix_duration(Duration::from_secs(when.timestamp() as u64))
+        der::asn1::UtcTime::from_unix_duration(Duration::from_secs(when.as_second() as u64))
             .unwrap(),
     )
 }
 
-fn validity(from: DateTime<Utc>, to: DateTime<Utc>) -> Validity {
+fn validity(from: Timestamp, to: Timestamp) -> Validity {
     Validity {
         not_before: time(from),
         not_after: time(to),
@@ -123,7 +127,7 @@ pub struct Mark<'a> {
     /// The SHA-256 it states for the logo; `None` for the true one.
     pub stated_hash: Option<Vec<u8>>,
     pub purposes: Vec<const_oid::ObjectIdentifier>,
-    pub valid: (DateTime<Utc>, DateTime<Utc>),
+    pub valid: (Timestamp, Timestamp),
 }
 
 impl<'a> Mark<'a> {

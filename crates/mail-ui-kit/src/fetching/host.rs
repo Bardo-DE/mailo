@@ -20,11 +20,16 @@ pub(super) fn operation(before: Operation, link: &Link) -> Operation {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{DateTime, TimeZone, Utc};
+    use jiff::Timestamp;
     use mail_client::fetch::{First, Live, Pause, Step};
 
-    fn at(second: i64) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 10, 1, 12, 0, 0).unwrap() + chrono::TimeDelta::seconds(second)
+    fn at(second: i64) -> Timestamp {
+        jiff::civil::date(2026, 10, 1)
+            .at(12, 0, 0, 0)
+            .to_zoned(jiff::tz::TimeZone::UTC)
+            .unwrap()
+            .timestamp()
+            + jiff::SignedDuration::from_secs(second)
     }
 
     fn current() -> Link {

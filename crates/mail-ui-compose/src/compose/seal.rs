@@ -11,8 +11,8 @@ use ui_components::components::overlays::inline_banner::InlineBanner;
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
 
-use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
+use jiff::Timestamp;
 use mail_client::Client;
 use mail_domain::{Draft, Fingerprint};
 
@@ -52,11 +52,7 @@ pub enum SealBar {
 
 /// What stands between `draft` and being sent as it asks, as the bar says it; `Clear` when
 /// nothing does. Reads the client only.
-pub(crate) fn sealable(
-    client: &Client,
-    draft: &Draft,
-    now: DateTime<Utc>,
-) -> Result<SealBar, String> {
+pub(crate) fn sealable(client: &Client, draft: &Draft, now: Timestamp) -> Result<SealBar, String> {
     let identity = client
         .compose()
         .identity_of(draft.account.clone(), Some(draft.identity))?;
@@ -87,7 +83,7 @@ pub(crate) fn look_up(
     lookup: &mail_ui_kit::pgp::Lookup,
     draft: &Draft,
     addresses: &[String],
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<(SealBar, String), String> {
     let mut said = Vec::new();
     for address in addresses {
@@ -248,9 +244,9 @@ pub(crate) async fn seal_and_queue(
     client: Client,
     draft: mail_domain::DraftId,
     going: super::life::Going,
-    remind: Option<DateTime<Utc>>,
+    remind: Option<Timestamp>,
     passphrase: Option<Password>,
-) -> Result<DateTime<Utc>, Sealed> {
+) -> Result<Timestamp, Sealed> {
     let secrets = seams().secrets;
     let done = tokio::task::spawn_blocking(move || {
         // Whether a passphrase was handed to the key: a key locked after one was is locked for
@@ -263,8 +259,15 @@ pub(crate) async fn seal_and_queue(
             }
             typed
         };
-        let queued =
-            super::life::queue_reminding(&client, &secrets, &ask, draft, going, remind, Utc::now());
+        let queued = super::life::queue_reminding(
+            &client,
+            &secrets,
+            &ask,
+            draft,
+            going,
+            remind,
+            Timestamp::now(),
+        );
         drop(passphrase);
         match queued {
             Ok(due) => Ok(due),

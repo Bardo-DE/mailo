@@ -24,11 +24,12 @@
 //! the file deletes the evidence and ships the bug. Add a new fixture beside the old one
 //! when a representation gains a variant or a field; leave what is there alone.
 //!
-//! Every time is a fixed instant. Nothing here calls `Utc::now()` — a test that moves with
+//! Every time is a fixed instant. Nothing here calls `Timestamp::now()` — a test that moves with
 //! the clock cannot be re-run against a failure.
 
 use account_core::AccountId;
 use account_provider::Issuer;
+use jiff::Timestamp;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use serde::Serialize;
@@ -46,10 +47,10 @@ fn uuid(n: u8) -> Uuid {
     Uuid::from_bytes([n; 16])
 }
 
-fn at(day: u32) -> chrono::DateTime<chrono::Utc> {
-    chrono::DateTime::parse_from_rfc3339(&format!("2026-01-{day:02}T04:05:06Z"))
+fn at(day: u32) -> Timestamp {
+    format!("2026-01-{day:02}T04:05:06Z")
+        .parse::<Timestamp>()
         .expect("literal is valid RFC 3339")
-        .with_timezone(&chrono::Utc)
 }
 
 fn account() -> AccountId {

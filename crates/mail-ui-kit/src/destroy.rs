@@ -71,7 +71,7 @@ pub fn ask_everything(client: &Client, shell: Signal<Shell>) {
 /// What [`ask_everything`] asks, once read.
 fn everything_in(client: &Client, bin: Bin, mut query: Query) -> Option<Destroying> {
     let mut threads = Vec::new();
-    while let Ok(page) = client.stored().threads(&query, chrono::Utc::now()) {
+    while let Ok(page) = client.stored().threads(&query, jiff::Timestamp::now()) {
         threads.extend(page.items.iter().map(|summary| summary.id));
         match page.next {
             Some(next) if !page.items.is_empty() => query.page.after = Some(next),

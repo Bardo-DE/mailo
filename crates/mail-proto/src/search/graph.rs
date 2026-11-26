@@ -16,6 +16,7 @@
 
 use super::{Asked, Unsaid, describe, each, kept_here, on_account, place_of, whole_days, words};
 use account_core::AccountId;
+use jiff::Timestamp;
 use mail_domain::{DateRange, Filter, MailboxRole, ReadState, Star, TextMatch};
 
 /// Where Graph is asked: a folder, or the whole mailbox.
@@ -127,8 +128,8 @@ fn kql(filter: &Filter) -> Result<String, Unsaid> {
         Filter::Date(range) => {
             let (since, before) = whole_days(range);
             let mut parts = Vec::new();
-            parts.extend(since.map(|d| format!("sent>={}", d.format("%Y-%m-%d"))));
-            parts.extend(before.map(|d| format!("sent<{}", d.format("%Y-%m-%d"))));
+            parts.extend(since.map(|d| format!("sent>={}", d.strftime("%Y-%m-%d"))));
+            parts.extend(before.map(|d| format!("sent<{}", d.strftime("%Y-%m-%d"))));
             if parts.is_empty() {
                 return Err(Unsaid::one("any date".to_owned()));
             }
@@ -178,8 +179,7 @@ fn kql(filter: &Filter) -> Result<String, Unsaid> {
 
 /// `filter` as OData, where it is only what `$filter` compares.
 fn odata(filter: &Filter) -> Result<String, Unsaid> {
-    let instant =
-        |at: &chrono::DateTime<chrono::Utc>| at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let instant = |at: &Timestamp| format!("{:.0}", at);
     Ok(match filter {
         Filter::And(parts) => joined(each(parts, odata)?, "and"),
         Filter::Or(parts) => joined(each(parts, odata)?, "or"),

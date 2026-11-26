@@ -14,7 +14,7 @@ pub use mail_logic::protection::{Ask, WithSecret, no_passphrase};
 pub use read::{Protected, open_bytes, open_message};
 pub use seal::OpenPgp;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_crypto::CryptoError;
 use mail_domain::{Fingerprint, KeySource, PgpKey};
 use mail_runtime::RuntimeError;
@@ -135,7 +135,7 @@ impl crate::mail::CryptoOps<'_> {
 pub async fn lookup_address(
     store: &SqliteStore,
     address: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Option<PgpKey>, PgpError> {
     let http = mail_net::wkd::client().map_err(RuntimeError::from)?;
     let Some(cert) = mail_net::wkd::lookup(&http, address)
@@ -173,7 +173,7 @@ pub enum Discovery {
 pub async fn discover(
     store: &SqliteStore,
     addresses: &[String],
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Vec<Discovered> {
     let mut out = Vec::new();
     for address in addresses {

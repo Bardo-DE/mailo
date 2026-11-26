@@ -38,8 +38,8 @@ const PROVIDERS: &[(&str, &str)] = &[
     ("someone@gmx.de", "GMX"),
 ];
 
-fn now() -> chrono::DateTime<chrono::Utc> {
-    chrono::Utc::now()
+fn now() -> jiff::Timestamp {
+    jiff::Timestamp::now()
 }
 
 /// The unauthenticated `CAPABILITY` line of the IMAP server, or `None` when it cannot be reached.

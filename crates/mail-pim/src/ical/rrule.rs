@@ -6,7 +6,7 @@
 //! position) is [`Repeats::Otherwise`], with the details left to the invitation, rather than
 //! read approximately and wrongly. The words for either are the caller's.
 
-use chrono::{NaiveDate, Weekday};
+use jiff::civil::{Date, Weekday};
 
 /// What an `RRULE` comes to, for the reader.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,7 +44,7 @@ pub enum RepeatEnd {
     /// `COUNT`: how many times in all.
     Count(u32),
     /// `UNTIL`, as the day it falls on.
-    Until(NaiveDate),
+    Until(Date),
 }
 
 impl Repeats {
@@ -109,20 +109,20 @@ pub(super) fn parts(rule: &str) -> Vec<(String, String)> {
 /// A two-letter weekday code.
 pub(super) fn weekday(code: &str) -> Option<Weekday> {
     Some(match code.to_ascii_uppercase().as_str() {
-        "MO" => Weekday::Mon,
-        "TU" => Weekday::Tue,
-        "WE" => Weekday::Wed,
-        "TH" => Weekday::Thu,
-        "FR" => Weekday::Fri,
-        "SA" => Weekday::Sat,
-        "SU" => Weekday::Sun,
+        "MO" => Weekday::Monday,
+        "TU" => Weekday::Tuesday,
+        "WE" => Weekday::Wednesday,
+        "TH" => Weekday::Thursday,
+        "FR" => Weekday::Friday,
+        "SA" => Weekday::Saturday,
+        "SU" => Weekday::Sunday,
         _ => return None,
     })
 }
 
 /// The day an `UNTIL` falls on, as written: a date, or the date part of a date-time.
-fn until_day(value: &str) -> Option<NaiveDate> {
-    NaiveDate::parse_from_str(value.get(..8)?, "%Y%m%d").ok()
+fn until_day(value: &str) -> Option<Date> {
+    Date::strptime("%Y%m%d", value.get(..8)?).ok()
 }
 
 #[cfg(test)]
@@ -140,7 +140,7 @@ mod tests {
 
     #[test]
     fn common_rules_are_read_and_others_are_not_guessed() {
-        let day = |y, m, d| NaiveDate::from_ymd_opt(y, m, d).unwrap();
+        let day = |y, m, d| jiff::civil::date(y, m, d);
         let cases: Vec<(&str, Repeats)> = vec![
             (
                 "FREQ=DAILY",
@@ -156,27 +156,32 @@ mod tests {
             ),
             (
                 "FREQ=WEEKLY;BYDAY=MO",
-                every(RepeatUnit::Week, 1, &[Weekday::Mon], RepeatEnd::Never),
+                every(RepeatUnit::Week, 1, &[Weekday::Monday], RepeatEnd::Never),
             ),
             (
                 "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TH;WKST=SU",
                 every(
                     RepeatUnit::Week,
                     2,
-                    &[Weekday::Mon, Weekday::Thu],
+                    &[Weekday::Monday, Weekday::Thursday],
                     RepeatEnd::Never,
                 ),
             ),
             (
                 "freq=weekly;byday=tu;count=10",
-                every(RepeatUnit::Week, 1, &[Weekday::Tue], RepeatEnd::Count(10)),
+                every(
+                    RepeatUnit::Week,
+                    1,
+                    &[Weekday::Tuesday],
+                    RepeatEnd::Count(10),
+                ),
             ),
             (
                 "FREQ=WEEKLY;INTERVAL=2;BYDAY=TU;UNTIL=20261215",
                 every(
                     RepeatUnit::Week,
                     2,
-                    &[Weekday::Tue],
+                    &[Weekday::Tuesday],
                     RepeatEnd::Until(day(2026, 12, 15)),
                 ),
             ),

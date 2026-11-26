@@ -93,7 +93,7 @@ fn a_key_arriving_by_any_road_opens_a_message_again_without_the_sheet() {
         &store,
         &*secrets,
         key.armored().unwrap().as_bytes(),
-        chrono::Utc::now(),
+        jiff::Timestamp::now(),
     )
     .unwrap();
     let Look::Opened(second) = lookup(

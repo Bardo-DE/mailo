@@ -23,7 +23,7 @@ pub fn apply_or_ask(client: &Client, mut shell: Signal<Shell>, threads: Vec<Thre
             client,
             &threads,
             Sending::Yes,
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         ));
     }
 }
@@ -44,7 +44,12 @@ fn answer(shell: Signal<Shell>, sending: Sending) {
     };
     close(shell);
     let client = mail_ui_kit::live::client();
-    say(&apply_to(&client, &threads, sending, chrono::Utc::now()));
+    say(&apply_to(
+        &client,
+        &threads,
+        sending,
+        jiff::Timestamp::now(),
+    ));
 }
 
 /// The alert while it is open: its Cancel answers Escape.

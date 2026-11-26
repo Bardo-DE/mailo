@@ -1,7 +1,7 @@
 //! The account, identity, clock and store most tests here start from.
 
 use account_core::AccountId;
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use mail_domain::MailboxRef;
 use mail_domain::id::account_id_from_uuid;
 use mail_store::SqliteStore;
@@ -20,8 +20,8 @@ pub fn inbox() -> MailboxRef {
 }
 
 /// A fixed moment, so nothing a test stores depends on when it ran.
-pub fn now() -> DateTime<Utc> {
-    Utc.timestamp_opt(1_700_000_000, 0).unwrap()
+pub fn now() -> Timestamp {
+    Timestamp::from_second(1_700_000_000).unwrap()
 }
 
 /// A store in a directory of its own, holding [`acct_account`] as `me@example.test`. The

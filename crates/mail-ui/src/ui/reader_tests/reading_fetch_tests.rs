@@ -143,7 +143,7 @@ fn headers_only() -> (Arc<SqliteStore>, ThreadId, tempfile::TempDir) {
         thread,
         account: acct_account(),
         key: MessageKey::Rfc("headers@example.test".to_owned()),
-        date: chrono::Utc::now(),
+        date: jiff::Timestamp::now(),
         from: Address {
             name: Some("Ada".to_owned()),
             email: "ada@example.test".to_owned(),
@@ -189,7 +189,7 @@ fn headers_only() -> (Arc<SqliteStore>, ThreadId, tempfile::TempDir) {
                 provider_threads: Vec::new(),
                 gone: vec![],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     (store, thread, dir)

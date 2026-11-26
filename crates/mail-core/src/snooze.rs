@@ -9,7 +9,7 @@
 
 use crate::error::CoreError;
 use crate::error::Logged;
-use chrono::{DateTime, Local, Utc};
+use jiff::Timestamp;
 use mail_domain::{
     Filter, Message, Op, PageReq, Property, Query, Snooze, Sort, SortDir, Target, ThreadId,
 };
@@ -21,16 +21,16 @@ pub fn snooze(
     store: &SqliteStore,
     thread: ThreadId,
     phrase: &str,
-    now: DateTime<Utc>,
-) -> Result<DateTime<Utc>, CoreError> {
-    let at = snooze_until(phrase, now, &Local)?;
+    now: Timestamp,
+) -> Result<Timestamp, CoreError> {
+    let at = snooze_until(phrase, now, &jiff::tz::TimeZone::system())?;
     set(store, thread, Snooze::Until(at), now)?;
     Ok(at)
 }
 
 /// When the next snoozed conversation comes back: the earliest snooze still ahead of `now`, or
 /// `None` with none waiting (or none readable, which is logged).
-pub fn next_wake(store: &SqliteStore, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+pub fn next_wake(store: &SqliteStore, now: Timestamp) -> Option<Timestamp> {
     let filter = Filter::And(vec![
         Filter::Snoozed,
         Filter::Not(Box::new(Filter::SnoozeDue)),
@@ -69,7 +69,7 @@ pub fn next_wake(store: &SqliteStore, now: DateTime<Utc>) -> Option<DateTime<Utc
 }
 
 /// Bring one back now.
-pub fn wake(store: &SqliteStore, thread: ThreadId, now: DateTime<Utc>) -> Result<(), CoreError> {
+pub fn wake(store: &SqliteStore, thread: ThreadId, now: Timestamp) -> Result<(), CoreError> {
     set(store, thread, Snooze::Inactive, now)
 }
 
@@ -77,7 +77,7 @@ pub fn wake(store: &SqliteStore, thread: ThreadId, now: DateTime<Utc>) -> Result
 ///
 /// Here rather than in a module of its own because pin and snooze are the same shape: thread
 /// level, local by construction, and needing a payload that `op_for` cannot supply.
-pub fn pin(store: &SqliteStore, thread: ThreadId, now: DateTime<Utc>) -> Result<bool, CoreError> {
+pub fn pin(store: &SqliteStore, thread: ThreadId, now: Timestamp) -> Result<bool, CoreError> {
     let loaded = store.thread(thread)?;
     let op = mail_logic::mailbox_filter::pin_op(&loaded.summary, now);
     let pinned = matches!(op, Op::SetPin(mail_domain::Pin::Rank(_)));
@@ -90,7 +90,7 @@ fn set(
     store: &SqliteStore,
     thread: ThreadId,
     snooze: Snooze,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<(), CoreError> {
     apply(store, thread, Op::SetSnooze(snooze), now)
 }
@@ -109,7 +109,7 @@ pub(crate) fn apply(
     store: &SqliteStore,
     thread: ThreadId,
     op: Op,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<(), CoreError> {
     let accounts = mail_logic::accounts::Accounts::default();
     store.within(|| {

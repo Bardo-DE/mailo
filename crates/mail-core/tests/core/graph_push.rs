@@ -326,7 +326,9 @@ fn secrets() -> Arc<MemorySecrets> {
     let token = Credential::OAuth {
         access: SecretText::new("graph-token".to_owned()),
         refresh: SecretText::new("refresh".to_owned()),
-        expires_at: UnixSeconds((chrono::Utc::now() + chrono::TimeDelta::hours(2)).timestamp()),
+        expires_at: UnixSeconds(
+            (jiff::Timestamp::now() + jiff::SignedDuration::from_hours(2)).as_second(),
+        ),
         granted: Default::default(),
     };
     mail_secrets::block_on(secrets.put(
@@ -415,7 +417,7 @@ async fn an_alert_from_the_relay_is_heard_as_mail_and_starts_a_pass() {
     let (relay_at, relay) = relay().await;
     let store = store(Some(&relay_at));
     let secrets = secrets();
-    let started = chrono::Utc::now();
+    let started = jiff::Timestamp::now();
     let watch = watching(store.clone(), secrets.clone(), &graph_at);
 
     assert!(
@@ -451,13 +453,15 @@ async fn an_alert_from_the_relay_is_heard_as_mail_and_starts_a_pass() {
     assert_eq!(asked["notificationUrl"], notify.as_str());
     assert_eq!(asked["lifecycleNotificationUrl"], notify.as_str());
     assert_eq!(asked["clientState"], client_state(secret.expose()).as_str());
-    let expires =
-        chrono::DateTime::parse_from_rfc3339(asked["expirationDateTime"].as_str().unwrap())
-            .unwrap()
-            .with_timezone(&chrono::Utc);
-    let lifetime = expires - started;
+    let expires: jiff::Timestamp = asked["expirationDateTime"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let lifetime = expires.duration_since(started);
     assert!(
-        lifetime > chrono::TimeDelta::minutes(4200) && lifetime <= chrono::TimeDelta::minutes(4231),
+        lifetime > jiff::SignedDuration::from_mins(4200)
+            && lifetime <= jiff::SignedDuration::from_mins(4231),
         "within Graph's limit for messages: {lifetime}"
     );
     let subscribed = held.subscription.unwrap();
@@ -517,7 +521,7 @@ async fn a_subscription_near_its_end_is_renewed_and_one_graph_removed_is_made_ag
             },
         )
         .unwrap();
-    let soon = chrono::Utc::now() + chrono::TimeDelta::hours(1);
+    let soon = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(1);
     store
         .push_subscribed(
             account(),
@@ -540,7 +544,7 @@ async fn a_subscription_near_its_end_is_renewed_and_one_graph_removed_is_made_ag
     let renewed = store.graph_push(account()).unwrap().subscription.unwrap();
     assert_eq!(renewed.id, "sub-old");
     assert!(
-        renewed.expires - soon > chrono::TimeDelta::days(2),
+        renewed.expires.duration_since(soon) > jiff::SignedDuration::from_hours(24 * 2),
         "{renewed:?}"
     );
     assert_eq!(relay.lock().unwrap().keys.len(), 1);
@@ -703,7 +707,7 @@ async fn a_renewal_graph_no_longer_knows_makes_the_subscription_again() {
             account(),
             Some(&Subscribed {
                 id: "sub-gone".to_owned(),
-                expires: chrono::Utc::now() + chrono::TimeDelta::hours(1),
+                expires: jiff::Timestamp::now() + jiff::SignedDuration::from_hours(1),
             }),
         )
         .unwrap();
@@ -761,7 +765,7 @@ async fn a_relay_that_forgot_the_key_is_registered_with_again() {
             account(),
             Some(&Subscribed {
                 id: "sub-old".to_owned(),
-                expires: chrono::Utc::now() + chrono::TimeDelta::days(2),
+                expires: jiff::Timestamp::now() + jiff::SignedDuration::from_hours(24 * 2),
             }),
         )
         .unwrap();

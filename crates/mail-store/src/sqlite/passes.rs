@@ -6,14 +6,14 @@ use crate::StoreError;
 use crate::changes::Topics;
 use crate::passes::{PassFailed, Passes};
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use rusqlite::{OptionalExtension, params};
 
 impl SqliteStore {
     /// A pass of `account` that began at `at` ran to its end: the account's mail is as current as
     /// that, and any failure recorded before it is over. An account the store does not hold is
     /// not recorded.
-    pub fn pass_finished(&self, account: AccountId, at: DateTime<Utc>) -> Result<(), StoreError> {
+    pub fn pass_finished(&self, account: AccountId, at: Timestamp) -> Result<(), StoreError> {
         self.touch(Topics::ACCOUNTS).execute(
             "INSERT INTO account_passes (account, finished_at)
              SELECT ?1, ?2 WHERE EXISTS (SELECT 1 FROM accounts WHERE id = ?1)
@@ -29,7 +29,7 @@ impl SqliteStore {
     pub fn pass_failed(
         &self,
         account: AccountId,
-        at: DateTime<Utc>,
+        at: Timestamp,
         why: &str,
     ) -> Result<(), StoreError> {
         self.touch(Topics::ACCOUNTS).execute(

@@ -12,6 +12,7 @@ use cms::signed_data::{
 };
 use der::asn1::SetOfVec;
 use der::{Any, Decode, Encode};
+use jiff::Timestamp;
 use mail_crypto::CryptoError;
 use mail_crypto::smime::{self, Cert, Identity, Keys, Sealing};
 use mail_crypto::testing::smime::*;
@@ -322,7 +323,7 @@ fn signed_data(
     content: &[u8],
     encapsulate: bool,
     sha1: bool,
-    signed_at: chrono::DateTime<chrono::Utc>,
+    signed_at: Timestamp,
 ) -> Vec<u8> {
     use sha2::Digest;
     let (digest_oid, hash): (&str, Vec<u8>) = if sha1 {
@@ -335,7 +336,7 @@ fn signed_data(
     };
     let signing_time = x509_cert::time::Time::UtcTime(
         der::asn1::UtcTime::from_unix_duration(std::time::Duration::from_secs(
-            signed_at.timestamp() as u64,
+            signed_at.as_second() as u64,
         ))
         .unwrap(),
     );

@@ -35,7 +35,11 @@ impl Toggle {
 
     /// What the toggle keeps: its term, read as a search reads it.
     pub fn filter(self) -> Filter {
-        mail_logic::query::parse_with(self.term(), &chrono::Utc, &mail_logic::query::unnamed)
+        mail_logic::query::parse_with(
+            self.term(),
+            &jiff::tz::TimeZone::UTC,
+            &mail_logic::query::unnamed,
+        )
     }
 
     /// Its words on the row.

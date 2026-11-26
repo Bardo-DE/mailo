@@ -1,6 +1,5 @@
 use super::*;
 use crate::support_tests::account;
-use chrono::TimeZone as _;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::{
     Address, Body, Change, ChangeId, MailboxRole, MessageId, MessageKey, Patch, ReadState, Star,
@@ -12,8 +11,13 @@ use std::sync::Mutex;
 const ME: &str = "me@example.test";
 
 /// Noon on a Monday, 2026-09-28, and whole days from it.
-fn day(n: i64) -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 9, 28, 12, 0, 0).unwrap() + TimeDelta::days(n)
+fn day(n: i64) -> Timestamp {
+    jiff::civil::date(2026, 9, 28)
+        .at(12, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp()
+        + jiff::SignedDuration::from_hours(24 * n)
 }
 
 fn thread(n: u128) -> ThreadId {
@@ -34,7 +38,7 @@ fn store(dir: &std::path::Path) -> SqliteStore {
 }
 
 /// A message in thread `t`, from `from`, at `at`, filed as `role`.
-fn message(n: u128, t: ThreadId, from: &str, at: DateTime<Utc>, role: MailboxRole) -> Message {
+fn message(n: u128, t: ThreadId, from: &str, at: Timestamp, role: MailboxRole) -> Message {
     Message {
         id: MessageId::from_uuid(uuid::Uuid::from_u128(0x9000 + n)),
         thread: t,
@@ -71,7 +75,7 @@ fn put(store: &SqliteStore, message: Message) {
                 id: ChangeId::generate(),
                 changes: vec![Change::MessageUpsert(Box::new(message))],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
 }
@@ -121,7 +125,7 @@ fn no_reply_brings_it_back_at_its_time_once_and_a_reply_clears_it_quietly() {
     assert_eq!(shown(), 0, "clearing is quiet");
 
     // A second before its time: still waiting, and not in the inbox.
-    let before = day(3) - TimeDelta::seconds(1);
+    let before = day(3) - jiff::SignedDuration::from_secs(1);
     assert!(!sweep(&store, before).unwrap().changed());
     assert_eq!(returned(&store, None, before), Vec::new());
 
@@ -167,7 +171,7 @@ fn no_reply_brings_it_back_at_its_time_once_and_a_reply_clears_it_quietly() {
     assert_eq!(store.follow_ups().unwrap(), Vec::new());
 }
 
-fn remind_state(at: DateTime<Utc>, set: DateTime<Utc>) -> FollowUp {
+fn remind_state(at: Timestamp, set: Timestamp) -> FollowUp {
     FollowUp::Until { at, set }
 }
 

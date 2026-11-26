@@ -5,7 +5,7 @@
 //! strip the window draws above its rows.
 
 use super::render_list;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_core::SqliteStore;
 use mail_domain::ThreadSummary;
 
@@ -23,7 +23,7 @@ pub(super) fn search(
     needle: &str,
     limit: u32,
     label: &dyn mail_logic::query::Names,
-    now: DateTime<Utc>,
+    now: Timestamp,
     clock: mail_logic::when::Clock,
 ) -> String {
     let take = usize::try_from(limit).unwrap_or(usize::MAX);
@@ -33,7 +33,7 @@ pub(super) fn search(
         needle,
         &mail_core::search::StoreSource(store),
         &mail_logic::search::Affinity::default(),
-        &chrono::Local,
+        &jiff::tz::TimeZone::system(),
         label,
         page,
         now,
@@ -72,7 +72,7 @@ pub(super) fn search(
 #[cfg(test)]
 mod tests {
     use account_core::AccountId;
-    use chrono::{DateTime, TimeZone, Utc};
+    use jiff::Timestamp;
     use mail_core::{FixedClock, SqliteStore, Store};
     use mail_domain::*;
     use mail_logic::search::Affinity;
@@ -82,10 +82,8 @@ mod tests {
         mail_domain::id::account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000a1"))
     }
 
-    fn at(secs: i64) -> DateTime<Utc> {
-        Utc.timestamp_opt(1_700_000_000 + secs, 0)
-            .single()
-            .expect("fixture timestamp")
+    fn at(secs: i64) -> Timestamp {
+        jiff::Timestamp::from_second(1_700_000_000 + secs).expect("fixture timestamp")
     }
 
     fn thread_of(n: u128) -> ThreadId {
@@ -142,7 +140,7 @@ mod tests {
                         id: ChangeId::generate(),
                         changes: vec![Change::MessageUpsert(Box::new(message))],
                     },
-                    chrono::Utc::now(),
+                    jiff::Timestamp::now(),
                 )
                 .expect("sqlite apply");
         }
@@ -185,7 +183,7 @@ mod tests {
             "compose",
             &mail_core::search::StoreSource(&*store),
             &Affinity::default(),
-            &chrono::Local,
+            &jiff::tz::TimeZone::system(),
             &mail_logic::query::unnamed,
             mail_logic::search::first(100),
             now,

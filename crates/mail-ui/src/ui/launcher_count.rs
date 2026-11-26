@@ -34,7 +34,7 @@ pub(super) fn use_launcher_count(shell: Signal<Shell>) {
                 };
                 let filter = launcher::filter_over(&followed, &scope, places);
                 stored
-                    .count(&filter, chrono::Utc::now())
+                    .count(&filter, jiff::Timestamp::now())
                     .map(launcher::Unread)
                     .ok()
             })

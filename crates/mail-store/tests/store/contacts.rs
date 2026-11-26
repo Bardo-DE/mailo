@@ -6,7 +6,7 @@
 //! which needs the raw bytes the in-memory store does not keep.
 
 use crate::support::*;
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use mail_domain::*;
 use mail_store::testing::seed_identity_for;
 use mail_store::{
@@ -18,8 +18,8 @@ const IDENTITY: IdentityId =
     IdentityId::from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000b1"));
 const ME: &str = "me@example.test";
 
-fn at(day: i64) -> DateTime<Utc> {
-    Utc.timestamp_opt(1_700_000_000 + day * 86_400, 0).unwrap()
+fn at(day: i64) -> Timestamp {
+    Timestamp::from_second(1_700_000_000 + day * 86_400).unwrap()
 }
 
 /// The shared store, with the identity the user sends as.
@@ -94,7 +94,7 @@ fn deliver_at(store: &dyn Store, m: &Message, path: &str, uid: u32, raw: BlobId)
                 provider_threads: Vec::new(),
                 gone: vec![],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
 }
@@ -373,12 +373,12 @@ fn something_that_is_not_an_address_is_refused() {
 }
 
 /// Queue and confirm a submission of `draft`, as the outbox does when SMTP accepts it.
-fn send(store: &dyn Store, draft: &Draft, now: DateTime<Utc>) {
+fn send(store: &dyn Store, draft: &Draft, now: Timestamp) {
     store
         .apply(
             acct_account(),
             &patch(vec![Change::DraftUpsert(Box::new(draft.clone()))]),
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     let rcpt_to = draft

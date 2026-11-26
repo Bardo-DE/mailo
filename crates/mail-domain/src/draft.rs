@@ -9,7 +9,7 @@ use crate::protect::{self, Mode};
 use crate::receipt::{DeliveryReport, ReceiptRequest};
 use crate::retry::Retry;
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 mod written;
@@ -44,7 +44,7 @@ pub enum SendState {
     /// entry carries the same instant as its `next_attempt`, which is what actually holds it;
     /// this is the record of it the draft can show.
     Scheduled {
-        at: DateTime<Utc>,
+        at: Timestamp,
     },
     Sending,
     Failed {
@@ -52,7 +52,7 @@ pub enum SendState {
         retry: Retry,
     },
     Sent {
-        at: DateTime<Utc>,
+        at: Timestamp,
         /// The stored copy, once it comes back from the Sent folder. `None` until then. On POP3,
         /// which has no Sent folder to read, the copy this client kept when it sent.
         message: Option<MessageId>,
@@ -118,7 +118,7 @@ pub struct Draft {
     #[serde(default)]
     pub automatic: bool,
     pub state: SendState,
-    pub updated: DateTime<Utc>,
+    pub updated: Timestamp,
 }
 
 /// Who a reply goes to.
@@ -148,7 +148,7 @@ impl Draft {
         msg: &Message,
         identity: &crate::account::Identity,
         scope: ReplyScope,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Draft {
         // `Reply-To` when present, else `From`. Under `ReplyScope::All` the original sender
         // is kept as well, so a list reply still reaches the person who wrote it.
@@ -200,11 +200,7 @@ impl Draft {
     /// `text` is left empty for the same reason as [`Draft::reply_to`]: the forwarded
     /// original is composed at render time, not frozen into the row. `attachments` is empty
     /// too: which of the original's parts are held, and fit, is the store's to say.
-    pub fn forward_of(
-        msg: &Message,
-        identity: &crate::account::Identity,
-        now: DateTime<Utc>,
-    ) -> Draft {
+    pub fn forward_of(msg: &Message, identity: &crate::account::Identity, now: Timestamp) -> Draft {
         Draft {
             id: DraftId::generate(),
             account: identity.account.clone(),
@@ -240,7 +236,7 @@ impl Draft {
     /// `in_reply_to` and `forward_of` are both `None`, which is the whole difference: this is
     /// the one draft that starts a conversation instead of joining one, so `mail-mime` writes
     /// neither `In-Reply-To` nor `References` and the recipient's client threads it as new.
-    pub fn blank(identity: &crate::account::Identity, now: DateTime<Utc>) -> Draft {
+    pub fn blank(identity: &crate::account::Identity, now: Timestamp) -> Draft {
         Draft {
             id: DraftId::generate(),
             account: identity.account.clone(),
@@ -325,10 +321,10 @@ mod tests {
     use crate::state::{MailboxRole, ReadState, Star};
     use crate::testing::identity;
 
-    fn at() -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2026-03-01T12:00:00Z")
+    fn at() -> Timestamp {
+        "2026-03-01T12:00:00Z"
+            .parse::<Timestamp>()
             .expect("literal is valid RFC 3339")
-            .with_timezone(&Utc)
     }
 
     fn addr(email: &str) -> Address {

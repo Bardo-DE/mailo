@@ -5,7 +5,7 @@
 use crate::own::Own;
 use crate::vip::Vips;
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::ThreadId;
 use mail_domain::{MailboxRole, Message, ReadState, Snooze};
 
@@ -136,8 +136,8 @@ pub fn verdict(
     snooze: Snooze,
     own: &Own,
     heard: &Heard,
-    floor: DateTime<Utc>,
-    now: DateTime<Utc>,
+    floor: Timestamp,
+    now: Timestamp,
     followed: bool,
 ) -> Verdict {
     let waited_on = message.mailbox == MailboxRole::Inbox
@@ -302,12 +302,15 @@ pub trait Notifier: Send + Sync {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
     use mail_domain::testing::account;
     use mail_domain::{Address, Body, MessageId, MessageKey, Star};
 
-    fn at(hour: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 9, 24, hour, 0, 0).unwrap()
+    fn at(hour: i8) -> Timestamp {
+        jiff::civil::date(2026, 9, 24)
+            .at(hour, 0, 0, 0)
+            .to_zoned(jiff::tz::TimeZone::UTC)
+            .unwrap()
+            .timestamp()
     }
 
     fn message(n: u128, from: (&str, &str), subject: &str) -> Message {

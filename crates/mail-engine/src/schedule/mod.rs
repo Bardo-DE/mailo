@@ -31,7 +31,7 @@ pub use start::{Changes, initial, last_synced, link_for, probe, reconcile};
 pub use tasks::Local;
 
 use account_core::AccountId;
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::{SignedDuration, Timestamp};
 use live::{Keeping, Lives, keep};
 use mail_runtime::fetch::{self, Effect, Event, Link, Live, Trigger};
 use mail_runtime::wanted::Wanted;
@@ -91,7 +91,7 @@ pub enum Change {
 pub struct PassCall {
     pub account: AccountId,
     /// When the pass was started: the pass's own now.
-    pub started: DateTime<Utc>,
+    pub started: Timestamp,
     /// What the host's window is about to read and fetching itself ([`Host::wanted`]).
     pub wanted: Wanted,
     /// Ends the pass: set, or its sender dropped.
@@ -103,7 +103,7 @@ pub struct PassCall {
 /// What the scheduler is lent: the ways to fetch, to listen, and to say what changed.
 pub trait Host {
     /// Now. A window follows its own clock so a test can move it.
-    fn now(&self) -> DateTime<Utc>;
+    fn now(&self) -> Timestamp;
 
     /// Who schedules now: this process, or a `mailo watch` beside it. Asked every time.
     fn schedule(&self) -> Schedule;
@@ -181,10 +181,8 @@ pub struct Scheduler<'a> {
 }
 
 /// How long to sleep for a wake at `at`, from `now`.
-pub fn delay(at: DateTime<Utc>, now: DateTime<Utc>) -> Duration {
-    (at - now)
-        .max(TimeDelta::zero())
-        .to_std()
+pub fn delay(at: Timestamp, now: Timestamp) -> Duration {
+    Duration::try_from(at.duration_since(now).max(SignedDuration::ZERO))
         .unwrap_or(FAR)
         .min(FAR)
         + SLACK
@@ -382,7 +380,7 @@ impl<'a> Scheduler<'a> {
         }
     }
 
-    fn effect(&mut self, account: AccountId, effect: Effect, now: DateTime<Utc>) {
+    fn effect(&mut self, account: AccountId, effect: Effect, now: Timestamp) {
         match effect {
             Effect::RunPass => {
                 let (cancel, _) = watch::channel(false);

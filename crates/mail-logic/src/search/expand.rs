@@ -120,7 +120,6 @@ fn and_all(mut clauses: Vec<Filter>) -> Filter {
 mod tests {
     use std::cell::Cell;
 
-    use chrono::Utc;
     use mail_domain::{Filter, Term, TextMatch, ThreadSummary};
 
     use super::super::Parsed;
@@ -148,7 +147,7 @@ mod tests {
             &self,
             _: &Filter,
             _: mail_domain::PageReq,
-            _: chrono::DateTime<Utc>,
+            _: jiff::Timestamp,
         ) -> Vec<ThreadSummary> {
             Vec::new()
         }
@@ -158,7 +157,7 @@ mod tests {
             _: &Filter,
             _: usize,
             _: &[mail_domain::ThreadId],
-            _: chrono::DateTime<Utc>,
+            _: jiff::Timestamp,
         ) -> Vec<(ThreadSummary, f64)> {
             Vec::new()
         }
@@ -207,7 +206,7 @@ mod tests {
     }
 
     fn parsed(input: &str) -> Parsed {
-        parse(input, &Utc, &crate::query::unnamed)
+        parse(input, &jiff::tz::TimeZone::UTC, &crate::query::unnamed)
     }
 
     fn contains(filter: &Filter) -> Vec<String> {

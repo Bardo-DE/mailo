@@ -99,7 +99,11 @@ fn letters(store: &mail_core::SqliteStore) {
     for (n, letter) in letters.iter().enumerate() {
         let raw = format!(
             "To: me@example.test\r\nDate: {}\r\n{letter}",
-            (chrono::Utc::now() - chrono::Duration::minutes(50 - 5 * n as i64)).to_rfc2822()
+            jiff::fmt::rfc2822::to_string(
+                &(jiff::Timestamp::now() - jiff::SignedDuration::from_mins(50 - 5 * n as i64))
+                    .to_zoned(jiff::tz::TimeZone::UTC)
+            )
+            .expect("a date")
         );
         deliver(store, &format!("read{n}"), &raw);
     }
@@ -109,7 +113,7 @@ fn letters(store: &mail_core::SqliteStore) {
 /// cached, logos switched on, and `counts` as its launcher.
 fn open(counts: &Arc<Counts>) -> Window {
     let counts = Arc::clone(counts);
-    Window::open_with(chrono::Utc::now(), letters, move |dir, contexts| {
+    Window::open_with(jiff::Timestamp::now(), letters, move |dir, contexts| {
         let settings = mail_ui_model::settings::root_for(&dir.join("config"));
         mail_ui_model::settings::change(&settings, |settings| {
             settings.reading.brand_logos = mail_core::bimi::Setting::On.into();
@@ -121,7 +125,7 @@ fn open(counts: &Arc<Counts>) -> Window {
             &cache,
             "brand.example",
             Some(&png),
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .expect("the logo is cached");
         contexts
@@ -304,10 +308,14 @@ fn a_one_time_code_is_offered_under_the_header_and_copied() {
     let copied = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
     let sink = copied.clone();
     let mut window = Window::open_with(
-        chrono::Utc::now(),
+        jiff::Timestamp::now(),
         |store| {
             let at = |minutes: i64| {
-                (chrono::Utc::now() - chrono::Duration::minutes(minutes)).to_rfc2822()
+                jiff::fmt::rfc2822::to_string(
+                    &(jiff::Timestamp::now() - jiff::SignedDuration::from_mins(minutes))
+                        .to_zoned(jiff::tz::TimeZone::UTC),
+                )
+                .expect("a date")
             };
             deliver(
                 store,

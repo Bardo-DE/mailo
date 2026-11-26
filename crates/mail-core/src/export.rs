@@ -13,7 +13,7 @@
 use crate::environment::Environment;
 use crate::error::{CoreError, Logged};
 use crate::formats::{Ctx, Sink, Writer};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_archive::{maildir, mbox};
 use mail_domain::{
     Body, Filter, LabelId, MailboxRole, MatchCtx, Message, MessageId, Mute, PageReq, Pin, Property,
@@ -56,7 +56,7 @@ const PAGE: u32 = 200;
 pub fn select(
     store: &SqliteStore,
     query: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Vec<MessageId>, CoreError> {
     let words = query.trim();
     let place = place_named(words);
@@ -70,14 +70,14 @@ pub fn select(
             let prepared = mail_logic::search::prepare(
                 words,
                 &crate::search::StoreSource(store),
-                &chrono::Local,
+                &jiff::tz::TimeZone::system(),
                 &label,
             )?;
             (prepared.filter, prepared.regex)
         }
     };
 
-    let mut chosen: Vec<(DateTime<Utc>, MessageId)> = Vec::new();
+    let mut chosen: Vec<(Timestamp, MessageId)> = Vec::new();
     let mut after = None;
     loop {
         let page = store.threads(
@@ -152,7 +152,7 @@ fn place_named(words: &str) -> Option<Chosen> {
 ///
 /// Its own server addresses, for `Filter::InFolder`: a copy of the thread elsewhere does not
 /// put this message in that folder.
-fn fits_alone(store: &SqliteStore, filter: &Filter, message: &Message, now: DateTime<Utc>) -> bool {
+fn fits_alone(store: &SqliteStore, filter: &Filter, message: &Message, now: Timestamp) -> bool {
     let folders = store
         .placed(message.id)
         .or_log_default("the folders a message is in could not be read");
@@ -192,7 +192,7 @@ pub fn export(
     env: &Environment,
     messages: &[MessageId],
     target: &Target,
-    now: DateTime<Utc>,
+    now: Timestamp,
     progress: &mut dyn FnMut(&Exported),
 ) -> Result<Exported, CoreError> {
     let ctx = Ctx { store, env, now };
@@ -349,7 +349,7 @@ impl Writer for MaildirWriter {
 struct MaildirSink {
     root: PathBuf,
     labels: Vec<(String, LabelId)>,
-    now: DateTime<Utc>,
+    now: Timestamp,
     count: u64,
     /// This machine's name, in each file's unique name.
     host: String,
@@ -372,8 +372,8 @@ impl Sink for MaildirSink {
             None => self.root.clone(),
         };
         let unique = maildir::unique(&maildir::Unique {
-            secs: self.now.timestamp(),
-            micros: self.now.timestamp_subsec_micros(),
+            secs: self.now.as_second(),
+            micros: self.now.subsec_microsecond().unsigned_abs(),
             pid: std::process::id(),
             count: self.count,
             host: self.host.as_str(),
@@ -420,7 +420,7 @@ impl Sink for EmlSink {
         let id = message.id.to_string();
         let file = self.0.join(format!(
             "{}-{}.eml",
-            message.date.format("%Y%m%d-%H%M%S"),
+            message.date.strftime("%Y%m%d-%H%M%S"),
             &id[..8.min(id.len())]
         ));
         let mut out = create_private(&file).map_err(CoreError::at(&file))?;

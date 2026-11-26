@@ -12,7 +12,7 @@
 
 use crate::error::CoreError;
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{AccountCaps, ChangeId, Filter, LabelId, MailboxRole, MessageId, Rule};
 use mail_logic::arrival::{Arrival, ArrivalEffect, Fresh, Speaking};
 use mail_logic::junk::Policy;
@@ -60,7 +60,7 @@ pub fn arrive(
     caps: &AccountCaps,
     arrived: &[MessageId],
     policy: Policy,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Arrived, CoreError> {
     if arrived.is_empty() {
         return Ok(Arrived::default());
@@ -84,7 +84,7 @@ pub fn apply_to(
     caps: &AccountCaps,
     picked: &[MessageId],
     speaking: Speaking,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Arrived, CoreError> {
     store.within(|| {
         let rules = store.rules(account.clone())?;
@@ -116,7 +116,7 @@ pub fn run_now(
     chosen: &Rule,
     within: &Filter,
     batch: u32,
-    now: DateTime<Utc>,
+    now: Timestamp,
     progress: &mut dyn FnMut(&Arrived),
 ) -> Result<Arrived, CoreError> {
     use mail_domain::{AfterMatch, PageReq, Property, Query, RuleState, Sort, SortDir};

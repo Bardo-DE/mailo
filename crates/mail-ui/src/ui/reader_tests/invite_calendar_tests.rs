@@ -188,7 +188,7 @@ fn a_proposed_time_queues_a_counter_and_records_no_answer() {
             message,
             start,
             Some("Tuesday suits me better"),
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
 
@@ -200,14 +200,14 @@ fn a_proposed_time_queues_a_counter_and_records_no_answer() {
     assert!(counter.contains("METHOD:COUNTER"), "{counter}");
     assert!(counter.contains("UID:review-7@example.test"), "{counter}");
     assert!(
-        counter.contains(&start.format("DTSTART:%Y%m%dT%H%M%SZ").to_string()),
+        counter.contains(&start.strftime("DTSTART:%Y%m%dT%H%M%SZ").to_string()),
         "{counter}"
     );
     // The event keeps its length: an hour.
     assert!(
         counter.contains(
-            &(start + chrono::TimeDelta::hours(1))
-                .format("DTEND:%Y%m%dT%H%M%SZ")
+            &(start + jiff::SignedDuration::from_hours(1))
+                .strftime("DTEND:%Y%m%dT%H%M%SZ")
                 .to_string()
         ),
         "{counter}"
@@ -236,9 +236,9 @@ fn only_an_invitation_to_the_reader_can_be_countered() {
     for (case, message) in [("cancelled", gone), ("organised", own)] {
         let refused = client_over(&store).invite().propose(
             message,
-            chrono::Utc::now() + chrono::TimeDelta::days(1),
+            jiff::Timestamp::now() + jiff::SignedDuration::from_hours(24),
             None,
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         );
         assert!(refused.is_err(), "{case}");
     }

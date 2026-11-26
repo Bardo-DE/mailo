@@ -7,7 +7,7 @@ use crate::state::{
     Attachments, FollowUp, MailboxRole, MailboxSet, Mute, Pin, ReadState, Snooze, Star,
 };
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// How we recognise the *same* message arriving again under a different [`crate::RemoteRef`].
@@ -72,7 +72,7 @@ pub struct Message {
     pub thread: ThreadId,
     pub account: AccountId,
     pub key: MessageKey,
-    pub date: DateTime<Utc>,
+    pub date: Timestamp,
     pub from: Address,
     /// The `Reply-To` header; empty when the sender omitted it, in which case a reply goes to
     /// `from`.
@@ -127,7 +127,7 @@ pub struct ThreadSummary {
     #[serde(default)]
     pub recipients: Vec<Address>,
     /// Derived: the newest message's date.
-    pub last_date: DateTime<Utc>,
+    pub last_date: Timestamp,
     pub message_count: u32,
     /// Derived: `Unread` if *any* message is unread.
     pub read: ReadState,

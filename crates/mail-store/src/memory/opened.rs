@@ -2,11 +2,11 @@
 //! keeps; the parity tests in `tests/store/opened.rs` hold the two to each other.
 
 use super::Inner;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{ThreadId, ThreadSummary};
 
 impl Inner {
-    pub(super) fn record_opened(&mut self, thread: ThreadId, at: DateTime<Utc>) {
+    pub(super) fn record_opened(&mut self, thread: ThreadId, at: Timestamp) {
         if self.threads.contains_key(&thread) {
             let last = self.opened.entry(thread).or_insert(at);
             *last = (*last).max(at);
@@ -17,7 +17,7 @@ impl Inner {
 
     /// SQLite's `ORDER BY at DESC, thread`.
     pub(super) fn opened_in_order(&self) -> Vec<ThreadSummary> {
-        let mut order: Vec<(&ThreadId, &DateTime<Utc>)> = self.opened.iter().collect();
+        let mut order: Vec<(&ThreadId, &Timestamp)> = self.opened.iter().collect();
         order.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
         order
             .into_iter()

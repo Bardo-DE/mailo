@@ -7,7 +7,6 @@ use super::folder_tests::{acct_imap, folder};
 use crate::ui::fixtures::settle_quiet;
 use crate::ui::fixtures::{Seen, click, dispatching, empty, rebuild_into};
 use account_core::AccountId;
-use chrono::Utc;
 use dioxus::prelude::*;
 use dioxus_core::{NoOpMutations, VirtualDom};
 use mail_client::testing::core::fetch::FolderFetch;
@@ -34,17 +33,17 @@ fn store() -> (Arc<SqliteStore>, tempfile::TempDir, Vec<ThreadId>) {
         smtp_port: 465,
         login: None,
     };
-    let preset = presets::manual("me@nowhere.example", &manual, Utc::now());
+    let preset = presets::manual("me@nowhere.example", &manual, jiff::Timestamp::now());
     assert_ne!(preset.expected_caps.labels, ServerLabels::Supported);
     mail_client::testing::seed::seed_account_plan(
         &store,
         acct_imap(),
         &preset.plan.address,
         &preset.plan,
-        Some(Utc::now()),
+        Some(jiff::Timestamp::now()),
     );
     store
-        .put_caps(acct_imap(), &preset.expected_caps, Utc::now())
+        .put_caps(acct_imap(), &preset.expected_caps, jiff::Timestamp::now())
         .unwrap();
     let mut old = folder(OLD, Some('/'));
     old.subscription = Subscription::Unsubscribed;
@@ -113,7 +112,7 @@ fn deliver(
         thread,
         account: account.clone(),
         key: MessageKey::Rfc(format!("m{uid}@example.test")),
-        date: Utc::now() - chrono::TimeDelta::hours(i64::from(uid)),
+        date: jiff::Timestamp::now() - jiff::SignedDuration::from_hours(i64::from(uid)),
         from: Address {
             name: None,
             email: "someone@example.test".to_owned(),
@@ -141,7 +140,9 @@ fn deliver(
         raw,
         message,
     });
-    store.ingest(account, ingest, chrono::Utc::now()).unwrap();
+    store
+        .ingest(account, ingest, jiff::Timestamp::now())
+        .unwrap();
     thread
 }
 
@@ -371,7 +372,7 @@ fn an_op_in_a_folder_place_keeps_the_row_while_its_mail_is_still_there() {
             &crate::ui::fixtures::client(&store),
             &shell,
             draft,
-            Utc::now()
+            jiff::Timestamp::now()
         ),
         "a starred row left"
     );
@@ -385,7 +386,7 @@ fn an_op_in_a_folder_place_keeps_the_row_while_its_mail_is_still_there() {
             &crate::ui::fixtures::client(&store),
             &shell,
             draft,
-            Utc::now()
+            jiff::Timestamp::now()
         ),
         "a trashed row stayed"
     );
@@ -396,7 +397,7 @@ fn an_op_in_a_folder_place_keeps_the_row_while_its_mail_is_still_there() {
             &crate::ui::fixtures::client(&store),
             &shell,
             draft,
-            Utc::now()
+            jiff::Timestamp::now()
         ),
         "an undone trash did not come back"
     );
@@ -404,13 +405,15 @@ fn an_op_in_a_folder_place_keeps_the_row_while_its_mail_is_still_there() {
     // Once the server has moved it and a sync has seen it go, it is out of the folder.
     let mut gone = batch(acct_imap(), PROJECTS);
     gone.gone.push(remote(PROJECTS, 1));
-    store.ingest(acct_imap(), gone, chrono::Utc::now()).unwrap();
+    store
+        .ingest(acct_imap(), gone, jiff::Timestamp::now())
+        .unwrap();
     assert!(
         !belongs(
             &crate::ui::fixtures::client(&store),
             &shell,
             draft,
-            Utc::now()
+            jiff::Timestamp::now()
         ),
         "a row that left stayed"
     );
@@ -420,6 +423,6 @@ fn an_op_in_a_folder_place_keeps_the_row_while_its_mail_is_still_there() {
         &crate::ui::fixtures::client(&store),
         &shell,
         threads[2],
-        Utc::now()
+        jiff::Timestamp::now()
     ));
 }

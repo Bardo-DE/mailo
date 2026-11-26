@@ -17,7 +17,7 @@
 
 use crate::client::Shared;
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_core::fetch::{FolderEffect, FolderEvent};
 use mail_core::schedule::{
     self, Change, Daemon, End, Heard, Hold, Host, ListenCall, Local, Lost, Note, PassCall,
@@ -36,7 +36,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 /// Run one account's pass: the signature of `mail_core::SyncOps::run_due`.
 pub type Pass = Arc<
-    dyn Fn(Arc<SqliteStore>, DateTime<Utc>, AccountId, Hooks<'_>) -> Result<Vec<PassEnd>, String>
+    dyn Fn(Arc<SqliteStore>, Timestamp, AccountId, Hooks<'_>) -> Result<Vec<PassEnd>, String>
         + Send
         + Sync,
 >;
@@ -58,9 +58,7 @@ pub fn pushers() -> Pushers {
 
 /// Fetch one folder now: the signature of `mail_core::SyncOps::folder_now`.
 pub type FetchFolder = Arc<
-    dyn Fn(Arc<SqliteStore>, AccountId, &str, DateTime<Utc>) -> Result<PassEnd, String>
-        + Send
-        + Sync,
+    dyn Fn(Arc<SqliteStore>, AccountId, &str, Timestamp) -> Result<PassEnd, String> + Send + Sync,
 >;
 
 /// Whether the notices speak, and whose new mail they say: the settings as they stand, handed to a
@@ -97,7 +95,7 @@ impl std::fmt::Debug for Announce {
 /// Say what each finished pass in `ends` stored, as `mailo watch` does
 /// (`mail_core::sync::watcher::told`). A message is an arrival only on the pass that first stores
 /// it, so a watch and a window running side by side seldom both announce one.
-fn announce(store: &SqliteStore, ends: &[PassEnd], on: &Announce, at: DateTime<Utc>) {
+fn announce(store: &SqliteStore, ends: &[PassEnd], on: &Announce, at: Timestamp) {
     let speaks = *on
         .speaking
         .lock()
@@ -187,7 +185,7 @@ const OUTBOX_AT_MOST: Duration = Duration::from_secs(60);
 const OUTBOX_AGAIN: Duration = Duration::from_secs(1);
 
 /// A folder to fetch, and when it was asked for.
-type FolderAsk = (AccountId, String, DateTime<Utc>);
+type FolderAsk = (AccountId, String, Timestamp);
 
 /// Fetching, as the client holds it once it was asked to fetch.
 pub(crate) struct Fetcher {
@@ -235,7 +233,7 @@ impl Fetcher {
 
     /// Find the accounts to fetch and where each one's link stands, and tell the scheduler. Reads
     /// the store, so it is called on the fetching thread and never on the caller's.
-    fn begin(&self, config: Option<&std::path::Path>, store: &SqliteStore, now: DateTime<Utc>) {
+    fn begin(&self, config: Option<&std::path::Path>, store: &SqliteStore, now: Timestamp) {
         let accounts = read_accounts(config, store);
         let every = mail_core::sync::due::intervals(&accounts);
         let links = schedule::initial(store, &every, now);
@@ -287,7 +285,7 @@ impl Fetcher {
 
     /// A folder's place was chosen: fetch it, unless that was done a moment ago or a pass is
     /// running on its account, which writes the same rows.
-    pub(crate) fn open_folder(&self, mailbox: MailboxRef, now: DateTime<Utc>) {
+    pub(crate) fn open_folder(&self, mailbox: MailboxRef, now: Timestamp) {
         let MailboxRef { account, path } = mailbox;
         let before = self.state.borrow().clone();
         if before.links.get(&account).is_none_or(Link::is_busy) {
@@ -306,7 +304,7 @@ impl Fetcher {
     }
 
     /// Every folder fetched on opening is fetched again the next time it is opened.
-    pub(crate) fn forget_folders(&self, now: DateTime<Utc>) {
+    pub(crate) fn forget_folders(&self, now: Timestamp) {
         self.change(|fetched| {
             for folder in fetched.folders.values_mut() {
                 *folder = folder.step(FolderEvent::Forget, now).0;
@@ -363,7 +361,7 @@ impl ClientHost {
 }
 
 impl Host for ClientHost {
-    fn now(&self) -> DateTime<Utc> {
+    fn now(&self) -> Timestamp {
         self.shared.now()
     }
 
@@ -541,7 +539,7 @@ async fn outbox(shared: Arc<Shared>) {
         return;
     };
     // Per account, the moment up to which its sends have been asked for.
-    let mut asked: BTreeMap<AccountId, DateTime<Utc>> = BTreeMap::new();
+    let mut asked: BTreeMap<AccountId, Timestamp> = BTreeMap::new();
     let began = shared.now();
     loop {
         let now = shared.now();
@@ -573,7 +571,7 @@ async fn outbox(shared: Arc<Shared>) {
                 }
             };
             if due > now {
-                wait = wait.min((due - now).to_std().unwrap_or_default());
+                wait = wait.min(Duration::try_from(due.duration_since(now)).unwrap_or_default());
                 continue;
             }
             let busy = fetcher

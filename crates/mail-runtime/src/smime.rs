@@ -8,7 +8,7 @@
 
 use crate::RuntimeError;
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_crypto::smime::{self, Cert, Keys, PrivateKey};
 use mail_domain::signing::{SigningKeyId, SigningKeyRef, SigningSecret};
 use mail_domain::{CertFingerprint, CertProblem, CertSource, SmimeVerification};
@@ -91,7 +91,7 @@ pub fn system_anchors() -> &'static [Cert] {
 /// only when mail from that address proved it holds the key. Reads only what arrives in the
 /// clear: a signature inside an encrypted message is learnt when the reader opens it. Pure: it
 /// reads the bytes and writes nothing.
-pub fn signer_of(raw: &[u8], from: &str, arrived: DateTime<Utc>) -> Option<mail_domain::SmimeCert> {
+pub fn signer_of(raw: &[u8], from: &str, arrived: Timestamp) -> Option<mail_domain::SmimeCert> {
     let opened = smime::open(
         raw,
         &Keys {
@@ -109,7 +109,7 @@ pub fn keep_signer(
     store: &dyn Store,
     opened: &smime::Opened,
     from: &str,
-    seen: DateTime<Utc>,
+    seen: Timestamp,
 ) -> Result<(), RuntimeError> {
     let Some(cert) = proven_signer(opened, from, seen) else {
         return Ok(());
@@ -127,7 +127,7 @@ pub fn keep_signer(
 fn proven_signer(
     opened: &smime::Opened,
     from: &str,
-    seen: DateTime<Utc>,
+    seen: Timestamp,
 ) -> Option<mail_domain::SmimeCert> {
     let proved = match &opened.verification {
         SmimeVerification::Good { .. } => true,

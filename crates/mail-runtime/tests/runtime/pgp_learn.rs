@@ -4,7 +4,7 @@
 //! decrypts. The keyring here is [`MapSigningStore`], never the user's.
 
 use crate::fixture::{acct_account, store};
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use mail_crypto::openpgp::{self, SecretCert};
 use mail_domain::id::new_account_id;
 use mail_domain::*;
@@ -13,8 +13,12 @@ use mail_secrets::testing::MapSigningStore;
 use mail_store::{SqliteStore, Store};
 use rand::SeedableRng;
 
-fn day(n: u32) -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 9, n, 12, 0, 0).unwrap()
+fn day(n: i8) -> Timestamp {
+    jiff::civil::date(2026, 9, n)
+        .at(12, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp()
 }
 
 fn key_for(address: &str, seed: u64) -> SecretCert {
@@ -27,11 +31,11 @@ fn key_for(address: &str, seed: u64) -> SecretCert {
 }
 
 /// A message from `from`, dated `date`, with an Autocrypt header for `key` when there is one.
-fn message(from: &str, date: DateTime<Utc>, key: Option<&SecretCert>, id: &str) -> Vec<u8> {
+fn message(from: &str, date: Timestamp, key: Option<&SecretCert>, id: &str) -> Vec<u8> {
     let raw = format!(
         "From: {from}\r\nTo: me@example.test\r\nSubject: hi\r\nMessage-ID: <{id}@example.test>\r\n\
          Date: {}\r\nContent-Type: text/plain\r\n\r\nhello\r\n",
-        date.to_rfc2822()
+        jiff::fmt::rfc2822::to_string(&date.to_zoned(jiff::tz::TimeZone::UTC)).unwrap()
     )
     .into_bytes();
     match key {
@@ -43,7 +47,7 @@ fn message(from: &str, date: DateTime<Utc>, key: Option<&SecretCert>, id: &str) 
     }
 }
 
-fn arrive(store: &SqliteStore, role: MailboxRole, raw: Vec<u8>, uidl: &str, now: DateTime<Utc>) {
+fn arrive(store: &SqliteStore, role: MailboxRole, raw: Vec<u8>, uidl: &str, now: Timestamp) {
     let assembly = assemble(
         store,
         acct_account(),

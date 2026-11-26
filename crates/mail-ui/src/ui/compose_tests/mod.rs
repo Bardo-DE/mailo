@@ -22,7 +22,6 @@ use crate::ui::row::listed::Listed;
 use std::cell::Cell;
 use ui_components::prelude::*;
 
-use chrono::{DateTime, TimeZone, Utc};
 use dioxus::prelude::*;
 use dioxus_core::{NoOpMutations, VirtualDom};
 use mail_client::Client;
@@ -38,11 +37,13 @@ use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_kit::view::Shell;
 
 /// A fixed instant, so nothing here depends on the clock.
-fn at(minutes: i64) -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 9, 23, 10, 0, 0)
-        .single()
-        .unwrap_or_else(|| panic!("a real instant"))
-        + chrono::TimeDelta::minutes(minutes)
+fn at(minutes: i64) -> jiff::Timestamp {
+    jiff::civil::date(2026, 9, 23)
+        .at(10, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap_or_else(|why| panic!("a real instant: {why}"))
+        .timestamp()
+        + jiff::SignedDuration::from_mins(minutes)
 }
 
 /// A draft holding `text`, belonging to nobody in particular.
@@ -233,8 +234,8 @@ fn ScheduledRows(shell: Signal<Shell>) -> Element {
                 model: listed.row(
                     None,
                     false,
-                    chrono::Utc::now(),
-                    &chrono::Local,
+                    jiff::Timestamp::now(),
+                    &jiff::tz::TimeZone::system(),
                     mail_logic::when::Clock::H24,
                 ),
                 listed,

@@ -338,9 +338,7 @@ mod renewing_an_expired_sign_in {
         Credential::OAuth {
             access: SecretText::new("ya29.stale".to_owned()),
             refresh: SecretText::new("the-refresh-token".to_owned()),
-            expires_at: UnixSeconds(
-                (now() + chrono::TimeDelta::try_minutes(minutes).unwrap()).timestamp(),
-            ),
+            expires_at: UnixSeconds((now() + jiff::SignedDuration::from_mins(minutes)).as_second()),
             granted: Default::default(),
         }
     }
@@ -405,7 +403,7 @@ mod renewing_an_expired_sign_in {
                 // the old one logs the user out at the next expiry with nothing to recover from.
                 assert_eq!(refresh.expose(), "the-refresh-token");
                 assert!(
-                    expires_at.0 > now().timestamp(),
+                    expires_at.0 > now().as_second(),
                     "{} is not in the future",
                     expires_at.0
                 );
@@ -675,7 +673,7 @@ mod polling {
     fn with_watch(store: &Arc<SqliteStore>, watch: WatchMode) {
         let mut caps = caps();
         caps.watch = watch;
-        mail_store::testing::seed_caps(store, account(), &caps, chrono::Utc::now()).unwrap();
+        mail_store::testing::seed_caps(store, account(), &caps, jiff::Timestamp::now()).unwrap();
     }
 
     #[test]
@@ -973,7 +971,7 @@ mod a_server_asking_to_be_left_alone {
                     "a rate limit is its own kind of wait"
                 );
                 assert!(
-                    until >= now() + chrono::TimeDelta::from_std(hold).unwrap(),
+                    until >= now() + jiff::SignedDuration::try_from(hold).unwrap(),
                     "the client would knock again at {until}, after being asked for {hold:?}"
                 );
             }
@@ -1227,7 +1225,7 @@ mod both_accounts_at_once {
             other.clone(),
             "bee@example.test",
             &plan,
-            Some(chrono::Utc::now() + chrono::Duration::seconds(1)),
+            Some(jiff::Timestamp::now() + jiff::SignedDuration::from_secs(1)),
         );
         mail_store::testing::seed_caps(&store, other.clone(), &caps(), now()).unwrap();
         store

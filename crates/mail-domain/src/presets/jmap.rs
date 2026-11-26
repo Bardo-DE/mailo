@@ -6,7 +6,7 @@ use crate::account::{
     FolderRoles, HttpAuth, Incoming, MoveExt, Outgoing, ServerLabels, ServerThreads, Supported,
     Username, WatchMode,
 };
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 
 /// Where a domain publishes its JMAP session, by RFC 8620 §2.2: `/.well-known/jmap` over HTTPS.
 ///
@@ -60,7 +60,7 @@ pub fn jmap(address: &str, session: &str, auth: HttpAuth) -> Preset {
             top: Supported::Absent,
             pipelining: Supported::Absent,
             connections: ConnectionBudget { max: 2 },
-            observed_at: DateTime::<Utc>::UNIX_EPOCH,
+            observed_at: Timestamp::UNIX_EPOCH,
         },
     }
 }
@@ -98,9 +98,6 @@ mod tests {
         assert_eq!(preset.plan.outgoing, Outgoing::Jmap);
         assert_eq!(preset.expected_caps.labels, ServerLabels::Supported);
         // Stale on purpose: the first pass reads the session before anything else.
-        assert_eq!(
-            preset.expected_caps.observed_at,
-            DateTime::<Utc>::UNIX_EPOCH
-        );
+        assert_eq!(preset.expected_caps.observed_at, Timestamp::UNIX_EPOCH);
     }
 }

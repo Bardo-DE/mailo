@@ -185,7 +185,7 @@ fn archiving_one_accounts_copy_leaves_the_others_alone() {
         now(),
     );
     store
-        .apply(acct_a(), &applied.forward, chrono::Utc::now())
+        .apply(acct_a(), &applied.forward, jiff::Timestamp::now())
         .unwrap();
 
     assert!(
@@ -232,7 +232,7 @@ fn one_label_name_on_two_accounts_is_two_labels() {
                         origin: LabelOrigin::Provider,
                     })],
                 },
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
             )
             .unwrap();
     }

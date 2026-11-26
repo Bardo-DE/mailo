@@ -50,7 +50,7 @@ pub fn graph_offer(plan: &AccountPlan) -> Option<Offer> {
 pub async fn switch_to_graph(
     store: &SqliteStore,
     account: AccountId,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
     credentials: Credentials<'_>,
 ) -> Result<Added, CoreError> {
     let stored = store
@@ -109,7 +109,7 @@ mod tests {
         Credential::OAuth {
             access: SecretText::new(access.to_owned()),
             refresh: SecretText::new("refresh".to_owned()),
-            expires_at: UnixSeconds(now().timestamp() + 3600),
+            expires_at: UnixSeconds(now().as_second() + 3600),
             granted: Default::default(),
         }
     }

@@ -3,7 +3,6 @@
 
 use crate::support_tests::{account as in_store, at, message};
 use account_core::AccountId;
-use chrono::Utc;
 use mail_domain::{
     Address, Change, ChangeId, Filter, PageReq, Patch, Property, Query, ReadState, Sort, SortDir,
     Star, TextMatch,
@@ -30,7 +29,7 @@ fn parse(input: &str) -> Filter {
         labels: &[],
         accounts: &accounts,
     };
-    parse_with(input, &Utc, &known)
+    parse_with(input, &jiff::tz::TimeZone::UTC, &known)
 }
 
 fn from(word: &str) -> Filter {
@@ -45,7 +44,11 @@ fn the_search_box_keeps_an_either_or_whole() {
         labels: &[],
         accounts: &accounts,
     };
-    let parsed = split("from:ada OR from:bob lunch ", &Utc, &known);
+    let parsed = split(
+        "from:ada OR from:bob lunch ",
+        &jiff::tz::TimeZone::UTC,
+        &known,
+    );
     assert_eq!(
         parsed.operators,
         [Filter::Or(vec![from("ada"), from("bob")])]
@@ -88,7 +91,7 @@ fn the_store_lists_the_vips_conversations() {
                     id: ChangeId::generate(),
                     changes: vec![Change::MessageUpsert(Box::new(mail))],
                 },
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
             )
             .unwrap();
     }

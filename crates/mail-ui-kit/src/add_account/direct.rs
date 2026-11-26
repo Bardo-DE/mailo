@@ -24,8 +24,8 @@ use std::sync::Arc;
 
 use account_core::AuthKind;
 use account_provider::{Issuer, ProviderSpec};
-use chrono::Utc;
 use dioxus::prelude::*;
+use jiff::Timestamp;
 use mail_client::account::direct::{WAIT, signs_in_directly};
 use mail_client::account::{Mode, SignInError};
 use mail_domain::AuthPlan;
@@ -175,7 +175,7 @@ impl SignInDirectly for Real {
                             browse: &browse,
                             profiles: &profiles,
                             wait: WAIT,
-                            now: Utc::now(),
+                            now: Timestamp::now(),
                         },
                         async {
                             let _ = stopped.await;

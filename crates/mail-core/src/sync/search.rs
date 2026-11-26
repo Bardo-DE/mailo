@@ -46,7 +46,7 @@ pub async fn search_server_with(
     account: &Configured,
     filter: &Filter,
     labels: &[(LabelId, String)],
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
 ) -> Result<Searched, CoreError> {
     let run = Run {
         store,

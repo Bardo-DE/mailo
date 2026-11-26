@@ -2,14 +2,16 @@ use super::server::instant;
 
 #[test]
 fn a_date_is_the_start_of_that_day_in_the_readers_zone() {
-    let taipei = chrono::FixedOffset::east_opt(8 * 3600).unwrap();
+    let taipei = jiff::tz::Offset::from_seconds(8 * 3600)
+        .unwrap()
+        .to_time_zone();
     let cases = [
-        ("2026-10-08", "2026-10-07T16:00:00+00:00"),
-        ("2026-10-08T09:00", "2026-10-08T01:00:00+00:00"),
-        ("2026-10-08 09:30", "2026-10-08T01:30:00+00:00"),
+        ("2026-10-08", "2026-10-07T16:00:00Z"),
+        ("2026-10-08T09:00", "2026-10-08T01:00:00Z"),
+        ("2026-10-08 09:30", "2026-10-08T01:30:00Z"),
     ];
     for (text, want) in cases {
-        assert_eq!(instant(text, &taipei).unwrap().to_rfc3339(), want, "{text}");
+        assert_eq!(instant(text, &taipei).unwrap().to_string(), want, "{text}");
     }
     assert!(instant("next week", &taipei).is_err());
 }
@@ -18,7 +20,7 @@ fn a_date_is_the_start_of_that_day_in_the_readers_zone() {
 fn a_vacation_reply_goes_where_the_account_s_server_keeps_one() {
     use super::server::{AwayServer, away_server};
     use mail_domain::presets;
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let manual = presets::Manual {
         imap_host: "imap.nowhere.example".to_owned(),
         imap_port: 993,

@@ -4,7 +4,7 @@
 use super::{Inner, same_remote};
 use crate::StoreError;
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{MessageId, RemoteRef, ThreadId};
 
 impl Inner {
@@ -12,7 +12,7 @@ impl Inner {
         &mut self,
         account: AccountId,
         messages: &[MessageId],
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), StoreError> {
         if let Some(missing) = messages
             .iter()

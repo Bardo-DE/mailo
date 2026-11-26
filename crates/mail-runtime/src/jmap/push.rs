@@ -10,7 +10,7 @@
 use super::JmapEngine;
 use crate::pass::due_alarm;
 use crate::{Cancel, RuntimeError, Woke};
-use chrono::Utc;
+use jiff::Timestamp;
 use mail_net::Failure;
 use mail_proto::jmap::{EventKind, EventStream, StateChange};
 use std::time::Duration;
@@ -39,7 +39,7 @@ impl JmapEngine {
         cancel: &mut Cancel,
         poll: Duration,
     ) -> Result<Woke, RuntimeError> {
-        let started = Utc::now();
+        let started = Timestamp::now();
         let (store, account, every) = (self.store.clone(), self.account.clone(), self.outbox_every);
         let alarm = || due_alarm(store.clone(), account.clone(), started, every);
 

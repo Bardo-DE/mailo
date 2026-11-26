@@ -1,6 +1,5 @@
 use super::*;
 use crate::view::{Grouping, PageGroup, Source, places_with};
-use chrono::Utc;
 use mail_domain::*;
 
 fn labels() -> Vec<(String, LabelId)> {
@@ -20,7 +19,9 @@ fn known(labels: &[(String, LabelId)]) -> mail_logic::query::Known<'_> {
 fn saved(name: &str, query: &str) -> View {
     let mut draft = ViewDraft::from_search(query);
     draft.name = name.to_owned();
-    draft.build(&known(&labels()), &Utc).unwrap()
+    draft
+        .build(&known(&labels()), &jiff::tz::TimeZone::UTC)
+        .unwrap()
 }
 
 #[test]

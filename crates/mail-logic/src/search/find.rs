@@ -11,8 +11,6 @@
 
 use std::ops::Range;
 
-use chrono::TimeZone;
-
 use super::highlight::marks;
 use super::parsing::parse;
 use super::regex::extract;
@@ -66,9 +64,9 @@ impl Highlight {
 ///
 /// Operators mark nothing — `from:dana` is not a word in the subject. `label` resolves
 /// `label:` the way the list does, so a label name is not marked as if it were text.
-pub fn list_highlight<Tz: TimeZone>(
+pub fn list_highlight(
     input: &str,
-    zone: &Tz,
+    zone: &jiff::tz::TimeZone,
     label: &dyn crate::query::Names,
 ) -> Result<Highlight, regex::Error> {
     let extracted = extract(input)?;
@@ -86,9 +84,9 @@ pub fn list_highlight<Tz: TimeZone>(
 /// phrases, in that order, and not its operators (`from:dana`, `is:unread`) or its `re:/…/`
 /// pattern, which say which mail, not which words. What a search was opened from marks in the
 /// conversation it opened.
-pub fn text_words<Tz: TimeZone>(
+pub fn text_words(
     input: &str,
-    zone: &Tz,
+    zone: &jiff::tz::TimeZone,
     label: &dyn crate::query::Names,
 ) -> Vec<String> {
     let rest = extract(input).map_or_else(|_| input.to_owned(), |extracted| extracted.rest);
@@ -148,7 +146,6 @@ fn merge(mut ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
 
     use super::{Find, Step, list_highlight, text_words};
 
@@ -174,7 +171,7 @@ mod tests {
             ("郵", "校園郵件通知", &["郵"]),
         ];
         for (input, text, want) in cases {
-            let highlight = list_highlight(input, &Utc, &crate::query::unnamed)
+            let highlight = list_highlight(input, &jiff::tz::TimeZone::UTC, &crate::query::unnamed)
                 .unwrap_or_else(|why| panic!("{input:?}: {why}"));
             let ranges = highlight.ranges(text);
             assert_eq!(marked(text, &ranges), *want, "typed {input:?}");
@@ -194,7 +191,7 @@ mod tests {
             ("re:/(/ cut", &["re:/(/", "cut"]),
         ];
         for (input, want) in cases {
-            let words = text_words(input, &Utc, &crate::query::unnamed);
+            let words = text_words(input, &jiff::tz::TimeZone::UTC, &crate::query::unnamed);
             assert_eq!(words, *want, "typed {input:?}");
         }
     }

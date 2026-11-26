@@ -250,7 +250,7 @@ fn compose(smtp: u16, imap: u16, sent_folder: bool) -> Sending {
                 id: ChangeId::generate(),
                 changes: vec![Change::DraftUpsert(Box::new(draft.clone()))],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     let post = posting(&draft, &identity(), None, &[]).expect("the draft has recipients");
@@ -431,7 +431,7 @@ async fn a_copy_that_could_not_be_uploaded_waits_in_the_outbox_and_is_never_sent
     assert_eq!(first.still_queued, 1, "the copy is waiting: {first:?}");
 
     // Later, with the network back.
-    let later = now() + chrono::TimeDelta::try_hours(1).unwrap();
+    let later = now() + jiff::SignedDuration::from_hours(1);
     let second = it.engine.drain_outbox(&mut cancel, later).await.unwrap();
     assert_eq!(second.appended, 1, "{second:?}");
     assert_eq!(second.submitted, 0, "{second:?}");

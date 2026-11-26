@@ -18,7 +18,7 @@ use super::{Protected, SmimeError, open_message};
 use crate::message::{Protection, Scheme};
 use crate::pgp::Ask;
 use crate::protect::Seal;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_crypto::smime::{self, Cert, Identity as Signer, Sealing};
 use mail_domain::*;
 use mail_mime::Parsed;
@@ -46,7 +46,7 @@ impl Seal for Smime {
     fn own(
         store: &SqliteStore,
         address: &str,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Option<SmimeCert>, SmimeError> {
         own_cert(store, address, now)
     }
@@ -54,7 +54,7 @@ impl Seal for Smime {
     fn recipient(
         store: &SqliteStore,
         address: &str,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Option<Cert>, SmimeError> {
         Ok(cert_for(store, address, now)?.map(|(_, cert)| cert))
     }
@@ -75,7 +75,7 @@ impl Seal for Smime {
         signer: Option<&Signer>,
         to: Vec<(String, Cert)>,
         own: &SmimeCert,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Vec<u8>, SmimeError> {
         let mut recipients: Vec<Cert> = Vec::new();
         if mode.encrypts() {
@@ -98,7 +98,7 @@ impl Seal for Smime {
         secrets: &dyn SigningStore,
         message: &Message,
         _ask: Ask<'_>,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Option<Protected>, SmimeError> {
         open_message(store, secrets, message, now)
     }

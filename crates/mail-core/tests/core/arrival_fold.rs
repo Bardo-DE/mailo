@@ -10,7 +10,7 @@
 
 use super::arrival::*;
 use crate::support::account;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::rule::{self, one_message};
 use mail_domain::*;
 use mail_store::{SqliteStore, Store, StoreError};
@@ -33,7 +33,7 @@ fn sequentially(
     store: &SqliteStore,
     caps: &AccountCaps,
     arrived: &[MessageId],
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Ran {
     let rules = store.rules(account()).unwrap();
     let ordered = rule::ordered(&rules);
@@ -55,13 +55,7 @@ fn sequentially(
     ran
 }
 
-fn muted(
-    store: &SqliteStore,
-    caps: &AccountCaps,
-    id: MessageId,
-    now: DateTime<Utc>,
-    ran: &mut Ran,
-) {
+fn muted(store: &SqliteStore, caps: &AccountCaps, id: MessageId, now: Timestamp, ran: &mut Ran) {
     let Ok(message) = store.message(id) else {
         return;
     };
@@ -81,7 +75,7 @@ fn rules_over(
     caps: &AccountCaps,
     rules: &[&Rule],
     mut message: Message,
-    now: DateTime<Utc>,
+    now: Timestamp,
     ran: &mut Ran,
 ) {
     ran.examined += 1;
@@ -172,7 +166,7 @@ fn label_named(store: &SqliteStore, name: &str, origin: LabelOrigin) -> LabelId 
                 id: ChangeId::generate(),
                 changes: vec![Change::LabelUpsert(label.clone())],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     label.id
@@ -183,7 +177,7 @@ fn perform(
     caps: &AccountCaps,
     op: &Op,
     message: &Message,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> usize {
     let thread = store.thread(message.thread).unwrap();
     let messages: Vec<Message> = thread
@@ -324,7 +318,7 @@ fn thread_id(n: usize) -> ThreadId {
 /// The scenario set up in a fresh store, and arrived: by `way`.
 fn run(
     scenario: &Scenario,
-    way: impl FnOnce(&SqliteStore, &AccountCaps, &[MessageId], DateTime<Utc>) -> Ran,
+    way: impl FnOnce(&SqliteStore, &AccountCaps, &[MessageId], Timestamp) -> Ran,
 ) -> Seen {
     let (store, raw) = fixture();
     for (n, spec) in scenario.rules.iter().enumerate() {
@@ -352,7 +346,7 @@ fn run(
         })
         .collect();
     store
-        .ingest(account(), ingest(older), chrono::Utc::now())
+        .ingest(account(), ingest(older), jiff::Timestamp::now())
         .unwrap();
     for (t, muted) in scenario.muted.iter().enumerate() {
         if *muted {
@@ -377,7 +371,7 @@ fn run(
         .collect();
     let new = arrived(
         &store
-            .ingest(account(), ingest(fresh), chrono::Utc::now())
+            .ingest(account(), ingest(fresh), jiff::Timestamp::now())
             .unwrap(),
     );
     let ran = way(&store, &caps, &new, at(500));
@@ -406,7 +400,7 @@ fn store_ids(store: &SqliteStore) -> Vec<MessageId> {
     mail_store::testing::message_ids(store)
 }
 
-fn fold(store: &SqliteStore, caps: &AccountCaps, arrived: &[MessageId], now: DateTime<Utc>) -> Ran {
+fn fold(store: &SqliteStore, caps: &AccountCaps, arrived: &[MessageId], now: Timestamp) -> Ran {
     use mail_logic::arrival::ArrivalEffect;
     let ran = mail_core::arrival::arrive(
         store,

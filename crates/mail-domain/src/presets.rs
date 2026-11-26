@@ -15,7 +15,7 @@ use crate::account::{
 };
 use crate::state::MailboxRole;
 use account_provider::Issuer;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use std::time::Duration;
 
 mod jmap;
@@ -93,7 +93,7 @@ fn gmail_folders() -> FolderRoles {
 /// rare enough not to look like abuse to a small institution's server.
 const POLL_EVERY: Duration = Duration::from_secs(5 * 60);
 
-fn gmail(address: &str, now: DateTime<Utc>) -> Preset {
+fn gmail(address: &str, now: Timestamp) -> Preset {
     Preset {
         plan: AccountPlan {
             address: address.to_owned(),
@@ -145,7 +145,7 @@ fn gmail(address: &str, now: DateTime<Utc>) -> Preset {
 /// ([`microsoft_for`]): discovery sets a personal Microsoft address up itself, or refuses it, before
 /// it gets here, so every address that does is an organisation's. A caller that may hold a personal one, such as
 /// a sign-in that learns the address only afterwards, asks [`microsoft_for`] with what it knows.
-pub fn preset_for_issuer(issuer: Issuer, address: &str, now: DateTime<Utc>) -> Option<Preset> {
+pub fn preset_for_issuer(issuer: Issuer, address: &str, now: Timestamp) -> Option<Preset> {
     match issuer {
         Issuer::Google => Some(gmail(address, now)),
         Issuer::Microsoft => Some(microsoft_for(MicrosoftAccount::Organisation, address, now)),
@@ -275,7 +275,7 @@ pub struct Manual {
 /// - **Capabilities at their safe end.** Labels local, no CONDSTORE, no MOVE, and expunging
 ///   forbidden. The first connection replaces these with what the server actually advertises;
 ///   until then, every default is the one that does the least.
-pub fn manual(address: &str, manual: &Manual, now: DateTime<Utc>) -> Preset {
+pub fn manual(address: &str, manual: &Manual, now: Timestamp) -> Preset {
     Preset {
         plan: AccountPlan {
             address: address.to_owned(),
@@ -346,7 +346,7 @@ pub struct ManualPop3 {
 ///   matters is `TOP`: without it headers cannot be fetched without `RETR`, which marks mail
 ///   read on the server, and the backend refuses rather than do that. Assuming `TOP` would be a
 ///   guess; asking costs one round trip.
-pub fn manual_pop3(address: &str, manual: &ManualPop3, _now: DateTime<Utc>) -> Preset {
+pub fn manual_pop3(address: &str, manual: &ManualPop3, _now: Timestamp) -> Preset {
     Preset {
         plan: AccountPlan {
             address: address.to_owned(),
@@ -385,7 +385,7 @@ pub fn manual_pop3(address: &str, manual: &ManualPop3, _now: DateTime<Utc>) -> P
             pipelining: Supported::Absent,
             // One maildrop, and many POP3 servers lock it against a second session.
             connections: ConnectionBudget { max: 1 },
-            observed_at: DateTime::<Utc>::UNIX_EPOCH,
+            observed_at: Timestamp::UNIX_EPOCH,
         },
     }
 }
@@ -396,7 +396,7 @@ pub fn manual_pop3(address: &str, manual: &ManualPop3, _now: DateTime<Utc>) -> P
 /// how the user says so. A work or school account is otherwise set up over Graph
 /// ([`microsoft_for`]); this is what [`send_through_graph`] and [`receive_through_graph`] start
 /// from, and what a personal account keeps.
-pub fn microsoft_preset(address: &str, now: DateTime<Utc>) -> Preset {
+pub fn microsoft_preset(address: &str, now: Timestamp) -> Preset {
     microsoft(address, now)
 }
 
@@ -438,7 +438,7 @@ pub fn microsoft_account(tenant: Option<&str>, by_domain: MicrosoftAccount) -> M
 /// Evolution set up Microsoft 365: an organisation can switch IMAP off per mailbox, and it is
 /// off by default on some plans, while Graph is what Microsoft keeps for mail clients. A personal
 /// account keeps IMAP and SMTP.
-pub fn microsoft_for(kind: MicrosoftAccount, address: &str, now: DateTime<Utc>) -> Preset {
+pub fn microsoft_for(kind: MicrosoftAccount, address: &str, now: Timestamp) -> Preset {
     match kind {
         MicrosoftAccount::Personal => microsoft(address, now),
         MicrosoftAccount::Organisation => receive_through_graph(microsoft(address, now)),
@@ -569,7 +569,7 @@ pub fn receive_through_graph(mut preset: Preset) -> Preset {
         top: Supported::Absent,
         pipelining: Supported::Absent,
         connections: ConnectionBudget { max: 4 },
-        observed_at: DateTime::<Utc>::UNIX_EPOCH,
+        observed_at: Timestamp::UNIX_EPOCH,
     };
     preset
 }
@@ -586,7 +586,7 @@ pub const LOCAL_FOLDERS: &str = "local folders";
 /// never authenticates to anything: sync skips an [`Incoming::Local`] account before any
 /// credential is asked for. The capabilities say everything is local, which is the truth rather
 /// than an expectation a connection will replace — there is no connection.
-pub fn local_folders(now: DateTime<Utc>) -> Preset {
+pub fn local_folders(now: Timestamp) -> Preset {
     Preset {
         plan: AccountPlan {
             address: LOCAL_FOLDERS.to_owned(),
@@ -625,7 +625,7 @@ pub fn local_folders(now: DateTime<Utc>) -> Preset {
 /// Online's answers vary by tenant — IMAP and POP can be disabled per mailbox, SMTP AUTH is off
 /// by default in many tenants — and `refresh_caps` replaces all of this on the first connection
 /// with what the server actually says.
-fn microsoft(address: &str, now: DateTime<Utc>) -> Preset {
+fn microsoft(address: &str, now: Timestamp) -> Preset {
     Preset {
         plan: AccountPlan {
             address: address.to_owned(),
@@ -674,11 +674,12 @@ fn microsoft(address: &str, now: DateTime<Utc>) -> Preset {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use jiff::SignedDuration;
 
-    fn at() -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2026-03-01T12:00:00Z")
+    fn at() -> Timestamp {
+        "2026-03-01T12:00:00Z"
+            .parse::<Timestamp>()
             .expect("literal is valid RFC 3339")
-            .with_timezone(&Utc)
     }
 
     /// Google's preset keeps the address exactly as typed, whatever its case, and starts the
@@ -736,7 +737,7 @@ mod tests {
         );
         assert_eq!(preset.plan.username(), "someone");
         assert!(
-            (at() - preset.expected_caps.observed_at) > chrono::TimeDelta::try_days(1).unwrap(),
+            at().duration_since(preset.expected_caps.observed_at) > SignedDuration::from_hours(24),
             "expected capabilities must read as stale, so CAPA runs before the first fetch"
         );
         assert_eq!(preset.expected_caps.top, Supported::Absent, "not assumed");
@@ -801,7 +802,7 @@ mod tests {
             "every fifteen seconds until the folders are listed"
         );
         assert!(
-            (at() - caps.observed_at) > chrono::TimeDelta::try_days(1).unwrap(),
+            at().duration_since(caps.observed_at) > SignedDuration::from_hours(24),
             "stale, so the folders are listed before the first sync"
         );
     }

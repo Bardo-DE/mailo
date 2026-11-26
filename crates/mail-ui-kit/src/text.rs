@@ -1,4 +1,3 @@
-use chrono::Local;
 use mail_domain::*;
 use mail_logic::when::Stamp;
 
@@ -63,7 +62,12 @@ pub fn address(message: &Message) -> String {
 }
 
 pub fn stamp(message: &Message, clock: mail_logic::when::Clock) -> String {
-    mail_logic::when::stamp(message.date, &Local, Stamp::Full, clock)
+    mail_logic::when::stamp(
+        message.date,
+        &jiff::tz::TimeZone::system(),
+        Stamp::Full,
+        clock,
+    )
 }
 
 pub fn sender(summary: &ThreadSummary) -> String {
@@ -73,7 +77,6 @@ pub fn sender(summary: &ThreadSummary) -> String {
 #[cfg(test)]
 mod tests {
     use super::{AttachmentRow, Kept, attachment_rows};
-    use chrono::{TimeZone, Utc};
     use mail_domain::*;
 
     /// Where the bytes were put when the message was built.
@@ -91,7 +94,7 @@ mod tests {
             thread: ThreadId::generate(),
             account: mail_domain::id::new_account_id(),
             key: MessageKey::Rfc("rows@example.test".to_owned()),
-            date: Utc.timestamp_opt(1_700_000_000, 0).unwrap(),
+            date: jiff::Timestamp::from_second(1_700_000_000).unwrap(),
             from: Address {
                 name: None,
                 email: "sender@example.test".to_owned(),

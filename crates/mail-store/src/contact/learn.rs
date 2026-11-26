@@ -4,7 +4,7 @@
 
 use super::{Contact, Kind, Origin, Tally};
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::filter::search_tokens;
 use mail_domain::{Address, MailboxRole};
 #[cfg(any(test, feature = "testing"))]
@@ -72,7 +72,7 @@ pub fn listed(head: &[u8]) -> bool {
 #[derive(Debug, Clone, Copy)]
 pub struct Seen<'a> {
     pub mailbox: MailboxRole,
-    pub date: DateTime<Utc>,
+    pub date: Timestamp,
     pub from: &'a Address,
     pub to: &'a [Address],
     pub cc: &'a [Address],
@@ -86,13 +86,13 @@ pub struct Seen<'a> {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     Received {
-        at: DateTime<Utc>,
+        at: Timestamp,
         name: Option<String>,
         /// [`Kind::Bulk`] or [`Kind::Person`], as the message looked.
         looks: Kind,
     },
     Written {
-        at: DateTime<Utc>,
+        at: Timestamp,
         name: Option<String>,
     },
     /// The address is one the user sends as.
@@ -128,7 +128,7 @@ pub fn events(seen: &Seen<'_>) -> Vec<(String, Event)> {
 
 /// What sending a message says: the sender is the user, and each recipient was written to,
 /// under the name the user wrote them with. Writing to oneself is not writing to a contact.
-pub fn sent(from: &Address, lists: [&[Address]; 3], at: DateTime<Utc>) -> Vec<(String, Event)> {
+pub fn sent(from: &Address, lists: [&[Address]; 3], at: Timestamp) -> Vec<(String, Event)> {
     let own = normalise(&from.email);
     let mut out: Vec<(String, Event)> = own.iter().map(|a| (a.clone(), Event::Own)).collect();
     for recipient in lists.iter().flat_map(|l| l.iter()) {
@@ -198,7 +198,7 @@ pub struct Row {
     pub score: Option<f64>,
     pub name_rank: NameRank,
     /// When the current name was seen, for "the most recent name wins" among equals.
-    pub name_at: Option<DateTime<Utc>>,
+    pub name_at: Option<Timestamp>,
 }
 
 impl Row {
@@ -276,15 +276,15 @@ pub fn given(mut row: Row, name: Option<&str>, origin: &Origin) -> Row {
     row
 }
 
-fn tally(tally: &mut Tally, at: DateTime<Utc>) {
+fn tally(tally: &mut Tally, at: Timestamp) {
     tally.count = tally.count.saturating_add(1);
     tally.last = tally.last.max(Some(at));
 }
 
 /// `log2(2^score + weight · 2^(t / half-life))`, without leaving the logarithm: the sum itself
 /// overflows a float within a few centuries of the epoch at this half-life.
-pub fn bump(score: Option<f64>, weight: f64, at: DateTime<Utc>) -> f64 {
-    let days = at.timestamp() as f64 / 86_400.0;
+pub fn bump(score: Option<f64>, weight: f64, at: Timestamp) -> f64 {
+    let days = at.as_second() as f64 / 86_400.0;
     let term = weight.log2() + days / HALF_LIFE_DAYS;
     match score {
         None => term,
@@ -372,10 +372,9 @@ impl Needle {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
 
-    fn at(day: i64) -> DateTime<Utc> {
-        Utc.timestamp_opt(1_700_000_000 + day * 86_400, 0).unwrap()
+    fn at(day: i64) -> Timestamp {
+        Timestamp::from_second(1_700_000_000 + day * 86_400).unwrap()
     }
 
     fn addr(name: Option<&str>, email: &str) -> Address {

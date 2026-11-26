@@ -118,7 +118,10 @@ pub fn failed(failure: &Failed) -> String {
 /// none. The `lookup` of [`show`] and [`before_add`].
 pub fn lookup(address: &str) -> Result<Found, String> {
     use mail_core::discover::Looked;
-    match mail_edge::block_on(mail_core::discover::resolve(address, chrono::Utc::now())) {
+    match mail_edge::block_on(mail_core::discover::resolve(
+        address,
+        jiff::Timestamp::now(),
+    )) {
         Looked::Found(found) => Ok(*found),
         Looked::Jmap(session) => Err(format!(
             "could not find IMAP or POP3 servers for {address}, but there is a JMAP server at \
@@ -190,7 +193,7 @@ pub fn needed(command: &Command) -> Option<String> {
     };
     // Lowercased the way `account::add` stores it, so what is shown is what is saved.
     let address = address.to_lowercase();
-    mail_logic::discover::known(&address, chrono::Utc::now())
+    mail_logic::discover::known(&address, jiff::Timestamp::now())
         .is_none()
         .then_some(address)
 }
@@ -257,7 +260,7 @@ pub fn show(
     lookup: impl FnOnce(&str) -> Result<Found, String>,
 ) -> Result<String, String> {
     let address = address.to_lowercase();
-    if let Some(preset) = mail_logic::discover::known(&address, chrono::Utc::now()) {
+    if let Some(preset) = mail_logic::discover::known(&address, jiff::Timestamp::now()) {
         return Ok(describe(&address, "from the built-in table", &preset));
     }
     let found = lookup(&address)?;
@@ -348,10 +351,8 @@ mod tests {
     use super::*;
     use mail_logic::discover::Source;
 
-    pub(super) fn now() -> chrono::DateTime<chrono::Utc> {
-        chrono::DateTime::parse_from_rfc3339("2026-09-24T12:00:00Z")
-            .unwrap()
-            .with_timezone(&chrono::Utc)
+    pub(super) fn now() -> jiff::Timestamp {
+        "2026-09-24T12:00:00Z".parse().unwrap()
     }
 
     fn add(address: &str, consent: Consent) -> Command {

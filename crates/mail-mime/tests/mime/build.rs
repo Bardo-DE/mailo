@@ -146,8 +146,8 @@ fn reply_round_trips_threading_headers() {
                 case.name
             );
             assert_eq!(
-                parsed.date.map(|date| date.timestamp()),
-                Some(at().timestamp())
+                parsed.date.map(|date| date.as_second()),
+                Some(at().as_second())
             );
             let from = parsed.from.as_ref().expect("from");
             assert_eq!(from.email, "me@example.test");
@@ -708,7 +708,11 @@ fn a_redirect_is_the_original_beneath_its_resent_block() {
     assert_eq!(parsed.rfc_message_id.as_deref(), Some("first@example.test"));
 
     // Leaving later moves the redirect's own date and never its author's.
-    let left = chrono::TimeZone::with_ymd_and_hms(&chrono::Utc, 2026, 3, 16, 8, 0, 0).unwrap();
+    let left = jiff::civil::date(2026, 3, 16)
+        .at(8, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp();
     let stamped = String::from_utf8(mail_mime::restamp(&post.message, left)).unwrap();
     assert!(stamped.starts_with("Resent-Date: Mon, 16 Mar 2026 08:00:00 +0000\r\n"));
     assert!(stamped.contains("Date: Sat, 14 Mar 2026 09:00:00 +0000\r\n"));

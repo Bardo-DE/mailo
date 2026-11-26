@@ -307,7 +307,7 @@ fn a_mailto_link_saves_the_draft_it_asks_for() {
     ) else {
         panic!("not read as a mailto link");
     };
-    let now = chrono::DateTime::from_timestamp(1_790_000_000, 0).unwrap_or_default();
+    let now = jiff::Timestamp::from_second(1_790_000_000).unwrap_or_default();
     let id = match link.draft(&crate::ui::fixtures::client(&store), now) {
         Ok(id) => id,
         Err(why) => panic!("no draft: {why}"),

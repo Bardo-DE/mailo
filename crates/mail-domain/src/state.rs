@@ -1,6 +1,7 @@
 //! Closed vocabulary for mail state. No `bool` fields: a named variant documents meaning at
 //! the use site and makes the illegal combinations unrepresentable.
 
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize, Serializer, de::Deserializer};
 
 /// The six special-use roles. Deliberately closed: any other server folder becomes a
@@ -239,7 +240,7 @@ pub enum Pin {
 pub enum Snooze {
     #[default]
     Inactive,
-    Until(chrono::DateTime<chrono::Utc>),
+    Until(Timestamp),
 }
 
 /// Whether new mail in a conversation is kept out of the way.
@@ -283,16 +284,10 @@ pub enum FollowUp {
     #[default]
     Inactive,
     /// Waiting: if nobody else has written by `at`, the conversation comes back.
-    Until {
-        at: chrono::DateTime<chrono::Utc>,
-        set: chrono::DateTime<chrono::Utc>,
-    },
+    Until { at: Timestamp, set: Timestamp },
     /// Came due at `at` with no reply since `set`: back on top of the inbox until someone answers
     /// or the user lets it go.
-    Returned {
-        at: chrono::DateTime<chrono::Utc>,
-        set: chrono::DateTime<chrono::Utc>,
-    },
+    Returned { at: Timestamp, set: Timestamp },
 }
 
 /// Where a label came from, which decides whether the user may rename or delete it.

@@ -9,7 +9,7 @@
 //! conversation, as near as its summary tells, so a caller can stop listing it at once.
 
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{
     Filter, LabelId, MatchCtx, MessageId, Op, OpPreview, Target, ThreadId, ThreadSummary, View,
     ViewId,
@@ -68,7 +68,7 @@ impl Act for Perform {
             .collect();
         if then_erase && done.iter().any(|(_, op, _)| *op == Op::Trash) {
             let undos: Vec<Undo> = done.iter().map(|(_, _, undo)| undo.clone()).collect();
-            mail_core::erase::mark_deleted(store, &undos, Utc::now());
+            mail_core::erase::mark_deleted(store, &undos, Timestamp::now());
         }
         done
     }
@@ -198,7 +198,7 @@ pub fn after(summary: &ThreadSummary, op: &Op) -> OpPreview {
 /// it is listed now, and will not be. A filter the summary alone cannot answer (words in the
 /// mail, a server folder, who the VIPs are) is never said to lose it, so a caller that hides on this hides
 /// nothing it should have kept.
-pub fn leaves(filter: &Filter, summary: &ThreadSummary, op: &Op, now: DateTime<Utc>) -> bool {
+pub fn leaves(filter: &Filter, summary: &ThreadSummary, op: &Op, now: Timestamp) -> bool {
     let fits = |summary: &ThreadSummary| {
         filter.fit(&MatchCtx {
             summary,
@@ -312,7 +312,7 @@ mod tests {
                 "snoozed out of a list that leaves snoozed mail out",
                 snoozed_out,
                 summary(),
-                Op::SetSnooze(Snooze::Until(now + chrono::TimeDelta::days(1))),
+                Op::SetSnooze(Snooze::Until(now + jiff::SignedDuration::from_hours(24))),
                 true,
             ),
             (

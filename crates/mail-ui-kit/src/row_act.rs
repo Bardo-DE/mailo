@@ -104,7 +104,7 @@ pub(crate) fn turn_off(client: &Client, shell: Signal<Shell>, id: ThreadId, kind
     if !matches!(kind, OpKind::Snooze | OpKind::FollowUp) {
         return false;
     }
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let off = |thread: ThreadId| {
         let loaded = client.stored().thread(thread).ok()?;
         mail_client::conversation::turns_off(kind, &loaded.summary, now)

@@ -88,7 +88,7 @@ async fn how_a_pass_ended_is_kept_in_the_store() {
     let secrets = Arc::new(MemorySecrets::default());
     with_password(&secrets, "s3cr3t-pass");
     store.pass_finished(account(), now()).unwrap();
-    let later = now() + chrono::TimeDelta::minutes(40);
+    let later = now() + jiff::SignedDuration::from_mins(40);
     let ends = run_with(
         store.clone(),
         secrets,

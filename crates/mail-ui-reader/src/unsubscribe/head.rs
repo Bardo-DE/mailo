@@ -131,9 +131,10 @@ fn take(offer: Offer, mut phase: Signal<Phase>) {
     spawn(async move {
         let found = offer.found.clone();
         let blocking = client.clone();
-        let done =
-            tokio::task::spawn_blocking(move || leave(&blocking, &found, chrono::Utc::now(), http))
-                .await;
+        let done = tokio::task::spawn_blocking(move || {
+            leave(&blocking, &found, jiff::Timestamp::now(), http)
+        })
+        .await;
         match done {
             Ok(Ok(outcome)) => {
                 phase.set(Phase::Closed);

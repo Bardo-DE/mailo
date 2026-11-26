@@ -102,7 +102,7 @@ pub fn backlog(
     wanted: &Wanted,
     store: &dyn Store,
     mailbox: &MailboxRef,
-    since: Option<chrono::DateTime<chrono::Utc>>,
+    since: Option<jiff::Timestamp>,
     limit: u32,
 ) -> Result<(Vec<RemoteRef>, usize), StoreError> {
     let asked = wanted.first();

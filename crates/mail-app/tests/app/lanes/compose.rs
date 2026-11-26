@@ -189,7 +189,7 @@ fn pictures_go_in_the_body_by_dialog_drop_and_paste_and_are_sent_inline() {
     const GIF: &[u8] = b"GIF89a the cat";
     const PASTED: &[u8] = b"\x89PNG\r\n\x1a\na screenshot";
     let mut window = Window::open_with(
-        chrono::Utc::now(),
+        jiff::Timestamp::now(),
         |_| {},
         |_, contexts| {
             contexts.with(mail_ui_kit::pasted_image::ClipboardImage::with_answer(

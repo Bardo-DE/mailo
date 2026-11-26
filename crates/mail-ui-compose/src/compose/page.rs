@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use account_core::AccountId;
-use chrono::{DateTime, Datelike, Duration, NaiveTime, TimeZone, Utc};
+use jiff::{Timestamp, tz::TimeZone};
 use mail_domain::{
     Address, DeliveryReport, Draft, DraftId, IdentityId, Priority, ReceiptRequest, SignatureId,
 };
@@ -27,9 +27,9 @@ pub enum PageKind {
 }
 
 /// The hour of the morning [`When::Tomorrow`] sends at, which its label says.
-const TOMORROW_HOUR: u32 = 8;
+const TOMORROW_HOUR: i8 = 8;
 /// The hour [`When::Monday`] sends at.
-const MONDAY_HOUR: u32 = 9;
+const MONDAY_HOUR: i8 = 9;
 
 /// When Send sends. A scheduled send is held in the outbox until then.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,7 +38,7 @@ pub enum When {
     Tomorrow,
     Monday,
     /// A time typed into "Pick a time…".
-    At(DateTime<Utc>),
+    At(Timestamp),
 }
 
 impl When {
@@ -48,8 +48,11 @@ impl When {
     /// What the Sends menu calls a choice, worded the way the snooze menu words its times, the
     /// hour as `clock` writes it: `Tomorrow 08:00`, or `Tomorrow 8:00 AM`.
     pub fn label(self, clock: Clock) -> String {
-        let at = |hour| {
-            let time = NaiveTime::from_hms_opt(hour, 0, 0).unwrap_or(NaiveTime::MIN);
+        let at = |hour: i8| {
+            let time = jiff::civil::date(2000, 1, 1)
+                .at(hour, 0, 0, 0)
+                .to_zoned(TimeZone::UTC)
+                .expect("every hour exists on a day in UTC");
             mail_logic::when::time_of_day(&time, clock)
         };
         match self {
@@ -61,10 +64,7 @@ impl When {
     }
 
     /// What the Sends row says: the choice's name, or for a typed time, that time.
-    pub fn shown<Tz: TimeZone>(self, now: DateTime<Utc>, zone: &Tz, clock: Clock) -> String
-    where
-        Tz::Offset: std::fmt::Display,
-    {
+    pub fn shown(self, now: Timestamp, zone: &TimeZone, clock: Clock) -> String {
         match self {
             When::At(at) => mail_ui_kit::menus::when_words(at, now, zone, clock),
             _ => self.label(clock),
@@ -86,21 +86,26 @@ impl When {
     }
 
     /// The moment a scheduled send is due, in `zone`. `None` for right away.
-    pub fn due<Tz: TimeZone>(self, now: DateTime<Utc>, zone: &Tz) -> Option<DateTime<Utc>> {
-        let local = now.with_timezone(zone).date_naive();
+    pub fn due(self, now: Timestamp, zone: &TimeZone) -> Option<Timestamp> {
+        let local = now.to_zoned(zone.clone()).date();
         let (day, hour) = match self {
             When::Now => return None,
             When::At(at) => return Some(at),
-            When::Tomorrow => (local.succ_opt()?, TOMORROW_HOUR),
+            When::Tomorrow => (local.tomorrow().ok()?, TOMORROW_HOUR),
             When::Monday => {
-                let ahead = 7 - local.weekday().num_days_from_monday() as i64;
-                (local + Duration::days(ahead), MONDAY_HOUR)
+                let ahead = 7 - local.weekday().to_monday_zero_offset();
+                (
+                    local.checked_add(jiff::Span::new().days(ahead)).ok()?,
+                    MONDAY_HOUR,
+                )
             }
         };
-        let at = day.and_hms_opt(hour, 0, 0)?;
-        zone.from_local_datetime(&at)
-            .earliest()
-            .map(|at| at.with_timezone(&Utc))
+        // A clock reading the zone skips is no time at all; a repeated one is its first.
+        let at = zone.to_ambiguous_zoned(day.at(hour, 0, 0, 0));
+        if matches!(at.offset(), jiff::tz::AmbiguousOffset::Gap { .. }) {
+            return None;
+        }
+        at.earlier().ok().map(|at| at.timestamp())
     }
 }
 
@@ -449,7 +454,7 @@ impl Page {
 
     /// The draft as this page would client it, over `base` so everything the page does not show
     /// (the identity, what it replies to) is whatever the client says.
-    pub fn apply_to(&self, base: &Draft, now: DateTime<Utc>) -> Draft {
+    pub fn apply_to(&self, base: &Draft, now: Timestamp) -> Draft {
         let doc = &self.session.doc;
         let (openpgp, smime) = self.protection.fields();
         Draft {

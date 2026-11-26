@@ -40,7 +40,7 @@ pub use client::{Auth, Client, find_session, safe_url};
 
 use crate::{RuntimeError, SyncReport};
 use account_core::{AccountId, Credential, SecretKey, SecretPurpose};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{
     AccountCaps, AccountPlan, ArchiveMeans, Condstore, ConnectionBudget, ExpungeMeans, HttpAuth,
     Incoming, JMAP_ALL, JmapEmailId, MailboxRef, MailboxRole, MoveExt, RemoteRef, Retryable,
@@ -203,7 +203,7 @@ impl JmapEngine {
     }
 
     /// What the server supports, from the session and the mailbox list.
-    fn caps(&self, mailboxes: &Mailboxes, now: DateTime<Utc>) -> AccountCaps {
+    fn caps(&self, mailboxes: &Mailboxes, now: Timestamp) -> AccountCaps {
         let roles = mailboxes.roles();
         let push = self
             .client
@@ -267,7 +267,7 @@ impl JmapEngine {
     pub async fn pass_until_outbox(
         &mut self,
         cancel: &mut crate::Cancel,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Midway, RuntimeError> {
         let mut report = SyncReport::default();
         if let Err(e) = self.connect().await {
@@ -320,7 +320,7 @@ impl JmapEngine {
     pub async fn outbox(
         &mut self,
         cancel: &mut crate::Cancel,
-        now: DateTime<Utc>,
+        now: Timestamp,
         midway: Midway,
     ) -> SyncReport {
         let Midway {
@@ -341,7 +341,7 @@ impl JmapEngine {
     }
 
     /// The outbox alone, as `mailo import --to-mailbox` wants it after queueing uploads.
-    pub async fn drain_outbox(&mut self, now: DateTime<Utc>) -> Result<SyncReport, RuntimeError> {
+    pub async fn drain_outbox(&mut self, now: Timestamp) -> Result<SyncReport, RuntimeError> {
         let mut report = SyncReport::default();
         self.drain_into(now, &mut report).await?;
         Ok(report)

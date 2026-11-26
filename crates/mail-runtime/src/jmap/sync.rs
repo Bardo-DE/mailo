@@ -10,7 +10,7 @@
 use super::{Client, JmapEngine, Whole, email_ids};
 use crate::assemble::{Arrival, Destination, absorb_counted};
 use crate::{RuntimeError, SyncReport};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{
     Ingest, JmapEmailId, JmapMailboxId, MailboxRole, ReadState, RemoteRef, Star, SyncCursor,
     UidValidity,
@@ -69,7 +69,7 @@ impl JmapEngine {
     /// The mailbox list, fetched again only when `Mailbox/changes` says it changed.
     pub(super) async fn refresh_mailboxes(
         &mut self,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Mailboxes, RuntimeError> {
         let client = self.client().await?.clone();
         let account = client.session.account.clone();
@@ -106,7 +106,7 @@ impl JmapEngine {
     /// What changed, what is missing, and the headers of what is new.
     pub(super) async fn sync(
         &mut self,
-        now: DateTime<Utc>,
+        now: Timestamp,
         budget: usize,
         report: &mut SyncReport,
     ) -> Result<(), RuntimeError> {
@@ -196,7 +196,7 @@ impl JmapEngine {
         client: &Client,
         mailboxes: &Mailboxes,
         since: String,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Option<(String, Vec<JmapEmailId>)>, RuntimeError> {
         let account = &client.session.account;
         let mut since = since;
@@ -311,7 +311,7 @@ impl JmapEngine {
         client: &Client,
         mailboxes: &Mailboxes,
         ids: Vec<JmapEmailId>,
-        now: DateTime<Utc>,
+        now: Timestamp,
         report: &mut SyncReport,
         whole: Whole,
     ) -> Result<(), RuntimeError> {
@@ -391,7 +391,7 @@ impl JmapEngine {
     /// Download and store the bodies of the newest messages held without one.
     pub(super) async fn fetch_bodies(
         &mut self,
-        now: DateTime<Utc>,
+        now: Timestamp,
         budget: usize,
         report: &mut SyncReport,
     ) -> Result<(), RuntimeError> {
@@ -448,7 +448,7 @@ impl JmapEngine {
     }
 
     /// Write what the server said about emails already held.
-    fn write(&self, truth: Truth, now: DateTime<Utc>) -> Result<(), RuntimeError> {
+    fn write(&self, truth: Truth, now: Timestamp) -> Result<(), RuntimeError> {
         let Truth {
             flags,
             flag_colors,

@@ -49,7 +49,7 @@ pub(super) fn ExportSheet(shell: Signal<Shell>) -> Element {
             counted.set(None);
             let text = settled.text.clone();
             let done = tokio::task::spawn_blocking(move || {
-                work::counted(&client, &text, chrono::Utc::now())
+                work::counted(&client, &text, jiff::Timestamp::now())
             })
             .await;
             if let Ok(done) = done
@@ -92,9 +92,13 @@ pub(super) fn ExportSheet(shell: Signal<Shell>) -> Element {
                 phase,
                 of,
                 move |report| {
-                    work::export_now(&client, &query, &target, chrono::Utc::now(), &mut |done| {
-                        report(done.written)
-                    })
+                    work::export_now(
+                        &client,
+                        &query,
+                        &target,
+                        jiff::Timestamp::now(),
+                        &mut |done| report(done.written),
+                    )
                     .map(|(_, said)| said)
                 },
                 // The name just used is taken now; the next suggestion is a fresh one.

@@ -149,7 +149,7 @@ struct ClockGiven;
 struct Wall(WallClock);
 
 impl Clock for Wall {
-    fn now(&self) -> chrono::DateTime<chrono::Utc> {
+    fn now(&self) -> jiff::Timestamp {
         self.0.now()
     }
 }
@@ -158,17 +158,17 @@ impl Clock for Wall {
 /// is from the system's, taken on the thread that draws. A test's window clock follows the UI kit's
 /// virtual clock, which only that thread has, so the client's threads keep the system's time
 /// moved on by how far the window's was ahead when it was last told.
-struct Ahead(chrono::TimeDelta);
+struct Ahead(jiff::SignedDuration);
 
 impl Ahead {
     fn of(wall: &WallClock) -> Ahead {
-        Ahead(wall.now() - chrono::Utc::now())
+        Ahead(wall.now().duration_since(jiff::Timestamp::now()))
     }
 }
 
 impl Clock for Ahead {
-    fn now(&self) -> chrono::DateTime<chrono::Utc> {
-        chrono::Utc::now() + self.0
+    fn now(&self) -> jiff::Timestamp {
+        jiff::Timestamp::now() + self.0
     }
 }
 

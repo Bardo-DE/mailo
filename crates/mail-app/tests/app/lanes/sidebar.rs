@@ -38,12 +38,12 @@ fn with_folders(store: &SqliteStore) {
         smtp_port: 465,
         login: None,
     };
-    let preset = presets::manual(ME, &manual, chrono::Utc::now());
+    let preset = presets::manual(ME, &manual, jiff::Timestamp::now());
     store
         .set_account_plan(account(), &preset.plan)
         .expect("the plan");
     store
-        .put_caps(account(), &preset.expected_caps, chrono::Utc::now())
+        .put_caps(account(), &preset.expected_caps, jiff::Timestamp::now())
         .expect("the capabilities");
     let folder = |path: &str| Folder {
         account: account(),
@@ -92,7 +92,7 @@ fn last_row(window: &Window) -> String {
 fn the_sidebar_s_tiles_spaces_and_folders_answer_their_menus() {
     let asks = Arc::new(Asks::default());
     let first = Arc::new(Mutex::new(None));
-    let mut window = Window::open_with(chrono::Utc::now(), with_folders, {
+    let mut window = Window::open_with(jiff::Timestamp::now(), with_folders, {
         let asks = Arc::clone(&asks);
         let first = Arc::clone(&first);
         move |dir, contexts| {
@@ -256,7 +256,7 @@ fn swipe(window: &mut Window, dx: f32, dy: f32, frames: usize) {
 #[test]
 fn a_sideways_swipe_over_the_sidebar_moves_one_space_and_a_scroll_down_does_not() {
     let ids = Arc::new(Mutex::new(Vec::new()));
-    let mut window = Window::open_with(chrono::Utc::now(), with_folders, {
+    let mut window = Window::open_with(jiff::Timestamp::now(), with_folders, {
         let ids = Arc::clone(&ids);
         move |dir, contexts| {
             let two = space::built(
@@ -329,7 +329,7 @@ fn a_sideways_swipe_over_the_sidebar_moves_one_space_and_a_scroll_down_does_not(
 /// swipe: what follows is the list's own scroll, which never switches a Space.
 #[test]
 fn fingers_down_elsewhere_end_a_swipe_the_momentum_would_have_switched() {
-    let mut window = Window::open_with(chrono::Utc::now(), with_folders, |dir, contexts| {
+    let mut window = Window::open_with(jiff::Timestamp::now(), with_folders, |dir, contexts| {
         let two = space::built(
             (1..=2)
                 .map(|n| {
@@ -393,7 +393,7 @@ fn filing_into_folders(store: &SqliteStore) {
         ..mail_core::sync::caps_of(store, account()).expect("the capabilities")
     };
     store
-        .put_caps(account(), &caps, chrono::Utc::now())
+        .put_caps(account(), &caps, jiff::Timestamp::now())
         .expect("the capabilities");
 }
 
@@ -404,7 +404,7 @@ fn copies(window: &Window) -> Vec<String> {
 
 /// [`copies`], of `store`.
 fn copies_in(store: &SqliteStore) -> Vec<String> {
-    let far = chrono::Utc::now() + chrono::Duration::days(3650);
+    let far = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(24 * 3650);
     store
         .outbox_due(account(), far)
         .expect("the outbox reads")

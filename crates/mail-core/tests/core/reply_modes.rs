@@ -5,7 +5,7 @@
 //! are real messages, since a list's address and a redirect both come out of those bytes.
 
 use crate::support::account;
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use mail_core::CoreError;
 use mail_core::compose::{self, Answer, Quote, Saying};
 use mail_core::signature::Placement;
@@ -16,8 +16,8 @@ const ME: IdentityId = IdentityId::from_uuid(uuid::uuid!("00000000-0000-4000-800
 const ALIAS: IdentityId =
     IdentityId::from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000b2"));
 
-fn at(n: i64) -> DateTime<Utc> {
-    Utc.timestamp_opt(1_700_000_000 + n, 0).unwrap()
+fn at(n: i64) -> Timestamp {
+    Timestamp::from_second(1_700_000_000 + n).unwrap()
 }
 
 fn addr(name: Option<&str>, email: &str) -> Address {
@@ -160,7 +160,7 @@ fn message(store: &SqliteStore, stored: Stored<'_>) -> MessageId {
                 provider_threads: vec![],
                 gone: vec![],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     id
@@ -190,7 +190,7 @@ fn a_reply_to_a_selection_quotes_only_what_was_selected() {
             body: "",
         },
         at(10),
-        &Utc,
+        &jiff::tz::TimeZone::UTC,
         Placement::default(),
     )
     .unwrap();
@@ -213,7 +213,7 @@ fn a_reply_to_a_selection_quotes_only_what_was_selected() {
             body: "",
         },
         at(10),
-        &Utc,
+        &jiff::tz::TimeZone::UTC,
         Placement::default(),
     )
     .unwrap();
@@ -347,7 +347,7 @@ fn a_redirect_queues_the_original_unchanged_to_the_new_recipients() {
     let before = store.blobs().get(original.body.raw().unwrap()).unwrap();
 
     let to = [addr(Some("Bea"), "bea@example.test")];
-    let went = compose::redirect(&store, id, &to, chrono::TimeDelta::zero(), at(10)).unwrap();
+    let went = compose::redirect(&store, id, &to, jiff::SignedDuration::ZERO, at(10)).unwrap();
     assert_eq!(went.to, ["bea@example.test"]);
 
     let due = store.outbox_due(account(), at(20)).unwrap();
@@ -390,7 +390,7 @@ fn a_redirect_waits_out_the_grace_and_can_be_withdrawn_until_then() {
     let store = seeded(smtp());
     let id = message(&store, Stored::default());
     let to = [addr(None, "bea@example.test")];
-    let grace = chrono::TimeDelta::seconds(5);
+    let grace = jiff::SignedDuration::from_secs(5);
 
     let went = compose::redirect(&store, id, &to, grace, at(10)).unwrap();
     assert!(
@@ -413,7 +413,7 @@ fn a_redirect_that_cannot_go_as_it_came_is_refused() {
     let graph = seeded(Outgoing::Graph);
     let id = message(&graph, Stored::default());
     assert!(matches!(
-        compose::redirect(&graph, id, &to, chrono::TimeDelta::zero(), at(10)),
+        compose::redirect(&graph, id, &to, jiff::SignedDuration::ZERO, at(10)),
         Err(CoreError::RedirectThroughGraph { .. })
     ));
     assert!(graph.outbox_due(account(), at(20)).unwrap().is_empty());
@@ -425,7 +425,7 @@ fn a_redirect_that_cannot_go_as_it_came_is_refused() {
             &store,
             id,
             &[addr(None, " ")],
-            chrono::TimeDelta::zero(),
+            jiff::SignedDuration::ZERO,
             at(10)
         ),
         Err(CoreError::Mime(_))

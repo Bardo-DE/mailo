@@ -3,7 +3,7 @@
 //! Stored in `downloads.json` under the state directory. The list is only a way back to each
 //! file; removing an entry, or clearing the list, never touches the file itself.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_client::config::{read_json, write_json};
 use mail_domain::ThreadId;
 use serde::{Deserialize, Serialize};
@@ -28,7 +28,7 @@ pub struct Entry {
     /// Where it was written.
     pub path: PathBuf,
     /// When.
-    pub at: DateTime<Utc>,
+    pub at: Timestamp,
     /// How big it was then.
     pub bytes: u64,
     /// The conversation it came out of; `None` for a file of the window's own, such as an export.
@@ -80,14 +80,12 @@ pub fn save(dir: &Path, log: &Log) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{Entry, KEPT, Log, load, save};
-    use chrono::DateTime;
     use std::path::PathBuf;
 
     fn entry(name: &str, seconds: i64) -> Entry {
         Entry {
             path: PathBuf::from("/saves").join(name),
-            at: DateTime::from_timestamp(1_700_000_000 + seconds, 0)
-                .unwrap_or_else(|| panic!("a valid timestamp")),
+            at: jiff::Timestamp::from_second(1_700_000_000 + seconds).expect("a valid timestamp"),
             bytes: 10,
             origin: None,
         }

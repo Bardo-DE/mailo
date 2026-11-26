@@ -1,7 +1,7 @@
 use super::*;
 use crate::support_tests::{account, at, caps};
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::testing::message;
 use mail_domain::{
     AccountCaps, Address, Body, Change, ChangeId, MailboxRole, Membership, MessageId, Op, Patch,
@@ -21,7 +21,7 @@ fn sift(
     caps: &AccountCaps,
     arrived: &[MessageId],
     policy: &Policy,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Sifted, CoreError> {
     let ran = crate::arrival::arrive(store, &account, true, caps, arrived, *policy, now)?;
     Ok(Sifted { junk: ran.junk })
@@ -47,7 +47,7 @@ fn stored(store: &SqliteStore, mut message: Message, raw: &[u8]) -> Message {
                 id: ChangeId::generate(),
                 changes: vec![Change::MessageUpsert(Box::new(message.clone()))],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     message
@@ -309,7 +309,7 @@ fn mail_whose_body_has_not_come_is_not_judged() {
                 id: ChangeId::generate(),
                 changes: vec![Change::MessageUpsert(Box::new(arriving.clone()))],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     let sifted = sift(&store, account(), &caps(), &[arriving.id], &on(), at(1000)).unwrap();
@@ -370,7 +370,7 @@ fn taking_the_junk_label_off_teaches_not_spam() {
                 id: ChangeId::generate(),
                 changes: vec![Change::LabelUpsert(label.clone())],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     let label = label.id;

@@ -1,6 +1,6 @@
 //! Finding the calendar object in an invitation message, and wrapping an answer (RFC 6047).
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{Address, DraftId};
 use mail_mime::{CalendarReply, calendar_part, calendar_reply};
 use mail_parser::{MessageParser, MimeHeaders, PartType};
@@ -8,10 +8,8 @@ use mail_parser::{MessageParser, MimeHeaders, PartType};
 const EVENT: &str = "BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:u1\r\n\
                      SUMMARY:Caf\u{e9} chat\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
 
-fn at() -> DateTime<Utc> {
-    DateTime::parse_from_rfc3339("2026-09-24T08:30:00Z")
-        .unwrap()
-        .with_timezone(&Utc)
+fn at() -> Timestamp {
+    "2026-09-24T08:30:00Z".parse::<Timestamp>().unwrap()
 }
 
 /// An invitation as calendar servers send one: text, HTML and the calendar as alternatives,

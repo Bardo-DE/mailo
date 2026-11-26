@@ -1,7 +1,6 @@
 //! A read that fails, as a frame shows it.
 
 mod tests {
-    use chrono::{DateTime, Utc};
     use mail_client::ClientError;
     use mail_client::Query;
     use mail_client::testing::SqliteStore;
@@ -15,7 +14,7 @@ mod tests {
         type Output = Vec<u8>;
         const READS: mail_client::Topics = mail_client::Topics::ACCOUNTS;
 
-        fn run(&self, _: &SqliteStore, _: DateTime<Utc>) -> Result<Vec<u8>, ClientError> {
+        fn run(&self, _: &SqliteStore, _: jiff::Timestamp) -> Result<Vec<u8>, ClientError> {
             Err(ClientError::Store("no such table".to_owned()))
         }
     }

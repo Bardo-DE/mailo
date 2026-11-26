@@ -8,19 +8,18 @@
 
 use super::parse;
 use crate::query::{parse_with, unnamed};
-use chrono::Utc;
 use mail_domain::Filter;
 use std::ops::Range;
 
 /// The filter `term` is, read as a search reads it.
 fn meaning(term: &str) -> Filter {
-    parse_with(term, &Utc, &unnamed)
+    parse_with(term, &jiff::tz::TimeZone::UTC, &unnamed)
 }
 
 /// The operators of `line` that mean `term`, as the byte ranges of the tokens they were read
 /// from. An either-or that holds the term is a different operator, and is not the term.
 fn spans_of(line: &str, term: &Filter) -> Vec<Range<usize>> {
-    let parsed = parse(line, &Utc, &unnamed);
+    let parsed = parse(line, &jiff::tz::TimeZone::UTC, &unnamed);
     parsed
         .operators
         .iter()
@@ -68,7 +67,7 @@ pub fn without_terms(line: &str, terms: &[&str]) -> String {
 /// `line` without the operator it holds at `at` (as the parser lists them, an either-or whole),
 /// cut out as [`without_terms`] cuts one. `None` when there is no such operator.
 pub fn without_operator(line: &str, at: usize) -> Option<String> {
-    let parsed = parse(line, &Utc, &unnamed);
+    let parsed = parse(line, &jiff::tz::TimeZone::UTC, &unnamed);
     let spans = parsed.operator_spans.get(at)?;
     let start = spans.iter().map(|span| span.start).min()?;
     let end = spans.iter().map(|span| span.end).max()?;
@@ -92,7 +91,7 @@ fn cut_out(out: &mut String, cut: Range<usize>) {
 /// Whether `line` has something in it and all of it is operators that mean one of `terms`: a
 /// line that narrows without searching for anything.
 pub fn only_terms(line: &str, terms: &[&str]) -> bool {
-    let parsed = parse(line, &Utc, &unnamed);
+    let parsed = parse(line, &jiff::tz::TimeZone::UTC, &unnamed);
     let meant: Vec<Filter> = terms.iter().map(|term| meaning(term)).collect();
     !parsed.operators.is_empty()
         && parsed.rest_spans.is_empty()

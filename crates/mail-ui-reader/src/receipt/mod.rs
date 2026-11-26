@@ -19,8 +19,8 @@
 //! is left unread, or is waiting out its delay, has not been read, so no receipt goes until it is
 //! marked read ([`answers_now`]).
 
-use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
+use jiff::Timestamp;
 use mail_client::Client;
 use mail_client::message::Looks;
 use mail_client::receipt::ReceiptState;
@@ -154,7 +154,7 @@ pub fn answer_asked(
     client: &Client,
     standings: &[Standing],
     policy: ReadReceipts,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Vec<MessageId> {
     let mut sent = Vec::new();
     for standing in standings {
@@ -186,7 +186,7 @@ pub fn answer_one(
     client: &Client,
     message: MessageId,
     given: ReceiptAnswer,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> bool {
     let _held = ANSWERING.lock().unwrap_or_else(|held| held.into_inner());
     match client.receipt().answer(message, given, now) {
@@ -255,7 +255,7 @@ pub fn Receipts(bodies: Bodies, settled: bool) -> Element {
                 // A lookup that panicked answers nothing.
                 let _ = tokio::task::spawn_blocking(move || {
                     let standings = lookup(&looks, &client, &bodies);
-                    answer_asked(&looks, &client, &standings, policy, Utc::now());
+                    answer_asked(&looks, &client, &standings, policy, Timestamp::now());
                 })
                 .await;
             });
@@ -351,7 +351,7 @@ pub fn give(message: MessageId, answer: ReceiptAnswer) {
     let asks = try_consume_context::<Asks>();
     spawn(async move {
         let kept = tokio::task::spawn_blocking(move || {
-            answer_one(&looks, &client, message, answer, Utc::now())
+            answer_one(&looks, &client, message, answer, Timestamp::now())
         })
         .await
         .unwrap_or(false);

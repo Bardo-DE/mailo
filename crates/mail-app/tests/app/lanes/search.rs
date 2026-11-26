@@ -151,7 +151,7 @@ fn open_gated(
     settings: impl FnOnce(&mut mail_ui_model::settings::MailSettings),
 ) -> Window {
     let asked = Arc::clone(asked);
-    Window::open_with(chrono::Utc::now(), on_imap, move |dir, contexts| {
+    Window::open_with(jiff::Timestamp::now(), on_imap, move |dir, contexts| {
         mail_ui_model::settings::change(
             &mail_ui_model::settings::root_for(&dir.join("config")),
             settings,
@@ -527,7 +527,8 @@ fn the_headers_chips_are_the_parsers_tokens() {
     window.until("the search is the header", |h| {
         h.count(".list-head .search-face .ds-chip") == 3
     });
-    let parsed = mail_client::search::parse(line, &chrono::Utc, &mail_logic::query::unnamed);
+    let parsed =
+        mail_client::search::parse(line, &jiff::tz::TimeZone::UTC, &mail_logic::query::unnamed);
     let drawn: Vec<String> = (1..=3)
         .filter_map(|n| {
             window

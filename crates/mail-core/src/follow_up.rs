@@ -24,7 +24,7 @@
 
 use crate::error::{CoreError, Logged};
 use crate::notify::{Notification, Notifier, Opens};
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::Timestamp;
 use mail_domain::{Filter, FollowUp, MailboxRole, Message, Op, Snooze, ThreadId, ThreadSummary};
 use mail_logic::follow_up::{in_scope, remind, replied};
 use mail_store::{SqliteStore, Store};
@@ -33,7 +33,7 @@ use held::landed;
 pub use held::{Held, after_queue, held, hold, release};
 
 /// How long after it was due a composer's reminder still waits for its message to be found.
-const STALE: TimeDelta = TimeDelta::days(7);
+const STALE: jiff::SignedDuration = jiff::SignedDuration::from_hours(24 * 7);
 
 /// The conversations whose reminder came back with no reply, most recently returned first, for
 /// the top of the inbox.
@@ -41,11 +41,7 @@ const STALE: TimeDelta = TimeDelta::days(7);
 /// Only while the conversation is still somewhere a person looks: in the inbox or in Sent, and
 /// not snoozed away. Archiving it, trashing it or snoozing it is the user's answer to the
 /// reminder, so the row leaves the way any other row would.
-pub fn returned(
-    store: &SqliteStore,
-    scope: Option<&Filter>,
-    now: DateTime<Utc>,
-) -> Vec<ThreadSummary> {
+pub fn returned(store: &SqliteStore, scope: Option<&Filter>, now: Timestamp) -> Vec<ThreadSummary> {
     let mut back: Vec<ThreadSummary> = store
         .follow_ups()
         .or_log_default("the reminders could not be read")
@@ -64,11 +60,7 @@ pub fn returned(
 }
 
 /// Every conversation with a reminder, soonest due first: the Waiting place.
-pub fn waiting(
-    store: &SqliteStore,
-    scope: Option<&Filter>,
-    now: DateTime<Utc>,
-) -> Vec<ThreadSummary> {
+pub fn waiting(store: &SqliteStore, scope: Option<&Filter>, now: Timestamp) -> Vec<ThreadSummary> {
     store
         .follow_ups()
         .or_log_default("the reminders could not be read")
@@ -100,7 +92,7 @@ impl Swept {
 ///
 /// Each change goes through [`Op::apply`] and [`Store::apply`] like the user's own, local by
 /// construction, and none is put on anyone's undo stack: the user did not do them.
-pub fn sweep(store: &SqliteStore, now: DateTime<Utc>) -> Result<Swept, CoreError> {
+pub fn sweep(store: &SqliteStore, now: Timestamp) -> Result<Swept, CoreError> {
     let mut swept = Swept::default();
     for held in held(store) {
         match landed(store, &held) {
@@ -151,7 +143,7 @@ pub fn sweep(store: &SqliteStore, now: DateTime<Utc>) -> Result<Swept, CoreError
 ///
 /// A held reminder is not counted. It joins its conversation when its message is found, which a
 /// sync or a send brings about, and whoever runs the sweep sweeps again after those.
-pub fn next_due(store: &SqliteStore) -> Option<DateTime<Utc>> {
+pub fn next_due(store: &SqliteStore) -> Option<Timestamp> {
     store
         .follow_ups()
         .or_log_default("the reminders could not be read")
@@ -181,7 +173,7 @@ pub fn notifications(returned: &[ThreadSummary]) -> Vec<Notification> {
 pub fn sweep_and_announce(
     store: &SqliteStore,
     notifier: Option<&dyn Notifier>,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Swept, CoreError> {
     let swept = sweep(store, now)?;
     if let Some(notifier) = notifier {

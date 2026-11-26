@@ -9,7 +9,7 @@
 use super::guard;
 use crate::compose::Leaves;
 use crate::error::{CoreError, Logged};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{Address, MessageId, ReplyScope, RuleAction};
 use mail_logic::arrival::{ArrivalEffect, DraftRequest};
 use mail_logic::own::Own;
@@ -25,7 +25,7 @@ pub fn carry_out(
     store: &SqliteStore,
     effects: &[ArrivalEffect],
     occasion: Occasion,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Vec<MessageId> {
     let mut noted = Vec::new();
     if effects.is_empty() {
@@ -59,7 +59,7 @@ pub fn carry_out(
 fn send(
     store: &SqliteStore,
     mut draft: mail_domain::Draft,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<(), CoreError> {
     draft.automatic = true;
     crate::compose::save(store, &draft)?;
@@ -73,7 +73,7 @@ fn forward(
     to: &str,
     own: &Own,
     occasion: Occasion,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<(), CoreError> {
     let message = store.message(one.message)?;
     // Never back to whoever sent it: two people's rules forwarding to each other would loop.
@@ -98,7 +98,7 @@ fn reply(
     template: &str,
     own: &Own,
     occasion: Occasion,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<(), CoreError> {
     let message = store.message(one.message)?;
     let kept = store
@@ -119,12 +119,11 @@ fn reply(
 mod tests {
     use super::*;
     use crate::support_tests::account;
-    use chrono::TimeDelta;
     use mail_domain::{ReadState, RuleId, Star};
 
     const PERSON: &str = "Return-Path: <a@b.c>\r\n\r\nShall we?";
 
-    fn left(message: MessageId, action: RuleAction, made: DateTime<Utc>) -> ArrivalEffect {
+    fn left(message: MessageId, action: RuleAction, made: Timestamp) -> ArrivalEffect {
         if action == RuleAction::Notify {
             return ArrivalEffect::Notice(message);
         }
@@ -175,7 +174,7 @@ mod tests {
                 filter: mail_domain::Filter::All,
                 actions: vec![RuleAction::Reply("Away".to_owned())],
                 after: mail_domain::AfterMatch::Continue,
-                made: now - TimeDelta::days(1),
+                made: now - jiff::SignedDuration::from_hours(24),
                 reply_days: 4,
             })
             .unwrap();
@@ -188,7 +187,7 @@ mod tests {
     fn what_rules_left_is_queued_or_handed_back() {
         let (store, message) = setup(PERSON);
         let now = mail_domain::testing::now();
-        let made = now - TimeDelta::days(1);
+        let made = now - jiff::SignedDuration::from_hours(24);
         let left = vec![
             left(message.id, RuleAction::Notify, made),
             left(
@@ -215,7 +214,7 @@ mod tests {
     #[test]
     fn automatic_sends_keep_to_the_guard() {
         let now = mail_domain::testing::now();
-        let made = now - TimeDelta::days(1);
+        let made = now - jiff::SignedDuration::from_hours(24);
         // A list's mail: no forward and no reply.
         let (store, message) = setup("Return-Path: <a@b.c>\r\nList-Id: <x.example>\r\n\r\nHi");
         let before = queued(&store);
@@ -236,7 +235,7 @@ mod tests {
         let late = vec![left(
             message.id,
             RuleAction::Reply("Away".to_owned()),
-            now + TimeDelta::days(1),
+            now + jiff::SignedDuration::from_hours(24),
         )];
         carry_out(&store, &late, Occasion::Arrival, now);
         assert_eq!(queued(&store), before, "history is not answered");
@@ -244,9 +243,19 @@ mod tests {
         assert_eq!(queued(&store) - before, 1, "asked for, it is");
 
         // The same sender again within the rule's days: no second reply; after them: yes.
-        carry_out(&store, &late, Occasion::Asked, now + TimeDelta::days(1));
+        carry_out(
+            &store,
+            &late,
+            Occasion::Asked,
+            now + jiff::SignedDuration::from_hours(24),
+        );
         assert_eq!(queued(&store) - before, 1, "once in four days");
-        carry_out(&store, &late, Occasion::Asked, now + TimeDelta::days(5));
+        carry_out(
+            &store,
+            &late,
+            Occasion::Asked,
+            now + jiff::SignedDuration::from_hours(24 * 5),
+        );
         assert_eq!(queued(&store) - before, 2, "and again after");
     }
 
@@ -258,7 +267,7 @@ mod tests {
         let reply = vec![left(
             message.id,
             RuleAction::Reply("Away".to_owned()),
-            now - TimeDelta::days(1),
+            now - jiff::SignedDuration::from_hours(24),
         )];
         carry_out(&store, &reply, Occasion::Arrival, now);
         let drafts = store.drafts(account()).unwrap();

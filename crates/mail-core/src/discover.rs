@@ -14,8 +14,8 @@ pub use offer::{Looked, resolve, settle, typed, typed_domain};
 
 use crate::error::CoreError;
 use account_discover::{Dns, Outcome, SearchError, SearchOptions};
-use chrono::{DateTime, Utc};
 use http_core::Http;
+use jiff::Timestamp;
 use mail_domain::Retry;
 use mail_logic::discover::providers;
 use mail_logic::discover::{Failed, Found, Gap, classify, map};
@@ -50,12 +50,12 @@ impl crate::mail::DiscoverOps<'_> {
 }
 
 /// Look the address up, over the network.
-pub async fn lookup(address: &str, now: DateTime<Utc>) -> Result<Found, CoreError> {
+pub async fn lookup(address: &str, now: Timestamp) -> Result<Found, CoreError> {
     Ok(search(address, now).await?)
 }
 
 /// [`lookup`], with the reason a miss was left typed.
-pub async fn search(address: &str, now: DateTime<Utc>) -> Result<Found, Failed> {
+pub async fn search(address: &str, now: Timestamp) -> Result<Found, Failed> {
     let http = mail_net::lookup::http();
     let dns = mail_net::lookup::SystemDns::new().map_err(|e| Failed::Broken(e.to_string()))?;
     match tokio::time::timeout(mail_net::lookup::TOTAL, run(&http, &dns, address, now)).await {
@@ -81,7 +81,7 @@ pub async fn run<H: Http, D: Dns>(
     http: &H,
     dns: &D,
     address: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Found, Failed> {
     const TRY_NEXT: SearchOptions = SearchOptions {
         starttls_only: true,
@@ -166,10 +166,8 @@ mod tests {
     /// threads of one process: one test's judge must not answer another's addresses.
     static PERSONAL_JUDGE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-    fn now() -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2026-09-24T12:00:00Z")
-            .unwrap()
-            .with_timezone(&Utc)
+    fn now() -> Timestamp {
+        "2026-09-24T12:00:00Z".parse().unwrap()
     }
 
     fn name(text: &str) -> DomainName {

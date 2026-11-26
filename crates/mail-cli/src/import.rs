@@ -17,7 +17,7 @@ pub fn run(
     into: &Destination,
     config: Option<&std::path::Path>,
 ) -> Result<String, String> {
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let source = import::detect(path).map_err(super::remedy::error)?;
     let mut tell = |so_far: &Imported| eprintln!("{}", progress(so_far));
     match into {

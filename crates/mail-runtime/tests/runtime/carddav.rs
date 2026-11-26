@@ -551,7 +551,7 @@ async fn a_card_leaving_the_book_hands_an_address_back_to_mail_and_spares_a_hand
         thread: ThreadId::from_uuid(uuid::Uuid::from_u128(3)),
         account: account.clone(),
         key: MessageKey::Rfc("m@example.test".to_owned()),
-        date: chrono::DateTime::from_timestamp(1_700_000_000, 0).unwrap(),
+        date: jiff::Timestamp::from_second(1_700_000_000).unwrap(),
         from: Address {
             name: Some("Ada L.".to_owned()),
             email: "ada@example.test".to_owned(),
@@ -597,7 +597,7 @@ async fn a_card_leaving_the_book_hands_an_address_back_to_mail_and_spares_a_hand
                 provider_threads: Vec::new(),
                 gone: vec![],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
 

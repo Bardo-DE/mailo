@@ -1,7 +1,7 @@
 //! One conversation, whole: its summary and every message in it.
 
 use crate::{ClientError, Query, Topics};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{Message, ThreadId, ThreadSummary};
 use mail_store::{SqliteStore, Store, StoreError};
 
@@ -30,11 +30,7 @@ impl Query for Conversation {
     /// The labels too: a message carries the labels it is filed under.
     const READS: Topics = Topics::SUMMARIES.union(Topics::LABELS);
 
-    fn run(
-        &self,
-        store: &SqliteStore,
-        _now: DateTime<Utc>,
-    ) -> Result<Option<Messages>, ClientError> {
+    fn run(&self, store: &SqliteStore, _now: Timestamp) -> Result<Option<Messages>, ClientError> {
         let thread = match store.thread(self.0) {
             Ok(thread) => thread,
             Err(StoreError::NoThread(_)) => return Ok(None),

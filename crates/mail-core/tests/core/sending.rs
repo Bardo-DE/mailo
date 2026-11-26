@@ -5,7 +5,7 @@
 //! server: it is the outbox that is looked at.
 
 use crate::support::account;
-use chrono::{DateTime, TimeDelta, TimeZone, Utc};
+use jiff::Timestamp;
 use mail_core::CoreError;
 use mail_core::compose::{self, Leaves};
 use mail_domain::*;
@@ -13,8 +13,8 @@ use mail_store::{SqliteStore, Store};
 
 const ME: IdentityId = IdentityId::from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000b1"));
 
-fn at(n: i64) -> DateTime<Utc> {
-    Utc.timestamp_opt(1_700_000_000 + n, 0).unwrap()
+fn at(n: i64) -> Timestamp {
+    Timestamp::from_second(1_700_000_000 + n).unwrap()
 }
 
 fn seeded() -> SqliteStore {
@@ -57,7 +57,7 @@ fn written(store: &SqliteStore) -> Draft {
 }
 
 /// The submissions in the outbox, each with when it may leave.
-fn submissions(store: &SqliteStore) -> Vec<(DraftId, BlobId, DateTime<Utc>)> {
+fn submissions(store: &SqliteStore) -> Vec<(DraftId, BlobId, Timestamp)> {
     store
         .outbox_due(account(), at(1_000_000))
         .unwrap()
@@ -73,7 +73,7 @@ fn submissions(store: &SqliteStore) -> Vec<(DraftId, BlobId, DateTime<Utc>)> {
 fn a_draft_sent_is_one_submission_held_for_the_grace_and_the_draft_says_queued() {
     let store = seeded();
     let draft = written(&store);
-    let due = at(10) + TimeDelta::seconds(5);
+    let due = at(10) + jiff::SignedDuration::from_secs(5);
     let (queued, post) = compose::queue(&store, draft.id, Leaves::Now, due).unwrap();
 
     assert_eq!(queued.state, SendState::Queued);
@@ -160,7 +160,7 @@ fn asked_to_encrypt(store: &SqliteStore, draft: DraftId) {
                 id: ChangeId::generate(),
                 changes: vec![Change::DraftUpsert(Box::new(queued))],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
 }
@@ -187,8 +187,8 @@ fn queue_remind(
     store: &SqliteStore,
     draft: DraftId,
     leaves: Leaves,
-    remind: Option<DateTime<Utc>>,
-    now: DateTime<Utc>,
+    remind: Option<Timestamp>,
+    now: Timestamp,
 ) -> Result<(Draft, mail_mime::Posting), compose::SendError> {
     compose::queue_reminding(
         store,

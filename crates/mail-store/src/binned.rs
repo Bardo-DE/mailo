@@ -2,7 +2,7 @@
 //! or at once under "Delete deletes it now", is decided from.
 
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{MailboxRole, MessageId, ThreadId};
 
 /// One message in Trash or Spam, as [`crate::SqliteStore::binned`] finds it.
@@ -14,7 +14,7 @@ pub struct Binned {
     /// Trash or Spam.
     pub mailbox: MailboxRole,
     /// When a sweep first found it there.
-    pub since: DateTime<Utc>,
+    pub since: Timestamp,
     /// Whether Delete put it there to be erased at once.
     pub soon: Soon,
     /// Whether the server has confirmed where it is: no change made here is still waiting to be

@@ -5,7 +5,7 @@ use super::row::{from_time, json, to_json, uuid};
 use crate::StoreError;
 use crate::changes::Topics;
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::{Rule, RuleId, Vacation};
 use rusqlite::{OptionalExtension, params};
@@ -105,8 +105,8 @@ impl SqliteStore {
         &self,
         rule: RuleId,
         sender: &str,
-        now: DateTime<Utc>,
-        within: chrono::TimeDelta,
+        now: Timestamp,
+        within: jiff::SignedDuration,
     ) -> Result<bool, StoreError> {
         let db = self.touch(Topics::RULES);
         let sender = sender.trim().to_ascii_lowercase();
@@ -155,7 +155,7 @@ impl SqliteStore {
         &self,
         account: AccountId,
         vacation: Option<&Vacation>,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), StoreError> {
         let db = self.touch(Topics::RULES);
         match vacation {

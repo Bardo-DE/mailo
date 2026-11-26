@@ -56,7 +56,7 @@ fn with_a_part_on_the_server(built: &Work, id: AccountId) {
         thread: ThreadId::generate(),
         account: id.clone(),
         key: MessageKey::Rfc("large@example.com".to_owned()),
-        date: chrono::Utc::now() - chrono::TimeDelta::days(3),
+        date: jiff::Timestamp::now() - jiff::SignedDuration::from_hours(72),
         from: Address {
             name: None,
             email: "large@example.com".to_owned(),
@@ -116,7 +116,7 @@ fn with_a_part_on_the_server(built: &Work, id: AccountId) {
                 provider_threads: Vec::new(),
                 gone: vec![],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
 }

@@ -7,8 +7,8 @@
 //! menu sets it back. What the menus list and what a pick does are pure ([`send_items`], [`pick_send`],
 //! [`more_items`], [`pick_more`]), so the tests can say them without a window.
 
-use chrono::{DateTime, TimeZone, Utc};
 use dioxus::prelude::*;
+use jiff::{Timestamp, tz::TimeZone};
 use mail_ui_model::copy;
 use ui_components::components::controls::button_model::{Answers, Bezel, ImagePosition};
 use ui_components::components::menus::item::item::MenuItem as Line;
@@ -50,15 +50,12 @@ pub const MORE: &str = copy::aria::MORE;
 
 /// Send ▾: Send Later ▸, Remind Me If No Reply ▸, and Ask for Read Receipt, each checked as the
 /// page has it.
-pub fn send_items<Tz: TimeZone>(
+pub fn send_items(
     page: &Page,
-    now: DateTime<Utc>,
-    zone: &Tz,
+    now: Timestamp,
+    zone: &TimeZone,
     clock: mail_logic::when::Clock,
-) -> Vec<Line<String>>
-where
-    Tz::Offset: std::fmt::Display,
-{
+) -> Vec<Line<String>> {
     let prefixed = |prefix: &'static str, items: Vec<Line<String>>| -> Vec<Line<String>> {
         items
             .into_iter()
@@ -274,7 +271,7 @@ pub(super) fn SendButton(page: Signal<Page>, on_send: EventHandler<()>) -> Eleme
         send_items(
             &page.read(),
             mail_ui_kit::clock::now(),
-            &chrono::Local,
+            &jiff::tz::TimeZone::system(),
             mail_ui_kit::clock::hours(),
         )
     } else {

@@ -50,7 +50,7 @@ pub(super) fn Gate() -> Element {
         .map(|damaged| (file_name(damaged), damaged.why.clone()))
         .collect();
     let use_defaults = move |()| {
-        let now = chrono::Utc::now().timestamp();
+        let now = jiff::Timestamp::now().as_second();
         if let Err(why) = set_aside(&found_now.peek(), now) {
             failed.set(Some(why));
         }

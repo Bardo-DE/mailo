@@ -7,7 +7,7 @@
 
 use crate::SqliteStore;
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::{
     AccountPlan, DraftId, Identity, IdentityId, IsDefault, LabelId, LabelOrigin, MessageId,
@@ -43,7 +43,7 @@ pub fn seed_account_plan(
     id: AccountId,
     address: &str,
     plan: &AccountPlan,
-    created: Option<DateTime<Utc>>,
+    created: Option<Timestamp>,
 ) {
     let plan = serde_json::to_string(plan).expect("a plan encodes");
     let db = store.connection();
@@ -51,7 +51,12 @@ pub fn seed_account_plan(
         Some(at) => db.execute(
             "INSERT INTO accounts (id, address, plan, created_at) VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT(id) DO UPDATE SET address = excluded.address, plan = excluded.plan",
-            params![id.to_string(), address, plan, at.to_rfc3339()],
+            params![
+                id.to_string(),
+                address,
+                plan,
+                at.display_with_offset(jiff::tz::Offset::UTC).to_string()
+            ],
         ),
         None => db.execute(
             "INSERT INTO accounts (id, address, plan, created_at)
@@ -244,8 +249,8 @@ pub fn blob_bytes(store: &SqliteStore) -> (i64, i64) {
 
 /// Say every stored message was stored when it is dated, or, with `Some(at)`, at `at`: a test's
 /// messages are all stored now, and it asks about ages in the past.
-pub fn set_stored_at(store: &SqliteStore, at: Option<chrono::DateTime<chrono::Utc>>) {
-    let at = at.map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::Nanos, true));
+pub fn set_stored_at(store: &SqliteStore, at: Option<jiff::Timestamp>) {
+    let at = at.map(|at| format!("{:.9}", at));
     store
         .connection()
         .execute(
@@ -378,7 +383,7 @@ pub fn edit_messages(store: &SqliteStore, mut edit: impl FnMut(&mut mail_domain:
                     id: ChangeId::generate(),
                     changes: vec![Change::MessageUpsert(Box::new(message))],
                 },
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
             )
             .expect("write the edited message back");
     }
@@ -629,7 +634,7 @@ pub fn seed_caps(
     store: &SqliteStore,
     account: AccountId,
     caps: &mail_domain::AccountCaps,
-    at: DateTime<Utc>,
+    at: Timestamp,
 ) -> Result<(), crate::StoreError> {
     use crate::Store;
     store.put_caps(account, caps, at)

@@ -8,7 +8,6 @@
 
 use crate::ui::app::App;
 use crate::ui::fixtures::{Work, dispatching, rebuild_into, type_into, work};
-use chrono::Utc;
 use dioxus::prelude::*;
 use dioxus_core::{ElementId, NoOpMutations, VirtualDom};
 use mail_client::search::list_highlight;
@@ -275,7 +274,7 @@ fn summary(subject: &str, snippet: &str) -> ThreadSummary {
             name: None,
             email: "a@example.test".to_owned(),
         },
-        last_date: Utc::now(),
+        last_date: jiff::Timestamp::now(),
         read: ReadState::Read,
         ..mail_domain::testing::summary()
     }
@@ -323,7 +322,8 @@ fn row_marks_sit_on_char_boundaries_after_cjk_and_emoji() {
     } in cases
     {
         let highlight =
-            list_highlight(typed, &Utc, &mail_logic::query::unnamed).expect("no pattern");
+            list_highlight(typed, &jiff::tz::TimeZone::UTC, &mail_logic::query::unnamed)
+                .expect("no pattern");
         let snippet = format!("{filler} one wrinkle: two threads");
         let hit = row_hit(&summary(subject, &snippet), &highlight).expect("a search is active");
         let marked: Vec<&str> = hit.subject.iter().map(|r| &subject[r.clone()]).collect();

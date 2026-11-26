@@ -370,7 +370,7 @@ fn add_as(
             thread,
             account: crate::ui::fixtures::acct_account(),
             key: MessageKey::Rfc(format!("{tag}{index}@example.test")),
-            date: chrono::Utc::now() - chrono::TimeDelta::try_hours(index as i64).unwrap(),
+            date: jiff::Timestamp::now() - jiff::SignedDuration::from_hours(index as i64),
             from: from.clone(),
             reply_to: vec![],
             to: vec![],
@@ -418,7 +418,7 @@ fn add_as(
                 provider_threads: Vec::new(),
                 gone: vec![],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
 }

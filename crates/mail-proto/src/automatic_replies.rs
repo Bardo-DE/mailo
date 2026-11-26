@@ -12,7 +12,7 @@
 //! one with no end ends [`OPEN_END`] after it starts, which is as good as never; one with
 //! neither is simply on.
 
-use chrono::{DateTime, Duration, Utc};
+use jiff::{SignedDuration, Timestamp};
 use mail_domain::Vacation;
 use serde_json::{Value, json};
 
@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 pub const MAILBOX_SETTINGS: &str = "https://graph.microsoft.com/v1.0/me/mailboxSettings";
 
 /// How long a reply with a start and no end lasts.
-pub const OPEN_END: Duration = Duration::days(3650);
+pub const OPEN_END: SignedDuration = SignedDuration::from_hours(24 * 3650);
 
 /// Text as HTML that shows it as it was typed.
 fn html(text: &str) -> String {
@@ -40,13 +40,13 @@ fn html(text: &str) -> String {
 }
 
 /// An instant as Graph's `dateTimeTimeZone`, in UTC so the zone is never a guess.
-fn at(instant: DateTime<Utc>) -> Value {
-    json!({ "dateTime": instant.format("%Y-%m-%dT%H:%M:%S").to_string(), "timeZone": "UTC" })
+fn at(instant: Timestamp) -> Value {
+    json!({ "dateTime": instant.strftime("%Y-%m-%dT%H:%M:%S").to_string(), "timeZone": "UTC" })
 }
 
 /// The body of the `PATCH` that makes the mailbox's reply `vacation`, or switches it off for
 /// `None`. `now` starts a reply that names no start.
-pub fn automatic_replies(vacation: Option<&Vacation>, now: DateTime<Utc>) -> Value {
+pub fn automatic_replies(vacation: Option<&Vacation>, now: Timestamp) -> Value {
     let Some(vacation) = vacation else {
         return json!({ "automaticRepliesSetting": { "status": "disabled" } });
     };
@@ -72,12 +72,11 @@ pub fn automatic_replies(vacation: Option<&Vacation>, now: DateTime<Utc>) -> Val
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
     use mail_domain::DateRange;
     use mail_domain::id::new_account_id;
 
-    fn instant(s: i64) -> DateTime<Utc> {
-        Utc.timestamp_opt(s, 0).unwrap()
+    fn instant(s: i64) -> Timestamp {
+        Timestamp::from_second(s).unwrap()
     }
 
     fn away(from: Option<i64>, to: Option<i64>) -> Vacation {
@@ -144,7 +143,7 @@ mod tests {
         assert_eq!(
             body["automaticRepliesSetting"]["scheduledEndDateTime"]["dateTime"],
             (instant(0) + OPEN_END)
-                .format("%Y-%m-%dT%H:%M:%S")
+                .strftime("%Y-%m-%dT%H:%M:%S")
                 .to_string()
         );
     }

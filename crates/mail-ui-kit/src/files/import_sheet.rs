@@ -107,9 +107,13 @@ pub(super) fn ImportSheet(shell: Signal<Shell>) -> Element {
             phase,
             count,
             move |report| {
-                work::import_then_send(&client, &source, &into, chrono::Utc::now(), &mut |so_far| {
-                    report(so_far.read)
-                })
+                work::import_then_send(
+                    &client,
+                    &source,
+                    &into,
+                    jiff::Timestamp::now(),
+                    &mut |so_far| report(so_far.read),
+                )
             },
             // What it imported draws the window again: nothing more to do after.
             || {},

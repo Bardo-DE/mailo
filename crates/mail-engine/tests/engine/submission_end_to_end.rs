@@ -293,7 +293,7 @@ fn queue(store: &SqliteStore, draft: &Draft, parent: Option<&Message>) {
                 id: ChangeId::generate(),
                 changes: vec![Change::DraftUpsert(Box::new(draft.clone()))],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     let post = posting(draft, &identity(), parent, &[]).expect("the draft has recipients");
@@ -654,10 +654,7 @@ async fn a_submission_that_cannot_connect_is_retried_not_lost() {
 
     let still_queued = it
         .store
-        .outbox_due(
-            acct_account(),
-            now() + chrono::TimeDelta::try_hours(1).unwrap(),
-        )
+        .outbox_due(acct_account(), now() + jiff::SignedDuration::from_hours(1))
         .unwrap();
     assert_eq!(still_queued.len(), 1, "the submission was dropped");
 
@@ -855,7 +852,7 @@ async fn refused_at(verb: &'static str, reply: &'static str) -> Refused {
         .store
         .outbox_due(
             acct_account(),
-            now() + chrono::TimeDelta::try_days(365).unwrap(),
+            now() + jiff::SignedDuration::from_hours(24 * 365),
         )
         .unwrap()
         .into_iter()

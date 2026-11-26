@@ -9,7 +9,7 @@
 
 use crate::MimeError;
 use crate::build::Posting;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_builder::MessageBuilder;
 use mail_builder::headers::address::Address as MailAddress;
 use mail_builder::headers::raw::Raw;
@@ -66,7 +66,7 @@ pub struct Reporting<'a> {
     /// inputs build the same bytes.
     pub id: DraftId,
     /// When the receipt was written.
-    pub at: DateTime<Utc>,
+    pub at: Timestamp,
     pub headers: OriginalHeaders,
     /// The receipt's prose. This crate writes no sentence a person reads; the caller words it.
     pub words: Words,
@@ -189,7 +189,7 @@ pub fn receipt(original: &[u8], reporting: &Reporting<'_>) -> Result<Posting, Mi
             ask.to.iter().map(crate::build::mail_addr).collect(),
         ))
         .subject(format!("{}{subject}", reporting.words.subject_prefix))
-        .date(reporting.at.timestamp())
+        .date(reporting.at.as_second())
         .message_id(id)
         // RFC 3834: generated in answer to a message rather than written as one. Keeps a
         // vacation responder from answering the receipt.

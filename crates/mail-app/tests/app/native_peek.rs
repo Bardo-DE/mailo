@@ -52,8 +52,13 @@ fn letter(date: &str) -> String {
 /// photo and a PDF.
 fn seeded(dir: &std::path::Path) -> Arc<SqliteStore> {
     let store = with_account(dir);
-    let now = chrono::Utc::now();
-    let date = |hours: i64| (now - chrono::Duration::hours(hours)).to_rfc2822();
+    let now = jiff::Timestamp::now();
+    let date = |hours: i64| {
+        jiff::fmt::rfc2822::to_string(
+            &(now - jiff::SignedDuration::from_hours(hours)).to_zoned(jiff::tz::TimeZone::UTC),
+        )
+        .expect("a date")
+    };
     let raws = [
         (
             "plans",

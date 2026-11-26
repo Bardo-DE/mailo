@@ -20,8 +20,8 @@ thread_local! {
         std::cell::RefCell::new(Arc::default());
 }
 
-fn far() -> DateTime<Utc> {
-    Utc::now() + chrono::TimeDelta::days(365)
+fn far() -> jiff::Timestamp {
+    jiff::Timestamp::now() + jiff::SignedDuration::from_hours(8760)
 }
 
 fn queued(store: &SqliteStore) -> Vec<Vec<u8>> {
@@ -48,7 +48,7 @@ fn asking(store: &SqliteStore, openpgp: Option<Mode>) -> Draft {
         &to,
         "Plans",
         "see you there",
-        Utc::now(),
+        jiff::Timestamp::now(),
     )
     .unwrap();
     draft.openpgp = openpgp;
@@ -176,7 +176,7 @@ async fn security_is_chosen_from_the_more_menu_and_drawn_only_while_set() {
         mail_ui_compose::compose::life::save(
             &crate::ui::fixtures::client(&store),
             &mut page.write(),
-            Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     });
@@ -195,7 +195,7 @@ async fn no_key_for_a_recipient_names_them_and_holds_the_send_until_a_choice() {
         &store,
         secrets.as_ref(),
         "me@example.test",
-        Utc::now(),
+        jiff::Timestamp::now(),
     )
     .unwrap();
     let draft = asking(&store, Some(Mode::Encrypt));
@@ -264,7 +264,7 @@ async fn a_key_found_by_looking_up_clears_the_bar_and_the_send_goes_encrypted() 
         &store,
         secrets.as_ref(),
         "me@example.test",
-        Utc::now(),
+        jiff::Timestamp::now(),
     )
     .unwrap();
     let dana = crate::ui::kit_tests::pgp_tests::someone_elses("dana@example.test", 91);
@@ -278,7 +278,11 @@ async fn a_key_found_by_looking_up_clears_the_bar_and_the_send_goes_encrypted() 
             asked.lock().unwrap().push(address.to_owned());
             let found = client
                 .keys()
-                .import(&MapSigningStore::default(), armored.as_bytes(), Utc::now())
+                .import(
+                    &MapSigningStore::default(),
+                    armored.as_bytes(),
+                    jiff::Timestamp::now(),
+                )
                 .map_err(|e| e.to_string())?;
             Ok(found.into_iter().next().map(|one| one.key))
         })
@@ -348,7 +352,7 @@ async fn a_locked_key_is_asked_for_in_the_bar_and_a_wrong_passphrase_said() {
     let passphrase = "kestrel over the hill";
     let key = mail_crypto::openpgp::generate(
         "Me <me@example.test>",
-        Utc::now(),
+        jiff::Timestamp::now(),
         &mut rand::rngs::StdRng::seed_from_u64(81),
     )
     .unwrap()
@@ -358,7 +362,7 @@ async fn a_locked_key_is_asked_for_in_the_bar_and_a_wrong_passphrase_said() {
         &store,
         secrets.as_ref(),
         key.armored().unwrap().as_bytes(),
-        Utc::now(),
+        jiff::Timestamp::now(),
     )
     .unwrap();
     let draft = asking(&store, Some(Mode::Sign));
@@ -434,7 +438,7 @@ pub(in crate::ui) async fn drawn_states() -> String {
         &store,
         secrets.as_ref(),
         "me@example.test",
-        Utc::now(),
+        jiff::Timestamp::now(),
     )
     .unwrap();
     let (mut window, seen) = window(store, draft, secrets);

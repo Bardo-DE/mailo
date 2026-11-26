@@ -203,7 +203,7 @@ pub struct Hooks<'a> {
     /// first and around. Nothing, for a pass nobody's window is watching.
     pub wanted: mail_runtime::wanted::Wanted,
     /// When the pass began, as its caller counts it; the handle's clock when not said.
-    pub now: Option<chrono::DateTime<chrono::Utc>>,
+    pub now: Option<jiff::Timestamp>,
 }
 
 impl std::fmt::Debug for Hooks<'_> {

@@ -8,7 +8,6 @@
 //! A vacation reply kept where a JMAP or Graph server keeps one (`rules::server::away_server`)
 //! is set there instead, through [`AwaySetter`], a context for the same reason.
 
-use chrono::{DateTime, Utc};
 use mail_client::Client;
 use mail_client::rules::server::AwayServer;
 use mail_domain::AccountPlan;
@@ -21,7 +20,7 @@ use mail_ui_kit::data::AccountRow;
 /// Install an account's script: [`mail_client::RuleOps::push`], with the takeover decided. Given the
 /// client by `Arc`, which is what a `Mail` is made over.
 pub type Push =
-    Arc<dyn Fn(&Client, &Configured, DateTime<Utc>) -> Result<Pushed, String> + Send + Sync>;
+    Arc<dyn Fn(&Client, &Configured, jiff::Timestamp) -> Result<Pushed, String> + Send + Sync>;
 
 /// What puts rules on a server. The real one unless a test provided its own.
 #[derive(Clone)]
@@ -111,7 +110,7 @@ pub fn set_away(
     client: &Client,
     row: &AccountRow,
     set: &SetAway,
-    now: DateTime<Utc>,
+    now: jiff::Timestamp,
 ) -> Result<(), String> {
     set(client, &configured(client, row, now))
 }
@@ -124,7 +123,7 @@ pub fn reach(plan: &AccountPlan) -> Result<(), String> {
 }
 
 /// The account as the command line's push takes it: what the server was last seen to support.
-pub fn configured(client: &Client, row: &AccountRow, now: DateTime<Utc>) -> Configured {
+pub fn configured(client: &Client, row: &AccountRow, now: jiff::Timestamp) -> Configured {
     Configured {
         id: row.id.clone(),
         address: row.address.clone(),
@@ -143,7 +142,7 @@ pub fn put(
     client: &Client,
     row: &AccountRow,
     push: &Push,
-    now: DateTime<Utc>,
+    now: jiff::Timestamp,
 ) -> Result<String, String> {
     reach(&row.plan)?;
     let account = configured(client, row, now);

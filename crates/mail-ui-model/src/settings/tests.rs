@@ -488,7 +488,7 @@ fn undo_send_starts_at_the_five_seconds_the_composer_had_and_each_word_is_its_wa
         );
         assert_eq!(
             word.grace(),
-            chrono::TimeDelta::seconds(seconds),
+            jiff::SignedDuration::from_secs(seconds),
             "{word:?}"
         );
     }

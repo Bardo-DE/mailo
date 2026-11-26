@@ -68,7 +68,7 @@ fn seed() {
         top: Supported::Absent,
         pipelining: Supported::Absent,
         connections: ConnectionBudget { max: 1 },
-        observed_at: chrono::Utc::now(),
+        observed_at: jiff::Timestamp::now(),
     };
     {
         mail_store::testing::seed_account_plan(
@@ -85,7 +85,8 @@ fn seed() {
             "ada@example.test",
             None,
         );
-        mail_store::testing::seed_caps(&store, acct_account(), &caps, chrono::Utc::now()).unwrap();
+        mail_store::testing::seed_caps(&store, acct_account(), &caps, jiff::Timestamp::now())
+            .unwrap();
     }
     // The scenario's own store (`MAILO_TEST_SECRETS_DIR` in a debug build).
     let runtime = tokio::runtime::Builder::new_current_thread()

@@ -8,9 +8,9 @@
 //! A parked draft stays until it is reopened, sent or discarded, because the draft itself is in
 //! the store and this is only the way back to it.
 //!
-//! mailo's clock is chrono's (a test's is virtual); the kit's is seconds, made here by [`at`].
+//! mailo's clock is jiff's (a test's is virtual); the kit's is seconds, made here by [`at`].
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{DraftId, ThreadId};
 use std::path::Path;
 use ui_components::components::app::spaces::{self, Epoch};
@@ -26,8 +26,8 @@ pub type Entry = spaces::Entry<ThreadId>;
 pub type Parked = spaces::Parked<DraftId>;
 
 /// `time` as the kit counts it.
-pub fn at(time: DateTime<Utc>) -> Epoch {
-    Epoch(time.timestamp())
+pub fn at(time: Timestamp) -> Epoch {
+    Epoch(time.as_second())
 }
 
 /// Where Today lives: the state directory alone.
@@ -62,14 +62,13 @@ pub fn save(dir: &Path, today: &Today) -> Result<(), String> {
 mod tests {
     use super::{Today, at, load, save};
     use crate::space::SpaceId;
-    use chrono::{DateTime, Utc};
+    use jiff::Timestamp;
     use mail_domain::{DraftId, ThreadId};
     use uuid::Uuid;
 
-    fn time(minutes: i64) -> DateTime<Utc> {
-        DateTime::from_timestamp(1_700_000_000, 0)
-            .unwrap_or_else(|| panic!("1_700_000_000 is a valid timestamp"))
-            + chrono::Duration::minutes(minutes)
+    fn time(minutes: i64) -> Timestamp {
+        Timestamp::from_second(1_700_000_000).expect("1_700_000_000 is a valid timestamp")
+            + jiff::SignedDuration::from_mins(minutes)
     }
 
     /// The file mailo wrote before the kit, as it was: positional Spaces, RFC3339 times, the

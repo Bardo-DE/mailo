@@ -1,6 +1,6 @@
 //! Malformed mail is a fact to record. Only bytes that are not a message are an error.
 
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use mail_domain::Inline;
 use mail_mime::{MimeError, Parsed, parse};
 
@@ -181,10 +181,12 @@ const UNPARSEABLE: &[(&str, &[u8])] = &[
     ("prose", b"this is not a message\n"),
 ];
 
-fn at() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 3, 15, 12, 0, 0)
-        .single()
-        .expect("2026-03-15T12:00:00Z is a real timestamp")
+fn at() -> Timestamp {
+    jiff::civil::date(2026, 3, 15)
+        .at(12, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp()
 }
 
 fn text(parsed: &Parsed) -> &str {

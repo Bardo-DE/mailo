@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::filter::search_tokens;
 use mail_domain::*;
 use mail_store::{MemoryStore, Store};
@@ -36,7 +36,7 @@ impl Source for Indexed<'_> {
         terms
     }
 
-    fn listed(&self, filter: &Filter, page: PageReq, now: DateTime<Utc>) -> Vec<ThreadSummary> {
+    fn listed(&self, filter: &Filter, page: PageReq, now: Timestamp) -> Vec<ThreadSummary> {
         Source::listed(&StoreSource(self.store), filter, page, now)
     }
 
@@ -45,13 +45,13 @@ impl Source for Indexed<'_> {
         filter: &Filter,
         k: usize,
         window: &[ThreadId],
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Vec<(ThreadSummary, f64)> {
         Source::top(&StoreSource(self.store), filter, k, window, now)
     }
 }
 
-fn vocabulary(store: &MemoryStore, now: DateTime<Utc>) -> Vec<Term> {
+fn vocabulary(store: &MemoryStore, now: Timestamp) -> Vec<Term> {
     let page = store
         .threads(
             &Query {
@@ -93,7 +93,7 @@ fn vocabulary(store: &MemoryStore, now: DateTime<Utc>) -> Vec<Term> {
         .collect()
 }
 
-fn matching(store: &MemoryStore, filter: &Filter, now: DateTime<Utc>) -> BTreeSet<ThreadId> {
+fn matching(store: &MemoryStore, filter: &Filter, now: Timestamp) -> BTreeSet<ThreadId> {
     store
         .threads(
             &Query {
@@ -146,7 +146,7 @@ proptest! {
         let full = WORDS[word];
         let take = prefix_len.clamp(1, full.chars().count());
         let query: String = full.chars().take(take).collect();
-        let parsed = parse(&query, &Utc, &mail_logic::query::unnamed);
+        let parsed = parse(&query, &jiff::tz::TimeZone::UTC, &mail_logic::query::unnamed);
         let expansion = expand(&parsed, &indexed);
         let plain = Filter::Text(TextMatch::Contains(query.clone()));
         let expanded_ids = matching(&store, &expansion.filter, now);

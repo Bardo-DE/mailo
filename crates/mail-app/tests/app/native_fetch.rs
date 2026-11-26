@@ -49,16 +49,16 @@ fn with_account(store: &SqliteStore, id: AccountId, address: &str) {
         smtp_port: 465,
         login: None,
     };
-    let preset = presets::manual(address, &manual, chrono::Utc::now());
+    let preset = presets::manual(address, &manual, jiff::Timestamp::now());
     mail_core::fixtures::seed::seed_account_plan(
         store,
         id.clone(),
         &preset.plan.address,
         &preset.plan,
-        Some(chrono::Utc::now()),
+        Some(jiff::Timestamp::now()),
     );
     store
-        .put_caps(id, &preset.expected_caps, chrono::Utc::now())
+        .put_caps(id, &preset.expected_caps, jiff::Timestamp::now())
         .unwrap();
 }
 

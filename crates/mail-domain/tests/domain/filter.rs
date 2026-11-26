@@ -5,7 +5,7 @@
 //! and they must not fail for the derivation's reason.
 
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::{
     Address, Attachments, DateRange, Filter, LabelId, MailboxRole, MailboxSet, MatchCtx, Pin,
@@ -23,11 +23,11 @@ const LABEL_WORK: LabelId = LabelId::from_uuid(Uuid::from_u128(0x10));
 const LABEL_HOME: LabelId = LabelId::from_uuid(Uuid::from_u128(0x11));
 
 /// A fixed instant. No `Utc::now()` anywhere, so a failure reproduces.
-fn ts(rfc3339: &str) -> DateTime<Utc> {
+fn ts(rfc3339: &str) -> Timestamp {
     rfc3339.parse().expect("fixture timestamp is well-formed")
 }
 
-fn now() -> DateTime<Utc> {
+fn now() -> Timestamp {
     ts("2024-01-15T00:00:00Z")
 }
 
@@ -70,7 +70,7 @@ struct Case {
     filter: Filter,
     summary: ThreadSummary,
     body: Option<&'static str>,
-    now: DateTime<Utc>,
+    now: Timestamp,
     want: bool,
 }
 
@@ -97,7 +97,7 @@ impl Case {
         self
     }
 
-    fn at(mut self, now: DateTime<Utc>) -> Self {
+    fn at(mut self, now: Timestamp) -> Self {
         self.now = now;
         self
     }

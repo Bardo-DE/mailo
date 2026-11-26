@@ -11,7 +11,7 @@ use super::enclosed::sent_bytes_of;
 use super::{answering, carried, identity_addressed, identity_of, quoted, quoting, save, signed};
 use crate::error::{CoreError, Logged};
 use crate::signature::{self, Placement};
-use chrono::{DateTime, Local, Utc};
+use jiff::Timestamp;
 use mail_domain::*;
 use mail_editor::plain_to_flowed;
 pub use mail_logic::compose::{Answer, Quote, Redirected};
@@ -32,7 +32,7 @@ pub fn draft_answer(
     message: MessageId,
     to: Answer,
     quote: Quote<'_>,
-    now: DateTime<Utc>,
+    now: Timestamp,
     placement: Placement,
 ) -> Result<Draft, CoreError> {
     let saying = Saying {
@@ -40,7 +40,14 @@ pub fn draft_answer(
         quote,
         body: "",
     };
-    draft_answer_in(store, message, saying, now, &Local, placement)
+    draft_answer_in(
+        store,
+        message,
+        saying,
+        now,
+        &jiff::tz::TimeZone::system(),
+        placement,
+    )
 }
 
 /// Create and persist an answer to `message`: addressed `to`, `body` above the quote, `quote` of
@@ -53,17 +60,14 @@ pub fn draft_answer(
 /// [`super::draft_reply_in`] is this with [`Quote::Whole`]. A reply to the list is refused, with
 /// [`CoreError::NoListPost`], for a message that names no list address; one whose body has not
 /// been fetched cannot say, and is refused as not fetched.
-pub fn draft_answer_in<Tz: chrono::TimeZone>(
+pub fn draft_answer_in(
     store: &SqliteStore,
     message: MessageId,
     saying: Saying<'_>,
-    now: DateTime<Utc>,
-    zone: &Tz,
+    now: Timestamp,
+    zone: &jiff::tz::TimeZone,
     placement: Placement,
-) -> Result<Draft, CoreError>
-where
-    Tz::Offset: std::fmt::Display,
-{
+) -> Result<Draft, CoreError> {
     let Saying { to, quote, body } = saying;
     let original = store.message(message)?;
     let identity = identity_of(store, original.account.clone(), answering(store, &original))?;
@@ -135,7 +139,7 @@ pub fn list_post(store: &SqliteStore, message: &Message) -> Result<Vec<Address>,
 pub fn draft_again(
     store: &SqliteStore,
     message: MessageId,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Draft, CoreError> {
     let original = store.message(message)?;
     let account = original.account.clone();
@@ -179,8 +183,8 @@ pub fn redirect(
     store: &SqliteStore,
     message: MessageId,
     to: &[Address],
-    grace: chrono::TimeDelta,
-    now: DateTime<Utc>,
+    grace: jiff::SignedDuration,
+    now: Timestamp,
 ) -> Result<Redirected, CoreError> {
     let original = store.message(message)?;
     let account = original.account.clone();

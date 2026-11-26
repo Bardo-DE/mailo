@@ -7,7 +7,7 @@
 //! a daylight-saving change, and the days between are a [`Window::jump`] of that clock rather
 //! than days of the harness's, which would stop at every timer on the way.
 
-use chrono::{TimeDelta, TimeZone};
+use jiff::{SignedDuration, tz::TimeZone};
 use mail_core::Store;
 use mail_core::notify::Opens;
 use mail_domain::{FollowUp, SendState};
@@ -44,18 +44,19 @@ fn sweeping_until(window: &mut Window, what: &str, done: impl Fn(&Window) -> boo
 /// What a returned conversation's row says.
 fn no_reply() -> &'static str {
     let returned = FollowUp::Returned {
-        at: chrono::Utc::now(),
-        set: chrono::Utc::now(),
+        at: jiff::Timestamp::now(),
+        set: jiff::Timestamp::now(),
     };
     returned_words(&returned).expect("a returned conversation says so")
 }
 
 #[test]
 fn a_message_sent_tomorrow_at_eight_waits_then_its_reminder_comes_back_with_no_reply() {
-    let base = chrono::Utc
-        .with_ymd_and_hms(2026, 7, 14, 10, 0, 0)
-        .single()
-        .expect("a fixed instant");
+    let base = jiff::civil::date(2026, 7, 14)
+        .at(10, 0, 0, 0)
+        .to_zoned(TimeZone::UTC)
+        .expect("a fixed instant")
+        .timestamp();
     let mut window = Window::open_at(base, |_| {});
     window.press(&[], Key::Char('c'), 1);
     window.until("c opens a composer with To ready", |h| {
@@ -107,11 +108,15 @@ fn a_message_sent_tomorrow_at_eight_waits_then_its_reminder_comes_back_with_no_r
     let SendState::Scheduled { at } = drafts[0].state else {
         panic!("not scheduled: {:?}", drafts[0].state);
     };
-    let local = at.with_timezone(&chrono::Local);
+    let local = at.to_zoned(TimeZone::system());
     assert_eq!(
-        (local.date_naive(), local.format("%H:%M").to_string()),
+        (local.date(), local.strftime("%H:%M").to_string()),
         (
-            asked.with_timezone(&chrono::Local).date_naive() + TimeDelta::days(1),
+            asked
+                .to_zoned(TimeZone::system())
+                .date()
+                .tomorrow()
+                .expect("a next day"),
             "08:00".to_owned()
         )
     );
@@ -122,7 +127,7 @@ fn a_message_sent_tomorrow_at_eight_waits_then_its_reminder_comes_back_with_no_r
             .expect("the outbox")
     };
     assert!(
-        due(at - TimeDelta::seconds(1)).is_empty(),
+        due(at - SignedDuration::from_secs(1)).is_empty(),
         "due before its time"
     );
     assert_eq!(due(at).len(), 1, "not due at its time");
@@ -144,7 +149,7 @@ fn a_message_sent_tomorrow_at_eight_waits_then_its_reminder_comes_back_with_no_r
     let FollowUp::Until { at: due_at, .. } = thread.follow_up else {
         panic!("no reminder");
     };
-    let hours = (due_at - at).num_hours();
+    let hours = due_at.duration_since(at).as_hours();
     assert!(
         (72..=96).contains(&hours),
         "not three days after it left: {hours} h"
@@ -161,7 +166,7 @@ fn a_message_sent_tomorrow_at_eight_waits_then_its_reminder_comes_back_with_no_r
     });
 
     // Ten minutes before its time, a sweep later: still waiting, and nothing said.
-    window.jump(due_at - window.now() - TimeDelta::minutes(10));
+    window.jump(due_at.duration_since(window.now()) - SignedDuration::from_mins(10));
     window.harness.wait(A_SWEEP);
     assert!(
         matches!(
@@ -197,7 +202,7 @@ fn a_message_sent_tomorrow_at_eight_waits_then_its_reminder_comes_back_with_no_r
     assert_eq!(said[0].opens, Opens::Thread(thread.id));
 
     // A day on, nothing is said again.
-    window.jump(TimeDelta::days(1));
+    window.jump(SignedDuration::from_hours(24));
     window.harness.wait(A_SWEEP);
     assert_eq!(window.notices().len(), 1, "announced once");
 }

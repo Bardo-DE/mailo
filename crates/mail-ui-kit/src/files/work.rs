@@ -10,7 +10,7 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_client::transfer::{self, IoCause, Refusal, Seen};
 use mail_domain::{Filter, MailboxRole, Star};
 use mail_logic::mailbox_filter::{for_role, pending_snooze};
@@ -209,7 +209,7 @@ pub fn import_now(
     client: &Client,
     source: &Source,
     into: &Dest,
-    now: DateTime<Utc>,
+    now: Timestamp,
     progress: &mut dyn FnMut(&Imported),
 ) -> Result<Done, String> {
     let (total, queued) = client
@@ -233,7 +233,7 @@ pub(crate) fn import_then_send(
     client: &Client,
     source: &Source,
     into: &Dest,
-    now: DateTime<Utc>,
+    now: Timestamp,
     progress: &mut dyn FnMut(&Imported),
 ) -> Result<String, String> {
     let done = import_now(client, source, into, now, progress)?;
@@ -276,7 +276,8 @@ pub fn prefill(shell: &Shell) -> String {
         Listed::Mail(Filter::HasLabel(_)) => Some(place.name.clone()),
         // A saved view in the words it lists by, when there are words for it.
         Listed::Saved(view) => {
-            if let Some(words) = crate::saved::written(&view.filter, &shell.known(), &chrono::Local)
+            if let Some(words) =
+                crate::saved::written(&view.filter, &shell.known(), &jiff::tz::TimeZone::system())
             {
                 return words;
             }
@@ -328,7 +329,7 @@ fn place_words(source: &Listed) -> Option<&'static str> {
 }
 
 /// How many messages `query` means, as the sheet says it, or why it means none.
-pub fn counted(client: &Client, query: &str, now: DateTime<Utc>) -> Counted {
+pub fn counted(client: &Client, query: &str, now: Timestamp) -> Counted {
     if query.trim().is_empty() {
         return Counted::Blank;
     }
@@ -351,7 +352,7 @@ pub fn export_now(
     client: &Client,
     query: &str,
     target: &Target,
-    now: DateTime<Utc>,
+    now: Timestamp,
     progress: &mut dyn FnMut(&Exported),
 ) -> Result<(Exported, String), String> {
     let chosen = client

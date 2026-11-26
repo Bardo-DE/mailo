@@ -19,7 +19,7 @@ name = "mail_reader"
 [dependencies]
 mail-domain.workspace = true
 mail-mime.workspace = true
-chrono.workspace = true
+jiff.workspace = true
 ammonia = "4"
 # The tokenizer ammonia and the renderer already use: the reader frame's kept CSS is read with it.
 cssparser = { version = "0.37" }

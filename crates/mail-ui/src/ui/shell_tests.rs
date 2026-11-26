@@ -135,7 +135,8 @@ fn favourites_appear_once_a_conversation_is_pinned() {
     );
     let hi = super::fixtures::thread_like(&store, "hi");
     assert!(
-        mail_client::testing::core::snooze::pin(&store, hi, chrono::Utc::now()).unwrap_or(false)
+        mail_client::testing::core::snooze::pin(&store, hi, jiff::Timestamp::now())
+            .unwrap_or(false)
     );
     let page = page_of(store.clone(), None);
     assert!(
@@ -308,7 +309,7 @@ async fn scheduled_is_in_the_sidebar_only_while_a_send_waits_in_the_space() {
         "Scheduled with nothing waiting"
     );
 
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let draft = mail_client::testing::core::compose::draft_new(
         &store,
         mine.clone(),
@@ -322,7 +323,7 @@ async fn scheduled_is_in_the_sidebar_only_while_a_send_waits_in_the_space() {
         .set_send_state(
             draft.id,
             &mail_domain::SendState::Scheduled {
-                at: now + chrono::TimeDelta::days(1),
+                at: now + jiff::SignedDuration::from_hours(24),
             },
             now,
         )

@@ -9,7 +9,6 @@ use crate::ui::fixtures::{
     chord, click, dispatching, empty, later, rebuild_into, right_click, type_into,
 };
 use account_core::AccountId;
-use chrono::Utc;
 use dioxus::prelude::*;
 use dioxus_core::ElementId;
 use mail_client::testing::core::act::take_back;
@@ -25,10 +24,10 @@ fn configure(store: &SqliteStore, id: AccountId, preset: presets::Preset) {
         id.clone(),
         &preset.plan.address,
         &preset.plan,
-        Some(Utc::now()),
+        Some(jiff::Timestamp::now()),
     );
     store
-        .put_caps(id, &preset.expected_caps, Utc::now())
+        .put_caps(id, &preset.expected_caps, jiff::Timestamp::now())
         .unwrap();
 }
 
@@ -45,7 +44,7 @@ fn imap_store() -> (Arc<SqliteStore>, tempfile::TempDir) {
     configure(
         &store,
         acct_imap(),
-        presets::manual("me@nowhere.example", &manual, Utc::now()),
+        presets::manual("me@nowhere.example", &manual, jiff::Timestamp::now()),
     );
     let mut sent = folder("Sent", Some('/'));
     sent.special = Some(SpecialUse::Sent);
@@ -87,7 +86,7 @@ fn add_pop(store: &SqliteStore) {
     configure(
         store,
         acct_pop(),
-        presets::manual_pop3("you@nowhere.example", &manual, Utc::now()),
+        presets::manual_pop3("you@nowhere.example", &manual, jiff::Timestamp::now()),
     );
 }
 
@@ -111,7 +110,12 @@ fn made_renamed_and_deleted_through_the_window_and_each_undone() {
     let (store, _dir) = imap_store();
     let before = drawn(&store);
     assert_eq!(before, "Projects (2026), 收據");
-    let queued = |store: &SqliteStore| store.outbox_due(acct_imap(), Utc::now()).unwrap().len();
+    let queued = |store: &SqliteStore| {
+        store
+            .outbox_due(acct_imap(), jiff::Timestamp::now())
+            .unwrap()
+            .len()
+    };
 
     let create = FolderWork::Create {
         path: "Projects/Receipts".to_owned(),
@@ -163,7 +167,7 @@ fn made_renamed_and_deleted_through_the_window_and_each_undone() {
     assert!(take_back(&store, made.undo.as_ref().unwrap()));
     assert_eq!(drawn(&store), before);
     let sent: Vec<ProtoOp> = store
-        .outbox_due(acct_imap(), Utc::now())
+        .outbox_due(acct_imap(), jiff::Timestamp::now())
         .unwrap()
         .into_iter()
         .map(|entry| entry.op)
@@ -205,7 +209,10 @@ fn following_is_undone_too_and_a_refusal_changes_nothing() {
     assert!(take_back(&store, done.undo.as_ref().unwrap()));
     assert_eq!(drawn(&store), "Projects (2026), 收據");
 
-    let before = store.outbox_due(acct_imap(), Utc::now()).unwrap().len();
+    let before = store
+        .outbox_due(acct_imap(), jiff::Timestamp::now())
+        .unwrap()
+        .len();
     let taken = FolderWork::Create {
         path: "Projects".to_owned(),
     };
@@ -233,7 +240,10 @@ fn following_is_undone_too_and_a_refusal_changes_nothing() {
     .unwrap_err();
     assert!(refused(&refusal).contains("Sent folder"), "{refusal}");
     assert_eq!(
-        store.outbox_due(acct_imap(), Utc::now()).unwrap().len(),
+        store
+            .outbox_due(acct_imap(), jiff::Timestamp::now())
+            .unwrap()
+            .len(),
         before
     );
 }
@@ -251,7 +261,7 @@ fn a_delete_that_takes_mail_is_asked_first_and_offers_no_undo() {
         thread: ThreadId::generate(),
         account: acct_imap(),
         key: MessageKey::Rfc("r1@example.test".to_owned()),
-        date: Utc::now(),
+        date: jiff::Timestamp::now(),
         from: Address {
             name: None,
             email: "shop@example.test".to_owned(),
@@ -296,7 +306,7 @@ fn a_delete_that_takes_mail_is_asked_first_and_offers_no_undo() {
                 provider_threads: Vec::new(),
                 gone: vec![],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     let asked = perform(
@@ -492,7 +502,7 @@ async fn several_accounts_are_each_named_over_their_folders() {
     configure(
         &store,
         other.clone(),
-        presets::manual("me@elsewhere.example", &manual, Utc::now()),
+        presets::manual("me@elsewhere.example", &manual, jiff::Timestamp::now()),
     );
     let mut lists = folder("Lists", Some('.'));
     lists.account = other.clone();

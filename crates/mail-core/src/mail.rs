@@ -24,7 +24,7 @@ use crate::environment::Environment;
 use crate::error::Logged;
 pub use mail_logic::clock::Clock;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_secrets::{
     AccountSecrets, ClientRegistry, KeyringSigningStore, SigningStore, platform_secrets,
 };
@@ -37,29 +37,29 @@ use tokio::runtime::Handle;
 pub struct SystemClock;
 
 impl Clock for SystemClock {
-    fn now(&self) -> DateTime<Utc> {
-        Utc::now()
+    fn now(&self) -> Timestamp {
+        Timestamp::now()
     }
 }
 
 /// A clock that says one time until told another. For tests.
 #[derive(Debug)]
-pub struct FixedClock(std::sync::Mutex<DateTime<Utc>>);
+pub struct FixedClock(std::sync::Mutex<Timestamp>);
 
 impl FixedClock {
     /// A clock stopped at `at`.
-    pub fn at(at: DateTime<Utc>) -> Self {
+    pub fn at(at: Timestamp) -> Self {
         Self(std::sync::Mutex::new(at))
     }
 
     /// Moves the clock to `to`.
-    pub fn set(&self, to: DateTime<Utc>) {
+    pub fn set(&self, to: Timestamp) {
         *self.0.lock().unwrap_or_else(|e| e.into_inner()) = to;
     }
 }
 
 impl Clock for FixedClock {
-    fn now(&self) -> DateTime<Utc> {
+    fn now(&self) -> Timestamp {
         *self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
@@ -267,7 +267,7 @@ impl Mail {
     }
 
     /// Now, by this handle's clock.
-    pub fn now(&self) -> DateTime<Utc> {
+    pub fn now(&self) -> Timestamp {
         self.clock.now()
     }
 
@@ -347,7 +347,6 @@ pub struct DiscoverOps<'a>(pub(crate) &'a Mail);
 mod tests {
     use super::*;
     use account_secrets::MemorySecrets;
-    use chrono::TimeZone;
 
     fn handle() -> (Mail, tokio::runtime::Runtime) {
         let store = Arc::new(mail_store::testing::in_memory());
@@ -380,11 +379,15 @@ mod tests {
     #[test]
     fn the_clock_is_the_handles_own() {
         let (mail, _runtime) = handle();
-        let noon = Utc.with_ymd_and_hms(2026, 1, 2, 12, 0, 0).unwrap();
+        let noon = jiff::civil::date(2026, 1, 2)
+            .at(12, 0, 0, 0)
+            .to_zoned(jiff::tz::TimeZone::UTC)
+            .unwrap()
+            .timestamp();
         let clock = Arc::new(FixedClock::at(noon));
         let mail = mail.with_clock(clock.clone());
         assert_eq!(mail.now(), noon);
-        let later = noon + chrono::TimeDelta::hours(3);
+        let later = noon + jiff::SignedDuration::from_hours(3);
         clock.set(later);
         assert_eq!(mail.now(), later);
     }

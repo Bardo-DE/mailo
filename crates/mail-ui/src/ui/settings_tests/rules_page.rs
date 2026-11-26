@@ -8,7 +8,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use ui_components::prelude::*;
 
 use account_core::AccountId;
-use chrono::Utc;
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
 use mail_client::testing::{SqliteStore, Store};
@@ -154,7 +153,7 @@ fn two_rules(store: &Arc<SqliteStore>, account: AccountId) {
             &crate::ui::fixtures::client(store),
             account.clone(),
             &draft,
-            &Utc,
+            &jiff::tz::TimeZone::UTC,
         )
         .unwrap();
     }
@@ -550,7 +549,7 @@ async fn a_jmap_account_s_reply_is_set_on_its_server_and_no_script_is_pushed() {
         &mail_ui_settings::rules::server::configured(
             &crate::ui::fixtures::client(&store),
             &row,
-            Utc::now(),
+            jiff::Timestamp::now(),
         ),
         "Away",
         "Back on Monday.",
@@ -558,7 +557,7 @@ async fn a_jmap_account_s_reply_is_set_on_its_server_and_no_script_is_pushed() {
         DateRange::default(),
     );
     store
-        .put_vacation(row.id.clone(), Some(&kept), Utc::now())
+        .put_vacation(row.id.clone(), Some(&kept), jiff::Timestamp::now())
         .unwrap();
     let (pusher, pushed) = counting();
     let set = Arc::new(AtomicUsize::new(0));
@@ -653,18 +652,18 @@ async fn every_state(store: &Arc<SqliteStore>) -> String {
         &mail_ui_settings::rules::server::configured(
             &crate::ui::fixtures::client(store),
             &row,
-            Utc::now(),
+            jiff::Timestamp::now(),
         ),
         "Away until October",
         "Back on the 12th.",
         Vacation::DEFAULT_DAYS,
         DateRange {
             from: None,
-            to: Some(Utc::now() + chrono::TimeDelta::days(14)),
+            to: Some(jiff::Timestamp::now() + jiff::SignedDuration::from_hours(336)),
         },
     );
     store
-        .put_vacation(row.id.clone(), Some(&kept), Utc::now())
+        .put_vacation(row.id.clone(), Some(&kept), jiff::Timestamp::now())
         .unwrap();
     let (push, _) = counting();
 
@@ -829,7 +828,7 @@ async fn a_replying_rule_has_the_days_between_answers() {
             ..Draft::blank()
         };
         ids.push(
-            work::save(&client, row.id.clone(), &draft, &Utc)
+            work::save(&client, row.id.clone(), &draft, &jiff::tz::TimeZone::UTC)
                 .unwrap()
                 .id,
         );

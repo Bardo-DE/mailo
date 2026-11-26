@@ -4,7 +4,7 @@
 //! effects the caller must perform come out. Nothing here reads a clock or opens a socket, so the
 //! backoff rule is a table in the tests rather than something to wait for.
 
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::{SignedDuration, Timestamp};
 use mail_domain::Retry;
 use std::time::Duration;
 
@@ -55,7 +55,7 @@ pub enum Link {
     /// The last pass finished.
     Current {
         /// When it finished.
-        at: DateTime<Utc>,
+        at: Timestamp,
         /// Folders it could not update. Empty when everything went through.
         trouble: Vec<Trouble>,
         /// Whether the server tells us about new mail or we have to ask.
@@ -64,7 +64,7 @@ pub enum Link {
     /// The last pass failed in a way that waiting may fix.
     Waiting {
         /// When to try again.
-        until: DateTime<Utc>,
+        until: Timestamp,
         /// What the server did.
         why: Pause,
         /// Passes failed in a row, which sets how long the next wait is.
@@ -218,7 +218,7 @@ pub enum Effect {
     RunPass,
     CancelPass,
     /// Send [`Event::Tick`] at this time.
-    WakeAt(DateTime<Utc>),
+    WakeAt(Timestamp),
 }
 
 impl Link {
@@ -279,7 +279,7 @@ pub fn backoff(failures: u32, every: Duration) -> Duration {
 /// What `event` does to `link` at `now`, given the poll interval `every`.
 ///
 /// Pairs not in the table do nothing: the same state and no effects.
-pub fn step(link: &Link, event: Event, now: DateTime<Utc>, every: Duration) -> (Link, Vec<Effect>) {
+pub fn step(link: &Link, event: Event, now: Timestamp, every: Duration) -> (Link, Vec<Effect>) {
     match (link, event) {
         (Link::Syncing { .. }, event) => running(link, event, now, every),
         (Link::Fresh | Link::Current { .. } | Link::Waiting { .. }, Event::Start(_)) => begin(link),
@@ -322,7 +322,7 @@ fn begin(from: &Link) -> (Link, Vec<Effect>) {
 }
 
 /// What an event does to a running pass.
-fn running(link: &Link, event: Event, now: DateTime<Utc>, every: Duration) -> (Link, Vec<Effect>) {
+fn running(link: &Link, event: Event, now: Timestamp, every: Duration) -> (Link, Vec<Effect>) {
     let Link::Syncing { first, after, .. } = link else {
         return unchanged(link);
     };
@@ -374,7 +374,7 @@ fn failed(
     retry: Retry,
     why: String,
     pause: Pause,
-    now: DateTime<Utc>,
+    now: Timestamp,
     every: Duration,
 ) -> (Link, Vec<Effect>) {
     let failures = match after {
@@ -440,12 +440,12 @@ fn live_of(after: &Link) -> Live {
 }
 
 /// `now` plus `wait`, saturating at the end of time rather than panicking on a huge wait.
-fn later(now: DateTime<Utc>, wait: Duration) -> DateTime<Utc> {
-    TimeDelta::from_std(wait)
+fn later(now: Timestamp, wait: Duration) -> Timestamp {
+    SignedDuration::try_from(wait)
         // A wait too long to be a time delta is the end of time, as the overflow below is.
         .ok()
-        .and_then(|delta| now.checked_add_signed(delta))
-        .unwrap_or(DateTime::<Utc>::MAX_UTC)
+        .and_then(|delta| now.checked_add(delta).ok())
+        .unwrap_or(Timestamp::MAX)
 }
 
 #[cfg(test)]

@@ -1,6 +1,7 @@
 //! `mailo invite`: the words typed after it, as the command [`mail_core::invite`] runs.
 
-use chrono::{DateTime, Local, TimeZone, Utc};
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use mail_core::error::CoreError;
 use mail_core::invite::{InviteState, repeats_words, say_when};
 use mail_domain::{Address, Attendance, InviteAnswer, MessageId};
@@ -82,7 +83,7 @@ pub fn describe(state: &InviteState, message: MessageId, clock: Clock) -> String
         return String::new();
     };
     let title = invite.title.as_deref().unwrap_or("(no title)");
-    let when = say_when(&invite.when, &Local, clock).yours;
+    let when = say_when(&invite.when, &TimeZone::system(), clock).yours;
     let head = match invite.kind {
         Kind::Request(Revision::First) => "invitation",
         Kind::Request(Revision::Update { .. }) => "updated invitation",
@@ -101,10 +102,10 @@ pub fn describe(state: &InviteState, message: MessageId, clock: Clock) -> String
 }
 
 /// Everything `mailo invite <message-id>` prints, with times in `zone` by `clock`.
-pub fn render<Z: TimeZone>(
+pub fn render(
     invite: &Invite,
     answered: Option<&InviteAnswer>,
-    zone: &Z,
+    zone: &jiff::tz::TimeZone,
     clock: Clock,
 ) -> String {
     let mut out = String::new();
@@ -181,16 +182,19 @@ pub fn render<Z: TimeZone>(
 pub fn run(
     store: &SqliteStore,
     command: &InviteCommand,
-    now: DateTime<Utc>,
+    now: Timestamp,
     clock: Clock,
 ) -> Result<String, CoreError> {
     match &command.action {
         InviteAction::Show => {
             let message = store.message(command.message)?;
             match mail_core::invite::state(store, &message)? {
-                InviteState::Shown { invite, answered } => {
-                    Ok(render(&invite, answered.as_ref(), &Local, clock))
-                }
+                InviteState::Shown { invite, answered } => Ok(render(
+                    &invite,
+                    answered.as_ref(),
+                    &TimeZone::system(),
+                    clock,
+                )),
                 InviteState::Unknown => Err(CoreError::HeadersOnly),
                 InviteState::NotInvite => Err(CoreError::NoCalendar),
             }

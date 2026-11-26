@@ -1,6 +1,7 @@
 //! SMTP submission, driven only by the shared trace harness.
 
 use crate::common;
+use jiff::Timestamp;
 
 use account_core::Credential;
 use account_core::SecretText;
@@ -31,8 +32,8 @@ Hi.\r\n\
 .this starts with a dot\r\n\
 Bye\r\n";
 
-fn expires() -> chrono::DateTime<chrono::Utc> {
-    chrono::DateTime::from_timestamp(1_700_000_000, 0).expect("timestamp in range")
+fn expires() -> Timestamp {
+    Timestamp::from_second(1_700_000_000).expect("timestamp in range")
 }
 
 fn build(
@@ -73,7 +74,7 @@ fn oauth() -> Credential {
     Credential::OAuth {
         access: SecretText::new(TOKEN),
         refresh: SecretText::new(REFRESH),
-        expires_at: UnixSeconds((expires()).timestamp()),
+        expires_at: UnixSeconds((expires()).as_second()),
         granted: Default::default(),
     }
 }

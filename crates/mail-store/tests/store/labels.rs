@@ -34,7 +34,7 @@ fn message(store: &SqliteStore, uid: u32) -> MessageId {
         message,
     });
     store
-        .ingest(acct_account(), batch, chrono::Utc::now())
+        .ingest(acct_account(), batch, jiff::Timestamp::now())
         .unwrap();
     id
 }
@@ -46,7 +46,7 @@ fn label_sweep(store: &SqliteStore, rows: Vec<(RemoteRef, Vec<String>)>) -> Patc
         ..ingest("INBOX")
     };
     store
-        .ingest(acct_account(), batch, chrono::Utc::now())
+        .ingest(acct_account(), batch, jiff::Timestamp::now())
         .unwrap()
 }
 
@@ -206,7 +206,7 @@ fn a_labels_chosen_colour_survives_a_sync_that_reports_it_again() {
                     id: ChangeId::generate(),
                     changes: vec![Change::LabelUpsert(label.clone())],
                 },
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
             )
             .unwrap();
     };

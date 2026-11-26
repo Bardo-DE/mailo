@@ -104,11 +104,11 @@ fn import_locally(store: &Arc<SqliteStore>, root: &Path) -> AccountId {
         &crate::ui::fixtures::client(store),
         &source,
         &Dest::Local,
-        chrono::Utc::now(),
+        jiff::Timestamp::now(),
         &mut |_| {},
     )
     .unwrap();
-    mail_client::testing::core::account::local(store, chrono::Utc::now()).unwrap()
+    mail_client::testing::core::account::local(store, jiff::Timestamp::now()).unwrap()
 }
 
 #[tokio::test]
@@ -290,7 +290,7 @@ fn local_folders_send_nothing_and_tell_no_server() {
                     limit: 10,
                 },
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap()
         .items[0]
@@ -303,7 +303,7 @@ fn local_folders_send_nothing_and_tell_no_server() {
     ));
     let starred = store.thread(thread.id).unwrap().summary.star;
     assert_eq!(starred, Star::Starred, "starring local mail works");
-    let far = chrono::Utc::now() + chrono::TimeDelta::days(3650);
+    let far = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(87600);
     assert!(
         store.outbox_due(local, far).unwrap().is_empty(),
         "local folders' outbox is never drained, so nothing is put in it"

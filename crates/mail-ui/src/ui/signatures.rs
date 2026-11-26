@@ -289,7 +289,7 @@ fn rows(
 /// The page the composer's body writes on: never a draft, never saved as one. Its document is
 /// the signature's, and the rest is what a blank page from the identity would be.
 fn editing(kept: &Signature, identity: &Identity) -> Page {
-    let blank = Draft::blank(identity, chrono::Utc::now());
+    let blank = Draft::blank(identity, jiff::Timestamp::now());
     let mut page = Page::opened(&blank, Vec::new(), Vec::new(), &[]);
     let mut nodes = signature::nodes_of(kept);
     if !matches!(nodes.last(), Some(Node::Para { .. })) {

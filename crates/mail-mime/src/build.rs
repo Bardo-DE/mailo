@@ -1,6 +1,7 @@
 //! Domain values to RFC 5322 bytes.
 
 use crate::MimeError;
+use jiff::Timestamp;
 use mail_builder::MessageBuilder;
 use mail_builder::headers::address::Address as MailAddress;
 use mail_builder::headers::content_type::ContentType;
@@ -113,7 +114,7 @@ pub struct Resending<'a> {
     pub to: &'a [Address],
     /// `Resent-Date`. Set again as the message leaves, as a composed one's `Date` is
     /// ([`crate::restamp`]).
-    pub at: chrono::DateTime<chrono::Utc>,
+    pub at: Timestamp,
     /// What `Resent-Message-ID` is made from, with the sender's domain, as a composed
     /// message's `Message-ID` is made from its draft's: the outbox's entry goes by it too.
     pub id: DraftId,
@@ -146,7 +147,7 @@ pub fn resent(original: &[u8], resending: &Resending<'_>) -> Result<Posting, Mim
         value(&mut block, name.len() + 2);
     };
     field("Resent-Date", &|out, column| {
-        Date::new(resending.at.timestamp()).write_header(out, column)
+        Date::new(resending.at.as_second()).write_header(out, column)
     });
     field("Resent-From", &|out, column| {
         mail_addr(resending.from).write_header(out, column)
@@ -251,7 +252,7 @@ fn write(
     let mut builder = MessageBuilder::new()
         .from(mail_addr(&identity.from))
         .subject(draft.subject.as_str())
-        .date(draft.updated.timestamp())
+        .date(draft.updated.as_second())
         .message_id(message_id(draft, identity));
     // `Draft.text` is always `format=flowed` (RFC 3676): the editor writes it so, and text
     // written any other way is made so before it is kept. Unlabelled, every soft break the

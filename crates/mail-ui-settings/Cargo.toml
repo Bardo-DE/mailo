@@ -21,6 +21,7 @@ account-core.workspace = true
 account-provider.workspace = true
 # `CalendarRef`, which the Calendar page picks the calendar by.
 account-calendar.workspace = true
+jiff.workspace = true
 mail-domain.workspace = true
 mail-logic.workspace = true
 # Everything the window knows of mail: values read, commands made, servers asked, all through the
@@ -42,7 +43,6 @@ serde_json = { version = "1" }
 # What the window logs; the program installs the one logger it goes through.
 log.workspace = true
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "time", "net", "io-util", "sync"] }
-chrono.workspace = true
 uuid = { workspace = true }
 # The renderer is the UI kit's `ui-blitz` (Blitz, drawn with wgpu); dioxus itself brings none.
 dioxus = { version = "0.8.0-alpha.3" }

@@ -6,7 +6,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use account_core::AccountId;
-use chrono::{DateTime, TimeZone, Utc};
 use mail_archive::maildir::INFO;
 use mail_client::testing::{SqliteStore, Store};
 use mail_domain::id::new_account_id;
@@ -22,8 +21,8 @@ use mail_ui_kit::files::work::{
 };
 use mail_ui_kit::view::Shell;
 
-fn now() -> DateTime<Utc> {
-    Utc.timestamp_opt(1_700_000_000, 0).unwrap()
+fn now() -> jiff::Timestamp {
+    jiff::Timestamp::from_second(1_700_000_000).unwrap()
 }
 
 fn fresh_store() -> (Arc<SqliteStore>, tempfile::TempDir) {

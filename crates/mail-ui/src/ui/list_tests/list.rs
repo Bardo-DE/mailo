@@ -77,7 +77,7 @@ mod searching_in_the_window {
                     provider_threads: Vec::new(),
                     gone: vec![],
                 },
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
             )
             .unwrap();
         (store, dir)

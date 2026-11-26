@@ -14,6 +14,7 @@
 use super::{Asked, Unsaid, describe, each, kept_here, on_account, words};
 use crate::jmap::{Call, Mailboxes};
 use account_core::AccountId;
+use jiff::Timestamp;
 use mail_domain::{Filter, JmapAccountId, JmapMailboxId, LabelId, ReadState, Star, TextMatch};
 use serde_json::{Value, json};
 
@@ -90,9 +91,7 @@ fn condition(filter: &Filter, ctx: &JmapCtx<'_>) -> Result<Value, Unsaid> {
         }
         Filter::Date(range) => {
             let mut out = serde_json::Map::new();
-            let utc = |at: &chrono::DateTime<chrono::Utc>| {
-                at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
-            };
+            let utc = |at: &Timestamp| format!("{:.0}", at);
             if let Some(from) = &range.from {
                 out.insert("after".to_owned(), json!(utc(from)));
             }

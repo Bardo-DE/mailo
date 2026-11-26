@@ -6,7 +6,7 @@
 //! name (`<account>:oauth`, `openpgp:<fingerprint>`), so the same JSON serves an account's
 //! credential and a signing key.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -17,7 +17,7 @@ pub(crate) enum Stored {
     OAuth {
         access: String,
         refresh: String,
-        expires_at: DateTime<Utc>,
+        expires_at: Timestamp,
     },
     #[serde(rename = "openpgp")]
     OpenPgp(String),

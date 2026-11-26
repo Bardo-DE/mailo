@@ -1,20 +1,22 @@
 //! The transition table, row by row.
 
 use super::*;
-use chrono::TimeZone;
 
 const EVERY: Duration = Duration::from_secs(300);
 
-fn t(minute: u32, second: u32) -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 10, 1, 12, minute, second)
+fn t(minute: i8, second: i8) -> Timestamp {
+    jiff::civil::date(2026, 10, 1)
+        .at(12, minute, second, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
         .unwrap()
+        .timestamp()
 }
 
 fn secs(n: u64) -> Duration {
     Duration::from_secs(n)
 }
 
-fn current(at: DateTime<Utc>, live: Live) -> Link {
+fn current(at: Timestamp, live: Live) -> Link {
     Link::Current {
         at,
         trouble: vec![],
@@ -22,7 +24,7 @@ fn current(at: DateTime<Utc>, live: Live) -> Link {
     }
 }
 
-fn waiting(until: DateTime<Utc>, failures: u32) -> Link {
+fn waiting(until: Timestamp, failures: u32) -> Link {
     Link::Waiting {
         until,
         why: Pause::Unreachable,
@@ -62,7 +64,7 @@ fn failed(retry: Retry, pause: Pause) -> Event {
     }
 }
 
-fn go(link: &Link, event: Event, now: DateTime<Utc>) -> (Link, Vec<Effect>) {
+fn go(link: &Link, event: Event, now: Timestamp) -> (Link, Vec<Effect>) {
     step(link, event, now, EVERY)
 }
 
@@ -188,7 +190,7 @@ fn failing_now_again_and_again_backs_off_after_the_second() {
         let Link::Waiting { until, .. } = next else {
             panic!("{next:?}")
         };
-        waits.push((until - now).num_seconds());
+        waits.push(until.duration_since(now).as_secs());
         now = until;
         link = next;
     }
@@ -211,7 +213,7 @@ fn failing_after_doubles_to_the_ceiling() {
         let Link::Waiting { until, .. } = next else {
             panic!("{next:?}")
         };
-        waits.push((until - now).num_minutes());
+        waits.push(until.duration_since(now).as_mins());
         now = until;
         link = next;
     }
@@ -251,7 +253,7 @@ fn an_ordinary_named_wait_is_capped_but_a_throttle_is_honoured_in_full() {
         }
     );
     let (to, fx) = go(&running, failed(hours, Pause::Throttled), t(0, 0));
-    let until = t(0, 0) + TimeDelta::hours(3);
+    let until = t(0, 0) + SignedDuration::from_hours(3);
     assert_eq!(
         to,
         Link::Waiting {

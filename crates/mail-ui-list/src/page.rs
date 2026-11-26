@@ -9,7 +9,6 @@
 use std::collections::BTreeMap;
 use ui_components::prelude::*;
 
-use chrono::{DateTime, TimeZone, Utc};
 use dioxus::prelude::*;
 use mail_domain::{Property, Sort, SortDir, ThreadSummary, Threading};
 use mail_ui_kit::fetching::use_status;
@@ -32,15 +31,12 @@ pub struct Band<T = ThreadSummary> {
 }
 
 /// Group `threads` the way the page menu says. The input order is the list order.
-pub fn group_page<T: Borrow<ThreadSummary>, Tz: TimeZone>(
+pub fn group_page<T: Borrow<ThreadSummary>>(
     threads: Vec<T>,
     by: PageGroup,
-    now: DateTime<Utc>,
-    zone: &Tz,
-) -> Vec<Band<T>>
-where
-    Tz::Offset: std::fmt::Display,
-{
+    now: jiff::Timestamp,
+    zone: &jiff::tz::TimeZone,
+) -> Vec<Band<T>> {
     match by {
         PageGroup::None => vec![Band {
             title: None,
@@ -72,23 +68,19 @@ pub fn by_key<T: Borrow<ThreadSummary>>(
         .collect()
 }
 
-pub fn date_bands<T: Borrow<ThreadSummary>, Tz: TimeZone>(
+pub fn date_bands<T: Borrow<ThreadSummary>>(
     threads: Vec<T>,
-    now: DateTime<Utc>,
-    zone: &Tz,
-) -> Vec<Band<T>>
-where
-    Tz::Offset: std::fmt::Display,
-{
+    now: jiff::Timestamp,
+    zone: &jiff::tz::TimeZone,
+) -> Vec<Band<T>> {
     let mut today = Vec::new();
     let mut yesterday = Vec::new();
     let mut week = Vec::new();
     let mut older = Vec::new();
-    let today_date = now.with_timezone(zone).date_naive();
+    let today_date = now.to_zoned(zone.clone()).date();
     for thread in threads {
-        let days = today_date
-            .signed_duration_since(thread.borrow().last_date.with_timezone(zone).date_naive())
-            .num_days();
+        let days =
+            (today_date - thread.borrow().last_date.to_zoned(zone.clone()).date()).get_days();
         if days <= 0 {
             today.push(thread);
         } else if days == 1 {
@@ -385,21 +377,24 @@ pub fn ListMore(shell: Signal<Shell>, syncs: bool, side_hidden: Signal<bool>) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
     use mail_ui_kit::view::RowPart;
     use ui_components::prelude::{Check, MenuItem};
 
     use mail_domain::*;
 
     fn thread(name: &str, email: &str, days_ago: i64, unread: bool) -> ThreadSummary {
-        let now = Utc.with_ymd_and_hms(2026, 9, 23, 15, 0, 0).unwrap();
+        let now = jiff::civil::date(2026, 9, 23)
+            .at(15, 0, 0, 0)
+            .to_zoned(jiff::tz::TimeZone::UTC)
+            .unwrap()
+            .timestamp();
         ThreadSummary {
             subject: name.to_owned(),
             from: Address {
                 name: Some(name.to_owned()),
                 email: email.to_owned(),
             },
-            last_date: now - chrono::TimeDelta::try_days(days_ago).unwrap_or_default(),
+            last_date: now - jiff::SignedDuration::from_hours(24 * days_ago),
             read: if unread {
                 ReadState::Unread
             } else {
@@ -576,7 +571,11 @@ mod tests {
     /// with no header.
     #[test]
     fn group_page_bands() {
-        let now = Utc.with_ymd_and_hms(2026, 9, 23, 15, 0, 0).unwrap();
+        let now = jiff::civil::date(2026, 9, 23)
+            .at(15, 0, 0, 0)
+            .to_zoned(jiff::tz::TimeZone::UTC)
+            .unwrap()
+            .timestamp();
         type Row = (
             &'static str,
             Vec<ThreadSummary>,
@@ -608,7 +607,7 @@ mod tests {
             ),
         ];
         for (name, threads, group, want) in cases {
-            let bands = group_page(threads, group, now, &Utc);
+            let bands = group_page(threads, group, now, &jiff::tz::TimeZone::UTC);
             let titles: Vec<Option<&str>> =
                 bands.iter().map(|band| band.title.as_deref()).collect();
             assert_eq!(titles, want, "{name}");

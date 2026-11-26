@@ -241,19 +241,19 @@ impl Window {
 
     /// The window over the seeded store, which `seed` adds to first, first rows drawn.
     pub fn open(seed: impl FnOnce(&SqliteStore)) -> Window {
-        Window::open_at(chrono::Utc::now(), seed)
+        Window::open_at(jiff::Timestamp::now(), seed)
     }
 
     /// [`Window::open`], its wall clock starting at `base` rather than now: a lane whose
     /// expectations are dates holds the clock fixed, so no daylight-saving change falls inside it.
-    pub fn open_at(base: chrono::DateTime<chrono::Utc>, seed: impl FnOnce(&SqliteStore)) -> Window {
+    pub fn open_at(base: jiff::Timestamp, seed: impl FnOnce(&SqliteStore)) -> Window {
         Window::open_with(base, seed, |_, contexts| contexts)
     }
 
     /// [`Window::open_at`], the main window also handed what `with` adds to its contexts, given
     /// the lane's scratch directory (the window's config is its `config`).
     pub fn open_with(
-        base: chrono::DateTime<chrono::Utc>,
+        base: jiff::Timestamp,
         seed: impl FnOnce(&SqliteStore),
         with: impl FnOnce(&std::path::Path, RootContexts) -> RootContexts,
     ) -> Window {
@@ -276,8 +276,8 @@ impl Window {
                 let since = ui_components::base::time::clock::since(
                     *origin.get_or_init(ui_components::base::time::clock::now),
                 );
-                base + chrono::TimeDelta::from_std(since).unwrap_or_default()
-                    + chrono::TimeDelta::seconds(jumped.load(Ordering::Relaxed))
+                base + jiff::SignedDuration::try_from(since).unwrap_or_default()
+                    + jiff::SignedDuration::from_secs(jumped.load(Ordering::Relaxed))
             }
         });
         let printer = mail_ui_reader::print::Printer::with_dialog({
@@ -363,12 +363,12 @@ impl Window {
     /// Move the window's wall clock `by` on at once, as days passing with the window left open.
     /// The harness's own clock does not move, so no timer runs on the way: a timer the window
     /// set before sees the new time when it next fires.
-    pub fn jump(&self, by: chrono::TimeDelta) {
-        self.jumped.fetch_add(by.num_seconds(), Ordering::Relaxed);
+    pub fn jump(&self, by: jiff::SignedDuration) {
+        self.jumped.fetch_add(by.as_secs(), Ordering::Relaxed);
     }
 
     /// The window's own now, which follows the harness's clock.
-    pub fn now(&self) -> chrono::DateTime<chrono::Utc> {
+    pub fn now(&self) -> jiff::Timestamp {
         self.clock.now()
     }
 

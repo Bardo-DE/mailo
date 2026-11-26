@@ -4,7 +4,7 @@
 //! It is asked once per move of the store and shared, never per hover, and the search bar ranks
 //! people from the same answer.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_client::Client;
 use mail_client::search::{Affinity, SenderStats};
 use std::collections::HashMap;
@@ -17,7 +17,7 @@ pub struct Sender {
     /// Conversations with a message from them.
     pub threads: u32,
     /// Their newest message.
-    pub last: DateTime<Utc>,
+    pub last: Timestamp,
     /// Whether one of your accounts has sent them anything.
     pub replied: bool,
 }

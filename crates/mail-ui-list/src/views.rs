@@ -30,7 +30,7 @@ pub fn open_new(mut shell: Signal<Shell>, search: &str) {
 
 /// Open the sheet on `view`.
 pub fn open_edit(mut shell: Signal<Shell>, view: &View) {
-    let draft = ViewDraft::of(view, &shell.peek().known(), &chrono::Local);
+    let draft = ViewDraft::of(view, &shell.peek().known(), &jiff::tz::TimeZone::system());
     shell.write().view_editor = Some(draft);
 }
 
@@ -56,7 +56,7 @@ fn save(mut shell: Signal<Shell>, mut pages: Signal<u32>) {
     // or the sheet says why not.
     // Built before the match: the borrow of the shell ends here, since an answer that is already
     // known writes the shell at once.
-    let built = draft.build(&shell.peek().known(), &chrono::Local);
+    let built = draft.build(&shell.peek().known(), &jiff::tz::TimeZone::system());
     match built {
         Ok(view) => {
             let kept = view.clone();

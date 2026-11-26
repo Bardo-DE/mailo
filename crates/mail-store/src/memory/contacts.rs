@@ -10,7 +10,7 @@ use crate::contact::learn::{self, Event, Needle, Row};
 use crate::contact::ledger::{self, Ledger};
 use crate::contact::{AddressBook, Contact, Origin};
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{BlobId, DraftId, Message, MessageId};
 
 impl Inner {
@@ -25,7 +25,7 @@ impl Inner {
         draft: DraftId,
         mail_from: &str,
         rcpt_to: &[String],
-        at: DateTime<Utc>,
+        at: Timestamp,
     ) {
         let draft = self.drafts.get(&draft).cloned();
         // Learning who was written to is a hint: a send never fails over it.
@@ -109,7 +109,7 @@ impl Ledger for Inner {
         Ok(true)
     }
 
-    fn keep_print(&mut self, print: &str, _at: DateTime<Utc>) -> Result<(), StoreError> {
+    fn keep_print(&mut self, print: &str, _at: Timestamp) -> Result<(), StoreError> {
         self.sent_prints.push(print.to_owned());
         Ok(())
     }

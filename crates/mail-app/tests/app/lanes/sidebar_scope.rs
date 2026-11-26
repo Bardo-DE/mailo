@@ -69,7 +69,7 @@ fn deliver_to(store: &SqliteStore, account: AccountId, path: &str, uid: u32, sub
             raw: raw.into_bytes(),
         }],
         false,
-        chrono::Utc::now(),
+        jiff::Timestamp::now(),
     )
     .expect("the message is absorbed");
 }
@@ -89,7 +89,7 @@ fn threads_of(store: &SqliteStore, account: AccountId) -> Vec<ThreadId> {
                     limit: 100,
                 },
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .expect("the conversations")
         .items
@@ -113,7 +113,7 @@ fn thread_called(store: &SqliteStore, subject: &str) -> ThreadId {
                     limit: 1,
                 },
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .expect("the conversations")
         .items
@@ -147,12 +147,12 @@ fn two_accounts(store: &SqliteStore) {
         smtp_port: 465,
         login: None,
     };
-    let preset = mail_domain::presets::manual(YOU, &manual, chrono::Utc::now());
+    let preset = mail_domain::presets::manual(YOU, &manual, jiff::Timestamp::now());
     store
         .set_account_plan(other(), &preset.plan)
         .expect("the plan");
     store
-        .put_caps(other(), &preset.expected_caps, chrono::Utc::now())
+        .put_caps(other(), &preset.expected_caps, jiff::Timestamp::now())
         .expect("the capabilities");
     let folder = |path: &str| Folder {
         account: other(),
@@ -177,7 +177,7 @@ fn two_accounts(store: &SqliteStore) {
 
 /// The window over [`two_accounts`], with a Space of both and a Space of the first alone.
 fn opened() -> Window {
-    Window::open_with(chrono::Utc::now(), two_accounts, |dir, contexts| {
+    Window::open_with(jiff::Timestamp::now(), two_accounts, |dir, contexts| {
         let look = ui_components::prelude::SpaceLook::default();
         let spaces = space::built(
             vec![
@@ -254,7 +254,7 @@ fn seen(h: &Harness) -> Side {
 /// What the store says the sidebar should draw for `scope`: each label and folder of the
 /// accounts in it, badged with its unread conversations in those accounts.
 fn expected(store: &SqliteStore, scope: &[AccountId]) -> Side {
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let accounts = Filter::Or(scope.iter().cloned().map(Filter::Account).collect());
     let unread = |place: Filter| {
         let n = store

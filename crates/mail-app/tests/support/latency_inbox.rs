@@ -51,10 +51,14 @@ pub fn seeded(dir: &std::path::Path) -> Arc<SqliteStore> {
             None,
         );
     }
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let arrivals = (0..THREADS)
         .map(|n| {
-            let date = (now - chrono::Duration::minutes(n as i64 + 1)).to_rfc2822();
+            let date = jiff::fmt::rfc2822::to_string(
+                &(now - jiff::SignedDuration::from_mins(n as i64 + 1))
+                    .to_zoned(jiff::tz::TimeZone::UTC),
+            )
+            .expect("a date");
             Arrival {
                 remote: RemoteRef::Pop {
                     uidl: format!("latency{n}"),

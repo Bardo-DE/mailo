@@ -9,7 +9,7 @@
 use crate::accounts::Accounts;
 use crate::undo::{Undo, reverse_intent};
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{
     AccountCaps, ArchiveMeans, Change, Commit, Condstore, ExpungeMeans, FolderRoles, Judged,
     LabelId, MailboxRole, Membership, Message, MessageId, MoveExt, Op, OutboxId, Patch, ProtoOp,
@@ -19,7 +19,7 @@ use mail_domain::{
 
 /// What the server was last seen to support, or, before the first sync, nothing: a change is then
 /// made here alone and the server hears nothing, rather than hearing a guess.
-pub fn local_caps(now: DateTime<Utc>) -> AccountCaps {
+pub fn local_caps(now: Timestamp) -> AccountCaps {
     AccountCaps {
         labels: ServerLabels::LocalOnly,
         threads: ServerThreads::Jwz,
@@ -40,7 +40,7 @@ pub fn local_caps(now: DateTime<Utc>) -> AccountCaps {
 
 /// `account`'s capabilities as an act sees them: what its server was last seen to support, and
 /// [`local_caps`] where nothing has connected.
-pub fn caps_here(accounts: &Accounts, account: &AccountId, now: DateTime<Utc>) -> AccountCaps {
+pub fn caps_here(accounts: &Accounts, account: &AccountId, now: Timestamp) -> AccountCaps {
     accounts
         .caps_of(account)
         .cloned()
@@ -166,13 +166,13 @@ pub struct Acted {
 /// The commit is the operation's patch, its server half when the account has a server, and what
 /// the junk filter learns: Spam and Not Spam teach it, as Mail's Junk and Not Junk do, from the
 /// messages as they were, since what is learned is what they said and not where they went.
-pub fn act(snapshot: &ActSnapshot<'_>, acts: &[Act], now: DateTime<Utc>) -> Vec<Acted> {
+pub fn act(snapshot: &ActSnapshot<'_>, acts: &[Act], now: Timestamp) -> Vec<Acted> {
     acts.iter()
         .filter_map(|act| decide(snapshot, act, now))
         .collect()
 }
 
-fn decide(snapshot: &ActSnapshot<'_>, act: &Act, now: DateTime<Utc>) -> Option<Acted> {
+fn decide(snapshot: &ActSnapshot<'_>, act: &Act, now: Timestamp) -> Option<Acted> {
     let view = snapshot.thread(act.thread)?;
     let account = view.messages.first().map(|m| m.account.clone())?;
     // What the server actually supports, which is the only thing that decides whether an
@@ -213,7 +213,7 @@ pub(crate) fn applied(
     act: &Act,
     caps: &AccountCaps,
     has_server: bool,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Option<Acted> {
     let account = view.messages.first().map(|m| m.account.clone())?;
     let applied = act
@@ -296,11 +296,7 @@ pub struct TakeBackSnapshot<'a> {
 /// The commit is the inverse written like any other patch, the reverse queued for the server when
 /// the operation had told it anything, a move or copy not yet sent taken out of the outbox, and
 /// what the act taught the junk filter taken back.
-pub fn take_back(
-    snapshot: &TakeBackSnapshot<'_>,
-    entry: &Undo,
-    now: DateTime<Utc>,
-) -> Option<Commit> {
+pub fn take_back(snapshot: &TakeBackSnapshot<'_>, entry: &Undo, now: Timestamp) -> Option<Commit> {
     // A send to queue again is the window's to undo (`Undo::resend`).
     if entry.resend.is_some() {
         return None;

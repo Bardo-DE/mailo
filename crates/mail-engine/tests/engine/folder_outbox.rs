@@ -178,7 +178,7 @@ fn request(store: &SqliteStore, port: u16, work: FolderWork) {
     )
     .unwrap();
     store
-        .apply(acct_account(), &applied.forward, chrono::Utc::now())
+        .apply(acct_account(), &applied.forward, jiff::Timestamp::now())
         .unwrap();
     store
         .enqueue(

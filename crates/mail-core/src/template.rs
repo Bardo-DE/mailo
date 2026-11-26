@@ -4,7 +4,7 @@
 //! another client would list it as a message waiting to be sent. See `mail_domain::template`.
 
 use crate::error::CoreError;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::*;
 use mail_store::{SqliteStore, Store};
 
@@ -13,7 +13,7 @@ pub fn save(
     store: &SqliteStore,
     draft: DraftId,
     name: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Template, CoreError> {
     let draft = store.draft(draft)?;
     let template = Template::from_draft(&draft, name, now);
@@ -29,7 +29,7 @@ pub fn start(
     store: &SqliteStore,
     template: TemplateId,
     to: &[Address],
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Draft, CoreError> {
     let template = store.template(template)?;
     let mut draft = template.draft(now);

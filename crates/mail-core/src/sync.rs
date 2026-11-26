@@ -249,7 +249,7 @@ pub async fn run_with(
     secrets: Arc<dyn AccountSecrets>,
     registry: &ClientRegistry,
     accounts: &Accounts,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
     hooks: Hooks<'_>,
 ) -> Result<Vec<PassEnd>, CoreError> {
     pass_over(
@@ -281,7 +281,7 @@ async fn pass_over(
     store: &Arc<SqliteStore>,
     secrets: Arc<dyn AccountSecrets>,
     registry: &ClientRegistry,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
     mode: Mode,
     accounts: Vec<Configured>,
     hooks: Hooks<'_>,
@@ -348,25 +348,21 @@ fn sweep_blobs_later(store: &Arc<SqliteStore>) {
     let store = Arc::clone(store);
     runtime.spawn_blocking(move || {
         store
-            .sweep_blobs_daily(chrono::Utc::now())
+            .sweep_blobs_daily(jiff::Timestamp::now())
             .or_log("the stored bytes nothing names could not be swept");
     });
 }
 
 /// How long a kept pass outcome is left as it is when the next pass ends the same way. Only the
 /// freshness a window shows reads it, and a minute's difference is not one a person can see.
-const KEPT_FOR: chrono::TimeDelta = chrono::TimeDelta::minutes(1);
+const KEPT_FOR: jiff::SignedDuration = jiff::SignedDuration::from_mins(1);
 
 /// Whether `end`, ending a pass that began at `at`, says something the `stored` record does not:
 /// a different outcome, or the same one the record has held for [`KEPT_FOR`]. A pass that finds
 /// nothing is the common one, and writing it every time would tell every reader of the accounts
 /// of a change that is not one.
-fn worth_keeping(
-    stored: &mail_store::Passes,
-    end: &PassEnd,
-    at: chrono::DateTime<chrono::Utc>,
-) -> bool {
-    let recent = |kept: chrono::DateTime<chrono::Utc>| at.signed_duration_since(kept) < KEPT_FOR;
+fn worth_keeping(stored: &mail_store::Passes, end: &PassEnd, at: jiff::Timestamp) -> bool {
+    let recent = |kept: jiff::Timestamp| at.duration_since(kept) < KEPT_FOR;
     match end {
         PassEnd::Finished(_) => {
             stored.failed.is_some() || stored.finished.is_none_or(|kept| !recent(kept))
@@ -383,7 +379,7 @@ fn worth_keeping(
 /// that has not been fetched in days ([`fresh`]). `at` is when the pass began: its mail is as
 /// current as that. A cancelled pass says nothing either way and is not kept, and one that ended
 /// as the record already says is kept again only once the record is [`KEPT_FOR`] old.
-fn remember(store: &SqliteStore, end: &PassEnd, at: chrono::DateTime<chrono::Utc>) {
+fn remember(store: &SqliteStore, end: &PassEnd, at: jiff::Timestamp) {
     let account = match end {
         PassEnd::Finished(report) => report.account.clone(),
         PassEnd::Failed { account, .. } | PassEnd::Cancelled { account, .. } => account.clone(),
@@ -447,7 +443,7 @@ pub(crate) async fn renewed(
     credential: Credential,
     secrets: &dyn AccountSecrets,
     registry: &ClientRegistry,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
 ) -> Result<Credential, CoreError> {
     renewed_typed(account, credential, secrets, registry, now)
         .await
@@ -460,7 +456,7 @@ async fn renewed_typed(
     credential: Credential,
     secrets: &dyn AccountSecrets,
     registry: &ClientRegistry,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
 ) -> Result<Credential, Failure> {
     let AuthPlan::OAuth { issuer, scopes } = &account.plan.auth else {
         return Ok(credential);
@@ -540,10 +536,10 @@ fn renewal_for(
 }
 
 /// The clock a renewal reads in `mode`. See [`renewal_for`].
-fn clock_for(mode: Mode, now: chrono::DateTime<chrono::Utc>) -> Now {
+fn clock_for(mode: Mode, now: jiff::Timestamp) -> Now {
     match mode {
         Mode::Once => Arc::new(move || now),
-        Mode::Watch => Arc::new(chrono::Utc::now),
+        Mode::Watch => Arc::new(jiff::Timestamp::now),
     }
 }
 
@@ -613,7 +609,7 @@ const REMOVED_PER_PASS: u32 = 100;
 struct Removing<'a> {
     store: &'a SqliteStore,
     account: &'a Configured,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
 }
 
 /// After a POP3 pass, remove the server's copies the account no longer wants there
@@ -640,7 +636,7 @@ async fn remove_copies(
         Remove::Never => return,
         Remove::AfterDays(days) => store.copies_held_before(
             &inbox,
-            now - chrono::TimeDelta::days(i64::from(days.max(1))),
+            now - jiff::SignedDuration::from_hours(24 * i64::from(days.max(1))),
             REMOVED_PER_PASS,
         ),
         Remove::WhenDeleted => store.copies_deleted_here(&inbox, REMOVED_PER_PASS),
@@ -673,7 +669,7 @@ async fn sending_token(
     account: &Configured,
     secrets: &dyn AccountSecrets,
     registry: &ClientRegistry,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
 ) -> Result<(), Failure> {
     let AuthPlan::OAuth { issuer, .. } = &account.plan.auth else {
         return Ok(());
@@ -705,7 +701,7 @@ pub async fn check_sign_in(
     accounts: &Accounts,
     address: &str,
     secrets: Arc<dyn AccountSecrets>,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
 ) -> Result<(), CoreError> {
     let address = address.to_lowercase();
     let account = accounts
@@ -869,7 +865,7 @@ pub async fn fetch_part_with(
     accounts: &Accounts,
     message: mail_domain::MessageId,
     section: &mail_domain::Section,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
 ) -> Result<(), CoreError> {
     use mail_store::Store as _;
     let owner = store.message(message)?.account;
@@ -904,7 +900,7 @@ pub async fn drain_with(
     registry: &ClientRegistry,
     accounts: &Accounts,
     account: AccountId,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
 ) -> Result<SyncReport, CoreError> {
     let account = connected_one(accounts, &account)
         .ok_or_else(|| gone(store, &account, CoreError::AccountGone))?;
@@ -946,7 +942,7 @@ pub async fn drive<B: mail_proto::Backend>(
     account: &Configured,
     mailboxes: &[MailboxRef],
     cancel: &mut mail_runtime::Cancel,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
 ) -> PassEnd {
     let result = pass(engine, mailboxes, account, cancel, now, None).await;
     ended(account, result, None)
@@ -976,7 +972,7 @@ async fn pass<B: mail_proto::Backend>(
     mailboxes: &[MailboxRef],
     account: &Configured,
     cancel: &mut mail_runtime::Cancel,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
     emit: Emit<'_>,
 ) -> Result<Done, Failure> {
     let passed = pass_on(engine, mailboxes, account, cancel, now, emit).await;
@@ -990,7 +986,7 @@ async fn pass_on<B: mail_proto::Backend>(
     mailboxes: &[MailboxRef],
     account: &Configured,
     cancel: &mut mail_runtime::Cancel,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
     emit: Emit<'_>,
 ) -> Result<Done, Failure> {
     // Reachability first, so an unreachable server reports once rather than three times as each
@@ -1087,7 +1083,7 @@ fn arrival(
     account: &Configured,
     caps: &mail_domain::AccountCaps,
     arrived: &[mail_domain::MessageId],
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
     done: &mut Done,
 ) {
     let has_server = account.plan.incoming.caps().has_server;
@@ -1147,7 +1143,7 @@ async fn one_mailbox<B: mail_proto::Backend>(
     mailbox: &MailboxRef,
     keep: crate::offline::Keep,
     cancel: &mut mail_runtime::Cancel,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
     done: &mut Done,
     emit: Emit<'_>,
 ) -> Result<(), Failure> {
@@ -1260,7 +1256,7 @@ pub async fn folder_now_with(
     registry: &ClientRegistry,
     accounts: &Accounts,
     mailbox: &MailboxRef,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
     wanted: mail_runtime::wanted::Wanted,
 ) -> Result<PassEnd, CoreError> {
     let account = connected_one(accounts, &mailbox.account)
@@ -1463,10 +1459,9 @@ fn sasl_for(plan: &AccountPlan) -> Vec<SaslMech> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeDelta;
 
-    fn seen(minutes: i64) -> chrono::DateTime<chrono::Utc> {
-        crate::support_tests::now() + TimeDelta::minutes(minutes)
+    fn seen(minutes: i64) -> jiff::Timestamp {
+        crate::support_tests::now() + jiff::SignedDuration::from_mins(minutes)
     }
 
     fn finished_end() -> PassEnd {
@@ -1542,7 +1537,7 @@ mod tests {
         assert!(!worth_keeping(
             &finished,
             &finished_end(),
-            seen(0) + TimeDelta::seconds(59)
+            seen(0) + jiff::SignedDuration::from_secs(59)
         ));
         assert!(worth_keeping(&finished, &finished_end(), seen(1)));
         let failed = mail_store::Passes {
@@ -1555,7 +1550,7 @@ mod tests {
         assert!(!worth_keeping(
             &failed,
             &failed_end("down"),
-            seen(0) + TimeDelta::seconds(59)
+            seen(0) + jiff::SignedDuration::from_secs(59)
         ));
         assert!(worth_keeping(&failed, &failed_end("down"), seen(1)));
     }
@@ -1590,8 +1585,16 @@ mod tests {
         seed_readable(&store, id.clone(), "ada@example.test");
         let writes = store.subscribe();
         remember(&store, &finished_end(), seen(0));
-        remember(&store, &finished_end(), seen(0) + TimeDelta::seconds(20));
-        remember(&store, &finished_end(), seen(0) + TimeDelta::seconds(40));
+        remember(
+            &store,
+            &finished_end(),
+            seen(0) + jiff::SignedDuration::from_secs(20),
+        );
+        remember(
+            &store,
+            &finished_end(),
+            seen(0) + jiff::SignedDuration::from_secs(40),
+        );
         assert_eq!(writes.try_iter().count(), 1);
         assert_eq!(store.passes(id).unwrap().finished, Some(seen(0)));
     }

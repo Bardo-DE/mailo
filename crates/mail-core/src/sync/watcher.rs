@@ -14,7 +14,7 @@ use crate::fetch::{Event, Trigger};
 use crate::mail::{Mail, SyncOps};
 use crate::notify::{Notifier, Whom};
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_engine::schedule::{
     Change, Daemon, End, Host, ListenCall, Local, Lost, Note, PassCall, Schedule, Scheduler,
 };
@@ -38,7 +38,7 @@ pub type Asked = watch::Receiver<u64>;
 /// the Sent copy a composer's reminder was waiting to join, and one may simply have come due.
 /// Only a watch that announces sweeps, so that a reminder coming back is said by whoever brings
 /// it back: a quiet watch leaves it to the window.
-pub fn told(end: &PassEnd, announce: Announce<'_>, at: DateTime<Utc>, tell: &dyn Fn(Watched)) {
+pub fn told(end: &PassEnd, announce: Announce<'_>, at: Timestamp, tell: &dyn Fn(Watched)) {
     tell(Watched::Pass(end.clone()));
     let PassEnd::Finished(report) = end else {
         return;
@@ -224,7 +224,7 @@ pub async fn answer(asked: Option<Asked>, mail: &Mail, tx: UnboundedSender<Note>
 
 /// When each account with a server last finished a pass, as the store has it, whichever process
 /// ran the pass. Accounts that cannot be read are none, and logged.
-pub fn finished(mail: &Mail) -> BTreeMap<AccountId, Option<DateTime<Utc>>> {
+pub fn finished(mail: &Mail) -> BTreeMap<AccountId, Option<Timestamp>> {
     intervals(mail)
         .into_iter()
         .map(|(account, _)| {
@@ -314,7 +314,7 @@ impl Watching<'_> {
 }
 
 impl Host for Watching<'_> {
-    fn now(&self) -> DateTime<Utc> {
+    fn now(&self) -> Timestamp {
         self.mail.now()
     }
 

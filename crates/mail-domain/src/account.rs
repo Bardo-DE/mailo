@@ -12,7 +12,7 @@ use crate::incoming::Server;
 use crate::state::{IsDefault, MailboxRole};
 use account_core::AccountId;
 use account_provider::Issuer;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
@@ -295,7 +295,7 @@ pub struct AccountCaps {
     #[serde(default)]
     pub connections: ConnectionBudget,
     /// When these were last observed. Stale caps are re-fetched on connect.
-    pub observed_at: DateTime<Utc>,
+    pub observed_at: Timestamp,
 }
 
 /// Whether the server can hold label membership.

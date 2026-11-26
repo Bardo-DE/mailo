@@ -6,7 +6,7 @@
 use super::{JmapEngine, Whole, email_ids};
 use crate::search::{SERVER_HITS, Searched, ServerHits};
 use crate::{RuntimeError, SyncReport};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{Filter, LabelId, RemoteRef};
 use mail_proto::jmap::{CORE, MAIL, QueryPage};
 use mail_proto::search::Asked;
@@ -23,7 +23,7 @@ impl JmapEngine {
         &mut self,
         filter: &Filter,
         labels: &[(LabelId, String)],
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Searched, RuntimeError> {
         let result = self.searched(filter, labels, now).await;
         if let Err(e) = &result {
@@ -36,7 +36,7 @@ impl JmapEngine {
         &mut self,
         filter: &Filter,
         labels: &[(LabelId, String)],
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Searched, RuntimeError> {
         let mailboxes = self.refresh_mailboxes(now).await?;
         let ctx = JmapCtx {

@@ -3,7 +3,6 @@
 //! A search box reads a word it does not know as text; a rule runs unseen on every message that
 //! arrives, so it must not.
 
-use chrono::TimeZone;
 use mail_domain::{Filter, LabelId};
 
 /// Why a condition cannot be a rule's.
@@ -37,10 +36,10 @@ pub enum ConditionError {
 ///
 /// `is:vip` is read as the clause it is, which asks the VIP list whenever the rule runs: a rule
 /// follows the list, and does not keep the people on it when the rule was saved.
-pub fn read_condition<Tz: TimeZone>(
+pub fn read_condition(
     text: &str,
     labels: &[(String, LabelId)],
-    zone: &Tz,
+    zone: &jiff::tz::TimeZone,
 ) -> Result<Filter, ConditionError> {
     if text.trim().is_empty() {
         return Err(ConditionError::Blank);
@@ -93,7 +92,6 @@ fn refused(word: &str, field: String, value: &str) -> ConditionError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Utc;
 
     #[test]
     fn a_condition_the_rules_cannot_read_is_refused_by_kind() {
@@ -136,7 +134,11 @@ mod tests {
             ("   ", Blank),
         ];
         for (typed, expect) in cases {
-            assert_eq!(read_condition(typed, &[], &Utc), Err(expect), "{typed:?}");
+            assert_eq!(
+                read_condition(typed, &[], &jiff::tz::TimeZone::UTC),
+                Err(expect),
+                "{typed:?}"
+            );
         }
         // What a search reads as text but a rule reads fine: a phrase, a negation, a plain word.
         for fine in [
@@ -145,7 +147,7 @@ mod tests {
             "subject:\"re: lunch\"",
         ] {
             assert!(
-                read_condition(fine, &[], &Utc).is_ok(),
+                read_condition(fine, &[], &jiff::tz::TimeZone::UTC).is_ok(),
                 "{fine:?} was refused"
             );
         }

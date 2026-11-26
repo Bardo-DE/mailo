@@ -1,6 +1,5 @@
 //! The pipeline against the real SQLite index, where every other test uses a fake [`Source`].
 
-use chrono::Utc;
 use mail_logic::search::{Affinity, QUICK_LIMIT, rank_query};
 
 use super::StoreSource;
@@ -13,7 +12,7 @@ fn subjects(input: &str, store: &mail_store::SqliteStore) -> Vec<String> {
         input,
         &StoreSource(store),
         &Affinity::default(),
-        &Utc,
+        &jiff::tz::TimeZone::UTC,
         &mail_logic::query::unnamed,
         QUICK_LIMIT,
         at(900),

@@ -3,7 +3,7 @@
 //! account's absence from everything that talks to a server.
 
 use account_core::{AccountId, Credential, SecretKey};
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use mail_archive::maildir::INFO;
 use mail_archive::mbox;
 use mail_cli as cli;
@@ -19,8 +19,8 @@ use mail_domain::*;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-fn now() -> DateTime<Utc> {
-    Utc.timestamp_opt(1_700_000_000, 0).unwrap()
+fn now() -> Timestamp {
+    Timestamp::from_second(1_700_000_000).unwrap()
 }
 
 fn fresh_store() -> (Arc<SqliteStore>, tempfile::TempDir) {
@@ -480,7 +480,7 @@ fn a_message_with_no_body_yet_is_skipped_and_counted() {
                     labels: vec![],
                 }],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     let chosen = export::select(&store, "inbox", now()).unwrap();
@@ -564,7 +564,7 @@ fn a_message_rebuilt_from_its_parts_is_not_exported_as_the_message_even_once_its
                     labels: vec![],
                 }],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     let chosen = export::select(&store, "inbox", now()).unwrap();
@@ -685,7 +685,7 @@ fn sync_never_touches_the_local_account() {
                 id: ChangeId::generate(),
                 changes: vec![Change::DraftUpsert(Box::new(draft.clone()))],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     let refused = compose::send(&store, draft.id, now())

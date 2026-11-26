@@ -10,7 +10,6 @@ use account_sheet::{
     Entry, FieldAnswer, FieldKind, FieldSpec, FieldValue, Protocol, SignInFault, SignInInput,
     manual_form,
 };
-use chrono::Utc;
 use mail_client::discover::{Failed, Found, Gap, Source};
 use mail_client::testing::core::account::Setup;
 use mail_domain::presets::{self, Manual};
@@ -69,7 +68,7 @@ pub(super) fn imap_found(address: &str) -> Found {
     };
     Found {
         source: Source::Autoconfig,
-        preset: presets::manual(address, &manual, Utc::now()),
+        preset: presets::manual(address, &manual, jiff::Timestamp::now()),
     }
 }
 
@@ -453,7 +452,7 @@ async fn no_servers_found_asks_for_the_typed_server_form_and_adds_imap_and_smtp_
     let want = Setup::Discovered(Box::new(presets::manual(
         "ada@example.test",
         &manual,
-        Utc::now(),
+        jiff::Timestamp::now(),
     )));
     // `expected_caps.observed_at` is the moment it was made: compare the plan.
     match (&setup, &want) {

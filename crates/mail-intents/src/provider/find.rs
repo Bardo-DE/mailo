@@ -6,7 +6,8 @@ use crate::wire::{
     AppRefusal, EntityId, EntityRef, Hit, Invocation, Label, Labelled, Outcome, Output, Preview,
     Snip, Target,
 };
-use chrono::{Local, Utc};
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use mail_core::{SqliteStore, Store};
 use mail_domain::{Address, Message, ThreadId, ThreadSummary};
 use mail_logic::when::{Clock, Stamp, stamp};
@@ -48,7 +49,7 @@ fn entity_of(summary: &ThreadSummary, space: &str, hours: Clock) -> EntityRef {
             format!(
                 "{}, {}",
                 who(&summary.from),
-                stamp(summary.last_date, &Local, Stamp::Full, hours)
+                stamp(summary.last_date, &TimeZone::system(), Stamp::Full, hours)
             ),
             space,
         ),
@@ -65,10 +66,10 @@ impl Provider {
             text,
             &mail_core::search::StoreSource(self.store.as_ref()),
             &mail_logic::search::Affinity::default(),
-            &Local,
+            &TimeZone::system(),
             &named,
             mail_logic::search::first(LIMIT.saturating_add(mail_logic::search::TOP_LIMIT)),
-            Utc::now(),
+            Timestamp::now(),
         )
         .map_err(|why| AppRefusal::Failed(why.to_string()))?;
         let top: Vec<ThreadSummary> = searched.top.into_iter().map(|(found, _)| found).collect();
@@ -191,7 +192,7 @@ impl Provider {
                             .collect(),
                         SPACE,
                     ),
-                    at: message.date.timestamp(),
+                    at: message.date.as_second(),
                 })
                 .collect(),
         }
@@ -210,7 +211,7 @@ fn thread_text(store: &SqliteStore, thread: &mail_domain::Thread, hours: Clock) 
             "\n--- {} <{}>  {}\n{}\n",
             message.from.name.as_deref().unwrap_or(""),
             message.from.email,
-            stamp(message.date, &Local, Stamp::Full, hours),
+            stamp(message.date, &TimeZone::system(), Stamp::Full, hours),
             message
                 .body
                 .text()

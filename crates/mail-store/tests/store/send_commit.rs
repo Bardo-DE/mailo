@@ -50,7 +50,7 @@ fn save(store: &dyn Store, draft: &Draft) {
         .apply(
             acct_account(),
             &patch(vec![Change::DraftUpsert(Box::new(draft.clone()))]),
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
 }
@@ -117,7 +117,7 @@ fn both() -> Both {
     b
 }
 
-fn sends(store: &dyn Store) -> Vec<(DraftId, chrono::DateTime<chrono::Utc>)> {
+fn sends(store: &dyn Store) -> Vec<(DraftId, jiff::Timestamp)> {
     store
         .outbox_due(acct_account(), at(10_000_000))
         .unwrap()

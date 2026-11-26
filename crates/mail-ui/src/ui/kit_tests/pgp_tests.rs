@@ -7,7 +7,6 @@
 use std::cell::Cell;
 use std::sync::Arc;
 
-use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
 use mail_client::message::{Looks, Read};
@@ -29,8 +28,8 @@ use mail_ui_reader::reading::Reader;
 pub(super) const ME: &str = "me@example.test";
 const BEA: &str = "bea@example.test";
 
-fn now() -> DateTime<Utc> {
-    Utc::now()
+fn now() -> jiff::Timestamp {
+    jiff::Timestamp::now()
 }
 
 /// The window's seams, with `secrets` as the keyring and nothing else reachable.

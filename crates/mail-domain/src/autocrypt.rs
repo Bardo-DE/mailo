@@ -9,7 +9,7 @@
 //! [`crate::PgpKey`] rows the peer state points at by fingerprint.
 
 use crate::pgp::Fingerprint;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// Whether a correspondent asked for encrypted replies.
@@ -29,14 +29,14 @@ pub struct AutocryptPeer {
     /// The address, lower-cased.
     pub address: String,
     /// When mail from them was last seen. `None` for a peer known only by gossip.
-    pub last_seen: Option<DateTime<Utc>>,
+    pub last_seen: Option<Timestamp>,
     /// When their last Autocrypt header was seen.
-    pub autocrypt_timestamp: Option<DateTime<Utc>>,
+    pub autocrypt_timestamp: Option<Timestamp>,
     /// The key that header carried.
     pub key: Option<Fingerprint>,
     pub prefer_encrypt: PreferEncrypt,
     /// When a third party last gossiped a key for them.
-    pub gossip_timestamp: Option<DateTime<Utc>>,
+    pub gossip_timestamp: Option<Timestamp>,
     /// The key that gossip carried.
     pub gossip_key: Option<Fingerprint>,
 }
@@ -48,7 +48,7 @@ pub struct Sighting {
     pub address: String,
     /// The message's effective date: its `Date`, or the moment it arrived if that is earlier.
     /// See [`effective_date`].
-    pub at: DateTime<Utc>,
+    pub at: Timestamp,
     /// The key and preference its one valid `Autocrypt` header carried, if it had one.
     pub header: Option<(Fingerprint, PreferEncrypt)>,
 }
@@ -56,7 +56,7 @@ pub struct Sighting {
 /// The date the rules compare: the message's own `Date`, unless that is later than when it
 /// arrived. A `Date` in the future would otherwise pin the state against every real message
 /// after it (Autocrypt Level 1, "effective date").
-pub fn effective_date(date: Option<DateTime<Utc>>, arrived: DateTime<Utc>) -> DateTime<Utc> {
+pub fn effective_date(date: Option<Timestamp>, arrived: Timestamp) -> Timestamp {
     date.map_or(arrived, |date| date.min(arrived))
 }
 
@@ -107,7 +107,7 @@ pub fn gossip(
     before: Option<AutocryptPeer>,
     address: &str,
     key: Fingerprint,
-    at: DateTime<Utc>,
+    at: Timestamp,
 ) -> AutocryptPeer {
     let peer = before.unwrap_or_else(|| AutocryptPeer {
         address: address.trim().to_ascii_lowercase(),
@@ -132,8 +132,8 @@ pub fn gossip(
 mod tests {
     use super::*;
 
-    fn at(n: i64) -> DateTime<Utc> {
-        DateTime::from_timestamp(1_700_000_000 + n * 86_400, 0).unwrap()
+    fn at(n: i64) -> Timestamp {
+        Timestamp::from_second(1_700_000_000 + n * 86_400).unwrap()
     }
 
     const A: Fingerprint = Fingerprint::V4([0xA; 20]);

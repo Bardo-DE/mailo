@@ -1,7 +1,7 @@
 //! Reading what the window shows and what it stored, for every lane: the list's rows, the
 //! search panel's rows, an open menu's items, and the outbox's submissions.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_core::{SqliteStore, Store};
 use mail_domain::{
     DraftId, Filter, MailboxRole, PageReq, Property, ProtoOp, Query, Sort, SortDir, TextMatch,
@@ -90,7 +90,7 @@ pub struct Queued {
 
 /// Every submission in the outbox, due or not.
 pub fn queued(store: &SqliteStore) -> Vec<Queued> {
-    let far = chrono::Utc::now() + chrono::Duration::days(3650);
+    let far = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(24 * 3650);
     store
         .outbox_due(account(), far)
         .expect("the outbox reads")
@@ -120,7 +120,7 @@ pub fn parsed(raw: &str) -> mail_mime::Parsed {
 }
 
 /// The conversations `filter` lists at `at`, newest first.
-pub fn listed(store: &SqliteStore, filter: Filter, at: DateTime<Utc>) -> Vec<ThreadSummary> {
+pub fn listed(store: &SqliteStore, filter: Filter, at: Timestamp) -> Vec<ThreadSummary> {
     let query = Query {
         filter,
         sort: Sort {
@@ -140,7 +140,7 @@ pub fn conversation(store: &SqliteStore, subject: &str) -> ThreadSummary {
     let found = listed(
         store,
         Filter::Subject(TextMatch::Contains(subject.to_owned())),
-        Utc::now(),
+        Timestamp::now(),
     );
     found
         .into_iter()
@@ -149,7 +149,7 @@ pub fn conversation(store: &SqliteStore, subject: &str) -> ThreadSummary {
 }
 
 /// The subjects the Inbox lists at `at`, as the window and the CLI ask for it.
-pub fn inbox_at(store: &SqliteStore, at: DateTime<Utc>) -> Vec<String> {
+pub fn inbox_at(store: &SqliteStore, at: Timestamp) -> Vec<String> {
     listed(
         store,
         mail_logic::mailbox_filter::for_role(MailboxRole::Inbox),

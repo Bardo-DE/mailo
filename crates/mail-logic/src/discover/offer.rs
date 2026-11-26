@@ -11,7 +11,7 @@ use crate::account::Setup;
 use crate::password::Password;
 use account_core::Tls as Secured;
 use account_sheet::{Hop, MailServers, Manual as Typed};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::presets::{self, Manual, ManualPop3, Preset};
 use mail_domain::{HttpAuth, Incoming, Outgoing, Tls};
 
@@ -65,7 +65,7 @@ pub fn typed(
     address: &str,
     typed: Typed,
     password: Option<Password>,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> (Setup, Option<Password>) {
     match typed {
         Typed::Imap(servers) => {

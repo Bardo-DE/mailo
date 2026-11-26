@@ -8,7 +8,7 @@
 
 use crate::{CallError, Client, SigningKeys};
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_core::account::{Added, Credentials, RemoveError, Removed, Setup};
 use mail_core::sync::Configured;
 use mail_core::sync::report::PassEnd;
@@ -199,7 +199,7 @@ impl Net<'_> {
         issuer: account_provider::Issuer,
         scopes: &[String],
         on_url: &dyn Fn(&str),
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<account_core::Credential, String> {
         let mail = self.mail();
         let saved = mail.oauth_clients().saved();
@@ -330,7 +330,7 @@ impl Net<'_> {
     pub fn lookup_key(
         &self,
         address: &str,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Option<PgpKey>, crate::protect::PgpError> {
         let mail = self.mail();
         Self::wait(
@@ -355,7 +355,7 @@ impl Net<'_> {
         &self,
         found: &mail_core::unsubscribe::Found,
         http: &reqwest::Client,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<mail_core::unsubscribe::Outcome, CallError> {
         let mail = self.mail();
         Self::wait(
@@ -369,7 +369,7 @@ impl Net<'_> {
     pub fn discover(
         &self,
         address: &str,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<mail_logic::discover::Found, mail_logic::discover::Failed> {
         let mail = self.mail();
         Self::wait(&mail, mail_core::discover::search(address, now))
@@ -388,7 +388,7 @@ impl Net<'_> {
         manual: Option<&Setup>,
         microsoft: bool,
         graph: bool,
-        now: DateTime<Utc>,
+        now: Timestamp,
         proof: Proof<'_>,
     ) -> Result<Added, CallError> {
         let mail = self.mail();
@@ -412,7 +412,7 @@ impl Net<'_> {
     pub fn switch_to_graph(
         &self,
         account: AccountId,
-        now: DateTime<Utc>,
+        now: Timestamp,
         proof: Proof<'_>,
     ) -> Result<Added, CallError> {
         let mail = self.mail();
@@ -430,7 +430,7 @@ impl Net<'_> {
     }
 
     /// Sign in to `address`'s server once, to see that its password is right.
-    pub fn check_sign_in(&self, address: &str, now: DateTime<Utc>) -> Result<(), CallError> {
+    pub fn check_sign_in(&self, address: &str, now: Timestamp) -> Result<(), CallError> {
         let mail = self.mail();
         let secrets = mail.secrets();
         let accounts = mail.roster().map_err(CallError::from)?;
@@ -497,7 +497,7 @@ pub struct SignIn<'a> {
     pub browse: &'a dyn Fn(&str) -> std::io::Result<()>,
     pub profiles: &'a mail_core::account::direct::Profiles,
     pub wait: std::time::Duration,
-    pub now: DateTime<Utc>,
+    pub now: Timestamp,
 }
 
 impl std::fmt::Debug for SignIn<'_> {

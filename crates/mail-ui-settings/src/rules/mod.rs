@@ -25,7 +25,6 @@ pub mod vacation;
 pub mod when;
 pub mod work;
 
-use chrono::Utc;
 use dioxus::prelude::*;
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
@@ -171,12 +170,12 @@ fn apply(rule: Rule, phase: Signal<Phase>, mut running: Signal<String>) {
     let client = mail_ui_kit::live::client();
     let of = client
         .rules_manage()
-        .conversations(rule.account.clone(), Utc::now());
+        .conversations(rule.account.clone(), jiff::Timestamp::now());
     running.set(rule.name.clone());
     run(
         phase,
         of,
-        move |report| work::run(&client, &rule, Utc::now(), report),
+        move |report| work::run(&client, &rule, jiff::Timestamp::now(), report),
         // What it wrote draws the window again: nothing more to do after.
         || {},
     );
@@ -194,7 +193,9 @@ fn push(row: AccountRow, mut said: Said) {
         .unwrap_or_else(Pusher::server)
         .0;
     spawn(async move {
-        let done = tokio::task::spawn_blocking(move || put(&client, &row, &push, Utc::now())).await;
+        let done =
+            tokio::task::spawn_blocking(move || put(&client, &row, &push, jiff::Timestamp::now()))
+                .await;
         let failed = match done {
             Ok(Ok(_)) => return,
             Ok(Err(why)) => why,
@@ -222,8 +223,10 @@ fn push_away(row: AccountRow, mut said: Said) {
         .unwrap_or_else(AwaySetter::server)
         .0;
     spawn(async move {
-        let done =
-            tokio::task::spawn_blocking(move || set_away(&client, &row, &set, Utc::now())).await;
+        let done = tokio::task::spawn_blocking(move || {
+            set_away(&client, &row, &set, jiff::Timestamp::now())
+        })
+        .await;
         let failed = match done {
             Ok(Ok(())) => return,
             Ok(Err(why)) => why,

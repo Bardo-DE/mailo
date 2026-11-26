@@ -6,8 +6,8 @@
 //! comes back on Thursday. A typed time goes through [`mail_logic::follow_up::due`], which reads it as
 //! snooze does. The reminder is held until the message has left (`mail_logic::follow_up`).
 
-use chrono::{DateTime, TimeZone, Utc};
 use dioxus::prelude::*;
+use jiff::{Timestamp, tz::TimeZone};
 use mail_logic::when::Clock;
 
 use super::page::{Float, Page};
@@ -34,21 +34,18 @@ pub enum Remind {
     /// One of [`mail_logic::follow_up::CHOICES`], by its key, counted from when the message leaves.
     After(&'static str),
     /// A time typed into "Pick a time…".
-    At(DateTime<Utc>),
+    At(Timestamp),
 }
 
 impl Remind {
     /// The reminder's time for a message leaving at `leaves`, or `None` for no reminder. A typed
     /// time that is not after the message leaves is refused, in words.
-    pub fn due<Tz: TimeZone>(
+    pub fn due(
         self,
-        leaves: DateTime<Utc>,
-        zone: &Tz,
+        leaves: Timestamp,
+        zone: &TimeZone,
         clock: Clock,
-    ) -> Result<Option<DateTime<Utc>>, String>
-    where
-        Tz::Offset: std::fmt::Display,
-    {
+    ) -> Result<Option<Timestamp>, String> {
         match self {
             Remind::Off => Ok(None),
             Remind::After(key) => mail_logic::follow_up::due(key, leaves, zone, clock)
@@ -63,10 +60,7 @@ impl Remind {
     }
 
     /// What the row's button says.
-    pub fn shown<Tz: TimeZone>(self, now: DateTime<Utc>, zone: &Tz, clock: Clock) -> String
-    where
-        Tz::Offset: std::fmt::Display,
-    {
+    pub fn shown(self, now: Timestamp, zone: &TimeZone, clock: Clock) -> String {
         match self {
             Remind::Off => "Off".to_owned(),
             Remind::After(key) => mail_logic::follow_up::CHOICES
@@ -81,15 +75,12 @@ impl Remind {
 
 /// The reminder's choices: the named times, each with the date it means if the message left now,
 /// then "Pick a Time…", the current one checked. What Send ▾ › Remind Me If No Reply lists.
-pub(crate) fn remind_choices<Tz: TimeZone>(
+pub(crate) fn remind_choices(
     remind: Remind,
-    now: DateTime<Utc>,
-    zone: &Tz,
+    now: Timestamp,
+    zone: &TimeZone,
     clock: Clock,
-) -> Vec<MenuItem>
-where
-    Tz::Offset: std::fmt::Display,
-{
+) -> Vec<MenuItem> {
     let row = |key: &str, icon, name: &str, help: Option<String>, on: bool| MenuItem {
         help,
         right: Right::Check(on),
@@ -117,15 +108,12 @@ where
 }
 
 /// The Remind row's menu: "Off" first, which is the way back to the default, then the choices.
-pub fn remind_items<Tz: TimeZone>(
+pub fn remind_items(
     remind: Remind,
-    now: DateTime<Utc>,
-    zone: &Tz,
+    now: Timestamp,
+    zone: &TimeZone,
     clock: Clock,
-) -> Vec<MenuItem>
-where
-    Tz::Offset: std::fmt::Display,
-{
+) -> Vec<MenuItem> {
     let mut items = vec![MenuItem {
         right: Right::Check(remind == Remind::Off),
         ..MenuItem::icon(OFF_KEY, Icon::X, "Off")
@@ -154,15 +142,12 @@ pub fn pick_remind(page: &mut Page, key: &str) {
 
 /// Enter in the field: the typed time becomes the reminder. Refused, the field stays open with
 /// its reason under it.
-pub(crate) fn choose_remind<Tz: TimeZone>(
+pub(crate) fn choose_remind(
     page: &mut Page,
-    now: DateTime<Utc>,
-    zone: &Tz,
+    now: Timestamp,
+    zone: &TimeZone,
     clock: Clock,
-) -> Result<DateTime<Utc>, String>
-where
-    Tz::Offset: std::fmt::Display,
-{
+) -> Result<Timestamp, String> {
     let Float::PickRemind(typed) = &page.float else {
         return Err("Type a time".to_owned());
     };
@@ -182,8 +167,8 @@ pub(crate) fn RemindRow(page: Signal<Page>) -> Element {
     }
     let now = mail_ui_kit::clock::now();
     let hours = mail_ui_kit::clock::hours();
-    let items = remind_items(remind, now, &chrono::Local, hours);
-    let shown = remind.shown(now, &chrono::Local, hours);
+    let items = remind_items(remind, now, &jiff::tz::TimeZone::system(), hours);
+    let shown = remind.shown(now, &jiff::tz::TimeZone::system(), hours);
     rsx! {
         ChoiceRow {
             page,
@@ -209,14 +194,14 @@ pub fn PickRemind(page: Signal<Page>, anchor: Option<MountedRef>) -> Element {
     };
     let now = mail_ui_kit::clock::now();
     let hours = mail_ui_kit::clock::hours();
-    let reading = mail_logic::follow_up::due(&typed, now, &chrono::Local, hours);
+    let reading = mail_logic::follow_up::due(&typed, now, &jiff::tz::TimeZone::system(), hours);
     // What it reads is help under the field; a phrase it cannot read is the field's own refusal.
     let (validity, says) = match &reading {
         Ok(at) => (
             Validity::Valid,
             Some(format!(
                 "Back {} if nobody answers",
-                when_in_sentence(*at, now, &chrono::Local, hours)
+                when_in_sentence(*at, now, &jiff::tz::TimeZone::system(), hours)
             )),
         ),
         Err(why) if typed.trim().is_empty() => (Validity::Valid, Some(why.to_string())),
@@ -242,7 +227,7 @@ pub fn PickRemind(page: Signal<Page>, anchor: Option<MountedRef>) -> Element {
                         Some(MenuKey::Enter) => {
                             event.prevent_default();
                             let now = mail_ui_kit::clock::now();
-                            let _ = choose_remind(&mut page.write(), now, &chrono::Local, hours);
+                            let _ = choose_remind(&mut page.write(), now, &jiff::tz::TimeZone::system(), hours);
                         }
                         Some(MenuKey::Escape) => {
                             event.stop_propagation();

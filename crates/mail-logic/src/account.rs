@@ -3,7 +3,7 @@
 //! came to, and why a sign-in or a removal ended without one. Doing it, against the keyring and the store, is `mail_core::account`'s.
 
 use account_provider::Issuer;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::presets;
 use mail_domain::{HttpAuth, SaslMech};
 use std::time::Duration;
@@ -175,7 +175,7 @@ fn named(issuer: &Issuer) -> &'static str {
 /// servers (`presets::preset_for_issuer`), so nothing is left to ask once the browser is done.
 pub fn signs_in_directly(issuer: Issuer) -> bool {
     // Whether there is a preset at all: the time it would be stamped with does not matter.
-    presets::preset_for_issuer(issuer, "", DateTime::<Utc>::default()).is_some()
+    presets::preset_for_issuer(issuer, "", Timestamp::default()).is_some()
 }
 
 /// Why an account was not removed. In every case the account and its mail are still there; after

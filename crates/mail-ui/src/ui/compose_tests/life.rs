@@ -11,13 +11,20 @@ use mail_ui_compose::compose::desk::reopen;
 use mail_ui_compose::compose::page::{Guard, Phase};
 use ui_harness::harness::SETTLE_BOUND;
 
-fn far() -> DateTime<Utc> {
-    Utc::now() + chrono::TimeDelta::days(365)
+fn far() -> jiff::Timestamp {
+    jiff::Timestamp::now() + jiff::SignedDuration::from_hours(8760)
 }
 
 fn fresh_draft(store: &SqliteStore) -> Draft {
-    mail_client::testing::core::compose::draft_new(store, acct_account(), &[], "", "", Utc::now())
-        .unwrap_or_else(|why| panic!("a new draft: {why}"))
+    mail_client::testing::core::compose::draft_new(
+        store,
+        acct_account(),
+        &[],
+        "",
+        "",
+        jiff::Timestamp::now(),
+    )
+    .unwrap_or_else(|why| panic!("a new draft: {why}"))
 }
 
 fn queued(store: &SqliteStore) -> usize {
@@ -44,7 +51,7 @@ fn an_autosave_taken_before_a_discard_does_not_bring_the_draft_back() {
     .expect("the draft's page");
     let taken = life::stamp(&client);
     life::discard(&client, draft.id).unwrap_or_else(|why| panic!("discard: {why}"));
-    let saved = life::save_stamped(&client, &page, taken, Utc::now());
+    let saved = life::save_stamped(&client, &page, taken, jiff::Timestamp::now());
     assert!(matches!(saved, Ok(None)), "{saved:?}");
     assert!(store.draft(draft.id).is_err(), "the draft came back");
 }
@@ -71,8 +78,8 @@ fn a_copy_for_the_server_is_due_at_most_every_thirty_seconds_unless_the_page_is_
     use mail_ui_compose::compose::life::{KEEP_EVERY, Keeping, Kept};
     let mut kept = Kept::default();
     let (draft, other) = (DraftId::generate(), DraftId::generate());
-    let start = Utc::now();
-    let soon = start + chrono::TimeDelta::seconds(5);
+    let start = jiff::Timestamp::now();
+    let soon = start + jiff::SignedDuration::from_secs(5);
     assert!(kept.due(draft, start, Keeping::WhenDue), "the first save");
     assert!(!kept.due(draft, soon, Keeping::WhenDue), "five seconds on");
     assert!(
@@ -84,7 +91,7 @@ fn a_copy_for_the_server_is_due_at_most_every_thirty_seconds_unless_the_page_is_
     assert!(
         !kept.due(
             draft,
-            after - chrono::TimeDelta::seconds(1),
+            after - jiff::SignedDuration::from_secs(1),
             Keeping::WhenDue
         ),
         "counted from the copy the closing page kept"
@@ -125,7 +132,9 @@ fn an_autosave_queues_the_draft_s_copy_for_the_server_s_drafts_folder() {
         folders: FolderRoles(vec![("Drafts".to_owned(), MailboxRole::Drafts)]),
         ..crate::ui::fixtures::gmail_caps()
     };
-    store.put_caps(acct_account(), &caps, Utc::now()).unwrap();
+    store
+        .put_caps(acct_account(), &caps, jiff::Timestamp::now())
+        .unwrap();
     let draft = fresh_draft(&store);
     let client = crate::ui::fixtures::client(&store);
     let mut page = life::load(
@@ -136,7 +145,7 @@ fn an_autosave_queues_the_draft_s_copy_for_the_server_s_drafts_folder() {
     )
     .expect("the draft's page");
     page.subject = "half a thought".to_owned();
-    let now = Utc::now();
+    let now = jiff::Timestamp::now();
     life::save(&client, &mut page, now).unwrap();
 
     let keeps = |store: &SqliteStore| {
@@ -154,7 +163,7 @@ fn an_autosave_queues_the_draft_s_copy_for_the_server_s_drafts_folder() {
         Ok(true)
     );
     assert_eq!(keeps(&store), 1);
-    let soon = now + chrono::TimeDelta::seconds(5);
+    let soon = now + jiff::SignedDuration::from_secs(5);
     assert_eq!(
         life::keep_on_server(&client, draft.id, soon, Keeping::WhenDue),
         Ok(false),
@@ -576,7 +585,7 @@ async fn send_waits_as_long_as_the_undo_send_setting_says() {
         type_text(&mut write, "See you then.");
     });
     window.render();
-    let pressed = Utc::now();
+    let pressed = jiff::Timestamp::now();
     click(
         &mut window.dom,
         seen.one("aria-label", mail_ui_model::copy::controls::SEND),
@@ -586,7 +595,7 @@ async fn send_waits_as_long_as_the_undo_send_setting_says() {
         markup.contains("Sending in 30 s"),
         "the countdown is not the setting's:\n{markup}"
     );
-    let due = |at: DateTime<Utc>| {
+    let due = |at: jiff::Timestamp| {
         store
             .outbox_due(acct_account(), at)
             .map(|due| due.len())
@@ -594,8 +603,11 @@ async fn send_waits_as_long_as_the_undo_send_setting_says() {
     };
     // Still held where the five seconds the composer once had are long gone, and free to leave
     // once the thirty are.
-    assert_eq!(due(pressed + chrono::TimeDelta::seconds(25)), 0);
-    assert_eq!(due(Utc::now() + chrono::TimeDelta::seconds(31)), 1);
+    assert_eq!(due(pressed + jiff::SignedDuration::from_secs(25)), 0);
+    assert_eq!(
+        due(jiff::Timestamp::now() + jiff::SignedDuration::from_secs(31)),
+        1
+    );
 }
 
 #[tokio::test]
@@ -639,7 +651,7 @@ async fn send_then_undo_withdraws_the_submission_and_restores_the_draft() {
     // Nothing leaves before the grace period is over.
     assert_eq!(
         store
-            .outbox_due(acct_account(), Utc::now())
+            .outbox_due(acct_account(), jiff::Timestamp::now())
             .map(|due| due.len())
             .ok(),
         Some(0)
@@ -691,7 +703,7 @@ async fn a_picture_in_the_body_reopens_drawn_and_is_saved_by_its_name() {
         draft.id,
         "photo.png",
         png,
-        Utc::now(),
+        jiff::Timestamp::now(),
     )
     .unwrap_or_else(|why| panic!("the picture: {why}"));
     stored.html = Some(format!("<p>Look</p><img alt=\"\" src=\"cid:{cid}\">"));
@@ -717,7 +729,7 @@ async fn a_picture_in_the_body_reopens_drawn_and_is_saved_by_its_name() {
         page.images
     );
     assert!(page.attached.is_empty(), "the picture is listed as a file");
-    let written = page.apply_to(&stored, Utc::now());
+    let written = page.apply_to(&stored, jiff::Timestamp::now());
     assert!(
         written
             .html

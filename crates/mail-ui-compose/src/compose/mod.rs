@@ -227,7 +227,7 @@ fn PageView(initial: Page, shell: Signal<Shell>) -> Element {
                 // close or Send meanwhile is a later page, which this one does not overwrite.
                 let client = mail_ui_kit::live::client();
                 let (taken, stamp) = (page.peek().clone(), life::stamp(&client));
-                let now = chrono::Utc::now();
+                let now = jiff::Timestamp::now();
                 let saved = tokio::task::spawn_blocking(move || {
                     let saved = life::save_stamped(&client, &taken, stamp, now)?;
                     // And a copy for the server's Drafts, at most every `KEEP_EVERY`. The save
@@ -429,7 +429,7 @@ fn send_page(
         life::Dated {
             // The window's clock, which a reminder asked for here is later measured against.
             now: mail_ui_kit::clock::now(),
-            zone: &chrono::Local,
+            zone: &jiff::tz::TimeZone::system(),
             clock: mail_ui_kit::clock::hours(),
         },
     );
@@ -498,7 +498,7 @@ fn seal_act(mut page: Signal<Page>, desk: Desk, folding: Folding, act: BarAct) {
                         lookup.as_ref(),
                         &stored,
                         &addresses,
-                        chrono::Utc::now(),
+                        jiff::Timestamp::now(),
                     )
                 })
                 .await
@@ -576,7 +576,7 @@ fn close(mut page: Signal<Page>, mut shell: Signal<Shell>, _desk: Desk) {
 pub fn delete_draft(mut page: Signal<Page>, shell: Signal<Shell>, desk: Desk) {
     let client = mail_ui_kit::live::client();
     let draft = page.peek().draft;
-    let kept = life::save(&client, &mut page.write(), chrono::Utc::now());
+    let kept = life::save(&client, &mut page.write(), jiff::Timestamp::now());
     let stored = match kept {
         Ok(stored) => stored,
         Err(why) => {

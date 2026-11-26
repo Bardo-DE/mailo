@@ -74,7 +74,7 @@ pub struct Ingested {
 }
 
 use account_core::AccountId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::{
     AccountCaps, AutocryptPeer, BlobId, Change, Draft, DraftId, Filter, Fingerprint, Folder,
     FolderContents, Import, Ingest, InviteAnswer, KeyId, KeyTrust, Label, MailboxRef, MailboxRole,
@@ -96,7 +96,7 @@ pub struct OutboxEntry {
     /// queued, and for work queued before acts were named.
     pub forward: Option<mail_domain::UndoId>,
     pub attempts: u32,
-    pub next_attempt: DateTime<Utc>,
+    pub next_attempt: Timestamp,
 }
 
 /// What a queued operation asks of the server at the moment it is sent.
@@ -186,12 +186,11 @@ pub trait Store {
     /// Paginated because a view over a real mailbox does not fit in memory, and because this
     /// signature propagates into every caller — widening it later is a workspace-wide edit.
     /// `now` resolves [`Filter::SnoozeDue`].
-    fn threads(&self, query: &Query, now: DateTime<Utc>)
-    -> Result<Page<ThreadSummary>, StoreError>;
+    fn threads(&self, query: &Query, now: Timestamp) -> Result<Page<ThreadSummary>, StoreError>;
 
     /// How many threads match, without loading them. A count of each place needs this;
     /// loading every row to count it is how a mail client becomes unusable.
-    fn count(&self, filter: &Filter, now: DateTime<Utc>) -> Result<u64, StoreError>;
+    fn count(&self, filter: &Filter, now: Timestamp) -> Result<u64, StoreError>;
 
     /// Index terms that begin with `prefix`, most frequent first, at most `limit`.
     ///
@@ -223,7 +222,7 @@ pub trait Store {
         filter: &Filter,
         k: usize,
         window: &[ThreadId],
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Vec<(ThreadSummary, f64)>, StoreError>;
 
     fn thread(&self, id: ThreadId) -> Result<Thread, StoreError>;
@@ -231,12 +230,7 @@ pub trait Store {
     fn message(&self, id: MessageId) -> Result<Message, StoreError>;
 
     /// Write local mutations, atomically. A message first stored by it is stamped `now`.
-    fn apply(
-        &self,
-        account: AccountId,
-        patch: &Patch,
-        now: DateTime<Utc>,
-    ) -> Result<(), StoreError>;
+    fn apply(&self, account: AccountId, patch: &Patch, now: Timestamp) -> Result<(), StoreError>;
 
     /// Write server truth, then re-layer any still-pending local changes on top of it.
     ///
@@ -252,7 +246,7 @@ pub trait Store {
         &self,
         account: AccountId,
         ingest: Ingest,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Patch, StoreError> {
         self.ingest_with(account, ingest, &[], now)
             .map(|ingested| ingested.patch)
@@ -269,7 +263,7 @@ pub trait Store {
         account: AccountId,
         ingest: Ingest,
         rows: &[mail_domain::Row],
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Ingested, StoreError>;
 
     /// Server truth about where messages are filed, from a protocol that says so outright.
@@ -286,7 +280,7 @@ pub trait Store {
         &self,
         account: AccountId,
         filed: &[(RemoteRef, MailboxRole)],
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Patch, StoreError>;
 
     /// Keep messages that no server holds: imported mail, or an upload whose server did not say
@@ -304,7 +298,7 @@ pub trait Store {
         &self,
         account: AccountId,
         import: Import,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Patch, StoreError>;
 
     /// Whether this account already holds a message with this identity.
@@ -335,7 +329,7 @@ pub trait Store {
         account: AccountId,
         intent: RemoteIntent,
         undo: &Patch,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Option<OutboxId>, StoreError>;
 
     /// Write one decision whole: in one transaction, the work to address before the change, the
@@ -362,7 +356,7 @@ pub trait Store {
     fn outbox_due(
         &self,
         account: AccountId,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Vec<OutboxEntry>, StoreError>;
 
     /// What queued entry `id` asks of the server now: see [`Dispatch`].
@@ -384,8 +378,8 @@ pub trait Store {
     fn outbox_next(
         &self,
         account: AccountId,
-        after: DateTime<Utc>,
-    ) -> Result<Option<DateTime<Utc>>, StoreError>;
+        after: Timestamp,
+    ) -> Result<Option<Timestamp>, StoreError>;
 
     /// Remote addresses of messages we hold headers for but no body.
     ///
@@ -418,7 +412,7 @@ pub trait Store {
     fn unfetched_in(
         &self,
         mailbox: &MailboxRef,
-        since: Option<DateTime<Utc>>,
+        since: Option<Timestamp>,
         limit: u32,
     ) -> Result<Vec<mail_domain::RemoteRef>, StoreError>;
 
@@ -451,14 +445,10 @@ pub trait Store {
 
     /// The flag sweep of this mailbox finished at `at`. Does nothing for a mailbox that has no
     /// cursor yet: it is swept again until it has one, which is the safe way to be wrong.
-    fn mark_flags_swept(&self, mailbox: &MailboxRef, at: DateTime<Utc>) -> Result<(), StoreError>;
+    fn mark_flags_swept(&self, mailbox: &MailboxRef, at: Timestamp) -> Result<(), StoreError>;
 
     /// The sweep for deletions in this mailbox finished at `at`. As [`Store::mark_flags_swept`].
-    fn mark_expunges_swept(
-        &self,
-        mailbox: &MailboxRef,
-        at: DateTime<Utc>,
-    ) -> Result<(), StoreError>;
+    fn mark_expunges_swept(&self, mailbox: &MailboxRef, at: Timestamp) -> Result<(), StoreError>;
 
     /// The mailbox state up to which every message the server listed was held, headers at least.
     ///
@@ -480,7 +470,7 @@ pub trait Store {
     fn unreadable_since(
         &self,
         mailbox: &MailboxRef,
-        since: DateTime<Utc>,
+        since: Timestamp,
     ) -> Result<Vec<mail_domain::RemoteRef>, StoreError>;
 
     /// Record that these messages of the mailbox arrived and could not be read, at `at`.
@@ -489,7 +479,7 @@ pub trait Store {
         &self,
         mailbox: &MailboxRef,
         remotes: &[mail_domain::RemoteRef],
-        at: DateTime<Utc>,
+        at: Timestamp,
     ) -> Result<(), StoreError>;
 
     /// The sizes the server gave for the messages held at these addresses, for those it gave one
@@ -510,7 +500,7 @@ pub trait Store {
         &self,
         account: AccountId,
         caps: &AccountCaps,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), StoreError>;
 
     /// Every remote address this account holds in one mailbox.
@@ -656,7 +646,7 @@ pub trait Store {
         &self,
         account: AccountId,
         messages: &[MessageId],
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), StoreError>;
 
     /// Which of `threads` hold a message a search of the server brought here, in their order
@@ -678,7 +668,7 @@ pub trait Store {
         &self,
         id: DraftId,
         state: &SendState,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), StoreError>;
 
     /// One template by id.
@@ -745,7 +735,7 @@ pub trait Store {
         &self,
         account: AccountId,
         vacation: Option<&Vacation>,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), StoreError>;
 
     /// Every mailbox this account's server lists, by path, with folder work still in the
@@ -797,12 +787,8 @@ pub trait Store {
     ///
     /// A confirmed [`mail_domain::FolderWork::Delete`] also drops the deleted mailbox's server
     /// addresses and cursor, and any message that had no address anywhere else.
-    fn outbox_settle(
-        &self,
-        id: OutboxId,
-        settle: Settle,
-        now: DateTime<Utc>,
-    ) -> Result<(), StoreError>;
+    fn outbox_settle(&self, id: OutboxId, settle: Settle, now: Timestamp)
+    -> Result<(), StoreError>;
 
     /// What the user answered this message's request for a read receipt, if they have.
     fn receipt_answer(&self, message: MessageId) -> Result<Option<ReceiptAnswer>, StoreError>;
@@ -817,7 +803,7 @@ pub trait Store {
         &self,
         message: MessageId,
         answer: ReceiptAnswer,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<ReceiptAnswer, StoreError>;
 
     /// What the user last answered the calendar invitation in this message, if they have.
@@ -992,7 +978,7 @@ pub trait Store {
     /// forgotten in the same call. A conversation the store does not hold is not recorded.
     ///
     /// Not through [`Store::apply`], like a view: opening mail is not an edit of it.
-    fn record_opened(&self, thread: ThreadId, at: DateTime<Utc>) -> Result<(), StoreError>;
+    fn record_opened(&self, thread: ThreadId, at: Timestamp) -> Result<(), StoreError>;
 
     /// The conversations the person opened, newest open first and ties by thread id: History.
     /// A conversation that has since gone is not listed.

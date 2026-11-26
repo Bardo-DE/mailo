@@ -8,12 +8,12 @@
 //! the advice an OAuth account gets with no client at hand. A client (even
 //! `mail_core::testing::fake_clients`) would start a sign-in instead, and wait on a browser.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_core::{ClientRegistry, FixedClock, Mail, SqliteStore};
 use std::sync::Arc;
 
 /// The handle over `store`, at `now`, with no OAuth client at hand.
-pub fn mail_at(store: &Arc<SqliteStore>, now: DateTime<Utc>) -> Mail {
+pub fn mail_at(store: &Arc<SqliteStore>, now: Timestamp) -> Mail {
     mail_edge::mail(store, None)
         .with_clients(ClientRegistry::default())
         .with_clock(Arc::new(FixedClock::at(now)))

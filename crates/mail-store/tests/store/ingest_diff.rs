@@ -39,10 +39,10 @@ fn flags_the_store_already_holds_are_not_written_again() {
     let found = Both::new().agree(|store| {
         delivered(store, 5);
         let first = store
-            .ingest(acct_account(), flags(5, &[2]), chrono::Utc::now())
+            .ingest(acct_account(), flags(5, &[2]), jiff::Timestamp::now())
             .unwrap();
         let second = store
-            .ingest(acct_account(), flags(5, &[2]), chrono::Utc::now())
+            .ingest(acct_account(), flags(5, &[2]), jiff::Timestamp::now())
             .unwrap();
         (first.changes.len(), second.changes.len())
     });
@@ -55,13 +55,13 @@ fn a_sync_that_finds_nothing_new_commits_nothing() {
     let store = sqlite();
     delivered(&store, 5);
     store
-        .ingest(acct_account(), flags(5, &[2]), chrono::Utc::now())
+        .ingest(acct_account(), flags(5, &[2]), jiff::Timestamp::now())
         .unwrap();
     let rx = store.subscribe();
     let before = store.raw_connection().total_changes();
 
     store
-        .ingest(acct_account(), flags(5, &[2]), chrono::Utc::now())
+        .ingest(acct_account(), flags(5, &[2]), jiff::Timestamp::now())
         .unwrap();
 
     let said: Vec<_> = rx.try_iter().collect();
@@ -74,10 +74,10 @@ fn one_flag_flipped_among_many_changes_that_message_and_its_conversation_only() 
     let found = Both::new().agree(|store| {
         let all = delivered(store, 6);
         store
-            .ingest(acct_account(), flags(6, &[]), chrono::Utc::now())
+            .ingest(acct_account(), flags(6, &[]), jiff::Timestamp::now())
             .unwrap();
         let patch = store
-            .ingest(acct_account(), flags(6, &[4]), chrono::Utc::now())
+            .ingest(acct_account(), flags(6, &[4]), jiff::Timestamp::now())
             .unwrap();
         let reads: Vec<ReadState> = all
             .iter()
@@ -110,12 +110,12 @@ fn a_cursor_that_has_not_moved_is_not_written_again_within_the_minute() {
         ..ingest("INBOX")
     };
     store
-        .ingest(acct_account(), batch(), chrono::Utc::now())
+        .ingest(acct_account(), batch(), jiff::Timestamp::now())
         .unwrap();
     let before = store.raw_connection().total_changes();
 
     store
-        .ingest(acct_account(), batch(), chrono::Utc::now())
+        .ingest(acct_account(), batch(), jiff::Timestamp::now())
         .unwrap();
 
     assert_eq!(store.raw_connection().total_changes(), before);
@@ -175,6 +175,6 @@ fn a_message_is_stamped_first_stored_at_the_callers_time_and_keeps_the_first() {
         .unwrap();
     assert_eq!(
         stamped,
-        at(500).to_rfc3339_opts(chrono::SecondsFormat::Nanos, true)
+        at(500).strftime("%Y-%m-%dT%H:%M:%S.%9fZ").to_string()
     );
 }

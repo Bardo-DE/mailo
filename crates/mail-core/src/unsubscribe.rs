@@ -17,7 +17,7 @@ pub use mail_logic::unsubscribe::{Found, Outcome};
 
 use crate::error::CoreError;
 use crate::error::Logged;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::*;
 use mail_mime::{ListHeaders, Mailto, Unsubscribe};
 use mail_store::{SqliteStore, Store};
@@ -87,7 +87,7 @@ pub fn queue_mailto(
     store: &SqliteStore,
     found: &Found,
     mailto: &Mailto,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Draft, CoreError> {
     let identity =
         crate::compose::identity_addressed(store, found.account.clone(), &found.addressed);
@@ -116,7 +116,7 @@ pub async fn perform(
     store: &SqliteStore,
     found: &Found,
     http: &reqwest::Client,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Outcome, CoreError> {
     match found.list.preferred() {
         None => Err(CoreError::NothingOffered),

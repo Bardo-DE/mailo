@@ -7,7 +7,7 @@
 
 use super::cert::Cert;
 use super::sign::issued;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::CertProblem;
 
 /// The longest chain followed. Real ones are three or four long.
@@ -22,7 +22,7 @@ pub(crate) fn problems(
     signer: &Cert,
     pool: &[Cert],
     anchors: &[Cert],
-    at: DateTime<Utc>,
+    at: Timestamp,
     from: Option<&str>,
 ) -> Vec<CertProblem> {
     let mut out = Vec::new();
@@ -60,7 +60,7 @@ pub(crate) fn problems(
 }
 
 /// The certificate's dates against `at`.
-fn dated(cert: &Cert, at: DateTime<Utc>) -> Option<CertProblem> {
+fn dated(cert: &Cert, at: Timestamp) -> Option<CertProblem> {
     if at > cert.not_after() {
         Some(CertProblem::Expired {
             not_after: cert.not_after(),

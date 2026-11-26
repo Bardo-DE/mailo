@@ -12,8 +12,15 @@ use mail_ui_compose::compose::templates::{
 };
 
 fn fresh(store: &SqliteStore) -> Draft {
-    mail_client::testing::core::compose::draft_new(store, acct_account(), &[], "", "", Utc::now())
-        .unwrap_or_else(|why| panic!("a new draft: {why}"))
+    mail_client::testing::core::compose::draft_new(
+        store,
+        acct_account(),
+        &[],
+        "",
+        "",
+        jiff::Timestamp::now(),
+    )
+    .unwrap_or_else(|why| panic!("a new draft: {why}"))
 }
 
 /// Open `/` at the caret, as typing it does.
@@ -83,7 +90,11 @@ async fn saved_listed_started_from_and_deleted() {
         assert_eq!(act, mail_ui_compose::compose::foot::More::Done);
         assert_eq!(write.float, Float::SaveTemplate(String::new()));
         write.float = Float::SaveTemplate("Weekly".to_owned());
-        save_named(&crate::ui::fixtures::client(&store), &mut write, Utc::now())
+        save_named(
+            &crate::ui::fixtures::client(&store),
+            &mut write,
+            jiff::Timestamp::now(),
+        )
     });
     assert_eq!(said.as_deref(), Ok("Saved as template “Weekly”"));
     let all = every(&crate::ui::fixtures::client(&store));

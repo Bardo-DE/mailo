@@ -16,7 +16,7 @@
 //! [`EVERY`]. The count is read and said again every [`REPEAT`] even when nothing was written,
 //! so a dock that started after mailo, or restarted, learns it within that time.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_core::Store;
 use mail_logic::scope::Scope;
 use mail_os::launcher::{Badge, Unread};
@@ -99,7 +99,7 @@ where
                 if let Ok(count) = unread(
                     store.as_ref(),
                     &Scope::All,
-                    chrono::Utc::now(),
+                    jiff::Timestamp::now(),
                     mail_ui_model::settings::badge_places(),
                 ) && beat.due(Instant::now(), count)
                 {
@@ -146,7 +146,7 @@ pub fn filter<S: Store + ?Sized>(
 pub fn unread<S: Store + ?Sized>(
     store: &S,
     scope: &Scope,
-    now: DateTime<Utc>,
+    now: Timestamp,
     places: mail_core::notify::Places,
 ) -> Result<Unread, mail_core::StoreError> {
     store.count(&filter(store, scope, places)?, now).map(Unread)

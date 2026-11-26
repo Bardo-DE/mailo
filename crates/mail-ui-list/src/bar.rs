@@ -6,7 +6,6 @@
 
 use crate::server_search::Asked;
 use account_core::AccountId;
-use chrono::Utc;
 use dioxus::prelude::*;
 use mail_client::search;
 use mail_ui_kit::press::on_primary;
@@ -56,7 +55,7 @@ pub struct Terms {
 /// the line (`search::Parsed`), so a word that merely contains an operator's text (`xfrom:ada`
 /// before `from:ada`) stays a word; what is left keeps its order, its spaces closed up.
 pub fn terms(query: &str) -> Terms {
-    let parsed = search::parse(query, &Utc, &mail_logic::query::unnamed);
+    let parsed = search::parse(query, &jiff::tz::TimeZone::UTC, &mail_logic::query::unnamed);
     let words = parsed
         .rest_spans
         .iter()

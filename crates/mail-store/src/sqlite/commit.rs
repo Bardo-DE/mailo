@@ -2,7 +2,7 @@
 
 use super::SqliteStore;
 use crate::StoreError;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mail_domain::commit::Written;
 use mail_domain::{Commit, Expect, OutboxId, Resolve, Row, Unplaced};
 use rusqlite::{Transaction, TransactionBehavior};
@@ -74,7 +74,7 @@ impl SqliteStore {
 
     /// Write one [`Row`] in the transaction the caller holds, at `at`. Whether it changed the
     /// keys or certificates held.
-    pub(super) fn write_row(&self, row: &Row, at: DateTime<Utc>) -> Result<bool, StoreError> {
+    pub(super) fn write_row(&self, row: &Row, at: Timestamp) -> Result<bool, StoreError> {
         match row {
             Row::JunkTaught {
                 account,

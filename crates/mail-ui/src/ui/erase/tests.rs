@@ -36,7 +36,7 @@ async fn delete_now_is_erased_by_the_window_and_trash_is_kept() {
     for (delete, kept) in [(DeleteMeans::Trash, true), (DeleteMeans::Now, false)] {
         let (store, _dir) = realistic();
         let thread = store
-            .threads(&inbox_query(), chrono::Utc::now())
+            .threads(&inbox_query(), jiff::Timestamp::now())
             .unwrap()
             .items[0]
             .id;
@@ -53,12 +53,15 @@ async fn delete_now_is_erased_by_the_window_and_trash_is_kept() {
                     id: ChangeId::generate(),
                     changes,
                 },
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
             )
             .unwrap();
         if delete == DeleteMeans::Now {
             store
-                .erase_soon(&messages, chrono::Utc::now() - chrono::TimeDelta::days(1))
+                .erase_soon(
+                    &messages,
+                    jiff::Timestamp::now() - jiff::SignedDuration::from_hours(24),
+                )
                 .unwrap();
         }
         dispatching();

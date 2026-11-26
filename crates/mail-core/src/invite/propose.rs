@@ -8,7 +8,7 @@
 
 use super::{Asked, Itip, asked, one_line, product, queue, say_when};
 use crate::error::CoreError;
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::Timestamp;
 use mail_domain::MessageId;
 use mail_pim::When;
 use mail_pim::ical::{self, Proposing};
@@ -22,22 +22,24 @@ pub struct Proposed {
 }
 
 /// How long an event lasts when its invitation does not say: the hour calendars start with.
-const AN_HOUR: TimeDelta = TimeDelta::hours(1);
+const AN_HOUR: jiff::SignedDuration = jiff::SignedDuration::from_hours(1);
 
 /// How long the event the invitation is for lasts, to give the proposed time the same length.
-fn length(when: &When) -> TimeDelta {
+fn length(when: &When) -> jiff::SignedDuration {
     match when {
         When::Timed {
             start,
             end: Some(end),
             ..
-        } => *end - *start,
+        } => end.duration_since(*start),
         When::Floating {
             start,
             end: Some(end),
             ..
-        } => *end - *start,
-        When::AllDay { first, last } => TimeDelta::days((*last - *first).num_days() + 1),
+        } => end.duration_since(*start),
+        When::AllDay { first, last } => {
+            jiff::SignedDuration::from_hours(24 * (i64::from((*last - *first).get_days()) + 1))
+        }
         When::Timed { end: None, .. } | When::Floating { end: None, .. } | When::Unstated => {
             AN_HOUR
         }
@@ -52,9 +54,9 @@ fn length(when: &When) -> TimeDelta {
 pub fn propose(
     store: &SqliteStore,
     message: MessageId,
-    start: DateTime<Utc>,
+    start: Timestamp,
     comment: Option<&str>,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Proposed, CoreError> {
     let Asked {
         original,
@@ -88,7 +90,11 @@ pub fn propose(
         zone: ical::EventZone::Utc,
     };
     // Written for the organiser in UTC, as an answer's is: their clock is not known here.
-    let said = say_when(&proposed, &Utc, mail_logic::when::Clock::H24);
+    let said = say_when(
+        &proposed,
+        &jiff::tz::TimeZone::UTC,
+        mail_logic::when::Clock::H24,
+    );
     let mut text = format!(
         "{} proposes a new time for \"{}\".\r\n\r\nProposed: {}\r\n",
         identity.from.shown(),

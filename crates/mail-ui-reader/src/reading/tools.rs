@@ -129,7 +129,7 @@ pub(super) fn ReaderTools(
     shell: Signal<Shell>,
 ) -> Element {
     let id = summary.id;
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     rsx! {
         for kind in ops {
             Tool {
@@ -195,7 +195,7 @@ pub(super) fn ReaderMore(
     let mut items = with_keys(rows_blocking(
         &groups,
         &summary,
-        chrono::Utc::now(),
+        jiff::Timestamp::now(),
         blocking.as_deref(),
     ));
     if let Some((_, 1)) = files {

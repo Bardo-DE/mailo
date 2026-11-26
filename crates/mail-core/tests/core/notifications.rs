@@ -9,7 +9,7 @@ use crate::support::account;
 use account_core::Credential;
 use account_core::SecretText;
 use account_secrets::MemorySecrets;
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use mail_core::notify::{self, Notification, Notifier, Opens};
 use mail_core::sync;
 use mail_domain::*;
@@ -93,7 +93,11 @@ fn a_watch_asks_whose_mail_is_said_at_the_end_of_every_pass() {
         counts: Counts::default(),
         trouble: Vec::new(),
     });
-    let at = Utc.with_ymd_and_hms(2026, 9, 24, 9, 0, 0).unwrap();
+    let at = jiff::civil::date(2026, 9, 24)
+        .at(9, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp();
     for pass in 1..=3 {
         sync::watcher::told(&end, announce, at, &|_| {});
         assert_eq!(asked.get(), pass, "asked once for each pass");
@@ -103,8 +107,16 @@ fn a_watch_asks_whose_mail_is_said_at_the_end_of_every_pass() {
 #[test]
 fn the_floor_is_armed_once_and_a_restart_keeps_it() {
     let dir = tempfile::tempdir().unwrap();
-    let first = Utc.with_ymd_and_hms(2026, 9, 24, 9, 0, 0).unwrap();
-    let later = Utc.with_ymd_and_hms(2026, 9, 25, 9, 0, 0).unwrap();
+    let first = jiff::civil::date(2026, 9, 24)
+        .at(9, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp();
+    let later = jiff::civil::date(2026, 9, 25)
+        .at(9, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp();
     {
         let store = open(dir.path());
         with_account(&store, &plan(1));
@@ -128,7 +140,7 @@ fn the_floor_is_armed_once_and_a_restart_keeps_it() {
 }
 
 /// A message as a header pass would have stored it.
-fn stored(store: &SqliteStore, n: u128, from: &str, date: DateTime<Utc>) -> MessageId {
+fn stored(store: &SqliteStore, n: u128, from: &str, date: Timestamp) -> MessageId {
     stored_as(store, n, from, date, &format!("message {n}"), Body::Absent)
 }
 
@@ -137,7 +149,7 @@ fn stored_as(
     store: &SqliteStore,
     n: u128,
     from: &str,
-    date: DateTime<Utc>,
+    date: Timestamp,
     subject: &str,
     body: Body,
 ) -> MessageId {
@@ -175,7 +187,7 @@ fn stored_as(
                 id: ChangeId::generate(),
                 changes: vec![Change::MessageUpsert(Box::new(message))],
             },
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         )
         .unwrap();
     id
@@ -186,7 +198,11 @@ fn an_accounts_first_backfill_raises_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let store = open(dir.path());
     with_account(&store, &plan(1));
-    let watched = Utc.with_ymd_and_hms(2026, 9, 24, 9, 0, 0).unwrap();
+    let watched = jiff::civil::date(2026, 9, 24)
+        .at(9, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp();
     // Two hundred messages from the years before, all unread, all stored by this pass.
     let arrived: Vec<MessageId> = (0..200)
         .map(|n| {
@@ -194,7 +210,7 @@ fn an_accounts_first_backfill_raises_nothing() {
                 &store,
                 n,
                 "ada@example.test",
-                watched - chrono::Duration::days(n as i64 + 1),
+                watched - jiff::SignedDuration::from_hours(24 * (n as i64 + 1)),
             )
         })
         .collect();
@@ -213,7 +229,7 @@ fn an_accounts_first_backfill_raises_nothing() {
     assert!(recorder.seen().is_empty(), "{:?}", recorder.seen());
 
     // The next pass stores one that is actually new, and one this user sent from elsewhere.
-    let later = watched + chrono::Duration::minutes(5);
+    let later = watched + jiff::SignedDuration::from_mins(5);
     let new = stored(&store, 500, "bob@example.test", later);
     let mine = stored(&store, 501, "ME@example.test", later);
     notify::announce(
@@ -245,9 +261,13 @@ fn an_announcement_is_the_ordinary_banner_whatever_code_the_message_carries() {
     let dir = tempfile::tempdir().unwrap();
     let store = open(dir.path());
     with_account(&store, &plan(1));
-    let watched = Utc.with_ymd_and_hms(2026, 9, 24, 9, 0, 0).unwrap();
+    let watched = jiff::civil::date(2026, 9, 24)
+        .at(9, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp();
     notify::floor::armed(&store, account(), watched).unwrap();
-    let later = watched + chrono::Duration::minutes(5);
+    let later = watched + jiff::SignedDuration::from_mins(5);
     let headers = stored_as(
         &store,
         600,
@@ -300,12 +320,16 @@ fn vips_only_says_a_vip_s_new_mail_and_holds_back_the_rest() {
     let dir = tempfile::tempdir().unwrap();
     let store = open(dir.path());
     with_account(&store, &plan(1));
-    let watched = Utc.with_ymd_and_hms(2026, 9, 24, 9, 0, 0).unwrap();
+    let watched = jiff::civil::date(2026, 9, 24)
+        .at(9, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp();
     notify::floor::armed(&store, account(), watched).unwrap();
     let recorder = Recorder::default();
     store.put_vip("Dana@Example.test", Some("Dana")).unwrap();
 
-    let later = watched + chrono::Duration::minutes(5);
+    let later = watched + jiff::SignedDuration::from_mins(5);
     let dana = stored(&store, 600, "dana@example.test", later);
     let bob = stored(&store, 601, "bob@example.test", later);
     let raised = notify::announce(
@@ -324,7 +348,7 @@ fn vips_only_says_a_vip_s_new_mail_and_holds_back_the_rest() {
 
     // Bob marked now: his next message is heard, and everyone's again under All new mail.
     store.put_vip("bob@example.test", None).unwrap();
-    let again = later + chrono::Duration::minutes(5);
+    let again = later + jiff::SignedDuration::from_mins(5);
     let from_bob = stored(&store, 602, "bob@example.test", again);
     let from_cy = stored(&store, 603, "cy@example.test", again);
     notify::announce(
@@ -362,17 +386,21 @@ fn a_rule_that_notifies_is_heard_under_vips_only() {
     let dir = tempfile::tempdir().unwrap();
     let store = open(dir.path());
     with_account(&store, &plan(1));
-    let watched = Utc.with_ymd_and_hms(2026, 9, 24, 9, 0, 0).unwrap();
+    let watched = jiff::civil::date(2026, 9, 24)
+        .at(9, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp();
     notify::floor::armed(&store, account(), watched).unwrap();
     let recorder = Recorder::default();
-    let later = watched + chrono::Duration::minutes(5);
+    let later = watched + jiff::SignedDuration::from_mins(5);
     let asked = stored(&store, 700, "bob@example.test", later);
     let not_asked = stored(&store, 701, "cy@example.test", later);
     let before_floor = stored(
         &store,
         702,
         "eve@example.test",
-        watched - chrono::Duration::days(1),
+        watched - jiff::SignedDuration::from_hours(24),
     );
     let mine = stored(&store, 703, "ME@example.test", later);
     let raised = notify::announce(
@@ -394,7 +422,7 @@ fn a_rule_that_notifies_is_heard_under_vips_only() {
 /// is watching.
 type Maildrop = Arc<Mutex<Vec<(u32, String, Vec<String>)>>>;
 
-fn raw(uid: u32, from: &str, subject: &str, date: DateTime<Utc>) -> String {
+fn raw(uid: u32, from: &str, subject: &str, date: Timestamp) -> String {
     format!(
         "From: {from}\r\n\
          To: {ME}\r\n\
@@ -403,7 +431,7 @@ fn raw(uid: u32, from: &str, subject: &str, date: DateTime<Utc>) -> String {
          Message-ID: <{uid}@example.test>\r\n\
          \r\n\
          body of {uid}\r\n",
-        date.to_rfc2822()
+        jiff::fmt::rfc2822::to_string(&date.to_zoned(jiff::tz::TimeZone::UTC)).unwrap()
     )
 }
 
@@ -613,7 +641,7 @@ async fn watching<F: std::future::Future<Output = ()>>(
     };
     let loop_ = async {
         loop {
-            let at = Utc::now();
+            let at = Timestamp::now();
             let end = sync::drive(&mut engine, &account, &inbox, &mut cancel, at).await;
             sync::watcher::told(&end, announce, at, &|_| {});
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
@@ -638,7 +666,11 @@ async fn eventually(ready: impl Fn() -> bool) {
 
 #[tokio::test]
 async fn a_watch_announces_what_arrives_and_not_what_was_already_there() {
-    let old = Utc.with_ymd_and_hms(2023, 11, 14, 22, 13, 20).unwrap();
+    let old = jiff::civil::date(2023, 11, 14)
+        .at(22, 13, 20, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp();
     let drop: Maildrop = Arc::new(Mutex::new(vec![
         // Unread, and years old: the first backfill must not announce either.
         (
@@ -658,13 +690,13 @@ async fn a_watch_announces_what_arrives_and_not_what_was_already_there() {
     with_account(&store, &plan(port));
     let recorder = Recorder::default();
 
-    let count = |store: &SqliteStore| store.count(&Filter::All, Utc::now()).unwrap();
+    let count = |store: &SqliteStore| store.count(&Filter::All, Timestamp::now()).unwrap();
     watching(port, &store, &recorder, async {
         // The backfill lands, quietly.
         eventually(|| count(&store) == 2).await;
         // Then mail arrives while the loop is watching: one worth announcing, one already read
         // elsewhere, and one this user sent from another device.
-        let now = Utc::now() + chrono::Duration::minutes(1);
+        let now = Timestamp::now() + jiff::SignedDuration::from_mins(1);
         drop.lock().unwrap().extend([
             (
                 103,
@@ -704,7 +736,7 @@ async fn a_watch_announces_what_arrives_and_not_what_was_already_there() {
         // A pass over what is already held, with nothing new.
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         assert!(again.seen().is_empty(), "{:?}", again.seen());
-        let now = Utc::now() + chrono::Duration::minutes(1);
+        let now = Timestamp::now() + jiff::SignedDuration::from_mins(1);
         drop.lock().unwrap().push((
             106,
             raw(106, "Eve <eve@example.test>", "after the restart", now),
@@ -722,7 +754,7 @@ fn caps() -> AccountCaps {
     AccountCaps {
         watch: WatchMode::Idle,
         // Fresh, so the loop does not stop to re-read capabilities.
-        observed_at: Utc::now(),
+        observed_at: Timestamp::now(),
         ..crate::support::caps()
     }
 }

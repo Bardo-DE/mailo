@@ -8,7 +8,7 @@ use mail_ui_compose::compose::page::Float;
 async fn the_from_menu_does_not_offer_local_folders() {
     let mut offered = Vec::new();
     let (markup, _root) = window_with(|page, store| {
-        mail_client::testing::core::account::local(store, chrono::Utc::now())
+        mail_client::testing::core::account::local(store, jiff::Timestamp::now())
             .unwrap_or_else(|why| panic!("local folders: {why}"));
         offered = mail_ui_kit::data::account_rows(&crate::ui::fixtures::client(store))
             .into_iter()
