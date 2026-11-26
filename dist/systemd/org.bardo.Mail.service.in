@@ -1,7 +1,7 @@
 # The user unit the bus starts `mailo intents` in, named by `SystemdService=` in the D-Bus service
 # file (dist/org.bardo.Mail.service.in). As a unit of its own the provider is `org.bardo.Mail.service`
-# to the desktop's intent router, which knows a caller by the unit its process runs in
-# (intentd-callers.toml), rather than a transient `dbus-…-org.bardo.Mail@….service`. Not enabled:
+# to the desktop's actions service, which knows a caller by the unit its process runs in
+# (actiond-callers.toml), rather than a transient `dbus-…-org.bardo.Mail@….service`. Not enabled:
 # only activation starts it. dist/install.sh writes this with @BIN@ replaced by where it put the
 # binary; the packages ship packaging/systemd/org.bardo.Mail.service with /usr/bin/mailo.
 [Unit]

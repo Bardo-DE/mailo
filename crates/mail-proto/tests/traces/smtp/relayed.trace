@@ -1,10 +1,10 @@
-# SYNTHETIC. Written from the greeting porter's SMTP relay gives an app (porter-proxy,
-# `220 porter ESMTP ready`, then an EHLO reply that offers no AUTH and no STARTTLS): the relay
+# SYNTHETIC. Written from the greeting the accounts service's SMTP relay gives an app (account-proxy,
+# `220 the accounts service ESMTP ready`, then an EHLO reply that offers no AUTH and no STARTTLS): the relay
 # signed in to the real server before the app saw a byte, so the session goes from EHLO to MAIL.
 
-S: 220 porter ESMTP ready
+S: 220 the accounts service ESMTP ready
 C: EHLO client.example
-S: 250-porter
+S: 250-mail.example.com
 S: 250-SIZE 35882577
 S: 250-8BITMIME
 S: 250 PIPELINING

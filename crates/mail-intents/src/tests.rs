@@ -261,8 +261,8 @@ fn the_interface_is_the_one_the_router_declares() {
     assert_eq!(served, include_str!("IntentProvider1.xml"));
 }
 
-/// The facts of `docket-core`'s manifest rules that a manifest of ours can break, read from the
-/// file as installed. The router's own validator is the authority (`docket-eval --check-app`
+/// The facts of `action-manifest`'s manifest rules that a manifest of ours can break, read from the
+/// file as installed. The router's own validator is the authority (`agent-eval --check-app`
 /// runs it over this repository); this holds the file to the code in a build that has no router.
 #[test]
 fn the_manifest_declares_what_the_provider_answers_and_obeys_the_routers_rules() {
@@ -421,8 +421,8 @@ fn the_entry_the_window_the_manifest_and_the_provider_unit_are_one_app() {
 }
 
 /// The companion's mail skill names only actions this manifest declares and offers, and keeps
-/// docket's skill rules (`docket-eval --check-skills` is the authority; this holds the files to
-/// the manifest in a build that has no docket). A renamed or hidden action would hide the skill.
+/// the skill rules (`agent-eval --check-skills` is the authority; this holds the files to
+/// the manifest in a build that has no router). A renamed or hidden action would hide the skill.
 #[test]
 fn the_mail_skill_teaches_only_offered_actions_and_keeps_the_skill_rules() {
     let skill: toml::Table = include_str!("../../../dist/skills/mail/skill.toml")

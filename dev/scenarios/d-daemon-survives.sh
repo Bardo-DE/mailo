@@ -24,7 +24,7 @@ ensure_compositor
 new_session
 start_imap
 seed_account
-start_sill
+start_shell
 start_bus_monitor
 start_watch
 check "the first pass says the count" wait_for 60 badge_is "0 false"

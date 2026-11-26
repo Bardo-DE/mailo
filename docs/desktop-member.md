@@ -1,6 +1,6 @@
 # mailo as a member of the desktop
 
-mailo is not a standalone app on a desktop that runs the session (sill's, or any other that
+mailo is not a standalone app on a desktop that runs the session (the bardo shell, or any other that
 reaches `graphical-session.target`). This page says what it does there, what it reads, what it
 emits, and where each part is tested. Nothing here needs the shell to know anything about mailo.
 
@@ -27,7 +27,7 @@ With a watch running, the window leaves the launcher count to it (`mail_agent::i
 a dock forgets a count when its sender leaves the bus, so a count sent by a window would vanish when
 it closed. With no watch, the window shows the count of its own Space, as before.
 
-Do Not Disturb is sill's (`notifications.dnd`): the server withholds the banner and keeps the
+Do Not Disturb is the shell's (`notifications.dnd`): the server withholds the banner and keeps the
 notification in its centre, and exposes no property for a client to read, so mailo posts ordinary
 notifications and has nothing to check.
 
@@ -52,7 +52,7 @@ nothing yet needs a closed mailo to be started by a method call, because the wat
 
 ## What it answers
 
-`mailo intents` is mailo as a provider for the desktop's intent router (docket's `intentd`), the
+`mailo intents` is mailo as a provider for the desktop's intent router (the actions service, `bardo-actiond`), the
 way a companion, the launcher or `bardo-do mail` ask it to do something without its window. It owns
 `org.bardo.Mail` on the session bus and serves `org.bardo.IntentProvider1` at
 `/org/bardo/IntentProvider1` (`crates/mail-intents/src`). The router starts it by D-Bus
@@ -89,12 +89,12 @@ outbox has delivered it, which with a watch running is soon.
 
 Decisions:
 
-- **No dependency on docket.** The router's crates are in a repository that is not public and mailo
+- **No dependency on the actions crates.** The router's crates are in a repository that is not public and mailo
   is. The wire is small, so `intents/wire` writes out the JSON forms the router uses (adjacently
   tagged enums, ids and units as bare strings and numbers), `intents/serve.rs` serves the interface
   with zbus, and tests hold both to the router: the served introspection equals
   `IntentProvider1.xml`, which is the router's file; each form is pinned to the router's text; and the
-  manifest is checked by `docket-eval --check-app` where a docket checkout is at hand.
+  manifest is checked by `agent-eval --check-app` where a bardo checkout is at hand.
 - **A process of its own, not the window.** Activation has to work with no window, and a closed mailo
   has to be able to archive mail. So `Context` answers a private window looking at nothing, and
   `Summon` declines; a window that answers its own `Context` is a later step (the name is owned by
@@ -150,8 +150,8 @@ its anchor over (`Picked<T>`), and pdfrum moved to the rev the UI kit's pinned b
 
 ## The scenarios
 
-`dev/scenarios/` runs the real binaries against the real sill on a headless compositor (casement in
-the desktop jail, or shell-host's headless KWin), with a private bus, a scratch HOME and a fake IMAP server (`scripts/live-imapd.py`, which pushes a
+`dev/scenarios/` runs the real binaries against the real shell (`bardo-shell`) on a headless compositor (bardo's compositor in
+the jail, or the layer-shell host's headless KWin), with a private bus, a scratch HOME and a fake IMAP server (`scripts/live-imapd.py`, which pushes a
 message dropped into `$MAILO_EXTRA_MAIL` to whoever is idling). Credentials in a scenario are
 plain files in the scratch tree: a debug build reads `MAILO_TEST_SECRETS_DIR` instead of the
 keyring (`mail-secrets/src/signing_store.rs`, compiled out of release builds).
@@ -163,7 +163,7 @@ keyring (`mail-secrets/src/signing_store.rs`, compiled out of release builds).
 - `e-intents.sh`: the installed D-Bus service starts `mailo intents` on a bus of its own, and only the
   router's name may call it. No window or mail server.
 - `all.sh` runs them in turn: `dev/scenarios/all.sh --build` builds everything outside the jail
-  (nothing in it calls cargo or the network), then runs each scenario in its own jail on casement;
+  (nothing in it calls cargo or the network), then runs each scenario in its own jail on bardo's compositor;
   `--compositor kwin` runs them directly on the headless KWin instead.
 
 ## Who fetches when a watch runs

@@ -1,6 +1,6 @@
 //! The add-account window's one mapping: the accounts service's `SheetView` to the props of the UI kit's
 //! `ui-shell::accounts` parts, and what the parts report back to the `SheetInput` the service
-//! is told. The same mapping sill's accounts sheet makes (`sill-overlays/src/accounts_sheet`), in
+//! is told. The same mapping the shell's accounts sheet makes (`shell-overlays/src/accounts_sheet`), in
 //! this window: the sheet is controlled, so the window owns every value a step shows (what is
 //! typed, the cursor, the switches) in a [`Draft`], which with its transitions
 //! (`mail_client::account::draft`: what a view, a draft and an action make of each other) is

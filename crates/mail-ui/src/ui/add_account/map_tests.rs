@@ -476,7 +476,7 @@ fn a_choice_arrives_as_exactly_its_slug_and_goes_back_as_the_same_slug() {
 /// What the form is marked with once Continue is pressed, and whether it went: the service's
 /// rules are core's (`account::draft`), and the marks are drawn on the parts' roles.
 #[test]
-fn a_form_is_marked_and_sent_as_porter_says() {
+fn a_form_is_marked_and_sent_as_the_accounts_service_says() {
     use FieldRole::{Port, Protocol, Server, SessionUrl};
     use ShellProblemKind::Invalid;
     type Case = (

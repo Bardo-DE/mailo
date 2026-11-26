@@ -1,5 +1,5 @@
 //! The pusher over a private bus, against a stand-in for the router's `Index` that keeps epochs as
-//! the router does (docket-router's `index_step`): a push in the epoch the last `Reset` started is
+//! the router does (`action-context`'s `index_step`): a push in the epoch the last `Reset` started is
 //! taken, any other is refused as `Malformed`. Nothing here reaches the person's session bus or
 //! mail: what is pushed is made in the test.
 

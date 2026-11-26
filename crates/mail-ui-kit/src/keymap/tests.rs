@@ -262,7 +262,7 @@ fn keys_are_spoken_as_their_caps() {
 }
 
 #[test]
-fn the_user_s_keys_are_chordkit_overrides_and_the_defaults_are_not() {
+fn the_user_s_keys_are_keymap_overrides_and_the_defaults_are_not() {
     let map = Keymap::default();
     assert!(
         map.overrides().entries().is_empty(),

@@ -1,6 +1,6 @@
 # shellcheck shell=bash disable=SC2034
 # Shared by dist/install.sh and dist/uninstall.sh (sourced, never run). Where each piece of mailo
-# goes, and the helpers that print every step and honour --dry-run. The same shape as sill's
+# goes, and the helpers that print every step and honour --dry-run. The same shape as the shell's
 # dist/install-lib.sh, so one habit covers both.
 #
 # Nothing here touches the person's own files: no ~/.config, no mail, no keyring. The user's

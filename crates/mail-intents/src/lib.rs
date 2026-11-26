@@ -1,7 +1,7 @@
 //! Mailo as a provider of the desktop's intents: `org.bardo.Mail` on the session bus, answering
 //! `org.bardo.IntentProvider1` for what `dist/intents/org.bardo.Mail.toml` declares.
 //!
-//! The desktop's intent router (docket's `intentd`) is how a companion, the launcher and
+//! The desktop's intent router (the actions service, `bardo-actiond`) is how a companion, the launcher and
 //! `bardo-do` ask an app to do something without drawing its window: it reads the manifest,
 //! checks policy and consent, and calls `Perform` on the app's bus name, starting the app by
 //! D-Bus activation when it is not running. `mailo intents` is what that starts: a process with

@@ -1,10 +1,10 @@
-# SYNTHETIC. Written from the greeting porter's ManageSieve relay gives an app (porter-proxy,
-# the server's capability lines less SASL and STARTTLS, then `OK "porter relay ready"`): the
+# SYNTHETIC. Written from the greeting the accounts service's ManageSieve relay gives an app (account-proxy,
+# the server's capability lines less SASL and STARTTLS, then `OK "accounts relay ready"`): the
 # relay upgraded and signed in before the app saw a byte, so the first thing sent is LISTSCRIPTS.
 S: "IMPLEMENTATION" "Example Sieve"
 S: "SIEVE" "fileinto vacation imap4flags date relational"
 S: "VERSION" "1.0"
-S: OK "porter relay ready"
+S: OK "accounts relay ready"
 C: LISTSCRIPTS
 S: "mailo" ACTIVE
 S: OK "Listscripts completed."

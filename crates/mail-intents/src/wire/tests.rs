@@ -1,6 +1,6 @@
 //! Each form pinned to the text the router writes or reads. The texts are the serde forms of
-//! docket-core's types (`Invocation`, `Outcome`, `AppRefusal`, `Preview`, `Hit`, `Label`,
-//! `IndexBatch`), read from its source and its pinned-JSON tests; a form that changes there fails here, where it is
+//! `action-core`'s types (`Invocation`, `Outcome`, `AppRefusal`, `Preview`, `Hit`, `IndexBatch`)
+//! and `provenance`'s `Label`, read from its source and its pinned-JSON tests; a form that changes there fails here, where it is
 //! cheaper than at a person's desk.
 
 use super::*;
@@ -81,7 +81,7 @@ fn a_join_takes_the_worse_of_each_half() {
     assert_eq!(chosen.join(&chosen), chosen);
 }
 
-/// Written by docket-core's own `Invocation` (a `bardo-do` call: the actor and origin are the
+/// Written by `action-core`'s own `Invocation` (a `bardo-do` call: the actor and origin are the
 /// terminal's), serialized with its `serde_json`.
 const FROM_THE_ROUTER: &str = r#"{"call":41,"action":"mail.thread.label","target":{"kind":"entities","v":[{"app":"org.bardo.Mail","kind":"mail.thread","key":"t-1"}]},"args":{"label":{"value":{"kind":"text","v":"Work"},"label":{"integrity":"trusted","confidentiality":{"kind":"public"},"classes":[],"sources":[{"kind":"user"}]}},"until":{"value":{"kind":"date_time","v":1700000000},"label":{"integrity":"trusted","confidentiality":{"kind":"public"},"classes":[],"sources":[{"kind":"user"}]}}},"actor":{"kind":"cli"},"origin":"cli","space":"work"}"#;
 
@@ -317,8 +317,8 @@ fn a_suggest_ask_is_read() {
     );
 }
 
-/// A batch as docket-core's `IndexBatch` reads it and writes it back, byte for byte: the fixture
-/// was read into docket's type and written out again by docket, and came back the same.
+/// A batch as `action-core`'s `IndexBatch` reads it and writes it back, byte for byte: the fixture
+/// was read into that type and written out again by it, and came back the same.
 const INDEX_BATCH: &str = r#"{"epoch":7,"upserts":[{"key":"00000000-0000-0000-0000-000000007001","kind":"mail.thread","title":"Lunch on Friday","subtitle":"Ada Lovelace, Grace Hopper","keywords":["ada@example.test","Ada Lovelace","Work"],"updated":1700000000,"space":{"kind":"any"}},{"key":"ada@example.test","kind":"mail.contact","title":"Ada Lovelace","subtitle":"ada@example.test","keywords":[],"updated":1700000060,"space":{"kind":"any"}}],"removals":["grace@example.test","00000000-0000-0000-0000-000000007002"]}"#;
 
 #[test]

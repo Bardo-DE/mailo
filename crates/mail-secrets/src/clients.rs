@@ -304,7 +304,7 @@ mod tests {
         {"issuer":"dropbox","client_id":"legacy-db"}]}"#;
 
     #[test]
-    fn porters_registry_wins_and_the_legacy_file_fills_the_gaps() {
+    fn the_accounts_services_registry_wins_and_the_legacy_file_fills_the_gaps() {
         let dir = tempfile::tempdir().unwrap();
         let files = Files {
             built_in: None,
@@ -334,7 +334,7 @@ mod tests {
     }
 
     #[test]
-    fn a_legacy_client_keeps_its_secret_and_endpoints_when_porter_has_none() {
+    fn a_legacy_client_keeps_its_secret_and_endpoints_when_the_accounts_service_has_none() {
         let dir = tempfile::tempdir().unwrap();
         let legacy = r#"{"registrations":[
             {"issuer":"google","client_id":"g","client_secret":"GOCSPX-x"},

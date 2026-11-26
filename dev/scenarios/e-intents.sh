@@ -67,9 +67,9 @@ check "1. the manifest is where the router reads it" \
 check "1. the service file names the installed binary" \
   grep -qx "Exec=$PREFIX_DIR/bin/mailo intents" "$PREFIX_DIR/share/dbus-1/services/org.bardo.Mail.service"
 
-# The stock private bus config of sill's scripts, with the scratch prefix's service directory added.
+# The stock private bus config of the shell's scripts, with the scratch prefix's service directory added.
 sed "s|</busconfig>|  <servicedir>$PREFIX_DIR/share/dbus-1/services</servicedir>\n</busconfig>|" \
-  "$SILL_CHECKOUT/dev/private-bus.conf" >"$SCRATCH/bus.conf"
+  "$BARDO_SHELL_REPO/dev/private-bus.conf" >"$SCRATCH/bus.conf"
 out=$(in_env dbus-daemon --config-file="$SCRATCH/bus.conf" --fork --print-address=1 --print-pid=1) \
   || die "no private bus"
 BUS=$(sed -n 1p <<<"$out")

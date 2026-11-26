@@ -51,13 +51,13 @@ fn shown(spaces: &Spaces) -> Vec<(String, SpaceLook, Mail)> {
 /// card accent spelled `hint`, a `motion` nobody reads, each Space over every account. It must
 /// still load to the same Spaces, each naming the accounts the store has, and the file written
 /// back must keep the flat shape and read back unchanged.
-const BEFORE_QUIRE: &str = r#"{"spaces":[{"name":"Work","dots":[{"hue":268.0,"chroma":0.72},{"hue":318.0,"chroma":0.55}],"grain":35,"theme":"dark","motion":"calm","card_accent":"hint","scope":{"kind":"all"},"pins":[{"kind":"person","name":"Dana","email":"dana@example.com"}],"colors":{}},{"name":"Home","dots":[{"hue":152.0,"chroma":0.62}],"grain":55,"theme":"system","motion":"standard","card_accent":"postmark","scope":{"kind":"all"},"pins":[],"colors":{}}],"current":1,"recall":{}}
+const FLAT_LOOK_FILE: &str = r#"{"spaces":[{"name":"Work","dots":[{"hue":268.0,"chroma":0.72},{"hue":318.0,"chroma":0.55}],"grain":35,"theme":"dark","motion":"calm","card_accent":"hint","scope":{"kind":"all"},"pins":[{"kind":"person","name":"Dana","email":"dana@example.com"}],"colors":{}},{"name":"Home","dots":[{"hue":152.0,"chroma":0.62}],"grain":55,"theme":"system","motion":"standard","card_accent":"postmark","scope":{"kind":"all"},"pins":[],"colors":{}}],"current":1,"recall":{}}
 "#;
 
 #[test]
-fn a_spaces_file_from_before_quire_still_loads_and_round_trips() {
+fn a_spaces_file_with_flat_look_fields_still_loads_and_round_trips() {
     let (_dir, dirs) = dirs();
-    write(&dirs, BEFORE_QUIRE);
+    write(&dirs, FLAT_LOOK_FILE);
     let read = boot(Some(&dirs), &[account(1)], &Legacy::default());
     let want = vec![
         (

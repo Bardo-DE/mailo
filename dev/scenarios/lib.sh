@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Shared by the cross-component scenarios (dev/scenarios/*.sh; sourced, never run): mailo, the real
-# `mailo watch` and the real window, against the real sill, on a headless compositor (casement in
-# the desktop jail, or shell-host's headless KWin with SILL_COMPOSITOR=kwin), with a private D-Bus,
+# `mailo watch` and the real window, against the real shell, on a headless compositor (bardo's compositor in
+# the jail, or the layer-shell host's headless KWin with BARDO_SHELL_COMPOSITOR=kwin), with a private D-Bus,
 # a scratch HOME and a fake IMAP server. Nothing here reaches the person's session, their
 # ~/.config, their keyring or any mail.
 #
@@ -9,7 +9,7 @@
 # it (`prebuild`, which `dev/scenarios/all.sh --build` runs), and a scenario under the jail
 # (SCN_PREBUILT=1) only checks that the artefacts are there.
 #
-# SAFETY, the rules of sill's dev/lib/bus.sh, which this file builds on:
+# SAFETY, the rules of the shell's dev/lib/bus.sh, which this file builds on:
 # - ONE private dbus-daemon is both the session and the system bus of everything started, so
 #   NetworkManager, BlueZ, UPower, logind and the Secret Service are simply absent, never the
 #   person's own (`start_private_bus`, `require_private_system_bus`).
@@ -17,26 +17,26 @@
 #   scratch (`scratch_new`), and `in_env` hands them to every process it runs.
 # - Credentials are plain files in the scratch tree (`MAILO_TEST_SECRETS_DIR`, a debug-build seam
 #   of mail-runtime), so no keyring is asked, and the IMAP account is the fake server's.
-# - sill runs with its fake DDC (`--fake-ddc`): no /dev/i2c-*.
+# - the shell runs with its fake DDC (`--fake-ddc`): no /dev/i2c-*.
 # - Only the processes a script started are killed (`track`, `cleanup`), and the compositor is the
-#   one this script started (sill's dev/lib/compositor.sh: start_compositor, stop_compositor).
+#   one this script started (the shell's dev/lib/compositor.sh: start_compositor, stop_compositor).
 #
 # Needs: dbus-daemon, dbus-monitor, python3 with PIL, uv (for the fake server's Twisted, installed
-# by prebuild), the sill checkout beside this one (../sill, or MAILO_SILL) with casement,
-# shell-host, the UI kit, blitz-kit, keycap and palmrest beside it, as sill's own scripts need, and for
-# casement the desktop jail (../desktop/harness/jail.sh). MAILO_BIN and SILL_BIN name already
-# built debug binaries.
+# by prebuild), the bardo checkout beside this one (../bardo, or MAILO_BARDO), whose crates/shell
+# dev scripts this file builds on, and for the bardo compositor the jail
+# (packaging/harness/jail.sh in that checkout). MAILO_BIN and BARDO_SHELL_BIN name already built
+# debug binaries.
 
 SCN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MAILO_REPO="$(cd "$SCN_DIR/../.." && pwd)"
-SILL_CHECKOUT="${MAILO_SILL:-$MAILO_REPO/../sill}"
-[ -f "$SILL_CHECKOUT/dev/lib/all.sh" ] || {
-  echo "no sill checkout at $SILL_CHECKOUT (set MAILO_SILL to one)" >&2
+BARDO_CHECKOUT="${MAILO_BARDO:-$MAILO_REPO/../bardo}"
+[ -f "$BARDO_CHECKOUT/crates/shell/dev/lib/all.sh" ] || {
+  echo "no bardo checkout at $BARDO_CHECKOUT (set MAILO_BARDO to one)" >&2
   exit 1
 }
 # shellcheck source=/dev/null
-source "$SILL_CHECKOUT/dev/lib/all.sh"
-# mailo's own target dir: CARGO_TARGET_DIR is sill's in sill's scripts, so it is never read here.
+source "$BARDO_CHECKOUT/crates/shell/dev/lib/all.sh"
+# mailo's own target dir: CARGO_TARGET_DIR is the shell's in the shell's scripts, so it is never read here.
 MAILO_TARGET="${MAILO_TARGET:-$MAILO_REPO/target}"
 MAILO_BIN="${MAILO_BIN:-$MAILO_TARGET/debug/mailo}"
 # What prebuild leaves for the jailed run: the fake server's venv and the path of the seeding
@@ -68,14 +68,14 @@ track() { TRACKED+=("$1"); }
 
 # ---- builds ----
 
-# Everything a scenario runs, built outside the jail: sill with its debug feature, the mailo
+# Everything a scenario runs, built outside the jail: the shell with its debug feature, the mailo
 # binary, the seeding fixture's test binary (its path kept in $SEED_BIN_FILE) and the fake
-# server's venv. Casement's own tools come from its dev/bootstrap.sh.
+# server's venv. The compositor's own tools come from its dev/bootstrap.sh.
 prebuild() {
   say "build"
   mkdir -p "$PREBUILT"
   {
-    (cd "$SILL_REPO" && cargo build -p sill --features debug) || return 1
+    (cd "$BARDO_SHELL_REPO" && cargo build -p shell-app --features debug) || return 1
     (cd "$MAILO_REPO" && cargo build --target-dir "$MAILO_TARGET" -p mail-app --bin mailo) || return 1
     (cd "$MAILO_REPO" && cargo test --target-dir "$MAILO_TARGET" -p mail-core --test seed_scenario --no-run \
       --message-format=json) \
@@ -98,15 +98,15 @@ build_all() {
     prebuild || die "the build failed (see $OUT_DIR/build.log)"
   fi
   local artefact
-  for artefact in "$SILL_BIN" "$MAILO_BIN" "$VENV/bin/python" "$(cat "$SEED_BIN_FILE" 2>/dev/null)"; do
+  for artefact in "$BARDO_SHELL_BIN" "$MAILO_BIN" "$VENV/bin/python" "$(cat "$SEED_BIN_FILE" 2>/dev/null)"; do
     [ -x "$artefact" ] || die "$artefact is missing: run dev/scenarios/all.sh --build (outside the jail)"
   done
 }
 
 # ---- the compositor ----
 
-# Brings up the compositor (casement by default, SILL_COMPOSITOR=kwin for shell-host's headless
-# KWin) and sets WL. The session's private bus comes after it, from new_session.
+# Brings up the compositor (bardo's by default, BARDO_SHELL_COMPOSITOR=kwin for the layer-shell
+# host's headless KWin) and sets WL. The session's private bus comes after it, from new_session.
 ensure_compositor() {
   say "compositor"
   start_compositor || die "no compositor (see $OUT_DIR)"
@@ -133,7 +133,7 @@ new_session() {
     "MAILO_TEST_SECRETS_DIR=$SECRETS"
     "PATH=$(dirname "$MAILO_BIN"):$PATH"
   )
-  # A wallpaper-less output is fine; sill only needs the compositor.
+  # A wallpaper-less output is fine; the shell only needs the compositor.
 }
 
 # The installer, run for real into the scratch prefix with a stub binary (the debug build is
@@ -194,18 +194,18 @@ The body of "$1".
 EOF
 }
 
-# ---- sill ----
+# ---- the shell ----
 
 # The daemon on the compositor, and what it names its surfaces.
-start_sill() {
-  say "sill"
+start_shell() {
+  say "the shell"
   OUT_W=
   # A debug build on a loaded machine can take longer than launch_daemon's ten seconds to answer.
-  launch_daemon 2>/dev/null || wait_for 90 sill ping >/dev/null 2>&1 \
-    || die "sill did not start (see $OUT_DIR/daemon.log)"
+  launch_daemon 2>/dev/null || wait_for 90 bardo-shell ping >/dev/null 2>&1 \
+    || die "the shell did not start (see $OUT_DIR/daemon.log)"
   track "$DAEMON"
   OUTPUT=$(output_name) || die "no output"
-  BANNERS="sill-banners-$OUTPUT"
+  BANNERS="shell-banners-$OUTPUT"
 }
 
 # ---- the mailo processes ----
@@ -320,9 +320,9 @@ for b in blocks:
         print(" ".join(re.findall(r"string \"(mailo:[^\"]*)\"", b)) + " | " + " ".join(re.findall(r"string \"(activation-token)\"", b)))'
 }
 
-# A field of `sill notifications status`: banners or kept.
+# A field of `bardo-shell notifications status`: banners or kept.
 status_field() {
-  sill notifications status 2>/dev/null | python3 -c '
+  bardo-shell notifications status 2>/dev/null | python3 -c '
 import json, sys
 def find(v):
     if isinstance(v, dict):
@@ -340,7 +340,7 @@ print(r.get(sys.argv[1], ""))' "$1" 2>/dev/null
 banner_up() {
   local png="$OUT_DIR/banners.png"
   rm -f "$png"
-  sill debug capture "$BANNERS" "$png" >/dev/null 2>&1 && [ -s "$png" ] && [ "$(opaque_pixels "$png")" -gt 1000 ]
+  bardo-shell debug capture "$BANNERS" "$png" >/dev/null 2>&1 && [ -s "$png" ] && [ "$(opaque_pixels "$png")" -gt 1000 ]
 }
 
 # The mean luminance (0..255) of the middle of the output, as the compositor's `shot` draws it.

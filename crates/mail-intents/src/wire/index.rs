@@ -1,7 +1,7 @@
 //! What mailo hands the router's index: one `org.bardo.Intents1.Index.Push` batch.
 //!
 //! The router keeps what each app pushes and searches it as the person types, without asking the
-//! app (`docket-core`'s `IndexBatch` and `IndexEntry`). Its keys and units are bare strings and
+//! app (`action-core`'s `IndexBatch` and `IndexEntry`). Its keys and units are bare strings and
 //! numbers; which Spaces may find an entry is adjacently tagged, like the rest of the wire.
 
 use mail_core::findable::{Findable, Kind};

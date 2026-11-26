@@ -1,6 +1,6 @@
 //! The JSON that crosses `org.bardo.IntentProvider1`, written out here rather than shared.
 //!
-//! The desktop's router (docket) sends an invocation as JSON text and reads back JSON text, and
+//! The desktop's router (the actions service) sends an invocation as JSON text and reads back JSON text, and
 //! its Rust types are what define the forms. They live in a repository mailo does not depend on,
 //! so this module mirrors the part mailo speaks: the serde forms are the router's (adjacently
 //! tagged enums, `kind` and `v`; ids and units as bare strings and numbers), and

@@ -21,4 +21,4 @@ X-Bardo-BusNames=io.github.PoHsuanLai.mailo;org.bardo.Mail;
 X-Bardo-IntentsApp=org.bardo.Mail
 # mailo resolves keys to actions itself (keymap, through the UI kit), so the desktop's key remapper
 # passes ⌘ through as Super rather than rewriting it as Ctrl for this window.
-X-Keycap-Profile=keymap-aware
+X-Key-Remap-Profile=keymap-aware

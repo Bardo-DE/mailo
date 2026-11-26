@@ -1,8 +1,8 @@
--- Which accounts have had their secrets adopted into porter's store (PLAN step E2).
+-- Which accounts have had their secrets adopted into the accounts service's store (PLAN step E2).
 --
 -- Earlier builds kept an account's passwords and tokens in the platform keyring under the
 -- service `mailo`, named `<account>:incoming|outgoing|oauth|carddav`. From E2 they are filed
--- through porter-secrets under porter's own attributes, and `mail-runtime`'s adoption moves what
+-- through `account-secrets` under the accounts service's own attributes, and `mail-runtime`'s adoption moves what
 -- an earlier build left: read each entry, file it, read it back, and only then delete the old
 -- one. A row here says that was finished for the account: no legacy entry of it is left to read,
 -- so the next start does not ask the keyring about it again. An account without a row is one the

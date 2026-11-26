@@ -1383,7 +1383,7 @@ fn fixture_dir() -> std::path::PathBuf {
 /// The accounts service's types are persisted through mailo's now, so their spellings are mailo's data: a
 /// rename on the accounts service's side must fail here, where the stored rows are, not at a user's first sync.
 #[test]
-fn porter_types_persist_as_mailo_always_wrote_them() {
+fn account_service_types_persist_as_mailo_stores_them() {
     use account_provider::Issuer;
     assert_eq!(
         serde_json::to_value(Issuer::Google).unwrap(),
