@@ -128,7 +128,9 @@ pub(super) fn write(
     value: &str,
 ) -> Result<()> {
     // A damaged head names no count; the sweep after the write still finds its parts.
-    let before = get(store, service, user)?
+    let head = get(store, service, user)?;
+    let was_in_parts = head.as_deref().is_some_and(|head| head.starts_with(marker));
+    let before = head
         .and_then(|head| count(marker, &head).ok().flatten())
         .unwrap_or(0);
     let mut pieces = cut(value, limit);
@@ -161,6 +163,11 @@ pub(super) fn write(
         }
         pieces.len()
     };
+    // A whole value over a whole value leaves no parts to look for: no delete is asked of the
+    // keyring, which a locked one would refuse.
+    if now == 0 && !was_in_parts {
+        return Ok(());
+    }
     sweep(store, service, user, now + 1, before)
 }
 
