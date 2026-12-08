@@ -13,7 +13,7 @@
 #
 # [[forbid]]         `crates` reach none of `reach_none`, through any chain of dependencies of
 #                    any kind (what `cargo tree -p X -i Y` finds). Names are packages, workspace or
-#                    not. A crate listed in `crates` is skipped when it is itself in `reach_none`.
+#                    not, and may use shell-style `*`. A crate listed in `crates` is skipped when it is itself in `reach_none`.
 #                    Where the table already keeps an edge out, this is the guard that a later
 #                    table edit cannot let it back in through a third crate.
 # [[forbid_direct]]  `crates` declare none of `names` (shell-style `*` allowed) in any
@@ -36,6 +36,13 @@
 [[forbid]]
 crates = ["mailo-domain", "mailo-mime", "mailo-crypto", "mailo-archive", "mailo-proto", "mailo-pim", "mailo-editor", "mailo-reader", "mailo-logic", "mail-accounts"]
 reach_none = ["tokio", "rusqlite", "dioxus", "reqwest", "keyring-core", "account-client", "account-dbus", "ui-desktop", "zbus", "anyview-core", "anyview-peek"]
+
+# The pure crates that are published stand alone: they reach nothing of the desktop's accounts
+# service (the `account-*` and `base-*` packages of its repository) and not `mail-accounts`, the
+# one unpublished crate that meets it. What they need of an account is `mail-domain`'s own.
+[[forbid]]
+crates = ["mailo-domain", "mailo-mime", "mailo-crypto", "mailo-archive", "mailo-proto", "mailo-pim", "mailo-editor", "mailo-reader", "mailo-logic"]
+reach_none = ["account-*", "base-*", "mail-accounts"]
 
 # `mail-core` may use tokio and the network, but nothing that draws: the window's toolkit, the
 # renderer under it, anyview, or `mail-appkit`; the two front-ends sit over one core that knows neither.
@@ -113,9 +120,10 @@ deps = ["mailo-domain"]
 [crates.mailo-proto]
 deps = ["mailo-domain", "mailo-mime"]
 
-# Where mailo's mail types meet the accounts service's: the conversions, and nothing else.
+# Where mailo's mail types meet the accounts service's: the conversions, and the decisions made
+# over what the service says (discovery, the add-account sheet, the invitation's calendar).
 [crates.mail-accounts]
-deps = ["mailo-domain", "mailo-proto"]
+deps = ["mailo-domain", "mailo-logic", "mailo-proto"]
 
 [crates.mailo-pim]
 deps = ["mailo-domain"]
@@ -127,7 +135,7 @@ deps = ["mailo-domain", "mailo-mime", "mailo-reader"]
 deps = ["mailo-domain", "mailo-mime"]
 
 [crates.mailo-logic]
-deps = ["mail-accounts", "mailo-archive", "mailo-domain", "mailo-editor", "mailo-mime", "mailo-pim", "mailo-proto", "mailo-reader"]
+deps = ["mailo-archive", "mailo-domain", "mailo-editor", "mailo-mime", "mailo-pim", "mailo-proto", "mailo-reader"]
 
 # Between the pure crates and the core: the store, the wire, the secrets, the drivers, the engines.
 
@@ -155,7 +163,7 @@ deps = ["mail-accounts", "mail-engine", "mail-net", "mail-runtime", "mail-secret
 deps = ["mail-core", "mail-secrets", "mail-store", "mailo-domain", "mailo-logic"]
 
 [crates.mail-client]
-deps = ["mail-agent", "mail-core", "mail-net", "mail-runtime", "mail-secrets", "mail-store", "mailo-crypto", "mailo-domain", "mailo-editor", "mailo-logic", "mailo-mime", "mailo-pim", "mailo-proto", "mailo-reader"]
+deps = ["mail-accounts", "mail-agent", "mail-core", "mail-net", "mail-runtime", "mail-secrets", "mail-store", "mailo-crypto", "mailo-domain", "mailo-editor", "mailo-logic", "mailo-mime", "mailo-pim", "mailo-proto", "mailo-reader"]
 
 # The app layer: OS integration, the shared toolkit-free pieces, the front-ends' process.
 
@@ -173,11 +181,11 @@ deps = ["mail-client", "mail-core", "mail-edge", "mail-ui", "mail-ui-model", "ma
 dev = ["mail-os"]
 
 [crates.mail-cli]
-deps = ["mail-agent", "mail-client", "mail-core", "mail-edge", "mail-os", "mail-ui-model", "mailo-archive", "mailo-crypto", "mailo-domain", "mailo-logic", "mailo-mime", "mailo-pim", "mailo-proto", "mailo-reader"]
+deps = ["mail-accounts", "mail-agent", "mail-client", "mail-core", "mail-edge", "mail-os", "mail-ui-model", "mailo-archive", "mailo-crypto", "mailo-domain", "mailo-logic", "mailo-mime", "mailo-pim", "mailo-proto", "mailo-reader"]
 
 [crates.mail-app]
 deps = ["mail-agent", "mail-cli", "mail-client", "mail-core", "mail-edge", "mail-intents", "mail-os", "mail-ui", "mail-ui-compose", "mail-ui-kit", "mail-ui-model", "mail-ui-reader", "mailo-domain", "mailo-logic"]
-dev = ["mailo-crypto", "mailo-mime", "mailo-reader"]
+dev = ["mail-accounts", "mailo-crypto", "mailo-mime", "mailo-reader"]
 
 # The window: the state, the kit, the feature crates, the shell.
 

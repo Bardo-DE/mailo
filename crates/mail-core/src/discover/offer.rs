@@ -1,11 +1,11 @@
 //! Looking an address up over the network, side by side with the domain's JMAP session, and
-//! reading what that comes to ([`settle`]), which is `mail_logic::discover::offer`'s.
+//! reading what that comes to ([`settle`]), which is `mail_accounts::discover::offer`'s.
 
 use super::{find_jmap, search};
 use jiff::Timestamp;
 use mail_domain::presets;
 
-pub use mail_logic::discover::offer::{Looked, settle, typed, typed_domain};
+pub use mail_accounts::discover::offer::{Looked, settle, typed, typed_domain};
 
 /// Look `address` up over the network: the autoconfig search and the domain's `/.well-known/jmap`
 /// side by side. Each is handed only what it needs, the address and the well-known URL. The

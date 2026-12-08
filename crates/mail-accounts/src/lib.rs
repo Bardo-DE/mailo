@@ -6,6 +6,12 @@
 //! service's, `*_from_service` takes the service's to a mail value. A conversion that can fail
 //! says why in its own error.
 
+pub mod add_account;
+pub mod calendar;
+pub mod discover;
+pub mod provider;
+pub mod sign_in;
+
 use account_core::{
     AccountId as ServiceAccountId, Credential as ServiceCredential, SecretKey, SecretPurpose,
 };

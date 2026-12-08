@@ -230,7 +230,8 @@ pub fn known(address: &str, now: Timestamp) -> Option<Preset> {
     if via != DomainMatch::Domain || personal_microsoft(spec, &domain) {
         return None;
     }
-    let issuer = mail_accounts::issuer_from_service(spec.auth.issuer?).ok()?;
+    // An issuer with no mail use offers no mail preset.
+    let issuer = crate::issuer_from_service(spec.auth.issuer?).ok()?;
     Some(presets::preset_for_issuer(issuer, address, now))
 }
 
@@ -255,7 +256,7 @@ fn from_provider(lead: &ProviderLead, address: &str, now: Timestamp) -> Result<F
     let preset = match spec.auth.issuer {
         _ if personal => personal_preset(address, now)?,
         Some(issuer) => {
-            let issuer = mail_accounts::issuer_from_service(issuer)
+            let issuer = crate::issuer_from_service(issuer)
                 .map_err(|_| no_servers(address, Gap::Nothing, "its mail is not read here"))?;
             presets::preset_for_issuer(issuer, address, now)
         }

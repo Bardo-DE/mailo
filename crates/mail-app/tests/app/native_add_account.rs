@@ -6,9 +6,9 @@
 //! add are fakes, the store is a `TempDir`'s, and nothing reaches the network or a keyring.
 
 use account_core::{Credential, SecretText};
+use mail_accounts::discover::{Failed, Found, Gap, Source};
 use mail_core::SqliteStore;
 use mail_domain::presets;
-use mail_logic::discover::{Failed, Found, Gap, Source};
 use mail_ui::ui::native::{AddAccountOpened, AddAccountWiring, add_account_root};
 use mail_ui_model::add_account::provider::{Request, Seams};
 use std::sync::{Arc, Mutex};

@@ -134,6 +134,8 @@ jiff.workspace = true
 mail-core = { workspace = true, features = ["oo7"] }
 
 [dev-dependencies]
+# Discovery's answers, which the add-account tests hand the window (`tests/app/native_add_account.rs`).
+mail-accounts.workspace = true
 # A watch's lock in a scratch directory (`background/tests.rs`), never the person's: the one
 # `mail-core` takes. Already in the lock.
 service-locator.workspace = true

@@ -76,7 +76,8 @@ for group in table.get("forbid", []):
         if name not in ws:
             errors.append(f"[[forbid]] names {name}, which is not a workspace crate")
             continue
-        for target in sorted(set(group["reach_none"]) & reach(name)):
+        for target in sorted(t for t in reach(name)
+                             if any(fnmatch.fnmatchcase(t, pat) for pat in group["reach_none"])):
             if target == name:
                 continue
             why = tree("-p", name, "-i", target, "--prefix", "none", "--format", "{p}").stdout

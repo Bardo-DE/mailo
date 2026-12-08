@@ -7,13 +7,13 @@
 //! front-end's.
 
 use super::{Failed, Found, Gap};
-use crate::account::Setup;
-use crate::password::Password;
 use account_core::Tls as Secured;
 use account_sheet::{Hop, MailServers, Manual as Typed};
 use jiff::Timestamp;
 use mail_domain::presets::{self, Manual, ManualPop3, Preset};
 use mail_domain::{HttpAuth, Incoming, Outgoing, Tls};
+use mail_logic::account::Setup;
+use mail_logic::password::Password;
 
 /// What looking an address up came to.
 #[derive(Debug, Clone, PartialEq)]
@@ -122,7 +122,7 @@ fn secured(mut preset: Preset, servers: &MailServers) -> Preset {
     let tls = |hop: &Hop| match hop.security {
         Secured::Implicit => Tls::Implicit,
         Secured::StartTls => Tls::StartTlsRequired,
-        // The sheet accepts it for a server on this computer only, where nothing can listen in.
+        // Accepted for a server on this computer only, where nothing can listen in.
         Secured::Plain => Tls::Plaintext,
     };
     match &mut preset.plan.incoming {

@@ -1,15 +1,15 @@
 //! Fetching and keeping each provider's icon. Which provider an account is on, and what it is
-//! called, is `mail_logic::provider`.
+//! called, is `mail_accounts::provider`.
 
 #[path = "provider/icon/mod.rs"]
 pub mod icon;
 
 #[cfg(test)]
 mod tests {
+    use mail_accounts::provider::{Provider, provider};
     use mail_domain::{
         AccountPlan, AuthPlan, HttpAuth, Incoming, Outgoing, SaslMech, Tls, Username,
     };
-    use mail_logic::provider::{Provider, provider};
 
     /// A JMAP session URL is read once, so a port, a user part, an upper-case name or an IPv6
     /// address gives the provider, the sieve server and the receiver the same host.

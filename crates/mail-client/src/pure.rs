@@ -10,13 +10,15 @@
 //! or `mail-domain`, or by the client.
 
 pub mod account {
-    pub use mail_logic::account::{Mode, Outcome, RemoveError, Setup, SignInError};
+    pub use mail_accounts::sign_in::SignInError;
+    pub use mail_logic::account::{Mode, Outcome, RemoveError, Setup};
     pub mod direct {
-        pub use mail_logic::account::{WAIT, signs_in_directly};
+        pub use mail_accounts::sign_in::signs_in_directly;
+        pub use mail_logic::account::WAIT;
         pub use mail_secrets::authorize::Profiles;
     }
     pub mod draft {
-        pub use mail_logic::add_account::{
+        pub use mail_accounts::add_account::{
             Action, CopyMark, Draft, FieldDraft, ListKey, Out, Sheet, acted, is_manual, problem_of,
             retries, shown,
         };
@@ -183,11 +185,11 @@ pub mod contacts {
     }
 }
 pub mod discover {
-    pub use mail_logic::discover::{
+    pub use mail_accounts::discover::{
         Failed, Found, Gap, Looked, Source, claimed_by, known, settle, typed, typed_domain,
     };
     pub mod providers {
-        pub use mail_logic::discover::providers::set;
+        pub use mail_accounts::discover::providers::set;
     }
 }
 pub mod export {
@@ -208,8 +210,9 @@ pub mod invite {
     use crate::CallError;
     use account_calendar::{CalendarRef, CalendarStore, Event, Stored};
 
+    pub use mail_accounts::calendar::{Followed, pick};
     pub use mail_domain::invite::Answered;
-    pub use mail_logic::invite::{Followed, pick, repeats_words, say_when};
+    pub use mail_logic::invite::{repeats_words, say_when};
 
     /// Put `event` into `calendar`: a new event, or the one with its `UID` replaced.
     pub async fn add<S: CalendarStore>(
@@ -359,13 +362,13 @@ pub mod profile {
     pub use mail_logic::profile::{Profile, ProfileId};
 }
 pub mod provider {
-    pub use mail_logic::provider::{Provider, provider, service_name};
+    pub use mail_accounts::provider::{Provider, provider, service_name};
     pub mod icon {
         use crate::{CallError, Fault};
-        use mail_logic::provider::Provider;
+        use mail_accounts::provider::Provider;
         use std::path::Path;
 
-        pub use mail_logic::provider::Loaded;
+        pub use mail_accounts::provider::Loaded;
 
         /// Every cached icon under `dir`, drawn at each of `sides` (in device pixels). A file
         /// that is not a cached PNG is skipped.

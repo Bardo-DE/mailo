@@ -28,9 +28,8 @@ mod calendar;
 mod propose;
 
 pub use calendar::{add, calendars, event_in, event_of, follow_answer, follow_cancellation};
-pub use mail_logic::invite::{
-    Followed, REPEATS_OTHERWISE, WhenSaid, pick, repeats_words, say_when,
-};
+pub use mail_accounts::calendar::{Followed, pick};
+pub use mail_logic::invite::{REPEATS_OTHERWISE, WhenSaid, repeats_words, say_when};
 pub use propose::{Proposed, propose};
 
 /// The invitation `raw` carries, as the reader shows it to someone whose addresses are `me`.

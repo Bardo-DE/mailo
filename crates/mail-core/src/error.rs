@@ -248,7 +248,7 @@ pub enum CoreError {
 
     // ---- discovery, server search
     #[error(transparent)]
-    Discovery(#[from] mail_logic::discover::Failed),
+    Discovery(#[from] mail_accounts::discover::Failed),
     #[error("that account is no longer configured")]
     AccountGone,
 

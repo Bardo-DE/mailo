@@ -25,8 +25,8 @@ mod switch;
 
 pub use advice::{no_client_id, no_credential};
 pub use direct::{Direct, Mode, SignInError, sign_in_with};
+pub use mail_accounts::add_account as draft;
 pub use mail_logic::account::{ClientRecord, GraphSetup, MicrosoftRoute, Outcome, Setup};
-pub use mail_logic::add_account as draft;
 pub use remove::{RemoveError, Removed, remove};
 pub use switch::{graph_offer, switch_to_graph};
 
@@ -333,7 +333,7 @@ pub async fn add_receiving(
             preset.plan.address = address.clone();
             preset
         }
-        None => match mail_logic::discover::known(&address, now) {
+        None => match mail_accounts::discover::known(&address, now) {
             Some(preset) => preset,
             None => {
                 return Err(CoreError::NoPreset { address });
@@ -529,7 +529,7 @@ pub async fn add_receiving(
         },
     };
     crate::provider::icon::fetch_if_missing(
-        mail_logic::provider::provider(&plan),
+        mail_accounts::provider::provider(&plan),
         environment.program,
     )
     .await;
@@ -607,7 +607,7 @@ fn kept_on_imap(
 
 /// Which kind of Microsoft account `address` is: by the tenant `credential` was issued in, when
 /// it has been signed in and its token says ([`tokens::tenant_of`]), else by the address's
-/// domain ([`mail_logic::discover::microsoft_domain`]).
+/// domain ([`mail_accounts::discover::microsoft_domain`]).
 pub fn microsoft_account_of(
     address: &str,
     credential: Option<&Credential>,
@@ -615,7 +615,7 @@ pub fn microsoft_account_of(
     let tenant = credential.and_then(tokens::tenant_of);
     mail_domain::presets::microsoft_account(
         tenant.as_deref(),
-        mail_logic::discover::microsoft_domain(address),
+        mail_accounts::discover::microsoft_domain(address),
     )
 }
 

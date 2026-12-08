@@ -22,7 +22,8 @@ pub use mail_secrets::authorize::Profiles;
 use mail_secrets::{AccountSecrets, ClientRegistry};
 use mail_store::SqliteStore;
 
-pub use mail_logic::account::{Mode, SignInError, WAIT, name_of, signs_in_directly};
+pub use mail_accounts::sign_in::{SignInError, name_of, signs_in_directly};
+pub use mail_logic::account::{Mode, WAIT};
 
 use super::{Added, Credentials, Receive, Requested, Setup, add_receiving, oauth_client};
 use crate::environment::Environment;

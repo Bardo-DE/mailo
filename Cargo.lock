@@ -5213,9 +5213,16 @@ dependencies = [
 name = "mail-accounts"
 version = "0.1.0"
 dependencies = [
+ "account-calendar",
+ "account-capability",
  "account-core",
+ "account-discover",
  "account-provider",
+ "account-sheet",
+ "base-url",
+ "jiff",
  "mailo-domain",
+ "mailo-logic",
  "mailo-proto",
  "thiserror 2.0.21",
 ]
@@ -5255,6 +5262,7 @@ dependencies = [
  "image",
  "jiff",
  "log",
+ "mail-accounts",
  "mail-agent",
  "mail-cli",
  "mail-client",
@@ -5322,6 +5330,7 @@ dependencies = [
  "image",
  "jiff",
  "log",
+ "mail-accounts",
  "mail-agent",
  "mail-client",
  "mail-core",
@@ -5352,6 +5361,7 @@ dependencies = [
  "account-provider",
  "jiff",
  "log",
+ "mail-accounts",
  "mail-agent",
  "mail-client",
  "mail-core",
@@ -6001,16 +6011,8 @@ dependencies = [
 name = "mailo-logic"
 version = "0.1.0"
 dependencies = [
- "account-calendar",
- "account-capability",
- "account-core",
- "account-discover",
- "account-provider",
- "account-sheet",
  "aho-corasick",
- "base-url",
  "jiff",
- "mail-accounts",
  "mailo-archive",
  "mailo-domain",
  "mailo-editor",

@@ -17,7 +17,6 @@ categories = ["email", "text-processing"]
 name = "mail_logic"
 
 [dependencies]
-mail-accounts.workspace = true
 mail-domain.workspace = true
 # Reads a message's own headers (`X-Spam-Flag`); no I/O.
 mail-archive.workspace = true
@@ -26,14 +25,6 @@ mail-mime.workspace = true
 mail-pim.workspace = true
 mail-proto.workspace = true
 mail-reader.workspace = true
-account-core.workspace = true
-account-provider.workspace = true
-# Discovery's answers and its parsers (no `io` feature: no tokio, no resolver): the lookup is `mail-core`'s.
-account-discover.workspace = true
-base-url.workspace = true
-account-capability.workspace = true
-account-sheet.workspace = true
-account-calendar.workspace = true
 thiserror.workspace = true
 jiff.workspace = true
 serde.workspace = true

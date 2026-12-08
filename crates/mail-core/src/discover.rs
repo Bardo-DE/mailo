@@ -2,7 +2,7 @@
 //!
 //! What a domain's servers are, and where to look, is `account-discover`'s; what the answer comes
 //! to, the table of addresses that need no lookup, and the provider files are
-//! `mail_logic::discover`'s. The lookup runs over mailo's own resolver and HTTP client
+//! `mail_accounts::discover`'s. The lookup runs over mailo's own resolver and HTTP client
 //! (`mail_net::lookup`, which implements the two seams `account-discover` asks through). Saying
 //! what was found, and getting a yes before any of it is used, is the front-end's: at the
 //! terminal, `mail_cli::discover`.
@@ -16,9 +16,9 @@ use crate::error::CoreError;
 use account_discover::{Dns, Outcome, SearchError, SearchOptions};
 use http_core::Http;
 use jiff::Timestamp;
+use mail_accounts::discover::providers;
+use mail_accounts::discover::{Failed, Found, Gap, classify, map};
 use mail_domain::Retry;
-use mail_logic::discover::providers;
-use mail_logic::discover::{Failed, Found, Gap, classify, map};
 
 /// Record the clients that decide whether a personal Microsoft account (`outlook.com`,
 /// `hotmail.com`) can be signed in: it can when they hold a Microsoft client registered for
@@ -26,7 +26,7 @@ use mail_logic::discover::{Failed, Found, Gap, classify, map};
 /// address, so a client set up while the program runs counts. None, as in every test, refuses a
 /// personal address and says why.
 pub fn judge_personal_microsoft_by(clients: Option<crate::OAuthClients>) {
-    mail_logic::discover::judge_personal_microsoft_by(clients.map(|clients| {
+    mail_accounts::discover::judge_personal_microsoft_by(clients.map(|clients| {
         std::sync::Arc::new(move || clients.takes_personal_microsoft())
             as std::sync::Arc<dyn Fn() -> bool + Send + Sync>
     }));
@@ -137,7 +137,7 @@ async fn find<H: Http, D: Dns>(
         Ok(Outcome::Servers(servers))
             if options.oauth_only_ok
                 && servers.oauth.is_some()
-                && mail_logic::discover::oauth_issuer(&servers).is_none() =>
+                && mail_accounts::discover::oauth_issuer(&servers).is_none() =>
         {
             let without = SearchOptions {
                 oauth_only_ok: false,
@@ -156,9 +156,9 @@ mod tests {
     use account_provider::{DomainName, Issuer};
     use http_core::http::{Request, Response, StatusCode};
     use http_core::{Http, HttpError};
+    use mail_accounts::discover::Source;
     use mail_domain::presets;
     use mail_domain::{AuthPlan, Incoming, Outgoing, SaslMech, Tls, Username};
-    use mail_logic::discover::Source;
     use std::collections::HashMap;
     use std::sync::Mutex;
 

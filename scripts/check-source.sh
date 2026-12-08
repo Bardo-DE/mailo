@@ -32,7 +32,7 @@ fi
 # the SQL migrations, which are applied
 # files and not edited. Words are matched in lower case; a capitalised one is caught in comments.
 UI_WORDS='sidebar|toast|toolbar|dialog|modal|popover|tooltip|pane|button|sheet'
-LOWER_CRATES=(crates/mail-logic crates/mail-core crates/mail-client crates/mail-store/src crates/mail-store/tests crates/mail-net crates/mail-secrets crates/mail-runtime crates/mail-engine crates/mail-agent)
+LOWER_CRATES=(crates/mail-logic crates/mail-accounts crates/mail-core crates/mail-client crates/mail-store/src crates/mail-store/tests crates/mail-net crates/mail-secrets crates/mail-runtime crates/mail-engine crates/mail-agent)
 if grep -rnE "\\b($UI_WORDS)s?\\b" "${LOWER_CRATES[@]}" --include='*.rs' \
   | grep -vE '^crates/mail-core/src/notify(/|\.rs)|^crates/mail-agent/src/notify(/|\.rs)|openxmlformats-officedocument'; then
   echo "a crate below the window names a part of the window: say what happened and let mail-ui word it"
@@ -103,18 +103,18 @@ library_code() { # <dir>...: "file:line: text" for every non-comment, non-test l
       $0 !~ /^[[:space:]]*\/\// { print f ":" NR ": " $0 }' "$file"
   done < <(find "$@" -name '*.rs' ! -name 'tests.rs' ! -name '*_tests.rs' ! -path '*/tests/*')
 }
-if library_code crates/mail-logic/src crates/mail-core/src crates/mail-net/src crates/mail-secrets/src crates/mail-runtime/src crates/mail-engine/src crates/mail-agent/src crates/mail-store/src \
+if library_code crates/mail-accounts/src crates/mail-logic/src crates/mail-core/src crates/mail-net/src crates/mail-secrets/src crates/mail-runtime/src crates/mail-engine/src crates/mail-agent/src crates/mail-store/src \
   | grep -E 'new_current_thread|new_multi_thread|Runtime::new\(|runtime::Builder::new|OnceLock<.*Runtime>'; then
   echo "a library builds a tokio runtime: make the function async and let mail-edge (crates/mail-edge/src/lib.rs) wait on it"
   fail=1
 fi
-if library_code crates/mail-logic/src crates/mail-core/src | grep -E '\bblock_on\('; then
+if library_code crates/mail-accounts/src crates/mail-logic/src crates/mail-core/src | grep -E '\bblock_on\('; then
   echo "mail-core blocks on a future: make the function async and let mail-edge wait on it"
   fail=1
 fi
 # The desktop notification adapter (`notify/desktop.rs`, behind the `desktop` feature) asks for the
 # program's own path to relaunch it on a click; it is the one place.
-if library_code crates/mail-logic/src crates/mail-core/src crates/mail-agent/src | grep -vE '^crates/mail-agent/src/notify/desktop\.rs:' \
+if library_code crates/mail-accounts/src crates/mail-logic/src crates/mail-core/src crates/mail-agent/src | grep -vE '^crates/mail-agent/src/notify/desktop\.rs:' \
   | grep -E 'env::var(_os)?\(|env::current_exe\('; then
   echo "mail-core or mail-agent reads the environment: take it from mail_core::Environment, which mail-app builds in main"
   fail=1
@@ -123,7 +123,7 @@ fi
 # that the cli words, takes a credential as a parameter or a callback instead of asking a person
 # at a tty, and prints nothing (it logs with `log::`). So no `print!`/`println!`/`eprint!`/
 # `eprintln!`, no `writeln!`/`write!` to stdout or stderr, no `rpassword`, no `/dev/tty`.
-if library_code crates/mail-logic/src crates/mail-core/src \
+if library_code crates/mail-accounts/src crates/mail-logic/src crates/mail-core/src \
   | grep -E '\b(e?print(ln)?!)\(|std::io::(stdout|stderr)\(|io::(stdout|stderr)\(|rpassword|/dev/tty'; then
   echo "mail-core touches the terminal: return a typed outcome and let mail-cli word and print it (log:: is fine)"
   fail=1

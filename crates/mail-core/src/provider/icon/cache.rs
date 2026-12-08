@@ -3,8 +3,8 @@
 use super::decode::SIDE;
 use super::{IconError, PNG_MAGIC};
 use base64::Engine as _;
-pub use mail_logic::provider::Loaded;
-use mail_logic::provider::Provider;
+pub use mail_accounts::provider::Loaded;
+use mail_accounts::provider::Provider;
 use std::path::{Path, PathBuf};
 
 /// Every cached PNG under `dir`, drawn at each of `sides` (in device pixels): the renderer then
