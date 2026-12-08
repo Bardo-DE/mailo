@@ -280,7 +280,10 @@ fn plan(imap_port: u16) -> AccountPlan {
                 IMAP_SCOPE.to_owned(),
                 "offline_access".to_owned(),
                 "openid".to_owned(),
-                presets::GRAPH_SEND_SCOPE.to_owned(),
+                mail_domain::providers::graph()
+                    .send_scope
+                    .as_str()
+                    .to_owned(),
             ],
         },
         identities: vec![identity()],
@@ -667,7 +670,10 @@ async fn microsoft_renews_each_resource_with_its_own_scopes() {
     );
     assert_eq!(
         asked[1].scopes(),
-        set(&[presets::GRAPH_SEND_SCOPE, "offline_access"]),
+        set(&[
+            mail_domain::providers::graph().send_scope.as_str(),
+            "offline_access"
+        ]),
         "the Graph token named another resource"
     );
     assert_eq!(
@@ -858,7 +864,9 @@ async fn a_graph_token_near_expiry_is_renewed_before_sending() {
     let asked = asked.lock().unwrap().clone();
     assert_eq!(asked.len(), 1);
     assert!(
-        asked[0].scopes().contains(presets::GRAPH_SEND_SCOPE)
+        asked[0]
+            .scopes()
+            .contains(mail_domain::providers::graph().send_scope.as_str())
             && !asked[0].scopes().contains(IMAP_SCOPE),
         "{:?}",
         asked[0].scopes()

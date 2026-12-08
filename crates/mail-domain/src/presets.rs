@@ -14,7 +14,6 @@ use crate::account::{
     ServerThreads, Supported, Tls, Username, WatchMode,
 };
 use crate::providers::{self, Passwords, Provider};
-use const_format::concatcp;
 use jiff::Timestamp;
 use std::time::Duration;
 
@@ -409,26 +408,6 @@ pub fn microsoft_either_scopes() -> Vec<String> {
     }
     scopes
 }
-
-// What `mail-secrets` still spells by these names. They are Graph's facts a second time, held
-// to `providers.toml` by a test (`graph_consts_are_the_data`), and go when that crate reads
-// `providers::graph()`.
-
-/// Microsoft Graph's host, as a scope's resource names it.
-pub const GRAPH_HOST: &str = "graph.microsoft.com";
-
-/// Graph's `/me`: who an access token for Graph is for.
-pub const GRAPH_ME: &str = concatcp!("https://", GRAPH_HOST, "/v1.0/me");
-
-/// The delegated permission that says whose account a Graph token is for.
-pub const GRAPH_PROFILE_SCOPE: &str = concatcp!("https://", GRAPH_HOST, "/User.Read");
-
-/// The delegated permission Graph's `sendMail` needs.
-pub const GRAPH_SEND_SCOPE: &str = concatcp!("https://", GRAPH_HOST, "/Mail.Send");
-
-/// The delegated permission a message over Graph's 4 MB request limit needs besides
-/// [`GRAPH_SEND_SCOPE`].
-pub const GRAPH_WRITE_SCOPE: &str = concatcp!("https://", GRAPH_HOST, "/Mail.ReadWrite");
 
 /// `preset`, sending through Microsoft Graph instead of SMTP.
 ///
@@ -929,16 +908,5 @@ mod tests {
         for (host, want) in WARNINGS {
             assert_eq!(password_warning(host), *want, "{host:?}");
         }
-    }
-
-    /// The names `mail-secrets` still spells are the data's.
-    #[test]
-    fn graph_consts_are_the_data() {
-        let graph = providers::graph();
-        assert_eq!(GRAPH_HOST, graph.host);
-        assert_eq!(GRAPH_ME, graph.me);
-        assert_eq!(GRAPH_PROFILE_SCOPE, graph.profile_scope);
-        assert_eq!(GRAPH_SEND_SCOPE, graph.send_scope);
-        assert_eq!(GRAPH_WRITE_SCOPE, graph.write_scope);
     }
 }

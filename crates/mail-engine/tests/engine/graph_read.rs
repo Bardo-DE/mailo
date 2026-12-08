@@ -1143,7 +1143,8 @@ async fn a_refused_token_is_renewed_once_with_both_graph_permissions() {
         .map(|(_, v)| v.clone())
         .unwrap_or_default();
     assert!(
-        scope.contains(presets::GRAPH_WRITE_SCOPE) && scope.contains(presets::GRAPH_SEND_SCOPE),
+        scope.contains(mail_domain::providers::graph().write_scope.as_str())
+            && scope.contains(mail_domain::providers::graph().send_scope.as_str()),
         "one token for reading and sending: {scope}"
     );
     let stored = it

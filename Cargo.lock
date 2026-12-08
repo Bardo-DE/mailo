@@ -5982,7 +5982,6 @@ dependencies = [
 name = "mailo-domain"
 version = "0.1.0"
 dependencies = [
- "const_format",
  "hex",
  "jiff",
  "mailo-domain",

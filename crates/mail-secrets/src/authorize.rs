@@ -175,11 +175,11 @@ pub async fn sign_in_told(
 /// What a sign-in asks for beyond an account's own scopes, so that [`whoami`] can read whose
 /// account it is: Google's `email` (its mail scopes already carry it) and Graph's profile for
 /// Microsoft, whose mail token is for Exchange and says nothing of the person.
-pub fn identity_scopes(issuer: Issuer) -> &'static [&'static str] {
+pub fn identity_scopes(issuer: Issuer) -> Vec<&'static str> {
     match issuer {
-        Issuer::Google => &["email"],
-        Issuer::Microsoft => &[mail_domain::presets::GRAPH_PROFILE_SCOPE],
-        _ => &[],
+        Issuer::Google => vec!["email"],
+        Issuer::Microsoft => vec![mail_domain::providers::graph().profile_scope.as_str()],
+        _ => Vec::new(),
     }
 }
 
@@ -195,7 +195,7 @@ impl Default for Profiles {
     fn default() -> Self {
         Profiles {
             google: "https://openidconnect.googleapis.com/v1/userinfo".to_owned(),
-            microsoft: mail_domain::presets::GRAPH_ME.to_owned(),
+            microsoft: mail_domain::providers::graph().me.as_str().to_owned(),
         }
     }
 }
@@ -230,7 +230,10 @@ pub async fn whoami(
             let minted = crate::tokens::refresh(
                 client,
                 refresh.expose(),
-                &[mail_domain::presets::GRAPH_PROFILE_SCOPE.to_owned()],
+                &[mail_domain::providers::graph()
+                    .profile_scope
+                    .as_str()
+                    .to_owned()],
                 now,
             )
             .await?;

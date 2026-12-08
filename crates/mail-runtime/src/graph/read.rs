@@ -131,7 +131,7 @@ impl Reader {
     /// A reader for `account`, believed to support `caps`, at Graph's own address.
     pub fn new(account: AccountId, caps: AccountCaps) -> Result<Self, RuntimeError> {
         Ok(Self {
-            me: mail_domain::presets::GRAPH_ME.to_owned(),
+            me: mail_domain::providers::graph().me.as_str().to_owned(),
             http: mail_net::http::http_client()?,
             account,
             caps,

@@ -156,7 +156,10 @@ pub fn is_fresh(credential: &Credential, now: Timestamp) -> bool {
 /// would put a second resource in the request.
 pub fn incoming_scopes(scopes: &[String]) -> Vec<String> {
     let resources: Vec<&str> = scopes.iter().filter_map(|s| resource_of(s)).collect();
-    let Some(incoming) = resources.iter().find(|r| **r != GRAPH_RESOURCE) else {
+    let Some(incoming) = resources
+        .iter()
+        .find(|r| **r != mail_domain::providers::graph().host)
+    else {
         // Graph's alone, or no resource at all: one resource, asked for as it was.
         return Vec::new();
     };
@@ -198,9 +201,6 @@ pub fn tenant_of(credential: &Credential) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// Microsoft Graph's resource, as a scope names it.
-const GRAPH_RESOURCE: &str = mail_domain::presets::GRAPH_HOST;
-
 /// The resource a scope is for: the host of one written as a URL, Graph's for a bare permission
 /// such as `User.Read` (Microsoft's default resource), and none for the OpenID Connect scopes,
 /// which every resource's token request may carry.
@@ -210,7 +210,7 @@ fn resource_of(scope: &str) -> Option<&str> {
     }
     match scope {
         "openid" | "profile" | "email" | "offline_access" => None,
-        _ => Some(GRAPH_RESOURCE),
+        _ => Some(mail_domain::providers::graph().host.as_str()),
     }
 }
 
@@ -322,9 +322,20 @@ impl GraphReach {
     }
 
     fn scopes(self) -> Vec<String> {
-        let mut scopes = vec![mail_domain::presets::GRAPH_SEND_SCOPE.to_owned()];
+        let mut scopes = vec![
+            mail_domain::providers::graph()
+                .send_scope
+                .as_str()
+                .to_owned(),
+        ];
         if self == GraphReach::ReadAndSend {
-            scopes.insert(0, mail_domain::presets::GRAPH_WRITE_SCOPE.to_owned());
+            scopes.insert(
+                0,
+                mail_domain::providers::graph()
+                    .write_scope
+                    .as_str()
+                    .to_owned(),
+            );
         }
         scopes.push("offline_access".to_owned());
         scopes
