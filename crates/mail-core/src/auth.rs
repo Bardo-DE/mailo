@@ -18,23 +18,18 @@ use mail_domain::{AccountPlan, Message};
 use mail_mime::{AuthResults, Receiver};
 use mail_store::SqliteStore;
 
-/// Providers whose receiving servers sign as a domain other than the one their mail is read
-/// from, keyed by the registered domain of the account's server. Google's help pages show its
-/// fields as `Authentication-Results: mx.google.com; …` for mail read at `imap.gmail.com`.
-const ALSO_SIGNS_AS: &[(&str, &[&str])] = &[
-    ("gmail.com", &["google.com"]),
-    ("googlemail.com", &["google.com"]),
-];
-
 /// Whose `Authentication-Results` to believe for mail that came to an account with `plan`.
 pub fn receiver(plan: &AccountPlan) -> Receiver {
     let host = plan.incoming.served_from();
     let Some(registered) = host.as_deref().and_then(mail_logic::trust::registered) else {
         return Receiver::Topmost;
     };
+    // A provider whose receiving servers sign as a domain other than the one its mail is read
+    // from names it in `providers.toml` (Google signs as `google.com` for mail read at
+    // `imap.gmail.com`).
     let mut domains = vec![registered.clone()];
-    if let Some((_, also)) = ALSO_SIGNS_AS.iter().find(|(d, _)| *d == registered) {
-        domains.extend(also.iter().map(|d| (*d).to_owned()));
+    if let Some(provider) = mail_domain::providers::by_host(&registered) {
+        domains.extend(provider.also_signs_as.iter().cloned());
     }
     Receiver::Domains(domains)
 }

@@ -19,7 +19,6 @@ name = "mail_proto"
 mail-domain.workspace = true
 mail-mime.workspace = true
 jiff.workspace = true
-const_format.workspace = true
 thiserror.workspace = true
 base64.workspace = true
 # `{name}` values in JMAP URI templates (`jmap/template.rs`).

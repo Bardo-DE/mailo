@@ -87,7 +87,8 @@ pub fn endpoint(plan: &AccountPlan) -> Result<Endpoint, NoSieve> {
         }
     };
     // The same providers signed in to with a password, which a manually added account can be.
-    if let Some(issuer) = provider_of(&host) {
+    let provider = mail_domain::providers::by_host(&host);
+    if let Some(issuer) = provider.and_then(|provider| provider.issuer) {
         return Err(NoSieve::Provider(issuer));
     }
     Ok(Endpoint {
@@ -95,18 +96,4 @@ pub fn endpoint(plan: &AccountPlan) -> Result<Endpoint, NoSieve> {
         port: PORT,
         tls: Tls::StartTlsRequired,
     })
-}
-
-/// The provider a mail host belongs to, compared by whole domain labels so that a host merely
-/// ending in the same letters is not taken for it.
-fn provider_of(host: &str) -> Option<OAuthIssuer> {
-    let host = host.trim_end_matches('.').to_ascii_lowercase();
-    let under = |domain: &str| host == domain || host.ends_with(&format!(".{domain}"));
-    if under("gmail.com") || under("googlemail.com") {
-        Some(OAuthIssuer::Google)
-    } else if under("office365.com") || under("outlook.com") {
-        Some(OAuthIssuer::Microsoft)
-    } else {
-        None
-    }
 }

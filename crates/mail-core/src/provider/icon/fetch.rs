@@ -10,16 +10,9 @@ use std::time::Duration;
 /// [`Provider`] is the only input. A message's `From` domain is not an argument
 /// this function can take: fetching an icon for whoever wrote would tell them
 /// the message was opened, the same leak as a remote image. [`Provider::Imap`]
-/// has no address. Adding a provider is a compile error until this match names one.
+/// has no address. The addresses are `providers.toml`'s `icon`, one per provider.
 pub(crate) fn url(provider: Provider) -> Option<&'static str> {
-    match provider {
-        Provider::Google => Some("https://ssl.gstatic.com/ui/v1/icons/mail/rfr/gmail.ico"),
-        Provider::Microsoft => Some("https://outlook.live.com/favicon.ico"),
-        Provider::Fastmail => Some("https://www.fastmail.com/favicon.ico"),
-        Provider::Icloud => Some("https://www.icloud.com/favicon.ico"),
-        Provider::Yahoo => Some("https://mail.yahoo.com/favicon.ico"),
-        Provider::Imap => None,
-    }
+    provider.entry()?.icon.as_deref()
 }
 
 /// The HTTP client an icon fetch uses.

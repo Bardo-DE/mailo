@@ -273,7 +273,11 @@ mod tests {
         assert_eq!(issuer, mail_domain::OAuthIssuer::Microsoft);
         let mut scopes: Vec<&str> = scopes.iter().map(String::as_str).collect();
         scopes.sort_unstable();
-        let mut graph = mail_domain::presets::GRAPH_SCOPES.to_vec();
+        let mut graph: Vec<&str> = mail_domain::providers::graph()
+            .scopes
+            .iter()
+            .map(String::as_str)
+            .collect();
         graph.sort_unstable();
         assert_eq!(scopes, graph);
     }

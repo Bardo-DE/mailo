@@ -30,6 +30,7 @@ pub mod pgp;
 pub mod presets;
 pub mod priority;
 pub mod protect;
+pub mod providers;
 pub mod receipt;
 pub mod remote;
 pub mod retry;

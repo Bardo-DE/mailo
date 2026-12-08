@@ -263,10 +263,14 @@ pub enum CoreError {
     #[error("no JMAP session URL for {address}")]
     NoJmapSession { address: String },
     #[error(
-        "no preset for {address:?}: it is not one of the known domains (gmail.com, googlemail.com), \
+        "no preset for {address:?}: it is not one of the known domains ({known}), \
          so the servers have to be named"
     )]
-    NoPreset { address: String },
+    NoPreset {
+        address: String,
+        /// The domains an address proves a provider by, comma separated.
+        known: String,
+    },
 
     // ---- contacts
     #[error("no contact {0:?}")]
@@ -426,7 +430,7 @@ impl CoreError {
             CoreError::NoJmapSession { address } => Remedy::NameJmapSession {
                 address: address.clone(),
             },
-            CoreError::NoPreset { address } => Remedy::NameServers {
+            CoreError::NoPreset { address, .. } => Remedy::NameServers {
                 address: address.clone(),
             },
             CoreError::NoIdentityToSendAs => Remedy::ReAddAccount,

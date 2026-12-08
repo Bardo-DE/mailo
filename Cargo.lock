@@ -5596,7 +5596,6 @@ dependencies = [
  "account-secrets",
  "base64 0.22.1",
  "blake3",
- "const_format",
  "dav-proto",
  "futures-util",
  "hex",
@@ -5998,6 +5997,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "toml",
  "url",
  "uuid",
 ]
@@ -6075,7 +6075,6 @@ name = "mailo-proto"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
- "const_format",
  "hex",
  "idna",
  "imap-proto",

@@ -189,6 +189,7 @@ mod tests {
             (
                 CoreError::NoPreset {
                     address: "a@example.test".to_owned(),
+                    known: "example.test".to_owned(),
                 },
                 "--imap imap.example.com",
             ),

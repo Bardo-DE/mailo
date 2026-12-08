@@ -52,52 +52,35 @@ pub fn diagnose(error: &ProtoError) -> Option<Diagnosis> {
 
 /// The same, for a reply that was not turned into a `ProtoError`.
 pub fn diagnose_text(text: &str) -> Option<Diagnosis> {
-    let upper = text.to_uppercase();
-
-    // Microsoft publishes these as enhanced status codes. `5.7.139` in particular is the one a
-    // work or school mailbox hits, and it is a tenant setting rather than anything about the
-    // account: `Set-CASMailbox -SmtpClientAuthenticationDisabled $false` is what changes it.
-    if has_code(&upper, "5.7.139") {
-        return Some(Diagnosis::TenantSmtpAuthOff);
-    }
-    if has_code(&upper, "5.7.3") && upper.contains("STARTTLS") {
-        return Some(Diagnosis::StartTlsFirst);
-    }
-    // Google's two: an account with 2FA needs an App Password, and one without it can no longer
-    // use the account password at all.
-    if has_code(&upper, "5.7.9") || upper.contains("APPLICATION-SPECIFIC PASSWORD") {
-        return Some(Diagnosis::AppPasswordNeeded);
-    }
-    if has_code(&upper, "5.7.8") && upper.contains("USERNAME AND PASSWORD NOT ACCEPTED") {
-        return Some(Diagnosis::GoogleRejectedCredential);
-    }
-    // Exchange Online and Dovecot both say this when the protocol is disabled for the mailbox,
-    // which is not the same as the credential being wrong and is fixed by someone else.
-    if upper.contains("IMAP4 ACCESS IS DISABLED") || upper.contains("POP3 ACCESS IS DISABLED") {
-        return Some(Diagnosis::ProtocolSwitchedOff);
-    }
-    None
+    // The codes and phrases are the providers' own, published and versioned, and live in
+    // `providers.toml` with the provider each belongs to; the first entry that matches wins.
+    mail_domain::providers::refusals()
+        .iter()
+        .find(|refusal| refusal.matches(text))
+        .and_then(|refusal| cause(&refusal.cause))
 }
 
-/// Whether `text` contains `code` as a whole enhanced status code.
-///
-/// `contains` is the version of this that reads `5.7.1399` as `5.7.139` — my own test caught it,
-/// and it is the third appearance in this codebase of one mistake: a substring match where a
-/// boundary was meant. `ends_with` on a hostname treated `evil-office365.com` as Microsoft, and
-/// `contains("io")` matched every error mentioning a connection.
-///
-/// A code is bounded by anything that is not a digit or a dot, which is how every provider
-/// writes them: `535 5.7.139 Authentication unsuccessful`.
-fn has_code(text: &str, code: &str) -> bool {
-    let bounded = |c: Option<char>| !c.is_some_and(|c| c.is_ascii_digit() || c == '.');
-    let mut from = 0;
-    while let Some(at) = text[from..].find(code) {
-        let start = from + at;
-        let end = start + code.len();
-        if bounded(text[..start].chars().next_back()) && bounded(text[end..].chars().next()) {
-            return true;
+/// The diagnosis a refusal's `cause` names in `providers.toml`.
+fn cause(name: &str) -> Option<Diagnosis> {
+    Some(match name {
+        "tenant_smtp_auth_off" => Diagnosis::TenantSmtpAuthOff,
+        "start_tls_first" => Diagnosis::StartTlsFirst,
+        "app_password_needed" => Diagnosis::AppPasswordNeeded,
+        "google_rejected_credential" => Diagnosis::GoogleRejectedCredential,
+        "protocol_switched_off" => Diagnosis::ProtocolSwitchedOff,
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every refusal in `providers.toml` names a diagnosis, so none is a dead entry.
+    #[test]
+    fn every_refusal_names_a_diagnosis() {
+        for refusal in mail_domain::providers::refusals() {
+            assert!(cause(&refusal.cause).is_some(), "{}", refusal.cause);
         }
-        from = start + 1;
     }
-    false
 }

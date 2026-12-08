@@ -309,7 +309,7 @@ impl<B: Backend> AccountEngine<B> {
             store,
             secrets,
             cadence: Cadence::default(),
-            graph_url: mail_runtime::graph::SEND_MAIL.to_owned(),
+            graph_url: mail_runtime::graph::send_mail(),
             tokens: None,
             graph: None,
             synced: Vec::new(),

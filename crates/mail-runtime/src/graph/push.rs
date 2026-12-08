@@ -33,7 +33,6 @@ use crate::{Cancel, IDLE_REARM, RuntimeError, Woke};
 use account_core::{Credential, SecretKey, SecretPurpose, SecretText};
 use account_provider::ClientEntry;
 use base64::Engine as _;
-use const_format::concatcp;
 use futures_util::{SinkExt, StreamExt};
 use jiff::{SignedDuration, Timestamp};
 use mail_domain::AccountId;
@@ -53,7 +52,9 @@ use tokio_tungstenite::tungstenite::{self, Message, client::IntoClientRequest, h
 use zeroize::Zeroizing;
 
 /// Graph's subscriptions, for the signed-in user.
-pub const SUBSCRIPTIONS: &str = concatcp!(mail_domain::presets::GRAPH_V1, "/subscriptions");
+pub fn subscriptions() -> String {
+    format!("{}/subscriptions", mail_domain::providers::graph().root)
+}
 
 /// What is subscribed to: messages arriving in the inbox. Other folders are found by the poll.
 pub const RESOURCE: &str = "me/mailFolders('inbox')/messages";
@@ -677,7 +678,7 @@ pub struct Listener {
     client: ClientEntry,
     reach: GraphReach,
     http: reqwest::Client,
-    /// Graph's subscriptions: [`SUBSCRIPTIONS`], except under test.
+    /// Graph's subscriptions: [`subscriptions`], except under test.
     subscriptions: String,
     relay: Relay,
     key: String,
@@ -720,7 +721,7 @@ fn relay_of(held: &GraphPush) -> Result<Relay, RuntimeError> {
 
 impl Listener {
     /// Set `account`'s push up as far as it is not already: registered at its relay, subscribed
-    /// at `subscriptions` (normally [`SUBSCRIPTIONS`]), and the subscription not near its end.
+    /// at `subscriptions` (normally [`subscriptions`]), and the subscription not near its end.
     /// The socket is opened by the first wait.
     pub async fn open(
         account: AccountId,

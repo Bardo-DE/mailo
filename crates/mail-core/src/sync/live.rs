@@ -35,7 +35,7 @@ use super::{Configured, connected_one};
 use mail_domain::AccountId;
 use mail_domain::*;
 use mail_logic::accounts::Accounts;
-use mail_runtime::graph::push::SUBSCRIPTIONS;
+use mail_runtime::graph::push::subscriptions;
 use mail_runtime::{Cancel, RuntimeError, Woke};
 use mail_secrets::{AccountSecrets, ClientRegistry};
 use mail_store::SqliteStore;
@@ -178,7 +178,7 @@ pub async fn listen_with(
         store,
         secrets,
         registry,
-        SUBSCRIPTIONS,
+        &subscriptions(),
         &account,
         watch,
         heard,

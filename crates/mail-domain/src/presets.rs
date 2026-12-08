@@ -13,7 +13,7 @@ use crate::account::{
     FolderRoles, Incoming, LeaveOnServer, MoveExt, OAuthIssuer, Outgoing, SaslMech, ServerLabels,
     ServerThreads, Supported, Tls, Username, WatchMode,
 };
-use crate::state::MailboxRole;
+use crate::providers::{self, Passwords, Provider};
 use const_format::concatcp;
 use jiff::Timestamp;
 use std::time::Duration;
@@ -40,7 +40,8 @@ pub struct Preset {
 // persisted lie — `AccountPlan` (configured) and `AccountCaps` (discovered) are separate
 // types for exactly this reason.
 //
-// This module is also the ONLY place in the workspace that may name a provider's mail settings.
+// The provider's mail settings themselves (hosts, scopes, folders) are `providers.toml`'s, read
+// through `crate::providers`; this module only turns them into plans.
 // Domain types stay vendor-neutral (`ArchiveMeans::DropInbox`, not `GmailStyle`); the single
 // exception is `OAuthIssuer::Google`, which names an authorization server rather than a mail provider.
 //
@@ -51,74 +52,66 @@ pub struct Preset {
 // `Identity` from the address the user typed, and pushes it onto this empty vector.
 // ---------------------------------------------------------------------------------------
 
-/// Gmail's IMAP/SMTP OAuth scope. `https://mail.google.com/` is the only scope that grants
-/// IMAP and SMTP access; `email` is requested alongside it so the callback can confirm which
-/// account actually consented, which is the address we key everything else off.
-const GMAIL_SCOPES: [&str; 2] = ["https://mail.google.com/", "email"];
-
-/// Delegated scopes for a managed Microsoft 365 mailbox.
-///
-/// One per protocol, which is the difference from Google's single `mail.google.com`: Microsoft
-/// grants IMAP and SMTP separately, and asking for only the first produces an account that syncs
-/// and cannot send. `offline_access` is what returns a refresh token — without it the account
-/// stops working an hour after it is added, which looks like a bug in the client.
-///
-/// These are the **delegated** permissions, for the authorization-code flow where the user signs
-/// in themselves. The `IMAP.AccessAsApp` family, which Microsoft's documentation surrounds with
-/// admin consent and a `New-ServicePrincipal` registration, is for client credentials — an
-/// application reaching mailboxes with nobody present. That is not this, and its requirements do
-/// not apply here.
-const MICROSOFT_SCOPES: [&str; 4] = [
-    "https://outlook.office.com/IMAP.AccessAsUser.All",
-    "https://outlook.office.com/SMTP.Send",
-    "offline_access",
-    "openid",
-];
-
-/// Gmail's special-use paths. Sent as `FolderRoles` so the first sync can address
-/// `[Gmail]/All Mail` before `LIST (SPECIAL-USE)` comes back. Gmail localises these paths
-/// for some accounts, which is one more reason the runtime overwrites them.
-fn gmail_folders() -> FolderRoles {
-    FolderRoles(vec![
-        ("INBOX".to_owned(), MailboxRole::Inbox),
-        ("[Gmail]/All Mail".to_owned(), MailboxRole::Archive),
-        ("[Gmail]/Sent Mail".to_owned(), MailboxRole::Sent),
-        ("[Gmail]/Drafts".to_owned(), MailboxRole::Drafts),
-        ("[Gmail]/Trash".to_owned(), MailboxRole::Trash),
-        ("[Gmail]/Spam".to_owned(), MailboxRole::Spam),
-    ])
-}
-
 /// How often to poll a server with no `IDLE`. Five minutes: often enough to feel live,
 /// rare enough not to look like abuse to a small institution's server.
 const POLL_EVERY: Duration = Duration::from_secs(5 * 60);
 
-fn gmail(address: &str, now: Timestamp) -> Preset {
-    Preset {
-        plan: AccountPlan {
-            address: address.to_owned(),
-            incoming: Incoming::Imap {
-                host: "imap.gmail.com".to_owned(),
-                port: 993,
-                tls: Tls::Implicit,
-            },
-            outgoing: Outgoing::Smtp {
-                host: "smtp.gmail.com".to_owned(),
-                port: 465,
-                tls: Tls::Implicit,
-            },
-            auth: AuthPlan::OAuth {
-                issuer: OAuthIssuer::Google,
-                scopes: GMAIL_SCOPES.iter().map(|s| (*s).to_owned()).collect(),
-            },
-            identities: Vec::new(),
+/// The IMAP and SMTP plan of `provider`, signing in with its issuer and scopes.
+///
+/// A provider with an issuer has both servers (`providers`' tests say so), so a missing one is a
+/// bug in the file that no build ships.
+fn oauth_plan(provider: &Provider, address: &str) -> AccountPlan {
+    let server = |server: &Option<providers::Server>| {
+        let server = server
+            .as_ref()
+            .expect("a provider with an issuer names its servers");
+        (server.host.clone(), server.port, server.tls)
+    };
+    let (imap, imap_port, imap_tls) = server(&provider.imap);
+    let (smtp, smtp_port, smtp_tls) = server(&provider.smtp);
+    AccountPlan {
+        address: address.to_owned(),
+        incoming: Incoming::Imap {
+            host: imap,
+            port: imap_port,
+            tls: imap_tls,
         },
+        outgoing: Outgoing::Smtp {
+            host: smtp,
+            port: smtp_port,
+            tls: smtp_tls,
+        },
+        auth: AuthPlan::OAuth {
+            issuer: provider.issuer.expect("a provider with an issuer"),
+            scopes: provider.scopes.clone(),
+        },
+        identities: Vec::new(),
+    }
+}
+
+/// How many connections `provider` tolerates, as a budget.
+fn budget(provider: &Provider) -> ConnectionBudget {
+    provider
+        .max_connections
+        .map_or_else(ConnectionBudget::default, |max| ConnectionBudget { max })
+}
+
+fn gmail(address: &str, now: Timestamp) -> Preset {
+    let google = providers::by_issuer(OAuthIssuer::Google);
+    Preset {
+        plan: oauth_plan(google, address),
         expected_caps: AccountCaps {
             labels: ServerLabels::Supported,
             threads: ServerThreads::ProviderId,
             watch: WatchMode::Idle,
             archive: ArchiveMeans::DropInbox,
-            folders: gmail_folders(),
+            folders: FolderRoles(
+                google
+                    .folders
+                    .iter()
+                    .map(|folder| (folder.path.clone(), folder.role))
+                    .collect(),
+            ),
             condstore: Condstore::Supported,
             move_ext: MoveExt::Supported,
             // Never, on any account with server-side labels: Gmail routes EXPUNGE through an
@@ -127,9 +120,7 @@ fn gmail(address: &str, now: Timestamp) -> Preset {
             // POP3 capabilities; meaningless over IMAP.
             top: Supported::Absent,
             pipelining: Supported::Absent,
-            // Gmail tolerates roughly fifteen simultaneous IMAP connections and punishes excess
-            // with a lockout measured in hours. Stay well under it.
-            connections: ConnectionBudget { max: 5 },
+            connections: budget(google),
             observed_at: now,
         },
     }
@@ -154,24 +145,13 @@ pub fn preset_for_issuer(issuer: OAuthIssuer, address: &str, now: Timestamp) -> 
 /// registration for. Any other issuer is somebody else's authorization server, and a client id
 /// for it cannot be guessed.
 pub fn issuer_named(issuer_host: &str) -> Option<OAuthIssuer> {
-    match issuer_host.trim().to_ascii_lowercase().as_str() {
-        "accounts.google.com" => Some(OAuthIssuer::Google),
-        "login.microsoftonline.com" => Some(OAuthIssuer::Microsoft),
-        _ => None,
-    }
+    providers::by_issuer_host(issuer_host)?.issuer
 }
 
 /// The issuer whose tokens a mail server at `host` takes, for a document that offers OAuth2 on a
 /// server without naming the issuer.
 pub fn issuer_for_server(host: &str) -> Option<OAuthIssuer> {
-    let host = host.trim().to_ascii_lowercase();
-    if under(&host, "gmail.com") || under(&host, "googlemail.com") {
-        return Some(OAuthIssuer::Google);
-    }
-    if under(&host, "office365.com") || under(&host, "outlook.office.com") {
-        return Some(OAuthIssuer::Microsoft);
-    }
-    None
+    providers::by_host(host)?.issuer
 }
 
 /// Whether the submission server at `host` files a copy of what it accepts in the sender's Sent
@@ -182,16 +162,7 @@ pub fn issuer_for_server(host: &str) -> Option<OAuthIssuer> {
 /// plain Dovecot or Postfix files nothing, so the client's own upload is the only copy there will
 /// be. A wrong "no" here costs a duplicate in Sent; a wrong "yes" costs the sender's only record.
 pub fn files_sent_itself(host: &str) -> bool {
-    let host = host.trim().to_ascii_lowercase();
-    [
-        "gmail.com",
-        "googlemail.com",
-        "office365.com",
-        "outlook.office.com",
-        "outlook.com",
-    ]
-    .iter()
-    .any(|domain| under(&host, domain))
+    providers::by_host(host).is_some_and(|provider| provider.files_sent)
 }
 
 /// Hosts where a password will not authenticate, whatever the user types.
@@ -204,16 +175,13 @@ pub fn files_sent_itself(host: &str) -> bool {
 /// Advice, not a refusal. A tenant may have re-enabled something, an app password may exist, and
 /// the user knows their own account better than a table does — so this explains and proceeds.
 pub fn password_warning(host: &str) -> Option<PasswordWarning> {
-    let host = host.trim().to_ascii_lowercase();
-    let host = host.rsplit_once(':').map_or(host.as_str(), |(h, _)| h);
-
-    if under(host, "office365.com") || under(host, "outlook.office.com") {
-        return Some(PasswordWarning::Microsoft365);
+    let host = host.trim();
+    let host = host.rsplit_once(':').map_or(host, |(h, _)| h);
+    match providers::by_host(host)?.passwords {
+        Passwords::Accepted => None,
+        Passwords::Refused => Some(PasswordWarning::Microsoft365),
+        Passwords::AppOnly => Some(PasswordWarning::Google),
     }
-    if under(host, "gmail.com") || under(host, "googlemail.com") {
-        return Some(PasswordWarning::Google);
-    }
-    None
 }
 
 /// Why a password will not authenticate at a host, as far as this table knows. The words for it
@@ -225,16 +193,6 @@ pub enum PasswordWarning {
     /// Account passwords are refused, but an App Password (which needs two-factor
     /// authentication) still works.
     Google,
-}
-
-/// Whether `host` is `domain` or a subdomain of it.
-///
-/// `ends_with(domain)` is the version of this that treats `evil-office365.com` as Microsoft. The
-/// dot is what makes a suffix match mean "inside that domain" rather than "spelled similarly",
-/// and getting it wrong here only produces a misleading warning — but the same mistake in a
-/// security decision is how the wrong host gets trusted.
-fn under(host: &str, domain: &str) -> bool {
-    host == domain || host.ends_with(&format!(".{domain}"))
 }
 
 /// Where a manually configured account's servers are.
@@ -392,11 +350,6 @@ pub fn microsoft_preset(address: &str, now: Timestamp) -> Preset {
     microsoft(address, now)
 }
 
-/// Microsoft's tenant for personal accounts (outlook.com, hotmail.com, live.com, msn.com): the
-/// `tid` a token or ID token carries for every one of them. A work or school account carries its
-/// organisation's own.
-pub const MICROSOFT_CONSUMER_TENANT: &str = "9188040d-6c67-4c5b-b112-36a304b66dad";
-
 /// Which kind of Microsoft account an address is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MicrosoftAccount {
@@ -413,10 +366,14 @@ pub enum MicrosoftAccount {
 /// The tenant first because it is the issuer's own word and the domain is only a guess from
 /// a name: a personal account may sign in with any address it was created with, and an
 /// organisation may use any domain it owns. Microsoft gives every personal account the one
-/// consumer tenant ([`MICROSOFT_CONSUMER_TENANT`]); any other tenant is an organisation's.
+/// consumer tenant (`consumer_tenant` in the provider file); any other tenant is an
+/// organisation's.
 pub fn microsoft_account(tenant: Option<&str>, by_domain: MicrosoftAccount) -> MicrosoftAccount {
+    let consumer = providers::by_issuer(OAuthIssuer::Microsoft)
+        .consumer_tenant
+        .as_deref();
     match tenant.map(str::trim) {
-        Some(tid) if tid.eq_ignore_ascii_case(MICROSOFT_CONSUMER_TENANT) => {
+        Some(tid) if consumer.is_some_and(|consumer| tid.eq_ignore_ascii_case(consumer)) => {
             MicrosoftAccount::Personal
         }
         Some(tid) if !tid.is_empty() => MicrosoftAccount::Organisation,
@@ -444,59 +401,34 @@ pub fn microsoft_for(kind: MicrosoftAccount, address: &str, now: Timestamp) -> P
 /// account then holds an IMAP token at once, and an organisation's mints its Graph token from
 /// the refresh token as every Graph account does.
 pub fn microsoft_either_scopes() -> Vec<String> {
-    let mut scopes: Vec<String> = MICROSOFT_SCOPES.iter().map(|s| (*s).to_owned()).collect();
-    for scope in GRAPH_SCOPES {
-        if !scopes.iter().any(|s| s == scope) {
-            scopes.push(scope.to_owned());
+    let mut scopes = providers::by_issuer(OAuthIssuer::Microsoft).scopes.clone();
+    for scope in &providers::graph().scopes {
+        if !scopes.contains(scope) {
+            scopes.push(scope.clone());
         }
     }
     scopes
 }
 
+// What `mail-secrets` still spells by these names. They are Graph's facts a second time, held
+// to `providers.toml` by a test (`graph_consts_are_the_data`), and go when that crate reads
+// `providers::graph()`.
+
 /// Microsoft Graph's host, as a scope's resource names it.
 pub const GRAPH_HOST: &str = "graph.microsoft.com";
 
-/// Graph's origin: what its permissions' names start with.
-pub const GRAPH_ORIGIN: &str = concatcp!("https://", GRAPH_HOST);
-
-/// Graph's v1.0 API root: what every request path is joined to.
-pub const GRAPH_V1: &str = concatcp!(GRAPH_ORIGIN, "/v1.0");
-
 /// Graph's `/me`: who an access token for Graph is for.
-pub const GRAPH_ME: &str = concatcp!(GRAPH_V1, "/me");
+pub const GRAPH_ME: &str = concatcp!("https://", GRAPH_HOST, "/v1.0/me");
 
 /// The delegated permission that says whose account a Graph token is for.
-pub const GRAPH_PROFILE_SCOPE: &str = concatcp!(GRAPH_ORIGIN, "/User.Read");
+pub const GRAPH_PROFILE_SCOPE: &str = concatcp!("https://", GRAPH_HOST, "/User.Read");
 
 /// The delegated permission Graph's `sendMail` needs.
-pub const GRAPH_SEND_SCOPE: &str = concatcp!(GRAPH_ORIGIN, "/Mail.Send");
+pub const GRAPH_SEND_SCOPE: &str = concatcp!("https://", GRAPH_HOST, "/Mail.Send");
 
 /// The delegated permission a message over Graph's 4 MB request limit needs besides
-/// [`GRAPH_SEND_SCOPE`]: it is created as a draft in the mailbox, its attachments uploaded to
-/// the draft, and the draft sent.
-pub const GRAPH_WRITE_SCOPE: &str = concatcp!(GRAPH_ORIGIN, "/Mail.ReadWrite");
-
-/// The delegated permission setting the mailbox's automatic replies needs: the vacation reply of
-/// an account that reads through Graph.
-pub const GRAPH_SETTINGS_SCOPE: &str = concatcp!(GRAPH_ORIGIN, "/MailboxSettings.ReadWrite");
-
-/// What an account that reads and sends through Graph signs in for: Thunderbird's set, and the
-/// mailbox's settings.
-///
-/// `Mail.ReadWrite` to read, flag and move, `MailboxFolder.ReadWrite` for the folders,
-/// `Mail.Send` to send, `MailboxSettings.ReadWrite` for the vacation reply (Exchange's automatic
-/// replies), `User.Read` for whose account it is, and `offline_access` for a refresh token,
-/// without which the account stops an hour after it is added. All Graph's, so one token serves
-/// both directions. `Mail.ReadWrite` first: nothing depends on it, but it is the one every other
-/// permission here would be useless without.
-pub const GRAPH_SCOPES: [&str; 6] = [
-    GRAPH_WRITE_SCOPE,
-    concatcp!(GRAPH_ORIGIN, "/MailboxFolder.ReadWrite"),
-    GRAPH_SEND_SCOPE,
-    GRAPH_SETTINGS_SCOPE,
-    GRAPH_PROFILE_SCOPE,
-    "offline_access",
-];
+/// [`GRAPH_SEND_SCOPE`].
+pub const GRAPH_WRITE_SCOPE: &str = concatcp!("https://", GRAPH_HOST, "/Mail.ReadWrite");
 
 /// `preset`, sending through Microsoft Graph instead of SMTP.
 ///
@@ -507,10 +439,14 @@ pub const GRAPH_SCOPES: [&str; 6] = [
 pub fn send_through_graph(mut preset: Preset) -> Preset {
     preset.plan.outgoing = Outgoing::Graph;
     if let AuthPlan::OAuth { scopes, .. } = &mut preset.plan.auth {
-        scopes.retain(|s| !s.ends_with("/SMTP.Send"));
-        for scope in [GRAPH_SEND_SCOPE, GRAPH_WRITE_SCOPE] {
-            if !scopes.iter().any(|s| s == scope) {
-                scopes.push(scope.to_owned());
+        let graph = providers::graph();
+        let smtp = providers::by_issuer(OAuthIssuer::Microsoft)
+            .smtp_scope
+            .as_deref();
+        scopes.retain(|s| Some(s.as_str()) != smtp);
+        for scope in [&graph.send_scope, &graph.write_scope] {
+            if !scopes.contains(scope) {
+                scopes.push(scope.clone());
             }
         }
     }
@@ -548,7 +484,7 @@ pub fn graph_poll_every(folders: usize) -> Duration {
 /// `preset`, receiving and sending through Microsoft Graph instead of IMAP and SMTP.
 ///
 /// How a work or school account is set up ([`microsoft_for`]), and the way out for a tenant that
-/// switched IMAP off. Every scope the sign-in asks for is Graph's ([`GRAPH_SCOPES`]), so one
+/// switched IMAP off. Every scope the sign-in asks for is Graph's (`providers::graph().scopes`), so one
 /// token serves both directions: there is no second resource to exchange the refresh token for.
 ///
 /// The capabilities are what Graph offers every mailbox, not a guess about one: folders rather
@@ -559,7 +495,7 @@ pub fn receive_through_graph(mut preset: Preset) -> Preset {
     preset.plan.incoming = Incoming::Graph;
     preset.plan.outgoing = Outgoing::Graph;
     if let AuthPlan::OAuth { scopes, .. } = &mut preset.plan.auth {
-        *scopes = GRAPH_SCOPES.iter().map(|s| (*s).to_owned()).collect();
+        *scopes = providers::graph().scopes.clone();
     }
     preset.expected_caps = AccountCaps {
         labels: ServerLabels::LocalOnly,
@@ -568,7 +504,7 @@ pub fn receive_through_graph(mut preset: Preset) -> Preset {
             every: GRAPH_POLL_EVERY,
         },
         // Graph's well-known name, which every mailbox answers to whatever its language.
-        archive: ArchiveMeans::MoveToFolder("archive".to_owned()),
+        archive: ArchiveMeans::MoveToFolder(providers::graph().archive_folder.clone()),
         folders: FolderRoles(Vec::new()),
         condstore: Condstore::Absent,
         move_ext: MoveExt::Supported,
@@ -633,35 +569,20 @@ pub fn local_folders(now: Timestamp) -> Preset {
 /// by default in many tenants — and `refresh_caps` replaces all of this on the first connection
 /// with what the server actually says.
 fn microsoft(address: &str, now: Timestamp) -> Preset {
+    let microsoft = providers::by_issuer(OAuthIssuer::Microsoft);
     Preset {
-        plan: AccountPlan {
-            address: address.to_owned(),
-            incoming: Incoming::Imap {
-                host: "outlook.office365.com".to_owned(),
-                port: 993,
-                tls: Tls::Implicit,
-            },
-            outgoing: Outgoing::Smtp {
-                host: "smtp.office365.com".to_owned(),
-                port: 587,
-                // The one place Microsoft differs from Gmail's shape. Port 587 is submission
-                // with a mandatory STARTTLS; Exchange Online does not offer implicit TLS on 465
-                // for SMTP AUTH. `StartTlsRequired`, never opportunistic — a failure to upgrade
-                // aborts rather than falling back to a cleartext bearer token.
-                tls: Tls::StartTlsRequired,
-            },
-            auth: AuthPlan::OAuth {
-                issuer: OAuthIssuer::Microsoft,
-                scopes: MICROSOFT_SCOPES.iter().map(|s| (*s).to_owned()).collect(),
-            },
-            identities: Vec::new(),
-        },
+        plan: oauth_plan(microsoft, address),
         expected_caps: AccountCaps {
             // Exchange Online has folders, not labels.
             labels: ServerLabels::LocalOnly,
             threads: ServerThreads::Jwz,
             watch: WatchMode::Idle,
-            archive: ArchiveMeans::MoveToFolder("Archive".to_owned()),
+            archive: ArchiveMeans::MoveToFolder(
+                microsoft
+                    .archive_folder
+                    .clone()
+                    .expect("Microsoft names its archive folder"),
+            ),
             // Left empty on purpose: the folder names are localised per mailbox, and
             // `LIST (SPECIAL-USE)` is the only thing that knows them. Guessing "Sent Items"
             // files mail into a folder that may not exist.
@@ -672,7 +593,7 @@ fn microsoft(address: &str, now: Timestamp) -> Preset {
             expunge: ExpungeMeans::Forbidden,
             top: Supported::Absent,
             pipelining: Supported::Absent,
-            connections: ConnectionBudget { max: 4 },
+            connections: budget(microsoft),
             observed_at: now,
         },
     }
@@ -681,6 +602,7 @@ fn microsoft(address: &str, now: Timestamp) -> Preset {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::MailboxRole;
     use jiff::SignedDuration;
 
     fn at() -> Timestamp {
@@ -761,9 +683,9 @@ mod tests {
         let AuthPlan::OAuth { scopes, .. } = &graph.plan.auth else {
             panic!("{:?}", graph.plan.auth)
         };
-        assert!(scopes.iter().any(|s| s == GRAPH_SEND_SCOPE));
+        assert!(scopes.contains(&providers::graph().send_scope));
         assert!(
-            scopes.iter().any(|s| s == GRAPH_WRITE_SCOPE),
+            scopes.contains(&providers::graph().write_scope),
             "a message over 4 MB is sent as a draft, which needs Mail.ReadWrite"
         );
         assert!(!scopes.iter().any(|s| s.ends_with("/SMTP.Send")));
@@ -788,8 +710,8 @@ mod tests {
         let AuthPlan::OAuth { scopes, .. } = &graph.plan.auth else {
             panic!("{:?}", graph.plan.auth)
         };
-        assert_eq!(scopes[0], GRAPH_WRITE_SCOPE);
-        assert!(scopes.iter().any(|s| s == GRAPH_SEND_SCOPE));
+        assert_eq!(scopes[0], providers::graph().write_scope);
+        assert!(scopes.contains(&providers::graph().send_scope));
         assert!(
             scopes
                 .iter()
@@ -863,10 +785,13 @@ mod tests {
     fn a_microsoft_account_is_told_apart_by_its_tenant_then_its_domain() {
         use MicrosoftAccount::{Organisation, Personal};
         let tenant = "0b5f3c2e-1d4a-4f6b-9c8d-7e6f5a4b3c2d";
+        let consumer = providers::by_issuer(OAuthIssuer::Microsoft)
+            .consumer_tenant
+            .as_deref();
         // (tenant the sign-in named, what the domain says, what it is)
         let cases = [
-            (Some(MICROSOFT_CONSUMER_TENANT), Organisation, Personal),
-            (Some(MICROSOFT_CONSUMER_TENANT), Personal, Personal),
+            (consumer, Organisation, Personal),
+            (consumer, Personal, Personal),
             (
                 Some("9188040D-6C67-4C5B-B112-36A304B66DAD"),
                 Organisation,
@@ -1004,5 +929,16 @@ mod tests {
         for (host, want) in WARNINGS {
             assert_eq!(password_warning(host), *want, "{host:?}");
         }
+    }
+
+    /// The names `mail-secrets` still spells are the data's.
+    #[test]
+    fn graph_consts_are_the_data() {
+        let graph = providers::graph();
+        assert_eq!(GRAPH_HOST, graph.host);
+        assert_eq!(GRAPH_ME, graph.me);
+        assert_eq!(GRAPH_PROFILE_SCOPE, graph.profile_scope);
+        assert_eq!(GRAPH_SEND_SCOPE, graph.send_scope);
+        assert_eq!(GRAPH_WRITE_SCOPE, graph.write_scope);
     }
 }

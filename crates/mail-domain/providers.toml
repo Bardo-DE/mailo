@@ -1,0 +1,249 @@
+# Provider facts: the one place mailo names a mail provider's hosts, domains, OAuth scopes and
+# issuers, the Graph API, how its servers refuse a sign-in, and which brand names its domains
+# stand behind. Read by `mail_domain::providers` (embedded, parsed once, checked by its tests);
+# nothing else in the program spells these out.
+#
+# Domains are lower case, with no leading dot, and match a host that is the domain or lies under
+# it. Order matters where a list is shown (`offered`) or searched (`refusal`).
+
+# ---- providers ------------------------------------------------------------------------
+
+[[provider]]
+id = "google"
+name = "Google"
+short = "gmail"
+offered = true
+issuer = "google"
+issuer_hosts = ["accounts.google.com"]
+domains = ["gmail.com", "googlemail.com"]
+# Google's receiving servers sign as google.com for mail read at imap.gmail.com.
+also_signs_as = ["google.com"]
+# `https://mail.google.com/` is the only scope that grants IMAP and SMTP access; `email` lets the
+# callback confirm which account consented.
+scopes = ["https://mail.google.com/", "email"]
+# Account passwords are refused; an App Password (which needs two-factor authentication) works.
+passwords = "app_only"
+files_sent = true
+icon = "https://ssl.gstatic.com/ui/v1/icons/mail/rfr/gmail.ico"
+# Gmail tolerates about fifteen simultaneous IMAP connections and locks out for hours past it.
+max_connections = 5
+imap = { host = "imap.gmail.com", port = 993, tls = "implicit" }
+smtp = { host = "smtp.gmail.com", port = 465, tls = "implicit" }
+# Special-use paths, so the first sync can address `[Gmail]/All Mail` before `LIST (SPECIAL-USE)`
+# answers. Gmail localises them for some accounts, which is why the runtime overwrites them.
+folders = [
+  { path = "INBOX", role = "inbox" },
+  { path = "[Gmail]/All Mail", role = "archive" },
+  { path = "[Gmail]/Sent Mail", role = "sent" },
+  { path = "[Gmail]/Drafts", role = "drafts" },
+  { path = "[Gmail]/Trash", role = "trash" },
+  { path = "[Gmail]/Spam", role = "spam" },
+]
+
+[[provider]]
+id = "microsoft"
+name = "Microsoft 365"
+short = "m365"
+offered = true
+issuer = "microsoft"
+issuer_hosts = ["login.microsoftonline.com"]
+domains = ["office365.com", "outlook.office.com", "outlook.com"]
+# Delegated scopes for IMAP and SMTP, one per protocol; `offline_access` returns a refresh token.
+scopes = [
+  "https://outlook.office.com/IMAP.AccessAsUser.All",
+  "https://outlook.office.com/SMTP.Send",
+  "offline_access",
+  "openid",
+]
+smtp_scope = "https://outlook.office.com/SMTP.Send"
+# Password authentication for IMAP, POP and SMTP is switched off; the mailbox needs OAuth.
+passwords = "refused"
+files_sent = true
+icon = "https://outlook.live.com/favicon.ico"
+max_connections = 4
+# The `tid` a token carries for every personal Microsoft account (outlook.com, hotmail.com,
+# live.com, msn.com); a work or school account carries its organisation's own.
+consumer_tenant = "9188040d-6c67-4c5b-b112-36a304b66dad"
+imap = { host = "outlook.office365.com", port = 993, tls = "implicit" }
+# Port 587 with a mandatory STARTTLS: Exchange Online offers no implicit TLS for SMTP AUTH.
+smtp = { host = "smtp.office365.com", port = 587, tls = "start_tls_required" }
+# Folder names are localised per mailbox, so only the archive folder is named.
+archive_folder = "Archive"
+
+[provider.graph]
+host = "graph.microsoft.com"
+version = "v1.0"
+# The delegated permissions an account that reads and sends through Graph signs in for, by
+# name; `Mail.ReadWrite` first, since every other here would be useless without it.
+scopes = [
+  "Mail.ReadWrite",
+  "MailboxFolder.ReadWrite",
+  "Mail.Send",
+  "MailboxSettings.ReadWrite",
+  "User.Read",
+]
+# Not a Graph permission: what returns a refresh token, asked beside them.
+refresh_scope = "offline_access"
+# The permission that says whose account a token is for.
+profile = "User.Read"
+# What `sendMail` needs, and what a message past the 4 MB request limit needs beside it.
+send = "Mail.Send"
+write = "Mail.ReadWrite"
+# The mailbox's automatic replies (the vacation reply).
+settings = "MailboxSettings.ReadWrite"
+# Graph's well-known name for the archive folder, whatever the mailbox's language.
+archive_folder = "archive"
+
+[[provider]]
+id = "fastmail"
+name = "Fastmail"
+short = "fastmail"
+offered = true
+domains = ["fastmail.com"]
+icon = "https://www.fastmail.com/favicon.ico"
+
+[[provider]]
+id = "icloud"
+name = "iCloud"
+short = "icloud"
+offered = true
+domains = ["icloud.com", "me.com"]
+icon = "https://www.icloud.com/favicon.ico"
+
+[[provider]]
+id = "yahoo"
+name = "Yahoo"
+short = "yahoo"
+offered = true
+domains = ["yahoo.com"]
+icon = "https://mail.yahoo.com/favicon.ico"
+
+[[provider]]
+id = "gmx"
+name = "GMX"
+short = "gmx"
+offered = true
+
+# The last of the list: any other address, set up by hand.
+[[provider]]
+id = "generic-imap"
+name = "Other email account"
+short = "imap"
+offered = true
+
+# ---- refusals -------------------------------------------------------------------------
+#
+# A refusal a provider publishes and versions, by its enhanced status code (RFC 3463) and/or a
+# fixed phrase, never wording a server might reasonably change. A code matches as a whole code
+# (`5.7.139`, not `5.7.1399`); a phrase matches upper-cased. An entry with both needs both. The
+# first entry that matches names the cause; two entries may name the same one.
+
+[[refusal]]
+cause = "tenant_smtp_auth_off"
+code = "5.7.139"
+
+[[refusal]]
+cause = "start_tls_first"
+code = "5.7.3"
+text = "STARTTLS"
+
+[[refusal]]
+cause = "app_password_needed"
+code = "5.7.9"
+
+[[refusal]]
+cause = "app_password_needed"
+text = "APPLICATION-SPECIFIC PASSWORD"
+
+[[refusal]]
+cause = "google_rejected_credential"
+code = "5.7.8"
+text = "USERNAME AND PASSWORD NOT ACCEPTED"
+
+[[refusal]]
+cause = "protocol_switched_off"
+text = "IMAP4 ACCESS IS DISABLED"
+
+[[refusal]]
+cause = "protocol_switched_off"
+text = "POP3 ACCESS IS DISABLED"
+
+# ---- brands ---------------------------------------------------------------------------
+#
+# A name phishing borrows, and the registered domains that really are theirs: the display name
+# holds `word` as a whole word, the address's registered domain is in `domains` or is one of the
+# `domains` of a provider named in `providers`. Small and fixed on purpose.
+
+[[brand]]
+word = "google"
+name = "Google"
+providers = ["google"]
+domains = ["google.com", "youtube.com"]
+
+[[brand]]
+word = "gmail"
+name = "Google"
+providers = ["google"]
+domains = ["google.com"]
+
+[[brand]]
+word = "microsoft"
+name = "Microsoft"
+providers = ["microsoft"]
+domains = ["microsoft.com", "office.com", "live.com", "hotmail.com", "microsoftonline.com"]
+
+[[brand]]
+word = "outlook"
+name = "Microsoft"
+providers = ["microsoft"]
+domains = ["microsoft.com", "office.com", "live.com"]
+
+[[brand]]
+word = "apple"
+name = "Apple"
+providers = ["icloud"]
+domains = ["apple.com"]
+
+[[brand]]
+word = "icloud"
+name = "Apple"
+providers = ["icloud"]
+domains = ["apple.com"]
+
+[[brand]]
+word = "paypal"
+name = "PayPal"
+domains = ["paypal.com", "paypal.co.uk", "paypal.de", "paypal.fr"]
+
+[[brand]]
+word = "amazon"
+name = "Amazon"
+domains = [
+  "amazon.com",
+  "amazon.co.uk",
+  "amazon.de",
+  "amazon.fr",
+  "amazon.co.jp",
+  "amazon.ca",
+  "amazonses.com",
+]
+
+[[brand]]
+word = "netflix"
+name = "Netflix"
+domains = ["netflix.com"]
+
+[[brand]]
+word = "facebook"
+name = "Meta"
+domains = ["facebook.com", "facebookmail.com", "meta.com"]
+
+[[brand]]
+word = "instagram"
+name = "Meta"
+domains = ["instagram.com", "facebookmail.com", "meta.com"]
+
+[[brand]]
+word = "dhl"
+name = "DHL"
+domains = ["dhl.com", "dhl.de"]

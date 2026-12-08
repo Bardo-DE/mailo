@@ -38,19 +38,6 @@ use mail_logic::password::Password;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-/// The provider files mailo offers to sign mail in with, in the order the list shows them: the
-/// ones an address of their own domains signs in with a browser, the ones that sign in with a
-/// (app) password, and "Other email account", which takes any other address.
-const OFFERED: [&str; 7] = [
-    "google",
-    "microsoft",
-    "fastmail",
-    "icloud",
-    "yahoo",
-    "gmx",
-    "generic-imap",
-];
-
 /// Search an address's domain for servers. Blocks.
 pub type Lookup = dyn Fn(&str) -> Result<Found, Failed> + Send + Sync;
 /// Follow a domain's `/.well-known/jmap` to its session URL. Blocks.
@@ -217,12 +204,14 @@ impl Seams {
     }
 }
 
-/// The provider files of [`OFFERED`], in its order.
+/// The provider files mailo offers to sign mail in with, in the order the list shows them: the
+/// ones an address of their own domains signs in with a browser, the ones that sign in with a
+/// (app) password, and "Other email account", which takes any other address. Which are offered,
+/// and in what order, is `providers.toml`'s.
 pub fn offered_specs() -> Vec<ProviderSpec> {
     let known = mail_client::discover::providers::set();
-    OFFERED
-        .iter()
-        .filter_map(|id| account_core::ProviderId::parse(id).ok())
+    mail_domain::providers::offered()
+        .filter_map(|offered| account_core::ProviderId::parse(&offered.id).ok())
         .filter_map(|id| known.get(&id))
         .cloned()
         .collect()

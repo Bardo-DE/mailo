@@ -169,6 +169,18 @@ if grep -rnE "$FORBIDDEN_SYMBOLS" crates --include='*.rs' | grep -vE '^[^:]+:[0-
   fail=1
 fi
 
+# Provider facts are `crates/mail-domain/providers.toml`'s, read through `mail_domain::providers`:
+# a provider's hosts, domains, OAuth issuers and Graph addresses are not spelled in library code.
+# (`mail-domain`'s `presets.rs` still holds Graph's host for `mail-secrets`, which another change
+# moves; its test ties the constants to the file, and the name `graph.microsoft.com` is left out of
+# this pattern until they go.)
+if library_code crates/mail-domain/src crates/mail-logic/src crates/mail-proto/src crates/mail-core/src crates/mail-accounts/src crates/mail-ui-model/src crates/mail-engine/src crates/mail-runtime/src crates/mail-client/src \
+  | grep -vE '^crates/mail-domain/src/providers\.rs:' \
+  | grep -iE '"[^"]*\b(gmail|googlemail|office365|outlook|hotmail|yahoo|icloud|fastmail|messagingengine|gmx|accounts\.google|microsoftonline)\.(com|de|net|fm)\b'; then
+  echo "a provider's host or domain is spelled in code: add it to crates/mail-domain/providers.toml and read it through mail_domain::providers"
+  fail=1
+fi
+
 # Linked mode is gone: mailo keeps its own accounts and credentials, and no account is the desktop
 # accountd's. The link (`mail_runtime::link`, its secrets and tokens, `Link`, `Accountd`), the
 # `granted` plan, the held accounts it set aside and the app's `accountd` module are not to come

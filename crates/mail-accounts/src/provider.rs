@@ -7,6 +7,7 @@
 
 use crate::discover::known;
 use jiff::Timestamp;
+use mail_domain::providers;
 use mail_domain::{AccountPlan, AuthPlan, Incoming, Outgoing};
 
 /// A mail host the window knows by name.
@@ -32,11 +33,12 @@ impl Provider {
         Provider::Imap,
     ];
 
-    /// The short name beside a row.
-    pub fn short(self) -> &'static str {
+    /// The id its entry in `providers.toml` goes by, which an icon cache names its file by too.
+    /// [`Provider::Imap`] is every other host and has no entry.
+    pub fn id(self) -> &'static str {
         match self {
-            Provider::Google => "gmail",
-            Provider::Microsoft => "m365",
+            Provider::Google => "google",
+            Provider::Microsoft => "microsoft",
             Provider::Fastmail => "fastmail",
             Provider::Icloud => "icloud",
             Provider::Yahoo => "yahoo",
@@ -44,16 +46,19 @@ impl Provider {
         }
     }
 
+    /// The entry of `providers.toml` for this provider.
+    pub fn entry(self) -> Option<&'static providers::Provider> {
+        providers::by_id(self.id())
+    }
+
+    /// The short name beside a row.
+    pub fn short(self) -> &'static str {
+        self.entry().map_or("imap", |entry| entry.short.as_str())
+    }
+
     /// The name a chip's title carries.
     pub fn title(self) -> &'static str {
-        match self {
-            Provider::Google => "Google",
-            Provider::Microsoft => "Microsoft 365",
-            Provider::Fastmail => "Fastmail",
-            Provider::Icloud => "iCloud",
-            Provider::Yahoo => "Yahoo",
-            Provider::Imap => "IMAP",
-        }
+        self.entry().map_or("IMAP", |entry| entry.name.as_str())
     }
 }
 
@@ -99,26 +104,12 @@ fn from_host(plan: &AccountPlan) -> Provider {
     }
     // No host, so no provider to recognise: the generic mark.
     let served = plan.incoming.served_from().unwrap_or_default();
-    let host = served.as_str();
-    if is_host(host, "gmail.com") || is_host(host, "googlemail.com") {
-        Provider::Google
-    } else if is_host(host, "office365.com") || is_host(host, "outlook.com") {
-        Provider::Microsoft
-    } else if is_host(host, "fastmail.com") {
-        Provider::Fastmail
-    } else if is_host(host, "mail.me.com") || is_host(host, "icloud.com") {
-        Provider::Icloud
-    } else if is_host(host, "yahoo.com") {
-        Provider::Yahoo
-    } else {
-        Provider::Imap
-    }
-}
-
-/// `host` is `root` or a subdomain of it. A suffix with no label boundary is not.
-fn is_host(host: &str, root: &str) -> bool {
-    let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
-    host == root || host.ends_with(&format!(".{root}"))
+    let found = providers::by_host(&served).and_then(|found| {
+        Provider::ALL
+            .into_iter()
+            .find(|provider| provider.id() == found.id)
+    });
+    found.unwrap_or(Provider::Imap)
 }
 
 /// Icons read once from the cache directory, each drawn ahead at the sizes a window asks for, as

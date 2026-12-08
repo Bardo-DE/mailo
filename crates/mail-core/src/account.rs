@@ -336,7 +336,10 @@ pub async fn add_receiving(
         None => match mail_accounts::discover::known(&address, now) {
             Some(preset) => preset,
             None => {
-                return Err(CoreError::NoPreset { address });
+                let known = mail_domain::providers::by_issuer(mail_domain::OAuthIssuer::Google)
+                    .domains
+                    .join(", ");
+                return Err(CoreError::NoPreset { address, known });
             }
         },
     };
@@ -1088,7 +1091,11 @@ mod tests {
         assert_eq!(*issuer, OAuthIssuer::Microsoft);
         let mut scopes: Vec<&str> = scopes.iter().map(String::as_str).collect();
         scopes.sort_unstable();
-        let mut graph = mail_domain::presets::GRAPH_SCOPES.to_vec();
+        let mut graph: Vec<&str> = mail_domain::providers::graph()
+            .scopes
+            .iter()
+            .map(String::as_str)
+            .collect();
         graph.sort_unstable();
         assert_eq!(scopes, graph);
         // No client id here, so it waits for one, asking for those same scopes.
@@ -1097,7 +1104,7 @@ mod tests {
         };
         assert_eq!(
             asked.len(),
-            mail_domain::presets::GRAPH_SCOPES.len(),
+            mail_domain::providers::graph().scopes.len(),
             "{asked:?}"
         );
     }
@@ -1171,7 +1178,12 @@ mod tests {
                 granted: Default::default(),
             }
         };
-        let consumer = jwt(mail_domain::presets::MICROSOFT_CONSUMER_TENANT);
+        let consumer = jwt(
+            mail_domain::providers::by_issuer(mail_domain::OAuthIssuer::Microsoft)
+                .consumer_tenant
+                .as_deref()
+                .expect("Microsoft names its consumer tenant"),
+        );
         let work = jwt("0b5f3c2e-1d4a-4f6b-9c8d-7e6f5a4b3c2d");
         let cases = [
             ("me@outlook.com", None, Personal),

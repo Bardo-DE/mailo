@@ -3,7 +3,7 @@
 //! as they stand.
 //!
 //! It needs `MailboxSettings.ReadWrite`, which a sign-in asks for since mailo sets the reply
-//! (`mail_domain::presets::GRAPH_SCOPES`). One made before lacks it, and Graph's `403` is said
+//! (`mail_domain::providers::graph().scopes`). One made before lacks it, and Graph's `403` is said
 //! as that, with the way out: signing in again.
 
 use crate::RuntimeError;
@@ -13,7 +13,7 @@ use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::{AccountPlan, AuthPlan, Retry, Vacation};
 use mail_net::{Failure, NetError};
-use mail_proto::automatic_replies::MAILBOX_SETTINGS;
+use mail_proto::automatic_replies::mailbox_settings;
 use mail_secrets::{AccountSecrets, ClientRegistry};
 use serde_json::Value;
 use std::time::Duration;
@@ -58,7 +58,7 @@ pub async fn set_automatic_replies(
     access_token: &str,
     body: &Value,
 ) -> Result<(), RuntimeError> {
-    patch_settings(http, MAILBOX_SETTINGS, access_token, body).await
+    patch_settings(http, &mailbox_settings(), access_token, body).await
 }
 
 /// The `PATCH` of the settings at `url`.

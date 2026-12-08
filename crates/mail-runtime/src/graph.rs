@@ -41,7 +41,6 @@ use crate::RuntimeError;
 use crate::error::Logged;
 use crate::refusal::{WAIT, classify, retry_after};
 use base64::Engine as _;
-use const_format::concatcp;
 use mail_domain::{Address, Inline, ReceiptRequest, Retry};
 use mail_mime::{GraphBody, GraphDraft, GraphImportance, ParsedPart};
 use mail_net::clients::Redirects;
@@ -50,7 +49,9 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 /// Graph's `sendMail` for the signed-in user.
-pub const SEND_MAIL: &str = concatcp!(mail_domain::presets::GRAPH_ME, "/sendMail");
+pub fn send_mail() -> String {
+    format!("{}/sendMail", mail_domain::providers::graph().me)
+}
 
 /// Graph refuses a request body over 4 MB, and base64 makes the message a third larger.
 ///
@@ -96,7 +97,7 @@ impl Limits {
     };
 }
 
-/// Submit `mime` for delivery to `rcpt_to`, through `url` (normally [`SEND_MAIL`]).
+/// Submit `mime` for delivery to `rcpt_to`, through `url` (normally [`send_mail`]).
 pub async fn send_mime(
     http: &reqwest::Client,
     url: &str,

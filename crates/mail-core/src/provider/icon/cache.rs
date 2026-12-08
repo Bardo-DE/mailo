@@ -88,14 +88,7 @@ pub(crate) fn store(dir: &Path, provider: Provider, png: &[u8]) -> Result<(), Ic
 
 /// The name a provider's file and its report line go by.
 pub fn file_stem(provider: Provider) -> &'static str {
-    match provider {
-        Provider::Google => "google",
-        Provider::Microsoft => "microsoft",
-        Provider::Fastmail => "fastmail",
-        Provider::Icloud => "icloud",
-        Provider::Yahoo => "yahoo",
-        Provider::Imap => "imap",
-    }
+    provider.id()
 }
 
 fn data_uri(png: &[u8]) -> String {

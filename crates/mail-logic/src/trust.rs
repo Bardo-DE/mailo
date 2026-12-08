@@ -27,74 +27,6 @@ fn known_suffix(host: &str) -> bool {
     psl::suffix(host.as_bytes()).is_some_and(|suffix| suffix.is_known())
 }
 
-/// A name phishing borrows, and the registered domains that really are theirs.
-///
-/// Small, fixed and public, on purpose: the check is "this display name names a company whose
-/// mail comes from a short list of domains", and a list that grew to guess at every company
-/// would turn the flag into noise.
-pub const BRANDS: &[(&str, &str, &[&str])] = &[
-    (
-        "google",
-        "Google",
-        &["google.com", "gmail.com", "googlemail.com", "youtube.com"],
-    ),
-    (
-        "gmail",
-        "Google",
-        &["google.com", "gmail.com", "googlemail.com"],
-    ),
-    (
-        "microsoft",
-        "Microsoft",
-        &[
-            "microsoft.com",
-            "outlook.com",
-            "office.com",
-            "office365.com",
-            "live.com",
-            "hotmail.com",
-            "microsoftonline.com",
-        ],
-    ),
-    (
-        "outlook",
-        "Microsoft",
-        &["microsoft.com", "outlook.com", "office.com", "live.com"],
-    ),
-    ("apple", "Apple", &["apple.com", "icloud.com", "me.com"]),
-    ("icloud", "Apple", &["apple.com", "icloud.com", "me.com"]),
-    (
-        "paypal",
-        "PayPal",
-        &["paypal.com", "paypal.co.uk", "paypal.de", "paypal.fr"],
-    ),
-    (
-        "amazon",
-        "Amazon",
-        &[
-            "amazon.com",
-            "amazon.co.uk",
-            "amazon.de",
-            "amazon.fr",
-            "amazon.co.jp",
-            "amazon.ca",
-            "amazonses.com",
-        ],
-    ),
-    ("netflix", "Netflix", &["netflix.com"]),
-    (
-        "facebook",
-        "Meta",
-        &["facebook.com", "facebookmail.com", "meta.com"],
-    ),
-    (
-        "instagram",
-        "Meta",
-        &["instagram.com", "facebookmail.com", "meta.com"],
-    ),
-    ("dhl", "DHL", &["dhl.com", "dhl.de"]),
-];
-
 /// The display name names a brand, and the address is not one of theirs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Spoof {
@@ -114,16 +46,19 @@ pub fn spoof(display: Option<&str>, email: &str) -> Option<Spoof> {
         .filter(|word| !word.is_empty())
         .map(str::to_lowercase)
         .collect();
-    let (_, brand, domains) = BRANDS
+    // The names phishing borrows, and the domains really theirs, are `providers.toml`'s: small,
+    // fixed and public, because a list that grew to guess at every company would turn the flag
+    // into noise.
+    let brand = mail_domain::providers::brands()
         .iter()
-        .find(|(word, _, _)| words.iter().any(|w| w == word))?;
+        .find(|brand| words.contains(&brand.word))?;
     let host = email.rsplit_once('@').map_or("", |(_, host)| host);
     let theirs = registered(host);
     let genuine = theirs
         .as_deref()
-        .is_some_and(|domain| domains.contains(&domain));
+        .is_some_and(|domain| brand.domains.iter().any(|d| d == domain));
     (!genuine).then(|| Spoof {
-        brand,
+        brand: brand.name.as_str(),
         domain: theirs.unwrap_or_else(|| host.to_ascii_lowercase()),
     })
 }

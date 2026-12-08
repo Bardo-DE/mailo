@@ -12,13 +12,14 @@
 //! one with no end ends [`OPEN_END`] after it starts, which is as good as never; one with
 //! neither is simply on.
 
-use const_format::concatcp;
 use jiff::{SignedDuration, Timestamp};
 use mail_domain::Vacation;
 use serde_json::{Value, json};
 
 /// The signed-in user's mailbox settings.
-pub const MAILBOX_SETTINGS: &str = concatcp!(mail_domain::presets::GRAPH_ME, "/mailboxSettings");
+pub fn mailbox_settings() -> String {
+    format!("{}/mailboxSettings", mail_domain::providers::graph().me)
+}
 
 /// How long a reply with a start and no end lasts.
 pub const OPEN_END: SignedDuration = SignedDuration::from_hours(24 * 3650);
