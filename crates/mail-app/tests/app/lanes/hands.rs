@@ -25,11 +25,33 @@ pub fn until(harness: &mut Harness, what: &str, done: impl Fn(&Harness) -> bool)
     }
     assert!(
         done(harness),
-        "{what}\n(banner: {:?}; toast: {:?})\n{}",
+        "{what}\n(banner: {:?}; toast: {:?}; keyboard on: {})\n{}",
         harness.text_of(".ds-inline-banner-body"),
         harness.text_of(".ds-toast-body"),
+        keyboard_on(harness),
         harness.html()
     );
+}
+
+/// Where the keyboard is, among the places a key in these lanes is meant for: what a failed wait
+/// says, since a key that went nowhere looks like a key never pressed.
+fn keyboard_on(harness: &Harness) -> &'static str {
+    const PLACES: [&str; 8] = [
+        ".app",
+        "[role=option][aria-selected=true]",
+        ".reader",
+        ".ds-menu-list",
+        "input",
+        "textarea",
+        "[contenteditable]",
+        "button",
+    ];
+    PLACES
+        .into_iter()
+        .find(|place| harness.focus_of(place))
+        .unwrap_or(
+            "none of .app, the selected row, the reader, a menu, a field or the first button",
+        )
 }
 
 /// The centre of `selector`, which must be drawn.
