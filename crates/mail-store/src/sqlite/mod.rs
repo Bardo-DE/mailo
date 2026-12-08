@@ -42,6 +42,7 @@ mod template;
 mod views;
 mod vips;
 mod write;
+#[cfg(feature = "testing")]
 pub(crate) use write::INGEST_CHUNK;
 
 use crate::blob::BlobStore;
