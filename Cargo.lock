@@ -2299,6 +2299,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
 
 [[package]]
+name = "dav-proto"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "748356e58e831bfa6aa3e280fda11aba8343a516c5af7dcbd9c611995593aa49"
+dependencies = [
+ "roxmltree 0.21.1",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "dbl"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5582,12 +5592,12 @@ version = "0.1.0"
 dependencies = [
  "account-client",
  "account-core",
- "account-dav-proto",
  "account-provider",
  "account-secrets",
  "base64 0.22.1",
  "blake3",
  "const_format",
+ "dav-proto",
  "futures-util",
  "hex",
  "jiff",

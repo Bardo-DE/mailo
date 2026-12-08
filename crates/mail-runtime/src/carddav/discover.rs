@@ -8,10 +8,8 @@
 
 use super::{CardDavFailure, Dav, same};
 use crate::RuntimeError;
-use account_dav_proto::carddav::Props;
-use account_dav_proto::names::{
-    ADDRESSBOOK_HOME_SET, CURRENT_USER_PRINCIPAL, DISPLAYNAME, RESOURCETYPE,
-};
+use dav_proto::carddav::AddressBookProperties;
+use dav_proto::{Depth, PropertyName, Propfind};
 use url::Url;
 
 /// One address book found.
@@ -33,33 +31,32 @@ pub async fn discover(dav: &Dav, start: &Url) -> Result<Vec<Collection>, Runtime
     let mut homes: Vec<Url> = Vec::new();
     let mut principal: Option<Url> = None;
     for candidate in &candidates {
-        let asked = account_dav_proto::propfind(&[
-            RESOURCETYPE,
-            DISPLAYNAME,
-            CURRENT_USER_PRINCIPAL,
-            ADDRESSBOOK_HOME_SET,
-        ]);
-        let (url, reply) = match dav
-            .multistatus("PROPFIND", candidate, "0", asked, "PROPFIND")
-            .await
-        {
+        let asked = Propfind::new(candidate.as_str())
+            .properties([
+                PropertyName::RESOURCETYPE,
+                PropertyName::DISPLAYNAME,
+                PropertyName::CURRENT_USER_PRINCIPAL,
+                PropertyName::ADDRESS_BOOK_HOME_SET,
+            ])
+            .build();
+        let (url, reply) = match dav.multistatus(asked, candidate, "PROPFIND").await {
             Ok(found) => found,
             // A URL that is not a DAV resource is a reason to try the next, not to stop: the
             // server's root answering 404 or 405 is what sends a client to `.well-known`.
             Err(CardDavFailure::Refused { .. }) => continue,
             Err(other) => return Err(other.into()),
         };
-        let Some(first) = reply.responses.first() else {
+        let Some(first) = reply.responses().first() else {
             continue;
         };
-        let props = Props::of(first);
+        let props = AddressBookProperties::from(first);
         if props.is_address_book() {
             return Ok(vec![Collection {
                 url,
                 name: props.display_name,
             }]);
         }
-        for home in &props.addressbook_home_set {
+        for home in &props.address_book_home_set {
             homes.push(dav.resolve(&url, home)?);
         }
         if let Some(href) = &props.current_user_principal {
@@ -74,12 +71,14 @@ pub async fn discover(dav: &Dav, start: &Url) -> Result<Vec<Collection>, Runtime
         let Some(principal) = principal else {
             return Err(CardDavFailure::NotFound(start.to_string()).into());
         };
-        let asked = account_dav_proto::propfind(&[ADDRESSBOOK_HOME_SET]);
+        let asked = Propfind::new(principal.as_str())
+            .property(PropertyName::ADDRESS_BOOK_HOME_SET)
+            .build();
         let (url, reply) = dav
-            .multistatus("PROPFIND", &principal, "0", asked, "the principal PROPFIND")
+            .multistatus(asked, &principal, "the principal PROPFIND")
             .await?;
-        for response in &reply.responses {
-            for home in &Props::of(response).addressbook_home_set {
+        for response in reply.responses() {
+            for home in &AddressBookProperties::from(response).address_book_home_set {
                 homes.push(dav.resolve(&url, home)?);
             }
         }
@@ -87,22 +86,19 @@ pub async fn discover(dav: &Dav, start: &Url) -> Result<Vec<Collection>, Runtime
 
     let mut found = Vec::new();
     for home in &homes {
-        let asked = account_dav_proto::propfind(&[RESOURCETYPE, DISPLAYNAME]);
+        let asked = Propfind::new(home.as_str())
+            .depth(Depth::One)
+            .properties([PropertyName::RESOURCETYPE, PropertyName::DISPLAYNAME])
+            .build();
         let (url, reply) = dav
-            .multistatus(
-                "PROPFIND",
-                home,
-                "1",
-                asked,
-                "the address book home PROPFIND",
-            )
+            .multistatus(asked, home, "the address book home PROPFIND")
             .await?;
-        for response in &reply.responses {
-            let props = Props::of(response);
+        for response in reply.responses() {
+            let props = AddressBookProperties::from(response);
             if !props.is_address_book() {
                 continue;
             }
-            let collection = dav.resolve(&url, &response.href)?;
+            let collection = dav.resolve(&url, response.href())?;
             if !found.iter().any(|c: &Collection| same(&c.url, &collection)) {
                 found.push(Collection {
                     url: collection,

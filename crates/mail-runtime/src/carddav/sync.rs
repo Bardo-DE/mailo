@@ -24,9 +24,11 @@ use super::group::{self, Unwritten, put_group};
 use super::person::{self, put_person};
 use super::{CardDavFailure, Dav, same};
 use crate::RuntimeError;
-use account_dav_proto::carddav::{Props, Resource};
-use account_dav_proto::names::{GETETAG, RESOURCETYPE};
-use account_dav_proto::{Multiget, SyncLevel};
+use dav_proto::carddav::AddressBookProperties;
+use dav_proto::{
+    Depth, Multiget, PropertyName, Propfind, ResourceType, SyncChange, SyncCollection, SyncEnd,
+    SyncLevel, SyncReport,
+};
 use mail_store::{AddressBook, BookCard, CardId, GroupId, Origin, Store};
 use url::Url;
 
@@ -65,6 +67,10 @@ struct Listing {
     members: Vec<(Url, Option<String>)>,
     /// Members the server says went.
     removed: Vec<Url>,
+    /// Members the server could not report on this time (a `403` or a server error on their
+    /// row). They are neither changed nor gone: the copy held stays, and the token is not moved
+    /// on, so that the next sync asks again.
+    unreadable: Vec<Url>,
     /// Whether `members` is everything, so anything stored and not listed went too.
     complete: bool,
     token: Option<String>,
@@ -82,10 +88,12 @@ pub async fn sync<S: Store + ?Sized>(
     let source = format!("carddav:{}", book.url);
     let listing = listing(dav, &collection, book.token.as_deref()).await?;
 
+    // An unreadable member is still there, so a complete listing does not drop it.
     let listed: Vec<String> = listing
         .members
         .iter()
         .map(|(u, _)| u.as_str().to_owned())
+        .chain(listing.unreadable.iter().map(|u| u.as_str().to_owned()))
         .collect();
     let mut removed: Vec<String> = listing
         .removed
@@ -160,7 +168,10 @@ pub async fn sync<S: Store + ?Sized>(
         }
     }
 
-    book.token = listing.token;
+    // A token past an unreadable member would never ask about it again.
+    if listing.unreadable.is_empty() {
+        book.token = listing.token;
+    }
     store.put_address_book(&book)?;
     let (mut written, mut unwritten) = group::write_back(dav, store, &mut book).await?;
     let (people, unsent) = person::write_back(dav, store, &mut book).await?;
@@ -197,6 +208,14 @@ async fn listing(
     etags(dav, collection).await.map_err(Into::into)
 }
 
+/// What a `sync-collection` report says of one member.
+enum Seen {
+    /// New or changed, with its etag where given.
+    Present(Option<String>),
+    Gone,
+    Unreadable,
+}
+
 /// A `sync-collection` report from `token`, or from nothing.
 ///
 /// A server may answer only a first part of the changes and say so with a `507` for the
@@ -210,53 +229,57 @@ async fn report_changes(
 ) -> Result<Listing, CardDavFailure> {
     let mut members: Vec<(Url, Option<String>)> = Vec::new();
     let mut removed: Vec<Url> = Vec::new();
+    let mut unreadable: Vec<Url> = Vec::new();
     let mut from = token.map(str::to_owned);
     let next = loop {
+        let mut asked = SyncCollection::new(collection.as_str())
+            .level(SyncLevel::One)
+            .property(PropertyName::GETETAG);
+        if let Some(from) = &from {
+            asked = asked.token(from.as_str());
+        }
         let (url, reply) = dav
-            .multistatus(
-                "REPORT",
-                collection,
-                "0",
-                account_dav_proto::sync_collection(
-                    from.as_deref().unwrap_or(""),
-                    SyncLevel::One,
-                    &[GETETAG],
-                ),
-                "sync-collection",
-            )
+            .multistatus(asked.build(), collection, "sync-collection")
             .await?;
-        let mut truncated = false;
-        for response in &reply.responses {
-            let href = dav.resolve(&url, &response.href)?;
+        let report = SyncReport::from(&reply);
+        for change in report.changes {
+            let (href, how) = match change {
+                SyncChange::Changed { href, etag } => (href, Seen::Present(etag.map(String::from))),
+                SyncChange::Removed { href } => (href, Seen::Gone),
+                SyncChange::Unreadable { href, .. } => (href, Seen::Unreadable),
+                _ => continue,
+            };
+            let href = dav.resolve(&url, &href)?;
             if same(&href, collection) {
-                truncated |= response.status == Some(507);
                 continue;
             }
             // A later part is newer than an earlier one: what it says replaces what was said.
             members.retain(|(held, _)| held != &href);
             removed.retain(|held| held != &href);
-            if response.gone() {
-                removed.push(href);
-            } else {
-                members.push((href, Props::of(response).etag));
+            unreadable.retain(|held| held != &href);
+            match how {
+                Seen::Present(etag) => members.push((href, etag)),
+                Seen::Gone => removed.push(href),
+                Seen::Unreadable => unreadable.push(href),
             }
         }
-        if !truncated {
-            break reply.sync_token;
-        }
-        match reply.sync_token {
-            Some(next) if from.as_deref() != Some(next.as_str()) => from = Some(next),
-            _ => {
-                return Err(CardDavFailure::Refused {
-                    status: 507,
-                    what: "sync-collection",
-                });
+        match report.end {
+            SyncEnd::Complete(token) => break Some(token.into()),
+            SyncEnd::Truncated(next) if from.as_deref() != Some(next.as_str()) => {
+                from = Some(next.into());
             }
+            // Cut short and no way on: a part is not all.
+            SyncEnd::Truncated(_) => return Err(truncated()),
+            SyncEnd::NoToken if reply.iter().any(|r| r.status() == Some(507)) => {
+                return Err(truncated());
+            }
+            _ => break None,
         }
     };
     Ok(Listing {
         members,
         removed,
+        unreadable,
         complete: token.is_none(),
         token: next,
         how: if token.is_some() {
@@ -267,29 +290,36 @@ async fn report_changes(
     })
 }
 
+/// A report cut short that offers no way on.
+fn truncated() -> CardDavFailure {
+    CardDavFailure::Refused {
+        status: 507,
+        what: "sync-collection",
+    }
+}
+
 /// Every member and its etag, for a server without `sync-collection`.
 async fn etags(dav: &Dav, collection: &Url) -> Result<Listing, CardDavFailure> {
+    let asked = Propfind::new(collection.as_str())
+        .depth(Depth::One)
+        .properties([PropertyName::GETETAG, PropertyName::RESOURCETYPE])
+        .build();
     let (url, reply) = dav
-        .multistatus(
-            "PROPFIND",
-            collection,
-            "1",
-            account_dav_proto::propfind(&[GETETAG, RESOURCETYPE]),
-            "the etag PROPFIND",
-        )
+        .multistatus(asked, collection, "the etag PROPFIND")
         .await?;
     let mut members = Vec::new();
-    for response in &reply.responses {
-        let href = dav.resolve(&url, &response.href)?;
-        let props = Props::of(response);
-        if same(&href, collection) || props.resource.contains(&Resource::Collection) {
+    for response in reply.responses() {
+        let href = dav.resolve(&url, response.href())?;
+        let props = AddressBookProperties::from(response);
+        if same(&href, collection) || props.resource_types.contains(&ResourceType::Collection) {
             continue;
         }
-        members.push((href, props.etag));
+        members.push((href, props.etag.map(String::from)));
     }
     Ok(Listing {
         members,
         removed: Vec::new(),
+        unreadable: Vec::new(),
         complete: true,
         token: None,
         how: How::Etags,
@@ -303,26 +333,26 @@ async fn multiget(
     collection: &Url,
     hrefs: &[Url],
 ) -> Result<Vec<(Url, String, Option<String>)>, CardDavFailure> {
-    let paths: Vec<&str> = hrefs.iter().map(Url::path).collect();
+    let asked = Multiget::address_book(collection.as_str())
+        .hrefs(hrefs.iter().map(Url::path))
+        .build();
     let (url, reply) = dav
-        .multistatus(
-            "REPORT",
-            collection,
-            "1",
-            account_dav_proto::multiget(Multiget::Addressbook, &paths),
-            "addressbook-multiget",
-        )
+        .multistatus(asked, collection, "addressbook-multiget")
         .await?;
     let mut out = Vec::new();
-    for response in reply.responses {
-        let href = dav.resolve(&url, &response.href)?;
-        if response.gone() {
+    for response in reply.responses() {
+        let href = dav.resolve(&url, response.href())?;
+        if response.is_not_found() {
             out.push((href, String::new(), None));
             continue;
         }
-        let props = Props::of(&response);
+        let props = AddressBookProperties::from(response);
         if let Some(data) = props.address_data {
-            out.push((href, props.etag.unwrap_or_default(), Some(data)));
+            out.push((
+                href,
+                props.etag.map(String::from).unwrap_or_default(),
+                Some(data),
+            ));
         }
     }
     Ok(out)

@@ -1,6 +1,6 @@
 //! CardDAV (RFC 6352): finding a user's address books and reading them into the contacts table.
 //!
-//! The requests are built and the replies read by `account_dav_proto`; this module sends them.
+//! The requests are built and the replies read by `dav_proto`; this module sends them.
 //! Cards come down and become contacts under [`mail_store::Origin::Book`]; a `KIND:group` card
 //! becomes a [`mail_store::Group`] and any other a [`mail_store::PersonCard`]. What is written
 //! back is a group or a person's card edited here ([`mail_store::Edit::Edited`]): the next sync
@@ -24,6 +24,7 @@ pub use sync::{How, Synced, sync};
 
 use crate::RuntimeError;
 use crate::refusal::classify;
+use dav_proto::{ETag, Multistatus, WriteResponse, WriteStatus};
 use mail_domain::{Retry, Retryable};
 use mail_net::clients::Redirects;
 use reqwest::{Method, StatusCode};
@@ -163,15 +164,6 @@ struct Reply {
     body: String,
 }
 
-/// What one request sends beyond its method and URL.
-struct Request<'a> {
-    depth: Option<&'a str>,
-    content_type: &'static str,
-    /// `If-Match`: the etag the resource must still have.
-    if_match: Option<&'a str>,
-    body: String,
-}
-
 /// How a `PUT` of a card went.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Put {
@@ -202,30 +194,23 @@ impl Dav {
         Ok(url)
     }
 
-    /// Send one request, following redirects with the same method and body.
-    async fn send(
-        &self,
-        method: &str,
-        url: &Url,
-        request: Request<'_>,
-    ) -> Result<Reply, CardDavFailure> {
-        let method = Method::from_bytes(method.as_bytes())
+    /// Send one request to `url`, following redirects with the same method and body. The
+    /// headers are the ones `request` carries; the credentials are added for the origin they
+    /// were given for.
+    async fn send(&self, request: &dav_proto::Request, url: &Url) -> Result<Reply, CardDavFailure> {
+        let method = Method::from_bytes(request.method().as_bytes())
             .map_err(|e| CardDavFailure::Malformed(e.to_string()))?;
         let mut at = url.clone();
         for _ in 0..=REDIRECTS {
             https(&at)?;
-            let mut headers: Vec<(&'static str, String)> =
-                vec![("Content-Type", request.content_type.to_owned())];
-            if let Some(depth) = request.depth {
-                headers.push(("Depth", depth.to_owned()));
-            }
-            if let Some(etag) = request.if_match {
-                headers.push(("If-Match", etag.to_owned()));
-            }
+            let mut headers: Vec<(&'static str, String)> = request
+                .headers()
+                .map(|(name, value)| (name, value.to_owned()))
+                .collect();
             if at.origin() == self.origin {
                 headers.push(("Authorization", self.auth.header()));
             }
-            let raw = exchange(&self.http, &method, &at, &headers, &request.body).await?;
+            let raw = exchange(&self.http, &method, &at, &headers, request.body()).await?;
             if raw.status.is_redirection()
                 && let Some(location) = &raw.location
             {
@@ -250,26 +235,18 @@ impl Dav {
     /// A `PROPFIND` or `REPORT` whose answer must be `207 Multi-Status`.
     async fn multistatus(
         &self,
-        method: &str,
+        request: dav_proto::Request,
         url: &Url,
-        depth: &str,
-        body: String,
         what: &'static str,
-    ) -> Result<(Url, account_dav_proto::Multistatus), CardDavFailure> {
-        let request = Request {
-            depth: Some(depth),
-            content_type: "application/xml; charset=utf-8",
-            if_match: None,
-            body,
-        };
-        let reply = self.send(method, url, request).await?;
+    ) -> Result<(Url, Multistatus), CardDavFailure> {
+        let reply = self.send(&request, url).await?;
         if reply.status != StatusCode::MULTI_STATUS {
             return Err(CardDavFailure::Refused {
                 status: reply.status.as_u16(),
                 what,
             });
         }
-        let parsed = account_dav_proto::parse_multistatus(&reply.body)
+        let parsed = Multistatus::from_bytes(reply.body.as_bytes())
             .map_err(|e| CardDavFailure::Malformed(e.to_string()))?;
         Ok((reply.url, parsed))
     }
@@ -282,18 +259,19 @@ impl Dav {
         etag: &str,
         text: String,
     ) -> Result<Put, CardDavFailure> {
-        let request = Request {
-            depth: None,
-            content_type: "text/vcard; charset=utf-8",
-            if_match: (!etag.is_empty()).then_some(etag),
-            body: text,
-        };
-        let reply = self.send("PUT", url, request).await?;
-        match reply.status {
-            status if status.is_success() => Ok(Put::Stored(reply.etag)),
-            StatusCode::PRECONDITION_FAILED => Ok(Put::Changed),
-            status => Err(CardDavFailure::Refused {
-                status: status.as_u16(),
+        let request = dav_proto::Put::card(url.as_str(), text)
+            .if_match(ETag::new(etag))
+            .build();
+        let reply = self.send(&request, url).await?;
+        let written = WriteResponse::from_parts(
+            reply.status.as_u16(),
+            reply.etag.as_deref().map(|etag| ("ETag", etag)),
+        );
+        match written.status {
+            WriteStatus::PreconditionFailed => Ok(Put::Changed),
+            _ if reply.status.is_success() => Ok(Put::Stored(written.etag.map(String::from))),
+            _ => Err(CardDavFailure::Refused {
+                status: reply.status.as_u16(),
                 what: "the PUT of a card",
             }),
         }

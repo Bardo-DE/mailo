@@ -48,6 +48,8 @@ struct Server {
     truncate_first: bool,
     /// Answer every `PUT` `403`, as a read-only book does.
     read_only: bool,
+    /// Card paths whose row in a sync report is `403`, as a member the server cannot report on.
+    unreadable: Vec<String>,
 }
 
 impl Server {
@@ -223,6 +225,9 @@ impl Server {
                 }
                 for (path, present) in latest {
                     match (present, self.cards.get(path)) {
+                        (true, Some(_)) if self.unreadable.iter().any(|p| p == path) => {
+                            all.push_str(&refused(path))
+                        }
                         (true, Some((etag, _))) => {
                             all.push_str(&response(path, &format!("<d:getetag>{etag}</d:getetag>")))
                         }
@@ -264,6 +269,12 @@ fn response(href: &str, props: &str) -> String {
 fn gone(href: &str) -> String {
     format!(
         "<d:response><d:href>{href}</d:href><d:status>HTTP/1.1 404 Not Found</d:status></d:response>"
+    )
+}
+
+fn refused(href: &str) -> String {
+    format!(
+        "<d:response><d:href>{href}</d:href><d:status>HTTP/1.1 403 Forbidden</d:status></d:response>"
     )
 }
 
@@ -451,6 +462,75 @@ async fn a_sync_brings_cards_in_and_the_next_one_only_what_changed() {
         .unwrap();
     assert_eq!((third.changed, third.removed), (0, 0));
     assert_eq!(server.lock().unwrap().seen.len(), 1);
+}
+
+#[tokio::test]
+async fn a_member_the_report_cannot_read_keeps_its_copy_and_holds_the_token_back() {
+    let server: Shared = Arc::default();
+    {
+        let mut s = server.lock().unwrap();
+        s.put("ada", &card("Ada", &["ada@example.test"]));
+        s.put("bob", &card("Bob", &["bob@example.test"]));
+    }
+    let addr = serve(server.clone()).await;
+    let store = MemoryStore::new();
+    let dav = dav(addr, ada());
+    carddav::sync(&dav, &store, book_at(addr, &store).await)
+        .await
+        .unwrap();
+    let held = book_at(addr, &store).await.token;
+    assert!(held.is_some());
+
+    // Ada changes and is read; Bob changes too, but his row in the report is a 403.
+    {
+        let mut s = server.lock().unwrap();
+        s.put("ada", &card("Ada King", &["ada@example.test"]));
+        s.put("bob", &card("Robert", &["bob@example.test"]));
+        s.unreadable.push(format!("{BOOK}bob.vcf"));
+        s.seen.clear();
+    }
+    let second = carddav::sync(&dav, &store, book_at(addr, &store).await)
+        .await
+        .unwrap();
+    assert_eq!(
+        (second.changed, second.removed, second.how),
+        (1, 0, How::Incremental)
+    );
+    assert_eq!(
+        names(&store),
+        [
+            ("ada@example.test".to_owned(), Some("Ada King".to_owned())),
+            ("bob@example.test".to_owned(), Some("Bob".to_owned())),
+        ],
+        "Bob's stored copy stays and is not fetched; Ada's changed one is"
+    );
+    assert_eq!(
+        book_at(addr, &store).await.token,
+        held,
+        "the token does not move past a member that could not be read"
+    );
+
+    // The next sync reads him: he is fetched and the token goes on.
+    {
+        let mut s = server.lock().unwrap();
+        s.unreadable.clear();
+        s.seen.clear();
+    }
+    let third = carddav::sync(&dav, &store, book_at(addr, &store).await)
+        .await
+        .unwrap();
+    // Ada is listed again from the held token but her etag is the one stored: only Bob is fetched.
+    assert_eq!((third.changed, third.how), (1, How::Incremental));
+    assert_eq!(
+        names(&store),
+        [
+            ("ada@example.test".to_owned(), Some("Ada King".to_owned())),
+            ("bob@example.test".to_owned(), Some("Robert".to_owned())),
+        ]
+    );
+    let after = book_at(addr, &store).await.token;
+    assert_ne!(after, held);
+    assert_eq!(after, Some(server.lock().unwrap().token()));
 }
 
 #[tokio::test]

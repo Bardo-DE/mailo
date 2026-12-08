@@ -11,7 +11,7 @@ rust-version.workspace = true
 account-core.workspace = true
 account-provider.workspace = true
 # CardDAV's request bodies and `207 Multi-Status` replies, as text.
-account-dav-proto.workspace = true
+dav-proto.workspace = true
 mail-accounts.workspace = true
 mail-domain.workspace = true
 mail-logic.workspace = true
