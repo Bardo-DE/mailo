@@ -12,9 +12,7 @@ pub mod discover;
 pub mod provider;
 pub mod sign_in;
 
-use account_core::{
-    AccountId as ServiceAccountId, Credential as ServiceCredential, SecretKey, SecretPurpose,
-};
+use account_core::{AccountId as ServiceAccountId, Credential as ServiceCredential};
 use account_provider::Issuer;
 use mail_domain::{AccountId, OAuthIssuer};
 use mail_proto::{Credential, ProtoError};
@@ -27,14 +25,6 @@ pub fn account_id_to_service(id: &AccountId) -> ServiceAccountId {
 /// This account's id from the accounts service's: the same text.
 pub fn account_id_from_service(id: &ServiceAccountId) -> AccountId {
     AccountId::parse(id.as_str()).expect("both account id grammars are one")
-}
-
-/// Where the accounts service files the secret of this account that serves `purpose`.
-pub fn secret_key(account: &AccountId, purpose: SecretPurpose) -> SecretKey {
-    SecretKey {
-        account: account_id_to_service(account),
-        purpose,
-    }
 }
 
 /// The accounts service's issuer for this one.

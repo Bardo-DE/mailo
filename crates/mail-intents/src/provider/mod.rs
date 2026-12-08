@@ -16,7 +16,6 @@ use super::wire::{
     Preview, Privacy, SuggestAsk, UndoFault, Undoable, Visible,
 };
 use act::Act;
-use mail_core::SigningStore;
 use mail_core::SqliteStore;
 use mail_domain::app::DESKTOP_ID;
 use mail_logic::undo::UndoStack;
@@ -29,7 +28,7 @@ pub struct Provider {
     store: Arc<SqliteStore>,
     /// For a message that is signed or encrypted when it is sent: the keys' passphrases and
     /// the credentials the keyring holds.
-    secrets: Arc<dyn SigningStore>,
+    secrets: mail_core::Vault,
     /// What conversation actions did, newest last: the undo tokens name entries of it. In
     /// memory, so a token outlives neither this process nor the window's own Cmd+Z stack, which
     /// is another process's.
@@ -93,7 +92,7 @@ impl Opener {
 
 /// Whether the running window took the ask. The handoff is zbus's blocking API, and
 /// the provider is called on zbus's executor, which is a tokio runtime once zbus's `tokio`
-/// feature is on (account-secrets' oo7 turns it on): blocking there panics "Cannot start a runtime
+/// feature is on (the keyring's Secret Service store turns it on): blocking there panics "Cannot start a runtime
 /// from within a runtime". So the call is made off the runtime.
 fn handed_to_window(ask: &dyn Ask, token: Option<&str>) -> bool {
     let profile = mail_edge::profile();
@@ -119,11 +118,7 @@ fn outcome(said: Option<String>, undo: Option<Token>, value: Option<Labelled<Out
 
 impl Provider {
     /// A provider over `store`, sending with `secrets`, opening conversations with `opener`.
-    pub fn new(
-        store: Arc<SqliteStore>,
-        secrets: Arc<dyn SigningStore>,
-        opener: Opener,
-    ) -> Provider {
+    pub fn new(store: Arc<SqliteStore>, secrets: mail_core::Vault, opener: Opener) -> Provider {
         Provider {
             store,
             secrets,

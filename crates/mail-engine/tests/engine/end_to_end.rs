@@ -11,15 +11,13 @@
 //! nothing exercised together.
 
 use crate::fixture::{acct_account, inbox, now};
+use account_core::Credential;
 use account_core::SecretText;
-use account_core::{Credential, SecretPurpose};
-use account_secrets::MemorySecrets;
 use mail_domain::*;
 use mail_engine::AccountEngine;
 use mail_proto::backend::{Authenticate, Pop3Backend};
 use mail_proto::{Pop3Command, Pop3Session};
 use mail_runtime::wanted::Wanted;
-use mail_secrets::AccountSecrets;
 use mail_store::{SqliteStore, Store};
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -246,12 +244,13 @@ fn fixture(port: u16) -> Fixture {
     let store = Arc::new(SqliteStore::in_memory(dir.path()).unwrap());
     mail_store::testing::seed_account(&store, acct_account(), "me@example.test");
 
-    let secrets = MemorySecrets::default();
-    mail_secrets::block_on(secrets.put(
-        &mail_accounts::secret_key(&acct_account(), SecretPurpose::IncomingPassword),
-        &Credential::Password(SecretText::new(PASSWORD.to_owned())),
-    ))
-    .unwrap();
+    let secrets = mail_secrets::Vault::in_memory();
+    secrets
+        .blocking_set(
+            &mail_secrets::Entry::new(&acct_account(), mail_secrets::Slot::IncomingPassword),
+            &Credential::Password(SecretText::new(PASSWORD.to_owned())),
+        )
+        .unwrap();
 
     let backend = Pop3Backend::new(
         acct_account(),
@@ -270,7 +269,7 @@ fn fixture(port: u16) -> Fixture {
         plan(port),
         backend,
         store.clone(),
-        Arc::new(secrets),
+        secrets.clone(),
     );
     Fixture {
         store,

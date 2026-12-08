@@ -14,7 +14,6 @@
 pub use mail_logic::account::RemoveError;
 
 use mail_domain::AccountId;
-use mail_secrets::AccountSecrets;
 use mail_store::{Freed, SqliteStore};
 
 /// An account that was removed.
@@ -29,7 +28,7 @@ pub struct Removed {
 /// Remove `account` and everything kept of it here. See the module's words for the order.
 pub async fn remove(
     store: &SqliteStore,
-    secrets: &dyn AccountSecrets,
+    secrets: &mail_secrets::Vault,
     account: AccountId,
 ) -> Result<Removed, RemoveError> {
     let stored = store
@@ -47,7 +46,7 @@ pub async fn remove(
         return Err(RemoveError::Local);
     }
     secrets
-        .forget_account(&account)
+        .delete_account(&account)
         .await
         .map_err(|e| RemoveError::Keyring(e.to_string()))?;
     match store

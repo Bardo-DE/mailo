@@ -13,7 +13,6 @@
 pub use mail_logic::protection::{Opening, Protection, Scheme, Sealed, Tried};
 
 use super::looks::{Looks, Read, held};
-use crate::SigningStore;
 use crate::pgp::{Ask, OpenPgp};
 use crate::protect::Seal;
 use crate::smime::Smime;
@@ -59,7 +58,7 @@ impl Looks {
     pub fn sealed(
         &self,
         store: &SqliteStore,
-        secrets: &dyn SigningStore,
+        secrets: &mail_secrets::Vault,
         message: MessageId,
         body: Option<BlobId>,
         now: Timestamp,
@@ -85,7 +84,7 @@ impl Looks {
     pub fn unlocked(
         &self,
         store: &SqliteStore,
-        secrets: &dyn SigningStore,
+        secrets: &mail_secrets::Vault,
         message: MessageId,
         body: Option<BlobId>,
         passphrase: Password,
@@ -138,7 +137,7 @@ impl Looks {
     fn open(
         &self,
         store: &SqliteStore,
-        secrets: &dyn SigningStore,
+        secrets: &mail_secrets::Vault,
         message: MessageId,
         ask: Ask<'_>,
         tried: Tried,
@@ -173,7 +172,7 @@ impl Looks {
 /// was parsed from dropped, so the reader keeps the one and never the other.
 fn try_open<S: Seal>(
     store: &SqliteStore,
-    secrets: &dyn SigningStore,
+    secrets: &mail_secrets::Vault,
     message: &Message,
     ask: Ask<'_>,
     tried: Tried,

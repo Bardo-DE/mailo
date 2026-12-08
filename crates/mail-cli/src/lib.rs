@@ -1492,7 +1492,7 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
     // The person's clock, which every time of day this writes follows: `main` decided it.
     let clock = env.hours;
     // The Profile's own keys: the handle was built over its keyring service.
-    let signing = mail.signing();
+    let signing = mail.vault();
     match command {
         Command::List { mailbox, limit } => {
             // `mailbox_filter::for_role`, not `Filter::InMailbox`: the shell and the command list the
@@ -1548,7 +1548,7 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
                 // never before. The decrypted text is printed and kept nowhere.
                 let protected = mail_core::pgp::open_message(
                     store,
-                    signing.as_ref(),
+                    &signing,
                     &message,
                     &|fingerprint| pgp::terminal_passphrase(&env, fingerprint),
                     now,
@@ -1567,20 +1567,17 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
                 // S/MIME likewise, when OpenPGP found nothing to open.
                 let opened_text = match opened_text {
                     Some(text) => Some(text),
-                    None => {
-                        match mail_core::smime::open_message(store, signing.as_ref(), &message, now)
-                        {
-                            Ok(Some(protected)) => {
-                                out.push_str(&smime::describe(&protected));
-                                protected.shown.and_then(|parsed| parsed.text)
-                            }
-                            Ok(None) => None,
-                            Err(e) => {
-                                let _ = writeln!(out, "    S/MIME: {e}");
-                                None
-                            }
+                    None => match mail_core::smime::open_message(store, &signing, &message, now) {
+                        Ok(Some(protected)) => {
+                            out.push_str(&smime::describe(&protected));
+                            protected.shown.and_then(|parsed| parsed.text)
                         }
-                    }
+                        Ok(None) => None,
+                        Err(e) => {
+                            let _ = writeln!(out, "    S/MIME: {e}");
+                            None
+                        }
+                    },
                 };
                 if let Some(text) = opened_text {
                     let _ = writeln!(out, "{}", text.trim_end());
@@ -1647,7 +1644,7 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
         // protected key.
         Command::Send { draft, at: None } => mail_core::compose::send_with(
             store,
-            signing.as_ref(),
+            &signing,
             &|fingerprint| pgp::terminal_passphrase(&env, fingerprint),
             *draft,
             now,
@@ -1659,7 +1656,7 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
             at: Some(when),
         } => mail_core::compose::send_later_with(
             store,
-            signing.as_ref(),
+            &signing,
             &|fingerprint| pgp::terminal_passphrase(&env, fingerprint),
             *draft,
             when,
@@ -1790,7 +1787,7 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
         .map_err(remedy::error),
         Command::Smime(command) => smime::run(
             store,
-            signing.as_ref(),
+            &signing,
             &|| smime::terminal_password(&env),
             command,
             now,
@@ -1799,9 +1796,7 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
         Command::Pgp(pgp::PgpCommand::Lookup { .. }) => {
             Err("pgp lookup is dispatched before this point".to_owned())
         }
-        Command::Pgp(command) => {
-            pgp::run(store, signing.as_ref(), command, now).map_err(remedy::error)
-        }
+        Command::Pgp(command) => pgp::run(store, &signing, command, now).map_err(remedy::error),
         Command::Receipt { message, answer } => {
             mail_core::receipt::answer(store, *message, *answer, now)
                 .map(|settled| receipt::answered(&settled))

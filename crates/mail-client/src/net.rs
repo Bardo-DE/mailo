@@ -6,12 +6,12 @@
 //! its OAuth clients, its keyring and its runtime. A client never told reaches them with none of
 //! those: no keyring, so nothing signs in, which is what a test wants of a call it did not fake.
 
-use crate::{CallError, Client, SigningKeys};
+use crate::{CallError, Client};
 use jiff::Timestamp;
 use mail_core::account::{Added, Credentials, RemoveError, Removed, Setup};
 use mail_core::sync::Configured;
 use mail_core::sync::report::PassEnd;
-use mail_core::{AccountSecrets, Environment, Mail, NoKeyring, Pushed, Searched, SigningStore};
+use mail_core::{Environment, Mail, Pushed, Searched};
 use mail_domain::AccountId;
 use mail_domain::{MessageId, PgpKey, Retry, Section};
 use mail_store::SqliteStore;
@@ -87,8 +87,7 @@ fn mail_over(reach: Option<&Reach>, store: Arc<SqliteStore>) -> Mail {
                     .expect("a runtime for a client that reaches no server")
             });
             Mail::new(store, runtime.handle().clone())
-                .with_secrets(Arc::new(NoKeyring))
-                .with_signing(Arc::new(NoKeyring))
+                .with_vault(mail_secrets::Vault::unavailable())
         }
     }
 }
@@ -138,19 +137,19 @@ impl Net<'_> {
         self.mail().roster().map_err(CallError::from)
     }
 
-    /// Where signing keys are kept, as the program told the client.
-    pub fn signing(&self) -> SigningKeys {
-        SigningKeys::new(self.mail().signing())
+    /// Where secrets are kept, signing keys among them, as the program told the client.
+    pub fn vault(&self) -> mail_secrets::Vault {
+        self.mail().vault()
     }
 
     /// The privacy relay's key or token, kept in the keyring: `None` while none is kept. Blocks on
     /// the keyring, so a caller reads it off the thread that draws.
     pub fn relay_key(&self) -> Result<Option<String>, String> {
         use mail_domain::signing::{SigningKeyRef, SigningSecret};
-        match self.signing().get(&SigningKeyRef::privacy_relay()) {
+        match self.vault().signing_key(&SigningKeyRef::privacy_relay()) {
             Ok(SigningSecret::Relay(key)) => Ok(Some(key).filter(|key| !key.is_empty())),
             Ok(_) => Ok(None),
-            Err(why) => match mail_secrets::SecretTrouble::of(&why) {
+            Err(why) => match mail_secrets::SecretTrouble::of_vault(&why) {
                 mail_secrets::SecretTrouble::Absent => Ok(None),
                 mail_secrets::SecretTrouble::Unreachable(said) => Err(said.to_owned()),
             },
@@ -163,10 +162,10 @@ impl Net<'_> {
         let at = SigningKeyRef::privacy_relay();
         let key = key.trim();
         let done = if key.is_empty() {
-            self.signing().forget(&at)
+            self.vault().delete_signing_key(&at)
         } else {
-            self.signing()
-                .put(&at, &SigningSecret::Relay(key.to_owned()))
+            self.vault()
+                .set_signing_key(&at, &SigningSecret::Relay(key.to_owned()))
         };
         done.map_err(|why| why.to_string())
     }
@@ -392,7 +391,7 @@ impl Net<'_> {
         proof: Proof<'_>,
     ) -> Result<Added, CallError> {
         let mail = self.mail();
-        let (saved, secrets) = (mail.oauth_clients().saved(), mail.secrets());
+        let (saved, secrets) = (mail.oauth_clients().saved(), mail.vault());
         Self::wait(
             &mail,
             mail_core::account::add_with_password(
@@ -402,7 +401,7 @@ impl Net<'_> {
                 microsoft,
                 graph,
                 now,
-                proof.of(&saved, secrets.as_ref(), mail.environment()),
+                proof.of(&saved, &secrets, mail.environment()),
             ),
         )
         .map_err(CallError::from)
@@ -416,14 +415,14 @@ impl Net<'_> {
         proof: Proof<'_>,
     ) -> Result<Added, CallError> {
         let mail = self.mail();
-        let (saved, secrets) = (mail.oauth_clients().saved(), mail.secrets());
+        let (saved, secrets) = (mail.oauth_clients().saved(), mail.vault());
         Self::wait(
             &mail,
             mail_core::account::switch_to_graph(
                 self.0.store(),
                 account,
                 now,
-                proof.of(&saved, secrets.as_ref(), mail.environment()),
+                proof.of(&saved, &secrets, mail.environment()),
             ),
         )
         .map_err(CallError::from)
@@ -432,7 +431,7 @@ impl Net<'_> {
     /// Sign in to `address`'s server once, to see that its password is right.
     pub fn check_sign_in(&self, address: &str, now: Timestamp) -> Result<(), CallError> {
         let mail = self.mail();
-        let secrets = mail.secrets();
+        let secrets = mail.vault();
         let accounts = mail.roster().map_err(CallError::from)?;
         Self::wait(
             &mail,
@@ -444,10 +443,10 @@ impl Net<'_> {
     /// Remove an account and what it kept here, and its secrets.
     pub fn remove_account(&self, account: AccountId) -> Result<Removed, RemoveError> {
         let mail = self.mail();
-        let secrets = mail.secrets();
+        let secrets = mail.vault();
         Self::wait(
             &mail,
-            mail_core::account::remove(self.0.store(), secrets.as_ref(), account),
+            mail_core::account::remove(self.0.store(), &secrets, account),
         )
     }
 }
@@ -470,7 +469,7 @@ impl<'a> Proof<'a> {
     fn of(
         self,
         saved: &'a mail_core::ClientRegistry,
-        secrets: &'a dyn AccountSecrets,
+        secrets: &'a mail_secrets::Vault,
         environment: &'a Environment,
     ) -> Credentials<'a> {
         Credentials {
@@ -516,7 +515,7 @@ impl Net<'_> {
         cancel: impl Future<Output = ()>,
     ) -> Result<Added, mail_core::account::SignInError> {
         let mail = self.mail();
-        let (saved, secrets) = (mail.oauth_clients().saved(), mail.secrets());
+        let (saved, secrets) = (mail.oauth_clients().saved(), mail.vault());
         let SignIn {
             browse,
             profiles,
@@ -530,7 +529,7 @@ impl Net<'_> {
                 mode,
                 mail_core::account::Direct {
                     store: self.0.store(),
-                    secrets: secrets.as_ref(),
+                    secrets: &secrets,
                     saved: &saved,
                     environment: mail.environment(),
                     browse,
@@ -552,8 +551,8 @@ mod tests {
     fn a_client_never_told_how_to_reach_servers_says_so_once_and_still_answers() {
         let store = Arc::new(mail_store::testing::in_memory());
         let client = Client::inline(store, Arc::new(mail_core::mail::SystemClock));
-        let _ = client.net().signing();
-        let _ = client.net().signing();
+        let _ = client.net().vault();
+        let _ = client.net().vault();
         assert!(UNREACHED_SAID.is_completed());
     }
 

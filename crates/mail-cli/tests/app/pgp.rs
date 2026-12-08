@@ -1,16 +1,15 @@
 //! OpenPGP from the user's side: keys made and moved, drafts sent signed and
 //! encrypted, protected mail opened when it is read — against a real store, with the keyring a
-//! [`MapSigningStore`] so the user's own is never touched.
+//! [`mail_core::Vault`] so the user's own is never touched.
 
 use crate::sealed::{self, to};
 use crate::store::acct_account;
 use jiff::Timestamp;
 use mail_cli as cli;
+use mail_core::Arrival;
 use mail_core::compose;
 use mail_core::pgp;
 use mail_core::protect::Seal;
-use mail_core::testing::MapSigningStore;
-use mail_core::{Arrival, SigningStore};
 use mail_core::{SqliteStore, Store};
 use mail_crypto::openpgp::{self, Keys, SecretCert, Unlocking};
 use mail_domain::signing::{SigningKeyId, SigningKeyRef, SigningSecret};
@@ -45,10 +44,15 @@ fn seeded() -> (SqliteStore, tempfile::TempDir) {
 }
 
 /// The same, with a key of the user's own already made.
-fn with_key() -> (Arc<SqliteStore>, tempfile::TempDir, MapSigningStore, PgpKey) {
+fn with_key() -> (
+    Arc<SqliteStore>,
+    tempfile::TempDir,
+    mail_core::Vault,
+    PgpKey,
+) {
     let (store, dir) = seeded();
     let store = Arc::new(store);
-    let secrets = MapSigningStore::default();
+    let secrets = mail_core::Vault::in_memory();
     let key = pgp::keys::generate(&store, &secrets, ME, now()).unwrap();
     (store, dir, secrets, key)
 }
@@ -83,12 +87,12 @@ fn frozen(store: &SqliteStore) -> Vec<u8> {
     sealed::frozen(store, acct_account(), now())
 }
 
-fn send(store: &SqliteStore, secrets: &MapSigningStore, draft: DraftId) -> Result<String, String> {
+fn send(store: &SqliteStore, secrets: &mail_core::Vault, draft: DraftId) -> Result<String, String> {
     sealed::send(store, secrets, draft, now())
 }
 
 /// Import `key`'s public half, as `mailo pgp import` would.
-fn import_public(store: &SqliteStore, secrets: &MapSigningStore, key: &SecretCert) {
+fn import_public(store: &SqliteStore, secrets: &mail_core::Vault, key: &SecretCert) {
     let armored = key.public().armored().unwrap();
     pgp::keys::import(store, secrets, armored.as_bytes(), now()).unwrap();
 }
@@ -124,7 +128,7 @@ mod keys {
     #[test]
     fn a_generated_key_keeps_its_secret_in_the_keyring_and_its_public_half_in_the_store() {
         let (store, _dir) = seeded();
-        let secrets = MapSigningStore::default();
+        let secrets = mail_core::Vault::in_memory();
         assert!(store.pgp_keys().unwrap().is_empty());
         let key = pgp::keys::generate(&store, &secrets, ME, now()).unwrap();
         assert_eq!(key.source, KeySource::Generated);
@@ -133,7 +137,7 @@ mod keys {
         assert_eq!(key.user_ids, vec!["Me <me@example.test>"]);
         assert_eq!(store.pgp_keys().unwrap(), vec![key.clone()]);
         let held = secrets
-            .get(&SigningKeyRef {
+            .signing_key(&SigningKeyRef {
                 account: acct_account(),
                 key: SigningKeyId::OpenPgp(key.fingerprint),
             })
@@ -187,7 +191,7 @@ mod keys {
 
         // A second client, the same person: the public key alone, then the secret too.
         let (other, _dir2) = seeded();
-        let other_secrets = MapSigningStore::default();
+        let other_secrets = mail_core::Vault::in_memory();
         let imported = pgp::keys::import(&other, &other_secrets, public.as_bytes(), now()).unwrap();
         assert_eq!(imported.len(), 1);
         assert_eq!(imported[0].key.fingerprint, key.fingerprint);
@@ -204,7 +208,7 @@ mod keys {
     #[test]
     fn a_secret_key_for_none_of_the_users_addresses_is_refused() {
         let (store, _dir) = seeded();
-        let secrets = MapSigningStore::default();
+        let secrets = mail_core::Vault::in_memory();
         let theirs = someone_elses(BEA, 1).armored().unwrap();
         assert!(matches!(
             pgp::keys::import(&store, &secrets, theirs.as_bytes(), now()),
@@ -269,7 +273,7 @@ mod keys {
         std::fs::create_dir_all(&blobs).unwrap();
         let store = SqliteStore::open(dir.path().join("mail.db"), &blobs).unwrap();
         seed(&store);
-        let secrets = MapSigningStore::default();
+        let secrets = mail_core::Vault::in_memory();
         let generated = pgp::keys::generate(&store, &secrets, ME, now()).unwrap();
         // And a secret imported with a passphrase, for the address of a second identity.
         mail_core::fixtures::seed::seed_identity(
@@ -441,7 +445,7 @@ mod sending {
     #[test]
     fn plain_mail_from_an_identity_with_a_key_carries_its_autocrypt_header() {
         let (store, _dir) = seeded();
-        let secrets = MapSigningStore::default();
+        let secrets = mail_core::Vault::in_memory();
         let before = draft(&store, None, &[BEA], &[]);
         send(&store, &secrets, before.id).unwrap();
         assert!(!String::from_utf8_lossy(&frozen(&store)).contains("Autocrypt:"));
@@ -572,7 +576,7 @@ mod sending {
     #[test]
     fn a_passphrase_protected_key_is_asked_for_it_and_the_send_waits_without_it() {
         let (store, _dir) = seeded();
-        let secrets = MapSigningStore::default();
+        let secrets = mail_core::Vault::in_memory();
         let locked = someone_elses(ME, 11)
             .with_passphrase("pw", &mut rand::rngs::StdRng::seed_from_u64(12))
             .unwrap();

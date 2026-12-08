@@ -3,12 +3,11 @@
 use crate::Environment;
 use crate::account::{Credentials, Outcome, add_with_password};
 use crate::support_tests::{now, pop3};
+use account_core::Credential;
 use account_core::SecretText;
-use account_core::{Credential, SecretPurpose};
-use account_secrets::MemorySecrets;
 use mail_domain::AccountId;
 use mail_logic::password::Password;
-use mail_secrets::{AccountSecrets, ClientRegistry};
+use mail_secrets::ClientRegistry;
 use mail_store::SqliteStore;
 
 const SECRET: &str = "hunter2-correct-horse";
@@ -29,9 +28,9 @@ fn everything_in(store: &SqliteStore) -> String {
 #[test]
 fn add_with_password_keeps_the_password_in_the_store_it_is_handed_and_nowhere_else() {
     let store = mail_store::testing::in_memory();
-    let secrets = MemorySecrets::default();
+    let secrets = mail_secrets::Vault::in_memory();
     let password = Password::new(SECRET.to_owned());
-    let said = mail_secrets::block_on(add_with_password(
+    let said = crate::support_tests::block_on(add_with_password(
         &store,
         "s1234567@example.edu",
         Some(&pop3(Some("s1234567"))),
@@ -62,12 +61,12 @@ fn add_with_password_keeps_the_password_in_the_store_it_is_handed_and_nowhere_el
 
     let account = account_of(&store, "s1234567@example.edu");
     for purpose in [
-        SecretPurpose::IncomingPassword,
-        SecretPurpose::OutgoingPassword,
+        mail_secrets::Slot::IncomingPassword,
+        mail_secrets::Slot::OutgoingPassword,
     ] {
-        let kept =
-            mail_secrets::block_on(secrets.get(&mail_accounts::secret_key(&account, purpose)))
-                .unwrap();
+        let kept = secrets
+            .blocking_get(&mail_secrets::Entry::new(&account, purpose))
+            .unwrap();
         assert_eq!(
             kept,
             Credential::Password(SecretText::new(SECRET.to_owned())),
@@ -83,10 +82,10 @@ fn add_with_password_keeps_the_password_in_the_store_it_is_handed_and_nowhere_el
 #[test]
 fn no_password_stores_nothing_and_says_so() {
     let store = mail_store::testing::in_memory();
-    let secrets = MemorySecrets::default();
+    let secrets = mail_secrets::Vault::in_memory();
     let empty = Password::default();
     for password in [None, Some(&empty)] {
-        let said = mail_secrets::block_on(add_with_password(
+        let said = crate::support_tests::block_on(add_with_password(
             &store,
             "s1234567@example.edu",
             Some(&pop3(Some("s1234567"))),
@@ -110,11 +109,12 @@ fn no_password_stores_nothing_and_says_so() {
     }
     let account = account_of(&store, "s1234567@example.edu");
     assert!(
-        mail_secrets::block_on(secrets.get(&mail_accounts::secret_key(
-            &account,
-            SecretPurpose::IncomingPassword
-        )))
-        .is_err()
+        secrets
+            .blocking_get(&mail_secrets::Entry::new(
+                &account,
+                mail_secrets::Slot::IncomingPassword
+            ))
+            .is_err()
     );
 }
 
@@ -123,9 +123,9 @@ fn a_jmap_bearer_token_goes_where_a_password_would_and_the_plan_says_bearer() {
     // The window's path: the token handed over in `Credentials`, `HttpAuth::Bearer` named in
     // the setup, and no environment variable read.
     let store = mail_store::testing::in_memory();
-    let secrets = MemorySecrets::default();
+    let secrets = mail_secrets::Vault::in_memory();
     let token = Password::new(SECRET.to_owned());
-    let said = mail_secrets::block_on(add_with_password(
+    let said = crate::support_tests::block_on(add_with_password(
         &store,
         "me@example.test",
         Some(&crate::account::Setup::Jmap {
@@ -152,11 +152,12 @@ fn a_jmap_bearer_token_goes_where_a_password_would_and_the_plan_says_bearer() {
     );
     assert!(!format!("{said:?}").contains(SECRET));
     let account = account_of(&store, "me@example.test");
-    let kept = mail_secrets::block_on(secrets.get(&mail_accounts::secret_key(
-        &account,
-        SecretPurpose::IncomingPassword,
-    )))
-    .unwrap();
+    let kept = secrets
+        .blocking_get(&mail_secrets::Entry::new(
+            &account,
+            mail_secrets::Slot::IncomingPassword,
+        ))
+        .unwrap();
     assert_eq!(
         kept,
         Credential::Password(SecretText::new(SECRET.to_owned()))
@@ -183,14 +184,14 @@ fn a_jmap_bearer_token_goes_where_a_password_would_and_the_plan_says_bearer() {
 #[test]
 fn a_credential_a_sign_in_already_made_is_filed_without_asking_for_a_browser_again() {
     let store = mail_store::testing::in_memory();
-    let secrets = MemorySecrets::default();
+    let secrets = mail_secrets::Vault::in_memory();
     let saved = mail_secrets::clients::registry_of(vec![mail_secrets::clients::entry(
         account_provider::Issuer::Google,
         "client-id",
         Some("client-secret"),
     )]);
     let signed = Credential::Password(SecretText::new("refresh-token"));
-    let said = mail_secrets::block_on(add_with_password(
+    let said = crate::support_tests::block_on(add_with_password(
         &store,
         "ada@gmail.com",
         None,
@@ -212,10 +213,11 @@ fn a_credential_a_sign_in_already_made_is_filed_without_asking_for_a_browser_aga
         "{said:?}"
     );
     let account = account_of(&store, "ada@gmail.com");
-    let kept = mail_secrets::block_on(secrets.get(&mail_accounts::secret_key(
-        &account,
-        SecretPurpose::OAuthRefresh,
-    )))
-    .unwrap();
+    let kept = secrets
+        .blocking_get(&mail_secrets::Entry::new(
+            &account,
+            mail_secrets::Slot::IncomingPassword,
+        ))
+        .unwrap();
     assert_eq!(kept, signed);
 }

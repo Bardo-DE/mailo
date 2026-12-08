@@ -122,11 +122,6 @@ settings-types.workspace = true
 settings-store-fs.workspace = true
 jiff.workspace = true
 
-[target.'cfg(target_os = "linux")'.dependencies]
-# The account secrets in the Secret Service through oo7: Linux's store, which the other platforms
-# do not carry (`mail-core`'s `oo7` feature; the library keeps it a feature of its own).
-mail-core = { workspace = true, features = ["oo7"] }
-
 [dev-dependencies]
 # Discovery's answers, which the add-account tests hand the window (`tests/app/native_add_account.rs`).
 mail-accounts.workspace = true

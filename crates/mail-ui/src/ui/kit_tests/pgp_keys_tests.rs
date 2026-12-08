@@ -10,8 +10,6 @@ use std::time::Duration;
 
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
-use mail_client::testing::MapSigningStore;
-use mail_client::testing::core::SigningStore;
 use mail_client::testing::{SqliteStore, Store};
 use mail_domain::signing::{SigningKeyId, SigningKeyRef};
 use mail_domain::*;
@@ -131,17 +129,17 @@ fn key(fingerprint: u8, secret: SecretHeld) -> PgpKey {
 fn two_keys() -> (
     Arc<SqliteStore>,
     tempfile::TempDir,
-    Arc<MapSigningStore>,
+    mail_client::Vault,
     PgpKey,
     PgpKey,
 ) {
     let (store, dir) = seeded();
-    let secrets = Arc::new(MapSigningStore::default());
+    let secrets = mail_client::Vault::in_memory();
     let bea = someone_elses("bea@example.test", 71);
     let armored = bea.public().armored().unwrap();
     let theirs = mail_client::testing::core::pgp::keys::import(
         &store,
-        secrets.as_ref(),
+        &secrets,
         armored.as_bytes(),
         jiff::Timestamp::now(),
     )
@@ -152,9 +150,9 @@ fn two_keys() -> (
     (store, dir, secrets, mine, theirs)
 }
 
-fn held(secrets: &MapSigningStore, key: &PgpKey) -> bool {
+fn held(secrets: &mail_client::Vault, key: &PgpKey) -> bool {
     secrets
-        .get(&SigningKeyRef {
+        .signing_key(&SigningKeyRef {
             account: crate::ui::fixtures::acct_account(),
             key: SigningKeyId::OpenPgp(key.fingerprint),
         })
@@ -371,7 +369,7 @@ async fn exporting_the_secret_key_is_asked_again_and_only_then_written() {
 #[tokio::test]
 async fn generate_verify_and_import_go_through_the_keyring_handed_in() {
     let (store, dir) = seeded();
-    let secrets = Arc::new(MapSigningStore::default());
+    let secrets = mail_client::Vault::in_memory();
     let bea = someone_elses("bea@example.test", 72);
     let file = dir.path().join("bea.asc");
     std::fs::write(&file, bea.public().armored().unwrap()).unwrap();

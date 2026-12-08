@@ -9,7 +9,6 @@
 //! every wire format involved is tested where it is parsed.
 
 use crate::fixture::{acct_account, inbox, now};
-use account_secrets::MemorySecrets;
 use mail_domain::*;
 use mail_engine::AccountEngine;
 use mail_proto::{Backend, IoReady, Progress, ProtoError, ProtoOutcome};
@@ -218,7 +217,7 @@ fn fixture(structure_fails: bool) -> Fixture {
         plan,
         backend,
         store.clone(),
-        Arc::new(MemorySecrets::default()),
+        mail_secrets::Vault::in_memory(),
     );
     Fixture {
         engine,

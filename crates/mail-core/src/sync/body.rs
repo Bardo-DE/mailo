@@ -29,7 +29,7 @@ impl crate::mail::SyncOps<'_> {
             .map_err(|e| (Retry::Fatal(e.to_string()), e.to_string()))?;
         fetch_body_with(
             mail.store().clone(),
-            mail.secrets(),
+            mail.vault(),
             &registry,
             &accounts,
             message,
@@ -42,7 +42,7 @@ impl crate::mail::SyncOps<'_> {
 /// [`SyncOps::fetch_body`](crate::SyncOps), with the secret store named, so a test can run it.
 pub async fn fetch_body_with(
     store: Arc<SqliteStore>,
-    secrets: Arc<dyn AccountSecrets>,
+    secrets: mail_secrets::Vault,
     registry: &ClientRegistry,
     accounts: &Accounts,
     message: mail_domain::MessageId,

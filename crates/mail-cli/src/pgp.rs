@@ -7,7 +7,6 @@
 use super::usage::UsageError;
 use jiff::Timestamp;
 use mail_core::Environment;
-use mail_core::SigningStore;
 use mail_core::error::CoreError;
 use mail_core::pgp::WithSecret;
 use mail_core::pgp::keys;
@@ -200,7 +199,7 @@ pub fn parse(args: &[String]) -> Result<PgpCommand, UsageError> {
 /// Run a `mailo pgp` command that needs no network, as the CLI reports it.
 pub fn run(
     store: &SqliteStore,
-    secrets: &dyn SigningStore,
+    secrets: &mail_core::Vault,
     command: &PgpCommand,
     now: Timestamp,
 ) -> Result<String, CoreError> {
@@ -209,7 +208,7 @@ pub fn run(
 
 fn run_typed(
     store: &SqliteStore,
-    secrets: &dyn SigningStore,
+    secrets: &mail_core::Vault,
     command: &PgpCommand,
     now: Timestamp,
 ) -> Result<String, PgpError> {

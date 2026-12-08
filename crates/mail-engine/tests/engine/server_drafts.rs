@@ -7,14 +7,12 @@
 //! should not have been, shows in what the folder holds afterwards, whatever the client said.
 
 use crate::fixture::{IDENTITY, acct_account, now};
-use account_core::{Credential, SecretPurpose, SecretText};
-use account_secrets::MemorySecrets;
+use account_core::{Credential, SecretText};
 use mail_domain::*;
 use mail_engine::AccountEngine;
 use mail_mime::posting;
 use mail_proto::backend::{Authenticate, ImapBackend};
 use mail_proto::{ImapAuth, ImapCommand, ImapSession};
-use mail_secrets::AccountSecrets;
 use mail_store::{SqliteStore, Store};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -328,12 +326,13 @@ fn writing(imap: u16, smtp: u16) -> Writing {
         "me@example.test",
         Some("Me"),
     );
-    let secrets = MemorySecrets::default();
-    mail_secrets::block_on(secrets.put(
-        &mail_accounts::secret_key(&acct_account(), SecretPurpose::IncomingPassword),
-        &Credential::Password(SecretText::new(PASSWORD.to_owned())),
-    ))
-    .unwrap();
+    let secrets = mail_secrets::Vault::in_memory();
+    secrets
+        .blocking_set(
+            &mail_secrets::Entry::new(&acct_account(), mail_secrets::Slot::IncomingPassword),
+            &Credential::Password(SecretText::new(PASSWORD.to_owned())),
+        )
+        .unwrap();
     let draft = draft();
     save(&store, &draft);
 
@@ -393,7 +392,7 @@ fn writing(imap: u16, smtp: u16) -> Writing {
         plan,
         backend,
         store.clone(),
-        Arc::new(secrets),
+        secrets.clone(),
     );
     Writing {
         store,

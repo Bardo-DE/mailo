@@ -24,7 +24,7 @@ mod search;
 
 use crate::error::{CoreError, Logged};
 use access::{Pass, access};
-use account_core::{Credential, SecretPurpose};
+use account_core::Credential;
 use mail_domain::AccountId;
 use mail_domain::*;
 use mail_engine::AccountEngine;
@@ -34,7 +34,7 @@ use mail_proto::{ImapAuth, ImapCommand, ImapSession, Pop3Command, Pop3Session};
 use mail_runtime::SyncReport;
 use mail_runtime::graph::read::{OverHttp, Reader};
 use mail_secrets::tokens::{self, Now};
-use mail_secrets::{AccountSecrets, ClientRegistry, Held, OAuthTokens, TokenSource, clients};
+use mail_secrets::{ClientRegistry, Held, OAuthTokens, TokenSource, clients};
 use mail_store::SqliteStore;
 use report::{Done, Emit, Failure, Hooks, PassEnd, Progress};
 use run::Run;
@@ -147,7 +147,7 @@ impl crate::mail::SyncOps<'_> {
         let accounts = pick(&mail.roster()?, &|_| true);
         pass_over(
             mail.store(),
-            mail.secrets(),
+            mail.vault(),
             &registry,
             mail.now(),
             Mode::Once,
@@ -168,7 +168,7 @@ impl crate::mail::SyncOps<'_> {
         let accounts = mail.roster()?;
         fetch_part_with(
             mail.store(),
-            mail.secrets(),
+            mail.vault(),
             &registry,
             &accounts,
             message,
@@ -188,7 +188,7 @@ impl crate::mail::SyncOps<'_> {
         let accounts = mail.roster()?;
         drain_with(
             mail.store(),
-            mail.secrets(),
+            mail.vault(),
             &registry,
             &accounts,
             account,
@@ -224,7 +224,7 @@ impl crate::mail::SyncOps<'_> {
         };
         folder_now_with(
             mail.store().clone(),
-            mail.secrets(),
+            mail.vault(),
             &registry,
             &accounts,
             &mailbox,
@@ -247,7 +247,7 @@ impl crate::mail::SyncOps<'_> {
 /// none, and that a failure in one account does not stop the next.
 pub async fn run_with(
     store: Arc<SqliteStore>,
-    secrets: Arc<dyn AccountSecrets>,
+    secrets: mail_secrets::Vault,
     registry: &ClientRegistry,
     accounts: &Accounts,
     now: jiff::Timestamp,
@@ -280,7 +280,7 @@ pub(crate) fn pick(accounts: &Accounts, due: &dyn Fn(AccountId) -> bool) -> Vec<
 /// One pass over `accounts`, concurrently, each ended as a [`PassEnd`].
 async fn pass_over(
     store: &Arc<SqliteStore>,
-    secrets: Arc<dyn AccountSecrets>,
+    secrets: mail_secrets::Vault,
     registry: &ClientRegistry,
     now: jiff::Timestamp,
     mode: Mode,
@@ -442,7 +442,7 @@ fn ended(
 pub(crate) async fn renewed(
     account: &Configured,
     credential: Credential,
-    secrets: &dyn AccountSecrets,
+    secrets: &mail_secrets::Vault,
     registry: &ClientRegistry,
     now: jiff::Timestamp,
 ) -> Result<Credential, CoreError> {
@@ -455,7 +455,7 @@ pub(crate) async fn renewed(
 async fn renewed_typed(
     account: &Configured,
     credential: Credential,
-    secrets: &dyn AccountSecrets,
+    secrets: &mail_secrets::Vault,
     registry: &ClientRegistry,
     now: jiff::Timestamp,
 ) -> Result<Credential, Failure> {
@@ -483,27 +483,29 @@ async fn renewed_typed(
 /// The credential stored for `account`'s sign-in: what the keyring holds for it.
 pub(crate) async fn stored_credential(
     account: &Configured,
-    secrets: &dyn AccountSecrets,
+    secrets: &mail_secrets::Vault,
 ) -> Result<Credential, Failure> {
     secrets
-        .get(&mail_accounts::secret_key(
+        .get(&mail_secrets::Entry::new(
             &account.id,
-            SecretPurpose::IncomingPassword,
+            mail_secrets::Slot::IncomingPassword,
         ))
         .await
         // A credential that is not there is one to be asked for again; a keyring that did not
         // answer is waited for, and says so.
-        .map_err(|error| match mail_secrets::SecretTrouble::of(&error) {
-            mail_secrets::SecretTrouble::Absent => {
-                Failure::reauth(crate::account::no_credential(&account.plan.auth))
-            }
-            trouble @ mail_secrets::SecretTrouble::Unreachable(why) => Failure {
-                retry: trouble.retry(),
-                why: why.to_owned(),
-                pause: crate::fetch::Pause::ServerBusy,
-                refused: None,
+        .map_err(
+            |error| match mail_secrets::SecretTrouble::of_vault(&error) {
+                mail_secrets::SecretTrouble::Absent => {
+                    Failure::reauth(crate::account::no_credential(&account.plan.auth))
+                }
+                trouble @ mail_secrets::SecretTrouble::Unreachable(why) => Failure {
+                    retry: trouble.retry(),
+                    why: why.to_owned(),
+                    pause: crate::fetch::Pause::ServerBusy,
+                    refused: None,
+                },
             },
-        })
+        )
 }
 
 /// What keeps an OAuth account's tokens fresh for as long as its engine runs.
@@ -517,7 +519,7 @@ pub(crate) async fn stored_credential(
 fn renewal_for(
     account: &Configured,
     held: &Held,
-    secrets: Arc<dyn AccountSecrets>,
+    secrets: mail_secrets::Vault,
     registry: &ClientRegistry,
     clock: Now,
 ) -> Option<Arc<dyn TokenSource>> {
@@ -565,7 +567,7 @@ async fn one(run: &Run<'_>, mode: Mode, hooks: &Hooks<'_>) -> Result<Done, Failu
     // sending alone is sending's (`mail_runtime::sending`): what it could not have is said on
     // the outbox, when there is something to send, and never asks this account to sign in or
     // wait. The one an account reading through Graph receives with is this pass's to report.
-    let sending = sending_token(account, secrets.as_ref(), registry, now)
+    let sending = sending_token(account, &secrets, registry, now)
         .await
         .err()
         .filter(|_| !mail_runtime::sending::sending_alone(&account.plan));
@@ -668,7 +670,7 @@ fn say(emit: Emit<'_>, progress: Progress) {
 /// account that reads through Graph has no IMAP one, and reads with this.
 async fn sending_token(
     account: &Configured,
-    secrets: &dyn AccountSecrets,
+    secrets: &mail_secrets::Vault,
     registry: &ClientRegistry,
     now: jiff::Timestamp,
 ) -> Result<(), Failure> {
@@ -702,7 +704,7 @@ pub async fn check_sign_in(
     store: &Arc<SqliteStore>,
     accounts: &Accounts,
     address: &str,
-    secrets: Arc<dyn AccountSecrets>,
+    secrets: mail_secrets::Vault,
     now: jiff::Timestamp,
 ) -> Result<(), CoreError> {
     let address = address.to_lowercase();
@@ -742,7 +744,7 @@ fn pop3_engine(
     store: &Arc<SqliteStore>,
     account: &Configured,
     held: &Held,
-    secrets: Arc<dyn AccountSecrets>,
+    secrets: mail_secrets::Vault,
 ) -> Result<AccountEngine<Pop3Backend>, Failure> {
     let username = username_for(&account.plan);
     let Credential::Password(password) = held.current() else {
@@ -789,7 +791,7 @@ fn imap_engine(
     store: &Arc<SqliteStore>,
     account: &Configured,
     held: Held,
-    secrets: Arc<dyn AccountSecrets>,
+    secrets: mail_secrets::Vault,
 ) -> AccountEngine<ImapBackend> {
     // Password *and* bearer token. Only Gmail needs OAuth; every other IMAP server this client
     // will meet authenticates with `LOGIN`, and refusing one meant the IMAP path could not be
@@ -846,7 +848,7 @@ fn imap_engine(
 fn graph_engine(
     store: &Arc<SqliteStore>,
     account: &Configured,
-    secrets: Arc<dyn AccountSecrets>,
+    secrets: mail_secrets::Vault,
 ) -> Result<AccountEngine<OverHttp>, CoreError> {
     let reader = Reader::new(account.id.clone(), account.caps.clone())?;
     Ok(AccountEngine::new(
@@ -862,7 +864,7 @@ fn graph_engine(
 /// [`SyncOps::fetch_part`](crate::SyncOps), with the secret store named, so a test can run it.
 pub async fn fetch_part_with(
     store: &Arc<SqliteStore>,
-    secrets: Arc<dyn AccountSecrets>,
+    secrets: mail_secrets::Vault,
     registry: &ClientRegistry,
     accounts: &Accounts,
     message: mail_domain::MessageId,
@@ -898,7 +900,7 @@ pub async fn fetch_part_with(
 /// [`SyncOps::drain`](crate::SyncOps), with the secret store named, so a test can run it.
 pub async fn drain_with(
     store: &Arc<SqliteStore>,
-    secrets: Arc<dyn AccountSecrets>,
+    secrets: mail_secrets::Vault,
     registry: &ClientRegistry,
     accounts: &Accounts,
     account: AccountId,
@@ -1254,7 +1256,7 @@ async fn remote_parts<B: mail_proto::Backend>(
 /// the server says of them, and bodies. The secret store is named, so a test can run it.
 pub async fn folder_now_with(
     store: Arc<SqliteStore>,
-    secrets: Arc<dyn AccountSecrets>,
+    secrets: mail_secrets::Vault,
     registry: &ClientRegistry,
     accounts: &Accounts,
     mailbox: &MailboxRef,

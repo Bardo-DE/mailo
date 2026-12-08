@@ -3,6 +3,7 @@
 //! A file here is a module, so a test's name gains its file's name as a prefix:
 //! `cargo nextest run -p mail-secrets -E 'test(sign_in::)'`.
 
+mod legacy_formats;
 mod sign_in;
 
 /// A new `tests/*.rs` is a new binary, linking everything again: it belongs here as a module.

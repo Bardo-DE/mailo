@@ -26,7 +26,6 @@ use jiff::Timestamp;
 use mail_crypto::openpgp::{self, Cert, Sealing, Unlocking};
 use mail_domain::*;
 use mail_mime::Parsed;
-use mail_secrets::SigningStore;
 use mail_store::SqliteStore;
 
 /// OpenPGP, as a way of protecting a message.
@@ -65,7 +64,7 @@ impl Seal for OpenPgp {
 
     fn signer(
         store: &SqliteStore,
-        secrets: &dyn SigningStore,
+        secrets: &mail_secrets::Vault,
         own: &PgpKey,
         ask: Ask<'_>,
     ) -> Result<Unlocking, PgpError> {
@@ -107,7 +106,7 @@ impl Seal for OpenPgp {
 
     fn open(
         store: &SqliteStore,
-        secrets: &dyn SigningStore,
+        secrets: &mail_secrets::Vault,
         message: &Message,
         ask: Ask<'_>,
         now: Timestamp,

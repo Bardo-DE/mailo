@@ -1,9 +1,6 @@
 //! What the reader keeps of an opened message: the attachments inside it, saved as they were
 //! sent, and an opening asked again once the keys have changed — without the sheet's help.
 
-use std::sync::Arc;
-
-use mail_client::testing::MapSigningStore;
 use mail_crypto::openpgp::Cert;
 use mail_domain::*;
 
@@ -29,7 +26,7 @@ fn letter(word: &str, text: &str) -> String {
 #[tokio::test]
 async fn an_openpgp_message_opened_lists_what_is_attached_inside_and_saves_it_whole() {
     let (store, dir) = seeded();
-    let secrets = Arc::new(MapSigningStore::default());
+    let secrets = mail_client::Vault::in_memory();
     let key = own_key(&store, &secrets);
     let bea = someone_elses("bea@example.test", 111);
     let raw = letter("otter", "the otter map is attached");
@@ -64,8 +61,8 @@ async fn an_openpgp_message_opened_lists_what_is_attached_inside_and_saves_it_wh
 #[test]
 fn a_key_arriving_by_any_road_opens_a_message_again_without_the_sheet() {
     let (store, _dir) = seeded();
-    let secrets = Arc::new(MapSigningStore::default());
-    let keys = mail_client::SigningKeys::new(secrets.clone());
+    let secrets = mail_client::Vault::in_memory();
+    let keys = secrets.clone();
     // A key of mine, made elsewhere and not yet here.
     let key = someone_elses(ME, 121);
     let raw = letter("marten", "the marten waits");
@@ -91,7 +88,7 @@ fn a_key_arriving_by_any_road_opens_a_message_again_without_the_sheet() {
     // window, and nothing has to.
     mail_client::testing::core::pgp::keys::import(
         &store,
-        &*secrets,
+        &secrets,
         key.armored().unwrap().as_bytes(),
         jiff::Timestamp::now(),
     )

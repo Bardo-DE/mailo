@@ -13,7 +13,6 @@ use super::{Ask, PgpError, epoch};
 use jiff::Timestamp;
 use mail_crypto::openpgp::{self, Cert, Keys, KnownCert};
 use mail_domain::*;
-use mail_secrets::SigningStore;
 use mail_store::{SqliteStore, Store};
 use std::sync::Mutex;
 
@@ -50,7 +49,7 @@ fn keep(raw: BlobId, protected: &Protected) {
 /// store holds for its issuer. Gossip found inside is recorded for the message's recipients.
 pub fn open_message(
     store: &SqliteStore,
-    secrets: &dyn SigningStore,
+    secrets: &mail_secrets::Vault,
     message: &Message,
     ask: Ask<'_>,
     now: Timestamp,
@@ -89,7 +88,7 @@ pub fn open_message(
 /// The same, on bytes the caller already holds. Nothing is cached and no gossip is recorded.
 pub fn open_bytes(
     store: &SqliteStore,
-    secrets: &dyn SigningStore,
+    secrets: &mail_secrets::Vault,
     raw: &[u8],
     ask: Ask<'_>,
 ) -> Result<Option<Protected>, PgpError> {
@@ -99,7 +98,7 @@ pub fn open_bytes(
 /// The message opened, and the gossip found inside it.
 fn opened(
     store: &SqliteStore,
-    secrets: &dyn SigningStore,
+    secrets: &mail_secrets::Vault,
     raw: &[u8],
     ask: Ask<'_>,
 ) -> Result<Option<(Protected, Vec<openpgp::AutocryptHeader>)>, PgpError> {
@@ -150,7 +149,7 @@ fn opened(
 /// The user's secret keys that `raw` is encrypted to, unlocked as far as `ask` allows.
 fn secrets_for(
     store: &SqliteStore,
-    secrets: &dyn SigningStore,
+    secrets: &mail_secrets::Vault,
     raw: &[u8],
     ask: Ask<'_>,
 ) -> Result<Vec<openpgp::Unlocking>, PgpError> {

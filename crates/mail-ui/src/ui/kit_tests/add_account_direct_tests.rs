@@ -239,7 +239,7 @@ async fn keep_account(store: &mail_client::testing::SqliteStore, address: &str) 
         mail_client::testing::core::account::Credentials {
             password: None,
             saved: &ClientRegistry::default(),
-            secrets: &account_secrets::MemorySecrets::default(),
+            secrets: &mail_client::Vault::in_memory(),
             environment: &Environment::default(),
             on_url: &|_| {},
             signed: None,

@@ -1,13 +1,11 @@
 //! What more than one of these tests starts from: the account, the clock, a store, a server's
 //! capabilities and its password.
 
-use account_core::{Credential, SecretPurpose, SecretText};
-use account_secrets::MemorySecrets;
+use account_core::{Credential, SecretText};
 use mail_domain::{
     AccountCaps, ArchiveMeans, Condstore, ConnectionBudget, ExpungeMeans, FolderRoles, MoveExt,
     ServerLabels, ServerThreads, Supported, WatchMode,
 };
-use mail_secrets::AccountSecrets;
 use mail_store::SqliteStore;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -49,12 +47,13 @@ pub fn caps() -> AccountCaps {
 }
 
 /// [`account`]'s incoming password, kept in `secrets`.
-pub fn with_password(secrets: &MemorySecrets, password: &str) {
-    mail_secrets::block_on(secrets.put(
-        &mail_accounts::secret_key(&account(), SecretPurpose::IncomingPassword),
-        &Credential::Password(SecretText::new(password.to_owned())),
-    ))
-    .unwrap();
+pub fn with_password(secrets: &mail_secrets::Vault, password: &str) {
+    secrets
+        .blocking_set(
+            &mail_secrets::Entry::new(&account(), mail_secrets::Slot::IncomingPassword),
+            &Credential::Password(SecretText::new(password.to_owned())),
+        )
+        .unwrap();
 }
 
 /// Every source file of the program under `dir`: its tests (a `tests/` directory, `tests.rs`,

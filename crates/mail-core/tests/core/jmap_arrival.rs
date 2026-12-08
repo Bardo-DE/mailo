@@ -12,13 +12,12 @@
 mod jmap_fake;
 
 use crate::support::account;
-use account_core::{Credential, SecretPurpose, SecretText};
-use account_secrets::MemorySecrets;
+use account_core::{Credential, SecretText};
 use jiff::Timestamp;
 use jmap_fake::{Fake, PASSWORD, USER};
 use mail_core::sync::report::{Hooks, PassEnd};
 use mail_domain::*;
-use mail_secrets::{AccountSecrets, ClientRegistry};
+use mail_secrets::ClientRegistry;
 use mail_store::{SqliteStore, Store};
 use std::sync::Arc;
 
@@ -50,7 +49,7 @@ fn start_fake() -> Fake {
 struct Setup {
     fake: Fake,
     store: Arc<SqliteStore>,
-    secrets: Arc<MemorySecrets>,
+    secrets: mail_secrets::Vault,
 }
 
 fn setup() -> Setup {
@@ -60,16 +59,17 @@ fn setup() -> Setup {
     mail_store::testing::seed_account_plan(&store, account(), USER, &preset.plan, Some(now()));
     mail_store::testing::seed_caps(&store, account(), &crate::support::caps(), now()).unwrap();
     mail_store::testing::seed_default_identity(&store, account(), USER, None);
-    let secrets = Arc::new(MemorySecrets::default());
+    let secrets = mail_secrets::Vault::in_memory();
     for purpose in [
-        SecretPurpose::IncomingPassword,
-        SecretPurpose::OutgoingPassword,
+        mail_secrets::Slot::IncomingPassword,
+        mail_secrets::Slot::OutgoingPassword,
     ] {
-        mail_secrets::block_on(secrets.put(
-            &mail_accounts::secret_key(&account(), purpose),
-            &Credential::Password(SecretText::new(PASSWORD.to_owned())),
-        ))
-        .unwrap();
+        secrets
+            .blocking_set(
+                &mail_secrets::Entry::new(&account(), purpose),
+                &Credential::Password(SecretText::new(PASSWORD.to_owned())),
+            )
+            .unwrap();
     }
     Setup {
         fake,
@@ -81,7 +81,7 @@ fn setup() -> Setup {
 impl Setup {
     /// One pass over the account, as the program runs it.
     fn pass(&self) -> mail_core::sync::report::AccountReport {
-        let secrets: Arc<dyn AccountSecrets> = self.secrets.clone();
+        let secrets: mail_secrets::Vault = self.secrets.clone();
         let ends = crate::blocking::run_with(
             self.store.clone(),
             secrets,

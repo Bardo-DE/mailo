@@ -261,12 +261,10 @@ dependencies = [
  "base-fs",
  "base-time",
  "keyring-core",
- "oo7",
  "rustix",
  "serde_json",
  "thiserror 2.0.21",
  "windows-native-keyring-store",
- "zeroize",
 ]
 
 [[package]]
@@ -5343,7 +5341,6 @@ name = "mail-cli"
 version = "0.1.0"
 dependencies = [
  "account-core",
- "account-secrets",
  "jiff",
  "log",
  "mail-accounts",
@@ -5412,7 +5409,6 @@ dependencies = [
  "account-core",
  "account-discover",
  "account-provider",
- "account-secrets",
  "base-time",
  "base64 0.22.1",
  "futures-util",
@@ -5468,7 +5464,6 @@ version = "0.1.0"
 dependencies = [
  "account-core",
  "account-provider",
- "account-secrets",
  "base-time",
  "base64 0.22.1",
  "flate2",
@@ -5593,7 +5588,6 @@ dependencies = [
  "account-client",
  "account-core",
  "account-provider",
- "account-secrets",
  "base64 0.22.1",
  "blake3",
  "dav-proto",
@@ -5650,10 +5644,10 @@ dependencies = [
  "dirs",
  "jiff",
  "keyring-core",
- "mail-accounts",
  "mail-net",
  "mail-secrets",
  "mailo-domain",
+ "oo7",
  "rand 0.8.8",
  "serde",
  "serde_json",
@@ -5698,7 +5692,6 @@ dependencies = [
  "account-capability",
  "account-core",
  "account-provider",
- "account-secrets",
  "account-sheet",
  "base-url",
  "base64 0.22.1",

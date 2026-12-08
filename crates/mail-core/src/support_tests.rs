@@ -40,13 +40,13 @@ pub fn caps() -> AccountCaps {
 }
 
 /// [`account`]'s incoming password, kept in `secrets`.
-pub fn with_password(secrets: &account_secrets::MemorySecrets, password: &str) {
-    use mail_secrets::AccountSecrets as _;
-    mail_secrets::block_on(secrets.put(
-        &mail_accounts::secret_key(&account(), account_core::SecretPurpose::IncomingPassword),
-        &account_core::Credential::Password(account_core::SecretText::new(password.to_owned())),
-    ))
-    .unwrap();
+pub fn with_password(secrets: &mail_secrets::Vault, password: &str) {
+    secrets
+        .blocking_set(
+            &mail_secrets::Entry::new(&account(), mail_secrets::Slot::IncomingPassword),
+            &account_core::Credential::Password(account_core::SecretText::new(password.to_owned())),
+        )
+        .unwrap();
 }
 
 pub fn remember(store: &MemoryStore, n: u128, subject: &str, body: &str, secs: i64) {
@@ -132,4 +132,13 @@ pub fn sqlite_with(rows: &[(&str, &str, i64)]) -> SqliteStore {
             .expect("sqlite apply");
     }
     store
+}
+
+/// Wait for `work` on a current-thread runtime of its own.
+pub fn block_on<T>(work: impl std::future::Future<Output = T>) -> T {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime for the test")
+        .block_on(work)
 }

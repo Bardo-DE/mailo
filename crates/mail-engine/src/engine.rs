@@ -5,7 +5,7 @@
 //! misrepresent ownership, and `Box<dyn Store>` per account would be worse. Time is an argument
 //! rather than a `Clock` trait (`CONTRIBUTING.md`, "Time").
 
-use account_core::{Credential, SecretPurpose};
+use account_core::Credential;
 
 use jiff::Timestamp;
 use mail_domain::AccountId;
@@ -24,7 +24,6 @@ use mail_runtime::error::refused_fresh;
 use mail_runtime::pass::{OUTBOX_LOOK, first_stored, given_up};
 use mail_runtime::sending::{self, Login, Outcome, SentCopy, Then};
 use mail_runtime::{Cancel, RuntimeError, SyncReport, drive, drive_within};
-use mail_secrets::AccountSecrets;
 use mail_secrets::tokens::{AfterRefusal, Token, TokenSource};
 use mail_store::{Dispatch, OutboxEntry, Settle, SqliteStore, Store};
 use std::sync::Arc;
@@ -162,7 +161,7 @@ pub struct AccountEngine<B: Backend> {
     account: AccountId,
     backend: B,
     store: Arc<SqliteStore>,
-    secrets: Arc<dyn AccountSecrets>,
+    secrets: mail_secrets::Vault,
     cadence: Cadence,
     /// Where [`Outgoing::Graph`] posts. Graph's own address, except under test.
     graph_url: String,
@@ -300,7 +299,7 @@ impl<B: Backend> AccountEngine<B> {
         plan: AccountPlan,
         backend: B,
         store: Arc<SqliteStore>,
-        secrets: Arc<dyn AccountSecrets>,
+        secrets: mail_secrets::Vault,
     ) -> Self {
         Self {
             plan,
@@ -692,9 +691,9 @@ impl<B: Backend> AccountEngine<B> {
         // preferred where one was stored, because a few hosts really do differ.
         let credential = match &self.tokens {
             Some(tokens) => tokens.current(Token::Sending).await?,
-            None => match self.secret(SecretPurpose::OutgoingPassword).await {
+            None => match self.secret(mail_secrets::Slot::OutgoingPassword).await {
                 Ok(credential) => credential,
-                Err(_) => self.secret(SecretPurpose::IncomingPassword).await?,
+                Err(_) => self.secret(mail_secrets::Slot::IncomingPassword).await?,
             },
         };
         let auth = Authentication::SignIn(SignIn {
@@ -735,18 +734,18 @@ impl<B: Backend> AccountEngine<B> {
             Some(tokens) => Ok(tokens.current(token).await?),
             None => {
                 self.secret(match token {
-                    Token::Sending => SecretPurpose::OutgoingPassword,
-                    Token::Incoming => SecretPurpose::IncomingPassword,
+                    Token::Sending => mail_secrets::Slot::OutgoingPassword,
+                    Token::Incoming => mail_secrets::Slot::IncomingPassword,
                 })
                 .await
             }
         }
     }
 
-    async fn secret(&self, purpose: SecretPurpose) -> Result<Credential, RuntimeError> {
+    async fn secret(&self, purpose: mail_secrets::Slot) -> Result<Credential, RuntimeError> {
         Ok(self
             .secrets
-            .get(&mail_accounts::secret_key(&self.account, purpose))
+            .get(&mail_secrets::Entry::new(&self.account, purpose))
             .await?)
     }
 
@@ -2625,17 +2624,6 @@ impl<B: Backend> AccountEngine<B> {
             asked: self.wanted.first(),
             taken,
         })
-    }
-
-    /// The account's stored credential, refreshed if it is close to expiring.
-    pub async fn credential(
-        &self,
-        purpose: account_core::SecretPurpose,
-    ) -> Result<account_core::Credential, RuntimeError> {
-        Ok(self
-            .secrets
-            .get(&mail_accounts::secret_key(&self.account, purpose))
-            .await?)
     }
 }
 

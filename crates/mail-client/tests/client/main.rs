@@ -1132,10 +1132,10 @@ fn the_relay_key_is_kept_in_the_keyring() {
         .build()
         .unwrap();
     let handle = runtime.handle().clone();
-    let keyring = Arc::new(mail_core::testing::MapSigningStore::default());
+    let keyring = mail_secrets::Vault::in_memory();
     let held = keyring.clone();
     client.reach(mail_client::Reach::new(move |store| {
-        mail_core::Mail::new(store, handle.clone()).with_signing(held.clone())
+        mail_core::Mail::new(store, handle.clone()).with_vault(held.clone())
     }));
     assert_eq!(client.net().relay_key(), Ok(None), "none kept yet");
     client.net().set_relay_key("  s3cret ").unwrap();

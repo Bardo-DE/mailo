@@ -9,18 +9,16 @@
 //! as mail (which the scheduler starts a pass for), that a subscription near its end is renewed
 //! and one Graph removed is made again, and that an account with no relay, or an unreachable
 //! one, is polled as before. Nothing reaches the network beyond loopback, and the keyring is a
-//! `MemorySecrets`.
+//! `mail_secrets::Vault`.
 
 use crate::support::{account, now};
-use account_core::{Credential, SecretPurpose, SecretText};
-use account_secrets::MemorySecrets;
+use account_core::{Credential, SecretText};
 use base_time::UnixSeconds;
 use mail_core::fetch::{Event, Trigger};
 use mail_core::sync::live::{Heard, Watch};
 use mail_core::sync::{graph_push, live};
 use mail_domain::*;
 use mail_runtime::graph::push::{client_state, digest, secret_key};
-use mail_secrets::AccountSecrets;
 use mail_store::{Registered, SqliteStore, Subscribed};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -321,8 +319,8 @@ fn store(relay: Option<&str>) -> Arc<SqliteStore> {
 
 /// A keyring holding a Graph token good for two hours of the wall clock: the watch reads the
 /// wall clock, and a token it finds fresh is used without asking Microsoft.
-fn secrets() -> Arc<MemorySecrets> {
-    let secrets = MemorySecrets::default();
+fn secrets() -> mail_secrets::Vault {
+    let secrets = mail_secrets::Vault::in_memory();
     let token = Credential::OAuth {
         access: SecretText::new("graph-token".to_owned()),
         refresh: SecretText::new("refresh".to_owned()),
@@ -331,12 +329,13 @@ fn secrets() -> Arc<MemorySecrets> {
         ),
         granted: Default::default(),
     };
-    mail_secrets::block_on(secrets.put(
-        &mail_accounts::secret_key(&account(), SecretPurpose::OutgoingPassword),
-        &token,
-    ))
-    .unwrap();
-    Arc::new(secrets)
+    secrets
+        .blocking_set(
+            &mail_secrets::Entry::new(&account(), mail_secrets::Slot::OutgoingPassword),
+            &token,
+        )
+        .unwrap();
+    secrets.clone()
 }
 
 /// A watch on a thread of its own, and what it has heard.
@@ -346,7 +345,7 @@ struct Watching {
     done: std::thread::JoinHandle<Result<(), live::Lost>>,
 }
 
-fn watching(store: Arc<SqliteStore>, secrets: Arc<MemorySecrets>, graph: &str) -> Watching {
+fn watching(store: Arc<SqliteStore>, secrets: mail_secrets::Vault, graph: &str) -> Watching {
     let heard = Arc::new(Mutex::new(Vec::new()));
     let said = heard.clone();
     let (stop, cancel) = watch::channel(false);
@@ -428,9 +427,7 @@ async fn an_alert_from_the_relay_is_heard_as_mail_and_starts_a_pass() {
         key,
     } = held.registered.clone().unwrap();
     assert_eq!(registered_at, relay_at);
-    let Credential::ApiKey(secret) =
-        mail_secrets::block_on(secrets.get(&secret_key(account()))).unwrap()
-    else {
+    let Credential::ApiKey(secret) = secrets.blocking_get(&secret_key(account())).unwrap() else {
         panic!("the listening secret is an account secret")
     };
     let (state_hash, token_hash) = relay.lock().unwrap().keys[&key].clone();
@@ -504,11 +501,12 @@ async fn a_subscription_near_its_end_is_renewed_and_one_graph_removed_is_made_ag
         (digest(&client_state(secret)), digest(secret)),
     );
     graph.lock().unwrap().held.insert("sub-old".to_owned());
-    mail_secrets::block_on(secrets.put(
-        &secret_key(account()),
-        &Credential::ApiKey(SecretText::new(secret.to_owned())),
-    ))
-    .unwrap();
+    secrets
+        .blocking_set(
+            &secret_key(account()),
+            &Credential::ApiKey(SecretText::new(secret.to_owned())),
+        )
+        .unwrap();
     store
         .push_registered(
             account(),
@@ -684,11 +682,12 @@ async fn a_renewal_graph_no_longer_knows_makes_the_subscription_again() {
         "kept-key".to_owned(),
         (digest(&client_state(secret)), digest(secret)),
     );
-    mail_secrets::block_on(secrets.put(
-        &secret_key(account()),
-        &Credential::ApiKey(SecretText::new(secret.to_owned())),
-    ))
-    .unwrap();
+    secrets
+        .blocking_set(
+            &secret_key(account()),
+            &Credential::ApiKey(SecretText::new(secret.to_owned())),
+        )
+        .unwrap();
     store
         .push_registered(
             account(),
@@ -742,11 +741,12 @@ async fn a_relay_that_forgot_the_key_is_registered_with_again() {
     let store = store(Some(&relay_at));
     let secrets = secrets();
     // Registered and subscribed once, and the relay has since lost its storage.
-    mail_secrets::block_on(secrets.put(
-        &secret_key(account()),
-        &Credential::ApiKey(SecretText::new("old-secret".to_owned())),
-    ))
-    .unwrap();
+    secrets
+        .blocking_set(
+            &secret_key(account()),
+            &Credential::ApiKey(SecretText::new("old-secret".to_owned())),
+        )
+        .unwrap();
     graph.lock().unwrap().held.insert("sub-old".to_owned());
     store
         .push_registered(

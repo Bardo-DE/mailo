@@ -17,9 +17,9 @@ use mail_domain::{AuthPlan, OAuthIssuer};
 use mail_secrets::authorize::{SignInFault, identity_scopes, sign_in_told, whoami};
 
 use account_provider::Issuer;
+use mail_secrets::ClientRegistry;
 /// Where the issuer is asked whose account signed in; the real endpoints by default.
 pub use mail_secrets::authorize::Profiles;
-use mail_secrets::{AccountSecrets, ClientRegistry};
 use mail_store::SqliteStore;
 
 pub use mail_accounts::sign_in::{SignInError, name_of, signs_in_directly};
@@ -32,7 +32,7 @@ use crate::environment::Environment;
 pub struct Direct<'a> {
     pub store: &'a SqliteStore,
     /// Where the sign-in's token is kept.
-    pub secrets: &'a dyn AccountSecrets,
+    pub secrets: &'a mail_secrets::Vault,
     /// The OAuth clients earlier sign-ins recorded.
     pub saved: &'a ClientRegistry,
     /// What the program was started with: an OAuth client typed there wins.

@@ -5,12 +5,11 @@ pub use mail_logic::contacts::Imported;
 
 use crate::environment::Environment;
 use crate::error::CoreError;
-use account_capability::CapabilityKind;
-use account_core::{Credential, SecretPurpose, SecretText};
+use account_core::{Credential, SecretText};
 use jiff::Timestamp;
 use mail_pim::vcard::{self, Card, Email};
 use mail_runtime::carddav::{self, Dav, DavAuth};
-use mail_secrets::{AccountSecrets, ClientRegistry};
+use mail_secrets::ClientRegistry;
 use mail_store::{SqliteStore, Store};
 use std::collections::BTreeSet;
 
@@ -40,7 +39,7 @@ impl crate::mail::ContactOps<'_> {
             account,
             user,
             &SignIn {
-                secrets: mail.secrets().as_ref(),
+                secrets: &mail.vault(),
                 env: mail.environment(),
                 saved: &mail.saved_clients(),
                 now: mail.now(),
@@ -233,7 +232,7 @@ pub enum Synced {
 /// What signing in to an address book server draws on: where the secrets are kept, what the
 /// program was started with, the OAuth clients earlier sign-ins recorded, and the time.
 struct SignIn<'a> {
-    secrets: &'a dyn AccountSecrets,
+    secrets: &'a mail_secrets::Vault,
     env: &'a Environment,
     saved: &'a ClientRegistry,
     now: Timestamp,
@@ -366,14 +365,11 @@ async fn auth_for(
         now,
     } = *sign_in;
     if let Some(login) = login {
-        let key = mail_accounts::secret_key(
-            &account.id,
-            SecretPurpose::ServicePassword(CapabilityKind::Contacts),
-        );
+        let key = mail_secrets::Entry::new(&account.id, mail_secrets::Slot::ContactsPassword);
         let password = match env.password.as_deref() {
             Some(password) if !password.is_empty() => {
                 secrets
-                    .put(
+                    .set(
                         &key,
                         &Credential::Password(SecretText::new(password.to_owned())),
                     )
@@ -385,7 +381,7 @@ async fn auth_for(
                 Ok(Credential::Password(password)) => password.expose().to_owned(),
                 // A keyring that did not answer may hold the password: it is waited for, not
                 // asked for again.
-                Err(error) => match mail_secrets::SecretTrouble::of(&error) {
+                Err(error) => match mail_secrets::SecretTrouble::of_vault(&error) {
                     mail_secrets::SecretTrouble::Unreachable(why) => {
                         return Err(CoreError::KeyringUnreachable {
                             address: login.to_owned(),
@@ -411,16 +407,16 @@ async fn auth_for(
         });
     }
     let stored = secrets
-        .get(&mail_accounts::secret_key(
+        .get(&mail_secrets::Entry::new(
             &account.id,
-            SecretPurpose::IncomingPassword,
+            mail_secrets::Slot::IncomingPassword,
         ))
         .await
         .map_err(|e| {
             CoreError::unread_credential(
                 &account.address,
                 &account.plan.auth,
-                mail_secrets::SecretTrouble::of(&e),
+                mail_secrets::SecretTrouble::of_vault(&e),
             )
         })?;
     match crate::sync::renewed(account, stored, secrets, saved, now).await? {

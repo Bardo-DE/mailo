@@ -12,7 +12,7 @@ pub fn serve(store: Arc<SqliteStore>) -> Result<(), String> {
     #[cfg(not(any(target_os = "macos", windows)))]
     {
         use mail_intents::{Opener, Provider, ServeError};
-        let provider = Provider::new(store, mail_edge::signing(), Opener::window())
+        let provider = Provider::new(store, mail_edge::vault(), Opener::window())
             .with_hours(mail_edge::environment().hours);
         match mail_intents::serve(provider) {
             Ok(()) | Err(ServeError::Taken) => Ok(()),

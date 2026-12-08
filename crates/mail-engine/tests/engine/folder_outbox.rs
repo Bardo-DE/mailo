@@ -5,15 +5,13 @@
 //! folder names it is told to. Its replies are written from RFC 3501 §6.3, not recorded.
 
 use crate::fixture::{acct_account, now};
+use account_core::Credential;
 use account_core::SecretText;
-use account_core::{Credential, SecretPurpose};
-use account_secrets::MemorySecrets;
 use mail_domain::folder::{FolderContents, FolderCtx, plan};
 use mail_domain::*;
 use mail_engine::AccountEngine;
 use mail_proto::backend::{Authenticate, ImapBackend};
 use mail_proto::{ImapAuth, ImapCommand, ImapSession};
-use mail_secrets::AccountSecrets;
 use mail_store::{SqliteStore, Store};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -126,13 +124,14 @@ fn open(dir: &tempfile::TempDir) -> Arc<SqliteStore> {
 }
 
 fn engine(port: u16, store: Arc<SqliteStore>) -> AccountEngine<ImapBackend> {
-    let secrets = MemorySecrets::default();
+    let secrets = mail_secrets::Vault::in_memory();
     let password = Credential::Password(SecretText::new("s3cr3t".to_owned()));
-    mail_secrets::block_on(secrets.put(
-        &mail_accounts::secret_key(&acct_account(), SecretPurpose::IncomingPassword),
-        &password,
-    ))
-    .unwrap();
+    secrets
+        .blocking_set(
+            &mail_secrets::Entry::new(&acct_account(), mail_secrets::Slot::IncomingPassword),
+            &password,
+        )
+        .unwrap();
     let auth = ImapAuth {
         username: "me@example.test".to_owned(),
         credential: mail_accounts::credential_from_service(&password).unwrap(),
@@ -155,7 +154,7 @@ fn engine(port: u16, store: Arc<SqliteStore>) -> AccountEngine<ImapBackend> {
         account_plan(port),
         backend,
         store,
-        Arc::new(secrets),
+        secrets.clone(),
     )
 }
 

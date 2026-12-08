@@ -5,9 +5,8 @@
 //! IDLE with no new mail looks like from here: the only way out of the wait is the outbox.
 
 use crate::fixture::{IDENTITY, acct_account};
+use account_core::Credential;
 use account_core::SecretText;
-use account_core::{Credential, SecretPurpose};
-use account_secrets::MemorySecrets;
 use jiff::{SignedDuration, Timestamp};
 use mail_domain::*;
 use mail_engine::AccountEngine;
@@ -15,7 +14,6 @@ use mail_engine::engine::Cadence;
 use mail_mime::posting;
 use mail_proto::{Backend, IoNeed, IoReady, Progress, ProtoOutcome};
 use mail_runtime::Woke;
-use mail_secrets::AccountSecrets;
 use mail_store::{SqliteStore, Store};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -189,12 +187,13 @@ async fn fixture(watch: WatchMode) -> Fixture {
             None,
         );
     }
-    let secrets = MemorySecrets::default();
-    mail_secrets::block_on(secrets.put(
-        &mail_accounts::secret_key(&acct_account(), SecretPurpose::IncomingPassword),
-        &Credential::Password(SecretText::new("s3cr3t".to_owned())),
-    ))
-    .unwrap();
+    let secrets = mail_secrets::Vault::in_memory();
+    secrets
+        .blocking_set(
+            &mail_secrets::Entry::new(&acct_account(), mail_secrets::Slot::IncomingPassword),
+            &Credential::Password(SecretText::new("s3cr3t".to_owned())),
+        )
+        .unwrap();
     let (smtp_port, delivered) = smtp().await;
     let plan = AccountPlan {
         address: "me@example.test".to_owned(),
@@ -223,7 +222,7 @@ async fn fixture(watch: WatchMode) -> Fixture {
             interrupted: interrupted.clone(),
         },
         store.clone(),
-        Arc::new(secrets),
+        secrets.clone(),
     )
     .with_cadence(Cadence {
         outbox: Duration::from_millis(50),

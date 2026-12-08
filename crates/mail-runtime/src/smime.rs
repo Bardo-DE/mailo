@@ -13,7 +13,7 @@ use mail_domain::AccountId;
 use mail_domain::signing::{SigningKeyId, SigningKeyRef, SigningSecret};
 use mail_domain::{CertFingerprint, CertProblem, CertSource, SmimeVerification};
 use mail_net::Failure;
-use mail_secrets::SigningStore;
+use mail_secrets::Vault;
 use mail_store::Store;
 use std::sync::OnceLock;
 
@@ -26,11 +26,11 @@ fn entry(account: AccountId, fingerprint: CertFingerprint) -> SigningKeyRef {
 
 /// The private key of the certificate with `fingerprint`, from the keyring.
 pub fn private_key(
-    secrets: &dyn SigningStore,
+    secrets: &Vault,
     account: AccountId,
     fingerprint: CertFingerprint,
 ) -> Result<PrivateKey, RuntimeError> {
-    match secrets.get(&entry(account, fingerprint))? {
+    match secrets.signing_key(&entry(account, fingerprint))? {
         SigningSecret::SmimeKey(pem) => {
             let pem = zeroize::Zeroizing::new(pem);
             Ok(PrivateKey::from_pkcs8_pem(&pem)?)
@@ -45,13 +45,13 @@ pub fn private_key(
 
 /// Keep the private key of the certificate with `fingerprint` in the keyring.
 pub fn keep_private_key(
-    secrets: &dyn SigningStore,
+    secrets: &Vault,
     account: AccountId,
     fingerprint: CertFingerprint,
     key: &PrivateKey,
 ) -> Result<(), RuntimeError> {
     let pem = key.to_pkcs8_pem()?;
-    Ok(secrets.put(
+    Ok(secrets.set_signing_key(
         &entry(account, fingerprint),
         &SigningSecret::SmimeKey(pem.as_str().to_owned()),
     )?)
@@ -59,11 +59,11 @@ pub fn keep_private_key(
 
 /// Remove the private key of `fingerprint` from the keyring. Already gone is success.
 pub fn forget_private_key(
-    secrets: &dyn SigningStore,
+    secrets: &Vault,
     account: AccountId,
     fingerprint: CertFingerprint,
 ) -> Result<(), RuntimeError> {
-    Ok(secrets.forget(&entry(account, fingerprint))?)
+    Ok(secrets.delete_signing_key(&entry(account, fingerprint))?)
 }
 
 /// The operating system's certificate authorities, read once per process.

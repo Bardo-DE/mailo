@@ -8,14 +8,14 @@
 
 use crate::environment::Environment;
 use crate::error::{CoreError, Logged};
+use account_core::Credential;
 use account_core::SecretText;
-use account_core::{Credential, SecretPurpose};
 use account_provider::ClientEntry;
 use account_provider::Issuer;
 use mail_domain::AccountId;
 use mail_domain::id::new_account_id;
 use mail_domain::*;
-use mail_secrets::{AccountSecrets, ClientRegistry, SecretTrouble, clients, tokens};
+use mail_secrets::{ClientRegistry, SecretTrouble, clients, tokens};
 use mail_store::{NewAccount, SqliteStore};
 
 mod advice;
@@ -93,7 +93,7 @@ impl crate::mail::AccountOps<'_> {
             mail.store(),
             account,
             mail.environment(),
-            mail.secrets().as_ref(),
+            &mail.vault(),
             &mail.saved_clients(),
             on_url,
             mail.now(),
@@ -103,7 +103,7 @@ impl crate::mail::AccountOps<'_> {
 
     /// Every account, with what each one still needs. See [`list`].
     pub async fn list(&self) -> Result<Vec<Listed>, CoreError> {
-        list(self.0.store(), &self.0.roster()?, self.0.secrets().as_ref()).await
+        list(self.0.store(), &self.0.roster()?, &self.0.vault()).await
     }
 
     /// Remove `account` and everything kept of it here. See [`remove`].
@@ -112,7 +112,7 @@ impl crate::mail::AccountOps<'_> {
     /// knows where that is kept ([`crate::Mail::with_config`]): a setting left behind is never
     /// asked about, but it is not worth keeping either.
     pub async fn remove(&self, account: AccountId) -> Result<Removed, RemoveError> {
-        let removed = remove(self.0.store(), self.0.secrets().as_ref(), account.clone()).await?;
+        let removed = remove(self.0.store(), &self.0.vault(), account.clone()).await?;
         if let Some(config) = self.0.config_dir() {
             crate::offline::change(config, |kept| kept.without(account))
                 .or_log("the removed account's syncing choices could not be dropped");
@@ -149,7 +149,7 @@ pub async fn add(
     store: &SqliteStore,
     account: Requested<'_>,
     env: &Environment,
-    secrets: &dyn AccountSecrets,
+    secrets: &mail_secrets::Vault,
     saved: &ClientRegistry,
     on_url: &dyn Fn(&str),
     now: jiff::Timestamp,
@@ -194,7 +194,7 @@ pub struct Credentials<'a> {
     /// The OAuth clients earlier sign-ins recorded.
     pub saved: &'a ClientRegistry,
     /// Where the password or the sign-in's token is put.
-    pub secrets: &'a dyn AccountSecrets,
+    pub secrets: &'a mail_secrets::Vault,
     /// What the program was started with: the OAuth client typed there is the one that signs in.
     pub environment: &'a Environment,
     /// Handed the address to open when the account signs in in a browser, before the sign-in
@@ -419,14 +419,14 @@ pub async fn add_receiving(
             match password {
                 Some(password) if !password.is_empty() => {
                     for purpose in [
-                        SecretPurpose::IncomingPassword,
-                        SecretPurpose::OutgoingPassword,
+                        mail_secrets::Slot::IncomingPassword,
+                        mail_secrets::Slot::OutgoingPassword,
                     ] {
-                        let key = mail_accounts::secret_key(&account, purpose);
+                        let key = mail_secrets::Entry::new(&account, purpose);
                         let value =
                             Credential::Password(SecretText::new(password.expose().to_owned()));
                         secrets
-                            .put(&key, &value)
+                            .set(&key, &value)
                             .await
                             .map_err(|e| CoreError::cannot("save the password", e))?;
                     }
@@ -458,18 +458,11 @@ pub async fn add_receiving(
                     Some(credential) => credential.clone(),
                     None => authorize(&client, scopes, on_url, now).await?,
                 };
-                secrets
-                    .put(
-                        &mail_accounts::secret_key(&account, SecretPurpose::OAuthRefresh),
-                        &credential,
-                    )
-                    .await
-                    .map_err(|e| CoreError::cannot("save the token", e))?;
-                // Incoming and outgoing share one OAuth credential: the scopes cover IMAP and
+                // Incoming and outgoing share this one OAuth credential: the scopes cover IMAP and
                 // SMTP together, and storing it twice would mean refreshing it twice.
                 secrets
-                    .put(
-                        &mail_accounts::secret_key(&account, SecretPurpose::IncomingPassword),
+                    .set(
+                        &mail_secrets::Entry::new(&account, mail_secrets::Slot::IncomingPassword),
                         &credential,
                     )
                     .await
@@ -689,7 +682,7 @@ async fn graph_token(
     account: AccountId,
     client: &ClientEntry,
     reach: tokens::GraphReach,
-    secrets: &dyn AccountSecrets,
+    secrets: &mail_secrets::Vault,
     now: jiff::Timestamp,
 ) -> Result<(), CoreError> {
     tokens::graph_token(account, client, reach, secrets, now)
@@ -741,7 +734,7 @@ pub async fn authorize(
 pub async fn list(
     store: &SqliteStore,
     accounts: &mail_logic::accounts::Accounts,
-    secrets: &dyn AccountSecrets,
+    secrets: &mail_secrets::Vault,
 ) -> Result<Vec<Listed>, CoreError> {
     let stored_accounts = store.list_accounts()?;
 
@@ -765,13 +758,13 @@ pub async fn list(
             continue;
         }
         let read = secrets
-            .get(&mail_accounts::secret_key(
+            .get(&mail_secrets::Entry::new(
                 &account,
-                SecretPurpose::IncomingPassword,
+                mail_secrets::Slot::IncomingPassword,
             ))
             .await
             .map(|_| ())
-            .map_err(|error| SecretTrouble::of(&error));
+            .map_err(|error| SecretTrouble::of_vault(&error));
         // What is missing depends on how the account signs in, and `sync` says so at length.
         // Saying "no credential stored" for an OAuth account reads as "find a password", which
         // is the one thing that will not work — the same contradiction, one line shorter. A
@@ -833,7 +826,7 @@ mod tests {
         graph: bool,
         receive: crate::account::Receive,
     ) -> Result<Added, CoreError> {
-        mail_secrets::block_on(super::add(
+        crate::support_tests::block_on(super::add(
             store,
             Requested {
                 address,
@@ -843,7 +836,7 @@ mod tests {
                 receive,
             },
             &Environment::default(),
-            &account_secrets::MemorySecrets::default(),
+            &mail_secrets::Vault::in_memory(),
             &ClientRegistry::default(),
             &|url| panic!("a sign-in asked for a browser: {url}"),
             now(),
@@ -864,10 +857,10 @@ mod tests {
 
     fn list(store: &SqliteStore) -> Result<Vec<Listed>, CoreError> {
         let accounts = crate::gather::accounts(store, &Default::default())?;
-        mail_secrets::block_on(super::list(
+        crate::support_tests::block_on(super::list(
             store,
             &accounts,
-            &account_secrets::MemorySecrets::default(),
+            &mail_secrets::Vault::in_memory(),
         ))
     }
 

@@ -3,13 +3,13 @@
 
 use super::{RemoveError, remove};
 use crate::account::{Credentials, add_with_password};
+use crate::support_tests::block_on;
 use crate::support_tests::{now, pop3};
-use account_core::{Credential, SecretKey, SecretPurpose};
-use account_secrets::{MemorySecrets, Secrets, SecretsError};
+use account_core::Credential;
 use mail_domain::AccountId;
 use mail_domain::id::new_account_id;
 use mail_logic::password::Password;
-use mail_secrets::{ClientRegistry, block_on};
+use mail_secrets::ClientRegistry;
 use mail_store::SqliteStore;
 
 const KEPT: &str = "kept@example.edu";
@@ -17,7 +17,7 @@ const GONE: &str = "gone@example.edu";
 
 /// A store with two password accounts, each with a label of its own, and the keyring holding
 /// both passwords.
-fn two_accounts(secrets: &MemorySecrets) -> SqliteStore {
+fn two_accounts(secrets: &mail_secrets::Vault) -> SqliteStore {
     let store = mail_store::testing::in_memory();
     for address in [KEPT, GONE] {
         let password = Password::new(format!("{address}-secret"));
@@ -58,17 +58,18 @@ fn rows_naming(store: &SqliteStore, account: AccountId) -> i64 {
     mail_store::testing::rows_naming(store, account)
 }
 
-fn password_of(secrets: &MemorySecrets, account: AccountId) -> Option<Credential> {
-    block_on(Secrets::get(
-        secrets,
-        &mail_accounts::secret_key(&account, SecretPurpose::IncomingPassword),
-    ))
-    .ok()
+fn password_of(secrets: &mail_secrets::Vault, account: AccountId) -> Option<Credential> {
+    secrets
+        .blocking_get(&mail_secrets::Entry::new(
+            &account,
+            mail_secrets::Slot::IncomingPassword,
+        ))
+        .ok()
 }
 
 #[test]
 fn removing_an_account_forgets_its_sign_in_and_every_row_naming_it_and_nothing_else() {
-    let secrets = MemorySecrets::default();
+    let secrets = mail_secrets::Vault::in_memory();
     let store = two_accounts(&secrets);
     let gone = account_of(&store, GONE);
     let kept = account_of(&store, KEPT);
@@ -89,7 +90,7 @@ fn removing_an_account_forgets_its_sign_in_and_every_row_naming_it_and_nothing_e
 
 #[test]
 fn an_account_already_removed_is_unknown() {
-    let secrets = MemorySecrets::default();
+    let secrets = mail_secrets::Vault::in_memory();
     let store = two_accounts(&secrets);
     let gone = account_of(&store, GONE);
     block_on(remove(&store, &secrets, gone.clone())).unwrap();
@@ -103,7 +104,7 @@ fn an_account_already_removed_is_unknown() {
 
 #[test]
 fn the_account_that_keeps_mail_here_is_refused_and_kept() {
-    let secrets = MemorySecrets::default();
+    let secrets = mail_secrets::Vault::in_memory();
     let store = two_accounts(&secrets);
     let local = crate::account::local(&store, now()).unwrap();
     assert!(matches!(
@@ -113,35 +114,15 @@ fn the_account_that_keeps_mail_here_is_refused_and_kept() {
     assert!(rows_naming(&store, local) > 0);
 }
 
-/// A keyring that is locked: it reads, and refuses to forget anything.
-struct Locked<'a>(&'a MemorySecrets);
-
-impl Secrets for Locked<'_> {
-    async fn get(&self, key: &SecretKey) -> Result<Credential, SecretsError> {
-        self.0.get(key).await
-    }
-
-    async fn put(&self, key: &SecretKey, value: &Credential) -> Result<(), SecretsError> {
-        self.0.put(key, value).await
-    }
-
-    async fn delete(&self, _: &SecretKey) -> Result<(), SecretsError> {
-        Err(SecretsError::Locked)
-    }
-
-    async fn delete_account(&self, _: &account_core::AccountId) -> Result<(), SecretsError> {
-        Err(SecretsError::Locked)
-    }
-}
-
 #[test]
 fn a_keyring_that_will_not_forget_stops_the_removal_with_nothing_deleted() {
-    let secrets = MemorySecrets::default();
+    // A keyring that is locked: it reads, and refuses to forget anything.
+    let secrets = mail_secrets::Vault::locked_on_delete();
     let store = two_accounts(&secrets);
     let gone = account_of(&store, GONE);
     let before = rows_naming(&store, gone.clone());
 
-    let refused = block_on(remove(&store, &Locked(&secrets), gone.clone()));
+    let refused = block_on(remove(&store, &secrets, gone.clone()));
 
     assert!(
         matches!(&refused, Err(RemoveError::Keyring(said)) if said.contains("locked")),
@@ -152,36 +133,36 @@ fn a_keyring_that_will_not_forget_stops_the_removal_with_nothing_deleted() {
 }
 
 #[test]
-fn removing_an_account_forgets_every_purpose_of_it_through_delete_account() {
-    use account_capability::CapabilityKind;
+fn removing_an_account_forgets_every_slot_of_it_through_delete_account() {
     use account_core::SecretText;
-    let secrets = MemorySecrets::default();
+    let secrets = mail_secrets::Vault::in_memory();
     let store = two_accounts(&secrets);
     let gone = account_of(&store, GONE);
     let kept = account_of(&store, KEPT);
     let purposes = [
-        SecretPurpose::OutgoingPassword,
-        SecretPurpose::OAuthRefresh,
-        SecretPurpose::ServicePassword(CapabilityKind::Contacts),
+        mail_secrets::Slot::OutgoingPassword,
+        mail_secrets::Slot::IncomingPassword,
+        mail_secrets::Slot::ContactsPassword,
     ];
     for account in [&gone, &kept] {
         for purpose in &purposes {
-            block_on(secrets.put(
-                &mail_accounts::secret_key(account, *purpose),
-                &Credential::Password(SecretText::new("x")),
-            ))
-            .unwrap();
+            secrets
+                .blocking_set(
+                    &mail_secrets::Entry::new(account, *purpose),
+                    &Credential::Password(SecretText::new("x")),
+                )
+                .unwrap();
         }
     }
 
     block_on(remove(&store, &secrets, gone.clone())).unwrap();
 
-    for purpose in [SecretPurpose::IncomingPassword]
+    for purpose in [mail_secrets::Slot::IncomingPassword]
         .into_iter()
         .chain(purposes.iter().copied())
     {
-        let key = |account: &AccountId| mail_accounts::secret_key(account, purpose);
-        assert!(block_on(secrets.get(&key(&gone))).is_err(), "{purpose:?}");
-        assert!(block_on(secrets.get(&key(&kept))).is_ok(), "{purpose:?}");
+        let key = |account: &AccountId| mail_secrets::Entry::new(account, purpose);
+        assert!(secrets.blocking_get(&key(&gone)).is_err(), "{purpose:?}");
+        assert!(secrets.blocking_get(&key(&kept)).is_ok(), "{purpose:?}");
     }
 }

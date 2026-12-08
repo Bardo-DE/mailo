@@ -23,7 +23,7 @@
 //!   client id" instead of opening a real issuer's page.
 //! - [`mail`] builds the handle over a store from those.
 
-use mail_core::{Environment, KeyringSigningStore, Mail, OAuthClients, SigningStore, SqliteStore};
+use mail_core::{Environment, Mail, OAuthClients, SqliteStore};
 use mail_logic::profile::Profile;
 use std::future::Future;
 use std::sync::{Arc, OnceLock};
@@ -86,15 +86,13 @@ pub fn profile() -> Profile {
     PROFILE.get().cloned().unwrap_or_default()
 }
 
-/// The signing keys of the recorded Profile, in the keyring service its id names.
-pub fn signing() -> Arc<dyn SigningStore> {
-    Arc::new(KeyringSigningStore::for_service(
-        profile().signing_service(),
-    ))
+/// The vault of the recorded Profile, in the keyring service its id names.
+pub fn vault() -> mail_core::Vault {
+    mail_core::Vault::new(profile().signing_service())
 }
 
 /// The handle on `mail-core` over `store`, with the process's environment, its OAuth clients, its
-/// Profile's signing keys and the application's runtime.
+/// Profile's vault and the application's runtime.
 ///
 /// `config` is the config directory `main` resolved, where the person's syncing choices are kept;
 /// `None`, as a test passes, means every account at the defaults and no file of the machine's read.
@@ -103,7 +101,7 @@ pub fn mail(store: &Arc<SqliteStore>, config: Option<&std::path::Path>) -> Mail 
         .with_config(config.map(std::path::Path::to_path_buf))
         .with_environment(environment())
         .with_oauth_clients(clients())
-        .with_signing(signing())
+        .with_vault(vault())
 }
 
 #[cfg(test)]

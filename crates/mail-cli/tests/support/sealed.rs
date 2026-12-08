@@ -5,7 +5,6 @@
 use jiff::Timestamp;
 use mail_cli as cli;
 use mail_core::compose;
-use mail_core::testing::MapSigningStore;
 use mail_core::{SqliteStore, Store};
 use mail_domain::AccountId;
 use mail_domain::*;
@@ -70,7 +69,7 @@ pub fn frozen(store: &SqliteStore, account: AccountId, now: Timestamp) -> Vec<u8
 /// Send `draft` as the command line does, and say what it printed or why it refused.
 pub fn send(
     store: &SqliteStore,
-    secrets: &MapSigningStore,
+    secrets: &mail_core::Vault,
     draft: DraftId,
     now: Timestamp,
 ) -> Result<String, String> {

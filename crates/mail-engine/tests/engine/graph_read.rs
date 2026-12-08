@@ -6,18 +6,17 @@
 //! was asked, with which token, and what the store holds afterwards.
 
 use crate::fixture::{acct_account, inbox, now};
+use account_core::Credential;
 use account_core::EndpointUrl;
 use account_core::SecretText;
-use account_core::{Credential, SecretKey, SecretPurpose};
 use account_provider::{ClientEntry, Issuer, IssuerEndpoints};
-use account_secrets::MemorySecrets;
 use base_time::UnixSeconds;
 use jiff::SignedDuration;
 use mail_domain::*;
 use mail_engine::AccountEngine;
 use mail_runtime::Searched;
 use mail_runtime::graph::read::{OverHttp, Reader};
-use mail_secrets::{AccountSecrets, Held, OAuthTokens};
+use mail_secrets::{Held, OAuthTokens};
 use mail_store::{SqliteStore, Store};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
@@ -301,14 +300,14 @@ fn token(access: &str) -> Credential {
     }
 }
 
-fn key(purpose: SecretPurpose) -> SecretKey {
-    mail_accounts::secret_key(&acct_account(), purpose)
+fn key(purpose: mail_secrets::Slot) -> mail_secrets::Entry {
+    mail_secrets::Entry::new(&acct_account(), purpose)
 }
 
 struct Account {
     engine: AccountEngine<OverHttp>,
     store: Arc<SqliteStore>,
-    secrets: Arc<dyn AccountSecrets>,
+    secrets: mail_secrets::Vault,
     _dir: tempfile::TempDir,
 }
 
@@ -321,7 +320,7 @@ fn engine(
     port: u16,
     caps: AccountCaps,
     store: &Arc<SqliteStore>,
-    secrets: &Arc<dyn AccountSecrets>,
+    secrets: &mail_secrets::Vault,
 ) -> AccountEngine<OverHttp> {
     let reader = Reader::new(acct_account(), caps.clone())
         .unwrap()
@@ -340,14 +339,21 @@ fn account_with(port: u16, caps: AccountCaps) -> Account {
     let dir = tempfile::tempdir().unwrap();
     let store = Arc::new(SqliteStore::in_memory(dir.path()).unwrap());
     mail_store::testing::seed_account(&store, acct_account(), "me@example.test");
-    let secrets: Arc<dyn AccountSecrets> = Arc::new(MemorySecrets::default());
-    for purpose in [SecretPurpose::IncomingPassword, SecretPurpose::OAuthRefresh] {
-        mail_secrets::block_on(secrets.put(&key(purpose), &token("sign-in"))).unwrap();
+    let secrets: mail_secrets::Vault = mail_secrets::Vault::in_memory();
+    for purpose in [
+        mail_secrets::Slot::IncomingPassword,
+        mail_secrets::Slot::IncomingPassword,
+    ] {
+        secrets
+            .blocking_set(&key(purpose), &token("sign-in"))
+            .unwrap();
     }
-    mail_secrets::block_on(
-        secrets.put(&key(SecretPurpose::OutgoingPassword), &token("graph-token")),
-    )
-    .unwrap();
+    secrets
+        .blocking_set(
+            &key(mail_secrets::Slot::OutgoingPassword),
+            &token("graph-token"),
+        )
+        .unwrap();
     let engine = engine(port, caps, &store, &secrets);
     Account {
         engine,
@@ -1140,8 +1146,10 @@ async fn a_refused_token_is_renewed_once_with_both_graph_permissions() {
         scope.contains(presets::GRAPH_WRITE_SCOPE) && scope.contains(presets::GRAPH_SEND_SCOPE),
         "one token for reading and sending: {scope}"
     );
-    let stored =
-        mail_secrets::block_on(it.secrets.get(&key(SecretPurpose::OutgoingPassword))).unwrap();
+    let stored = it
+        .secrets
+        .blocking_get(&key(mail_secrets::Slot::OutgoingPassword))
+        .unwrap();
     assert!(matches!(stored, Credential::OAuth { ref access, .. } if access.expose() == "renewed"));
     let first = seen.lock().unwrap()[0].clone();
     assert_eq!(first.header("authorization"), Some("Bearer graph-token"));

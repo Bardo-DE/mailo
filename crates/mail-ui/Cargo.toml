@@ -27,8 +27,6 @@ account-sheet.workspace = true
 account-provider.workspace = true
 # `CalendarStore`, which the window's calendar seam (`calendar.rs`) is built over.
 account-calendar.workspace = true
-# `Secrets`, the seam the accounts service's service is built over; no store feature, so no keyring and no zbus.
-account-secrets.workspace = true
 mail-domain.workspace = true
 mail-logic.workspace = true
 # Everything the window knows of mail: values read, commands made, servers asked, all through the
@@ -137,7 +135,6 @@ mail-domain = { workspace = true, features = ["testing"] }
 # The store a test seeds and the doubles it swaps in (`mail_client::testing`), and the client's
 # own seam for a server's answers (`Client::store_for_test`): the program has neither.
 mail-client = { workspace = true, features = ["testing"] }
-account-secrets = { workspace = true, features = ["testing"] }
 # Read back by the window's own tests (reader blocks, print, PGP/S-MIME composer); not used by the
 # window itself, which gets them from `mail-core` and the UI kit.
 # Provider icons, and the reader's attachment previews (`preview.rs`): PNG, JPEG, GIF and WebP,

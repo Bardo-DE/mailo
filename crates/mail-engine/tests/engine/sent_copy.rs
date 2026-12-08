@@ -7,9 +7,8 @@
 //! `submission_end_to_end.rs` (SMTP) and `graph_send.rs` (Graph).
 
 use crate::fixture::now;
+use account_core::Credential;
 use account_core::SecretText;
-use account_core::{Credential, SecretPurpose};
-use account_secrets::MemorySecrets;
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
@@ -17,7 +16,6 @@ use mail_engine::AccountEngine;
 use mail_mime::posting;
 use mail_proto::backend::{Authenticate, ImapBackend};
 use mail_proto::{ImapAuth, ImapCommand, ImapSession};
-use mail_secrets::AccountSecrets;
 use mail_store::{SqliteStore, Store};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -233,12 +231,13 @@ fn compose(smtp: u16, imap: u16, sent_folder: bool) -> Sending {
         "me@example.test",
         Some("Me"),
     );
-    let secrets = MemorySecrets::default();
-    mail_secrets::block_on(secrets.put(
-        &mail_accounts::secret_key(&acct_account(), SecretPurpose::IncomingPassword),
-        &Credential::Password(SecretText::new(PASSWORD.to_owned())),
-    ))
-    .unwrap();
+    let secrets = mail_secrets::Vault::in_memory();
+    secrets
+        .blocking_set(
+            &mail_secrets::Entry::new(&acct_account(), mail_secrets::Slot::IncomingPassword),
+            &Credential::Password(SecretText::new(PASSWORD.to_owned())),
+        )
+        .unwrap();
 
     let draft = draft();
     store
@@ -336,7 +335,7 @@ fn compose(smtp: u16, imap: u16, sent_folder: bool) -> Sending {
         plan,
         backend,
         store.clone(),
-        Arc::new(secrets),
+        secrets.clone(),
     );
     Sending {
         store,

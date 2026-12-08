@@ -11,7 +11,6 @@ use mail_crypto::openpgp::{self, Cert, Protection, ReadKey, SecretCert};
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
-use mail_secrets::SigningStore;
 use mail_store::{SqliteStore, Store};
 
 /// An identity of the user's, found by its address on any account.
@@ -54,7 +53,7 @@ pub fn key_for(
 /// the one used, and mail encrypted to the first would still need the first.
 pub fn generate(
     store: &SqliteStore,
-    secrets: &dyn SigningStore,
+    secrets: &mail_secrets::Vault,
     address: &str,
     now: Timestamp,
 ) -> Result<PgpKey, PgpError> {
@@ -93,7 +92,7 @@ pub struct Imported {
 /// nobody's here is refused rather than kept, since there is no identity it could sign for.
 pub fn import(
     store: &SqliteStore,
-    secrets: &dyn SigningStore,
+    secrets: &mail_secrets::Vault,
     bytes: &[u8],
     now: Timestamp,
 ) -> Result<Vec<Imported>, PgpError> {
@@ -116,7 +115,7 @@ pub fn import(
 
 fn import_secret(
     store: &SqliteStore,
-    secrets: &dyn SigningStore,
+    secrets: &mail_secrets::Vault,
     secret: &SecretCert,
     now: Timestamp,
 ) -> Result<Imported, PgpError> {
@@ -160,7 +159,7 @@ pub fn export_public(key: &PgpKey) -> Result<String, PgpError> {
 /// The secret key, armored, from the keyring. Only for a key whose secret half is held.
 pub fn export_secret(
     store: &SqliteStore,
-    secrets: &dyn SigningStore,
+    secrets: &mail_secrets::Vault,
     key: &PgpKey,
 ) -> Result<String, PgpError> {
     if key.secret != SecretHeld::Held {
@@ -174,7 +173,7 @@ pub fn export_secret(
 /// Forget a key: its row, and — when confirmed — its secret half in the keyring.
 pub fn delete(
     store: &SqliteStore,
-    secrets: &dyn SigningStore,
+    secrets: &mail_secrets::Vault,
     key: &PgpKey,
     with_secret: WithSecret,
 ) -> Result<(), PgpError> {
@@ -223,7 +222,7 @@ fn account_of(store: &SqliteStore, key: &PgpKey) -> AccountId {
 /// `ask` is asked only for a protected key, and only once.
 pub(crate) fn unlocking(
     store: &SqliteStore,
-    secrets: &dyn SigningStore,
+    secrets: &mail_secrets::Vault,
     key: &PgpKey,
     ask: super::Ask<'_>,
 ) -> Result<openpgp::Unlocking, PgpError> {

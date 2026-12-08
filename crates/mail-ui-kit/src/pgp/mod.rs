@@ -40,7 +40,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use mail_client::Client;
-use mail_client::SigningKeys;
+use mail_client::Vault;
 use mail_domain::*;
 
 /// Look a key up by its address's domain. Blocks on the network: run it off the thread that draws.
@@ -54,7 +54,7 @@ pub(crate) type SaveFile = dyn Fn(&str) -> Option<PathBuf> + Send + Sync;
 /// Directory and the file dialogs, handed in as a context so tests reach none of them.
 #[derive(Clone)]
 pub struct Seams {
-    pub secrets: SigningKeys,
+    pub secrets: Vault,
     pub lookup: Arc<Lookup>,
     pub pick: Arc<PickFile>,
     pub save: Arc<SaveFile>,
@@ -71,7 +71,7 @@ impl Seams {
     /// as a root context there (`launch::native`) and nowhere else.
     pub fn real(client: &mail_client::Client) -> Seams {
         Seams {
-            secrets: client.net().signing(),
+            secrets: client.net().vault(),
             lookup: Arc::new(|client, address| {
                 client
                     .net()
@@ -88,7 +88,7 @@ impl Seams {
     /// network or a dialog.
     fn none() -> Seams {
         Seams {
-            secrets: SigningKeys::none(),
+            secrets: Vault::unavailable(),
             lookup: Arc::new(|_, _| Err("no lookups in tests".to_owned())),
             pick: Arc::new(|| None),
             save: Arc::new(|_| None),

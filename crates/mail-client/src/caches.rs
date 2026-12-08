@@ -5,7 +5,6 @@
 
 use crate::Client;
 use jiff::Timestamp;
-use mail_core::SigningStore;
 use mail_core::message as core;
 use mail_domain::{BlobId, Message, MessageId, ThreadId};
 use mail_logic::frames::{Key, Sent, Unsealed};
@@ -202,7 +201,7 @@ impl Looking<'_> {
     /// [`core::Looks::sealed`].
     pub fn sealed(
         &self,
-        secrets: &dyn SigningStore,
+        secrets: &mail_secrets::Vault,
         message: MessageId,
         body: Option<BlobId>,
         now: Timestamp,
@@ -214,7 +213,7 @@ impl Looking<'_> {
     /// [`core::Looks::unlocked`].
     pub fn unlocked(
         &self,
-        secrets: &dyn SigningStore,
+        secrets: &mail_secrets::Vault,
         message: MessageId,
         body: Option<BlobId>,
         passphrase: Password,

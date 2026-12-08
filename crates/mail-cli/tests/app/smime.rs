@@ -1,18 +1,17 @@
 //! S/MIME from the user's side: identities imported and forgotten, drafts sent
 //! signed and encrypted, protected mail opened when it is read — against a real store, with the
-//! keyring a [`MapSigningStore`] so the user's own is never touched, and every certificate and key
+//! keyring a [`mail_core::Vault`] so the user's own is never touched, and every certificate and key
 //! made by the throwaway authority in `mail_crypto::testing::smime`.
 
 use crate::sealed::{self, to};
 use crate::smime_support;
 
 use mail_cli as cli;
+use mail_core::Arrival;
 use mail_core::compose;
 use mail_core::pgp::WithSecret;
 use mail_core::protect::Seal;
 use mail_core::smime;
-use mail_core::testing::MapSigningStore;
-use mail_core::{Arrival, SigningStore};
 use mail_core::{SqliteStore, Store};
 use mail_crypto::smime::{self as cms_smime, Cert, Sealing};
 use mail_domain::signing::{SigningKeyId, SigningKeyRef, SigningSecret};
@@ -75,17 +74,17 @@ fn password() -> Option<String> {
 
 /// The user's identity imported from a PKCS#12 file, and the test root trusted, as a user of
 /// this authority would have it.
-fn with_identity() -> (Arc<SqliteStore>, tempfile::TempDir, MapSigningStore) {
+fn with_identity() -> (Arc<SqliteStore>, tempfile::TempDir, mail_core::Vault) {
     let (store, dir) = seeded();
     let store = Arc::new(store);
-    let secrets = MapSigningStore::default();
+    let secrets = mail_core::Vault::in_memory();
     let file = cms_smime::write_pkcs12(&me(), PASSWORD, &mut rng(1)).unwrap();
     smime::certs::import(&store, &secrets, &file, &password, now()).unwrap();
     trust_root(&store, &secrets);
     (store, dir, secrets)
 }
 
-fn trust_root(store: &SqliteStore, secrets: &MapSigningStore) {
+fn trust_root(store: &SqliteStore, secrets: &mail_core::Vault) {
     smime::certs::import(
         store,
         secrets,
@@ -117,12 +116,12 @@ fn frozen(store: &SqliteStore) -> Vec<u8> {
     sealed::frozen(store, acct_account(), now())
 }
 
-fn send(store: &SqliteStore, secrets: &MapSigningStore, draft: DraftId) -> Result<String, String> {
+fn send(store: &SqliteStore, secrets: &mail_core::Vault, draft: DraftId) -> Result<String, String> {
     sealed::send(store, secrets, draft, now())
 }
 
 /// Bea's certificate, as `mailo smime import` of a certificate file keeps it.
-fn import_bea(store: &SqliteStore, secrets: &MapSigningStore) {
+fn import_bea(store: &SqliteStore, secrets: &mail_core::Vault) {
     smime::certs::import(store, secrets, bea().cert.pem().as_bytes(), &|| None, now()).unwrap();
 }
 
@@ -174,7 +173,7 @@ mod identities {
     fn an_imported_identity_keeps_its_key_in_the_keyring_and_its_certificate_in_the_store() {
         let _serial = serial();
         let (store, _dir) = seeded();
-        let secrets = MapSigningStore::default();
+        let secrets = mail_core::Vault::in_memory();
         assert!(store.smime_certs().unwrap().is_empty());
         let file = cms_smime::write_pkcs12(&me(), PASSWORD, &mut rng(1)).unwrap();
         let imported = smime::certs::import(&store, &secrets, &file, &password, now()).unwrap();
@@ -197,7 +196,7 @@ mod identities {
             Some(mine.fingerprint)
         );
         let held = secrets
-            .get(&SigningKeyRef {
+            .signing_key(&SigningKeyRef {
                 account: acct_account(),
                 key: SigningKeyId::Smime(mine.fingerprint),
             })
@@ -219,7 +218,7 @@ mod identities {
         std::fs::create_dir_all(&blobs).unwrap();
         let store = SqliteStore::open(dir.path().join("mail.db"), &blobs).unwrap();
         seed(&store);
-        let secrets = MapSigningStore::default();
+        let secrets = mail_core::Vault::in_memory();
         let file = cms_smime::write_pkcs12(&me(), PASSWORD, &mut rng(1)).unwrap();
         smime::certs::import(&store, &secrets, &file, &password, now()).unwrap();
         drop(store);
@@ -246,7 +245,7 @@ mod identities {
     fn a_wrong_or_missing_password_and_a_stranger_identity_are_refused() {
         let _serial = serial();
         let (store, _dir) = seeded();
-        let secrets = MapSigningStore::default();
+        let secrets = mail_core::Vault::in_memory();
         let file = cms_smime::write_pkcs12(&me(), PASSWORD, &mut rng(1)).unwrap();
         let wrong = smime::certs::import(&store, &secrets, &file, &|| Some("no".to_owned()), now())
             .unwrap_err();
@@ -275,10 +274,10 @@ mod identities {
         let refused =
             smime::certs::delete(&store, &secrets, &mine, WithSecret::Refuse).unwrap_err();
         assert!(matches!(refused, smime::SmimeError::SecretWouldBeLost(_)));
-        assert!(secrets.get(&entry).is_ok());
+        assert!(secrets.signing_key(&entry).is_ok());
         smime::certs::delete(&store, &secrets, &mine, WithSecret::Confirmed).unwrap();
         assert!(
-            secrets.get(&entry).is_err(),
+            secrets.signing_key(&entry).is_err(),
             "the key is gone from the keyring"
         );
         assert_eq!(store.smime_cert(mine.fingerprint).unwrap(), None);

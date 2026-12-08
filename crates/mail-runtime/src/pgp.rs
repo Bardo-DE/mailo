@@ -12,7 +12,7 @@ use mail_domain::autocrypt::{self, effective_date};
 use mail_domain::signing::{SigningKeyId, SigningKeyRef, SigningSecret};
 use mail_domain::{Fingerprint, KeySource};
 use mail_net::Failure;
-use mail_secrets::SigningStore;
+use mail_secrets::Vault;
 use mail_store::Store;
 
 fn entry(account: AccountId, fingerprint: Fingerprint) -> SigningKeyRef {
@@ -24,11 +24,11 @@ fn entry(account: AccountId, fingerprint: Fingerprint) -> SigningKeyRef {
 
 /// The secret key with `fingerprint`, from the keyring.
 pub fn secret_key(
-    secrets: &dyn SigningStore,
+    secrets: &Vault,
     account: AccountId,
     fingerprint: Fingerprint,
 ) -> Result<SecretCert, RuntimeError> {
-    match secrets.get(&entry(account, fingerprint))? {
+    match secrets.signing_key(&entry(account, fingerprint))? {
         SigningSecret::OpenPgp(armored) => Ok(SecretCert::from_armored(&armored)?),
         SigningSecret::SmimeKey(_) | SigningSecret::Relay(_) => {
             Err(RuntimeError::Secrets(Failure::said(format!(
@@ -40,11 +40,11 @@ pub fn secret_key(
 
 /// Keep `key`'s secret half in the keyring, as it is — passphrase-protected if it was.
 pub fn keep_secret_key(
-    secrets: &dyn SigningStore,
+    secrets: &Vault,
     account: AccountId,
     key: &SecretCert,
 ) -> Result<(), RuntimeError> {
-    Ok(secrets.put(
+    Ok(secrets.set_signing_key(
         &entry(account, key.fingerprint()),
         &SigningSecret::OpenPgp(key.armored()?),
     )?)
@@ -52,11 +52,11 @@ pub fn keep_secret_key(
 
 /// Remove the secret half of `fingerprint` from the keyring. Already gone is success.
 pub fn forget_secret_key(
-    secrets: &dyn SigningStore,
+    secrets: &Vault,
     account: AccountId,
     fingerprint: Fingerprint,
 ) -> Result<(), RuntimeError> {
-    Ok(secrets.forget(&entry(account, fingerprint))?)
+    Ok(secrets.delete_signing_key(&entry(account, fingerprint))?)
 }
 
 /// Keep what an encrypted message's `Autocrypt-Gossip` headers said, for the addresses it was

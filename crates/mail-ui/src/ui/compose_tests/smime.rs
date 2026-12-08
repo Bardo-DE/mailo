@@ -2,7 +2,6 @@
 //! both protections, what `smime::check` says stands in the way is said in the warning bar, and
 //! a locked OpenPGP key is known by the send's typed error.
 
-use mail_client::testing::MapSigningStore;
 use mail_client::testing::Store;
 use rand::SeedableRng;
 
@@ -52,7 +51,7 @@ fn asking(store: &SqliteStore, openpgp: Option<Mode>, smime: Option<Mode>) -> Dr
     draft
 }
 
-fn window(store: Arc<SqliteStore>, draft: Draft, secrets: Arc<MapSigningStore>) -> (Window, Seen) {
+fn window(store: Arc<SqliteStore>, draft: Draft, secrets: mail_client::Vault) -> (Window, Seen) {
     crate::ui::fixtures::dispatching();
     let mut dom = VirtualDom::new_with_props(PageHarness, PageHarnessProps { draft })
         .with_root_context(crate::ui::fixtures::client(&store))
@@ -146,7 +145,11 @@ fn picking_smime_clears_openpgp() {
 async fn the_row_offers_both_schemes_in_one_menu_and_saves_the_choice() {
     let (store, _dir) = seeded();
     let draft = asking(&store, Some(Mode::Sign), None);
-    let (mut window, seen) = window(store.clone(), draft.clone(), Arc::default());
+    let (mut window, seen) = window(
+        store.clone(),
+        draft.clone(),
+        mail_client::Vault::in_memory(),
+    );
     click(
         &mut window.dom,
         seen.one("aria-label", "Security: OpenPGP · Sign"),
@@ -182,7 +185,7 @@ async fn the_row_offers_both_schemes_in_one_menu_and_saves_the_choice() {
 #[tokio::test]
 async fn what_smime_check_says_stands_in_the_way_is_said_in_the_bar() {
     let (store, _dir) = seeded();
-    let secrets = Arc::new(MapSigningStore::default());
+    let secrets = mail_client::Vault::in_memory();
     let draft = asking(&store, None, Some(Mode::Encrypt));
     let (mut window, seen) = window(store.clone(), draft.clone(), secrets.clone());
 
@@ -216,7 +219,7 @@ async fn what_smime_check_says_stands_in_the_way_is_said_in_the_bar() {
     let file = mail_crypto::smime::write_pkcs12(&me, PASSWORD, &mut rng(1)).unwrap();
     mail_client::testing::core::smime::certs::import(
         &store,
-        secrets.as_ref(),
+        &secrets,
         &file,
         &|| Some(PASSWORD.to_owned()),
         jiff::Timestamp::now(),
@@ -251,7 +254,7 @@ async fn what_smime_check_says_stands_in_the_way_is_said_in_the_bar() {
 #[test]
 fn a_locked_openpgp_key_is_known_by_the_sends_typed_error() {
     let (store, _dir) = seeded();
-    let secrets = Arc::new(MapSigningStore::default());
+    let secrets = mail_client::Vault::in_memory();
     let key = mail_crypto::openpgp::generate(
         "Me <me@example.test>",
         jiff::Timestamp::now(),
@@ -262,7 +265,7 @@ fn a_locked_openpgp_key_is_known_by_the_sends_typed_error() {
     .unwrap();
     mail_client::testing::core::pgp::keys::import(
         &store,
-        secrets.as_ref(),
+        &secrets,
         key.armored().unwrap().as_bytes(),
         jiff::Timestamp::now(),
     )
@@ -272,7 +275,7 @@ fn a_locked_openpgp_key_is_known_by_the_sends_typed_error() {
     // The data side's answer, typed: the key, whether or not a passphrase was asked for.
     let refused = mail_ui_compose::compose::life::queue(
         &crate::ui::fixtures::client(&store),
-        &mail_client::SigningKeys::new(secrets.clone()),
+        &secrets.clone(),
         &mail_client::testing::core::pgp::no_passphrase,
         draft.id,
         mail_client::testing::core::compose::Leaves::Now,
@@ -285,7 +288,7 @@ fn a_locked_openpgp_key_is_known_by_the_sends_typed_error() {
     let wrong = |_: Fingerprint| Some("not the words".to_owned());
     let refused = mail_ui_compose::compose::life::queue(
         &crate::ui::fixtures::client(&store),
-        &mail_client::SigningKeys::new(secrets.clone()),
+        &secrets.clone(),
         &wrong,
         draft.id,
         mail_client::testing::core::compose::Leaves::Now,

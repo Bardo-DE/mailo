@@ -3,7 +3,7 @@
 
 use super::access::access;
 use super::run::Run;
-use super::{AccountSecrets, ClientRegistry, Configured, connected_one, gone, pass_error};
+use super::{ClientRegistry, Configured, connected_one, gone, pass_error};
 use crate::error::CoreError;
 use mail_domain::AccountId;
 use mail_domain::{Filter, LabelId};
@@ -27,7 +27,7 @@ impl crate::mail::SyncOps<'_> {
             .ok_or_else(|| gone(mail.store(), &account, CoreError::AccountGone))?;
         search_server_with(
             mail.store(),
-            mail.secrets(),
+            mail.vault(),
             &registry,
             &account,
             filter,
@@ -41,7 +41,7 @@ impl crate::mail::SyncOps<'_> {
 /// [`SyncOps::search_server`](crate::SyncOps), with the secret store named, so a test can run it.
 pub async fn search_server_with(
     store: &Arc<SqliteStore>,
-    secrets: Arc<dyn AccountSecrets>,
+    secrets: mail_secrets::Vault,
     registry: &ClientRegistry,
     account: &Configured,
     filter: &Filter,

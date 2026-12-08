@@ -6,7 +6,6 @@
 //! quiet, and a watch's passes fetching new mail from an IMAP server and announcing it.
 
 use crate::support::account;
-use account_secrets::MemorySecrets;
 use jiff::Timestamp;
 use mail_core::notify::{self, Notification, Notifier, Opens};
 use mail_core::sync;
@@ -598,7 +597,7 @@ fn engine(port: u16, store: Arc<SqliteStore>) -> AccountEngine<ImapBackend> {
         plan(port),
         backend,
         store,
-        Arc::new(MemorySecrets::default()),
+        mail_secrets::Vault::in_memory(),
     )
 }
 

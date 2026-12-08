@@ -85,10 +85,10 @@ mail-store  = { path = "crates/mail-store" }
 # account-core and account-provider are pure (serde, serde_json, thiserror, toml): no zbus and no
 # tokio, so the macOS and Windows builds are unaffected.
 #
-# account-secrets is where account secrets live. Its stores are features, chosen per
-# target in mail-runtime's own Cargo.toml: `oo7` on Linux, `keyring` on macOS and Windows. It
-# enters mail-runtime, the I/O crate, and no pure crate: mail-domain, -mime, -crypto, -archive, -proto and -pim
-# stay free of zbus and tokio (`scripts/check-boundary.sh`).
+# account-secrets is the accounts service's `Secrets` trait, which its add-account stage machine
+# (mail-ui-model) is still built over, and the layer that wrote mailo's secrets before the vault:
+# mail-secrets' tests write with it to prove the move from its names (`tests/secrets/legacy_formats.rs`).
+# No store feature, so no zbus and no oo7.
 account-core = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
 account-provider = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
 account-secrets = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2", default-features = false }
@@ -115,8 +115,8 @@ http-reqwest = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
 dav-proto = "0.1"
 # The Windows time zone names to IANA ones (CLDR's table), used by the pure `mail-pim`.
 windows-zones = "0.2"
-# A keyring-core store that keeps a value too long for one entry in several (the Windows
-# Credential Manager's 2560 bytes): the signing keys' store in `mail-runtime`.
+# The layer that cut a value too long for one entry into parts before the vault did that itself
+# (`mail-secrets/src/vault/parts.rs`): a dev-dependency of mail-secrets, for the same legacy test.
 account-keyring-chunked = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
 # account-client is the app-facing API: the relay's byte stream `mail-runtime`'s transport can wrap.
 # account-client-inproc is its in-process transport: the add-account window hosts the accounts service's account

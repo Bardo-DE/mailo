@@ -9,15 +9,13 @@
 //! does.
 
 use crate::fixture::{acct_account, inbox, now};
+use account_core::Credential;
 use account_core::SecretText;
-use account_core::{Credential, SecretPurpose};
-use account_secrets::MemorySecrets;
 use jiff::Timestamp;
 use mail_domain::*;
 use mail_engine::AccountEngine;
 use mail_proto::backend::{Authenticate, ImapBackend};
 use mail_proto::{ImapAuth, ImapCommand, ImapSession};
-use mail_secrets::AccountSecrets;
 use mail_store::{SqliteStore, Store};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -592,12 +590,13 @@ fn engine_over(
     store: Arc<SqliteStore>,
     caps: AccountCaps,
 ) -> AccountEngine<ImapBackend> {
-    let secrets = MemorySecrets::default();
-    mail_secrets::block_on(secrets.put(
-        &mail_accounts::secret_key(&acct_account(), SecretPurpose::IncomingPassword),
-        &Credential::Password(SecretText::new(PASSWORD.to_owned())),
-    ))
-    .unwrap();
+    let secrets = mail_secrets::Vault::in_memory();
+    secrets
+        .blocking_set(
+            &mail_secrets::Entry::new(&acct_account(), mail_secrets::Slot::IncomingPassword),
+            &Credential::Password(SecretText::new(PASSWORD.to_owned())),
+        )
+        .unwrap();
 
     let auth = ImapAuth {
         username: "me@example.test".to_owned(),
@@ -617,13 +616,7 @@ fn engine_over(
             ImapSession::new(auth.clone(), all)
         }),
     );
-    AccountEngine::new(
-        acct_account(),
-        plan(port),
-        backend,
-        store,
-        Arc::new(secrets),
-    )
+    AccountEngine::new(acct_account(), plan(port), backend, store, secrets.clone())
 }
 
 fn count(store: &SqliteStore) -> u64 {

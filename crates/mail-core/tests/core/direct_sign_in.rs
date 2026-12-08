@@ -3,10 +3,9 @@
 //! that answers the sign-in page by calling the loopback listener back, as a browser sent back by
 //! the issuer does.
 
-use account_core::{Credential, EndpointUrl, SecretPurpose};
+use account_core::{Credential, EndpointUrl};
 
 use account_provider::{ClientEntry, Issuer, IssuerEndpoints};
-use account_secrets::MemorySecrets;
 use mail_core::account::direct::{Profiles, WAIT};
 use mail_core::account::{Direct, Mode, SignInError, sign_in_with};
 use mail_core::{Environment, SqliteStore};
@@ -148,7 +147,7 @@ async fn never() {
 async fn signing_in_with_google_opens_the_page_once_and_adds_the_account_it_names() {
     let (port, asked) = issuer("you@example.test").await;
     let store = store();
-    let secrets = MemorySecrets::default();
+    let secrets = mail_secrets::Vault::in_memory();
     let saved = mail_secrets::clients::registry_of(vec![client(Issuer::Google, port)]);
     let opened = Arc::new(Mutex::new(Vec::new()));
     let browse = browser(opened.clone(), Some("/?code=the-code&state={state}"));
@@ -206,7 +205,7 @@ async fn signing_in_with_google_opens_the_page_once_and_adds_the_account_it_name
 async fn a_microsoft_sign_in_reads_the_address_from_graph_with_a_profile_token() {
     let (port, asked) = issuer("you@example.test").await;
     let store = store();
-    let secrets = MemorySecrets::default();
+    let secrets = mail_secrets::Vault::in_memory();
     let saved = mail_secrets::clients::registry_of(vec![client(Issuer::Microsoft, port)]);
     let opened = Arc::new(Mutex::new(Vec::new()));
     let browse = browser(opened.clone(), Some("/?code=c&state={state}"));
@@ -265,7 +264,7 @@ async fn a_microsoft_sign_in_reads_the_address_from_graph_with_a_profile_token()
 async fn closing_the_page_in_the_browser_is_a_cancelled_sign_in_and_adds_nothing() {
     let (port, asked) = issuer("you@example.test").await;
     let store = store();
-    let secrets = MemorySecrets::default();
+    let secrets = mail_secrets::Vault::in_memory();
     let saved = mail_secrets::clients::registry_of(vec![client(Issuer::Google, port)]);
     let browse = browser(Arc::default(), Some("/?error=access_denied&state={state}"));
     let ended = sign_in_with(
@@ -301,7 +300,7 @@ async fn no_client_for_the_issuer_opens_no_page() {
         Mode::Add,
         Direct {
             store: &store,
-            secrets: &MemorySecrets::default(),
+            secrets: &mail_secrets::Vault::in_memory(),
             saved: &mail_secrets::ClientRegistry::default(),
             environment: &Environment::default(),
             browse: &browse,
@@ -328,7 +327,7 @@ async fn nobody_coming_back_ends_at_the_deadline() {
         Mode::Add,
         Direct {
             store: &store,
-            secrets: &MemorySecrets::default(),
+            secrets: &mail_secrets::Vault::in_memory(),
             saved: &saved,
             environment: &Environment::default(),
             browse: &browse,
@@ -362,7 +361,7 @@ async fn cancelling_ends_the_wait_and_frees_the_listener() {
         Mode::Add,
         Direct {
             store: &store,
-            secrets: &MemorySecrets::default(),
+            secrets: &mail_secrets::Vault::in_memory(),
             saved: &saved,
             environment: &Environment::default(),
             browse: &browse,
@@ -390,7 +389,7 @@ async fn cancelling_ends_the_wait_and_frees_the_listener() {
 async fn signing_in_again_as_someone_else_keeps_nothing() {
     let (port, _) = issuer("someone-else@example.test").await;
     let store = store();
-    let secrets = MemorySecrets::default();
+    let secrets = mail_secrets::Vault::in_memory();
     let saved = mail_secrets::clients::registry_of(vec![client(Issuer::Google, port)]);
     // The account being signed in again, added the ordinary way first.
     let browse = browser(Arc::default(), Some("/?code=c&state={state}"));
@@ -443,13 +442,12 @@ async fn signing_in_again_as_someone_else_keeps_nothing() {
 }
 
 /// Whether `account` has a browser sign-in kept.
-async fn signed_in(secrets: &MemorySecrets, account: AccountId) -> bool {
-    use mail_secrets::AccountSecrets;
+async fn signed_in(secrets: &mail_secrets::Vault, account: AccountId) -> bool {
     matches!(
         secrets
-            .get(&mail_accounts::secret_key(
+            .get(&mail_secrets::Entry::new(
                 &account,
-                SecretPurpose::OAuthRefresh
+                mail_secrets::Slot::IncomingPassword
             ))
             .await,
         Ok(Credential::OAuth { .. })

@@ -6,16 +6,14 @@
 //! fetch of a body, so a search that fetched one would fail here.
 
 use crate::fixture::acct_account;
+use account_core::Credential;
 use account_core::SecretText;
-use account_core::{Credential, SecretPurpose};
-use account_secrets::MemorySecrets;
 use jiff::Timestamp;
 use mail_domain::*;
 use mail_engine::AccountEngine;
 use mail_proto::backend::{Authenticate, ImapBackend};
 use mail_proto::{ImapAuth, ImapCommand, ImapSession};
 use mail_runtime::{Arrival, Searched};
-use mail_secrets::AccountSecrets;
 use mail_store::{SqliteStore, Store};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -273,12 +271,13 @@ fn fixture(port: u16) -> Fixture {
     )
     .unwrap();
 
-    let secrets = MemorySecrets::default();
-    mail_secrets::block_on(secrets.put(
-        &mail_accounts::secret_key(&acct_account(), SecretPurpose::IncomingPassword),
-        &Credential::Password(SecretText::new(PASSWORD.to_owned())),
-    ))
-    .unwrap();
+    let secrets = mail_secrets::Vault::in_memory();
+    secrets
+        .blocking_set(
+            &mail_secrets::Entry::new(&acct_account(), mail_secrets::Slot::IncomingPassword),
+            &Credential::Password(SecretText::new(PASSWORD.to_owned())),
+        )
+        .unwrap();
     let auth = ImapAuth {
         username: "me@example.test".to_owned(),
         credential: mail_proto::Credential::password(PASSWORD.to_owned()),
@@ -301,7 +300,7 @@ fn fixture(port: u16) -> Fixture {
         plan(port),
         backend,
         store.clone(),
-        Arc::new(secrets),
+        secrets.clone(),
     );
     Fixture {
         store,

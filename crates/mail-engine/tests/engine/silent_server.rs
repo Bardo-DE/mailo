@@ -18,7 +18,7 @@ use mail_net::testing::memory_transport;
 use mail_proto::backend::ImapBackend;
 use mail_proto::{ImapAuth, ImapCommand, ImapSession};
 use mail_runtime::{IDLE_REARM, RuntimeError, Woke};
-use mail_secrets::testing::memory_secrets;
+use mail_secrets::Vault;
 use mail_store::SqliteStore;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -205,7 +205,7 @@ fn engine(script: Arc<Script>) -> Fixture {
             ImapSession::new(auth.clone(), commands)
         }),
     );
-    let engine = AccountEngine::new(acct_account(), plan, backend, store, memory_secrets())
+    let engine = AccountEngine::new(acct_account(), plan, backend, store, Vault::in_memory())
         .with_dial(dial(script));
     Fixture { engine, _dir: dir }
 }

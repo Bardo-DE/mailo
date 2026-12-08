@@ -219,7 +219,7 @@ async fn an_account_removed_in_settings_leaves_the_links() {
     settle_quiet_seen(&mut dom).await;
 
     let account = acct_account();
-    let secrets = account_secrets::MemorySecrets::default();
+    let secrets = mail_client::Vault::in_memory();
     mail_client::testing::core::account::remove(&store, &secrets, account)
         .await
         .unwrap_or_else(|why| panic!("{why:?}"));

@@ -8,7 +8,7 @@
 //! 1. **Register.** A random key names this account's notifications at the relay, and a random
 //!    listening secret is what this side presents to hear them. `POST /graph/register` carries
 //!    the key and the SHA-256 of the secret and of the subscription's `clientState`, never either
-//!    one; the secret is kept in the keyring as an account secret ([`SecretPurpose::ApiKey`]), and
+//!    one; the secret is kept in the keyring as an account secret ([`mail_secrets::Slot::ApiKey`]), and
 //!    the `clientState` is derived from it ([`client_state`]), so there is one secret to keep.
 //! 2. **Subscribe.** `POST /subscriptions` asks Graph for `created` notifications on the inbox's
 //!    messages, sent to `<relay>/graph/notify/<key>` with the `clientState`, and its lifecycle
@@ -30,7 +30,7 @@ use crate::graph::{detail, refusal_text, segment};
 use crate::pass::due_alarm;
 use crate::refusal::{Class, WAIT, classify, retry_after};
 use crate::{Cancel, IDLE_REARM, RuntimeError, Woke};
-use account_core::{Credential, SecretKey, SecretPurpose, SecretText};
+use account_core::{Credential, SecretText};
 use account_provider::ClientEntry;
 use base64::Engine as _;
 use futures_util::{SinkExt, StreamExt};
@@ -38,7 +38,6 @@ use jiff::{SignedDuration, Timestamp};
 use mail_domain::AccountId;
 use mail_domain::{AccountPlan, Retry};
 use mail_net::{Failure, NetError, within};
-use mail_secrets::AccountSecrets;
 use mail_secrets::tokens::{self, GraphReach};
 use mail_store::{GraphPush, Registered, SqliteStore, Subscribed};
 use serde_json::{Value, json};
@@ -249,8 +248,8 @@ pub fn client_state(secret: &str) -> String {
 }
 
 /// Where the listening secret is filed: one per account, gone with the account.
-pub fn secret_key(account: AccountId) -> SecretKey {
-    mail_accounts::secret_key(&account, SecretPurpose::ApiKey)
+pub fn secret_key(account: AccountId) -> mail_secrets::Entry {
+    mail_secrets::Entry::new(&account, mail_secrets::Slot::ApiKey)
 }
 
 /// What a frame from the relay says.
@@ -674,7 +673,7 @@ enum Step {
 pub struct Listener {
     account: AccountId,
     store: Arc<SqliteStore>,
-    secrets: Arc<dyn AccountSecrets>,
+    secrets: mail_secrets::Vault,
     client: ClientEntry,
     reach: GraphReach,
     http: reqwest::Client,
@@ -727,7 +726,7 @@ impl Listener {
         account: AccountId,
         plan: &AccountPlan,
         store: Arc<SqliteStore>,
-        secrets: Arc<dyn AccountSecrets>,
+        secrets: mail_secrets::Vault,
         client: ClientEntry,
         subscriptions: &str,
     ) -> Result<Self, RuntimeError> {
@@ -776,7 +775,7 @@ impl Listener {
         match self.secrets.get(&secret_key(self.account.clone())).await {
             Ok(Credential::ApiKey(secret)) => Ok(Some(Zeroizing::new(secret.expose().to_owned()))),
             Ok(_) => Ok(None),
-            Err(e) => match mail_secrets::SecretTrouble::of(&e) {
+            Err(e) => match mail_secrets::SecretTrouble::of_vault(&e) {
                 mail_secrets::SecretTrouble::Absent => Ok(None),
                 mail_secrets::SecretTrouble::Unreachable(_) => Err(e.into()),
             },
@@ -789,7 +788,7 @@ impl Listener {
             self.account.clone(),
             &self.client,
             self.reach,
-            self.secrets.as_ref(),
+            &self.secrets,
             Timestamp::now(),
         )
         .await?;
@@ -820,7 +819,7 @@ impl Listener {
         // The secret first: a key kept without its secret is registered again next time, where
         // a secret without its key is only overwritten.
         self.secrets
-            .put(
+            .set(
                 &secret_key(self.account.clone()),
                 &Credential::ApiKey(SecretText::new(secret.as_str().to_owned())),
             )

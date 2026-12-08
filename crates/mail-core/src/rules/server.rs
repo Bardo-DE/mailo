@@ -17,7 +17,7 @@ pub use mail_logic::rules::server::{
 };
 
 use crate::error::CoreError;
-use account_core::{Credential, SecretPurpose};
+use account_core::Credential;
 use jiff::Timestamp;
 use mail_domain::{AccountPlan, DateRange, Incoming, Vacation};
 use mail_logic::accounts::Accounts;
@@ -26,7 +26,7 @@ use mail_proto::sieve::{
 };
 use mail_runtime::RuntimeError;
 use mail_runtime::sieve::{Pushed, SieveAuth};
-use mail_secrets::{AccountSecrets, ClientRegistry};
+use mail_secrets::ClientRegistry;
 use mail_store::{SqliteStore, Store};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -164,7 +164,7 @@ impl crate::mail::RuleOps<'_> {
         let mail = self.0;
         pushed(
             mail.store(),
-            mail.secrets().as_ref(),
+            &mail.vault(),
             account,
             takeover,
             &mail.saved_clients(),
@@ -179,7 +179,7 @@ impl crate::mail::RuleOps<'_> {
         run_vacation(
             mail.store(),
             &mail.roster()?,
-            mail.secrets(),
+            mail.vault(),
             command,
             &mail.saved_clients(),
             mail.now(),
@@ -193,7 +193,7 @@ impl crate::mail::RuleOps<'_> {
         run_sieve(
             mail.store(),
             &mail.roster()?,
-            mail.secrets().as_ref(),
+            &mail.vault(),
             command,
             &mail.saved_clients(),
             mail.now(),
@@ -207,7 +207,7 @@ impl crate::mail::RuleOps<'_> {
         let mail = self.0;
         put_away(
             mail.store(),
-            mail.secrets(),
+            mail.vault(),
             account,
             &mail.saved_clients(),
             mail.now(),
@@ -220,7 +220,7 @@ impl crate::mail::RuleOps<'_> {
 pub async fn run_vacation(
     store: &Arc<SqliteStore>,
     accounts: &Accounts,
-    secrets: Arc<dyn AccountSecrets>,
+    secrets: mail_secrets::Vault,
     command: &VacationCmd,
     saved: &ClientRegistry,
     now: Timestamp,
@@ -295,7 +295,7 @@ pub async fn run_vacation(
 /// script with the rules, or set where a JMAP or Graph server keeps it ([`set_away`]).
 pub async fn put_away(
     store: &Arc<SqliteStore>,
-    secrets: Arc<dyn AccountSecrets>,
+    secrets: mail_secrets::Vault,
     account: &crate::sync::Configured,
     saved: &ClientRegistry,
     now: Timestamp,
@@ -316,15 +316,8 @@ pub async fn put_away(
                 // would go on answering after: the script is written again without it. A server
                 // with no ManageSieve has no script to scrub, and says so by refusing the
                 // connection, which is not a reason to call the reply not set.
-                if let Err(why) = pushed(
-                    store,
-                    secrets.as_ref(),
-                    account,
-                    Takeover::Refuse,
-                    saved,
-                    now,
-                )
-                .await
+                if let Err(why) =
+                    pushed(store, &secrets, account, Takeover::Refuse, saved, now).await
                 {
                     log::debug!(
                         "{}: the Sieve script was not rewritten: {why}",
@@ -336,19 +329,11 @@ pub async fn put_away(
         }
         Ok(AwayServer::Graph) => set(
             AwayServer::Graph,
-            set_graph(store, secrets.as_ref(), account, saved, now).await,
+            set_graph(store, &secrets, account, saved, now).await,
         ),
         // An account with no server to keep one has nothing to push to, and the push says why.
         Ok(AwayServer::Sieve) | Err(_) => {
-            push_now(
-                store,
-                secrets.as_ref(),
-                account,
-                Takeover::Refuse,
-                saved,
-                now,
-            )
-            .await
+            push_now(store, &secrets, account, Takeover::Refuse, saved, now).await
         }
     }
 }
@@ -367,7 +352,7 @@ fn not_set(e: RuntimeError) -> CoreError {
 /// Make the account's `VacationResponse` the reply kept here, or switch it off when none is.
 async fn set_jmap(
     store: &Arc<SqliteStore>,
-    secrets: Arc<dyn AccountSecrets>,
+    secrets: mail_secrets::Vault,
     account: &crate::sync::Configured,
 ) -> Result<(), CoreError> {
     let vacation = store.vacation(account.id.clone())?;
@@ -386,7 +371,7 @@ async fn set_jmap(
 /// Make the mailbox's automatic replies the reply kept here, or switch them off when none is.
 async fn set_graph(
     store: &SqliteStore,
-    secrets: &dyn AccountSecrets,
+    secrets: &mail_secrets::Vault,
     account: &crate::sync::Configured,
     saved: &ClientRegistry,
     now: Timestamp,
@@ -407,7 +392,7 @@ async fn set_graph(
 /// Push after a change, saying so either way: kept here is not the same as running there.
 async fn push_now(
     store: &SqliteStore,
-    secrets: &dyn AccountSecrets,
+    secrets: &mail_secrets::Vault,
     account: &crate::sync::Configured,
     takeover: Takeover,
     saved: &ClientRegistry,
@@ -434,7 +419,7 @@ fn kept(address: &str, vacation: Vacation, now: Timestamp) -> KeptVacation {
 pub async fn run_sieve(
     store: &SqliteStore,
     accounts: &Accounts,
-    secrets: &dyn AccountSecrets,
+    secrets: &mail_secrets::Vault,
     command: &SieveCmd,
     saved: &ClientRegistry,
     now: Timestamp,
@@ -460,21 +445,21 @@ pub async fn run_sieve(
 /// The account's own sign-in: the server's ManageSieve takes the same credential as its mail.
 async fn auth(
     account: &crate::sync::Configured,
-    secrets: &dyn AccountSecrets,
+    secrets: &mail_secrets::Vault,
     saved: &ClientRegistry,
     now: Timestamp,
 ) -> Result<SieveAuth, CoreError> {
     let stored: Credential = secrets
-        .get(&mail_accounts::secret_key(
+        .get(&mail_secrets::Entry::new(
             &account.id,
-            SecretPurpose::IncomingPassword,
+            mail_secrets::Slot::IncomingPassword,
         ))
         .await
         .map_err(|e| {
             CoreError::unread_credential(
                 &account.address,
                 &account.plan.auth,
-                mail_secrets::SecretTrouble::of(&e),
+                mail_secrets::SecretTrouble::of_vault(&e),
             )
         })?;
     let credential = crate::sync::renewed(account, stored, secrets, saved, now).await?;
@@ -494,7 +479,7 @@ async fn auth(
 /// own way. What a sieve push runs, over the secret store it is given.
 pub async fn pushed(
     store: &SqliteStore,
-    secrets: &dyn AccountSecrets,
+    secrets: &mail_secrets::Vault,
     account: &crate::sync::Configured,
     takeover: Takeover,
     saved: &ClientRegistry,
@@ -539,7 +524,7 @@ fn scripted_vacation(
 
 async fn status(
     store: &SqliteStore,
-    secrets: &dyn AccountSecrets,
+    secrets: &mail_secrets::Vault,
     account: &crate::sync::Configured,
     saved: &ClientRegistry,
     now: Timestamp,

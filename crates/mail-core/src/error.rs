@@ -528,12 +528,10 @@ impl From<mail_runtime::unsubscribe::UnsubscribeFailure> for CoreError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use account_secrets::SecretsError;
-    use mail_net::Failure;
-    use mail_secrets::{CredentialError, SecretTrouble};
+    use mail_secrets::{SecretTrouble, VaultError};
 
-    fn read_failed(why: SecretsError) -> SecretTrouble {
-        SecretTrouble::of(&CredentialError::Secrets(Failure::caused(why)))
+    fn read_failed(why: VaultError) -> SecretTrouble {
+        SecretTrouble::of_vault(&why)
     }
 
     /// A locked keyring asked the person to sign in again, which fixed nothing: only a missing
@@ -547,7 +545,7 @@ mod tests {
         let missing = CoreError::unread_credential(
             "a@example.test",
             &auth,
-            read_failed(SecretsError::Missing),
+            read_failed(VaultError::NotFound),
         );
         assert!(
             matches!(missing, CoreError::NoCredential { .. }),
@@ -556,11 +554,8 @@ mod tests {
         // A missing credential keeps the answer it had: no waiting, the sign-in is the way on.
         assert!(!matches!(missing.retry(), Retry::After(_)), "{missing:?}");
 
-        let locked = CoreError::unread_credential(
-            "a@example.test",
-            &auth,
-            read_failed(SecretsError::Locked),
-        );
+        let locked =
+            CoreError::unread_credential("a@example.test", &auth, read_failed(VaultError::Locked));
         assert_eq!(locked.to_string(), "a@example.test: the keyring is locked");
         assert!(matches!(locked.retry(), Retry::After(_)), "{locked:?}");
         assert_eq!(locked.remedy(), None);
@@ -568,7 +563,7 @@ mod tests {
         let unavailable = CoreError::unread_credential(
             "a@example.test",
             &auth,
-            read_failed(SecretsError::Unavailable),
+            read_failed(VaultError::Unavailable(None)),
         );
         assert_eq!(
             unavailable.to_string(),

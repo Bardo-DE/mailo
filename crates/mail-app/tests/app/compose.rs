@@ -1892,7 +1892,7 @@ mod carrying_a_file {
 
         compose::queue_sized(
             &store,
-            &mail_core::testing::MapSigningStore::default(),
+            &mail_core::Vault::in_memory(),
             &mail_core::pgp::no_passphrase,
             draft,
             compose::Leaves::Now,

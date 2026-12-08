@@ -14,7 +14,7 @@
 
 use jiff::Timestamp;
 use mail_client::Client;
-use mail_client::SigningKeys;
+use mail_client::Vault;
 use mail_domain::{Fingerprint, PgpKey, SecretHeld};
 use std::path::{Path, PathBuf};
 
@@ -131,7 +131,7 @@ pub fn work(client: &Client, seams: &Seams, job: Job) -> Result<Done, String> {
     Ok(Done::Said(said))
 }
 
-fn generate(client: &Client, secrets: &SigningKeys, address: &str) -> Result<String, String> {
+fn generate(client: &Client, secrets: &Vault, address: &str) -> Result<String, String> {
     let key = client
         .keys()
         .generate(secrets, address, Timestamp::now())
@@ -142,7 +142,7 @@ fn generate(client: &Client, secrets: &SigningKeys, address: &str) -> Result<Str
     ))
 }
 
-fn import(client: &Client, secrets: &SigningKeys, path: &Path) -> Result<String, String> {
+fn import(client: &Client, secrets: &Vault, path: &Path) -> Result<String, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let imported = client
         .keys()

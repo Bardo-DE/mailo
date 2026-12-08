@@ -22,7 +22,6 @@ use jiff::Timestamp;
 use mail_crypto::smime::{self, Cert, Identity as Signer, Sealing};
 use mail_domain::*;
 use mail_mime::Parsed;
-use mail_secrets::SigningStore;
 use mail_store::SqliteStore;
 
 /// S/MIME, as a way of protecting a message.
@@ -62,7 +61,7 @@ impl Seal for Smime {
     /// Nothing is asked: the identity's secret has no passphrase of its own here.
     fn signer(
         store: &SqliteStore,
-        secrets: &dyn SigningStore,
+        secrets: &mail_secrets::Vault,
         own: &SmimeCert,
         _ask: Ask<'_>,
     ) -> Result<Signer, SmimeError> {
@@ -95,7 +94,7 @@ impl Seal for Smime {
     /// Nothing is asked: an identity's secret has no passphrase of its own here.
     fn open(
         store: &SqliteStore,
-        secrets: &dyn SigningStore,
+        secrets: &mail_secrets::Vault,
         message: &Message,
         _ask: Ask<'_>,
         now: Timestamp,

@@ -5,19 +5,19 @@
 //! operation, and again when a server refuses a token that looked valid: "give me the credential
 //! to present", "renew it once, because it was refused". The engine takes tokens from nowhere
 //! else. [`OAuthTokens`] is the source that renews in process, through account-oauth, over the
-//! account's secrets (`account_secrets`).
+//! account's secrets (the [`Vault`]).
 //!
 //! It holds each of the account's access tokens to the issuer's schedule, not the pass's: the
 //! incoming one in a [`Held`] cell that the backend's session factory reads each time it
 //! connects, and, for an account that sends through Graph, the separate Graph token, which lives
 //! in the account's secrets where [`TokenSource::current`] reads it.
 
-use crate::AccountSecrets;
 use crate::CredentialError;
 use crate::SecretTrouble;
 use crate::authorize::exchange_failure;
 use crate::clients;
-use account_core::{Credential, GrantedScopes, SecretKey, SecretPurpose, SecretText};
+use crate::{Entry, Slot, Vault};
+use account_core::{Credential, GrantedScopes, SecretText};
 use account_oauth::{is_due, redeem_scope, refresh_scoped_detailed};
 use account_provider::ClientEntry;
 use base_time::UnixSeconds;
@@ -264,7 +264,7 @@ pub async fn renew(
     client: &ClientEntry,
     scopes: &[String],
     credential: Credential,
-    secrets: &dyn AccountSecrets,
+    secrets: &Vault,
     now: Timestamp,
 ) -> Result<Credential, CredentialError> {
     let Some(refresh_token) = due_refresh(&credential, now) else {
@@ -288,19 +288,15 @@ async fn renew_incoming(
     client: &ClientEntry,
     scopes: &[String],
     refresh_token: &str,
-    secrets: &dyn AccountSecrets,
+    secrets: &Vault,
     now: Timestamp,
 ) -> Result<Credential, CredentialError> {
     let renewed = refresh(client, refresh_token, scopes, now).await?;
-    // Both entries, because `account add` wrote both. The sync path reads `IncomingPassword`
-    // and the browser flow is what writes `OAuthRefresh`; leaving either stale is the same
-    // account failing an hour later, just via a different key. A refresh token the issuer
-    // rotated is in `renewed`, so it is saved here too.
-    for purpose in [SecretPurpose::IncomingPassword, SecretPurpose::OAuthRefresh] {
-        secrets
-            .put(&mail_accounts::secret_key(&account, purpose), &renewed)
-            .await?;
-    }
+    // A refresh token the issuer rotated is in `renewed`, so it is saved here too: the sign-in's
+    // credential is the one entry, and the Graph token is spent from it.
+    secrets
+        .set(&Entry::new(&account, Slot::IncomingPassword), &renewed)
+        .await?;
     Ok(renewed)
 }
 
@@ -346,7 +342,7 @@ pub async fn graph_token(
     account: AccountId,
     client: &ClientEntry,
     reach: GraphReach,
-    secrets: &dyn AccountSecrets,
+    secrets: &Vault,
     now: Timestamp,
 ) -> Result<Credential, CredentialError> {
     let held = kept_graph(secrets, account.clone()).await?;
@@ -364,7 +360,7 @@ pub async fn graph_token(
 
 /// The refresh token a new Graph token is minted from: the Graph token's own, or the sign-in's.
 async fn graph_refresh(
-    secrets: &dyn AccountSecrets,
+    secrets: &Vault,
     account: AccountId,
 ) -> Result<Zeroizing<String>, CredentialError> {
     match kept_graph(secrets, account.clone()).await? {
@@ -380,15 +376,15 @@ async fn graph_refresh(
 /// about. A keyring that did not answer is the error itself: minting from the sign-in would ask
 /// the same keyring, and the account waits for it as it does for any other read.
 async fn kept_graph(
-    secrets: &dyn AccountSecrets,
+    secrets: &Vault,
     account: AccountId,
 ) -> Result<Option<Credential>, CredentialError> {
-    let key = mail_accounts::secret_key(&account, SecretPurpose::OutgoingPassword);
+    let key = Entry::new(&account, Slot::OutgoingPassword);
     match secrets.get(&key).await {
         Ok(held) => Ok(Some(held)),
-        Err(why) => match SecretTrouble::of(&why) {
+        Err(why) => match SecretTrouble::of_vault(&why) {
             SecretTrouble::Absent => Ok(None),
-            SecretTrouble::Unreachable(_) => Err(why),
+            SecretTrouble::Unreachable(_) => Err(why.into()),
         },
     }
 }
@@ -407,36 +403,27 @@ async fn mint_graph(
     client: &ClientEntry,
     reach: GraphReach,
     refresh_token: &str,
-    secrets: &dyn AccountSecrets,
+    secrets: &Vault,
     now: Timestamp,
 ) -> Result<Credential, CredentialError> {
     let minted = refresh(client, refresh_token, &reach.scopes(), now).await?;
     secrets
-        .put(
-            &mail_accounts::secret_key(&account, SecretPurpose::OutgoingPassword),
-            &minted,
-        )
+        .set(&Entry::new(&account, Slot::OutgoingPassword), &minted)
         .await?;
     Ok(minted)
 }
 
 /// The refresh token the browser sign-in stored.
 async fn sign_in_refresh(
-    secrets: &dyn AccountSecrets,
+    secrets: &Vault,
     account: AccountId,
 ) -> Result<Zeroizing<String>, CredentialError> {
     match secrets
-        .get(&mail_accounts::secret_key(
-            &account,
-            SecretPurpose::OAuthRefresh,
-        ))
+        .get(&Entry::new(&account, Slot::IncomingPassword))
         .await?
     {
         Credential::OAuth { refresh, .. } => Ok(Zeroizing::new(refresh.expose().to_owned())),
-        Credential::Password(_)
-        | Credential::ApiKey(_)
-        | Credential::Bearer(_)
-        | Credential::KeyPair { .. } => Err(CredentialError::Secrets(Failure::said(
+        _ => Err(CredentialError::Secrets(Failure::said(
             "sending through Graph needs a Microsoft sign-in",
         ))),
     }
@@ -463,7 +450,7 @@ pub struct OAuthTokens {
     incoming_scopes: Vec<String>,
     outgoing: Outgoing,
     incoming: Incoming,
-    secrets: Arc<dyn AccountSecrets>,
+    secrets: Vault,
     held: Held,
     now: Now,
     spent: Mutex<Spent>,
@@ -491,7 +478,7 @@ impl OAuthTokens {
         account: AccountId,
         plan: &AccountPlan,
         client: ClientEntry,
-        secrets: Arc<dyn AccountSecrets>,
+        secrets: Vault,
         held: Held,
     ) -> Self {
         let incoming_scopes = match &plan.auth {
@@ -542,7 +529,7 @@ impl OAuthTokens {
                     self.account.clone(),
                     &self.client,
                     self.reach(),
-                    self.secrets.as_ref(),
+                    &self.secrets,
                     now,
                 )
                 .await;
@@ -572,20 +559,19 @@ impl OAuthTokens {
                 self.spent().incoming = access_of(&renewed);
             }
             Token::Sending => {
-                let held = kept_graph(self.secrets.as_ref(), self.account.clone()).await?;
+                let held = kept_graph(&self.secrets, self.account.clone()).await?;
                 if let Some(Credential::OAuth { access, .. }) = &held
                     && self.spent().sending.as_deref().map(String::as_str) == Some(access.expose())
                 {
                     return Ok(AfterRefusal::StillRefused);
                 }
-                let refresh_token =
-                    graph_refresh(self.secrets.as_ref(), self.account.clone()).await?;
+                let refresh_token = graph_refresh(&self.secrets, self.account.clone()).await?;
                 let minted = mint_graph(
                     self.account.clone(),
                     &self.client,
                     self.reach(),
                     &refresh_token,
-                    self.secrets.as_ref(),
+                    &self.secrets,
                     now,
                 )
                 .await;
@@ -607,7 +593,7 @@ impl OAuthTokens {
             &self.client,
             &self.incoming_scopes,
             refresh_token,
-            self.secrets.as_ref(),
+            &self.secrets,
             now,
         )
         .await;
@@ -676,8 +662,8 @@ impl OAuthTokens {
         }
     }
 
-    fn sending_key(&self) -> SecretKey {
-        mail_accounts::secret_key(&self.account, SecretPurpose::OutgoingPassword)
+    fn sending_key(&self) -> Entry {
+        Entry::new(&self.account, Slot::OutgoingPassword)
     }
 
     fn spent(&self) -> std::sync::MutexGuard<'_, Spent> {
@@ -701,7 +687,11 @@ impl TokenSource for OAuthTokens {
         Box::pin(async move {
             match self.which(token) {
                 Token::Incoming => Ok(self.held.current()),
-                Token::Sending => self.secrets.get(&self.sending_key()).await,
+                Token::Sending => self
+                    .secrets
+                    .get(&self.sending_key())
+                    .await
+                    .map_err(CredentialError::from),
             }
         })
     }
@@ -720,54 +710,21 @@ fn access_of(credential: &Credential) -> Option<Zeroizing<String>> {
 mod tests {
     use super::*;
 
-    /// A keyring that answers every read with one refusal.
-    struct Refusing(fn() -> account_secrets::SecretsError);
-
-    impl AccountSecrets for Refusing {
-        fn get<'a>(
-            &'a self,
-            _: &'a SecretKey,
-        ) -> Pin<Box<dyn Future<Output = Result<Credential, CredentialError>> + Send + 'a>>
-        {
-            let why = CredentialError::Secrets(Failure::caused((self.0)()));
-            Box::pin(async move { Err(why) })
-        }
-        fn put<'a>(
-            &'a self,
-            _: &'a SecretKey,
-            _: &'a Credential,
-        ) -> Pin<Box<dyn Future<Output = Result<(), CredentialError>> + Send + 'a>> {
-            Box::pin(async { Ok(()) })
-        }
-        fn forget<'a>(
-            &'a self,
-            _: &'a SecretKey,
-        ) -> Pin<Box<dyn Future<Output = Result<(), CredentialError>> + Send + 'a>> {
-            Box::pin(async { Ok(()) })
-        }
-        fn forget_account<'a>(
-            &'a self,
-            _: &'a AccountId,
-        ) -> Pin<Box<dyn Future<Output = Result<(), CredentialError>> + Send + 'a>> {
-            Box::pin(async { Ok(()) })
-        }
-    }
-
     /// No Graph token kept yet is the first mint, not a failure; a keyring that does not answer
     /// is the failure, and is not taken for an empty one.
     #[tokio::test]
-    async fn no_kept_graph_token_is_a_first_mint_and_a_locked_keyring_is_an_error() {
+    async fn no_kept_graph_token_is_a_first_mint_and_an_unreachable_keyring_is_an_error() {
         let account = mail_domain::id::account_id_from_uuid(uuid::uuid!(
             "00000000-0000-4000-8000-0000000000a1"
         ));
-        let empty = account_secrets::MemorySecrets::default();
+        let empty = Vault::in_memory();
         assert!(kept_graph(&empty, account.clone()).await.unwrap().is_none());
 
-        let locked = Refusing(|| account_secrets::SecretsError::Locked);
-        let why = kept_graph(&locked, account).await.unwrap_err();
+        let down = Vault::unavailable();
+        let why = kept_graph(&down, account).await.unwrap_err();
         assert_eq!(
             SecretTrouble::of(&why),
-            SecretTrouble::Unreachable("the keyring is locked")
+            SecretTrouble::Unreachable("the keyring is not reachable")
         );
     }
 

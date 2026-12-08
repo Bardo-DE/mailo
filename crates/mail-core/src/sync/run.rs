@@ -2,7 +2,7 @@
 
 use super::report::Failure;
 use super::{Configured, Mode, clock_for, renewal_for, renewed_typed, stored_credential};
-use mail_secrets::{AccountSecrets, ClientRegistry, Held, TokenSource};
+use mail_secrets::{ClientRegistry, Held, TokenSource};
 use mail_store::SqliteStore;
 use std::sync::Arc;
 
@@ -11,7 +11,7 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub(crate) struct Run<'a> {
     pub store: &'a Arc<SqliteStore>,
-    pub secrets: Arc<dyn AccountSecrets>,
+    pub secrets: mail_secrets::Vault,
     pub registry: &'a ClientRegistry,
     pub now: jiff::Timestamp,
     pub account: &'a Configured,
@@ -35,15 +35,9 @@ pub(crate) struct Signed {
 ///
 /// `mode` is where the renewal reads the clock ([`clock_for`]).
 pub(crate) async fn signed_in(run: &Run<'_>, mode: Mode) -> Result<Signed, Failure> {
-    let stored = stored_credential(run.account, run.secrets.as_ref()).await?;
-    let credential = renewed_typed(
-        run.account,
-        stored,
-        run.secrets.as_ref(),
-        run.registry,
-        run.now,
-    )
-    .await?;
+    let stored = stored_credential(run.account, &run.secrets).await?;
+    let credential =
+        renewed_typed(run.account, stored, &run.secrets, run.registry, run.now).await?;
     let held = Held::new(credential);
     let renewal = renewal_for(
         run.account,

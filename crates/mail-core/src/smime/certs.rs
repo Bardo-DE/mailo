@@ -13,7 +13,6 @@ use mail_crypto::smime::{self, Cert, Identity};
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
-use mail_secrets::SigningStore;
 use mail_store::{SqliteStore, Store};
 
 /// The user's own current certificate for `address`: one whose private key the keyring holds and
@@ -61,7 +60,7 @@ pub struct Imported {
 /// kept: there is no identity it could sign for.
 pub fn import(
     store: &SqliteStore,
-    secrets: &dyn SigningStore,
+    secrets: &mail_secrets::Vault,
     bytes: &[u8],
     password: &dyn Fn() -> Option<String>,
     now: Timestamp,
@@ -85,7 +84,7 @@ pub fn import(
 /// Keep `identity`: its private key in the keyring, its certificate and chain in the store.
 pub fn import_identity(
     store: &SqliteStore,
-    secrets: &dyn SigningStore,
+    secrets: &mail_secrets::Vault,
     identity: &Identity,
     now: Timestamp,
 ) -> Result<Imported, SmimeError> {
@@ -146,7 +145,7 @@ pub fn trust(
 /// Forget a certificate: its row, and — when confirmed — its private key in the keyring.
 pub fn delete(
     store: &SqliteStore,
-    secrets: &dyn SigningStore,
+    secrets: &mail_secrets::Vault,
     cert: &SmimeCert,
     with_secret: WithSecret,
 ) -> Result<(), SmimeError> {
@@ -189,7 +188,7 @@ fn account_of(store: &SqliteStore, cert: &SmimeCert) -> AccountId {
 /// chain.
 pub(crate) fn identity_of(
     store: &SqliteStore,
-    secrets: &dyn SigningStore,
+    secrets: &mail_secrets::Vault,
     record: &SmimeCert,
 ) -> Result<Identity, SmimeError> {
     let key =

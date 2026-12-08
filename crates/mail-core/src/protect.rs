@@ -17,7 +17,6 @@ use crate::smime::Smime;
 use jiff::Timestamp;
 use mail_domain::*;
 use mail_mime::Parsed;
-use mail_secrets::SigningStore;
 use mail_store::SqliteStore;
 
 /// One way of protecting a message: OpenPGP, or S/MIME.
@@ -59,7 +58,7 @@ pub trait Seal {
     /// has it.
     fn signer(
         store: &SqliteStore,
-        secrets: &dyn SigningStore,
+        secrets: &mail_secrets::Vault,
         own: &Self::Own,
         ask: Ask<'_>,
     ) -> Result<Self::Signer, Self::Error>;
@@ -79,7 +78,7 @@ pub trait Seal {
     /// carries nothing of this scheme. `ask` is asked for a passphrase if the scheme has any.
     fn open(
         store: &SqliteStore,
-        secrets: &dyn SigningStore,
+        secrets: &mail_secrets::Vault,
         message: &Message,
         ask: Ask<'_>,
         now: Timestamp,
@@ -185,7 +184,7 @@ pub trait Seal {
     /// only here. [`Keyed::seal`] then protects bytes with no store and no prompt.
     fn keyed(
         store: &SqliteStore,
-        secrets: &dyn SigningStore,
+        secrets: &mail_secrets::Vault,
         ask: Ask<'_>,
         draft: &Draft,
         identity: &Identity,

@@ -1,7 +1,7 @@
 //! Keys learnt from arriving mail, and secret keys in and out of the keyring.
 //!
 //! Autocrypt headers are read as mail is assembled, from the header alone: a sync never
-//! decrypts. The keyring here is [`MapSigningStore`], never the user's.
+//! decrypts. The keyring here is [`mail_secrets::Vault`], never the user's.
 
 use crate::fixture::{acct_account, store};
 use jiff::Timestamp;
@@ -9,7 +9,6 @@ use mail_crypto::openpgp::{self, SecretCert};
 use mail_domain::id::new_account_id;
 use mail_domain::*;
 use mail_runtime::{Arrival, assemble, pgp};
-use mail_secrets::testing::MapSigningStore;
 use mail_store::{SqliteStore, Store};
 use rand::SeedableRng;
 
@@ -229,7 +228,7 @@ fn gossip_is_kept_only_for_the_messages_own_recipients() {
 
 #[test]
 fn a_secret_key_goes_into_the_keyring_whole_and_comes_back_out() {
-    let secrets = MapSigningStore::default();
+    let secrets = mail_secrets::Vault::in_memory();
     let mine = key_for("me@example.test", 8);
     pgp::keep_secret_key(&secrets, acct_account(), &mine).unwrap();
     assert_eq!(

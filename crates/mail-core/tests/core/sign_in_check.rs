@@ -6,12 +6,10 @@
 //! login. Nothing here reaches a real server or a keyring.
 
 use crate::support::{account, now};
-use account_core::{Credential, SecretPurpose, SecretText};
-use account_secrets::MemorySecrets;
+use account_core::{Credential, SecretText};
 use mail_core::CoreError;
 use mail_core::sync::check_sign_in;
 use mail_domain::*;
-use mail_secrets::AccountSecrets;
 use mail_store::SqliteStore;
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -59,11 +57,7 @@ async fn serve() -> u16 {
 
 /// A store holding one POP3 account on `port` that signs in as `username`, and secrets holding
 /// `password` for it.
-fn added(
-    port: u16,
-    username: Username,
-    password: &str,
-) -> (Arc<SqliteStore>, Arc<dyn AccountSecrets>) {
+fn added(port: u16, username: Username, password: &str) -> (Arc<SqliteStore>, mail_secrets::Vault) {
     // Plaintext because this is loopback to a server in this process.
     let incoming = Incoming::Pop3 {
         host: "127.0.0.1".to_owned(),
@@ -79,7 +73,7 @@ fn added_on(
     incoming: Incoming,
     username: Username,
     password: &str,
-) -> (Arc<SqliteStore>, Arc<dyn AccountSecrets>) {
+) -> (Arc<SqliteStore>, mail_secrets::Vault) {
     let store = Arc::new(mail_store::testing::in_memory());
     let manual = presets::ManualPop3 {
         pop3_host: "127.0.0.1".to_owned(),
@@ -102,12 +96,13 @@ fn added_on(
         None,
     );
     mail_store::testing::seed_caps(&store, account(), &preset.expected_caps, now()).unwrap();
-    let secrets: Arc<dyn AccountSecrets> = Arc::new(MemorySecrets::default());
-    mail_secrets::block_on(secrets.put(
-        &mail_accounts::secret_key(&account(), SecretPurpose::IncomingPassword),
-        &Credential::Password(SecretText::new(password.to_owned())),
-    ))
-    .unwrap();
+    let secrets: mail_secrets::Vault = mail_secrets::Vault::in_memory();
+    secrets
+        .blocking_set(
+            &mail_secrets::Entry::new(&account(), mail_secrets::Slot::IncomingPassword),
+            &Credential::Password(SecretText::new(password.to_owned())),
+        )
+        .unwrap();
     (store, secrets)
 }
 

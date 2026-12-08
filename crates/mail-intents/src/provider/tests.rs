@@ -5,7 +5,6 @@ use super::*;
 use crate::wire::{Integrity, Invocation, Label, Output, Target};
 use jiff::Timestamp;
 use mail_core::Store;
-use mail_core::testing::MapSigningStore;
 use mail_domain::AccountId;
 use mail_domain::id::{account_id_from_uuid, new_account_id};
 use mail_domain::*;
@@ -134,7 +133,7 @@ fn world_opening(opener: Opener) -> (Provider, Arc<SqliteStore>, tempfile::TempD
             MessageId::from_uuid(uuid::Uuid::from_u128(0x9000 + n)),
         );
     }
-    let provider = Provider::new(store.clone(), Arc::new(MapSigningStore::default()), opener);
+    let provider = Provider::new(store.clone(), mail_core::Vault::in_memory(), opener);
     (provider, store, dir)
 }
 

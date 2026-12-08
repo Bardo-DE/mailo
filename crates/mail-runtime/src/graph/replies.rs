@@ -14,7 +14,7 @@ use mail_domain::AccountId;
 use mail_domain::{AccountPlan, AuthPlan, Retry, Vacation};
 use mail_net::{Failure, NetError};
 use mail_proto::automatic_replies::mailbox_settings;
-use mail_secrets::{AccountSecrets, ClientRegistry};
+use mail_secrets::ClientRegistry;
 use serde_json::Value;
 use std::time::Duration;
 
@@ -26,7 +26,7 @@ pub async fn set(
     plan: &AccountPlan,
     vacation: Option<&Vacation>,
     saved: &ClientRegistry,
-    secrets: &dyn AccountSecrets,
+    secrets: &mail_secrets::Vault,
     now: Timestamp,
 ) -> Result<(), RuntimeError> {
     let AuthPlan::OAuth { issuer, .. } = &plan.auth else {

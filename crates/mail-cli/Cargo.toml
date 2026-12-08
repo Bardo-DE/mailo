@@ -31,7 +31,6 @@ mail-reader.workspace = true
 mail-crypto = { workspace = true, features = ["openpgp", "smime"] }
 mail-proto.workspace = true
 mail-pim.workspace = true
-account-secrets.workspace = true
 jiff.workspace = true
 log.workspace = true
 # The folder Open writes a part into before the system opens it: made fresh for each run, named so
@@ -52,7 +51,6 @@ rpassword = "7"
 mail-domain = { workspace = true, features = ["testing"] }
 mail-core = { workspace = true, features = ["testing"] }
 mail-crypto = { workspace = true, features = ["testing"] }
-account-secrets = { workspace = true, features = ["testing"] }
 rand.workspace = true
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time", "net", "io-util", "sync"] }
 uuid = { workspace = true }

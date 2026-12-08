@@ -91,7 +91,7 @@ impl Provider {
         .map_err(|why| AppRefusal::Failed(why.to_string()))?;
         let queued = compose::send_with(
             &self.store,
-            self.secrets.as_ref(),
+            &self.secrets,
             &mail_core::pgp::no_passphrase,
             draft.id,
             Timestamp::now(),
@@ -182,7 +182,7 @@ impl Provider {
             let sent = made.map_err(|why| why.to_string()).and_then(|draft| {
                 compose::send_with(
                     &self.store,
-                    self.secrets.as_ref(),
+                    &self.secrets,
                     &mail_core::pgp::no_passphrase,
                     draft.id,
                     Timestamp::now(),

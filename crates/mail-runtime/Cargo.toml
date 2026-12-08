@@ -68,11 +68,12 @@ xattr = "1"
 # The platform keyrings are `mail-secrets`' features, and `mail-app` names them there.
 default = []
 # What a test swaps in at this crate's seams and below it: the in-memory transport of `mail-net`
-# and the account secrets and signing store of `mail-secrets`. Off in the program.
+# and the in-memory vault of `mail-secrets`. Off in the program.
 testing = ["mail-secrets/testing", "mail-net/testing"]
 
 [dev-dependencies]
-account-secrets = { workspace = true, features = ["testing", "keyring"] }
+# The vault a test keeps its secrets in (`Vault::in_memory`): the program never has it.
+mail-secrets = { workspace = true, features = ["testing"] }
 # The relay stream the drive tests build their far ends with.
 account-client.workspace = true
 # Seeding a store without writing SQL (`mail_store::testing`): the program never has it.

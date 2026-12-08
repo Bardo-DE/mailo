@@ -27,7 +27,6 @@ use mail_domain::{
     Resolve, Row, SendState, ThreadId, Unplaced,
 };
 use mail_mime::{Posting, posting};
-use mail_secrets::SigningStore;
 use mail_store::SqliteStore;
 
 /// What a send is decided over.
@@ -106,7 +105,7 @@ impl Keys {
 /// sender's own, a recipient with nothing to be encrypted to, blind recipients under encryption.
 pub fn keys(
     store: &SqliteStore,
-    secrets: &dyn SigningStore,
+    secrets: &mail_secrets::Vault,
     ask: Ask<'_>,
     snapshot: &Snapshot,
     now: Timestamp,

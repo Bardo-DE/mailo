@@ -18,14 +18,12 @@ authors = ["Po Hsuan Lai <pohsuanlai0208@gmail.com>"]
 [features]
 # On for a plain `cargo test -p mail-core`; `mail-app` names the ones it wants, and a consumer of
 # the logic alone (`default-features = false`) gets none of the optional ones. Nothing that
-# reaches the platform's keyring is default: that is `keyring` (and `oo7`), which the program that
-# wants it names.
+# reaches the platform's keyring is default: that is `keyring`, which the program that wants it
+# names.
 default = ["pdf"]
-# The platform's secret stores for account secrets and signing keys, in mail-secrets. Without it
-# the caller hands in its own `AccountSecrets` and `SigningStore`.
+# The platform's keyring for the vault, in mail-secrets. Without it the caller hands in its own
+# (`Mail::with_vault`).
 keyring = ["mail-secrets/keyring"]
-# On Linux, the account secrets in the Secret Service through oo7 (`mail-secrets`' `oo7`).
-oo7 = ["mail-secrets/oo7"]
 # A PDF attachment's pages for the preview (`preview.rs`), by pdfrum. Without it a PDF has no
 # preview ("could not be read") and everything else previews as before.
 pdf = ["dep:pdfrum"]
@@ -99,7 +97,6 @@ mail-domain = { workspace = true, features = ["testing"] }
 mail-store = { workspace = true, features = ["testing"] }
 # The doubles at the runtime's seams (`mail_runtime::testing`): the program never has them.
 mail-runtime = { workspace = true, features = ["testing"] }
-account-secrets = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
 # A paused clock, so a test drives a debounce instead of sleeping through it.
 tokio = { workspace = true, features = ["test-util"] }

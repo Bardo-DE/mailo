@@ -61,7 +61,7 @@ impl crate::mail::SyncOps<'_> {
         let accounts = super::pick(&mail.roster()?, &|account| due.contains(&account));
         super::pass_over(
             mail.store(),
-            mail.secrets(),
+            mail.vault(),
             &registry,
             mail.now(),
             super::Mode::Once,

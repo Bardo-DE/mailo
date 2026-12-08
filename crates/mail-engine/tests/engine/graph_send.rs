@@ -10,9 +10,8 @@
 //! plays Graph's side of that, mostly with small [`Limits`] so crossing them takes kilobytes.
 
 use crate::fixture::{IDENTITY, acct_account, now};
+use account_core::Credential;
 use account_core::SecretText;
-use account_core::{Credential, SecretPurpose};
-use account_secrets::MemorySecrets;
 use base_time::UnixSeconds;
 use base64::Engine as _;
 use mail_domain::*;
@@ -21,7 +20,6 @@ use mail_mime::posting;
 use mail_proto::backend::{Authenticate, Pop3Backend};
 use mail_proto::{Pop3Command, Pop3Session};
 use mail_runtime::graph::{Limits, send_mime_within};
-use mail_secrets::AccountSecrets;
 use mail_store::{SqliteStore, Store};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -242,16 +240,17 @@ fn compose_as(port: u16, message: Option<Vec<u8>>) -> Sending {
             Some("Me"),
         );
     }
-    let secrets = MemorySecrets::default();
+    let secrets = mail_secrets::Vault::in_memory();
     for (purpose, access) in [
-        (SecretPurpose::IncomingPassword, "imap-token"),
-        (SecretPurpose::OutgoingPassword, "graph-token"),
+        (mail_secrets::Slot::IncomingPassword, "imap-token"),
+        (mail_secrets::Slot::OutgoingPassword, "graph-token"),
     ] {
-        mail_secrets::block_on(secrets.put(
-            &mail_accounts::secret_key(&acct_account(), purpose),
-            &token(access),
-        ))
-        .unwrap();
+        secrets
+            .blocking_set(
+                &mail_secrets::Entry::new(&acct_account(), purpose),
+                &token(access),
+            )
+            .unwrap();
     }
 
     let draft = draft();
@@ -309,7 +308,7 @@ fn compose_as(port: u16, message: Option<Vec<u8>>) -> Sending {
         plan(),
         backend,
         store.clone(),
-        Arc::new(secrets),
+        secrets.clone(),
     )
     .with_graph_url(format!("http://127.0.0.1:{port}/v1.0/me/sendMail"));
     Sending {

@@ -18,7 +18,7 @@ impl crate::mail::SyncOps<'_> {
     /// there is no server to ask.
     pub async fn quota(&self, account: AccountId) -> Result<Option<Storage>, CoreError> {
         let mail = self.0;
-        let (store, secrets, now) = (mail.store(), mail.secrets(), mail.now());
+        let (store, secrets, now) = (mail.store(), mail.vault(), mail.now());
         let registry = mail.clients()?;
         let account = connected_one(&mail.roster()?, &account)
             .ok_or_else(|| gone(store, &account, CoreError::AccountGone))?;

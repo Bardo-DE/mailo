@@ -7,7 +7,6 @@
 use super::usage::UsageError;
 use jiff::Timestamp;
 use mail_core::Environment;
-use mail_core::SigningStore;
 use mail_core::error::CoreError;
 use mail_core::pgp::WithSecret;
 use mail_core::smime::{Protected, SmimeError, certs, read};
@@ -143,7 +142,7 @@ pub fn parse(args: &[String]) -> Result<SmimeCommand, UsageError> {
 /// file.
 pub fn run(
     store: &SqliteStore,
-    secrets: &dyn SigningStore,
+    secrets: &mail_core::Vault,
     password: &dyn Fn() -> Option<String>,
     command: &SmimeCommand,
     now: Timestamp,
@@ -153,7 +152,7 @@ pub fn run(
 
 fn run_typed(
     store: &SqliteStore,
-    secrets: &dyn SigningStore,
+    secrets: &mail_core::Vault,
     password: &dyn Fn() -> Option<String>,
     command: &SmimeCommand,
     now: Timestamp,

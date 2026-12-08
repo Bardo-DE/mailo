@@ -192,7 +192,7 @@ fn queue_remind(
 ) -> Result<(Draft, mail_mime::Posting), compose::SendError> {
     compose::queue_reminding(
         store,
-        &mail_secrets::testing::MapSigningStore::default(),
+        &mail_secrets::Vault::in_memory(),
         &mail_core::pgp::no_passphrase,
         (draft, mail_logic::picture::PictureSize::Actual),
         (leaves, remind),

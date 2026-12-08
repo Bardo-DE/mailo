@@ -129,8 +129,8 @@ if library_code crates/mail-accounts/src crates/mail-logic/src crates/mail-core/
   fail=1
 fi
 # Names that moved to the accounts service, or went with the types they named, must not creep back in. mailo
-# names an account's secrets with `account_core`'s types (`SecretKey`, `SecretPurpose`, `Credential`)
-# and the issuers of its OAuth clients with `account_provider`'s `Issuer`; the account id and the
+# keeps an account's secrets in `mail_secrets::Vault`, under an `Entry` (an account and a `Slot`),
+# as `account_core`'s `Credential`, and names the issuers of its OAuth clients with `account_provider`'s `Issuer`; the account id and the
 # issuers a mail account signs in with are `mail_domain`'s own (`AccountId`, `OAuthIssuer`), converted
 # at one seam (`mail-accounts`), and its signing keys are `mail_domain::signing`'s. So there is no
 # `mail_domain::Credential`, `SecretKey` or `SecretPurpose` to import; no `AccountId` minted from a
@@ -138,11 +138,10 @@ fi
 # held as a `SecretPurpose` or a `Credential`.
 #
 # Then what went with account secrets: mailo's own `Secrets` trait, `KeyringSecrets` and
-# `MapSecrets` (an account's secrets are `account_secrets::Secrets`, held as
-# `mail_runtime::AccountSecrets`; signing keys are `SigningStore`), the `secrets` module they
-# lived in, and the signing methods the one trait carried (`get_signing`, `put_signing`,
-# `forget_signing`). `mail_runtime::KeyringSecrets` is the accounts service's `KeyringSecrets` under another
-# crate's name, so it is forbidden by that path and `account_secrets::KeyringSecrets` is not.
+# `MapSecrets`, the `secrets` module they lived in, and the signing methods the one trait carried
+# (`get_signing`, `put_signing`, `forget_signing`). And what the one concrete `Vault` replaced: the
+# `AccountSecrets` and `SigningStore` traits with their `NoKeyring`, `KeyringSigningStore` and
+# `platform_secrets`, and `mail_secrets::block_on`.
 #
 # Then what went with account discovery: the preset table's lookup by address
 # (`presets::preset_for`, `preset_for_mail_exchanger`, which provider an address belongs to is
@@ -163,7 +162,7 @@ fi
 # (`AddAccountSheet`), with the `Shell::adding` it was open by. The machine is the accounts service's
 # (`account_sheet`), run by the service `account_client_inproc` hosts, and the window is `add_account::window`, drawn
 # with `ui-shell::accounts`.
-FORBIDDEN_SYMBOLS='\bOAuthRegistry\b|\bmail_(runtime|secrets|net|engine)::adopt\b|\bmail_app::adoption\b|\bunadopted_accounts\b|\bmark_secrets_adopted\b|\bmail_(runtime|secrets|net|engine)::(oauth|signin|renewal|loopback)\b|\bmail_(runtime|secrets|net|engine)::\{[^}]*\b(oauth|signin|renewal|loopback|Renewal|Registration|Loopback)\b|\bmail_(runtime|secrets|net|engine)::(Renewal|Registration|Loopback)\b|\bcrate::(oauth|signin|renewal|loopback)\b|\bsignin::(http_client|renew|graph_token|default_path)\b|\boauth2::|\bwith_renewal\b|\bAccountId::(from_uuid|generate)\b|\bSecretPurpose::(AddressBook|OpenPgp|Smime)\b|\bCredential::(OpenPgp|SmimeKey)\b|\bmail_domain::(Credential|SecretKey|SecretPurpose)\b|\bMapSecrets\b|\bmail_(runtime|secrets|net|engine)::(KeyringSecrets|Secrets|MapSecrets|secrets)\b|\bmail_(runtime|secrets|net|engine)::\{[^}]*\b(KeyringSecrets|Secrets|MapSecrets)\b|\bdyn Secrets\b|\b(get|put|forget)_signing\b|\bcrate::secrets\b|\bpresets::preset_for\b|\bpresets::\{[^}]*\bpreset_for\b|\bpreset_for\(|\bpreset_for_mail_exchanger\b|\bis_personal_microsoft\b|\bmail_proto::discover\b|\bmail_(runtime|secrets|net|engine)::discover\b|\bmail_(proto|runtime|secrets|net|engine)::\{[^}]*\bdiscover\b|\badd_account::(flow|sheet|copy)\b|\bAddAccountSheet\b|\bshell\.(read|write)\(\)\.adding\b'
+FORBIDDEN_SYMBOLS='\bOAuthRegistry\b|\bmail_(runtime|secrets|net|engine)::adopt\b|\bmail_app::adoption\b|\bunadopted_accounts\b|\bmark_secrets_adopted\b|\bmail_(runtime|secrets|net|engine)::(oauth|signin|renewal|loopback)\b|\bmail_(runtime|secrets|net|engine)::\{[^}]*\b(oauth|signin|renewal|loopback|Renewal|Registration|Loopback)\b|\bmail_(runtime|secrets|net|engine)::(Renewal|Registration|Loopback)\b|\bcrate::(oauth|signin|renewal|loopback)\b|\bsignin::(http_client|renew|graph_token|default_path)\b|\boauth2::|\bwith_renewal\b|\bAccountId::(from_uuid|generate)\b|\bSecretPurpose::(AddressBook|OpenPgp|Smime)\b|\bCredential::(OpenPgp|SmimeKey)\b|\bmail_domain::(Credential|SecretKey|SecretPurpose)\b|\bMapSecrets\b|\bmail_(runtime|secrets|net|engine)::(KeyringSecrets|Secrets|MapSecrets|secrets)\b|\bmail_(runtime|secrets|net|engine)::\{[^}]*\b(KeyringSecrets|Secrets|MapSecrets)\b|\bdyn Secrets\b|\bAccountSecrets\b|\bSigningStore\b|\bNoKeyring\b|\bKeyringSigningStore\b|\bplatform_secrets\b|\bmail_secrets::block_on\b|\b(get|put|forget)_signing\b|\bcrate::secrets\b|\bpresets::preset_for\b|\bpresets::\{[^}]*\bpreset_for\b|\bpreset_for\(|\bpreset_for_mail_exchanger\b|\bis_personal_microsoft\b|\bmail_proto::discover\b|\bmail_(runtime|secrets|net|engine)::discover\b|\bmail_(proto|runtime|secrets|net|engine)::\{[^}]*\bdiscover\b|\badd_account::(flow|sheet|copy)\b|\bAddAccountSheet\b|\bshell\.(read|write)\(\)\.adding\b'
 if grep -rnE "$FORBIDDEN_SYMBOLS" crates --include='*.rs' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//'; then
   echo "a symbol that moved to the accounts service (or was deleted with its type) is back: see FORBIDDEN_SYMBOLS in scripts/check-source.sh"
   fail=1

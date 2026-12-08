@@ -10,12 +10,11 @@
 //! would sign; the capabilities are the ones a pass records for a server that offers IDLE, so the
 //! watch holds a connection open and hears new mail pushed rather than polling every five minutes.
 
+use account_core::Credential;
 use account_core::SecretText;
-use account_core::{Credential, SecretPurpose};
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
-use mail_secrets::platform_secrets;
 use mail_store::SqliteStore;
 
 fn acct_account() -> AccountId {
@@ -90,14 +89,10 @@ fn seed() {
             .unwrap();
     }
     // The scenario's own store (`MAILO_TEST_SECRETS_DIR` in a debug build).
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    runtime
-        .block_on(platform_secrets(runtime.handle()).put(
-            &mail_accounts::secret_key(&acct_account(), SecretPurpose::IncomingPassword),
+    mail_secrets::Vault::default()
+        .blocking_set(
+            &mail_secrets::Entry::new(&acct_account(), mail_secrets::Slot::IncomingPassword),
             &Credential::Password(SecretText::new("s3cr3t-pass".to_owned())),
-        ))
+        )
         .unwrap();
 }

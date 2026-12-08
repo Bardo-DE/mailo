@@ -6,13 +6,12 @@
 //! ends is `sync::live`'s own tests, against a protocol with no server.
 
 use crate::support::{account, now};
+use account_core::Credential;
 use account_core::SecretText;
-use account_core::{Credential, SecretPurpose};
-use account_secrets::MemorySecrets;
 use mail_core::sync::live::{self, Heard};
 use mail_domain::AccountId;
 use mail_domain::*;
-use mail_secrets::{AccountSecrets, ClientRegistry};
+use mail_secrets::ClientRegistry;
 use mail_store::SqliteStore;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
@@ -126,14 +125,15 @@ fn configured(port: u16, watch: WatchMode) -> Arc<SqliteStore> {
     store
 }
 
-fn secrets() -> Arc<MemorySecrets> {
-    let secrets = MemorySecrets::default();
-    mail_secrets::block_on(secrets.put(
-        &mail_accounts::secret_key(&account(), SecretPurpose::IncomingPassword),
-        &Credential::Password(SecretText::new("s3cr3t-pass".to_owned())),
-    ))
-    .unwrap();
-    Arc::new(secrets)
+fn secrets() -> mail_secrets::Vault {
+    let secrets = mail_secrets::Vault::in_memory();
+    secrets
+        .blocking_set(
+            &mail_secrets::Entry::new(&account(), mail_secrets::Slot::IncomingPassword),
+            &Credential::Password(SecretText::new("s3cr3t-pass".to_owned())),
+        )
+        .unwrap();
+    secrets.clone()
 }
 
 /// A watch running on a thread, and what it has heard so far.

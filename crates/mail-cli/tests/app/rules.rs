@@ -6,7 +6,6 @@
 //! loopback server in `mail-runtime/tests/runtime/sieve.rs`.
 
 use crate::store::acct_account;
-use account_secrets::MemorySecrets;
 use jiff::Timestamp;
 use mail_cli as cli;
 use mail_core::fixtures::AccountEngine;
@@ -464,7 +463,7 @@ fn engine(port: u16, store: Arc<SqliteStore>) -> AccountEngine<ImapBackend> {
         plan(port),
         backend,
         store,
-        Arc::new(MemorySecrets::default()),
+        mail_core::Vault::in_memory(),
     )
 }
 

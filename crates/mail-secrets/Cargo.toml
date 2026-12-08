@@ -14,9 +14,6 @@ account-core.workspace = true
 base-time.workspace = true
 account-provider.workspace = true
 account-oauth = { workspace = true, features = ["io"] }
-# The trait the account secrets are filed through. The stores behind it are the `keyring` feature's.
-account-secrets.workspace = true
-mail-accounts.workspace = true
 mail-domain.workspace = true
 mail-net.workspace = true
 jiff.workspace = true
@@ -29,30 +26,23 @@ serde = { workspace = true }
 serde_json.workspace = true
 uuid = { workspace = true }
 # The keyring's common API, with no store of its own; each platform's store is named below, under
-# its target. It serves the signing keys mailo keeps in its own store (`signing_store.rs`), which
-# are not account secrets: those go through account-secrets.
+# its target. The vault (`vault.rs`) is over it.
 keyring-core = { version = "1" }
-# A value too long for one entry (the Credential Manager's 2560 bytes) kept in several.
-account-keyring-chunked.workspace = true
 # The OAuth clients file, written beside, synced and renamed over the old one (`clients.rs`). MIT OR Apache-2.0.
 atomic-write-file.workspace = true
-# An S/MIME private key on its way to and from the keyring is wiped after. Already in the tree.
+# A secret on its way to and from the keyring is wiped after. Already in the tree.
 zeroize.workspace = true
 
-# Where secrets are kept, per platform, behind the `keyring` and `oo7` features. All MIT OR
-# Apache-2.0.
-#
-# Account secrets (account-secrets, `account_secrets.rs`): on Linux `Oo7Secrets`, the Secret Service
-# through oo7 and no daemon of ours (the `oo7` feature); on macOS and Windows `KeyringSecrets`, the
-# login keychain and the Credential Manager, which chunks what the Credential Manager cannot hold
-# (the `keyring` feature). One store per platform, chosen in `account_secrets.rs` and nowhere else.
-#
-# The signing keys (`signing_store.rs`), over keyring-core, at the features `keyring` 4 chose on
-# each.
+# Where secrets are kept, per platform, behind the `keyring` feature. All MIT OR Apache-2.0, at the
+# features `keyring` 4 chose on each. One store per platform, chosen in `vault.rs` and nowhere else.
 #
 # Linux and the BSDs: the Secret Service (GNOME Keyring, KWallet, KeePassXC) over zbus.
 [target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
 zbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"], optional = true }
+# MIGRATION ONLY: reads, and deletes, what bardo's accounts layer kept through oo7 (its file
+# keyring in a Flatpak, which keyring-core cannot read). Never written to. Remove with the move
+# from bardo's names (`vault/oo7_source.rs`). MIT.
+oo7 = { version = "0.6", optional = true }
 
 # macOS: the login keychain.
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -62,7 +52,7 @@ apple-native-keyring-store = { version = "1", features = ["keychain"], optional 
 dirs = { version = "6" }
 
 # Windows: the Credential Manager. Its entries hold at most 2560 bytes, which a Microsoft token
-# or a signing key outgrows; `account-keyring-chunked` (`signing_store.rs`) is why that does not matter there.
+# or a signing key outgrows; the vault's parts (`vault/parts.rs`) are why that does not matter there.
 [target.'cfg(windows)'.dependencies]
 windows-native-keyring-store = { version = "1", optional = true }
 dirs = { version = "6" }
@@ -71,29 +61,28 @@ dirs = { version = "6" }
 # Nothing is on by default: a headless or third-party user of this crate pays for what it names.
 # `mail-app` names `keyring`, so the shipped binary has it.
 default = []
-# The platform's keyrings (the Secret Service over zbus on Linux and the BSDs, the login keychain on
-# macOS, the Credential Manager on Windows): `KeyringSigningStore` over them, and on macOS and
-# Windows `PlatformSecrets`. Without it they are present but empty, answering every call as
-# unavailable, and a caller keeps its secrets in an `AccountSecrets` and a `SigningStore` of its own.
+# The platform's keyring (the Secret Service over zbus on Linux and the BSDs, the login keychain on
+# macOS, the Credential Manager on Windows) for `Vault::new`. Without it the vault is present but
+# empty, answering every call as unavailable, and a caller hands it a keyring-core store of its own
+# (`Vault::over`).
 keyring = [
-    "account-secrets/keyring",
     "dep:zbus-secret-service-keyring-store",
+    "dep:oo7",
     "dep:apple-native-keyring-store",
     "dep:windows-native-keyring-store",
 ]
-# Linux: the account secrets in the Secret Service through oo7 (`Oo7Secrets`). Its own feature
-# because macOS and Windows have no use for oo7 or the bus it brings; `mail-app` names it under
-# `cfg(target_os = "linux")`. Without it, on Linux, `PlatformSecrets` holds nothing.
-oo7 = ["account-secrets/oo7"]
-# What a test swaps in at this crate's seams (`testing`): account secrets and a signing store that
-# live in a map, and OAuth clients that sign in nowhere. Off in the program.
-testing = ["account-secrets/testing"]
+# What a test swaps in at this crate's seams (`testing`): a vault that lives in memory and OAuth
+# clients that sign in nowhere. Off in the program.
+testing = []
 
 [dev-dependencies]
 account-capability.workspace = true
 # Its own tests use the doubles it exports.
 mail-secrets = { path = ".", features = ["testing"] }
+# What wrote the old names (`tests/secrets/legacy_formats.rs`): the move from them is proven
+# against the layer that wrote them. Removed with the move, in the release that drops it.
 account-secrets = { workspace = true, features = ["testing", "keyring"] }
+account-keyring-chunked.workspace = true
 tokio = { workspace = true, features = ["full", "test-util"] }
 tempfile.workspace = true
 url.workspace = true

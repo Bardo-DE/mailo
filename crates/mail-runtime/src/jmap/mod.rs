@@ -39,7 +39,7 @@ mod vacation;
 pub use client::{Auth, Client, find_session, safe_url};
 
 use crate::{RuntimeError, SyncReport};
-use account_core::{Credential, SecretPurpose};
+use account_core::Credential;
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::{
@@ -49,7 +49,6 @@ use mail_domain::{
 };
 use mail_net::{Failure, NetError};
 use mail_proto::jmap::{Identity, Mailboxes};
-use mail_secrets::AccountSecrets;
 use mail_store::{SqliteStore, Store};
 use std::sync::Arc;
 use std::time::Duration;
@@ -73,7 +72,7 @@ pub struct JmapEngine {
     account: AccountId,
     plan: AccountPlan,
     store: Arc<SqliteStore>,
-    secrets: Arc<dyn AccountSecrets>,
+    secrets: mail_secrets::Vault,
     http: reqwest::Client,
     /// The session, once fetched. Dropped when the server refuses the credential or says the
     /// session changed, so the next use fetches it again.
@@ -101,7 +100,7 @@ impl JmapEngine {
         account: AccountId,
         plan: AccountPlan,
         store: Arc<SqliteStore>,
-        secrets: Arc<dyn AccountSecrets>,
+        secrets: mail_secrets::Vault,
     ) -> Result<Self, RuntimeError> {
         Ok(Self {
             account,
@@ -147,9 +146,9 @@ impl JmapEngine {
         let (_, how) = self.session_url()?;
         let credential = self
             .secrets
-            .get(&mail_accounts::secret_key(
+            .get(&mail_secrets::Entry::new(
                 &self.account,
-                SecretPurpose::IncomingPassword,
+                mail_secrets::Slot::IncomingPassword,
             ))
             .await?;
         Ok(match (credential, how) {

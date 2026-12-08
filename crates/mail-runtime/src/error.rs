@@ -2,7 +2,7 @@
 
 use mail_domain::{Retry, Retryable};
 use mail_net::{Failure, NetError};
-use mail_secrets::{CredentialError, SecretTrouble};
+use mail_secrets::{CredentialError, SecretTrouble, VaultError};
 
 /// Something went wrong outside the protocol machines.
 #[derive(Debug, thiserror::Error)]
@@ -84,10 +84,18 @@ impl Retryable for RuntimeError {
     }
 }
 
+/// The vault's failure is the runtime's secret store failure, which keeps it as its cause.
+impl From<VaultError> for RuntimeError {
+    fn from(error: VaultError) -> Self {
+        RuntimeError::Secrets(Failure::caused(error))
+    }
+}
+
 /// A failure over a credential is the runtime's failure of the same kind.
 impl From<CredentialError> for RuntimeError {
     fn from(error: CredentialError) -> Self {
         match error {
+            CredentialError::Vault(why) => RuntimeError::Secrets(Failure::caused(why)),
             CredentialError::Secrets(why) => RuntimeError::Secrets(why),
             CredentialError::Io(why) => RuntimeError::Net(NetError::Io(why)),
             CredentialError::Net(error) => RuntimeError::Net(error),

@@ -7,7 +7,6 @@
 //! parts the pass asked the server for, in what order, and what the store says is held after.
 
 use crate::support::{account, caps, now};
-use account_secrets::MemorySecrets;
 use mail_core::offline::Keep;
 use mail_core::sync::report::{AccountReport, PassEnd};
 use mail_core::sync::{self, Configured};
@@ -246,7 +245,7 @@ async fn one_pass(keep: Keep) -> Passed {
             parts: parts.clone(),
         },
         store.clone(),
-        Arc::new(MemorySecrets::default()),
+        mail_secrets::Vault::in_memory(),
     );
     let account = Configured {
         id: account(),

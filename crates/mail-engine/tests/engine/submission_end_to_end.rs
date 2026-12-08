@@ -11,15 +11,13 @@
 //! envelope, and that the blind ones were named *nowhere else*.
 
 use crate::fixture::{IDENTITY, acct_account, now};
+use account_core::Credential;
 use account_core::SecretText;
-use account_core::{Credential, SecretPurpose};
-use account_secrets::MemorySecrets;
 use mail_domain::*;
 use mail_engine::AccountEngine;
 use mail_mime::posting;
 use mail_proto::backend::{Authenticate, Pop3Backend};
 use mail_proto::{Pop3Command, Pop3Session};
-use mail_secrets::AccountSecrets;
 use mail_store::{SqliteStore, Store};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -336,12 +334,13 @@ fn open(smtp_port: u16, pop_port: u16) -> Sending {
         );
     }
 
-    let secrets = MemorySecrets::default();
-    mail_secrets::block_on(secrets.put(
-        &mail_accounts::secret_key(&acct_account(), SecretPurpose::IncomingPassword),
-        &Credential::Password(SecretText::new(PASSWORD.to_owned())),
-    ))
-    .unwrap();
+    let secrets = mail_secrets::Vault::in_memory();
+    secrets
+        .blocking_set(
+            &mail_secrets::Entry::new(&acct_account(), mail_secrets::Slot::IncomingPassword),
+            &Credential::Password(SecretText::new(PASSWORD.to_owned())),
+        )
+        .unwrap();
 
     let draft = draft();
 
@@ -359,7 +358,7 @@ fn open(smtp_port: u16, pop_port: u16) -> Sending {
         }),
     );
     let account_plan = plan(smtp_port, pop_port);
-    let secrets: Arc<dyn AccountSecrets> = Arc::new(secrets);
+    let secrets: mail_secrets::Vault = secrets;
     let engine = AccountEngine::new(
         acct_account(),
         account_plan,

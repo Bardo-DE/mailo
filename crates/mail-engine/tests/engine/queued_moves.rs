@@ -6,9 +6,8 @@
 //! OK, because a UID set naming nothing is not an error, and the second move was lost.
 
 use crate::fixture::now;
+use account_core::Credential;
 use account_core::SecretText;
-use account_core::{Credential, SecretPurpose};
-use account_secrets::MemorySecrets;
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
@@ -16,7 +15,6 @@ use mail_domain::*;
 use mail_engine::AccountEngine;
 use mail_proto::backend::{Authenticate, ImapBackend};
 use mail_proto::{ImapAuth, ImapCommand, ImapSession};
-use mail_secrets::AccountSecrets;
 use mail_store::{PASSES_TO_FIND, SYNCS_TO_FIND, SqliteStore, Store};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
@@ -308,12 +306,13 @@ fn engine(port: u16) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let store = Arc::new(SqliteStore::open(dir.path().join("mail.db"), dir.path()).unwrap());
     mail_store::testing::seed_account(&store, acct_account(), "me@example.test");
-    let secrets = MemorySecrets::default();
-    mail_secrets::block_on(secrets.put(
-        &mail_accounts::secret_key(&acct_account(), SecretPurpose::IncomingPassword),
-        &Credential::Password(SecretText::new(PASSWORD.to_owned())),
-    ))
-    .unwrap();
+    let secrets = mail_secrets::Vault::in_memory();
+    secrets
+        .blocking_set(
+            &mail_secrets::Entry::new(&acct_account(), mail_secrets::Slot::IncomingPassword),
+            &Credential::Password(SecretText::new(PASSWORD.to_owned())),
+        )
+        .unwrap();
     let auth = ImapAuth {
         username: "me@example.test".to_owned(),
         credential: mail_proto::Credential::password(PASSWORD.to_owned()),
@@ -354,7 +353,7 @@ fn engine(port: u16) -> Fixture {
         plan,
         backend,
         store.clone(),
-        Arc::new(secrets),
+        secrets.clone(),
     );
     Fixture {
         store,

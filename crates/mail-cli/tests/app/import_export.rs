@@ -2,8 +2,6 @@
 //! directory: formats in, the local-only account, idempotency, a search out, and the local
 //! account's absence from everything that talks to a server.
 
-use account_core::{Credential, SecretKey};
-
 use jiff::Timestamp;
 use mail_archive::maildir::INFO;
 use mail_archive::mbox;
@@ -19,7 +17,6 @@ use mail_domain::AccountId;
 use mail_domain::id::new_account_id;
 use mail_domain::*;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn now() -> Timestamp {
     Timestamp::from_second(1_700_000_000).unwrap()
@@ -584,33 +581,6 @@ fn a_message_rebuilt_from_its_parts_is_not_exported_as_the_message_even_once_its
     assert_eq!((done.written, done.partial), (0, 1));
 }
 
-/// Secrets that count how often anything asked.
-#[derive(Default)]
-struct Counting(AtomicUsize);
-
-impl account_secrets::Secrets for Counting {
-    async fn get(&self, _: &SecretKey) -> Result<Credential, account_secrets::SecretsError> {
-        self.0.fetch_add(1, Ordering::SeqCst);
-        Err(account_secrets::SecretsError::Missing)
-    }
-    async fn put(
-        &self,
-        _: &SecretKey,
-        _: &Credential,
-    ) -> Result<(), account_secrets::SecretsError> {
-        Ok(())
-    }
-    async fn delete(&self, _: &SecretKey) -> Result<(), account_secrets::SecretsError> {
-        Ok(())
-    }
-    async fn delete_account(
-        &self,
-        _: &account_core::AccountId,
-    ) -> Result<(), account_secrets::SecretsError> {
-        Ok(())
-    }
-}
-
 #[test]
 fn sync_never_touches_the_local_account() {
     let (store, dir) = fresh_store();
@@ -618,21 +588,16 @@ fn sync_never_touches_the_local_account() {
     import::into_local(&store, &import::detect(&path).unwrap(), now(), &mut quiet).unwrap();
     let before = every_message(&store, local_account(&store));
 
-    let secrets = Arc::new(Counting::default());
+    // A vault with no keyring: asking it for a credential would end the pass in an error.
     let ends = mail_edge::block_on(sync::run_with(
         store.clone(),
-        secrets.clone(),
+        mail_core::Vault::unavailable(),
         &ClientRegistry::default(),
         &mail_core::gather::accounts(&store, &Default::default()).unwrap(),
         now(),
         Default::default(),
     ))
     .unwrap();
-    assert_eq!(
-        secrets.0.load(Ordering::SeqCst),
-        0,
-        "a credential was asked for"
-    );
     assert!(ends.is_empty(), "an account with no server was passed over");
     let said = cli::sync::run_text(
         &mail_core::gather::accounts(&store, &Default::default()).unwrap(),

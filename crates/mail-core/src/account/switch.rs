@@ -13,7 +13,6 @@
 use super::{Added, Credentials, Receive, Requested, add_receiving, microsoft_account_of};
 use crate::error::CoreError;
 use crate::sync::report::Offer;
-use account_core::SecretPurpose;
 use mail_domain::AccountId;
 use mail_domain::presets::MicrosoftAccount;
 use mail_domain::{AccountPlan, AuthPlan, Outgoing};
@@ -66,9 +65,9 @@ pub async fn switch_to_graph(
     if plan.outgoing == Outgoing::Graph {
         credentials
             .secrets
-            .forget(&mail_accounts::secret_key(
+            .delete(&mail_secrets::Entry::new(
                 &account,
-                SecretPurpose::OutgoingPassword,
+                mail_secrets::Slot::OutgoingPassword,
             ))
             .await
             .map_err(|e| CoreError::cannot("forget the Graph sign-in for sending", e))?;
@@ -96,11 +95,11 @@ mod tests {
     use crate::environment::Environment;
     use crate::support_tests::now;
     use account_core::{Credential, SecretText};
-    use account_secrets::MemorySecrets;
     use base_time::UnixSeconds;
     use mail_domain::{Incoming, MailboxRef, RemoteRef, SyncCursor};
     use mail_runtime::Arrival;
-    use mail_secrets::{AccountSecrets, ClientRegistry};
+    use mail_secrets::ClientRegistry;
+
     use mail_store::Store;
 
     const ADDRESS: &str = "someone@contoso.onmicrosoft.com";
@@ -118,9 +117,9 @@ mod tests {
     /// added for a tenant with SMTP off, with one message in its inbox and a cursor there.
     fn on_imap(
         store: &SqliteStore,
-        secrets: &MemorySecrets,
+        secrets: &mail_secrets::Vault,
     ) -> (AccountId, mail_domain::MessageId) {
-        let added = mail_secrets::block_on(super::super::add_receiving(
+        let added = crate::support_tests::block_on(super::super::add_receiving(
             store,
             Requested {
                 address: ADDRESS,
@@ -181,11 +180,12 @@ mod tests {
             None,
         );
         let message = mail_store::testing::message_ids(store)[0];
-        mail_secrets::block_on(secrets.put(
-            &mail_accounts::secret_key(&account, SecretPurpose::OutgoingPassword),
-            &token("graph-send-only"),
-        ))
-        .unwrap();
+        secrets
+            .blocking_set(
+                &mail_secrets::Entry::new(&account, mail_secrets::Slot::OutgoingPassword),
+                &token("graph-send-only"),
+            )
+            .unwrap();
         (account, message)
     }
 
@@ -195,7 +195,7 @@ mod tests {
     #[test]
     fn switching_to_graph_keeps_the_account_and_its_mail_and_asks_for_a_sign_in() {
         let store = mail_store::testing::in_memory();
-        let secrets = MemorySecrets::default();
+        let secrets = mail_secrets::Vault::in_memory();
         let (account, message) = on_imap(&store, &secrets);
         let inbox = MailboxRef {
             account: account.clone(),
@@ -213,7 +213,7 @@ mod tests {
             "a work account on IMAP is offered Graph"
         );
 
-        let switched = mail_secrets::block_on(switch_to_graph(
+        let switched = crate::support_tests::block_on(switch_to_graph(
             &store,
             account.clone(),
             now(),
@@ -257,11 +257,12 @@ mod tests {
             "the mail is kept, to be found again by its Message-ID"
         );
         assert!(
-            mail_secrets::block_on(secrets.get(&mail_accounts::secret_key(
-                &account,
-                SecretPurpose::OutgoingPassword
-            )))
-            .is_err(),
+            secrets
+                .blocking_get(&mail_secrets::Entry::new(
+                    &account,
+                    mail_secrets::Slot::OutgoingPassword
+                ))
+                .is_err(),
             "the send-only Graph token is forgotten"
         );
 
@@ -312,14 +313,14 @@ mod tests {
             &gmail.plan,
             None,
         );
-        let refused = mail_secrets::block_on(switch_to_graph(
+        let refused = crate::support_tests::block_on(switch_to_graph(
             &store,
             id.clone(),
             now(),
             Credentials {
                 password: None,
                 saved: &ClientRegistry::default(),
-                secrets: &MemorySecrets::default(),
+                secrets: &mail_secrets::Vault::in_memory(),
                 environment: &Environment::default(),
                 on_url: &|url| panic!("a sign-in asked for a browser: {url}"),
                 signed: None,

@@ -1,7 +1,6 @@
 use super::*;
 use crate::support_tests::{account, caps, now, with_password};
 use crate::sync::run_with;
-use account_secrets::MemorySecrets;
 use mail_domain::*;
 use mail_secrets::ClientRegistry;
 use mail_store::SqliteStore;
@@ -39,7 +38,7 @@ async fn a_missing_credential_fails_the_account_as_needing_a_sign_in() {
     let store = store_at(1);
     let ends = run_with(
         store.clone(),
-        Arc::new(MemorySecrets::default()),
+        mail_secrets::Vault::in_memory(),
         &ClientRegistry::default(),
         &crate::gather::accounts(&store, &Default::default()).unwrap(),
         now(),
@@ -57,11 +56,11 @@ async fn a_missing_credential_fails_the_account_as_needing_a_sign_in() {
 #[tokio::test]
 async fn an_unreachable_server_fails_the_account_with_a_wait() {
     let store = store_at(1);
-    let secrets = MemorySecrets::default();
+    let secrets = mail_secrets::Vault::in_memory();
     with_password(&secrets, "s3cr3t-pass");
     let ends = run_with(
         store.clone(),
-        Arc::new(secrets),
+        secrets.clone(),
         &ClientRegistry::default(),
         &crate::gather::accounts(&store, &Default::default()).unwrap(),
         now(),
@@ -85,7 +84,7 @@ async fn an_unreachable_server_fails_the_account_with_a_wait() {
 #[tokio::test]
 async fn how_a_pass_ended_is_kept_in_the_store() {
     let store = store_at(1);
-    let secrets = Arc::new(MemorySecrets::default());
+    let secrets = mail_secrets::Vault::in_memory();
     with_password(&secrets, "s3cr3t-pass");
     store.pass_finished(account(), now()).unwrap();
     let later = now() + jiff::SignedDuration::from_mins(40);
@@ -120,11 +119,11 @@ async fn a_mailbox_that_fails_lands_in_trouble_with_its_decision() {
         }
     });
     let store = store_at(port);
-    let secrets = MemorySecrets::default();
+    let secrets = mail_secrets::Vault::in_memory();
     with_password(&secrets, "s3cr3t-pass");
     let ends = run_with(
         store.clone(),
-        Arc::new(secrets),
+        secrets.clone(),
         &ClientRegistry::default(),
         &crate::gather::accounts(&store, &Default::default()).unwrap(),
         now(),

@@ -25,9 +25,7 @@ use crate::error::Logged;
 pub use mail_logic::clock::Clock;
 
 use jiff::Timestamp;
-use mail_secrets::{
-    AccountSecrets, ClientRegistry, KeyringSigningStore, SigningStore, platform_secrets,
-};
+use mail_secrets::{ClientRegistry, Vault};
 use mail_store::SqliteStore;
 use std::sync::Arc;
 use tokio::runtime::Handle;
@@ -123,8 +121,7 @@ impl OAuthClients {
 #[derive(Clone)]
 pub struct Mail {
     store: Arc<SqliteStore>,
-    secrets: Arc<dyn AccountSecrets>,
-    signing: Arc<dyn SigningStore>,
+    vault: Vault,
     environment: Environment,
     clients: OAuthClients,
     clock: Arc<dyn Clock>,
@@ -142,16 +139,14 @@ impl std::fmt::Debug for Mail {
 }
 
 impl Mail {
-    /// A handle over `store`, with `runtime` as the one the application owns. The secrets are the
-    /// platform's, the environment is empty, no OAuth client is at hand and the clock is the
+    /// A handle over `store`, with `runtime` as the one the application owns. The vault is the
+    /// platform's keyring under the service `mailo`, the environment is empty, no OAuth client is at hand and the clock is the
     /// wall's; change any with the `with_` methods. The junk filter judges nothing until
     /// [`Mail::with_junk`] gives it the person's settings.
     pub fn new(store: Arc<SqliteStore>, runtime: Handle) -> Self {
-        let secrets = platform_secrets(&runtime);
         Self {
             store,
-            secrets,
-            signing: Arc::new(KeyringSigningStore::default()),
+            vault: Vault::default(),
             environment: Environment::default(),
             clients: OAuthClients::default(),
             clock: Arc::new(SystemClock),
@@ -224,19 +219,11 @@ impl Mail {
         self
     }
 
-    /// With another store of account secrets, in place of the platform's: a test's.
+    /// With another vault, in place of the platform's under the service `mailo`: a Profile's own
+    /// (`Vault::new` with `Profile::signing_service`), or a test's.
     #[must_use]
-    pub fn with_secrets(mut self, secrets: Arc<dyn AccountSecrets>) -> Self {
-        self.secrets = secrets;
-        self
-    }
-
-    /// With another store of signing keys, in place of the platform's under the service `mailo`: a
-    /// Profile's own (`KeyringSigningStore::for_service`, with `Profile::signing_service`), or a
-    /// test's.
-    #[must_use]
-    pub fn with_signing(mut self, signing: Arc<dyn SigningStore>) -> Self {
-        self.signing = signing;
+    pub fn with_vault(mut self, vault: Vault) -> Self {
+        self.vault = vault;
         self
     }
 
@@ -245,15 +232,10 @@ impl Mail {
         &self.store
     }
 
-    /// Where account secrets are kept.
-    pub fn secrets(&self) -> Arc<dyn AccountSecrets> {
-        self.secrets.clone()
-    }
-
-    /// Where signing keys are kept: OpenPGP secret keys and S/MIME private keys, which are mailo's
-    /// own and not an account's.
-    pub fn signing(&self) -> Arc<dyn SigningStore> {
-        self.signing.clone()
+    /// Where mailo keeps its secrets: an account's passwords and tokens, and the OpenPGP and
+    /// S/MIME keys, which are mailo's own and not an account's.
+    pub fn vault(&self) -> Vault {
+        self.vault.clone()
     }
 
     /// What the program was started with.
@@ -346,7 +328,6 @@ pub struct DiscoverOps<'a>(pub(crate) &'a Mail);
 #[cfg(test)]
 mod tests {
     use super::*;
-    use account_secrets::MemorySecrets;
 
     fn handle() -> (Mail, tokio::runtime::Runtime) {
         let store = Arc::new(mail_store::testing::in_memory());
@@ -354,8 +335,7 @@ mod tests {
             .enable_all()
             .build()
             .unwrap();
-        let mail = Mail::new(store, runtime.handle().clone())
-            .with_secrets(Arc::new(MemorySecrets::default()));
+        let mail = Mail::new(store, runtime.handle().clone()).with_vault(Vault::in_memory());
         (mail, runtime)
     }
 

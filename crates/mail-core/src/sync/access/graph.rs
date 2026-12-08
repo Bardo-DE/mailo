@@ -33,7 +33,7 @@ async fn built(run: &Run<'_>, mode: Mode) -> Result<AccountEngine<OverHttp>, Fai
 
 /// [`built`], after making sure of a Graph token valid now.
 async fn signed_engine(run: &Run<'_>) -> Result<AccountEngine<OverHttp>, Failure> {
-    sending_token(run.account, run.secrets.as_ref(), run.registry, run.now).await?;
+    sending_token(run.account, &run.secrets, run.registry, run.now).await?;
     built(run, Mode::Once).await
 }
 

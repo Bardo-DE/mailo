@@ -5,7 +5,6 @@
 //! no daemon: it answers just enough of the protocol for one `UID FETCH`.
 
 use crate::support::{account, caps, now, with_password};
-use account_secrets::MemorySecrets;
 use mail_domain::*;
 use mail_secrets::ClientRegistry;
 use mail_store::{SqliteStore, Store};
@@ -109,12 +108,12 @@ fn held_body(store: &SqliteStore, id: MessageId) -> Option<String> {
 fn a_body_fetched_on_demand_is_stored_for_the_reader() {
     let (store, id) = account_with_header_only_message(serve_one());
     assert!(held_body(&store, id).is_none(), "seeded with a body");
-    let secrets = MemorySecrets::default();
+    let secrets = mail_secrets::Vault::in_memory();
     with_password(&secrets, "s3cr3t-pass");
 
     crate::blocking::fetch_body_with(
         store.clone(),
-        Arc::new(secrets),
+        secrets.clone(),
         &ClientRegistry::default(),
         id,
         now(),
@@ -130,7 +129,7 @@ fn a_missing_credential_asks_for_a_new_sign_in() {
     let (store, id) = account_with_header_only_message(1);
     let (retry, why) = crate::blocking::fetch_body_with(
         store,
-        Arc::new(MemorySecrets::default()),
+        mail_secrets::Vault::in_memory(),
         &ClientRegistry::default(),
         id,
         now(),
@@ -145,11 +144,11 @@ fn a_missing_credential_asks_for_a_new_sign_in() {
 fn an_unreachable_server_can_be_tried_again_later() {
     // Port 1 refuses.
     let (store, id) = account_with_header_only_message(1);
-    let secrets = MemorySecrets::default();
+    let secrets = mail_secrets::Vault::in_memory();
     with_password(&secrets, "s3cr3t-pass");
     let (retry, why) = crate::blocking::fetch_body_with(
         store.clone(),
-        Arc::new(secrets),
+        secrets.clone(),
         &ClientRegistry::default(),
         id,
         now(),

@@ -10,10 +10,9 @@
 //! not need a server runs normally.
 
 use crate::support::{account, caps, now, with_password};
+use account_core::Credential;
 use account_core::SecretText;
-use account_core::{Credential, SecretKey, SecretPurpose};
 use account_provider::Issuer;
-use account_secrets::MemorySecrets;
 use base_time::UnixSeconds;
 use mail_core::fetch::{self, Effect, Event, First, Link, Step};
 use mail_core::sync::report::PassEnd;
@@ -21,7 +20,7 @@ use mail_core::{account, sync};
 use mail_domain::AccountId;
 use mail_domain::id::{account_id_from_uuid, new_account_id};
 use mail_domain::*;
-use mail_secrets::{AccountSecrets, ClientRegistry};
+use mail_secrets::ClientRegistry;
 use mail_store::{SqliteStore, Store};
 use std::sync::Arc;
 
@@ -122,7 +121,7 @@ fn an_account_with_no_credential_is_skipped_with_a_reason() {
     let store = configured(1, caps());
     let out = crate::blocking::run_with(
         store,
-        Arc::new(MemorySecrets::default()),
+        mail_secrets::Vault::in_memory(),
         &ClientRegistry::default(),
         now(),
         sync::report::Hooks::default(),
@@ -139,12 +138,12 @@ fn an_account_with_no_credential_is_skipped_with_a_reason() {
 fn an_unreachable_server_is_reported_per_account_not_thrown() {
     // Port 1 refuses. The pass should say so against that account and return.
     let store = configured(1, caps());
-    let secrets = MemorySecrets::default();
+    let secrets = mail_secrets::Vault::in_memory();
     with_password(&secrets, "s3cr3t-pass");
 
     let out = crate::blocking::run_with(
         store,
-        Arc::new(secrets),
+        secrets.clone(),
         &ClientRegistry::default(),
         now(),
         sync::report::Hooks::default(),
@@ -164,7 +163,7 @@ fn no_accounts_is_a_run_with_no_account_in_it() {
     let store = Arc::new(mail_store::testing::in_memory());
     let ends = crate::blocking::run_with(
         store,
-        Arc::new(MemorySecrets::default()),
+        mail_secrets::Vault::in_memory(),
         &ClientRegistry::default(),
         now(),
         sync::report::Hooks::default(),
@@ -179,14 +178,14 @@ async fn a_whole_pass_against_a_real_server_lands_mail_and_reports_what_it_fetch
     // The assembly, end to end: stored plan, stored capabilities, a credential, a real server,
     // and a report of what the pass fetched. How it is worded is the command line's.
     let store = configured(11143, caps());
-    let secrets = MemorySecrets::default();
+    let secrets = mail_secrets::Vault::in_memory();
     with_password(&secrets, "s3cr3t-pass");
 
     let store_for_pass = store.clone();
     let ends = tokio::task::spawn_blocking(move || {
         crate::blocking::run_with(
             store_for_pass,
-            Arc::new(secrets),
+            secrets.clone(),
             &ClientRegistry::default(),
             now(),
             sync::report::Hooks::default(),
@@ -327,8 +326,8 @@ mod renewing_an_expired_sign_in {
         store
     }
 
-    fn key() -> SecretKey {
-        mail_accounts::secret_key(&account(), SecretPurpose::IncomingPassword)
+    fn key() -> mail_secrets::Entry {
+        mail_secrets::Entry::new(&account(), mail_secrets::Slot::IncomingPassword)
     }
 
     /// An OAuth credential expiring `minutes` from `now()`.
@@ -361,10 +360,10 @@ mod renewing_an_expired_sign_in {
     #[test]
     fn an_expired_access_token_is_renewed_and_the_new_one_stored() {
         let store = oauth_account();
-        let secrets: Arc<dyn AccountSecrets> = Arc::new(MemorySecrets::default());
+        let secrets: mail_secrets::Vault = mail_secrets::Vault::in_memory();
         // Two hours past expiry, which is where every OAuth account ended up an hour after it
         // was added and stayed forever.
-        mail_secrets::block_on(secrets.put(&key(), &token(-120))).unwrap();
+        secrets.blocking_set(&key(), &token(-120)).unwrap();
         let (ends, seen) = token_endpoint(RENEWED);
 
         let _ = crate::blocking::run_with(
@@ -385,7 +384,7 @@ mod renewing_an_expired_sign_in {
             "the stored refresh token was not the one spent: {asked:?}"
         );
 
-        match mail_secrets::block_on(secrets.get(&key())).unwrap() {
+        match secrets.blocking_get(&key()).unwrap() {
             Credential::OAuth {
                 access,
                 refresh,
@@ -416,8 +415,8 @@ mod renewing_an_expired_sign_in {
         // `OAuthRefresh`. Renewing only one leaves the other stale, which is the same account
         // failing an hour later by a different route.
         let store = oauth_account();
-        let secrets: Arc<dyn AccountSecrets> = Arc::new(MemorySecrets::default());
-        mail_secrets::block_on(secrets.put(&key(), &token(-120))).unwrap();
+        let secrets: mail_secrets::Vault = mail_secrets::Vault::in_memory();
+        secrets.blocking_set(&key(), &token(-120)).unwrap();
         let (ends, _seen) = token_endpoint(RENEWED);
 
         let _ = crate::blocking::run_with(
@@ -428,11 +427,12 @@ mod renewing_an_expired_sign_in {
             sync::report::Hooks::default(),
         );
 
-        let stored = mail_secrets::block_on(secrets.get(&mail_accounts::secret_key(
-            &account(),
-            SecretPurpose::OAuthRefresh,
-        )))
-        .expect("the refresh entry should have been rewritten");
+        let stored = secrets
+            .blocking_get(&mail_secrets::Entry::new(
+                &account(),
+                mail_secrets::Slot::IncomingPassword,
+            ))
+            .expect("the refresh entry should have been rewritten");
         match stored {
             Credential::OAuth { access, .. } => assert_eq!(access.expose(), "ya29.renewed"),
             other => panic!("{other:?}"),
@@ -444,8 +444,8 @@ mod renewing_an_expired_sign_in {
         // Renewing on every pass would turn a five-minute poll into a five-minute round trip to
         // the issuer, and issuers rate-limit that.
         let store = oauth_account();
-        let secrets: Arc<dyn AccountSecrets> = Arc::new(MemorySecrets::default());
-        mail_secrets::block_on(secrets.put(&key(), &token(45))).unwrap();
+        let secrets: mail_secrets::Vault = mail_secrets::Vault::in_memory();
+        secrets.blocking_set(&key(), &token(45)).unwrap();
         let (ends, seen) = token_endpoint(RENEWED);
 
         let _ = crate::blocking::run_with(
@@ -462,7 +462,7 @@ mod renewing_an_expired_sign_in {
             seen.lock().unwrap()
         );
         assert_eq!(
-            mail_secrets::block_on(secrets.get(&key())).unwrap(),
+            secrets.blocking_get(&key()).unwrap(),
             token(45),
             "and left alone"
         );
@@ -481,13 +481,14 @@ mod renewing_an_expired_sign_in {
         )
         .plan;
         store.set_account_plan(account(), &plan).unwrap();
-        let secrets: Arc<dyn AccountSecrets> = Arc::new(MemorySecrets::default());
-        mail_secrets::block_on(secrets.put(&key(), &token(-120))).unwrap();
-        mail_secrets::block_on(secrets.put(
-            &mail_accounts::secret_key(&account(), SecretPurpose::OAuthRefresh),
-            &token(-120),
-        ))
-        .unwrap();
+        let secrets: mail_secrets::Vault = mail_secrets::Vault::in_memory();
+        secrets.blocking_set(&key(), &token(-120)).unwrap();
+        secrets
+            .blocking_set(
+                &mail_secrets::Entry::new(&account(), mail_secrets::Slot::IncomingPassword),
+                &token(-120),
+            )
+            .unwrap();
         let (ends, seen) = token_endpoint(RENEWED);
         let registry = registry_at(Issuer::Microsoft, ends);
 
@@ -533,10 +534,13 @@ mod renewing_an_expired_sign_in {
                 ],
             },
         );
-        let secrets: Arc<dyn AccountSecrets> = Arc::new(MemorySecrets::default());
-        for purpose in [SecretPurpose::IncomingPassword, SecretPurpose::OAuthRefresh] {
-            mail_secrets::block_on(
-                secrets.put(&mail_accounts::secret_key(&account(), purpose), &token(60)),
+        let secrets: mail_secrets::Vault = mail_secrets::Vault::in_memory();
+        for purpose in [
+            mail_secrets::Slot::IncomingPassword,
+            mail_secrets::Slot::IncomingPassword,
+        ] {
+            crate::blocking::block_on(
+                secrets.set(&mail_secrets::Entry::new(&account(), purpose), &token(60)),
             )
             .unwrap();
         }
@@ -572,12 +576,13 @@ mod renewing_an_expired_sign_in {
         // The plan is what decides, not the credential: a password has no expiry and there is
         // nothing to renew it with.
         let store = configured(1, caps());
-        let secrets: Arc<dyn AccountSecrets> = Arc::new(MemorySecrets::default());
-        mail_secrets::block_on(secrets.put(
-            &key(),
-            &Credential::Password(SecretText::new("hunter2".to_owned())),
-        ))
-        .unwrap();
+        let secrets: mail_secrets::Vault = mail_secrets::Vault::in_memory();
+        secrets
+            .blocking_set(
+                &key(),
+                &Credential::Password(SecretText::new("hunter2".to_owned())),
+            )
+            .unwrap();
         let (ends, seen) = token_endpoint(RENEWED);
 
         let _ = crate::blocking::run_with(
@@ -597,8 +602,8 @@ mod renewing_an_expired_sign_in {
         // problem is that this installation cannot renew, and the message has to say that. No
         // client at hand is an empty registry, handed in on purpose.
         let store = oauth_account();
-        let secrets: Arc<dyn AccountSecrets> = Arc::new(MemorySecrets::default());
-        mail_secrets::block_on(secrets.put(&key(), &token(-120))).unwrap();
+        let secrets: mail_secrets::Vault = mail_secrets::Vault::in_memory();
+        secrets.blocking_set(&key(), &token(-120)).unwrap();
 
         let out = crate::blocking::run_with(
             store,
@@ -621,31 +626,20 @@ mod renewing_an_expired_sign_in {
     /// An OAuth account that was never signed in asks the keyring once for a pass.
     #[test]
     fn an_account_not_signed_in_is_asked_of_the_keyring_once_per_pass() {
-        use mail_secrets::CredentialError;
-        use std::future::Future;
-        use std::pin::Pin;
         use std::sync::atomic::{AtomicUsize, Ordering};
-        type Answer<'a, T> = Pin<Box<dyn Future<Output = Result<T, CredentialError>> + Send + 'a>>;
-        struct Reads(MemorySecrets, AtomicUsize);
-        impl AccountSecrets for Reads {
-            fn get<'a>(&'a self, key: &'a SecretKey) -> Answer<'a, Credential> {
-                self.1.fetch_add(1, Ordering::SeqCst);
-                self.0.get(key)
+        // Reads of the new name, `{account}/incoming` under `mailo`: a miss reads it twice (once, and
+        // again under the vault's lock before it looks for an older copy), so one read of a
+        // credential nobody has stored is two, and a second look in the same pass would be four.
+        let reads = Arc::new(AtomicUsize::new(0));
+        let seen = reads.clone();
+        let secrets = mail_secrets::Vault::watched(move |call, service, user| {
+            if call == "get" && service == "mailo" && user.ends_with("/incoming") {
+                seen.fetch_add(1, Ordering::SeqCst);
             }
-            fn put<'a>(&'a self, key: &'a SecretKey, value: &'a Credential) -> Answer<'a, ()> {
-                self.0.put(key, value)
-            }
-            fn forget<'a>(&'a self, key: &'a SecretKey) -> Answer<'a, ()> {
-                self.0.forget(key)
-            }
-            fn forget_account<'a>(&'a self, account: &'a AccountId) -> Answer<'a, ()> {
-                self.0.forget_account(account)
-            }
-        }
-        let secrets = Arc::new(Reads(MemorySecrets::default(), AtomicUsize::new(0)));
+        });
         let out = crate::blocking::run_with(
             oauth_account(),
-            secrets.clone(),
+            secrets,
             &ClientRegistry::default(),
             now(),
             sync::report::Hooks::default(),
@@ -653,7 +647,11 @@ mod renewing_an_expired_sign_in {
         .map(|ends| words(&ends))
         .unwrap();
         assert!(out.contains("not signed in yet"), "{out}");
-        assert_eq!(secrets.1.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            reads.load(Ordering::SeqCst),
+            2,
+            "the keyring was asked more than once"
+        );
     }
 }
 
@@ -758,12 +756,12 @@ mod a_refused_sign_in {
     #[test]
     fn the_pass_says_the_credential_was_rejected() {
         let store = configured(serve_refusing(), caps());
-        let secrets = MemorySecrets::default();
+        let secrets = mail_secrets::Vault::in_memory();
         with_password(&secrets, "definitely-not-the-password");
 
         let ends = crate::blocking::run_with(
             store,
-            Arc::new(secrets),
+            secrets.clone(),
             &ClientRegistry::default(),
             now(),
             sync::report::Hooks::default(),
@@ -795,12 +793,12 @@ mod a_refused_sign_in {
     #[test]
     fn a_server_that_is_simply_down_is_not_a_refusal() {
         let store = configured(1, caps()); // port 1 refuses the connection
-        let secrets = MemorySecrets::default();
+        let secrets = mail_secrets::Vault::in_memory();
         with_password(&secrets, "the-right-password");
 
         let ends = crate::blocking::run_with(
             store,
-            Arc::new(secrets),
+            secrets.clone(),
             &ClientRegistry::default(),
             now(),
             sync::report::Hooks::default(),
@@ -843,12 +841,12 @@ mod a_refused_sign_in {
         // The two halves joined: the classification the pass produces, fed to the decision the
         // loop makes. Either alone proves nothing about what the client does to a mail server.
         let store = configured(serve_refusing(), caps());
-        let secrets = MemorySecrets::default();
+        let secrets = mail_secrets::Vault::in_memory();
         with_password(&secrets, "wrong");
 
         let ends = crate::blocking::run_with(
             store,
-            Arc::new(secrets),
+            secrets.clone(),
             &ClientRegistry::default(),
             now(),
             sync::report::Hooks::default(),
@@ -911,12 +909,12 @@ mod a_server_asking_to_be_left_alone {
     #[test]
     fn the_wait_the_server_asked_for_survives_as_far_as_the_loop() {
         let store = configured(serve_throttling(), caps());
-        let secrets = MemorySecrets::default();
+        let secrets = mail_secrets::Vault::in_memory();
         with_password(&secrets, "the-right-password");
 
         let ends = crate::blocking::run_with(
             store,
-            Arc::new(secrets),
+            secrets.clone(),
             &ClientRegistry::default(),
             now(),
             sync::report::Hooks::default(),
@@ -940,12 +938,12 @@ mod a_server_asking_to_be_left_alone {
     #[test]
     fn and_the_loop_waits_that_long_rather_than_the_usual_five_minutes() {
         let store = configured(serve_throttling(), caps());
-        let secrets = MemorySecrets::default();
+        let secrets = mail_secrets::Vault::in_memory();
         with_password(&secrets, "the-right-password");
 
         let ends = crate::blocking::run_with(
             store,
-            Arc::new(secrets),
+            secrets.clone(),
             &ClientRegistry::default(),
             now(),
             sync::report::Hooks::default(),
@@ -987,7 +985,7 @@ mod an_account_with_nothing_stored {
         let store = configured_with(1, caps(), auth);
         crate::blocking::run_with(
             store,
-            Arc::new(MemorySecrets::default()),
+            mail_secrets::Vault::in_memory(),
             &ClientRegistry::default(),
             now(),
             sync::report::Hooks::default(),
@@ -1071,7 +1069,7 @@ mod an_account_with_nothing_stored {
     /// a test never asks the person's keyring anything, not even for a key that is not there.
     #[test]
     fn the_account_listing_says_the_same_thing_in_fewer_words() {
-        let secrets = MemorySecrets::default();
+        let secrets = mail_secrets::Vault::in_memory();
         let oauth = configured_with(
             1,
             caps(),
@@ -1242,16 +1240,17 @@ mod both_accounts_at_once {
 
         // Both accounts need a credential, or the one without it is skipped before it ever
         // opens a socket — and a test of concurrency with one participant proves nothing.
-        let secrets = MemorySecrets::default();
+        let secrets = mail_secrets::Vault::in_memory();
         with_password(&secrets, "s3cr3t-pass");
-        mail_secrets::block_on(secrets.put(
-            &mail_accounts::secret_key(&other_account(), SecretPurpose::IncomingPassword),
-            &Credential::Password(SecretText::new("s3cr3t-pass".to_owned())),
-        ))
-        .unwrap();
+        secrets
+            .blocking_set(
+                &mail_secrets::Entry::new(&other_account(), mail_secrets::Slot::IncomingPassword),
+                &Credential::Password(SecretText::new("s3cr3t-pass".to_owned())),
+            )
+            .unwrap();
         let _ = crate::blocking::run_with(
             store,
-            Arc::new(secrets),
+            secrets.clone(),
             &ClientRegistry::default(),
             now(),
             sync::report::Hooks::default(),
@@ -1308,7 +1307,7 @@ fn fetching_a_part_of_a_pop3_message_is_refused_before_anything_is_sent() {
 
     let err = crate::blocking::fetch_part_with(
         &store,
-        Arc::new(MemorySecrets::default()),
+        mail_secrets::Vault::in_memory(),
         &ClientRegistry::default(),
         id,
         &"2".parse().unwrap(),

@@ -37,7 +37,8 @@ mail-engine = { path = ".", features = ["testing"] }
 mail-store = { workspace = true, features = ["testing"] }
 base-time.workspace = true
 account-provider.workspace = true
-account-secrets = { workspace = true, features = ["testing"] }
+# The vault a test keeps its secrets in (`Vault::in_memory`): the program never has it.
+mail-secrets = { workspace = true, features = ["testing"] }
 base64.workspace = true
 serde_json.workspace = true
 reqwest = { workspace = true, features = ["rustls-no-provider"] }

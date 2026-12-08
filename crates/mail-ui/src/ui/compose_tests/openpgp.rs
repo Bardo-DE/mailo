@@ -1,7 +1,6 @@
 //! OpenPGP from the composer: ⋯ › Security and the Security row write the draft, what stands in the way is said in the
 //! warning bar before anything is queued, and a locked key is asked for there.
 
-use mail_client::testing::MapSigningStore;
 use mail_client::testing::Store;
 use rand::SeedableRng;
 
@@ -57,7 +56,7 @@ fn asking(store: &SqliteStore, openpgp: Option<Mode>) -> Draft {
 }
 
 /// The page for `draft`, with `secrets` as the window's keyring.
-fn window(store: Arc<SqliteStore>, draft: Draft, secrets: Arc<MapSigningStore>) -> (Window, Seen) {
+fn window(store: Arc<SqliteStore>, draft: Draft, secrets: mail_client::Vault) -> (Window, Seen) {
     window_with(
         store,
         draft,
@@ -156,7 +155,11 @@ fn the_row_writes_the_drafts_openpgp() {
 async fn security_is_chosen_from_the_more_menu_and_drawn_only_while_set() {
     let (store, _dir) = seeded();
     let draft = asking(&store, None);
-    let (mut window, _seen) = window(store.clone(), draft.clone(), Arc::default());
+    let (mut window, _seen) = window(
+        store.clone(),
+        draft.clone(),
+        mail_client::Vault::in_memory(),
+    );
     let markup = window.render();
     assert!(!markup.contains("data-row=\"security\""), "{markup}");
     let mut page = window.page();
@@ -190,10 +193,10 @@ async fn security_is_chosen_from_the_more_menu_and_drawn_only_while_set() {
 #[tokio::test]
 async fn no_key_for_a_recipient_names_them_and_holds_the_send_until_a_choice() {
     let (store, _dir) = seeded();
-    let secrets = Arc::new(MapSigningStore::default());
+    let secrets = mail_client::Vault::in_memory();
     mail_client::testing::core::pgp::keys::generate(
         &store,
-        secrets.as_ref(),
+        &secrets,
         "me@example.test",
         jiff::Timestamp::now(),
     )
@@ -259,10 +262,10 @@ async fn no_key_for_a_recipient_names_them_and_holds_the_send_until_a_choice() {
 #[tokio::test]
 async fn a_key_found_by_looking_up_clears_the_bar_and_the_send_goes_encrypted() {
     let (store, _dir) = seeded();
-    let secrets = Arc::new(MapSigningStore::default());
+    let secrets = mail_client::Vault::in_memory();
     mail_client::testing::core::pgp::keys::generate(
         &store,
-        secrets.as_ref(),
+        &secrets,
         "me@example.test",
         jiff::Timestamp::now(),
     )
@@ -279,7 +282,7 @@ async fn a_key_found_by_looking_up_clears_the_bar_and_the_send_goes_encrypted() 
             let found = client
                 .keys()
                 .import(
-                    &MapSigningStore::default(),
+                    &mail_client::Vault::in_memory(),
                     armored.as_bytes(),
                     jiff::Timestamp::now(),
                 )
@@ -324,7 +327,7 @@ async fn a_key_found_by_looking_up_clears_the_bar_and_the_send_goes_encrypted() 
 async fn no_key_of_ones_own_offers_to_make_one() {
     let (store, _dir) = seeded();
     let draft = asking(&store, Some(Mode::Sign));
-    let (mut window, seen) = window(store.clone(), draft, Arc::default());
+    let (mut window, seen) = window(store.clone(), draft, mail_client::Vault::in_memory());
     let after = click(
         &mut window.dom,
         seen.one("aria-label", mail_ui_model::copy::controls::SEND),
@@ -348,7 +351,7 @@ async fn no_key_of_ones_own_offers_to_make_one() {
 #[tokio::test]
 async fn a_locked_key_is_asked_for_in_the_bar_and_a_wrong_passphrase_said() {
     let (store, _dir) = seeded();
-    let secrets = Arc::new(MapSigningStore::default());
+    let secrets = mail_client::Vault::in_memory();
     let passphrase = "kestrel over the hill";
     let key = mail_crypto::openpgp::generate(
         "Me <me@example.test>",
@@ -360,7 +363,7 @@ async fn a_locked_key_is_asked_for_in_the_bar_and_a_wrong_passphrase_said() {
     .unwrap();
     mail_client::testing::core::pgp::keys::import(
         &store,
-        secrets.as_ref(),
+        &secrets,
         key.armored().unwrap().as_bytes(),
         jiff::Timestamp::now(),
     )
@@ -433,10 +436,10 @@ async fn a_locked_key_is_asked_for_in_the_bar_and_a_wrong_passphrase_said() {
 pub(in crate::ui) async fn drawn_states() -> String {
     let (store, _dir) = seeded();
     let draft = asking(&store, Some(Mode::Encrypt));
-    let secrets = Arc::new(MapSigningStore::default());
+    let secrets = mail_client::Vault::in_memory();
     mail_client::testing::core::pgp::keys::generate(
         &store,
-        secrets.as_ref(),
+        &secrets,
         "me@example.test",
         jiff::Timestamp::now(),
     )

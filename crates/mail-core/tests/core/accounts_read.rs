@@ -211,9 +211,7 @@ fn removing_an_account_drops_its_syncing_choices_from_the_file() {
         .build()
         .unwrap();
     let mail = mail_core::Mail::new(store, runtime.handle().clone())
-        .with_secrets(std::sync::Arc::new(
-            account_secrets::MemorySecrets::default(),
-        ))
+        .with_vault(mail_secrets::Vault::in_memory())
         .with_config(Some(dir.path().to_path_buf()));
     runtime.block_on(mail.accounts().remove(id(1))).unwrap();
     let after = mail_core::offline::load(dir.path());
@@ -244,9 +242,8 @@ fn a_call_for_an_account_whose_plan_does_not_read_is_told_why() {
         .enable_all()
         .build()
         .unwrap();
-    let mail = mail_core::Mail::new(store, runtime.handle().clone()).with_secrets(
-        std::sync::Arc::new(account_secrets::MemorySecrets::default()),
-    );
+    let mail = mail_core::Mail::new(store, runtime.handle().clone())
+        .with_vault(mail_secrets::Vault::in_memory());
     let sync = mail.sync();
     let broken = runtime.block_on(sync.quota(id(5)));
     assert!(

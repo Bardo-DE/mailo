@@ -8,13 +8,11 @@
 use crate::error::{CoreError, Logged};
 use jiff::Timestamp;
 use mail_domain::AccountId;
-use mail_domain::signing::{SigningKeyRef, SigningSecret};
 use mail_domain::*;
 use mail_editor::{FORWARDED, plain_to_flowed};
 use mail_logic::picture::PictureSize;
 use mail_logic::snooze::TimeError;
-use mail_net::Failure;
-use mail_secrets::CredentialError;
+use mail_secrets::Vault;
 use mail_store::{SqliteStore, Store};
 
 /// The recipient box's two directions: [`mail_logic::compose::addresses`], with the error a
@@ -1227,7 +1225,7 @@ fn on_its_way(state: &SendState) -> bool {
 /// until it does the message is safe across a restart.
 ///
 /// For a draft that is neither signed nor encrypted: a draft that asks to be has no keys here
-/// and is refused (see [`send_with`], over the [`Mail::signing`](crate::Mail::signing) store,
+/// and is refused (see [`send_with`], over the [`Mail::vault`](crate::Mail::vault),
 /// for one that may be).
 pub fn send(
     store: &SqliteStore,
@@ -1236,35 +1234,11 @@ pub fn send(
 ) -> Result<(Draft, mail_mime::Posting), CoreError> {
     Ok(send_with(
         store,
-        &NoKeys,
+        &Vault::unavailable(),
         &crate::pgp::no_passphrase,
         draft,
         now,
     )?)
-}
-
-/// A store of signing keys with none in it, for the sends that carry none: a draft that asks to be
-/// signed or encrypted is refused rather than looked up in a keyring this function was not given.
-struct NoKeys;
-
-impl mail_secrets::SigningStore for NoKeys {
-    fn get(&self, _: &SigningKeyRef) -> Result<SigningSecret, CredentialError> {
-        Err(Self::refusal())
-    }
-
-    fn put(&self, _: &SigningKeyRef, _: &SigningSecret) -> Result<(), CredentialError> {
-        Err(Self::refusal())
-    }
-
-    fn forget(&self, _: &SigningKeyRef) -> Result<(), CredentialError> {
-        Err(Self::refusal())
-    }
-}
-
-impl NoKeys {
-    fn refusal() -> CredentialError {
-        CredentialError::Secrets(Failure::said("no signing keys are available to this send"))
-    }
 }
 
 /// Why a send was refused, typed so a caller can act on it: an OpenPGP key that needs its
@@ -1329,7 +1303,7 @@ impl SendError {
 /// for its passphrase named.
 pub fn send_with(
     store: &SqliteStore,
-    secrets: &dyn mail_secrets::SigningStore,
+    secrets: &mail_secrets::Vault,
     ask: crate::pgp::Ask<'_>,
     draft: DraftId,
     now: Timestamp,
@@ -1359,7 +1333,7 @@ pub fn send_later(
 /// [`send_later`], with the keyring and the passphrase prompt named, as [`send_with`] has them.
 pub fn send_later_with(
     store: &SqliteStore,
-    secrets: &dyn mail_secrets::SigningStore,
+    secrets: &mail_secrets::Vault,
     ask: crate::pgp::Ask<'_>,
     draft: DraftId,
     phrase: &str,
@@ -1398,7 +1372,7 @@ pub fn queue(
 ) -> Result<(Draft, mail_mime::Posting), CoreError> {
     queue_inner(
         store,
-        &NoKeys,
+        &Vault::unavailable(),
         &crate::pgp::no_passphrase,
         (draft, PictureSize::Actual),
         (leaves, None),
@@ -1413,7 +1387,7 @@ pub fn queue(
 /// frozen, so what the outbox holds is already signed and encrypted — see `protect::Seal`.
 pub fn queue_with(
     store: &SqliteStore,
-    secrets: &dyn mail_secrets::SigningStore,
+    secrets: &mail_secrets::Vault,
     ask: crate::pgp::Ask<'_>,
     draft: DraftId,
     leaves: Leaves,
@@ -1428,7 +1402,7 @@ pub fn queue_with(
 /// not draw, unless `pictures` is [`PictureSize::Actual`].
 pub fn queue_sized(
     store: &SqliteStore,
-    secrets: &dyn mail_secrets::SigningStore,
+    secrets: &mail_secrets::Vault,
     ask: crate::pgp::Ask<'_>,
     draft: DraftId,
     leaves: Leaves,
@@ -1443,7 +1417,7 @@ pub fn queue_sized(
 /// send, so a send is never queued without the reminder the person asked for or the reverse.
 pub fn queue_reminding(
     store: &SqliteStore,
-    secrets: &dyn mail_secrets::SigningStore,
+    secrets: &mail_secrets::Vault,
     ask: crate::pgp::Ask<'_>,
     (draft, pictures): (DraftId, PictureSize),
     (leaves, remind): (Leaves, Option<Timestamp>),
@@ -1466,7 +1440,7 @@ const DECISIONS: usize = 3;
 
 fn queue_inner(
     store: &SqliteStore,
-    secrets: &dyn mail_secrets::SigningStore,
+    secrets: &mail_secrets::Vault,
     ask: crate::pgp::Ask<'_>,
     (draft, pictures): (DraftId, PictureSize),
     (leaves, remind): (Leaves, Option<Timestamp>),

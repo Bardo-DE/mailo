@@ -5,7 +5,6 @@
 //! what a person watching the list would have seen. The store's own commits are counted too.
 
 use crate::fixture::{acct_account, inbox, now};
-use account_secrets::MemorySecrets;
 use mail_domain::*;
 use mail_engine::AccountEngine;
 use mail_proto::{Backend, IoReady, Progress, ProtoOutcome};
@@ -174,7 +173,7 @@ fn fixture(count: u32, stop_after: Option<(usize, watch::Sender<bool>)>) -> Fixt
         plan,
         backend,
         store.clone(),
-        Arc::new(MemorySecrets::default()),
+        mail_secrets::Vault::in_memory(),
     );
     Fixture {
         engine,

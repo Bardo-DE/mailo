@@ -87,9 +87,7 @@ fn window(dress: impl FnOnce(&mut Page), before: Before) -> (String, Work) {
             write.when = When::Tomorrow;
             let sent = life::send(
                 &crate::ui::fixtures::client(&built.store),
-                &mail_client::SigningKeys::new(std::sync::Arc::new(
-                    mail_client::testing::MapSigningStore::default(),
-                )),
+                &mail_client::Vault::in_memory(),
                 &mut write,
                 Anyway::Yes,
                 jiff::SignedDuration::from_secs(5),

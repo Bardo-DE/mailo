@@ -37,7 +37,7 @@ use mail_domain::*;
 use mail_logic::accounts::Accounts;
 use mail_runtime::graph::push::subscriptions;
 use mail_runtime::{Cancel, RuntimeError, Woke};
-use mail_secrets::{AccountSecrets, ClientRegistry};
+use mail_secrets::ClientRegistry;
 use mail_store::SqliteStore;
 use std::sync::Arc;
 use std::time::Duration;
@@ -137,7 +137,7 @@ impl crate::mail::SyncOps<'_> {
         let accounts = mail.roster().map_err(|e| unsupported(&e.to_string()))?;
         listen_with(
             mail.store().clone(),
-            mail.secrets(),
+            mail.vault(),
             &registry,
             &accounts,
             account,
@@ -165,7 +165,7 @@ pub struct Watch {
 /// [`SyncOps::listen`](crate::SyncOps), with the secret store named, so a test can run it.
 pub async fn listen_with(
     store: Arc<SqliteStore>,
-    secrets: Arc<dyn AccountSecrets>,
+    secrets: mail_secrets::Vault,
     registry: &ClientRegistry,
     accounts: &Accounts,
     account: AccountId,
@@ -190,7 +190,7 @@ pub async fn listen_with(
 /// test's own listener.
 pub async fn listen_at(
     store: Arc<SqliteStore>,
-    secrets: Arc<dyn AccountSecrets>,
+    secrets: mail_secrets::Vault,
     registry: &ClientRegistry,
     subscriptions: &str,
     account: &Configured,
@@ -332,7 +332,7 @@ mod tests {
         let (store, account) = configured_account();
         let run = Run {
             store: &store,
-            secrets: Arc::new(account_secrets::MemorySecrets::default()),
+            secrets: mail_secrets::Vault::in_memory(),
             registry: &ClientRegistry::default(),
             now: jiff::Timestamp::now(),
             account: &account,

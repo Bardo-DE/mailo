@@ -7,16 +7,14 @@
 
 use crate::jmap_fake;
 
+use account_core::Credential;
 use account_core::SecretText;
-use account_core::{Credential, SecretPurpose};
-use account_secrets::MemorySecrets;
 use jiff::Timestamp;
 use jmap_fake::{Fake, PASSWORD, USER};
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_runtime::{JmapEngine, Searched, SyncReport, Woke};
-use mail_secrets::AccountSecrets;
 use mail_store::{SqliteStore, Store};
 use std::sync::Arc;
 use std::time::Duration;
@@ -52,16 +50,17 @@ async fn setup() -> Setup {
     let store = Arc::new(SqliteStore::in_memory(dir.path()).unwrap());
     let preset = presets::jmap(USER, &fake.session_url(), HttpAuth::Basic);
     mail_store::testing::seed_account_plan(&store, acct_account(), USER, &preset.plan, Some(now()));
-    let secrets: Arc<dyn AccountSecrets> = Arc::new(MemorySecrets::default());
+    let secrets: mail_secrets::Vault = mail_secrets::Vault::in_memory();
     for purpose in [
-        SecretPurpose::IncomingPassword,
-        SecretPurpose::OutgoingPassword,
+        mail_secrets::Slot::IncomingPassword,
+        mail_secrets::Slot::OutgoingPassword,
     ] {
-        mail_secrets::block_on(secrets.put(
-            &mail_accounts::secret_key(&acct_account(), purpose),
-            &Credential::Password(SecretText::new(PASSWORD.to_owned())),
-        ))
-        .unwrap();
+        secrets
+            .blocking_set(
+                &mail_secrets::Entry::new(&acct_account(), purpose),
+                &Credential::Password(SecretText::new(PASSWORD.to_owned())),
+            )
+            .unwrap();
     }
     let engine = JmapEngine::new(acct_account(), preset.plan, store.clone(), secrets).unwrap();
     Setup {
@@ -527,12 +526,13 @@ async fn a_push_with_a_new_state_wakes_the_watch() {
 #[tokio::test]
 async fn a_refused_password_stops_the_pass_and_says_so() {
     let mut s = setup().await;
-    let secrets: Arc<dyn AccountSecrets> = Arc::new(MemorySecrets::default());
-    mail_secrets::block_on(secrets.put(
-        &mail_accounts::secret_key(&acct_account(), SecretPurpose::IncomingPassword),
-        &Credential::Password(SecretText::new("wrong".to_owned())),
-    ))
-    .unwrap();
+    let secrets: mail_secrets::Vault = mail_secrets::Vault::in_memory();
+    secrets
+        .blocking_set(
+            &mail_secrets::Entry::new(&acct_account(), mail_secrets::Slot::IncomingPassword),
+            &Credential::Password(SecretText::new("wrong".to_owned())),
+        )
+        .unwrap();
     let plan = presets::jmap(USER, &s.fake.session_url(), HttpAuth::Basic).plan;
     s.engine = JmapEngine::new(acct_account(), plan, s.store.clone(), secrets).unwrap();
     let (_tx, mut cancel) = watch::channel(false);

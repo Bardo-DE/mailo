@@ -199,7 +199,7 @@ mod compose {
         /// `mail_core::compose::queue_with`.
         pub fn queue_with(
             &self,
-            secrets: &dyn mail_secrets::SigningStore,
+            secrets: &mail_secrets::Vault,
             ask: mail_core::pgp::Ask<'_>,
             draft: DraftId,
             leaves: Leaves,
@@ -281,7 +281,7 @@ mod compose {
         /// `mail_core::compose::queue_sized`.
         pub fn queue_sized(
             &self,
-            secrets: &dyn mail_secrets::SigningStore,
+            secrets: &mail_secrets::Vault,
             ask: mail_core::pgp::Ask<'_>,
             draft: DraftId,
             leaves: Leaves,
@@ -303,7 +303,7 @@ mod compose {
         /// `mail_core::compose::queue_reminding`.
         pub fn queue_reminding(
             &self,
-            secrets: &dyn mail_secrets::SigningStore,
+            secrets: &mail_secrets::Vault,
             ask: mail_core::pgp::Ask<'_>,
             (draft, pictures): (DraftId, mail_logic::picture::PictureSize),
             (leaves, remind): (Leaves, Option<Timestamp>),
@@ -803,7 +803,6 @@ mod pgp_keys {
     use mail_core::pgp::keys::*;
     use mail_domain::*;
     use mail_logic::protection::WithSecret;
-    use mail_secrets::SigningStore;
 
     /// What the client calls in `mail_core::pgp::keys`.
     #[derive(Clone, Copy, Debug)]
@@ -820,7 +819,7 @@ mod pgp_keys {
         /// `mail_core::pgp::keys::delete`.
         pub fn delete(
             &self,
-            secrets: &dyn SigningStore,
+            secrets: &mail_secrets::Vault,
             key: &PgpKey,
             with_secret: WithSecret,
         ) -> Result<(), crate::protect::PgpError> {
@@ -831,7 +830,7 @@ mod pgp_keys {
         /// `mail_core::pgp::keys::export_secret`.
         pub fn export_secret(
             &self,
-            secrets: &dyn SigningStore,
+            secrets: &mail_secrets::Vault,
             key: &PgpKey,
         ) -> Result<String, crate::protect::PgpError> {
             mail_core::pgp::keys::export_secret(self.0.store(), secrets, key)
@@ -841,7 +840,7 @@ mod pgp_keys {
         /// `mail_core::pgp::keys::generate`.
         pub fn generate(
             &self,
-            secrets: &dyn SigningStore,
+            secrets: &mail_secrets::Vault,
             address: &str,
             now: Timestamp,
         ) -> Result<PgpKey, crate::protect::PgpError> {
@@ -852,7 +851,7 @@ mod pgp_keys {
         /// `mail_core::pgp::keys::import`.
         pub fn import(
             &self,
-            secrets: &dyn SigningStore,
+            secrets: &mail_secrets::Vault,
             bytes: &[u8],
             now: Timestamp,
         ) -> Result<Vec<Imported>, crate::protect::PgpError> {
@@ -1144,7 +1143,6 @@ mod smime_certs {
     use mail_core::smime::certs::*;
     use mail_domain::*;
     use mail_logic::protection::WithSecret;
-    use mail_secrets::SigningStore;
 
     /// What the client calls in `mail_core::smime::certs`.
     #[derive(Clone, Copy, Debug)]
@@ -1161,7 +1159,7 @@ mod smime_certs {
         /// `mail_core::smime::certs::delete`.
         pub fn delete(
             &self,
-            secrets: &dyn SigningStore,
+            secrets: &mail_secrets::Vault,
             cert: &SmimeCert,
             with_secret: WithSecret,
         ) -> Result<(), crate::protect::SmimeError> {
@@ -1172,7 +1170,7 @@ mod smime_certs {
         /// `mail_core::smime::certs::import`.
         pub fn import(
             &self,
-            secrets: &dyn SigningStore,
+            secrets: &mail_secrets::Vault,
             bytes: &[u8],
             password: &dyn Fn() -> Option<String>,
             now: Timestamp,

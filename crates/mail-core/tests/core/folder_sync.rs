@@ -6,13 +6,12 @@
 //! mailbox is selected when, and what a message held in two of them becomes.
 
 use crate::support::{account, now};
+use account_core::Credential;
 use account_core::SecretText;
-use account_core::{Credential, SecretPurpose};
-use account_secrets::MemorySecrets;
 use mail_core::sync;
 use mail_core::sync::report::{AccountReport, Hooks, PassEnd};
 use mail_domain::*;
-use mail_secrets::{AccountSecrets, ClientRegistry};
+use mail_secrets::ClientRegistry;
 use mail_store::{SqliteStore, Store};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
@@ -222,7 +221,7 @@ fn configured(
     port: u16,
     caps: AccountCaps,
     folders: Vec<Folder>,
-) -> (Arc<SqliteStore>, Arc<MemorySecrets>) {
+) -> (Arc<SqliteStore>, mail_secrets::Vault) {
     let store = Arc::new(mail_store::testing::in_memory());
     let plan = AccountPlan {
         address: "ada@example.test".to_owned(),
@@ -245,12 +244,13 @@ fn configured(
     mail_store::testing::seed_account_plan(&store, account(), "ada@example.test", &plan, None);
     store.put_caps(account(), &caps, now()).unwrap();
     store.put_folders(account(), folders).unwrap();
-    let secrets = Arc::new(MemorySecrets::default());
-    mail_secrets::block_on(secrets.put(
-        &mail_accounts::secret_key(&account(), SecretPurpose::IncomingPassword),
-        &Credential::Password(SecretText::new("s3cr3t".to_owned())),
-    ))
-    .unwrap();
+    let secrets = mail_secrets::Vault::in_memory();
+    secrets
+        .blocking_set(
+            &mail_secrets::Entry::new(&account(), mail_secrets::Slot::IncomingPassword),
+            &Credential::Password(SecretText::new("s3cr3t".to_owned())),
+        )
+        .unwrap();
     (store, secrets)
 }
 
@@ -275,7 +275,7 @@ fn listing() -> Vec<Folder> {
     ]
 }
 
-fn pass(store: &Arc<SqliteStore>, secrets: &Arc<MemorySecrets>) -> AccountReport {
+fn pass(store: &Arc<SqliteStore>, secrets: &mail_secrets::Vault) -> AccountReport {
     let ends = crate::blocking::run_with(
         store.clone(),
         secrets.clone(),
@@ -734,7 +734,7 @@ mod sending_apart {
 
     /// A signed-in Microsoft account on `port` that reads over IMAP and sends through Graph,
     /// with a token for IMAP good for the hour and none yet for Graph.
-    fn configured(port: u16) -> (Arc<SqliteStore>, Arc<MemorySecrets>) {
+    fn configured(port: u16) -> (Arc<SqliteStore>, mail_secrets::Vault) {
         let (store, _) = super::configured(port, caps(ServerLabels::LocalOnly), listing());
         let plan = AccountPlan {
             address: "ada@example.test".to_owned(),
@@ -755,16 +755,19 @@ mod sending_apart {
             identities: Vec::new(),
         };
         store.set_account_plan(account(), &plan).unwrap();
-        let secrets = Arc::new(MemorySecrets::default());
+        let secrets = mail_secrets::Vault::in_memory();
         let signed_in = Credential::OAuth {
             access: SecretText::new("imap-token".to_owned()),
             refresh: SecretText::new("refresh-token".to_owned()),
             expires_at: UnixSeconds(now().as_second() + 3600),
             granted: Default::default(),
         };
-        for purpose in [SecretPurpose::IncomingPassword, SecretPurpose::OAuthRefresh] {
-            mail_secrets::block_on(
-                secrets.put(&mail_accounts::secret_key(&account(), purpose), &signed_in),
+        for purpose in [
+            mail_secrets::Slot::IncomingPassword,
+            mail_secrets::Slot::IncomingPassword,
+        ] {
+            crate::blocking::block_on(
+                secrets.set(&mail_secrets::Entry::new(&account(), purpose), &signed_in),
             )
             .unwrap();
         }

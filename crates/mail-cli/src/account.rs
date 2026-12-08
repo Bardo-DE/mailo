@@ -297,8 +297,8 @@ fn password_warning_words(warning: PasswordWarning) -> &'static str {
 mod tests {
     use super::{asking, remove};
     use crate::Consent;
-    use account_secrets::MemorySecrets;
     use mail_core::SqliteStore;
+
     use mail_domain::{Incoming, LeaveOnServer, Tls, presets};
 
     const ADDRESS: &str = "me@nowhere.example";
@@ -327,8 +327,7 @@ mod tests {
             None,
         );
         let store = std::sync::Arc::new(store);
-        let mail = mail_edge::mail(&store, None)
-            .with_secrets(std::sync::Arc::new(MemorySecrets::default()));
+        let mail = mail_edge::mail(&store, None).with_vault(mail_core::Vault::in_memory());
 
         let asked = remove(&mail, ADDRESS, Consent::Ask).unwrap_err();
         assert!(asked.contains("Nothing was removed"), "{asked}");

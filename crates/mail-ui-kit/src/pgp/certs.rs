@@ -18,7 +18,7 @@ use ui_components::style::icon::family::PlateFamily;
 use dioxus::prelude::*;
 use jiff::Timestamp;
 use mail_client::Client;
-use mail_client::SigningKeys;
+use mail_client::Vault;
 use mail_domain::{CertFingerprint, CertSource, KeyTrust, SecretHeld, SmimeCert};
 
 use super::actions::{Act, Opened, RowActions, line};
@@ -116,7 +116,7 @@ pub fn work(client: &Client, seams: &Seams, job: CertJob) -> Result<Done, String
 /// this returns.
 fn import(
     client: &Client,
-    secrets: &SigningKeys,
+    secrets: &Vault,
     path: &Path,
     password: Option<Password>,
 ) -> Result<Done, String> {

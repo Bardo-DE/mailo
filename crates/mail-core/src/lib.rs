@@ -85,13 +85,11 @@ pub use mail_runtime::{
     Arrival, Destination, Logged, Searched, ServerHits, absorb, absorb_into, assemble, fetch,
     graph::push::RelayRefused, sieve::Pushed,
 };
-/// The doubles at the credentials' seams, for a front end's tests: secrets,
-/// signing store and OAuth clients that sign in nowhere.
+/// The doubles at the credentials' seams, for a front end's tests:
+/// OAuth clients that sign in nowhere.
 #[cfg(feature = "testing")]
 pub use mail_secrets::testing;
-pub use mail_secrets::{
-    AccountSecrets, ClientRegistry, KeyringSigningStore, NoKeyring, SigningStore, off_runtime,
-};
+pub use mail_secrets::{ClientRegistry, Entry, Slot, Vault, VaultError, off_runtime};
 /// The store a front end opens and hands to mail-core.
 pub use mail_store::{AccountPrefs, Origin, OutboxEntry, SqliteStore, Store, StoreError, Syncing};
 
