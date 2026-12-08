@@ -22,7 +22,7 @@ mod junk;
 mod keywords;
 mod offline;
 mod opened;
-mod outbox;
+pub(crate) mod outbox;
 mod passes;
 mod pgp;
 mod placed;

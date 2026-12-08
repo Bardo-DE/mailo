@@ -31,9 +31,53 @@ impl Retry {
     }
 }
 
+/// How long to wait after `failures` failures in a row: `first`, doubled after each further
+/// failure, up to `ceiling`, and never less than `first`.
+///
+/// Saturating on purpose: a machine left asleep for a week comes back to a failure count whose
+/// shift would otherwise wrap and give a *short* wait.
+pub fn backoff(failures: u32, first: Duration, ceiling: Duration) -> Duration {
+    let doubling = 1u32
+        .checked_shl(failures.saturating_sub(1).min(16))
+        .unwrap_or(u32::MAX);
+    first.saturating_mul(doubling).min(ceiling).max(first)
+}
+
 /// Implemented by every error type in the workspace, so a failure can be routed without the
 /// caller matching on a crate-specific enum.
 pub trait Retryable {
     /// How this failure should be handled.
     fn retry(&self) -> Retry;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::backoff;
+    use std::time::Duration;
+
+    const fn secs(n: u64) -> Duration {
+        Duration::from_secs(n)
+    }
+
+    #[test]
+    fn backoff_doubles_from_the_first_wait_up_to_the_ceiling() {
+        const CASES: &[(u32, u64)] = &[
+            (0, 1),
+            (1, 1),
+            (2, 2),
+            (3, 4),
+            (12, 2048),
+            (13, 3600),
+            (u32::MAX, 3600),
+        ];
+        for (failures, want) in CASES {
+            assert_eq!(
+                backoff(*failures, secs(1), secs(3600)),
+                secs(*want),
+                "{failures} failures"
+            );
+        }
+        // A first wait longer than the ceiling is not shortened by it.
+        assert_eq!(backoff(1, secs(3600), secs(1800)), secs(3600));
+    }
 }

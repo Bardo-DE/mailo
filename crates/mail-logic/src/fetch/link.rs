@@ -262,18 +262,10 @@ impl Link {
     }
 }
 
-/// How long to wait after `failures` failures in a row: the interval, doubled each time, up to
-/// [`BACKOFF_CEILING`], and never less than the interval.
+/// How long to wait after `failures` failed passes in a row: the poll interval `every`,
+/// doubled each time, up to [`BACKOFF_CEILING`].
 pub fn backoff(failures: u32, every: Duration) -> Duration {
-    // Saturating on purpose: a machine left asleep for a week comes back to a shift count that
-    // would otherwise wrap and produce a *short* wait.
-    let doubling = 1u32
-        .checked_shl(failures.saturating_sub(1).min(16))
-        .unwrap_or(u32::MAX);
-    every
-        .saturating_mul(doubling)
-        .min(BACKOFF_CEILING)
-        .max(every)
+    mail_domain::retry::backoff(failures, every, BACKOFF_CEILING)
 }
 
 /// What `event` does to `link` at `now`, given the poll interval `every`.

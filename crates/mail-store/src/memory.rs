@@ -2305,7 +2305,7 @@ impl Inner {
                         _ => SignedDuration::ZERO,
                     };
                     // `attempts` is the count before this failure, matching `sqlite::outbox`.
-                    let wait = backoff(attempts).max(floor);
+                    let wait = crate::sqlite::outbox::backoff(attempts).max(floor);
                     let when = now.checked_add(wait).map_err(|e| {
                         StoreError::db(format!("next_attempt overflowed Timestamp: {e}"))
                     })?;
@@ -2504,12 +2504,6 @@ fn row_to_remote(row: &RemoteRow) -> Result<RemoteRef, StoreError> {
         row.uid,
         row.uidl.clone(),
     ))
-}
-
-/// 1s, 2s, 4s … capped at an hour. `attempts` is the count already recorded.
-fn backoff(attempts: u32) -> SignedDuration {
-    let secs = 1i64 << attempts.min(12);
-    SignedDuration::from_secs(secs.min(3600))
 }
 
 fn reauth_delay() -> SignedDuration {

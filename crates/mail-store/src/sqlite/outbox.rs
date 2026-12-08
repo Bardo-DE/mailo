@@ -18,13 +18,18 @@ use mail_domain::{
 };
 use rusqlite::{OptionalExtension, params};
 
-/// Backoff for a retryable failure: 1s, 2s, 4s … capped at an hour.
+/// The wait before retrying an operation that has failed `attempts` times before this failure:
+/// 1s, 2s, 4s … capped at an hour.
 ///
 /// Capped rather than unbounded because the common cause is a laptop lid, and a user who opens
-/// it after a long flight should not wait a day for their mail.
-fn backoff(attempts: u32) -> SignedDuration {
-    let secs = 1i64 << attempts.min(12);
-    SignedDuration::from_secs(secs.min(3600))
+/// it after a long flight should not wait a day for their mail. The memory store uses it too.
+pub(crate) fn backoff(attempts: u32) -> SignedDuration {
+    let wait = mail_domain::retry::backoff(
+        attempts.saturating_add(1),
+        std::time::Duration::from_secs(1),
+        std::time::Duration::from_secs(3600),
+    );
+    SignedDuration::try_from(wait).unwrap_or(SignedDuration::MAX)
 }
 
 impl SqliteStore {
