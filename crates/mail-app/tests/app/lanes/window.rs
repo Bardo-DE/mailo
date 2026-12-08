@@ -273,8 +273,8 @@ impl Window {
         let clock = WallClock::new({
             let jumped = Arc::clone(&jumped);
             move || {
-                let since = ui_components::base::time::clock::since(
-                    *origin.get_or_init(ui_components::base::time::clock::now),
+                let since = base_machine::time::clock::since(
+                    *origin.get_or_init(base_machine::time::clock::now),
                 );
                 base + jiff::SignedDuration::try_from(since).unwrap_or_default()
                     + jiff::SignedDuration::from_secs(jumped.load(Ordering::Relaxed))

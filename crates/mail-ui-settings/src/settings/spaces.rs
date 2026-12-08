@@ -35,7 +35,6 @@ use ui_components::components::overlays::alert_model::{AlertButton, AlertRole, A
 use ui_components::motion::detail::stamp::EventStamp;
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
-use ui_components::style::appearance::theme::Theme;
 use ui_components::style::scope::use_scope;
 use ui_components::style::space::dot_paint::DotPaint;
 use ui_components::style::space::look::SpaceLook;

@@ -6,7 +6,6 @@ license.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 repository.workspace = true
-homepage.workspace = true
 description = "OpenPGP and S/MIME for email, and the Verified Mark Certificate check behind BIMI logos, as pure bytes-in, values-out code."
 readme = "README.md"
 keywords = ["email", "openpgp", "smime", "pgp", "bimi"]

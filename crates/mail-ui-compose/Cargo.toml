@@ -16,6 +16,8 @@ authors = ["Po Hsuan Lai <pohsuanlai0208@gmail.com>"]
 testing = []
 
 [dependencies]
+# The design system's clock and machines: bardo moved them out of `ui_components::base`.
+base-machine.workspace = true
 mail-domain.workspace = true
 mail-logic.workspace = true
 # Everything the window knows of mail: values read, commands made, servers asked, all through the

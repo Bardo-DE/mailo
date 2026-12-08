@@ -241,7 +241,7 @@ fn file_name(claimed: &str) -> FileName {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use anyview_core::FormatKind;
+    use file_types::FormatKind;
     use mail_client::testing::SqliteStore;
 
     fn client(dir: &std::path::Path) -> Arc<SqliteStore> {

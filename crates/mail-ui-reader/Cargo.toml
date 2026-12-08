@@ -21,6 +21,8 @@ anyview = ["dep:anyview-peek", "dep:anyview-core"]
 testing = []
 
 [dependencies]
+# The design system's clock and machines: bardo moved them out of `ui_components::base`.
+base-machine.workspace = true
 # The folder Open writes a part into before the system opens it (`reading/peek/part.rs`): made
 # fresh for each run, named so no one can guess it, and only its owner's.
 tempfile.workspace = true
@@ -68,8 +70,8 @@ ui-components.workspace = true
 # spelling as the UI kit, so one the UI kit is built). `anyview-core` is the vocabulary (`Input`, `ReadAt`:
 # how the store's bytes go in); `anyview-peek` the peek worker and, with `pane`, the card that draws
 # what was peeked. Headless otherwise: no media player, no D-Bus.
-anyview-core = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2", optional = true }
-anyview-peek = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2", default-features = false, features = ["pane"], optional = true }
+anyview-core = { git = "https://github.com/Bardo-DE/bardo", rev = "6f4f134335b5afee417e17af68eafbfb875f25dd", optional = true }
+anyview-peek = { git = "https://github.com/Bardo-DE/bardo", rev = "6f4f134335b5afee417e17af68eafbfb875f25dd", default-features = false, features = ["pane"], optional = true }
 # The window: the UI kit's Blitz host (the window, its fonts, focus, clipboard, PDF output), and
 # `print`: the system's print dialog for a PDF (the desktop portal on Linux, else the PDF opened
 # in the viewer); `spell`: the composer's spelling, against the system's Hunspell dictionaries
@@ -89,6 +91,8 @@ uuid = { workspace = true }
 mail-appkit.workspace = true
 
 [dev-dependencies]
+# The kind a peek reports (`FormatKind`): bardo moved it out of anyview-core.
+file-types.workspace = true
 # The values a test starts from (`mail_domain::testing`): the program never has them.
 mail-domain = { workspace = true, features = ["testing"] }
 # A test's double at a seam keeping what a server gave in the window's store

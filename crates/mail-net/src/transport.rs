@@ -8,7 +8,7 @@ use crate::NetError;
 use crate::deflate::Deflate;
 use crate::error::{Failure, within};
 use account_client::AuthenticatedStream;
-use account_core::stream::{ByteStream, DuplexEnd};
+use base_stream::{ByteStream, DuplexEnd};
 use mail_domain::Tls;
 use mail_proto::{IoNeed, IoReady};
 use std::sync::Arc;

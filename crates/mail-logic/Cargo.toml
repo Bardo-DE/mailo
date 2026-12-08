@@ -6,7 +6,6 @@ license.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 repository.workspace = true
-homepage.workspace = true
 description = "The decisions of a mail client that need no I/O: how a time is written, what an undo reverses, how a typed search is read and ranked, what a rule or a filter means. No sockets, store, clock or window."
 readme = "README.md"
 keywords = ["email", "search", "mail"]

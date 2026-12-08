@@ -173,5 +173,5 @@ pub fn Frame(
 /// `appearance.toml`'s appearance. How much the window moves is the person's motion setting and
 /// the desktop's reduced-motion preference (`Ds { system }`), never a Space's.
 pub fn window_appearance(environment: &Environment) -> ui_components::prelude::Appearance {
-    environment.settings.appearance.appearance()
+    ui_components::prelude::Appearance::from(&environment.settings.appearance)
 }

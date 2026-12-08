@@ -17,12 +17,12 @@
 //! - The clipboard: `ui_host_hooks::clipboard::write_text`.
 
 use super::Ask;
+use base_machine::time::{FRAME_SLACK, clock::sleep};
 use blitz_dom::{NodeId, ScrollBehavior, ScrollLogicalPosition};
 use dioxus::prelude::*;
 use dioxus_native_dom::NodeHandle;
 use std::cell::RefCell;
 use std::rc::Rc;
-use ui_components::base::time::{FRAME_SLACK, clock::sleep};
 use ui_components::focus::select::Select;
 use ui_components::focus::selector::focus_by_selector;
 use ui_components::focus::soon::focus_soon;

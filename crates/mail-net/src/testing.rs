@@ -7,7 +7,7 @@ pub mod tls;
 
 use crate::Transport;
 use account_client::AuthenticatedStream;
-use account_core::stream::{DuplexEnd, duplex};
+use base_stream::{DuplexEnd, duplex};
 
 /// A connection that goes nowhere: the [`Transport`] a machine is driven over, and the far end a
 /// test plays the server on. The transport is taken as already secure and already signed in, so

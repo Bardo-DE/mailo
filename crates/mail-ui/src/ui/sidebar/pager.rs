@@ -13,11 +13,11 @@
 //! stands on; under Reduced motion the UI kit's stylesheet makes it a fade.
 
 use super::swipe::{DETENT_PX, Room, SpaceSwipe, SwipeIn, SwipeOut, Toward, Turn, drawn};
+use base_machine::machine::Machine;
 use dioxus::core::queue_effect;
 use dioxus::prelude::*;
 use mail_ui_kit::space::{Handle, SpaceId};
 use ui_components::base::geometry::units::{Point, Px, Rect};
-use ui_components::base::machine::Machine;
 use ui_components::components::app::spaces::SlideIn;
 use ui_components::host::gesture::{Gesture, GesturePhase, ScrollSource, use_gestures};
 use ui_components::host::measure::{RectProbe, use_rect};

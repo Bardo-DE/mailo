@@ -33,6 +33,8 @@ default = []
 testing = ["mail-runtime/testing"]
 
 [dev-dependencies]
+# The in-memory byte stream the tests drive a session over.
+base-stream.workspace = true
 mail-engine = { path = ".", features = ["testing"] }
 mail-store = { workspace = true, features = ["testing"] }
 base-time.workspace = true

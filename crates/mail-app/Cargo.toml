@@ -91,6 +91,8 @@ desktop = ["mail-ui-kit/desktop"]
 anyview = ["mail-ui/anyview"]
 
 [dependencies]
+# `appearance.toml`'s file type: bardo moved it out of ui-settings.
+appearance-settings.workspace = true
 mail-domain.workspace = true
 mail-logic.workspace = true
 # PDF previews are a mail-core feature, and the desktop's notifications a mail-agent one, that the window and the watch use;
@@ -128,6 +130,8 @@ jiff.workspace = true
 mail-core = { workspace = true, features = ["oo7"] }
 
 [dev-dependencies]
+# The design system's clock and machines: bardo moved them out of `ui_components::base`.
+base-machine.workspace = true
 # Discovery's answers, which the add-account tests hand the window (`tests/app/native_add_account.rs`).
 mail-accounts.workspace = true
 # A watch's lock in a scratch directory (`background/tests.rs`), never the person's: the one

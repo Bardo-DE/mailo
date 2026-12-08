@@ -22,6 +22,10 @@ desktop = []
 testing = []
 
 [dependencies]
+# The design system's clock and machines: bardo moved them out of `ui_components::base`.
+base-machine.workspace = true
+# `appearance.toml`'s file type: bardo moved it out of ui-settings.
+appearance-settings.workspace = true
 account-core.workspace = true
 # `CalendarStore`, which the window's calendar seam (`calendar.rs`) is built over.
 account-calendar.workspace = true

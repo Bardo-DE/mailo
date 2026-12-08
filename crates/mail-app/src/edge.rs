@@ -54,7 +54,7 @@ pub fn clock() -> Clock {
         settings_types::AppName::BARDO,
     );
     let hours = store
-        .load::<ui_settings::AppearanceFile>()
+        .load::<appearance_settings::AppearanceFile>()
         .value
         .region
         .hours;

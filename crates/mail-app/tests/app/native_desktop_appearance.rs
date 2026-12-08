@@ -6,6 +6,7 @@
 //! `~/.config`, and nothing reaches the session bus.
 
 use crate::settle::settle_until;
+use appearance_settings::AppearanceFile;
 use mail_core::SqliteStore;
 use mail_ui::ui::native::DesktopSettings;
 use settings_store_fs::{ConfigRoot, Store};
@@ -14,7 +15,7 @@ use std::sync::Arc;
 use ui_blitz::NetPolicy;
 use ui_components::prelude::*;
 use ui_harness::{Clock, Harness, HarnessConfig, Viewport};
-use ui_settings::{AppearanceFile, SystemSettingsSource};
+use ui_settings::SystemSettingsSource;
 
 const VIEW: Viewport = Viewport {
     width: 1200,

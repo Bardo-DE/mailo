@@ -17,6 +17,8 @@ testing = ["dep:ui-harness"]
 anyview = ["mail-ui-reader/anyview"]
 
 [dependencies]
+# The design system's clock and machines: bardo moved them out of `ui_components::base`.
+base-machine.workspace = true
 # The folder Open writes a part into before the system opens it (`reading/peek/part.rs`): made
 # fresh for each run, named so no one can guess it, and only its owner's.
 tempfile.workspace = true

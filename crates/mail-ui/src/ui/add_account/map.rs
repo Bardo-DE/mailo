@@ -28,11 +28,11 @@
 //! marked as it is typed, which the UI kit draws as Continue disabled.
 //!
 //! A typed password lives in the draft and nowhere else, as the accounts service's `SecretText` (its `Debug`
-//! prints nothing); it reaches the parts as the UI kit's `Hidden` and the service as the one
+//! prints nothing); it reaches the parts as that same `SecretText` and the service as the one
 //! `SheetInput::Submit`, and the draft empties it as it sends.
 
 use account_capability::{AbsentReason, CapabilityKind};
-use account_core::{LimitReason, ProviderId, SecretText};
+use account_core::{LimitReason, ProviderId};
 use account_sheet::{
     FieldKind, FieldProblem, FieldSpec, FieldValue, ProblemKind, RowKind, ServiceState, SheetView,
     SignInFault,
@@ -42,7 +42,6 @@ use mail_client::account::draft::{
     CopyMark, Draft, FieldDraft, ListKey, is_manual, problem_of, retries,
 };
 use ui_components::components::content::provider_mark::MarkProvider;
-use ui_shell::accounts::hidden::Hidden;
 use ui_shell::accounts::model::{
     Attempt, Choice, FieldProblem as ShellProblem, FieldRole, FieldText, FormField, FormPart,
     Limitation, ProblemKind as ShellProblemKind, ProviderEntry, ProviderKey, ProviderPick,
@@ -244,7 +243,7 @@ pub(super) fn step_of(sheet: &Sheet) -> Option<Step> {
 /// One field of the form, as the UI kit's part is given it.
 fn form_field(field: &FieldDraft, draft: &Draft, manual: bool) -> FormField {
     let text = match &field.value {
-        FieldValue::Secret(text) => FieldText::Secret(Hidden::new(text.expose())),
+        FieldValue::Secret(text) => FieldText::Secret(text.clone()),
         FieldValue::Plain(text) => FieldText::Plain(text.clone()),
     };
     let mut out = FormField::new(role_of(field.kind), field.required, text);
@@ -392,7 +391,7 @@ pub(super) fn list_key(pick: &ProviderPick) -> Option<ListKey> {
 pub(super) fn typed(role: FieldRole, text: FieldText) -> Action {
     let value = match text {
         FieldText::Plain(text) => FieldValue::Plain(text),
-        FieldText::Secret(text) => FieldValue::Secret(SecretText::new(text.reveal())),
+        FieldText::Secret(text) => FieldValue::Secret(text),
     };
     Action::Type(kind_of(role), value)
 }

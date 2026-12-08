@@ -328,8 +328,7 @@ impl Follow {
         asked.set(turn);
         let view = scroller_of(&page.peek());
         spawn(async move {
-            ui_components::base::time::clock::sleep(ui_components::base::time::FRAME_TICK * 2)
-                .await;
+            base_machine::time::clock::sleep(base_machine::time::FRAME_TICK * 2).await;
             let Some(item) = mark.peek().clone().filter(|_| asked() == turn) else {
                 return;
             };
@@ -348,7 +347,7 @@ async fn settle(
     mut place: Signal<Option<Place>>,
 ) {
     for _ in 0..TRIES {
-        ui_components::base::time::clock::sleep(ui_components::base::time::FRAME_TICK).await;
+        base_machine::time::clock::sleep(base_machine::time::FRAME_TICK).await;
         let Some(read) = corner
             .try_peek()
             .ok()

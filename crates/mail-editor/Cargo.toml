@@ -6,7 +6,6 @@ license.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 repository.workspace = true
-homepage.workspace = true
 description = "The composer's rich-text document as pure edits: blocks, operations, undo, markdown shortcuts, slash commands, and writers to HTML and format=flowed."
 readme = "README.md"
 keywords = ["email", "editor", "rich-text", "document"]

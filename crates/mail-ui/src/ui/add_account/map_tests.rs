@@ -1,6 +1,6 @@
 //! The mapping, as tables: every view is the right props, every event the right input.
 
-use ui_shell::accounts::hidden::Hidden;
+use account_core::SecretText;
 use ui_shell::accounts::model::{
     FieldRole, FieldText, FormPart, Limitation, ProblemKind as ShellProblemKind, ProviderPick,
     ServiceKey, ServiceOffer, SignInFault as ShellFault,
@@ -188,19 +188,28 @@ fn the_form_carries_the_prefill_the_typing_and_the_problem() {
         props.fields[0].text,
         FieldText::Plain("ada@example.test".to_owned())
     );
-    assert_eq!(props.fields[1].text, FieldText::Secret(Hidden::default()));
+    assert_eq!(
+        props.fields[1].text,
+        FieldText::Secret(SecretText::default())
+    );
     assert_eq!(props.problem, None);
 
     let (next, input) = acted(
         sheet,
-        typed(FieldRole::Password, FieldText::Secret(Hidden::new("pw"))),
+        typed(
+            FieldRole::Password,
+            FieldText::Secret(SecretText::new("pw")),
+        ),
     );
     sheet = next;
     assert_eq!(input, None, "a keystroke tells the service nothing");
     let Some(Step::SignIn(props)) = step_of(&sheet) else {
         panic!("not the form");
     };
-    assert_eq!(props.fields[1].text, FieldText::Secret(Hidden::new("pw")));
+    assert_eq!(
+        props.fields[1].text,
+        FieldText::Secret(SecretText::new("pw"))
+    );
 
     // A refusal marks the field and counts the attempt.
     let (sheet, input) = acted(sheet, Action::Submit);
@@ -228,7 +237,7 @@ fn the_form_carries_the_prefill_the_typing_and_the_problem() {
     );
     assert_eq!(
         props.fields[1].text,
-        FieldText::Secret(Hidden::default()),
+        FieldText::Secret(SecretText::default()),
         "the secret is gone"
     );
 }
@@ -302,7 +311,7 @@ fn the_parts_events_map_back_to_porters_values() {
     let key = ServiceKey(service_key(CapabilityKind::Mail));
     assert_eq!(key.0, "mail");
     assert!(matches!(
-        typed(FieldRole::Password, FieldText::Secret(Hidden::new("x"))),
+        typed(FieldRole::Password, FieldText::Secret(SecretText::new("x"))),
         Action::Type(FieldKind::Password, FieldValue::Secret(_))
     ));
 }

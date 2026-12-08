@@ -1,10 +1,10 @@
 //! The document in a message's frame, borrowed through the frame's node on Blitz: free only
 //! when the window's own document is, which an event being handled holds.
 
+use base_machine::time::{FRAME_SLACK, clock::sleep};
 use blitz_dom::BaseDocument;
 use dioxus::prelude::*;
 use dioxus_native_dom::NodeHandle;
-use ui_components::base::time::{FRAME_SLACK, clock::sleep};
 
 /// How many frames a task waits for the window's document to be free before it gives up.
 const TRIES: usize = 30;

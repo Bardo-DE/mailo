@@ -70,6 +70,8 @@ default = []
 testing = ["mail-secrets/testing", "mail-net/testing"]
 
 [dev-dependencies]
+# The in-memory byte stream the tests drive a session over.
+base-stream.workspace = true
 account-secrets = { workspace = true, features = ["testing", "keyring"] }
 # The relay stream the drive tests build their far ends with.
 account-client.workspace = true

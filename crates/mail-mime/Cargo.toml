@@ -6,7 +6,6 @@ license.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 repository.workspace = true
-homepage.workspace = true
 description = "Email messages in and out: MIME parsing and building, authentication results, unsubscribe headers, and read receipts."
 readme = "README.md"
 keywords = ["email", "mime", "mdn", "bimi"]

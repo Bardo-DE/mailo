@@ -7,7 +7,7 @@
 //! new connection.
 
 use crate::fixture::now;
-use account_core::stream::{ByteStream, DuplexEnd};
+use base_stream::{ByteStream, DuplexEnd};
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;

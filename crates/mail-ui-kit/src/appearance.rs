@@ -19,6 +19,7 @@
 //!   ([`legacy`]); its theme seeds the desktop's file when nothing else does.
 
 use crate::view::Marks;
+use appearance_settings::AppearanceFile;
 use mail_client::config::{read_json, write_text};
 use serde::Deserialize;
 use serde::de::Deserializer;
@@ -26,7 +27,6 @@ use settings_store_fs::ConfigRoot;
 use settings_types::AppName;
 use std::path::{Path, PathBuf};
 use ui_components::prelude::*;
-use ui_settings::AppearanceFile;
 
 /// What mailo wrote before the UI kit: theme, motion and marks in one JSON file.
 pub const LEGACY_FILE_NAME: &str = "appearance.json";
@@ -333,7 +333,7 @@ mod tests {
         write(&mailo, "appearance.json", json);
 
         assert_eq!(adopt(&mailo, &desktop), Adopted::FromJson);
-        let file: ui_settings::AppearanceFile =
+        let file: appearance_settings::AppearanceFile =
             toml::from_str(&read(&desktop, "appearance.toml")).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(file.appearance.theme, Theme::Dark);
         // Motion is an accessibility preference now, and mailo's "calm" was a style: it starts
@@ -350,7 +350,7 @@ mod tests {
         // A second run reads nothing from the JSON any more.
         write(&mailo, "appearance.json", r#"{"theme":"light"}"#);
         assert_eq!(adopt(&mailo, &desktop), Adopted::Nothing);
-        let again: ui_settings::AppearanceFile =
+        let again: appearance_settings::AppearanceFile =
             toml::from_str(&read(&desktop, "appearance.toml")).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(again, file);
     }

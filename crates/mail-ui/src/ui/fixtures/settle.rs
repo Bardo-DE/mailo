@@ -12,9 +12,9 @@
 //! test, and everything else (the store, the dom's own tasks) still runs on real time.
 
 use super::dom::Seen;
+use base_machine::time::clock::VirtualClock;
 use dioxus::dioxus_core::{NoOpMutations, VirtualDom};
 use std::time::Duration;
-use ui_components::base::time::clock::VirtualClock;
 
 /// Render whatever the dom has pending until it has been quiet for 80 ms, for at most twelve
 /// renders. What a test calls after an event whose work is a task or two.

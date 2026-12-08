@@ -8,7 +8,7 @@ use dioxus::dioxus_core::VirtualDom;
 use mail_ui_kit::space::{Spaces, stored};
 use mail_ui_kit::view::PageId;
 use mail_ui_model::copy;
-use ui_components::style::appearance::theme::Theme;
+use ui_components::prelude::Theme;
 use ui_components::style::space::presets::PRESETS;
 
 /// The Spaces as the file holds them now.

@@ -22,9 +22,9 @@
 //! Where a source carries no phases (a Windows touchpad, an X11 smooth scroll), the quiet is the
 //! gesture's end as well: it springs back then.
 
+use base_machine::machine::{Elapsed, Machine};
+use base_machine::time::stamp::Stamp;
 use ui_components::base::geometry::units::Px;
-use ui_components::base::machine::{Elapsed, Machine};
-use ui_components::base::time::stamp::Stamp;
 use ui_components::host::gesture::GesturePhase;
 use ui_components::motion::rubber::resist;
 use ui_components::style::appearance::motion::MotionLevel;

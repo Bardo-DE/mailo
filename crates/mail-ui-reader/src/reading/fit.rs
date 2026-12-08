@@ -22,11 +22,11 @@ use dioxus::prelude::*;
 use dioxus_native_dom::NodeHandle;
 
 use super::subdoc;
+use base_machine::time::clock::sleep;
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 use std::time::Duration;
-use ui_components::base::time::clock::sleep;
 
 /// How often a frame is read again, and for how long after it mounts: long enough for the
 /// pictures a person allowed to arrive.

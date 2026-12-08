@@ -13,15 +13,18 @@ ignore = [
     # Marvin: RSA decryption's timing. No fixed rsa exists. mailo decrypts on the person's own
     # machine, one message at a time, with no oracle a remote party can time.
     { id = "RUSTSEC-2023-0071", reason = "no fix; decryption is local and offers no timing oracle" },
-    # zip 8's `extract` to a folder (SUID bits, symlinks out, permissions through links). anyview
-    # reads one entry by name into memory and never extracts to disk. Gone with anyview on zip 9.
-    { id = "RUSTSEC-2026-0367", reason = "zip extract to disk is never called (anyview reads entries in memory)" },
-    { id = "RUSTSEC-2026-0368", reason = "zip extract to disk is never called (anyview reads entries in memory)" },
-    { id = "RUSTSEC-2026-0369", reason = "zip extract to disk is never called (anyview reads entries in memory)" },
     # crypto-bigint 0.5's non-constant-time arithmetic, reached only through rPGP's X448 (cx448).
     # No rPGP release moves past crypto-bigint 0.5 (pgp 0.21 still needs cx448 0.1). X448 runs on
     # the person's own key, on their own machine, with no oracle a remote party can time.
     { id = "RUSTSEC-2026-0387", reason = "no fix through pgp; X448 is local and offers no timing oracle" },
+    # curve25519-dalek 4's AVX-512 backend, which 4.x selects only when built with nightly Rust.
+    # mailo builds with the stable toolchain `rust-toolchain.toml` pins, so the serial or AVX2
+    # backend runs. Gone with the crypto stack on pgp 0.22 (curve25519-dalek 5.1).
+    { id = "RUSTSEC-2026-0620", reason = "AVX-512 backend needs nightly in 4.x; mailo builds on pinned stable" },
+    # sevenz-rust2 0.20's extract-to-folder functions (entry paths outside the destination).
+    # anyview reads one entry by name into memory (`ArchiveReader::for_each_entries`) and never
+    # extracts to disk. Gone with anyview on sevenz-rust2 0.21.1.
+    { id = "RUSTSEC-2026-0624", reason = "7z extract to disk is never called (anyview reads entries in memory)" },
 ]
 
 [licenses]

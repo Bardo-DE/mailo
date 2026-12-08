@@ -111,7 +111,7 @@ pub fn zoom(step: mail_ui_model::settings::ZoomStep) {
     let mine = PRESSES.press();
     let write = mail_ui_kit::prefs::change_later(move |settings| settings.reading.text_zoom = next);
     dioxus::dioxus_core::spawn_forever(async move {
-        ui_components::base::time::clock::sleep(ZOOM_SETTLES).await;
+        base_machine::time::clock::sleep(ZOOM_SETTLES).await;
         if !PRESSES.is_last(mine) {
             return;
         }
@@ -329,18 +329,16 @@ pub fn Reader(
                 }
                 marking::Mark::Leave => pending.borrow_mut().left(),
                 marking::Mark::After(wait) => {
-                    pending.borrow_mut().shown(
-                        thread,
-                        ui_components::base::time::clock::now(),
-                        wait,
-                    );
+                    pending
+                        .borrow_mut()
+                        .shown(thread, base_machine::time::clock::now(), wait);
                     let pending = pending.clone();
                     let client = client.clone();
                     spawn(async move {
-                        ui_components::base::time::clock::sleep(wait).await;
+                        base_machine::time::clock::sleep(wait).await;
                         let due = pending
                             .borrow_mut()
-                            .due(thread, ui_components::base::time::clock::now());
+                            .due(thread, base_machine::time::clock::now());
                         if due && is_unread(&read.peek(), thread, only) {
                             mark_read(&client, thread, only);
                         }

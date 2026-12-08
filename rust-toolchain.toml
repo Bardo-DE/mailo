@@ -1,0 +1,7 @@
+# The compiler mailo is built and tested with, here and in CI. Pinned because the build is not
+# independent of it: `mail-domain/src/filter/fold.rs` records where SQLite's case folding departs
+# from Rust's, and Rust's follows the Unicode version of its standard library. Moving the pin is
+# one commit with the table regenerated (`fold_table::regenerate` in mail-store's tests).
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]

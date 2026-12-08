@@ -10,7 +10,8 @@ rust-version.workspace = true
 # The wire: sockets, TLS, DNS and the HTTP clients, and the lookups that are one fetch. It names
 # no store and no secret; `scripts/check-boundary.sh` holds it to that.
 [dependencies]
-account-core.workspace = true
+# The byte-stream trait and in-memory duplex a transport is (bardo moved it out of account-core).
+base-stream.workspace = true
 account-provider.workspace = true
 account-discover.workspace = true
 http-core.workspace = true

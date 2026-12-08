@@ -7,13 +7,13 @@ use crate::ui::fixtures::{
     pointer, rebuild_into, work,
 };
 use crate::ui::fixtures::{settle_quiet, settle_until, step_clock, step_clock_until};
+use base_machine::time::clock::VirtualClock;
 use dioxus::html::input_data::keyboard_types::Modifiers;
 use dioxus::prelude::*;
 use dioxus_core::{ElementId, VirtualDom};
 use mail_client::testing::{SqliteStore, Store};
 use mail_domain::*;
 use std::sync::Arc;
-use ui_components::base::time::clock::VirtualClock;
 use ui_components::motion::settle::settle as anim_settle;
 use ui_components::prelude::*;
 

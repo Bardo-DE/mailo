@@ -61,7 +61,7 @@ pub(in crate::ui) fn use_reminders() {
                     && let Ok(left) =
                         Duration::try_from(turn.duration_since(mail_ui_kit::clock::now()))
                 {
-                    ui_components::base::time::clock::sleep(left).await;
+                    base_machine::time::clock::sleep(left).await;
                 }
                 let now = mail_ui_kit::clock::now();
                 began.set(Some(now));
@@ -92,7 +92,7 @@ pub(in crate::ui) fn use_reminders() {
                         None
                     }
                 };
-                ui_components::base::time::clock::sleep(wait(next, now)).await;
+                base_machine::time::clock::sleep(wait(next, now)).await;
             }
         }
     });
@@ -126,7 +126,7 @@ pub(in crate::ui) fn use_snooze_wake() {
                     mail_ui_kit::live::clock_moved(&client);
                     return;
                 }
-                ui_components::base::time::clock::sleep(wait(Some(at), now)).await;
+                base_machine::time::clock::sleep(wait(Some(at), now)).await;
             }
         }
     });

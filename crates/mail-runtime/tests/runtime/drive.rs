@@ -5,7 +5,7 @@
 //! only assert my own assumptions back at me.
 
 use account_client::AuthenticatedStream;
-use account_core::stream::{ByteStream, DuplexEnd, duplex};
+use base_stream::{ByteStream, DuplexEnd, duplex};
 use mail_domain::{Retry, Retryable, Tls};
 use mail_net::Transport;
 use mail_proto::{IoNeed, IoReady, Machine, Progress, ProtoError, Refusal};
