@@ -96,17 +96,28 @@ pub fn resolve_iana(tzid: &str) -> Option<TimeZone> {
     if tzid.is_empty() || tzid.len() > 200 {
         return None;
     }
-    if let Ok(tz) = TimeZone::get(tzid) {
+    if let Some(tz) = named(tzid) {
         return Some(tz);
     }
     if let Some(iana) = windows(tzid) {
-        return TimeZone::get(iana).ok();
+        return named(iana);
     }
     // `/example.org/20260101_1/America/New_York`: the longest tail that is a zone name.
     let segments: Vec<&str> = tzid.split('/').filter(|s| !s.is_empty()).collect();
     (1..segments.len())
-        .filter_map(|skip| TimeZone::get(&segments[skip..].join("/")).ok())
+        .filter_map(|skip| named(&segments[skip..].join("/")))
         .next()
+}
+
+/// The zone IANA calls `name`, from the system's database, else from the one built in.
+///
+/// An older spelling (`Asia/Calcutta`) is in the IANA database only as a link, and some systems
+/// install their database without the links (Debian's and Ubuntu's `tzdata` without
+/// `tzdata-legacy`); the built-in copy has them. The system's comes first, as it is the newer.
+fn named(name: &str) -> Option<TimeZone> {
+    TimeZone::get(name)
+        .ok()
+        .or_else(|| jiff::tz::TimeZoneDatabase::bundled().get(name).ok())
 }
 
 fn windows(name: &str) -> Option<&'static str> {
@@ -321,16 +332,20 @@ mod tests {
         ];
         for (tzid, expected) in CASES {
             let found = resolve_iana(tzid).and_then(|tz| tz.iana_name().map(str::to_owned));
-            // CLDR's representative for India is the older spelling, a link to the same zone.
-            let found = found.map(|n| {
-                if n == "Asia/Calcutta" {
-                    "Asia/Kolkata".into()
-                } else {
-                    n
-                }
-            });
             assert_eq!(found.as_deref(), *expected, "{tzid:?}");
         }
+    }
+
+    #[test]
+    fn an_older_spelling_is_found_without_the_systems_links() {
+        let built_in = jiff::tz::TimeZoneDatabase::bundled();
+        assert!(
+            built_in.get("Asia/Calcutta").is_ok(),
+            "the built-in copy keeps the links"
+        );
+        let tz = resolve_iana("Asia/Calcutta").expect("an older spelling still resolves");
+        let instant = jiff::Timestamp::from_second(1_767_225_600).unwrap(); // 2026-01-01T00:00Z
+        assert_eq!(tz.to_offset(instant).seconds(), 5 * 3600 + 1800);
     }
 
     #[test]

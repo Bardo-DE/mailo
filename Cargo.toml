@@ -114,7 +114,7 @@ http-reqwest = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
 # WebDAV, CalDAV and CardDAV as text with no I/O (request bodies, multistatus replies), from the accounts service.
 account-dav-proto = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
 # The Windows time zone names to IANA ones (CLDR's table), used by the pure `mail-pim`.
-windows-zones = "0.1"
+windows-zones = "0.2"
 # A keyring-core store that keeps a value too long for one entry in several (the Windows
 # Credential Manager's 2560 bytes): the signing keys' store in `mail-runtime`.
 account-keyring-chunked = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
