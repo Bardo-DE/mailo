@@ -33,25 +33,39 @@ pub fn until(harness: &mut Harness, what: &str, done: impl Fn(&Harness) -> bool)
     );
 }
 
-/// Where the keyboard is, among the places a key in these lanes is meant for: what a failed wait
-/// says, since a key that went nowhere looks like a key never pressed.
-fn keyboard_on(harness: &Harness) -> &'static str {
-    const PLACES: [&str; 8] = [
-        ".app",
-        "[role=option][aria-selected=true]",
-        ".reader",
-        ".ds-menu-list",
-        "input",
-        "textarea",
-        "[contenteditable]",
-        "button",
-    ];
-    PLACES
-        .into_iter()
-        .find(|place| harness.focus_of(place))
-        .unwrap_or(
-            "none of .app, the selected row, the reader, a menu, a field or the first button",
-        )
+/// The element with the keyboard, as a selector-like line (`button.ds-x[aria-label="Archive"]`), or
+/// where it is not: what a failed wait says, since a key that went nowhere looks like a key never
+/// pressed.
+fn keyboard_on(harness: &Harness) -> String {
+    harness.with_doc(|doc| {
+        let Some(id) = doc.get_focussed_node_id() else {
+            return "nothing (the document)".to_owned();
+        };
+        let Some(node) = doc.get_node(id) else {
+            return format!("node {id}, no longer in the document");
+        };
+        let Some(element) = node.element_data() else {
+            return format!("node {id}, not an element");
+        };
+        let attr = |name: &str| {
+            element
+                .attrs()
+                .iter()
+                .find(|a| &*a.name.local == name)
+                .map(|a| a.value.clone())
+        };
+        let mut line = element.name.local.to_string();
+        if let Some(class) = attr("class") {
+            line.push('.');
+            line.push_str(&class.split_whitespace().collect::<Vec<_>>().join("."));
+        }
+        for name in ["role", "aria-label", "aria-selected", "data-key"] {
+            if let Some(value) = attr(name) {
+                line.push_str(&format!("[{name}={value:?}]"));
+            }
+        }
+        line
+    })
 }
 
 /// The centre of `selector`, which must be drawn.

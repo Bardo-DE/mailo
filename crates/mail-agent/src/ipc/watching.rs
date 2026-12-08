@@ -29,7 +29,7 @@
 use super::door::{self, Answer};
 use super::local;
 use super::wire::{Request, Response};
-use mail_core::CoreError;
+use mail_core::{CoreError, Environment};
 use mail_logic::profile::ProfileId;
 use std::sync::Arc;
 use tokio::sync::watch;
@@ -89,13 +89,13 @@ pub enum Refused {
 
 /// This user's watch over `profile`'s mail, wherever this platform puts such a thing: where its
 /// lock is, and the door the window knocks on.
-pub fn agent(profile: &ProfileId) -> Result<local::Agent, CoreError> {
-    local::Agent::new(&name_of(profile)).map_err(CoreError::from)
+pub fn agent(profile: &ProfileId, env: &Environment) -> Result<local::Agent, CoreError> {
+    local::Agent::new(&name_of(profile), env).map_err(CoreError::from)
 }
 
 /// Become this user's watch over `profile`'s mail, or say why not.
-pub fn claim(profile: &ProfileId) -> Result<Watching, Refused> {
-    claim_at(&agent(profile).map_err(|e| Refused::Failed(e.to_string()))?)
+pub fn claim(profile: &ProfileId, env: &Environment) -> Result<Watching, Refused> {
+    claim_at(&agent(profile, env).map_err(|e| Refused::Failed(e.to_string()))?)
 }
 
 /// Become the watch at `agent`'s address: [`claim`], for a test that keeps its own.
@@ -149,8 +149,8 @@ pub fn claim_at(agent: &local::Agent) -> Result<Watching, Refused> {
 }
 
 /// Whether a watch over `profile`'s mail is running now, for this user.
-pub fn running(profile: &ProfileId) -> bool {
-    agent(profile).is_ok_and(|agent| agent.is_running())
+pub fn running(profile: &ProfileId, env: &Environment) -> bool {
+    agent(profile, env).is_ok_and(|agent| agent.is_running())
 }
 
 #[cfg(test)]

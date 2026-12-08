@@ -171,7 +171,7 @@ impl Net<'_> {
     }
 
     /// What the program was started with.
-    pub(crate) fn environment(&self) -> Environment {
+    pub fn environment(&self) -> Environment {
         self.mail().environment().clone()
     }
 

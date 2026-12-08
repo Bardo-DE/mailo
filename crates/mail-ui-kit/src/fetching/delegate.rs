@@ -23,7 +23,10 @@ impl Delegate {
     pub fn server() -> Self {
         Self(Arc::new(|| {
             if crate::program::watching_here()
-                || mail_client::ipc::watching::running(&crate::program::profile())
+                || mail_client::ipc::watching::running(
+                    &crate::program::profile(),
+                    &crate::program::environment(),
+                )
             {
                 Schedule::Watch
             } else {

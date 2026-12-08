@@ -13,13 +13,13 @@
 //! use mail_agent::ipc::local::{Agent, spawn};
 //!
 //! // In the agent process:
-//! let agent = Agent::new("mailo")?;
+//! let agent = Agent::new("mailo", &mail_core::Environment::default())?;
 //! let door = agent.listen()?; // or Err(Error::AlreadyRunning)
 //! let _client = door.accept()?; // Read + Write, a socket here and a pipe on Windows
 //!
 //! // In the client process:
 //! let _daemon = agent.connect_or_start(
-//!     || spawn(&["daemon"]),
+//!     || spawn(std::path::Path::new("/usr/bin/mailo"), &["daemon"]),
 //!     std::time::Duration::from_secs(5),
 //! )?;
 //! # Ok(())
@@ -83,7 +83,8 @@ pub struct Agent {
 }
 
 impl Agent {
-    /// The agent called `name`, addressed by this platform's rules.
+    /// The agent called `name`, addressed by this platform's rules from what the program was
+    /// started with.
     ///
     /// The name becomes a directory on Unix and part of a machine-wide pipe name on Windows, so
     /// it is limited to ASCII letters, digits and `-`. Keep it short: on macOS the whole socket
@@ -93,8 +94,8 @@ impl Agent {
     ///
     /// Returns [`Error::InvalidName`] when `name` is not allowed and [`Error::NoRuntimeDir`] when
     /// the environment names no directory to use.
-    pub fn new(name: &str) -> Result<Self, Error> {
-        Self::in_environment(name, here(), &Environment::read())
+    pub fn new(name: &str, env: &mail_core::Environment) -> Result<Self, Error> {
+        Self::in_environment(name, here(), &Environment::from(env))
     }
 
     /// The same, told where it is and what the environment says.
@@ -423,8 +424,8 @@ fn busy(e: &std::io::Error) -> bool {
 
 /// Launch this same executable, detached, with the given arguments.
 ///
-/// `current_exe` rather than a name on `PATH`: the agent a client starts must be the build the
-/// client came from, or an upgrade leaves a new client talking to whichever old binary was
+/// `exe` is the program's own path, which the caller knows (`std::env::current_exe`), rather than
+/// a name on `PATH`: the agent a client starts must be the build the client came from, or an upgrade leaves a new client talking to whichever old binary was
 /// installed first. The child's output goes nowhere, so an agent never scribbles over the
 /// terminal of whichever client started it. On Unix it gets a process group of its own, so the
 /// Ctrl-C that interrupts the client does not kill it.
@@ -435,10 +436,8 @@ fn busy(e: &std::io::Error) -> bool {
 ///
 /// # Errors
 ///
-/// Returns [`Error::CurrentExe`] when the running executable cannot be found and
-/// [`Error::Spawn`] when it cannot be started.
-pub fn spawn(args: &[&str]) -> Result<(), Error> {
-    let exe = std::env::current_exe().map_err(Error::CurrentExe)?;
+/// Returns [`Error::Spawn`] when `exe` cannot be started.
+pub fn spawn(exe: &Path, args: &[&str]) -> Result<(), Error> {
     let mut command = std::process::Command::new(exe);
     command
         .args(args)

@@ -9,7 +9,7 @@
 
 use std::ffi::OsString;
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Which program is running, for the one thing only the installed one does on its own: fetching
 /// provider icons into the person's cache. A test binary, or any other program that links this
@@ -62,6 +62,24 @@ pub struct Environment {
     pub smime_password: Option<OsString>,
     /// This machine's name, from `HOSTNAME`, else Windows's `COMPUTERNAME`.
     pub hostname: Option<String>,
+    /// `XDG_RUNTIME_DIR`, as given: where the per-user agent's socket goes on Linux. The agent
+    /// uses it only when it is an absolute path.
+    pub runtime_dir: Option<OsString>,
+    /// `TMPDIR`, else Windows's `TEMP`: on macOS, the per-user private directory the agent's
+    /// socket goes in.
+    pub tmpdir: Option<OsString>,
+    /// `HOME`, else Windows's `USERPROFILE`: where the agent falls back to when there is no
+    /// runtime or temporary directory.
+    pub home: Option<OsString>,
+    /// `LOCALAPPDATA`: on Windows, where the agent's lock file goes.
+    pub local_app_data: Option<OsString>,
+    /// `USER`, else Windows's `USERNAME`: names the agent's pipe on Windows, whose namespace is
+    /// shared by every session on the machine.
+    pub user: Option<String>,
+    /// The path of the running program, for starting a copy of it (the daemon a client launches
+    /// must be the build the client came from). Not a variable: the program says it
+    /// (`std::env::current_exe`), as it does [`Environment::program`].
+    pub executable: Option<PathBuf>,
     /// Which program this is. Not a variable: the program says it ([`Program::of_executable`]).
     pub program: Program,
     /// How the person keeps the hours of the day, for the times the command line writes. Not a
@@ -84,13 +102,20 @@ impl Environment {
             pgp_passphrase: get("MAILO_PGP_PASSPHRASE"),
             smime_password: get("MAILO_SMIME_PASSWORD"),
             hostname: text("HOSTNAME").or_else(|| text("COMPUTERNAME")),
+            runtime_dir: get("XDG_RUNTIME_DIR"),
+            tmpdir: get("TMPDIR").or_else(|| get("TEMP")),
+            home: get("HOME").or_else(|| get("USERPROFILE")),
+            local_app_data: get("LOCALAPPDATA"),
+            user: text("USER").or_else(|| text("USERNAME")),
+            executable: None,
             program: Program::Other,
             hours: mail_logic::when::Clock::default(),
         }
     }
 }
 
-// By hand: most of these are secrets, and a stray `{:?}` must not print them.
+// By hand: most of the credentials are secrets, and a stray `{:?}` must not print them. The
+// directories, user name and path are not, and are printed.
 impl fmt::Debug for Environment {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let said = |given: bool| if given { "<given>" } else { "<not given>" };
@@ -105,6 +130,12 @@ impl fmt::Debug for Environment {
             .field("pgp_passphrase", &said(self.pgp_passphrase.is_some()))
             .field("smime_password", &said(self.smime_password.is_some()))
             .field("hostname", &self.hostname)
+            .field("runtime_dir", &self.runtime_dir)
+            .field("tmpdir", &self.tmpdir)
+            .field("home", &self.home)
+            .field("local_app_data", &self.local_app_data)
+            .field("user", &self.user)
+            .field("executable", &self.executable)
             .field("program", &self.program)
             .field("hours", &self.hours)
             .finish()
@@ -161,6 +192,33 @@ mod tests {
         assert_eq!(env.jmap_token, None);
         assert_eq!(env.oauth_client_id, None);
         assert_eq!(env.oauth_client_secret, None);
+    }
+
+    #[test]
+    fn the_agent_s_directories_and_user_are_taken_with_each_platform_s_fallback() {
+        let env = Environment::from_lookup(table(&[
+            ("XDG_RUNTIME_DIR", "/run/user/1"),
+            ("TEMP", "C:/Temp"),
+            ("USERPROFILE", "C:/Users/me"),
+            ("LOCALAPPDATA", "C:/Users/me/Local"),
+            ("USERNAME", "me"),
+        ]));
+        assert_eq!(env.runtime_dir, Some(OsString::from("/run/user/1")));
+        assert_eq!(env.tmpdir, Some(OsString::from("C:/Temp")));
+        assert_eq!(env.home, Some(OsString::from("C:/Users/me")));
+        assert_eq!(
+            env.local_app_data,
+            Some(OsString::from("C:/Users/me/Local"))
+        );
+        assert_eq!(env.user.as_deref(), Some("me"));
+        let unix = Environment::from_lookup(table(&[
+            ("TMPDIR", "/tmp"),
+            ("TEMP", "C:/Temp"),
+            ("HOME", "/home/me"),
+            ("USER", "me"),
+        ]));
+        assert_eq!(unix.tmpdir, Some(OsString::from("/tmp")));
+        assert_eq!(unix.home, Some(OsString::from("/home/me")));
     }
 
     #[test]

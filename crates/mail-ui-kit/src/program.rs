@@ -10,11 +10,18 @@ use std::sync::OnceLock;
 use ui_settings::SystemSettingsSource;
 
 static PROFILE: OnceLock<ProfileId> = OnceLock::new();
+static ENVIRONMENT: OnceLock<mail_client::ipc::Environment> = OnceLock::new();
 static WATCHING_HERE: OnceLock<fn() -> bool> = OnceLock::new();
 
-/// Record the program's Profile and whether it watches in this process. The first call wins.
-pub fn record(profile: ProfileId, watching_here: fn() -> bool) {
+/// Record the program's Profile, what it was started with and whether it watches in this process.
+/// The first call wins.
+pub fn record(
+    profile: ProfileId,
+    environment: mail_client::ipc::Environment,
+    watching_here: fn() -> bool,
+) {
     let _ = PROFILE.set(profile);
+    let _ = ENVIRONMENT.set(environment);
     let _ = WATCHING_HERE.set(watching_here);
 }
 
@@ -24,6 +31,11 @@ pub fn profile() -> ProfileId {
         .get()
         .cloned()
         .unwrap_or_else(|| mail_client::profile::Profile::default().id().clone())
+}
+
+/// What the running program was started with: empty until [`record`] is called.
+pub fn environment() -> mail_client::ipc::Environment {
+    ENVIRONMENT.get().cloned().unwrap_or_default()
 }
 
 /// Whether the program's own watch, in this process, holds the lock: a window of this process asks

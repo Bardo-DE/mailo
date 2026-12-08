@@ -55,8 +55,8 @@ fn read(reader: &mut impl BufRead) -> Result<Response, CoreError> {
 ///
 /// `Ok(None)` means nothing is listening — not an error, because the usual answer to it is to
 /// start one.
-pub fn connect() -> Result<Option<Daemon>, CoreError> {
-    connect_at(&super::agent()?)
+pub fn connect(env: &mail_core::Environment) -> Result<Option<Daemon>, CoreError> {
+    connect_at(&super::agent(env)?)
 }
 
 /// Connect to whatever is listening at `agent`: [`connect`], for the watch's door or a test's.
@@ -68,9 +68,14 @@ pub fn connect_at(agent: &super::local::Agent) -> Result<Option<Daemon>, CoreErr
 ///
 /// `mailo daemon` is the subcommand a client launches, and it is this same binary: the daemon a
 /// client starts must be the build the client came from, or an upgrade leaves a new CLI talking
-/// to whatever old binary happened to be installed first.
-pub fn reach() -> Result<Daemon, CoreError> {
-    Ok(super::agent()?
-        .connect_or_start(|| super::local::spawn(&["daemon"]), STARTUP)
+/// to whatever old binary happened to be installed first. The program says where it is
+/// (`Environment::executable`); one that did not cannot start a daemon.
+pub fn reach(env: &mail_core::Environment) -> Result<Daemon, CoreError> {
+    let exe = env
+        .executable
+        .as_deref()
+        .ok_or(super::local::Error::NoExecutable)?;
+    Ok(super::agent(env)?
+        .connect_or_start(|| super::local::spawn(exe, &["daemon"]), STARTUP)
         .map(|stream| Daemon { stream })?)
 }

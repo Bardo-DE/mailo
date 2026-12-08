@@ -42,11 +42,12 @@ pub enum Ended {
 ///
 /// One connection at a time; see [`door::door`] for why that is enough.
 pub fn serve(
+    env: &mail_core::Environment,
     store: Arc<SqliteStore>,
     pass: Pass,
     announce: impl FnOnce(&Listening),
 ) -> Result<Ended, CoreError> {
-    let agent = crate::ipc::agent()?;
+    let agent = crate::ipc::agent(env)?;
     // The lock inside this value is what makes "one daemon per user" true, and dropping it is
     // what removes the socket, so it is held for the whole of `serve`. `Err(AlreadyRunning)` is
     // the answer to "should I start?", and it is a kernel fact rather than a guess about a file.

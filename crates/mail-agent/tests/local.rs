@@ -285,7 +285,7 @@ mod finding_or_starting {
     fn spawn_starts_this_executable_and_does_not_wait_for_it() {
         // `--list` makes the test harness print and exit; what is checked is that the child is
         // started detached and that the caller is not held up by it.
-        spawn(&["--list"]).expect("this executable starts");
+        spawn(&std::env::current_exe().unwrap(), &["--list"]).expect("this executable starts");
     }
 }
 

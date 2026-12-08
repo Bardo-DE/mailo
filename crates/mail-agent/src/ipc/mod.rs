@@ -35,6 +35,6 @@ pub mod wire;
 ///
 /// Short name on purpose: on macOS the whole socket path has 104 bytes to fit in, and `TMPDIR`
 /// has already spent forty of them before anything of ours is appended.
-pub fn agent() -> Result<local::Agent, CoreError> {
-    local::Agent::new("mailo").map_err(CoreError::from)
+pub fn agent(env: &mail_core::Environment) -> Result<local::Agent, CoreError> {
+    local::Agent::new("mailo", env).map_err(CoreError::from)
 }

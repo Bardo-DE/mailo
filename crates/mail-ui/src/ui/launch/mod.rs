@@ -114,7 +114,11 @@ pub fn run(
     start: mail_ui_model::ask::Open,
 ) -> Result<(), ui_blitz::LaunchError> {
     mail_ui_kit::add_account::record_opener(super::add_account::open_window);
-    mail_ui_kit::program::record(program.profile.clone(), program.resident.watching_here);
+    mail_ui_kit::program::record(
+        program.profile.clone(),
+        program.client.net().environment(),
+        program.resident.watching_here,
+    );
     let cache = mail_client::config::cache_dir();
     let icons = cache
         .as_ref()

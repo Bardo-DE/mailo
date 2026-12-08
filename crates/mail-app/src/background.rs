@@ -136,7 +136,10 @@ pub fn start(
 
 /// The lock for `profile`'s watch, when this process may have it now.
 fn claimed(profile: &mail_logic::profile::ProfileId) -> Option<Watching> {
-    match step(mail_agent::ipc::watching::claim(profile)) {
+    match step(mail_agent::ipc::watching::claim(
+        profile,
+        &mail_edge::environment(),
+    )) {
         Step::Watch(held) => Some(held),
         Step::Wait => None,
     }

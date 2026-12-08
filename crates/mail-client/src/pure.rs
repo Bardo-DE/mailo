@@ -251,6 +251,7 @@ pub mod invite {
 }
 pub mod ipc {
     pub use mail_agent::ipc::agent;
+    pub use mail_core::Environment;
     pub mod watching {
         pub use mail_agent::ipc::watching::running;
     }

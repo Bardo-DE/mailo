@@ -39,13 +39,16 @@ impl Listener {
             daemon: Arc::new(|| {
                 // Racy by nature, as the lock's own documentation says: a daemon that starts a
                 // moment later is noticed the next time a link rests or the accounts change.
-                match mail_client::ipc::agent() {
+                match mail_client::ipc::agent(&crate::program::environment()) {
                     Ok(agent) if agent.is_running() => Daemon::Holding,
                     // A `mailo watch`, or mailo.app's own (`Program::resident`), is the one
                     // that holds the connection, and the window leaves scheduled fetching to it
                     // (`super::delegate`).
                     _ if crate::program::watching_here()
-                        || mail_client::ipc::watching::running(&crate::program::profile()) =>
+                        || mail_client::ipc::watching::running(
+                            &crate::program::profile(),
+                            &crate::program::environment(),
+                        ) =>
                     {
                         Daemon::Holding
                     }

@@ -143,7 +143,12 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
             }
             config
         }
-        Some(launcher) if !mail_client::ipc::watching::running(&profile) => {
+        Some(launcher)
+            if !mail_client::ipc::watching::running(
+                &profile,
+                &mail_ui_kit::program::environment(),
+            ) =>
+        {
             config.with_context(launcher)
         }
         _ => config,

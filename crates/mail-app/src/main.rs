@@ -38,6 +38,7 @@ fn main() {
     let mut environment = mail_core::Environment::from_lookup(|name| std::env::var_os(name));
     if let Ok(exe) = std::env::current_exe() {
         environment.program = mail_core::Program::of_executable(&exe);
+        environment.executable = Some(exe);
     }
     environment.hours = mail_app::edge::clock();
     mail_edge::install_environment(environment);

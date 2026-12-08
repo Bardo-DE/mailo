@@ -68,21 +68,28 @@ pub struct Environment {
     pub user: Option<String>,
 }
 
-impl Environment {
-    /// The real environment of this process.
-    #[must_use]
-    pub fn read() -> Self {
+impl From<&mail_core::Environment> for Environment {
+    /// What the program was started with, as the address rules read it. A runtime or home
+    /// directory that is not an absolute path is ignored, as the XDG rules say; without a
+    /// runtime directory the one the login manager makes for this user is used if it is there.
+    fn from(given: &mail_core::Environment) -> Self {
+        let absolute = |value: &Option<OsString>| {
+            value
+                .as_ref()
+                .filter(|value| Path::new(value).is_absolute())
+                .cloned()
+        };
         Self {
-            runtime_dir: absolute_var("XDG_RUNTIME_DIR").or_else(runtime_dir_by_uid),
-            tmpdir: std::env::var_os("TMPDIR").or_else(|| std::env::var_os("TEMP")),
-            home: absolute_var("HOME").or_else(|| std::env::var_os("USERPROFILE")),
-            local_app_data: std::env::var_os("LOCALAPPDATA"),
-            user: std::env::var("USER")
-                .or_else(|_| std::env::var("USERNAME"))
-                .ok(), // no user name: only a Windows pipe uses it, and it falls back to "default"
+            runtime_dir: absolute(&given.runtime_dir).or_else(runtime_dir_by_uid),
+            tmpdir: given.tmpdir.clone(),
+            home: absolute(&given.home),
+            local_app_data: given.local_app_data.clone(),
+            user: given.user.clone(),
         }
     }
+}
 
+impl Environment {
     /// An environment whose every directory is `dir`, for a test that must never touch the
     /// person's own. The directory's name stands in for the user, so two tests' pipes (a pipe's
     /// namespace is the machine's, not the directory's) stay apart.
@@ -102,12 +109,6 @@ impl Environment {
             ),
         }
     }
-}
-
-/// The value of `name` when it is an absolute path, as the XDG rules say: a relative one is
-/// ignored.
-fn absolute_var(name: &str) -> Option<OsString> {
-    std::env::var_os(name).filter(|value| Path::new(value).is_absolute())
 }
 
 /// This user's runtime directory found by who they are, for a session that never set
@@ -297,6 +298,22 @@ mod tests {
                 "{host:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_relative_runtime_or_home_directory_is_ignored() {
+        let given = mail_core::Environment {
+            runtime_dir: Some(os("run")),
+            home: Some(os("home")),
+            tmpdir: Some(os("/tmp")),
+            user: Some("me".to_owned()),
+            ..mail_core::Environment::default()
+        };
+        let env = Environment::from(&given);
+        assert_ne!(env.runtime_dir, Some(os("run")));
+        assert_eq!(env.home, None);
+        assert_eq!(env.tmpdir, Some(os("/tmp")));
+        assert_eq!(env.user.as_deref(), Some("me"));
     }
 
     #[test]

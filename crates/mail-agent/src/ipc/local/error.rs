@@ -50,9 +50,9 @@ pub enum Error {
     /// An agent was started and never answered within the time allowed.
     #[error("started an agent and it did not answer within {}s", .0.as_secs())]
     NeverAnswered(Duration),
-    /// `current_exe` failed, so there is no binary to start.
-    #[error("cannot find this binary: {0}")]
-    CurrentExe(#[source] std::io::Error),
+    /// The program was not told its own path, so there is no binary to start.
+    #[error("the program's own path is not known, so it cannot start the agent")]
+    NoExecutable,
     /// The agent process would not start.
     #[error("cannot start the agent: {0}")]
     Spawn(#[source] std::io::Error),

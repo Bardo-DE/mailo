@@ -271,6 +271,7 @@ pub fn execute(
         Command::Daemon { stop: false } => {
             let kept = config.map(std::path::Path::to_path_buf);
             let ended = mail_agent::ipc::daemon::serve(
+                &mail_edge::environment(),
                 store,
                 std::sync::Arc::new(move |store| {
                     let mail = mail_edge::mail(&store, kept.as_deref()).with_junk(
@@ -305,8 +306,8 @@ pub fn execute(
             // Never starts one in order to stop it, which is why this is `connect` and not
             // `reach`: "there was nothing to stop" is a success, not a reason to spawn a daemon
             // and immediately ask it to leave.
-            let Some(mut daemon) =
-                mail_agent::ipc::client::connect().map_err(|why| why.to_string())?
+            let Some(mut daemon) = mail_agent::ipc::client::connect(&mail_edge::environment())
+                .map_err(|why| why.to_string())?
             else {
                 println!("no daemon is running");
                 return Ok(());
@@ -321,7 +322,7 @@ pub fn execute(
             return Ok(());
         }
         Command::Ping => {
-            match mail_agent::ipc::client::reach()
+            match mail_agent::ipc::client::reach(&mail_edge::environment())
                 .and_then(|mut d| d.ask(mail_agent::ipc::wire::Request::Ping))
                 .map_err(|why| why.to_string())?
             {
@@ -403,7 +404,10 @@ pub fn execute(
         // exit) asks again every [`AGAIN`] and takes over once that one ends, as at ⌘Q
         // of mailo.app. The settings are read once it watches, not before it waited.
         let watching = loop {
-            match mail_agent::ipc::watching::claim(mail_edge::profile().id()) {
+            match mail_agent::ipc::watching::claim(
+                mail_edge::profile().id(),
+                &mail_edge::environment(),
+            ) {
                 Ok(held) => break held,
                 Err(mail_agent::ipc::watching::Refused::AlreadyWatching) if *wait => {
                     std::thread::sleep(AGAIN);
