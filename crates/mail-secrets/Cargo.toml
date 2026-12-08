@@ -82,7 +82,6 @@ mail-secrets = { path = ".", features = ["testing"] }
 # What wrote the old names (`tests/secrets/legacy_formats.rs`): the move from them is proven
 # against the layer that wrote them. Removed with the move, in the release that drops it.
 account-secrets = { workspace = true, features = ["testing", "keyring"] }
-account-keyring-chunked.workspace = true
 tokio = { workspace = true, features = ["full", "test-util"] }
 tempfile.workspace = true
 url.workspace = true

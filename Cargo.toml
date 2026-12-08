@@ -115,9 +115,6 @@ http-reqwest = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
 dav-proto = "0.1"
 # The Windows time zone names to IANA ones (CLDR's table), used by the pure `mail-pim`.
 windows-zones = "0.2"
-# The layer that cut a value too long for one entry into parts before the vault did that itself
-# (`mail-secrets/src/vault/parts.rs`): a dev-dependency of mail-secrets, for the same legacy test.
-account-keyring-chunked = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
 # account-client is the app-facing API: the relay's byte stream `mail-runtime`'s transport can wrap.
 # account-client-inproc is its in-process transport: the add-account window hosts the accounts service's account
 # service and draws its sheet. Neither brings in zbus: mailo keeps its own accounts and credentials.

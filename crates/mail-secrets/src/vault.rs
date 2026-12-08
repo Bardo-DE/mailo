@@ -288,11 +288,33 @@ impl Vault {
     /// [`Error::Unavailable`] when a keyring that may hold it did not answer, which is not
     /// "nothing is kept".
     pub async fn get(&self, entry: &Entry) -> Result<Credential, Error> {
-        let (vault, entry) = (self.clone(), entry.clone());
-        on_thread(move || vault.get_now(&entry)).await
+        let (vault, at) = (self.clone(), entry.clone());
+        match on_thread(move || vault.get_now(&at)).await {
+            Err(Error::NotFound) if self.has_oo7() => self.move_from_oo7(entry).await,
+            other => other,
+        }
     }
 
-    /// [`Vault::get`], waiting on a thread of its own.
+    /// What bardo kept through oo7 for `entry`, moved here as [`Vault::get`] moves the rest. oo7
+    /// runs on the caller's runtime; the vault's part on a thread of its own.
+    async fn move_from_oo7(&self, entry: &Entry) -> Result<Credential, Error> {
+        let old = oo7_source::read(&entry.account, entry.slot)
+            .await
+            .map_err(refused)?
+            .ok_or(Error::NotFound)?;
+        let (vault, at, old) = (self.clone(), entry.clone(), Zeroizing::new(old));
+        let (text, copied) = on_thread(move || vault.keep_moved(&at, old)).await?;
+        if copied {
+            // Failing here leaves oo7's copy behind: the new name wins from now on, and `delete`
+            // or `delete_account` remove both.
+            let _ = oo7_source::remove(&entry.account, entry.slot).await;
+        }
+        serde_json::from_str(&text).map_err(unreadable)
+    }
+
+    /// [`Vault::get`], waiting on a thread of its own: for tests, whose vaults are in memory. It
+    /// never looks in oo7, which only [`Vault::get`] reaches.
+    #[cfg(any(test, feature = "testing"))]
     pub fn blocking_get(&self, entry: &Entry) -> Result<Credential, Error> {
         off_runtime(|| self.get_now(entry))
     }
@@ -303,7 +325,8 @@ impl Vault {
         on_thread(move || vault.set_now(&entry, &secret)).await
     }
 
-    /// [`Vault::set`], waiting on a thread of its own.
+    /// [`Vault::set`], waiting on a thread of its own: for tests, whose vaults are in memory.
+    #[cfg(any(test, feature = "testing"))]
     pub fn blocking_set(&self, entry: &Entry, secret: &Credential) -> Result<(), Error> {
         off_runtime(|| self.set_now(entry, secret))
     }
@@ -311,11 +334,16 @@ impl Vault {
     /// Removes `entry`, and bardo's copy of it if there is one. Removing one that is not there
     /// succeeds: the state asked for is the state it is in.
     pub async fn delete(&self, entry: &Entry) -> Result<(), Error> {
-        let (vault, entry) = (self.clone(), entry.clone());
-        on_thread(move || vault.delete_now(&entry)).await
+        let (vault, at) = (self.clone(), entry.clone());
+        let here = on_thread(move || vault.delete_now(&at)).await;
+        here.and(
+            self.in_oo7(oo7_source::remove(&entry.account, entry.slot))
+                .await,
+        )
     }
 
-    /// [`Vault::delete`], waiting on a thread of its own.
+    /// [`Vault::delete`], waiting on a thread of its own: for tests, whose vaults are in memory.
+    #[cfg(any(test, feature = "testing"))]
     pub fn blocking_delete(&self, entry: &Entry) -> Result<(), Error> {
         off_runtime(|| self.delete_now(entry))
     }
@@ -323,11 +351,13 @@ impl Vault {
     /// Removes everything `account` holds, here and under bardo's names, when the account is
     /// removed.
     pub async fn delete_account(&self, account: &AccountId) -> Result<(), Error> {
-        let (vault, account) = (self.clone(), account.clone());
-        on_thread(move || vault.delete_account_now(&account)).await
+        let (vault, at) = (self.clone(), account.clone());
+        let here = on_thread(move || vault.delete_account_now(&at)).await;
+        here.and(self.in_oo7(oo7_source::remove_account(account)).await)
     }
 
-    /// [`Vault::delete_account`], waiting on a thread of its own.
+    /// [`Vault::delete_account`], waiting on a thread of its own: for tests, whose vaults are in memory.
+    #[cfg(any(test, feature = "testing"))]
     pub fn blocking_delete_account(&self, account: &AccountId) -> Result<(), Error> {
         off_runtime(|| self.delete_account_now(account))
     }
@@ -391,32 +421,50 @@ impl Vault {
         if let Some(text) = self.read(user)? {
             return Ok(text);
         }
-        let old = match self.legacy(|store| legacy::read(store, &entry.account, entry.slot))? {
-            Some(old) => old,
-            None => self
-                .oo7(|| oo7_source::read(&entry.account, entry.slot))?
-                .ok_or(Error::NotFound)?,
-        };
+        let old = self
+            .legacy(|store| legacy::read(store, &entry.account, entry.slot))?
+            .ok_or(Error::NotFound)?;
         let old = Zeroizing::new(old);
-        // A copy that cannot be written, or read back the same, is not a copy: the old entry
-        // stays and is returned, and the next read tries the move again.
-        let kept = self.write(user, &old).is_ok()
+        if self.copied(user, &old) {
+            // Failing here leaves the old one behind: see `get`. The new name wins from now on,
+            // and `delete` or `delete_account` remove both.
+            let _ = self.legacy(|store| legacy::remove(store, &entry.account, entry.slot));
+        }
+        Ok(old)
+    }
+
+    /// `old`, found in oo7, put where `entry` belongs, and whether it was copied there (so oo7's
+    /// copy may go). Another thread may have moved it, or set it, since the read that found
+    /// nothing: then what is here is returned, and oo7's copy is left to `delete`.
+    fn keep_moved(
+        &self,
+        entry: &Entry,
+        old: Zeroizing<String>,
+    ) -> Result<(Zeroizing<String>, bool), Error> {
+        let user = entry.user();
+        let _held = self.hold();
+        if let Some(text) = self.read(&user)? {
+            return Ok((text, false));
+        }
+        let copied = self.copied(&user, &old);
+        Ok((old, copied))
+    }
+
+    /// Writes `old` under `user` and reads it back: whether it is there now. A copy that cannot be
+    /// written, or read back the same, is not a copy: it is removed, the old entry stays, and the
+    /// next read tries the move again.
+    fn copied(&self, user: &str, old: &str) -> bool {
+        let kept = self.write(user, old).is_ok()
             && self
                 .read(user)
                 .ok() // an unreadable copy counts as not kept, as above
                 .flatten()
-                .is_some_and(|back| back.as_str() == old.as_str());
-        if kept {
-            // Failing here leaves the old one behind: see `get`. The new name wins from now on,
-            // and `delete` or `delete_account` remove both.
-            let _ = self.legacy(|store| legacy::remove(store, &entry.account, entry.slot));
-            // The same for oo7's copy.
-            let _ = self.oo7(|| oo7_source::remove(&entry.account, entry.slot));
-        } else {
+                .is_some_and(|back| back.as_str() == old);
+        if !kept {
             // A half-made copy goes; failing that, the next move overwrites it.
             let _ = self.remove(user);
         }
-        Ok(old)
+        kept
     }
 
     fn set_now(&self, entry: &Entry, secret: &Credential) -> Result<(), Error> {
@@ -429,8 +477,7 @@ impl Vault {
         let _held = self.hold();
         let here = self.remove(&entry.user());
         let there = self.legacy(|store| legacy::remove(store, &entry.account, entry.slot));
-        let there_too = self.oo7(|| oo7_source::remove(&entry.account, entry.slot));
-        here.and(there).and(there_too)
+        here.and(there)
     }
 
     fn delete_account_now(&self, account: &AccountId) -> Result<(), Error> {
@@ -440,8 +487,7 @@ impl Vault {
             let removed = self.remove(&Entry::new(account, slot).user());
             outcome = outcome.and(removed);
         }
-        let outcome = outcome.and(self.legacy(|store| legacy::remove_account(store, account)));
-        outcome.and(self.oo7(|| oo7_source::remove_account(account)))
+        outcome.and(self.legacy(|store| legacy::remove_account(store, account)))
     }
 
     /// The text in `user`, or `None` when there is none.
@@ -493,12 +539,21 @@ impl Vault {
         }
     }
 
-    /// `call` on oo7's side, for what bardo kept through oo7 (`oo7_source`): only a vault over the
-    /// platform's keyring has one.
-    fn oo7<T: Default>(&self, call: impl Fn() -> keyring_core::Result<T>) -> Result<T, Error> {
-        match &self.inner.source {
-            Source::Platform => call().map_err(refused),
-            _ => Ok(T::default()),
+    /// Whether bardo may have kept something through oo7 (`oo7_source`) for this vault: only a
+    /// vault over the platform's keyring has an oo7 side.
+    fn has_oo7(&self) -> bool {
+        matches!(self.inner.source, Source::Platform)
+    }
+
+    /// `call` on oo7's side, awaited only when there is one.
+    async fn in_oo7(
+        &self,
+        call: impl Future<Output = keyring_core::Result<()>>,
+    ) -> Result<(), Error> {
+        if self.has_oo7() {
+            call.await.map_err(refused)
+        } else {
+            Ok(())
         }
     }
 

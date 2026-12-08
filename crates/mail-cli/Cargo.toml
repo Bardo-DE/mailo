@@ -55,7 +55,6 @@ rand.workspace = true
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time", "net", "io-util", "sync"] }
 uuid = { workspace = true }
 mail-archive.workspace = true
-account-core.workspace = true
 
 [lints]
 workspace = true

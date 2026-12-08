@@ -33,7 +33,6 @@ testing = ["mail-runtime/testing", "mail-secrets/testing", "mail-store/testing"]
 [dependencies]
 account-core.workspace = true
 base-time.workspace = true
-account-capability.workspace = true
 account-provider.workspace = true
 account-discover.workspace = true
 # The HTTP seam account-discover asks through (`discover.rs` names it); no client, no I/O.

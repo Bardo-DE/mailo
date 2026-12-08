@@ -10,9 +10,10 @@
 //! the rest of the move from bardo's names, once no supported release wrote them (the release
 //! after the one that moves every account is the earliest).
 //!
-//! oo7 is async on tokio and the vault's calls are plain threads, so each call builds a
-//! current-thread runtime for the length of one look. It is made only when a secret is not in the
-//! vault yet, and a look that found nothing is not repeated in this process.
+//! oo7 is async on tokio, so these are `async` and run on the caller's runtime: the vault's own
+//! `async` methods await them, and its blocking forms (tests' only) never reach oo7. A look is made
+//! only when a secret is not in the vault yet, and one that found nothing is not repeated in this
+//! process.
 
 use super::{Slot, legacy};
 use keyring_core::{Error, Result};
@@ -31,7 +32,6 @@ use mail_domain::AccountId;
 mod real {
     use super::*;
     use std::collections::{HashMap, HashSet};
-    use std::future::Future;
     use std::sync::Mutex;
 
     /// Entries a look has found nothing for: not looked for again.
@@ -56,32 +56,18 @@ mod real {
         )
     }
 
-    /// Runs `look` over oo7's own keyring. A keyring that cannot be opened has nothing to read
+    /// oo7's answer as the vault takes it. A keyring that cannot be opened has nothing to read
     /// (the old writer could not have written to it either), unless it is locked.
-    fn with_keyring<T: Default>(
-        look: impl for<'k> FnOnce(
-            &'k oo7::Keyring,
-        )
-            -> std::pin::Pin<Box<dyn Future<Output = oo7::Result<T>> + 'k>>,
-    ) -> Result<T> {
-        let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-        else {
-            return Ok(T::default());
-        };
-        let answer = runtime.block_on(async {
-            let keyring = oo7::Keyring::new().await?;
-            look(&keyring).await
-        });
+    fn settled<T: Default>(answer: oo7::Result<T>) -> Result<T> {
         match answer {
             Ok(done) => Ok(done),
             Err(e) if locked(&e) => Err(Error::NoStorageAccess(Box::new(e))),
+            // Not there, or not readable: either way nothing of the old writer's is to be had.
             Err(_) => Ok(T::default()),
         }
     }
 
-    pub(in crate::vault) fn read(account: &AccountId, slot: Slot) -> Result<Option<String>> {
+    pub(in crate::vault) async fn read(account: &AccountId, slot: Slot) -> Result<Option<String>> {
         let key = (account.to_string(), super::name(slot));
         if EMPTY
             .lock()
@@ -91,10 +77,13 @@ mod real {
         {
             return Ok(None);
         }
-        let account = account.clone();
-        let found = with_keyring(move |keyring| {
-            Box::pin(async move { read_from(keyring, &account, slot).await })
-        })?;
+        let found = settled(
+            async {
+                let keyring = oo7::Keyring::new().await?;
+                read_from(&keyring, account, slot).await
+            }
+            .await,
+        )?;
         if found.is_none() {
             EMPTY
                 .lock()
@@ -105,18 +94,24 @@ mod real {
         Ok(found)
     }
 
-    pub(in crate::vault) fn remove(account: &AccountId, slot: Slot) -> Result<()> {
-        let account = account.clone();
-        with_keyring(move |keyring| {
-            Box::pin(async move { remove_from(keyring, &account, slot).await })
-        })
+    pub(in crate::vault) async fn remove(account: &AccountId, slot: Slot) -> Result<()> {
+        settled(
+            async {
+                let keyring = oo7::Keyring::new().await?;
+                remove_from(&keyring, account, slot).await
+            }
+            .await,
+        )
     }
 
-    pub(in crate::vault) fn remove_account(account: &AccountId) -> Result<()> {
-        let account = account.clone();
-        with_keyring(move |keyring| {
-            Box::pin(async move { remove_account_from(keyring, &account).await })
-        })
+    pub(in crate::vault) async fn remove_account(account: &AccountId) -> Result<()> {
+        settled(
+            async {
+                let keyring = oo7::Keyring::new().await?;
+                remove_account_from(&keyring, account).await
+            }
+            .await,
+        )
     }
 
     pub(super) async fn read_from(
@@ -175,13 +170,9 @@ mod real {
             ))))
         }
 
-        #[test]
-        fn what_the_old_writer_kept_in_a_file_keyring_is_read_and_removed() {
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .unwrap();
-            runtime.block_on(async {
+        #[tokio::test]
+        async fn what_the_old_writer_kept_in_a_file_keyring_is_read_and_removed() {
+            {
                 let account =
                     account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-00000000c0de"));
                 let other =
@@ -263,7 +254,7 @@ mod real {
                         .as_deref(),
                     Some("theirs")
                 );
-            });
+            }
         }
     }
 }
@@ -284,13 +275,13 @@ pub(super) use real::{read, remove, remove_account};
 )))]
 mod none {
     use super::*;
-    pub(in crate::vault) fn read(_: &AccountId, _: Slot) -> Result<Option<String>> {
+    pub(in crate::vault) async fn read(_: &AccountId, _: Slot) -> Result<Option<String>> {
         Ok(None)
     }
-    pub(in crate::vault) fn remove(_: &AccountId, _: Slot) -> Result<()> {
+    pub(in crate::vault) async fn remove(_: &AccountId, _: Slot) -> Result<()> {
         Ok(())
     }
-    pub(in crate::vault) fn remove_account(_: &AccountId) -> Result<()> {
+    pub(in crate::vault) async fn remove_account(_: &AccountId) -> Result<()> {
         Ok(())
     }
 }

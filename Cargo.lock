@@ -5340,7 +5340,6 @@ dependencies = [
 name = "mail-cli"
 version = "0.1.0"
 dependencies = [
- "account-core",
  "jiff",
  "log",
  "mail-accounts",
@@ -5405,7 +5404,6 @@ name = "mail-core"
 version = "0.1.0"
 dependencies = [
  "account-calendar",
- "account-capability",
  "account-core",
  "account-discover",
  "account-provider",
@@ -5633,7 +5631,6 @@ version = "0.1.0"
 dependencies = [
  "account-capability",
  "account-core",
- "account-keyring-chunked",
  "account-oauth",
  "account-provider",
  "account-secrets",
