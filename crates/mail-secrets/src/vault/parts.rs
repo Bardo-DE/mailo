@@ -131,7 +131,7 @@ pub(super) fn write(
     let head = get(store, service, user)?;
     let was_in_parts = head.as_deref().is_some_and(|head| head.starts_with(marker));
     let before = head
-        .and_then(|head| count(marker, &head).ok().flatten())
+        .and_then(|head| count(marker, &head).ok().flatten()) // a damaged head: see above
         .unwrap_or(0);
     let mut pieces = cut(value, limit);
     if pieces.len() == 1 && value.starts_with(marker) {
@@ -177,10 +177,12 @@ fn undo(store: &CredentialStore, service: &str, user: &str, before: usize, writt
     if written == 0 {
         return;
     }
+    // Best effort: the write's own error is what the caller is told, and a part left behind is
+    // found by the next write's sweep.
     if before > 0 {
-        let _ = delete(store, service, user);
+        let _ = delete(store, service, user); // see above
     }
-    let _ = sweep(store, service, user, 1, written.max(before));
+    let _ = sweep(store, service, user, 1, written.max(before)); // see above
 }
 
 /// Removes the parts from `from` on: through `through`, and past it while there are more.

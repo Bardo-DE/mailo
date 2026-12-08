@@ -13,7 +13,7 @@ mail-net let_underscore 0
 mail-net ok 4
 mail-net unwrap_or_default 0
 mail-secrets let_underscore 0
-mail-secrets ok 2
+mail-secrets ok 1
 mail-secrets unwrap_or_default 2
 mail-runtime let_underscore 0
 mail-runtime ok 12

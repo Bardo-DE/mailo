@@ -146,7 +146,7 @@ deps = ["mailo-domain"]
 deps = ["mailo-crypto", "mailo-domain", "mailo-mime", "mailo-proto"]
 
 [crates.mail-secrets]
-deps = ["mail-accounts", "mail-net", "mailo-domain"]
+deps = ["mail-net", "mailo-domain"]
 
 [crates.mail-runtime]
 deps = ["mail-accounts", "mail-net", "mail-secrets", "mail-store", "mailo-archive", "mailo-crypto", "mailo-domain", "mailo-logic", "mailo-mime", "mailo-pim", "mailo-proto"]

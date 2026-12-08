@@ -398,17 +398,22 @@ impl Vault {
                 .ok_or(Error::NotFound)?,
         };
         let old = Zeroizing::new(old);
+        // A copy that cannot be written, or read back the same, is not a copy: the old entry
+        // stays and is returned, and the next read tries the move again.
         let kept = self.write(user, &old).is_ok()
             && self
                 .read(user)
-                .ok()
+                .ok() // an unreadable copy counts as not kept, as above
                 .flatten()
                 .is_some_and(|back| back.as_str() == old.as_str());
         if kept {
-            // Failing here leaves the old one behind: see `get`.
+            // Failing here leaves the old one behind: see `get`. The new name wins from now on,
+            // and `delete` or `delete_account` remove both.
             let _ = self.legacy(|store| legacy::remove(store, &entry.account, entry.slot));
+            // The same for oo7's copy.
             let _ = self.oo7(|| oo7_source::remove(&entry.account, entry.slot));
         } else {
+            // A half-made copy goes; failing that, the next move overwrites it.
             let _ = self.remove(user);
         }
         Ok(old)

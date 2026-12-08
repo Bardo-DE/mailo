@@ -157,9 +157,10 @@ pub(super) fn remove(store: &CredentialStore, account: &AccountId, slot: Slot) -
 /// Removes everything the old layer kept for `account`, whatever the purpose: what its index
 /// lists, and every item with its attributes.
 pub(super) fn remove_account(store: &CredentialStore, account: &AccountId) -> Result<()> {
+    // An unreadable index lists nothing; the purposes mailo moves are removed by name below.
     let listed = parts::read(store, SERVICE, &index(account), MARKER)?
         .and_then(|json| serde_json::from_str::<Vec<String>>(&json).ok())
-        .unwrap_or_default();
+        .unwrap_or_default(); // see above
     for purpose in listed {
         parts::remove(store, SERVICE, &user(account, &purpose), MARKER)?;
     }

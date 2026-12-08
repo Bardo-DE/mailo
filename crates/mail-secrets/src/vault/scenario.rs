@@ -22,6 +22,7 @@ pub(super) fn dir() -> Option<PathBuf> {
     let dir = SCRATCH.get_or_init(|| {
         std::env::temp_dir().join(format!("mailo-test-secrets-{}", std::process::id()))
     });
+    // No scratch directory means no seam: the platform keyring is used, as outside tests.
     std::fs::create_dir_all(dir).ok()?;
     Some(dir.clone())
 }
@@ -30,6 +31,7 @@ pub(super) fn dir() -> Option<PathBuf> {
 /// every test and bench binary, and never the `mailo` that is run or installed.
 fn under_test() -> bool {
     cfg!(test)
+        // An executable path that cannot be read is not a test's.
         || std::env::current_exe().ok().is_some_and(|exe| {
             exe.parent()
                 .and_then(Path::file_name)
