@@ -17,9 +17,9 @@ use super::cert::Cert;
 use super::keys::Identity;
 use super::sign::DigestAlg;
 use super::smime_error;
-use crate::CryptoError;
 use crate::openpgp::Rng;
 use crate::openpgp::entity::{Entity, crlf, is_content_field};
+use crate::{CryptoError, Operation};
 use cms::builder::{
     ContentEncryptionAlgorithm, EnvelopedDataBuilder, KeyEncryptionInfo,
     KeyTransRecipientInfoBuilder,
@@ -33,14 +33,13 @@ use cms::signed_data::{
 use der::asn1::{OctetString, SetOfVec};
 use der::{Any, Decode, Encode};
 use jiff::Timestamp;
-use mail_domain::Mode;
 use mail_mime::header::{field_name, fields};
 use x509_cert::attr::Attribute;
 
 /// What to do to a message as it is sent.
 #[derive(Debug, Clone, Copy)]
 pub struct Sealing<'a> {
-    pub mode: Mode,
+    pub operation: Operation,
     /// The sender's identity. Required to sign.
     pub signer: Option<&'a Identity>,
     /// Everyone to encrypt to — every recipient *and the sender*, so the sent copy can be read.
@@ -54,7 +53,7 @@ pub struct Sealing<'a> {
 }
 
 /// `frozen` — a whole message as `mail_mime::build` writes it — signed, encrypted, or both, as
-/// `how.mode` says.
+/// `how.operation` says.
 pub fn seal(frozen: &[u8], how: &Sealing<'_>, rng: &mut impl Rng) -> Result<Vec<u8>, CryptoError> {
     let message = Entity::of(frozen);
     let (outer, content): (Vec<&[u8]>, Vec<&[u8]>) = fields(message.head)
@@ -65,13 +64,13 @@ pub fn seal(frozen: &[u8], how: &Sealing<'_>, rng: &mut impl Rng) -> Result<Vec<
         .filter(|field| !field_name(field).eq_ignore_ascii_case(b"MIME-Version"))
         .collect();
     let mut entity = crlf(&[content.concat(), b"\r\n".to_vec(), message.body.to_vec()].concat());
-    if how.mode.signs() {
+    if how.operation.signs() {
         let signer = how.signer.ok_or_else(|| {
             CryptoError::Smime("there is no S/MIME identity to sign with".to_owned())
         })?;
         entity = signed(&entity, signer, how.now, how.boundary_prefix, rng)?;
     }
-    if how.mode.encrypts() {
+    if how.operation.encrypts() {
         if how.recipients.is_empty() {
             return Err(CryptoError::Smime(
                 "there is no certificate to encrypt to".to_owned(),

@@ -14,6 +14,7 @@ use crate::error::Logged;
 use jiff::Timestamp;
 use mail_crypto::smime::{self, Cert, Identity, Keys};
 use mail_domain::*;
+use mail_runtime::crypto::to_domain;
 use mail_store::{SqliteStore, Store};
 use std::sync::Mutex;
 
@@ -126,16 +127,18 @@ fn opened(
     let signer = match &opened.signer {
         Some(signer) => Some(
             store
-                .smime_cert(signer.cert.fingerprint())?
-                .unwrap_or_else(|| signer.cert.record(&signer.chain, CertSource::Received, now)),
+                .smime_cert(to_domain::cert_fingerprint(signer.cert.fingerprint()))?
+                .unwrap_or_else(|| {
+                    to_domain::smime_cert(&signer.cert, &signer.chain, CertSource::Received, now)
+                }),
         ),
         None => None,
     };
     let readable = matches!(
         opened.encryption,
-        SmimeEncryption::Decrypted
-            | SmimeEncryption::DecryptedAuthenticated
-            | SmimeEncryption::NotEncrypted
+        smime::Encryption::Decrypted
+            | smime::Encryption::DecryptedAuthenticated
+            | smime::Encryption::NotEncrypted
     );
     let shown = if readable {
         mail_mime::parse(&opened.message).ok()
@@ -144,8 +147,8 @@ fn opened(
     };
     Ok(Some((
         Protected {
-            encryption: opened.encryption.clone(),
-            verification: opened.verification.clone(),
+            encryption: to_domain::smime_encryption(opened.encryption.clone()),
+            verification: to_domain::smime_verification(opened.verification.clone()),
             signer,
             raw: shown.is_some().then(|| opened.message.clone()),
             shown,

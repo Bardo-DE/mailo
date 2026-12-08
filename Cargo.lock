@@ -5952,7 +5952,6 @@ dependencies = [
  "jiff",
  "mail-parser",
  "mailo-crypto",
- "mailo-domain",
  "mailo-mime",
  "p256",
  "p384",

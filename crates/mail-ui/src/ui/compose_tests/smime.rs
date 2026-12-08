@@ -282,7 +282,10 @@ fn a_locked_openpgp_key_is_known_by_the_sends_typed_error() {
         jiff::Timestamp::now(),
     )
     .unwrap_err();
-    assert_eq!(refused.locked(), Some(key.fingerprint()));
+    assert_eq!(
+        refused.locked(),
+        Some(crate::ui::fixtures::pgp_fingerprint(key.fingerprint()))
+    );
 
     // Given one, and the wrong one, it is still that key: the window says "try again".
     let wrong = |_: Fingerprint| Some("not the words".to_owned());
@@ -295,7 +298,10 @@ fn a_locked_openpgp_key_is_known_by_the_sends_typed_error() {
         jiff::Timestamp::now(),
     )
     .unwrap_err();
-    assert_eq!(refused.locked(), Some(key.fingerprint()));
+    assert_eq!(
+        refused.locked(),
+        Some(crate::ui::fixtures::pgp_fingerprint(key.fingerprint()))
+    );
     assert!(queued_nothing(&store));
 }
 

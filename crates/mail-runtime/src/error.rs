@@ -64,7 +64,8 @@ impl Retryable for RuntimeError {
             // A fact about the message, not about the network. Retrying rebuilds the same
             // bytes and fails the same way, forever.
             RuntimeError::Compose(e) => e.retry(),
-            RuntimeError::Crypto(e) => e.retry(),
+            // Every crypto failure is a fact about the bytes or the keys: asking again re-runs it.
+            RuntimeError::Crypto(e) => Retry::Fatal(e.to_string()),
             // Delegate: the machines already classify their own failures, including the
             // transient/permanent split and rate limiting.
             RuntimeError::Proto(e) => e.retry(),

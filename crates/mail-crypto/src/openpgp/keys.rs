@@ -4,10 +4,9 @@
 //! self-signature binding its user ids and subkeys verified when it was read, so nothing past
 //! this module holds a key whose parts were stitched together by someone else.
 
-use super::{Rng, convert_fingerprint, convert_key_id, pgp_error};
+use super::{Fingerprint, KeyId, Rng, convert_fingerprint, convert_key_id, pgp_error};
 use crate::CryptoError;
 use jiff::{SignedDuration, Timestamp};
-use mail_domain::{Fingerprint, KeyId, KeySource, KeyTrust, PgpKey, SecretHeld};
 use pgp::composed::{
     ArmorOptions, EncryptionCaps, KeyType, PublicOrSecret, SecretKeyParamsBuilder, SignedPublicKey,
     SignedPublicSubKey, SignedSecretKey, SubkeyParamsBuilder,
@@ -99,7 +98,7 @@ impl Cert {
         out
     }
 
-    /// The transferable public key, binary: what the store keeps and Autocrypt carries.
+    /// The transferable public key, binary: what a key store keeps and Autocrypt carries.
     pub fn to_bytes(&self) -> Vec<u8> {
         // Serializing a key that was parsed or built by the library does not fail: the only
         // error path is the writer, and a `Vec` does not refuse bytes.
@@ -111,32 +110,6 @@ impl Cert {
         self.inner
             .to_armored_string(ArmorOptions::default())
             .map_err(pgp_error)
-    }
-
-    /// The key as a store row, seen at `now` by way of `source`, for `extra` addresses beside
-    /// those in its user ids (the address an Autocrypt header or WKD lookup delivered it for).
-    pub fn record(&self, source: KeySource, now: Timestamp, extra: &[&str]) -> PgpKey {
-        let mut emails = self.emails();
-        for address in extra {
-            let address = address.trim().to_ascii_lowercase();
-            if !address.is_empty() && !emails.contains(&address) {
-                emails.push(address);
-            }
-        }
-        PgpKey {
-            fingerprint: self.fingerprint(),
-            key_ids: self.key_ids(),
-            user_ids: self.user_ids(),
-            emails,
-            key: self.to_bytes(),
-            source,
-            first_seen: now,
-            last_seen: now,
-            trust: KeyTrust::Unverified,
-            secret: SecretHeld::Absent,
-            created: Some(self.created()),
-            expires: self.expires(),
-        }
     }
 
     /// When the primary key was made.
@@ -387,7 +360,10 @@ fn fingerprint_of(fp: &pgp::types::Fingerprint) -> Fingerprint {
 /// The address in a user id: inside the last `<…>`, or the whole id when it is a bare address.
 /// Lower-cased. `None` when there is no `@`.
 fn address_in(user_id: &str) -> Option<String> {
-    let inner = mail_domain::Address::split_angled(user_id).map_or(user_id, |(_, inside)| inside);
+    let inner = match (user_id.rfind('<'), user_id.rfind('>')) {
+        (Some(open), Some(close)) if open < close => &user_id[open + 1..close],
+        _ => user_id,
+    };
     let inner = inner.trim();
     (inner.contains('@') && !inner.contains(char::is_whitespace))
         .then(|| inner.to_ascii_lowercase())
@@ -412,14 +388,6 @@ pub(super) fn live(sub: &SignedPublicSubKey, now: Timestamp) -> bool {
             now.as_second() < created + i64::from(secs)
         }
     }
-}
-
-/// Whether this certificate's own trust state should be reported as the user's.
-pub(super) fn trust_of(certs: &[super::KnownCert], fingerprint: Fingerprint) -> KeyTrust {
-    certs
-        .iter()
-        .find(|known| known.cert.fingerprint() == fingerprint)
-        .map_or(KeyTrust::Unverified, |known| known.trust)
 }
 
 #[cfg(test)]

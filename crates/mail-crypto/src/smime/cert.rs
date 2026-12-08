@@ -1,16 +1,25 @@
-//! X.509 certificates as S/MIME uses them: whose they are, when, for what, and the record the
-//! store keeps.
+//! X.509 certificates as S/MIME uses them: whose they are, when, and for what.
 
 use super::asn1;
 use super::smime_error;
 use crate::CryptoError;
 use der::{Decode, Encode};
 use jiff::Timestamp;
-use mail_domain::{CertFingerprint, CertSource, KeyTrust, SecretHeld, SmimeCert};
 use sha2::{Digest, Sha256};
 use x509_cert::Certificate;
 use x509_cert::ext::pkix::name::GeneralName;
 use x509_cert::ext::pkix::{BasicConstraints, ExtendedKeyUsage, KeyUsage, SubjectAltName};
+
+/// A certificate's SHA-256 fingerprint: the hash of its DER encoding. Printed as upper-case hex,
+/// as certificate viewers print one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Fingerprint(pub [u8; 32]);
+
+impl std::fmt::Display for Fingerprint {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&hex::encode_upper(self.0))
+    }
+}
 
 /// One certificate, parsed, with the exact bytes it was read from — which is what its
 /// fingerprint and every signature over it are computed on.
@@ -81,8 +90,8 @@ impl Cert {
     }
 
     /// SHA-256 over the DER encoding.
-    pub fn fingerprint(&self) -> CertFingerprint {
-        CertFingerprint(Sha256::digest(&self.der).into())
+    pub fn fingerprint(&self) -> Fingerprint {
+        Fingerprint(Sha256::digest(&self.der).into())
     }
 
     /// The subject's distinguished name, RFC 4514.
@@ -240,26 +249,6 @@ impl Cert {
             .ok()
             .flatten()
             .map(|(_, id)| id.0.as_bytes().to_vec())
-    }
-
-    /// The store's record of it: `chain` is the issuers that came with it.
-    pub fn record(&self, chain: &[Cert], source: CertSource, now: Timestamp) -> SmimeCert {
-        SmimeCert {
-            fingerprint: self.fingerprint(),
-            subject: self.subject(),
-            issuer: self.issuer(),
-            serial: self.serial(),
-            emails: self.emails(),
-            not_before: self.not_before(),
-            not_after: self.not_after(),
-            der: self.der.clone(),
-            chain: chain.iter().map(|c| c.der.clone()).collect(),
-            source,
-            first_seen: now,
-            last_seen: now,
-            trust: KeyTrust::Unverified,
-            secret: SecretHeld::Absent,
-        }
     }
 }
 

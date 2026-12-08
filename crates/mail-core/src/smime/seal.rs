@@ -22,6 +22,7 @@ use jiff::Timestamp;
 use mail_crypto::smime::{self, Cert, Identity as Signer, Sealing};
 use mail_domain::*;
 use mail_mime::Parsed;
+use mail_runtime::crypto::to_crypto;
 use mail_store::SqliteStore;
 
 /// S/MIME, as a way of protecting a message.
@@ -82,7 +83,7 @@ impl Seal for Smime {
             recipients.push(Cert::from_der(&own.der)?);
         }
         let sealing = Sealing {
-            mode,
+            operation: to_crypto::operation(mode),
             signer,
             recipients: &recipients,
             now,

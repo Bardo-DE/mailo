@@ -13,6 +13,7 @@ use mail_core::pgp::WithSecret;
 use mail_core::protect::Seal;
 use mail_core::smime;
 use mail_core::{SqliteStore, Store};
+use mail_crypto::Operation;
 use mail_crypto::smime::{self as cms_smime, Cert, Sealing};
 use mail_domain::signing::{SigningKeyId, SigningKeyRef, SigningSecret};
 use mail_domain::*;
@@ -93,7 +94,12 @@ fn trust_root(store: &SqliteStore, secrets: &mail_core::Vault) {
         now(),
     )
     .unwrap();
-    smime::certs::trust(store, pki().root.cert.fingerprint(), KeyTrust::Verified).unwrap();
+    smime::certs::trust(
+        store,
+        named(pki().root.cert.fingerprint()),
+        KeyTrust::Verified,
+    )
+    .unwrap();
 }
 
 fn draft(store: &SqliteStore, mode: Option<Mode>, recipients: &[&str], bcc: &[&str]) -> Draft {
@@ -151,11 +157,17 @@ fn arrive(store: &SqliteStore, raw: Vec<u8>) -> Message {
 }
 
 /// A message from Bea to the user, sealed by Bea's client.
-fn from_bea(mode: Mode, to_certs: &[Cert], body: &[u8]) -> Vec<u8> {
+/// A certificate's fingerprint as the store names it: the crypto crate's and the domain's print
+/// the same upper-case hex.
+fn named(fingerprint: impl std::fmt::Display) -> CertFingerprint {
+    fingerprint.to_string().parse().unwrap()
+}
+
+fn from_bea(operation: Operation, to_certs: &[Cert], body: &[u8]) -> Vec<u8> {
     cms_smime::seal(
         body,
         &Sealing {
-            mode,
+            operation,
             signer: Some(&bea()),
             recipients: to_certs,
             now: now(),
@@ -178,7 +190,7 @@ mod identities {
         let file = cms_smime::write_pkcs12(&me(), PASSWORD, &mut rng(1)).unwrap();
         let imported = smime::certs::import(&store, &secrets, &file, &password, now()).unwrap();
         let mine = &imported[0].cert;
-        assert_eq!(mine.fingerprint, me().cert.fingerprint());
+        assert_eq!(mine.fingerprint, named(me().cert.fingerprint()));
         assert_eq!(mine.source, CertSource::Identity);
         assert_eq!(mine.secret, SecretHeld::Held);
         assert_eq!(mine.emails, vec![ME]);
@@ -300,7 +312,7 @@ mod identities {
         import_bea(&store, &secrets);
         let imported = smime::epoch();
         assert!(imported > before, "an import is a change");
-        smime::certs::trust(&store, bea().cert.fingerprint(), KeyTrust::Verified).unwrap();
+        smime::certs::trust(&store, named(bea().cert.fingerprint()), KeyTrust::Verified).unwrap();
         assert!(smime::epoch() > imported, "so is trusting one");
         assert_eq!(
             mail_core::pgp::epoch(),
@@ -329,7 +341,7 @@ mod sending {
         assert_eq!(
             opened.verification,
             SmimeVerification::Good {
-                signer: me().cert.fingerprint(),
+                signer: named(me().cert.fingerprint()),
                 coverage: Coverage::Whole
             }
         );
@@ -360,10 +372,10 @@ mod sending {
             },
         )
         .unwrap();
-        assert_eq!(theirs.encryption, SmimeEncryption::Decrypted);
+        assert_eq!(theirs.encryption, cms_smime::Encryption::Decrypted);
         assert!(matches!(
             theirs.verification,
-            SmimeVerification::Good { .. }
+            cms_smime::Verification::Good { .. }
         ));
         // The copy in Sent, opened here with the user's own key from the keyring.
         let mine = smime::open_bytes(&store, &secrets, &raw, now())
@@ -565,17 +577,17 @@ mod reading {
         let (store, _dir, secrets) = with_identity();
         assert!(smime::cert_for(&store, BEA, now()).unwrap().is_none());
         let before = smime::epoch();
-        arrive(&store, from_bea(Mode::Sign, &[], BODY));
+        arrive(&store, from_bea(Operation::Sign, &[], BODY));
         let learnt = smime::certs::find(&store, BEA).unwrap();
         assert_eq!(learnt.source, CertSource::Received);
-        assert_eq!(learnt.fingerprint, bea().cert.fingerprint());
+        assert_eq!(learnt.fingerprint, named(bea().cert.fingerprint()));
         assert!(smime::epoch() > before, "a new certificate is a change");
         // Seen again, the same certificate changes nothing.
         let again = smime::epoch();
         let second = String::from_utf8(BODY.to_vec())
             .unwrap()
             .replace("<b1@example.test>", "<b2@example.test>");
-        arrive(&store, from_bea(Mode::Sign, &[], second.as_bytes()));
+        arrive(&store, from_bea(Operation::Sign, &[], second.as_bytes()));
         assert_eq!(smime::epoch(), again);
         // And the user can now answer encrypted.
         let d = draft(&store, Some(Mode::Encrypt), &[BEA], &[]);
@@ -590,7 +602,7 @@ mod reading {
             "From: Bea <bea@example.test>",
             "From: Eve <eve@example.test>",
         );
-        arrive(&store, from_bea(Mode::Sign, &[], forged.as_bytes()));
+        arrive(&store, from_bea(Operation::Sign, &[], forged.as_bytes()));
         assert!(store.smime_certs_for(BEA).unwrap().is_empty());
         assert!(
             store
@@ -604,7 +616,10 @@ mod reading {
     fn an_encrypted_message_opens_with_its_attachment_readable_and_is_never_stored_decrypted() {
         let _serial = serial();
         let (store, dir, secrets) = with_identity();
-        let message = arrive(&store, from_bea(Mode::SignAndEncrypt, &[me().cert], BODY));
+        let message = arrive(
+            &store,
+            from_bea(Operation::SignAndEncrypt, &[me().cert], BODY),
+        );
         let opened = smime::open_message(&store, &secrets, &message, now())
             .unwrap()
             .unwrap();
@@ -612,7 +627,7 @@ mod reading {
         assert_eq!(
             opened.verification,
             SmimeVerification::Good {
-                signer: bea().cert.fingerprint(),
+                signer: named(bea().cert.fingerprint()),
                 coverage: Coverage::Whole,
             }
         );
@@ -653,9 +668,9 @@ mod reading {
         let looks = mail_core::message::Looks::new();
         let sealed = arrive(
             &store,
-            from_bea(Mode::SignAndEncrypt, &[me().cert], &html("sealed")),
+            from_bea(Operation::SignAndEncrypt, &[me().cert], &html("sealed")),
         );
-        let signed = arrive(&store, from_bea(Mode::Sign, &[], &html("signed")));
+        let signed = arrive(&store, from_bea(Operation::Sign, &[], &html("signed")));
         // Not yet opened: the reader may be about to find it decrypted, so nothing remote yet.
         assert!(!looks.opened_may_load_remote(&sealed));
         assert!(looks.opened_may_load_remote(&signed));
@@ -670,7 +685,7 @@ mod reading {
     fn mail_encrypted_to_someone_else_says_so_and_the_cli_shows_the_status() {
         let _serial = serial();
         let (store, _dir, secrets) = with_identity();
-        let message = arrive(&store, from_bea(Mode::Encrypt, &[bea().cert], BODY));
+        let message = arrive(&store, from_bea(Operation::Encrypt, &[bea().cert], BODY));
         let opened = smime::open_message(&store, &secrets, &message, now())
             .unwrap()
             .unwrap();
@@ -691,7 +706,7 @@ mod command_line {
     #[test]
     fn the_smime_verbs_parse_as_the_usage_says() {
         let _serial = serial();
-        let fp = me().cert.fingerprint();
+        let fp = named(me().cert.fingerprint());
         let cases: Vec<(Vec<&str>, cli::smime::SmimeCommand)> = vec![
             (vec!["list"], cli::smime::SmimeCommand::List),
             (

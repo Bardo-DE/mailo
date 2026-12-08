@@ -11,6 +11,7 @@ use mail_crypto::openpgp::{self, Cert, Protection, ReadKey, SecretCert};
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
+use mail_runtime::crypto::to_domain;
 use mail_store::{SqliteStore, Store};
 
 /// An identity of the user's, found by its address on any account.
@@ -68,9 +69,12 @@ pub fn generate(
     let user_id = identity.from.user_id();
     let secret = openpgp::generate(&user_id, now, &mut rand::rngs::OsRng)?;
     mail_runtime::pgp::keep_secret_key(secrets, identity.account, &secret)?;
-    let mut record = secret
-        .public()
-        .record(KeySource::Generated, now, &[&identity.from.email]);
+    let mut record = to_domain::pgp_key(
+        &secret.public(),
+        KeySource::Generated,
+        now,
+        &[&identity.from.email],
+    );
     record.secret = SecretHeld::Held;
     let kept = store.put_pgp_key(record)?;
     epoch_changed();
@@ -100,7 +104,8 @@ pub fn import(
     for key in openpgp::read_keys(bytes)? {
         match key {
             ReadKey::Public(cert) => {
-                let kept = store.put_pgp_key(cert.record(KeySource::Imported, now, &[]))?;
+                let kept =
+                    store.put_pgp_key(to_domain::pgp_key(&cert, KeySource::Imported, now, &[]))?;
                 out.push(Imported {
                     key: kept,
                     secret: None,
@@ -125,11 +130,11 @@ fn import_secret(
         .iter()
         .find_map(|email| identity_for(store, email))
         .ok_or_else(|| PgpError::NotYours {
-            fingerprint: secret.fingerprint(),
+            fingerprint: to_domain::fingerprint(secret.fingerprint()),
             addresses: public.emails(),
         })?;
     mail_runtime::pgp::keep_secret_key(secrets, identity.account, secret)?;
-    let mut record = public.record(KeySource::Imported, now, &[]);
+    let mut record = to_domain::pgp_key(&public, KeySource::Imported, now, &[]);
     record.secret = SecretHeld::Held;
     Ok(Imported {
         key: store.put_pgp_key(record)?,

@@ -4,9 +4,11 @@
 //! ids the messages come out with.
 
 use crate::fixture::{acct_account, inbox, now, store};
+use mail_crypto::Operation;
 use mail_crypto::smime::{self, Sealing};
 use mail_crypto::testing::smime::{DATE, Person, identity, message, pki, rng};
 use mail_domain::*;
+use mail_runtime::crypto::to_domain;
 use mail_runtime::{Arrival, Destination, absorb_counted, absorb_into};
 use mail_store::{SqliteStore, Store};
 use std::collections::BTreeSet;
@@ -136,7 +138,7 @@ fn signed(from_header: &str, by: &mail_crypto::smime::Identity) -> Vec<u8> {
     smime::seal(
         &message(from_header, "me@example.test", DATE),
         &Sealing {
-            mode: Mode::Sign,
+            operation: Operation::Sign,
             signer: Some(by),
             recipients: &[],
             now: mail_crypto::testing::smime::now(),
@@ -180,7 +182,10 @@ fn a_signers_certificate_is_kept_when_mail_from_its_address_proves_the_key() {
     );
     let kept = store.smime_certs().unwrap();
     assert_eq!(kept.len(), 1);
-    assert_eq!(kept[0].fingerprint, alice().cert.fingerprint());
+    assert_eq!(
+        kept[0].fingerprint,
+        to_domain::cert_fingerprint(alice().cert.fingerprint())
+    );
     assert_eq!(kept[0].source, CertSource::Received);
 }
 

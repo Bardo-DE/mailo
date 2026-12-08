@@ -5,6 +5,7 @@
 //! here decrypts anything — mail is decrypted when the reader opens it, never as it arrives.
 
 use crate::RuntimeError;
+use crate::crypto::to_domain;
 use jiff::Timestamp;
 use mail_crypto::openpgp::{AutocryptHeader, SecretCert};
 use mail_domain::AccountId;
@@ -45,7 +46,7 @@ pub fn keep_secret_key(
     key: &SecretCert,
 ) -> Result<(), RuntimeError> {
     Ok(secrets.set_signing_key(
-        &entry(account, key.fingerprint()),
+        &entry(account, to_domain::fingerprint(key.fingerprint())),
         &SigningSecret::OpenPgp(key.armored()?),
     )?)
 }
@@ -77,12 +78,12 @@ pub fn learn_gossip(
             continue;
         }
         let before = store.autocrypt_peer(&header.addr)?;
-        let fingerprint = header.key.fingerprint();
+        let fingerprint = to_domain::fingerprint(header.key.fingerprint());
         let after = autocrypt::gossip(before.clone(), &header.addr, fingerprint, at);
         if Some(&after) != before.as_ref() {
             keep(
                 store,
-                header.key.record(KeySource::Gossip, at, &[&header.addr]),
+                to_domain::pgp_key(&header.key, KeySource::Gossip, at, &[&header.addr]),
             )?;
             store.put_autocrypt_peer(&after)?;
         }

@@ -8,6 +8,7 @@ use jiff::Timestamp;
 use mail_crypto::openpgp::{self, SecretCert};
 use mail_domain::id::new_account_id;
 use mail_domain::*;
+use mail_runtime::crypto::to_domain;
 use mail_runtime::{Arrival, assemble, pgp};
 use mail_store::{SqliteStore, Store};
 use rand::SeedableRng;
@@ -18,6 +19,11 @@ fn day(n: i8) -> Timestamp {
         .to_zoned(jiff::tz::TimeZone::UTC)
         .unwrap()
         .timestamp()
+}
+
+/// The key's fingerprint, as the store names it.
+fn fp(key: &SecretCert) -> Fingerprint {
+    to_domain::fingerprint(key.fingerprint())
 }
 
 fn key_for(address: &str, seed: u64) -> SecretCert {
@@ -40,7 +46,12 @@ fn message(from: &str, date: Timestamp, key: Option<&SecretCert>, id: &str) -> V
     match key {
         Some(key) => openpgp::with_field(
             &raw,
-            &openpgp::autocrypt_field("Autocrypt", from, PreferEncrypt::Mutual, &key.public()),
+            &openpgp::autocrypt_field(
+                "Autocrypt",
+                from,
+                openpgp::PreferEncrypt::Mutual,
+                &key.public(),
+            ),
         ),
         None => raw,
     }
@@ -90,11 +101,11 @@ fn an_autocrypt_header_on_arriving_mail_keeps_the_senders_key() {
 
     let keys = store.pgp_keys_for("peer@example.test").unwrap();
     assert_eq!(keys.len(), 1);
-    assert_eq!(keys[0].fingerprint, peer.fingerprint());
+    assert_eq!(keys[0].fingerprint, fp(&peer));
     assert_eq!(keys[0].source, KeySource::Autocrypt);
     assert_eq!(keys[0].trust, KeyTrust::Unverified);
     let state = store.autocrypt_peer("peer@example.test").unwrap().unwrap();
-    assert_eq!(state.key, Some(peer.fingerprint()));
+    assert_eq!(state.key, Some(fp(&peer)));
     assert_eq!(state.autocrypt_timestamp, Some(day(5)));
     assert_eq!(state.prefer_encrypt, PreferEncrypt::Mutual);
 }
@@ -123,9 +134,9 @@ fn the_peer_state_follows_the_specs_order_rules_through_a_sync() {
         day(6),
     );
     let state = store.autocrypt_peer("peer@example.test").unwrap().unwrap();
-    assert_eq!(state.key, Some(first.fingerprint()));
+    assert_eq!(state.key, Some(fp(&first)));
     assert!(
-        store.pgp_key(second.fingerprint()).unwrap().is_none(),
+        store.pgp_key(fp(&second)).unwrap().is_none(),
         "the stale key is not kept"
     );
 
@@ -139,7 +150,7 @@ fn the_peer_state_follows_the_specs_order_rules_through_a_sync() {
     );
     let state = store.autocrypt_peer("peer@example.test").unwrap().unwrap();
     assert_eq!(state.last_seen, Some(day(8)));
-    assert_eq!(state.key, Some(first.fingerprint()));
+    assert_eq!(state.key, Some(fp(&first)));
 
     // A newer header replaces the key.
     arrive(
@@ -150,7 +161,7 @@ fn the_peer_state_follows_the_specs_order_rules_through_a_sync() {
         day(9),
     );
     let state = store.autocrypt_peer("peer@example.test").unwrap().unwrap();
-    assert_eq!(state.key, Some(second.fingerprint()));
+    assert_eq!(state.key, Some(fp(&second)));
 
     // A date in the future counts as the moment it arrived.
     let third = key_for("peer@example.test", 4);
@@ -197,12 +208,12 @@ fn gossip_is_kept_only_for_the_messages_own_recipients() {
     let gossip = [
         openpgp::AutocryptHeader {
             addr: "bea@example.test".to_owned(),
-            prefer_encrypt: PreferEncrypt::NoPreference,
+            prefer_encrypt: openpgp::PreferEncrypt::NoPreference,
             key: bea.public(),
         },
         openpgp::AutocryptHeader {
             addr: "eve@example.test".to_owned(),
-            prefer_encrypt: PreferEncrypt::NoPreference,
+            prefer_encrypt: openpgp::PreferEncrypt::NoPreference,
             key: eve.public(),
         },
     ];
@@ -218,7 +229,7 @@ fn gossip_is_kept_only_for_the_messages_own_recipients() {
     assert_eq!(kept.len(), 1);
     assert_eq!(kept[0].source, KeySource::Gossip);
     let state = store.autocrypt_peer("bea@example.test").unwrap().unwrap();
-    assert_eq!(state.gossip_key, Some(bea.fingerprint()));
+    assert_eq!(state.gossip_key, Some(fp(&bea)));
     assert_eq!(state.key, None, "gossip is not the peer's own header");
     assert!(
         store.pgp_keys_for("eve@example.test").unwrap().is_empty(),
@@ -232,24 +243,21 @@ fn a_secret_key_goes_into_the_keyring_whole_and_comes_back_out() {
     let mine = key_for("me@example.test", 8);
     pgp::keep_secret_key(&secrets, acct_account(), &mine).unwrap();
     assert_eq!(
-        pgp::secret_key(&secrets, acct_account(), mine.fingerprint()).unwrap(),
+        pgp::secret_key(&secrets, acct_account(), fp(&mine)).unwrap(),
         mine
     );
     // Named by the key, not the account: another account's identity with the same key finds it.
     let other = new_account_id();
-    assert_eq!(
-        pgp::secret_key(&secrets, other, mine.fingerprint()).unwrap(),
-        mine
-    );
-    pgp::forget_secret_key(&secrets, acct_account(), mine.fingerprint()).unwrap();
-    assert!(pgp::secret_key(&secrets, acct_account(), mine.fingerprint()).is_err());
+    assert_eq!(pgp::secret_key(&secrets, other, fp(&mine)).unwrap(), mine);
+    pgp::forget_secret_key(&secrets, acct_account(), fp(&mine)).unwrap();
+    assert!(pgp::secret_key(&secrets, acct_account(), fp(&mine)).is_err());
 }
 
 #[test]
 fn keys_kept_before_their_dates_were_recorded_are_dated_from_their_bytes_once() {
     let (store, _dir) = store();
     let key = key_for("peer@example.test", 40).public();
-    let record = key.record(KeySource::Imported, day(3), &[]);
+    let record = to_domain::pgp_key(&key, KeySource::Imported, day(3), &[]);
     assert_eq!(
         record.created,
         Some(day(1)),

@@ -3,10 +3,6 @@
 //! A file here is a module, so a test's name gains its file's name as a prefix:
 //! `cargo test -p mailo-crypto --test crypto -- <file>::`.
 
-// The helpers the tests share, declared once.
-#[path = "../support/mod.rs"]
-mod support;
-
 mod openpgp;
 mod smime;
 mod smime_openssl;

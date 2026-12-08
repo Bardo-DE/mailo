@@ -18,6 +18,21 @@ mod store;
 /// (`mail_crypto::testing::smime`).
 pub(in crate::ui) use mail_crypto::testing::smime as smime_support;
 
+/// An OpenPGP key's fingerprint as the store names it. `mail_crypto`'s and `mail_domain`'s print
+/// the same upper-case hex, which is how a test crosses from one to the other.
+pub(in crate::ui) fn pgp_fingerprint(
+    fingerprint: mail_crypto::openpgp::Fingerprint,
+) -> mail_domain::Fingerprint {
+    fingerprint.to_string().parse().unwrap()
+}
+
+/// A certificate's fingerprint as the store names it, by the same route.
+pub(in crate::ui) fn cert_fingerprint(
+    fingerprint: mail_crypto::smime::Fingerprint,
+) -> mail_domain::CertFingerprint {
+    fingerprint.to_string().parse().unwrap()
+}
+
 pub(in crate::ui) use dom::{
     FakeKey, INSIDE_THE_SHELL, Seen, click, deliver, dispatching, drain, drain_seen, key, later,
     markup, press, reader_markup, rebuild_into, right_click, root_attr, thread_like,

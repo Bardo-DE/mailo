@@ -1,6 +1,7 @@
 //! Encryption opened: enveloped and auth-enveloped data decrypted with the user's key, and the
 //! content algorithms refused or read.
 
+use super::Encryption;
 use super::asn1;
 use super::open::{Keys, auth_enveloped, enveloped, ids};
 use cms::content_info::ContentInfo;
@@ -9,7 +10,6 @@ use der::Encode;
 use der::asn1::OctetString;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
-use mail_domain::SmimeEncryption;
 use spki::AlgorithmIdentifierOwned;
 use zeroize::Zeroizing;
 
@@ -18,8 +18,8 @@ pub(super) fn decrypt(
     info: &ContentInfo,
     keys: &Keys<'_>,
     date: Option<Timestamp>,
-) -> Result<Zeroizing<Vec<u8>>, SmimeEncryption> {
-    let unreadable = |why: &str| SmimeEncryption::Unreadable {
+) -> Result<Zeroizing<Vec<u8>>, Encryption> {
+    let unreadable = |why: &str| Encryption::Unreadable {
         why: why.to_owned(),
     };
     let (infos, content, auth) = if info.content_type == asn1::AUTH_ENVELOPED_DATA {
@@ -71,7 +71,7 @@ pub(super) fn decrypt(
     }
     Err(match why {
         Some(why) => unreadable(&why),
-        None => SmimeEncryption::CannotDecrypt {
+        None => Encryption::CannotDecrypt {
             to: to.iter().map(ToString::to_string).collect(),
         },
     })

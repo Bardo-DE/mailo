@@ -10,8 +10,19 @@ use super::entity::Entity;
 use super::keys::{Cert, ReadKey, read_keys};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use mail_domain::PreferEncrypt;
 use mail_mime::header::{fields, is_named, split_head, value};
+
+/// What an Autocrypt header's `prefer-encrypt` attribute says (Autocrypt Level 1, "The
+/// Autocrypt Header").
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum PreferEncrypt {
+    /// No `prefer-encrypt` attribute, or one with a value the specification does not define.
+    #[default]
+    NoPreference,
+    /// `prefer-encrypt=mutual`: encrypt by default when both sides said so.
+    Mutual,
+}
 
 /// One usable Autocrypt or Autocrypt-Gossip header.
 #[derive(Debug, Clone, PartialEq, Eq)]

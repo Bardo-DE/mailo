@@ -18,6 +18,7 @@ use jiff::Timestamp;
 use mail_crypto::CryptoError;
 use mail_domain::{Fingerprint, KeySource, PgpKey};
 use mail_runtime::RuntimeError;
+use mail_runtime::crypto::to_domain;
 use mail_store::{SqliteStore, Store, StoreError};
 
 /// Why an OpenPGP step could not be done, named so the caller can say what to do about it.
@@ -99,7 +100,9 @@ impl PgpError {
 impl From<CryptoError> for PgpError {
     fn from(e: CryptoError) -> Self {
         match e {
-            CryptoError::KeyLocked(fingerprint) => PgpError::Locked(fingerprint),
+            CryptoError::KeyLocked(fingerprint) => {
+                PgpError::Locked(to_domain::fingerprint(fingerprint))
+            }
             other => PgpError::Crypto(other),
         }
     }
@@ -144,7 +147,7 @@ pub async fn lookup_address(
     else {
         return Ok(None);
     };
-    let kept = store.put_pgp_key(cert.record(KeySource::Wkd, now, &[address]))?;
+    let kept = store.put_pgp_key(to_domain::pgp_key(&cert, KeySource::Wkd, now, &[address]))?;
     epoch_changed();
     Ok(Some(kept))
 }

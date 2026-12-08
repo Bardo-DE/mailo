@@ -377,7 +377,7 @@ async fn a_locked_key_is_asked_for_in_the_bar_and_a_wrong_passphrase_said() {
     );
     let prompt = format!(
         "Passphrase for key {}",
-        mail_ui_kit::pgp::short(key.fingerprint())
+        mail_ui_kit::pgp::short(crate::ui::fixtures::pgp_fingerprint(key.fingerprint()))
     );
     let markup = until(&mut window, &mut after, |page| page.contains(&prompt)).await;
     assert!(markup.contains(&prompt), "{markup}");

@@ -10,6 +10,7 @@
 
 use super::Destination;
 use super::parse::{Parsed, learns_from};
+use crate::crypto::to_domain;
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::autocrypt::{Sighting, effective_date};
@@ -172,15 +173,17 @@ fn taught(frame: &Frame<'_>, parsed: &Parsed) -> Vec<Taught> {
             sighting: Sighting {
                 address: address.to_owned(),
                 at,
-                header: parsed
-                    .autocrypt
-                    .as_ref()
-                    .map(|h| (h.key.fingerprint(), h.prefer_encrypt)),
+                header: parsed.autocrypt.as_ref().map(|h| {
+                    (
+                        to_domain::fingerprint(h.key.fingerprint()),
+                        to_domain::prefer_encrypt(h.prefer_encrypt),
+                    )
+                }),
             },
             key: parsed
                 .autocrypt
                 .as_ref()
-                .map(|h| h.key.record(KeySource::Autocrypt, at, &[address])),
+                .map(|h| to_domain::pgp_key(&h.key, KeySource::Autocrypt, at, &[address])),
         });
     }
     out.extend(parsed.signer.iter().cloned().map(Taught::Signer));

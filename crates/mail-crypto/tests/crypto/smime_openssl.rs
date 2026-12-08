@@ -6,9 +6,10 @@
 //! by hand with `cargo test -p mailo-crypto --test crypto -- --ignored smime_openssl::`; each test says so
 //! and passes vacuously when there is no `openssl` on the PATH.
 
+use mail_crypto::Operation;
 use mail_crypto::smime::{self, Identity, Keys, Sealing};
+use mail_crypto::smime::{Encryption, Verification};
 use mail_crypto::testing::smime::*;
-use mail_domain::*;
 use std::path::Path;
 use std::process::Command;
 
@@ -82,7 +83,7 @@ fn openssl_verifies_and_decrypts_what_this_client_sends() {
     let sealed = smime::seal(
         &message(ALICE, BOB, DATE),
         &Sealing {
-            mode: Mode::Sign,
+            operation: Operation::Sign,
             signer: Some(&alice()),
             recipients: &[],
             now: now(),
@@ -109,7 +110,7 @@ fn openssl_verifies_and_decrypts_what_this_client_sends() {
     let sealed = smime::seal(
         &message(ALICE, BOB, DATE),
         &Sealing {
-            mode: Mode::SignAndEncrypt,
+            operation: Operation::SignAndEncrypt,
             signer: Some(&alice()),
             recipients: &[bob().cert],
             now: now(),
@@ -174,7 +175,7 @@ fn this_client_reads_what_openssl_signs_and_encrypts() {
     assert!(ok, "{err}");
     let opened = smime::open(&signed, &keys(&[], &anchors)).unwrap();
     assert!(
-        matches!(opened.verification, SmimeVerification::Good { .. }),
+        matches!(opened.verification, Verification::Good { .. }),
         "{:?}",
         opened.verification
     );
@@ -199,7 +200,7 @@ fn this_client_reads_what_openssl_signs_and_encrypts() {
     assert!(ok, "{err}");
     let opened = smime::open(&opaque, &keys(&[], &anchors)).unwrap();
     assert!(
-        matches!(opened.verification, SmimeVerification::Good { .. }),
+        matches!(opened.verification, Verification::Good { .. }),
         "{:?}",
         opened.verification
     );
@@ -212,9 +213,9 @@ fn this_client_reads_what_openssl_signs_and_encrypts() {
         );
         assert!(ok, "{err}");
         let opened = smime::open(&encrypted, &keys(&[bob()], &anchors)).unwrap();
-        assert_eq!(opened.encryption, SmimeEncryption::Decrypted, "{cipher}");
+        assert_eq!(opened.encryption, Encryption::Decrypted, "{cipher}");
         assert!(
-            matches!(opened.verification, SmimeVerification::Good { .. }),
+            matches!(opened.verification, Verification::Good { .. }),
             "{cipher}: {:?}",
             opened.verification
         );
@@ -235,7 +236,7 @@ fn this_client_reads_what_openssl_signs_and_encrypts() {
     );
     assert!(ok, "{err}");
     let opened = smime::open(&gcm, &keys(&[bob()], &anchors)).unwrap();
-    assert_eq!(opened.encryption, SmimeEncryption::DecryptedAuthenticated);
+    assert_eq!(opened.encryption, Encryption::DecryptedAuthenticated);
     // RSA-OAEP key transport.
     let (ok, oaep, err) = openssl(
         dir.path(),
@@ -252,7 +253,7 @@ fn this_client_reads_what_openssl_signs_and_encrypts() {
     );
     assert!(ok, "{err}");
     let opened = smime::open(&oaep, &keys(&[bob()], &anchors)).unwrap();
-    assert_eq!(opened.encryption, SmimeEncryption::Decrypted);
+    assert_eq!(opened.encryption, Encryption::Decrypted);
 }
 
 #[test]

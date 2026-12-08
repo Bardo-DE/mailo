@@ -1,9 +1,9 @@
 //! Digests and signature checks: over a message's signed attributes, and over a certificate by
 //! its issuer.
 
+use super::BadSignature;
 use super::asn1;
 use der::Encode;
-use mail_domain::BadSignature;
 use sha2::Digest;
 use spki::{AlgorithmIdentifierOwned, SubjectPublicKeyInfoOwned};
 

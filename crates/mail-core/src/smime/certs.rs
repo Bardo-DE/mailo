@@ -13,6 +13,7 @@ use mail_crypto::smime::{self, Cert, Identity};
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
+use mail_runtime::crypto::to_domain;
 use mail_store::{SqliteStore, Store};
 
 /// The user's own current certificate for `address`: one whose private key the keyring holds and
@@ -70,7 +71,12 @@ pub fn import(
     {
         let mut out = Vec::new();
         for cert in &certs {
-            let kept = store.put_smime_cert(cert.record(&[], CertSource::Imported, now))?;
+            let kept = store.put_smime_cert(to_domain::smime_cert(
+                cert,
+                &[],
+                CertSource::Imported,
+                now,
+            ))?;
             out.push(Imported { cert: kept });
         }
         epoch_changed();
@@ -93,20 +99,24 @@ pub fn import_identity(
         .iter()
         .find_map(|email| identity_for(store, email))
         .ok_or_else(|| SmimeError::NotYours {
-            fingerprint: identity.cert.fingerprint(),
+            fingerprint: to_domain::cert_fingerprint(identity.cert.fingerprint()),
             addresses: emails.clone(),
         })?;
-    let fingerprint = identity.cert.fingerprint();
+    let fingerprint = to_domain::cert_fingerprint(identity.cert.fingerprint());
     mail_runtime::smime::keep_private_key(secrets, owner.account, fingerprint, &identity.key)?;
-    let mut record = identity
-        .cert
-        .record(&identity.chain, CertSource::Identity, now);
+    let mut record =
+        to_domain::smime_cert(&identity.cert, &identity.chain, CertSource::Identity, now);
     record.secret = SecretHeld::Held;
     let kept = store.put_smime_cert(record)?;
     // The issuers are certificates too, and a later message signed under them needs them to
     // build its chain even when it does not carry them.
     for issuer in &identity.chain {
-        store.put_smime_cert(issuer.record(&[], CertSource::Imported, now))?;
+        store.put_smime_cert(to_domain::smime_cert(
+            issuer,
+            &[],
+            CertSource::Imported,
+            now,
+        ))?;
     }
     epoch_changed();
     Ok(Imported { cert: kept })

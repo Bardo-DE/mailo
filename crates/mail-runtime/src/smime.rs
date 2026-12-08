@@ -7,11 +7,12 @@
 //! it, never as it arrives.
 
 use crate::RuntimeError;
+use crate::crypto::to_domain;
 use jiff::Timestamp;
 use mail_crypto::smime::{self, Cert, Keys, PrivateKey};
 use mail_domain::AccountId;
 use mail_domain::signing::{SigningKeyId, SigningKeyRef, SigningSecret};
-use mail_domain::{CertFingerprint, CertProblem, CertSource, SmimeVerification};
+use mail_domain::{CertFingerprint, CertSource};
 use mail_net::Failure;
 use mail_secrets::Vault;
 use mail_store::Store;
@@ -130,18 +131,13 @@ fn proven_signer(
     seen: Timestamp,
 ) -> Option<mail_domain::SmimeCert> {
     let proved = match &opened.verification {
-        SmimeVerification::Good { .. } => true,
-        SmimeVerification::Doubtful { problems, .. } => !problems
+        smime::Verification::Good { .. } => true,
+        smime::Verification::Doubtful { problems, .. } => !problems
             .iter()
-            .any(|p| matches!(p, CertProblem::NotFrom { .. })),
-        SmimeVerification::NoSignature
-        | SmimeVerification::Bad { .. }
-        | SmimeVerification::UnknownSigner { .. } => false,
+            .any(|p| matches!(p, smime::CertProblem::NotFrom { .. })),
+        _ => false,
     };
     let signer = opened.signer.as_ref()?;
-    (proved && signer.cert.is_for(from)).then(|| {
-        signer
-            .cert
-            .record(&signer.chain, CertSource::Received, seen)
-    })
+    (proved && signer.cert.is_for(from))
+        .then(|| to_domain::smime_cert(&signer.cert, &signer.chain, CertSource::Received, seen))
 }

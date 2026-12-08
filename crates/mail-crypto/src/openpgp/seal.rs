@@ -14,10 +14,9 @@
 
 use super::entity::{Entity, crlf, is_content_field};
 use super::keys::{Cert, live, newest, timestamp};
-use super::{Rng, Unlocking, pgp_error};
-use crate::CryptoError;
+use super::{PreferEncrypt, Rng, Unlocking, pgp_error};
+use crate::{CryptoError, Operation};
 use jiff::Timestamp;
-use mail_domain::{Mode, PreferEncrypt};
 use mail_mime::header::{field_name, fields};
 use pgp::composed::{
     ArmorOptions, DetachedSignature, MessageBuilder, SignedPublicKey, SignedPublicSubKey,
@@ -31,7 +30,7 @@ use pgp::types::{KeyDetails, Password, SigningKey};
 /// What to do to a message as it is sent.
 #[derive(Debug, Clone, Copy)]
 pub struct Sealing<'a> {
-    pub mode: Mode,
+    pub operation: Operation,
     /// The sender's secret key and its passphrase. Required to sign.
     pub signer: Option<&'a Unlocking>,
     /// Everyone to encrypt to — every recipient *and the sender*, so the sent copy can be read.
@@ -61,7 +60,7 @@ const PROTECTED: &[&str] = &[
 ];
 
 /// `frozen` — a whole message as `mail_mime::build` writes it — signed, encrypted, or both, as
-/// `how.mode` says.
+/// `how.operation` says.
 pub fn seal(frozen: &[u8], how: &Sealing<'_>, rng: &mut impl Rng) -> Result<Vec<u8>, CryptoError> {
     let message = Entity::of(frozen);
     let (outer, content): (Vec<&[u8]>, Vec<&[u8]>) = fields(message.head)
@@ -72,19 +71,19 @@ pub fn seal(frozen: &[u8], how: &Sealing<'_>, rng: &mut impl Rng) -> Result<Vec<
         .filter(|field| !field_name(field).eq_ignore_ascii_case(b"MIME-Version"))
         .collect();
     let boundary = boundary(how.boundary_prefix, rng);
-    match how.mode {
-        Mode::Sign => {
+    match how.operation {
+        Operation::Sign => {
             let signer = how.signer.ok_or(CryptoError::NoSigningKey)?;
             let entity =
                 crlf(&[content.concat(), b"\r\n".to_vec(), message.body.to_vec()].concat());
             let signature = detached(&entity, signer, how.now, rng)?;
             Ok(signed(&outer, &entity, &signature, &boundary))
         }
-        Mode::Encrypt | Mode::SignAndEncrypt => {
+        Operation::Encrypt | Operation::SignAndEncrypt => {
             if how.recipients.is_empty() {
                 return Err(CryptoError::NoRecipientKeys);
             }
-            let signer = if how.mode.signs() {
+            let signer = if how.operation.signs() {
                 Some(how.signer.ok_or(CryptoError::NoSigningKey)?)
             } else {
                 None

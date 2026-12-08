@@ -12,6 +12,7 @@ use dioxus_core::VirtualDom;
 use mail_client::message::{Looks, Read};
 use mail_client::testing::core::Arrival;
 use mail_client::testing::{SqliteStore, Store};
+use mail_crypto::Operation;
 use mail_crypto::openpgp::{self, Cert, SecretCert, Unlocking};
 use mail_domain::*;
 use rand::SeedableRng;
@@ -56,10 +57,10 @@ pub(in crate::ui) fn someone_elses(address: &str, seed: u64) -> SecretCert {
     .unwrap()
 }
 
-/// `raw` sealed as `mode`, signed by `signer` when given, to `to`.
+/// `raw` sealed as `operation`, signed by `signer` when given, to `to`.
 pub(super) fn sealed(
     raw: &str,
-    mode: Mode,
+    operation: Operation,
     signer: Option<&SecretCert>,
     to: &[Cert],
     seed: u64,
@@ -71,7 +72,7 @@ pub(super) fn sealed(
     openpgp::seal(
         raw.as_bytes(),
         &openpgp::Sealing {
-            mode,
+            operation,
             signer: signer.as_ref(),
             recipients: to,
             gossip: &[],
@@ -532,7 +533,7 @@ async fn a_signed_message_says_who_signed_it_over_its_body() {
     let raw = letter("owl", "the owl note is signed");
     let message = arrive(
         &store,
-        sealed(&raw, Mode::Sign, Some(&mine(&secrets, &key)), &[], 21),
+        sealed(&raw, Operation::Sign, Some(&mine(&secrets, &key)), &[], 21),
     );
     let (mut dom, mut seen, looks) = reader_looking(store, secrets, message.thread);
     let page = until(&mut dom, &mut seen, |page| mark(page).is_some()).await;
@@ -560,7 +561,7 @@ async fn a_bad_signature_is_said_on_the_danger_ground() {
     let secrets = mail_client::Vault::in_memory();
     let key = own_key(&store, &secrets);
     let raw = letter("heron", "pay the heron invoice");
-    let signed = sealed(&raw, Mode::Sign, Some(&mine(&secrets, &key)), &[], 22);
+    let signed = sealed(&raw, Operation::Sign, Some(&mine(&secrets, &key)), &[], 22);
     // Changed after it was signed.
     let text = String::from_utf8(signed).unwrap();
     assert!(text.contains("pay the heron invoice"));
@@ -583,7 +584,7 @@ async fn a_signature_by_a_key_not_held_cannot_be_checked_and_does_not_look_good(
     let secrets = mail_client::Vault::in_memory();
     let bea = someone_elses(BEA, 23);
     let raw = letter("lynx", "the lynx is signed by bea");
-    let message = arrive(&store, sealed(&raw, Mode::Sign, Some(&bea), &[], 24));
+    let message = arrive(&store, sealed(&raw, Operation::Sign, Some(&bea), &[], 24));
     let (mut dom, mut seen) = reader(store, secrets, message.thread);
     let page = until(&mut dom, &mut seen, |page| mark(page).is_some()).await;
     assert_eq!(mark(&page).as_deref(), Some("unconfirmed"), "{page}");
@@ -614,7 +615,7 @@ async fn an_encrypted_message_shows_what_it_was_encrypted_to_say() {
     let to = Cert::from_bytes(&key.key).unwrap();
     let message = arrive(
         &store,
-        sealed(&raw, Mode::SignAndEncrypt, Some(&bea), &[to], 26),
+        sealed(&raw, Operation::SignAndEncrypt, Some(&bea), &[to], 26),
     );
     assert!(!message.body.text().unwrap_or_default().contains("zebra"));
     let (mut dom, mut seen) = reader(store, secrets, message.thread);
@@ -670,9 +671,13 @@ fn locked(
     let raw = letter(word, &format!("the {word} sleeps at noon"));
     let message = arrive(
         store,
-        sealed(&raw, Mode::Encrypt, None, &[key.public()], seed + 2),
+        sealed(&raw, Operation::Encrypt, None, &[key.public()], seed + 2),
     );
-    (message, passphrase, key.fingerprint())
+    (
+        message,
+        passphrase,
+        crate::ui::fixtures::pgp_fingerprint(key.fingerprint()),
+    )
 }
 
 const ASKED: &str = "Passphrase for key";
@@ -768,7 +773,7 @@ async fn a_signature_on_only_part_of_a_message_says_so() {
     let key = own_key(&store, &secrets);
     let signed = sealed(
         &letter("crane", "the crane part is signed"),
-        Mode::Sign,
+        Operation::Sign,
         Some(&mine(&secrets, &key)),
         &[],
         51,
@@ -825,7 +830,7 @@ async fn a_plain_message_says_nothing_and_every_seal_class_is_styled() {
     let raw = letter("wren", "wren");
     let bad = String::from_utf8(sealed(
         &raw,
-        Mode::Sign,
+        Operation::Sign,
         Some(&mine(&secrets, &key)),
         &[],
         62,

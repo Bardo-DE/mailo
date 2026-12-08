@@ -15,8 +15,9 @@ use der::{Any, Decode, Encode};
 use jiff::Timestamp;
 use mail_crypto::CryptoError;
 use mail_crypto::smime::{self, Cert, Identity, Keys, Sealing};
+use mail_crypto::smime::{BadSignature, CertProblem, Encryption, Verification};
 use mail_crypto::testing::smime::*;
-use mail_domain::*;
+use mail_crypto::{Coverage, Operation};
 use spki::AlgorithmIdentifierOwned;
 
 const ALICE: &str = "alice@example.test";
@@ -48,11 +49,11 @@ fn opened_by(raw: &[u8], me: &[Identity], anchors: &[Cert]) -> smime::Opened {
     .expect("an S/MIME message")
 }
 
-fn sealed(mode: Mode, signer: Option<&Identity>, to: &[Cert], raw: &[u8]) -> Vec<u8> {
+fn sealed(operation: Operation, signer: Option<&Identity>, to: &[Cert], raw: &[u8]) -> Vec<u8> {
     smime::seal(
         raw,
         &Sealing {
-            mode,
+            operation,
             signer,
             recipients: to,
             now: now(),
@@ -64,7 +65,12 @@ fn sealed(mode: Mode, signer: Option<&Identity>, to: &[Cert], raw: &[u8]) -> Vec
 }
 
 fn signed_by_alice() -> Vec<u8> {
-    sealed(Mode::Sign, Some(&alice()), &[], &message(ALICE, BOB, DATE))
+    sealed(
+        Operation::Sign,
+        Some(&alice()),
+        &[],
+        &message(ALICE, BOB, DATE),
+    )
 }
 
 fn text_of(opened: &smime::Opened) -> String {
@@ -84,12 +90,12 @@ fn a_signed_message_is_good_for_its_sender_through_a_trusted_chain() {
     let opened = opened_by(&raw, &[], &anchors());
     assert_eq!(
         opened.verification,
-        SmimeVerification::Good {
+        Verification::Good {
             signer: alice().cert.fingerprint(),
             coverage: Coverage::Whole,
         }
     );
-    assert_eq!(opened.encryption, SmimeEncryption::NotEncrypted);
+    assert_eq!(opened.encryption, Encryption::NotEncrypted);
     let signer = opened.signer.clone().unwrap();
     assert_eq!(signer.cert, alice().cert);
     // The issuers the message carried, for the chain the client keeps beside the certificate.
@@ -105,7 +111,7 @@ fn a_signature_survives_line_ends_turned_to_lf() {
         .collect();
     let opened = opened_by(&lf, &[], &anchors());
     assert!(
-        matches!(opened.verification, SmimeVerification::Good { .. }),
+        matches!(opened.verification, Verification::Good { .. }),
         "{:?}",
         opened.verification
     );
@@ -124,7 +130,7 @@ fn a_changed_body_is_bad_and_says_it_was_altered() {
         let opened = opened_by(raw.as_bytes(), &[], &anchors());
         assert_eq!(
             opened.verification,
-            SmimeVerification::Bad {
+            Verification::Bad {
                 why: BadSignature::Altered,
                 coverage: Coverage::Whole
             },
@@ -161,11 +167,16 @@ fn a_signature_by_a_doubtful_certificate_names_what_is_wrong() {
         (server, ALICE, CertProblem::NotForEmail),
     ];
     for (signer, from, problem) in cases {
-        let raw = sealed(Mode::Sign, Some(&signer), &[], &message(from, BOB, DATE));
+        let raw = sealed(
+            Operation::Sign,
+            Some(&signer),
+            &[],
+            &message(from, BOB, DATE),
+        );
         let opened = opened_by(&raw, &[], &anchors());
         assert_eq!(
             opened.verification,
-            SmimeVerification::Doubtful {
+            Verification::Doubtful {
                 signer: signer.cert.fingerprint(),
                 problems: vec![problem],
                 coverage: Coverage::Whole,
@@ -177,11 +188,16 @@ fn a_signature_by_a_doubtful_certificate_names_what_is_wrong() {
 #[test]
 fn a_chain_to_nothing_trusted_is_untrusted_until_the_user_trusts_a_certificate_in_it() {
     let stranger = identity(stranger_pki(), &Person::new("Carol", &[ALICE], 13, 1003));
-    let raw = sealed(Mode::Sign, Some(&stranger), &[], &message(ALICE, BOB, DATE));
+    let raw = sealed(
+        Operation::Sign,
+        Some(&stranger),
+        &[],
+        &message(ALICE, BOB, DATE),
+    );
     let opened = opened_by(&raw, &[], &anchors());
     assert_eq!(
         opened.verification,
-        SmimeVerification::Doubtful {
+        Verification::Doubtful {
             signer: stranger.cert.fingerprint(),
             problems: vec![CertProblem::Untrusted],
             coverage: Coverage::Whole,
@@ -190,22 +206,27 @@ fn a_chain_to_nothing_trusted_is_untrusted_until_the_user_trusts_a_certificate_i
     // The user trusts that root: the chain now ends somewhere.
     let opened = opened_by(&raw, &[], &[stranger_pki().root.cert.clone()]);
     assert!(
-        matches!(opened.verification, SmimeVerification::Good { .. }),
+        matches!(opened.verification, Verification::Good { .. }),
         "{:?}",
         opened.verification
     );
     // Or trusts the certificate itself, which vouches for itself and nothing else.
     let opened = opened_by(&raw, &[], std::slice::from_ref(&stranger.cert));
     assert!(
-        matches!(opened.verification, SmimeVerification::Good { .. }),
+        matches!(opened.verification, Verification::Good { .. }),
         "{:?}",
         opened.verification
     );
     let other = identity(stranger_pki(), &Person::new("Dan", &[ALICE], 14, 1004));
-    let raw = sealed(Mode::Sign, Some(&other), &[], &message(ALICE, BOB, DATE));
+    let raw = sealed(
+        Operation::Sign,
+        Some(&other),
+        &[],
+        &message(ALICE, BOB, DATE),
+    );
     let opened = opened_by(&raw, &[], std::slice::from_ref(&stranger.cert));
     assert!(
-        matches!(&opened.verification, SmimeVerification::Doubtful { problems, .. } if problems == &[CertProblem::Untrusted]),
+        matches!(&opened.verification, Verification::Doubtful { problems, .. } if problems == &[CertProblem::Untrusted]),
         "a trusted end-entity certificate vouches for no one else: {:?}",
         opened.verification
     );
@@ -223,7 +244,7 @@ fn an_address_only_in_the_subject_counts_when_there_is_no_alternative_name() {
 #[test]
 fn an_encrypted_message_opens_for_each_recipient_and_for_the_sender() {
     let raw = sealed(
-        Mode::Encrypt,
+        Operation::Encrypt,
         None,
         &[bob().cert, alice().cert],
         &message(ALICE, BOB, DATE),
@@ -240,8 +261,8 @@ fn an_encrypted_message_opens_for_each_recipient_and_for_the_sender() {
     );
     for me in [bob(), alice()] {
         let opened = opened_by(&raw, std::slice::from_ref(&me), &anchors());
-        assert_eq!(opened.encryption, SmimeEncryption::Decrypted);
-        assert_eq!(opened.verification, SmimeVerification::NoSignature);
+        assert_eq!(opened.encryption, Encryption::Decrypted);
+        assert_eq!(opened.verification, Verification::NoSignature);
         assert_eq!(text_of(&opened), "Meet at noon.  \nBring the map. \n");
     }
     let named = smime::recipients(&raw).unwrap();
@@ -254,16 +275,16 @@ fn an_encrypted_message_opens_for_each_recipient_and_for_the_sender() {
 #[test]
 fn signed_then_encrypted_opens_to_a_good_signature() {
     let raw = sealed(
-        Mode::SignAndEncrypt,
+        Operation::SignAndEncrypt,
         Some(&alice()),
         &[bob().cert, alice().cert],
         &message(ALICE, BOB, DATE),
     );
     let opened = opened_by(&raw, &[bob()], &anchors());
-    assert_eq!(opened.encryption, SmimeEncryption::Decrypted);
+    assert_eq!(opened.encryption, Encryption::Decrypted);
     assert_eq!(
         opened.verification,
-        SmimeVerification::Good {
+        Verification::Good {
             signer: alice().cert.fingerprint(),
             coverage: Coverage::Whole,
         }
@@ -274,13 +295,13 @@ fn signed_then_encrypted_opens_to_a_good_signature() {
 #[test]
 fn a_message_encrypted_to_someone_else_names_who_it_is_for() {
     let raw = sealed(
-        Mode::Encrypt,
+        Operation::Encrypt,
         None,
         &[bob().cert],
         &message(ALICE, BOB, DATE),
     );
     let opened = opened_by(&raw, &[alice()], &anchors());
-    let SmimeEncryption::CannotDecrypt { to } = &opened.encryption else {
+    let Encryption::CannotDecrypt { to } = &opened.encryption else {
         panic!("{:?}", opened.encryption);
     };
     assert_eq!(to.len(), 1);
@@ -292,7 +313,7 @@ fn a_message_encrypted_to_someone_else_names_who_it_is_for() {
 #[test]
 fn an_enveloped_message_written_as_streaming_ber_opens() {
     let raw = sealed(
-        Mode::SignAndEncrypt,
+        Operation::SignAndEncrypt,
         Some(&alice()),
         &[bob().cert],
         &message(ALICE, BOB, DATE),
@@ -307,9 +328,9 @@ fn an_enveloped_message_written_as_streaming_ber_opens() {
     let head = format!("From: {ALICE}\r\nTo: {BOB}\r\nSubject: The plan\r\nDate: {DATE}\r\n");
     let raw = pkcs7_message(&head, "enveloped-data", &ber);
     let opened = opened_by(&raw, &[bob()], &anchors());
-    assert_eq!(opened.encryption, SmimeEncryption::Decrypted);
+    assert_eq!(opened.encryption, Encryption::Decrypted);
     assert!(
-        matches!(opened.verification, SmimeVerification::Good { .. }),
+        matches!(opened.verification, Verification::Good { .. }),
         "{:?}",
         opened.verification
     );
@@ -428,7 +449,7 @@ fn an_opaque_signed_data_message_is_read_and_checked() {
     let opened = opened_by(&raw, &[], &anchors());
     assert_eq!(
         opened.verification,
-        SmimeVerification::Good {
+        Verification::Good {
             signer: alice().cert.fingerprint(),
             coverage: Coverage::Whole,
         }
@@ -450,7 +471,7 @@ fn sha1_is_refused_for_a_signature_made_after_2020_and_read_before() {
     );
     assert_eq!(
         opened.verification,
-        SmimeVerification::Bad {
+        Verification::Bad {
             why: BadSignature::Weak {
                 algorithm: "SHA-1".to_owned()
             },
@@ -468,7 +489,7 @@ fn sha1_is_refused_for_a_signature_made_after_2020_and_read_before() {
         &anchors(),
     );
     assert!(
-        matches!(opened.verification, SmimeVerification::Good { .. }),
+        matches!(opened.verification, Verification::Good { .. }),
         "{:?}",
         opened.verification
     );
@@ -491,7 +512,7 @@ fn a_signer_neither_carried_nor_held_is_unknown() {
     let opened = opened_by(&raw, &[], &anchors());
     assert_eq!(
         opened.verification,
-        SmimeVerification::UnknownSigner {
+        Verification::UnknownSigner {
             coverage: Coverage::Whole
         }
     );
@@ -507,7 +528,7 @@ fn a_signer_neither_carried_nor_held_is_unknown() {
     )
     .unwrap();
     assert!(
-        matches!(held.verification, SmimeVerification::Good { .. }),
+        matches!(held.verification, Verification::Good { .. }),
         "{:?}",
         held.verification
     );
@@ -543,7 +564,7 @@ fn a_signed_part_beside_unsigned_text_covers_only_part() {
     let opened = opened_by(&raw, &[], &anchors());
     assert_eq!(
         opened.verification,
-        SmimeVerification::Good {
+        Verification::Good {
             signer: alice().cert.fingerprint(),
             coverage: Coverage::Part,
         }
@@ -624,7 +645,7 @@ fn triple_des_is_read_in_old_mail_and_refused_in_new() {
         &[bob()],
         &[],
     );
-    assert_eq!(opened.encryption, SmimeEncryption::Decrypted);
+    assert_eq!(opened.encryption, Encryption::Decrypted);
     assert_eq!(text_of(&opened), "Inside the envelope.\n");
 
     let opened = opened_by(
@@ -632,7 +653,7 @@ fn triple_des_is_read_in_old_mail_and_refused_in_new() {
         &[bob()],
         &[],
     );
-    let SmimeEncryption::Unreadable { why } = &opened.encryption else {
+    let Encryption::Unreadable { why } = &opened.encryption else {
         panic!("{:?}", opened.encryption);
     };
     assert!(why.contains("triple DES"), "{why}");
@@ -711,7 +732,7 @@ fn auth_enveloped_aes_gcm_opens_and_a_tampered_one_does_not() {
         &auth_envelope(&bob().cert, INNER, false),
     );
     let opened = opened_by(&raw, &[bob()], &[]);
-    assert_eq!(opened.encryption, SmimeEncryption::DecryptedAuthenticated);
+    assert_eq!(opened.encryption, Encryption::DecryptedAuthenticated);
     assert_eq!(text_of(&opened), "Inside the envelope.\n");
     assert_eq!(smime::recipients(&raw).unwrap().len(), 1);
 
@@ -721,7 +742,7 @@ fn auth_enveloped_aes_gcm_opens_and_a_tampered_one_does_not() {
         &auth_envelope(&bob().cert, INNER, true),
     );
     let opened = opened_by(&raw, &[bob()], &[]);
-    let SmimeEncryption::Unreadable { why } = &opened.encryption else {
+    let Encryption::Unreadable { why } = &opened.encryption else {
         panic!("{:?}", opened.encryption);
     };
     assert!(why.contains("integrity"), "{why}");

@@ -90,6 +90,13 @@ reach_none = ["mail-ui", "mail-app", "mail-ui-reader", "mail-ui-compose", "mail-
 crates = ["mail-cli", "mail-intents", "mail-edge"]
 names = ["dioxus*", "ui-*", "blitz*", "anyview*"]
 
+# `mailo-crypto` speaks plain types, named by RFC 9580, RFC 8551 and Autocrypt: it names nothing of
+# mailo's vocabulary, so it can be published and used on its own. What it reports is mapped to
+# `mail-domain`'s in `mail_runtime::crypto`, one place.
+[[forbid_direct]]
+crates = ["mailo-crypto"]
+names = ["mailo-domain"]
+
 # `mail-store` is the only crate that speaks SQL: above it the store is a typed API, and a test
 # that needs a row asks `mail_store::testing`.
 [[forbid_direct]]
@@ -112,7 +119,7 @@ deps = []
 deps = ["mailo-domain"]
 
 [crates.mailo-crypto]
-deps = ["mailo-domain", "mailo-mime"]
+deps = ["mailo-mime"]
 
 [crates.mailo-archive]
 deps = ["mailo-domain"]

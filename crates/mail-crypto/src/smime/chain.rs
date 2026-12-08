@@ -5,10 +5,10 @@
 //! revocation — nothing here fetches a CRL or asks an OCSP responder, so a revoked certificate
 //! whose chain is otherwise sound is believed. No name or policy constraints.
 
+use super::CertProblem;
 use super::cert::Cert;
 use super::sign::issued;
 use jiff::Timestamp;
-use mail_domain::CertProblem;
 
 /// The longest chain followed. Real ones are three or four long.
 const MAX_CHAIN: usize = 8;

@@ -8,9 +8,11 @@
 
 use super::autocrypt::{AutocryptHeader, gossip_of};
 use super::entity::{Entity, MAX_DEPTH, crlf, is_content_field};
-use super::keys::{find, trust_of};
-use super::{Keys, KnownCert, Protection, Unlocking, convert_fingerprint, convert_key_id};
-use mail_domain::{Coverage, Encryption, KeyId, Verification};
+use super::keys::find;
+use super::{
+    Cert, Fingerprint, KeyId, Keys, Protection, Unlocking, convert_fingerprint, convert_key_id,
+};
+use crate::Coverage;
 use mail_mime::header::{field_name, fields, is_named};
 use pgp::composed::SignedPublicSubKey;
 use pgp::composed::{CleartextSignedMessage, Deserializable, DetachedSignature, Message, TheRing};
@@ -39,6 +41,41 @@ impl Candidate<'_> {
             Candidate::Sub(key) => signature.verify(*key, data).is_ok(),
         }
     }
+}
+
+/// What checking a message's signature found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Verification {
+    /// The message carries no OpenPGP signature.
+    NoSignature,
+    /// Signed by the key named, and the signed bytes are the bytes here.
+    Good {
+        signer: Fingerprint,
+        coverage: Coverage,
+    },
+    /// A signature is there, and it does not match the bytes, or the key it claims.
+    Bad { coverage: Coverage },
+    /// Signed by a key among none given, so nothing can be said either way.
+    UnknownKey { issuer: KeyId, coverage: Coverage },
+}
+
+/// What opening a message's encryption found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Encryption {
+    /// Not encrypted.
+    NotEncrypted,
+    /// Encrypted, and opened with a key given; what comes back is the decrypted content.
+    Decrypted,
+    /// Encrypted to keys none of which was given as a secret key.
+    CannotDecrypt { to: Vec<KeyId> },
+    /// Encrypted to the given key `key`, whose secret half is passphrase-protected, and no
+    /// passphrase (or the wrong one) was given.
+    Locked { key: Fingerprint },
+    /// Encrypted to a key given, and the content could not be read: damaged, tampered with, or
+    /// in a form this library does not read.
+    Unreadable { why: String },
 }
 
 /// A message opened for reading.
@@ -261,7 +298,7 @@ fn decrypt(payload: &[u8], keys: &Keys) -> Result<Plain, Encryption> {
 /// A `multipart/signed` entity checked: its signed content, and what the check found.
 fn verify_signed(
     entity: Entity<'_>,
-    certs: &[KnownCert],
+    certs: &[Cert],
     coverage: Coverage,
 ) -> Option<(Vec<u8>, Verification)> {
     let children = entity.children();
@@ -294,7 +331,7 @@ fn verify_signed(
 /// The first `multipart/signed` anywhere below `entity`, checked, with [`Coverage::Part`].
 fn nested_signed(
     entity: Entity<'_>,
-    certs: &[KnownCert],
+    certs: &[Cert],
     depth: usize,
 ) -> Option<(Vec<u8>, Verification)> {
     if depth > MAX_DEPTH {
@@ -313,7 +350,7 @@ fn nested_signed(
 /// by a known key does not, unknown if no signer is known.
 fn judge(
     signatures: &[(usize, Signature)],
-    certs: &[KnownCert],
+    certs: &[Cert],
     coverage: Coverage,
     verifies: impl Fn(usize, Candidate<'_>) -> bool,
 ) -> Verification {
@@ -332,7 +369,7 @@ fn judge(
             )
             .collect();
         for known in certs {
-            let key = &known.cert.inner;
+            let key = &known.inner;
             let primary = std::iter::once(Candidate::Primary(&key.primary_key))
                 .filter(|k| ids.contains(&convert_key_id(&k.key().legacy_key_id())));
             let subkeys = key
@@ -342,12 +379,8 @@ fn judge(
                 .filter(|k| ids.contains(&convert_key_id(&k.key().legacy_key_id())));
             for candidate in primary.chain(subkeys) {
                 if verifies(*index, candidate) {
-                    let signer = known.cert.fingerprint();
-                    return Verification::Good {
-                        signer,
-                        trust: trust_of(certs, signer),
-                        coverage,
-                    };
+                    let signer = known.fingerprint();
+                    return Verification::Good { signer, coverage };
                 }
                 bad = true;
             }
@@ -387,11 +420,9 @@ fn inline(raw: &[u8], top: Entity<'_>, keys: &Keys) -> Option<Opened> {
                 message: shown(top.head, plain_text(&[before, &plain.data, after].concat())),
                 encryption: plain.encryption,
                 verification: match plain.verification {
-                    Some(Verification::Good { signer, trust, .. }) => Verification::Good {
-                        signer,
-                        trust,
-                        coverage,
-                    },
+                    Some(Verification::Good { signer, .. }) => {
+                        Verification::Good { signer, coverage }
+                    }
                     Some(Verification::Bad { .. }) => Verification::Bad { coverage },
                     Some(Verification::UnknownKey { issuer, .. }) => {
                         Verification::UnknownKey { issuer, coverage }

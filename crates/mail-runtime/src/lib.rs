@@ -9,6 +9,7 @@
 pub mod assemble;
 pub mod bimi;
 pub mod carddav;
+pub mod crypto;
 pub mod drive;
 pub mod epoch;
 pub mod error;

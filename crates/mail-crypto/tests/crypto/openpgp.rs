@@ -1,19 +1,17 @@
-//! OpenPGP through the whole mail path: keys made and read back, messages built by
-//! [`mail_mime::build`], sealed as PGP/MIME, and opened and parsed as a reader would.
+//! OpenPGP through the whole mail path: keys made and read back, messages written out as a mail
+//! client writes them, sealed as PGP/MIME, and opened and parsed as a reader would.
 //!
 //! No fixture keys are checked in: each test makes its own with a seeded generator, so the keys
 //! are the same on every run and nothing secret sits in the repository pretending to be test data.
 
-use crate::support::{self, addr, sender};
 use jiff::Timestamp;
 use mail_crypto::CryptoError;
 use mail_crypto::openpgp::{
-    self, Cert, Keys, KnownCert, Protection, ReadKey, Sealing, SecretCert, Unlocking, wkd,
+    self, Cert, Encryption, Keys, PreferEncrypt, Protection, ReadKey, Sealing, SecretCert,
+    Unlocking, Verification, wkd,
 };
-use mail_domain::{
-    Coverage, Draft, Encryption, KeySource, KeyTrust, Mode, PreferEncrypt, Verification,
-};
-use mail_mime::{Disclosure, build, parse, restamp};
+use mail_crypto::{Coverage, Operation};
+use mail_mime::{parse, restamp};
 use rand::SeedableRng;
 use rand::rngs::StdRng;
 
@@ -29,25 +27,14 @@ fn rng(seed: u64) -> StdRng {
     StdRng::seed_from_u64(seed)
 }
 
-fn draft(subject: &str, text: &str) -> Draft {
-    Draft {
-        to: vec![addr(None, "bea@example.test")],
-        subject: subject.to_owned(),
-        text: text.to_owned(),
-        updated: at(),
-        ..support::draft()
-    }
-}
-
 fn built(subject: &str, text: &str) -> Vec<u8> {
-    build(
-        &draft(subject, text),
-        &sender(Some("Me"), "me@example.test"),
-        None,
-        &[],
-        Disclosure::HideBlind,
+    format!(
+        "From: Me <me@example.test>\r\nTo: bea@example.test\r\nSubject: {subject}\r\n\
+         Date: Thu, 24 Sep 2026 17:00:00 +0000\r\nMessage-ID: <built@example.test>\r\n\
+         MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\
+         Content-Transfer-Encoding: 7bit\r\n\r\n{text}\r\n"
     )
-    .unwrap()
+    .into_bytes()
 }
 
 fn key(name: &str, seed: u64) -> SecretCert {
@@ -66,17 +53,10 @@ fn open_key(key: &SecretCert) -> Unlocking {
     }
 }
 
-fn known(key: &SecretCert) -> KnownCert {
-    KnownCert {
-        cert: key.public(),
-        trust: KeyTrust::Unverified,
-    }
-}
-
 /// Keys that check signatures by `signer` and decrypt nothing.
 fn verifying(signer: &SecretCert) -> Keys {
     Keys {
-        certs: vec![known(signer)],
+        certs: vec![signer.public()],
         secrets: Vec::new(),
     }
 }
@@ -89,9 +69,9 @@ fn decrypting(reader: &SecretCert) -> Keys {
     }
 }
 
-fn sealing<'a>(mode: Mode, signer: Option<&'a Unlocking>, to: &'a [Cert]) -> Sealing<'a> {
+fn sealing<'a>(operation: Operation, signer: Option<&'a Unlocking>, to: &'a [Cert]) -> Sealing<'a> {
     Sealing {
-        mode,
+        operation,
         signer,
         recipients: to,
         gossip: &[],
@@ -127,11 +107,9 @@ fn a_generated_key_exports_and_imports_as_itself() {
     assert_eq!(SecretCert::from_armored(&secret).unwrap(), mine);
     // The binary form the store keeps reads back to the same key.
     assert_eq!(Cert::from_bytes(&public.to_bytes()).unwrap(), public);
-
-    let record = public.record(KeySource::Generated, at(), &[]);
-    assert_eq!(record.fingerprint, mine.fingerprint());
-    assert_eq!(record.emails, vec!["me@example.test"]);
-    assert!(!record.key.is_empty());
+    assert_eq!(public.fingerprint(), mine.fingerprint());
+    assert_eq!(public.key_ids()[0], mine.fingerprint().key_id());
+    assert!(!public.to_bytes().is_empty());
 }
 
 #[test]
@@ -169,7 +147,7 @@ fn a_signed_message_is_pgp_mime_with_the_content_as_its_first_part() {
     let signer = open_key(&me);
     let sealed = openpgp::seal(
         &built("Lunch", "see you at noon"),
-        &sealing(Mode::Sign, Some(&signer), &[]),
+        &sealing(Operation::Sign, Some(&signer), &[]),
         &mut rng(7),
     )
     .unwrap();
@@ -206,7 +184,6 @@ fn a_signed_message_is_pgp_mime_with_the_content_as_its_first_part() {
         opened.verification,
         Verification::Good {
             signer: me.fingerprint(),
-            trust: KeyTrust::Unverified,
             coverage: Coverage::Whole,
         }
     );
@@ -224,7 +201,7 @@ fn restamping_the_date_after_signing_leaves_the_signature_good() {
     let signer = open_key(&me);
     let sealed = openpgp::seal(
         &built("Later", "scheduled"),
-        &sealing(Mode::Sign, Some(&signer), &[]),
+        &sealing(Operation::Sign, Some(&signer), &[]),
         &mut rng(9),
     )
     .unwrap();
@@ -250,7 +227,7 @@ fn a_changed_signed_body_is_a_bad_signature() {
     let signer = open_key(&me);
     let sealed = openpgp::seal(
         &built("Pay", "send 10 to account 1"),
-        &sealing(Mode::Sign, Some(&signer), &[]),
+        &sealing(Operation::Sign, Some(&signer), &[]),
         &mut rng(11),
     )
     .unwrap();
@@ -273,7 +250,7 @@ fn a_signature_by_a_key_not_held_names_the_key() {
     let signer = open_key(&stranger);
     let sealed = openpgp::seal(
         &built("Hello", "who am I"),
-        &sealing(Mode::Sign, Some(&signer), &[]),
+        &sealing(Operation::Sign, Some(&signer), &[]),
         &mut rng(13),
     )
     .unwrap();
@@ -294,7 +271,7 @@ fn an_encrypted_message_round_trips_through_build_and_parse_with_its_subject_pro
     let to = [bea.public(), me.public()];
     let sealed = openpgp::seal(
         &built("Secret plans", "meet at the usual place"),
-        &sealing(Mode::SignAndEncrypt, Some(&signer), &to),
+        &sealing(Operation::SignAndEncrypt, Some(&signer), &to),
         &mut rng(17),
     )
     .unwrap();
@@ -311,7 +288,7 @@ fn an_encrypted_message_round_trips_through_build_and_parse_with_its_subject_pro
     // Both the recipient and the sender (the Sent copy) can read it.
     for reader in [&bea, &me] {
         let keys = Keys {
-            certs: vec![known(&me)],
+            certs: vec![me.public()],
             secrets: vec![open_key(reader)],
         };
         let recipients = openpgp::encrypted_to(&sealed).unwrap();
@@ -336,7 +313,8 @@ fn an_encrypted_message_round_trips_through_build_and_parse_with_its_subject_pro
             "the protected subject replaces `...`"
         );
         assert_eq!(inside.text.unwrap().trim_end(), "meet at the usual place");
-        assert_eq!(inside.to, vec![addr(None, "bea@example.test")]);
+        assert_eq!(inside.to.len(), 1);
+        assert_eq!(inside.to[0].email, "bea@example.test");
     }
 }
 
@@ -346,7 +324,7 @@ fn encrypted_only_to_someone_else_says_so_and_names_their_keys() {
     let to = [other.public()];
     let sealed = openpgp::seal(
         &built("Not yours", "private"),
-        &sealing(Mode::Encrypt, None, &to),
+        &sealing(Operation::Encrypt, None, &to),
         &mut rng(20),
     )
     .unwrap();
@@ -365,7 +343,7 @@ fn a_locked_key_needs_its_passphrase_to_decrypt() {
     let to = [mine.public()];
     let sealed = openpgp::seal(
         &built("Locked", "behind a passphrase"),
-        &sealing(Mode::Encrypt, None, &to),
+        &sealing(Operation::Encrypt, None, &to),
         &mut rng(23),
     )
     .unwrap();
@@ -402,7 +380,7 @@ fn a_locked_key_needs_its_passphrase_to_decrypt() {
     };
     let refused = openpgp::seal(
         &built("x", "y"),
-        &sealing(Mode::Sign, Some(&signer), &[]),
+        &sealing(Operation::Sign, Some(&signer), &[]),
         &mut rng(24),
     );
     assert_eq!(refused, Err(CryptoError::KeyLocked(mine.fingerprint())));
@@ -415,7 +393,7 @@ fn a_signed_part_beside_an_unsigned_footer_covers_only_part() {
     let signer = open_key(&me);
     let sealed = openpgp::seal(
         &built("List post", "signed words"),
-        &sealing(Mode::Sign, Some(&signer), &[]),
+        &sealing(Operation::Sign, Some(&signer), &[]),
         &mut rng(26),
     )
     .unwrap();
@@ -469,7 +447,7 @@ fn inline_pgp_in_a_plain_text_body_is_read() {
     let to = [me.public()];
     let sealed = openpgp::seal(
         &built("Inline", "hidden words"),
-        &sealing(Mode::Encrypt, None, &to),
+        &sealing(Operation::Encrypt, None, &to),
         &mut rng(28),
     )
     .unwrap();
@@ -551,7 +529,7 @@ fn gossip_travels_inside_the_encryption_and_is_taken_off_what_is_shown() {
     let sealed = openpgp::seal(
         &built("Group", "to both of you"),
         &Sealing {
-            mode: Mode::SignAndEncrypt,
+            operation: Operation::SignAndEncrypt,
             signer: Some(&signer),
             recipients: &to,
             gossip: &gossip,
@@ -602,7 +580,7 @@ fn encrypting_needs_a_key_to_encrypt_to_and_signing_a_key_to_sign_with() {
     assert_eq!(
         openpgp::seal(
             &built("x", "y"),
-            &sealing(Mode::Encrypt, None, &[]),
+            &sealing(Operation::Encrypt, None, &[]),
             &mut rng(36)
         ),
         Err(CryptoError::NoRecipientKeys)
@@ -610,7 +588,7 @@ fn encrypting_needs_a_key_to_encrypt_to_and_signing_a_key_to_sign_with() {
     assert_eq!(
         openpgp::seal(
             &built("x", "y"),
-            &sealing(Mode::Sign, None, &[]),
+            &sealing(Operation::Sign, None, &[]),
             &mut rng(37)
         ),
         Err(CryptoError::NoSigningKey)

@@ -16,12 +16,13 @@ use super::cert::Cert;
 use super::decrypt::decrypt;
 use super::keys::Identity;
 use super::verify::signed_data;
+use super::{BadSignature, Encryption, Verification};
+use crate::Coverage;
 use crate::openpgp::entity::{ContentType, Entity, MAX_DEPTH, crlf, is_content_field};
 use cms::content_info::ContentInfo;
 use cms::enveloped_data::{EnvelopedData, RecipientIdentifier, RecipientInfo, RecipientInfos};
 use der::{Decode, Encode};
 use jiff::Timestamp;
-use mail_domain::{BadSignature, Coverage, SmimeEncryption, SmimeVerification};
 use mail_mime::header::{field_name, fields};
 
 /// What [`open`] may use.
@@ -52,8 +53,8 @@ pub struct Opened {
     /// The message as the reader should show it: decrypted, or with the signature taken off,
     /// under the original header. Parse it with [`mail_mime::parse`]. Not to be stored.
     pub message: Vec<u8>,
-    pub encryption: SmimeEncryption,
-    pub verification: SmimeVerification,
+    pub encryption: Encryption,
+    pub verification: Verification,
     /// The certificate that made the signature, whatever the verdict on it — `None` when there
     /// was no signature or no certificate for it.
     pub signer: Option<Signer>,
@@ -168,7 +169,7 @@ pub fn open(raw: &[u8], keys: &Keys<'_>) -> Option<Opened> {
         let checked = detached(top, keys, Coverage::Whole, from)?;
         return Some(Opened {
             message: shown(top.head, &checked.content),
-            encryption: SmimeEncryption::NotEncrypted,
+            encryption: Encryption::NotEncrypted,
             verification: checked.verification,
             signer: checked.signer,
         });
@@ -182,7 +183,7 @@ pub fn open(raw: &[u8], keys: &Keys<'_>) -> Option<Opened> {
         let checked = nested(top, keys, from, 0)?;
         return Some(Opened {
             message: raw.to_vec(),
-            encryption: SmimeEncryption::NotEncrypted,
+            encryption: Encryption::NotEncrypted,
             verification: checked.verification,
             signer: checked.signer,
         });
@@ -211,7 +212,7 @@ fn sender(head: &[u8]) -> (Option<String>, Option<Timestamp>) {
 /// A signature checked: the content it covers, as the reader should show it, and the verdict.
 pub(super) struct Checked {
     pub content: Vec<u8>,
-    pub verification: SmimeVerification,
+    pub verification: Verification,
     pub signer: Option<Signer>,
 }
 
@@ -238,10 +239,10 @@ pub(super) fn auth_enveloped(info: &ContentInfo) -> Option<asn1::AuthEnvelopedDa
 fn opaque(top: Entity<'_>, keys: &Keys<'_>, from: Option<&str>, date: Option<Timestamp>) -> Opened {
     let unreadable = |why: &str| Opened {
         message: top.raw.to_vec(),
-        encryption: SmimeEncryption::Unreadable {
+        encryption: Encryption::Unreadable {
             why: why.to_owned(),
         },
-        verification: SmimeVerification::NoSignature,
+        verification: Verification::NoSignature,
         signer: None,
     };
     let Some(info) = content_info(top) else {
@@ -252,7 +253,7 @@ fn opaque(top: Entity<'_>, keys: &Keys<'_>, from: Option<&str>, date: Option<Tim
             let checked = signed_data(&info, None, keys, Coverage::Whole, from);
             Opened {
                 message: shown(top.head, &checked.content),
-                encryption: SmimeEncryption::NotEncrypted,
+                encryption: Encryption::NotEncrypted,
                 verification: checked.verification,
                 signer: checked.signer,
             }
@@ -262,7 +263,7 @@ fn opaque(top: Entity<'_>, keys: &Keys<'_>, from: Option<&str>, date: Option<Tim
                 Err(encryption) => Opened {
                     message: top.raw.to_vec(),
                     encryption,
-                    verification: SmimeVerification::NoSignature,
+                    verification: Verification::NoSignature,
                     signer: None,
                 },
                 Ok(plain) => {
@@ -271,9 +272,9 @@ fn opaque(top: Entity<'_>, keys: &Keys<'_>, from: Option<&str>, date: Option<Tim
                     Opened {
                         message: shown(top.head, &checked.content),
                         encryption: if info.content_type == asn1::AUTH_ENVELOPED_DATA {
-                            SmimeEncryption::DecryptedAuthenticated
+                            Encryption::DecryptedAuthenticated
                         } else {
-                            SmimeEncryption::Decrypted
+                            Encryption::Decrypted
                         },
                         verification: checked.verification,
                         signer: checked.signer,
@@ -300,7 +301,7 @@ fn within(
     let kind = entity.content_type();
     let unsigned = || Checked {
         content: plain.to_vec(),
-        verification: SmimeVerification::NoSignature,
+        verification: Verification::NoSignature,
         signer: None,
     };
     if depth > MAX_DEPTH {
@@ -344,7 +345,7 @@ fn detached(
     else {
         return Some(Checked {
             content: signed.raw.to_vec(),
-            verification: SmimeVerification::Bad {
+            verification: Verification::Bad {
                 why: BadSignature::Malformed {
                     why: "the signature part holds no signature".to_owned(),
                 },

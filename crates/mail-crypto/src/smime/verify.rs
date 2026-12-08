@@ -7,6 +7,8 @@ use super::cert::Cert;
 use super::chain;
 use super::open::{Checked, Keys, Signer, inner};
 use super::sign::{DigestAlg, signature_digest, verifies};
+use super::{BadSignature, Verification};
+use crate::Coverage;
 use cms::cert::CertificateChoices;
 use cms::content_info::ContentInfo;
 use cms::signed_data::{SignedData, SignerIdentifier, SignerInfo};
@@ -14,7 +16,6 @@ use der::asn1::OctetString;
 use der::{Decode, Encode};
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
-use mail_domain::{BadSignature, Coverage, SmimeVerification};
 
 /// SignedData checked. `detached` is the content for a detached signature; otherwise the content
 /// is the one the SignedData encapsulates.
@@ -27,7 +28,7 @@ pub(super) fn signed_data(
 ) -> Checked {
     let bad = |why: BadSignature| Checked {
         content: detached.map(<[u8]>::to_vec).unwrap_or_default(),
-        verification: SmimeVerification::Bad { why, coverage },
+        verification: Verification::Bad { why, coverage },
         signer: None,
     };
     let Some(data) = inner::<SignedData>(info, Implicit::Keep) else {
@@ -58,7 +59,7 @@ pub(super) fn signed_data(
             CertificateChoices::Other(_) => None,
         })
         .collect();
-    let verdicts: Vec<(SmimeVerification, Option<Signer>)> = data
+    let verdicts: Vec<(Verification, Option<Signer>)> = data
         .signer_infos
         .0
         .iter()
@@ -76,17 +77,17 @@ pub(super) fn signed_data(
         .collect();
     // The best verdict among the signers: a good one, then one whose certificate falls short,
     // then a bad one, then one nobody knows.
-    let rank = |v: &SmimeVerification| match v {
-        SmimeVerification::Good { .. } => 0,
-        SmimeVerification::Doubtful { .. } => 1,
-        SmimeVerification::Bad { .. } => 2,
-        SmimeVerification::UnknownSigner { .. } => 3,
-        SmimeVerification::NoSignature => 4,
+    let rank = |v: &Verification| match v {
+        Verification::Good { .. } => 0,
+        Verification::Doubtful { .. } => 1,
+        Verification::Bad { .. } => 2,
+        Verification::UnknownSigner { .. } => 3,
+        Verification::NoSignature => 4,
     };
     let (verification, signer) = verdicts
         .into_iter()
         .min_by_key(|(v, _)| rank(v))
-        .unwrap_or((SmimeVerification::NoSignature, None));
+        .unwrap_or((Verification::NoSignature, None));
     Checked {
         content,
         verification,
@@ -111,11 +112,11 @@ fn one_signer(
     keys: &Keys<'_>,
     coverage: Coverage,
     from: Option<&str>,
-) -> (SmimeVerification, Option<Signer>) {
-    let bad = |why: BadSignature| (SmimeVerification::Bad { why, coverage }, None);
+) -> (Verification, Option<Signer>) {
+    let bad = |why: BadSignature| (Verification::Bad { why, coverage }, None);
     let pool: Vec<Cert> = carried.iter().chain(keys.certs).cloned().collect();
     let Some(cert) = pool.iter().find(|c| identifies(&si.sid, c)).cloned() else {
-        return (SmimeVerification::UnknownSigner { coverage }, None);
+        return (Verification::UnknownSigner { coverage }, None);
     };
     let signer = Signer {
         chain: carried
@@ -196,12 +197,12 @@ fn one_signer(
     let problems = chain::problems(&cert, &pool, keys.anchors, at, from);
     let signer_fp = cert.fingerprint();
     let verification = if problems.is_empty() {
-        SmimeVerification::Good {
+        Verification::Good {
             signer: signer_fp,
             coverage,
         }
     } else {
-        SmimeVerification::Doubtful {
+        Verification::Doubtful {
             signer: signer_fp,
             problems,
             coverage,

@@ -11,8 +11,9 @@ pub use mail_logic::protection::pgp::Protected;
 use super::keys::unlocking;
 use super::{Ask, PgpError, epoch};
 use jiff::Timestamp;
-use mail_crypto::openpgp::{self, Cert, Keys, KnownCert};
+use mail_crypto::openpgp::{self, Cert, Keys};
 use mail_domain::*;
+use mail_runtime::crypto::to_domain;
 use mail_store::{SqliteStore, Store};
 use std::sync::Mutex;
 
@@ -112,8 +113,8 @@ fn opened(
     };
     // The signer is only known once the message is open, so the certificates are fetched then:
     // by the issuer's key id, from the store, and the message checked again against them.
-    if let Verification::UnknownKey { issuer, .. } = &opened.verification {
-        let certs = certs_for(store, *issuer)?;
+    if let openpgp::Verification::UnknownKey { issuer, .. } = &opened.verification {
+        let certs = certs_for(store, to_domain::key_id(*issuer))?;
         if !certs.is_empty() {
             keys.certs = certs;
             if let Some(again) = openpgp::open(raw, &keys) {
@@ -122,12 +123,14 @@ fn opened(
         }
     }
     let signer = match &opened.verification {
-        Verification::Good { signer, .. } => store.pgp_key(*signer)?,
+        openpgp::Verification::Good { signer, .. } => {
+            store.pgp_key(to_domain::fingerprint(*signer))?
+        }
         _ => None,
     };
     let readable = matches!(
         opened.encryption,
-        Encryption::Decrypted | Encryption::NotEncrypted
+        openpgp::Encryption::Decrypted | openpgp::Encryption::NotEncrypted
     );
     let shown = if readable {
         mail_mime::parse(&opened.message).ok()
@@ -136,8 +139,14 @@ fn opened(
     };
     Ok(Some((
         Protected {
-            encryption: opened.encryption,
-            verification: opened.verification,
+            encryption: to_domain::encryption(opened.encryption),
+            // The user's trust in the signer is what the store holds for that key.
+            verification: to_domain::verification(
+                opened.verification,
+                signer
+                    .as_ref()
+                    .map_or(KeyTrust::Unverified, |key| key.trust),
+            ),
             signer,
             raw: shown.is_some().then_some(opened.message),
             shown,
@@ -156,6 +165,7 @@ fn secrets_for(
     let Some(to) = openpgp::encrypted_to(raw) else {
         return Ok(Vec::new());
     };
+    let to: Vec<KeyId> = to.into_iter().map(to_domain::key_id).collect();
     let mut held: Vec<PgpKey> = Vec::new();
     for id in &to {
         for key in store.pgp_keys_by_id(*id)? {
@@ -181,15 +191,10 @@ fn secrets_for(
         .collect()
 }
 
-fn certs_for(store: &SqliteStore, issuer: KeyId) -> Result<Vec<KnownCert>, PgpError> {
+fn certs_for(store: &SqliteStore, issuer: KeyId) -> Result<Vec<Cert>, PgpError> {
     Ok(store
         .pgp_keys_by_id(issuer)?
         .into_iter()
-        .filter_map(|key| {
-            Cert::from_bytes(&key.key).ok().map(|cert| KnownCert {
-                cert,
-                trust: key.trust,
-            })
-        })
+        .filter_map(|key| Cert::from_bytes(&key.key).ok())
         .collect())
 }

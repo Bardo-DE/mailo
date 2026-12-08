@@ -4,7 +4,7 @@
 //! `cbc`, `aes-gcm`, `sha2` — all MIT OR Apache-2.0 and pure. Like the rest of this crate: the
 //! random number generator and every instant are arguments, keys and trust anchors arrive as
 //! values, and nothing here reads a keyring, a store, the system's certificate bundle or a
-//! socket. `mail-app` decides which certificates and keys to hand in; `mail-runtime` reads the
+//! socket. the caller decides which certificates and keys to hand in, and reads the
 //! keyring and the system's trust anchors.
 //!
 //! Reading is [`open`]; sending is [`seal`]; identities come from [`read_pkcs12`]. Decrypted
@@ -28,14 +28,16 @@ mod open;
 mod pkcs12;
 mod seal;
 mod sign;
+mod verdict;
 mod verify;
 
-pub use cert::{Cert, read_certs};
+pub use cert::{Cert, Fingerprint, read_certs};
 pub(crate) use chain::chain_to_anchor;
 pub use keys::{Identity, PrivateKey};
 pub use open::{Keys, Opened, RecipientId, Signer, open, recipients};
 pub use pkcs12::{read_pkcs12, write_pkcs12};
 pub use seal::{Sealing, seal};
+pub use verdict::{BadSignature, CertProblem, Encryption, Verification};
 
 use crate::CryptoError;
 

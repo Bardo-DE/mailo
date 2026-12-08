@@ -1,8 +1,8 @@
 //! What the reader keeps of an opened message: the attachments inside it, saved as they were
 //! sent, and an opening asked again once the keys have changed — without the sheet's help.
 
+use mail_crypto::Operation;
 use mail_crypto::openpgp::Cert;
-use mail_domain::*;
 
 use super::pgp_tests::{ME, arrive, own_key, reader_looking, sealed, someone_elses, until};
 use crate::ui::fixtures::seeded;
@@ -33,7 +33,7 @@ async fn an_openpgp_message_opened_lists_what_is_attached_inside_and_saves_it_wh
     let to = Cert::from_bytes(&key.key).unwrap();
     let message = arrive(
         &store,
-        sealed(&raw, Mode::SignAndEncrypt, Some(&bea), &[to], 112),
+        sealed(&raw, Operation::SignAndEncrypt, Some(&bea), &[to], 112),
     );
     let (mut dom, mut seen, looks) = reader_looking(store, secrets, message.thread);
     let page = until(&mut dom, &mut seen, |page| {
@@ -68,7 +68,7 @@ fn a_key_arriving_by_any_road_opens_a_message_again_without_the_sheet() {
     let raw = letter("marten", "the marten waits");
     let message = arrive(
         &store,
-        sealed(&raw, Mode::Encrypt, None, &[key.public()], 122),
+        sealed(&raw, Operation::Encrypt, None, &[key.public()], 122),
     );
     let body = message.body.raw();
     let looks = Looks::new();
