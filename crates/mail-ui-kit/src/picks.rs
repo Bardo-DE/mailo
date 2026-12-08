@@ -151,11 +151,17 @@ pub fn PickBar(shell: Signal<Shell>, threads: Memo<Vec<ThreadSummary>>) -> Eleme
         // The actions wrap within the list column when it is too narrow for one line.
         div { class: "pick-tools",
             for (action, tool) in buttons {
+                // Keyed by the action, not its label: Star turning into Unstar is the same button,
+                // so the keyboard is not dropped with a button drawn anew.
                 Tool {
-                    key: "{tool.label}",
+                    key: "{action:?}",
                     tool,
                     aria: Some(aria::on_selected(tool.label, count)),
                     onclick: on_primary(move || {
+                        // The action may take the bar away with the rows it empties; take the
+                        // keyboard back first, as a row's own buttons do, so ⌘Z right after it
+                        // reaches the window.
+                        crate::host::Host::focus_app();
                         let client = crate::live::client();
                         act_on_picked(&client, shell, action, &threads.peek());
                     }),
@@ -166,6 +172,7 @@ pub fn PickBar(shell: Signal<Shell>, threads: Memo<Vec<ThreadSummary>>) -> Eleme
                     tool: back,
                     aria: Some(aria::on_selected(back.label, count)),
                     onclick: on_primary(move || {
+                        crate::host::Host::focus_app();
                         let client = crate::live::client();
                         let ids: Vec<ThreadId> = threads.peek().iter().map(|summary| summary.id).collect();
                         let targets = shell.peek().acted_on(&ids);
@@ -177,6 +184,7 @@ pub fn PickBar(shell: Signal<Shell>, threads: Memo<Vec<ThreadSummary>>) -> Eleme
                 tool: mute,
                 aria: Some(aria::on_selected(mute.label, count)),
                 onclick: on_primary(move || {
+                    crate::host::Host::focus_app();
                     let client = crate::live::client();
                     mute_picked(&client, shell, &threads.peek());
                 }),
