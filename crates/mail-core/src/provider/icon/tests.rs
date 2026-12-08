@@ -50,17 +50,14 @@ fn the_table_is_exactly_those_five_addresses() {
 
 #[test]
 fn the_word_favicon_occurs_only_in_the_icon_module() {
-    // A sender-domain fetch would name that word next to a host taken from a message.
-    // The address table in `fetch.rs`, and these tests of it, are the only places it
-    // is allowed: every file that says it lives under `provider/icon/`.
+    // A sender-domain fetch would name that word next to a host taken from a message. The
+    // addresses are the providers' own, fixed in mail-domain's `providers.toml`; here only the
+    // icon module and these tests of it may say it: every file that does lives under
+    // `provider/icon/`.
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut hits = Vec::new();
     walk(&root, &root, &mut hits);
     hits.sort();
-    assert!(
-        hits.contains(&"provider/icon/fetch.rs".to_owned()),
-        "the address table moved: {hits:?}"
-    );
     assert!(
         hits.iter().all(|hit| hit.starts_with("provider/icon/")),
         "{hits:?}"
