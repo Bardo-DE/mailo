@@ -389,6 +389,7 @@ fn mailbox(value: &str) -> Option<MailboxRole> {
 /// In their zone and not UTC for the reason every date in this project is: "after 2026-09-22"
 /// typed in Taipei means after midnight there, which is eight hours before midnight in London.
 fn midnight(value: &str, zone: &jiff::tz::TimeZone) -> Option<Timestamp> {
+    // A value that is no date is no bound, and a midnight past the last instant is none either.
     let date = Date::strptime("%Y-%m-%d", value).ok()?;
     zone.to_timestamp(date.to_datetime(jiff::civil::Time::midnight()))
         .ok()

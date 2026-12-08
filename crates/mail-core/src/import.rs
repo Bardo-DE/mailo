@@ -635,8 +635,9 @@ fn maildir_files(root: &Path) -> Result<Vec<Found>, CoreError> {
 
 /// The delivery time a Maildir unique name begins with, in seconds since the epoch.
 fn delivered_at(unique: &str) -> Option<Timestamp> {
+    // A name that does not begin with a time in range has none: the caller falls back.
     let secs: i64 = unique.split('.').next()?.parse().ok()?;
-    Timestamp::from_second(secs).ok()
+    Timestamp::from_second(secs).ok() // a second past the last instant is no time
 }
 
 /// Import `source` into the local-only account, creating the account on first use.

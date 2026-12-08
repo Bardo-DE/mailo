@@ -16,9 +16,9 @@ authors = ["Po Hsuan Lai <pohsuanlai0208@gmail.com>"]
 # seams it calls through (`Notifier`, `Announce`, the watch's `Asked`) and never names this crate.
 
 [features]
-# On for a plain `cargo test -p mail-agent`; a consumer of the watch's door alone
-# (`default-features = false`) gets none of the desktop's adapters.
-default = ["desktop"]
+# Nothing on: the program that shows notifications names `desktop` (mail-app, mail-cli), and a
+# consumer of the watch's door alone gets none of the desktop's adapters.
+default = []
 # The desktop's notification service and the clicks on what it shows (`notify/desktop.rs`,
 # `notify/click.rs`): notify-rust, and zbus for the signals notify-rust does not surface; on
 # macOS the banners are the app's, handed in through `notify::banner::Posts`. Without it a watch

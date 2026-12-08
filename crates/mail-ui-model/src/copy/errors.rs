@@ -251,6 +251,16 @@ pub fn calendar_failed(why: &str) -> String {
     format!("Couldn’t reach your calendar: {why}")
 }
 
+/// What handing an event to the calendar app could not do, said after [`calendar_failed`]'s
+/// colon: a lowercase fragment, no full stop.
+pub const EVENTS_FOLDER_NOT_MADE: &str = "make the events folder";
+/// See [`EVENTS_FOLDER_NOT_MADE`].
+pub const EVENT_FILE_NOT_WRITTEN: &str = "write the event file";
+/// See [`EVENTS_FOLDER_NOT_MADE`]; `why` is the system's reason.
+pub fn event_file_not_opened(why: &str) -> String {
+    format!("open the event file: {why}")
+}
+
 pub fn calendar_not_updated(why: &str) -> String {
     format!("Your calendar wasn’t updated: {why}")
 }

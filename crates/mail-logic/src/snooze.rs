@@ -85,13 +85,15 @@ pub fn snooze_until(phrase: &str, now: Timestamp, zone: &TimeZone) -> Result<Tim
     {
         let date = match day {
             "today" => Some(today),
-            "tomorrow" => today.tomorrow().ok(),
+            "tomorrow" => today.tomorrow().ok(), // none past the last day a date can hold
             "weekend" | "saturday" | "sat" => Some(next_weekday(today, Weekday::Saturday)),
             _ => weekday_named(day)
                 .map(|named| next_weekday(today, named))
+                // Text that is no date in this form names no day.
                 .or_else(|| Date::strptime("%Y-%m-%d", day).ok()),
         };
         if let Some(naive) = date.and_then(|date| {
+            // `clock_of` gives an hour under 24 and a minute under 60, a time that always is.
             Time::new(hour, minute, 0, 0)
                 .ok()
                 .map(|time| date.to_datetime(time))
@@ -119,6 +121,7 @@ fn clock_of(text: &str) -> Option<(i8, i8)> {
     if !all_digits(hour) || hour.len() > 2 || !all_digits(minute) {
         return None;
     }
+    // At most two digits each, checked above: they always parse.
     let (hour, minute) = (hour.parse::<i8>().ok()?, minute.parse::<i8>().ok()?);
     (hour < 24 && minute < 60).then_some((hour, minute))
 }

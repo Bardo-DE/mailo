@@ -444,6 +444,7 @@ fn later(now: Timestamp, wait: Duration) -> Timestamp {
     SignedDuration::try_from(wait)
         // A wait too long to be a time delta is the end of time, as the overflow below is.
         .ok()
+        // A sum past the last instant is the end of time.
         .and_then(|delta| now.checked_add(delta).ok())
         .unwrap_or(Timestamp::MAX)
 }

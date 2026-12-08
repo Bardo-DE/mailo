@@ -175,7 +175,8 @@ for s in scripts/check-*.sh; do bash "$s"; done
   is propagated, shown to the person, logged with `Logged::or_log`, or ignored with a reason.
 - `check-copy.sh`: visible string literals under `crates/mail-ui/src/ui` outside `crates/mail-ui-model/src/copy/` are
   counted against `scripts/copy-literals.txt`.
-- `check-fork-patches.sh`: the `[patch.crates-io]` block matches the UI kit's at the pinned rev.
+- `check-fork-patches.sh`: the `[patch.crates-io]` block follows bardo's root block at the pinned tag: every
+  entry for a package mailo builds is identical, and an extra entry is a fork crate at the rev bardo pins.
 - `check-nodef.sh`: every library crate builds with no default features.
 
 A ratchet fails when a count rises, and also when it falls until the list is updated to match:

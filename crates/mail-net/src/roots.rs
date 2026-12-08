@@ -72,10 +72,11 @@ pub fn server_roots() -> Arc<RootCertStore> {
         .clone()
 }
 
-/// Install ring as the process's rustls provider, once: reqwest is built without one, so every
-/// client is built after this. A second install, or one another crate made first, is refused and
-/// harmless.
+/// Install ring as the process's rustls provider: every TLS connection and HTTP client is built
+/// after this. rustls panics rather than choosing when more than one provider is compiled in, and
+/// the keyring stores pull in `aws-lc-rs` beside the `ring` asked for here.
 pub fn install_provider() {
+    // A second install, or one another crate made first, is refused and harmless.
     let _ = rustls::crypto::ring::default_provider().install_default();
 }
 

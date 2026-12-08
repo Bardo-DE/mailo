@@ -7,6 +7,7 @@
 //! cannot take one back. The opening is a seam ([`Opens`]) so a test never launches anything.
 
 use account_calendar::{CalendarError, CalendarRef, CalendarStore, Event, Stored};
+use mail_ui_model::copy::errors;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -123,13 +124,13 @@ impl CalendarStore for Handoff {
 
     async fn put(&self, calendar: &str, event: &Event) -> Result<Stored, CalendarError> {
         std::fs::create_dir_all(&self.dir)
-            .map_err(|e| CalendarError::service("make the events folder", e))?;
+            .map_err(|e| CalendarError::service(errors::EVENTS_FOLDER_NOT_MADE, e))?;
         let path = self.dir.join(file_name(&event.uid));
         write_new(&path, event.ics.as_bytes())
-            .map_err(|e| CalendarError::service("write the event file", e))?;
-        self.opens
-            .open(&path)
-            .map_err(|why| CalendarError::service_failed(format!("open the event file: {why}")))?;
+            .map_err(|e| CalendarError::service(errors::EVENT_FILE_NOT_WRITTEN, e))?;
+        self.opens.open(&path).map_err(|why| {
+            CalendarError::service_failed(errors::event_file_not_opened(&why.to_string()))
+        })?;
         Ok(Stored {
             calendar: calendar.to_owned(),
             uid: event.uid.clone(),

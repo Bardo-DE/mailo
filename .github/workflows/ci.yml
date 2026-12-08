@@ -111,9 +111,9 @@ jobs:
       - name: The window's words are in copy/
         run: ./scripts/check-copy.sh
 
-      # The [patch] block is the UI kit's fork block exactly (vello, anyrender, dioxus): checked against
-      # the UI kit's own docs/fork-patches.toml at the pinned rev, never against a copy kept here.
-      - name: The fork patches are the UI kit's
+      # The [patch] block follows bardo's (vello, anyrender, dioxus): checked against bardo's root
+      # Cargo.toml at the pinned tag, never against a copy kept here.
+      - name: The fork patches follow bardo's
         run: ./scripts/check-fork-patches.sh
 
       # The portable core builds without our desktop's extras (design/36 section 4): the proxy,

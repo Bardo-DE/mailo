@@ -71,27 +71,6 @@ pub struct Transport {
 
 const RELAYED: &str = "a relay's connection is already secured by the relay";
 
-/// Choose the crypto provider, once, before rustls is asked to.
-///
-/// rustls 0.23 refuses to pick when more than one provider is compiled in, and **panics** rather
-/// than returning an error. Two are compiled in here and neither is optional: this crate asks
-/// for `ring` explicitly, while `reqwest` and `keyring` pull in `aws-lc-rs`. So every TLS
-/// connection this program makes would have aborted the process on the line that built the
-/// config.
-///
-/// Nothing caught it, because every test server in this repository listens on loopback with
-/// `Tls::Plaintext` — the one setting no real account uses. The first attempt at a TLS
-/// connection to a real host found it immediately.
-///
-/// `ring`, because that is what `mail-runtime` selected in `Cargo.toml`; a competing install
-/// from elsewhere in the process is not an error, so the result is deliberately ignored.
-fn install_crypto_provider() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let _ = rustls::crypto::ring::default_provider().install_default();
-    });
-}
-
 /// Have the kernel probe `tcp` when it has been quiet for [`KEEPALIVE_IDLE`].
 ///
 /// Best effort: a system that refuses the option still has the read deadlines in
@@ -199,7 +178,7 @@ impl Transport {
     pub async fn wrap(tcp: TcpStream, host: &str) -> Result<TlsStream<TcpStream>, NetError> {
         // Here rather than in `connect`, because `upgrade` builds a session too and this is
         // the one place that touches rustls at all.
-        install_crypto_provider();
+        crate::roots::install_provider();
         // The bundled roots and the system's (`crate::roots`). No custom verifier and no way to
         // disable verification: a campus server's authority is believed when the system has it.
         let config = rustls::ClientConfig::builder()
@@ -260,6 +239,7 @@ impl Transport {
             // Transport by value and this method only has &mut self.
             IoNeed::OpenTls { .. } => Ok(None),
             IoNeed::Close => {
+                // Closing: a flush that fails leaves nothing to send it to.
                 let _ = self.flush().await;
                 Ok(None)
             }

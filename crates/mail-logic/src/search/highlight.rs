@@ -93,6 +93,7 @@ fn automaton(patterns: &[&str]) -> Option<AhoCorasick> {
     AhoCorasickBuilder::new()
         .ascii_case_insensitive(true)
         .match_kind(MatchKind::Standard)
+        // Patterns too large to build an automaton from highlight nothing.
         .build(patterns)
         .ok()
 }
