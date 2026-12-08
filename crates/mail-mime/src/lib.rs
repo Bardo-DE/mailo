@@ -13,6 +13,7 @@ mod charset;
 pub mod error;
 mod flowed;
 pub mod graph;
+pub mod header;
 pub mod imip;
 pub mod inline;
 pub mod mailto;

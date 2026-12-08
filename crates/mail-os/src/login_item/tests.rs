@@ -85,7 +85,7 @@ fn the_launch_agent_runs_this_program_waiting_to_watch_and_restarts_it_only_afte
     let text = launch_agent::plist(std::path::Path::new(
         "/Applications/M&M <1>.app/Contents/MacOS/mailo",
     ));
-    assert!(text.contains(&format!("<string>{LABEL}</string>")));
+    assert!(text.contains(&format!("<string>{WATCH_LABEL}</string>")));
     assert!(text.contains(
         "<string>/Applications/M&amp;M &lt;1&gt;.app/Contents/MacOS/mailo</string>\n\t\t<string>watch</string>\n\t\t<string>--wait</string>"
     ));
@@ -97,9 +97,12 @@ fn the_launch_agent_runs_this_program_waiting_to_watch_and_restarts_it_only_afte
 #[test]
 fn the_bundled_launch_agent_is_the_one_bundle_sh_puts_in_the_app() {
     let script = include_str!("../../../../packaging/macos/bundle.sh");
-    assert!(script.contains(&format!("{LABEL}.plist")), "{LABEL}");
+    assert!(
+        script.contains(&format!("{WATCH_LABEL}.plist")),
+        "{WATCH_LABEL}"
+    );
     let bundled = include_str!("../../../../packaging/macos/watch.plist");
-    assert!(bundled.contains(&format!("<string>{LABEL}</string>")));
+    assert!(bundled.contains(&format!("<string>{WATCH_LABEL}</string>")));
     assert!(bundled.contains("<key>BundleProgram</key>"));
     // A watch that finds mailo.app watching waits for ⌘Q rather than ending: launchd would not
     // start one that ended of itself again.

@@ -23,6 +23,8 @@ parking_lot.workspace = true
 # What a commit touched (`changes::Topics`). Already in the lock through rusqlite, at this major
 # version. MIT OR Apache-2.0.
 bitflags = { version = "2" }
+# `write_atomic`: a file written beside, synced and renamed over the old one. MIT OR Apache-2.0.
+atomic-write-file.workspace = true
 tempfile = { workspace = true, optional = true }
 
 [features]
@@ -36,6 +38,7 @@ tempfile.workspace = true
 # The checksums of the migrations that have landed (`tests/store/upgrade.rs`). MIT OR Apache-2.0,
 # already in the lock.
 sha2.workspace = true
+hex.workspace = true
 # Its own tests use the seeding they share with the crates above.
 mail-store = { path = ".", features = ["testing"] }
 

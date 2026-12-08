@@ -30,6 +30,8 @@ objc2-foundation = { workspace = true, features = ["NSAppleEventDescriptor", "NS
 objc2-app-kit.workspace = true
 block2.workspace = true
 jiff.workspace = true
+# The `urn:uid:` URL of an event (`eventkit.rs`).
+percent-encoding.workspace = true
 objc2-event-kit = { version = "0.3", default-features = false, features = ["std", "block2", "EKEventStore", "EKEvent", "EKCalendar", "EKCalendarItem", "EKObject", "EKTypes", "EKSource"] }
 # The login item that starts `mailo watch` at login (`login.rs`): `SMAppService`, macOS 13 on.
 # Only the class's own bindings. Zlib OR Apache-2.0 OR MIT.

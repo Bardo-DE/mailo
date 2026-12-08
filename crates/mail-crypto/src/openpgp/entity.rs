@@ -3,8 +3,7 @@
 //! A signature covers exact bytes, so this works on the bytes themselves rather than on a
 //! parsed tree that has already decoded, re-folded or normalized them away.
 
-pub(crate) use mail_mime::stamp::fields;
-use mail_mime::stamp::split_head;
+use mail_mime::header::{field_name, fields, is_named, split_head, value};
 
 /// Deepest nesting walked when looking for a signed or encrypted part. Real mail nests a few
 /// levels; a message nested thousands deep is an attack on the stack, not a message.
@@ -57,27 +56,6 @@ impl<'a> Entity<'a> {
             .map(Entity::of)
             .collect()
     }
-}
-
-/// Whether `field` is named `name`, compared whole and without regard to case.
-pub(crate) fn is_named(field: &[u8], name: &str) -> bool {
-    field_name(field).eq_ignore_ascii_case(name.as_bytes())
-}
-
-pub(crate) fn field_name(field: &[u8]) -> &[u8] {
-    let colon = field.iter().position(|&b| b == b':').unwrap_or(field.len());
-    field[..colon].trim_ascii()
-}
-
-/// A field's value, continuation lines joined, trimmed.
-pub(crate) fn value(field: &[u8]) -> String {
-    let colon = field.iter().position(|&b| b == b':').map_or(0, |at| at + 1);
-    let unfolded: Vec<u8> = field[colon..]
-        .iter()
-        .copied()
-        .filter(|&b| b != b'\r' && b != b'\n')
-        .collect();
-    String::from_utf8_lossy(&unfolded).trim().to_owned()
 }
 
 /// Whether a field describes the content rather than the message: `Content-*` and

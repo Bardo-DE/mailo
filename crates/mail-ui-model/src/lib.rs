@@ -10,6 +10,7 @@
 //! - [`selection`]: several conversations picked at once.
 
 pub mod add_account;
+pub mod ask;
 pub mod copy;
 pub mod damage;
 pub mod fetching;

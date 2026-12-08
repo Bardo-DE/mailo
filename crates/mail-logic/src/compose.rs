@@ -27,36 +27,16 @@ pub const ATTACHMENT_BUDGET: u64 = 20 * 1024 * 1024;
 
 /// What to call the content of a file, from its name.
 ///
-/// A small table and `application/octet-stream` for everything else, rather than a dependency
-/// that sniffs content. The receiving client re-sniffs anyway, the honest fallback is never
-/// wrong — it says "bytes", which they are — and `mail_mime::build` replaces anything that is
-/// not a well-formed media type regardless, so a wrong guess here cannot forge a header.
+/// `mime_guess`'s table and `application/octet-stream` for everything else, rather than a
+/// dependency that sniffs content. The receiving client re-sniffs anyway, the honest fallback is
+/// never wrong — it says "bytes", which they are — and `mail_mime::build` replaces anything that
+/// is not a well-formed media type regardless, so a wrong guess here cannot forge a header. A
+/// saved message (`.eml`) is `message/rfc822`, which the recipient's client shows as the message
+/// it is and `mail_mime::build` sends under an encoding RFC 2046 allows.
 pub fn media_type_of(name: &str) -> &'static str {
-    let extension = name.rsplit_once('.').map(|(_, ext)| ext).unwrap_or("");
-    match extension.to_ascii_lowercase().as_str() {
-        "txt" | "log" | "md" => "text/plain",
-        "csv" => "text/csv",
-        "html" | "htm" => "text/html",
-        "pdf" => "application/pdf",
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
-        "webp" => "image/webp",
-        "svg" => "image/svg+xml",
-        "zip" => "application/zip",
-        "gz" | "tgz" => "application/gzip",
-        "json" => "application/json",
-        "doc" => "application/msword",
-        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "xls" => "application/vnd.ms-excel",
-        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        "ppt" => "application/vnd.ms-powerpoint",
-        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-        // A saved message. As `message/rfc822` it is shown by the recipient's client as the
-        // message it is, and `mail_mime::build` sends it under an encoding RFC 2046 allows.
-        "eml" => ENCLOSED,
-        _ => "application/octet-stream",
-    }
+    mime_guess::from_path(name)
+        .first_raw()
+        .unwrap_or("application/octet-stream")
 }
 
 /// Whether a file named `name` is a picture the body can show (`attach_inline` takes it): by

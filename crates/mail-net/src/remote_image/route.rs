@@ -56,12 +56,12 @@ impl Route {
         match self {
             Route::Direct | Route::Proxy { .. } => image.clone(),
             Route::Camo { base, key } => {
-                let digest = hex(&sign(key.as_bytes(), image.as_str().as_bytes()));
+                let digest = hex::encode(sign(key.as_bytes(), image.as_str().as_bytes()));
                 let mut at = base.clone();
                 let path = format!(
                     "{}/{digest}/{}",
                     base.path().trim_end_matches('/'),
-                    hex(image.as_str().as_bytes())
+                    hex::encode(image.as_str().as_bytes())
                 );
                 at.set_path(&path);
                 at.set_query(None);
@@ -94,11 +94,6 @@ fn sign(key: &[u8], message: &[u8]) -> Vec<u8> {
     let mut mac = Hmac::<Sha1>::new_from_slice(key).expect("HMAC takes any key length");
     mac.update(message);
     mac.finalize().into_bytes().to_vec()
-}
-
-/// `bytes` as lowercase hex.
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 #[cfg(test)]
@@ -144,7 +139,7 @@ mod tests {
     fn camo_signs_as_rfc_2202_says_hmac_sha1_does() {
         // RFC 2202, test case 2.
         assert_eq!(
-            hex(&sign(b"Jefe", b"what do ya want for nothing?")),
+            hex::encode(sign(b"Jefe", b"what do ya want for nothing?")),
             "effcdf6ae5eb2fa2d27416d5f184df9c259a7c79"
         );
     }

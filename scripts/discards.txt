@@ -16,7 +16,7 @@ mail-secrets let_underscore 0
 mail-secrets ok 2
 mail-secrets unwrap_or_default 2
 mail-runtime let_underscore 0
-mail-runtime ok 14
+mail-runtime ok 12
 mail-runtime unwrap_or_default 8
 mail-engine let_underscore 2
 mail-engine ok 0

@@ -98,7 +98,7 @@ fn where_it_is(thread: &ThreadSummary) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mail_ui_kit::view::PageGroup;
+    use mail_ui_model::settings::GroupByDate;
 
     use mail_domain::*;
 
@@ -198,7 +198,7 @@ mod tests {
             (
                 "the page menu's",
                 vec![thread("a", Unread, Unstarred, vec![])],
-                Grouping::Page(PageGroup::Date),
+                Grouping::Page(GroupByDate::On),
                 &[(mail_ui_model::copy::headers::TODAY, &["a"])],
             ),
         ];

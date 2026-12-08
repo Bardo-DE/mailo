@@ -87,38 +87,28 @@ pub struct ImageFetcher {
 impl ImageFetcher {
     /// A fetcher whose fetches go by `route`, on `runtime`.
     pub fn new(runtime: Handle, route: Route) -> Result<Self, NetError> {
-        crate::roots::install_provider();
-        let builder = reqwest::Client::builder()
-            .timeout(Duration::from_secs(20))
-            .connect_timeout(Duration::from_secs(10))
-            .referer(false);
+        use crate::clients::{Redirects, account_builder, proxied_public_builder, public_builder};
         let builder = match &route {
-            Route::Direct => crate::public::guarded(builder)
-                .https_only(true)
-                .redirect(follow_public()),
+            Route::Direct => public_builder(Redirects::HttpsUpTo(3)),
             // The proxy resolves the image's host, so the public-only resolver is never asked;
             // the URL and each redirect are still checked by name and address.
-            Route::Proxy { url } => builder
-                .proxy(reqwest::Proxy::all(url.as_str()).map_err(|e| {
+            Route::Proxy { url } => proxied_public_builder(
+                reqwest::Proxy::all(url.as_str()).map_err(|e| {
                     NetError::Connect(Failure::new("the proxy is not one to use", e))
-                })?)
-                .https_only(true)
-                .redirect(follow_public()),
+                })?,
+                Redirects::HttpsUpTo(3),
+            ),
             // The relay is the person's, as their mail server is: it is reached as they wrote
-            // it, it is checked against the system's authorities as well (`trusts_system`), and
-            // it answers with the image, never a redirect to follow.
-            Route::Camo { .. } | Route::Token { .. } => builder
-                .no_proxy()
-                .redirect(reqwest::redirect::Policy::none()),
+            // it, it is checked against the system's authorities as well, and it answers with
+            // the image, never a redirect to follow.
+            Route::Camo { .. } | Route::Token { .. } => account_builder(Redirects::None).no_proxy(),
         };
-        let builder = if trusts_system(&route) {
-            crate::roots::trusting_system(builder)
-        } else {
+        let client = crate::clients::build(
             builder
-        };
-        let client = builder
-            .build()
-            .map_err(|e| NetError::Connect(Failure::new("cannot build an HTTP client", e)))?;
+                .timeout(Duration::from_secs(20))
+                .connect_timeout(Duration::from_secs(10))
+                .referer(false),
+        )?;
         Ok(ImageFetcher {
             client,
             route,
@@ -142,26 +132,6 @@ impl ImageFetcher {
     pub async fn get(&self, url: &str) -> Option<Image> {
         get(&self.client, &self.route, url).await
     }
-}
-
-/// Whether a fetch by `route` is checked against the system's certificate authorities as well as
-/// the bundled ones: a relay is a server the person set up, so a company's own authority
-/// installed on the machine is believed for it as for their mail server. An image's own host, and
-/// a proxy that reaches it, are on the public internet, where the bundled roots are the whole
-/// story.
-fn trusts_system(route: &Route) -> bool {
-    matches!(route, Route::Camo { .. } | Route::Token { .. })
-}
-
-/// At most three redirects, each to a public `https` address.
-fn follow_public() -> reqwest::redirect::Policy {
-    reqwest::redirect::Policy::custom(|attempt| {
-        if attempt.previous().len() >= 3 || !public_https(attempt.url()) {
-            attempt.stop()
-        } else {
-            attempt.follow()
-        }
-    })
 }
 
 /// Whether `url` is one an image may be fetched from: `https:`, on the public internet.

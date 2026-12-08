@@ -378,7 +378,7 @@ fn platform(out: &mut notify_rust::Notification, n: &Notification, sound: Sound)
         // The freedesktop category for this event, which servers use to pick a sound and to
         // group.
         .hint(Hint::Category("email.arrived".to_owned()))
-        .hint(Hint::DesktopEntry("org.bardo.Mail".to_owned()))
+        .hint(Hint::DesktopEntry(mail_domain::app::DESKTOP_ID.to_owned()))
         .hint(Hint::Custom(
             "x-mailo-account".to_owned(),
             n.account.to_string(),

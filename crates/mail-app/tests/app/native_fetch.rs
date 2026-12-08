@@ -89,7 +89,7 @@ fn an_account_never_fetched_shows_placeholder_rows_and_no_caption() {
         mail_ui_kit::view::Appearance::default(),
         None,
         None,
-        mail_ui::ui::ask::Open::raise(),
+        mail_ui_model::ask::Open::raise(),
         pass,
     );
     let config = HarnessConfig::new(VIEW)
@@ -135,7 +135,7 @@ fn an_account_added_while_the_window_is_open_is_said() {
         mail_ui_kit::view::Appearance::default(),
         None,
         None,
-        mail_ui::ui::ask::Open::raise(),
+        mail_ui_model::ask::Open::raise(),
         pass,
     );
     let config = HarnessConfig::new(VIEW)

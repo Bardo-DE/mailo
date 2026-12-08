@@ -15,7 +15,7 @@
 
 use dioxus::html::input_data::keyboard_types::NamedKey;
 use mail_ui_kit::provider_chip::{MarkAt, style_of_mark};
-use mail_ui_kit::view::Marks;
+use mail_ui_model::settings::ProviderMarks;
 use std::sync::Arc;
 
 use dioxus::prelude::*;
@@ -126,12 +126,10 @@ fn AddAccountShell(wiring: Wiring, prefill: Option<String>, join: Join) -> Eleme
     let dirs = try_consume_context::<mail_ui_kit::appearance::WindowDirs>();
     let _ = mail_ui_kit::prefs::use_prefs(dirs.as_ref());
     // Icons or letters, as the provider-marks setting says.
-    let marks = Marks::from(
-        mail_ui_kit::prefs::use_settings()
-            .read()
-            .window
-            .provider_marks,
-    );
+    let marks = mail_ui_kit::prefs::use_settings()
+        .read()
+        .window
+        .provider_marks;
     // The Spaces as the first window keeps them: this window wears the Space and may add to it.
     let mut spaces = use_signal({
         let dirs = dirs.clone();
@@ -267,7 +265,7 @@ fn AddAccountShell(wiring: Wiring, prefill: Option<String>, join: Join) -> Eleme
 
 /// One step's column, with every event sent as an [`Action`].
 /// One step as the UI kit's part, its provider marks drawn as `marks` says.
-fn body(step: Step, send: Callback<Action>, marks: Marks) -> Element {
+fn body(step: Step, send: Callback<Action>, marks: ProviderMarks) -> Element {
     let cancel = move |()| send.call(Action::Cancel);
     let back = move |()| send.call(Action::Back);
     let copy = move |text: String| {

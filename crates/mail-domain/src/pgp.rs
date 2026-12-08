@@ -60,7 +60,7 @@ impl Fingerprint {
 
 impl fmt::Display for Fingerprint {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        hex(self.as_bytes(), f)
+        f.write_str(&hex::encode_upper(self.as_bytes()))
     }
 }
 
@@ -107,7 +107,7 @@ impl KeyId {
 
 impl fmt::Display for KeyId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        hex(&self.0, f)
+        f.write_str(&hex::encode_upper(self.0))
     }
 }
 
@@ -138,21 +138,12 @@ impl From<KeyId> for String {
     }
 }
 
-fn hex(bytes: &[u8], f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    bytes.iter().try_for_each(|b| write!(f, "{b:02X}"))
-}
-
 fn unhex(text: &str) -> Result<Vec<u8>, ParseFingerprintError> {
     let digits: Vec<u8> = text.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
     if !digits.len().is_multiple_of(2) {
         return Err(ParseFingerprintError::OddDigits(text.to_owned()));
     }
-    digits
-        .chunks(2)
-        .map(|pair| {
-            crate::hex::byte(pair).ok_or_else(|| ParseFingerprintError::NotHex(text.to_owned()))
-        })
-        .collect()
+    hex::decode(digits).map_err(|_| ParseFingerprintError::NotHex(text.to_owned()))
 }
 
 /// How a public key came to be here. Kept because it is part of how much to believe it.

@@ -11,9 +11,10 @@
 //! A redirect to `http:` is refused outright: the request would leave in the clear.
 
 use crate::RuntimeError;
+use crate::refusal::{Class, WAIT, classify};
 use mail_domain::{Retry, Retryable};
 use mail_mime::{HttpsUrl, ONE_CLICK};
-use mail_net::Failure;
+use mail_net::clients::Redirects;
 use reqwest::redirect::{Attempt, Policy};
 use std::time::Duration;
 
@@ -50,12 +51,13 @@ impl Retryable for UnsubscribeFailure {
     fn retry(&self) -> Retry {
         match self {
             // The server is busy or broken this minute; the same request may work later.
-            UnsubscribeFailure::Refused {
-                status: 429 | 500..=599,
-            } => Retry::After(Duration::from_secs(60)),
-            UnsubscribeFailure::Refused { status } => {
-                Retry::Fatal(format!("the list's server answered {status}"))
-            }
+            UnsubscribeFailure::Refused { status } => match classify(*status, None) {
+                Class::Throttled { .. } | Class::Transient => Retry::After(WAIT),
+                // A list's `401` is the list's, not a sign-in of the person's.
+                Class::Unauthorized | Class::Permanent => {
+                    Retry::Fatal(format!("the list's server answered {status}"))
+                }
+            },
             UnsubscribeFailure::InsecureRedirect { to } => {
                 Retry::Fatal(format!("redirected to {to}, which is not https"))
             }
@@ -72,18 +74,14 @@ impl Retryable for UnsubscribeFailure {
 /// A builder rather than a client so a test can add a root it trusts and point a name at a
 /// local listener; everything that makes the request safe is already set.
 pub fn client_builder() -> reqwest::ClientBuilder {
-    mail_net::public::guarded(reqwest::Client::builder())
+    mail_net::clients::public_builder(Redirects::Custom(Policy::custom(redirect)))
         .timeout(TIMEOUT)
         .connect_timeout(TIMEOUT)
-        .https_only(true)
-        .redirect(Policy::custom(redirect))
 }
 
 /// [`client_builder`], built.
 pub fn client() -> Result<reqwest::Client, RuntimeError> {
-    client_builder()
-        .build()
-        .map_err(|e| RuntimeError::Connect(Failure::new("cannot build an HTTP client", e)))
+    Ok(mail_net::clients::build(client_builder())?)
 }
 
 /// Which redirects keep the request a one-click unsubscribe.

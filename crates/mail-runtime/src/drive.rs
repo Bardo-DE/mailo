@@ -6,11 +6,11 @@
 //! [`IoReady::Interrupt`] and winds down in protocol rather than being dropped on the floor.
 //!
 //! Every wait on the transport here has a deadline, and running out of time is
-//! [`RuntimeError::Stalled`], never a hang: a connection a NAT forgot reads as open for ever.
+//! [`NetError::Stalled`], never a hang: a connection a NAT forgot reads as open for ever.
 
 use crate::RuntimeError;
-use mail_net::Transport;
 use mail_net::within;
+use mail_net::{NetError, Transport};
 use mail_proto::{IoNeed, IoReady, Machine, Progress};
 use std::time::Duration;
 use tokio::sync::watch;
@@ -36,7 +36,7 @@ pub type Cancel = watch::Receiver<bool>;
 /// Returns the machine's output, or the failure that stopped it. On cancellation the machine is
 /// given one chance to finish cleanly — that is what `IoReady::Interrupt` is for — and is then
 /// abandoned if it asks for more work. Silence longer than [`QUIET`] is
-/// [`RuntimeError::Stalled`].
+/// [`NetError::Stalled`].
 pub async fn drive<M: Machine>(
     machine: &mut M,
     transport: &mut Transport,
@@ -68,9 +68,9 @@ pub async fn drive_within<M: Machine>(
         if needs.is_empty() {
             // A machine that wants nothing and is not done cannot make progress, and spinning
             // here would burn a core silently. Treat it as the bug it is.
-            return Err(RuntimeError::UnsupportedIo(
+            return Err(RuntimeError::Net(NetError::Unsupported(
                 "machine returned no needs without finishing".to_owned(),
-            ));
+            )));
         }
 
         let mut fed = None;
@@ -96,7 +96,7 @@ pub async fn drive_within<M: Machine>(
                         continue;
                     }
                 }
-                result = within(patience(need, quiet), doing(need), transport.satisfy(need)) => {
+                result = within(quiet, doing(need), transport.satisfy(need)) => {
                     result?
                 }
             };
@@ -108,7 +108,7 @@ pub async fn drive_within<M: Machine>(
         }
 
         let Some(ready) = fed else {
-            // Every need was a write or a flush. Loop round and let the machine say what next.
+            // Every need was a write or a compression switch. Loop round and let the machine say what next.
             progress = machine.feed(IoReady::Woke);
             continue;
         };
@@ -141,22 +141,11 @@ pub async fn drive_within<M: Machine>(
     }
 }
 
-/// How long `need` may take: `quiet`, and a sleep the machine asked for on top of it.
-fn patience(need: &IoNeed, quiet: Duration) -> Duration {
-    match need {
-        IoNeed::Sleep(asked) => quiet.saturating_add(*asked),
-        _ => quiet,
-    }
-}
-
-/// What a stalled `need` was doing, for [`RuntimeError::Stalled`].
+/// What a stalled `need` was doing, for [`NetError::Stalled`].
 fn doing(need: &IoNeed) -> &'static str {
     match need {
         IoNeed::Read => "waiting for its answer",
-        IoNeed::Write(_) | IoNeed::Flush | IoNeed::Close | IoNeed::Deflate { .. } => {
-            "sending to it"
-        }
-        IoNeed::Sleep(_) => "pausing",
+        IoNeed::Write(_) | IoNeed::Deflate { .. } => "sending to it",
         IoNeed::OpenTls { .. } => "securing the connection",
     }
 }

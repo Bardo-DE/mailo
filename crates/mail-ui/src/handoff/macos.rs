@@ -3,7 +3,7 @@
 //! reach it through the application delegate in `mail-appkit`.
 //!
 //! Two ways in, one queue. `mailo open <thread>` from a terminal or a banner's helper is a second
-//! process: [`deliver`] writes the conversation's URI to the socket and waits for the window's
+//! process: [`mail_os::handoff::deliver`] writes the conversation's URI to the socket and waits for the window's
 //! `ok`. The system's own launch of an app that is already running is not a second process at all:
 //! LaunchServices tells the one running, and [`hear_urls`] and [`hear_reopen`] turn what it says into the same requests.
 //! The socket is also how a second `mailo` with nothing to do (a `Raise` ask) raises the
@@ -13,20 +13,15 @@
 //! socket cannot have (too long for `sockaddr_un`, no home) means no hand-off, as no bus does on
 //! Linux.
 
-use super::opens_of;
-use crate::ui::ask::{Ask, Open};
 use mail_client::profile::ProfileId;
+use mail_os::handoff::{PATIENCE, socket_path};
+use mail_ui_model::ask::{Open, opens_of};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
-
-/// How long either end waits on the other before giving up: both are on this machine.
-const PATIENCE: Duration = Duration::from_secs(1);
 
 /// No request is longer than a URI of ours; a client that sends more is not one.
 const LONGEST_LINE: u64 = 512;
@@ -165,36 +160,6 @@ impl Drop for Reading {
     }
 }
 
-/// Where the running window listens: `mailo-<hash>.sock` in the per-user temporary directory,
-/// named by this user's state directory. A socket path is limited to about a hundred bytes, which
-/// `~/Library/Application Support/mailo/` plus a name can pass (a long account name, a test's
-/// scratch home), and `$TMPDIR` on macOS is already the user's own. Hashing the state directory
-/// keeps two different homes, a test's and the person's, from sharing one window; and the
-/// Profile is hashed in after it, so each Profile's window has a socket of its own. The default
-/// Profile's is the one it had before Profiles.
-fn socket_path(profile: &ProfileId) -> Option<PathBuf> {
-    let state = mail_client::config::state_dir()?;
-    Some(std::env::temp_dir().join(socket_name(state.as_os_str().as_bytes(), profile)))
-}
-
-/// The socket's file name for the state directory `state` and `profile`.
-fn socket_name(state: &[u8], profile: &ProfileId) -> String {
-    let mut named = state.to_vec();
-    if !profile.is_default() {
-        named.push(0);
-        named.extend_from_slice(profile.as_str().as_bytes());
-    }
-    format!("mailo-{:016x}.sock", fnv1a(&named))
-}
-
-/// FNV-1a: a hash that never changes between releases, since an old window and a new `mailo open`
-/// must find the same socket.
-fn fnv1a(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
-        (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
-    })
-}
-
 /// Start answering on the socket, or `None` when there is no place for one or another window
 /// already holds it (this one then simply is not handed to).
 pub fn serve(profile: &ProfileId) -> Option<Requests> {
@@ -291,31 +256,12 @@ pub fn hear_reopen(requests: &Requests) -> bool {
     set
 }
 
-/// Hand `ask` to the running window. True when a window took it; false when none is running, and
-/// then the caller opens a window of its own. macOS has no activation token to hand over, so there
-/// is none to take.
-pub fn deliver(profile: &ProfileId, ask: &dyn Ask, _token: Option<&str>) -> bool {
-    socket_path(profile).is_some_and(|path| send(&path, &ask.uri()))
-}
-
-fn send(path: &Path, uri: &str) -> bool {
-    let Ok(mut stream) = UnixStream::connect(path) else {
-        return false;
-    };
-    let _ = stream.set_read_timeout(Some(PATIENCE));
-    let _ = stream.set_write_timeout(Some(PATIENCE));
-    if stream.write_all(format!("{uri}\n").as_bytes()).is_err() {
-        return false;
-    }
-    let mut reply = String::new();
-    BufReader::new(stream).read_line(&mut reply).is_ok() && reply == "ok\n"
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui::ask::{Inbox, Raise, Thread};
     use mail_domain::ThreadId;
+    use mail_os::handoff::send;
+    use mail_ui_model::ask::{Ask as _, Inbox, Raise, Thread};
 
     fn thread() -> ThreadId {
         ThreadId::from_uuid(uuid::Uuid::from_u128(0x1234))
@@ -430,34 +376,6 @@ mod tests {
         requests.send(Open::raise());
         let mut later = requests.take().expect("given back");
         assert_eq!(later.try_recv(), Some(Open::raise()));
-    }
-
-    #[test]
-    fn the_socket_name_is_stable_per_home_and_short_enough_for_a_socket() {
-        assert_eq!(fnv1a(b"/a"), fnv1a(b"/a"));
-        assert_ne!(fnv1a(b"/a"), fnv1a(b"/b"));
-        // The hash is part of a name two releases must agree on.
-        assert_eq!(fnv1a(b""), 0xcbf2_9ce4_8422_2325);
-        let path = socket_path(&ProfileId::default()).expect("a state directory");
-        assert!(path.as_os_str().len() < 100, "{path:?}");
-    }
-
-    /// The default Profile keeps the socket it had before Profiles; each other has its own.
-    #[test]
-    fn each_profile_has_a_socket_of_its_own() {
-        let work = ProfileId::try_from("1a2b3c4d".to_owned()).expect("a profile id");
-        let default = socket_name(b"/state", &ProfileId::default());
-        assert_eq!(default, format!("mailo-{:016x}.sock", fnv1a(b"/state")));
-        assert_ne!(socket_name(b"/state", &work), default);
-    }
-
-    #[test]
-    fn nothing_listening_is_no_delivery() {
-        let dir = tempfile::tempdir().expect("a scratch directory");
-        assert!(!send(
-            &dir.path().join("none.sock"),
-            &Thread(thread()).uri()
-        ));
     }
 
     #[test]

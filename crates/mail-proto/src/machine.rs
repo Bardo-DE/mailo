@@ -7,7 +7,6 @@
 use mail_domain::{AccountCaps, Folder, Ingest, ProtoOp, RemoteRef, Tls};
 
 pub use crate::error::{ProtoError, Refusal};
-use std::time::Duration;
 
 /// What a machine wants done before it can continue.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,7 +14,6 @@ pub enum IoNeed {
     Write(Vec<u8>),
     /// More bytes. A machine asks for this repeatedly while a response is still incomplete.
     Read,
-    Flush,
     OpenTls {
         host: String,
         port: u16,
@@ -33,9 +31,6 @@ pub enum IoNeed {
     Deflate {
         leftover: Vec<u8>,
     },
-    /// Wait. Used for poll intervals and for IDLE's re-issue deadline.
-    Sleep(Duration),
-    Close,
 }
 
 /// What happened, fed back into the machine.
@@ -44,7 +39,8 @@ pub enum IoReady {
     Bytes(Vec<u8>),
     Eof,
     TlsOpen,
-    /// A [`IoNeed::Sleep`] elapsed.
+    /// Everything asked for was done and has no answer to give (writes, a compression switch):
+    /// the machine says what it wants next.
     Woke,
     /// The runtime is asking the machine to wind down gracefully and yield control — the user
     /// acted while an IDLE was outstanding, and the connection is wanted for a command.

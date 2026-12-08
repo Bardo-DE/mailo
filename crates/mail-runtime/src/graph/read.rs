@@ -48,7 +48,8 @@ pub use search::{GraphFound, GraphHit};
 
 use crate::RuntimeError;
 use crate::error::Logged;
-use crate::graph::{detail, refusal_text, retry_after, segment};
+use crate::graph::{detail, refusal_text, segment};
+use crate::refusal::{classify, retry_after};
 use base64::Engine as _;
 use jiff::Timestamp;
 use mail_domain::AccountId;
@@ -57,14 +58,11 @@ use mail_domain::{
     ReadState, RemoteRef, Retry, SpecialUse, Star, Subscription, SyncCursor, UidValidity,
     WatchMode, presets::graph_poll_every,
 };
-use mail_net::Failure;
+use mail_net::{Failure, NetError};
 use mail_proto::ProtoOutcome;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::time::Duration;
-
-/// The signed-in user's mailbox, on Graph's own host.
-pub const ME: &str = "https://graph.microsoft.com/v1.0/me";
 
 /// Messages per delta page, asked for with `Prefer: odata.maxpagesize`.
 const PAGE: usize = 100;
@@ -133,7 +131,7 @@ impl Reader {
     /// A reader for `account`, believed to support `caps`, at Graph's own address.
     pub fn new(account: AccountId, caps: AccountCaps) -> Result<Self, RuntimeError> {
         Ok(Self {
-            me: ME.to_owned(),
+            me: mail_domain::presets::GRAPH_ME.to_owned(),
             http: mail_net::http::http_client()?,
             account,
             caps,
@@ -342,9 +340,9 @@ impl Reader {
             | ProtoOp::FetchFlags { .. }
             | ProtoOp::ListRemote { .. }
             | ProtoOp::FetchStructure { .. }
-            | ProtoOp::FetchSections { .. } => Err(RuntimeError::UnsupportedIo(
+            | ProtoOp::FetchSections { .. } => Err(RuntimeError::Net(NetError::Unsupported(
                 "Microsoft Graph's delta query answers this; it is not asked separately".to_owned(),
-            )),
+            ))),
         }
     }
 
@@ -495,8 +493,9 @@ impl Reader {
             else {
                 continue;
             };
-            let answered: Value = serde_json::from_slice(&bytes)
-                .map_err(|e| RuntimeError::Connect(Failure::new("Microsoft Graph", e)))?;
+            let answered: Value = serde_json::from_slice(&bytes).map_err(|e| {
+                RuntimeError::Net(NetError::Connect(Failure::new("Microsoft Graph", e)))
+            })?;
             for response in answered
                 .get("responses")
                 .and_then(Value::as_array)
@@ -530,7 +529,7 @@ impl Reader {
             self.me,
             segment(&folder)
         ))
-        .map_err(|e| RuntimeError::Connect(Failure::new("Microsoft Graph", e)))?;
+        .map_err(|e| RuntimeError::Net(NetError::Connect(Failure::new("Microsoft Graph", e))))?;
         // No `$expand`: a delta refuses the extended properties, which `properties` asks for.
         url.query_pairs_mut()
             .append_pair("$select", SELECT)
@@ -548,7 +547,9 @@ impl Reader {
             .header("Prefer", format!("odata.maxpagesize={PAGE}"))
             .send()
             .await
-            .map_err(|e| RuntimeError::Connect(Failure::new("Microsoft Graph", e)))?;
+            .map_err(|e| {
+                RuntimeError::Net(NetError::Connect(Failure::new("Microsoft Graph", e)))
+            })?;
         let status = response.status().as_u16();
         if status == 410 {
             return Ok(None);
@@ -560,7 +561,9 @@ impl Reader {
         }
         let text = mail_net::http::text_up_to(response, mail_net::http::MAX_DOCUMENT)
             .await
-            .map_err(|e| RuntimeError::Connect(Failure::new("Microsoft Graph", e)))?;
+            .map_err(|e| {
+                RuntimeError::Net(NetError::Connect(Failure::new("Microsoft Graph", e)))
+            })?;
         serde_json::from_str(&text).map(Some).map_err(|e| {
             RuntimeError::Proto(mail_proto::ProtoError::Malformed(format!(
                 "Microsoft Graph's delta page: {e}"
@@ -715,7 +718,9 @@ impl Reader {
             .body(body)
             .send()
             .await
-            .map_err(|e| RuntimeError::Connect(Failure::new("Microsoft Graph", e)))?;
+            .map_err(|e| {
+                RuntimeError::Net(NetError::Connect(Failure::new("Microsoft Graph", e)))
+            })?;
         let status = response.status().as_u16();
         if !response.status().is_success() {
             let after = retry_after(&response);
@@ -935,10 +940,9 @@ impl Reader {
             None if bodiless_post => request.header(reqwest::header::CONTENT_LENGTH, "0"),
             None => request,
         };
-        let response = request
-            .send()
-            .await
-            .map_err(|e| RuntimeError::Connect(Failure::new("Microsoft Graph", e)))?;
+        let response = request.send().await.map_err(|e| {
+            RuntimeError::Net(NetError::Connect(Failure::new("Microsoft Graph", e)))
+        })?;
         let status = response.status().as_u16();
         if status == 404 {
             return Ok(Answer::Gone);
@@ -950,7 +954,9 @@ impl Reader {
         }
         let bytes = mail_net::http::body_up_to(response, crate::graph::MAX_MESSAGE as usize)
             .await
-            .map_err(|e| RuntimeError::Connect(Failure::new("Microsoft Graph", e)))?;
+            .map_err(|e| {
+                RuntimeError::Net(NetError::Connect(Failure::new("Microsoft Graph", e)))
+            })?;
         Ok(Answer::Done(bytes))
     }
 }
@@ -1005,16 +1011,13 @@ fn refused_here(what: &str) -> RuntimeError {
 fn refused(status: u16, body: &str, after: Option<Duration>) -> RuntimeError {
     let why = format!("Microsoft Graph refused ({status}): {}", detail(body));
     let retry = match status {
-        401 => Retry::NeedsReauth,
         403 => Retry::Fatal(
             "the sign-in does not carry Graph's Mail.ReadWrite permission; re-run \
              `mailo account add … --microsoft --receive graph` and accept it, or ask an \
              administrator to consent to it"
                 .to_owned(),
         ),
-        429 | 503 | 504 => Retry::After(after.unwrap_or(Duration::from_secs(60))),
-        500..=599 => Retry::After(Duration::from_secs(60)),
-        _ => Retry::Fatal(format!("Graph answered {status}")),
+        _ => classify(status, after).retry(|| format!("Graph answered {status}")),
     };
     RuntimeError::Graph { why, retry }
 }
@@ -1120,7 +1123,7 @@ fn property_tag(id: &str) -> Option<u32> {
     let hex = id.split_whitespace().nth(1)?;
     let hex = hex.strip_prefix("0x").or_else(|| hex.strip_prefix("0X"))?;
     // Digits only: `from_str_radix` would also take a sign.
-    if hex.is_empty() || !hex.bytes().all(|b| mail_domain::hex::digit(b).is_some()) {
+    if hex.is_empty() || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
     u32::from_str_radix(hex, 16).ok()

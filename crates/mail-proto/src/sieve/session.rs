@@ -16,8 +16,7 @@
 use super::wire::{self, Token};
 use crate::credential::Credential;
 use crate::machine::{IoNeed, IoReady, Machine, Progress, ProtoError, Refusal};
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
+use crate::sasl;
 use mail_domain::Tls;
 use secrecy::ExposeSecret;
 
@@ -424,8 +423,12 @@ impl SieveSession {
             return self.list();
         };
         let (mechanism, raw) = match credential {
-            Credential::Password(password) => ("PLAIN", plain(username, password.expose_secret())),
-            Credential::OAuth { access } => ("XOAUTH2", xoauth2(username, access.expose_secret())),
+            Credential::Password(password) => {
+                ("PLAIN", sasl::plain(username, password.expose_secret()))
+            }
+            Credential::OAuth { access } => {
+                ("XOAUTH2", sasl::xoauth2(username, access.expose_secret()))
+            }
         };
         if !self.caps.sasl.iter().any(|m| m == mechanism) {
             return Step::Fail(ProtoError::Unsupported(format!(
@@ -434,10 +437,7 @@ impl SieveSession {
             )));
         }
         self.phase = Phase::Authenticate;
-        let line = format!(
-            "AUTHENTICATE \"{mechanism}\" \"{}\"\r\n",
-            STANDARD.encode(raw)
-        );
+        let line = format!("AUTHENTICATE \"{mechanism}\" \"{}\"\r\n", sasl::b64(&raw));
         Step::Need(vec![IoNeed::Write(line.into_bytes())])
     }
 
@@ -598,19 +598,4 @@ fn entry(line: &[Token]) -> Option<ScriptEntry> {
 /// A quoted string for a command. Script names here are this client's own constant.
 fn string(text: &str) -> String {
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
-}
-
-/// RFC 4616: `\0 user \0 password`.
-fn plain(user: &str, password: &str) -> Vec<u8> {
-    let mut raw = Vec::with_capacity(user.len() + password.len() + 2);
-    raw.push(0);
-    raw.extend_from_slice(user.as_bytes());
-    raw.push(0);
-    raw.extend_from_slice(password.as_bytes());
-    raw
-}
-
-/// `user=<addr>\x01auth=Bearer <token>\x01\x01`, the same bytes IMAP and SMTP send.
-fn xoauth2(user: &str, token: &str) -> Vec<u8> {
-    format!("user={user}\x01auth=Bearer {token}\x01\x01").into_bytes()
 }

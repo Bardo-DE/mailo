@@ -4,7 +4,7 @@
 //! pass that never returns. (Discovery's client is [`crate::lookup`]'s: https only, and shorter.)
 
 use crate::NetError;
-use crate::error::Failure;
+use crate::clients::Redirects;
 use http_reqwest::ReqwestHttp;
 use std::time::Duration;
 
@@ -18,10 +18,9 @@ pub fn http_client() -> Result<reqwest::Client, NetError> {
     if let Some(client) = CLIENT.get() {
         return Ok(client.clone());
     }
-    let client = crate::roots::trusting_system(reqwest::Client::builder())
-        .timeout(HTTP_TIMEOUT)
-        .build()
-        .map_err(|e| NetError::Connect(Failure::new("cannot build an HTTP client", e)))?;
+    let client = crate::clients::build(
+        crate::clients::account_builder(Redirects::Standard).timeout(HTTP_TIMEOUT),
+    )?;
     Ok(CLIENT.get_or_init(|| client).clone())
 }
 

@@ -50,16 +50,29 @@ impl EventKit {
 /// cannot hold as itself is written `%XX` (RFC 3986 §3.3), the same way each time it is asked.
 pub(crate) fn urn(uid: &str) -> String {
     let mut out = String::from("urn:uid:");
-    for byte in uid.bytes() {
-        let plain = byte.is_ascii_alphanumeric() || b"-._~!$&'()*+,;=:@".contains(&byte);
-        if plain {
-            out.push(char::from(byte));
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
+    out.extend(percent_encoding::utf8_percent_encode(uid, PATH_SEGMENT));
     out
 }
+
+/// What a URL path holds as itself: the unreserved set and the sub-delimiters, `:` and `@`.
+const PATH_SEGMENT: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
+    .remove(b'-')
+    .remove(b'.')
+    .remove(b'_')
+    .remove(b'~')
+    .remove(b'!')
+    .remove(b'$')
+    .remove(b'&')
+    .remove(b'\'')
+    .remove(b'(')
+    .remove(b')')
+    .remove(b'*')
+    .remove(b'+')
+    .remove(b',')
+    .remove(b';')
+    .remove(b'=')
+    .remove(b':')
+    .remove(b'@');
 
 /// Seconds since the epoch of local midnight on `date`, or of its last second.
 pub(crate) fn day_edge(date: Date, last_second: bool) -> Option<i64> {

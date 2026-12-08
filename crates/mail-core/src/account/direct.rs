@@ -245,7 +245,7 @@ mod tests {
         );
         assert_eq!(
             microsoft.last().map(String::as_str),
-            Some(mail_secrets::authorize::MICROSOFT_PROFILE_SCOPE)
+            Some(mail_domain::presets::GRAPH_PROFILE_SCOPE)
         );
         // The resource a code is redeemed for is the first one named: still the mail one.
         assert_eq!(

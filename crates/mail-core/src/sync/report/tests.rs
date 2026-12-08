@@ -188,12 +188,12 @@ fn each_failure_says_what_kind_of_wait_it_asks_for() {
     let cases: Vec<(&str, RuntimeError, Pause)> = vec![
         (
             "refused connection",
-            RuntimeError::Connect("refused".into()),
+            RuntimeError::Net(NetError::Connect("refused".into())),
             Pause::Unreachable,
         ),
         (
             "dropped socket",
-            RuntimeError::Io("reset".into()),
+            RuntimeError::Net(NetError::Io("reset".into())),
             Pause::Unreachable,
         ),
         (
@@ -203,10 +203,10 @@ fn each_failure_says_what_kind_of_wait_it_asks_for() {
         ),
         (
             "a connection gone silent",
-            RuntimeError::Stalled {
+            RuntimeError::Net(NetError::Stalled {
                 doing: "waiting for its answer",
                 after: Duration::from_secs(240),
-            },
+            }),
             Pause::Unreachable,
         ),
         (
@@ -257,10 +257,10 @@ fn each_failure_says_what_kind_of_wait_it_asks_for() {
 #[test]
 fn a_stalled_pass_leaves_the_account_waiting_with_a_wake() {
     use crate::fetch::{Effect, Event, First, Link, Step, step};
-    let error = RuntimeError::Stalled {
+    let error = RuntimeError::Net(NetError::Stalled {
         doing: "waiting for its answer",
         after: std::time::Duration::from_secs(240),
-    };
+    });
     let failure = Failure::of("", &error);
     let syncing = Link::Syncing {
         first: First::No,

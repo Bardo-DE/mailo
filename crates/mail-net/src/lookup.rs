@@ -154,17 +154,10 @@ fn fault(e: hickory_resolver::net::NetError) -> DnsError {
 /// A builder so a test can trust its own certificate and point names at a local listener;
 /// everything that makes the fetch safe is already set.
 pub fn client_builder() -> reqwest::ClientBuilder {
-    crate::roots::trusting_system(reqwest::Client::builder())
+    crate::clients::account_builder(crate::clients::Redirects::HttpsUpTo(REDIRECTS))
         .timeout(PER_REQUEST)
         .connect_timeout(PER_REQUEST)
         .https_only(true)
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            if attempt.previous().len() >= REDIRECTS || attempt.url().scheme() != "https" {
-                attempt.stop()
-            } else {
-                attempt.follow()
-            }
-        }))
 }
 
 /// The client discovery fetches through: the accounts service's, with [`PER_REQUEST`] for a whole exchange and

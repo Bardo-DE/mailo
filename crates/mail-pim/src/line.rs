@@ -300,9 +300,12 @@ fn from_quoted_printable(value: &str) -> Vec<u8> {
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'=' {
-            let hex = bytes.get(i + 1..i + 3).and_then(mail_domain::hex::byte);
-            if let Some(byte) = hex {
-                out.push(byte);
+            let mut byte = [0u8];
+            let escaped = bytes
+                .get(i + 1..i + 3)
+                .is_some_and(|pair| hex::decode_to_slice(pair, &mut byte).is_ok());
+            if escaped {
+                out.push(byte[0]);
                 i += 3;
                 continue;
             }

@@ -198,7 +198,7 @@ impl Transport {
 
     /// Satisfy one [`IoNeed`].
     ///
-    /// Returns `None` for needs that produce nothing to feed back — a write or a flush — so the
+    /// Returns `None` for needs that produce nothing to feed back — a write — so the
     /// caller keeps consuming its list rather than inventing an [`IoReady`] the machine never
     /// asked for.
     pub async fn satisfy(&mut self, need: &IoNeed) -> Result<Option<IoReady>, NetError> {
@@ -218,10 +218,6 @@ impl Transport {
                 self.deflate = Some(deflate);
                 Ok(None)
             }
-            IoNeed::Flush => {
-                self.flush().await?;
-                Ok(None)
-            }
             IoNeed::Read => {
                 let mut buf = vec![0u8; READ_CHUNK];
                 let n = self.read(&mut buf).await?;
@@ -231,18 +227,9 @@ impl Transport {
                 buf.truncate(n);
                 Ok(Some(IoReady::Bytes(buf)))
             }
-            IoNeed::Sleep(duration) => {
-                tokio::time::sleep(*duration).await;
-                Ok(Some(IoReady::Woke))
-            }
             // The machine asks for TLS; the engine performs the upgrade, because it owns the
             // Transport by value and this method only has &mut self.
             IoNeed::OpenTls { .. } => Ok(None),
-            IoNeed::Close => {
-                // Closing: a flush that fails leaves nothing to send it to.
-                let _ = self.flush().await;
-                Ok(None)
-            }
         }
     }
 
@@ -265,20 +252,6 @@ impl Transport {
             #[cfg(unix)]
             Stream::Relay(s) => s.write_all(bytes).await,
             Stream::Memory(s) => ByteStream::write_all(s, bytes).await,
-            Stream::Upgrading => {
-                return Err(NetError::Tls(Failure::said("transport used mid-upgrade")));
-            }
-        }
-        .map_err(|e| NetError::Io(Failure::caused(e)))
-    }
-
-    async fn flush(&mut self) -> Result<(), NetError> {
-        match &mut self.stream {
-            Stream::Plain(s) => s.flush().await,
-            Stream::Tls(s) => s.flush().await,
-            #[cfg(unix)]
-            Stream::Relay(s) => s.flush().await,
-            Stream::Memory(_) => Ok(()),
             Stream::Upgrading => {
                 return Err(NetError::Tls(Failure::said("transport used mid-upgrade")));
             }

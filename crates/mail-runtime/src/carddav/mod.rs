@@ -23,8 +23,9 @@ pub use group::{Unwritten, group_card};
 pub use sync::{How, Synced, sync};
 
 use crate::RuntimeError;
+use crate::refusal::classify;
 use mail_domain::{Retry, Retryable};
-use mail_net::Failure;
+use mail_net::clients::Redirects;
 use reqwest::{Method, StatusCode};
 use std::fmt;
 use std::time::Duration;
@@ -105,10 +106,9 @@ impl Retryable for CardDavFailure {
     fn retry(&self) -> Retry {
         match self {
             CardDavFailure::Unauthorized => Retry::NeedsReauth,
-            CardDavFailure::Refused {
-                status: 429 | 500..=599,
-                ..
-            } => Retry::After(Duration::from_secs(60)),
+            CardDavFailure::Refused { status, .. } => {
+                classify(*status, None).retry(|| self.to_string())
+            }
             CardDavFailure::Unreachable(_) => Retry::After(Duration::from_secs(5)),
             other => Retry::Fatal(other.to_string()),
         }
@@ -125,18 +125,15 @@ impl From<CardDavFailure> for RuntimeError {
 ///
 /// A builder so a test can add a root it trusts and point a name at a local listener.
 pub fn client_builder() -> reqwest::ClientBuilder {
-    mail_net::roots::trusting_system(reqwest::Client::builder())
+    mail_net::clients::account_builder(Redirects::None)
         .timeout(TIMEOUT)
         .connect_timeout(Duration::from_secs(15))
         .https_only(true)
-        .redirect(reqwest::redirect::Policy::none())
 }
 
 /// [`client_builder`], built.
 pub fn client() -> Result<reqwest::Client, RuntimeError> {
-    client_builder()
-        .build()
-        .map_err(|e| RuntimeError::Connect(Failure::new("cannot build an HTTP client", e)))
+    Ok(mail_net::clients::build(client_builder())?)
 }
 
 /// One server, signed in to.

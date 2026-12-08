@@ -7,6 +7,7 @@
 
 pub mod account;
 pub mod address;
+pub mod app;
 pub mod autocrypt;
 pub mod commit;
 pub mod content;
@@ -14,7 +15,6 @@ pub mod draft;
 pub mod error;
 pub mod filter;
 pub mod folder;
-pub mod hex;
 pub mod hue;
 pub mod id;
 pub mod incoming;

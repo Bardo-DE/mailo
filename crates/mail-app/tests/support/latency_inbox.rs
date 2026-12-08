@@ -94,7 +94,7 @@ pub fn config(store: &Arc<SqliteStore>, dir: &std::path::Path) -> HarnessConfig 
         mail_ui_kit::view::Appearance::default(),
         None,
         Some(dirs),
-        mail_ui::ui::ask::Open::raise(),
+        mail_ui_model::ask::Open::raise(),
     )
     .with(printer);
     HarnessConfig::new(VIEW)

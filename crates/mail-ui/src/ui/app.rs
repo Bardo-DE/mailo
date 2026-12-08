@@ -3,7 +3,7 @@ use super::list::ThreadList;
 use super::sidebar::Places;
 use super::style::STYLE;
 use super::window_core::{use_window_core, use_window_desk};
-use crate::ui::ask::{self, Open, Window};
+use crate::ui::ask::{self, Window};
 use dioxus::prelude::*;
 use keymap::StandardAction;
 use mail_client::profile::ProfileId;
@@ -20,6 +20,7 @@ use mail_ui_kit::view::{
     Appearance, Listing, PageMenu, Peek, Shell, Shortcut, nothing_to_show, places_with,
     scoped_unread_filter,
 };
+use mail_ui_model::ask::Open;
 use mail_ui_model::selection::Toward;
 use mail_ui_reader::reading::{ReaderIn, reading_column};
 use ui_components::components::app::spaces::{Showing, SwitchChord, Switched, use_spaces};
@@ -72,7 +73,7 @@ pub(super) fn App() -> Element {
         // or inbox, shown here. Its Space is chosen with the Spaces, below, and what it does
         // once shown is done after the first draw.
         if let Some(open) = try_consume_context::<Open>() {
-            open.ask.show(&mut shell);
+            ask::show(&*open.ask, &mut shell);
         }
         shell
     });
@@ -115,10 +116,13 @@ pub(super) fn App() -> Element {
     use_effect(move || {
         let asked = launched.write().take();
         if let Some(open) = asked {
-            open.ask.run(Window {
-                shell,
-                spaces: handle,
-            });
+            ask::run(
+                &*open.ask,
+                Window {
+                    shell,
+                    spaces: handle,
+                },
+            );
         }
     });
     let spaces = handle.spaces();
@@ -344,16 +348,17 @@ pub(super) fn App() -> Element {
     // Memoised, so a change to any other setting does not run the effect.
     let drawn = use_memo(move || {
         let window = prefs.read().window.clone();
-        (
-            mail_ui_kit::view::PageParts::of(&window),
-            mail_ui_kit::view::PageGroup::from(window.group_by_date),
-        )
+        (window.snippets, window.label_chips, window.group_by_date)
     });
     use_effect(move || {
-        let (parts, group) = drawn();
-        if shell.peek().parts != parts || shell.peek().group != group {
+        let (snippets, label_chips, group) = drawn();
+        if shell.peek().snippets != snippets
+            || shell.peek().label_chips != label_chips
+            || shell.peek().group != group
+        {
             let mut write = shell.write();
-            write.parts = parts;
+            write.snippets = snippets;
+            write.label_chips = label_chips;
             write.group = group;
         }
     });
@@ -370,7 +375,7 @@ pub(super) fn App() -> Element {
     // Provider marks are a setting (`window.provider_marks`), which Settings may change while the
     // window is open.
     use_effect(move || {
-        let marks = mail_ui_kit::view::Marks::from(prefs.read().window.provider_marks);
+        let marks = prefs.read().window.provider_marks;
         if shell.peek().appearance.marks != marks {
             shell.write().appearance.marks = marks;
         }

@@ -1,7 +1,6 @@
 //! Finding and reading: search, a conversation's text, and a conversation's preview.
 
 use super::{Provider, outcome};
-use crate::APP;
 use crate::wire::{
     AppRefusal, EntityId, EntityRef, Hit, Invocation, Label, Labelled, Outcome, Output, Preview,
     Snip, Target,
@@ -9,9 +8,10 @@ use crate::wire::{
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use mail_core::{SqliteStore, Store};
+use mail_domain::app::DESKTOP_ID;
 use mail_domain::{Address, Message, ThreadId, ThreadSummary};
 use mail_logic::when::{Clock, Stamp, stamp};
-use mail_ui::ui::ask;
+use mail_ui_model::ask;
 use std::fmt::Write as _;
 
 /// The most a search answers with.
@@ -23,7 +23,7 @@ const SPACE: &str = "desktop";
 
 fn thread_id(thread: ThreadId) -> EntityId {
     EntityId {
-        app: APP.to_owned(),
+        app: DESKTOP_ID.to_owned(),
         kind: "mail.thread".to_owned(),
         key: thread.to_string(),
     }
@@ -111,7 +111,7 @@ impl Provider {
         };
         let found = Labelled {
             value: Output::Entities(ids),
-            label: Label::own(APP),
+            label: Label::own(DESKTOP_ID),
         };
         Ok(outcome(Some(said), None, Some(found)))
     }

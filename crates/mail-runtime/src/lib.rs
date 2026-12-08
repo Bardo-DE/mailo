@@ -17,6 +17,7 @@ pub mod jmap;
 pub mod pass;
 pub mod pgp;
 pub mod quarantine;
+pub mod refusal;
 pub mod reparse;
 pub mod search;
 pub mod sending;

@@ -34,14 +34,12 @@ pub(crate) fn client() -> Result<reqwest::Client, IconError> {
     if let Some(client) = CLIENT.get() {
         return Ok(client.clone());
     }
-    mail_net::roots::install_provider();
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(5))
-        .connect_timeout(Duration::from_secs(5))
-        .redirect(reqwest::redirect::Policy::limited(3))
-        .https_only(true)
-        .build()
-        .map_err(|err| IconError::Fetch(err.to_string()))?;
+    let client = mail_net::clients::build(
+        mail_net::clients::public_builder(mail_net::clients::Redirects::HttpsUpTo(3))
+            .timeout(Duration::from_secs(5))
+            .connect_timeout(Duration::from_secs(5)),
+    )
+    .map_err(|err| IconError::Fetch(err.to_string()))?;
     Ok(CLIENT.get_or_init(|| client).clone())
 }
 

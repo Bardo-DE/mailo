@@ -82,7 +82,7 @@ pub fn install_provider() {
 
 /// `builder`, also trusting the system's authorities: for an HTTP client that reaches a server
 /// an account is set up with. reqwest keeps its bundled roots alongside.
-pub fn trusting_system(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
+pub(crate) fn trusting_system(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
     trusting(builder, usable_system())
 }
 

@@ -481,12 +481,13 @@ pub mod update {
     /// bound on connecting and on a stall, none on the whole, since a release is tens of
     /// megabytes. GitHub's API turns away a request that names no agent.
     pub fn client() -> Result<reqwest::Client, crate::CallError> {
-        mail_net::roots::trusting_system(reqwest::Client::builder())
-            .connect_timeout(Duration::from_secs(15))
-            .read_timeout(Duration::from_secs(60))
-            .user_agent(concat!("mailo/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .map_err(|e| crate::CallError::new(crate::Fault::Other, e.to_string()))
+        mail_net::clients::build(
+            mail_net::clients::account_builder(mail_net::clients::Redirects::Standard)
+                .connect_timeout(Duration::from_secs(15))
+                .read_timeout(Duration::from_secs(60))
+                .user_agent(concat!("mailo/", env!("CARGO_PKG_VERSION"))),
+        )
+        .map_err(|e| crate::CallError::new(crate::Fault::Other, e.to_string()))
     }
 }
 pub mod conversation {

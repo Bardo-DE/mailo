@@ -34,6 +34,8 @@ uuid = { workspace = true }
 keyring-core = { version = "1" }
 # A value too long for one entry (the Credential Manager's 2560 bytes) kept in several.
 account-keyring-chunked.workspace = true
+# The OAuth clients file, written beside, synced and renamed over the old one (`clients.rs`). MIT OR Apache-2.0.
+atomic-write-file.workspace = true
 # An S/MIME private key on its way to and from the keyring is wiped after. Already in the tree.
 zeroize.workspace = true
 

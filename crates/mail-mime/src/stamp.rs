@@ -10,6 +10,7 @@
 //! only safe because nothing here signs the bytes: a DKIM signature added by this client would
 //! cover `Date` and break. Signing, when it exists, has to happen after this.
 
+use crate::header::{self, fields, split_head};
 use jiff::Timestamp;
 
 /// `message` with its `Date` header field saying `at`, and every other byte as it was.
@@ -119,58 +120,9 @@ pub fn with_blind(message: &[u8], rcpt_to: &[String]) -> Vec<u8> {
     out
 }
 
-/// The header block, and everything from the blank line that ends it.
-///
-/// A message with no blank line is all header, which is what a reader would make of it too.
-pub fn split_head(message: &[u8]) -> (&[u8], &[u8]) {
-    let mut start = 0;
-    while start < message.len() {
-        let end = message[start..]
-            .iter()
-            .position(|&b| b == b'\n')
-            .map_or(message.len(), |at| start + at + 1);
-        let line = &message[start..end];
-        if line == b"\r\n" || line == b"\n" {
-            return message.split_at(start);
-        }
-        start = end;
-    }
-    (message, &[])
-}
-
-/// Each header field, with its continuation lines and line endings.
-pub fn fields(head: &[u8]) -> Vec<&[u8]> {
-    let mut out = Vec::new();
-    let mut field_start = 0;
-    let mut line_start = 0;
-    while line_start < head.len() {
-        let line_end = head[line_start..]
-            .iter()
-            .position(|&b| b == b'\n')
-            .map_or(head.len(), |at| line_start + at + 1);
-        // A line that opens with white space continues the field above it (RFC 5322 §2.2.3).
-        let continues = matches!(head[line_start], b' ' | b'\t');
-        if !continues && line_start > field_start {
-            out.push(&head[field_start..line_start]);
-            field_start = line_start;
-        }
-        line_start = line_end;
-    }
-    if field_start < head.len() {
-        out.push(&head[field_start..]);
-    }
-    out
-}
-
 /// Whether this field is `Date`, by its name and nothing else.
 fn is_date(field: &[u8]) -> bool {
-    named(field).is_some_and(|name| name.eq_ignore_ascii_case(b"Date"))
-}
-
-/// A field's name, without the space some senders put before the colon.
-fn named(field: &[u8]) -> Option<&[u8]> {
-    let colon = field.iter().position(|&b| b == b':')?;
-    Some(field[..colon].trim_ascii_end())
+    header::name(field).is_some_and(|name| name.eq_ignore_ascii_case(b"Date"))
 }
 
 /// Whether `message` is one this client redirects: its first field opens a `Resent-` block,
@@ -179,7 +131,7 @@ pub fn is_resent(message: &[u8]) -> bool {
     let (head, _) = split_head(message);
     fields(head)
         .first()
-        .and_then(|field| named(field))
+        .and_then(|field| header::name(field))
         .is_some_and(|name| name.len() > 7 && name[..7].eq_ignore_ascii_case(b"Resent-"))
 }
 
@@ -195,7 +147,7 @@ fn restamp_resent(message: &[u8], at: Timestamp) -> Vec<u8> {
     let mut placed = false;
     for field in fields(head) {
         let resent_date =
-            named(field).is_some_and(|name| name.eq_ignore_ascii_case(b"Resent-Date"));
+            header::name(field).is_some_and(|name| name.eq_ignore_ascii_case(b"Resent-Date"));
         if resent_date && !placed {
             out.extend_from_slice(stamped.as_bytes());
             placed = true;

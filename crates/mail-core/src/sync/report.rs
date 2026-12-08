@@ -107,10 +107,12 @@ pub(crate) trait Pauses {
 impl Pauses for RuntimeError {
     fn pause(&self) -> Pause {
         match self {
-            RuntimeError::Connect(_)
-            | RuntimeError::Io(_)
-            | RuntimeError::Stalled { .. }
-            | RuntimeError::Tls(_)
+            RuntimeError::Net(
+                NetError::Connect(_)
+                | NetError::Io(_)
+                | NetError::Stalled { .. }
+                | NetError::Tls(_),
+            )
             | RuntimeError::Proto(ProtoError::UnexpectedEof) => Pause::Unreachable,
             RuntimeError::Proto(ProtoError::Throttled { .. }) => Pause::Throttled,
             // A transient refusal is the server saying "not now". Everything else that waits is

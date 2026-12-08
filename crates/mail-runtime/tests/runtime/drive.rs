@@ -7,7 +7,7 @@
 use account_client::AuthenticatedStream;
 use account_core::stream::{ByteStream, DuplexEnd, duplex};
 use mail_domain::{Retry, Retryable, Tls};
-use mail_net::Transport;
+use mail_net::{NetError, Transport};
 use mail_proto::{IoNeed, IoReady, Machine, Progress, ProtoError, Refusal};
 use mail_runtime::drive::{QUIET, WIND_DOWN};
 use mail_runtime::{RuntimeError, drive};
@@ -216,7 +216,7 @@ async fn a_server_gone_silent_is_stalled_not_waited_on() {
         .expect_err("a server that never answers does not complete a session");
 
     assert!(
-        matches!(err, RuntimeError::Stalled { after, .. } if after == QUIET),
+        matches!(err, RuntimeError::Net(NetError::Stalled { after, .. }) if after == QUIET),
         "{err:?}"
     );
     let waited = began.elapsed();
@@ -282,7 +282,7 @@ async fn the_wind_down_after_an_interrupt_is_bounded() {
         .await
         .expect_err("a wind-down that cannot be written does not complete");
     assert!(
-        matches!(err, RuntimeError::Stalled { after, .. } if after == WIND_DOWN),
+        matches!(err, RuntimeError::Net(NetError::Stalled { after, .. }) if after == WIND_DOWN),
         "{err:?}"
     );
 }

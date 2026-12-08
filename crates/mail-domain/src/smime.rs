@@ -26,7 +26,7 @@ pub struct CertFingerprint(pub [u8; 32]);
 
 impl fmt::Display for CertFingerprint {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.iter().try_for_each(|b| write!(f, "{b:02X}"))
+        f.write_str(&hex::encode_upper(self.0))
     }
 }
 
@@ -47,10 +47,8 @@ impl FromStr for CertFingerprint {
             });
         }
         let mut out = [0u8; 32];
-        for (slot, pair) in out.iter_mut().zip(digits.chunks(2)) {
-            *slot = crate::hex::byte(pair)
-                .ok_or_else(|| ParseFingerprintError::NotHex(text.to_owned()))?;
-        }
+        hex::decode_to_slice(&digits, &mut out)
+            .map_err(|_| ParseFingerprintError::NotHex(text.to_owned()))?;
         Ok(CertFingerprint(out))
     }
 }

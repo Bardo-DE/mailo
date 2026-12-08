@@ -6,12 +6,12 @@
 //! optional and ignored; any other unknown attribute makes the whole header unusable, which is
 //! how the spec leaves room to add critical ones later.
 
-use super::entity::{Entity, fields, is_named, value};
+use super::entity::Entity;
 use super::keys::{Cert, ReadKey, read_keys};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use mail_domain::PreferEncrypt;
-use mail_mime::stamp;
+use mail_mime::header::{fields, is_named, split_head, value};
 
 /// One usable Autocrypt or Autocrypt-Gossip header.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -114,7 +114,7 @@ pub fn autocrypt_field(
 
 /// `raw` with `field` added as the last field of its header block. Nothing else moves.
 pub fn with_field(raw: &[u8], field: &[u8]) -> Vec<u8> {
-    let (head, rest) = stamp::split_head(raw);
+    let (head, rest) = split_head(raw);
     let mut out = Vec::with_capacity(raw.len() + field.len());
     out.extend_from_slice(head);
     out.extend_from_slice(field);

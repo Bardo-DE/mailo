@@ -12,12 +12,13 @@
 //! protected fields: the outer one is replaced as the message leaves, and an inner copy would
 //! disagree with it.
 
-use super::entity::{Entity, crlf, field_name, fields, is_content_field};
+use super::entity::{Entity, crlf, is_content_field};
 use super::keys::{Cert, live, newest, timestamp};
 use super::{Rng, Unlocking, pgp_error};
 use crate::CryptoError;
 use jiff::Timestamp;
 use mail_domain::{Mode, PreferEncrypt};
+use mail_mime::header::{field_name, fields};
 use pgp::composed::{
     ArmorOptions, DetachedSignature, MessageBuilder, SignedPublicKey, SignedPublicSubKey,
     SignedSecretKey, SubpacketConfig,
@@ -99,8 +100,7 @@ pub fn seal(frozen: &[u8], how: &Sealing<'_>, rng: &mut impl Rng) -> Result<Vec<
 fn boundary(prefix: &str, rng: &mut impl Rng) -> String {
     let mut bytes = [0u8; 16];
     rng.fill_bytes(&mut bytes);
-    let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    format!("{prefix}-pgp-{hex}")
+    format!("{prefix}-pgp-{}", hex::encode(bytes))
 }
 
 /// The multipart/signed message: the outer fields, the entity as it was signed, the signature.

@@ -8,7 +8,7 @@
 use super::AccountEngine;
 use jiff::Timestamp;
 use mail_domain::{Filter, LabelId, MailboxRef, ProtoOp, RemoteRef, Retry, Retryable};
-use mail_net::Failure;
+use mail_net::{Failure, NetError};
 use mail_proto::backend::{Found, ImapBackend};
 use mail_proto::search::imap::{ImapCtx, ImapPlan};
 use mail_proto::search::{Asked, graph, imap};
@@ -163,9 +163,9 @@ impl<B: Backend> AccountEngine<B> {
             }
         };
         let Some(reader) = self.graph.as_mut() else {
-            return Err(RuntimeError::UnsupportedIo(
+            return Err(RuntimeError::Net(NetError::Unsupported(
                 "this account does not read through Microsoft Graph".to_owned(),
-            ));
+            )));
         };
         let found = reader.search(&plan, token.expose(), SERVER_HITS).await?;
         let mut hits = ServerHits {

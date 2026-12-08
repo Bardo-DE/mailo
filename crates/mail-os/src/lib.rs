@@ -7,6 +7,7 @@
 
 pub mod desktop;
 pub mod fonts;
+pub mod handoff;
 pub mod launcher;
 pub mod login_item;
 pub mod mail_handler;

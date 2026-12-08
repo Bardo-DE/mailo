@@ -97,13 +97,7 @@ impl Cert {
 
     /// The serial number, upper-case hex.
     pub fn serial(&self) -> String {
-        self.inner
-            .tbs_certificate
-            .serial_number
-            .as_bytes()
-            .iter()
-            .map(|b| format!("{b:02X}"))
-            .collect()
+        hex::encode_upper(self.inner.tbs_certificate.serial_number.as_bytes())
     }
 
     pub fn not_before(&self) -> Timestamp {

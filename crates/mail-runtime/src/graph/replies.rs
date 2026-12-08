@@ -7,11 +7,12 @@
 //! as that, with the way out: signing in again.
 
 use crate::RuntimeError;
+use crate::refusal::{classify, retry_after};
 use account_core::Credential;
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::{AccountPlan, AuthPlan, Retry, Vacation};
-use mail_net::Failure;
+use mail_net::{Failure, NetError};
 use mail_proto::automatic_replies::MAILBOX_SETTINGS;
 use mail_secrets::{AccountSecrets, ClientRegistry};
 use serde_json::Value;
@@ -73,12 +74,12 @@ async fn patch_settings(
         .json(body)
         .send()
         .await
-        .map_err(|e| RuntimeError::Connect(Failure::new("Microsoft Graph", e)))?;
+        .map_err(|e| RuntimeError::Net(NetError::Connect(Failure::new("Microsoft Graph", e))))?;
     let status = response.status();
     if status.is_success() {
         return Ok(());
     }
-    let after = super::retry_after(&response);
+    let after = retry_after(&response);
     let text = super::refusal_text(response).await;
     Err(refused(status.as_u16(), &text, after))
 }
@@ -90,16 +91,13 @@ fn refused(status: u16, body: &str, after: Option<Duration>) -> RuntimeError {
         super::detail(body)
     );
     let retry = match status {
-        401 => Retry::NeedsReauth,
         403 => Retry::Fatal(
             "the sign-in does not carry Graph's MailboxSettings.ReadWrite permission, which \
              setting the vacation reply needs. Sign-ins made before mailo asked for it lack it: \
              sign in to the account again and accept it, or ask an administrator to consent to it"
                 .to_owned(),
         ),
-        429 | 503 | 504 => Retry::After(after.unwrap_or(Duration::from_secs(60))),
-        500..=599 => Retry::After(Duration::from_secs(60)),
-        _ => Retry::Fatal(format!("Graph answered {status}")),
+        _ => classify(status, after).retry(|| format!("Graph answered {status}")),
     };
     RuntimeError::Graph { why, retry }
 }

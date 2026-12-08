@@ -5,6 +5,7 @@
 //! clients are the HTTPS ones every driver and lookup builds from, with their limits and their
 //! roots; the lookups (Web Key Directory, remote images) are one fetch each.
 
+pub mod clients;
 pub(crate) mod deflate;
 pub mod error;
 pub mod http;

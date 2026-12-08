@@ -26,10 +26,9 @@ are ignored. The file is UTF-8; `\r\n` is appended by the harness and must not b
 | `C64: <base64>` | Assert the next write is exactly these bytes. |
 | `SPLIT` | Deliver the following `S:`/`S64:` line one byte per `feed`, asserting the machine asks to `Read` again between each. |
 | `EOF` | Feed `IoReady::Eof`. |
-| `WOKE` | Feed `IoReady::Woke`. |
+| `WOKE` | Feed `IoReady::Woke`: what was asked was done and has no answer. |
 | `TLS` | Assert the machine asked for `IoNeed::OpenTls`, then feed `IoReady::TlsOpen`. |
 | `INTERRUPT` | Feed `IoReady::Interrupt`. |
-| `EXPECT <need>` | Assert the next need is `flush`, `close`, or `sleep <secs>`. |
 | `DONE` | Assert the machine returned `Progress::Done`. The harness hands the output back so the test asserts on it in Rust. |
 | `FAIL <variant>` | Assert `Progress::Failed` with this `ProtoError` variant name. |
 
@@ -40,8 +39,7 @@ transcript. `replay` returns `Ended<M::Out>` instead, and the test writes an ord
 assertion — type-checked, and refactored along with the type.
 
 A directive's argument follows the first colon (`S: +OK ready`, where the payload may contain
-further colons). Directives that take no colon separate on whitespace (`FAIL Refused`,
-`EXPECT sleep 5`).
+further colons). Directives that take no colon separate on whitespace (`FAIL Refused`).
 
 A trace must end in `DONE` or `FAIL`; one that simply stops is rejected, so a truncated
 transcript cannot pass by accident. A machine that asks for something the trace does not expect

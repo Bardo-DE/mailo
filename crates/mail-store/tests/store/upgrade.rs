@@ -1412,10 +1412,7 @@ const LANDED_WITH_THIS_BRANCH: [(u32, &str); 15] = [
 
 fn sha256_hex(text: &str) -> String {
     use sha2::{Digest, Sha256};
-    Sha256::digest(text.as_bytes())
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    hex::encode(Sha256::digest(text.as_bytes()))
 }
 
 /// A migration that has landed is never edited: a database already past it would never get the

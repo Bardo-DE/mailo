@@ -1,6 +1,7 @@
 use super::*;
-use crate::view::{Grouping, PageGroup, Source, places_with};
+use crate::view::{Grouping, Source, places_with};
 use mail_domain::*;
+use mail_ui_model::settings::GroupByDate;
 
 fn labels() -> Vec<(String, LabelId)> {
     vec![(
@@ -57,13 +58,13 @@ fn showing_a_view_lists_by_its_filter_and_order_and_groups_by_its_key() {
     assert_eq!(query.sort.dir, SortDir::Asc);
     assert_eq!(shell.grouping(), Grouping::Saved(GroupKey::Star));
     // The page's own menu, once chosen, wins.
-    shell.group = PageGroup::Date;
-    assert_eq!(shell.grouping(), Grouping::Page(PageGroup::Date));
-    shell.group = PageGroup::None;
+    shell.group = GroupByDate::On;
+    assert_eq!(shell.grouping(), Grouping::Page(GroupByDate::On));
+    shell.group = GroupByDate::Off;
     // A search replaces the place, and with it the view's grouping and strip.
     shell.search = "lunch".to_owned();
     assert_eq!(shell.saved_view(), None);
-    assert_eq!(shell.grouping(), Grouping::Page(PageGroup::None));
+    assert_eq!(shell.grouping(), Grouping::Page(GroupByDate::Off));
 }
 
 /// Bands of dates are bands of the date order: sorted by anything else, the list is not banded,
@@ -71,18 +72,18 @@ fn showing_a_view_lists_by_its_filter_and_order_and_groups_by_its_key() {
 #[test]
 fn a_list_sorted_by_something_else_is_not_grouped_by_date() {
     let mut shell = Shell {
-        group: PageGroup::Date,
+        group: GroupByDate::On,
         ..Shell::default()
     };
-    assert_eq!(shell.grouping(), Grouping::Page(PageGroup::Date));
+    assert_eq!(shell.grouping(), Grouping::Page(GroupByDate::On));
     shell.sort_by(Sort {
         property: Property::Sender,
         dir: SortDir::Asc,
     });
-    assert_eq!(shell.page_group(), PageGroup::None);
-    assert_eq!(shell.grouping(), Grouping::Page(PageGroup::None));
+    assert_eq!(shell.page_group(), GroupByDate::Off);
+    assert_eq!(shell.grouping(), Grouping::Page(GroupByDate::Off));
     shell.sort_by(crate::view::NEWEST_FIRST);
-    assert_eq!(shell.grouping(), Grouping::Page(PageGroup::Date));
+    assert_eq!(shell.grouping(), Grouping::Page(GroupByDate::On));
 }
 
 #[test]

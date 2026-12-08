@@ -7,10 +7,11 @@
 //! inside the encrypted part in place of the outer ones.
 
 use super::autocrypt::{AutocryptHeader, gossip_of};
-use super::entity::{Entity, MAX_DEPTH, crlf, field_name, fields, is_content_field, is_named};
+use super::entity::{Entity, MAX_DEPTH, crlf, is_content_field};
 use super::keys::{find, trust_of};
 use super::{Keys, KnownCert, Protection, Unlocking, convert_fingerprint, convert_key_id};
 use mail_domain::{Coverage, Encryption, KeyId, Verification};
+use mail_mime::header::{field_name, fields, is_named};
 use pgp::composed::SignedPublicSubKey;
 use pgp::composed::{CleartextSignedMessage, Deserializable, DetachedSignature, Message, TheRing};
 use pgp::packet::Signature;

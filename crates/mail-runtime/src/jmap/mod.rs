@@ -47,7 +47,7 @@ use mail_domain::{
     Incoming, JMAP_ALL, JmapEmailId, MailboxRef, MailboxRole, MoveExt, RemoteRef, Retryable,
     ServerLabels, ServerThreads, Supported, SyncCursor, WatchMode,
 };
-use mail_net::Failure;
+use mail_net::{Failure, NetError};
 use mail_proto::jmap::{Identity, Mailboxes};
 use mail_secrets::AccountSecrets;
 use mail_store::{SqliteStore, Store};
@@ -136,7 +136,9 @@ impl JmapEngine {
     fn session_url(&self) -> Result<(&str, HttpAuth), RuntimeError> {
         match &self.plan.incoming {
             Incoming::Jmap { session, auth } => Ok((session, *auth)),
-            _ => Err(RuntimeError::UnsupportedIo("not a JMAP account".to_owned())),
+            _ => Err(RuntimeError::Net(NetError::Unsupported(
+                "not a JMAP account".to_owned(),
+            ))),
         }
     }
 
@@ -181,7 +183,7 @@ impl JmapEngine {
         }
         self.client
             .as_ref()
-            .ok_or_else(|| RuntimeError::Connect(Failure::said("JMAP: no session")))
+            .ok_or_else(|| RuntimeError::Net(NetError::Connect(Failure::said("JMAP: no session"))))
     }
 
     /// Forget the session after a failure that may mean it is stale: a refused credential, or

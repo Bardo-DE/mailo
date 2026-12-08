@@ -206,7 +206,7 @@ impl Shared {
             mail_ui_kit::view::Appearance::default(),
             None,
             Some(self.dirs.clone()),
-            mail_ui::ui::ask::Open::raise(),
+            mail_ui_model::ask::Open::raise(),
         )
         .with(self.configured.clone())
         .with(self.dialogs.clone())

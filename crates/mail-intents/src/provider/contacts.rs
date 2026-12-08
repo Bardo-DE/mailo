@@ -5,18 +5,18 @@
 //! was learned from.
 
 use super::{Provider, outcome};
-use crate::APP;
 use crate::wire::{AppRefusal, EntityId, Invocation, Label, Labelled, Outcome, Output, Target};
 use mail_core::Store;
 use mail_domain::Address;
-use mail_ui::ui::ask;
+use mail_domain::app::DESKTOP_ID;
+use mail_ui_model::ask;
 
 /// The most a contact search answers with.
 const LIMIT: usize = 25;
 
 fn contact_id(address: &str) -> EntityId {
     EntityId {
-        app: APP.to_owned(),
+        app: DESKTOP_ID.to_owned(),
         kind: "mail.contact".to_owned(),
         key: address.to_owned(),
     }
@@ -65,7 +65,7 @@ impl Provider {
 
     /// The address a `mail.contact` entity names, or why not.
     pub(super) fn contact_address(&self, id: &EntityId) -> Result<Address, AppRefusal> {
-        if id.app != APP || id.kind != "mail.contact" {
+        if id.app != DESKTOP_ID || id.kind != "mail.contact" {
             return Err(AppRefusal::NotFound(id.clone()));
         }
         let contact = self

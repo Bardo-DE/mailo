@@ -5,6 +5,7 @@
 use super::*;
 use crate::provider::tests::world;
 use crate::wire::{Invocation, answer_of};
+use mail_domain::app::DESKTOP_ID;
 use std::collections::HashMap;
 use std::process::{Child, Command, Stdio};
 use zbus::zvariant::OwnedValue;
@@ -81,7 +82,7 @@ impl Drop for Bus {
 /// turns it on for account secrets) `zbus::block_on` is a tokio runtime's, and one inside
 /// another panics.
 async fn proxy<'a>(connection: &'a zbus::Connection) -> zbus::Proxy<'a> {
-    zbus::Proxy::new(connection, APP, PATH, "org.bardo.IntentProvider1")
+    zbus::Proxy::new(connection, DESKTOP_ID, PATH, "org.bardo.IntentProvider1")
         .await
         .expect("a proxy")
 }
@@ -108,7 +109,7 @@ fn invocation(action: &str, keys: &[String], args: serde_json::Value) -> String 
         "call": 7,
         "action": action,
         "target": { "kind": "entities", "v": keys.iter().map(|key| serde_json::json!({
-            "app": APP, "kind": "mail.thread", "key": key })).collect::<Vec<_>>() },
+            "app": DESKTOP_ID, "kind": "mail.thread", "key": key })).collect::<Vec<_>>() },
         "args": args,
         "actor": { "kind": "cli" },
         "origin": "cli",
@@ -267,7 +268,7 @@ fn the_interface_is_the_one_the_router_declares() {
 #[test]
 fn the_manifest_declares_what_the_provider_answers_and_obeys_the_routers_rules() {
     let manifest: toml::Table = MANIFEST.parse().expect("the manifest is TOML");
-    assert_eq!(manifest["app"].as_str(), Some(APP));
+    assert_eq!(manifest["app"].as_str(), Some(DESKTOP_ID));
     assert_eq!(manifest["vocab"].as_integer(), Some(1));
     let actions = manifest["actions"].as_array().expect("actions");
     let mut declared: Vec<&str> = actions
@@ -367,7 +368,7 @@ fn the_packaged_service_files_are_the_installed_ones_with_the_packages_path() {
         include_str!("../../../dist/org.bardo.Mail.service.in").replace("@BIN@", "/usr/bin/mailo");
     let packaged = include_str!("../../../packaging/org.bardo.Mail.service");
     assert_eq!(body(&installed), body(packaged));
-    assert!(body(packaged).contains(&format!("Name={APP}")));
+    assert!(body(packaged).contains(&format!("Name={DESKTOP_ID}")));
     let installed = include_str!("../../../dist/systemd/org.bardo.Mail.service.in")
         .replace("@BIN@", "/usr/bin/mailo");
     let packaged = include_str!("../../../packaging/systemd/org.bardo.Mail.service");
@@ -383,24 +384,23 @@ fn the_packaged_service_files_are_the_installed_ones_with_the_packages_path() {
 fn the_entry_the_window_the_manifest_and_the_provider_unit_are_one_app() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let manifest: toml::Table = MANIFEST.parse().expect("the manifest is TOML");
-    assert_eq!(manifest["app"].as_str(), Some(APP));
-    assert_eq!(mail_os::launcher::unity::DESKTOP_ID, APP);
+    assert_eq!(manifest["app"].as_str(), Some(DESKTOP_ID));
     for dir in ["packaging", "dist"] {
-        let entry = root.join(dir).join(format!("{APP}.desktop"));
+        let entry = root.join(dir).join(format!("{DESKTOP_ID}.desktop"));
         let text = std::fs::read_to_string(&entry).expect("the entry is named for the app");
         let key = |name: &str| {
             text.lines()
                 .find_map(|line| line.strip_prefix(name)?.strip_prefix('='))
                 .map(str::to_owned)
         };
-        assert_eq!(key("StartupWMClass").as_deref(), Some(APP), "{dir}");
+        assert_eq!(key("StartupWMClass").as_deref(), Some(DESKTOP_ID), "{dir}");
         assert_eq!(
             key("X-Flatpak-RenamedFrom").as_deref(),
             Some("mailo.desktop;"),
             "{dir}"
         );
     }
-    let unit = format!("SystemdService={APP}.service");
+    let unit = format!("SystemdService={DESKTOP_ID}.service");
     for file in [
         "dist/org.bardo.Mail.service.in",
         "packaging/org.bardo.Mail.service",
@@ -414,7 +414,8 @@ fn the_entry_the_window_the_manifest_and_the_provider_unit_are_one_app() {
     ] {
         let text = std::fs::read_to_string(root.join(unit)).expect(unit);
         assert!(
-            text.lines().any(|line| line == format!("BusName={APP}")),
+            text.lines()
+                .any(|line| line == format!("BusName={DESKTOP_ID}")),
             "{unit}"
         );
     }
@@ -431,7 +432,7 @@ fn the_mail_skill_teaches_only_offered_actions_and_keeps_the_skill_rules() {
     let text = include_str!("../../../dist/skills/mail/SKILL.md");
     assert_eq!(skill["vocab"].as_integer(), Some(1));
     assert_eq!(skill["id"].as_str(), Some("mail"));
-    assert_eq!(skill["owner"].as_str(), Some(APP));
+    assert_eq!(skill["owner"].as_str(), Some(DESKTOP_ID));
 
     let manifest: toml::Table = MANIFEST.parse().expect("the manifest is TOML");
     let offered: Vec<&str> = manifest["actions"]
@@ -446,8 +447,8 @@ fn the_mail_skill_teaches_only_offered_actions_and_keeps_the_skill_rules() {
     for used in uses {
         let used = used.as_str().expect("a use");
         let action = used
-            .strip_prefix(&format!("{APP}:"))
-            .unwrap_or_else(|| panic!("{used} is not one of {APP}'s"));
+            .strip_prefix(&format!("{DESKTOP_ID}:"))
+            .unwrap_or_else(|| panic!("{used} is not one of {DESKTOP_ID}'s"));
         assert!(
             offered.contains(&action),
             "{used} is not an action the manifest offers"

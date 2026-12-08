@@ -5,8 +5,9 @@
 //! the outbox can act on — `Retryable`.
 
 use crate::RuntimeError;
+use crate::refusal::{Class, classify, retry_after};
 use mail_domain::JmapBlobId;
-use mail_net::Failure;
+use mail_net::{Failure, NetError};
 use mail_proto::jmap::{self, Call, Responses, Session};
 use mail_proto::{ProtoError, Refusal};
 use std::fmt;
@@ -69,10 +70,10 @@ pub fn safe_url(url: &url::Url) -> Result<(), RuntimeError> {
     if url.scheme() == "https" || (url.scheme() == "http" && loopback) {
         Ok(())
     } else {
-        Err(RuntimeError::Tls(Failure::said(format!(
+        Err(RuntimeError::Net(NetError::Tls(Failure::said(format!(
             "JMAP: {url} is not HTTPS, and the account's password would cross the network in \
              the clear"
-        ))))
+        )))))
     }
 }
 
@@ -95,7 +96,10 @@ impl Client {
         auth: Auth,
     ) -> Result<Client, RuntimeError> {
         let url = url::Url::parse(session_url).map_err(|e| {
-            RuntimeError::Connect(Failure::new(format!("JMAP: {session_url:?}"), e))
+            RuntimeError::Net(NetError::Connect(Failure::new(
+                format!("JMAP: {session_url:?}"),
+                e,
+            )))
         })?;
         safe_url(&url)?;
         let response = auth
@@ -103,7 +107,7 @@ impl Client {
             .header(reqwest::header::ACCEPT, "application/json")
             .send()
             .await
-            .map_err(|e| RuntimeError::Connect(Failure::new("JMAP session", e)))?;
+            .map_err(|e| RuntimeError::Net(NetError::Connect(Failure::new("JMAP session", e))))?;
         // Relative URLs in the session are relative to where it was finally found.
         let base = response.url().clone();
         let body = checked(response, "the session").await?;
@@ -132,7 +136,7 @@ impl Client {
             .json(&body)
             .send()
             .await
-            .map_err(|e| RuntimeError::Connect(Failure::new("JMAP", e)))?;
+            .map_err(|e| RuntimeError::Net(NetError::Connect(Failure::new("JMAP", e))))?;
         let bytes = checked(response, "a request").await?;
         Ok(Responses::parse(&bytes)?)
     }
@@ -153,7 +157,7 @@ impl Client {
             .apply(self.http.get(url))
             .send()
             .await
-            .map_err(|e| RuntimeError::Connect(Failure::new("JMAP download", e)))?;
+            .map_err(|e| RuntimeError::Net(NetError::Connect(Failure::new("JMAP download", e))))?;
         checked(response, "a download").await
     }
 
@@ -181,7 +185,7 @@ impl Client {
             .body(bytes)
             .send()
             .await
-            .map_err(|e| RuntimeError::Connect(Failure::new("JMAP upload", e)))?;
+            .map_err(|e| RuntimeError::Net(NetError::Connect(Failure::new("JMAP upload", e))))?;
         let body = checked(response, "an upload").await?;
         let value: serde_json::Value = serde_json::from_slice(&body)
             .map_err(|e| ProtoError::Malformed(format!("JMAP upload answer: {e}")))?;
@@ -222,7 +226,7 @@ impl Client {
             .header(reqwest::header::ACCEPT, "text/event-stream")
             .send()
             .await
-            .map_err(|e| RuntimeError::Connect(Failure::new("JMAP push", e)))?;
+            .map_err(|e| RuntimeError::Net(NetError::Connect(Failure::new("JMAP push", e))))?;
         if response.status().is_success() {
             return Ok(Some(response));
         }
@@ -235,7 +239,7 @@ async fn checked(response: reqwest::Response, what: &str) -> Result<Vec<u8>, Run
     if response.status().is_success() {
         return mail_net::http::body_up_to(response, MAX_ANSWER)
             .await
-            .map_err(|e| RuntimeError::Io(Failure::new(format!("JMAP {what}"), e)));
+            .map_err(|e| RuntimeError::Net(NetError::Io(Failure::new(format!("JMAP {what}"), e))));
     }
     Err(refusal(response, what).await)
 }
@@ -244,20 +248,20 @@ async fn checked(response: reqwest::Response, what: &str) -> Result<Vec<u8>, Run
 /// by the problem type RFC 8620 §3.6.1 fixes — never by prose.
 async fn refusal(response: reqwest::Response, what: &str) -> RuntimeError {
     let status = response.status().as_u16();
-    let after = response
-        .headers()
-        .get(reqwest::header::RETRY_AFTER)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.trim().parse::<u64>().ok())
-        .map(Duration::from_secs);
+    let after = retry_after(&response);
     let body = mail_net::http::text_up_to(response, mail_net::http::MAX_REFUSAL).await;
     // A refusal's body is only its words: one that does not arrive leaves the status to speak.
     let body = body.unwrap_or_default();
-    RuntimeError::Proto(classify(status, &body, after, what))
+    RuntimeError::Proto(proto_error(status, &body, after, what))
 }
 
 /// [`refusal`] without the network, so it can be tested.
-pub(crate) fn classify(status: u16, body: &str, after: Option<Duration>, what: &str) -> ProtoError {
+pub(crate) fn proto_error(
+    status: u16,
+    body: &str,
+    after: Option<Duration>,
+    what: &str,
+) -> ProtoError {
     let problem = serde_json::from_str::<serde_json::Value>(body)
         .ok()
         .and_then(|v| v.get("type").and_then(|t| t.as_str()).map(str::to_owned));
@@ -268,21 +272,17 @@ pub(crate) fn classify(status: u16, body: &str, after: Option<Duration>, what: &
             .map(|p| format!(" ({p})"))
             .unwrap_or_default()
     );
-    match status {
-        401 => ProtoError::AuthRejected(text),
-        429 => ProtoError::Throttled {
+    match classify(status, after) {
+        Class::Unauthorized => ProtoError::AuthRejected(text),
+        Class::Throttled { after } => ProtoError::Throttled {
             reason: text,
             retry_after: after,
         },
-        503 if after.is_some() => ProtoError::Throttled {
-            reason: text,
-            retry_after: after,
-        },
-        500..=599 => ProtoError::Refused {
+        Class::Transient => ProtoError::Refused {
             kind: Refusal::Transient,
             text,
         },
-        _ => ProtoError::Refused {
+        Class::Permanent => ProtoError::Refused {
             kind: Refusal::Permanent,
             text,
         },
@@ -302,15 +302,20 @@ pub async fn find_session(http: &reqwest::Client, url: &str) -> Result<String, R
         .header(reqwest::header::ACCEPT, "application/json")
         .send()
         .await
-        .map_err(|e| RuntimeError::Connect(Failure::new(format!("no JMAP session at {url}"), e)))?;
+        .map_err(|e| {
+            RuntimeError::Net(NetError::Connect(Failure::new(
+                format!("no JMAP session at {url}"),
+                e,
+            )))
+        })?;
     let found = response.url().clone();
     match response.status().as_u16() {
         200 | 401 => {
             safe_url(&found)?;
             Ok(found.to_string())
         }
-        status => Err(RuntimeError::Connect(Failure::said(format!(
-            "no JMAP session at {url}: the server answered HTTP {status}"
+        status => Err(RuntimeError::Net(NetError::Connect(Failure::said(
+            format!("no JMAP session at {url}: the server answered HTTP {status}"),
         )))),
     }
 }
@@ -330,7 +335,7 @@ mod tests {
             (404, "fatal"),
         ];
         for (status, want) in CASES {
-            let got = match classify(
+            let got = match proto_error(
                 *status,
                 r#"{"type":"urn:ietf:params:jmap:error:limit"}"#,
                 None,

@@ -21,6 +21,8 @@ mail-domain.workspace = true
 mail-archive.workspace = true
 mail-editor.workspace = true
 mail-mime.workspace = true
+# The media type of a file from its name (`compose.rs`): a table, no I/O.
+mime_guess.workspace = true
 mail-pim.workspace = true
 mail-proto.workspace = true
 mail-reader.workspace = true

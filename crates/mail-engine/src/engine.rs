@@ -15,8 +15,8 @@ use mail_domain::{
     SystemFlag, Tls, UidValidity, WatchMode,
 };
 use mail_mime::Posting;
-use mail_net::Failure;
 use mail_net::Transport;
+use mail_net::{Failure, NetError};
 use mail_proto::backend::SmtpBackend;
 use mail_proto::{Authentication, Backend, Moved, ProtoOutcome, SignIn, Submission};
 use mail_runtime::error::Logged;
@@ -222,7 +222,7 @@ pub enum Notify {
 /// Long enough for what the store does between the steps of a pass, and far short of what a
 /// server lets a quiet connection sit: thirty minutes for IMAP (RFC 9051 §5.4), five for SMTP
 /// between commands (RFC 5321 §4.5.3.2.7). A NAT that forgets a quiet mapping sooner leaves a
-/// socket that only [`RuntimeError::Stalled`] would end, minutes later; a minute is not that.
+/// socket that only [`NetError::Stalled`] would end, minutes later; a minute is not that.
 const KEPT_FOR: Duration = Duration::from_secs(60);
 
 /// How long a server has to answer the `QUIT` that ends a drain or the `LOGOUT` that ends a
@@ -281,7 +281,7 @@ fn let_go(e: &RuntimeError) -> bool {
     use mail_proto::ProtoError::{Throttled, UnexpectedEof};
     matches!(
         e,
-        RuntimeError::Io(_) | RuntimeError::Proto(UnexpectedEof | Throttled { .. })
+        RuntimeError::Net(NetError::Io(_)) | RuntimeError::Proto(UnexpectedEof | Throttled { .. })
     )
 }
 
@@ -655,9 +655,9 @@ impl<B: Backend> AccountEngine<B> {
             _ => None,
         };
         let Some(reader) = self.graph.as_mut() else {
-            return Err(RuntimeError::UnsupportedIo(
+            return Err(RuntimeError::Net(NetError::Unsupported(
                 "this account does not read through Microsoft Graph".to_owned(),
-            ));
+            )));
         };
         let outcome = tokio::select! {
             outcome = reader.run(op, access.expose(), staged) => outcome,
@@ -680,7 +680,9 @@ impl<B: Backend> AccountEngine<B> {
     /// thing that holds it; `SmtpBackend` itself never sees it.
     async fn submitter(&self) -> Result<SmtpBackend, RuntimeError> {
         let server = self.plan.outgoing.server().ok_or_else(|| {
-            RuntimeError::UnsupportedIo("this account does not submit over SMTP".to_owned())
+            RuntimeError::Net(NetError::Unsupported(
+                "this account does not submit over SMTP".to_owned(),
+            ))
         })?;
         let (port, tls) = (server.port, server.tls);
         let (host, ehlo) = (server.host.to_owned(), self.plan.ehlo_or("mailo.invalid"));
@@ -769,9 +771,9 @@ impl<B: Backend> AccountEngine<B> {
             ..
         } = op
         else {
-            return Err(RuntimeError::UnsupportedIo(
+            return Err(RuntimeError::Net(NetError::Unsupported(
                 "submit() called with something other than a submission".to_owned(),
-            ));
+            )));
         };
         // Every way of sending is named here, so a way added to `Outgoing` that is not is an
         // error to compile, not a message posted to the wrong company.
@@ -779,9 +781,9 @@ impl<B: Backend> AccountEngine<B> {
             Outgoing::Nowhere => return Err(RuntimeError::NoServer("send from")),
             // Submitted by `mail_runtime::jmap::JmapEngine`, which holds the session this needs.
             Outgoing::Jmap => {
-                return Err(RuntimeError::UnsupportedIo(
+                return Err(RuntimeError::Net(NetError::Unsupported(
                     "a JMAP account sends through its JMAP engine".to_owned(),
-                ));
+                )));
             }
             Outgoing::Graph => {
                 let message = self.leaving_bytes(raw, leaving)?;

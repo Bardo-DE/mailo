@@ -2,13 +2,14 @@
 //! can be (macOS 13 on, mailo run from its bundle), else written to `~/Library/LaunchAgents` and
 //! loaded with `launchctl`, as a launch agent was kept before `SMAppService`.
 
-use super::{LABEL, LoginItem, Registered, run};
+use super::{LoginItem, Registered, run};
 use mail_appkit::login::Unavailable;
+use mail_domain::app::WATCH_LABEL;
 use std::path::{Path, PathBuf};
 
 /// The agent's property list in mailo.app's bundle, as `SMAppService` names it.
 fn bundled() -> String {
-    format!("{LABEL}.plist")
+    format!("{WATCH_LABEL}.plist")
 }
 
 /// The launch agent, either way.
@@ -51,7 +52,7 @@ pub fn plist(program: &Path) -> String {
 <plist version="1.0">
 <dict>
 	<key>Label</key>
-	<string>{LABEL}</string>
+	<string>{WATCH_LABEL}</string>
 	<key>ProgramArguments</key>
 	<array>
 		<string>{}</string>
@@ -88,7 +89,7 @@ fn path() -> Result<PathBuf, String> {
     let home = std::env::var_os("HOME").ok_or("no home directory to keep a launch agent in")?;
     Ok(PathBuf::from(home)
         .join("Library/LaunchAgents")
-        .join(format!("{LABEL}.plist")))
+        .join(format!("{WATCH_LABEL}.plist")))
 }
 
 /// This user's launchd domain, `gui/<uid>`.
@@ -106,7 +107,7 @@ fn written(program: &Path) -> Result<(), String> {
     let path = path()?;
     let text = plist(program);
     let domain = domain()?;
-    let service = format!("{domain}/{LABEL}");
+    let service = format!("{domain}/{WATCH_LABEL}");
     let same = std::fs::read_to_string(&path).is_ok_and(|was| was == text);
     let loaded = run("launchctl", &["print", &service]).is_ok();
     if same && loaded {
@@ -127,7 +128,7 @@ fn written(program: &Path) -> Result<(), String> {
 /// Unload the agent written by hand, if it is loaded, and remove its file, if it is there.
 fn unwritten() -> Result<(), String> {
     let path = path()?;
-    let service = format!("{}/{LABEL}", domain()?);
+    let service = format!("{}/{WATCH_LABEL}", domain()?);
     if run("launchctl", &["print", &service]).is_ok() {
         run("launchctl", &["bootout", &service])?;
     }

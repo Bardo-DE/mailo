@@ -134,7 +134,7 @@ fn open(browse: Opened) -> (Harness, tempfile::TempDir) {
         mail_ui_kit::view::Appearance::default(),
         None,
         None,
-        mail_ui::ui::ask::Open::raise(),
+        mail_ui_model::ask::Open::raise(),
     );
     let config = HarnessConfig::new(VIEW)
         .with_clock(Clock::Virtual)

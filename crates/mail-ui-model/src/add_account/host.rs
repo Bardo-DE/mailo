@@ -147,7 +147,7 @@ impl Secrets for NoSecrets {
 /// Who asks the service: this app, hosting it itself.
 fn caller() -> AppId {
     AppId {
-        name: account_core::AppName::parse("org.bardo.Mail")
+        name: account_core::AppName::parse(mail_domain::app::DESKTOP_ID)
             .unwrap_or_else(|_| unreachable!("a reverse-DNS name")),
         isolation: account_core::Isolation::InProcess,
     }

@@ -235,7 +235,7 @@ fn open() -> Window {
         mail_ui_kit::view::Appearance::default(),
         None,
         None,
-        mail_ui::ui::ask::Open::raise(),
+        mail_ui_model::ask::Open::raise(),
     );
     let asked = Arc::new(Recorder::default());
     let config = HarnessConfig::new(VIEW)

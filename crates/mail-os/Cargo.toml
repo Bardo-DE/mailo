@@ -31,6 +31,7 @@ reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+hex.workspace = true
 
 # The unread count on the launcher entry (`launcher/session.rs`): one signal on the session bus.
 # Already in the lock through notify-rust and the keyring's Secret Service store, at this version

@@ -17,6 +17,7 @@ pub mod machine;
 pub mod mutf7;
 pub mod pop3;
 pub mod quota;
+mod sasl;
 pub mod search;
 pub mod sieve;
 pub mod smtp;

@@ -68,7 +68,7 @@ pub mod native {
     pub use super::original_frame::OriginalFrame;
     pub use super::settings::settings_root;
     pub use super::window::{MessageOpen, message_root};
-    pub use crate::handoff::{ActivationToken, Requests};
+    pub use crate::handoff::Requests;
     pub use mail_ui_compose::compose::Dictionaries;
     pub use mail_ui_kit::provider_chip::read as read_icons;
     pub use mail_ui_list::server_search::{Search, ServerSearcher};

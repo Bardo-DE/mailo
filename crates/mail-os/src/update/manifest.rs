@@ -105,9 +105,5 @@ pub fn pick(releases: &[Release], channel: Channel) -> Option<&Release> {
 
 /// Whether `bytes` are the file `file` names.
 pub fn matches(file: &File, size: u64, sha256: &[u8]) -> bool {
-    size == file.size && hex(sha256).eq_ignore_ascii_case(&file.sha256)
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    size == file.size && hex::encode(sha256).eq_ignore_ascii_case(&file.sha256)
 }

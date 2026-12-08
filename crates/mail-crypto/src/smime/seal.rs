@@ -19,7 +19,7 @@ use super::sign::DigestAlg;
 use super::smime_error;
 use crate::CryptoError;
 use crate::openpgp::Rng;
-use crate::openpgp::entity::{Entity, crlf, field_name, fields, is_content_field};
+use crate::openpgp::entity::{Entity, crlf, is_content_field};
 use cms::builder::{
     ContentEncryptionAlgorithm, EnvelopedDataBuilder, KeyEncryptionInfo,
     KeyTransRecipientInfoBuilder,
@@ -34,6 +34,7 @@ use der::asn1::{OctetString, SetOfVec};
 use der::{Any, Decode, Encode};
 use jiff::Timestamp;
 use mail_domain::Mode;
+use mail_mime::header::{field_name, fields};
 use x509_cert::attr::Attribute;
 
 /// What to do to a message as it is sent.
@@ -88,8 +89,7 @@ pub fn seal(frozen: &[u8], how: &Sealing<'_>, rng: &mut impl Rng) -> Result<Vec<
 fn boundary(prefix: &str, rng: &mut impl Rng) -> String {
     let mut bytes = [0u8; 16];
     rng.fill_bytes(&mut bytes);
-    let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    format!("{prefix}-smime-{hex}")
+    format!("{prefix}-smime-{}", hex::encode(bytes))
 }
 
 /// `bytes` as base64 in lines of 76, CRLF-ended.

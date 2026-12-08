@@ -14,8 +14,9 @@ use mail_domain::{Property, Sort, SortDir, ThreadSummary, Threading};
 use mail_ui_kit::fetching::use_status;
 use mail_ui_kit::menu::anchor_at;
 use mail_ui_kit::press::on_primary;
-use mail_ui_kit::view::{PageGroup, PageMenu, PageParts, RowPart, Shell, SortKept};
+use mail_ui_kit::view::{PageMenu, Shell, SortKept};
 use mail_ui_model::copy;
+use mail_ui_model::settings::{GroupByDate, LabelChips, Snippets};
 use std::borrow::Borrow;
 use ui_components::components::controls::button_model::{Bezel, ImagePosition};
 use ui_components::host::measure::MountedRef;
@@ -33,16 +34,16 @@ pub struct Band<T = ThreadSummary> {
 /// Group `threads` the way the page menu says. The input order is the list order.
 pub fn group_page<T: Borrow<ThreadSummary>>(
     threads: Vec<T>,
-    by: PageGroup,
+    by: GroupByDate,
     now: jiff::Timestamp,
     zone: &jiff::tz::TimeZone,
 ) -> Vec<Band<T>> {
     match by {
-        PageGroup::None => vec![Band {
+        GroupByDate::Off => vec![Band {
             title: None,
             threads,
         }],
-        PageGroup::Date => date_bands(threads, now, zone),
+        GroupByDate::On => date_bands(threads, now, zone),
     }
 }
 
@@ -132,8 +133,10 @@ pub enum More {
     GroupByDate,
     /// List conversations, or a message to a row, in the place shown ([`super::organise`]).
     Conversations,
-    /// Show or hide a part of every row, by its key in [`PageParts::part_mut`].
-    Part(&'static str),
+    /// Show or hide the line of the latest message on every row.
+    Snippets,
+    /// Show or hide the labels on every row.
+    LabelChips,
     /// Fetch what the list shows.
     Sync,
 }
@@ -175,14 +178,15 @@ fn sort_items(sort: Sort) -> Vec<MenuItem<More>> {
 /// be), then Sync Now with what the sync mark says under it. `sync` is `None` while the sidebar,
 /// which holds the mark, is shown, and with only local folders in view.
 pub fn more_items(
-    group: PageGroup,
+    group: GroupByDate,
     sort: Option<Sort>,
     organise: Option<Threading>,
-    parts: PageParts,
+    snippets: Snippets,
+    label_chips: LabelChips,
     sync: Option<String>,
 ) -> Vec<MenuItem<More>> {
-    let toggle = |key: &'static str, part: RowPart, show: &str, hide: &str| {
-        MenuItem::new(More::Part(key), if part.shown() { hide } else { show }).with_keep_open(true)
+    let toggle = |pick: More, shown: bool, show: &str, hide: &str| {
+        MenuItem::new(pick, if shown { hide } else { show }).with_keep_open(true)
     };
     let mut rows: Vec<MenuItem<More>> = sort
         .map(|sort| MenuItem::Submenu {
@@ -196,7 +200,7 @@ pub fn more_items(
     rows.extend(
         [MenuItem::new(More::GroupByDate, copy::menus::GROUP_BY_DATE)
             .with_image(MenuImage::Icon(Icon::Group))
-            .with_check(check(group == PageGroup::Date))],
+            .with_check(check(group.is_on()))],
     );
     if let Some(threading) = organise {
         rows.push(
@@ -207,14 +211,14 @@ pub fn more_items(
     rows.extend([
         MenuItem::Separator,
         toggle(
-            "snippet",
-            parts.snippet,
+            More::Snippets,
+            snippets.is_on(),
             copy::menus::SHOW_SNIPPETS,
             copy::menus::HIDE_SNIPPETS,
         ),
         toggle(
-            "chips",
-            parts.chips,
+            More::LabelChips,
+            label_chips.is_on(),
             copy::menus::SHOW_LABELS,
             copy::menus::HIDE_LABELS,
         ),
@@ -288,7 +292,14 @@ pub fn ListMore(shell: Signal<Shell>, syncs: bool, side_hidden: Signal<bool>) ->
         let organise = shell.read().organises().then(|| shell.read().threading());
         let shown = shell.read();
         let sort = shown.sortable().then(|| shown.sort());
-        more_items(shown.page_group(), sort, organise, shown.parts, sync)
+        more_items(
+            shown.page_group(),
+            sort,
+            organise,
+            shown.snippets,
+            shown.label_chips,
+            sync,
+        )
     } else {
         Vec::new()
     };
@@ -339,29 +350,32 @@ pub fn ListMore(shell: Signal<Shell>, syncs: bool, side_hidden: Signal<bool>) ->
                     More::GroupByDate => {
                         let group = {
                             let mut written = shell.write();
-                            written.group = match written.group {
-                                PageGroup::Date => PageGroup::None,
-                                PageGroup::None => PageGroup::Date,
-                            };
+                            written.group = written.group.toggled();
                             written.page_menu = PageMenu::Closed;
                             written.group
                         };
-                        kept(|window| window.group_by_date = group.into());
+                        kept(|window| window.group_by_date = group);
                     }
                     More::Conversations => {
                         shell.write().page_menu = PageMenu::Closed;
                         crate::organise::turn(shell);
                     }
                     // The menu stays up for the next toggle (`MenuItem::with_keep_open`).
-                    More::Part(key) => {
-                        let parts = {
+                    More::Snippets => {
+                        let snippets = {
                             let mut written = shell.write();
-                            if let Some(part) = written.parts.part_mut(key) {
-                                *part = (*part).toggle();
-                            }
-                            written.parts
+                            written.snippets = written.snippets.toggled();
+                            written.snippets
                         };
-                        kept(|window| parts.keep(window));
+                        kept(|window| window.snippets = snippets);
+                    }
+                    More::LabelChips => {
+                        let label_chips = {
+                            let mut written = shell.write();
+                            written.label_chips = written.label_chips.toggled();
+                            written.label_chips
+                        };
+                        kept(|window| window.label_chips = label_chips);
                     }
                     More::Sync => {
                         shell.write().page_menu = PageMenu::Closed;
@@ -377,7 +391,6 @@ pub fn ListMore(shell: Signal<Shell>, syncs: bool, side_hidden: Signal<bool>) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mail_ui_kit::view::RowPart;
     use ui_components::prelude::{Check, MenuItem};
 
     use mail_domain::*;
@@ -433,10 +446,10 @@ mod tests {
     /// sidebar hidden, something to sync).
     #[test]
     fn the_more_menu_holds_group_by_date_the_parts_and_sync_now() {
-        let parts = PageParts::default();
-        let cases: [(PageGroup, Option<&str>, &[&str]); 4] = [
+        let (snippets, label_chips) = (Snippets::default(), LabelChips::default());
+        let cases: [(GroupByDate, Option<&str>, &[&str]); 4] = [
             (
-                PageGroup::None,
+                GroupByDate::Off,
                 None,
                 &[
                     mail_ui_model::copy::menus::GROUP_BY_DATE,
@@ -446,7 +459,7 @@ mod tests {
                 ],
             ),
             (
-                PageGroup::Date,
+                GroupByDate::On,
                 None,
                 &[
                     "✓Group by Date",
@@ -456,7 +469,7 @@ mod tests {
                 ],
             ),
             (
-                PageGroup::None,
+                GroupByDate::Off,
                 Some(""),
                 &[
                     mail_ui_model::copy::menus::GROUP_BY_DATE,
@@ -468,7 +481,7 @@ mod tests {
                 ],
             ),
             (
-                PageGroup::None,
+                GroupByDate::Off,
                 Some("Not updated since 14:05"),
                 &[
                     mail_ui_model::copy::menus::GROUP_BY_DATE,
@@ -485,7 +498,8 @@ mod tests {
                 group,
                 None,
                 None,
-                parts,
+                snippets,
+                label_chips,
                 sync.map(str::to_owned),
             ));
             assert_eq!(rows, want, "{group:?} {sync:?}");
@@ -500,10 +514,11 @@ mod tests {
             ),
         ] {
             let rows = read(&more_items(
-                PageGroup::None,
+                GroupByDate::Off,
                 None,
                 Some(threading),
-                parts,
+                snippets,
+                label_chips,
                 None,
             ));
             assert_eq!(
@@ -513,11 +528,14 @@ mod tests {
             );
         }
         // A part hidden is offered back, and each part's pick leaves the menu up.
-        let hidden = PageParts {
-            snippet: RowPart::Hidden,
-            chips: RowPart::Hidden,
-        };
-        let rows = more_items(PageGroup::None, None, None, hidden, None);
+        let rows = more_items(
+            GroupByDate::Off,
+            None,
+            None,
+            Snippets::Off,
+            LabelChips::Off,
+            None,
+        );
         assert_eq!(
             read(&rows)[2..],
             [
@@ -538,7 +556,7 @@ mod tests {
     /// then the two ways that key runs in its own words.
     #[test]
     fn sort_by_lists_the_keys_and_the_ways_the_chosen_one_runs() {
-        let parts = PageParts::default();
+        let (snippets, label_chips) = (Snippets::default(), LabelChips::default());
         let cases: [(Sort, &str); 3] = [
             (
                 mail_ui_kit::view::NEWEST_FIRST,
@@ -561,7 +579,14 @@ mod tests {
             ),
         ];
         for (sort, want) in cases {
-            let rows = read(&more_items(PageGroup::None, Some(sort), None, parts, None));
+            let rows = read(&more_items(
+                GroupByDate::Off,
+                Some(sort),
+                None,
+                snippets,
+                label_chips,
+                None,
+            ));
             assert_eq!(rows[0], want, "{sort:?}");
             assert_eq!(rows[1], mail_ui_model::copy::menus::GROUP_BY_DATE);
         }
@@ -579,7 +604,7 @@ mod tests {
         type Row = (
             &'static str,
             Vec<ThreadSummary>,
-            PageGroup,
+            GroupByDate,
             &'static [Option<&'static str>],
         );
         let cases: [Row; 2] = [
@@ -591,7 +616,7 @@ mod tests {
                     thread("week", "a@b.c", 3, false),
                     thread("old", "a@b.c", 20, false),
                 ],
-                PageGroup::Date,
+                GroupByDate::On,
                 &[
                     Some(mail_ui_model::copy::headers::TODAY),
                     Some(mail_ui_model::copy::headers::YESTERDAY),
@@ -602,7 +627,7 @@ mod tests {
             (
                 "none",
                 vec![thread("a", "a@b.c", 0, true)],
-                PageGroup::None,
+                GroupByDate::Off,
                 &[None],
             ),
         ];

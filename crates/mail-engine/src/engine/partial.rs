@@ -215,7 +215,7 @@ mod tests {
             answered: vec![part(vec![imap("INBOX", 1)])],
             left: vec![part(vec![imap("Work", 3)])],
         };
-        let why = RuntimeError::UnsupportedIo("no".to_owned());
+        let why = RuntimeError::Net(mail_net::NetError::Unsupported("no".to_owned()));
         let text = said(&progress, Some("Archive"), &why);
         assert!(text.contains("did this in INBOX"), "{text}");
         assert!(text.contains("refused it in Work"), "{text}");

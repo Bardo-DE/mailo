@@ -25,6 +25,8 @@ cssparser = { version = "0.38" }
 base64.workspace = true
 # Already here through ammonia. Parses the URLs in a message's links and images, which are untrusted.
 url.workspace = true
+# `%XX` in a tracking parameter's name (`block/tracking.rs`).
+percent-encoding.workspace = true
 # Pinned to ammonia 4.2's own html5ever, deliberately: the block parser reads the sanitizer's
 # output, so it must tokenize it with the same parser that produced it. If an ammonia bump
 # moves this, move this line in the same commit.

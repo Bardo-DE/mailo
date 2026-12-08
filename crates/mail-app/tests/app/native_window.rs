@@ -118,7 +118,7 @@ fn window_contexts_printing(
         mail_ui_kit::view::Appearance::default(),
         None,
         None,
-        mail_ui::ui::ask::Open::raise(),
+        mail_ui_model::ask::Open::raise(),
     )
     .with(printer)
 }
@@ -477,9 +477,9 @@ fn a_request_from_outside_opens_the_conversation_in_the_running_window() {
 
     let invoice = thread(&store, INBOX[1].1).id;
     queue
-        .send(mail_ui::ui::ask::Open::new(
-            mail_ui::ui::ask::Thread(invoice),
-            mail_ui::ui::native::ActivationToken::new("xdg-activation-1"),
+        .send(mail_ui_model::ask::Open::new(
+            mail_ui_model::ask::Thread(invoice),
+            mail_ui_model::ask::ActivationToken::new("xdg-activation-1"),
         ))
         .unwrap();
     settle_until(&mut harness, |h| h.count(".reader-head h2") == 1);
@@ -492,7 +492,7 @@ fn a_request_from_outside_opens_the_conversation_in_the_running_window() {
     );
 
     // A request to raise the window itself changes nothing.
-    queue.send(mail_ui::ui::ask::Open::raise()).unwrap();
+    queue.send(mail_ui_model::ask::Open::raise()).unwrap();
     harness.advance(ms(300));
     assert_eq!(
         harness.text_of(".reader-head h2").unwrap_or_default(),

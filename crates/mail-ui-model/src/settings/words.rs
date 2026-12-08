@@ -46,6 +46,29 @@ pub enum GroupByDate {
     Off,
 }
 
+/// The other way of an on and off setting, and whether it is on, for the three the list's ⋯ menu
+/// switches.
+macro_rules! switch {
+    ($($word:ident),*) => {$(
+        impl $word {
+            /// The other way.
+            pub fn toggled(self) -> Self {
+                match self {
+                    $word::On => $word::Off,
+                    $word::Off => $word::On,
+                }
+            }
+
+            /// Whether it is on.
+            pub fn is_on(self) -> bool {
+                self == $word::On
+            }
+        }
+    )*};
+}
+
+switch!(Snippets, LabelChips, GroupByDate);
+
 /// `notifications.new_mail`: whether the window and `mailo watch` say new mail on the desktop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, Word)]
 #[serde(rename_all = "snake_case")]

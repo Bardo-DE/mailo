@@ -11,7 +11,6 @@ mod find;
 mod threads;
 mod token;
 
-use super::APP;
 use super::wire::{
     AppRefusal, Context, EntityId, EntityRef, Hit, Invocation, Label, Labelled, Outcome, Output,
     Preview, Privacy, SuggestAsk, UndoFault, Undoable, Visible,
@@ -19,8 +18,9 @@ use super::wire::{
 use act::Act;
 use mail_core::SigningStore;
 use mail_core::SqliteStore;
+use mail_domain::app::DESKTOP_ID;
 use mail_logic::undo::UndoStack;
-use mail_ui::ui::ask::Ask;
+use mail_ui_model::ask::Ask;
 use std::sync::{Arc, Mutex};
 use token::Token;
 
@@ -97,7 +97,7 @@ impl Opener {
 /// from within a runtime". So the call is made off the runtime.
 fn handed_to_window(ask: &dyn Ask, token: Option<&str>) -> bool {
     let profile = mail_edge::profile();
-    mail_core::off_runtime(|| mail_ui::handoff::deliver(profile.id(), ask, token))
+    mail_core::off_runtime(|| mail_os::handoff::deliver(profile.id(), &ask.uri(), token))
 }
 
 impl std::fmt::Debug for Provider {
@@ -198,10 +198,10 @@ impl Provider {
     /// and says so as a private window, which the router reports as the app alone.
     pub fn context(&self) -> Context {
         Context {
-            app: APP.to_owned(),
+            app: DESKTOP_ID.to_owned(),
             window: Labelled {
                 value: String::new(),
-                label: Label::own(APP),
+                label: Label::own(DESKTOP_ID),
             },
             here: super::wire::Here::Nowhere,
             selection: super::wire::Selection::Nothing,

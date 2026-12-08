@@ -160,8 +160,8 @@ pub fn resent(original: &[u8], resending: &Resending<'_>) -> Result<Posting, Mim
         MessageId::new(id.as_str()).write_header(out, column)
     });
     let mut message = block;
-    let (head, body) = crate::stamp::split_head(original);
-    for kept in crate::stamp::fields(head)
+    let (head, body) = crate::header::split_head(original);
+    for kept in crate::header::fields(head)
         .into_iter()
         .filter(|field| !left_behind(field))
     {

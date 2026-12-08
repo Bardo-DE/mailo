@@ -26,17 +26,19 @@
 //! account polls as before.
 
 use crate::error::Logged;
-use crate::graph::{detail, refusal_text, retry_after, segment};
+use crate::graph::{detail, refusal_text, segment};
 use crate::pass::due_alarm;
+use crate::refusal::{Class, WAIT, classify, retry_after};
 use crate::{Cancel, IDLE_REARM, RuntimeError, Woke};
 use account_core::{Credential, SecretKey, SecretPurpose, SecretText};
 use account_provider::ClientEntry;
 use base64::Engine as _;
+use const_format::concatcp;
 use futures_util::{SinkExt, StreamExt};
 use jiff::{SignedDuration, Timestamp};
 use mail_domain::AccountId;
 use mail_domain::{AccountPlan, Retry};
-use mail_net::{Failure, within};
+use mail_net::{Failure, NetError, within};
 use mail_secrets::AccountSecrets;
 use mail_secrets::tokens::{self, GraphReach};
 use mail_store::{GraphPush, Registered, SqliteStore, Subscribed};
@@ -51,7 +53,7 @@ use tokio_tungstenite::tungstenite::{self, Message, client::IntoClientRequest, h
 use zeroize::Zeroizing;
 
 /// Graph's subscriptions, for the signed-in user.
-pub const SUBSCRIPTIONS: &str = "https://graph.microsoft.com/v1.0/subscriptions";
+pub const SUBSCRIPTIONS: &str = concatcp!(mail_domain::presets::GRAPH_V1, "/subscriptions");
 
 /// What is subscribed to: messages arriving in the inbox. Other folders are found by the poll.
 pub const RESOURCE: &str = "me/mailFolders('inbox')/messages";
@@ -231,10 +233,7 @@ fn random() -> String {
 
 /// The SHA-256 of `text`, in lowercase hex: what the relay keeps of a secret.
 pub fn digest(text: &str) -> String {
-    Sha256::digest(text.as_bytes())
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    hex::encode(Sha256::digest(text.as_bytes()))
 }
 
 /// The `clientState` Graph is given, derived from the listening secret.
@@ -310,12 +309,15 @@ fn refused(status: u16, body: &str, after: Option<Duration>, doing: &str) -> Run
         detail(body)
     );
     let retry = match status {
-        401 => Retry::NeedsReauth,
         // Most often the tenant does not allow subscriptions, or the notification address was
         // not reachable when Graph checked it: neither changes by asking again soon.
         400 | 403 => Retry::After(Duration::from_secs(6 * 3600)),
-        429 | 503 | 504 => Retry::After(after.unwrap_or(Duration::from_secs(60))),
-        _ => Retry::After(Duration::from_secs(60)),
+        // A refusal that is not the sign-in's or throttling's is asked again in a minute, a
+        // permanent one included: the relay and the subscription come back on their own.
+        _ => match classify(status, after) {
+            Class::Permanent => Retry::After(WAIT),
+            class => class.retry(String::new),
+        },
     };
     RuntimeError::Graph { why, retry }
 }
@@ -330,7 +332,7 @@ fn relay_refused(status: u16, body: &str) -> RuntimeError {
 }
 
 fn unreachable(what: &str, e: impl Into<mail_net::Source>) -> RuntimeError {
-    RuntimeError::Connect(Failure::new(what.to_owned(), e))
+    RuntimeError::Net(NetError::Connect(Failure::new(what.to_owned(), e)))
 }
 
 /// Register `key` at `relay`, to be listened to with `secret`.
@@ -550,7 +552,9 @@ enum Opened {
 }
 
 fn lost(why: &str) -> RuntimeError {
-    RuntimeError::Connect(Failure::said(format!("the push relay {why}")))
+    RuntimeError::Net(NetError::Connect(Failure::said(format!(
+        "the push relay {why}"
+    ))))
 }
 
 /// Open the socket to `relay` for `key`, presenting `secret`, to be kept at `pacing`.
@@ -636,10 +640,10 @@ impl Socket {
                 }
                 () = tokio::time::sleep_until(deadline) => {
                     if self.unanswered.is_some() {
-                        return Err(RuntimeError::Stalled {
+                        return Err(RuntimeError::Net(NetError::Stalled {
                             doing: "listening to the push relay",
                             after: self.pacing.silence,
-                        });
+                        }));
                     }
                     let now = Instant::now();
                     self.ping = now + self.pacing.ping;
@@ -1186,7 +1190,7 @@ mod tests {
         let started = Instant::now();
         let error = socket.next().await.unwrap_err();
         assert!(
-            matches!(error, RuntimeError::Stalled { after, .. } if after == QUICK.silence),
+            matches!(error, RuntimeError::Net(NetError::Stalled { after, .. }) if after == QUICK.silence),
             "{error:?}"
         );
         assert!(started.elapsed() >= QUICK.ping + QUICK.silence);

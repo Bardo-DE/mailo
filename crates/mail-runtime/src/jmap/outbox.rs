@@ -16,6 +16,7 @@ use mail_domain::{
     BlobId, DeliveryReport, JmapEmailId, JmapMailboxId, MailboxRef, MailboxRole, ProtoOp,
     RemoteRef, SendState, SystemFlag,
 };
+use mail_net::NetError;
 use mail_proto::jmap::{
     self, CORE, Dsn, EmailSummary, Filed, Identity, Ids, MAIL, Mailboxes, SUBMISSION, SetResult,
     Submission,
@@ -383,9 +384,9 @@ impl JmapEngine {
                 self.mailboxes = None;
                 Ok(ProtoOutcome::Applied)
             }
-            other => Err(RuntimeError::UnsupportedIo(format!(
+            other => Err(RuntimeError::Net(NetError::Unsupported(format!(
                 "a JMAP account does not queue {other:?}"
-            ))),
+            )))),
         }
     }
 

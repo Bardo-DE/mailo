@@ -1,45 +1,28 @@
 //! Writing a file so that a crash leaves the old one or the new one, never half of either.
 
+use atomic_write_file::AtomicWriteFile;
 use std::io::Write as _;
 use std::path::Path;
 
-/// Write `bytes` to `path` through a temporary file beside it and a rename.
+/// Write `bytes` to `path` through a temporary file beside it, synced, and a rename, with the
+/// directory synced after (`atomic-write-file`); a failure leaves `path` as it was and no
+/// temporary behind.
 ///
-/// The temporary sits in the same directory because a rename across filesystems is a copy, and
-/// a copy is the half-written file again. A failure removes it. `mode` is the Unix permission
-/// the file is created with, set before any byte is written so a secret is never readable even
-/// for a moment; `None` leaves the default, and it means nothing off Unix.
+/// `mode` is the Unix permission the file has, set before any byte is written so a secret is
+/// never readable even for a moment; `None` leaves what the umask gives a new file (an existing
+/// file keeps its own), and it means nothing off Unix.
 pub fn write_atomic(path: &Path, bytes: &[u8], mode: Option<u32>) -> std::io::Result<()> {
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        // A path with no file name has its part file named ".part" beside it.
-        .unwrap_or_default();
-    let part = path.with_file_name(format!(".{name}.part"));
-    let written = create(&part, mode).and_then(|mut file| {
-        file.write_all(bytes)?;
-        file.sync_all()
-    });
-    written
-        .and_then(|()| std::fs::rename(&part, path))
-        .inspect_err(|_| {
-            // Best-effort cleanup: the write's own error is what is reported.
-            let _ = std::fs::remove_file(&part);
-        })
-}
-
-fn create(path: &Path, mode: Option<u32>) -> std::io::Result<std::fs::File> {
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
+    let mut file = AtomicWriteFile::open(path)?;
     #[cfg(unix)]
     if let Some(mode) = mode {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        options.mode(mode);
+        use std::os::unix::fs::PermissionsExt as _;
+        file.set_permissions(std::fs::Permissions::from_mode(mode))?;
     }
     #[cfg(not(unix))]
     // No permission bits to set off Unix.
     let _ = mode;
-    options.open(path)
+    file.write_all(bytes)?;
+    file.commit()
 }
 
 #[cfg(test)]

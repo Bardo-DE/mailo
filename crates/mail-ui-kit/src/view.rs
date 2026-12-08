@@ -12,6 +12,7 @@ use mail_logic::mailbox_filter::for_role;
 use mail_reader::{RemoteImages, SanitizePolicy};
 use mail_ui_model::copy;
 use mail_ui_model::selection::{Click, Picked, Toward};
+use mail_ui_model::settings::{GroupByDate, LabelChips, ProviderMarks, Snippets};
 use serde::de::Deserializer;
 use serde::{Deserialize, Serialize};
 use ui_components::prelude::*;
@@ -62,104 +63,6 @@ pub fn mute_label(summaries: &[ThreadSummary]) -> &'static str {
 /// Which palette a Space resolves to: the UI kit's, with its three states.
 pub use ui_components::prelude::Theme;
 
-/// Whether a provider chip draws the cached icon or the letter.
-///
-/// Icons are the first-run choice. A chip whose file has not been fetched yet still
-/// draws the letter, so the window never waits on the network.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Copy, Hash, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum Marks {
-    /// The provider's own icon, once it is cached.
-    #[default]
-    Icons,
-    /// The letter, even when an icon is cached.
-    Letters,
-}
-
-impl From<mail_ui_model::settings::ProviderMarks> for Marks {
-    fn from(marks: mail_ui_model::settings::ProviderMarks) -> Self {
-        match marks {
-            mail_ui_model::settings::ProviderMarks::Icons => Marks::Icons,
-            mail_ui_model::settings::ProviderMarks::Letters => Marks::Letters,
-        }
-    }
-}
-
-impl PageParts {
-    /// The parts `window` keeps shown.
-    pub fn of(window: &mail_ui_model::settings::WindowSettings) -> Self {
-        let part = |on: bool| if on { RowPart::Shown } else { RowPart::Hidden };
-        Self {
-            snippet: part(window.snippets == mail_ui_model::settings::Snippets::On),
-            chips: part(window.label_chips == mail_ui_model::settings::LabelChips::On),
-        }
-    }
-
-    /// These parts kept in `window`.
-    pub fn keep(self, window: &mut mail_ui_model::settings::WindowSettings) {
-        use mail_ui_model::settings::{LabelChips, Snippets};
-        window.snippets = if self.snippet.shown() {
-            Snippets::On
-        } else {
-            Snippets::Off
-        };
-        window.label_chips = if self.chips.shown() {
-            LabelChips::On
-        } else {
-            LabelChips::Off
-        };
-    }
-}
-
-impl From<mail_ui_model::settings::GroupByDate> for PageGroup {
-    fn from(group: mail_ui_model::settings::GroupByDate) -> Self {
-        match group {
-            mail_ui_model::settings::GroupByDate::On => PageGroup::Date,
-            mail_ui_model::settings::GroupByDate::Off => PageGroup::None,
-        }
-    }
-}
-
-impl From<PageGroup> for mail_ui_model::settings::GroupByDate {
-    fn from(group: PageGroup) -> Self {
-        match group {
-            PageGroup::Date => mail_ui_model::settings::GroupByDate::On,
-            PageGroup::None => mail_ui_model::settings::GroupByDate::Off,
-        }
-    }
-}
-
-impl From<Marks> for mail_ui_model::settings::ProviderMarks {
-    fn from(marks: Marks) -> Self {
-        match marks {
-            Marks::Icons => mail_ui_model::settings::ProviderMarks::Icons,
-            Marks::Letters => mail_ui_model::settings::ProviderMarks::Letters,
-        }
-    }
-}
-
-impl Marks {
-    /// The order a picker offers them: their icons, then letters.
-    pub const ALL: [Marks; 2] = [Marks::Icons, Marks::Letters];
-
-    /// What the picker calls it.
-    pub fn label(self) -> &'static str {
-        match self {
-            Marks::Icons => "Their icons",
-            Marks::Letters => "Letters",
-        }
-    }
-
-    /// The choice a stored word names, or [`None`] when it is not one of the two.
-    pub fn parse(word: &str) -> Option<Marks> {
-        match word {
-            "icons" => Some(Marks::Icons),
-            "letters" => Some(Marks::Letters),
-            _ => None,
-        }
-    }
-}
-
 /// The window's own preferences: what is mailo's rather than the design system's.
 ///
 /// Theme, accent and motion are the UI kit's [`ui_components::Appearance`], in `appearance.toml`
@@ -173,16 +76,17 @@ impl Marks {
 pub struct Appearance {
     /// Provider marks: their icons, or the letter.
     #[serde(deserialize_with = "de_marks")]
-    pub marks: Marks,
+    pub marks: ProviderMarks,
 }
 
-/// A stored provider-mark choice. Anything that is not `icons` or `letters` is [`Marks::default`].
-fn de_marks<'de, D>(deserializer: D) -> Result<Marks, D::Error>
+/// A stored provider-mark choice. Anything that is not `icons` or `letters` is
+/// [`ProviderMarks::default`].
+fn de_marks<'de, D>(deserializer: D) -> Result<ProviderMarks, D::Error>
 where
     D: Deserializer<'de>,
 {
     let word = String::deserialize(deserializer)?;
-    Ok(Marks::parse(&word).unwrap_or_default())
+    Ok(serde_json::from_value(serde_json::Value::String(word)).unwrap_or_default())
 }
 
 /// Where the open reader sits. Per session, and not persisted.
@@ -227,79 +131,14 @@ impl Peek {
     }
 }
 
-/// How the loaded page is grouped.
-///
-/// Client-side, and only the rows already on this page. The client's own grouping is a
-/// different feature.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum PageGroup {
-    #[default]
-    None,
-    /// Today, Yesterday, This week, Older.
-    Date,
-}
-
-/// Whether a row draws one of its parts.
-///
-/// A closed pair, so a call site cannot pass a bare `true` and leave the reader guessing
-/// which way round it went.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RowPart {
-    Shown,
-    Hidden,
-}
-
-/// Which parts of a row the loaded page draws.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PageParts {
-    pub snippet: RowPart,
-    /// The label chips.
-    pub chips: RowPart,
-}
-
-impl Default for PageParts {
-    fn default() -> Self {
-        Self {
-            snippet: RowPart::Shown,
-            chips: RowPart::Shown,
-        }
-    }
-}
-
-impl PageParts {
-    /// The part named by a properties-menu key, if it is one.
-    pub fn part_mut(&mut self, key: &str) -> Option<&mut RowPart> {
-        match key {
-            "snippet" => Some(&mut self.snippet),
-            "chips" => Some(&mut self.chips),
-            _ => None,
-        }
-    }
-}
-
-impl RowPart {
-    /// The other way of showing a part.
-    pub fn toggle(self) -> Self {
-        match self {
-            RowPart::Shown => RowPart::Hidden,
-            RowPart::Hidden => RowPart::Shown,
-        }
-    }
-
-    /// Whether the row should draw this part.
-    pub fn shown(self) -> bool {
-        matches!(self, RowPart::Shown)
-    }
-}
-
 /// How the list is grouped: by the page's Group menu, or by the saved view being shown.
 ///
-/// Two vocabularies because they are two features. The menu's [`PageGroup`] is a quick look at
+/// Two vocabularies because they are two features. The menu's [`GroupByDate`] is a quick look at
 /// the loaded page; a view's [`GroupKey`] is part of what the view was saved as, and says things
 /// the menu cannot, such as "tagged Travel, and not".
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Grouping {
-    Page(PageGroup),
+    Page(GroupByDate),
     Saved(GroupKey),
 }
 
@@ -770,13 +609,15 @@ pub struct Shell {
     /// every account in [`Self::scope`].
     pub account: Option<AccountId>,
     /// How this page's rows are grouped. Not a client query.
-    pub group: PageGroup,
+    pub group: GroupByDate,
     /// The order chosen for each place's list, by [`place_key`]: `window.sorts` in
     /// `settings.toml`, held here so [`Self::query`] stays a function of the shell. A saved view
     /// keeps its own on the view.
     pub sorts: std::collections::BTreeMap<String, Sort>,
-    /// Which parts of a row this page draws.
-    pub parts: PageParts,
+    /// Whether a row draws a line of its latest message.
+    pub snippets: Snippets,
+    /// Whether a row draws its labels.
+    pub label_chips: LabelChips,
     /// The list-bar menu that is open.
     pub page_menu: PageMenu,
     /// The search bar's panel of suggestions.
@@ -990,9 +831,10 @@ impl Default for Shell {
             appearance: Appearance::default(),
             scope: crate::space::Scope::All,
             account: None,
-            group: PageGroup::None,
+            group: GroupByDate::Off,
             sorts: std::collections::BTreeMap::new(),
-            parts: PageParts::default(),
+            snippets: Snippets::default(),
+            label_chips: LabelChips::default(),
             page_menu: PageMenu::Closed,
             bar: Bar::Closed,
             files: None,
@@ -1182,12 +1024,12 @@ impl Shell {
 
     /// The page menu's grouping as it applies: bands of dates are bands of the date order, so a
     /// list sorted by anything else is not banded, whatever the menu says.
-    pub fn page_group(&self) -> PageGroup {
-        if self.group == PageGroup::Date
+    pub fn page_group(&self) -> GroupByDate {
+        if self.group == GroupByDate::On
             && self.sortable()
             && self.sort().property != Property::Date
         {
-            PageGroup::None
+            GroupByDate::Off
         } else {
             self.group
         }
@@ -1200,7 +1042,7 @@ impl Shell {
             self.page_group(),
             self.saved_view().and_then(|v| v.group_by.clone()),
         ) {
-            (PageGroup::None, Some(key)) => Grouping::Saved(key),
+            (GroupByDate::Off, Some(key)) => Grouping::Saved(key),
             (page, _) => Grouping::Page(page),
         }
     }

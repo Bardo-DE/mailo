@@ -19,8 +19,13 @@ name = "mail_proto"
 mail-domain.workspace = true
 mail-mime.workspace = true
 jiff.workspace = true
+const_format.workspace = true
 thiserror.workspace = true
 base64.workspace = true
+# `{name}` values in JMAP URI templates (`jmap/template.rs`).
+percent-encoding.workspace = true
+# xtext's `+XX` (`smtp.rs`).
+hex.workspace = true
 # The secret text of a credential: kept out of `Debug` and zeroed when dropped.
 secrecy = { version = "0.10" }
 # A-labels for an envelope domain when the server did not list SMTPUTF8 (RFC 6531).

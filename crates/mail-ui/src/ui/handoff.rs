@@ -17,8 +17,9 @@ use mail_ui_kit::view::Shell;
 /// [`Requests`]: crate::handoff::Requests
 #[cfg(not(windows))]
 pub(in crate::ui) fn use_handoff(shell: Signal<Shell>, spaces: Handle) {
-    use crate::handoff::{ActivationToken, Requests};
-    use crate::ui::ask::Window;
+    use crate::handoff::Requests;
+    use crate::ui::ask::{self, Window};
+    use mail_ui_model::ask::ActivationToken;
 
     let Some(requests) = try_consume_context::<Requests>() else {
         return;
@@ -45,10 +46,10 @@ pub(in crate::ui) fn use_handoff(shell: Signal<Shell>, spaces: Handle) {
             };
             while let Some(open) = queue.recv().await {
                 let here = Window { shell, spaces };
-                if open.ask.arrives_first() {
+                if ask::arrives_first(&*open.ask) {
                     here.arrive(&*open.ask);
                 }
-                open.ask.run(here);
+                ask::run(&*open.ask, here);
                 if let Some(window) = &window {
                     window.focus_with_token(open.token.map(ActivationToken::into_string));
                 }

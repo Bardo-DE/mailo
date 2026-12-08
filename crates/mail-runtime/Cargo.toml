@@ -51,6 +51,9 @@ psl.workspace = true
 resvg = { version = "0.50", default-features = false }
 # The logo's cache key. Already here through S/MIME.
 sha2.workspace = true
+hex.workspace = true
+const_format.workspace = true
+percent-encoding.workspace = true
 # A logo read as XML before it is drawn, to refuse what SVG Tiny PS leaves out. The parser usvg
 # already uses, at its version; it expands no entities and reads no DTD.
 roxmltree = { version = "0.21" }

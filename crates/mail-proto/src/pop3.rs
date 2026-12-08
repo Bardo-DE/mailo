@@ -17,7 +17,7 @@
 //! else. [`Debug`] prints `<redacted>`.
 
 use crate::machine::{IoNeed, IoReady, Machine, Progress, ProtoError, Refusal};
-use crate::smtp::{b64, plain_raw};
+use crate::sasl::{b64, forbidden, plain};
 use std::collections::VecDeque;
 use std::fmt;
 
@@ -326,12 +326,12 @@ impl Pop3Session {
     ) -> Result<Self, ProtoError> {
         let username = username.into();
         let password = password.into();
-        if has_forbidden(&username) {
+        if forbidden(&username) {
             return Err(ProtoError::Malformed(
                 "username contains CR, LF, or NUL".into(),
             ));
         }
-        if has_forbidden(&password) {
+        if forbidden(&password) {
             return Err(ProtoError::Malformed(
                 "password contains CR, LF, or NUL".into(),
             ));
@@ -811,7 +811,7 @@ fn encode(cmd: &Pop3Command, auth: &Auth) -> Vec<u8> {
         }
         Pop3Command::AuthPlain => {
             out.extend_from_slice(b"AUTH PLAIN ");
-            let initial = b64(&plain_raw(&auth.username, &auth.password));
+            let initial = b64(&plain(&auth.username, &auth.password));
             out.extend_from_slice(initial.as_bytes());
         }
         Pop3Command::Stat => out.extend_from_slice(b"STAT"),
@@ -859,10 +859,6 @@ fn parse_int<T>(
     };
     parse(token)
         .map_err(|_| ProtoError::Malformed(format!("bad {what}: {}", snippet(token.as_bytes()))))
-}
-
-fn has_forbidden(value: &str) -> bool {
-    value.bytes().any(|byte| matches!(byte, b'\n' | b'\r' | 0))
 }
 
 fn line_too_long() -> ProtoError {

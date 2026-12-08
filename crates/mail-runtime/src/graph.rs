@@ -39,15 +39,18 @@ pub mod replies;
 
 use crate::RuntimeError;
 use crate::error::Logged;
+use crate::refusal::{WAIT, classify, retry_after};
 use base64::Engine as _;
+use const_format::concatcp;
 use mail_domain::{Address, Inline, ReceiptRequest, Retry};
 use mail_mime::{GraphBody, GraphDraft, GraphImportance, ParsedPart};
-use mail_net::Failure;
+use mail_net::clients::Redirects;
+use mail_net::{Failure, NetError};
 use serde_json::{Value, json};
 use std::time::Duration;
 
 /// Graph's `sendMail` for the signed-in user.
-pub const SEND_MAIL: &str = "https://graph.microsoft.com/v1.0/me/sendMail";
+pub const SEND_MAIL: &str = concatcp!(mail_domain::presets::GRAPH_ME, "/sendMail");
 
 /// Graph refuses a request body over 4 MB, and base64 makes the message a third larger.
 ///
@@ -129,7 +132,7 @@ pub async fn send_mime_within(
         .body(body)
         .send()
         .await
-        .map_err(|e| RuntimeError::Connect(Failure::new("Microsoft Graph", e)))?;
+        .map_err(|e| RuntimeError::Net(NetError::Connect(Failure::new("Microsoft Graph", e))))?;
 
     let status = response.status();
     if status.is_success() {
@@ -258,7 +261,7 @@ async fn call(
     let response = request
         .send()
         .await
-        .map_err(|e| RuntimeError::Connect(Failure::new("Microsoft Graph", e)))?;
+        .map_err(|e| RuntimeError::Net(NetError::Connect(Failure::new("Microsoft Graph", e))))?;
     let status = response.status();
     if status.is_success() {
         let text = mail_net::http::text_up_to(response, mail_net::http::MAX_DOCUMENT)
@@ -315,11 +318,9 @@ async fn upload(
 
     // Not the caller's client: nothing here may carry the token, and a redirect away from the
     // pre-authenticated address is not somewhere the attachment should follow.
-    let put = mail_net::roots::trusting_system(reqwest::Client::builder())
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(CHUNK_TIMEOUT)
-        .build()
-        .map_err(|e| RuntimeError::Connect(Failure::new("cannot build an HTTP client", e)))?;
+    let put = mail_net::clients::build(
+        mail_net::clients::account_builder(Redirects::None).timeout(CHUNK_TIMEOUT),
+    )?;
     let chunk = chunk.max(1);
     let mut offset = next_offset(&session).unwrap_or(0);
     // Each answer names the next range; a server that never moves on must not keep this here.
@@ -347,7 +348,9 @@ async fn upload(
             .body(part.bytes[offset..end].to_vec())
             .send()
             .await
-            .map_err(|e| RuntimeError::Connect(Failure::new("Microsoft Graph upload", e)))?;
+            .map_err(|e| {
+                RuntimeError::Net(NetError::Connect(Failure::new("Microsoft Graph upload", e)))
+            })?;
         match response.status().as_u16() {
             200 | 201 => return Ok(()),
             202 => {
@@ -462,31 +465,22 @@ fn json_len(value: &Value) -> usize {
 
 /// A Graph id as one path segment. Ids are base64, so `/` and `+` can occur in them.
 pub(crate) fn segment(id: &str) -> String {
-    let mut out = String::with_capacity(id.len());
-    for byte in id.bytes() {
-        if byte.is_ascii_alphanumeric() || b"-._~=".contains(&byte) {
-            out.push(byte as char);
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    out
+    percent_encoding::utf8_percent_encode(id, SEGMENT).to_string()
 }
+
+/// What a Graph id keeps as it is in a path segment: letters, digits and `-._~=`.
+const SEGMENT: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
+    .remove(b'-')
+    .remove(b'.')
+    .remove(b'_')
+    .remove(b'~')
+    .remove(b'=');
 
 fn too_large(why: String) -> RuntimeError {
     RuntimeError::Graph {
         why: format!("{why}. Send it with a smaller attachment, or share the file by link."),
         retry: Retry::Fatal("too large for Graph".to_owned()),
     }
-}
-
-pub(crate) fn retry_after(response: &reqwest::Response) -> Option<Duration> {
-    response
-        .headers()
-        .get(reqwest::header::RETRY_AFTER)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.trim().parse::<u64>().ok())
-        .map(Duration::from_secs)
 }
 
 /// Which request was refused, which decides what a `401` or `403` means.
@@ -507,9 +501,7 @@ fn refusal(status: u16, body: &str, after: Option<Duration>, asked: Asked) -> Ru
     let retry = match status {
         // The upload address authorizes itself; refused, the session has lapsed, and the next
         // attempt opens another.
-        401 | 403 if asked == Asked::Upload => Retry::After(Duration::from_secs(60)),
-        // The token was not accepted: expired between the check and the call, or revoked.
-        401 => Retry::NeedsReauth,
+        401 | 403 if asked == Asked::Upload => Retry::After(WAIT),
         // Allowed to send, not to write: a sign-in from before the draft path asked for it.
         403 if asked == Asked::Draft => Retry::Fatal(
             "the sign-in does not carry Graph's Mail.ReadWrite permission, which a message over \
@@ -525,9 +517,9 @@ fn refusal(status: u16, body: &str, after: Option<Duration>, asked: Asked) -> Ru
              administrator to consent to it"
                 .to_owned(),
         ),
-        429 | 503 | 504 => Retry::After(after.unwrap_or(Duration::from_secs(60))),
-        500..=599 => Retry::After(Duration::from_secs(60)),
-        _ => Retry::Fatal(format!("Graph answered {status}")),
+        // The token was not accepted (expired between the check and the call, or revoked),
+        // throttling, a server's bad minute, or a request that will be refused again.
+        _ => classify(status, after).retry(|| format!("Graph answered {status}")),
     };
     RuntimeError::Graph { why, retry }
 }

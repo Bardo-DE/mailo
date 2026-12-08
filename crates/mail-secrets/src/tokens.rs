@@ -199,7 +199,7 @@ pub fn tenant_of(credential: &Credential) -> Option<String> {
 }
 
 /// Microsoft Graph's resource, as a scope names it.
-const GRAPH_RESOURCE: &str = "graph.microsoft.com";
+const GRAPH_RESOURCE: &str = mail_domain::presets::GRAPH_HOST;
 
 /// The resource a scope is for: the host of one written as a URL, Graph's for a bare permission
 /// such as `User.Read` (Microsoft's default resource), and none for the OpenID Connect scopes,

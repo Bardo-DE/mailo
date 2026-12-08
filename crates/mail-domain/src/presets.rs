@@ -14,6 +14,7 @@ use crate::account::{
     ServerThreads, Supported, Tls, Username, WatchMode,
 };
 use crate::state::MailboxRole;
+use const_format::concatcp;
 use jiff::Timestamp;
 use std::time::Duration;
 
@@ -452,17 +453,32 @@ pub fn microsoft_either_scopes() -> Vec<String> {
     scopes
 }
 
+/// Microsoft Graph's host, as a scope's resource names it.
+pub const GRAPH_HOST: &str = "graph.microsoft.com";
+
+/// Graph's origin: what its permissions' names start with.
+pub const GRAPH_ORIGIN: &str = concatcp!("https://", GRAPH_HOST);
+
+/// Graph's v1.0 API root: what every request path is joined to.
+pub const GRAPH_V1: &str = concatcp!(GRAPH_ORIGIN, "/v1.0");
+
+/// Graph's `/me`: who an access token for Graph is for.
+pub const GRAPH_ME: &str = concatcp!(GRAPH_V1, "/me");
+
+/// The delegated permission that says whose account a Graph token is for.
+pub const GRAPH_PROFILE_SCOPE: &str = concatcp!(GRAPH_ORIGIN, "/User.Read");
+
 /// The delegated permission Graph's `sendMail` needs.
-pub const GRAPH_SEND_SCOPE: &str = "https://graph.microsoft.com/Mail.Send";
+pub const GRAPH_SEND_SCOPE: &str = concatcp!(GRAPH_ORIGIN, "/Mail.Send");
 
 /// The delegated permission a message over Graph's 4 MB request limit needs besides
 /// [`GRAPH_SEND_SCOPE`]: it is created as a draft in the mailbox, its attachments uploaded to
 /// the draft, and the draft sent.
-pub const GRAPH_WRITE_SCOPE: &str = "https://graph.microsoft.com/Mail.ReadWrite";
+pub const GRAPH_WRITE_SCOPE: &str = concatcp!(GRAPH_ORIGIN, "/Mail.ReadWrite");
 
 /// The delegated permission setting the mailbox's automatic replies needs: the vacation reply of
 /// an account that reads through Graph.
-pub const GRAPH_SETTINGS_SCOPE: &str = "https://graph.microsoft.com/MailboxSettings.ReadWrite";
+pub const GRAPH_SETTINGS_SCOPE: &str = concatcp!(GRAPH_ORIGIN, "/MailboxSettings.ReadWrite");
 
 /// What an account that reads and sends through Graph signs in for: Thunderbird's set, and the
 /// mailbox's settings.
@@ -475,10 +491,10 @@ pub const GRAPH_SETTINGS_SCOPE: &str = "https://graph.microsoft.com/MailboxSetti
 /// permission here would be useless without.
 pub const GRAPH_SCOPES: [&str; 6] = [
     GRAPH_WRITE_SCOPE,
-    "https://graph.microsoft.com/MailboxFolder.ReadWrite",
+    concatcp!(GRAPH_ORIGIN, "/MailboxFolder.ReadWrite"),
     GRAPH_SEND_SCOPE,
     GRAPH_SETTINGS_SCOPE,
-    "https://graph.microsoft.com/User.Read",
+    GRAPH_PROFILE_SCOPE,
     "offline_access",
 ];
 

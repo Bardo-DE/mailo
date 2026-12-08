@@ -95,7 +95,7 @@ pub(super) struct Opening {
     pub look: Appearance,
     pub spaces: Spaces,
     pub dirs: Option<WindowDirs>,
-    pub start: crate::ui::ask::Open,
+    pub start: mail_ui_model::ask::Open,
     pub icons: Loaded,
     /// Where brand logos are cached, when there is a cache directory.
     pub brand: Option<mail_ui_reader::brand::BrandCache>,
@@ -111,7 +111,7 @@ pub fn run(
     look: Appearance,
     spaces: Spaces,
     dirs: Option<WindowDirs>,
-    start: crate::ui::ask::Open,
+    start: mail_ui_model::ask::Open,
 ) -> Result<(), ui_blitz::LaunchError> {
     mail_ui_kit::add_account::record_opener(super::add_account::open_window);
     mail_ui_kit::program::record(program.profile.clone(), program.resident.watching_here);
@@ -193,7 +193,7 @@ pub(super) fn ShellRoot() -> Element {
 /// the first window asked: what it carries in from outside comes through the hand-off's queue.
 #[component]
 pub(super) fn ReopenedRoot() -> Element {
-    use_context_provider(crate::ui::ask::Open::raise);
+    use_context_provider(mail_ui_model::ask::Open::raise);
     use_context_provider(gate::Found::default);
     rsx! { ShellRoot {} }
 }

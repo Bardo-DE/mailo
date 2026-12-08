@@ -417,23 +417,35 @@ fn part_name(part: &mail_parser::MessagePart<'_>, index: usize) -> String {
         })
 }
 
-/// The extension a file of type `mime` usually has, with its dot; none for a type without one.
-fn extension_of(mime: &str) -> &'static str {
-    match mime {
-        "application/pdf" => ".pdf",
-        "text/calendar" | "application/ics" => ".ics",
-        "text/vcard" | "text/x-vcard" => ".vcf",
-        "text/plain" => ".txt",
-        "text/html" => ".html",
-        "text/csv" => ".csv",
-        "image/png" => ".png",
-        "image/jpeg" => ".jpg",
-        "image/gif" => ".gif",
-        "image/webp" => ".webp",
-        "application/zip" => ".zip",
-        "message/rfc822" => ".eml",
-        _ => "",
+/// The extension a person knows a type by, where `mime_guess` would answer another (it lists a
+/// type's extensions alphabetically: `asm` for text, `jfif` for JPEG, `htm` for HTML) or none.
+const PREFERRED: &[(&str, &str)] = &[
+    ("text/plain", "txt"),
+    ("image/jpeg", "jpg"),
+    ("text/calendar", "ics"),
+    ("application/ics", "ics"),
+    ("text/vcard", "vcf"),
+    ("text/x-vcard", "vcf"),
+];
+
+/// The extension, with its dot, an unnamed part of type `mime` is given: [`PREFERRED`] first,
+/// else the one `mime_guess` lists that is spelled like the type's subtype (`html`, `png`,
+/// `pdf`), else the first it lists. None for a type it does not know.
+fn extension_of(mime: &str) -> String {
+    if let Some((_, extension)) = PREFERRED.iter().find(|(known, _)| *known == mime) {
+        return format!(".{extension}");
     }
+    // A sender's `*/*` is no type, and the lookup would answer it with every extension.
+    let extensions = match mime_guess::get_mime_extensions_str(mime) {
+        Some(extensions) if !mime.contains('*') => extensions,
+        _ => return String::new(),
+    };
+    let subtype = mime.rsplit_once('/').map_or("", |(_, sub)| sub);
+    extensions
+        .iter()
+        .find(|extension| **extension == subtype)
+        .or_else(|| extensions.first())
+        .map_or_else(String::new, |extension| format!(".{extension}"))
 }
 
 fn part_mime(part: &mail_parser::MessagePart<'_>) -> String {
@@ -470,6 +482,29 @@ fn part_inline(part: &mail_parser::MessagePart<'_>) -> Inline {
     } else {
         Inline::Embedded {
             cid: core.to_owned(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod extension_tests {
+    use super::extension_of;
+
+    #[test]
+    fn a_part_without_a_name_gets_the_extension_people_know_its_type_by() {
+        for (mime, want) in [
+            ("image/jpeg", ".jpg"),
+            ("text/calendar", ".ics"),
+            ("application/ics", ".ics"),
+            ("text/vcard", ".vcf"),
+            ("text/x-vcard", ".vcf"),
+            ("text/plain", ".txt"),
+            ("application/pdf", ".pdf"),
+            ("image/png", ".png"),
+            ("text/html", ".html"),
+            ("*/*", ""),
+        ] {
+            assert_eq!(extension_of(mime), want, "{mime}");
         }
     }
 }

@@ -65,7 +65,7 @@ fn a_change_to_the_desktops_appearance_restyles_the_running_window() {
         mail_ui_kit::view::Appearance::default(),
         None,
         None,
-        mail_ui::ui::ask::Open::raise(),
+        mail_ui_model::ask::Open::raise(),
     )
     .with(DesktopSettings {
         root: ConfigRoot::Scratch(config.clone()),

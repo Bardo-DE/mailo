@@ -10,10 +10,11 @@ use mail_domain::id::account_id_from_uuid;
 use mail_domain::{
     Filter, MailboxRef, PageReq, Property, Query, RemoteRef, Sort, SortDir, SyncCursor, ThreadId,
 };
-use mail_ui::ui::ask::{Inbox, Open, Thread};
-use mail_ui::ui::native::{ActivationToken, Requests};
+use mail_ui::ui::native::Requests;
 use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_kit::space::{self, Mail};
+use mail_ui_model::ask::ActivationToken;
+use mail_ui_model::ask::{Inbox, Open, Thread};
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::seed::with_account;

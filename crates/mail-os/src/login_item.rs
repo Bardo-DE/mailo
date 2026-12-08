@@ -25,9 +25,6 @@ use std::sync::Arc;
 #[cfg(target_os = "macos")]
 pub mod launch_agent;
 
-/// The launch agent's label on macOS, and its property list's name (with `.plist`).
-pub const LABEL: &str = "io.github.PoHsuanLai.mailo.watch";
-
 /// Where a login item stands once it was asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Registered {

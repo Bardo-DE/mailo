@@ -9,7 +9,7 @@ use mail_core::testing::MapSigningStore;
 use mail_domain::AccountId;
 use mail_domain::id::{account_id_from_uuid, new_account_id};
 use mail_domain::*;
-use mail_ui::ui::ask;
+use mail_ui_model::ask;
 
 fn acct_account() -> AccountId {
     account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000a1"))
@@ -140,7 +140,7 @@ fn world_opening(opener: Opener) -> (Provider, Arc<SqliteStore>, tempfile::TempD
 
 fn id(kind: &str, key: impl std::fmt::Display) -> EntityId {
     EntityId {
-        app: APP.to_owned(),
+        app: DESKTOP_ID.to_owned(),
         kind: kind.to_owned(),
         key: key.to_string(),
     }
@@ -766,7 +766,7 @@ fn a_preview_carries_each_arguments_label_on() {
     assert_eq!(serde_json::to_value(&body.label).expect("json"), typed());
     assert_eq!(
         subject.label,
-        Label::own(APP),
+        Label::own(DESKTOP_ID),
         "no subject was given: mailo's empty one"
     );
 }
@@ -816,7 +816,7 @@ fn forward_to(contact: &str, label: serde_json::Value, ns: &[u128]) -> Invocatio
         threads(ns),
         &[(
             "to",
-            serde_json::json!({ "kind": "entity", "v": { "app": APP, "kind": "mail.contact", "key": contact } }),
+            serde_json::json!({ "kind": "entity", "v": { "app": DESKTOP_ID, "kind": "mail.contact", "key": contact } }),
             label,
         )],
     )
@@ -997,7 +997,7 @@ fn what_is_not_ours_is_refused_in_words_the_router_reads() {
         provider
             .suggest(&SuggestAsk {
                 action: crate::wire::ActionRef {
-                    app: APP.to_owned(),
+                    app: DESKTOP_ID.to_owned(),
                     name: "mail.thread.label".to_owned()
                 },
                 param: "label".to_owned(),
@@ -1011,7 +1011,7 @@ fn what_is_not_ours_is_refused_in_words_the_router_reads() {
 fn a_window_less_provider_is_looking_at_nothing() {
     let (provider, _store, _dir) = world();
     let json = serde_json::to_value(provider.context()).expect("json");
-    assert_eq!(json["app"], APP);
+    assert_eq!(json["app"], DESKTOP_ID);
     assert_eq!(json["here"], serde_json::json!({ "kind": "nowhere" }));
     assert_eq!(json["privacy"], "private");
 }

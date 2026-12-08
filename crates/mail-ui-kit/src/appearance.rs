@@ -18,8 +18,8 @@
 //! - `appearance.json` is what mailo wrote before the UI kit. Read, never written or deleted
 //!   ([`legacy`]); its theme seeds the desktop's file when nothing else does.
 
-use crate::view::Marks;
 use mail_client::config::{read_json, write_text};
+use mail_ui_model::settings::ProviderMarks;
 use serde::Deserialize;
 use serde::de::Deserializer;
 use settings_store_fs::ConfigRoot;
@@ -101,7 +101,7 @@ pub struct Legacy {
     pub theme: Theme,
     /// Provider marks: their icons, or the letter.
     #[serde(deserialize_with = "de_marks")]
-    pub marks: Marks,
+    pub marks: ProviderMarks,
 }
 
 /// `dir/appearance.json`, or the first-run value when there is none or it cannot be read.
@@ -132,9 +132,9 @@ fn de_theme<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Theme, D::Erro
         .unwrap_or_default())
 }
 
-fn de_marks<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Marks, D::Error> {
+fn de_marks<'de, D: Deserializer<'de>>(deserializer: D) -> Result<ProviderMarks, D::Error> {
     Ok(word(deserializer)?
-        .and_then(|word| Marks::parse(&word))
+        .and_then(|word| serde_json::from_value(serde_json::Value::String(word)).ok())
         .unwrap_or_default())
 }
 
@@ -159,7 +159,8 @@ pub struct WindowDirs {
 #[cfg(test)]
 mod tests {
     use super::{Adopted, Legacy, adopt, legacy};
-    use crate::view::{Marks, Theme};
+    use crate::view::Theme;
+    use mail_ui_model::settings::ProviderMarks;
     use std::path::Path;
     use ui_components::prelude::{Accent, Motion};
 
@@ -197,7 +198,7 @@ mod tests {
                 "unknown theme keeps the marks",
                 r#"{"theme":"sepia","marks":"letters"}"#,
                 Legacy {
-                    marks: Marks::Letters,
+                    marks: ProviderMarks::Letters,
                     ..Legacy::default()
                 },
             ),
@@ -205,7 +206,7 @@ mod tests {
                 "marks letters",
                 r#"{"marks":"letters"}"#,
                 Legacy {
-                    marks: Marks::Letters,
+                    marks: ProviderMarks::Letters,
                     ..Legacy::default()
                 },
             ),
@@ -222,7 +223,7 @@ mod tests {
                 r#"{"theme":"dark","accent":"pine","motion":"calm"}"#,
                 Legacy {
                     theme: Theme::Dark,
-                    marks: Marks::Icons,
+                    marks: ProviderMarks::Icons,
                 },
             ),
             (
@@ -237,7 +238,7 @@ mod tests {
                 "an accent that is not a word",
                 r#"{"accent":7,"marks":"letters"}"#,
                 Legacy {
-                    marks: Marks::Letters,
+                    marks: ProviderMarks::Letters,
                     ..Legacy::default()
                 },
             ),
@@ -246,7 +247,7 @@ mod tests {
                 r#"{"theme":"light","future":true,"motion":"extra","marks":"letters"}"#,
                 Legacy {
                     theme: Theme::Light,
-                    marks: Marks::Letters,
+                    marks: ProviderMarks::Letters,
                 },
             ),
         ];

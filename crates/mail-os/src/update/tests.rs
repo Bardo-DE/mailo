@@ -166,7 +166,8 @@ fn tidying_keeps_only_the_build_named() {
 #[cfg(target_os = "macos")]
 mod macos {
     use super::super::Failure;
-    use super::super::install::{IDENTIFIER, stage, swap};
+    use super::super::install::{stage, swap};
+    use mail_domain::app::BUNDLE_ID;
     use std::path::{Path, PathBuf};
     use std::process::Command;
 
@@ -226,7 +227,7 @@ mod macos {
         };
         let cache = scratch.path().join("cache");
 
-        let good = made("good", IDENTIFIER, 42, true);
+        let good = made("good", BUNDLE_ID, 42, true);
         assert!(stage(&good, &cache, 42).is_ok(), "staged once");
         let app = stage(&good, &cache, 42).expect("staged");
         assert!(app.join("Contents/MacOS/mailo").exists());
@@ -234,7 +235,7 @@ mod macos {
         assert!(matches!(stage(&good, &cache, 43), Err(Failure::Unpack(_))));
         let other = made("other", "com.example.other", 42, true);
         assert!(matches!(stage(&other, &cache, 42), Err(Failure::Unpack(_))));
-        let unsigned = made("unsigned", IDENTIFIER, 42, false);
+        let unsigned = made("unsigned", BUNDLE_ID, 42, false);
         assert!(matches!(
             stage(&unsigned, &cache, 42),
             Err(Failure::Unpack(_))
@@ -249,8 +250,8 @@ mod macos {
         let staging = scratch.path().join("staging");
         std::fs::create_dir_all(&installed).expect("the folder");
         std::fs::create_dir_all(&staging).expect("the folder");
-        let running = fake_app(&installed, IDENTIFIER, 41, false);
-        let staged = fake_app(&staging, IDENTIFIER, 42, false);
+        let running = fake_app(&installed, BUNDLE_ID, 41, false);
+        let staged = fake_app(&staging, BUNDLE_ID, 42, false);
 
         swap(&staged, &running).expect("swapped");
 
@@ -272,7 +273,7 @@ mod macos {
         let scratch = tempfile::tempdir().expect("scratch");
         let staging = scratch.path().join("staging");
         std::fs::create_dir_all(&staging).expect("the folder");
-        let staged = fake_app(&staging, IDENTIFIER, 42, false);
+        let staged = fake_app(&staging, BUNDLE_ID, 42, false);
         let missing = scratch.path().join("nowhere/mailo.app");
         assert!(matches!(swap(&staged, &missing), Err(Failure::Install(_))));
         assert!(staged.exists(), "the staged app stays for another try");

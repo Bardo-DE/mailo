@@ -26,10 +26,10 @@ use mail_ui_kit::provider_chip::ProvChip;
 use mail_ui_kit::queued::DraftActs;
 use mail_ui_kit::row_act::{self as act, press};
 use mail_ui_kit::row_menu::{Pick, RowMenu};
-use mail_ui_kit::view::Marks;
 use mail_ui_kit::view::{Opened, Shell};
 use mail_ui_model::copy;
 use mail_ui_model::selection::Click;
+use mail_ui_model::settings::ProviderMarks;
 use std::ops::Range;
 use ui_components::base::command::holds_primary;
 use ui_components::base::press::{PointerButton, Press};
@@ -168,7 +168,7 @@ pub fn ListRow(
         });
     let tags = match &thread {
         Some(summary) => {
-            rsx! { Tags { summary: summary.clone(), chips, shown: shell.read().parts.chips.shown() } }
+            rsx! { Tags { summary: summary.clone(), chips, shown: shell.read().label_chips.is_on() } }
         }
         None => rsx! {},
     };
@@ -351,7 +351,7 @@ pub struct AccountMark {
 }
 
 #[component]
-fn ViaChip(via: AccountMark, marks: Marks) -> Element {
+fn ViaChip(via: AccountMark, marks: ProviderMarks) -> Element {
     rsx! {
         Tooltip { text: via.name.clone(),
             span { class: "via", aria_label: via.name.clone(),

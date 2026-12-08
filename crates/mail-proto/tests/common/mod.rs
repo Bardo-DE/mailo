@@ -130,9 +130,6 @@ enum Step {
     Woke,
     Tls,
     Interrupt,
-    Flush,
-    Close,
-    Sleep(u64),
     Done,
     Fail(String),
 }
@@ -183,16 +180,6 @@ pub fn replay<M: Machine>(machine: &mut M, trace: &str) -> Ended<M::Out> {
                 ),
                 other => panic!("{at}: expected a write of {:?}, got {other:?}", show(&want)),
             },
-            Step::Flush | Step::Close | Step::Sleep(_) => {
-                let need = next_need(needs, &at);
-                let ok = matches!(
-                    (&step, &need),
-                    (Step::Flush, IoNeed::Flush)
-                        | (Step::Close, IoNeed::Close)
-                        | (Step::Sleep(_), IoNeed::Sleep(_))
-                );
-                assert!(ok, "{at}: expected {step:?}, machine needs {need:?}");
-            }
             Step::Tls => {
                 let need = next_need(needs, &at);
                 assert!(
@@ -321,8 +308,7 @@ fn parse(trace: &str) -> Vec<(usize, Step)> {
             continue;
         }
         // `S:`/`C:` carry their payload after a colon, and the payload may itself contain
-        // colons, so only the FIRST one separates. Directives without a colon (`FAIL Refused`,
-        // `EXPECT sleep 5`) separate on whitespace instead.
+        // colons, so only the FIRST one separates. Directives without a colon (`FAIL Refused`) separate on whitespace instead.
         let trimmed = line.trim_start();
         let (directive, rest) = match trimmed.split_once(':') {
             Some((d, r)) if !d.contains(char::is_whitespace) => {
@@ -360,14 +346,6 @@ fn parse(trace: &str) -> Vec<(usize, Step)> {
             "WOKE" => Step::Woke,
             "TLS" => Step::Tls,
             "INTERRUPT" => Step::Interrupt,
-            "EXPECT" => match rest.split_whitespace().collect::<Vec<_>>().as_slice() {
-                ["flush"] => Step::Flush,
-                ["close"] => Step::Close,
-                ["sleep", secs] => Step::Sleep(secs.parse().unwrap_or_else(|_| {
-                    panic!("line {line_no}: EXPECT sleep needs a number of seconds")
-                })),
-                other => panic!("line {line_no}: unknown EXPECT {other:?}"),
-            },
             "DONE" => Step::Done,
             "FAIL" => Step::Fail(rest.trim().to_owned()),
             other => panic!("line {line_no}: unknown directive {other:?}"),

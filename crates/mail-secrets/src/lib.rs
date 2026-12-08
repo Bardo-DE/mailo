@@ -7,7 +7,6 @@
 //! holds it to.
 
 pub mod account_secrets;
-mod atomic;
 pub mod authorize;
 pub mod clients;
 mod error;

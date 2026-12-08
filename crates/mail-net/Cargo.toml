@@ -40,6 +40,7 @@ reqwest = { workspace = true, features = ["rustls-no-provider", "json", "charset
 url.workspace = true
 # A Camo relay's signature on an image URL (`remote_image/route.rs`); both already in the tree.
 hmac.workspace = true
+hex.workspace = true
 sha1.workspace = true
 base64.workspace = true
 # The system resolver, for `account_discover::Dns` (SRV and MX, RFC 6186) and BIMI's TXT lookups

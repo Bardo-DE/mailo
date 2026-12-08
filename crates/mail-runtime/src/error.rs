@@ -3,17 +3,14 @@
 use mail_domain::{Retry, Retryable};
 use mail_net::{Failure, NetError};
 use mail_secrets::{CredentialError, SecretTrouble};
-use std::time::Duration;
 
 /// Something went wrong outside the protocol machines.
 #[derive(Debug, thiserror::Error)]
 pub enum RuntimeError {
-    #[error("cannot connect: {0}")]
-    Connect(#[source] Failure),
-    #[error("TLS: {0}")]
-    Tls(#[source] Failure),
-    #[error("io: {0}")]
-    Io(#[source] Failure),
+    /// A failure on the wire: a connection, a handshake, a request, a stall, or a transport that
+    /// cannot do what was asked. It is [`NetError`]'s, and answers [`Retryable::retry`] as it does.
+    #[error(transparent)]
+    Net(#[from] NetError),
     #[error("protocol: {0}")]
     Proto(#[from] mail_proto::ProtoError),
     #[error("store: {0}")]
@@ -24,9 +21,6 @@ pub enum RuntimeError {
     Crypto(#[from] mail_crypto::CryptoError),
     #[error("secret store: {0}")]
     Secrets(#[source] Failure),
-    /// The machine wanted something the transport in use cannot provide.
-    #[error("unsupported io: {0}")]
-    UnsupportedIo(String),
     /// The account keeps its mail on this computer ([`mail_domain::Incoming::Local`]): there is
     /// no server to do this with. The field says what was attempted: "send from", "connect to".
     #[error("this account keeps its mail on this computer; there is no server to {0}")]
@@ -34,14 +28,6 @@ pub enum RuntimeError {
     /// The engine was asked to stop.
     #[error("cancelled")]
     Cancelled,
-    /// The other end went quiet for longer than `doing` may take: no byte, no acknowledgement,
-    /// no close. A NAT or a provider that drops a connection without a word leaves exactly
-    /// this, a socket that looks open and never speaks again, so waiting on is only a hang.
-    #[error("no answer from the server for {}s while {doing}", .after.as_secs())]
-    Stalled {
-        doing: &'static str,
-        after: Duration,
-    },
     /// Microsoft Graph answered, and not with acceptance. Classified where the status is read.
     #[error("{why}")]
     Graph { why: String, retry: Retry },
@@ -72,17 +58,9 @@ pub enum RuntimeError {
 impl Retryable for RuntimeError {
     fn retry(&self) -> Retry {
         match self {
-            // A dropped connection or a name that did not resolve this second. Reconnecting is
-            // the whole remedy, and the cost is one round trip.
-            // A connection that went silent is one that is gone, whatever the socket says: the
-            // same remedy, a new one.
-            RuntimeError::Connect(_) | RuntimeError::Io(_) | RuntimeError::Stalled { .. } => {
-                Retry::After(Duration::from_secs(5))
-            }
-            // Either the clock is wrong, the network is hostile, or the server really did
-            // present a bad chain. None of those is fixed by trying again in a loop, and
-            // retrying a rejected certificate is how a client teaches its user to ignore it.
-            RuntimeError::Tls(why) => Retry::Fatal(why.to_string()),
+            // The wire's own answer: reconnect for a dropped or silent connection, never for a
+            // rejected certificate.
+            RuntimeError::Net(e) => e.retry(),
             // A fact about the message, not about the network. Retrying rebuilds the same
             // bytes and fails the same way, forever.
             RuntimeError::Compose(e) => e.retry(),
@@ -93,7 +71,6 @@ impl Retryable for RuntimeError {
             RuntimeError::Store(e) => e.retry(),
             // Missing is a sign-in to ask for; a locked keyring is a wait (`SecretTrouble`).
             RuntimeError::Secrets(failure) => SecretTrouble::of_failure(failure).retry(),
-            RuntimeError::UnsupportedIo(why) => Retry::Fatal(why.clone()),
             // Nothing will change: the account has no server and never will.
             RuntimeError::NoServer(_) => Retry::Fatal(self.to_string()),
             // Not a failure: the user closed the app or switched accounts.
@@ -107,26 +84,13 @@ impl Retryable for RuntimeError {
     }
 }
 
-/// A failure on the wire is the runtime's failure of the same kind.
-impl From<NetError> for RuntimeError {
-    fn from(error: NetError) -> Self {
-        match error {
-            NetError::Connect(why) => RuntimeError::Connect(why),
-            NetError::Tls(why) => RuntimeError::Tls(why),
-            NetError::Io(why) => RuntimeError::Io(why),
-            NetError::Stalled { doing, after } => RuntimeError::Stalled { doing, after },
-            NetError::Unsupported(why) => RuntimeError::UnsupportedIo(why),
-        }
-    }
-}
-
 /// A failure over a credential is the runtime's failure of the same kind.
 impl From<CredentialError> for RuntimeError {
     fn from(error: CredentialError) -> Self {
         match error {
             CredentialError::Secrets(why) => RuntimeError::Secrets(why),
-            CredentialError::Io(why) => RuntimeError::Io(why),
-            CredentialError::Net(error) => error.into(),
+            CredentialError::Io(why) => RuntimeError::Net(NetError::Io(why)),
+            CredentialError::Net(error) => RuntimeError::Net(error),
         }
     }
 }

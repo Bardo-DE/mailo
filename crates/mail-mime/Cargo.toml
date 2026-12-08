@@ -23,9 +23,13 @@ thiserror.workspace = true
 # and in RFC 2047 encoded-words alike — is decoded as if it were UTF-8, which is to say lost.
 mail-parser.workspace = true
 mail-builder = "1"
+# The extension a file of a given type usually has (`parse.rs`): data only.
+mime_guess.workspace = true
 base64.workspace = true
 # Parses the URLs in `List-Unsubscribe`, which are untrusted.
 url.workspace = true
+# `%XX` in `mailto:` (`mailto.rs`).
+percent-encoding.workspace = true
 # Raw 8-bit headers (see `charset.rs`): decoding by label, and guessing when there is none.
 encoding_rs.workspace = true
 chardetng = { version = "1" }

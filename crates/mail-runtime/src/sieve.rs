@@ -8,7 +8,7 @@
 use crate::{Cancel, RuntimeError, drive};
 use jiff::Timestamp;
 use mail_domain::{Rule, Vacation};
-use mail_net::Transport;
+use mail_net::{NetError, Transport};
 use mail_proto::Credential;
 pub use mail_proto::sieve::Pushed;
 use mail_proto::sieve::{
@@ -81,9 +81,9 @@ pub async fn push(
     let caps = match manage(endpoint, auth, SieveJob::Status, cancel).await? {
         SieveOutcome::Status { caps, .. } => caps,
         other => {
-            return Err(RuntimeError::UnsupportedIo(format!(
+            return Err(RuntimeError::Net(NetError::Unsupported(format!(
                 "a status request answered as {other:?}"
-            )));
+            ))));
         }
     };
     let compiled = compile(rules, vacation, &caps.sieve, places, &auth.script_name, now);

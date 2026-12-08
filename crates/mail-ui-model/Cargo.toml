@@ -21,6 +21,8 @@ mail-client.workspace = true
 mail-accounts.workspace = true
 mail-domain.workspace = true
 mail-logic.workspace = true
+# A `mailto:` link, read (`ask.rs`).
+mail-mime.workspace = true
 base-words = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
 settings-types.workspace = true
 settings-store = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }

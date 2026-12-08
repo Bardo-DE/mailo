@@ -29,8 +29,7 @@
 use crate::credential::Credential;
 use crate::machine::{IoNeed, IoReady, Machine, Progress, ProtoError, Refusal};
 use crate::mutf7;
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
+use crate::sasl;
 use imap_proto::Response;
 use jiff::Timestamp;
 use mail_domain::SaslMech;
@@ -517,7 +516,7 @@ impl ImapSession {
     /// Rejects a credential containing CR, LF or NUL: those bytes would split a command, which
     /// is the shape of an IMAP injection.
     pub fn new(auth: ImapAuth, commands: Vec<ImapCommand>) -> Result<Self, ProtoError> {
-        if forbidden(&auth.username) || credential_forbidden(&auth.credential) {
+        if sasl::forbidden(&auth.username) || credential_forbidden(&auth.credential) {
             return Err(ProtoError::Malformed(
                 "credential contains CR, LF, or NUL".to_owned(),
             ));
@@ -850,8 +849,8 @@ impl ImapSession {
                         "PLAIN needs a password credential".to_owned(),
                     ));
                 };
-                let raw = crate::smtp::plain_raw(&self.auth.username, password.expose_secret());
-                format!("AUTHENTICATE PLAIN {}", crate::smtp::b64(&raw))
+                let raw = sasl::plain(&self.auth.username, password.expose_secret());
+                format!("AUTHENTICATE PLAIN {}", sasl::b64(&raw))
             }
             ImapCommand::Login => {
                 // RFC 3501 §6.2.3: a client MUST NOT issue LOGIN when the server advertises
@@ -895,11 +894,8 @@ impl ImapSession {
                 }
                 // Identical to Gmail's and to Exchange Online's, which is why adding Microsoft
                 // is a preset row rather than a second code path.
-                let initial = STANDARD.encode(format!(
-                    "user={}\x01auth=Bearer {}\x01\x01",
-                    self.auth.username,
-                    access.expose_secret()
-                ));
+                let initial =
+                    sasl::b64(&sasl::xoauth2(&self.auth.username, access.expose_secret()));
                 format!("AUTHENTICATE XOAUTH2 {initial}")
             }
             ImapCommand::Enable(capability) => format!("ENABLE {capability}"),
@@ -989,7 +985,7 @@ impl ImapSession {
         };
         // Whatever field a value came in through, a line break in it would end this command
         // and start another of the value's choosing.
-        if forbidden(&body) {
+        if sasl::forbidden(&body) {
             return Err(ProtoError::Malformed(
                 "a command contains CR, LF or NUL".to_owned(),
             ));
@@ -1798,14 +1794,10 @@ fn is_flag(flag: &str) -> bool {
             .all(|b| b.is_ascii_graphic() && !b"(){%*\"\\]".contains(&b))
 }
 
-fn forbidden(value: &str) -> bool {
-    value.bytes().any(|b| matches!(b, b'\r' | b'\n' | 0))
-}
-
 fn credential_forbidden(credential: &Credential) -> bool {
     match credential {
-        Credential::Password(p) => forbidden(p.expose_secret()),
-        Credential::OAuth { access } => forbidden(access.expose_secret()),
+        Credential::Password(p) => sasl::forbidden(p.expose_secret()),
+        Credential::OAuth { access } => sasl::forbidden(access.expose_secret()),
     }
 }
 

@@ -136,7 +136,7 @@ fn contexts(
             config: dir.join("config"),
             state: dir.join("state"),
         }),
-        mail_ui::ui::ask::Open::raise(),
+        mail_ui_model::ask::Open::raise(),
     )
     .with(printer)
     .with(dictionaries(dir))

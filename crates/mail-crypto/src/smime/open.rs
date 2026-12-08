@@ -16,14 +16,13 @@ use super::cert::Cert;
 use super::decrypt::decrypt;
 use super::keys::Identity;
 use super::verify::signed_data;
-use crate::openpgp::entity::{
-    ContentType, Entity, MAX_DEPTH, crlf, field_name, fields, is_content_field,
-};
+use crate::openpgp::entity::{ContentType, Entity, MAX_DEPTH, crlf, is_content_field};
 use cms::content_info::ContentInfo;
 use cms::enveloped_data::{EnvelopedData, RecipientIdentifier, RecipientInfo, RecipientInfos};
 use der::{Decode, Encode};
 use jiff::Timestamp;
 use mail_domain::{BadSignature, Coverage, SmimeEncryption, SmimeVerification};
+use mail_mime::header::{field_name, fields};
 
 /// What [`open`] may use.
 #[derive(Debug, Clone, Copy)]
@@ -101,12 +100,11 @@ impl RecipientId {
 
 impl std::fmt::Display for RecipientId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let hex = |bytes: &[u8]| -> String { bytes.iter().map(|b| format!("{b:02X}")).collect() };
         match self {
             RecipientId::IssuerSerial { issuer, serial } => {
-                write!(f, "serial {} from {issuer}", hex(serial))
+                write!(f, "serial {} from {issuer}", hex::encode_upper(serial))
             }
-            RecipientId::KeyId(id) => write!(f, "key id {}", hex(id)),
+            RecipientId::KeyId(id) => write!(f, "key id {}", hex::encode_upper(id)),
             RecipientId::KeyAgreement => f.write_str("an elliptic-curve (key agreement) recipient"),
         }
     }

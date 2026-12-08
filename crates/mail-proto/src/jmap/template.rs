@@ -26,14 +26,15 @@ pub fn expand(template: &str, values: &[(&str, &str)]) -> String {
     out
 }
 
+/// RFC 3986's unreserved set: everything else is escaped.
+const UNRESERVED: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
+    .remove(b'-')
+    .remove(b'.')
+    .remove(b'_')
+    .remove(b'~');
+
 fn encode(value: &str, out: &mut String) {
-    for byte in value.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
-            out.push(byte as char);
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
+    out.extend(percent_encoding::utf8_percent_encode(value, UNRESERVED));
 }
 
 #[cfg(test)]

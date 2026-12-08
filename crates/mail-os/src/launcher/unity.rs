@@ -10,6 +10,7 @@
 //! session bus in the window (`launcher/session.rs`), a recorder in the tests.
 
 use super::{Badge, Unread};
+use mail_domain::app::DESKTOP_ID;
 
 /// The interface the signal is emitted on.
 pub const INTERFACE: &str = "com.canonical.Unity.LauncherEntry";
@@ -20,9 +21,6 @@ pub const MEMBER: &str = "Update";
 /// The object path it is emitted from. Docks read the interface and the URI, not the path; this
 /// is libunity's shape, under mailo's own name.
 pub const PATH: &str = "/com/canonical/unity/launcherentry/mailo";
-
-/// The desktop entry mailo installs (`packaging/org.bardo.Mail.desktop`), outside a Flatpak.
-pub const DESKTOP_ID: &str = "org.bardo.Mail";
 
 /// One `Update`: the arguments of the signal, before any bus has touched them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,8 +35,8 @@ pub struct Update {
 
 /// The desktop file id mailo's entry is installed under.
 ///
-/// Outside a sandbox, `org.bardo.Mail`. Inside a Flatpak, the entry is exported renamed to the app id
-/// (`io.github.PoHsuanLai.mailo.desktop`, `packaging/flatpak`), and the sandbox names that id in
+/// Outside a sandbox, [`DESKTOP_ID`]. Inside a Flatpak, the entry is exported renamed to the app id
+/// (`<BUNDLE_ID>.desktop`, `packaging/flatpak`), and the sandbox names that id in
 /// `FLATPAK_ID`, which is what `flatpak_id` is. An empty one is no id.
 pub fn desktop_id(flatpak_id: Option<&str>) -> &str {
     match flatpak_id.map(str::trim) {
@@ -95,6 +93,7 @@ impl<B: Bus> Badge for Unity<B> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mail_domain::app::BUNDLE_ID;
     use std::sync::Mutex;
 
     #[test]
@@ -150,14 +149,10 @@ mod tests {
     #[test]
     fn the_entry_is_mailo_s_own_or_the_flatpak_s() {
         const CASES: &[(&str, Option<&str>, &str)] = &[
-            ("not sandboxed", None, "org.bardo.Mail"),
-            (
-                "in the Flatpak",
-                Some("io.github.PoHsuanLai.mailo"),
-                "io.github.PoHsuanLai.mailo",
-            ),
-            ("an empty FLATPAK_ID", Some(""), "org.bardo.Mail"),
-            ("a blank one", Some("  "), "org.bardo.Mail"),
+            ("not sandboxed", None, DESKTOP_ID),
+            ("in the Flatpak", Some(BUNDLE_ID), BUNDLE_ID),
+            ("an empty FLATPAK_ID", Some(""), DESKTOP_ID),
+            ("a blank one", Some("  "), DESKTOP_ID),
         ];
         for &(name, flatpak, expect) in CASES {
             assert_eq!(desktop_id(flatpak), expect, "{name}");
@@ -173,12 +168,12 @@ mod tests {
             root.join(format!("{DESKTOP_ID}.desktop")).is_file(),
             "packaging/{DESKTOP_ID}.desktop"
         );
-        let manifest = std::fs::read_to_string(root.join("flatpak/io.github.PoHsuanLai.mailo.yml"))
+        let manifest = std::fs::read_to_string(root.join(format!("flatpak/{BUNDLE_ID}.yml")))
             .expect("the Flatpak manifest");
         assert!(
             manifest
                 .lines()
-                .any(|line| line.trim() == "app-id: io.github.PoHsuanLai.mailo"),
+                .any(|line| line.trim() == format!("app-id: {BUNDLE_ID}")),
             "the manifest's app id moved"
         );
         assert!(

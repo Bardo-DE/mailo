@@ -6,9 +6,6 @@ use super::Failure;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-/// The bundle identifier every mailo.app has (`packaging/macos/bundle.sh`).
-pub const IDENTIFIER: &str = "io.github.PoHsuanLai.mailo";
-
 /// The app in `zip`, unpacked into `dir/staged-<build>`, once it is a mailo.app of build `build`
 /// whose signature holds. What an earlier stage of the same build left there goes first; another
 /// build's is left for [`tidy`].
@@ -34,7 +31,7 @@ pub fn stage(zip: &Path, dir: &Path, build: u64) -> Result<PathBuf, Failure> {
         .map_err(unpack)
     };
     let identifier = said("CFBundleIdentifier")?;
-    if identifier != IDENTIFIER {
+    if identifier != mail_domain::app::BUNDLE_ID {
         return Err(unpack(format!("it holds {identifier}, not mailo")));
     }
     let holds = said("CFBundleVersion")?;

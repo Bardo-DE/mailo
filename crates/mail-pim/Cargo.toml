@@ -18,6 +18,9 @@ name = "mail_pim"
 [dependencies]
 mail-domain.workspace = true
 thiserror.workspace = true
+# `=XX` in quoted-printable values and `%XX` in member URIs.
+hex.workspace = true
+percent-encoding.workspace = true
 jiff.workspace = true
 # Charsets named by vCard 2.1's `CHARSET` parameter. Already in the tree through reqwest.
 encoding_rs.workspace = true

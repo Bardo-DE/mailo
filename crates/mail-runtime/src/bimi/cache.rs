@@ -54,7 +54,7 @@ pub fn cached(dir: &Path, domain: &str, now: Timestamp) -> Cached {
         None if age < NONE_FOR => Cached::None,
         Some(hash) if age < LOGO_FOR && is_hex(&hash) => {
             match std::fs::read(png_path(dir, &domain, &hash)) {
-                Ok(png) if png.starts_with(PNG_MAGIC) && hex(&png) == hash => Cached::Logo(png),
+                Ok(png) if png.starts_with(PNG_MAGIC) && digest(&png) == hash => Cached::Logo(png),
                 _ => Cached::Unknown,
             }
         }
@@ -78,16 +78,16 @@ pub fn remember(
         .ok() // No index, or one that does not read: no earlier picture to clear away.
         .and_then(|bytes| serde_json::from_slice::<Index>(&bytes).ok())
         .and_then(|index| index.logo);
-    let hash = png.map(hex);
+    let hash = png.map(digest);
     if let (Some(png), Some(hash)) = (png, &hash) {
-        write_atomic(&png_path(dir, &domain, hash), png)?;
+        mail_store::write_atomic(&png_path(dir, &domain, hash), png, None)?;
     }
     let index = Index {
         checked: now,
         logo: hash.clone(),
     };
     let json = serde_json::to_vec(&index).map_err(std::io::Error::other)?;
-    write_atomic(&index_path(dir, &domain), &json)?;
+    mail_store::write_atomic(&index_path(dir, &domain), &json, None)?;
     if let Some(old) = before
         && Some(&old) != hash.as_ref()
         && is_hex(&old)
@@ -109,19 +109,12 @@ fn png_path(dir: &Path, domain: &str, hash: &str) -> PathBuf {
 }
 
 /// The first 16 bytes of the SHA-256, hex.
-fn hex(bytes: &[u8]) -> String {
-    sha2::Sha256::digest(bytes)[..16]
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+fn digest(bytes: &[u8]) -> String {
+    hex::encode(&sha2::Sha256::digest(bytes)[..16])
 }
 
 fn is_hex(text: &str) -> bool {
     text.len() == 32 && text.bytes().all(|b| b.is_ascii_hexdigit())
-}
-
-fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    mail_store::write_atomic(path, bytes, None)
 }
 
 #[cfg(test)]

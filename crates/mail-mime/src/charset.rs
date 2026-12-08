@@ -18,6 +18,7 @@
 //! and an address share one field: `From: <GBK bytes> <a@b>` has to be decoded as a whole for
 //! the address parser to see the angle brackets where they are.
 
+use crate::header::{fields, split_head};
 use chardetng::{EncodingDetector, Iso2022JpDetection, Utf8Detection};
 use encoding_rs::Encoding;
 use mail_parser::{MessageParser, MimeHeaders};
@@ -28,8 +29,7 @@ use mail_parser::{MessageParser, MimeHeaders};
 /// The body is carried over byte for byte: its own `Content-Type` says how to read it, and a
 /// part's bytes are not this function's to reinterpret.
 pub(crate) fn headers_as_utf8(raw: &[u8]) -> Option<Vec<u8>> {
-    let end = header_end(raw);
-    let head = &raw[..end];
+    let (head, body) = split_head(raw);
     if std::str::from_utf8(head).is_ok() {
         return None;
     }
@@ -51,7 +51,7 @@ pub(crate) fn headers_as_utf8(raw: &[u8]) -> Option<Vec<u8>> {
             out.extend_from_slice(text.as_bytes());
         }
     }
-    out.extend_from_slice(&raw[end..]);
+    out.extend_from_slice(body);
     Some(out)
 }
 
@@ -165,67 +165,9 @@ fn tld_of(email: &str) -> Option<Vec<u8>> {
     .then(|| label.into_bytes())
 }
 
-/// Where the header block ends: after the blank line that separates it from the body, or the
-/// whole message when there is none.
-fn header_end(raw: &[u8]) -> usize {
-    let mut at = 0;
-    while at < raw.len() {
-        let line_end = raw[at..]
-            .iter()
-            .position(|b| *b == b'\n')
-            .map_or(raw.len(), |p| at + p + 1);
-        let line = &raw[at..line_end];
-        if line == b"\n" || line == b"\r\n" {
-            return at;
-        }
-        at = line_end;
-    }
-    raw.len()
-}
-
-/// The header block split into fields, each with its continuation lines and line endings, so
-/// that concatenating them gives back the block exactly.
-fn fields(head: &[u8]) -> Vec<&[u8]> {
-    let mut out = Vec::new();
-    let mut start = 0;
-    let mut at = 0;
-    while at < head.len() {
-        let line_end = head[at..]
-            .iter()
-            .position(|b| *b == b'\n')
-            .map_or(head.len(), |p| at + p + 1);
-        let next = head.get(line_end).copied();
-        // A field ends where the next line does not begin with folding whitespace.
-        if !matches!(next, Some(b' ' | b'\t')) {
-            out.push(&head[start..line_end]);
-            start = line_end;
-        }
-        at = line_end;
-    }
-    if start < head.len() {
-        out.push(&head[start..]);
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn fields_reassemble_to_the_block() {
-        let head = b"A: 1\r\nB: 2\r\n  more\r\n\tand more\r\nC: 3";
-        let split = fields(head);
-        assert_eq!(split.len(), 3);
-        assert_eq!(split.concat(), head.to_vec());
-    }
-
-    #[test]
-    fn the_header_block_ends_at_the_blank_line() {
-        assert_eq!(header_end(b"A: 1\r\n\r\nbody"), 6);
-        assert_eq!(header_end(b"A: 1\n\nbody"), 5);
-        assert_eq!(header_end(b"A: 1\r\n"), 6);
-    }
 
     #[test]
     fn a_hostile_domain_is_no_hint_rather_than_a_panic() {

@@ -52,8 +52,8 @@ fn main() {
     // holding what the link asks for. The window makes the draft once it is open.
     // What the window is asked, which a second `mailo` would hand the window of its Profile that
     // is running, once the Profile is known (below).
-    let start = match mail_ui::ui::ask::parse_args(&args) {
-        Some(Ok(ask)) => Some(mail_ui::ui::ask::Open { ask, token: None }),
+    let start = match mail_ui_model::ask::parse_args(&args) {
+        Some(Ok(ask)) => Some(mail_ui_model::ask::Open { ask, token: None }),
         Some(Err(message)) => {
             eprintln!("{message}");
             std::process::exit(2);
@@ -123,7 +123,11 @@ fn main() {
     // is never handed to. No window running (or no bus) is the ordinary start below.
     let token = std::env::var("XDG_ACTIVATION_TOKEN").ok();
     if let Some(start) = &start
-        && mail_ui::handoff::deliver(chosen.id(), &*start.ask, token.as_deref())
+        && mail_os::handoff::deliver(
+            chosen.id(),
+            &mail_ui_model::ask::Ask::uri(&*start.ask),
+            token.as_deref(),
+        )
     {
         return;
     }
@@ -179,8 +183,7 @@ fn main() {
                 .map(|root| mail_ui_model::settings::load(&root))
                 .unwrap_or_default()
                 .window
-                .provider_marks
-                .into(),
+                .provider_marks,
         };
         // What mailo wrote before the UI kit: read only, for Spaces made before theme and motion
         // were theirs.
@@ -209,7 +212,7 @@ fn main() {
             spaces,
             dirs,
             Some(roots.config.clone()),
-            start.unwrap_or_else(mail_ui::ui::ask::Open::raise),
+            start.unwrap_or_else(mail_ui_model::ask::Open::raise),
         ) {
             eprintln!("mailo: the window could not open: {why}");
             std::process::exit(1);

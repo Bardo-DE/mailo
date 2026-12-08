@@ -20,8 +20,8 @@ impl Source {
     /// mailo's own repository.
     pub fn github() -> Self {
         Self {
-            api: "https://api.github.com/repos/Bardo-DE/mailo".into(),
-            download: "https://github.com/Bardo-DE/mailo/releases/download".into(),
+            api: mail_domain::app::RELEASES_API.into(),
+            download: mail_domain::app::RELEASES_DOWNLOAD.into(),
         }
     }
 }

@@ -1,4 +1,4 @@
-//! The bus side: `org.bardo.IntentProvider1` at [`PATH`], on the name [`APP`].
+//! The bus side: `org.bardo.IntentProvider1` at [`PATH`], on the name [`DESKTOP_ID`].
 //!
 //! Each member decodes the JSON text of its argument, calls the [`Provider`] and answers JSON
 //! text. Only the router calls a provider: a method call from any other connection is refused,
@@ -9,7 +9,8 @@
 //! router declares it, by a test.
 
 use super::wire::{Invocation, SuggestAsk, answer_of};
-use super::{APP, PATH, Provider, ROUTER};
+use super::{PATH, Provider, ROUTER};
+use mail_domain::app::DESKTOP_ID;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::collections::HashMap;
@@ -23,7 +24,7 @@ use zbus::zvariant::OwnedValue;
 pub enum ServeError {
     /// The bus could not be reached, or refused something.
     Bus(zbus::Error),
-    /// Another process already answers for [`APP`].
+    /// Another process already answers for [`DESKTOP_ID`].
     Taken,
 }
 
@@ -31,7 +32,7 @@ impl std::fmt::Display for ServeError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             ServeError::Bus(why) => write!(f, "the session bus: {why}"),
-            ServeError::Taken => write!(f, "another process already answers for {APP}"),
+            ServeError::Taken => write!(f, "another process already answers for {DESKTOP_ID}"),
         }
     }
 }
@@ -177,7 +178,7 @@ impl Object {
     async fn index_stale(emitter: &SignalEmitter<'_>, epoch: u64) -> zbus::Result<()>;
 }
 
-/// Export `provider` at [`PATH`] on `connection` and claim [`APP`]. Returns once the name is
+/// Export `provider` at [`PATH`] on `connection` and claim [`DESKTOP_ID`]. Returns once the name is
 /// ours; the connection keeps serving. A name that is taken is not queued for: a second
 /// `mailo intents` has nothing to do.
 pub async fn serve_on(connection: &zbus::Connection, provider: Provider) -> Result<(), ServeError> {
@@ -186,7 +187,7 @@ pub async fn serve_on(connection: &zbus::Connection, provider: Provider) -> Resu
         .at(PATH, Object { provider })
         .await?;
     let reply = connection
-        .request_name_with_flags(APP, fdo::RequestNameFlags::DoNotQueue.into())
+        .request_name_with_flags(DESKTOP_ID, fdo::RequestNameFlags::DoNotQueue.into())
         .await
         .map_err(|why| match why {
             zbus::Error::NameTaken => ServeError::Taken,

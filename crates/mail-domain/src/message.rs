@@ -33,14 +33,9 @@ pub enum MessageKey {
 /// Serde helper: a 32-byte digest as lowercase hex.
 mod hex32 {
     use serde::{Deserialize, Deserializer, Serializer, de::Error};
-    use std::fmt::Write as _;
 
     pub fn serialize<S: Serializer>(bytes: &[u8; 32], s: S) -> Result<S::Ok, S::Error> {
-        let mut out = String::with_capacity(64);
-        for b in bytes {
-            let _ = write!(out, "{b:02x}");
-        }
-        s.serialize_str(&out)
+        s.serialize_str(&hex::encode(bytes))
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<[u8; 32], D::Error> {
@@ -53,14 +48,7 @@ mod hex32 {
             )));
         }
         let mut out = [0u8; 32];
-        // `as_chunks` rather than `chunks_exact`: the length is already known to be 64, so the
-        // remainder is provably empty and the pair arrives as a `[u8; 2]` instead of a slice
-        // that might not be two long.
-        let (pairs, rest) = raw.as_chunks::<2>();
-        debug_assert!(rest.is_empty(), "64 is even");
-        for (slot, pair) in out.iter_mut().zip(pairs) {
-            *slot = crate::hex::byte(pair).ok_or_else(|| D::Error::custom("not a hex digit"))?;
-        }
+        hex::decode_to_slice(raw, &mut out).map_err(|_| D::Error::custom("not a hex digit"))?;
         Ok(out)
     }
 }

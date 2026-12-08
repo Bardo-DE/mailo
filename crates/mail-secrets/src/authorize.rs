@@ -172,23 +172,16 @@ pub async fn sign_in_told(
     })
 }
 
-/// Graph's scope for reading the signed-in person's own profile, which is where a Microsoft
-/// account's address is.
-pub const MICROSOFT_PROFILE_SCOPE: &str = "https://graph.microsoft.com/User.Read";
-
 /// What a sign-in asks for beyond an account's own scopes, so that [`whoami`] can read whose
 /// account it is: Google's `email` (its mail scopes already carry it) and Graph's profile for
 /// Microsoft, whose mail token is for Exchange and says nothing of the person.
 pub fn identity_scopes(issuer: Issuer) -> &'static [&'static str] {
     match issuer {
         Issuer::Google => &["email"],
-        Issuer::Microsoft => &[MICROSOFT_PROFILE_SCOPE],
+        Issuer::Microsoft => &[mail_domain::presets::GRAPH_PROFILE_SCOPE],
         _ => &[],
     }
 }
-
-/// Graph's `/me`: who an access token for Graph is for.
-const GRAPH_ME: &str = "https://graph.microsoft.com/v1.0/me";
 
 /// Where [`whoami`] reads an account's address: OpenID Connect's userinfo at Google, Graph's
 /// `/me` at Microsoft. A test points them at itself.
@@ -202,7 +195,7 @@ impl Default for Profiles {
     fn default() -> Self {
         Profiles {
             google: "https://openidconnect.googleapis.com/v1/userinfo".to_owned(),
-            microsoft: GRAPH_ME.to_owned(),
+            microsoft: mail_domain::presets::GRAPH_ME.to_owned(),
         }
     }
 }
@@ -237,7 +230,7 @@ pub async fn whoami(
             let minted = crate::tokens::refresh(
                 client,
                 refresh.expose(),
-                &[MICROSOFT_PROFILE_SCOPE.to_owned()],
+                &[mail_domain::presets::GRAPH_PROFILE_SCOPE.to_owned()],
                 now,
             )
             .await?;

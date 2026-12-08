@@ -91,7 +91,7 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
     let config = AppConfig::new(TITLE, size())
         .with_last_window(resident.last_window())
         .with_handle(app.clone())
-        .with_app_id(AppId(crate::APP_ID.to_owned()))
+        .with_app_id(AppId(mail_domain::app::DESKTOP_ID.to_owned()))
         .with_net(original.net())
         .with_frame_links(original.links())
         // ⌘+, ⌘− and ⌘0 are the reader's text size (`reading.text_zoom`), as in Mail, kept in
@@ -287,7 +287,7 @@ pub fn contexts(
     look: Appearance,
     spaces: Option<Spaces>,
     dirs: Option<WindowDirs>,
-    start: crate::ui::ask::Open,
+    start: mail_ui_model::ask::Open,
 ) -> RootContexts {
     contexts_passing(
         client,
@@ -307,7 +307,7 @@ pub fn contexts_passing(
     look: Appearance,
     spaces: Option<Spaces>,
     dirs: Option<WindowDirs>,
-    start: crate::ui::ask::Open,
+    start: mail_ui_model::ask::Open,
     pass: mail_client::fetch::Pass,
 ) -> RootContexts {
     window_contexts(client, look, spaces, dirs, start).with(mail_ui_kit::fetching::Passer(pass))
@@ -319,7 +319,7 @@ fn window_contexts(
     look: Appearance,
     spaces: Option<Spaces>,
     dirs: Option<WindowDirs>,
-    start: crate::ui::ask::Open,
+    start: mail_ui_model::ask::Open,
 ) -> RootContexts {
     let looks = mail_ui_kit::cache::looks();
     // The accounts and saved views read before the first window asks, so its first frame has its

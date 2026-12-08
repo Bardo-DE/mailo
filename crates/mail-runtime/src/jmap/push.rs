@@ -11,7 +11,8 @@ use super::JmapEngine;
 use crate::pass::due_alarm;
 use crate::{Cancel, RuntimeError, Woke};
 use jiff::Timestamp;
-use mail_net::Failure;
+use mail_net::clients::Redirects;
+use mail_net::{Failure, NetError};
 use mail_proto::jmap::{EventKind, EventStream, StateChange};
 use std::time::Duration;
 
@@ -86,10 +87,10 @@ impl JmapEngine {
         let synced = self.cursor()?;
         // Its own client: the shared one times a request out after thirty seconds, and a stream
         // is one request that lasts as long as it is useful.
-        let http = mail_net::roots::trusting_system(reqwest::Client::builder())
-            .connect_timeout(Duration::from_secs(30))
-            .build()
-            .map_err(|e| RuntimeError::Connect(Failure::new("cannot build an HTTP client", e)))?;
+        let http = mail_net::clients::build(
+            mail_net::clients::account_builder(Redirects::Standard)
+                .connect_timeout(Duration::from_secs(30)),
+        )?;
         let Some(mut response) = client.events(&http, PING).await? else {
             return Ok(false);
         };
@@ -102,7 +103,8 @@ impl JmapEngine {
                 () = tokio::time::sleep(PING * 3) => return Ok(false),
                 () = tokio::time::sleep_until(deadline) => return Ok(false),
             };
-            let Some(bytes) = chunk.map_err(|e| RuntimeError::Io(Failure::new("JMAP push", e)))?
+            let Some(bytes) =
+                chunk.map_err(|e| RuntimeError::Net(NetError::Io(Failure::new("JMAP push", e))))?
             else {
                 return Ok(false);
             };

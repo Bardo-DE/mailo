@@ -9,7 +9,6 @@
 //! mailo's.
 
 use super::{Provider, outcome, threads::threads_of, token::Token};
-use crate::APP;
 use crate::wire::{
     AppRefusal, EntityId, Invocation, Label, Labelled, Outcome, Output, Preview, UndoFault,
 };
@@ -18,6 +17,7 @@ use jiff::tz::TimeZone;
 use mail_core::Store;
 use mail_core::compose;
 use mail_domain::AccountId;
+use mail_domain::app::DESKTOP_ID;
 use mail_domain::{Address, Draft, DraftId, MessageId, SendState};
 
 /// The addresses in `text` (a comma-separated list, as a person types it), or why not.
@@ -57,13 +57,13 @@ impl Provider {
         )
         .map_err(|why| AppRefusal::Failed(why.to_string()))?;
         let id = EntityId {
-            app: APP.to_owned(),
+            app: DESKTOP_ID.to_owned(),
             kind: "mail.draft".to_owned(),
             key: draft.id.to_string(),
         };
         let created = Labelled {
             value: Output::Entities(vec![id]),
-            label: Label::own(APP),
+            label: Label::own(DESKTOP_ID),
         };
         Ok(outcome(
             Some("Draft saved".to_owned()),
@@ -115,7 +115,7 @@ impl Provider {
             label: invocation
                 .label(param)
                 .cloned()
-                .unwrap_or_else(|| Label::own(APP)),
+                .unwrap_or_else(|| Label::own(DESKTOP_ID)),
         };
         Ok(Preview::Message {
             to: addresses(invocation.text("to"))?

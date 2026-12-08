@@ -6,8 +6,7 @@
 
 use crate::credential::Credential;
 use crate::machine::{IoNeed, IoReady, Machine, Progress, ProtoError, Refusal};
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
+use crate::sasl::{b64, forbidden, plain, xoauth2};
 use mail_domain::{SaslMech, Tls};
 use secrecy::ExposeSecret;
 use std::fmt;
@@ -902,7 +901,7 @@ fn on_auth(
         Phase::AuthPlain => {
             if reply.code == 334 {
                 let pass = password(&sign_in.credential)?;
-                let line = cmd(&b64(&plain_raw(&sign_in.username, pass)));
+                let line = cmd(&b64(&plain(&sign_in.username, pass)));
                 return Ok(continue_with(Phase::AuthPlainSent, vec![line], None));
             }
             finish_auth(reply, sub, envelope)
@@ -1316,10 +1315,8 @@ fn is_xchar(byte: u8) -> bool {
 }
 
 fn push_hex(out: &mut String, byte: u8) {
-    const HEX: &[u8; 16] = b"0123456789ABCDEF";
     out.push('+');
-    out.push(char::from(HEX[usize::from(byte >> 4)]));
-    out.push(char::from(HEX[usize::from(byte & 0x0f)]));
+    out.push_str(&hex::encode_upper([byte]));
 }
 
 /// Rewrite one address for a server that did not offer `SMTPUTF8`.
@@ -1421,7 +1418,7 @@ fn auth_command(mech: SaslMech, sign_in: &SignIn) -> Result<(Phase, Vec<u8>), Pr
             let pass = password(&sign_in.credential)?;
             let line = cmd(&format!(
                 "AUTH PLAIN {}",
-                b64(&plain_raw(&sign_in.username, pass))
+                b64(&plain(&sign_in.username, pass))
             ));
             Ok((Phase::AuthPlain, line))
         }
@@ -1430,7 +1427,7 @@ fn auth_command(mech: SaslMech, sign_in: &SignIn) -> Result<(Phase, Vec<u8>), Pr
             let token = access_token(&sign_in.credential)?;
             let line = cmd(&format!(
                 "AUTH XOAUTH2 {}",
-                b64(&xoauth2_raw(&sign_in.username, token))
+                b64(&xoauth2(&sign_in.username, token))
             ));
             Ok((Phase::AuthXoauth2, line))
         }
@@ -1466,31 +1463,6 @@ fn cmd(text: &str) -> Vec<u8> {
 
 fn ehlo_cmd(name: &str) -> Vec<u8> {
     cmd(&format!("EHLO {name}"))
-}
-
-pub(crate) fn b64(bytes: &[u8]) -> String {
-    STANDARD.encode(bytes)
-}
-
-/// `\0 username \0 password`, as RFC 4616 defines the PLAIN initial response.
-pub(crate) fn plain_raw(user: &str, pass: &str) -> Vec<u8> {
-    let mut raw = Vec::with_capacity(user.len() + pass.len() + 2);
-    raw.push(0);
-    raw.extend_from_slice(user.as_bytes());
-    raw.push(0);
-    raw.extend_from_slice(pass.as_bytes());
-    raw
-}
-
-/// `user=<addr>\x01auth=Bearer <token>\x01\x01`.
-fn xoauth2_raw(user: &str, token: &str) -> Vec<u8> {
-    let mut raw = Vec::with_capacity(user.len() + token.len() + 20);
-    raw.extend_from_slice(b"user=");
-    raw.extend_from_slice(user.as_bytes());
-    raw.extend_from_slice(b"\x01auth=Bearer ");
-    raw.extend_from_slice(token.as_bytes());
-    raw.extend_from_slice(b"\x01\x01");
-    raw
 }
 
 /// `message` with every line break CRLF: a lone CR or a lone LF becomes CRLF.
@@ -1623,7 +1595,7 @@ fn validate(sub: &Submission) -> Result<(), ProtoError> {
     let Authentication::SignIn(sign_in) = &sub.auth else {
         return Ok(());
     };
-    if sign_in.username.is_empty() || has_break(&sign_in.username) {
+    if sign_in.username.is_empty() || forbidden(&sign_in.username) {
         return Err(invalid("username is empty or contains a line break"));
     }
     match &sign_in.credential {
@@ -1660,10 +1632,6 @@ fn is_mailbox(value: &str) -> bool {
         && !value
             .bytes()
             .any(|b| matches!(b, b'\r' | b'\n' | b'\0' | b'<' | b'>' | b' '))
-}
-
-fn has_break(value: &str) -> bool {
-    value.bytes().any(|b| matches!(b, b'\r' | b'\n' | b'\0'))
 }
 
 /// Remove anything we know is a secret from an error string.
@@ -1714,7 +1682,7 @@ fn secret_strings(sub: &Submission) -> Vec<String> {
             let pass = pass.expose_secret();
             push_secret(&mut out, pass);
             if !pass.is_empty() {
-                out.push(b64(&plain_raw(&sign_in.username, pass)));
+                out.push(b64(&plain(&sign_in.username, pass)));
                 out.push(b64(pass.as_bytes()));
             }
         }
@@ -1722,7 +1690,7 @@ fn secret_strings(sub: &Submission) -> Vec<String> {
             let access = access.expose_secret();
             push_secret(&mut out, access);
             if !access.is_empty() {
-                out.push(b64(&xoauth2_raw(&sign_in.username, access)));
+                out.push(b64(&xoauth2(&sign_in.username, access)));
                 out.push(b64(access.as_bytes()));
             }
         }
@@ -1797,19 +1765,6 @@ mod tests {
             access_token(&Credential::password("pw")),
             Err(ProtoError::Unsupported(_))
         ));
-    }
-
-    #[test]
-    fn plain_initial_response_matches_rfc4616() {
-        let raw = plain_raw("tim", "tanstaaftanstaaf");
-        assert_eq!(raw, b"\0tim\0tanstaaftanstaaf");
-        assert_eq!(b64(&raw), "AHRpbQB0YW5zdGFhZnRhbnN0YWFm");
-    }
-
-    #[test]
-    fn xoauth2_initial_response_is_the_bearer_form() {
-        let raw = xoauth2_raw("user@example.com", "tok");
-        assert_eq!(raw, b"user=user@example.com\x01auth=Bearer tok\x01\x01");
     }
 
     #[test]
@@ -2363,7 +2318,7 @@ mod tests {
         assert!(rendered.contains("receipt"));
         assert!(rendered.contains("redacted"));
         assert!(!rendered.contains(PASSWORD));
-        let encoded = b64(&plain_raw("ada@example.com", PASSWORD));
+        let encoded = b64(&plain("ada@example.com", PASSWORD));
         assert!(!rendered.contains(&encoded));
     }
 

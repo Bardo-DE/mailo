@@ -7,10 +7,8 @@
 //! only, redirects included: a key fetched in the clear could be anyone's.
 
 use crate::NetError;
-use crate::error::Failure;
 use mail_crypto::openpgp::Cert;
 use mail_crypto::openpgp::wkd::{WkdUrls, key_from_answer, urls};
-use reqwest::redirect::Policy;
 use std::time::Duration;
 
 /// How long one request may take. Someone is composing and waiting on the answer.
@@ -23,24 +21,14 @@ const MAX_ANSWER: usize = 1024 * 1024;
 ///
 /// A builder so a test can add a root it trusts and point the names at a local listener.
 pub fn client_builder() -> reqwest::ClientBuilder {
-    crate::public::guarded(reqwest::Client::builder())
+    crate::clients::public_builder(crate::clients::Redirects::HttpsUpTo(3))
         .timeout(TIMEOUT)
         .connect_timeout(TIMEOUT)
-        .https_only(true)
-        .redirect(Policy::custom(|attempt| {
-            if attempt.previous().len() >= 3 || !crate::public::url_is_public(attempt.url()) {
-                attempt.stop()
-            } else {
-                attempt.follow()
-            }
-        }))
 }
 
 /// [`client_builder`], built.
 pub fn client() -> Result<reqwest::Client, NetError> {
-    client_builder()
-        .build()
-        .map_err(|e| NetError::Connect(Failure::new("cannot build an HTTP client", e)))
+    crate::clients::build(client_builder())
 }
 
 /// `address`'s key from its domain's Web Key Directory. `Ok(None)` when neither method has

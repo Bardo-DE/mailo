@@ -59,7 +59,7 @@ fn a_damaged_settings_file_is_asked_about_and_kept_aside_before_the_window_opens
         mail_ui_kit::view::Appearance::default(),
         None,
         Some(dirs.clone()),
-        mail_ui::ui::ask::Open::raise(),
+        mail_ui_model::ask::Open::raise(),
     )
     .with(Found(found))
     .with(DesktopSettings {

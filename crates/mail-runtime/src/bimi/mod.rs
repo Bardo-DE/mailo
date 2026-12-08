@@ -30,6 +30,7 @@ use jiff::Timestamp;
 use mail_crypto::smime::Cert;
 use mail_crypto::vmc::{self, MarkProblem};
 use mail_mime::bimi::{self, BimiRecord};
+use mail_net::clients::Redirects;
 use mail_net::http::BodyError;
 use mail_net::lookup::{Miss, SystemDns};
 use std::future::Future;
@@ -65,20 +66,9 @@ impl Txt for SystemDns {
 ///
 /// A builder so a test can trust its own certificate and point names at a local listener.
 pub fn client_builder() -> reqwest::ClientBuilder {
-    mail_net::public::guarded(reqwest::Client::builder())
+    mail_net::clients::public_builder(Redirects::HttpsUpTo(REDIRECTS))
         .timeout(PER_REQUEST)
         .connect_timeout(PER_REQUEST)
-        .https_only(true)
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            if attempt.previous().len() >= REDIRECTS
-                || attempt.url().scheme() != "https"
-                || !mail_net::public::url_is_public(attempt.url())
-            {
-                attempt.stop()
-            } else {
-                attempt.follow()
-            }
-        }))
 }
 
 /// The resolver and the HTTP client a logo lookup asks with, built once per process.

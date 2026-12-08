@@ -157,12 +157,17 @@ tokio = "1"
 base64 = "0.22"
 blake3 = "1"
 encoding_rs = "0.8"
+const_format = "0.2"
 flate2 = "1.1.10"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
+hex = "0.4"
 hmac = "0.12"
 image = { version = "0.25.6", default-features = false, features = ["png"] }
 mail-parser = { version = "0.11", features = ["full_encoding"] }
+# The extension <-> media type table (data only, no I/O); default features for the reverse lookup.
+mime_guess = "2"
 parking_lot = "0.12"
+percent-encoding = "2"
 # Patched below to the rev bardo builds its PDF renderer from, so the tree holds one pdfrum.
 pdfrum = { version = "0.5", default-features = false, features = ["vello-cpu"] }
 proptest = "1"
@@ -173,6 +178,7 @@ reqwest = { version = "0.13", default-features = false }
 serde_json = "1"
 sha1 = "0.10"
 sha2 = "0.10"
+atomic-write-file = "0.2"
 tempfile = "3"
 tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
 toml = "1"

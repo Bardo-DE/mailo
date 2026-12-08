@@ -3,7 +3,7 @@
 //!
 //! Each connection is scripted in memory (`AccountEngine::with_dial`), so the clock can be paused and half an hour of silence costs nothing. Two promises are checked: a held
 //! IDLE is ended in protocol and issued again before RFC 2177's twenty-nine minutes, and an
-//! exchange that hears nothing at all ends as [`RuntimeError::Stalled`], which is answered by a
+//! exchange that hears nothing at all ends as [`NetError::Stalled`], which is answered by a
 //! new connection.
 
 use crate::fixture::now;
@@ -13,6 +13,7 @@ use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_engine::AccountEngine;
 use mail_engine::engine::Dial;
+use mail_net::NetError;
 use mail_net::testing::memory_transport;
 use mail_proto::backend::ImapBackend;
 use mail_proto::{ImapAuth, ImapCommand, ImapSession};
@@ -257,7 +258,7 @@ async fn a_held_idle_is_ended_and_issued_again_before_twenty_nine_minutes() {
 }
 
 /// A server that greets and then never answers: within [`mail_runtime::drive::QUIET`] the pass
-/// ends as [`RuntimeError::Stalled`], a failure that waits a little and connects again, and the
+/// ends as [`NetError::Stalled`], a failure that waits a little and connects again, and the
 /// next attempt opens a connection of its own rather than waiting on the dead one.
 #[tokio::test(start_paused = true)]
 async fn a_dead_read_is_stalled_and_the_next_attempt_connects_again() {
@@ -271,7 +272,10 @@ async fn a_dead_read_is_stalled_and_the_next_attempt_connects_again() {
         .sync(&inbox(), &mut cancel, now(), 200)
         .await
         .expect_err("a server that never answers does not complete a pass");
-    assert!(matches!(err, RuntimeError::Stalled { .. }), "{err:?}");
+    assert!(
+        matches!(err, RuntimeError::Net(NetError::Stalled { .. })),
+        "{err:?}"
+    );
     assert!(
         began.elapsed() <= mail_runtime::drive::QUIET + Duration::from_secs(1),
         "stalled only after {:?}",

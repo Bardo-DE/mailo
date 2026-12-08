@@ -66,7 +66,7 @@ pub fn environment() -> Environment {
 pub fn install_clients(clients: OAuthClients) {
     if CLIENTS.set(clients.clone()).is_ok() {
         // A personal Outlook.com or Hotmail address is refused until a client that takes personal
-        // accounts is registered (the placeholders in `packaging/oauth/clients.toml` are not).
+        // accounts is registered.
         mail_core::discover::judge_personal_microsoft_by(Some(clients));
     }
 }

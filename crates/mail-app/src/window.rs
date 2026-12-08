@@ -15,7 +15,7 @@ pub fn open(
     spaces: mail_ui_kit::space::Spaces,
     dirs: Option<mail_ui_kit::appearance::WindowDirs>,
     config: Option<std::path::PathBuf>,
-    start: mail_ui::ui::ask::Open,
+    start: mail_ui_model::ask::Open,
 ) -> Result<(), mail_ui::ui::LaunchError> {
     // The desktop launcher's copy of the recent conversations and the address book, kept while
     // the window runs, on threads of its own (`intents::index`).
