@@ -22,7 +22,7 @@ mail-mime.workspace = true
 jiff.workspace = true
 ammonia = "4"
 # The tokenizer ammonia and the renderer already use: the reader frame's kept CSS is read with it.
-cssparser = { version = "0.37" }
+cssparser = { version = "0.38" }
 base64.workspace = true
 # Already here through ammonia. Parses the URLs in a message's links and images, which are untrusted.
 url.workspace = true

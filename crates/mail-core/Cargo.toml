@@ -89,8 +89,7 @@ zeroize.workspace = true
 # sealing (`smime/`). rPGP's own `rand` generation; already in the tree. For every target: it had
 # been listed under Linux alone, where `pgp/` would not have built anywhere else.
 rand.workspace = true
-# A PDF attachment's pages (`preview.rs`): the UI kit rasterises only a first page. The same version
-# the UI kit names, so the tree holds one pdfrum.
+# A PDF attachment's pages (`preview.rs`): the UI kit rasterises only a first page.
 pdfrum = { workspace = true, optional = true }
 
 [dev-dependencies]

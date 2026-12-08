@@ -2115,7 +2115,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 2.0.119",
+ "syn 3.0.6",
 ]
 
 [[package]]
@@ -2593,7 +2593,7 @@ dependencies = [
  "subsecond",
  "thiserror 2.0.21",
  "tracing",
- "tungstenite 0.29.0",
+ "tungstenite",
 ]
 
 [[package]]
@@ -2866,7 +2866,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3132,7 +3132,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6056,7 +6056,7 @@ version = "0.1.0"
 dependencies = [
  "ammonia",
  "base64 0.22.1",
- "cssparser 0.37.0",
+ "cssparser 0.38.0",
  "html5ever",
  "jiff",
  "mailo-domain",
@@ -7279,19 +7279,18 @@ dependencies = [
 
 [[package]]
 name = "pdfrum"
-version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0219aedc87a3d9473e39deecdda755e74483dbf8fe9e9050f9d51e64e378357f"
+version = "0.5.3"
+source = "git+https://github.com/PoHsuanLai/pdfrum?rev=dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de#dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de"
 dependencies = [
  "kurbo",
- "pdfrum-common 0.5.0",
- "pdfrum-crypt 0.5.0",
- "pdfrum-doc 0.5.0",
- "pdfrum-filters 0.5.0",
- "pdfrum-font 0.5.0",
- "pdfrum-object 0.5.0",
- "pdfrum-page 0.5.0",
- "pdfrum-parser 0.5.0",
+ "pdfrum-common",
+ "pdfrum-crypt",
+ "pdfrum-doc",
+ "pdfrum-filters",
+ "pdfrum-font",
+ "pdfrum-object",
+ "pdfrum-page",
+ "pdfrum-parser",
  "pdfrum-raster-vello-cpu",
  "pdfrum-render",
  "pdfrum-text",
@@ -7305,41 +7304,21 @@ version = "0.5.3"
 source = "git+https://github.com/PoHsuanLai/pdfrum?rev=dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de#dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de"
 dependencies = [
  "anyrender",
- "pdfrum-common 0.5.3",
+ "pdfrum-common",
  "pdfrum-edit",
- "pdfrum-object 0.5.3",
+ "pdfrum-object",
  "peniko",
  "skrifa 0.47.0",
 ]
 
 [[package]]
 name = "pdfrum-cmap"
-version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "10f5823bbf2ed2af0368f7feab0cfbc4db65bf8a7b8d46c99385442ad61d3332"
-dependencies = [
- "pdfrum-common 0.5.0",
- "pdfrum-object 0.5.0",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "pdfrum-cmap"
 version = "0.5.3"
 source = "git+https://github.com/PoHsuanLai/pdfrum?rev=dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de#dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de"
 dependencies = [
- "pdfrum-common 0.5.3",
- "pdfrum-object 0.5.3",
+ "pdfrum-common",
+ "pdfrum-object",
  "thiserror 2.0.21",
-]
-
-[[package]]
-name = "pdfrum-common"
-version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6d29037dc447311f491609cfabcb64816c106f4508c51b9b775fc9ecf640d769"
-dependencies = [
- "kurbo",
 ]
 
 [[package]]
@@ -7352,25 +7331,6 @@ dependencies = [
 
 [[package]]
 name = "pdfrum-crypt"
-version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "24cb81671b14b6c4036bca4c3ae3884aef1bdc5f670af4d35f4d31506b98aeb8"
-dependencies = [
- "aes 0.9.3",
- "cbc 0.2.1",
- "cipher 0.5.2",
- "getrandom 0.4.3",
- "md-5 0.11.0",
- "pdfrum-object 0.5.0",
- "sha1 0.11.0",
- "sha2 0.11.0",
- "thiserror 2.0.21",
- "unicode-normalization",
- "zeroize",
-]
-
-[[package]]
-name = "pdfrum-crypt"
 version = "0.5.3"
 source = "git+https://github.com/PoHsuanLai/pdfrum?rev=dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de#dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de"
 dependencies = [
@@ -7379,7 +7339,7 @@ dependencies = [
  "cipher 0.5.2",
  "getrandom 0.4.3",
  "md-5 0.11.0",
- "pdfrum-object 0.5.3",
+ "pdfrum-object",
  "sha1 0.11.0",
  "sha2 0.11.0",
  "thiserror 2.0.21",
@@ -7389,32 +7349,15 @@ dependencies = [
 
 [[package]]
 name = "pdfrum-doc"
-version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ba009851966b4b51c7dd6b6a173ea63833bf371f159c9931cb71e0341fec5a34"
-dependencies = [
- "kurbo",
- "pdfrum-common 0.5.0",
- "pdfrum-filters 0.5.0",
- "pdfrum-font 0.5.0",
- "pdfrum-object 0.5.0",
- "pdfrum-page 0.5.0",
- "ryu",
- "thiserror 2.0.21",
- "unicode-bidi",
-]
-
-[[package]]
-name = "pdfrum-doc"
 version = "0.5.3"
 source = "git+https://github.com/PoHsuanLai/pdfrum?rev=dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de#dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de"
 dependencies = [
  "kurbo",
- "pdfrum-common 0.5.3",
- "pdfrum-filters 0.5.3",
- "pdfrum-font 0.5.3",
- "pdfrum-object 0.5.3",
- "pdfrum-page 0.5.3",
+ "pdfrum-common",
+ "pdfrum-filters",
+ "pdfrum-font",
+ "pdfrum-object",
+ "pdfrum-page",
  "ryu",
  "thiserror 2.0.21",
  "unicode-bidi",
@@ -7427,14 +7370,14 @@ source = "git+https://github.com/PoHsuanLai/pdfrum?rev=dea36b2adf11c1a53f5e92bfd
 dependencies = [
  "getrandom 0.4.3",
  "kurbo",
- "pdfrum-common 0.5.3",
- "pdfrum-crypt 0.5.3",
- "pdfrum-doc 0.5.3",
- "pdfrum-filters 0.5.3",
- "pdfrum-font 0.5.3",
- "pdfrum-object 0.5.3",
- "pdfrum-page 0.5.3",
- "pdfrum-parser 0.5.3",
+ "pdfrum-common",
+ "pdfrum-crypt",
+ "pdfrum-doc",
+ "pdfrum-filters",
+ "pdfrum-font",
+ "pdfrum-object",
+ "pdfrum-page",
+ "pdfrum-parser",
  "peniko",
  "sha2 0.11.0",
  "skrifa 0.47.0",
@@ -7445,44 +7388,14 @@ dependencies = [
 
 [[package]]
 name = "pdfrum-filters"
-version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f2bd7328a19108046fd7e1eaca71c2f982b680d0c28851790dfacb7a7e99a9b3"
-dependencies = [
- "miniz_oxide 0.9.1",
- "pdfrum-common 0.5.0",
- "pdfrum-object 0.5.0",
- "thiserror 2.0.21",
- "weezl 0.2.1",
-]
-
-[[package]]
-name = "pdfrum-filters"
 version = "0.5.3"
 source = "git+https://github.com/PoHsuanLai/pdfrum?rev=dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de#dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de"
 dependencies = [
  "miniz_oxide 0.9.1",
- "pdfrum-common 0.5.3",
- "pdfrum-object 0.5.3",
+ "pdfrum-common",
+ "pdfrum-object",
  "thiserror 2.0.21",
  "weezl 0.2.1",
-]
-
-[[package]]
-name = "pdfrum-font"
-version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e5c7e0a05f24458ecc37a93237a47f49c80b35d527612bfba13ec694ba44ee71"
-dependencies = [
- "pdfrum-cmap 0.5.0",
- "pdfrum-common 0.5.0",
- "pdfrum-filters 0.5.0",
- "pdfrum-object 0.5.0",
- "pdfrum-type1 0.5.0",
- "read-fonts 0.44.0",
- "skrifa 0.47.0",
- "smallvec",
- "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -7490,26 +7403,14 @@ name = "pdfrum-font"
 version = "0.5.3"
 source = "git+https://github.com/PoHsuanLai/pdfrum?rev=dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de#dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de"
 dependencies = [
- "pdfrum-cmap 0.5.3",
- "pdfrum-common 0.5.3",
- "pdfrum-filters 0.5.3",
- "pdfrum-object 0.5.3",
- "pdfrum-type1 0.5.3",
+ "pdfrum-cmap",
+ "pdfrum-common",
+ "pdfrum-filters",
+ "pdfrum-object",
+ "pdfrum-type1",
  "read-fonts 0.44.0",
  "skrifa 0.47.0",
  "smallvec",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "pdfrum-object"
-version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a6f9f0c758ef076bca8f492ee128e4a663cf30760fd4d05ab7ff34c9b47334ee"
-dependencies = [
- "bytes",
- "pdfrum-common 0.5.0",
- "ryu",
  "thiserror 2.0.21",
 ]
 
@@ -7519,39 +7420,22 @@ version = "0.5.3"
 source = "git+https://github.com/PoHsuanLai/pdfrum?rev=dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de#dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de"
 dependencies = [
  "bytes",
- "pdfrum-common 0.5.3",
+ "pdfrum-common",
  "ryu",
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "pdfrum-page"
-version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "22e2a43e0ce71fccc819c96ebd59dfe24fa950d38f5b1ed663fbb44c21b9a58e"
-dependencies = [
- "kurbo",
- "moxcms 0.9.1",
- "pdfrum-common 0.5.0",
- "pdfrum-filters 0.5.0",
- "pdfrum-font 0.5.0",
- "pdfrum-object 0.5.0",
- "smallvec",
- "thiserror 2.0.21",
- "zune-jpeg",
-]
-
-[[package]]
-name = "pdfrum-page"
 version = "0.5.3"
 source = "git+https://github.com/PoHsuanLai/pdfrum?rev=dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de#dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de"
 dependencies = [
  "kurbo",
  "moxcms 0.9.1",
- "pdfrum-common 0.5.3",
- "pdfrum-filters 0.5.3",
- "pdfrum-font 0.5.3",
- "pdfrum-object 0.5.3",
+ "pdfrum-common",
+ "pdfrum-filters",
+ "pdfrum-font",
+ "pdfrum-object",
  "smallvec",
  "thiserror 2.0.21",
  "zune-jpeg",
@@ -7559,37 +7443,23 @@ dependencies = [
 
 [[package]]
 name = "pdfrum-parser"
-version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2d0daf0a1fe7386da03dcca2a49ad90f230ba090c40ea7f805746dc4f4faaf41"
-dependencies = [
- "pdfrum-common 0.5.0",
- "pdfrum-crypt 0.5.0",
- "pdfrum-filters 0.5.0",
- "pdfrum-object 0.5.0",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "pdfrum-parser"
 version = "0.5.3"
 source = "git+https://github.com/PoHsuanLai/pdfrum?rev=dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de#dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de"
 dependencies = [
- "pdfrum-common 0.5.3",
- "pdfrum-crypt 0.5.3",
- "pdfrum-filters 0.5.3",
- "pdfrum-object 0.5.3",
+ "pdfrum-common",
+ "pdfrum-crypt",
+ "pdfrum-filters",
+ "pdfrum-object",
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "pdfrum-raster-vello-cpu"
-version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0d9f083a84af44ccfd9dab6be193c82e93b7e5274649173ebb2a88b15576a5a0"
+version = "0.5.3"
+source = "git+https://github.com/PoHsuanLai/pdfrum?rev=dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de#dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de"
 dependencies = [
  "kurbo",
- "pdfrum-page 0.5.0",
+ "pdfrum-page",
  "pdfrum-render",
  "peniko",
  "vello_cpu 0.2.0",
@@ -7597,15 +7467,14 @@ dependencies = [
 
 [[package]]
 name = "pdfrum-render"
-version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4e036cab291a7c3abc89cab44038496a678703394f98d3914994ab4d74dc5a80"
+version = "0.5.3"
+source = "git+https://github.com/PoHsuanLai/pdfrum?rev=dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de#dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de"
 dependencies = [
  "kurbo",
- "pdfrum-common 0.5.0",
- "pdfrum-font 0.5.0",
- "pdfrum-object 0.5.0",
- "pdfrum-page 0.5.0",
+ "pdfrum-common",
+ "pdfrum-font",
+ "pdfrum-object",
+ "pdfrum-page",
  "peniko",
  "smallvec",
  "thiserror 2.0.21",
@@ -7613,27 +7482,15 @@ dependencies = [
 
 [[package]]
 name = "pdfrum-text"
-version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d76751173dde106ebc628391cd3fe91eeead51a6798faf1ec0f873af58242408"
+version = "0.5.3"
+source = "git+https://github.com/PoHsuanLai/pdfrum?rev=dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de#dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de"
 dependencies = [
  "kurbo",
- "pdfrum-common 0.5.0",
- "pdfrum-font 0.5.0",
- "pdfrum-object 0.5.0",
- "pdfrum-page 0.5.0",
+ "pdfrum-common",
+ "pdfrum-font",
+ "pdfrum-object",
+ "pdfrum-page",
  "smallvec",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "pdfrum-type1"
-version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "85f59c5e3c5d5af7ef40e124401cfc5f7d249e88e6602197377461ff7b15dd2b"
-dependencies = [
- "pdfrum-common 0.5.0",
- "read-fonts 0.44.0",
  "thiserror 2.0.21",
 ]
 
@@ -7642,7 +7499,7 @@ name = "pdfrum-type1"
 version = "0.5.3"
 source = "git+https://github.com/PoHsuanLai/pdfrum?rev=dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de#dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de"
 dependencies = [
- "pdfrum-common 0.5.3",
+ "pdfrum-common",
  "read-fonts 0.44.0",
  "thiserror 2.0.21",
 ]
@@ -8836,7 +8693,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -8894,7 +8751,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -9612,7 +9469,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4"
 dependencies = [
  "libc",
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -10097,7 +9954,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -10115,7 +9972,7 @@ version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8c27177b12a6399ffc08b98f76f7c9a1f4fe9fc967c784c5a071fa8d93cf7e1"
 dependencies = [
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -10351,14 +10208,14 @@ dependencies = [
 
 [[package]]
 name = "tokio-tungstenite"
-version = "0.28.0"
+version = "0.29.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d25a406cddcc431a75d3d9afc6a7c0f7428d4891dd973e4d54c56b46127bf857"
+checksum = "8f72a05e828585856dacd553fba484c242c46e391fb0e58917c942ee9202915c"
 dependencies = [
  "futures-util",
  "log",
  "tokio",
- "tungstenite 0.28.0",
+ "tungstenite",
 ]
 
 [[package]]
@@ -10533,23 +10390,6 @@ checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
 
 [[package]]
 name = "tungstenite"
-version = "0.28.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8628dcc84e5a09eb3d8423d6cb682965dea9133204e8fb3efee74c2a0c259442"
-dependencies = [
- "bytes",
- "data-encoding",
- "http",
- "httparse",
- "log",
- "rand 0.9.5",
- "sha1 0.10.7",
- "thiserror 2.0.21",
- "utf-8",
-]
-
-[[package]]
-name = "tungstenite"
 version = "0.29.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6c01152af293afb9c7c2a57e4b559c5620b421f6d133261c60dd2d0cdb38e6b8"
@@ -10599,7 +10439,7 @@ checksum = "f2f6fb2847f6742cd76af783a2a2c49e9375d0a111c7bef6f71cd9e738c72d6e"
 dependencies = [
  "memoffset",
  "tempfile",
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -10965,12 +10805,6 @@ dependencies = [
  "unicode-vo",
  "xmlwriter",
 ]
-
-[[package]]
-name = "utf-8"
-version = "0.7.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "09cc8ee72d2a9becf2f2febe0205bbed8fc6615b7cb429ad062dc7b7ddd036a9"
 
 [[package]]
 name = "utf8_iter"
@@ -11886,7 +11720,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

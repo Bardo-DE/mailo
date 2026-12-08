@@ -164,6 +164,7 @@ hmac = "0.12"
 image = { version = "0.25.6", default-features = false, features = ["png"] }
 mail-parser = { version = "0.11", features = ["full_encoding"] }
 parking_lot = "0.12"
+# Patched below to the rev bardo builds its PDF renderer from, so the tree holds one pdfrum.
 pdfrum = { version = "0.5", default-features = false, features = ["vello-cpu"] }
 proptest = "1"
 psl = "2"
@@ -174,7 +175,7 @@ serde_json = "1"
 sha1 = "0.10"
 sha2 = "0.10"
 tempfile = "3"
-tokio-tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
 toml = "1"
 unicode-segmentation = "1"
 url = "2.5"
@@ -324,6 +325,7 @@ lazy-js-bundle = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4
 manganis = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
 manganis-core = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
 manganis-macro = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
+pdfrum = {git = "https://github.com/PoHsuanLai/pdfrum", rev = "dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de"}
 pdfrum-anyrender = {git = "https://github.com/PoHsuanLai/pdfrum", rev = "dea36b2adf11c1a53f5e92bfdafeba17cdf2b1de"}
 subsecond = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}
 subsecond-types = {git = "https://github.com/Bardo-DE/dioxus", rev = "c846221c5e4ca7a6c356a7b5df95cbe79525e247"}

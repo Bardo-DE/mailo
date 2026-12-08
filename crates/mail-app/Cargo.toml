@@ -160,8 +160,7 @@ mail-core = { workspace = true, features = ["testing"] }
 # The pictures the preview tests make to attach (`tests/app/native_preview.rs`). Already in the
 # lock through blitz-dom and the UI kit, with these codecs.
 image = { workspace = true, features = ["ico", "jpeg", "gif", "webp"] }
-# Reads the printed PDF back in the print test (`tests/app/lanes/print.rs`). The same version the UI kit
-# names, so the tree holds one pdfrum.
+# Reads the printed PDF back in the print test (`tests/app/lanes/print.rs`).
 pdfrum.workspace = true
 mail-mime.workspace = true
 mail-reader.workspace = true

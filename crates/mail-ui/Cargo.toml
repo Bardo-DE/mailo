@@ -150,7 +150,6 @@ rand.workspace = true
 # `re:/pattern/`. Already in the tree; depended on directly so the size caps are ours.
 regex.workspace = true
 # A PDF attachment's later pages in the viewer (`preview.rs`): the UI kit rasterises only a first page.
-# The same version the UI kit names, so the tree holds one pdfrum.
 # The print tests read printouts back with it too (`ui/print/pdf_tests.rs`).
 pdfrum.workspace = true
 # A paused clock, so a test drives the search box's debounce instead of sleeping through it.
