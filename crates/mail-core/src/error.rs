@@ -244,7 +244,7 @@ pub enum CoreError {
     #[error("{0}")]
     Wire(String),
     #[error(transparent)]
-    Door(#[from] service_locator::Error),
+    Door(Box<dyn std::error::Error + Send + Sync>),
 
     // ---- discovery, server search
     #[error(transparent)]

@@ -125,9 +125,6 @@ jiff.workspace = true
 [dev-dependencies]
 # Discovery's answers, which the add-account tests hand the window (`tests/app/native_add_account.rs`).
 mail-accounts.workspace = true
-# A watch's lock in a scratch directory (`background/tests.rs`), never the person's: the one
-# `mail-core` takes. Already in the lock.
-service-locator.workspace = true
 # The words the tests drive the harness with (`mail_ui::testing::drive`).
 mail-ui = { workspace = true, features = ["testing"] }
 # The window's integration tests drive it as the launched program does (`tests/app`).

@@ -47,8 +47,6 @@ repository = "https://github.com/Bardo-DE/mailo"
 rust-version = "1.98"
 
 [workspace.dependencies]
-# The per-user agent lifecycle, its own repo since 2026-10-07 (split from crates/service-locator here).
-service-locator    = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
 mail-appkit = { path = "crates/mail-appkit" }
 mail-client = { path = "crates/mail-client" }
 mail-os = { path = "crates/mail-os" }

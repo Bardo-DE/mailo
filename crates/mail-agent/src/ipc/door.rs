@@ -44,7 +44,7 @@ pub(crate) enum Answer {
 /// One connection at a time, deliberately. Every request here either answers immediately or
 /// hands work to a thread, so a slow client cannot hold the door; concurrency belongs in the
 /// sync engine, which already has it, rather than in the doorman.
-pub(crate) fn door(listening: &service_locator::Listening, mut on: impl FnMut(Request) -> Answer) {
+pub(crate) fn door(listening: &super::local::Listening, mut on: impl FnMut(Request) -> Answer) {
     // Said once when accepting starts to fail, and once when it works again: what changed, not
     // every attempt.
     let mut failing = false;
@@ -138,10 +138,7 @@ pub(crate) fn pong() -> Response {
 }
 
 /// Write one message on `stream`.
-pub(crate) fn say(
-    stream: &mut service_locator::Stream,
-    response: Response,
-) -> Result<(), CoreError> {
+pub(crate) fn say(stream: &mut super::local::Stream, response: Response) -> Result<(), CoreError> {
     let text = wire::line(response)?;
     stream.write_all(text.as_bytes())?;
     Ok(stream.flush()?)

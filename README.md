@@ -106,7 +106,7 @@ must be running.
 
 The minimum supported Rust is 1.92 (`rust-version` in `Cargo.toml`). The repository has no
 `rust-toolchain.toml`; CI uses current stable. There is no `.cargo/config.toml`: a plain clone
-builds, with the UI kit, the accounts service, anyview and service-locator fetched from GitHub at the revisions `Cargo.toml`
+builds, with the UI kit, the accounts service, and anyview fetched from GitHub at the revisions `Cargo.toml`
 pins.
 
 ```sh

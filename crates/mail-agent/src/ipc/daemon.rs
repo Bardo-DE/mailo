@@ -24,7 +24,7 @@ pub type Pass = Arc<dyn Fn(Arc<SqliteStore>) + Send + Sync>;
 pub enum Listening {
     /// A socket in the filesystem.
     Socket(PathBuf),
-    /// Anywhere else a service-locator address can name, as its endpoint reads.
+    /// Anywhere else a [`super::local::Address`] can name, as its endpoint reads.
     Endpoint(String),
 }
 
@@ -51,10 +51,10 @@ pub fn serve(
     // what removes the socket, so it is held for the whole of `serve`. `Err(AlreadyRunning)` is
     // the answer to "should I start?", and it is a kernel fact rather than a guess about a file.
     let listening = agent.listen().map_err(|e| match e {
-        // Said in this program's words. `service-locator` has to call it an agent because it does not
-        // know what it is holding the door for; here it is a daemon, and the remedy is a command
-        // the reader can type.
-        service_locator::Error::AlreadyRunning => CoreError::DaemonRunning,
+        // Said in this program's words. `local` has to call it an agent because it does not know
+        // what it is holding the door for; here it is a daemon, and the remedy is a command the
+        // reader can type.
+        super::local::Error::AlreadyRunning => CoreError::DaemonRunning,
         other => CoreError::from(other),
     })?;
     announce(&match agent.socket() {

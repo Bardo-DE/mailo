@@ -1,6 +1,6 @@
 //! Talking to the daemon, and starting one when there is none.
 //!
-//! Finding it is [`service-locator`]'s; this is what is said once the door opens.
+//! Finding it is [`super::local`]'s; this is what is said once the door opens.
 
 use super::wire::{self, Request, Response};
 use mail_core::CoreError;
@@ -16,7 +16,7 @@ const STARTUP: Duration = Duration::from_secs(5);
 /// A connection to the daemon.
 #[derive(Debug)]
 pub struct Daemon {
-    stream: service_locator::Stream,
+    stream: super::local::Stream,
 }
 
 impl Daemon {
@@ -60,7 +60,7 @@ pub fn connect() -> Result<Option<Daemon>, CoreError> {
 }
 
 /// Connect to whatever is listening at `agent`: [`connect`], for the watch's door or a test's.
-pub fn connect_at(agent: &service_locator::Agent) -> Result<Option<Daemon>, CoreError> {
+pub fn connect_at(agent: &super::local::Agent) -> Result<Option<Daemon>, CoreError> {
     Ok(agent.connect()?.map(|stream| Daemon { stream }))
 }
 
@@ -71,6 +71,6 @@ pub fn connect_at(agent: &service_locator::Agent) -> Result<Option<Daemon>, Core
 /// to whatever old binary happened to be installed first.
 pub fn reach() -> Result<Daemon, CoreError> {
     Ok(super::agent()?
-        .connect_or_start(|| service_locator::spawn(&["daemon"]), STARTUP)
+        .connect_or_start(|| super::local::spawn(&["daemon"]), STARTUP)
         .map(|stream| Daemon { stream })?)
 }

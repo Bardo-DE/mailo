@@ -30,8 +30,8 @@ mail-core.workspace = true
 mail-logic.workspace = true
 mail-domain.workspace = true
 mail-store.workspace = true
-service-locator.workspace = true
-# The door's stream, for its receive timeout: the version service-locator's own `Stream` is.
+# The door's transport (`ipc::local`): Unix domain sockets and Windows named pipes behind one stream, and
+# the stream's receive timeout (`ipc::door`).
 interprocess = { version = "2.4" }
 serde.workspace = true
 serde_json.workspace = true
@@ -39,6 +39,16 @@ tokio = { workspace = true, features = ["rt", "macros", "time", "net", "io-util"
 log.workspace = true
 thiserror.workspace = true
 uuid = { workspace = true }
+
+# Who this process is, who the other end of a socket is, and `O_NOFOLLOW`: what std cannot say safely, and what
+# makes "the directory is the authentication" checked rather than hoped (`ipc::local`). Already in the lock.
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1", default-features = false, features = ["std", "fs", "net", "process"] }
+
+# The named pipe's security descriptor, which `interprocess` takes as a wide C string (`ipc::local`). Already
+# in the lock through it.
+[target.'cfg(windows)'.dependencies]
+widestring = "1"
 
 # The notification server's `ActivationToken`, `ActionInvoked` and `NotificationClosed` signals
 # (`notify/click.rs`), which `notify-rust` does not surface. Blocking, on a thread of its own, and

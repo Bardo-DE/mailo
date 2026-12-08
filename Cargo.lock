@@ -5257,13 +5257,14 @@ dependencies = [
  "mailo-domain",
  "mailo-logic",
  "notify-rust",
+ "rustix",
  "serde",
  "serde_json",
- "service-locator",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "uuid",
+ "widestring",
  "zbus",
 ]
 
@@ -5296,7 +5297,6 @@ dependencies = [
  "mailo-mime",
  "mailo-reader",
  "pdfrum",
- "service-locator",
  "settings-store-fs",
  "settings-types",
  "tempfile",
@@ -5436,7 +5436,6 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
- "service-locator",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -9117,17 +9116,6 @@ checksum = "f42f67da2385b51a5f9652db9c93d78aeaf7610bf5ec366080b6de810604af53"
 dependencies = [
  "base16ct",
  "serde",
-]
-
-[[package]]
-name = "service-locator"
-version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/bardo?tag=v0.1.2#5d17f0778439534ff4fc380a1be5756b4e20d07a"
-dependencies = [
- "base-xdg",
- "interprocess",
- "rustix",
- "widestring",
 ]
 
 [[package]]
