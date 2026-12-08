@@ -260,7 +260,7 @@ fn each_rows_menu_sets_it_back_first() {
             &page,
             now,
             &jiff::tz::TimeZone::UTC,
-            mail_logic::when::Clock::H24
+            mail_logic::when::HourCycle::H23
         )),
         Some(("now".to_owned(), "Now".to_owned()))
     );
@@ -269,7 +269,7 @@ fn each_rows_menu_sets_it_back_first() {
             Remind::After("three-days"),
             now,
             &jiff::tz::TimeZone::UTC,
-            mail_logic::when::Clock::H24
+            mail_logic::when::HourCycle::H23
         )),
         Some((remind::OFF_KEY.to_owned(), "Off".to_owned()))
     );
@@ -292,7 +292,7 @@ fn send_menu_and_more_hold_every_choice_once() {
             &page,
             at(0),
             &jiff::tz::TimeZone::UTC,
-            mail_logic::when::Clock::H24
+            mail_logic::when::HourCycle::H23
         )),
         [
             mail_ui_model::copy::menus::SEND_LATER,

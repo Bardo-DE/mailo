@@ -15,6 +15,7 @@ pub mod remote_image;
 pub mod roots;
 #[cfg(feature = "testing")]
 pub mod testing;
+pub mod time;
 pub mod transport;
 pub mod wkd;
 

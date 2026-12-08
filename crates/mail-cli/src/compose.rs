@@ -7,7 +7,7 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use mail_core::compose::{AttachedFile, Composed, Scheduled, SignatureChange};
 use mail_domain::{Address, Draft, Mode, ReceiptRequest, SendState};
-use mail_logic::when::Clock;
+use mail_logic::when::HourCycle;
 use std::fmt::Write as _;
 
 fn addresses(list: &[Address]) -> String {
@@ -124,7 +124,7 @@ pub fn scheduled(
     held: &Scheduled,
     now: Timestamp,
     zone: &jiff::tz::TimeZone,
-    clock: Clock,
+    clock: HourCycle,
 ) -> String {
     let Scheduled { draft, post, at } = held;
     let when = mail_logic::when::upcoming(*at, now, zone, clock);
@@ -150,7 +150,7 @@ pub fn unsent(back: &Draft) -> String {
 }
 
 /// Every draft and where it got to, as `mailo drafts` lists them.
-pub fn drafts(drafts: &[Draft], now: Timestamp, clock: Clock) -> String {
+pub fn drafts(drafts: &[Draft], now: Timestamp, clock: HourCycle) -> String {
     drafts_in(drafts, now, &TimeZone::system(), clock)
 }
 
@@ -159,7 +159,7 @@ pub fn drafts_in(
     drafts: &[Draft],
     now: Timestamp,
     zone: &jiff::tz::TimeZone,
-    clock: Clock,
+    clock: HourCycle,
 ) -> String {
     let mut out = String::new();
     for draft in drafts {

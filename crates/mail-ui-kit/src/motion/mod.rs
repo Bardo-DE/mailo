@@ -359,7 +359,7 @@ fn performed(
     motion: Option<Motion>,
     shell: Signal<Shell>,
     done: Vec<(ThreadId, Op, Undo)>,
-    hours: mail_logic::when::Clock,
+    hours: mail_logic::when::HourCycle,
     instead: Option<String>,
 ) -> (usize, Option<UndoHandle>) {
     let count = done.len();

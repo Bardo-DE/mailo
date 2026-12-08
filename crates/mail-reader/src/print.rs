@@ -82,7 +82,7 @@ pub struct Options<'a> {
     /// it. Escaped like every other text.
     pub missing_note: Option<&'a str>,
     /// Whether the reader keeps a twelve-hour clock: `2:05 PM` rather than `14:05`. A bool and
-    /// not `mail-core`'s `when::Clock`, which this crate is below and cannot name; the caller
+    /// not `mail-core`'s `when::HourCycle`, which this crate is below and cannot name; the caller
     /// passes that choice down.
     pub twelve_hour: bool,
 }

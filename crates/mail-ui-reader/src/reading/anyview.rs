@@ -252,7 +252,7 @@ mod tests {
     fn as_client(store: &Arc<SqliteStore>) -> mail_client::Client {
         mail_client::Client::inline(
             store.clone(),
-            Arc::new(mail_client::testing::core::mail::SystemClock),
+            mail_client::testing::core::mail::Clock::system(),
         )
     }
 

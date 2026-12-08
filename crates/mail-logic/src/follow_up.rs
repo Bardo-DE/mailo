@@ -22,7 +22,7 @@ pub fn due(
     choice: &str,
     from: Timestamp,
     zone: &jiff::tz::TimeZone,
-    clock: crate::when::Clock,
+    clock: crate::when::HourCycle,
 ) -> Result<Timestamp, TimeError> {
     let phrase = match choice {
         "tomorrow" => "tomorrow".to_owned(),
@@ -161,7 +161,7 @@ mod tests {
                 choice,
                 from,
                 &jiff::tz::TimeZone::UTC,
-                crate::when::Clock::H24,
+                crate::when::HourCycle::H23,
             );
             match want {
                 Ok(at) => assert_eq!(got, Ok(at), "{choice:?}"),

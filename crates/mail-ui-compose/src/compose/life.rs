@@ -327,7 +327,7 @@ pub struct Going {
 pub struct Dated<'a> {
     pub now: Timestamp,
     pub zone: &'a TimeZone,
-    pub clock: mail_logic::when::Clock,
+    pub clock: mail_logic::when::HourCycle,
 }
 
 impl std::fmt::Debug for Dated<'_> {

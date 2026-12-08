@@ -550,7 +550,7 @@ mod tests {
     #[test]
     fn a_client_never_told_how_to_reach_servers_says_so_once_and_still_answers() {
         let store = Arc::new(mail_store::testing::in_memory());
-        let client = Client::inline(store, Arc::new(mail_core::mail::SystemClock));
+        let client = Client::inline(store, mail_core::mail::Clock::system());
         let _ = client.net().vault();
         let _ = client.net().vault();
         assert!(UNREACHED_SAID.is_completed());
@@ -561,7 +561,7 @@ mod tests {
     #[test]
     fn the_config_directory_is_the_one_the_program_made_its_mail_with() {
         let store = Arc::new(mail_store::testing::in_memory());
-        let client = Client::inline(store, Arc::new(mail_core::mail::SystemClock));
+        let client = Client::inline(store, mail_core::mail::Clock::system());
         assert_eq!(client.config_dir(), None, "not reached yet");
 
         let runtime = tokio::runtime::Builder::new_current_thread()

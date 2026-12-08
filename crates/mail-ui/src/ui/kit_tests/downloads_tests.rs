@@ -1,7 +1,7 @@
 //! The list's own words: each row's second line and its icon.
 
 use mail_domain::ThreadId;
-use mail_logic::when::Clock;
+use mail_logic::when::HourCycle;
 use mail_ui_kit::downloads::Origin;
 use mail_ui_kit::downloads::log::Entry;
 use mail_ui_kit::downloads::panel::{detail, icon_of};
@@ -32,7 +32,8 @@ fn a_rows_second_line() {
         subject: "  Minutes of the board ".to_owned(),
     };
     let size = mail_client::testing::core::attach::human_size(2048);
-    let when = mail_logic::when::upcoming(at(0), at(1), &jiff::tz::TimeZone::system(), Clock::H24);
+    let when =
+        mail_logic::when::upcoming(at(0), at(1), &jiff::tz::TimeZone::system(), HourCycle::H23);
     let cases = [
         (
             "from a message",
@@ -55,7 +56,7 @@ fn a_rows_second_line() {
     ];
     for (name, origin, there, want) in cases {
         assert_eq!(
-            detail(&entry(origin), there, at(1), Clock::H24),
+            detail(&entry(origin), there, at(1), HourCycle::H23),
             want,
             "{name}"
         );

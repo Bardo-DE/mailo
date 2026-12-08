@@ -257,7 +257,7 @@ pub mod ipc {
     }
 }
 pub mod mail {
-    pub use mail_logic::clock::Clock;
+    pub use mail_net::time::Clock;
 }
 pub mod message {
     pub use crate::caches::{Frames, Looks};

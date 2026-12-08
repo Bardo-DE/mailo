@@ -121,7 +121,7 @@ pub fn card_of(
     invite: &Invite,
     answered: Option<&InviteAnswer>,
     zone: &TimeZone,
-    clock: mail_logic::when::Clock,
+    clock: mail_logic::when::HourCycle,
 ) -> Card {
     let when = say_when(&invite.when, zone, clock);
     let tag = match invite.kind {

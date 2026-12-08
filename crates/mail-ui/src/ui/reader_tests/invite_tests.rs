@@ -473,7 +473,7 @@ fn the_answer_says_who_it_goes_to() {
         Attendance::Tentative,
         None,
         jiff::Timestamp::now(),
-        mail_logic::when::Clock::H24,
+        mail_logic::when::HourCycle::H23,
     )
     .unwrap();
     assert_eq!(said, "Queued your answer (tentative) to ada@example.test");

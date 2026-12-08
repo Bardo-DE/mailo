@@ -24,7 +24,7 @@ pub(super) fn search(
     limit: u32,
     label: &dyn mail_logic::query::Names,
     now: Timestamp,
-    clock: mail_logic::when::Clock,
+    clock: mail_logic::when::HourCycle,
 ) -> String {
     let take = usize::try_from(limit).unwrap_or(usize::MAX);
     // Asked for the top results' worth more, so removing them still leaves `limit` rows.
@@ -72,7 +72,7 @@ pub(super) fn search(
 #[cfg(test)]
 mod tests {
     use jiff::Timestamp;
-    use mail_core::{FixedClock, SqliteStore, Store};
+    use mail_core::{Clock, SqliteStore, Store};
     use mail_domain::AccountId;
     use mail_domain::*;
     use mail_logic::search::Affinity;
@@ -158,7 +158,7 @@ mod tests {
             ("delta", "do compose it", 40),
         ]);
         let now = at(10_000);
-        let mail = mail_edge::mail(&store, None).with_clock(Arc::new(FixedClock::at(now)));
+        let mail = mail_edge::mail(&store, None).with_clock(Clock::following(move || now));
         let out = crate::run(
             &mail,
             &crate::Command::Search {

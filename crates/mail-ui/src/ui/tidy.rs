@@ -9,7 +9,7 @@
 use dioxus::prelude::*;
 use mail_client::Client;
 use mail_domain::*;
-use mail_logic::when::Clock;
+use mail_logic::when::HourCycle;
 use mail_ui_kit::common::in_card;
 use mail_ui_kit::press::{SheetClose, available, on_primary};
 use mail_ui_kit::view::{Age, Shell};
@@ -99,7 +99,7 @@ fn run(shell: Signal<Shell>, threads: &[ThreadId]) {
 
 /// One conversation Tidy Up would archive, drawn as a row like the app's other lists: the
 /// sender's face, the subject, who sent it, and when.
-fn row(summary: &ThreadSummary, now: jiff::Timestamp, clock: Clock) -> ListItem<String> {
+fn row(summary: &ThreadSummary, now: jiff::Timestamp, clock: HourCycle) -> ListItem<String> {
     let subject = mail_domain::subject_or_none(&summary.subject).into_owned();
     let face = AvatarFace {
         initial: summary

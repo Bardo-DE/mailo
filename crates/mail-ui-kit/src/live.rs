@@ -31,10 +31,10 @@ pub fn client() -> Client {
         if let Some(wall) = try_consume_context::<WallClock>() {
             // A client that reads here reads the window's clock itself; one with threads of its
             // own is told how far ahead it is.
-            let clock: Arc<dyn Clock> = if client.keeps_time() {
-                Arc::new(Ahead::of(&wall))
+            let clock = if client.keeps_time() {
+                ahead(&wall)
             } else {
-                Arc::new(Wall(wall))
+                Clock::following(move || wall.now())
             };
             client.set_clock(clock);
         }
@@ -134,7 +134,7 @@ pub fn clock_moved(client: &Client) {
     // clock itself.
     match try_consume_context::<WallClock>() {
         Some(wall) if try_consume_context::<ClockGiven>().is_some() && client.keeps_time() => {
-            client.set_clock(Arc::new(Ahead::of(&wall)));
+            client.set_clock(ahead(&wall));
         }
         _ => client.invalidate(mail_client::Topics::CLOCK),
     }
@@ -144,32 +144,13 @@ pub fn clock_moved(client: &Client) {
 #[derive(Clone, Copy)]
 struct ClockGiven;
 
-/// The window's clock, read where the window reads it: for a client that reads on the thread
-/// that draws.
-struct Wall(WallClock);
-
-impl Clock for Wall {
-    fn now(&self) -> jiff::Timestamp {
-        self.0.now()
-    }
-}
-
 /// The window's clock for a client that reads on threads of its own: how far the window's time
 /// is from the system's, taken on the thread that draws. A test's window clock follows the UI kit's
 /// virtual clock, which only that thread has, so the client's threads keep the system's time
 /// moved on by how far the window's was ahead when it was last told.
-struct Ahead(jiff::SignedDuration);
-
-impl Ahead {
-    fn of(wall: &WallClock) -> Ahead {
-        Ahead(wall.now().duration_since(jiff::Timestamp::now()))
-    }
-}
-
-impl Clock for Ahead {
-    fn now(&self) -> jiff::Timestamp {
-        jiff::Timestamp::now() + self.0
-    }
+fn ahead(wall: &WallClock) -> Clock {
+    let by = wall.now().duration_since(jiff::Timestamp::now());
+    Clock::following(move || jiff::Timestamp::now() + by)
 }
 
 /// The value `key` asks for, as a signal. `key` is a memo: it follows the signals it reads, and

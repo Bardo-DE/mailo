@@ -114,7 +114,7 @@ fn every_hour_a_person_reads_is_written_by_time_of_day() {
     assert!(
         hits.is_empty(),
         "an hour written by a pattern of its own; write it with \
-         mail_logic::when::time_of_day and the person's Clock:\n{}",
+         mail_logic::when::time_of_day and the person's HourCycle:\n{}",
         hits.join("\n")
     );
 }

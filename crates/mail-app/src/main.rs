@@ -40,7 +40,7 @@ fn main() {
         environment.program = mail_core::Program::of_executable(&exe);
         environment.executable = Some(exe);
     }
-    environment.hours = mail_app::edge::clock();
+    environment.hours = mail_app::edge::hour_cycle();
     mail_edge::install_environment(environment);
     // The OAuth clients it signs in as: the accounts service's files and mailo's earlier one. Chosen here and
     // handed down, so no library and no test reads them for itself.

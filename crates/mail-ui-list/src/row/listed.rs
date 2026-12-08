@@ -106,7 +106,7 @@ impl Listed {
         snippets: bool,
         now: jiff::Timestamp,
         zone: &jiff::tz::TimeZone,
-        clock: mail_logic::when::Clock,
+        clock: mail_logic::when::HourCycle,
     ) -> RowModel {
         let subject = self.subject();
         let label = copy::aria::open_row(&subject);

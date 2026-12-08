@@ -85,7 +85,7 @@ pub struct Environment {
     /// How the person keeps the hours of the day, for the times the command line writes. Not a
     /// variable here: the program decides it (`mail-app`'s `edge::clock`), and until it does it
     /// is twenty-four hours, which is what a test wants.
-    pub hours: mail_logic::when::Clock,
+    pub hours: mail_logic::when::HourCycle,
 }
 
 impl Environment {
@@ -109,7 +109,7 @@ impl Environment {
             user: text("USER").or_else(|| text("USERNAME")),
             executable: None,
             program: Program::Other,
-            hours: mail_logic::when::Clock::default(),
+            hours: mail_logic::when::HourCycle::default(),
         }
     }
 }

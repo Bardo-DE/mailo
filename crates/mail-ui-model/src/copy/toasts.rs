@@ -3,7 +3,7 @@
 //! Case: One short sentence, sentence case ("Moved to Archive.").
 
 use mail_domain::{FollowUp, Membership, Mute, Op, Pin, ReadState, Snooze, Star};
-use mail_logic::when::{Clock, Stamp, stamp};
+use mail_logic::when::{HourCycle, Stamp, stamp};
 
 /// A message's one-time code, put on the clipboard by Copy Code.
 pub const CODE_COPIED: &str = "Code copied";
@@ -137,7 +137,7 @@ pub fn added_to_contacts(name: &str) -> String {
 }
 
 /// What one operation did, in words: "Archived". A time in it is written as `clock` says.
-pub fn performed(op: &Op, zone: &jiff::tz::TimeZone, clock: Clock) -> String {
+pub fn performed(op: &Op, zone: &jiff::tz::TimeZone, clock: HourCycle) -> String {
     let when = |at: jiff::Timestamp| stamp(at, zone, Stamp::Weekday, clock);
     match op {
         Op::Archive => "Archived".to_owned(),
@@ -170,7 +170,7 @@ pub fn performed(op: &Op, zone: &jiff::tz::TimeZone, clock: Clock) -> String {
 
 /// What one gesture did to `count` conversations: "Archived · 3 conversations". One
 /// conversation is said as [`performed`] says it.
-pub fn performed_on(op: &Op, count: usize, zone: &jiff::tz::TimeZone, clock: Clock) -> String {
+pub fn performed_on(op: &Op, count: usize, zone: &jiff::tz::TimeZone, clock: HourCycle) -> String {
     let one = performed(op, zone, clock);
     if count == 1 {
         one
@@ -214,15 +214,15 @@ mod tests {
     #[test]
     fn a_gesture_on_several_conversations_counts_them() {
         assert_eq!(
-            performed_on(&Op::Archive, 1, &jiff::tz::TimeZone::UTC, Clock::H24),
+            performed_on(&Op::Archive, 1, &jiff::tz::TimeZone::UTC, HourCycle::H23),
             "Archived"
         );
         assert_eq!(
-            performed_on(&Op::Archive, 3, &jiff::tz::TimeZone::UTC, Clock::H24),
+            performed_on(&Op::Archive, 3, &jiff::tz::TimeZone::UTC, HourCycle::H23),
             "Archived · 3 conversations"
         );
         assert_eq!(
-            performed_on(&Op::Trash, 2, &jiff::tz::TimeZone::UTC, Clock::H24),
+            performed_on(&Op::Trash, 2, &jiff::tz::TimeZone::UTC, HourCycle::H23),
             "Moved to Trash · 2 conversations"
         );
     }
@@ -246,7 +246,7 @@ mod tests {
         ];
         for (make, want) in CASES {
             assert_eq!(
-                performed(&make(at), &jiff::tz::TimeZone::UTC, Clock::H24),
+                performed(&make(at), &jiff::tz::TimeZone::UTC, HourCycle::H23),
                 *want
             );
         }

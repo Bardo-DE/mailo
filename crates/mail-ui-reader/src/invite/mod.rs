@@ -26,12 +26,12 @@ use jiff::Timestamp;
 use mail_client::Client;
 use mail_client::message::{Invited, Looks};
 use mail_domain::*;
-use mail_logic::when::Clock;
+use mail_logic::when::HourCycle;
 use std::path::Path;
 
 /// The card for what a message was found to invite to, with times in the reader's zone by
 /// their `clock`.
-fn card_from(message: MessageId, invited: &Invited, clock: Clock) -> Card {
+fn card_from(message: MessageId, invited: &Invited, clock: HourCycle) -> Card {
     card_of(
         message,
         &invited.invite,
@@ -47,7 +47,7 @@ pub fn cached(
     looks: &Looks,
     message: MessageId,
     body: Option<BlobId>,
-    clock: Clock,
+    clock: HourCycle,
 ) -> Option<Option<Card>> {
     looks
         .invite_cached(message, body)
@@ -62,7 +62,7 @@ pub fn lookup(
     client: &Client,
     message: MessageId,
     body: Option<BlobId>,
-    clock: Clock,
+    clock: HourCycle,
 ) -> Option<Card> {
     client
         .looking(looks)
@@ -84,7 +84,7 @@ pub fn answer(
     attendance: Attendance,
     note: Option<&str>,
     now: Timestamp,
-    clock: Clock,
+    clock: HourCycle,
 ) -> Result<(String, Option<Card>), String> {
     let answered = client.invite().answer(message, attendance, note, now)?;
     let said = mail_os::said::invite::said(&answered);

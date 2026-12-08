@@ -9,12 +9,12 @@
 //! `mail_core::testing::fake_clients`) would start a sign-in instead, and wait on a browser.
 
 use jiff::Timestamp;
-use mail_core::{ClientRegistry, FixedClock, Mail, SqliteStore};
+use mail_core::{ClientRegistry, Clock, Mail, SqliteStore};
 use std::sync::Arc;
 
 /// The handle over `store`, at `now`, with no OAuth client at hand.
 pub fn mail_at(store: &Arc<SqliteStore>, now: Timestamp) -> Mail {
     mail_edge::mail(store, None)
         .with_clients(ClientRegistry::default())
-        .with_clock(Arc::new(FixedClock::at(now)))
+        .with_clock(Clock::following(move || now))
 }

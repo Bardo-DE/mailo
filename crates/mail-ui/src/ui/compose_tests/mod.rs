@@ -236,7 +236,7 @@ fn ScheduledRows(shell: Signal<Shell>) -> Element {
                     false,
                     jiff::Timestamp::now(),
                     &jiff::tz::TimeZone::system(),
-                    mail_logic::when::Clock::H24,
+                    mail_logic::when::HourCycle::H23,
                 ),
                 listed,
                 shell,

@@ -96,7 +96,7 @@ fn a_reply_kept_from_the_sheet_reads_back_as_it_was_typed() {
         &filled("2026-10-12 09:00"),
         now(),
         &jiff::tz::TimeZone::UTC,
-        mail_logic::when::Clock::H24,
+        mail_logic::when::HourCycle::H23,
     )
     .unwrap();
     assert!(
@@ -158,7 +158,7 @@ fn a_reply_kept_from_the_sheet_reads_back_as_it_was_typed() {
         &off,
         now(),
         &jiff::tz::TimeZone::UTC,
-        mail_logic::when::Clock::H24,
+        mail_logic::when::HourCycle::H23,
     )
     .unwrap();
     assert_eq!(store.vacation(acct_own()).unwrap(), None);
@@ -174,7 +174,7 @@ fn a_reply_that_has_already_ended_is_refused_in_words() {
         &filled("2026-09-01"),
         now(),
         &jiff::tz::TimeZone::UTC,
-        mail_logic::when::Clock::H24,
+        mail_logic::when::HourCycle::H23,
     );
     let why = past.unwrap_err();
     assert!(why.starts_with("“Until” has passed: "), "{why}");
@@ -204,7 +204,7 @@ fn a_reply_that_has_already_ended_is_refused_in_words() {
             &form,
             now(),
             &jiff::tz::TimeZone::UTC,
-            mail_logic::when::Clock::H24,
+            mail_logic::when::HourCycle::H23,
         )
         .unwrap_err();
         assert!(why.contains(said), "{from}–{until}: {why}");
@@ -295,7 +295,7 @@ fn an_account_whose_provider_has_no_sieve_is_never_pushed() {
             &filled("2026-10-12"),
             now(),
             &jiff::tz::TimeZone::UTC,
-            mail_logic::when::Clock::H24,
+            mail_logic::when::HourCycle::H23,
         );
         assert!(
             form.is_err(),

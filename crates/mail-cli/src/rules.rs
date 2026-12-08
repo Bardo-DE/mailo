@@ -361,7 +361,7 @@ pub async fn run_sieve(mail: &Mail, command: &SieveCmd) -> Result<String, CoreEr
 }
 
 /// What a vacation command did, for the terminal.
-pub fn vacation_text(done: &VacationDone, clock: mail_logic::when::Clock) -> String {
+pub fn vacation_text(done: &VacationDone, clock: mail_logic::when::HourCycle) -> String {
     match done {
         VacationDone::Show { address, vacation } => match vacation {
             None => format!("{address}: no vacation reply\n"),
@@ -382,7 +382,7 @@ pub fn vacation_text(done: &VacationDone, clock: mail_logic::when::Clock) -> Str
     }
 }
 
-fn shown(kept: &KeptVacation, clock: mail_logic::when::Clock) -> String {
+fn shown(kept: &KeptVacation, clock: mail_logic::when::HourCycle) -> String {
     let v = &kept.vacation;
     let mut out = format!("{}: vacation reply {:?}", kept.address, v.subject);
     // Shown, not read back: `--from` and `--until` are typed afresh, so this follows the clock.

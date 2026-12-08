@@ -54,7 +54,7 @@ pub fn send_items(
     page: &Page,
     now: Timestamp,
     zone: &TimeZone,
-    clock: mail_logic::when::Clock,
+    clock: mail_logic::when::HourCycle,
 ) -> Vec<Line<String>> {
     let prefixed = |prefix: &'static str, items: Vec<Line<String>>| -> Vec<Line<String>> {
         items

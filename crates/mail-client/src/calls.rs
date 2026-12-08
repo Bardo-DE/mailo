@@ -908,7 +908,7 @@ mod print {
     use crate::Client;
     use jiff::Timestamp;
     use mail_core::html_document::*;
-    use mail_logic::when::Clock;
+    use mail_logic::when::HourCycle;
     use mail_reader::print::{Options, Pages};
 
     /// What the client calls in `mail_core::html_document`.
@@ -930,7 +930,7 @@ mod print {
             zone: &jiff::tz::TimeZone,
             now: Timestamp,
             pages: Pages,
-            clock: Clock,
+            clock: HourCycle,
         ) -> Result<Printed, CallError> {
             mail_core::html_document::document(self.0.store(), id, zone, now, pages, clock)
                 .map_err(crate::CallError::from)

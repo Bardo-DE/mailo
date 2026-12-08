@@ -311,7 +311,7 @@ pub fn printed(
     pictures: Option<&Pictures<'_>>,
     zone: &TimeZone,
     now: jiff::Timestamp,
-    clock: mail_logic::when::Clock,
+    clock: mail_logic::when::HourCycle,
 ) -> Result<Printed, String> {
     let style = paper_css(paper.cjk);
     let options = Options {
@@ -319,7 +319,7 @@ pub fn printed(
         labels: LABELS,
         style: &style,
         missing_note: Some(PICTURES_NOTE),
-        twelve_hour: clock == mail_logic::when::Clock::H12,
+        twelve_hour: clock == mail_logic::when::HourCycle::H12,
     };
     client
         .print()

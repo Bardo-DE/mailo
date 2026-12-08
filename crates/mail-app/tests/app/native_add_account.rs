@@ -155,7 +155,7 @@ fn open(script: Script, prefill: Option<&str>) -> Window {
         .with_clock(Clock::Virtual)
         .with_context(mail_client::Client::inline(
             store,
-            Arc::new(mail_core::mail::SystemClock),
+            mail_core::mail::Clock::system(),
         ))
         .with_context(environment(ui_components::prelude::Theme::Light))
         .with_context(AddAccountOpened::new(wiring, prefill.map(str::to_owned)));

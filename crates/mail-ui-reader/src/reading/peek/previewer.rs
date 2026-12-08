@@ -20,7 +20,7 @@ use super::part::{Drawn, picture};
 use mail_client::Client;
 use mail_client::attachment_image;
 use mail_domain::{BlobId, MessageId};
-use mail_logic::when::Clock;
+use mail_logic::when::HourCycle;
 use mail_ui_model::copy;
 use std::fmt::Debug;
 
@@ -37,7 +37,7 @@ pub(super) struct Part<'a> {
     pub index: usize,
     /// The page of a PDF.
     pub page: u32,
-    pub clock: Clock,
+    pub clock: HourCycle,
     pub blob: BlobId,
 }
 

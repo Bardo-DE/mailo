@@ -47,7 +47,7 @@ pub(super) fn rows(
     today: &Today,
     space: SpaceId,
     now: jiff::Timestamp,
-    clock: mail_logic::when::Clock,
+    clock: mail_logic::when::HourCycle,
 ) -> Vec<MenuItem> {
     let mut opened: Vec<_> = today
         .all(space)

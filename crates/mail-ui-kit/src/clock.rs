@@ -10,7 +10,7 @@
 
 use dioxus::prelude::*;
 use jiff::Timestamp;
-use mail_logic::when::Clock;
+use mail_logic::when::HourCycle;
 use std::sync::{Arc, OnceLock};
 
 /// Now, as the window's reminders read it.
@@ -46,10 +46,10 @@ pub fn now() -> Timestamp {
 ///
 /// Twenty-four hours in a window without them, which is a test's: a test never reads the real
 /// config directory, nor the machine's locale.
-pub fn hours() -> Clock {
+pub fn hours() -> HourCycle {
     match try_consume_context::<ReadSignal<ui_settings::Environment>>() {
-        Some(live) => clock_from(live.read().hours(time_locale())),
-        None => Clock::default(),
+        Some(live) => hour_cycle_from(live.read().hours(time_locale())),
+        None => HourCycle::default(),
     }
 }
 
@@ -66,9 +66,9 @@ pub fn time_locale() -> &'static str {
 }
 
 /// The desktop's settled clock as `mail-core`'s, which knows nothing of the desktop.
-pub fn clock_from(hours: settings_types::ResolvedHours) -> Clock {
+pub fn hour_cycle_from(hours: settings_types::ResolvedHours) -> HourCycle {
     match hours {
-        settings_types::ResolvedHours::H12 => Clock::H12,
-        settings_types::ResolvedHours::H24 => Clock::H24,
+        settings_types::ResolvedHours::H12 => HourCycle::H12,
+        settings_types::ResolvedHours::H24 => HourCycle::H23,
     }
 }

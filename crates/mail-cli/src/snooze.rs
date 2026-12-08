@@ -2,10 +2,10 @@
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
-use mail_logic::when::{Clock, Stamp, stamp};
+use mail_logic::when::{HourCycle, Stamp, stamp};
 
 /// `mailo snooze`: the instant the phrase meant, in the user's time and by their `clock`.
-pub fn snoozed(at: Timestamp, clock: Clock) -> String {
+pub fn snoozed(at: Timestamp, clock: HourCycle) -> String {
     format!(
         "snoozed until {}\n",
         stamp(at, &TimeZone::system(), Stamp::Full, clock)

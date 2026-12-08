@@ -25,6 +25,8 @@ mail-mime.workspace = true
 # The Web Key Directory's URLs and the answer's key (`wkd.rs`).
 mail-crypto = { workspace = true, features = ["openpgp"] }
 thiserror.workspace = true
+# `time::Clock::now` is a `Timestamp`.
+jiff.workspace = true
 log.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync"] }
 tokio-rustls = { version = "0.26" }
@@ -56,13 +58,13 @@ rustls-native-certs = { version = "0.8" }
 # Nothing is on by default.
 default = []
 # What a test swaps in at this crate's seams (`testing`): an in-memory transport and the TLS
-# listeners the tests of the HTTPS lookups stand up. Off in the program.
-testing = []
+# listeners the tests of the HTTPS lookups stand up, and the paused `time::Clock` (tokio's
+# `test-util`). Off in the program.
+testing = ["tokio/test-util"]
 
 [dev-dependencies]
 mail-net = { path = ".", features = ["testing"] }
 tokio = { workspace = true, features = ["full", "test-util"] }
-jiff.workspace = true
 rand.workspace = true
 
 [lints]

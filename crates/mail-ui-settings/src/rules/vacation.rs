@@ -7,7 +7,7 @@
 use dioxus::prelude::*;
 use mail_client::Client;
 use mail_domain::AccountId;
-use mail_logic::when::Clock;
+use mail_logic::when::HourCycle;
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
 
@@ -119,7 +119,7 @@ fn VacationList(shell: Signal<Shell>) -> Element {
 
 /// What an account's row says of its reply: off, on, on until or from a time, ended, or that its
 /// server cannot send one.
-fn status(client: &Client, row: &AccountRow, now: jiff::Timestamp, clock: Clock) -> String {
+fn status(client: &Client, row: &AccountRow, now: jiff::Timestamp, clock: HourCycle) -> String {
     use copy::status::vacation as words;
     if reach_away(&row.plan).is_err() {
         return words::UNAVAILABLE.to_owned();

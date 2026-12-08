@@ -340,7 +340,7 @@ fn another_process_committing_is_heard() {
 #[test]
 fn an_inline_client_has_the_value_at_once_and_reads_again_when_settled() {
     let store = Arc::new(in_memory());
-    let client = Client::inline(store.clone(), Arc::new(mail_core::mail::SystemClock));
+    let client = Client::inline(store.clone(), mail_core::mail::Clock::system());
     let views = client.live(Counted::new("views"));
     assert_eq!(
         value(&views).as_deref(),
@@ -467,15 +467,6 @@ impl Query for Now {
     }
 }
 
-/// A clock that always says the same time.
-struct Stopped(Timestamp);
-
-impl mail_core::mail::Clock for Stopped {
-    fn now(&self) -> Timestamp {
-        self.0
-    }
-}
-
 #[test]
 fn a_new_clock_reads_again_what_reads_the_clock_at_its_time() {
     let (store, _dir) = on_disk();
@@ -484,7 +475,7 @@ fn a_new_clock_reads_again_what_reads_the_clock_at_its_time() {
     let now = client.live(Now);
     now.wait();
 
-    client.set_clock(Arc::new(Stopped(ahead)));
+    client.set_clock(mail_core::mail::Clock::following(move || ahead));
 
     until("the clock's time read", || {
         value(&now).as_deref() == Some(&ahead)
@@ -494,7 +485,7 @@ fn a_new_clock_reads_again_what_reads_the_clock_at_its_time() {
 #[test]
 fn a_conversation_that_is_not_there_is_none_not_a_failure() {
     let store = Arc::new(in_memory());
-    let client = Client::inline(store, Arc::new(mail_core::mail::SystemClock));
+    let client = Client::inline(store, mail_core::mail::Clock::system());
     let gone = client.live(mail_client::query::Conversation(
         mail_domain::ThreadId::generate(),
     ));
@@ -544,7 +535,7 @@ fn what_was_given_before_a_stop_is_still_done() {
 #[test]
 fn an_inline_client_has_it_done_by_the_time_it_hands_the_ticket_back() {
     let store = Arc::new(in_memory());
-    let client = Client::inline(store, Arc::new(mail_core::mail::SystemClock));
+    let client = Client::inline(store, mail_core::mail::Clock::system());
     let mut ticket = client.act(mail_client::TakeBack(Vec::new()));
 
     assert!(ticket.now().is_some());
@@ -911,10 +902,7 @@ fn what_reads_the_clock_is_read_again_when_a_snooze_ends_with_nobody_asking() {
 
 #[test]
 fn work_that_is_not_send_runs_on_a_thread_of_its_own_and_is_awaited_from_another_runtime() {
-    let client = Client::inline(
-        Arc::new(in_memory()),
-        Arc::new(mail_core::mail::SystemClock),
-    );
+    let client = Client::inline(Arc::new(in_memory()), mail_core::mail::Clock::system());
     let local = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap();
@@ -1116,7 +1104,7 @@ fn a_local_accounts_labels_are_read_with_it() {
         "Kept",
         mail_domain::LabelOrigin::User,
     );
-    let client = Client::inline(store, Arc::new(mail_core::mail::SystemClock));
+    let client = Client::inline(store, mail_core::mail::Clock::system());
     let read = client.read(mail_client::query::Accounts).unwrap();
     let names: Vec<&str> = read[0].labels().iter().map(|l| l.name.as_str()).collect();
     assert_eq!(names, ["Kept"]);
@@ -1127,7 +1115,7 @@ fn a_local_accounts_labels_are_read_with_it() {
 #[test]
 fn the_relay_key_is_kept_in_the_keyring() {
     let store = Arc::new(in_memory());
-    let client = Client::inline(store, Arc::new(mail_core::mail::SystemClock));
+    let client = Client::inline(store, mail_core::mail::Clock::system());
     let runtime = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap();

@@ -94,7 +94,7 @@ fn window(dress: impl FnOnce(&mut Page), before: Before) -> (String, Work) {
                 life::Dated {
                     now: jiff::Timestamp::now(),
                     zone: &jiff::tz::TimeZone::system(),
-                    clock: mail_logic::when::Clock::H24,
+                    clock: mail_logic::when::HourCycle::H23,
                 },
             );
             let Ok(Sent::Queued {

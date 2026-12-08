@@ -2,7 +2,7 @@
 
 use mail_client::fetch::{Count, Link, Live, Pause, Step};
 use mail_client::sync::fresh::{self, Freshness, Pace};
-use mail_logic::when::Clock;
+use mail_logic::when::HourCycle;
 
 /// How much the line should draw the eye.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -55,7 +55,7 @@ pub fn status_line(
     paced: &[(&Link, Pace)],
     now: jiff::Timestamp,
     zone: &jiff::tz::TimeZone,
-    clock: Clock,
+    clock: HourCycle,
 ) -> StatusLine {
     let links: Vec<&Link> = paced.iter().map(|(link, _)| *link).collect();
     if let Some(busy) = busy(&links) {
@@ -87,7 +87,7 @@ pub(super) fn not_updated_since(
     since: jiff::Timestamp,
     now: jiff::Timestamp,
     zone: &jiff::tz::TimeZone,
-    clock: Clock,
+    clock: HourCycle,
 ) -> String {
     let (then, today) = (since.to_zoned(zone.clone()), now.to_zoned(zone.clone()));
     if then.date() == today.date() {
@@ -155,7 +155,7 @@ fn trouble_rank(link: &Link) -> Option<u8> {
     }
 }
 
-fn trouble(link: &Link, zone: &jiff::tz::TimeZone, clock: Clock) -> StatusLine {
+fn trouble(link: &Link, zone: &jiff::tz::TimeZone, clock: HourCycle) -> StatusLine {
     match link {
         Link::Broken { .. } => line("Can\u{2019}t fetch mail", Tone::Danger),
         Link::NeedsSignIn { .. } => line("Sign-in needed", Tone::Warn),
@@ -184,7 +184,7 @@ fn updated(
     paced: &[(&Link, Pace)],
     now: jiff::Timestamp,
     zone: &jiff::tz::TimeZone,
-    clock: Clock,
+    clock: HourCycle,
 ) -> StatusLine {
     let currents: Vec<(jiff::Timestamp, usize, Live)> = paced
         .iter()
@@ -236,7 +236,7 @@ pub(super) fn ago(
     at: jiff::Timestamp,
     now: jiff::Timestamp,
     zone: &jiff::tz::TimeZone,
-    clock: Clock,
+    clock: HourCycle,
 ) -> String {
     let minutes = now.duration_since(at).as_mins();
     match now.duration_since(at).as_secs() {
@@ -252,7 +252,7 @@ fn ago_short(
     at: jiff::Timestamp,
     now: jiff::Timestamp,
     zone: &jiff::tz::TimeZone,
-    clock: Clock,
+    clock: HourCycle,
 ) -> String {
     let minutes = now.duration_since(at).as_mins();
     match now.duration_since(at).as_secs() {
@@ -263,7 +263,7 @@ fn ago_short(
 }
 
 /// The time of day in the person's zone, by their clock: `14:05`, or `2:05 PM`.
-pub(super) fn clock_at(at: jiff::Timestamp, zone: &jiff::tz::TimeZone, clock: Clock) -> String {
+pub(super) fn clock_at(at: jiff::Timestamp, zone: &jiff::tz::TimeZone, clock: HourCycle) -> String {
     mail_logic::when::stamp(at, zone, mail_logic::when::Stamp::Clock, clock)
 }
 
@@ -295,7 +295,7 @@ mod tests {
 
     fn say(links: &[Link], now: jiff::Timestamp) -> StatusLine {
         let paced: Vec<(&Link, Pace)> = links.iter().map(|link| (link, hourly())).collect();
-        status_line(&paced, now, &jiff::tz::TimeZone::UTC, Clock::H24)
+        status_line(&paced, now, &jiff::tz::TimeZone::UTC, HourCycle::H23)
     }
 
     fn current(at: jiff::Timestamp, live: Live, folders: usize) -> Link {
@@ -597,7 +597,7 @@ mod tests {
             ),
         ];
         for (name, links, now, text, tone) in cases {
-            let got = status_line(&links, now, &jiff::tz::TimeZone::UTC, Clock::H24);
+            let got = status_line(&links, now, &jiff::tz::TimeZone::UTC, HourCycle::H23);
             assert_eq!((got.text.as_str(), got.tone), (text, tone), "{name}");
         }
     }

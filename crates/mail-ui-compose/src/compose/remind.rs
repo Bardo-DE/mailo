@@ -8,7 +8,7 @@
 
 use dioxus::prelude::*;
 use jiff::{Timestamp, tz::TimeZone};
-use mail_logic::when::Clock;
+use mail_logic::when::HourCycle;
 
 use super::page::{Float, Page};
 use super::props::ChoiceRow;
@@ -44,7 +44,7 @@ impl Remind {
         self,
         leaves: Timestamp,
         zone: &TimeZone,
-        clock: Clock,
+        clock: HourCycle,
     ) -> Result<Option<Timestamp>, String> {
         match self {
             Remind::Off => Ok(None),
@@ -60,7 +60,7 @@ impl Remind {
     }
 
     /// What the row's button says.
-    pub fn shown(self, now: Timestamp, zone: &TimeZone, clock: Clock) -> String {
+    pub fn shown(self, now: Timestamp, zone: &TimeZone, clock: HourCycle) -> String {
         match self {
             Remind::Off => "Off".to_owned(),
             Remind::After(key) => mail_logic::follow_up::CHOICES
@@ -79,7 +79,7 @@ pub(crate) fn remind_choices(
     remind: Remind,
     now: Timestamp,
     zone: &TimeZone,
-    clock: Clock,
+    clock: HourCycle,
 ) -> Vec<MenuItem> {
     let row = |key: &str, icon, name: &str, help: Option<String>, on: bool| MenuItem {
         help,
@@ -112,7 +112,7 @@ pub fn remind_items(
     remind: Remind,
     now: Timestamp,
     zone: &TimeZone,
-    clock: Clock,
+    clock: HourCycle,
 ) -> Vec<MenuItem> {
     let mut items = vec![MenuItem {
         right: Right::Check(remind == Remind::Off),
@@ -146,7 +146,7 @@ pub(crate) fn choose_remind(
     page: &mut Page,
     now: Timestamp,
     zone: &TimeZone,
-    clock: Clock,
+    clock: HourCycle,
 ) -> Result<Timestamp, String> {
     let Float::PickRemind(typed) = &page.float else {
         return Err("Type a time".to_owned());

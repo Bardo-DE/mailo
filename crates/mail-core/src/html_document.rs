@@ -12,7 +12,7 @@ use crate::error::CoreError;
 use crate::error::Logged;
 use jiff::Timestamp;
 use mail_domain::{Message, MessageId, ThreadId};
-use mail_logic::when::Clock;
+use mail_logic::when::HourCycle;
 use mail_mime::Parsed;
 use mail_reader::{Options, Pages, Remote, Sheet};
 use mail_store::{SqliteStore, Store};
@@ -51,17 +51,17 @@ pub fn document(
     zone: &jiff::tz::TimeZone,
     now: Timestamp,
     pages: Pages,
-    clock: Clock,
+    clock: HourCycle,
 ) -> Result<Printed, CoreError> {
     let messages = messages(store, id)?;
     Ok(of_messages(store, &messages, zone, now, pages, clock))
 }
 
 /// The document's options for `pages`, with the hours as `clock` writes them: the rest as
-/// [`Options::new`] has them. `mail-mime` is below [`Clock`] and is told it as a bool.
-pub fn options(pages: Pages, clock: Clock) -> Options<'static> {
+/// [`Options::new`] has them. `mail-mime` is below [`HourCycle`] and is told it as a bool.
+pub fn options(pages: Pages, clock: HourCycle) -> Options<'static> {
     Options {
-        twelve_hour: clock == Clock::H12,
+        twelve_hour: clock == HourCycle::H12,
         ..Options::new(pages, LABELS)
     }
 }
@@ -75,7 +75,7 @@ pub fn of_messages(
     zone: &jiff::tz::TimeZone,
     now: Timestamp,
     pages: Pages,
-    clock: Clock,
+    clock: HourCycle,
 ) -> Printed {
     of_messages_with(store, messages, zone, now, &options(pages, clock), None)
 }
@@ -244,7 +244,7 @@ mod tests {
                 .to_zoned(zone.clone())
                 .unwrap()
                 .timestamp();
-            for clock in [Clock::H12, Clock::H24] {
+            for clock in [HourCycle::H12, HourCycle::H23] {
                 let html = mail_reader::print_with(&[], &zone, at, &options(Pages::Flow, clock));
                 let there = at.to_zoned(zone.clone());
                 let line = format!(

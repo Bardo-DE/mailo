@@ -116,7 +116,7 @@ fn each_row_draws_the_lines_it_has() {
             *snippets,
             now(),
             &jiff::tz::TimeZone::UTC,
-            mail_logic::when::Clock::H24,
+            mail_logic::when::HourCycle::H23,
         );
         assert_eq!(
             (row.lines, row.name.as_str()),
@@ -135,7 +135,7 @@ fn each_row_draws_the_lines_it_has() {
         true,
         now(),
         &jiff::tz::TimeZone::UTC,
-        mail_logic::when::Clock::H24,
+        mail_logic::when::HourCycle::H23,
     );
     assert_eq!(
         row.time,
@@ -143,7 +143,7 @@ fn each_row_draws_the_lines_it_has() {
             at,
             now(),
             &jiff::tz::TimeZone::UTC,
-            mail_logic::when::Clock::H24
+            mail_logic::when::HourCycle::H23
         )
     );
     assert_eq!(row.label, copy::aria::open_row(copy::empty::NO_SUBJECT));
@@ -162,7 +162,7 @@ fn a_row_is_drawn_from_its_state_and_its_search() {
                 true,
                 now(),
                 &jiff::tz::TimeZone::UTC,
-                mail_logic::when::Clock::H24
+                mail_logic::when::HourCycle::H23
             )
             .emphasis
     );
@@ -174,7 +174,7 @@ fn a_row_is_drawn_from_its_state_and_its_search() {
                 true,
                 now(),
                 &jiff::tz::TimeZone::UTC,
-                mail_logic::when::Clock::H24
+                mail_logic::when::HourCycle::H23
             )
             .emphasis
     );
@@ -186,7 +186,7 @@ fn a_row_is_drawn_from_its_state_and_its_search() {
                 true,
                 now(),
                 &jiff::tz::TimeZone::UTC,
-                mail_logic::when::Clock::H24
+                mail_logic::when::HourCycle::H23
             )
             .emphasis
     );
@@ -201,7 +201,7 @@ fn a_row_is_drawn_from_its_state_and_its_search() {
         true,
         now(),
         &jiff::tz::TimeZone::UTC,
-        mail_logic::when::Clock::H24,
+        mail_logic::when::HourCycle::H23,
     );
     assert!(
         matches!(row.subject, TextLine::Runs(_)),
@@ -275,7 +275,7 @@ fn a_rows_lines_are_known_before_it_is_drawn() {
                 snippets,
                 now(),
                 &jiff::tz::TimeZone::UTC,
-                mail_logic::when::Clock::default(),
+                mail_logic::when::HourCycle::default(),
             );
             assert_eq!(model.lines, row.lines(snippets), "{row:?} {snippets}");
         }

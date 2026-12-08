@@ -60,7 +60,7 @@ pub fn build(
     job: Job,
     zone: &TimeZone,
     now: Timestamp,
-    clock: mail_logic::when::Clock,
+    clock: mail_logic::when::HourCycle,
 ) -> Result<Printed, String> {
     client
         .print()
@@ -81,7 +81,7 @@ pub fn save_into(
     dir: &Path,
     zone: &TimeZone,
     now: Timestamp,
-    clock: mail_logic::when::Clock,
+    clock: mail_logic::when::HourCycle,
 ) -> Result<std::path::PathBuf, String> {
     saved_bytes(client, job, sources, zone, now, clock)
         .and_then(|(subject, bytes)| {
@@ -239,7 +239,7 @@ pub mod native_print {
         sources: &Sources,
         zone: &TimeZone,
         now: Timestamp,
-        clock: mail_logic::when::Clock,
+        clock: mail_logic::when::HourCycle,
     ) -> Result<Printed, String> {
         let (Some(consent), Some(net)) = (&sources.consent, &sources.net) else {
             return paper::printed(client, job, paper, None, zone, now, clock);
@@ -420,7 +420,7 @@ pub mod native_print {
     pub struct Dated<'a> {
         pub zone: &'a TimeZone,
         pub now: Timestamp,
-        pub clock: mail_logic::when::Clock,
+        pub clock: mail_logic::when::HourCycle,
     }
 
     impl std::fmt::Debug for Dated<'_> {
@@ -479,7 +479,7 @@ pub mod native_print {
         sources: &Sources,
         zone: &TimeZone,
         now: Timestamp,
-        clock: mail_logic::when::Clock,
+        clock: mail_logic::when::HourCycle,
     ) -> Result<(String, Vec<u8>), String> {
         let paper = Paper::from_env();
         let printed = made(client, job, &paper, sources, zone, now, clock)?;

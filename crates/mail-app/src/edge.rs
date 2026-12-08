@@ -3,7 +3,7 @@
 //! the Profile `main` records are `mail-edge`'s, below the command line and the intents provider
 //! as well as `main`.
 
-use mail_logic::when::Clock;
+use mail_logic::when::HourCycle;
 use mail_ui_kit::TRACE;
 
 /// The profile named by a leading `--profile <x>` or `--profile=<x>`, and the arguments without
@@ -47,7 +47,7 @@ pub fn take_profile_flag(
 ///
 /// Read once, as the process starts. The window does not ask here: it follows the same setting
 /// live, through the desktop settings it already watches (`ui::clock::hours`).
-pub fn clock() -> Clock {
+pub fn hour_cycle() -> HourCycle {
     // The desktop's store, as the window's `DesktopSettings` opens it.
     let store = settings_store_fs::Store::new(
         settings_store_fs::ConfigRoot::Xdg,
@@ -58,7 +58,7 @@ pub fn clock() -> Clock {
         .value
         .region
         .hours;
-    mail_ui_kit::clock::clock_from(hours.resolve(mail_ui_kit::clock::time_locale()))
+    mail_ui_kit::clock::hour_cycle_from(hours.resolve(mail_ui_kit::clock::time_locale()))
 }
 
 /// Libraries whose warnings are about the input they were handed, not about a fault: an HTML
@@ -151,46 +151,64 @@ mod tests {
 
     #[test]
     fn the_desktop_setting_and_the_locale_say_which_clock_the_person_keeps() {
-        use settings_types::{HourCycle, time_locale};
-        const AUTO: HourCycle = HourCycle::Auto;
+        use settings_types::{HourCycle as Setting, time_locale};
+        const AUTO: Setting = Setting::Auto;
         type Case = (
+            Setting,
+            Option<&'static str>,
+            Option<&'static str>,
+            Option<&'static str>,
             HourCycle,
-            Option<&'static str>,
-            Option<&'static str>,
-            Option<&'static str>,
-            Clock,
         );
         const CASES: &[Case] = &[
-            (AUTO, None, None, Some("en_US.UTF-8"), Clock::H12),
-            (AUTO, None, None, Some("de_DE.UTF-8"), Clock::H24),
+            (AUTO, None, None, Some("en_US.UTF-8"), HourCycle::H12),
+            (AUTO, None, None, Some("de_DE.UTF-8"), HourCycle::H23),
             // French Canada writes twenty-four hours though Canada is a twelve-hour country.
-            (AUTO, None, None, Some("fr_CA.UTF-8"), Clock::H24),
-            (AUTO, None, None, Some("C"), Clock::H24),
-            (AUTO, None, None, None, Clock::H24),
+            (AUTO, None, None, Some("fr_CA.UTF-8"), HourCycle::H23),
+            (AUTO, None, None, Some("C"), HourCycle::H23),
+            (AUTO, None, None, None, HourCycle::H23),
             // LC_ALL beats LC_TIME, which beats LANG; an empty one is not set.
             (
                 AUTO,
                 Some("de_DE.UTF-8"),
                 Some("en_US.UTF-8"),
                 Some("en_US.UTF-8"),
-                Clock::H24,
+                HourCycle::H23,
             ),
             (
                 AUTO,
                 None,
                 Some("en_US.UTF-8"),
                 Some("de_DE.UTF-8"),
-                Clock::H12,
+                HourCycle::H12,
             ),
-            (AUTO, Some(""), Some(""), Some("en_US.UTF-8"), Clock::H12),
+            (
+                AUTO,
+                Some(""),
+                Some(""),
+                Some("en_US.UTF-8"),
+                HourCycle::H12,
+            ),
             // The person's choice in the desktop's settings beats the locale.
-            (HourCycle::H24, None, None, Some("en_US.UTF-8"), Clock::H24),
-            (HourCycle::H12, None, None, Some("de_DE.UTF-8"), Clock::H12),
+            (
+                Setting::H24,
+                None,
+                None,
+                Some("en_US.UTF-8"),
+                HourCycle::H23,
+            ),
+            (
+                Setting::H12,
+                None,
+                None,
+                Some("de_DE.UTF-8"),
+                HourCycle::H12,
+            ),
         ];
         for (hours, all, time, lang, want) in CASES {
             let locale = time_locale(*all, *time, *lang);
             assert_eq!(
-                mail_ui_kit::clock::clock_from(hours.resolve(locale)),
+                mail_ui_kit::clock::hour_cycle_from(hours.resolve(locale)),
                 *want,
                 "{hours:?} {all:?} {time:?} {lang:?}"
             );

@@ -23,7 +23,7 @@ pub(super) struct World<'a> {
     /// What was opened and put aside, for Recent while nothing is typed.
     pub today: &'a Today,
     /// How the person keeps the hours, for the times Recent's rows say.
-    pub hours: mail_logic::when::Clock,
+    pub hours: mail_logic::when::HourCycle,
     /// The conversations of the person opened in the panel, once read.
     pub threads: &'a [mail_domain::ThreadSummary],
 }

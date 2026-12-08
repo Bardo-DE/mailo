@@ -27,7 +27,7 @@ use crate::fetch::{Fetched, Fetcher, Seams};
 use crate::live::{Entry, Job, Live, Query};
 use jiff::Timestamp;
 use mail_core::fetch::Event;
-use mail_core::mail::{Clock, SystemClock};
+use mail_core::mail::Clock;
 use mail_domain::AccountId;
 use mail_domain::MailboxRef;
 use mail_runtime::Logged;
@@ -52,7 +52,7 @@ const AT_MOST: Duration = Duration::from_millis(150);
 #[derive(Clone)]
 pub struct ClientConfig {
     /// What time it is, for what reads the clock (a snooze ending, a scheduled send).
-    pub clock: Arc<dyn Clock>,
+    pub clock: Clock,
     /// Whether to watch the store's file for other processes' commits. Off for a store no other
     /// process opens.
     pub external: bool,
@@ -61,7 +61,7 @@ pub struct ClientConfig {
 impl Default for ClientConfig {
     fn default() -> Self {
         Self {
-            clock: Arc::new(SystemClock),
+            clock: Clock::system(),
             external: true,
         }
     }
@@ -115,7 +115,7 @@ struct Inner {
 /// What the client's threads share.
 pub(crate) struct Shared {
     store: Arc<SqliteStore>,
-    clock: parking_lot::RwLock<Arc<dyn Clock>>,
+    clock: parking_lot::RwLock<Clock>,
     /// Every value held, by its query.
     registry: Mutex<Registry>,
     /// The values waiting to be read.
@@ -240,7 +240,7 @@ impl Client {
     /// A client that reads on the thread that asks, at once, and starts no thread: for a test,
     /// whose first look at a value should find it read, and for a caller with no thread to spare.
     /// What the store commits is acted on at [`Client::settle`].
-    pub fn inline(store: Arc<SqliteStore>, clock: Arc<dyn Clock>) -> Client {
+    pub fn inline(store: Arc<SqliteStore>, clock: Clock) -> Client {
         let shared = Shared::new(store.clone(), clock, true);
         let committed = shared.committed.clone();
         let heard = store.subscribe_waking(Arc::new(move || {
@@ -370,7 +370,7 @@ impl Client {
 
     /// Read by `clock` from now on, and read again what reads the clock: for a caller whose
     /// time is not the system's, as a test's that jumps a day ahead.
-    pub fn set_clock(&self, clock: Arc<dyn Clock>) {
+    pub fn set_clock(&self, clock: Clock) {
         *self.0.shared.clock.write() = clock;
         self.0.shared.invalidate(Topics::CLOCK);
     }
@@ -625,7 +625,7 @@ pub(crate) fn spawn(name: &str, run: impl FnOnce() + Send + 'static) -> JoinHand
 }
 
 impl Shared {
-    fn new(store: Arc<SqliteStore>, clock: Arc<dyn Clock>, inline: bool) -> Self {
+    fn new(store: Arc<SqliteStore>, clock: Clock, inline: bool) -> Self {
         Self {
             store,
             clock: parking_lot::RwLock::new(clock),

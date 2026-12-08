@@ -19,7 +19,6 @@ pub mod attach;
 pub mod attachment_image;
 pub mod auth;
 pub mod bimi;
-pub mod clock;
 pub mod compose;
 pub mod contacts;
 pub mod conversation;

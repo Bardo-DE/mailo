@@ -18,7 +18,7 @@ use crate::view::Shell;
 use dioxus::prelude::*;
 use jiff::{Timestamp, tz::TimeZone};
 use mail_domain::*;
-use mail_logic::when::Clock;
+use mail_logic::when::HourCycle;
 use mail_ui_model::copy;
 use ui_components::base::geometry::placement::{Align, Side};
 use ui_components::components::content::avatar::AvatarSize;
@@ -41,7 +41,7 @@ const SNOOZE: &[(&str, &str)] = &[
 pub const CHOOSE: &str = "choose";
 
 /// How a resolved snooze time is written on the row, its hour by `clock`.
-pub fn snooze_help(at: Timestamp, zone: &TimeZone, clock: Clock) -> String {
+pub fn snooze_help(at: Timestamp, zone: &TimeZone, clock: HourCycle) -> String {
     mail_logic::when::stamp(at, zone, mail_logic::when::Stamp::Full, clock)
 }
 
@@ -50,7 +50,7 @@ pub fn snooze_help(at: Timestamp, zone: &TimeZone, clock: Clock) -> String {
 ///
 /// The one menu that wrote twelve hours while every other time in the window wrote
 /// twenty-four; now the hour is `clock`'s, as everywhere else.
-pub fn snooze_hint(at: Timestamp, now: Timestamp, zone: &TimeZone, clock: Clock) -> String {
+pub fn snooze_hint(at: Timestamp, now: Timestamp, zone: &TimeZone, clock: HourCycle) -> String {
     let there = at.to_zoned(zone.clone());
     let days = now
         .to_zoned(zone.clone())
@@ -70,7 +70,12 @@ pub fn snooze_hint(at: Timestamp, now: Timestamp, zone: &TimeZone, clock: Clock)
 pub use mail_logic::when::upcoming as when_words;
 
 /// [`when_words`] inside a sentence: "Scheduled for tomorrow 08:00".
-pub fn when_in_sentence(at: Timestamp, now: Timestamp, zone: &TimeZone, clock: Clock) -> String {
+pub fn when_in_sentence(
+    at: Timestamp,
+    now: Timestamp,
+    zone: &TimeZone,
+    clock: HourCycle,
+) -> String {
     let words = mail_logic::when::upcoming(at, now, zone, clock);
     for day in ["Yesterday", "Today", "Tomorrow"] {
         if let Some(rest) = words.strip_prefix(day) {
@@ -82,7 +87,7 @@ pub fn when_in_sentence(at: Timestamp, now: Timestamp, zone: &TimeZone, clock: C
 
 /// The snooze menu's rows: the four times, each with [`snooze_hint`] of
 /// [`mail_logic::snooze::snooze_until`] at its end, then Choose Time….
-pub fn snooze_items(now: Timestamp, zone: &TimeZone, clock: Clock) -> Vec<MenuItem> {
+pub fn snooze_items(now: Timestamp, zone: &TimeZone, clock: HourCycle) -> Vec<MenuItem> {
     let row = |key: &str, name: &str, right: Right| MenuItem {
         right,
         ..MenuItem::plain(key, name)
@@ -107,7 +112,7 @@ pub fn chosen_time(
     typed: &str,
     now: Timestamp,
     zone: &TimeZone,
-    clock: Clock,
+    clock: HourCycle,
 ) -> Result<Timestamp, String> {
     if typed.trim().is_empty() {
         return Err(copy::fields::TYPE_A_TIME.to_owned());

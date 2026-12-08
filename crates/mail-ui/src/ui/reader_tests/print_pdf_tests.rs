@@ -239,7 +239,7 @@ fn paper_document(store: &Arc<SqliteStore>, job: Job, sources: &Sources) -> Prin
         sources,
         &jiff::tz::TimeZone::UTC,
         now(),
-        mail_logic::when::Clock::H24,
+        mail_logic::when::HourCycle::H23,
     )
     .unwrap()
 }
@@ -601,7 +601,7 @@ fn the_markers_are_the_builders_and_a_subject_cannot_add_one() {
         },
         &jiff::tz::TimeZone::UTC,
         now(),
-        mail_logic::when::Clock::H24,
+        mail_logic::when::HourCycle::H23,
     )
     .unwrap()
     .html;
@@ -1133,7 +1133,7 @@ fn print_hands_the_pdf_to_the_dialog_and_says_what_became_of_it() {
             Dated {
                 zone: &jiff::tz::TimeZone::UTC,
                 now: now(),
-                clock: mail_logic::when::Clock::H24,
+                clock: mail_logic::when::HourCycle::H23,
             },
         );
         assert_eq!(got, words);
@@ -1158,7 +1158,7 @@ fn a_thread_that_is_gone_is_said_and_no_dialog_opens() {
         Dated {
             zone: &jiff::tz::TimeZone::UTC,
             now: now(),
-            clock: mail_logic::when::Clock::H24,
+            clock: mail_logic::when::HourCycle::H23,
         },
     );
     assert!(got.starts_with("Couldn’t print:"), "{got}");

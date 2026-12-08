@@ -11,7 +11,7 @@ use mail_domain::{
     Address, DeliveryReport, Draft, DraftId, IdentityId, Priority, ReceiptRequest, SignatureId,
 };
 use mail_logic::picture::PictureSize;
-use mail_logic::when::Clock;
+use mail_logic::when::HourCycle;
 use mail_ui_model::settings::MessageFormat;
 
 use mail_client::compose::doc_of;
@@ -47,7 +47,7 @@ impl When {
 
     /// What the Sends menu calls a choice, worded the way the snooze menu words its times, the
     /// hour as `clock` writes it: `Tomorrow 08:00`, or `Tomorrow 8:00 AM`.
-    pub fn label(self, clock: Clock) -> String {
+    pub fn label(self, clock: HourCycle) -> String {
         let at = |hour: i8| {
             let time = jiff::civil::date(2000, 1, 1)
                 .at(hour, 0, 0, 0)
@@ -64,7 +64,7 @@ impl When {
     }
 
     /// What the Sends row says: the choice's name, or for a typed time, that time.
-    pub fn shown(self, now: Timestamp, zone: &TimeZone, clock: Clock) -> String {
+    pub fn shown(self, now: Timestamp, zone: &TimeZone, clock: HourCycle) -> String {
         match self {
             When::At(at) => mail_ui_kit::menus::when_words(at, now, zone, clock),
             _ => self.label(clock),

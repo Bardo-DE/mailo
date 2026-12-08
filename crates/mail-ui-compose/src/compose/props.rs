@@ -344,7 +344,7 @@ pub fn sends_items(
     page: &Page,
     now: jiff::Timestamp,
     zone: &TimeZone,
-    clock: mail_logic::when::Clock,
+    clock: mail_logic::when::HourCycle,
 ) -> Vec<MenuItem> {
     let when = page.when;
     let row = |key: &str, icon, name: String, help: Option<String>, on: bool| MenuItem {

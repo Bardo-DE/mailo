@@ -68,7 +68,7 @@ fn the_sends_choice_is_when_the_outbox_lets_it_leave() {
             *when,
             now,
             &jiff::tz::TimeZone::UTC,
-            mail_logic::when::Clock::H24,
+            mail_logic::when::HourCycle::H23,
         );
         match (want, &got) {
             (Ok(want), Ok(got)) => assert_eq!(got, want, "{name}"),
@@ -93,7 +93,7 @@ fn a_typed_phrase_is_read_the_way_snooze_reads_it_and_a_past_one_is_refused() {
             typed,
             now,
             &jiff::tz::TimeZone::UTC,
-            mail_logic::when::Clock::H24,
+            mail_logic::when::HourCycle::H23,
         );
         match (want, &got) {
             (Ok(want), Ok(got)) => assert_eq!(got, want, "{typed:?}"),
@@ -130,7 +130,7 @@ fn pick_a_time_opens_a_field_and_enter_makes_the_typed_time_the_choice() {
             &mut page,
             now,
             &jiff::tz::TimeZone::UTC,
-            mail_logic::when::Clock::H24
+            mail_logic::when::HourCycle::H23
         )
         .is_err()
     );
@@ -143,7 +143,7 @@ fn pick_a_time_opens_a_field_and_enter_makes_the_typed_time_the_choice() {
             &mut page,
             now,
             &jiff::tz::TimeZone::UTC,
-            mail_logic::when::Clock::H24
+            mail_logic::when::HourCycle::H23
         ),
         Ok(day(25, 17, 0))
     );
@@ -154,7 +154,7 @@ fn pick_a_time_opens_a_field_and_enter_makes_the_typed_time_the_choice() {
             page.when,
             now,
             &jiff::tz::TimeZone::UTC,
-            mail_logic::when::Clock::H24
+            mail_logic::when::HourCycle::H23
         ),
         Ok(Leaves::At(day(25, 17, 0)))
     );
@@ -429,7 +429,7 @@ async fn a_scheduled_message_opens_held_and_cancel_writes_it() {
         at,
         jiff::Timestamp::now(),
         &jiff::tz::TimeZone::system(),
-        mail_logic::when::Clock::H24,
+        mail_logic::when::HourCycle::H23,
     ));
     assert!(
         markup.contains(&leaves),

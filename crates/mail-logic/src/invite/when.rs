@@ -9,7 +9,7 @@ use jiff::tz::TimeZone;
 use mail_pim::ical::{EventZone, RepeatEnd, RepeatUnit, Repeats};
 use mail_pim::{Unplaced, When};
 
-use crate::when::{Clock, hour_text};
+use crate::when::{HourCycle, hour_text};
 
 /// A time said for the reader.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,7 +24,7 @@ const DAY: &str = "%a %-d %b %Y";
 
 /// `when` said in the reader's zone, and in the organiser's when that reads differently, the
 /// hours as the reader's `clock` writes them.
-pub fn say_when(when: &When, reader: &jiff::tz::TimeZone, clock: Clock) -> WhenSaid {
+pub fn say_when(when: &When, reader: &jiff::tz::TimeZone, clock: HourCycle) -> WhenSaid {
     match when {
         When::Unstated => WhenSaid {
             yours: "no time given".to_owned(),
@@ -85,7 +85,7 @@ pub fn say_when(when: &When, reader: &jiff::tz::TimeZone, clock: Clock) -> WhenS
 }
 
 /// "Thu 1 Oct 2026, 09:00–10:00", or with both days when it ends on another.
-fn span(clock: Clock, start: DateTime, end: Option<DateTime>) -> String {
+fn span(clock: HourCycle, start: DateTime, end: Option<DateTime>) -> String {
     let hour = |at: &DateTime| hour_text(at.time(), clock);
     let first = format!("{}, {}", start.strftime(DAY), hour(&start));
     match end {
@@ -173,7 +173,7 @@ mod tests {
             zone: EventZone::Utc,
         };
         let taipei = resolve_iana("Asia/Taipei").unwrap();
-        let shown = say_when(&when, &taipei, Clock::H24);
+        let shown = say_when(&when, &taipei, HourCycle::H23);
         assert_eq!(shown.yours, "Fri 2 Oct 2026, 21:00–22:00");
         assert_eq!(shown.theirs, None);
     }
@@ -182,7 +182,7 @@ mod tests {
     fn the_organisers_zone_is_named_when_it_reads_differently() {
         let when = timed(iana("Asia/Taipei"));
         let london = resolve_iana("Europe/London").unwrap();
-        let shown = say_when(&when, &london, Clock::H24);
+        let shown = say_when(&when, &london, HourCycle::H23);
         assert_eq!(shown.yours, "Thu 1 Oct 2026, 08:00–09:00");
         assert_eq!(
             shown.theirs.as_deref(),
@@ -190,7 +190,7 @@ mod tests {
         );
         // A reader in the organiser's zone is told once.
         let taipei = resolve_iana("Asia/Taipei").unwrap();
-        let shown = say_when(&when, &taipei, Clock::H24);
+        let shown = say_when(&when, &taipei, HourCycle::H23);
         assert_eq!(shown.yours, "Thu 1 Oct 2026, 15:00–16:00");
         assert_eq!(shown.theirs, None);
     }
@@ -205,7 +205,7 @@ mod tests {
                 offset: jiff::tz::Offset::from_seconds(-7 * 3600).unwrap(),
             },
         };
-        let shown = say_when(&when, &jiff::tz::TimeZone::UTC, Clock::H24);
+        let shown = say_when(&when, &jiff::tz::TimeZone::UTC, HourCycle::H23);
         assert_eq!(shown.yours, "Fri 10 Jul 2026, 16:00–17:30");
         assert_eq!(
             shown.theirs.as_deref(),
@@ -221,7 +221,7 @@ mod tests {
             last: day(2),
         };
         assert_eq!(
-            say_when(&two, &jiff::tz::TimeZone::UTC, Clock::H24).yours,
+            say_when(&two, &jiff::tz::TimeZone::UTC, HourCycle::H23).yours,
             "Thu 1 Oct 2026 – Fri 2 Oct 2026, all day"
         );
         let one = When::AllDay {
@@ -229,11 +229,11 @@ mod tests {
             last: day(1),
         };
         assert_eq!(
-            say_when(&one, &jiff::tz::TimeZone::UTC, Clock::H24).yours,
+            say_when(&one, &jiff::tz::TimeZone::UTC, HourCycle::H23).yours,
             "Thu 1 Oct 2026, all day"
         );
         assert_eq!(
-            say_when(&When::Unstated, &jiff::tz::TimeZone::UTC, Clock::H24).yours,
+            say_when(&When::Unstated, &jiff::tz::TimeZone::UTC, HourCycle::H23).yours,
             "no time given"
         );
     }
@@ -248,7 +248,7 @@ mod tests {
             why: Unplaced::AsWritten,
         };
         assert_eq!(
-            say_when(&as_written, &jiff::tz::TimeZone::UTC, Clock::H24).yours,
+            say_when(&as_written, &jiff::tz::TimeZone::UTC, HourCycle::H23).yours,
             "Thu 1 Oct 2026, 09:00–10:00 (local time, wherever you are)"
         );
         let unknown = When::Floating {
@@ -257,7 +257,7 @@ mod tests {
             why: Unplaced::UnknownZone("Nowhere/Bogus".to_owned()),
         };
         assert!(
-            say_when(&unknown, &jiff::tz::TimeZone::UTC, Clock::H24)
+            say_when(&unknown, &jiff::tz::TimeZone::UTC, HourCycle::H23)
                 .yours
                 .contains("which could not be identified")
         );

@@ -12,12 +12,12 @@ use jiff::{Timestamp, Zoned};
 /// that is what every stamp here wrote before there was a choice, and it is the reading no one
 /// mistakes for the other half of the day.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Clock {
+pub enum HourCycle {
     /// `2:05 PM`, `12:00 AM` at midnight.
     H12,
     /// `14:05`, `00:00` at midnight.
     #[default]
-    H24,
+    H23,
 }
 
 /// A time of day as the person keeps time: `14:05`, or `2:05 PM`.
@@ -26,15 +26,15 @@ pub enum Clock {
 /// everything around it wrote twenty-four, each with its own pattern; every stamp below, and
 /// every surface that shows an hour, now comes here. A calendar's floating times (no zone) come through
 /// `hour_text`, which writes them the same way.
-pub fn time_of_day(at: &Zoned, clock: Clock) -> String {
+pub fn time_of_day(at: &Zoned, clock: HourCycle) -> String {
     hour_text(at.time(), clock)
 }
 
 /// [`time_of_day`] for a time with no zone: a calendar's floating times.
-pub(crate) fn hour_text(at: Time, clock: Clock) -> String {
+pub(crate) fn hour_text(at: Time, clock: HourCycle) -> String {
     let pattern = match clock {
-        Clock::H12 => "%-I:%M %p",
-        Clock::H24 => "%H:%M",
+        HourCycle::H12 => "%-I:%M %p",
+        HourCycle::H23 => "%H:%M",
     };
     at.strftime(pattern).to_string()
 }
@@ -83,7 +83,7 @@ impl Stamp {
 ///
 /// `now` is a parameter for the usual reason: a function that reads the clock decides its own
 /// test's answer.
-pub fn listed(instant: Timestamp, now: Timestamp, zone: &TimeZone, clock: Clock) -> String {
+pub fn listed(instant: Timestamp, now: Timestamp, zone: &TimeZone, clock: HourCycle) -> String {
     let then = instant.to_zoned(zone.clone());
     let today = now.to_zoned(zone.clone());
     // Calendar days, not elapsed hours: 23:50 yesterday is not "today" because it is within
@@ -110,7 +110,7 @@ fn days_between(from: Date, to: Date) -> i64 {
 /// week, `Tue 6 Oct 08:00` past it, with the year only when it is not this one. The one wording
 /// for a time something waits until: the window's Sends menu and outbox pill, and the command
 /// line's scheduled sends.
-pub fn upcoming(instant: Timestamp, now: Timestamp, zone: &TimeZone, clock: Clock) -> String {
+pub fn upcoming(instant: Timestamp, now: Timestamp, zone: &TimeZone, clock: HourCycle) -> String {
     let there = instant.to_zoned(zone.clone());
     let here = now.to_zoned(zone.clone());
     let clock = time_of_day(&there, clock);
@@ -138,7 +138,7 @@ pub fn upcoming(instant: Timestamp, now: Timestamp, zone: &TimeZone, clock: Cloc
 /// machine set to UTC is the bug passing.
 ///
 /// The hour is written as `clock` says ([`time_of_day`]).
-pub fn stamp(instant: Timestamp, zone: &TimeZone, stamp: Stamp, clock: Clock) -> String {
+pub fn stamp(instant: Timestamp, zone: &TimeZone, stamp: Stamp, clock: HourCycle) -> String {
     let there = instant.to_zoned(zone.clone());
     let time = time_of_day(&there, clock);
     match stamp.day() {
@@ -171,11 +171,11 @@ mod stamps {
         // The whole finding in one line: this read "09-22 01:02" for mail that arrived while
         // the user was having breakfast.
         assert_eq!(
-            stamp(morning(), &taipei(), Stamp::Row, Clock::H24),
+            stamp(morning(), &taipei(), Stamp::Row, HourCycle::H23),
             "09-22 09:02"
         );
         assert_eq!(
-            stamp(morning(), &taipei(), Stamp::Full, Clock::H24),
+            stamp(morning(), &taipei(), Stamp::Full, HourCycle::H23),
             "2026-09-22 09:02"
         );
     }
@@ -192,11 +192,11 @@ mod stamps {
             .unwrap()
             .timestamp();
         assert_eq!(
-            stamp(evening, &taipei(), Stamp::Row, Clock::H24),
+            stamp(evening, &taipei(), Stamp::Row, HourCycle::H23),
             "09-22 07:30"
         );
         assert_eq!(
-            stamp(evening, &TimeZone::UTC, Stamp::Row, Clock::H24),
+            stamp(evening, &TimeZone::UTC, Stamp::Row, HourCycle::H23),
             "09-21 23:30"
         );
     }
@@ -212,7 +212,7 @@ mod stamps {
             .unwrap()
             .timestamp();
         assert_eq!(
-            stamp(just_after_midnight, &newyork, Stamp::Row, Clock::H24),
+            stamp(just_after_midnight, &newyork, Stamp::Row, HourCycle::H23),
             "09-21 22:15"
         );
     }
@@ -231,28 +231,28 @@ mod stamps {
         // The shell wrote "Sep 22" on a message that arrived an hour ago — the least useful
         // answer available, and the same one it gave for a message from three weeks back.
         let zone = taipei();
-        assert_eq!(listed(morning(), now(), &zone, Clock::H24), "09:02");
+        assert_eq!(listed(morning(), now(), &zone, HourCycle::H23), "09:02");
         // Yesterday evening in Taipei, which is a different calendar day and so not a time.
         let yesterday = jiff::civil::date(2026, 9, 21)
             .at(12, 0, 0, 0)
             .to_zoned(TimeZone::UTC)
             .unwrap()
             .timestamp();
-        assert_eq!(listed(yesterday, now(), &zone, Clock::H24), "Mon");
+        assert_eq!(listed(yesterday, now(), &zone, HourCycle::H23), "Mon");
         // Three weeks: past the weekday window, inside the year.
         let weeks_ago = jiff::civil::date(2026, 9, 1)
             .at(2, 0, 0, 0)
             .to_zoned(TimeZone::UTC)
             .unwrap()
             .timestamp();
-        assert_eq!(listed(weeks_ago, now(), &zone, Clock::H24), "Sep 01");
+        assert_eq!(listed(weeks_ago, now(), &zone, HourCycle::H23), "Sep 01");
         // Last year, where the year is the only part still worth printing.
         let old = jiff::civil::date(2024, 11, 14)
             .at(22, 13, 0, 0)
             .to_zoned(TimeZone::UTC)
             .unwrap()
             .timestamp();
-        assert_eq!(listed(old, now(), &zone, Clock::H24), "2024-11-15");
+        assert_eq!(listed(old, now(), &zone, HourCycle::H23), "2024-11-15");
     }
 
     #[test]
@@ -266,7 +266,7 @@ mod stamps {
             .unwrap()
             .timestamp();
         assert_eq!(
-            listed(just_after_midnight, now(), &zone, Clock::H24),
+            listed(just_after_midnight, now(), &zone, HourCycle::H23),
             "00:10"
         );
         let late_last_night = jiff::civil::date(2026, 9, 21)
@@ -274,7 +274,7 @@ mod stamps {
             .to_zoned(TimeZone::UTC)
             .unwrap()
             .timestamp();
-        assert_eq!(listed(late_last_night, now(), &zone, Clock::H24), "Mon");
+        assert_eq!(listed(late_last_night, now(), &zone, HourCycle::H23), "Mon");
     }
 
     #[test]
@@ -282,8 +282,8 @@ mod stamps {
         // The same instant is today in Taipei and yesterday in New York, so the two disagree
         // about which shape to use at all — not just about the digits.
         let newyork = TimeZone::fixed(jiff::tz::Offset::from_seconds(-5 * 3600).unwrap());
-        assert_eq!(listed(morning(), now(), &taipei(), Clock::H24), "09:02");
-        assert_eq!(listed(morning(), now(), &newyork, Clock::H24), "Mon");
+        assert_eq!(listed(morning(), now(), &taipei(), HourCycle::H23), "09:02");
+        assert_eq!(listed(morning(), now(), &newyork, HourCycle::H23), "Mon");
     }
 
     #[test]
@@ -291,7 +291,7 @@ mod stamps {
         // Someone whose machine is on UTC must see what was stored — this is the case that
         // made the bug invisible, because it is the one every test machine is in.
         assert_eq!(
-            stamp(morning(), &TimeZone::UTC, Stamp::Full, Clock::H24),
+            stamp(morning(), &TimeZone::UTC, Stamp::Full, HourCycle::H23),
             "2026-09-22 01:02"
         );
     }
@@ -306,57 +306,60 @@ mod stamps {
             (at(9, 30), "09:30", "9:30 AM"),
             (at(23, 59), "23:59", "11:59 PM"),
         ] {
-            assert_eq!(hour_text(time, Clock::H24), h24);
-            assert_eq!(hour_text(time, Clock::H12), h12);
+            assert_eq!(hour_text(time, HourCycle::H23), h24);
+            assert_eq!(hour_text(time, HourCycle::H12), h12);
         }
         // Twenty-four hours is what nothing chosen means: what every stamp wrote before.
-        assert_eq!(Clock::default(), Clock::H24);
+        assert_eq!(HourCycle::default(), HourCycle::H23);
     }
 
     #[test]
     fn every_stamp_writes_its_hour_by_the_persons_clock() {
         let zone = taipei();
         assert_eq!(
-            stamp(morning(), &zone, Stamp::Row, Clock::H12),
+            stamp(morning(), &zone, Stamp::Row, HourCycle::H12),
             "09-22 9:02 AM"
         );
         assert_eq!(
-            stamp(morning(), &zone, Stamp::Quote, Clock::H12),
+            stamp(morning(), &zone, Stamp::Quote, HourCycle::H12),
             "Tue, 22 Sep 2026 at 9:02 AM"
         );
         assert_eq!(
-            stamp(morning(), &zone, Stamp::Quote, Clock::H24),
+            stamp(morning(), &zone, Stamp::Quote, HourCycle::H23),
             "Tue, 22 Sep 2026 at 09:02"
         );
         assert_eq!(
-            stamp(morning(), &zone, Stamp::Weekday, Clock::H12),
+            stamp(morning(), &zone, Stamp::Weekday, HourCycle::H12),
             "Tue 9:02 AM"
         );
-        assert_eq!(stamp(morning(), &zone, Stamp::Clock, Clock::H12), "9:02 AM");
+        assert_eq!(
+            stamp(morning(), &zone, Stamp::Clock, HourCycle::H12),
+            "9:02 AM"
+        );
     }
 
     #[test]
     fn the_list_and_a_time_to_come_follow_the_clock() {
         let zone = taipei();
-        assert_eq!(listed(morning(), now(), &zone, Clock::H12), "9:02 AM");
+        assert_eq!(listed(morning(), now(), &zone, HourCycle::H12), "9:02 AM");
         // Only today's row is an hour; the other shapes have none to write.
         let yesterday = jiff::civil::date(2026, 9, 21)
             .at(12, 0, 0, 0)
             .to_zoned(TimeZone::UTC)
             .unwrap()
             .timestamp();
-        assert_eq!(listed(yesterday, now(), &zone, Clock::H12), "Mon");
+        assert_eq!(listed(yesterday, now(), &zone, HourCycle::H12), "Mon");
         let tomorrow_evening = jiff::civil::date(2026, 9, 23)
             .at(11, 0, 0, 0)
             .to_zoned(TimeZone::UTC)
             .unwrap()
             .timestamp();
         assert_eq!(
-            upcoming(tomorrow_evening, now(), &zone, Clock::H12),
+            upcoming(tomorrow_evening, now(), &zone, HourCycle::H12),
             "Tomorrow 7:00 PM"
         );
         assert_eq!(
-            upcoming(tomorrow_evening, now(), &zone, Clock::H24),
+            upcoming(tomorrow_evening, now(), &zone, HourCycle::H23),
             "Tomorrow 19:00"
         );
     }

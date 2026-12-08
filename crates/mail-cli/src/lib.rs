@@ -1993,7 +1993,7 @@ fn account_named(store: &SqliteStore, address: &str) -> Result<AccountId, String
         })
 }
 
-fn render_list(items: &[ThreadSummary], clock: mail_logic::when::Clock) -> String {
+fn render_list(items: &[ThreadSummary], clock: mail_logic::when::HourCycle) -> String {
     let mut out = String::new();
     for summary in items {
         let _ = writeln!(

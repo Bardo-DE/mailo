@@ -93,7 +93,7 @@ pub fn propose(
     let said = say_when(
         &proposed,
         &jiff::tz::TimeZone::UTC,
-        mail_logic::when::Clock::H24,
+        mail_logic::when::HourCycle::H23,
     );
     let mut text = format!(
         "{} proposes a new time for \"{}\".\r\n\r\nProposed: {}\r\n",

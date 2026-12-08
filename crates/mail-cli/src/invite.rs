@@ -5,7 +5,7 @@ use jiff::tz::TimeZone;
 use mail_core::error::CoreError;
 use mail_core::invite::{InviteState, repeats_words, say_when};
 use mail_domain::{Address, Attendance, InviteAnswer, MessageId};
-use mail_logic::when::Clock;
+use mail_logic::when::HourCycle;
 use mail_pim::ical::PartStat;
 use mail_pim::{Invite, Kind, Me, Revision};
 use std::fmt::Write as _;
@@ -78,7 +78,7 @@ pub fn parse(args: &[String]) -> Result<InviteCommand, String> {
 }
 
 /// The lines `mailo show` prints under a message that carries an invitation, or nothing.
-pub fn describe(state: &InviteState, message: MessageId, clock: Clock) -> String {
+pub fn describe(state: &InviteState, message: MessageId, clock: HourCycle) -> String {
     let InviteState::Shown { invite, answered } = state else {
         return String::new();
     };
@@ -106,7 +106,7 @@ pub fn render(
     invite: &Invite,
     answered: Option<&InviteAnswer>,
     zone: &jiff::tz::TimeZone,
-    clock: Clock,
+    clock: HourCycle,
 ) -> String {
     let mut out = String::new();
     let title = invite.title.as_deref().unwrap_or("(no title)");
@@ -183,7 +183,7 @@ pub fn run(
     store: &SqliteStore,
     command: &InviteCommand,
     now: Timestamp,
-    clock: Clock,
+    clock: HourCycle,
 ) -> Result<String, CoreError> {
     match &command.action {
         InviteAction::Show => {

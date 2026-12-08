@@ -271,7 +271,7 @@ pub fn detail(
     entry: &Entry,
     here: bool,
     now: jiff::Timestamp,
-    clock: mail_logic::when::Clock,
+    clock: mail_logic::when::HourCycle,
 ) -> String {
     if !here {
         return "Moved or deleted".to_owned();

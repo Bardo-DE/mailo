@@ -17,7 +17,7 @@ use jiff::{Timestamp, tz::TimeZone};
 use mail_client::Client;
 use mail_domain::{ChangeId, Draft, DraftId, Patch, SendState};
 use mail_logic::undo::{Resend, Undo};
-use mail_logic::when::Clock;
+use mail_logic::when::HourCycle;
 
 use super::desk::{Desk, refusal};
 use super::page::{Float, Page, When};
@@ -39,7 +39,12 @@ const TRY: &str = "Type a time, like tomorrow 9";
 
 /// What Send does with the Sends row's choice. A time that has already gone is refused, in
 /// words, rather than sent at once: the person asked for later, and "now" is not later.
-pub fn leaves(when: When, now: Timestamp, zone: &TimeZone, clock: Clock) -> Result<Leaves, String> {
+pub fn leaves(
+    when: When,
+    now: Timestamp,
+    zone: &TimeZone,
+    clock: HourCycle,
+) -> Result<Leaves, String> {
     match when.due(now, zone) {
         None => Ok(Leaves::Now),
         Some(at) if at <= now => Err(passed(at, now, zone, clock)),
@@ -52,7 +57,7 @@ pub fn pick_time(
     typed: &str,
     now: Timestamp,
     zone: &TimeZone,
-    clock: Clock,
+    clock: HourCycle,
 ) -> Result<Timestamp, String> {
     if typed.trim().is_empty() {
         return Err(TRY.to_owned());
@@ -64,7 +69,7 @@ pub fn pick_time(
     Ok(at)
 }
 
-fn passed(at: Timestamp, now: Timestamp, zone: &TimeZone, clock: Clock) -> String {
+fn passed(at: Timestamp, now: Timestamp, zone: &TimeZone, clock: HourCycle) -> String {
     format!(
         "{} has passed. Pick a later time, or send it now.",
         when_words(at, now, zone, clock)
@@ -77,7 +82,7 @@ pub fn choose_time(
     page: &mut Page,
     now: Timestamp,
     zone: &TimeZone,
-    clock: Clock,
+    clock: HourCycle,
 ) -> Result<Timestamp, String> {
     let Float::PickTime(typed) = &page.float else {
         return Err(TRY.to_owned());

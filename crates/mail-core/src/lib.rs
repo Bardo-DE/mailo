@@ -69,8 +69,7 @@ pub mod vip;
 pub use environment::{Environment, Program};
 pub use error::CoreError;
 pub use mail::{
-    AccountOps, Clock, ContactOps, CryptoOps, DiscoverOps, FixedClock, Mail, OAuthClients, RuleOps,
-    SyncOps, SystemClock,
+    AccountOps, Clock, ContactOps, CryptoOps, DiscoverOps, Mail, OAuthClients, RuleOps, SyncOps,
 };
 pub use mail_engine::schedule;
 pub use mail_logic::conversation;

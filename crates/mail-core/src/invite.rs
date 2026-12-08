@@ -302,7 +302,7 @@ fn human_text(
     let when = say_when(
         &invite.when,
         &jiff::tz::TimeZone::UTC,
-        mail_logic::when::Clock::H24,
+        mail_logic::when::HourCycle::H23,
     );
     let mut out = format!(
         "{who} has {} the invitation to \"{}\".\r\n",

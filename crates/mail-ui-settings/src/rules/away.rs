@@ -10,7 +10,7 @@
 use dioxus::prelude::*;
 use mail_client::Client;
 use mail_domain::{DateRange, Vacation};
-use mail_logic::when::Clock;
+use mail_logic::when::HourCycle;
 use ui_components::components::fields::field_row::FieldRow;
 use ui_components::components::fields::text_field_model::{FieldRows, Invalid};
 use ui_components::motion::detail::stamp::EventStamp;
@@ -133,7 +133,7 @@ pub fn save(
     away: &Away,
     now: jiff::Timestamp,
     zone: &jiff::tz::TimeZone,
-    clock: Clock,
+    clock: HourCycle,
 ) -> Result<String, String> {
     // Refused before anything is kept, as `vacation on` refuses: a reply nobody will send is
     // worse than none, because the user believes it is going out.
@@ -213,7 +213,7 @@ fn span(
     during: &DateRange,
     now: jiff::Timestamp,
     zone: &jiff::tz::TimeZone,
-    clock: Clock,
+    clock: HourCycle,
 ) -> String {
     let at = |t: jiff::Timestamp| when_words(t, now, zone, clock);
     copy::status::vacation::runs(during.from.map(at).as_deref(), during.to.map(at).as_deref())

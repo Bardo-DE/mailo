@@ -10,7 +10,7 @@ use jiff::tz::TimeZone;
 use mail_core::{SqliteStore, Store};
 use mail_domain::app::DESKTOP_ID;
 use mail_domain::{Address, Message, ThreadId, ThreadSummary};
-use mail_logic::when::{Clock, Stamp, stamp};
+use mail_logic::when::{HourCycle, Stamp, stamp};
 use mail_ui_model::ask;
 use std::fmt::Write as _;
 
@@ -41,7 +41,7 @@ fn third_party(value: String, space: &str) -> Labelled<String> {
     }
 }
 
-fn entity_of(summary: &ThreadSummary, space: &str, hours: Clock) -> EntityRef {
+fn entity_of(summary: &ThreadSummary, space: &str, hours: HourCycle) -> EntityRef {
     EntityRef {
         id: thread_id(summary.id),
         title: third_party(summary.subject.clone(), space),
@@ -200,7 +200,7 @@ impl Provider {
 }
 
 /// The messages of `thread` as one text: who, when, then the words.
-fn thread_text(store: &SqliteStore, thread: &mail_domain::Thread, hours: Clock) -> String {
+fn thread_text(store: &SqliteStore, thread: &mail_domain::Thread, hours: HourCycle) -> String {
     let mut out = format!("{}\n", thread.summary.subject);
     for id in &thread.messages {
         let Ok(message) = store.message(*id) else {

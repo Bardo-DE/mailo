@@ -70,7 +70,7 @@ pub fn face(
     state: Option<&SendState>,
     now: Timestamp,
     zone: &TimeZone,
-    clock: mail_logic::when::Clock,
+    clock: mail_logic::when::HourCycle,
 ) -> Option<Face> {
     let calm = |text: String, ring, offer| Face {
         text,

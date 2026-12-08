@@ -61,7 +61,7 @@ pub fn address(message: &Message) -> String {
     message.from.email.clone()
 }
 
-pub fn stamp(message: &Message, clock: mail_logic::when::Clock) -> String {
+pub fn stamp(message: &Message, clock: mail_logic::when::HourCycle) -> String {
     mail_logic::when::stamp(
         message.date,
         &jiff::tz::TimeZone::system(),

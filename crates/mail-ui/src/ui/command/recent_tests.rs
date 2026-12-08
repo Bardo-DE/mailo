@@ -3,7 +3,7 @@ use crate::ui::fixtures::{acct_account, inbox_query, seeded, work};
 use mail_client::testing::SqliteStore;
 use mail_client::testing::Store;
 use mail_domain::{Address, Draft, DraftId, ThreadId};
-use mail_logic::when::Clock;
+use mail_logic::when::HourCycle;
 use mail_ui_kit::space::SpaceId;
 use mail_ui_kit::today::{Today, at};
 
@@ -37,7 +37,7 @@ fn recent_lists_this_spaces_conversations_newest_first_then_its_drafts() {
         &today,
         SpaceId(0),
         time(10),
-        Clock::H24,
+        HourCycle::H23,
     )
     .into_iter()
     .map(|row| row.key)
@@ -56,7 +56,7 @@ fn recent_is_empty_with_nothing_opened() {
             &Today::default(),
             SpaceId(0),
             time(10),
-            Clock::H24
+            HourCycle::H23
         )
         .is_empty()
     );
@@ -85,7 +85,7 @@ fn recent_lists_at_most_a_handful_of_conversations() {
             &today,
             SpaceId(0),
             time(10),
-            Clock::H24
+            HourCycle::H23
         )
         .len(),
         SHOWN
@@ -154,7 +154,7 @@ fn each_draft_is_named_by_what_is_in_it_and_an_empty_or_gone_one_is_left_out() {
         &today,
         SpaceId(0),
         time(10),
-        Clock::H24,
+        HourCycle::H23,
     )
     .into_iter()
     .map(|row| (row.key, row.name, row.help))
@@ -166,7 +166,7 @@ fn each_draft_is_named_by_what_is_in_it_and_an_empty_or_gone_one_is_left_out() {
                 draft.updated,
                 time(10),
                 &jiff::tz::TimeZone::system(),
-                Clock::H24
+                HourCycle::H23
             )
         ))
     };

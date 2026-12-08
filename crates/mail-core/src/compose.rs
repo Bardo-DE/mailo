@@ -907,7 +907,7 @@ fn forwarded(body: &str, original: &Message, zone: &jiff::tz::TimeZone) -> Strin
             original.date,
             zone,
             mail_logic::when::Stamp::Quote,
-            mail_logic::when::Clock::H24
+            mail_logic::when::HourCycle::H23
         )
     ));
     out.push_str(&format!("Subject: {}\r\n", original.subject));
@@ -1193,7 +1193,7 @@ fn quoting(
         original.date,
         zone,
         mail_logic::when::Stamp::Quote,
-        mail_logic::when::Clock::H24,
+        mail_logic::when::HourCycle::H23,
     );
     let mut out = String::new();
     if !body.is_empty() {
@@ -1457,7 +1457,7 @@ fn queue_inner(
                 at,
                 &jiff::tz::TimeZone::system(),
                 mail_logic::when::Stamp::Full,
-                mail_logic::when::Clock::H24,
+                mail_logic::when::HourCycle::H23,
             ),
         });
     }

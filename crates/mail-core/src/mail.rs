@@ -22,45 +22,13 @@
 
 use crate::environment::Environment;
 use crate::error::Logged;
-pub use mail_logic::clock::Clock;
+pub use mail_net::time::Clock;
 
 use jiff::Timestamp;
 use mail_secrets::{ClientRegistry, Vault};
 use mail_store::SqliteStore;
 use std::sync::Arc;
 use tokio::runtime::Handle;
-
-/// The wall clock.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct SystemClock;
-
-impl Clock for SystemClock {
-    fn now(&self) -> Timestamp {
-        Timestamp::now()
-    }
-}
-
-/// A clock that says one time until told another. For tests.
-#[derive(Debug)]
-pub struct FixedClock(std::sync::Mutex<Timestamp>);
-
-impl FixedClock {
-    /// A clock stopped at `at`.
-    pub fn at(at: Timestamp) -> Self {
-        Self(std::sync::Mutex::new(at))
-    }
-
-    /// Moves the clock to `to`.
-    pub fn set(&self, to: Timestamp) {
-        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = to;
-    }
-}
-
-impl Clock for FixedClock {
-    fn now(&self) -> Timestamp {
-        *self.0.lock().unwrap_or_else(|e| e.into_inner())
-    }
-}
 
 /// Where a [`Mail`]'s OAuth clients come from: chosen by the front-end at its edge, never by this
 /// crate.
@@ -124,7 +92,7 @@ pub struct Mail {
     vault: Vault,
     environment: Environment,
     clients: OAuthClients,
-    clock: Arc<dyn Clock>,
+    clock: Clock,
     runtime: Handle,
     junk: mail_logic::junk::Policy,
     /// Where the person's syncing choices are kept ([`crate::offline`]); none, in a test, means
@@ -149,7 +117,7 @@ impl Mail {
             vault: Vault::default(),
             environment: Environment::default(),
             clients: OAuthClients::default(),
-            clock: Arc::new(SystemClock),
+            clock: Clock::system(),
             runtime,
             junk: mail_logic::junk::Policy::default(),
             config: None,
@@ -214,7 +182,7 @@ impl Mail {
 
     /// With another clock.
     #[must_use]
-    pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
+    pub fn with_clock(mut self, clock: Clock) -> Self {
         self.clock = clock;
         self
     }
@@ -356,20 +324,22 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_clock_is_the_handles_own() {
-        let (mail, _runtime) = handle();
+    #[tokio::test(start_paused = true)]
+    async fn the_clock_is_the_handles_own() {
+        let store = Arc::new(mail_store::testing::in_memory());
+        let mail = Mail::new(store, Handle::current()).with_vault(Vault::in_memory());
         let noon = jiff::civil::date(2026, 1, 2)
             .at(12, 0, 0, 0)
             .to_zoned(jiff::tz::TimeZone::UTC)
             .unwrap()
             .timestamp();
-        let clock = Arc::new(FixedClock::at(noon));
+        let clock = Clock::at(noon);
         let mail = mail.with_clock(clock.clone());
         assert_eq!(mail.now(), noon);
-        let later = noon + jiff::SignedDuration::from_hours(3);
-        clock.set(later);
-        assert_eq!(mail.now(), later);
+        clock
+            .advance(std::time::Duration::from_secs(3 * 3600))
+            .await;
+        assert_eq!(mail.now(), noon + jiff::SignedDuration::from_hours(3));
     }
 
     #[test]
