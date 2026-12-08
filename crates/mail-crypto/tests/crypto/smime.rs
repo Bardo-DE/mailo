@@ -13,11 +13,10 @@ use cms::signed_data::{
 use der::asn1::SetOfVec;
 use der::{Any, Decode, Encode};
 use jiff::Timestamp;
-use mail_crypto::CryptoError;
-use mail_crypto::smime::{self, Cert, Identity, Keys, Sealing};
+use mail_crypto::smime::{self, Certificate, Identity, Keys, Options};
 use mail_crypto::smime::{BadSignature, CertProblem, Encryption, Verification};
 use mail_crypto::testing::smime::*;
-use mail_crypto::{Coverage, Operation};
+use mail_crypto::{Coverage, ErrorKind};
 use spki::AlgorithmIdentifierOwned;
 
 const ALICE: &str = "alice@example.test";
@@ -31,46 +30,38 @@ fn bob() -> Identity {
     identity(pki(), &Person::new("Bob", &[BOB], 11, 1002))
 }
 
-fn anchors() -> Vec<Cert> {
+fn anchors() -> Vec<Certificate> {
     vec![pki().root.cert.clone()]
 }
 
 /// Keys for opening as `me`, trusting the test root and holding no other certificates.
-fn opened_by(raw: &[u8], me: &[Identity], anchors: &[Cert]) -> smime::Opened {
-    smime::open(
-        raw,
-        &Keys {
-            identities: me,
-            certs: &[],
-            anchors,
-            now: now(),
-        },
-    )
-    .expect("an S/MIME message")
+fn opened_by(raw: &[u8], me: &[Identity], anchors: &[Certificate]) -> smime::Opened {
+    smime::open(raw, &Keys::new(me, &[], anchors, now())).expect("an S/MIME message")
 }
 
-fn sealed(operation: Operation, signer: Option<&Identity>, to: &[Cert], raw: &[u8]) -> Vec<u8> {
-    smime::seal(
-        raw,
-        &Sealing {
-            operation,
-            signer,
-            recipients: to,
-            now: now(),
-            boundary_prefix: "mailo",
-        },
-        &mut rng(7),
-    )
+/// What a test asks of the three sending functions.
+#[derive(Clone, Copy)]
+enum Op {
+    Sign,
+    Encrypt,
+    SignAndEncrypt,
+}
+
+fn sealed(op: Op, signer: Option<&Identity>, to: &[Certificate], raw: &[u8]) -> Vec<u8> {
+    let options = Options::default().with_boundary_prefix("mailo");
+    match (op, signer) {
+        (Op::Sign, Some(signer)) => smime::sign(raw, signer, now(), &options, &mut rng(7)),
+        (Op::Encrypt, _) => smime::encrypt(raw, to, &mut rng(7)),
+        (Op::SignAndEncrypt, Some(signer)) => {
+            smime::sign_and_encrypt(raw, signer, to, now(), &options, &mut rng(7))
+        }
+        (_, None) => panic!("a test asked to sign with no signer"),
+    }
     .unwrap()
 }
 
 fn signed_by_alice() -> Vec<u8> {
-    sealed(
-        Operation::Sign,
-        Some(&alice()),
-        &[],
-        &message(ALICE, BOB, DATE),
-    )
+    sealed(Op::Sign, Some(&alice()), &[], &message(ALICE, BOB, DATE))
 }
 
 fn text_of(opened: &smime::Opened) -> String {
@@ -91,13 +82,13 @@ fn a_signed_message_is_good_for_its_sender_through_a_trusted_chain() {
     assert_eq!(
         opened.verification,
         Verification::Good {
-            signer: alice().cert.fingerprint(),
+            signer: alice().cert().clone().fingerprint(),
             coverage: Coverage::Whole,
         }
     );
     assert_eq!(opened.encryption, Encryption::NotEncrypted);
     let signer = opened.signer.clone().unwrap();
-    assert_eq!(signer.cert, alice().cert);
+    assert_eq!(signer.cert, alice().cert().clone());
     // The issuers the message carried, for the chain the client keeps beside the certificate.
     assert!(signer.chain.contains(&pki().intermediate.cert));
     assert_eq!(text_of(&opened), "Meet at noon.  \nBring the map. \n");
@@ -148,7 +139,7 @@ fn a_signature_by_a_doubtful_certificate_names_what_is_wrong() {
     server.purposes = Some(vec![SERVER_AUTH]);
     let server = identity(pki(), &server);
     // A certificate not for mail is not one to encrypt to either.
-    assert!(!server.cert.can_encrypt());
+    assert!(!server.cert().can_encrypt());
     let cases = [
         (
             alice(),
@@ -167,17 +158,12 @@ fn a_signature_by_a_doubtful_certificate_names_what_is_wrong() {
         (server, ALICE, CertProblem::NotForEmail),
     ];
     for (signer, from, problem) in cases {
-        let raw = sealed(
-            Operation::Sign,
-            Some(&signer),
-            &[],
-            &message(from, BOB, DATE),
-        );
+        let raw = sealed(Op::Sign, Some(&signer), &[], &message(from, BOB, DATE));
         let opened = opened_by(&raw, &[], &anchors());
         assert_eq!(
             opened.verification,
             Verification::Doubtful {
-                signer: signer.cert.fingerprint(),
+                signer: signer.cert().fingerprint(),
                 problems: vec![problem],
                 coverage: Coverage::Whole,
             }
@@ -188,17 +174,12 @@ fn a_signature_by_a_doubtful_certificate_names_what_is_wrong() {
 #[test]
 fn a_chain_to_nothing_trusted_is_untrusted_until_the_user_trusts_a_certificate_in_it() {
     let stranger = identity(stranger_pki(), &Person::new("Carol", &[ALICE], 13, 1003));
-    let raw = sealed(
-        Operation::Sign,
-        Some(&stranger),
-        &[],
-        &message(ALICE, BOB, DATE),
-    );
+    let raw = sealed(Op::Sign, Some(&stranger), &[], &message(ALICE, BOB, DATE));
     let opened = opened_by(&raw, &[], &anchors());
     assert_eq!(
         opened.verification,
         Verification::Doubtful {
-            signer: stranger.cert.fingerprint(),
+            signer: stranger.cert().fingerprint(),
             problems: vec![CertProblem::Untrusted],
             coverage: Coverage::Whole,
         }
@@ -211,20 +192,15 @@ fn a_chain_to_nothing_trusted_is_untrusted_until_the_user_trusts_a_certificate_i
         opened.verification
     );
     // Or trusts the certificate itself, which vouches for itself and nothing else.
-    let opened = opened_by(&raw, &[], std::slice::from_ref(&stranger.cert));
+    let opened = opened_by(&raw, &[], std::slice::from_ref(stranger.cert()));
     assert!(
         matches!(opened.verification, Verification::Good { .. }),
         "{:?}",
         opened.verification
     );
     let other = identity(stranger_pki(), &Person::new("Dan", &[ALICE], 14, 1004));
-    let raw = sealed(
-        Operation::Sign,
-        Some(&other),
-        &[],
-        &message(ALICE, BOB, DATE),
-    );
-    let opened = opened_by(&raw, &[], std::slice::from_ref(&stranger.cert));
+    let raw = sealed(Op::Sign, Some(&other), &[], &message(ALICE, BOB, DATE));
+    let opened = opened_by(&raw, &[], std::slice::from_ref(stranger.cert()));
     assert!(
         matches!(&opened.verification, Verification::Doubtful { problems, .. } if problems == &[CertProblem::Untrusted]),
         "a trusted end-entity certificate vouches for no one else: {:?}",
@@ -235,7 +211,7 @@ fn a_chain_to_nothing_trusted_is_untrusted_until_the_user_trusts_a_certificate_i
 #[test]
 fn an_address_only_in_the_subject_counts_when_there_is_no_alternative_name() {
     // RFC 8550 §3: the subject's emailAddress is read only in the absence of rfc822Names.
-    let cert = alice().cert;
+    let cert = alice().cert().clone();
     assert_eq!(cert.emails(), vec![ALICE]);
     assert!(cert.is_for("Alice@Example.Test"));
     assert!(!cert.is_for("xalice@example.test"));
@@ -244,9 +220,9 @@ fn an_address_only_in_the_subject_counts_when_there_is_no_alternative_name() {
 #[test]
 fn an_encrypted_message_opens_for_each_recipient_and_for_the_sender() {
     let raw = sealed(
-        Operation::Encrypt,
+        Op::Encrypt,
         None,
-        &[bob().cert, alice().cert],
+        &[bob().cert().clone(), alice().cert().clone()],
         &message(ALICE, BOB, DATE),
     );
     let text = String::from_utf8_lossy(&raw);
@@ -267,17 +243,17 @@ fn an_encrypted_message_opens_for_each_recipient_and_for_the_sender() {
     }
     let named = smime::recipients(&raw).unwrap();
     assert_eq!(named.len(), 2);
-    assert!(named.iter().any(|id| id.names(&bob().cert)));
-    assert!(named.iter().any(|id| id.names(&alice().cert)));
+    assert!(named.iter().any(|id| id.names(&bob().cert().clone())));
+    assert!(named.iter().any(|id| id.names(&alice().cert().clone())));
     assert!(smime::recipients(&message(ALICE, BOB, DATE)).is_none());
 }
 
 #[test]
 fn signed_then_encrypted_opens_to_a_good_signature() {
     let raw = sealed(
-        Operation::SignAndEncrypt,
+        Op::SignAndEncrypt,
         Some(&alice()),
-        &[bob().cert, alice().cert],
+        &[bob().cert().clone(), alice().cert().clone()],
         &message(ALICE, BOB, DATE),
     );
     let opened = opened_by(&raw, &[bob()], &anchors());
@@ -285,7 +261,7 @@ fn signed_then_encrypted_opens_to_a_good_signature() {
     assert_eq!(
         opened.verification,
         Verification::Good {
-            signer: alice().cert.fingerprint(),
+            signer: alice().cert().clone().fingerprint(),
             coverage: Coverage::Whole,
         }
     );
@@ -295,9 +271,9 @@ fn signed_then_encrypted_opens_to_a_good_signature() {
 #[test]
 fn a_message_encrypted_to_someone_else_names_who_it_is_for() {
     let raw = sealed(
-        Operation::Encrypt,
+        Op::Encrypt,
         None,
-        &[bob().cert],
+        &[bob().cert().clone()],
         &message(ALICE, BOB, DATE),
     );
     let opened = opened_by(&raw, &[alice()], &anchors());
@@ -305,7 +281,7 @@ fn a_message_encrypted_to_someone_else_names_who_it_is_for() {
         panic!("{:?}", opened.encryption);
     };
     assert_eq!(to.len(), 1);
-    assert!(to[0].contains(&bob().cert.serial()), "{to:?}");
+    assert!(to[0].contains(&bob().cert().clone().serial()), "{to:?}");
     assert!(to[0].contains("Example Test Mail CA"), "{to:?}");
     assert_eq!(opened.message, raw, "nothing is shown that was not there");
 }
@@ -313,9 +289,9 @@ fn a_message_encrypted_to_someone_else_names_who_it_is_for() {
 #[test]
 fn an_enveloped_message_written_as_streaming_ber_opens() {
     let raw = sealed(
-        Operation::SignAndEncrypt,
+        Op::SignAndEncrypt,
         Some(&alice()),
-        &[bob().cert],
+        &[bob().cert().clone()],
         &message(ALICE, BOB, DATE),
     );
     let der = cms_of(&raw);
@@ -371,9 +347,9 @@ fn signed_data(
     ])
     .unwrap();
     let to_sign = attrs.to_der().unwrap();
-    let smime::PrivateKey::Rsa(key) = &signer.key else {
-        panic!("an RSA identity");
-    };
+    use pkcs8::DecodePrivateKey;
+    let key = rsa::RsaPrivateKey::from_pkcs8_der(&signer.key().to_pkcs8_der().unwrap())
+        .expect("an RSA identity");
     let signature = if sha1 {
         key.sign(
             rsa::Pkcs1v15Sign::new::<sha1::Sha1>(),
@@ -390,7 +366,7 @@ fn signed_data(
         oid: const_oid::ObjectIdentifier::new_unwrap(digest_oid),
         parameters: None,
     };
-    let parsed = x509_cert::Certificate::from_der(signer.cert.der()).unwrap();
+    let parsed = x509_cert::Certificate::from_der(signer.cert().as_der()).unwrap();
     let data = SignedData {
         version: CmsVersion::V1,
         digest_algorithms: SetOfVec::try_from(vec![digest_alg.clone()]).unwrap(),
@@ -404,9 +380,9 @@ fn signed_data(
                 std::iter::once(parsed)
                     .chain(
                         signer
-                            .chain
+                            .chain()
                             .iter()
-                            .map(|c| x509_cert::Certificate::from_der(c.der()).unwrap()),
+                            .map(|c| x509_cert::Certificate::from_der(c.as_der()).unwrap()),
                     )
                     .map(cms::cert::CertificateChoices::Certificate)
                     .collect::<Vec<_>>(),
@@ -416,7 +392,7 @@ fn signed_data(
         crls: None,
         signer_infos: SignerInfos::try_from(vec![SignerInfo {
             version: CmsVersion::V1,
-            sid: SignerIdentifier::IssuerAndSerialNumber(issuer_and_serial(&signer.cert)),
+            sid: SignerIdentifier::IssuerAndSerialNumber(issuer_and_serial(signer.cert())),
             digest_alg,
             signed_attrs: Some(attrs),
             signature_algorithm: AlgorithmIdentifierOwned {
@@ -450,7 +426,7 @@ fn an_opaque_signed_data_message_is_read_and_checked() {
     assert_eq!(
         opened.verification,
         Verification::Good {
-            signer: alice().cert.fingerprint(),
+            signer: alice().cert().clone().fingerprint(),
             coverage: Coverage::Whole,
         }
     );
@@ -519,12 +495,12 @@ fn a_signer_neither_carried_nor_held_is_unknown() {
     // Held by the client from an earlier message, it is found.
     let held = smime::open(
         &raw,
-        &Keys {
-            identities: &[],
-            certs: &[alice().cert, pki().intermediate.cert.clone()],
-            anchors: &anchors(),
-            now: now(),
-        },
+        &Keys::new(
+            &[],
+            &[alice().cert().clone(), pki().intermediate.cert.clone()],
+            &anchors(),
+            now(),
+        ),
     )
     .unwrap();
     assert!(
@@ -565,7 +541,7 @@ fn a_signed_part_beside_unsigned_text_covers_only_part() {
     assert_eq!(
         opened.verification,
         Verification::Good {
-            signer: alice().cert.fingerprint(),
+            signer: alice().cert().clone().fingerprint(),
             coverage: Coverage::Part,
         }
     );
@@ -573,7 +549,7 @@ fn a_signed_part_beside_unsigned_text_covers_only_part() {
 
 /// EnvelopedData to `to` with the content encrypted in triple DES, built by hand the way an old
 /// client wrote it.
-fn triple_des_envelope(to: &Cert, content: &[u8]) -> Vec<u8> {
+fn triple_des_envelope(to: &Certificate, content: &[u8]) -> Vec<u8> {
     use cbc::cipher::{BlockEncryptMut, KeyIvInit, block_padding::Pkcs7};
     let mut rng = rng(99);
     let (key, iv) = ([0x11u8; 24], [0x22u8; 8]);
@@ -618,13 +594,13 @@ fn triple_des_envelope(to: &Cert, content: &[u8]) -> Vec<u8> {
 }
 
 trait FromCert {
-    fn from_public_key_der_for_test(cert: &Cert) -> Self;
+    fn from_public_key_der_for_test(cert: &Certificate) -> Self;
 }
 
 impl FromCert for rsa::RsaPublicKey {
-    fn from_public_key_der_for_test(cert: &Cert) -> Self {
+    fn from_public_key_der_for_test(cert: &Certificate) -> Self {
         use spki::DecodePublicKey;
-        let parsed = x509_cert::Certificate::from_der(cert.der()).unwrap();
+        let parsed = x509_cert::Certificate::from_der(cert.as_der()).unwrap();
         let spki = parsed
             .tbs_certificate
             .subject_public_key_info
@@ -636,7 +612,7 @@ impl FromCert for rsa::RsaPublicKey {
 
 #[test]
 fn triple_des_is_read_in_old_mail_and_refused_in_new() {
-    let der = triple_des_envelope(&bob().cert, INNER);
+    let der = triple_des_envelope(&bob().cert().clone(), INNER);
     let old_head = format!(
         "From: {ALICE}\r\nTo: {BOB}\r\nSubject: Old\r\nDate: Mon, 3 Mar 2014 09:00:00 +0000\r\n"
     );
@@ -660,7 +636,7 @@ fn triple_des_is_read_in_old_mail_and_refused_in_new() {
 }
 
 /// AuthEnvelopedData with AES-128-GCM (RFC 5083, RFC 5084), built by hand.
-fn auth_envelope(to: &Cert, content: &[u8], tamper: bool) -> Vec<u8> {
+fn auth_envelope(to: &Certificate, content: &[u8], tamper: bool) -> Vec<u8> {
     use aes_gcm::aead::{Aead, KeyInit};
     let key = [0x33u8; 16];
     let nonce = [0x44u8; 12];
@@ -729,7 +705,7 @@ fn auth_enveloped_aes_gcm_opens_and_a_tampered_one_does_not() {
     let raw = pkcs7_message(
         &head(),
         "authEnveloped-data",
-        &auth_envelope(&bob().cert, INNER, false),
+        &auth_envelope(&bob().cert().clone(), INNER, false),
     );
     let opened = opened_by(&raw, &[bob()], &[]);
     assert_eq!(opened.encryption, Encryption::DecryptedAuthenticated);
@@ -739,7 +715,7 @@ fn auth_enveloped_aes_gcm_opens_and_a_tampered_one_does_not() {
     let raw = pkcs7_message(
         &head(),
         "authEnveloped-data",
-        &auth_envelope(&bob().cert, INNER, true),
+        &auth_envelope(&bob().cert().clone(), INNER, true),
     );
     let opened = opened_by(&raw, &[bob()], &[]);
     let Encryption::Unreadable { why } = &opened.encryption else {
@@ -751,54 +727,48 @@ fn auth_enveloped_aes_gcm_opens_and_a_tampered_one_does_not() {
 #[test]
 fn an_identity_round_trips_through_pkcs12_and_a_wrong_password_is_named() {
     let me = alice();
-    let file = smime::write_pkcs12(&me, "correct horse", &mut rng(3)).unwrap();
-    let back = smime::read_pkcs12(&file, "correct horse").unwrap();
+    let file = me.to_pkcs12("correct horse", &mut rng(3)).unwrap();
+    let back = Identity::from_pkcs12(&file, "correct horse").unwrap();
     assert_eq!(back, me);
     assert_eq!(
-        back.chain[0],
+        back.chain()[0],
         pki().intermediate.cert,
         "nearest issuer first"
     );
-    assert!(matches!(
-        smime::read_pkcs12(&file, "wrong"),
-        Err(CryptoError::WrongPassword)
-    ));
-    assert!(smime::read_pkcs12(b"not a pfx", "x").is_err());
+    assert_eq!(
+        Identity::from_pkcs12(&file, "wrong").unwrap_err().kind(),
+        &ErrorKind::WrongPassword
+    );
+    assert!(Identity::from_pkcs12(b"not a pfx", "x").is_err());
     // What the keyring keeps reads back as the same key.
-    let pem = me.key.to_pkcs8_pem().unwrap();
+    let pem = me.key().to_pkcs8_pem().unwrap();
     assert!(pem.starts_with("-----BEGIN PRIVATE KEY-----"));
-    assert_eq!(smime::PrivateKey::from_pkcs8_pem(&pem).unwrap(), me.key);
-    assert!(!format!("{:?}", me.key).contains(&pem[30..60]));
+    assert_eq!(smime::PrivateKey::from_pkcs8_pem(&pem).unwrap(), *me.key());
+    assert!(!format!("{:?}", me.key()).contains(&pem[30..60]));
 }
 
 #[test]
 fn a_key_that_is_not_the_certificates_is_refused() {
-    assert!(Identity::new(bob().key, alice().cert, Vec::new()).is_err());
+    let refused = Identity::new(bob().key().clone(), alice().cert().clone(), Vec::new());
+    assert_eq!(refused.unwrap_err().kind(), &ErrorKind::KeyCertMismatch);
 }
 
 #[test]
 fn certificates_read_from_pem_and_der_alike() {
-    let pem = format!("{}{}", alice().cert.pem(), pki().root.cert.pem());
+    let pem = format!(
+        "{}{}",
+        alice().cert().clone().to_pem(),
+        pki().root.cert.to_pem()
+    );
     let read = smime::read_certs(pem.as_bytes()).unwrap();
-    assert_eq!(read, vec![alice().cert, pki().root.cert.clone()]);
+    assert_eq!(read, vec![alice().cert().clone(), pki().root.cert.clone()]);
     assert_eq!(
-        smime::read_certs(alice().cert.der()).unwrap(),
-        vec![alice().cert]
+        smime::read_certs(alice().cert().clone().as_der()).unwrap(),
+        vec![alice().cert().clone()]
     );
 }
 
 #[test]
 fn a_plain_message_carries_no_smime() {
-    assert!(
-        smime::open(
-            &message(ALICE, BOB, DATE),
-            &Keys {
-                identities: &[],
-                certs: &[],
-                anchors: &[],
-                now: now(),
-            }
-        )
-        .is_none()
-    );
+    assert!(smime::open(&message(ALICE, BOB, DATE), &Keys::new(&[], &[], &[], now())).is_none());
 }

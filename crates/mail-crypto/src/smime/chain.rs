@@ -6,7 +6,7 @@
 //! whose chain is otherwise sound is believed. No name or policy constraints.
 
 use super::CertProblem;
-use super::cert::Cert;
+use super::cert::Certificate;
 use super::sign::issued;
 use jiff::Timestamp;
 
@@ -19,9 +19,9 @@ const MAX_CHAIN: usize = 8;
 /// Issuers are looked for among `anchors` first, then in `pool` — the certificates the message
 /// carried and those the client holds. A certificate that is itself an anchor needs no issuer.
 pub(crate) fn problems(
-    signer: &Cert,
-    pool: &[Cert],
-    anchors: &[Cert],
+    signer: &Certificate,
+    pool: &[Certificate],
+    anchors: &[Certificate],
     at: Timestamp,
     from: Option<&str>,
 ) -> Vec<CertProblem> {
@@ -60,7 +60,7 @@ pub(crate) fn problems(
 }
 
 /// The certificate's dates against `at`.
-fn dated(cert: &Cert, at: Timestamp) -> Option<CertProblem> {
+fn dated(cert: &Certificate, at: Timestamp) -> Option<CertProblem> {
     if at > cert.not_after() {
         Some(CertProblem::Expired {
             not_after: cert.not_after(),
@@ -76,27 +76,33 @@ fn dated(cert: &Cert, at: Timestamp) -> Option<CertProblem> {
 
 /// [`chain`], for another kind of certificate than a mail signer's: a mark certificate's
 /// (`vmc`), whose purpose and names are checked there.
+#[cfg(feature = "vmc")]
 pub(crate) fn chain_to_anchor<'a>(
-    leaf: &'a Cert,
-    pool: &'a [Cert],
-    anchors: &'a [Cert],
-) -> Option<Vec<&'a Cert>> {
+    leaf: &'a Certificate,
+    pool: &'a [Certificate],
+    anchors: &'a [Certificate],
+) -> Option<Vec<&'a Certificate>> {
     chain(leaf, pool, anchors)
 }
 
 /// The intermediate issuers from `leaf` up to a trust anchor, the anchor itself not included
 /// (an anchor is trusted as given, dates and all, as RFC 5280 §6.1.1 treats one). `None` when no
 /// chain reaches an anchor.
-fn chain<'a>(leaf: &'a Cert, pool: &'a [Cert], anchors: &'a [Cert]) -> Option<Vec<&'a Cert>> {
-    let is_anchor = |cert: &Cert| anchors.iter().any(|a| a.der() == cert.der());
+fn chain<'a>(
+    leaf: &'a Certificate,
+    pool: &'a [Certificate],
+    anchors: &'a [Certificate],
+) -> Option<Vec<&'a Certificate>> {
+    let is_anchor = |cert: &Certificate| anchors.iter().any(|a| a.as_der() == cert.as_der());
     if is_anchor(leaf) {
         return Some(Vec::new());
     }
-    let mut path: Vec<&Cert> = Vec::new();
+    let mut path: Vec<&Certificate> = Vec::new();
     let mut current = leaf;
     for _ in 0..MAX_CHAIN {
         let issuer_name = &current.inner.tbs_certificate.issuer;
-        let named = |candidate: &&Cert| candidate.inner.tbs_certificate.subject == *issuer_name;
+        let named =
+            |candidate: &&Certificate| candidate.inner.tbs_certificate.subject == *issuer_name;
         if anchors
             .iter()
             .filter(named)
@@ -105,8 +111,8 @@ fn chain<'a>(leaf: &'a Cert, pool: &'a [Cert], anchors: &'a [Cert]) -> Option<Ve
             return Some(path);
         }
         let next = pool.iter().filter(named).find(|candidate| {
-            candidate.der() != current.der()
-                && !path.iter().any(|p| p.der() == candidate.der())
+            candidate.as_der() != current.as_der()
+                && !path.iter().any(|p| p.as_der() == candidate.as_der())
                 && candidate.may_issue()
                 && issued(current, candidate)
         })?;

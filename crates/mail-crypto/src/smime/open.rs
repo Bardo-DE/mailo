@@ -12,30 +12,49 @@
 
 use super::asn1;
 use super::ber::{self, Implicit};
-use super::cert::Cert;
+use super::cert::Certificate;
 use super::decrypt::decrypt;
 use super::keys::Identity;
 use super::verify::signed_data;
 use super::{BadSignature, Encryption, Verification};
-use crate::Coverage;
-use crate::openpgp::entity::{ContentType, Entity, MAX_DEPTH, crlf, is_content_field};
+use crate::entity::{ContentType, Entity, MAX_DEPTH, crlf, is_content_field};
+use crate::{Coverage, Limits, Result, Timestamp};
 use cms::content_info::ContentInfo;
 use cms::enveloped_data::{EnvelopedData, RecipientIdentifier, RecipientInfo, RecipientInfos};
 use der::{Decode, Encode};
-use jiff::Timestamp;
 use mail_mime::header::{field_name, fields};
 
 /// What [`open`] may use.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct Keys<'a> {
     /// The user's identities the message may be encrypted to — those [`recipients`] names.
     pub identities: &'a [Identity],
     /// Certificates the client holds: a signer's the message does not carry, and issuers.
-    pub certs: &'a [Cert],
+    pub certs: &'a [Certificate],
     /// Trust anchors: the operating system's, and certificates the user trusts.
-    pub anchors: &'a [Cert],
+    pub anchors: &'a [Certificate],
     /// Now: when a signature states no signing time, its certificate is checked for now.
     pub now: Timestamp,
+}
+
+impl<'a> Keys<'a> {
+    /// These `identities` to decrypt with, `certs` to find signers and issuers among, `anchors`
+    /// to trust, and `now` for when a signature states no time.
+    #[must_use]
+    pub fn new(
+        identities: &'a [Identity],
+        certs: &'a [Certificate],
+        anchors: &'a [Certificate],
+        now: Timestamp,
+    ) -> Keys<'a> {
+        Keys {
+            identities,
+            certs,
+            anchors,
+            now,
+        }
+    }
 }
 
 /// The certificate a signature was made with, and the issuers the message carried beside it:
@@ -43,17 +62,23 @@ pub struct Keys<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Signer {
-    pub cert: Cert,
-    pub chain: Vec<Cert>,
+    /// The signer's certificate.
+    pub cert: Certificate,
+    /// The issuers' certificates the message carried beside it.
+    pub chain: Vec<Certificate>,
 }
 
 /// A message opened for reading.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Opened {
     /// The message as the reader should show it: decrypted, or with the signature taken off,
-    /// under the original header. Parse it with [`mail_mime::parse`]. Not to be stored.
+    /// under the original header. Parse it with [`mail_mime::parse`]. Plaintext: not to be
+    /// stored.
     pub message: Vec<u8>,
+    /// Whether and how the message was encrypted.
     pub encryption: Encryption,
+    /// What checking its signature found.
     pub verification: Verification,
     /// The certificate that made the signature, whatever the verdict on it — `None` when there
     /// was no signature or no certificate for it.
@@ -62,11 +87,17 @@ pub struct Opened {
 
 /// How an encrypted message names one of the certificates it is encrypted to.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum RecipientId {
+    /// By the issuer's distinguished name and the certificate's serial number (RFC 5652 section
+    /// 6.2.1, `IssuerAndSerialNumber`).
     IssuerSerial {
-        issuer: x509_cert::name::Name,
+        /// The issuer's distinguished name, RFC 4514.
+        issuer: String,
+        /// The serial number's bytes.
         serial: Vec<u8>,
     },
+    /// By the certificate's subject key identifier.
     KeyId(Vec<u8>),
     /// A key-agreement recipient: an elliptic-curve certificate, which this client does not
     /// decrypt for.
@@ -75,11 +106,12 @@ pub enum RecipientId {
 
 impl RecipientId {
     /// Whether this names `cert`.
-    pub fn names(&self, cert: &Cert) -> bool {
+    pub fn names(&self, cert: &Certificate) -> bool {
         let tbs = &cert.inner.tbs_certificate;
         match self {
             RecipientId::IssuerSerial { issuer, serial } => {
-                tbs.issuer == *issuer && tbs.serial_number.as_bytes() == serial.as_slice()
+                tbs.issuer.to_string() == *issuer
+                    && tbs.serial_number.as_bytes() == serial.as_slice()
             }
             RecipientId::KeyId(id) => cert.subject_key_id().as_deref() == Some(id.as_slice()),
             RecipientId::KeyAgreement => false,
@@ -89,7 +121,7 @@ impl RecipientId {
     fn of(rid: &RecipientIdentifier) -> RecipientId {
         match rid {
             RecipientIdentifier::IssuerAndSerialNumber(ias) => RecipientId::IssuerSerial {
-                issuer: ias.issuer.clone(),
+                issuer: ias.issuer.to_string(),
                 serial: ias.serial_number.as_bytes().to_vec(),
             },
             RecipientIdentifier::SubjectKeyIdentifier(ski) => {
@@ -129,8 +161,12 @@ fn is_pkcs7(kind: &ContentType) -> bool {
 }
 
 /// The certificates an encrypted message is encrypted to, so the caller can fetch only those
-/// private keys from the keyring. `None` when the message is not S/MIME encrypted.
+/// private keys. `None` when the message is not S/MIME encrypted.
+#[must_use]
 pub fn recipients(raw: &[u8]) -> Option<Vec<RecipientId>> {
+    if Limits::default().check_input(raw.len()).is_err() {
+        return None;
+    }
     let top = Entity::of(raw);
     if !is_pkcs7(&top.content_type()) {
         return None;
@@ -156,9 +192,24 @@ pub(super) fn ids(infos: &RecipientInfos) -> Vec<RecipientId> {
 }
 
 /// `raw` opened with `keys`: decrypted if it is encrypted to one of `keys.identities`, its
-/// signature checked. `None` when it carries no S/MIME at all.
+/// signature checked. `None` when it carries no S/MIME at all, or when it is past
+/// [`Limits::default`]: see [`open_with`] to tell the two apart.
+#[must_use]
 pub fn open(raw: &[u8], keys: &Keys<'_>) -> Option<Opened> {
-    let top = Entity::of(raw);
+    open_with(raw, keys, &Limits::default()).ok().flatten()
+}
+
+/// As [`open`], within `limits`: a message larger than [`Limits::max_input`] or with more than
+/// [`Limits::max_parts`] MIME parts is an [`ErrorKind::LimitExceeded`](crate::ErrorKind) error
+/// rather than a message with nothing in it.
+pub fn open_with(raw: &[u8], keys: &Keys<'_>, limits: &Limits) -> Result<Option<Opened>> {
+    limits.check_input(raw.len())?;
+    let top = Entity::bounded(raw, limits.max_parts);
+    top.check_parts()?;
+    Ok(open_checked(raw, top, keys))
+}
+
+fn open_checked(raw: &[u8], top: Entity<'_>, keys: &Keys<'_>) -> Option<Opened> {
     let kind = top.content_type();
     if !is_signed(&kind) && !is_pkcs7(&kind) && !kind.mime.starts_with("multipart/") {
         return None;

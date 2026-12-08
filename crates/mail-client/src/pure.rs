@@ -62,7 +62,7 @@ pub mod auth {
     pub use mail_logic::auth::{Standing, sentence, standing};
 }
 pub mod bimi {
-    use mail_crypto::smime::Cert;
+    use mail_crypto::smime::Certificate;
     use mail_mime::AuthResults;
     use mail_runtime::bimi::Txt;
     use std::path::Path;
@@ -78,7 +78,7 @@ pub mod bimi {
 
     /// The mark verifying authorities' roots: the shipped ones and those in `dir`'s
     /// `bimi-roots.pem`. A file that does not read adds none.
-    pub fn anchors(dir: &Path) -> Vec<Cert> {
+    pub fn anchors(dir: &Path) -> Vec<Certificate> {
         mail_core::bimi::anchors(dir)
     }
 

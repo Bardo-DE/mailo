@@ -152,7 +152,7 @@ pub(crate) fn verifies(
 
 /// Whether `issuer` signed `subject`: the certificate's signature, checked with the issuer's
 /// key. A certificate signed with MD5 or SHA-1 is not believed, whenever it was made.
-pub(crate) fn issued(subject: &super::Cert, issuer: &super::Cert) -> bool {
+pub(crate) fn issued(subject: &super::Certificate, issuer: &super::Certificate) -> bool {
     let certificate = &subject.inner;
     let Ok(tbs) = certificate.tbs_certificate.to_der() else {
         return false;

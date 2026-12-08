@@ -1,34 +1,58 @@
 //! Private keys and the identities they make with their certificates.
 //!
 //! A private key lives in this process only as long as a call needs it: parsed from the PKCS#8
-//! the keyring holds, used, dropped. The RustCrypto key types wipe themselves on drop, and the
+//! the caller holds, used, dropped. The RustCrypto key types wipe themselves on drop, and the
 //! encodings handed out are [`Zeroizing`].
 
 use super::asn1;
-use super::cert::Cert;
+use super::cert::Certificate;
 use super::sign::DigestAlg;
 use super::smime_error;
-use crate::CryptoError;
+use crate::{Error, ErrorKind, Format, Limits, Result};
 use der::{Decode, Encode};
 use spki::AlgorithmIdentifierOwned;
 use zeroize::Zeroizing;
 
 /// A private key of a kind S/MIME here signs with: RSA, or ECDSA on P-256 or P-384.
+///
+/// Opaque: made by [`PrivateKey::from_pkcs8_der`] or [`PrivateKey::from_pkcs8_pem`], read back
+/// out only as PKCS#8 (`Zeroizing`). `Debug` prints the algorithm and nothing secret. The
+/// RustCrypto key types inside wipe themselves on drop.
 #[derive(Clone)]
-pub enum PrivateKey {
+pub struct PrivateKey(Repr);
+
+#[derive(Clone)]
+enum Repr {
     Rsa(Box<rsa::RsaPrivateKey>),
     P256(p256::SecretKey),
     P384(p384::SecretKey),
 }
 
+/// The public-key algorithm of a [`PrivateKey`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum KeyAlgorithm {
+    /// RSA (RFC 8017).
+    Rsa,
+    /// ECDSA on P-256 (secp256r1).
+    EcdsaP256,
+    /// ECDSA on P-384 (secp384r1).
+    EcdsaP384,
+}
+
+impl std::fmt::Display for KeyAlgorithm {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            KeyAlgorithm::Rsa => "RSA",
+            KeyAlgorithm::EcdsaP256 => "ECDSA P-256",
+            KeyAlgorithm::EcdsaP384 => "ECDSA P-384",
+        })
+    }
+}
+
 impl std::fmt::Debug for PrivateKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let kind = match self {
-            PrivateKey::Rsa(_) => "RSA",
-            PrivateKey::P256(_) => "P-256",
-            PrivateKey::P384(_) => "P-384",
-        };
-        write!(f, "PrivateKey::{kind}(<redacted>)")
+        write!(f, "PrivateKey({}, <redacted>)", self.algorithm())
     }
 }
 
@@ -42,15 +66,36 @@ impl PartialEq for PrivateKey {
 impl Eq for PrivateKey {}
 
 impl PrivateKey {
-    /// From PKCS#8 `PrivateKeyInfo`, DER.
-    pub fn from_pkcs8_der(der: &[u8]) -> Result<PrivateKey, CryptoError> {
+    /// Which algorithm the key is for.
+    #[must_use]
+    pub fn algorithm(&self) -> KeyAlgorithm {
+        match &self.0 {
+            Repr::Rsa(_) => KeyAlgorithm::Rsa,
+            Repr::P256(_) => KeyAlgorithm::EcdsaP256,
+            Repr::P384(_) => KeyAlgorithm::EcdsaP384,
+        }
+    }
+
+    /// An RSA key made elsewhere in this crate (the test authorities).
+    #[cfg(feature = "testing")]
+    pub(crate) fn from_rsa(key: rsa::RsaPrivateKey) -> PrivateKey {
+        PrivateKey(Repr::Rsa(Box::new(key)))
+    }
+
+    /// From PKCS#8 `PrivateKeyInfo`, DER. An RSA key must be within [`Limits::default`]'s
+    /// modulus size.
+    pub fn from_pkcs8_der(der: &[u8]) -> Result<PrivateKey> {
         use pkcs8::DecodePrivateKey;
+        use rsa::traits::PublicKeyParts as _;
+        let limits = Limits::default();
+        limits.check_input(der.len())?;
         let info = pkcs8::PrivateKeyInfo::from_der(der).map_err(|e| smime_error("a key", e))?;
         let oid = info.algorithm.oid;
         if oid == asn1::RSA_ENCRYPTION {
-            return rsa::RsaPrivateKey::from_pkcs8_der(der)
-                .map(|k| PrivateKey::Rsa(Box::new(k)))
-                .map_err(|e| smime_error("an RSA key", e));
+            let key = rsa::RsaPrivateKey::from_pkcs8_der(der)
+                .map_err(|e| smime_error("an RSA key", e))?;
+            limits.check_rsa_bits(key.size() * 8)?;
+            return Ok(PrivateKey(Repr::Rsa(Box::new(key))));
         }
         if oid == asn1::EC_PUBLIC_KEY {
             let curve = info
@@ -59,31 +104,32 @@ impl PrivateKey {
                 .map_err(|e| smime_error("an EC key", e))?;
             if curve == asn1::SECP256R1 {
                 return p256::SecretKey::from_pkcs8_der(der)
-                    .map(PrivateKey::P256)
+                    .map(|k| PrivateKey(Repr::P256(k)))
                     .map_err(|e| smime_error("a P-256 key", e));
             }
             if curve == asn1::SECP384R1 {
                 return p384::SecretKey::from_pkcs8_der(der)
-                    .map(PrivateKey::P384)
+                    .map(|k| PrivateKey(Repr::P384(k)))
                     .map_err(|e| smime_error("a P-384 key", e));
             }
-            return Err(CryptoError::Smime(format!(
-                "keys on the curve {curve} are not supported"
-            )));
+            return Err(Error::unsupported(
+                Format::Smime,
+                format!("keys on the curve {curve} are not supported"),
+            ));
         }
-        Err(CryptoError::Smime(format!(
-            "{} keys are not supported",
-            asn1::name(&oid)
-        )))
+        Err(Error::unsupported(
+            Format::Smime,
+            format!("{} keys are not supported", asn1::name(&oid)),
+        ))
     }
 
-    /// From a PKCS#8 PEM block (`BEGIN PRIVATE KEY`), as the keyring holds it.
-    pub fn from_pkcs8_pem(pem: &str) -> Result<PrivateKey, CryptoError> {
+    /// From a PKCS#8 PEM block (`BEGIN PRIVATE KEY`), as a key store holds it.
+    pub fn from_pkcs8_pem(pem: &str) -> Result<PrivateKey> {
         let (label, der) =
             der::pem::decode_vec(pem.as_bytes()).map_err(|e| smime_error("a PEM key", e))?;
         let der = Zeroizing::new(der);
         if label != "PRIVATE KEY" {
-            return Err(CryptoError::Smime(format!(
+            return Err(Error::smime(format!(
                 "a PEM block labelled {label:?} is not a PKCS#8 private key"
             )));
         }
@@ -91,19 +137,19 @@ impl PrivateKey {
     }
 
     /// PKCS#8 `PrivateKeyInfo`, DER.
-    pub fn to_pkcs8_der(&self) -> Result<Zeroizing<Vec<u8>>, CryptoError> {
+    pub fn to_pkcs8_der(&self) -> Result<Zeroizing<Vec<u8>>> {
         use pkcs8::EncodePrivateKey;
-        let document = match self {
-            PrivateKey::Rsa(key) => key.to_pkcs8_der(),
-            PrivateKey::P256(key) => key.to_pkcs8_der(),
-            PrivateKey::P384(key) => key.to_pkcs8_der(),
+        let document = match &self.0 {
+            Repr::Rsa(key) => key.to_pkcs8_der(),
+            Repr::P256(key) => key.to_pkcs8_der(),
+            Repr::P384(key) => key.to_pkcs8_der(),
         }
         .map_err(|e| smime_error("a key", e))?;
         Ok(Zeroizing::new(document.as_bytes().to_vec()))
     }
 
-    /// A PKCS#8 PEM block, as the keyring keeps it.
-    pub fn to_pkcs8_pem(&self) -> Result<Zeroizing<String>, CryptoError> {
+    /// A PKCS#8 PEM block, as a key store keeps it.
+    pub fn to_pkcs8_pem(&self) -> Result<Zeroizing<String>> {
         let der = self.to_pkcs8_der()?;
         der::pem::encode_string("PRIVATE KEY", der::pem::LineEnding::LF, &der)
             .map(Zeroizing::new)
@@ -113,10 +159,10 @@ impl PrivateKey {
     /// The public half as a subject public key info, DER: what matches it to its certificate.
     pub(crate) fn public_spki_der(&self) -> Vec<u8> {
         use spki::EncodePublicKey;
-        match self {
-            PrivateKey::Rsa(key) => key.to_public_key().to_public_key_der(),
-            PrivateKey::P256(key) => key.public_key().to_public_key_der(),
-            PrivateKey::P384(key) => key.public_key().to_public_key_der(),
+        match &self.0 {
+            Repr::Rsa(key) => key.to_public_key().to_public_key_der(),
+            Repr::P256(key) => key.public_key().to_public_key_der(),
+            Repr::P384(key) => key.public_key().to_public_key_der(),
         }
         .map(|doc| doc.as_bytes().to_vec())
         .unwrap_or_default()
@@ -125,22 +171,19 @@ impl PrivateKey {
     /// The digest this key signs mail with: SHA-384 for P-384, whose strength SHA-256 would
     /// cap, and SHA-256 for the rest.
     pub(crate) fn digest(&self) -> DigestAlg {
-        match self {
-            PrivateKey::P384(_) => DigestAlg::Sha384,
-            PrivateKey::Rsa(_) | PrivateKey::P256(_) => DigestAlg::Sha256,
+        match &self.0 {
+            Repr::P384(_) => DigestAlg::Sha384,
+            Repr::Rsa(_) | Repr::P256(_) => DigestAlg::Sha256,
         }
     }
 
     /// A signature over `hash` (made with [`PrivateKey::digest`]), and the algorithm identifier
     /// a SignerInfo names it by.
-    pub(crate) fn sign(
-        &self,
-        hash: &[u8],
-    ) -> Result<(Vec<u8>, AlgorithmIdentifierOwned), CryptoError> {
+    pub(crate) fn sign(&self, hash: &[u8]) -> Result<(Vec<u8>, AlgorithmIdentifierOwned)> {
         use signature::hazmat::PrehashSigner;
         let failed = |e: &dyn std::fmt::Display| smime_error("signing", e);
-        match self {
-            PrivateKey::Rsa(key) => {
+        match &self.0 {
+            Repr::Rsa(key) => {
                 let signature = key
                     .sign(rsa::Pkcs1v15Sign::new::<sha2::Sha256>(), hash)
                     .map_err(|e| failed(&e))?;
@@ -153,7 +196,7 @@ impl PrivateKey {
                     },
                 ))
             }
-            PrivateKey::P256(key) => {
+            Repr::P256(key) => {
                 let signer = p256::ecdsa::SigningKey::from(key);
                 let signature: p256::ecdsa::Signature =
                     signer.sign_prehash(hash).map_err(|e| failed(&e))?;
@@ -165,7 +208,7 @@ impl PrivateKey {
                     },
                 ))
             }
-            PrivateKey::P384(key) => {
+            Repr::P384(key) => {
                 let signer = p384::ecdsa::SigningKey::from(key);
                 let signature: p384::ecdsa::Signature =
                     signer.sign_prehash(hash).map_err(|e| failed(&e))?;
@@ -192,7 +235,7 @@ impl PrivateKey {
         algorithm: &AlgorithmIdentifierOwned,
         wrapped: &[u8],
     ) -> Result<Zeroizing<Vec<u8>>, String> {
-        let PrivateKey::Rsa(key) = self else {
+        let Repr::Rsa(key) = &self.0 else {
             return Err("that key cannot decrypt a key-transport recipient".to_owned());
         };
         let clear = if algorithm.oid == asn1::RSA_ENCRYPTION {
@@ -251,25 +294,44 @@ fn oaep(params: &asn1::OaepParams) -> Result<rsa::Oaep, String> {
     })
 }
 
-/// One of the user's S/MIME identities: a private key, its certificate, and the issuers that
-/// came with it — what a PKCS#12 file holds, and what signing and decrypting need.
+/// An S/MIME identity: a private key, its certificate, and the issuers that came with it — what
+/// a PKCS#12 file holds (RFC 7292), and what signing and decrypting need.
+///
+/// The key is checked to be the certificate's when the identity is made, and the fields are
+/// private so that stays true. `Debug` prints the certificate and a redacted key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Identity {
-    pub key: PrivateKey,
-    pub cert: Cert,
-    /// The issuers' certificates, nearest first. Sent with every signature so the recipient can
-    /// build the chain.
-    pub chain: Vec<Cert>,
+    key: PrivateKey,
+    cert: Certificate,
+    chain: Vec<Certificate>,
 }
 
 impl Identity {
-    /// An identity from its parts. Refused when the key is not the certificate's.
-    pub fn new(key: PrivateKey, cert: Cert, chain: Vec<Cert>) -> Result<Identity, CryptoError> {
+    /// An identity from its parts. Refused with [`ErrorKind::KeyCertMismatch`] when the key is
+    /// not the certificate's. `chain` is the issuers' certificates, nearest first.
+    pub fn new(key: PrivateKey, cert: Certificate, chain: Vec<Certificate>) -> Result<Identity> {
         if key.public_spki_der() != cert.spki_der() {
-            return Err(CryptoError::Smime(
-                "that private key does not belong to that certificate".to_owned(),
-            ));
+            return Err(Error::new(ErrorKind::KeyCertMismatch));
         }
         Ok(Identity { key, cert, chain })
+    }
+
+    /// The private key.
+    #[must_use]
+    pub fn key(&self) -> &PrivateKey {
+        &self.key
+    }
+
+    /// The certificate the key belongs to.
+    #[must_use]
+    pub fn cert(&self) -> &Certificate {
+        &self.cert
+    }
+
+    /// The issuers' certificates, nearest first. Sent with every signature so the recipient can
+    /// build the chain.
+    #[must_use]
+    pub fn chain(&self) -> &[Certificate] {
+        &self.chain
     }
 }

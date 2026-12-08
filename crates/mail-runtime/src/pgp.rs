@@ -7,7 +7,7 @@
 use crate::RuntimeError;
 use crate::crypto::to_domain;
 use jiff::Timestamp;
-use mail_crypto::openpgp::{AutocryptHeader, SecretCert};
+use mail_crypto::openpgp::SecretKey;
 use mail_domain::AccountId;
 use mail_domain::autocrypt::{self, effective_date};
 use mail_domain::signing::{SigningKeyId, SigningKeyRef, SigningSecret};
@@ -28,9 +28,9 @@ pub fn secret_key(
     secrets: &Vault,
     account: AccountId,
     fingerprint: Fingerprint,
-) -> Result<SecretCert, RuntimeError> {
+) -> Result<SecretKey, RuntimeError> {
     match secrets.signing_key(&entry(account, fingerprint))? {
-        SigningSecret::OpenPgp(armored) => Ok(SecretCert::from_armored(&armored)?),
+        SigningSecret::OpenPgp(armored) => Ok(SecretKey::from_armored_str(&armored)?),
         SigningSecret::SmimeKey(_) | SigningSecret::Relay(_) => {
             Err(RuntimeError::Secrets(Failure::said(format!(
                 "the keyring entry for OpenPGP key {fingerprint} holds something else"
@@ -43,11 +43,11 @@ pub fn secret_key(
 pub fn keep_secret_key(
     secrets: &Vault,
     account: AccountId,
-    key: &SecretCert,
+    key: &SecretKey,
 ) -> Result<(), RuntimeError> {
     Ok(secrets.set_signing_key(
         &entry(account, to_domain::fingerprint(key.fingerprint())),
-        &SigningSecret::OpenPgp(key.armored()?),
+        &SigningSecret::OpenPgp(key.to_armored_string()?),
     )?)
 }
 
@@ -64,7 +64,7 @@ pub fn forget_secret_key(
 /// sent to. Gossip about anyone else is ignored: a sender may only vouch for its own recipients.
 pub fn learn_gossip(
     store: &dyn Store,
-    gossip: &[AutocryptHeader],
+    gossip: &[mail_crypto::openpgp::autocrypt::Header],
     recipients: &[String],
     date: Option<Timestamp>,
     arrived: Timestamp,
@@ -111,12 +111,12 @@ pub fn date_keys(store: &dyn Store) -> Result<usize, RuntimeError> {
         if key.created.is_some() {
             continue;
         }
-        let Ok(cert) = mail_crypto::openpgp::Cert::from_bytes(&key.key) else {
+        let Ok(cert) = mail_crypto::openpgp::PublicKey::from_bytes(&key.key) else {
             continue;
         };
         store.put_pgp_key(mail_domain::PgpKey {
-            created: Some(cert.created()),
-            expires: cert.expires(),
+            created: Some(cert.created_at()),
+            expires: cert.expires_at(),
             ..key
         })?;
         dated += 1;

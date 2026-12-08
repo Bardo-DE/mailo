@@ -136,7 +136,7 @@ fn two_keys() -> (
     let (store, dir) = seeded();
     let secrets = mail_client::Vault::in_memory();
     let bea = someone_elses("bea@example.test", 71);
-    let armored = bea.public().armored().unwrap();
+    let armored = bea.public().to_armored_string().unwrap();
     let theirs = mail_client::testing::core::pgp::keys::import(
         &store,
         &secrets,
@@ -372,7 +372,7 @@ async fn generate_verify_and_import_go_through_the_keyring_handed_in() {
     let secrets = mail_client::Vault::in_memory();
     let bea = someone_elses("bea@example.test", 72);
     let file = dir.path().join("bea.asc");
-    std::fs::write(&file, bea.public().armored().unwrap()).unwrap();
+    std::fs::write(&file, bea.public().to_armored_string().unwrap()).unwrap();
     let mut seams = seams_with(secrets.clone());
     seams.pick = Arc::new(move || Some(file.clone()));
     let (mut dom, seen) = sheet(&store, seams);

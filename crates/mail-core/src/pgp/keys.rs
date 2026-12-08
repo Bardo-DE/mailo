@@ -7,7 +7,7 @@
 use super::{PgpError, WithSecret, epoch_changed};
 use crate::error::Logged;
 use jiff::Timestamp;
-use mail_crypto::openpgp::{self, Cert, Protection, ReadKey, SecretCert};
+use mail_crypto::openpgp::{self, Key, PublicKey, SecretKey};
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
@@ -35,12 +35,12 @@ pub fn key_for(
     store: &SqliteStore,
     address: &str,
     now: Timestamp,
-) -> Result<Option<(PgpKey, Cert)>, PgpError> {
+) -> Result<Option<(PgpKey, PublicKey)>, PgpError> {
     for key in store.pgp_keys_for(address)? {
-        let Ok(cert) = Cert::from_bytes(&key.key) else {
+        let Ok(cert) = PublicKey::from_bytes(&key.key) else {
             continue;
         };
-        if cert.can_encrypt(now) {
+        if cert.can_encrypt_at(now) {
             return Ok(Some((key, cert)));
         }
     }
@@ -81,12 +81,21 @@ pub fn generate(
     Ok(kept)
 }
 
+/// How an imported secret key is protected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lock {
+    /// Usable as it is: the OS keyring is its protection.
+    Open,
+    /// Behind a passphrase of its own.
+    Passphrase,
+}
+
 /// What importing a file did, key by key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Imported {
     pub key: PgpKey,
     /// Whether its secret half was imported too, and how it is protected.
-    pub secret: Option<Protection>,
+    pub secret: Option<Lock>,
 }
 
 /// Import every key in `bytes` — an armored block, several, or a binary keyring.
@@ -103,7 +112,7 @@ pub fn import(
     let mut out = Vec::new();
     for key in openpgp::read_keys(bytes)? {
         match key {
-            ReadKey::Public(cert) => {
+            Key::Public(cert) => {
                 let kept =
                     store.put_pgp_key(to_domain::pgp_key(&cert, KeySource::Imported, now, &[]))?;
                 out.push(Imported {
@@ -111,7 +120,9 @@ pub fn import(
                     secret: None,
                 });
             }
-            ReadKey::Secret(secret) => out.push(import_secret(store, secrets, &secret, now)?),
+            Key::Secret(secret) => out.push(import_secret(store, secrets, &secret, now)?),
+            // A kind of key this program does not know is not imported.
+            _ => {}
         }
     }
     epoch_changed();
@@ -121,7 +132,7 @@ pub fn import(
 fn import_secret(
     store: &SqliteStore,
     secrets: &mail_secrets::Vault,
-    secret: &SecretCert,
+    secret: &SecretKey,
     now: Timestamp,
 ) -> Result<Imported, PgpError> {
     let public = secret.public();
@@ -138,7 +149,11 @@ fn import_secret(
     record.secret = SecretHeld::Held;
     Ok(Imported {
         key: store.put_pgp_key(record)?,
-        secret: Some(secret.protection()),
+        secret: Some(if secret.is_locked() {
+            Lock::Passphrase
+        } else {
+            Lock::Open
+        }),
     })
 }
 
@@ -158,7 +173,7 @@ pub fn find(store: &SqliteStore, named: &str) -> Result<PgpKey, PgpError> {
 
 /// The public key, armored.
 pub fn export_public(key: &PgpKey) -> Result<String, PgpError> {
-    Ok(Cert::from_bytes(&key.key)?.armored()?)
+    Ok(PublicKey::from_bytes(&key.key)?.to_armored_string()?)
 }
 
 /// The secret key, armored, from the keyring. Only for a key whose secret half is held.
@@ -172,7 +187,7 @@ pub fn export_secret(
     }
     let account = account_of(store, key);
     let secret = mail_runtime::pgp::secret_key(secrets, account, key.fingerprint)?;
-    Ok(secret.armored()?)
+    Ok(secret.to_armored_string()?)
 }
 
 /// Forget a key: its row, and — when confirmed — its secret half in the keyring.
@@ -232,14 +247,12 @@ pub(crate) fn unlocking(
     ask: super::Ask<'_>,
 ) -> Result<openpgp::Unlocking, PgpError> {
     let secret = mail_runtime::pgp::secret_key(secrets, account_of(store, key), key.fingerprint)?;
-    let passphrase = match secret.protection() {
-        Protection::Open => String::new(),
-        Protection::Passphrase => ask(key.fingerprint).unwrap_or_default(),
+    let passphrase = if secret.is_locked() {
+        ask(key.fingerprint).unwrap_or_default()
+    } else {
+        String::new()
     };
-    Ok(openpgp::Unlocking {
-        key: secret,
-        passphrase,
-    })
+    Ok(openpgp::Unlocking::new(secret, passphrase))
 }
 
 /// `fingerprint` in groups of four, as people compare them aloud.

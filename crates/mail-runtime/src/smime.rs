@@ -9,7 +9,7 @@
 use crate::RuntimeError;
 use crate::crypto::to_domain;
 use jiff::Timestamp;
-use mail_crypto::smime::{self, Cert, Keys, PrivateKey};
+use mail_crypto::smime::{self, Certificate, Keys, PrivateKey};
 use mail_domain::AccountId;
 use mail_domain::signing::{SigningKeyId, SigningKeyRef, SigningSecret};
 use mail_domain::{CertFingerprint, CertSource};
@@ -74,12 +74,12 @@ pub fn forget_private_key(
 /// authorities are trusted for mail as opposed to web servers, so every one is taken as an
 /// anchor for both. A certificate that cannot be parsed is skipped; a machine with no bundle has
 /// no system anchors, and only certificates the user trusts are believed.
-pub fn system_anchors() -> &'static [Cert] {
-    static ANCHORS: OnceLock<Vec<Cert>> = OnceLock::new();
+pub fn system_anchors() -> &'static [Certificate] {
+    static ANCHORS: OnceLock<Vec<Certificate>> = OnceLock::new();
     ANCHORS.get_or_init(|| {
         mail_net::roots::system()
             .iter()
-            .filter_map(|der| Cert::from_der(der.as_ref()).ok())
+            .filter_map(|der| Certificate::from_der(der.as_ref()).ok())
             .collect()
     })
 }
@@ -93,15 +93,7 @@ pub fn system_anchors() -> &'static [Cert] {
 /// clear: a signature inside an encrypted message is learnt when the reader opens it. Pure: it
 /// reads the bytes and writes nothing.
 pub fn signer_of(raw: &[u8], from: &str, arrived: Timestamp) -> Option<mail_domain::SmimeCert> {
-    let opened = smime::open(
-        raw,
-        &Keys {
-            identities: &[],
-            certs: &[],
-            anchors: &[],
-            now: arrived,
-        },
-    )?;
+    let opened = smime::open(raw, &Keys::new(&[], &[], &[], arrived))?;
     proven_signer(&opened, from, arrived)
 }
 

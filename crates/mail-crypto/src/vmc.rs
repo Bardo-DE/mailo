@@ -16,20 +16,20 @@
 //! The logo returned is the certificate's. The caller also fetched the record's `l=`, and shows
 //! nothing unless the two are the same image ([`same_logo`]).
 
-use crate::smime::Cert;
+use crate::Timestamp;
+use crate::smime::Certificate;
 use crate::smime::chain_to_anchor;
 use base64::Engine as _;
 use const_oid::ObjectIdentifier as Oid;
-use jiff::Timestamp;
 use sha2::Digest as _;
 use std::io::Read as _;
 use x509_cert::ext::pkix::name::GeneralName;
 use x509_cert::ext::pkix::{ExtendedKeyUsage, SubjectAltName};
 
 /// `id-kp-BrandIndicatorforMessageIdentification`.
-pub const MARK_PURPOSE: Oid = Oid::new_unwrap("1.3.6.1.5.5.7.3.31");
+const ID_KP_BRAND_INDICATOR_FOR_MESSAGE_IDENTIFICATION: Oid = Oid::new_unwrap("1.3.6.1.5.5.7.3.31");
 /// `id-pe-logotype` (RFC 3709 §4.1).
-pub const LOGOTYPE: Oid = Oid::new_unwrap("1.3.6.1.5.5.7.1.12");
+const ID_PE_LOGOTYPE: Oid = Oid::new_unwrap("1.3.6.1.5.5.7.1.12");
 
 const SHA256: Oid = Oid::new_unwrap("2.16.840.1.101.3.4.2.1");
 const SHA384: Oid = Oid::new_unwrap("2.16.840.1.101.3.4.2.2");
@@ -39,46 +39,68 @@ const SHA512: Oid = Oid::new_unwrap("2.16.840.1.101.3.4.2.3");
 pub const MAX_SVG: usize = 32 * 1024;
 
 /// Why a mark certificate does not vouch for a logo.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum MarkProblem {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, thiserror::Error)]
+#[non_exhaustive]
+pub enum Error {
     /// Not a PEM certificate, or no certificate in it.
+    #[error("not a readable mark certificate")]
     Unreadable,
-    /// Outside its dates, or an issuer is.
-    Dated,
+    /// It, or an issuer, had expired at the time checked.
+    #[error("the certificate has expired")]
+    Expired,
+    /// It, or an issuer, was not yet valid at the time checked.
+    #[error("the certificate is not yet valid")]
+    NotYetValid,
     /// Its extended key usage does not name marks.
+    #[error("the certificate is not for marks")]
     NotForMarks,
     /// No subject alternative name is the domain.
+    #[error("the certificate is not for the domain")]
     NotForDomain,
     /// No chain from it reaches a trust anchor.
+    #[error("the certificate does not chain to a trust anchor")]
     Untrusted,
     /// It carries no SVG logo this reader can find.
+    #[error("the certificate carries no logo")]
     NoLogo,
     /// No hash it states for the logo is one this reader accepts, or none matches.
+    #[error("no hash the certificate states matches its logo")]
     LogoHash,
 }
 
+/// Whether `cert` is within its dates at `at`: the error that says how it is not.
+fn dating(cert: &Certificate, at: Timestamp) -> Result<(), Error> {
+    if at > cert.not_after() {
+        Err(Error::Expired)
+    } else if at < cert.not_before() {
+        Err(Error::NotYetValid)
+    } else {
+        Ok(())
+    }
+}
+
 /// The SVG `pem`'s mark certificate vouches for, for mail from `domain` at `at`, decompressed.
-pub fn verified_logo(
+///
+/// `pem` is the BIMI record's `a=` file: the mark certificate first, then the issuers it chains
+/// through. `anchors` are the trust anchors.
+pub fn verify(
     pem: &[u8],
     domain: &str,
-    anchors: &[Cert],
+    anchors: &[Certificate],
     at: Timestamp,
-) -> Result<Vec<u8>, MarkProblem> {
-    let certs = crate::smime::read_certs(pem).map_err(|_| MarkProblem::Unreadable)?;
-    let (leaf, pool) = certs.split_first().ok_or(MarkProblem::Unreadable)?;
-    let within = |cert: &Cert| cert.not_before() <= at && at <= cert.not_after();
-    if !within(leaf) {
-        return Err(MarkProblem::Dated);
-    }
+) -> Result<Vec<u8>, Error> {
+    let certs = crate::smime::read_certs(pem).map_err(|_| Error::Unreadable)?;
+    let (leaf, pool) = certs.split_first().ok_or(Error::Unreadable)?;
+    dating(leaf, at)?;
     if !for_marks(leaf) {
-        return Err(MarkProblem::NotForMarks);
+        return Err(Error::NotForMarks);
     }
     if !names(leaf, domain) {
-        return Err(MarkProblem::NotForDomain);
+        return Err(Error::NotForDomain);
     }
-    let issuers = chain_to_anchor(leaf, pool, anchors).ok_or(MarkProblem::Untrusted)?;
-    if !issuers.into_iter().all(within) {
-        return Err(MarkProblem::Dated);
+    let issuers = chain_to_anchor(leaf, pool, anchors).ok_or(Error::Untrusted)?;
+    for issuer in issuers {
+        dating(issuer, at)?;
     }
     let extension = leaf
         .inner
@@ -87,10 +109,10 @@ pub fn verified_logo(
         .as_deref()
         .unwrap_or_default()
         .iter()
-        .find(|ext| ext.extn_id == LOGOTYPE)
-        .ok_or(MarkProblem::NoLogo)?;
-    let logo = subject_logo(extension.extn_value.as_bytes()).ok_or(MarkProblem::NoLogo)?;
-    let data = svg_data_url(&logo.uri).ok_or(MarkProblem::NoLogo)?;
+        .find(|ext| ext.extn_id == ID_PE_LOGOTYPE)
+        .ok_or(Error::NoLogo)?;
+    let logo = subject_logo(extension.extn_value.as_bytes()).ok_or(Error::NoLogo)?;
+    let data = svg_data_url(&logo.uri).ok_or(Error::NoLogo)?;
     let matched = logo.hashes.iter().any(|(alg, value)| {
         let computed: Vec<u8> = if *alg == SHA256 {
             sha2::Sha256::digest(&data).to_vec()
@@ -104,19 +126,21 @@ pub fn verified_logo(
         computed == *value
     });
     if !matched {
-        return Err(MarkProblem::LogoHash);
+        return Err(Error::LogoHash);
     }
-    svg_bytes(&data).ok_or(MarkProblem::NoLogo)
+    svg_bytes(&data).ok_or(Error::NoLogo)
 }
 
 /// Whether the logo fetched from the record's `l=` is the certificate's: the same SVG once
 /// either is decompressed.
+#[must_use]
 pub fn same_logo(fetched: &[u8], certified: &[u8]) -> bool {
     svg_bytes(fetched).is_some_and(|svg| svg == certified)
 }
 
 /// `bytes` as SVG text: gunzipped when gzipped (`.svgz`, which is how a certificate usually
 /// holds it), at most [`MAX_SVG`] either way.
+#[must_use]
 pub fn svg_bytes(bytes: &[u8]) -> Option<Vec<u8>> {
     if bytes.len() > MAX_SVG {
         return None;
@@ -132,14 +156,14 @@ pub fn svg_bytes(bytes: &[u8]) -> Option<Vec<u8>> {
     (out.len() <= MAX_SVG).then_some(out)
 }
 
-fn for_marks(cert: &Cert) -> bool {
+fn for_marks(cert: &Certificate) -> bool {
     matches!(
         cert.inner.tbs_certificate.get::<ExtendedKeyUsage>(),
-        Ok(Some((_, eku))) if eku.0.contains(&MARK_PURPOSE)
+        Ok(Some((_, eku))) if eku.0.contains(&ID_KP_BRAND_INDICATOR_FOR_MESSAGE_IDENTIFICATION)
     )
 }
 
-fn names(cert: &Cert, domain: &str) -> bool {
+fn names(cert: &Certificate, domain: &str) -> bool {
     let domain = domain.trim_end_matches('.');
     match cert.inner.tbs_certificate.get::<SubjectAltName>() {
         Ok(Some((_, san))) => san.0.iter().any(|name| {

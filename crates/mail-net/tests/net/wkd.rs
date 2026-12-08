@@ -2,10 +2,10 @@
 //!
 //! No network. The "directory" is a `TcpListener` behind TLS with the certificate `tls_fixture`
 //! serves, and the client is told to trust that certificate and to resolve the test names to the
-//! listener. The URLs are the ones `mail_crypto::openpgp::wkd::urls` derives, with the
+//! listener. The URLs are the ones `mail_crypto::openpgp::wkd::Urls::new` derives, with the
 //! listener's port added — a directory on port 443 is not something a test can open.
 
-use mail_crypto::openpgp::{self, SecretCert, wkd};
+use mail_crypto::openpgp::{self, SecretKey, wkd};
 use mail_net::testing::tls::{
     NOT_FOUND, hang_up, header, ok, read_request, reply, root, serve_tls,
 };
@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 /// The request lines the directory received, host and path, in order.
 type Seen = Arc<Mutex<Vec<String>>>;
 
-fn key_for(address: &str, seed: u64) -> SecretCert {
+fn key_for(address: &str, seed: u64) -> SecretKey {
     let at = jiff::civil::date(2026, 9, 24)
         .at(12, 0, 0, 0)
         .to_zoned(jiff::tz::TimeZone::UTC)
@@ -72,26 +72,24 @@ fn client(to: SocketAddr) -> reqwest::Client {
 }
 
 /// `address`'s URLs with `port` on each host.
-fn at_port(address: &str, port: u16) -> wkd::WkdUrls {
+fn at_port(address: &str, port: u16) -> wkd::Urls {
     at_ports(address, port, port)
 }
 
 /// `address`'s URLs with `advanced` on the advanced host and `direct` on the direct one.
-fn at_ports(address: &str, advanced: u16, direct: u16) -> wkd::WkdUrls {
-    let urls = wkd::urls(address).unwrap();
-    wkd::WkdUrls {
-        advanced: urls.advanced.replacen(
-            &format!("https://{}/", urls.advanced_host),
-            &format!("https://{}:{advanced}/", urls.advanced_host),
-            1,
-        ),
-        direct: urls.direct.replacen(
-            &format!("https://{}/", urls.direct_host),
-            &format!("https://{}:{direct}/", urls.direct_host),
-            1,
-        ),
-        ..urls
-    }
+fn at_ports(address: &str, advanced: u16, direct: u16) -> wkd::Urls {
+    let mut urls = wkd::Urls::new(address).unwrap();
+    urls.advanced = urls.advanced.replacen(
+        &format!("https://{}/", urls.advanced_host),
+        &format!("https://{}:{advanced}/", urls.advanced_host),
+        1,
+    );
+    urls.direct = urls.direct.replacen(
+        &format!("https://{}/", urls.direct_host),
+        &format!("https://{}:{direct}/", urls.direct_host),
+        1,
+    );
+    urls
 }
 
 #[tokio::test]
@@ -199,7 +197,7 @@ async fn a_directory_without_the_addresss_key_finds_nothing() {
 #[tokio::test]
 async fn a_plain_http_url_is_never_fetched() {
     let (addr, seen) = directory(|_, _| None).await;
-    let urls = wkd::WkdUrls {
+    let urls = wkd::Urls {
         advanced: format!("http://wkd.test:{}/key", addr.port()),
         direct: format!("http://wkd.test:{}/key", addr.port()),
         advanced_host: "wkd.test".to_owned(),

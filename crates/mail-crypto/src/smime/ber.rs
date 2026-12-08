@@ -78,7 +78,7 @@ fn read(bytes: &[u8], depth: usize) -> Option<(Node<'_>, usize)> {
             }
         }
     }
-    let tag = &bytes[..at];
+    let tag = bytes.get(..at)?;
     let len_byte = *bytes.get(at)?;
     at += 1;
     let constructed = first & CONSTRUCTED != 0;
@@ -92,7 +92,7 @@ fn read(bytes: &[u8], depth: usize) -> Option<(Node<'_>, usize)> {
             if bytes.get(at..at + 2)? == [0, 0] {
                 return Some((Node::Constructed { tag, children }, at + 2));
             }
-            let (child, used) = read(&bytes[at..], depth + 1)?;
+            let (child, used) = read(bytes.get(at..)?, depth + 1)?;
             children.push(child);
             at += used;
         }
@@ -119,7 +119,7 @@ fn read(bytes: &[u8], depth: usize) -> Option<(Node<'_>, usize)> {
     let mut children = Vec::new();
     let mut inner = 0;
     while inner < content.len() {
-        let (child, used) = read(&content[inner..], depth + 1)?;
+        let (child, used) = read(content.get(inner..)?, depth + 1)?;
         children.push(child);
         inner += used;
     }
@@ -147,7 +147,7 @@ fn write(node: &Node<'_>, implicit: Implicit, out: &mut Vec<u8>) {
     match node {
         Node::Primitive { tag, content } => header(tag, content.len(), out, content),
         Node::Constructed { tag, children } => {
-            let first = tag[0];
+            let first = tag.first().copied().unwrap_or_default();
             // A constructed OCTET STRING is always joined: DER has only the primitive form.
             if *tag == [OCTET_STRING | CONSTRUCTED]
                 && let Some(bytes) = joined(children)
@@ -180,7 +180,7 @@ fn header(tag: &[u8], len: usize, out: &mut Vec<u8>, content: &[u8]) {
         let bytes = len.to_be_bytes();
         let skip = bytes.iter().take_while(|b| **b == 0).count();
         out.push(0x80 | (bytes.len() - skip) as u8);
-        out.extend_from_slice(&bytes[skip..]);
+        out.extend_from_slice(bytes.get(skip..).unwrap_or_default());
     }
     out.extend_from_slice(content);
 }

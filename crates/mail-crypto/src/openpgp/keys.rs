@@ -1,11 +1,12 @@
 //! OpenPGP keys: reading them from files and headers, making one, and saying what one is.
 //!
-//! [`Cert`] is a public key and [`SecretCert`] a secret one, each already checked: every
+//! [`PublicKey`] is a transferable public key and [`SecretKey`] a transferable secret key (RFC
+//! 9580 section 10), each already checked: every
 //! self-signature binding its user ids and subkeys verified when it was read, so nothing past
 //! this module holds a key whose parts were stitched together by someone else.
 
-use super::{Fingerprint, KeyId, Rng, convert_fingerprint, convert_key_id, pgp_error};
-use crate::CryptoError;
+use super::{Fingerprint, KeyId, convert_fingerprint, convert_key_id, pgp_error};
+use crate::{Error, Limits, Passphrase, Result, Rng};
 use jiff::{SignedDuration, Timestamp};
 use pgp::composed::{
     ArmorOptions, EncryptionCaps, KeyType, PublicOrSecret, SecretKeyParamsBuilder, SignedPublicKey,
@@ -18,48 +19,52 @@ use pgp::packet::Signature;
 use pgp::ser::Serialize as _;
 use pgp::types::{CompressionAlgorithm, KeyDetails, Password, Timestamp as PgpTimestamp};
 use std::fmt;
+use std::hash::{Hash, Hasher};
 
 /// A public key — a correspondent's, or the public half of the user's own.
+///
+/// Equal when the same key material and signatures; hashed by fingerprint.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Cert {
+pub struct PublicKey {
     pub(super) inner: SignedPublicKey,
 }
 
-/// A secret key: the user's own, as the keyring holds it.
+impl Hash for PublicKey {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.fingerprint().hash(state);
+    }
+}
+
+/// A secret key: the user's own.
 ///
-/// `Debug` is written by hand for the reason `Credential`'s is: a derived one would print the
-/// secret key material into every log line that ever touched it.
-#[derive(Clone, PartialEq, Eq)]
-pub struct SecretCert {
+/// `Debug` is written by hand: a derived one would print the secret key material into every log
+/// line that ever touched it. It is not `PartialEq`: comparing secrets is not something to do
+/// casually, and compare [`SecretKey::fingerprint`]s when two must be told apart.
+#[derive(Clone)]
+pub struct SecretKey {
     pub(super) inner: SignedSecretKey,
 }
 
-impl fmt::Debug for SecretCert {
+impl fmt::Debug for SecretKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("SecretCert")
+        f.debug_struct("SecretKey")
             .field("fingerprint", &self.fingerprint())
             .field("secret", &"<redacted>")
             .finish()
     }
 }
 
-/// Whether a secret key's material is locked by a passphrase of its own.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Protection {
-    /// Usable as it is. A key generated here is this: the OS keyring is its protection.
-    Open,
-    /// Needs its passphrase before it can sign or decrypt.
-    Passphrase,
-}
-
 /// One key read from a file: public, or secret.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ReadKey {
-    Public(Box<Cert>),
-    Secret(Box<SecretCert>),
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub enum Key {
+    /// A public key.
+    Public(Box<PublicKey>),
+    /// A secret key.
+    Secret(Box<SecretKey>),
 }
 
-impl Cert {
+impl PublicKey {
     /// The key's fingerprint.
     pub fn fingerprint(&self) -> Fingerprint {
         fingerprint_of(&self.inner.primary_key.fingerprint())
@@ -99,28 +104,32 @@ impl Cert {
     }
 
     /// The transferable public key, binary: what a key store keeps and Autocrypt carries.
+    ///
+    /// Serializing a key that was parsed or built by the library does not fail: the only error
+    /// path is the writer, and a `Vec` does not refuse bytes.
+    #[must_use]
     pub fn to_bytes(&self) -> Vec<u8> {
-        // Serializing a key that was parsed or built by the library does not fail: the only
-        // error path is the writer, and a `Vec` does not refuse bytes.
         self.inner.to_bytes().unwrap_or_default()
     }
 
-    /// The key ASCII-armored, as `mailo pgp export` writes it.
-    pub fn armored(&self) -> Result<String, CryptoError> {
+    /// The key ASCII-armored (RFC 9580 section 6).
+    pub fn to_armored_string(&self) -> Result<String> {
         self.inner
             .to_armored_string(ArmorOptions::default())
             .map_err(pgp_error)
     }
 
     /// When the primary key was made.
-    pub fn created(&self) -> Timestamp {
+    #[must_use]
+    pub fn created_at(&self) -> Timestamp {
         let secs = self.inner.primary_key.created_at().as_secs();
         Timestamp::from_second(i64::from(secs)).unwrap_or_default()
     }
 
     /// When the key expires, by its newest self-signature — a direct-key signature or a user id
     /// binding. `None` when it does not.
-    pub fn expires(&self) -> Option<Timestamp> {
+    #[must_use]
+    pub fn expires_at(&self) -> Option<Timestamp> {
         let details = &self.inner.details;
         let newest = details
             .direct_signatures
@@ -129,56 +138,58 @@ impl Cert {
             .max_by_key(|sig| sig.created().map(PgpTimestamp::as_secs).unwrap_or(0))?;
         match newest.key_expiration_time().map(|d| d.as_secs()) {
             None | Some(0) => None,
-            Some(secs) => Some(self.created() + SignedDuration::from_secs(i64::from(secs))),
+            Some(secs) => Some(self.created_at() + SignedDuration::from_secs(i64::from(secs))),
         }
     }
 
     /// Whether some part of this key can be encrypted to at `now`.
-    pub fn can_encrypt(&self, now: Timestamp) -> bool {
+    #[must_use]
+    pub fn can_encrypt_at(&self, now: Timestamp) -> bool {
         !super::seal::encryption_keys(self, now).is_empty()
     }
 
-    /// Read back a key the store holds.
-    pub fn from_bytes(bytes: &[u8]) -> Result<Cert, CryptoError> {
+    /// The first key in `bytes`, armored or binary: what a key store holds. A secret key
+    /// gives its public half.
+    pub fn from_bytes(bytes: &[u8]) -> Result<PublicKey> {
         match read_keys(bytes)?.into_iter().next() {
-            Some(ReadKey::Public(cert)) => Ok(*cert),
-            Some(ReadKey::Secret(secret)) => Ok(secret.public()),
-            None => Err(CryptoError::OpenPgp("no key in the bytes".to_owned())),
+            Some(Key::Public(key)) => Ok(*key),
+            Some(Key::Secret(secret)) => Ok(secret.public()),
+            None => Err(Error::openpgp("no key in the bytes")),
         }
     }
 }
 
-impl SecretCert {
+impl SecretKey {
     /// The key's fingerprint.
     pub fn fingerprint(&self) -> Fingerprint {
         fingerprint_of(&self.inner.primary_key.fingerprint())
     }
 
     /// The public half.
-    pub fn public(&self) -> Cert {
-        Cert {
+    #[must_use]
+    pub fn public(&self) -> PublicKey {
+        PublicKey {
             inner: self.inner.to_public_key(),
         }
     }
 
-    /// Whether signing or decrypting with it needs a passphrase.
-    pub fn protection(&self) -> Protection {
-        let locked = self.inner.primary_key.secret_params().is_encrypted()
+    /// Whether signing or decrypting with it needs a passphrase: its secret material is
+    /// encrypted under a string-to-key specifier (RFC 9580 section 3.7).
+    #[must_use]
+    pub fn is_locked(&self) -> bool {
+        self.inner.primary_key.secret_params().is_encrypted()
             || self
                 .inner
                 .secret_subkeys
                 .iter()
-                .any(|sub| sub.key.secret_params().is_encrypted());
-        if locked {
-            Protection::Passphrase
-        } else {
-            Protection::Open
-        }
+                .any(|sub| sub.key.secret_params().is_encrypted())
     }
 
-    /// Whether `passphrase` opens this key. Always true for an [`Protection::Open`] key.
-    pub fn unlocks_with(&self, passphrase: &str) -> bool {
-        let password = Password::from(passphrase);
+    /// Whether `passphrase` opens this key. Always true for a key that is not
+    /// [locked](SecretKey::is_locked).
+    #[must_use]
+    pub fn unlocks_with(&self, passphrase: &Passphrase) -> bool {
+        let password = Password::from(passphrase.expose());
         let primary = self
             .inner
             .primary_key
@@ -192,8 +203,9 @@ impl SecretCert {
             })
     }
 
-    /// The key ASCII-armored: what the keyring holds, and what `export --secret` prints.
-    pub fn armored(&self) -> Result<String, CryptoError> {
+    /// The key ASCII-armored (RFC 9580 section 6). Secret material is included as it is held:
+    /// in the clear for a key that is not [locked](SecretKey::is_locked).
+    pub fn to_armored_string(&self) -> Result<String> {
         self.inner
             .to_armored_string(ArmorOptions::default())
             .map_err(pgp_error)
@@ -203,10 +215,11 @@ impl SecretCert {
     /// subkey — for handing to another program.
     pub fn with_passphrase(
         &self,
-        passphrase: &str,
+        passphrase: impl Into<Passphrase>,
         rng: &mut impl Rng,
-    ) -> Result<SecretCert, CryptoError> {
-        let password = Password::from(passphrase);
+    ) -> Result<SecretKey> {
+        let passphrase = passphrase.into();
+        let password = Password::from(passphrase.expose());
         let mut inner = self.inner.clone();
         inner
             .primary_key
@@ -217,16 +230,14 @@ impl SecretCert {
                 .set_password(&mut *rng, &password)
                 .map_err(pgp_error)?;
         }
-        Ok(SecretCert { inner })
+        Ok(SecretKey { inner })
     }
 
-    /// Read back what [`SecretCert::armored`] wrote.
-    pub fn from_armored(text: &str) -> Result<SecretCert, CryptoError> {
+    /// Read back what [`SecretKey::to_armored_string`] wrote.
+    pub fn from_armored_str(text: &str) -> Result<SecretKey> {
         match read_keys(text.as_bytes())?.into_iter().next() {
-            Some(ReadKey::Secret(secret)) => Ok(*secret),
-            Some(ReadKey::Public(_)) | None => Err(CryptoError::OpenPgp(
-                "the keyring entry holds no secret key".to_owned(),
-            )),
+            Some(Key::Secret(secret)) => Ok(*secret),
+            Some(Key::Public(_)) | None => Err(Error::openpgp("there is no secret key in it")),
         }
     }
 }
@@ -235,39 +246,48 @@ impl SecretCert {
 ///
 /// Each key's self-signatures are checked; a key whose user ids or subkeys are not bound by its
 /// own signature is refused, named by its fingerprint, rather than imported half-trusted.
-pub fn read_keys(bytes: &[u8]) -> Result<Vec<ReadKey>, CryptoError> {
+/// At most [`Limits::default`]'s input size and key count; see [`read_keys_with`].
+pub fn read_keys(bytes: &[u8]) -> Result<Vec<Key>> {
+    read_keys_with(bytes, &Limits::default())
+}
+
+/// As [`read_keys`], within `limits`: [`Limits::max_input`] bytes and [`Limits::max_items`]
+/// keys.
+pub fn read_keys_with(bytes: &[u8], limits: &Limits) -> Result<Vec<Key>> {
+    limits.check_input(bytes.len())?;
     let blocks = armor_blocks(bytes);
     let mut out = Vec::new();
     if blocks.is_empty() {
-        read_block(bytes, &mut out)?;
+        read_block(bytes, &mut out, limits)?;
     } else {
         for block in blocks {
-            read_block(block, &mut out)?;
+            read_block(block, &mut out, limits)?;
         }
     }
     if out.is_empty() {
-        return Err(CryptoError::OpenPgp("no OpenPGP key was found".to_owned()));
+        return Err(Error::openpgp("no OpenPGP key was found"));
     }
     Ok(out)
 }
 
-fn read_block(bytes: &[u8], out: &mut Vec<ReadKey>) -> Result<(), CryptoError> {
+fn read_block(bytes: &[u8], out: &mut Vec<Key>, limits: &Limits) -> Result<()> {
     let (keys, _) = PublicOrSecret::from_reader_many(bytes).map_err(pgp_error)?;
     for key in keys {
+        limits.check_items(out.len() + 1)?;
         let key = key.map_err(pgp_error)?;
         if let Err(e) = key.verify_bindings() {
             let fingerprint = match &key {
                 PublicOrSecret::Public(k) => k.primary_key.fingerprint(),
                 PublicOrSecret::Secret(k) => k.primary_key.fingerprint(),
             };
-            return Err(CryptoError::OpenPgp(format!(
+            return Err(Error::openpgp(format!(
                 "key {} is not bound by its own signatures: {e}",
                 fingerprint_of(&fingerprint)
             )));
         }
         out.push(match key {
-            PublicOrSecret::Public(inner) => ReadKey::Public(Box::new(Cert { inner })),
-            PublicOrSecret::Secret(inner) => ReadKey::Secret(Box::new(SecretCert { inner })),
+            PublicOrSecret::Public(inner) => Key::Public(Box::new(PublicKey { inner })),
+            PublicOrSecret::Secret(inner) => Key::Secret(Box::new(SecretKey { inner })),
         });
     }
     Ok(())
@@ -278,26 +298,28 @@ fn read_block(bytes: &[u8], out: &mut Vec<ReadKey>) -> Result<(), CryptoError> {
 fn armor_blocks(bytes: &[u8]) -> Vec<&[u8]> {
     let mut out = Vec::new();
     let mut rest = bytes;
-    let mut offset = 0;
     while let Some(start) = find(rest, b"-----BEGIN PGP ") {
-        let from = offset + start;
-        let after = &bytes[from..];
+        let after = rest.get(start..).unwrap_or_default();
         let Some(end_marker) = find(after, b"-----END PGP ") else {
             break;
         };
         // To the end of the END line.
-        let line_end = after[end_marker..]
+        let line_end = after
+            .get(end_marker..)
+            .unwrap_or_default()
             .iter()
             .position(|&b| b == b'\n')
             .map_or(after.len(), |at| end_marker + at + 1);
-        out.push(&bytes[from..from + line_end]);
-        offset = from + line_end;
-        rest = &bytes[offset..];
+        out.push(after.get(..line_end).unwrap_or_default());
+        rest = after.get(line_end..).unwrap_or_default();
     }
     out
 }
 
 pub(super) fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() {
+        return Some(0);
+    }
     hay.windows(needle.len()).position(|w| w == needle)
 }
 
@@ -306,20 +328,18 @@ pub(super) fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
 /// Version 4, with an Ed25519 primary key that certifies and signs and a Curve25519 subkey that
 /// encrypts: the pair every current OpenPGP implementation reads, GnuPG 2.2 included. Version 6
 /// keys and the RFC 9580 Ed25519/X25519 algorithm ids are newer than much of what correspondents
-/// run, and a key they cannot use is a key that does not work. No passphrase: the OS keyring
-/// protects it, as it protects the account passwords.
-pub fn generate(
-    user_id: &str,
-    now: Timestamp,
-    rng: &mut impl Rng,
-) -> Result<SecretCert, CryptoError> {
+/// run, and a key they cannot use is a key that does not work. The key has no passphrase; lock it
+/// with [`SecretKey::with_passphrase`] to store or export it protected. The algorithms are this
+/// crate's choice, fixed here; a caller that wants others builds the key with another tool and
+/// reads it with [`read_keys`].
+pub fn generate(user_id: &str, now: Timestamp, rng: &mut impl Rng) -> Result<SecretKey> {
     let created = timestamp(now);
     let encrypting = SubkeyParamsBuilder::default()
         .key_type(KeyType::ECDH(ECCCurve::Curve25519Legacy))
         .can_encrypt(EncryptionCaps::All)
         .created_at(created)
         .build()
-        .map_err(|e| CryptoError::OpenPgp(e.to_string()))?;
+        .map_err(|e| Error::openpgp(e.to_string()))?;
     let params = SecretKeyParamsBuilder::default()
         .key_type(KeyType::Ed25519Legacy)
         .can_certify(true)
@@ -340,9 +360,9 @@ pub fn generate(
         ])
         .subkeys(vec![encrypting])
         .build()
-        .map_err(|e| CryptoError::OpenPgp(e.to_string()))?;
+        .map_err(|e| Error::openpgp(e.to_string()))?;
     let inner = params.generate(rng).map_err(pgp_error)?;
-    Ok(SecretCert { inner })
+    Ok(SecretKey { inner })
 }
 
 pub(super) fn timestamp(at: Timestamp) -> PgpTimestamp {
@@ -361,7 +381,7 @@ fn fingerprint_of(fp: &pgp::types::Fingerprint) -> Fingerprint {
 /// Lower-cased. `None` when there is no `@`.
 fn address_in(user_id: &str) -> Option<String> {
     let inner = match (user_id.rfind('<'), user_id.rfind('>')) {
-        (Some(open), Some(close)) if open < close => &user_id[open + 1..close],
+        (Some(open), Some(close)) if open < close => user_id.get(open + 1..close)?,
         _ => user_id,
     };
     let inner = inner.trim();

@@ -7,9 +7,9 @@
 //! socket. the caller decides which certificates and keys to hand in, and reads the
 //! keyring and the system's trust anchors.
 //!
-//! Reading is [`open`]; sending is [`seal`]; identities come from [`read_pkcs12`]. Decrypted
-//! content only ever leaves this module as the return value of [`open`] — it is the caller's to
-//! show and not to keep.
+//! Sending is [`sign`], [`encrypt`] and [`sign_and_encrypt`]; reading is [`open`]; identities
+//! come from [`Identity::from_pkcs12`]. Decrypted content only ever leaves this module as the
+//! return value of [`open`] — it is the caller's to show and not to keep.
 //!
 //! What this does not do: fetch revocation information (no OCSP, no CRL download — nothing here
 //! touches the network, and a certificate's revocation is therefore never known), key agreement
@@ -31,16 +31,16 @@ mod sign;
 mod verdict;
 mod verify;
 
-pub use cert::{Cert, Fingerprint, read_certs};
+pub use cert::{Certificate, Fingerprint, read_certs, read_certs_with};
+#[cfg(feature = "vmc")]
 pub(crate) use chain::chain_to_anchor;
-pub use keys::{Identity, PrivateKey};
-pub use open::{Keys, Opened, RecipientId, Signer, open, recipients};
-pub use pkcs12::{read_pkcs12, write_pkcs12};
-pub use seal::{Sealing, seal};
+pub use keys::{Identity, KeyAlgorithm, PrivateKey};
+pub use open::{Keys, Opened, RecipientId, Signer, open, open_with, recipients};
+pub use seal::{Options, encrypt, sign, sign_and_encrypt};
 pub use verdict::{BadSignature, CertProblem, Encryption, Verification};
 
-use crate::CryptoError;
+use crate::Error;
 
-fn smime_error(what: &str, e: impl std::fmt::Display) -> CryptoError {
-    CryptoError::Smime(format!("{what}: {e}"))
+fn smime_error(what: &str, e: impl std::fmt::Display) -> Error {
+    Error::smime(format!("{what}: {e}"))
 }

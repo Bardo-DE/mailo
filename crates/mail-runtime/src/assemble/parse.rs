@@ -6,7 +6,7 @@
 //! [`super::resolve`], and writing any of it is for [`super::commit`].
 
 use jiff::Timestamp;
-use mail_crypto::openpgp::{AutocryptHeader, autocrypt_of};
+use mail_crypto::openpgp::autocrypt::Header as AutocryptHeader;
 use mail_domain::{MailboxRole, SmimeCert};
 use mail_mime::MimeError;
 
@@ -71,7 +71,7 @@ pub(super) fn parse(raw: &[u8], how: Reading) -> Result<Parsed, MimeError> {
     {
         let address = from.email.trim();
         if !address.is_empty() {
-            autocrypt = autocrypt_of(raw, address);
+            autocrypt = AutocryptHeader::from_message(raw, address);
         }
         signer = crate::smime::signer_of(raw, &from.email, how.at);
     }

@@ -216,7 +216,7 @@ async fn what_smime_check_says_stands_in_the_way_is_said_in_the_bar() {
     // With one, dana has none: S/MIME has no directory to ask, so only sending without
     // encryption is offered, and how her certificate would come is said.
     let me = identity(pki(), &Person::new("Me", &["me@example.test"], 20, 2001));
-    let file = mail_crypto::smime::write_pkcs12(&me, PASSWORD, &mut rng(1)).unwrap();
+    let file = me.to_pkcs12(PASSWORD, &mut rng(1)).unwrap();
     mail_client::testing::core::smime::certs::import(
         &store,
         &secrets,
@@ -266,7 +266,7 @@ fn a_locked_openpgp_key_is_known_by_the_sends_typed_error() {
     mail_client::testing::core::pgp::keys::import(
         &store,
         &secrets,
-        key.armored().unwrap().as_bytes(),
+        key.to_armored_string().unwrap().as_bytes(),
         jiff::Timestamp::now(),
     )
     .unwrap();

@@ -22,7 +22,8 @@ pub mod to_domain {
     pub fn coverage(coverage: mail_crypto::Coverage) -> domain::Coverage {
         match coverage {
             mail_crypto::Coverage::Whole => domain::Coverage::Whole,
-            mail_crypto::Coverage::Part => domain::Coverage::Part,
+            // Anything less than the whole message is read as part of it.
+            _ => domain::Coverage::Part,
         }
     }
 
@@ -36,13 +37,13 @@ pub mod to_domain {
 
     /// An OpenPGP key id.
     pub fn key_id(id: openpgp::KeyId) -> domain::KeyId {
-        domain::KeyId(id.0)
+        domain::KeyId(*id.as_bytes())
     }
 
     /// What an Autocrypt header's `prefer-encrypt` says.
-    pub fn prefer_encrypt(preference: openpgp::PreferEncrypt) -> domain::PreferEncrypt {
+    pub fn prefer_encrypt(preference: openpgp::autocrypt::PreferEncrypt) -> domain::PreferEncrypt {
         match preference {
-            openpgp::PreferEncrypt::Mutual => domain::PreferEncrypt::Mutual,
+            openpgp::autocrypt::PreferEncrypt::Mutual => domain::PreferEncrypt::Mutual,
             _ => domain::PreferEncrypt::NoPreference,
         }
     }
@@ -103,7 +104,7 @@ pub mod to_domain {
     /// `extra` addresses beside those in its user ids (the address an Autocrypt header or a Web
     /// Key Directory lookup delivered it for). Unverified, with no secret half held.
     pub fn pgp_key(
-        cert: &openpgp::Cert,
+        cert: &openpgp::PublicKey,
         source: domain::KeySource,
         now: Timestamp,
         extra: &[&str],
@@ -126,14 +127,14 @@ pub mod to_domain {
             last_seen: now,
             trust: domain::KeyTrust::Unverified,
             secret: domain::SecretHeld::Absent,
-            created: Some(cert.created()),
-            expires: cert.expires(),
+            created: Some(cert.created_at()),
+            expires: cert.expires_at(),
         }
     }
 
     /// An S/MIME certificate's fingerprint.
     pub fn cert_fingerprint(fingerprint: smime::Fingerprint) -> domain::CertFingerprint {
-        domain::CertFingerprint(fingerprint.0)
+        domain::CertFingerprint(*fingerprint.as_bytes())
     }
 
     /// Why a certificate is not believed. One this does not know is an untrusted one.
@@ -226,8 +227,8 @@ pub mod to_domain {
     /// The row the store keeps for an S/MIME certificate: `chain` is the issuers that came with
     /// it, seen at `now` by way of `source`. Unverified, with no private key held.
     pub fn smime_cert(
-        cert: &smime::Cert,
-        chain: &[smime::Cert],
+        cert: &smime::Certificate,
+        chain: &[smime::Certificate],
         source: domain::CertSource,
         now: Timestamp,
     ) -> domain::SmimeCert {
@@ -239,27 +240,16 @@ pub mod to_domain {
             emails: cert.emails(),
             not_before: cert.not_before(),
             not_after: cert.not_after(),
-            der: cert.der().to_vec(),
-            chain: chain.iter().map(|issuer| issuer.der().to_vec()).collect(),
+            der: cert.as_der().to_vec(),
+            chain: chain
+                .iter()
+                .map(|issuer| issuer.as_der().to_vec())
+                .collect(),
             source,
             first_seen: now,
             last_seen: now,
             trust: domain::KeyTrust::Unverified,
             secret: domain::SecretHeld::Absent,
-        }
-    }
-}
-
-/// A mailo value as `mail_crypto` is asked for it.
-pub mod to_crypto {
-    use mail_domain as domain;
-
-    /// What sealing does to a message.
-    pub fn operation(mode: domain::Mode) -> mail_crypto::Operation {
-        match mode {
-            domain::Mode::Sign => mail_crypto::Operation::Sign,
-            domain::Mode::Encrypt => mail_crypto::Operation::Encrypt,
-            domain::Mode::SignAndEncrypt => mail_crypto::Operation::SignAndEncrypt,
         }
     }
 }

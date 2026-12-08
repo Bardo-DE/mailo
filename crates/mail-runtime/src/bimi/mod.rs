@@ -27,8 +27,8 @@ pub use draw::{SIZE, draw};
 
 use crate::error::Logged;
 use jiff::Timestamp;
-use mail_crypto::smime::Cert;
-use mail_crypto::vmc::{self, MarkProblem};
+use mail_crypto::smime::Certificate;
+use mail_crypto::vmc;
 use mail_mime::bimi::{self, BimiRecord};
 use mail_net::clients::Redirects;
 use mail_net::http::BodyError;
@@ -117,7 +117,7 @@ pub struct Lookup<'a, D> {
     pub dns: &'a D,
     pub http: &'a reqwest::Client,
     /// The mark verifying authorities' roots a certificate must chain to.
-    pub anchors: &'a [Cert],
+    pub anchors: &'a [Certificate],
     pub now: Timestamp,
 }
 
@@ -137,7 +137,7 @@ pub enum NoLogo {
     /// No evidence document: a self-asserted logo, never shown.
     NoEvidence,
     /// The certificate does not vouch for a logo.
-    Evidence(MarkProblem),
+    Evidence(vmc::Error),
     /// The SVG at `l=` is not the one the certificate carries.
     NotTheCertified,
     /// The SVG is not one this draws: not SVG Tiny PS, or something in it would load.
@@ -230,9 +230,9 @@ pub async fn find<D: Txt + Sync>(lookup: &Lookup<'_, D>, domain: &str) -> Result
         return Err(NoLogo::Declined);
     };
     let pem = fetch(lookup.http, &evidence, MAX_EVIDENCE).await?;
-    let certified = match vmc::verified_logo(&pem, &domain, lookup.anchors, lookup.now) {
-        Err(MarkProblem::NotForDomain) if !same => {
-            vmc::verified_logo(&pem, &org, lookup.anchors, lookup.now)
+    let certified = match vmc::verify(&pem, &domain, lookup.anchors, lookup.now) {
+        Err(vmc::Error::NotForDomain) if !same => {
+            vmc::verify(&pem, &org, lookup.anchors, lookup.now)
         }
         other => other,
     }

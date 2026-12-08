@@ -18,7 +18,6 @@ pub use certs::{Imported, cert_for, own_cert};
 pub use read::{Protected, open_bytes, open_message};
 pub use seal::Smime;
 
-use mail_crypto::CryptoError;
 use mail_domain::CertFingerprint;
 use mail_runtime::RuntimeError;
 use mail_store::StoreError;
@@ -80,7 +79,7 @@ pub enum SmimeError {
     )]
     NoPassword,
     #[error("{0}")]
-    Crypto(#[from] CryptoError),
+    Crypto(#[from] mail_crypto::Error),
     #[error("{0}")]
     Runtime(#[from] RuntimeError),
     #[error("store: {0}")]

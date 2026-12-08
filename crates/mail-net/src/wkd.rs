@@ -1,14 +1,14 @@
 //! Web Key Directory lookup: an address's key, asked of the address's own domain over HTTPS.
 //!
-//! Where to ask is `mail_crypto::openpgp::wkd::urls`; this does the asking. The advanced method
+//! Where to ask is `mail_crypto::openpgp::wkd::Urls`; this does the asking. The advanced method
 //! first, then the direct method — the draft says to fall back when the `openpgpkey` host does
 //! not exist, and a host that exists but has no key for the address is treated the same way,
 //! since a domain that moved its directory leaves the old one empty rather than gone. HTTPS
 //! only, redirects included: a key fetched in the clear could be anyone's.
 
 use crate::NetError;
-use mail_crypto::openpgp::Cert;
-use mail_crypto::openpgp::wkd::{WkdUrls, key_from_answer, urls};
+use mail_crypto::openpgp::PublicKey;
+use mail_crypto::openpgp::wkd::{Urls, key_for_address};
 use std::time::Duration;
 
 /// How long one request may take. Someone is composing and waiting on the answer.
@@ -33,8 +33,8 @@ pub fn client() -> Result<reqwest::Client, NetError> {
 
 /// `address`'s key from its domain's Web Key Directory. `Ok(None)` when neither method has
 /// one; an error only when the address cannot be looked up at all.
-pub async fn lookup(http: &reqwest::Client, address: &str) -> Result<Option<Cert>, NetError> {
-    let places = urls(address).ok_or_else(|| {
+pub async fn lookup(http: &reqwest::Client, address: &str) -> Result<Option<PublicKey>, NetError> {
+    let places = Urls::new(address).ok_or_else(|| {
         NetError::Unsupported(format!("{address:?} is not an address to look up"))
     })?;
     Ok(fetch(http, &places, address).await)
@@ -45,7 +45,7 @@ pub async fn lookup(http: &reqwest::Client, address: &str) -> Result<Option<Cert
 /// Every failure — no such host, a refused connection, a `404`, an answer holding no key for the
 /// address — is "not here", and the next place is tried. The caller learns only whether a key
 /// was found, which is the one thing it can act on.
-pub async fn fetch(http: &reqwest::Client, places: &WkdUrls, address: &str) -> Option<Cert> {
+pub async fn fetch(http: &reqwest::Client, places: &Urls, address: &str) -> Option<PublicKey> {
     for url in [&places.advanced, &places.direct] {
         if let Some(cert) = one(http, url, address).await {
             return Some(cert);
@@ -54,7 +54,7 @@ pub async fn fetch(http: &reqwest::Client, places: &WkdUrls, address: &str) -> O
     None
 }
 
-async fn one(http: &reqwest::Client, url: &str, address: &str) -> Option<Cert> {
+async fn one(http: &reqwest::Client, url: &str, address: &str) -> Option<PublicKey> {
     // An address at a domain that is an address literal names no directory to ask.
     if !reqwest::Url::parse(url).is_ok_and(|url| crate::public::url_is_public(&url)) {
         return None;
@@ -65,5 +65,5 @@ async fn one(http: &reqwest::Client, url: &str, address: &str) -> Option<Cert> {
     }
     // An answer that does not arrive whole within the limit is no key: the next place is asked.
     let body = crate::http::body_up_to(response, MAX_ANSWER).await.ok()?;
-    key_from_answer(&body, address)
+    key_for_address(&body, address)
 }

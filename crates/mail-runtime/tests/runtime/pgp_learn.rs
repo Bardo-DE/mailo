@@ -5,7 +5,8 @@
 
 use crate::fixture::{acct_account, store};
 use jiff::Timestamp;
-use mail_crypto::openpgp::{self, SecretCert};
+use mail_crypto::openpgp::autocrypt::{self, Header, PreferEncrypt};
+use mail_crypto::openpgp::{self, SecretKey};
 use mail_domain::id::new_account_id;
 use mail_domain::*;
 use mail_runtime::crypto::to_domain;
@@ -22,11 +23,11 @@ fn day(n: i8) -> Timestamp {
 }
 
 /// The key's fingerprint, as the store names it.
-fn fp(key: &SecretCert) -> Fingerprint {
+fn fp(key: &SecretKey) -> Fingerprint {
     to_domain::fingerprint(key.fingerprint())
 }
 
-fn key_for(address: &str, seed: u64) -> SecretCert {
+fn key_for(address: &str, seed: u64) -> SecretKey {
     openpgp::generate(
         &format!("Peer <{address}>"),
         day(1),
@@ -36,7 +37,7 @@ fn key_for(address: &str, seed: u64) -> SecretCert {
 }
 
 /// A message from `from`, dated `date`, with an Autocrypt header for `key` when there is one.
-fn message(from: &str, date: Timestamp, key: Option<&SecretCert>, id: &str) -> Vec<u8> {
+fn message(from: &str, date: Timestamp, key: Option<&SecretKey>, id: &str) -> Vec<u8> {
     let raw = format!(
         "From: {from}\r\nTo: me@example.test\r\nSubject: hi\r\nMessage-ID: <{id}@example.test>\r\n\
          Date: {}\r\nContent-Type: text/plain\r\n\r\nhello\r\n",
@@ -44,14 +45,9 @@ fn message(from: &str, date: Timestamp, key: Option<&SecretCert>, id: &str) -> V
     )
     .into_bytes();
     match key {
-        Some(key) => openpgp::with_field(
+        Some(key) => autocrypt::with_field(
             &raw,
-            &openpgp::autocrypt_field(
-                "Autocrypt",
-                from,
-                openpgp::PreferEncrypt::Mutual,
-                &key.public(),
-            ),
+            &Header::new(from, PreferEncrypt::Mutual, key.public()).to_field(),
         ),
         None => raw,
     }
@@ -107,7 +103,7 @@ fn an_autocrypt_header_on_arriving_mail_keeps_the_senders_key() {
     let state = store.autocrypt_peer("peer@example.test").unwrap().unwrap();
     assert_eq!(state.key, Some(fp(&peer)));
     assert_eq!(state.autocrypt_timestamp, Some(day(5)));
-    assert_eq!(state.prefer_encrypt, PreferEncrypt::Mutual);
+    assert_eq!(state.prefer_encrypt, mail_domain::PreferEncrypt::Mutual);
 }
 
 #[test]
@@ -206,16 +202,16 @@ fn gossip_is_kept_only_for_the_messages_own_recipients() {
         key_for("eve@example.test", 7),
     );
     let gossip = [
-        openpgp::AutocryptHeader {
-            addr: "bea@example.test".to_owned(),
-            prefer_encrypt: openpgp::PreferEncrypt::NoPreference,
-            key: bea.public(),
-        },
-        openpgp::AutocryptHeader {
-            addr: "eve@example.test".to_owned(),
-            prefer_encrypt: openpgp::PreferEncrypt::NoPreference,
-            key: eve.public(),
-        },
+        Header::new(
+            "bea@example.test",
+            PreferEncrypt::NoPreference,
+            bea.public(),
+        ),
+        Header::new(
+            "eve@example.test",
+            PreferEncrypt::NoPreference,
+            eve.public(),
+        ),
     ];
     pgp::learn_gossip(
         &store,
@@ -242,13 +238,17 @@ fn a_secret_key_goes_into_the_keyring_whole_and_comes_back_out() {
     let secrets = mail_secrets::Vault::in_memory();
     let mine = key_for("me@example.test", 8);
     pgp::keep_secret_key(&secrets, acct_account(), &mine).unwrap();
+    // A secret key has no `==` (comparing secrets is not offered); the same key is the same
+    // fingerprint and the same armored text.
+    let back = pgp::secret_key(&secrets, acct_account(), fp(&mine)).unwrap();
     assert_eq!(
-        pgp::secret_key(&secrets, acct_account(), fp(&mine)).unwrap(),
-        mine
+        back.to_armored_string().unwrap(),
+        mine.to_armored_string().unwrap()
     );
     // Named by the key, not the account: another account's identity with the same key finds it.
     let other = new_account_id();
-    assert_eq!(pgp::secret_key(&secrets, other, fp(&mine)).unwrap(), mine);
+    let found = pgp::secret_key(&secrets, other, fp(&mine)).unwrap();
+    assert_eq!(found.public().fingerprint(), mine.public().fingerprint());
     pgp::forget_secret_key(&secrets, acct_account(), fp(&mine)).unwrap();
     assert!(pgp::secret_key(&secrets, acct_account(), fp(&mine)).is_err());
 }

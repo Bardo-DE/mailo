@@ -6,8 +6,7 @@
 //! throwaway authority the data side's tests use.
 
 use mail_client::testing::SqliteStore;
-use mail_crypto::Operation;
-use mail_crypto::smime::{Cert, Identity, Sealing};
+use mail_crypto::smime::{Certificate, Identity, Options};
 use mail_domain::*;
 
 use super::pgp_tests::{ME, arrive, lines, reader, reader_looking, seals, shows, until};
@@ -29,7 +28,7 @@ fn bea() -> Identity {
 
 /// The user's identity as a PKCS#12 file, locked with [`PASSWORD`].
 pub(super) fn identity_file() -> Vec<u8> {
-    mail_crypto::smime::write_pkcs12(&me(), PASSWORD, &mut rng(1)).unwrap()
+    me().to_pkcs12(PASSWORD, &mut rng(1)).unwrap()
 }
 
 /// The user's identity imported, its private key in `secrets`.
@@ -52,7 +51,7 @@ pub(super) fn trust_root(store: &SqliteStore, secrets: &mail_client::Vault) {
     mail_client::testing::core::smime::certs::import(
         store,
         secrets,
-        pki().root.cert.pem().as_bytes(),
+        pki().root.cert.to_pem().as_bytes(),
         &|| None,
         jiff::Timestamp::now(),
     )
@@ -79,19 +78,30 @@ fn letter(word: &str, text: &str) -> String {
     )
 }
 
+/// What `sealed` does to a message.
+#[derive(Debug, Clone, Copy)]
+enum Operation {
+    Sign,
+    SignAndEncrypt,
+}
+
 /// `raw` sealed by `signer`'s client as `operation`, to `to`.
-fn sealed(raw: &str, operation: Operation, signer: &Identity, to: &[Cert]) -> Vec<u8> {
-    mail_crypto::smime::seal(
-        raw.as_bytes(),
-        &Sealing {
-            operation,
-            signer: Some(signer),
-            recipients: to,
-            now: jiff::Timestamp::now(),
-            boundary_prefix: "mailo",
-        },
-        &mut rng(9),
-    )
+fn sealed(raw: &str, operation: Operation, signer: &Identity, to: &[Certificate]) -> Vec<u8> {
+    let options = Options::default().with_boundary_prefix("mailo");
+    let now = jiff::Timestamp::now();
+    match operation {
+        Operation::Sign => {
+            mail_crypto::smime::sign(raw.as_bytes(), signer, now, &options, &mut rng(9))
+        }
+        Operation::SignAndEncrypt => mail_crypto::smime::sign_and_encrypt(
+            raw.as_bytes(),
+            signer,
+            to,
+            now,
+            &options,
+            &mut rng(9),
+        ),
+    }
     .unwrap()
 }
 
@@ -533,7 +543,12 @@ async fn an_encrypted_smime_message_shows_its_body_and_lists_what_is_attached_in
     let raw = letter("zebra", "the zebra is under the mat");
     let message = arrive(
         &store,
-        sealed(&raw, Operation::SignAndEncrypt, &bea(), &[me().cert]),
+        sealed(
+            &raw,
+            Operation::SignAndEncrypt,
+            &bea(),
+            &[me().cert().clone()],
+        ),
     );
     assert!(!message.body.text().unwrap_or_default().contains("zebra"));
     let (mut dom, mut seen, looks) = reader_looking(store, secrets, message.thread);

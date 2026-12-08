@@ -45,9 +45,9 @@ pub(super) fn decrypt(
         let RecipientInfo::Ktri(ktri) = ri else {
             continue;
         };
-        for identity in keys.identities.iter().filter(|i| id.names(&i.cert)) {
+        for identity in keys.identities.iter().filter(|i| id.names(i.cert())) {
             match identity
-                .key
+                .key()
                 .unwrap_key(&ktri.key_enc_alg, ktri.enc_key.as_bytes())
             {
                 Ok(cek) => {

@@ -84,7 +84,7 @@ struct Brand {
     addr: SocketAddr,
     seen: Seen,
     dns: Table,
-    anchors: Vec<mail_crypto::smime::Cert>,
+    anchors: Vec<mail_crypto::smime::Certificate>,
 }
 
 async fn brand(record: impl Fn(u16) -> String, dmarc: &str, served_logo: &str) -> Brand {
@@ -220,7 +220,7 @@ async fn what_rules_a_logo_out() {
                 anchors: vec![stranger.root.clone()],
                 ..brand(full_record, "v=DMARC1; p=reject", LOGO).await
             },
-            NoLogo::Evidence(mail_crypto::vmc::MarkProblem::Untrusted),
+            NoLogo::Evidence(mail_crypto::vmc::Error::Untrusted),
             1,
         ),
     ];

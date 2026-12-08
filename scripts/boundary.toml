@@ -187,8 +187,8 @@ deps = ["mail-core", "mailo-logic"]
 deps = ["mail-client", "mail-core", "mail-edge", "mail-os", "mail-ui-model", "mailo-domain", "mailo-logic"]
 
 [crates.mail-cli]
-deps = ["mail-accounts", "mail-agent", "mail-client", "mail-core", "mail-edge", "mail-os", "mail-ui-model", "mailo-crypto", "mailo-domain", "mailo-logic", "mailo-mime", "mailo-pim", "mailo-proto", "mailo-reader"]
-dev = ["mailo-archive"]
+deps = ["mail-accounts", "mail-agent", "mail-client", "mail-core", "mail-edge", "mail-os", "mail-ui-model", "mailo-domain", "mailo-logic", "mailo-mime", "mailo-pim", "mailo-proto", "mailo-reader"]
+dev = ["mailo-archive", "mailo-crypto"]
 
 [crates.mail-app]
 deps = ["mail-agent", "mail-cli", "mail-client", "mail-core", "mail-edge", "mail-intents", "mail-os", "mail-ui", "mail-ui-kit", "mail-ui-model", "mailo-domain", "mailo-logic"]

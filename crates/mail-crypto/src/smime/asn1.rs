@@ -73,6 +73,7 @@ pub(crate) const ANY_EXTENDED_KEY_USAGE: Oid = oid("2.5.29.37.0");
 
 // PKCS#12 (RFC 7292) and PKCS#5 (RFC 8018).
 pub(crate) const PBES2: Oid = oid("1.2.840.113549.1.5.13");
+pub(crate) const PBKDF2: Oid = oid("1.2.840.113549.1.5.12");
 pub(crate) const PBMAC1: Oid = oid("1.2.840.113549.1.5.14");
 pub(crate) const PBE_SHA1_3DES: Oid = oid("1.2.840.113549.1.12.1.3");
 pub(crate) const PBE_SHA1_RC2_128: Oid = oid("1.2.840.113549.1.12.1.5");
@@ -160,6 +161,26 @@ pub(crate) struct OaepParams {
     pub mask_gen: Option<AlgorithmIdentifierOwned>,
     #[asn1(context_specific = "2", tag_mode = "EXPLICIT", optional = "true")]
     pub label: Option<AlgorithmIdentifierOwned>,
+}
+
+/// `PBES2-params` (RFC 8018 appendix A.4): the key derivation function and the cipher, as
+/// algorithm identifiers.
+#[derive(Clone, Debug, Eq, PartialEq, Sequence)]
+pub(crate) struct Pbes2Params {
+    pub key_derivation: AlgorithmIdentifierOwned,
+    pub encryption: AlgorithmIdentifierOwned,
+}
+
+/// `PBKDF2-params` (RFC 8018 appendix A.2), as far as the work it asks for: the salt is kept as
+/// the ANY it is, and the iteration count is read.
+#[derive(Clone, Debug, Eq, PartialEq, Sequence)]
+pub(crate) struct Pbkdf2Params {
+    pub salt: der::Any,
+    pub iterations: u32,
+    #[asn1(optional = "true")]
+    pub key_length: Option<u32>,
+    #[asn1(optional = "true")]
+    pub prf: Option<AlgorithmIdentifierOwned>,
 }
 
 /// `SafeBag` (RFC 7292 §4.2), with the value kept as the ANY it is. The `pkcs12` crate's own

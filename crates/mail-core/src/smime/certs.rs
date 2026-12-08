@@ -9,7 +9,7 @@ use super::{SmimeError, epoch_changed};
 use crate::pgp::WithSecret;
 use crate::pgp::keys::identity_for;
 use jiff::Timestamp;
-use mail_crypto::smime::{self, Cert, Identity};
+use mail_crypto::smime::{self, Certificate, Identity};
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
@@ -35,9 +35,9 @@ pub fn cert_for(
     store: &SqliteStore,
     address: &str,
     now: Timestamp,
-) -> Result<Option<(SmimeCert, Cert)>, SmimeError> {
+) -> Result<Option<(SmimeCert, Certificate)>, SmimeError> {
     for record in store.smime_certs_for(address)? {
-        let Ok(cert) = Cert::from_der(&record.der) else {
+        let Ok(cert) = Certificate::from_der(&record.der) else {
             continue;
         };
         if record.current_at(now) && cert.can_encrypt() {
@@ -83,7 +83,7 @@ pub fn import(
         return Ok(out);
     }
     let password = zeroize::Zeroizing::new(password().ok_or(SmimeError::NoPassword)?);
-    let identity = smime::read_pkcs12(bytes, &password)?;
+    let identity = smime::Identity::from_pkcs12(bytes, password.as_str())?;
     Ok(vec![import_identity(store, secrets, &identity, now)?])
 }
 
@@ -94,23 +94,23 @@ pub fn import_identity(
     identity: &Identity,
     now: Timestamp,
 ) -> Result<Imported, SmimeError> {
-    let emails = identity.cert.emails();
+    let emails = identity.cert().emails();
     let owner = emails
         .iter()
         .find_map(|email| identity_for(store, email))
         .ok_or_else(|| SmimeError::NotYours {
-            fingerprint: to_domain::cert_fingerprint(identity.cert.fingerprint()),
+            fingerprint: to_domain::cert_fingerprint(identity.cert().fingerprint()),
             addresses: emails.clone(),
         })?;
-    let fingerprint = to_domain::cert_fingerprint(identity.cert.fingerprint());
-    mail_runtime::smime::keep_private_key(secrets, owner.account, fingerprint, &identity.key)?;
+    let fingerprint = to_domain::cert_fingerprint(identity.cert().fingerprint());
+    mail_runtime::smime::keep_private_key(secrets, owner.account, fingerprint, identity.key())?;
     let mut record =
-        to_domain::smime_cert(&identity.cert, &identity.chain, CertSource::Identity, now);
+        to_domain::smime_cert(identity.cert(), identity.chain(), CertSource::Identity, now);
     record.secret = SecretHeld::Held;
     let kept = store.put_smime_cert(record)?;
     // The issuers are certificates too, and a later message signed under them needs them to
     // build its chain even when it does not carry them.
-    for issuer in &identity.chain {
+    for issuer in identity.chain() {
         store.put_smime_cert(to_domain::smime_cert(
             issuer,
             &[],
@@ -138,7 +138,7 @@ pub fn find(store: &SqliteStore, named: &str) -> Result<SmimeCert, SmimeError> {
 
 /// The certificate, PEM.
 pub fn export(cert: &SmimeCert) -> Result<String, SmimeError> {
-    Ok(Cert::from_der(&cert.der)?.pem())
+    Ok(Certificate::from_der(&cert.der)?.to_pem())
 }
 
 /// Trust a certificate as an anchor of the user's own, or take that back.
@@ -203,11 +203,11 @@ pub(crate) fn identity_of(
 ) -> Result<Identity, SmimeError> {
     let key =
         mail_runtime::smime::private_key(secrets, account_of(store, record), record.fingerprint)?;
-    let cert = Cert::from_der(&record.der)?;
+    let cert = Certificate::from_der(&record.der)?;
     let chain = record
         .chain
         .iter()
-        .filter_map(|der| Cert::from_der(der).ok())
+        .filter_map(|der| Certificate::from_der(der).ok())
         .collect();
     Ok(Identity::new(key, cert, chain)?)
 }

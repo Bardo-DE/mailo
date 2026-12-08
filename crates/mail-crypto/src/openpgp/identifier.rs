@@ -1,12 +1,14 @@
 //! The two names an OpenPGP key goes by: its fingerprint, and the short key id messages carry.
 
+use crate::Error;
 use std::fmt;
+use std::str::FromStr;
 
 /// An OpenPGP key's fingerprint (RFC 9580 section 5.5.4).
 ///
 /// Two lengths, because the key version decides the hash: SHA-1 for version 4, SHA-256 for
 /// version 6. A fingerprint of any other length names no key at all. Printed as upper-case hex,
-/// as every OpenPGP tool prints one.
+/// as every OpenPGP tool prints one, and read back from hex by [`FromStr`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum Fingerprint {
@@ -18,6 +20,7 @@ pub enum Fingerprint {
 
 impl Fingerprint {
     /// The fingerprint's bytes.
+    #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
         match self {
             Fingerprint::V4(bytes) => bytes,
@@ -26,6 +29,9 @@ impl Fingerprint {
     }
 
     /// From raw bytes, by their length. `None` for any length that is not 20 or 32.
+    ///
+    /// The same as [`TryFrom<&[u8]>`](TryFrom).
+    #[must_use]
     pub fn from_bytes(bytes: &[u8]) -> Option<Fingerprint> {
         match bytes.len() {
             20 => bytes.try_into().ok().map(Fingerprint::V4),
@@ -38,15 +44,38 @@ impl Fingerprint {
     ///
     /// The last eight bytes of a version 4 fingerprint, and the first eight of a version 6 one
     /// (RFC 9580 sections 5.5.4.2 and 5.5.4.3).
+    #[must_use]
     pub fn key_id(&self) -> KeyId {
-        let bytes = self.as_bytes();
         let window = match self {
-            Fingerprint::V4(_) => &bytes[12..20],
-            Fingerprint::V6(_) => &bytes[..8],
+            Fingerprint::V4(bytes) => bytes.last_chunk::<8>(),
+            Fingerprint::V6(bytes) => bytes.first_chunk::<8>(),
         };
-        let mut id = [0u8; 8];
-        id.copy_from_slice(window);
-        KeyId(id)
+        KeyId(window.copied().unwrap_or_default())
+    }
+}
+
+impl AsRef<[u8]> for Fingerprint {
+    fn as_ref(&self) -> &[u8] {
+        self.as_bytes()
+    }
+}
+
+impl TryFrom<&[u8]> for Fingerprint {
+    type Error = Error;
+
+    fn try_from(bytes: &[u8]) -> Result<Fingerprint, Error> {
+        Fingerprint::from_bytes(bytes)
+            .ok_or_else(|| Error::openpgp("a fingerprint is 20 or 32 bytes"))
+    }
+}
+
+impl FromStr for Fingerprint {
+    type Err = Error;
+
+    /// From hex, in either case. Spaces are not accepted.
+    fn from_str(text: &str) -> Result<Fingerprint, Error> {
+        let bytes = hex::decode(text).map_err(|e| Error::openpgp(e.to_string()))?;
+        Fingerprint::try_from(bytes.as_slice())
     }
 }
 
@@ -56,24 +85,80 @@ impl fmt::Display for Fingerprint {
     }
 }
 
+impl fmt::UpperHex for Fingerprint {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&hex::encode_upper(self.as_bytes()))
+    }
+}
+
+impl fmt::LowerHex for Fingerprint {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&hex::encode(self.as_bytes()))
+    }
+}
+
 /// The eight-byte id a message uses to say which key it was encrypted to or signed by
 /// (RFC 9580 section 5.5.4).
 ///
 /// Not an identity: two keys can share one. It finds candidates, which the signature or the
-/// decryption then proves or rules out. Printed as upper-case hex.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct KeyId(pub [u8; 8]);
+/// decryption then proves or rules out. Printed as upper-case hex, and read back by
+/// [`FromStr`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct KeyId([u8; 8]);
 
 impl KeyId {
+    /// The id's bytes.
+    #[must_use]
+    pub fn as_bytes(&self) -> &[u8; 8] {
+        &self.0
+    }
+
     /// The all-zero id an anonymous recipient is written with (RFC 9580 section 5.1.1).
+    #[must_use]
     pub fn is_wildcard(&self) -> bool {
         self.0 == [0; 8]
+    }
+}
+
+impl From<[u8; 8]> for KeyId {
+    fn from(bytes: [u8; 8]) -> KeyId {
+        KeyId(bytes)
+    }
+}
+
+impl AsRef<[u8]> for KeyId {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl FromStr for KeyId {
+    type Err = Error;
+
+    /// From 16 hex digits, in either case.
+    fn from_str(text: &str) -> Result<KeyId, Error> {
+        let bytes = hex::decode(text).map_err(|e| Error::openpgp(e.to_string()))?;
+        <[u8; 8]>::try_from(bytes.as_slice())
+            .map(KeyId)
+            .map_err(|_| Error::openpgp("a key id is 8 bytes"))
     }
 }
 
 impl fmt::Display for KeyId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&hex::encode_upper(self.0))
+    }
+}
+
+impl fmt::UpperHex for KeyId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&hex::encode_upper(self.0))
+    }
+}
+
+impl fmt::LowerHex for KeyId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&hex::encode(self.0))
     }
 }
 
@@ -94,7 +179,17 @@ mod tests {
     #[test]
     fn a_v6_key_id_is_the_fingerprints_head() {
         let fp = Fingerprint::V6([0xAB; 32]);
-        assert_eq!(fp.key_id(), KeyId([0xAB; 8]));
+        assert_eq!(fp.key_id(), KeyId::from([0xAB; 8]));
         assert_eq!(Fingerprint::from_bytes(&[0; 7]), None);
+    }
+
+    #[test]
+    fn ids_read_back_from_their_text() {
+        let fp: Fingerprint = "0123456789abcdef0123456789ABCDEF01234567".parse().unwrap();
+        assert_eq!(fp.to_string().parse::<Fingerprint>().unwrap(), fp);
+        assert!("0123".parse::<Fingerprint>().is_err());
+        let id: KeyId = "89abcdef01234567".parse().unwrap();
+        assert_eq!(id, fp.key_id());
+        assert!("zz".parse::<KeyId>().is_err());
     }
 }

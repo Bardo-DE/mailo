@@ -6,13 +6,11 @@
 //! the decrypted or signed content under the original header, with any protected headers from
 //! inside the encrypted part in place of the outer ones.
 
-use super::autocrypt::{AutocryptHeader, gossip_of};
-use super::entity::{Entity, MAX_DEPTH, crlf, is_content_field};
+use super::autocrypt::{Header, gossip_of};
 use super::keys::find;
-use super::{
-    Cert, Fingerprint, KeyId, Keys, Protection, Unlocking, convert_fingerprint, convert_key_id,
-};
-use crate::Coverage;
+use super::{Fingerprint, KeyId, Keys, PublicKey, Unlocking, convert_fingerprint, convert_key_id};
+use crate::entity::{Entity, MAX_DEPTH, crlf, is_content_field};
+use crate::{Coverage, Limits, Result};
 use mail_mime::header::{field_name, fields, is_named};
 use pgp::composed::SignedPublicSubKey;
 use pgp::composed::{CleartextSignedMessage, Deserializable, DetachedSignature, Message, TheRing};
@@ -51,13 +49,23 @@ pub enum Verification {
     NoSignature,
     /// Signed by the key named, and the signed bytes are the bytes here.
     Good {
+        /// The fingerprint of the public key that made the signature.
         signer: Fingerprint,
+        /// How much of the message it covers.
         coverage: Coverage,
     },
     /// A signature is there, and it does not match the bytes, or the key it claims.
-    Bad { coverage: Coverage },
+    Bad {
+        /// How much of the message it claims to cover.
+        coverage: Coverage,
+    },
     /// Signed by a key among none given, so nothing can be said either way.
-    UnknownKey { issuer: KeyId, coverage: Coverage },
+    UnknownKey {
+        /// The id of the key that made the signature.
+        issuer: KeyId,
+        /// How much of the message it covers.
+        coverage: Coverage,
+    },
 }
 
 /// What opening a message's encryption found.
@@ -69,27 +77,39 @@ pub enum Encryption {
     /// Encrypted, and opened with a key given; what comes back is the decrypted content.
     Decrypted,
     /// Encrypted to keys none of which was given as a secret key.
-    CannotDecrypt { to: Vec<KeyId> },
+    CannotDecrypt {
+        /// The keys it is encrypted to.
+        to: Vec<KeyId>,
+    },
     /// Encrypted to the given key `key`, whose secret half is passphrase-protected, and no
     /// passphrase (or the wrong one) was given.
-    Locked { key: Fingerprint },
+    Locked {
+        /// The key that needs the passphrase.
+        key: Fingerprint,
+    },
     /// Encrypted to a key given, and the content could not be read: damaged, tampered with, or
     /// in a form this library does not read.
-    Unreadable { why: String },
+    Unreadable {
+        /// What went wrong, for a person to read: not to branch on.
+        why: String,
+    },
 }
 
 /// A message opened for reading.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Opened {
     /// The message as the reader should show it: decrypted, or with the signature part taken
-    /// off, under the original header. Parse it with [`mail_mime::parse`]. Not to be stored: this
-    /// is the decrypted content, and it is kept nowhere by this crate.
+    /// off, under the original header. Parse it with [`mail_mime::parse`]. Plaintext: not to be
+    /// stored, and it is kept nowhere by this crate.
     pub message: Vec<u8>,
+    /// Whether and how the message was encrypted.
     pub encryption: Encryption,
+    /// What checking its signature found.
     pub verification: Verification,
     /// `Autocrypt-Gossip` headers found inside the encrypted part: what the sender's client
     /// says the other recipients' keys are.
-    pub gossip: Vec<AutocryptHeader>,
+    pub gossip: Vec<Header>,
 }
 
 const PGP_ENCRYPTED: &str = "application/pgp-encrypted";
@@ -97,28 +117,48 @@ const PGP_SIGNATURE: &str = "application/pgp-signature";
 const BEGIN_MESSAGE: &[u8] = b"-----BEGIN PGP MESSAGE-----";
 const BEGIN_SIGNED: &[u8] = b"-----BEGIN PGP SIGNED MESSAGE-----";
 
-/// The key ids an encrypted message is encrypted to, so the caller can fetch only those secret
-/// keys from the keyring. `None` when the message is not encrypted.
-pub fn encrypted_to(raw: &[u8]) -> Option<Vec<KeyId>> {
+/// The key ids an encrypted message is encrypted to (its public-key encrypted session key
+/// packets, RFC 9580 section 5.1), so the caller can fetch only those secret keys. `None` when
+/// the message is not encrypted, or is larger than [`Limits::default`] allows.
+#[must_use]
+pub fn recipients(raw: &[u8]) -> Option<Vec<KeyId>> {
+    if Limits::default().check_input(raw.len()).is_err() {
+        return None;
+    }
     let payload = encrypted_payload(raw)?;
     let message = message_from(&payload).ok()?;
     match &message {
-        Message::Encrypted { esk, .. } => Some(recipients(esk)),
+        Message::Encrypted { esk, .. } => Some(key_ids_of(esk)),
         _ => None,
     }
 }
 
-/// `raw` opened with `keys`: decrypted if it is encrypted and one of `keys.secrets` opens it,
-/// its signature checked against `keys.certs`. `None` when it carries no OpenPGP at all.
+/// `raw` opened with `keys`: decrypted if it is encrypted and one of `keys.secret` opens it,
+/// its signature checked against `keys.public`. `None` when it carries no OpenPGP at all, or
+/// when it is past [`Limits::default`]: see [`open_with`] to tell the two apart.
+#[must_use]
 pub fn open(raw: &[u8], keys: &Keys) -> Option<Opened> {
-    let top = Entity::of(raw);
+    open_with(raw, keys, &Limits::default()).ok().flatten()
+}
+
+/// As [`open`], within `limits`: a message larger than [`Limits::max_input`] or with more than
+/// [`Limits::max_parts`] MIME parts is an [`ErrorKind::LimitExceeded`](crate::ErrorKind) error
+/// rather than a message with nothing in it.
+pub fn open_with(raw: &[u8], keys: &Keys, limits: &Limits) -> Result<Option<Opened>> {
+    limits.check_input(raw.len())?;
+    let top = Entity::bounded(raw, limits.max_parts);
+    top.check_parts()?;
+    Ok(open_checked(raw, top, keys))
+}
+
+fn open_checked(raw: &[u8], top: Entity<'_>, keys: &Keys) -> Option<Opened> {
     let kind = top.content_type();
     if kind.is("multipart/encrypted", PGP_ENCRYPTED) {
         let payload = encrypted_payload(raw)?;
         return Some(open_encrypted(top, &payload, keys));
     }
     if kind.is("multipart/signed", PGP_SIGNATURE) {
-        let (content, verification) = verify_signed(top, &keys.certs, Coverage::Whole)?;
+        let (content, verification) = verify_signed(top, &keys.public, Coverage::Whole)?;
         return Some(Opened {
             message: shown(top.head, content),
             encryption: Encryption::NotEncrypted,
@@ -129,7 +169,7 @@ pub fn open(raw: &[u8], keys: &Keys) -> Option<Opened> {
     if kind.mime.starts_with("multipart/") {
         // A signed part inside something larger: a mailing list's footer appended beside it,
         // most often. Whatever sits beside it is unsigned, so the signature covers only part.
-        let (_, verification) = nested_signed(top, &keys.certs, 0)?;
+        let (_, verification) = nested_signed(top, &keys.public, 0)?;
         return Some(Opened {
             message: raw.to_vec(),
             encryption: Encryption::NotEncrypted,
@@ -168,7 +208,7 @@ fn message_from(bytes: &[u8]) -> pgp::errors::Result<Message<'_>> {
     }
 }
 
-fn recipients(esk: &[pgp::composed::Esk]) -> Vec<KeyId> {
+fn key_ids_of(esk: &[pgp::composed::Esk]) -> Vec<KeyId> {
     esk.iter()
         .filter_map(|esk| match esk {
             pgp::composed::Esk::PublicKeyEncryptedSessionKey(pkesk) => {
@@ -195,7 +235,7 @@ fn open_encrypted(top: Entity<'_>, payload: &[u8], keys: &Keys) -> Opened {
             let nested = inner
                 .content_type()
                 .is("multipart/signed", PGP_SIGNATURE)
-                .then(|| verify_signed(inner, &keys.certs, Coverage::Whole))
+                .then(|| verify_signed(inner, &keys.public, Coverage::Whole))
                 .flatten();
             let (message, verification) = match nested {
                 Some((content, verification)) => (shown(top.head, content), verification),
@@ -222,19 +262,21 @@ struct Plain {
     verification: Option<Verification>,
 }
 
-/// Decrypt `payload` with whichever of `keys.secrets` it is encrypted to. A message that turns
+/// Decrypt `payload` with whichever of `keys.secret` it is encrypted to. A message that turns
 /// out not to be encrypted — an inline signed-only `PGP MESSAGE` — is read as it is.
 fn decrypt(payload: &[u8], keys: &Keys) -> Result<Plain, Encryption> {
     let unreadable = |e: &dyn std::fmt::Display| Encryption::Unreadable { why: e.to_string() };
     let message = message_from(payload).map_err(|e| unreadable(&e))?;
     let (message, encryption) = match message {
         Message::Encrypted { ref esk, .. } => {
-            let to = recipients(esk);
+            let to = key_ids_of(esk);
             let anonymous = to.iter().any(KeyId::is_wildcard);
             let candidates: Vec<&Unlocking> = keys
-                .secrets
+                .secret
                 .iter()
-                .filter(|s| anonymous || s.key.public().key_ids().iter().any(|id| to.contains(id)))
+                .filter(|s| {
+                    anonymous || s.key().public().key_ids().iter().any(|id| to.contains(id))
+                })
                 .collect();
             if candidates.is_empty() {
                 return Err(Encryption::CannotDecrypt { to });
@@ -242,21 +284,22 @@ fn decrypt(payload: &[u8], keys: &Keys) -> Result<Plain, Encryption> {
             let usable: Vec<&Unlocking> = candidates
                 .iter()
                 .copied()
-                .filter(|s| {
-                    s.key.protection() == Protection::Open || s.key.unlocks_with(&s.passphrase)
-                })
+                .filter(|s| !s.key().is_locked() || s.key().unlocks_with(s.passphrase()))
                 .collect();
             if usable.is_empty() {
-                return Err(Encryption::Locked {
-                    key: candidates[0].key.fingerprint(),
+                return Err(match candidates.first() {
+                    Some(first) => Encryption::Locked {
+                        key: first.key().fingerprint(),
+                    },
+                    None => Encryption::CannotDecrypt { to },
                 });
             }
             let passwords: Vec<Password> = usable
                 .iter()
-                .map(|s| Password::from(s.passphrase.as_str()))
+                .map(|s| Password::from(s.passphrase().expose()))
                 .collect();
             let ring = TheRing {
-                secret_keys: usable.iter().map(|s| &s.key.inner).collect(),
+                secret_keys: usable.iter().map(|s| &s.key().inner).collect(),
                 key_passwords: passwords.iter().collect(),
                 ..TheRing::default()
             };
@@ -281,7 +324,7 @@ fn decrypt(payload: &[u8], keys: &Keys) -> Result<Plain, Encryption> {
                 .collect();
             Some(judge(
                 &signatures,
-                &keys.certs,
+                &keys.public,
                 Coverage::Whole,
                 |index, key| message.verify_nested_explicit(index, key.key()).is_ok(),
             ))
@@ -298,7 +341,7 @@ fn decrypt(payload: &[u8], keys: &Keys) -> Result<Plain, Encryption> {
 /// A `multipart/signed` entity checked: its signed content, and what the check found.
 fn verify_signed(
     entity: Entity<'_>,
-    certs: &[Cert],
+    certs: &[PublicKey],
     coverage: Coverage,
 ) -> Option<(Vec<u8>, Verification)> {
     let children = entity.children();
@@ -306,9 +349,9 @@ fn verify_signed(
     let data = crlf(signed.raw);
     let armored = mail_mime::decode_part(signature.raw, b"");
     let signatures: Vec<(usize, Signature)> =
-        match DetachedSignature::from_reader_many(&armored[..]) {
+        match DetachedSignature::from_reader_many(armored.as_slice()) {
             Ok((found, _)) => found
-                .filter_map(Result::ok)
+                .filter_map(std::result::Result::ok)
                 .map(|detached| detached.signature)
                 .enumerate()
                 .collect(),
@@ -331,7 +374,7 @@ fn verify_signed(
 /// The first `multipart/signed` anywhere below `entity`, checked, with [`Coverage::Part`].
 fn nested_signed(
     entity: Entity<'_>,
-    certs: &[Cert],
+    certs: &[PublicKey],
     depth: usize,
 ) -> Option<(Vec<u8>, Verification)> {
     if depth > MAX_DEPTH {
@@ -350,7 +393,7 @@ fn nested_signed(
 /// by a known key does not, unknown if no signer is known.
 fn judge(
     signatures: &[(usize, Signature)],
-    certs: &[Cert],
+    certs: &[PublicKey],
     coverage: Coverage,
     verifies: impl Fn(usize, Candidate<'_>) -> bool,
 ) -> Verification {
@@ -399,7 +442,7 @@ fn judge(
                 .next()
                 .or_else(|| sig.issuer_key_id().into_iter().map(convert_key_id).next())
         })
-        .unwrap_or(KeyId([0; 8]));
+        .unwrap_or(KeyId::from([0; 8]));
     Verification::UnknownKey { issuer, coverage }
 }
 
@@ -439,7 +482,7 @@ fn inline(raw: &[u8], top: Entity<'_>, keys: &Keys) -> Option<Opened> {
     let (signed, _) = CleartextSignedMessage::from_string(&block).ok()?;
     let signatures: Vec<(usize, Signature)> =
         signed.signatures().iter().cloned().enumerate().collect();
-    let verification = judge(&signatures, &keys.certs, coverage, |index, key| {
+    let verification = judge(&signatures, &keys.public, coverage, |index, key| {
         signed
             .signatures()
             .get(index)
@@ -460,12 +503,13 @@ fn inline(raw: &[u8], top: Entity<'_>, keys: &Keys) -> Option<Opened> {
 /// block through its `-----END PGP …-----` line, and the text after.
 fn armored_block<'a>(text: &'a [u8], begin: &[u8]) -> Option<(&'a [u8], &'a [u8], &'a [u8])> {
     let start = find(text, begin)?;
-    let end_marker = start + find(&text[start..], b"-----END PGP ")?;
-    let end = text[end_marker..]
+    let end_marker = start + find(text.get(start..)?, b"-----END PGP ")?;
+    let end = text
+        .get(end_marker..)?
         .iter()
         .position(|&b| b == b'\n')
         .map_or(text.len(), |at| end_marker + at + 1);
-    Some((&text[..start], &text[start..end], &text[end..]))
+    Some((text.get(..start)?, text.get(start..end)?, text.get(end..)?))
 }
 
 fn coverage_of(before: &[u8], after: &[u8]) -> Coverage {

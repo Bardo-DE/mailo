@@ -11,7 +11,7 @@ pub use mail_logic::protection::pgp::Protected;
 use super::keys::unlocking;
 use super::{Ask, PgpError, epoch};
 use jiff::Timestamp;
-use mail_crypto::openpgp::{self, Cert, Keys};
+use mail_crypto::openpgp::{self, Keys, PublicKey};
 use mail_domain::*;
 use mail_runtime::crypto::to_domain;
 use mail_store::{SqliteStore, Store};
@@ -102,12 +102,9 @@ fn opened(
     secrets: &mail_secrets::Vault,
     raw: &[u8],
     ask: Ask<'_>,
-) -> Result<Option<(Protected, Vec<openpgp::AutocryptHeader>)>, PgpError> {
+) -> Result<Option<(Protected, Vec<openpgp::autocrypt::Header>)>, PgpError> {
     let secrets_for = secrets_for(store, secrets, raw, ask)?;
-    let mut keys = Keys {
-        certs: Vec::new(),
-        secrets: secrets_for,
-    };
+    let mut keys = Keys::new(Vec::new(), secrets_for);
     let Some(mut opened) = openpgp::open(raw, &keys) else {
         return Ok(None);
     };
@@ -116,7 +113,7 @@ fn opened(
     if let openpgp::Verification::UnknownKey { issuer, .. } = &opened.verification {
         let certs = certs_for(store, to_domain::key_id(*issuer))?;
         if !certs.is_empty() {
-            keys.certs = certs;
+            keys.public = certs;
             if let Some(again) = openpgp::open(raw, &keys) {
                 opened = again;
             }
@@ -162,7 +159,7 @@ fn secrets_for(
     raw: &[u8],
     ask: Ask<'_>,
 ) -> Result<Vec<openpgp::Unlocking>, PgpError> {
-    let Some(to) = openpgp::encrypted_to(raw) else {
+    let Some(to) = openpgp::recipients(raw) else {
         return Ok(Vec::new());
     };
     let to: Vec<KeyId> = to.into_iter().map(to_domain::key_id).collect();
@@ -191,10 +188,10 @@ fn secrets_for(
         .collect()
 }
 
-fn certs_for(store: &SqliteStore, issuer: KeyId) -> Result<Vec<Cert>, PgpError> {
+fn certs_for(store: &SqliteStore, issuer: KeyId) -> Result<Vec<PublicKey>, PgpError> {
     Ok(store
         .pgp_keys_by_id(issuer)?
         .into_iter()
-        .filter_map(|key| Cert::from_bytes(&key.key).ok())
+        .filter_map(|key| PublicKey::from_bytes(&key.key).ok())
         .collect())
 }

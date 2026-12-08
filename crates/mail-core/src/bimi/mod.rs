@@ -14,7 +14,7 @@
 
 pub use mail_logic::bimi::{Setting, domain_of};
 
-use mail_crypto::smime::{Cert, read_certs};
+use mail_crypto::smime::{Certificate, read_certs};
 use mail_mime::AuthResults;
 pub use mail_net::lookup::SystemDns;
 /// What a front end needs to ask for a logo: the lookup's seams, the cache's reader and the HTTP
@@ -45,7 +45,7 @@ pub fn load(dir: &Path) -> Setting {
 
 /// The mark verifying authorities' roots: the shipped ones and those in `dir`'s
 /// [`USER_ROOTS`]. A file that does not read adds none.
-pub fn anchors(dir: &Path) -> Vec<Cert> {
+pub fn anchors(dir: &Path) -> Vec<Certificate> {
     let mut out = pem_certs(SHIPPED_ROOTS.as_bytes());
     if let Ok(bytes) = std::fs::read(dir.join(USER_ROOTS)) {
         out.extend(pem_certs(&bytes));
@@ -53,7 +53,7 @@ pub fn anchors(dir: &Path) -> Vec<Cert> {
     out
 }
 
-fn pem_certs(bytes: &[u8]) -> Vec<Cert> {
+fn pem_certs(bytes: &[u8]) -> Vec<Certificate> {
     if !bytes
         .windows(b"-----BEGIN CERTIFICATE-----".len())
         .any(|w| w == b"-----BEGIN CERTIFICATE-----")

@@ -19,10 +19,9 @@ use crate::message::{Protection, Scheme};
 use crate::pgp::Ask;
 use crate::protect::Seal;
 use jiff::Timestamp;
-use mail_crypto::smime::{self, Cert, Identity as Signer, Sealing};
+use mail_crypto::smime::{self, Certificate, Identity as Signer};
 use mail_domain::*;
 use mail_mime::Parsed;
-use mail_runtime::crypto::to_crypto;
 use mail_store::SqliteStore;
 
 /// S/MIME, as a way of protecting a message.
@@ -33,7 +32,7 @@ impl Seal for Smime {
     type Error = SmimeError;
     type Other = crate::pgp::OpenPgp;
     type Own = SmimeCert;
-    type Cert = Cert;
+    type Cert = Certificate;
     type Signer = Signer;
     type Protected = Protected;
 
@@ -55,7 +54,7 @@ impl Seal for Smime {
         store: &SqliteStore,
         address: &str,
         now: Timestamp,
-    ) -> Result<Option<Cert>, SmimeError> {
+    ) -> Result<Option<Certificate>, SmimeError> {
         Ok(cert_for(store, address, now)?.map(|(_, cert)| cert))
     }
 
@@ -73,23 +72,30 @@ impl Seal for Smime {
         frozen: &[u8],
         mode: Mode,
         signer: Option<&Signer>,
-        to: Vec<(String, Cert)>,
+        to: Vec<(String, Certificate)>,
         own: &SmimeCert,
         now: Timestamp,
     ) -> Result<Vec<u8>, SmimeError> {
-        let mut recipients: Vec<Cert> = Vec::new();
+        let mut recipients: Vec<Certificate> = Vec::new();
         if mode.encrypts() {
             recipients.extend(to.into_iter().map(|(_, cert)| cert));
-            recipients.push(Cert::from_der(&own.der)?);
+            recipients.push(Certificate::from_der(&own.der)?);
         }
-        let sealing = Sealing {
-            operation: to_crypto::operation(mode),
-            signer,
-            recipients: &recipients,
-            now,
-            boundary_prefix: "mailo",
+        let options = smime::Options::default().with_boundary_prefix("mailo");
+        let rng = &mut rand::rngs::OsRng;
+        // Signing is only asked for with a signer found for it (`Seal::keyed`).
+        let signer = || {
+            signer.ok_or_else(|| {
+                SmimeError::NoOwnCert(own.emails.first().cloned().unwrap_or_else(String::new))
+            })
         };
-        Ok(smime::seal(frozen, &sealing, &mut rand::rngs::OsRng)?)
+        Ok(match mode {
+            Mode::Sign => smime::sign(frozen, signer()?, now, &options, rng)?,
+            Mode::Encrypt => smime::encrypt(frozen, &recipients, rng)?,
+            Mode::SignAndEncrypt => {
+                smime::sign_and_encrypt(frozen, signer()?, &recipients, now, &options, rng)?
+            }
+        })
     }
 
     /// Nothing is asked: an identity's secret has no passphrase of its own here.
@@ -129,7 +135,7 @@ impl Seal for Smime {
 
     /// Only RSA certificates for mail can be encrypted to, and the sent copy is encrypted to it.
     fn own_encrypts(own: &SmimeCert, address: &str) -> Result<(), SmimeError> {
-        if Cert::from_der(&own.der).is_ok_and(|c| c.can_encrypt()) {
+        if Certificate::from_der(&own.der).is_ok_and(|c| c.can_encrypt()) {
             Ok(())
         } else {
             Err(SmimeError::OwnCertCannotEncrypt(address.to_owned()))

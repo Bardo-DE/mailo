@@ -6,8 +6,7 @@
 //! by hand with `cargo test -p mailo-crypto --test crypto -- --ignored smime_openssl::`; each test says so
 //! and passes vacuously when there is no `openssl` on the PATH.
 
-use mail_crypto::Operation;
-use mail_crypto::smime::{self, Identity, Keys, Sealing};
+use mail_crypto::smime::{self, Identity, Keys, Options};
 use mail_crypto::smime::{Encryption, Verification};
 use mail_crypto::testing::smime::*;
 use std::path::Path;
@@ -55,22 +54,17 @@ fn openssl(dir: &Path, args: &[&str], input: Option<&[u8]>) -> (bool, Vec<u8>, S
 fn workspace() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     let write = |name: &str, text: &str| std::fs::write(dir.path().join(name), text).unwrap();
-    write("root.pem", &pki().root.cert.pem());
-    write("inter.pem", &pki().intermediate.cert.pem());
+    write("root.pem", &pki().root.cert.to_pem());
+    write("inter.pem", &pki().intermediate.cert.to_pem());
     for (name, who) in [("alice", alice()), ("bob", bob())] {
-        write(&format!("{name}.pem"), &who.cert.pem());
-        write(&format!("{name}.key"), &who.key.to_pkcs8_pem().unwrap());
+        write(&format!("{name}.pem"), &who.cert().to_pem());
+        write(&format!("{name}.key"), &who.key().to_pkcs8_pem().unwrap());
     }
     dir
 }
 
-fn keys<'a>(me: &'a [Identity], anchors: &'a [smime::Cert]) -> Keys<'a> {
-    Keys {
-        identities: me,
-        certs: &[],
-        anchors,
-        now: now(),
-    }
+fn keys<'a>(me: &'a [Identity], anchors: &'a [smime::Certificate]) -> Keys<'a> {
+    Keys::new(me, &[], anchors, now())
 }
 
 #[test]
@@ -80,15 +74,11 @@ fn openssl_verifies_and_decrypts_what_this_client_sends() {
         return;
     }
     let dir = workspace();
-    let sealed = smime::seal(
+    let sealed = smime::sign(
         &message(ALICE, BOB, DATE),
-        &Sealing {
-            operation: Operation::Sign,
-            signer: Some(&alice()),
-            recipients: &[],
-            now: now(),
-            boundary_prefix: "mailo",
-        },
+        &alice(),
+        now(),
+        &Options::default().with_boundary_prefix("mailo"),
         &mut rng(1),
     )
     .unwrap();
@@ -107,15 +97,12 @@ fn openssl_verifies_and_decrypts_what_this_client_sends() {
     assert!(ok, "{err}");
     assert!(String::from_utf8_lossy(&out).contains("Meet at noon.  "));
 
-    let sealed = smime::seal(
+    let sealed = smime::sign_and_encrypt(
         &message(ALICE, BOB, DATE),
-        &Sealing {
-            operation: Operation::SignAndEncrypt,
-            signer: Some(&alice()),
-            recipients: &[bob().cert],
-            now: now(),
-            boundary_prefix: "mailo",
-        },
+        &alice(),
+        &[bob().cert().clone()],
+        now(),
+        &Options::default().with_boundary_prefix("mailo"),
         &mut rng(2),
     )
     .unwrap();
@@ -286,21 +273,21 @@ fn pkcs12_files_go_both_ways() {
         }
         assert!(ok, "{err}");
         let file = std::fs::read(dir.path().join("alice.p12")).unwrap();
-        let read = smime::read_pkcs12(&file, "secret");
+        let read = Identity::from_pkcs12(&file, "secret");
         if extra.is_empty() {
             let read = read.unwrap();
-            assert_eq!(read.cert, alice().cert);
-            assert_eq!(read.chain, vec![pki().intermediate.cert.clone()]);
+            assert_eq!(read.cert(), alice().cert());
+            assert_eq!(read.chain(), [pki().intermediate.cert.clone()]);
         } else {
             // Legacy exports encrypt the certificates with 40-bit RC2, which is refused with a
             // way out named.
             match read {
-                Ok(read) => assert_eq!(read.cert, alice().cert),
+                Ok(read) => assert_eq!(read.cert(), alice().cert()),
                 Err(e) => assert!(e.to_string().contains("export it again"), "{e}"),
             }
         }
     }
-    let ours = smime::write_pkcs12(&alice(), "secret", &mut rng(3)).unwrap();
+    let ours = alice().to_pkcs12("secret", &mut rng(3)).unwrap();
     std::fs::write(dir.path().join("ours.p12"), ours).unwrap();
     let (ok, out, err) = openssl(
         dir.path(),

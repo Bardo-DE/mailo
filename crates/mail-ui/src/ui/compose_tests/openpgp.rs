@@ -271,7 +271,7 @@ async fn a_key_found_by_looking_up_clears_the_bar_and_the_send_goes_encrypted() 
     )
     .unwrap();
     let dana = crate::ui::kit_tests::pgp_tests::someone_elses("dana@example.test", 91);
-    let armored = dana.public().armored().unwrap();
+    let armored = dana.public().to_armored_string().unwrap();
     let asked = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
     let mut seams = crate::ui::kit_tests::pgp_tests::seams_with(secrets);
     seams.lookup = {
@@ -364,7 +364,7 @@ async fn a_locked_key_is_asked_for_in_the_bar_and_a_wrong_passphrase_said() {
     mail_client::testing::core::pgp::keys::import(
         &store,
         &secrets,
-        key.armored().unwrap().as_bytes(),
+        key.to_armored_string().unwrap().as_bytes(),
         jiff::Timestamp::now(),
     )
     .unwrap();

@@ -12,8 +12,7 @@ use dioxus_core::VirtualDom;
 use mail_client::message::{Looks, Read};
 use mail_client::testing::core::Arrival;
 use mail_client::testing::{SqliteStore, Store};
-use mail_crypto::Operation;
-use mail_crypto::openpgp::{self, Cert, SecretCert, Unlocking};
+use mail_crypto::openpgp::{self, Options, PublicKey, SecretKey, Unlocking};
 use mail_domain::*;
 use rand::SeedableRng;
 
@@ -48,7 +47,7 @@ pub(super) fn own_key(store: &SqliteStore, secrets: &mail_client::Vault) -> PgpK
 }
 
 /// A correspondent's key, made outside this client.
-pub(in crate::ui) fn someone_elses(address: &str, seed: u64) -> SecretCert {
+pub(in crate::ui) fn someone_elses(address: &str, seed: u64) -> SecretKey {
     openpgp::generate(
         &format!("Them <{address}>"),
         now(),
@@ -57,30 +56,35 @@ pub(in crate::ui) fn someone_elses(address: &str, seed: u64) -> SecretCert {
     .unwrap()
 }
 
+/// What `sealed` does to a message.
+#[derive(Debug, Clone, Copy)]
+pub(in crate::ui) enum Operation {
+    Sign,
+    Encrypt,
+    SignAndEncrypt,
+}
+
 /// `raw` sealed as `operation`, signed by `signer` when given, to `to`.
 pub(super) fn sealed(
     raw: &str,
     operation: Operation,
-    signer: Option<&SecretCert>,
-    to: &[Cert],
+    signer: Option<&SecretKey>,
+    to: &[PublicKey],
     seed: u64,
 ) -> Vec<u8> {
-    let signer = signer.map(|key| Unlocking {
-        key: key.clone(),
-        passphrase: String::new(),
-    });
-    openpgp::seal(
-        raw.as_bytes(),
-        &openpgp::Sealing {
-            operation,
-            signer: signer.as_ref(),
-            recipients: to,
-            gossip: &[],
-            now: now(),
-            boundary_prefix: "mailo",
-        },
-        &mut rand::rngs::StdRng::seed_from_u64(seed),
-    )
+    let signer = signer.map(|key| Unlocking::new(key.clone(), ""));
+    let options = Options::default().with_boundary_prefix("mailo");
+    let rng = &mut rand::rngs::StdRng::seed_from_u64(seed);
+    match (operation, signer.as_ref()) {
+        (Operation::Sign, Some(signer)) => {
+            openpgp::sign(raw.as_bytes(), signer, now(), &options, rng)
+        }
+        (Operation::Encrypt, _) => openpgp::encrypt(raw.as_bytes(), to, now(), &options, rng),
+        (Operation::SignAndEncrypt, Some(signer)) => {
+            openpgp::sign_and_encrypt(raw.as_bytes(), signer, to, now(), &options, rng)
+        }
+        (_, None) => panic!("a test asked to sign with no signer"),
+    }
     .unwrap()
 }
 
@@ -120,7 +124,7 @@ pub(super) fn arrive(store: &SqliteStore, raw: Vec<u8>) -> Message {
 }
 
 /// My own secret key, as the keyring holds it.
-pub(super) fn mine(secrets: &mail_client::Vault, key: &PgpKey) -> SecretCert {
+pub(super) fn mine(secrets: &mail_client::Vault, key: &PgpKey) -> SecretKey {
     mail_client::testing::runtime::pgp::secret_key(secrets, acct_account(), key.fingerprint)
         .unwrap()
 }
@@ -612,7 +616,7 @@ async fn an_encrypted_message_shows_what_it_was_encrypted_to_say() {
     let key = own_key(&store, &secrets);
     let bea = someone_elses(BEA, 25);
     let raw = letter("zebra", "the zebra is under the mat");
-    let to = Cert::from_bytes(&key.key).unwrap();
+    let to = PublicKey::from_bytes(&key.key).unwrap();
     let message = arrive(
         &store,
         sealed(&raw, Operation::SignAndEncrypt, Some(&bea), &[to], 26),
@@ -664,7 +668,7 @@ fn locked(
     mail_client::testing::core::pgp::keys::import(
         store,
         secrets,
-        key.armored().unwrap().as_bytes(),
+        key.to_armored_string().unwrap().as_bytes(),
         now(),
     )
     .unwrap();

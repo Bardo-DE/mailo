@@ -6,7 +6,7 @@
 //! shape a mark certificate carries its logo in. Shared by `mail-mime`'s tests and
 //! `mail-runtime`'s, through the `testing` feature.
 
-use crate::smime::Cert;
+use crate::smime::Certificate;
 use der::asn1::Ia5String;
 use der::{Encode, Length, Writer};
 use jiff::Timestamp;
@@ -63,15 +63,15 @@ fn key(seed: u64) -> p256::ecdsa::SigningKey {
     p256::ecdsa::SigningKey::random(&mut StdRng::seed_from_u64(seed))
 }
 
-fn cert_of(built: x509_cert::Certificate) -> Cert {
-    Cert::from_der(&built.to_der().unwrap()).unwrap()
+fn cert_of(built: x509_cert::Certificate) -> Certificate {
+    Certificate::from_der(&built.to_der().unwrap()).unwrap()
 }
 
 /// A mark verifying authority: a root, and the intermediate that issues marks.
 #[derive(Debug)]
 pub struct Authority {
-    pub root: Cert,
-    pub intermediate: Cert,
+    pub root: Certificate,
+    pub intermediate: Certificate,
     intermediate_key: p256::ecdsa::SigningKey,
     intermediate_name: Name,
 }
@@ -177,7 +177,7 @@ pub fn pem(by: &Authority, mark: &Mark<'_>) -> Vec<u8> {
         .add_extension(&Logotype(logotype(mark.logo, &hash)))
         .unwrap();
     let leaf = cert_of(builder.build::<p256::ecdsa::DerSignature>().unwrap());
-    format!("{}{}", leaf.pem(), by.intermediate.pem()).into_bytes()
+    format!("{}{}", leaf.to_pem(), by.intermediate.to_pem()).into_bytes()
 }
 
 /// The logotype extension's value, DER, already encoded.

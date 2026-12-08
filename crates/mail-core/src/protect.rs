@@ -247,7 +247,7 @@ impl<S: Seal> Keyed<S> {
     /// randomness sealing needs.
     pub fn seal(self, frozen: Vec<u8>, now: Timestamp) -> Result<Vec<u8>, S::Error> {
         let bytes = match &self.header {
-            Some(field) => mail_crypto::openpgp::with_field(&frozen, field),
+            Some(field) => mail_crypto::openpgp::autocrypt::with_field(&frozen, field),
             None => frozen,
         };
         let Some(Asked {

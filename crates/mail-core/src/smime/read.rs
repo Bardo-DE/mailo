@@ -12,7 +12,7 @@ use super::certs::identity_of;
 use super::{SmimeError, epoch};
 use crate::error::Logged;
 use jiff::Timestamp;
-use mail_crypto::smime::{self, Cert, Identity, Keys};
+use mail_crypto::smime::{self, Certificate, Identity, Keys};
 use mail_domain::*;
 use mail_runtime::crypto::to_domain;
 use mail_store::{SqliteStore, Store};
@@ -98,10 +98,10 @@ fn opened(
 ) -> Result<Option<(Protected, smime::Opened)>, SmimeError> {
     let identities = identities_for(store, secrets, raw)?;
     let held = store.smime_certs()?;
-    let mut certs: Vec<Cert> = Vec::new();
-    let mut anchors: Vec<Cert> = mail_runtime::smime::system_anchors().to_vec();
+    let mut certs: Vec<Certificate> = Vec::new();
+    let mut anchors: Vec<Certificate> = mail_runtime::smime::system_anchors().to_vec();
     for record in &held {
-        let Ok(cert) = Cert::from_der(&record.der) else {
+        let Ok(cert) = Certificate::from_der(&record.der) else {
             continue;
         };
         if record.trust == KeyTrust::Verified {
@@ -112,15 +112,10 @@ fn opened(
             record
                 .chain
                 .iter()
-                .filter_map(|der| Cert::from_der(der).ok()),
+                .filter_map(|der| Certificate::from_der(der).ok()),
         );
     }
-    let keys = Keys {
-        identities: &identities,
-        certs: &certs,
-        anchors: &anchors,
-        now,
-    };
+    let keys = Keys::new(&identities, &certs, &anchors, now);
     let Some(opened) = smime::open(raw, &keys) else {
         return Ok(None);
     };
@@ -172,7 +167,7 @@ fn identities_for(
         if record.secret != SecretHeld::Held {
             continue;
         }
-        let Ok(cert) = Cert::from_der(&record.der) else {
+        let Ok(cert) = Certificate::from_der(&record.der) else {
             continue;
         };
         if to.iter().any(|id| id.names(&cert)) {

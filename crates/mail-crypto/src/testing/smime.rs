@@ -5,7 +5,7 @@
 //! Behind the `testing` feature, which `mail-mime`'s own tests and `mail-app`'s turn on, so both
 //! build their fixtures the same way.
 
-use crate::smime::{Cert, Identity, PrivateKey};
+use crate::smime::{Certificate, Identity, PrivateKey};
 use der::asn1::{Ia5String, OctetString, SetOfVec};
 use der::{Any, Decode, Encode};
 use jiff::Timestamp;
@@ -54,14 +54,14 @@ fn validity(from: Timestamp, to: Timestamp) -> Validity {
     }
 }
 
-fn cert_of(built: x509_cert::Certificate) -> Cert {
-    Cert::from_der(&built.to_der().unwrap()).unwrap()
+fn cert_of(built: x509_cert::Certificate) -> Certificate {
+    Certificate::from_der(&built.to_der().unwrap()).unwrap()
 }
 
 /// A certification authority: its certificate and its signing key.
 #[derive(Debug)]
 pub struct Authority {
-    pub cert: Cert,
+    pub cert: Certificate,
     pub key: p256::ecdsa::SigningKey,
     pub name: Name,
 }
@@ -211,7 +211,7 @@ pub fn identity(pki: &Pki, person: &Person<'_>) -> Identity {
     }
     let cert = cert_of(builder.build::<p256::ecdsa::DerSignature>().unwrap());
     Identity::new(
-        PrivateKey::Rsa(Box::new(key)),
+        PrivateKey::from_rsa(key),
         cert,
         vec![pki.intermediate.cert.clone(), pki.root.cert.clone()],
     )
@@ -333,8 +333,8 @@ pub fn octets(bytes: &[u8]) -> OctetString {
 }
 
 /// The issuer and serial number of `cert`, as CMS names a certificate.
-pub fn issuer_and_serial(cert: &Cert) -> cms::cert::IssuerAndSerialNumber {
-    let parsed = x509_cert::Certificate::from_der(cert.der()).unwrap();
+pub fn issuer_and_serial(cert: &Certificate) -> cms::cert::IssuerAndSerialNumber {
+    let parsed = x509_cert::Certificate::from_der(cert.as_der()).unwrap();
     cms::cert::IssuerAndSerialNumber {
         issuer: parsed.tbs_certificate.issuer,
         serial_number: parsed.tbs_certificate.serial_number,

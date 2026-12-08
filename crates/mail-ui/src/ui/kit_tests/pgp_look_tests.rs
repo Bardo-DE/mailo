@@ -1,10 +1,11 @@
 //! What the reader keeps of an opened message: the attachments inside it, saved as they were
 //! sent, and an opening asked again once the keys have changed — without the sheet's help.
 
-use mail_crypto::Operation;
-use mail_crypto::openpgp::Cert;
+use mail_crypto::openpgp::PublicKey;
 
-use super::pgp_tests::{ME, arrive, own_key, reader_looking, sealed, someone_elses, until};
+use super::pgp_tests::{
+    ME, Operation, arrive, own_key, reader_looking, sealed, someone_elses, until,
+};
 use crate::ui::fixtures::seeded;
 use mail_client::message::{Looks, Read};
 use mail_ui_kit::pgp::{Look, lookup, save_attachment};
@@ -30,7 +31,7 @@ async fn an_openpgp_message_opened_lists_what_is_attached_inside_and_saves_it_wh
     let key = own_key(&store, &secrets);
     let bea = someone_elses("bea@example.test", 111);
     let raw = letter("otter", "the otter map is attached");
-    let to = Cert::from_bytes(&key.key).unwrap();
+    let to = PublicKey::from_bytes(&key.key).unwrap();
     let message = arrive(
         &store,
         sealed(&raw, Operation::SignAndEncrypt, Some(&bea), &[to], 112),
@@ -89,7 +90,7 @@ fn a_key_arriving_by_any_road_opens_a_message_again_without_the_sheet() {
     mail_client::testing::core::pgp::keys::import(
         &store,
         &secrets,
-        key.armored().unwrap().as_bytes(),
+        key.to_armored_string().unwrap().as_bytes(),
         jiff::Timestamp::now(),
     )
     .unwrap();

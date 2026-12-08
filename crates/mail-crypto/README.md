@@ -1,37 +1,64 @@
 # mailo-crypto
 
-OpenPGP and S/MIME for email, and the Verified Mark Certificate check behind BIMI logos. Bytes
-in, values out: nothing here opens a socket, reads a file or asks the clock; the random number
-generator and every instant are arguments.
+OpenPGP (RFC 9580) with PGP/MIME (RFC 3156), S/MIME 4.0 (RFC 8551), and the Verified Mark
+Certificate check behind BIMI logos, for email. Sans-I/O: bytes in, values out. Nothing here
+opens a socket, reads a file or asks the clock; the random number generator and every instant
+are arguments.
 
-A message is built or parsed with [`mailo-mime`](https://crates.io/crates/mailo-mime); this crate
-signs, seals, verifies and opens the bytes it made, as PGP/MIME or as S/MIME.
+A message is built or parsed with [`mailo-mime`](https://crates.io/crates/mailo-mime); this
+crate signs, encrypts, verifies and opens the bytes it made, as PGP/MIME or as S/MIME. It reports
+facts (a good signature names its signer); whom to trust, where a key came from and what to do
+about a failure are the caller's.
 
-## Plain types
+```rust
+# #[cfg(feature = "openpgp")]
+# fn main() -> mail_crypto::Result<()> {
+use mail_crypto::Timestamp;
+use mail_crypto::openpgp::{self, Keys, Options, Unlocking, Verification};
+use rand::rngs::OsRng;
 
-The crate depends on no application vocabulary. What it reports are facts, in types named by the
-standards they come from:
+let now = Timestamp::now();
+let key = openpgp::generate("Ada <ada@example.org>", now, &mut OsRng)?;
+let message = b"From: ada@example.org\r\nTo: bob@example.org\r\nSubject: Hi\r\n\
+                Message-ID: <1@example.org>\r\nMIME-Version: 1.0\r\n\
+                Content-Type: text/plain; charset=utf-8\r\n\r\nHello\r\n";
 
-- `openpgp::Fingerprint` and `openpgp::KeyId` (RFC 9580 section 5.5.4); `smime::Fingerprint`, the
-  SHA-256 of a certificate's DER encoding.
-- `openpgp::Verification` and `openpgp::Encryption`, and `smime::Verification`,
-  `smime::Encryption`, `smime::BadSignature` and `smime::CertProblem` (RFC 8551, RFC 8550): what
-  checking a signature or opening a message found. A good signature names its signer; whether
-  that signer is trusted is the caller's to decide, from its own records.
-- `Coverage`: whether a signature covers the whole body or only part of it.
-- `Operation`: sign, encrypt, or both, as `Sealing` is asked.
-- `openpgp::PreferEncrypt`: Autocrypt Level 1's `prefer-encrypt` attribute.
-- `CryptoError`: why a key, certificate or message could not be read or made.
+let signer = Unlocking::new(key.clone(), "");
+let signed = openpgp::sign(message, &signer, now, &Options::default(), &mut OsRng)?;
+
+let keys = Keys::new(vec![key.public()], vec![]);
+let opened = openpgp::open(&signed, &keys).expect("a PGP/MIME message");
+assert!(matches!(opened.verification, Verification::Good { .. }));
+# Ok(())
+# }
+# #[cfg(not(feature = "openpgp"))]
+# fn main() {}
+```
 
 ## Features
 
-- `openpgp`: signing, verifying, encrypting and decrypting with OpenPGP (rPGP), and Web Key
-  Directory addresses.
-- `smime`: the same with S/MIME (CMS), reading PKCS#12 identities, and the mark certificate
-  check (`vmc`). Brings `openpgp` in.
-- `testing`: throwaway certificate authorities for tests.
+None is on by default; the crypto stack is about twenty crates, so a dependent names the half it
+uses.
 
-All are off by default.
+- `openpgp`: keys, `sign`, `encrypt`, `sign_and_encrypt` and `open` for PGP/MIME and inline PGP
+  (rPGP), Autocrypt, and Web Key Directory addresses.
+- `smime`: the same with S/MIME (CMS) and PKCS#12 identities. Independent of `openpgp`.
+- `vmc`: the BIMI Verified Mark Certificate check. Brings `smime` in.
+- `testing`: throwaway certificate authorities and fixtures for tests. Test-only and outside
+  semver: its items may change in any release.
 
-Part of [mailo](https://github.com/Bardo-DE/mailo). Licensed under MIT or Apache-2.0, at your
-option.
+## Untrusted input
+
+Every parser takes bytes a stranger may have sent. Sizes, part counts, key and certificate
+counts, RSA modulus sizes and PKCS#12 key-derivation work are bounded by [`Limits`], whose
+defaults suit real mail; the `*_with` functions take another. Nesting depth is fixed. No parser
+panics: a failure is an [`Error`] whose `kind()` a caller can branch on.
+
+## Secrets
+
+A `Passphrase` is wiped when dropped and never printed. `Debug` of a secret key, a private key
+or an identity prints what it is and nothing of its material.
+
+## License
+
+MIT or Apache-2.0, at your option.

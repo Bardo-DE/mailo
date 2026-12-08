@@ -23,10 +23,10 @@ use super::{Ask, PgpError, Protected, open_message};
 use crate::message::{Protection, Scheme};
 use crate::protect::Seal;
 use jiff::Timestamp;
-use mail_crypto::openpgp::{self, Cert, Sealing, Unlocking};
+use mail_crypto::openpgp::autocrypt::{Header, PreferEncrypt};
+use mail_crypto::openpgp::{self, PublicKey, Unlocking};
 use mail_domain::*;
 use mail_mime::Parsed;
-use mail_runtime::crypto::to_crypto;
 use mail_store::SqliteStore;
 
 /// OpenPGP, as a way of protecting a message.
@@ -37,7 +37,7 @@ impl Seal for OpenPgp {
     type Error = PgpError;
     type Other = crate::smime::Smime;
     type Own = PgpKey;
-    type Cert = Cert;
+    type Cert = PublicKey;
     type Signer = Unlocking;
     type Protected = Protected;
 
@@ -59,7 +59,7 @@ impl Seal for OpenPgp {
         store: &SqliteStore,
         address: &str,
         now: Timestamp,
-    ) -> Result<Option<Cert>, PgpError> {
+    ) -> Result<Option<PublicKey>, PgpError> {
         Ok(key_for(store, address, now)?.map(|(_, cert)| cert))
     }
 
@@ -78,31 +78,40 @@ impl Seal for OpenPgp {
         frozen: &[u8],
         mode: Mode,
         signer: Option<&Unlocking>,
-        to: Vec<(String, Cert)>,
+        to: Vec<(String, PublicKey)>,
         own: &PgpKey,
         now: Timestamp,
     ) -> Result<Vec<u8>, PgpError> {
-        let mut recipients: Vec<Cert> = Vec::new();
-        let mut gossip: Vec<(String, Cert)> = Vec::new();
+        let mut recipients: Vec<PublicKey> = Vec::new();
+        let mut gossip: Vec<Header> = Vec::new();
         if mode.encrypts() {
             for (address, cert) in to {
                 recipients.push(cert.clone());
-                gossip.push((address, cert));
+                gossip.push(Header::new(address, PreferEncrypt::NoPreference, cert));
             }
-            recipients.push(Cert::from_bytes(&own.key)?);
+            recipients.push(PublicKey::from_bytes(&own.key)?);
         }
         if gossip.len() < 2 {
             gossip.clear();
         }
-        let sealing = Sealing {
-            operation: to_crypto::operation(mode),
-            signer,
-            recipients: &recipients,
-            gossip: &gossip,
-            now,
-            boundary_prefix: "mailo",
+        let options = openpgp::Options::default()
+            .with_boundary_prefix("mailo")
+            .with_gossip(&gossip);
+        let rng = &mut rand::rngs::OsRng;
+        // Signing is only asked for with a signer found for it (`Seal::keyed`).
+        let signer = || {
+            signer.ok_or_else(|| {
+                PgpError::NoOwnKey(own.emails.first().cloned().unwrap_or_else(String::new))
+            })
         };
-        openpgp::seal(frozen, &sealing, &mut rand::rngs::OsRng).map_err(PgpError::from)
+        match mode {
+            Mode::Sign => openpgp::sign(frozen, signer()?, now, &options, rng),
+            Mode::Encrypt => openpgp::encrypt(frozen, &recipients, now, &options, rng),
+            Mode::SignAndEncrypt => {
+                openpgp::sign_and_encrypt(frozen, signer()?, &recipients, now, &options, rng)
+            }
+        }
+        .map_err(PgpError::from)
     }
 
     fn open(
@@ -151,14 +160,11 @@ impl Seal for OpenPgp {
         let Some(own) = own_key(store, &identity.from.email)? else {
             return Ok(None);
         };
-        let cert = Cert::from_bytes(&own.key)?;
+        let cert = PublicKey::from_bytes(&own.key)?;
         // `prefer-encrypt` is left unsaid: it is the user's preference to state, and nothing
         // here has asked them.
-        Ok(Some(openpgp::autocrypt_field(
-            "Autocrypt",
-            &identity.from.email,
-            openpgp::PreferEncrypt::NoPreference,
-            &cert,
-        )))
+        Ok(Some(
+            Header::new(&identity.from.email, PreferEncrypt::NoPreference, cert).to_field(),
+        ))
     }
 }

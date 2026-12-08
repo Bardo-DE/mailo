@@ -9,13 +9,12 @@ pub mod keys;
 pub mod read;
 pub mod seal;
 
-pub use keys::{Imported, own_key};
+pub use keys::{Imported, Lock, own_key};
 pub use mail_logic::protection::{Ask, WithSecret, no_passphrase};
 pub use read::{Protected, open_bytes, open_message};
 pub use seal::OpenPgp;
 
 use jiff::Timestamp;
-use mail_crypto::CryptoError;
 use mail_domain::{Fingerprint, KeySource, PgpKey};
 use mail_runtime::RuntimeError;
 use mail_runtime::crypto::to_domain;
@@ -73,7 +72,7 @@ pub enum PgpError {
     )]
     SecretWouldBeLost(Fingerprint),
     #[error("{0}")]
-    Crypto(CryptoError),
+    Crypto(mail_crypto::Error),
     #[error("{0}")]
     Runtime(#[from] RuntimeError),
     #[error("store: {0}")]
@@ -97,14 +96,14 @@ impl PgpError {
     }
 }
 
-impl From<CryptoError> for PgpError {
-    fn from(e: CryptoError) -> Self {
-        match e {
-            CryptoError::KeyLocked(fingerprint) => {
-                PgpError::Locked(to_domain::fingerprint(fingerprint))
-            }
-            other => PgpError::Crypto(other),
+impl From<mail_crypto::Error> for PgpError {
+    fn from(e: mail_crypto::Error) -> Self {
+        if let mail_crypto::ErrorKind::KeyLocked { fingerprint } = e.kind()
+            && let Ok(fingerprint) = fingerprint.parse::<mail_crypto::openpgp::Fingerprint>()
+        {
+            return PgpError::Locked(to_domain::fingerprint(fingerprint));
         }
+        PgpError::Crypto(e)
     }
 }
 

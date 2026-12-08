@@ -1,29 +1,50 @@
-//! OpenPGP and S/MIME for mail, and the check of a Verified Mark Certificate. Pure: bytes in,
-//! values out.
-//!
-//! Its own crate because signing and sealing are neither parsing nor building: a message is made
-//! with `mail_mime::build`, and this takes the bytes it made and wraps them, or takes a received
-//! message and unwraps it. Callers compose the two. The crypto stack is about twenty crates, so
-//! each half is behind a feature that a dependent turns on for itself.
-//!
-//! It speaks plain types: fingerprints, key ids, what a signature covers and what checking it
-//! found are this crate's own, named as the standards name them. Whom to trust, where a key came
-//! from and what to do about a failure are the caller's.
+#![doc = include_str!("../README.md")]
+#![cfg_attr(docsrs, feature(doc_cfg))]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::indexing_slicing
+    )
+)]
+#![warn(missing_docs)]
 
+#[cfg(any(feature = "openpgp", feature = "smime"))]
 mod common;
+#[cfg(any(feature = "openpgp", feature = "smime"))]
+mod entity;
+// What the formats raise and bound is unused until one of them is on.
+#[cfg_attr(
+    not(any(feature = "openpgp", feature = "smime")),
+    allow(dead_code, reason = "used by the formats, which are features")
+)]
 mod error;
+#[cfg_attr(
+    not(any(feature = "openpgp", feature = "smime")),
+    allow(dead_code, reason = "used by the formats, which are features")
+)]
+mod limits;
 #[cfg(feature = "openpgp")]
+#[cfg_attr(docsrs, doc(cfg(feature = "openpgp")))]
 pub mod openpgp;
+mod passphrase;
 #[cfg(feature = "smime")]
+#[cfg_attr(docsrs, doc(cfg(feature = "smime")))]
 pub mod smime;
 #[cfg(feature = "testing")]
+#[cfg_attr(docsrs, doc(cfg(feature = "testing")))]
+#[doc(hidden)]
 pub mod testing;
-#[cfg(feature = "smime")]
+#[cfg(feature = "vmc")]
+#[cfg_attr(docsrs, doc(cfg(feature = "vmc")))]
 pub mod vmc;
 
-pub use common::{Coverage, Operation};
-pub use error::CryptoError;
-
-#[doc = include_str!("../README.md")]
-#[cfg(doctest)]
-pub struct ReadmeDoctests;
+#[cfg(any(feature = "openpgp", feature = "smime"))]
+pub use common::{Coverage, Rng};
+pub use error::{Error, ErrorKind, Format, Limit, Result};
+#[cfg(any(feature = "openpgp", feature = "smime"))]
+pub use jiff::Timestamp;
+pub use limits::Limits;
+pub use passphrase::Passphrase;

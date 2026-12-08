@@ -3,7 +3,7 @@
 
 use super::asn1;
 use super::ber::Implicit;
-use super::cert::Cert;
+use super::cert::Certificate;
 use super::chain;
 use super::open::{Checked, Keys, Signer, inner};
 use super::sign::{DigestAlg, signature_digest, verifies};
@@ -50,12 +50,12 @@ pub(super) fn signed_data(
             });
         }
     };
-    let carried: Vec<Cert> = data
+    let carried: Vec<Certificate> = data
         .certificates
         .iter()
         .flat_map(|set| set.0.iter())
         .filter_map(|choice| match choice {
-            CertificateChoices::Certificate(cert) => Cert::from_parsed(cert.clone()),
+            CertificateChoices::Certificate(cert) => Certificate::from_parsed(cert.clone()),
             CertificateChoices::Other(_) => None,
         })
         .collect();
@@ -108,20 +108,20 @@ fn one_signer(
     si: &SignerInfo,
     content_type: &const_oid::ObjectIdentifier,
     content: &[u8],
-    carried: &[Cert],
+    carried: &[Certificate],
     keys: &Keys<'_>,
     coverage: Coverage,
     from: Option<&str>,
 ) -> (Verification, Option<Signer>) {
     let bad = |why: BadSignature| (Verification::Bad { why, coverage }, None);
-    let pool: Vec<Cert> = carried.iter().chain(keys.certs).cloned().collect();
+    let pool: Vec<Certificate> = carried.iter().chain(keys.certs).cloned().collect();
     let Some(cert) = pool.iter().find(|c| identifies(&si.sid, c)).cloned() else {
         return (Verification::UnknownSigner { coverage }, None);
     };
     let signer = Signer {
         chain: carried
             .iter()
-            .filter(|c| c.der() != cert.der())
+            .filter(|c| c.as_der() != cert.as_der())
             .cloned()
             .collect(),
         cert: cert.clone(),
@@ -212,7 +212,7 @@ fn one_signer(
 }
 
 /// Whether `sid` names `cert`.
-fn identifies(sid: &SignerIdentifier, cert: &Cert) -> bool {
+fn identifies(sid: &SignerIdentifier, cert: &Certificate) -> bool {
     let tbs = &cert.inner.tbs_certificate;
     match sid {
         SignerIdentifier::IssuerAndSerialNumber(ias) => {

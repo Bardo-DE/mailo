@@ -11,7 +11,8 @@ use mail_core::compose;
 use mail_core::pgp;
 use mail_core::protect::Seal;
 use mail_core::{SqliteStore, Store};
-use mail_crypto::openpgp::{self, Keys, SecretCert, Unlocking};
+use mail_crypto::openpgp::autocrypt::Header;
+use mail_crypto::openpgp::{self, Keys, Options, PublicKey, SecretKey, Unlocking};
 use mail_domain::signing::{SigningKeyId, SigningKeyRef, SigningSecret};
 use mail_domain::*;
 use rand::SeedableRng;
@@ -64,7 +65,7 @@ fn with_key() -> (
 }
 
 /// A correspondent's key, made outside this client.
-fn someone_elses(address: &str, seed: u64) -> SecretCert {
+fn someone_elses(address: &str, seed: u64) -> SecretKey {
     openpgp::generate(
         &format!("Them <{address}>"),
         now(),
@@ -98,8 +99,8 @@ fn send(store: &SqliteStore, secrets: &mail_core::Vault, draft: DraftId) -> Resu
 }
 
 /// Import `key`'s public half, as `mailo pgp import` would.
-fn import_public(store: &SqliteStore, secrets: &mail_core::Vault, key: &SecretCert) {
-    let armored = key.public().armored().unwrap();
+fn import_public(store: &SqliteStore, secrets: &mail_core::Vault, key: &SecretKey) {
+    let armored = key.public().to_armored_string().unwrap();
     pgp::keys::import(store, secrets, armored.as_bytes(), now()).unwrap();
 }
 
@@ -205,7 +206,7 @@ mod keys {
         assert_eq!(imported[0].secret, None);
         // The warning above the armor does not stop the file importing.
         let imported = pgp::keys::import(&other, &other_secrets, secret.as_bytes(), now()).unwrap();
-        assert_eq!(imported[0].secret, Some(openpgp::Protection::Open));
+        assert_eq!(imported[0].secret, Some(pgp::Lock::Open));
         let kept = other.pgp_key(key.fingerprint).unwrap().unwrap();
         assert_eq!(kept.secret, SecretHeld::Held);
         assert_eq!(kept.source, KeySource::Imported);
@@ -215,7 +216,7 @@ mod keys {
     fn a_secret_key_for_none_of_the_users_addresses_is_refused() {
         let (store, _dir) = seeded();
         let secrets = mail_core::Vault::in_memory();
-        let theirs = someone_elses(BEA, 1).armored().unwrap();
+        let theirs = someone_elses(BEA, 1).to_armored_string().unwrap();
         assert!(matches!(
             pgp::keys::import(&store, &secrets, theirs.as_bytes(), now()),
             Err(pgp::PgpError::NotYours { .. })
@@ -310,7 +311,7 @@ mod keys {
         pgp::keys::import(
             &store,
             &secrets,
-            locked.armored().unwrap().as_bytes(),
+            locked.to_armored_string().unwrap().as_bytes(),
             now(),
         )
         .unwrap();
@@ -331,15 +332,13 @@ mod keys {
         }
         let contains = |needle: &[u8]| bytes.windows(needle.len()).any(|w| w == needle);
         // The scan reads what the store wrote: the public key is there to be found.
-        let public = openpgp::Cert::from_bytes(&generated.key)
-            .unwrap()
-            .to_bytes();
+        let public = PublicKey::from_bytes(&generated.key).unwrap().to_bytes();
         assert!(contains(&public[..64]), "the public key is in the database");
         assert!(!contains(b"PRIVATE KEY"), "no armored secret key");
         let secret =
             mail_core::fixtures::secret_key(&secrets, acct_account(), generated.fingerprint)
                 .unwrap()
-                .armored()
+                .to_armored_string()
                 .unwrap();
         for line in secret.lines().filter(|l| l.len() > 40) {
             assert!(
@@ -374,15 +373,8 @@ mod sending {
             .timestamp();
         let stamped = mail_mime::restamp(&sealed, leaving);
         assert_eq!(mail_mime::parse(&stamped).unwrap().date, Some(leaving));
-        let cert = openpgp::Cert::from_bytes(&key.key).unwrap();
-        let opened = openpgp::open(
-            &stamped,
-            &Keys {
-                certs: vec![cert],
-                secrets: Vec::new(),
-            },
-        )
-        .unwrap();
+        let cert = PublicKey::from_bytes(&key.key).unwrap();
+        let opened = openpgp::open(&stamped, &Keys::new(vec![cert], Vec::new())).unwrap();
         assert!(
             matches!(opened.verification, openpgp::Verification::Good { signer, coverage: mail_crypto::Coverage::Whole } if named(signer) == key.fingerprint),
             "{:?}",
@@ -466,7 +458,7 @@ mod sending {
         let after = draft(&store, None, &[BEA], &[]);
         send(&store, &secrets, after.id).unwrap();
         let sent = frozen(&store);
-        let header = openpgp::autocrypt_of(&sent, ME).expect("an Autocrypt header for the sender");
+        let header = Header::from_message(&sent, ME).expect("an Autocrypt header for the sender");
         assert_eq!(named(header.key.fingerprint()), key.fingerprint);
         assert_eq!(
             mail_mime::parse(&sent).unwrap().text.unwrap().trim_end(),
@@ -546,13 +538,10 @@ mod sending {
         // Bea reads it with her own key, sees it signed by me, and hears cara's key by gossip.
         let hers = openpgp::open(
             &sealed,
-            &Keys {
-                certs: vec![openpgp::Cert::from_bytes(&key.key).unwrap()],
-                secrets: vec![Unlocking {
-                    key: bea.clone(),
-                    passphrase: String::new(),
-                }],
-            },
+            &Keys::new(
+                vec![PublicKey::from_bytes(&key.key).unwrap()],
+                vec![Unlocking::new(bea.clone(), "")],
+            ),
         )
         .unwrap();
         assert_eq!(hers.encryption, openpgp::Encryption::Decrypted);
@@ -591,7 +580,7 @@ mod sending {
         pgp::keys::import(
             &store,
             &secrets,
-            locked.armored().unwrap().as_bytes(),
+            locked.to_armored_string().unwrap().as_bytes(),
             now(),
         )
         .unwrap();
@@ -656,27 +645,20 @@ mod reading {
     use super::*;
 
     /// A message from bea to me, encrypted and signed, as her client would send it.
-    fn from_bea(bea: &SecretCert, to_key: &openpgp::Cert, secret_word: &str) -> Vec<u8> {
+    fn from_bea(bea: &SecretKey, to_key: &PublicKey, secret_word: &str) -> Vec<u8> {
         let raw = format!(
             "From: Bea <bea@example.test>\r\nTo: me@example.test\r\nSubject: {secret_word} plan\r\n\
              Message-ID: <{secret_word}@example.test>\r\nDate: Thu, 24 Sep 2026 16:00:00 +0000\r\n\
              MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n\
              the {secret_word} is under the mat\r\n"
         );
-        let signer = Unlocking {
-            key: bea.clone(),
-            passphrase: String::new(),
-        };
-        openpgp::seal(
+        let signer = Unlocking::new(bea.clone(), "");
+        openpgp::sign_and_encrypt(
             raw.as_bytes(),
-            &openpgp::Sealing {
-                operation: mail_crypto::Operation::SignAndEncrypt,
-                signer: Some(&signer),
-                recipients: std::slice::from_ref(to_key),
-                gossip: &[],
-                now: now(),
-                boundary_prefix: "mailo",
-            },
+            &signer,
+            std::slice::from_ref(to_key),
+            now(),
+            &Options::default().with_boundary_prefix("mailo"),
             &mut rand::rngs::StdRng::seed_from_u64(13),
         )
         .unwrap()
@@ -707,7 +689,7 @@ mod reading {
     fn an_encrypted_message_opens_when_read_and_its_text_never_reaches_the_index() {
         let (store, _dir, secrets, key) = with_key();
         let bea = someone_elses(BEA, 14);
-        let mine = openpgp::Cert::from_bytes(&key.key).unwrap();
+        let mine = PublicKey::from_bytes(&key.key).unwrap();
         let message = arrive(&store, from_bea(&bea, &mine, "zebra"));
 
         // What the sync stored and indexed: the outside only.
@@ -774,23 +756,17 @@ mod reading {
     #[test]
     fn show_says_a_message_is_signed_and_by_whom() {
         let (store, _dir, secrets, key) = with_key();
-        let signer = Unlocking {
-            key: mail_core::fixtures::secret_key(&secrets, acct_account(), key.fingerprint)
-                .unwrap(),
-            passphrase: String::new(),
-        };
+        let signer = Unlocking::new(
+            mail_core::fixtures::secret_key(&secrets, acct_account(), key.fingerprint).unwrap(),
+            "",
+        );
         let raw = "From: me@example.test\r\nTo: bea@example.test\r\nSubject: note\r\n\
                    Message-ID: <note@example.test>\r\nContent-Type: text/plain\r\n\r\nsigned note\r\n";
-        let sealed = openpgp::seal(
+        let sealed = openpgp::sign(
             raw.as_bytes(),
-            &openpgp::Sealing {
-                operation: mail_crypto::Operation::Sign,
-                signer: Some(&signer),
-                recipients: &[],
-                gossip: &[],
-                now: now(),
-                boundary_prefix: "mailo",
-            },
+            &signer,
+            now(),
+            &Options::default().with_boundary_prefix("mailo"),
             &mut rand::rngs::StdRng::seed_from_u64(17),
         )
         .unwrap();
