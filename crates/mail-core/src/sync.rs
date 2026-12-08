@@ -287,6 +287,8 @@ async fn pass_over(
     accounts: Vec<Configured>,
     hooks: Hooks<'_>,
 ) -> Result<Vec<PassEnd>, CoreError> {
+    // What time it was when the pass was asked for, which the sweep below is judged by.
+    let asked_at = now;
     // The pass's own start, when its caller counted one: a window's pass is the window's time.
     let now = hooks.now.unwrap_or(now);
     // All the accounts at once.
@@ -330,7 +332,7 @@ async fn pass_over(
     store
         .checkpoint(mail_store::Checkpoint::Passive)
         .or_log("the log could not be folded back after a pass");
-    sweep_blobs_later(store);
+    sweep_blobs_later(store, asked_at);
     Ok(ends)
 }
 
@@ -340,8 +342,9 @@ async fn pass_over(
 /// quiet, and on a thread of its own because it reads every table, which is no work for the
 /// threads the network waits on, let alone the window's. Not waited for: a pass is not over any
 /// later for it, and a sweep that did not finish is found again by the next. The time is the
-/// clock's, not the pass's, because the rows it judges by are stamped by it.
-fn sweep_blobs_later(store: &Arc<SqliteStore>) {
+/// one the pass was asked at, not the pass's own start, because the rows it judges by are stamped
+/// by the clock.
+fn sweep_blobs_later(store: &Arc<SqliteStore>, now: jiff::Timestamp) {
     // Without a runtime to lend a thread (a test driving a pass by hand) there is nothing to do.
     let Ok(runtime) = tokio::runtime::Handle::try_current() else {
         return;
@@ -349,7 +352,7 @@ fn sweep_blobs_later(store: &Arc<SqliteStore>) {
     let store = Arc::clone(store);
     runtime.spawn_blocking(move || {
         store
-            .sweep_blobs_daily(jiff::Timestamp::now())
+            .sweep_blobs_daily(now)
             .or_log("the stored bytes nothing names could not be swept");
     });
 }

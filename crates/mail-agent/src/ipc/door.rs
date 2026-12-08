@@ -62,12 +62,14 @@ pub(crate) fn door(listening: &super::local::Listening, mut on: impl FnMut(Reque
                         "a client could not be accepted, and the door will try again each second: {e}"
                     );
                 }
+                // Real time: a socket on a real thread.
                 std::thread::sleep(AFTER_A_FAILED_ACCEPT);
                 continue;
             }
         };
         // Where the system has no receive timeout the read waits as it did; the cap still holds.
         let _ = stream.set_recv_timeout(Some(REQUEST_WAIT));
+        // Real time: the cap on a client that never finishes its line, on a real socket.
         let until = std::time::Instant::now() + REQUEST_WAIT;
         let Some(line) = request_line(Within {
             stream: &mut stream,

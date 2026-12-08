@@ -563,6 +563,8 @@ struct Scripted {
     wanted: Wanted,
     /// The conversations each pass was told were wanted, in the order the passes ran.
     told: RefCell<Vec<Vec<mail_domain::ThreadId>>>,
+    /// The host's clock: paused, so the runtime's time and `now` move together.
+    clock: Clock,
 }
 
 impl Scripted {
@@ -574,6 +576,7 @@ impl Scripted {
             changes: RefCell::new(Vec::new()),
             wanted: Wanted::default(),
             told: RefCell::new(Vec::new()),
+            clock: Clock::paused(),
         }
     }
 
@@ -591,8 +594,8 @@ impl Scripted {
 }
 
 impl Host for Scripted {
-    fn now(&self) -> Timestamp {
-        Timestamp::now()
+    fn clock(&self) -> Clock {
+        self.clock.clone()
     }
 
     fn schedule(&self) -> Schedule {
@@ -851,7 +854,7 @@ async fn the_accounts_that_come_and_go_get_and_lose_their_link() {
     assert_eq!(*host.passes.borrow(), [acct_new()]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_refused_sign_in_ends_a_run_that_waits_for_that() {
     let refused = Event::Failed {
         retry: Retry::NeedsReauth,
@@ -883,7 +886,7 @@ async fn a_refused_sign_in_ends_a_run_that_waits_for_that() {
     assert_eq!(host.runs(), 1, "a refused sign-in is not tried again");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_run_that_never_ends_idles_once_every_account_is_refused() {
     // The watch a service runs: nothing to fetch is not an exit (which would be started again),
     // and the refused account is asked of once, not on every turn.
@@ -909,7 +912,7 @@ async fn a_run_that_never_ends_idles_once_every_account_is_refused() {
     assert_eq!(host.runs(), 1, "a refused account is not tried again");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_run_over_no_accounts_has_nothing_to_wait_for() {
     let host = Scripted::ending(finished());
     let (store, _dir) = empty_store();

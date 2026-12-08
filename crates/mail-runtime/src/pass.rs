@@ -10,6 +10,7 @@ use crate::error::Logged;
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::{MailboxRef, MessageId, Retry};
+use mail_net::time::Clock;
 use mail_store::{Settle, SqliteStore, Store};
 use std::sync::Arc;
 use std::time::Duration;
@@ -233,13 +234,14 @@ impl SyncReport {
 /// Looks again every `every`, so a send queued after the wait began is noticed; between looks it
 /// sleeps until the earliest time it knows of, so a known one is not late by the interval.
 pub async fn due_alarm(
+    clock: Clock,
     store: Arc<SqliteStore>,
     account: AccountId,
     after: Timestamp,
     every: Duration,
 ) {
     loop {
-        let now = Timestamp::now();
+        let now = clock.now();
         let next = store
             .outbox_next(account.clone(), after)
             .or_log("the outbox's next attempt could not be read")
@@ -250,6 +252,6 @@ pub async fn due_alarm(
         let until = next
             .and_then(|at| std::time::Duration::try_from(at.duration_since(now)).ok())
             .map_or(every, |left| left.min(every));
-        tokio::time::sleep(until).await;
+        clock.sleep(until).await;
     }
 }

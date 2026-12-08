@@ -162,6 +162,8 @@ impl<T: Send + Sync + 'static> Live<T> {
     /// have it before it goes on, such as a window's first frame. `None` when it was not read in
     /// time or its reading failed; the caller then goes on with what the `Live` shows as it
     /// stands. Never reads the store itself: the client's threads do.
+    ///
+    /// Real time, whatever the client's clock says: it waits for real threads to finish reading.
     pub fn wait_for(&self, timeout: std::time::Duration) -> Option<Arc<T>> {
         let deadline = std::time::Instant::now() + timeout;
         loop {

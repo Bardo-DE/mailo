@@ -91,6 +91,8 @@ fn look(shared: &Shared, written: &Receiver<()>, watched: bool, mut seen: Option
             (false, true) => STEADY,
             (false, false) => LOOK,
         };
+        // Real time, whatever the client's clock says: this watches a file other processes write,
+        // and a missed notification is made up for by looking at the file itself.
         let heard = match written.recv_timeout(every) {
             Ok(()) => {
                 // Writes heard together are one look.

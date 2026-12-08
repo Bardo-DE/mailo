@@ -23,6 +23,7 @@ use super::run::Run;
 use super::{Configured, Mode, inbox_and_sent};
 use crate::error::CoreError;
 use mail_domain::{Filter, Incoming, LabelId, MailboxRef, MessageId};
+use mail_net::time::Clock;
 use mail_proto::Storage;
 use mail_runtime::{Cancel, RuntimeError, Searched, Woke};
 use std::future::Future;
@@ -83,11 +84,12 @@ pub(crate) trait Access: Send + Sync {
 
     /// Sign in and open what waits on the server for news: IDLE, an event source, a push relay.
     /// `subscriptions` is where Graph's subscriptions are made, which a test points at its own
-    /// listener.
+    /// listener. `clock` tells the time and times every wait the watch makes.
     fn wait<'a>(
         &'a self,
         run: &'a Run<'a>,
         _subscriptions: &'a str,
+        _clock: &'a Clock,
     ) -> Answer<'a, Box<dyn Wait>, Lost> {
         refuse(run, "be waited on for new mail")
     }

@@ -206,7 +206,8 @@ fn engine(script: Arc<Script>) -> Fixture {
         }),
     );
     let engine = AccountEngine::new(acct_account(), plan, backend, store, Vault::in_memory())
-        .with_dial(dial(script));
+        .with_dial(dial(script))
+        .with_clock(mail_net::time::Clock::paused());
     Fixture { engine, _dir: dir }
 }
 

@@ -216,6 +216,11 @@ impl Mail {
         &self.runtime
     }
 
+    /// This handle's clock.
+    pub fn clock(&self) -> &Clock {
+        &self.clock
+    }
+
     /// Now, by this handle's clock.
     pub fn now(&self) -> Timestamp {
         self.clock.now()

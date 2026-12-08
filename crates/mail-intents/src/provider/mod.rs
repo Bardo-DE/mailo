@@ -38,6 +38,8 @@ pub struct Provider {
     opener: Opener,
     /// How the person keeps the hours of the day, for the times the answers write.
     hours: mail_logic::when::HourCycle,
+    /// What time it is, for the drafts it makes and the searches it dates.
+    clock: mail_core::Clock,
 }
 
 /// What the open actions do with what they show (a conversation for `mail.thread.open`, a new
@@ -125,7 +127,14 @@ impl Provider {
             stack: Mutex::new(UndoStack::default()),
             opener,
             hours: mail_logic::when::HourCycle::default(),
+            clock: mail_core::Clock::system(),
         }
+    }
+
+    /// The same, telling the time by `clock`: the wall's until it is told.
+    #[must_use]
+    pub fn with_clock(self, clock: mail_core::Clock) -> Provider {
+        Provider { clock, ..self }
     }
 
     /// The same, writing the hours of the day by `hours`: twenty-four until it is told.

@@ -7,7 +7,7 @@
 
 use account_core::Credential;
 
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use mail_domain::AccountId;
 use mail_domain::{
     AccountCaps, AccountPlan, BlobId, Condstore, FetchSince, MailboxRef, MailboxRole, MessageId,
@@ -16,6 +16,7 @@ use mail_domain::{
 };
 use mail_mime::Posting;
 use mail_net::Transport;
+use mail_net::time::Clock;
 use mail_net::{Failure, NetError};
 use mail_proto::backend::SmtpBackend;
 use mail_proto::{Authentication, Backend, Moved, ProtoOutcome, SignIn, Submission};
@@ -202,6 +203,8 @@ pub struct AccountEngine<B: Backend> {
     also: Vec<MailboxRef>,
     /// Whether the server answers `NOTIFY`, as far as a watch has found out.
     notify: Notify,
+    /// What time it is and how a wait is timed: the program's, or a test's paused one.
+    clock: Clock,
 }
 
 /// Whether the server has `NOTIFY` (RFC 5465), as far as a watch with other mailboxes to hear of
@@ -222,7 +225,7 @@ pub enum Notify {
 /// server lets a quiet connection sit: thirty minutes for IMAP (RFC 9051 §5.4), five for SMTP
 /// between commands (RFC 5321 §4.5.3.2.7). A NAT that forgets a quiet mapping sooner leaves a
 /// socket that only [`NetError::Stalled`] would end, minutes later; a minute is not that.
-const KEPT_FOR: Duration = Duration::from_secs(60);
+const KEPT_FOR: SignedDuration = SignedDuration::from_secs(60);
 
 /// How long a server has to answer the `QUIT` that ends a drain or the `LOGOUT` that ends a
 /// pass.
@@ -233,24 +236,24 @@ const SAYING_GOODBYE: Duration = Duration::from_secs(5);
 struct Kept {
     transport: Transport,
     /// When the last operation on it finished, or it was opened.
-    at: tokio::time::Instant,
+    at: Timestamp,
     /// Whether a session has read its greeting and signed in: not yet, for the one
     /// [`AccountEngine::reachable`] opened, which the first operation takes as a new one.
     greeted: bool,
 }
 
 impl Kept {
-    fn now(transport: Transport, greeted: bool) -> Self {
+    fn now(transport: Transport, greeted: bool, at: Timestamp) -> Self {
         Self {
             transport,
-            at: tokio::time::Instant::now(),
+            at,
             greeted,
         }
     }
 
     /// Whether it has waited no longer than [`KEPT_FOR`].
-    fn fresh(&self) -> bool {
-        self.at.elapsed() < KEPT_FOR
+    fn fresh(&self, now: Timestamp) -> bool {
+        now.duration_since(self.at) < KEPT_FOR
     }
 }
 
@@ -320,6 +323,7 @@ impl<B: Backend> AccountEngine<B> {
             picked: None,
             also: Vec::new(),
             notify: Notify::Unasked,
+            clock: Clock::system(),
         }
     }
 
@@ -376,7 +380,7 @@ impl<B: Backend> AccountEngine<B> {
         }
         self.kept = None;
         let transport = self.connect().await?;
-        self.kept = Some(Kept::now(transport, false));
+        self.kept = Some(Kept::now(transport, false, self.clock.now()));
         Ok(())
     }
 
@@ -414,6 +418,13 @@ impl<B: Backend> AccountEngine<B> {
     /// downloaded only so far back. What the window shows or opens is fetched whatever its age.
     pub fn downloading_since(mut self, since: Option<Timestamp>) -> Self {
         self.since = since;
+        self
+    }
+
+    /// Tell the time and time every wait by `clock`: a test's paused one, in place of the wall's.
+    #[must_use]
+    pub fn with_clock(mut self, clock: Clock) -> Self {
+        self.clock = clock;
         self
     }
 
@@ -609,10 +620,11 @@ impl<B: Backend> AccountEngine<B> {
         };
         // Asked last, so nothing that can fail comes between the backend agreeing to resume and
         // the operation beginning.
+        let now = self.clock.now();
         let kept = self
             .kept
             .take()
-            .filter(|kept| kept.fresh() && (!kept.greeted || self.backend.resume(&op)));
+            .filter(|kept| kept.fresh(now) && (!kept.greeted || self.backend.resume(&op)));
         let mut transport = match kept {
             Some(kept) => kept.transport,
             None => self.connect().await?,
@@ -625,7 +637,7 @@ impl<B: Backend> AccountEngine<B> {
         // Interrupted, a session may have stopped with a command still unanswered, and the
         // answer would arrive in the middle of the next.
         if !*cancel.borrow() {
-            self.kept = Some(Kept::now(transport, true));
+            self.kept = Some(Kept::now(transport, true, self.clock.now()));
         }
         Ok(outcome)
     }
@@ -798,7 +810,8 @@ impl<B: Backend> AccountEngine<B> {
             message,
             delivery,
         };
-        let kept = self.sending.take().filter(|(kept, _)| kept.fresh());
+        let now = self.clock.now();
+        let kept = self.sending.take().filter(|(kept, _)| kept.fresh(now));
         // Once more on a new connection, where the kept one was let go: by the server, or with
         // a 421 that closes it. Every message before this one was accepted at its dot and is
         // settled, so only this one goes again, and it had not been.
@@ -845,7 +858,7 @@ impl<B: Backend> AccountEngine<B> {
         self.heard_size(backend.size_limit());
         let outcome = outcome?;
         if let Some(on) = backend.left_open().filter(|_| !*cancel.borrow()) {
-            self.sending = Some((Kept::now(transport, true), on));
+            self.sending = Some((Kept::now(transport, true, self.clock.now()), on));
         }
         Ok(outcome)
     }

@@ -58,7 +58,29 @@ fn until(what: &str, mut done: impl FnMut() -> bool) {
     }
 }
 
+/// A client on a paused clock that starts now, and when it starts: its time moves only as
+/// [`Client::advance`] moves it, so a test that needs time to pass says so and never sleeps.
+fn paused(store: &Arc<SqliteStore>) -> (Client, Timestamp) {
+    let at = Timestamp::now();
+    (Client::open(store.clone(), ClientConfig::paused(at)), at)
+}
+
+/// Wait until the account's link is busy: a pass has begun on it.
+fn busy(client: &Client, account: &AccountId) {
+    let fetched = client.fetched().expect("fetching");
+    until("a pass running", || {
+        fetched
+            .borrow()
+            .links
+            .get(account)
+            .is_some_and(mail_core::fetch::Link::is_busy)
+    });
+}
+
 /// Wait until nothing has been read for a while: settled, so a count of readings is final.
+///
+/// The while is real: the client's change thread gathers the commits that come together in real
+/// thread time, which no clock a test holds can move.
 fn settled(client: &Client) {
     until("the client settling", || client.idle());
     std::thread::sleep(Duration::from_millis(250));
@@ -258,6 +280,7 @@ fn a_value_that_goes_stale_while_it_is_read_is_read_again_after() {
     until("the first reading to begin", || query.runs() == 1);
 
     store.put_view(&view("During")).unwrap();
+    // The change thread gathers the commit on a real thread's time, which no clock moves.
     std::thread::sleep(Duration::from_millis(250));
     open.send(()).unwrap();
     open.send(()).unwrap();
@@ -431,8 +454,8 @@ fn a_stopped_client_reads_nothing_more() {
     views.wait();
     client.clone().shutdown(Duration::from_secs(2));
 
+    // Every thread has ended, since shutdown waited for them: nothing is left to read it.
     store.put_view(&view("After")).unwrap();
-    std::thread::sleep(Duration::from_millis(300));
 
     assert_eq!(query.runs(), 1);
     assert_eq!(value(&views).as_deref(), Some(&0));
@@ -700,12 +723,12 @@ fn a_send_already_due_when_fetching_begins_goes_with_the_first_pass_and_is_not_a
         &one,
         Timestamp::now() - jiff::SignedDuration::from_secs(5),
     );
-    let client = client(&store);
+    let (client, _) = paused(&store);
     let (seams, passes) = counting();
     client.fetch(seams);
     until("the first pass", || passes.lock().unwrap().len() == 1);
     // Longer than the outbox waits before looking again.
-    std::thread::sleep(Duration::from_millis(1500));
+    client.advance(Duration::from_secs(61));
     assert_eq!(passes.lock().unwrap().len(), 1, "asked for again");
     client.shutdown(Duration::from_secs(1));
 }
@@ -714,21 +737,26 @@ fn a_send_already_due_when_fetching_begins_goes_with_the_first_pass_and_is_not_a
 fn a_send_that_comes_due_while_its_account_is_fetching_is_asked_for_when_the_pass_ends_and_once() {
     let (store, _dir) = on_disk();
     let one = imap_account(&store, 1);
-    let client = client(&store);
+    let (client, at) = paused(&store);
     let (mut seams, passes) = counting();
     let gate = held(&mut seams);
     // A pass is counted only once it is let go of, so none is counted while the link is busy.
     client.fetch(seams);
-    std::thread::sleep(Duration::from_millis(150));
-    let due = Timestamp::now() + jiff::SignedDuration::from_millis(200);
+    busy(&client, &one);
+    let due = at + jiff::SignedDuration::from_millis(200);
     queue_send(&store, &one, due);
     // Past due, the link still busy: nothing can have been asked for.
-    std::thread::sleep(Duration::from_millis(600));
+    client.advance(Duration::from_millis(600));
     assert!(passes.lock().unwrap().is_empty(), "the pass is still held");
     gate.store(true, Ordering::SeqCst);
     until("the first pass", || passes.lock().unwrap().len() == 1);
-    until("the send's own pass", || passes.lock().unwrap().len() == 2);
-    std::thread::sleep(Duration::from_millis(1500));
+    // The outbox looks again a second after it found the account busy.
+    until("the send's own pass", || {
+        client.advance(Duration::from_secs(1));
+        passes.lock().unwrap().len() == 2
+    });
+    // Longer than the outbox waits before looking again.
+    client.advance(Duration::from_secs(61));
     assert_eq!(passes.lock().unwrap().len(), 2, "asked for more than once");
     client.shutdown(Duration::from_secs(1));
 }
@@ -737,18 +765,24 @@ fn a_send_that_comes_due_while_its_account_is_fetching_is_asked_for_when_the_pas
 fn two_sends_due_at_one_instant_ask_their_account_once() {
     let (store, _dir) = on_disk();
     let one = imap_account(&store, 1);
-    let client = client(&store);
+    let (client, at) = paused(&store);
     let (mut seams, passes) = counting();
     seams.timing.beat = Duration::from_secs(3600);
     client.fetch(seams);
-    std::thread::sleep(Duration::from_millis(100));
-    let due = Timestamp::now() + jiff::SignedDuration::from_millis(300);
+    until("fetching to begin", || {
+        client
+            .fetched()
+            .is_some_and(|fetched| fetched.borrow().began)
+    });
+    let due = at + jiff::SignedDuration::from_millis(300);
     queue_send(&store, &one, due);
     queue_send(&store, &one, due);
+    client.advance(Duration::from_millis(300));
     until("the account asked for a pass", || {
         !passes.lock().unwrap().is_empty()
     });
-    std::thread::sleep(Duration::from_millis(1500));
+    // Longer than the outbox waits before looking again.
+    client.advance(Duration::from_secs(61));
     assert_eq!(passes.lock().unwrap().len(), 1, "asked once per instant");
     client.shutdown(Duration::from_secs(1));
 }
@@ -813,20 +847,29 @@ fn asking_to_fetch_reads_the_store_on_the_fetching_thread_and_not_the_askers() {
 fn a_send_that_comes_due_asks_its_account_for_a_pass_then() {
     let (store, _dir) = on_disk();
     let one = imap_account(&store, 1);
-    let client = client(&store);
+    let (client, at) = paused(&store);
     let (mut seams, passes) = counting();
     // Not the first pass's to carry: that one is a while off.
     seams.timing.beat = Duration::from_secs(3600);
     client.fetch(seams);
-    std::thread::sleep(Duration::from_millis(100));
+    until("fetching to begin", || {
+        client
+            .fetched()
+            .is_some_and(|fetched| fetched.borrow().began)
+    });
     assert!(passes.lock().unwrap().is_empty());
 
-    let due = Timestamp::now() + jiff::SignedDuration::from_millis(300);
+    let due = at + jiff::SignedDuration::from_millis(300);
     queue_send(&store, &one, due);
+    client.advance(Duration::from_millis(299));
+    assert!(
+        passes.lock().unwrap().is_empty(),
+        "not before the send was due"
+    );
+    client.advance(Duration::from_millis(1));
     until("the account asked for a pass", || {
         passes.lock().unwrap().contains(&one)
     });
-    assert!(Timestamp::now() >= due, "not before the send was due");
     client.shutdown(Duration::from_secs(1));
 }
 
@@ -881,11 +924,11 @@ fn what_reads_the_clock_is_read_again_when_a_snooze_ends_with_nobody_asking() {
     let (store, _dir) = on_disk();
     seed_account(&store, account(1), "one@example.test");
     let thread = seed_conversation(&store);
-    let client = client(&store);
+    let (client, at) = paused(&store);
     let now = client.live(Now);
     now.wait();
 
-    let ends = Timestamp::now() + jiff::SignedDuration::from_millis(400);
+    let ends = at + jiff::SignedDuration::from_millis(400);
     mail_core::act::perform(
         &store,
         thread,
@@ -893,6 +936,10 @@ fn what_reads_the_clock_is_read_again_when_a_snooze_ends_with_nobody_asking() {
     )
     .expect("snoozed");
     assert_eq!(client.next_clock(), Some(ends));
+    // The clock thread has heard of the snooze (the commit is gathered on a real thread), so it
+    // finds the end of it by the time that comes.
+    settled(&client);
+    client.advance(Duration::from_millis(400));
 
     until("the clock read again once the snooze ended", || {
         value(&now).is_some_and(|read| *read >= ends)
@@ -943,23 +990,11 @@ fn a_reading_that_panics_is_a_failed_reading_and_the_client_goes_on() {
             }
         )
     };
-    for _ in 0..200 {
-        if failed(&live) {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    assert!(failed(&live), "the panic was not said");
+    until("the panic said", || failed(&live));
     // Another commit reads it again, and the other readings are served by the same threads.
     store.put_view(&view("one")).unwrap();
     let counted = client.live(Counted::new("after"));
-    for _ in 0..200 {
-        if value(&counted).is_some() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    assert!(value(&counted).is_some(), "the reader threads are gone");
+    until("the other reading", || value(&counted).is_some());
 }
 
 /// Hearing only some topics: what moves others is not heard.
@@ -1142,7 +1177,7 @@ struct Breaks;
 impl mail_client::Act for Breaks {
     type Done = ();
 
-    fn run(self, _: &SqliteStore) {
+    fn run(self, _: &SqliteStore, _: jiff::Timestamp) {
         panic!("a bug in a change");
     }
 }
@@ -1153,7 +1188,7 @@ struct Fine;
 impl mail_client::Act for Fine {
     type Done = u8;
 
-    fn run(self, _: &SqliteStore) -> u8 {
+    fn run(self, _: &SqliteStore, _: jiff::Timestamp) -> u8 {
         7
     }
 }

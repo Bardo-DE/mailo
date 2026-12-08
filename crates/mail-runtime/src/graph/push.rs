@@ -37,6 +37,7 @@ use futures_util::{SinkExt, StreamExt};
 use jiff::{SignedDuration, Timestamp};
 use mail_domain::AccountId;
 use mail_domain::{AccountPlan, Retry};
+use mail_net::time::Clock;
 use mail_net::{Failure, NetError, within};
 use mail_secrets::tokens::{self, GraphReach};
 use mail_store::{GraphPush, Registered, SqliteStore, Subscribed};
@@ -45,7 +46,6 @@ use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::time::Instant;
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::{self, Message, client::IntoClientRequest, http};
 use zeroize::Zeroizing;
@@ -533,14 +533,15 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send> Io for T {}
 struct Socket {
     ws: WebSocketStream<Box<dyn Io>>,
     /// When it opened: it is let go at [`IDLE_REARM`].
-    opened: Instant,
+    opened: Timestamp,
     /// When the next ping is due. Kept here rather than timed from each call, since a wait ends
     /// at every poll interval, which may be shorter than [`PING`].
-    ping: Instant,
+    ping: Timestamp,
     /// When the ping still waiting for an answer was sent. Any frame answers it: what matters is
     /// that the relay is still there.
-    unanswered: Option<Instant>,
+    unanswered: Option<Timestamp>,
     pacing: Pacing,
+    clock: Clock,
 }
 
 /// What opening the socket found.
@@ -563,6 +564,7 @@ async fn open_socket(
     key: &str,
     secret: &str,
     pacing: Pacing,
+    clock: Clock,
 ) -> Result<Opened, RuntimeError> {
     within(OPENING, "opening the push relay's connection", async {
         let tcp = tokio::net::TcpStream::connect((relay.host(), relay.port()))
@@ -587,13 +589,14 @@ async fn open_socket(
             .max_frame_size(Some(MAX_FRAME));
         match tokio_tungstenite::client_async_with_config(request, io, Some(config)).await {
             Ok((ws, _)) => {
-                let now = Instant::now();
+                let now = clock.now();
                 Ok(Opened::Socket(Box::new(Socket {
                     ws,
                     opened: now,
                     ping: now + pacing.ping,
                     unanswered: None,
                     pacing,
+                    clock,
                 })))
             }
             Err(tungstenite::Error::Http(response))
@@ -638,14 +641,14 @@ impl Socket {
                         Message::Ping(_) | Message::Pong(_) | Message::Binary(_) | Message::Frame(_) => {}
                     }
                 }
-                () = tokio::time::sleep_until(deadline) => {
+                () = self.clock.sleep_until(deadline) => {
                     if self.unanswered.is_some() {
                         return Err(RuntimeError::Net(NetError::Stalled {
                             doing: "listening to the push relay",
                             after: self.pacing.silence,
                         }));
                     }
-                    let now = Instant::now();
+                    let now = self.clock.now();
                     self.ping = now + self.pacing.ping;
                     self.unanswered = Some(now);
                     self.ws
@@ -693,6 +696,7 @@ pub struct Listener {
     /// forgetting.
     fresh: bool,
     pacing: Pacing,
+    clock: Clock,
 }
 
 impl std::fmt::Debug for Listener {
@@ -729,6 +733,7 @@ impl Listener {
         secrets: mail_secrets::Vault,
         client: ClientEntry,
         subscriptions: &str,
+        clock: Clock,
     ) -> Result<Self, RuntimeError> {
         let held = store.graph_push(account.clone())?;
         let relay = relay_of(&held)?;
@@ -749,6 +754,7 @@ impl Listener {
             owed: false,
             fresh: false,
             pacing: Pacing::default(),
+            clock,
         };
         let kept = this.kept_secret().await?;
         match (held.registered, kept) {
@@ -766,7 +772,8 @@ impl Listener {
                 this.register_again().await?;
             }
         }
-        this.keep_subscribed(Timestamp::now(), false).await?;
+        let now = this.clock.now();
+        this.keep_subscribed(now, false).await?;
         Ok(this)
     }
 
@@ -789,7 +796,7 @@ impl Listener {
             &self.client,
             self.reach,
             &self.secrets,
-            Timestamp::now(),
+            self.clock.now(),
         )
         .await?;
         match credential {
@@ -922,19 +929,29 @@ impl Listener {
         if std::mem::take(&mut self.owed) {
             return Ok(Woke::Mail);
         }
-        let started = Timestamp::now();
+        let started = self.clock.now();
         self.keep_subscribed(started, false).await?;
         let alarm = due_alarm(
+            self.clock.clone(),
             self.store.clone(),
             self.account.clone(),
             started,
             self.outbox,
         );
-        let interval = tokio::time::sleep(poll);
+        let clock = self.clock.clone();
+        let interval = clock.sleep(poll);
         tokio::pin!(alarm, interval);
         loop {
             if self.socket.is_none() {
-                match open_socket(&self.relay, &self.key, &self.secret, self.pacing).await? {
+                match open_socket(
+                    &self.relay,
+                    &self.key,
+                    &self.secret,
+                    self.pacing,
+                    self.clock.clone(),
+                )
+                .await?
+                {
                     Opened::Socket(socket) => self.socket = Some(socket),
                     Opened::Unknown if self.fresh => {
                         return Err(RuntimeError::Graph {
@@ -947,7 +964,7 @@ impl Listener {
                             self.let_go(&old.id).await;
                         }
                         self.register_again().await?;
-                        self.subscribe_again(Timestamp::now()).await?;
+                        self.subscribe_again(self.clock.now()).await?;
                         self.owed = false;
                         return Ok(Woke::Mail);
                     }
@@ -959,7 +976,7 @@ impl Listener {
             let rearm = socket.opened + IDLE_REARM;
             let step = tokio::select! {
                 alert = socket.next() => Step::Alert(alert),
-                () = tokio::time::sleep_until(rearm) => Step::Rearm,
+                () = self.clock.sleep_until(rearm) => Step::Rearm,
                 () = &mut interval => Step::Interval,
                 () = &mut alarm => Step::Due,
                 changed = cancel.changed() => {
@@ -973,12 +990,12 @@ impl Listener {
             match step {
                 Step::Alert(Ok(Alert::Mail | Alert::Missed)) => return Ok(Woke::Mail),
                 Step::Alert(Ok(Alert::Removed(id))) if self.current(&id) => {
-                    self.subscribe_again(Timestamp::now()).await?;
+                    self.subscribe_again(self.clock.now()).await?;
                     self.owed = false;
                     return Ok(Woke::Mail);
                 }
                 Step::Alert(Ok(Alert::Reauthorize(id))) if self.current(&id) => {
-                    self.keep_subscribed(Timestamp::now(), true).await?;
+                    self.keep_subscribed(self.clock.now(), true).await?;
                     if std::mem::take(&mut self.owed) {
                         return Ok(Woke::Mail);
                     }
@@ -1155,7 +1172,10 @@ mod tests {
     };
 
     async fn socket_to(relay: &Relay) -> Box<Socket> {
-        match open_socket(relay, "k", "s", QUICK).await.unwrap() {
+        match open_socket(relay, "k", "s", QUICK, Clock::system())
+            .await
+            .unwrap()
+        {
             Opened::Socket(socket) => socket,
             Opened::Unknown => panic!("the loopback relay knows every key"),
         }
@@ -1187,13 +1207,17 @@ mod tests {
     async fn a_ping_unanswered_for_the_silence_is_a_lost_socket() {
         let (relay, _say) = relay_on_loopback(false).await;
         let mut socket = socket_to(&relay).await;
-        let started = Instant::now();
+        let clock = Clock::system();
+        let started = clock.now();
         let error = socket.next().await.unwrap_err();
         assert!(
             matches!(error, RuntimeError::Net(NetError::Stalled { after, .. }) if after == QUICK.silence),
             "{error:?}"
         );
-        assert!(started.elapsed() >= QUICK.ping + QUICK.silence);
+        assert!(
+            clock.now().duration_since(started)
+                >= SignedDuration::try_from(QUICK.ping + QUICK.silence).unwrap()
+        );
     }
 
     #[test]

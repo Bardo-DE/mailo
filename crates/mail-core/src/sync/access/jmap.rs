@@ -6,6 +6,7 @@ use crate::sync::report::{Done, Failure};
 use crate::sync::run::{Run, signed_in};
 use crate::sync::{Configured, Mode, poll_floor};
 use mail_domain::{Filter, Folder, JMAP_ALL, LabelId, MailboxRef};
+use mail_net::time::Clock;
 use mail_proto::Storage;
 use mail_runtime::{Cancel, JmapEngine, RuntimeError, Searched, Woke};
 use std::time::Duration;
@@ -61,14 +62,19 @@ impl Access for Jmap {
         })
     }
 
-    fn wait<'a>(&'a self, run: &'a Run<'a>, _: &'a str) -> Answer<'a, Box<dyn Wait>, Lost> {
+    fn wait<'a>(
+        &'a self,
+        run: &'a Run<'a>,
+        _: &'a str,
+        clock: &'a Clock,
+    ) -> Answer<'a, Box<dyn Wait>, Lost> {
         Box::pin(async move {
             if !pushes(run.account) {
                 return Err(unsupported("this account has no push to wait on"));
             }
             // For its side effect, as a pass's is.
             signed_in(run, Mode::Watch).await?;
-            let mut engine = engine(run)?;
+            let mut engine = engine(run)?.with_clock(clock.clone());
             engine.connect().await.map_err(|e| lost(&e))?;
             // The stored capabilities said push; the server's own session is the authority.
             if !engine.pushes() {

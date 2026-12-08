@@ -26,8 +26,8 @@ pub trait Act: Send + 'static {
     /// What the change came to.
     type Done: Send + 'static;
 
-    /// Make the change in `store`.
-    fn run(self, store: &SqliteStore) -> Self::Done;
+    /// Make the change in `store`, at `now` by the client's clock.
+    fn run(self, store: &SqliteStore, now: Timestamp) -> Self::Done;
 }
 
 /// Apply each op to its conversation, oldest first.
@@ -48,7 +48,7 @@ pub type Performed = Vec<(ThreadId, Op, Undo)>;
 impl Act for Perform {
     type Done = Performed;
 
-    fn run(self, store: &SqliteStore) -> Performed {
+    fn run(self, store: &SqliteStore, now: Timestamp) -> Performed {
         let Perform {
             ops,
             alone,
@@ -68,7 +68,7 @@ impl Act for Perform {
             .collect();
         if then_erase && done.iter().any(|(_, op, _)| *op == Op::Trash) {
             let undos: Vec<Undo> = done.iter().map(|(_, _, undo)| undo.clone()).collect();
-            mail_core::erase::mark_deleted(store, &undos, Timestamp::now());
+            mail_core::erase::mark_deleted(store, &undos, now);
         }
         done
     }
@@ -88,7 +88,7 @@ pub struct TookBack {
 impl Act for TakeBack {
     type Done = TookBack;
 
-    fn run(self, store: &SqliteStore) -> TookBack {
+    fn run(self, store: &SqliteStore, _now: Timestamp) -> TookBack {
         let accounts = mail_core::gather::acting_accounts(store);
         let (back, refused) = self
             .0
@@ -106,7 +106,7 @@ impl Act for Destroy {
     /// The messages deleted.
     type Done = Vec<MessageId>;
 
-    fn run(self, store: &SqliteStore) -> Vec<MessageId> {
+    fn run(self, store: &SqliteStore, _now: Timestamp) -> Vec<MessageId> {
         self.0
             .into_iter()
             .filter_map(|thread| mail_core::act::destroy(store, thread))
@@ -133,7 +133,7 @@ pub type Kept = Result<Option<LabelId>, String>;
 impl Act for Keep {
     type Done = Kept;
 
-    fn run(self, store: &SqliteStore) -> Kept {
+    fn run(self, store: &SqliteStore, _now: Timestamp) -> Kept {
         match self {
             Keep::View(view) => store.put_view(&view).map(|()| None),
             Keep::ForgetView(id) => store.delete_view(id).map(|()| None),
@@ -179,8 +179,8 @@ impl<D> std::future::Future for Ticket<D> {
 }
 
 /// Make `change` in `store`, here.
-pub(crate) fn apply<A: Act>(store: &SqliteStore, change: A) -> Acted<A::Done> {
-    let done = change.run(store);
+pub(crate) fn apply<A: Act>(store: &SqliteStore, change: A, now: Timestamp) -> Acted<A::Done> {
+    let done = change.run(store, now);
     Acted {
         done,
         generation: store.generation(),

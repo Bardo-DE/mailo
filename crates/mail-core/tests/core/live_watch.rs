@@ -165,6 +165,7 @@ fn listening_with_grace(
                 cancel,
                 hold: None,
                 grace,
+                clock: mail_core::mail::Clock::system(),
             },
             &|h| said.lock().unwrap().push(h),
         )

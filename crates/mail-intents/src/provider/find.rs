@@ -5,7 +5,6 @@ use crate::wire::{
     AppRefusal, EntityId, EntityRef, Hit, Invocation, Label, Labelled, Outcome, Output, Preview,
     Snip, Target,
 };
-use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use mail_core::{SqliteStore, Store};
 use mail_domain::app::DESKTOP_ID;
@@ -69,7 +68,7 @@ impl Provider {
             &TimeZone::system(),
             &named,
             mail_logic::search::first(LIMIT.saturating_add(mail_logic::search::TOP_LIMIT)),
-            Timestamp::now(),
+            self.clock.now(),
         )
         .map_err(|why| AppRefusal::Failed(why.to_string()))?;
         let top: Vec<ThreadSummary> = searched.top.into_iter().map(|(found, _)| found).collect();

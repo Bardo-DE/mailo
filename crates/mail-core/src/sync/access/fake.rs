@@ -5,6 +5,7 @@ use super::{Access, Answer, Pass, Wait};
 use crate::sync::live::Lost;
 use crate::sync::report::Done;
 use crate::sync::run::Run;
+use mail_net::time::Clock;
 use mail_runtime::{Cancel, RuntimeError, Woke};
 use std::collections::VecDeque;
 use std::sync::Mutex;
@@ -35,10 +36,18 @@ impl Access for Fake {
         Box::pin(std::future::ready(Ok(Done::default())))
     }
 
-    fn wait<'a>(&'a self, _run: &'a Run<'a>, _: &'a str) -> Answer<'a, Box<dyn Wait>, Lost> {
+    fn wait<'a>(
+        &'a self,
+        _run: &'a Run<'a>,
+        _: &'a str,
+        clock: &'a Clock,
+    ) -> Answer<'a, Box<dyn Wait>, Lost> {
         // Waited on a second time, the fake has no more script: it waits to be cancelled.
         let steps = self.steps.lock().unwrap().take().unwrap_or_default();
-        let script: Box<dyn Wait> = Box::new(Script { steps });
+        let script: Box<dyn Wait> = Box::new(Script {
+            steps,
+            clock: clock.clone(),
+        });
         Box::pin(std::future::ready(Ok(script)))
     }
 }
@@ -46,6 +55,7 @@ impl Access for Fake {
 /// The wait a [`Fake`] hands out.
 struct Script {
     steps: VecDeque<Step>,
+    clock: Clock,
 }
 
 impl Wait for Script {
@@ -53,7 +63,7 @@ impl Wait for Script {
         Box::pin(async move {
             if let Some(Step::After(after, woke)) = self.steps.pop_front() {
                 tokio::select! {
-                    () = tokio::time::sleep(after) => return Ok(woke),
+                    () = self.clock.sleep(after) => return Ok(woke),
                     _ = cancel.changed() => return Err(RuntimeError::Cancelled),
                 }
             }

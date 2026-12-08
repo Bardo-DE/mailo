@@ -7,7 +7,6 @@
 //! the outbox side is local: a query against the store, never a connection.
 
 use super::{AccountEngine, Notify};
-use jiff::Timestamp;
 use mail_domain::{MailboxRef, WatchMode};
 use mail_proto::Backend;
 use mail_runtime::pass::due_alarm;
@@ -36,21 +35,30 @@ impl<B: Backend> AccountEngine<B> {
     /// than a dropped socket — through the same path as cancellation.
     ///
     /// Only sends queued before the wait began are known by time; one queued later, by another
-    /// process, is noticed within [`super::Schedule::outbox`]. Reads the wall clock, as a watch
-    /// must: it outlives any `now` it could be handed.
+    /// process, is noticed within [`super::Schedule::outbox`]. Reads the engine's clock, as a
+    /// watch must: it outlives any `now` it could be handed.
     pub async fn wait(
         &mut self,
         mailbox: &MailboxRef,
         cancel: &mut Cancel,
         poll: Duration,
     ) -> Result<Woke, RuntimeError> {
-        let started = Timestamp::now();
-        let (store, account, every) = (
+        let started = self.clock.now();
+        let (clock, store, account, every) = (
+            self.clock.clone(),
             self.store.clone(),
             self.account.clone(),
             self.cadence.outbox,
         );
-        let alarm = || due_alarm(store.clone(), account.clone(), started, every);
+        let alarm = || {
+            due_alarm(
+                clock.clone(),
+                store.clone(),
+                account.clone(),
+                started,
+                every,
+            )
+        };
         let learning = self.notifies() == Notify::Unasked;
 
         // An account that keeps its mail here has no server to park in IDLE on, whatever its
@@ -61,7 +69,7 @@ impl<B: Backend> AccountEngine<B> {
             // IDLE is not held for ever: past `IDLE_REARM` it is ended in protocol and the wait
             // returns, so the next one issues it again on a fresh connection, and the pass in
             // between proves the account is reachable rather than assuming it.
-            let rearm = tokio::time::sleep(IDLE_REARM);
+            let rearm = clock.sleep(IDLE_REARM);
             let (tx, mut inner) = watch::channel(false);
             // Scoped, so the watch lets go of the engine before the arms below read it.
             let (ended, result) = {
@@ -114,7 +122,7 @@ impl<B: Backend> AccountEngine<B> {
         }
 
         tokio::select! {
-            () = tokio::time::sleep(poll) => Ok(Woke::Interval),
+            () = clock.sleep(poll) => Ok(Woke::Interval),
             () = alarm() => Ok(Woke::Due),
             // A closed sender means the owner went away, which `drive` treats as cancellation too.
             changed = cancel.changed() => {

@@ -229,7 +229,7 @@ impl JmapEngine {
             return Ok(mailboxes);
         }
         self.mailboxes = None;
-        self.refresh_mailboxes(Timestamp::now()).await
+        self.refresh_mailboxes(self.clock.now()).await
     }
 
     /// Do one operation. `leaving` is when a submission leaves, stamped into its `Date`.
@@ -241,7 +241,7 @@ impl JmapEngine {
         let client = self.client().await?.clone();
         let mailboxes = match &self.mailboxes {
             Some(m) => m.clone(),
-            None => self.refresh_mailboxes(Timestamp::now()).await?,
+            None => self.refresh_mailboxes(self.clock.now()).await?,
         };
         let account = client.session.account.clone();
         let patch_each = |remotes: &[RemoteRef], patch: Map<String, Value>| {

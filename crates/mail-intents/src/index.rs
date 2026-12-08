@@ -22,11 +22,12 @@
 
 use super::ROUTER;
 use super::wire::{IndexBatch, IndexEntry};
+use mail_core::Clock;
 use mail_core::SqliteStore;
 use mail_core::findable::{self, Changes, Findables};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use zbus::blocking::Connection;
 use zbus::blocking::fdo::DBusProxy;
 
@@ -69,6 +70,8 @@ impl Changed {
 /// Keep the router's index of `store` for as long as the process runs: the window's, once its
 /// store is open. Returns at once; a session bus that cannot be reached is a debug line.
 pub fn start(store: Arc<SqliteStore>) {
+    // The program's: this is where the loop that runs on it starts.
+    let clock = Clock::system();
     let started = std::thread::Builder::new()
         .name("mailo-index".to_owned())
         .spawn(move || {
@@ -80,12 +83,13 @@ pub fn start(store: Arc<SqliteStore>) {
                 }
             };
             let reading = store.clone();
+            let reading_at = clock.clone();
             let read = move || {
-                findable::read(&reading, jiff::Timestamp::now())
+                findable::read(&reading, reading_at.now())
                     .map_err(|why| log::debug!("mail could not be read for the launcher: {why}"))
                     .ok()
             };
-            let changed = match push_on(connection, read, EVERY) {
+            let changed = match push_on(connection, read, EVERY, clock) {
                 Ok(changed) => changed,
                 Err(why) => {
                     log::debug!("the launcher's index of mail is off: {why}");
@@ -107,8 +111,15 @@ pub fn start(store: Arc<SqliteStore>) {
 
 /// Push what `read` reads to the router on `connection`, now and whenever [`Changed::said`] or
 /// the router comes onto the bus, at most once every `every`. `read` is asked only while the router
-/// is there; `None` (the store could not be read) skips that push.
-pub fn push_on<R>(connection: Connection, read: R, every: Duration) -> zbus::Result<Changed>
+/// is there; `None` (the store could not be read) skips that push. `clock` tells the time the pushes
+/// are spaced by and stamps the epochs; the wait between two pushes is a real thread's, since the
+/// pusher is a thread on a real bus.
+pub fn push_on<R>(
+    connection: Connection,
+    read: R,
+    every: Duration,
+    clock: Clock,
+) -> zbus::Result<Changed>
 where
     R: FnMut() -> Option<Findables> + Send + 'static,
 {
@@ -129,7 +140,7 @@ where
         .map_err(|why| zbus::Error::Failure(why.to_string()))?;
     std::thread::Builder::new()
         .name("mailo-index-push".to_owned())
-        .spawn(move || run(&connection, read, &nudges, every))
+        .spawn(move || run(&connection, read, &nudges, every, &clock))
         .map_err(|why| zbus::Error::Failure(why.to_string()))?;
     Ok(Changed(nudge))
 }
@@ -140,12 +151,14 @@ fn run(
     mut read: impl FnMut() -> Option<Findables>,
     nudges: &Receiver<Nudge>,
     every: Duration,
+    clock: &Clock,
 ) {
-    let mut pusher = Pusher::new(connection);
+    let mut pusher = Pusher::new(connection, clock);
     pusher.push(&mut read);
-    let mut pushed = Instant::now();
+    let mut pushed = clock.now();
     while let Ok(first) = nudges.recv() {
-        std::thread::sleep(every.saturating_sub(pushed.elapsed()));
+        let since = Duration::try_from(clock.now().duration_since(pushed)).unwrap_or_default();
+        std::thread::sleep(every.saturating_sub(since));
         let came = std::iter::once(first)
             .chain(nudges.try_iter())
             .any(|nudge| nudge == Nudge::RouterCame);
@@ -153,7 +166,7 @@ fn run(
             pusher.forget();
         }
         pusher.push(&mut read);
-        pushed = Instant::now();
+        pushed = clock.now();
     }
 }
 
@@ -177,6 +190,7 @@ impl From<zbus::Error> for Fault {
 /// What the router has been told, and in which epoch.
 struct Pusher<'c> {
     connection: &'c Connection,
+    clock: &'c Clock,
     /// The epoch the router holds what was pushed in; `None` when the next push must reset.
     epoch: Option<u64>,
     /// The last epoch started, so the next is another.
@@ -186,9 +200,10 @@ struct Pusher<'c> {
 }
 
 impl<'c> Pusher<'c> {
-    fn new(connection: &'c Connection) -> Self {
+    fn new(connection: &'c Connection, clock: &'c Clock) -> Self {
         Pusher {
             connection,
+            clock,
             epoch: None,
             started: 0,
             pushed: Findables::new(),
@@ -243,7 +258,7 @@ impl<'c> Pusher<'c> {
         let epoch = match self.epoch {
             Some(epoch) => epoch,
             None => {
-                let epoch = fresh(self.started);
+                let epoch = fresh(self.started, self.clock.now());
                 self.started = epoch;
                 self.call("Reset", &(epoch,))?;
                 self.pushed.clear();
@@ -271,12 +286,8 @@ impl<'c> Pusher<'c> {
 
 /// An epoch after `last`: the time in nanoseconds, which another run of the window will not
 /// have used either.
-fn fresh(last: u64) -> u64 {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| {
-            u64::try_from(since.as_nanos()).unwrap_or(u64::MAX)
-        });
+fn fresh(last: u64, now: jiff::Timestamp) -> u64 {
+    let now = u64::try_from(now.as_nanosecond()).unwrap_or(0);
     now.max(last.saturating_add(1))
 }
 

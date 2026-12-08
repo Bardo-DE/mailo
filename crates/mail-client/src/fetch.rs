@@ -18,6 +18,7 @@
 use crate::client::Shared;
 use jiff::Timestamp;
 use mail_core::fetch::{FolderEffect, FolderEvent};
+use mail_core::mail::Clock;
 use mail_core::schedule::{
     self, Change, Daemon, End, Heard, Hold, Host, ListenCall, Local, Lost, Note, PassCall,
     Schedule, Scheduler, Stop, Timing,
@@ -361,8 +362,8 @@ impl ClientHost {
 }
 
 impl Host for ClientHost {
-    fn now(&self) -> Timestamp {
-        self.shared.now()
+    fn clock(&self) -> Clock {
+        self.shared.clock()
     }
 
     fn schedule(&self) -> Schedule {
@@ -571,6 +572,7 @@ async fn outbox(shared: Arc<Shared>) {
                 }
             };
             if due > now {
+                // `due` is after `now`, so the span is positive; none is the safe reading if not.
                 wait = wait.min(Duration::try_from(due.duration_since(now)).unwrap_or_default());
                 continue;
             }
@@ -588,8 +590,9 @@ async fn outbox(shared: Arc<Shared>) {
                 wait = Duration::ZERO;
             }
         }
+        let clock = shared.clock();
         tokio::select! {
-            () = tokio::time::sleep(wait) => {}
+            () = clock.sleep(wait) => {}
             () = fetcher.outbox.notified() => {}
         }
     }

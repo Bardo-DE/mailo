@@ -47,6 +47,7 @@ use mail_domain::{
     Incoming, JMAP_ALL, JmapEmailId, MailboxRef, MailboxRole, MoveExt, RemoteRef, Retryable,
     ServerLabels, ServerThreads, Supported, SyncCursor, WatchMode,
 };
+use mail_net::time::Clock;
 use mail_net::{Failure, NetError};
 use mail_proto::jmap::{Identity, Mailboxes};
 use mail_store::{SqliteStore, Store};
@@ -82,6 +83,8 @@ pub struct JmapEngine {
     identities: Option<Vec<Identity>>,
     /// How often a waiting watch looks in the outbox for a send that has come due.
     outbox_every: Duration,
+    /// What time it is and how a wait is timed: the program's, or a test's paused one.
+    clock: Clock,
     /// What the window is about to read and fetching itself ([`JmapEngine::with_wanted`]).
     wanted: crate::wanted::Wanted,
 }
@@ -112,8 +115,15 @@ impl JmapEngine {
             mailboxes: None,
             identities: None,
             outbox_every: Duration::from_secs(15),
+            clock: Clock::system(),
             wanted: crate::wanted::Wanted::default(),
         })
+    }
+
+    /// Tell the time and time every wait by `clock`.
+    pub fn with_clock(mut self, clock: Clock) -> Self {
+        self.clock = clock;
+        self
     }
 
     /// Fetch bodies in the order `wanted` says, and leave out what it says the window is

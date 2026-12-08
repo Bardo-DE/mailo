@@ -9,6 +9,7 @@
 use crate::{CallError, Client};
 use jiff::Timestamp;
 use mail_core::account::{Added, Credentials, RemoveError, Removed, Setup};
+use mail_core::mail::Clock;
 use mail_core::sync::Configured;
 use mail_core::sync::report::PassEnd;
 use mail_core::{Environment, Mail, Pushed, Searched};
@@ -64,9 +65,9 @@ static UNREACHED_SAID: std::sync::Once = std::sync::Once::new();
 /// forgot to, and every sign-in it attempts will fail for want of a keyring: said once in the
 /// log, and a debug build stops. A test, which wants exactly that of a call it did not fake, is
 /// built with the `testing` feature and is neither.
-fn mail_over(reach: Option<&Reach>, store: Arc<SqliteStore>) -> Mail {
+fn mail_over(reach: Option<&Reach>, store: Arc<SqliteStore>, clock: Clock) -> Mail {
     match reach {
-        Some(reach) => (reach.0)(store),
+        Some(reach) => (reach.0)(store).with_clock(clock),
         None => {
             UNREACHED_SAID.call_once(|| {
                 log::warn!(
@@ -88,15 +89,23 @@ fn mail_over(reach: Option<&Reach>, store: Arc<SqliteStore>) -> Mail {
             });
             Mail::new(store, runtime.handle().clone())
                 .with_vault(mail_secrets::Vault::unavailable())
+                .with_clock(clock)
         }
     }
+}
+
+/// The clock of the client behind `client`, or the system's once it is gone.
+fn clock_of(client: &crate::client::WeakClient) -> Clock {
+    client
+        .upgrade()
+        .map_or_else(Clock::system, |client| client.clock())
 }
 
 /// How long a [`Mail`] made for [`Net`] is reused. Making one reads `settings.toml` twice and
 /// opens a keyring handle, and a caller asks for several in a row. What it holds from the
 /// settings (the junk filter's policy) is only for a sync pass, which makes its own, so this is
 /// the longest a change to them waits to be seen by the rest.
-const MAIL_KEPT: std::time::Duration = std::time::Duration::from_secs(5);
+const MAIL_KEPT: jiff::SignedDuration = jiff::SignedDuration::from_secs(5);
 
 impl crate::client::Shared {
     /// The [`Mail`] over this client's store, as the program said to make it.
@@ -104,16 +113,17 @@ impl crate::client::Shared {
         // A client not yet told how to reach servers makes one each time, so it keeps nothing
         // that a later `Client::reach` would have to replace.
         if self.reach.get().is_none() {
-            return mail_over(None, self.store_arc());
+            return mail_over(None, self.store_arc(), self.clock());
         }
         let mut kept = self.mail.lock();
+        let now = self.now();
         if let Some((made, mail)) = kept.as_ref()
-            && made.elapsed() < MAIL_KEPT
+            && now.duration_since(*made) < MAIL_KEPT
         {
             return mail.clone();
         }
-        let mail = mail_over(self.reach.get(), self.store_arc());
-        *kept = Some((std::time::Instant::now(), mail.clone()));
+        let mail = mail_over(self.reach.get(), self.store_arc(), self.clock());
+        *kept = Some((now, mail.clone()));
         mail
     }
 
@@ -249,8 +259,9 @@ impl Net<'_> {
     /// The servers' passes, for fetching ([`crate::fetch::Seams::pass`]).
     pub fn pass(&self) -> crate::fetch::Pass {
         let reach = self.0.reached().get().cloned();
+        let client = self.0.downgrade();
         Arc::new(move |store, _now, account, hooks| {
-            let mail = mail_over(reach.as_ref(), store);
+            let mail = mail_over(reach.as_ref(), store, clock_of(&client));
             Self::wait(&mail, mail.sync().run_due(&[account], hooks)).map_err(String::from)
         })
     }
@@ -258,8 +269,9 @@ impl Net<'_> {
     /// The servers' watches, for fetching ([`crate::fetch::Seams::listen`]).
     pub fn listen(&self) -> crate::fetch::Listen {
         let reach = self.0.reached().get().cloned();
+        let client = self.0.downgrade();
         Arc::new(move |store, account, stop, hold, heard| {
-            let mail = mail_over(reach.as_ref(), store);
+            let mail = mail_over(reach.as_ref(), store, clock_of(&client));
             Self::wait(
                 &mail,
                 mail.sync().listen(

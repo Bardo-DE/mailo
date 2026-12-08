@@ -11,7 +11,7 @@ use super::report::{Hooks, PassEnd, Progress, Watched, outcome};
 use super::{Announce, live};
 use crate::error::{CoreError, Logged};
 use crate::fetch::{Event, Trigger};
-use crate::mail::{Mail, SyncOps};
+use crate::mail::{Clock, Mail, SyncOps};
 use crate::notify::{Notifier, Whom};
 use jiff::Timestamp;
 use mail_domain::AccountId;
@@ -314,8 +314,8 @@ impl Watching<'_> {
 }
 
 impl Host for Watching<'_> {
-    fn now(&self) -> Timestamp {
-        self.mail.now()
+    fn clock(&self) -> Clock {
+        self.mail.clock().clone()
     }
 
     /// A watch is the one that schedules.

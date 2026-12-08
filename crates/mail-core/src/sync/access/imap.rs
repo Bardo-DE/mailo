@@ -9,6 +9,7 @@ use crate::sync::run::{Run, Signed, signed_in};
 use crate::sync::{Mode, fetch_folder, imap_engine, poll_floor, pushed_folders, to_sync};
 use mail_domain::{Filter, LabelId, MailboxRef, MessageId};
 use mail_engine::{AccountEngine, Notify};
+use mail_net::time::Clock;
 use mail_proto::Storage;
 use mail_proto::backend::ImapBackend;
 use mail_runtime::{Cancel, RuntimeError, Searched, Woke};
@@ -99,7 +100,12 @@ impl Access for Imap {
         })
     }
 
-    fn wait<'a>(&'a self, run: &'a Run<'a>, _: &'a str) -> Answer<'a, Box<dyn Wait>, Lost> {
+    fn wait<'a>(
+        &'a self,
+        run: &'a Run<'a>,
+        _: &'a str,
+        clock: &'a Clock,
+    ) -> Answer<'a, Box<dyn Wait>, Lost> {
         Box::pin(async move {
             let account = run.account;
             if !pushes(account) {
@@ -114,7 +120,8 @@ impl Access for Imap {
             };
             let others = pushed_folders(account, &folders);
             let build = |held: mail_secrets::Held| {
-                let engine = imap_engine(run.store, account, held, run.secrets.clone());
+                let engine = imap_engine(run.store, account, held, run.secrets.clone())
+                    .with_clock(clock.clone());
                 match &renewal {
                     Some(renewal) => engine.with_tokens(renewal.clone()),
                     None => engine,
@@ -135,6 +142,7 @@ impl Access for Imap {
                 inbox,
                 floor: poll_floor(&account.caps.watch),
                 extras,
+                clock: clock.clone(),
             });
             Ok(waiting)
         })
@@ -160,6 +168,7 @@ struct Idling {
     /// Engines for folders besides the inbox, used only where the server has no `NOTIFY` for the
     /// main one to hear of them through. Opened lazily: building one connects to nothing.
     extras: Vec<(MailboxRef, AccountEngine<ImapBackend>)>,
+    clock: Clock,
 }
 
 impl Wait for Idling {
@@ -170,13 +179,14 @@ impl Wait for Idling {
                 inbox,
                 floor,
                 extras,
+                clock,
             } = self;
             // Through `NOTIFY` where the server has it, the one connection hears of every
             // folder. Without it, one connection each, up to the limit.
             if extras.is_empty() || engine.notifies() != Notify::Absent {
                 return engine.wait(inbox, cancel, *floor).await;
             }
-            wait_on_each(engine, inbox, *floor, extras, cancel).await
+            wait_on_each(engine, inbox, *floor, extras, cancel, clock).await
         })
     }
 }
@@ -192,6 +202,7 @@ async fn wait_on_each(
     floor: Duration,
     extras: &mut [(MailboxRef, AccountEngine<ImapBackend>)],
     cancel: &mut Cancel,
+    clock: &Clock,
 ) -> Result<Woke, RuntimeError> {
     use futures_util::StreamExt;
     use futures_util::stream::FuturesUnordered;
@@ -221,7 +232,7 @@ async fn wait_on_each(
     // the wait.
     let _ = stop.send(true);
     let drained = async { while others.next().await.is_some() {} };
-    if tokio::time::timeout(WIND_DOWN, drained).await.is_err() {
+    if clock.timeout(WIND_DOWN, drained).await.is_err() {
         log::debug!("an extra connection did not end its IDLE in time");
     }
     woke

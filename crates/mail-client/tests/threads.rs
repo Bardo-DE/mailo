@@ -23,11 +23,18 @@ fn mailo_threads() -> Vec<String> {
 fn a_dropped_client_leaves_no_thread_behind() {
     assert_eq!(mailo_threads(), Vec::<String>::new(), "before");
     let client = Client::open(in_memory().into(), ClientConfig::default());
+    // A thread takes its name once it runs, so the names show a moment after `open`.
+    until(|| !mailo_threads().is_empty());
     assert!(!mailo_threads().is_empty(), "an open client has threads");
     drop(client);
+    until(|| mailo_threads().is_empty());
+    assert_eq!(mailo_threads(), Vec::<String>::new(), "after the drop");
+}
+
+/// Wait up to five seconds for `done`.
+fn until(done: impl Fn() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(5);
-    while !mailo_threads().is_empty() && Instant::now() < deadline {
+    while !done() && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(10));
     }
-    assert_eq!(mailo_threads(), Vec::<String>::new(), "after the drop");
 }

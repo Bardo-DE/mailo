@@ -6,7 +6,9 @@
 use super::*;
 use crate::tests::Bus;
 use mail_core::findable::{Findable, Kind};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Instant;
 
 /// Pushes are quick here, so a test waits on them, not on the clock.
 const SOON: Duration = Duration::from_millis(10);
@@ -172,6 +174,16 @@ impl Mail {
     }
 }
 
+/// Wait until `reads` has counted `n` readings of the store, or fail saying `what`: the pusher
+/// reads once for each push it makes, so a reading is the pusher having got to that nudge.
+fn reads_reach(what: &str, reads: &AtomicUsize, n: usize) {
+    let start = Instant::now();
+    while reads.load(Ordering::SeqCst) < n {
+        assert!(start.elapsed() < PATIENCE, "{what}: read {reads:?} times");
+        std::thread::sleep(SOON);
+    }
+}
+
 fn pushed(heard: &[Heard]) -> usize {
     heard
         .iter()
@@ -187,7 +199,13 @@ fn at_the_start_a_reset_then_everything_in_batches() {
     let bus = Bus::start();
     let index = Index::default();
     let _router = router_on(&bus, &index);
-    let _changed = push_on(connect(&bus), Mail::of(1_203).source(), SOON).expect("pushing");
+    let _changed = push_on(
+        connect(&bus),
+        Mail::of(1_203).source(),
+        SOON,
+        Clock::system(),
+    )
+    .expect("pushing");
     let heard = index.until("everything", |heard| pushed(heard) == 1_203);
     let Some(Heard::Reset(epoch)) = heard.first().cloned() else {
         panic!("no reset first: {heard:?}");
@@ -212,7 +230,13 @@ fn a_change_pushes_only_what_changed() {
     let index = Index::default();
     let _router = router_on(&bus, &index);
     let mail = Mail::of(3);
-    let changed = push_on(connect(&bus), mail.source(), SOON).expect("pushing");
+    let reads = Arc::new(AtomicUsize::new(0));
+    let (counted, mut source) = (reads.clone(), mail.source());
+    let counting = move || {
+        counted.fetch_add(1, Ordering::SeqCst);
+        source()
+    };
+    let changed = push_on(connect(&bus), counting, SOON, Clock::system()).expect("pushing");
     index.until("everything", |heard| pushed(heard) == 3);
     mail.change(|all| {
         all.remove(&contact(0).id());
@@ -235,8 +259,13 @@ fn a_change_pushes_only_what_changed() {
         }
     );
     // Nothing moved, so a write that changed nothing pushes nothing.
+    // The pusher reads once for each push it makes, one at a time: when it reads for the second
+    // write, the push for the first has ended.
+    let read = reads.load(Ordering::SeqCst);
     changed.said();
-    std::thread::sleep(SOON * 20);
+    reads_reach("the first write", &reads, read + 1);
+    changed.said();
+    reads_reach("the second write", &reads, read + 2);
     assert_eq!(index.heard().len(), 3);
 }
 
@@ -246,7 +275,7 @@ fn a_push_refused_as_malformed_resets_and_pushes_everything_again() {
     let index = Index::default();
     let _router = router_on(&bus, &index);
     let mail = Mail::of(2);
-    let changed = push_on(connect(&bus), mail.source(), SOON).expect("pushing");
+    let changed = push_on(connect(&bus), mail.source(), SOON, Clock::system()).expect("pushing");
     index.until("everything", |heard| pushed(heard) == 2);
     index.forget();
     mail.change(|all| {
@@ -288,16 +317,17 @@ fn with_no_router_nothing_breaks_and_one_that_comes_gets_everything() {
         *counted.lock().unwrap_or_else(PoisonError::into_inner) += 1;
         read()
     };
-    let changed = push_on(connect(&bus), reader, SOON).expect("pushing with no router");
+    let changed =
+        push_on(connect(&bus), reader, SOON, Clock::system()).expect("pushing with no router");
     changed.said();
-    std::thread::sleep(SOON * 20);
-    assert_eq!(
-        *reads.lock().unwrap_or_else(PoisonError::into_inner),
-        0,
-        "the store is read for nobody"
-    );
     let index = Index::default();
     let _router = router_on(&bus, &index);
     let heard = index.until("everything", |heard| pushed(heard) == 4);
     assert!(matches!(heard[0], Heard::Reset(_)), "{heard:?}");
+    // Once, for the router that came, and not for the write that was heard with none.
+    assert_eq!(
+        *reads.lock().unwrap_or_else(PoisonError::into_inner),
+        1,
+        "the store is read for nobody"
+    );
 }

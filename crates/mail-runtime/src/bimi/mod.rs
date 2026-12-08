@@ -173,6 +173,7 @@ pub async fn logo<D: Txt + Sync>(
         Cached::None => return None,
         Cached::Unknown => {}
     }
+    // Real time: a lookup's deadline is the network's.
     let answer = match tokio::time::timeout(TOTAL, png_for(lookup, domain)).await {
         Ok(answer) => answer,
         Err(_) => Err(NoLogo::Unreachable("the lookup took too long".to_owned())),

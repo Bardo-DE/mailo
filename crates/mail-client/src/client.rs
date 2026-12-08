@@ -39,7 +39,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, OnceLock, Weak};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// How long the change thread waits for more commits after one before it marks anything stale:
 /// a sync commits every few hundred messages, and one recount for a burst is enough.
@@ -56,6 +56,9 @@ pub struct ClientConfig {
     /// Whether to watch the store's file for other processes' commits. Off for a store no other
     /// process opens.
     pub external: bool,
+    /// The time a test moves by hand, for a client built by [`ClientConfig::paused`].
+    #[cfg(feature = "testing")]
+    paused: Option<Arc<Mutex<Timestamp>>>,
 }
 
 impl Default for ClientConfig {
@@ -63,9 +66,45 @@ impl Default for ClientConfig {
         Self {
             clock: Clock::system(),
             external: true,
+            #[cfg(feature = "testing")]
+            paused: None,
         }
     }
 }
+
+#[cfg(feature = "testing")]
+impl ClientConfig {
+    /// A client's config whose time stands still at `at` until [`Client::advance`] moves it: the
+    /// clock says that time on every thread, and the runtime that fetches runs on tokio's paused
+    /// time, which advances only as the client does. A test that waits for time to pass says
+    /// `advance` rather than sleeping.
+    pub fn paused(at: Timestamp) -> Self {
+        let now = Arc::new(Mutex::new(at));
+        let told = now.clone();
+        Self {
+            clock: Clock::following(move || *told.lock()),
+            paused: Some(now),
+            ..Self::default()
+        }
+    }
+}
+
+/// What a client built by [`ClientConfig::paused`] keeps to move its time by hand.
+#[cfg(feature = "testing")]
+struct Paused {
+    /// The time the client's clock says.
+    now: Arc<Mutex<Timestamp>>,
+    /// The runtime fetching runs on, once it has started, and the end of what holds off its
+    /// auto-advance: a blocking task that lives as long as the sender does, since tokio moves a
+    /// paused runtime's time by itself whenever it is idle and no blocking task is in flight.
+    runtime: Mutex<Option<(tokio::runtime::Handle, tokio::sync::oneshot::Sender<()>)>>,
+}
+
+/// How many times the runtime is turned, with its blocking threads let finish, after
+/// [`Client::advance`] moves its time: for what the time released (a timer, the task it wakes, a
+/// read that task asked a blocking thread for, the task that read wakes) to have run.
+#[cfg(feature = "testing")]
+const SETTLE: usize = 16;
 
 impl std::fmt::Debug for ClientConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -154,7 +193,11 @@ pub(crate) struct Shared {
     /// What callers keep with the client, one value of each type ([`Client::local`]).
     pub(crate) locals: Mutex<std::collections::HashMap<std::any::TypeId, LocalValue>>,
     /// The [`Mail`](mail_core::Mail) `reach` last made, and when (`Net::mail`).
-    pub(crate) mail: Mutex<Option<(Instant, mail_core::Mail)>>,
+    pub(crate) mail: Mutex<Option<(Timestamp, mail_core::Mail)>>,
+    /// How a test moves this client's time by hand ([`Client::advance`]); `None` for a client on a
+    /// real clock.
+    #[cfg(feature = "testing")]
+    paused: Option<Paused>,
 }
 
 /// A value a caller keeps with a client ([`Client::local`]).
@@ -187,7 +230,16 @@ impl Client {
     /// The client over `store`, its threads started.
     pub fn open(store: Arc<SqliteStore>, config: ClientConfig) -> Client {
         let heard = store.subscribe();
-        let shared = Arc::new(Shared::new(store, config.clock, false));
+        #[cfg_attr(not(feature = "testing"), allow(unused_mut))]
+        let mut made = Shared::new(store, config.clock, false);
+        #[cfg(feature = "testing")]
+        {
+            made.paused = config.paused.map(|now| Paused {
+                now,
+                runtime: Mutex::new(None),
+            });
+        }
+        let shared = Arc::new(made);
         let mut threads = Vec::new();
         for n in 0..readers(&shared.store) {
             let shared = shared.clone();
@@ -324,13 +376,14 @@ impl Client {
         let shared = &self.0.shared;
         if shared.inline {
             // The ticket is held by the caller, which this returns to.
-            let _ = said.send(crate::act::apply(&shared.store, command));
+            let _ = said.send(crate::act::apply(&shared.store, command, shared.now()));
             return ticket;
         }
         if let Some(acts) = shared.acts.lock().as_ref() {
+            let asked_at = shared.now();
             let job: Asked = Box::new(move |store| {
                 // Whoever asked may have stopped waiting; the change is made all the same.
-                let _ = said.send(crate::act::apply(store, command));
+                let _ = said.send(crate::act::apply(store, command, asked_at));
             });
             // A thread that has gone leaves the ticket unanswered, which says the command was
             // not done.
@@ -388,6 +441,11 @@ impl Client {
     /// own does, one that reads on its caller's thread does not.
     pub fn keeps_time(&self) -> bool {
         !self.0.shared.inline
+    }
+
+    /// The clock the client reads and times its waits by ([`Client::set_clock`]).
+    pub(crate) fn clock(&self) -> Clock {
+        self.0.shared.clock()
     }
 
     /// The store, for what the client calls on its callers' behalf (`calls`).
@@ -491,11 +549,26 @@ impl Client {
         let (stop, stopped) = tokio::sync::oneshot::channel::<Duration>();
         *shared.fetch_stop.lock() = Some(stop);
         let shared = shared.clone();
+        let mut builder = tokio::runtime::Builder::new_current_thread();
+        builder.enable_all();
+        #[cfg(feature = "testing")]
+        if shared.paused.is_some() {
+            builder.start_paused(true);
+        }
+        let runtime = builder.build().expect("the system starts a runtime");
+        #[cfg(feature = "testing")]
+        if let Some(paused) = &shared.paused {
+            let (hold, held) = tokio::sync::oneshot::channel::<()>();
+            // Ends when `hold` is dropped, which is when the fetch thread is done with the runtime.
+            runtime.spawn_blocking(move || {
+                // Its only error is `hold` dropped, which is the end it waits for.
+                let _ = held.blocking_recv();
+            });
+            *paused.runtime.lock() = Some((runtime.handle().clone(), hold));
+        }
         self.0.threads.lock().push(spawn("mailo-fetch", move || {
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .expect("the system starts a runtime");
+            #[cfg(feature = "testing")]
+            let done = shared.clone();
             // How long a stop gives the passes to end: what `stop` was given, or a short while
             // when the client is dropped without being stopped.
             let mut within = Duration::from_millis(500);
@@ -508,12 +581,58 @@ impl Client {
                     }
                 });
             }
+            #[cfg(feature = "testing")]
+            if let Some(paused) = &done.paused {
+                paused.runtime.lock().take();
+            }
             // Stopped: the scheduler is dropped, and with it the sender of each running pass's
             // cancel signal, which ends the pass; the runtime then waits, up to `within`, for
             // the passes and watches on their threads to have ended.
             runtime.shutdown_timeout(within);
         }));
         None
+    }
+
+    /// Move a paused client's time forward by `by` and let what that releases run: the clock says
+    /// the later time on every thread, the client's clock thread looks again, and the runtime
+    /// fetching runs on is moved by `by` on its paused time, so each timer due in that span fires.
+    /// Returns once the runtime has been turned enough times for what those timers started to
+    /// have run; work a caller's own thread does (a pass held by a gate, say) is the caller's to
+    /// wait for.
+    ///
+    /// # Panics
+    /// When the client was not built on [`ClientConfig::paused`].
+    #[cfg(feature = "testing")]
+    pub fn advance(&self, by: Duration) {
+        let shared = &self.0.shared;
+        let paused = shared
+            .paused
+            .as_ref()
+            .expect("only a client built on ClientConfig::paused has time to move");
+        {
+            let mut now = paused.now.lock();
+            *now += by;
+        }
+        shared.poke_clock();
+        let runtime = paused
+            .runtime
+            .lock()
+            .as_ref()
+            .map(|(handle, _)| handle.clone());
+        let Some(runtime) = runtime else { return };
+        let (done, finished) = std::sync::mpsc::channel::<()>();
+        runtime.spawn(async move {
+            tokio::time::advance(by).await;
+            for _ in 0..SETTLE {
+                tokio::task::yield_now().await;
+                // A no-op that cannot panic; awaiting it lets the blocking pool's work settle.
+                let _ = tokio::task::spawn_blocking(|| {}).await;
+            }
+            // Fails only when `advance` stopped waiting, as the runtime is gone.
+            let _ = done.send(());
+        });
+        // Ends early when the runtime is gone, which drops the sender.
+        let _ = finished.recv();
     }
 
     /// Where every account's fetching stands, told each time it moves; `None` until
@@ -579,9 +698,10 @@ impl Inner {
         self.shared.queued.notify_all();
         self.shared.poke_clock();
         crate::external::wake(&self.shared);
-        let deadline = Instant::now() + within;
+        // Real time, whatever the client's clock says: these are real threads ending.
+        let deadline = std::time::Instant::now() + within;
         for thread in self.threads.lock().drain(..) {
-            while !thread.is_finished() && Instant::now() < deadline {
+            while !thread.is_finished() && std::time::Instant::now() < deadline {
                 std::thread::sleep(Duration::from_millis(2));
             }
             if thread.is_finished() {
@@ -655,6 +775,8 @@ impl Shared {
             wanted: mail_core::wanted::Wanted::default(),
             locals: Mutex::new(std::collections::HashMap::new()),
             mail: Mutex::new(None),
+            #[cfg(feature = "testing")]
+            paused: None,
         }
     }
 
@@ -666,7 +788,9 @@ impl Shared {
         self.store.clone()
     }
 
-    /// Sleep the clock thread up to `wait`, or until it is told to look again.
+    /// Sleep the clock thread up to `wait`, or until it is told to look again. `wait` is worked out
+    /// from the client's clock; the sleep is real, and a clock a test moves by hand tells the thread
+    /// to look again ([`Client::advance`]) rather than being waited out.
     pub(crate) fn clock_sleep(&self, wait: Duration) {
         let mut poked = self.clock_poked.lock();
         if !*poked && !self.stopping() {
@@ -714,6 +838,11 @@ impl Shared {
 
     pub(crate) fn now(&self) -> Timestamp {
         self.clock.read().now()
+    }
+
+    /// The clock the client reads and times its waits by now (another after [`Client::set_clock`]).
+    pub(crate) fn clock(&self) -> Clock {
+        self.clock.read().clone()
     }
 
     /// Put `job` in the queue, already marked as queued. An inline client reads it now instead.
@@ -801,9 +930,12 @@ impl Shared {
                 Err(RecvTimeoutError::Disconnected) => return,
             };
             let mut topics = first.topics;
-            let until = Instant::now() + AT_MOST;
+            // Timed by the client's clock, so a burst that goes on is cut at `AT_MOST` of it; the
+            // wait for the next commit is real, as the commits are.
+            let until = self.now() + AT_MOST;
             loop {
-                let left = until.saturating_duration_since(Instant::now());
+                // Past `until` the span is negative, which is none left.
+                let left = Duration::try_from(until.duration_since(self.now())).unwrap_or_default();
                 match heard.recv_timeout(GATHER.min(left)) {
                     Ok(commit) if !left.is_zero() => topics |= commit.topics,
                     Ok(commit) => {

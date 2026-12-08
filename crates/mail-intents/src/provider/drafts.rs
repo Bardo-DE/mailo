@@ -12,7 +12,6 @@ use super::{Provider, outcome, threads::threads_of, token::Token};
 use crate::wire::{
     AppRefusal, EntityId, Invocation, Label, Labelled, Outcome, Output, Preview, UndoFault,
 };
-use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use mail_core::Store;
 use mail_core::compose;
@@ -53,7 +52,7 @@ impl Provider {
             &to,
             invocation.text("subject").unwrap_or_default(),
             invocation.text("body").unwrap_or_default(),
-            Timestamp::now(),
+            self.clock.now(),
         )
         .map_err(|why| AppRefusal::Failed(why.to_string()))?;
         let id = EntityId {
@@ -86,7 +85,7 @@ impl Provider {
             &to,
             invocation.text("subject").unwrap_or_default(),
             body,
-            Timestamp::now(),
+            self.clock.now(),
         )
         .map_err(|why| AppRefusal::Failed(why.to_string()))?;
         let queued = compose::send_with(
@@ -94,7 +93,7 @@ impl Provider {
             &self.secrets,
             &mail_core::pgp::no_passphrase,
             draft.id,
-            Timestamp::now(),
+            self.clock.now(),
         );
         if let Err(why) = queued {
             let _ = compose::discard(&self.store, draft.id);
@@ -177,7 +176,7 @@ impl Provider {
                 message,
                 std::slice::from_ref(&to.value),
                 "",
-                Timestamp::now(),
+                self.clock.now(),
             );
             let sent = made.map_err(|why| why.to_string()).and_then(|draft| {
                 compose::send_with(
@@ -185,7 +184,7 @@ impl Provider {
                     &self.secrets,
                     &mail_core::pgp::no_passphrase,
                     draft.id,
-                    Timestamp::now(),
+                    self.clock.now(),
                 )
                 .map(|_| draft.id)
                 .map_err(|why| {
@@ -197,7 +196,7 @@ impl Provider {
                 Ok(draft) => queued.push(draft),
                 Err(why) => {
                     for draft in queued {
-                        if compose::unsend(&self.store, draft, Timestamp::now()).is_ok() {
+                        if compose::unsend(&self.store, draft, self.clock.now()).is_ok() {
                             let _ = compose::discard(&self.store, draft);
                         }
                     }
@@ -224,7 +223,7 @@ impl Provider {
                     message,
                     std::slice::from_ref(&to.value),
                     "",
-                    Timestamp::now(),
+                    self.clock.now(),
                     &TimeZone::system(),
                 )
             })
@@ -274,7 +273,7 @@ impl Provider {
             .iter()
             .filter(|draft| {
                 waiting(draft)
-                    && compose::unsend(&self.store, **draft, Timestamp::now())
+                    && compose::unsend(&self.store, **draft, self.clock.now())
                         .map(|_: Draft| ())
                         .is_ok()
             })

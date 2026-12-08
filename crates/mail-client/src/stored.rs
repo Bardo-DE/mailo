@@ -227,7 +227,7 @@ impl Stored<'_> {
     ) -> Result<(), CallError> {
         self.0
             .store()
-            .set_account_keeps_labels(account, keeps, jiff::Timestamp::now())
+            .set_account_keeps_labels(account, keeps, self.0.clock().now())
             .map_err(CallError::from)
     }
 

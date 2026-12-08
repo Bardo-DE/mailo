@@ -58,6 +58,7 @@ pub async fn lookup(address: &str, now: Timestamp) -> Result<Found, CoreError> {
 pub async fn search(address: &str, now: Timestamp) -> Result<Found, Failed> {
     let http = mail_net::lookup::http();
     let dns = mail_net::lookup::SystemDns::new().map_err(|e| Failed::Broken(e.to_string()))?;
+    // Real time: a lookup's deadline is the network's, whatever the mail's clock says.
     match tokio::time::timeout(mail_net::lookup::TOTAL, run(&http, &dns, address, now)).await {
         Ok(found) => found,
         Err(_) => Err(Failed::Unreachable {

@@ -33,6 +33,7 @@ pub use tasks::Local;
 use jiff::{SignedDuration, Timestamp};
 use live::{Keeping, Lives, keep};
 use mail_domain::AccountId;
+use mail_net::time::Clock;
 use mail_runtime::fetch::{self, Effect, Event, Link, Live, Trigger};
 use mail_runtime::wanted::Wanted;
 use mail_store::SqliteStore;
@@ -102,8 +103,9 @@ pub struct PassCall {
 
 /// What the scheduler is lent: the ways to fetch, to listen, and to say what changed.
 pub trait Host {
-    /// Now. A window follows its own clock so a test can move it.
-    fn now(&self) -> Timestamp;
+    /// What time it is and how a wait is timed. A window follows its own clock so a test can
+    /// move it.
+    fn clock(&self) -> Clock;
 
     /// Who schedules now: this process, or a `mailo watch` beside it. Asked every time.
     fn schedule(&self) -> Schedule;
@@ -234,8 +236,9 @@ impl<'a> Scheduler<'a> {
         let known: Vec<AccountId> = self.links.keys().cloned().collect();
         if !known.is_empty() {
             let (tx, beat) = (self.tx.clone(), self.host.timing().beat);
+            let clock = self.host.clock();
             self.fresh.push(Box::pin(async move {
-                tokio::time::sleep(beat).await;
+                clock.sleep(beat).await;
                 for account in known {
                     tell(&tx, Note::Event(account, Event::Start(Trigger::Poll)));
                 }
@@ -300,7 +303,7 @@ impl<'a> Scheduler<'a> {
             self.held.lives.remember(account.clone(), *live);
         }
         self.held.lives.dirty.heard(account.clone(), &link, &event);
-        let now = self.host.now();
+        let now = self.host.clock().now();
         let (next, effects) = fetch::step(&link, event.clone(), now, self.every(&account));
         if next != link {
             self.links.insert(account.clone(), next.clone());
@@ -320,8 +323,9 @@ impl<'a> Scheduler<'a> {
         let wakes = self.held.wakes.clone();
         let tx = self.tx.clone();
         let wait = self.every(&account);
+        let clock = self.host.clock();
         self.fresh.push(Box::pin(async move {
-            tokio::time::sleep(wait).await;
+            clock.sleep(wait).await;
             if wakes.current(&account, generation) {
                 tell(&tx, Note::Event(account, Event::Start(Trigger::Poll)));
             }
@@ -408,8 +412,9 @@ impl<'a> Scheduler<'a> {
                 let wakes = self.held.wakes.clone();
                 let tx = self.tx.clone();
                 let wait = delay(at, now);
+                let clock = self.host.clock();
                 self.fresh.push(Box::pin(async move {
-                    tokio::time::sleep(wait).await;
+                    clock.sleep(wait).await;
                     if wakes.current(&account, generation) {
                         tell(&tx, Note::Event(account, Event::Tick));
                     }
@@ -425,7 +430,7 @@ impl<'a> Scheduler<'a> {
         self.every = wanted.iter().cloned().collect();
         let known = self.links.keys().cloned().collect();
         let changes = reconcile(&known, &wanted);
-        let now = self.host.now();
+        let now = self.host.clock().now();
         for account in changes.removed {
             if let Some(cancel) = self.held.cancels.remove(&account) {
                 // The pass may have ended already, and then there is nothing to stop.
@@ -480,12 +485,12 @@ async fn run_pass(running: Running<'_>) {
         cancel,
     } = running;
     while host.folder_in_flight(&account) {
-        tokio::time::sleep(POLITE).await;
+        host.clock().sleep(POLITE).await;
     }
     let (progress, mut said) = tokio::sync::mpsc::unbounded_channel::<Event>();
     let call = PassCall {
         account: account.clone(),
-        started: host.now(),
+        started: host.clock().now(),
         wanted: host.wanted(),
         cancel: cancel.subscribe(),
         progress,

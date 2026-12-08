@@ -262,6 +262,7 @@ impl Agent {
             Err(Error::Busy) => {}
             Err(other) => return Err(other),
         }
+        // Real time: it waits for a real process to open its socket.
         let deadline = Instant::now() + wait;
         loop {
             match self.connect() {

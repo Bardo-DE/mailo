@@ -362,6 +362,7 @@ fn watching(store: Arc<SqliteStore>, secrets: mail_secrets::Vault, graph: &str) 
                 cancel,
                 hold: None,
                 grace: Duration::from_millis(100),
+                clock: mail_core::mail::Clock::system(),
             },
             &|h| said.lock().unwrap().push(h),
         ))
@@ -801,6 +802,7 @@ fn a_graph_account_without_a_relay_is_polled() {
             cancel,
             hold: None,
             grace: Duration::from_millis(100),
+            clock: mail_core::mail::Clock::system(),
         },
         &|_| {},
     ))
@@ -847,6 +849,7 @@ async fn an_unreachable_relay_is_a_loss_the_scheduler_waits_out_while_polling() 
                 cancel,
                 hold: None,
                 grace: Duration::from_millis(100),
+                clock: mail_core::mail::Clock::system(),
             },
             &|_| {},
         ))

@@ -23,6 +23,7 @@ use super::{Host, Note};
 use mail_domain::AccountId;
 use mail_domain::Retry;
 pub use mail_logic::schedule::{Daemon, Lost};
+use mail_net::time::Clock;
 use mail_runtime::Woke;
 use mail_runtime::fetch::{self, BACKOFF_CEILING, Event, Link, Live, Trigger};
 use std::collections::{BTreeMap, BTreeSet};
@@ -320,9 +321,9 @@ fn stopped(stop: &Stop) -> bool {
 }
 
 /// Sleep for `wait`, or until stopped. `false` when stopped.
-async fn rest(wait: Duration, stop: &mut Stop) -> bool {
+async fn rest(clock: &Clock, wait: Duration, stop: &mut Stop) -> bool {
     tokio::select! {
-        () = tokio::time::sleep(wait) => !stopped(stop),
+        () = clock.sleep(wait) => !stopped(stop),
         _ = stop.changed() => !stopped(stop),
     }
 }
@@ -334,7 +335,7 @@ pub(super) async fn keep(mut k: Keeping<'_>) {
     let send = |event: Event| {
         super::tell(&k.tx, Note::Event(account.clone(), event));
     };
-    if !rest(k.first, &mut k.stop).await {
+    if !rest(&k.host.clock(), k.first, &mut k.stop).await {
         return;
     }
     let mut failures = 0u32;
@@ -376,7 +377,7 @@ pub(super) async fn keep(mut k: Keeping<'_>) {
         if let Some(nudge) = next.nudge {
             send(nudge);
         }
-        if !rest(next.wait, &mut k.stop).await {
+        if !rest(&k.host.clock(), next.wait, &mut k.stop).await {
             return;
         }
     }

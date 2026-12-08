@@ -9,6 +9,7 @@ use crate::sync::{Mode, fetch_folder, graph_engine, poll_floor, sending_token};
 use mail_domain::AuthPlan;
 use mail_domain::{Filter, LabelId, MessageId};
 use mail_engine::AccountEngine;
+use mail_net::time::Clock;
 use mail_runtime::graph::push::Listener;
 use mail_runtime::graph::read::OverHttp;
 use mail_runtime::{Cancel, RuntimeError, Searched, Woke};
@@ -94,6 +95,7 @@ impl Access for Graph {
         &'a self,
         run: &'a Run<'a>,
         subscriptions: &'a str,
+        clock: &'a Clock,
     ) -> Answer<'a, Box<dyn Wait>, Lost> {
         if !relayed(run.store, run.account) {
             return refuse(run, "be waited on without a push relay");
@@ -115,6 +117,7 @@ impl Access for Graph {
                 run.secrets.clone(),
                 client,
                 subscriptions,
+                clock.clone(),
             )
             .await
             .map_err(|e| lost(&e))?;

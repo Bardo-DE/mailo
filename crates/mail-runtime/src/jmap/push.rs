@@ -10,7 +10,6 @@
 use super::JmapEngine;
 use crate::pass::due_alarm;
 use crate::{Cancel, RuntimeError, Woke};
-use jiff::Timestamp;
 use mail_net::clients::Redirects;
 use mail_net::{Failure, NetError};
 use mail_proto::jmap::{EventKind, EventStream, StateChange};
@@ -40,9 +39,22 @@ impl JmapEngine {
         cancel: &mut Cancel,
         poll: Duration,
     ) -> Result<Woke, RuntimeError> {
-        let started = Timestamp::now();
-        let (store, account, every) = (self.store.clone(), self.account.clone(), self.outbox_every);
-        let alarm = || due_alarm(store.clone(), account.clone(), started, every);
+        let started = self.clock.now();
+        let (clock, store, account, every) = (
+            self.clock.clone(),
+            self.store.clone(),
+            self.account.clone(),
+            self.outbox_every,
+        );
+        let alarm = || {
+            due_alarm(
+                clock.clone(),
+                store.clone(),
+                account.clone(),
+                started,
+                every,
+            )
+        };
 
         if self.pushes() {
             let pushed = self.pushed();
@@ -65,7 +77,7 @@ impl JmapEngine {
         }
 
         tokio::select! {
-            () = tokio::time::sleep(poll) => Ok(Woke::Interval),
+            () = self.clock.sleep(poll) => Ok(Woke::Interval),
             () = alarm() => Ok(Woke::Due),
             changed = cancel.changed() => {
                 if changed.is_err() || *cancel.borrow() {
@@ -96,12 +108,12 @@ impl JmapEngine {
         };
         let account = client.session.account.as_str();
         let mut stream = EventStream::new();
-        let deadline = tokio::time::Instant::now() + HOLD;
+        let deadline = self.clock.now() + HOLD;
         loop {
             let chunk = tokio::select! {
                 chunk = response.chunk() => chunk,
-                () = tokio::time::sleep(PING * 3) => return Ok(false),
-                () = tokio::time::sleep_until(deadline) => return Ok(false),
+                () = self.clock.sleep(PING * 3) => return Ok(false),
+                () = self.clock.sleep_until(deadline) => return Ok(false),
             };
             let Some(bytes) =
                 chunk.map_err(|e| RuntimeError::Net(NetError::Io(Failure::new("JMAP push", e))))?

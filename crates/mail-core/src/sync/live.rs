@@ -35,6 +35,7 @@ use super::{Configured, connected_one};
 use mail_domain::AccountId;
 use mail_domain::*;
 use mail_logic::accounts::Accounts;
+use mail_net::time::Clock;
 use mail_runtime::graph::push::subscriptions;
 use mail_runtime::{Cancel, RuntimeError, Woke};
 use mail_secrets::ClientRegistry;
@@ -145,6 +146,7 @@ impl crate::mail::SyncOps<'_> {
                 cancel,
                 hold,
                 grace,
+                clock: mail.clock().clone(),
             },
             heard,
         )
@@ -153,13 +155,14 @@ impl crate::mail::SyncOps<'_> {
 }
 
 /// How long a watch lasts and how it is paced: the signal that ends it, the hold on its
-/// reconnects ([`Hold`]), and the grace after which a wait that has not failed counts as
-/// established.
+/// reconnects ([`Hold`]), the grace after which a wait that has not failed counts as
+/// established, and the clock that tells the time and times every wait.
 #[derive(Debug)]
 pub struct Watch {
     pub cancel: watch::Receiver<bool>,
     pub hold: Option<Hold>,
     pub grace: Duration,
+    pub clock: Clock,
 }
 
 /// [`SyncOps::listen`](crate::SyncOps), with the secret store named, so a test can run it.
@@ -201,8 +204,8 @@ pub async fn listen_at(
         store: &store,
         secrets,
         registry,
-        // The wall clock, because a watch outlives any `now` it could be handed.
-        now: jiff::Timestamp::now(),
+        // The watch's clock, because a watch outlives any `now` it could be handed.
+        now: watch.clock.now(),
         account,
         wanted: Default::default(),
     };
@@ -226,11 +229,12 @@ pub(super) async fn listen_on(
         mut cancel,
         hold,
         grace,
+        clock,
     }: Watch,
     heard: &dyn Fn(Heard),
 ) -> Result<(), Lost> {
-    let mut waiting = access.wait(run, subscriptions).await?;
-    hearing(&mut *waiting, &mut cancel, hold, grace, heard).await
+    let mut waiting = access.wait(run, subscriptions, &clock).await?;
+    hearing(&mut *waiting, &mut cancel, hold, grace, &clock, heard).await
 }
 
 /// Wait, say what was heard, and wait again, until cancelled or lost.
@@ -239,6 +243,7 @@ async fn hearing(
     cancel: &mut Cancel,
     mut hold: Option<Hold>,
     grace: Duration,
+    clock: &Clock,
     heard: &dyn Fn(Heard),
 ) -> Result<(), Lost> {
     let mut established = false;
@@ -251,7 +256,7 @@ async fn hearing(
             } else {
                 tokio::select! {
                     result = &mut waited => result,
-                    () = tokio::time::sleep(grace) => {
+                    () = clock.sleep(grace) => {
                         established = true;
                         heard(Heard::Established);
                         waited.await
@@ -264,7 +269,7 @@ async fn hearing(
                 let said = said(woke);
                 heard(said);
                 if said == Heard::Mail {
-                    rest(hold.as_mut(), cancel).await;
+                    rest(hold.as_mut(), cancel, clock).await;
                 }
             }
             Err(RuntimeError::Cancelled) => return Ok(()),
@@ -279,11 +284,11 @@ pub fn said(woke: Woke) -> Heard {
 }
 
 /// After a wake for mail: wait until the caller has reacted, the ceiling, or cancellation.
-async fn rest(hold: Option<&mut Hold>, cancel: &mut Cancel) {
+async fn rest(hold: Option<&mut Hold>, cancel: &mut Cancel, clock: &Clock) {
     let Some(hold) = hold else { return };
     tokio::select! {
         _ = hold.changed() => {}
-        () = tokio::time::sleep(ACT_CEILING) => {}
+        () = clock.sleep(ACT_CEILING) => {}
         _ = cancel.changed() => {}
     }
 }
@@ -330,11 +335,12 @@ mod tests {
         lasting: Duration,
     ) -> (Result<(), Lost>, Vec<Heard>) {
         let (store, account) = configured_account();
+        let clock = Clock::paused();
         let run = Run {
             store: &store,
             secrets: mail_secrets::Vault::in_memory(),
             registry: &ClientRegistry::default(),
-            now: jiff::Timestamp::now(),
+            now: clock.now(),
             account: &account,
             wanted: Default::default(),
         };
@@ -349,18 +355,19 @@ mod tests {
                 cancel,
                 hold: None,
                 grace,
+                clock: clock.clone(),
             },
             &heard,
         );
         let cancelling = async {
-            tokio::time::sleep(lasting).await;
+            clock.sleep(lasting).await;
             let _ = stop.send(true);
         };
         let (ended, ()) = tokio::join!(hearing, cancelling);
         (ended, seen.into_inner().unwrap())
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_server_announcing_mail_is_heard_once_the_wait_is_held() {
         let fake = Fake::waiting([Step::After(Duration::from_millis(60), Woke::Mail)]);
         let (ended, heard) =
@@ -369,7 +376,7 @@ mod tests {
         assert_eq!(ended, Ok(()), "cancelling is not a loss");
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_quiet_wait_is_held_and_released_on_cancel() {
         let fake = Fake::waiting([]);
         let (ended, heard) =
@@ -379,7 +386,7 @@ mod tests {
     }
 
     /// A protocol that overrides nothing it cannot do is refused before anything is waited on.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_protocol_that_cannot_be_waited_on_is_a_loss_that_is_never_established() {
         struct Deaf;
         impl Access for Deaf {
