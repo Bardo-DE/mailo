@@ -429,6 +429,22 @@ mod unreadable_responses {
     }
 
     #[test]
+    fn a_whole_line_the_parser_cannot_finish_fails_rather_than_waits() {
+        // The line has ended and announces no literal, so no byte the server sends can finish
+        // it: the parser asking for more is a response it could not read.
+        let mut session = started(vec![ImapCommand::Capability]);
+        let progress = session.feed(IoReady::Bytes(b"* 1 FETCH (BODYSTRUCTURE xyz\r\n".to_vec()));
+        assert!(matches!(progress, Progress::Failed(_)), "{progress:?}");
+    }
+
+    #[test]
+    fn a_response_still_inside_a_literal_waits() {
+        let mut session = started(vec![ImapCommand::Capability]);
+        let progress = session.feed(IoReady::Bytes(b"* 1 FETCH (BODY[] {10}\r\nabc".to_vec()));
+        assert!(matches!(progress, Progress::Need(_)), "{progress:?}");
+    }
+
+    #[test]
     fn a_very_long_response_is_cut_rather_than_dumped() {
         let mut session = started(vec![ImapCommand::Capability]);
         let mut junk = b"* 1 FETCH (BODYSTRUCTURE ".to_vec();

@@ -13,7 +13,8 @@ use super::{Authenticate, ImapBackend};
 use crate::imap::{ImapCommand, ImapSession, ImapTranscript, has_capability, lacks_capability};
 use crate::machine::{IoReady, Machine, Progress, ProtoError};
 use crate::quota::{Storage, tightest};
-use imap_proto::{QuotaResourceName, Response};
+use imap_proto::Response;
+use imap_proto::rfc2087::QuotaResourceName;
 
 /// The extension the walk needs.
 const QUOTA: &str = "QUOTA";
@@ -48,7 +49,7 @@ impl ImapBackend {
 /// text, as every answer that decides something is here.
 fn storage(transcript: &ImapTranscript) -> Option<Storage> {
     tightest(transcript.untagged.iter().flat_map(|u| {
-        match imap_proto::parser::parse_response(&u.raw) {
+        match imap_proto::Response::parse(&u.raw) {
             Ok((_, Response::Quota(quota))) => quota
                 .resources
                 .into_iter()

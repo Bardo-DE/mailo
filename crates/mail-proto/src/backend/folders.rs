@@ -68,12 +68,14 @@ pub(crate) fn listing(untagged: &[crate::Untagged], account: AccountId) -> Vec<F
     for u in untagged {
         let Ok((
             _,
-            imap_proto::Response::MailboxData(imap_proto::MailboxDatum::List {
-                name_attributes,
-                delimiter,
-                name,
-            }),
-        )) = imap_proto::parser::parse_response(&u.raw)
+            imap_proto::Response::MailboxData(imap_proto::MailboxDatum::List(
+                imap_proto::MailboxListData {
+                    name_attributes,
+                    delimiter,
+                    name,
+                },
+            )),
+        )) = imap_proto::Response::parse(&u.raw)
         else {
             continue;
         };

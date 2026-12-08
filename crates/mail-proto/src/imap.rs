@@ -1092,14 +1092,16 @@ impl ImapSession {
             // the response needs `self`; put back before anything returns. Moved, not copied: a
             // copy of a large `FETCH` on every read is quadratic in the message's size.
             let buf = std::mem::take(&mut self.buf);
-            let parsed = imap_proto::parser::parse_response(&buf);
+            let parsed = imap_proto::Response::parse(&buf);
             let (consumed, progress) = match parsed {
                 Ok((rest, response)) => {
                     let used = buf.len() - rest.len();
                     (used, self.absorb(&response, &buf[..used]))
                 }
-                // Not a failure: the rest is still on the wire.
-                Err(nom::Err::Incomplete(_)) => {
+                // Not a failure while the rest is still on the wire. Once the response's framing
+                // has ended (RFC 9051 §2.2.2: a line not announcing a literal ends it), more bytes
+                // cannot complete it: the parser asking for them means it could not read it.
+                Err(nom::Err::Incomplete(_)) if response_end(&buf).is_none() => {
                     self.buf = buf;
                     return self.read_more();
                 }
@@ -1387,11 +1389,19 @@ fn capabilities_in(response: &Response<'_>) -> Option<Vec<String>> {
     let atoms = match response {
         Response::Capabilities(atoms)
         | Response::Data {
-            code: Some(imap_proto::ResponseCode::Capabilities(atoms)),
+            outcome:
+                imap_proto::Outcome {
+                    code: Some(imap_proto::ResponseCode::Capabilities(atoms)),
+                    ..
+                },
             ..
         }
         | Response::Done {
-            code: Some(imap_proto::ResponseCode::Capabilities(atoms)),
+            outcome:
+                imap_proto::Outcome {
+                    code: Some(imap_proto::ResponseCode::Capabilities(atoms)),
+                    ..
+                },
             ..
         } => atoms,
         _ => return None,
@@ -1551,7 +1561,7 @@ impl Machine for ImapSession {
                 self.buf.extend_from_slice(&bytes);
                 if matches!(self.phase, Phase::Greeting) {
                     // The greeting is an untagged response; absorb it, then start commanding.
-                    return match imap_proto::parser::parse_response(&self.buf) {
+                    return match imap_proto::Response::parse(&self.buf) {
                         Ok((rest, response)) => {
                             let used = self.buf.len() - rest.len();
                             let text = String::from_utf8_lossy(&self.buf[..used])
@@ -1577,7 +1587,10 @@ impl Machine for ImapSession {
                             self.buf.drain(..used);
                             self.greeted(preauth)
                         }
-                        Err(nom::Err::Incomplete(_)) => self.read_more(),
+                        // As in `drain`: still arriving, or framed whole and unreadable.
+                        Err(nom::Err::Incomplete(_)) if response_end(&self.buf).is_none() => {
+                            self.read_more()
+                        }
                         Err(_) => {
                             let said = excerpt(&self.buf);
                             self.fail(ProtoError::Malformed(format!(
@@ -1701,7 +1714,7 @@ fn not_empty(untagged: &[Untagged], index: usize, mailbox: &str) -> Option<Proto
     let count = untagged
         .iter()
         .filter(|u| u.during == index)
-        .filter_map(|u| match imap_proto::parser::parse_response(&u.raw) {
+        .filter_map(|u| match imap_proto::Response::parse(&u.raw) {
             Ok((_, Response::MailboxData(imap_proto::MailboxDatum::Status { status, .. }))) => {
                 status.iter().find_map(|a| match a {
                     imap_proto::StatusAttribute::Messages(n) => Some(*n),
@@ -1804,6 +1817,35 @@ fn find_line(buf: &[u8]) -> Option<usize> {
     buf.windows(2).position(|w| w == b"\r\n").map(|i| i + 2)
 }
 
+/// Where the response at the start of `buf` ends, by its framing alone (RFC 9051 §2.2.2 and §4.3):
+/// a line that ends announcing a literal (`{n}` or `~{n}`, with `+` from LITERAL+) is followed by
+/// `n` bytes and the response goes on after them; any other line ends it. `None` while the
+/// response is still arriving.
+fn response_end(buf: &[u8]) -> Option<usize> {
+    let mut at = 0;
+    loop {
+        let end = at + find_line(&buf[at..])?;
+        let line = &buf[at..end - 2];
+        let Some(announced) = line
+            .strip_suffix(b"}")
+            .and_then(|l| Some(&l[l.iter().rposition(|b| *b == b'{')? + 1..]))
+            .map(|n| n.strip_suffix(b"+").unwrap_or(n))
+            .filter(|n| !n.is_empty() && n.iter().all(u8::is_ascii_digit))
+            .and_then(|n| {
+                n.iter().try_fold(0usize, |len, d| {
+                    len.checked_mul(10)?.checked_add(usize::from(d - b'0'))
+                })
+            })
+        else {
+            return Some(end);
+        };
+        at = end.checked_add(announced)?;
+        if at > buf.len() {
+            return None;
+        }
+    }
+}
+
 // The session never derives Debug: it holds ImapAuth.
 impl fmt::Debug for ImapSession {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -1812,5 +1854,33 @@ impl fmt::Debug for ImapSession {
             .field("queued", &self.commands.len())
             .field("untagged", &self.transcript.untagged.len())
             .finish()
+    }
+}
+
+#[cfg(test)]
+mod framing_tests {
+    use super::response_end;
+
+    #[test]
+    fn a_line_without_a_literal_ends_the_response() {
+        assert_eq!(response_end(b"* 1 EXISTS\r\n* 2"), Some(12));
+        assert_eq!(response_end(b"* 1 EXISTS"), None);
+    }
+
+    #[test]
+    fn a_literal_carries_the_response_past_its_line() {
+        let r = b"* 1 FETCH (BODY[] {5}\r\nab\r\nc)\r\n";
+        assert_eq!(response_end(r), Some(r.len()));
+        assert_eq!(response_end(&r[..r.len() - 3]), None);
+        assert_eq!(response_end(b"* 1 FETCH (BODY[] {5}\r\nab"), None);
+        // LITERAL+ and literal8 announce the same way.
+        assert_eq!(response_end(b"x {2+}\r\nab\r\n"), Some(12));
+        assert_eq!(response_end(b"x ~{2}\r\nab\r\n"), Some(12));
+    }
+
+    #[test]
+    fn braces_that_announce_no_length_are_text() {
+        assert_eq!(response_end(b"* OK {here}\r\n"), Some(13));
+        assert_eq!(response_end(b"* OK {}\r\n"), Some(9));
     }
 }

@@ -1584,7 +1584,7 @@ fn typed_fetches(
 ) -> Vec<(u32, Vec<imap_proto::AttributeValue<'static>>)> {
     untagged
         .iter()
-        .filter_map(|u| match imap_proto::parser::parse_response(&u.raw) {
+        .filter_map(|u| match imap_proto::Response::parse(&u.raw) {
             Ok((_, imap_proto::Response::Fetch(_, attrs))) => {
                 let uid = attrs.iter().find_map(|a| match a {
                     imap_proto::AttributeValue::Uid(uid) => Some(*uid),
