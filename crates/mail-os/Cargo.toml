@@ -25,28 +25,28 @@ fontique = { version = "0.13", default-features = false, features = ["system"] }
 # A newer mailo (`update`): the release's manifest is checked against Ed25519 and its file
 # against SHA-256, fetched over the client `mail_client::update::client` builds. All already in
 # the lock (ed25519-dalek and sha2 through pgp, the rest through the runtime), at these versions.
-base64 = { version = "0.22" }
+base64.workspace = true
 ed25519-dalek = { version = "2.2", default-features = false }
-reqwest = { version = "0.13", default-features = false }
-serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1" }
-sha2 = { version = "0.10" }
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
 
 # The unread count on the launcher entry (`launcher/session.rs`): one signal on the session bus.
 # Already in the lock through notify-rust and the keyring's Secret Service store, at this version
 # and with these (its default) features. MIT.
 [target.'cfg(not(any(target_os = "macos", windows)))'.dependencies]
-zbus = { version = "5.19" }
+zbus.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The login item's `SMAppService` call, which needs `unsafe`: the one crate allowed it.
 mail-appkit.workspace = true
-objc2 = "0.6"
+objc2.workspace = true
 # `NSWorkspace`'s mailto: handler and the request to change it (`mail_handler`), which hears its
 # answer in a block.
-block2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSBundle", "NSURL", "NSError", "NSFileManager"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSDockTile", "NSWorkspace", "block2"] }
+block2.workspace = true
+objc2-foundation = { workspace = true, features = ["NSFileManager"] }
+objc2-app-kit = { workspace = true, features = ["NSDockTile", "NSWorkspace", "block2"] }
 # The main queue, where the Dock tile's count is drawn when it is said on another thread
 # (`launcher/dock.rs`). Already in the lock through winit and objc2's crates, with these (its
 # default) features. Zlib OR Apache-2.0 OR MIT.
@@ -54,7 +54,7 @@ dispatch2 = "0.3"
 
 [dev-dependencies]
 # The updater's tests stage and swap in scratch folders.
-tempfile = { version = "3" }
+tempfile.workspace = true
 
 [lints]
 workspace = true

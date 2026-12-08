@@ -132,6 +132,55 @@ uuid        = { version = "1", features = ["v4", "serde"] }
 thiserror   = { version = "2" }
 # The logging facade the libraries write diagnostics through; mail-app installs the one logger.
 log         = { version = "0.4" }
+# The UI kit's own crates, at one tag: the window's crates name them through here so no two crates can
+# disagree on the version or on the features `ui-blitz` and `ui-harness` carry.
+keymap = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
+settings-store-fs = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
+settings-types = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
+ui-blitz = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2", features = ["pdf", "print", "spell"] }
+ui-components = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
+ui-harness = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2", features = ["pdf"] }
+ui-host-hooks = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
+ui-lint = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
+ui-settings = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2", features = ["dioxus"] }
+ui-shell = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
+# dioxus is an alpha, built from the fork patched in below.
+dioxus = "0.8.0-alpha.3"
+dioxus-ssr = "0.8.0-alpha.3"
+# The macOS bindings (`mail-os`, `mail-appkit`): each crate adds the AppKit and Foundation classes it calls.
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSError", "NSBundle", "NSURL"] }
+# tokio names no feature here: each crate says which it needs. Its default feature set is empty.
+tokio = "1"
+# Shared by two or more crates; each crate adds the features it needs.
+base64 = "0.22"
+blake3 = "1"
+encoding_rs = "0.8"
+flate2 = "1.1.10"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+hmac = "0.12"
+image = { version = "0.25.6", default-features = false, features = ["png"] }
+mail-parser = { version = "0.11", features = ["full_encoding"] }
+parking_lot = "0.12"
+pdfrum = { version = "0.5", default-features = false, features = ["vello-cpu"] }
+proptest = "1"
+psl = "2"
+rand = "0.8"
+regex = "1"
+reqwest = { version = "0.13", default-features = false }
+serde_json = "1"
+sha1 = "0.10"
+sha2 = "0.10"
+tempfile = "3"
+tokio-tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
+toml = "1"
+unicode-segmentation = "1"
+url = "2.5"
+webbrowser = "1.0"
+zbus = "5.19"
+zeroize = "1"
 # From the UI kit's pinned block (`docs/workspace-deps.toml` at the tag `mail-app`'s `ds` names),
 # copied verbatim: only the lines mailo names itself. The window reaches the Blitz
 # document through these to focus, select or scroll an element found by selector

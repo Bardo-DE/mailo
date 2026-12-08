@@ -17,10 +17,10 @@ authors = ["Po Hsuan Lai <pohsuanlai0208@gmail.com>"]
 mail-core = { workspace = true, features = ["keyring"] }
 mail-logic.workspace = true
 # `rt-multi-thread` for the application's one runtime, which the libraries are handed.
-tokio = { version = "1", features = ["rt", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["rt", "rt-multi-thread"] }
 
 [dev-dependencies]
-tempfile = { version = "3" }
+tempfile.workspace = true
 
 [lints]
 workspace = true

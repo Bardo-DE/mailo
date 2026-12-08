@@ -26,22 +26,22 @@ mail-mime.workspace = true
 mail-crypto = { workspace = true, features = ["openpgp"] }
 thiserror.workspace = true
 log.workspace = true
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync"] }
 tokio-rustls = { version = "0.26" }
 # TCP keepalive on the sockets this crate opens (`transport.rs`): tokio has no setter for it.
 # MIT OR Apache-2.0, already in the tree through tokio, at its version.
 socket2 = "0.6"
 # IMAP COMPRESS=DEFLATE (RFC 4978): raw DEFLATE on the connection, see `transport::Deflate`.
-flate2 = { version = "1.1.10" }
+flate2.workspace = true
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = { version = "1" }
 rustls-pki-types = { version = "1" }
-reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json", "charset", "http2"] }
-url = { version = "2.5" }
+reqwest = { workspace = true, features = ["rustls-no-provider", "json", "charset", "http2"] }
+url.workspace = true
 # A Camo relay's signature on an image URL (`remote_image/route.rs`); both already in the tree.
-hmac = "0.12"
-sha1 = "0.10"
-base64 = { version = "0.22" }
+hmac.workspace = true
+sha1.workspace = true
+base64.workspace = true
 # The system resolver, for `account_discover::Dns` (SRV and MX, RFC 6186) and BIMI's TXT lookups
 # (`lookup.rs`). MIT OR Apache-2.0; the system resolver's configuration, over tokio. Its
 # DNS-over-TLS/HTTPS features stay off.
@@ -60,9 +60,9 @@ testing = []
 
 [dev-dependencies]
 mail-net = { path = ".", features = ["testing"] }
-tokio = { version = "1", features = ["full", "test-util"] }
+tokio = { workspace = true, features = ["full", "test-util"] }
 jiff.workspace = true
-rand = "0.8"
+rand.workspace = true
 
 [lints]
 workspace = true

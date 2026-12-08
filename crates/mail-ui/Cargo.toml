@@ -13,20 +13,20 @@ authors = ["Po Hsuan Lai <pohsuanlai0208@gmail.com>"]
 [features]
 # What `mail-app`'s integration tests drive the window with (`testing`): off in the program.
 testing = ["dep:ui-harness"]
+# anyview's previews in the reader (`mail-ui-reader`'s `anyview`), named by `mail-app`.
+anyview = ["mail-ui-reader/anyview"]
 
 [dependencies]
 # The folder Open writes a part into before the system opens it (`reading/peek/part.rs`): made
 # fresh for each run, named so no one can guess it, and only its owner's.
-tempfile = { version = "3" }
+tempfile.workspace = true
 account-core.workspace = true
 base-url.workspace = true
 account-capability.workspace = true
 account-sheet.workspace = true
-account-wire.workspace = true
 account-provider.workspace = true
 # `CalendarStore`, which the window's calendar seam (`calendar.rs`) is built over.
 account-calendar.workspace = true
-account-client-inproc.workspace = true
 # `Secrets`, the seam the accounts service's service is built over; no store feature, so no keyring and no zbus.
 account-secrets.workspace = true
 mail-domain.workspace = true
@@ -63,13 +63,12 @@ jiff.workspace = true
 serde.workspace = true
 # What the window logs; the program installs the one logger it goes through.
 log.workspace = true
-serde_json = { version = "1" }
+serde_json.workspace = true
 # `sync` for the channel the Original frame's image fetches reach their worker through
 # (`ui/original/net.rs`); already in the tree through reqwest and ui-blitz.
-tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "time", "net", "io-util", "sync"] }
-reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json", "charset", "http2"] }
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time", "net", "io-util", "sync"] }
 # The renderer is the UI kit's `ui-blitz` (Blitz, drawn with wgpu); dioxus itself brings none.
-dioxus = { version = "0.8.0-alpha.3" }
+dioxus.workspace = true
 # the UI kit, the shared design system (github.com/Bardo-DE/bardo), pinned as the desktop manifest pins
 # it: the `.git` URL and the release's full rev, the release named after it. The same spelling as
 # every other consumer (anyview, the accounts service), or cargo holds two quires that no [patch] unifies.
@@ -79,58 +78,49 @@ dioxus = { version = "0.8.0-alpha.3" }
 # keymap, the keymap core the UI kit resolves keys with (actions, chords with a `Primary` modifier, the
 # display). the UI kit re-exports only `StandardAction`; mailo names `Action`, `AppAction`, `Context` and
 # `Chord` as well. The rev the UI kit pins (`docs/workspace-deps.toml`), so one keymap is built.
-keymap = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
-ui-components = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
+keymap.workspace = true
+ui-components.workspace = true
 # Settings I/O: `appearance.toml` (imported once from `appearance.json`), the settings portal.
-ui-settings = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2", features = ["dioxus"] }
-settings-store-fs = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
-ui-host-hooks = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
+ui-settings.workspace = true
+settings-store-fs.workspace = true
+ui-host-hooks.workspace = true
 # The account sheets' views: `ui_shell::accounts`, the parts the shell draws the same sheet with.
 # Only the accounts module is used; the shell's own surfaces (bar, dock, lock) are not drawn here.
-ui-shell = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
-# `mailo.toml`, and the `appearance.toml` written once on the first run after the move.
-toml = { version = "1" }
+ui-shell.workspace = true
 # The test driver (`Harness`, `Driver`, `Query`, `snapshot`; `pdf` is `Harness::pdf` for the print
 # tests), named by `testing` and by the window's own tests.
-ui-harness = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2", features = ["pdf"], optional = true }
+ui-harness = { workspace = true, optional = true }
 # The window: the UI kit's Blitz host (the window, its fonts, focus, clipboard, PDF output), and
 # `print`: the system's print dialog for a PDF (the desktop portal on Linux, else the PDF opened
 # in the viewer); `spell`: the composer's spelling, against the system's Hunspell dictionaries
 # (none is bundled); `pdf` also rasterises a PDF attachment's first page (`PdfFileThumb`).
-ui-blitz = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2", features = ["pdf", "print", "spell"] }
+ui-blitz.workspace = true
 blitz-dom = { workspace = true }
 dioxus-native-dom = { workspace = true }
-base64 = { version = "0.22" }
+base64.workspace = true
 # The pasted picture's pixels written out as PNG, the one form the body's picture is stored in.
 # Already in the lock through blitz-dom and arboard.
-image = { version = "0.25.6", default-features = false, features = ["png"] }
+image.workspace = true
 # Grapheme clusters for caret movement and backspace. Unicode Standard Annex #29.
-unicode-segmentation = { version = "1" }
+unicode-segmentation.workspace = true
 # Already a dependency of every id type. Named here for the ids the window makes and parses.
 uuid = { workspace = true }
 # Opens a browser sign-in's address from the Add account sheet. Already in the lock through
 # dioxus-native, at this version and with its default (empty) features. MIT OR Apache-2.0.
-webbrowser = { version = "1.0" }
-# A link read into its parts (`ui/original/consent.rs`) and a path made one (`ui/downloads/open.rs`).
-url = { version = "2.5" }
+webbrowser.workspace = true
 
-# The native file dialog beside the Import and Export sheets' typed path. Pinned at the version
-# dioxus-desktop linked when the window was a webview; moving it is a decision of its own.
-#
-# On Linux and the BSDs, through the desktop portal (and so from inside a Flatpak), with no GTK.
 [target.'cfg(not(any(target_os = "macos", windows)))'.dependencies]
-rfd = { version = "=0.17.2", default-features = false, features = ["xdg-portal"] }
 # Another program's ask to open a conversation (`handoff/bus.rs`): the session bus. Already in the lock through notify-rust and the
 # keyring's Secret Service store, at this version and with these (its default) features. MIT.
-zbus = { version = "5.19" }
+zbus.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The application delegate (open-URL, Dock reopen): the one crate allowed `unsafe`.
 mail-appkit.workspace = true
 
-# On macOS and Windows, the system's own dialog, which rfd uses with no feature at all.
-[target.'cfg(any(target_os = "macos", windows))'.dependencies]
-rfd = { version = "=0.17.2", default-features = false }
+[package.metadata.cargo-shear]
+# `mail-ui` itself is a dev-dependency below, to turn on its own `testing` feature for its unit tests.
+ignored = ["mail-ui"]
 
 [dev-dependencies]
 # The test driver (`ui-harness`) behind `testing`, on for the window's own tests.
@@ -152,23 +142,23 @@ account-secrets = { workspace = true, features = ["testing"] }
 # Provider icons, and the reader's attachment previews (`preview.rs`): PNG, JPEG, GIF and WebP,
 # decoded under size limits. Already in the lock through blitz-dom and the UI kit, with these codecs;
 # no other format is decoded, and SVG is never drawn.
-image = { version = "0.25.6", default-features = false, features = ["ico", "png", "jpeg", "gif", "webp"] }
+image = { workspace = true, features = ["ico", "jpeg", "gif", "webp"] }
 # The OS random number generator for OpenPGP key generation and sealing (`pgp/`) and S/MIME
 # sealing (`smime/`). rPGP's own `rand` generation; already in the tree. For every target: it had
 # been listed under Linux alone, where `pgp/` would not have built anywhere else.
-rand = "0.8"
+rand.workspace = true
 # `re:/pattern/`. Already in the tree; depended on directly so the size caps are ours.
-regex = { version = "1" }
+regex.workspace = true
 # A PDF attachment's later pages in the viewer (`preview.rs`): the UI kit rasterises only a first page.
 # The same version the UI kit names, so the tree holds one pdfrum.
 # The print tests read printouts back with it too (`ui/print/pdf_tests.rs`).
-pdfrum = { version = "0.5", default-features = false, features = ["vello-cpu"] }
+pdfrum.workspace = true
 # A paused clock, so a test drives the search box's debounce instead of sleeping through it.
-tokio = { version = "1", features = ["test-util"] }
-dioxus-ssr = { version = "0.8.0-alpha.3" }
+tokio = { workspace = true, features = ["test-util"] }
+dioxus-ssr.workspace = true
 uuid = { workspace = true }
 # The linter (`lint::assert_clean`, the markup lint): the UI kit's own crate, at the same tag.
-ui-lint = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
+ui-lint.workspace = true
 # The throwaway certificate authority the S/MIME tests build their fixtures with.
 mail-crypto = { workspace = true, features = ["testing"] }
 # The Maildir naming the import and export tests read a file with.

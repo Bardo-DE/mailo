@@ -21,13 +21,12 @@ mail-domain.workspace = true
 mail-net.workspace = true
 jiff.workspace = true
 thiserror.workspace = true
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync"] }
 # The PKCE verifier and state of a sign-in (account-oauth takes its randomness as arguments).
-rand = "0.8"
-url = { version = "2.5" }
-base64 = { version = "0.22" }
+rand.workspace = true
+base64.workspace = true
 serde = { workspace = true }
-serde_json = { version = "1" }
+serde_json.workspace = true
 uuid = { workspace = true }
 # The keyring's common API, with no store of its own; each platform's store is named below, under
 # its target. It serves the signing keys mailo keeps in its own store (`signing_store.rs`), which
@@ -36,7 +35,7 @@ keyring-core = { version = "1" }
 # A value too long for one entry (the Credential Manager's 2560 bytes) kept in several.
 account-keyring-chunked.workspace = true
 # An S/MIME private key on its way to and from the keyring is wiped after. Already in the tree.
-zeroize = { version = "1" }
+zeroize.workspace = true
 
 # Where secrets are kept, per platform, behind the `keyring` and `oo7` features. All MIT OR
 # Apache-2.0.
@@ -93,8 +92,9 @@ account-capability.workspace = true
 # Its own tests use the doubles it exports.
 mail-secrets = { path = ".", features = ["testing"] }
 account-secrets = { workspace = true, features = ["testing", "keyring"] }
-tokio = { version = "1", features = ["full", "test-util"] }
-tempfile = { version = "3" }
+tokio = { workspace = true, features = ["full", "test-util"] }
+tempfile.workspace = true
+url.workspace = true
 
 [lints]
 workspace = true

@@ -116,6 +116,16 @@ jobs:
       - name: The fork patches follow bardo's
         run: ./scripts/check-fork-patches.sh
 
+      # Cargo.toml hygiene: no dependency a crate does not use (cargo-shear), and every third-party
+      # dependency two or more crates name declared once in the workspace.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-shear
+      - name: No unused dependencies
+        run: cargo shear
+      - name: Shared dependencies are declared in the workspace
+        run: ./scripts/check-deps.sh
+
       # The portable core builds without our desktop's extras (design/36 section 4): the proxy,
       # until a macOS and a Windows runner say so themselves, for "no zbus transport needed".
       - name: Portable build (no desktop extras)

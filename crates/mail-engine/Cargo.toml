@@ -22,9 +22,8 @@ mail-store.workspace = true
 mail-mime.workspace = true
 mail-archive.workspace = true
 jiff.workspace = true
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync"] }
 uuid = { workspace = true }
-log.workspace = true
 
 [features]
 # Nothing is on by default.
@@ -39,15 +38,15 @@ mail-store = { workspace = true, features = ["testing"] }
 base-time.workspace = true
 account-provider.workspace = true
 account-secrets = { workspace = true, features = ["testing"] }
-base64 = { version = "0.22" }
-serde_json = { version = "1" }
-reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
-url = { version = "2.5" }
+base64.workspace = true
+serde_json.workspace = true
+reqwest = { workspace = true, features = ["rustls-no-provider"] }
+url.workspace = true
 # The DEFLATE the compression test builds its far end with.
-flate2 = { version = "1.1.10" }
+flate2.workspace = true
 # `test-util` for the tests that wait out a deadline on a paused clock (`silent_server`).
-tokio = { version = "1", features = ["full", "test-util"] }
-tempfile = { version = "3" }
+tokio = { workspace = true, features = ["full", "test-util"] }
+tempfile.workspace = true
 
 [lints]
 workspace = true

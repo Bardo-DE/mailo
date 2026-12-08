@@ -22,9 +22,9 @@ mail-accounts.workspace = true
 mail-domain.workspace = true
 mail-logic.workspace = true
 base-words = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
-settings-types = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
+settings-types.workspace = true
 settings-store = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
-settings-store-fs = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
+settings-store-fs.workspace = true
 serde.workspace = true
 mail-reader.workspace = true
 # The accounts service's account service, hosted in this process for the Add account window
@@ -39,16 +39,16 @@ account-client-inproc.workspace = true
 # `Secrets`, the seam the accounts service's service is built over; no store feature, so no keyring and no zbus.
 account-secrets.workspace = true
 # The channels the sheet's two ends speak through, and the task a browser wait runs on.
-tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "time", "sync"] }
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time", "sync"] }
 log.workspace = true
-serde_json = { version = "1" }
+serde_json.workspace = true
 # A link read into its host (`settings::url_with_host`).
-url = { version = "2.5" }
+url.workspace = true
 # `mailo.toml`'s edit keeps the file's keys and comments.
-toml = { version = "1" }
+toml.workspace = true
 
 [dev-dependencies]
-tempfile = { version = "3" }
+tempfile.workspace = true
 uuid.workspace = true
 mail-domain = { workspace = true, features = ["testing"] }
 # The store a test seeds (`mail_client::testing`): the program never has it.

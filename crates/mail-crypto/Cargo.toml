@@ -21,9 +21,9 @@ mail-domain.workspace = true
 mail-mime.workspace = true
 jiff.workspace = true
 thiserror.workspace = true
-base64 = { version = "0.22" }
+base64.workspace = true
 # The header block of a CMS signature's signed content is read with it (`smime/open.rs`).
-mail-parser = { version = "0.11", features = ["full_encoding"] }
+mail-parser.workspace = true
 # OpenPGP (`openpgp/`): rPGP, MIT OR Apache-2.0. Sequoia is LGPL and stays out.
 # Pure — it takes the random number generator and every instant as arguments, as this crate's
 # callers already hand it the clock. Default features off: the only default is BZip2 compression,
@@ -32,9 +32,9 @@ mail-parser = { version = "0.11", features = ["full_encoding"] }
 # reported as unreadable rather than guessed at.
 pgp = { version = "0.20", default-features = false, optional = true }
 # rPGP's own `rand` generation: its APIs take a `rand 0.8` `CryptoRng + Rng`.
-rand = { version = "0.8", optional = true }
+rand = { workspace = true, optional = true }
 # Web Key Directory: the SHA-1 of a local part names the key's file. Already in the tree via rPGP.
-sha1 = { version = "0.10", features = ["oid"], optional = true }
+sha1 = { workspace = true, features = ["oid"], optional = true }
 # rPGP's key builder takes its algorithm preferences as `SmallVec`s. Already in the tree.
 smallvec = { version = "1", optional = true }
 # S/MIME (`smime/`): the RustCrypto formats and primitives, all MIT OR Apache-2.0 and pure.
@@ -56,13 +56,13 @@ p384 = { version = "0.13", features = ["ecdsa"], optional = true }
 aes = { version = "0.8", optional = true }
 cbc = { version = "0.1", features = ["std"], optional = true }
 aes-gcm = { version = "0.10", optional = true }
-sha2 = { version = "0.10", features = ["oid"], optional = true }
-hmac = { version = "0.12", optional = true }
+sha2 = { workspace = true, features = ["oid"], optional = true }
+hmac = { workspace = true, optional = true }
 # A Verified Mark Certificate carries its logo gzipped (`vmc.rs`). Already in the tree
 # through usvg and reqwest.
-flate2 = { version = "1.1.10", optional = true }
+flate2 = { workspace = true, optional = true }
 signature = { version = "2", optional = true }
-zeroize = { version = "1", optional = true }
+zeroize = { workspace = true, optional = true }
 
 [features]
 # Nothing on: a dependent that signs, seals or reads a certificate names the feature it uses,
@@ -89,7 +89,7 @@ mail-crypto = { package = "mailo-crypto", path = ".", features = ["testing"] }
 # The values a test starts from (`mail_domain::testing`): the program never has them.
 mail-domain = { workspace = true, features = ["testing"] }
 # A directory for the S/MIME interoperability test to hand files to OpenSSL in.
-tempfile = { version = "3" }
+tempfile.workspace = true
 
 [lints]
 workspace = true

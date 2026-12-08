@@ -21,15 +21,15 @@ serde.workspace = true
 jiff.workspace = true
 uuid.workspace = true
 thiserror.workspace = true
-url = { version = "2.5" }
+url.workspace = true
 
 [features]
 # The values a test starts from (`mail_domain::testing`): off in the program.
 testing = []
 
 [dev-dependencies]
-serde_json = { version = "1" }
-proptest = { version = "1" }
+serde_json.workspace = true
+proptest.workspace = true
 # Its own tests use the same defaults the crates above do.
 mail-domain = { package = "mailo-domain", path = ".", features = ["testing"] }
 

@@ -34,35 +34,27 @@ mail-ui-kit.workspace = true
 mail-os.workspace = true
 mail-proto.workspace = true
 mail-pim.workspace = true
-mail-mime.workspace = true
-mail-reader.workspace = true
-mail-editor.workspace = true
 serde.workspace = true
-serde_json = { version = "1" }
 # What the window logs; the program installs the one logger it goes through.
 log.workspace = true
-tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "time", "net", "io-util", "sync"] }
-uuid = { workspace = true }
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time", "net", "io-util", "sync"] }
 # The renderer is the UI kit's `ui-blitz` (Blitz, drawn with wgpu); dioxus itself brings none.
-dioxus = { version = "0.8.0-alpha.3" }
+dioxus.workspace = true
 # keymap, the keymap core the UI kit resolves keys with. The rev the UI kit pins, so one keymap is built.
-keymap = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
+keymap.workspace = true
 # the UI kit, the shared design system, pinned as the desktop manifest pins it.
-ui-components = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
-ui-settings = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2", features = ["dioxus"] }
-settings-types = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
-ui-host-hooks = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
-ui-blitz = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2", features = ["pdf", "print", "spell"] }
-base64 = { version = "0.22" }
-toml = { version = "1" }
+ui-components.workspace = true
+ui-settings.workspace = true
+settings-types.workspace = true
+ui-host-hooks.workspace = true
+ui-blitz.workspace = true
+toml.workspace = true
 
 [dev-dependencies]
 # The values a test starts from (`mail_domain::testing`): the program never has them.
 mail-domain = { workspace = true, features = ["testing"] }
 mail-client = { workspace = true, features = ["testing"] }
 mail-ui-kit = { workspace = true, features = ["testing"] }
-dioxus-ssr = { version = "0.8.0-alpha.3" }
-tempfile = { version = "3" }
 
 [lints]
 workspace = true

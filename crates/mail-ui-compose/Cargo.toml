@@ -33,10 +33,10 @@ mail-os.workspace = true
 # What the window logs; the program installs the one logger it goes through.
 log.workspace = true
 # The runtime the composer's sends and saves run on.
-tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "time", "net", "io-util", "sync"] }
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time", "net", "io-util", "sync"] }
 jiff.workspace = true
 # The renderer is the UI kit's `ui-blitz` (Blitz, drawn with wgpu); dioxus itself brings none.
-dioxus = { version = "0.8.0-alpha.3" }
+dioxus.workspace = true
 # the UI kit, the shared design system (github.com/Bardo-DE/bardo), pinned as the desktop manifest pins
 # it: the `.git` URL and the release's full rev, the release named after it. The same spelling as
 # every other consumer (anyview, the accounts service), or cargo holds two quires that no [patch] unifies.
@@ -46,21 +46,18 @@ dioxus = { version = "0.8.0-alpha.3" }
 # keymap, the keymap core the UI kit resolves keys with (actions, chords with a `Primary` modifier, the
 # display). the UI kit re-exports only `StandardAction`; mailo names `Action`, `AppAction`, `Context` and
 # `Chord` as well. The rev the UI kit pins (`docs/workspace-deps.toml`), so one keymap is built.
-keymap = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
-ui-components = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
+keymap.workspace = true
+ui-components.workspace = true
 # The window: the UI kit's Blitz host (the window, its fonts, focus, clipboard, PDF output), and
 # `print`: the system's print dialog for a PDF (the desktop portal on Linux, else the PDF opened
 # in the viewer); `spell`: the composer's spelling, against the system's Hunspell dictionaries
 # (none is bundled); `pdf` also rasterises a PDF attachment's first page (`PdfFileThumb`).
-ui-blitz = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2", features = ["pdf", "print", "spell"] }
-base64 = { version = "0.22" }
+ui-blitz.workspace = true
+base64.workspace = true
 # The composer's document: the editor model the body is written in.
 mail-editor.workspace = true
 serde.workspace = true
-unicode-segmentation = { version = "1" }
-# The pasted picture's pixels written out as PNG, the one form the body's picture is stored in.
-# Already in the lock through blitz-dom and arboard.
-image = { version = "0.25.6", default-features = false, features = ["png"] }
+unicode-segmentation.workspace = true
 
 [dev-dependencies]
 # The values a test starts from (`mail_domain::testing`): the program never has them.
@@ -70,7 +67,7 @@ mail-domain = { workspace = true, features = ["testing"] }
 mail-client = { workspace = true, features = ["testing"] }
 # The doubles the kit's hooks are driven with (a host that records its asks, a dialog that answers).
 mail-ui-kit = { workspace = true, features = ["testing"] }
-tempfile = { version = "3" }
+tempfile.workspace = true
 
 [lints]
 workspace = true

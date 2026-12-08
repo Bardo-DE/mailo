@@ -23,13 +23,13 @@ todo = "allow"
 [dependencies]
 account-calendar.workspace = true
 # A oneshot to carry an EventKit answer back to the future that asked: `sync` only, no runtime.
-tokio = { version = "1", features = ["sync"], default-features = false }
+tokio = { workspace = true, features = ["sync"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSError", "NSAppleEventDescriptor", "NSAppleEventManager", "NSArray", "NSBundle", "NSDictionary", "NSUserNotification", "NSDate", "NSURL", "NSPredicate"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder"] }
-block2 = "0.6"
+objc2.workspace = true
+objc2-foundation = { workspace = true, features = ["NSAppleEventDescriptor", "NSAppleEventManager", "NSArray", "NSDictionary", "NSUserNotification", "NSDate", "NSPredicate"] }
+objc2-app-kit.workspace = true
+block2.workspace = true
 jiff.workspace = true
 objc2-event-kit = { version = "0.3", default-features = false, features = ["std", "block2", "EKEventStore", "EKEvent", "EKCalendar", "EKCalendarItem", "EKObject", "EKTypes", "EKSource"] }
 # The login item that starts `mailo watch` at login (`login.rs`): `SMAppService`, macOS 13 on.

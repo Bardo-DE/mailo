@@ -178,6 +178,9 @@ for s in scripts/check-*.sh; do bash "$s"; done
 - `check-fork-patches.sh`: the `[patch.crates-io]` block follows bardo's root block at the pinned tag: every
   entry for a package mailo builds is identical, and an extra entry is a fork crate at the rev bardo pins.
 - `check-nodef.sh`: every library crate builds with no default features.
+- `check-deps.sh`: a third-party dependency that two or more crates name is declared once in the root
+  `[workspace.dependencies]` and used with `workspace = true`; one named by a single crate stays inline.
+  CI also runs `cargo shear`, which fails on a dependency a crate does not use.
 
 A ratchet fails when a count rises, and also when it falls until the list is updated to match:
 the lists only shrink.

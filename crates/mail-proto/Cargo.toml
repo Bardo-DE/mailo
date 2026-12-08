@@ -21,7 +21,7 @@ mail-domain.workspace = true
 mail-mime.workspace = true
 jiff.workspace = true
 thiserror.workspace = true
-base64 = { version = "0.22" }
+base64.workspace = true
 # The secret text of a credential: kept out of `Debug` and zeroed when dropped.
 secrecy = { version = "0.10" }
 # A-labels for an envelope domain when the server did not list SMTPUTF8 (RFC 6531).
@@ -33,7 +33,7 @@ idna = "1"
 imap-proto = "0.16"
 nom = "7"
 # JMAP's requests and responses (`jmap`). Already in the lock through mail-runtime.
-serde_json = { version = "1" }
+serde_json.workspace = true
 
 [lints]
 workspace = true
@@ -41,7 +41,7 @@ workspace = true
 [dev-dependencies]
 # The values a test starts from (`mail_domain::testing`): the program never has them.
 mail-domain = { workspace = true, features = ["testing"] }
-proptest = { version = "1" }
+proptest.workspace = true
 jiff.workspace = true
 nom = "7"
 uuid = { workspace = true }

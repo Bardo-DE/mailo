@@ -181,11 +181,12 @@ deps = ["mail-client", "mail-core", "mail-edge", "mail-ui", "mail-ui-model", "ma
 dev = ["mail-os"]
 
 [crates.mail-cli]
-deps = ["mail-accounts", "mail-agent", "mail-client", "mail-core", "mail-edge", "mail-os", "mail-ui-model", "mailo-archive", "mailo-crypto", "mailo-domain", "mailo-logic", "mailo-mime", "mailo-pim", "mailo-proto", "mailo-reader"]
+deps = ["mail-accounts", "mail-agent", "mail-client", "mail-core", "mail-edge", "mail-os", "mail-ui-model", "mailo-crypto", "mailo-domain", "mailo-logic", "mailo-mime", "mailo-pim", "mailo-proto", "mailo-reader"]
+dev = ["mailo-archive"]
 
 [crates.mail-app]
-deps = ["mail-agent", "mail-cli", "mail-client", "mail-core", "mail-edge", "mail-intents", "mail-os", "mail-ui", "mail-ui-compose", "mail-ui-kit", "mail-ui-model", "mail-ui-reader", "mailo-domain", "mailo-logic"]
-dev = ["mail-accounts", "mailo-crypto", "mailo-mime", "mailo-reader"]
+deps = ["mail-agent", "mail-cli", "mail-client", "mail-core", "mail-edge", "mail-intents", "mail-os", "mail-ui", "mail-ui-kit", "mail-ui-model", "mailo-domain", "mailo-logic"]
+dev = ["mail-accounts", "mail-ui-compose", "mail-ui-reader", "mailo-mime", "mailo-reader"]
 
 # The window: the state, the kit, the feature crates, the shell.
 
@@ -193,7 +194,7 @@ dev = ["mail-accounts", "mailo-crypto", "mailo-mime", "mailo-reader"]
 deps = ["mail-accounts", "mail-client", "mailo-domain", "mailo-logic", "mailo-reader"]
 
 [crates.mail-ui-kit]
-deps = ["mail-accounts", "mail-client", "mail-os", "mail-ui-model", "mailo-crypto", "mailo-domain", "mailo-editor", "mailo-logic", "mailo-mime", "mailo-reader"]
+deps = ["mail-accounts", "mail-client", "mail-os", "mail-ui-model", "mailo-domain", "mailo-editor", "mailo-logic", "mailo-mime", "mailo-reader"]
 
 [crates.mail-ui-reader]
 deps = ["mail-appkit", "mail-client", "mail-os", "mail-ui-kit", "mail-ui-model", "mailo-crypto", "mailo-domain", "mailo-logic", "mailo-mime", "mailo-pim", "mailo-reader"]
@@ -205,7 +206,7 @@ deps = ["mail-client", "mail-os", "mail-ui-kit", "mail-ui-model", "mailo-domain"
 deps = ["mail-client", "mail-ui-kit", "mail-ui-model", "mailo-domain", "mailo-logic", "mailo-proto"]
 
 [crates.mail-ui-settings]
-deps = ["mail-client", "mail-os", "mail-ui-kit", "mail-ui-model", "mailo-domain", "mailo-editor", "mailo-logic", "mailo-mime", "mailo-pim", "mailo-proto", "mailo-reader"]
+deps = ["mail-client", "mail-os", "mail-ui-kit", "mail-ui-model", "mailo-domain", "mailo-logic", "mailo-pim", "mailo-proto"]
 
 [crates.mail-ui]
 deps = ["mail-appkit", "mail-client", "mail-os", "mail-ui-compose", "mail-ui-kit", "mail-ui-list", "mail-ui-model", "mail-ui-reader", "mail-ui-settings", "mailo-crypto", "mailo-domain", "mailo-editor", "mailo-logic", "mailo-mime", "mailo-pim", "mailo-proto", "mailo-reader"]

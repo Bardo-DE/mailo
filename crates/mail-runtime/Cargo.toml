@@ -27,35 +27,35 @@ mail-pim.workspace = true
 jiff.workspace = true
 thiserror.workspace = true
 log.workspace = true
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync"] }
-blake3 = { version = "1" }
-reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json", "charset", "http2"] }
-url = { version = "2.5" }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync"] }
+blake3.workspace = true
+reqwest = { workspace = true, features = ["rustls-no-provider", "json", "charset", "http2"] }
+url.workspace = true
 # Push for a Graph account (`graph/push.rs`): the WebSocket to the relay, over the TLS this crate
 # already opens (`transport.rs`). tungstenite is already in the tree at this version; only its
 # handshake, no TLS or connector of its own. MIT. futures-util (MIT OR Apache-2.0, already in the
 # tree) for the socket's `Stream` and `Sink`.
-tokio-tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
-futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
-base64 = { version = "0.22" }
+tokio-tungstenite.workspace = true
+futures-util = { workspace = true, features = ["sink"] }
+base64.workspace = true
 # A random WebSocket key (`graph/push.rs`).
-rand = "0.8"
+rand.workspace = true
 serde = { workspace = true }
-serde_json = { version = "1" }
+serde_json.workspace = true
 uuid = { workspace = true }
 # The registered domain of a host, for BIMI's organisational domain.
-psl = "2"
+psl.workspace = true
 # Brand logos (`bimi/`): an SVG drawn to pixels off the thread that draws the window. resvg
 # (Apache-2.0 OR MIT) over the usvg and tiny-skia already in the tree through Blitz. Default
 # features off: no system fonts, no raster images, so a logo can load nothing but itself.
 resvg = { version = "0.50", default-features = false }
 # The logo's cache key. Already here through S/MIME.
-sha2 = { version = "0.10" }
+sha2.workspace = true
 # A logo read as XML before it is drawn, to refuse what SVG Tiny PS leaves out. The parser usvg
 # already uses, at its version; it expands no entities and reads no DTD.
 roxmltree = { version = "0.21" }
 # An S/MIME private key on its way to and from the keyring is wiped after. Already in the tree.
-zeroize = { version = "1" }
+zeroize.workspace = true
 
 # The quarantine mark on files written out of a message (`quarantine.rs`). Already in the tree.
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -78,10 +78,10 @@ mail-store = { workspace = true, features = ["testing"] }
 # Its own tests use the doubles it exports.
 mail-runtime = { path = ".", features = ["testing"] }
 # `test-util` for the tests that wait out a deadline on a paused clock (`tests/runtime/drive.rs`).
-tokio = { version = "1", features = ["full", "test-util"] }
-tempfile = { version = "3" }
+tokio = { workspace = true, features = ["full", "test-util"] }
+tempfile.workspace = true
 # The sequences of outcomes `tests/runtime/settling.rs` holds the settlement to.
-proptest = { version = "1" }
+proptest.workspace = true
 # The throwaway mark verifying authority `tests/runtime/bimi.rs` builds its certificates with.
 mail-crypto = { workspace = true, features = ["testing"] }
 

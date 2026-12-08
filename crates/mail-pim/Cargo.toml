@@ -21,12 +21,12 @@ mail-domain.workspace = true
 thiserror.workspace = true
 jiff.workspace = true
 # Charsets named by vCard 2.1's `CHARSET` parameter. Already in the tree through reqwest.
-encoding_rs = { version = "0.8" }
+encoding_rs.workspace = true
 # The Windows zone names Outlook and Exchange write in `TZID`, as IANA ones (CLDR's table).
 windows-zones.workspace = true
 
 [dev-dependencies]
-proptest = { version = "1" }
+proptest.workspace = true
 
 [lints]
 workspace = true
