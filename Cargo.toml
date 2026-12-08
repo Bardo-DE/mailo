@@ -39,7 +39,6 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 authors = ["Po Hsuan Lai"]
 repository = "https://github.com/Bardo-DE/mailo"
-homepage = "https://github.com/Bardo-DE/mailo"
 # 1.85 is what the 2024 edition needs; 1.89 is what `std::fs::File::try_lock` needs, and the
 # daemon's "one per user" rule is built on it (`mail_app::ipc::bind`). The alternative was a
 # dependency — `fs4` or `rustix` — for a two-line call that std now has, on a release from

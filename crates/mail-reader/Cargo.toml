@@ -6,7 +6,6 @@ license.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 repository.workspace = true
-homepage.workspace = true
 description = "How a received message becomes what is read: untrusted HTML sanitized and lowered to blocks, plain text read, quoted tails folded, and the printed page. No I/O."
 readme = "README.md"
 keywords = ["email", "sanitize", "html", "reader"]

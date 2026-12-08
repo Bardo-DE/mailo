@@ -6,7 +6,6 @@ license.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 repository.workspace = true
-homepage.workspace = true
 description = "Sans-I/O state machines for IMAP, POP3, SMTP submission, JMAP and ManageSieve."
 readme = "README.md"
 keywords = ["email", "imap", "smtp", "pop3", "jmap"]

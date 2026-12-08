@@ -18,14 +18,13 @@ missing_debug_implementations = "warn"
 [lints.clippy]
 todo = "allow"
 
+# Every dependency is macOS-only: the crate is `#![cfg(target_os = "macos")]` and is empty elsewhere.
+[target.'cfg(target_os = "macos")'.dependencies]
 # The calendar store's trait and values, which EventKit implements here: the accounts service forbids `unsafe`,
 # so the macOS backend lives in this crate. No `eds`: nothing here reaches a bus.
-[dependencies]
 account-calendar.workspace = true
 # A oneshot to carry an EventKit answer back to the future that asked: `sync` only, no runtime.
 tokio = { workspace = true, features = ["sync"] }
-
-[target.'cfg(target_os = "macos")'.dependencies]
 objc2.workspace = true
 objc2-foundation = { workspace = true, features = ["NSAppleEventDescriptor", "NSAppleEventManager", "NSArray", "NSDictionary", "NSUserNotification", "NSDate", "NSPredicate"] }
 objc2-app-kit.workspace = true

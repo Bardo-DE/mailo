@@ -6,7 +6,6 @@ license.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 repository.workspace = true
-homepage.workspace = true
 description = "Mail at rest in files: mbox, Maildir, Apple Mail .emlx, Thunderbird and Google Takeout, read and written as pure bytes-in, values-out code."
 readme = "README.md"
 keywords = ["email", "mbox", "maildir", "emlx", "takeout"]

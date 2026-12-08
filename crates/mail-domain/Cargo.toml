@@ -6,7 +6,6 @@ license.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 repository.workspace = true
-homepage.workspace = true
 description = "The vocabulary of a mail client as plain data and pure functions: messages, threads, mailboxes, drafts, filters, views and threading."
 readme = "README.md"
 keywords = ["email", "mail", "imap", "threading"]
