@@ -7,6 +7,7 @@
 //! IME is composing in, since during a composition the document does not change at all.
 
 use dioxus::prelude::*;
+use mail_ui_model::copy;
 use ui_components::components::content::text_runs::RunTone;
 use ui_components::components::controls::button_model::Bezel;
 use ui_components::host::measure::MountedRef;
@@ -466,7 +467,14 @@ fn Obj(n: usize, object: Object, menu: bool, quoted: Fold, page: Signal<Page>) -
                             TextRun::new(who.clone(), RunTone::Strong),
                             TextRun::new(format!(", {when}"), RunTone::Faint),
                             TextRun::new(
-                                if open { " — Hide Quoted Text" } else { " — Show Quoted Text" },
+                                format!(
+                                    " — {}",
+                                    if open {
+                                        copy::menus::HIDE_QUOTED_TEXT
+                                    } else {
+                                        copy::menus::SHOW_QUOTED_TEXT
+                                    }
+                                ),
                                 RunTone::Faint,
                             ),
                         ]),

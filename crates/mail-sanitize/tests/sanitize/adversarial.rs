@@ -6,7 +6,7 @@
 //! shapes that exploit the parser rather than the filter, and every attribute that makes a
 //! browser fetch something without the reader clicking.
 
-use mail_reader::{SanitizePolicy, sanitize};
+use crate::support::{SanitizePolicy, sanitize};
 
 fn blocked() -> SanitizePolicy {
     SanitizePolicy::CURRENT
@@ -230,7 +230,17 @@ fn hostile_shapes_do_not_panic() {
         &unclosed,
         &"a".repeat(100_000),
     ] {
-        let out = sanitize(payload, blocked());
+        // What nests past the limit is refused whole; the rest is sanitized.
+        let out = match crate::support::sanitizer(blocked()).sanitize(payload) {
+            Ok(out) => out,
+            Err(error) => {
+                assert!(
+                    matches!(error.kind(), mail_sanitize::ErrorKind::LimitExceeded(_)),
+                    "{error}"
+                );
+                continue;
+            }
+        };
         assert!(!out.as_str().to_ascii_lowercase().contains("alert("));
     }
 }
@@ -239,20 +249,20 @@ fn hostile_shapes_do_not_panic() {
 /// run or fetch, their obfuscated values, and stray bytes between them.
 mod any_markup {
     use super::{FETCHERS, PAYLOADS, tags_of};
-    use cssparser::{ParseError, Parser, Token as Css};
+    use crate::support::{Css, RemoteImages, SanitizePolicy, sanitize};
+    use cssparser::{ParseError, Parser, Token as CssToken};
     use html5ever::buffer_queue::BufferQueue;
     use html5ever::tendril::StrTendril;
     use html5ever::tokenizer::{
         Tag, TagKind, Token, TokenSink, TokenSinkResult, Tokenizer, TokenizerOpts,
     };
-    use mail_reader::{RemoteImages, SanitizePolicy, Styles, sanitize};
     use proptest::prelude::*;
     use std::cell::RefCell;
 
     const POLICIES: [SanitizePolicy; 4] = [
         SanitizePolicy::CURRENT,
         SanitizePolicy {
-            styles: Styles::Kept,
+            css: Css::Scrubbed,
             ..SanitizePolicy::CURRENT
         },
         SanitizePolicy {
@@ -261,8 +271,7 @@ mod any_markup {
         },
         SanitizePolicy {
             remote_images: RemoteImages::Allowed,
-            styles: Styles::Kept,
-            ..SanitizePolicy::CURRENT
+            css: Css::Scrubbed,
         },
     ];
 
@@ -438,19 +447,21 @@ mod any_markup {
         fn walk(parser: &mut Parser<'_>) -> bool {
             while let Ok(token) = parser.next_including_whitespace_and_comments().cloned() {
                 match token {
-                    Css::UnquotedUrl(_) | Css::BadUrl(_) => return true,
-                    Css::AtKeyword(name) if name.eq_ignore_ascii_case("import") => return true,
-                    Css::Function(name)
+                    CssToken::UnquotedUrl(_) | CssToken::BadUrl(_) => return true,
+                    CssToken::AtKeyword(name) if name.eq_ignore_ascii_case("import") => {
+                        return true;
+                    }
+                    CssToken::Function(name)
                         if ["url", "src", "image", "image-set", "-webkit-image-set"]
                             .iter()
                             .any(|f| name.eq_ignore_ascii_case(f)) =>
                     {
                         return true;
                     }
-                    Css::Function(_)
-                    | Css::ParenthesisBlock
-                    | Css::SquareBracketBlock
-                    | Css::CurlyBracketBlock => {
+                    CssToken::Function(_)
+                    | CssToken::ParenthesisBlock
+                    | CssToken::SquareBracketBlock
+                    | CssToken::CurlyBracketBlock => {
                         let inner = parser
                             .parse_nested_block(|inner| Ok::<bool, ParseError<()>>(walk(inner)));
                         if inner.unwrap_or(false) {

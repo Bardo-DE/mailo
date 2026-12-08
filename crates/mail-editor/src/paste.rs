@@ -1,6 +1,6 @@
 //! A paste: clipboard HTML or plain text, turned into edits at the selection.
 
-use mail_reader::{RemoteImages, SanitizePolicy, Styles, from_html, sanitize};
+use mail_reader::{Css, RemoteImages, SanitizePolicy, from_html, sanitize};
 
 use crate::convert::{nodes_from_blocks, nodes_from_plain};
 use crate::doc::{Doc, Marks, Node, ParaKind, Pos, Range};
@@ -18,16 +18,21 @@ use crate::text::{grapheme_len, node_len, runs_text};
 /// italic as a span's `font-weight` and `font-style`; `from_html` reads those two, and the size,
 /// colour and font only in the form mailo writes them (`mail_reader`'s block styles), and no more.
 pub(crate) fn paste(doc: &Doc, selection: Range, event: &InputEvent) -> Result<Edit, OpError> {
+    let plain = || nodes_from_plain(event.data.as_deref().unwrap_or(""));
     let nodes = match &event.html {
         Some(html) => {
             let policy = SanitizePolicy {
-                styles: Styles::Kept,
+                css: Css::Scrubbed,
                 ..SanitizePolicy::CURRENT
             };
-            let safe = sanitize(html, policy);
-            nodes_from_blocks(&from_html(&safe, &[], RemoteImages::Blocked).blocks)
+            // HTML too large or too deep to sanitize is pasted as the clipboard's plain text, as
+            // a clipboard with no HTML is.
+            match sanitize(html, policy) {
+                Ok(safe) => nodes_from_blocks(&from_html(&safe, &[], RemoteImages::Blocked).blocks),
+                Err(_) => plain(),
+            }
         }
-        None => nodes_from_plain(event.data.as_deref().unwrap_or("")),
+        None => plain(),
     };
     let (mut ops, after) = without_selection(doc, selection)?;
     let start = selection.start;

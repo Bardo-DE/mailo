@@ -7,7 +7,7 @@
 //! family of plain words in single quotes and the kind its name says it falls back to),
 //! `text-align` from [`Align`] and `margin-left` in [`ParaStyle::INDENT_PX`] steps. Any other
 //! declaration, and any other value of these five, is not read and does not survive
-//! [`crate::sanitize`] under [`crate::Styles::Dropped`]: a sender's CSS never reaches the blocks,
+//! [`crate::sanitize`] under [`crate::Css::Removed`]: a sender's CSS never reaches the blocks,
 //! and a font a sender or a pasted page names its own way (`"Calibri",sans-serif`,
 //! `arial,sans-serif`) is dropped with it.
 

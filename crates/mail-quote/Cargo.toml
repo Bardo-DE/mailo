@@ -1,0 +1,39 @@
+[package]
+name = "mailo-quote"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Where the quoted tail of an email reply starts, in plain text and in HTML, and the line that introduces it (\"On Monday, Ada wrote:\") in many languages. No I/O, no dependencies."
+readme = "README.md"
+include = ["src/**", "tests/**", "build.rs", "attribution.toml", "LICENSE-*", "README.md", "Cargo.toml"]
+keywords = ["email", "reply", "quote", "attribution", "thread"]
+categories = ["email", "text-processing"]
+
+# Published as mailo-quote; used in code as `mail_quote`, as the workspace always has.
+[lib]
+name = "mail_quote"
+
+# No runtime dependency: `attribution.toml` is read when this crate is built, and written out as
+# a table (`build.rs`).
+[build-dependencies]
+toml.workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+unused_lifetimes = "warn"
+redundant_lifetimes = "warn"
+trivial_numeric_casts = "warn"
+
+[lints.clippy]
+allow_attributes_without_reason = "warn"
+clone_on_ref_ptr = "warn"
+unused_result_ok = "warn"

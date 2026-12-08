@@ -40,10 +40,12 @@ pub fn purpose_of(draft: &Draft) -> SignatureUse {
 /// way a draft's is, else its text.
 pub fn nodes_of(signature: &Signature) -> Vec<Node> {
     let nodes = match &signature.html {
-        Some(html) => {
-            let safe = sanitize(html, SanitizePolicy::CURRENT);
-            nodes_from_blocks(&from_html(&safe, &[], RemoteImages::Blocked).blocks)
-        }
+        // HTML too large or too deep to sanitize is no nodes, and the signature's text is read
+        // below as it is for a signature written without HTML.
+        Some(html) => match sanitize(html, SanitizePolicy::CURRENT) {
+            Ok(safe) => nodes_from_blocks(&from_html(&safe, &[], RemoteImages::Blocked).blocks),
+            Err(_) => Vec::new(),
+        },
         None => Vec::new(),
     };
     if nodes.iter().any(|node| !blank(node)) {

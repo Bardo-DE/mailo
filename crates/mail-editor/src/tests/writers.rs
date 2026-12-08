@@ -363,7 +363,8 @@ fn an_image_on_the_draft_is_written_by_its_content_id_and_reopens_by_it() {
         },
         remote: None,
     };
-    let safe = sanitize(&to_html(&image("cid:img1@mailo")), SanitizePolicy::CURRENT);
+    let safe =
+        sanitize(&to_html(&image("cid:img1@mailo")), SanitizePolicy::CURRENT).expect("sanitized");
     let parsed = from_html(&safe, &[part], RemoteImages::Blocked);
     assert_eq!(
         nodes_from_blocks(&parsed.blocks),

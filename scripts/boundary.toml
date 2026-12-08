@@ -34,14 +34,14 @@
 # vocabulary or the UI kit's capability probe (the desktop's accounts daemon), nor anyview (the attachment
 # peek and its card): only `mail-ui-reader` draws, behind its `anyview` feature.
 [[forbid]]
-crates = ["mailo-domain", "mailo-mime", "mailo-crypto", "mailo-archive", "mailo-proto", "mailo-pim", "mailo-editor", "mailo-reader", "mailo-logic", "mail-accounts"]
+crates = ["mailo-domain", "mailo-mime", "mailo-crypto", "mailo-archive", "mailo-proto", "mailo-pim", "mailo-editor", "mailo-sanitize", "mailo-quote", "mailo-reader", "mailo-logic", "mail-accounts"]
 reach_none = ["tokio", "rusqlite", "dioxus", "reqwest", "keyring-core", "account-client", "account-dbus", "ui-desktop", "zbus", "anyview-core", "anyview-peek"]
 
 # The pure crates that are published stand alone: they reach nothing of the desktop's accounts
 # service (the `account-*` and `base-*` packages of its repository) and not `mail-accounts`, the
 # one unpublished crate that meets it. What they need of an account is `mail-domain`'s own.
 [[forbid]]
-crates = ["mailo-domain", "mailo-mime", "mailo-crypto", "mailo-archive", "mailo-proto", "mailo-pim", "mailo-editor", "mailo-reader", "mailo-logic"]
+crates = ["mailo-domain", "mailo-mime", "mailo-crypto", "mailo-archive", "mailo-proto", "mailo-pim", "mailo-editor", "mailo-sanitize", "mailo-quote", "mailo-reader", "mailo-logic"]
 reach_none = ["account-*", "base-*", "mail-accounts"]
 
 # `mail-core` may use tokio and the network, but nothing that draws: the window's toolkit, the
@@ -97,6 +97,13 @@ names = ["dioxus*", "ui-*", "blitz*", "anyview*"]
 crates = ["mailo-crypto"]
 names = ["mailo-domain"]
 
+# `mailo-sanitize` and `mailo-quote` are libraries for any mail program: they name no mailo crate
+# (not the domain's types, not the parser, not the reader that is mailo's policy over them), so
+# they can be published and used on their own.
+[[forbid_direct]]
+crates = ["mailo-sanitize", "mailo-quote"]
+names = ["mailo-*"]
+
 # `mail-store` is the only crate that speaks SQL: above it the store is a typed API, and a test
 # that needs a row asks `mail_store::testing`.
 [[forbid_direct]]
@@ -138,8 +145,14 @@ deps = ["mailo-domain"]
 [crates.mailo-editor]
 deps = ["mailo-domain", "mailo-mime", "mailo-reader"]
 
+[crates.mailo-sanitize]
+deps = []
+
+[crates.mailo-quote]
+deps = []
+
 [crates.mailo-reader]
-deps = ["mailo-domain", "mailo-mime"]
+deps = ["mailo-domain", "mailo-mime", "mailo-quote", "mailo-sanitize"]
 
 [crates.mailo-logic]
 deps = ["mailo-archive", "mailo-domain", "mailo-editor", "mailo-mime", "mailo-pim", "mailo-proto", "mailo-reader"]
@@ -203,7 +216,7 @@ deps = ["mail-accounts", "mail-client", "mailo-domain", "mailo-logic", "mailo-mi
 deps = ["mail-accounts", "mail-client", "mail-os", "mail-ui-model", "mailo-domain", "mailo-editor", "mailo-logic", "mailo-mime", "mailo-reader"]
 
 [crates.mail-ui-reader]
-deps = ["mail-appkit", "mail-client", "mail-os", "mail-ui-kit", "mail-ui-model", "mailo-crypto", "mailo-domain", "mailo-logic", "mailo-mime", "mailo-pim", "mailo-reader"]
+deps = ["mail-appkit", "mail-client", "mail-os", "mail-ui-kit", "mail-ui-model", "mailo-crypto", "mailo-domain", "mailo-logic", "mailo-mime", "mailo-pim", "mailo-quote", "mailo-reader"]
 
 [crates.mail-ui-compose]
 deps = ["mail-client", "mail-os", "mail-ui-kit", "mail-ui-model", "mailo-domain", "mailo-editor", "mailo-logic", "mailo-mime", "mailo-reader"]

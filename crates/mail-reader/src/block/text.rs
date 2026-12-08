@@ -17,8 +17,8 @@ use super::kind::{Block, Span, first_strong, strip_overrides};
 use super::limits::{Limits, Reached};
 use super::linkify::linked;
 use super::style::ParaStyle;
-use crate::attribution::is_attribution;
 use mail_mime::{Delsp, Flowed};
+use mail_quote::is_attribution;
 
 pub(crate) struct TextOut {
     pub blocks: Vec<Block>,

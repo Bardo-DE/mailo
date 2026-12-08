@@ -33,12 +33,13 @@ use crate::block::{
     Block, Dir, Document, ImgSrc, ListKind, ParaStyle, Reached, Span, from_html_describing,
     from_text_keeping_lines,
 };
-use crate::sanitize::{RemoteImages, SanitizePolicy, sanitize};
+use crate::sanitize::{SanitizePolicy, sanitize};
 use crate::script::{Script, script_of, script_of_parsed};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use mail_domain::{Address, Body, Message, human_size};
 use mail_mime::Parsed;
+use mail_sanitize::RemoteImages;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
@@ -429,17 +430,22 @@ fn document(sheet: &Sheet<'_>) -> Option<Document> {
     let Some(parsed) = sheet.parsed else {
         return Some(from_text_keeping_lines(stored, mail_mime::Flowed::Fixed));
     };
-    Some(match parsed.html.as_deref() {
-        Some(html) => {
-            // Sanitized with remote URLs kept, then lowered with them blocked: the reader's
-            // two steps. The block parser keeps only the host of a blocked image, so the
-            // printout can say whose image is missing without holding an address to fetch.
-            // With the reader's consent the URLs stay, to be matched to what was fetched.
-            let policy = SanitizePolicy {
-                remote_images: RemoteImages::Allowed,
-                ..SanitizePolicy::CURRENT
-            };
-            let safe = sanitize(html, policy);
+    // Sanitized with remote URLs kept, then lowered with them blocked: the reader's two steps.
+    // The block parser keeps only the host of a blocked image, so the printout can say whose
+    // image is missing without holding an address to fetch. With the reader's consent the URLs
+    // stay, to be matched to what was fetched.
+    let policy = SanitizePolicy {
+        remote_images: RemoteImages::Allowed,
+        ..SanitizePolicy::CURRENT
+    };
+    // HTML too large or too deep to sanitize prints as the message's text, as a message with no
+    // HTML does.
+    let sanitized = parsed
+        .html
+        .as_deref()
+        .and_then(|html| sanitize(html, policy).ok());
+    Some(match sanitized {
+        Some(safe) => {
             let lowered = match sheet.remote {
                 Remote::Blocked => RemoteImages::Blocked,
                 Remote::Allowed(_) => RemoteImages::Allowed,

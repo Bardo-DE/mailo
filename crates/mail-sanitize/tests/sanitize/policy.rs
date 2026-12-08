@@ -1,6 +1,6 @@
 //! HTML from strangers, rendered in a WebView. Every dangerous token must be gone.
 
-use mail_reader::{RemoteImages, SanitizePolicy, sanitize};
+use crate::support::{RemoteImages, SanitizePolicy, sanitize};
 
 struct Case {
     name: &'static str,
@@ -301,7 +301,7 @@ fn policy_strips_active_content_and_gates_remote_images() {
 mod what_was_blocked {
     use super::*;
 
-    fn blocked(html: &str, images: RemoteImages) -> u32 {
+    fn blocked(html: &str, images: RemoteImages) -> usize {
         sanitize(
             html,
             SanitizePolicy {
@@ -315,7 +315,7 @@ mod what_was_blocked {
     /// `(name, html, images, count)`. A link is a click, not a fetch; a `cid:` image is this
     /// message's own bytes; a `javascript:` or `data:` src is dropped too, and offering to load
     /// it would put a button in front of a user whose only possible answer makes things worse.
-    const CASES: &[(&str, &str, RemoteImages, u32)] = &[
+    const CASES: &[(&str, &str, RemoteImages, usize)] = &[
         (
             "a dropped remote image is counted",
             r#"<p>hi</p><img src="https://tracker.test/pixel.gif">"#,
@@ -448,11 +448,11 @@ mod what_will_be_fetched {
 /// The reader's frame keeps the sender's layout: sheets, classes, presentational attributes.
 /// Whatever could fetch or run is gone from it all the same.
 mod kept_styles {
-    use mail_reader::{RemoteImages, SanitizePolicy, Styles, sanitize};
+    use crate::support::{Css, RemoteImages, SanitizePolicy, sanitize};
 
     fn kept(html: &str) -> String {
         let policy = SanitizePolicy {
-            styles: Styles::Kept,
+            css: Css::Scrubbed,
             ..SanitizePolicy::CURRENT
         };
         sanitize(html, policy).as_str().to_owned()
@@ -544,20 +544,20 @@ mod kept_styles {
         }
     }
 
-    /// A sender's element never carries one of mailo's own names (`mailo-inset`, the frame's
-    /// inset; `mailo-quote`, a folded quote), so the frame's rules for them reach only them:
-    /// such a class is dropped from the list it is in, and such an id, or a list of only such
-    /// classes, is dropped whole.
+    /// A sender's element never carries one of the program's reserved names (`app-inset`, say),
+    /// so the program's rules for its own elements reach only them: such a class is dropped
+    /// from the list it is in, and such an id, or a list of only such classes, is dropped
+    /// whole.
     #[test]
-    fn a_sender_s_element_carries_none_of_mailo_s_own_names() {
+    fn a_sender_s_element_carries_none_of_the_reserved_names() {
         let out = kept(
-            "<div class=\"lead MAILO-inset\" id=\"mailo-inset\">a</div>\
-             <p class=\"mailo-quote\" id=\"intro\">b</p><p class=\"mailorder\">c</p>",
+            "<div class=\"lead APP-inset\" id=\"app-inset\">a</div>\
+             <p class=\"app-quote\" id=\"intro\">b</p><p class=\"apple\">c</p>",
         );
         assert!(out.contains("<div class=\"lead\">a</div>"), "{out}");
         assert!(out.contains("<p id=\"intro\">b</p>"), "{out}");
-        assert!(out.contains("<p class=\"mailorder\">c</p>"), "{out}");
-        assert!(!out.to_ascii_lowercase().contains("mailo-"), "{out}");
+        assert!(out.contains("<p class=\"apple\">c</p>"), "{out}");
+        assert!(!out.to_ascii_lowercase().contains("app-"), "{out}");
     }
 
     #[test]

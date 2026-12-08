@@ -9,9 +9,9 @@ use super::html;
 use super::kind::{Document, Shape};
 use super::machine;
 use super::text;
-use crate::sanitize::{RemoteImages, SafeHtml};
 use mail_mime::Flowed;
 use mail_mime::ParsedPart;
+use mail_sanitize::{RemoteImages, Sanitized};
 
 /// Lower sanitized HTML to blocks.
 ///
@@ -20,14 +20,14 @@ use mail_mime::ParsedPart;
 /// URL, and passing [`RemoteImages::Blocked`] here records the host and drops
 /// the URL. A body sanitized with images already blocked has no URL left to
 /// name a host from.
-pub fn from_html(sanitized: &SafeHtml, parts: &[ParsedPart], images: RemoteImages) -> Document {
+pub fn from_html(sanitized: &Sanitized, parts: &[ParsedPart], images: RemoteImages) -> Document {
     lower_html(sanitized, parts, images, html::Unheld::Drop)
 }
 
 /// [`from_html`] for a printout: a `cid:` image that cannot be embedded leaves its
 /// description in the text instead of nothing.
 pub(crate) fn from_html_describing(
-    sanitized: &SafeHtml,
+    sanitized: &Sanitized,
     parts: &[ParsedPart],
     images: RemoteImages,
 ) -> Document {
@@ -35,7 +35,7 @@ pub(crate) fn from_html_describing(
 }
 
 fn lower_html(
-    sanitized: &SafeHtml,
+    sanitized: &Sanitized,
     parts: &[ParsedPart],
     images: RemoteImages,
     unheld: html::Unheld,

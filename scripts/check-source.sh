@@ -181,7 +181,7 @@ if library_code crates/mail-domain/src crates/mail-logic/src crates/mail-proto/s
 fi
 
 # Word lists are data, one home for each kind, read through a typed module with one matcher: the
-# words that introduce a quote are `crates/mail-reader/attribution.toml`'s (`mail_reader::attribution`),
+# words that introduce a quote are `crates/mail-quote/attribution.toml`'s (`mail_quote::is_attribution`),
 # the tracking parameters `crates/mail-reader/tracking.toml`'s, the one-time-code words
 # `crates/mail-logic/otp.toml`'s (`otp_words`), and the no-reply spellings
 # `crates/mail-domain/no_reply.toml`'s. None is spelled as a string in library code.
@@ -220,7 +220,7 @@ fi
 # platform keyring, the desktop's extras, the Secret Service or the test doubles. `mail-crypto`'s
 # halves and `mail-core`'s `pdf` and `mail-agent`'s `desktop` are the defaults a plain user expects; the rest the
 # program names. (`mail-app` is the program: its own `desktop` default is its build's choice.)
-for crate in mail-domain mail-mime mail-crypto mail-archive mail-pim mail-editor mail-reader mail-logic mail-store mail-proto mail-net mail-secrets mail-runtime mail-engine mail-agent mail-core; do
+for crate in mail-domain mail-mime mail-crypto mail-archive mail-pim mail-editor mail-sanitize mail-quote mail-reader mail-logic mail-store mail-proto mail-net mail-secrets mail-runtime mail-engine mail-agent mail-core; do
   if grep -E '^default[[:space:]]*=' "crates/$crate/Cargo.toml" | grep -E 'desktop|keyring|oo7|testing'; then
     echo "crates/$crate/Cargo.toml: a library's default features must not include desktop, keyring, oo7 or testing"
     fail=1

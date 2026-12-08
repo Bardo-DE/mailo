@@ -5888,6 +5888,7 @@ dependencies = [
  "mailo-logic",
  "mailo-mime",
  "mailo-pim",
+ "mailo-quote",
  "mailo-reader",
  "reqwest",
  "tempfile",
@@ -6079,21 +6080,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "mailo-quote"
+version = "0.1.0"
+dependencies = [
+ "toml",
+]
+
+[[package]]
 name = "mailo-reader"
 version = "0.1.0"
 dependencies = [
  "ammonia",
  "base64 0.22.1",
- "cssparser 0.38.0",
  "html5ever",
  "jiff",
  "mailo-domain",
  "mailo-mime",
+ "mailo-quote",
+ "mailo-sanitize",
  "percent-encoding",
  "proptest",
  "serde",
  "toml",
  "url",
+]
+
+[[package]]
+name = "mailo-sanitize"
+version = "0.1.0"
+dependencies = [
+ "ammonia",
+ "cssparser 0.38.0",
+ "html5ever",
+ "proptest",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

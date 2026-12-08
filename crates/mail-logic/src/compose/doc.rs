@@ -14,15 +14,18 @@ use mail_editor::{Doc, Node, Object, ParaKind, nodes_from_blocks, nodes_from_pla
 /// The document a stored draft holds: its HTML when the composer wrote one, else its text. Its
 /// images are found among `inline`, the draft's own pictures; one not there is dropped.
 pub fn doc_of(draft: &Draft, inline: &[ParsedPart]) -> Doc {
+    // `Draft.text` is `format=flowed`: its soft breaks are not the author's.
+    let from_text = || doc_from_text(&unflow(&draft.text, Delsp::No));
     let nodes = match &draft.html {
-        Some(html) => {
-            let safe = sanitize(html, SanitizePolicy::CURRENT);
-            separated(nodes_from_blocks(
+        // HTML too large or too deep to sanitize opens as the draft's text, as a draft with no
+        // HTML does.
+        Some(html) => match sanitize(html, SanitizePolicy::CURRENT) {
+            Ok(safe) => separated(nodes_from_blocks(
                 &from_html(&safe, inline, RemoteImages::Blocked).blocks,
-            ))
-        }
-        // `Draft.text` is `format=flowed`: its soft breaks are not the author's.
-        None => doc_from_text(&unflow(&draft.text, Delsp::No)),
+            )),
+            Err(_) => from_text(),
+        },
+        None => from_text(),
     };
     finish(nodes)
 }

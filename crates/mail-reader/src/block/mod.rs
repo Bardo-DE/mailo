@@ -1,6 +1,8 @@
 //! A message body as blocks a reader can draw.
 //!
-//! HTML is tokenized with the same html5ever ammonia used to serialize it.
+//! HTML is tokenized with the same html5ever ammonia used to serialize it (this crate's
+//! `html5ever` is pinned to ammonia's, as `mail-sanitize`'s is: see Cargo.toml). A different
+//! generation of the parser reading the sanitizer's output is where mutation XSS lives.
 //! There is no DOM and no `Block::Raw`: the only markup that leaves this
 //! module is what these types can say.
 

@@ -9,6 +9,8 @@ members = [
   "crates/mail-accounts",
   "crates/mail-pim",
   "crates/mail-editor",
+  "crates/mail-sanitize",
+  "crates/mail-quote",
   "crates/mail-reader",
   "crates/mail-logic",
   "crates/mail-store",
@@ -67,6 +69,8 @@ mail-crypto = { package = "mailo-crypto", path = "crates/mail-crypto", version =
 mail-mime   = { package = "mailo-mime", path = "crates/mail-mime", version = "0.1.0", default-features = false }
 mail-pim    = { package = "mailo-pim", path = "crates/mail-pim", version = "0.1.0" }
 mail-editor = { package = "mailo-editor", path = "crates/mail-editor", version = "0.1.0" }
+mail-sanitize = { package = "mailo-sanitize", path = "crates/mail-sanitize", version = "0.1.0" }
+mail-quote  = { package = "mailo-quote", path = "crates/mail-quote", version = "0.1.0" }
 mail-reader = { package = "mailo-reader", path = "crates/mail-reader", version = "0.1.0" }
 mail-logic = { package = "mailo-logic", path = "crates/mail-logic", version = "0.1.0" }
 mail-proto  = { package = "mailo-proto", path = "crates/mail-proto", version = "0.1.0" }
@@ -156,6 +160,13 @@ flate2 = "1.1.10"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 hex = "0.4"
 hmac = "0.12"
+# The sanitizer, and the parser it is built on. `html5ever` is pinned to ammonia 4.2's own,
+# deliberately: what mail-sanitize and mail-reader tokenize is the sanitizer's output, and it must
+# be read by the same parser that wrote it, not another generation (a parser differential is where
+# mutation XSS lives). ammonia does not re-export html5ever, so it is named here. If an ammonia
+# bump moves it, move this line in the same commit.
+ammonia = "4"
+html5ever = "0.40"
 image = { version = "0.25.6", default-features = false, features = ["png"] }
 mail-parser = { version = "0.11", features = ["full_encoding"] }
 # The extension <-> media type table (data only, no I/O); default features for the reverse lookup.

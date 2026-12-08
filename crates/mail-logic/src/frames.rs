@@ -5,11 +5,16 @@
 
 use mail_domain::{BlobId, Message, ThreadId};
 use mail_mime::Parsed;
-use mail_reader::{Prefer, SanitizePolicy};
+use mail_reader::{FrameWords, Prefer, SanitizePolicy};
 use std::sync::Arc;
 
 /// What a rendering is cached under: the bytes, the policy, and which body was preferred.
 pub type Key = (BlobId, SanitizePolicy, Prefer);
+
+/// What a frame's document says in its own right, which it cannot take from the window's copy:
+/// the toggle a folded quote sits behind. Where the printout's [`LABELS`](crate::html_document::LABELS)
+/// are, for the same reason.
+pub const FRAME_WORDS: FrameWords<'static> = FrameWords::new("Show Quoted Text");
 
 /// Raw mail, in bytes, that the reader renders on the frame that draws it. A conversation nobody
 /// rendered ahead (one opened from a search, far down the list) would otherwise hold that frame

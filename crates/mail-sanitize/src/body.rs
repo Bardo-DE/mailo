@@ -3,8 +3,13 @@
 //! html5ever's tokenizer (the first `body` start tag), written as one declaration list for the
 //! frame's own `<body style>`, and scrubbed like any other style. The tokenizer stops at that
 //! tag, and does not start when the markup has no `<body` in it to find.
+//!
+//! The tokenizer has no tree builder over it, so it does not know that the text of a `<textarea>`,
+//! `<title>` or `<style>` is not markup: a `<body ...>` written there is read as the body's. What
+//! it gives is scrubbed like any other style, so a sender can only style the frame's own body in
+//! a way a browser would not have read; nothing that fetches or runs gets through.
 
-use super::css::{self, Context};
+use crate::css::{self, Context, Settings};
 use html5ever::TokenizerResult;
 use html5ever::buffer_queue::BufferQueue;
 use html5ever::tendril::StrTendril;
@@ -54,7 +59,7 @@ fn colour(value: &str) -> Option<&str> {
 
 /// The first `<body>`'s `bgcolor`, `text` and `style`, as one scrubbed declaration list, or
 /// `None` when it has none of them.
-pub(super) fn body_style(html: &str) -> Option<String> {
+pub(crate) fn body_style(html: &str, cx: &Settings<'_>) -> Option<String> {
     // A body start tag is `<` and the name `body` in any case, so markup without that has none.
     if !html
         .as_bytes()
@@ -99,7 +104,7 @@ pub(super) fn body_style(html: &str) -> Option<String> {
     }
     // The inline style last, so it wins over the attributes as it does in a browser.
     if let Some(style) = tag.attrs.iter().find(|a| &*a.name.local == "style") {
-        let scrubbed = css::scrub(style.value.as_ref(), Context::Declarations);
+        let scrubbed = css::scrub(style.value.as_ref(), Context::Declarations, cx);
         let trimmed = scrubbed.trim().trim_end_matches(';');
         if !trimmed.is_empty() {
             declarations.push(trimmed.to_owned());
@@ -110,7 +115,17 @@ pub(super) fn body_style(html: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::body_style;
+    use super::{Settings, body_style};
+
+    fn read(html: &str) -> Option<String> {
+        body_style(
+            html,
+            &Settings {
+                prefix: None,
+                max_depth: 64,
+            },
+        )
+    }
 
     #[test]
     fn the_body_s_colours_and_style_are_kept_and_scrubbed() {
@@ -137,7 +152,7 @@ mod tests {
             ),
         ];
         for (html, want) in CASES {
-            assert_eq!(body_style(html).as_deref(), *want, "{html}");
+            assert_eq!(read(html).as_deref(), *want, "{html}");
         }
     }
 }

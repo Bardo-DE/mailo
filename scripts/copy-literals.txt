@@ -67,7 +67,7 @@ crates/mail-ui-compose/src/compose/protection.rs 22
 crates/mail-ui-compose/src/compose/receipt.rs 5
 crates/mail-ui-compose/src/compose/recipients.rs 3
 crates/mail-ui-compose/src/compose/remind.rs 11
-crates/mail-ui-compose/src/compose/render.rs 7
+crates/mail-ui-compose/src/compose/render.rs 5
 crates/mail-ui-compose/src/compose/seal.rs 20
 crates/mail-ui-compose/src/compose/surface.rs 1
 crates/mail-ui-compose/src/compose/templates.rs 10

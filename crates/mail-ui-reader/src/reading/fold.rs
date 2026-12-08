@@ -54,7 +54,7 @@ pub(super) fn snippet(message: &Message) -> String {
         .text()
         .unwrap_or_default()
         .lines()
-        .take_while(|line| !mail_reader::attribution::is_attribution(line))
+        .take_while(|line| !mail_quote::is_attribution(line))
         .filter(|line| !line.trim_start().starts_with('>'))
         .flat_map(str::split_whitespace)
         .take(WORDS)

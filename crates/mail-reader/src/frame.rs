@@ -5,8 +5,9 @@
 //! opened, the body it opened to. Whoever renders often keeps the answers; this keeps none.
 //!
 //! What a reply quotes of the message it answers is folded behind a small toggle in the
-//! document itself ([`crate::quote`]), so the reader keeps no state for it.
+//! document itself (`fold.rs`, over `mail-quote`), so the reader keeps no state for it.
 
+use crate::fold;
 use crate::{SanitizePolicy, escape_html};
 use mail_domain::{Body, Message};
 
@@ -78,6 +79,22 @@ pub enum Prefer {
     Plain,
 }
 
+/// The words a frame's document says itself, which the document cannot reach the window's copy
+/// for: the caller passes them, as a printout's [`Labels`](crate::Labels) are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct FrameWords<'a> {
+    /// The hover text and accessible name of the toggle a folded quote sits behind.
+    pub show_quoted: &'a str,
+}
+
+impl<'a> FrameWords<'a> {
+    /// Words for a frame whose quote toggle says `show_quoted`.
+    pub const fn new(show_quoted: &'a str) -> Self {
+        Self { show_quoted }
+    }
+}
+
 /// What a rendering was made from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
@@ -92,6 +109,7 @@ pub enum Source {
 /// asked once, here, so a seal opened while it renders cannot leave a cache believing the
 /// plaintext is the blob's.
 ///
+/// `words` are what the frame's document says in its own right (the quote toggle's text).
 /// `unsealed` is the body OpenPGP or S/MIME opened `message` to, when it has been opened.
 /// `stored` is the parsed body of the stored bytes, asked for only when nothing was opened:
 /// reading those bytes is the caller's, so this takes the answer and does no reading.
@@ -99,6 +117,7 @@ pub fn frame_of(
     message: &Message,
     policy: SanitizePolicy,
     prefer: Prefer,
+    words: &FrameWords<'_>,
     unsealed: &dyn Fn(&Message) -> Option<mail_mime::Parsed>,
     stored: &dyn Fn(&Message) -> Option<mail_mime::Parsed>,
 ) -> (FrameBody, Source) {
@@ -110,10 +129,10 @@ pub fn frame_of(
                 None => (stored(message), Source::Stored),
             };
             let Some(parsed) = parsed else {
-                return (plain_frame(text.as_deref().unwrap_or("")), source);
+                return (plain_frame(text.as_deref().unwrap_or(""), words), source);
             };
             (
-                chosen_frame(&parsed, text.as_deref(), policy, prefer),
+                chosen_frame(&parsed, text.as_deref(), policy, prefer, words),
                 source,
             )
         }
@@ -128,32 +147,42 @@ fn chosen_frame(
     stored: Option<&str>,
     policy: SanitizePolicy,
     prefer: Prefer,
+    words: &FrameWords<'_>,
 ) -> FrameBody {
     let text = parsed
         .text
         .as_deref()
         .filter(|text| !text.trim().is_empty());
+    let plain = || plain_frame(parsed.text.as_deref().or(stored).unwrap_or(""), words);
     match (parsed.html.as_deref(), prefer, text) {
-        (Some(_), Prefer::Plain, Some(text)) => plain_frame(text),
-        (Some(html), ..) => html_frame(html, parsed, policy),
-        (None, ..) => plain_frame(parsed.text.as_deref().or(stored).unwrap_or("")),
+        (Some(_), Prefer::Plain, Some(text)) => plain_frame(text, words),
+        // HTML too large or too deep to sanitize is shown as the message's text, as a message
+        // with no HTML is.
+        (Some(html), ..) => html_frame(html, parsed, policy, words).unwrap_or_else(plain),
+        (None, ..) => plain(),
     }
 }
 
-fn html_frame(html: &str, parsed: &mail_mime::Parsed, policy: SanitizePolicy) -> FrameBody {
-    let safe = crate::sanitize(html, policy);
+/// The frame for `html`, or `None` when it cannot be sanitized (past the sanitizer's limits).
+fn html_frame(
+    html: &str,
+    parsed: &mail_mime::Parsed,
+    policy: SanitizePolicy,
+    words: &FrameWords<'_>,
+) -> Option<FrameBody> {
+    let safe = crate::sanitize(html, policy).ok()?;
     let blocked_remote = safe.blocked_remote() > 0;
     let fetches = safe.remote_fetches().to_vec();
-    let folded = crate::quote::fold_html(safe.as_str());
+    let folded = fold::fold_html(safe.as_str(), words.show_quoted);
     let (embedded, inline) =
         mail_mime::embed_inline_listed(&folded, &parsed.attachments, mail_mime::INLINE_BUDGET);
-    FrameBody::Present {
+    Some(FrameBody::Present {
         html: frame_document(&html_sheet(), safe.body_style(), &embedded),
         blocked_remote,
         fetches,
         plain: false,
         inline,
-    }
+    })
 }
 
 /// The type a frame's document is set in, a mail client's own: the system's sans rather than
@@ -225,7 +254,7 @@ fn html_sheet() -> String {
          h2 {{ font-size: 1.3em; line-height: 1.25; margin: .9em 0 .35em; }} \
          h3 {{ font-size: 1.15em; margin: .8em 0 .3em; }} h4 {{ font-size: 1em; margin: .7em 0 .3em; }} \
          a {{ color: {FRAME_LINK}; }} {} {}",
-        crate::quote::stylesheet(FRAME_INK_SOFT),
+        fold::stylesheet(FRAME_INK_SOFT),
         found_sheet()
     )
 }
@@ -260,7 +289,7 @@ fn plain_sheet() -> String {
          overflow-wrap: anywhere; }} {} \
          @media (prefers-color-scheme: dark) {{ body {{ color: {FRAME_INK_DARK}; }} \
          details.mailo-quote > summary {{ color: {FRAME_INK_DARK}; }} }} {}",
-        crate::quote::stylesheet(FRAME_INK_SOFT),
+        fold::stylesheet(FRAME_INK_SOFT),
         found_sheet()
     )
 }
@@ -278,12 +307,12 @@ fn frame_document(stylesheet: &str, body_style: Option<&str>, body: &str) -> Str
     )
 }
 
-fn plain_frame(text: &str) -> FrameBody {
+fn plain_frame(text: &str, words: &FrameWords<'_>) -> FrameBody {
     FrameBody::Present {
         html: frame_document(
             &plain_sheet(),
             None,
-            &crate::quote::fold_plain(text, escape_html),
+            &fold::fold_plain(text, words.show_quoted, escape_html),
         ),
         blocked_remote: false,
         fetches: Vec::new(),
@@ -296,6 +325,9 @@ fn plain_frame(text: &str) -> FrameBody {
 mod tests {
     use super::*;
 
+    /// What the caller's words are in these tests.
+    const WORDS: FrameWords<'static> = FrameWords::new("Show Quoted Text");
+
     /// The sender's `<body>` colours reach the frame's own body, after the base stylesheet, so they
     /// win over its white; and the base stylesheet leaves an image's size to its attributes.
     #[test]
@@ -303,7 +335,8 @@ mod tests {
         let safe = crate::sanitize(
             "<body bgcolor=\"#f3f1ec\" style=\"padding:0\"><p>Hi</p></body>",
             SanitizePolicy::FRAME,
-        );
+        )
+        .expect("sanitized");
         let page = frame_document(&html_sheet(), safe.body_style(), safe.as_str());
         assert!(
             page.contains(&format!(
@@ -329,7 +362,7 @@ mod tests {
         let raw = include_str!("../tests/fixtures/flush-notice.eml");
         let parsed = mail_mime::parse(raw.as_bytes()).expect("the notice parses");
         let html = parsed.html.as_deref().expect("its HTML part");
-        let body = html_frame(html, &parsed, SanitizePolicy::FRAME);
+        let body = html_frame(html, &parsed, SanitizePolicy::FRAME, &WORDS).expect("sanitized");
         let page = body.frame_html().expect("present");
         assert!(
             page.contains("<body style=\"margin:0;padding:0;background-color:#ffffff;")
@@ -350,7 +383,9 @@ mod tests {
             parsed.html.as_deref().expect("html"),
             &parsed,
             SanitizePolicy::FRAME,
-        );
+            &WORDS,
+        )
+        .expect("sanitized");
         let page = body.frame_html().expect("present");
         assert_eq!(
             page.matches("class=\"mailo-inset").count(),
@@ -388,7 +423,8 @@ mod tests {
     /// A reply's quoted tail reaches both frames folded, behind the toggle.
     #[test]
     fn a_quoted_tail_is_folded_in_either_frame() {
-        let FrameBody::Present { html, .. } = plain_frame("Yes.\n\nOn Mon, Ada wrote:\n> Ten?\n")
+        let FrameBody::Present { html, .. } =
+            plain_frame("Yes.\n\nOn Mon, Ada wrote:\n> Ten?\n", &WORDS)
         else {
             panic!("a plain frame is present");
         };
@@ -401,10 +437,11 @@ mod tests {
             b"Content-Type: text/html\r\n\r\n<p>Yes.</p><blockquote>Ten?</blockquote>",
         )
         .unwrap();
-        let FrameBody::Present { html, .. } = html_frame(
+        let Some(FrameBody::Present { html, .. }) = html_frame(
             parsed.html.as_deref().unwrap(),
             &parsed,
             SanitizePolicy::FRAME,
+            &WORDS,
         ) else {
             panic!("an html frame is present");
         };
@@ -413,6 +450,24 @@ mod tests {
                 && html.contains("<blockquote>Ten?</blockquote></div></details>"),
             "{html}"
         );
+    }
+
+    /// HTML nested past the sanitizer's limit is shown as the message's text, not as nothing.
+    #[test]
+    fn html_too_deep_to_sanitize_shows_the_text() {
+        let deep = "<div>".repeat(100_000);
+        let raw = format!(
+            "MIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=\"b\"\r\n\r\n\
+             --b\r\nContent-Type: text/plain\r\n\r\nPlain words\r\n\
+             --b\r\nContent-Type: text/html\r\n\r\n{deep}Rich\r\n--b--\r\n"
+        );
+        let parsed = mail_mime::parse(raw.as_bytes()).expect("a message");
+        let FrameBody::Present { html, plain, .. } =
+            chosen_frame(&parsed, None, SanitizePolicy::FRAME, Prefer::Html, &WORDS)
+        else {
+            panic!("a frame is present");
+        };
+        assert!(plain && html.contains("Plain words"), "{html}");
     }
 
     /// Which body a frame shows, by what the message carries and what the reader prefers: the
@@ -459,7 +514,7 @@ mod tests {
         for (case, raw, prefer, plain_wanted, words) in cases {
             let parsed = mail_mime::parse(raw.as_bytes()).expect("a message");
             let FrameBody::Present { html, plain, .. } =
-                chosen_frame(&parsed, None, SanitizePolicy::FRAME, prefer)
+                chosen_frame(&parsed, None, SanitizePolicy::FRAME, prefer, &WORDS)
             else {
                 panic!("{case}: a frame is present");
             };
@@ -484,7 +539,7 @@ mod tests {
 
     #[test]
     fn text_is_escaped_into_the_plain_frame() {
-        let FrameBody::Present { html, .. } = plain_frame("a <b> & \"c\"") else {
+        let FrameBody::Present { html, .. } = plain_frame("a <b> & \"c\"", &WORDS) else {
             panic!("a plain frame is present");
         };
         assert!(html.contains("a &lt;b&gt; &amp; &quot;c&quot;"), "{html}");
@@ -507,7 +562,9 @@ mod tests {
             parsed.html.as_deref().expect("html"),
             &parsed,
             SanitizePolicy::FRAME,
-        );
+            &WORDS,
+        )
+        .expect("sanitized");
         let html = body.frame_html().expect("present");
         let at = html.find("data:image/png;base64,").expect("embedded");
         let uri = &html[at..at + html[at..].find('"').expect("closed")];
@@ -517,6 +574,9 @@ mod tests {
         assert_eq!(body.inline_part("cid:<gone@x>").as_deref(), Some("gone@x"));
         assert_eq!(body.inline_part("https://cdn.example.test/a.png"), None);
         assert_eq!(body.inline_part("data:image/png;base64,R0lGODlh"), None);
-        assert_eq!(plain_frame("cid:logo@x").inline_part("cid:logo@x"), None);
+        assert_eq!(
+            plain_frame("cid:logo@x", &WORDS).inline_part("cid:logo@x"),
+            None
+        );
     }
 }

@@ -15,6 +15,7 @@ pub use mail_logic::frames::{FIRST_PAGE, INLINE_BYTES, Key, Sent, Unsealed, ahea
 
 use crate::error::Logged;
 use mail_domain::{Message, ThreadId};
+use mail_logic::frames::FRAME_WORDS;
 use mail_mime::Parsed;
 use mail_reader::{FrameBody, Prefer, SanitizePolicy, Source, frame_of};
 use mail_store::{SqliteStore, Store};
@@ -34,15 +35,22 @@ pub fn render(
     prefer: Prefer,
     unsealed: &dyn Fn(&Message) -> Option<Parsed>,
 ) -> (FrameBody, Source) {
-    frame_of(message, policy, prefer, unsealed, &|message| {
-        let raw = message.body.raw()?;
-        // A reader, not the writer: a sync's ingest holds the writer for a whole batch.
-        let bytes = store
-            .blobs()
-            .get(raw)
-            .or_log("a message's bytes could not be read")?;
-        mail_mime::parse(&bytes).ok()
-    })
+    frame_of(
+        message,
+        policy,
+        prefer,
+        &FRAME_WORDS,
+        unsealed,
+        &|message| {
+            let raw = message.body.raw()?;
+            // A reader, not the writer: a sync's ingest holds the writer for a whole batch.
+            let bytes = store
+                .blobs()
+                .get(raw)
+                .or_log("a message's bytes could not be read")?;
+            mail_mime::parse(&bytes).ok()
+        },
+    )
 }
 
 /// How much rendered html to keep, in bytes. A long newsletter is a few hundred kilobytes.

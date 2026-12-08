@@ -51,6 +51,10 @@ pub const SHOW_SNIPPETS: &str = "Show Snippets";
 pub const HIDE_SNIPPETS: &str = "Hide Snippets";
 pub const SHOW_LABELS: &str = "Show Labels";
 pub const HIDE_LABELS: &str = "Hide Labels";
+/// A folded quote's toggle: the reader frame's words (a frame cannot read the window's copy, so
+/// they are kept beside its other words in `mail_logic::frames`), and the composer's.
+pub const SHOW_QUOTED_TEXT: &str = mail_logic::frames::FRAME_WORDS.show_quoted;
+pub const HIDE_QUOTED_TEXT: &str = "Hide Quoted Text";
 pub const SYNC_NOW: &str = "Sync Now";
 
 // A folder's ⋯.

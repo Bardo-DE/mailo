@@ -415,7 +415,7 @@ fn only_the_composer_s_styles_come_back_from_html() {
                 <span style=\"color:#123456;font-size:large\">a</span>\
                 <span style=\"color:#9334E6;background:url(https://t.example/p)\">b</span></p>\
                 <div style=\"margin-left:40px;text-align:justify\">c</div>";
-    let safe = sanitize(html, SanitizePolicy::CURRENT);
+    let safe = sanitize(html, SanitizePolicy::CURRENT).expect("sanitized");
     assert!(!safe.as_str().contains("13px"), "{}", safe.as_str());
     assert!(!safe.as_str().contains("t.example"), "{}", safe.as_str());
     assert!(!safe.as_str().contains("#123456"), "{}", safe.as_str());

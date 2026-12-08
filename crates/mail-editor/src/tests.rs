@@ -176,7 +176,7 @@ proptest! {
 // ---------------------------------------------------------------------------------------
 
 fn round_trip(doc: &Doc) -> Doc {
-    let safe = sanitize(&to_html(doc), SanitizePolicy::CURRENT);
+    let safe = sanitize(&to_html(doc), SanitizePolicy::CURRENT).expect("sanitized");
     let parsed = from_html(&safe, &[], RemoteImages::Blocked);
     Doc {
         nodes: nodes_from_blocks(&parsed.blocks),

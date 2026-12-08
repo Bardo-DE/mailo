@@ -9,12 +9,12 @@
 use super::kind::{ImgSrc, Inlined};
 use super::url::SafeUrl;
 use super::url::image_host;
-use crate::sanitize::RemoteImages;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use mail_domain::Inline;
 use mail_mime::ParsedPart;
 use mail_mime::{INLINE_BUDGET, embeddable};
+use mail_sanitize::RemoteImages;
 
 /// Resolve an `img src` into the image the document will carry.
 pub(crate) fn resolve(
@@ -28,8 +28,9 @@ pub(crate) fn resolve(
         return inline_part(reference, parts, spent).map(ImgSrc::Inline);
     }
     match images {
-        RemoteImages::Blocked => image_host(src).map(|host| ImgSrc::Blocked { host }),
         RemoteImages::Allowed => src.parse::<SafeUrl>().ok().map(ImgSrc::Remote),
+        // Blocked, and any setting a later sanitizer adds: nothing is fetched that was not allowed.
+        _ => image_host(src).map(|host| ImgSrc::Blocked { host }),
     }
 }
 

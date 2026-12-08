@@ -20,7 +20,7 @@ fn payloads_leave_no_off_scheme_url_and_no_remote_image_when_blocked() {
     );
     for (name, payload) in &payloads {
         for images in [RemoteImages::Blocked, RemoteImages::Allowed] {
-            let safe = sanitize(payload, support::policy(images));
+            let safe = sanitize(payload, support::policy(images)).expect("sanitized");
             let doc = from_html(&safe, &[], images);
             for url in support::urls(&doc) {
                 assert!(
@@ -70,7 +70,16 @@ fn payloads_leave_no_off_scheme_url_and_no_remote_image_when_blocked() {
 #[test]
 fn deep_html_stays_on_a_small_stack() {
     let nested = "<div>".repeat(8_000) + "kept" + &"</div>".repeat(8_000);
-    let safe = sanitize(&nested, support::policy(RemoteImages::Blocked));
+    // The program's sanitizer refuses markup this deep; the block walk must still hold up on
+    // whatever a sanitizer with a looser limit hands it.
+    assert!(sanitize(&nested, support::policy(RemoteImages::Blocked)).is_err());
+    let mut limits = mail_sanitize::Limits::default();
+    limits.max_depth = 20_000;
+    let loose = mail_sanitize::Sanitizer::builder()
+        .limits(limits)
+        .build()
+        .expect("a sanitizer");
+    let safe = loose.sanitize(&nested).expect("sanitized");
     let doc = on_small_stack(move || from_html(&safe, &[], RemoteImages::Blocked));
     assert_eq!(doc.reached, Reached::Depth, "{}", support::sketch(&doc));
     assert!(
@@ -102,9 +111,9 @@ fn on_small_stack<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) 
         .expect("the walker overflowed a 256 KiB stack")
 }
 
-/// Second strings of the `PAYLOADS` table in the sibling sanitizer test.
+/// Second strings of the `PAYLOADS` table in `mail-sanitize`'s adversarial test.
 fn payloads_from_the_sanitizer_suite() -> Vec<(String, String)> {
-    let src = include_str!("sanitize_adversarial.rs");
+    let src = include_str!("../../../mail-sanitize/tests/sanitize/adversarial.rs");
     // The type is `&[(&str, &str)]`, so the first `&[` is not the array.
     let start = src
         .find("const PAYLOADS")

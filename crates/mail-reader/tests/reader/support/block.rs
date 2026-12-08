@@ -15,14 +15,14 @@ pub fn policy(images: RemoteImages) -> SanitizePolicy {
 }
 
 pub fn html(raw: &str) -> Document {
-    let safe = sanitize(raw, policy(RemoteImages::Allowed));
+    let safe = sanitize(raw, policy(RemoteImages::Allowed)).expect("sanitized");
     from_html(&safe, &[], RemoteImages::Blocked)
 }
 
 pub fn html_images(raw: &str, parts: &[ParsedPart], images: RemoteImages) -> Document {
     // Sanitize with images allowed so a remote `src` is still there for the
     // block parser to accept or reduce to a host.
-    let safe = sanitize(raw, policy(RemoteImages::Allowed));
+    let safe = sanitize(raw, policy(RemoteImages::Allowed)).expect("sanitized");
     from_html(&safe, parts, images)
 }
 

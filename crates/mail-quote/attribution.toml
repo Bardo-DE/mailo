@@ -1,8 +1,8 @@
 # The words a mail client puts at the end of the line that introduces a quote, per language:
 # "On Monday, Ada wrote:", "Le 3 mars, Bea a écrit :", "Am Dienstag schrieb Cy:". Read through
-# `mail_reader::attribution`. A phrase is lower case and matched as a whole word, wherever it
-# stands on the line; `example` is a line the language's clients write, which a test runs through
-# every path that reads these.
+# `mail_quote::is_attribution` (build.rs writes this file into the crate as a table). A phrase is
+# lower case and matched as a whole word, wherever it stands on the line; `example` is a line the
+# language's clients write, which tests run through every path that reads these.
 
 [[language]]
 name = "English"

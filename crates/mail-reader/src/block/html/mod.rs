@@ -19,13 +19,13 @@ use self::tags::{Frame, Kind, flush_buf, frame_kind, is_void, presentational, pu
 use super::heaviness::Signals;
 use super::kind::{Block, first_strong, span_text, strip_overrides};
 use super::limits::{Limits, Reached};
-use crate::sanitize::RemoteImages;
 use html5ever::buffer_queue::BufferQueue;
 use html5ever::tendril::StrTendril;
 use html5ever::tokenizer::{
     Tag, TagToken, Token, TokenSink, TokenSinkResult, Tokenizer, TokenizerOpts,
 };
 use mail_mime::ParsedPart;
+use mail_sanitize::RemoteImages;
 use std::cell::RefCell;
 
 pub(crate) struct HtmlOut {
@@ -329,7 +329,7 @@ mod tests {
     use super::{Unheld, walk};
     use crate::block::Block;
     use crate::block::kind::span_text;
-    use crate::sanitize::RemoteImages;
+    use mail_sanitize::RemoteImages;
 
     #[test]
     fn an_unknown_tag_keeps_its_subtree() {

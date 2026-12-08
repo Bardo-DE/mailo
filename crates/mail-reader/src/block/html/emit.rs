@@ -302,7 +302,7 @@ impl<'a> Builder<'a> {
                 Some(Block::Paragraph { spans, .. }) => span_text(spans),
                 _ => return None,
             };
-            if !crate::attribution::is_attribution(&text) {
+            if !mail_quote::is_attribution(&text) {
                 return None;
             }
             match parent.blocks.pop() {

@@ -15,9 +15,6 @@ mod block_quote;
 mod block_text;
 mod block_tracking;
 mod print;
-mod sanitize;
-mod sanitize_adversarial;
-mod sanitize_unrendered;
 
 /// The tests that keep a binary of their own, each saying why at its top.
 const OWN_BINARY: &[&str] = &[];

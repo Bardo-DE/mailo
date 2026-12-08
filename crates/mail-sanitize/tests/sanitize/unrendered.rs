@@ -6,7 +6,7 @@
 //! here is HTML a sender wrote, set against the text a browser shows for it; the sanitized
 //! markup, under both policies, must show the same text, no more and no less.
 
-use mail_reader::{SanitizePolicy, sanitize};
+use crate::support::{SanitizePolicy, sanitize};
 
 struct Sample {
     name: &'static str,
@@ -118,7 +118,7 @@ fn the_reader_shows_what_a_browser_draws() {
                 sample.shown,
                 "{} under {:?}: {:?}",
                 sample.name,
-                policy.styles,
+                policy.css,
                 safe.as_str()
             );
         }
