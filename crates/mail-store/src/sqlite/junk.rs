@@ -3,7 +3,7 @@
 use super::SqliteStore;
 use crate::StoreError;
 use crate::junk::{Judged, Learned};
-use account_core::AccountId;
+use mail_domain::AccountId;
 use mail_domain::JunkCounts;
 use mail_domain::MessageId;
 use rusqlite::{OptionalExtension, params};

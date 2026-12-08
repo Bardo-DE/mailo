@@ -27,8 +27,6 @@
 //! Every time is a fixed instant. Nothing here calls `Timestamp::now()` — a test that moves with
 //! the clock cannot be re-run against a failure.
 
-use account_core::AccountId;
-use account_provider::Issuer;
 use jiff::Timestamp;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
@@ -798,12 +796,12 @@ fn account_types_round_trip() {
         "SaslMech",
         vec![SaslMech::Plain, SaslMech::Login, SaslMech::XOauth2],
     );
-    round_trip("Issuer", Issuer::Google);
+    round_trip("OAuthIssuer", OAuthIssuer::Google);
     round_trip_each(
         "AuthPlan",
         vec![
             AuthPlan::OAuth {
-                issuer: Issuer::Google,
+                issuer: OAuthIssuer::Google,
                 scopes: vec!["https://mail.google.com/".to_owned()],
             },
             AuthPlan::Password {
@@ -1286,8 +1284,8 @@ fn persisted_types_tolerate_unknown_fields() {
 #[test]
 fn presets_round_trip_and_carry_the_given_instant() {
     // A preset's output is persisted verbatim, so it is part of this suite.
-    let gmail = mail_domain::presets::preset_for_issuer(Issuer::Google, "someone@gmail.com", at(3))
-        .expect("gmail preset");
+    let gmail =
+        mail_domain::presets::preset_for_issuer(OAuthIssuer::Google, "someone@gmail.com", at(3));
     round_trip("preset/gmail/plan", gmail.plan);
     round_trip("preset/gmail/caps", gmail.expected_caps.clone());
     assert_eq!(gmail.expected_caps.observed_at, at(3));
@@ -1381,17 +1379,16 @@ fn fixture_dir() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
 }
 
-/// The accounts service's types are persisted through mailo's now, so their spellings are mailo's data: a
-/// rename on the accounts service's side must fail here, where the stored rows are, not at a user's first sync.
+/// The spellings of an issuer and an account id are stored data: a change here must fail where
+/// the stored rows are, not at a user's first sync.
 #[test]
-fn account_service_types_persist_as_mailo_stores_them() {
-    use account_provider::Issuer;
+fn issuers_and_account_ids_persist_as_the_rows_hold_them() {
     assert_eq!(
-        serde_json::to_value(Issuer::Google).unwrap(),
+        serde_json::to_value(OAuthIssuer::Google).unwrap(),
         serde_json::json!("google")
     );
     assert_eq!(
-        serde_json::to_value(Issuer::Microsoft).unwrap(),
+        serde_json::to_value(OAuthIssuer::Microsoft).unwrap(),
         serde_json::json!("microsoft")
     );
     // An account id is the UUID's hyphenated lowercase text, as the `accounts` table, the rows
@@ -1407,16 +1404,28 @@ fn account_service_types_persist_as_mailo_stores_them() {
     assert_eq!(from_old.as_str(), "67e55044-10b1-426f-9247-bb680e5fe0c8");
 }
 
+#[test]
+fn an_account_id_is_a_lowercase_slug_of_at_most_64_bytes() {
+    let (longest, too_long) = ("a".repeat(64), "a".repeat(65));
+    for good in ["a", "0", "acct-a", "llama3.2", "a_b.c-d", longest.as_str()] {
+        AccountId::parse(good).unwrap_or_else(|e| panic!("{good}: {e}"));
+    }
+    for bad in ["", "Acct", "-x", ".x", "a/b", "a b", too_long.as_str()] {
+        AccountId::parse(bad).unwrap_err();
+    }
+    serde_json::from_str::<AccountId>("\"Not An Id\"").unwrap_err();
+}
+
 fixtures! {
-    // The two OAuth issuers an `AccountPlan` can name, as stored: the issuer is the accounts service's type
-    // and its spelling here is what every saved OAuth account already holds.
+    // The two OAuth issuers an `AccountPlan` can name, as stored: their spelling here is what every
+    // saved OAuth account already holds.
     "auth_plans_oauth.json" => Vec<AuthPlan> = vec![
         AuthPlan::OAuth {
-            issuer: account_provider::Issuer::Google,
+            issuer: OAuthIssuer::Google,
             scopes: vec!["https://mail.google.com/".to_owned()],
         },
         AuthPlan::OAuth {
-            issuer: account_provider::Issuer::Microsoft,
+            issuer: OAuthIssuer::Microsoft,
             scopes: vec!["https://outlook.office.com/IMAP.AccessAsUser.All".to_owned()],
         },
     ],
@@ -1424,8 +1433,8 @@ fixtures! {
         account_id_from_uuid(uuid(1)),
         account_id_from_uuid(uuid(0xac)),
     ],
-    "account_plan_gmail.json" => AccountPlan = presets::preset_for_issuer(Issuer::Google, "someone@gmail.com", at(3))
-        .expect("gmail preset").plan,
+    "account_plan_gmail.json" => AccountPlan =
+        presets::preset_for_issuer(OAuthIssuer::Google, "someone@gmail.com", at(3)).plan,
     // A Microsoft 365 account that sends through Graph rather than SMTP.
     "account_plan_graph.json" => AccountPlan = presets::send_through_graph(
         presets::microsoft_preset("me@contoso.example", at(3))

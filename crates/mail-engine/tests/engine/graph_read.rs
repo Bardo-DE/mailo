@@ -302,10 +302,7 @@ fn token(access: &str) -> Credential {
 }
 
 fn key(purpose: SecretPurpose) -> SecretKey {
-    SecretKey {
-        account: acct_account(),
-        purpose,
-    }
+    mail_accounts::secret_key(&acct_account(), purpose)
 }
 
 struct Account {

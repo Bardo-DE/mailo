@@ -24,7 +24,6 @@ testing = []
 # The folder Open writes a part into before the system opens it (`reading/peek/part.rs`): made
 # fresh for each run, named so no one can guess it, and only its owner's.
 tempfile = { version = "3" }
-account-core.workspace = true
 mail-domain.workspace = true
 mail-logic.workspace = true
 # Everything the window knows of mail: values read, commands made, servers asked, all through the

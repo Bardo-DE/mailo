@@ -52,7 +52,7 @@ pub(super) struct Counts {
 pub(super) fn pins_of(
     space: &Space,
     labels: &[(String, LabelId)],
-    accounts: &[(String, account_core::AccountId)],
+    accounts: &[(String, mail_domain::AccountId)],
 ) -> query::Pins {
     let known = mail_logic::query::Known { labels, accounts };
     query::Pins {

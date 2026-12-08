@@ -2,13 +2,13 @@
 //! mail does. Nothing here reaches a desktop; the message the count becomes is a table in
 //! `launcher/unity.rs`.
 
-use account_core::AccountId;
 use jiff::Timestamp;
 use mail_cli::session::unread;
 use mail_core::notify::Places;
 use mail_core::snooze;
 use mail_core::{Arrival, absorb};
 use mail_core::{SqliteStore, Store};
+use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_logic::scope::Scope;

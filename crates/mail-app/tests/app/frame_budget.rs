@@ -21,10 +21,10 @@
 //! `MAILO_BENCH_DB` points it at a real database instead of a generated one, read-only.
 
 use crate::store::acct_account;
-use account_core::AccountId;
 use jiff::Timestamp;
 use mail_core::query;
 use mail_core::{SqliteStore, Store};
+use mail_domain::AccountId;
 use mail_domain::*;
 use mail_reader::{RemoteImages, SanitizePolicy};
 use mail_ui_kit::view;

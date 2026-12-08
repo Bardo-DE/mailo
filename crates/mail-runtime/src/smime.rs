@@ -7,9 +7,9 @@
 //! it, never as it arrives.
 
 use crate::RuntimeError;
-use account_core::AccountId;
 use jiff::Timestamp;
 use mail_crypto::smime::{self, Cert, Keys, PrivateKey};
+use mail_domain::AccountId;
 use mail_domain::signing::{SigningKeyId, SigningKeyRef, SigningSecret};
 use mail_domain::{CertFingerprint, CertProblem, CertSource, SmimeVerification};
 use mail_net::Failure;

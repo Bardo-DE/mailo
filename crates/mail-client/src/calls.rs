@@ -71,9 +71,9 @@ pub use attach::Attach;
 mod compose {
     use crate::CallError;
     use crate::Client;
-    use account_core::AccountId;
     use jiff::Timestamp;
     use mail_core::compose::*;
+    use mail_domain::AccountId;
     use mail_domain::*;
 
     /// What the client calls in `mail_core::compose`.
@@ -553,9 +553,9 @@ pub use export::Export;
 
 mod folder {
     use crate::Client;
-    use account_core::AccountId;
     use jiff::Timestamp;
     use mail_core::folder::*;
+    use mail_domain::AccountId;
     use mail_domain::*;
 
     /// What the client calls in `mail_core::folder`.
@@ -1002,7 +1002,7 @@ mod query {
         }
 
         /// `mail_core::query::known_accounts`.
-        pub fn known_accounts(&self) -> Vec<(String, account_core::AccountId)> {
+        pub fn known_accounts(&self) -> Vec<(String, mail_domain::AccountId)> {
             mail_core::query::known_accounts(self.0.store())
         }
     }
@@ -1045,11 +1045,11 @@ pub use receipt::Receipt;
 mod rules_manage {
     use crate::CallError;
     use crate::Client;
-    use account_core::AccountId;
     use jiff::Timestamp;
     use mail_core::rules::ListedRule;
     use mail_core::rules::manage::Draft;
     use mail_core::rules::manage::*;
+    use mail_domain::AccountId;
     use mail_domain::*;
 
     /// What the client calls in `mail_core::rules::manage`.
@@ -1270,7 +1270,7 @@ pub use snooze::Snooze;
 
 mod sync {
     use crate::Client;
-    use account_core::AccountId;
+    use mail_domain::AccountId;
 
     /// What the client calls in `mail_core::sync`.
     #[derive(Clone, Copy, Debug)]
@@ -1349,8 +1349,8 @@ mod transfer {
     use crate::CallError;
     use crate::Client;
     use crate::files::Source;
-    use account_core::AccountId;
     use jiff::Timestamp;
+    use mail_domain::AccountId;
     use mail_logic::transfer::{Destination, Imported, Upload};
 
     /// What the client calls in `mail_core::transfer`.

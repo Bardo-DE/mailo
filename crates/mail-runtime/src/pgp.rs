@@ -5,9 +5,9 @@
 //! here decrypts anything — mail is decrypted when the reader opens it, never as it arrives.
 
 use crate::RuntimeError;
-use account_core::AccountId;
 use jiff::Timestamp;
 use mail_crypto::openpgp::{AutocryptHeader, SecretCert};
+use mail_domain::AccountId;
 use mail_domain::autocrypt::{self, effective_date};
 use mail_domain::signing::{SigningKeyId, SigningKeyRef, SigningSecret};
 use mail_domain::{Fingerprint, KeySource};

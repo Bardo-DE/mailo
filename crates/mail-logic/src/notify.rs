@@ -4,8 +4,8 @@
 
 use crate::own::Own;
 use crate::vip::Vips;
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::ThreadId;
 use mail_domain::{MailboxRole, Message, ReadState, Snooze};
 

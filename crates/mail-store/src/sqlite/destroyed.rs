@@ -9,7 +9,7 @@
 use super::SqliteStore;
 use crate::StoreError;
 use crate::dispatch::Answered;
-use account_core::AccountId;
+use mail_domain::AccountId;
 use mail_domain::{MailboxRef, MessageId, OutboxId, RemoteRef};
 use rusqlite::params;
 

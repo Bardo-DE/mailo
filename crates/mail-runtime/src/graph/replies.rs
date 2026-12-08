@@ -7,8 +7,9 @@
 //! as that, with the way out: signing in again.
 
 use crate::RuntimeError;
-use account_core::{AccountId, Credential};
+use account_core::Credential;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::{AccountPlan, AuthPlan, Retry, Vacation};
 use mail_net::Failure;
 use mail_proto::automatic_replies::MAILBOX_SETTINGS;
@@ -32,11 +33,12 @@ pub async fn set(
             "an account that reads through Microsoft Graph signs in with Microsoft",
         )));
     };
-    let client = mail_secrets::clients::client(saved, *issuer).ok_or_else(|| {
-        RuntimeError::Secrets(Failure::said(
-            "no OAuth client id is configured, so Microsoft Graph cannot be signed in to",
-        ))
-    })?;
+    let client = mail_secrets::clients::client(saved, mail_accounts::issuer_to_service(*issuer))
+        .ok_or_else(|| {
+            RuntimeError::Secrets(Failure::said(
+                "no OAuth client id is configured, so Microsoft Graph cannot be signed in to",
+            ))
+        })?;
     let reach = mail_secrets::tokens::GraphReach::of(plan);
     let token = mail_secrets::tokens::graph_token(account, client, reach, secrets, now).await?;
     let Credential::OAuth { access, .. } = token else {

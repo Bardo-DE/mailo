@@ -131,8 +131,8 @@ fn an_error_that_is_not_a_refusal_is_not_diagnosed() {
 
 /// Honouring `LOGINDISABLED`, which outlook.office365.com really does advertise.
 mod login_disabled {
-    use account_core::{Credential, SecretText};
     use mail_domain::SaslMech;
+    use mail_proto::Credential;
     use mail_proto::machine::{IoReady, Machine, Progress};
     use mail_proto::{ImapAuth, ImapCommand, ImapSession, has_capability};
 
@@ -144,7 +144,7 @@ UIDPLUS MOVE ID UNSELECT CHILDREN IDLE NAMESPACE LITERAL+\r\n";
         ImapSession::new(
             ImapAuth {
                 username: "me@example.test".to_owned(),
-                credential: Credential::Password(SecretText::new("pw".to_owned())),
+                credential: Credential::password("pw".to_owned()),
                 sasl: vec![SaslMech::Plain],
             },
             commands,

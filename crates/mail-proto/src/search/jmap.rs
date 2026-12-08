@@ -13,8 +13,8 @@
 
 use super::{Asked, Unsaid, describe, each, kept_here, on_account, words};
 use crate::jmap::{Call, Mailboxes};
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::{Filter, JmapAccountId, JmapMailboxId, LabelId, ReadState, Star, TextMatch};
 use serde_json::{Value, json};
 

@@ -11,8 +11,7 @@
 
 use crate::fixture::{IDENTITY, acct_account, now};
 use account_core::SecretText;
-use account_core::{Credential, SecretKey, SecretPurpose};
-use account_provider::Issuer;
+use account_core::{Credential, SecretPurpose};
 use account_secrets::MemorySecrets;
 use base_time::UnixSeconds;
 use base64::Engine as _;
@@ -201,7 +200,7 @@ fn plan() -> AccountPlan {
         },
         outgoing: Outgoing::Graph,
         auth: AuthPlan::OAuth {
-            issuer: Issuer::Microsoft,
+            issuer: mail_domain::OAuthIssuer::Microsoft,
             scopes: Vec::new(),
         },
         identities: vec![identity()],
@@ -249,10 +248,7 @@ fn compose_as(port: u16, message: Option<Vec<u8>>) -> Sending {
         (SecretPurpose::OutgoingPassword, "graph-token"),
     ] {
         mail_secrets::block_on(secrets.put(
-            &SecretKey {
-                account: acct_account(),
-                purpose,
-            },
+            &mail_accounts::secret_key(&acct_account(), purpose),
             &token(access),
         ))
         .unwrap();

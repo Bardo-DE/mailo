@@ -5,7 +5,7 @@
 //! parity test owns the set, and one case below is where the two orders diverge.
 
 use crate::support::*;
-use account_core::AccountId;
+use mail_domain::AccountId;
 use mail_domain::Term;
 use mail_domain::*;
 use mail_store::testing::seed_account;

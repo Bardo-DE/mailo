@@ -2,22 +2,15 @@
 
 use crate::common;
 
-use account_core::Credential;
-use account_core::SecretText;
-use base_time::UnixSeconds;
 use common::replay;
 use mail_domain::SaslMech;
+use mail_proto::Credential;
 use mail_proto::{Access, ImapAuth, ImapCommand, ImapSession, ProtoError, Refusal};
 
 fn oauth() -> ImapAuth {
     ImapAuth {
         username: "ada@example.test".to_owned(),
-        credential: Credential::OAuth {
-            access: SecretText::new("ya29.token".to_owned()),
-            refresh: SecretText::new("1//refresh".to_owned()),
-            expires_at: UnixSeconds(2_000_000_000),
-            granted: Default::default(),
-        },
+        credential: Credential::oauth("ya29.token".to_owned()),
         sasl: vec![SaslMech::XOauth2],
     }
 }
@@ -240,7 +233,7 @@ fn a_fetch_split_one_byte_at_a_time_is_reassembled() {
 fn a_credential_with_a_newline_is_refused_at_construction() {
     let auth = ImapAuth {
         username: "ada@example.test".to_owned(),
-        credential: Credential::Password(SecretText::new("pass\r\na001 DELETE INBOX".to_owned())),
+        credential: Credential::password("pass\r\na001 DELETE INBOX".to_owned()),
         sasl: vec![SaslMech::Plain],
     };
     assert!(ImapSession::new(auth, vec![ImapCommand::Login]).is_err());
@@ -379,7 +372,7 @@ fn answers_to_one_command_past_the_limit_are_refused() {
 fn xoauth2_without_an_oauth_credential_is_unsupported() {
     let auth = ImapAuth {
         username: "ada@example.test".to_owned(),
-        credential: Credential::Password(SecretText::new("hunter2".to_owned())),
+        credential: Credential::password("hunter2".to_owned()),
         sasl: vec![SaslMech::XOauth2],
     };
     let mut s = ImapSession::new(auth, vec![ImapCommand::AuthenticateXoauth2]).unwrap();
@@ -396,7 +389,6 @@ fn debug_does_not_leak_the_bearer_token() {
     let s = session(vec![ImapCommand::Capability]);
     let rendered = format!("{s:?} {:?}", oauth());
     assert!(!rendered.contains("ya29.token"), "{rendered}");
-    assert!(!rendered.contains("1//refresh"), "{rendered}");
     assert!(rendered.contains("redacted"));
 }
 
@@ -470,7 +462,7 @@ mod a_refused_login {
     fn refusing_with(text: &str) -> ProtoError {
         let auth = ImapAuth {
             username: "ada@example.test".to_owned(),
-            credential: Credential::Password(SecretText::new("wrong".to_owned())),
+            credential: Credential::password("wrong".to_owned()),
             sasl: vec![SaslMech::Plain],
         };
         let mut s = ImapSession::new(auth, vec![ImapCommand::Login]).unwrap();
@@ -517,7 +509,7 @@ mod a_refused_login {
     fn a_refusal_that_is_not_about_the_credential_is_not_one() {
         let auth = ImapAuth {
             username: "ada@example.test".to_owned(),
-            credential: Credential::Password(SecretText::new("right".to_owned())),
+            credential: Credential::password("right".to_owned()),
             sasl: vec![SaslMech::Plain],
         };
         let mut s = ImapSession::new(
@@ -559,7 +551,7 @@ mod a_refused_login {
 fn starttls_comes_before_the_password_or_nothing_does() {
     let password = || ImapAuth {
         username: "ada@example.test".to_owned(),
-        credential: Credential::Password(SecretText::new("hunter2".to_owned())),
+        credential: Credential::password("hunter2".to_owned()),
         sasl: vec![SaslMech::Plain],
     };
     let cases: &[(&str, &str)] = &[
@@ -648,7 +640,7 @@ fn a_resumed_session_does_not_upgrade_again() {
 fn a_password_goes_by_sasl_plain_where_the_server_offers_it() {
     let with = |password: &str| ImapAuth {
         username: "ada@example.test".to_owned(),
-        credential: Credential::Password(SecretText::new(password.to_owned())),
+        credential: Credential::password(password.to_owned()),
         sasl: vec![SaslMech::Plain],
     };
     let cases: &[(&str, &str)] = &[
@@ -687,7 +679,7 @@ fn a_password_goes_by_sasl_plain_where_the_server_offers_it() {
 fn a_refused_sasl_plain_is_a_refused_password() {
     let auth = ImapAuth {
         username: "ada@example.test".to_owned(),
-        credential: Credential::Password(SecretText::new("hunter2".to_owned())),
+        credential: Credential::password("hunter2".to_owned()),
         sasl: vec![SaslMech::Plain],
     };
     let mut s = ImapSession::new(auth, vec![ImapCommand::Login]).unwrap();

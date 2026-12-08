@@ -13,8 +13,8 @@ use crate::error::{CoreError, Logged};
 use crate::fetch::{Event, Trigger};
 use crate::mail::{Mail, SyncOps};
 use crate::notify::{Notifier, Whom};
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_engine::schedule::{
     Change, Daemon, End, Host, ListenCall, Local, Lost, Note, PassCall, Schedule, Scheduler,
 };

@@ -1,7 +1,7 @@
 //! The order the waiting list is read in, shared by both stores so they cannot disagree.
 
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::{DraftId, FollowUp, ThreadId, ThreadSummary};
 
 /// A composer's reminder, waiting for its message to leave (migration 0027).

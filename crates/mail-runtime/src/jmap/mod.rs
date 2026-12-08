@@ -39,8 +39,9 @@ mod vacation;
 pub use client::{Auth, Client, find_session, safe_url};
 
 use crate::{RuntimeError, SyncReport};
-use account_core::{AccountId, Credential, SecretKey, SecretPurpose};
+use account_core::{Credential, SecretPurpose};
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::{
     AccountCaps, AccountPlan, ArchiveMeans, Condstore, ConnectionBudget, ExpungeMeans, HttpAuth,
     Incoming, JMAP_ALL, JmapEmailId, MailboxRef, MailboxRole, MoveExt, RemoteRef, Retryable,
@@ -144,10 +145,10 @@ impl JmapEngine {
         let (_, how) = self.session_url()?;
         let credential = self
             .secrets
-            .get(&SecretKey {
-                account: self.account.clone(),
-                purpose: SecretPurpose::IncomingPassword,
-            })
+            .get(&mail_accounts::secret_key(
+                &self.account,
+                SecretPurpose::IncomingPassword,
+            ))
             .await?;
         Ok(match (credential, how) {
             (Credential::Password(password), HttpAuth::Basic) => Auth::Basic {

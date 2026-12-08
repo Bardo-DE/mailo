@@ -1,6 +1,6 @@
 use super::{AccountPick, accounts_menu, toggled};
 use crate::ui::add_account::AddPick;
-use account_core::AccountId;
+use mail_domain::AccountId;
 use ui_components::components::menus::item::item::MenuItem;
 use ui_components::prelude::{Availability, Check};
 use uuid::Uuid;

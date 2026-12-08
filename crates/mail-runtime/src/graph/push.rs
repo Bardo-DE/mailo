@@ -29,11 +29,12 @@ use crate::error::Logged;
 use crate::graph::{detail, refusal_text, retry_after, segment};
 use crate::pass::due_alarm;
 use crate::{Cancel, IDLE_REARM, RuntimeError, Woke};
-use account_core::{AccountId, Credential, SecretKey, SecretPurpose, SecretText};
+use account_core::{Credential, SecretKey, SecretPurpose, SecretText};
 use account_provider::ClientEntry;
 use base64::Engine as _;
 use futures_util::{SinkExt, StreamExt};
 use jiff::{SignedDuration, Timestamp};
+use mail_domain::AccountId;
 use mail_domain::{AccountPlan, Retry};
 use mail_net::{Failure, within};
 use mail_secrets::AccountSecrets;
@@ -249,10 +250,7 @@ pub fn client_state(secret: &str) -> String {
 
 /// Where the listening secret is filed: one per account, gone with the account.
 pub fn secret_key(account: AccountId) -> SecretKey {
-    SecretKey {
-        account,
-        purpose: SecretPurpose::ApiKey,
-    }
+    mail_accounts::secret_key(&account, SecretPurpose::ApiKey)
 }
 
 /// What a frame from the relay says.

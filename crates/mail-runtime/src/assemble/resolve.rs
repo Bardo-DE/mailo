@@ -10,8 +10,8 @@
 
 use super::Destination;
 use super::parse::{Parsed, learns_from};
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::autocrypt::{Sighting, effective_date};
 use mail_domain::threading::{self, PROVIDER_PREFIX};
 use mail_domain::{

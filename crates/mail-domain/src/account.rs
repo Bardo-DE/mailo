@@ -7,11 +7,9 @@
 //! saved configuration on every connect.
 
 use crate::content::Address;
-use crate::id::IdentityId;
+use crate::id::{AccountId, IdentityId};
 use crate::incoming::Server;
 use crate::state::{IsDefault, MailboxRole};
-use account_core::AccountId;
-use account_provider::Issuer;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -182,16 +180,30 @@ pub enum LeaveOnServer {
     DeleteAfterFetch,
 }
 
+/// An authorization server that mail is read through with OAuth. Its serde form is the issuer's
+/// lowercase name, which is what a persisted [`AuthPlan`] holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OAuthIssuer {
+    /// Google, for Gmail.
+    Google,
+    /// The Microsoft identity platform, for Exchange Online and Outlook.com.
+    Microsoft,
+}
+
 /// How to authenticate. One plan covers both directions in v1.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "v", rename_all = "snake_case")]
 pub enum AuthPlan {
     /// The OAuth client id is deliberately absent. It is deployment configuration — it differs
     /// per build channel and is not a property of the user's account — so it lives in runtime
-    /// config, keyed by [`Issuer`], and never in a persisted `AccountPlan`. That config is
+    /// config, keyed by [`OAuthIssuer`], and never in a persisted `AccountPlan`. That config is
     /// `mail_secrets::clients` (account-oauth's `ClientRegistry`); without it an expired token cannot be renewed,
     /// which is what an OAuth account needs about once an hour.
-    OAuth { issuer: Issuer, scopes: Vec<String> },
+    OAuth {
+        issuer: OAuthIssuer,
+        scopes: Vec<String>,
+    },
     Password {
         username: Username,
         /// Acceptable SASL mechanisms, most preferred first. A list because some servers

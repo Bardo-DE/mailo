@@ -734,8 +734,8 @@ impl Drop for Pinned<'_> {
 
 use crate::contact::{AddressBook, Contact, Origin};
 use crate::{OutboxEntry, Settle, Store, Swept, sql};
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::Term;
 use mail_domain::{
     AccountCaps, Cursor, Draft, DraftId, Filter, Ingest, MailboxRef, Message, MessageId, OutboxId,

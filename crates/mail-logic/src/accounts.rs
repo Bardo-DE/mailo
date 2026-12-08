@@ -7,7 +7,7 @@
 //! the defaults the settings file gives, never a placeholder to be overlaid later.
 
 use crate::{junk, offline};
-use account_core::AccountId;
+use mail_domain::AccountId;
 use mail_domain::{AccountCaps, AccountPlan, AuthPlan, WatchMode};
 use std::time::Duration;
 

@@ -8,8 +8,8 @@
 //! click does is tested without a notification centre.
 
 use super::desktop::Launch;
-use account_core::AccountId;
 use mail_core::notify::{DEFAULT_ACTION, Notification, Opens, act_for};
+use mail_domain::AccountId;
 use mail_domain::ThreadId;
 use std::collections::HashMap;
 use std::fmt::Debug;

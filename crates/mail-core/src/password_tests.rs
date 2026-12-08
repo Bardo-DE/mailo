@@ -4,8 +4,9 @@ use crate::Environment;
 use crate::account::{Credentials, Outcome, add_with_password};
 use crate::support_tests::{now, pop3};
 use account_core::SecretText;
-use account_core::{AccountId, Credential, SecretKey, SecretPurpose};
+use account_core::{Credential, SecretPurpose};
 use account_secrets::MemorySecrets;
+use mail_domain::AccountId;
 use mail_logic::password::Password;
 use mail_secrets::{AccountSecrets, ClientRegistry};
 use mail_store::SqliteStore;
@@ -64,11 +65,9 @@ fn add_with_password_keeps_the_password_in_the_store_it_is_handed_and_nowhere_el
         SecretPurpose::IncomingPassword,
         SecretPurpose::OutgoingPassword,
     ] {
-        let kept = mail_secrets::block_on(secrets.get(&SecretKey {
-            account: account.clone(),
-            purpose,
-        }))
-        .unwrap();
+        let kept =
+            mail_secrets::block_on(secrets.get(&mail_accounts::secret_key(&account, purpose)))
+                .unwrap();
         assert_eq!(
             kept,
             Credential::Password(SecretText::new(SECRET.to_owned())),
@@ -111,10 +110,10 @@ fn no_password_stores_nothing_and_says_so() {
     }
     let account = account_of(&store, "s1234567@example.edu");
     assert!(
-        mail_secrets::block_on(secrets.get(&SecretKey {
-            account,
-            purpose: SecretPurpose::IncomingPassword,
-        }))
+        mail_secrets::block_on(secrets.get(&mail_accounts::secret_key(
+            &account,
+            SecretPurpose::IncomingPassword
+        )))
         .is_err()
     );
 }
@@ -153,10 +152,10 @@ fn a_jmap_bearer_token_goes_where_a_password_would_and_the_plan_says_bearer() {
     );
     assert!(!format!("{said:?}").contains(SECRET));
     let account = account_of(&store, "me@example.test");
-    let kept = mail_secrets::block_on(secrets.get(&SecretKey {
-        account: account.clone(),
-        purpose: SecretPurpose::IncomingPassword,
-    }))
+    let kept = mail_secrets::block_on(secrets.get(&mail_accounts::secret_key(
+        &account,
+        SecretPurpose::IncomingPassword,
+    )))
     .unwrap();
     assert_eq!(
         kept,
@@ -213,10 +212,10 @@ fn a_credential_a_sign_in_already_made_is_filed_without_asking_for_a_browser_aga
         "{said:?}"
     );
     let account = account_of(&store, "ada@gmail.com");
-    let kept = mail_secrets::block_on(secrets.get(&SecretKey {
-        account,
-        purpose: SecretPurpose::OAuthRefresh,
-    }))
+    let kept = mail_secrets::block_on(secrets.get(&mail_accounts::secret_key(
+        &account,
+        SecretPurpose::OAuthRefresh,
+    )))
     .unwrap();
     assert_eq!(kept, signed);
 }

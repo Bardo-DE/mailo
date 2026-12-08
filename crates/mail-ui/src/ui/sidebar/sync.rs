@@ -79,7 +79,7 @@ pub(super) fn SyncMark(shell: Signal<Shell>) -> Element {
         })
         .unwrap_or_default();
     // The accounts in view waiting for a sign-in: a press asks about them again.
-    let needing: Vec<account_core::AccountId> = try_consume_context::<Fetching>()
+    let needing: Vec<mail_domain::AccountId> = try_consume_context::<Fetching>()
         .map(|fetching| fetching.needs_in_view(&shell.read()))
         .unwrap_or_default()
         .into_iter()

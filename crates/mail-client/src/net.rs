@@ -7,12 +7,12 @@
 //! those: no keyring, so nothing signs in, which is what a test wants of a call it did not fake.
 
 use crate::{CallError, Client, SigningKeys};
-use account_core::AccountId;
 use jiff::Timestamp;
 use mail_core::account::{Added, Credentials, RemoveError, Removed, Setup};
 use mail_core::sync::Configured;
 use mail_core::sync::report::PassEnd;
 use mail_core::{AccountSecrets, Environment, Mail, NoKeyring, Pushed, Searched, SigningStore};
+use mail_domain::AccountId;
 use mail_domain::{MessageId, PgpKey, Retry, Section};
 use mail_store::SqliteStore;
 use std::future::Future;

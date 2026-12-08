@@ -10,8 +10,8 @@
 
 use crate::error::CoreError;
 use crate::error::Logged;
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::*;
 use mail_pim::ical::{self, Answering};
 use mail_pim::{Invite, Kind, Me};

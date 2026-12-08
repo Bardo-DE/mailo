@@ -3,7 +3,7 @@
 //! A Space names its accounts, so this is the list with one more or one fewer; the others stay
 //! where they are.
 
-use account_core::AccountId;
+use mail_domain::AccountId;
 
 /// Whether an account is to be in a Space.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,7 +28,7 @@ pub fn with_member(accounts: &[AccountId], account: AccountId, member: Member) -
 #[cfg(test)]
 mod tests {
     use super::{Member, with_member};
-    use account_core::AccountId;
+    use mail_domain::AccountId;
     use uuid::Uuid;
 
     fn account(n: u128) -> AccountId {

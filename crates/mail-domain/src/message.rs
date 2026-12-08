@@ -2,11 +2,11 @@
 
 use crate::content::{Address, Attachment, Body};
 use crate::hue::Hue;
+use crate::id::AccountId;
 use crate::id::{LabelId, MessageId, ThreadId};
 use crate::state::{
     Attachments, FollowUp, MailboxRole, MailboxSet, Mute, Pin, ReadState, Snooze, Star,
 };
-use account_core::AccountId;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 

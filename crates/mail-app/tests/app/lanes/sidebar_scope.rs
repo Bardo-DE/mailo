@@ -8,8 +8,8 @@
 //! - each tile pressed, then another Space;
 //! - every message read, then every message deleted.
 
-use account_core::AccountId;
 use mail_core::{Arrival, SqliteStore, Store};
+use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_ui_kit::appearance::WindowDirs;

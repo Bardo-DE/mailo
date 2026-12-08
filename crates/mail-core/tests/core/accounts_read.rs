@@ -3,9 +3,9 @@
 //! of them holds was pinned before that, from `sync::configured` read one store call at a time.
 
 use crate::support::{caps, now};
-use account_core::AccountId;
 use mail_core::offline::{Every, Keep, Kept, Remove, Window};
 use mail_core::sync::{self, due, live};
+use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_logic::accounts::{Accounts, Settings};

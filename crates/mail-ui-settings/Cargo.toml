@@ -17,7 +17,6 @@ authors = ["Po Hsuan Lai <pohsuanlai0208@gmail.com>"]
 testing = []
 
 [dependencies]
-account-core.workspace = true
 account-provider.workspace = true
 # `CalendarRef`, which the Calendar page picks the calendar by.
 account-calendar.workspace = true

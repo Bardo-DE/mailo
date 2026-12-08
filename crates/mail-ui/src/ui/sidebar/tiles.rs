@@ -11,11 +11,11 @@
 use super::join::{self, Plus};
 use super::tile_menu::TileMenu;
 use crate::ui::reauth::Reauth;
-use account_core::AccountId;
 use dioxus::prelude::*;
 use mail_client::profile::ProfileId;
 use mail_client::provider::{Provider, provider};
 use mail_client::query::{Account, Counted, Counts};
+use mail_domain::AccountId;
 use mail_domain::{Filter, ReadState};
 use mail_ui_kit::data::account_rows;
 use mail_ui_kit::fetching::Fetching;
@@ -356,7 +356,7 @@ mod tests {
     /// Space no longer shows narrows nothing.
     #[test]
     fn a_pressed_tile_wins_over_the_space_only_while_the_space_shows_it() {
-        use account_core::AccountId;
+        use mail_domain::AccountId;
         use mail_ui_kit::space::Scope;
         let account = |n: u128| -> AccountId {
             mail_domain::id::account_id_from_uuid(uuid::Uuid::from_u128(n))

@@ -18,9 +18,9 @@
 use crate::error::CoreError;
 use crate::export;
 use crate::formats::{self, Archive, Writer};
-use account_core::AccountId;
 use jiff::Timestamp;
 use mail_archive::{self as archive, Placement, Sniffed, emlx, maildir, mbox, thunderbird};
+use mail_domain::AccountId;
 use mail_domain::{ChangeId, MailboxRef, Patch, ProtoOp, RemoteIntent};
 pub use mail_logic::transfer::{Destination, Imported};
 use mail_runtime::assemble::{self, Keep};

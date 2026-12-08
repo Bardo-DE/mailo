@@ -16,8 +16,8 @@
 pub use mail_logic::erase::{Delete, Keep, Policy};
 
 use crate::error::Logged;
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::{Change, MailboxRole, MessageId, ThreadId};
 use mail_logic::undo::Undo;
 use mail_store::SqliteStore;

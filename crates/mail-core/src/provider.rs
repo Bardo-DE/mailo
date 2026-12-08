@@ -15,7 +15,6 @@ mod tests {
     /// address gives the provider, the sieve server and the receiver the same host.
     #[test]
     fn a_jmap_session_url_has_one_host_for_every_reader() {
-        use account_provider::Issuer;
         use mail_logic::trust::registered;
         use mail_mime::auth::Receiver;
         use mail_proto::sieve::{NoSieve, endpoint};
@@ -83,7 +82,11 @@ mod tests {
             match endpoint(&plan) {
                 Ok(found) => assert_eq!(found.host, host, "{session}"),
                 Err(why) => {
-                    assert_eq!(why, NoSieve::Provider(Issuer::Google), "{session}");
+                    assert_eq!(
+                        why,
+                        NoSieve::Provider(mail_domain::OAuthIssuer::Google),
+                        "{session}"
+                    );
                     assert_eq!(expect, Provider::Google, "{session}");
                 }
             }

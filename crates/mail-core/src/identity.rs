@@ -13,7 +13,7 @@
 pub use mail_domain::account::Typed;
 
 use crate::error::{CoreError, Logged};
-use account_core::AccountId;
+use mail_domain::AccountId;
 use mail_domain::{Address, Identity, IdentityId, IsDefault};
 use mail_store::SqliteStore;
 

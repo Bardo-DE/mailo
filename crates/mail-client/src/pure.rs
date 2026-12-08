@@ -302,7 +302,7 @@ pub mod offline {
 
     /// Set what `account` keeps, leaving every other account as it was. A file that cannot be
     /// read is left as it is, and nothing is set.
-    pub fn save(dir: &Path, account: account_core::AccountId, keep: Keep) -> Result<(), CallError> {
+    pub fn save(dir: &Path, account: mail_domain::AccountId, keep: Keep) -> Result<(), CallError> {
         Ok(mail_core::offline::save(dir, account, keep)?)
     }
 

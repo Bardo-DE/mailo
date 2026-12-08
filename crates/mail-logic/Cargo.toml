@@ -17,6 +17,7 @@ categories = ["email", "text-processing"]
 name = "mail_logic"
 
 [dependencies]
+mail-accounts.workspace = true
 mail-domain.workspace = true
 # Reads a message's own headers (`X-Spam-Flag`); no I/O.
 mail-archive.workspace = true

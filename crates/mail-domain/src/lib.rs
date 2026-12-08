@@ -49,8 +49,8 @@ pub mod words;
 
 pub use account::{
     AccountCaps, AccountPlan, ArchiveMeans, AuthPlan, Condstore, ConnectionBudget, ExpungeMeans,
-    FolderRoles, HttpAuth, Identity, Incoming, LeaveOnServer, MoveExt, Outgoing, SaslMech,
-    ServerLabels, ServerThreads, Supported, Tls, Username, WatchMode,
+    FolderRoles, HttpAuth, Identity, Incoming, LeaveOnServer, MoveExt, OAuthIssuer, Outgoing,
+    SaslMech, ServerLabels, ServerThreads, Supported, Tls, Username, WatchMode,
 };
 pub use address::Address;
 pub use autocrypt::{AutocryptPeer, PreferEncrypt, Sighting};
@@ -67,8 +67,8 @@ pub use folder::{
 };
 pub use hue::{FLAG_BIT_KEYWORDS, Hue};
 pub use id::{
-    BlobId, ChangeId, DraftId, IdentityId, LabelId, MessageId, OutboxId, RuleId, SignatureId,
-    TemplateId, ThreadId, ViewId,
+    AccountId, AccountIdError, BlobId, ChangeId, DraftId, IdentityId, LabelId, MessageId, OutboxId,
+    RuleId, SignatureId, TemplateId, ThreadId, ViewId,
 };
 pub use incoming::{Caps, Server};
 pub use ingest::{Fetched, Import, Ingest, Kept};

@@ -13,7 +13,7 @@
 pub use mail_logic::auth::{Standing, sentence, standing, words};
 
 use crate::error::Logged;
-use account_core::AccountId;
+use mail_domain::AccountId;
 use mail_domain::{AccountPlan, Message};
 use mail_mime::{AuthResults, Receiver};
 use mail_store::SqliteStore;

@@ -6,12 +6,12 @@
 
 use crate::autocrypt::Sighting;
 use crate::draft::SendState;
+use crate::id::AccountId;
 use crate::id::{ChangeId, DraftId, MessageId, OutboxId, ThreadId};
 use crate::junk::Judged;
 use crate::op::{Applied, Patch, RemoteIntent};
 use crate::pgp::PgpKey;
 use crate::smime::SmimeCert;
-use account_core::AccountId;
 use jiff::Timestamp;
 
 /// Names the changes one act made, so taking it back finds the queued work that act left: the id

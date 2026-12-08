@@ -3,9 +3,8 @@
 //! came to, and why a sign-in or a removal ended without one. Doing it, against the keyring and the store, is `mail_core::account`'s.
 
 use account_provider::Issuer;
-use jiff::Timestamp;
-use mail_domain::presets;
 use mail_domain::{HttpAuth, SaslMech};
+use mail_domain::{OAuthIssuer, presets};
 use std::time::Duration;
 
 /// Servers the user named, for an address the preset table does not cover.
@@ -60,7 +59,7 @@ pub enum Outcome {
     },
     /// The issuer's sign-in cannot start: this installation has no OAuth client id for it.
     NeedsClientId {
-        issuer: Issuer,
+        issuer: OAuthIssuer,
         scopes: Vec<String>,
         /// The flags that make the same address find the same account again.
         route: MicrosoftRoute,
@@ -172,10 +171,9 @@ fn named(issuer: &Issuer) -> &'static str {
 }
 
 /// Whether accounts of `issuer` are mail Mail can add from a sign-in alone: the issuer names its
-/// servers (`presets::preset_for_issuer`), so nothing is left to ask once the browser is done.
+/// servers (`mail_domain::presets::preset_for_issuer`), so nothing is left to ask once the browser is done.
 pub fn signs_in_directly(issuer: Issuer) -> bool {
-    // Whether there is a preset at all: the time it would be stamped with does not matter.
-    presets::preset_for_issuer(issuer, "", Timestamp::default()).is_some()
+    mail_accounts::issuer_from_service(issuer).is_ok()
 }
 
 /// Why an account was not removed. In every case the account and its mail are still there; after

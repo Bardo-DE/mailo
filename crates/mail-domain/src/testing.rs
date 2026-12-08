@@ -10,12 +10,12 @@
 
 use crate::account::Identity;
 use crate::address::Address;
+use crate::id::AccountId;
 use crate::id::{IdentityId, ThreadId, account_id_from_uuid, new_account_id};
 use crate::message::ThreadSummary;
 use crate::state::{
     Attachments, FollowUp, IsDefault, MailboxRole, MailboxSet, Mute, Pin, ReadState, Snooze, Star,
 };
-use account_core::AccountId;
 use jiff::{SignedDuration, Timestamp};
 use uuid::Uuid;
 

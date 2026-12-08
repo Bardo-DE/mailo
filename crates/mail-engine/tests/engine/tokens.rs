@@ -276,7 +276,7 @@ fn plan(imap_port: u16) -> AccountPlan {
         outgoing: Outgoing::Graph,
         // What `send_through_graph` makes of a Microsoft sign-in: two resources, one consent.
         auth: AuthPlan::OAuth {
-            issuer: Issuer::Microsoft,
+            issuer: mail_domain::OAuthIssuer::Microsoft,
             scopes: vec![
                 IMAP_SCOPE.to_owned(),
                 "offline_access".to_owned(),
@@ -332,10 +332,7 @@ fn token(access: &str, refresh: &str, expires_at: Timestamp) -> Credential {
 }
 
 fn key(purpose: SecretPurpose) -> SecretKey {
-    SecretKey {
-        account: acct_account(),
-        purpose,
-    }
+    mail_accounts::secret_key(&acct_account(), purpose)
 }
 
 fn access(secrets: &dyn AccountSecrets, purpose: SecretPurpose) -> String {
@@ -406,7 +403,7 @@ fn reading(imap_port: u16, registration: ClientEntry, incoming: Credential) -> R
             ImapSession::new(
                 ImapAuth {
                     username: ADDRESS.to_owned(),
-                    credential: held.current(),
+                    credential: mail_accounts::credential_from_service(&held.current())?,
                     sasl: vec![SaslMech::XOauth2],
                 },
                 all,

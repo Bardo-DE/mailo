@@ -2,9 +2,6 @@
 
 use crate::common;
 
-use account_core::Credential;
-use account_core::SecretText;
-use base_time::UnixSeconds;
 use common::replay;
 use jiff::Timestamp;
 use mail_domain::testing::account;
@@ -12,6 +9,7 @@ use mail_domain::{
     AfterMatch, DateRange, Filter, LabelId, MailboxRole, Rule, RuleAction, RuleId, RuleState,
     TextMatch, Tls, Vacation,
 };
+use mail_proto::Credential;
 use mail_proto::ProtoError;
 use mail_proto::sieve::{
     Active, Compiled, Deleted, Places, ScriptEntry, SieveAuthentication, SieveJob, SieveLogin,
@@ -426,7 +424,7 @@ fn login(credential: Credential) -> SieveLogin {
 }
 
 fn password() -> Credential {
-    Credential::Password(SecretText::new("s3cret".to_owned()))
+    Credential::password("s3cret".to_owned())
 }
 
 fn session(job: SieveJob) -> SieveSession {
@@ -607,12 +605,7 @@ fn a_refused_sign_in_asks_for_reauthentication() {
     .unwrap_err();
     assert!(matches!(err, ProtoError::AuthRejected(_)), "{err}");
 
-    let bearer = Credential::OAuth {
-        access: SecretText::new("ya29.token".to_owned()),
-        refresh: SecretText::new("refresh".to_owned()),
-        expires_at: UnixSeconds((at(9)).as_second()),
-        granted: Default::default(),
-    };
+    let bearer = Credential::oauth("ya29.token".to_owned());
     let err = replay(
         &mut SieveSession::new(login(bearer), SieveJob::Status),
         include_str!("../traces/sieve/xoauth2_challenge.trace"),
@@ -627,7 +620,7 @@ fn a_refused_sign_in_asks_for_reauthentication() {
 
 #[test]
 fn the_server_is_the_incoming_host_on_4190_with_starttls_required() {
-    use account_provider::Issuer;
+    use mail_domain::OAuthIssuer;
     use mail_domain::{AccountPlan, AuthPlan, Incoming, Outgoing, SaslMech, Username};
     use mail_proto::sieve::{Endpoint, NoSieve, endpoint};
     let plan = |host: &str, auth: AuthPlan| AccountPlan {
@@ -658,16 +651,16 @@ fn the_server_is_the_incoming_host_on_4190_with_starttls_required() {
             plan(
                 "imap.gmail.com",
                 AuthPlan::OAuth {
-                    issuer: Issuer::Google,
+                    issuer: OAuthIssuer::Google,
                     scopes: vec![],
                 },
             ),
-            Err(NoSieve::Provider(Issuer::Google)),
+            Err(NoSieve::Provider(OAuthIssuer::Google)),
         ),
         // Signed in with a password, and still a provider with no ManageSieve.
         (
             plan("outlook.office365.com", password.clone()),
-            Err(NoSieve::Provider(Issuer::Microsoft)),
+            Err(NoSieve::Provider(OAuthIssuer::Microsoft)),
         ),
         // Ends in the same letters, is not the same domain.
         (

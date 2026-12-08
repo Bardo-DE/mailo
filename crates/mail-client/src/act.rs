@@ -8,8 +8,8 @@
 //! What a caller shows meanwhile is its own: [`after`] says what an op will make of a
 //! conversation, as near as its summary tells, so a caller can stop listing it at once.
 
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::{
     Filter, LabelId, MatchCtx, MessageId, Op, OpPreview, Target, ThreadId, ThreadSummary, View,
     ViewId,

@@ -7,8 +7,8 @@
 //! person closed the app), pass after pass, and what the outbox and the drafts hold is checked
 //! after each.
 
-use account_core::AccountId;
 use jiff::{SignedDuration, Timestamp};
+use mail_domain::AccountId;
 use mail_domain::*;
 use mail_proto::{ProtoError, Refusal};
 use mail_runtime::RuntimeError;

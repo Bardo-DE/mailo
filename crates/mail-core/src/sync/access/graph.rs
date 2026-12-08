@@ -102,9 +102,12 @@ impl Access for Graph {
             let AuthPlan::OAuth { issuer, .. } = &run.account.plan.auth else {
                 return Err(unsupported("a Graph account signs in with Microsoft"));
             };
-            let client = mail_secrets::clients::client(run.registry, *issuer)
-                .ok_or_else(|| Lost::from(Failure::reauth(crate::account::no_client_id(*issuer))))?
-                .clone();
+            let client = mail_secrets::clients::client(
+                run.registry,
+                mail_accounts::issuer_to_service(*issuer),
+            )
+            .ok_or_else(|| Lost::from(Failure::reauth(crate::account::no_client_id(*issuer))))?
+            .clone();
             let listener = Listener::open(
                 run.account.id.clone(),
                 &run.account.plan,

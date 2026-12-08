@@ -13,11 +13,11 @@ use crate::APP;
 use crate::wire::{
     AppRefusal, EntityId, Invocation, Label, Labelled, Outcome, Output, Preview, UndoFault,
 };
-use account_core::AccountId;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use mail_core::Store;
 use mail_core::compose;
+use mail_domain::AccountId;
 use mail_domain::{Address, Draft, DraftId, MessageId, SendState};
 
 /// The addresses in `text` (a comma-separated list, as a person types it), or why not.

@@ -12,6 +12,7 @@ account-core.workspace = true
 account-provider.workspace = true
 # CardDAV's request bodies and `207 Multi-Status` replies, as text.
 account-dav-proto.workspace = true
+mail-accounts.workspace = true
 mail-domain.workspace = true
 mail-logic.workspace = true
 mail-proto.workspace = true
@@ -69,7 +70,6 @@ default = []
 testing = ["mail-secrets/testing", "mail-net/testing"]
 
 [dev-dependencies]
-base-time.workspace = true
 account-secrets = { workspace = true, features = ["testing", "keyring"] }
 # The relay stream the drive tests build their far ends with.
 account-client.workspace = true

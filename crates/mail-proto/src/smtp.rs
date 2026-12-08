@@ -4,11 +4,12 @@
 //! in, and the next command or a terminal result comes out. Commands are not pipelined.
 //! Nothing here reads a socket.
 
+use crate::credential::Credential;
 use crate::machine::{IoNeed, IoReady, Machine, Progress, ProtoError, Refusal};
-use account_core::Credential;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use mail_domain::{SaslMech, Tls};
+use secrecy::ExposeSecret;
 use std::fmt;
 
 /// A reply longer than this is rejected. Real EHLO banners are a few kilobytes.
@@ -1438,30 +1439,18 @@ fn auth_command(mech: SaslMech, sign_in: &SignIn) -> Result<(Phase, Vec<u8>), Pr
 
 fn password(cred: &Credential) -> Result<&str, ProtoError> {
     match cred {
-        Credential::Password(pass) => Ok(pass.expose()),
+        Credential::Password(pass) => Ok(pass.expose_secret()),
         Credential::OAuth { .. } => Err(ProtoError::Unsupported(
             "a password mechanism with an OAuth credential".into(),
-        )),
-        Credential::ApiKey(_) | Credential::KeyPair { .. } => Err(ProtoError::Unsupported(
-            "an API key is not a sign-in credential".into(),
-        )),
-        Credential::Bearer(_) => Err(ProtoError::Unsupported(
-            "a bearer token signs in to JMAP only, not SMTP".into(),
         )),
     }
 }
 
 fn access_token(cred: &Credential) -> Result<&str, ProtoError> {
     match cred {
-        Credential::OAuth { access, .. } => Ok(access.expose()),
+        Credential::OAuth { access } => Ok(access.expose_secret()),
         Credential::Password(_) => Err(ProtoError::Unsupported(
             "XOAUTH2 with a password credential".into(),
-        )),
-        Credential::ApiKey(_) | Credential::KeyPair { .. } => Err(ProtoError::Unsupported(
-            "an API key is not a sign-in credential".into(),
-        )),
-        Credential::Bearer(_) => Err(ProtoError::Unsupported(
-            "a bearer token signs in to JMAP only, not SMTP".into(),
         )),
     }
 }
@@ -1638,11 +1627,12 @@ fn validate(sub: &Submission) -> Result<(), ProtoError> {
         return Err(invalid("username is empty or contains a line break"));
     }
     match &sign_in.credential {
-        Credential::Password(pass) if pass.expose().as_bytes().contains(&0) => {
+        Credential::Password(pass) if pass.expose_secret().as_bytes().contains(&0) => {
             Err(invalid("password contains NUL"))
         }
-        Credential::OAuth { access, .. }
-            if access.expose().is_empty() || access.expose().as_bytes().contains(&0) =>
+        Credential::OAuth { access }
+            if access.expose_secret().is_empty()
+                || access.expose_secret().as_bytes().contains(&0) =>
         {
             Err(invalid("access token is empty or contains NUL"))
         }
@@ -1721,31 +1711,21 @@ fn secret_strings(sub: &Submission) -> Vec<String> {
     };
     match &sign_in.credential {
         Credential::Password(pass) => {
-            let pass = pass.expose();
+            let pass = pass.expose_secret();
             push_secret(&mut out, pass);
             if !pass.is_empty() {
                 out.push(b64(&plain_raw(&sign_in.username, pass)));
                 out.push(b64(pass.as_bytes()));
             }
         }
-        Credential::OAuth {
-            access, refresh, ..
-        } => {
-            let (access, refresh) = (access.expose(), refresh.expose());
+        Credential::OAuth { access } => {
+            let access = access.expose_secret();
             push_secret(&mut out, access);
-            push_secret(&mut out, refresh);
             if !access.is_empty() {
                 out.push(b64(&xoauth2_raw(&sign_in.username, access)));
                 out.push(b64(access.as_bytes()));
             }
-            if !refresh.is_empty() {
-                out.push(b64(refresh.as_bytes()));
-            }
         }
-        Credential::ApiKey(key) => push_secret(&mut out, key.expose()),
-        // Never sent here (SMTP refuses it), but redacted all the same should one reach a log.
-        Credential::Bearer(token) => push_secret(&mut out, token.expose()),
-        Credential::KeyPair { secret, .. } => push_secret(&mut out, secret.expose()),
     }
     out
 }
@@ -1761,9 +1741,6 @@ fn push_secret(out: &mut Vec<String>, secret: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use account_core::Credential;
-    use account_core::SecretText;
-    use base_time::UnixSeconds;
 
     const PASSWORD: &str = "s3cr3t-password";
 
@@ -1775,7 +1752,7 @@ mod tests {
             tls: Tls::Implicit,
             auth: Authentication::SignIn(SignIn {
                 username: "ada@example.com".into(),
-                credential: Credential::Password(SecretText::new(PASSWORD)),
+                credential: Credential::password(PASSWORD),
                 sasl: vec![SaslMech::Plain, SaslMech::Login],
             }),
             mail_from: "ada@example.com".into(),
@@ -1801,25 +1778,25 @@ mod tests {
     }
 
     #[test]
-    fn a_bearer_token_is_refused_for_every_smtp_mechanism_and_never_logged() {
-        let token = Credential::Bearer(SecretText::new("jmap-api-token-1"));
+    fn a_credential_is_refused_by_the_mechanisms_it_does_not_fit_and_never_logged() {
+        let token = Credential::oauth("oauth-access-token-1");
         assert!(matches!(password(&token), Err(ProtoError::Unsupported(_))));
-        assert!(matches!(
-            access_token(&token),
-            Err(ProtoError::Unsupported(_))
-        ));
         let sub = Submission {
             auth: Authentication::SignIn(SignIn {
                 username: "ada@example.com".into(),
                 credential: token,
-                sasl: vec![SaslMech::Plain],
+                sasl: vec![SaslMech::XOauth2],
             }),
             ..submission("Subject: x\r\n\r\nhi\r\n")
         };
         assert_eq!(
-            scrub_text("535 bad jmap-api-token-1".to_owned(), &sub),
+            scrub_text("535 bad oauth-access-token-1".to_owned(), &sub),
             "535 bad <redacted>"
         );
+        assert!(matches!(
+            access_token(&Credential::password("pw")),
+            Err(ProtoError::Unsupported(_))
+        ));
     }
 
     #[test]
@@ -2254,18 +2231,13 @@ mod tests {
 
     #[test]
     fn mechanism_choice_follows_preference_and_the_credential() {
-        let password = Credential::Password(SecretText::new(PASSWORD));
+        let password = Credential::password(PASSWORD);
         let offered = [SaslMech::Plain, SaslMech::XOauth2, SaslMech::Login];
         assert_eq!(
             choose_mech(&offered, &[SaslMech::XOauth2, SaslMech::Plain], &password).unwrap(),
             SaslMech::Plain
         );
-        let token = Credential::OAuth {
-            access: SecretText::new("tok"),
-            refresh: SecretText::new("ref"),
-            expires_at: UnixSeconds((fixed_expiry()).as_second()),
-            granted: Default::default(),
-        };
+        let token = Credential::oauth("tok");
         assert_eq!(
             choose_mech(&offered, &[SaslMech::Plain, SaslMech::XOauth2], &token).unwrap(),
             SaslMech::XOauth2
@@ -2337,12 +2309,7 @@ mod tests {
         let mut sub = submission("hi\r\n");
         sub.auth = Authentication::SignIn(SignIn {
             username: "ada@example.com".into(),
-            credential: Credential::OAuth {
-                access: SecretText::new("tok"),
-                refresh: SecretText::new("ref"),
-                expires_at: UnixSeconds((fixed_expiry()).as_second()),
-                granted: Default::default(),
-            },
+            credential: Credential::oauth("tok"),
             sasl: vec![SaslMech::XOauth2],
         });
         let reply = ServerReply {
@@ -2448,9 +2415,5 @@ mod tests {
         let big = vec![b'A'; MAX_REPLY + 1];
         let err = session.feed(IoReady::Bytes(big));
         assert!(matches!(err, Progress::Failed(ProtoError::Malformed(_))));
-    }
-
-    fn fixed_expiry() -> jiff::Timestamp {
-        jiff::Timestamp::from_second(1_700_000_000).expect("timestamp in range")
     }
 }

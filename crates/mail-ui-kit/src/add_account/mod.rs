@@ -7,9 +7,9 @@
 pub mod direct;
 
 use crate::space::{self, SpaceId, Spaces};
-use account_core::AccountId;
 use dioxus::prelude::*;
 use mail_client::profile::ProfileId;
+use mail_domain::AccountId;
 use std::sync::{Arc, OnceLock};
 
 /// What the window opens with: the address of an account being signed in again, already typed,

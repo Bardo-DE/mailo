@@ -3,12 +3,14 @@
 //! that answers the sign-in page by calling the loopback listener back, as a browser sent back by
 //! the issuer does.
 
-use account_core::{AccountId, Credential, EndpointUrl, SecretKey, SecretPurpose};
+use account_core::{Credential, EndpointUrl, SecretPurpose};
+
 use account_provider::{ClientEntry, Issuer, IssuerEndpoints};
 use account_secrets::MemorySecrets;
 use mail_core::account::direct::{Profiles, WAIT};
 use mail_core::account::{Direct, Mode, SignInError, sign_in_with};
 use mail_core::{Environment, SqliteStore};
+use mail_domain::AccountId;
 use mail_domain::AuthPlan;
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -186,7 +188,7 @@ async fn signing_in_with_google_opens_the_page_once_and_adds_the_account_it_name
     assert!(matches!(
         stored.plan.unwrap().auth,
         AuthPlan::OAuth {
-            issuer: Issuer::Google,
+            issuer: mail_domain::OAuthIssuer::Google,
             ..
         }
     ));
@@ -445,10 +447,10 @@ async fn signed_in(secrets: &MemorySecrets, account: AccountId) -> bool {
     use mail_secrets::AccountSecrets;
     matches!(
         secrets
-            .get(&SecretKey {
-                account,
-                purpose: SecretPurpose::OAuthRefresh,
-            })
+            .get(&mail_accounts::secret_key(
+                &account,
+                SecretPurpose::OAuthRefresh
+            ))
             .await,
         Ok(Credential::OAuth { .. })
     )

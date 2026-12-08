@@ -3,8 +3,8 @@
 
 use super::{Inner, same_remote};
 use crate::StoreError;
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::{MessageId, RemoteRef, ThreadId};
 
 impl Inner {

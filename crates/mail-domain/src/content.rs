@@ -1,9 +1,9 @@
 //! Message content: who, what, and the bytes behind it.
 
+use crate::id::AccountId;
 use crate::id::{BlobId, LabelId};
 use crate::section::Section;
 use crate::state::LabelOrigin;
-use account_core::AccountId;
 use serde::{Deserialize, Serialize};
 
 pub use crate::address::Address;

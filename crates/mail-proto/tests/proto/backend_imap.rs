@@ -5,12 +5,10 @@
 
 use crate::common;
 
-use account_core::Credential;
-use account_core::SecretText;
-use base_time::UnixSeconds;
 use common::{Driven, password_backend, replay};
 use mail_domain::testing::account;
 use mail_domain::*;
+use mail_proto::Credential;
 use mail_proto::backend::{Authenticate, ImapBackend};
 use mail_proto::{
     Backend, ImapAuth, ImapCommand, ImapSession, Moved, Progress, ProtoError, ProtoOutcome,
@@ -46,12 +44,7 @@ fn backend(caps: AccountCaps) -> ImapBackend {
             ImapSession::new(
                 ImapAuth {
                     username: "ada@example.test".to_owned(),
-                    credential: Credential::OAuth {
-                        access: SecretText::new("ya29.token".to_owned()),
-                        refresh: SecretText::new("1//refresh".to_owned()),
-                        expires_at: UnixSeconds(2_000_000_000),
-                        granted: Default::default(),
-                    },
+                    credential: Credential::oauth("ya29.token".to_owned()),
                     sasl: vec![SaslMech::XOauth2],
                 },
                 all,

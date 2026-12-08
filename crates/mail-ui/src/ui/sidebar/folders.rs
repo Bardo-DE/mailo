@@ -8,8 +8,8 @@
 use super::folder_parts::{Naming, Said, item};
 use super::folder_row::FolderRow;
 use super::folder_tree::{Section, Show};
-use account_core::AccountId;
 use dioxus::prelude::*;
+use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_ui_kit::menu::{Floating, MenuItem};
 use mail_ui_kit::view::Shell;

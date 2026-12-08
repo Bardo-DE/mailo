@@ -21,8 +21,8 @@ use super::{
 };
 use crate::imap::{Untagged, has_capability};
 use crate::machine::ProtoError;
-use account_core::AccountId;
 use jiff::civil::Date;
+use mail_domain::AccountId;
 use mail_domain::{
     Filter, Folder, FolderRoles, LabelId, MailboxRole, ReadState, ServerLabels, SpecialUse, Star,
     TextMatch,

@@ -5,8 +5,8 @@ use super::SqliteStore;
 use super::row::uuid;
 use crate::StoreError;
 use crate::changes::Topics;
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::{MessageId, RemoteRef, ThreadId};
 use rusqlite::{OptionalExtension, params};
 

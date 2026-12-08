@@ -7,7 +7,7 @@
 
 use crate::support::{account, now};
 use account_core::SecretText;
-use account_core::{Credential, SecretKey, SecretPurpose};
+use account_core::{Credential, SecretPurpose};
 use account_secrets::MemorySecrets;
 use mail_core::sync;
 use mail_core::sync::report::{AccountReport, Hooks, PassEnd};
@@ -247,10 +247,7 @@ fn configured(
     store.put_folders(account(), folders).unwrap();
     let secrets = Arc::new(MemorySecrets::default());
     mail_secrets::block_on(secrets.put(
-        &SecretKey {
-            account: account(),
-            purpose: SecretPurpose::IncomingPassword,
-        },
+        &mail_accounts::secret_key(&account(), SecretPurpose::IncomingPassword),
         &Credential::Password(SecretText::new("s3cr3t".to_owned())),
     ))
     .unwrap();
@@ -748,7 +745,7 @@ mod sending_apart {
             },
             outgoing: Outgoing::Graph,
             auth: AuthPlan::OAuth {
-                issuer: Issuer::Microsoft,
+                issuer: mail_domain::OAuthIssuer::Microsoft,
                 scopes: vec![
                     "https://outlook.office.com/IMAP.AccessAsUser.All".to_owned(),
                     "offline_access".to_owned(),
@@ -766,13 +763,9 @@ mod sending_apart {
             granted: Default::default(),
         };
         for purpose in [SecretPurpose::IncomingPassword, SecretPurpose::OAuthRefresh] {
-            mail_secrets::block_on(secrets.put(
-                &SecretKey {
-                    account: account(),
-                    purpose,
-                },
-                &signed_in,
-            ))
+            mail_secrets::block_on(
+                secrets.put(&mail_accounts::secret_key(&account(), purpose), &signed_in),
+            )
             .unwrap();
         }
         (store, secrets)

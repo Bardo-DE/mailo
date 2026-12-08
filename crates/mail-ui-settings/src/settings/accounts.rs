@@ -14,8 +14,8 @@
 use super::account::{AccountPage, back};
 use super::account_list::{AccountList, row_id, use_adding};
 use super::rows::link_row;
-use account_core::AccountId;
 use dioxus::prelude::*;
+use mail_domain::AccountId;
 use mail_ui_kit::common::{add_mark, tile};
 use mail_ui_kit::view::{AccountStep, AccountsPage, Shell};
 use mail_ui_model::copy;

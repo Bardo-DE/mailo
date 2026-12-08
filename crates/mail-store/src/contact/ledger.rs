@@ -8,8 +8,8 @@
 use super::Kind;
 use super::learn::{self, Event, Seen};
 use crate::StoreError;
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::{Address, BlobId, Draft, MailboxRole, Message, MessageId};
 
 /// The rows the learning policy reads and writes.

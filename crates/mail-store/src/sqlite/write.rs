@@ -9,8 +9,8 @@ use super::read::Recipients;
 use super::row::{from_time, json, to_json, uuid};
 use crate::changes::Topics;
 use crate::{Ingested, StoreError};
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::{
     AccountCaps, Body, Change, FolderRoles, Import, Ingest, LabelOrigin, MailboxRole, Membership,
     Message, MessageId, Patch, RemoteRef, Row, ThreadId, ThreadSummary, UidValidity,

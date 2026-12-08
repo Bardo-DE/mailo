@@ -4,7 +4,7 @@
 //! Pure. What the store holds is gathered by `folder_act::load`; everything decided about it is
 //! decided here, where a table can check it.
 
-use account_core::AccountId;
+use mail_domain::AccountId;
 use mail_domain::folder::delimiter_of;
 use mail_domain::{
     Folder, Holds, Label, LabelId, LabelOrigin, MailboxRef, ServerLabels, Subscription,

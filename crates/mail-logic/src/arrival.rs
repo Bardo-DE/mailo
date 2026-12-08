@@ -18,8 +18,8 @@ use crate::act::{Act, ThreadView, applied};
 use crate::junk::{
     self, Acquaintance, Filtering, Heed, JUNK_LABEL, Order, Policy, THRESHOLD, Treat,
 };
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::filter::{MatchCtx, Placed};
 use mail_domain::rule::{self, one_message};
 use mail_domain::{

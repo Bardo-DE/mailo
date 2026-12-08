@@ -4,7 +4,7 @@
 //! A Space that shows every account there is has nothing to bring in, and its "+" goes straight
 //! to adding a new one.
 
-use account_core::AccountId;
+use mail_domain::AccountId;
 use mail_ui_kit::menu::{MenuItem, Tile};
 use mail_ui_model::copy;
 
@@ -79,7 +79,7 @@ pub(super) fn picked(key: &str, outside: &[(AccountId, String)]) -> Option<Accou
 #[cfg(test)]
 mod tests {
     use super::{NEW, Plus, items, picked, plus};
-    use account_core::AccountId;
+    use mail_domain::AccountId;
     use uuid::Uuid;
 
     fn account(n: u128) -> (AccountId, String) {

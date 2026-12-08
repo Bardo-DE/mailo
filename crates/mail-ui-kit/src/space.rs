@@ -15,8 +15,8 @@
 //! leniently, field by field; [`Mail`] reads its own fields the same way.
 
 use crate::appearance::{Legacy, WindowDirs};
-use account_core::AccountId;
 use mail_client::profile::ProfileId;
+use mail_domain::AccountId;
 use serde::de::Deserializer;
 use serde::{Deserialize, Serialize};
 use ui_components::components::app::spaces;

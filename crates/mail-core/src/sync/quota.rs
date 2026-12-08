@@ -10,7 +10,7 @@ use super::access::access;
 use super::run::Run;
 use super::{connected_one, gone, pass_error};
 use crate::error::CoreError;
-use account_core::AccountId;
+use mail_domain::AccountId;
 use mail_proto::Storage;
 
 impl crate::mail::SyncOps<'_> {

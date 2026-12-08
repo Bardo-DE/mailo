@@ -11,8 +11,8 @@
 //! With no account at all there is nothing to open: [`NoAccounts`] stands in for the list, saying
 //! so with an Add Account… to start from, as the Notifications switches say it.
 
-use account_core::AccountId;
 use dioxus::prelude::*;
+use mail_domain::AccountId;
 use mail_ui_kit::add_account::Join;
 use mail_ui_kit::data::AccountRow;
 use mail_ui_kit::press::on_primary;

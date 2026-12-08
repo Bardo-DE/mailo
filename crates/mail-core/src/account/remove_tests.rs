@@ -4,8 +4,9 @@
 use super::{RemoveError, remove};
 use crate::account::{Credentials, add_with_password};
 use crate::support_tests::{now, pop3};
-use account_core::{AccountId, Credential, SecretKey, SecretPurpose};
+use account_core::{Credential, SecretKey, SecretPurpose};
 use account_secrets::{MemorySecrets, Secrets, SecretsError};
+use mail_domain::AccountId;
 use mail_domain::id::new_account_id;
 use mail_logic::password::Password;
 use mail_secrets::{ClientRegistry, block_on};
@@ -60,10 +61,7 @@ fn rows_naming(store: &SqliteStore, account: AccountId) -> i64 {
 fn password_of(secrets: &MemorySecrets, account: AccountId) -> Option<Credential> {
     block_on(Secrets::get(
         secrets,
-        &SecretKey {
-            account,
-            purpose: SecretPurpose::IncomingPassword,
-        },
+        &mail_accounts::secret_key(&account, SecretPurpose::IncomingPassword),
     ))
     .ok()
 }
@@ -131,7 +129,7 @@ impl Secrets for Locked<'_> {
         Err(SecretsError::Locked)
     }
 
-    async fn delete_account(&self, _: &AccountId) -> Result<(), SecretsError> {
+    async fn delete_account(&self, _: &account_core::AccountId) -> Result<(), SecretsError> {
         Err(SecretsError::Locked)
     }
 }
@@ -169,10 +167,7 @@ fn removing_an_account_forgets_every_purpose_of_it_through_delete_account() {
     for account in [&gone, &kept] {
         for purpose in &purposes {
             block_on(secrets.put(
-                &SecretKey {
-                    account: account.clone(),
-                    purpose: *purpose,
-                },
+                &mail_accounts::secret_key(account, *purpose),
                 &Credential::Password(SecretText::new("x")),
             ))
             .unwrap();
@@ -185,10 +180,7 @@ fn removing_an_account_forgets_every_purpose_of_it_through_delete_account() {
         .into_iter()
         .chain(purposes.iter().copied())
     {
-        let key = |account: &AccountId| SecretKey {
-            account: account.clone(),
-            purpose,
-        };
+        let key = |account: &AccountId| mail_accounts::secret_key(account, purpose);
         assert!(block_on(secrets.get(&key(&gone))).is_err(), "{purpose:?}");
         assert!(block_on(secrets.get(&key(&kept))).is_ok(), "{purpose:?}");
     }

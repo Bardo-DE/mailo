@@ -61,15 +61,20 @@ fn each_offered_provider_goes_where_its_sign_in_does() {
 #[test]
 fn an_account_signs_in_again_where_its_plan_says() {
     let now = jiff::Timestamp::now();
-    let gmail = mail_domain::presets::preset_for_issuer(Issuer::Google, "you@gmail.com", now)
-        .unwrap()
-        .plan
-        .auth;
-    let outlook =
-        mail_domain::presets::preset_for_issuer(Issuer::Microsoft, "you@outlook.com", now)
-            .unwrap()
-            .plan
-            .auth;
+    let gmail = mail_domain::presets::preset_for_issuer(
+        mail_domain::OAuthIssuer::Google,
+        "you@gmail.com",
+        now,
+    )
+    .plan
+    .auth;
+    let outlook = mail_domain::presets::preset_for_issuer(
+        mail_domain::OAuthIssuer::Microsoft,
+        "you@outlook.com",
+        now,
+    )
+    .plan
+    .auth;
     let password = AuthPlan::Password {
         username: mail_domain::Username::SameAsAddress,
         sasl: Vec::new(),
@@ -220,7 +225,8 @@ impl SignInDirectly for Fake {
 /// Keep `address` as a Google account, as the sign-in's add does (here with no sign-in to keep).
 async fn keep_account(store: &mail_client::testing::SqliteStore, address: &str) {
     let now = jiff::Timestamp::now();
-    let preset = mail_domain::presets::preset_for_issuer(Issuer::Google, address, now).unwrap();
+    let preset =
+        mail_domain::presets::preset_for_issuer(mail_domain::OAuthIssuer::Google, address, now);
     mail_client::testing::core::account::add_with_password(
         store,
         address,

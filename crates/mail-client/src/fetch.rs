@@ -16,7 +16,6 @@
 //! ([`outbox`]).
 
 use crate::client::Shared;
-use account_core::AccountId;
 use jiff::Timestamp;
 use mail_core::fetch::{FolderEffect, FolderEvent};
 use mail_core::schedule::{
@@ -24,6 +23,7 @@ use mail_core::schedule::{
     Schedule, Scheduler, Stop, Timing,
 };
 use mail_core::sync::report::{Hooks, Offer, PassEnd, Progress, outcome};
+use mail_domain::AccountId;
 use mail_domain::{MailboxRef, Retry};
 use mail_logic::accounts::Accounts;
 pub use mail_logic::fetch::{Event, FolderFetch, Link, Trigger};

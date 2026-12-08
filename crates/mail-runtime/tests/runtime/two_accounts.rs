@@ -7,7 +7,7 @@
 //! label name meaning two different labels, a count that adds up the wrong mailboxes.
 
 use crate::fixture::now;
-use account_core::AccountId;
+use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_runtime::{Arrival, absorb};

@@ -10,12 +10,12 @@ recorded transcript.
 use mail_domain::SaslMech;
 use mail_proto::machine::{IoNeed, IoReady, Machine, Progress};
 use mail_proto::{ImapAuth, ImapCommand, ImapSession};
-use account_core::{Credential, SecretText};
+use mail_proto::Credential;
 
 let mut session = ImapSession::new(
     ImapAuth {
         username: "ada@example.test".to_owned(),
-        credential: Credential::Password(SecretText::new("s3cr3t".to_owned())),
+        credential: Credential::password("s3cr3t"),
         sasl: vec![SaslMech::Plain],
     },
     vec![ImapCommand::Capability],

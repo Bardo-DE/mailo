@@ -4,9 +4,9 @@
 //! and the sidebar foot's mark all say "sign in again" about the same accounts. They agree because
 //! each asks [`needs_you`] of the same links, instead of keeping a state of its own.
 
-use account_core::AccountId;
 use dioxus::prelude::*;
 use mail_client::fetch::Link;
+use mail_domain::AccountId;
 use std::sync::Arc;
 use tokio::sync::watch;
 

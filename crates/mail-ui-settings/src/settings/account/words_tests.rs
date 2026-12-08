@@ -1,5 +1,4 @@
 use super::{asking, refused, settings, storage};
-use account_provider::Issuer;
 use mail_client::testing::core::Storage;
 use mail_client::testing::core::account::RemoveError;
 use mail_domain::human_size as amount;
@@ -89,7 +88,7 @@ fn each_kind_of_account_lists_its_servers_and_how_it_signs_in() {
                 Incoming::Graph,
                 Outgoing::Graph,
                 AuthPlan::OAuth {
-                    issuer: Issuer::Microsoft,
+                    issuer: mail_domain::OAuthIssuer::Microsoft,
                     scopes: Vec::new(),
                 },
             ),
@@ -135,7 +134,7 @@ fn the_addresses_it_sends_as_are_not_server_lines() {
         Incoming::Graph,
         Outgoing::Graph,
         AuthPlan::OAuth {
-            issuer: Issuer::Google,
+            issuer: mail_domain::OAuthIssuer::Google,
             scopes: Vec::new(),
         },
     );

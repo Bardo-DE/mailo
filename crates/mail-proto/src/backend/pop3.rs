@@ -2,7 +2,7 @@
 
 use crate::machine::{Backend, IoReady, Machine, Progress, ProtoError, ProtoOutcome};
 use crate::pop3::{Pop3Command, Pop3Reply, Pop3Session};
-use account_core::AccountId;
+use mail_domain::AccountId;
 use mail_domain::{
     AccountCaps, FetchSince, Ingest, MailboxRef, ProtoOp, RemoteRef, SyncCursor, UidValidity,
 };

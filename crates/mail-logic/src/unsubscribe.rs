@@ -6,7 +6,7 @@ mod offer;
 
 pub use offer::{Offer, offer_of};
 
-use account_core::AccountId;
+use mail_domain::AccountId;
 use mail_domain::{Address, DraftId, MessageId};
 use mail_mime::ListHeaders;
 

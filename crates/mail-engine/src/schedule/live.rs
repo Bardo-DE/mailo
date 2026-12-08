@@ -20,7 +20,7 @@
 //!   without push does.
 
 use super::{Host, Note};
-use account_core::AccountId;
+use mail_domain::AccountId;
 use mail_domain::Retry;
 pub use mail_logic::schedule::{Daemon, Lost};
 use mail_runtime::Woke;

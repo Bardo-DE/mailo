@@ -5,10 +5,6 @@
 //! what a store is. This is the only crate that may hold both.
 
 use crate::fixture::{acct_account, now, store};
-use account_core::Credential;
-use account_core::SecretText;
-use base_time::UnixSeconds;
-use jiff::Timestamp;
 use mail_domain::*;
 use mail_proto::backend::{Authenticate, ImapBackend};
 use mail_proto::{Backend, ImapAuth, ImapCommand, ImapSession, IoReady, Progress, ProtoOutcome};
@@ -44,14 +40,7 @@ fn backend() -> ImapBackend {
             ImapSession::new(
                 ImapAuth {
                     username: "ada@example.test".to_owned(),
-                    credential: Credential::OAuth {
-                        access: SecretText::new("ya29.token".to_owned()),
-                        refresh: SecretText::new("1//refresh".to_owned()),
-                        expires_at: UnixSeconds(
-                            (Timestamp::from_second(2_000_000_000).unwrap()).as_second(),
-                        ),
-                        granted: Default::default(),
-                    },
+                    credential: mail_proto::Credential::oauth("ya29.token".to_owned()),
                     sasl: vec![SaslMech::XOauth2],
                 },
                 all,

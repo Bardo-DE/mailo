@@ -2,7 +2,7 @@
 
 use super::field::{malformed, opt_string, string, unsigned};
 use crate::ProtoError;
-use account_core::AccountId;
+use mail_domain::AccountId;
 use mail_domain::{
     Folder, FolderRoles, Holds, JmapMailboxId, MailboxRole, SpecialUse, Subscription,
 };

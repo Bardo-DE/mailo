@@ -3,8 +3,8 @@
 //! cannot disagree about any of it — they differ only in where the rows live.
 
 use super::{Contact, Kind, Origin, Tally};
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::filter::search_tokens;
 use mail_domain::{Address, MailboxRole};
 #[cfg(any(test, feature = "testing"))]

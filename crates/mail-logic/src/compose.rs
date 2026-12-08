@@ -6,8 +6,8 @@ pub mod addresses;
 pub mod doc;
 pub mod weight;
 
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::{DraftId, ReplyScope};
 
 /// Where [`copy_myself`] puts the sender's own address.

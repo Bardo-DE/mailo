@@ -9,8 +9,8 @@ use crate::StoreError;
 use crate::contact::learn::{self, Event, Needle, Row};
 use crate::contact::ledger::{self, Ledger};
 use crate::contact::{AddressBook, Contact, Origin};
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::{BlobId, DraftId, Message, MessageId};
 
 impl Inner {

@@ -5,8 +5,8 @@ use super::row::{from_time, time};
 use crate::StoreError;
 use crate::changes::Topics;
 use crate::passes::{PassFailed, Passes};
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use rusqlite::{OptionalExtension, params};
 
 impl SqliteStore {

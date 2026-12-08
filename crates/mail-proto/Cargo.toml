@@ -17,13 +17,13 @@ categories = ["email", "network-programming"]
 name = "mail_proto"
 
 [dependencies]
-account-core.workspace = true
-account-provider.workspace = true
 mail-domain.workspace = true
 mail-mime.workspace = true
 jiff.workspace = true
 thiserror.workspace = true
 base64 = { version = "0.22" }
+# The secret text of a credential: kept out of `Debug` and zeroed when dropped.
+secrecy = { version = "0.10" }
 # A-labels for an envelope domain when the server did not list SMTPUTF8 (RFC 6531).
 # The major is already locked at 1.1.0 by the `url` crate; this calls `idna::domain_to_ascii`.
 idna = "1"
@@ -39,7 +39,6 @@ serde_json = { version = "1" }
 workspace = true
 
 [dev-dependencies]
-base-time.workspace = true
 # The values a test starts from (`mail_domain::testing`): the program never has them.
 mail-domain = { workspace = true, features = ["testing"] }
 proptest = { version = "1" }

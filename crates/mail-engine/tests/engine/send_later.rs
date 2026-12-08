@@ -6,7 +6,7 @@
 
 use crate::fixture::{IDENTITY, acct_account};
 use account_core::SecretText;
-use account_core::{Credential, SecretKey, SecretPurpose};
+use account_core::{Credential, SecretPurpose};
 use account_secrets::MemorySecrets;
 use jiff::{SignedDuration, Timestamp};
 use mail_domain::*;
@@ -191,10 +191,7 @@ async fn fixture(watch: WatchMode) -> Fixture {
     }
     let secrets = MemorySecrets::default();
     mail_secrets::block_on(secrets.put(
-        &SecretKey {
-            account: acct_account(),
-            purpose: SecretPurpose::IncomingPassword,
-        },
+        &mail_accounts::secret_key(&acct_account(), SecretPurpose::IncomingPassword),
         &Credential::Password(SecretText::new("s3cr3t".to_owned())),
     ))
     .unwrap();

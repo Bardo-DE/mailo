@@ -1,6 +1,6 @@
 //! Store failures.
 
-use account_core::AccountId;
+use mail_domain::AccountId;
 use mail_domain::{
     CertFingerprint, DraftId, Fingerprint, IdentityId, MessageId, Retry, Retryable, RuleId,
     SignatureId, TemplateId, ThreadId, ViewId,

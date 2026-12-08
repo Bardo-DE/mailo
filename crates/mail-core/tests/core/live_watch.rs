@@ -7,9 +7,10 @@
 
 use crate::support::{account, now};
 use account_core::SecretText;
-use account_core::{AccountId, Credential, SecretKey, SecretPurpose};
+use account_core::{Credential, SecretPurpose};
 use account_secrets::MemorySecrets;
 use mail_core::sync::live::{self, Heard};
+use mail_domain::AccountId;
 use mail_domain::*;
 use mail_secrets::{AccountSecrets, ClientRegistry};
 use mail_store::SqliteStore;
@@ -128,10 +129,7 @@ fn configured(port: u16, watch: WatchMode) -> Arc<SqliteStore> {
 fn secrets() -> Arc<MemorySecrets> {
     let secrets = MemorySecrets::default();
     mail_secrets::block_on(secrets.put(
-        &SecretKey {
-            account: account(),
-            purpose: SecretPurpose::IncomingPassword,
-        },
+        &mail_accounts::secret_key(&account(), SecretPurpose::IncomingPassword),
         &Credential::Password(SecretText::new("s3cr3t-pass".to_owned())),
     ))
     .unwrap();

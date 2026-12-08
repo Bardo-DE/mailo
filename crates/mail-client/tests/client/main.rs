@@ -1,10 +1,10 @@
 //! The client over real stores: values shared, read again when a commit touches what they read
 //! and not otherwise, gathered, dropped, and heard from another process.
 
-use account_core::AccountId;
 use jiff::Timestamp;
 use mail_client::query::{Accounts, Counts};
 use mail_client::{Client, ClientConfig, ClientError, Live, Query, Snapshot, Topics};
+use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::{
     Filter, LabelId, LabelOrigin, Property, ReadState, Sort, SortDir, Threading, View, ViewId,

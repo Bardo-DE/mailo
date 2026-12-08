@@ -93,7 +93,7 @@ impl SqliteStore {
     /// wants to show the user what there is. Ordered by name so two calls agree.
     pub fn labels(
         &self,
-        account: account_core::AccountId,
+        account: mail_domain::AccountId,
     ) -> Result<Vec<mail_domain::Label>, StoreError> {
         let db = self.reader();
         let mut stmt = db.prepare_cached(

@@ -19,7 +19,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
 use account_capability::{CapabilityKind, Claim, Offer, Provenance, Subject};
-use account_core::{Account, AccountId, AccountLabel, AuthKind, Credential, Restriction};
+use account_core::{Account, AccountLabel, AuthKind, Credential, Restriction};
 use account_provider::{
     Issuer, Presented, Provider, ProviderError, ProviderSession, ProviderSpec, RevokeOutcome,
     SignIn, SignInMode, SignInStart, SignInStep, Signed,
@@ -330,7 +330,7 @@ impl Provider for MailProvider {
 
     async fn open(
         &self,
-        _account: &AccountId,
+        _account: &account_core::AccountId,
         _presented: Presented,
     ) -> Result<NoSession, ProviderError> {
         Err(ProviderError::Unreadable)
@@ -383,7 +383,7 @@ impl Proposal {
         let auth = match &preset.plan.auth {
             AuthPlan::Password { .. } => Auth::Password,
             AuthPlan::OAuth { issuer, scopes } => Auth::OAuth {
-                issuer: *issuer,
+                issuer: mail_accounts::issuer_to_service(*issuer),
                 scopes: scopes.clone(),
             },
         };

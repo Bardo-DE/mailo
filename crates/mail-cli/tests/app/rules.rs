@@ -6,8 +6,6 @@
 //! loopback server in `mail-runtime/tests/runtime/sieve.rs`.
 
 use crate::store::acct_account;
-use account_core::SecretText;
-use account_core::{AccountId, Credential};
 use account_secrets::MemorySecrets;
 use jiff::Timestamp;
 use mail_cli as cli;
@@ -15,6 +13,7 @@ use mail_core::fixtures::AccountEngine;
 use mail_core::sync;
 use mail_core::sync::report::{AccountReport, PassEnd};
 use mail_core::{SqliteStore, Store};
+use mail_domain::AccountId;
 use mail_domain::*;
 use mail_proto::backend::{Authenticate, ImapBackend};
 use mail_proto::{ImapAuth, ImapCommand, ImapSession};
@@ -297,8 +296,7 @@ fn server_side_rules_and_vacation_are_refused_where_the_provider_has_no_managesi
     let dir = tempfile::tempdir().unwrap();
     let store = Arc::new(SqliteStore::in_memory(dir.path()).unwrap());
     let gmail =
-        presets::preset_for_issuer(account_provider::Issuer::Google, "someone@gmail.com", now())
-            .expect("gmail preset");
+        presets::preset_for_issuer(mail_domain::OAuthIssuer::Google, "someone@gmail.com", now());
     configure(&store, acct_account(), &gmail.plan, &gmail.expected_caps);
 
     let body = dir.path().join("away.txt");
@@ -446,7 +444,7 @@ async fn session(mut sock: tokio::net::TcpStream, drop: Maildrop, heard: Heard) 
 fn engine(port: u16, store: Arc<SqliteStore>) -> AccountEngine<ImapBackend> {
     let auth = ImapAuth {
         username: ME.to_owned(),
-        credential: Credential::Password(SecretText::new("s3cr3t".to_owned())),
+        credential: mail_proto::Credential::password("s3cr3t".to_owned()),
         sasl: vec![SaslMech::Plain],
     };
     let backend = ImapBackend::new(

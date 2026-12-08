@@ -25,9 +25,9 @@ pub mod edit;
 pub mod sends_as;
 pub mod words;
 
-use account_core::AccountId;
 use dioxus::prelude::*;
 use mail_client::Storage;
+use mail_domain::AccountId;
 use mail_ui_kit::common::Problem;
 use mail_ui_kit::data::{AccountRow, use_account_rows};
 use mail_ui_kit::need::{Need, Needing, use_needs};

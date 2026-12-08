@@ -1,23 +1,96 @@
 //! Locally-assigned identifiers. Every id in this crate is local; the mapping to a remote
 //! server's notion of identity is [`crate::RemoteRef`], and it is many-to-one.
 
-use account_core::AccountId;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use uuid::Uuid;
 
+/// The longest account id, in bytes.
+const ACCOUNT_ID_MAX_LEN: usize = 64;
+
+/// One mail account, named by the text the accounts service gives it.
+///
+/// The text is a slug: a lowercase letter or digit first, then lowercase letters, digits, `.`,
+/// `_` or `-`, at most 64 bytes. That is safe in a file name, a keyring attribute and a bus
+/// object path, and a UUID in its hyphenated lowercase form is one. [`AccountId::parse`] is the
+/// only way in, and the serde form is the text, so a malformed id does not deserialize.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct AccountId(String);
+
+impl AccountId {
+    /// The id written as `text`, or why it is not one.
+    pub fn parse(text: &str) -> Result<Self, AccountIdError> {
+        if is_account_id(text) {
+            Ok(Self(text.to_owned()))
+        } else {
+            Err(AccountIdError {
+                text: text.to_owned(),
+            })
+        }
+    }
+
+    /// The text as written.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for AccountId {
+    type Error = AccountIdError;
+
+    fn try_from(text: String) -> Result<Self, AccountIdError> {
+        Self::parse(&text)
+    }
+}
+
+impl From<AccountId> for String {
+    fn from(id: AccountId) -> String {
+        id.0
+    }
+}
+
+impl fmt::Display for AccountId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// Text that is not an account id.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("malformed account id: {text:?}")]
+pub struct AccountIdError {
+    text: String,
+}
+
+impl AccountIdError {
+    /// The text refused.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+}
+
+fn is_account_id(text: &str) -> bool {
+    let mut bytes = text.bytes();
+    let first_ok = bytes
+        .next()
+        .is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit());
+    first_ok
+        && text.len() <= ACCOUNT_ID_MAX_LEN
+        && bytes.all(|b| {
+            b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'_' | b'-')
+        })
+}
+
 /// A fresh account id: a random UUID, which is a valid [`AccountId`] in its hyphenated lowercase
 /// form.
-///
-/// A function here rather than a method because [`AccountId`] is the accounts service's, and what the accounts service's
-/// type holds is text: how mailo mints one is mailo's.
 pub fn new_account_id() -> AccountId {
     account_id_from_uuid(Uuid::new_v4())
 }
 
 /// The account id that is this UUID's hyphenated lowercase text.
 pub fn account_id_from_uuid(uuid: Uuid) -> AccountId {
-    // Hyphenated lowercase is a slug of 36 bytes, which every `AccountId` grammar accepts.
+    // Hyphenated lowercase is 36 bytes of lowercase hex and `-`, which the grammar accepts.
     AccountId::parse(&uuid.to_string()).expect("a UUID's text is a valid account id")
 }
 

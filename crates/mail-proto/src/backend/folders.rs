@@ -6,7 +6,7 @@
 use crate::imap::ImapCommand;
 use crate::machine::ProtoError;
 use crate::mutf7;
-use account_core::AccountId;
+use mail_domain::AccountId;
 use mail_domain::{
     Folder, FolderRoles, FolderWork, Holds, MailboxRole, NonEmpty, SpecialUse, Subscription,
 };

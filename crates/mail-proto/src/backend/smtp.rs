@@ -6,7 +6,7 @@
 
 use crate::machine::{Backend, IoReady, Machine, Progress, ProtoError, ProtoOutcome};
 use crate::smtp::{Open, SizeLimit, SmtpSession, Submission};
-use account_core::AccountId;
+use mail_domain::AccountId;
 use mail_domain::{AccountCaps, DraftId, ProtoOp};
 use mail_mime::Posting;
 

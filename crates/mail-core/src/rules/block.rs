@@ -9,8 +9,8 @@
 
 use crate::error::CoreError;
 use crate::notify::own_addresses;
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::{AfterMatch, Rule, RuleAction, RuleId, RuleState, ThreadId};
 pub use mail_logic::rules::block::Blocked;
 use mail_logic::rules::block::{blocks, condition, newest_outside};

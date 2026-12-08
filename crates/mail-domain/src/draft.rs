@@ -2,13 +2,13 @@
 //! offline draft is never lost.
 
 use crate::content::Address;
+use crate::id::AccountId;
 use crate::id::{BlobId, DraftId, IdentityId, MessageId};
 use crate::message::Message;
 use crate::priority::Priority;
 use crate::protect::{self, Mode};
 use crate::receipt::{DeliveryReport, ReceiptRequest};
 use crate::retry::Retry;
-use account_core::AccountId;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 

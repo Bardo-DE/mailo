@@ -62,8 +62,8 @@ pub fn plainly(said: &str, why: impl std::fmt::Display) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use account_provider::Issuer;
     use mail_client::Fault;
+    use mail_domain::OAuthIssuer;
 
     fn address() -> String {
         "ada@example.test".to_owned()
@@ -92,7 +92,7 @@ mod tests {
             Remedy::SignIn {
                 address: address(),
                 with: SignInWith::OAuth {
-                    issuer: Issuer::Google,
+                    issuer: OAuthIssuer::Google,
                 },
             },
             Remedy::SignIn {

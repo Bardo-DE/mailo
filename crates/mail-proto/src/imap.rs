@@ -26,14 +26,15 @@
 //!   exist here, because it removes every `\Deleted` message in the mailbox, other clients'
 //!   included.
 
+use crate::credential::Credential;
 use crate::machine::{IoNeed, IoReady, Machine, Progress, ProtoError, Refusal};
 use crate::mutf7;
-use account_core::Credential;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use imap_proto::Response;
 use jiff::Timestamp;
 use mail_domain::SaslMech;
+use secrecy::ExposeSecret;
 use std::fmt;
 
 /// The most a response may hold before it is complete: a message's bytes in a `FETCH`, with room
@@ -421,11 +422,11 @@ enum Phase {
 /// use mail_domain::SaslMech;
 /// use mail_proto::machine::{IoNeed, IoReady, Machine, Progress};
 /// use mail_proto::{ImapAuth, ImapCommand, ImapSession, has_capability};
-/// use account_core::{Credential, SecretText};
+/// use mail_proto::Credential;
 ///
 /// let auth = ImapAuth {
 ///     username: "me@example.test".to_owned(),
-///     credential: Credential::Password(SecretText::new("secret".to_owned())),
+///     credential: Credential::password("secret"),
 ///     sasl: vec![SaslMech::Plain],
 /// };
 /// let mut session = ImapSession::new(auth, vec![ImapCommand::Capability]).unwrap();
@@ -849,7 +850,7 @@ impl ImapSession {
                         "PLAIN needs a password credential".to_owned(),
                     ));
                 };
-                let raw = crate::smtp::plain_raw(&self.auth.username, password.expose());
+                let raw = crate::smtp::plain_raw(&self.auth.username, password.expose_secret());
                 format!("AUTHENTICATE PLAIN {}", crate::smtp::b64(&raw))
             }
             ImapCommand::Login => {
@@ -878,11 +879,11 @@ impl ImapSession {
                 format!(
                     "LOGIN {} {}",
                     quoted(&self.auth.username),
-                    quoted(password.expose())
+                    quoted(password.expose_secret())
                 )
             }
             ImapCommand::AuthenticateXoauth2 => {
-                let Credential::OAuth { access, .. } = &self.auth.credential else {
+                let Credential::OAuth { access } = &self.auth.credential else {
                     return Err(ProtoError::Unsupported(
                         "XOAUTH2 needs an OAuth credential".to_owned(),
                     ));
@@ -897,7 +898,7 @@ impl ImapSession {
                 let initial = STANDARD.encode(format!(
                     "user={}\x01auth=Bearer {}\x01\x01",
                     self.auth.username,
-                    access.expose()
+                    access.expose_secret()
                 ));
                 format!("AUTHENTICATE XOAUTH2 {initial}")
             }
@@ -1790,14 +1791,8 @@ fn forbidden(value: &str) -> bool {
 
 fn credential_forbidden(credential: &Credential) -> bool {
     match credential {
-        Credential::Password(p) => forbidden(p.expose()),
-        Credential::OAuth {
-            access, refresh, ..
-        } => forbidden(access.expose()) || forbidden(refresh.expose()),
-        // Not a sign-in credential at all: refused the same way as one that would break a line.
-        // A bearer token signs in to JMAP only; IMAP has no mechanism that presents one. A kind
-        // this build does not know is refused the same way.
-        _ => true,
+        Credential::Password(p) => forbidden(p.expose_secret()),
+        Credential::OAuth { access } => forbidden(access.expose_secret()),
     }
 }
 

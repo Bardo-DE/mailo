@@ -30,10 +30,10 @@ use ui_components::prelude::*;
 use ui_components::root::common::Common;
 
 use crate::settings::account_list::{self, AccountList};
-use account_core::AccountId;
 use editor::RulePage;
 use list::RulesList;
 use mail_client::rules::server::AwayServer;
+use mail_domain::AccountId;
 use mail_domain::Rule;
 use mail_ui_kit::common::Told;
 use mail_ui_kit::data::AccountRow;

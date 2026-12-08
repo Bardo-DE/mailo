@@ -6,10 +6,10 @@
 //! script written for exactly that.
 
 use crate::{Cancel, RuntimeError, drive};
-use account_core::Credential;
 use jiff::Timestamp;
 use mail_domain::{Rule, Vacation};
 use mail_net::Transport;
+use mail_proto::Credential;
 pub use mail_proto::sieve::Pushed;
 use mail_proto::sieve::{
     Endpoint, Places, SieveAuthentication, SieveJob, SieveLogin, SieveOutcome, SieveSession,

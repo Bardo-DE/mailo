@@ -12,8 +12,8 @@ use std::future::Future;
 use std::time::Duration;
 
 use jiff::Timestamp;
-use mail_domain::AuthPlan;
 use mail_domain::presets::{self, Preset};
+use mail_domain::{AuthPlan, OAuthIssuer};
 use mail_secrets::authorize::{SignInFault, identity_scopes, sign_in_told, whoami};
 
 use account_provider::Issuer;
@@ -91,9 +91,11 @@ pub async fn sign_in_with(
         // Whether a Microsoft account is a person's own or an organisation's is only known once
         // it has signed in (its token's tenant), so the sign-in asks for what either plan needs.
         None if issuer == Issuer::Microsoft => presets::microsoft_either_scopes(),
-        None => presets::preset_for_issuer(issuer, "", now)
-            .map(|preset| scopes_of(&preset.plan.auth))
-            .ok_or(SignInError::NotMail(issuer))?,
+        None => scopes_of(
+            &presets::preset_for_issuer(mail_issuer(issuer)?, "", now)
+                .plan
+                .auth,
+        ),
     };
     let scopes = with_identity(scopes, issuer);
 
@@ -133,8 +135,7 @@ pub async fn sign_in_with(
         _ if issuer == Issuer::Microsoft => {
             super::microsoft_preset_for(&signed_as, Some(&credential), now)
         }
-        _ => presets::preset_for_issuer(issuer, &signed_as, now)
-            .ok_or(SignInError::NotMail(issuer))?,
+        _ => presets::preset_for_issuer(mail_issuer(issuer)?, &signed_as, now),
     };
     let setup = Setup::Discovered(Box::new(preset));
     add_receiving(
@@ -177,17 +178,25 @@ fn stored(
     let plan = account
         .plan
         .map_err(|why| SignInError::Store(why.to_string()))?;
-    if !matches!(&plan.auth, AuthPlan::OAuth { issuer: theirs, .. } if *theirs == issuer) {
+    let issuer_of_plan = match &plan.auth {
+        AuthPlan::OAuth { issuer: theirs, .. } => Some(*theirs),
+        AuthPlan::Password { .. } => None,
+    };
+    let mail = mail_issuer(issuer)?;
+    if issuer_of_plan != Some(mail) {
         return Err(SignInError::NotMail(issuer));
     }
-    let expected = presets::preset_for_issuer(issuer, &address, now)
-        .ok_or(SignInError::NotMail(issuer))?
-        .expected_caps;
+    let expected = presets::preset_for_issuer(mail, &address, now).expected_caps;
     let expected_caps = account.caps.and_then(Result::ok).unwrap_or(expected);
     Ok(Preset {
         plan,
         expected_caps,
     })
+}
+
+/// `issuer` as one an account's plan can name, or why it is not mail.
+fn mail_issuer(issuer: Issuer) -> Result<OAuthIssuer, SignInError> {
+    mail_accounts::issuer_from_service(issuer).map_err(|_| SignInError::NotMail(issuer))
 }
 
 /// The scopes an OAuth plan signs in with; none for any other.

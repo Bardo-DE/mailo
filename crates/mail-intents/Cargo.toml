@@ -24,7 +24,6 @@ mail-client.workspace = true
 mail-edge.workspace = true
 mail-ui.workspace = true
 mail-ui-model.workspace = true
-account-core.workspace = true
 jiff.workspace = true
 log.workspace = true
 serde.workspace = true

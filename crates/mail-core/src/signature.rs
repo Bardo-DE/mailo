@@ -12,8 +12,8 @@ pub use mail_logic::signature::{
 
 use crate::compose::{doc_of, identity_of, save};
 use crate::error::CoreError;
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::{
     Draft, DraftId, Identity, IdentityId, IsDefault, Signature, SignatureId, SignatureUse,
     UNNAMED_SIGNATURE,

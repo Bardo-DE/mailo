@@ -4,8 +4,8 @@
 //! ([`items`]); [`TileMenu`] draws them at the press and does the pick.
 
 use crate::ui::reauth::Reauth;
-use account_core::AccountId;
 use dioxus::prelude::*;
+use mail_domain::AccountId;
 use mail_ui_kit::fetching::Fetching;
 use mail_ui_kit::space::{Handle, Member, with_member};
 use mail_ui_kit::view::Shell;

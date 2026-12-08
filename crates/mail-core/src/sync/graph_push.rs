@@ -10,7 +10,7 @@
 
 use super::Configured;
 use crate::error::{CoreError, Logged};
-use account_core::AccountId;
+use mail_domain::AccountId;
 use mail_domain::Incoming;
 use mail_runtime::graph::push::Relay;
 use mail_store::SqliteStore;

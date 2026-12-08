@@ -11,13 +11,14 @@
 
 use crate::support::{account, caps, now, with_password};
 use account_core::SecretText;
-use account_core::{AccountId, Credential, SecretKey, SecretPurpose};
+use account_core::{Credential, SecretKey, SecretPurpose};
 use account_provider::Issuer;
 use account_secrets::MemorySecrets;
 use base_time::UnixSeconds;
 use mail_core::fetch::{self, Effect, Event, First, Link, Step};
 use mail_core::sync::report::PassEnd;
 use mail_core::{account, sync};
+use mail_domain::AccountId;
 use mail_domain::id::{account_id_from_uuid, new_account_id};
 use mail_domain::*;
 use mail_secrets::{AccountSecrets, ClientRegistry};
@@ -317,7 +318,7 @@ mod renewing_an_expired_sign_in {
                 tls: Tls::Plaintext,
             },
             auth: AuthPlan::OAuth {
-                issuer: Issuer::Google,
+                issuer: mail_domain::OAuthIssuer::Google,
                 scopes: vec!["https://mail.google.com/".to_owned()],
             },
             identities: Vec::new(),
@@ -327,10 +328,7 @@ mod renewing_an_expired_sign_in {
     }
 
     fn key() -> SecretKey {
-        SecretKey {
-            account: account(),
-            purpose: SecretPurpose::IncomingPassword,
-        }
+        mail_accounts::secret_key(&account(), SecretPurpose::IncomingPassword)
     }
 
     /// An OAuth credential expiring `minutes` from `now()`.
@@ -430,10 +428,10 @@ mod renewing_an_expired_sign_in {
             sync::report::Hooks::default(),
         );
 
-        let stored = mail_secrets::block_on(secrets.get(&SecretKey {
-            account: account(),
-            purpose: SecretPurpose::OAuthRefresh,
-        }))
+        let stored = mail_secrets::block_on(secrets.get(&mail_accounts::secret_key(
+            &account(),
+            SecretPurpose::OAuthRefresh,
+        )))
         .expect("the refresh entry should have been rewritten");
         match stored {
             Credential::OAuth { access, .. } => assert_eq!(access.expose(), "ya29.renewed"),
@@ -486,10 +484,7 @@ mod renewing_an_expired_sign_in {
         let secrets: Arc<dyn AccountSecrets> = Arc::new(MemorySecrets::default());
         mail_secrets::block_on(secrets.put(&key(), &token(-120))).unwrap();
         mail_secrets::block_on(secrets.put(
-            &SecretKey {
-                account: account(),
-                purpose: SecretPurpose::OAuthRefresh,
-            },
+            &mail_accounts::secret_key(&account(), SecretPurpose::OAuthRefresh),
             &token(-120),
         ))
         .unwrap();
@@ -530,7 +525,7 @@ mod renewing_an_expired_sign_in {
             super::a_refused_sign_in::serve_refusing(),
             caps(),
             AuthPlan::OAuth {
-                issuer: Issuer::Microsoft,
+                issuer: mail_domain::OAuthIssuer::Microsoft,
                 scopes: vec![
                     "https://outlook.office.com/IMAP.AccessAsUser.All".to_owned(),
                     "https://outlook.office.com/SMTP.Send".to_owned(),
@@ -540,13 +535,9 @@ mod renewing_an_expired_sign_in {
         );
         let secrets: Arc<dyn AccountSecrets> = Arc::new(MemorySecrets::default());
         for purpose in [SecretPurpose::IncomingPassword, SecretPurpose::OAuthRefresh] {
-            mail_secrets::block_on(secrets.put(
-                &SecretKey {
-                    account: account(),
-                    purpose,
-                },
-                &token(60),
-            ))
+            mail_secrets::block_on(
+                secrets.put(&mail_accounts::secret_key(&account(), purpose), &token(60)),
+            )
             .unwrap();
         }
         let (ends, seen) = token_endpoint(RENEWED);
@@ -1019,7 +1010,7 @@ mod an_account_with_nothing_stored {
     #[test]
     fn an_oauth_account_is_not_sent_to_find_a_password() {
         let out = told(AuthPlan::OAuth {
-            issuer: Issuer::Google,
+            issuer: mail_domain::OAuthIssuer::Google,
             scopes: vec!["https://mail.google.com/".to_owned()],
         });
         assert!(
@@ -1052,7 +1043,10 @@ mod an_account_with_nothing_stored {
             }),
             signs_in(SignInWith::Password)
         );
-        for issuer in [Issuer::Google, Issuer::Microsoft] {
+        for issuer in [
+            mail_domain::OAuthIssuer::Google,
+            mail_domain::OAuthIssuer::Microsoft,
+        ] {
             assert_eq!(
                 remedy(AuthPlan::OAuth {
                     issuer,
@@ -1082,7 +1076,7 @@ mod an_account_with_nothing_stored {
             1,
             caps(),
             AuthPlan::OAuth {
-                issuer: Issuer::Google,
+                issuer: mail_domain::OAuthIssuer::Google,
                 scopes: vec!["https://mail.google.com/".to_owned()],
             },
         );
@@ -1251,10 +1245,7 @@ mod both_accounts_at_once {
         let secrets = MemorySecrets::default();
         with_password(&secrets, "s3cr3t-pass");
         mail_secrets::block_on(secrets.put(
-            &SecretKey {
-                account: other_account(),
-                purpose: SecretPurpose::IncomingPassword,
-            },
+            &mail_accounts::secret_key(&other_account(), SecretPurpose::IncomingPassword),
             &Credential::Password(SecretText::new("s3cr3t-pass".to_owned())),
         ))
         .unwrap();

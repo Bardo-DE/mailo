@@ -5,12 +5,12 @@
 use crate::ui::app::App;
 use crate::ui::fixtures::settle_quiet;
 use crate::ui::fixtures::{Seen, click, dispatching, empty, rebuild_into};
-use account_core::AccountId;
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
 use mail_client::testing::core::fetch::{Count, Event, First, Link, Step, Trigger};
 use mail_client::testing::core::sync::report::{AccountReport, Counts, PassEnd, Progress};
 use mail_client::testing::{SqliteStore, Store};
+use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_ui_kit::fetching::{Fetching, Passer};

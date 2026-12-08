@@ -2,8 +2,8 @@
 //! belongs to the relay it was registered with, a subscription to its key, and the row goes with
 //! its account.
 
-use account_core::AccountId;
 use jiff::{SignedDuration, Timestamp};
+use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_store::{GraphPush, Registered, Subscribed};
 

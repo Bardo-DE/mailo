@@ -3,8 +3,8 @@
 //! `mail-core` says which step mends a failure and names no command; this is where the terminal
 //! turns it into one. A failure is told as its own words, a semicolon, then the step.
 
-use account_provider::Issuer;
 use mail_core::error::CoreError;
+use mail_domain::OAuthIssuer;
 use mail_logic::remedy::{Remedy, SignInWith};
 
 /// The step, as a clause that reads after the failure's own words.
@@ -57,13 +57,13 @@ fn sign_in(address: &str, with: SignInWith) -> String {
         }
         SignInWith::OAuth { issuer } => {
             let flag = match issuer {
-                Issuer::Microsoft => " --microsoft",
-                _ => "",
+                OAuthIssuer::Microsoft => " --microsoft",
+                OAuthIssuer::Google => "",
             };
             // Google will not exchange a code without the application secret it issued.
             let secret = match issuer {
-                Issuer::Google => "MAILO_OAUTH_CLIENT_SECRET=… ",
-                _ => "",
+                OAuthIssuer::Google => "MAILO_OAUTH_CLIENT_SECRET=… ",
+                OAuthIssuer::Microsoft => "",
             };
             format!("run:\n    MAILO_OAUTH_CLIENT_ID=… {secret}mailo account add {address}{flag}")
         }
@@ -116,7 +116,7 @@ mod tests {
     #[test]
     fn an_oauth_account_is_not_sent_to_find_a_password() {
         let out = told(AuthPlan::OAuth {
-            issuer: Issuer::Google,
+            issuer: mail_domain::OAuthIssuer::Google,
             scopes: vec!["https://mail.google.com/".to_owned()],
         });
         assert!(
@@ -142,7 +142,7 @@ mod tests {
     #[test]
     fn a_microsoft_account_keeps_the_flag_that_makes_the_command_work() {
         let out = told(AuthPlan::OAuth {
-            issuer: Issuer::Microsoft,
+            issuer: mail_domain::OAuthIssuer::Microsoft,
             scopes: vec!["https://outlook.office.com/IMAP.AccessAsUser.All".to_owned()],
         });
         assert!(

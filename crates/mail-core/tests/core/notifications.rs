@@ -6,8 +6,6 @@
 //! quiet, and a watch's passes fetching new mail from an IMAP server and announcing it.
 
 use crate::support::account;
-use account_core::Credential;
-use account_core::SecretText;
 use account_secrets::MemorySecrets;
 use jiff::Timestamp;
 use mail_core::notify::{self, Notification, Notifier, Opens};
@@ -580,7 +578,7 @@ fn fetch(held: &[(u32, String, Vec<String>)], upper: &str, tag: &str) -> String 
 fn engine(port: u16, store: Arc<SqliteStore>) -> AccountEngine<ImapBackend> {
     let auth = ImapAuth {
         username: ME.to_owned(),
-        credential: Credential::Password(SecretText::new("s3cr3t".to_owned())),
+        credential: mail_proto::Credential::password("s3cr3t".to_owned()),
         sasl: vec![SaslMech::Plain],
     };
     let backend = ImapBackend::new(

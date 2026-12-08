@@ -20,7 +20,6 @@ pub mod pass;
 mod scope;
 
 use crate::view::Shell;
-use account_core::AccountId;
 use dioxus::prelude::*;
 use jiff::Timestamp;
 use mail_client::fetch::{Announce, Fetched, Seams, Speaking};
@@ -29,6 +28,7 @@ use mail_client::schedule::Timing;
 use mail_client::sync::fresh::Pace;
 use mail_client::sync::report::Offer;
 use mail_client::{Client, Snapshot};
+use mail_domain::AccountId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use ui_components::motion::detail::operation::Operation;

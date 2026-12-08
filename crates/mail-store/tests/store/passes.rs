@@ -1,8 +1,8 @@
 //! How each account's passes last ended: a finish clears a failure, a failure keeps the finish,
 //! and the row goes with its account.
 
-use account_core::AccountId;
 use jiff::{SignedDuration, Timestamp};
+use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_store::{PassFailed, Passes};
 

@@ -3,9 +3,9 @@
 
 use super::super::app::App;
 use crate::ui::fixtures::empty;
-use account_core::AccountId;
 use dioxus::prelude::*;
 use mail_client::testing::seed::{seed_account, seed_label};
+use mail_domain::AccountId;
 use mail_domain::{LabelId, LabelOrigin};
 use mail_ui_kit::space::{Mail, built};
 use std::time::{Duration, Instant};

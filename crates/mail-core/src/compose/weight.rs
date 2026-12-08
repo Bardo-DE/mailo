@@ -10,7 +10,7 @@
 //! attachments in base64; Graph and the usual limit count what the person attached. A [`Weight`]
 //! holds both, and [`Weight::against`] reads the one a limit means.
 
-use account_core::AccountId;
+use mail_domain::AccountId;
 use mail_domain::{AccountPlan, Draft};
 use mail_store::SqliteStore;
 

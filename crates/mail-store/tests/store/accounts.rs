@@ -1,8 +1,8 @@
 //! Accounts, identities and the lookups beside them: what a caller asks the store for instead of
 //! reading its tables.
 
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::id::{account_id_from_uuid, new_account_id};
 use mail_domain::presets::{self, Manual};
 use mail_domain::{

@@ -3,10 +3,10 @@
 //! A CLI can be driven from a test where a window cannot. The window calls the same `Store`
 //! methods.
 
-use account_core::AccountId;
 use jiff::tz::TimeZone;
 use mail_core::account::{Receive, Setup};
 use mail_core::{Mail, SqliteStore, Store};
+use mail_domain::AccountId;
 use mail_domain::*;
 use mail_logic::when::Stamp;
 use std::fmt::Write as _;

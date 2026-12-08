@@ -8,8 +8,8 @@
 //! the junk filter in sequence, as a sync pass did; the expectations have not changed since.
 
 use crate::support::{account, store};
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_logic::arrival::{ArrivalEffect, Speaking};

@@ -11,6 +11,7 @@ rust-version.workspace = true
 # drivers. The drivers name no engine: this crate depends on them, and not the other way round.
 [dependencies]
 account-core.workspace = true
+mail-accounts.workspace = true
 mail-domain.workspace = true
 mail-logic.workspace = true
 mail-proto.workspace = true

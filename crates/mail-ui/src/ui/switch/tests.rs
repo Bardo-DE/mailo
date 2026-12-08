@@ -3,9 +3,9 @@ use crate::ui::app::App;
 use crate::ui::fixtures::{
     INSIDE_THE_SHELL, Scripts, Work, chord, dispatching, rebuild_into, root_attr, work,
 };
-use account_core::AccountId;
 use dioxus::prelude::*;
 use dioxus_core::{ElementId, VirtualDom};
+use mail_domain::AccountId;
 use mail_domain::ThreadId;
 use mail_domain::id::account_id_from_uuid;
 use mail_ui_kit::space::{self, Mail, Scope, SpaceId};

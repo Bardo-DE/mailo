@@ -14,10 +14,10 @@
 
 use crate::content::Address;
 use crate::draft::{Draft, PendingAttachment, SendState};
+use crate::id::AccountId;
 use crate::id::{DraftId, IdentityId, TemplateId};
 use crate::protect::{self, Mode};
 use crate::receipt::ReceiptRequest;
-use account_core::AccountId;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 

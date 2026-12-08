@@ -11,7 +11,8 @@
 //! watch holds a connection open and hears new mail pushed rather than polling every five minutes.
 
 use account_core::SecretText;
-use account_core::{AccountId, Credential, SecretKey, SecretPurpose};
+use account_core::{Credential, SecretPurpose};
+use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_secrets::platform_secrets;
@@ -95,10 +96,7 @@ fn seed() {
         .unwrap();
     runtime
         .block_on(platform_secrets(runtime.handle()).put(
-            &SecretKey {
-                account: acct_account(),
-                purpose: SecretPurpose::IncomingPassword,
-            },
+            &mail_accounts::secret_key(&acct_account(), SecretPurpose::IncomingPassword),
             &Credential::Password(SecretText::new("s3cr3t-pass".to_owned())),
         ))
         .unwrap();

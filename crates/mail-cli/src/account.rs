@@ -5,13 +5,12 @@
 //! a removal into a success. The words are the window's sheet's, said for a terminal.
 
 use super::{Consent, account_named};
-use account_provider::Issuer;
 use mail_core::account::{
     Added, ClientRecord, GraphSetup, Listed, MicrosoftRoute, Outcome, Readiness,
 };
 use mail_core::{Mail, SqliteStore, Store};
 use mail_domain::presets::PasswordWarning;
-use mail_domain::{AccountPlan, Incoming, LeaveOnServer, SaslMech};
+use mail_domain::{AccountPlan, Incoming, LeaveOnServer, OAuthIssuer, SaslMech};
 use std::fmt::Write as _;
 
 /// Remove the account at `address`, or say what removing it would take.
@@ -185,7 +184,7 @@ pub(super) fn added(added: &Added) -> String {
                 // Named, because two bare `{}` fill in source order and these two read
                 // perfectly plausibly the wrong way round.
                 where = where_to_get_one(*issuer),
-                secret = if matches!(issuer, Issuer::Google) {
+                secret = if matches!(issuer, OAuthIssuer::Google) {
                     "MAILO_OAUTH_CLIENT_SECRET=… "
                 } else {
                     ""
@@ -255,9 +254,9 @@ pub(super) fn listed(accounts: &[Listed]) -> String {
 /// Deliberately names the durable things — the product, the credential type, the consent
 /// requirement — and not a path through a menu, because console navigation is rewritten far more
 /// often than any of those.
-fn where_to_get_one(issuer: Issuer) -> &'static str {
+fn where_to_get_one(issuer: OAuthIssuer) -> &'static str {
     match issuer {
-        Issuer::Google => concat!(
+        OAuthIssuer::Google => concat!(
             "Create one in the Google Cloud console (console.cloud.google.com) as an OAuth ",
             "client ID of application type \"Desktop app\", and download its JSON. While the ",
             "consent screen is still in Testing, the address above has to be listed as a test ",
@@ -266,15 +265,12 @@ fn where_to_get_one(issuer: Issuer) -> &'static str {
             "without it, PKCE or no PKCE, so set MAILO_OAUTH_CLIENT_SECRET as well. Both are ",
             "in the downloaded JSON, as client_id and client_secret."
         ),
-        Issuer::Microsoft => concat!(
+        OAuthIssuer::Microsoft => concat!(
             "Register an application in the Microsoft Entra admin centre (entra.microsoft.com) ",
             "under App registrations, with a redirect URI of type \"Public client/native\". A ",
             "managed tenant may also require an administrator to consent to the scopes below ",
             "before any sign-in succeeds."
         ),
-        // the accounts service names more issuers than mailo reads mail from, and nothing here creates an
-        // account that signs in with one.
-        _ => "mailo has no mail sign-in through this issuer.",
     }
 }
 
@@ -384,11 +380,10 @@ mod tests {
 #[cfg(test)]
 mod render_tests {
     use super::{added, listed, print_signin};
-    use account_provider::Issuer;
     use mail_core::account::{
         Added, ClientRecord, GraphSetup, Listed, MicrosoftRoute, Outcome, Readiness,
     };
-    use mail_domain::SaslMech;
+    use mail_domain::{OAuthIssuer, SaslMech};
 
     /// The command line's sign-in prompt is byte for byte what `authorize` printed itself before
     /// the address went through `on_url`: scripts that read it keep working.
@@ -441,7 +436,7 @@ mod render_tests {
             "someone@gmail.com",
             false,
             Outcome::NeedsClientId {
-                issuer: Issuer::Google,
+                issuer: OAuthIssuer::Google,
                 scopes: vec!["https://mail.google.com/".to_owned()],
                 route: MicrosoftRoute::Other,
             },
@@ -485,7 +480,7 @@ mod render_tests {
                 "ada@example.test",
                 false,
                 Outcome::NeedsClientId {
-                    issuer: Issuer::Microsoft,
+                    issuer: OAuthIssuer::Microsoft,
                     scopes: Vec::new(),
                     route,
                 },
@@ -536,7 +531,7 @@ mod render_tests {
             "someone@gmail.com",
             false,
             Outcome::NeedsClientId {
-                issuer: Issuer::Google,
+                issuer: OAuthIssuer::Google,
                 scopes: vec!["https://mail.google.com/".to_owned(), "openid".to_owned()],
                 route: MicrosoftRoute::Other,
             },

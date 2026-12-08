@@ -6,7 +6,7 @@
 //! login. Nothing here reaches a real server or a keyring.
 
 use crate::support::{account, now};
-use account_core::{Credential, SecretKey, SecretPurpose, SecretText};
+use account_core::{Credential, SecretPurpose, SecretText};
 use account_secrets::MemorySecrets;
 use mail_core::CoreError;
 use mail_core::sync::check_sign_in;
@@ -104,10 +104,7 @@ fn added_on(
     mail_store::testing::seed_caps(&store, account(), &preset.expected_caps, now()).unwrap();
     let secrets: Arc<dyn AccountSecrets> = Arc::new(MemorySecrets::default());
     mail_secrets::block_on(secrets.put(
-        &SecretKey {
-            account: account(),
-            purpose: SecretPurpose::IncomingPassword,
-        },
+        &mail_accounts::secret_key(&account(), SecretPurpose::IncomingPassword),
         &Credential::Password(SecretText::new(password.to_owned())),
     ))
     .unwrap();

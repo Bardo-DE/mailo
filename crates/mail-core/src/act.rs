@@ -8,8 +8,8 @@
 //! same undo.
 
 use crate::error::Logged;
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::*;
 use mail_logic::accounts::Accounts;
 use mail_logic::act::{Act, ActSnapshot, TakeBackSnapshot, Waiting};

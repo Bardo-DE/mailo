@@ -1,10 +1,10 @@
 //! `mailo folder` against a real store: what changes here at once, what is queued for the
 //! server, and what is refused before anything is.
 
-use account_core::AccountId;
 use jiff::Timestamp;
 use mail_cli as cli;
 use mail_core::{SqliteStore, Store};
+use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use std::sync::Arc;

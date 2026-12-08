@@ -3,7 +3,7 @@
 
 use super::Inner;
 use crate::StoreError;
-use account_core::AccountId;
+use mail_domain::AccountId;
 use mail_domain::{Template, TemplateId};
 
 impl Inner {

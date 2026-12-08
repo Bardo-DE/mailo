@@ -1,7 +1,7 @@
 //! The account, identity, clock and store most tests here start from.
 
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::MailboxRef;
 use mail_domain::id::account_id_from_uuid;
 use mail_store::SqliteStore;

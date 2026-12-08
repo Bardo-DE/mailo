@@ -17,11 +17,12 @@ use crate::CredentialError;
 use crate::SecretTrouble;
 use crate::authorize::exchange_failure;
 use crate::clients;
-use account_core::{AccountId, Credential, GrantedScopes, SecretKey, SecretPurpose, SecretText};
+use account_core::{Credential, GrantedScopes, SecretKey, SecretPurpose, SecretText};
 use account_oauth::{is_due, redeem_scope, refresh_scoped_detailed};
 use account_provider::ClientEntry;
 use base_time::UnixSeconds;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::{AccountPlan, AuthPlan, Incoming, Outgoing, Retry, Retryable};
 use mail_net::Failure;
 use std::future::Future;
@@ -297,13 +298,7 @@ async fn renew_incoming(
     // rotated is in `renewed`, so it is saved here too.
     for purpose in [SecretPurpose::IncomingPassword, SecretPurpose::OAuthRefresh] {
         secrets
-            .put(
-                &SecretKey {
-                    account: account.clone(),
-                    purpose,
-                },
-                &renewed,
-            )
+            .put(&mail_accounts::secret_key(&account, purpose), &renewed)
             .await?;
     }
     Ok(renewed)
@@ -388,10 +383,7 @@ async fn kept_graph(
     secrets: &dyn AccountSecrets,
     account: AccountId,
 ) -> Result<Option<Credential>, CredentialError> {
-    let key = SecretKey {
-        account,
-        purpose: SecretPurpose::OutgoingPassword,
-    };
+    let key = mail_accounts::secret_key(&account, SecretPurpose::OutgoingPassword);
     match secrets.get(&key).await {
         Ok(held) => Ok(Some(held)),
         Err(why) => match SecretTrouble::of(&why) {
@@ -421,10 +413,7 @@ async fn mint_graph(
     let minted = refresh(client, refresh_token, &reach.scopes(), now).await?;
     secrets
         .put(
-            &SecretKey {
-                account,
-                purpose: SecretPurpose::OutgoingPassword,
-            },
+            &mail_accounts::secret_key(&account, SecretPurpose::OutgoingPassword),
             &minted,
         )
         .await?;
@@ -437,10 +426,10 @@ async fn sign_in_refresh(
     account: AccountId,
 ) -> Result<Zeroizing<String>, CredentialError> {
     match secrets
-        .get(&SecretKey {
-            account,
-            purpose: SecretPurpose::OAuthRefresh,
-        })
+        .get(&mail_accounts::secret_key(
+            &account,
+            SecretPurpose::OAuthRefresh,
+        ))
         .await?
     {
         Credential::OAuth { refresh, .. } => Ok(Zeroizing::new(refresh.expose().to_owned())),
@@ -688,10 +677,7 @@ impl OAuthTokens {
     }
 
     fn sending_key(&self) -> SecretKey {
-        SecretKey {
-            account: self.account.clone(),
-            purpose: SecretPurpose::OutgoingPassword,
-        }
+        mail_accounts::secret_key(&self.account, SecretPurpose::OutgoingPassword)
     }
 
     fn spent(&self) -> std::sync::MutexGuard<'_, Spent> {

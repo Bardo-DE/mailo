@@ -10,7 +10,7 @@ pub use mail_logic::remedy::Offer;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use account_core::AccountId;
+use mail_domain::AccountId;
 use mail_domain::{MessageId, Retry, Retryable};
 use mail_net::NetError;
 use mail_proto::ProtoError;

@@ -6,8 +6,8 @@
 //! the moment the user pressed the key would lose the message on a train.
 
 use crate::error::{CoreError, Logged};
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::signing::{SigningKeyRef, SigningSecret};
 use mail_domain::*;
 use mail_editor::{FORWARDED, plain_to_flowed};

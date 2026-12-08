@@ -7,7 +7,7 @@
 
 use crate::fixture::acct_account;
 use account_core::SecretText;
-use account_core::{Credential, SecretKey, SecretPurpose};
+use account_core::{Credential, SecretPurpose};
 use account_secrets::MemorySecrets;
 use jiff::Timestamp;
 use mail_domain::*;
@@ -275,16 +275,13 @@ fn fixture(port: u16) -> Fixture {
 
     let secrets = MemorySecrets::default();
     mail_secrets::block_on(secrets.put(
-        &SecretKey {
-            account: acct_account(),
-            purpose: SecretPurpose::IncomingPassword,
-        },
+        &mail_accounts::secret_key(&acct_account(), SecretPurpose::IncomingPassword),
         &Credential::Password(SecretText::new(PASSWORD.to_owned())),
     ))
     .unwrap();
     let auth = ImapAuth {
         username: "me@example.test".to_owned(),
-        credential: Credential::Password(SecretText::new(PASSWORD.to_owned())),
+        credential: mail_proto::Credential::password(PASSWORD.to_owned()),
         sasl: vec![SaslMech::Plain],
     };
     let backend = ImapBackend::new(

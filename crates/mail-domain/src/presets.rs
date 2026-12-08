@@ -2,19 +2,18 @@
 //!
 //! Nothing here is a domain concept. The runtime replaces the expected capabilities with what
 //! the server actually advertises. Which provider an address belongs to is not decided here:
-//! that is the accounts service's provider files (`account_provider`, claimed by `matching`) and its discovery
-//! (`account_discover`), and `mail_core::discover` maps what they answer onto these builders.
+//! that is the accounts service's provider files and its discovery, and `mail_core::discover`
+//! maps what they answer onto these builders.
 //! What stays here is what a provider file has no place for: the capabilities we expect of a
 //! server, the OAuth presets of the two issuers mailo reads mail through, the Graph policy, and
 //! the plans for servers named by hand.
 
 use crate::account::{
     AccountCaps, AccountPlan, ArchiveMeans, AuthPlan, Condstore, ConnectionBudget, ExpungeMeans,
-    FolderRoles, Incoming, LeaveOnServer, MoveExt, Outgoing, SaslMech, ServerLabels, ServerThreads,
-    Supported, Tls, Username, WatchMode,
+    FolderRoles, Incoming, LeaveOnServer, MoveExt, OAuthIssuer, Outgoing, SaslMech, ServerLabels,
+    ServerThreads, Supported, Tls, Username, WatchMode,
 };
 use crate::state::MailboxRole;
-use account_provider::Issuer;
 use jiff::Timestamp;
 use std::time::Duration;
 
@@ -42,7 +41,7 @@ pub struct Preset {
 //
 // This module is also the ONLY place in the workspace that may name a provider's mail settings.
 // Domain types stay vendor-neutral (`ArchiveMeans::DropInbox`, not `GmailStyle`); the single
-// exception is `Issuer::Google`, which names an authorization server rather than a mail provider.
+// exception is `OAuthIssuer::Google`, which names an authorization server rather than a mail provider.
 //
 // `identities` is always empty here. An `Identity` needs an `IdentityId` and an `AccountId`,
 // and a preset has neither: minting one would make a preset impure (a fresh UUID per
@@ -108,7 +107,7 @@ fn gmail(address: &str, now: Timestamp) -> Preset {
                 tls: Tls::Implicit,
             },
             auth: AuthPlan::OAuth {
-                issuer: Issuer::Google,
+                issuer: OAuthIssuer::Google,
                 scopes: GMAIL_SCOPES.iter().map(|s| (*s).to_owned()).collect(),
             },
             identities: Vec::new(),
@@ -137,47 +136,39 @@ fn gmail(address: &str, now: Timestamp) -> Preset {
 
 /// The preset that signs in with `issuer`.
 ///
-/// Each issuer mailo has a mail provider for serves exactly one, so naming the issuer names the
-/// servers too. `None` for an issuer that hosts no mail mailo reads (the accounts service's list is longer
-/// than mailo's: Dropbox is not a mail provider).
+/// Each issuer serves exactly one mail provider, so naming the issuer names the servers too.
 ///
 /// Microsoft's is a work or school account's, which reads and sends through Graph
 /// ([`microsoft_for`]): discovery sets a personal Microsoft address up itself, or refuses it, before
 /// it gets here, so every address that does is an organisation's. A caller that may hold a personal one, such as
 /// a sign-in that learns the address only afterwards, asks [`microsoft_for`] with what it knows.
-pub fn preset_for_issuer(issuer: Issuer, address: &str, now: Timestamp) -> Option<Preset> {
+pub fn preset_for_issuer(issuer: OAuthIssuer, address: &str, now: Timestamp) -> Preset {
     match issuer {
-        Issuer::Google => Some(gmail(address, now)),
-        Issuer::Microsoft => Some(microsoft_for(MicrosoftAccount::Organisation, address, now)),
-        Issuer::Dropbox
-        | Issuer::Box
-        | Issuer::Fastmail
-        | Issuer::OpenRouter
-        | Issuer::OpenAi
-        | Issuer::Yahoo => None,
+        OAuthIssuer::Google => gmail(address, now),
+        OAuthIssuer::Microsoft => microsoft_for(MicrosoftAccount::Organisation, address, now),
     }
 }
 
 /// The issuer an autoconfig document's `<oAuth2><issuer>` names, when it is one we have a
 /// registration for. Any other issuer is somebody else's authorization server, and a client id
 /// for it cannot be guessed.
-pub fn issuer_named(issuer_host: &str) -> Option<Issuer> {
+pub fn issuer_named(issuer_host: &str) -> Option<OAuthIssuer> {
     match issuer_host.trim().to_ascii_lowercase().as_str() {
-        "accounts.google.com" => Some(Issuer::Google),
-        "login.microsoftonline.com" => Some(Issuer::Microsoft),
+        "accounts.google.com" => Some(OAuthIssuer::Google),
+        "login.microsoftonline.com" => Some(OAuthIssuer::Microsoft),
         _ => None,
     }
 }
 
 /// The issuer whose tokens a mail server at `host` takes, for a document that offers OAuth2 on a
 /// server without naming the issuer.
-pub fn issuer_for_server(host: &str) -> Option<Issuer> {
+pub fn issuer_for_server(host: &str) -> Option<OAuthIssuer> {
     let host = host.trim().to_ascii_lowercase();
     if under(&host, "gmail.com") || under(&host, "googlemail.com") {
-        return Some(Issuer::Google);
+        return Some(OAuthIssuer::Google);
     }
     if under(&host, "office365.com") || under(&host, "outlook.office.com") {
-        return Some(Issuer::Microsoft);
+        return Some(OAuthIssuer::Microsoft);
     }
     None
 }
@@ -618,7 +609,7 @@ pub fn local_folders(now: Timestamp) -> Preset {
 /// A managed Microsoft 365 mailbox, work or school.
 ///
 /// The plan's first outside test of "a provider is a value, not a type": adding this required an
-/// `Issuer` variant, an endpoints row and this function. `Incoming::Imap`, `Outgoing::Smtp`
+/// `OAuthIssuer` variant, an endpoints row and this function. `Incoming::Imap`, `Outgoing::Smtp`
 /// and `ImapBackend` are untouched, and the compiler found the single site that had to change.
 ///
 /// Capabilities are at their cautious end rather than guessed from documentation. Exchange
@@ -644,7 +635,7 @@ fn microsoft(address: &str, now: Timestamp) -> Preset {
                 tls: Tls::StartTlsRequired,
             },
             auth: AuthPlan::OAuth {
-                issuer: Issuer::Microsoft,
+                issuer: OAuthIssuer::Microsoft,
                 scopes: MICROSOFT_SCOPES.iter().map(|s| (*s).to_owned()).collect(),
             },
             identities: Vec::new(),
@@ -692,7 +683,7 @@ mod tests {
             "Someone@GoogleMail.COM",
             "me@firm.example",
         ] {
-            let preset = preset_for_issuer(Issuer::Google, address, at()).expect(address);
+            let preset = preset_for_issuer(OAuthIssuer::Google, address, at());
             assert_eq!(
                 preset.plan.incoming,
                 Incoming::Imap {
@@ -829,16 +820,22 @@ mod tests {
     /// The server names a mail host signs in with an issuer by, and no lookalike does.
     #[test]
     fn a_server_names_the_issuer_whose_tokens_it_takes() {
-        assert_eq!(issuer_named("accounts.google.com"), Some(Issuer::Google));
+        assert_eq!(
+            issuer_named("accounts.google.com"),
+            Some(OAuthIssuer::Google)
+        );
         assert_eq!(
             issuer_named("login.microsoftonline.com"),
-            Some(Issuer::Microsoft)
+            Some(OAuthIssuer::Microsoft)
         );
         assert_eq!(issuer_named("auth.example.net"), None);
-        assert_eq!(issuer_for_server("imap.gmail.com"), Some(Issuer::Google));
+        assert_eq!(
+            issuer_for_server("imap.gmail.com"),
+            Some(OAuthIssuer::Google)
+        );
         assert_eq!(
             issuer_for_server("outlook.office365.com"),
-            Some(Issuer::Microsoft)
+            Some(OAuthIssuer::Microsoft)
         );
         assert_eq!(issuer_for_server("imap.evil-gmail.com"), None);
         assert_eq!(issuer_for_server("imap.example.net"), None);
@@ -896,8 +893,8 @@ mod tests {
             assert_eq!(preset.plan.address, "me@contoso.example");
         }
         assert_eq!(
-            preset_for_issuer(Issuer::Microsoft, "me@contoso.example", at()),
-            Some(microsoft_for(Organisation, "me@contoso.example", at())),
+            preset_for_issuer(OAuthIssuer::Microsoft, "me@contoso.example", at()),
+            microsoft_for(Organisation, "me@contoso.example", at()),
             "discovery refuses a personal address, so what reaches the issuer's preset is work"
         );
     }
@@ -910,7 +907,7 @@ mod tests {
         let AuthPlan::OAuth { issuer, scopes } = &preset.plan.auth else {
             panic!("{:?}", preset.plan.auth)
         };
-        assert_eq!(*issuer, Issuer::Microsoft);
+        assert_eq!(*issuer, OAuthIssuer::Microsoft);
         let mut got: Vec<&str> = scopes.iter().map(String::as_str).collect();
         got.sort_unstable();
         assert_eq!(
@@ -948,12 +945,6 @@ mod tests {
         unique.sort();
         unique.dedup();
         assert_eq!(unique.len(), either.len(), "{either:?}");
-    }
-
-    /// Only the issuers mailo reads mail through have a preset.
-    #[test]
-    fn an_issuer_with_no_mail_has_no_preset() {
-        assert!(preset_for_issuer(Issuer::Dropbox, "me@firm.example", at()).is_none());
     }
 
     /// `(host, the warning it gets, or None for no warning)`.

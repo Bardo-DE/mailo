@@ -12,9 +12,9 @@
 //! not), and only once per line and account. What searches is a root context, [`ServerSearcher`],
 //! so a test can answer for a server.
 
-use account_core::AccountId;
 use dioxus::prelude::*;
 use mail_client::Client;
+use mail_domain::AccountId;
 use mail_domain::ThreadId;
 use mail_proto::search::Searched;
 use mail_ui_kit::menu::anchor_at;

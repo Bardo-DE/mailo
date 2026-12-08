@@ -4,7 +4,7 @@
 //! line asks over every account ([`Scope::All`]). It is a choice of accounts, not a drawing, so it
 //! lives here where each front end can name it without the other.
 
-use account_core::AccountId;
+use mail_domain::AccountId;
 use mail_domain::Filter;
 use serde::{Deserialize, Serialize};
 

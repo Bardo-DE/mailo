@@ -10,8 +10,8 @@ use super::row::{from_time, json, to_json};
 use crate::changes::Topics;
 use crate::dispatch::{Answered, Place};
 use crate::{Dispatch, OutboxEntry, Settle, StoreError};
-use account_core::AccountId;
 use jiff::{SignedDuration, Timestamp};
+use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::{
     FolderWork, MessageId, OutboxId, Patch, ProtoOp, RemoteIntent, RemoteRef, Retry,

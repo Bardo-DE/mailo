@@ -4,8 +4,8 @@
 //! on top of it: the two accounts, the clock, one plain message and how it arrives, and the run
 //! of one scenario on both stores that the parity tests compare.
 
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_store::testing::{in_memory, seed_account};

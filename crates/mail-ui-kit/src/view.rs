@@ -4,9 +4,9 @@
 //! open and what the reader should do with a body are all decisions that can be wrong, and none
 //! of them needs a window to be wrong in. The rendering layer reads this and draws it.
 
-use account_core::AccountId;
 use mail_client::compose::addresses::{join_addresses, parse_addresses};
 use mail_client::conversation::{mute_for_all, offers};
+use mail_domain::AccountId;
 use mail_domain::*;
 use mail_logic::mailbox_filter::for_role;
 use mail_reader::{RemoteImages, SanitizePolicy};

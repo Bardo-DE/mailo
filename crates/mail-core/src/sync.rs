@@ -24,7 +24,8 @@ mod search;
 
 use crate::error::{CoreError, Logged};
 use access::{Pass, access};
-use account_core::{AccountId, Credential, SecretKey, SecretPurpose};
+use account_core::{Credential, SecretPurpose};
+use mail_domain::AccountId;
 use mail_domain::*;
 use mail_engine::AccountEngine;
 use mail_logic::accounts::Accounts;
@@ -466,7 +467,7 @@ async fn renewed_typed(
     if tokens::is_fresh(&credential, now) {
         return Ok(credential);
     }
-    let Some(client) = clients::client(registry, *issuer) else {
+    let Some(client) = clients::client(registry, mail_accounts::issuer_to_service(*issuer)) else {
         // The account was added with a client id that this installation no longer has, so the
         // token cannot be renewed and saying "authentication failed" would point at the wrong
         // thing entirely.
@@ -485,10 +486,10 @@ pub(crate) async fn stored_credential(
     secrets: &dyn AccountSecrets,
 ) -> Result<Credential, Failure> {
     secrets
-        .get(&SecretKey {
-            account: account.id.clone(),
-            purpose: SecretPurpose::IncomingPassword,
-        })
+        .get(&mail_accounts::secret_key(
+            &account.id,
+            SecretPurpose::IncomingPassword,
+        ))
         .await
         // A credential that is not there is one to be asked for again; a keyring that did not
         // answer is waited for, and says so.
@@ -523,7 +524,7 @@ fn renewal_for(
     let AuthPlan::OAuth { issuer, .. } = &account.plan.auth else {
         return None;
     };
-    let client = clients::client(registry, *issuer)?.clone();
+    let client = clients::client(registry, mail_accounts::issuer_to_service(*issuer))?.clone();
     let source = OAuthTokens::new(
         account.id.clone(),
         &account.plan,
@@ -677,9 +678,10 @@ async fn sending_token(
     if account.plan.outgoing != Outgoing::Graph && account.plan.incoming != Incoming::Graph {
         return Ok(());
     }
-    let client = clients::client(registry, *issuer).ok_or_else(|| {
-        Failure::fatal("no OAuth client id is configured, so nothing can be sent")
-    })?;
+    let client =
+        clients::client(registry, mail_accounts::issuer_to_service(*issuer)).ok_or_else(|| {
+            Failure::fatal("no OAuth client id is configured, so nothing can be sent")
+        })?;
     let reach = tokens::GraphReach::of(&account.plan);
     tokens::graph_token(account.id.clone(), client, reach, secrets, now)
         .await
@@ -816,7 +818,7 @@ fn imap_engine(
             all.extend(commands);
             let auth = ImapAuth {
                 username: username.clone(),
-                credential: held.current(),
+                credential: mail_accounts::credential_from_service(&held.current())?,
                 sasl: sasl.clone(),
             };
             // A session resumed on a connection already open drops this

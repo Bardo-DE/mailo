@@ -14,9 +14,9 @@
 //! command line is the CLI's, and [`parse_args`] says so by answering `None`.
 
 use crate::handoff::ActivationToken;
-use account_core::AccountId;
 use dioxus::prelude::*;
 use mail_client::Client;
+use mail_domain::AccountId;
 use mail_domain::{DraftId, ThreadId};
 use mail_mime::MailtoUri;
 use mail_ui_kit::motion::{Follow, tell};

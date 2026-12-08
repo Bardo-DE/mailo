@@ -4,9 +4,9 @@
 //! its back button the way home. An account whose server cannot send a reply is listed all the
 //! same, saying so, and its page's switch is greyed.
 
-use account_core::AccountId;
 use dioxus::prelude::*;
 use mail_client::Client;
+use mail_domain::AccountId;
 use mail_logic::when::Clock;
 use ui_components::prelude::*;
 use ui_components::root::common::Common;

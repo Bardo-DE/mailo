@@ -6,7 +6,6 @@
 //! which has no host. A lookalike (`imap.gmail.com.evil.test`) is not Google.
 
 use crate::discover::known;
-use account_provider::Issuer;
 use jiff::Timestamp;
 use mail_domain::{AccountPlan, AuthPlan, Incoming, Outgoing};
 
@@ -68,11 +67,11 @@ pub fn provider(plan: &AccountPlan) -> Provider {
     if let Some(preset) = known(&plan.address, now) {
         return match preset.plan.auth {
             AuthPlan::OAuth {
-                issuer: Issuer::Google,
+                issuer: mail_domain::OAuthIssuer::Google,
                 ..
             } => Provider::Google,
             AuthPlan::OAuth {
-                issuer: Issuer::Microsoft,
+                issuer: mail_domain::OAuthIssuer::Microsoft,
                 ..
             } => Provider::Microsoft,
             _ => from_host(plan),

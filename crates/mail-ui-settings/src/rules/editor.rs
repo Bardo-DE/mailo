@@ -3,8 +3,8 @@
 //! it to the mail already here. Save keeps it, puts the account's rules on its server, starts the
 //! run when asked and goes back to the list; the back button leaves it as it was.
 
-use account_core::AccountId;
 use dioxus::prelude::*;
+use mail_domain::AccountId;
 use mail_domain::{AfterMatch, Rule, RuleAction};
 use ui_components::components::content::avatar::AvatarSize;
 use ui_components::components::controls::button_model::{Bezel, ImagePosition};

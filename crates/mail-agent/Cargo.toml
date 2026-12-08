@@ -30,7 +30,6 @@ mail-core.workspace = true
 mail-logic.workspace = true
 mail-domain.workspace = true
 mail-store.workspace = true
-account-core.workspace = true
 service-locator.workspace = true
 # The door's stream, for its receive timeout: the version service-locator's own `Stream` is.
 interprocess = { version = "2.4" }

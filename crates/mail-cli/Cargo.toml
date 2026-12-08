@@ -32,7 +32,6 @@ mail-archive.workspace = true
 mail-proto.workspace = true
 mail-pim.workspace = true
 account-core.workspace = true
-account-provider.workspace = true
 account-secrets.workspace = true
 jiff.workspace = true
 log.workspace = true

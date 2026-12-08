@@ -5,11 +5,11 @@
 use crate::ui::fixtures::settle_quiet;
 use std::sync::Arc;
 
-use account_core::AccountId;
 use dioxus::html::input_data::keyboard_types::Modifiers;
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
 use mail_client::testing::{SqliteStore, Store};
+use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 

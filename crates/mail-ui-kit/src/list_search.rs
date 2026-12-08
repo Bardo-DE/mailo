@@ -12,9 +12,9 @@
 //! mail that would look like a search and not be one.
 
 use crate::view::{Listing, Shell};
-use account_core::AccountId;
 use mail_client::query::{Conversations, Found, How};
 use mail_client::search::{self, Highlight};
+use mail_domain::AccountId;
 use mail_domain::{Filter, LabelId, MessageId, Query, ThreadSummary};
 use std::ops::Range;
 

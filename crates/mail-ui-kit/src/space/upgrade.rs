@@ -6,8 +6,8 @@
 //! Space of another Profile, whose store is not open here, cannot be told its accounts, and
 //! names none.
 
-use account_core::AccountId;
 use mail_client::profile::ProfileId;
+use mail_domain::AccountId;
 use serde_json::{Map, Value};
 use ui_settings::Fixup;
 
@@ -57,7 +57,7 @@ fn accounts_of(space: &Map<String, Value>, known: &[AccountId]) -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use super::name_accounts;
-    use account_core::AccountId;
+    use mail_domain::AccountId;
     use serde_json::{Value, json};
     use ui_settings::Fixup;
     use uuid::Uuid;

@@ -35,7 +35,7 @@ pub fn listed(store: &SqliteStore, scope: Option<&Filter>, now: Timestamp) -> Ve
 #[cfg(test)]
 mod tests {
     use super::*;
-    use account_core::AccountId;
+    use mail_domain::AccountId;
     use mail_domain::id::account_id_from_uuid;
     use mail_domain::{
         Address, Body, Change, ChangeId, MailboxRole, Message, MessageId, MessageKey, Patch,

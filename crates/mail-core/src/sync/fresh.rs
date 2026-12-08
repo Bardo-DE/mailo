@@ -2,7 +2,7 @@
 //! of the passes. The judging is `mail_logic::fetch::fresh`'s.
 
 use crate::error::Logged;
-use account_core::AccountId;
+use mail_domain::AccountId;
 use mail_domain::WatchMode;
 use mail_store::SqliteStore;
 

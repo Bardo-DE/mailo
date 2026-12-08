@@ -7,10 +7,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use ui_components::prelude::*;
 
-use account_core::AccountId;
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
 use mail_client::testing::{SqliteStore, Store};
+use mail_domain::AccountId;
 use mail_domain::*;
 
 use crate::ui::fixtures::{

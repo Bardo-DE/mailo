@@ -5,9 +5,9 @@
 //! doing is `mail_client::rules::manage`; this is the words the sheet says about it. The sheet only
 //! draws what these answer, so the tests drive these and not the markup.
 
-use account_core::AccountId;
 use mail_client::Client;
 use mail_client::rules::manage::{self, ConditionError, SaveError};
+use mail_domain::AccountId;
 use mail_domain::{AfterMatch, Filter, LabelId, Rule, RuleId, RuleState};
 
 use mail_ui_kit::files::work::{grouped, messages};

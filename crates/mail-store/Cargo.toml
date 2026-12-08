@@ -8,7 +8,6 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-account-core.workspace = true
 mail-domain.workspace = true
 jiff.workspace = true
 log.workspace = true

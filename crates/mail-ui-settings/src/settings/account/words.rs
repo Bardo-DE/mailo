@@ -1,10 +1,11 @@
 //! What an account's page says: the account's servers and sign-in as rows, what Remove takes
 //! with it, and why a removal did not happen. Pure, so each is a table test.
 
-use account_provider::Issuer;
 use mail_client::Storage;
 use mail_client::account::RemoveError;
-use mail_domain::{AccountPlan, AuthPlan, HttpAuth, Incoming, LeaveOnServer, Outgoing, Tls};
+use mail_domain::{
+    AccountPlan, AuthPlan, HttpAuth, Incoming, LeaveOnServer, OAuthIssuer, Outgoing, Tls,
+};
 use mail_ui_kit::files::work::messages;
 use mail_ui_model::copy;
 use mail_ui_model::copy::controls::REMOVE;
@@ -40,12 +41,10 @@ fn server(protocol: &str, host: &str, port: u16, tls: Tls) -> String {
     said::server(protocol, host, port, security(tls))
 }
 
-fn issuer(issuer: Issuer) -> &'static str {
+fn issuer(issuer: OAuthIssuer) -> &'static str {
     match issuer {
-        Issuer::Google => said::GOOGLE,
-        Issuer::Microsoft => said::MICROSOFT,
-        // the accounts service names more issuers than mailo signs in to; no account here holds one.
-        _ => said::ANOTHER_ISSUER,
+        OAuthIssuer::Google => said::GOOGLE,
+        OAuthIssuer::Microsoft => said::MICROSOFT,
     }
 }
 

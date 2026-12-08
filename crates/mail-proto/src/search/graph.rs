@@ -15,8 +15,8 @@
 //! built.
 
 use super::{Asked, Unsaid, describe, each, kept_here, on_account, place_of, whole_days, words};
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::{DateRange, Filter, MailboxRole, ReadState, Star, TextMatch};
 
 /// Where Graph is asked: a folder, or the whole mailbox.

@@ -6,7 +6,7 @@
 
 use crate::fixture::{acct_account, now};
 use account_core::SecretText;
-use account_core::{Credential, SecretKey, SecretPurpose};
+use account_core::{Credential, SecretPurpose};
 use account_secrets::MemorySecrets;
 use mail_domain::folder::{FolderContents, FolderCtx, plan};
 use mail_domain::*;
@@ -129,16 +129,13 @@ fn engine(port: u16, store: Arc<SqliteStore>) -> AccountEngine<ImapBackend> {
     let secrets = MemorySecrets::default();
     let password = Credential::Password(SecretText::new("s3cr3t".to_owned()));
     mail_secrets::block_on(secrets.put(
-        &SecretKey {
-            account: acct_account(),
-            purpose: SecretPurpose::IncomingPassword,
-        },
+        &mail_accounts::secret_key(&acct_account(), SecretPurpose::IncomingPassword),
         &password,
     ))
     .unwrap();
     let auth = ImapAuth {
         username: "me@example.test".to_owned(),
-        credential: password,
+        credential: mail_accounts::credential_from_service(&password).unwrap(),
         sasl: vec![SaslMech::Plain],
     };
     let backend = ImapBackend::new(

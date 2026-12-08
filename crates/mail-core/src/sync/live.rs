@@ -32,7 +32,7 @@ use super::access::{Access, Wait, access};
 use super::report::Failure;
 use super::run::Run;
 use super::{Configured, connected_one};
-use account_core::AccountId;
+use mail_domain::AccountId;
 use mail_domain::*;
 use mail_logic::accounts::Accounts;
 use mail_runtime::graph::push::SUBSCRIPTIONS;

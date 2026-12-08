@@ -25,7 +25,7 @@ use account_provider::{DomainMatch, DomainName, Issuer, ProviderSpec};
 use base_url::UrlScheme;
 use jiff::Timestamp;
 use mail_domain::presets::{self, Manual, ManualPop3, Preset};
-use mail_domain::{AuthPlan, Outgoing, Retry, SaslMech, Tls, Username};
+use mail_domain::{AuthPlan, OAuthIssuer, Outgoing, Retry, SaslMech, Tls, Username};
 use std::sync::RwLock;
 
 /// Where a configuration came from, which is what the user is asked to trust.
@@ -230,7 +230,8 @@ pub fn known(address: &str, now: Timestamp) -> Option<Preset> {
     if via != DomainMatch::Domain || personal_microsoft(spec, &domain) {
         return None;
     }
-    presets::preset_for_issuer(spec.auth.issuer?, address, now)
+    let issuer = mail_accounts::issuer_from_service(spec.auth.issuer?).ok()?;
+    Some(presets::preset_for_issuer(issuer, address, now))
 }
 
 /// A search's answer as an account plan, and where it came from.
@@ -253,8 +254,11 @@ fn from_provider(lead: &ProviderLead, address: &str, now: Timestamp) -> Result<F
         && domain_of(address).is_some_and(|domain| personal_microsoft(spec, &domain));
     let preset = match spec.auth.issuer {
         _ if personal => personal_preset(address, now)?,
-        Some(issuer) => presets::preset_for_issuer(issuer, address, now)
-            .ok_or_else(|| no_servers(address, Gap::Nothing, "its mail is not read here"))?,
+        Some(issuer) => {
+            let issuer = mail_accounts::issuer_from_service(issuer)
+                .map_err(|_| no_servers(address, Gap::Nothing, "its mail is not read here"))?;
+            presets::preset_for_issuer(issuer, address, now)
+        }
         None => from_file(spec, address, now)?,
     };
     let label = spec.label.clone();
@@ -342,9 +346,8 @@ fn from_servers(servers: &Servers, address: &str, now: Timestamp) -> Result<Foun
         // `discover_mail` returns the others as `Outcome::Provider` or never.
         _ => Source::Autoconfig,
     };
-    if let Some(issuer) = oauth_issuer(servers)
-        && let Some(preset) = presets::preset_for_issuer(issuer, address, now)
-    {
+    if let Some(issuer) = oauth_issuer(servers) {
+        let preset = presets::preset_for_issuer(issuer, address, now);
         return Ok(Found {
             source,
             preset: guard(address, preset, now)?,
@@ -431,7 +434,7 @@ fn from_servers(servers: &Servers, address: &str, now: Timestamp) -> Result<Foun
 /// The issuer a document's OAuth2 offer leads to: the one its `<oAuth2><issuer>` names, else the
 /// one whose tokens an OAuth2 server's host takes. `None` for a document that offers none, or
 /// only on somebody else's servers.
-pub fn oauth_issuer(servers: &Servers) -> Option<Issuer> {
+pub fn oauth_issuer(servers: &Servers) -> Option<OAuthIssuer> {
     let offer = servers.oauth.as_ref()?;
     offer
         .issuer
@@ -451,7 +454,7 @@ fn guard(address: &str, preset: Preset, now: Timestamp) -> Result<Preset, Failed
     let tenant = matches!(
         preset.plan.auth,
         AuthPlan::OAuth {
-            issuer: Issuer::Microsoft,
+            issuer: mail_domain::OAuthIssuer::Microsoft,
             ..
         }
     );
@@ -625,14 +628,14 @@ mod tests {
     #[test]
     fn the_built_in_table_is_what_the_address_alone_proves() {
         for (address, issuer) in [
-            ("someone@gmail.com", Issuer::Google),
-            ("someone@GMAIL.com", Issuer::Google),
-            ("someone@googlemail.com", Issuer::Google),
-            ("Someone@GoogleMail.COM", Issuer::Google),
-            ("me@onmicrosoft.com", Issuer::Microsoft),
-            ("me@contoso.onmicrosoft.com", Issuer::Microsoft),
+            ("someone@gmail.com", OAuthIssuer::Google),
+            ("someone@GMAIL.com", OAuthIssuer::Google),
+            ("someone@googlemail.com", OAuthIssuer::Google),
+            ("Someone@GoogleMail.COM", OAuthIssuer::Google),
+            ("me@onmicrosoft.com", OAuthIssuer::Microsoft),
+            ("me@contoso.onmicrosoft.com", OAuthIssuer::Microsoft),
             // A quoted local part may contain an `@`; the domain is what follows the last one.
-            ("\"odd@name\"@gmail.com", Issuer::Google),
+            ("\"odd@name\"@gmail.com", OAuthIssuer::Google),
         ] {
             let preset = known(address, now()).unwrap_or_else(|| panic!("{address}"));
             assert!(
@@ -644,7 +647,7 @@ mod tests {
             // A tenant's account reads through Graph, whose capabilities are asked for before
             // the first fetch; Gmail's preset starts from what it expects.
             match issuer {
-                Issuer::Microsoft => {
+                OAuthIssuer::Microsoft => {
                     assert_eq!(preset.plan.incoming, Incoming::Graph, "{address}");
                 }
                 _ => assert_eq!(preset.expected_caps.observed_at, now(), "{address}"),
@@ -713,7 +716,7 @@ mod tests {
         assert!(matches!(
             google.preset.plan.auth,
             AuthPlan::OAuth {
-                issuer: Issuer::Google,
+                issuer: mail_domain::OAuthIssuer::Google,
                 ..
             }
         ));
@@ -732,7 +735,7 @@ mod tests {
         assert!(matches!(
             microsoft.preset.plan.auth,
             AuthPlan::OAuth {
-                issuer: Issuer::Microsoft,
+                issuer: mail_domain::OAuthIssuer::Microsoft,
                 ..
             }
         ));
@@ -871,7 +874,7 @@ mod tests {
         assert!(matches!(
             found.preset.plan.auth,
             AuthPlan::OAuth {
-                issuer: Issuer::Microsoft,
+                issuer: mail_domain::OAuthIssuer::Microsoft,
                 ..
             }
         ));
@@ -887,7 +890,7 @@ mod tests {
         assert!(matches!(
             found.preset.plan.auth,
             AuthPlan::OAuth {
-                issuer: Issuer::Google,
+                issuer: mail_domain::OAuthIssuer::Google,
                 ..
             }
         ));

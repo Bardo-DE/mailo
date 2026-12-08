@@ -203,7 +203,8 @@ Published libraries (each package is named `mailo-*`; its folder keeps the `crat
 | `mailo-reader` (`crates/mail-reader`) | How a received message becomes what is read: HTML sanitised and lowered to blocks, plain text and quoted tails, the script a message is written in, and the printed page. |
 | `mailo-logic` (`crates/mail-logic`) | The decisions that need no I/O: how an instant is written for a reader, what an undo reverses, how a typed time and a typed search line are read, ranked and marked, what a discovery answer comes to and which provider an address is on, what the junk filter's words say, when a rule may send on its own, and what a filter means. A clock or a store is passed in, never reached for. |
 
-Not published, app-side: `mail-store` (SQLite, FTS5, the outbox), `mail-net` (sockets, TLS, DNS and
+Not published, app-side: `mail-accounts` (where mailo's mail types meet the accounts service's: the
+conversions between them, and nothing else; pure), `mail-store` (SQLite, FTS5, the outbox), `mail-net` (sockets, TLS, DNS and
 the HTTP clients, with the lookups that are one fetch; no store), `mail-secrets` (the keyrings, the
 OAuth clients, sign-in and token renewal; no store), `mail-runtime` (the protocol drivers over
 them, and the BIMI and key lookups), `mail-engine` (the engines and the scheduler that run an

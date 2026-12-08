@@ -1,7 +1,7 @@
 use super::*;
 use crate::support_tests::{account, at, caps};
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::testing::message;
 use mail_domain::{
     AccountCaps, Address, Body, Change, ChangeId, MailboxRole, Membership, MessageId, Op, Patch,

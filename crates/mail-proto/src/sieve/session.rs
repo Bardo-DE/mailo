@@ -14,11 +14,12 @@
 //! plaintext ones.
 
 use super::wire::{self, Token};
+use crate::credential::Credential;
 use crate::machine::{IoNeed, IoReady, Machine, Progress, ProtoError, Refusal};
-use account_core::Credential;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use mail_domain::Tls;
+use secrecy::ExposeSecret;
 
 /// Who the session signs in as, or that a relay already did.
 ///
@@ -423,18 +424,8 @@ impl SieveSession {
             return self.list();
         };
         let (mechanism, raw) = match credential {
-            Credential::Password(password) => ("PLAIN", plain(username, password.expose())),
-            Credential::OAuth { access, .. } => ("XOAUTH2", xoauth2(username, access.expose())),
-            Credential::ApiKey(_) | Credential::KeyPair { .. } => {
-                return Step::Fail(ProtoError::Unsupported(
-                    "an API key is not a sign-in credential".to_owned(),
-                ));
-            }
-            Credential::Bearer(_) => {
-                return Step::Fail(ProtoError::Unsupported(
-                    "a bearer token signs in to JMAP only, not ManageSieve".to_owned(),
-                ));
-            }
+            Credential::Password(password) => ("PLAIN", plain(username, password.expose_secret())),
+            Credential::OAuth { access } => ("XOAUTH2", xoauth2(username, access.expose_secret())),
         };
         if !self.caps.sasl.iter().any(|m| m == mechanism) {
             return Step::Fail(ProtoError::Unsupported(format!(

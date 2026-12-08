@@ -166,9 +166,9 @@ mod tests {
     }
 
     use super::*;
-    use account_core::AccountId;
     use mail_core::fetch::Pause;
     use mail_core::sync::report::{Counts, Trouble};
+    use mail_domain::AccountId;
     use mail_domain::Retry;
     use mail_domain::id::account_id_from_uuid;
 

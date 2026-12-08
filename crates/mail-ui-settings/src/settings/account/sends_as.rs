@@ -12,9 +12,9 @@
 //! browser sign-in has no form at all. So the name is given here, for a new account and an old
 //! one alike.
 
-use account_core::AccountId;
 use dioxus::prelude::*;
 use mail_client::identity::Typed;
+use mail_domain::AccountId;
 use mail_domain::{Identity, IdentityId, IsDefault};
 use mail_ui_kit::common::Problem;
 use mail_ui_kit::press::on_primary;

@@ -7,7 +7,7 @@
 
 use super::{PassEnd, Progress, hold, person_asked};
 use crate::fetch::{Count, Event, Pause, Step, Trouble};
-use account_core::AccountId;
+use mail_domain::AccountId;
 use mail_domain::Retry;
 use std::time::Duration;
 

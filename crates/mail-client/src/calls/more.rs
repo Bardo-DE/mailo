@@ -6,11 +6,11 @@ mod signature {
     use crate::CallError;
     use crate::Client;
     #[allow(unused_imports)]
-    use account_core::AccountId;
-    #[allow(unused_imports)]
     use mail_core::signature::*;
     #[allow(unused_imports)]
     use mail_core::sync::Configured;
+    #[allow(unused_imports)]
+    use mail_domain::AccountId;
     #[allow(unused_imports)]
     use mail_domain::*;
     #[allow(unused_imports)]
@@ -59,11 +59,11 @@ mod identity {
     use crate::CallError;
     use crate::Client;
     #[allow(unused_imports)]
-    use account_core::AccountId;
-    #[allow(unused_imports)]
     use mail_core::identity::*;
     #[allow(unused_imports)]
     use mail_core::sync::Configured;
+    #[allow(unused_imports)]
+    use mail_domain::AccountId;
     #[allow(unused_imports)]
     use mail_domain::*;
     #[allow(unused_imports)]
@@ -113,11 +113,11 @@ mod rules_block {
     use crate::CallError;
     use crate::Client;
     #[allow(unused_imports)]
-    use account_core::AccountId;
-    #[allow(unused_imports)]
     use mail_core::rules::block::*;
     #[allow(unused_imports)]
     use mail_core::sync::Configured;
+    #[allow(unused_imports)]
+    use mail_domain::AccountId;
     #[allow(unused_imports)]
     use mail_domain::*;
     #[allow(unused_imports)]
@@ -157,13 +157,13 @@ mod erase {
     use crate::CallError;
     use crate::Client;
     #[allow(unused_imports)]
-    use account_core::AccountId;
-    #[allow(unused_imports)]
     use jiff::Timestamp;
     #[allow(unused_imports)]
     use mail_core::erase::*;
     #[allow(unused_imports)]
     use mail_core::sync::Configured;
+    #[allow(unused_imports)]
+    use mail_domain::AccountId;
     #[allow(unused_imports)]
     use mail_domain::*;
     #[allow(unused_imports)]
@@ -203,11 +203,11 @@ mod export {
     #[allow(unused_imports)]
     use crate::CallError;
     #[allow(unused_imports)]
-    use account_core::AccountId;
-    #[allow(unused_imports)]
     use mail_core::export::*;
     #[allow(unused_imports)]
     use mail_core::sync::Configured;
+    #[allow(unused_imports)]
+    use mail_domain::AccountId;
     #[allow(unused_imports)]
     use mail_domain::*;
     #[allow(unused_imports)]
@@ -227,11 +227,11 @@ mod signature_more {
     #[allow(unused_imports)]
     use crate::CallError;
     #[allow(unused_imports)]
-    use account_core::AccountId;
-    #[allow(unused_imports)]
     use mail_core::signature::*;
     #[allow(unused_imports)]
     use mail_core::sync::Configured;
+    #[allow(unused_imports)]
+    use mail_domain::AccountId;
     #[allow(unused_imports)]
     use mail_domain::*;
     #[allow(unused_imports)]
@@ -283,11 +283,11 @@ mod identity_more {
     #[allow(unused_imports)]
     use crate::CallError;
     #[allow(unused_imports)]
-    use account_core::AccountId;
-    #[allow(unused_imports)]
     use mail_core::identity::*;
     #[allow(unused_imports)]
     use mail_core::sync::Configured;
+    #[allow(unused_imports)]
+    use mail_domain::AccountId;
     #[allow(unused_imports)]
     use mail_domain::*;
     #[allow(unused_imports)]
@@ -307,11 +307,11 @@ mod graph_push {
     use crate::CallError;
     use crate::Client;
     #[allow(unused_imports)]
-    use account_core::AccountId;
-    #[allow(unused_imports)]
     use mail_core::sync::Configured;
     #[allow(unused_imports)]
     use mail_core::sync::graph_push::*;
+    #[allow(unused_imports)]
+    use mail_domain::AccountId;
     #[allow(unused_imports)]
     use mail_domain::*;
     #[allow(unused_imports)]
@@ -359,13 +359,13 @@ mod rules_manage {
     #[allow(unused_imports)]
     use crate::CallError;
     #[allow(unused_imports)]
-    use account_core::AccountId;
-    #[allow(unused_imports)]
     use jiff::Timestamp;
     #[allow(unused_imports)]
     use mail_core::rules::manage::*;
     #[allow(unused_imports)]
     use mail_core::sync::Configured;
+    #[allow(unused_imports)]
+    use mail_domain::AccountId;
     #[allow(unused_imports)]
     use mail_domain::*;
     #[allow(unused_imports)]
@@ -401,11 +401,11 @@ mod compose {
     #[allow(unused_imports)]
     use crate::CallError;
     #[allow(unused_imports)]
-    use account_core::AccountId;
-    #[allow(unused_imports)]
     use mail_core::compose::*;
     #[allow(unused_imports)]
     use mail_core::sync::Configured;
+    #[allow(unused_imports)]
+    use mail_domain::AccountId;
     #[allow(unused_imports)]
     use mail_domain::*;
     #[allow(unused_imports)]
@@ -425,11 +425,11 @@ mod compose_weight {
     #[allow(unused_imports)]
     use crate::CallError;
     #[allow(unused_imports)]
-    use account_core::AccountId;
-    #[allow(unused_imports)]
     use mail_core::compose::*;
     #[allow(unused_imports)]
     use mail_core::sync::Configured;
+    #[allow(unused_imports)]
+    use mail_domain::AccountId;
     #[allow(unused_imports)]
     use mail_domain::*;
     #[allow(unused_imports)]
@@ -459,13 +459,13 @@ mod compose_modes {
     #[allow(unused_imports)]
     use crate::CallError;
     #[allow(unused_imports)]
-    use account_core::AccountId;
-    #[allow(unused_imports)]
     use jiff::Timestamp;
     #[allow(unused_imports)]
     use mail_core::compose::*;
     #[allow(unused_imports)]
     use mail_core::sync::Configured;
+    #[allow(unused_imports)]
+    use mail_domain::AccountId;
     #[allow(unused_imports)]
     use mail_domain::*;
     #[allow(unused_imports)]
@@ -492,11 +492,11 @@ mod sync_caps {
     #[allow(unused_imports)]
     use crate::CallError;
     #[allow(unused_imports)]
-    use account_core::AccountId;
-    #[allow(unused_imports)]
     use mail_core::sync::Configured;
     #[allow(unused_imports)]
     use mail_core::sync::*;
+    #[allow(unused_imports)]
+    use mail_domain::AccountId;
     #[allow(unused_imports)]
     use mail_domain::*;
     #[allow(unused_imports)]

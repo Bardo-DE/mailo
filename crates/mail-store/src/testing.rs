@@ -6,8 +6,8 @@
 //! is `{}`, the oldest shape the fixtures wrote) asks for it here.
 
 use crate::SqliteStore;
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::{
     AccountPlan, DraftId, Identity, IdentityId, IsDefault, LabelId, LabelOrigin, MessageId,

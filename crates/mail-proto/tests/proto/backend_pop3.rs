@@ -10,11 +10,10 @@
 
 use crate::common;
 
-use account_core::Credential;
-use account_core::SecretText;
 use common::{Driven, replay};
 use mail_domain::testing::account;
 use mail_domain::*;
+use mail_proto::Credential;
 use mail_proto::backend::{Authenticate, Pop3Backend, ServerCopies};
 use mail_proto::{Backend, IoNeed, IoReady, Machine, Pop3Command, Progress, ProtoOutcome};
 
@@ -454,7 +453,7 @@ fn smtp_backend_submits_and_reports_no_remote_copy() {
                 tls: Tls::Implicit,
                 auth: Authentication::SignIn(SignIn {
                     username: "ada@example.com".to_owned(),
-                    credential: Credential::Password(SecretText::new("s3cr3t-password".to_owned())),
+                    credential: Credential::password("s3cr3t-password".to_owned()),
                     sasl: vec![SaslMech::Plain],
                 }),
                 mail_from: posting.mail_from,

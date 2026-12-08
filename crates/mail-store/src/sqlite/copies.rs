@@ -11,8 +11,8 @@
 use super::SqliteStore;
 use super::row::{from_time, to_json};
 use crate::StoreError;
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::{MailboxRef, MailboxRole, RemoteRef};
 use rusqlite::params;
 

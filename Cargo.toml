@@ -6,6 +6,7 @@ members = [
   "crates/mail-crypto",
   "crates/mail-archive",
   "crates/mail-proto",
+  "crates/mail-accounts",
   "crates/mail-pim",
   "crates/mail-editor",
   "crates/mail-reader",
@@ -72,6 +73,7 @@ mail-editor = { package = "mailo-editor", path = "crates/mail-editor", version =
 mail-reader = { package = "mailo-reader", path = "crates/mail-reader", version = "0.1.0" }
 mail-logic = { package = "mailo-logic", path = "crates/mail-logic", version = "0.1.0" }
 mail-proto  = { package = "mailo-proto", path = "crates/mail-proto", version = "0.1.0" }
+mail-accounts = { path = "crates/mail-accounts" }
 mail-net = { path = "crates/mail-net", default-features = false }
 mail-secrets = { path = "crates/mail-secrets", default-features = false }
 mail-runtime = { path = "crates/mail-runtime", default-features = false }

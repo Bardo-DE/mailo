@@ -17,8 +17,6 @@ categories = ["email", "data-structures"]
 name = "mail_domain"
 
 [dependencies]
-account-core.workspace = true
-account-provider.workspace = true
 serde.workspace = true
 jiff.workspace = true
 uuid.workspace = true

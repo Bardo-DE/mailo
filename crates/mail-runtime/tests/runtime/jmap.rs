@@ -8,10 +8,11 @@
 use crate::jmap_fake;
 
 use account_core::SecretText;
-use account_core::{AccountId, Credential, SecretKey, SecretPurpose};
+use account_core::{Credential, SecretPurpose};
 use account_secrets::MemorySecrets;
 use jiff::Timestamp;
 use jmap_fake::{Fake, PASSWORD, USER};
+use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_runtime::{JmapEngine, Searched, SyncReport, Woke};
@@ -57,10 +58,7 @@ async fn setup() -> Setup {
         SecretPurpose::OutgoingPassword,
     ] {
         mail_secrets::block_on(secrets.put(
-            &SecretKey {
-                account: acct_account(),
-                purpose,
-            },
+            &mail_accounts::secret_key(&acct_account(), purpose),
             &Credential::Password(SecretText::new(PASSWORD.to_owned())),
         ))
         .unwrap();
@@ -531,10 +529,7 @@ async fn a_refused_password_stops_the_pass_and_says_so() {
     let mut s = setup().await;
     let secrets: Arc<dyn AccountSecrets> = Arc::new(MemorySecrets::default());
     mail_secrets::block_on(secrets.put(
-        &SecretKey {
-            account: acct_account(),
-            purpose: SecretPurpose::IncomingPassword,
-        },
+        &mail_accounts::secret_key(&acct_account(), SecretPurpose::IncomingPassword),
         &Credential::Password(SecretText::new("wrong".to_owned())),
     ))
     .unwrap();

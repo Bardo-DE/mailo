@@ -12,7 +12,7 @@ pub use search::{Found, Searching};
 use super::folders::{already_so, folder_commands, listing, roles};
 use crate::imap::{Access, ImapCommand, ImapSession, Resume};
 use crate::machine::{Backend, IoReady, Machine, Moved, Progress, ProtoError, ProtoOutcome};
-use account_core::AccountId;
+use mail_domain::AccountId;
 use mail_domain::{
     AccountCaps, ArchiveMeans, Condstore, ExpungeMeans, FetchSince, FolderWork, Ingest, MailboxRef,
     MailboxRole, MoveExt, PartTree, ProtoOp, RemoteRef, Resync, ServerLabels, ServerThreads,

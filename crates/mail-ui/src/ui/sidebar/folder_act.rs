@@ -1,11 +1,11 @@
 //! What a folder action does from the window: through `folder::change`, the one path the CLI
 //! takes too, onto the undo stack, and into words.
 use super::folder_tree::{AccountFolders, Mailboxes, placed};
-use account_core::AccountId;
 use dioxus::prelude::*;
 use mail_client::Client;
 use mail_client::folder::Refusal;
 use mail_client::query::Mailboxes as ClientMailboxes;
+use mail_domain::AccountId;
 use mail_domain::{FolderError, FolderWork, LabelId, MailboxRef, NonEmpty, Subscription};
 use mail_logic::undo::{Undo, reverse_folder};
 use mail_ui_kit::motion::record;

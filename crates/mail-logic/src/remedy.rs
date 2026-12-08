@@ -6,8 +6,7 @@
 //! `ui::remedy`).
 //! `mail-core` never names a command.
 
-use account_provider::Issuer;
-use mail_domain::Fingerprint;
+use mail_domain::{Fingerprint, OAuthIssuer};
 
 /// What a person can do about a pass that failed, when it is neither waiting nor signing in
 /// again: the one action the window offers beside the failure.
@@ -24,7 +23,7 @@ pub enum SignInWith {
     /// A password in the keyring.
     Password,
     /// An OAuth token, which needs a client id registered with the issuer.
-    OAuth { issuer: Issuer },
+    OAuth { issuer: OAuthIssuer },
     /// Not known where this is said: sign in again and be told what else is needed.
     Unknown,
 }

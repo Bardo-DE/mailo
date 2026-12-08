@@ -11,10 +11,9 @@
 //! since there is nobody to ask and silence is not consent.
 
 use super::{Command, Consent};
-use account_provider::Issuer;
 use mail_core::account::Setup;
 use mail_domain::presets::Preset;
-use mail_domain::{AuthPlan, Incoming, Outgoing, Tls, Username};
+use mail_domain::{AuthPlan, Incoming, OAuthIssuer, Outgoing, Tls, Username};
 use mail_logic::discover::{Failed, Found, Gap};
 use std::fmt::Write as _;
 
@@ -68,11 +67,10 @@ pub fn describe(address: &str, origin: &str, found: &Preset) -> String {
 }
 
 /// The issuer a sign-in goes through, by the name its own page gives it.
-pub(super) fn issuer_named(issuer: Issuer) -> &'static str {
+pub(super) fn issuer_named(issuer: OAuthIssuer) -> &'static str {
     match issuer {
-        Issuer::Google => "Google",
-        Issuer::Microsoft => "Microsoft",
-        _ => "an issuer mailo does not read mail through",
+        OAuthIssuer::Google => "Google",
+        OAuthIssuer::Microsoft => "Microsoft",
     }
 }
 

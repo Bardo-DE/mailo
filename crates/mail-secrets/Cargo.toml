@@ -16,6 +16,7 @@ account-provider.workspace = true
 account-oauth = { workspace = true, features = ["io"] }
 # The trait the account secrets are filed through. The stores behind it are the `keyring` feature's.
 account-secrets.workspace = true
+mail-accounts.workspace = true
 mail-domain.workspace = true
 mail-net.workspace = true
 jiff.workspace = true

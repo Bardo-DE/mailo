@@ -6,9 +6,9 @@
 
 use super::{PgpError, WithSecret, epoch_changed};
 use crate::error::Logged;
-use account_core::AccountId;
 use jiff::Timestamp;
 use mail_crypto::openpgp::{self, Cert, Protection, ReadKey, SecretCert};
+use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_secrets::SigningStore;

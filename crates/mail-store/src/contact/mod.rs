@@ -30,8 +30,8 @@ pub use group::{Edit, Group, GroupHome, GroupId};
 pub use learn::normalise;
 pub use vip::Vip;
 
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 

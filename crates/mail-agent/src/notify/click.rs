@@ -219,7 +219,7 @@ mod tests {
         Opens::Thread(ThreadId::from_uuid(uuid::Uuid::from_u128(n)))
     }
 
-    fn account() -> account_core::AccountId {
+    fn account() -> mail_domain::AccountId {
         mail_domain::id::account_id_from_uuid(uuid::Uuid::from_u128(0xacc))
     }
 

@@ -537,7 +537,7 @@ mod tests {
     #[test]
     fn a_locked_keyring_is_a_wait_and_only_a_missing_credential_is_a_sign_in() {
         let auth = mail_domain::AuthPlan::OAuth {
-            issuer: account_provider::Issuer::Google,
+            issuer: mail_domain::OAuthIssuer::Google,
             scopes: Vec::new(),
         };
         let missing = CoreError::unread_credential(

@@ -12,7 +12,7 @@
 //! `MemorySecrets`.
 
 use crate::support::{account, now};
-use account_core::{Credential, SecretKey, SecretPurpose, SecretText};
+use account_core::{Credential, SecretPurpose, SecretText};
 use account_secrets::MemorySecrets;
 use base_time::UnixSeconds;
 use mail_core::fetch::{Event, Trigger};
@@ -332,10 +332,7 @@ fn secrets() -> Arc<MemorySecrets> {
         granted: Default::default(),
     };
     mail_secrets::block_on(secrets.put(
-        &SecretKey {
-            account: account(),
-            purpose: SecretPurpose::OutgoingPassword,
-        },
+        &mail_accounts::secret_key(&account(), SecretPurpose::OutgoingPassword),
         &token,
     ))
     .unwrap();

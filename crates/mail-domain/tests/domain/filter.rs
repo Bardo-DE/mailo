@@ -4,8 +4,8 @@
 //! `ThreadSummary::derive`: these cases are about the predicate, not about the derivation,
 //! and they must not fail for the derivation's reason.
 
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::{
     Address, Attachments, DateRange, Filter, LabelId, MailboxRole, MailboxSet, MatchCtx, Pin,

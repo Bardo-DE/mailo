@@ -1,7 +1,7 @@
-use account_core::AccountId;
 use dioxus::prelude::*;
 use mail_client::Client;
 use mail_client::Syncing;
+use mail_domain::AccountId;
 use mail_domain::*;
 
 /// How many rows the list pane asks for at a time.

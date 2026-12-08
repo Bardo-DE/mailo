@@ -171,9 +171,9 @@ pub fn scheduled(client: &Client, scope: &Scope) -> Vec<Draft> {
 
 /// The accounts of `shell` that send, among those `scope` shows: whose drafts Scheduled lists.
 pub fn sending_in(
-    sending: &[(String, account_core::AccountId)],
+    sending: &[(String, mail_domain::AccountId)],
     scope: &Scope,
-) -> Vec<account_core::AccountId> {
+) -> Vec<mail_domain::AccountId> {
     sending
         .iter()
         .filter(|(_, account)| scope.shows(account.clone()))

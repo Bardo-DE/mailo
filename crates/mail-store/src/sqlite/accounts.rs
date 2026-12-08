@@ -9,10 +9,10 @@ use super::row::{from_time, json, time, to_json, uuid};
 use crate::account::{NewAccount, StoredAccount};
 use crate::changes::Topics;
 use crate::{FollowUpHold, SenderRecord, StoreError};
-use account_core::AccountId;
 use jiff::Timestamp;
 use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
+use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::{
     AccountCaps, AccountPlan, Address, DraftId, Identity, IdentityId, IsDefault, LabelId,

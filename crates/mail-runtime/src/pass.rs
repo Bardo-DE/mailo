@@ -7,8 +7,8 @@
 
 use crate::RuntimeError;
 use crate::error::Logged;
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::{MailboxRef, MessageId, Retry};
 use mail_store::{Settle, SqliteStore, Store};
 use std::sync::Arc;

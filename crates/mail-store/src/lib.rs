@@ -73,8 +73,8 @@ pub struct Ingested {
     pub keys_changed: bool,
 }
 
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::{
     AccountCaps, AutocryptPeer, BlobId, Change, Draft, DraftId, Filter, Fingerprint, Folder,
     FolderContents, Import, Ingest, InviteAnswer, KeyId, KeyTrust, Label, MailboxRef, MailboxRole,

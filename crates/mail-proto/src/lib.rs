@@ -8,6 +8,7 @@
 
 pub mod automatic_replies;
 pub mod backend;
+pub mod credential;
 pub mod diagnose;
 pub mod error;
 pub mod imap;
@@ -20,6 +21,7 @@ pub mod search;
 pub mod sieve;
 pub mod smtp;
 
+pub use credential::Credential;
 pub use diagnose::{Diagnosis, diagnose, diagnose_text};
 pub use error::{ProtoError, Refusal};
 pub use imap::{

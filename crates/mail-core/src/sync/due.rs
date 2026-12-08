@@ -14,7 +14,7 @@ use crate::error::CoreError;
 use std::time::Duration;
 
 use crate::offline::Every;
-use account_core::AccountId;
+use mail_domain::AccountId;
 use mail_domain::WatchMode;
 use mail_logic::accounts::Accounts;
 

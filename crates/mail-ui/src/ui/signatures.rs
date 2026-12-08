@@ -12,10 +12,10 @@
 //! Undo puts the signature back. The composer reads the client when it opens a message, so the
 //! next one is signed with what was kept here.
 
-use account_core::AccountId;
 use dioxus::prelude::*;
 use mail_client::Logged;
 use mail_client::signature;
+use mail_domain::AccountId;
 use mail_domain::{Draft, Identity, IdentityId, IsDefault, Signature, SignatureId, SignatureUse};
 use mail_editor::{Doc, Node, ParaKind, Session};
 use mail_ui_compose::compose::{Body, Page};

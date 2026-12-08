@@ -61,7 +61,9 @@ pub fn entry(spec: &ProviderSpec, has_client: &dyn Fn(Issuer) -> bool) -> Entry 
 /// was added with.
 pub fn entry_for_plan(auth: &AuthPlan, has_client: &dyn Fn(Issuer) -> bool) -> Entry {
     match auth {
-        AuthPlan::OAuth { issuer, .. } => redirect_if(*issuer, has_client),
+        AuthPlan::OAuth { issuer, .. } => {
+            redirect_if(mail_accounts::issuer_to_service(*issuer), has_client)
+        }
         AuthPlan::Password { .. } => Entry::Window,
     }
 }

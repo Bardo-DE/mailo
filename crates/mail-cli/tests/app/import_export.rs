@@ -2,7 +2,8 @@
 //! directory: formats in, the local-only account, idempotency, a search out, and the local
 //! account's absence from everything that talks to a server.
 
-use account_core::{AccountId, Credential, SecretKey};
+use account_core::{Credential, SecretKey};
+
 use jiff::Timestamp;
 use mail_archive::maildir::INFO;
 use mail_archive::mbox;
@@ -14,6 +15,7 @@ use mail_core::export;
 use mail_core::import;
 use mail_core::sync;
 use mail_core::{SqliteStore, Store};
+use mail_domain::AccountId;
 use mail_domain::id::new_account_id;
 use mail_domain::*;
 use std::sync::Arc;
@@ -601,7 +603,10 @@ impl account_secrets::Secrets for Counting {
     async fn delete(&self, _: &SecretKey) -> Result<(), account_secrets::SecretsError> {
         Ok(())
     }
-    async fn delete_account(&self, _: &AccountId) -> Result<(), account_secrets::SecretsError> {
+    async fn delete_account(
+        &self,
+        _: &account_core::AccountId,
+    ) -> Result<(), account_secrets::SecretsError> {
         Ok(())
     }
 }

@@ -4,8 +4,8 @@
 //! never see the columns they are kept in.
 
 use crate::StoreError;
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::{
     AccountCaps, AccountPlan, ArchiveMeans, FolderRoles, Identity, MailboxRole, ServerLabels,
 };

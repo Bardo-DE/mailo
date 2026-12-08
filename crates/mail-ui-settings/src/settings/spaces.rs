@@ -16,9 +16,9 @@
 //! or when the page is left. A colour is shown as it is dragged and written when Custom's popover
 //! closes, or at once for a preset.
 
-use account_core::AccountId;
 use dioxus::prelude::*;
 use mail_client::profile::ProfileId;
+use mail_domain::AccountId;
 use mail_ui_kit::data::account_names as accounts;
 use mail_ui_kit::space::toggled;
 use mail_ui_kit::space::{Handle, Mail, Space, SpaceId};

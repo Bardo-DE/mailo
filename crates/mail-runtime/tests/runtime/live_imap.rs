@@ -12,9 +12,6 @@
 //! ./venv/bin/python scripts/live-imapd.py 11143
 //! cargo test -p mail-runtime --test runtime -- --ignored --nocapture live_imap::
 //! ```
-
-use account_core::Credential;
-use account_core::SecretText;
 use mail_domain::{SaslMech, Tls};
 use mail_net::Transport;
 use mail_proto::{Access, ImapAuth, ImapCommand, ImapSession};
@@ -26,7 +23,7 @@ const PORT: u16 = 11143;
 fn auth() -> ImapAuth {
     ImapAuth {
         username: "ada@example.test".to_owned(),
-        credential: Credential::Password(SecretText::new("s3cr3t-pass".to_owned())),
+        credential: mail_proto::Credential::password("s3cr3t-pass".to_owned()),
         sasl: vec![SaslMech::Plain],
     }
 }

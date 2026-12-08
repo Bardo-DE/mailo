@@ -5,9 +5,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use account_core::AccountId;
 use mail_archive::maildir::INFO;
 use mail_client::testing::{SqliteStore, Store};
+use mail_domain::AccountId;
 use mail_domain::id::new_account_id;
 use mail_domain::*;
 

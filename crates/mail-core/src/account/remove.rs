@@ -13,7 +13,7 @@
 
 pub use mail_logic::account::RemoveError;
 
-use account_core::AccountId;
+use mail_domain::AccountId;
 use mail_secrets::AccountSecrets;
 use mail_store::{Freed, SqliteStore};
 

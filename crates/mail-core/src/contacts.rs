@@ -6,7 +6,7 @@ pub use mail_logic::contacts::Imported;
 use crate::environment::Environment;
 use crate::error::CoreError;
 use account_capability::CapabilityKind;
-use account_core::{Credential, SecretKey, SecretPurpose, SecretText};
+use account_core::{Credential, SecretPurpose, SecretText};
 use jiff::Timestamp;
 use mail_pim::vcard::{self, Card, Email};
 use mail_runtime::carddav::{self, Dav, DavAuth};
@@ -366,10 +366,10 @@ async fn auth_for(
         now,
     } = *sign_in;
     if let Some(login) = login {
-        let key = SecretKey {
-            account: account.id.clone(),
-            purpose: SecretPurpose::ServicePassword(CapabilityKind::Contacts),
-        };
+        let key = mail_accounts::secret_key(
+            &account.id,
+            SecretPurpose::ServicePassword(CapabilityKind::Contacts),
+        );
         let password = match env.password.as_deref() {
             Some(password) if !password.is_empty() => {
                 secrets
@@ -411,10 +411,10 @@ async fn auth_for(
         });
     }
     let stored = secrets
-        .get(&SecretKey {
-            account: account.id.clone(),
-            purpose: SecretPurpose::IncomingPassword,
-        })
+        .get(&mail_accounts::secret_key(
+            &account.id,
+            SecretPurpose::IncomingPassword,
+        ))
         .await
         .map_err(|e| {
             CoreError::unread_credential(

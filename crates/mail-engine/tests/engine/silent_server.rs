@@ -8,7 +8,7 @@
 
 use crate::fixture::now;
 use account_core::stream::{ByteStream, DuplexEnd};
-use account_core::{AccountId, Credential, SecretText};
+use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_engine::AccountEngine;
@@ -194,7 +194,7 @@ fn engine(script: Arc<Script>) -> Fixture {
     };
     let auth = ImapAuth {
         username: "me@example.test".to_owned(),
-        credential: Credential::Password(SecretText::new(String::new())),
+        credential: mail_proto::Credential::password(String::new()),
         sasl: Vec::new(),
     };
     let backend = ImapBackend::new(

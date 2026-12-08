@@ -9,9 +9,10 @@
 use crate::environment::Environment;
 use crate::error::{CoreError, Logged};
 use account_core::SecretText;
-use account_core::{AccountId, Credential, SecretKey, SecretPurpose};
+use account_core::{Credential, SecretPurpose};
 use account_provider::ClientEntry;
 use account_provider::Issuer;
+use mail_domain::AccountId;
 use mail_domain::id::new_account_id;
 use mail_domain::*;
 use mail_secrets::{AccountSecrets, ClientRegistry, SecretTrouble, clients, tokens};
@@ -418,10 +419,7 @@ pub async fn add_receiving(
                         SecretPurpose::IncomingPassword,
                         SecretPurpose::OutgoingPassword,
                     ] {
-                        let key = SecretKey {
-                            account: account.clone(),
-                            purpose,
-                        };
+                        let key = mail_accounts::secret_key(&account, purpose);
                         let value =
                             Credential::Password(SecretText::new(password.expose().to_owned()));
                         secrets
@@ -447,7 +445,11 @@ pub async fn add_receiving(
                 },
             }
         }
-        AuthPlan::OAuth { issuer, scopes } => match client_for(*issuer, environment, saved) {
+        AuthPlan::OAuth { issuer, scopes } => match client_for(
+            mail_accounts::issuer_to_service(*issuer),
+            environment,
+            saved,
+        ) {
             Some((client, typed)) => {
                 let credential = match signed {
                     Some(credential) => credential.clone(),
@@ -455,10 +457,7 @@ pub async fn add_receiving(
                 };
                 secrets
                     .put(
-                        &SecretKey {
-                            account: account.clone(),
-                            purpose: SecretPurpose::OAuthRefresh,
-                        },
+                        &mail_accounts::secret_key(&account, SecretPurpose::OAuthRefresh),
                         &credential,
                     )
                     .await
@@ -467,10 +466,7 @@ pub async fn add_receiving(
                 // SMTP together, and storing it twice would mean refreshing it twice.
                 secrets
                     .put(
-                        &SecretKey {
-                            account: account.clone(),
-                            purpose: SecretPurpose::IncomingPassword,
-                        },
+                        &mail_accounts::secret_key(&account, SecretPurpose::IncomingPassword),
                         &credential,
                     )
                     .await
@@ -588,7 +584,7 @@ fn kept_on_imap(
         && matches!(
             stored.auth,
             AuthPlan::OAuth {
-                issuer: Issuer::Microsoft,
+                issuer: OAuthIssuer::Microsoft,
                 ..
             }
         );
@@ -766,10 +762,10 @@ pub async fn list(
             continue;
         }
         let read = secrets
-            .get(&SecretKey {
-                account: account.clone(),
-                purpose: SecretPurpose::IncomingPassword,
-            })
+            .get(&mail_accounts::secret_key(
+                &account,
+                SecretPurpose::IncomingPassword,
+            ))
             .await
             .map(|_| ())
             .map_err(|error| SecretTrouble::of(&error));
@@ -993,7 +989,7 @@ mod tests {
             matches!(
                 &out.outcome,
                 Outcome::NeedsClientId {
-                    issuer: Issuer::Google,
+                    issuer: OAuthIssuer::Google,
                     scopes,
                     route: MicrosoftRoute::Other,
                 } if scopes.iter().any(|scope| scope == "https://mail.google.com/")
@@ -1089,7 +1085,7 @@ mod tests {
         let AuthPlan::OAuth { issuer, scopes } = &plan.auth else {
             panic!("{:?}", plan.auth)
         };
-        assert_eq!(*issuer, Issuer::Microsoft);
+        assert_eq!(*issuer, OAuthIssuer::Microsoft);
         let mut scopes: Vec<&str> = scopes.iter().map(String::as_str).collect();
         scopes.sort_unstable();
         let mut graph = mail_domain::presets::GRAPH_SCOPES.to_vec();

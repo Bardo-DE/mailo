@@ -1,13 +1,10 @@
 //! SMTP submission, driven only by the shared trace harness.
 
 use crate::common;
-use jiff::Timestamp;
 
-use account_core::Credential;
-use account_core::SecretText;
-use base_time::UnixSeconds;
 use common::replay;
 use mail_domain::{SaslMech, Tls};
+use mail_proto::Credential;
 use mail_proto::smtp::{Notify, Receipt, Return};
 use mail_proto::{
     Advertised, Authentication, EhloExtensions, ProtoError, Refusal, SignIn, SmtpSession,
@@ -17,7 +14,6 @@ use mail_proto::{
 const USER: &str = "ada@example.com";
 const PASSWORD: &str = "s3cr3t-password";
 const TOKEN: &str = "ya29.s3cr3t-token";
-const REFRESH: &str = "r3fresh-token-secret";
 const PLAIN_B64: &str = "AGFkYUBleGFtcGxlLmNvbQBzM2NyM3QtcGFzc3dvcmQ=";
 const PASS_B64: &str = "czNjcjN0LXBhc3N3b3Jk";
 const XOAUTH_B64: &str = "dXNlcj1hZGFAZXhhbXBsZS5jb20BYXV0aD1CZWFyZXIgeWEyOS5zM2NyM3QtdG9rZW4BAQ==";
@@ -31,10 +27,6 @@ Subject: hello\r\n\
 Hi.\r\n\
 .this starts with a dot\r\n\
 Bye\r\n";
-
-fn expires() -> Timestamp {
-    Timestamp::from_second(1_700_000_000).expect("timestamp in range")
-}
 
 fn build(
     tls: Tls,
@@ -62,7 +54,7 @@ fn build(
 }
 
 fn password() -> Credential {
-    Credential::Password(SecretText::new(PASSWORD))
+    Credential::password(PASSWORD)
 }
 
 fn b64(bytes: &[u8]) -> String {
@@ -71,12 +63,7 @@ fn b64(bytes: &[u8]) -> String {
 }
 
 fn oauth() -> Credential {
-    Credential::OAuth {
-        access: SecretText::new(TOKEN),
-        refresh: SecretText::new(REFRESH),
-        expires_at: UnixSeconds((expires()).as_second()),
-        granted: Default::default(),
-    }
+    Credential::oauth(TOKEN)
 }
 
 fn plain(message: &str, recipients: &[&str]) -> SmtpSession {
@@ -114,7 +101,7 @@ fn envelope(
 }
 
 fn assert_secrets_absent(rendered: &str) {
-    for secret in [PASSWORD, TOKEN, REFRESH, PLAIN_B64, PASS_B64, XOAUTH_B64] {
+    for secret in [PASSWORD, TOKEN, PLAIN_B64, PASS_B64, XOAUTH_B64] {
         assert!(
             !rendered.contains(secret),
             "a credential appeared in a Debug or error string"
@@ -424,7 +411,7 @@ fn closing_after_acceptance_does_not_unsend_the_message() {
     assert_eq!(closing.code, 421);
 }
 
-/// A session holding a bearer token shows neither it nor its refresh token, even before it runs.
+/// A session holding a bearer token shows no part of it, even before it runs.
 #[test]
 fn debug_does_not_contain_a_token() {
     let token_session = build(

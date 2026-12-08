@@ -465,7 +465,7 @@ pub(super) fn App() -> Element {
                 .map(|accounts| accounts.iter().map(|account| account.id.clone()).collect())
                 .unwrap_or_default(),
             Listing::Scheduled => {
-                let sending: Vec<(String, account_core::AccountId)> = every
+                let sending: Vec<(String, mail_domain::AccountId)> = every
                     .read()
                     .value()
                     .map(|accounts| {

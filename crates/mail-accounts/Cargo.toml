@@ -1,0 +1,20 @@
+[package]
+name = "mail-accounts"
+# Where mailo's mail types meet the accounts service's: not a library for others.
+publish = false
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+# The conversions between the vocabulary of mail (`mail-domain`, `mail-proto`) and the accounts
+# service's (`account-core`, `account-provider`). Pure: no runtime, no socket, no clock.
+[dependencies]
+account-core.workspace = true
+account-provider.workspace = true
+mail-domain.workspace = true
+mail-proto.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

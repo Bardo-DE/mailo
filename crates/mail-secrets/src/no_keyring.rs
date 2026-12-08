@@ -6,7 +6,8 @@
 use crate::CredentialError;
 use crate::account_secrets::AccountSecrets;
 use crate::signing_store::SigningStore;
-use account_core::{AccountId, Credential, SecretKey};
+use account_core::{Credential, SecretKey};
+use mail_domain::AccountId;
 use mail_domain::signing::{SigningKeyRef, SigningSecret};
 use mail_net::Failure;
 use std::future::Future;

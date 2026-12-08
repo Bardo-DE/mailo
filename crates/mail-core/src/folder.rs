@@ -8,8 +8,8 @@
 pub use mail_domain::folder::Refusal;
 
 use crate::error::{CoreError, Logged};
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::folder::{FolderContents, FolderCtx, plan};
 use mail_domain::{Applied, Folder, FolderWork, Incoming, MailboxRef};
 use mail_logic::accounts::Accounts;

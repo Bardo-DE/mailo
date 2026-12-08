@@ -49,9 +49,9 @@ pub use search::{GraphFound, GraphHit};
 use crate::RuntimeError;
 use crate::error::Logged;
 use crate::graph::{detail, refusal_text, retry_after, segment};
-use account_core::AccountId;
 use base64::Engine as _;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::{
     AccountCaps, FetchSince, Folder, FolderRoles, FolderWork, Holds, Ingest, MailboxRole, ProtoOp,
     ReadState, RemoteRef, Retry, SpecialUse, Star, Subscription, SyncCursor, UidValidity,

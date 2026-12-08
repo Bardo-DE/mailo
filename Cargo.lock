@@ -5210,10 +5210,20 @@ dependencies = [
 ]
 
 [[package]]
-name = "mail-agent"
+name = "mail-accounts"
 version = "0.1.0"
 dependencies = [
  "account-core",
+ "account-provider",
+ "mailo-domain",
+ "mailo-proto",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "mail-agent"
+version = "0.1.0"
+dependencies = [
  "interprocess",
  "log",
  "mail-core",
@@ -5308,7 +5318,6 @@ name = "mail-cli"
 version = "0.1.0"
 dependencies = [
  "account-core",
- "account-provider",
  "account-secrets",
  "image",
  "jiff",
@@ -5386,6 +5395,7 @@ dependencies = [
  "image",
  "jiff",
  "log",
+ "mail-accounts",
  "mail-engine",
  "mail-net",
  "mail-runtime",
@@ -5440,6 +5450,7 @@ dependencies = [
  "flate2",
  "jiff",
  "log",
+ "mail-accounts",
  "mail-engine",
  "mail-net",
  "mail-runtime",
@@ -5462,7 +5473,6 @@ dependencies = [
 name = "mail-intents"
 version = "0.1.0"
 dependencies = [
- "account-core",
  "futures-util",
  "jiff",
  "log",
@@ -5561,12 +5571,12 @@ dependencies = [
  "account-dav-proto",
  "account-provider",
  "account-secrets",
- "base-time",
  "base64 0.22.1",
  "blake3",
  "futures-util",
  "jiff",
  "log",
+ "mail-accounts",
  "mail-net",
  "mail-runtime",
  "mail-secrets",
@@ -5613,6 +5623,7 @@ dependencies = [
  "dirs",
  "jiff",
  "keyring-core",
+ "mail-accounts",
  "mail-net",
  "mail-secrets",
  "mailo-domain",
@@ -5633,7 +5644,6 @@ dependencies = [
 name = "mail-store"
 version = "0.1.0"
 dependencies = [
- "account-core",
  "bitflags 2.13.2",
  "blake3",
  "jiff",
@@ -5721,7 +5731,6 @@ dependencies = [
 name = "mail-ui-compose"
 version = "0.1.0"
 dependencies = [
- "account-core",
  "base64 0.22.1",
  "dioxus",
  "image",
@@ -5762,6 +5771,7 @@ dependencies = [
  "jiff",
  "keymap",
  "log",
+ "mail-accounts",
  "mail-client",
  "mail-os",
  "mail-ui-model",
@@ -5794,7 +5804,6 @@ dependencies = [
 name = "mail-ui-list"
 version = "0.1.0"
 dependencies = [
- "account-core",
  "dioxus",
  "dioxus-ssr",
  "jiff",
@@ -5827,6 +5836,7 @@ dependencies = [
  "base-words",
  "jiff",
  "log",
+ "mail-accounts",
  "mail-client",
  "mailo-domain",
  "mailo-logic",
@@ -5848,7 +5858,6 @@ name = "mail-ui-reader"
 version = "0.1.0"
 dependencies = [
  "account-calendar",
- "account-core",
  "anyview-core",
  "anyview-peek",
  "base64 0.22.1",
@@ -5885,7 +5894,6 @@ name = "mail-ui-settings"
 version = "0.1.0"
 dependencies = [
  "account-calendar",
- "account-core",
  "account-provider",
  "base64 0.22.1",
  "dioxus",
@@ -5968,8 +5976,6 @@ dependencies = [
 name = "mailo-domain"
 version = "0.1.0"
 dependencies = [
- "account-core",
- "account-provider",
  "jiff",
  "mailo-domain",
  "proptest",
@@ -6004,6 +6010,7 @@ dependencies = [
  "aho-corasick",
  "base-url",
  "jiff",
+ "mail-accounts",
  "mailo-archive",
  "mailo-domain",
  "mailo-editor",
@@ -6054,9 +6061,6 @@ dependencies = [
 name = "mailo-proto"
 version = "0.1.0"
 dependencies = [
- "account-core",
- "account-provider",
- "base-time",
  "base64 0.22.1",
  "idna",
  "imap-proto",
@@ -6065,6 +6069,7 @@ dependencies = [
  "mailo-mime",
  "nom 7.1.3",
  "proptest",
+ "secrecy",
  "serde_json",
  "thiserror 2.0.21",
  "uuid",

@@ -7,7 +7,7 @@
 //! should not have been, shows in what the folder holds afterwards, whatever the client said.
 
 use crate::fixture::{IDENTITY, acct_account, now};
-use account_core::{Credential, SecretKey, SecretPurpose, SecretText};
+use account_core::{Credential, SecretPurpose, SecretText};
 use account_secrets::MemorySecrets;
 use mail_domain::*;
 use mail_engine::AccountEngine;
@@ -330,10 +330,7 @@ fn writing(imap: u16, smtp: u16) -> Writing {
     );
     let secrets = MemorySecrets::default();
     mail_secrets::block_on(secrets.put(
-        &SecretKey {
-            account: acct_account(),
-            purpose: SecretPurpose::IncomingPassword,
-        },
+        &mail_accounts::secret_key(&acct_account(), SecretPurpose::IncomingPassword),
         &Credential::Password(SecretText::new(PASSWORD.to_owned())),
     ))
     .unwrap();
@@ -358,7 +355,7 @@ fn writing(imap: u16, smtp: u16) -> Writing {
     };
     let auth = ImapAuth {
         username: "me@example.test".to_owned(),
-        credential: Credential::Password(SecretText::new(PASSWORD.to_owned())),
+        credential: mail_proto::Credential::password(PASSWORD.to_owned()),
         sasl: vec![SaslMech::Plain],
     };
     let backend = ImapBackend::new(

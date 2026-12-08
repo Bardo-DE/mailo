@@ -12,8 +12,8 @@
 //! and a stored message is never stored for the first time again.
 
 use crate::error::CoreError;
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_store::SqliteStore;
 
 /// The account's floor, arming it at `now` if nothing has watched it before.

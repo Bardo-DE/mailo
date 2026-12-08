@@ -18,6 +18,7 @@ authors = ["Po Hsuan Lai <pohsuanlai0208@gmail.com>"]
 [dependencies]
 jiff.workspace = true
 mail-client.workspace = true
+mail-accounts.workspace = true
 mail-domain.workspace = true
 mail-logic.workspace = true
 base-words = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }

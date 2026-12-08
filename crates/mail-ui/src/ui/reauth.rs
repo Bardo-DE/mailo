@@ -13,10 +13,10 @@
 //! Graph, which signs it in again for Graph in the browser. Everything else a connection can
 //! suffer it retries by itself, and the sidebar foot's mark says while it does.
 
-use account_core::AccountId;
 use dioxus::prelude::*;
 use mail_client::fetch::Link;
 use mail_client::sync::report::Offer;
+use mail_domain::AccountId;
 use mail_ui_kit::common::in_card;
 use mail_ui_kit::data::account_rows;
 use mail_ui_kit::fetching::Fetching;

@@ -15,10 +15,10 @@
 //! script is per account too; a rule for two accounts is two rules.
 
 use crate::filter::{DateRange, Filter, MatchCtx};
+use crate::id::AccountId;
 use crate::id::RuleId;
 use crate::message::{Message, ThreadSummary};
 use crate::state::{FollowUp, Mute, Pin, Snooze};
-use account_core::AccountId;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 

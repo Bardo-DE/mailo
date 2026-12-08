@@ -21,8 +21,9 @@
 //! Signing keys are not here: they are mailo's own (`signing_store.rs`).
 
 use crate::CredentialError;
-use account_core::{AccountId, Credential, SecretKey};
+use account_core::{Credential, SecretKey};
 use account_secrets::{Secrets, SecretsError};
+use mail_domain::AccountId;
 use mail_domain::Retry;
 use mail_net::Failure;
 use std::future::Future;
@@ -130,7 +131,7 @@ impl<S: Secrets> AccountSecrets for S {
 
     fn forget_account<'a>(&'a self, account: &'a AccountId) -> Answer<'a, ()> {
         Box::pin(async move {
-            Secrets::delete_account(self, account)
+            Secrets::delete_account(self, &mail_accounts::account_id_to_service(account))
                 .await
                 .map_err(refused)
         })
@@ -204,7 +205,7 @@ impl Secrets for NoStore {
         Err(SecretsError::Unavailable)
     }
 
-    async fn delete_account(&self, _: &AccountId) -> Result<(), SecretsError> {
+    async fn delete_account(&self, _: &account_core::AccountId) -> Result<(), SecretsError> {
         Err(SecretsError::Unavailable)
     }
 }
@@ -275,7 +276,7 @@ impl<S: Secrets + 'static> Secrets for PlatformSecrets<S> {
             .await
     }
 
-    async fn delete_account(&self, account: &AccountId) -> Result<(), SecretsError> {
+    async fn delete_account(&self, account: &account_core::AccountId) -> Result<(), SecretsError> {
         let (native, a) = (self.native.clone(), account.clone());
         self.on_runtime(async move { native.delete_account(&a).await })
             .await
@@ -314,7 +315,7 @@ mod scenario {
     #[derive(Debug)]
     pub(crate) struct Files(pub(super) PathBuf);
 
-    fn stem(account: &AccountId) -> String {
+    fn stem(account: &account_core::AccountId) -> String {
         format!("accounts.{account}.")
     }
 
@@ -350,7 +351,10 @@ mod scenario {
             }
         }
 
-        async fn delete_account(&self, account: &AccountId) -> Result<(), SecretsError> {
+        async fn delete_account(
+            &self,
+            account: &account_core::AccountId,
+        ) -> Result<(), SecretsError> {
             let Ok(entries) = std::fs::read_dir(&self.0) else {
                 return Ok(());
             };
@@ -374,10 +378,10 @@ mod tests {
     use mail_domain::id::account_id_from_uuid;
 
     fn key(purpose: SecretPurpose) -> SecretKey {
-        SecretKey {
-            account: account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-00000000c0de")),
+        mail_accounts::secret_key(
+            &account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-00000000c0de")),
             purpose,
-        }
+        )
     }
 
     fn password(text: &str) -> Credential {
@@ -389,10 +393,10 @@ mod tests {
         let store: Arc<dyn AccountSecrets> = Arc::new(MemorySecrets::default());
         let mine = key(SecretPurpose::IncomingPassword);
         let contacts = key(SecretPurpose::ServicePassword(CapabilityKind::Contacts));
-        let other = SecretKey {
-            account: account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-00000000beef")),
-            purpose: SecretPurpose::IncomingPassword,
-        };
+        let other = mail_accounts::secret_key(
+            &account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-00000000beef")),
+            SecretPurpose::IncomingPassword,
+        );
         store.put(&mine, &password("a")).await.unwrap();
         store.put(&contacts, &password("b")).await.unwrap();
         store.put(&other, &password("c")).await.unwrap();
@@ -401,7 +405,10 @@ mod tests {
         assert!(store.get(&contacts).await.is_err(), "forgotten");
         assert_eq!(store.get(&mine).await.unwrap(), password("a"), "kept");
         store.put(&contacts, &password("b")).await.unwrap();
-        store.forget_account(&mine.account).await.unwrap();
+        store
+            .forget_account(&mail_accounts::account_id_from_service(&mine.account))
+            .await
+            .unwrap();
         assert!(store.get(&mine).await.is_err());
         assert!(store.get(&contacts).await.is_err());
         assert_eq!(store.get(&other).await.unwrap(), password("c"));
@@ -518,7 +525,8 @@ mod tests {
         multi.block_on(async {
             assert_eq!(block_on(secrets.get(&k)).unwrap(), password("hunter2"));
         });
-        block_on(secrets.forget_account(&k.account)).unwrap();
+        block_on(secrets.forget_account(&mail_accounts::account_id_from_service(&k.account)))
+            .unwrap();
         assert!(block_on(secrets.get(&k)).is_err());
     }
 }

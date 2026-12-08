@@ -35,9 +35,9 @@
 //! dinner` is Ada's mail about lunch or dinner. Two words joined that way are searched each on
 //! its own rather than together.
 
-use account_core::AccountId;
 use jiff::Timestamp;
 use jiff::civil::Date;
+use mail_domain::AccountId;
 use mail_domain::{
     Category, DateRange, Filter, LabelId, MailboxRole, ReadState, Star, TextMatch, Words,
 };

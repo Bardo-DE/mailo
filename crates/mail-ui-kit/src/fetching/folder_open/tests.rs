@@ -2,8 +2,8 @@
 //! around it is in `sidebar/folder_place_tests.rs`.
 
 use crate::view::{Shell, folder_of, places_with};
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 

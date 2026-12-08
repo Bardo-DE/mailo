@@ -442,7 +442,7 @@ mod tests {
         assert!(matches!(
             google.preset.plan.auth,
             AuthPlan::OAuth {
-                issuer: Issuer::Google,
+                issuer: mail_domain::OAuthIssuer::Google,
                 ..
             }
         ));
@@ -468,7 +468,7 @@ mod tests {
                 matches!(
                     microsoft.preset.plan.auth,
                     AuthPlan::OAuth {
-                        issuer: Issuer::Microsoft,
+                        issuer: mail_domain::OAuthIssuer::Microsoft,
                         ..
                     }
                 ),
@@ -515,7 +515,7 @@ mod tests {
         assert!(matches!(
             tenant.preset.plan.auth,
             AuthPlan::OAuth {
-                issuer: Issuer::Microsoft,
+                issuer: mail_domain::OAuthIssuer::Microsoft,
                 ..
             }
         ));
@@ -644,13 +644,13 @@ mod tests {
             (
                 ("imap.gmail.com", 993, "SSL"),
                 ("smtp.gmail.com", 465, "SSL"),
-                Issuer::Google,
+                mail_domain::OAuthIssuer::Google,
                 Some(Source::Autoconfig),
             ),
             (
                 ("outlook.office365.com", 993, "SSL"),
                 ("smtp.office365.com", 587, "STARTTLS"),
-                Issuer::Microsoft,
+                mail_domain::OAuthIssuer::Microsoft,
                 None,
             ),
         ];

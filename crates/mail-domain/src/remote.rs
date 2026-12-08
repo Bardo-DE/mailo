@@ -4,12 +4,12 @@
 //! persists them — `remote_map`, `sync_state` and `outbox` — and `mail-store` does not depend
 //! on `mail-proto`. They are protocol-neutral vocabulary; wire *syntax* stays in `mail-proto`.
 
+use crate::id::AccountId;
 use crate::id::{BlobId, DraftId};
 use crate::jmap_id::JmapEmailId;
 use crate::receipt::DeliveryReport;
 use crate::section::Section;
 use crate::state::MailboxRole;
-use account_core::AccountId;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 

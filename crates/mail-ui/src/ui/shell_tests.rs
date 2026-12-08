@@ -301,7 +301,7 @@ async fn scheduled_is_in_the_sidebar_only_while_a_send_waits_in_the_space() {
     }
     let mine = super::fixtures::acct_account();
     let theirs = mail_domain::id::new_account_id();
-    let over = |account: &account_core::AccountId| {
+    let over = |account: &mail_domain::AccountId| {
         mail_ui_kit::space::first_run(std::slice::from_ref(account))
     };
     assert!(

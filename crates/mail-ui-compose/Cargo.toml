@@ -16,7 +16,6 @@ authors = ["Po Hsuan Lai <pohsuanlai0208@gmail.com>"]
 testing = []
 
 [dependencies]
-account-core.workspace = true
 mail-domain.workspace = true
 mail-logic.workspace = true
 # Everything the window knows of mail: values read, commands made, servers asked, all through the

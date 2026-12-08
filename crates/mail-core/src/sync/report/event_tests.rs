@@ -1,7 +1,7 @@
 use super::{AccountReport, Counts, PassEnd, Progress, outcome};
 use crate::fetch::{Count, Effect, Event, First, Link, Pause, Step, Trouble, step};
 use crate::support_tests::account;
-use account_core::AccountId;
+use mail_domain::AccountId;
 use mail_domain::Retry;
 use mail_domain::id::account_id_from_uuid;
 use std::time::Duration;

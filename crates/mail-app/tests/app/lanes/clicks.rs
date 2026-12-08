@@ -4,8 +4,8 @@
 //! in when that one does, else the first that does, switched to as ⌘1-9 would. Two accounts, two
 //! Spaces, and nothing reaches the desktop: the store and config are a `TempDir`'s.
 
-use account_core::AccountId;
 use mail_core::{Arrival, SqliteStore, Store as _, absorb};
+use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::{
     Filter, MailboxRef, PageReq, Property, Query, RemoteRef, Sort, SortDir, SyncCursor, ThreadId,

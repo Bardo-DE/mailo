@@ -295,7 +295,7 @@ pub(super) fn ReaderMore(
 fn block_sender(
     shell: Signal<Shell>,
     thread: ThreadId,
-    account: account_core::AccountId,
+    account: mail_domain::AccountId,
     email: &str,
 ) {
     let client = mail_ui_kit::live::client();

@@ -5,8 +5,8 @@
 //! a query ([`crate::Query`]) instead, read off the caller's thread and read again as it moves.
 
 use crate::{CallError, Client};
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::{
     CertFingerprint, Draft, DraftId, Filter, Fingerprint, Folder, InviteAnswer, Label, LabelId,
     Message, MessageId, Page, Patch, PgpKey, Placed, Query, ReceiptAnswer, Rule, SmimeCert, Thread,

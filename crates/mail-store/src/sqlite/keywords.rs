@@ -8,7 +8,7 @@
 use super::SqliteStore;
 use super::row::uuid;
 use crate::StoreError;
-use account_core::AccountId;
+use mail_domain::AccountId;
 use mail_domain::{
     Label, LabelId, LabelOrigin, Patch, RemoteIntent, ServerLabels, THUNDERBIRD_TAGS, label_keyword,
 };

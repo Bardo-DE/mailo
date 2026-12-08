@@ -363,8 +363,6 @@ pub mod account {
     // Who an account signs in with.
     pub const GOOGLE: &str = "Google";
     pub const MICROSOFT: &str = "Microsoft";
-    /// An issuer mailo does not sign in to; no account here holds one.
-    pub const ANOTHER_ISSUER: &str = "another issuer";
     pub fn in_the_browser(issuer: &str) -> String {
         format!("With {issuer}, in the browser")
     }

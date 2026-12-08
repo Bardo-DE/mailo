@@ -25,9 +25,9 @@ mod resolve;
 
 use crate::RuntimeError;
 use crate::error::Logged;
-use account_core::AccountId;
 use commit::Gather;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::*;
 use mail_store::{SqliteStore, Store};
 use parse::{Provenance, Reading, learns_from};

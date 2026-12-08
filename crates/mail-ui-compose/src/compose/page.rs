@@ -5,8 +5,8 @@ use mail_ui_kit::lines::List;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use account_core::AccountId;
 use jiff::{Timestamp, tz::TimeZone};
+use mail_domain::AccountId;
 use mail_domain::{
     Address, DeliveryReport, Draft, DraftId, IdentityId, Priority, ReceiptRequest, SignatureId,
 };

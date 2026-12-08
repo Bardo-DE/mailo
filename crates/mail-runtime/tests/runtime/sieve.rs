@@ -5,9 +5,7 @@
 //! told to trust a test certificate; the STARTTLS half of the protocol is covered byte for byte
 //! by the transcripts in `mail-proto/tests/proto/sieve.rs`, and the last test below checks the one
 //! thing only a socket can — that a server without it never hears a credential.
-
-use account_core::SecretText;
-use account_core::{AccountId, Credential};
+use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::{AfterMatch, Filter, Rule, RuleAction, RuleId, RuleState, TextMatch, Tls};
 use mail_proto::sieve::{Deleted, Endpoint, Places, SieveOutcome, Takeover, Unmappable};
@@ -142,7 +140,7 @@ async fn server(held: Server) -> (Endpoint, Arc<Mutex<Server>>) {
 fn auth() -> SieveAuth {
     SieveAuth {
         username: "me@example.test".to_owned(),
-        credential: Credential::Password(SecretText::new("s3cret".to_owned())),
+        credential: mail_proto::Credential::password("s3cret".to_owned()),
         script_name: "mailo".to_owned(),
     }
 }

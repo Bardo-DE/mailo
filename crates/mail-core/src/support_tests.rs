@@ -43,10 +43,7 @@ pub fn caps() -> AccountCaps {
 pub fn with_password(secrets: &account_secrets::MemorySecrets, password: &str) {
     use mail_secrets::AccountSecrets as _;
     mail_secrets::block_on(secrets.put(
-        &account_core::SecretKey {
-            account: account(),
-            purpose: account_core::SecretPurpose::IncomingPassword,
-        },
+        &mail_accounts::secret_key(&account(), account_core::SecretPurpose::IncomingPassword),
         &account_core::Credential::Password(account_core::SecretText::new(password.to_owned())),
     ))
     .unwrap();

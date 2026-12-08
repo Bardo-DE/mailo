@@ -69,7 +69,7 @@ pub(super) fn Places(
             .value()
             .map_or(&[][..], |accounts| accounts.as_slice());
         let labels = folder_act::known_labels(accounts);
-        let named: Vec<(String, account_core::AccountId)> = accounts
+        let named: Vec<(String, mail_domain::AccountId)> = accounts
             .iter()
             .map(|account| (account.address.clone(), account.id.clone()))
             .collect();
@@ -124,7 +124,7 @@ pub(super) fn Places(
     let desk = try_use_context::<mail_ui_compose::compose::Desk>();
     let held = use_live(move || {
         let accounts = accounts.read();
-        let sending: Vec<(String, account_core::AccountId)> = accounts
+        let sending: Vec<(String, mail_domain::AccountId)> = accounts
             .value()
             .map(|accounts| {
                 accounts

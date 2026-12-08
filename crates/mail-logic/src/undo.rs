@@ -7,8 +7,8 @@
 //!
 //! [`Applied`]: mail_domain::Applied
 
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::{
     Change, DraftId, FolderWork, Hue, LabelId, MailboxRole, Membership, MessageId, NonEmpty, Patch,
     ReadState, RemoteIntent, Star, Subscription, ThreadId,

@@ -12,7 +12,7 @@
 mod jmap_fake;
 
 use crate::support::account;
-use account_core::{Credential, SecretKey, SecretPurpose, SecretText};
+use account_core::{Credential, SecretPurpose, SecretText};
 use account_secrets::MemorySecrets;
 use jiff::Timestamp;
 use jmap_fake::{Fake, PASSWORD, USER};
@@ -66,10 +66,7 @@ fn setup() -> Setup {
         SecretPurpose::OutgoingPassword,
     ] {
         mail_secrets::block_on(secrets.put(
-            &SecretKey {
-                account: account(),
-                purpose,
-            },
+            &mail_accounts::secret_key(&account(), purpose),
             &Credential::Password(SecretText::new(PASSWORD.to_owned())),
         ))
         .unwrap();

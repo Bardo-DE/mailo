@@ -71,9 +71,9 @@ pub(super) fn search(
 
 #[cfg(test)]
 mod tests {
-    use account_core::AccountId;
     use jiff::Timestamp;
     use mail_core::{FixedClock, SqliteStore, Store};
+    use mail_domain::AccountId;
     use mail_domain::*;
     use mail_logic::search::Affinity;
     use std::sync::Arc;

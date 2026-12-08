@@ -11,8 +11,8 @@
 //! over the mail already here.
 
 use crate::error::CoreError;
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::{AccountCaps, ChangeId, Filter, LabelId, MailboxRole, MessageId, Rule};
 use mail_logic::arrival::{Arrival, ArrivalEffect, Fresh, Speaking};
 use mail_logic::junk::Policy;

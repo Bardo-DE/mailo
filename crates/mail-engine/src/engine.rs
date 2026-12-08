@@ -5,8 +5,10 @@
 //! misrepresent ownership, and `Box<dyn Store>` per account would be worse. Time is an argument
 //! rather than a `Clock` trait (`CONTRIBUTING.md`, "Time").
 
-use account_core::{AccountId, Credential, SecretKey, SecretPurpose};
+use account_core::{Credential, SecretPurpose};
+
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::{
     AccountCaps, AccountPlan, BlobId, Condstore, FetchSince, MailboxRef, MailboxRole, MessageId,
     Outgoing, PartTree, ProtoOp, RemoteRef, Resync, Retry, Retryable, SendState, SyncCursor,
@@ -695,7 +697,8 @@ impl<B: Backend> AccountEngine<B> {
         };
         let auth = Authentication::SignIn(SignIn {
             username,
-            credential,
+            credential: mail_accounts::credential_from_service(&credential)
+                .map_err(mail_proto::ProtoError::from)?,
             sasl,
         });
         // The incoming backend's capabilities. They describe the *account*, not the socket:
@@ -741,10 +744,7 @@ impl<B: Backend> AccountEngine<B> {
     async fn secret(&self, purpose: SecretPurpose) -> Result<Credential, RuntimeError> {
         Ok(self
             .secrets
-            .get(&SecretKey {
-                account: self.account.clone(),
-                purpose,
-            })
+            .get(&mail_accounts::secret_key(&self.account, purpose))
             .await?)
     }
 
@@ -2632,10 +2632,7 @@ impl<B: Backend> AccountEngine<B> {
     ) -> Result<account_core::Credential, RuntimeError> {
         Ok(self
             .secrets
-            .get(&account_core::SecretKey {
-                account: self.account.clone(),
-                purpose,
-            })
+            .get(&mail_accounts::secret_key(&self.account, purpose))
             .await?)
     }
 }

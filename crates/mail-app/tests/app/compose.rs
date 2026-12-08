@@ -4,7 +4,6 @@
 //! survives into the outbox; these tests cover each of the three.
 
 use crate::store::acct_account;
-use account_core::AccountId;
 use jiff::{
     Timestamp,
     tz::{Offset, TimeZone},
@@ -12,6 +11,7 @@ use jiff::{
 use mail_cli::compose as words;
 use mail_core::compose;
 use mail_core::{SqliteStore, Store};
+use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_ui_kit::view;

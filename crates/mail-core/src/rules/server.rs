@@ -17,7 +17,7 @@ pub use mail_logic::rules::server::{
 };
 
 use crate::error::CoreError;
-use account_core::{Credential, SecretKey, SecretPurpose};
+use account_core::{Credential, SecretPurpose};
 use jiff::Timestamp;
 use mail_domain::{AccountPlan, DateRange, Incoming, Vacation};
 use mail_logic::accounts::Accounts;
@@ -465,10 +465,10 @@ async fn auth(
     now: Timestamp,
 ) -> Result<SieveAuth, CoreError> {
     let stored: Credential = secrets
-        .get(&SecretKey {
-            account: account.id.clone(),
-            purpose: SecretPurpose::IncomingPassword,
-        })
+        .get(&mail_accounts::secret_key(
+            &account.id,
+            SecretPurpose::IncomingPassword,
+        ))
         .await
         .map_err(|e| {
             CoreError::unread_credential(
@@ -478,6 +478,10 @@ async fn auth(
             )
         })?;
     let credential = crate::sync::renewed(account, stored, secrets, saved, now).await?;
+    let credential =
+        mail_accounts::credential_from_service(&credential).map_err(|_| CoreError::NotASignIn {
+            address: account.address.clone(),
+        })?;
     Ok(SieveAuth {
         username: account.plan.username(),
         credential,

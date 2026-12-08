@@ -218,7 +218,7 @@ fn main() {
 }
 
 /// Account ids in the order they were added, for the first-run Spaces.
-fn account_ids(store: &SqliteStore) -> Vec<account_core::AccountId> {
+fn account_ids(store: &SqliteStore) -> Vec<mail_domain::AccountId> {
     store
         .list_accounts()
         .unwrap_or_default()

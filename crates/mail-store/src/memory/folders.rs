@@ -2,7 +2,7 @@
 //! tests in `tests/store/folders.rs` hold it to.
 
 use super::Inner;
-use account_core::AccountId;
+use mail_domain::AccountId;
 use mail_domain::folder::{layered, renamed};
 use mail_domain::{
     Folder, FolderContents, FolderWork, LabelId, LabelOrigin, MailboxRef, MessageId, ProtoOp,

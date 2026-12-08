@@ -17,9 +17,6 @@
 //!
 //! If nothing is listening the test says so and returns, because a test that fails when a
 //! developer has not started a daemon is a test people learn to ignore.
-
-use account_core::Credential;
-use account_core::SecretText;
 use mail_domain::{SaslMech, Tls};
 use mail_net::Transport;
 use mail_proto::{Authentication, SignIn, SmtpSession, Submission};
@@ -60,7 +57,7 @@ async fn a_real_server_accepts_what_this_client_sends() {
         tls: Tls::Plaintext,
         auth: Authentication::SignIn(SignIn {
             username: USER.to_owned(),
-            credential: Credential::Password(SecretText::new(PASS.to_owned())),
+            credential: mail_proto::Credential::password(PASS.to_owned()),
             sasl: vec![SaslMech::Plain],
         }),
         mail_from: USER.to_owned(),
@@ -144,9 +141,7 @@ async fn a_real_server_rejecting_a_password_is_an_auth_error_not_a_crash() {
         tls: Tls::Plaintext,
         auth: Authentication::SignIn(SignIn {
             username: USER.to_owned(),
-            credential: Credential::Password(SecretText::new(
-                "definitely-not-the-password".to_owned(),
-            )),
+            credential: mail_proto::Credential::password("definitely-not-the-password".to_owned()),
             sasl: vec![SaslMech::Plain],
         }),
         mail_from: USER.to_owned(),

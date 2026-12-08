@@ -2,9 +2,9 @@
 //! finished pass of it, and what its server allows between passes.
 
 use crate::{ClientError, Query, Topics};
-use account_core::AccountId;
 use jiff::Timestamp;
 use mail_core::sync::fresh::pace_of;
+use mail_domain::AccountId;
 use mail_logic::fetch::fresh::Pace;
 use mail_store::SqliteStore;
 

@@ -17,9 +17,8 @@
 //! Neither says the parse is *correct* — correctness is what the transcript tests are for. These
 //! say the failure mode is a clean error rather than a crashed or wedged client.
 
-use account_core::Credential;
-use account_core::SecretText;
 use mail_domain::SaslMech;
+use mail_proto::Credential;
 use mail_proto::machine::{IoReady, Machine, Progress};
 use mail_proto::{
     Access, ImapAuth, ImapCommand, ImapSession, Pop3Command, Pop3Session, ProtoError, Untagged,
@@ -52,7 +51,7 @@ fn imap_session(commands: Vec<ImapCommand>) -> ImapSession {
     ImapSession::new(
         ImapAuth {
             username: "ada@example.test".to_owned(),
-            credential: Credential::Password(SecretText::new("s3cr3t".to_owned())),
+            credential: Credential::password("s3cr3t".to_owned()),
             sasl: vec![SaslMech::Plain],
         },
         commands,

@@ -24,8 +24,8 @@ pub use mail_logic::notify::{
 
 use crate::error::CoreError;
 use crate::error::Logged;
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::{Message, MessageId};
 use mail_logic::own::Own;
 use mail_store::{SqliteStore, Store as _};

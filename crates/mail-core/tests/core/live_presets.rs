@@ -18,8 +18,6 @@
 //! before anything is sent). A server that cannot be reached is skipped, not failed: a test that
 //! fails because someone is on a train is a test people learn to ignore. A server that answers
 //! and is not what the file says is a failure, and the file is what to correct.
-
-use account_core::{Credential, SecretText};
 use mail_core::discover;
 use mail_domain::{AuthPlan, Incoming, Outgoing, SaslMech, Tls, Username};
 use mail_logic::discover::Source;
@@ -54,7 +52,7 @@ async fn capability(host: &str, port: u16) -> Option<String> {
     // No login is sent: the session names `CAPABILITY` alone, so the credential is never used.
     let auth = ImapAuth {
         username: "unused".to_owned(),
-        credential: Credential::Password(SecretText::new("unused".to_owned())),
+        credential: mail_proto::Credential::password("unused".to_owned()),
         sasl: vec![SaslMech::Plain],
     };
     let mut session =

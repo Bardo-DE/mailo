@@ -1,7 +1,7 @@
 //! Which accounts a press of Sync, and the line under the list's title, are about.
 
 use crate::view::Shell;
-use account_core::AccountId;
+use mail_domain::AccountId;
 use std::collections::BTreeSet;
 
 /// The accounts in the Space's `scope` that have something to fetch.

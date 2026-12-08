@@ -21,10 +21,10 @@ pub mod graph;
 pub mod imap;
 pub mod jmap;
 
-use account_core::AccountId;
 use jiff::Timestamp;
 use jiff::civil::{Date, Time};
 use jiff::tz::TimeZone;
+use mail_domain::AccountId;
 use mail_domain::{DateRange, Filter, MailboxRole, MessageId, TextMatch, Words};
 
 /// What of a query cannot be asked of a server faithfully, each as the words a person typed or

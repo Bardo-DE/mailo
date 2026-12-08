@@ -10,8 +10,8 @@ pub use mail_logic::receipt::ReceiptState;
 
 use crate::error::CoreError;
 use crate::error::Logged;
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::*;
 use mail_mime::{Human, OriginalHeaders, Reporting, Words};
 use mail_store::{SqliteStore, Store};

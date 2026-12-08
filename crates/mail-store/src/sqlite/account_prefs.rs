@@ -16,7 +16,7 @@ use super::SqliteStore;
 use super::row::{json, to_json};
 use crate::changes::Topics;
 use crate::{AccountPrefs, StoreError, Syncing};
-use account_core::AccountId;
+use mail_domain::AccountId;
 use mail_domain::{AccountCaps, MailboxRole};
 use rusqlite::{Connection, OptionalExtension, params};
 

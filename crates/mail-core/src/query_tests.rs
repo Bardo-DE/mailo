@@ -2,7 +2,7 @@
 //! the store listing what a typed `is:vip` asks for. Reading the line is `mail_logic::query`'s.
 
 use crate::support_tests::{account as in_store, at, message};
-use account_core::AccountId;
+use mail_domain::AccountId;
 use mail_domain::{
     Address, Change, ChangeId, Filter, PageReq, Patch, Property, Query, ReadState, Sort, SortDir,
     Star, TextMatch,

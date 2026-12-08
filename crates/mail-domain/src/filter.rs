@@ -2,11 +2,11 @@
 //! else queries the store.
 
 use crate::content::Address;
+use crate::id::AccountId;
 use crate::id::LabelId;
 use crate::message::ThreadSummary;
 use crate::remote::MailboxRef;
 use crate::state::{Attachments, MailboxRole, Pin, ReadState, Snooze, Star};
-use account_core::AccountId;
 use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 

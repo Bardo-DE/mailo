@@ -8,8 +8,8 @@
 
 use crate::accounts::Accounts;
 use crate::undo::{Undo, reverse_intent};
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::{
     AccountCaps, ArchiveMeans, Change, Commit, Condstore, ExpungeMeans, FolderRoles, Judged,
     LabelId, MailboxRole, Membership, Message, MessageId, MoveExt, Op, OutboxId, Patch, ProtoOp,

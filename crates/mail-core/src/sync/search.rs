@@ -5,7 +5,7 @@ use super::access::access;
 use super::run::Run;
 use super::{AccountSecrets, ClientRegistry, Configured, connected_one, gone, pass_error};
 use crate::error::CoreError;
-use account_core::AccountId;
+use mail_domain::AccountId;
 use mail_domain::{Filter, LabelId};
 use mail_runtime::Searched;
 use mail_store::SqliteStore;

@@ -1,7 +1,7 @@
 //! Where each account's link begins, and how the set of links follows the set of accounts.
 
-use account_core::AccountId;
 use jiff::Timestamp;
+use mail_domain::AccountId;
 use mail_domain::{Filter, JMAP_ALL, MailboxRef};
 use mail_runtime::Logged;
 use mail_runtime::fetch::{Link, Live};

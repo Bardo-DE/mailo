@@ -1,7 +1,7 @@
 //! What more than one of these tests starts from: the account, the clock, a store, a server's
 //! capabilities and its password.
 
-use account_core::{Credential, SecretKey, SecretPurpose, SecretText};
+use account_core::{Credential, SecretPurpose, SecretText};
 use account_secrets::MemorySecrets;
 use mail_domain::{
     AccountCaps, ArchiveMeans, Condstore, ConnectionBudget, ExpungeMeans, FolderRoles, MoveExt,
@@ -51,10 +51,7 @@ pub fn caps() -> AccountCaps {
 /// [`account`]'s incoming password, kept in `secrets`.
 pub fn with_password(secrets: &MemorySecrets, password: &str) {
     mail_secrets::block_on(secrets.put(
-        &SecretKey {
-            account: account(),
-            purpose: SecretPurpose::IncomingPassword,
-        },
+        &mail_accounts::secret_key(&account(), SecretPurpose::IncomingPassword),
         &Credential::Password(SecretText::new(password.to_owned())),
     ))
     .unwrap();

@@ -11,6 +11,9 @@ Effects live at the edges, and the layering encodes that:
   disk, runtime or window. When one seems to need an effect, the effect belongs to the caller:
   `Op::apply` returns a `RemoteIntent` rather than performing one, and `Machine::feed` returns an
   `IoNeed` rather than satisfying it.
+- `mail-accounts` is pure too, and is the one place mailo's mail types (`AccountId`, `OAuthIssuer`,
+  `mail_proto::Credential`) are converted to and from the accounts service's. `mail-domain` and
+  `mail-proto` name nothing of the service.
 - `mail-store` may touch the disk, and is the only crate that speaks SQL.
 - `mail-net`, `mail-secrets`, `mail-runtime` and `mail-engine` are the crates that open a socket,
   spawn a task or read the clock: `mail-net` is the wire (connections, TLS, DNS, HTTP) and

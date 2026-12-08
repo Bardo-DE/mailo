@@ -13,8 +13,8 @@
 use super::{Added, Credentials, Receive, Requested, add_receiving, microsoft_account_of};
 use crate::error::CoreError;
 use crate::sync::report::Offer;
-use account_core::{AccountId, SecretKey, SecretPurpose};
-use account_provider::Issuer;
+use account_core::SecretPurpose;
+use mail_domain::AccountId;
 use mail_domain::presets::MicrosoftAccount;
 use mail_domain::{AccountPlan, AuthPlan, Outgoing};
 use mail_store::SqliteStore;
@@ -28,7 +28,7 @@ pub fn graph_offer(plan: &AccountPlan) -> Option<Offer> {
     let microsoft = matches!(
         plan.auth,
         AuthPlan::OAuth {
-            issuer: Issuer::Microsoft,
+            issuer: mail_domain::OAuthIssuer::Microsoft,
             ..
         }
     );
@@ -66,10 +66,10 @@ pub async fn switch_to_graph(
     if plan.outgoing == Outgoing::Graph {
         credentials
             .secrets
-            .forget(&SecretKey {
-                account,
-                purpose: SecretPurpose::OutgoingPassword,
-            })
+            .forget(&mail_accounts::secret_key(
+                &account,
+                SecretPurpose::OutgoingPassword,
+            ))
             .await
             .map_err(|e| CoreError::cannot("forget the Graph sign-in for sending", e))?;
     }
@@ -182,10 +182,7 @@ mod tests {
         );
         let message = mail_store::testing::message_ids(store)[0];
         mail_secrets::block_on(secrets.put(
-            &SecretKey {
-                account: account.clone(),
-                purpose: SecretPurpose::OutgoingPassword,
-            },
+            &mail_accounts::secret_key(&account, SecretPurpose::OutgoingPassword),
             &token("graph-send-only"),
         ))
         .unwrap();
@@ -260,10 +257,10 @@ mod tests {
             "the mail is kept, to be found again by its Message-ID"
         );
         assert!(
-            mail_secrets::block_on(secrets.get(&SecretKey {
-                account: account.clone(),
-                purpose: SecretPurpose::OutgoingPassword,
-            }))
+            mail_secrets::block_on(secrets.get(&mail_accounts::secret_key(
+                &account,
+                SecretPurpose::OutgoingPassword
+            )))
             .is_err(),
             "the send-only Graph token is forgotten"
         );
@@ -273,7 +270,7 @@ mod tests {
         let Outcome::NeedsClientId { issuer, scopes, .. } = switched.outcome else {
             panic!("{:?}", switched.outcome)
         };
-        assert_eq!(issuer, Issuer::Microsoft);
+        assert_eq!(issuer, mail_domain::OAuthIssuer::Microsoft);
         let mut scopes: Vec<&str> = scopes.iter().map(String::as_str).collect();
         scopes.sort_unstable();
         let mut graph = mail_domain::presets::GRAPH_SCOPES.to_vec();
@@ -295,8 +292,11 @@ mod tests {
             mail_domain::presets::microsoft_preset("me@contoso.example", now()),
         );
         assert_eq!(graph_offer(&graph.plan), None, "already on Graph");
-        let gmail =
-            mail_domain::presets::preset_for_issuer(Issuer::Google, "me@gmail.com", now()).unwrap();
+        let gmail = mail_domain::presets::preset_for_issuer(
+            mail_domain::OAuthIssuer::Google,
+            "me@gmail.com",
+            now(),
+        );
         assert_eq!(graph_offer(&gmail.plan), None, "not Microsoft");
 
         let store = mail_store::testing::in_memory();

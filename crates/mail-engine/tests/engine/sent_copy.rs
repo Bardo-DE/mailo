@@ -8,8 +8,9 @@
 
 use crate::fixture::now;
 use account_core::SecretText;
-use account_core::{AccountId, Credential, SecretKey, SecretPurpose};
+use account_core::{Credential, SecretPurpose};
 use account_secrets::MemorySecrets;
+use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_engine::AccountEngine;
@@ -234,10 +235,7 @@ fn compose(smtp: u16, imap: u16, sent_folder: bool) -> Sending {
     );
     let secrets = MemorySecrets::default();
     mail_secrets::block_on(secrets.put(
-        &SecretKey {
-            account: acct_account(),
-            purpose: SecretPurpose::IncomingPassword,
-        },
+        &mail_accounts::secret_key(&acct_account(), SecretPurpose::IncomingPassword),
         &Credential::Password(SecretText::new(PASSWORD.to_owned())),
     ))
     .unwrap();
@@ -299,7 +297,7 @@ fn compose(smtp: u16, imap: u16, sent_folder: bool) -> Sending {
     };
     let auth = ImapAuth {
         username: "me@example.test".to_owned(),
-        credential: Credential::Password(SecretText::new(PASSWORD.to_owned())),
+        credential: mail_proto::Credential::password(PASSWORD.to_owned()),
         sasl: vec![SaslMech::Plain],
     };
     let backend = ImapBackend::new(

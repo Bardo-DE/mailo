@@ -5,8 +5,8 @@
 
 use crate::space::SpaceId;
 use crate::view::{AccountStep, AccountsPage, AccountsPane, ContactsPage, PageId, SpacesPage};
-use account_core::AccountId;
 use dioxus::prelude::*;
+use mail_domain::AccountId;
 use std::sync::Arc;
 use tokio::sync::watch;
 use ui_components::prelude::*;
