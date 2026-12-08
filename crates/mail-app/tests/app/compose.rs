@@ -1836,7 +1836,7 @@ mod carrying_a_file {
         let draft = a_draft(&store);
         let carried = compose::attach_file(&store, draft, &path, at(20)).expect("it reads");
         assert_eq!(carried.attachments[0].name, "minutes.md");
-        assert_eq!(carried.attachments[0].mime, "text/plain");
+        assert_eq!(carried.attachments[0].mime, "text/markdown");
     }
 
     #[test]
