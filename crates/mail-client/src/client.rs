@@ -563,7 +563,13 @@ impl Drop for Inner {
 
 impl Inner {
     fn stop(&self, within: Duration) {
-        self.shared.stopping.store(true, Ordering::Release);
+        {
+            // Set under the queue's lock: a reader checks `stopping` holding it and then waits, so a
+            // flag set between its check and its wait would be a wake-up it never hears, and the
+            // reader would outlive the client (seen: 2 in 20 runs of tests/threads.rs).
+            let _queue = self.shared.queue.lock();
+            self.shared.stopping.store(true, Ordering::Release);
+        }
         // Nothing more is taken; what was given is still applied.
         self.shared.acts.lock().take();
         if let Some(stop) = self.shared.fetch_stop.lock().take() {

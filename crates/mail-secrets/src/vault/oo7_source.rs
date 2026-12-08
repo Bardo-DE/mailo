@@ -15,8 +15,8 @@
 //! only when a secret is not in the vault yet, and one that found nothing is not repeated in this
 //! process.
 
-use super::{Slot, legacy};
-use keyring_core::{Error, Result};
+use super::Slot;
+use keyring_core::Result;
 use mail_domain::AccountId;
 
 #[cfg(all(
@@ -30,12 +30,19 @@ use mail_domain::AccountId;
     reason = "oo7::Error is oo7's type, returned as it comes; this module goes with the migration"
 )]
 mod real {
+    use super::super::legacy;
     use super::*;
+    use keyring_core::Error;
     use std::collections::{HashMap, HashSet};
     use std::sync::Mutex;
 
     /// Entries a look has found nothing for: not looked for again.
     static EMPTY: Mutex<Option<HashSet<(String, &'static str)>>> = Mutex::new(None);
+
+    /// The slot as a key of the looked-for set.
+    fn name(slot: Slot) -> &'static str {
+        legacy::purposes(slot)[0]
+    }
 
     fn attributes(account: &AccountId, purpose: &str) -> HashMap<&'static str, String> {
         HashMap::from([
@@ -68,7 +75,7 @@ mod real {
     }
 
     pub(in crate::vault) async fn read(account: &AccountId, slot: Slot) -> Result<Option<String>> {
-        let key = (account.to_string(), super::name(slot));
+        let key = (account.to_string(), name(slot));
         if EMPTY
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -291,8 +298,3 @@ mod none {
     not(any(target_os = "macos", target_os = "ios", target_os = "android"))
 )))]
 pub(super) use none::{read, remove, remove_account};
-
-/// The slot as a key of the looked-for set.
-fn name(slot: Slot) -> &'static str {
-    legacy::purposes(slot)[0]
-}

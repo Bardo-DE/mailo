@@ -12,7 +12,9 @@
 //! idle wait finishes at once, and a test that needs time to pass says
 //! `tokio::time::advance(..)` instead of sleeping.
 
-use jiff::{SignedDuration, Timestamp};
+#[cfg(any(test, feature = "testing"))]
+use jiff::SignedDuration;
+use jiff::Timestamp;
 use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;

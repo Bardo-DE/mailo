@@ -16,15 +16,15 @@ categories = ["email", "cryptography"]
 name = "mail_crypto"
 
 [dependencies]
-mail-mime.workspace = true
-jiff.workspace = true
+mail-mime = { workspace = true, optional = true }
+jiff = { workspace = true, optional = true }
 thiserror.workspace = true
-base64.workspace = true
+base64 = { workspace = true, optional = true }
 # Hex in fingerprints and digests (`smime/`, `openpgp/seal.rs`) and the Web Key Directory's query escape (`openpgp/wkd.rs`).
 hex = { workspace = true, optional = true }
 percent-encoding = { workspace = true, optional = true }
 # The header block of a CMS signature's signed content is read with it (`smime/open.rs`).
-mail-parser.workspace = true
+mail-parser = { workspace = true, optional = true }
 # OpenPGP (`openpgp/`): rPGP, MIT OR Apache-2.0. Sequoia is LGPL and stays out.
 # Pure — it takes the random number generator and every instant as arguments, as this crate's
 # callers already hand it the clock. Default features off: the only default is BZip2 compression,
@@ -70,7 +70,7 @@ zeroize = { workspace = true, optional = true }
 # so the crypto stack, about twenty crates, is only built for those that want it.
 default = []
 # OpenPGP (`openpgp/`): keys, signing, sealing, opening, Web Key Directory.
-openpgp = ["dep:pgp", "dep:rand", "dep:sha1", "dep:smallvec", "dep:hex", "dep:percent-encoding"]
+openpgp = ["dep:mail-mime", "dep:mail-parser", "dep:base64", "dep:jiff", "dep:pgp", "dep:rand", "dep:sha1", "dep:smallvec", "dep:hex", "dep:percent-encoding"]
 # S/MIME (`smime/`) and what reads a certificate with it: the BIMI mark certificate (`vmc`).
 # It shares OpenPGP's random number generator and key entity, so it brings that half in.
 smime = [
