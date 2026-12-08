@@ -3,9 +3,10 @@
 //! Its own crate because none of it touches a store or a socket, and because what a message
 //! shows is decided here once, not in every program that draws it: untrusted HTML made safe
 //! ([`sanitize`]), lowered to blocks a reader can draw ([`block`]), a reply's quoted tail folded
-//! ([`quote`]), the script a message is written in ([`script`]), and the printed page ([`print`]).
+//! ([`quote`]) by the line that introduces it ([`attribution`]), the script a message is written in ([`script`]), and the printed page ([`print`]).
 //! Parsing the bytes into parts is `mail-mime`'s; this starts from its output.
 
+pub mod attribution;
 pub mod block;
 pub mod frame;
 pub mod print;

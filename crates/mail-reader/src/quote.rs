@@ -42,36 +42,6 @@ pub(super) fn stylesheet(ink: &str) -> String {
     )
 }
 
-/// Words a line that introduces a quote ends in, before its colon, in the languages mail
-/// clients write them in: "On … wrote:", "Am … schrieb:", "Le … a écrit :".
-const WROTE: [&str; 12] = [
-    "wrote",
-    "schrieb",
-    "écrit",
-    "escribió",
-    "scritto",
-    "skrev",
-    "schreef",
-    "napisał",
-    "escreveu",
-    "kirjoitti",
-    "写道",
-    "寫道",
-];
-
-/// Whether `line` introduces a quote: it ends in a colon (either width) after one of [`WROTE`],
-/// or after German's "schrieb" and the name German puts after it ("Am … schrieb Ada:"), and is
-/// short enough to be a line rather than a paragraph.
-fn introduces(line: &str) -> bool {
-    let line = line.trim();
-    let Some(head) = line.strip_suffix(':').or_else(|| line.strip_suffix('：')) else {
-        return false;
-    };
-    let head = head.trim_end().to_lowercase();
-    line.chars().count() <= 400
-        && (WROTE.iter().any(|word| head.ends_with(word)) || head.contains(" schrieb "))
-}
-
 /// Whether `line` is Outlook's divider over the message it quotes.
 fn outlook_divider(line: &str) -> bool {
     let line = line.trim();
@@ -116,7 +86,7 @@ pub(super) fn plain_tail(text: &str) -> Option<usize> {
         let Some(one) = above.checked_sub(1) else {
             return first;
         };
-        if !introduces(lines[one].1) {
+        if !crate::attribution::is_attribution(lines[one].1) {
             return first;
         }
         // A client that wraps the line leaves its first half above, unfinished (no full stop,
@@ -431,7 +401,7 @@ fn is_attribution(html: &str, nodes: &[Node], index: usize) -> bool {
     {
         return true;
     }
-    introduces(&text_of(html, nodes, index))
+    crate::attribution::is_attribution(&text_of(html, nodes, index))
 }
 
 /// Whether a node is Outlook's header over the message it quotes.

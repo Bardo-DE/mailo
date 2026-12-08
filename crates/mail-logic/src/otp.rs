@@ -12,7 +12,10 @@
 //! error code are codes of another kind, and the word "code" beside them is not taken as a
 //! keyword.
 //!
-//! Reading a stored message's text for it is `mail-core`'s (`message::looks`).
+//! The words it goes by are `otp.toml`'s, read through `otp_words`. Reading a stored message's
+//! text for it is `mail-core`'s (`message::looks`).
+
+use crate::otp_words::{Bound, words};
 
 /// How much of a body is read for a code. One sits near the top of the message it is for, and a
 /// long newsletter is not read to the end for a number.
@@ -58,139 +61,6 @@ struct Span {
     end: usize,
 }
 
-/// How a keyword must sit among the letters around it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Bound {
-    /// A word of its own at the start, so "code" is not found in "barcode". Written in a script
-    /// without spaces, it is found wherever it is.
-    Start,
-    /// A word of its own at both ends but for a plural `s`, so "code" is not found in "codec"
-    /// nor "otp" in "otpauth".
-    Both,
-    /// Anywhere: Chinese and Japanese are written without spaces between words.
-    Anywhere,
-}
-
-/// The words a code is found near, in lower case, and how each must sit.
-const KEYWORDS: [(&str, Bound); 25] = [
-    ("code", Bound::Both),
-    ("codes", Bound::Both),
-    ("verification", Bound::Start),
-    ("verify", Bound::Start),
-    ("one-time", Bound::Start),
-    ("one time", Bound::Start),
-    ("otp", Bound::Both),
-    ("passcode", Bound::Start),
-    ("sign-in", Bound::Start),
-    ("sign in", Bound::Start),
-    ("login", Bound::Both),
-    ("log in", Bound::Start),
-    ("bestätigungscode", Bound::Start),
-    ("código", Bound::Start),
-    ("codigo", Bound::Start),
-    ("驗證碼", Bound::Anywhere),
-    ("验证码", Bound::Anywhere),
-    ("認證碼", Bound::Anywhere),
-    ("认证码", Bound::Anywhere),
-    ("動態密碼", Bound::Anywhere),
-    ("动态密码", Bound::Anywhere),
-    ("認証コード", Bound::Anywhere),
-    ("確認コード", Bound::Anywhere),
-    ("驗證代碼", Bound::Anywhere),
-    ("ワンタイムパスワード", Bound::Anywhere),
-];
-
-/// The words that make "code" a code of another kind when they come just before it: a promo
-/// code, a postcode, an error code.
-const NOT_BEFORE_CODE: [&str; 28] = [
-    "promo",
-    "promotional",
-    "discount",
-    "coupon",
-    "gift",
-    "voucher",
-    "referral",
-    "zip",
-    "postal",
-    "post",
-    "area",
-    "country",
-    "error",
-    "status",
-    "source",
-    "qr",
-    "bar",
-    "tracking",
-    "reference",
-    "booking",
-    "dress",
-    "invite",
-    "invitation",
-    "product",
-    "tax",
-    "swift",
-    "sort",
-    "colour",
-];
-
-/// The words that make "code" (or "código") a code of another kind when they come just after
-/// it: un code promo, un código postal, a code review.
-const NOT_AFTER_CODE: [&str; 11] = [
-    "postal",
-    "promo",
-    "promocional",
-    "promotionnel",
-    "descuento",
-    "réduction",
-    "reducción",
-    "review",
-    "reviews",
-    "de descuento",
-    "de réduction",
-];
-
-/// Labels that say a number is something other than a code, among the two words before it.
-const LABELS: [&str; 30] = [
-    "order",
-    "invoice",
-    "ticket",
-    "tracking",
-    "account",
-    "acct",
-    "reference",
-    "ref",
-    "case",
-    "receipt",
-    "phone",
-    "tel",
-    "telephone",
-    "mobile",
-    "call",
-    "fax",
-    "booking",
-    "member",
-    "customer",
-    "transaction",
-    "id",
-    "pr",
-    "issue",
-    "pedido",
-    "commande",
-    "bestellung",
-    "rechnung",
-    "factura",
-    "facture",
-    "konto",
-];
-
-/// The same in scripts without spaces, found in the few characters before the number.
-const CJK_LABELS: [&str; 10] = [
-    "订单", "訂單", "单号", "單號", "电话", "電話", "手机", "手機", "注文", "番号",
-];
-
-/// What marks a price on either side of its number.
-const CURRENCY: [char; 11] = ['$', '€', '£', '¥', '￥', '₹', '₩', '元', '円', '%', '₽'];
-
 /// The text, one character at a time, as written and folded to lower case at the same places.
 struct Text {
     chars: Vec<char>,
@@ -230,13 +100,14 @@ impl Text {
 
     /// Every keyword in the text, in order, but the ones that name a code of another kind.
     fn keywords(&self) -> Vec<Span> {
-        let words: Vec<(Vec<char>, Bound)> = KEYWORDS
+        let keywords: Vec<(Vec<char>, Bound, bool)> = words()
+            .keywords
             .iter()
-            .map(|(word, bound)| (word.chars().collect(), *bound))
+            .map(|k| (k.word.chars().collect(), k.bound, k.names_code))
             .collect();
         let mut found: Vec<Span> = Vec::new();
         for i in 0..self.lower.len() {
-            for (word, bound) in &words {
+            for (word, bound, names_code) in &keywords {
                 if !self.reads(i, word) {
                     continue;
                 }
@@ -249,7 +120,7 @@ impl Text {
                     Bound::Start => starts,
                     Bound::Both => starts && ends,
                 };
-                if sits && !self.other_code(i, end, word) {
+                if sits && !(*names_code && self.other_code(i, end)) {
                     found.push(Span { start: i, end });
                 }
             }
@@ -260,18 +131,13 @@ impl Text {
 
     /// Whether the "code" at `start..end` is a code of another kind: a promo code, a code
     /// postal.
-    fn other_code(&self, start: usize, end: usize, word: &[char]) -> bool {
-        let is_code = |w: &str| word.iter().copied().eq(w.chars());
-        if !(is_code("code") || is_code("codes") || is_code("código") || is_code("codigo")) {
-            return false;
-        }
+    fn other_code(&self, start: usize, end: usize) -> bool {
+        let words = words();
         let before = self.words_before(start, 1);
         let after = self.words_after(end, 2);
-        before.iter().any(|w| NOT_BEFORE_CODE.contains(&w.as_str()))
-            || after
-                .first()
-                .is_some_and(|w| NOT_AFTER_CODE.contains(&w.as_str()))
-            || NOT_AFTER_CODE.contains(&after.join(" ").as_str())
+        before.iter().any(|w| words.not_before_code(w))
+            || after.first().is_some_and(|w| words.not_after_code(w))
+            || words.not_after_code(&after.join(" "))
     }
 
     /// Up to `n` words before `i`, nearest first, in lower case. A word here is a run of
@@ -428,8 +294,8 @@ impl Text {
             .find(|c| **c != ' ')
             .copied();
         let near_after = self.chars[span.end..].iter().find(|c| **c != ' ').copied();
-        if near_before.is_some_and(|c| CURRENCY.contains(&c) || matches!(c, '#' | '+' | '('))
-            || near_after.is_some_and(|c| CURRENCY.contains(&c) || c == ')')
+        if near_before.is_some_and(|c| words().currency(c) || matches!(c, '#' | '+' | '('))
+            || near_after.is_some_and(|c| words().currency(c) || c == ')')
         {
             return false;
         }
@@ -437,20 +303,20 @@ impl Text {
         if self
             .words_before(span.start, 2)
             .iter()
-            .any(|w| LABELS.contains(&w.as_str()) || w == "usd" || w == "eur" || w == "nt")
+            .any(|w| words().label(w) || words().amount_before(w))
         {
             return false;
         }
         let close: String = self.chars[span.start.saturating_sub(6)..span.start]
             .iter()
             .collect();
-        if CJK_LABELS.iter().any(|label| close.contains(label)) {
+        if words().cjk_label_in(&close) {
             return false;
         }
         if self
             .words_after(span.end, 1)
             .first()
-            .is_some_and(|w| matches!(w.as_str(), "usd" | "eur" | "dollars" | "euros"))
+            .is_some_and(|w| words().amount_after(w))
         {
             return false;
         }

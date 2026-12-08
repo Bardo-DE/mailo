@@ -5,7 +5,7 @@
 //! them. They are taken off before the reader shows the link or opens it, so the pill shows where
 //! the link goes and the browser does not hand the sender a receipt.
 //!
-//! Only parameters named in [`TRACKING`] come off, compared whole and case-sensitively, so an
+//! Only parameters named in `tracking.toml` come off, compared whole and case-sensitively, so an
 //! unknown parameter is never removed. A redirect wrapper — a click tracker's own URL with the real
 //! destination in its query — is left exactly as it is: unwrapping it would change where the link
 //! goes. Only the query of an `http`/`https` URL is touched; a `mailto:` query is the message's
@@ -18,59 +18,30 @@
 //! re-serializing the query would change `%20` into `+` and move a link somewhere else.
 
 use ammonia::Url;
+use serde::Deserialize;
+use std::sync::OnceLock;
 
-/// The parameters removed, each a whole key. A comment names who defines it and what it carries.
-pub(crate) const TRACKING: &[&str] = &[
-    // Google Analytics campaign parameters: which campaign, source and medium sent the click.
-    "utm_source",
-    "utm_medium",
-    "utm_campaign",
-    "utm_term",
-    "utm_content",
-    // Google Analytics 4 campaign parameters: the campaign's id, platform, format and tactic.
-    "utm_id",
-    "utm_source_platform",
-    "utm_creative_format",
-    "utm_marketing_tactic",
-    // Google Ads click identifier, set by auto-tagging.
-    "gclid",
-    // Google Ads: which kind of Google Ads source set the `gclid`.
-    "gclsrc",
-    // Google Ads click identifiers for app and web conversions on iOS.
-    "gbraid",
-    "wbraid",
-    // Google Display & Video 360 / Campaign Manager click identifier.
-    "dclid",
-    // Meta (Facebook) click identifier, added to outbound links.
-    "fbclid",
-    // Microsoft Advertising click identifier, set by auto-tagging.
-    "msclkid",
-    // Yandex Direct click identifier.
-    "yclid",
-    // TikTok Ads click identifier.
-    "ttclid",
-    // X (Twitter) Ads click identifier.
-    "twclid",
-    // LinkedIn Insight Tag's first-party click identifier.
-    "li_fat_id",
-    // Mailchimp: the recipient's email id, which names who clicked.
-    "mc_eid",
-    // Mailchimp: the campaign id.
-    "mc_cid",
-    // HubSpot email tracking: the encrypted recipient and the message.
-    "_hsenc",
-    "_hsmi",
-    // HubSpot cross-domain tracking: the visitor, session and browser-fingerprint cookies' values.
-    "__hstc",
-    "__hssc",
-    "__hsfp",
-    // Marketo (Adobe) email tracking token, which names the recipient.
-    "mkt_tok",
-];
+const TEXT: &str = include_str!("../../tracking.toml");
 
-/// `url` with every [`TRACKING`] parameter taken out of its query. A query that had nothing else
-/// is removed, `?` and all. A query with no tracking parameter is not touched at all. Anything but
-/// `http` and `https` is left alone.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct File {
+    names: Vec<String>,
+}
+
+/// The parameters removed, each a whole key, parsed on first use. The file is compiled in and a
+/// test reads it, so a failure here is a bug in the file that no build ships.
+fn names() -> &'static [String] {
+    static NAMES: OnceLock<Vec<String>> = OnceLock::new();
+    NAMES.get_or_init(|| {
+        let file: File = toml::from_str(TEXT).expect("tracking.toml parses");
+        file.names
+    })
+}
+
+/// `url` with every parameter `tracking.toml` names taken out of its query. A query that had
+/// nothing else is removed, `?` and all. A query with no tracking parameter is not touched at
+/// all. Anything but `http` and `https` is left alone.
 pub(crate) fn strip(url: &mut Url) {
     if !matches!(url.scheme(), "http" | "https") {
         return;
@@ -97,20 +68,41 @@ pub(crate) fn strip(url: &mut Url) {
     url.set_query((!rest.is_empty()).then_some(rest.as_str()));
 }
 
-/// Whether the key of `piece` (everything before its first `=`), percent-decoded, is in
-/// [`TRACKING`], and nothing after it could be another parameter.
+/// Whether the key of `piece` (everything before its first `=`), percent-decoded, is one
+/// `tracking.toml` names, and nothing after it could be another parameter.
 fn is_tracking(piece: &str) -> bool {
     if piece.contains(';') {
         return false;
     }
     let key = piece.split_once('=').map_or(piece, |(key, _)| key);
     let key = percent_decode(key);
-    TRACKING
-        .iter()
-        .any(|name| name.as_bytes() == key.as_slice())
+    names().iter().any(|name| name.as_bytes() == key.as_slice())
 }
 
 /// `%XX` escapes decoded to their bytes; a `%` not followed by two hex digits is kept as it is.
 fn percent_decode(raw: &str) -> Vec<u8> {
     percent_encoding::percent_decode_str(raw).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_parameter_is_a_whole_key_named_once() {
+        let mut seen: Vec<&str> = Vec::new();
+        for name in names() {
+            assert!(
+                !name.is_empty()
+                    && !name.contains(|c: char| c.is_whitespace() || "=&;%#?".contains(c)),
+                "{name:?} is not a key"
+            );
+            assert!(!seen.contains(&name.as_str()), "{name} twice");
+            seen.push(name);
+            assert!(is_tracking(name), "{name}");
+            assert!(is_tracking(&format!("{name}=1")), "{name}=1");
+        }
+        assert!(!is_tracking("UTM_SOURCE=1"), "keys are case-sensitive");
+        assert!(!is_tracking("page=2"));
+    }
 }

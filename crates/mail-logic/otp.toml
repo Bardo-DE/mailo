@@ -1,0 +1,59 @@
+# The words a one-time code is found by, in lower case. Read through `otp_words`; `otp::code`
+# is the one matcher.
+
+# The words a code is found near, and how each must sit among the letters around it: `start` is a
+# word of its own at the start (so "code" is not found in "barcode"; written in a script without
+# spaces, it is found wherever it is), `both` a word of its own at both ends but for a plural `s`
+# (so "code" is not found in "codec" nor "otp" in "otpauth"), `anywhere` anywhere (Chinese and
+# Japanese are written without spaces between words). `names_code` marks the words that say "code"
+# itself, which `not_before_code` and `not_after_code` can make a code of another kind.
+keywords = [
+  { word = "code", bound = "both", names_code = true },
+  { word = "codes", bound = "both", names_code = true },
+  { word = "verification", bound = "start" },
+  { word = "verify", bound = "start" },
+  { word = "one-time", bound = "start" },
+  { word = "one time", bound = "start" },
+  { word = "otp", bound = "both" },
+  { word = "passcode", bound = "start" },
+  { word = "sign-in", bound = "start" },
+  { word = "sign in", bound = "start" },
+  { word = "login", bound = "both" },
+  { word = "log in", bound = "start" },
+  { word = "bestätigungscode", bound = "start" },
+  { word = "código", bound = "start", names_code = true },
+  { word = "codigo", bound = "start", names_code = true },
+  { word = "驗證碼", bound = "anywhere" },
+  { word = "验证码", bound = "anywhere" },
+  { word = "認證碼", bound = "anywhere" },
+  { word = "认证码", bound = "anywhere" },
+  { word = "動態密碼", bound = "anywhere" },
+  { word = "动态密码", bound = "anywhere" },
+  { word = "認証コード", bound = "anywhere" },
+  { word = "確認コード", bound = "anywhere" },
+  { word = "驗證代碼", bound = "anywhere" },
+  { word = "ワンタイムパスワード", bound = "anywhere" },
+]
+
+# The words that make "code" a code of another kind when they come just before it: a promo
+# code, a postcode, an error code.
+not_before_code = ["promo", "promotional", "discount", "coupon", "gift", "voucher", "referral", "zip", "postal", "post", "area", "country", "error", "status", "source", "qr", "bar", "tracking", "reference", "booking", "dress", "invite", "invitation", "product", "tax", "swift", "sort", "colour"]
+
+# The words that make "code" (or "código") a code of another kind when they come just after it:
+# un code promo, un código postal, a code review.
+not_after_code = ["postal", "promo", "promocional", "promotionnel", "descuento", "réduction", "reducción", "review", "reviews", "de descuento", "de réduction"]
+
+# Labels that say a number is something other than a code, among the two words before it.
+labels = ["order", "invoice", "ticket", "tracking", "account", "acct", "reference", "ref", "case", "receipt", "phone", "tel", "telephone", "mobile", "call", "fax", "booking", "member", "customer", "transaction", "id", "pr", "issue", "pedido", "commande", "bestellung", "rechnung", "factura", "facture", "konto"]
+
+# The same in scripts without spaces, found in the few characters before the number.
+cjk_labels = ["订单", "訂單", "单号", "單號", "电话", "電話", "手机", "手機", "注文", "番号"]
+
+# What marks a price on either side of its number.
+currency = "$€£¥￥₹₩元円%₽"
+
+# Words that make a number an amount of money when they come just before it.
+amount_before = ["usd", "eur", "nt"]
+
+# Words that make a number an amount of money when they come just after it.
+amount_after = ["usd", "eur", "dollars", "euros"]

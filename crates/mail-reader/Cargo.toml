@@ -23,6 +23,9 @@ ammonia = "4"
 # The tokenizer ammonia and the renderer already use: the reader frame's kept CSS is read with it.
 cssparser = { version = "0.38" }
 base64.workspace = true
+# The words the reader matches (`attribution.toml`, `tracking.toml`) are data, parsed once.
+serde.workspace = true
+toml.workspace = true
 # Already here through ammonia. Parses the URLs in a message's links and images, which are untrusted.
 url.workspace = true
 # `%XX` in a tracking parameter's name (`block/tracking.rs`).

@@ -180,6 +180,17 @@ if library_code crates/mail-domain/src crates/mail-logic/src crates/mail-proto/s
   fail=1
 fi
 
+# Word lists are data, one home for each kind, read through a typed module with one matcher: the
+# words that introduce a quote are `crates/mail-reader/attribution.toml`'s (`mail_reader::attribution`),
+# the tracking parameters `crates/mail-reader/tracking.toml`'s, the one-time-code words
+# `crates/mail-logic/otp.toml`'s (`otp_words`), and the no-reply spellings
+# `crates/mail-domain/no_reply.toml`'s. None is spelled as a string in library code.
+if library_code crates/mail-*/src \
+  | grep -iE '"[^"]*(schrieb|schreef|escribi[oó]|escreveu|kirjoitti|napisał|skrev|scritto|a [eé]crit)[^"]*"|"(utm_source|utm_medium|utm_campaign|gclid|fbclid|msclkid|mc_eid|mkt_tok)"|"(verification|bestätigungscode|código|passcode|one-time)"|"(noreply|donotreply|do-not-reply)"'; then
+  echo "a word list is spelled in code: add it to its toml (attribution, tracking, otp, no_reply) and read it through the module that owns it"
+  fail=1
+fi
+
 # Linked mode is gone: mailo keeps its own accounts and credentials, and no account is the desktop
 # accountd's. The link (`mail_runtime::link`, its secrets and tokens, `Link`, `Accountd`), the
 # `granted` plan, the held accounts it set aside and the app's `accountd` module are not to come

@@ -1,0 +1,12 @@
+# The words a local part opens with when nobody reads what is sent to it. Each entry is the words
+# of one spelling, lower case, as the local part splits on `-`, `_`, `.` and `+`: `no-reply`,
+# `no_reply` and `no.reply` are all ["no", "reply"]. Read through `mail_domain::address::no_reply`.
+
+prefixes = [
+  ["noreply"],
+  ["no", "reply"],
+  ["donotreply"],
+  ["do", "not", "reply"],
+  # The sender of a bounce.
+  ["mailer", "daemon"],
+]

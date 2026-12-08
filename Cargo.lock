@@ -6021,6 +6021,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "toml",
  "uuid",
  "zeroize",
 ]
@@ -6091,6 +6092,8 @@ dependencies = [
  "mailo-mime",
  "percent-encoding",
  "proptest",
+ "serde",
+ "toml",
  "url",
 ]
 

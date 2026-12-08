@@ -216,24 +216,38 @@ pub fn normalise(address: &str) -> Option<String> {
     Some(trimmed.to_lowercase())
 }
 
+/// The spellings of a local part nobody reads, `no_reply.toml`'s.
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NoReply {
+    prefixes: Vec<Vec<String>>,
+}
+
+/// The file, parsed on first use. It is compiled in and a test reads it, so a failure here is a bug
+/// in the file that no build ships.
+fn no_reply_prefixes() -> &'static [Vec<String>] {
+    static PREFIXES: std::sync::OnceLock<Vec<Vec<String>>> = std::sync::OnceLock::new();
+    PREFIXES.get_or_init(|| {
+        let file: NoReply =
+            toml::from_str(include_str!("../no_reply.toml")).expect("no_reply.toml parses");
+        file.prefixes
+    })
+}
+
 /// Whether an address's local part says nobody reads what is sent to it: `noreply`,
 /// `no-reply`, `no_reply`, `do-not-reply`, `donotreply`, and the same followed by more words
 /// (`noreply-billing`), or a bounce sender. Compared as words split on the separators people use
-/// in local parts — never as a substring, or `snoreply@` and `reno.reply@` would be caught.
+/// in local parts — never as a substring, or `snoreply@` and `reno.reply@` would be caught. The
+/// spellings are `no_reply.toml`'s.
 pub fn no_reply(address: &str) -> bool {
     let local = address.split('@').next().unwrap_or_default().to_lowercase();
     let words: Vec<&str> = local
         .split(['-', '_', '.', '+'])
         .filter(|w| !w.is_empty())
         .collect();
-    const PREFIXES: &[&[&str]] = &[
-        &["noreply"],
-        &["no", "reply"],
-        &["donotreply"],
-        &["do", "not", "reply"],
-        &["mailer", "daemon"],
-    ];
-    PREFIXES.iter().any(|prefix| words.starts_with(prefix))
+    no_reply_prefixes().iter().any(|prefix| {
+        prefix.len() <= words.len() && prefix.iter().zip(&words).all(|(want, word)| want == word)
+    })
 }
 
 #[cfg(test)]
@@ -327,6 +341,32 @@ mod tests {
         ];
         for (input, expected) in CASES {
             assert_eq!(no_reply(input), *expected, "{input}");
+        }
+    }
+
+    /// Every spelling in the file is recognised, written with each separator, in capitals, and
+    /// followed by more words, and is not recognised inside a longer word.
+    #[test]
+    fn every_no_reply_spelling_in_the_file_is_recognised() {
+        assert!(!no_reply_prefixes().is_empty());
+        for prefix in no_reply_prefixes() {
+            assert!(
+                !prefix.is_empty()
+                    && prefix.iter().all(|w| !w.is_empty()
+                        && *w == w.to_lowercase()
+                        && !w.contains(['-', '_', '.', '+', '@'])),
+                "{prefix:?}"
+            );
+            for separator in ["-", "_", "."] {
+                let local = prefix.join(separator);
+                assert!(no_reply(&format!("{local}@x.test")), "{local}");
+                assert!(
+                    no_reply(&format!("{}@x.test", local.to_uppercase())),
+                    "{local}"
+                );
+                assert!(no_reply(&format!("{local}-more@x.test")), "{local}-more");
+                assert!(!no_reply(&format!("x{local}@x.test")), "x{local}");
+            }
         }
     }
 }

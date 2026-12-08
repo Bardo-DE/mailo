@@ -66,7 +66,7 @@ impl SafeUrl {
 
     /// Parse `raw` as a link the reader shows and opens: parsed as usual, then without the
     /// query parameters that only tell the sender who clicked (`utm_*`, `fbclid`, `gclid`,
-    /// `mc_eid` and the rest of [`super::tracking::TRACKING`]).
+    /// `mc_eid` and the rest of `tracking.toml`).
     ///
     /// Only named parameters come off; an unknown one stays. A redirect wrapper is not unwrapped,
     /// so the link goes where the sender pointed it. An image's address is not a link and goes

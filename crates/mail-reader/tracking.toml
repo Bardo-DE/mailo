@@ -1,0 +1,51 @@
+# Query parameters that exist only to tell a sender who clicked, compared whole and
+# case-sensitively against a link's decoded keys. Read through the reader's tracking module.
+# A comment names who defines a parameter and what it carries.
+
+names = [
+  # Google Analytics campaign parameters: which campaign, source and medium sent the click.
+  "utm_source",
+  "utm_medium",
+  "utm_campaign",
+  "utm_term",
+  "utm_content",
+  # Google Analytics 4 campaign parameters: the campaign's id, platform, format and tactic.
+  "utm_id",
+  "utm_source_platform",
+  "utm_creative_format",
+  "utm_marketing_tactic",
+  # Google Ads click identifier, set by auto-tagging.
+  "gclid",
+  # Google Ads: which kind of Google Ads source set the `gclid`.
+  "gclsrc",
+  # Google Ads click identifiers for app and web conversions on iOS.
+  "gbraid",
+  "wbraid",
+  # Google Display & Video 360 / Campaign Manager click identifier.
+  "dclid",
+  # Meta (Facebook) click identifier, added to outbound links.
+  "fbclid",
+  # Microsoft Advertising click identifier, set by auto-tagging.
+  "msclkid",
+  # Yandex Direct click identifier.
+  "yclid",
+  # TikTok Ads click identifier.
+  "ttclid",
+  # X (Twitter) Ads click identifier.
+  "twclid",
+  # LinkedIn Insight Tag's first-party click identifier.
+  "li_fat_id",
+  # Mailchimp: the recipient's email id, which names who clicked.
+  "mc_eid",
+  # Mailchimp: the campaign id.
+  "mc_cid",
+  # HubSpot email tracking: the encrypted recipient and the message.
+  "_hsenc",
+  "_hsmi",
+  # HubSpot cross-domain tracking: the visitor, session and browser-fingerprint cookies' values.
+  "__hstc",
+  "__hssc",
+  "__hsfp",
+  # Marketo (Adobe) email tracking token, which names the recipient.
+  "mkt_tok",
+]

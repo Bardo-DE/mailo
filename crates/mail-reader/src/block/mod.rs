@@ -12,7 +12,6 @@ mod limits;
 mod linkify;
 mod machine;
 mod parse;
-mod quote;
 mod style;
 mod text;
 mod tracking;

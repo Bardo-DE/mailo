@@ -35,6 +35,7 @@ pub mod mailbox_filter;
 pub mod notify;
 pub mod offline;
 pub mod otp;
+mod otp_words;
 pub mod own;
 pub mod password;
 pub mod picture;

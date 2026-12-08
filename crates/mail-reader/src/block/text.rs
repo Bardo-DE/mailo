@@ -16,8 +16,8 @@
 use super::kind::{Block, Span, first_strong, strip_overrides};
 use super::limits::{Limits, Reached};
 use super::linkify::linked;
-use super::quote::is_attribution;
 use super::style::ParaStyle;
+use crate::attribution::is_attribution;
 use mail_mime::{Delsp, Flowed};
 
 pub(crate) struct TextOut {
