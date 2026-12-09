@@ -446,9 +446,10 @@ fn the_newsletter_s_frame_is_sealed_its_links_are_checked_and_its_images_wait_fo
     assert_eq!(window.fetched.count(), n, "hovering another row fetched");
 
     open_row(&mut window.harness, 2);
-    assert!(
-        !window.original.consent().granted(),
-        "opening kept the consent"
+    until(
+        &mut window.harness,
+        "opening another thread to end the consent",
+        |_| !window.original.consent().granted(),
     );
     assert_eq!(window.fetched.count(), n, "the next thread fetched unasked");
     open_row(&mut window.harness, 1);
@@ -466,16 +467,12 @@ fn the_newsletter_s_frame_is_sealed_its_links_are_checked_and_its_images_wait_fo
         "the other letter's image was fetched"
     );
     window.harness.key(Key::Escape);
-    window.harness.advance(ms(400));
-    assert_eq!(
-        window.harness.count(FRAME),
-        0,
-        "Escape did not close the reader"
-    );
-    assert!(
-        !window.original.consent().granted(),
-        "closing kept the consent"
-    );
+    until(&mut window.harness, "Escape to close the reader", |h| {
+        h.count(FRAME) == 0
+    });
+    until(&mut window.harness, "closing to end the consent", |_| {
+        !window.original.consent().granted()
+    });
 }
 
 /// Every request any document of the window makes, refused and kept.

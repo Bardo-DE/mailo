@@ -128,6 +128,17 @@ fn archiving_the_message_shown_alone_leaves_the_rest_of_its_conversation_in_the_
     let mut window = Window::open(answer);
     window.click(&options);
     window.menu_item(copy::menus::ORGANISE_BY_CONVERSATION);
+    rows_read(
+        &mut window,
+        "each message is a row",
+        &[
+            REPLY,
+            "Flight to the conference",
+            "The invoice for September",
+            LUNCH,
+            "Notes from the review",
+        ],
+    );
     window.open_subject(LUNCH);
     window.until("the reader shows the one message", |h| {
         h.count(".reader-body article.frame") == 1
