@@ -132,10 +132,13 @@ fn a_part_mailo_does_not_draw_gets_anyviews_card_and_an_svg_stays_unpreviewed() 
     );
     assert_eq!(harness.count(".ds-peek .peek-picture"), 0);
 
+    // The pane is the text file's once it says so: until then it may still be the bitmap's.
     harness.key(Key::Right);
     settle_until(harness, |h| {
         h.attr(PEEK, "aria-label").as_deref() == Some("notes.txt")
-            && h.count(".ds-peek .peek-card .anyview-pane") == 1
+            && h.attr(".ds-peek .peek-card .anyview-pane", "aria-label")
+                .as_deref()
+                == Some("notes.txt preview")
     });
     assert_ne!(
         harness
