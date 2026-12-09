@@ -253,8 +253,8 @@ debug = "line-tables-only"
 # mail-mime walks. Unoptimised, that walk spent most of `reader_scale`'s budget (five 2 MB bodies
 # took ~425 ms against 500) and made a debug window slow on large mail. With these built optimised
 # even in dev it is ~170 ms. mail-mime is pure bytes-in, values-out and has its own tests, so
-# losing step-through debugging there is the cheaper trade; the crates that do I/O and the UI stay
-# at the dev default.
+# losing step-through debugging there is the cheaper trade; the crates that do I/O and mailo's own
+# UI crates stay at the dev default.
 [profile.dev.package.html5ever]
 opt-level = 2
 
@@ -293,6 +293,75 @@ opt-level = 2
 opt-level = 2
 
 [profile.dev.package.pbkdf2]
+opt-level = 2
+
+# The UI stack the window and its tests draw with: style resolution, layout, the virtual DOM's
+# diff, text shaping, the key map and the test harness. A UI test spends its time here, not
+# waiting: unoptimised, a lane took 0.4-4.5 s of CPU, almost all of it in these crates; built
+# optimised even in dev, 2-4x less (the snooze lane 4.5 s -> 1.1 s, the app's lanes 246 s -> ~110 s
+# of CPU). They are dependencies with their own tests; mailo's UI crates stay at the dev default,
+# so stepping through mailo is unchanged.
+[profile.dev.package.blitz-dom]
+opt-level = 2
+
+[profile.dev.package.blitz-html]
+opt-level = 2
+
+[profile.dev.package.blitz-traits]
+opt-level = 2
+
+[profile.dev.package.blitz-paint]
+opt-level = 2
+
+[profile.dev.package.taffy]
+opt-level = 2
+
+[profile.dev.package.stylo]
+opt-level = 2
+
+[profile.dev.package.stylo_taffy]
+opt-level = 2
+
+[profile.dev.package.stylo_dom]
+opt-level = 2
+
+[profile.dev.package.selectors]
+opt-level = 2
+
+[profile.dev.package.dioxus-core]
+opt-level = 2
+
+[profile.dev.package.dioxus-signals]
+opt-level = 2
+
+[profile.dev.package.dioxus-hooks]
+opt-level = 2
+
+[profile.dev.package.dioxus-native-dom]
+opt-level = 2
+
+[profile.dev.package.dioxus-html]
+opt-level = 2
+
+[profile.dev.package.slotmap]
+opt-level = 2
+
+[profile.dev.package.keymap]
+opt-level = 2
+
+[profile.dev.package.parley]
+opt-level = 2
+
+[profile.dev.package.skrifa]
+opt-level = 2
+
+[profile.dev.package.fontique]
+opt-level = 2
+
+[profile.dev.package.ui-harness]
+opt-level = 2
+
+[profile.dev.package.ui-components]
 opt-level = 2
 
 # vello and anyrender come from the UI kit's forks (github.com/Bardo-DE/vello and /anyrender, branch
