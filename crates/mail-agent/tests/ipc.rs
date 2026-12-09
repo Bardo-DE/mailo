@@ -1,4 +1,4 @@
-//! What the daemon and its clients say to each other.
+//! What a watch and its clients say to each other.
 //!
 //! The conversation only. Where the door is, who may be behind it and how a client starts one are
 //! `ipc::local`'s, and its tests are `tests/local.rs`.
@@ -9,7 +9,7 @@ use wire::{Mismatch, Request, Response};
 
 #[test]
 fn every_request_and_response_survives_the_round_trip() {
-    for asked in [Request::Ping, Request::SyncNow, Request::Shutdown] {
+    for asked in [Request::Ping, Request::SyncNow] {
         let text = wire::line(asked.clone()).unwrap();
         assert!(
             text.ends_with('\n'),
@@ -17,11 +17,10 @@ fn every_request_and_response_survives_the_round_trip() {
         );
         assert_eq!(wire::parse::<Request>(&text).unwrap(), asked, "{asked:?}");
     }
-    for said in [Response::Started, Response::Stopping] {
-        let text = wire::line(said.clone()).unwrap();
-        assert!(text.ends_with('\n'), "{said:?}: the framing is the newline");
-        assert_eq!(wire::parse::<Response>(&text).unwrap(), said, "{said:?}");
-    }
+    let said = Response::Started;
+    let text = wire::line(said.clone()).unwrap();
+    assert!(text.ends_with('\n'), "{said:?}: the framing is the newline");
+    assert_eq!(wire::parse::<Response>(&text).unwrap(), said, "{said:?}");
 }
 
 #[test]
@@ -39,9 +38,9 @@ fn a_message_never_contains_its_own_terminator() {
 
 #[test]
 fn a_version_this_build_does_not_speak_is_refused_before_the_body_is_read() {
-    // A daemon left running across an upgrade is the normal case — `watch` holds IDLE
+    // A watch left running across an upgrade is the normal case — `watch` holds IDLE
     // connections for hours and nobody restarts it to install a binary — so the first thing
-    // a new client meets is an old daemon. Reading the body under the old meaning of a
+    // a new client meets is an old watch. Reading the body under the old meaning of a
     // changed field is the failure this prevents.
     let stale = r#"{"version":999,"body":"ping"}"#;
     match wire::parse::<Request>(stale) {
@@ -55,7 +54,7 @@ fn a_version_this_build_does_not_speak_is_refused_before_the_body_is_read() {
 
 #[test]
 fn the_mismatch_says_which_way_round_it_is() {
-    // Which side is older decides the remedy — restart the daemon, or upgrade the client —
+    // Which side is older decides the remedy — restart the watch, or upgrade the client —
     // so both numbers have to reach the person reading it.
     let said = Mismatch::Version { theirs: 2, ours: 1 }.to_string();
     assert!(said.contains('2') && said.contains('1'), "{said}");
@@ -130,9 +129,8 @@ fn a_watch_answers_a_subscription_from_an_older_window_and_keeps_nothing() {
 
 /// A pass asked for at the watch's door is started, on the watch's scheduler, rather than
 /// refused: the watch is the process that is fetching, so it is the one a Sync must reach.
-/// Stopping is still refused there.
 #[test]
-fn a_watch_starts_a_pass_when_asked_and_is_not_stopped_through_its_door() {
+fn a_watch_starts_a_pass_when_asked() {
     use mail_agent::ipc::{client, watching};
     let dir = tempfile::tempdir().unwrap();
     let agent = scratch(dir.path(), "mailo-watch-test-asked");
@@ -151,11 +149,4 @@ fn a_watch_starts_a_pass_when_asked_and_is_not_stopped_through_its_door() {
         asked.has_changed().unwrap(),
         "the ask never reached the watch's scheduler"
     );
-
-    let said = client::connect_at(&agent)
-        .unwrap()
-        .unwrap()
-        .ask(Request::Shutdown)
-        .unwrap();
-    assert!(matches!(said, Response::Refused(_)), "{said:?}");
 }

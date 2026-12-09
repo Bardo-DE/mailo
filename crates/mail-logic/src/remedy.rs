@@ -52,8 +52,6 @@ pub enum Remedy {
     ListAccounts,
     /// The folder named is not one there is: see which there are, or make it.
     Folders { address: String, folder: String },
-    /// A daemon already runs: stop it.
-    StopDaemon,
     /// An invitation that asks for no answer can be saved to a file.
     SaveInvitation,
     /// The JMAP session URL has to be named.

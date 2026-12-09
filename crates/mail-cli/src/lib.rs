@@ -181,10 +181,6 @@ pub enum Command {
         address: Option<String>,
         set: Option<mail_logic::offline::Keep>,
     },
-    /// Run the daemon, or stop the one that is running.
-    Daemon { stop: bool },
-    /// Reach the daemon, starting one if none is listening.
-    Ping,
     /// A message that answers nothing. `from` names the sending account when there is a choice.
     Compose {
         from: Option<String>,
@@ -547,12 +543,6 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
                 set,
             })
         }
-        "daemon" => match args.get(1).map(String::as_str) {
-            None => Ok(Command::Daemon { stop: false }),
-            Some("--stop") => Ok(Command::Daemon { stop: true }),
-            Some(other) => Err(format!("unknown option {other:?}\n\n{}", usage())),
-        },
-        "ping" => Ok(Command::Ping),
         "--help" | "-h" | "help" => Ok(Command::Help),
         "--version" | "-V" => Ok(Command::Version),
         // The desktop's entry points: the router and packaging run them, so they work and the
@@ -1460,8 +1450,6 @@ usage: mailo <command>
                              keep every attachment of an account here too, fetched
                              a few each sync, largest last (default off); alone,
                              how much of each account is here
-  daemon [--stop]            run the background daemon, or stop it
-  ping                       reach the daemon, starting one if none is running
 
 options, before the command:
   --profile <id-or-name>     run over that profile's mail instead of the default's
@@ -1631,9 +1619,6 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
             Err("--write-schema is dispatched before this point".to_owned())
         }
         Command::Offline { .. } => Err("offline is dispatched before this point".to_owned()),
-        Command::Daemon { .. } | Command::Ping => {
-            Err("the daemon commands are dispatched before this point".to_owned())
-        }
         Command::Reply {
             message,
             scope,

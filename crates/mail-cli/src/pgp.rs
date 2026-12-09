@@ -34,54 +34,12 @@ pub fn terminal_passphrase(env: &Environment, fingerprint: Fingerprint) -> Optio
     ))
 }
 
-/// A line read from the controlling terminal with echo off. `None` without a terminal.
-#[cfg(unix)]
-pub(crate) fn ask_tty(prompt: &str) -> Option<String> {
-    use std::io::{BufRead, Write};
-    use std::process::{Command, Stdio};
-    let tty = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open("/dev/tty")
-        .ok()?;
-    let stty = |arg: &str| {
-        Command::new("stty")
-            .arg(arg)
-            .stdin(
-                tty.try_clone()
-                    .map(Stdio::from)
-                    .unwrap_or_else(|_| Stdio::null()),
-            )
-            .status()
-            .is_ok_and(|s| s.success())
-    };
-    // No echo, or no prompt: a passphrase shown on the screen is worse than one not asked for.
-    if !stty("-echo") {
-        return None;
-    }
-    let mut out = tty.try_clone().ok()?;
-    let _ = write!(out, "{prompt}");
-    let _ = out.flush();
-    let mut line = String::new();
-    let read = std::io::BufReader::new(&tty).read_line(&mut line);
-    stty("echo");
-    let _ = writeln!(out);
-    read.ok()?;
-    Some(line.trim_end_matches(['\r', '\n']).to_owned())
-}
-
-/// A line read from the console with echo off. `None` without a console.
+/// A line read from the terminal with echo off. `None` without one.
 ///
-/// Windows has no `/dev/tty` and no `stty`; `rpassword` opens the console (`CONIN$`) and turns
-/// its echo off for the line, which is the same promise the Unix branch keeps.
-#[cfg(windows)]
+/// `rpassword` opens the controlling terminal (`/dev/tty`, or the console on Windows) and turns
+/// its echo off for the line, so a passphrase is never shown on the screen.
 pub(crate) fn ask_tty(prompt: &str) -> Option<String> {
     rpassword::prompt_password(prompt).ok()
-}
-
-#[cfg(not(any(unix, windows)))]
-pub(crate) fn ask_tty(_: &str) -> Option<String> {
-    None
 }
 
 /// `mailo pgp …`.

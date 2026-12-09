@@ -15,7 +15,7 @@ crates/mail-ui-kit/src/keymap.rs 17
 crates/mail-ui-kit/src/lines.rs 3
 crates/mail-ui-kit/src/ops.rs 2
 crates/mail-ui-kit/src/reauth.rs 1
-crates/mail-ui-kit/src/remedy.rs 16
+crates/mail-ui-kit/src/remedy.rs 15
 crates/mail-ui-kit/src/saved.rs 14
 crates/mail-ui-kit/src/text.rs 1
 crates/mail-ui-kit/src/view.rs 6

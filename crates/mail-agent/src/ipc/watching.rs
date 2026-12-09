@@ -1,6 +1,6 @@
 //! One `mailo watch` per user, and a way for everything else to tell whether it is running.
 //!
-//! `mailo watch` is the session's sync daemon (`dist/mailo-watch.service`, started at login), and
+//! `mailo watch` is the session's sync process (`dist/mailo-watch.service`, started at login), and
 //! it announces new mail and shows the unread count on the launcher. A second one — a person
 //! typing `mailo watch` in a terminal while the unit runs — would announce every message twice,
 //! so it is refused. The window asks the same question to decide whether it should show the
@@ -8,7 +8,7 @@
 //! when the window closes (a dock forgets a count when its sender leaves the bus).
 //!
 //! The answer is [`super::local`]'s advisory lock, a kernel fact that dies with the process, the same
-//! as the daemon's own (`ipc::agent`), under its own name.
+//! as any [`local::Agent`]'s.
 //!
 //! One per Profile, not one per user: a watch fetches the one store its Profile names, so a watch
 //! over the default Profile's mail is no reason for `mailo --profile work` to leave its own
@@ -19,14 +19,13 @@
 //! # A door for the window
 //!
 //! The watch is the process that stores pushed mail while a window is open, and the one whose
-//! passes a window's Sync must reach. It listens behind its lock, as the daemon does behind its
-//! own, and answers [`Request::Ping`]. A window learns what the watch stored from the store's
+//! passes a window's Sync must reach. It listens behind its lock and answers [`Request::Ping`]. A window learns what the watch stored from the store's
 //! file, not from here (`super::door`). [`Request::SyncNow`] is a person asking for their mail now,
 //! and is answered with a pass of every account on the watch's own scheduler
 //! ([`Watching::asked`]): a request that is refused, or heard and dropped, is a Sync that
-//! does nothing. [`Request::Shutdown`] is refused: a watch is stopped by its unit or by Ctrl-C.
+//! does nothing.
 
-use super::door::{self, Answer};
+use super::door;
 use super::local;
 use super::wire::{Request, Response};
 use mail_core::{CoreError, Environment};
@@ -38,7 +37,7 @@ use tokio::sync::watch;
 /// for each [`Request::SyncNow`].
 pub type Asked = watch::Receiver<u64>;
 
-/// The name the default Profile's watch lock and door live under, beside the daemon's.
+/// The name the default Profile's watch lock and door live under.
 const NAME: &str = "mailo-watch";
 
 /// The name `profile`'s watch lives under: [`NAME`] for the default Profile, `NAME-<id>` for
@@ -129,16 +128,13 @@ pub fn claim_at(agent: &local::Agent) -> Result<Watching, Refused> {
         .name("mailo-watch-door".to_owned())
         .spawn(move || {
             door::door(listening, |request| match request {
-                Request::Ping => Answer::Say(door::pong()),
-                // Started, not finished: the pass runs on the scheduler, as the daemon's does on
-                // its thread, and the answer goes back before it ends.
+                Request::Ping => door::pong(),
+                // Started, not finished: the pass runs on the scheduler, and the answer goes
+                // back before it ends.
                 Request::SyncNow => {
                     asking.send_modify(|asked| *asked = asked.wrapping_add(1));
-                    Answer::Say(Response::Started)
+                    Response::Started
                 }
-                Request::Shutdown => Answer::Say(Response::Refused(
-                    "a watch is stopped where it was started, not through its door".to_owned(),
-                )),
             });
         })
         .map_err(|e| Refused::Failed(e.to_string()))?;

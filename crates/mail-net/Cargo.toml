@@ -37,7 +37,7 @@ socket2 = "0.6"
 # IMAP COMPRESS=DEFLATE (RFC 4978): raw DEFLATE on the connection, see `transport::Deflate`.
 flate2.workspace = true
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-webpki-roots = { version = "1" }
+rustls-platform-verifier.workspace = true
 rustls-pki-types = { version = "1" }
 reqwest = { workspace = true, features = ["rustls-no-provider", "json", "charset", "http2"] }
 url.workspace = true
@@ -50,9 +50,9 @@ base64.workspace = true
 # (`lookup.rs`). MIT OR Apache-2.0; the system resolver's configuration, over tokio. Its
 # DNS-over-TLS/HTTPS features stay off.
 hickory-resolver = { version = "0.26" }
-# The operating system's certificate authorities, beside the bundled roots, for the servers an
-# account is set up with (`roots.rs`). Apache-2.0 OR ISC OR MIT; reads the platform's bundle (on
-# Linux the files OpenSSL would, found by `openssl-probe`, also permissive).
+# The operating system's certificate authorities, for what builds its own chains (`roots::system`,
+# S/MIME). Apache-2.0 OR ISC OR MIT; reads the platform's bundle (on Linux the files OpenSSL
+# would, found by `openssl-probe`, also permissive).
 rustls-native-certs = { version = "0.8" }
 
 [features]

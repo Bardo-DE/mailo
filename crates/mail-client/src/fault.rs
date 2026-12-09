@@ -160,7 +160,6 @@ mod tests {
             CoreError::HeadersOnly,
             CoreError::NotDownloaded,
             CoreError::PublishedEvent,
-            CoreError::DaemonRunning,
             CoreError::NoIdentityToSendAs,
         ] {
             let words = failure.to_string();

@@ -30,29 +30,27 @@ pub struct Listener {
 }
 
 impl Listener {
-    /// The servers, through [`mail_client::SyncOps::listen`]; the daemon, through its lock.
+    /// The servers, through [`mail_client::SyncOps::listen`]; the watch, through its lock.
     #[cfg(not(any(test, feature = "testing")))]
     pub fn server(client: &Client) -> Self {
         Self {
             listen: client.net().listen(),
             pushers: mail_client::fetch::pushers(),
             daemon: Arc::new(|| {
-                // Racy by nature, as the lock's own documentation says: a daemon that starts a
+                // Racy by nature, as the lock's own documentation says: a watch that starts a
                 // moment later is noticed the next time a link rests or the accounts change.
-                match mail_client::ipc::agent(&crate::program::environment()) {
-                    Ok(agent) if agent.is_running() => Daemon::Holding,
-                    // A `mailo watch`, or mailo.app's own (`Program::resident`), is the one
-                    // that holds the connection, and the window leaves scheduled fetching to it
-                    // (`super::delegate`).
-                    _ if crate::program::watching_here()
-                        || mail_client::ipc::watching::running(
-                            &crate::program::profile(),
-                            &crate::program::environment(),
-                        ) =>
-                    {
-                        Daemon::Holding
-                    }
-                    _ => Daemon::Absent,
+                // A `mailo watch`, or mailo.app's own (`Program::resident`), is the one that
+                // holds the connection, and the window leaves scheduled fetching to it
+                // (`super::delegate`).
+                if crate::program::watching_here()
+                    || mail_client::ipc::watching::running(
+                        &crate::program::profile(),
+                        &crate::program::environment(),
+                    )
+                {
+                    Daemon::Holding
+                } else {
+                    Daemon::Absent
                 }
             }),
             first: Duration::from_secs(4),

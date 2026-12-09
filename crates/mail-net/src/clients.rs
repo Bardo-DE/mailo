@@ -3,8 +3,8 @@
 //! Two kinds, because they trust differently:
 //!
 //! - [`account_builder`]: a server the person set up (JMAP, Graph, CardDAV, the token endpoint,
-//!   discovery, the image relay). It trusts the system's authorities beside the bundled roots and
-//!   reaches whatever address the person chose, a private one included.
+//!   discovery, the image relay). It reaches whatever address the person chose, a private one
+//!   included.
 //! - [`public_builder`]: a fetch whose address someone else chose (a remote image, a logo, a WKD
 //!   key, an unsubscribe page, a provider's icon). It is `https` only, reaches public addresses
 //!   only ([`crate::public`]), uses no proxy, and follows a redirect only to a public `https`
@@ -62,11 +62,14 @@ impl Redirects {
     }
 }
 
-/// A builder for a server an account is set up with: the system's authorities beside the bundled
-/// roots, and `redirects` for what it follows. Not kept to public addresses: a self-hosted server
-/// on the person's own network is the point.
+/// A builder for a server an account is set up with, and `redirects` for what it follows. Not
+/// kept to public addresses: a self-hosted server on the person's own network is the point.
+///
+/// reqwest checks a certificate with the operating system's verifier itself, the one the mail
+/// connections use ([`crate::roots`]), so no authority is added here.
 pub fn account_builder(redirects: Redirects) -> reqwest::ClientBuilder {
-    crate::roots::trusting_system(reqwest::Client::builder()).redirect(redirects.policy(false))
+    crate::roots::install_provider();
+    reqwest::Client::builder().redirect(redirects.policy(false))
 }
 
 /// A builder for a fetch from an address someone else chose: `https` only, public addresses

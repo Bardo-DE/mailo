@@ -66,15 +66,9 @@ confidence-threshold = 0.9
 # What stays out of that list is strong copyleft: GPL, AGPL, EUPL. Those would change what this
 # project may be distributed as, and a dependency arriving under one should stop the build.
 
-# Mozilla's CA root bundle, via reqwest → hyper-rustls. Scoped to the one crate because unlike
-# MPL this is not a policy, it is a one-off: the licence covers the *data* — which certificate
-# authorities to trust — rather than code, which is why it is a CDLA and not one of the usual
-# four. Permissive, with no obligation reaching anything that reads it.
-[[licenses.exceptions]]
-name = "webpki-roots"
-allow = ["CDLA-Permissive-2.0"]
-
-# The same CA list as certificates, via reqwest → rustls-platform-verifier.
+# Mozilla's CA list as certificates, via reqwest → rustls-platform-verifier. Scoped to the one crate:
+# the licence covers the *data* (which certificate authorities to trust), not code, which is why it
+# is a CDLA and not one of the usual four. Permissive, with no obligation reaching anything that reads it.
 [[licenses.exceptions]]
 name = "webpki-root-certs"
 allow = ["CDLA-Permissive-2.0"]

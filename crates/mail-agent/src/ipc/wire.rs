@@ -1,4 +1,4 @@
-//! What a client and the daemon say to each other.
+//! What a client and a watch say to each other.
 //!
 //! Newline-delimited JSON, one message per line. Deliberately boring: the interesting problems
 //! in this project are in the mail protocols, and inventing a framing here would mean debugging
@@ -6,9 +6,9 @@
 //!
 //! # Versioned from the first line
 //!
-//! Every message carries [`VERSION`]. A daemon left running across an upgrade is the normal
+//! Every message carries [`VERSION`]. A watch left running across an upgrade is the normal
 //! case, not the exception — `mailo watch` holds IDLE connections for hours and nobody restarts
-//! it to install a new binary — so the first thing a new client meets is an old daemon. It has
+//! it to install a new binary — so the first thing a new client meets is an old watch. It has
 //! to be told, not left to misparse a field.
 
 use mail_core::CoreError;
@@ -18,9 +18,11 @@ use serde::{Deserialize, Serialize};
 /// with `#[serde(other)]` handling on the far side does not need one.
 ///
 /// `subscribe`, and the `subscribed` and `changed` it was answered with, came (2026-09) and went
-/// (2026-10) without a bump. A daemon without them calls the request unreadable, which a window
+/// (2026-10) without a bump. A watch without them calls the request unreadable, which a window
 /// that still asks takes as a refusal and goes on looking at the store; a bump would have cost
-/// more, since a client of another version cannot so much as ask a daemon to stop.
+/// more, since a client of another version cannot so much as ask a watch anything.
+/// `shutdown` and its `stopping` answer went with the second server that used them (2026-12),
+/// also without a bump: a watch is stopped where it was started.
 pub const VERSION: u32 = 1;
 
 /// One message, with the version it was written by.
@@ -43,16 +45,13 @@ impl<T> Framed<T> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Request {
-    /// Is anything there, and what is it. The cheapest possible call, which is what
-    /// `connect_or_start` uses to tell a live daemon from a stale socket file.
+    /// Is anything there, and what is it. The cheapest possible call.
     Ping,
     /// Run a pass now, rather than waiting for the interval or for IDLE to say something.
     SyncNow,
-    /// Stop. Used by tests and by an upgrade that wants the old daemon gone.
-    Shutdown,
 }
 
-/// What the daemon answers.
+/// What a watch answers.
 ///
 /// Every request can be answered by `Refused`, which is why it carries a sentence rather than a
 /// code: the thing reading it is a person, through a CLI that will print it.
@@ -67,10 +66,9 @@ pub enum Response {
     /// A pass has been asked for. Not "a pass has finished" — a first sync takes minutes, and a
     /// request that blocked for that long would be a request nothing could cancel.
     Started,
-    Stopping,
     Refused(String),
-    /// The daemon speaks a different version. Both are named so the client can say which way
-    /// round the mismatch is, which decides whether the answer is "restart the daemon" or
+    /// The watch speaks a different version. Both are named so the client can say which way
+    /// round the mismatch is, which decides whether the answer is "restart the watch" or
     /// "upgrade this client".
     WrongVersion {
         daemon: u32,
@@ -112,7 +110,7 @@ pub fn parse<T: for<'de> Deserialize<'de>>(text: &str) -> Result<T, Mismatch> {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Mismatch {
     #[error(
-        "the daemon speaks version {theirs} and this build speaks {ours}; \
+        "the watch speaks version {theirs} and this build speaks {ours}; \
          stop it with the build that started it, then start it again"
     )]
     Version { theirs: u32, ours: u32 },

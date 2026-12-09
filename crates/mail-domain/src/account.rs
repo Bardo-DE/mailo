@@ -160,7 +160,8 @@ impl Outgoing {
 ///
 /// There is no opportunistic-STARTTLS variant on purpose. Opportunistic STARTTLS is
 /// strippable by an active attacker and downgrades silently to cleartext credentials.
-/// Either the upgrade is required, or the user knowingly chose [`Tls::Plaintext`].
+/// The upgrade is required, or there is none to make: a connection without TLS is refused where
+/// it is opened (`mail_net::Transport::connect`), since every one signs in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Tls {
@@ -168,7 +169,7 @@ pub enum Tls {
     Implicit,
     /// Plaintext connect, then a mandatory `STARTTLS`. Failure to upgrade aborts.
     StartTlsRequired,
-    /// No encryption. Only ever set deliberately.
+    /// No encryption. Refused when connecting, except in tests that talk to a fake on loopback.
     Plaintext,
 }
 

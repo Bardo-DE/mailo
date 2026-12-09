@@ -1,8 +1,8 @@
-//! The door both daemons keep: one request, one answer, and the connection closes.
+//! The door a watch keeps: one request, one answer, and the connection closes.
 //!
 //! Nothing that comes through it stays. A window learns that another process stored mail from
 //! the store's file, which the system says has changed (`mail-app`'s `fetching::external`), not
-//! from a connection held open here; so neither daemon keeps any state about who is listening,
+//! from a connection held open here; so the watch keeps no state about who is listening,
 //! and a client that goes away leaves nothing behind. (Until 2026-10 a window subscribed here and
 //! was told as each pass ended, through a connection and a thread per window. A watch whose
 //! passes all failed told nobody, never found that its windows had gone, and ran out of file
@@ -28,23 +28,16 @@ const AFTER_A_FAILED_ACCEPT: Duration = Duration::from_secs(1);
 const REQUEST_WAIT: Duration = Duration::from_secs(5);
 
 /// The longest request line read. Every request is a few hundred bytes; a client sending more
-/// is not one this build wrote, and reading on would grow the daemon's memory for it.
+/// is not one this build wrote, and reading on would grow the watch's memory for it.
 const MAX_REQUEST: usize = 64 * 1024;
 
-/// What a daemon does with a request it has read.
-pub(crate) enum Answer {
-    /// Say this, and go on to the next client.
-    Say(Response),
-    /// Say this, and stop serving.
-    Last(Response),
-}
-
-/// Serve clients on `listening` until a request is answered with [`Answer::Last`].
+/// Serve clients on `listening` for as long as it accepts them, answering each request with
+/// what `on` returns.
 ///
 /// One connection at a time, deliberately. Every request here either answers immediately or
 /// hands work to a thread, so a slow client cannot hold the door; concurrency belongs in the
 /// sync engine, which already has it, rather than in the doorman.
-pub(crate) fn door(listening: &super::local::Listening, mut on: impl FnMut(Request) -> Answer) {
+pub(crate) fn door(listening: &super::local::Listening, mut on: impl FnMut(Request) -> Response) {
     // Said once when accepting starts to fail, and once when it works again: what changed, not
     // every attempt.
     let mut failing = false;
@@ -80,26 +73,17 @@ pub(crate) fn door(listening: &super::local::Listening, mut on: impl FnMut(Reque
         let reply = match wire::parse::<Request>(&line) {
             Ok(request) => on(request),
             // Answered rather than dropped: a client from a different build needs to be told
-            // which way round the mismatch is, and silence would look like a dead daemon.
-            Err(Mismatch::Version { theirs, ours }) => Answer::Say(Response::WrongVersion {
+            // which way round the mismatch is, and silence would look like a dead watch.
+            Err(Mismatch::Version { theirs, ours }) => Response::WrongVersion {
                 daemon: ours,
                 client: theirs,
-            }),
+            },
             // A request this build does not know, such as the `subscribe` a window from before
             // 2026-10 still sends, is refused, and that window goes on looking at the store.
-            Err(other) => Answer::Say(Response::Refused(other.to_string())),
+            Err(other) => Response::Refused(other.to_string()),
         };
-        match reply {
-            Answer::Say(reply) => {
-                // A client gone before its answer reaches it has nobody to tell.
-                let _ = say(&mut stream, reply);
-            }
-            Answer::Last(reply) => {
-                // A client gone before its answer reaches it has nobody to tell.
-                let _ = say(&mut stream, reply);
-                return;
-            }
-        }
+        // A client gone before its answer reaches it has nobody to tell.
+        let _ = say(&mut stream, reply);
     }
 }
 
@@ -131,7 +115,7 @@ fn request_line(stream: impl Read) -> Option<String> {
     }
 }
 
-/// The answer to [`Request::Ping`], the same from either daemon.
+/// The answer to [`Request::Ping`].
 pub(crate) fn pong() -> Response {
     Response::Pong {
         pid: std::process::id(),

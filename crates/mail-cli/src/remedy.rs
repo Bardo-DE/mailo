@@ -18,7 +18,6 @@ pub fn words(remedy: &Remedy) -> String {
             "`mailo folder list {address}` shows them, and `mailo folder new {address} \
              {folder}` makes one"
         ),
-        Remedy::StopDaemon => "`mailo daemon --stop` will stop it".to_owned(),
         Remedy::SaveInvitation => "save it with: mailo invite <message-id> --ics FILE".to_owned(),
         Remedy::NameJmapSession { address } => format!(
             "name it:\n\n  mailo account add {address} --jmap \
@@ -171,7 +170,6 @@ mod tests {
             (CoreError::ThreadNotFetchedInFull, "mailo sync"),
             (CoreError::NotDownloaded, "mailo sync"),
             (CoreError::PublishedEvent, "mailo invite"),
-            (CoreError::DaemonRunning, "mailo daemon --stop"),
             (CoreError::NoIdentityToSendAs, "mailo account add"),
             (
                 CoreError::NoAccountFor {

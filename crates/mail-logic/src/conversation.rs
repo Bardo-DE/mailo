@@ -352,11 +352,9 @@ pub fn op_for(kind: OpKind) -> Option<Op> {
 /// Ties break on id so a thread with two messages at the same timestamp — which a bulk import
 /// produces easily — picks the same one every time rather than alternating between renders.
 pub fn reply_target(messages: &[Message]) -> Option<&Message> {
-    messages.iter().max_by(|a, b| {
-        a.date
-            .cmp(&b.date)
-            .then_with(|| a.id.to_string().cmp(&b.id.to_string()))
-    })
+    messages
+        .iter()
+        .max_by(|a, b| a.date.cmp(&b.date).then_with(|| a.id.cmp(&b.id)))
 }
 
 /// A place mail is listed from: a mailbox, a label, a folder or a saved view.

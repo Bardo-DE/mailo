@@ -18,8 +18,8 @@
 //! let _client = door.accept()?; // Read + Write, a socket here and a pipe on Windows
 //!
 //! // In the client process:
-//! let _daemon = agent.connect_or_start(
-//!     || spawn(std::path::Path::new("/usr/bin/mailo"), &["daemon"]),
+//! let _watch = agent.connect_or_start(
+//!     || spawn(std::path::Path::new("/usr/bin/mailo"), &["watch"]),
 //!     std::time::Duration::from_secs(5),
 //! )?;
 //! # Ok(())

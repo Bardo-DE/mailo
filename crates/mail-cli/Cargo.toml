@@ -41,10 +41,7 @@ tempfile.workspace = true
 uuid = { workspace = true }
 # The channel the watch is told of changed accounts by (`following.rs`).
 tokio = { workspace = true, features = ["sync"] }
-
-# A passphrase asked on the Windows console with echo off (`pgp.rs`, `ask_tty`), where there is
-# no `/dev/tty` and no `stty` to do it with. Apache-2.0.
-[target.'cfg(windows)'.dependencies]
+# A passphrase asked on the terminal with echo off (`pgp.rs`, `ask_tty`). Apache-2.0.
 rpassword = "7"
 
 [dev-dependencies]

@@ -3,7 +3,7 @@
 //! [`run`](super::run) is synchronous and tested without a network, a runtime or a person at a
 //! terminal. Everything that needs one of those lives here instead: [`prepare`] before the store
 //! is opened (discovery, which asks a person; the body read from stdin), and [`execute`] after
-//! (sync and watch, the daemon, the commands that wait on the network). Both return what went
+//! (sync and watch, the commands that wait on the network). Both return what went
 //! wrong rather than ending the process: `main` prints it, once, and exits with a failing status.
 
 use super::Command;
@@ -186,21 +186,6 @@ fn ask(question: &str) -> Option<String> {
     }
 }
 
-/// What the daemon answered, when it was not the answer asked for.
-fn answered(response: &mail_agent::ipc::wire::Response) -> String {
-    use mail_agent::ipc::wire::Response;
-    match response {
-        Response::Pong { pid, version } => format!("daemon {version} answering, pid {pid}"),
-        Response::Started => "the daemon has started a sync".to_owned(),
-        Response::Stopping => "the daemon is stopping".to_owned(),
-        Response::Refused(why) => format!("the daemon refused: {why}"),
-        Response::WrongVersion { daemon, client } => format!(
-            "the daemon running speaks version {daemon} of its protocol and this mailo version \
-             {client}: one of them is from an older mailo"
-        ),
-    }
-}
-
 /// Whether `command` reads `settings.toml` or `offline.json`: a sync keeps what `offline.json`
 /// says, `watch` and `notify` read the notifications, and adding or removing an account writes
 /// `offline.json`.
@@ -265,78 +250,6 @@ pub fn execute(
         println!("{}", super::attach::saved(&path));
         return Ok(());
     }
-    // The daemon and the clients that reach it. Dispatched here with `sync` and `watch` because
-    // they need the store by `Arc`, which `super::run` has not.
-    match &command {
-        Command::Daemon { stop: false } => {
-            let kept = config.map(std::path::Path::to_path_buf);
-            let ended = mail_agent::ipc::daemon::serve(
-                &mail_os::process::environment(),
-                store,
-                std::sync::Arc::new(move |store| {
-                    let mail = mail_os::process::mail(&store, kept.as_deref()).with_junk(
-                        mail_ui_model::settings::junk_policy(
-                            mail_ui_model::settings::person_root_in(kept.as_deref()).as_ref(),
-                        ),
-                    );
-                    match mail_os::process::block_on(mail.sync().run(Default::default())) {
-                        Ok(ends) => match mail.roster() {
-                            Ok(accounts) => print!("{}", super::sync::run_text(&accounts, &ends)),
-                            Err(why) => eprintln!("{}", super::remedy::error(why)),
-                        },
-                        Err(why) => eprintln!("{}", super::remedy::error(why)),
-                    }
-                }),
-                |listening| match listening {
-                    mail_agent::ipc::daemon::Listening::Socket(path) => {
-                        println!("listening on {}", path.display());
-                    }
-                    mail_agent::ipc::daemon::Listening::Endpoint(endpoint) => {
-                        println!("listening on {endpoint}");
-                    }
-                },
-            )
-            .map_err(super::remedy::error)?;
-            if ended == mail_agent::ipc::daemon::Ended::Stopped {
-                println!("stopped");
-            }
-            return Ok(());
-        }
-        Command::Daemon { stop: true } => {
-            // Never starts one in order to stop it, which is why this is `connect` and not
-            // `reach`: "there was nothing to stop" is a success, not a reason to spawn a daemon
-            // and immediately ask it to leave.
-            let Some(mut daemon) =
-                mail_agent::ipc::client::connect(&mail_os::process::environment())
-                    .map_err(|why| why.to_string())?
-            else {
-                println!("no daemon is running");
-                return Ok(());
-            };
-            match daemon
-                .ask(mail_agent::ipc::wire::Request::Shutdown)
-                .map_err(|why| why.to_string())?
-            {
-                mail_agent::ipc::wire::Response::Stopping => println!("stopped"),
-                other => return Err(answered(&other)),
-            }
-            return Ok(());
-        }
-        Command::Ping => {
-            match mail_agent::ipc::client::reach(&mail_os::process::environment())
-                .and_then(|mut d| d.ask(mail_agent::ipc::wire::Request::Ping))
-                .map_err(|why| why.to_string())?
-            {
-                pong @ mail_agent::ipc::wire::Response::Pong { .. } => {
-                    println!("{}", answered(&pong))
-                }
-                other => return Err(answered(&other)),
-            }
-            return Ok(());
-        }
-        _ => {}
-    }
-
     // A Web Key Directory lookup needs the network: dispatched here with the other commands that
     // do, so `super::run` stays something a test can call without one.
     if let Command::Pgp(super::pgp::PgpCommand::Lookup { address }) = &command {
@@ -515,43 +428,11 @@ pub fn execute(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mail_agent::ipc::wire::Response;
 
     #[test]
     fn help_and_the_version_are_answered_before_any_store() {
         for command in [Command::Help, Command::Version] {
             assert!(matches!(prepare(Some(command)), Ok(Prepared::Finished)));
-        }
-    }
-
-    #[test]
-    fn the_daemon_s_answers_are_said_in_words() {
-        // Not as Rust spells the wire's enum: `WrongVersion { daemon: 2, client: 3 }` is nothing
-        // a person at a terminal reads.
-        let cases = [
-            (
-                Response::Pong {
-                    pid: 42,
-                    version: "0.1.0".to_owned(),
-                },
-                "daemon 0.1.0 answering, pid 42",
-            ),
-            (
-                Response::Refused("not now".to_owned()),
-                "the daemon refused: not now",
-            ),
-            (
-                Response::WrongVersion {
-                    daemon: 2,
-                    client: 3,
-                },
-                "speaks version 2 of its protocol and this mailo version 3",
-            ),
-        ];
-        for (response, says) in cases {
-            let said = answered(&response);
-            assert!(said.contains(says), "{said}");
-            assert!(!said.contains('{'), "{said}");
         }
     }
 }

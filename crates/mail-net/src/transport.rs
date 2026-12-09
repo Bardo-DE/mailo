@@ -11,7 +11,6 @@ use account_client::AuthenticatedStream;
 use account_core::stream::{ByteStream, DuplexEnd};
 use mail_domain::Tls;
 use mail_proto::{IoNeed, IoReady};
-use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -108,7 +107,19 @@ impl Transport {
     /// own upgrade command and then calls [`Transport::upgrade`]. There is deliberately no
     /// opportunistic mode — an upgrade that may silently not happen is one an attacker chooses
     /// for you.
+    ///
+    /// [`Tls::Plaintext`] is refused: every connection made here signs in with a password or a
+    /// token, and neither goes over a connection nobody secured (RFC 8314 §3.3, RFC 3501
+    /// §6.2.3). A build with the `testing` feature, which the program never has, connects in
+    /// plaintext so that a test can talk to a fake on loopback.
     pub async fn connect(host: &str, port: u16, tls: Tls) -> Result<Self, NetError> {
+        #[cfg(not(any(test, feature = "testing")))]
+        if tls == Tls::Plaintext {
+            return Err(NetError::Tls(Failure::said(format!(
+                "refusing to sign in to {host}:{port} without TLS: a password or token would \
+                 cross the network in the clear"
+            ))));
+        }
         let tcp = within(OPENING, "connecting", async {
             TcpStream::connect((host, port))
                 .await
@@ -176,19 +187,16 @@ impl Transport {
     }
 
     pub async fn wrap(tcp: TcpStream, host: &str) -> Result<TlsStream<TcpStream>, NetError> {
-        // Here rather than in `connect`, because `upgrade` builds a session too and this is
-        // the one place that touches rustls at all.
-        crate::roots::install_provider();
-        // The bundled roots and the system's (`crate::roots`). No custom verifier and no way to
-        // disable verification: a campus server's authority is believed when the system has it.
-        let config = rustls::ClientConfig::builder()
-            .with_root_certificates(crate::roots::server_roots())
-            .with_no_client_auth();
+        // Here rather than in `connect`, because `upgrade` secures a connection too and this is
+        // the one place that touches rustls at all. One configuration for all of them, with the
+        // system's verifier and no way to disable verification (`crate::roots`).
+        let config = crate::roots::client_config()
+            .map_err(|e| NetError::Tls(Failure::new("the TLS configuration", e)))?;
         let name = rustls_pki_types::ServerName::try_from(host.to_owned()).map_err(|_| {
             NetError::Tls(Failure::said(format!("{host} is not a valid server name")))
         })?;
         within(OPENING, "securing the connection", async {
-            TlsConnector::from(Arc::new(config))
+            TlsConnector::from(config)
                 .connect(name, tcp)
                 .await
                 .map_err(|e| NetError::Tls(Failure::new(host.to_string(), e)))

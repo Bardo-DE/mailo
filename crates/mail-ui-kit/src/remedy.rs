@@ -18,7 +18,6 @@ pub fn words(remedy: &Remedy) -> String {
         Remedy::Folders { folder, .. } => {
             format!("Choose a folder that exists, or make \u{201c}{folder}\u{201d} first")
         }
-        Remedy::StopDaemon => "Stop the running daemon".to_owned(),
         Remedy::SaveInvitation => "Save the invitation to a file instead".to_owned(),
         Remedy::NameJmapSession { .. } => "Enter the JMAP session address".to_owned(),
         Remedy::NameServers { .. } => "Enter the mail server names".to_owned(),
@@ -81,7 +80,6 @@ mod tests {
                 address: address(),
                 folder: "Old".to_owned(),
             },
-            Remedy::StopDaemon,
             Remedy::SaveInvitation,
             Remedy::NameJmapSession { address: address() },
             Remedy::NameServers { address: address() },
