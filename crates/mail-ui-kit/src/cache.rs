@@ -15,7 +15,7 @@ use dioxus::prelude::*;
 use mail_client::message::{FIRST_PAGE, Frames, Looks, ahead};
 use mail_client::query::Conversation;
 use mail_domain::{Message, ThreadId, ThreadSummary};
-use mail_reader::SanitizePolicy;
+use mail_logic::reader::SanitizePolicy;
 
 use crate::view::Shell;
 

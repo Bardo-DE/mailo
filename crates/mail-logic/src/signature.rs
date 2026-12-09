@@ -10,8 +10,9 @@
 
 use std::ops::Range;
 
+use crate::reader::{SanitizePolicy, from_html, sanitize};
+use email_sanitize::RemoteImages;
 use mail_domain::{Draft, Signature, SignatureId, SignatureUse};
-use mail_reader::{RemoteImages, SanitizePolicy, from_html, sanitize};
 
 use crate::editor::{
     Doc, FORWARDED, Node, Object, Op, ParaKind, nodes_from_blocks, nodes_from_plain, runs_text,

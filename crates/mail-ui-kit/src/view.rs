@@ -4,12 +4,13 @@
 //! open and what the reader should do with a body are all decisions that can be wrong, and none
 //! of them needs a window to be wrong in. The rendering layer reads this and draws it.
 
+use email_sanitize::RemoteImages;
 use mail_client::compose::addresses::{join_addresses, parse_addresses};
 use mail_client::conversation::{mute_for_all, offers};
 use mail_domain::AccountId;
 use mail_domain::*;
 use mail_logic::mailbox_filter::for_role;
-use mail_reader::{RemoteImages, SanitizePolicy};
+use mail_logic::reader::SanitizePolicy;
 use mail_ui_model::copy;
 use mail_ui_model::selection::{Click, Picked, Toward};
 use mail_ui_model::settings::{GroupByDate, LabelChips, ProviderMarks, Snippets};
@@ -393,7 +394,7 @@ pub enum Preview {
 }
 
 /// A link's destination, as Peek's card draws it: what its anchor said, and where it goes,
-/// already checked as a click on it would be (`mail_reader::SafeUrl::link`).
+/// already checked as a click on it would be (`mail_logic::reader::SafeUrl::link`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinkCard {
     pub text: String,

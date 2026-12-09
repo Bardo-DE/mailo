@@ -31,15 +31,18 @@ fi
 # where "toast" is the operating system's own word, the one MIME type that ends in `.sheet`, and
 # the SQL migrations, which are applied
 # files and not edited. Words are matched in lower case; a capitalised one is caught in comments.
+# One more is left out: a word directly after `<` or `</` is an HTML element's name (`<button>`,
+# the HTML standard's word, not the window's), which the reader's sanitizer and its tests must
+# name.
 UI_WORDS='sidebar|toast|toolbar|dialog|modal|popover|tooltip|pane|button|sheet'
 LOWER_CRATES=(crates/mail-logic crates/mail-accounts crates/mail-core crates/mail-client crates/mail-store/src crates/mail-store/tests crates/mail-net crates/mail-secrets crates/mail-runtime crates/mail-agent)
-if grep -rnE "\\b($UI_WORDS)s?\\b" "${LOWER_CRATES[@]}" --include='*.rs' \
+if grep -rnP "(?<!<)(?<!</)\\b($UI_WORDS)s?\\b" "${LOWER_CRATES[@]}" --include='*.rs' \
   | grep -vE '^crates/mail-core/src/notify(/|\.rs)|^crates/mail-agent/src/notify(/|\.rs)|openxmlformats-officedocument'; then
   echo "a crate below the window names a part of the window: say what happened and let mail-ui word it"
   fail=1
 fi
 CAPS='Sidebar|Toast|Toolbar|Dialog|Modal|Popover|Tooltip|Pane|Button|Sheet'
-if grep -rnE "^[^:]+:[0-9]+:[[:space:]]*//.*\\b($CAPS)s?\\b" "${LOWER_CRATES[@]}" --include='*.rs' \
+if grep -rnP "^[^:]+:[0-9]+:\\s*//.*(?<!<)(?<!</)\\b($CAPS)s?\\b" "${LOWER_CRATES[@]}" --include='*.rs' \
   | grep -vE '^crates/mail-core/src/notify(/|\.rs)|^crates/mail-agent/src/notify(/|\.rs)'; then
   echo "a crate below the window names a part of the window in a comment: say what happened and let mail-ui word it"
   fail=1
@@ -103,12 +106,19 @@ library_code() { # <dir>...: "file:line: text" for every non-comment, non-test l
       $0 !~ /^[[:space:]]*\/\// { print f ":" NR ": " $0 }' "$file"
   done < <(find "$@" -name '*.rs' ! -name 'tests.rs' ! -name '*_tests.rs' ! -path '*/tests/*')
 }
-# The composer's document (`mail_logic::editor`) is a self-contained module that the rest of
-# `mail-logic` uses, never the reverse: it was a crate of its own, below the policy around it, and
-# it names no `crate::` path outside `crate::editor`.
+# The composer's document (`mail_logic::editor`) and the reader (`mail_logic::reader`) are
+# self-contained modules that the rest of `mail-logic` uses, never the reverse: each was a crate of
+# its own, below the policy around it. The reader names no `crate::` path outside `crate::reader`
+# but the clock (`crate::when`, how the printed page writes an hour) and never the editor; the
+# editor sits on the reader, as it did, and names no other.
 if library_code crates/mail-logic/src/editor crates/mail-logic/src/editor.rs \
-  | grep -E 'crate::' | grep -vE 'crate::editor\b'; then
-  echo "crates/mail-logic/src/editor names a crate:: path outside crate::editor: the editor stays self-contained, logic uses it and never the reverse"
+  | grep -E 'crate::' | grep -vE 'crate::(editor|reader)\b'; then
+  echo "crates/mail-logic/src/editor names a crate:: path outside crate::editor and crate::reader: the editor stays self-contained, logic uses it and never the reverse"
+  fail=1
+fi
+if library_code crates/mail-logic/src/reader crates/mail-logic/src/reader.rs \
+  | grep -E 'crate::' | grep -vE 'crate::(reader|when)\b'; then
+  echo "crates/mail-logic/src/reader names a crate:: path outside crate::reader (and crate::when): the reader stays self-contained, logic and the editor use it and never the reverse"
   fail=1
 fi
 # `mail-core` names its own items and no one else's. A type or function of the crates without I/O
@@ -117,7 +127,7 @@ fi
 # of which crate owns a decision. What mail-core passes on from the store, the wire, the secrets and
 # the drivers is the fence (the program may not name those crates) and stays. Tests excluded.
 if library_code crates/mail-core/src \
-  | grep -E 'pub use (mail_logic|mail_domain|mail_proto|mail_accounts|mail_mime|mail_reader|mail_pim|mail_archive|email_[a-z]+|bimi|dav_proto)\b'; then
+  | grep -E 'pub use (mail_logic|mail_domain|mail_proto|mail_accounts|mail_mime|mail_pim|mail_archive|email_[a-z]+|bimi|dav_proto)\b'; then
   echo "mail-core re-exports an item of a crate without I/O: callers name that crate instead"
   fail=1
 fi
@@ -200,7 +210,7 @@ fi
 
 # Word lists are data, one home for each kind, read through a typed module with one matcher: the
 # words that introduce a quote are `crates/email-quote/attribution.toml`'s (`email_quote::is_attribution`),
-# the tracking parameters `crates/mail-reader/tracking.toml`'s, the one-time-code words
+# the tracking parameters `crates/mail-logic/tracking.toml`'s, the one-time-code words
 # `crates/mail-logic/otp.toml`'s (`otp_words`), and the no-reply spellings
 # `crates/mail-domain/no_reply.toml`'s. None is spelled as a string in library code.
 if library_code crates/*/src \
@@ -238,7 +248,7 @@ fi
 # platform keyring, the desktop's extras, the Secret Service or the test doubles. `email-crypto`'s
 # halves and `mail-core`'s `pdf` and `mail-agent`'s `desktop` are the defaults a plain user expects; the rest the
 # program names. (`mail-app` is the program: its own `desktop` default is its build's choice.)
-for crate in mail-domain mail-mime email-headers bimi email-crypto mail-archive mail-pim email-sanitize email-quote mail-reader mail-logic mail-store mail-proto mail-net mail-secrets mail-runtime mail-agent mail-core; do
+for crate in mail-domain mail-mime email-headers bimi email-crypto mail-archive mail-pim email-sanitize email-quote mail-logic mail-store mail-proto mail-net mail-secrets mail-runtime mail-agent mail-core; do
   if grep -E '^default[[:space:]]*=' "crates/$crate/Cargo.toml" | grep -E 'desktop|keyring|oo7|testing'; then
     echo "crates/$crate/Cargo.toml: a library's default features must not include desktop, keyring, oo7 or testing"
     fail=1

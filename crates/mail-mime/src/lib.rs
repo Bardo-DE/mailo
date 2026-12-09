@@ -8,7 +8,7 @@
 //!
 //! Its own crate because these are not protocol machines — they have no [`IoNeed`] and no
 //! state — and because `mail-app` must be able to read and build messages without depending on `mail-proto`.
-//! What a parsed message shows (sanitizing, blocks, the printed page) is `mail-reader`'s.
+//! What a parsed message shows (sanitizing, blocks, the printed page) is `mail_logic::reader`'s.
 //!
 //! [`IoNeed`]: https://docs.rs/mailo-proto
 

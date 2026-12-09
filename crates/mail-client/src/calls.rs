@@ -910,8 +910,8 @@ mod print {
     use crate::Client;
     use jiff::Timestamp;
     use mail_logic::html_document::*;
+    use mail_logic::reader::print::{Options, Pages};
     use mail_logic::when::HourCycle;
-    use mail_reader::print::{Options, Pages};
 
     /// What the client calls in `mail_core::html_document`.
     #[derive(Clone, Copy, Debug)]

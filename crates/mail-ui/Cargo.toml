@@ -51,7 +51,6 @@ mail-ui-list.workspace = true
 # below the window.
 mail-ui-settings.workspace = true
 # The OpenPGP and S/MIME halves are features of the library; this crate uses both.
-mail-reader.workspace = true
 email-crypto = { workspace = true, features = ["openpgp", "smime"] }
 mail-proto.workspace = true
 mail-pim.workspace = true
@@ -121,6 +120,8 @@ ignored = ["mail-ui"]
 [dev-dependencies]
 # The headers and receipts the window's tests read (`reader_tests`).
 email-headers.workspace = true
+# `RemoteImages`, which the cache tests start from.
+email-sanitize.workspace = true
 # The test driver (`ui-harness`) behind `testing`, on for the window's own tests.
 mail-ui = { path = ".", features = ["testing"] }
 # The doubles the kit's hooks are driven with (a host that records its asks, a dialog that answers).

@@ -12,10 +12,10 @@ use mail_logic::frames::{Key, Sent, Unsealed};
 use mail_logic::looks::{Bodies, Invited, Read, Receipt};
 use mail_logic::password::Password;
 use mail_logic::protection::Opening;
+use mail_logic::reader::Prefer;
+use mail_logic::reader::{FrameBody, SanitizePolicy};
 use mail_logic::unsubscribe::Offer;
 use mail_mime::Parsed;
-use mail_reader::Prefer;
-use mail_reader::{FrameBody, SanitizePolicy};
 use std::sync::Arc;
 
 /// What the reader has found out about messages, kept so that opening one again costs a lookup.

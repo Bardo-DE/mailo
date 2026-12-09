@@ -1,6 +1,6 @@
 //! Printing: a message or a thread as one self-contained HTML document.
 //!
-//! The document itself is [`mail_reader::print`], which is pure. This module is the part that
+//! The document itself is [`mail_logic::reader::print`], which is pure. This module is the part that
 //! reads the store — which messages, their stored bytes — and the part that writes a file.
 //! The window prints the same [`document`], as a PDF made by the UI kit (`ui/print/paper.rs`), which
 //! adds its named faces ([`document_with`]) and, for a conversation whose remote images the
@@ -12,9 +12,9 @@ use crate::error::CoreError;
 use crate::error::Logged;
 use jiff::Timestamp;
 use mail_domain::{Message, MessageId, ThreadId};
+use mail_logic::reader::{Options, Pages, Printable, Remote};
 use mail_logic::when::HourCycle;
 use mail_mime::Parsed;
-use mail_reader::{Options, Pages, Remote, Sheet};
 use mail_store::{SqliteStore, Store};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -58,10 +58,10 @@ pub fn document(
 }
 
 /// The document's options for `pages`, with the hours as `clock` writes them: the rest as
-/// [`Options::new`] has them. `mail-mime` is below [`HourCycle`] and is told it as a bool.
+/// [`Options::new`] has them.
 pub fn options(pages: Pages, clock: HourCycle) -> Options<'static> {
     Options {
-        twelve_hour: clock == HourCycle::H12,
+        clock,
         ..Options::new(pages, LABELS)
     }
 }
@@ -103,7 +103,7 @@ pub fn of_messages_with(
     let fetched = match pictures {
         Some(pictures) if consented.contains(&true) => {
             let wanted =
-                mail_reader::remote_images(&documents(messages, &parsed, &consented, &none));
+                mail_logic::reader::remote_images(&documents(messages, &parsed, &consented, &none));
             if wanted.is_empty() {
                 none.clone()
             } else {
@@ -117,7 +117,7 @@ pub fn of_messages_with(
             .first()
             .map(|message| message.subject.clone())
             .unwrap_or_default(),
-        html: mail_reader::print_with(
+        html: mail_logic::reader::print_with(
             &documents(messages, &parsed, &consented, &fetched),
             zone,
             now,
@@ -133,12 +133,12 @@ fn documents<'a>(
     parsed: &'a [Option<Parsed>],
     consented: &[bool],
     fetched: &'a BTreeMap<String, String>,
-) -> Vec<Sheet<'a>> {
+) -> Vec<Printable<'a>> {
     messages
         .iter()
         .zip(parsed)
         .zip(consented)
-        .map(|((message, parsed), consented)| Sheet {
+        .map(|((message, parsed), consented)| Printable {
             message,
             parsed: parsed.as_ref(),
             remote: if *consented {
@@ -224,36 +224,4 @@ pub fn write_file_into(
     bytes: &[u8],
 ) -> Result<PathBuf, CoreError> {
     crate::attach::create_unique(dir, &file_name_with(subject, extension), bytes)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use mail_logic::when::time_of_day;
-
-    #[test]
-    fn a_printout_writes_its_hours_as_the_rest_of_mail_does() {
-        // `mail-mime` writes the header's date itself, below `when::time_of_day`; this holds the
-        // two to the same words, midnight and noon included.
-        let zone = jiff::tz::Offset::from_seconds(8 * 3600)
-            .unwrap()
-            .to_time_zone();
-        for (hour, minute) in [(0, 0), (12, 0), (14, 5), (9, 30), (23, 59)] {
-            let at = jiff::civil::date(2026, 9, 22)
-                .at(hour, minute, 0, 0)
-                .to_zoned(zone.clone())
-                .unwrap()
-                .timestamp();
-            for clock in [HourCycle::H12, HourCycle::H23] {
-                let html = mail_reader::print_with(&[], &zone, at, &options(Pages::Flow, clock));
-                let there = at.to_zoned(zone.clone());
-                let line = format!(
-                    "Printed {} {} +08:00",
-                    there.strftime("%a, %-d %b %Y"),
-                    time_of_day(&there, clock)
-                );
-                assert!(html.contains(&line), "{clock:?}: {line} not in {html}");
-            }
-        }
-    }
 }

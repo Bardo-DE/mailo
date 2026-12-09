@@ -420,11 +420,11 @@ pub enum RemoveUnedited {
     AfterMessageIsDeleted,
 }
 
-impl From<PreferPlainText> for mail_reader::Prefer {
+impl From<PreferPlainText> for mail_logic::reader::Prefer {
     fn from(plain: PreferPlainText) -> Self {
         match plain {
-            PreferPlainText::On => mail_reader::Prefer::Plain,
-            PreferPlainText::Off => mail_reader::Prefer::Html,
+            PreferPlainText::On => mail_logic::reader::Prefer::Plain,
+            PreferPlainText::Off => mail_logic::reader::Prefer::Html,
         }
     }
 }

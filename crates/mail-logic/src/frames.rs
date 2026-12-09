@@ -3,9 +3,9 @@
 //! frame that draws it may render itself. The cache that holds the renderings is
 //! `mail_core::message::Frames`.
 
+use crate::reader::{FrameWords, Prefer, SanitizePolicy};
 use mail_domain::{BlobId, Message, ThreadId};
 use mail_mime::Parsed;
-use mail_reader::{FrameWords, Prefer, SanitizePolicy};
 use std::sync::Arc;
 
 /// What a rendering is cached under: the bytes, the policy, and which body was preferred.

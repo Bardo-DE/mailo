@@ -1,6 +1,7 @@
 //! A paste: clipboard HTML or plain text, turned into edits at the selection.
 
-use mail_reader::{Css, RemoteImages, SanitizePolicy, from_html, sanitize};
+use crate::reader::{SanitizePolicy, from_html, sanitize};
+use email_sanitize::{Css, RemoteImages};
 
 use crate::editor::convert::{nodes_from_blocks, nodes_from_plain};
 use crate::editor::doc::{Doc, Marks, Node, ParaKind, Pos, Range};
@@ -16,7 +17,7 @@ use crate::editor::text::{grapheme_len, node_len, runs_text};
 ///
 /// The sanitizer keeps the clipboard's inline styles, since a word processor writes bold and
 /// italic as a span's `font-weight` and `font-style`; `from_html` reads those two, and the size,
-/// colour and font only in the form mailo writes them (`mail_reader`'s block styles), and no more.
+/// colour and font only in the form mailo writes them (`crate::reader`'s block styles), and no more.
 pub(crate) fn paste(doc: &Doc, selection: Range, event: &InputEvent) -> Result<Edit, OpError> {
     let plain = || nodes_from_plain(event.data.as_deref().unwrap_or(""));
     let nodes = match &event.html {

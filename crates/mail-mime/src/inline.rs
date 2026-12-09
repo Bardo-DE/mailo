@@ -32,7 +32,7 @@ pub const INLINE_BUDGET: usize = 8 * 1024 * 1024;
 
 /// Replace `cid:` references in `html` with the bytes of the matching parts.
 ///
-/// Runs on **sanitized** HTML, after `mail-reader`'s `sanitize`. That order is deliberate: the sanitizer
+/// Runs on **sanitized** HTML, after `mail_logic::reader`'s `sanitize`. That order is deliberate: the sanitizer
 /// decides which URLs survive at all, and this only rewrites ones it already allowed. Running it
 /// first would mean handing the sanitizer a `data:` URI to re-judge, and feeding it something it
 /// did not see in the original message.

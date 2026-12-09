@@ -337,7 +337,7 @@ fn a_block_table_cell_in_a_narrow_frame_still_lays_out_its_text() {
     );
 }
 
-/// A frame's whole document as the reader builds it (`mail-reader`'s `frame_document`): the base
+/// A frame's whole document as the reader builds it (`mail_logic::reader`'s `frame_document`): the base
 /// sheet's rules that bear on width, then the sender's markup in the inset, in a `<body>` carrying
 /// `body_style`, the sender's own `<body>` style the sanitizer moves onto the frame's.
 fn document(body_style: &str, markup: &str) -> String {

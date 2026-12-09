@@ -2,8 +2,8 @@
 //! remote images come from. Making it from the stored mail and writing it to a file is
 //! `mail_core::html_document`'s.
 
+use crate::reader::Labels;
 use mail_domain::MessageId;
-use mail_reader::Labels;
 use std::collections::BTreeMap;
 
 /// What a printout says in front of a reader: the header rows, the counts, the notes where a
@@ -38,7 +38,7 @@ pub struct Printed {
 /// Where a printout's consented remote images come from.
 ///
 /// A remote image is a read receipt, so this is only ever built from the reader's consent: which
-/// messages it covers, and how to fetch what they show. [`mail_reader::remote_images`] lists what
+/// messages it covers, and how to fetch what they show. [`crate::reader::remote_images`] lists what
 /// the consented messages' printout would draw, and only that list is handed to `fetch`.
 pub struct Pictures<'a> {
     /// Whether the reader's consent to remote images covers this message.

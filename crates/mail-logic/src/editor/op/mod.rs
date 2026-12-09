@@ -6,7 +6,7 @@
 //! [`Op::InsertNodes`]: one insert of text cannot restore an object or a second paragraph.
 //! [`Op::Seq`] is several of these applied as one inverse.
 
-use mail_reader::{Align, FontFace, SafeUrl, TextColor, TextSize};
+use crate::reader::{Align, FontFace, SafeUrl, TextColor, TextSize};
 
 mod delete;
 mod nodes;

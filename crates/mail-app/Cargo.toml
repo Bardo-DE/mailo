@@ -153,7 +153,8 @@ image = { workspace = true, features = ["ico", "jpeg", "gif", "webp"] }
 # Reads the printed PDF back in the print test (`tests/app/lanes/print.rs`).
 pdfrum.workspace = true
 mail-mime.workspace = true
-mail-reader.workspace = true
+# `RemoteImages`, which the frame budget test starts from.
+email-sanitize.workspace = true
 # A watch's scratch directory (`background/tests.rs`).
 tempfile.workspace = true
 jiff.workspace = true

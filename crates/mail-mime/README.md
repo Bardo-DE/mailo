@@ -24,7 +24,7 @@ assert!(message.html.is_some());
 ```
 
 What a parsed message shows (sanitizing, blocks, the printed page) is
-`mailo-reader`'s.
+`mail_logic::reader`'s.
 
 Part of [mailo](https://github.com/Bardo-DE/mailo). Licensed under MIT or Apache-2.0, at your
 option.

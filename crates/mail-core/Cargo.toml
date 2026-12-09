@@ -46,7 +46,6 @@ mail-store.workspace = true
 # The OpenPGP and S/MIME halves are features of the library; this crate uses both.
 mail-mime.workspace = true
 email-headers.workspace = true
-mail-reader.workspace = true
 email-crypto = { workspace = true, features = ["openpgp", "smime"] }
 mail-archive.workspace = true
 mail-proto.workspace = true
@@ -92,6 +91,8 @@ pdfrum = { workspace = true, optional = true }
 mail-domain = { workspace = true, features = ["testing"] }
 # Seeding a store without writing SQL (`mail_store::testing`): the program never has it.
 mail-store = { workspace = true, features = ["testing"] }
+# `RemoteImages`, which a test of the frame cache starts from.
+email-sanitize.workspace = true
 # The doubles at the runtime's seams (`mail_runtime::testing`): the program never has them.
 mail-runtime = { workspace = true, features = ["testing"] }
 tempfile.workspace = true

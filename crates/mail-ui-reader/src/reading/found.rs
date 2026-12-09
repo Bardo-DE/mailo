@@ -24,7 +24,7 @@ use dioxus::prelude::*;
 use dioxus_native_dom::NodeHandle;
 use mail_client::search::{Found, MOST_FOUND, find_terms};
 use mail_domain::MessageId;
-use mail_reader::{FOUND_CURRENT, FOUND_MARK};
+use mail_logic::reader::{FOUND_CURRENT, FOUND_MARK};
 use mail_ui_kit::view::{Finding, Shell};
 use ui_components::base::time::{FRAME_SLACK, clock::sleep};
 

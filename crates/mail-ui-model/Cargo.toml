@@ -28,7 +28,6 @@ settings-types.workspace = true
 settings-store = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
 settings-store-fs.workspace = true
 serde.workspace = true
-mail-reader.workspace = true
 # The accounts service's account service, hosted in this process for the Add account window
 # (`add_account/host.rs`): what the window's sheet talks to, drawing nothing.
 account-core.workspace = true

@@ -12,7 +12,6 @@ members = [
   "crates/mail-pim",
   "crates/email-sanitize",
   "crates/email-quote",
-  "crates/mail-reader",
   "crates/mail-logic",
   "crates/mail-store",
   "crates/mail-net",
@@ -70,7 +69,6 @@ mail-mime   = { package = "mailo-mime", path = "crates/mail-mime", version = "0.
 mail-pim    = { package = "mailo-pim", path = "crates/mail-pim", version = "0.1.0" }
 email-sanitize = { path = "crates/email-sanitize", version = "0.1.0" }
 email-quote = { path = "crates/email-quote", version = "0.1.0" }
-mail-reader = { package = "mailo-reader", path = "crates/mail-reader", version = "0.1.0" }
 mail-logic = { package = "mailo-logic", path = "crates/mail-logic", version = "0.1.0" }
 mail-proto  = { package = "mailo-proto", path = "crates/mail-proto", version = "0.1.0" }
 mail-accounts = { path = "crates/mail-accounts" }
@@ -159,7 +157,7 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 hex = "0.4"
 hmac = "0.12"
 # The sanitizer, and the parser it is built on. `html5ever` is pinned to ammonia 4.2's own,
-# deliberately: what email-sanitize and mail-reader tokenize is the sanitizer's output, and it must
+# deliberately: what email-sanitize and mail-logic's reader tokenize is the sanitizer's output, and it must
 # be read by the same parser that wrote it, not another generation (a parser differential is where
 # mutation XSS lives). ammonia does not re-export html5ever, so it is named here. If an ammonia
 # bump moves it, move this line in the same commit.

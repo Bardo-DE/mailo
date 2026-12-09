@@ -16,8 +16,8 @@ use mail_logic::frames::{Key, Sent, Unsealed};
 use crate::error::Logged;
 use mail_domain::{Message, ThreadId};
 use mail_logic::frames::FRAME_WORDS;
+use mail_logic::reader::{FrameBody, Prefer, SanitizePolicy, Source, frame_of};
 use mail_mime::Parsed;
-use mail_reader::{FrameBody, Prefer, SanitizePolicy, Source, frame_of};
 use mail_store::{SqliteStore, Store};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -339,8 +339,8 @@ impl Frames {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use email_sanitize::RemoteImages;
     use mail_domain::BlobId;
-    use mail_reader::RemoteImages;
 
     fn html(n: usize) -> Arc<FrameBody> {
         Arc::new(FrameBody::Present {

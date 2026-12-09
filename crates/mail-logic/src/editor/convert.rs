@@ -1,9 +1,9 @@
 //! Paste and the HTML round trip: blocks in, editor nodes out.
 //!
-//! [`mail_reader::from_html`] speaks [`Block`]. The composer speaks [`Node`]. This is the
+//! [`crate::reader::from_html`] speaks [`Block`]. The composer speaks [`Node`]. This is the
 //! lossy direction used when the clipboard is HTML and when a written document is read back.
 
-use mail_reader::{Block, ListKind, ParaStyle, Span};
+use crate::reader::{Block, ListKind, ParaStyle, Span};
 
 use crate::editor::doc::{
     Check, ImageRef, Layout, Level, Mark, Marks, Node, Object, ParaKind, Presence, Run, Table,
@@ -147,10 +147,10 @@ fn push_blocks(blocks: &[Block], within: Within, out: &mut Vec<Node>) {
             }
             Block::Image { src, alt, .. } => {
                 let src = match src {
-                    mail_reader::ImgSrc::Remote(url) => ImageRef::new(url.as_str()),
+                    crate::reader::ImgSrc::Remote(url) => ImageRef::new(url.as_str()),
                     // A draft's own image, reopened: named by its part, as the HTML wrote it.
-                    mail_reader::ImgSrc::Inline(uri) => ImageRef::of_cid(uri.cid()),
-                    mail_reader::ImgSrc::Blocked { host } => ImageRef::new(host.clone()),
+                    crate::reader::ImgSrc::Inline(uri) => ImageRef::of_cid(uri.cid()),
+                    crate::reader::ImgSrc::Blocked { host } => ImageRef::new(host.clone()),
                 };
                 out.push(Node::Object(Object::Image {
                     src,

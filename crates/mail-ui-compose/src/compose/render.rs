@@ -18,7 +18,7 @@ use ui_components::style::icon::render::Glyph;
 use super::float::{object_items, pick_object};
 use super::page::{Float, Fold, Page};
 use mail_logic::editor::{Check, Layout, Mark, Node, Object, Op, ParaKind, Pos, Range, Run};
-use mail_reader::{Align, TextSize};
+use mail_logic::reader::{Align, TextSize};
 use mail_ui_kit::menu::Floating;
 
 #[cfg(any(test, feature = "testing"))]
@@ -496,8 +496,8 @@ fn Obj(n: usize, object: Object, menu: bool, quoted: Fold, page: Signal<Page>) -
 }
 
 /// A quoted block's words, for the unfolded original.
-fn words(block: &mail_reader::Block) -> String {
-    use mail_reader::{Block, Span};
+fn words(block: &mail_logic::reader::Block) -> String {
+    use mail_logic::reader::{Block, Span};
     fn spans(parts: &[Span], out: &mut String) {
         for part in parts {
             match part {

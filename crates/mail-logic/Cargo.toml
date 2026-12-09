@@ -23,15 +23,29 @@ email-crypto.workspace = true
 mail-archive.workspace = true
 mail-mime.workspace = true
 email-headers.workspace = true
+# Sanitizing untrusted HTML and finding a reply's quoted tail are libraries of their own; the
+# reader (`reader`) is mailo's policy over them (what it keeps, the words, the frame's document).
+email-sanitize.workspace = true
+email-quote.workspace = true
+ammonia.workspace = true
+base64.workspace = true
+# Already here through ammonia. Parses the URLs in a message's links and images, which are untrusted.
+url.workspace = true
+# `%XX` in a tracking parameter's name (`reader/block/tracking.rs`).
+percent-encoding.workspace = true
+# Pinned to ammonia's own, deliberately (the workspace's `html5ever`, which says why): the block
+# parser reads the sanitizer's output, so it must tokenize it with the same parser that produced
+# it, as email-sanitize does. ammonia does not re-export html5ever, so neither can take it from there.
+html5ever.workspace = true
 # The media type of a file from its name (`compose.rs`): a table, no I/O.
 mime_guess.workspace = true
 mail-pim.workspace = true
 mail-proto.workspace = true
-mail-reader.workspace = true
 thiserror.workspace = true
 jiff.workspace = true
 serde.workspace = true
-# The words a one-time code is found by (`otp.toml`) are data, parsed once.
+# The words a one-time code is found by (`otp.toml`) and the reader's tracking words
+# (`tracking.toml`) are data, parsed once.
 toml.workspace = true
 # The registered domain of a host, for the brand check and the link pill. Chosen over `publicsuffix`,
 # which needs the list shipped and parsed at run time; this one compiles the list in, so a check

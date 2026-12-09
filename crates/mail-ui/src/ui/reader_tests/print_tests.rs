@@ -6,7 +6,7 @@ use dioxus::prelude::*;
 use dioxus_core::{ElementId, VirtualDom};
 use mail_client::testing::{SqliteStore, Store};
 use mail_domain::*;
-use mail_reader::Pages;
+use mail_logic::reader::Pages;
 use mail_ui_reader::print::tool::{PrintChoice, ROWS, job_of};
 use mail_ui_reader::print::{Job, PrintMenu, SAVED_AS, Sources, build, save_into, started};
 use std::sync::Arc;

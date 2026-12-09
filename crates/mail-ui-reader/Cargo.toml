@@ -41,7 +41,6 @@ mail-ui-kit.workspace = true
 mail-mime.workspace = true
 email-headers.workspace = true
 email-quote.workspace = true
-mail-reader.workspace = true
 email-crypto = { workspace = true, features = ["openpgp", "smime"] }
 mail-pim.workspace = true
 # `CalendarStore`, which the calendar seam (`calendar.rs`) is built over.

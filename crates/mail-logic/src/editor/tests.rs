@@ -12,10 +12,10 @@ mod menus;
 mod strategies;
 mod writers;
 
-use mail_reader::{
-    Align, FontFace, RemoteImages, SafeUrl, SanitizePolicy, TextColor, TextSize, from_html,
-    sanitize,
+use crate::reader::{
+    Align, FontFace, SafeUrl, SanitizePolicy, TextColor, TextSize, from_html, sanitize,
 };
+use email_sanitize::RemoteImages;
 use proptest::prelude::*;
 
 use super::*;

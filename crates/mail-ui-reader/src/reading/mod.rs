@@ -28,7 +28,7 @@ use mail_client::Snapshot;
 use mail_client::message::{INLINE_BYTES, Sent};
 use mail_client::query::{Conversation, Messages};
 use mail_domain::*;
-use mail_reader::FrameBody;
+use mail_logic::reader::FrameBody;
 use mail_ui_kit::cache::{use_frames, use_looks};
 use mail_ui_kit::press::on_primary;
 use mail_ui_kit::text::{attachment_rows, stamp};
@@ -443,7 +443,8 @@ pub fn Reader(
                 _ if !may => false,
                 Some(body) if body.blocked_remote() => true,
                 Some(body) if showing && body.frame_html().is_some() => {
-                    frame(mail_reader::SanitizePolicy::FRAME).is_some_and(|it| it.blocked_remote())
+                    frame(mail_logic::reader::SanitizePolicy::FRAME)
+                        .is_some_and(|it| it.blocked_remote())
                 }
                 _ => false,
             };

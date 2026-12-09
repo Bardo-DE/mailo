@@ -1,7 +1,7 @@
 //! Setting an inline mark, a link, a size, a colour or a font over a range, one paragraph at a
 //! time.
 
-use mail_reader::{FontFace, SafeUrl, TextColor, TextSize};
+use crate::reader::{FontFace, SafeUrl, TextColor, TextSize};
 
 use super::{Op, check_range, covers, one_or_seq, paragraph_mut};
 use crate::editor::doc::{Doc, Mark, Marks, Node, Pos, Presence, Range, Run};

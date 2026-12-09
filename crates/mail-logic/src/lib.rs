@@ -42,6 +42,7 @@ pub mod picture;
 pub mod profile;
 pub mod protection;
 pub mod query;
+pub mod reader;
 pub mod receipt;
 pub mod recent;
 pub mod remedy;

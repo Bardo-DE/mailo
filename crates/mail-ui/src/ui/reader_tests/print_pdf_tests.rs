@@ -6,7 +6,7 @@ use crate::ui::fixtures::{acct_account, seeded};
 use mail_client::testing::{SqliteStore, Store};
 use mail_domain::*;
 use mail_logic::html_document::Printed;
-use mail_reader::{Pages, Script};
+use mail_logic::reader::{Pages, Script};
 use mail_ui_kit::original::{Consent, FetchImage, Got, ReaderNet};
 use mail_ui_reader::print::native_print::{
     BUSY, Dated, Printer, Sources, made, print_through, said,

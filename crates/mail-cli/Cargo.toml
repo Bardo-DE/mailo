@@ -27,7 +27,6 @@ mail-os.workspace = true
 mail-ui-model.workspace = true
 mail-mime.workspace = true
 email-headers.workspace = true
-mail-reader.workspace = true
 mail-proto.workspace = true
 mail-pim.workspace = true
 jiff.workspace = true

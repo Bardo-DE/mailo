@@ -112,7 +112,7 @@ allow = ["bzip2-1.0.6"]
 # (the reader's Original view), into a separate document with no scripts, no shared DOM and no
 # shared cascade. A parser differential there can at worst change markup inside the frame; it
 # cannot reach the window's own document, which is what this ban protects. Nothing in mailo
-# parses mail with 0.39, and nothing may: email-sanitize and mail-reader stay on ammonia's html5ever.
+# parses mail with 0.39, and nothing may: email-sanitize and mail-logic's reader stay on ammonia's html5ever.
 [[bans.deny]]
 name = "markup5ever_rcdom"
 reason = "Unsupported test DOM on html5ever 0.39; parsing ammonia 0.40 output with it is the mutation-XSS route this parser refused."

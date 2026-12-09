@@ -4,8 +4,8 @@
 //! character, including an emoji family joined by ZWJ.
 
 use crate::editor::text::normalize_runs;
-use mail_reader::block::Block;
-use mail_reader::{Align, FontFace, ParaStyle, SafeUrl, TextColor, TextSize};
+use crate::reader::block::Block;
+use crate::reader::{Align, FontFace, ParaStyle, SafeUrl, TextColor, TextSize};
 
 /// A heading's level. One, two, or three: deeper headings are not a thing this editor writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

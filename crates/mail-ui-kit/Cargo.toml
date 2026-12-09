@@ -38,7 +38,8 @@ mail-client.workspace = true
 mail-ui-model.workspace = true
 # What an import or an export says of itself (`files`), from the operating-system seams that draw nothing.
 mail-os.workspace = true
-mail-reader.workspace = true
+# The sanitizer's own settings (`RemoteImages`), named from the library that defines them.
+email-sanitize.workspace = true
 mail-mime.workspace = true
 serde.workspace = true
 # What the window logs; the program installs the one logger it goes through.

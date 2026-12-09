@@ -33,7 +33,6 @@ mail-store.workspace = true
 mail-mime.workspace = true
 email-headers.workspace = true
 email-crypto.workspace = true
-mail-reader.workspace = true
 mail-pim.workspace = true
 mail-runtime.workspace = true
 mail-net.workspace = true

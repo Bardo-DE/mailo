@@ -26,7 +26,7 @@ use mail_client::Client;
 #[cfg(any(test, feature = "testing"))]
 use mail_client::html_document::Printed;
 use mail_domain::ThreadId;
-use mail_reader::Pages;
+use mail_logic::reader::Pages;
 use mail_ui_kit::motion::{motion, tell_through};
 use std::path::Path;
 
@@ -230,7 +230,7 @@ pub mod native_print {
     ///
     /// Asked of the consent here, on the blocking thread, and not when the click came: what is
     /// printed is what stands when the print is made. Only the messages the grant covers are
-    /// fetched for, only the images their printout draws (`mail_reader::remote_images`), and if
+    /// fetched for, only the images their printout draws (`mail_logic::reader::remote_images`), and if
     /// the grant is taken back while they come, none of them is drawn.
     pub fn made(
         client: &mail_client::Client,

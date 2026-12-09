@@ -5,9 +5,10 @@
 //! the composer edits one, and [`crate::signature`] puts a signature into one when From changes,
 //! whether or not a composer is open on the draft.
 
+use crate::reader::{Block, Dir, ParaStyle, SanitizePolicy, Span, from_html, sanitize};
+use email_sanitize::RemoteImages;
 use mail_domain::Draft;
 use mail_mime::{Delsp, ParsedPart, unflow};
-use mail_reader::{Block, Dir, ParaStyle, RemoteImages, SanitizePolicy, Span, from_html, sanitize};
 
 use crate::editor::{Doc, Node, Object, ParaKind, nodes_from_blocks, nodes_from_plain, runs_text};
 

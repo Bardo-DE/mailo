@@ -4,7 +4,7 @@
 use super::{Job, print, save};
 use dioxus::prelude::*;
 use mail_domain::ThreadId;
-use mail_reader::Pages;
+use mail_logic::reader::Pages;
 use mail_ui_kit::menu::anchor_at;
 use ui_components::host::measure::MountedRef;
 use ui_components::prelude::*;

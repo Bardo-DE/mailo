@@ -309,9 +309,11 @@ pub(super) fn key_taken(
         Some(Heard::Own(Own::Outdent)) => styling::indentation(page, Nest::Out),
         Some(Heard::Own(Own::QuoteMore)) => styling::quote_level(page, Nest::In),
         Some(Heard::Own(Own::QuoteLess)) => styling::quote_level(page, Nest::Out),
-        Some(Heard::Own(Own::AlignLeft)) => styling::align(page, mail_reader::Align::Left),
-        Some(Heard::Own(Own::AlignCenter)) => styling::align(page, mail_reader::Align::Center),
-        Some(Heard::Own(Own::AlignRight)) => styling::align(page, mail_reader::Align::Right),
+        Some(Heard::Own(Own::AlignLeft)) => styling::align(page, mail_logic::reader::Align::Left),
+        Some(Heard::Own(Own::AlignCenter)) => {
+            styling::align(page, mail_logic::reader::Align::Center)
+        }
+        Some(Heard::Own(Own::AlignRight)) => styling::align(page, mail_logic::reader::Align::Right),
         // ⌘+ and ⌘− are the window's zoom, which its shell answers before the page hears them;
         // where they do reach the body they size the text, as in Apple Mail.
         Some(Heard::Own(Own::TextBigger) | Heard::Standard(StandardAction::Bigger)) => {
@@ -561,7 +563,7 @@ fn link(mut page: Signal<Page>) {
             _ => return,
         }
     };
-    let Ok(url) = typed.parse::<mail_reader::SafeUrl>() else {
+    let Ok(url) = typed.parse::<mail_logic::reader::SafeUrl>() else {
         page.write().notice = Some(format!("“{typed}” isn’t a web or mail link"));
         return;
     };

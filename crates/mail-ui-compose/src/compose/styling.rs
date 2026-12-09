@@ -17,7 +17,7 @@ use mail_logic::editor::{
     Caret, Marks, Nest, Op, Range, align_at, code_tab, indent, marks_at_start, quote, step_size,
     tab,
 };
-use mail_reader::{Align, FontFace, TextColor, TextSize};
+use mail_logic::reader::{Align, FontFace, TextColor, TextSize};
 use mail_ui_kit::actions::{Own, hint_own};
 use mail_ui_kit::menu::{MenuItem, Right, menu_items};
 use mail_ui_kit::press::on_primary;
