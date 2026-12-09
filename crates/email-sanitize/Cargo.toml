@@ -11,6 +11,8 @@ readme = "README.md"
 include = ["src/**", "tests/**", "LICENSE-*", "README.md", "Cargo.toml"]
 keywords = ["email", "html", "sanitize", "css", "xss"]
 categories = ["email", "text-processing", "web-programming"]
+# Each test binary is named below: a new `tests/*.rs` is not a binary of its own but a module of one.
+autotests = false
 
 [dependencies]
 ammonia.workspace = true
@@ -27,6 +29,10 @@ proptest.workspace = true
 [package.metadata.docs.rs]
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
+
+[[test]]
+name = "sanitize"
+path = "tests/sanitize/main.rs"
 
 [lints.rust]
 unsafe_code = "forbid"

@@ -31,36 +31,3 @@ mod sender_trust;
 mod sending;
 mod sign_in_check;
 mod sync_path;
-
-/// The tests that keep a binary of their own, each saying why at its top.
-const OWN_BINARY: &[&str] = &["seed_scenario.rs"];
-
-/// A new `tests/*.rs` is a new binary, linking everything again: it belongs here as a module.
-#[test]
-fn every_integration_test_is_in_this_binary() {
-    let tests = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
-    let mut stray: Vec<String> = std::fs::read_dir(&tests)
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| {
-            if path.is_dir() {
-                path.join("main.rs").exists()
-                    && path
-                        .file_name()
-                        .is_some_and(|name| name != "core" && name != "engine")
-            } else {
-                path.extension().is_some_and(|ext| ext == "rs")
-                    && path
-                        .file_name()
-                        .and_then(|name| name.to_str())
-                        .is_none_or(|name| !OWN_BINARY.contains(&name))
-            }
-        })
-        .map(|path| path.display().to_string())
-        .collect();
-    stray.sort();
-    assert!(
-        stray.is_empty(),
-        "a test binary of its own; fold it into tests/core/ as a module: {stray:?}"
-    );
-}

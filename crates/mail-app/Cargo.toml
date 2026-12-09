@@ -9,6 +9,8 @@ rust-version.workspace = true
 description = "A desktop mail client: IMAP, POP3, JMAP and SMTP over a local SQLite store"
 repository = "https://github.com/Bardo-DE/mailo"
 authors = ["Po Hsuan Lai <pohsuanlai0208@gmail.com>"]
+# Each test binary is named below: a new `tests/*.rs` is not a binary of its own but a module of one.
+autotests = false
 
 # Packaging for `cargo deb` and `cargo generate-rpm`, both external tools (`scripts/package.sh`).
 # Metadata only: neither adds a dependency to the build. Asset sources are relative to this
@@ -168,6 +170,10 @@ mail-ui-reader.workspace = true
 mail-ui-compose.workspace = true
 tokio = { workspace = true, features = ["sync"] }
 account-core.workspace = true
+
+[[test]]
+name = "app"
+path = "tests/app/main.rs"
 
 [lints]
 workspace = true

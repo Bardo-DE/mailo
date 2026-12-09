@@ -184,38 +184,25 @@ window (`docs/desktop-member.md`).
 
 ## Crates
 
-The workspace is nine crates under `crates/`. The sans-I/O crates never open a socket, read a
+The workspace is 31 crates under `crates/`. The sans-I/O crates never open a socket, read a
 clock or spawn a task, and `scripts/check-boundary.sh` fails CI if one of them reaches tokio,
-rusqlite, dioxus, reqwest or keyring (the table of allowed dependencies is `scripts/boundary.toml`).
+rusqlite, dioxus, reqwest or keyring (the rules are in `scripts/boundary.toml`).
 
-Published libraries (each package is named `mailo-*`; its folder keeps the `crates/mail-*` name):
+Libraries for crates.io, each usable on its own:
 
 | Crate | For |
 | --- | --- |
-| `mailo-domain` (`crates/mail-domain`) | The vocabulary: accounts, messages, folders, rules, drafts, identifiers. Pure data and functions. |
 | `email-headers` (`crates/email-headers`) | What a message's header block says: its fields as bytes, legacy 8-bit charsets, `List-Unsubscribe`, `Authentication-Results`, read-receipt requests and `mailto:` links, with limits on what it reads. |
 | `bimi` (`crates/bimi`) | The BIMI DNS record, and the rule that says whether a message may show its sender's logo. |
 | `email-crypto` (`crates/email-crypto`) | OpenPGP and S/MIME (behind features), and the mark-certificate check behind BIMI logos: bytes in, values out. |
-| `mailo-archive` (`crates/mail-archive`) | mbox, Maildir, `.emlx`, Thunderbird and Takeout archives, read and written without touching a file. |
-| `mailo-proto` (`crates/mail-proto`) | Sans-I/O protocol machines for IMAP, POP3, SMTP, ManageSieve, and JMAP's requests and responses: bytes in, "what I need next" out. |
-| `mailo-pim` (`crates/mail-pim`) | vCard, iCalendar invitations and the WebDAV/CardDAV conversation, as text in and values out. |
 | `email-sanitize` (`crates/email-sanitize`) | Untrusted email HTML made safe to show: an allowlist sanitizer on ammonia, a CSS scrub that removes everything that fetches or runs, and limits on what it reads. |
 | `email-quote` (`crates/email-quote`) | Where the quoted tail of a reply starts, in plain text and HTML, and the line that introduces it ("On Monday, Ada wrote:") in many languages. No dependencies. |
-| `mailo-logic` (`crates/mail-logic`) | The decisions that need no I/O: how an instant is written for a reader, what an undo reverses, how a typed time and a typed search line are read, ranked and marked, what the junk filter's words say, when a rule may send on its own, what a filter means, and how a received message becomes what is read (`mail_logic::reader`: untrusted HTML sanitized over `email-sanitize` and lowered to blocks, the reply fold over `email-quote`, the reader's frame and the printed page). A clock or a store is passed in, never reached for. |
 
-Not published, app-side: `mailo-mime` (`crates/mail-mime`: MIME parsing and building into mailo's domain values, iMIP and read-receipt answers), `mail-accounts` (where mailo's mail types meet the accounts service's: the
-conversions between them, and the decisions over what the service says, as discovery's answers,
-the add-account sheet's draft, which provider an address is on and the invitation's calendar; pure), `mail-store` (SQLite, FTS5, the outbox), `mail-net` (sockets, TLS, DNS and
-the HTTP clients, with the lookups that are one fetch; no store), `mail-secrets` (the keyrings, the
-OAuth clients, sign-in and token renewal; no store), `mail-runtime` (the protocol drivers over
-them, and the BIMI and key lookups), `mail-agent` (the per-user watch's lock and door, and the
-desktop notifications that announce new mail), `mail-core` (everything the application does, with no window or terminal),
-`mail-client` (the one door to mail: values already read, kept read as the store changes, and the
-calls the window makes), `mail-ui` (the window, with no store in its dependencies), `mail-appkit`
-(macOS only: the one place that needs `unsafe`, for the AppKit delegate), `mail-cli` (the command
-line), `mail-intents` (what the desktop's intent router asks of mailo over D-Bus) and `mail-app` (the
-`mailo` binary: it makes the client and hands it to the window, and starts the command line or the
-intents provider).
+Not published, mailo's own, pure (no socket, clock, disk or task): `mail-domain` (the vocabulary of accounts, messages, folders, rules, drafts, identifiers; pure data and functions), `mail-mime` (MIME parsing and building into mailo's domain values, iMIP and read-receipt answers), `mail-archive` (mbox, Maildir, `.emlx`, Thunderbird and Takeout archives, read and written without touching a file), `mail-proto` (Sans-I/O protocol machines for IMAP, POP3, SMTP, ManageSieve, and JMAP's requests and responses: bytes in, "what I need next" out), `mail-pim` (vCard, iCalendar invitations and the WebDAV/CardDAV conversation, as text in and values out), `mail-logic` (The decisions that need no I/O: how an instant is written for a reader, what an undo reverses, how a typed time and a typed search line are read, ranked and marked, what the junk filter's words say, when a rule may send on its own, what a filter means, and how a received message becomes what is read (`mail_logic::reader`: untrusted HTML sanitized over `email-sanitize` and lowered to blocks, the reply fold over `email-quote`, the reader's frame and the printed page). A clock or a store is passed in, never reached for) and `mail-accounts` (where mailo's mail types meet the accounts service's: the conversions between them, and the decisions over what the service says, as discovery's answers, the add-account sheet's draft, which provider an address is on and the invitation's calendar).
+
+Not published, with effects: `mail-store` (SQLite, FTS5, the outbox), `mail-net` (sockets, TLS, DNS and the HTTP clients, with the lookups that are one fetch; no store), `mail-secrets` (the keyrings, the OAuth clients, sign-in and token renewal; no store), `mail-runtime` (the protocol drivers over them, and the BIMI and key lookups), `mail-agent` (the per-user watch's lock and door, and the desktop notifications that announce new mail) and `mail-core` (everything the application does, with no window or terminal).
+
+Not published, the program: `mail-client` (the one door to mail: values already read, kept read as the store changes, and the calls the window makes), `mail-os` (the process: the one tokio runtime, the environment, and the platform's hand-offs), `mail-ui-model`, `mail-ui-kit`, `mail-ui-reader`, `mail-ui-compose`, `mail-ui-list`, `mail-ui-settings` and `mail-ui` (the window, with no store in its dependencies), `mail-appkit` (macOS only: the one place that needs `unsafe`, for the AppKit delegate), `mail-cli` (the command line), `mail-intents` (what the desktop's intent router asks of mailo over D-Bus) and `mail-app` (the `mailo` binary: it makes the client and hands it to the window, and starts the command line or the intents provider).
 
 ## Contributing
 

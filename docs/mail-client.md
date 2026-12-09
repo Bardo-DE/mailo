@@ -18,7 +18,7 @@ has to remember to read again after a write.
   in-process background watch writes through the window's own store, so mail it fetched did not
   move `revision`. The client hears its own process's commits by subscribing to the store and
   other processes' by watching the file.
-- About 15 `edge::block_on` calls in `ui` waited on the network on the UI thread.
+- `ui` waited on the network on the UI thread, with a blocking call for each request.
 
 ## Crates
 
@@ -243,8 +243,8 @@ Each leaves the app working.
    `Client::reach`; a client never told reaches them with no keyring): a folder fetched now, a
    body, a part, a drain, rules pushed, a key looked up, a server search, an unsubscribe,
    discovery, adding, signing in and removing an account, and the passes and watches the fetch
-   seams lend (`net().pass()`, `net().listen()`). No `edge::block_on` or `edge::mail` is left in
-   `ui`.
+   seams lend (`net().pass()`, `net().listen()`). `ui` makes no blocking call and builds no
+   `Mail` of its own.
    **b.** `revision` goes: what moved is the client's to say (`Client::moved`). The window
    follows it in one root signal (`live::moved`), which every memo and component that still reads
    the store itself reads; nobody bumps anything by hand, and a write the window makes moves it
@@ -255,6 +255,6 @@ Each leaves the app working.
 5. The fence: `ui`, `settings` and the platform seams (the launcher's count, the mail-link
    handler, another program's hand-off, the damaged-settings gate, the words of a finished
    import or export) move to `mail-ui`, whose dependencies hold no store. The program makes the
-   client over the store it opened, reaching servers as `edge` says, and hands it to the window
+   client over the store it opened, reaching servers on the runtime `mail_os::process` owns, and hands it to the window
    with whose mail it is (`window::open`, `ui::Program`); every window, a test's included, is
    handed a client and never a store.

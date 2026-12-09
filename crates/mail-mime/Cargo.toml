@@ -1,5 +1,5 @@
 [package]
-name = "mailo-mime"
+name = "mail-mime"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
@@ -7,14 +7,9 @@ rust-version.workspace = true
 authors.workspace = true
 repository.workspace = true
 description = "mailo's email messages in and out: MIME parsing into mailo's domain values, message building, Graph drafts, iMIP and read-receipt answers."
-readme = "README.md"
-# mailo's own glue (it names `mail-domain`): the standalone parts are `email-headers` and `bimi`.
-keywords = ["email", "mime", "mdn"]
-categories = ["email", "parser-implementations", "encoding"]
-
-# Published as mailo-mime; used in code as `mail_mime`, as the workspace always has.
-[lib]
-name = "mail_mime"
+publish = false
+# Each test binary is named below: a new `tests/*.rs` is not a binary of its own but a module of one.
+autotests = false
 
 [dependencies]
 mail-domain.workspace = true
@@ -39,6 +34,10 @@ jiff.workspace = true
 proptest.workspace = true
 # Legacy-charset headers in `tests/mime/raw_headers.rs`.
 encoding_rs.workspace = true
+
+[[test]]
+name = "mime"
+path = "tests/mime/main.rs"
 
 [lints]
 workspace = true

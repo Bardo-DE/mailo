@@ -108,8 +108,8 @@ pub enum Incoming {
 
 /// How an HTTP request carries the account's secret.
 ///
-/// The secret itself is a [`Credential::Password`] either way, kept in the keyring under
-/// [`SecretPurpose::IncomingPassword`]; this says only which header it travels in.
+/// The secret itself is the account's password either way, kept in the keyring by `mail-secrets`
+/// under its incoming-password slot; this says only which header it travels in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HttpAuth {

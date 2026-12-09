@@ -1,9 +1,0 @@
-# mail-core files that name a terminal command in a string: `mailo account add …`, `mailo sync`,
-# and so on.
-#
-# None do. A failure that has a remedy says so with a value (`mail_core::Remedy`,
-# `CoreError::remedy`) and the front end words it; `mail-app`'s `cli::remedy` is where the terminal
-# names the command. This file stays so the check keeps its two-way shape, and stays empty:
-# scripts/check-boundary.sh fails on a mail-core file with such a string.
-#
-# One repository-relative path per line.

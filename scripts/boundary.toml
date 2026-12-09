@@ -1,32 +1,11 @@
-# The dependency boundary, as one table. `scripts/check-boundary.sh` compares it with
-# `cargo metadata` and fails on any difference, in either direction.
-#
-# [crates.X]  every workspace crate, and the workspace crates it may depend on.
-#   deps  normal and build dependencies (optional ones too: what Cargo.toml declares, whatever
-#         features are on).
-#   dev   dependencies used only by tests, examples and benches. Listed apart so a test seam
-#         is visible as one; a crate that is in `deps` is not repeated here. A crate's dev-dependency
-#         on itself (to turn on a feature in its tests) is not an edge and is not listed.
-#   Adding a dependency to a Cargo.toml means adding it here, in the same change: that is the
-#   point. A line here that Cargo.toml no longer has fails too, so the table cannot go stale.
-#   External crates are not listed here; they are held by the two forbid lists below.
+# The dependency boundary: what a crate may never reach or name. `scripts/check-boundary.sh` checks
+# these rules against `cargo metadata` and `cargo tree`. External crates are held by the same two lists.
 #
 # [[forbid]]         `crates` reach none of `reach_none`, through any chain of dependencies of
 #                    any kind (what `cargo tree -p X -i Y` finds). Names are packages, workspace or
 #                    not, and may use shell-style `*`. A crate listed in `crates` is skipped when it is itself in `reach_none`.
-#                    Where the table already keeps an edge out, this is the guard that a later
-#                    table edit cannot let it back in through a third crate.
 # [[forbid_direct]]  `crates` declare none of `names` (shell-style `*` allowed) in any
 #                    dependency table, dev included.
-#
-# Not written as rules because they are the absence of lines in the table below: the app-side
-# crates (`mail-app`, `mail-cli`, `mail-intents`) go through `mail-core`'s `Mail`
-# handle and `mail-client` and name none of mail-store, mail-net, mail-secrets or mail-runtime,
-# dev-dependencies included (a test seeds a store through `mail_core::fixtures`); the
-# window's crates, `mail-ui-model` too, name none of those nor `mail-core` or `mail-agent` (a test
-# seeds through `mail_client::testing`); and `mail-cli`, `mail-intents` and the
-# `mail-ui*` crates do not name `mail-app` or one another's process crates: `mail-app` is the
-# process over them.
 
 # --- What may not be reached --------------------------------------------------------------------
 
@@ -34,14 +13,14 @@
 # vocabulary or the UI kit's capability probe (the desktop's accounts daemon), nor anyview (the attachment
 # peek and its card): only `mail-ui-reader` draws, behind its `anyview` feature.
 [[forbid]]
-crates = ["mailo-domain", "mailo-mime", "email-headers", "bimi", "email-crypto", "mailo-archive", "mailo-proto", "mailo-pim", "email-sanitize", "email-quote", "mailo-logic", "mail-accounts"]
+crates = ["mail-domain", "mail-mime", "email-headers", "bimi", "email-crypto", "mail-archive", "mail-proto", "mail-pim", "email-sanitize", "email-quote", "mail-logic", "mail-accounts"]
 reach_none = ["tokio", "rusqlite", "dioxus", "reqwest", "keyring-core", "account-client", "account-dbus", "ui-desktop", "zbus", "anyview-core", "anyview-peek"]
 
 # The pure crates that are published stand alone: they reach nothing of the desktop's accounts
 # service (the `account-*` and `base-*` packages of its repository) and not `mail-accounts`, the
 # one unpublished crate that meets it. What they need of an account is `mail-domain`'s own.
 [[forbid]]
-crates = ["mailo-domain", "mailo-mime", "email-headers", "bimi", "email-crypto", "mailo-archive", "mailo-proto", "mailo-pim", "email-sanitize", "email-quote", "mailo-logic"]
+crates = ["mail-domain", "mail-mime", "email-headers", "bimi", "email-crypto", "mail-archive", "mail-proto", "mail-pim", "email-sanitize", "email-quote", "mail-logic"]
 reach_none = ["account-*", "base-*", "mail-accounts"]
 
 # `mail-core` may use tokio and the network, but nothing that draws: the window's toolkit, the
@@ -97,22 +76,48 @@ names = ["dioxus*", "ui-*", "blitz*", "anyview*"]
 # one place.
 [[forbid_direct]]
 crates = ["email-crypto"]
-names = ["mailo-domain"]
+names = ["mail-domain"]
 
 # `email-sanitize` and `email-quote` are libraries for any mail program: they name no mailo crate
 # (not the domain's types, not the parser, not the reader that is mailo's policy over them), so
 # they can be published and used on their own.
 [[forbid_direct]]
 crates = ["email-sanitize", "email-quote"]
-names = ["mailo-*"]
+names = ["mail-*"]
 
 # `email-headers` and `bimi` are libraries for any mail program too: they name no mailo
-# crate but each other, so they stay free of `mailo-domain` (mailo's vocabulary) and
-# `mailo-mime` (the glue over it), and can be published and used on their own. That is also what
-# lets `mailo-domain` depend on `email-crypto`, which reads headers through `email-headers`.
+# crate but each other, so they stay free of `mail-domain` (mailo's vocabulary) and
+# `mail-mime` (the glue over it), and can be published and used on their own. That is also what
+# lets `mail-domain` depend on `email-crypto`, which reads headers through `email-headers`.
 [[forbid_direct]]
 crates = ["email-headers", "bimi"]
-names = ["mailo-domain", "mailo-mime", "email-crypto", "mailo-archive", "mailo-proto", "mailo-pim", "email-sanitize", "email-quote", "mailo-logic"]
+names = ["mail-domain", "mail-mime", "email-crypto", "mail-archive", "mail-proto", "mail-pim", "email-sanitize", "email-quote", "mail-logic"]
+
+# The app-side crates go through `mail-core`'s `Mail` handle and `mail-client` and name none of
+# mail-store, mail-net, mail-secrets or mail-runtime, dev-dependencies included (a test seeds a
+# store through `mail_core::fixtures`).
+[[forbid_direct]]
+crates = ["mail-app", "mail-cli", "mail-intents"]
+names = ["mail-store", "mail-net", "mail-secrets", "mail-runtime"]
+
+# The window's crates, `mail-ui-model` too, name none of those nor `mail-core` or `mail-agent` (a
+# test seeds through `mail_client::testing`).
+[[forbid_direct]]
+crates = ["mail-ui-model", "mail-ui-kit", "mail-ui-reader", "mail-ui-compose", "mail-ui-list", "mail-ui-settings", "mail-ui"]
+names = ["mail-store", "mail-net", "mail-secrets", "mail-runtime", "mail-core", "mail-agent"]
+
+# `mail-app` is the process over the front-ends: none of them names it or another's process crate.
+[[forbid_direct]]
+crates = ["mail-cli"]
+names = ["mail-app", "mail-intents"]
+
+[[forbid_direct]]
+crates = ["mail-intents"]
+names = ["mail-app", "mail-cli"]
+
+[[forbid_direct]]
+crates = ["mail-ui-model", "mail-ui-kit", "mail-ui-reader", "mail-ui-compose", "mail-ui-list", "mail-ui-settings", "mail-ui"]
+names = ["mail-app", "mail-cli", "mail-intents"]
 
 # `mail-store` is the only crate that speaks SQL: above it the store is a typed API, and a test
 # that needs a row asks `mail_store::testing`.
@@ -124,117 +129,3 @@ names = ["rusqlite"]
 [[forbid_direct]]
 crates = ["mail-core"]
 names = ["rpassword"]
-
-# --- What may be depended on --------------------------------------------------------------------
-
-# The pure crates: sans-I/O, no runtime, no network, no store, nothing that draws.
-
-# Names a key and what a signature covers with `email-crypto`'s plain types, and nothing of its
-# crypto stack: it is there with no format on.
-[crates.mailo-domain]
-deps = ["email-crypto"]
-
-[crates.email-headers]
-deps = []
-
-[crates.bimi]
-deps = ["email-headers"]
-
-[crates.mailo-mime]
-deps = ["mailo-domain", "email-headers"]
-
-[crates.email-crypto]
-deps = ["email-headers"]
-
-[crates.mailo-archive]
-deps = ["mailo-domain"]
-
-[crates.mailo-proto]
-deps = ["mailo-domain"]
-
-# Where mailo's mail types meet the accounts service's: the conversions, and the decisions made
-# over what the service says (discovery, the add-account sheet, the invitation's calendar).
-[crates.mail-accounts]
-deps = ["mailo-domain", "mailo-logic", "mailo-proto"]
-
-[crates.mailo-pim]
-deps = ["mailo-domain"]
-
-[crates.email-sanitize]
-deps = []
-
-[crates.email-quote]
-deps = []
-
-[crates.mailo-logic]
-deps = ["mailo-archive", "email-crypto", "mailo-domain", "email-headers", "mailo-mime", "mailo-pim", "mailo-proto", "email-quote", "email-sanitize"]
-
-# Between the pure crates and the core: the store, the wire, the secrets, the drivers.
-
-[crates.mail-store]
-deps = ["email-crypto", "mailo-domain"]
-
-[crates.mail-net]
-deps = ["email-crypto", "mailo-domain", "mailo-proto"]
-
-[crates.mail-secrets]
-deps = ["email-crypto", "mail-net", "mailo-domain"]
-
-[crates.mail-runtime]
-deps = ["mail-accounts", "mail-net", "mail-secrets", "mail-store", "mailo-archive", "bimi", "email-crypto", "mailo-domain", "email-headers", "mailo-logic", "mailo-mime", "mailo-pim", "mailo-proto"]
-
-# The core, the agent and the one client the front-ends share.
-
-[crates.mail-core]
-deps = ["mail-accounts", "mail-net", "mail-runtime", "mail-secrets", "mail-store", "mailo-archive", "email-crypto", "mailo-domain", "email-headers", "mailo-logic", "mailo-mime", "mailo-pim", "mailo-proto"]
-dev = ["email-sanitize"]
-
-[crates.mail-agent]
-deps = ["mail-core", "mail-secrets", "mail-store", "mailo-domain", "mailo-logic"]
-
-[crates.mail-client]
-deps = ["mail-accounts", "mail-agent", "mail-core", "mail-net", "mail-runtime", "mail-secrets", "mail-store", "email-crypto", "mailo-domain", "email-headers", "mailo-logic", "mailo-mime", "mailo-pim", "mailo-proto"]
-
-# The app layer: OS integration, the shared toolkit-free pieces, the front-ends' process.
-
-[crates.mail-os]
-deps = ["mail-appkit", "mail-client", "mail-core", "mailo-domain", "mailo-logic", "mailo-proto"]
-
-[crates.mail-appkit]
-deps = []
-
-[crates.mail-intents]
-deps = ["mail-client", "mail-core", "mail-os", "mail-ui-model", "mailo-domain", "mailo-logic"]
-
-[crates.mail-cli]
-deps = ["mail-accounts", "mail-agent", "mail-client", "mail-core", "mail-os", "mail-ui-model", "email-crypto", "mailo-domain", "email-headers", "mailo-logic", "mailo-mime", "mailo-pim", "mailo-proto"]
-dev = ["mailo-archive"]
-
-[crates.mail-app]
-deps = ["mail-agent", "mail-cli", "mail-client", "mail-core", "mail-intents", "mail-os", "mail-ui", "mail-ui-kit", "mail-ui-model", "mailo-domain", "mailo-logic"]
-dev = ["mail-accounts", "mail-ui-compose", "mail-ui-reader", "email-sanitize", "mailo-mime"]
-
-# The window: the state, the kit, the feature crates, the shell.
-
-[crates.mail-ui-model]
-deps = ["mail-accounts", "mail-client", "mailo-domain", "email-headers", "mailo-logic"]
-
-[crates.mail-ui-kit]
-deps = ["mail-accounts", "mail-client", "mail-os", "mail-ui-model", "email-crypto", "email-sanitize", "mailo-domain", "mailo-logic", "mailo-mime"]
-
-[crates.mail-ui-reader]
-deps = ["mail-appkit", "mail-client", "mail-os", "mail-ui-kit", "mail-ui-model", "email-crypto", "mailo-domain", "email-headers", "mailo-logic", "mailo-mime", "mailo-pim", "email-quote"]
-
-[crates.mail-ui-compose]
-deps = ["mail-client", "mail-os", "mail-ui-kit", "mail-ui-model", "email-crypto", "mailo-domain", "mailo-logic", "mailo-mime"]
-
-[crates.mail-ui-list]
-deps = ["mail-client", "mail-ui-kit", "mail-ui-model", "mailo-domain", "mailo-logic", "mailo-proto"]
-
-[crates.mail-ui-settings]
-deps = ["mail-client", "mail-os", "mail-ui-kit", "mail-ui-model", "mailo-domain", "mailo-logic", "mailo-pim", "mailo-proto"]
-
-[crates.mail-ui]
-deps = ["mail-appkit", "mail-client", "mail-os", "mail-ui-compose", "mail-ui-kit", "mail-ui-list", "mail-ui-model", "mail-ui-reader", "mail-ui-settings", "email-crypto", "mailo-domain", "mailo-logic", "mailo-pim", "mailo-proto"]
-dev = ["mail-accounts", "mailo-archive", "email-headers", "email-sanitize"]
-

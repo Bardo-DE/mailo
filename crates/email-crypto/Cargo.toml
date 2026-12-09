@@ -11,6 +11,8 @@ readme = "README.md"
 include = ["src/**", "tests/**", "LICENSE-*", "README.md", "Cargo.toml"]
 keywords = ["email", "openpgp", "smime", "pgp", "bimi"]
 categories = ["email", "cryptography"]
+# Each test binary is named below: a new `tests/*.rs` is not a binary of its own but a module of one.
+autotests = false
 
 [dependencies]
 # Reading and writing the header block of the message that is signed or encrypted
@@ -112,6 +114,10 @@ serde_json.workspace = true
 [package.metadata.docs.rs]
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
+
+[[test]]
+name = "crypto"
+path = "tests/crypto/main.rs"
 
 [lints.rust]
 unsafe_code = "forbid"

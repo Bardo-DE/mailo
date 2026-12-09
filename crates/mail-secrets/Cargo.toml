@@ -6,6 +6,8 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+# Each test binary is named below: a new `tests/*.rs` is not a binary of its own but a module of one.
+autotests = false
 
 # The credentials: where a secret is kept, which OAuth client this build signs in as, a sign-in
 # and a token kept fresh. It names no store: `scripts/check-boundary.sh` holds it to that.
@@ -86,6 +88,10 @@ account-secrets = { workspace = true, features = ["testing", "keyring"] }
 tokio = { workspace = true, features = ["full", "test-util"] }
 tempfile.workspace = true
 url.workspace = true
+
+[[test]]
+name = "secrets"
+path = "tests/secrets/main.rs"
 
 [lints]
 workspace = true

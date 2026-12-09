@@ -1,9 +1,17 @@
 # A decision here is a function of its arguments. The time and any fresh id arrive as values, so
 # a clock or a random id drawn inside the crate is a lint error under the gate's `-D warnings`.
+# The crate also reads no environment and writes to no terminal (`print_stdout` and `print_stderr`
+# are denied in its `[lints]`). The same file is in `mail-accounts`.
+allow-print-in-tests = true
 disallowed-methods = [
     { path = "jiff::Timestamp::now", reason = "the caller hands the time in" },
     { path = "jiff::Zoned::now", reason = "the caller hands the time in" },
     { path = "std::time::SystemTime::now", reason = "the caller hands the time in" },
     { path = "std::time::Instant::now", reason = "the caller hands the time in" },
     { path = "uuid::Uuid::new_v4", reason = "the caller hands the ids in" },
+    { path = "std::env::var", reason = "the caller hands the environment in" },
+    { path = "std::env::var_os", reason = "the caller hands the environment in" },
+    { path = "std::env::current_exe", reason = "the caller hands the program's path in" },
+    { path = "std::io::stdout", reason = "the caller words and prints; a library returns a value" },
+    { path = "std::io::stderr", reason = "the caller words and prints; a library returns a value" },
 ]

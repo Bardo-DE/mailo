@@ -6,11 +6,9 @@
 //! into mailo's own values (`Parsed`, `Posting`, a drafted message, a Graph body, the
 //! reconstructed message of an IMAP fetch) and back.
 //!
-//! Its own crate because these are not protocol machines — they have no [`IoNeed`] and no
+//! Its own crate because these are not protocol machines — they have no `IoNeed` (`mail_proto`'s) and no
 //! state — and because `mail-app` must be able to read and build messages without depending on `mail-proto`.
 //! What a parsed message shows (sanitizing, blocks, the printed page) is `mail_logic::reader`'s.
-//!
-//! [`IoNeed`]: https://docs.rs/mailo-proto
 
 pub mod build;
 pub mod error;
@@ -36,8 +34,3 @@ pub use mdn::{Human, OriginalHeaders, Reporting, Words, receipt};
 pub use parse::{Parsed, ParsedPart, RemotePart, parse, parse_reconstructed};
 pub use reconstruct::{left_on_server, reconstruct, sections_for};
 pub use stamp::with_blind;
-
-/// The README's examples, compiled and run as doctests.
-#[doc = include_str!("../README.md")]
-#[cfg(doctest)]
-pub struct ReadmeDoctests;

@@ -11,6 +11,8 @@ readme = "README.md"
 include = ["src/**", "tests/**", "LICENSE-*", "README.md", "Cargo.toml"]
 keywords = ["email", "headers", "rfc5322", "unsubscribe", "mailto"]
 categories = ["email", "parser-implementations"]
+# Each test binary is named below: a new `tests/*.rs` is not a binary of its own but a module of one.
+autotests = false
 
 [dependencies]
 jiff.workspace = true
@@ -29,6 +31,10 @@ chardetng = { version = "1" }
 [package.metadata.docs.rs]
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
+
+[[test]]
+name = "headers"
+path = "tests/headers/main.rs"
 
 [lints.rust]
 unsafe_code = "forbid"

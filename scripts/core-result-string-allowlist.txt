@@ -1,8 +1,0 @@
-# mail-core files that still return `Result<String, String>`: the Ok is the words to print and the
-# Err is the words to fail with.
-#
-# None does now: every failure in mail-core is a `CoreError` (`crates/mail-core/src/error.rs`), and
-# the words are its `Display`. The list is empty and stays so: scripts/check-boundary.sh fails on a
-# mail-core file with the signature, and on any `Result<_, String>` at all.
-#
-# One repository-relative path per line.

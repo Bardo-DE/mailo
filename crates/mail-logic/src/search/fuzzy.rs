@@ -73,9 +73,7 @@ pub fn match_list(query: &str, haystacks: &[&str]) -> Vec<FuzzyHit> {
     hits
 }
 
-// A test times itself; a decision never reads the clock.
 #[cfg(test)]
-#[allow(clippy::disallowed_methods)]
 mod tests {
     use super::match_list;
 
@@ -164,14 +162,7 @@ mod tests {
             .collect();
         let refs: Vec<&str> = subjects.iter().map(String::as_str).collect();
         let query = "reprot";
-        let started = std::time::Instant::now();
         let hits = match_list(query, &refs);
-        let elapsed = started.elapsed();
-        eprintln!(
-            "nucleo-matcher match_list: {} subjects, query {query:?}: {elapsed:?}, {} hits",
-            subjects.len(),
-            hits.len()
-        );
         assert!(!hits.is_empty());
     }
 }

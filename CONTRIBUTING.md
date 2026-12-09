@@ -31,7 +31,7 @@ Effects live at the edges, and the layering encodes that:
   `mail-core`.
 
 The libraries start no runtime, read no environment variable and keep no process-wide state.
-Their I/O is `async`, and `mail-app`'s `edge` owns the one runtime and the environment, handing
+Their I/O is `async`, and `mail_os::process` builds the one runtime and records the environment, handing
 them in through `mail_core::Mail`.
 
 ## The frozen interface
@@ -50,7 +50,7 @@ other work.
 - **Parse, don't validate.** Untrusted input becomes a type that cannot be wrong, once, at the
   boundary. A fallible constructor returns `Result`; one that cannot fail returns `Self`.
 - **Traits are seams.** A trait earns its place when two implementations are swapped at that
-  boundary (`Store`, `Backend`, `Secrets`). Closed vocabulary (`Op`, `Filter`, `RemoteRef`) is an
+  boundary (`Store`, `Backend`). Closed vocabulary (`Op`, `Filter`, `RemoteRef`) is an
   exhaustive enum, so a new variant lists every site that must change.
 - **Data apart from logic.** A type's own `impl` holds construction, derivation and accessors;
   a decision about several values is a free function or lives with the type that owns it.
@@ -93,9 +93,12 @@ between backing off, asking for reauthentication and giving up.
 
 ## Time
 
-`now: DateTime<Utc>` is an argument. There is no `Clock` trait and no `Utc::now()` below
-`mail-net`, `mail-secrets`, `mail-runtime` and the engines (`mail_core::engine`), tests included: tests use fixed instants. `Duration` for configured intervals,
-`chrono::TimeDelta` only for arithmetic on `DateTime`.
+`now: jiff::Timestamp` is an argument. There is no `Clock` trait and no `Timestamp::now()` in the
+pure crates (`mail-domain`, `mail-mime`, `email-headers`, `bimi`, `email-crypto`, `mail-archive`,
+`mail-proto`, `mail-pim`, `email-sanitize`, `email-quote`, `mail-logic` and `mail-accounts`), and
+`mail-logic` and `mail-accounts` hold it with clippy's `disallowed-methods` (their `clippy.toml`),
+tests included: tests use fixed instants. `std::time::Duration` is for configured intervals,
+`jiff::Span` for arithmetic on a `Timestamp` or `Zoned`.
 
 ## Naming
 
@@ -157,19 +160,18 @@ cargo test --doc --workspace
 for s in scripts/check-*.sh; do bash "$s"; done
 ```
 
-- `check-boundary.sh`: `scripts/boundary.toml` lists, for every workspace crate, the workspace
-  crates it may depend on (dev-dependencies apart), and the script compares it with
-  `cargo metadata`: a new dependency, or a table line Cargo.toml no longer has, fails. A new edge is
-  a deliberate edit to the table. The same file lists what a group of crates may never reach, through
-  any chain: the pure crates no tokio, rusqlite, dioxus, reqwest, keyring or bus; `mail-core` nothing
+- `check-boundary.sh`: `scripts/boundary.toml` lists what a group of crates may never reach, through
+  any chain (`[[forbid]]`), or name in their own `Cargo.toml` (`[[forbid_direct]]`): the pure crates no tokio, rusqlite, dioxus, reqwest, keyring or bus; `mail-core` nothing
   that draws; the lower crates no anyview; `mail-net` and `mail-secrets` no `mail-store`; no driver
   crate `mail-core`; the window's kit and feature crates nothing above or beside them. The app
-  crates and the window's crates name no store, runtime, engine or wire crate: that is the absence
-  of a line in the table.
+  crates and the window's crates name no store, runtime, engine or wire crate.
 - `check-source.sh`: the greps over sources that are not dependencies: no part of the window named
-  in the lower crates, anyview's paths, no runtime or terminal in a library, no SQL above
-  `mail-store`, and the ratchets on the `mail-core` code listed in `scripts/core-prose-allowlist.txt` and
-  `scripts/core-result-string-allowlist.txt`.
+  in the lower crates, anyview's paths, no runtime, environment read or terminal in `mail-core` and
+  the libraries under it, no `Result<_, String>` in `mail-core`, no SQL above `mail-store`, and the
+  word lists that live in data. What `mail-logic` and `mail-accounts` may call (a clock, a fresh
+  id, the environment, the terminal) is clippy's: their `clippy.toml` and `[lints]`.
+- Test binaries are named in each crate's `Cargo.toml` (`autotests = false` and a `[[test]]` for
+  each): a new test file is a module of a binary that is already there, not another binary.
 - `check-discards.sh`: in the library crates, a `let _ =`, `.ok()` or `unwrap_or_default()` with
   no comment on or above its line is counted against `scripts/discards.txt`. A fallible result
   is propagated, shown to the person, logged with `Logged::or_log`, or ignored with a reason.
@@ -182,8 +184,8 @@ for s in scripts/check-*.sh; do bash "$s"; done
   `[workspace.dependencies]` and used with `workspace = true`; one named by a single crate stays inline.
   CI also runs `cargo shear`, which fails on a dependency a crate does not use.
 
-A ratchet fails when a count rises, and also when it falls until the list is updated to match:
-the lists only shrink.
+A ratchet (`discards.txt`, `copy-literals.txt`) fails when a count rises, and also when it falls
+until the list is updated to match: the lists only shrink.
 
 ## Comments and copy
 

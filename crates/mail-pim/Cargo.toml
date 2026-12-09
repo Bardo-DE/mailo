@@ -1,5 +1,5 @@
 [package]
-name = "mailo-pim"
+name = "mail-pim"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
@@ -7,13 +7,9 @@ rust-version.workspace = true
 authors.workspace = true
 repository.workspace = true
 description = "vCard and iCalendar invitations, as pure text-in, values-out code."
-readme = "README.md"
-keywords = ["vcard", "icalendar", "carddav", "itip"]
-categories = ["email", "parser-implementations"]
-
-# Published as mailo-pim; used in code as `mail_pim`, as the workspace always has.
-[lib]
-name = "mail_pim"
+publish = false
+# Each test binary is named below: a new `tests/*.rs` is not a binary of its own but a module of one.
+autotests = false
 
 [dependencies]
 mail-domain.workspace = true
@@ -29,6 +25,10 @@ windows-zones.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
+
+[[test]]
+name = "pim"
+path = "tests/pim/main.rs"
 
 [lints]
 workspace = true

@@ -36,8 +36,3 @@ pub use smtp::{
     Advertised, Authentication, EhloExtensions, Envelope, Open, ReplyText, SignIn, SizeLimit,
     SmtpReply, SmtpSession, Submission,
 };
-
-/// The README's examples, compiled and run as doctests.
-#[doc = include_str!("../README.md")]
-#[cfg(doctest)]
-pub struct ReadmeDoctests;

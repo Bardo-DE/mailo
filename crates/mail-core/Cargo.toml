@@ -9,6 +9,8 @@ rust-version.workspace = true
 description = "The logic of mailo: sync, fetch state machines, accounts, compose, rules, search and the rest, with no window and no terminal in it"
 repository = "https://github.com/Bardo-DE/mailo"
 authors = ["Po Hsuan Lai <pohsuanlai0208@gmail.com>"]
+# Each test binary is named below: a new `tests/*.rs` is not a binary of its own but a module of one.
+autotests = false
 
 # The I/O-capable core between the pure crates (mail-domain, mail-mime, email-crypto, mail-archive, mail-proto, mail-pim) and
 # the two front-ends in `mail-app` (the window and the command line). It may use tokio
@@ -110,6 +112,18 @@ proptest.workspace = true
 # the WebSocket the runtime already speaks, at its version.
 tokio-tungstenite.workspace = true
 futures-util = { workspace = true, features = ["sink"] }
+
+[[test]]
+name = "core"
+path = "tests/core/main.rs"
+
+[[test]]
+name = "engine"
+path = "tests/engine/main.rs"
+
+[[test]]
+name = "seed_scenario"
+path = "tests/seed_scenario.rs"
 
 [lints]
 workspace = true

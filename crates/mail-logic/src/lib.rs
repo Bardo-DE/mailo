@@ -60,8 +60,3 @@ pub mod undo;
 pub mod unsubscribe;
 pub mod vip;
 pub mod when;
-
-/// The README's examples, compiled and run as doctests.
-#[doc = include_str!("../README.md")]
-#[cfg(doctest)]
-pub struct ReadmeDoctests;

@@ -3080,7 +3080,7 @@ version = "0.1.0"
 dependencies = [
  "aes 0.8.4",
  "aes-gcm",
- "base64 0.22.1",
+ "base64 0.23.1",
  "cbc 0.1.2",
  "cms",
  "const-oid 0.9.6",
@@ -5319,9 +5319,9 @@ dependencies = [
  "account-sheet",
  "base-url",
  "jiff",
- "mailo-domain",
- "mailo-logic",
- "mailo-proto",
+ "mail-domain",
+ "mail-logic",
+ "mail-proto",
  "thiserror 2.0.21",
 ]
 
@@ -5332,10 +5332,10 @@ dependencies = [
  "interprocess",
  "log",
  "mail-core",
+ "mail-domain",
+ "mail-logic",
  "mail-secrets",
  "mail-store",
- "mailo-domain",
- "mailo-logic",
  "notify-rust",
  "rustix",
  "serde",
@@ -5353,7 +5353,7 @@ name = "mail-app"
 version = "0.1.0"
 dependencies = [
  "account-core",
- "base64 0.22.1",
+ "base64 0.23.1",
  "blitz-dom",
  "dioxus",
  "email-sanitize",
@@ -5365,16 +5365,16 @@ dependencies = [
  "mail-cli",
  "mail-client",
  "mail-core",
+ "mail-domain",
  "mail-intents",
+ "mail-logic",
+ "mail-mime",
  "mail-os",
  "mail-ui",
  "mail-ui-compose",
  "mail-ui-kit",
  "mail-ui-model",
  "mail-ui-reader",
- "mailo-domain",
- "mailo-logic",
- "mailo-mime",
  "pdfrum",
  "settings-store-fs",
  "settings-types",
@@ -5407,6 +5407,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mail-archive"
+version = "0.1.0"
+dependencies = [
+ "jiff",
+ "mail-domain",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "mail-builder"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5425,16 +5434,16 @@ dependencies = [
  "log",
  "mail-accounts",
  "mail-agent",
+ "mail-archive",
  "mail-client",
  "mail-core",
+ "mail-domain",
+ "mail-logic",
+ "mail-mime",
  "mail-os",
+ "mail-pim",
+ "mail-proto",
  "mail-ui-model",
- "mailo-archive",
- "mailo-domain",
- "mailo-logic",
- "mailo-mime",
- "mailo-pim",
- "mailo-proto",
  "rand 0.8.8",
  "rpassword",
  "tempfile",
@@ -5458,15 +5467,15 @@ dependencies = [
  "mail-agent",
  "mail-client",
  "mail-core",
+ "mail-domain",
+ "mail-logic",
+ "mail-mime",
  "mail-net",
+ "mail-pim",
+ "mail-proto",
  "mail-runtime",
  "mail-secrets",
  "mail-store",
- "mailo-domain",
- "mailo-logic",
- "mailo-mime",
- "mailo-pim",
- "mailo-proto",
  "notify",
  "parking_lot",
  "reqwest",
@@ -5487,7 +5496,7 @@ dependencies = [
  "account-discover",
  "account-provider",
  "base-time",
- "base64 0.22.1",
+ "base64 0.23.1",
  "email-crypto",
  "email-headers",
  "email-sanitize",
@@ -5498,16 +5507,16 @@ dependencies = [
  "jiff",
  "log",
  "mail-accounts",
+ "mail-archive",
+ "mail-domain",
+ "mail-logic",
+ "mail-mime",
  "mail-net",
+ "mail-pim",
+ "mail-proto",
  "mail-runtime",
  "mail-secrets",
  "mail-store",
- "mailo-archive",
- "mailo-domain",
- "mailo-logic",
- "mailo-mime",
- "mailo-pim",
- "mailo-proto",
  "pdfrum",
  "proptest",
  "rand 0.8.8",
@@ -5526,6 +5535,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "mail-domain"
+version = "0.1.0"
+dependencies = [
+ "email-crypto",
+ "hex",
+ "jiff",
+ "mail-domain",
+ "proptest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "toml",
+ "url",
+ "uuid",
+]
+
+[[package]]
 name = "mail-intents"
 version = "0.1.0"
 dependencies = [
@@ -5534,16 +5560,67 @@ dependencies = [
  "log",
  "mail-client",
  "mail-core",
+ "mail-domain",
+ "mail-logic",
  "mail-os",
  "mail-ui-model",
- "mailo-domain",
- "mailo-logic",
  "serde",
  "serde_json",
  "tempfile",
  "toml",
  "uuid",
  "zbus",
+]
+
+[[package]]
+name = "mail-logic"
+version = "0.1.0"
+dependencies = [
+ "aho-corasick",
+ "ammonia",
+ "base64 0.23.1",
+ "email-crypto",
+ "email-headers",
+ "email-quote",
+ "email-sanitize",
+ "html5ever",
+ "jiff",
+ "mail-archive",
+ "mail-domain",
+ "mail-mime",
+ "mail-pim",
+ "mail-proto",
+ "mime_guess",
+ "nucleo-matcher",
+ "percent-encoding",
+ "proptest",
+ "psl",
+ "regex",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "toml",
+ "unicode-segmentation",
+ "url",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "mail-mime"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "email-headers",
+ "encoding_rs",
+ "jiff",
+ "mail-builder",
+ "mail-domain",
+ "mail-parser",
+ "mime_guess",
+ "proptest",
+ "thiserror 2.0.21",
+ "uuid",
 ]
 
 [[package]]
@@ -5554,7 +5631,7 @@ dependencies = [
  "account-core",
  "account-discover",
  "account-provider",
- "base64 0.22.1",
+ "base64 0.23.1",
  "email-crypto",
  "flate2",
  "hex",
@@ -5564,9 +5641,9 @@ dependencies = [
  "http-reqwest",
  "jiff",
  "log",
+ "mail-domain",
  "mail-net",
- "mailo-domain",
- "mailo-proto",
+ "mail-proto",
  "rand 0.8.8",
  "reqwest",
  "rustls",
@@ -5585,7 +5662,7 @@ dependencies = [
 name = "mail-os"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "block2 0.6.2",
  "dispatch2",
  "ed25519-dalek",
@@ -5594,9 +5671,9 @@ dependencies = [
  "mail-appkit",
  "mail-client",
  "mail-core",
- "mailo-domain",
- "mailo-logic",
- "mailo-proto",
+ "mail-domain",
+ "mail-logic",
+ "mail-proto",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
@@ -5620,13 +5697,46 @@ dependencies = [
 ]
 
 [[package]]
+name = "mail-pim"
+version = "0.1.0"
+dependencies = [
+ "encoding_rs",
+ "hex",
+ "jiff",
+ "mail-domain",
+ "percent-encoding",
+ "proptest",
+ "thiserror 2.0.21",
+ "windows-zones",
+]
+
+[[package]]
+name = "mail-proto"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "hex",
+ "idna",
+ "imap-proto",
+ "jiff",
+ "mail-domain",
+ "nom",
+ "percent-encoding",
+ "proptest",
+ "secrecy",
+ "serde_json",
+ "thiserror 2.0.21",
+ "uuid",
+]
+
+[[package]]
 name = "mail-runtime"
 version = "0.1.0"
 dependencies = [
  "account-client",
  "account-core",
  "account-provider",
- "base64 0.22.1",
+ "base64 0.23.1",
  "bimi",
  "blake3",
  "dav-proto",
@@ -5637,16 +5747,16 @@ dependencies = [
  "jiff",
  "log",
  "mail-accounts",
+ "mail-archive",
+ "mail-domain",
+ "mail-logic",
+ "mail-mime",
  "mail-net",
+ "mail-pim",
+ "mail-proto",
  "mail-runtime",
  "mail-secrets",
  "mail-store",
- "mailo-archive",
- "mailo-domain",
- "mailo-logic",
- "mailo-mime",
- "mailo-pim",
- "mailo-proto",
  "percent-encoding",
  "proptest",
  "psl",
@@ -5680,14 +5790,14 @@ dependencies = [
  "apple-native-keyring-store",
  "atomic-write-file",
  "base-time",
- "base64 0.22.1",
+ "base64 0.23.1",
  "dirs",
  "email-crypto",
  "jiff",
  "keyring-core",
+ "mail-domain",
  "mail-net",
  "mail-secrets",
- "mailo-domain",
  "oo7",
  "rand 0.8.8",
  "serde",
@@ -5713,8 +5823,8 @@ dependencies = [
  "hex",
  "jiff",
  "log",
+ "mail-domain",
  "mail-store",
- "mailo-domain",
  "parking_lot",
  "proptest",
  "rusqlite",
@@ -5736,7 +5846,7 @@ dependencies = [
  "account-provider",
  "account-sheet",
  "base-url",
- "base64 0.22.1",
+ "base64 0.23.1",
  "blitz-dom",
  "dioxus",
  "dioxus-native-dom",
@@ -5750,8 +5860,13 @@ dependencies = [
  "log",
  "mail-accounts",
  "mail-appkit",
+ "mail-archive",
  "mail-client",
+ "mail-domain",
+ "mail-logic",
  "mail-os",
+ "mail-pim",
+ "mail-proto",
  "mail-ui",
  "mail-ui-compose",
  "mail-ui-kit",
@@ -5759,11 +5874,6 @@ dependencies = [
  "mail-ui-model",
  "mail-ui-reader",
  "mail-ui-settings",
- "mailo-archive",
- "mailo-domain",
- "mailo-logic",
- "mailo-pim",
- "mailo-proto",
  "pdfrum",
  "rand 0.8.8",
  "regex",
@@ -5789,19 +5899,19 @@ dependencies = [
 name = "mail-ui-compose"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "dioxus",
  "email-crypto",
  "jiff",
  "keymap",
  "log",
  "mail-client",
+ "mail-domain",
+ "mail-logic",
+ "mail-mime",
  "mail-os",
  "mail-ui-kit",
  "mail-ui-model",
- "mailo-domain",
- "mailo-logic",
- "mailo-mime",
  "serde",
  "tempfile",
  "tokio",
@@ -5818,7 +5928,7 @@ dependencies = [
  "account-core",
  "account-provider",
  "arboard",
- "base64 0.22.1",
+ "base64 0.23.1",
  "blitz-dom",
  "dioxus",
  "dioxus-native-dom",
@@ -5831,11 +5941,11 @@ dependencies = [
  "log",
  "mail-accounts",
  "mail-client",
+ "mail-domain",
+ "mail-logic",
+ "mail-mime",
  "mail-os",
  "mail-ui-model",
- "mailo-domain",
- "mailo-logic",
- "mailo-mime",
  "rfd",
  "serde",
  "serde_json",
@@ -5864,11 +5974,11 @@ dependencies = [
  "keymap",
  "log",
  "mail-client",
+ "mail-domain",
+ "mail-logic",
+ "mail-proto",
  "mail-ui-kit",
  "mail-ui-model",
- "mailo-domain",
- "mailo-logic",
- "mailo-proto",
  "regex",
  "tokio",
  "ui-components",
@@ -5893,8 +6003,8 @@ dependencies = [
  "log",
  "mail-accounts",
  "mail-client",
- "mailo-domain",
- "mailo-logic",
+ "mail-domain",
+ "mail-logic",
  "serde",
  "serde_json",
  "settings-store",
@@ -5914,7 +6024,7 @@ dependencies = [
  "account-calendar",
  "anyview-core",
  "anyview-peek",
- "base64 0.22.1",
+ "base64 0.23.1",
  "blitz-dom",
  "dioxus",
  "dioxus-native-dom",
@@ -5927,13 +6037,13 @@ dependencies = [
  "log",
  "mail-appkit",
  "mail-client",
+ "mail-domain",
+ "mail-logic",
+ "mail-mime",
  "mail-os",
+ "mail-pim",
  "mail-ui-kit",
  "mail-ui-model",
- "mailo-domain",
- "mailo-logic",
- "mailo-mime",
- "mailo-pim",
  "reqwest",
  "tempfile",
  "tokio",
@@ -5953,13 +6063,13 @@ dependencies = [
  "keymap",
  "log",
  "mail-client",
+ "mail-domain",
+ "mail-logic",
  "mail-os",
+ "mail-pim",
+ "mail-proto",
  "mail-ui-kit",
  "mail-ui-model",
- "mailo-domain",
- "mailo-logic",
- "mailo-pim",
- "mailo-proto",
  "serde",
  "settings-types",
  "tokio",
@@ -5968,116 +6078,6 @@ dependencies = [
  "ui-components",
  "ui-host-hooks",
  "ui-settings",
-]
-
-[[package]]
-name = "mailo-archive"
-version = "0.1.0"
-dependencies = [
- "jiff",
- "mailo-domain",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "mailo-domain"
-version = "0.1.0"
-dependencies = [
- "email-crypto",
- "hex",
- "jiff",
- "mailo-domain",
- "proptest",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "toml",
- "url",
- "uuid",
-]
-
-[[package]]
-name = "mailo-logic"
-version = "0.1.0"
-dependencies = [
- "aho-corasick",
- "ammonia",
- "base64 0.22.1",
- "email-crypto",
- "email-headers",
- "email-quote",
- "email-sanitize",
- "html5ever",
- "jiff",
- "mailo-archive",
- "mailo-domain",
- "mailo-mime",
- "mailo-pim",
- "mailo-proto",
- "mime_guess",
- "nucleo-matcher",
- "percent-encoding",
- "proptest",
- "psl",
- "regex",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "toml",
- "unicode-segmentation",
- "url",
- "uuid",
- "zeroize",
-]
-
-[[package]]
-name = "mailo-mime"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "email-headers",
- "encoding_rs",
- "jiff",
- "mail-builder",
- "mail-parser",
- "mailo-domain",
- "mime_guess",
- "proptest",
- "thiserror 2.0.21",
- "uuid",
-]
-
-[[package]]
-name = "mailo-pim"
-version = "0.1.0"
-dependencies = [
- "encoding_rs",
- "hex",
- "jiff",
- "mailo-domain",
- "percent-encoding",
- "proptest",
- "thiserror 2.0.21",
- "windows-zones",
-]
-
-[[package]]
-name = "mailo-proto"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "hex",
- "idna",
- "imap-proto",
- "jiff",
- "mailo-domain",
- "nom",
- "percent-encoding",
- "proptest",
- "secrecy",
- "serde_json",
- "thiserror 2.0.21",
- "uuid",
 ]
 
 [[package]]

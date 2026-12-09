@@ -9,6 +9,8 @@ rust-version.workspace = true
 description = "The `mailo` command line: its words, what each command does, and what `mailo watch` keeps"
 repository = "https://github.com/Bardo-DE/mailo"
 authors = ["Po Hsuan Lai <pohsuanlai0208@gmail.com>"]
+# Each test binary is named below: a new `tests/*.rs` is not a binary of its own but a module of one.
+autotests = false
 
 # The terminal front end, over `mail-core`. It words nothing of the window and draws nothing: no
 # dioxus, no ds-*, no blitz, no the UI kit here, and no `mail-ui` (`scripts/check-boundary.sh`). What it
@@ -56,6 +58,10 @@ tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time
 tokio-util.workspace = true
 uuid = { workspace = true }
 mail-archive.workspace = true
+
+[[test]]
+name = "app"
+path = "tests/app/main.rs"
 
 [lints]
 workspace = true

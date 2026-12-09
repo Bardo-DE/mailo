@@ -29,5 +29,12 @@ thiserror.workspace = true
 [dev-dependencies]
 mail-domain = { workspace = true, features = ["testing"] }
 
-[lints]
-workspace = true
+# The workspace's lints, and no printing: a lints table cannot both inherit and add.
+[lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+todo = "allow"
+print_stdout = "deny"
+print_stderr = "deny"

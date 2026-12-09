@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
-# The dependency boundary: scripts/boundary.toml lists, for every workspace crate, the workspace
-# crates it may depend on, and this compares the list with `cargo metadata`. A new edge is a
-# deliberate edit to the table; an entry that no longer exists is a failure too, so the table
-# cannot go stale. The same file holds the few things a crate may never reach (tokio from a pure
-# crate, dioxus from the core), followed through every chain of dependencies.
+# The dependency boundary: scripts/boundary.toml lists what a crate may never reach or name
+# (tokio from a pure crate, dioxus from the core), followed through every chain of dependencies
+# and checked against `cargo metadata` and `cargo tree`.
 #
 # The greps over the sources that are not about dependencies are scripts/check-source.sh.
 set -uo pipefail
