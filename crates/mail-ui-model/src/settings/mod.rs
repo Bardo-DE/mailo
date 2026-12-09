@@ -36,7 +36,7 @@ use settings_store::{FileName, Format, SettingsDoc};
 use settings_store_fs::Store;
 use settings_types::AppName;
 use settings_types::schema::{AppId, FilePath, KeySpec, Page, Schema, SettingsSchema, WordLabels};
-// The root every settings call takes, named here for the callers (`mail-cli`) that hold one and
+// The root every settings call takes, named here for the callers (`mail_app::cli`) that hold one and
 // should not need `settings-store-fs` to say so.
 pub use settings_store_fs::ConfigRoot;
 use std::path::Path;

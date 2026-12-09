@@ -98,10 +98,6 @@ mail-logic.workspace = true
 # PDF previews and the desktop's notifications are mail-core features that the window and the watch use;
 # they stay on in a build without the desktop extras (`desktop`).
 mail-core = { workspace = true, features = ["desktop", "keyring", "pdf"] }
-# The command line, and `mailo watch`'s launcher badge the window keeps its Dock tile with.
-mail-cli.workspace = true
-# What the desktop's intent router asks of mailo, and the index the window keeps of the mail.
-mail-intents.workspace = true
 # The window, over the client.
 mail-ui.workspace = true
 # The window below its parts: its shell state, hooks and shared controls, which the program and its
@@ -118,6 +114,25 @@ ui-settings.workspace = true
 settings-types.workspace = true
 settings-store-fs.workspace = true
 jiff.workspace = true
+
+email-crypto.workspace = true
+mail-accounts.workspace = true
+mail-mime.workspace = true
+email-headers.workspace = true
+mail-proto.workspace = true
+mail-pim.workspace = true
+# The folder Open writes a part into before the system opens it: made fresh for each run, named so
+# no one can guess it, and only its owner's.
+tempfile.workspace = true
+# Already a dependency of every id type. Named here because `mailo unsubscribe` takes an id that
+# may be a message or a thread, and only the store can say which.
+uuid.workspace = true
+# The channel the watch is told of changed accounts by (`following.rs`).
+tokio = { workspace = true, features = ["sync"] }
+# A passphrase asked on the terminal with echo off (`pgp.rs`, `ask_tty`). Apache-2.0.
+rpassword = "7"
+serde.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 # Discovery's answers, which the add-account tests hand the window (`tests/app/native_add_account.rs`).
@@ -159,12 +174,31 @@ uuid = { workspace = true }
 # same tag.
 ui-lint.workspace = true
 ui-harness.workspace = true
-tokio = { workspace = true, features = ["sync"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "time"] }
 account-core.workspace = true
+
+# Keys and certificates the tests make for the commands to read.
+email-crypto = { workspace = true, features = ["testing", "openpgp"] }
+rand.workspace = true
+# The stop signal a test hands a pass (`CancellationToken`).
+tokio-util.workspace = true
+mail-archive.workspace = true
+toml.workspace = true
+
+[target.'cfg(not(any(target_os = "macos", windows)))'.dependencies]
+# The session bus the provider answers on and the index is pushed over. Already in the lock
+# through notify-rust and the keyring's Secret Service store. MIT.
+zbus.workspace = true
+# The stream of the bus's signals the provider is served over (`serve.rs`).
+futures-util.workspace = true
 
 [[test]]
 name = "app"
 path = "tests/app/main.rs"
+
+[[test]]
+name = "cli"
+path = "tests/cli/main.rs"
 
 [lints]
 workspace = true

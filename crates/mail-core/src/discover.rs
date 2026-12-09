@@ -5,7 +5,7 @@
 //! `mail_accounts::discover`'s. The lookup runs over mailo's own resolver and HTTP client
 //! (`crate::net::lookup`, which implements the two seams `account-discover` asks through). Saying
 //! what was found, and getting a yes before any of it is used, is the front-end's: at the
-//! terminal, `mail_cli::discover`.
+//! terminal, `mail_app::cli::discover`.
 
 mod jmap;
 mod offer;

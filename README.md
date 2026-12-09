@@ -202,7 +202,7 @@ Not published, mailo's own, pure (no socket, clock, disk or task): `mail-domain`
 
 Not published, with effects: `mail-store` (SQLite, FTS5, the outbox), and `mail-core` (everything the application does, with no window or terminal, in layers: `net` the sockets, TLS, DNS and HTTP clients; `secrets` the keyrings, OAuth clients, sign-in and token renewal; `runtime` the protocol drivers over them; the engines; `agent` the per-user watch and the desktop notifications; and `client`, the window's one door to mail: values already read, kept read as the store changes, and the calls the window makes).
 
-Not published, the program: `mail-os` (the process: the one tokio runtime, the environment, and the platform's hand-offs), `mail-ui-model`, `mail-ui-kit` and `mail-ui` (the window, with no store in its dependencies), `mail-appkit` (macOS only: the one place that needs `unsafe`, for the AppKit delegate), `mail-cli` (the command line), `mail-intents` (what the desktop's intent router asks of mailo over D-Bus) and `mail-app` (the `mailo` binary: it makes the client and hands it to the window, and starts the command line or the intents provider).
+Not published, the program: `mail-os` (the process: the one tokio runtime, the environment, and the platform's hand-offs), `mail-ui-model`, `mail-ui-kit` and `mail-ui` (the window, with no store in its dependencies), `mail-appkit` (macOS only: the one place that needs `unsafe`, for the AppKit delegate), and `mail-app` (the `mailo` binary: the window's process, the command line (`cli`) and what the desktop's intent router asks of mailo over D-Bus (`intents`)).
 
 ## Contributing
 

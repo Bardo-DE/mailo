@@ -152,7 +152,7 @@ fi
 # name the client alone (`mail_core::client`), and a grouped `use mail_core::{...}` is not written
 # there. Tests included.
 if grep -rnPz 'mail_core\s*::\s*(runtime|net|secrets)\b|mail_core\s*::\s*\{(?:[^{}]|\{[^{}]*\})*\b(runtime|net|secrets)\b' \
-  crates/mail-app crates/mail-cli crates/mail-intents --include='*.rs' -l; then
+  crates/mail-app --include='*.rs' -l; then
   echo "the program names mail-core's net, secrets or runtime: go through Mail and the client"
   fail=1
 fi
@@ -162,13 +162,30 @@ if grep -rnE 'mail_core\b' crates/mail-ui crates/mail-ui-kit crates/mail-ui-mode
   fail=1
 fi
 
-# And no terminal: the command line is `mail-cli`. `mail-core` returns typed outcomes
+# The program's front-ends that draw nothing, each once a crate of its own: the command line
+# (`mail_app::cli`) and the intents provider (`mail_app::intents`) name no other module of
+# `mail-app` (the window, the background watch, each other) and nothing of the window's crates
+# or the toolkit. `main.rs` is where they meet the window, and `intents/process.rs` where the
+# intents meet the process. Tests of the crate are not under these directories.
+for part in cli intents; do
+  if reaches_only "crates/mail-app/src/$part" "$part"; then
+    echo "mail-app's $part names another module of mail-app: it stands alone, and main.rs is where the front-ends meet"
+    fail=1
+  fi
+  if grep -rnE '\b(dioxus[a-z_]*|mail_ui|mail_ui_kit|ui_[a-z_]+|blitz[a-z_]*|anyview[a-z_]*)::' "crates/mail-app/src/$part" --include='*.rs' \
+    | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//'; then
+    echo "mail-app's $part names the window or the toolkit: the command line and the intents draw nothing"
+    fail=1
+  fi
+done
+
+# And no terminal: the command line is `mail_app::cli`. `mail-core` returns typed outcomes
 # that the cli words, takes a credential as a parameter or a callback instead of asking a person
 # at a tty, and prints nothing (it logs with `log::`). So no `print!`/`println!`/`eprint!`/
 # `eprintln!`, no `writeln!`/`write!` to stdout or stderr, no `rpassword`, no `/dev/tty`.
 if library_code crates/mail-core/src \
   | grep -E '\b(e?print(ln)?!)\(|std::io::(stdout|stderr)\(|io::(stdout|stderr)\(|rpassword|/dev/tty'; then
-  echo "mail-core touches the terminal: return a typed outcome and let mail-cli word and print it (log:: is fine)"
+  echo "mail-core touches the terminal: return a typed outcome and let the command line (mail_app::cli) word and print it (log:: is fine)"
   fail=1
 fi
 # Word lists are data, one home for each kind, read through a typed module with one matcher: the
@@ -191,7 +208,7 @@ fi
 # `raw_connection` that only `mail-store`'s own tests use. Comment lines are not
 # code and are not counted.
 if grep -rnE '\brusqlite\b|\.connection\(\)|\.reader\(\)|\braw_connection\b' \
-  crates/mail-core crates/mail-app crates/mail-cli crates/mail-intents crates/mail-os --include='*.rs' \
+  crates/mail-core crates/mail-app crates/mail-os --include='*.rs' \
   | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//'; then
   echo "SQL above mail-store: add the typed call to mail_store (or a seeding helper to mail_store::testing) instead"
   fail=1

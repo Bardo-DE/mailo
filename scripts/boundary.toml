@@ -34,11 +34,12 @@ reach_none = ["dioxus", "ui-components", "ui-settings", "ui-blitz", "blitz-dom",
 crates = ["mail-os"]
 reach_none = ["dioxus", "ui-components", "ui-settings", "ui-blitz", "blitz-dom", "dioxus-native-dom", "anyview-core", "anyview-peek", "mail-ui", "mail-ui-kit"]
 
-# `mail-ui-model` and `mail-cli` draw nothing and reach neither the window nor what it is drawn from.
+# `mail-ui-model` draws nothing and reaches neither the window nor what it is drawn from.
 # `settings-types`, `settings-store` and `settings-store-fs` (the settings-file libraries, which
-# know no `dioxus`) are allowed to them.
+# know no `dioxus`) are allowed to it. That the command line and the intents, modules of
+# `mail-app`, draw nothing either is scripts/check-source.sh's.
 [[forbid]]
-crates = ["mail-ui-model", "mail-cli"]
+crates = ["mail-ui-model"]
 reach_none = ["dioxus", "ui-components", "ui-shell", "ui-motion", "ui-blitz", "blitz-dom", "dioxus-native-dom", "anyview-core", "anyview-peek", "mail-ui", "mail-ui-kit"]
 
 # Below the core, and drawing nothing: anyview is `mail-ui`'s reader's alone.
@@ -55,12 +56,6 @@ reach_none = ["anyview-core", "anyview-peek"]
 [[forbid]]
 crates = ["mail-ui-kit"]
 reach_none = ["mail-ui", "mail-app"]
-
-# The command line and the intents draw nothing: neither names the toolkit (`mail-os`, which holds
-# the process, is held to it by its `forbid` above).
-[[forbid_direct]]
-crates = ["mail-cli", "mail-intents"]
-names = ["dioxus*", "ui-*", "blitz*", "anyview*"]
 
 # `email-crypto` speaks plain types, named by RFC 9580, RFC 8551 and Autocrypt: it names nothing of
 # mailo's vocabulary, so it can be published and used on its own. `mail-domain` uses its identifier
@@ -89,7 +84,7 @@ names = ["mail-domain", "mail-mime", "email-crypto", "mail-archive", "mail-proto
 # mail-store, dev-dependencies included (a test seeds a store through `mail_core::fixtures`). That
 # they name none of mail-core's drivers is scripts/check-source.sh's.
 [[forbid_direct]]
-crates = ["mail-app", "mail-cli", "mail-intents"]
+crates = ["mail-app"]
 names = ["mail-store"]
 
 # The window's crates, `mail-ui-model` too, name no mail-store (a test seeds through
@@ -99,26 +94,19 @@ names = ["mail-store"]
 crates = ["mail-ui-model", "mail-ui-kit", "mail-ui"]
 names = ["mail-store"]
 
-# `mail-app` is the process over the front-ends: none of them names it or another's process crate.
-[[forbid_direct]]
-crates = ["mail-cli"]
-names = ["mail-app", "mail-intents"]
-
-[[forbid_direct]]
-crates = ["mail-intents"]
-names = ["mail-app", "mail-cli"]
-
+# `mail-app` is the process over the front-ends: the window's crates do not name it. That its
+# command line and intents name neither each other nor the window is scripts/check-source.sh's.
 [[forbid_direct]]
 crates = ["mail-ui-model", "mail-ui-kit", "mail-ui"]
-names = ["mail-app", "mail-cli", "mail-intents"]
+names = ["mail-app"]
 
 # `mail-store` is the only crate that speaks SQL: above it the store is a typed API, and a test
 # that needs a row asks `mail_store::testing`.
 [[forbid_direct]]
-crates = ["mail-core", "mail-app", "mail-cli", "mail-intents", "mail-os"]
+crates = ["mail-core", "mail-app", "mail-os"]
 names = ["rusqlite"]
 
-# Prompting a person is `mail-cli`.
+# Prompting a person is the command line's (`mail_app::cli`).
 [[forbid_direct]]
 crates = ["mail-core"]
 names = ["rpassword"]

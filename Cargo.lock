@@ -5333,26 +5333,36 @@ dependencies = [
  "base64 0.23.1",
  "blitz-dom",
  "dioxus",
+ "email-crypto",
+ "email-headers",
  "email-sanitize",
+ "futures-util",
  "image",
  "jiff",
  "log",
  "mail-accounts",
- "mail-cli",
+ "mail-archive",
  "mail-core",
  "mail-domain",
- "mail-intents",
  "mail-logic",
  "mail-mime",
  "mail-os",
+ "mail-pim",
+ "mail-proto",
  "mail-ui",
  "mail-ui-kit",
  "mail-ui-model",
  "pdfrum",
+ "rand 0.8.8",
+ "rpassword",
+ "serde",
+ "serde_json",
  "settings-store-fs",
  "settings-types",
  "tempfile",
  "tokio",
+ "tokio-util",
+ "toml",
  "ui-blitz",
  "ui-components",
  "ui-harness",
@@ -5361,6 +5371,7 @@ dependencies = [
  "ui-settings",
  "ui-shell",
  "uuid",
+ "zbus",
 ]
 
 [[package]]
@@ -5395,32 +5406,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ccbc27cb02a58a311a404769a22f5abf63fe3173b290d80be7c534f9c7023151"
 dependencies = [
  "gethostname",
-]
-
-[[package]]
-name = "mail-cli"
-version = "0.1.0"
-dependencies = [
- "email-crypto",
- "email-headers",
- "jiff",
- "log",
- "mail-accounts",
- "mail-archive",
- "mail-core",
- "mail-domain",
- "mail-logic",
- "mail-mime",
- "mail-os",
- "mail-pim",
- "mail-proto",
- "mail-ui-model",
- "rand 0.8.8",
- "rpassword",
- "tempfile",
- "tokio",
- "tokio-util",
- "uuid",
 ]
 
 [[package]]
@@ -5523,26 +5508,6 @@ dependencies = [
  "toml",
  "url",
  "uuid",
-]
-
-[[package]]
-name = "mail-intents"
-version = "0.1.0"
-dependencies = [
- "futures-util",
- "jiff",
- "log",
- "mail-core",
- "mail-domain",
- "mail-logic",
- "mail-os",
- "mail-ui-model",
- "serde",
- "serde_json",
- "tempfile",
- "toml",
- "uuid",
- "zbus",
 ]
 
 [[package]]

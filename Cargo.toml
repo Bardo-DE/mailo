@@ -20,8 +20,6 @@ members = [
   "crates/mail-ui-model",
   "crates/mail-ui-kit",
   "crates/mail-ui",
-  "crates/mail-cli",
-  "crates/mail-intents",
   "crates/mail-app",
 ]
 
@@ -43,8 +41,6 @@ mail-os = { path = "crates/mail-os" }
 mail-ui-model = { path = "crates/mail-ui-model" }
 mail-ui-kit = { path = "crates/mail-ui-kit" }
 mail-ui = { path = "crates/mail-ui" }
-mail-cli = { path = "crates/mail-cli" }
-mail-intents = { path = "crates/mail-intents" }
 mail-core   = { path = "crates/mail-core", default-features = false }
 mail-domain = { path = "crates/mail-domain" }
 mail-archive = { path = "crates/mail-archive" }

@@ -8,7 +8,7 @@ use jiff::{
     Timestamp,
     tz::{Offset, TimeZone},
 };
-use mail_cli::compose as words;
+use mail_app::cli::compose as words;
 use mail_core::compose;
 use mail_core::compose::DraftError;
 use mail_core::{SqliteStore, Store};

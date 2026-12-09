@@ -64,7 +64,7 @@ fn main() {
     let command = if start.is_some() {
         None
     } else {
-        match mail_cli::parse(&args) {
+        match mail_app::cli::parse(&args) {
             Ok(command) => Some(command),
             Err(message) => {
                 eprintln!("{message}");
@@ -73,9 +73,9 @@ fn main() {
         }
     };
 
-    let command = match mail_cli::exec::prepare(command) {
-        Ok(mail_cli::exec::Prepared::Finished) => return,
-        Ok(mail_cli::exec::Prepared::Run(command)) => command,
+    let command = match mail_app::cli::exec::prepare(command) {
+        Ok(mail_app::cli::exec::Prepared::Finished) => return,
+        Ok(mail_app::cli::exec::Prepared::Run(command)) => command,
         Err(message) => {
             eprintln!("{message}");
             std::process::exit(1);
@@ -163,13 +163,13 @@ fn main() {
 
     let store = std::sync::Arc::new(store);
     // Every command is the cli's but `intents`: the steps that wait on the network or end the
-    // process live in `mail_cli::exec`. No command is the window.
+    // process live in `mail_app::cli::exec`. No command is the window.
     if let Some(command) = command {
         let done = match command {
             // The one command that is the intents' and not the cli's: the process is where the
             // two meet.
-            mail_cli::Command::Intents => mail_app::intents::serve(store),
-            command => mail_cli::exec::execute(store, command, Some(roots.config.as_path())),
+            mail_app::cli::Command::Intents => mail_app::intents::process::serve(store),
+            command => mail_app::cli::exec::execute(store, command, Some(roots.config.as_path())),
         };
         if let Err(message) = done {
             eprintln!("{message}");

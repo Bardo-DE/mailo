@@ -3,7 +3,7 @@
 //! `launcher/unity.rs`.
 
 use jiff::Timestamp;
-use mail_cli::session::unread;
+use mail_app::cli::session::unread;
 use mail_core::snooze;
 use mail_core::{Arrival, absorb};
 use mail_core::{SqliteStore, Store};
