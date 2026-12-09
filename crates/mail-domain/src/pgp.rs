@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 /// pasted.
 pub fn parse_fingerprint(text: &str) -> Result<Fingerprint, ParseFingerprintError> {
     let bytes = unhex(text)?;
-    Fingerprint::from_bytes(&bytes).ok_or_else(|| ParseFingerprintError::WrongLength {
+    Fingerprint::try_from(bytes.as_slice()).map_err(|_| ParseFingerprintError::WrongLength {
         text: text.to_owned(),
         what: "40- or 64-digit fingerprint",
     })

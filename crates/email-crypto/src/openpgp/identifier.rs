@@ -29,18 +29,6 @@ impl Fingerprint {
         }
     }
 
-    /// From raw bytes, by their length. `None` for any length that is not 20 or 32.
-    ///
-    /// The same as [`TryFrom<&[u8]>`](TryFrom).
-    #[must_use]
-    pub fn from_bytes(bytes: &[u8]) -> Option<Fingerprint> {
-        match bytes.len() {
-            20 => bytes.try_into().ok().map(Fingerprint::V4),
-            32 => bytes.try_into().ok().map(Fingerprint::V6),
-            _ => None,
-        }
-    }
-
     /// The key id a message names this key by in its encryption and signature packets.
     ///
     /// The last eight bytes of a version 4 fingerprint, and the first eight of a version 6 one
@@ -64,9 +52,14 @@ impl AsRef<[u8]> for Fingerprint {
 impl TryFrom<&[u8]> for Fingerprint {
     type Error = Error;
 
+    /// From raw bytes, by their length: 20 for a version 4 key, 32 for a version 6 key.
     fn try_from(bytes: &[u8]) -> Result<Fingerprint, Error> {
-        Fingerprint::from_bytes(bytes)
-            .ok_or_else(|| Error::openpgp("a fingerprint is 20 or 32 bytes"))
+        match bytes.len() {
+            20 => bytes.try_into().ok().map(Fingerprint::V4),
+            32 => bytes.try_into().ok().map(Fingerprint::V6),
+            _ => None,
+        }
+        .ok_or_else(|| Error::openpgp("a fingerprint is 20 or 32 bytes"))
     }
 }
 
@@ -174,8 +167,10 @@ mod tests {
 
     #[test]
     fn a_v4_key_id_is_the_fingerprints_tail() {
-        let fp = Fingerprint::from_bytes(
-            &hex::decode("0123456789ABCDEF0123456789ABCDEF01234567").unwrap(),
+        let fp = Fingerprint::try_from(
+            hex::decode("0123456789ABCDEF0123456789ABCDEF01234567")
+                .unwrap()
+                .as_slice(),
         )
         .unwrap();
         assert_eq!(fp.key_id().to_string(), "89ABCDEF01234567");
@@ -186,7 +181,7 @@ mod tests {
     fn a_v6_key_id_is_the_fingerprints_head() {
         let fp = Fingerprint::V6([0xAB; 32]);
         assert_eq!(fp.key_id(), KeyId::from([0xAB; 8]));
-        assert_eq!(Fingerprint::from_bytes(&[0; 7]), None);
+        assert!(Fingerprint::try_from(&[0u8; 7][..]).is_err());
     }
 
     #[test]

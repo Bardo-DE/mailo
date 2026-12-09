@@ -328,3 +328,35 @@ fn the_protected_headers_are_a_documented_default_with_an_override() {
     let opened = openpgp::open(&narrow, &keys).unwrap();
     assert!(!String::from_utf8_lossy(&opened.message).contains("Subject: The plan"));
 }
+
+#[test]
+fn verdicts_and_reasons_print_as_plain_words() {
+    use email_crypto::openpgp::KeyId;
+    assert_eq!(autocrypt::PreferEncrypt::Mutual.to_string(), "mutual");
+    assert_eq!(
+        autocrypt::PreferEncrypt::NoPreference.to_string(),
+        "nopreference"
+    );
+    assert_eq!(Coverage::Whole.to_string(), "the whole message");
+    assert_eq!(
+        openpgp::Verification::NoSignature.to_string(),
+        "no signature"
+    );
+    let id = KeyId::from([0xAB; 8]);
+    assert_eq!(
+        openpgp::Verification::UnknownKey {
+            issuer: id,
+            coverage: Coverage::Part
+        }
+        .to_string(),
+        "signed by unknown key ABABABABABABABAB, covering only part of the message"
+    );
+    assert_eq!(
+        openpgp::Encryption::Unreadable {
+            why: openpgp::UnreadableReason::Content
+        }
+        .to_string(),
+        "encrypted, and unreadable: the content failed its integrity check: damaged or tampered with"
+    );
+    assert_eq!(smime::Encryption::NotEncrypted.to_string(), "not encrypted");
+}

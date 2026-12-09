@@ -8,7 +8,8 @@ are arguments.
 A message is built and parsed with the mail library of your choice (it reads and writes the
 header block through [`email-headers`](https://crates.io/crates/email-headers)); this
 crate signs, encrypts, verifies and opens the bytes it made, as PGP/MIME or as S/MIME. It reports
-facts (a good signature names its signer); whom to trust, where a key came from and what to do
+facts (a good signature names its signer; every verdict and reason is a typed value that also
+prints as plain words); whom to trust, where a key came from and what to do
 about a failure are the caller's.
 
 ```rust
@@ -30,6 +31,7 @@ let signed = openpgp::sign(message, &signer, now, &Options::default(), &mut OsRn
 let keys = Keys::new(vec![key.public()], vec![]);
 let opened = openpgp::open(&signed, &keys).expect("a PGP/MIME message");
 assert!(matches!(opened.verification, Verification::Good { .. }));
+assert!(opened.verification.to_string().starts_with("good signature from key"));
 # Ok(())
 # }
 # #[cfg(not(feature = "openpgp"))]

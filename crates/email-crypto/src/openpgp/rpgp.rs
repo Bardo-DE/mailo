@@ -8,7 +8,7 @@ pub(super) fn pgp_error(e: pgp::errors::Error) -> Error {
 }
 
 pub(super) fn convert_fingerprint(fp: &pgp::types::Fingerprint) -> Option<Fingerprint> {
-    Fingerprint::from_bytes(fp.as_bytes())
+    Fingerprint::try_from(fp.as_bytes()).ok()
 }
 
 pub(super) fn convert_key_id(id: &pgp::types::KeyId) -> KeyId {

@@ -84,9 +84,8 @@ pub(crate) const CERT_BAG: Oid = oid("1.2.840.113549.1.12.10.1.3");
 pub(crate) const X509_CERTIFICATE: Oid = oid("1.2.840.113549.1.9.22.1");
 pub(crate) const LOCAL_KEY_ID: Oid = oid("1.2.840.113549.1.9.21");
 
-/// A human name for an algorithm identifier, for messages: its name when this module knows it,
-/// its dotted form otherwise.
-pub(crate) fn name(id: &Oid) -> String {
+/// The name this module knows an object identifier by, for messages.
+pub(crate) fn known_name(id: &Oid) -> Option<&'static str> {
     const NAMES: &[(Oid, &str)] = &[
         (MD5, "MD5"),
         (SHA1, "SHA-1"),
@@ -106,7 +105,13 @@ pub(crate) fn name(id: &Oid) -> String {
     NAMES
         .iter()
         .find(|(known, _)| known == id)
-        .map_or_else(|| id.to_string(), |(_, n)| (*n).to_owned())
+        .map(|(_, name)| *name)
+}
+
+/// A human name for an object identifier, for messages: its name when this module knows it,
+/// its dotted form otherwise.
+pub(crate) fn name(id: &Oid) -> String {
+    known_name(id).map_or_else(|| id.to_string(), str::to_owned)
 }
 
 /// `AuthEnvelopedData` (RFC 5083 §2.1): content encrypted and authenticated in one step.

@@ -50,7 +50,9 @@ pub mod to_domain {
             openpgp::Encryption::Decrypted => domain::Encryption::Decrypted,
             openpgp::Encryption::CannotDecrypt { to } => domain::Encryption::CannotDecrypt { to },
             openpgp::Encryption::Locked { key } => domain::Encryption::Locked { key },
-            openpgp::Encryption::Unreadable { why } => domain::Encryption::Unreadable { why },
+            openpgp::Encryption::Unreadable { why } => domain::Encryption::Unreadable {
+                why: why.to_string(),
+            },
             _ => domain::Encryption::Unreadable {
                 why: "an encryption this program does not know".to_owned(),
             },
@@ -108,11 +110,15 @@ pub mod to_domain {
         match why {
             smime::BadSignature::Altered => domain::BadSignature::Altered,
             smime::BadSignature::Forged => domain::BadSignature::Forged,
-            smime::BadSignature::Weak { algorithm } => domain::BadSignature::Weak { algorithm },
-            smime::BadSignature::Unsupported { algorithm } => {
-                domain::BadSignature::Unsupported { algorithm }
-            }
-            smime::BadSignature::Malformed { why } => domain::BadSignature::Malformed { why },
+            smime::BadSignature::Weak { algorithm } => domain::BadSignature::Weak {
+                algorithm: algorithm.to_string(),
+            },
+            smime::BadSignature::Unsupported { algorithm } => domain::BadSignature::Unsupported {
+                algorithm: algorithm.to_string(),
+            },
+            smime::BadSignature::Malformed { why } => domain::BadSignature::Malformed {
+                why: why.to_string(),
+            },
             _ => domain::BadSignature::Malformed {
                 why: "a failure this program does not know".to_owned(),
             },
@@ -160,10 +166,12 @@ pub mod to_domain {
             smime::Encryption::DecryptedAuthenticated => {
                 domain::SmimeEncryption::DecryptedAuthenticated
             }
-            smime::Encryption::CannotDecrypt { to } => {
-                domain::SmimeEncryption::CannotDecrypt { to }
-            }
-            smime::Encryption::Unreadable { why } => domain::SmimeEncryption::Unreadable { why },
+            smime::Encryption::CannotDecrypt { to } => domain::SmimeEncryption::CannotDecrypt {
+                to: to.iter().map(ToString::to_string).collect(),
+            },
+            smime::Encryption::Unreadable { why } => domain::SmimeEncryption::Unreadable {
+                why: why.to_string(),
+            },
             _ => domain::SmimeEncryption::Unreadable {
                 why: "an encryption this program does not know".to_owned(),
             },

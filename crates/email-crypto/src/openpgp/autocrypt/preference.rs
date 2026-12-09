@@ -16,3 +16,13 @@ pub enum PreferEncrypt {
     /// `prefer-encrypt=mutual`: encrypt by default when both sides said so.
     Mutual,
 }
+
+impl std::fmt::Display for PreferEncrypt {
+    /// The attribute's value as Autocrypt writes it: `nopreference` or `mutual`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            PreferEncrypt::NoPreference => "nopreference",
+            PreferEncrypt::Mutual => "mutual",
+        })
+    }
+}

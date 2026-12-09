@@ -98,10 +98,8 @@ impl PgpError {
 
 impl From<email_crypto::Error> for PgpError {
     fn from(e: email_crypto::Error) -> Self {
-        if let email_crypto::ErrorKind::KeyLocked { fingerprint } = e.kind()
-            && let Ok(fingerprint) = fingerprint.parse::<Fingerprint>()
-        {
-            return PgpError::Locked(fingerprint);
+        if let email_crypto::ErrorKind::KeyLocked { fingerprint } = e.kind() {
+            return PgpError::Locked(*fingerprint);
         }
         PgpError::Crypto(e)
     }

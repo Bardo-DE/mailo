@@ -7,7 +7,7 @@ use super::cert::Certificate;
 use super::chain;
 use super::open::{Checked, Keys, Signer, inner};
 use super::sign::{DigestAlg, signature_digest, verifies};
-use super::{BadSignature, Verification};
+use super::{BadSignature, MalformedSignature, ObjectIdentifier, Verification};
 use crate::Coverage;
 use cms::cert::CertificateChoices;
 use cms::content_info::ContentInfo;
@@ -33,7 +33,7 @@ pub(super) fn signed_data(
     };
     let Some(data) = inner::<SignedData>(info, Implicit::Keep) else {
         return bad(BadSignature::Malformed {
-            why: "the signature could not be read".to_owned(),
+            why: MalformedSignature::Unreadable,
         });
     };
     let encapsulated = data
@@ -46,7 +46,7 @@ pub(super) fn signed_data(
         (None, Some(bytes)) => bytes.clone(),
         (None, None) => {
             return bad(BadSignature::Malformed {
-                why: "the signature covers no content".to_owned(),
+                why: MalformedSignature::NoContent,
             });
         }
     };
@@ -142,7 +142,7 @@ fn one_signer(
         && signed_at.is_none_or(|at| at >= sha1_cutoff())
     {
         return bad(BadSignature::Weak {
-            algorithm: "SHA-1".to_owned(),
+            algorithm: ObjectIdentifier::of(&asn1::SHA1),
         });
     }
     let content_hash = digest.hash(content);
@@ -155,7 +155,7 @@ fn one_signer(
                 Some(_) => return bad(BadSignature::Altered),
                 None => {
                     return bad(BadSignature::Malformed {
-                        why: "the signature states no message digest".to_owned(),
+                        why: MalformedSignature::NoMessageDigest,
                     });
                 }
             }
@@ -163,14 +163,14 @@ fn one_signer(
                 .and_then(|any| any.decode_as::<const_oid::ObjectIdentifier>().ok());
             if stated_type.as_ref() != Some(content_type) {
                 return bad(BadSignature::Malformed {
-                    why: "the signature's content type is not the content's".to_owned(),
+                    why: MalformedSignature::ContentTypeMismatch,
                 });
             }
             // The signature is over the attributes' DER encoding with the SET tag (RFC 5652
             // §5.4), not the IMPLICIT [0] they travel under.
             let Ok(der) = attrs.to_der() else {
                 return bad(BadSignature::Malformed {
-                    why: "the signed attributes could not be encoded".to_owned(),
+                    why: MalformedSignature::SignedAttributes,
                 });
             };
             sig_digest.hash(&der)

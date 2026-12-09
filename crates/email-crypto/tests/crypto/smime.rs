@@ -13,7 +13,7 @@ use cms::signed_data::{
 use der::asn1::SetOfVec;
 use der::{Any, Decode, Encode};
 use email_crypto::smime::{self, Certificate, Identity, Keys, Options};
-use email_crypto::smime::{BadSignature, CertProblem, Encryption, Verification};
+use email_crypto::smime::{BadSignature, CertProblem, Encryption, UnreadableReason, Verification};
 use email_crypto::testing::smime::*;
 use email_crypto::{Coverage, ErrorKind};
 use jiff::Timestamp;
@@ -243,8 +243,12 @@ fn an_encrypted_message_opens_for_each_recipient_and_for_the_sender() {
     }
     let named = smime::recipients(&raw).unwrap();
     assert_eq!(named.len(), 2);
-    assert!(named.iter().any(|id| id.names(&bob().cert().clone())));
-    assert!(named.iter().any(|id| id.names(&alice().cert().clone())));
+    assert!(named.iter().any(|id| id.identifies(&bob().cert().clone())));
+    assert!(
+        named
+            .iter()
+            .any(|id| id.identifies(&alice().cert().clone()))
+    );
     assert!(smime::recipients(&message(ALICE, BOB, DATE)).is_none());
 }
 
@@ -281,8 +285,9 @@ fn a_message_encrypted_to_someone_else_names_who_it_is_for() {
         panic!("{:?}", opened.encryption);
     };
     assert_eq!(to.len(), 1);
-    assert!(to[0].contains(&bob().cert().clone().serial()), "{to:?}");
-    assert!(to[0].contains("Example Test Mail CA"), "{to:?}");
+    let named = to[0].to_string();
+    assert!(named.contains(&bob().cert().clone().serial()), "{to:?}");
+    assert!(named.contains("Example Test Mail CA"), "{to:?}");
     assert_eq!(opened.message, raw, "nothing is shown that was not there");
 }
 
@@ -445,15 +450,15 @@ fn sha1_is_refused_for_a_signature_made_after_2020_and_read_before() {
         &[],
         &anchors(),
     );
-    assert_eq!(
-        opened.verification,
-        Verification::Bad {
-            why: BadSignature::Weak {
-                algorithm: "SHA-1".to_owned()
-            },
-            coverage: Coverage::Whole,
-        }
-    );
+    let Verification::Bad {
+        why: BadSignature::Weak { algorithm },
+        coverage: Coverage::Whole,
+    } = &opened.verification
+    else {
+        panic!("{:?}", opened.verification);
+    };
+    assert_eq!(algorithm.to_string(), "SHA-1");
+    assert_eq!(algorithm.as_dotted(), "1.3.14.3.2.26");
     // Signed in 2020 by a certificate valid then: the old signature is still read.
     let mut person = Person::new("Alice 2020", &[ALICE], 16, 1001);
     person.valid = (at(2020, 3, 1), at(2030, 1, 1));
@@ -632,7 +637,8 @@ fn triple_des_is_read_in_old_mail_and_refused_in_new() {
     let Encryption::Unreadable { why } = &opened.encryption else {
         panic!("{:?}", opened.encryption);
     };
-    assert!(why.contains("triple DES"), "{why}");
+    assert_eq!(why, &UnreadableReason::TripleDes);
+    assert!(why.to_string().contains("triple DES"), "{why}");
 }
 
 /// AuthEnvelopedData with AES-128-GCM (RFC 5083, RFC 5084), built by hand.
@@ -721,7 +727,8 @@ fn auth_enveloped_aes_gcm_opens_and_a_tampered_one_does_not() {
     let Encryption::Unreadable { why } = &opened.encryption else {
         panic!("{:?}", opened.encryption);
     };
-    assert!(why.contains("integrity"), "{why}");
+    assert_eq!(why, &UnreadableReason::Integrity);
+    assert!(why.to_string().contains("integrity"), "{why}");
 }
 
 #[test]

@@ -6,6 +6,7 @@
 //!
 //! [`Display`]: std::fmt::Display
 
+use crate::openpgp::Fingerprint;
 use std::fmt;
 
 /// The result of an operation in this crate.
@@ -109,17 +110,16 @@ pub enum ErrorKind {
     #[error("unsupported {0} feature")]
     Unsupported(Format),
     /// An OpenPGP secret key needs its passphrase, and none was given or the one given is wrong.
-    /// `fingerprint` is the key's, in upper-case hex.
     #[error("the OpenPGP key {fingerprint} needs its passphrase")]
     KeyLocked {
-        /// The key's fingerprint, in upper-case hex.
-        fingerprint: String,
+        /// The key's fingerprint.
+        fingerprint: Fingerprint,
     },
     /// A key has no part that can sign (RFC 9580 section 5.2.3.29, key flags).
     #[error("the key {fingerprint} cannot sign")]
     CannotSign {
-        /// The key's fingerprint, in upper-case hex.
-        fingerprint: String,
+        /// The key's fingerprint.
+        fingerprint: Fingerprint,
     },
     /// Encryption was asked for with no key or certificate to encrypt to.
     #[error("there is nobody to encrypt to")]

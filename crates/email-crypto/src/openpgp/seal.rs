@@ -387,7 +387,7 @@ fn encrypt_armored(
 fn unlocked(signer: &Unlocking) -> Result<()> {
     if signer.key().is_locked() && !signer.key().unlocks_with(signer.passphrase()) {
         return Err(Error::new(ErrorKind::KeyLocked {
-            fingerprint: signer.key().fingerprint().to_string(),
+            fingerprint: signer.key().fingerprint(),
         }));
     }
     Ok(())
@@ -421,7 +421,7 @@ fn signing_key(signer: &Unlocking) -> Result<&dyn SigningKey> {
         .map(|sub| &sub.key as &dyn SigningKey)
         .ok_or_else(|| {
             Error::new(ErrorKind::CannotSign {
-                fingerprint: signer.key().fingerprint().to_string(),
+                fingerprint: signer.key().fingerprint(),
             })
         })
 }

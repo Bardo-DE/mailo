@@ -8,6 +8,7 @@ use super::asn1;
 use super::cert::Certificate;
 use super::sign::DigestAlg;
 use super::smime_error;
+use super::{ObjectIdentifier, UnreadableReason};
 use crate::{Error, ErrorKind, Format, Limits, Result};
 use der::{Decode, Encode};
 use spki::AlgorithmIdentifierOwned;
@@ -234,9 +235,9 @@ impl PrivateKey {
         &self,
         algorithm: &AlgorithmIdentifierOwned,
         wrapped: &[u8],
-    ) -> Result<Zeroizing<Vec<u8>>, String> {
+    ) -> Result<Zeroizing<Vec<u8>>, UnreadableReason> {
         let Repr::Rsa(key) = &self.0 else {
-            return Err("that key cannot decrypt a key-transport recipient".to_owned());
+            return Err(UnreadableReason::NotKeyTransport);
         };
         let clear = if algorithm.oid == asn1::RSA_ENCRYPTION {
             key.decrypt(rsa::Pkcs1v15Encrypt, wrapped)
@@ -246,7 +247,7 @@ impl PrivateKey {
                     .to_der()
                     .ok()
                     .and_then(|der| asn1::OaepParams::from_der(&der).ok())
-                    .ok_or("unreadable RSAES-OAEP parameters")?,
+                    .ok_or(UnreadableReason::OaepParameters)?,
                 None => asn1::OaepParams {
                     hash: None,
                     mask_gen: None,
@@ -255,31 +256,34 @@ impl PrivateKey {
             };
             key.decrypt(oaep(&params)?, wrapped)
         } else {
-            return Err(format!(
-                "keys wrapped with {} are not read here",
-                asn1::name(&algorithm.oid)
-            ));
+            return Err(UnreadableReason::KeyTransport {
+                algorithm: ObjectIdentifier::of(&algorithm.oid),
+            });
         };
         clear
             .map(Zeroizing::new)
-            .map_err(|_| "the message key could not be decrypted".to_owned())
+            .map_err(|_| UnreadableReason::KeyUnwrap)
     }
 }
 
 /// The OAEP padding `params` names. The label is always empty in S/MIME (RFC 4055 §4.1).
-fn oaep(params: &asn1::OaepParams) -> Result<rsa::Oaep, String> {
-    let hash = params
-        .hash
-        .as_ref()
-        .map_or(Ok(DigestAlg::Sha1), |h| DigestAlg::of(&h.oid))?;
+fn oaep(params: &asn1::OaepParams) -> Result<rsa::Oaep, UnreadableReason> {
+    let digest = |id: &AlgorithmIdentifierOwned| {
+        DigestAlg::of(&id.oid).map_err(|algorithm| UnreadableReason::OaepDigest { algorithm })
+    };
+    let hash = params.hash.as_ref().map_or(Ok(DigestAlg::Sha1), digest)?;
     let mgf = match &params.mask_gen {
         None => DigestAlg::Sha1,
         Some(mgf) if mgf.oid == asn1::MGF1 => mgf
             .parameters
             .as_ref()
             .and_then(|p| p.decode_as::<AlgorithmIdentifierOwned>().ok())
-            .map_or(Ok(DigestAlg::Sha1), |h| DigestAlg::of(&h.oid))?,
-        Some(other) => return Err(format!("mask generation {} is not read here", other.oid)),
+            .map_or(Ok(DigestAlg::Sha1), |h| digest(&h))?,
+        Some(other) => {
+            return Err(UnreadableReason::OaepMaskGeneration {
+                algorithm: ObjectIdentifier::of(&other.oid),
+            });
+        }
     };
     use sha2::{Sha256, Sha384, Sha512};
     Ok(match (hash, mgf) {
@@ -290,7 +294,7 @@ fn oaep(params: &asn1::OaepParams) -> Result<rsa::Oaep, String> {
         (DigestAlg::Sha256, DigestAlg::Sha1) => {
             rsa::Oaep::new_with_mgf_hash::<Sha256, sha1::Sha1>()
         }
-        _ => return Err("that RSAES-OAEP combination is not read here".to_owned()),
+        _ => return Err(UnreadableReason::OaepCombination),
     })
 }
 

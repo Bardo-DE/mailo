@@ -10,6 +10,7 @@ use super::autocrypt::{Header, gossip_of};
 use super::keys::find;
 use super::rpgp::{convert_fingerprint, convert_key_id};
 use super::{Fingerprint, KeyId, Keys, PublicKey, Unlocking};
+use crate::coverage::covering;
 use crate::entity::{Entity, MAX_DEPTH, crlf, is_content_field};
 use crate::{Coverage, Limits, Result};
 use email_headers::header::{field_name, fields, is_named};
@@ -17,6 +18,7 @@ use pgp::composed::SignedPublicSubKey;
 use pgp::composed::{CleartextSignedMessage, Deserializable, DetachedSignature, Message, TheRing};
 use pgp::packet::Signature;
 use pgp::types::{Password, VerifyingKey};
+use std::fmt;
 
 /// A key a signature may have been made by: a certificate's primary key or one of its subkeys.
 #[derive(Clone, Copy)]
@@ -91,9 +93,80 @@ pub enum Encryption {
     /// Encrypted to a key given, and the content could not be read: damaged, tampered with, or
     /// in a form this library does not read.
     Unreadable {
-        /// What went wrong, for a person to read: not to branch on.
-        why: String,
+        /// What went wrong.
+        why: UnreadableReason,
     },
+}
+
+impl fmt::Display for Verification {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Verification::NoSignature => f.write_str("no signature"),
+            Verification::Good { signer, coverage } => {
+                write!(f, "good signature from key {signer}{}", covering(*coverage))
+            }
+            Verification::Bad { coverage } => {
+                write!(f, "bad signature{}", covering(*coverage))
+            }
+            Verification::UnknownKey { issuer, coverage } => {
+                write!(f, "signed by unknown key {issuer}{}", covering(*coverage))
+            }
+        }
+    }
+}
+
+impl fmt::Display for Encryption {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Encryption::NotEncrypted => f.write_str("not encrypted"),
+            Encryption::Decrypted => f.write_str("encrypted"),
+            Encryption::CannotDecrypt { to } => {
+                f.write_str("encrypted to keys none of which is held: ")?;
+                for (i, id) in to.iter().enumerate() {
+                    if i > 0 {
+                        f.write_str(", ")?;
+                    }
+                    write!(f, "{id}")?;
+                }
+                Ok(())
+            }
+            Encryption::Locked { key } => {
+                write!(f, "encrypted to key {key}, which needs its passphrase")
+            }
+            Encryption::Unreadable { why } => write!(f, "encrypted, and unreadable: {why}"),
+        }
+    }
+}
+
+/// Why an OpenPGP message that should be readable could not be (RFC 9580 sections 5.13, 5.6
+/// and 5.7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum UnreadableReason {
+    /// The packets, or their ASCII armor, do not parse as an OpenPGP message.
+    Message,
+    /// The session key or the encrypted data could not be decrypted: damaged, or an algorithm
+    /// this library does not read.
+    Decryption,
+    /// The compressed data could not be unpacked: damaged, or compressed with BZip2, which this
+    /// library does not read.
+    Decompression,
+    /// The content could not be read to its end, where the integrity code is checked: damaged
+    /// or tampered with.
+    Content,
+}
+
+impl fmt::Display for UnreadableReason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            UnreadableReason::Message => "the OpenPGP message could not be read",
+            UnreadableReason::Decryption => "the message could not be decrypted",
+            UnreadableReason::Decompression => "the compressed data could not be unpacked",
+            UnreadableReason::Content => {
+                "the content failed its integrity check: damaged or tampered with"
+            }
+        })
+    }
 }
 
 /// A message opened for reading.
@@ -266,8 +339,8 @@ struct Plain {
 /// Decrypt `payload` with whichever of `keys.secret` it is encrypted to. A message that turns
 /// out not to be encrypted — an inline signed-only `PGP MESSAGE` — is read as it is.
 fn decrypt(payload: &[u8], keys: &Keys) -> Result<Plain, Encryption> {
-    let unreadable = |e: &dyn std::fmt::Display| Encryption::Unreadable { why: e.to_string() };
-    let message = message_from(payload).map_err(|e| unreadable(&e))?;
+    let unreadable = |why: UnreadableReason| Encryption::Unreadable { why };
+    let message = message_from(payload).map_err(|_| unreadable(UnreadableReason::Message))?;
     let (message, encryption) = match message {
         Message::Encrypted { ref esk, .. } => {
             let to = key_ids_of(esk);
@@ -306,18 +379,22 @@ fn decrypt(payload: &[u8], keys: &Keys) -> Result<Plain, Encryption> {
             };
             let (message, _) = message
                 .decrypt_the_ring(ring, true)
-                .map_err(|e| unreadable(&e))?;
+                .map_err(|_| unreadable(UnreadableReason::Decryption))?;
             (message, Encryption::Decrypted)
         }
         other => (other, Encryption::NotEncrypted),
     };
     let mut message = if message.is_compressed() {
-        message.decompress().map_err(|e| unreadable(&e))?
+        message
+            .decompress()
+            .map_err(|_| unreadable(UnreadableReason::Decompression))?
     } else {
         message
     };
     // Reading to the end is what checks the integrity code: a tampered ciphertext fails here.
-    let data = message.as_data_vec().map_err(|e| unreadable(&e))?;
+    let data = message
+        .as_data_vec()
+        .map_err(|_| unreadable(UnreadableReason::Content))?;
     let verification = match &message {
         Message::Signed { reader, .. } => {
             let signatures: Vec<(usize, Signature)> = (0..reader.num_signatures())

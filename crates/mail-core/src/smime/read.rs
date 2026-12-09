@@ -167,7 +167,7 @@ fn identities_for(
         let Ok(cert) = Certificate::from_der(&record.der) else {
             continue;
         };
-        if to.iter().any(|id| id.names(&cert)) {
+        if to.iter().any(|id| id.identifies(&cert)) {
             out.push(identity_of(store, secrets, &record)?);
         }
     }

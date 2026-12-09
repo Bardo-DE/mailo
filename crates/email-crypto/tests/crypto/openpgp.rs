@@ -397,7 +397,7 @@ fn a_locked_key_needs_its_passphrase_to_decrypt() {
     assert_eq!(
         refused.unwrap_err().kind(),
         &ErrorKind::KeyLocked {
-            fingerprint: mine.fingerprint().to_string()
+            fingerprint: mine.fingerprint()
         }
     );
 }

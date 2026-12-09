@@ -16,7 +16,9 @@ use super::cert::Certificate;
 use super::decrypt::decrypt;
 use super::keys::Identity;
 use super::verify::signed_data;
-use super::{BadSignature, Encryption, Verification};
+use super::{
+    BadSignature, Encryption, MalformedSignature, ObjectIdentifier, UnreadableReason, Verification,
+};
 use crate::entity::{ContentType, Entity, MAX_DEPTH, crlf, is_content_field};
 use crate::{Coverage, Limits, Result, Timestamp};
 use cms::content_info::ContentInfo;
@@ -105,8 +107,9 @@ pub enum RecipientId {
 }
 
 impl RecipientId {
-    /// Whether this names `cert`.
-    pub fn names(&self, cert: &Certificate) -> bool {
+    /// Whether this identifies `cert`.
+    #[must_use]
+    pub fn identifies(&self, cert: &Certificate) -> bool {
         let tbs = &cert.inner.tbs_certificate;
         match self {
             RecipientId::IssuerSerial { issuer, serial } => {
@@ -288,16 +291,14 @@ pub(super) fn auth_enveloped(info: &ContentInfo) -> Option<asn1::AuthEnvelopedDa
 /// An `application/pkcs7-mime` part: signed-data opened and checked, or enveloped data
 /// decrypted and whatever is inside it read in turn.
 fn opaque(top: Entity<'_>, keys: &Keys<'_>, from: Option<&str>, date: Option<Timestamp>) -> Opened {
-    let unreadable = |why: &str| Opened {
+    let unreadable = |why: UnreadableReason| Opened {
         message: top.raw.to_vec(),
-        encryption: Encryption::Unreadable {
-            why: why.to_owned(),
-        },
+        encryption: Encryption::Unreadable { why },
         verification: Verification::NoSignature,
         signer: None,
     };
     let Some(info) = content_info(top) else {
-        return unreadable("the S/MIME part could not be read");
+        return unreadable(UnreadableReason::Part);
     };
     match info.content_type {
         asn1::SIGNED_DATA => {
@@ -333,10 +334,9 @@ fn opaque(top: Entity<'_>, keys: &Keys<'_>, from: Option<&str>, date: Option<Tim
                 }
             }
         }
-        other => unreadable(&format!(
-            "an S/MIME part holding {} is not read here",
-            asn1::name(&other)
-        )),
+        other => unreadable(UnreadableReason::ContentType {
+            content_type: ObjectIdentifier::of(&other),
+        }),
     }
 }
 
@@ -398,7 +398,7 @@ fn detached(
             content: signed.raw.to_vec(),
             verification: Verification::Bad {
                 why: BadSignature::Malformed {
-                    why: "the signature part holds no signature".to_owned(),
+                    why: MalformedSignature::NoSignature,
                 },
                 coverage,
             },

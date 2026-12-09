@@ -58,7 +58,10 @@ pub use open::{Keys, Opened, RecipientId, Signer, open, open_with, recipients};
 #[cfg(feature = "smime")]
 pub use seal::{Options, encrypt, sign, sign_and_encrypt};
 #[cfg(feature = "smime")]
-pub use verdict::{BadSignature, CertProblem, Encryption, Verification};
+pub use verdict::{
+    BadSignature, CertProblem, Encryption, MalformedSignature, ObjectIdentifier, UnreadableReason,
+    Verification,
+};
 
 #[cfg(feature = "smime")]
 fn smime_error(what: &str, e: impl std::fmt::Display) -> crate::Error {
