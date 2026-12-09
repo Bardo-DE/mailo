@@ -138,7 +138,7 @@ impl crate::mail::SyncOps<'_> {
     /// account that needs attention should not stop the others from fetching mail. An account with
     /// nothing to sync has no entry, so a run over no accounts is an empty list, and what to say of
     /// that is for the caller.
-    pub async fn run(&self, hooks: Hooks<'_>) -> Result<Vec<PassEnd>, CoreError> {
+    pub async fn run(&self, hooks: Hooks) -> Result<Vec<PassEnd>, CoreError> {
         let mail = self.0;
         // The registry is read once per run rather than once per account: it is deployment
         // configuration, and an edit halfway through a run producing two different client ids is
@@ -251,7 +251,7 @@ pub async fn run_with(
     registry: &ClientRegistry,
     accounts: &Accounts,
     now: jiff::Timestamp,
-    hooks: Hooks<'_>,
+    hooks: Hooks,
 ) -> Result<Vec<PassEnd>, CoreError> {
     pass_over(
         &store,
@@ -285,7 +285,7 @@ async fn pass_over(
     now: jiff::Timestamp,
     mode: Mode,
     accounts: Vec<Configured>,
-    hooks: Hooks<'_>,
+    hooks: Hooks,
 ) -> Result<Vec<PassEnd>, CoreError> {
     // What time it was when the pass was asked for, which the sweep below is judged by.
     let asked_at = now;
@@ -549,7 +549,7 @@ fn clock_for(mode: Mode, now: jiff::Timestamp) -> Now {
     }
 }
 
-async fn one(run: &Run<'_>, mode: Mode, hooks: &Hooks<'_>) -> Result<Done, Failure> {
+async fn one(run: &Run<'_>, mode: Mode, hooks: &Hooks) -> Result<Done, Failure> {
     let Run {
         store,
         registry,
@@ -560,7 +560,7 @@ async fn one(run: &Run<'_>, mode: Mode, hooks: &Hooks<'_>) -> Result<Done, Failu
     let secrets = run.secrets.clone();
     let cancel = hooks.cancel.get(&account.id).cloned();
     let emitting = |progress| {
-        if let Some(sink) = hooks.progress {
+        if let Some(sink) = &hooks.progress {
             sink(account.id.clone(), progress);
         }
     };

@@ -9,9 +9,11 @@
 //!
 //! What this crate does not know it is lent by the [`Host`]: how a pass is run (and how it is
 //! told in words, which is the front end's), how a connection is held to hear the server push,
-//! and what to do with a change. The scheduler spawns nothing and needs nothing to be `Send`:
-//! it polls what it started on the task that runs [`Scheduler::run`], so a host may lend it
-//! borrowed state, a signal or a notifier.
+//! and what to do with a change. The scheduler spawns nothing: it polls what it started on the
+//! task that runs [`Scheduler::run`]. That task may be a spawned one, because everything the
+//! scheduler holds is owned and `Send`: the host is an `Arc<dyn Host>` (`Send + Sync`, so it
+//! may hold only what threads can share: an `Arc`, a `Mutex`, a channel, a callback that is
+//! `Send + Sync`), and each future a host hands back is `Send`.
 //!
 //! Beside this, a push is a long-lived watch per account the server can push to ([`live`]); the
 //! background daemon and a `mailo watch` are kept from running two ([`Daemon`], [`Schedule`]).
@@ -102,7 +104,7 @@ pub struct PassCall {
 }
 
 /// What the scheduler is lent: the ways to fetch, to listen, and to say what changed.
-pub trait Host {
+pub trait Host: Send + Sync {
     /// What time it is and how a wait is timed. A window follows its own clock so a test can
     /// move it.
     fn clock(&self) -> Clock;
@@ -171,14 +173,14 @@ enum Known {
 }
 
 /// The effect runner: the one loop that moves every account's [`Link`].
-pub struct Scheduler<'a> {
-    host: &'a dyn Host,
+pub struct Scheduler {
+    host: Arc<dyn Host>,
     store: Arc<SqliteStore>,
     links: BTreeMap<AccountId, Link>,
     every: BTreeMap<AccountId, Duration>,
     tx: UnboundedSender<Note>,
     held: Held,
-    fresh: Vec<Task<'a>>,
+    fresh: Vec<Task>,
     known: Known,
 }
 
@@ -190,7 +192,7 @@ pub fn delay(at: Timestamp, now: Timestamp) -> Duration {
         + SLACK
 }
 
-impl std::fmt::Debug for Scheduler<'_> {
+impl std::fmt::Debug for Scheduler {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Scheduler")
             .field("links", &self.links)
@@ -198,12 +200,12 @@ impl std::fmt::Debug for Scheduler<'_> {
     }
 }
 
-impl<'a> Scheduler<'a> {
+impl Scheduler {
     /// A scheduler over `links`, which are the accounts it already knows (see [`initial`]) with
     /// how often each wants a pass in `every`. `tx` is the sending end of the channel `run`
     /// will receive from, which the scheduler's own timers and watches send to as well.
     pub fn new(
-        host: &'a dyn Host,
+        host: Arc<dyn Host>,
         store: Arc<SqliteStore>,
         links: BTreeMap<AccountId, Link>,
         every: BTreeMap<AccountId, Duration>,
@@ -369,7 +371,7 @@ impl<'a> Scheduler<'a> {
                 let (stop, passes) = self.held.lives.begin(account);
                 let timing = self.host.timing();
                 self.fresh.push(Box::pin(keep(Keeping {
-                    host: self.host,
+                    host: self.host.clone(),
                     account: account.clone(),
                     tx: self.tx.clone(),
                     stop,
@@ -391,7 +393,7 @@ impl<'a> Scheduler<'a> {
                 let cancel = Arc::new(cancel);
                 self.held.cancels.insert(account.clone(), cancel.clone());
                 self.fresh.push(Box::pin(run_pass(Running {
-                    host: self.host,
+                    host: self.host.clone(),
                     generation: self.held.passes.next(&account),
                     generations: self.held.passes.clone(),
                     tx: self.tx.clone(),
@@ -461,8 +463,8 @@ impl<'a> Scheduler<'a> {
 }
 
 /// What a pass needs that the scheduler owns.
-struct Running<'a> {
-    host: &'a dyn Host,
+struct Running {
+    host: Arc<dyn Host>,
     account: AccountId,
     generation: u64,
     generations: Generations,
@@ -475,7 +477,7 @@ struct Running<'a> {
 ///
 /// Waits for a folder of the same account that is being fetched, because the two write the same
 /// rows.
-async fn run_pass(running: Running<'_>) {
+async fn run_pass(running: Running) {
     let Running {
         host,
         account,

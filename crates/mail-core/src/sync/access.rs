@@ -29,9 +29,10 @@ use mail_runtime::{Cancel, RuntimeError, Searched, Woke};
 use std::future::Future;
 use std::pin::Pin;
 
-/// What an operation on a server answers with: a boxed future, which is not `Send` because a
-/// pass's progress sink is not.
-pub(crate) type Answer<'a, T, E = Failure> = Pin<Box<dyn Future<Output = Result<T, E>> + 'a>>;
+/// What an operation on a server answers with: a boxed future, `Send` so that a pass can run on
+/// a task of its own.
+pub(crate) type Answer<'a, T, E = Failure> =
+    Pin<Box<dyn Future<Output = Result<T, E>> + Send + 'a>>;
 
 /// What one pass is given beyond the [`Run`]: how long its `now` is good for, the mailboxes to
 /// fetch, the signal that stops it, and where it says how far it has got.
@@ -103,7 +104,7 @@ pub(crate) trait Access: Send + Sync {
 
 /// An open wait on one account's server, which ends when the server has news, the outbox has
 /// something due, the floor has passed, or `cancel` fires.
-pub(crate) trait Wait {
+pub(crate) trait Wait: Send {
     fn wait<'a>(&'a mut self, cancel: &'a mut Cancel) -> Answer<'a, Woke, RuntimeError>;
 }
 
@@ -128,7 +129,10 @@ pub(crate) fn refusal(run: &Run<'_>, what: &str) -> Failure {
 }
 
 /// [`refusal`], as the answer of an operation.
-fn refuse<'a, T: 'a, E: From<Failure> + 'a>(run: &Run<'_>, what: &str) -> Answer<'a, T, E> {
+fn refuse<'a, T: Send + 'a, E: From<Failure> + Send + 'a>(
+    run: &Run<'_>,
+    what: &str,
+) -> Answer<'a, T, E> {
     Box::pin(std::future::ready(Err(refusal(run, what).into())))
 }
 

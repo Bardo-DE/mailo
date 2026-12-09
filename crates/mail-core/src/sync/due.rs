@@ -54,7 +54,7 @@ impl crate::mail::SyncOps<'_> {
     pub async fn run_due(
         &self,
         due: &[AccountId],
-        hooks: super::report::Hooks<'_>,
+        hooks: super::report::Hooks,
     ) -> Result<Vec<super::report::PassEnd>, CoreError> {
         let mail = self.0;
         let registry = mail.clients()?;

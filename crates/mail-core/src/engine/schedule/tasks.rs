@@ -1,32 +1,35 @@
 //! What the scheduler has in flight, and which of it still counts.
 //!
 //! Everything the scheduler starts (a pass, a timer, a live watch) is a future it polls itself,
-//! on the task that runs it, so none of it needs to be `Send` or `'static`: a front end may lend
-//! it a borrowed notifier, and the window lends it signals. The set is a plain list because
-//! there are a few futures per account, not thousands.
+//! on the task that runs it. Each is `Send` and owns what it uses, so that [`Scheduler::run`] can
+//! itself be spawned as a task: a host is owned, `Send` and `Sync`, and holds only what may be
+//! shared between threads. The set is a plain list because there are a few futures per account,
+//! not thousands.
+//!
+//! [`Scheduler::run`]: super::Scheduler::run
 
 use mail_domain::AccountId;
 use mail_runtime::fetch::Link;
-use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
-use std::rc::Rc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::Poll;
 
-/// A future that is not required to be `Send`: what a [`Host`](super::Host) hands back.
-pub type Local<'a, T> = Pin<Box<dyn Future<Output = T> + 'a>>;
+/// A future that may borrow from its host and must be `Send`: what a [`Host`](super::Host)
+/// hands back.
+pub type Local<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// One thing in flight. It reports through the scheduler's channel, not by returning.
-pub(super) type Task<'a> = Local<'a, ()>;
+pub(super) type Task = Local<'static, ()>;
 
 /// The futures in flight.
 #[derive(Default)]
-pub(super) struct Tasks<'a>(Vec<Task<'a>>);
+pub(super) struct Tasks(Vec<Task>);
 
-impl<'a> Tasks<'a> {
+impl Tasks {
     /// Take on everything `fresh` holds.
-    pub fn absorb(&mut self, fresh: &mut Vec<Task<'a>>) {
+    pub fn absorb(&mut self, fresh: &mut Vec<Task>) {
         self.0.append(fresh);
     }
 
@@ -51,12 +54,18 @@ impl<'a> Tasks<'a> {
 /// Which pass, or wait, of an account is the current one. A pass that was cancelled, or a wait
 /// that a later one replaced, finds its number out of date and says nothing.
 #[derive(Clone, Default)]
-pub(super) struct Generations(Rc<RefCell<BTreeMap<AccountId, u64>>>);
+pub(super) struct Generations(Arc<Mutex<BTreeMap<AccountId, u64>>>);
 
 impl Generations {
+    /// The numbers. A panic while holding them cannot leave a counter half-written, so a
+    /// poisoned lock is still good.
+    fn all(&self) -> MutexGuard<'_, BTreeMap<AccountId, u64>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// A new one begins: every earlier one is out of date.
     pub fn next(&self, account: &AccountId) -> u64 {
-        let mut all = self.0.borrow_mut();
+        let mut all = self.all();
         let slot = all.entry(account.clone()).or_insert(0);
         *slot += 1;
         *slot
@@ -64,12 +73,12 @@ impl Generations {
 
     /// Whether `generation` is still the account's latest.
     pub fn current(&self, account: &AccountId, generation: u64) -> bool {
-        self.0.borrow().get(account) == Some(&generation)
+        self.all().get(account) == Some(&generation)
     }
 
     /// The account is gone.
     pub fn forget(&self, account: &AccountId) {
-        self.0.borrow_mut().remove(account);
+        self.all().remove(account);
     }
 }
 

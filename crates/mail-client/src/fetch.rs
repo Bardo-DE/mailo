@@ -38,14 +38,14 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 /// Run one account's pass: the signature of `mail_core::SyncOps::run_due`.
 pub type Pass = Arc<
-    dyn Fn(Arc<SqliteStore>, Timestamp, AccountId, Hooks<'_>) -> Result<Vec<PassEnd>, String>
+    dyn Fn(Arc<SqliteStore>, Timestamp, AccountId, Hooks) -> Result<Vec<PassEnd>, String>
         + Send
         + Sync,
 >;
 
 /// Hold one connection of a watch: the signature of `mail_core::SyncOps::listen`.
 pub type Listen = Arc<
-    dyn Fn(Arc<SqliteStore>, AccountId, Stop, Hold, &dyn Fn(Heard)) -> Result<(), Lost>
+    dyn Fn(Arc<SqliteStore>, AccountId, Stop, Hold, &(dyn Fn(Heard) + Sync)) -> Result<(), Lost>
         + Send
         + Sync,
 >;
@@ -414,12 +414,12 @@ impl Host for ClientHost {
             // A thread of its own: a pass waits on the network, and may wait on a runtime of its
             // own, which an async task must not.
             let done = tokio::task::spawn_blocking(move || {
-                let said = |_: AccountId, step: Progress| {
+                let said = move |_: AccountId, step: Progress| {
                     // The scheduler stops listening only once it is gone.
                     let _ = progress.send(step.event());
                 };
                 let hooks = Hooks {
-                    progress: Some(&said),
+                    progress: Some(Arc::new(said)),
                     cancel: BTreeMap::from([(this_account.clone(), cancel)]),
                     wanted,
                     now: Some(started),
@@ -499,10 +499,10 @@ pub(crate) fn run(shared: Arc<Shared>) -> Option<impl std::future::Future<Output
     let every = fetcher.every.lock().iter().cloned().collect();
     let tx = fetcher.tx.clone();
     Some(async move {
-        let host = ClientHost {
+        let host = Arc::new(ClientHost {
             shared: shared.clone(),
-        };
-        let scheduler = Scheduler::new(&host, shared.store_arc(), links, every, tx);
+        });
+        let scheduler = Scheduler::new(host, shared.store_arc(), links, every, tx);
         let ((), (), _) = tokio::join!(
             folders(shared.clone(), asked),
             outbox(shared.clone()),

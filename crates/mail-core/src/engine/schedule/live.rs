@@ -287,8 +287,8 @@ impl Lives {
 }
 
 /// What a watch's task needs.
-pub(super) struct Keeping<'a> {
-    pub host: &'a dyn Host,
+pub(super) struct Keeping {
+    pub host: Arc<dyn Host>,
     pub account: AccountId,
     pub tx: UnboundedSender<Note>,
     pub stop: Stop,
@@ -330,7 +330,7 @@ async fn rest(clock: &Clock, wait: Duration, stop: &mut Stop) -> bool {
 
 /// Keep one account's watch alive: connect, say what is heard, and when the connection is lost
 /// say so and connect again, further apart each time it fails. Ends when stopped.
-pub(super) async fn keep(mut k: Keeping<'_>) {
+pub(super) async fn keep(mut k: Keeping) {
     let account = k.account.clone();
     let send = |event: Event| {
         super::tell(&k.tx, Note::Event(account.clone(), event));

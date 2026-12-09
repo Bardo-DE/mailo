@@ -526,8 +526,8 @@ fn ends(answer: &Value) -> Option<Timestamp> {
 }
 
 /// A byte stream a socket is held over: plain on loopback, TLS everywhere else.
-trait Io: AsyncRead + AsyncWrite + Unpin + Send {}
-impl<T: AsyncRead + AsyncWrite + Unpin + Send> Io for T {}
+trait Io: AsyncRead + AsyncWrite + Unpin + Send + Sync {}
+impl<T: AsyncRead + AsyncWrite + Unpin + Send + Sync> Io for T {}
 
 /// The WebSocket to the relay.
 struct Socket {

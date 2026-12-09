@@ -8,6 +8,7 @@
 use mail_logic::remedy::Offer;
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use mail_domain::AccountId;
@@ -173,7 +174,7 @@ pub enum Progress {
 }
 
 /// Where one account's pass reports progress.
-pub(crate) type Emit<'a> = Option<&'a dyn Fn(Progress)>;
+pub(crate) type Emit<'a> = Option<&'a (dyn Fn(Progress) + Sync)>;
 
 /// What a watch reports as it goes, for its caller to say.
 ///
@@ -196,9 +197,12 @@ pub enum Watched {
 
 /// What a caller can hand a pass beyond the accounts it is to run.
 #[derive(Default)]
-pub struct Hooks<'a> {
+pub struct Hooks {
     /// Told of each account's progress as the pass goes.
-    pub progress: Option<&'a dyn Fn(AccountId, Progress)>,
+    ///
+    /// Owned, and `Send + Sync`, so that a pass can run on a task of its own: what it does is
+    /// send the step on to wherever it is wanted.
+    pub progress: Option<Arc<dyn Fn(AccountId, Progress) + Send + Sync>>,
     /// A signal per account that ends its pass. An account with none runs to the end.
     pub cancel: BTreeMap<AccountId, watch::Receiver<bool>>,
     /// What the window is about to read and fetching itself, which the pass's body fetches go
@@ -208,10 +212,10 @@ pub struct Hooks<'a> {
     pub now: Option<jiff::Timestamp>,
 }
 
-impl std::fmt::Debug for Hooks<'_> {
+impl std::fmt::Debug for Hooks {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Hooks")
-            .field("progress", &self.progress.map(|_| "a sink"))
+            .field("progress", &self.progress.as_ref().map(|_| "a sink"))
             .field("cancel", &self.cancel.keys().collect::<Vec<_>>())
             .field("now", &self.now)
             .finish()

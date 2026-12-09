@@ -19,8 +19,8 @@ use mail_logic::junk::Policy;
 use mail_logic::notify::{Notifier, Whom};
 use mail_logic::schedule::{Daemon, Lost, Schedule};
 use mail_runtime::wanted::Wanted;
-use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::watch;
 
@@ -73,14 +73,15 @@ pub fn told(end: &PassEnd, announce: Announce<'_>, at: Timestamp, tell: &dyn Fn(
 
 /// What a watch asks again as each pass goes by, so that a setting changed while it runs is
 /// followed from the next pass: `whom` is whose new mail it says, asked as each pass ends, and
-/// `junk` is how the junk filter behaves, asked as each pass starts.
-#[derive(Clone, Copy)]
-pub struct Live<'a> {
-    pub whom: &'a dyn Fn() -> Whom,
-    pub junk: &'a dyn Fn() -> Policy,
+/// `junk` is how the junk filter behaves, asked as each pass starts. Owned and `Send + Sync`,
+/// as the watch's scheduler is.
+#[derive(Clone)]
+pub struct Live {
+    pub whom: Arc<dyn Fn() -> Whom + Send + Sync>,
+    pub junk: Arc<dyn Fn() -> Policy + Send + Sync>,
 }
 
-impl std::fmt::Debug for Live<'_> {
+impl std::fmt::Debug for Live {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("Live(..)")
     }
@@ -109,9 +110,9 @@ impl SyncOps<'_> {
     /// moves, every account is asked for a pass now, as the window's Sync asks its own.
     pub async fn watch(
         &self,
-        notifier: Option<&dyn Notifier>,
-        live: Live<'_>,
-        tell: &dyn Fn(Watched),
+        notifier: Option<Arc<dyn Notifier>>,
+        live: Live,
+        tell: Arc<dyn Fn(Watched) + Send + Sync>,
         asked: Option<Asked>,
     ) -> Result<Vec<PassEnd>, CoreError> {
         self.watch_until(
@@ -141,9 +142,9 @@ impl SyncOps<'_> {
     #[allow(clippy::too_many_arguments)]
     pub async fn watch_until(
         &self,
-        notifier: Option<&dyn Notifier>,
-        live: Live<'_>,
-        tell: &dyn Fn(Watched),
+        notifier: Option<Arc<dyn Notifier>>,
+        live: Live,
+        tell: Arc<dyn Fn(Watched) + Send + Sync>,
         asked: Option<Asked>,
         accounts: Option<Asked>,
         end: End,
@@ -154,25 +155,18 @@ impl SyncOps<'_> {
         // Read once up front: an unreadable registry is a reason not to start, where it would
         // otherwise fail every pass.
         mail.clients()?;
-        let announce = match notifier {
-            Some(notifier) => Announce::To {
-                store: mail.store(),
-                notifier,
-                whom,
-            },
-            None => Announce::Quietly,
-        };
-        let host = Watching {
-            mail,
-            announce,
+        let host = Arc::new(Watching {
+            mail: mail.clone(),
+            notifier,
+            whom,
             junk,
             tell,
             wanted,
-            ends: RefCell::new(BTreeMap::new()),
-        };
+            ends: Mutex::new(BTreeMap::new()),
+        });
         let (tx, inbox) = tokio::sync::mpsc::unbounded_channel();
         let scheduler = Scheduler::new(
-            &host,
+            host.clone(),
             mail.store().clone(),
             BTreeMap::new(),
             BTreeMap::new(),
@@ -186,7 +180,7 @@ impl SyncOps<'_> {
             () = answer(asked, mail, tx.clone()) => {}
             () = follow(accounts, mail, tx) => {}
         }
-        let mut ends = host.ends.into_inner();
+        let mut ends = std::mem::take(&mut *host.ends());
         // In the order the accounts are configured.
         Ok(mail
             .roster()?
@@ -292,27 +286,37 @@ async fn survive<T>(
     }
 }
 
-/// What the scheduler is lent by a watch.
-struct Watching<'a> {
-    mail: &'a Mail,
-    announce: Announce<'a>,
+/// What a watch gives the scheduler to run its passes with. It owns all it uses, so the
+/// scheduler can be a task of its own.
+struct Watching {
+    mail: Mail,
+    /// Where what a pass fetched is announced; none for a watch that says nothing aloud.
+    notifier: Option<Arc<dyn Notifier>>,
+    /// Whose new mail is said, asked as each pass ends.
+    whom: Arc<dyn Fn() -> Whom + Send + Sync>,
     /// How the junk filter behaves, asked as each pass starts.
-    junk: &'a dyn Fn() -> Policy,
-    tell: &'a dyn Fn(Watched),
+    junk: Arc<dyn Fn() -> Policy + Send + Sync>,
+    tell: Arc<dyn Fn(Watched) + Send + Sync>,
     /// What the window of this process is about to read, if there is one.
     wanted: Wanted,
     /// How each account's latest pass ended.
-    ends: RefCell<BTreeMap<AccountId, PassEnd>>,
+    ends: Mutex<BTreeMap<AccountId, PassEnd>>,
 }
 
-impl Watching<'_> {
+impl Watching {
+    /// How each account's latest pass ended. A panic elsewhere while it was held cannot leave
+    /// it half-changed, so a poisoned lock is still good.
+    fn ends(&self) -> std::sync::MutexGuard<'_, BTreeMap<AccountId, PassEnd>> {
+        self.ends.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// The handle a pass runs over: the watch's, with the junk filter as it is set now.
     fn mail_now(&self) -> Mail {
         self.mail.clone().with_junk((self.junk)())
     }
 }
 
-impl Host for Watching<'_> {
+impl Host for Watching {
     fn clock(&self) -> Clock {
         self.mail.clock().clone()
     }
@@ -352,12 +356,12 @@ impl Host for Watching<'_> {
                 cancel,
                 progress,
             } = call;
-            let say = |_: AccountId, step: Progress| {
+            let say = move |_: AccountId, step: Progress| {
                 // Nobody listening for progress any more is not the pass's concern.
                 let _ = progress.send(step.event());
             };
             let hooks = Hooks {
-                progress: Some(&say),
+                progress: Some(Arc::new(say)),
                 cancel: BTreeMap::from([(account.clone(), cancel)]),
                 wanted,
                 now: Some(started),
@@ -367,8 +371,16 @@ impl Host for Watching<'_> {
             match &done {
                 Ok(ends) => {
                     for end in ends {
-                        told(end, self.announce, started, self.tell);
-                        self.ends.borrow_mut().insert(end.account(), end.clone());
+                        let announce = match &self.notifier {
+                            Some(notifier) => Announce::To {
+                                store: self.mail.store(),
+                                notifier: &**notifier,
+                                whom: &*self.whom,
+                            },
+                            None => Announce::Quietly,
+                        };
+                        told(end, announce, started, &*self.tell);
+                        self.ends().insert(end.account(), end.clone());
                     }
                 }
                 Err(why) => (self.tell)(Watched::RunFailed {
@@ -456,27 +468,66 @@ mod tests {
             std::sync::Arc::new(mail_store::testing::in_memory()),
             runtime.handle().clone(),
         );
-        let now = std::cell::Cell::new(Policy::default());
-        let junk = || now.get();
+        let now = Arc::new(Mutex::new(Policy::default()));
+        let junk = {
+            let now = now.clone();
+            move || *now.lock().unwrap()
+        };
         let host = Watching {
-            mail: &mail,
-            announce: Announce::Quietly,
-            junk: &junk,
-            tell: &|_| {},
+            mail: mail.clone(),
+            notifier: None,
+            whom: Arc::new(|| Whom::Everyone),
+            junk: Arc::new(junk),
+            tell: Arc::new(|_| {}),
             wanted: Wanted::default(),
-            ends: RefCell::new(BTreeMap::new()),
+            ends: Mutex::new(BTreeMap::new()),
         };
         assert_eq!(host.mail_now().junk().filtering, Filtering::Off);
-        now.set(Policy {
+        *now.lock().unwrap() = Policy {
             filtering: Filtering::On,
             ..Policy::default()
-        });
+        };
         assert_eq!(host.mail_now().junk().filtering, Filtering::On);
         assert_eq!(
             mail.junk().filtering,
             Filtering::Off,
             "the handle itself is unchanged"
         );
+    }
+
+    /// A pass is a future that can be spawned: `Send`, so that a scheduler holding it can be a
+    /// task. Never polled; the check is that it compiles.
+    #[test]
+    fn a_pass_can_be_sent_to_another_thread() {
+        fn sendable<T: Send>(_: T) {}
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let mail = Mail::new(
+            std::sync::Arc::new(mail_store::testing::in_memory()),
+            runtime.handle().clone(),
+        );
+        let ops = mail.sync();
+        sendable(ops.run(Hooks::default()));
+        let host = Watching {
+            mail: mail.clone(),
+            notifier: None,
+            whom: Arc::new(|| Whom::Everyone),
+            junk: Arc::new(Policy::default),
+            tell: Arc::new(|_| {}),
+            wanted: Wanted::default(),
+            ends: Mutex::new(BTreeMap::new()),
+        };
+        let (_cancel, receiver) = tokio::sync::watch::channel(false);
+        let (progress, _said) = tokio::sync::mpsc::unbounded_channel();
+        sendable(host.pass(PassCall {
+            account: account(),
+            started: crate::support_tests::now(),
+            wanted: Wanted::default(),
+            cancel: receiver,
+            progress,
+        }));
     }
 
     /// A Sync asked for at the watch's door was refused, so a window that left fetching to the
@@ -567,14 +618,14 @@ mod tests {
             runtime.handle().clone(),
         );
         let window = Wanted::default();
-        let junk = Policy::default;
         let host = Watching {
-            mail: &mail,
-            announce: Announce::Quietly,
-            junk: &junk,
-            tell: &|_| {},
+            mail: mail.clone(),
+            notifier: None,
+            whom: Arc::new(|| Whom::Everyone),
+            junk: Arc::new(Policy::default),
+            tell: Arc::new(|_| {}),
             wanted: window.clone(),
-            ends: RefCell::new(BTreeMap::new()),
+            ends: Mutex::new(BTreeMap::new()),
         };
         let thread = ThreadId::from_uuid(uuid::Uuid::from_u128(7));
         window.ask_first(&[thread]);

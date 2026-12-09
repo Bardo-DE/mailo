@@ -6,8 +6,8 @@ use mail_domain::Retry;
 use mail_domain::SyncCursor;
 use mail_domain::id::account_id_from_uuid;
 use mail_runtime::fetch::{First, Pause, Step};
-use std::cell::RefCell;
 use std::collections::BTreeSet;
+use std::sync::Mutex;
 
 fn acct_account() -> AccountId {
     account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000e9"))
@@ -556,13 +556,13 @@ fn the_links_follow_the_accounts_as_they_come_and_go() {
 struct Scripted {
     schedule: Schedule,
     /// How the next pass ends.
-    ending: RefCell<Event>,
-    passes: RefCell<Vec<AccountId>>,
-    changes: RefCell<Vec<Change>>,
+    ending: Mutex<Event>,
+    passes: Mutex<Vec<AccountId>>,
+    changes: Mutex<Vec<Change>>,
     /// What the host's window wants, which each pass is handed ([`Host::wanted`]).
     wanted: Wanted,
     /// The conversations each pass was told were wanted, in the order the passes ran.
-    told: RefCell<Vec<Vec<mail_domain::ThreadId>>>,
+    told: Mutex<Vec<Vec<mail_domain::ThreadId>>>,
     /// The host's clock: paused, so the runtime's time and `now` move together.
     clock: Clock,
 }
@@ -571,21 +571,21 @@ impl Scripted {
     fn ending(event: Event) -> Self {
         Scripted {
             schedule: Schedule::Window,
-            ending: RefCell::new(event),
-            passes: RefCell::new(Vec::new()),
-            changes: RefCell::new(Vec::new()),
+            ending: Mutex::new(event),
+            passes: Mutex::new(Vec::new()),
+            changes: Mutex::new(Vec::new()),
             wanted: Wanted::default(),
-            told: RefCell::new(Vec::new()),
+            told: Mutex::new(Vec::new()),
             clock: Clock::paused(),
         }
     }
 
     fn runs(&self) -> usize {
-        self.passes.borrow().len()
+        self.passes.lock().unwrap().len()
     }
 
     fn link(&self, account: &AccountId) -> Option<Link> {
-        let changes = self.changes.borrow();
+        let changes = self.changes.lock().unwrap();
         changes.iter().rev().find_map(|change| match change {
             Change::Link(one, link) if one == account => Some(link.clone()),
             _ => None,
@@ -628,10 +628,10 @@ impl Host for Scripted {
 
     fn pass(&self, call: PassCall) -> Local<'_, Event> {
         Box::pin(async move {
-            self.passes.borrow_mut().push(call.account.clone());
-            self.told.borrow_mut().push(call.wanted.first());
+            self.passes.lock().unwrap().push(call.account.clone());
+            self.told.lock().unwrap().push(call.wanted.first());
             let _ = call.progress.send(Event::Stepped(Step::Flags, None));
-            self.ending.borrow().clone()
+            self.ending.lock().unwrap().clone()
         })
     }
 
@@ -645,8 +645,20 @@ impl Host for Scripted {
     }
 
     fn changed(&self, change: Change) {
-        self.changes.borrow_mut().push(change);
+        self.changes.lock().unwrap().push(change);
     }
+}
+
+/// The scheduler's run is a future that can be spawned: `Send` and owning all it uses. Never
+/// polled; the check is that it compiles.
+#[test]
+fn the_scheduler_runs_as_a_spawned_task_could() {
+    fn spawnable<T: Send + 'static>(_: T) {}
+    let host = Arc::new(Scripted::ending(finished()));
+    let (store, _dir) = empty_store();
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let scheduler = Scheduler::new(host, Arc::new(store), BTreeMap::new(), BTreeMap::new(), tx);
+    spawnable(scheduler.run(rx, End::Never));
 }
 
 /// Poll `holds` until it does, or fail after a few seconds on the test's clock.
@@ -668,7 +680,7 @@ fn one_account(link: Link) -> BTreeMap<AccountId, Link> {
 /// host with none hands it nothing.
 #[tokio::test(start_paused = true)]
 async fn a_pass_is_handed_what_its_hosts_window_wants() {
-    let host = Scripted::ending(finished());
+    let host = Arc::new(Scripted::ending(finished()));
     let thread = mail_domain::ThreadId::from_uuid(uuid::Uuid::from_u128(7));
     host.wanted.ask_first(&[thread]);
     let (_dir, store) = {
@@ -677,7 +689,7 @@ async fn a_pass_is_handed_what_its_hosts_window_wants() {
     };
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let scheduler = Scheduler::new(
-        &host,
+        host.clone(),
         store,
         one_account(current(Live::Polling)),
         BTreeMap::from([(acct_account(), every())]),
@@ -692,19 +704,19 @@ async fn a_pass_is_handed_what_its_hosts_window_wants() {
         _ = scheduler.run(rx, End::Never) => panic!("the scheduler ended on its own"),
         () = driver => {}
     }
-    assert_eq!(*host.told.borrow(), [vec![thread]]);
+    assert_eq!(*host.told.lock().unwrap(), [vec![thread]]);
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_press_runs_one_pass_that_reports_and_ends() {
-    let host = Scripted::ending(finished());
+    let host = Arc::new(Scripted::ending(finished()));
     let (_dir, store) = {
         let (store, dir) = empty_store();
         (dir, Arc::new(store))
     };
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let scheduler = Scheduler::new(
-        &host,
+        host.clone(),
         store,
         one_account(current(Live::Polling)),
         BTreeMap::from([(acct_account(), every())]),
@@ -722,7 +734,7 @@ async fn a_press_runs_one_pass_that_reports_and_ends() {
         _ = scheduler.run(rx, End::Never) => panic!("the scheduler ended on its own"),
         () = driver => {}
     }
-    let seen = host.changes.borrow();
+    let seen = host.changes.lock().unwrap();
     let began = seen
         .iter()
         .position(|change| matches!(change, Change::Link(_, link) if link.is_busy()));
@@ -731,11 +743,11 @@ async fn a_press_runs_one_pass_that_reports_and_ends() {
 
 #[tokio::test(start_paused = true)]
 async fn a_start_while_a_pass_runs_is_not_a_second_pass() {
-    let host = Scripted::ending(finished());
+    let host = Arc::new(Scripted::ending(finished()));
     let (store, _dir) = empty_store();
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let scheduler = Scheduler::new(
-        &host,
+        host.clone(),
         Arc::new(store),
         one_account(current(Live::Polling)),
         BTreeMap::from([(acct_account(), every())]),
@@ -762,12 +774,14 @@ async fn a_start_while_a_pass_runs_is_not_a_second_pass() {
 
 #[tokio::test(start_paused = true)]
 async fn beside_a_watch_only_a_person_starts_a_pass() {
-    let mut host = Scripted::ending(finished());
-    host.schedule = Schedule::Watch;
+    let host = Arc::new(Scripted {
+        schedule: Schedule::Watch,
+        ..Scripted::ending(finished())
+    });
     let (store, _dir) = empty_store();
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let scheduler = Scheduler::new(
-        &host,
+        host.clone(),
         Arc::new(store),
         one_account(current(Live::Polling)),
         BTreeMap::from([(acct_account(), every())]),
@@ -794,11 +808,11 @@ async fn beside_a_watch_only_a_person_starts_a_pass() {
 /// nothing; a person's Sync does.
 #[tokio::test(start_paused = true)]
 async fn an_account_checked_manually_passes_only_when_asked() {
-    let host = Scripted::ending(finished());
+    let host = Arc::new(Scripted::ending(finished()));
     let (store, _dir) = empty_store();
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let scheduler = Scheduler::new(
-        &host,
+        host.clone(),
         Arc::new(store),
         BTreeMap::new(),
         BTreeMap::new(),
@@ -826,11 +840,11 @@ async fn an_account_checked_manually_passes_only_when_asked() {
 
 #[tokio::test(start_paused = true)]
 async fn the_accounts_that_come_and_go_get_and_lose_their_link() {
-    let host = Scripted::ending(finished());
+    let host = Arc::new(Scripted::ending(finished()));
     let (store, _dir) = empty_store();
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let scheduler = Scheduler::new(
-        &host,
+        host.clone(),
         Arc::new(store),
         one_account(current(Live::Polling)),
         BTreeMap::from([(acct_account(), every())]),
@@ -841,7 +855,8 @@ async fn the_accounts_that_come_and_go_get_and_lose_their_link() {
             .unwrap();
         eventually("the new account fetched, the old one gone", || {
             host.changes
-                .borrow()
+                .lock()
+                .unwrap()
                 .contains(&Change::Gone(acct_account()))
                 && matches!(host.link(&acct_new()), Some(Link::Current { .. }))
         })
@@ -851,7 +866,7 @@ async fn the_accounts_that_come_and_go_get_and_lose_their_link() {
         _ = scheduler.run(rx, End::Never) => panic!("the scheduler ended on its own"),
         () = driver => {}
     }
-    assert_eq!(*host.passes.borrow(), [acct_new()]);
+    assert_eq!(*host.passes.lock().unwrap(), [acct_new()]);
 }
 
 #[tokio::test(start_paused = true)]
@@ -861,12 +876,12 @@ async fn a_refused_sign_in_ends_a_run_that_waits_for_that() {
         why: "the server refused the password".to_owned(),
         pause: Pause::ServerBusy,
     };
-    let host = Scripted::ending(refused);
+    let host = Arc::new(Scripted::ending(refused));
     let (store, _dir) = empty_store();
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     // No account yet: the run starts from what it is told, as a watch does.
     let scheduler = Scheduler::new(
-        &host,
+        host.clone(),
         Arc::new(store),
         BTreeMap::new(),
         BTreeMap::new(),
@@ -895,11 +910,11 @@ async fn a_run_that_never_ends_idles_once_every_account_is_refused() {
         why: "no credential stored".to_owned(),
         pause: Pause::ServerBusy,
     };
-    let host = Scripted::ending(refused);
+    let host = Arc::new(Scripted::ending(refused));
     let (store, _dir) = empty_store();
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let scheduler = Scheduler::new(
-        &host,
+        host.clone(),
         Arc::new(store),
         BTreeMap::new(),
         BTreeMap::new(),
@@ -914,11 +929,11 @@ async fn a_run_that_never_ends_idles_once_every_account_is_refused() {
 
 #[tokio::test(start_paused = true)]
 async fn a_run_over_no_accounts_has_nothing_to_wait_for() {
-    let host = Scripted::ending(finished());
+    let host = Arc::new(Scripted::ending(finished()));
     let (store, _dir) = empty_store();
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let scheduler = Scheduler::new(
-        &host,
+        host.clone(),
         Arc::new(store),
         BTreeMap::new(),
         BTreeMap::new(),

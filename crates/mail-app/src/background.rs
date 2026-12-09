@@ -163,11 +163,11 @@ fn watch(
     // how the junk filter behaves are each read as they are used, so Settings is followed from
     // the next pass and not from the next start.
     let desktop = mail_os::desktop::connect_in_window();
-    let notifier = mail_ui_model::settings::Notices::new(
+    let notifier = Arc::new(mail_ui_model::settings::Notices::new(
         Box::new(move |notification, sound| desktop.show_with(notification, sound)),
         mail_ui_model::settings::person_root_in(config),
-    );
-    let tell = |watched: mail_core::sync::report::Watched| told(&watched);
+    ));
+    let kept = config.map(std::path::Path::to_path_buf);
     let mut down = Duration::ZERO;
     loop {
         let began = std::time::Instant::now();
@@ -176,16 +176,22 @@ fn watch(
         let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let mail = mail_os::process::mail(store, config);
             mail_os::process::block_on(mail.sync().watch_until(
-                Some(&notifier),
+                Some(notifier.clone()),
                 mail_core::sync::watcher::Live {
-                    whom: &|| notifier.whom(),
-                    junk: &|| {
-                        mail_ui_model::settings::junk_policy(
-                            mail_ui_model::settings::person_root_in(config).as_ref(),
-                        )
+                    whom: {
+                        let notifier = notifier.clone();
+                        Arc::new(move || notifier.whom())
+                    },
+                    junk: {
+                        let kept = kept.clone();
+                        Arc::new(move || {
+                            mail_ui_model::settings::junk_policy(
+                                mail_ui_model::settings::person_root_in(kept.as_deref()).as_ref(),
+                            )
+                        })
                     },
                 },
-                &tell,
+                Arc::new(|watched: mail_core::sync::report::Watched| told(&watched)),
                 Some(held.asked()),
                 Some(accounts.clone()),
                 End::Never,

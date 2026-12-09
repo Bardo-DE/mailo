@@ -438,11 +438,12 @@ pub fn execute(
         // Said as it happens, and flushed: a watch is read by someone waiting on it. An open
         // window sees what was stored from the store's file, not from here.
         let mail = mail_os::process::mail(&store, config);
-        let say = |watched: mail_core::sync::report::Watched| {
+        let roster = mail.clone();
+        let say = move |watched: mail_core::sync::report::Watched| {
             use std::io::Write as _;
             print!("{}", super::sync::watched_text(&watched));
             if let mail_core::sync::report::Watched::Pass(end) = &watched
-                && let Ok(accounts) = mail.roster()
+                && let Ok(accounts) = roster.roster()
             {
                 print!("{}", super::sync::sign_in_hint(&accounts, end));
             }
@@ -457,20 +458,21 @@ pub fn execute(
             super::WatchNotify::Never => None,
             super::WatchNotify::AsSet => {
                 let desktop = mail_os::desktop::connect();
-                Some(mail_ui_model::settings::Notices::new(
+                Some(std::sync::Arc::new(mail_ui_model::settings::Notices::new(
                     Box::new(move |notification, sound| desktop.show_with(notification, sound)),
                     mail_ui_model::settings::person_root_in(config),
-                ))
+                )))
             }
         };
         let notifier = notices
-            .as_ref()
-            .map(|notices| notices as &dyn mail_logic::notify::Notifier);
-        let whom = || {
+            .clone()
+            .map(|notices| notices as std::sync::Arc<dyn mail_logic::notify::Notifier>);
+        let whom = move || {
             notices
                 .as_ref()
                 .map_or(mail_logic::notify::Whom::Everyone, |notices| notices.whom())
         };
+        let kept = config.map(std::path::Path::to_path_buf);
         // A Sync asked for at the watch's door (`ipc::watching`) is a pass now, here.
         let asked = Some(watching.asked());
         // The accounts as they change: one added, or one signed in by a window, is fetched
@@ -483,14 +485,14 @@ pub fn execute(
         let ends = mail_os::process::block_on(mail.sync().watch_until(
             notifier,
             mail_core::sync::watcher::Live {
-                whom: &whom,
-                junk: &|| {
+                whom: std::sync::Arc::new(whom),
+                junk: std::sync::Arc::new(move || {
                     mail_ui_model::settings::junk_policy(
-                        mail_ui_model::settings::person_root_in(config).as_ref(),
+                        mail_ui_model::settings::person_root_in(kept.as_deref()).as_ref(),
                     )
-                },
+                }),
             },
-            &say,
+            std::sync::Arc::new(say),
             asked,
             Some(accounts),
             mail_core::engine::schedule::End::Never,

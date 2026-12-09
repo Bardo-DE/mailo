@@ -132,7 +132,7 @@ impl crate::mail::SyncOps<'_> {
         cancel: watch::Receiver<bool>,
         hold: Option<Hold>,
         grace: Duration,
-        heard: &dyn Fn(Heard),
+        heard: &(dyn Fn(Heard) + Sync),
     ) -> Result<(), Lost> {
         let mail = self.0;
         let registry = mail.clients().map_err(|e| unsupported(&e.to_string()))?;
@@ -174,7 +174,7 @@ pub async fn listen_with(
     accounts: &Accounts,
     account: AccountId,
     watch: Watch,
-    heard: &dyn Fn(Heard),
+    heard: &(dyn Fn(Heard) + Sync),
 ) -> Result<(), Lost> {
     let account = connected_one(accounts, &account)
         .ok_or_else(|| unsupported("that account is no longer configured"))?;
@@ -199,7 +199,7 @@ pub async fn listen_at(
     subscriptions: &str,
     account: &Configured,
     watch: Watch,
-    heard: &dyn Fn(Heard),
+    heard: &(dyn Fn(Heard) + Sync),
 ) -> Result<(), Lost> {
     let run = Run {
         store: &store,
@@ -232,7 +232,7 @@ pub(super) async fn listen_on(
         grace,
         clock,
     }: Watch,
-    heard: &dyn Fn(Heard),
+    heard: &(dyn Fn(Heard) + Sync),
 ) -> Result<(), Lost> {
     let mut waiting = access.wait(run, subscriptions, &clock).await?;
     hearing(&mut *waiting, &mut cancel, hold, grace, &clock, heard).await
@@ -245,7 +245,7 @@ async fn hearing(
     mut hold: Option<Hold>,
     grace: Duration,
     clock: &Clock,
-    heard: &dyn Fn(Heard),
+    heard: &(dyn Fn(Heard) + Sync),
 ) -> Result<(), Lost> {
     let mut established = false;
     loop {

@@ -57,7 +57,7 @@ pub enum ServerCopies {
 /// because it is the only thing that knows both the mechanism and the credential. The backend
 /// asks for `STAT`; what reaches the wire is an authenticated session that then runs `STAT`.
 pub type SessionFactory =
-    Box<dyn FnMut(Authenticate, Vec<Pop3Command>) -> Result<Pop3Session, ProtoError> + Send>;
+    Box<dyn FnMut(Authenticate, Vec<Pop3Command>) -> Result<Pop3Session, ProtoError> + Send + Sync>;
 
 pub use super::Authenticate;
 

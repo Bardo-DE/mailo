@@ -28,7 +28,7 @@ pub fn run_with(
     secrets: mail_secrets::Vault,
     registry: &ClientRegistry,
     now: jiff::Timestamp,
-    hooks: Hooks<'_>,
+    hooks: Hooks,
 ) -> Result<Vec<PassEnd>, CoreError> {
     let accounts = crate::support::accounts(&store);
     block_on(sync::run_with(
@@ -93,7 +93,7 @@ pub fn listen_with(
     registry: &ClientRegistry,
     account: AccountId,
     watch: live::Watch,
-    heard: &dyn Fn(live::Heard),
+    heard: &(dyn Fn(live::Heard) + Sync),
 ) -> Result<(), mail_logic::schedule::Lost> {
     let accounts = crate::support::accounts(&store);
     block_on(live::listen_with(

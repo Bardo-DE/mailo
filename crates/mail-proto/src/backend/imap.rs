@@ -27,7 +27,7 @@ use mail_domain::{
 /// call sites, which meant password IMAP could not work through it at all however well the
 /// session supported `LOGIN` — and every non-Gmail server is password IMAP.
 pub type SessionFactory =
-    Box<dyn FnMut(Authenticate, Vec<ImapCommand>) -> Result<ImapSession, ProtoError> + Send>;
+    Box<dyn FnMut(Authenticate, Vec<ImapCommand>) -> Result<ImapSession, ProtoError> + Send + Sync>;
 
 pub use super::Authenticate;
 
