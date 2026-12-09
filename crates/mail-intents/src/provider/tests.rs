@@ -559,7 +559,7 @@ fn opening_a_contact_writes_to_them_in_the_window() {
             link.link()
                 .to
                 .iter()
-                .map(|a| a.email.as_str())
+                .map(String::as_str)
                 .collect::<Vec<_>>(),
             [odd]
         );

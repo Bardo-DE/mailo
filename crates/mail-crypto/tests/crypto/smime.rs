@@ -65,7 +65,7 @@ fn signed_by_alice() -> Vec<u8> {
 }
 
 fn text_of(opened: &smime::Opened) -> String {
-    mail_mime::parse(&opened.message)
+    crate::read::parse(&opened.message)
         .unwrap()
         .text
         .unwrap_or_default()

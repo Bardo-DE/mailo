@@ -20,6 +20,18 @@ pub const LINK_REL: &str = "noopener noreferrer";
 /// `target` the renderer sets on every link. The sanitizer sets the same value.
 pub const LINK_TARGET: &str = "_blank";
 
+/// Text that is not a link [`SafeUrl`] will keep.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnsafeUrl;
+
+impl std::fmt::Display for UnsafeUrl {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("not an http, https or mailto link that is safe to show")
+    }
+}
+
+impl std::error::Error for UnsafeUrl {}
+
 /// An `http`, `https`, or `mailto` URL.
 ///
 /// Constructible only by parsing (`str::parse`). The stored string is the
@@ -28,7 +40,7 @@ pub const LINK_TARGET: &str = "_blank";
 pub struct SafeUrl(String);
 
 impl std::str::FromStr for SafeUrl {
-    type Err = mail_mime::UnsafeUrl;
+    type Err = UnsafeUrl;
 
     /// Parse `raw` into a URL this crate will keep.
     ///
@@ -36,7 +48,7 @@ impl std::str::FromStr for SafeUrl {
     /// `http`/`https`, or the string carries whitespace, a control character,
     /// or a bidi override (those reorder the host a person thinks they see).
     fn from_str(raw: &str) -> Result<Self, Self::Err> {
-        Self::read(raw).ok_or(mail_mime::UnsafeUrl)
+        Self::read(raw).ok_or(UnsafeUrl)
     }
 }
 

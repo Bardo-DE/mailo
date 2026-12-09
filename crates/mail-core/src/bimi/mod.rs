@@ -15,7 +15,7 @@
 pub use mail_logic::bimi::{Setting, domain_of};
 
 use mail_crypto::smime::{Certificate, read_certs};
-use mail_mime::AuthResults;
+use mail_headers::AuthenticationResults;
 pub use mail_net::lookup::SystemDns;
 /// What a front end needs to ask for a logo: the lookup's seams, the cache's reader and the HTTP
 /// client builder, and the system resolver to fill the DNS seam with.
@@ -70,7 +70,7 @@ fn pem_certs(bytes: &[u8]) -> Vec<Certificate> {
 /// Nothing is looked up, fetched or read unless the first two hold.
 pub async fn brand_logo<D: Txt + Sync>(
     setting: Setting,
-    results: Option<&AuthResults>,
+    results: Option<&AuthenticationResults>,
     from: &str,
     lookup: &Lookup<'_, D>,
     cache_dir: &Path,
@@ -79,7 +79,7 @@ pub async fn brand_logo<D: Txt + Sync>(
         return None;
     }
     let domain = domain_of(from)?;
-    if !mail_mime::bimi::dmarc_passed_for(results?, domain) {
+    if !results?.dmarc_passed_for(domain) {
         return None;
     }
     logo(lookup, cache_dir, domain).await

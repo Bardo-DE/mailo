@@ -75,7 +75,7 @@ pub fn state(store: &SqliteStore, message: &Message) -> Result<ReceiptState, Cor
         return Ok(ReceiptState::Unknown);
     };
     let bytes = store.blobs().get(raw)?;
-    Ok(match mail_mime::receipt_asked(&bytes) {
+    Ok(match mail_headers::ReceiptRequest::from_message(&bytes) {
         Some(ask) => ReceiptState::Pending(ask),
         None => ReceiptState::NotAsked,
     })
@@ -149,7 +149,7 @@ pub fn answer(
         Settled::Sent { to: post.rcpt_to }
     } else {
         Settled::Declined {
-            to: ask.to.iter().map(|a| a.email.clone()).collect(),
+            to: ask.notify_to.iter().map(|a| a.address.clone()).collect(),
         }
     };
 

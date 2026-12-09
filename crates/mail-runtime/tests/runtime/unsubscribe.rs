@@ -5,7 +5,7 @@
 //! Everything else about the client is what `mailo unsubscribe` uses.
 
 use mail_domain::{Retry, Retryable};
-use mail_mime::HttpsUrl;
+use mail_headers::HttpsUrl;
 use mail_net::testing::tls::{hang_up, header, read_request, reply, root, serve_tls};
 use mail_runtime::unsubscribe::{self, UnsubscribeFailure};
 use std::net::SocketAddr;
@@ -153,7 +153,7 @@ async fn the_client_never_posts_to_plain_http_even_when_asked_directly() {
     let (tls, _) = tls_server(always(OK)).await;
     let sent = client(tls, Some(plain))
         .post(format!("http://plain.test:{}/u", plain.port()))
-        .body(mail_mime::ONE_CLICK)
+        .body(mail_headers::ONE_CLICK)
         .send()
         .await;
     assert!(sent.is_err(), "the https-only client sent over http");

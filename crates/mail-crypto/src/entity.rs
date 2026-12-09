@@ -4,7 +4,7 @@
 //! parsed tree that has already decoded, re-folded or normalized them away.
 
 use crate::{Error, Limit, Result};
-use mail_mime::header::{field_name, fields, is_named, split_head, value};
+use mail_headers::header::{field_name, field_value, fields, is_named, split_head};
 
 /// Deepest nesting walked when looking for a signed or encrypted part. Real mail nests a few
 /// levels; a message nested thousands deep is an attack on the stack, not a message.
@@ -50,7 +50,7 @@ impl<'a> Entity<'a> {
         fields(self.head)
             .into_iter()
             .find(|field| is_named(field, name))
-            .map(value)
+            .map(field_value)
     }
 
     pub fn content_type(&self) -> ContentType {

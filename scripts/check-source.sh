@@ -220,7 +220,7 @@ fi
 # platform keyring, the desktop's extras, the Secret Service or the test doubles. `mail-crypto`'s
 # halves and `mail-core`'s `pdf` and `mail-agent`'s `desktop` are the defaults a plain user expects; the rest the
 # program names. (`mail-app` is the program: its own `desktop` default is its build's choice.)
-for crate in mail-domain mail-mime mail-crypto mail-archive mail-pim mail-editor mail-sanitize mail-quote mail-reader mail-logic mail-store mail-proto mail-net mail-secrets mail-runtime mail-engine mail-agent mail-core; do
+for crate in mail-domain mail-mime mail-headers mail-bimi mail-crypto mail-archive mail-pim mail-editor mail-sanitize mail-quote mail-reader mail-logic mail-store mail-proto mail-net mail-secrets mail-runtime mail-engine mail-agent mail-core; do
   if grep -E '^default[[:space:]]*=' "crates/$crate/Cargo.toml" | grep -E 'desktop|keyring|oo7|testing'; then
     echo "crates/$crate/Cargo.toml: a library's default features must not include desktop, keyring, oo7 or testing"
     fail=1

@@ -4,13 +4,14 @@
 //! No fixture keys are checked in: each test makes its own with a seeded generator, so the keys
 //! are the same on every run and nothing secret sits in the repository pretending to be test data.
 
+use crate::read::parse;
 use jiff::Timestamp;
 use mail_crypto::openpgp::autocrypt::{self, Header, PreferEncrypt};
 use mail_crypto::openpgp::{
     self, Encryption, Key, Keys, Options, PublicKey, SecretKey, Unlocking, Verification, wkd,
 };
 use mail_crypto::{Coverage, ErrorKind, Result, Rng};
-use mail_mime::{parse, restamp};
+use mail_headers::date::replace as restamp;
 use rand::SeedableRng;
 use rand::rngs::StdRng;
 
@@ -211,7 +212,7 @@ fn a_signed_message_is_pgp_mime_with_the_content_as_its_first_part() {
     );
     assert_eq!(text_of(&opened.message).trim_end(), "see you at noon");
     // The signature part is not shown as an attachment of the opened message.
-    assert!(parse(&opened.message).unwrap().attachments.is_empty());
+    assert_eq!(parse(&opened.message).unwrap().attachments, 0);
 }
 
 #[test]
@@ -333,7 +334,7 @@ fn an_encrypted_message_round_trips_through_build_and_parse_with_its_subject_pro
         );
         assert_eq!(inside.text.unwrap().trim_end(), "meet at the usual place");
         assert_eq!(inside.to.len(), 1);
-        assert_eq!(inside.to[0].email, "bea@example.test");
+        assert_eq!(inside.to[0], "bea@example.test");
     }
 }
 

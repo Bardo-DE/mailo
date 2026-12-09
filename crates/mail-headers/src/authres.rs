@@ -1,8 +1,7 @@
 //! What the receiving server says it checked about a message's sender: `Authentication-Results`
 //! (RFC 8601), read for SPF (RFC 7208), DKIM (RFC 6376) and DMARC (RFC 7489).
 //!
-//! Pure, and read on demand from the stored raw message, like the list headers: the header is
-//! in the bytes the server sent, and nothing about it is kept in a column.
+//! Pure, and read on demand from the raw message: the header is in the bytes the server sent.
 //!
 //! **Whose word it is decides everything.** The field is plain text, and anyone can write one
 //! into a message before sending it. What makes a result worth showing is the server that wrote
@@ -10,33 +9,64 @@
 //! remove any field that claims its own authserv-id and did not come from inside its own
 //! boundary; §7.1 says a reader should otherwise ignore fields it cannot tie to a server it
 //! trusts. So one field is read and the rest are ignored:
-//! - with the receiving provider's domains known ([`Receiver::Domains`]), the topmost field whose
+//! - with the receiving provider's domains known ([`Trusted::AuthservIds`]), the topmost field whose
 //!   authserv-id is one of them. A receiving server prepends its fields, so everything a sender
 //!   wrote lies below it, and one that claims the provider's name was removed on the way in (§5);
-//! - with nothing known ([`Receiver::Topmost`]), the topmost field, whatever it names.
+//! - with nothing known ([`Trusted::Topmost`]), the topmost field, whatever it names.
 //!
 //! Every other field is ignored whatever it says: a `dkim=pass` further down counts for nothing.
 
+use crate::Limits;
+use crate::header::split_head;
 use mail_parser::{HeaderName, MessageParser};
 
-/// Which server's `Authentication-Results` to believe.
+/// Which server's `Authentication-Results` to believe, by the authserv-id (RFC 8601 §2.5) that
+/// opens each field.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Receiver {
+#[non_exhaustive]
+pub enum Trusted {
     /// The provider that received the mail is not known, so only the topmost field is read.
     Topmost,
-    /// The provider's domains, lower case: an authserv-id is theirs when it is one of these or a
-    /// name under one of them, compared by whole labels (`mx.example.com` is under `example.com`;
-    /// `evil-example.com` is not).
-    Domains(Vec<String>),
+    /// The receiving provider's domains: an authserv-id is theirs when it is one of these or a
+    /// name under one of them, compared by whole labels and without regard to case
+    /// (`mx.example.com` is under `example.com`; `evil-example.com` is not). Build it with
+    /// [`Trusted::authserv_ids`].
+    AuthservIds(Vec<String>),
 }
 
-/// What one check came to, in RFC 8601's result words (§2.7).
+impl Trusted {
+    /// The fields of these domains, lower-cased and without a trailing dot.
+    pub fn authserv_ids<I>(domains: I) -> Trusted
+    where
+        I: IntoIterator,
+        I::Item: AsRef<str>,
+    {
+        Trusted::AuthservIds(
+            domains
+                .into_iter()
+                .map(|domain| {
+                    domain
+                        .as_ref()
+                        .trim()
+                        .trim_end_matches('.')
+                        .to_ascii_lowercase()
+                })
+                .collect(),
+        )
+    }
+}
+
+/// What one method came to, in RFC 8601's result words (§2.7).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Verdict {
+#[non_exhaustive]
+pub enum AuthResult {
+    /// The check passed.
     Pass,
+    /// The check failed.
     Fail,
     /// SPF's "probably not authorised".
     SoftFail,
+    /// The check made no assertion.
     Neutral,
     /// The check found nothing to check: no SPF record, no DKIM signature, no DMARC policy.
     None,
@@ -50,39 +80,100 @@ pub enum Verdict {
     Unknown,
 }
 
-/// One check's outcome, and the domain it was about.
+/// One method's outcome (RFC 8601's resinfo), and the domain it was about.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Check {
-    pub verdict: Verdict,
+#[non_exhaustive]
+pub struct Resinfo {
+    /// The method's result.
+    pub result: AuthResult,
     /// The domain the check was about, lower case, when the field names one: SPF's
     /// `smtp.mailfrom` (or `smtp.helo`), DKIM's `header.d` (or `header.i`), DMARC's
     /// `header.from`. A DKIM pass is only as good as whose signature it was.
     pub domain: Option<String>,
 }
 
+impl Resinfo {
+    /// A method's outcome, with the domain it was about.
+    #[must_use]
+    pub fn new(result: AuthResult, domain: Option<String>) -> Resinfo {
+        Resinfo { result, domain }
+    }
+}
+
 /// The trusted field's results. A method it does not mention is `None`.
+///
+/// ```
+/// use mail_headers::{AuthResult, AuthenticationResults, Trusted};
+///
+/// let raw = b"Authentication-Results: mx.example.test; dkim=pass header.d=sender.test;\r\n \
+///             dmarc=pass header.from=sender.test\r\nFrom: a@sender.test\r\n\r\n";
+/// let results = AuthenticationResults::read(raw, &Trusted::authserv_ids(["example.test"])).unwrap();
+/// assert_eq!(results.dkim.as_ref().unwrap().result, AuthResult::Pass);
+/// assert!(results.dmarc_passed_for("sender.test"));
+/// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct AuthResults {
+#[non_exhaustive]
+pub struct AuthenticationResults {
     /// Who wrote it: the field's authserv-id, lower case. `None` when the field starts with a
-    /// result rather than a name, which only [`Receiver::Topmost`] accepts.
+    /// result rather than a name, which only [`Trusted::Topmost`] accepts.
     pub authserv_id: Option<String>,
-    pub spf: Option<Check>,
+    /// SPF (RFC 7208).
+    pub spf: Option<Resinfo>,
     /// With several signatures, a passing one if there is one, else the first: the one to name.
-    pub dkim: Option<Check>,
+    pub dkim: Option<Resinfo>,
     /// Every DKIM result the field gives, in its order. Whether a pass vouches for the sender
     /// depends on whose domain signed, which [`Self::dkim`] alone cannot say when a mailing
     /// service signed as itself beside the sender's own signature.
-    pub signatures: Vec<Check>,
-    pub dmarc: Option<Check>,
+    pub dkim_results: Vec<Resinfo>,
+    /// DMARC (RFC 7489).
+    pub dmarc: Option<Resinfo>,
     /// The domain of the message's `From`, lower case, from the same bytes the field was read
-    /// in: what a check's domain must match (DMARC's alignment, RFC 7489 §3.1) to speak for the
-    /// sender the reader shows. `None` when `From` is missing or names more than one address.
-    pub from: Option<String>,
+    /// in: what a result's domain must match (DMARC's alignment, RFC 7489 §3.1) to speak for the
+    /// sender shown. `None` when `From` is missing or names more than one address.
+    pub from_domain: Option<String>,
 }
 
-/// The results of the one field in `raw`'s headers that `receiver` trusts, or `None` when no
-/// field is trusted or the trusted one cannot be read. The body is not read.
-pub fn authentication_results(raw: &[u8], receiver: &Receiver) -> Option<AuthResults> {
+impl AuthenticationResults {
+    /// The results of the one field in `raw`'s headers that `trusted` believes, or `None` when no
+    /// field is trusted or the trusted one cannot be read. The body is not read. Read with
+    /// [`Limits::default`].
+    #[must_use]
+    pub fn read(raw: &[u8], trusted: &Trusted) -> Option<AuthenticationResults> {
+        AuthenticationResults::read_with(raw, trusted, &Limits::default())
+    }
+
+    /// [`AuthenticationResults::read`] with the bounds in `limits`: the header block is read up
+    /// to [`Limits::max_headers`], and only the topmost [`Limits::max_auth_fields`] fields are
+    /// looked at.
+    #[must_use]
+    pub fn read_with(
+        raw: &[u8],
+        trusted: &Trusted,
+        limits: &Limits,
+    ) -> Option<AuthenticationResults> {
+        read(raw, trusted, limits)
+    }
+
+    /// Whether the receiving server's word lets a message show `from_domain`'s logo, or
+    /// anything else that rests on DMARC: DMARC passed, and passed for that domain
+    /// (`header.from`, compared whole). Anything less (DMARC not checked, a pass the field does
+    /// not tie to a domain, a pass for another domain) is no.
+    #[must_use]
+    pub fn dmarc_passed_for(&self, from_domain: &str) -> bool {
+        let from_domain = from_domain.trim_end_matches('.');
+        self.dmarc.as_ref().is_some_and(|check| {
+            check.result == AuthResult::Pass
+                && check
+                    .domain
+                    .as_deref()
+                    .is_some_and(|d| d.trim_end_matches('.').eq_ignore_ascii_case(from_domain))
+        })
+    }
+}
+
+fn read(raw: &[u8], trusted: &Trusted, limits: &Limits) -> Option<AuthenticationResults> {
+    let head = split_head(raw).0;
+    let raw = head.get(..limits.max_headers).unwrap_or(head);
     // Raw, not text: the field is structured and never carries encoded words. Decoding them
     // would let a value inside a comment or a quoted string turn into `; dkim=pass`.
     let parser = MessageParser::new()
@@ -93,15 +184,17 @@ pub fn authentication_results(raw: &[u8], receiver: &Receiver) -> Option<AuthRes
     // In the order they appear: the topmost is the last one added.
     let mut fields = message
         .header_values(HeaderName::AuthenticationResults)
+        .take(limits.max_auth_fields)
         .filter_map(|value| value.as_text().map(unfold));
-    let field = match receiver {
-        Receiver::Topmost => fields.next()?,
-        Receiver::Domains(domains) => fields.find(|field| {
-            authserv_id(field).is_some_and(|id| domains.iter().any(|d| under(&id, d)))
+    let field = match trusted {
+        Trusted::Topmost => fields.next()?,
+        Trusted::AuthservIds(domains) => fields.find(|field| {
+            authserv_id(field)
+                .is_some_and(|id| domains.iter().any(|d| under(&id, &d.to_ascii_lowercase())))
         })?,
     };
     let mut out = results(&field)?;
-    out.from = message
+    out.from_domain = message
         .from()
         .filter(|from| from.iter().count() == 1)
         .and_then(|from| from.first()?.address())
@@ -138,13 +231,13 @@ fn authserv_id(field: &str) -> Option<String> {
 
 /// Read one field. `None` when it is not a field this reader understands: an authres-version
 /// other than 1 (§2.2 has a reader ignore a version it does not know), or nothing parseable.
-fn results(field: &str) -> Option<AuthResults> {
+fn results(field: &str) -> Option<AuthenticationResults> {
     let bare = tighten(&strip_comments(field));
     let mut parts = split_outside_quotes(&bare, ';').into_iter();
     let head = parts.next()?;
     let mut words = head.split_whitespace();
     let first = words.next()?;
-    let mut out = AuthResults::default();
+    let mut out = AuthenticationResults::default();
     if first.contains('=') {
         // No authserv-id: the first part is already a result.
         resinfo(&head, &mut out);
@@ -168,7 +261,7 @@ fn results(field: &str) -> Option<AuthResults> {
 }
 
 /// One `method=result ptype.property=value …` into `out`.
-fn resinfo(part: &str, out: &mut AuthResults) {
+fn resinfo(part: &str, out: &mut AuthenticationResults) {
     let Some((method, verdict, rest)) = method_spec(part) else {
         return;
     };
@@ -188,23 +281,23 @@ fn resinfo(part: &str, out: &mut AuthResults) {
         "dmarc" => (&mut out.dmarc, prop("header.from")),
         _ => return,
     };
-    let check = Check {
-        verdict,
+    let check = Resinfo {
+        result: verdict,
         domain: domain.filter(|d| !d.is_empty()),
     };
     if method == "dkim" {
-        out.signatures.push(check.clone());
+        out.dkim_results.push(check.clone());
     }
     // A second result for the same method (several DKIM signatures) replaces the first only
     // when it passes and the first did not.
     match slot {
-        Some(had) if had.verdict == Verdict::Pass || verdict != Verdict::Pass => {}
+        Some(had) if had.result == AuthResult::Pass || verdict != AuthResult::Pass => {}
         _ => *slot = Some(check),
     }
 }
 
 /// `method [/ version] = result`, lower case, and what follows it.
-fn method_spec(part: &str) -> Option<(String, Verdict, &str)> {
+fn method_spec(part: &str) -> Option<(String, AuthResult, &str)> {
     let (left, right) = part.split_once('=')?;
     let method = left.split('/').next()?.trim().to_ascii_lowercase();
     if method.is_empty() || !method.chars().all(keyword_char) {
@@ -222,18 +315,18 @@ fn keyword_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '-' || c == '_'
 }
 
-fn verdict(word: &str) -> Verdict {
+fn verdict(word: &str) -> AuthResult {
     match word.to_ascii_lowercase().as_str() {
-        "pass" => Verdict::Pass,
+        "pass" => AuthResult::Pass,
         // `hardfail` is an older spelling of SPF's `fail`.
-        "fail" | "hardfail" => Verdict::Fail,
-        "softfail" => Verdict::SoftFail,
-        "neutral" => Verdict::Neutral,
-        "none" => Verdict::None,
-        "temperror" => Verdict::TempError,
-        "permerror" => Verdict::PermError,
-        "policy" => Verdict::Policy,
-        _ => Verdict::Unknown,
+        "fail" | "hardfail" => AuthResult::Fail,
+        "softfail" => AuthResult::SoftFail,
+        "neutral" => AuthResult::Neutral,
+        "none" => AuthResult::None,
+        "temperror" => AuthResult::TempError,
+        "permerror" => AuthResult::PermError,
+        "policy" => AuthResult::Policy,
+        _ => AuthResult::Unknown,
     }
 }
 

@@ -21,8 +21,8 @@ use mail_client::message::Looks;
 use mail_client::unsubscribe::{Found, Outcome};
 use mail_client::{Acted, Perform};
 use mail_domain::*;
+use mail_headers::Unsubscribe;
 use mail_logic::undo::Undo;
-use mail_mime::Unsubscribe;
 use mail_ui_kit::view::Shell;
 
 // A thread's way out of its list, with the name the alert and the toast call the list by.
@@ -77,7 +77,7 @@ pub fn ask(offer: &Offer) -> Option<Ask> {
             to: mailto
                 .to
                 .iter()
-                .map(|to| to.email.as_str())
+                .map(String::as_str)
                 .collect::<Vec<_>>()
                 .join(", "),
             from: offer.from.email.clone(),

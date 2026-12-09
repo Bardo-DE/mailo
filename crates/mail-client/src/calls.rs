@@ -143,7 +143,7 @@ mod compose {
         pub fn draft_mailto(
             &self,
             account: AccountId,
-            link: &mail_mime::MailtoUri,
+            link: &mail_headers::MailtoUri,
             now: Timestamp,
         ) -> Result<Draft, CallError> {
             mail_core::compose::draft_mailto(self.0.store(), account, link, now)

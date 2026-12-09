@@ -3,6 +3,8 @@ resolver = "3"
 members = [
   "crates/mail-domain",
   "crates/mail-mime",
+  "crates/mail-headers",
+  "crates/mail-bimi",
   "crates/mail-crypto",
   "crates/mail-archive",
   "crates/mail-proto",
@@ -66,6 +68,8 @@ mail-core   = { path = "crates/mail-core", default-features = false }
 mail-domain = { package = "mailo-domain", path = "crates/mail-domain", version = "0.1.0" }
 mail-archive = { package = "mailo-archive", path = "crates/mail-archive", version = "0.1.0" }
 mail-crypto = { package = "mailo-crypto", path = "crates/mail-crypto", version = "0.1.0", default-features = false }
+mail-headers = { package = "mailo-headers", path = "crates/mail-headers", version = "0.1.0" }
+mail-bimi   = { package = "mailo-bimi", path = "crates/mail-bimi", version = "0.1.0" }
 mail-mime   = { package = "mailo-mime", path = "crates/mail-mime", version = "0.1.0", default-features = false }
 mail-pim    = { package = "mailo-pim", path = "crates/mail-pim", version = "0.1.0" }
 mail-editor = { package = "mailo-editor", path = "crates/mail-editor", version = "0.1.0" }

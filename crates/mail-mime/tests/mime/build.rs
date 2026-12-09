@@ -5,9 +5,8 @@ use mail_domain::{
     BlobId, DeliveryReport, Draft, Identity, Inline, Message, MessageId, PendingAttachment,
     Priority, ReceiptRequest,
 };
-use mail_mime::{
-    Disclosure, MimeError, ReturnPath, base64_len, build, parse, posting, receipt_asked,
-};
+use mail_headers::{ReceiptRequest as Asked, ReturnPathCheck};
+use mail_mime::{Disclosure, MimeError, base64_len, build, parse, posting};
 
 struct ThreadCase {
     name: &'static str,
@@ -359,13 +358,13 @@ fn a_draft_that_asks_for_a_receipt_says_so_and_one_that_does_not_does_not() {
         &sent.message,
     ]
     .concat();
-    let ask = receipt_asked(&with_path).expect("the built message asks");
-    assert_eq!(ask.to[0].email, "me@example.test");
-    assert_eq!(ask.return_path, ReturnPath::Agrees);
+    let ask = Asked::from_message(&with_path).expect("the built message asks");
+    assert_eq!(ask.notify_to[0].address, "me@example.test");
+    assert_eq!(ask.return_path, ReturnPathCheck::Agrees);
 
     let plain = posting(&draft(None, None), &me, None, &[]).unwrap();
     assert!(!String::from_utf8_lossy(&plain.message).contains("Disposition-Notification-To"));
-    assert_eq!(receipt_asked(&plain.message), None);
+    assert_eq!(Asked::from_message(&plain.message), None);
 }
 
 /// One priority's headers: what `X-Priority` and `Importance` say, or `None` for neither.
@@ -693,7 +692,7 @@ fn a_redirect_is_the_original_beneath_its_resent_block() {
         head[2]
     );
     assert_eq!(head[3], format!("Resent-Message-ID: <{id}@example.test>"));
-    assert!(mail_mime::is_resent(&post.message));
+    assert!(mail_headers::date::is_resent(&post.message));
     for gone in ["Return-Path", "Bcc", "secret@example.test"] {
         assert!(!text.contains(gone), "{gone} left behind: {text}");
     }
@@ -713,7 +712,7 @@ fn a_redirect_is_the_original_beneath_its_resent_block() {
         .to_zoned(jiff::tz::TimeZone::UTC)
         .unwrap()
         .timestamp();
-    let stamped = String::from_utf8(mail_mime::restamp(&post.message, left)).unwrap();
+    let stamped = String::from_utf8(mail_headers::date::replace(&post.message, left)).unwrap();
     assert!(stamped.starts_with("Resent-Date: Mon, 16 Mar 2026 08:00:00 +0000\r\n"));
     assert!(stamped.contains("Date: Sat, 14 Mar 2026 09:00:00 +0000\r\n"));
 

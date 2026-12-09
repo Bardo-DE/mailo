@@ -371,7 +371,7 @@ mod sending {
             .to_zoned(jiff::tz::TimeZone::UTC)
             .unwrap()
             .timestamp();
-        let stamped = mail_mime::restamp(&sealed, leaving);
+        let stamped = mail_headers::date::replace(&sealed, leaving);
         assert_eq!(mail_mime::parse(&stamped).unwrap().date, Some(leaving));
         let cert = PublicKey::from_bytes(&key.key).unwrap();
         let opened = openpgp::open(&stamped, &Keys::new(vec![cert], Vec::new())).unwrap();

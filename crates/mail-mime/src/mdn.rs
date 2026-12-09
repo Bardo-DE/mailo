@@ -1,9 +1,10 @@
-//! Read receipts: whether a message asks for one, and the report that answers it (RFC 8098).
+//! The report that answers a read receipt's request (RFC 8098). Whether a message asks for one is
+//! `mail_headers::ReceiptRequest`'s.
 //!
-//! Both halves read the original's raw bytes, never a stored [`mail_domain::Message`]: the
-//! headers that matter here (`Disposition-Notification-To`, `Return-Path`, `Original-Recipient`)
-//! are not fields of the domain message, and adding three columns to every stored message to
-//! answer a question asked of a handful is the wrong trade.
+//! It reads the original's raw bytes, never a stored [`mail_domain::Message`]: the headers that
+//! matter here (`Disposition-Notification-To`, `Return-Path`, `Original-Recipient`) are not
+//! fields of the domain message, and adding three columns to every stored message to answer a
+//! question asked of a handful is the wrong trade.
 //!
 //! Nothing here decides to send. [`receipt`] builds bytes when asked; the asking is the user's.
 
@@ -15,33 +16,9 @@ use mail_builder::headers::address::Address as MailAddress;
 use mail_builder::headers::raw::Raw;
 use mail_builder::mime::{BodyPart, MimePart};
 use mail_domain::{Address, DraftId, Identity};
-use mail_parser::{HeaderName, Message, MessageParser, MimeHeaders};
+use mail_headers::ReceiptRequest;
+use mail_parser::{HeaderName, Message, MessageParser};
 use std::fmt::Write as _;
-
-/// A message's request for a read receipt.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReceiptAsk {
-    /// Where the receipt would go: the `Disposition-Notification-To` addresses. Never empty.
-    pub to: Vec<Address>,
-    /// How that address compares with the message's return path.
-    pub return_path: ReturnPath,
-}
-
-/// Whether the receipt would go where the message came from.
-///
-/// RFC 8098 §2.1: a request whose address differs from the `Return-Path` is one to be wary of,
-/// since anyone can write the header and a receipt confirms to its reader that this mailbox
-/// exists and is read. Compared by domain: a list or a newsletter routinely has a `bounce+…`
-/// return path on its own domain, and that is not what the warning is about.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ReturnPath {
-    /// Every receipt address is on the return path's domain.
-    Agrees,
-    /// At least one is not. Show this before asking.
-    Differs { return_path: String },
-    /// No usable `Return-Path` (absent, or the null `<>`): nothing to compare with.
-    Unknown,
-}
 
 /// Whether to carry the original's headers in the receipt's third part.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,41 +74,34 @@ pub struct Human<'a> {
     pub date: Option<String>,
 }
 
-/// Whether `raw` asks for a read receipt, and to where.
-///
-/// `None` when it does not ask, when every address it names is unusable, or when the message
-/// is itself a disposition notification — RFC 8098 §3 forbids answering one, which is what
-/// stops two clients receipting each other's receipts for ever.
-pub fn receipt_asked(raw: &[u8]) -> Option<ReceiptAsk> {
-    let raw = crate::charset::headers_as_utf8(raw).unwrap_or_else(|| raw.to_vec());
-    let message = headers_parser().parse_headers(&raw)?;
-    if is_disposition_report(&message) {
-        return None;
-    }
-    let to = addresses(&message, HeaderName::DispositionNotificationTo);
-    if to.is_empty() {
-        return None;
-    }
-    let return_path = compare(&to, return_path(&message));
-    Some(ReceiptAsk { to, return_path })
-}
-
 /// The receipt for `original`, ready to queue: RFC 8098 `multipart/report;
 /// report-type=disposition-notification`, disposition `manual-action/MDN-sent-manually;
 /// displayed`.
 ///
 /// Addressed to the original's `Disposition-Notification-To`; [`MimeError::MissingHeader`]
-/// when it has none, or is itself a receipt.
+/// when it has none (or names more than `mail_headers::Limits::max_notify_to`), or is itself a
+/// receipt.
 ///
 /// `MAIL FROM` is the reader's own address, where RFC 8098 §3 asks for the null path `<>`.
 /// This goes through the account's submission server like any other message, and submission
 /// servers bind the envelope sender to the signed-in user (RFC 6409 §6.1) and refuse or rewrite
 /// a null one. What the null path prevents — a bounce of the receipt — reaches only the reader.
 pub fn receipt(original: &[u8], reporting: &Reporting<'_>) -> Result<Posting, MimeError> {
-    let ask =
-        receipt_asked(original).ok_or(MimeError::MissingHeader("Disposition-Notification-To"))?;
-    let decoded = crate::charset::headers_as_utf8(original);
-    let original = decoded.as_deref().unwrap_or(original);
+    let ask = ReceiptRequest::from_message(original)
+        .ok_or(MimeError::MissingHeader("Disposition-Notification-To"))?;
+    let notify_to: Vec<Address> = ask
+        .notify_to
+        .iter()
+        .map(|mailbox| Address {
+            name: mailbox.name.clone(),
+            email: mailbox.address.clone(),
+        })
+        .collect();
+    // Only the header block is read from here on, so only it is decoded (a receipt is a few
+    // fields, not a copy of the message).
+    let head = mail_headers::header::split_head(original).0;
+    let decoded = mail_headers::decode_headers(head);
+    let original = decoded.as_deref().unwrap_or(head);
     let message = headers_parser()
         .parse_headers(original)
         .ok_or_else(|| MimeError::Unparseable("no RFC 5322 header was found".to_owned()))?;
@@ -143,7 +113,7 @@ pub fn receipt(original: &[u8], reporting: &Reporting<'_>) -> Result<Posting, Mi
         .email
         .rsplit_once('@')
         .map(|(_, domain)| domain)
-        .filter(|domain| crate::build::is_domain(domain))
+        .filter(|domain| mail_headers::is_domain(domain))
         .unwrap_or("localhost");
     let id = format!("{}@{domain}", reporting.id).to_ascii_lowercase();
 
@@ -173,8 +143,7 @@ pub fn receipt(original: &[u8], reporting: &Reporting<'_>) -> Result<Posting, Mi
         parts.push(original_headers(original, &message));
     }
 
-    let rcpt_to: Vec<String> = ask
-        .to
+    let rcpt_to: Vec<String> = notify_to
         .iter()
         .map(|addr| crate::build::mailbox(&addr.email))
         .filter(|email| !email.is_empty())
@@ -186,7 +155,7 @@ pub fn receipt(original: &[u8], reporting: &Reporting<'_>) -> Result<Posting, Mi
     let mut builder = MessageBuilder::new()
         .from(crate::build::mail_addr(reader))
         .to(MailAddress::new_list(
-            ask.to.iter().map(crate::build::mail_addr).collect(),
+            notify_to.iter().map(crate::build::mail_addr).collect(),
         ))
         .subject(format!("{}{subject}", reporting.words.subject_prefix))
         .date(reporting.at.as_second())
@@ -289,83 +258,6 @@ fn headers_parser() -> MessageParser {
         .header_address(HeaderName::From)
         .header_address(HeaderName::DispositionNotificationTo)
         .header_address(HeaderName::ReturnPath)
-}
-
-fn is_disposition_report(message: &Message<'_>) -> bool {
-    message.content_type().is_some_and(|ct| {
-        ct.ctype().eq_ignore_ascii_case("multipart")
-            && ct
-                .subtype()
-                .is_some_and(|sub| sub.eq_ignore_ascii_case("report"))
-            && ct
-                .attribute("report-type")
-                .is_some_and(|kind| kind.eq_ignore_ascii_case("disposition-notification"))
-    })
-}
-
-fn addresses(message: &Message<'_>, name: HeaderName<'static>) -> Vec<Address> {
-    let mut out: Vec<Address> = Vec::new();
-    for value in message.header_values(name) {
-        let Some(list) = value.as_address() else {
-            continue;
-        };
-        for addr in list.iter() {
-            let Some(email) = addr.address().map(str::trim).filter(|e| is_mailbox(e)) else {
-                continue;
-            };
-            if out
-                .iter()
-                .any(|kept| kept.email.eq_ignore_ascii_case(email))
-            {
-                continue;
-            }
-            out.push(Address {
-                name: addr
-                    .name()
-                    .map(str::trim)
-                    .filter(|name| !name.is_empty())
-                    .map(str::to_owned),
-                email: email.to_owned(),
-            });
-        }
-    }
-    out
-}
-
-/// The topmost `Return-Path` — the one the final delivery wrote — when it names a mailbox.
-fn return_path(message: &Message<'_>) -> Option<String> {
-    let value = message.header_values(HeaderName::ReturnPath).next()?;
-    let addr = value.as_address()?.first()?.address()?.trim();
-    is_mailbox(addr).then(|| addr.to_owned())
-}
-
-fn compare(to: &[Address], return_path: Option<String>) -> ReturnPath {
-    let Some(path) = return_path else {
-        return ReturnPath::Unknown;
-    };
-    let path_domain = domain_of(&path);
-    if to
-        .iter()
-        .all(|addr| domain_of(&addr.email).eq_ignore_ascii_case(path_domain))
-    {
-        ReturnPath::Agrees
-    } else {
-        ReturnPath::Differs { return_path: path }
-    }
-}
-
-fn domain_of(email: &str) -> &str {
-    email
-        .rsplit_once('@')
-        .map(|(_, domain)| domain.trim_end_matches('.'))
-        .unwrap_or("")
-}
-
-/// Something with a local part, an `@` and a domain, and no control characters.
-fn is_mailbox(email: &str) -> bool {
-    email.split_once('@').is_some_and(|(local, domain)| {
-        !local.is_empty() && !domain.is_empty() && !email.chars().any(char::is_control)
-    })
 }
 
 /// An unstructured field's value by name, trimmed, when present and not empty.

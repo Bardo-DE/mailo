@@ -18,6 +18,7 @@
 //! and an address share one field: `From: <GBK bytes> <a@b>` has to be decoded as a whole for
 //! the address parser to see the angle brackets where they are.
 
+use crate::Limits;
 use crate::header::{fields, split_head};
 use chardetng::{EncodingDetector, Iso2022JpDetection, Utf8Detection};
 use encoding_rs::Encoding;
@@ -27,8 +28,27 @@ use mail_parser::{MessageParser, MimeHeaders};
 /// every field already was — the common case, which costs one UTF-8 check of the header block.
 ///
 /// The body is carried over byte for byte: its own `Content-Type` says how to read it, and a
-/// part's bytes are not this function's to reinterpret.
-pub(crate) fn headers_as_utf8(raw: &[u8]) -> Option<Vec<u8>> {
+/// part's bytes are not this function's to reinterpret. Pass only the header block to rewrite
+/// only that.
+///
+/// The detector is shown at most [`Limits::max_charset_probe`] bytes of the foreign fields, and
+/// the charset a message declares is read from its first [`Limits::max_charset_probe`] bytes,
+/// so a large message costs no more than a small one.
+///
+/// ```
+/// let raw = b"Subject: caf\xe9\r\nContent-Type: text/plain; charset=iso-8859-1\r\n\r\nbody";
+/// let utf8 = mail_headers::decode_headers(raw).expect("one field was Latin-1");
+/// assert!(utf8.starts_with("Subject: café".as_bytes()));
+/// assert!(mail_headers::decode_headers(b"Subject: plain\r\n\r\nbody").is_none());
+/// ```
+#[must_use]
+pub fn decode_headers(raw: &[u8]) -> Option<Vec<u8>> {
+    decode_headers_with(raw, &Limits::default())
+}
+
+/// [`decode_headers`] with the bounds in `limits`.
+#[must_use]
+pub fn decode_headers_with(raw: &[u8], limits: &Limits) -> Option<Vec<u8>> {
     let (head, body) = split_head(raw);
     if std::str::from_utf8(head).is_ok() {
         return None;
@@ -39,7 +59,7 @@ pub(crate) fn headers_as_utf8(raw: &[u8]) -> Option<Vec<u8>> {
         .copied()
         .filter(|field| std::str::from_utf8(field).is_err())
         .collect();
-    let encoding = choose(raw, &foreign);
+    let encoding = choose(raw, &foreign, limits.max_charset_probe);
     let mut out = Vec::with_capacity(raw.len() + raw.len() / 4);
     for field in fields {
         if std::str::from_utf8(field).is_ok() {
@@ -57,8 +77,8 @@ pub(crate) fn headers_as_utf8(raw: &[u8]) -> Option<Vec<u8>> {
 
 /// The charset to read `foreign` with: the declared one when it reads all of them cleanly, else
 /// the detector's guess.
-fn choose(raw: &[u8], foreign: &[&[u8]]) -> &'static Encoding {
-    let hints = hints(raw);
+fn choose(raw: &[u8], foreign: &[&[u8]], probe: usize) -> &'static Encoding {
+    let hints = hints(raw.get(..probe).unwrap_or(raw));
     if let Some(declared) = hints.declared.as_deref().and_then(usable)
         && foreign.iter().all(|field| {
             declared
@@ -68,7 +88,7 @@ fn choose(raw: &[u8], foreign: &[&[u8]]) -> &'static Encoding {
     {
         return declared;
     }
-    guess(foreign, hints.tld.as_deref())
+    guess(foreign, hints.tld.as_deref(), probe)
 }
 
 /// A declared charset worth trying.
@@ -99,10 +119,16 @@ fn usable(label: &str) -> Option<&'static Encoding> {
     (encoding != encoding_rs::UTF_8 && encoding.is_ascii_compatible()).then_some(encoding)
 }
 
-fn guess(foreign: &[&[u8]], tld: Option<&[u8]>) -> &'static Encoding {
+fn guess(foreign: &[&[u8]], tld: Option<&[u8]>, probe: usize) -> &'static Encoding {
     let mut detector = EncodingDetector::new(Iso2022JpDetection::Deny);
+    let mut left = probe;
     for field in foreign {
-        detector.feed(field, false);
+        if left == 0 {
+            break;
+        }
+        let shown = field.get(..left).unwrap_or(field);
+        left -= shown.len();
+        detector.feed(shown, false);
         // A field boundary is a line break in the message; telling the detector so keeps the
         // last byte of one field from pairing with the first of the next.
         detector.feed(b"\n", false);
@@ -120,7 +146,8 @@ struct Hints {
     tld: Option<Vec<u8>>,
 }
 
-/// Read the hints from a lossy first parse. Only ASCII is read out of it — a charset label and a
+/// Read the hints from a lossy first parse of the start of the message (a truncated multipart
+/// still has its first part's headers). Only ASCII is read out of it — a charset label and a
 /// domain — and neither is touched by what the lossy decode did to the fields around them.
 fn hints(raw: &[u8]) -> Hints {
     let Some(message) = MessageParser::default().parse(raw) else {
@@ -168,6 +195,20 @@ fn tld_of(email: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_detector_is_shown_no_more_than_the_probe() {
+        let mut raw = b"Subject: ".to_vec();
+        raw.extend(std::iter::repeat_n(0xE9u8, 1000));
+        raw.extend_from_slice(b"\r\n\r\nbody");
+        let limits = Limits {
+            max_charset_probe: 16,
+            ..Limits::default()
+        };
+        // Still decoded, whatever was guessed: the cap bounds the work, not the result.
+        assert!(decode_headers_with(&raw, &limits).is_some());
+        assert!(decode_headers(b"Subject: plain\r\n\r\n").is_none());
+    }
 
     #[test]
     fn a_hostile_domain_is_no_hint_rather_than_a_panic() {

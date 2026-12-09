@@ -1,7 +1,7 @@
 //! Brand logos (BIMI): a domain's logo, looked up in DNS, fetched over HTTPS, checked against its
 //! Verified Mark Certificate, drawn to a PNG and cached.
 //!
-//! What the records and the certificate mean is `mail_mime::bimi`'s; this asks and fetches, in
+//! What the records and the certificate mean is `mail_bimi`'s; this asks and fetches, in
 //! an order that stops at the first answer that rules a logo out:
 //!
 //! 1. the assertion record, TXT at `default._bimi.<domain>`, else at the organisational
@@ -27,9 +27,9 @@ pub use draw::{SIZE, draw};
 
 use crate::error::Logged;
 use jiff::Timestamp;
+use mail_bimi::{BimiRecord, DmarcRecord};
 use mail_crypto::smime::Certificate;
 use mail_crypto::vmc;
-use mail_mime::bimi::{self, BimiRecord};
 use mail_net::clients::Redirects;
 use mail_net::http::BodyError;
 use mail_net::lookup::{Miss, SystemDns};
@@ -129,7 +129,7 @@ pub enum NoLogo {
     /// No BIMI record, at the domain or its organisational domain.
     NoRecord,
     /// A record that cannot be used.
-    BadRecord(bimi::RecordError),
+    BadRecord(mail_bimi::Error),
     /// The record declines to name a logo.
     Declined,
     /// The DMARC policy is not at enforcement.
@@ -220,7 +220,7 @@ pub async fn find<D: Txt + Sync>(lookup: &Lookup<'_, D>, domain: &str) -> Result
     } else {
         dmarc_at(lookup.dns, &org).await?
     };
-    if !bimi::enforced(author.as_ref(), organisational.as_ref(), same) {
+    if !mail_bimi::enforced(author.as_ref(), organisational.as_ref(), same) {
         return Err(NoLogo::NotEnforced);
     }
 
@@ -230,7 +230,7 @@ pub async fn find<D: Txt + Sync>(lookup: &Lookup<'_, D>, domain: &str) -> Result
     let Some(location) = record.location else {
         return Err(NoLogo::Declined);
     };
-    let pem = fetch(lookup.http, &evidence, MAX_EVIDENCE).await?;
+    let pem = fetch(lookup.http, evidence.as_str(), MAX_EVIDENCE).await?;
     let certified = match vmc::verify(&pem, &domain, lookup.anchors, lookup.now) {
         Err(vmc::Error::NotForDomain) if !same => {
             vmc::verify(&pem, &org, lookup.anchors, lookup.now)
@@ -238,7 +238,7 @@ pub async fn find<D: Txt + Sync>(lookup: &Lookup<'_, D>, domain: &str) -> Result
         other => other,
     }
     .map_err(NoLogo::Evidence)?;
-    let fetched = fetch(lookup.http, &location, vmc::MAX_SVG).await?;
+    let fetched = fetch(lookup.http, location.as_str(), vmc::MAX_SVG).await?;
     if !vmc::same_logo(&fetched, &certified) {
         return Err(NoLogo::NotTheCertified);
     }
@@ -248,15 +248,15 @@ pub async fn find<D: Txt + Sync>(lookup: &Lookup<'_, D>, domain: &str) -> Result
 /// The BIMI record at `domain`'s default selector, if it has one.
 async fn record_at<D: Txt>(dns: &D, domain: &str) -> Result<Option<BimiRecord>, NoLogo> {
     let txts = answered(dns.txt(&format!("default._bimi.{domain}")).await)?;
-    bimi::pick_record(&txts)
+    BimiRecord::select(&txts)
         .transpose()
         .map_err(NoLogo::BadRecord)
 }
 
 /// The DMARC record at `domain`, if it has one.
-async fn dmarc_at<D: Txt>(dns: &D, domain: &str) -> Result<Option<bimi::DmarcRecord>, NoLogo> {
+async fn dmarc_at<D: Txt>(dns: &D, domain: &str) -> Result<Option<DmarcRecord>, NoLogo> {
     let txts = answered(dns.txt(&format!("_dmarc.{domain}")).await)?;
-    Ok(bimi::pick_dmarc(&txts))
+    Ok(DmarcRecord::select(&txts))
 }
 
 /// No records is an answer; no answer is not.

@@ -21,7 +21,7 @@ use crate::copy::errors;
 use mail_client::Client;
 use mail_domain::AccountId;
 use mail_domain::{DraftId, ThreadId};
-use mail_mime::MailtoUri;
+use mail_headers::MailtoUri;
 use std::sync::Arc;
 
 /// Something a person or another program asks the window to open.
@@ -311,7 +311,7 @@ impl Mailto {
     }
 
     /// A link to `email`: every byte but a letter, a digit and `@ . _ + -` escaped, so the link
-    /// reads back as the one address (`mail_mime::mailto`) whatever the address holds.
+    /// reads back as the one address (`mail_headers::mailto`) whatever the address holds.
     pub fn to(email: &str) -> Mailto {
         let mut text = String::from("mailto:");
         for byte in email.bytes() {

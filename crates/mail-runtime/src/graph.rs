@@ -27,7 +27,7 @@
 //! that says so.
 //!
 //! The draft carries what Graph's message resource can hold, which is less than MIME: `Date` is
-//! not sent (Graph stamps its own `sentDateTime` as it sends, the moment [`mail_mime::restamp`]
+//! not sent (Graph stamps its own `sentDateTime` as it sends, the moment [`mail_headers::date::replace`]
 //! would have written anyway), only `X-` fields survive as `internetMessageHeaders`, and
 //! `In-Reply-To`/`References` — which Graph has no property for — are set as the MAPI
 //! properties Exchange writes those headers from (`PidTagInReplyToId`, 0x1042, and

@@ -120,7 +120,12 @@ pub fn graph_draft(message: &[u8], rcpt_to: &[String]) -> Result<GraphDraft, Mim
 
     let custom_headers = raw
         .headers_raw()
-        .filter(|(name, _)| name.len() > 2 && name[..2].eq_ignore_ascii_case("x-"))
+        .filter(|(name, _)| {
+            name.len() > 2
+                && name
+                    .get(..2)
+                    .is_some_and(|prefix| prefix.eq_ignore_ascii_case("x-"))
+        })
         .map(|(name, value)| (name.to_owned(), unfold(value)))
         // Graph takes header values as ASCII text; an 8-bit one would be refused whole.
         .filter(|(_, value)| value.is_ascii() && !value.is_empty())

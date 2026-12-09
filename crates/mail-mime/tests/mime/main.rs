@@ -8,7 +8,6 @@
 #[path = "../support/mod.rs"]
 mod support;
 
-mod auth;
 mod blind;
 mod build;
 mod imip;
@@ -18,7 +17,6 @@ mod parse;
 mod raw_headers;
 mod reconstruct;
 mod related;
-mod unsubscribe;
 mod wire;
 
 /// The tests that keep a binary of their own, each saying why at its top.

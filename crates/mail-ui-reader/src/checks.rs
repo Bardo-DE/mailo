@@ -14,7 +14,7 @@
 use dioxus::prelude::*;
 use mail_client::auth::{Standing, standing};
 use mail_domain::{BlobId, MessageId};
-use mail_mime::AuthResults;
+use mail_headers::AuthenticationResults;
 use mail_ui_kit::menu::anchor_at;
 use mail_ui_kit::pgp::{Look, Mark, Said, Tone};
 use mail_ui_model::copy;
@@ -53,7 +53,7 @@ impl Trust {
 /// A message that is neither signed nor encrypted has no glyph, whatever its checks say: a pass
 /// is what mail is, and a failure is the line under the head. The protection's plain facts ("Not
 /// encrypted", "Not signed") are left out of the popover: it lists what is, not what isn't.
-pub fn trust_of(look: Option<&Look>, results: Option<&AuthResults>) -> Trust {
+pub fn trust_of(look: Option<&Look>, results: Option<&AuthenticationResults>) -> Trust {
     let (mark, mut lines) = match look {
         Some(Look::Opened(opened)) => (
             Some(opened.mark),
@@ -83,7 +83,10 @@ pub fn trust_of(look: Option<&Look>, results: Option<&AuthResults>) -> Trust {
 /// known, then `Some(None)` for a message without a believed field. Looked up off the thread
 /// that draws the first time; the caller is keyed on the message and its body, so a body
 /// arriving asks again and one message's answer is never drawn under another.
-pub fn use_checks(message: MessageId, body: Option<BlobId>) -> Signal<Option<Option<AuthResults>>> {
+pub fn use_checks(
+    message: MessageId,
+    body: Option<BlobId>,
+) -> Signal<Option<Option<AuthenticationResults>>> {
     let looks = mail_ui_kit::cache::use_looks();
     let known = use_signal({
         let looks = looks.clone();
@@ -204,7 +207,7 @@ fn said_in_popover(at: usize, said: Said) -> Element {
 mod tests {
     use super::{Trust, trust_of};
     use mail_client::auth::Standing;
-    use mail_mime::{AuthResults, Check, Verdict};
+    use mail_headers::{AuthResult, AuthenticationResults, Resinfo};
     use mail_ui_kit::pgp::{Look, Mark, Opened, Said, Scheme, Tone};
 
     fn said(tone: Tone, text: &str) -> Said {
@@ -223,22 +226,18 @@ mod tests {
         }))
     }
 
-    fn dmarc(verdict: Verdict) -> AuthResults {
-        AuthResults {
-            dmarc: Some(Check {
-                verdict,
-                domain: Some("example.test".to_owned()),
-            }),
-            ..AuthResults::default()
-        }
+    fn dmarc(verdict: AuthResult) -> AuthenticationResults {
+        let mut results = AuthenticationResults::default();
+        results.dmarc = Some(Resinfo::new(verdict, Some("example.test".to_owned())));
+        results
     }
 
     /// Ordinary mail has no glyph, passed or failed; a protected message has its mark, and its
     /// popover lists what is, never what isn't, then the server's checks.
     #[test]
     fn only_a_protected_message_has_a_glyph() {
-        let passed = dmarc(Verdict::Pass);
-        let failed = dmarc(Verdict::Fail);
+        let passed = dmarc(AuthResult::Pass);
+        let failed = dmarc(AuthResult::Fail);
         let signed = opened(
             Mark::Signed,
             vec![
@@ -251,7 +250,7 @@ mod tests {
         type Case<'a> = (
             &'a str,
             Option<Look>,
-            Option<&'a AuthResults>,
+            Option<&'a AuthenticationResults>,
             Option<Mark>,
             usize,
             bool,

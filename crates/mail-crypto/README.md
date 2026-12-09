@@ -5,7 +5,8 @@ Certificate check behind BIMI logos, for email. Sans-I/O: bytes in, values out. 
 opens a socket, reads a file or asks the clock; the random number generator and every instant
 are arguments.
 
-A message is built or parsed with [`mailo-mime`](https://crates.io/crates/mailo-mime); this
+A message is built and parsed with the mail library of your choice (it reads and writes the
+header block through [`mailo-headers`](https://crates.io/crates/mailo-headers)); this
 crate signs, encrypts, verifies and opens the bytes it made, as PGP/MIME or as S/MIME. It reports
 facts (a good signature names its signer); whom to trust, where a key came from and what to do
 about a failure are the caller's.

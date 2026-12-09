@@ -569,10 +569,10 @@ impl JmapEngine {
         })?;
         let frozen = self.store.blobs().get(raw)?;
         let message = match leaving {
-            Some(at) => mail_mime::restamp(&frozen, at),
+            Some(at) => mail_headers::date::replace(&frozen, at),
             None => frozen,
         };
-        let resent = mail_mime::is_resent(&message);
+        let resent = mail_headers::date::is_resent(&message);
         let blob = client.upload(message).await?;
         let filed = Filed {
             drafts: mailboxes.id_for_role(MailboxRole::Drafts).cloned(),

@@ -6,9 +6,10 @@ license.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 repository.workspace = true
-description = "Email messages in and out: MIME parsing and building, authentication results, unsubscribe headers, and read receipts."
+description = "mailo's email messages in and out: MIME parsing into mailo's domain values, message building, Graph drafts, iMIP and read-receipt answers."
 readme = "README.md"
-keywords = ["email", "mime", "mdn", "bimi"]
+# mailo's own glue (it names `mail-domain`): the standalone parts are `mailo-headers` and `mailo-bimi`.
+keywords = ["email", "mime", "mdn"]
 categories = ["email", "parser-implementations", "encoding"]
 
 # Published as mailo-mime; used in code as `mail_mime`, as the workspace always has.
@@ -17,6 +18,9 @@ name = "mail_mime"
 
 [dependencies]
 mail-domain.workspace = true
+# The header block as bytes, raw 8-bit headers, receipt requests, `Date` (everything of a message's
+# headers that needs no mailo type).
+mail-headers.workspace = true
 jiff.workspace = true
 thiserror.workspace = true
 # `full_encoding`: without it every multi-byte charset — Big5, GBK, Shift_JIS, EUC-KR, in bodies
@@ -26,13 +30,6 @@ mail-builder = "1"
 # The extension a file of a given type usually has (`parse.rs`): data only.
 mime_guess.workspace = true
 base64.workspace = true
-# Parses the URLs in `List-Unsubscribe`, which are untrusted.
-url.workspace = true
-# `%XX` in `mailto:` (`mailto.rs`).
-percent-encoding.workspace = true
-# Raw 8-bit headers (see `charset.rs`): decoding by label, and guessing when there is none.
-encoding_rs.workspace = true
-chardetng = { version = "1" }
 
 [dev-dependencies]
 uuid.workspace = true
@@ -40,6 +37,8 @@ uuid.workspace = true
 mail-domain = { workspace = true, features = ["testing"] }
 jiff.workspace = true
 proptest.workspace = true
+# Legacy-charset headers in `tests/mime/raw_headers.rs`.
+encoding_rs.workspace = true
 
 [lints]
 workspace = true

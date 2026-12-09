@@ -1,10 +1,13 @@
 # mailo-mime
 
-Reading and writing email messages: MIME parsing into plain values, message building, authentication results, unsubscribe headers
-and read receipts (MDN). Signing and sealing are
-[`mailo-crypto`](https://crates.io/crates/mailo-crypto)'s, mailbox files
-[`mailo-archive`](https://crates.io/crates/mailo-archive)'s. Bytes in, values out: nothing here opens a socket or
-reads a file.
+mailo's side of reading and writing email: MIME parsing into mailo's own values (`Parsed`,
+`Posting`, drafts, Graph bodies, the reconstructed message of an IMAP fetch), message building,
+and the answers to a read receipt and a calendar invitation. Not published: it names
+`mailo-domain`.
+
+What a message's headers say on their own is [`mailo-headers`](../mail-headers)'s, and the BIMI
+record [`mailo-bimi`](../mail-bimi)'s. Signing and sealing are `mailo-crypto`'s. Bytes in,
+values out: nothing here opens a socket or reads a file.
 
 ```rust
 use mail_mime::parse;
@@ -21,7 +24,7 @@ assert!(message.html.is_some());
 ```
 
 What a parsed message shows (sanitizing, blocks, the printed page) is
-[`mailo-reader`](https://crates.io/crates/mailo-reader)'s.
+`mailo-reader`'s.
 
 Part of [mailo](https://github.com/Bardo-DE/mailo). Licensed under MIT or Apache-2.0, at your
 option.

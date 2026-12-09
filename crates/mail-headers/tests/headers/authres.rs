@@ -5,7 +5,7 @@
 //! as their authserv-id. Every field a sender could have written sits below the provider's, the
 //! way a receiving server's prepended fields sit above the ones that arrived.
 
-use mail_mime::{AuthResults, Check, Receiver, Verdict, authentication_results};
+use mail_headers::{AuthResult, AuthenticationResults, Resinfo, Trusted};
 
 fn message(headers: &str) -> Vec<u8> {
     format!(
@@ -17,15 +17,15 @@ fn message(headers: &str) -> Vec<u8> {
     .into_bytes()
 }
 
-fn provider() -> Receiver {
-    Receiver::Domains(vec!["provider.example".to_owned()])
+fn provider() -> Trusted {
+    Trusted::authserv_ids(["provider.example"])
 }
 
 /// (spf, dkim, dmarc) verdicts, `None` for a method the field does not mention.
-type Said = (Option<Verdict>, Option<Verdict>, Option<Verdict>);
+type Said = (Option<AuthResult>, Option<AuthResult>, Option<AuthResult>);
 
-fn said(results: &AuthResults) -> Said {
-    let verdict = |check: &Option<Check>| check.as_ref().map(|c| c.verdict);
+fn said(results: &AuthenticationResults) -> Said {
+    let verdict = |check: &Option<Resinfo>| check.as_ref().map(|c| c.result);
     (
         verdict(&results.spf),
         verdict(&results.dkim),
@@ -33,10 +33,10 @@ fn said(results: &AuthResults) -> Said {
     )
 }
 
-use Verdict::*;
+use AuthResult::*;
 
 /// `(name, headers, receiver, expected)`. `None` expected: no field is believed.
-fn cases() -> Vec<(&'static str, &'static str, Receiver, Option<Said>)> {
+fn cases() -> Vec<(&'static str, &'static str, Trusted, Option<Said>)> {
     vec![
         (
             "all three pass",
@@ -136,7 +136,7 @@ fn cases() -> Vec<(&'static str, &'static str, Receiver, Option<Said>)> {
             "with the receiver unknown, only the topmost field is read",
             "Authentication-Results: mx.somewhere.example; dmarc=fail header.from=sender.example\r\n\
              Authentication-Results: mx.somewhere.example; dmarc=pass header.from=sender.example\r\n",
-            Receiver::Topmost,
+            Trusted::Topmost,
             Some((Option::None, Option::None, Some(Fail))),
         ),
         (
@@ -144,7 +144,7 @@ fn cases() -> Vec<(&'static str, &'static str, Receiver, Option<Said>)> {
             "Authentication-Results: spf=pass (sender IP is 192.0.2.1)\r\n \
              smtp.mailfrom=sender.example; dkim=pass (signature was verified)\r\n \
              header.d=sender.example;dmarc=pass action=none header.from=sender.example\r\n",
-            Receiver::Topmost,
+            Trusted::Topmost,
             Some((Some(Pass), Some(Pass), Some(Pass))),
         ),
         (
@@ -157,7 +157,7 @@ fn cases() -> Vec<(&'static str, &'static str, Receiver, Option<Said>)> {
         (
             "no field at all, receiver unknown",
             "",
-            Receiver::Topmost,
+            Trusted::Topmost,
             Option::None,
         ),
     ]
@@ -166,7 +166,7 @@ fn cases() -> Vec<(&'static str, &'static str, Receiver, Option<Said>)> {
 #[test]
 fn the_believed_field_says_what_it_says() {
     for (name, headers, receiver, want) in cases() {
-        let got = authentication_results(&message(headers), &receiver);
+        let got = AuthenticationResults::read(&message(headers), &receiver);
         assert_eq!(got.as_ref().map(said), want, "case: {name}\n{got:#?}");
     }
 }
@@ -178,9 +178,9 @@ fn the_domains_each_check_was_about_are_kept() {
          spf=pass smtp.mailfrom=bounce@Mail.Sender.Example;\r\n \
          dkim=pass header.i=@signer.example; dmarc=pass header.from=sender.example\r\n",
     );
-    let got = authentication_results(&raw, &provider()).expect("the provider's field is read");
+    let got = AuthenticationResults::read(&raw, &provider()).expect("the provider's field is read");
     assert_eq!(got.authserv_id.as_deref(), Some("mx.provider.example"));
-    let domain = |check: &Option<Check>| check.as_ref().and_then(|c| c.domain.clone());
+    let domain = |check: &Option<Resinfo>| check.as_ref().and_then(|c| c.domain.clone());
     assert_eq!(domain(&got.spf).as_deref(), Some("mail.sender.example"));
     assert_eq!(domain(&got.dkim).as_deref(), Some("signer.example"));
     assert_eq!(domain(&got.dmarc).as_deref(), Some("sender.example"));
@@ -199,7 +199,63 @@ fn hostile_bytes_are_never_a_panic() {
         b"Authentication-Results: \xff\xfe; dkim=\xffpass\r\n\r\n",
     ];
     for raw in inputs {
-        let _ = authentication_results(raw, &Receiver::Topmost);
-        let _ = authentication_results(raw, &provider());
+        let _ = AuthenticationResults::read(raw, &Trusted::Topmost);
+        let _ = AuthenticationResults::read(raw, &provider());
     }
+}
+
+#[test]
+fn only_the_topmost_fields_are_looked_at() {
+    // The provider's own field sits under nine others from elsewhere: past the limit, so none is
+    // believed.
+    let mut headers = String::new();
+    for _ in 0..9 {
+        headers.push_str("Authentication-Results: mx.elsewhere.example; dmarc=pass header.from=sender.example\r\n");
+    }
+    headers.push_str(
+        "Authentication-Results: mx.provider.example; dmarc=pass header.from=sender.example\r\n",
+    );
+    let raw = message(&headers);
+    assert_eq!(AuthenticationResults::read(&raw, &provider()), Option::None);
+}
+
+#[test]
+fn the_trusted_domains_are_compared_without_case() {
+    let raw = message(
+        "Authentication-Results: MX.Provider.Example; dmarc=pass header.from=sender.example\r\n",
+    );
+    assert!(
+        AuthenticationResults::read(&raw, &Trusted::authserv_ids(["PROVIDER.example."])).is_some()
+    );
+    // A variant built by hand, not through the constructor, is compared the same way.
+    assert!(
+        AuthenticationResults::read(
+            &raw,
+            &Trusted::AuthservIds(vec!["Provider.Example".to_owned()])
+        )
+        .is_some()
+    );
+}
+
+#[test]
+fn dmarc_speaks_only_for_the_domain_it_passed() {
+    let raw = message(
+        "Authentication-Results: mx.provider.example; dmarc=pass header.from=sender.example\r\n",
+    );
+    let got = AuthenticationResults::read(&raw, &provider()).unwrap();
+    assert!(got.dmarc_passed_for("sender.example"));
+    assert!(got.dmarc_passed_for("SENDER.example."));
+    assert!(!got.dmarc_passed_for("other.example"));
+    // Whole labels, and only the domain it passed for.
+    let raw = message(
+        "Authentication-Results: mx.provider.example; dmarc=pass header.from=evil-brand.example\r\n",
+    );
+    let got = AuthenticationResults::read(&raw, &provider()).unwrap();
+    assert!(!got.dmarc_passed_for("brand.example"));
+    let raw = message(
+        "Authentication-Results: mx.provider.example; dmarc=fail header.from=brand.example\r\n",
+    );
+    let got = AuthenticationResults::read(&raw, &provider()).unwrap();
+    assert!(!got.dmarc_passed_for("brand.example"));
+    assert!(!AuthenticationResults::default().dmarc_passed_for("brand.example"));
 }

@@ -2,13 +2,13 @@
 
 use mail_core::error::CoreError;
 use mail_core::unsubscribe::{Found, Outcome};
-use mail_mime::Unsubscribe;
+use mail_headers::Unsubscribe;
 use std::fmt::Write as _;
 
 /// Every way out the message offers, and which one `mailo unsubscribe` would take.
 pub fn describe(found: &Found) -> String {
     let mut out = String::new();
-    if let Some(id) = &found.list.id {
+    if let Some(id) = &found.list.list_id {
         match &id.description {
             Some(description) => {
                 let _ = writeln!(out, "list    {description} <{}>", id.id);
@@ -41,7 +41,7 @@ fn method_line(method: &Unsubscribe) -> String {
     match method {
         Unsubscribe::OneClick { url } => format!("one-click  POST {url}"),
         Unsubscribe::Mailto(mailto) => {
-            let to: Vec<&str> = mailto.to.iter().map(|a| a.email.as_str()).collect();
+            let to: Vec<&str> = mailto.to.iter().map(String::as_str).collect();
             let mut line = format!("mail       to {}", to.join(", "));
             if !mailto.subject.is_empty() {
                 let _ = write!(line, ", subject {:?}", mailto.subject);

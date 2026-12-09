@@ -2,7 +2,7 @@
 //! `mail_core::receipt`'s.
 
 use mail_domain::ReceiptAnswer;
-use mail_mime::ReceiptAsk;
+use mail_headers::ReceiptRequest;
 
 /// Where a message stands on read receipts, for the reader to show.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -11,9 +11,9 @@ pub enum ReceiptState {
     NotAsked,
     /// Only its headers are here; whether it asks is known once the body arrives.
     Unknown,
-    /// It asks, and nobody has answered. Show `ask.to`, and warn when `ask.return_path` is
-    /// [`mail_mime::ReturnPath::Differs`].
-    Pending(ReceiptAsk),
+    /// It asks, and nobody has answered. Show `ask.notify_to`, and warn when `ask.return_path` is
+    /// [`mail_headers::ReturnPathCheck::Differs`].
+    Pending(ReceiptRequest),
     /// Answered on this machine.
     Answered(ReceiptAnswer),
 }

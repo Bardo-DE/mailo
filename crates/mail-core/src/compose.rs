@@ -360,14 +360,16 @@ pub fn draft_new(
 pub fn draft_mailto(
     store: &SqliteStore,
     account: AccountId,
-    link: &mail_mime::MailtoUri,
+    link: &mail_headers::MailtoUri,
     now: Timestamp,
 ) -> Result<Draft, CoreError> {
     let identity = identity_of(store, account, None)?;
     let mut draft = Draft::blank(&identity, now);
-    draft.to = link.to.clone();
-    draft.cc = link.cc.clone();
-    draft.bcc = link.bcc.clone();
+    let addresses =
+        |emails: &[String]| -> Vec<Address> { emails.iter().cloned().map(Address::new).collect() };
+    draft.to = addresses(&link.to);
+    draft.cc = addresses(&link.cc);
+    draft.bcc = addresses(&link.bcc);
     draft.subject = link.subject.clone();
     let (text, html) = signed_new(store, &identity, &link.body)?;
     draft.text = plain_to_flowed(&text);

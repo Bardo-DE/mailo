@@ -7,83 +7,104 @@
 //! does not know are ignored. DMARC's (RFC 7489 §6.3) is the same shape, `v=DMARC1; p=reject;
 //! sp=…; pct=…`.
 
-use crate::auth::{AuthResults, Verdict};
-pub use crate::error::RecordError;
+use crate::{Error, ErrorKind};
+use mail_headers::HttpsUrl;
+
+/// The longest TXT string read, in bytes. A BIMI or DMARC record is a short tag list; a DNS TXT
+/// answer is at most 64 KiB, and anything past this is refused unread.
+pub const MAX_RECORD_LEN: usize = 4096;
+
+/// The most TXT strings [`BimiRecord::select`] and [`DmarcRecord::select`] look at. A name with
+/// more is read as having no record: the draft has several records mean none.
+pub const MAX_RECORDS: usize = 64;
 
 /// A domain's BIMI assertion record.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct BimiRecord {
     /// Where the logo is: an `https:` URL. `None` when `l=` is empty or absent.
-    pub location: Option<String>,
+    pub location: Option<HttpsUrl>,
     /// Where the evidence document (a Verified Mark Certificate) is: an `https:` URL. `None`
     /// when `a=` is empty or absent, which is a self-asserted logo that nobody vouched for.
-    pub evidence: Option<String>,
+    pub evidence: Option<HttpsUrl>,
 }
 
-/// One TXT string, as a BIMI record.
-pub fn parse_record(txt: &str) -> Result<BimiRecord, RecordError> {
-    let tags = tag_list(txt).ok_or(RecordError::NotBimi)?;
-    match tags.first() {
-        Some((name, value)) if name == "v" && value == "BIMI1" => {}
-        _ => return Err(RecordError::NotBimi),
-    }
-    let mut location = None;
-    let mut evidence = None;
-    for (name, value) in tags.iter().skip(1) {
-        let slot = match name.as_str() {
-            "l" => &mut location,
-            "a" => &mut evidence,
-            "v" => return Err(RecordError::Repeated(name.clone())),
-            _ => continue,
-        };
-        if slot.is_some() {
-            return Err(RecordError::Repeated(name.clone()));
+impl std::str::FromStr for BimiRecord {
+    type Err = Error;
+
+    /// One TXT string, as a BIMI record: the draft's grammar, with `v=BIMI1` first, tag names in
+    /// any case, unknown tags ignored, and `l` and `a` each at most once and each empty or one
+    /// `https:` URL without credentials.
+    fn from_str(txt: &str) -> Result<BimiRecord, Error> {
+        let tags = tag_list(txt)?.ok_or_else(|| Error::new(ErrorKind::NotBimi))?;
+        match tags.first() {
+            Some((name, value)) if name == "v" && value == "BIMI1" => {}
+            _ => return Err(Error::new(ErrorKind::NotBimi)),
         }
-        *slot = Some(https_or_empty(value)?);
+        let mut location = None;
+        let mut evidence = None;
+        for (name, value) in tags.iter().skip(1) {
+            let slot = match name.as_str() {
+                "l" => &mut location,
+                "a" => &mut evidence,
+                "v" => return Err(Error::new(ErrorKind::Repeated(name.clone()))),
+                _ => continue,
+            };
+            if slot.is_some() {
+                return Err(Error::new(ErrorKind::Repeated(name.clone())));
+            }
+            *slot = Some(https_or_empty(value)?);
+        }
+        Ok(BimiRecord {
+            location: location.flatten(),
+            evidence: evidence.flatten(),
+        })
     }
-    Ok(BimiRecord {
-        location: location.flatten(),
-        evidence: evidence.flatten(),
-    })
 }
 
-/// The one BIMI record among the TXT strings found at a name. `None` when none of them opens
-/// with `v=BIMI1`, and when more than one does: the draft has a receiver treat several records
-/// as none, since which one the domain meant cannot be known.
-pub fn pick_record(txts: &[String]) -> Option<Result<BimiRecord, RecordError>> {
-    let mut candidates = txts
-        .iter()
-        .filter(|txt| !matches!(parse_record(txt), Err(RecordError::NotBimi)));
-    let first = candidates.next()?;
-    if candidates.next().is_some() {
-        return None;
+impl BimiRecord {
+    /// The one BIMI record among the TXT strings found at a name. `None` when none of them opens
+    /// with `v=BIMI1`, and when more than one does: the draft has a receiver treat several
+    /// records as none, since which one the domain meant cannot be known.
+    #[must_use]
+    pub fn select(txts: &[String]) -> Option<Result<BimiRecord, Error>> {
+        if txts.len() > MAX_RECORDS {
+            return None;
+        }
+        let mut candidates = txts.iter().filter(
+            |txt| !matches!(txt.parse::<BimiRecord>(), Err(e) if e.kind() == &ErrorKind::NotBimi),
+        );
+        let first = candidates.next()?;
+        if candidates.next().is_some() {
+            return None;
+        }
+        Some(first.parse())
     }
-    Some(parse_record(first))
 }
 
 /// `value` as `Some(url)`, `None` when empty, or an error when it is anything but one `https:`
 /// URL. A comma-separated list (an older draft allowed two) is refused rather than guessed at.
-fn https_or_empty(value: &str) -> Result<Option<String>, RecordError> {
+fn https_or_empty(value: &str) -> Result<Option<HttpsUrl>, Error> {
     let value = value.trim();
     if value.is_empty() {
         return Ok(None);
     }
-    let bad = || RecordError::NotHttps(value.to_owned());
+    let bad = || Error::new(ErrorKind::NotHttps(value.to_owned()));
     if value.contains(',') || value.chars().any(char::is_whitespace) {
         return Err(bad());
     }
-    let url = url::Url::parse(value).map_err(|_| bad())?;
-    if url.scheme() != "https" || url.host_str().is_none_or(str::is_empty) {
-        return Err(bad());
-    }
-    Ok(Some(url.to_string()))
+    // One `HttpsUrl` for the unsubscribe link and the logo: https, a host, and no credentials.
+    value.parse::<HttpsUrl>().map(Some).map_err(|_| bad())
 }
 
-/// `name=value; name=value`, names lower case and values trimmed. `None` when a part has no
-/// `=`, or a name is empty.
-fn tag_list(txt: &str) -> Option<Vec<(String, String)>> {
-    txt.split(';')
+/// `name=value; name=value`, names lower case and values trimmed. `Ok(None)` when a part has no
+/// `=`, or a name is empty; an error when the text is past [`MAX_RECORD_LEN`].
+fn tag_list(txt: &str) -> Result<Option<Vec<(String, String)>>, Error> {
+    if txt.len() > MAX_RECORD_LEN {
+        return Err(Error::new(ErrorKind::TooLong));
+    }
+    Ok(txt
+        .split(';')
         .map(str::trim)
         .filter(|part| !part.is_empty())
         .map(|part| {
@@ -91,14 +112,18 @@ fn tag_list(txt: &str) -> Option<Vec<(String, String)>> {
             let name = name.trim().to_ascii_lowercase();
             (!name.is_empty()).then(|| (name, value.trim().to_owned()))
         })
-        .collect()
+        .collect())
 }
 
 /// What a DMARC record asks receivers to do with mail that fails (RFC 7489 §6.3 `p` and `sp`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Disposition {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum DmarcPolicy {
+    /// `none`: no action.
     None,
+    /// `quarantine`: treat with suspicion.
     Quarantine,
+    /// `reject`: refuse.
     Reject,
 }
 
@@ -107,55 +132,68 @@ pub enum Disposition {
 #[non_exhaustive]
 pub struct DmarcRecord {
     /// `p`: the domain's own policy.
-    pub policy: Disposition,
+    pub policy: DmarcPolicy,
     /// `sp`: its subdomains', when it states one.
-    pub subdomains: Option<Disposition>,
+    pub subdomain_policy: Option<DmarcPolicy>,
     /// `pct`: the share of failing mail the policy applies to, 0 to 100; 100 when absent.
     pub percent: u8,
 }
 
-/// One TXT string, as a DMARC record. `None` when it is not one, or its `p` is missing or not a
-/// word DMARC defines (§6.6.3 would read a missing `p` as `none` in some cases; as far as a logo
-/// is concerned that is the same answer).
-pub fn parse_dmarc(txt: &str) -> Option<DmarcRecord> {
-    let tags = tag_list(txt)?;
-    match tags.first() {
-        Some((name, value)) if name == "v" && value == "DMARC1" => {}
-        _ => return None,
+impl std::str::FromStr for DmarcRecord {
+    type Err = Error;
+
+    /// One TXT string, as a DMARC record. An error when it is not one (`NotDmarc`), or its `p`
+    /// is missing or not a word DMARC defines (§6.6.3 would read a missing `p` as `none` in some
+    /// cases; as far as a logo is concerned that is the same answer).
+    fn from_str(txt: &str) -> Result<DmarcRecord, Error> {
+        let not = || Error::new(ErrorKind::NotDmarc);
+        let tags = tag_list(txt)?.ok_or_else(not)?;
+        match tags.first() {
+            Some((name, value)) if name == "v" && value == "DMARC1" => {}
+            _ => return Err(not()),
+        }
+        let find = |tag: &str| {
+            tags.iter()
+                .find(|(name, _)| name == tag)
+                .map(|(_, value)| value.as_str())
+        };
+        let policy_of = |word: &str| match word.to_ascii_lowercase().as_str() {
+            "none" => Some(DmarcPolicy::None),
+            "quarantine" => Some(DmarcPolicy::Quarantine),
+            "reject" => Some(DmarcPolicy::Reject),
+            _ => None,
+        };
+        let policy = find("p").and_then(policy_of).ok_or_else(not)?;
+        let subdomain_policy = match find("sp") {
+            Some(word) => Some(policy_of(word).ok_or_else(not)?),
+            None => None,
+        };
+        let percent = match find("pct") {
+            Some(n) => n.parse::<u8>().ok().filter(|n| *n <= 100).ok_or_else(not)?,
+            None => 100,
+        };
+        Ok(DmarcRecord {
+            policy,
+            subdomain_policy,
+            percent,
+        })
     }
-    let find = |tag: &str| {
-        tags.iter()
-            .find(|(name, _)| name == tag)
-            .map(|(_, value)| value.as_str())
-    };
-    let disposition = |word: &str| match word.to_ascii_lowercase().as_str() {
-        "none" => Some(Disposition::None),
-        "quarantine" => Some(Disposition::Quarantine),
-        "reject" => Some(Disposition::Reject),
-        _ => None,
-    };
-    let policy = disposition(find("p")?)?;
-    let subdomains = match find("sp") {
-        Some(word) => Some(disposition(word)?),
-        None => None,
-    };
-    let percent = match find("pct") {
-        Some(n) => n.parse::<u8>().ok().filter(|n| *n <= 100)?,
-        None => 100,
-    };
-    Some(DmarcRecord {
-        policy,
-        subdomains,
-        percent,
-    })
 }
 
-/// The DMARC record among the TXT strings at `_dmarc.<domain>`: exactly one (RFC 7489 §6.6.3
-/// has a receiver use no policy when there are several).
-pub fn pick_dmarc(txts: &[String]) -> Option<DmarcRecord> {
-    let mut found = txts.iter().filter_map(|txt| parse_dmarc(txt));
-    let one = found.next()?;
-    found.next().is_none().then_some(one)
+impl DmarcRecord {
+    /// The DMARC record among the TXT strings at `_dmarc.<domain>`: exactly one (RFC 7489
+    /// §6.6.3 has a receiver use no policy when there are several).
+    #[must_use]
+    pub fn select(txts: &[String]) -> Option<DmarcRecord> {
+        if txts.len() > MAX_RECORDS {
+            return None;
+        }
+        let mut found = txts
+            .iter()
+            .filter_map(|txt| txt.parse::<DmarcRecord>().ok());
+        let one = found.next()?;
+        found.next().is_none().then_some(one)
+    }
 }
 
 /// Whether the DMARC policy that governs the author domain is at enforcement, as BIMI requires
@@ -171,59 +209,52 @@ pub fn enforced(
     organisational: Option<&DmarcRecord>,
     author_is_organisational: bool,
 ) -> bool {
-    let strict = |disposition: Disposition, percent: u8| match disposition {
-        Disposition::Reject => true,
-        Disposition::Quarantine => percent == 100,
-        Disposition::None => false,
+    let strict = |policy: DmarcPolicy, percent: u8| match policy {
+        DmarcPolicy::Reject => true,
+        DmarcPolicy::Quarantine => percent == 100,
+        DmarcPolicy::None => false,
     };
     let governing = match (author, organisational) {
         (Some(own), _) => strict(own.policy, own.percent),
         (None, Some(org)) if !author_is_organisational => {
-            strict(org.subdomains.unwrap_or(org.policy), org.percent)
+            strict(org.subdomain_policy.unwrap_or(org.policy), org.percent)
         }
         _ => false,
     };
     let org_ok = match organisational {
         Some(org) => {
-            org.policy != Disposition::None
-                && (author_is_organisational || org.subdomains != Some(Disposition::None))
+            org.policy != DmarcPolicy::None
+                && (author_is_organisational || org.subdomain_policy != Some(DmarcPolicy::None))
         }
         None => author_is_organisational,
     };
     governing && org_ok
 }
 
-/// Whether the receiving server's word on a message lets it show the From domain's logo: DMARC
-/// passed, and passed for that domain (`header.from`, compared whole). Anything less — DMARC not
-/// checked, a pass the field does not tie to a domain, a pass for another domain — is no.
-pub fn dmarc_passed_for(results: &AuthResults, from_domain: &str) -> bool {
-    let from_domain = from_domain.trim_end_matches('.');
-    results.dmarc.as_ref().is_some_and(|check| {
-        check.verdict == Verdict::Pass
-            && check
-                .domain
-                .as_deref()
-                .is_some_and(|d| d.trim_end_matches('.').eq_ignore_ascii_case(from_domain))
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::auth::Check;
 
-    fn record(l: Option<&str>, a: Option<&str>) -> Result<BimiRecord, RecordError> {
+    fn url(text: &str) -> HttpsUrl {
+        text.parse().unwrap()
+    }
+
+    fn record(l: Option<&str>, a: Option<&str>) -> Result<BimiRecord, Error> {
         Ok(BimiRecord {
-            location: l.map(str::to_owned),
-            evidence: a.map(str::to_owned),
+            location: l.map(url),
+            evidence: a.map(url),
         })
+    }
+
+    fn err(kind: ErrorKind) -> Result<BimiRecord, Error> {
+        Err(Error::from(kind))
     }
 
     #[test]
     fn a_bimi_record_is_read_by_the_drafts_grammar() {
         let svg = "https://brand.example/logo.svg";
         let pem = "https://brand.example/vmc.pem";
-        let cases: &[(&str, &str, Result<BimiRecord, RecordError>)] = &[
+        let cases: &[(&str, &str, Result<BimiRecord, Error>)] = &[
             (
                 "both",
                 "v=BIMI1; l=https://brand.example/logo.svg; a=https://brand.example/vmc.pem",
@@ -253,53 +284,51 @@ mod tests {
             (
                 "not first",
                 "l=https://brand.example/logo.svg; v=BIMI1",
-                Err(RecordError::NotBimi),
+                err(ErrorKind::NotBimi),
             ),
             (
                 "another version",
                 "v=BIMI2; l=https://brand.example/logo.svg",
-                Err(RecordError::NotBimi),
+                err(ErrorKind::NotBimi),
             ),
             (
                 "lower-case version",
                 "v=bimi1; l=https://brand.example/logo.svg",
-                Err(RecordError::NotBimi),
+                err(ErrorKind::NotBimi),
             ),
             (
                 "spf",
                 "v=spf1 include:_spf.example -all",
-                Err(RecordError::NotBimi),
+                err(ErrorKind::NotBimi),
             ),
             (
                 "plain http",
                 "v=BIMI1; l=http://brand.example/logo.svg",
-                Err(RecordError::NotHttps(
+                err(ErrorKind::NotHttps(
                     "http://brand.example/logo.svg".to_owned(),
                 )),
             ),
             (
                 "two locations",
                 "v=BIMI1; l=https://a.example/1.svg,https://b.example/2.svg",
-                Err(RecordError::NotHttps(
+                err(ErrorKind::NotHttps(
                     "https://a.example/1.svg,https://b.example/2.svg".to_owned(),
                 )),
             ),
             (
                 "a data url",
                 "v=BIMI1; l=data:image/svg+xml,<svg/>",
-                Err(RecordError::NotHttps(
-                    "data:image/svg+xml,<svg/>".to_owned(),
-                )),
+                err(ErrorKind::NotHttps("data:image/svg+xml,<svg/>".to_owned())),
             ),
             (
                 "repeated",
                 "v=BIMI1; l=https://brand.example/logo.svg; l=https://brand.example/logo.svg",
-                Err(RecordError::Repeated("l".to_owned())),
+                err(ErrorKind::Repeated("l".to_owned())),
             ),
-            ("no equals", "v=BIMI1; garbage", Err(RecordError::NotBimi)),
+            ("no equals", "v=BIMI1; garbage", err(ErrorKind::NotBimi)),
         ];
         for (name, txt, want) in cases {
-            assert_eq!(&parse_record(txt), want, "case: {name}");
+            assert_eq!(&txt.parse::<BimiRecord>(), want, "case: {name}");
         }
     }
 
@@ -308,25 +337,25 @@ mod tests {
         let one = "v=BIMI1; l=https://brand.example/logo.svg".to_owned();
         let spf = "v=spf1 -all".to_owned();
         assert_eq!(
-            pick_record(&[spf.clone(), one.clone()]),
+            BimiRecord::select(&[spf.clone(), one.clone()]),
             Some(record(Some("https://brand.example/logo.svg"), None))
         );
-        assert_eq!(pick_record(&[one.clone(), one]), None);
-        assert_eq!(pick_record(&[spf]), None);
-        assert_eq!(pick_record(&[]), None);
+        assert_eq!(BimiRecord::select(&[one.clone(), one]), None);
+        assert_eq!(BimiRecord::select(&[spf]), None);
+        assert_eq!(BimiRecord::select(&[]), None);
     }
 
-    fn dmarc(p: Disposition, sp: Option<Disposition>, pct: u8) -> DmarcRecord {
+    fn dmarc(p: DmarcPolicy, sp: Option<DmarcPolicy>, pct: u8) -> DmarcRecord {
         DmarcRecord {
             policy: p,
-            subdomains: sp,
+            subdomain_policy: sp,
             percent: pct,
         }
     }
 
     #[test]
     fn a_dmarc_record_is_read_for_its_policy() {
-        use Disposition as D;
+        use DmarcPolicy as D;
         let cases: &[(&str, Option<DmarcRecord>)] = &[
             ("v=DMARC1; p=reject", Some(dmarc(D::Reject, None, 100))),
             (
@@ -342,18 +371,18 @@ mod tests {
             ("v=spf1 -all", None),
         ];
         for (txt, want) in cases {
-            assert_eq!(&parse_dmarc(txt), want, "{txt}");
+            assert_eq!(&txt.parse::<DmarcRecord>().ok(), want, "{txt}");
         }
         let two = [
             "v=DMARC1; p=reject".to_owned(),
             "v=DMARC1; p=none".to_owned(),
         ];
-        assert_eq!(pick_dmarc(&two), None, "two records are none");
+        assert_eq!(DmarcRecord::select(&two), None, "two records are none");
     }
 
     #[test]
     fn only_a_policy_at_enforcement_allows_a_logo() {
-        use Disposition as D;
+        use DmarcPolicy as D;
         let reject = dmarc(D::Reject, None, 100);
         let quarantine = dmarc(D::Quarantine, None, 100);
         let partial = dmarc(D::Quarantine, None, 50);
@@ -423,43 +452,37 @@ mod tests {
     }
 
     #[test]
-    fn only_a_dmarc_pass_for_the_from_domain_counts() {
-        let results = |verdict, domain: Option<&str>| AuthResults {
-            authserv_id: Some("mx.provider.example".to_owned()),
-            dmarc: Some(Check {
-                verdict,
-                domain: domain.map(str::to_owned),
-            }),
-            ..AuthResults::default()
-        };
-        let cases = [
-            ("pass", results(Verdict::Pass, Some("brand.example")), true),
-            (
-                "pass, any case",
-                results(Verdict::Pass, Some("Brand.Example")),
-                true,
-            ),
-            ("fail", results(Verdict::Fail, Some("brand.example")), false),
-            ("pass for no domain", results(Verdict::Pass, None), false),
-            (
-                "pass for another",
-                results(Verdict::Pass, Some("evil-brand.example")),
-                false,
-            ),
-            (
-                "pass for a parent",
-                results(Verdict::Pass, Some("example")),
-                false,
-            ),
-        ];
-        for (name, results, want) in cases {
-            assert_eq!(
-                dmarc_passed_for(&results, "brand.example"),
-                want,
-                "case: {name}"
-            );
-        }
-        let unchecked = AuthResults::default();
-        assert!(!dmarc_passed_for(&unchecked, "brand.example"));
+    fn a_url_with_credentials_is_not_a_logo_location() {
+        let txt = "v=BIMI1; l=https://user:pw@brand.example/logo.svg";
+        assert!(matches!(
+            txt.parse::<BimiRecord>().unwrap_err().kind(),
+            ErrorKind::NotHttps(_)
+        ));
+    }
+
+    #[test]
+    fn a_record_past_the_length_limit_is_refused_unread() {
+        let txt = format!(
+            "v=BIMI1; l=https://brand.example/{}",
+            "a".repeat(MAX_RECORD_LEN)
+        );
+        assert_eq!(
+            txt.parse::<BimiRecord>().unwrap_err().kind(),
+            &ErrorKind::TooLong
+        );
+        let dmarc = format!("v=DMARC1; p=reject; rua={}", "a".repeat(MAX_RECORD_LEN));
+        assert_eq!(
+            dmarc.parse::<DmarcRecord>().unwrap_err().kind(),
+            &ErrorKind::TooLong
+        );
+    }
+
+    #[test]
+    fn a_name_with_too_many_records_has_none() {
+        let one = "v=BIMI1; l=https://brand.example/logo.svg".to_owned();
+        let spf = "v=spf1 -all".to_owned();
+        let mut many = vec![spf; MAX_RECORDS];
+        many.push(one);
+        assert_eq!(BimiRecord::select(&many), None);
     }
 }

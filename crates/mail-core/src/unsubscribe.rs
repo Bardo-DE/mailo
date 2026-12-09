@@ -19,7 +19,7 @@ use crate::error::CoreError;
 use crate::error::Logged;
 use jiff::Timestamp;
 use mail_domain::*;
-use mail_mime::{ListHeaders, Mailto, Unsubscribe};
+use mail_headers::{ListHeaders, MailtoUri, Unsubscribe};
 use mail_store::{SqliteStore, Store};
 
 /// The HTTP client a one-click unsubscribe is made with: HTTPS only, and no redirect off it.
@@ -35,7 +35,7 @@ pub fn list_of(store: &SqliteStore, message: &Message) -> Result<ListHeaders, Co
         .blobs()
         .get(raw)
         .map_err(|e| CoreError::context("the stored message is unreadable", e))?;
-    Ok(mail_mime::list_headers(&bytes))
+    Ok(ListHeaders::from_message(&bytes))
 }
 
 /// The way out offered by a message, or by the newest message in a thread that offers one.
@@ -86,7 +86,7 @@ fn found(store: &SqliteStore, message: &Message) -> Result<Found, CoreError> {
 pub fn queue_mailto(
     store: &SqliteStore,
     found: &Found,
-    mailto: &Mailto,
+    mailto: &MailtoUri,
     now: Timestamp,
 ) -> Result<Draft, CoreError> {
     let identity =
@@ -96,11 +96,12 @@ pub fn queue_mailto(
     } else {
         mailto.subject.as_str()
     };
+    let to: Vec<Address> = mailto.to.iter().cloned().map(Address::new).collect();
     let draft = crate::compose::draft_exact(
         store,
         found.account.clone(),
         identity,
-        &mailto.to,
+        &to,
         subject,
         &mailto.body,
         now,

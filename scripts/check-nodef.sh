@@ -20,7 +20,7 @@ check() {
   fi
 }
 
-for crate in mailo-domain mailo-mime mailo-crypto mailo-archive mailo-pim mailo-editor mailo-sanitize mailo-quote mailo-reader mailo-logic mail-store mailo-proto mail-net mail-secrets mail-runtime mail-engine mail-agent mail-core mail-appkit; do
+for crate in mailo-domain mailo-mime mailo-headers mailo-bimi mailo-crypto mailo-archive mailo-pim mailo-editor mailo-sanitize mailo-quote mailo-reader mailo-logic mail-store mailo-proto mail-net mail-secrets mail-runtime mail-engine mail-agent mail-core mail-appkit; do
   echo "nodef: $crate"
   check -p "$crate" --no-default-features
 done

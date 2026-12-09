@@ -17,7 +17,7 @@ pub struct Offer {
 
 /// The name a list goes by: its `List-Id` description, its id, else whoever sends it.
 fn list_name(found: &Found, sender: &Address) -> String {
-    match &found.list.id {
+    match &found.list.list_id {
         Some(id) => id.description.clone().unwrap_or_else(|| id.id.clone()),
         None => sender
             .name
@@ -43,7 +43,7 @@ mod tests {
     use super::*;
     use mail_domain::testing::account;
 
-    use mail_mime::{ListHeaders, ListId};
+    use mail_headers::{ListHeaders, ListId, Unsubscribe};
 
     const ONE_CLICK: &str = "List-Id: Rust Weekly <weekly.rust.test>\r\n\
          List-Unsubscribe: <https://lists.rust.test/u/abc>, <mailto:leave@rust.test>\r\n\
@@ -67,7 +67,7 @@ mod tests {
             message: mail_domain::MessageId::generate(),
             account: account(),
             addressed: vec![address("me@example.test")],
-            list: mail_mime::list_headers(bytes.as_bytes()),
+            list: ListHeaders::from_message(bytes.as_bytes()),
         };
         offer_of(
             found,
@@ -97,12 +97,13 @@ mod tests {
                 message: mail_domain::MessageId::generate(),
                 account: account(),
                 addressed: vec![],
-                list: ListHeaders {
-                    id,
-                    unsubscribe: vec![mail_mime::Unsubscribe::Web {
+                list: {
+                    let mut list = ListHeaders::default();
+                    list.list_id = id;
+                    list.unsubscribe = vec![Unsubscribe::Web {
                         url: "https://example.test/".to_owned(),
-                    }],
-                    post: vec![],
+                    }];
+                    list
                 },
             };
             let sender = Address {
@@ -113,9 +114,8 @@ mod tests {
                 .unwrap()
                 .list
         };
-        let id = |description: Option<&str>| ListId {
-            description: description.map(str::to_owned),
-            id: "weekly.example.test".to_owned(),
+        let id = |description: Option<&str>| {
+            ListId::new(description.map(str::to_owned), "weekly.example.test")
         };
         assert_eq!(named(Some(id(Some("Weekly")))), "Weekly");
         assert_eq!(named(Some(id(None))), "weekly.example.test");

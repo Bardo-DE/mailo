@@ -113,7 +113,7 @@ pub struct Resending<'a> {
     /// Whom it goes to now: `Resent-To`, and the whole of `RCPT TO`.
     pub to: &'a [Address],
     /// `Resent-Date`. Set again as the message leaves, as a composed one's `Date` is
-    /// ([`crate::restamp`]).
+    /// ([`mail_headers::date::replace`]).
     pub at: Timestamp,
     /// What `Resent-Message-ID` is made from, with the sender's domain, as a composed
     /// message's `Message-ID` is made from its draft's: the outbox's entry goes by it too.
@@ -126,7 +126,7 @@ pub struct Resending<'a> {
 /// Not a forward. Nothing of the original is rewritten, quoted or wrapped: its `From`, `To`,
 /// `Date`, `Message-ID` and body are its author's, so a reply from the new recipient goes to the
 /// author and threads under the original. The block goes first because the standard prepends
-/// each redirect's block, newest on top, and because that is how [`crate::restamp`] knows the
+/// each redirect's block, newest on top, and because that is how [`mail_headers::date::replace`] knows the
 /// message for one. The envelope is the new recipients alone: the original's `To` and `Cc` were
 /// delivered to once already.
 ///
@@ -160,8 +160,8 @@ pub fn resent(original: &[u8], resending: &Resending<'_>) -> Result<Posting, Mim
         MessageId::new(id.as_str()).write_header(out, column)
     });
     let mut message = block;
-    let (head, body) = crate::header::split_head(original);
-    for kept in crate::header::fields(head)
+    let (head, body) = mail_headers::header::split_head(original);
+    for kept in mail_headers::header::fields(head)
         .into_iter()
         .filter(|field| !left_behind(field))
     {
@@ -453,19 +453,9 @@ fn id_at(id: DraftId, from: &Address) -> String {
         .email
         .rsplit_once('@')
         .map(|(_, domain)| domain)
-        .filter(|domain| is_domain(domain))
+        .filter(|domain| mail_headers::is_domain(domain))
         .unwrap_or("localhost");
     format!("{id}@{domain}").to_ascii_lowercase()
-}
-
-pub fn is_domain(domain: &str) -> bool {
-    !domain.is_empty()
-        && !domain.starts_with('.')
-        && !domain.ends_with('.')
-        && !domain.contains("..")
-        && domain
-            .bytes()
-            .all(|b| matches!(b, b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'.' | b'-'))
 }
 
 fn mail_list(addrs: &[Address]) -> MailAddress<'static> {

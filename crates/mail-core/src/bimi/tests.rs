@@ -1,5 +1,5 @@
 use super::*;
-use mail_mime::{Check, Verdict};
+use mail_headers::{AuthResult, Resinfo};
 use mail_net::lookup::Miss;
 use std::sync::Mutex;
 
@@ -14,15 +14,11 @@ impl Txt for Counting {
     }
 }
 
-fn results(verdict: Verdict, domain: &str) -> AuthResults {
-    AuthResults {
-        authserv_id: Some("mx.provider.example".to_owned()),
-        dmarc: Some(Check {
-            verdict,
-            domain: Some(domain.to_owned()),
-        }),
-        ..AuthResults::default()
-    }
+fn results(verdict: AuthResult, domain: &str) -> AuthenticationResults {
+    let mut results = AuthenticationResults::default();
+    results.authserv_id = Some("mx.provider.example".to_owned());
+    results.dmarc = Some(Resinfo::new(verdict, Some(domain.to_owned())));
+    results
 }
 
 #[test]
@@ -39,10 +35,10 @@ fn the_old_file_is_off_unless_it_says_on() {
 async fn nothing_is_looked_up_unless_the_setting_is_on_and_dmarc_passed_for_the_sender() {
     let cache = tempfile::tempdir().unwrap();
     let http = mail_runtime::bimi::client_builder().build().unwrap();
-    let pass = results(Verdict::Pass, "brand.example");
-    let fail = results(Verdict::Fail, "brand.example");
-    let elsewhere = results(Verdict::Pass, "other.example");
-    let cases: &[(&str, Setting, Option<&AuthResults>, &str, usize)] = &[
+    let pass = results(AuthResult::Pass, "brand.example");
+    let fail = results(AuthResult::Fail, "brand.example");
+    let elsewhere = results(AuthResult::Pass, "other.example");
+    let cases: &[(&str, Setting, Option<&AuthenticationResults>, &str, usize)] = &[
         ("off", Setting::Off, Some(&pass), "ada@brand.example", 0),
         ("on, no results", Setting::On, None, "ada@brand.example", 0),
         (

@@ -65,8 +65,8 @@ pub(super) fn auto_allow(
 }
 
 /// Whether the receiving server said DMARC passed for `domain`, by what `results` hold.
-fn passed(results: Option<&mail_mime::AuthResults>, domain: &str) -> bool {
-    results.is_some_and(|results| mail_mime::bimi::dmarc_passed_for(results, domain))
+fn passed(results: Option<&mail_headers::AuthenticationResults>, domain: &str) -> bool {
+    results.is_some_and(|results| results.dmarc_passed_for(domain))
 }
 
 /// One message whose checks the reader is waiting on: which message, and the body they are in.

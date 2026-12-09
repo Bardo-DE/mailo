@@ -5352,6 +5352,7 @@ dependencies = [
  "mailo-archive",
  "mailo-crypto",
  "mailo-domain",
+ "mailo-headers",
  "mailo-logic",
  "mailo-mime",
  "mailo-pim",
@@ -5384,6 +5385,7 @@ dependencies = [
  "mailo-crypto",
  "mailo-domain",
  "mailo-editor",
+ "mailo-headers",
  "mailo-logic",
  "mailo-mime",
  "mailo-pim",
@@ -5424,6 +5426,7 @@ dependencies = [
  "mailo-crypto",
  "mailo-domain",
  "mailo-editor",
+ "mailo-headers",
  "mailo-logic",
  "mailo-mime",
  "mailo-pim",
@@ -5473,6 +5476,7 @@ dependencies = [
  "mail-store",
  "mailo-archive",
  "mailo-domain",
+ "mailo-headers",
  "mailo-logic",
  "mailo-mime",
  "mailo-proto",
@@ -5598,8 +5602,10 @@ dependencies = [
  "mail-secrets",
  "mail-store",
  "mailo-archive",
+ "mailo-bimi",
  "mailo-crypto",
  "mailo-domain",
+ "mailo-headers",
  "mailo-logic",
  "mailo-mime",
  "mailo-pim",
@@ -5713,8 +5719,8 @@ dependencies = [
  "mailo-crypto",
  "mailo-domain",
  "mailo-editor",
+ "mailo-headers",
  "mailo-logic",
- "mailo-mime",
  "mailo-pim",
  "mailo-proto",
  "mailo-reader",
@@ -5848,8 +5854,8 @@ dependencies = [
  "mail-accounts",
  "mail-client",
  "mailo-domain",
+ "mailo-headers",
  "mailo-logic",
- "mailo-mime",
  "mailo-reader",
  "serde",
  "serde_json",
@@ -5885,6 +5891,7 @@ dependencies = [
  "mail-ui-model",
  "mailo-crypto",
  "mailo-domain",
+ "mailo-headers",
  "mailo-logic",
  "mailo-mime",
  "mailo-pim",
@@ -5936,6 +5943,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mailo-bimi"
+version = "0.1.0"
+dependencies = [
+ "mailo-headers",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "mailo-crypto"
 version = "0.1.0"
 dependencies = [
@@ -5953,7 +5968,7 @@ dependencies = [
  "jiff",
  "mail-parser",
  "mailo-crypto",
- "mailo-mime",
+ "mailo-headers",
  "p256",
  "p384",
  "percent-encoding",
@@ -6002,6 +6017,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "mailo-headers"
+version = "0.1.0"
+dependencies = [
+ "chardetng",
+ "encoding_rs",
+ "jiff",
+ "mail-parser",
+ "percent-encoding",
+ "thiserror 2.0.21",
+ "url",
+]
+
+[[package]]
 name = "mailo-logic"
 version = "0.1.0"
 dependencies = [
@@ -6010,6 +6038,7 @@ dependencies = [
  "mailo-archive",
  "mailo-domain",
  "mailo-editor",
+ "mailo-headers",
  "mailo-mime",
  "mailo-pim",
  "mailo-proto",
@@ -6031,17 +6060,15 @@ name = "mailo-mime"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
- "chardetng",
  "encoding_rs",
  "jiff",
  "mail-builder",
  "mail-parser",
  "mailo-domain",
+ "mailo-headers",
  "mime_guess",
- "percent-encoding",
  "proptest",
  "thiserror 2.0.21",
- "url",
  "uuid",
 ]
 

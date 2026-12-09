@@ -460,7 +460,10 @@ async fn a_send_is_imported_submitted_with_every_recipient_and_filed_in_sent() {
         .filter(|(id, _)| id.starts_with('U'))
         .map(|(_, raw)| raw.clone())
         .collect();
-    assert_eq!(uploaded, vec![mail_mime::restamp(frozen.as_bytes(), now())]);
+    assert_eq!(
+        uploaded,
+        vec![mail_headers::date::replace(frozen.as_bytes(), now())]
+    );
     let (submitted, email) = {
         let state = s.fake.state.lock().unwrap();
         let submitted = state.submitted.clone();

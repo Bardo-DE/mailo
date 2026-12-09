@@ -5,6 +5,7 @@
 
 mod api;
 mod openpgp;
+mod read;
 mod smime;
 mod smime_openssl;
 mod vmc;

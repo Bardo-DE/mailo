@@ -15,8 +15,8 @@ mod tests {
     /// address gives the provider, the sieve server and the receiver the same host.
     #[test]
     fn a_jmap_session_url_has_one_host_for_every_reader() {
+        use mail_headers::Trusted;
         use mail_logic::trust::registered;
-        use mail_mime::auth::Receiver;
         use mail_proto::sieve::{NoSieve, endpoint};
 
         let base = AccountPlan {
@@ -92,10 +92,10 @@ mod tests {
             }
             let believed = match registered(host) {
                 Some(domain) if domain == "gmail.com" => {
-                    Receiver::Domains(vec![domain, "google.com".to_owned()])
+                    Trusted::authserv_ids([domain, "google.com".to_owned()])
                 }
-                Some(domain) => Receiver::Domains(vec![domain]),
-                None => Receiver::Topmost,
+                Some(domain) => Trusted::authserv_ids([domain]),
+                None => Trusted::Topmost,
             };
             assert_eq!(crate::auth::receiver(&plan), believed, "{session}");
         }

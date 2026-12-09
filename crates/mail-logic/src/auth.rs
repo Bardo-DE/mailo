@@ -2,7 +2,7 @@
 //! DMARC, and what the checks come to. Which field is believed, and reading it from the stored
 //! message, are `mail_core::auth`'s.
 
-use mail_mime::{AuthResults, Check, Verdict};
+use mail_headers::{AuthResult, AuthenticationResults, Resinfo};
 
 /// What the checks come to, as one word the reader can show.
 ///
@@ -39,22 +39,22 @@ impl Standing {
 }
 
 /// What `results` come to.
-pub fn standing(results: &AuthResults) -> Standing {
-    match results.dmarc.as_ref().map(|check| check.verdict) {
-        Some(Verdict::Pass) => return Standing::Passed,
-        Some(Verdict::Fail) => return Standing::Failed,
+pub fn standing(results: &AuthenticationResults) -> Standing {
+    match results.dmarc.as_ref().map(|check| check.result) {
+        Some(AuthResult::Pass) => return Standing::Passed,
+        Some(AuthResult::Fail) => return Standing::Failed,
         _ => {}
     }
-    let Some(from) = results.from.as_deref() else {
+    let Some(from) = results.from_domain.as_deref() else {
         return Standing::Unsure;
     };
-    let ours = |check: &Check| check.domain.as_deref().is_some_and(|d| aligned(d, from));
-    let passed = |check: &Check| check.verdict == Verdict::Pass && ours(check);
-    if results.signatures.iter().any(passed) || results.spf.as_ref().is_some_and(passed) {
+    let ours = |check: &Resinfo| check.domain.as_deref().is_some_and(|d| aligned(d, from));
+    let passed = |check: &Resinfo| check.result == AuthResult::Pass && ours(check);
+    if results.dkim_results.iter().any(passed) || results.spf.as_ref().is_some_and(passed) {
         return Standing::Passed;
     }
     match &results.spf {
-        Some(spf) if spf.verdict == Verdict::Fail && ours(spf) => Standing::Failed,
+        Some(spf) if spf.result == AuthResult::Fail && ours(spf) => Standing::Failed,
         _ => Standing::Unsure,
     }
 }
@@ -74,7 +74,7 @@ fn aligned(domain: &str, from: &str) -> bool {
 
 /// The checks in words: "SPF pass · DKIM pass (example.com) · DMARC pass". Only the methods
 /// the field mentions.
-pub fn words(results: &AuthResults) -> String {
+pub fn words(results: &AuthenticationResults) -> String {
     [
         ("SPF", &results.spf),
         ("DKIM", &results.dkim),
@@ -83,11 +83,13 @@ pub fn words(results: &AuthResults) -> String {
     .into_iter()
     .filter_map(|(name, check)| {
         let check = check.as_ref()?;
-        let said = verdict_word(check.verdict);
-        Some(match (&check.domain, check.verdict) {
+        let said = result_word(check.result);
+        Some(match (&check.domain, check.result) {
             // Whose signature passed is the part that matters: a DKIM pass from a domain that
             // is not the sender's proves only that someone signed it.
-            (Some(domain), Verdict::Pass) if name == "DKIM" => format!("{name} {said} ({domain})"),
+            (Some(domain), AuthResult::Pass) if name == "DKIM" => {
+                format!("{name} {said} ({domain})")
+            }
             _ => format!("{name} {said}"),
         })
     })
@@ -95,22 +97,23 @@ pub fn words(results: &AuthResults) -> String {
     .join(" · ")
 }
 
-fn verdict_word(verdict: Verdict) -> &'static str {
+fn result_word(verdict: AuthResult) -> &'static str {
     match verdict {
-        Verdict::Pass => "pass",
-        Verdict::Fail => "fail",
-        Verdict::SoftFail => "softfail",
-        Verdict::Neutral => "neutral",
-        Verdict::None => "none",
-        Verdict::TempError => "temperror",
-        Verdict::PermError => "permerror",
-        Verdict::Policy => "policy",
-        Verdict::Unknown => "unknown",
+        AuthResult::Pass => "pass",
+        AuthResult::Fail => "fail",
+        AuthResult::SoftFail => "softfail",
+        AuthResult::Neutral => "neutral",
+        AuthResult::None => "none",
+        AuthResult::TempError => "temperror",
+        AuthResult::PermError => "permerror",
+        AuthResult::Policy => "policy",
+        // A result word this version of the reader does not know.
+        _ => "unknown",
     }
 }
 
 /// The one line the reader and the sender card show: what it comes to, and who said so.
-pub fn sentence(results: &AuthResults) -> String {
+pub fn sentence(results: &AuthenticationResults) -> String {
     let checks = words(results);
     let checks = if checks.is_empty() {
         "nothing checked".to_owned()

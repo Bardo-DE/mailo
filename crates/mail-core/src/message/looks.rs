@@ -19,10 +19,10 @@ use super::seal::{self, Kept};
 use crate::error::Logged;
 use crate::invite::InviteState;
 use mail_domain::*;
+use mail_headers::AuthenticationResults;
 pub use mail_logic::looks::{Bodies, Invited, Read, Receipt};
 use mail_logic::recent::Recent;
 use mail_logic::unsubscribe::{Offer, offer_of};
-use mail_mime::AuthResults;
 use mail_store::{SqliteStore, Store};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -47,7 +47,7 @@ type Found<T> = Mutex<Recent<MessageId, (Option<BlobId>, Option<T>)>>;
 
 /// The reader's per-message lookups and what they found. One for the whole app.
 pub struct Looks {
-    checks: Mutex<Recent<MessageId, (BlobId, Option<AuthResults>)>>,
+    checks: Mutex<Recent<MessageId, (BlobId, Option<AuthenticationResults>)>>,
     invites: Found<Invited>,
     receipts: Found<Receipt>,
     lists: Mutex<Recent<ThreadId, (Bodies, Option<Offer>)>>,
@@ -119,7 +119,11 @@ impl Looks {
     /// The answer already found for `message` with body `raw`, if one has been. `Some(None)` is
     /// a message that was read and has no field this client believes. Never reads the store, so
     /// the thread that draws may ask.
-    pub fn checks_cached(&self, message: MessageId, raw: BlobId) -> Option<Option<AuthResults>> {
+    pub fn checks_cached(
+        &self,
+        message: MessageId,
+        raw: BlobId,
+    ) -> Option<Option<AuthenticationResults>> {
         held(&self.checks)
             .get(&message)
             .filter(|(body, _)| *body == raw)
@@ -133,7 +137,7 @@ impl Looks {
         store: &SqliteStore,
         message: MessageId,
         raw: BlobId,
-    ) -> Option<AuthResults> {
+    ) -> Option<AuthenticationResults> {
         if let Some(had) = self.checks_cached(message, raw) {
             return had;
         }

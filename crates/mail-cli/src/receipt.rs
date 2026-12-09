@@ -2,7 +2,7 @@
 
 use mail_core::receipt::{ReceiptState, Settled};
 use mail_domain::{MessageId, ReceiptAnswer};
-use mail_mime::ReturnPath;
+use mail_headers::ReturnPathCheck;
 
 /// The lines `mailo show` prints under a message, or nothing.
 pub fn describe(state: &ReceiptState, message: MessageId) -> String {
@@ -11,13 +11,13 @@ pub fn describe(state: &ReceiptState, message: MessageId) -> String {
         ReceiptState::Answered(ReceiptAnswer::Sent) => "    read receipt sent\n".to_owned(),
         ReceiptState::Answered(ReceiptAnswer::Declined) => "    read receipt declined\n".to_owned(),
         ReceiptState::Pending(ask) => {
-            let to: Vec<&str> = ask.to.iter().map(|a| a.email.as_str()).collect();
+            let to: Vec<&str> = ask.notify_to.iter().map(|a| a.address.as_str()).collect();
             let mut out = format!(
                 "    asks for a read receipt, to {}\n    \
                  send one with: mailo receipt {message}   or decline: mailo receipt {message} --decline\n",
                 to.join(", ")
             );
-            if let ReturnPath::Differs { return_path } = &ask.return_path {
+            if let ReturnPathCheck::Differs { return_path } = &ask.return_path {
                 out.push_str(&format!(
                     "    careful: the receipt would go to another domain than the message came \
                      from ({return_path})\n"

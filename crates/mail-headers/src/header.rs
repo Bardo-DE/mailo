@@ -7,69 +7,80 @@
 /// The header block, and everything from the blank line that ends it (CRLF or a bare LF).
 ///
 /// A message with no blank line is all header, which is what a reader would make of it too.
+#[must_use]
 pub fn split_head(message: &[u8]) -> (&[u8], &[u8]) {
     let mut start = 0;
-    while start < message.len() {
-        let end = message[start..]
+    while let Some(rest) = message.get(start..).filter(|rest| !rest.is_empty()) {
+        let len = rest
             .iter()
             .position(|&b| b == b'\n')
-            .map_or(message.len(), |at| start + at + 1);
-        let line = &message[start..end];
+            .map_or(rest.len(), |at| at + 1);
+        let line = rest.get(..len).unwrap_or(rest);
         if line == b"\r\n" || line == b"\n" {
             return message.split_at(start);
         }
-        start = end;
+        start += len;
     }
     (message, &[])
 }
 
 /// Each header field, with its continuation lines and line endings, so that concatenating them
 /// gives back the block exactly.
+#[must_use]
 pub fn fields(head: &[u8]) -> Vec<&[u8]> {
     let mut out = Vec::new();
     let mut field_start = 0;
     let mut line_start = 0;
-    while line_start < head.len() {
-        let line_end = head[line_start..]
+    while let Some(rest) = head.get(line_start..).filter(|rest| !rest.is_empty()) {
+        let len = rest
             .iter()
             .position(|&b| b == b'\n')
-            .map_or(head.len(), |at| line_start + at + 1);
+            .map_or(rest.len(), |at| at + 1);
         // A line that opens with white space continues the field above it (RFC 5322 §2.2.3).
-        let continues = matches!(head[line_start], b' ' | b'\t');
-        if !continues && line_start > field_start {
-            out.push(&head[field_start..line_start]);
+        let continues = matches!(rest.first(), Some(b' ' | b'\t'));
+        if !continues
+            && line_start > field_start
+            && let Some(field) = head.get(field_start..line_start)
+        {
+            out.push(field);
             field_start = line_start;
         }
-        line_start = line_end;
+        line_start += len;
     }
-    if field_start < head.len() {
-        out.push(&head[field_start..]);
+    if let Some(field) = head.get(field_start..).filter(|field| !field.is_empty()) {
+        out.push(field);
     }
     out
 }
 
 /// A field's name, without the space some senders put before the colon; `None` for a line with
 /// no colon, which names nothing.
+#[must_use]
 pub fn name(field: &[u8]) -> Option<&[u8]> {
     let colon = field.iter().position(|&b| b == b':')?;
-    Some(field[..colon].trim_ascii())
+    Some(field.get(..colon)?.trim_ascii())
 }
 
 /// [`name`], or the whole line when it has no colon, so that a caller comparing it to a known
 /// name never matches by accident and never panics.
+#[must_use]
 pub fn field_name(field: &[u8]) -> &[u8] {
     name(field).unwrap_or_else(|| field.trim_ascii())
 }
 
 /// Whether `field` is named `name`, compared whole and without regard to case.
+#[must_use]
 pub fn is_named(field: &[u8], name: &str) -> bool {
     field_name(field).eq_ignore_ascii_case(name.as_bytes())
 }
 
-/// A field's value, continuation lines joined, trimmed.
-pub fn value(field: &[u8]) -> String {
+/// A field's value, continuation lines joined, trimmed; bytes that are not UTF-8 are replaced.
+#[must_use]
+pub fn field_value(field: &[u8]) -> String {
     let colon = field.iter().position(|&b| b == b':').map_or(0, |at| at + 1);
-    let unfolded: Vec<u8> = field[colon..]
+    let unfolded: Vec<u8> = field
+        .get(colon..)
+        .unwrap_or_default()
         .iter()
         .copied()
         .filter(|&b| b != b'\r' && b != b'\n')
@@ -108,6 +119,6 @@ mod tests {
 
     #[test]
     fn a_value_is_unfolded_and_trimmed() {
-        assert_eq!(value(b"Subject: one\r\n two\r\n"), "one two");
+        assert_eq!(field_value(b"Subject: one\r\n two\r\n"), "one two");
     }
 }

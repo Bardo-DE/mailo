@@ -121,7 +121,7 @@ ignored = ["mail-ui"]
 
 [dev-dependencies]
 # The headers and receipts the window's tests read (`reader_tests`).
-mail-mime.workspace = true
+mail-headers.workspace = true
 # The test driver (`ui-harness`) behind `testing`, on for the window's own tests.
 mail-ui = { path = ".", features = ["testing"] }
 # The doubles the kit's hooks are driven with (a host that records its asks, a dialog that answers).

@@ -63,7 +63,7 @@ pub mod auth {
 }
 pub mod bimi {
     use mail_crypto::smime::Certificate;
-    use mail_mime::AuthResults;
+    use mail_headers::AuthenticationResults;
     use mail_runtime::bimi::Txt;
     use std::path::Path;
 
@@ -87,7 +87,7 @@ pub mod bimi {
     /// `cache_dir`, or asked of `lookup`). Nothing is looked up unless the first two hold.
     pub async fn brand_logo<D: Txt + Sync>(
         setting: Setting,
-        results: Option<&AuthResults>,
+        results: Option<&AuthenticationResults>,
         from: &str,
         lookup: &Lookup<'_, D>,
         cache_dir: &Path,

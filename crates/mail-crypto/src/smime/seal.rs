@@ -31,7 +31,7 @@ use cms::signed_data::{
 };
 use der::asn1::{OctetString, SetOfVec};
 use der::{Any, Decode, Encode};
-use mail_mime::header::{field_name, fields};
+use mail_headers::header::{field_name, fields};
 use x509_cert::attr::Attribute;
 
 /// What else shapes a message made by [`sign`] or [`sign_and_encrypt`]. Build one with
@@ -77,7 +77,7 @@ fn finish(outer: &[u8], entity: &[u8]) -> Vec<u8> {
     out
 }
 
-/// `message` — a whole message as `mail_mime::build` writes it — as S/MIME `multipart/signed`
+/// `message` — a whole message as a message builder writes it — as S/MIME `multipart/signed`
 /// (RFC 8551 section 3.5.3), signed by `signer` at `now`.
 pub fn sign(
     message: &[u8],

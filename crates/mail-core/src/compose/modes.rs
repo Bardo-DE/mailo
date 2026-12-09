@@ -119,11 +119,11 @@ pub fn draft_answer_in(
 /// Reads the stored message's header block, which is where the field is: nothing keeps it in a
 /// column, for the reason [`crate::unsubscribe`] gives for its own list headers.
 pub fn list_post(store: &SqliteStore, message: &Message) -> Result<Vec<Address>, CoreError> {
-    let post = crate::unsubscribe::list_of(store, message)?.post;
+    let post = crate::unsubscribe::list_of(store, message)?.post_to;
     if post.is_empty() {
         return Err(CoreError::NoListPost);
     }
-    Ok(post)
+    Ok(post.into_iter().map(Address::new).collect())
 }
 
 /// Create and persist a new message made from `message`: Edit as New, and Send Again.

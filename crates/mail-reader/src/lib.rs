@@ -22,7 +22,7 @@ pub mod script;
 pub use block::{
     Action, Align, Block, Dir, Document, FontFace, FontKind, ImgSrc, Inlined, LINK_REL,
     LINK_TARGET, Limits, ListKind, ParaStyle, Reached, RunStyle, SafeUrl, Shape, Span, TextColor,
-    TextSize, from_html, from_text, is_mapped, mapped_tags,
+    TextSize, UnsafeUrl, from_html, from_text, is_mapped, mapped_tags,
 };
 pub use frame::{FOUND_CURRENT, FOUND_MARK, FrameBody, FrameWords, Prefer, Source, frame_of};
 pub use mail_sanitize::{Css, RemoteImages, Sanitized};

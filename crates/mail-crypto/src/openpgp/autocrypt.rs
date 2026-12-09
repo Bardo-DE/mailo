@@ -10,7 +10,7 @@ use super::keys::{Key, PublicKey, read_keys};
 use crate::entity::Entity;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use mail_mime::header::{fields, is_named, split_head, value};
+use mail_headers::header::{field_value, fields, is_named, split_head};
 
 /// What an Autocrypt header's `prefer-encrypt` attribute says (Autocrypt Level 1, "The
 /// Autocrypt Header").
@@ -61,7 +61,7 @@ impl Header {
         let found: Vec<Header> = fields(entity.head)
             .into_iter()
             .filter(|field| is_named(field, "Autocrypt"))
-            .filter_map(|field| attributes(&value(field)))
+            .filter_map(|field| attributes(&field_value(field)))
             .collect();
         let [only] = <[Header; 1]>::try_from(found).ok()?;
         only.addr.eq_ignore_ascii_case(from.trim()).then_some(only)
@@ -104,7 +104,7 @@ pub(super) fn gossip_of(head: &[u8]) -> Vec<Header> {
     fields(head)
         .into_iter()
         .filter(|field| is_named(field, "Autocrypt-Gossip"))
-        .filter_map(|field| attributes(&value(field)))
+        .filter_map(|field| attributes(&field_value(field)))
         .collect()
 }
 

@@ -120,20 +120,6 @@ pub fn left_on_server(raw: &[u8]) -> bool {
         .is_ok_and(|parsed| parsed.attachments.iter().any(|part| part.remote.is_some()))
 }
 
-/// One part's content, transfer-decoded: its `N.MIME` header and its `N` bytes as the server
-/// sent them, which are still base64 or quoted-printable.
-///
-/// Decoded exactly as a whole message's attachments are — by parsing the part as a message of
-/// its own — so a part fetched later is the same bytes it would have been fetched whole.
-pub fn decode_part(mime_header: &[u8], content: &[u8]) -> Vec<u8> {
-    let mut doc = mime_header.to_vec();
-    doc.extend_from_slice(content);
-    mail_parser::MessageParser::default()
-        .parse(&doc)
-        .and_then(|message| message.parts.first().map(|part| part.contents().to_vec()))
-        .unwrap_or_else(|| content.to_vec())
-}
-
 /// A header block with every field named like one of ours removed, continuation lines included.
 ///
 /// Matched as a whole field name, case-insensitively: `X-Mailo-Remote-Section-Extra` is some

@@ -7,12 +7,12 @@ use crate::Client;
 use jiff::Timestamp;
 use mail_core::message as core;
 use mail_domain::{BlobId, Message, MessageId, ThreadId};
+use mail_headers::AuthenticationResults;
 use mail_logic::frames::{Key, Sent, Unsealed};
 use mail_logic::looks::{Bodies, Invited, Read, Receipt};
 use mail_logic::password::Password;
 use mail_logic::protection::Opening;
 use mail_logic::unsubscribe::Offer;
-use mail_mime::AuthResults;
 use mail_mime::Parsed;
 use mail_reader::Prefer;
 use mail_reader::{FrameBody, SanitizePolicy};
@@ -36,7 +36,11 @@ impl Looks {
     }
 
     /// The checks the receiving server made of `message`'s sender, when they have been read.
-    pub fn checks_cached(&self, message: MessageId, raw: BlobId) -> Option<Option<AuthResults>> {
+    pub fn checks_cached(
+        &self,
+        message: MessageId,
+        raw: BlobId,
+    ) -> Option<Option<AuthenticationResults>> {
         self.0.checks_cached(message, raw)
     }
 
@@ -159,7 +163,7 @@ pub struct Looking<'a> {
 
 impl Looking<'_> {
     /// [`core::Looks::checks`].
-    pub fn checks(&self, message: MessageId, raw: BlobId) -> Option<AuthResults> {
+    pub fn checks(&self, message: MessageId, raw: BlobId) -> Option<AuthenticationResults> {
         self.of.checks(self.client.store(), message, raw)
     }
 

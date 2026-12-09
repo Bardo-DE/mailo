@@ -193,7 +193,8 @@ Published libraries (each package is named `mailo-*`; its folder keeps the `crat
 | Crate | For |
 | --- | --- |
 | `mailo-domain` (`crates/mail-domain`) | The vocabulary: accounts, messages, folders, rules, drafts, identifiers. Pure data and functions. |
-| `mailo-mime` (`crates/mail-mime`) | Parsing and building MIME, iMIP, `mailto:`, authentication results and read receipts. |
+| `mailo-headers` (`crates/mail-headers`) | What a message's header block says: its fields as bytes, legacy 8-bit charsets, `List-Unsubscribe`, `Authentication-Results`, read-receipt requests and `mailto:` links, with limits on what it reads. |
+| `mailo-bimi` (`crates/mail-bimi`) | The BIMI DNS record, and the rule that says whether a message may show its sender's logo. |
 | `mailo-crypto` (`crates/mail-crypto`) | OpenPGP and S/MIME (behind features), and the mark-certificate check behind BIMI logos: bytes in, values out. |
 | `mailo-archive` (`crates/mail-archive`) | mbox, Maildir, `.emlx`, Thunderbird and Takeout archives, read and written without touching a file. |
 | `mailo-proto` (`crates/mail-proto`) | Sans-I/O protocol machines for IMAP, POP3, SMTP, ManageSieve, and JMAP's requests and responses: bytes in, "what I need next" out. |
@@ -204,7 +205,7 @@ Published libraries (each package is named `mailo-*`; its folder keeps the `crat
 | `mailo-reader` (`crates/mail-reader`) | How a received message becomes what is read in mailo: mailo's policy over the two above, HTML lowered to blocks, plain text, the reader's frame, the script a message is written in, and the printed page. |
 | `mailo-logic` (`crates/mail-logic`) | The decisions that need no I/O: how an instant is written for a reader, what an undo reverses, how a typed time and a typed search line are read, ranked and marked, what the junk filter's words say, when a rule may send on its own, and what a filter means. A clock or a store is passed in, never reached for. |
 
-Not published, app-side: `mail-accounts` (where mailo's mail types meet the accounts service's: the
+Not published, app-side: `mailo-mime` (`crates/mail-mime`: MIME parsing and building into mailo's domain values, iMIP and read-receipt answers), `mail-accounts` (where mailo's mail types meet the accounts service's: the
 conversions between them, and the decisions over what the service says, as discovery's answers,
 the add-account sheet's draft, which provider an address is on and the invitation's calendar; pure), `mail-store` (SQLite, FTS5, the outbox), `mail-net` (sockets, TLS, DNS and
 the HTTP clients, with the lookups that are one fetch; no store), `mail-secrets` (the keyrings, the

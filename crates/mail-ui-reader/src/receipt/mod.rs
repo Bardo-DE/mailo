@@ -25,7 +25,7 @@ use mail_client::Client;
 use mail_client::message::Looks;
 use mail_client::receipt::ReceiptState;
 use mail_domain::*;
-use mail_mime::{ReceiptAsk, ReturnPath};
+use mail_headers::{ReceiptRequest, ReturnPathCheck};
 use mail_ui_model::settings::{MailSettings, ReadReceipts};
 use std::sync::Mutex;
 
@@ -48,7 +48,7 @@ pub use mail_client::message::Bodies;
 ///
 /// Pure, so the whole table is a test. Only [`ReadReceipts::Always`] sends, and only for a
 /// request nobody has answered, from a message outside Junk, whose receipt goes back to the
-/// domain the message came from ([`ReturnPath::Agrees`]). A request whose return path differs,
+/// domain the message came from ([`ReturnPathCheck::Agrees`]). A request whose return path differs,
 /// or cannot be told, is left alone: anyone can write `Disposition-Notification-To`, and a
 /// receipt to a stranger's address tells the stranger this mailbox reads its mail.
 pub fn automatic(
@@ -59,7 +59,7 @@ pub fn automatic(
     let ReceiptState::Pending(ask) = state else {
         return None;
     };
-    let safe = mailbox != MailboxRole::Spam && matches!(ask.return_path, ReturnPath::Agrees);
+    let safe = mailbox != MailboxRole::Spam && matches!(ask.return_path, ReturnPathCheck::Agrees);
     (policy == ReadReceipts::Always && safe).then_some(ReceiptAnswer::Sent)
 }
 
@@ -97,18 +97,18 @@ pub struct Question {
 }
 
 /// Where a receipt for `ask` would go, as it is to be said.
-pub fn destination(ask: &ReceiptAsk) -> Destination {
+pub fn destination(ask: &ReceiptRequest) -> Destination {
     let to = || {
-        ask.to
+        ask.notify_to
             .iter()
-            .map(|to| to.email.as_str())
+            .map(|to| to.address.as_str())
             .collect::<Vec<_>>()
             .join(", ")
     };
     match ask.return_path {
-        ReturnPath::Agrees => Destination::Agreed,
-        ReturnPath::Differs { .. } => Destination::Elsewhere(to()),
-        ReturnPath::Unknown => Destination::Unchecked(to()),
+        ReturnPathCheck::Agrees => Destination::Agreed,
+        ReturnPathCheck::Differs { .. } => Destination::Elsewhere(to()),
+        ReturnPathCheck::Unknown => Destination::Unchecked(to()),
     }
 }
 

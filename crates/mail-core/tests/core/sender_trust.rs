@@ -9,8 +9,8 @@ use crate::support::account;
 use mail_core::auth::{Standing, results_of, standing};
 use mail_core::rules::block::{Blocked, block};
 use mail_domain::*;
+use mail_headers::AuthResult;
 use mail_logic::rules::block::condition;
-use mail_mime::Verdict;
 use mail_runtime::{Arrival, absorb};
 use mail_store::{SqliteStore, Store};
 
@@ -103,8 +103,8 @@ fn the_providers_field_is_believed_and_a_forged_one_below_it_is_not() {
     );
     let results = results_of(&store, &message).expect("the provider's field is read");
     assert_eq!(
-        results.dmarc.as_ref().map(|c| c.verdict),
-        Some(Verdict::Fail)
+        results.dmarc.as_ref().map(|c| c.result),
+        Some(AuthResult::Fail)
     );
     assert_eq!(standing(&results), Standing::Failed);
 }

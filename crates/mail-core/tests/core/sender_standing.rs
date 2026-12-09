@@ -8,7 +8,7 @@
 //! mailbox and mailing lists break SPF or DKIM routinely; they must not read as forgery.
 
 use mail_core::auth::{Standing, standing};
-use mail_mime::{Receiver, authentication_results};
+use mail_headers::{AuthenticationResults, Trusted};
 
 struct Sample {
     name: &'static str,
@@ -156,14 +156,14 @@ const SAMPLES: &[Sample] = &[
 
 #[test]
 fn the_checks_come_to_what_dmarc_says() {
-    let receiver = Receiver::Domains(vec!["provider.example".to_owned()]);
+    let receiver = Trusted::authserv_ids(["provider.example"]);
     for sample in SAMPLES {
         let raw = format!(
             "Authentication-Results: mx.provider.example; {}\r\nFrom: {}\r\n\
              To: me@provider.example\r\nSubject: s\r\n\r\nbody\r\n",
             sample.results, sample.from
         );
-        let results = authentication_results(raw.as_bytes(), &receiver)
+        let results = AuthenticationResults::read(raw.as_bytes(), &receiver)
             .unwrap_or_else(|| panic!("{}: the provider's field is not read", sample.name));
         assert_eq!(
             standing(&results),

@@ -8,7 +8,7 @@ use mail_client::message::{Looks, Read};
 use mail_client::testing::core::receipt::ReceiptState;
 use mail_client::testing::{SqliteStore, Store};
 use mail_domain::*;
-use mail_mime::{ReceiptAsk, ReturnPath};
+use mail_headers::{Mailbox, ReceiptRequest, ReturnPathCheck};
 use mail_ui_kit::view::Shell;
 use mail_ui_model::settings::{MailSettings, MarkRead, ReadReceipts};
 use mail_ui_reader::reading::Reader;
@@ -190,28 +190,25 @@ async fn running_under(
     (dom, seen)
 }
 
-fn ask(to: &str, return_path: ReturnPath) -> ReceiptState {
-    ReceiptState::Pending(ReceiptAsk {
-        to: vec![Address {
-            name: None,
-            email: to.to_owned(),
-        }],
+fn ask(to: &str, return_path: ReturnPathCheck) -> ReceiptState {
+    ReceiptState::Pending(ReceiptRequest::new(
+        vec![Mailbox::new(None, to)],
         return_path,
-    })
+    ))
 }
 
 /// The setting's whole table: only Always sends, and only for an unanswered request whose
 /// receipt goes back where the message came from, outside Junk.
 #[test]
 fn the_setting_sends_only_where_it_is_safe() {
-    let agrees = ask("ada@example.test", ReturnPath::Agrees);
+    let agrees = ask("ada@example.test", ReturnPathCheck::Agrees);
     let differs = ask(
         "tracker@elsewhere.test",
-        ReturnPath::Differs {
+        ReturnPathCheck::Differs {
             return_path: "ada@example.test".to_owned(),
         },
     );
-    let unknown = ask("ada@example.test", ReturnPath::Unknown);
+    let unknown = ask("ada@example.test", ReturnPathCheck::Unknown);
     let sent = Some(ReceiptAnswer::Sent);
     let cases: Vec<(
         &str,
@@ -404,7 +401,7 @@ fn answering_twice_queues_one_receipt() {
     let standings = vec![Standing {
         message,
         sender: "Ada".to_owned(),
-        state: ask("ada@example.test", ReturnPath::Agrees),
+        state: ask("ada@example.test", ReturnPathCheck::Agrees),
     }];
     let now = jiff::Timestamp::now();
     let before = submissions(&store);
@@ -435,10 +432,10 @@ fn answering_twice_queues_one_receipt() {
 /// and a receipt to another domain is still a question for the person.
 #[test]
 fn ask_each_time_asks_only_about_an_unanswered_request_outside_junk() {
-    let agrees = ask("ada@example.test", ReturnPath::Agrees);
+    let agrees = ask("ada@example.test", ReturnPathCheck::Agrees);
     let differs = ask(
         "tracker@elsewhere.test",
-        ReturnPath::Differs {
+        ReturnPathCheck::Differs {
             return_path: "ada@example.test".to_owned(),
         },
     );
@@ -611,15 +608,15 @@ fn the_two_answers_are_the_same_in_the_mark_and_the_menu() {
 #[test]
 fn a_question_says_only_what_the_return_path_lets_it() {
     let cases = [
-        (ReturnPath::Agrees, Destination::Agreed),
+        (ReturnPathCheck::Agrees, Destination::Agreed),
         (
-            ReturnPath::Differs {
+            ReturnPathCheck::Differs {
                 return_path: "ada@example.test".to_owned(),
             },
             Destination::Elsewhere("tracker@elsewhere.test".to_owned()),
         ),
         (
-            ReturnPath::Unknown,
+            ReturnPathCheck::Unknown,
             Destination::Unchecked("tracker@elsewhere.test".to_owned()),
         ),
     ];

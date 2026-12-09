@@ -3,8 +3,7 @@
 //! Each case is the header block of a message and the methods it should offer. The message is
 //! otherwise ordinary, because the parser is handed whole messages in the app too.
 
-use mail_domain::Address;
-use mail_mime::{HttpsUrl, ListHeaders, ListId, Mailto, Unsubscribe, list_headers};
+use mail_headers::{HttpsUrl, Limits, ListHeaders, ListId, MailtoUri, Unsubscribe};
 
 fn message(headers: &str) -> Vec<u8> {
     format!(
@@ -26,17 +25,12 @@ fn web(url: &str) -> Unsubscribe {
 }
 
 fn mailto(to: &[&str], subject: &str, body: &str) -> Unsubscribe {
-    Unsubscribe::Mailto(Mailto {
-        to: to
-            .iter()
-            .map(|email| Address {
-                name: None,
-                email: (*email).to_owned(),
-            })
-            .collect(),
-        subject: subject.to_owned(),
-        body: body.to_owned(),
-    })
+    // `cc` and `bcc` are never part of a list's way out.
+    let mut uri = MailtoUri::default();
+    uri.to = to.iter().map(|email| (*email).to_owned()).collect();
+    uri.subject = subject.to_owned();
+    uri.body = body.to_owned();
+    Unsubscribe::Mailto(uri)
 }
 
 #[test]
@@ -136,7 +130,7 @@ fn each_header_offers_the_methods_it_names() {
         ("no header at all", "", vec![]),
     ];
     for (name, headers, expected) in cases {
-        let found = list_headers(&message(headers));
+        let found = ListHeaders::from_message(&message(headers));
         assert_eq!(found.unsubscribe, expected, "case: {name}");
     }
 }
@@ -182,7 +176,7 @@ fn a_mailto_is_read_the_way_rfc_6068_writes_it() {
         ("mailto:?subject=nobody", None),
     ];
     for (uri, expected) in cases {
-        let found = list_headers(&message(&format!("List-Unsubscribe: <{uri}>\r\n")));
+        let found = ListHeaders::from_message(&message(&format!("List-Unsubscribe: <{uri}>\r\n")));
         assert_eq!(
             found.unsubscribe.into_iter().next(),
             expected,
@@ -193,7 +187,7 @@ fn a_mailto_is_read_the_way_rfc_6068_writes_it() {
 
 #[test]
 fn one_click_is_preferred_then_mail_then_a_page() {
-    let found = list_headers(&message(
+    let found = ListHeaders::from_message(&message(
         "List-Unsubscribe: <http://example.test/page>, <mailto:leave@example.test>, \
          <https://example.test/post>\r\n\
          List-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n",
@@ -203,7 +197,7 @@ fn one_click_is_preferred_then_mail_then_a_page() {
         Some(&one_click("https://example.test/post"))
     );
 
-    let found = list_headers(&message(
+    let found = ListHeaders::from_message(&message(
         "List-Unsubscribe: <http://example.test/page>, <mailto:leave@example.test>\r\n",
     ));
     assert_eq!(
@@ -211,10 +205,11 @@ fn one_click_is_preferred_then_mail_then_a_page() {
         Some(&mailto(&["leave@example.test"], "", ""))
     );
 
-    let found = list_headers(&message("List-Unsubscribe: <http://example.test/page>\r\n"));
+    let found =
+        ListHeaders::from_message(&message("List-Unsubscribe: <http://example.test/page>\r\n"));
     assert_eq!(found.preferred(), Some(&web("http://example.test/page")));
 
-    assert_eq!(list_headers(&message("")).preferred(), None);
+    assert_eq!(ListHeaders::from_message(&message("")).preferred(), None);
 }
 
 #[test]
@@ -242,12 +237,10 @@ fn list_id_is_read_for_display() {
         ("", None),
     ];
     for (headers, expected) in cases {
-        let expected = expected.map(|(description, id)| ListId {
-            description: description.map(str::to_owned),
-            id: id.to_owned(),
-        });
+        let expected =
+            expected.map(|(description, id)| ListId::new(description.map(str::to_owned), id));
         assert_eq!(
-            list_headers(&message(headers)).id,
+            ListHeaders::from_message(&message(headers)).list_id,
             expected,
             "case: {headers:?}"
         );
@@ -258,7 +251,7 @@ fn list_id_is_read_for_display() {
 /// for a list that says `NO` or names only a page.
 #[test]
 fn list_post_names_where_a_message_to_the_list_goes() {
-    // Headers, then the addresses Reply to List writes to.
+    // Headers, then the addresses a reply to the list is written to.
     type Case<'a> = (&'a str, &'a [&'a str]);
     let cases: &[Case] = &[
         (
@@ -287,11 +280,7 @@ fn list_post_names_where_a_message_to_the_list_goes() {
         ("", &[]),
     ];
     for (headers, want) in cases {
-        let post: Vec<String> = list_headers(&message(headers))
-            .post
-            .into_iter()
-            .map(|to| to.email)
-            .collect();
+        let post: Vec<String> = ListHeaders::from_message(&message(headers)).post_to;
         assert_eq!(post, *want, "case: {headers:?}");
     }
 }
@@ -305,7 +294,7 @@ fn bytes_that_are_not_a_message_offer_nothing_and_do_not_panic() {
         b"\xff\xfe List-Unsubscribe: <mailto:\xff@example.test>\r\n\r\n",
     ] {
         assert_eq!(
-            list_headers(raw).unsubscribe,
+            ListHeaders::from_message(raw).unsubscribe,
             ListHeaders::default().unsubscribe
         );
     }
@@ -325,4 +314,49 @@ fn only_an_https_url_without_credentials_is_one_to_post_to() {
     ] {
         assert_eq!(refused.parse::<HttpsUrl>().ok(), None, "case: {refused}");
     }
+}
+
+#[test]
+fn a_header_with_thousands_of_uris_is_read_for_the_first_few() {
+    let many: String = (0..5000)
+        .map(|n| format!("<https://example.test/u/{n}>"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let found = ListHeaders::from_message(&message(&format!("List-Unsubscribe: {many}\r\n")));
+    assert_eq!(found.unsubscribe.len(), Limits::default().max_uris);
+    assert_eq!(
+        found.unsubscribe.first(),
+        Some(&web("https://example.test/u/0"))
+    );
+    // Duplicates the dedupe saw are still one.
+    let same = vec!["<https://example.test/u/1>"; 5000].join(", ");
+    let found = ListHeaders::from_message(&message(&format!("List-Unsubscribe: {same}\r\n")));
+    assert_eq!(found.unsubscribe.len(), 1);
+}
+
+#[test]
+fn a_uri_past_the_length_limit_is_skipped_and_the_rest_are_kept() {
+    let long = format!("<https://example.test/{}>", "a".repeat(20_000));
+    let found = ListHeaders::from_message(&message(&format!(
+        "List-Unsubscribe: {long}, <mailto:leave@example.test>\r\n"
+    )));
+    assert_eq!(
+        found.unsubscribe,
+        vec![mailto(&["leave@example.test"], "", "")]
+    );
+}
+
+#[test]
+fn the_header_block_is_read_only_up_to_its_limit() {
+    let mut limits = Limits::default();
+    limits.max_headers = 64;
+    let raw = message(
+        "X-Pad: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\nList-Unsubscribe: <https://example.test/u>\r\n",
+    );
+    assert!(
+        ListHeaders::from_message_with(&raw, &limits)
+            .unsubscribe
+            .is_empty()
+    );
+    assert_eq!(ListHeaders::from_message(&raw).unsubscribe.len(), 1);
 }
