@@ -66,6 +66,7 @@ impl Draft {
             id: Some(view.id),
             name: view.name.clone(),
             kept: words.is_none().then(|| view.filter.clone()),
+            // no words is the empty query
             query: words.unwrap_or_default(),
             group: view.group_by.clone(),
             property: view.sort.property,
@@ -116,6 +117,7 @@ pub fn written(filter: &Filter, names: &Known<'_>, zone: &jiff::tz::TimeZone) ->
             .iter()
             .find(|(_, known)| *known == id)
             .map(|(name, _)| name.clone())
+            // a label that is gone shows no name
             .unwrap_or_default()
     };
     let words = crate::query::condition(filter, &name);

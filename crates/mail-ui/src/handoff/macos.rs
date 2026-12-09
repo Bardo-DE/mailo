@@ -98,8 +98,10 @@ impl Requests {
 
     /// Queue `request`, and open a window for it when none reads the queue.
     pub(crate) fn send(&self, request: Open) {
-        // The receiver lives in this queue's slot or in the window reading it, and goes back to
-        // the slot when that window closes: a send fails only once the app is ending.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the receiver lives in this queue's slot or in the window reading it, so a send fails only once the app is ending"
+        )]
         let _ = self.sender.send(request);
         self.wanted();
     }
@@ -206,7 +208,15 @@ fn bind(path: &Path) -> std::io::Result<Option<UnixListener>> {
 
 /// Read one request line, queue what it asks, and say `ok`.
 fn answer(stream: UnixStream, requests: &Requests) {
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "a stream that takes no timeout waits as it did"
+    )]
     let _ = stream.set_read_timeout(Some(PATIENCE));
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "a stream that takes no timeout waits as it did"
+    )]
     let _ = stream.set_write_timeout(Some(PATIENCE));
     let mut line = String::new();
     let Ok(reader) = stream.try_clone() else {
@@ -222,6 +232,10 @@ fn answer(stream: UnixStream, requests: &Requests) {
     for open in opens_of(&[uri], None) {
         requests.send(open);
     }
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "a peer that has gone needs no answer"
+    )]
     let _ = (&stream).write_all(b"ok\n");
 }
 

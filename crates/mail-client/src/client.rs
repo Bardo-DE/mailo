@@ -379,14 +379,20 @@ impl Client {
         let (said, ticket) = Ticket::new();
         let shared = &self.0.shared;
         if shared.inline {
-            // The ticket is held by the caller, which this returns to.
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the ticket is held by the caller, which this returns to"
+            )]
             let _ = said.send(crate::act::apply(&shared.store, command, shared.now()));
             return ticket;
         }
         if let Some(acts) = shared.acts.lock().as_ref() {
             let asked_at = shared.now();
             let job: Asked = Box::new(move |store| {
-                // Whoever asked may have stopped waiting; the change is made all the same.
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "whoever asked may have stopped waiting; the change is made all the same"
+                )]
                 let _ = said.send(crate::act::apply(store, command, asked_at));
             });
             // A thread that has gone leaves the ticket unanswered, which says the command was
@@ -604,13 +610,22 @@ impl Client {
             tokio::time::advance(by).await;
             for _ in 0..SETTLE {
                 tokio::task::yield_now().await;
-                // A no-op that cannot panic; awaiting it lets the blocking pool's work settle.
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "a no-op that cannot panic; awaiting it lets the blocking pool's work settle"
+                )]
                 let _ = tokio::task::spawn_blocking(|| {}).await;
             }
-            // Fails only when `advance` stopped waiting, as the runtime is gone.
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "fails only when `advance` stopped waiting, as the runtime is gone"
+            )]
             let _ = done.send(());
         });
-        // Ends early when the runtime is gone, which drops the sender.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "ends early when the runtime is gone, which drops the sender"
+        )]
         let _ = finished.recv();
     }
 
@@ -686,11 +701,16 @@ impl Inner {
             let tracker = self.shared.tracker.clone();
             self.shared.runtime.spawn(async move {
                 tracker.wait().await;
-                // Its receiver is gone only once the deadline has passed.
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "its receiver is gone only once the deadline has passed"
+                )]
                 let _ = done.send(());
             });
-            // Its only outcomes are the task's send, the runtime gone (which drops the task and
-            // its sender), and the deadline.
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "its only outcomes are the task's send, the runtime gone (which drops the task and its sender), and the deadline"
+            )]
             let _ = ended.recv_timeout(within);
         }
         for thread in self.threads.lock().drain(..) {
@@ -698,7 +718,10 @@ impl Inner {
                 std::thread::sleep(Duration::from_millis(2));
             }
             if thread.is_finished() {
-                // A thread that panicked has already said so; there is nothing left to stop.
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "a thread that panicked has already said so; there is nothing left to stop"
+                )]
                 let _ = thread.join();
             }
         }
@@ -826,6 +849,7 @@ impl Shared {
                     .try_iter()
                     .fold(Topics::empty(), |all, commit| all | commit.topics)
             })
+            // no drained commits is no topics
             .unwrap_or_default();
         if !topics.is_empty() {
             self.invalidate(topics);

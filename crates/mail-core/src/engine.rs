@@ -910,7 +910,10 @@ impl<B: Backend> AccountEngine<B> {
                 .await?;
             kept.transport.satisfy(&mail_proto::IoNeed::Read).await
         };
-        // The answer is not needed: the connection closes when `kept` goes, said or not.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the answer is not needed: the connection closes when `kept` goes, said or not"
+        )]
         let _ = mail_net::within(SAYING_GOODBYE, "saying goodbye", goodbye).await;
     }
 
@@ -931,7 +934,10 @@ impl<B: Backend> AccountEngine<B> {
                 .await?;
             kept.transport.satisfy(&mail_proto::IoNeed::Read).await
         };
-        // The answer is not needed: the connection closes when `kept` goes, said or not.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the answer is not needed: the connection closes when `kept` goes, said or not"
+        )]
         let _ = mail_net::within(SAYING_GOODBYE, "saying goodbye", goodbye).await;
     }
 
@@ -1957,6 +1963,7 @@ impl<B: Backend> AccountEngine<B> {
             .graph
             .as_mut()
             .map(|reader| reader.take_arrivals())
+            // no Graph reader has no arrivals
             .unwrap_or_default();
 
         if ingest.validity == UidValidity::Reset {

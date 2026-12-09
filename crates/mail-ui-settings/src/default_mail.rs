@@ -11,6 +11,7 @@
 //! not interrupted by it.
 
 use dioxus::prelude::*;
+use mail_client::Logged;
 use mail_os::mail_handler::{Handler, Made, MailHandlers};
 use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_kit::press::on_primary;
@@ -73,6 +74,10 @@ pub fn name_of(handler: &Handler) -> String {
 async fn make_mailo(handlers: &MailHandlers) -> Made {
     let (tell, heard) = tokio::sync::oneshot::channel();
     handlers.0.make_mailo(Box::new(move |made| {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the fake server's client may have hung up first"
+        )]
         let _ = tell.send(made);
     }));
     heard.await.unwrap_or(Made::Kept)
@@ -124,7 +129,7 @@ pub fn DefaultMailQuestion(shell: Signal<Shell>) -> Element {
     let answered = {
         let state = dirs.state.clone();
         move || {
-            let _ = save(&state, Asked::Answered);
+            save(&state, Asked::Answered).or_log("saving that the question was answered");
             question.set(Question::Done);
         }
     };

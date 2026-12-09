@@ -3,51 +3,46 @@
 
 use mail_proto::sieve::Pushed;
 use mail_proto::sieve::{Deleted, SieveOutcome, VacationPlaced};
-use std::fmt::Write as _;
 
 /// What a push did, for a person.
 pub fn said(address: &str, pushed: &Pushed) -> String {
     let mut out = String::new();
     match &pushed.outcome {
         SieveOutcome::Installed { displaced, .. } => {
-            let _ = writeln!(
-                out,
-                "{address}: the server now runs {} rule(s){}",
+            out.push_str(&format!(
+                "{address}: the server now runs {} rule(s){}\n",
                 pushed.compiled.mapped.len(),
                 match pushed.compiled.vacation {
                     VacationPlaced::Dated | VacationPlaced::Undated => " and the vacation reply",
                     _ => "",
                 }
-            );
+            ));
             if let Some(theirs) = displaced {
-                let _ = writeln!(
-                    out,
-                    "  {theirs:?} is no longer active; it is still on the server"
-                );
+                out.push_str(&format!(
+                    "  {theirs:?} is no longer active; it is still on the server\n"
+                ));
             }
         }
         SieveOutcome::Refused { active, .. } => {
-            let _ = writeln!(
-                out,
+            out.push_str(&format!(
                 "{address}: nothing installed. The server runs a script called {active:?}, made \
                  elsewhere, and a server runs one script at a time. Merge its rules into \
-                 `mailo rules`, then `mailo sieve push --replace-active`"
-            );
+                 `mailo rules`, then `mailo sieve push --replace-active`\n"
+            ));
         }
         SieveOutcome::Removed { deleted, .. } => {
-            let _ = writeln!(
-                out,
-                "{address}: nothing here for the server to run{}",
+            out.push_str(&format!(
+                "{address}: nothing here for the server to run{}\n",
                 match deleted {
                     Deleted::Ours => "; this client's script is taken down",
                     Deleted::NothingThere => "",
                 }
-            );
+            ));
         }
         SieveOutcome::Status { .. } => {}
     }
     for (name, why) in &pushed.compiled.local_only {
-        let _ = writeln!(out, "  {name:?} runs in this client only: {why}");
+        out.push_str(&format!("  {name:?} runs in this client only: {why}\n"));
     }
     match pushed.compiled.vacation {
         VacationPlaced::Undated => out.push_str(

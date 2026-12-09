@@ -76,6 +76,10 @@ fn held_pass() -> (mail_client::fetch::Pass, mpsc::Sender<()>) {
     let (release, waiting) = mpsc::channel::<()>();
     let waiting = std::sync::Mutex::new(waiting);
     let pass: mail_client::fetch::Pass = Arc::new(move |_store, _now, _account, _hooks| {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the pass is held until released or the minute is up, either way it then returns"
+        )]
         let _ = waiting
             .lock()
             .unwrap()

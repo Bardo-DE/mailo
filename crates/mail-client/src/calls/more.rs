@@ -1,21 +1,18 @@
 //! Calls in `mail-core` the window makes that the first stages did not wrap: the same functions, with the store the client's.
+#![allow(
+    unused_imports,
+    reason = "the same imports open every call set; each uses only some of them"
+)]
 // Generated from a list of function names; each is the `mail-core` function of the same name.
 
 mod signature {
-    #[allow(unused_imports)]
     use crate::CallError;
     use crate::Client;
-    #[allow(unused_imports)]
     use mail_core::signature::*;
-    #[allow(unused_imports)]
     use mail_domain::AccountId;
-    #[allow(unused_imports)]
     use mail_domain::*;
-    #[allow(unused_imports)]
     use mail_logic::accounts::Configured;
-    #[allow(unused_imports)]
     use mail_logic::editor::Doc;
-    #[allow(unused_imports)]
     use mail_store::*;
 
     /// What the client calls in `mail_core::signature`.
@@ -55,21 +52,14 @@ mod signature {
 pub use signature::SignatureCalls;
 
 mod identity {
-    #[allow(unused_imports)]
     use crate::CallError;
     use crate::Client;
-    #[allow(unused_imports)]
     use mail_core::identity::*;
-    #[allow(unused_imports)]
     use mail_domain::AccountId;
     use mail_domain::account::Typed;
-    #[allow(unused_imports)]
     use mail_domain::*;
-    #[allow(unused_imports)]
     use mail_logic::accounts::Configured;
-    #[allow(unused_imports)]
     use mail_logic::editor::Doc;
-    #[allow(unused_imports)]
     use mail_store::*;
 
     /// What the client calls in `mail_core::identity`.
@@ -110,21 +100,14 @@ mod identity {
 pub use identity::IdentityCalls;
 
 mod rules_block {
-    #[allow(unused_imports)]
     use crate::CallError;
     use crate::Client;
-    #[allow(unused_imports)]
     use mail_core::rules::block::*;
-    #[allow(unused_imports)]
     use mail_domain::AccountId;
-    #[allow(unused_imports)]
     use mail_domain::*;
-    #[allow(unused_imports)]
     use mail_logic::accounts::Configured;
-    #[allow(unused_imports)]
     use mail_logic::editor::Doc;
     use mail_logic::rules::block::Blocked;
-    #[allow(unused_imports)]
     use mail_store::*;
 
     /// What the client calls in `mail_core::rules::block`.
@@ -158,23 +141,15 @@ mod rules_block {
 pub use rules_block::RulesBlockCalls;
 
 mod erase {
-    #[allow(unused_imports)]
     use crate::CallError;
     use crate::Client;
-    #[allow(unused_imports)]
     use jiff::Timestamp;
-    #[allow(unused_imports)]
     use mail_core::erase::*;
-    #[allow(unused_imports)]
     use mail_domain::AccountId;
-    #[allow(unused_imports)]
     use mail_domain::*;
-    #[allow(unused_imports)]
     use mail_logic::accounts::Configured;
-    #[allow(unused_imports)]
     use mail_logic::editor::Doc;
     use mail_logic::erase::Policy;
-    #[allow(unused_imports)]
     use mail_store::*;
 
     /// What the client calls in `mail_core::erase`.
@@ -206,19 +181,12 @@ pub use erase::EraseCalls;
 
 mod export {
 
-    #[allow(unused_imports)]
     use crate::CallError;
-    #[allow(unused_imports)]
     use mail_core::export::*;
-    #[allow(unused_imports)]
     use mail_domain::AccountId;
-    #[allow(unused_imports)]
     use mail_domain::*;
-    #[allow(unused_imports)]
     use mail_logic::accounts::Configured;
-    #[allow(unused_imports)]
     use mail_logic::editor::Doc;
-    #[allow(unused_imports)]
     use mail_store::*;
 
     impl super::super::export::Export<'_> {
@@ -230,19 +198,12 @@ mod export {
 }
 mod signature_more {
 
-    #[allow(unused_imports)]
     use crate::CallError;
-    #[allow(unused_imports)]
     use mail_core::signature::*;
-    #[allow(unused_imports)]
     use mail_domain::AccountId;
-    #[allow(unused_imports)]
     use mail_domain::*;
-    #[allow(unused_imports)]
     use mail_logic::accounts::Configured;
-    #[allow(unused_imports)]
     use mail_logic::editor::Doc;
-    #[allow(unused_imports)]
     use mail_store::*;
 
     impl super::signature::SignatureCalls<'_> {
@@ -286,19 +247,12 @@ mod signature_more {
 }
 mod identity_more {
 
-    #[allow(unused_imports)]
     use crate::CallError;
-    #[allow(unused_imports)]
     use mail_core::identity::*;
-    #[allow(unused_imports)]
     use mail_domain::AccountId;
-    #[allow(unused_imports)]
     use mail_domain::*;
-    #[allow(unused_imports)]
     use mail_logic::accounts::Configured;
-    #[allow(unused_imports)]
     use mail_logic::editor::Doc;
-    #[allow(unused_imports)]
     use mail_store::*;
 
     impl super::identity::IdentityCalls<'_> {
@@ -309,20 +263,13 @@ mod identity_more {
     }
 }
 mod graph_push {
-    #[allow(unused_imports)]
     use crate::CallError;
     use crate::Client;
-    #[allow(unused_imports)]
     use mail_core::sync::graph_push::*;
-    #[allow(unused_imports)]
     use mail_domain::AccountId;
-    #[allow(unused_imports)]
     use mail_domain::*;
-    #[allow(unused_imports)]
     use mail_logic::accounts::Configured;
-    #[allow(unused_imports)]
     use mail_logic::editor::Doc;
-    #[allow(unused_imports)]
     use mail_store::*;
 
     /// What the client calls in `mail_core::sync::graph_push`.
@@ -362,22 +309,14 @@ pub use graph_push::GraphPushCalls;
 
 mod rules_manage {
 
-    #[allow(unused_imports)]
     use crate::CallError;
-    #[allow(unused_imports)]
     use jiff::Timestamp;
-    #[allow(unused_imports)]
     use mail_core::rules::manage::*;
-    #[allow(unused_imports)]
     use mail_domain::AccountId;
-    #[allow(unused_imports)]
     use mail_domain::*;
-    #[allow(unused_imports)]
     use mail_logic::accounts::Configured;
-    #[allow(unused_imports)]
     use mail_logic::editor::Doc;
     use mail_logic::rules::manage::Sending;
-    #[allow(unused_imports)]
     use mail_store::*;
 
     impl super::super::rules_manage::RulesManage<'_> {
@@ -405,19 +344,12 @@ mod rules_manage {
 }
 mod compose {
 
-    #[allow(unused_imports)]
     use crate::CallError;
-    #[allow(unused_imports)]
     use mail_core::compose::*;
-    #[allow(unused_imports)]
     use mail_domain::AccountId;
-    #[allow(unused_imports)]
     use mail_domain::*;
-    #[allow(unused_imports)]
     use mail_logic::accounts::Configured;
-    #[allow(unused_imports)]
     use mail_logic::editor::Doc;
-    #[allow(unused_imports)]
     use mail_store::*;
 
     impl super::super::compose::Compose<'_> {
@@ -429,20 +361,13 @@ mod compose {
 }
 mod compose_weight {
 
-    #[allow(unused_imports)]
     use crate::CallError;
-    #[allow(unused_imports)]
     use mail_core::compose::*;
-    #[allow(unused_imports)]
     use mail_domain::AccountId;
-    #[allow(unused_imports)]
     use mail_domain::*;
-    #[allow(unused_imports)]
     use mail_logic::accounts::Configured;
     use mail_logic::compose::weight::{SendLimit, Weight};
-    #[allow(unused_imports)]
     use mail_logic::editor::Doc;
-    #[allow(unused_imports)]
     use mail_store::*;
 
     impl super::super::compose::Compose<'_> {
@@ -464,22 +389,14 @@ mod compose_weight {
 }
 mod compose_modes {
 
-    #[allow(unused_imports)]
     use crate::CallError;
-    #[allow(unused_imports)]
     use jiff::Timestamp;
-    #[allow(unused_imports)]
     use mail_core::compose::*;
-    #[allow(unused_imports)]
     use mail_domain::AccountId;
-    #[allow(unused_imports)]
     use mail_domain::*;
-    #[allow(unused_imports)]
     use mail_logic::accounts::Configured;
     use mail_logic::compose::Redirected;
-    #[allow(unused_imports)]
     use mail_logic::editor::Doc;
-    #[allow(unused_imports)]
     use mail_store::*;
 
     impl super::super::compose::Compose<'_> {
@@ -498,19 +415,12 @@ mod compose_modes {
 }
 mod sync_caps {
 
-    #[allow(unused_imports)]
     use crate::CallError;
-    #[allow(unused_imports)]
     use mail_core::sync::*;
-    #[allow(unused_imports)]
     use mail_domain::AccountId;
-    #[allow(unused_imports)]
     use mail_domain::*;
-    #[allow(unused_imports)]
     use mail_logic::accounts::Configured;
-    #[allow(unused_imports)]
     use mail_logic::editor::Doc;
-    #[allow(unused_imports)]
     use mail_store::*;
 
     impl super::super::sync::Sync<'_> {

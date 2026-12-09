@@ -416,6 +416,7 @@ fn backfill_fts(db: &Connection) -> Result<(), StoreError> {
             // A row whose recipients no longer decode is indexed without them, rather than
             // stopping the database from opening over one message.
             let recipients: read::Recipients =
+                // recipients that no longer decode are indexed as none (see above)
                 row::json("Message.recipients", &recipients).unwrap_or_default();
             let attachments: Vec<mail_domain::Attachment> =
                 // Its attachments likewise: indexed without their names rather than not at all.
@@ -606,6 +607,7 @@ impl SqliteStore {
         self.db
             .try_lock()?
             .query_row("PRAGMA data_version", [], |row| row.get(0))
+            // a busy writer, or an unreadable pragma, has no version this time: asked again, it answers
             .ok()
     }
 

@@ -48,6 +48,7 @@ pub fn render(
                 .blobs()
                 .get(raw)
                 .or_log("a message's bytes could not be read")?;
+            // a message that does not parse has no frames
             mail_mime::parse(&bytes).ok()
         },
     )

@@ -51,7 +51,10 @@ pub fn follow_accounts(
             // Gone only with this thread, which is not a write to say anything about.
             let _watching = store.file().and_then(|file| {
                 mail_client::on_write(file, move || {
-                    // Nobody left to hear it once this thread has ended.
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "nobody left to hear it once this thread has ended"
+                    )]
                     let _ = tx.send(());
                 })
             });

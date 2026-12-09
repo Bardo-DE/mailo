@@ -18,7 +18,6 @@ use mail_builder::headers::raw::Raw;
 use mail_builder::mime::{BodyPart, MimePart};
 use mail_domain::{Address, DraftId, Identity};
 use mail_parser::{HeaderName, Message, MessageParser};
-use std::fmt::Write as _;
 
 /// Whether to carry the original's headers in the receipt's third part.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -190,19 +189,18 @@ pub fn receipt(original: &[u8], reporting: &Reporting<'_>) -> Result<Posting, Mi
 /// The `message/disposition-notification` fields, RFC 8098 §3.1.
 fn notification(reporting: &Reporting<'_>, original: &Message<'_>, id: Option<&str>) -> String {
     let mut out = String::new();
-    let _ = write!(out, "Reporting-UA: {}\r\n", one_line(reporting.agent));
+    out.push_str(&format!("Reporting-UA: {}\r\n", one_line(reporting.agent)));
     // Copied when the original carried one (§3.2.3): it is what the sender's own system called
     // this recipient, which can differ from the address the message finally reached.
     if let Some(recipient) = raw_field(original, "Original-Recipient") {
-        let _ = write!(out, "Original-Recipient: {}\r\n", one_line(&recipient));
+        out.push_str(&format!("Original-Recipient: {}\r\n", one_line(&recipient)));
     }
-    let _ = write!(
-        out,
+    out.push_str(&format!(
         "Final-Recipient: rfc822;{}\r\n",
         crate::build::mailbox(&reporting.reader.from.email)
-    );
+    ));
     if let Some(id) = id {
-        let _ = write!(out, "Original-Message-ID: <{id}>\r\n");
+        out.push_str(&format!("Original-Message-ID: <{id}>\r\n"));
     }
     out.push_str("Disposition: manual-action/MDN-sent-manually; displayed\r\n");
     out

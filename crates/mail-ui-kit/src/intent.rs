@@ -120,7 +120,10 @@ pub fn on_thread(client: &Client, shell: Signal<Shell>, thread: ThreadId, action
         _ => return,
     };
     let writes = Writes::answering(&shell.peek(), thread, what);
-    // A refusal is the composer's to say (`open_composer` logs it).
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "a refusal is the composer's to say (`open_composer` logs it)"
+    )]
     let _ = open_composer(client, shell, writes);
 }
 

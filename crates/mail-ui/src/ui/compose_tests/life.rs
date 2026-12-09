@@ -351,6 +351,10 @@ async fn autosave_writes_the_documents_two_bodies_once_typing_stops() {
 
     let mut stored = None;
     for _ in 0..40 {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a timeout is how long the window is given to settle, not a failure"
+        )]
         let _ = tokio::time::timeout(
             std::time::Duration::from_millis(100),
             window.dom.wait_for_work(),
@@ -502,6 +506,10 @@ async fn run_until(
         if done(&markup) || now >= until {
             return (markup, now);
         }
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a timeout is how long the window is given to settle, not a failure"
+        )]
         let _ = tokio::time::timeout(until - now, window.dom.wait_for_work()).await;
     }
 }

@@ -33,7 +33,10 @@ async fn a_tls_connection_reports_an_error_rather_than_aborting() {
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(async move {
         while let Ok((mut sock, _)) = listener.accept().await {
-            // Held until the client's hello arrives, so the handshake has begun before it ends.
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "held until the client's hello arrives, so the handshake has begun before it ends"
+            )]
             let _ = sock.read(&mut [0u8; 1]).await;
             drop(sock);
         }

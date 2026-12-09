@@ -326,7 +326,10 @@ impl Drop for Listening {
     /// socket is still on disk.
     fn drop(&mut self) {
         if let Some(socket) = &self.socket {
-            // One left behind is stale, and the next agent clears it under the lock.
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "one left behind is stale, and the next agent clears it under the lock"
+            )]
             let _ = std::fs::remove_file(socket);
         }
     }
@@ -447,12 +450,18 @@ pub fn spawn(exe: &Path, args: &[&str]) -> Result<(), Error> {
         .stderr(std::process::Stdio::null());
     detach(&mut command);
     let mut child = command.spawn().map_err(Error::Spawn)?;
-    // Waited for in a thread of its own, so a client that outlives the agent keeps no zombie.
-    // Failing to start the thread costs only that zombie, so it is not an error.
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "failing to start the reaping thread costs only a zombie"
+    )]
     let _ = std::thread::Builder::new()
         .name("mailo-agent-reap".to_owned())
         .spawn(move || {
-            let _ = child.wait(); // its exit status is the agent's own business
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "its exit status is the agent's own business"
+            )]
+            let _ = child.wait();
         });
     Ok(())
 }

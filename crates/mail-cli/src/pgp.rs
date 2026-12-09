@@ -16,7 +16,6 @@ use mail_core::{SqliteStore, Store};
 use mail_domain::*;
 use mail_logic::protection::WithSecret;
 use mail_logic::protection::pgp::Protected;
-use std::fmt::Write as _;
 
 /// The passphrase for `fingerprint` as the command line gets one: `MAILO_PGP_PASSPHRASE` (the
 /// environment's `pgp_passphrase`) when it is set, otherwise asked on the terminal with echo off,
@@ -191,14 +190,14 @@ fn run_typed(
             let mut out = String::new();
             for one in &imported {
                 let who = one.key.emails.join(", ");
-                let _ = writeln!(out, "imported {} {who}", one.key.fingerprint);
+                putln!(out, "imported {} {who}", one.key.fingerprint);
                 match one.secret {
                     None => {}
                     Some(mail_core::pgp::Lock::Open) => {
-                        let _ = writeln!(out, "  with its secret half, now in your keyring");
+                        putln!(out, "  with its secret half, now in your keyring");
                     }
                     Some(mail_core::pgp::Lock::Passphrase) => {
-                        let _ = writeln!(
+                        putln!(
                             out,
                             "  with its secret half, now in your keyring, still behind its \
                              passphrase: you'll be asked for it when it signs or decrypts"
@@ -266,7 +265,7 @@ pub fn listing(keys: &[mail_domain::PgpKey]) -> String {
             KeySource::Autocrypt => "autocrypt",
             KeySource::Gossip => "gossip",
         };
-        let _ = writeln!(
+        putln!(
             out,
             "{}  {}\n    {source}, {trust}{}{mine}, last seen {}",
             key.fingerprint,
@@ -360,21 +359,21 @@ pub fn discovered(found: &[Discovered]) -> String {
         let address = &one.address;
         match &one.outcome {
             Discovery::Found(key) => {
-                let _ = writeln!(
+                putln!(
                     out,
                     "found {address}'s key {} in its domain's Web Key Directory",
                     key.fingerprint
                 );
             }
             Discovery::NoKey => {
-                let _ = writeln!(
+                putln!(
                     out,
                     "no OpenPGP key for {address}: the message can't be sent encrypted until \
                      you import one"
                 );
             }
             Discovery::Failed(e) => {
-                let _ = writeln!(out, "couldn't look up {address}'s key: {e}");
+                putln!(out, "couldn't look up {address}'s key: {e}");
             }
         }
     }

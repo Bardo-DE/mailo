@@ -588,7 +588,10 @@ mod any_bytes {
         fn parsing_any_bytes_never_panics(
             raw in prop_oneof![prop::collection::vec(any::<u8>(), 0..2048), mailish()]
         ) {
-            // Either answer is right; only a panic is wrong.
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "either answer is right; only a panic is wrong"
+            )]
             let _ = parse(&raw);
         }
     }

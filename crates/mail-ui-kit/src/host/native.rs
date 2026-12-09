@@ -82,8 +82,10 @@ impl Blitz {
             Ask::FocusAll(selector) => self.focus(selector, Select::All),
             Ask::ScrollIntoView(selector) => self.scroll(selector),
             Ask::Copy(text) => {
-                // Best-effort, as the webview's `navigator.clipboard` was: a desktop with no
-                // clipboard leaves the address where it was, and nothing else depends on it.
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "best-effort, as the webview's `navigator.clipboard` was: a desktop with no clipboard leaves the address where it was, and nothing else depends on it"
+                )]
                 let _ = ui_host_hooks::clipboard::write_text(&text);
             }
         }
@@ -94,6 +96,10 @@ impl Blitz {
     fn focus(&self, selector: &'static str, select: Select) {
         self.as_shell(|| {
             spawn(async move {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "focus is a nicety: an element that is gone cannot take it"
+                )]
                 let _ = focus_by_selector(selector, select).await;
             });
         });

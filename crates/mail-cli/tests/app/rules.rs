@@ -426,6 +426,10 @@ async fn session(mut sock: tokio::net::TcpStream, drop: Maildrop, heard: Heard) 
             } else if upper.starts_with("LSUB") {
                 format!("* LSUB () \"/\" \"INBOX\"\r\n{tag} OK done\r\n")
             } else if upper.starts_with("LOGOUT") {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the fake server's client may have hung up first"
+                )]
                 let _ = sock
                     .write_all(format!("* BYE\r\n{tag} OK done\r\n").as_bytes())
                     .await;

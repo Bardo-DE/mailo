@@ -189,7 +189,10 @@ impl SqliteStore {
             }
             if let Err(error) = tx.commit() {
                 for path in &aside {
-                    // Best-effort: the commit's own error is what is reported.
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "best-effort: the commit's own error is what is reported"
+                    )]
                     let _ = self.files().bring_back(path);
                 }
                 return Err(error.into());

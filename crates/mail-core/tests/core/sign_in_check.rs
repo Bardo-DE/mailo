@@ -25,6 +25,10 @@ async fn serve() -> u16 {
             tokio::spawn(async move {
                 let (read, mut write) = sock.into_split();
                 let mut lines = BufReader::new(read).lines();
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the fake server's client may have hung up first"
+                )]
                 let _ = write.write_all(b"+OK ready\r\n").await;
                 let mut user = String::new();
                 while let Ok(Some(line)) = lines.next_line().await {
@@ -40,6 +44,10 @@ async fn serve() -> u16 {
                         "PASS" if user == "ada" && arg == "right" => "+OK welcome\r\n",
                         "PASS" => "-ERR [AUTH] Authentication failed.\r\n",
                         "QUIT" => {
+                            #[expect(
+                                clippy::let_underscore_must_use,
+                                reason = "the fake server's client may have hung up first"
+                            )]
                             let _ = write.write_all(b"+OK bye\r\n").await;
                             return;
                         }
@@ -226,6 +234,10 @@ async fn refusing_tls(greeting: &'static str) -> (u16, Arc<std::sync::Mutex<Vec<
             tokio::spawn(async move {
                 let (read, mut write) = sock.into_split();
                 let mut lines = BufReader::new(read).lines();
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the fake server's client may have hung up first"
+                )]
                 let _ = write.write_all(greeting.as_bytes()).await;
                 while let Ok(Some(line)) = lines.next_line().await {
                     kept.lock().unwrap().push(line.clone());

@@ -181,6 +181,7 @@ mod bus {
             .path(PATH)?
             .build();
         for message in MessageIterator::for_match_rule(rule, &connection, Some(64))? {
+            // a message the bus could not read is not a signal
             if let Some(signal) = message.ok().and_then(|m| decode(&m)) {
                 each(signal);
             }
@@ -194,14 +195,17 @@ mod bus {
         let body = message.body();
         match member.as_str() {
             "ActivationToken" => {
+                // a signal of another shape is not one of ours
                 let (id, token): (u32, String) = body.deserialize().ok()?;
                 Some(Signal::Token { id, token })
             }
             "ActionInvoked" => {
+                // a signal of another shape is not one of ours
                 let (id, action): (u32, String) = body.deserialize().ok()?;
                 Some(Signal::Invoked { id, action })
             }
             "NotificationClosed" => {
+                // a signal of another shape is not one of ours
                 let (id, _reason): (u32, u32) = body.deserialize().ok()?;
                 Some(Signal::Closed { id })
             }

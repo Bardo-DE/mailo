@@ -199,7 +199,15 @@ fn hostile_bytes_are_never_a_panic() {
         b"Authentication-Results: \xff\xfe; dkim=\xffpass\r\n\r\n",
     ];
     for raw in inputs {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "hostile input must only not panic; what it reads is not the point"
+        )]
         let _ = AuthenticationResults::read(raw, &Trusted::Topmost);
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "hostile input must only not panic; what it reads is not the point"
+        )]
         let _ = AuthenticationResults::read(raw, &provider());
     }
 }

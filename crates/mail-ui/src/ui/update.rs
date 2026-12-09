@@ -229,6 +229,10 @@ pub(super) fn UpdateBanner() -> Element {
             pending.relaunch = true;
         }
         if let Some(app) = try_consume_context::<ui_blitz::AppHandle>() {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the window is already closing if the quit is refused"
+            )]
             let _ = app.quit();
         }
     };

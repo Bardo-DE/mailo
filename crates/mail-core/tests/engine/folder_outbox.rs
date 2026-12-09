@@ -30,6 +30,10 @@ async fn serve(refuse: &'static str) -> (u16, Heard) {
         while let Ok((mut sock, _)) = listener.accept().await {
             let log = log.clone();
             tokio::spawn(async move {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the fake server's client may have hung up first"
+                )]
                 let _ = sock
                     .write_all(b"* OK [CAPABILITY IMAP4rev1] ready\r\n")
                     .await;

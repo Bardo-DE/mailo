@@ -14,7 +14,6 @@ use mail_domain::{AfterMatch, Rule, RuleAction, RuleState, Vacation};
 use mail_logic::rules::server::AwayServer;
 use mail_os::said::rules::said;
 use mail_proto::sieve::Takeover;
-use std::fmt::Write as _;
 use std::path::PathBuf;
 
 /// How many conversations `rules run` takes at a time.
@@ -303,9 +302,9 @@ fn listing(accounts: &[AccountRules]) -> String {
     }
     let mut out = String::new();
     for account in accounts {
-        let _ = writeln!(out, "{}:", account.address);
+        putln!(out, "{}:", account.address);
         for listed in &account.rules {
-            let _ = writeln!(out, "{}", line(&listed.rule, &listed.condition));
+            putln!(out, "{}", line(&listed.rule, &listed.condition));
         }
     }
     out
@@ -401,7 +400,7 @@ fn shown(kept: &KeptVacation, clock: mail_logic::when::HourCycle) -> String {
         (None, Some(b)) => out.push_str(&format!(", until {}", when(b))),
         (Some(a), Some(b)) => out.push_str(&format!(", {} to {}", when(a), when(b))),
     }
-    let _ = write!(out, ", once every {} day(s) per sender", v.days);
+    put!(out, ", once every {} day(s) per sender", v.days);
     if !kept.in_effect {
         out.push_str(" (not in effect now)");
     }
@@ -452,7 +451,7 @@ fn status_text(status: &SieveStatus) -> String {
         out.push_str("  no scripts\n");
     }
     for script in &status.scripts {
-        let _ = writeln!(
+        putln!(
             out,
             "  script {:?}{}",
             script.name,
@@ -466,9 +465,9 @@ fn status_text(status: &SieveStatus) -> String {
             "out of date: `mailo sieve push` installs the rules as they are now"
         }
     };
-    let _ = writeln!(out, "  this client's script: {current}");
+    putln!(out, "  this client's script: {current}");
     for (name, why) in &status.local_only {
-        let _ = writeln!(out, "  {name:?} runs in this client only: {why}");
+        putln!(out, "  {name:?} runs in this client only: {why}");
     }
     out
 }

@@ -211,10 +211,12 @@ fn what_one_frame_of_the_window_costs() {
 
     // 1. The list. One query for the whole visible list, deliberately — see `ui::App`.
     let list = timed(7, || {
-        let _ = store.threads(
-            &page(50, mail_logic::mailbox_filter::for_role(MailboxRole::Inbox)),
-            now,
-        );
+        store
+            .threads(
+                &page(50, mail_logic::mailbox_filter::for_role(MailboxRole::Inbox)),
+                now,
+            )
+            .unwrap();
     });
 
     // 2. The badges: one count per place, every time the store moves.
@@ -222,7 +224,7 @@ fn what_one_frame_of_the_window_costs() {
     let badges = timed(7, || {
         for place in &places {
             if let view::Source::Mail(filter) = &place.source {
-                let _ = store.count(filter, now);
+                store.count(filter, now).unwrap();
             }
         }
     });
@@ -235,7 +237,7 @@ fn what_one_frame_of_the_window_costs() {
     // 4. The drafts list.
     let drafts = timed(7, || {
         for account in accounts(&store) {
-            let _ = store.drafts(account);
+            store.drafts(account).unwrap();
         }
     });
 
@@ -296,7 +298,7 @@ fn what_one_frame_of_the_window_costs() {
             &jiff::tz::TimeZone::system(),
             &mail_logic::query::named(&index),
         );
-        let _ = store.threads(&page(50, filter), now);
+        store.threads(&page(50, filter), now).unwrap();
     });
 
     let ms = |d: Duration| format!("{:>8.2} ms", d.as_secs_f64() * 1000.0);

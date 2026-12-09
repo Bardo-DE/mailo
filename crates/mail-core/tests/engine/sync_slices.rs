@@ -160,6 +160,10 @@ fn fixture(count: u32, stop_after: Option<(usize, CancellationToken)>) -> Fixtur
     };
     let asked: Asked = Arc::default();
     let cell = Arc::new(OnceLock::new());
+    #[expect(
+        clippy::unused_result_ok,
+        reason = "the cell is new and empty, so setting it cannot be refused"
+    )]
     cell.set(store.clone()).ok();
     let backend = Scripted {
         caps,

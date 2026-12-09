@@ -287,6 +287,10 @@ async fn relay_connection(sock: TcpStream, state: Shared<Relay>) {
 /// Send `frame` down every socket the relay holds.
 fn forward(state: &Shared<Relay>, frame: Value) {
     for socket in &state.lock().unwrap().sockets {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the fake server's client may have hung up first"
+        )]
         let _ = socket.send(frame.to_string());
     }
 }

@@ -100,8 +100,8 @@ jobs:
         run: ./scripts/check-source.sh
 
       # A failure in a library crate is propagated, shown, logged or deliberately ignored with a
-      # comment saying why, never dropped in silence: held by a ratchet on the uncommented
-      # `let _ =`, `.ok()` and `unwrap_or_default()` lines (scripts/discards.txt).
+      # comment saying why, never dropped in silence: `let _ =` and `.ok();` statements are clippy's
+      # lints, and this checks the uncommented `.ok()` and `unwrap_or_default()` lines.
       - name: No silent discards
         run: ./scripts/check-discards.sh
 

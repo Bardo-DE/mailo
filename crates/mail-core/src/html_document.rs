@@ -117,6 +117,7 @@ pub fn of_messages_with(
         subject: messages
             .first()
             .map(|message| message.subject.clone())
+            // a conversation with no messages has an empty subject
             .unwrap_or_default(),
         html: mail_logic::reader::print_with(
             &documents(messages, &parsed, &consented, &fetched),
@@ -173,6 +174,7 @@ fn parse_body(store: &SqliteStore, message: &Message) -> Option<Parsed> {
         .blobs()
         .get(raw)
         .or_log("a message's bytes could not be read")?;
+    // a message that does not parse has nothing to print
     mail_mime::parse(&bytes).ok()
 }
 

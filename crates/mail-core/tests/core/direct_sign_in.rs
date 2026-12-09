@@ -76,6 +76,10 @@ async fn issuer(address: &'static str) -> (u16, Asked) {
                      content-length: {}\r\nconnection: close\r\n\r\n{answer}",
                     answer.len()
                 );
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the fake server's client may have hung up first"
+                )]
                 let _ = reader.get_mut().write_all(reply.as_bytes()).await;
             });
         }
@@ -133,7 +137,11 @@ fn browser(
             std::thread::spawn(move || {
                 let target = back.replace("{state}", &state);
                 let mut sock = TcpStream::connect(("127.0.0.1", port)).unwrap();
-                let _ = write!(sock, "GET {target} HTTP/1.1\r\nhost: x\r\n\r\n");
+                write!(sock, "GET {target} HTTP/1.1\r\nhost: x\r\n\r\n").unwrap();
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the fake server's client may have hung up first"
+                )]
                 let _ = sock.read_to_end(&mut Vec::new());
             });
         }
@@ -373,6 +381,10 @@ async fn cancelling_ends_the_wait_and_frees_the_listener() {
             now: jiff::Timestamp::now(),
         },
         async move {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the signal ends either way, the sign-in being over"
+            )]
             let _ = stopped.await;
         },
     )

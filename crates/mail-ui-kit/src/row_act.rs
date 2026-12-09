@@ -82,7 +82,10 @@ pub fn press(mut shell: Signal<Shell>, id: ThreadId, pressed: Pressed, opened: O
     }
     match composes(kind) {
         Some(what) => {
-            // A refusal is the composer's to say (`open_composer` logs it).
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "a refusal is the composer's to say (`open_composer` logs it)"
+            )]
             let _ = open_composer(&client, shell, Writes::On(id, what));
         }
         // A press on a picked row acts on everything picked, as one gesture. An op that needs

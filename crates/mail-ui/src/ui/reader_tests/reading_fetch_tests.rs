@@ -296,6 +296,10 @@ async fn a_body_that_is_downloading_shows_outline_rows_not_the_large_spinner() {
     let held = std::sync::Mutex::new(held);
     let waiting = Fetchers {
         body: Arc::new(move |_, _| {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the other end of the gate may be gone already"
+            )]
             let _ = held.lock().unwrap().recv_timeout(Duration::from_secs(10));
             Err((Retry::Now, "released".to_owned()))
         }),
@@ -308,6 +312,10 @@ async fn a_body_that_is_downloading_shows_outline_rows_not_the_large_spinner() {
     let button = seen.one("aria-label", "Download Message");
     click(&mut dom, button);
     let markup = settle(&mut dom, |m| m.contains(r#"class="ds-skeleton-row"#)).await;
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the fake server's client may have hung up first"
+    )]
     let _ = release.send(());
     assert!(markup.contains("body-pane"), "{markup}");
     // Each outline the pane draws is the reader's three rows.

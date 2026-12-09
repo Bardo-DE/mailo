@@ -150,6 +150,7 @@ impl Reader<'_> {
         while self.peek()?.is_ascii_digit() {
             self.pos += 1;
         }
+        // digits are ASCII, so this holds; an empty slice parses to nothing and is refused
         let digits = std::str::from_utf8(&self.buf[start..self.pos]).unwrap_or_default();
         let length: usize = digits
             .parse()

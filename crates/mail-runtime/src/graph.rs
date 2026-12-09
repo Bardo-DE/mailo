@@ -236,7 +236,9 @@ async fn send_as_draft(
         // Best effort, and its own failure is not the one worth reporting. After a `send` that
         // failed only on the way back, the draft has moved to Sent Items under another id, and
         // this deletes nothing.
-        let _ = call(http, reqwest::Method::DELETE, &draft_url, token, None).await;
+        call(http, reqwest::Method::DELETE, &draft_url, token, None)
+            .await
+            .or_log("deleting the draft after a send that failed");
         return Err(failed);
     }
     Ok(())
@@ -369,6 +371,7 @@ fn next_offset(answer: &Value) -> Option<usize> {
         .as_array()?
         .first()?
         .as_str()?;
+    // a range that does not parse names no offset
     first.split('-').next()?.trim().parse().ok()
 }
 
@@ -490,6 +493,7 @@ pub(crate) async fn refusal_text(response: reqwest::Response) -> String {
 /// `{"error":{"code":"ErrorAccessDenied","message":"Access is denied. …"}}`
 pub(crate) fn detail(body: &str) -> String {
     serde_json::from_str::<serde_json::Value>(body)
+        // a body that is no JSON has no detail to give
         .ok()
         .and_then(|v| {
             let error = v.get("error")?;

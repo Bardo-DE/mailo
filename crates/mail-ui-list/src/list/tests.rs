@@ -113,6 +113,10 @@ fn a_page_costs_the_rows_it_shows() {
         made.set(0);
         let held = listed(n);
         for slot in &window {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "drawing is counted through the closure; its output is not looked at"
+            )]
             let _ = held.draw(slot, |_, _| {
                 made.set(made.get() + 1);
                 rsx! {}

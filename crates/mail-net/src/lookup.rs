@@ -102,6 +102,7 @@ impl Dns for SystemDns {
                     priority: srv.priority,
                     weight: srv.weight,
                     port: srv.port,
+                    // a target that is no host name is left out
                     target: DomainName::parse(&srv.target.to_utf8()).ok()?,
                 }),
                 _ => None,
@@ -119,6 +120,7 @@ impl Dns for SystemDns {
                 // The null MX (RFC 7505) names `.`, which is no host and is left out.
                 RData::MX(mx) => Some(MxRecord {
                     preference: mx.preference,
+                    // an exchange that is no host name is left out
                     host: DomainName::parse(&mx.exchange.to_utf8()).ok()?,
                 }),
                 _ => None,

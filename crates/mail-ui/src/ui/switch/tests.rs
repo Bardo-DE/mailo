@@ -120,6 +120,10 @@ async fn drawn_when(dom: &mut VirtualDom, done: impl Fn(&str) -> bool) -> String
         if done(&page) || now >= until {
             return page;
         }
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a timeout is how long the window is given to settle, not a failure"
+        )]
         let _ = tokio::time::timeout(until - now, dom.wait_for_work()).await;
     }
 }

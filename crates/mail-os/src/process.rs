@@ -55,6 +55,7 @@ pub fn block_on<T>(work: impl Future<Output = T>) -> T {
 
 /// Records what the process was started with. Only the first call counts.
 pub fn install_environment(environment: Environment) {
+    #[expect(clippy::let_underscore_must_use, reason = "only the first call counts")]
     let _ = ENVIRONMENT.set(environment);
 }
 
@@ -79,6 +80,7 @@ pub fn clients() -> OAuthClients {
 
 /// Records whose mail the process is over. Only the first call counts.
 pub fn install_profile(profile: Profile) {
+    #[expect(clippy::let_underscore_must_use, reason = "only the first call counts")]
     let _ = PROFILE.set(profile);
 }
 

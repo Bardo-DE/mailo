@@ -464,6 +464,7 @@ pub(crate) fn hits(untagged: &[Untagged], during: usize) -> Result<Hits, ProtoEr
 
 fn uid(text: &str) -> Result<u32, ProtoError> {
     text.parse()
+        // the error is made on the next line, from the text
         .ok()
         .filter(|n| *n > 0)
         .ok_or_else(|| ProtoError::Malformed(format!("{text:?} is not a UID in a search answer")))

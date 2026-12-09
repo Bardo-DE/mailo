@@ -2,7 +2,6 @@
 
 use mail_core::attach::Listed;
 use mail_domain::human_size;
-use std::fmt::Write as _;
 use std::path::Path;
 
 /// The attachments on a message, as `mailo attachments` prints them.
@@ -12,7 +11,7 @@ pub fn listing(attachments: &[Listed]) -> String {
     }
     let mut out = String::new();
     for (index, attachment) in attachments.iter().enumerate() {
-        let _ = writeln!(
+        putln!(
             out,
             "{index}  {:>9}  {:<24}  {}",
             human_size(attachment.size),
@@ -20,7 +19,7 @@ pub fn listing(attachments: &[Listed]) -> String {
             attachment.name
         );
     }
-    let _ = writeln!(
+    putln!(
         out,
         "\nsave one with: mailo save <message-id> <number> [dir]"
     );

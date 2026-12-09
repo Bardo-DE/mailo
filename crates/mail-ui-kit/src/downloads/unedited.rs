@@ -206,7 +206,10 @@ pub fn use_remove_unedited() {
                 return;
             }
             let client = crate::live::client();
-            // The client is read and the files removed off the thread that draws; nothing is said.
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the client is read and the files removed off the thread that draws; nothing is said"
+            )]
             let _ = tokio::task::spawn_blocking(move || remove_for_deleted(&client)).await;
         }
     });

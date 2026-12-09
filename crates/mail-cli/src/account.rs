@@ -10,7 +10,6 @@ use mail_core::{Mail, SqliteStore, Store};
 use mail_domain::presets::PasswordWarning;
 use mail_domain::{AccountPlan, Incoming, LeaveOnServer, OAuthIssuer, SaslMech};
 use mail_logic::account::{ClientRecord, GraphSetup, MicrosoftRoute, Outcome};
-use std::fmt::Write as _;
 
 /// Remove the account at `address`, or say what removing it would take.
 pub(super) fn remove(mail: &Mail, address: &str, consent: Consent) -> Result<String, String> {
@@ -74,7 +73,10 @@ fn print_signin(url: &str, out: &mut dyn std::io::Write) -> std::io::Result<()> 
 
 /// [`print_signin`] to standard output, for `account add` to hand the sign-in.
 pub(super) fn announce_sign_in(url: &str) {
-    // As `println!` would, but a closed stdout is not worth a panic mid-sign-in.
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "as `println!` would, but a closed stdout is not worth a panic mid-sign-in"
+    )]
     let _ = print_signin(url, &mut std::io::stdout().lock());
 }
 
@@ -97,23 +99,23 @@ pub(super) fn added(added: &Added) -> String {
             warning,
         } => {
             if *bearer {
-                let _ = writeln!(out, "token stored in the keyring");
+                putln!(out, "token stored in the keyring");
             } else {
-                let _ = writeln!(out, "password stored in the keyring for login {login:?}");
+                putln!(out, "password stored in the keyring for login {login:?}");
             }
             if let Some(warning) = warning {
-                let _ = writeln!(out, "\nwarning: {}", password_warning_words(*warning));
+                putln!(out, "\nwarning: {}", password_warning_words(*warning));
             }
         }
         Outcome::PasswordMissing { jmap, login, sasl } => {
             if *jmap {
-                let _ = writeln!(
+                putln!(
                     out,
                     "no password stored. Re-run with MAILO_PASSWORD set (the login name \
                      will be {login:?}), or with MAILO_JMAP_TOKEN for a bearer token."
                 );
             } else {
-                let _ = writeln!(
+                putln!(
                     out,
                     "no password stored. Re-run with MAILO_PASSWORD set; \
                      the login name will be {login:?} and the server offers {}.",
@@ -124,13 +126,13 @@ pub(super) fn added(added: &Added) -> String {
         Outcome::SignedIn { graph, client } => {
             match graph {
                 Some(GraphSetup::ReadAndSend) => {
-                    let _ = writeln!(out, "reading and sending go through Microsoft Graph");
+                    putln!(out, "reading and sending go through Microsoft Graph");
                 }
                 Some(GraphSetup::SendOnly) => {
-                    let _ = writeln!(out, "sending goes through Microsoft Graph");
+                    putln!(out, "sending goes through Microsoft Graph");
                 }
                 Some(GraphSetup::Refused(why)) => {
-                    let _ = writeln!(
+                    putln!(
                         out,
                         "warning: signed in, but Graph won't issue a sending token \
                          ({why}). Receiving works; sending needs the Mail.Send permission, with \
@@ -141,17 +143,17 @@ pub(super) fn added(added: &Added) -> String {
             }
             match client {
                 ClientRecord::NotRecorded => {
-                    let _ = writeln!(out, "signed in; token stored in the keyring");
+                    putln!(out, "signed in; token stored in the keyring");
                 }
                 ClientRecord::Recorded(path) => {
-                    let _ = writeln!(
+                    putln!(
                         out,
                         "signed in; token stored in the keyring, client id in {}",
                         path.display()
                     );
                 }
                 ClientRecord::Failed(why) => {
-                    let _ = writeln!(
+                    putln!(
                         out,
                         "signed in; token stored in the keyring\n\
                          warning: couldn't record the client id ({why}); renewing this \
@@ -172,7 +174,7 @@ pub(super) fn added(added: &Added) -> String {
                 MicrosoftRoute::Imap => " --microsoft --receive imap",
                 MicrosoftRoute::Other => "",
             };
-            let _ = writeln!(
+            putln!(
                 out,
                 "this account uses OAuth ({issuer}) and needs a client id.\n\
                  \n{where}\n\
@@ -191,7 +193,7 @@ pub(super) fn added(added: &Added) -> String {
                 issuer = super::discover::issuer_named(*issuer),
             );
             if !scopes.is_empty() {
-                let _ = writeln!(out, "\nScopes it will request: {}", scopes.join(", "));
+                putln!(out, "\nScopes it will request: {}", scopes.join(", "));
             }
         }
     }
@@ -224,7 +226,7 @@ pub(super) fn listed(accounts: &[Listed]) -> String {
     {
         let waiting = match state {
             Readiness::Local => {
-                let _ = writeln!(out, "{address:<28} kept on this computer; nothing to sync");
+                putln!(out, "{address:<28} kept on this computer; nothing to sync");
                 continue;
             }
             Readiness::Ready => "ready",
@@ -232,9 +234,9 @@ pub(super) fn listed(accounts: &[Listed]) -> String {
             Readiness::NoCredential => "no credential stored",
             Readiness::KeyringUnreachable { why } => *why,
         };
-        let _ = writeln!(out, "{address:<28} {waiting}");
+        putln!(out, "{address:<28} {waiting}");
         if let Some(paths) = syncs {
-            let _ = writeln!(out, "{:<28} syncs {}", "", paths.join(", "));
+            putln!(out, "{:<28} syncs {}", "", paths.join(", "));
         }
     }
     if out.is_empty() {

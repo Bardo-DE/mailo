@@ -76,6 +76,10 @@ fn with_incoming(store: &SqliteStore, incoming: Incoming) {
 fn server(asked: Arc<Mutex<Vec<String>>>, gate: Option<Gate>) -> ServerSearcher {
     ServerSearcher(Arc::new(move |client, account, input, now| {
         if let Some(gate) = &gate {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the other end of the gate may be gone already"
+            )]
             let _ = gate.lock().unwrap_or_else(|e| e.into_inner()).recv();
         }
         let store = client.store_for_test();

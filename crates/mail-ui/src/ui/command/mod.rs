@@ -96,6 +96,10 @@ fn act(ctx: Ctx, choice: Option<Choice>) {
             restore(shell, pages);
             close(shell);
             if let Some(handle) = try_consume_context::<mail_ui_kit::space::Handle>() {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "an index past the last Space switches nowhere"
+                )]
                 let _ = handle.switch_index(index);
             }
         }

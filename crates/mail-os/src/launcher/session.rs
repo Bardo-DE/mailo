@@ -32,7 +32,10 @@ impl Session {
 
 impl Bus for Session {
     fn emit(&self, update: Update) {
-        // Only fails once the thread has gone, and then there is nobody to show it to.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "only fails once the thread has gone, and then there is nobody to show it to"
+        )]
         let _ = self.0.send(update);
     }
 }

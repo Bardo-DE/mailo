@@ -4,7 +4,6 @@ use email_headers::Unsubscribe;
 use mail_core::error::CoreError;
 use mail_core::message::MessageError;
 use mail_logic::unsubscribe::{Found, Outcome};
-use std::fmt::Write as _;
 
 /// Every way out the message offers, and which one `mailo unsubscribe` would take.
 pub fn describe(found: &Found) -> String {
@@ -12,25 +11,25 @@ pub fn describe(found: &Found) -> String {
     if let Some(id) = &found.list.list_id {
         match &id.description {
             Some(description) => {
-                let _ = writeln!(out, "list    {description} <{}>", id.id);
+                putln!(out, "list    {description} <{}>", id.id);
             }
             None => {
-                let _ = writeln!(out, "list    <{}>", id.id);
+                putln!(out, "list    <{}>", id.id);
             }
         }
     }
-    let _ = writeln!(out, "message {}", found.message);
+    putln!(out, "message {}", found.message);
     if found.list.unsubscribe.is_empty() {
-        let _ = writeln!(out, "\n{}", CoreError::from(MessageError::NothingOffered));
+        putln!(out, "\n{}", CoreError::from(MessageError::NothingOffered));
         return out;
     }
     let preferred = found.list.preferred();
     out.push('\n');
     for method in &found.list.unsubscribe {
         let mark = if Some(method) == preferred { "*" } else { " " };
-        let _ = writeln!(out, "{mark} {}", method_line(method));
+        putln!(out, "{mark} {}", method_line(method));
     }
-    let _ = writeln!(
+    putln!(
         out,
         "\n* is what `mailo unsubscribe {}` does",
         found.message
@@ -45,7 +44,7 @@ fn method_line(method: &Unsubscribe) -> String {
             let to: Vec<&str> = mailto.to.iter().map(String::as_str).collect();
             let mut line = format!("mail       to {}", to.join(", "));
             if !mailto.subject.is_empty() {
-                let _ = write!(line, ", subject {:?}", mailto.subject);
+                put!(line, ", subject {:?}", mailto.subject);
             }
             line
         }

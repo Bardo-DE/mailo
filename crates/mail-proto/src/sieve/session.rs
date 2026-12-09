@@ -106,6 +106,7 @@ impl SieveCaps {
             let Some(key) = line.first().map(Token::text) else {
                 continue;
             };
+            // a line with one word has an empty value
             let value = line.get(1).map(Token::text).unwrap_or_default();
             match key.to_ascii_uppercase().as_str() {
                 "IMPLEMENTATION" => caps.implementation = Some(value),
@@ -300,6 +301,7 @@ impl SieveSession {
             .skip(1)
             .find(|t| matches!(t, Token::Text(_)))
             .map(Token::text)
+            // a response with no text token has an empty one
             .unwrap_or_default();
         let lines = std::mem::take(&mut self.lines);
         self.finished(status, text, lines)

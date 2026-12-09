@@ -134,11 +134,22 @@ async fn listening(
             tokio::spawn(async move {
                 let mut buf = vec![0u8; 8192];
                 let n = stream.read(&mut buf).await.unwrap_or(0);
-                // The test's receiver may be gone by the time a late request lands.
+                #[expect(
+                    clippy::unused_result_ok,
+                    reason = "the test's receiver may be gone by the time a late request lands"
+                )]
                 heads
                     .send(String::from_utf8_lossy(&buf[..n]).into_owned())
                     .ok();
+                #[expect(
+                    clippy::unused_result_ok,
+                    reason = "the fake server's client may have hung up first"
+                )]
                 stream.write_all(reply).await.ok();
+                #[expect(
+                    clippy::unused_result_ok,
+                    reason = "the fake server's client may have hung up first"
+                )]
                 stream.shutdown().await.ok();
             });
         }

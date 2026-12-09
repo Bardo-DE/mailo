@@ -98,5 +98,6 @@ pub(super) fn unsigned(value: &Value, key: &str, default: u64) -> Result<u64, Pr
 /// thousand emails arriving.
 pub(super) fn date(value: &Value, key: &str) -> Option<Timestamp> {
     let text = value.get(key)?.as_str()?;
+    // a date that does not parse is no date
     text.parse::<Timestamp>().ok()
 }

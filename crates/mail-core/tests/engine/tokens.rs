@@ -149,6 +149,10 @@ async fn http(script: Vec<(&'static str, String)>) -> (u16, Seen) {
                      content-length: {}\r\nconnection: close\r\n\r\n{answer}",
                     answer.len()
                 );
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the fake server's client may have hung up first"
+                )]
                 let _ = reader.get_mut().write_all(reply.as_bytes()).await;
             });
         }

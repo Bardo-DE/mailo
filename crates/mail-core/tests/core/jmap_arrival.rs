@@ -6,8 +6,10 @@
 //! documentation said they did. Each test here runs a whole pass (`sync::run`'s) against the fake
 //! JMAP server the runtime's own tests use.
 
-// The runtime's tests use more of the fake than these do.
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "the runtime's tests use more of the fake than these do"
+)]
 #[path = "../../../mail-runtime/tests/jmap_fake/mod.rs"]
 mod jmap_fake;
 

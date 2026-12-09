@@ -166,6 +166,7 @@ impl std::str::FromStr for StateChange {
                             })
                             .collect()
                     })
+                    // a change that names nothing lists nothing
                     .unwrap_or_default();
                 (account.clone(), types)
             })

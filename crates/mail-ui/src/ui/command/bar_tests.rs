@@ -84,6 +84,10 @@ pub(super) async fn until(
             start.elapsed() < std::time::Duration::from_secs(10),
             "after {text:?} the panel never showed what the test waits for:\n{page}"
         );
+        #[expect(
+            clippy::unused_result_ok,
+            reason = "a timeout is how long the window is given to settle, not a failure"
+        )]
         tokio::time::timeout(std::time::Duration::from_millis(200), dom.wait_for_work())
             .await
             .ok();

@@ -118,7 +118,10 @@ fn written(program: &Path) -> Result<(), String> {
     }
     std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
     if loaded {
-        // Loaded from the old file; the new one is bootstrapped next.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a service that was not running has nothing to boot out; the bootstrap that follows says if it failed"
+        )]
         let _ = run("launchctl", &["bootout", &service]);
     }
     let file = path.display().to_string();

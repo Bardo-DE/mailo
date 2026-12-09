@@ -87,6 +87,7 @@ static OPENER: OnceLock<fn(Ask)> = OnceLock::new();
 /// Record how the launched program opens the window, for an ask no context answers. The first
 /// call wins.
 pub fn record_opener(open: fn(Ask)) {
+    #[expect(clippy::let_underscore_must_use, reason = "the first call wins")]
     let _ = OPENER.set(open);
 }
 

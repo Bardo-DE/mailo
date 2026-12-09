@@ -43,6 +43,7 @@ pub(super) fn refusal(status: u16) -> String {
 pub fn group_card(group: &Group, held: Option<&str>) -> String {
     let mut card = held
         .and_then(|text| vcard::parse(text).into_iter().next())
+        // no card held, or one that holds no card, starts from an empty one
         .unwrap_or_default();
     card.kind = Some(CardKind::Group);
     card.formatted_name = Some(group.name.clone());
@@ -94,6 +95,7 @@ pub(super) async fn write_back<S: Store + ?Sized>(
                 // No etag back means the server may have changed what it stored: an empty one
                 // differs from whatever the next listing says, so that sync fetches it again.
                 let card = BookCard {
+                    // no etag back is an empty one, which the next sync fetches again
                     etag: etag.unwrap_or_default(),
                     vcard: text,
                     ..held.clone()
@@ -156,6 +158,7 @@ pub(super) fn put_group<S: Store + ?Sized>(
         None => Group {
             id,
             uid: card.uid.clone(),
+            // a card with no name makes a group with an empty name
             name: name.unwrap_or_default().to_owned(),
             members: card.members.clone(),
             home: GroupHome::Book {

@@ -53,6 +53,10 @@ fn server(idling: Idling, login: Login) -> u16 {
 fn session(sock: std::net::TcpStream, idling: Idling, login: Login) {
     let mut out = sock.try_clone().unwrap();
     let mut say = |text: &str| {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the fake server's client may have hung up first"
+        )]
         let _ = out.write_all(text.as_bytes());
     };
     say("* OK [CAPABILITY IMAP4rev1 IDLE] ready\r\n");

@@ -10,6 +10,7 @@ use mail_logic::protection::pgp::Protected;
 
 use super::keys::unlocking;
 use super::{PgpError, epoch};
+use crate::Logged;
 use email_crypto::openpgp::{self, KeyId, Keys, PublicKey};
 use jiff::Timestamp;
 use mail_domain::*;
@@ -75,8 +76,8 @@ pub fn open_message(
             .collect();
         // What gossip teaches is a convenience; failing to record it is no reason not to show
         // the message.
-        let _ =
-            mail_runtime::pgp::learn_gossip(store, &gossip, &recipients, Some(message.date), now);
+        mail_runtime::pgp::learn_gossip(store, &gossip, &recipients, Some(message.date), now)
+            .or_log("recording the keys the message's gossip taught");
     }
     if matches!(
         protected.encryption,
@@ -129,6 +130,7 @@ fn opened(
         openpgp::Encryption::Decrypted | openpgp::Encryption::NotEncrypted
     );
     let shown = if readable {
+        // a message that does not parse is shown as not readable
         mail_mime::parse(&opened.message).ok()
     } else {
         None
@@ -190,6 +192,7 @@ fn certs_for(store: &SqliteStore, issuer: KeyId) -> Result<Vec<PublicKey>, PgpEr
     Ok(store
         .pgp_keys_by_id(issuer)?
         .into_iter()
+        // a key that does not parse cannot have signed anything
         .filter_map(|key| PublicKey::from_bytes(&key.key).ok())
         .collect())
 }

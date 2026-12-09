@@ -1259,6 +1259,7 @@ impl Backend for ImapBackend {
                     .iter()
                     .filter(|u| u.text.contains("FETCH"))
                     .filter_map(|u| {
+                        // a UID that is no number is not a fetch answer
                         let uid = after_atom(&protocol_text(u), "UID ")?.parse().ok()?;
                         Some((uid, u.literal()?.to_vec()))
                     })
@@ -1318,6 +1319,7 @@ impl Backend for ImapBackend {
                         {
                             parts.push((
                                 section_name(&path),
+                                // a part the server sent no data for is empty
                                 data.map(|d| d.into_owned()).unwrap_or_default(),
                             ));
                         }
@@ -1506,12 +1508,14 @@ fn parse_fetches(untagged: &[crate::Untagged], mailbox: &str, uidvalidity: u32) 
     let mut out = Vec::new();
     for line in untagged.iter().filter(|u| u.text.contains("FETCH")) {
         let text = protocol_text(line);
+        // a line with no UID is not a fetch answer
         let Some(uid) = after_atom(&text, "UID ").and_then(|v| v.parse::<u32>().ok()) else {
             continue;
         };
         // Absent size is 0, which sorts into the first band. Fetching a small message early is
         // the cheap mistake; treating an unknown size as enormous would defer it for ever.
         let size = after_atom(&text, "RFC822.SIZE ")
+            // a size that is no number is unknown
             .and_then(|v| v.parse::<u64>().ok())
             .unwrap_or(0);
         let flags = flag_list(&text);
@@ -1561,6 +1565,7 @@ fn parse_search(untagged: &[crate::Untagged], mailbox: &str, uidvalidity: u32) -
             let rest = u.text.trim().strip_prefix("* SEARCH")?;
             Some(
                 rest.split_whitespace()
+                    // a number that does not parse is not a UID
                     .filter_map(|n| n.parse::<u32>().ok()),
             )
         })
@@ -1863,7 +1868,9 @@ fn appenduid(text: &str) -> Option<(u32, u32)> {
     let rest = &text[at + "[APPENDUID ".len()..];
     let inner = &rest[..rest.find(']')?];
     let mut words = inner.split_whitespace();
+    // a response code that does not parse is none
     let uidvalidity = words.next()?.parse().ok()?;
+    // a response code that does not parse is none
     let uid = words.next()?.parse().ok()?;
     Some((uidvalidity, uid))
 }
@@ -1880,6 +1887,7 @@ fn copyuid(text: &str) -> Option<(u32, Vec<(u32, u32)>)> {
     let rest = &text[at + "[COPYUID ".len()..];
     let inner = &rest[..rest.find(']')?];
     let mut words = inner.split_whitespace();
+    // a response code that does not parse is none
     let uidvalidity = words.next()?.parse().ok()?;
     let from = uid_list(words.next()?)?;
     let to = uid_list(words.next()?)?;
@@ -1896,8 +1904,10 @@ fn uid_list(set: &str) -> Option<Vec<u32>> {
     let mut out = Vec::new();
     for part in set.split(',') {
         let (a, b) = match part.split_once(':') {
+            // a set that does not parse is none
             Some((a, b)) => (a.parse::<u32>().ok()?, b.parse::<u32>().ok()?),
             None => {
+                // a set that does not parse is none
                 let one = part.parse::<u32>().ok()?;
                 (one, one)
             }
@@ -1992,6 +2002,7 @@ fn landed_at(
     target: &str,
     copied: Option<(u32, Vec<(u32, u32)>)>,
 ) -> Vec<Moved> {
+    // no COPYUID response means no pairs
     let (uidvalidity, pairs) = copied.unwrap_or_default();
     remotes
         .into_iter()

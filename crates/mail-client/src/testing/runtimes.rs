@@ -50,11 +50,17 @@ pub fn paused_runtime() -> (Handle, PausedRuntime) {
             // Tokio moves a paused runtime's time by itself whenever it is idle and no blocking
             // task is in flight: this one lives as long as `hold` does, so only `advance` moves it.
             runtime.spawn_blocking(move || {
-                // Its only error is `hold` dropped, which is the end it waits for.
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "its only error is `hold` dropped, which is the end it waits for"
+                )]
                 let _ = held.blocking_recv();
             });
             runtime.block_on(async {
-                // Its only error is the guard gone, which is the same as being told.
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "its only error is the guard gone, which is the same as being told"
+                )]
                 let _ = stopped.await;
             });
             drop(hold);
@@ -73,11 +79,17 @@ pub fn paused_runtime() -> (Handle, PausedRuntime) {
 impl Drop for PausedRuntime {
     fn drop(&mut self) {
         if let Some(stop) = self.stop.take() {
-            // The thread has ended already when it panicked; there is nothing left to tell.
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the thread has ended already when it panicked; there is nothing left to tell"
+            )]
             let _ = stop.send(());
         }
         if let Some(thread) = self.thread.take() {
-            // A thread that panicked has said so.
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "a thread that panicked has said so"
+            )]
             let _ = thread.join();
         }
     }

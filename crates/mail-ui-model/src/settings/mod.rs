@@ -849,6 +849,10 @@ pub fn load(root: &ConfigRoot) -> MailSettings {
     };
     let carried = legacy::read(&dir);
     if carried != MailSettings::default() {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "carrying the old settings over is tried again at the next start"
+        )]
         let _ = store.save(&carried);
     }
     carried

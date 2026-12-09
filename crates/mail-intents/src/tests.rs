@@ -73,7 +73,15 @@ impl Bus {
 
 impl Drop for Bus {
     fn drop(&mut self) {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the process may have exited already"
+        )]
         let _ = self.child.kill();
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the process may have exited already"
+        )]
         let _ = self.child.wait();
     }
 }

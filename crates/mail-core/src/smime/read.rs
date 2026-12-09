@@ -115,6 +115,7 @@ fn opened(
             record
                 .chain
                 .iter()
+                // a certificate that does not parse is left out of the chain
                 .filter_map(|der| Certificate::from_der(der).ok()),
         );
     }
@@ -136,6 +137,7 @@ fn opened(
             | smime::Encryption::NotEncrypted
     );
     let shown = if readable {
+        // a message that does not parse is shown as not readable
         mail_mime::parse(&opened.message).ok()
     } else {
         None

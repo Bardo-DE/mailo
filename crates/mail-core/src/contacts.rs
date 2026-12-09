@@ -150,6 +150,7 @@ fn import_group(
     store.put_group(&Group {
         id: GroupId::local(&uid),
         uid: Some(uid),
+        // a card with no display name makes a group with an empty name
         name: card.display_name().unwrap_or_default(),
         members,
         home: GroupHome::Local,

@@ -6,6 +6,7 @@ use super::window_core::{use_window_core, use_window_desk};
 use crate::ui::ask::{self, Window};
 use dioxus::prelude::*;
 use keymap::StandardAction;
+use mail_client::Logged;
 use mail_client::profile::ProfileId;
 use mail_domain::*;
 use mail_ui_compose::compose::{self, SendPill};
@@ -151,7 +152,8 @@ pub(super) fn App() -> Element {
                 today_list.write().drop_space(id);
             }
             if let Some(dirs) = &dirs {
-                let _ = mail_ui_kit::today::save(&dirs.state, &today_list.peek());
+                mail_ui_kit::today::save(&dirs.state, &today_list.peek())
+                    .or_log("saving the today list");
             }
         }
     });
@@ -440,7 +442,8 @@ pub(super) fn App() -> Element {
             .write()
             .opened(space, id, mail_ui_kit::today::at(now));
         if let Some(dirs) = today_dirs.clone() {
-            let _ = mail_ui_kit::today::save(&dirs.state, &today_list.read());
+            mail_ui_kit::today::save(&dirs.state, &today_list.read())
+                .or_log("saving the today list");
         }
     });
 
@@ -642,6 +645,10 @@ pub(super) fn App() -> Element {
         if let Some(number) =
             SwitchChord::Primary.pressed(keys.platform(), &event.key(), event.modifiers())
         {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "a number past the last Space switches nowhere"
+            )]
             let _ = handle.switch_index(usize::from(number.get()) - 1);
             return;
         }
@@ -814,7 +821,10 @@ pub(super) fn App() -> Element {
                 // Cloned out and the guard dropped before anything writes back. The same
                 // hazard the composer's handlers document, caught here by the borrow checker
                 // rather than at runtime.
-                // A refusal is the composer's to say (`open_composer` logs it).
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "a refusal is the composer's to say (`open_composer` logs it)"
+                )]
                 let _ = open_composer(&client, shell, Writes::New);
             }
             _ => {
@@ -1092,6 +1102,10 @@ mod tests {
         MOUNTED_SPAWN_RAN.store(false, std::sync::atomic::Ordering::SeqCst);
         let mut dom = VirtualDom::new(MountedSpawnProbe);
         crate::ui::fixtures::rebuild_into(&mut dom);
+        #[expect(
+            clippy::unused_result_ok,
+            reason = "a timeout is how long the window is given to settle, not a failure"
+        )]
         tokio::time::timeout(std::time::Duration::from_millis(500), dom.wait_for_work())
             .await
             .ok();
@@ -1116,7 +1130,10 @@ mod tests {
             std::rc::Rc::new(PlatformEventData::new(Box::new(FakeKey("j")))),
             ElementId::from_raw(1),
         );
-        // One turn of the loop, which is what a spawned task needs to be picked up.
+        #[expect(
+            clippy::unused_result_ok,
+            reason = "one turn of the loop, which is what a spawned task needs to be picked up"
+        )]
         tokio::time::timeout(std::time::Duration::from_millis(500), dom.wait_for_work())
             .await
             .ok();

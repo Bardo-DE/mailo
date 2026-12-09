@@ -162,6 +162,7 @@ impl<D> Ticket<D> {
 
     /// What was done, if it has been; `None` while it waits.
     pub fn now(&mut self) -> Option<Acted<D>> {
+        // `None` while it waits, and once the sender is gone
         self.0.try_recv().ok()
     }
 }

@@ -13,7 +13,9 @@
 
 use mail_logic::attach::{OpenedAttachment, safe_name};
 
+use crate::Logged;
 use crate::error::CoreError;
+
 use mail_domain::{Attachment, BlobId, Message, MessageId, PartContent};
 use mail_store::{SqliteStore, Store};
 use std::path::{Path, PathBuf};
@@ -241,7 +243,8 @@ pub(crate) fn create_unique(dir: &Path, name: &str, bytes: &[u8]) -> Result<Path
             Ok(mut file) => {
                 file.write_all(bytes).map_err(CoreError::at(&path))?;
                 // A file that could not be marked is still the file asked for.
-                let _ = mail_runtime::quarantine::mark_now(&path, AGENT);
+                mail_runtime::quarantine::mark_now(&path, AGENT)
+                    .or_log("marking the saved attachment");
                 return Ok(path);
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
@@ -265,6 +268,7 @@ fn candidates(name: &str) -> impl Iterator<Item = String> + '_ {
         .extension()
         .and_then(|e| e.to_str())
         .map(|e| format!(".{e}"))
+        // a name with no extension gets none
         .unwrap_or_default();
     std::iter::once(name.to_owned()).chain((2..).map(move |n| format!("{stem} ({n}){extension}")))
 }

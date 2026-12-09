@@ -108,7 +108,10 @@ pub fn apply_to(
 /// Drafts, Trash and Spam is left alone — the user's own mail, and mail already thrown away, is
 /// not what "file what matches" means, and running a rule over Trash would bring it back out. Its
 /// actions that send or notify are left out.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the store, the account's capabilities, the rule, its scope, the batch size, the clock and the progress callback are each the caller's own"
+)]
 pub fn run_now(
     store: &SqliteStore,
     has_server: bool,

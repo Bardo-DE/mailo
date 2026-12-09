@@ -251,6 +251,7 @@ impl<T, E: std::fmt::Display> Logged<T> for Result<T, E> {
     where
         T: Default,
     {
+        // the default is the point: `or_log` has already said why there is no value
         self.or_log(doing).unwrap_or_default()
     }
 }

@@ -227,6 +227,10 @@ pub fn PickRemind(page: Signal<Page>, anchor: Option<MountedRef>) -> Element {
                         Some(MenuKey::Enter) => {
                             event.prevent_default();
                             let now = mail_ui_kit::clock::now();
+                            #[expect(
+                                clippy::let_underscore_must_use,
+                                reason = "a refusal leaves the field open, which shows its reason"
+                            )]
                             let _ = choose_remind(&mut page.write(), now, &jiff::tz::TimeZone::system(), hours);
                         }
                         Some(MenuKey::Escape) => {

@@ -22,6 +22,10 @@ pub(super) fn render_later(
         .collect();
     sent.borrow_mut().start(&keys);
     spawn(async move {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "rendering ahead is only a warm-up; a panicked one leaves the row to render when read"
+        )]
         let _ = tokio::task::spawn_blocking(move || {
             for (message, policy) in &later {
                 let _ = client.framing(&frames).rendered(message, *policy);

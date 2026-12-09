@@ -11,7 +11,6 @@ use mail_domain::app::DESKTOP_ID;
 use mail_domain::{Address, Message, ThreadId, ThreadSummary};
 use mail_logic::when::{HourCycle, Stamp, stamp};
 use mail_ui_model::ask;
-use std::fmt::Write as _;
 
 /// The most a search answers with.
 const LIMIT: usize = 25;
@@ -212,8 +211,7 @@ fn thread_text(store: &SqliteStore, thread: &mail_domain::Thread, hours: HourCyc
             Some(from) => format!("{} <{}>", from.name.as_deref().unwrap_or(""), from.email),
             None => mail_ui_model::copy::empty::NO_SENDER.to_owned(),
         };
-        let _ = write!(
-            out,
+        out.push_str(&format!(
             "\n--- {}  {}\n{}\n",
             sender,
             stamp(message.date, &TimeZone::system(), Stamp::Full, hours),
@@ -221,7 +219,7 @@ fn thread_text(store: &SqliteStore, thread: &mail_domain::Thread, hours: HourCyc
                 .body
                 .text()
                 .map_or("(body not fetched yet)", str::trim_end),
-        );
+        ));
     }
     out
 }

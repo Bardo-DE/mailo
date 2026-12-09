@@ -262,6 +262,7 @@ pub(crate) fn proto_error(
     what: &str,
 ) -> ProtoError {
     let problem = serde_json::from_str::<serde_json::Value>(body)
+        // a body that is no JSON gives no problem to quote
         .ok()
         .and_then(|v| v.get("type").and_then(|t| t.as_str()).map(str::to_owned));
     let text = format!(
@@ -269,6 +270,7 @@ pub(crate) fn proto_error(
         problem
             .as_deref()
             .map(|p| format!(" ({p})"))
+            // with no problem to quote the message ends at the status
             .unwrap_or_default()
     );
     match classify(status, after) {

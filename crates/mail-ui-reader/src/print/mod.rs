@@ -279,6 +279,10 @@ pub mod native_print {
             net.get(
                 url.clone(),
                 Box::new(move |got| {
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "the fake server's client may have hung up first"
+                    )]
                     let _ = send.send((asked, got));
                 }),
             );

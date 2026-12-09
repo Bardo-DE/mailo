@@ -207,6 +207,7 @@ pub(crate) fn identity_of(
     let chain = record
         .chain
         .iter()
+        // a certificate that does not parse is left out of the chain
         .filter_map(|der| Certificate::from_der(der).ok())
         .collect();
     Ok(Identity::new(key, cert, chain)?)

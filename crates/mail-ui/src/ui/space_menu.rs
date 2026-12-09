@@ -10,6 +10,7 @@
 
 use crate::ui::add_account::{AddPick, Join, add_menu, offered_redirects, picked};
 use dioxus::prelude::*;
+use mail_client::Logged;
 use mail_client::profile::ProfileId;
 use mail_domain::AccountId;
 use mail_ui_kit::appearance::WindowDirs;
@@ -106,7 +107,7 @@ pub(in crate::ui) fn MailSpaceMenu(handle: Handle, mut today: Signal<Today>) -> 
             on_deleted: move |space: SpaceId| {
                 today.write().drop_space(space);
                 if let Some(dirs) = try_consume_context::<WindowDirs>() {
-                    let _ = mail_ui_kit::today::save(&dirs.state, &today.peek());
+                    mail_ui_kit::today::save(&dirs.state, &today.peek()).or_log("saving the today list");
                 }
             },
         }

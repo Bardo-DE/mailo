@@ -13,6 +13,7 @@ use crate::wire::{
     AppRefusal, EntityId, Invocation, Label, Labelled, Outcome, Output, Preview, UndoFault,
 };
 use jiff::tz::TimeZone;
+use mail_core::Logged;
 use mail_core::Store;
 use mail_core::compose;
 use mail_domain::AccountId;
@@ -96,7 +97,7 @@ impl Provider {
             self.clock.now(),
         );
         if let Err(why) = queued {
-            let _ = compose::discard(&self.store, draft.id);
+            compose::discard(&self.store, draft.id).or_log("discarding the draft");
             return Err(AppRefusal::Failed(why.to_string()));
         }
         Ok(outcome(
@@ -188,7 +189,7 @@ impl Provider {
                 )
                 .map(|_| draft.id)
                 .map_err(|why| {
-                    let _ = compose::discard(&self.store, draft.id);
+                    compose::discard(&self.store, draft.id).or_log("discarding the draft");
                     why.to_string()
                 })
             });
@@ -197,7 +198,7 @@ impl Provider {
                 Err(why) => {
                     for draft in queued {
                         if compose::unsend(&self.store, draft, self.clock.now()).is_ok() {
-                            let _ = compose::discard(&self.store, draft);
+                            compose::discard(&self.store, draft).or_log("discarding the draft");
                         }
                     }
                     return Err(AppRefusal::Failed(why));

@@ -83,6 +83,10 @@ pub(in crate::ui) async fn pick_until(
     let mut seen = settle(dom, clicked);
     let until = tokio::time::Instant::now() + std::time::Duration::from_millis(1000);
     while !done() && tokio::time::Instant::now() < until {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a timeout is how long the window is given to settle, not a failure"
+        )]
         let _ =
             tokio::time::timeout(std::time::Duration::from_millis(16), dom.wait_for_work()).await;
         let mut more = Seen::default();

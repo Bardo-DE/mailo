@@ -59,7 +59,15 @@ pub fn send(path: &Path, uri: &str) -> bool {
     let Ok(mut stream) = UnixStream::connect(path) else {
         return false;
     };
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "a stream that takes no timeout waits as it did"
+    )]
     let _ = stream.set_read_timeout(Some(PATIENCE));
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "a stream that takes no timeout waits as it did"
+    )]
     let _ = stream.set_write_timeout(Some(PATIENCE));
     if stream.write_all(format!("{uri}\n").as_bytes()).is_err() {
         return false;

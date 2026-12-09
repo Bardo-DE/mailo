@@ -15,7 +15,6 @@ use mail_core::{SqliteStore, Store};
 use mail_domain::*;
 use mail_logic::protection::WithSecret;
 use mail_logic::protection::smime::Protected;
-use std::fmt::Write as _;
 
 /// A PKCS#12 file's password as the command line gets one: `MAILO_SMIME_PASSWORD` (the
 /// environment's `smime_password`) when it is set, otherwise asked on the terminal with echo off,
@@ -168,7 +167,7 @@ fn run_typed(
             let imported = certs::import(store, secrets, &bytes, password, now)?;
             let mut out = String::new();
             for one in &imported {
-                let _ = writeln!(
+                putln!(
                     out,
                     "imported {} {}\n  {}",
                     one.cert.fingerprint,
@@ -176,7 +175,7 @@ fn run_typed(
                     one.cert.subject
                 );
                 if one.cert.secret == SecretHeld::Held {
-                    let _ = writeln!(
+                    putln!(
                         out,
                         "  with its private key, now in your system keyring: mail from {} can be \
                          signed, and mail to it read",
@@ -209,7 +208,7 @@ fn run_typed(
                 Some(protected) => {
                     let mut out = describe(&protected);
                     if let Some(signer) = &protected.signer {
-                        let _ = writeln!(
+                        putln!(
                             out,
                             "    signer {}\n      {}\n      issued by {}\n      valid {} to {}",
                             signer.fingerprint,
@@ -256,7 +255,7 @@ pub fn listing(certs: &[SmimeCert]) -> String {
         } else {
             cert.emails.join(", ")
         };
-        let _ = writeln!(
+        putln!(
             out,
             "{}  {who}\n    {source}{trust}{key}, valid {} to {}, issued by {}",
             cert.fingerprint,

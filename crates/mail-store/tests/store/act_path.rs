@@ -282,6 +282,10 @@ pub fn write_by_hand(store: &dyn Store, applied: &Applied, server: bool) -> Resu
             .enqueue(acct_account(), intent, &applied.inverse, at(100))
             .is_err()
     {
+        #[expect(
+            clippy::unused_result_ok,
+            reason = "undoing the apply on the failure path is best effort; the error returned is the one that matters"
+        )]
         store
             .apply(acct_account(), &applied.inverse, jiff::Timestamp::now())
             .ok();

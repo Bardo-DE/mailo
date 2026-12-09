@@ -151,6 +151,10 @@ async fn session(sock: tokio::net::TcpStream, seen: Shared) {
         } else if upper.starts_with("AUTH PLAIN") {
             "235 2.7.0 Accepted\r\n".to_owned()
         } else if upper.starts_with("MAIL FROM") && cap == Some(accepted) {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the fake server's client may have hung up first"
+            )]
             let _ = write
                 .write_all(b"421 4.7.0 Too many messages on one connection\r\n")
                 .await;
@@ -161,6 +165,10 @@ async fn session(sock: tokio::net::TcpStream, seen: Shared) {
             in_data = true;
             "354 End data with <CR><LF>.<CR><LF>\r\n".to_owned()
         } else if upper.starts_with("QUIT") {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the fake server's client may have hung up first"
+            )]
             let _ = write.write_all(b"221 2.0.0 Bye\r\n").await;
             return;
         } else {
@@ -674,6 +682,10 @@ async fn serve_pop(held: String) -> u16 {
             tokio::spawn(async move {
                 let (read, mut write) = sock.into_split();
                 let mut lines = BufReader::new(read).lines();
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the fake server's client may have hung up first"
+                )]
                 let _ = write.write_all(b"+OK POP3 ready\r\n").await;
                 while let Ok(Some(line)) = lines.next_line().await {
                     let upper = line.trim_end().to_ascii_uppercase();
@@ -690,6 +702,10 @@ async fn serve_pop(held: String) -> u16 {
                         }
                         "RETR" => format!("+OK\r\n{held}.\r\n"),
                         "QUIT" => {
+                            #[expect(
+                                clippy::let_underscore_must_use,
+                                reason = "the fake server's client may have hung up first"
+                            )]
                             let _ = write.write_all(b"+OK bye\r\n").await;
                             return;
                         }

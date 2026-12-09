@@ -547,7 +547,10 @@ mod a_reader_that_is_not_the_writer {
                 )
                 .unwrap();
                 taken.store(true, Ordering::SeqCst);
-                // Either way the transaction ends: the reads are done, or they waited too long.
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "either way the transaction ends: the reads are done, or they waited too long"
+                )]
                 let _ = finished.recv_timeout(Duration::from_secs(3));
                 db.execute_batch("ROLLBACK").unwrap();
             })
@@ -577,7 +580,10 @@ mod a_reader_that_is_not_the_writer {
             .items[0]
             .subject
             .clone();
-        // The writer may go now; a send to a writer that already timed out has no one to tell.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the writer may go now; a send to a writer that already timed out has no one to tell"
+        )]
         let _ = done.send(());
         writer.join().unwrap();
 
@@ -637,7 +643,10 @@ fn the_thread_the_last_reader_is_kept_for_never_waits_on_another_s_read() {
                     .read_pinned(|| {
                         let _ = store.count(&Filter::All, at(0)).unwrap();
                         pinned.send(()).unwrap();
-                        // One message releases one worker.
+                        #[expect(
+                            clippy::let_underscore_must_use,
+                            reason = "one message releases one worker"
+                        )]
                         let _ = released.lock().unwrap().recv();
                     })
                     .unwrap();
@@ -656,6 +665,10 @@ fn the_thread_the_last_reader_is_kept_for_never_waits_on_another_s_read() {
             store
                 .read_pinned(|| {
                     let _ = store.count(&Filter::All, at(0)).unwrap();
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "the other end of the gate may be gone already"
+                    )]
                     let _ = let_go_rx.recv();
                 })
                 .unwrap();
@@ -676,8 +689,16 @@ fn the_thread_the_last_reader_is_kept_for_never_waits_on_another_s_read() {
     let counted = read_rx.recv_timeout(Duration::from_secs(5));
 
     for _ in &workers {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the fake server's client may have hung up first"
+        )]
         let _ = release.send(());
     }
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the fake server's client may have hung up first"
+    )]
     let _ = let_go.send(());
     for worker in workers {
         worker.join().unwrap();

@@ -14,7 +14,10 @@
 //! calls that must have it (listing the calendars and putting an event); finding or removing an
 //! event first looks at what was already decided, so answering an invitation never raises the
 //! question for someone who has never used their calendar from here.
-#![allow(unsafe_code)]
+#![allow(
+    unsafe_code,
+    reason = "objc2 cannot expand its macros or call its framework bindings without it"
+)]
 
 use account_calendar::{CalendarError, CalendarRef, CalendarStore, Date, Event, Stored, When};
 use block2::RcBlock;
@@ -106,7 +109,10 @@ async fn on_a_thread<T: Send + 'static>(
     std::thread::spawn(move || {
         // SAFETY: `new` makes an event store, which this thread alone uses and drops.
         let store = unsafe { EKEventStore::new() };
-        // A listener that is gone has no use for the answer.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a listener that is gone has no use for the answer"
+        )]
         let _ = tell.send(work(&store));
     });
     heard
@@ -128,7 +134,10 @@ fn full_access(store: &EKEventStore) -> Result<(), CalendarError> {
     }
     let (tell, heard) = mpsc::channel();
     let block = RcBlock::new(move |granted: Bool, _error: *mut NSError| {
-        // A thread that stopped waiting has no use for the answer.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a thread that stopped waiting has no use for the answer"
+        )]
         let _ = tell.send(granted.as_bool());
     });
     // SAFETY: the pointer is a live block for the call; EventKit copies it if it keeps it.
@@ -138,7 +147,10 @@ fn full_access(store: &EKEventStore) -> Result<(), CalendarError> {
         if store.respondsToSelector(sel!(requestFullAccessToEventsWithCompletion:)) {
             store.requestFullAccessToEventsWithCompletion(RcBlock::as_ptr(&block));
         } else {
-            #[allow(deprecated)]
+            #[allow(
+                deprecated,
+                reason = "macOS 11 to 13 have only the single access request"
+            )]
             store
                 .requestAccessToEntityType_completion(EKEntityType::Event, RcBlock::as_ptr(&block));
         }

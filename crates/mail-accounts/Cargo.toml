@@ -36,5 +36,8 @@ missing_debug_implementations = "warn"
 
 [lints.clippy]
 todo = "allow"
+let_underscore_must_use = "warn"
+unused_result_ok = "warn"
+allow_attributes_without_reason = "warn"
 print_stdout = "deny"
 print_stderr = "deny"

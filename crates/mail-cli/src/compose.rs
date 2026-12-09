@@ -8,7 +8,6 @@ use jiff::tz::TimeZone;
 use mail_core::compose::{AttachedFile, Composed, Scheduled, SignatureChange};
 use mail_domain::{Address, Draft, Mode, ReceiptRequest, SendState};
 use mail_logic::when::HourCycle;
-use std::fmt::Write as _;
 
 fn addresses(list: &[Address]) -> String {
     Address::join(list)
@@ -18,14 +17,14 @@ fn addresses(list: &[Address]) -> String {
 pub fn composed(composed: &Composed) -> String {
     let draft = &composed.draft;
     let mut out = format!("draft {}\n", draft.id);
-    let _ = writeln!(out, "  to      {}", addresses(&draft.to));
+    putln!(out, "  to      {}", addresses(&draft.to));
     if !draft.cc.is_empty() {
-        let _ = writeln!(out, "  cc      {}", addresses(&draft.cc));
+        putln!(out, "  cc      {}", addresses(&draft.cc));
     }
     if !draft.bcc.is_empty() {
-        let _ = writeln!(out, "  bcc     {}", addresses(&draft.bcc));
+        putln!(out, "  bcc     {}", addresses(&draft.bcc));
     }
-    let _ = writeln!(
+    putln!(
         out,
         "  subject {}",
         if draft.subject.is_empty() {
@@ -35,63 +34,63 @@ pub fn composed(composed: &Composed) -> String {
         }
     );
     if draft.receipt == ReceiptRequest::Requested {
-        let _ = writeln!(out, "  asks for a read receipt");
+        putln!(out, "  asks for a read receipt");
     }
     match draft.openpgp {
         None => {}
         Some(Mode::Sign) => {
-            let _ = writeln!(out, "  signed with OpenPGP when it is sent");
+            putln!(out, "  signed with OpenPGP when it is sent");
         }
         Some(Mode::Encrypt) => {
-            let _ = writeln!(out, "  encrypted with OpenPGP when it is sent");
+            putln!(out, "  encrypted with OpenPGP when it is sent");
         }
         Some(Mode::SignAndEncrypt) => {
-            let _ = writeln!(out, "  signed and encrypted with OpenPGP when it is sent");
+            putln!(out, "  signed and encrypted with OpenPGP when it is sent");
         }
     }
     match draft.smime {
         None => {}
         Some(Mode::Sign) => {
-            let _ = writeln!(out, "  signed with S/MIME when it is sent");
+            putln!(out, "  signed with S/MIME when it is sent");
         }
         Some(Mode::Encrypt) => {
-            let _ = writeln!(out, "  encrypted with S/MIME when it is sent");
+            putln!(out, "  encrypted with S/MIME when it is sent");
         }
         Some(Mode::SignAndEncrypt) => {
-            let _ = writeln!(out, "  signed and encrypted with S/MIME when it is sent");
+            putln!(out, "  signed and encrypted with S/MIME when it is sent");
         }
     }
     if let Some(why) = &composed.refused {
-        let _ = writeln!(
+        putln!(
             out,
             "  but it can't be sent that way yet: {}",
             super::remedy::told(why)
         );
     }
-    let _ = writeln!(out, "\nsend it with: mailo send {}", draft.id);
+    putln!(out, "\nsend it with: mailo send {}", draft.id);
     out
 }
 
 /// A reply, as `mailo reply` reports it.
 pub fn replied(draft: &Draft) -> String {
     let mut out = format!("draft {}\n", draft.id);
-    let _ = writeln!(out, "  to      {}", addresses(&draft.to));
+    putln!(out, "  to      {}", addresses(&draft.to));
     if !draft.cc.is_empty() {
-        let _ = writeln!(out, "  cc      {}", addresses(&draft.cc));
+        putln!(out, "  cc      {}", addresses(&draft.cc));
     }
-    let _ = writeln!(out, "  subject {}", draft.subject);
+    putln!(out, "  subject {}", draft.subject);
     if draft.to.is_empty() && draft.cc.is_empty() {
         // `Draft::reply_to` drops your own address from the recipients, which is right — a reply
         // to something you sent has nobody left to go to. Saying "send it with: …" anyway meant
         // the next command failed with "cannot build a message with no recipients", and the CLI
         // has no way to add one, so the advice was not merely useless but unfollowable.
-        let _ = writeln!(
+        putln!(
             out,
             "\nnobody to send this to: the only address on the original was your own. \
              Open it in the composer to add a recipient."
         );
     } else {
-        let _ = writeln!(out, "\nsend it with: mailo send {}", draft.id);
+        putln!(out, "\nsend it with: mailo send {}", draft.id);
     }
     out
 }
@@ -99,22 +98,22 @@ pub fn replied(draft: &Draft) -> String {
 /// A forward, as `mailo forward` reports it.
 pub fn forwarded(draft: &Draft) -> String {
     let mut out = format!("draft {}\n", draft.id);
-    let _ = writeln!(out, "  to      {}", addresses(&draft.to));
-    let _ = writeln!(out, "  subject {}", draft.subject);
+    putln!(out, "  to      {}", addresses(&draft.to));
+    putln!(out, "  subject {}", draft.subject);
     for attachment in &draft.attachments {
-        let _ = writeln!(out, "  attached {}", attachment.name);
+        putln!(out, "  attached {}", attachment.name);
     }
-    let _ = writeln!(out, "\nsend it with: mailo send {}", draft.id);
+    putln!(out, "\nsend it with: mailo send {}", draft.id);
     out
 }
 
 /// A send that was queued, as `mailo send` reports it.
 pub fn queued(draft: &Draft, post: &mail_mime::Posting) -> String {
     let mut out = format!("queued {} for delivery\n", draft.id);
-    let _ = writeln!(out, "  from    {}", post.mail_from);
-    let _ = writeln!(out, "  to      {}", post.rcpt_to.join(", "));
-    let _ = writeln!(out, "  subject {}", draft.subject);
-    let _ = writeln!(out, "\ndeliver it with: mailo sync");
+    putln!(out, "  from    {}", post.mail_from);
+    putln!(out, "  to      {}", post.rcpt_to.join(", "));
+    putln!(out, "  subject {}", draft.subject);
+    putln!(out, "\ndeliver it with: mailo sync");
     out
 }
 
@@ -129,10 +128,10 @@ pub fn scheduled(
     let Scheduled { draft, post, at } = held;
     let when = mail_logic::when::upcoming(*at, now, zone, clock);
     let mut out = format!("{} will leave at {when}\n", draft.id);
-    let _ = writeln!(out, "  from    {}", post.mail_from);
-    let _ = writeln!(out, "  to      {}", post.rcpt_to.join(", "));
-    let _ = writeln!(out, "  subject {}", draft.subject);
-    let _ = writeln!(
+    putln!(out, "  from    {}", post.mail_from);
+    putln!(out, "  to      {}", post.rcpt_to.join(", "));
+    putln!(out, "  subject {}", draft.subject);
+    putln!(
         out,
         "\nit is sent with the first `mailo sync` after then, or on the minute from a running \
          `mailo watch`.\ntake it back before then with: mailo unsend {}",
@@ -163,7 +162,7 @@ pub fn drafts_in(
 ) -> String {
     let mut out = String::new();
     for draft in drafts {
-        let _ = write!(
+        put!(
             out,
             "{}  {:<9}  {}",
             draft.id,
@@ -171,7 +170,7 @@ pub fn drafts_in(
             mail_domain::subject_or_none(&draft.subject)
         );
         if let SendState::Scheduled { at } = draft.state {
-            let _ = write!(
+            put!(
                 out,
                 "  (leaves {})",
                 mail_logic::when::upcoming(at, now, zone, clock)
@@ -196,7 +195,7 @@ pub fn attached(files: &[AttachedFile]) -> String {
             .size
             .map(mail_domain::human_size)
             .unwrap_or_else(|| "missing".to_owned());
-        let _ = writeln!(out, "  {index}  {:>9}  {}  {}", size, file.mime, file.name);
+        putln!(out, "  {index}  {:>9}  {}  {}", size, file.mime, file.name);
     }
     out
 }

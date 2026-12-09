@@ -226,8 +226,11 @@ pub fn SendPill(shell: Signal<Shell>) -> Element {
                 mood: face.mood.to_kit(),
                 action: face.offer.to_kit(),
                 refusal: out.refused,
-                // Refused, it is said on the pill and in the toast; nothing else to do here.
                 onundo: move |()| {
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "refused, it is said on the pill and in the toast; nothing else to do here"
+                    )]
                     let _ = take_back_said(desk, shell, draft);
                 },
             }

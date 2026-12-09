@@ -15,7 +15,10 @@ use mail_domain::{BlobId, DraftId, Message, MessageId};
 
 impl Inner {
     pub(super) fn learn_fetched(&mut self, account: AccountId, id: MessageId, message: &Message) {
-        // Nothing here fails: the trait's `Result` is for the SQLite store's rows.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "nothing here fails: the trait's `Result` is for the SQLite store's rows"
+        )]
         let _ = ledger::learn_fetched(self, account, id, message, None);
     }
 
@@ -28,7 +31,10 @@ impl Inner {
         at: Timestamp,
     ) {
         let draft = self.drafts.get(&draft).cloned();
-        // Learning who was written to is a hint: a send never fails over it.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "learning who was written to is a hint: a send never fails over it"
+        )]
         let _ = ledger::learn_sent(self, account, draft.as_ref(), mail_from, rcpt_to, at);
     }
 

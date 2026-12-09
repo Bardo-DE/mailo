@@ -172,9 +172,11 @@ for s in scripts/check-*.sh; do bash "$s"; done
   id, the environment, the terminal) is clippy's: their `clippy.toml` and `[lints]`.
 - Test binaries are named in each crate's `Cargo.toml` (`autotests = false` and a `[[test]]` for
   each): a new test file is a module of a binary that is already there, not another binary.
-- `check-discards.sh`: in the library crates, a `let _ =`, `.ok()` or `unwrap_or_default()` with
-  no comment on or above its line is counted against `scripts/discards.txt`. A fallible result
-  is propagated, shown to the person, logged with `Logged::or_log`, or ignored with a reason.
+- `check-discards.sh`: in the library crates, an `.ok()` or `unwrap_or_default()` with no comment
+  on or above its line fails. A fallible result is propagated, shown to the person, logged with
+  `Logged::or_log`, or ignored with a reason. A discarded `let _ =` or `.ok();` statement is
+  clippy's (`let_underscore_must_use`, `unused_result_ok`): the `#[expect]` that allows one carries
+  its `reason`, as every `#[allow]` does (`allow_attributes_without_reason`).
 - `check-copy.sh`: visible string literals under `crates/mail-ui/src/ui` outside `crates/mail-ui-model/src/copy/` are
   counted against `scripts/copy-literals.txt`.
 - `check-fork-patches.sh`: the `[patch.crates-io]` block follows bardo's root block at the pinned tag: every
@@ -184,8 +186,8 @@ for s in scripts/check-*.sh; do bash "$s"; done
   `[workspace.dependencies]` and used with `workspace = true`; one named by a single crate stays inline.
   CI also runs `cargo shear`, which fails on a dependency a crate does not use.
 
-A ratchet (`discards.txt`, `copy-literals.txt`) fails when a count rises, and also when it falls
-until the list is updated to match: the lists only shrink.
+A ratchet (`copy-literals.txt`) fails when a count rises, and also when it falls until the list is
+updated to match: the list only shrinks.
 
 ## Comments and copy
 

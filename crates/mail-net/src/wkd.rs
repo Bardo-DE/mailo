@@ -59,6 +59,7 @@ async fn one(http: &reqwest::Client, url: &str, address: &str) -> Option<PublicK
     if !reqwest::Url::parse(url).is_ok_and(|url| crate::public::url_is_public(&url)) {
         return None;
     }
+    // a directory that cannot be reached holds no key
     let response = http.get(url).send().await.ok()?;
     if !response.status().is_success() {
         return None;

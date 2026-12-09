@@ -165,7 +165,10 @@ pub(super) fn look(input: Input) -> Option<Arc<AnyPeeked>> {
     let _turn = peeker.turn.lock().unwrap_or_else(PoisonError::into_inner);
     let (reply, answer) = mpsc::channel();
     peeker.worker.ask(input, move |peeked| {
-        // The asker gave up after `WAIT`: the answer goes nowhere.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the asker gave up after `WAIT`: the answer goes nowhere"
+        )]
         let _ = reply.send(peeked);
     });
     answer.recv_timeout(WAIT).ok().map(Arc::new)

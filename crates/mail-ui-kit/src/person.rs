@@ -151,6 +151,10 @@ pub fn run(act: Act, person: &Person, shell: Option<Signal<Shell>>, pages: Optio
                 let client = crate::live::client();
                 // A refusal is the composer's to say (`write_to` logs it).
                 if let Some(recipient) = person.recipient() {
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "a refusal is the composer's to say (`write_to` logs it)"
+                    )]
                     let _ = crate::ops::write_to(&client, shell, &[recipient]);
                 }
             }

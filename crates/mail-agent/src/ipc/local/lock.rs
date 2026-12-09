@@ -125,8 +125,10 @@ pub(super) fn private_dir(dir: &Path) -> Result<(), Error> {
 #[cfg(unix)]
 pub(super) fn owner_only(path: &Path) {
     use std::os::unix::fs::PermissionsExt as _;
-    // A second fence only: the socket's directory is already `0700` and ours, which is what
-    // keeps other users out, so a filesystem that will not take the mode loses nothing.
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "a second fence only: the socket's directory is already `0700` and ours, which is what keeps other users out, so a filesystem that will not take the mode loses nothing"
+    )]
     let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
 }
 

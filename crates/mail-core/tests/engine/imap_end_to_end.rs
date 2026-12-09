@@ -301,9 +301,10 @@ async fn session(
                     if fault == Fault::DropDuringFetch
                         && faulted.fetch_add(1, Ordering::SeqCst) == 0
                     {
-                        // Half of one message, then the socket dies: a crash mid-sync, from
-                        // the side the client cannot distinguish from a train going into a
-                        // tunnel.
+                        #[expect(
+                            clippy::let_underscore_must_use,
+                            reason = "half of one message, then the socket dies: a crash mid-sync, from the side the client cannot distinguish from a train going into a tunnel"
+                        )]
                         let _ = sock
                             .write_all(b"* 1 FETCH (UID 101 BODY[] {40}\r\nFrom: Ada Lovelace <ad")
                             .await;
@@ -324,6 +325,10 @@ async fn session(
                 apply_store(&rest, &flags);
                 format!("{tag} OK stored\r\n")
             } else if upper.starts_with("LOGOUT") {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the fake server's client may have hung up first"
+                )]
                 let _ = sock
                     .write_all(format!("* BYE\r\n{tag} OK done\r\n").as_bytes())
                     .await;
@@ -335,6 +340,10 @@ async fn session(
                     .rsplit_once('{')
                     .and_then(|(_, n)| n.trim_end_matches('}').parse().ok())
                     .unwrap_or(0);
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the fake server's client may have hung up first"
+                )]
                 let _ = sock.write_all(b"+ ready for literal\r\n").await;
                 while buf.len() < want + 2 {
                     let mut chunk = [0u8; 4096];
@@ -363,9 +372,10 @@ async fn session(
                 // waiting for a completion that never comes, which is what this fixture did on
                 // its first run.
                 idle_tag = Some(tag.clone());
-                // One write. Two writes often arrive as two reads on Linux and as one on
-                // Windows, and a client that handles only the split form parks on the
-                // coalesced one: the server is waiting for DONE and sends nothing more.
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "one write. Two writes often arrive as two reads on Linux and as one on Windows, and a client that handles only the split form parks on the coalesced one: the server is waiting for DONE and sends nothing more"
+                )]
                 let _ = sock.write_all(b"+ idling\r\n* 3 EXISTS\r\n").await;
                 continue;
             } else if tag.eq_ignore_ascii_case("DONE") {
@@ -897,7 +907,10 @@ async fn killing_the_app_mid_sync_and_restarting_produces_no_duplicates() {
         let mut it = engine(port, dir);
         let cancel = CancellationToken::new();
         it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
-        // This one dies partway through. A failure here is the expected outcome, not a problem.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "this one dies partway through. A failure here is the expected outcome, not a problem"
+        )]
         let _ = it.engine.fetch_bodies(&inbox(), &cancel, now(), 100).await;
         let seen_now = count(&it.store);
         // Hand the directory back so the restart opens the same database.
@@ -1839,6 +1852,10 @@ mod watching {
         tokio::spawn(async move {
             while let Ok((mut sock, _)) = listener.accept().await {
                 tokio::spawn(async move {
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "the fake server's client may have hung up first"
+                    )]
                     let _ = sock
                         .write_all(b"* OK [CAPABILITY IMAP4rev1] ready\r\n")
                         .await;
@@ -2095,6 +2112,10 @@ mod pushing {
                     wire
                 }
             };
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the fake server's client may have hung up first"
+            )]
             let _ = self.sock.write_all(&bytes).await;
         }
 
@@ -2177,6 +2198,10 @@ mod pushing {
                                 .unwrap();
                                 let mut both = ok.into_bytes();
                                 both.extend(first);
+                                #[expect(
+                                    clippy::let_underscore_must_use,
+                                    reason = "the fake server's client may have hung up first"
+                                )]
                                 let _ = pipe.sock.write_all(&both).await;
                                 pipe.deflate = Some((out, Decompress::new(false)));
                             } else {

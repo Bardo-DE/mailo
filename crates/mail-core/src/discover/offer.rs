@@ -13,6 +13,7 @@ use mail_accounts::discover::offer::{Looked, settle};
 pub async fn resolve(address: &str, now: Timestamp) -> Looked {
     let jmap = async {
         match presets::well_known(address) {
+            // a lookup that finds no JMAP offers none
             Some(url) => find_jmap(&url).await.ok(),
             None => None,
         }

@@ -25,9 +25,11 @@ impl SqliteStore {
                 Ok(written)
             }
             Err(error) => {
-                db.execute_batch("ROLLBACK TO act_commit; RELEASE act_commit")
-                    // The commit failed and that is the error returned; undoing it further is best effort.
-                    .ok();
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the commit failed and that is the error returned; undoing it further is best effort"
+                )]
+                let _ = db.execute_batch("ROLLBACK TO act_commit; RELEASE act_commit");
                 Err(error)
             }
         }

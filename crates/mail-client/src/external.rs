@@ -23,6 +23,7 @@
 //! which can be before its commit is told to other connections, so a heard write that moved
 //! nothing is looked at once more, [`OWED`] later.
 
+use crate::Logged;
 use crate::client::Shared;
 use mail_store::{SqliteStore, Topics};
 use notify::{EventKind, RecursiveMode, Watcher as _};
@@ -61,7 +62,10 @@ pub(crate) fn start(shared: Arc<Shared>) -> Option<JoinHandle<()>> {
     let (tx, rx) = channel();
     *shared.external.lock() = Some(tx.clone());
     let watcher = on_write(&file, move || {
-        // Gone only when the client is, which is not a write to say anything about.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "gone only when the client is, which is not a write to say anything about"
+        )]
         let _ = tx.send(());
     });
     std::thread::Builder::new()
@@ -71,13 +75,16 @@ pub(crate) fn start(shared: Arc<Shared>) -> Option<JoinHandle<()>> {
             let kept = watcher;
             look(&shared, &rx, kept.is_some(), seen);
         })
-        .ok()
+        .or_log("starting the thread that looks for another process's writes")
 }
 
 /// Wake the looking, so a client that is stopping is heard to.
 pub(crate) fn wake(shared: &Shared) {
     if let Some(tx) = shared.external.lock().take() {
-        // A look that has already ended has nothing to wake.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a look that has already ended has nothing to wake"
+        )]
         let _ = tx.send(());
     }
 }
@@ -152,7 +159,9 @@ pub fn on_write(
             said();
         }
     })
-    .ok()?;
-    watcher.watch(dir, RecursiveMode::NonRecursive).ok()?;
+    .or_log("watching the store's file for another process's writes")?;
+    watcher
+        .watch(dir, RecursiveMode::NonRecursive)
+        .or_log("watching the store's directory for another process's writes")?;
     Some(watcher)
 }

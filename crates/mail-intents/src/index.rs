@@ -62,7 +62,10 @@ pub struct Changed(Sender<Nudge>);
 impl Changed {
     /// The store was written to. Pushed after at most [`EVERY`] (sooner after a quiet spell).
     pub fn said(&self) {
-        // Only fails once the pusher has gone, with nobody left to push to.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "only fails once the pusher has gone, with nobody left to push to"
+        )]
         let _ = self.0.send(Nudge::Changed);
     }
 }

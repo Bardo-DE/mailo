@@ -56,10 +56,12 @@ impl Class {
 /// Either delay-seconds or an HTTP-date; a date already past is no wait at all. A header that is
 /// neither is not there.
 pub fn retry_after_at(headers: &HeaderMap, now: Timestamp) -> Option<Duration> {
+    // a header that is not text is not there
     let value = headers.get(RETRY_AFTER)?.to_str().ok()?.trim();
     if let Ok(seconds) = value.parse::<u64>() {
         return Some(Duration::from_secs(seconds));
     }
+    // a header that is neither seconds nor a date is not there
     let date = jiff::fmt::rfc2822::parse(value).ok()?.timestamp();
     let wait = date.duration_since(now).as_secs().max(0);
     Some(Duration::from_secs(wait.unsigned_abs()))

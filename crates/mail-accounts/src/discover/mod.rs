@@ -173,6 +173,7 @@ pub fn claimed_by(address: &str) -> Option<&'static ProviderSpec> {
 /// contain one), with something before it.
 fn domain_of(address: &str) -> Option<DomainName> {
     let (local, domain) = address.rsplit_once('@')?;
+    // an address whose domain does not parse has no domain to look up
     (!local.is_empty()).then(|| DomainName::parse(domain).ok())?
 }
 
@@ -283,6 +284,7 @@ fn from_file(spec: &ProviderSpec, address: &str, now: Timestamp) -> Result<Prese
         spec.capabilities
             .iter()
             .find(|row| row.family == family)
+            // a row whose endpoint is no URL offers none of that family
             .and_then(|row| account_core::EndpointUrl::parse(row.endpoint.as_deref()?).ok())
             .map(|url| url.origin())
     };

@@ -180,6 +180,10 @@ impl SignInDirectly for Real {
                             now: Timestamp::now(),
                         },
                         async {
+                            #[expect(
+                                clippy::let_underscore_must_use,
+                                reason = "the signal ends either way, the sign-in being over"
+                            )]
                             let _ = stopped.await;
                         },
                     )

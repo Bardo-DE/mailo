@@ -811,6 +811,7 @@ impl Reader {
             let url = format!("{}/mailFolders/{name}?$select=id", self.me);
             if let Answer::Done(bytes) = self.call(reqwest::Method::GET, &url, token, None).await?
                 && let Some(id) = serde_json::from_slice::<Value>(&bytes)
+                    // a body that is no JSON names no folder
                     .ok()
                     .and_then(|v| v.get("id").and_then(Value::as_str).map(str::to_owned))
             {
@@ -1023,6 +1024,7 @@ fn describe(item: &Value) -> Described {
             .get(field)
             .and_then(Value::as_array)
             .map(Vec::as_slice)
+            // a field that is no list has no items
             .unwrap_or_default();
         if !list.is_empty() {
             header(&mut h, name, &recipients(list));
@@ -1033,6 +1035,7 @@ fn describe(item: &Value) -> Described {
     }
     let date = text("sentDateTime")
         .or_else(|| text("receivedDateTime"))
+        // a date that does not parse is no date
         .and_then(|d| d.parse::<Timestamp>().ok());
     if let Some(date) = date
         && let Ok(written) = jiff::fmt::rfc2822::to_string(&date.to_zoned(jiff::tz::TimeZone::UTC))
@@ -1052,6 +1055,7 @@ fn describe(item: &Value) -> Described {
 
     let (read, star) = flags(item);
     let size = property(SIZE_TAG)
+        // a size that is no number is unknown
         .and_then(|s| s.trim().parse().ok())
         .unwrap_or(u64::MAX);
     Described {
@@ -1102,6 +1106,7 @@ fn property_tag(id: &str) -> Option<u32> {
     if hex.is_empty() || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
+    // a tag that is no hexadecimal number is none
     u32::from_str_radix(hex, 16).ok()
 }
 

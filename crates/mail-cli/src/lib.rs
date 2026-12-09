@@ -10,7 +10,22 @@ use mail_domain::AccountId;
 use mail_domain::*;
 use mail_logic::account::Setup;
 use mail_logic::when::Stamp;
-use std::fmt::Write as _;
+
+// Appends formatted text to a `String`, as `write!` would. A `String` takes every write, so
+// there is no error to carry.
+macro_rules! put {
+    ($out:expr, $($arg:tt)*) => {
+        $out.push_str(&::std::format!($($arg)*))
+    };
+}
+
+// `put!` and then a newline, as `writeln!` would.
+macro_rules! putln {
+    ($out:expr, $($arg:tt)*) => {{
+        $out.push_str(&::std::format!($($arg)*));
+        $out.push('\n');
+    }};
+}
 
 mod account;
 pub mod attach;
@@ -1518,7 +1533,7 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
         Command::Show { thread } => {
             let loaded = store.thread(*thread).map_err(|e| e.to_string())?;
             let mut out = format!("{}\n", loaded.summary.subject);
-            let _ = writeln!(
+            putln!(
                 out,
                 "{} message(s), {}",
                 loaded.summary.message_count,
@@ -1539,7 +1554,7 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
                     }
                     None => mail_ui_model::copy::empty::NO_SENDER.to_owned(),
                 };
-                let _ = writeln!(
+                putln!(
                     out,
                     "\n--- {}  {}\n    {}",
                     sender,
@@ -1571,7 +1586,7 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
                     }
                     Ok(None) => None,
                     Err(e) => {
-                        let _ = writeln!(out, "    OpenPGP: {e}");
+                        putln!(out, "    OpenPGP: {e}");
                         None
                     }
                 };
@@ -1585,22 +1600,22 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
                         }
                         Ok(None) => None,
                         Err(e) => {
-                            let _ = writeln!(out, "    S/MIME: {e}");
+                            putln!(out, "    S/MIME: {e}");
                             None
                         }
                     },
                 };
                 if let Some(text) = opened_text {
-                    let _ = writeln!(out, "{}", text.trim_end());
+                    putln!(out, "{}", text.trim_end());
                     continue;
                 }
                 match message.body.text() {
                     Some(text) => {
-                        let _ = writeln!(out, "{}", text.trim_end());
+                        putln!(out, "{}", text.trim_end());
                     }
                     // Normal during a first sync, not an error: headers arrive before bodies.
                     None => {
-                        let _ = writeln!(out, "(body not fetched yet)");
+                        putln!(out, "(body not fetched yet)");
                     }
                 }
             }
@@ -1949,7 +1964,7 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
                     .count(&mail_logic::mailbox_filter::unread_in(place), now)
                     .map_err(|e| e.to_string())?;
                 if total > 0 {
-                    let _ = writeln!(out, "{:<8} {:>5} total  {:>5} unread", role, total, unread);
+                    putln!(out, "{:<8} {:>5} total  {:>5} unread", role, total, unread);
                 }
             }
             if out.is_empty() {
@@ -2005,7 +2020,7 @@ fn account_named(store: &SqliteStore, address: &str) -> Result<AccountId, String
 fn render_list(items: &[ThreadSummary], clock: mail_logic::when::HourCycle) -> String {
     let mut out = String::new();
     for summary in items {
-        let _ = writeln!(
+        putln!(
             out,
             "{} {} {:<28.28} {:<40.40} {}",
             if summary.read == ReadState::Unread {

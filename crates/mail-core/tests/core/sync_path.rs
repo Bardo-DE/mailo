@@ -286,6 +286,10 @@ mod renewing_an_expired_sign_in {
                      Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
                     body.len()
                 );
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the fake server's client may have hung up first"
+                )]
                 let _ = sock.write_all(response.as_bytes());
             }
         });
@@ -366,6 +370,10 @@ mod renewing_an_expired_sign_in {
         secrets.blocking_set(&key(), &token(-120)).unwrap();
         let (ends, seen) = token_endpoint(RENEWED);
 
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the pass may fail; the test reads the outcome from the store and the token endpoint"
+        )]
         let _ = crate::blocking::run_with(
             store,
             secrets.clone(),
@@ -419,6 +427,10 @@ mod renewing_an_expired_sign_in {
         secrets.blocking_set(&key(), &token(-120)).unwrap();
         let (ends, _seen) = token_endpoint(RENEWED);
 
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the pass may fail; the test reads the outcome from the store and the token endpoint"
+        )]
         let _ = crate::blocking::run_with(
             store,
             secrets.clone(),
@@ -448,6 +460,10 @@ mod renewing_an_expired_sign_in {
         secrets.blocking_set(&key(), &token(45)).unwrap();
         let (ends, seen) = token_endpoint(RENEWED);
 
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the pass may fail; the test reads the outcome from the store and the token endpoint"
+        )]
         let _ = crate::blocking::run_with(
             store,
             secrets.clone(),
@@ -492,6 +508,10 @@ mod renewing_an_expired_sign_in {
         let (ends, seen) = token_endpoint(RENEWED);
         let registry = registry_at(Issuer::Microsoft, ends);
 
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the pass may fail; the test reads the outcome from the store and the token endpoint"
+        )]
         let _ = crate::blocking::run_with(
             store,
             secrets,
@@ -585,6 +605,10 @@ mod renewing_an_expired_sign_in {
             .unwrap();
         let (ends, seen) = token_endpoint(RENEWED);
 
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the pass may fail; the test reads the outcome from the store and the token endpoint"
+        )]
         let _ = crate::blocking::run_with(
             store,
             secrets,
@@ -726,6 +750,10 @@ mod a_refused_sign_in {
         std::thread::spawn(move || {
             for sock in listener.incoming() {
                 let Ok(mut sock) = sock else { continue };
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the fake server's client may have hung up first"
+                )]
                 let _ = sock.write_all(b"* OK [CAPABILITY IMAP4rev1] ready\r\n");
                 let mut buf = [0u8; 4096];
                 while let Ok(n) = sock.read(&mut buf) {
@@ -745,6 +773,10 @@ mod a_refused_sign_in {
                         } else {
                             format!("{tag} NO LOGIN failed.\r\n")
                         };
+                        #[expect(
+                            clippy::let_underscore_must_use,
+                            reason = "the fake server's client may have hung up first"
+                        )]
                         let _ = sock.write_all(reply.as_bytes());
                     }
                 }
@@ -884,6 +916,10 @@ mod a_server_asking_to_be_left_alone {
         std::thread::spawn(move || {
             for sock in listener.incoming() {
                 let Ok(mut sock) = sock else { continue };
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the fake server's client may have hung up first"
+                )]
                 let _ = sock.write_all(b"* OK [CAPABILITY IMAP4rev1] ready\r\n");
                 let mut buf = [0u8; 4096];
                 while let Ok(n) = sock.read(&mut buf) {
@@ -895,6 +931,10 @@ mod a_server_asking_to_be_left_alone {
                         let Some(tag) = line.split_whitespace().next() else {
                             continue;
                         };
+                        #[expect(
+                            clippy::let_underscore_must_use,
+                            reason = "the fake server's client may have hung up first"
+                        )]
                         let _ = sock.write_all(
                             format!("{tag} NO [LIMIT] Too many simultaneous connections\r\n")
                                 .as_bytes(),
@@ -1248,6 +1288,10 @@ mod both_accounts_at_once {
                 &Credential::Password(SecretText::new("s3cr3t-pass".to_owned())),
             )
             .unwrap();
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the pass may fail; the test reads the outcome from the store and the token endpoint"
+        )]
         let _ = crate::blocking::run_with(
             store,
             secrets.clone(),

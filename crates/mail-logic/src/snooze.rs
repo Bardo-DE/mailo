@@ -95,6 +95,7 @@ pub fn snooze_until(phrase: &str, now: Timestamp, zone: &TimeZone) -> Result<Tim
         if let Some(naive) = date.and_then(|date| {
             // `clock_of` gives an hour under 24 and a minute under 60, a time that always is.
             Time::new(hour, minute, 0, 0)
+                // `Time::new` fails only outside a day, which the clamps above rule out
                 .ok()
                 .map(|time| date.to_datetime(time))
         }) {

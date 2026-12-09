@@ -52,6 +52,7 @@ pub fn say_when(when: &When, reader: &jiff::tz::TimeZone, clock: HourCycle) -> W
                     let at = start.to_zoned(tz.clone());
                     (at.offset() != reader_offset).then(|| {
                         let text = span(clock, at.datetime(), end.as_ref().map(|e| local(e, tz)));
+                        // a zone with no IANA name is shown with an empty one
                         format!("{text} ({})", tz.iana_name().unwrap_or_default())
                     })
                 }

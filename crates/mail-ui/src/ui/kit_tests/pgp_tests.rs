@@ -186,6 +186,10 @@ pub(super) async fn until(
         if done(&page) || tokio::time::Instant::now() > give_up {
             return page;
         }
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a timeout is how long the window is given to settle, not a failure"
+        )]
         let _ =
             tokio::time::timeout(std::time::Duration::from_millis(100), dom.wait_for_work()).await;
         dom.render_immediate(seen);

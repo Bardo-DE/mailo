@@ -145,6 +145,10 @@ fn tokens(html: &str) -> Vec<Tok> {
         },
         TokenizerOpts::default(),
     );
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the tokenizer's answer says only whether it paused; the whole input is fed and `end` flushes it"
+    )]
     let _ = tokenizer.feed(&queue);
     tokenizer.end();
     tokenizer.sink.tokens.into_inner()

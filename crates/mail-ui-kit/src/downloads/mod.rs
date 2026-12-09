@@ -25,6 +25,7 @@ use self::log::{Entry, Log};
 use crate::appearance::WindowDirs;
 use dioxus::prelude::*;
 use mail_client::Client;
+use mail_client::Logged;
 use mail_domain::MessageId;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -119,7 +120,7 @@ impl Saving {
         };
         stored.record(entry);
         if let Some(state) = &self.state {
-            let _ = log::save(state, &stored);
+            log::save(state, &stored).or_log("saving the downloads log");
         }
         if let Some(mut shelf) = self.shelf {
             let mut shelf = shelf.write();
@@ -159,7 +160,7 @@ fn forget(mut shelf: Signal<Shelf>, path: Option<&Path>) {
         None => stored = Log::default(),
     }
     if let Some(dirs) = &dirs {
-        let _ = log::save(&dirs.state, &stored);
+        log::save(&dirs.state, &stored).or_log("saving the downloads log");
     }
     shelf.write().log = stored;
 }

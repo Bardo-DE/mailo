@@ -24,6 +24,7 @@ pub fn set() -> &'static ProviderSet {
 /// provider that claims nothing.
 fn own() -> Vec<ProviderSpec> {
     OWN.iter()
+        // every shipped file parses (a test says so), so none is dropped here
         .filter_map(|text| parse_provider(text).ok())
         .collect()
 }

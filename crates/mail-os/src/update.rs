@@ -89,6 +89,10 @@ pub fn replaceable(bundle: &std::path::Path) -> bool {
     };
     let probe = parent.join(format!(".mailo-update-{}", std::process::id()));
     let made = std::fs::File::create(&probe).is_ok();
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the probe file is best-effort cleanup, and `made` already says whether the directory is writable"
+    )]
     let _ = std::fs::remove_file(&probe);
     made
 }

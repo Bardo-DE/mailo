@@ -144,6 +144,10 @@ impl Fake {
             "@type": "StateChange",
             "changed": { ACCOUNT_ID: { "Email": state } }
         });
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the fake server's client may have hung up first"
+        )]
         let _ = self
             .push
             .send(format!("event: state\r\ndata: {data}\r\n\r\n"));
@@ -326,6 +330,10 @@ async fn connection(fake: Fake, sock: tokio::net::TcpStream) {
             let now = fake.state.lock().unwrap().email_state();
             let data =
                 json!({ "@type": "StateChange", "changed": { ACCOUNT_ID: { "Email": now } } });
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the fake server's client may have hung up first"
+            )]
             let _ = sock
                 .write_all(format!("event: state\r\ndata: {data}\r\n\r\n").as_bytes())
                 .await;
@@ -344,8 +352,20 @@ async fn respond(sock: &mut tokio::net::TcpStream, status: &str, kind: &str, bod
         "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
     );
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the fake server's client may have hung up first"
+    )]
     let _ = sock.write_all(head.as_bytes()).await;
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the fake server's client may have hung up first"
+    )]
     let _ = sock.write_all(body).await;
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the fake server's client may have hung up first"
+    )]
     let _ = sock.shutdown().await;
 }
 

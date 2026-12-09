@@ -358,7 +358,15 @@ fn a_servers_answer_about_storage_is_kept_and_a_failure_is_not() {
 
     *calls.lock().unwrap() = 0;
     let forgotten = mail_ui_settings::settings::account::remembered(ask(false), Duration::ZERO);
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "forgetting twice must not fail the second time; what it returns is not the point"
+    )]
     let _ = forgotten(client.clone(), account.clone());
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "forgetting twice must not fail the second time; what it returns is not the point"
+    )]
     let _ = forgotten(client.clone(), account.clone());
     assert_eq!(
         *calls.lock().unwrap(),

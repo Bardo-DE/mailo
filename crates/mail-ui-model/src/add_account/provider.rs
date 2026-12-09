@@ -705,7 +705,10 @@ impl MailSignIn {
     ) -> SignInStep {
         let (sender, mut urls) = mpsc::unbounded_channel::<String>();
         let sink: UrlSink = Arc::new(move |url| {
-            // Nobody is waiting for it once the sign-in is cancelled.
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "nobody is waiting for it once the sign-in is cancelled"
+            )]
             let _ = sender.send(url.to_owned());
         });
         let waiting = (self.seams.authorize)(issuer, scopes, sink);

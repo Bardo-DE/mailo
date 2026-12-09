@@ -92,6 +92,7 @@ impl Environment {
     /// The value of each variable `get` finds. The program passes
     /// `|name| std::env::var_os(name)`; a test passes a table.
     pub fn from_lookup(get: impl Fn(&str) -> Option<OsString>) -> Self {
+        // a variable that is not text is not set
         let text = |name: &str| get(name).and_then(|value| value.into_string().ok());
         let given = |name: &str| text(name).filter(|value| !value.is_empty());
         Self {

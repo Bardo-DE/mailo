@@ -60,7 +60,10 @@ pub(crate) fn door(listening: &super::local::Listening, mut on: impl FnMut(Reque
                 continue;
             }
         };
-        // Where the system has no receive timeout the read waits as it did; the cap still holds.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "where the system has no receive timeout the read waits as it did; the cap still holds"
+        )]
         let _ = stream.set_recv_timeout(Some(REQUEST_WAIT));
         // Real time: the cap on a client that never finishes its line, on a real socket.
         let until = std::time::Instant::now() + REQUEST_WAIT;
@@ -82,7 +85,10 @@ pub(crate) fn door(listening: &super::local::Listening, mut on: impl FnMut(Reque
             // 2026-10 still sends, is refused, and that window goes on looking at the store.
             Err(other) => Response::Refused(other.to_string()),
         };
-        // A client gone before its answer reaches it has nobody to tell.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a client gone before its answer reaches it has nobody to tell"
+        )]
         let _ = say(&mut stream, reply);
     }
 }

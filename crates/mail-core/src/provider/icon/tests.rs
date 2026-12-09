@@ -448,6 +448,10 @@ async fn an_http_server_is_not_contacted() {
 /// The probe below is read by eye, so its lines go to stderr as they happen.
 fn say(line: String) {
     use std::io::Write as _;
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the fake server's client may have hung up first"
+    )]
     let _ = std::io::stderr().write_all(format!("{line}\n").as_bytes());
 }
 

@@ -183,15 +183,20 @@ fn AddAccountShell(wiring: Wiring, prefill: Option<String>, join: Join) -> Eleme
                         let (confirming, input) = map::acted(next, Action::Confirm);
                         sheet.set(confirming);
                         if let Some(input) = input {
-                            // The service has ended if nobody is receiving, and the window closes
-                            // with it.
+                            #[expect(
+                                clippy::let_underscore_must_use,
+                                reason = "the service has ended if nobody is receiving, and the window closes with it"
+                            )]
                             let _ = inputs.send(input);
                         }
                         continue;
                     }
                     sheet.set(next);
                     for Out::OpenPage(page) in out {
-                        // The address is on screen too, to copy, when no browser takes it.
+                        #[expect(
+                            clippy::let_underscore_must_use,
+                            reason = "the address is on screen too, to copy, when no browser takes it"
+                        )]
                         let _ = browse(page.as_str());
                     }
                 }
@@ -206,7 +211,10 @@ fn AddAccountShell(wiring: Wiring, prefill: Option<String>, join: Join) -> Eleme
             let (next, input) = map::acted(sheet.peek().clone(), action);
             sheet.set(next);
             if let Some(input) = input {
-                // The service has ended if nobody is receiving, and the window closes with it.
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the service has ended if nobody is receiving, and the window closes with it"
+                )]
                 let _ = inputs.send(input);
             }
         })

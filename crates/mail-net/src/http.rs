@@ -87,9 +87,20 @@ mod tests {
         tokio::spawn(async move {
             let (mut socket, _) = listener.accept().await.unwrap();
             let mut request = [0u8; 1024];
-            // The request is not looked at; reading it lets the client go on to the answer.
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the request is not looked at; reading it lets the client go on to the answer"
+            )]
             let _ = socket.read(&mut request).await;
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the fake server's client may have hung up first"
+            )]
             let _ = socket.write_all(head.as_bytes()).await;
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the fake server's client may have hung up first"
+            )]
             let _ = socket.write_all(&body).await;
         });
         // reqwest is built without a crypto provider: this client is built before any other.

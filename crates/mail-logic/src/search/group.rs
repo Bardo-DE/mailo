@@ -208,6 +208,7 @@ fn mail_hits(ranked: &RankedMail, query: &str) -> Vec<MailHit> {
             MailHit {
                 summary: summary.clone(),
                 score: *score,
+                // a hit with no matched positions highlights nothing
                 indices: indices.get(i).cloned().unwrap_or_default(),
                 marks,
                 preview,

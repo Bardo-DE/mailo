@@ -24,6 +24,10 @@ fn fresh_draft(store: &SqliteStore) -> Draft {
 /// Let the page's autosave run until the stored draft asks as `want`, or give up.
 async fn saved_as(window: &mut Window, store: &SqliteStore, draft: DraftId, want: ReceiptRequest) {
     for _ in 0..40 {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a timeout is how long the window is given to settle, not a failure"
+        )]
         let _ = tokio::time::timeout(
             std::time::Duration::from_millis(100),
             window.dom.wait_for_work(),

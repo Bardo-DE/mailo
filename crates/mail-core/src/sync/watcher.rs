@@ -139,7 +139,10 @@ impl SyncOps<'_> {
     /// `wanted` is what that window is about to read and fetching itself
     /// (`mail_client::Client::wanted`): each pass fetches bodies around it, as the window's own
     /// passes do. `mailo watch` has no window and passes the default.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the notifier, the window's hooks, the end and the wanted fetch are each the caller's own"
+    )]
     pub async fn watch_until(
         &self,
         notifier: Option<Arc<dyn Notifier>>,
@@ -174,6 +177,10 @@ impl SyncOps<'_> {
         );
         // The accounts are read once, as they always were: one made since is the window's to
         // tell the next watch about.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the send fails only once the scheduler has stopped, and then nobody is left to tell"
+        )]
         let _ = tx.send(Note::Accounts(intervals(mail)));
         tokio::select! {
             _ = scheduler.run(inbox, end) => {}
@@ -207,7 +214,10 @@ pub async fn answer(asked: Option<Asked>, mail: &Mail, tx: UnboundedSender<Note>
     if let Some(mut asked) = asked {
         while asked.changed().await.is_ok() {
             for (account, _) in intervals(mail) {
-                // The send fails only once the scheduler has stopped, and then nobody is left to ask.
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the send fails only once the scheduler has stopped, and then nobody is left to ask"
+                )]
                 let _ = tx.send(Note::Event(account, Event::Start(Trigger::Manual)));
             }
         }
@@ -242,11 +252,18 @@ pub async fn follow(accounts: Option<Asked>, mail: &Mail, tx: UnboundedSender<No
         let mut seen = finished(mail);
         while accounts.changed().await.is_ok() {
             // The send fails only once the scheduler has stopped, and then nobody is left to tell.
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the send fails only once the scheduler has stopped, and then nobody is left to tell"
+            )]
             let _ = tx.send(Note::Accounts(intervals(mail)));
             let now = finished(mail);
             for (account, at) in &now {
                 if at.is_some() && seen.get(account) != Some(at) {
-                    // As above: a scheduler that has stopped has no link left to start.
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "a scheduler that has stopped has no link left to start"
+                    )]
                     let _ = tx.send(Note::Event(account.clone(), Event::SignedIn));
                 }
             }
@@ -357,7 +374,10 @@ impl Host for Watching {
                 progress,
             } = call;
             let say = move |_: AccountId, step: Progress| {
-                // Nobody listening for progress any more is not the pass's concern.
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "nobody listening for progress any more is not the pass's concern"
+                )]
                 let _ = progress.send(step.event());
             };
             let hooks = Hooks {

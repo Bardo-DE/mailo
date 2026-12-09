@@ -38,6 +38,7 @@ pub use propose::{Proposed, propose};
 /// Pure: the window may call it on bytes it already holds.
 pub fn invite_of(raw: &[u8], me: &[EmailAddress]) -> Option<Invite> {
     let part = mail_mime::calendar_part(raw)?;
+    // a calendar part that does not parse is no invitation
     let calendar = ical::parse(&part.text).ok()?;
     mail_pim::summarise(&calendar, me)
 }

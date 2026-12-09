@@ -350,6 +350,7 @@ async fn multiget(
         if let Some(data) = props.address_data {
             out.push((
                 href,
+                // no etag is an empty one, which the next sync fetches again
                 props.etag.map(String::from).unwrap_or_default(),
                 Some(data),
             ));

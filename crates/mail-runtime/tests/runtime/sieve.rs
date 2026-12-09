@@ -114,6 +114,10 @@ async fn serve(listener: TcpListener, state: Arc<Mutex<Server>>) {
                         "OK\r\n".to_owned()
                     }
                     "LOGOUT" => {
+                        #[expect(
+                            clippy::let_underscore_must_use,
+                            reason = "the fake server's client may have hung up first"
+                        )]
                         let _ = write.write_all(b"OK \"bye\"\r\n").await;
                         return;
                     }

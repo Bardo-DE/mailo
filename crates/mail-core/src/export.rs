@@ -486,6 +486,7 @@ fn host(env: &Environment) -> String {
         .clone()
         .or_else(|| {
             std::fs::read_to_string("/etc/hostname")
+                // an unreadable hostname file is no hostname
                 .ok()
                 .map(|h| h.trim().to_owned())
         })

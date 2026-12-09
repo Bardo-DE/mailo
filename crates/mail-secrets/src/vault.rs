@@ -305,8 +305,10 @@ impl Vault {
         let (vault, at, old) = (self.clone(), entry.clone(), Zeroizing::new(old));
         let (text, copied) = on_thread(move || vault.keep_moved(&at, old)).await?;
         if copied {
-            // Failing here leaves oo7's copy behind: the new name wins from now on, and `delete`
-            // or `delete_account` remove both.
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "failing here leaves oo7's copy behind: the new name wins from now on, and `delete` or `delete_account` remove both"
+            )]
             let _ = oo7_source::remove(&entry.account, entry.slot).await;
         }
         serde_json::from_str(&text).map_err(unreadable)
@@ -426,8 +428,10 @@ impl Vault {
             .ok_or(Error::NotFound)?;
         let old = Zeroizing::new(old);
         if self.copied(user, &old) {
-            // Failing here leaves the old one behind: see `get`. The new name wins from now on,
-            // and `delete` or `delete_account` remove both.
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "failing here leaves the old one behind: see `get`. The new name wins from now on, and `delete` or `delete_account` remove both"
+            )]
             let _ = self.legacy(|store| legacy::remove(store, &entry.account, entry.slot));
         }
         Ok(old)
@@ -461,7 +465,10 @@ impl Vault {
                 .flatten()
                 .is_some_and(|back| back.as_str() == old);
         if !kept {
-            // A half-made copy goes; failing that, the next move overwrites it.
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "a half-made copy goes; failing that, the next move overwrites it"
+            )]
             let _ = self.remove(user);
         }
         kept
@@ -729,7 +736,10 @@ async fn on_thread<T: Send + 'static>(
     let spawned = std::thread::Builder::new()
         .name("vault".to_owned())
         .spawn(move || {
-            // The caller may have stopped waiting; the work is done either way.
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the caller may have stopped waiting; the work is done either way"
+            )]
             let _ = send.send(work());
         });
     match spawned {

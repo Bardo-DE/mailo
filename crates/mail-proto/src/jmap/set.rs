@@ -313,6 +313,7 @@ impl SetResult {
             args.get(key)
                 .and_then(Value::as_object)
                 .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+                // a field that is no object has no entries
                 .unwrap_or_default()
         };
         let mut refused = Vec::new();

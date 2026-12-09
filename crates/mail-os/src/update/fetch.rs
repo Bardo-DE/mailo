@@ -83,6 +83,10 @@ pub async fn download(
     let kept =
         got.and_then(|()| std::fs::rename(&part, &done).map_err(|e| Failure::Disk(e.to_string())));
     if kept.is_err() {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the partial download is best-effort cleanup; its own failure is not the one worth reporting"
+        )]
         let _ = std::fs::remove_file(&part);
     }
     kept.map(|()| done)

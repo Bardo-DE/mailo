@@ -39,7 +39,10 @@ pub struct System;
 
 impl Browse for System {
     fn open(&self, url: &str) {
-        // Best effort, as a click on a link in a browser is: nothing waits on it.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "best effort, as a click on a link in a browser is: nothing waits on it"
+        )]
         let _ = webbrowser::open(url);
     }
 }

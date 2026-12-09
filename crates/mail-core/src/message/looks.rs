@@ -290,6 +290,7 @@ impl Looks {
                     .filter(|name| !name.trim().is_empty())
                     .unwrap_or_else(|| from.email.to_string())
             })
+            // No sender: no name to show.
             .unwrap_or_default();
         Some(Receipt {
             message,
@@ -367,6 +368,7 @@ impl Looks {
             .from?;
         let from =
             crate::compose::address_addressed(store, found.account.clone(), &found.addressed)
+                // a sender that cannot be addressed has no look
                 .ok()?;
         offer_of(found, sender, from)
     }

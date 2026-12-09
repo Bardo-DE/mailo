@@ -249,6 +249,7 @@ pub(crate) fn unlocking(
 ) -> Result<openpgp::Unlocking, PgpError> {
     let secret = mail_runtime::pgp::secret_key(secrets, account_of(store, key), key.fingerprint)?;
     let passphrase = if secret.is_locked() {
+        // a passphrase that was not given is the empty one, which the key then refuses
         ask(key.fingerprint).unwrap_or_default()
     } else {
         String::new()

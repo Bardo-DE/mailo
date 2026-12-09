@@ -89,8 +89,10 @@ mod searching_in_the_window {
         dispatching();
         let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
         crate::ui::fixtures::rebuild_into(&mut dom);
-        // Let the mount-time effects run: the label index is one of them, and the whole
-        // question is whether it is there by the time someone types.
+        #[expect(
+            clippy::unused_result_ok,
+            reason = "let the mount-time effects run: the label index is one of them, and the whole question is whether it is there by the time someone types"
+        )]
         tokio::time::timeout(std::time::Duration::from_millis(500), dom.wait_for_work())
             .await
             .ok();

@@ -162,6 +162,10 @@ fn session(sock: std::net::TcpStream, held: &Held, seen: &Seen) {
                 .collect();
             format!("* SEARCH {}\r\n{tag} OK done\r\n", uids.join(" "))
         } else if upper.starts_with("LOGOUT") {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the fake server's client may have hung up first"
+            )]
             let _ = out.write_all(format!("* BYE\r\n{tag} OK done\r\n").as_bytes());
             return;
         } else {
@@ -712,7 +716,10 @@ mod sending_apart {
                      Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
                     body.len()
                 );
-                // The client may have gone; the test reads what the pass made of it.
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the client may have gone; the test reads what the pass made of it"
+                )]
                 let _ = sock.write_all(response.as_bytes());
             }
         });

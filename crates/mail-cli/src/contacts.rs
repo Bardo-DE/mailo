@@ -10,7 +10,6 @@ use mail_core::Mail;
 use mail_core::contacts::{self, BookSync, How, Synced};
 use mail_core::error::CoreError;
 use mail_os::said::contacts::imported;
-use std::fmt::Write as _;
 use std::path::PathBuf;
 
 /// What `mailo contacts …` asked for.
@@ -188,13 +187,14 @@ fn book_synced(book: &BookSync) -> String {
         book.done.removed
     );
     if book.done.written > 0 {
-        let _ = writeln!(out, "  {} edited groups written back", book.done.written);
+        putln!(out, "  {} edited groups written back", book.done.written);
     }
     for unwritten in &book.done.unwritten {
-        let _ = writeln!(
+        putln!(
             out,
             "  {} not written back: {}",
-            unwritten.name, unwritten.why
+            unwritten.name,
+            unwritten.why
         );
     }
     out

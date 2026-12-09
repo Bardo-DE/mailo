@@ -830,6 +830,10 @@ proptest! {
             // Only that each returns: what they make of nonsense is beside the point.
             let _ = summarise(&calendar, &mine(ME));
             if let Some(event) = calendar.main_event() {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "only that each returns; what they make of nonsense is beside the point"
+                )]
                 let _ = ical::reply(
                     &calendar,
                     event,

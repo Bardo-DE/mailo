@@ -213,6 +213,9 @@ missing_debug_implementations = "warn"
 
 [workspace.lints.clippy]
 todo = "allow"
+let_underscore_must_use = "warn"
+unused_result_ok = "warn"
+allow_attributes_without_reason = "warn"
 
 # The release `mailo` carries Blitz, stylo, wgpu and parley, and at cargo's defaults it is ~107 MB.
 # Measured on one machine (Apple M-series, `--no-default-features` as the packages build it,

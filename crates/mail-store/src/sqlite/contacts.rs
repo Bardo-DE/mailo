@@ -108,6 +108,7 @@ impl SqliteStore {
                     |r| r.get(0),
                 )
                 .optional()?;
+            // an identity that is gone has no address to learn from
             let from = from.unwrap_or_default();
             let account = draft.account.clone();
             ledger::learn_sent(&mut held, account, Some(&draft), &from, &[], at)?;
@@ -161,6 +162,7 @@ impl SqliteStore {
                 continue;
             };
             let raw = raw
+                // a message whose body id is not a UUID has no raw body
                 .and_then(|r| uuid("messages.body_raw", &r).ok())
                 .map(BlobId::from_uuid);
             if !ledger::first_sighting(&mut held, id, mailbox)? {

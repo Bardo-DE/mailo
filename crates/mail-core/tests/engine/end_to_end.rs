@@ -117,6 +117,10 @@ async fn session(
     let mut lines = BufReader::new(read).lines();
     drop.truncate(present.load(std::sync::atomic::Ordering::SeqCst));
 
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the fake server's client may have hung up first"
+    )]
     let _ = write.write_all(b"+OK POP3 server ready\r\n").await;
 
     while let Ok(Some(line)) = lines.next_line().await {
@@ -177,6 +181,10 @@ async fn session(
                 }
             }
             "QUIT" => {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the fake server's client may have hung up first"
+                )]
                 let _ = write.write_all(b"+OK bye\r\n").await;
                 return;
             }

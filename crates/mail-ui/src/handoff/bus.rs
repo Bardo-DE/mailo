@@ -60,11 +60,19 @@ struct Application(UnboundedSender<Open>);
 impl Application {
     fn activate(&self, platform_data: HashMap<String, OwnedValue>) {
         let token = token_of(platform_data);
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the fake server's client may have hung up first"
+        )]
         let _ = self.0.send(Open::new(Raise, token));
     }
 
     fn open(&self, uris: Vec<String>, platform_data: HashMap<String, OwnedValue>) {
         for open in opens_of(&uris, token_of(platform_data)) {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the fake server's client may have hung up first"
+            )]
             let _ = self.0.send(open);
         }
     }
@@ -76,6 +84,10 @@ impl Application {
         platform_data: HashMap<String, OwnedValue>,
     ) {
         let token = token_of(platform_data);
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the fake server's client may have hung up first"
+        )]
         let _ = self.0.send(Open::new(Raise, token));
     }
 }

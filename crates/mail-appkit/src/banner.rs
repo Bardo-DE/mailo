@@ -9,7 +9,11 @@
 // The crate denies `unsafe_code`; objc2 cannot expand its class macro without it. The
 // notification centre API is deprecated in favour of `UserNotifications`, which needs a signed,
 // bundled application and asynchronous authorisation; it still works, and is what mailo uses.
-#![allow(unsafe_code, deprecated)]
+#![allow(
+    unsafe_code,
+    deprecated,
+    reason = "objc2 needs unsafe, and the notification centre API is deprecated but is what mailo uses"
+)]
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};

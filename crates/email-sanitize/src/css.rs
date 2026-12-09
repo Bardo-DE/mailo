@@ -382,12 +382,19 @@ fn write(parser: &mut Parser<'_>, token: &Token<'_>, out: &mut Out, cx: &Setting
                 ident.push('#');
             }
             ident.push_str("x-");
-            // Writing to a `String` cannot fail.
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "writing to a `String` cannot fail"
+            )]
             let _ = serialize_identifier(name, &mut ident);
             out.token(token.serialization_type(), &unmarked(&ident));
         }
         Token::Function(name) if FETCHING.iter().any(|f| name.eq_ignore_ascii_case(f)) => {
             out.token(TokenSerializationType::Ident, "none");
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "a fetching function is dropped whole: its arguments are skipped and not read"
+            )]
             let _ = parser.parse_nested_block(|_| Ok::<(), ParseError<()>>(()));
         }
         Token::UnquotedUrl(_) | Token::BadUrl(_) => {
@@ -395,11 +402,19 @@ fn write(parser: &mut Parser<'_>, token: &Token<'_>, out: &mut Out, cx: &Setting
         }
         Token::QuotedString(text) => {
             let mut quoted = String::with_capacity(text.len() + 2);
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "writing to a `String` cannot fail"
+            )]
             let _ = serialize_string(text, &mut quoted);
             out.token(token.serialization_type(), &quoted.replace('<', "\\3c "));
         }
         Token::Function(name) => {
             let mut ident = String::with_capacity(name.len());
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "writing to a `String` cannot fail"
+            )]
             let _ = serialize_identifier(name, &mut ident);
             out.token(token.serialization_type(), &unmarked(&ident));
             block(parser, '(', ')', Context::Value, out, cx);
@@ -456,6 +471,10 @@ fn block(
     };
     out.token(kind, open.encode_utf8(&mut [0; 4]));
     out.depth += 1;
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the walk only ever returns `Ok`; a block that cannot be entered has nothing to write"
+    )]
     let _ = parser.parse_nested_block(|inner| {
         walk(inner, context, out, cx);
         Ok::<(), ParseError<()>>(())

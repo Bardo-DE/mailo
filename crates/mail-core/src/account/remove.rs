@@ -36,6 +36,7 @@ pub async fn remove(
         .map_err(|e| RemoveError::Store(e.to_string()))?
         .ok_or(RemoveError::Unknown)?;
     let address = stored.address;
+    // a plan that cannot be read is no plan: the account is removed all the same
     let plan = stored.plan.ok();
     // A plan that no longer reads is still an account with a server: only a readable `Local`
     // is refused.

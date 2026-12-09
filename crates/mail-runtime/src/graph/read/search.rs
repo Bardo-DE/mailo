@@ -90,6 +90,7 @@ impl Reader {
             .get("value")
             .and_then(Value::as_array)
             .cloned()
+            // an answer with no `value` list has no hits
             .unwrap_or_default();
         let mut hits = Vec::new();
         let mut listed = false;

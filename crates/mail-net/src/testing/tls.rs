@@ -108,7 +108,10 @@ pub fn ok(content_type: Option<&str>, body: &[u8]) -> Vec<u8> {
 pub async fn reply<S: AsyncWrite + Unpin>(stream: &mut S, response: &[u8]) {
     // The client may already have hung up; what it saw is the test's to assert.
     if stream.write_all(response).await.is_ok() && stream.flush().await.is_ok() {
-        // Closing ends the answer, and a client that left first has had all of it.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "closing ends the answer, and a client that left first has had all of it"
+        )]
         let _ = stream.shutdown().await;
     }
 }

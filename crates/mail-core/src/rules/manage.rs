@@ -292,6 +292,7 @@ pub fn conversations(store: &SqliteStore, account: AccountId, now: Timestamp) ->
     store
         .count(&Filter::Account(account), now)
         .or_log("the account's conversations could not be counted")
+        // a count too large for a `usize` is not a count
         .and_then(|n| usize::try_from(n).ok())
         .unwrap_or(0)
 }

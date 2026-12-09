@@ -2,32 +2,31 @@
 
 use mail_core::folder::{AccountFolders, Listing};
 use mail_domain::{Folder, FolderWork, Holds, NonEmpty, Subscription};
-use std::fmt::Write as _;
 
 /// `mailo folder list [account]`: every folder, per account.
 pub(super) fn listing(accounts: &[AccountFolders]) -> String {
     let mut out = String::new();
     for account in accounts {
-        let _ = writeln!(out, "{}", account.address);
+        putln!(out, "{}", account.address);
         match &account.listing {
             Listing::Pop3 => {
-                let _ = writeln!(out, "  POP3 has one mailbox, and no folders\n");
+                putln!(out, "  POP3 has one mailbox, and no folders\n");
             }
             Listing::Local => {
-                let _ = writeln!(
+                putln!(
                     out,
                     "  kept on this computer: no server folders, only labels\n"
                 );
             }
             Listing::Unlisted => {
-                let _ = writeln!(
+                putln!(
                     out,
                     "  no folders listed yet; `mailo sync` asks the server\n"
                 );
             }
             Listing::Folders(folders) => {
                 for folder in folders {
-                    let _ = writeln!(out, "  {}", line(folder));
+                    putln!(out, "  {}", line(folder));
                 }
                 out.push('\n');
             }

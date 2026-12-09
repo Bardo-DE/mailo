@@ -3,7 +3,10 @@
 //! `packaging/macos/bundle.sh`). Registering it is what makes launchd start the agent at each login
 //! and lists mailo under System Settings › General › Login Items, where the person can switch it
 //! off. The `unsafe` is the framework's calls, every one of which objc2 marks unsafe.
-#![allow(unsafe_code)]
+#![allow(
+    unsafe_code,
+    reason = "objc2 cannot expand its macros or call its framework bindings without it"
+)]
 
 use objc2::runtime::AnyClass;
 use objc2_foundation::NSString;

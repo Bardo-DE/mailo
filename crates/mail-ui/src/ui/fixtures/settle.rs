@@ -49,6 +49,10 @@ pub(in crate::ui) async fn settle_for(dom: &mut VirtualDom, seen: &mut Seen, spa
         if left.is_zero() {
             break;
         }
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a timeout is how long the window is given to settle, not a failure"
+        )]
         let _ = tokio::time::timeout(left, dom.wait_for_work()).await;
         dom.render_immediate(seen);
     }

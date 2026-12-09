@@ -962,6 +962,7 @@ impl ImapSession {
                 // RFC 3501's date-time, always in UTC so the zone is never a guess.
                 let date = date
                     .map(|d| format!(" \"{}\"", d.strftime("%d-%b-%Y %H:%M:%S +0000")))
+                    // no date leaves the argument out
                     .unwrap_or_default();
                 let plus = if self.non_synchronizing(raw.len()) {
                     "+"

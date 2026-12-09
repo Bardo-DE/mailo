@@ -81,6 +81,7 @@ pub fn system_anchors() -> &'static [Certificate] {
     ANCHORS.get_or_init(|| {
         mail_net::roots::system()
             .iter()
+            // a system root that is not a certificate is not an anchor
             .filter_map(|der| Certificate::from_der(der.as_ref()).ok())
             .collect()
     })

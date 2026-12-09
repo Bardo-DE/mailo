@@ -136,6 +136,7 @@ pub fn standing(
             save(dir, id.clone(), keep)?;
         }
     }
+    // no directory keeps the defaults
     let kept = dir.map(load).unwrap_or_default();
     let mut out = Vec::new();
     for (id, address) in chosen {

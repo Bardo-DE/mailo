@@ -36,7 +36,10 @@ impl Window {
             (space_for(&list, &client, ask), list.current().id)
         };
         if let Some(id) = chosen.filter(|id| *id != current) {
-            // `None` while a Space's part is open: the ask is then shown where the window is.
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "`None` while a Space's part is open: the ask is then shown where the window is"
+            )]
             let _ = self.spaces.switch(id);
         }
         let mut shell = self.shell;
@@ -86,7 +89,10 @@ fn reply(thread: ThreadId, window: Window) {
         thread,
         mail_ui_kit::ops::Composes::Reply(mail_domain::ReplyScope::Sender),
     );
-    // `open_composer` says why not, in the log, itself.
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "`open_composer` says why not, in the log, itself"
+    )]
     let _ = mail_ui_kit::ops::open_composer(&client, window.shell, writes);
 }
 

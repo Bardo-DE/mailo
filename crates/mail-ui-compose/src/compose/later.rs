@@ -136,6 +136,10 @@ pub fn PickTime(page: Signal<Page>, anchor: Option<MountedRef>) -> Element {
                     match menu_key(&event.key().to_string()) {
                         Some(MenuKey::Enter) => {
                             event.prevent_default();
+                            #[expect(
+                                clippy::let_underscore_must_use,
+                                reason = "a refusal leaves the field open, which shows its reason"
+                            )]
                             let _ = choose_time(&mut page.write(), Timestamp::now(), &jiff::tz::TimeZone::system(), hours);
                         }
                         Some(MenuKey::Escape) => {

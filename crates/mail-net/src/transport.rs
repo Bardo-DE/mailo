@@ -124,8 +124,10 @@ impl Transport {
                 .map_err(|e| NetError::connect(format!("{host}:{port}"), e))
         })
         .await?;
-        // Mail is request/response and latency-sensitive; waiting to coalesce a 20-byte command
-        // with nothing else just adds a round trip.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "mail is request/response and latency-sensitive; waiting to coalesce a 20-byte command with nothing else just adds a round trip"
+        )]
         let _ = tcp.set_nodelay(true);
         keep_alive(&tcp);
 

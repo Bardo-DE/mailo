@@ -232,6 +232,10 @@ pub fn ListRow(
                         }
                         Opens::Draft(id) => {
                             let client = mail_ui_kit::live::client();
+                            #[expect(
+                                clippy::let_underscore_must_use,
+                                reason = "a refusal is the composer's to say (`open_composer` logs it)"
+                            )]
                             let _ = open_composer(&client, shell, Writes::Draft(id));
                         }
                     }

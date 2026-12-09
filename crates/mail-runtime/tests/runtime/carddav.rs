@@ -755,6 +755,10 @@ async fn a_refused_password_is_a_reauth_and_the_book_is_left_as_it_was() {
 async fn a_bearer_token_is_presented_as_one() {
     let server: Shared = Arc::default();
     let addr = serve(server.clone()).await;
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the server answers nothing useful; the test reads what the request carried"
+    )]
     let _ = carddav::discover(
         &dav(addr, DavAuth::Bearer("tok".to_owned())),
         &base(addr, BOOK),

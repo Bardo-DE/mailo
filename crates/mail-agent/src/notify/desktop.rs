@@ -349,7 +349,10 @@ fn start(launch: Launch, token: Option<&str>) {
     match command.spawn() {
         Ok(mut child) => {
             std::thread::spawn(move || {
-                // Reaped so it leaves no zombie; how the opened program exits is its own affair.
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "reaped so it leaves no zombie; how the opened program exits is its own affair"
+                )]
                 let _ = child.wait();
             });
         }

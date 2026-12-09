@@ -15,7 +15,6 @@ use mail_accounts::discover::{Failed, Found, Gap};
 use mail_domain::presets::Preset;
 use mail_domain::{AuthPlan, Endpoint, Incoming, OAuthIssuer, Outgoing, Tls, Username};
 use mail_logic::account::Setup;
-use std::fmt::Write as _;
 
 /// What was found, for the user to judge.
 pub fn describe(address: &str, origin: &str, found: &Preset) -> String {
@@ -65,9 +64,9 @@ pub fn describe(address: &str, origin: &str, found: &Preset) -> String {
             issuer_named(*issuer)
         ),
     };
-    let _ = writeln!(out, "  incoming  {incoming}");
-    let _ = writeln!(out, "  outgoing  {outgoing}");
-    let _ = writeln!(out, "  sign-in   {sign_in}");
+    putln!(out, "  incoming  {incoming}");
+    putln!(out, "  outgoing  {outgoing}");
+    putln!(out, "  sign-in   {sign_in}");
     out
 }
 
@@ -109,7 +108,7 @@ pub fn failed(failure: &Failed) -> String {
         ),
         Gap::Nothing => out.push_str("\nName the servers yourself:\n"),
     }
-    let _ = write!(
+    put!(
         out,
         "\n  mailo account add {address} --imap HOST[:993] --smtp HOST[:465] [--login NAME]\n\
          \nor --pop3 HOST[:995] in place of --imap for a POP3-only server."

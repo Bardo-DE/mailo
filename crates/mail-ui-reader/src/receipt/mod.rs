@@ -256,7 +256,10 @@ pub fn Receipts(bodies: Bodies, settled: bool) -> Element {
             }
             let (looks, client, bodies) = (looks.clone(), client.clone(), bodies.clone());
             spawn(async move {
-                // A lookup that panicked answers nothing.
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "a lookup that panicked answers nothing"
+                )]
                 let _ = tokio::task::spawn_blocking(move || {
                     let standings = lookup(&looks, &client, &bodies);
                     answer_asked(&looks, &client, &standings, policy, Timestamp::now());

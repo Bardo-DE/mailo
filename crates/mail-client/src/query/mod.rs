@@ -4,7 +4,7 @@
 //! it calls the result, is the caller's: a list of places is the accounts' folders and labels and
 //! the saved views, and a number beside one is a [`Counts`] of the filter it lists.
 
-use crate::{ClientError, Query, Topics};
+use crate::{ClientError, Logged, Query, Topics};
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::{AccountPlan, Filter, Folder, Incoming, Label, ServerLabels, View};
@@ -73,6 +73,7 @@ impl Query for Accounts {
                 let plan = account
                     .plan
                     .inspect_err(|why| log::warn!("an account's plan could not be read: {why}"))
+                    // the plan error is logged by `inspect_err` above
                     .ok();
                 let incoming = plan.as_ref().map(|plan| &plan.incoming);
                 let caps = incoming.map(Incoming::caps);
@@ -90,7 +91,9 @@ impl Query for Accounts {
                             .map_or(ServerLabels::LocalOnly, |caps| caps.labels),
                     },
                 };
-                let prefs = store.account_prefs(account.id.clone()).unwrap_or_default();
+                let prefs = store
+                    .account_prefs(account.id.clone())
+                    .or_log_default("an account's preferences could not be read");
                 Account {
                     description: prefs.description,
                     paused: prefs.syncing == mail_store::Syncing::Paused,

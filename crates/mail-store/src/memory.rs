@@ -1268,6 +1268,7 @@ impl Inner {
             .caps
             .get(&held.account)
             .map(|caps| caps.folders.clone())
+            // an account with no stored capabilities has no folders
             .unwrap_or_default();
         self.placing_of(message).placed(held.mailbox, &roles)
     }
@@ -1748,6 +1749,7 @@ impl Inner {
             .caps
             .get(&account)
             .map(|caps| caps.folders.clone())
+            // an account with no stored capabilities has no folders
             .unwrap_or_default();
         crate::filing::after_leaving(held, &left, &remaining, &roles)
     }

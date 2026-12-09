@@ -40,7 +40,10 @@ impl std::fmt::Debug for Reach {
 impl Client {
     /// Reach servers as `reach` says from now on. Only the first call counts.
     pub fn reach(&self, reach: Reach) {
-        // A second program is not a thing: the first one told stays.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a second program is not a thing: the first one told stays"
+        )]
         let _ = self.reached().set(reach);
     }
 
@@ -243,7 +246,10 @@ impl Net<'_> {
         std::thread::Builder::new()
             .name(name.to_owned())
             .spawn(move || {
-                // The future that asked may have been dropped; then nobody is left to tell.
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the future that asked may have been dropped; then nobody is left to tell"
+                )]
                 let _ = done.send(runtime.block_on(work()));
             })
             .inspect_err(|why| log::warn!("the thread {name} could not be started: {why}"))

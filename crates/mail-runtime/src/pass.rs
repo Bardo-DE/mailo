@@ -250,6 +250,7 @@ pub async fn due_alarm(
             return;
         }
         let until = next
+            // a time already past, or too far to count, has no wait
             .and_then(|at| std::time::Duration::try_from(at.duration_since(now)).ok())
             .map_or(every, |left| left.min(every));
         clock.sleep(until).await;

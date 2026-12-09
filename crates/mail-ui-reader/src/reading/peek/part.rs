@@ -243,7 +243,10 @@ pub fn sweep_in(temp: &std::path::Path, now: std::time::SystemTime) {
             .and_then(|at| now.duration_since(at).ok())
             .is_some_and(|age| age > LEFT_OPEN_FOR);
         if meta.is_dir() && mine.owns(&meta) && old {
-            // Best-effort: what cannot be removed now is tried again at the next start.
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "best-effort: what cannot be removed now is tried again at the next start"
+            )]
             let _ = std::fs::remove_dir_all(&path);
         }
     }

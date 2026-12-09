@@ -48,7 +48,10 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 /// Tell the scheduler `note`. Ignoring a failure is right: the send fails only once the
 /// scheduler has stopped, and then there is nobody left to tell.
 fn tell(tx: &UnboundedSender<Note>, note: Note) {
-    // Deliberately: see above.
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the send fails only once the scheduler has stopped, and then there is nobody left to tell"
+    )]
     let _ = tx.send(note);
 }
 

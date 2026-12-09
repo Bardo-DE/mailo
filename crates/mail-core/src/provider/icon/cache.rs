@@ -45,6 +45,7 @@ fn drawn_at(image: &image::DynamicImage, png: &[u8], side: u32) -> Option<Vec<u8
     let mut out = Vec::new();
     resized
         .write_with_encoder(image::codecs::png::PngEncoder::new(&mut out))
+        // an icon that cannot be encoded is not cached
         .ok()?;
     Some(out)
 }
@@ -54,7 +55,9 @@ fn png_side(bytes: &[u8]) -> Option<u32> {
     if !bytes.starts_with(&PNG_MAGIC) || bytes.get(12..16) != Some(b"IHDR".as_slice()) {
         return None;
     }
+    // a header too short to hold a size is no PNG
     let width = u32::from_be_bytes(bytes.get(16..20)?.try_into().ok()?);
+    // a header too short to hold a size is no PNG
     let height = u32::from_be_bytes(bytes.get(20..24)?.try_into().ok()?);
     (width == height).then_some(width)
 }
@@ -67,7 +70,9 @@ pub(crate) fn cached(dir: &Path, provider: Provider) -> Option<PathBuf> {
         return None;
     }
     let mut head = [0u8; 24];
+    // a file that cannot be opened has no size
     let mut file = std::fs::File::open(&path).ok()?;
+    // a file too short to hold a header is no PNG
     std::io::Read::read_exact(&mut file, &mut head).ok()?;
     (png_side(&head) == Some(SIDE)).then_some(path)
 }

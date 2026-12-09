@@ -155,7 +155,10 @@ async fn serve_imap(folder: Shared, uidplus: bool) -> u16 {
                                 // No literal size: an empty upload.
                                 .and_then(|(_, n)| n.trim_end_matches('}').parse().ok())
                                 .unwrap_or(0);
-                            // A client gone mid-upload ends this connection at the next read.
+                            #[expect(
+                                clippy::let_underscore_must_use,
+                                reason = "a client gone mid-upload ends this connection at the next read"
+                            )]
                             let _ = sock.write_all(b"+ ready for literal\r\n").await;
                             while buf.len() < want + 2 {
                                 let mut chunk = [0u8; 4096];
@@ -187,7 +190,10 @@ async fn serve_imap(folder: Shared, uidplus: bool) -> u16 {
                             // Message-ID, never by where an upload said it landed.
                             format!("{tag} OK append done\r\n")
                         } else if upper.starts_with("LOGOUT") {
-                            // The client may already be gone; the connection ends either way.
+                            #[expect(
+                                clippy::let_underscore_must_use,
+                                reason = "the client may already be gone; the connection ends either way"
+                            )]
                             let _ = sock
                                 .write_all(format!("* BYE\r\n{tag} OK done\r\n").as_bytes())
                                 .await;
@@ -221,7 +227,10 @@ async fn serve_smtp(sent: Arc<Mutex<usize>>) -> u16 {
             tokio::spawn(async move {
                 let (read, mut write) = sock.into_split();
                 let mut lines = BufReader::new(read).lines();
-                // A client gone before the greeting ends at the first read.
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "a client gone before the greeting ends at the first read"
+                )]
                 let _ = write.write_all(b"220 smtp.example ESMTP ready\r\n").await;
                 let mut in_data = false;
                 while let Ok(Some(line)) = lines.next_line().await {
@@ -229,7 +238,10 @@ async fn serve_smtp(sent: Arc<Mutex<usize>>) -> u16 {
                         if line == "." {
                             in_data = false;
                             *sent.lock().unwrap() += 1;
-                            // A client gone after its message ends at the next read.
+                            #[expect(
+                                clippy::let_underscore_must_use,
+                                reason = "a client gone after its message ends at the next read"
+                            )]
                             let _ = write.write_all(b"250 2.0.0 Ok: queued\r\n").await;
                         }
                         continue;
@@ -245,7 +257,10 @@ async fn serve_smtp(sent: Arc<Mutex<usize>>) -> u16 {
                         in_data = true;
                         "354 End data with <CR><LF>.<CR><LF>\r\n"
                     } else if upper.starts_with("QUIT") {
-                        // The client may already be gone; the connection ends either way.
+                        #[expect(
+                            clippy::let_underscore_must_use,
+                            reason = "the client may already be gone; the connection ends either way"
+                        )]
                         let _ = write.write_all(b"221 2.0.0 Bye\r\n").await;
                         return;
                     } else {

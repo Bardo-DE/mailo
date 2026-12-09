@@ -166,6 +166,7 @@ pub fn incoming_scopes(scopes: &[String]) -> Vec<String> {
         // The common case, and the shape `redeem_scope` leaves unnamed.
         return redeem_scope(scopes)
             .map(|chosen| chosen.split(' ').map(str::to_owned).collect())
+            // no scope chosen is no scopes
             .unwrap_or_default();
     }
     scopes

@@ -898,6 +898,10 @@ pub(in crate::ui) async fn later(dom: &mut VirtualDom) -> Seen {
         let left = until.saturating_duration_since(tokio::time::Instant::now());
         let slice = left.min(std::time::Duration::from_millis(50));
         let started = tokio::time::Instant::now();
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a timeout is how long the window is given to settle, not a failure"
+        )]
         let _ = tokio::time::timeout(slice, dom.wait_for_work()).await;
         let mut more = Seen::default();
         dom.render_immediate(&mut more);

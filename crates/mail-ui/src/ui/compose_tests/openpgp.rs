@@ -103,6 +103,10 @@ async fn until(window: &mut Window, seen: &mut Seen, done: impl Fn(&str) -> bool
         if done(&page) || tokio::time::Instant::now() > give_up {
             return page;
         }
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a timeout is how long the window is given to settle, not a failure"
+        )]
         let _ = tokio::time::timeout(
             std::time::Duration::from_millis(100),
             window.dom.wait_for_work(),
@@ -312,6 +316,10 @@ async fn a_key_found_by_looking_up_clears_the_bar_and_the_send_goes_encrypted() 
     );
     let give_up = tokio::time::Instant::now() + std::time::Duration::from_secs(15);
     while queued(&store).is_empty() && tokio::time::Instant::now() < give_up {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a timeout is how long the window is given to settle, not a failure"
+        )]
         let _ = tokio::time::timeout(
             std::time::Duration::from_millis(100),
             window.dom.wait_for_work(),
@@ -420,6 +428,10 @@ async fn a_locked_key_is_asked_for_in_the_bar_and_a_wrong_passphrase_said() {
     let mut sent = click(&mut window.dom, last(&all, "aria-label", "Unlock and send"));
     let give_up = tokio::time::Instant::now() + std::time::Duration::from_secs(15);
     while queued(&store).is_empty() && tokio::time::Instant::now() < give_up {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a timeout is how long the window is given to settle, not a failure"
+        )]
         let _ = tokio::time::timeout(
             std::time::Duration::from_millis(100),
             window.dom.wait_for_work(),

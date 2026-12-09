@@ -48,6 +48,10 @@ async fn serve_smtp(seen: SmtpSeen) -> u16 {
             tokio::spawn(async move {
                 let (read, mut write) = sock.into_split();
                 let mut lines = BufReader::new(read).lines();
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the fake server's client may have hung up first"
+                )]
                 let _ = write.write_all(b"220 smtp.example ESMTP ready\r\n").await;
                 let mut in_data = false;
                 let mut body = String::new();
@@ -56,6 +60,10 @@ async fn serve_smtp(seen: SmtpSeen) -> u16 {
                         if line == "." {
                             in_data = false;
                             seen.lock().unwrap().body = std::mem::take(&mut body);
+                            #[expect(
+                                clippy::let_underscore_must_use,
+                                reason = "the fake server's client may have hung up first"
+                            )]
                             let _ = write.write_all(b"250 2.0.0 Ok: queued\r\n").await;
                         } else {
                             body.push_str(line.strip_prefix('.').unwrap_or(&line));
@@ -77,6 +85,10 @@ async fn serve_smtp(seen: SmtpSeen) -> u16 {
                         in_data = true;
                         "354 End data with <CR><LF>.<CR><LF>\r\n"
                     } else if upper.starts_with("QUIT") {
+                        #[expect(
+                            clippy::let_underscore_must_use,
+                            reason = "the fake server's client may have hung up first"
+                        )]
                         let _ = write.write_all(b"221 2.0.0 Bye\r\n").await;
                         return;
                     } else {
@@ -134,6 +146,10 @@ async fn serve_imap(stored: Stored, drop_first: bool) -> u16 {
                                 .rsplit_once('{')
                                 .and_then(|(_, n)| n.trim_end_matches('}').parse().ok())
                                 .unwrap_or(0);
+                            #[expect(
+                                clippy::let_underscore_must_use,
+                                reason = "the fake server's client may have hung up first"
+                            )]
                             let _ = sock.write_all(b"+ ready for literal\r\n").await;
                             while buf.len() < want + 2 {
                                 let mut chunk = [0u8; 4096];
@@ -150,6 +166,10 @@ async fn serve_imap(stored: Stored, drop_first: bool) -> u16 {
                             ));
                             format!("{tag} OK [APPENDUID 42 7] done\r\n")
                         } else if upper.starts_with("LOGOUT") {
+                            #[expect(
+                                clippy::let_underscore_must_use,
+                                reason = "the fake server's client may have hung up first"
+                            )]
                             let _ = sock
                                 .write_all(format!("* BYE\r\n{tag} OK done\r\n").as_bytes())
                                 .await;

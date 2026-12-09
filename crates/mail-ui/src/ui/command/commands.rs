@@ -143,7 +143,10 @@ impl Command for Compose {
 
     fn run(&self, acts: Acts) {
         let client = mail_ui_kit::live::client();
-        // A refusal is the composer's to say (`open_composer` logs it).
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a refusal is the composer's to say (`open_composer` logs it)"
+        )]
         let _ = open_composer(&client, acts.shell, Writes::New);
         close(acts.shell);
     }

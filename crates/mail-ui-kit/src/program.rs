@@ -20,8 +20,11 @@ pub fn record(
     environment: mail_client::ipc::Environment,
     watching_here: fn() -> bool,
 ) {
+    #[expect(clippy::let_underscore_must_use, reason = "the first call wins")]
     let _ = PROFILE.set(profile);
+    #[expect(clippy::let_underscore_must_use, reason = "the first call wins")]
     let _ = ENVIRONMENT.set(environment);
+    #[expect(clippy::let_underscore_must_use, reason = "the first call wins")]
     let _ = WATCHING_HERE.set(watching_here);
 }
 

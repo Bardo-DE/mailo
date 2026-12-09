@@ -65,6 +65,10 @@ pub fn swap(staged: &Path, bundle: &Path) -> Result<(), Failure> {
     // What was moved goes back where it was staged, for another try; a copy goes.
     let give_back = || {
         if std::fs::rename(&incoming, staged).is_err() {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "a copy that cannot be removed is left; `tidy` clears the directory later"
+            )]
             let _ = std::fs::remove_dir_all(&incoming);
         }
     };
@@ -73,10 +77,18 @@ pub fn swap(staged: &Path, bundle: &Path) -> Result<(), Failure> {
         return Err(install(e.to_string()));
     }
     if let Err(e) = std::fs::rename(&incoming, bundle) {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "putting the old bundle back is best effort; the install error is the one returned"
+        )]
         let _ = std::fs::rename(&outgoing, bundle);
         give_back();
         return Err(install(e.to_string()));
     }
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the old bundle left behind costs disk only; `tidy` clears it later"
+    )]
     let _ = std::fs::remove_dir_all(&outgoing);
     Ok(())
 }
@@ -96,6 +108,10 @@ pub fn tidy(dir: &Path, keep: Option<u64>) {
             continue;
         }
         let path = entry.path();
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "tidying is best effort; what cannot be removed now goes at the next start"
+        )]
         let _ = if path.is_dir() {
             std::fs::remove_dir_all(&path)
         } else {

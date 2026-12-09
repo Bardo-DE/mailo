@@ -83,6 +83,7 @@ fn placed(when: &When, zone: &TimeZone) -> Result<account_calendar::When, CoreEr
     let local = |at: jiff::civil::DateTime| {
         zone.to_ambiguous_timestamp(at)
             .earlier()
+            // a local time that falls in no instant is no time
             .ok()
             .map(|at| Instant(at.as_second()))
     };

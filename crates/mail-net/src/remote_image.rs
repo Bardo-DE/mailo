@@ -178,6 +178,7 @@ async fn get(client: &reqwest::Client, route: &Route, url: &str) -> Option<Image
     let content_type = response
         .headers()
         .get(reqwest::header::CONTENT_TYPE)
+        // a Content-Type that is not text is no type
         .and_then(|value| value.to_str().ok())
         .map(str::to_owned);
     let bytes = match crate::http::body_up_to(response, MAX_BYTES).await {

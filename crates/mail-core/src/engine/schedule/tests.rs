@@ -630,6 +630,10 @@ impl Host for Scripted {
         Box::pin(async move {
             self.passes.lock().unwrap().push(call.account.clone());
             self.told.lock().unwrap().push(call.wanted.first());
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the fake server's client may have hung up first"
+            )]
             let _ = call.progress.send(Event::Stepped(Step::Flags, None));
             self.ending.lock().unwrap().clone()
         })

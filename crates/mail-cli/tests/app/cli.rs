@@ -445,6 +445,10 @@ mod manual_setup {
             "account add someone@example.edu --pop3 pop.example.edu:1995 --smtp smtp.example.edu",
         ))
         .unwrap();
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "what the command says is not read here; the assertions look at the store"
+        )]
         let _ = exercise(&store, &command, now());
 
         let plan: AccountPlan = store
@@ -476,6 +480,10 @@ mod manual_setup {
         .unwrap();
         // No MAILO_PASSWORD in the environment, so this reports what is still needed rather
         // than failing — what matters here is the plan it wrote.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "what the command says is not read here; the assertions look at the store"
+        )]
         let _ = exercise(&store, &command, now());
 
         let plan: AccountPlan = store

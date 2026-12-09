@@ -1,7 +1,6 @@
 //! What the template commands say: the template kept, the draft started from one, and the list.
 
 use mail_domain::{Address, Draft, Template};
-use std::fmt::Write as _;
 
 /// `mailo template save`.
 pub fn saved(kept: &Template) -> String {
@@ -14,19 +13,19 @@ pub fn saved(kept: &Template) -> String {
 /// `mailo template use`: the new draft's id first, on a line of its own.
 pub fn started(draft: &Draft) -> String {
     let mut out = format!("draft {}\n", draft.id);
-    let _ = writeln!(out, "  to      {}", addresses(&draft.to));
-    let _ = writeln!(
+    putln!(out, "  to      {}", addresses(&draft.to));
+    putln!(
         out,
         "  subject {}",
         mail_domain::subject_or_none(&draft.subject)
     );
     if draft.to.is_empty() && draft.cc.is_empty() && draft.bcc.is_empty() {
-        let _ = writeln!(
+        putln!(
             out,
             "\nthe template names nobody to send to: start it again with --to someone@example.com"
         );
     } else {
-        let _ = writeln!(out, "\nsend it with: mailo send {}", draft.id);
+        putln!(out, "\nsend it with: mailo send {}", draft.id);
     }
     out
 }
@@ -39,7 +38,7 @@ pub fn listed(all: &[(String, Template)]) -> String {
     }
     let mut out = String::new();
     for (address, template) in all {
-        let _ = writeln!(
+        putln!(
             out,
             "{}  {}  ({}) {}",
             template.id,

@@ -400,6 +400,10 @@ fn a_change_is_told_and_the_same_answer_is_not() {
         .unwrap();
     // The first reading has been told already; take it.
     runtime.block_on(async {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a timeout is how long to wait for the first reading, not a failure"
+        )]
         let _ = tokio::time::timeout(Duration::from_millis(50), views.changed()).await;
     });
 

@@ -310,6 +310,7 @@ fn sender(message: &Message) -> String {
         .from
         .as_ref()
         .map(|from| from.shown().to_owned())
+        // No sender: an empty name, which the banner leaves out.
         .unwrap_or_default()
 }
 

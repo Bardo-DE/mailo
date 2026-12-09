@@ -72,8 +72,10 @@ fn refresh_file(path: &Path) {
         .and_then(|meta| meta.modified())
         .is_ok_and(|at| at.elapsed().is_ok_and(|age| age > REFRESH_AFTER));
     if old && let Ok(file) = fs::OpenOptions::new().write(true).open(path) {
-        // A failure leaves the old time, which at worst lets a sweep take the file and the next
-        // put write it again.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a failure leaves the old time, which at worst lets a sweep take the file and the next put write it again"
+        )]
         let _ = file.set_modified(std::time::SystemTime::now());
     }
 }

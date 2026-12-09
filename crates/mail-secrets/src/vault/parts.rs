@@ -180,8 +180,16 @@ fn undo(store: &CredentialStore, service: &str, user: &str, before: usize, writt
     // Best effort: the write's own error is what the caller is told, and a part left behind is
     // found by the next write's sweep.
     if before > 0 {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "best effort: the write's own error is what the caller is told, and a part left behind is found by the next write's sweep"
+        )]
         let _ = delete(store, service, user); // see above
     }
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "best effort: the write's own error is what the caller is told, and a part left behind is found by the next write's sweep"
+    )]
     let _ = sweep(store, service, user, 1, written.max(before)); // see above
 }
 

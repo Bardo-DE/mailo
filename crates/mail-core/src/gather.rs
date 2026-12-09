@@ -13,6 +13,7 @@ use std::path::Path;
 /// junk policy the window set.
 pub fn settings(config: Option<&Path>, junk: mail_logic::junk::Policy) -> Settings {
     Settings {
+        // no directory, or an unreadable file, keeps the defaults
         kept: config.map(crate::offline::load).unwrap_or_default(),
         junk,
     }
@@ -227,6 +228,7 @@ pub fn arrival_input(
                 .from
                 .as_ref()
                 .map(|from| acquaintance(store, &from.email))
+                // No sender: a stranger, the default standing.
                 .unwrap_or_default();
             let spared =
                 mail_logic::junk::spared(standing.acquaintance, &message, policy, &input.names);

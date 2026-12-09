@@ -7,7 +7,6 @@
 use mail_core::sync::report::{AccountReport, PassEnd, Watched};
 use mail_domain::Retry;
 use mail_logic::accounts::Accounts;
-use std::fmt::Write as _;
 
 /// What `mailo sync` prints for a run over every account.
 ///
@@ -99,16 +98,19 @@ pub fn folder_text(end: &PassEnd, path: &str) -> Result<String, String> {
 fn line(name: &str, report: &AccountReport) -> String {
     let counts = &report.counts;
     let mut out = String::new();
-    let _ = writeln!(
+    putln!(
         out,
         "{name}: {} headers, {} bodies, {} queued operations settled, {} sent",
-        counts.headers_fetched, counts.bodies_fetched, counts.outbox_settled, counts.submitted
+        counts.headers_fetched,
+        counts.bodies_fetched,
+        counts.outbox_settled,
+        counts.submitted
     );
     if counts.parts_fetched > 0 {
-        let _ = writeln!(out, "  {} attachment(s) kept offline", counts.parts_fetched);
+        putln!(out, "  {} attachment(s) kept offline", counts.parts_fetched);
     }
     if !counts.ruled.is_empty() {
-        let _ = writeln!(
+        putln!(
             out,
             "  rules acted on {} new message(s)",
             counts.ruled.len()
@@ -118,17 +120,17 @@ fn line(name: &str, report: &AccountReport) -> String {
     // then `sync`, reads "0 sent", and has no reason to think their mail is still sitting here.
     // It is not an error — it will be retried — but silence reads as success.
     if counts.still_queued > 0 {
-        let _ = writeln!(
+        putln!(
             out,
             "  {} still queued; run sync again to retry, or `mailo drafts` to see why",
             counts.still_queued
         );
     }
     for note in report.trouble.iter().filter_map(|t| t.why.as_deref()) {
-        let _ = writeln!(out, "  needs attention: {note}");
+        putln!(out, "  needs attention: {note}");
         // The server's words stay; this adds what they mean, where we know.
         if let Some(why) = mail_proto::diagnose_text(note).map(meaning) {
-            let _ = writeln!(out, "    → {why}");
+            putln!(out, "    → {why}");
         }
     }
     out

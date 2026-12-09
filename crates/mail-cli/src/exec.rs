@@ -173,6 +173,10 @@ fn say(text: &str) {
     use std::io::Write as _;
     print!("{text}");
     // A terminal that cannot be flushed shows the words late; the question still waits.
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "a terminal that cannot be flushed shows the words late; the watch carries on"
+    )]
     let _ = std::io::stdout().flush();
 }
 
@@ -361,6 +365,10 @@ pub fn execute(
             {
                 print!("{}", super::sync::sign_in_hint(&accounts, end));
             }
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "a terminal that cannot be flushed shows the words late; the watch carries on"
+            )]
             let _ = std::io::stdout().flush();
         };
         // The desktop's notification service unless the watch was told to say nothing. What it

@@ -59,7 +59,10 @@ pub(crate) fn walk(
         inner: RefCell::new(Builder::new(parts, images, unheld)),
     };
     let tokenizer = Tokenizer::new(sink, TokenizerOpts::default());
-    // the tokenizer is fed the whole input at once and `end` flushes it; a feed that yields has nothing more to say
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the tokenizer is fed the whole input at once and `end` flushes it; a feed that yields has nothing more to say"
+    )]
     let _ = tokenizer.feed(&queue);
     tokenizer.end();
     tokenizer.sink.inner.borrow_mut().finish()

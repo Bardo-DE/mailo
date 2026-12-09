@@ -181,6 +181,7 @@ impl Fetched {
         self.folders
             .get(&(account.clone(), path.to_owned()))
             .cloned()
+            // a folder never fetched has no state yet
             .unwrap_or_default()
     }
 }
@@ -254,7 +255,10 @@ impl Fetcher {
         *self.pushed.lock() = pushed;
         *self.every.lock() = every.clone();
         // What the scheduler hears first: the accounts are known, and which to watch follows.
-        // The receiver is held in `inboxes`, so the send is not refused.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the receiver is held in `inboxes`, so the send is not refused"
+        )]
         let _ = self.tx.send(Note::Accounts(every));
     }
 
@@ -268,7 +272,10 @@ impl Fetcher {
     }
 
     pub(crate) fn tell(&self, account: AccountId, event: Event) {
-        // Fails only once the scheduler has stopped, and then nobody is left to tell.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "fails only once the scheduler has stopped, and then nobody is left to tell"
+        )]
         let _ = self.tx.send(Note::Event(account, event));
     }
 
@@ -287,7 +294,10 @@ impl Fetcher {
         if *every != now || *pushed != pushed_now {
             every.clone_from(&now);
             pushed.clone_from(&pushed_now);
-            // As `tell`.
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the send fails only once the scheduler has stopped, and then nobody is left to tell"
+            )]
             let _ = self.tx.send(Note::Accounts(now));
         }
     }
@@ -307,7 +317,10 @@ impl Fetcher {
                 .insert((account.clone(), path.clone()), next);
         });
         if effect == Some(FolderEffect::Fetch) {
-            // As `tell`.
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the send fails only once the scheduler has stopped, and then nobody is left to tell"
+            )]
             let _ = self.folders_tx.send((account, path, now));
         }
     }
@@ -347,6 +360,7 @@ pub fn ended(done: Result<PassEnd, String>) -> FolderEvent {
 /// Kept beside the link rather than in it, because the link is the scheduler's and an offer
 /// says nothing about when to try again. Every pass's end replaces it.
 pub fn offer_of(done: &Result<Vec<PassEnd>, String>, account: &AccountId) -> Option<Offer> {
+    // a pass that failed offers nothing
     done.as_ref().ok()?.iter().find_map(|end| match end {
         PassEnd::Failed {
             account: failed,
@@ -426,7 +440,10 @@ impl Host for ClientHost {
                 .tracker
                 .spawn_blocking(move || {
                     let said = move |_: AccountId, step: Progress| {
-                        // The scheduler stops listening only once it is gone.
+                        #[expect(
+                            clippy::let_underscore_must_use,
+                            reason = "the scheduler stops listening only once it is gone"
+                        )]
                         let _ = progress.send(step.event());
                     };
                     let hooks = Hooks {

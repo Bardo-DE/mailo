@@ -309,6 +309,7 @@ async fn exchange(
         response
             .headers()
             .get(name)
+            // a header that is not text is not there
             .and_then(|value| value.to_str().ok())
             .map(str::to_owned)
     };

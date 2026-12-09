@@ -527,6 +527,10 @@ async fn session(mut sock: tokio::net::TcpStream, drop: Maildrop, idling: Idling
                         break now;
                     }
                 };
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the fake server's client may have hung up first"
+                )]
                 let _ = sock
                     .write_all(format!("* {grown} EXISTS\r\n").as_bytes())
                     .await;
@@ -537,6 +541,10 @@ async fn session(mut sock: tokio::net::TcpStream, drop: Maildrop, idling: Idling
                     None => "* BAD DONE without IDLE\r\n".to_owned(),
                 }
             } else if upper.starts_with("LOGOUT") {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the fake server's client may have hung up first"
+                )]
                 let _ = sock
                     .write_all(format!("* BYE\r\n{tag} OK done\r\n").as_bytes())
                     .await;

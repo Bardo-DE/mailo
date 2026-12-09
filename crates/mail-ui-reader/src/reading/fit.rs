@@ -106,7 +106,6 @@ thread_local! {
 
 fn fit_of(page: u64, text: f32) -> Fit {
     // A text size is a step of a few, never negative.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     (page, (text * 1000.0).round() as u32)
 }
 

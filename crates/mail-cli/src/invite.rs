@@ -11,7 +11,6 @@ use mail_logic::invite::{repeats_words, say_when};
 use mail_logic::when::HourCycle;
 use mail_pim::ical::PartStat;
 use mail_pim::{Invite, Kind, Me, Revision};
-use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use super::{SqliteStore, Store};
@@ -98,9 +97,9 @@ pub fn describe(state: &InviteState, message: MessageId, clock: HourCycle) -> St
     };
     let mut out = format!("    {head}: {title}, {when}\n");
     if let Some(answered) = answered {
-        let _ = writeln!(out, "    you answered: {}", word(answered.attendance));
+        putln!(out, "    you answered: {}", word(answered.attendance));
     }
-    let _ = writeln!(out, "    see it with: mailo invite {message}");
+    putln!(out, "    see it with: mailo invite {message}");
     out
 }
 
@@ -113,7 +112,7 @@ pub fn render(
 ) -> String {
     let mut out = String::new();
     let title = invite.title.as_deref().unwrap_or("(no title)");
-    let _ = writeln!(out, "{title}");
+    putln!(out, "{title}");
     let status = match invite.kind {
         Kind::Request(Revision::First) => "an invitation".to_owned(),
         Kind::Request(Revision::Update { sequence }) => {
@@ -125,28 +124,28 @@ pub fn render(
         Kind::Counter => "an attendee proposing another time for your event".to_owned(),
         Kind::Refresh => "an attendee asking for the latest version of your event".to_owned(),
     };
-    let _ = writeln!(out, "  {status}");
+    putln!(out, "  {status}");
     if invite.recurrence_id.is_some() {
-        let _ = writeln!(out, "  about one occurrence of a repeating event");
+        putln!(out, "  about one occurrence of a repeating event");
     }
     let when = say_when(&invite.when, zone, clock);
-    let _ = writeln!(out, "  when:      {}", when.yours);
+    putln!(out, "  when:      {}", when.yours);
     if let Some(theirs) = &when.theirs {
-        let _ = writeln!(out, "             {theirs}, the organiser's time");
+        putln!(out, "             {theirs}, the organiser's time");
     }
     if let Some(repeats) = &invite.repeats {
-        let _ = writeln!(out, "  repeats:   {}", repeats_words(repeats));
+        putln!(out, "  repeats:   {}", repeats_words(repeats));
     }
     if let Some(location) = &invite.location {
-        let _ = writeln!(out, "  where:     {}", one_line(location));
+        putln!(out, "  where:     {}", one_line(location));
     }
     if let Some(organiser) = &invite.organiser {
-        let _ = writeln!(out, "  organiser: {}", party(organiser));
+        putln!(out, "  organiser: {}", party(organiser));
     }
     if !invite.attendees.is_empty() {
-        let _ = writeln!(out, "  attendees:");
+        putln!(out, "  attendees:");
         for attendee in &invite.attendees {
-            let _ = writeln!(
+            putln!(
                 out,
                 "    {}  {}",
                 party(&attendee.party),
@@ -155,18 +154,18 @@ pub fn render(
         }
     }
     if let Some(comment) = &invite.comment {
-        let _ = writeln!(out, "  comment:   {}", one_line(comment));
+        putln!(out, "  comment:   {}", one_line(comment));
     }
     match (&invite.me, answered) {
         (_, Some(answered)) => {
-            let _ = write!(out, "\nyou answered: {}", word(answered.attendance));
+            put!(out, "\nyou answered: {}", word(answered.attendance));
             if answered.sequence < invite.sequence {
                 out.push_str(" (to an earlier version)");
             }
             out.push('\n');
         }
         (Me::Invited { answer, .. }, None) if matches!(invite.kind, Kind::Request(_)) => {
-            let _ = writeln!(out, "\nyour answer: {}", partstat_word(*answer));
+            putln!(out, "\nyour answer: {}", partstat_word(*answer));
         }
         _ => {}
     }
@@ -176,7 +175,7 @@ pub fn render(
         );
     }
     if let Some(description) = &invite.description {
-        let _ = write!(out, "\n{}\n", description.trim_end());
+        put!(out, "\n{}\n", description.trim_end());
     }
     out
 }

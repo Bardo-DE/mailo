@@ -6,6 +6,7 @@
 //! half-overwritten one. The domain is a checked DNS name ([`super::normalise`]), so it is a
 //! safe file name. Written through a temporary file and a rename.
 
+use crate::error::Logged;
 use jiff::{SignedDuration, Timestamp};
 use sha2::Digest as _;
 use std::path::{Path, PathBuf};
@@ -93,7 +94,7 @@ pub fn remember(
         && is_hex(&old)
     {
         // Best-effort cleanup: a stale picture left behind is only disk, never shown again.
-        let _ = std::fs::remove_file(png_path(dir, &domain, &old));
+        std::fs::remove_file(png_path(dir, &domain, &old)).or_log("removing a stale logo");
     }
     Ok(())
 }

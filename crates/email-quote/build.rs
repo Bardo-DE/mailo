@@ -1,8 +1,6 @@
 //! Reads `attribution.toml` and writes it out as a table of `Language`s, so the crate parses
 //! nothing and depends on nothing when it runs.
 
-use std::fmt::Write as _;
-
 fn main() {
     println!("cargo:rerun-if-changed=attribution.toml");
     println!("cargo:rerun-if-changed=build.rs");
@@ -32,13 +30,12 @@ fn main() {
             .map(|phrase| phrase.as_str().expect("a phrase is a string").to_owned())
             .collect();
         // `{:?}` of a string is a Rust string literal.
-        let _ = writeln!(
-            out,
-            "    Language {{ name: {:?}, phrases: &{:?}, example: {:?} }},",
+        out.push_str(&format!(
+            "    Language {{ name: {:?}, phrases: &{:?}, example: {:?} }},\n",
             string("name"),
             phrases,
             string("example"),
-        );
+        ));
     }
     out.push_str("];\n");
     let dir = std::env::var("OUT_DIR").expect("cargo sets OUT_DIR");

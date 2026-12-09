@@ -185,6 +185,7 @@ pub fn remember(
                 })?;
             file.get("registrations")
                 .and_then(|r| r.as_array().cloned())
+                // a file with no registrations list registers none
                 .unwrap_or_default()
         }
     };

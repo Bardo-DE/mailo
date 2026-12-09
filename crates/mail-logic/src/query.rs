@@ -392,6 +392,7 @@ fn midnight(value: &str, zone: &jiff::tz::TimeZone) -> Option<Timestamp> {
     // A value that is no date is no bound, and a midnight past the last instant is none either.
     let date = Date::strptime("%Y-%m-%d", value).ok()?;
     zone.to_timestamp(date.to_datetime(jiff::civil::Time::midnight()))
+        // a midnight past the last instant is no bound
         .ok()
 }
 

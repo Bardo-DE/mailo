@@ -60,6 +60,7 @@ fn pem_certs(bytes: &[u8]) -> Vec<Certificate> {
     {
         return Vec::new();
     }
+    // a bundle with no readable certificate has no roots
     read_certs(bytes).unwrap_or_default()
 }
 

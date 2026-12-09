@@ -5,6 +5,7 @@
 use dioxus::prelude::*;
 use jiff::Timestamp;
 use mail_client::Client;
+use mail_client::Logged;
 use mail_domain::DraftId;
 
 use super::life;
@@ -96,7 +97,7 @@ pub fn use_desk(today: Signal<Today>, spaces: Signal<Spaces>, dirs: Option<Windo
 
 fn save_today(desk: Desk) {
     if let Some(dirs) = desk.dirs.peek().as_ref() {
-        let _ = mail_ui_kit::today::save(&dirs.state, &desk.today.peek());
+        mail_ui_kit::today::save(&dirs.state, &desk.today.peek()).or_log("saving the today list");
     }
 }
 

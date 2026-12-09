@@ -95,6 +95,7 @@ fn automaton(patterns: &[&str]) -> Option<AhoCorasick> {
         .match_kind(MatchKind::Standard)
         // Patterns too large to build an automaton from highlight nothing.
         .build(patterns)
+        // patterns too large for an automaton highlight nothing
         .ok()
 }
 

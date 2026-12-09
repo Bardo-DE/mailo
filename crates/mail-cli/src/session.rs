@@ -91,6 +91,10 @@ where
             // Gone only with this thread, which is not a write to say anything about.
             let watching = file.as_deref().and_then(|file| {
                 mail_client::on_write(file, move || {
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "the fake server's client may have hung up first"
+                    )]
                     let _ = tx.send(());
                 })
             });

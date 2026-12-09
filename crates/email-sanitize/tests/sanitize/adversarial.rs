@@ -424,7 +424,10 @@ mod any_markup {
             },
             TokenizerOpts::default(),
         );
-        // The whole input is queued, so the tokenizer never stops to ask for more.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the whole input is queued, so the tokenizer never stops to ask for more"
+        )]
         let _ = tokenizer.feed(&queue);
         tokenizer.end();
         let sink = tokenizer.sink;

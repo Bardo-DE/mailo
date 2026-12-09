@@ -54,6 +54,10 @@ async fn smtp() -> (u16, Delivered) {
             tokio::spawn(async move {
                 let (read, mut write) = sock.into_split();
                 let mut lines = BufReader::new(read).lines();
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the fake server's client may have hung up first"
+                )]
                 let _ = write.write_all(b"220 smtp.example ESMTP\r\n").await;
                 let (mut data, mut body) = (false, String::new());
                 while let Ok(Some(line)) = lines.next_line().await {
@@ -61,6 +65,10 @@ async fn smtp() -> (u16, Delivered) {
                         if line == "." {
                             data = false;
                             seen.lock().unwrap().push(std::mem::take(&mut body));
+                            #[expect(
+                                clippy::let_underscore_must_use,
+                                reason = "the fake server's client may have hung up first"
+                            )]
                             let _ = write.write_all(b"250 2.0.0 queued\r\n").await;
                         } else {
                             body.push_str(line.strip_prefix('.').unwrap_or(&line));
@@ -77,6 +85,10 @@ async fn smtp() -> (u16, Delivered) {
                         data = true;
                         b"354 go on\r\n"
                     } else if upper.starts_with("QUIT") {
+                        #[expect(
+                            clippy::let_underscore_must_use,
+                            reason = "the fake server's client may have hung up first"
+                        )]
                         let _ = write.write_all(b"221 bye\r\n").await;
                         return;
                     } else {

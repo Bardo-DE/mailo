@@ -202,6 +202,7 @@ fn conversation(summary: &ThreadSummary, own: &Own, labels: &HashMap<LabelId, St
             .from
             .as_ref()
             .map(|from| from.shown().to_owned())
+            // No sender: an empty subtitle.
             .unwrap_or_default(),
         some => some
             .iter()
