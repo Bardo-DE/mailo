@@ -12,9 +12,9 @@
 
 use super::{Command, Consent};
 use mail_accounts::discover::{Failed, Found, Gap};
-use mail_core::account::Setup;
 use mail_domain::presets::Preset;
 use mail_domain::{AuthPlan, Incoming, OAuthIssuer, Outgoing, Tls, Username};
+use mail_logic::account::Setup;
 use std::fmt::Write as _;
 
 /// What was found, for the user to judge.
@@ -115,7 +115,7 @@ pub fn failed(failure: &Failed) -> String {
 /// The servers of `address`, looked up over the network, or what to tell the person when there are
 /// none. The `lookup` of [`show`] and [`before_add`].
 pub fn lookup(address: &str) -> Result<Found, String> {
-    use mail_core::discover::Looked;
+    use mail_accounts::discover::offer::Looked;
     match mail_os::process::block_on(mail_core::discover::resolve(
         address,
         jiff::Timestamp::now(),

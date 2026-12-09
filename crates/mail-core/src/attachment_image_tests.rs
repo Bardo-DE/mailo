@@ -1,4 +1,5 @@
 use super::*;
+use mail_logic::attachment_image::{LARGE, PDF_PAGE, SMALL};
 
 /// Two pages: 200 × 100 points with a blue band, then 200 × 300 with a red one.
 const TWO_PAGES: &[u8] = include_bytes!("../tests/fixtures/two-pages.pdf");

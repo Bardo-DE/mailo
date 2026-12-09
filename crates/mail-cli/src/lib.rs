@@ -4,10 +4,11 @@
 //! methods.
 
 use jiff::tz::TimeZone;
-use mail_core::account::{Receive, Setup};
+use mail_core::account::Receive;
 use mail_core::{Mail, SqliteStore, Store};
 use mail_domain::AccountId;
 use mail_domain::*;
+use mail_logic::account::Setup;
 use mail_logic::when::Stamp;
 use std::fmt::Write as _;
 
@@ -173,12 +174,12 @@ pub enum Command {
     WriteSchema { dir: std::path::PathBuf },
     /// Turn new-mail notifications on or off, or say which they are.
     Notify {
-        set: Option<mail_core::notify::Setting>,
+        set: Option<mail_logic::notify::Setting>,
     },
     /// Keep an account's mail offline in full, or not, or say where each account stands.
     Offline {
         address: Option<String>,
-        set: Option<mail_core::offline::Keep>,
+        set: Option<mail_logic::offline::Keep>,
     },
     /// Run the daemon, or stop the one that is running.
     Daemon { stop: bool },
@@ -224,7 +225,7 @@ pub enum Command {
     /// Thunderbird profile, kept locally or uploaded into a mailbox.
     Import {
         path: std::path::PathBuf,
-        into: mail_core::import::Destination,
+        into: mail_logic::transfer::Destination,
     },
     /// Messages chosen as `search` chooses them, written to files.
     Export {
@@ -513,10 +514,10 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         "notify" => match args.get(1).map(String::as_str) {
             None => Ok(Command::Notify { set: None }),
             Some("on") => Ok(Command::Notify {
-                set: Some(mail_core::notify::Setting::On),
+                set: Some(mail_logic::notify::Setting::On),
             }),
             Some("off") => Ok(Command::Notify {
-                set: Some(mail_core::notify::Setting::Off),
+                set: Some(mail_logic::notify::Setting::Off),
             }),
             Some(other) => Err(format!(
                 "notify takes on or off, not {other:?}\n\n{}",
@@ -526,8 +527,8 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         "offline" => {
             let set = match args.get(2).map(String::as_str) {
                 None => None,
-                Some("on") => Some(mail_core::offline::Keep::Everything),
-                Some("off") => Some(mail_core::offline::Keep::Bodies),
+                Some("on") => Some(mail_logic::offline::Keep::Everything),
+                Some("off") => Some(mail_logic::offline::Keep::Bodies),
                 Some(other) => {
                     return Err(format!(
                         "offline takes on or off, not {other:?}\n\n{}",
@@ -1033,12 +1034,12 @@ fn parse_import(args: &[String]) -> Result<Command, String> {
     match words.as_slice() {
         [path] => Ok(Command::Import {
             path: (*path).into(),
-            into: mail_core::import::Destination::Local,
+            into: mail_logic::transfer::Destination::Local,
         }),
         [path, "--to-mailbox", account, folder] | ["--to-mailbox", account, folder, path] => {
             Ok(Command::Import {
                 path: (*path).into(),
-                into: mail_core::import::Destination::Mailbox {
+                into: mail_logic::transfer::Destination::Mailbox {
                     account: (*account).to_owned(),
                     folder: (*folder).to_owned(),
                 },

@@ -6,7 +6,7 @@
 //! adds its named faces ([`document_with`]) and, for a conversation whose remote images the
 //! reader consented to, those images ([`Pictures`]).
 
-pub use mail_logic::html_document::{LABELS, Pictures, Printed};
+use mail_logic::html_document::{LABELS, Pictures, Printed};
 
 use crate::error::CoreError;
 use crate::error::Logged;
@@ -182,7 +182,7 @@ const MAX_STEM: usize = 200;
 /// name is, with `.html` on the end.
 ///
 /// A slash in a subject is punctuation (`Q1/Q2 figures`), not a directory, so it becomes a
-/// dash before [`crate::attach::safe_name`] would otherwise keep only what follows it.
+/// dash before [`mail_logic::attach::safe_name`] would otherwise keep only what follows it.
 pub fn file_name(subject: &str) -> String {
     file_name_with(subject, "html")
 }
@@ -205,7 +205,7 @@ pub fn file_name_with(subject: &str, extension: &str) -> String {
         }
         short.push(c);
     }
-    crate::attach::safe_name(&format!("{}.{extension}", short.trim_end()))
+    mail_logic::attach::safe_name(&format!("{}.{extension}", short.trim_end()))
 }
 
 /// Write `printed` into `dir` under its subject's name, never over a file already there.

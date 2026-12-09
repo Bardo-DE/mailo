@@ -8,10 +8,11 @@
 
 use crate::support::{account, caps, now};
 use mail_core::engine::AccountEngine;
-use mail_core::offline::Keep;
+use mail_core::sync;
 use mail_core::sync::report::{AccountReport, PassEnd};
-use mail_core::sync::{self, Configured};
 use mail_domain::*;
+use mail_logic::accounts::Configured;
+use mail_logic::offline::Keep;
 use mail_proto::{Backend, IoReady, Progress, ProtoOutcome};
 use mail_store::{SqliteStore, Store};
 use std::sync::{Arc, Mutex};
@@ -253,9 +254,9 @@ async fn one_pass(keep: Keep) -> Passed {
         plan,
         caps: caps(),
         keep,
-        every: mail_core::offline::Every::default(),
-        window: mail_core::offline::Window::default(),
-        remove: mail_core::offline::Remove::default(),
+        every: mail_logic::offline::Every::default(),
+        window: mail_logic::offline::Window::default(),
+        remove: mail_logic::offline::Remove::default(),
         junk: mail_logic::junk::Policy::default(),
     };
     let (_tx, mut cancel) = tokio::sync::watch::channel(false);

@@ -24,10 +24,9 @@ mod remove;
 mod switch;
 
 pub use advice::{no_client_id, no_credential};
-pub use direct::{Direct, Mode, SignInError, sign_in_with};
-pub use mail_accounts::add_account as draft;
-pub use mail_logic::account::{ClientRecord, GraphSetup, MicrosoftRoute, Outcome, Setup};
-pub use remove::{RemoveError, Removed, remove};
+pub use direct::{Direct, sign_in_with};
+use mail_logic::account::{ClientRecord, GraphSetup, MicrosoftRoute, Outcome, RemoveError, Setup};
+pub use remove::{Removed, remove};
 pub use switch::{graph_offer, switch_to_graph};
 
 /// How a Microsoft 365 account receives: `--receive imap`, `--receive graph`, or neither named.
@@ -160,8 +159,8 @@ pub async fn add(
     let token = env.jmap_token.clone();
     let bearer;
     let (manual, secret) = match (account.manual, token) {
-        (Some(crate::account::Setup::Jmap { session, login, .. }), Some(token)) => {
-            bearer = crate::account::Setup::Jmap {
+        (Some(mail_logic::account::Setup::Jmap { session, login, .. }), Some(token)) => {
+            bearer = mail_logic::account::Setup::Jmap {
                 session: session.clone(),
                 login: login.clone(),
                 auth: HttpAuth::Bearer,
@@ -227,7 +226,7 @@ impl std::fmt::Debug for Credentials<'_> {
 pub async fn add_with_password(
     store: &SqliteStore,
     address: &str,
-    manual: Option<&crate::account::Setup>,
+    manual: Option<&mail_logic::account::Setup>,
     microsoft: bool,
     graph: bool,
     now: jiff::Timestamp,
@@ -300,15 +299,15 @@ pub async fn add_receiving(
         _ if microsoft => mail_domain::presets::microsoft_preset(&address, now),
         // Explicit servers win over the table. Someone who names a host means that host, even
         // for a domain a preset happens to cover.
-        Some(crate::account::Setup::Imap(manual)) => {
+        Some(mail_logic::account::Setup::Imap(manual)) => {
             mail_domain::presets::manual(&address, manual, now)
         }
-        Some(crate::account::Setup::Pop3(manual)) => {
+        Some(mail_logic::account::Setup::Pop3(manual)) => {
             mail_domain::presets::manual_pop3(&address, manual, now)
         }
         // The secret in `credentials.password` is a password sent as HTTP Basic, or a bearer
         // token, as the setup says.
-        Some(crate::account::Setup::Jmap {
+        Some(mail_logic::account::Setup::Jmap {
             session: Some(session),
             login,
             auth,
@@ -323,12 +322,12 @@ pub async fn add_receiving(
         }
         // Discovery fills the URL in before this runs (`discover::before_add_jmap`); a caller
         // that skipped it gets told how to name the server instead.
-        Some(crate::account::Setup::Jmap { session: None, .. }) => {
+        Some(mail_logic::account::Setup::Jmap { session: None, .. }) => {
             return Err(CoreError::NoJmapSession { address });
         }
         // Found by discovery and already shown to the user, who said yes. The address is set
         // again because it is the one normalised here that the stored column will hold.
-        Some(crate::account::Setup::Discovered(found)) => {
+        Some(mail_logic::account::Setup::Discovered(found)) => {
             let mut preset = (**found).clone();
             preset.plan.address = address.clone();
             preset
@@ -821,7 +820,7 @@ mod tests {
     fn add(
         store: &SqliteStore,
         address: &str,
-        manual: Option<&crate::account::Setup>,
+        manual: Option<&mail_logic::account::Setup>,
         microsoft: bool,
         graph: bool,
         receive: crate::account::Receive,

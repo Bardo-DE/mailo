@@ -11,12 +11,13 @@
 //! names both.
 
 use crate::error::CoreError;
-use crate::message::{Protection, Scheme};
-use crate::pgp::{Ask, OpenPgp};
+use crate::pgp::OpenPgp;
 use crate::smime::Smime;
 use email_crypto::openpgp::Fingerprint;
 use jiff::Timestamp;
 use mail_domain::*;
+use mail_logic::protection::Ask;
+use mail_logic::protection::{Protection, Scheme};
 use mail_mime::Parsed;
 use mail_store::SqliteStore;
 

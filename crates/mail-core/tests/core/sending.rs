@@ -7,8 +7,9 @@
 use crate::support::account;
 use jiff::Timestamp;
 use mail_core::CoreError;
-use mail_core::compose::{self, Leaves};
+use mail_core::compose;
 use mail_domain::*;
+use mail_logic::compose::Leaves;
 use mail_store::{SqliteStore, Store};
 
 const ME: IdentityId = IdentityId::from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000b1"));
@@ -193,7 +194,7 @@ fn queue_remind(
     compose::queue_reminding(
         store,
         &mail_secrets::Vault::in_memory(),
-        &mail_core::pgp::no_passphrase,
+        &mail_logic::protection::no_passphrase,
         (draft, mail_logic::picture::PictureSize::Actual),
         (leaves, remind),
         now,

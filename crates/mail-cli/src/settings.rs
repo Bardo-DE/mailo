@@ -8,7 +8,7 @@ use mail_ui_model::settings::{self, NewMail};
 /// directory there is nowhere they are kept, and it says so rather than guess.
 pub fn notify(
     root: Option<&ConfigRoot>,
-    set: Option<mail_core::notify::Setting>,
+    set: Option<mail_logic::notify::Setting>,
 ) -> Result<String, String> {
     let Some(root) = root else {
         return Err("no config directory to keep the setting in: set HOME".to_owned());
@@ -34,7 +34,7 @@ pub fn notify(
 #[cfg(test)]
 mod tests {
     use super::notify;
-    use mail_core::notify::Setting;
+    use mail_logic::notify::Setting;
     use mail_ui_model::settings::ConfigRoot;
 
     #[test]

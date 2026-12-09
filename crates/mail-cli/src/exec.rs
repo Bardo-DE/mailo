@@ -465,11 +465,11 @@ pub fn execute(
         };
         let notifier = notices
             .as_ref()
-            .map(|notices| notices as &dyn mail_core::notify::Notifier);
+            .map(|notices| notices as &dyn mail_logic::notify::Notifier);
         let whom = || {
             notices
                 .as_ref()
-                .map_or(mail_core::notify::Whom::Everyone, |notices| notices.whom())
+                .map_or(mail_logic::notify::Whom::Everyone, |notices| notices.whom())
         };
         // A Sync asked for at the watch's door (`ipc::watching`) is a pass now, here.
         let asked = Some(watching.asked());

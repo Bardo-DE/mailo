@@ -1,11 +1,12 @@
 //! `add_with_password` puts the password in the credential store it is handed and nowhere else.
 
 use crate::Environment;
-use crate::account::{Credentials, Outcome, add_with_password};
+use crate::account::{Credentials, add_with_password};
 use crate::support_tests::{now, pop3};
 use account_core::Credential;
 use account_core::SecretText;
 use mail_domain::AccountId;
+use mail_logic::account::Outcome;
 use mail_logic::password::Password;
 use mail_secrets::ClientRegistry;
 use mail_store::SqliteStore;
@@ -128,7 +129,7 @@ fn a_jmap_bearer_token_goes_where_a_password_would_and_the_plan_says_bearer() {
     let said = crate::support_tests::block_on(add_with_password(
         &store,
         "me@example.test",
-        Some(&crate::account::Setup::Jmap {
+        Some(&mail_logic::account::Setup::Jmap {
             session: Some("https://jmap.example.test/.well-known/jmap".to_owned()),
             login: None,
             auth: mail_domain::HttpAuth::Bearer,

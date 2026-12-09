@@ -74,7 +74,7 @@ impl Dialogs {
                     .add_filter("vCard", &["vcf", "vcard"])
                     .pick_files()
                     .unwrap_or_default(),
-                // What `mail_core::compose::shows_inline` takes.
+                // What `mail_logic::compose::shows_inline` takes.
                 Ask::Images => dialog
                     .add_filter(
                         mail_ui_model::copy::fields::PICTURES,

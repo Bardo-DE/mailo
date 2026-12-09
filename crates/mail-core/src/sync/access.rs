@@ -17,12 +17,12 @@ mod jmap;
 mod local;
 mod pop3;
 
-use super::live::Lost;
 use super::report::{Done, Emit, Failure};
 use super::run::Run;
 use super::{Configured, Mode, inbox_and_sent};
 use crate::error::CoreError;
 use mail_domain::{Filter, Incoming, LabelId, MailboxRef, MessageId};
+use mail_logic::schedule::Lost;
 use mail_net::time::Clock;
 use mail_proto::Storage;
 use mail_runtime::{Cancel, RuntimeError, Searched, Woke};

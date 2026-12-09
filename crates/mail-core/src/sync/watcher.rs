@@ -9,16 +9,15 @@
 
 use super::report::{Hooks, PassEnd, Progress, Watched, outcome};
 use super::{Announce, live};
-use crate::engine::schedule::{
-    Change, Daemon, End, Host, ListenCall, Local, Lost, Note, PassCall, Schedule, Scheduler,
-};
+use crate::engine::schedule::{Change, End, Host, ListenCall, Local, Note, PassCall, Scheduler};
 use crate::error::{CoreError, Logged};
 use crate::fetch::{Event, Trigger};
 use crate::mail::{Clock, Mail, SyncOps};
-use crate::notify::{Notifier, Whom};
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_logic::junk::Policy;
+use mail_logic::notify::{Notifier, Whom};
+use mail_logic::schedule::{Daemon, Lost, Schedule};
 use mail_runtime::wanted::Wanted;
 use std::cell::RefCell;
 use std::collections::BTreeMap;

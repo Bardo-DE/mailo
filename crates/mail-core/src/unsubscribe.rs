@@ -13,7 +13,7 @@
 //!   `mailo drafts` until it has;
 //! - a web page: reported, never fetched. Opening it is the person's decision.
 
-pub use mail_logic::unsubscribe::{Found, Outcome};
+use mail_logic::unsubscribe::{Found, Outcome};
 
 use crate::error::CoreError;
 use crate::error::Logged;

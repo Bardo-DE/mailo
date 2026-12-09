@@ -25,7 +25,7 @@
 //! the relay's WebSocket (`mail_runtime::graph::push`) at the floor of its poll interval, so the
 //! relay only brings new mail sooner, and a relay that cannot be reached leaves it polling.
 //!
-//! And only an account checked automatically ([`crate::offline::Every::Automatic`]): one the
+//! And only an account checked automatically ([`mail_logic::offline::Every::Automatic`]): one the
 //! person set to an interval is polled at it, and one set to manually holds no connection at all.
 
 use super::access::{Access, Wait, access};
@@ -71,7 +71,8 @@ pub fn extra_idle(caps: &AccountCaps) -> usize {
         .min(EXTRA_IDLE)
 }
 
-pub use crate::engine::schedule::{Heard, Lost};
+pub use crate::engine::schedule::Heard;
+use mail_logic::schedule::Lost;
 
 impl From<Failure> for Lost {
     fn from(failure: Failure) -> Self {
@@ -102,7 +103,7 @@ pub use crate::engine::schedule::Hold;
 pub fn pushes(account: &Configured) -> bool {
     account.plan.incoming.caps().pushes
         && matches!(account.caps.watch, WatchMode::Idle)
-        && account.every == crate::offline::Every::Automatic
+        && account.every == mail_logic::offline::Every::Automatic
 }
 
 /// Every account that can be waited on, as `accounts` describe them: the ones that push, and the
@@ -113,7 +114,7 @@ pub fn pushing(store: &SqliteStore, accounts: &Accounts) -> Vec<AccountId> {
         .filter_map(super::Configured::of)
         .filter(|account| {
             pushes(account)
-                || (account.every == crate::offline::Every::Automatic
+                || (account.every == mail_logic::offline::Every::Automatic
                     && super::graph_push::relayed(store, account))
         })
         .map(|account| account.id)

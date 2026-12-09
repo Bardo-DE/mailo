@@ -6,7 +6,7 @@
 //! with `rules run`. Where the account's server takes Sieve, `mailo sieve push` puts the ones
 //! it can run there too; see [`server`].
 
-pub use mail_logic::rules::ListedRule;
+use mail_logic::rules::ListedRule;
 
 pub mod block;
 pub mod guard;
@@ -56,7 +56,7 @@ pub enum RulesCmd {
 pub(crate) fn pick(
     accounts: &Accounts,
     named: Option<&str>,
-) -> Result<crate::sync::Configured, CoreError> {
+) -> Result<mail_logic::accounts::Configured, CoreError> {
     let mut accounts = crate::sync::connected(accounts);
     match named {
         Some(address) => {
@@ -265,7 +265,7 @@ fn named_rule(
     accounts: &Accounts,
     name: &str,
     account: Option<&str>,
-) -> Result<(crate::sync::Configured, Rule), CoreError> {
+) -> Result<(mail_logic::accounts::Configured, Rule), CoreError> {
     let account = pick(accounts, account)?;
     let rule = store
         .rules(account.id.clone())?

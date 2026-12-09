@@ -13,7 +13,7 @@ use mail_domain::*;
 use super::pgp_tests::{ME, arrive, lines, reader, reader_looking, seals, shows, until};
 use crate::ui::fixtures::seeded;
 use crate::ui::fixtures::smime_support::{Person, identity, pki, rng, stranger_pki};
-use mail_client::testing::core::smime::Protected;
+use mail_logic::protection::smime::Protected;
 use mail_ui_kit::pgp::{Said, Tone, doubt, said_smime};
 
 const BEA: &str = "bea@example.test";

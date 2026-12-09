@@ -545,9 +545,9 @@ pub struct Shell {
     /// of single messages ([`Self::threading`]). `None` shows the conversation whole. Belongs to
     /// the open conversation: [`Self::open`], [`Self::select`] and [`Self::close`] drop it.
     pub focus: Option<MessageId>,
-    /// The places listed a message to a row, by [`mail_core::conversation::place_key`]: the window's
+    /// The places listed a message to a row, by [`mail_logic::conversation::place_key`]: the window's
     /// `window.single_messages`, which the window keeps in step with the file. A saved view keeps
-    /// its own choice in the view ([`mail_core::conversation::threading_of`]).
+    /// its own choice in the view ([`mail_logic::conversation::threading_of`]).
     pub single: Vec<String>,
     /// The sidebar list the open thread was opened from, if one was. The sidebar has one
     /// selected row: that list's row for the thread while this holds, the place otherwise.
@@ -1048,7 +1048,7 @@ impl Shell {
     }
 
     /// Whether the list shows conversations or a message to a row: the place's own choice
-    /// ([`mail_core::conversation::threading_of`]). A search lists conversations whatever the place
+    /// ([`mail_logic::conversation::threading_of`]). A search lists conversations whatever the place
     /// says, since it replaces the place ([`Self::query`]).
     pub fn threading(&self) -> Threading {
         match self.places.get(self.selected) {

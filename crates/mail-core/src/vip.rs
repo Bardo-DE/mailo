@@ -8,14 +8,14 @@
 //! of them wrote in ([`Filter::Vip`], which asks the store's list whenever it is run, so a saved
 //! view or a rule follows the list), the VIPs place lists them, a row and the reader mark their
 //! name, and "Notify for: VIPs only" announces their mail alone
-//! ([`crate::notify::Whom`]).
+//! ([`mail_logic::notify::Whom`]).
 
 use crate::error::{CoreError, Logged};
 use mail_store::Store;
 
 pub use mail_store::Vip;
 
-pub use mail_logic::vip::{Mark, Vips, toggled};
+use mail_logic::vip::{Mark, Vips};
 
 /// The VIPs the store holds, or none when it cannot say: a list that cannot be read marks
 /// nobody, and is logged.
@@ -70,6 +70,7 @@ pub fn set(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mail_logic::vip::toggled;
     use mail_store::MemoryStore;
 
     #[test]

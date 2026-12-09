@@ -83,7 +83,7 @@ pub struct WindowSettings {
         section = "Message list"
     )]
     pub group_by_date: GroupByDate,
-    /// The places listed a message to a row, each by its `mail_core::conversation::place_key`:
+    /// The places listed a message to a row, each by its `mail_logic::conversation::place_key`:
     /// Organise by Conversation turned off in the list's ⋯ for each. Only the exceptions are
     /// kept, since a place lists conversations until told otherwise; a saved view keeps its own
     /// choice in the view. Not a key of the schema: a place's key means nothing in the Settings
@@ -91,7 +91,7 @@ pub struct WindowSettings {
     #[settings(skip)]
     pub single_messages: Vec<String>,
     /// The order each place's list was last sorted in from the list's ⋯, by the place's key
-    /// (`mail_core::conversation::place_key`). A saved view keeps its order on the view instead. Not a
+    /// (`mail_logic::conversation::place_key`). A saved view keeps its order on the view instead. Not a
     /// key: nobody sets it from a Settings page, and the Settings app shows no map.
     #[settings(skip)]
     pub sorts: std::collections::BTreeMap<String, ListOrder>,

@@ -17,7 +17,7 @@ mod refresh;
 #[cfg(test)]
 mod tests;
 
-pub use cache::{Loaded, file_stem, read};
+pub use cache::{file_stem, read};
 pub use refresh::{fetch_if_missing, missing, providers_of, refresh};
 
 use mail_domain::{Retry, Retryable};

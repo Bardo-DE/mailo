@@ -15,7 +15,7 @@ impl Access for Local {
         Box::pin(std::future::ready(Ok(Done::default())))
     }
 
-    fn mailboxes(&self, _: &crate::sync::Configured, _: &[Folder]) -> Vec<MailboxRef> {
+    fn mailboxes(&self, _: &mail_logic::accounts::Configured, _: &[Folder]) -> Vec<MailboxRef> {
         Vec::new()
     }
 }

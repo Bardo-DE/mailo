@@ -23,7 +23,7 @@ use mail_domain::AccountId;
 use mail_store::{Offline, Store};
 use std::path::Path;
 
-pub use mail_logic::offline::{Every, FILE_NAME, Keep, Kept, Remove, Window};
+use mail_logic::offline::{FILE_NAME, Keep, Kept};
 
 /// The stored setting, or every account off when there is none or it cannot be read. The window
 /// and the command line ask about a file that cannot be read ([`damage`]) before anything runs
@@ -71,7 +71,7 @@ pub fn said(offline: &Offline) -> String {
             } else {
                 "attachments"
             },
-            crate::attach::human_size(offline.remote_bytes)
+            mail_domain::human_size(offline.remote_bytes)
         ));
     }
     out
@@ -147,6 +147,7 @@ pub fn standing(
 mod tests {
     use super::*;
     use mail_domain::id::account_id_from_uuid;
+    use mail_logic::offline::{Every, Remove, Window};
 
     fn acct_ada() -> AccountId {
         account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000a1"))

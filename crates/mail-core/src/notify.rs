@@ -16,10 +16,8 @@
 
 pub mod floor;
 
-pub use mail_logic::notify::{
-    ARCHIVE_ACTION, Act, DEFAULT_ACTION, Heard, Interest, Notification, Notifier, ONE_BY_ONE,
-    Opens, Places, Quiet, REPLY_ACTION, Setting, Sound, Verdict, Whom, act_for, batch, heard,
-    verdict,
+use mail_logic::notify::{
+    Heard, Interest, Notifier, Places, Setting, Verdict, Whom, batch, heard, verdict,
 };
 
 use crate::error::CoreError;
@@ -206,8 +204,9 @@ pub fn own_addresses(store: &SqliteStore) -> Result<Own, CoreError> {
 mod tests {
     use super::*;
     use crate::support_tests::account;
-    use crate::vip::Vips;
     use mail_domain::{MailboxRole, ReadState, Snooze, ThreadId};
+    use mail_logic::notify::Quiet;
+    use mail_logic::vip::Vips;
 
     use mail_domain::{Address, Body, MessageKey, Star};
 

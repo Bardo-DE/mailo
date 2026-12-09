@@ -26,8 +26,8 @@
 //! with no window. Only the launched window starts any of this: a test's window (`ui::native::
 //! contexts`, the harness) never does.
 //!
-//! [`Schedule::Watch`]: mail_core::engine::schedule::Schedule::Watch
-//! [`Daemon::Holding`]: mail_core::engine::schedule::Daemon::Holding
+//! [`Schedule::Watch`]: mail_logic::schedule::Schedule::Watch
+//! [`Daemon::Holding`]: mail_logic::schedule::Daemon::Holding
 
 use mail_agent::ipc::watching::{Refused, Watching};
 use mail_cli::exec::AGAIN;

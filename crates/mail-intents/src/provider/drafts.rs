@@ -27,7 +27,7 @@ fn addresses(text: Option<&str>) -> Result<Vec<Address>, AppRefusal> {
 
 /// An address as a person reads it.
 fn shown(address: &Address) -> String {
-    compose::addresses::join_addresses(std::slice::from_ref(address))
+    mail_logic::compose::addresses::join_addresses(std::slice::from_ref(address))
 }
 
 impl Provider {
@@ -91,7 +91,7 @@ impl Provider {
         let queued = compose::send_with(
             &self.store,
             &self.secrets,
-            &mail_core::pgp::no_passphrase,
+            &mail_logic::protection::no_passphrase,
             draft.id,
             self.clock.now(),
         );
@@ -182,7 +182,7 @@ impl Provider {
                 compose::send_with(
                     &self.store,
                     &self.secrets,
-                    &mail_core::pgp::no_passphrase,
+                    &mail_logic::protection::no_passphrase,
                     draft.id,
                     self.clock.now(),
                 )

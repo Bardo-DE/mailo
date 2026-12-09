@@ -7,9 +7,10 @@
 use crate::support::account;
 use jiff::Timestamp;
 use mail_core::CoreError;
-use mail_core::compose::{self, Answer, Quote, Saying};
-use mail_core::signature::Placement;
+use mail_core::compose::{self, Saying};
 use mail_domain::*;
+use mail_logic::compose::{Answer, Quote};
+use mail_logic::signature::Placement;
 use mail_store::{SqliteStore, Store};
 
 const ME: IdentityId = IdentityId::from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000b1"));

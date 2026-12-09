@@ -277,9 +277,9 @@ fn a_locked_openpgp_key_is_known_by_the_sends_typed_error() {
     let refused = mail_ui_compose::compose::life::queue(
         &crate::ui::fixtures::client(&store),
         &secrets.clone(),
-        &mail_client::testing::core::pgp::no_passphrase,
+        &mail_logic::protection::no_passphrase,
         draft.id,
-        mail_client::testing::core::compose::Leaves::Now,
+        mail_logic::compose::Leaves::Now,
         jiff::Timestamp::now(),
     )
     .unwrap_err();
@@ -292,7 +292,7 @@ fn a_locked_openpgp_key_is_known_by_the_sends_typed_error() {
         &secrets.clone(),
         &wrong,
         draft.id,
-        mail_client::testing::core::compose::Leaves::Now,
+        mail_logic::compose::Leaves::Now,
         jiff::Timestamp::now(),
     )
     .unwrap_err();

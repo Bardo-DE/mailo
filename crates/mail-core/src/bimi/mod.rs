@@ -12,7 +12,7 @@
 //! root: those shipped in `roots.pem`, and any the user keeps in `bimi-roots.pem` beside
 //! `bimi.json`.
 
-pub use mail_logic::bimi::{Setting, domain_of};
+use mail_logic::bimi::{Setting, domain_of};
 
 use email_crypto::smime::{Certificate, read_certs};
 use email_headers::AuthenticationResults;

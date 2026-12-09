@@ -11,7 +11,7 @@
 //! and the stored messages and attachment parts nothing else uses. Nothing on the server is
 //! touched, and keys and certificates stay: they are the user's, not the account's.
 
-pub use mail_logic::account::RemoveError;
+use mail_logic::account::RemoveError;
 
 use mail_domain::AccountId;
 use mail_store::{Freed, SqliteStore};

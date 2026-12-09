@@ -4,13 +4,14 @@
 //! Public keys go to the store, secret halves to the OS keyring through `mail_runtime::pgp`.
 //! Nothing here writes a secret key anywhere else.
 
-use super::{PgpError, WithSecret, epoch_changed};
+use super::{PgpError, epoch_changed};
 use crate::error::Logged;
 use email_crypto::openpgp::{self, Fingerprint, Key, PublicKey, SecretKey};
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
+use mail_logic::protection::{Ask, WithSecret};
 use mail_runtime::crypto::to_domain;
 use mail_store::{SqliteStore, Store};
 
@@ -244,7 +245,7 @@ pub(crate) fn unlocking(
     store: &SqliteStore,
     secrets: &mail_secrets::Vault,
     key: &PgpKey,
-    ask: super::Ask<'_>,
+    ask: Ask<'_>,
 ) -> Result<openpgp::Unlocking, PgpError> {
     let secret = mail_runtime::pgp::secret_key(secrets, account_of(store, key), key.fingerprint)?;
     let passphrase = if secret.is_locked() {

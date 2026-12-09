@@ -3,8 +3,9 @@
 //! a copy to myself follows a draft to the address it is moved to.
 
 use crate::support::{account, now};
-use mail_core::identity::{self, Typed};
+use mail_core::identity;
 use mail_core::{Arrival, SqliteStore, Store, absorb, compose};
+use mail_domain::account::Typed;
 use mail_domain::presets::{self, Manual};
 use mail_domain::*;
 
@@ -173,10 +174,10 @@ fn a_copy_to_myself_is_added_once_and_follows_the_draft_to_another_address() {
     let (store, alias) = store(dir.path());
     let draft = compose::draft_new(&store, account(), &[], "", "", now()).unwrap();
 
-    let copied = compose::copy_myself(&store, draft.id, compose::Myself::Bcc).unwrap();
+    let copied = compose::copy_myself(&store, draft.id, mail_logic::compose::Myself::Bcc).unwrap();
     let bcc: Vec<&str> = copied.bcc.iter().map(|a| a.email.as_str()).collect();
     assert_eq!(bcc, [ME]);
-    let again = compose::copy_myself(&store, draft.id, compose::Myself::Cc).unwrap();
+    let again = compose::copy_myself(&store, draft.id, mail_logic::compose::Myself::Cc).unwrap();
     assert!(
         again.cc.is_empty(),
         "the address is already on it: {again:?}"

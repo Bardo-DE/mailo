@@ -27,7 +27,8 @@ pub fn run(store: &SqliteStore, query: &str, target: &Target) -> Result<String, 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mail_core::export::{Exported, usual};
+    use mail_core::export::usual;
+    use mail_logic::transfer::Exported;
 
     #[test]
     fn it_says_how_many_were_written_and_why_the_rest_were_not() {

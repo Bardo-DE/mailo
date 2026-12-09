@@ -1,8 +1,8 @@
 //! The words typed after `watch`, `notify` and `offline`, as the commands they run. What the
 //! commands do is `mail-core`'s (`notifications.rs`, `offline_sync.rs`, `sync_path.rs`).
 
-use mail_core::notify;
-use mail_core::offline::Keep;
+use mail_logic::notify;
+use mail_logic::offline::Keep;
 
 #[test]
 fn the_command_line_can_silence_a_watch_and_change_the_setting() {

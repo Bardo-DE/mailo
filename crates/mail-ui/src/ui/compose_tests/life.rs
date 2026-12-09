@@ -281,7 +281,7 @@ async fn attach_puts_the_files_the_dialog_chose_on_the_draft() {
     // Over the budget without writing it: a sparse file is only its length.
     let huge = files.path().join("huge.bin");
     std::fs::File::create(&huge)
-        .and_then(|file| file.set_len(mail_client::testing::core::compose::ATTACHMENT_BUDGET + 1))
+        .and_then(|file| file.set_len(mail_logic::compose::ATTACHMENT_BUDGET + 1))
         .unwrap_or_else(|why| panic!("{why}"));
     let (dialogs, asked) = Dialogs::answering(vec![agenda, huge]);
 

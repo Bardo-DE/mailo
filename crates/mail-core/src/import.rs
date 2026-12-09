@@ -22,7 +22,7 @@ use jiff::Timestamp;
 use mail_archive::{self as archive, Placement, Sniffed, emlx, maildir, mbox, thunderbird};
 use mail_domain::AccountId;
 use mail_domain::{ChangeId, MailboxRef, Patch, ProtoOp, RemoteIntent};
-pub use mail_logic::transfer::{Destination, Imported};
+use mail_logic::transfer::Imported;
 use mail_runtime::assemble::{self, Keep};
 use mail_store::{SqliteStore, Store};
 use std::io::{BufReader, Read};
@@ -712,7 +712,7 @@ pub fn queue_uploads(
     let address = address.to_lowercase();
     let account = accounts
         .by_address(&address)
-        .and_then(crate::sync::Configured::of)
+        .and_then(mail_logic::accounts::Configured::of)
         .ok_or_else(|| CoreError::NoAccountFor {
             address: address.clone(),
         })?;

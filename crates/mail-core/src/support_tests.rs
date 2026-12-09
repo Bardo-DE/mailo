@@ -7,8 +7,8 @@ use mail_store::{MemoryStore, SqliteStore, Store};
 pub use mail_domain::testing::{account, at, listed as summary, now};
 
 /// A POP3 account's setup at `example.edu`, signing in as `login` (the address when `None`).
-pub fn pop3(login: Option<&str>) -> crate::account::Setup {
-    crate::account::Setup::Pop3(mail_domain::presets::ManualPop3 {
+pub fn pop3(login: Option<&str>) -> mail_logic::account::Setup {
+    mail_logic::account::Setup::Pop3(mail_domain::presets::ManualPop3 {
         pop3_host: "pop.example.edu".to_owned(),
         pop3_port: 995,
         smtp_host: "smtp.example.edu".to_owned(),

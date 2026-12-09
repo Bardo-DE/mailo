@@ -8,13 +8,14 @@
 
 use crate::{CallError, Client};
 use jiff::Timestamp;
-use mail_core::account::{Added, Credentials, RemoveError, Removed, Setup};
+use mail_core::account::{Added, Credentials, Removed};
 use mail_core::mail::Clock;
-use mail_core::sync::Configured;
 use mail_core::sync::report::PassEnd;
 use mail_core::{Environment, Mail, Pushed, Searched};
 use mail_domain::AccountId;
 use mail_domain::{MessageId, PgpKey, Retry, Section};
+use mail_logic::account::{RemoveError, Setup};
+use mail_logic::accounts::Configured;
 use mail_store::SqliteStore;
 use std::future::Future;
 use std::sync::{Arc, OnceLock};
@@ -332,7 +333,7 @@ impl Net<'_> {
     }
 
     /// How much of an account's storage its server says is used.
-    pub fn quota(&self, account: AccountId) -> Result<Option<mail_core::Storage>, CallError> {
+    pub fn quota(&self, account: AccountId) -> Result<Option<mail_proto::Storage>, CallError> {
         let mail = self.mail();
         Self::wait(&mail, mail.sync().quota(account)).map_err(CallError::from)
     }
@@ -364,10 +365,10 @@ impl Net<'_> {
     /// Leave a mailing list the way `found` says.
     pub fn unsubscribe(
         &self,
-        found: &mail_core::unsubscribe::Found,
+        found: &mail_logic::unsubscribe::Found,
         http: &reqwest::Client,
         now: Timestamp,
-    ) -> Result<mail_core::unsubscribe::Outcome, CallError> {
+    ) -> Result<mail_logic::unsubscribe::Outcome, CallError> {
         let mail = self.mail();
         Self::wait(
             &mail,
@@ -522,10 +523,10 @@ impl Net<'_> {
     pub fn sign_in(
         &self,
         issuer: account_provider::Issuer,
-        mode: mail_core::account::Mode,
+        mode: mail_logic::account::Mode,
         given: SignIn<'_>,
         cancel: impl Future<Output = ()>,
-    ) -> Result<Added, mail_core::account::SignInError> {
+    ) -> Result<Added, mail_accounts::sign_in::SignInError> {
         let mail = self.mail();
         let (saved, secrets) = (mail.oauth_clients().saved(), mail.vault());
         let SignIn {

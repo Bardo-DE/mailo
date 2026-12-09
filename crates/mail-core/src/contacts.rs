@@ -1,7 +1,7 @@
 //! The address book beyond what the window asks of the store with `Store::contacts_matching`:
 //! importing and exporting `.vcf` files, and syncing a CardDAV address book.
 
-pub use mail_logic::contacts::Imported;
+use mail_logic::contacts::Imported;
 
 use crate::environment::Environment;
 use crate::error::CoreError;
@@ -292,9 +292,9 @@ async fn sync(
 
 /// The account an address book is kept under: the one named, or the only one.
 fn owner_of<'a>(
-    accounts: &'a [crate::sync::Configured],
+    accounts: &'a [mail_logic::accounts::Configured],
     account: Option<&str>,
-) -> Result<&'a crate::sync::Configured, CoreError> {
+) -> Result<&'a mail_logic::accounts::Configured, CoreError> {
     match account {
         Some(address) => accounts
             .iter()
@@ -311,7 +311,7 @@ fn owner_of<'a>(
 /// The session with the address book server of `owner`, and the URL to start from: a client of
 /// ours with the credential [`auth_for`] finds.
 async fn open_dav(
-    owner: &crate::sync::Configured,
+    owner: &mail_logic::accounts::Configured,
     login: Option<&str>,
     start: Option<&url::Url>,
     http: &reqwest::Client,
@@ -354,7 +354,7 @@ fn parse_url(text: &str) -> Result<url::Url, CoreError> {
 /// keyring, else the one kept there before. Without one, the account's own credential — its
 /// OAuth token renewed if need be, or its password under its login.
 async fn auth_for(
-    account: &crate::sync::Configured,
+    account: &mail_logic::accounts::Configured,
     login: Option<&str>,
     sign_in: &SignIn<'_>,
 ) -> Result<DavAuth, CoreError> {

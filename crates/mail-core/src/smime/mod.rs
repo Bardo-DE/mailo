@@ -15,7 +15,7 @@ pub mod read;
 pub mod seal;
 
 pub use certs::{Imported, cert_for, own_cert};
-pub use read::{Protected, open_bytes, open_message};
+pub use read::{open_bytes, open_message};
 pub use seal::Smime;
 
 use email_crypto::smime::Fingerprint;

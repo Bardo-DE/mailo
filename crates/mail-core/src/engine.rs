@@ -2659,7 +2659,7 @@ impl<B: Backend> AccountEngine<B> {
 
 impl AccountEngine<mail_proto::backend::Pop3Backend> {
     /// Remove the server's copies of `remotes` from a POP3 maildrop, for an account that removes
-    /// them (`mail_core::offline::Remove`), whose backend was built to
+    /// them (`mail_logic::offline::Remove`), whose backend was built to
     /// ([`mail_proto::backend::ServerCopies::Removable`]). How many went.
     ///
     /// Only what the last survey listed: a copy it did not list is gone already. Each is let go

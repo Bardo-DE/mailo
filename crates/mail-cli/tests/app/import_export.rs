@@ -56,7 +56,7 @@ Yes, noon.
 
 ";
 
-fn quiet(_: &import::Imported) {}
+fn quiet(_: &mail_logic::transfer::Imported) {}
 
 fn write(dir: &std::path::Path, name: &str, bytes: &[u8]) -> std::path::PathBuf {
     let path = dir.join(name);
@@ -671,7 +671,7 @@ fn the_commands_parse() {
         cli::parse(&args(&["import", "a.mbox"])).unwrap(),
         cli::Command::Import {
             path: "a.mbox".into(),
-            into: import::Destination::Local,
+            into: mail_logic::transfer::Destination::Local,
         }
     );
     assert_eq!(
@@ -685,7 +685,7 @@ fn the_commands_parse() {
         .unwrap(),
         cli::Command::Import {
             path: "Mail".into(),
-            into: import::Destination::Mailbox {
+            into: mail_logic::transfer::Destination::Mailbox {
                 account: "ada@example.test".into(),
                 folder: "Old".into(),
             },

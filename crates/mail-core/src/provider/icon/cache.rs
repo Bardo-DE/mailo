@@ -3,7 +3,7 @@
 use super::decode::SIDE;
 use super::{IconError, PNG_MAGIC};
 use base64::Engine as _;
-pub use mail_accounts::provider::Loaded;
+use mail_accounts::provider::Loaded;
 use mail_accounts::provider::Provider;
 use std::path::{Path, PathBuf};
 

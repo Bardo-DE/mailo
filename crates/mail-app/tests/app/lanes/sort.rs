@@ -11,7 +11,7 @@ use super::look::row;
 use super::seed::INBOX;
 use super::window::Window;
 
-/// The inbox's key in `window.sorts` (`mail_core::conversation::place_key`).
+/// The inbox's key in `window.sorts` (`mail_logic::conversation::place_key`).
 const INBOX_KEY: &str = "place:Inbox";
 
 fn more() -> String {

@@ -5,7 +5,7 @@ use super::{find_jmap, search};
 use jiff::Timestamp;
 use mail_domain::presets;
 
-pub use mail_accounts::discover::offer::{Looked, settle, typed, typed_domain};
+use mail_accounts::discover::offer::{Looked, settle};
 
 /// Look `address` up over the network: the autoconfig search and the domain's `/.well-known/jmap`
 /// side by side. Each is handed only what it needs, the address and the well-known URL. The

@@ -11,10 +11,11 @@
 //! person for access the first time it is used, and reading mail is no reason to ask. Each call
 //! is the answer to something the person asked for.
 
-use super::{Followed, addresses, product, raw_of};
+use super::{addresses, product, raw_of};
 use crate::error::{CoreError, Logged};
 use account_calendar::{CalendarRef, CalendarStore, Date, Event, Instant, Stored};
 use jiff::tz::TimeZone;
+use mail_accounts::calendar::Followed;
 use mail_domain::{Attendance, MessageId};
 use mail_pim::ical::{self, PartStat, Standing};
 use mail_pim::{Me, When};

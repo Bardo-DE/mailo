@@ -1,4 +1,4 @@
-use super::{Measure, Said, SendLimit};
+use mail_logic::compose::weight::{Measure, Said, SendLimit};
 
 const MB: u64 = 1024 * 1024;
 

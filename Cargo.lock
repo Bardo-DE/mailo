@@ -5745,6 +5745,7 @@ dependencies = [
  "jiff",
  "keymap",
  "log",
+ "mail-accounts",
  "mail-appkit",
  "mail-client",
  "mail-os",

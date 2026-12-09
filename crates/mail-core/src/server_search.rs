@@ -19,7 +19,7 @@ use crate::config::read_json;
 use crate::error::CoreError;
 use mail_domain::AccountId;
 use mail_domain::LabelId;
-pub use mail_logic::server_search::{Automatic, filter_of, needs_server};
+use mail_logic::server_search::{Automatic, filter_of};
 use mail_runtime::Searched;
 use std::path::Path;
 

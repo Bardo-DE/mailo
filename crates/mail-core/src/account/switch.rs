@@ -12,10 +12,10 @@
 
 use super::{Added, Credentials, Receive, Requested, add_receiving, microsoft_account_of};
 use crate::error::CoreError;
-use crate::sync::report::Offer;
 use mail_domain::AccountId;
 use mail_domain::presets::MicrosoftAccount;
 use mail_domain::{AccountPlan, AuthPlan, Outgoing};
+use mail_logic::remedy::Offer;
 use mail_store::SqliteStore;
 
 /// What the window offers beside a pass that ended with the protocol refused: Graph, for a
@@ -91,12 +91,12 @@ pub async fn switch_to_graph(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::account::Outcome;
     use crate::environment::Environment;
     use crate::support_tests::now;
     use account_core::{Credential, SecretText};
     use base_time::UnixSeconds;
     use mail_domain::{Incoming, MailboxRef, RemoteRef, SyncCursor};
+    use mail_logic::account::Outcome;
     use mail_runtime::Arrival;
     use mail_secrets::ClientRegistry;
 

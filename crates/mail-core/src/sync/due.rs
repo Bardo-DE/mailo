@@ -6,21 +6,21 @@
 //! not a wake and still syncs them all, through [`SyncOps::run`](crate::SyncOps).
 //!
 //! Each account's interval is the one its server asks for unless the person chose another on
-//! the account's page ([`crate::offline::Every`]). One checked manually is still an account with
+//! the account's page ([`mail_logic::offline::Every`]). One checked manually is still an account with
 //! a server, so a person's Sync reaches it; its interval is [`MANUALLY`], which no timer reaches
 //! and the scheduler starts no pass at, the first one included.
 
 use crate::error::CoreError;
 use std::time::Duration;
 
-use crate::offline::Every;
 use mail_domain::AccountId;
 use mail_domain::WatchMode;
 use mail_logic::accounts::Accounts;
+use mail_logic::offline::Every;
 
 pub use crate::engine::schedule::MANUALLY;
 
-pub use mail_logic::accounts::{IDLE, every};
+use mail_logic::accounts::every;
 
 /// How often one account is checked, given what the person chose: the server's own interval on
 /// [`Every::Automatic`], the minutes chosen, or [`MANUALLY`].
@@ -76,6 +76,7 @@ impl crate::mail::SyncOps<'_> {
 mod tests {
     use super::*;
     use mail_domain::id::account_id_from_uuid;
+    use mail_logic::accounts::IDLE;
 
     fn acct_imap() -> AccountId {
         account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000e2"))

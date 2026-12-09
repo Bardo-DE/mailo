@@ -10,8 +10,6 @@
 //! the raw blob already holds the field, and a column would need a migration and a change to
 //! the frozen `Message` to cache something shown for one message at a time.
 
-pub use mail_logic::auth::{Standing, sentence, standing, words};
-
 use crate::error::Logged;
 use email_headers::{AuthenticationResults, Trusted};
 use mail_domain::AccountId;

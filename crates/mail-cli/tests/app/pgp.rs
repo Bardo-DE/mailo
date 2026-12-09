@@ -222,7 +222,12 @@ mod keys {
     #[test]
     fn deleting_a_key_whose_secret_is_held_needs_saying_so() {
         let (store, _dir, secrets, key) = with_key();
-        let refused = pgp::keys::delete(&store, &secrets, &key, pgp::WithSecret::Refuse);
+        let refused = pgp::keys::delete(
+            &store,
+            &secrets,
+            &key,
+            mail_logic::protection::WithSecret::Refuse,
+        );
         assert!(
             matches!(refused, Err(pgp::PgpError::SecretWouldBeLost(f)) if f == key.fingerprint)
         );
@@ -230,7 +235,13 @@ mod keys {
             store.pgp_key(key.fingerprint).unwrap().is_some(),
             "still there"
         );
-        pgp::keys::delete(&store, &secrets, &key, pgp::WithSecret::Confirmed).unwrap();
+        pgp::keys::delete(
+            &store,
+            &secrets,
+            &key,
+            mail_logic::protection::WithSecret::Confirmed,
+        )
+        .unwrap();
         assert!(store.pgp_key(key.fingerprint).unwrap().is_none());
         assert!(
             mail_core::fixtures::secret_key(&secrets, acct_account(), key.fingerprint).is_err()
@@ -240,7 +251,13 @@ mod keys {
         let bea = someone_elses(BEA, 2);
         import_public(&store, &secrets, &bea);
         let theirs = store.pgp_key(bea.fingerprint()).unwrap().unwrap();
-        pgp::keys::delete(&store, &secrets, &theirs, pgp::WithSecret::Refuse).unwrap();
+        pgp::keys::delete(
+            &store,
+            &secrets,
+            &theirs,
+            mail_logic::protection::WithSecret::Refuse,
+        )
+        .unwrap();
         assert!(store.pgp_keys().unwrap().is_empty());
     }
 
@@ -540,9 +557,15 @@ mod sending {
 
         // The copy the server files in Sent is readable by the sender, through the reader's API.
         let copy = arrive(&store, sealed);
-        let opened = pgp::open_message(&store, &secrets, &copy, &pgp::no_passphrase, now())
-            .unwrap()
-            .unwrap();
+        let opened = pgp::open_message(
+            &store,
+            &secrets,
+            &copy,
+            &mail_logic::protection::no_passphrase,
+            now(),
+        )
+        .unwrap()
+        .unwrap();
         assert_eq!(opened.encryption, Encryption::Decrypted);
         let shown = opened.shown.unwrap();
         assert_eq!(shown.subject, "Secret plans");
@@ -689,9 +712,15 @@ mod reading {
         );
         assert_eq!(text_search(&store, "mat"), 0);
 
-        let opened = pgp::open_message(&store, &secrets, &message, &pgp::no_passphrase, now())
-            .unwrap()
-            .unwrap();
+        let opened = pgp::open_message(
+            &store,
+            &secrets,
+            &message,
+            &mail_logic::protection::no_passphrase,
+            now(),
+        )
+        .unwrap()
+        .unwrap();
         assert_eq!(opened.encryption, Encryption::Decrypted);
         let shown = opened.shown.clone().unwrap();
         assert_eq!(shown.subject, "zebra plan");
@@ -709,9 +738,15 @@ mod reading {
 
         // With her key imported, the same signature is good.
         import_public(&store, &secrets, &bea);
-        let again = pgp::open_message(&store, &secrets, &message, &pgp::no_passphrase, now())
-            .unwrap()
-            .unwrap();
+        let again = pgp::open_message(
+            &store,
+            &secrets,
+            &message,
+            &mail_logic::protection::no_passphrase,
+            now(),
+        )
+        .unwrap()
+        .unwrap();
         assert!(
             matches!(again.verification, Verification::Good { signer, .. } if signer == bea.fingerprint()),
             "{:?}",
@@ -732,9 +767,15 @@ mod reading {
             someone_elses("cara@example.test", 16),
         );
         let message = arrive(&store, from_bea(&bea, &cara.public(), "lion"));
-        let opened = pgp::open_message(&store, &secrets, &message, &pgp::no_passphrase, now())
-            .unwrap()
-            .unwrap();
+        let opened = pgp::open_message(
+            &store,
+            &secrets,
+            &message,
+            &mail_logic::protection::no_passphrase,
+            now(),
+        )
+        .unwrap()
+        .unwrap();
         assert!(matches!(&opened.encryption, Encryption::CannotDecrypt { to } if !to.is_empty()));
         assert!(opened.shown.is_none());
         assert!(cli::pgp::describe(&opened).contains("keys you don't hold"));
@@ -819,7 +860,7 @@ mod parsing {
                 "pgp delete me@example.test --with-secret",
                 cli::pgp::PgpCommand::Delete {
                     named: ME.to_owned(),
-                    with_secret: pgp::WithSecret::Confirmed,
+                    with_secret: mail_logic::protection::WithSecret::Confirmed,
                 },
             ),
             (

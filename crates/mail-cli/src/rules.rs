@@ -6,11 +6,12 @@ use mail_core::Mail;
 use mail_core::SqliteStore;
 use mail_core::error::CoreError;
 use mail_core::rules::server::{
-    AwayServer, KeptVacation, PushDone, ScriptState, SieveCmd, SieveDone, SieveStatus, VacationCmd,
+    KeptVacation, PushDone, ScriptState, SieveCmd, SieveDone, SieveStatus, VacationCmd,
     VacationDone,
 };
 use mail_core::rules::{AccountRules, RulesCmd, RulesDone, RunProgress};
 use mail_domain::{AfterMatch, Rule, RuleAction, RuleState, Vacation};
+use mail_logic::rules::server::AwayServer;
 use mail_os::said::rules::said;
 use mail_proto::sieve::Takeover;
 use std::fmt::Write as _;

@@ -4,6 +4,7 @@ use crate::support_tests::{account, at, sqlite_with};
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::{MessageId, ReplyScope};
 use mail_logic::editor::{Node, ParaKind};
+use mail_logic::signature::{recognise, region};
 
 const ME: &str = "me@example.test";
 const ELSEWHERE: &str = "me@elsewhere.test";

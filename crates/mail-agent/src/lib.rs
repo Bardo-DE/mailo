@@ -7,7 +7,7 @@
 //! `notify::banner::Posts`.
 //!
 //! The decisions stay in `mail-core` (`mail_core::notify`: which mail deserves a word, how many
-//! words a burst gets, the [`Notifier`](mail_core::notify::Notifier) seam the watch announces
+//! words a burst gets, the [`Notifier`](mail_logic::notify::Notifier) seam the watch announces
 //! through), so this crate depends on it and it never names this one.
 
 pub mod ipc;

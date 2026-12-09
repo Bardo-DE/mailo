@@ -22,8 +22,6 @@ pub mod addresses {
     use crate::error::CoreError;
     use mail_domain::Address;
 
-    pub use mail_logic::compose::addresses::join_addresses;
-
     /// Parse a recipient box into addresses. See [`Address::parse_list`] for what it accepts.
     pub fn parse_addresses(input: &str) -> Result<Vec<Address>, CoreError> {
         Ok(mail_logic::compose::addresses::parse_addresses(input)?)
@@ -36,21 +34,17 @@ mod modes;
 mod pictures;
 mod submit;
 mod weight;
-pub use enclosed::{Carry, ENCLOSED, draft_forward_attached, eml_name, rebuilt};
-pub use format::{Written, written_as};
-pub use mail_logic::compose::doc::{doc_from_text, doc_of};
-pub use mail_logic::compose::{ATTACHMENT_BUDGET, Leaves, Myself, media_type_of, shows_inline};
+pub use enclosed::{Carry, draft_forward_attached, eml_name, rebuilt};
+pub use format::written_as;
+use mail_logic::compose::{ATTACHMENT_BUDGET, Answer, Leaves, Myself, Quote, media_type_of};
 pub use modes::{
-    Answer, Quote, Redirected, Saying, draft_again, draft_answer, draft_answer_in, list_post,
-    redirect, withdraw_redirect,
+    Saying, draft_again, draft_answer, draft_answer_in, list_post, redirect, withdraw_redirect,
 };
 pub use pictures::sized;
-pub use weight::{
-    Fit, Measure, Picture, Said, SendLimit, USUAL_LIMIT, Weight, can_ask_delivery_report, fit,
-    send_limit, weigh,
-};
+pub use weight::{can_ask_delivery_report, send_limit, weigh};
 
-use crate::signature::{self, Placement};
+use crate::signature;
+use mail_logic::signature::Placement;
 
 /// Read one identity, or the account's default, out of the `identities` table.
 ///
@@ -146,7 +140,7 @@ pub fn draft_reply_in(
 /// A reply, its attribution written in `zone` and its signature where `placement` puts it.
 ///
 /// The signature is the identity's default for replies, as text: the composer that opens the
-/// draft puts the signature's own formatting back (`crate::signature::recognise`).
+/// draft puts the signature's own formatting back (`mail_logic::signature::recognise`).
 fn reply_in(
     store: &SqliteStore,
     message: MessageId,
@@ -557,14 +551,14 @@ pub fn attach_bytes(
     // The name a file arrives under is the name it goes out under, and it is about to be a
     // header. `safe_name` is the same function that decides where an *incoming* attachment may
     // be written, so a `../` or a newline is refused in both directions by one rule.
-    let name = crate::attach::safe_name(name);
+    let name = mail_logic::attach::safe_name(name);
 
     let carried: u64 = attached_size(store, &draft);
     let total = carried.saturating_add(bytes.len() as u64);
     if total > ATTACHMENT_BUDGET {
         return Err(CoreError::AttachmentsTooBig {
-            total: crate::attach::human_size(total),
-            limit: crate::attach::human_size(ATTACHMENT_BUDGET),
+            total: mail_domain::human_size(total),
+            limit: mail_domain::human_size(ATTACHMENT_BUDGET),
         });
     }
 
@@ -602,7 +596,7 @@ pub fn attach_inline(
     if on_its_way(&draft.state) {
         return Err(CoreError::DraftOnItsWay);
     }
-    let name = crate::attach::safe_name(name);
+    let name = mail_logic::attach::safe_name(name);
     let Some(mime) = mail_domain::embeddable(media_type_of(&name)) else {
         return Err(CoreError::NotAnInlineImage { name });
     };
@@ -611,8 +605,8 @@ pub fn attach_inline(
     let total = carried.saturating_add(bytes.len() as u64);
     if total > ATTACHMENT_BUDGET {
         return Err(CoreError::AttachmentsTooBig {
-            total: crate::attach::human_size(total),
-            limit: crate::attach::human_size(ATTACHMENT_BUDGET),
+            total: mail_domain::human_size(total),
+            limit: mail_domain::human_size(ATTACHMENT_BUDGET),
         });
     }
     // Measured as the reopened draft spends it: as base64.
@@ -631,7 +625,7 @@ pub fn attach_inline(
         .sum();
     if shown > mail_mime::INLINE_BUDGET as u64 {
         return Err(CoreError::InlineImagesTooBig {
-            limit: crate::attach::human_size(mail_mime::INLINE_BUDGET as u64 / 4 * 3),
+            limit: mail_domain::human_size(mail_mime::INLINE_BUDGET as u64 / 4 * 3),
         });
     }
 
@@ -696,8 +690,8 @@ pub fn attach_file(
     if size > ATTACHMENT_BUDGET {
         return Err(CoreError::FileTooBig {
             path: path.to_owned(),
-            size: crate::attach::human_size(size),
-            limit: crate::attach::human_size(ATTACHMENT_BUDGET),
+            size: mail_domain::human_size(size),
+            limit: mail_domain::human_size(ATTACHMENT_BUDGET),
         });
     }
     let bytes = std::fs::read(path)
@@ -764,7 +758,7 @@ pub fn attached_to(store: &SqliteStore, draft: &Draft) -> Vec<(String, String)> 
             let size = store
                 .blobs()
                 .size(a.blob)
-                .map(crate::attach::human_size)
+                .map(mail_domain::human_size)
                 .unwrap_or_else(|_| "missing".to_owned());
             (a.name.clone(), size)
         })
@@ -1097,7 +1091,7 @@ fn signed_new(
             nodes.push(mail_logic::editor::Node::Object(
                 mail_logic::editor::Object::Signature,
             ));
-            nodes.extend(signature::nodes_of(signature));
+            nodes.extend(mail_logic::signature::nodes_of(signature));
             mail_logic::editor::to_html(&mail_logic::editor::Doc { nodes })
         });
     Ok((text, html))
@@ -1240,7 +1234,7 @@ pub fn send(
     Ok(send_with(
         store,
         &Vault::unavailable(),
-        &crate::pgp::no_passphrase,
+        &mail_logic::protection::no_passphrase,
         draft,
         now,
     )?)
@@ -1309,7 +1303,7 @@ impl SendError {
 pub fn send_with(
     store: &SqliteStore,
     secrets: &mail_secrets::Vault,
-    ask: crate::pgp::Ask<'_>,
+    ask: mail_logic::protection::Ask<'_>,
     draft: DraftId,
     now: Timestamp,
 ) -> Result<(Draft, mail_mime::Posting), SendError> {
@@ -1339,7 +1333,7 @@ pub fn send_later(
 pub fn send_later_with(
     store: &SqliteStore,
     secrets: &mail_secrets::Vault,
-    ask: crate::pgp::Ask<'_>,
+    ask: mail_logic::protection::Ask<'_>,
     draft: DraftId,
     phrase: &str,
     now: Timestamp,
@@ -1378,7 +1372,7 @@ pub fn queue(
     queue_inner(
         store,
         &Vault::unavailable(),
-        &crate::pgp::no_passphrase,
+        &mail_logic::protection::no_passphrase,
         (draft, PictureSize::Actual),
         (leaves, None),
         now,
@@ -1393,7 +1387,7 @@ pub fn queue(
 pub fn queue_with(
     store: &SqliteStore,
     secrets: &mail_secrets::Vault,
-    ask: crate::pgp::Ask<'_>,
+    ask: mail_logic::protection::Ask<'_>,
     draft: DraftId,
     leaves: Leaves,
     now: Timestamp,
@@ -1408,7 +1402,7 @@ pub fn queue_with(
 pub fn queue_sized(
     store: &SqliteStore,
     secrets: &mail_secrets::Vault,
-    ask: crate::pgp::Ask<'_>,
+    ask: mail_logic::protection::Ask<'_>,
     draft: DraftId,
     leaves: Leaves,
     pictures: PictureSize,
@@ -1423,7 +1417,7 @@ pub fn queue_sized(
 pub fn queue_reminding(
     store: &SqliteStore,
     secrets: &mail_secrets::Vault,
-    ask: crate::pgp::Ask<'_>,
+    ask: mail_logic::protection::Ask<'_>,
     (draft, pictures): (DraftId, PictureSize),
     (leaves, remind): (Leaves, Option<Timestamp>),
     now: Timestamp,
@@ -1446,7 +1440,7 @@ const DECISIONS: usize = 3;
 fn queue_inner(
     store: &SqliteStore,
     secrets: &mail_secrets::Vault,
-    ask: crate::pgp::Ask<'_>,
+    ask: mail_logic::protection::Ask<'_>,
     (draft, pictures): (DraftId, PictureSize),
     (leaves, remind): (Leaves, Option<Timestamp>),
     now: Timestamp,

@@ -6,7 +6,7 @@ use mail_client::testing::Store;
 use super::*;
 use crate::ui::fixtures::{acct_account, click, pick_named, right_click, seeded, settle};
 use mail_client::testing::SqliteStore;
-use mail_client::testing::core::compose::Leaves;
+use mail_logic::compose::Leaves;
 use mail_logic::editor::to_html;
 use mail_ui_compose::compose::later::{choose_time, leaves, pick_time, scheduled};
 use mail_ui_compose::compose::page::{Float, Phase, When};

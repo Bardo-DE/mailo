@@ -13,7 +13,7 @@
 //! fetched anything is still the window's to fetch, because the watch reads its accounts when it
 //! starts and does not know one made since.
 
-pub use mail_logic::schedule::Schedule;
+use mail_logic::schedule::Schedule;
 use mail_runtime::fetch::{Event, Link, Trigger};
 
 /// What the scheduler does with an event.

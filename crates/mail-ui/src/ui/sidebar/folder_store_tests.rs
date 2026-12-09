@@ -11,9 +11,9 @@ use crate::ui::fixtures::{
 use dioxus::prelude::*;
 use dioxus_core::ElementId;
 use mail_client::testing::core::act::take_back;
-use mail_client::testing::core::folder::Refusal;
 use mail_client::testing::{SqliteStore, Store};
 use mail_domain::AccountId;
+use mail_domain::folder::Refusal;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use std::sync::Arc;

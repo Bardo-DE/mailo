@@ -10,10 +10,10 @@ use crate::ui::fixtures::{
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
 use mail_client::message::{Looks, Read};
-use mail_client::testing::core::message::offer_of;
-use mail_client::testing::core::unsubscribe::{Found, Outcome};
 use mail_client::testing::{SqliteStore, Store};
 use mail_domain::*;
+use mail_logic::unsubscribe::offer_of;
+use mail_logic::unsubscribe::{Found, Outcome};
 use mail_ui_kit::view::Shell;
 use mail_ui_model::copy::menus::UNSUBSCRIBE;
 use mail_ui_reader::reading::Reader;

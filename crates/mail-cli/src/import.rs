@@ -1,7 +1,8 @@
 //! `mailo import`: what it says as it goes and when it is done.
 
 use super::SqliteStore;
-use mail_core::import::{self, Destination, Imported};
+use mail_core::import;
+use mail_logic::transfer::{Destination, Imported};
 use mail_os::said::import::said;
 use std::sync::Arc;
 

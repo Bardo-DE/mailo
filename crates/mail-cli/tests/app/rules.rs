@@ -469,15 +469,15 @@ fn engine(port: u16, store: Arc<SqliteStore>) -> AccountEngine<ImapBackend> {
 
 async fn one_pass(port: u16, store: &Arc<SqliteStore>) -> AccountReport {
     let mut engine = engine(port, store.clone());
-    let account = sync::Configured {
+    let account = mail_logic::accounts::Configured {
         id: acct_account(),
         address: ME.to_owned(),
         plan: plan(port),
         caps: caps(),
-        keep: mail_core::offline::Keep::Bodies,
-        every: mail_core::offline::Every::default(),
-        window: mail_core::offline::Window::default(),
-        remove: mail_core::offline::Remove::default(),
+        keep: mail_logic::offline::Keep::Bodies,
+        every: mail_logic::offline::Every::default(),
+        window: mail_logic::offline::Window::default(),
+        remove: mail_logic::offline::Remove::default(),
         junk: mail_logic::junk::Policy::default(),
     };
     let inbox = vec![MailboxRef {

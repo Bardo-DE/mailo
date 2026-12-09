@@ -22,7 +22,7 @@
 use super::{Host, Note};
 use mail_domain::AccountId;
 use mail_domain::Retry;
-pub use mail_logic::schedule::{Daemon, Lost};
+use mail_logic::schedule::Daemon;
 use mail_net::time::Clock;
 use mail_runtime::Woke;
 use mail_runtime::fetch::{self, BACKOFF_CEILING, Event, Link, Live, Trigger};

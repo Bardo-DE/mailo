@@ -12,7 +12,7 @@
 //! use, so a Gmail account has none. A vacation reply this client sent itself would stop
 //! whenever the laptop closed, so there is none of that either.
 
-pub use mail_logic::rules::server::{
+use mail_logic::rules::server::{
     AwayServer, away_server, instant, off_reaches_server, vacation_for,
 };
 
@@ -158,7 +158,7 @@ impl crate::mail::RuleOps<'_> {
     /// what the server did. See [`pushed`].
     pub async fn push(
         &self,
-        account: &crate::sync::Configured,
+        account: &mail_logic::accounts::Configured,
         takeover: Takeover,
     ) -> Result<Pushed, CoreError> {
         let mail = self.0;
@@ -203,7 +203,7 @@ impl crate::mail::RuleOps<'_> {
 
     /// Put the account's kept vacation reply where its server keeps one: its Sieve script, its
     /// JMAP `VacationResponse`, or Exchange's automatic replies. See [`put_away`].
-    pub async fn put_away(&self, account: &crate::sync::Configured) -> PushDone {
+    pub async fn put_away(&self, account: &mail_logic::accounts::Configured) -> PushDone {
         let mail = self.0;
         put_away(
             mail.store(),
@@ -296,7 +296,7 @@ pub async fn run_vacation(
 pub async fn put_away(
     store: &Arc<SqliteStore>,
     secrets: mail_secrets::Vault,
-    account: &crate::sync::Configured,
+    account: &mail_logic::accounts::Configured,
     saved: &ClientRegistry,
     now: Timestamp,
 ) -> PushDone {
@@ -353,7 +353,7 @@ fn not_set(e: RuntimeError) -> CoreError {
 async fn set_jmap(
     store: &Arc<SqliteStore>,
     secrets: mail_secrets::Vault,
-    account: &crate::sync::Configured,
+    account: &mail_logic::accounts::Configured,
 ) -> Result<(), CoreError> {
     let vacation = store.vacation(account.id.clone())?;
     let mut engine = mail_runtime::JmapEngine::new(
@@ -372,7 +372,7 @@ async fn set_jmap(
 async fn set_graph(
     store: &SqliteStore,
     secrets: &mail_secrets::Vault,
-    account: &crate::sync::Configured,
+    account: &mail_logic::accounts::Configured,
     saved: &ClientRegistry,
     now: Timestamp,
 ) -> Result<(), CoreError> {
@@ -393,7 +393,7 @@ async fn set_graph(
 async fn push_now(
     store: &SqliteStore,
     secrets: &mail_secrets::Vault,
-    account: &crate::sync::Configured,
+    account: &mail_logic::accounts::Configured,
     takeover: Takeover,
     saved: &ClientRegistry,
     now: Timestamp,
@@ -444,7 +444,7 @@ pub async fn run_sieve(
 
 /// The account's own sign-in: the server's ManageSieve takes the same credential as its mail.
 async fn auth(
-    account: &crate::sync::Configured,
+    account: &mail_logic::accounts::Configured,
     secrets: &mail_secrets::Vault,
     saved: &ClientRegistry,
     now: Timestamp,
@@ -480,7 +480,7 @@ async fn auth(
 pub async fn pushed(
     store: &SqliteStore,
     secrets: &mail_secrets::Vault,
-    account: &crate::sync::Configured,
+    account: &mail_logic::accounts::Configured,
     takeover: Takeover,
     saved: &ClientRegistry,
     now: Timestamp,
@@ -514,7 +514,7 @@ pub async fn pushed(
 /// elsewhere ([`away_server`]), where a second copy in the script would answer twice.
 fn scripted_vacation(
     store: &SqliteStore,
-    account: &crate::sync::Configured,
+    account: &mail_logic::accounts::Configured,
 ) -> Result<Option<Vacation>, CoreError> {
     if away_server(&account.plan) != Ok(AwayServer::Sieve) {
         return Ok(None);
@@ -525,7 +525,7 @@ fn scripted_vacation(
 async fn status(
     store: &SqliteStore,
     secrets: &mail_secrets::Vault,
-    account: &crate::sync::Configured,
+    account: &mail_logic::accounts::Configured,
     saved: &ClientRegistry,
     now: Timestamp,
 ) -> Result<SieveStatus, CoreError> {

@@ -22,14 +22,13 @@ fn product() -> String {
     format!("-//mailo//mailo {}//EN", env!("CARGO_PKG_VERSION"))
 }
 
-pub use mail_domain::invite::Answered;
+use mail_domain::invite::Answered;
 
 mod calendar;
 mod propose;
 
 pub use calendar::{add, calendars, event_in, event_of, follow_answer, follow_cancellation};
-pub use mail_accounts::calendar::{Followed, pick};
-pub use mail_logic::invite::{REPEATS_OTHERWISE, WhenSaid, repeats_words, say_when};
+use mail_logic::invite::say_when;
 pub use propose::{Proposed, propose};
 
 /// The invitation `raw` carries, as the reader shows it to someone whose addresses are `me`.

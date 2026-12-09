@@ -1,4 +1,4 @@
-use super::server::instant;
+use mail_logic::rules::server::instant;
 
 #[test]
 fn a_date_is_the_start_of_that_day_in_the_readers_zone() {
@@ -18,8 +18,8 @@ fn a_date_is_the_start_of_that_day_in_the_readers_zone() {
 
 #[test]
 fn a_vacation_reply_goes_where_the_account_s_server_keeps_one() {
-    use super::server::{AwayServer, away_server};
     use mail_domain::presets;
+    use mail_logic::rules::server::{AwayServer, away_server};
     let now = jiff::Timestamp::now();
     let manual = presets::Manual {
         imap_host: "imap.nowhere.example".to_owned(),

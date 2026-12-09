@@ -5,7 +5,7 @@
 //! the outbox, so a folder made on a train is there immediately and on the server after the
 //! next sync — or put back, if the server refuses it for good.
 
-pub use mail_domain::folder::Refusal;
+use mail_domain::folder::Refusal;
 
 use crate::error::{CoreError, Logged};
 use jiff::Timestamp;

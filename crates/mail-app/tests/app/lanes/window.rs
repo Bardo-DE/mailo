@@ -12,7 +12,7 @@
 //! Nothing here reads or touches the real store, config, keyring, downloads or network.
 
 use mail_core::SqliteStore;
-use mail_core::notify::{Notification, Notifier};
+use mail_logic::notify::{Notification, Notifier};
 use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_kit::clock::WallClock;
 use mail_ui_kit::configured::Configured;

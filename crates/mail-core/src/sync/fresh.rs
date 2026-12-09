@@ -4,9 +4,8 @@
 use crate::error::Logged;
 use mail_domain::AccountId;
 use mail_domain::WatchMode;
+use mail_logic::fetch::fresh::Pace;
 use mail_store::SqliteStore;
-
-pub use mail_logic::fetch::fresh::*;
 
 /// `account`'s pace as the store has it: its recorded finish, and the allowance its stored
 /// capabilities give. An account with none yet is taken to poll at the default interval.

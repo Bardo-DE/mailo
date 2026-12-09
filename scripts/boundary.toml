@@ -238,5 +238,5 @@ deps = ["mail-client", "mail-os", "mail-ui-kit", "mail-ui-model", "mailo-domain"
 
 [crates.mail-ui]
 deps = ["mail-appkit", "mail-client", "mail-os", "mail-ui-compose", "mail-ui-kit", "mail-ui-list", "mail-ui-model", "mail-ui-reader", "mail-ui-settings", "email-crypto", "mailo-domain", "mailo-logic", "mailo-pim", "mailo-proto", "mailo-reader"]
-dev = ["mailo-archive", "email-headers"]
+dev = ["mail-accounts", "mailo-archive", "email-headers"]
 

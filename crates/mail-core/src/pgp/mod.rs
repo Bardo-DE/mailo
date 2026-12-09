@@ -10,8 +10,7 @@ pub mod read;
 pub mod seal;
 
 pub use keys::{Imported, Lock, own_key};
-pub use mail_logic::protection::{Ask, WithSecret, no_passphrase};
-pub use read::{Protected, open_bytes, open_message};
+pub use read::{open_bytes, open_message};
 pub use seal::OpenPgp;
 
 use email_crypto::openpgp::Fingerprint;

@@ -342,7 +342,7 @@ fn secrets() -> mail_secrets::Vault {
 struct Watching {
     heard: Arc<Mutex<Vec<Heard>>>,
     stop: watch::Sender<bool>,
-    done: std::thread::JoinHandle<Result<(), live::Lost>>,
+    done: std::thread::JoinHandle<Result<(), mail_logic::schedule::Lost>>,
 }
 
 fn watching(store: Arc<SqliteStore>, secrets: mail_secrets::Vault, graph: &str) -> Watching {
@@ -390,7 +390,7 @@ impl Watching {
         count()
     }
 
-    fn stop(self) -> Result<(), live::Lost> {
+    fn stop(self) -> Result<(), mail_logic::schedule::Lost> {
         self.stop.send(true).unwrap();
         self.done.join().unwrap()
     }
@@ -861,7 +861,7 @@ async fn an_unreachable_relay_is_a_loss_the_scheduler_waits_out_while_polling() 
 }
 
 /// The one account, as a pass runs it.
-fn configured(store: &SqliteStore) -> mail_core::sync::Configured {
-    mail_core::sync::Configured::of(crate::support::accounts(store).get(&account()).unwrap())
+fn configured(store: &SqliteStore) -> mail_logic::accounts::Configured {
+    mail_logic::accounts::Configured::of(crate::support::accounts(store).get(&account()).unwrap())
         .expect("the account has connected")
 }

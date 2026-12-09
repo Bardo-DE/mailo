@@ -10,11 +10,12 @@ use email_crypto::openpgp::Fingerprint;
 use jiff::Timestamp;
 use mail_core::Environment;
 use mail_core::error::CoreError;
-use mail_core::pgp::WithSecret;
 use mail_core::pgp::keys;
-use mail_core::pgp::{Discovered, Discovery, PgpError, Protected};
+use mail_core::pgp::{Discovered, Discovery, PgpError};
 use mail_core::{SqliteStore, Store};
 use mail_domain::*;
+use mail_logic::protection::WithSecret;
+use mail_logic::protection::pgp::Protected;
 use std::fmt::Write as _;
 
 /// The passphrase for `fingerprint` as the command line gets one: `MAILO_PGP_PASSPHRASE` (the

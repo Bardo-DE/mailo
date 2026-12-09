@@ -14,13 +14,14 @@
 //! built.
 
 use super::certs::{cert_for, identity_of, own_cert};
-use super::{Protected, SmimeError, open_message};
-use crate::message::{Protection, Scheme};
-use crate::pgp::Ask;
+use super::{SmimeError, open_message};
 use crate::protect::Seal;
 use email_crypto::smime::{self, Certificate, Identity as Signer};
 use jiff::Timestamp;
 use mail_domain::*;
+use mail_logic::protection::Ask;
+use mail_logic::protection::smime::Protected;
+use mail_logic::protection::{Protection, Scheme};
 use mail_mime::Parsed;
 use mail_store::SqliteStore;
 

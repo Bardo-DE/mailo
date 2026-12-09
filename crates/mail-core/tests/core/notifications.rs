@@ -8,9 +8,10 @@
 use crate::support::account;
 use jiff::Timestamp;
 use mail_core::engine::AccountEngine;
-use mail_core::notify::{self, Notification, Notifier, Opens};
+use mail_core::notify;
 use mail_core::sync;
 use mail_domain::*;
+use mail_logic::notify::{Notification, Notifier, Opens};
 use mail_proto::backend::{Authenticate, ImapBackend};
 use mail_proto::{ImapAuth, ImapCommand, ImapSession};
 use mail_store::{SqliteStore, Store};
@@ -77,7 +78,7 @@ fn a_watch_asks_whose_mail_is_said_at_the_end_of_every_pass() {
     let asked = std::cell::Cell::new(0usize);
     let whom = || {
         asked.set(asked.get() + 1);
-        notify::Whom::Everyone
+        mail_logic::notify::Whom::Everyone
     };
     let announce = sync::Announce::To {
         store: &store,
@@ -218,7 +219,7 @@ fn an_accounts_first_backfill_raises_nothing() {
         &arrived,
         &[],
         &recorder,
-        notify::Whom::Everyone,
+        mail_logic::notify::Whom::Everyone,
         watched,
     )
     .unwrap();
@@ -235,7 +236,7 @@ fn an_accounts_first_backfill_raises_nothing() {
         &[new, mine],
         &[],
         &recorder,
-        notify::Whom::Everyone,
+        mail_logic::notify::Whom::Everyone,
         later,
     )
     .unwrap();
@@ -293,7 +294,7 @@ fn an_announcement_is_the_ordinary_banner_whatever_code_the_message_carries() {
         &[headers, html_only, plain],
         &[],
         &recorder,
-        notify::Whom::Everyone,
+        mail_logic::notify::Whom::Everyone,
         later,
     )
     .unwrap();
@@ -335,7 +336,7 @@ fn vips_only_says_a_vip_s_new_mail_and_holds_back_the_rest() {
         &[dana, bob],
         &[],
         &recorder,
-        notify::Whom::Vips,
+        mail_logic::notify::Whom::Vips,
         later,
     )
     .unwrap();
@@ -354,7 +355,7 @@ fn vips_only_says_a_vip_s_new_mail_and_holds_back_the_rest() {
         &[from_bob, from_cy],
         &[],
         &recorder,
-        notify::Whom::Vips,
+        mail_logic::notify::Whom::Vips,
         again,
     )
     .unwrap();
@@ -365,7 +366,7 @@ fn vips_only_says_a_vip_s_new_mail_and_holds_back_the_rest() {
         &[from_eve],
         &[],
         &recorder,
-        notify::Whom::Everyone,
+        mail_logic::notify::Whom::Everyone,
         again,
     )
     .unwrap();
@@ -406,7 +407,7 @@ fn a_rule_that_notifies_is_heard_under_vips_only() {
         &[asked, not_asked, before_floor, mine],
         &[asked, before_floor, mine],
         &recorder,
-        notify::Whom::Vips,
+        mail_logic::notify::Whom::Vips,
         later,
     )
     .unwrap();
@@ -615,15 +616,15 @@ async fn watching<F: std::future::Future<Output = ()>>(
     until: F,
 ) {
     let mut engine = engine(port, store.clone());
-    let account = sync::Configured {
+    let account = mail_logic::accounts::Configured {
         id: account(),
         address: ME.to_owned(),
         plan: plan(port),
         caps: caps(),
-        keep: mail_core::offline::Keep::Bodies,
-        every: mail_core::offline::Every::default(),
-        window: mail_core::offline::Window::default(),
-        remove: mail_core::offline::Remove::default(),
+        keep: mail_logic::offline::Keep::Bodies,
+        every: mail_logic::offline::Every::default(),
+        window: mail_logic::offline::Window::default(),
+        remove: mail_logic::offline::Remove::default(),
         junk: mail_logic::junk::Policy::default(),
     };
     let inbox = vec![MailboxRef {
@@ -634,7 +635,7 @@ async fn watching<F: std::future::Future<Output = ()>>(
     let announce = sync::Announce::To {
         store,
         notifier: recorder,
-        whom: &|| notify::Whom::Everyone,
+        whom: &|| mail_logic::notify::Whom::Everyone,
     };
     let loop_ = async {
         loop {

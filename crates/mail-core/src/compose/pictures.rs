@@ -17,7 +17,8 @@ use image::codecs::png::{CompressionType, FilterType as PngFilter, PngEncoder};
 use image::imageops::FilterType;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 
-use crate::attachment_image::{Kind, decodable, sniff};
+use crate::attachment_image::decodable;
+use mail_logic::attachment_image::{Kind, sniff};
 use mail_logic::picture::PictureSize;
 
 /// How well a JPEG made smaller is kept: past the point where the eye tells it from the original

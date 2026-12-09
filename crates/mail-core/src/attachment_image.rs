@@ -17,9 +17,7 @@
 use std::io::Cursor;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-pub use mail_logic::attachment_image::{
-    Fit, Kind, LARGE, PDF_PAGE, Page, Picture, Refusal, SMALL, Unavailable, sniff,
-};
+use mail_logic::attachment_image::{Fit, Kind, Page, Picture, Refusal, Unavailable, sniff};
 
 use image::{ImageFormat, ImageReader, Limits};
 use mail_domain::MessageId;

@@ -14,9 +14,7 @@ use mail_domain::AccountId;
 use mail_domain::{AccountPlan, Draft};
 use mail_store::SqliteStore;
 
-pub use mail_logic::compose::weight::{
-    Fit, Measure, Picture, Said, SendLimit, USUAL_LIMIT, Weight, fit,
-};
+use mail_logic::compose::weight::{Picture, SendLimit, Weight};
 
 use super::pictures;
 use super::submit;

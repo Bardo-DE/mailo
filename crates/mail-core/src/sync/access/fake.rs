@@ -2,9 +2,9 @@
 //! nothing, fetches nothing, and waits as a script says.
 
 use super::{Access, Answer, Pass, Wait};
-use crate::sync::live::Lost;
 use crate::sync::report::Done;
 use crate::sync::run::Run;
+use mail_logic::schedule::Lost;
 use mail_net::time::Clock;
 use mail_runtime::{Cancel, RuntimeError, Woke};
 use std::collections::VecDeque;

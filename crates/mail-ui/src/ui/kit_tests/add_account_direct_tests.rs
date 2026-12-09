@@ -6,9 +6,10 @@ use crate::ui::fixtures::{dispatching, empty, rebuild_into};
 use account_provider::Issuer;
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
-use mail_client::testing::core::account::{Mode, SignInError};
+use mail_accounts::sign_in::SignInError;
 use mail_client::testing::core::{ClientRegistry, Environment};
 use mail_domain::AuthPlan;
+use mail_logic::account::Mode;
 use mail_ui_kit::add_account::direct::{
     AddPick, DirectSignIns, Entry, Retry, SignInDirectly, Signing, add_menu, entry, entry_for_plan,
     offered_redirects, picked, redirects, told,
@@ -230,9 +231,7 @@ async fn keep_account(store: &mail_client::testing::SqliteStore, address: &str) 
     mail_client::testing::core::account::add_with_password(
         store,
         address,
-        Some(&mail_client::testing::core::account::Setup::Discovered(
-            Box::new(preset),
-        )),
+        Some(&mail_logic::account::Setup::Discovered(Box::new(preset))),
         false,
         false,
         now,

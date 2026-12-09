@@ -10,10 +10,11 @@ use email_crypto::smime::Fingerprint;
 use jiff::Timestamp;
 use mail_core::Environment;
 use mail_core::error::CoreError;
-use mail_core::pgp::WithSecret;
-use mail_core::smime::{Protected, SmimeError, certs, read};
+use mail_core::smime::{SmimeError, certs, read};
 use mail_core::{SqliteStore, Store};
 use mail_domain::*;
+use mail_logic::protection::WithSecret;
+use mail_logic::protection::smime::Protected;
 use std::fmt::Write as _;
 
 /// A PKCS#12 file's password as the command line gets one: `MAILO_SMIME_PASSWORD` (the

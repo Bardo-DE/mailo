@@ -10,7 +10,7 @@
 //! later caller refuse the same things: an alias needs an address, a Reply-To that is given must
 //! be one, and a blank name is no name.
 
-pub use mail_domain::account::Typed;
+use mail_domain::account::Typed;
 
 use crate::error::{CoreError, Logged};
 use mail_domain::AccountId;

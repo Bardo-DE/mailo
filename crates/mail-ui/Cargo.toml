@@ -131,6 +131,8 @@ mail-ui-list = { workspace = true, features = ["testing"] }
 mail-ui-settings = { workspace = true, features = ["testing"] }
 # The values a test starts from (`mail_domain::testing`): the program never has them.
 mail-domain = { workspace = true, features = ["testing"] }
+# `add_account::ListKey` and `sign_in::SignInError`, which the add-account tests name.
+mail-accounts.workspace = true
 # The store a test seeds and the doubles it swaps in (`mail_client::testing`), and the client's
 # own seam for a server's answers (`Client::store_for_test`): the program has neither.
 mail-client = { workspace = true, features = ["testing"] }

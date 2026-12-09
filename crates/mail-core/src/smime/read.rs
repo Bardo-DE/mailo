@@ -6,7 +6,7 @@
 //! process, never written to the store, the blob directory or the index. What a signature
 //! teaches — the signer's certificate — is kept, under the rule `mail_runtime::smime` states.
 
-pub use mail_logic::protection::smime::Protected;
+use mail_logic::protection::smime::Protected;
 
 use super::certs::identity_of;
 use super::{SmimeError, epoch};

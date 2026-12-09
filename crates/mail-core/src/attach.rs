@@ -11,7 +11,7 @@
 //! attachment name and writing it where it asks is how a mail client hands someone else's
 //! machine over. Everything written here goes through [`safe_name`].
 
-pub use mail_logic::attach::{OpenedAttachment, runs_when_opened, safe_name};
+use mail_logic::attach::{OpenedAttachment, safe_name};
 
 use crate::error::CoreError;
 use mail_domain::{Attachment, BlobId, Message, MessageId, PartContent};
@@ -316,8 +316,6 @@ pub fn free_path(dir: &Path, name: &str) -> PathBuf {
         .find(|path| !path.exists())
         .unwrap_or_else(|| dir.join(name))
 }
-
-pub use mail_domain::human_size;
 
 #[cfg(test)]
 mod tests {

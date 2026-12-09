@@ -2,7 +2,7 @@
 
 use email_headers::Unsubscribe;
 use mail_core::error::CoreError;
-use mail_core::unsubscribe::{Found, Outcome};
+use mail_logic::unsubscribe::{Found, Outcome};
 use std::fmt::Write as _;
 
 /// Every way out the message offers, and which one `mailo unsubscribe` would take.

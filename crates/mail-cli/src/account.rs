@@ -5,12 +5,11 @@
 //! a removal into a success. The words are the window's sheet's, said for a terminal.
 
 use super::{Consent, account_named};
-use mail_core::account::{
-    Added, ClientRecord, GraphSetup, Listed, MicrosoftRoute, Outcome, Readiness,
-};
+use mail_core::account::{Added, Listed, Readiness};
 use mail_core::{Mail, SqliteStore, Store};
 use mail_domain::presets::PasswordWarning;
 use mail_domain::{AccountPlan, Incoming, LeaveOnServer, OAuthIssuer, SaslMech};
+use mail_logic::account::{ClientRecord, GraphSetup, MicrosoftRoute, Outcome};
 use std::fmt::Write as _;
 
 /// Remove the account at `address`, or say what removing it would take.
@@ -29,7 +28,7 @@ pub(super) fn remove(mail: &Mail, address: &str, consent: Consent) -> Result<Str
             Ok(format!(
                 "removed {} and {} of stored mail\n",
                 removed.address,
-                mail_core::attach::human_size(removed.freed.bytes)
+                mail_domain::human_size(removed.freed.bytes)
             ))
         }
     }
@@ -379,10 +378,9 @@ mod tests {
 #[cfg(test)]
 mod render_tests {
     use super::{added, listed, print_signin};
-    use mail_core::account::{
-        Added, ClientRecord, GraphSetup, Listed, MicrosoftRoute, Outcome, Readiness,
-    };
+    use mail_core::account::{Added, Listed, Readiness};
     use mail_domain::{OAuthIssuer, SaslMech};
+    use mail_logic::account::{ClientRecord, GraphSetup, MicrosoftRoute, Outcome};
 
     /// The command line's sign-in prompt is byte for byte what `authorize` printed itself before
     /// the address went through `on_url`: scripts that read it keep working.

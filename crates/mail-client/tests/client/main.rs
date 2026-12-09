@@ -604,20 +604,20 @@ fn counting() -> (mail_client::fetch::Seams, Arc<Mutex<Vec<AccountId>>>) {
             })])
         }),
         listen: Arc::new(|_, _, _, _, _| {
-            Err(mail_core::engine::schedule::Lost {
+            Err(mail_logic::schedule::Lost {
                 retry: mail_domain::Retry::Fatal("no watch here".to_owned()),
                 why: "no watch here".to_owned(),
             })
         }),
         pushers: Arc::new(|_, _| Vec::new()),
         announce: None,
-        daemon: Arc::new(|| mail_core::engine::schedule::Daemon::Absent),
-        schedule: Arc::new(|| mail_core::engine::schedule::Schedule::Window),
+        daemon: Arc::new(|| mail_logic::schedule::Daemon::Absent),
+        schedule: Arc::new(|| mail_logic::schedule::Schedule::Window),
         folder: Arc::new(|_, _, _, _| Err("no folders here".to_owned())),
-        timing: mail_core::engine::schedule::Timing {
+        timing: mail_logic::schedule::Timing {
             beat: Duration::ZERO,
             first: Duration::ZERO,
-            ..mail_core::engine::schedule::Timing::default()
+            ..mail_logic::schedule::Timing::default()
         },
     };
     (seams, passes)

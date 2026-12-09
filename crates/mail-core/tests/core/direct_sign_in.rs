@@ -6,11 +6,14 @@
 use account_core::{Credential, EndpointUrl};
 
 use account_provider::{ClientEntry, Issuer, IssuerEndpoints};
-use mail_core::account::direct::{Profiles, WAIT};
-use mail_core::account::{Direct, Mode, SignInError, sign_in_with};
+use mail_accounts::sign_in::SignInError;
+use mail_core::account::direct::Profiles;
+use mail_core::account::{Direct, sign_in_with};
 use mail_core::{Environment, SqliteStore};
 use mail_domain::AccountId;
 use mail_domain::AuthPlan;
+use mail_logic::account::Mode;
+use mail_logic::account::WAIT;
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::sync::{Arc, Mutex};

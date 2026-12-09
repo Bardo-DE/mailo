@@ -13,7 +13,7 @@
 //! its date ([`mail_store::binned`]): a message from years ago deleted today has been in Trash for
 //! no time at all. A message restored and deleted again starts again.
 
-pub use mail_logic::erase::{Delete, Keep, Policy};
+use mail_logic::erase::{Delete, Policy};
 
 use crate::error::Logged;
 use jiff::Timestamp;

@@ -9,9 +9,9 @@
 
 use jiff::{SignedDuration, tz::TimeZone};
 use mail_core::Store;
-use mail_core::notify::Opens;
 use mail_domain::{FollowUp, SendState};
 use mail_logic::follow_up::{CHOICES, returned_words};
+use mail_logic::notify::Opens;
 use mail_ui_model::copy;
 
 use super::drive::{Drive, Key};

@@ -10,7 +10,7 @@
 mod jmap;
 mod offer;
 pub use jmap::find as find_jmap;
-pub use offer::{Looked, resolve, settle, typed, typed_domain};
+pub use offer::resolve;
 
 use crate::error::CoreError;
 use account_discover::{Dns, Outcome, SearchError, SearchOptions};

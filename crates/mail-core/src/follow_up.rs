@@ -23,10 +23,10 @@
 //! never found is let go a week after it was due.
 
 use crate::error::{CoreError, Logged};
-use crate::notify::{Notification, Notifier, Opens};
 use jiff::Timestamp;
 use mail_domain::{Filter, FollowUp, MailboxRole, Message, Op, Snooze, ThreadId, ThreadSummary};
 use mail_logic::follow_up::{in_scope, remind, replied};
+use mail_logic::notify::{Notification, Notifier, Opens};
 use mail_store::{SqliteStore, Store};
 
 use held::landed;

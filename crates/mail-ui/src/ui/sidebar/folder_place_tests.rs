@@ -352,7 +352,7 @@ fn an_op_in_a_folder_place_keeps_the_row_while_its_mail_is_still_there() {
             mail_client::query::Accounts,
         )),
         &[],
-        &mail_client::testing::core::vip::Vips::default(),
+        &mail_logic::vip::Vips::default(),
     );
     let index = places
         .iter()

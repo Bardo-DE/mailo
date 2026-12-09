@@ -8,11 +8,11 @@ mod signature {
     #[allow(unused_imports)]
     use mail_core::signature::*;
     #[allow(unused_imports)]
-    use mail_core::sync::Configured;
-    #[allow(unused_imports)]
     use mail_domain::AccountId;
     #[allow(unused_imports)]
     use mail_domain::*;
+    #[allow(unused_imports)]
+    use mail_logic::accounts::Configured;
     #[allow(unused_imports)]
     use mail_logic::editor::Doc;
     #[allow(unused_imports)]
@@ -61,11 +61,12 @@ mod identity {
     #[allow(unused_imports)]
     use mail_core::identity::*;
     #[allow(unused_imports)]
-    use mail_core::sync::Configured;
-    #[allow(unused_imports)]
     use mail_domain::AccountId;
+    use mail_domain::account::Typed;
     #[allow(unused_imports)]
     use mail_domain::*;
+    #[allow(unused_imports)]
+    use mail_logic::accounts::Configured;
     #[allow(unused_imports)]
     use mail_logic::editor::Doc;
     #[allow(unused_imports)]
@@ -115,13 +116,14 @@ mod rules_block {
     #[allow(unused_imports)]
     use mail_core::rules::block::*;
     #[allow(unused_imports)]
-    use mail_core::sync::Configured;
-    #[allow(unused_imports)]
     use mail_domain::AccountId;
     #[allow(unused_imports)]
     use mail_domain::*;
     #[allow(unused_imports)]
+    use mail_logic::accounts::Configured;
+    #[allow(unused_imports)]
     use mail_logic::editor::Doc;
+    use mail_logic::rules::block::Blocked;
     #[allow(unused_imports)]
     use mail_store::*;
 
@@ -161,13 +163,14 @@ mod erase {
     #[allow(unused_imports)]
     use mail_core::erase::*;
     #[allow(unused_imports)]
-    use mail_core::sync::Configured;
-    #[allow(unused_imports)]
     use mail_domain::AccountId;
     #[allow(unused_imports)]
     use mail_domain::*;
     #[allow(unused_imports)]
+    use mail_logic::accounts::Configured;
+    #[allow(unused_imports)]
     use mail_logic::editor::Doc;
+    use mail_logic::erase::Policy;
     #[allow(unused_imports)]
     use mail_store::*;
 
@@ -205,11 +208,11 @@ mod export {
     #[allow(unused_imports)]
     use mail_core::export::*;
     #[allow(unused_imports)]
-    use mail_core::sync::Configured;
-    #[allow(unused_imports)]
     use mail_domain::AccountId;
     #[allow(unused_imports)]
     use mail_domain::*;
+    #[allow(unused_imports)]
+    use mail_logic::accounts::Configured;
     #[allow(unused_imports)]
     use mail_logic::editor::Doc;
     #[allow(unused_imports)]
@@ -229,11 +232,11 @@ mod signature_more {
     #[allow(unused_imports)]
     use mail_core::signature::*;
     #[allow(unused_imports)]
-    use mail_core::sync::Configured;
-    #[allow(unused_imports)]
     use mail_domain::AccountId;
     #[allow(unused_imports)]
     use mail_domain::*;
+    #[allow(unused_imports)]
+    use mail_logic::accounts::Configured;
     #[allow(unused_imports)]
     use mail_logic::editor::Doc;
     #[allow(unused_imports)]
@@ -285,11 +288,11 @@ mod identity_more {
     #[allow(unused_imports)]
     use mail_core::identity::*;
     #[allow(unused_imports)]
-    use mail_core::sync::Configured;
-    #[allow(unused_imports)]
     use mail_domain::AccountId;
     #[allow(unused_imports)]
     use mail_domain::*;
+    #[allow(unused_imports)]
+    use mail_logic::accounts::Configured;
     #[allow(unused_imports)]
     use mail_logic::editor::Doc;
     #[allow(unused_imports)]
@@ -307,13 +310,13 @@ mod graph_push {
     use crate::CallError;
     use crate::Client;
     #[allow(unused_imports)]
-    use mail_core::sync::Configured;
-    #[allow(unused_imports)]
     use mail_core::sync::graph_push::*;
     #[allow(unused_imports)]
     use mail_domain::AccountId;
     #[allow(unused_imports)]
     use mail_domain::*;
+    #[allow(unused_imports)]
+    use mail_logic::accounts::Configured;
     #[allow(unused_imports)]
     use mail_logic::editor::Doc;
     #[allow(unused_imports)]
@@ -363,13 +366,14 @@ mod rules_manage {
     #[allow(unused_imports)]
     use mail_core::rules::manage::*;
     #[allow(unused_imports)]
-    use mail_core::sync::Configured;
-    #[allow(unused_imports)]
     use mail_domain::AccountId;
     #[allow(unused_imports)]
     use mail_domain::*;
     #[allow(unused_imports)]
+    use mail_logic::accounts::Configured;
+    #[allow(unused_imports)]
     use mail_logic::editor::Doc;
+    use mail_logic::rules::manage::Sending;
     #[allow(unused_imports)]
     use mail_store::*;
 
@@ -403,11 +407,11 @@ mod compose {
     #[allow(unused_imports)]
     use mail_core::compose::*;
     #[allow(unused_imports)]
-    use mail_core::sync::Configured;
-    #[allow(unused_imports)]
     use mail_domain::AccountId;
     #[allow(unused_imports)]
     use mail_domain::*;
+    #[allow(unused_imports)]
+    use mail_logic::accounts::Configured;
     #[allow(unused_imports)]
     use mail_logic::editor::Doc;
     #[allow(unused_imports)]
@@ -427,11 +431,12 @@ mod compose_weight {
     #[allow(unused_imports)]
     use mail_core::compose::*;
     #[allow(unused_imports)]
-    use mail_core::sync::Configured;
-    #[allow(unused_imports)]
     use mail_domain::AccountId;
     #[allow(unused_imports)]
     use mail_domain::*;
+    #[allow(unused_imports)]
+    use mail_logic::accounts::Configured;
+    use mail_logic::compose::weight::{SendLimit, Weight};
     #[allow(unused_imports)]
     use mail_logic::editor::Doc;
     #[allow(unused_imports)]
@@ -463,11 +468,12 @@ mod compose_modes {
     #[allow(unused_imports)]
     use mail_core::compose::*;
     #[allow(unused_imports)]
-    use mail_core::sync::Configured;
-    #[allow(unused_imports)]
     use mail_domain::AccountId;
     #[allow(unused_imports)]
     use mail_domain::*;
+    #[allow(unused_imports)]
+    use mail_logic::accounts::Configured;
+    use mail_logic::compose::Redirected;
     #[allow(unused_imports)]
     use mail_logic::editor::Doc;
     #[allow(unused_imports)]
@@ -492,13 +498,13 @@ mod sync_caps {
     #[allow(unused_imports)]
     use crate::CallError;
     #[allow(unused_imports)]
-    use mail_core::sync::Configured;
-    #[allow(unused_imports)]
     use mail_core::sync::*;
     #[allow(unused_imports)]
     use mail_domain::AccountId;
     #[allow(unused_imports)]
     use mail_domain::*;
+    #[allow(unused_imports)]
+    use mail_logic::accounts::Configured;
     #[allow(unused_imports)]
     use mail_logic::editor::Doc;
     #[allow(unused_imports)]

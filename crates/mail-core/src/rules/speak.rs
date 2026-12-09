@@ -7,11 +7,11 @@
 //! leaves in the same pass.
 
 use super::guard;
-use crate::compose::Leaves;
 use crate::error::{CoreError, Logged};
 use jiff::Timestamp;
 use mail_domain::{Address, MessageId, ReplyScope, RuleAction};
 use mail_logic::arrival::{ArrivalEffect, DraftRequest};
+use mail_logic::compose::Leaves;
 use mail_logic::own::Own;
 use mail_logic::rules::guard::Occasion;
 use mail_store::{SqliteStore, Store};

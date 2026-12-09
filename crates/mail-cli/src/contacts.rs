@@ -201,7 +201,7 @@ fn book_synced(book: &BookSync) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mail_core::contacts::Imported;
+    use mail_logic::contacts::Imported;
 
     fn args(line: &str) -> Vec<String> {
         line.split_whitespace().map(str::to_owned).collect()

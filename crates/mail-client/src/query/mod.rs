@@ -270,7 +270,7 @@ pub use summaries::Summaries;
 pub struct VipList;
 
 impl Query for VipList {
-    type Output = mail_core::vip::Vips;
+    type Output = mail_logic::vip::Vips;
 
     const READS: Topics = Topics::CONTACTS.union(Topics::SUMMARIES);
 
@@ -278,7 +278,7 @@ impl Query for VipList {
         &self,
         store: &SqliteStore,
         _now: Timestamp,
-    ) -> Result<mail_core::vip::Vips, ClientError> {
+    ) -> Result<mail_logic::vip::Vips, ClientError> {
         Ok(mail_core::vip::read(store))
     }
 }

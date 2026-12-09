@@ -5,7 +5,7 @@
 //! which folder is at fault. None of that can be read back out of a sentence, so no sentence is
 //! made here; the window and the command line each word a [`PassEnd`] for themselves.
 
-pub use mail_logic::remedy::Offer;
+use mail_logic::remedy::Offer;
 
 use std::collections::BTreeMap;
 use std::time::Duration;

@@ -6,7 +6,7 @@
 //! that this mailbox exists and was read, and when. The only way a receipt leaves is
 //! [`answer`] with [`ReceiptAnswer::Sent`], which a person asked for by name.
 
-pub use mail_logic::receipt::ReceiptState;
+use mail_logic::receipt::ReceiptState;
 
 use crate::error::CoreError;
 use crate::error::Logged;

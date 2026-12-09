@@ -409,10 +409,10 @@ async fn the_accounts_that_come_and_go_get_and_lose_their_link() {
 
 /// What a test's window was told to say aloud.
 #[derive(Default)]
-struct Recorder(Mutex<Vec<mail_client::testing::core::notify::Notification>>);
+struct Recorder(Mutex<Vec<mail_logic::notify::Notification>>);
 
-impl mail_client::testing::core::notify::Notifier for Recorder {
-    fn show(&self, notification: &mail_client::testing::core::notify::Notification) {
+impl mail_logic::notify::Notifier for Recorder {
+    fn show(&self, notification: &mail_logic::notify::Notification) {
         self.0.lock().unwrap().push(notification.clone());
     }
 }

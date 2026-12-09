@@ -72,9 +72,9 @@ mod compose {
     use crate::CallError;
     use crate::Client;
     use jiff::Timestamp;
-    use mail_core::compose::*;
     use mail_domain::AccountId;
     use mail_domain::*;
+    use mail_logic::compose::*;
 
     /// What the client calls in `mail_core::compose`.
     #[derive(Clone, Copy, Debug)]
@@ -200,7 +200,7 @@ mod compose {
         pub fn queue_with(
             &self,
             secrets: &mail_secrets::Vault,
-            ask: mail_core::pgp::Ask<'_>,
+            ask: mail_logic::protection::Ask<'_>,
             draft: DraftId,
             leaves: Leaves,
             now: Timestamp,
@@ -250,7 +250,7 @@ mod compose {
             to: Answer,
             quote: Quote<'_>,
             now: Timestamp,
-            placement: mail_core::signature::Placement,
+            placement: mail_logic::signature::Placement,
         ) -> Result<Draft, CallError> {
             mail_core::compose::draft_answer(self.0.store(), message, to, quote, now, placement)
                 .map_err(crate::CallError::from)
@@ -282,7 +282,7 @@ mod compose {
         pub fn queue_sized(
             &self,
             secrets: &mail_secrets::Vault,
-            ask: mail_core::pgp::Ask<'_>,
+            ask: mail_logic::protection::Ask<'_>,
             draft: DraftId,
             leaves: Leaves,
             pictures: mail_logic::picture::PictureSize,
@@ -304,7 +304,7 @@ mod compose {
         pub fn queue_reminding(
             &self,
             secrets: &mail_secrets::Vault,
-            ask: mail_core::pgp::Ask<'_>,
+            ask: mail_logic::protection::Ask<'_>,
             (draft, pictures): (DraftId, mail_logic::picture::PictureSize),
             (leaves, remind): (Leaves, Option<Timestamp>),
             now: Timestamp,
@@ -342,7 +342,7 @@ pub use compose::Compose;
 mod contacts {
     use crate::CallError;
     use crate::Client;
-    use mail_core::contacts::*;
+    use mail_logic::contacts::*;
 
     /// What the client calls in `mail_core::contacts`.
     #[derive(Clone, Copy, Debug)]
@@ -554,8 +554,8 @@ pub use export::Export;
 mod folder {
     use crate::Client;
     use jiff::Timestamp;
-    use mail_core::folder::*;
     use mail_domain::AccountId;
+    use mail_domain::folder::*;
     use mail_domain::*;
 
     /// What the client calls in `mail_core::folder`.
@@ -593,8 +593,8 @@ mod follow_up {
     use crate::Client;
     use jiff::Timestamp;
     use mail_core::follow_up::*;
-    use mail_core::notify::Notifier;
     use mail_domain::*;
+    use mail_logic::notify::Notifier;
 
     /// What the client calls in `mail_core::follow_up`.
     #[derive(Clone, Copy, Debug)]
@@ -670,6 +670,7 @@ mod invite {
     use mail_core::Store as _;
     use mail_core::error::CoreError;
     use mail_core::invite::*;
+    use mail_domain::invite::Answered;
     use mail_domain::*;
 
     /// What the client calls in `mail_core::invite`.
@@ -877,8 +878,8 @@ pub use pgp_keys::PgpKeys;
 
 mod preview {
     use crate::Client;
-    use mail_core::attachment_image::*;
     use mail_domain::*;
+    use mail_logic::attachment_image::*;
 
     /// What the client calls in `mail_core::attachment_image`.
     #[derive(Clone, Copy, Debug)]
@@ -908,7 +909,7 @@ mod print {
     use crate::CallError;
     use crate::Client;
     use jiff::Timestamp;
-    use mail_core::html_document::*;
+    use mail_logic::html_document::*;
     use mail_logic::when::HourCycle;
     use mail_reader::print::{Options, Pages};
 
@@ -982,7 +983,7 @@ mod query {
         }
 
         /// `mail_core::vip::read`.
-        pub fn vips(&self) -> mail_core::vip::Vips {
+        pub fn vips(&self) -> mail_logic::vip::Vips {
             mail_core::vip::read(self.0.store())
         }
 
@@ -996,7 +997,7 @@ mod query {
             &self,
             address: &str,
             name: Option<&str>,
-            mark: mail_core::vip::Mark,
+            mark: mail_logic::vip::Mark,
         ) -> Result<(), crate::CallError> {
             mail_core::vip::set(self.0.store(), address, name, mark).map_err(crate::CallError::from)
         }
@@ -1046,11 +1047,11 @@ mod rules_manage {
     use crate::CallError;
     use crate::Client;
     use jiff::Timestamp;
-    use mail_core::rules::ListedRule;
-    use mail_core::rules::manage::Draft;
-    use mail_core::rules::manage::*;
     use mail_domain::AccountId;
     use mail_domain::*;
+    use mail_logic::rules::ListedRule;
+    use mail_logic::rules::manage::Draft;
+    use mail_logic::rules::manage::*;
 
     /// What the client calls in `mail_core::rules::manage`.
     #[derive(Clone, Copy, Debug)]

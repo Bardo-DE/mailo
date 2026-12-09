@@ -22,8 +22,8 @@ use mail_secrets::ClientRegistry;
 pub use mail_secrets::authorize::Profiles;
 use mail_store::SqliteStore;
 
-pub use mail_accounts::sign_in::{SignInError, name_of, signs_in_directly};
-pub use mail_logic::account::{Mode, WAIT};
+use mail_accounts::sign_in::SignInError;
+use mail_logic::account::Mode;
 
 use super::{Added, Credentials, Receive, Requested, Setup, add_receiving, oauth_client};
 use crate::environment::Environment;
@@ -231,6 +231,7 @@ fn fault(fault: SignInFault) -> SignInError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mail_accounts::sign_in::signs_in_directly;
 
     #[test]
     fn the_identity_scope_is_added_once_and_last() {

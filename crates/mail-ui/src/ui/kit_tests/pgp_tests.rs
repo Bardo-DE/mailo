@@ -20,7 +20,7 @@ use rand::SeedableRng;
 use crate::ui::fixtures::{
     Seen, acct_account, click, dispatching, rebuild_into, seeded, type_into,
 };
-use mail_client::testing::core::pgp::Protected;
+use mail_logic::protection::pgp::Protected;
 use mail_ui_kit::pgp::{Said, Seams, Tone, said};
 use mail_ui_kit::view::Shell;
 use mail_ui_reader::reading::Reader;

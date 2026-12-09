@@ -116,7 +116,7 @@ fn open(counts: &Arc<Counts>) -> Window {
     Window::open_with(jiff::Timestamp::now(), letters, move |dir, contexts| {
         let settings = mail_ui_model::settings::root_for(&dir.join("config"));
         mail_ui_model::settings::change(&settings, |settings| {
-            settings.reading.brand_logos = mail_core::bimi::Setting::On.into();
+            settings.reading.brand_logos = mail_logic::bimi::Setting::On.into();
         })
         .expect("the setting is written");
         let cache = dir.join("cache");

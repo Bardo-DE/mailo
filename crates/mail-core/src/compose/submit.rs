@@ -5,8 +5,8 @@
 //! way it names, and [`of`] is the one place in this crate that matches on it. What the engine
 //! does to send is `mail_runtime`'s, and names every case of [`Outgoing`] where it does.
 
-use super::weight::{Measure, Said, SendLimit};
 use mail_domain::Outgoing;
+use mail_logic::compose::weight::{Measure, Said, SendLimit};
 
 /// One way of sending.
 pub(super) trait Submit: Sync {

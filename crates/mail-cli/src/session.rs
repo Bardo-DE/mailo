@@ -132,11 +132,11 @@ pub fn keep_the_badge_over(
 pub fn filter<S: Store + ?Sized>(
     store: &S,
     scope: &Scope,
-    places: mail_core::notify::Places,
+    places: mail_logic::notify::Places,
 ) -> Result<mail_domain::Filter, mail_core::StoreError> {
     let followed = match places {
-        mail_core::notify::Places::Inbox => Vec::new(),
-        mail_core::notify::Places::Followed => store.followed_folders()?,
+        mail_logic::notify::Places::Inbox => Vec::new(),
+        mail_logic::notify::Places::Followed => store.followed_folders()?,
     };
     Ok(mail_os::launcher::filter_over(&followed, scope, places))
 }
@@ -147,7 +147,7 @@ pub fn unread<S: Store + ?Sized>(
     store: &S,
     scope: &Scope,
     now: Timestamp,
-    places: mail_core::notify::Places,
+    places: mail_logic::notify::Places,
 ) -> Result<Unread, mail_core::StoreError> {
     store.count(&filter(store, scope, places)?, now).map(Unread)
 }

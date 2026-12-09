@@ -10,16 +10,18 @@
 //! The answers are typed: which protection a message carries, what was checked, the body it was
 //! opened to. The words for them are the front-end's.
 
-pub use mail_logic::protection::{Opening, Protection, Scheme, Sealed, Tried};
+use mail_logic::protection::{Opening, Protection, Sealed, Tried};
 
-use super::looks::{Looks, Read, held};
-use crate::pgp::{Ask, OpenPgp};
+use super::looks::{Looks, held};
+use crate::pgp::OpenPgp;
 use crate::protect::Seal;
 use crate::smime::Smime;
 use email_crypto::openpgp::Fingerprint;
 use jiff::Timestamp;
 use mail_domain::*;
+use mail_logic::looks::Read;
 use mail_logic::password::Password;
+use mail_logic::protection::Ask;
 use mail_mime::Parsed;
 use mail_store::{SqliteStore, Store};
 
@@ -71,7 +73,7 @@ impl Looks {
             store,
             secrets,
             message,
-            &crate::pgp::no_passphrase,
+            &mail_logic::protection::no_passphrase,
             Tried::Nothing,
             now,
         );

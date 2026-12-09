@@ -19,13 +19,15 @@
 //! cannot leak; the user can send the blind copy as a message of its own.
 
 use super::keys::{key_for, own_key, unlocking};
-use super::{Ask, PgpError, Protected, open_message};
-use crate::message::{Protection, Scheme};
+use super::{PgpError, open_message};
 use crate::protect::Seal;
 use email_crypto::openpgp::autocrypt::{Header, PreferEncrypt};
 use email_crypto::openpgp::{self, Fingerprint, PublicKey, Unlocking};
 use jiff::Timestamp;
 use mail_domain::*;
+use mail_logic::protection::Ask;
+use mail_logic::protection::pgp::Protected;
+use mail_logic::protection::{Protection, Scheme};
 use mail_mime::Parsed;
 use mail_store::SqliteStore;
 

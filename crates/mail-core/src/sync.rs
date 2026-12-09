@@ -6,7 +6,7 @@
 //! runtime the front-end owns.
 
 pub use crate::notify::Announce;
-pub use mail_logic::accounts::Configured;
+use mail_logic::accounts::Configured;
 pub mod due;
 pub mod fresh;
 pub mod graph_push;
@@ -619,7 +619,7 @@ struct Removing<'a> {
 }
 
 /// After a POP3 pass, remove the server's copies the account no longer wants there
-/// ([`crate::offline::Remove`]): those held here in full and old enough, or those deleted here.
+/// ([`mail_logic::offline::Remove`]): those held here in full and old enough, or those deleted here.
 /// A failure is the pass's to say, beside what it fetched; the copies stay on the server, and the
 /// next pass asks again.
 async fn remove_copies(
@@ -628,7 +628,7 @@ async fn remove_copies(
     cancel: &mut mail_runtime::Cancel,
     done: &mut Done,
 ) {
-    use crate::offline::Remove;
+    use mail_logic::offline::Remove;
     let Removing {
         store,
         account,
@@ -756,8 +756,8 @@ fn pop3_engine(
     let sasl = sasl_for(&account.plan);
     let starttls = starttls_for(&account.plan);
     let copies = match account.remove {
-        crate::offline::Remove::Never => mail_proto::backend::ServerCopies::Kept,
-        crate::offline::Remove::AfterDays(_) | crate::offline::Remove::WhenDeleted => {
+        mail_logic::offline::Remove::Never => mail_proto::backend::ServerCopies::Kept,
+        mail_logic::offline::Remove::AfterDays(_) | mail_logic::offline::Remove::WhenDeleted => {
             mail_proto::backend::ServerCopies::Removable
         }
     };
@@ -1148,7 +1148,7 @@ const PARTS_PER_PASS: PartBudget = PartBudget {
 async fn one_mailbox<B: mail_proto::Backend>(
     engine: &mut AccountEngine<B>,
     mailbox: &MailboxRef,
-    keep: crate::offline::Keep,
+    keep: mail_logic::offline::Keep,
     cancel: &mut mail_runtime::Cancel,
     now: jiff::Timestamp,
     done: &mut Done,
@@ -1220,7 +1220,9 @@ async fn one_mailbox<B: mail_proto::Backend>(
             // Then, for an account kept offline in full, what the bodies left on the server,
             // largest last. Only once this pass had room to spare for bodies: while a first
             // sync still has messages to fetch, reading them comes before their attachments.
-            if keep == crate::offline::Keep::Everything && bodies.bodies_fetched < BODIES_PER_PASS {
+            if keep == mail_logic::offline::Keep::Everything
+                && bodies.bodies_fetched < BODIES_PER_PASS
+            {
                 remote_parts(engine, mailbox, cancel, done).await;
             }
         }

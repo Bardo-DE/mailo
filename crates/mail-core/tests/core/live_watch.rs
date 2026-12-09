@@ -138,7 +138,7 @@ fn secrets() -> mail_secrets::Vault {
 
 /// A watch running on a thread, and what it has heard so far.
 type Listening = (
-    std::thread::JoinHandle<Result<(), live::Lost>>,
+    std::thread::JoinHandle<Result<(), mail_logic::schedule::Lost>>,
     Arc<Mutex<Vec<Heard>>>,
 );
 
@@ -217,7 +217,7 @@ fn an_idle_account_is_one_that_pushes() {
 /// manually holds no connection.
 #[test]
 fn an_idle_account_checked_on_its_own_terms_is_not_pushed_to() {
-    use mail_core::offline::{Every, Kept};
+    use mail_logic::offline::{Every, Kept};
     let store = configured(1, WatchMode::Idle);
     let table: [(Every, &[AccountId]); 3] = [
         (Every::Automatic, &[account()]),

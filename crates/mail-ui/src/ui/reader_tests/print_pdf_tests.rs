@@ -3,9 +3,9 @@
 //! its text and its images. No test here opens a print dialog: the [`Printer`] is a recorder.
 
 use crate::ui::fixtures::{acct_account, seeded};
-use mail_client::testing::core::html_document::Printed;
 use mail_client::testing::{SqliteStore, Store};
 use mail_domain::*;
+use mail_logic::html_document::Printed;
 use mail_reader::{Pages, Script};
 use mail_ui_kit::original::{Consent, FetchImage, Got, ReaderNet};
 use mail_ui_reader::print::native_print::{

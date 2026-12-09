@@ -73,7 +73,13 @@ pub fn send(
     draft: DraftId,
     now: Timestamp,
 ) -> Result<String, String> {
-    compose::send_with(store, secrets, &mail_core::pgp::no_passphrase, draft, now)
-        .map(|(draft, post)| cli::compose::queued(&draft, &post))
-        .map_err(|e| e.to_string())
+    compose::send_with(
+        store,
+        secrets,
+        &mail_logic::protection::no_passphrase,
+        draft,
+        now,
+    )
+    .map(|(draft, post)| cli::compose::queued(&draft, &post))
+    .map_err(|e| e.to_string())
 }

@@ -11,9 +11,9 @@ use account_sheet::{
     manual_form,
 };
 use mail_client::discover::{Failed, Found, Gap, Source};
-use mail_client::testing::core::account::Setup;
 use mail_domain::presets::{self, Manual};
 use mail_domain::{HttpAuth, Incoming, LeaveOnServer, Outgoing, Tls};
+use mail_logic::account::Setup;
 use tokio::sync::Notify;
 
 use super::provider::{AddError, AddFault, Added, MailProvider, Request, Seams, offered};

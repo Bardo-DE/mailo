@@ -14,7 +14,7 @@
 
 use crate::error::{CoreError, Logged};
 use mail_domain::filter::search_tokens;
-pub use mail_pim::vcard::Details;
+use mail_pim::vcard::Details;
 use mail_pim::vcard::{self, Card, apply, details_of};
 use mail_store::{CardId, Contact, GroupHome, Origin, PersonCard, Store, StoreError};
 

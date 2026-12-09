@@ -6,13 +6,13 @@
 //! it and kept nowhere.
 
 use super::{SmimeError, epoch_changed};
-use crate::pgp::WithSecret;
 use crate::pgp::keys::identity_for;
 use email_crypto::smime::{self, Certificate, Identity};
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
+use mail_logic::protection::WithSecret;
 use mail_runtime::crypto::to_domain;
 use mail_store::{SqliteStore, Store};
 

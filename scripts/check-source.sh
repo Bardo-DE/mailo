@@ -111,6 +111,16 @@ if library_code crates/mail-logic/src/editor crates/mail-logic/src/editor.rs \
   echo "crates/mail-logic/src/editor names a crate:: path outside crate::editor: the editor stays self-contained, logic uses it and never the reverse"
   fail=1
 fi
+# `mail-core` names its own items and no one else's. A type or function of the crates without I/O
+# (mail-logic, mail-domain, mail-proto, mail-accounts and the email-*/bimi libraries) is named from
+# the crate that defines it; a second path to it through `mail_core::` is how a caller loses track
+# of which crate owns a decision. What mail-core passes on from the store, the wire, the secrets and
+# the drivers is the fence (the program may not name those crates) and stays. Tests excluded.
+if library_code crates/mail-core/src \
+  | grep -E 'pub use (mail_logic|mail_domain|mail_proto|mail_accounts|mail_mime|mail_reader|mail_pim|mail_archive|email_[a-z]+|bimi|dav_proto)\b'; then
+  echo "mail-core re-exports an item of a crate without I/O: callers name that crate instead"
+  fail=1
+fi
 if library_code crates/mail-accounts/src crates/mail-logic/src crates/mail-core/src crates/mail-net/src crates/mail-secrets/src crates/mail-runtime/src crates/mail-agent/src crates/mail-store/src \
   | grep -E 'new_current_thread|new_multi_thread|Runtime::new\(|runtime::Builder::new|OnceLock<.*Runtime>'; then
   echo "a library builds a tokio runtime: make the function async and let mail_os::process (crates/mail-os/src/process.rs) wait on it"

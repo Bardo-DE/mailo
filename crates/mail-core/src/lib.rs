@@ -72,10 +72,7 @@ pub use error::CoreError;
 pub use mail::{
     AccountOps, Clock, ContactOps, CryptoOps, DiscoverOps, Mail, OAuthClients, RuleOps, SyncOps,
 };
-pub use mail_logic::conversation;
 pub use mail_net::{Transport, remote_image};
-/// An account's storage as its server counts it ([`SyncOps::quota`]).
-pub use mail_proto::Storage;
 /// What the window tells the body pass it is reading and fetching, so the pass does not repeat it.
 pub use mail_runtime::wanted;
 /// The runtime types mail-core's API hands out and takes: re-exported, so a front end goes

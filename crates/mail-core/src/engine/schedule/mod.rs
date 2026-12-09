@@ -21,12 +21,12 @@ mod live;
 mod start;
 mod tasks;
 
-pub use delegate::{Schedule, Verdict, verdict};
+pub use delegate::{Verdict, verdict};
 pub use live::{
-    Action, Daemon, Dirty, Heard, Hold, ListenCall, Lost, Push, Reconnect, Rerun, Stop, decide,
-    event_for, reconnect,
+    Action, Dirty, Heard, Hold, ListenCall, Push, Reconnect, Rerun, Stop, decide, event_for,
+    reconnect,
 };
-pub use mail_logic::schedule::{BEAT, FIRST, Timing};
+use mail_logic::schedule::{Daemon, Lost, Schedule, Timing};
 pub use start::{Changes, initial, last_synced, link_for, probe, reconcile};
 pub use tasks::Local;
 

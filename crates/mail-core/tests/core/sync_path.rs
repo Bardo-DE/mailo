@@ -565,7 +565,7 @@ mod renewing_an_expired_sign_in {
             panic!("the refusal did not end the pass: {said}")
         };
         assert!(matches!(retry, Retry::Fatal(_)), "{retry:?}: {said}");
-        assert_eq!(*offer, Some(sync::report::Offer::UseGraph), "{said}");
+        assert_eq!(*offer, Some(mail_logic::remedy::Offer::UseGraph), "{said}");
         // Not a sign-in to ask for: the issuer has just stood by the one it has.
         let (link, _) = linked(end, waiting(0));
         assert!(matches!(link, Link::Broken { .. }), "{link:?}");

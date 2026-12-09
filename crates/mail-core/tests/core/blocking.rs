@@ -94,7 +94,7 @@ pub fn listen_with(
     account: AccountId,
     watch: live::Watch,
     heard: &dyn Fn(live::Heard),
-) -> Result<(), live::Lost> {
+) -> Result<(), mail_logic::schedule::Lost> {
     let accounts = crate::support::accounts(&store);
     block_on(live::listen_with(
         store, secrets, registry, &accounts, account, watch, heard,

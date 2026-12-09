@@ -11,7 +11,7 @@
 //! (a future spawned from a render is never polled). The cache is a value the front-end owns
 //! and hands to whoever renders, not a process global: two of them share nothing.
 
-pub use mail_logic::frames::{FIRST_PAGE, INLINE_BYTES, Key, Sent, Unsealed, ahead};
+use mail_logic::frames::{Key, Sent, Unsealed};
 
 use crate::error::Logged;
 use mail_domain::{Message, ThreadId};

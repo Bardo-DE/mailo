@@ -8,7 +8,7 @@
 //! mailbox and mailing lists break SPF or DKIM routinely; they must not read as forgery.
 
 use email_headers::{AuthenticationResults, Trusted};
-use mail_core::auth::{Standing, standing};
+use mail_logic::auth::{Standing, standing};
 
 struct Sample {
     name: &'static str,

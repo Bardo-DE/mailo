@@ -1,6 +1,7 @@
 //! What the attachment commands say: a message's attachments, and where one was written.
 
-use mail_core::attach::{Listed, human_size};
+use mail_core::attach::Listed;
+use mail_domain::human_size;
 use std::fmt::Write as _;
 use std::path::Path;
 

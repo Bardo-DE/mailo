@@ -6,15 +6,16 @@
 //! would name its file ([`suggested`]) and how many messages a search means ([`selection_size`]).
 //! Every answer is a value; the front end words it.
 
-pub use mail_logic::transfer::{IoCause, Refusal, Upload};
+use mail_logic::transfer::{IoCause, Refusal, Upload};
 
 use crate::error::CoreError;
 use crate::error::Logged;
 use crate::export;
 use crate::formats::Writer;
-use crate::import::{self, Destination, Imported, Source};
+use crate::import::{self, Source};
 use jiff::Timestamp;
 use mail_domain::AccountId;
+use mail_logic::transfer::{Destination, Imported};
 use mail_store::{SqliteStore, Store};
 use std::ffi::OsStr;
 use std::io::ErrorKind;

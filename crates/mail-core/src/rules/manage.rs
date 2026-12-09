@@ -4,7 +4,7 @@
 //! What `mailo rules` does, asked a function at a time. Every refusal is a value ([`SaveError`],
 //! [`ConditionError`]) for a front end to word; nothing here prints or phrases.
 
-pub use mail_logic::rules::manage::{Draft, Sending, Step};
+use mail_logic::rules::manage::{Draft, Sending, Step};
 
 use super::ListedRule;
 use crate::error::CoreError;

@@ -18,16 +18,17 @@
 use crate::client::Shared;
 use jiff::Timestamp;
 use mail_core::engine::schedule::{
-    self, Change, Daemon, End, Heard, Hold, Host, ListenCall, Local, Lost, Note, PassCall,
-    Schedule, Scheduler, Stop, Timing,
+    self, Change, End, Heard, Hold, Host, ListenCall, Local, Note, PassCall, Scheduler, Stop,
 };
 use mail_core::fetch::{FolderEffect, FolderEvent};
 use mail_core::mail::Clock;
-use mail_core::sync::report::{Hooks, Offer, PassEnd, Progress, outcome};
+use mail_core::sync::report::{Hooks, PassEnd, Progress, outcome};
 use mail_domain::AccountId;
 use mail_domain::{MailboxRef, Retry};
 use mail_logic::accounts::Accounts;
 pub use mail_logic::fetch::{Event, FolderFetch, Link, Trigger};
+use mail_logic::remedy::Offer;
+use mail_logic::schedule::{Daemon, Lost, Schedule, Timing};
 use mail_store::{SqliteStore, Store};
 use parking_lot::Mutex;
 use std::collections::BTreeMap;
@@ -67,7 +68,7 @@ pub type FetchFolder = Arc<
 #[derive(Debug, Clone, Copy)]
 pub struct Speaking {
     pub on: bool,
-    pub whom: mail_core::notify::Whom,
+    pub whom: mail_logic::notify::Whom,
 }
 
 impl Default for Speaking {
@@ -75,7 +76,7 @@ impl Default for Speaking {
     fn default() -> Self {
         Speaking {
             on: true,
-            whom: mail_core::notify::Whom::Everyone,
+            whom: mail_logic::notify::Whom::Everyone,
         }
     }
 }
@@ -83,7 +84,7 @@ impl Default for Speaking {
 /// Where what a pass stored is announced, and the settings that say whether it is.
 #[derive(Clone)]
 pub struct Announce {
-    pub notifier: Arc<dyn mail_core::notify::Notifier>,
+    pub notifier: Arc<dyn mail_logic::notify::Notifier>,
     pub speaking: Arc<std::sync::Mutex<Speaking>>,
 }
 

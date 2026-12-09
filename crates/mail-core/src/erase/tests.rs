@@ -1,6 +1,7 @@
 use super::*;
 use crate::support_tests::account;
 use mail_domain::{Address, Body, ChangeId, Message, MessageKey, Patch, ReadState, Star, ThreadId};
+use mail_logic::erase::Keep;
 use mail_store::Store;
 
 /// Noon, 2026-09-28, and whole days from it.

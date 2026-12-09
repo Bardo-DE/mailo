@@ -120,7 +120,7 @@ fn plain_message(store: &SqliteStore) -> MessageId {
 }
 
 mod names {
-    use super::*;
+    use mail_logic::attach::safe_name;
 
     #[test]
     fn a_name_that_climbs_out_of_the_directory_does_not() {
@@ -133,7 +133,7 @@ mod names {
             "C:\\Users\\ada\\evil.exe",
             "dir/../../../escape.sh",
         ] {
-            let safe = attach::safe_name(hostile);
+            let safe = safe_name(hostile);
             assert!(
                 !safe.contains('/'),
                 "{hostile:?} kept a separator: {safe:?}"
@@ -198,7 +198,7 @@ mod names {
     #[test]
     fn safe_name_cases() {
         for &(row, claimed, want) in CASES {
-            assert_eq!(attach::safe_name(claimed), want, "{row}: {claimed:?}");
+            assert_eq!(safe_name(claimed), want, "{row}: {claimed:?}");
         }
     }
 
@@ -207,7 +207,7 @@ mod names {
         // A newline in a name makes a terminal print something other than what was written, and
         // a NUL truncates the name at the syscall — so the file that appears is not the file
         // the listing described.
-        let sneaky = attach::safe_name("report.pdf\n\rTotal: 0 files\u{0}.exe");
+        let sneaky = safe_name("report.pdf\n\rTotal: 0 files\u{0}.exe");
         assert!(
             !sneaky.contains('\n') && !sneaky.contains('\r'),
             "{sneaky:?}"
@@ -226,7 +226,7 @@ mod names {
             "invoice.pdf.js",
             "x.app",
         ] {
-            assert!(attach::runs_when_opened(name), "{name}");
+            assert!(mail_logic::attach::runs_when_opened(name), "{name}");
         }
         for name in [
             "report.pdf",
@@ -236,14 +236,14 @@ mod names {
             "exe",
             ".sh",
         ] {
-            assert!(!attach::runs_when_opened(name), "{name}");
+            assert!(!mail_logic::attach::runs_when_opened(name), "{name}");
         }
     }
 
     #[test]
     fn a_very_long_name_is_shortened_but_keeps_what_opens_it() {
         let long = format!("{}.pdf", "a".repeat(400));
-        let safe = attach::safe_name(&long);
+        let safe = safe_name(&long);
         assert!(safe.len() <= 255, "{} bytes", safe.len());
         assert!(
             safe.ends_with(".pdf"),
@@ -735,7 +735,7 @@ mod inside {
         let sent = wire("application/pdf", "doc.pdf");
         let inside = kept_inside(&store, &sent, "doc.pdf");
         let (kind, bytes) = mail_core::attachment_image::load(&store, inside, 0).unwrap();
-        assert_eq!(kind, mail_core::attachment_image::Kind::Pdf);
+        assert_eq!(kind, mail_logic::attachment_image::Kind::Pdf);
         assert_eq!(bytes, PAYLOAD);
     }
 

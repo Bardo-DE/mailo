@@ -43,7 +43,7 @@ async fn the_from_menu_offers_each_alias_beside_the_accounts_own_addresses() {
         mail_client::testing::core::identity::add_alias(
             store,
             own[0].0.clone(),
-            &mail_client::testing::core::identity::Typed {
+            &mail_domain::account::Typed {
                 name: "The Press Desk".to_owned(),
                 email: ALIAS.to_owned(),
                 reply_to: String::new(),

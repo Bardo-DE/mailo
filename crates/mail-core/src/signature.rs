@@ -6,11 +6,9 @@
 //! HTML and as plain text from the same document, and a message is signed with both: the text
 //! in its text part, the HTML in its HTML part. [`doc`] is the signature inside a document.
 
-pub use mail_logic::signature::{
-    Placement, nodes_of, plain_of, purpose_of, recognise, region, swap,
-};
+use mail_logic::signature::{Placement, plain_of, purpose_of, swap};
 
-use crate::compose::{doc_of, identity_of, save};
+use crate::compose::{identity_of, save};
 use crate::error::CoreError;
 use jiff::Timestamp;
 use mail_domain::AccountId;
@@ -18,6 +16,7 @@ use mail_domain::{
     Draft, DraftId, Identity, IdentityId, IsDefault, Signature, SignatureId, SignatureUse,
     UNNAMED_SIGNATURE,
 };
+use mail_logic::compose::doc::doc_of;
 use mail_logic::editor::{Doc, Node, Object, apply, to_flowed, to_html};
 use mail_store::{SqliteStore, Store};
 

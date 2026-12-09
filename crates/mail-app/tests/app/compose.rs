@@ -1748,7 +1748,7 @@ mod carrying_a_file {
         // rejected leaves the sender with nothing useful to do about it.
         let (store, _dir) = seeded();
         let draft = a_draft(&store);
-        let huge = vec![0u8; (compose::ATTACHMENT_BUDGET + 1) as usize];
+        let huge = vec![0u8; (mail_logic::compose::ATTACHMENT_BUDGET + 1) as usize];
         let refused = compose::attach_bytes(&store, draft, "huge.bin", &huge, at(20))
             .expect_err("over the budget")
             .to_string();
@@ -1766,7 +1766,7 @@ mod carrying_a_file {
         // message grows past what the server will take, one acceptable file at a time.
         let (store, _dir) = seeded();
         let draft = a_draft(&store);
-        let two_fifths = vec![7u8; (compose::ATTACHMENT_BUDGET / 5 * 2) as usize];
+        let two_fifths = vec![7u8; (mail_logic::compose::ATTACHMENT_BUDGET / 5 * 2) as usize];
         compose::attach_bytes(&store, draft, "one.bin", &two_fifths, at(20)).unwrap();
         compose::attach_bytes(&store, draft, "two.bin", &two_fifths, at(21)).unwrap();
         let refused = compose::attach_bytes(&store, draft, "three.bin", &two_fifths, at(22))
@@ -1883,7 +1883,7 @@ mod carrying_a_file {
 
         // Weighed before it goes: smaller at Small than as it is, and one picture to change.
         let weight = compose::weigh(&store, &store.draft(draft).unwrap());
-        let limit = compose::SendLimit::USUAL;
+        let limit = mail_logic::compose::weight::SendLimit::USUAL;
         assert_eq!(weight.pictures(), 1);
         assert!(
             weight.against(mail_logic::picture::PictureSize::Small, limit)
@@ -1893,9 +1893,9 @@ mod carrying_a_file {
         compose::queue_sized(
             &store,
             &mail_core::Vault::in_memory(),
-            &mail_core::pgp::no_passphrase,
+            &mail_logic::protection::no_passphrase,
             draft,
-            compose::Leaves::Now,
+            mail_logic::compose::Leaves::Now,
             mail_logic::picture::PictureSize::Small,
             at(30),
         )

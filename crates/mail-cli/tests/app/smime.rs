@@ -11,12 +11,12 @@ use email_crypto::smime::{self as cms_smime, Certificate, Options};
 use mail_cli as cli;
 use mail_core::Arrival;
 use mail_core::compose;
-use mail_core::pgp::WithSecret;
 use mail_core::protect::Seal;
 use mail_core::smime;
 use mail_core::{SqliteStore, Store};
 use mail_domain::signing::{SigningKeyId, SigningKeyRef, SigningSecret};
 use mail_domain::*;
+use mail_logic::protection::WithSecret;
 use smime_support::*;
 use std::sync::Arc;
 
@@ -503,7 +503,7 @@ mod sending {
         let refused = compose::send_with(
             &store,
             &secrets,
-            &mail_core::pgp::no_passphrase,
+            &mail_logic::protection::no_passphrase,
             d.id,
             now(),
         )

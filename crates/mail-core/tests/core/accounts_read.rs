@@ -3,12 +3,12 @@
 //! of them holds was pinned before that, from `sync::configured` read one store call at a time.
 
 use crate::support::{caps, now};
-use mail_core::offline::{Every, Keep, Kept, Remove, Window};
 use mail_core::sync::{self, due, live};
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_logic::accounts::{Accounts, Settings};
+use mail_logic::offline::{Every, Keep, Kept, Remove, Window};
 use mail_store::{SqliteStore, Syncing};
 use std::time::Duration;
 
@@ -123,7 +123,7 @@ fn only_accounts_with_a_server_are_given_an_interval_and_the_person_s_choice_is_
     let secs = Duration::from_secs;
     assert_eq!(
         due::intervals(&read(&store, Kept::default())),
-        [(id(1), secs(300)), (id(2), due::IDLE)]
+        [(id(1), secs(300)), (id(2), mail_logic::accounts::IDLE)]
     );
     let kept = Kept::default()
         .with_every(id(1), Every::Minutes(15))
@@ -141,9 +141,12 @@ fn a_paused_account_is_in_every_list_of_accounts_but_none_of_what_to_sync() {
     let accounts = read(&store, Kept::default());
     assert!(accounts.get(&id(1)).unwrap().paused);
     assert_eq!(accounts.addresses().len(), 4);
-    assert_eq!(due::intervals(&accounts), [(id(2), due::IDLE)]);
+    assert_eq!(
+        due::intervals(&accounts),
+        [(id(2), mail_logic::accounts::IDLE)]
+    );
     // The shortest interval of those that remain.
-    assert_eq!(sync::poll_interval(&accounts), due::IDLE);
+    assert_eq!(sync::poll_interval(&accounts), mail_logic::accounts::IDLE);
 }
 
 #[test]
@@ -190,7 +193,7 @@ fn the_person_s_choices_are_on_each_account_not_overlaid_later() {
     // What a pass is run with is what the value says: a folder opened on demand fetches
     // attachments for an account the person keeps in full.
     assert_eq!(
-        sync::Configured::of(accounts.get(&id(1)).unwrap())
+        mail_logic::accounts::Configured::of(accounts.get(&id(1)).unwrap())
             .unwrap()
             .keep,
         Keep::Everything

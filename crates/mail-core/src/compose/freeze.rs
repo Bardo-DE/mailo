@@ -18,7 +18,7 @@
 
 use super::Leaves;
 use crate::error::CoreError;
-use crate::pgp::{Ask, OpenPgp};
+use crate::pgp::OpenPgp;
 use crate::protect::{Keyed, Seal};
 use crate::smime::Smime;
 use jiff::Timestamp;
@@ -26,6 +26,7 @@ use mail_domain::{
     BlobId, Change, ChangeId, Commit, Draft, Expect, Identity, Message, Patch, Queue, RemoteIntent,
     Resolve, Row, SendState, ThreadId, Unplaced,
 };
+use mail_logic::protection::Ask;
 use mail_mime::{Posting, posting};
 use mail_store::SqliteStore;
 

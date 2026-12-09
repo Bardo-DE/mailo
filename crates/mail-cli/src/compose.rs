@@ -194,7 +194,7 @@ pub fn attached(files: &[AttachedFile]) -> String {
     for (index, file) in files.iter().enumerate() {
         let size = file
             .size
-            .map(mail_core::attach::human_size)
+            .map(mail_domain::human_size)
             .unwrap_or_else(|| "missing".to_owned());
         let _ = writeln!(out, "  {index}  {:>9}  {}  {}", size, file.mime, file.name);
     }

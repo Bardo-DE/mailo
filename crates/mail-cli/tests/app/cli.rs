@@ -231,8 +231,9 @@ fn the_parser_understands_the_composing_verbs() {
 /// Manual server configuration: the only way to reach a host the preset table never heard of.
 mod manual_setup {
     use super::*;
-    use mail_core::account::{Receive, Setup};
+    use mail_core::account::Receive;
     use mail_domain::presets::{Manual, ManualPop3};
+    use mail_logic::account::Setup;
 
     fn args(s: &str) -> Vec<String> {
         s.split(' ').map(str::to_owned).collect()
@@ -1024,7 +1025,7 @@ mod jmap_setup {
         assert!(matches!(
             named,
             cli::Command::AccountAdd {
-                manual: Some(mail_core::account::Setup::Jmap { session: Some(ref s), login: Some(ref l), auth: HttpAuth::Basic }),
+                manual: Some(mail_logic::account::Setup::Jmap { session: Some(ref s), login: Some(ref l), auth: HttpAuth::Basic }),
                 ..
             } if s == "https://jmap.example.test/.well-known/jmap" && l == "me"
         ));
@@ -1032,7 +1033,7 @@ mod jmap_setup {
         assert!(matches!(
             bare,
             cli::Command::AccountAdd {
-                manual: Some(mail_core::account::Setup::Jmap { session: None, .. }),
+                manual: Some(mail_logic::account::Setup::Jmap { session: None, .. }),
                 ..
             }
         ));

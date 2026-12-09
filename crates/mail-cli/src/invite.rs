@@ -3,8 +3,9 @@
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use mail_core::error::CoreError;
-use mail_core::invite::{InviteState, repeats_words, say_when};
+use mail_core::invite::InviteState;
 use mail_domain::{Address, Attendance, InviteAnswer, MessageId};
+use mail_logic::invite::{repeats_words, say_when};
 use mail_logic::when::HourCycle;
 use mail_pim::ical::PartStat;
 use mail_pim::{Invite, Kind, Me, Revision};

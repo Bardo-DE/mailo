@@ -2,8 +2,9 @@
 
 use super::Store;
 use mail_core::error::CoreError;
-use mail_core::offline::{Keep, Standing, said, standing};
+use mail_core::offline::{Standing, said, standing};
 use mail_domain::AccountId;
+use mail_logic::offline::Keep;
 use std::path::Path;
 
 /// Run `mailo offline …`. `dir` is `None` when there is no home directory to keep the setting

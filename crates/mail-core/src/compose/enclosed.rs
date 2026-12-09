@@ -27,7 +27,7 @@ pub enum Carry {
     Attached,
 }
 
-pub use mail_logic::compose::ENCLOSED;
+use mail_logic::compose::ENCLOSED;
 
 /// Whether `message`'s stored bytes `raw` were rebuilt from its parts rather than downloaded
 /// whole, so they are not the message as it was sent.
@@ -87,8 +87,8 @@ fn sent_bytes(store: &SqliteStore, message: &Message) -> Result<BlobId, CoreErro
     let size = bytes.len() as u64;
     if size > ATTACHMENT_BUDGET {
         return Err(CoreError::MessageTooBig {
-            size: crate::attach::human_size(size),
-            limit: crate::attach::human_size(ATTACHMENT_BUDGET),
+            size: mail_domain::human_size(size),
+            limit: mail_domain::human_size(ATTACHMENT_BUDGET),
         });
     }
     Ok(raw)
@@ -110,7 +110,7 @@ pub(super) fn sent_bytes_of(store: &SqliteStore, message: &Message) -> Result<Ve
 /// A message's file name: its subject, with `.eml`. An attached one goes by it, and so does one
 /// saved on its own.
 ///
-/// A slash would otherwise make [`crate::attach::safe_name`] keep only what follows it, so
+/// A slash would otherwise make [`mail_logic::attach::safe_name`] keep only what follows it, so
 /// "Q3/Q4 plan" would go as "Q4 plan.eml".
 pub fn eml_name(subject: &str) -> String {
     let subject: String = subject
@@ -123,7 +123,7 @@ pub fn eml_name(subject: &str) -> String {
     } else {
         subject
     };
-    crate::attach::safe_name(&format!("{stem}.eml"))
+    mail_logic::attach::safe_name(&format!("{stem}.eml"))
 }
 
 #[cfg(test)]
