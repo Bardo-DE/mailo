@@ -161,7 +161,10 @@ fn message_window_on(clock: Clock, store: &Arc<SqliteStore>, thread: ThreadId) -
     harness
 }
 
-fn centre(harness: &Harness, selector: &str) -> Point {
+/// Where `selector` is drawn, once it is: what opens it (a row's reader, a menu) is read from the
+/// store on a thread of its own, which a step of the harness's clock does not wait for.
+fn centre(harness: &mut Harness, selector: &str) -> Point {
+    settle_until(harness, |h| h.centre(selector).is_some());
     harness
         .centre(selector)
         .unwrap_or_else(|| panic!("{selector} is not drawn:\n{}", harness.html()))
@@ -200,7 +203,8 @@ fn press_open_in_window(harness: &mut Harness) {
         })
     });
     let n = row(harness).unwrap_or_else(|| panic!("no Open in new window:\n{}", harness.html()));
-    harness.click(centre(harness, &format!(".ds-menu-list > :nth-child({n})")));
+    let at = centre(harness, &format!(".ds-menu-list > :nth-child({n})"));
+    harness.click(at);
     // The menu blinks the picked row and acts on it as it closes, which takes real time on a
     // slow runner: a fixed advance can end before the ask is made.
     settle_until(harness, |h| h.count(".ds-menu") == 0);
@@ -226,7 +230,8 @@ fn the_reader_s_menu_and_shift_enter_ask_for_a_window_of_its_own() {
     // The reader's ⋯, View, its window row.
     click_row(&mut harness, 2);
     assert_eq!(recorder.asked(), want, "opening a row asked for a window");
-    harness.click(centre(&harness, ".reader-head [*|aria-label=\"More\"]"));
+    let more = centre(&mut harness, ".reader-head [*|aria-label=\"More\"]");
+    harness.click(more);
     harness.advance(ms(300));
     crate::row_menu::press_menu_item(&mut harness, "View");
     press_open_in_window(&mut harness);
