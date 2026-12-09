@@ -7,7 +7,7 @@
 //! test counts the reads of the app's [`Looks`] to keep it that way. A thread whose body has not been fetched offers
 //! nothing here — fetching it to find out would be a POP3 `RETR`, which marks it read.
 //!
-//! What each way out does is [`mail_client::unsubscribe`]'s, the module `mailo unsubscribe` uses, so
+//! What each way out does is [`mail_core::client::unsubscribe`]'s, the module `mailo unsubscribe` uses, so
 //! the window and the command cannot disagree about it. A web page is shown and never opened.
 
 pub mod head;
@@ -17,16 +17,16 @@ pub use head::{Confirm, Lookout, Phase};
 use dioxus::prelude::*;
 use email_headers::Unsubscribe;
 use jiff::Timestamp;
-use mail_client::Client;
-use mail_client::message::Looks;
-use mail_client::unsubscribe::{Found, Outcome};
-use mail_client::{Acted, Perform};
+use mail_core::client::Client;
+use mail_core::client::message::Looks;
+use mail_core::client::unsubscribe::{Found, Outcome};
+use mail_core::client::{Acted, Perform};
 use mail_domain::*;
 use mail_logic::undo::Undo;
 use mail_ui_kit::view::Shell;
 
 // A thread's way out of its list, with the name the alert and the toast call the list by.
-pub use mail_client::message::Offer;
+pub use mail_core::client::message::Offer;
 
 /// What the confirm alert says will happen, from the preferred way out.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,7 +87,7 @@ pub fn ask(offer: &Offer) -> Option<Ask> {
 }
 
 // What a thread's answer is a function of: its messages and the bytes each one has.
-pub use mail_client::message::Bodies;
+pub use mail_core::client::message::Bodies;
 
 /// The answer already found for `thread` at `key`, if one has been. `Some(None)` is a thread
 /// that was looked at and offers nothing.
@@ -101,7 +101,7 @@ pub fn lookup(looks: &Looks, client: &Client, thread: ThreadId, key: &Bodies) ->
     client.looking(looks).offer(thread, key)
 }
 
-/// Take the preferred way out, through [`mail_client::unsubscribe::perform`]. Blocking: the window
+/// Take the preferred way out, through [`mail_core::client::unsubscribe::perform`]. Blocking: the window
 /// calls it on a blocking thread.
 ///
 /// `http` is asked for a client only when one could be used. A web page returns before it is
@@ -126,7 +126,7 @@ pub fn leave(
 
 /// The client a one-click `POST` is made with.
 pub fn http() -> Result<reqwest::Client, String> {
-    mail_client::unsubscribe::client().map_err(|e| e.to_string())
+    mail_core::client::unsubscribe::client().map_err(|e| e.to_string())
 }
 
 /// Every conversation in the inbox from `sender`.

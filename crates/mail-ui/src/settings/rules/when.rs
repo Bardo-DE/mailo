@@ -1,6 +1,6 @@
 //! A rule's condition as rows built from menus: what is looked at (From, Subject, a label…), how
 //! (contains, isn't…), and the value, with every row having to match or any one of them. The rule
-//! still keeps its condition in the search language (`mail_client::query`), so the rows are a way
+//! still keeps its condition in the search language (`mail_core::client::query`), so the rows are a way
 //! of writing that text: [`rows_of`] reads a condition into rows when every part of it has one,
 //! and [`query_of`] writes rows back, any-of as `a OR b`. A condition the rows cannot hold
 //! (`in:sent`, a word a rule does not know, all-of and any-of mixed) is edited as text.

@@ -6,10 +6,10 @@
 # `#[expect]` that allows one carries its reason.
 #
 # What the compiler cannot see is `.ok()` and `unwrap_or_default()` inside an expression, where an
-# error becomes `None` or an empty value. In mail-logic, mail-accounts, mail-net, mail-secrets,
-# mail-runtime, mail-agent, mail-core, mail-proto, mail-store and mail-client each of them is
+# error becomes `None` or an empty value. In mail-logic, mail-accounts, mail-core, mail-proto and
+# mail-store each of them is
 # propagated with `?`, recorded where the person sees it, logged with `Logged::or_log` /
-# `or_log_default` (mail-runtime/src/error.rs), or says in a `// ` comment on the line or the
+# `or_log_default` (mail-core/src/runtime/error.rs), or says in a `// ` comment on the line or the
 # line above why nothing is lost (a channel send at shutdown, best-effort cleanup, a parse whose
 # failure means "not this kind", a missing map entry that defaults).
 #
@@ -19,7 +19,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
 
-CRATES=(mail-logic mail-accounts mail-net mail-secrets mail-runtime mail-agent mail-core mail-proto mail-store mail-client)
+CRATES=(mail-logic mail-accounts mail-core mail-proto mail-store)
 PATTERN='\.ok\(\)|unwrap_or_default\(\)'
 
 found=$(

@@ -11,11 +11,11 @@ use mail_logic::protection::pgp::Protected;
 use super::keys::unlocking;
 use super::{PgpError, epoch};
 use crate::Logged;
+use crate::runtime::crypto::to_domain;
 use email_crypto::openpgp::{self, KeyId, Keys, PublicKey};
 use jiff::Timestamp;
 use mail_domain::*;
 use mail_logic::protection::Ask;
-use mail_runtime::crypto::to_domain;
 use mail_store::{SqliteStore, Store};
 use std::sync::Mutex;
 
@@ -52,7 +52,7 @@ fn keep(raw: BlobId, protected: &Protected) {
 /// store holds for its issuer. Gossip found inside is recorded for the message's recipients.
 pub fn open_message(
     store: &SqliteStore,
-    secrets: &mail_secrets::Vault,
+    secrets: &crate::secrets::Vault,
     message: &Message,
     ask: Ask<'_>,
     now: Timestamp,
@@ -76,7 +76,7 @@ pub fn open_message(
             .collect();
         // What gossip teaches is a convenience; failing to record it is no reason not to show
         // the message.
-        mail_runtime::pgp::learn_gossip(store, &gossip, &recipients, Some(message.date), now)
+        crate::runtime::pgp::learn_gossip(store, &gossip, &recipients, Some(message.date), now)
             .or_log("recording the keys the message's gossip taught");
     }
     if matches!(
@@ -91,7 +91,7 @@ pub fn open_message(
 /// The same, on bytes the caller already holds. Nothing is cached and no gossip is recorded.
 pub fn open_bytes(
     store: &SqliteStore,
-    secrets: &mail_secrets::Vault,
+    secrets: &crate::secrets::Vault,
     raw: &[u8],
     ask: Ask<'_>,
 ) -> Result<Option<Protected>, PgpError> {
@@ -101,7 +101,7 @@ pub fn open_bytes(
 /// The message opened, and the gossip found inside it.
 fn opened(
     store: &SqliteStore,
-    secrets: &mail_secrets::Vault,
+    secrets: &crate::secrets::Vault,
     raw: &[u8],
     ask: Ask<'_>,
 ) -> Result<Option<(Protected, Vec<openpgp::autocrypt::Header>)>, PgpError> {
@@ -156,7 +156,7 @@ fn opened(
 /// The user's secret keys that `raw` is encrypted to, unlocked as far as `ask` allows.
 fn secrets_for(
     store: &SqliteStore,
-    secrets: &mail_secrets::Vault,
+    secrets: &crate::secrets::Vault,
     raw: &[u8],
     ask: Ask<'_>,
 ) -> Result<Vec<openpgp::Unlocking>, PgpError> {

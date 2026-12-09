@@ -7,7 +7,7 @@ use super::pgp_tests::{
     ME, Operation, arrive, own_key, reader_looking, sealed, someone_elses, until,
 };
 use crate::ui::fixtures::seeded;
-use mail_client::message::{Looks, Read};
+use mail_core::client::message::{Looks, Read};
 use mail_ui_kit::pgp::{Look, lookup, save_attachment};
 
 /// A message to me saying `text`, with `map.bin` attached, unique by `word`.
@@ -27,7 +27,7 @@ fn letter(word: &str, text: &str) -> String {
 #[tokio::test]
 async fn an_openpgp_message_opened_lists_what_is_attached_inside_and_saves_it_whole() {
     let (store, dir) = seeded();
-    let secrets = mail_client::Vault::in_memory();
+    let secrets = mail_core::client::Vault::in_memory();
     let key = own_key(&store, &secrets);
     let bea = someone_elses("bea@example.test", 111);
     let raw = letter("otter", "the otter map is attached");
@@ -62,7 +62,7 @@ async fn an_openpgp_message_opened_lists_what_is_attached_inside_and_saves_it_wh
 #[test]
 fn a_key_arriving_by_any_road_opens_a_message_again_without_the_sheet() {
     let (store, _dir) = seeded();
-    let secrets = mail_client::Vault::in_memory();
+    let secrets = mail_core::client::Vault::in_memory();
     let keys = secrets.clone();
     // A key of mine, made elsewhere and not yet here.
     let key = someone_elses(ME, 121);
@@ -87,7 +87,7 @@ fn a_key_arriving_by_any_road_opens_a_message_again_without_the_sheet() {
 
     // Imported straight through the data side, as `mailo pgp import` would: nothing tells the
     // window, and nothing has to.
-    mail_client::testing::core::pgp::keys::import(
+    mail_core::client::testing::core::pgp::keys::import(
         &store,
         &secrets,
         key.to_armored_string().unwrap().as_bytes(),

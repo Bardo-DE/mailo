@@ -2,8 +2,8 @@
 //! land in).
 
 use dioxus::prelude::*;
-use mail_client::Client;
-use mail_client::message::{Frames, Key, Sent};
+use mail_core::client::Client;
+use mail_core::client::message::{Frames, Key, Sent};
 use mail_domain::Message;
 use mail_logic::reader::SanitizePolicy;
 use std::sync::Arc;

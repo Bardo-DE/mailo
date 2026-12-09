@@ -14,10 +14,10 @@ use crate::fixture::{acct_account, inbox, now};
 use account_core::Credential;
 use account_core::SecretText;
 use mail_core::engine::AccountEngine;
+use mail_core::runtime::wanted::Wanted;
 use mail_domain::*;
 use mail_proto::backend::{Authenticate, Pop3Backend};
 use mail_proto::{Pop3Command, Pop3Session};
-use mail_runtime::wanted::Wanted;
 use mail_store::{SqliteStore, Store};
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -254,10 +254,13 @@ fn fixture(port: u16) -> Fixture {
     let store = Arc::new(SqliteStore::in_memory(dir.path()).unwrap());
     mail_store::testing::seed_account(&store, acct_account(), "me@example.test");
 
-    let secrets = mail_secrets::Vault::in_memory();
+    let secrets = mail_core::secrets::Vault::in_memory();
     secrets
         .blocking_set(
-            &mail_secrets::Entry::new(&acct_account(), mail_secrets::Slot::IncomingPassword),
+            &mail_core::secrets::Entry::new(
+                &acct_account(),
+                mail_core::secrets::Slot::IncomingPassword,
+            ),
             &Credential::Password(SecretText::new(PASSWORD.to_owned())),
         )
         .unwrap();
@@ -574,7 +577,7 @@ async fn the_first_sync_fetches_the_newest_mail_first_within_each_band() {
 }
 
 /// A conversation the window asks for is fetched ahead of the backlog, whatever its age, and a
-/// message the window is fetching for itself is left to it (`mail_runtime::wanted`).
+/// message the window is fetching for itself is left to it (`mail_core::runtime::wanted`).
 /// `wanted` is process-global, and this is its only user in the `runtime` binary (all of
 /// `tests/runtime/`): no second test there may touch it.
 /// Four messages a maildrop holds, one conversation each, oldest first.
@@ -658,7 +661,7 @@ async fn bodies_fetched_with(
 }
 
 /// A conversation the window asks for is fetched ahead of the backlog, whatever its age, and a
-/// message the window is fetching for itself is left to it (`mail_runtime::wanted`).
+/// message the window is fetching for itself is left to it (`mail_core::runtime::wanted`).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_body_pass_fetches_what_the_window_is_showing_first() {
     // The oldest conversation is on the screen; the window is fetching `older` itself. Asked for

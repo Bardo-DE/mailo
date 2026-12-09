@@ -9,11 +9,11 @@ use crate::support::account;
 use email_headers::AuthResult;
 use mail_core::auth::results_of;
 use mail_core::rules::block::block;
+use mail_core::runtime::{Arrival, absorb};
 use mail_domain::*;
 use mail_logic::auth::{Standing, standing};
 use mail_logic::rules::block::Blocked;
 use mail_logic::rules::block::condition;
-use mail_runtime::{Arrival, absorb};
 use mail_store::{SqliteStore, Store};
 
 fn seeded(dir: &std::path::Path) -> SqliteStore {

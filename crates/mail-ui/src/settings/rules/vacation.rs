@@ -5,7 +5,7 @@
 //! same, saying so, and its page's switch is greyed.
 
 use dioxus::prelude::*;
-use mail_client::Client;
+use mail_core::client::Client;
 use mail_domain::AccountId;
 use mail_logic::when::HourCycle;
 use ui_components::prelude::*;
@@ -93,8 +93,9 @@ pub fn VacationPage(shell: Signal<Shell>) -> Element {
 #[component]
 fn VacationList(shell: Signal<Shell>) -> Element {
     // A reply kept, here or anywhere, moves the store.
-    let _ =
-        mail_ui_kit::live::moved_for(mail_client::Topics::RULES | mail_client::Topics::ACCOUNTS);
+    let _ = mail_ui_kit::live::moved_for(
+        mail_core::client::Topics::RULES | mail_core::client::Topics::ACCOUNTS,
+    );
     let rows = replying(&use_account_rows().read());
     let client = mail_ui_kit::live::client();
     let now = jiff::Timestamp::now();

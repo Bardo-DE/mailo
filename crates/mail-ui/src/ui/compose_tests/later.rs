@@ -1,14 +1,14 @@
 //! Send later in the window: the Sends choice as the outbox reads it, a scheduled send on the
 //! pill and in the Scheduled place, and Cancel, against a real store.
 
-use mail_client::testing::Store;
+use mail_core::client::testing::Store;
 
 use super::*;
 use crate::compose::composer::later::{choose_time, leaves, pick_time, scheduled};
 use crate::compose::composer::page::{Float, Phase, When};
 use crate::compose::composer::props::pick_sends;
 use crate::ui::fixtures::{acct_account, click, pick_named, right_click, seeded, settle};
-use mail_client::testing::SqliteStore;
+use mail_core::client::testing::SqliteStore;
 use mail_logic::compose::Leaves;
 use mail_logic::editor::to_html;
 use mail_ui_kit::space::Scope;
@@ -189,7 +189,7 @@ fn scheduled_page(window: &mut Window, at: jiff::Timestamp) -> String {
 }
 
 fn fresh(store: &SqliteStore) -> Draft {
-    mail_client::testing::core::compose::draft_new(
+    mail_core::client::testing::core::compose::draft_new(
         store,
         acct_account(),
         &[],

@@ -5,8 +5,8 @@
 //! of them needs a window to be wrong in. The rendering layer reads this and draws it.
 
 use email_sanitize::RemoteImages;
-use mail_client::compose::addresses::{join_addresses, parse_addresses};
-use mail_client::conversation::{mute_for_all, offers};
+use mail_core::client::compose::addresses::{join_addresses, parse_addresses};
+use mail_core::client::conversation::{mute_for_all, offers};
 use mail_domain::AccountId;
 use mail_domain::*;
 use mail_logic::mailbox_filter::for_role;
@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use ui_components::prelude::*;
 use ui_components::style::appearance::peek::PeekMode;
 
-pub use mail_client::conversation::{
+pub use mail_core::client::conversation::{
     OwnPlace, Place, PlaceId, Source, default_places, find_place, folder_filter, folder_of,
     is_label_place, is_vips, own_places, places_with, saved_of, saved_place, scoped_unread_filter,
     unread_filter,
@@ -57,7 +57,7 @@ pub fn selected_after(
     was: &[Place],
     selected: usize,
     next: &[Place],
-    vips: &mail_client::vip::Vips,
+    vips: &mail_core::client::vip::Vips,
 ) -> usize {
     let current = was.get(selected);
     if vips.is_empty() && current.is_some_and(is_vips) {
@@ -305,10 +305,10 @@ pub enum SpacesPage {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ContactsPage {
     List,
-    Person(mail_client::contacts::CardId),
+    Person(mail_core::client::contacts::CardId),
     /// A new card, before there is one: it is added by its page's Add Contact.
     NewPerson,
-    Group(mail_client::contacts::GroupId),
+    Group(mail_core::client::contacts::GroupId),
 }
 
 /// A page of Settings' Accounts pane: the list of accounts, one account's own page pushed over
@@ -621,7 +621,7 @@ pub struct Shell {
     pub labels: Vec<(String, LabelId)>,
     /// The VIPs, read from the client as `labels` is: whom `is:vip` and the VIPs place mean, and
     /// whose name a row and the reader mark.
-    pub vips: mail_client::vip::Vips,
+    pub vips: mail_core::client::vip::Vips,
     /// How the window looks.
     ///
     /// A choice, held like every other one: the window reads it rather than deciding.
@@ -702,7 +702,7 @@ pub struct Shell {
 /// and how many matches the reader counted for what is typed, which Enter and ⌘G step through.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Finding {
-    pub find: mail_client::search::Find,
+    pub find: mail_core::client::search::Find,
     pub total: usize,
     /// Whether [`Self::total`] was counted for what is typed now, and not before the last key.
     pub counted: bool,
@@ -716,7 +716,7 @@ impl Finding {
     /// A find that opens on the words of the search, each marked on its own.
     pub fn seeded(words: &[String]) -> Self {
         Self {
-            find: mail_client::search::Find {
+            find: mail_core::client::search::Find {
                 query: words.join(" "),
                 current: 0,
             },
@@ -731,7 +731,7 @@ impl Finding {
     }
 
     /// The next or previous match, wrapping at either end.
-    pub fn step(&mut self, step: mail_client::search::Step) {
+    pub fn step(&mut self, step: mail_core::client::search::Step) {
         self.find.step(step, self.total);
     }
 
@@ -749,7 +749,7 @@ impl Finding {
     /// What was typed is now `query`: counted again from the first match.
     pub fn retype(&mut self, query: String) {
         if self.find.query != query {
-            self.find = mail_client::search::Find { query, current: 0 };
+            self.find = mail_core::client::search::Find { query, current: 0 };
             self.total = 0;
             self.counted = false;
             self.seeded = false;
@@ -852,7 +852,7 @@ impl Default for Shell {
             further: None,
             accounts: Vec::new(),
             labels: Vec::new(),
-            vips: mail_client::vip::Vips::default(),
+            vips: mail_core::client::vip::Vips::default(),
             appearance: Appearance::default(),
             scope: crate::space::Scope::All,
             account: None,
@@ -1074,7 +1074,7 @@ impl Shell {
     pub fn threading(&self) -> Threading {
         match self.places.get(self.selected) {
             Some(place) if !self.replaces_place() => {
-                mail_client::conversation::threading_of(place, &self.single)
+                mail_core::client::conversation::threading_of(place, &self.single)
             }
             _ => Threading::Threaded,
         }
@@ -1087,7 +1087,7 @@ impl Shell {
             && self
                 .places
                 .get(self.selected)
-                .is_some_and(mail_client::conversation::organises)
+                .is_some_and(mail_core::client::conversation::organises)
     }
 
     /// What the list pane should show.
@@ -1126,7 +1126,7 @@ impl Shell {
 
     /// Narrow `filter` to the accounts listed: the pressed tile's, else the Space's.
     fn with_account(&self, filter: Filter) -> Filter {
-        mail_client::conversation::scoped(self.account_filter(), filter)
+        mail_core::client::conversation::scoped(self.account_filter(), filter)
     }
 
     /// The accounts the list shows: the pressed tile's alone, else the Space's. A tile wins over
@@ -1322,7 +1322,11 @@ impl Shell {
     }
 
     /// Open the composer on the stored draft `id`, read now. A draft that is gone is the error.
-    pub fn compose_id(&mut self, client: &mail_client::Client, id: DraftId) -> Result<(), String> {
+    pub fn compose_id(
+        &mut self,
+        client: &mail_core::client::Client,
+        id: DraftId,
+    ) -> Result<(), String> {
         let draft = client.stored().draft(id).map_err(|why| why.to_string())?;
         self.compose(&draft);
         Ok(())
@@ -1348,7 +1352,7 @@ impl Shell {
         if self.open.is_none() {
             return Vec::new();
         }
-        mail_client::search::text_words(
+        mail_core::client::search::text_words(
             &self.search,
             &jiff::tz::TimeZone::UTC,
             &mail_logic::query::unnamed,
@@ -1439,7 +1443,7 @@ impl Shell {
     }
 
     /// Enter or ⌘G, Shift+Enter or ⇧⌘G: the next or previous match of the find there is.
-    pub fn step_find(&mut self, step: mail_client::search::Step) {
+    pub fn step_find(&mut self, step: mail_core::client::search::Step) {
         if let Some(finding) = self.find.as_mut() {
             finding.step(step);
         }
@@ -1567,7 +1571,7 @@ pub fn shifted(key: &str) -> &str {
 
 /// The operation a shortcut performs on this conversation, if it is one the conversation allows.
 ///
-/// Resolved through [`mail_client::conversation::allowed_actions`] rather than by a second table, so the keyboard can reach
+/// Resolved through [`mail_core::client::conversation::allowed_actions`] rather than by a second table, so the keyboard can reach
 /// exactly what the row's own buttons offer and nothing else — no un-archiving something that
 /// was never in the inbox, and no starring something that is already starred.
 ///
@@ -2114,7 +2118,7 @@ pub fn discard_click(composing: Option<&Composing>) -> Option<Discarding> {
 #[cfg(test)]
 mod keyboard {
     use super::*;
-    use mail_client::conversation::{allowed_actions, op_for, step};
+    use mail_core::client::conversation::{allowed_actions, op_for, step};
     use mail_logic::mailbox_filter::pin_op;
 
     fn summary(read: ReadState, star: Star, mailbox: MailboxRole) -> ThreadSummary {
@@ -2696,7 +2700,7 @@ mod viewing_tests {
 #[cfg(test)]
 mod finding_tests {
     use super::{Finding, Shell};
-    use mail_client::search::Step;
+    use mail_core::client::search::Step;
     use mail_domain::ThreadId;
 
     #[test]

@@ -13,7 +13,7 @@
 //! socket cannot have (too long for `sockaddr_un`, no home) means no hand-off, as no bus does on
 //! Linux.
 
-use mail_client::profile::ProfileId;
+use mail_core::client::profile::ProfileId;
 use mail_os::handoff::{PATIENCE, socket_path};
 use mail_ui_model::ask::{Open, opens_of};
 use std::io::{BufRead, BufReader, Read, Write};

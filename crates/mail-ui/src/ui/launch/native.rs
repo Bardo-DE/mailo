@@ -147,7 +147,7 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
             config
         }
         Some(launcher)
-            if !mail_client::ipc::watching::running(
+            if !mail_core::client::ipc::watching::running(
                 &profile,
                 &mail_ui_kit::program::environment(),
             ) =>
@@ -291,7 +291,7 @@ mod quit_tests {
 /// is never found wanting a sign-in it was never going to get. The launched window passes for
 /// real.
 pub fn contexts(
-    client: mail_client::Client,
+    client: mail_core::client::Client,
     look: Appearance,
     spaces: Option<Spaces>,
     dirs: Option<WindowDirs>,
@@ -311,19 +311,19 @@ pub fn contexts(
 /// needs the first fetch to be in a state it can hold (still running, say) lends a pass that
 /// stays there, where the idle one ends at once and the window moves on between two looks.
 pub fn contexts_passing(
-    client: mail_client::Client,
+    client: mail_core::client::Client,
     look: Appearance,
     spaces: Option<Spaces>,
     dirs: Option<WindowDirs>,
     start: mail_ui_model::ask::Open,
-    pass: mail_client::fetch::Pass,
+    pass: mail_core::client::fetch::Pass,
 ) -> RootContexts {
     window_contexts(client, look, spaces, dirs, start).with(mail_ui_kit::fetching::Passer(pass))
 }
 
 /// [`contexts`] as the launched window has them: its passes go to the servers.
 fn window_contexts(
-    client: mail_client::Client,
+    client: mail_core::client::Client,
     look: Appearance,
     spaces: Option<Spaces>,
     dirs: Option<WindowDirs>,
@@ -333,8 +333,8 @@ fn window_contexts(
     // The accounts and saved views read before the first window asks, so its first frame has its
     // places: kept for as long as the windows are, by their root.
     let primed = Primed {
-        _accounts: client.live(mail_client::query::Accounts),
-        _views: client.live(mail_client::query::Views),
+        _accounts: client.live(mail_core::client::query::Accounts),
+        _views: client.live(mail_core::client::query::Views),
     };
     // Waited for, here and now, for a moment at most: a window opened before they are read would
     // draw its first frame without its places. A read that fails or is slow is not waited on
@@ -365,8 +365,8 @@ const PRIMED_WITHIN: std::time::Duration = std::time::Duration::from_secs(2);
 /// Values the client reads before a window asks for them, held so they stay read.
 #[derive(Clone, Debug)]
 struct Primed {
-    _accounts: mail_client::Live<Vec<mail_client::query::Account>>,
-    _views: mail_client::Live<Vec<mail_domain::View>>,
+    _accounts: mail_core::client::Live<Vec<mail_core::client::query::Account>>,
+    _views: mail_core::client::Live<Vec<mail_domain::View>>,
 }
 
 /// The launched window's root, with its watch on the desktop's settings, for a test that changes

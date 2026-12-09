@@ -11,15 +11,15 @@
 use std::future::Future;
 use std::time::Duration;
 
+use crate::secrets::authorize::{SignInFault, identity_scopes, sign_in_told, whoami};
 use jiff::Timestamp;
 use mail_domain::presets::{self, Preset};
 use mail_domain::{AuthPlan, OAuthIssuer};
-use mail_secrets::authorize::{SignInFault, identity_scopes, sign_in_told, whoami};
 
-use account_provider::Issuer;
-use mail_secrets::ClientRegistry;
+use crate::secrets::ClientRegistry;
 /// Where the issuer is asked whose account signed in; the real endpoints by default.
-pub use mail_secrets::authorize::Profiles;
+pub use crate::secrets::authorize::Profiles;
+use account_provider::Issuer;
 use mail_store::SqliteStore;
 
 use mail_accounts::sign_in::SignInError;
@@ -32,7 +32,7 @@ use crate::environment::Environment;
 pub struct Direct<'a> {
     pub store: &'a SqliteStore,
     /// Where the sign-in's token is kept.
-    pub secrets: &'a mail_secrets::Vault,
+    pub secrets: &'a crate::secrets::Vault,
     /// The OAuth clients earlier sign-ins recorded.
     pub saved: &'a ClientRegistry,
     /// What the program was started with: an OAuth client typed there wins.

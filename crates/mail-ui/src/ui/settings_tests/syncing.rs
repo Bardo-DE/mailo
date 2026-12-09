@@ -5,7 +5,7 @@ use crate::settings::window::syncing::{
     asked, asks_first, every_label, remove_label, window_label,
 };
 use crate::ui::fixtures::{Work, work};
-use mail_client::testing::core::offline;
+use mail_core::client::testing::core::offline;
 use mail_domain::AccountId;
 use mail_domain::*;
 use mail_logic::offline::{Every, Remove, Window};

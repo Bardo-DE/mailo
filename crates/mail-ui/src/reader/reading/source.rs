@@ -9,9 +9,9 @@
 //! writes all of it.
 
 use dioxus::prelude::*;
-use mail_client::CallError;
-use mail_client::Client;
-use mail_client::export::RawHead;
+use mail_core::client::CallError;
+use mail_core::client::Client;
+use mail_core::client::export::RawHead;
 use mail_domain::{MessageId, ThreadId, human_size};
 use mail_ui_kit::common::in_card;
 use mail_ui_kit::press::{SheetClose, on_primary};

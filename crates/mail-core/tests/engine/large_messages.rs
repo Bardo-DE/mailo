@@ -10,9 +10,9 @@
 
 use crate::fixture::{acct_account, inbox, now};
 use mail_core::engine::AccountEngine;
+use mail_core::runtime::Arrival;
 use mail_domain::*;
 use mail_proto::{Backend, IoReady, Progress, ProtoError, ProtoOutcome};
-use mail_runtime::Arrival;
 use mail_store::{SqliteStore, Store};
 use std::sync::{Arc, Mutex};
 use tokio_util::sync::CancellationToken;
@@ -160,7 +160,7 @@ fn fixture(structure_fails: bool) -> Fixture {
     let store = Arc::new(SqliteStore::in_memory(dir.path()).unwrap());
     mail_store::testing::seed_account(&store, acct_account(), "me@example.test");
     // What the header pass left: the message listed, with no body yet.
-    mail_runtime::absorb(
+    mail_core::runtime::absorb(
         &store,
         acct_account(),
         inbox(),
@@ -217,7 +217,7 @@ fn fixture(structure_fails: bool) -> Fixture {
         plan,
         backend,
         store.clone(),
-        mail_secrets::Vault::in_memory(),
+        mail_core::secrets::Vault::in_memory(),
     );
     Fixture {
         engine,

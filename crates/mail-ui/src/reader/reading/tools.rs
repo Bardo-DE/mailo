@@ -18,8 +18,8 @@
 use super::fetch;
 use crate::reader::unsubscribe::{Confirm, Offer, Phase, ask};
 use dioxus::prelude::*;
-use mail_client::Client;
-use mail_client::conversation::says;
+use mail_core::client::Client;
+use mail_core::client::conversation::says;
 use mail_domain::*;
 use mail_ui_kit::downloads::{Origin, Saving};
 use mail_ui_kit::menu::{Floating, MenuItem, Right, anchor_at};
@@ -302,8 +302,8 @@ fn block_sender(
     match client.blocking().block(account, email) {
         Ok(blocked) => {
             let rule = match blocked {
-                mail_client::rules::block::Blocked::Made(rule) => Some(rule),
-                mail_client::rules::block::Blocked::Already(_) => None,
+                mail_core::client::rules::block::Blocked::Made(rule) => Some(rule),
+                mail_core::client::rules::block::Blocked::Already(_) => None,
             };
             mail_ui_kit::motion::spam_and_offer_unblock(
                 &client,

@@ -10,8 +10,8 @@
 //! setup failure for what looks like the ordinary first-run state.
 
 use crate::support::account;
+use mail_core::runtime::{Arrival, absorb};
 use mail_domain::*;
-use mail_runtime::{Arrival, absorb};
 use mail_store::{SqliteStore, Store};
 
 #[test]

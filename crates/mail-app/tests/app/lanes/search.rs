@@ -71,7 +71,7 @@ fn with_incoming(store: &SqliteStore, incoming: Incoming) {
 }
 
 /// A server that holds [`HIT`] in its All Mail: asked, it is kept here as headers and marked
-/// found, as `mail_runtime`'s search keeps what it finds. Records each line it was asked, and
+/// found, as the protocol drivers' search keeps what it finds. Records each line it was asked, and
 /// answers once `gate`, if there is one, lets it.
 fn server(asked: Arc<Mutex<Vec<String>>>, gate: Option<Gate>) -> ServerSearcher {
     ServerSearcher(Arc::new(move |client, account, input, now| {
@@ -533,8 +533,11 @@ fn the_headers_chips_are_the_parsers_tokens() {
     window.until("the search is the header", |h| {
         h.count(".list-head .search-face .ds-chip") == 3
     });
-    let parsed =
-        mail_client::search::parse(line, &jiff::tz::TimeZone::UTC, &mail_logic::query::unnamed);
+    let parsed = mail_core::client::search::parse(
+        line,
+        &jiff::tz::TimeZone::UTC,
+        &mail_logic::query::unnamed,
+    );
     let drawn: Vec<String> = (1..=3)
         .filter_map(|n| {
             window

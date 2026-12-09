@@ -3,8 +3,8 @@
 //!
 //! It sits beside the window's other parts and below the window: it names `mail-ui-kit` and the
 //! words of `mail-ui-model`, and no other part. What it needs the window to do (open Add Account,
-//! run a search) it asks through the seams the kit holds. Like `mail-ui` it names no `mail-core`,
-//! `mail-store` or `mail-runtime`.
+//! run a search) it asks through the seams the kit holds. Like `mail-ui` it names no
+//! `mail-store`, and of `mail-core` only its client.
 
 pub mod bar;
 pub mod marked;

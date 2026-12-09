@@ -20,10 +20,10 @@
 //! and is not what the file says is a failure, and the file is what to correct.
 use mail_accounts::discover::Source;
 use mail_core::discover;
+use mail_core::net::Transport;
+use mail_core::runtime::drive;
 use mail_domain::{AuthPlan, Endpoint, Incoming, Outgoing, SaslMech, Tls, Username};
-use mail_net::Transport;
 use mail_proto::{ImapAuth, ImapCommand, ImapSession};
-use mail_runtime::drive;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::net::TcpStream;
 use tokio_util::sync::CancellationToken;

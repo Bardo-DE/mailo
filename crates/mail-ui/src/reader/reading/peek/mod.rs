@@ -21,7 +21,7 @@ pub use part::sweep_left_open;
 pub(super) use previewer::{HEAD, mailo_draws};
 
 use dioxus::prelude::*;
-use mail_client::Client;
+use mail_core::client::Client;
 use mail_domain::{ContentId, MessageId};
 use ui_components::prelude::Keys;
 

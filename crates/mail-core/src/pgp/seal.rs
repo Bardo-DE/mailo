@@ -67,7 +67,7 @@ impl Seal for OpenPgp {
 
     fn signer(
         store: &SqliteStore,
-        secrets: &mail_secrets::Vault,
+        secrets: &crate::secrets::Vault,
         own: &PgpKey,
         ask: Ask<'_>,
     ) -> Result<Unlocking, PgpError> {
@@ -118,7 +118,7 @@ impl Seal for OpenPgp {
 
     fn open(
         store: &SqliteStore,
-        secrets: &mail_secrets::Vault,
+        secrets: &crate::secrets::Vault,
         message: &Message,
         ask: Ask<'_>,
         now: Timestamp,

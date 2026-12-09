@@ -2,8 +2,8 @@
 //! when the setting says icons.
 
 use dioxus::prelude::*;
-use mail_client::provider::Provider;
-use mail_client::provider::icon::Loaded;
+use mail_core::client::provider::Provider;
+use mail_core::client::provider::icon::Loaded;
 use mail_ui_model::settings::ProviderMarks;
 use ui_components::components::content::provider_mark::{MarkProvider, MarkStyle};
 use ui_components::prelude::*;
@@ -67,7 +67,7 @@ pub(crate) const SIDES: [u32; 4] = [
 /// The cached icons under `dir`, each drawn at every size a window shows it at: what a window's
 /// `Loaded` context holds.
 pub fn read(dir: &std::path::Path) -> Loaded {
-    mail_client::provider::icon::read(dir, &SIDES)
+    mail_core::client::provider::icon::read(dir, &SIDES)
 }
 
 /// The icon the chip should draw, subscribed to the startup load and to a refresh.
@@ -88,7 +88,7 @@ pub(crate) fn current() -> Loaded {
 /// letter. Under a test binary the client's `missing_provider_icons` is empty, so no socket opens.
 pub fn use_fetch_missing(mut icons: Signal<Loaded>) {
     use_hook(move || {
-        let Some(root) = mail_client::config::cache_dir() else {
+        let Some(root) = mail_core::client::config::cache_dir() else {
             return;
         };
         let dir = root.join("providers");
@@ -97,7 +97,7 @@ pub fn use_fetch_missing(mut icons: Signal<Loaded>) {
             return;
         }
         spawn(async move {
-            let results = mail_client::provider::icon::refresh(&dir, &missing).await;
+            let results = mail_core::client::provider::icon::refresh(&dir, &missing).await;
             for (provider, result) in &results {
                 if let Err(err) = result {
                     log::warn!("provider icon: {provider:?}: {err}");
@@ -167,7 +167,7 @@ pub fn ProvChip(provider: Provider, marks: ProviderMarks) -> Element {
 /// provider-marks setting draws it, or the mark of mail kept on this computer, a row's tile wide
 /// (`acct-mark`, `style/accounts.css`).
 pub fn account_mark(row: &AccountRow) -> RowLeading {
-    let provider = mail_client::provider::provider(&row.plan);
+    let provider = mail_core::client::provider::provider(&row.plan);
     let marks = crate::prefs::current().window.provider_marks;
     let mark = if row.is_local() {
         MarkProvider::Local

@@ -1,7 +1,7 @@
 //! The S/MIME half of an Encryption group: the certificates it lists, and what can be done to
 //! each.
 //!
-//! Every change goes through [`mail_client::smime::certs`], the functions `mailo smime` uses, on the
+//! Every change goes through [`mail_core::client::smime::certs`], the functions `mailo smime` uses, on the
 //! sheet's blocking thread. A PKCS#12 identity file's password is asked for in the sheet only
 //! when the file turns out to need one: typed into a [`Password`], moved into the one import
 //! that uses it, and dropped with it — never drawn, never in a signal.
@@ -18,8 +18,8 @@ use ui_components::style::icon::family::PlateFamily;
 use dioxus::prelude::*;
 use email_crypto::smime::Fingerprint;
 use jiff::Timestamp;
-use mail_client::Client;
-use mail_client::Vault;
+use mail_core::client::Client;
+use mail_core::client::Vault;
 use mail_domain::{CertSource, KeyTrust, SecretHeld, SmimeCert};
 
 use super::actions::{Act, Opened, RowActions, line};
@@ -29,8 +29,8 @@ use super::{Busy, Seams, cert_short, whose};
 use crate::common::tagged;
 use crate::common::{add_mark, tile};
 use crate::press::{available, on_primary};
-use mail_client::pgp::WithSecret;
-use mail_client::smime::SmimeError;
+use mail_core::client::pgp::WithSecret;
+use mail_core::client::smime::SmimeError;
 use mail_logic::password::Password;
 use mail_ui_model::copy::menus;
 
@@ -74,7 +74,7 @@ pub fn work(client: &Client, seams: &Seams, job: CertJob) -> Result<Done, String
             let Some(path) = (seams.save)(&name) else {
                 return Ok(Done::Said("Nothing was saved.".to_owned()));
             };
-            let pem = mail_client::smime::certs::export(&cert).map_err(|e| e.to_string())?;
+            let pem = mail_core::client::smime::certs::export(&cert).map_err(|e| e.to_string())?;
             write(&path, &pem)?;
             format!(
                 "Saved the certificate of {} to {}",
@@ -279,7 +279,7 @@ fn CertRow(cert: SmimeCert, confirm: Signal<Confirm>, run: Callback<Job>, busy: 
     let acted = cert.clone();
     let onpick = move |act: Act| match act {
         Act::Copy => {
-            if let Ok(pem) = mail_client::smime::certs::export(&acted) {
+            if let Ok(pem) = mail_core::client::smime::certs::export(&acted) {
                 crate::hover::copy(&pem);
                 crate::motion::tell(
                     "Certificate copied".to_owned(),

@@ -15,7 +15,7 @@ use ui_components::prelude::*;
 
 use super::said::{Said, Tone};
 use super::{Busy, Look, Unlock, cached, lookup, seams, short, unlock};
-use mail_client::message::Looks;
+use mail_core::client::message::Looks;
 use mail_logic::password::Password;
 
 /// One message's protection, once it is known.

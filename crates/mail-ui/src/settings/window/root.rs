@@ -44,7 +44,8 @@ pub fn settings_root_with(slots: Slots) -> Element {
 #[component]
 fn SettingsShell(slots: Slots) -> Element {
     use_context_provider(|| slots);
-    let loaded = try_consume_context::<mail_client::provider::icon::Loaded>().unwrap_or_default();
+    let loaded =
+        try_consume_context::<mail_core::client::provider::icon::Loaded>().unwrap_or_default();
     let icons = use_signal(|| loaded);
     use_context_provider(|| icons);
     mail_ui_kit::provider_chip::use_fetch_missing(icons);

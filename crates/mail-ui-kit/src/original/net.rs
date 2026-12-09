@@ -16,10 +16,10 @@
 //! them too. mailo fetches those itself instead (`reading/remote.rs`), through [`FetchImage`] on
 //! the same client, and hands the window each as a `data:` URI ([`data_uri`]) only when it is a
 //! raster image of a kind `mail-mime` embeds, by its declared type and by its first bytes. The
-//! fetching and that rule are `mail_client::remote_image`'s; this is the window's use of them.
+//! fetching and that rule are `mail_core::client::remote_image`'s; this is the window's use of them.
 
 use super::consent::{Consent, Holder};
-use mail_client::remote_image::{ImageFetcher, Route};
+use mail_core::client::remote_image::{ImageFetcher, Route};
 use mail_domain::MessageId;
 use std::sync::{Arc, Mutex, PoisonError};
 use ui_blitz::{AppNet, NetDecision, NetReply, NetRequest};
@@ -32,7 +32,7 @@ pub trait Fetch: Send + Sync + 'static {
 }
 
 /// A fetched image: what the server said it is, and its bytes.
-pub use mail_client::remote_image::Image as Got;
+pub use mail_core::client::remote_image::Image as Got;
 
 /// Whatever fetches the Reader view's consented images: the web in the window, a recorder in a
 /// test. mailo asks; no document does.

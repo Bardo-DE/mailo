@@ -2,11 +2,11 @@
 //! nothing, fetches nothing, and waits as a script says.
 
 use super::{Access, Answer, Pass, Wait};
+use crate::net::time::Clock;
+use crate::runtime::{RuntimeError, Woke};
 use crate::sync::report::Done;
 use crate::sync::run::Run;
 use mail_logic::schedule::Lost;
-use mail_net::time::Clock;
-use mail_runtime::{RuntimeError, Woke};
 use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::time::Duration;

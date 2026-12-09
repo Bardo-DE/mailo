@@ -1,13 +1,13 @@
 //! The page against a real store: the guards, autosave, Esc, and Send then Undo.
 
-use mail_client::testing::Store;
+use mail_core::client::testing::Store;
 use ui_components::prelude::*;
 
 use super::*;
 use crate::compose::composer::desk::reopen;
 use crate::compose::composer::page::{Guard, Phase};
 use crate::ui::fixtures::{acct_account, click, press, seeded};
-use mail_client::testing::SqliteStore;
+use mail_core::client::testing::SqliteStore;
 use mail_logic::editor::{to_flowed, to_html};
 use ui_harness::harness::SETTLE_BOUND;
 
@@ -16,7 +16,7 @@ fn far() -> jiff::Timestamp {
 }
 
 fn fresh_draft(store: &SqliteStore) -> Draft {
-    mail_client::testing::core::compose::draft_new(
+    mail_core::client::testing::core::compose::draft_new(
         store,
         acct_account(),
         &[],
@@ -706,7 +706,7 @@ async fn a_picture_in_the_body_reopens_drawn_and_is_saved_by_its_name() {
     let (store, _dir) = seeded();
     let draft = fresh_draft(&store);
     let png = b"\x89PNG\r\n\x1a\nnot really a picture";
-    let (mut stored, cid) = mail_client::testing::core::compose::attach_inline(
+    let (mut stored, cid) = mail_core::client::testing::core::compose::attach_inline(
         &store,
         draft.id,
         "photo.png",
@@ -715,7 +715,7 @@ async fn a_picture_in_the_body_reopens_drawn_and_is_saved_by_its_name() {
     )
     .unwrap_or_else(|why| panic!("the picture: {why}"));
     stored.html = Some(format!("<p>Look</p><img alt=\"\" src=\"cid:{cid}\">"));
-    mail_client::testing::core::compose::save(&store, &stored)
+    mail_core::client::testing::core::compose::save(&store, &stored)
         .unwrap_or_else(|why| panic!("save: {why}"));
 
     let page = life::load(

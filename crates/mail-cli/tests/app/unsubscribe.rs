@@ -1,6 +1,6 @@
 //! `mailo unsubscribe`: what a list message offers, and the `mailto:` way out.
 //!
-//! The one-click `POST` is covered in `mail-runtime/tests/runtime/unsubscribe.rs` against a local TLS
+//! The one-click `POST` is covered in `mail-core/tests/runtime/unsubscribe.rs` against a local TLS
 //! listener. What is left to prove here is the half that touches the store: the headers are
 //! read from the raw message, a `mailto:` becomes a queued message from the right address, and
 //! a web page is printed rather than fetched. No test here reaches the network: the only paths

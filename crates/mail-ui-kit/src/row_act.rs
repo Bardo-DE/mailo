@@ -7,7 +7,7 @@ use crate::ops::{Writes, composes, open_composer};
 use crate::picks::mute_all;
 use crate::view::{Further, FurtherMenu, Opened, Shell};
 use dioxus::prelude::*;
-use mail_client::Client;
+use mail_core::client::Client;
 use mail_domain::*;
 use ui_components::prelude::*;
 
@@ -90,7 +90,7 @@ pub fn press(mut shell: Signal<Shell>, id: ThreadId, pressed: Pressed, opened: O
         }
         // A press on a picked row acts on everything picked, as one gesture. An op that needs
         // more than the button (a pin's rank) stays with its own row.
-        None if mail_client::conversation::op_for(kind).is_some() => {
+        None if mail_core::client::conversation::op_for(kind).is_some() => {
             act_kind_all(&client, shell, &with_selection(shell, id), kind);
         }
         None => {
@@ -100,7 +100,7 @@ pub fn press(mut shell: Signal<Shell>, id: ThreadId, pressed: Pressed, opened: O
 }
 
 /// `kind` picked where the conversation is offered it as the way out of a state it is in
-/// ([`mail_client::conversation::turns_off`]): that, for it and for whatever is picked with it and in the
+/// ([`mail_core::client::conversation::turns_off`]): that, for it and for whatever is picked with it and in the
 /// same state, as one gesture. Returns whether it was; when not, `kind` opens its menu of times.
 pub(crate) fn turn_off(client: &Client, shell: Signal<Shell>, id: ThreadId, kind: OpKind) -> bool {
     // Only these two turn a state off; anything else needs no load to say no.
@@ -110,7 +110,7 @@ pub(crate) fn turn_off(client: &Client, shell: Signal<Shell>, id: ThreadId, kind
     let now = jiff::Timestamp::now();
     let off = |thread: ThreadId| {
         let loaded = client.stored().thread(thread).ok()?;
-        mail_client::conversation::turns_off(kind, &loaded.summary, now)
+        mail_core::client::conversation::turns_off(kind, &loaded.summary, now)
     };
     if off(id).is_none() {
         return false;

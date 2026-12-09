@@ -1,7 +1,7 @@
 //! The session-bus half of [`super`] that calls: handing an ask to a running window.
 
 use super::{name_of, path_of};
-use mail_client::profile::ProfileId;
+use mail_core::client::profile::ProfileId;
 use std::collections::HashMap;
 use zbus::blocking::Connection;
 use zbus::zvariant::Value;

@@ -9,16 +9,16 @@
 //! as mail (which the scheduler starts a pass for), that a subscription near its end is renewed
 //! and one Graph removed is made again, and that an account with no relay, or an unreachable
 //! one, is polled as before. Nothing reaches the network beyond loopback, and the keyring is a
-//! `mail_secrets::Vault`.
+//! `mail_core::secrets::Vault`.
 
 use crate::support::{account, now};
 use account_core::{Credential, SecretText};
 use base_time::UnixSeconds;
 use mail_core::fetch::{Event, Trigger};
+use mail_core::runtime::graph::push::{client_state, digest, secret_key};
 use mail_core::sync::live::{Heard, Watch};
 use mail_core::sync::{graph_push, live};
 use mail_domain::*;
-use mail_runtime::graph::push::{client_state, digest, secret_key};
 use mail_store::{Registered, SqliteStore, Subscribed};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -324,8 +324,8 @@ fn store(relay: Option<&str>) -> Arc<SqliteStore> {
 
 /// A keyring holding a Graph token good for two hours of the wall clock: the watch reads the
 /// wall clock, and a token it finds fresh is used without asking Microsoft.
-fn secrets() -> mail_secrets::Vault {
-    let secrets = mail_secrets::Vault::in_memory();
+fn secrets() -> mail_core::secrets::Vault {
+    let secrets = mail_core::secrets::Vault::in_memory();
     let token = Credential::OAuth {
         access: SecretText::new("graph-token".to_owned()),
         refresh: SecretText::new("refresh".to_owned()),
@@ -336,7 +336,7 @@ fn secrets() -> mail_secrets::Vault {
     };
     secrets
         .blocking_set(
-            &mail_secrets::Entry::new(&account(), mail_secrets::Slot::OutgoingPassword),
+            &mail_core::secrets::Entry::new(&account(), mail_core::secrets::Slot::OutgoingPassword),
             &token,
         )
         .unwrap();
@@ -350,7 +350,7 @@ struct Watching {
     done: std::thread::JoinHandle<Result<(), mail_logic::schedule::Lost>>,
 }
 
-fn watching(store: Arc<SqliteStore>, secrets: mail_secrets::Vault, graph: &str) -> Watching {
+fn watching(store: Arc<SqliteStore>, secrets: mail_core::secrets::Vault, graph: &str) -> Watching {
     let heard = Arc::new(Mutex::new(Vec::new()));
     let said = heard.clone();
     let stop = CancellationToken::new();
@@ -361,7 +361,7 @@ fn watching(store: Arc<SqliteStore>, secrets: mail_secrets::Vault, graph: &str) 
         crate::blocking::block_on(live::listen_at(
             store,
             secrets,
-            &mail_secrets::testing::fake_clients(),
+            &mail_core::secrets::testing::fake_clients(),
             &graph,
             &accounts,
             Watch {
@@ -801,7 +801,7 @@ fn a_graph_account_without_a_relay_is_polled() {
     let lost = crate::blocking::block_on(live::listen_at(
         store.clone(),
         secrets(),
-        &mail_secrets::testing::fake_clients(),
+        &mail_core::secrets::testing::fake_clients(),
         "http://127.0.0.1:9/v1.0/subscriptions",
         &configured(&store),
         Watch {
@@ -848,7 +848,7 @@ async fn an_unreachable_relay_is_a_loss_the_scheduler_waits_out_while_polling() 
         crate::blocking::block_on(live::listen_at(
             store,
             secrets,
-            &mail_secrets::testing::fake_clients(),
+            &mail_core::secrets::testing::fake_clients(),
             &graph_at,
             &accounts,
             Watch {

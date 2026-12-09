@@ -5,8 +5,8 @@ use crate::ui::fixtures::{
 };
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
-use mail_client::fetch::Body as BodyState;
-use mail_client::testing::{SqliteStore, Store as _};
+use mail_core::client::fetch::Body as BodyState;
+use mail_core::client::testing::{SqliteStore, Store as _};
 use mail_domain::*;
 use mail_ui_kit::need::Need;
 use mail_ui_kit::view::Shell;

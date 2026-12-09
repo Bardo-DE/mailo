@@ -9,7 +9,7 @@ use ui_components::prelude::*;
 
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
-use mail_client::testing::{SqliteStore, Store};
+use mail_core::client::testing::{SqliteStore, Store};
 use mail_domain::AccountId;
 use mail_domain::*;
 
@@ -563,7 +563,7 @@ async fn a_jmap_account_s_reply_is_set_on_its_server_and_no_script_is_pushed() {
     let set = Arc::new(AtomicUsize::new(0));
     let setter = AwaySetter(Arc::new({
         let set = set.clone();
-        move |client: &mail_client::Client, account: &mail_logic::accounts::Configured| {
+        move |client: &mail_core::client::Client, account: &mail_logic::accounts::Configured| {
             set.fetch_add(1, Ordering::SeqCst);
             // The switch kept the reply off here first, and that is what the server is given.
             assert_eq!(client.stored().vacation(account.id.clone()).unwrap(), None);
@@ -598,7 +598,7 @@ async fn switching_off_a_reply_that_was_never_kept_here_sets_nothing_on_the_serv
     let set = Arc::new(AtomicUsize::new(0));
     let setter = AwaySetter(Arc::new({
         let set = set.clone();
-        move |_: &mail_client::Client, _: &mail_logic::accounts::Configured| {
+        move |_: &mail_core::client::Client, _: &mail_logic::accounts::Configured| {
             set.fetch_add(1, Ordering::SeqCst);
             Ok(())
         }

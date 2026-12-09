@@ -4,17 +4,17 @@
 //!
 //! Every suggestion goes through [`suggest`], so the To and Cc fields, `@` in the body and the
 //! ⌘K menu's People rank the same people in the same order. Import and export are
-//! `mail_client::contacts`' — the functions `mailo contacts import|export` run — so the window and the
+//! `mail_core::client::contacts`' — the functions `mailo contacts import|export` run — so the window and the
 //! command line cannot disagree about what a vCard holds.
 
-use mail_client::Client;
+use mail_core::client::Client;
 use std::path::{Path, PathBuf};
 
-use mail_client::contacts::{Contact, Origin};
+use mail_core::client::contacts::{Contact, Origin};
 
-use mail_client::contacts::groups::{GroupError, Labelled, person_of};
-use mail_client::contacts::people::{self, Added, Details, PersonError};
-use mail_client::contacts::{CardId, Group, GroupId, PersonCard};
+use mail_core::client::contacts::groups::{GroupError, Labelled, person_of};
+use mail_core::client::contacts::people::{self, Added, Details, PersonError};
+use mail_core::client::contacts::{CardId, Group, GroupId, PersonCard};
 use mail_logic::editor::Person;
 
 /// How many people a suggestion menu offers.
@@ -64,7 +64,7 @@ pub fn import(client: &Client, bytes: &[u8]) -> Result<String, String> {
 /// `mailo contacts export` writes it. Returns the file written.
 pub fn export(client: &Client, dir: &Path) -> Result<PathBuf, String> {
     let text = client.book().export()?;
-    mail_client::attach::write_new(dir, EXPORT_NAME, text.as_bytes()).map_err(String::from)
+    mail_core::client::attach::write_new(dir, EXPORT_NAME, text.as_bytes()).map_err(String::from)
 }
 
 /// Why a card's edit was refused, as a sentence for the page.

@@ -8,6 +8,7 @@
 
 use crate::environment::Environment;
 use crate::error::{CoreError, Logged};
+use crate::secrets::{ClientRegistry, SecretTrouble, clients, tokens};
 use account_core::Credential;
 use account_core::SecretText;
 use account_provider::ClientEntry;
@@ -15,7 +16,6 @@ use account_provider::Issuer;
 use mail_domain::AccountId;
 use mail_domain::id::new_account_id;
 use mail_domain::*;
-use mail_secrets::{ClientRegistry, SecretTrouble, clients, tokens};
 use mail_store::{NewAccount, SqliteStore};
 
 mod advice;
@@ -150,7 +150,7 @@ pub async fn add(
     store: &SqliteStore,
     account: Requested<'_>,
     env: &Environment,
-    secrets: &mail_secrets::Vault,
+    secrets: &crate::secrets::Vault,
     saved: &ClientRegistry,
     on_url: &dyn Fn(&str),
     now: jiff::Timestamp,
@@ -195,7 +195,7 @@ pub struct Credentials<'a> {
     /// The OAuth clients earlier sign-ins recorded.
     pub saved: &'a ClientRegistry,
     /// Where the password or the sign-in's token is put.
-    pub secrets: &'a mail_secrets::Vault,
+    pub secrets: &'a crate::secrets::Vault,
     /// What the program was started with: the OAuth client typed there is the one that signs in.
     pub environment: &'a Environment,
     /// Handed the address to open when the account signs in in a browser, before the sign-in
@@ -424,10 +424,10 @@ pub async fn add_receiving(
             match password {
                 Some(password) if !password.is_empty() => {
                     for purpose in [
-                        mail_secrets::Slot::IncomingPassword,
-                        mail_secrets::Slot::OutgoingPassword,
+                        crate::secrets::Slot::IncomingPassword,
+                        crate::secrets::Slot::OutgoingPassword,
                     ] {
-                        let key = mail_secrets::Entry::new(&account, purpose);
+                        let key = crate::secrets::Entry::new(&account, purpose);
                         let value =
                             Credential::Password(SecretText::new(password.expose().to_owned()));
                         secrets.set(&key, &value).await?;
@@ -464,7 +464,10 @@ pub async fn add_receiving(
                 // SMTP together, and storing it twice would mean refreshing it twice.
                 secrets
                     .set(
-                        &mail_secrets::Entry::new(&account, mail_secrets::Slot::IncomingPassword),
+                        &crate::secrets::Entry::new(
+                            &account,
+                            crate::secrets::Slot::IncomingPassword,
+                        ),
                         &credential,
                     )
                     .await?;
@@ -679,7 +682,7 @@ async fn graph_token(
     account: AccountId,
     client: &ClientEntry,
     reach: tokens::GraphReach,
-    secrets: &mail_secrets::Vault,
+    secrets: &crate::secrets::Vault,
     now: jiff::Timestamp,
 ) -> Result<(), CoreError> {
     tokens::graph_token(account, client, reach, secrets, now)
@@ -689,7 +692,7 @@ async fn graph_token(
 }
 
 /// Record a client typed in the environment in mailo's own `oauth.json` (never the accounts service's
-/// `clients.toml`: [`mail_secrets::clients`]), so the account can be renewed later. `None` in,
+/// `clients.toml`: [`crate::secrets::clients`]), so the account can be renewed later. `None` in,
 /// nothing recorded. Returns where it was written, or `None` when this machine has no config
 /// directory to write to, which is not a failure, just an installation that will need the
 /// variable again.
@@ -717,7 +720,7 @@ pub async fn authorize(
     on_url: &dyn Fn(&str),
     now: jiff::Timestamp,
 ) -> Result<Credential, CoreError> {
-    mail_secrets::authorize::sign_in(
+    crate::secrets::authorize::sign_in(
         client,
         scopes,
         on_url,
@@ -731,7 +734,7 @@ pub async fn authorize(
 pub async fn list(
     store: &SqliteStore,
     accounts: &mail_logic::accounts::Accounts,
-    secrets: &mail_secrets::Vault,
+    secrets: &crate::secrets::Vault,
 ) -> Result<Vec<Listed>, CoreError> {
     let stored_accounts = store.list_accounts()?;
 
@@ -755,9 +758,9 @@ pub async fn list(
             continue;
         }
         let read = secrets
-            .get(&mail_secrets::Entry::new(
+            .get(&crate::secrets::Entry::new(
                 &account,
-                mail_secrets::Slot::IncomingPassword,
+                crate::secrets::Slot::IncomingPassword,
             ))
             .await
             .map(|_| ())
@@ -833,7 +836,7 @@ mod tests {
                 receive,
             },
             &Environment::default(),
-            &mail_secrets::Vault::in_memory(),
+            &crate::secrets::Vault::in_memory(),
             &ClientRegistry::default(),
             &|url| panic!("a sign-in asked for a browser: {url}"),
             now(),
@@ -857,7 +860,7 @@ mod tests {
         crate::support_tests::block_on(super::list(
             store,
             &accounts,
-            &mail_secrets::Vault::in_memory(),
+            &crate::secrets::Vault::in_memory(),
         ))
     }
 

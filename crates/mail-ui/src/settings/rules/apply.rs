@@ -6,8 +6,8 @@
 
 use super::work::apply_to;
 use dioxus::prelude::*;
-use mail_client::Client;
-use mail_client::rules::manage::Sending;
+use mail_core::client::Client;
+use mail_core::client::rules::manage::Sending;
 use mail_domain::ThreadId;
 use mail_ui_kit::view::Shell;
 use mail_ui_model::copy;

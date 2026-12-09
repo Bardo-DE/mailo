@@ -4,17 +4,17 @@
 //! As with OpenPGP (`crate::pgp::read`): never at sync time for encrypted mail, and decrypted
 //! content lives in memory only — returned to the caller and kept in a small cache in this
 //! process, never written to the store, the blob directory or the index. What a signature
-//! teaches — the signer's certificate — is kept, under the rule `mail_runtime::smime` states.
+//! teaches — the signer's certificate — is kept, under the rule `crate::runtime::smime` states.
 
 use mail_logic::protection::smime::Protected;
 
 use super::certs::identity_of;
 use super::{SmimeError, epoch};
 use crate::error::Logged;
+use crate::runtime::crypto::to_domain;
 use email_crypto::smime::{self, Certificate, Identity, Keys};
 use jiff::Timestamp;
 use mail_domain::*;
-use mail_runtime::crypto::to_domain;
 use mail_store::{SqliteStore, Store};
 use std::sync::Mutex;
 
@@ -51,7 +51,7 @@ fn keep(raw: BlobId, protected: &Protected) {
 /// The signer's certificate is kept for the sender's address when the signature proves it.
 pub fn open_message(
     store: &SqliteStore,
-    secrets: &mail_secrets::Vault,
+    secrets: &crate::secrets::Vault,
     message: &Message,
     now: Timestamp,
 ) -> Result<Option<Protected>, SmimeError> {
@@ -69,7 +69,7 @@ pub fn open_message(
     // the message.
     // With no sender there is no address to keep the signer's certificate for.
     if let Some(from) = &message.from {
-        mail_runtime::smime::keep_signer(store, &opened, &from.email, now)
+        crate::runtime::smime::keep_signer(store, &opened, &from.email, now)
             .or_log("the signer's certificate was not kept");
     }
     if matches!(
@@ -86,7 +86,7 @@ pub fn open_message(
 /// The same, on bytes the caller already holds. Nothing is cached and nothing is learnt.
 pub fn open_bytes(
     store: &SqliteStore,
-    secrets: &mail_secrets::Vault,
+    secrets: &crate::secrets::Vault,
     raw: &[u8],
     now: Timestamp,
 ) -> Result<Option<Protected>, SmimeError> {
@@ -95,14 +95,14 @@ pub fn open_bytes(
 
 fn opened(
     store: &SqliteStore,
-    secrets: &mail_secrets::Vault,
+    secrets: &crate::secrets::Vault,
     raw: &[u8],
     now: Timestamp,
 ) -> Result<Option<(Protected, smime::Opened)>, SmimeError> {
     let identities = identities_for(store, secrets, raw)?;
     let held = store.smime_certs()?;
     let mut certs: Vec<Certificate> = Vec::new();
-    let mut anchors: Vec<Certificate> = mail_runtime::smime::system_anchors().to_vec();
+    let mut anchors: Vec<Certificate> = crate::runtime::smime::system_anchors().to_vec();
     for record in &held {
         let Ok(cert) = Certificate::from_der(&record.der) else {
             continue;
@@ -158,7 +158,7 @@ fn opened(
 /// for a message not encrypted, or not to the user; the keyring is not touched then.
 fn identities_for(
     store: &SqliteStore,
-    secrets: &mail_secrets::Vault,
+    secrets: &crate::secrets::Vault,
     raw: &[u8],
 ) -> Result<Vec<Identity>, SmimeError> {
     let Some(to) = smime::recipients(raw) else {

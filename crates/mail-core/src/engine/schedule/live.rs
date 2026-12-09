@@ -20,12 +20,12 @@
 //!   without push does.
 
 use super::{Host, Note};
+use crate::net::time::Clock;
+use crate::runtime::Woke;
+use crate::runtime::fetch::{self, BACKOFF_CEILING, Event, Link, Live, Trigger};
 use mail_domain::AccountId;
 use mail_domain::Retry;
 use mail_logic::schedule::Daemon;
-use mail_net::time::Clock;
-use mail_runtime::Woke;
-use mail_runtime::fetch::{self, BACKOFF_CEILING, Event, Link, Live, Trigger};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};

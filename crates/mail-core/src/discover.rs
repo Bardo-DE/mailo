@@ -3,7 +3,7 @@
 //! What a domain's servers are, and where to look, is `account-discover`'s; what the answer comes
 //! to, the table of addresses that need no lookup, and the provider files are
 //! `mail_accounts::discover`'s. The lookup runs over mailo's own resolver and HTTP client
-//! (`mail_net::lookup`, which implements the two seams `account-discover` asks through). Saying
+//! (`crate::net::lookup`, which implements the two seams `account-discover` asks through). Saying
 //! what was found, and getting a yes before any of it is used, is the front-end's: at the
 //! terminal, `mail_cli::discover`.
 
@@ -22,7 +22,7 @@ use mail_domain::Retry;
 
 /// Record the clients that decide whether a personal Microsoft account (`outlook.com`,
 /// `hotmail.com`) can be signed in: it can when they hold a Microsoft client registered for
-/// personal accounts (`mail_secrets::clients::personal_microsoft_ready`). They are asked at each
+/// personal accounts (`crate::secrets::clients::personal_microsoft_ready`). They are asked at each
 /// address, so a client set up while the program runs counts. None, as in every test, refuses a
 /// personal address and says why.
 pub fn judge_personal_microsoft_by(clients: Option<crate::OAuthClients>) {
@@ -56,15 +56,18 @@ pub async fn lookup(address: &str, now: Timestamp) -> Result<Found, CoreError> {
 
 /// [`lookup`], with the reason a miss was left typed.
 pub async fn search(address: &str, now: Timestamp) -> Result<Found, Failed> {
-    let http = mail_net::lookup::http();
-    let dns = mail_net::lookup::SystemDns::new().map_err(|e| Failed::Broken(e.to_string()))?;
+    let http = crate::net::lookup::http();
+    let dns = crate::net::lookup::SystemDns::new().map_err(|e| Failed::Broken(e.to_string()))?;
     // Real time: a lookup's deadline is the network's, whatever the mail's clock says.
-    match tokio::time::timeout(mail_net::lookup::TOTAL, run(&http, &dns, address, now)).await {
+    match tokio::time::timeout(crate::net::lookup::TOTAL, run(&http, &dns, address, now)).await {
         Ok(found) => found,
         Err(_) => Err(Failed::Unreachable {
             address: address.to_owned(),
             retry: Retry::Now,
-            why: format!("no answer in {} seconds", mail_net::lookup::TOTAL.as_secs()),
+            why: format!(
+                "no answer in {} seconds",
+                crate::net::lookup::TOTAL.as_secs()
+            ),
         }),
     }
 }
@@ -533,7 +536,7 @@ mod tests {
     #[tokio::test]
     async fn a_personal_microsoft_mailbox_is_set_up_once_a_client_takes_it() {
         let _judge = PERSONAL_JUDGE.lock().await;
-        let mut client = mail_secrets::clients::entry(Issuer::Microsoft, "client-id", None);
+        let mut client = crate::secrets::clients::entry(Issuer::Microsoft, "client-id", None);
         client.endpoints = Some(account_provider::IssuerEndpoints {
             authorize: account_core::EndpointUrl::parse("https://login.example/common/authorize")
                 .unwrap(),
@@ -541,7 +544,7 @@ mod tests {
             revoke: None,
         });
         judge_personal_microsoft_by(Some(crate::OAuthClients::Given(
-            mail_secrets::clients::registry_of(vec![client]),
+            crate::secrets::clients::registry_of(vec![client]),
         )));
         let found = Net::default().found("me@outlook.com").await;
         let tenant = Net::default().found("me@contoso.onmicrosoft.com").await;

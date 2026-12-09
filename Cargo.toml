@@ -14,12 +14,7 @@ members = [
   "crates/email-quote",
   "crates/mail-logic",
   "crates/mail-store",
-  "crates/mail-net",
-  "crates/mail-secrets",
-  "crates/mail-agent",
-  "crates/mail-runtime",
   "crates/mail-core",
-  "crates/mail-client",
   "crates/mail-appkit",
   "crates/mail-os",
   "crates/mail-ui-model",
@@ -44,7 +39,6 @@ rust-version = "1.98"
 
 [workspace.dependencies]
 mail-appkit = { path = "crates/mail-appkit" }
-mail-client = { path = "crates/mail-client" }
 mail-os = { path = "crates/mail-os" }
 mail-ui-model = { path = "crates/mail-ui-model" }
 mail-ui-kit = { path = "crates/mail-ui-kit" }
@@ -64,10 +58,6 @@ email-quote = { path = "crates/email-quote", version = "0.1.0" }
 mail-logic = { path = "crates/mail-logic" }
 mail-proto  = { path = "crates/mail-proto" }
 mail-accounts = { path = "crates/mail-accounts" }
-mail-net = { path = "crates/mail-net", default-features = false }
-mail-secrets = { path = "crates/mail-secrets", default-features = false }
-mail-runtime = { path = "crates/mail-runtime", default-features = false }
-mail-agent = { path = "crates/mail-agent", default-features = false }
 mail-store  = { path = "crates/mail-store" }
 # The accounts system's vocabulary, pinned by git rev like the UI kit (the accounts service is public). mailo names its
 # accounts, their secrets and their OAuth issuers with the accounts service's types instead of its own, so the
@@ -77,17 +67,17 @@ mail-store  = { path = "crates/mail-store" }
 #
 # account-secrets is the accounts service's `Secrets` trait, which its add-account stage machine
 # (mail-ui-model) is still built over, and the layer that wrote mailo's secrets before the vault:
-# mail-secrets' tests write with it to prove the move from its names (`tests/secrets/legacy_formats.rs`).
+# mail-core's secrets tests write with it to prove the move from its names (`tests/secrets/legacy_formats.rs`).
 # No store feature, so no zbus and no oo7.
 account-core = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
 account-provider = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
 account-secrets = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2", default-features = false }
 # Discovery. account-discover without its `io` feature is pure parsers and two seams (no
-# tokio, no hickory); mail-runtime implements `account_discover::Dns` and `http_core::Http` over
+# tokio, no hickory); mail-core's runtime implements `account_discover::Dns` and `http_core::Http` over
 # the resolver and the HTTP client mailo already has, so neither dependency is added for them.
 account-discover = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2", default-features = false }
 # OAuth. Without its `io` feature account-oauth is the rules, the registry and the exchanges
-# over `http_core::Http` (no tokio); only mail-runtime, the I/O crate, turns `io` on, for the
+# over `http_core::Http` (no tokio); only mail-core, the I/O crate, turns `io` on, for the
 # loopback listener.
 account-oauth = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2", default-features = false }
 http-core = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2", default-features = false }
@@ -105,7 +95,7 @@ http-reqwest = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
 dav-proto = "0.1"
 # The Windows time zone names to IANA ones (CLDR's table), used by the pure `mail-pim`.
 windows-zones = "0.2"
-# account-client is the app-facing API: the relay's byte stream `mail-runtime`'s transport can wrap.
+# account-client is the app-facing API: the relay's byte stream `mail_core::runtime`'s transport can wrap.
 # account-client-inproc is its in-process transport: the add-account window hosts the accounts service's account
 # service and draws its sheet. Neither brings in zbus: mailo keeps its own accounts and credentials.
 # The calendar store every the accounts service client shares (`CalendarStore`): mailo puts invitations in it.
@@ -169,7 +159,7 @@ psl = "2"
 rand = "0.8"
 regex = "1"
 reqwest = { version = "0.13", default-features = false }
-# The operating system's certificate verifier, behind the one TLS client configuration (`mail-net/src/roots.rs`); already in the tree through reqwest.
+# The operating system's certificate verifier, behind the one TLS client configuration (`mail-core/src/net/roots.rs`); already in the tree through reqwest.
 rustls-platform-verifier = "0.7"
 serde_json = "1"
 sha1 = "0.10"

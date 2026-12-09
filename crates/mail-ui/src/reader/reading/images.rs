@@ -14,8 +14,8 @@
 //! list of addresses to forge.
 
 use dioxus::prelude::*;
-use mail_client::Client;
-use mail_client::message::Looks;
+use mail_core::client::Client;
+use mail_core::client::message::Looks;
 use mail_domain::{BlobId, MailboxRole, Message, MessageId};
 use mail_ui_model::settings::LoadRemoteImages;
 use std::cell::RefCell;
@@ -102,7 +102,7 @@ pub(super) fn dmarc_known(
     let Some(from) = &message.from else {
         return Some(false);
     };
-    let Some(domain) = mail_client::bimi::domain_of(&from.email) else {
+    let Some(domain) = mail_core::client::bimi::domain_of(&from.email) else {
         return Some(false);
     };
     let key = (message.id, raw);
@@ -179,7 +179,7 @@ pub(super) fn look_later(
                 .iter()
                 .filter_map(|message| {
                     let raw = message.body.raw()?;
-                    let domain = mail_client::bimi::domain_of(&message.from.as_ref()?.email)?;
+                    let domain = mail_core::client::bimi::domain_of(&message.from.as_ref()?.email)?;
                     let results = client.looking(&looks).checks(message.id, raw);
                     Some(((message.id, raw), passed(results.as_ref(), domain)))
                 })

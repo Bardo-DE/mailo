@@ -11,7 +11,7 @@
 //! not interrupted by it.
 
 use dioxus::prelude::*;
-use mail_client::Logged;
+use mail_core::client::Logged;
 use mail_os::mail_handler::{Handler, Made, MailHandlers};
 use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_kit::press::on_primary;
@@ -53,12 +53,12 @@ struct Stored {
 
 /// Whether the question was asked, from `dir`. Not yet when there is no file or it cannot be read.
 pub fn load(dir: &Path) -> Asked {
-    mail_client::config::read_json::<Stored>(dir, FILE_NAME).asked
+    mail_core::client::config::read_json::<Stored>(dir, FILE_NAME).asked
 }
 
 /// Keep `asked` in `dir`.
 pub fn save(dir: &Path, asked: Asked) -> Result<(), String> {
-    mail_client::config::write_json(dir, FILE_NAME, &Stored { asked }).map_err(String::from)
+    mail_core::client::config::write_json(dir, FILE_NAME, &Stored { asked }).map_err(String::from)
 }
 
 /// The words for `handler` in Settings' row.

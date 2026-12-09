@@ -202,7 +202,7 @@ fn queue_remind(
 ) -> Result<(Draft, mail_mime::Posting), compose::SendError> {
     compose::queue_reminding(
         store,
-        &mail_secrets::Vault::in_memory(),
+        &mail_core::secrets::Vault::in_memory(),
         &mail_logic::protection::no_passphrase,
         (draft, mail_logic::picture::PictureSize::Actual),
         (leaves, remind),

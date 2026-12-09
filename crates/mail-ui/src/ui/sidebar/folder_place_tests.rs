@@ -8,9 +8,9 @@ use crate::ui::fixtures::settle_quiet;
 use crate::ui::fixtures::{Seen, click, dispatching, empty, rebuild_into};
 use dioxus::prelude::*;
 use dioxus_core::{NoOpMutations, VirtualDom};
-use mail_client::testing::core::fetch::FolderFetch;
-use mail_client::testing::core::sync::report::{AccountReport, Counts, PassEnd};
-use mail_client::testing::{SqliteStore, Store};
+use mail_core::client::testing::core::fetch::FolderFetch;
+use mail_core::client::testing::core::sync::report::{AccountReport, Counts, PassEnd};
+use mail_core::client::testing::{SqliteStore, Store};
 use mail_domain::AccountId;
 use mail_domain::*;
 use mail_ui_kit::fetching::folder_open::Fetcher;
@@ -41,7 +41,7 @@ fn store() -> (Arc<SqliteStore>, tempfile::TempDir, Vec<ThreadId>) {
     };
     let preset = presets::manual("me@nowhere.example", &manual, jiff::Timestamp::now());
     assert_ne!(preset.expected_caps.labels, ServerLabels::Supported);
-    mail_client::testing::seed::seed_account_plan(
+    mail_core::client::testing::seed::seed_account_plan(
         &store,
         acct_imap(),
         &preset.plan.address,
@@ -357,7 +357,7 @@ fn an_op_in_a_folder_place_keeps_the_row_while_its_mail_is_still_there() {
         &[],
         &super::folder_places(&mail_ui_kit::live::read_now(
             &crate::ui::fixtures::client(&store),
-            mail_client::query::Accounts,
+            mail_core::client::query::Accounts,
         )),
         &[],
         &mail_logic::vip::Vips::default(),
@@ -374,7 +374,8 @@ fn an_op_in_a_folder_place_keeps_the_row_while_its_mail_is_still_there() {
     let draft = threads[0];
 
     // Starring changes nothing about where the server holds it.
-    mail_client::testing::core::act::perform(&store, draft, Op::SetStar(Star::Starred)).unwrap();
+    mail_core::client::testing::core::act::perform(&store, draft, Op::SetStar(Star::Starred))
+        .unwrap();
     assert!(
         belongs(
             &crate::ui::fixtures::client(&store),
@@ -388,7 +389,7 @@ fn an_op_in_a_folder_place_keeps_the_row_while_its_mail_is_still_there() {
     // Trashed here, it leaves the folder's list at once (10.11): `InFolder` is held there *and*
     // filed as held, and a trashed message is filed as none of its folders. The server still
     // holds it in the folder until the move is made and seen, and its address stays.
-    let trashed = mail_client::testing::core::act::perform(&store, draft, Op::Trash).unwrap();
+    let trashed = mail_core::client::testing::core::act::perform(&store, draft, Op::Trash).unwrap();
     assert!(
         !belongs(
             &crate::ui::fixtures::client(&store),
@@ -399,7 +400,9 @@ fn an_op_in_a_folder_place_keeps_the_row_while_its_mail_is_still_there() {
         "a trashed row stayed"
     );
     // Undone, as a refused move is, it is back.
-    assert!(mail_client::testing::core::act::take_back(&store, &trashed));
+    assert!(mail_core::client::testing::core::act::take_back(
+        &store, &trashed
+    ));
     assert!(
         belongs(
             &crate::ui::fixtures::client(&store),

@@ -1,10 +1,10 @@
 //! What a pass running means for a spinner.
 //!
-//! The client's scheduler holds every account's link (`mail_client::fetch`); a spinner wants one
+//! The client's scheduler holds every account's link (`mail_core::client::fetch`); a spinner wants one
 //! more thing, a token kept for as long as a pass runs, so the motion it draws runs unbroken
 //! from the pass's start to its end.
 
-use mail_client::fetch::Link;
+use mail_core::client::fetch::Link;
 use ui_components::motion::detail::operation::{Operation, PendingToken};
 
 /// The operation to show once `link` is what it is: running only while a pass is, and under the
@@ -21,7 +21,7 @@ pub(super) fn operation(before: Operation, link: &Link) -> Operation {
 mod tests {
     use super::*;
     use jiff::Timestamp;
-    use mail_client::fetch::{First, Live, Pause, Step};
+    use mail_core::client::fetch::{First, Live, Pause, Step};
 
     fn at(second: i64) -> Timestamp {
         jiff::civil::date(2026, 10, 1)

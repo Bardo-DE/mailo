@@ -8,7 +8,7 @@ use crate::ui::fixtures::{
     settle_quiet_seen, work,
 };
 use dioxus::prelude::*;
-use mail_client::testing::Store as _;
+use mail_core::client::testing::Store as _;
 use mail_domain::{Filter, PageReq, Property, Query, Sort, SortDir};
 use mail_ui_model::copy;
 
@@ -147,7 +147,7 @@ fn an_own_address_cannot_be_marked_a_vip() {
 /// sidebar no longer draws the VIPs place, and its list would be empty with nothing chosen in it.
 #[test]
 fn the_last_vip_removed_leaves_the_vips_place_for_the_inbox() {
-    use mail_client::vip::Vips;
+    use mail_core::client::vip::Vips;
     use mail_ui_kit::view::{is_vips, own_places, selected_after};
 
     let some = Vips::new(["dana@example.test".parse().unwrap()]);

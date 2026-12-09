@@ -1,7 +1,7 @@
 //! What mail fetching is doing, in a few words: the sidebar sync mark's tip and its warning.
 
-use mail_client::fetch::{Count, Link, Live, Pause, Step};
-use mail_client::sync::fresh::{self, Freshness, Pace};
+use mail_core::client::fetch::{Count, Link, Live, Pause, Step};
+use mail_core::client::sync::fresh::{self, Freshness, Pace};
 use mail_logic::when::HourCycle;
 
 /// How much the line should draw the eye.
@@ -48,7 +48,7 @@ fn line(text: impl Into<String>, tone: Tone) -> StatusLine {
 ///
 /// Busy wins, because it is what is happening now; then the worst problem, because it is what
 /// needs a person; then an account that has not been updated for longer than its schedule
-/// allows (`mail_client::sync::fresh`), because "up to date" would be a lie; then how long ago
+/// allows (`mail_core::client::sync::fresh`), because "up to date" would be a lie; then how long ago
 /// the least recently updated account was, because the line is only as fresh as its stalest
 /// part.
 pub fn status_line(
@@ -271,7 +271,7 @@ pub(super) fn clock_at(at: jiff::Timestamp, zone: &jiff::tz::TimeZone, clock: Ho
 mod tests {
     use super::*;
     use jiff::SignedDuration;
-    use mail_client::fetch::{First, Trouble};
+    use mail_core::client::fetch::{First, Trouble};
     use mail_domain::{Retry, WatchMode};
     use std::time::Duration;
 

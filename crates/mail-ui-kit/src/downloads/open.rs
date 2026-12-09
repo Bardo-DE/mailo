@@ -76,7 +76,7 @@ fn launch(path: &Path) -> Result<(), NotOpened> {
 /// rather than runs.
 fn runs_when_opened(path: &Path) -> Option<String> {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
-    name.filter(|name| mail_client::attach::runs_when_opened(name))
+    name.filter(|name| mail_core::client::attach::runs_when_opened(name))
 }
 
 /// Show `path` in the file manager, selected where the desktop can do that; its folder opened

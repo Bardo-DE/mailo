@@ -1,7 +1,7 @@
 use super::{SHOWN, draft_key, draft_of, rows, thread_key, thread_of};
 use crate::ui::fixtures::{acct_account, inbox_query, seeded, work};
-use mail_client::testing::SqliteStore;
-use mail_client::testing::Store;
+use mail_core::client::testing::SqliteStore;
+use mail_core::client::testing::Store;
 use mail_domain::{Address, Draft, DraftId, ThreadId};
 use mail_logic::when::HourCycle;
 use mail_ui_kit::space::SpaceId;
@@ -116,7 +116,7 @@ fn parked(
     body: &str,
     minute: i64,
 ) -> Draft {
-    let draft = mail_client::testing::core::compose::draft_new(
+    let draft = mail_core::client::testing::core::compose::draft_new(
         store,
         acct_account(),
         to,
@@ -146,7 +146,7 @@ fn each_draft_is_named_by_what_is_in_it_and_an_empty_or_gone_one_is_left_out() {
     let written = parked(&store, &mut today, "", &[], long, 3);
     let _empty = parked(&store, &mut today, "", &[], "", 4);
     let gone = parked(&store, &mut today, "Gone", &[], "", 5);
-    mail_client::testing::core::compose::discard(&store, gone.id)
+    mail_core::client::testing::core::compose::discard(&store, gone.id)
         .unwrap_or_else(|why| panic!("{why}"));
 
     let got: Vec<(String, String, Option<String>)> = rows(

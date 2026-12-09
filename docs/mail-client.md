@@ -1,4 +1,4 @@
-# mail-client: the window's one door to mail
+# mail_core::client: the window's one door to mail
 
 The window draws; it never waits. Everything it shows of the mail comes from a `Client` as a
 value that is already there, and everything it changes goes to the `Client` as a command. The
@@ -24,14 +24,14 @@ has to remember to read again after a write.
 
 ```
 mail-domain  mime  reader  proto  pim   (pure)
-mail-store, mail-net, mail-secrets → mail-runtime → mail-core (engines inside) → mail-agent    (I/O)
-mail-client  → mail-core, mail-store, mail-domain, tokio, notify   (no dioxus, no ds)
-mail-ui      → mail-client, the pure crates, dioxus, ds            (the window)
-mail-app     → mail-ui, mail-client, mail-core                     (binary, CLI, background)
+mail-store                                                        (I/O: SQLite)
+mail-core: net, secrets → runtime → engines → agent → client      (I/O; layers in check-source.sh)
+mail-ui      → mail_core::client, the pure crates, dioxus, ds      (the window)
+mail-app     → mail-ui, mail-core                                  (binary, CLI, background)
 ```
 
-The fence is the compiler: `mail-ui`'s `Cargo.toml` names no `mail-core`, `mail-store`,
-`mail-net`, `mail-secrets`, `mail-runtime` or `mail-agent` among its dependencies, so the window cannot name the store crate. `Stored`
+The fence: `mail-ui`'s `Cargo.toml` names no `mail-store`, so the window cannot name the store
+crate, and `scripts/check-source.sh` holds the window to `mail_core::client` within `mail-core`. `Stored`
 still shows the store's API (`Patch`, `StoreError`, rows) to the window that holds one. Its tests
 have them as dev-dependencies, to seed a store as a fixture and hand the window a client over it
 (`fixtures::client`); that code is compiled for tests alone. `mail-core` re-exports
@@ -44,7 +44,7 @@ Every call fails with the client's own `CallError`, which says its words and the
 it and tells apart (`Fault`) the few failures a window answers in its own way; the lower crates'
 errors are not named above the client. The crate root holds the client's own API, and the types a
 window must hold or handle (`SigningKeys`, what a push wrote, what a server search found) are the
-client's own or live in a pure crate (`mail-proto`). `mail-client` re-exports only what reads no store (`pure.rs`): `mail-core`'s words for mail
+client's own or live in a pure crate (`mail-proto`). `mail_core::client` re-exports only what reads no store (`pure.rs`): `mail-core`'s words for mail
 (`Scope`, `undo`, `when`, `editor`, the pure parts of `view` and `place`, the shapes a call takes
 and hands back) and what it does with no store at all (parsing a search, the files under the
 config directory). Each re-exported module holds only what the window uses of `mail-core`'s. It
@@ -52,7 +52,7 @@ never hands out `&SqliteStore` or `Mail`: what the program reaches servers with 
 too (`net().signing()`, `has_oauth_client()`, `authorize()`, `runtime()`), and a client never
 told ([`Reach`]) has no keyring and no OAuth client, which is what a test's window has.
 
-`mail-client` is logic only. Its queries are facts about the mail — the accounts with their
+`mail_core::client` is logic only. Its queries are facts about the mail — the accounts with their
 folders and labels, the saved views, how many conversations each filter matches — and it has no
 word for a sidebar, a place, a badge or a Space. The window puts the facts together and gives them
 their meaning: a list of places is the accounts' folders and labels and the saved views, and a
@@ -145,7 +145,7 @@ Every write goes through the store, so the store says what changed.
   to readers, the store publishes `Committed { topics, generation }`. A commit that said nothing
   publishes `ALL`, so a missing declaration costs a recount, never a stale window.
   `remove_account` says `ALL`: its cascade reaches every table an account owns.
-- **Other processes.** The watch in `mail-client`'s `external.rs` (the db and `-wal` files, then
+- **Other processes.** The watch in `mail_core::client`'s `external.rs` (the db and `-wal` files, then
   `data_version`) publishes `ALL`.
 - **One snapshot per answer.** `read_pinned` locks one reader for the thread and opens a read
   transaction on it; `reader()` hands that thread the same reader again. A sidebar's twenty
@@ -190,7 +190,7 @@ pub fn use_live<Q: Query>(key: impl FnMut() -> Q + 'static) -> Memo<Snapshot<Q::
   `client.settle()`. `client.idle()` says nothing is queued or running. `ClientConfig::clock`
   takes the harness clock.
 - Lanes keep seeding through the store; publishing makes the window notice.
-- `mail-client`'s own tests, on temp-dir stores: coalescing, sharing, a drop cancels a queued
+- `mail_core::client`'s own tests, on temp-dir stores: coalescing, sharing, a drop cancels a queued
   job, an undeclared commit publishes `ALL`, `remove_account` publishes `ACCOUNTS`, a pinned
   read is one snapshot across a concurrent commit, a commit through a second store on the same
   file is heard.
@@ -203,7 +203,7 @@ Each leaves the app working.
    No window files.
    Queries: `Accounts`, `Views`, `Counts`.
    **b.** The window's sidebar built from them; `App`'s seeding hook, badge filters and fallback
-   go. `external.rs` (the watch, now `mail-client`'s) follows the client's generation; until 4b
+   go. `external.rs` (the watch, now `mail_core::client`'s) follows the client's generation; until 4b
    it also moved `revision`, so memos not yet converted heard in-process and background commits
    too.
 2. List and reader, in three steps.

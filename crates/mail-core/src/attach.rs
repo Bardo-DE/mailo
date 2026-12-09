@@ -1,6 +1,6 @@
 //! Attachments on a received message, and getting them back out.
 //!
-//! `mail-runtime` keeps every attachment of a message it ingests as a pointer into the message's
+//! `mail_core::runtime` keeps every attachment of a message it ingests as a pointer into the message's
 //! own bytes ([`PartContent::Inside`]) and `Message::attachments` has named them ever since;
 //! messages kept before that have a blob of each part's own, and read as they did ([`blob_of`]). Nothing read that: no command listed them, nothing on screen showed them,
 //! and there was no way at all to get a file out of a message. A mail client people are sent
@@ -55,8 +55,8 @@ pub fn list(store: &SqliteStore, message: MessageId) -> Result<Vec<Listed>, Core
 /// that matters — a file saved somewhere the user cannot name is a file they have lost.
 pub fn downloads_dir() -> PathBuf {
     downloads_from(
-        mail_secrets::places::downloads_named().as_deref(),
-        mail_secrets::places::home()
+        crate::secrets::places::downloads_named().as_deref(),
+        crate::secrets::places::home()
             .as_deref()
             .map(std::path::Path::as_os_str),
     )
@@ -229,7 +229,7 @@ pub fn write_new(dir: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf, CoreEr
 ///
 /// A name is free only if claiming it succeeds (`create_new`), so neither a file written in the
 /// meantime nor a link left in its place is written through. Only its owner can read the file,
-/// and on macOS it is marked as come from elsewhere ([`mail_runtime::quarantine`]).
+/// and on macOS it is marked as come from elsewhere ([`crate::runtime::quarantine`]).
 pub(crate) fn create_unique(dir: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf, CoreError> {
     use std::io::Write as _;
     std::fs::create_dir_all(dir).map_err(CoreError::at(dir))?;
@@ -243,7 +243,7 @@ pub(crate) fn create_unique(dir: &Path, name: &str, bytes: &[u8]) -> Result<Path
             Ok(mut file) => {
                 file.write_all(bytes).map_err(CoreError::at(&path))?;
                 // A file that could not be marked is still the file asked for.
-                mail_runtime::quarantine::mark_now(&path, AGENT)
+                crate::runtime::quarantine::mark_now(&path, AGENT)
                     .or_log("marking the saved attachment");
                 return Ok(path);
             }

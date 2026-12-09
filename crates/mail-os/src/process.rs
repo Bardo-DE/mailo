@@ -6,7 +6,7 @@
 //! `main` chose are kept here, once, below all three and naming none of them: no `mail-ui`, no dioxus, no ds-*, and the window's crates never name this
 //! module (`scripts/check-source.sh`).
 //!
-//! `mail-core` and `mail-runtime` are libraries. They start no runtime, read no environment
+//! `mail-core` is a library. They start no runtime, read no environment
 //! variable and keep no process-wide state; their I/O is `async`, and every piece they need
 //! (the environment, the clock) is handed to a [`Mail`]. This module is
 //! where the binary records those pieces, once, in `main`, and the one place a

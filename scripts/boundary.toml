@@ -26,7 +26,7 @@ reach_none = ["account-*", "base-*", "mail-accounts"]
 # `mail-core` may use tokio and the network, but nothing that draws: the window's toolkit, the
 # renderer under it, anyview, or `mail-appkit`; the two front-ends sit over one core that knows neither.
 [[forbid]]
-crates = ["mail-core", "mail-agent", "mail-client"]
+crates = ["mail-core"]
 reach_none = ["dioxus", "ui-components", "ui-settings", "ui-blitz", "blitz-dom", "dioxus-native-dom", "anyview-core", "anyview-peek", "mail-appkit"]
 
 # `mail-os` does no drawing: no toolkit, no renderer, no `mail-ui` (which would pull both in).
@@ -41,20 +41,13 @@ reach_none = ["dioxus", "ui-components", "ui-settings", "ui-blitz", "blitz-dom",
 crates = ["mail-ui-model", "mail-cli"]
 reach_none = ["dioxus", "ui-components", "ui-shell", "ui-motion", "ui-blitz", "blitz-dom", "dioxus-native-dom", "anyview-core", "anyview-peek", "mail-ui", "mail-ui-kit"]
 
-# Between the pure crates and the core, and drawing nothing: anyview is `mail-ui`'s reader's alone.
+# Below the core, and drawing nothing: anyview is `mail-ui`'s reader's alone.
 [[forbid]]
-crates = ["mail-store", "mail-net", "mail-secrets", "mail-runtime", "mail-agent"]
+crates = ["mail-store"]
 reach_none = ["anyview-core", "anyview-peek"]
 
-# The wire and the secrets sit beside the store, not over it.
-[[forbid]]
-crates = ["mail-net", "mail-secrets"]
-reach_none = ["mail-store"]
-
-# The drivers (`mail-runtime`) are under the engines (`mail_core::engine`): they do not call the scheduler.
-[[forbid]]
-crates = ["mail-net", "mail-secrets", "mail-runtime"]
-reach_none = ["mail-core"]
+# The layers inside `mail-core` (the wire and the secrets beside the store, the drivers under the
+# engines, the client over all of it) are modules of one crate: scripts/check-source.sh holds them.
 
 # The window is `mail-ui` (its shell and feature modules) over `mail-ui-kit` over `mail-ui-model`.
 # The kit reaches nothing above it. That the feature modules reach neither each other nor the
@@ -71,7 +64,7 @@ names = ["dioxus*", "ui-*", "blitz*", "anyview*"]
 
 # `email-crypto` speaks plain types, named by RFC 9580, RFC 8551 and Autocrypt: it names nothing of
 # mailo's vocabulary, so it can be published and used on its own. `mail-domain` uses its identifier
-# types (with no format on) and keeps its own verdicts; the two are joined in `mail_runtime::crypto`,
+# types (with no format on) and keeps its own verdicts; the two are joined in `mail_core::runtime::crypto`,
 # one place.
 [[forbid_direct]]
 crates = ["email-crypto"]
@@ -92,18 +85,19 @@ names = ["mail-*"]
 crates = ["email-headers", "bimi"]
 names = ["mail-domain", "mail-mime", "email-crypto", "mail-archive", "mail-proto", "mail-pim", "email-sanitize", "email-quote", "mail-logic"]
 
-# The app-side crates go through `mail-core`'s `Mail` handle and `mail-client` and name none of
-# mail-store, mail-net, mail-secrets or mail-runtime, dev-dependencies included (a test seeds a
-# store through `mail_core::fixtures`).
+# The app-side crates go through `mail-core`'s `Mail` handle and its client and name no
+# mail-store, dev-dependencies included (a test seeds a store through `mail_core::fixtures`). That
+# they name none of mail-core's drivers is scripts/check-source.sh's.
 [[forbid_direct]]
 crates = ["mail-app", "mail-cli", "mail-intents"]
-names = ["mail-store", "mail-net", "mail-secrets", "mail-runtime"]
+names = ["mail-store"]
 
-# The window's crates, `mail-ui-model` too, name none of those nor `mail-core` or `mail-agent` (a
-# test seeds through `mail_client::testing`).
+# The window's crates, `mail-ui-model` too, name no mail-store (a test seeds through
+# `mail_core::client::testing`). That they name nothing of mail-core but its client is
+# scripts/check-source.sh's.
 [[forbid_direct]]
 crates = ["mail-ui-model", "mail-ui-kit", "mail-ui"]
-names = ["mail-store", "mail-net", "mail-secrets", "mail-runtime", "mail-core", "mail-agent"]
+names = ["mail-store"]
 
 # `mail-app` is the process over the front-ends: none of them names it or another's process crate.
 [[forbid_direct]]
@@ -121,7 +115,7 @@ names = ["mail-app", "mail-cli", "mail-intents"]
 # `mail-store` is the only crate that speaks SQL: above it the store is a typed API, and a test
 # that needs a row asks `mail_store::testing`.
 [[forbid_direct]]
-crates = ["mail-core", "mail-net", "mail-secrets", "mail-runtime", "mail-agent", "mail-app", "mail-cli", "mail-intents", "mail-os"]
+crates = ["mail-core", "mail-app", "mail-cli", "mail-intents", "mail-os"]
 names = ["rusqlite"]
 
 # Prompting a person is `mail-cli`.

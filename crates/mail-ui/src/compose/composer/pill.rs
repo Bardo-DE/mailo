@@ -181,7 +181,7 @@ pub fn SendPill(shell: Signal<Shell>) -> Element {
     };
     let token = use_hook(PendingToken::start);
     let mut tick = use_signal(|| 0u64);
-    // The client asks for the pass that carries it once it is due (`mail_client::fetch`); the
+    // The client asks for the pass that carries it once it is due (`mail_core::client::fetch`); the
     // pill only says where it is.
     use_future(move || async move {
         loop {

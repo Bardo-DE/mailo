@@ -231,9 +231,9 @@ fn open() -> Window {
     let dir = tempfile::tempdir().unwrap();
     let store = seeded(dir.path());
     let contexts = mail_ui::ui::native::contexts(
-        mail_client::Client::open(
+        mail_core::client::Client::open(
             store.clone(),
-            mail_client::ClientConfig::new(mail_client::testing::shared_runtime()),
+            mail_core::client::ClientConfig::new(mail_core::client::testing::shared_runtime()),
         ),
         mail_ui_kit::view::Appearance::default(),
         None,

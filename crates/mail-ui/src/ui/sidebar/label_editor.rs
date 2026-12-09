@@ -4,7 +4,7 @@
 //!
 //! The colour is this computer's: no server keeps a label's colour where mailo can write it.
 
-use mail_client::Client;
+use mail_core::client::Client;
 
 use dioxus::prelude::*;
 use mail_domain::{Change, ChangeId, Hue, Label, LabelId, Patch};

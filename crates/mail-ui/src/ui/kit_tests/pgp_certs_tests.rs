@@ -8,7 +8,7 @@ use std::sync::Arc;
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
 use email_crypto::openpgp::Fingerprint;
-use mail_client::testing::{SqliteStore, Store};
+use mail_core::client::testing::{SqliteStore, Store};
 use mail_domain::signing::{SigningKeyId, SigningKeyRef};
 use mail_domain::*;
 
@@ -71,7 +71,7 @@ fn cert(fingerprint: u8, secret: SecretHeld) -> SmimeCert {
     }
 }
 
-fn holds(secrets: &mail_client::Vault, cert: &SmimeCert) -> bool {
+fn holds(secrets: &mail_core::client::Vault, cert: &SmimeCert) -> bool {
     secrets
         .signing_key(&SigningKeyRef {
             account: acct_account(),
@@ -95,7 +95,7 @@ fn the_users_own_certificates_come_first() {
 #[tokio::test]
 async fn certificates_are_listed_own_first_with_what_is_known_of_each() {
     let (store, _dir) = seeded();
-    let secrets = mail_client::Vault::in_memory();
+    let secrets = mail_core::client::Vault::in_memory();
     trust_root(&store, &secrets);
     let mine = with_identity(&store, &secrets);
     let (dom, _) = sheet(&store, seams_with(secrets));
@@ -123,7 +123,7 @@ async fn certificates_are_listed_own_first_with_what_is_known_of_each() {
 #[tokio::test]
 async fn an_identity_files_password_is_asked_in_a_sheet_and_never_drawn() {
     let (store, dir) = seeded();
-    let secrets = mail_client::Vault::in_memory();
+    let secrets = mail_core::client::Vault::in_memory();
     let file = dir.path().join("me.p12");
     std::fs::write(&file, identity_file()).unwrap();
     let mut seams = seams_with(secrets.clone());
@@ -157,7 +157,7 @@ async fn an_identity_files_password_is_asked_in_a_sheet_and_never_drawn() {
     );
     assert!(!page.contains(PASSWORD), "the password is in the markup");
     assert!(!page.contains(prompt), "still asking: {page}");
-    let own = mail_client::testing::core::smime::own_cert(
+    let own = mail_core::client::testing::core::smime::own_cert(
         &store,
         "me@example.test",
         jiff::Timestamp::now(),
@@ -170,7 +170,7 @@ async fn an_identity_files_password_is_asked_in_a_sheet_and_never_drawn() {
 #[tokio::test]
 async fn deleting_a_certificate_with_its_private_key_is_asked_again_first() {
     let (store, _dir) = seeded();
-    let secrets = mail_client::Vault::in_memory();
+    let secrets = mail_core::client::Vault::in_memory();
     let mine = with_identity(&store, &secrets);
     let (mut dom, seen) = sheet(&store, seams_with(secrets.clone()));
     let id = cert_short(mine.fingerprint);
@@ -197,9 +197,9 @@ async fn deleting_a_certificate_with_its_private_key_is_asked_again_first() {
 #[tokio::test]
 async fn a_certificate_is_trusted_and_the_trust_taken_back() {
     let (store, _dir) = seeded();
-    let secrets = mail_client::Vault::in_memory();
+    let secrets = mail_core::client::Vault::in_memory();
     let root = pki().root.cert.fingerprint();
-    mail_client::testing::core::smime::certs::import(
+    mail_core::client::testing::core::smime::certs::import(
         &store,
         &secrets,
         pki().root.cert.to_pem().as_bytes(),
@@ -281,7 +281,7 @@ fn a_keys_dates_are_said_as_far_as_they_are_known() {
 #[tokio::test]
 async fn the_sheet_says_when_a_key_was_made_and_until_when_it_holds() {
     let (store, _dir) = seeded();
-    let secrets = mail_client::Vault::in_memory();
+    let secrets = mail_core::client::Vault::in_memory();
     let key = own_key(&store, &secrets);
     let stored = store.pgp_key(key.fingerprint).unwrap().unwrap();
     assert!(stored.created.is_some(), "a key made here knows when");
@@ -297,7 +297,7 @@ async fn the_sheet_says_when_a_key_was_made_and_until_when_it_holds() {
 /// the style lint in `style::tests`.
 pub(in crate::ui) async fn drawn_states() -> String {
     let (store, dir) = seeded();
-    let secrets = mail_client::Vault::in_memory();
+    let secrets = mail_core::client::Vault::in_memory();
     let mine = with_identity(&store, &secrets);
     trust_root(&store, &secrets);
     let file = dir.path().join("me.p12");

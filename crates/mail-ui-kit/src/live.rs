@@ -1,6 +1,6 @@
 //! The client as a window holds it: one for the app, and its values as signals.
 //!
-//! A value the client keeps read ([`mail_client::Live`]) becomes a signal here, set from a task
+//! A value the client keeps read ([`mail_core::client::Live`]) becomes a signal here, set from a task
 //! that follows it. Rendering reads the signal and nothing else, so no frame waits on the store,
 //! and a component re-renders when its value changes, not when some counter says something
 //! somewhere might have.
@@ -8,8 +8,8 @@
 use crate::clock::WallClock;
 use dioxus::dioxus_core::{Task, provide_root_context};
 use dioxus::prelude::*;
-use mail_client::mail::Clock;
-use mail_client::{Client, Live, Query, Snapshot};
+use mail_core::client::mail::Clock;
+use mail_core::client::{Client, Live, Query, Snapshot};
 use std::sync::Arc;
 
 /// The app's client: the one the program gave every window (a test's, one that reads on the
@@ -88,7 +88,7 @@ fn moved_signal() -> Signal<u64> {
 
 /// [`moved`], for what reads only `topics`: it runs again when the store moves in one of them,
 /// not on every commit. Each set of topics is one signal for the window, followed from one task.
-pub fn moved_for(topics: mail_client::Topics) -> u64 {
+pub fn moved_for(topics: mail_core::client::Topics) -> u64 {
     moved_for_signal(topics)()
 }
 
@@ -97,9 +97,9 @@ pub fn moved_for(topics: mail_client::Topics) -> u64 {
 struct MovedFor(std::rc::Rc<std::cell::RefCell<Heard>>);
 
 /// The topics asked for, and the signal that follows each.
-type Heard = Vec<(mail_client::Topics, Signal<u64>)>;
+type Heard = Vec<(mail_core::client::Topics, Signal<u64>)>;
 
-fn moved_for_signal(topics: mail_client::Topics) -> Signal<u64> {
+fn moved_for_signal(topics: mail_core::client::Topics) -> Signal<u64> {
     let held = try_consume_context::<MovedFor>().unwrap_or_else(|| {
         let held = MovedFor(Default::default());
         provide_root_context(held.clone());
@@ -136,7 +136,7 @@ pub fn clock_moved(client: &Client) {
         Some(wall) if try_consume_context::<ClockGiven>().is_some() && client.keeps_time() => {
             client.set_clock(ahead(&wall));
         }
-        _ => client.invalidate(mail_client::Topics::CLOCK),
+        _ => client.invalidate(mail_core::client::Topics::CLOCK),
     }
 }
 

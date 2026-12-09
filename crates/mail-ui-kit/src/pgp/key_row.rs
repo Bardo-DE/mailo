@@ -26,7 +26,7 @@ use super::{Busy, Passphrase, cert_short, short, who};
 use crate::common::tagged;
 use crate::common::{in_card, tile};
 use crate::press::{available, on_primary};
-use mail_client::pgp::WithSecret;
+use mail_core::client::pgp::WithSecret;
 use mail_logic::password::Password;
 use mail_ui_model::copy::menus;
 
@@ -126,7 +126,7 @@ pub fn KeyRow(pgp: PgpKey, confirm: Signal<Confirm>, run: Callback<Job>, busy: B
     items.push(line(Act::Delete, menus::DELETE, Some(Icon::Trash)).with_availability(can));
     let onpick = move |act: Act| match act {
         Act::Copy => {
-            if let Ok(armored) = mail_client::pgp::keys::export_public(&pgp) {
+            if let Ok(armored) = mail_core::client::pgp::keys::export_public(&pgp) {
                 crate::hover::copy(&armored);
                 crate::motion::tell(
                     "Public key copied".to_owned(),

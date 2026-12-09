@@ -11,8 +11,8 @@ use crate::press::on_primary;
 use crate::toolbar::{Tool, ToolButton};
 use crate::view::{Shell, Shortcut, mute_label, op_for_selection};
 use dioxus::prelude::*;
-use mail_client::Client;
-use mail_client::conversation::mute_for_all;
+use mail_core::client::Client;
+use mail_core::client::conversation::mute_for_all;
 use mail_domain::*;
 use mail_ui_model::copy::{aria, menus, status, tooltips};
 use ui_components::components::controls::button_model::{Bezel, ImagePosition};
@@ -132,14 +132,14 @@ pub fn PickBar(shell: Signal<Shell>, threads: Memo<Vec<ThreadSummary>>) -> Eleme
     .into_iter()
     .filter_map(|action| {
         let kind = offered(action)?;
-        let say = mail_client::conversation::says_for_all(kind, &summaries, now)?;
+        let say = mail_core::client::conversation::says_for_all(kind, &summaries, now)?;
         Some((action, ToolButton::of(kind, menus::offered(say))))
     })
     .collect();
     let mute = ToolButton::of(OpKind::Mute, mute_label(&summaries));
     // The way back for what is archived, binned or in Spam: Move to Inbox, or Not Spam when all
     // of it is spam. Never Archive's other side drawn beside Archive for the same conversation.
-    let back = mail_client::conversation::says_for_all(OpKind::Restore, &summaries, now)
+    let back = mail_core::client::conversation::says_for_all(OpKind::Restore, &summaries, now)
         .map(|say| ToolButton::of(OpKind::Restore, menus::offered(say)));
     // In Trash or Spam, and only there, the picked mail can be deleted forever, once asked.
     let bin = crate::bin::bin_shown(&shell.read());

@@ -1,6 +1,6 @@
 //! Templates from the composer: saved from ⋯, listed, started from `/` on an empty page, deleted.
 
-use mail_client::testing::Store;
+use mail_core::client::testing::Store;
 
 use super::*;
 use crate::compose::composer::page::Float;
@@ -9,10 +9,10 @@ use crate::compose::composer::templates::{
     template_rows,
 };
 use crate::ui::fixtures::{acct_account, seeded};
-use mail_client::testing::SqliteStore;
+use mail_core::client::testing::SqliteStore;
 
 fn fresh(store: &SqliteStore) -> Draft {
-    mail_client::testing::core::compose::draft_new(
+    mail_core::client::testing::core::compose::draft_new(
         store,
         acct_account(),
         &[],

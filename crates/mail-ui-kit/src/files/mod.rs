@@ -36,7 +36,7 @@ pub fn save_dir() -> std::path::PathBuf {
         .attachments
         .downloads_in()
         .or_else(|| try_consume_context::<SaveDir>().map(|dir| dir.0))
-        .unwrap_or_else(mail_client::attach::downloads_dir)
+        .unwrap_or_else(mail_core::client::attach::downloads_dir)
 }
 
 /// Open the Import sheet with an empty path, and put the cursor in it.
@@ -179,7 +179,7 @@ pub fn tilde(path: &std::path::Path, home: Option<&std::ffi::OsStr>) -> String {
 pub(crate) fn tilde_here(path: &std::path::Path) -> String {
     tilde(
         path,
-        mail_client::config::home_dir()
+        mail_core::client::config::home_dir()
             .as_deref()
             .map(std::path::Path::as_os_str),
     )

@@ -159,7 +159,7 @@ fn a_relayed_session_goes_from_ehlo_to_mail_from_without_auth_or_starttls() {
     assert_secrets_absent(&format!("{session:?} {reply:?}"));
 }
 
-/// The request a draft's "Request Delivery Receipt" makes (`mail_runtime`'s engine): delivery and
+/// The request a draft's "Request Delivery Receipt" makes (`mail_core::runtime`'s engine): delivery and
 /// failure, headers only, no envelope id.
 fn delivery_receipt() -> Receipt {
     Receipt {

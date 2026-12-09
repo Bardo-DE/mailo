@@ -1,4 +1,4 @@
-//! What the window keeps of the rendered bodies of `mail_client::message`: the cache it owns and
+//! What the window keeps of the rendered bodies of `mail_core::client::message`: the cache it owns and
 //! the warming that keeps the top of the list rendered before anyone opens it.
 //!
 //! The cache is one [`Frames`] for the whole app, a root context (`ui::launch::contexts`); a
@@ -12,8 +12,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use dioxus::prelude::*;
-use mail_client::message::{FIRST_PAGE, Frames, Looks, ahead};
-use mail_client::query::Conversation;
+use mail_core::client::message::{FIRST_PAGE, Frames, Looks, ahead};
+use mail_core::client::query::Conversation;
 use mail_domain::{Message, ThreadId, ThreadSummary};
 use mail_logic::reader::SanitizePolicy;
 
@@ -45,7 +45,7 @@ pub fn use_frames() -> Arc<Frames> {
 
 /// Keep what the person is about to open rendered: the top of the list once it is drawn, and
 /// the neighbours of the open conversation whenever it changes. Their bodies, where they are not
-/// here yet, are what the next body pass fetches first (`mail_client::wanted`).
+/// here yet, are what the next body pass fetches first (`mail_core::client::wanted`).
 ///
 /// Warmed under the frame's policy, which is the one a conversation opens with: showing remote
 /// images is asked for per conversation, and opening another one clears it.

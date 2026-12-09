@@ -11,8 +11,8 @@ use crate::ops::{Composes, Writes, open_composer};
 use crate::view::{Raw, Shell, Shortcut};
 use dioxus::prelude::*;
 use keymap::StandardAction;
-use mail_client::Client;
-use mail_client::search::Step;
+use mail_core::client::Client;
+use mail_core::client::search::Step;
 use mail_domain::*;
 use mail_ui_model::settings::ZoomStep;
 

@@ -6,7 +6,7 @@ use super::folder_tree::{Kind, Node};
 use super::folders::{Note, Open, Spot, Wires};
 use super::lit::{Landing, Under, lit};
 use dioxus::prelude::*;
-use mail_client::folder::Refusal;
+use mail_core::client::folder::Refusal;
 use mail_domain::AccountId;
 use mail_domain::{Filter, FolderError, FolderWork, Holds, MailboxRef, NonEmpty, Subscription};
 use mail_ui_kit::common::tagged;

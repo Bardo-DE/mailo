@@ -5,7 +5,7 @@
 
 use crate::ui::fixtures::{Work, chord, drain_seen, type_into, work};
 use dioxus::html::Modifiers;
-use mail_client::testing::core::sync::graph_push;
+use mail_core::client::testing::core::sync::graph_push;
 use mail_domain::AccountId;
 use mail_domain::Incoming;
 use mail_ui_kit::data::account_rows;

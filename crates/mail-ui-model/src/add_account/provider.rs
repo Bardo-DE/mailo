@@ -4,8 +4,8 @@
 //! the accounts service's sheet machine (`account_sheet`, driven by the service `account_client_inproc` hosts) is
 //! the add-account flow: it asks nothing and clients nothing by itself, it says what to draw and
 //! asks a provider's sign-in what to do next. This file is that sign-in for mail, over what mailo
-//! already has: the address's lookup (`mail_client::discover`), the browser sign-in
-//! (`mail_client::account::authorize`) and the account itself (`mail_client::account`, which writes mailo's
+//! already has: the address's lookup (`mail_core::client::discover`), the browser sign-in
+//! (`mail_core::client::account::authorize`) and the account itself (`mail_core::client::account`, which writes mailo's
 //! client and files the password where the runtime reads it). Every rule the old sheet kept is
 //! kept here: look only when asked (the lookup sends the domain and nothing else), add only when
 //! told to (`Confirm`), the password goes to the add and nowhere else.
@@ -13,7 +13,7 @@
 //! When the person's own accounts are the accounts service's, the provider is `account-families`'
 //! and this file goes; the window and its mapping stay as they are.
 
-use mail_client::Client;
+use mail_core::client::Client;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
@@ -29,9 +29,9 @@ use account_sheet::{
     SignInInput, manual_form, parse_manual,
 };
 use base_url::WebUrl;
-use mail_client::Fault;
-use mail_client::account::{Outcome, Setup};
-use mail_client::discover::{Failed, Found, Looked as Resolved};
+use mail_core::client::Fault;
+use mail_core::client::account::{Outcome, Setup};
+use mail_core::client::discover::{Failed, Found, Looked as Resolved};
 use mail_domain::presets::{self, Preset};
 use mail_domain::{AuthPlan, HttpAuth};
 use mail_logic::password::Password;
@@ -158,7 +158,7 @@ impl Seams {
                         false,
                         false,
                         jiff::Timestamp::now(),
-                        mail_client::Proof {
+                        mail_core::client::Proof {
                             password: password.as_ref(),
                             // The sign-in has been made and its address shown already.
                             on_url: &|_| {},
@@ -209,7 +209,7 @@ impl Seams {
 /// (app) password, and "Other email account", which takes any other address. Which are offered,
 /// and in what order, is `providers.toml`'s.
 pub fn offered_specs() -> Vec<ProviderSpec> {
-    let known = mail_client::discover::providers::set();
+    let known = mail_core::client::discover::providers::set();
     mail_domain::providers::offered()
         .filter_map(|offered| account_core::ProviderId::parse(&offered.id).ok())
         .filter_map(|id| known.get(&id))
@@ -396,14 +396,14 @@ impl Proposal {
         }
     }
 
-    /// The servers the person typed ([`mail_client::discover::typed`] decides what they come to).
+    /// The servers the person typed ([`mail_core::client::discover::typed`] decides what they come to).
     fn typed(
         address: &str,
         typed: Typed,
         password: Option<Password>,
         now: jiff::Timestamp,
     ) -> (Proposal, Option<Password>) {
-        let (setup, password) = mail_client::discover::typed(address, typed, password, now);
+        let (setup, password) = mail_core::client::discover::typed(address, typed, password, now);
         let proposal = Proposal {
             address: address.to_owned(),
             setup,
@@ -431,12 +431,12 @@ enum Looked {
 fn look(typed: &str, seams: &Seams, now: jiff::Timestamp) -> Looked {
     let address = typed.trim().to_lowercase();
     let (Some(_), Some(well_known)) = (
-        mail_client::discover::typed_domain(&address),
+        mail_core::client::discover::typed_domain(&address),
         presets::well_known(&address),
     ) else {
         return Looked::Failed(SignInFault::Refused);
     };
-    if let Some(preset) = mail_client::discover::known(&address, now) {
+    if let Some(preset) = mail_core::client::discover::known(&address, now) {
         return Looked::Found(Proposal::discovered(&address, preset));
     }
     let (found, jmap) = std::thread::scope(|scope| {
@@ -445,7 +445,7 @@ fn look(typed: &str, seams: &Seams, now: jiff::Timestamp) -> Looked {
         // A search that panicked found nothing.
         (found, jmap.join().ok().and_then(Result::ok))
     });
-    match mail_client::discover::settle(found, jmap) {
+    match mail_core::client::discover::settle(found, jmap) {
         Resolved::Found(found) => Looked::Found(Proposal::discovered(&address, found.preset)),
         Resolved::Jmap(session) => Looked::Found(Proposal::jmap(&address, session)),
         // A personal mailbox no longer takes a password, and the form cannot say what does.
@@ -469,7 +469,7 @@ fn elsewhere(picked: &ProviderSpec, address: &str) -> Option<String> {
     if own.is_empty() {
         return None;
     }
-    let other = mail_client::discover::claimed_by(&address.trim().to_lowercase())?;
+    let other = mail_core::client::discover::claimed_by(&address.trim().to_lowercase())?;
     (other.id != picked.id).then(|| {
         crate::copy::errors::address_at_other_provider(
             address.trim(),
@@ -652,7 +652,7 @@ impl MailSignIn {
                 // The servers are typed by hand, from guesses at the address's own domain. A
                 // password already typed is not asked for again.
                 let address = address.to_lowercase();
-                let guess = mail_client::discover::typed_domain(&address);
+                let guess = mail_core::client::discover::typed_domain(&address);
                 self.state = State::AskedServer(Held { address, password });
                 SignInStep::AskFields(manual_form(Protocol::Imap, guess.as_deref()))
             }

@@ -3,7 +3,7 @@
 //!
 //! Nothing here reaches a ManageSieve server: the only accounts that would try are refused
 //! before connecting, which is the behaviour under test. The push itself is tested against a
-//! loopback server in `mail-runtime/tests/runtime/sieve.rs`.
+//! loopback server in `mail-core/tests/runtime/sieve.rs`.
 
 use crate::store::acct_account;
 use jiff::Timestamp;

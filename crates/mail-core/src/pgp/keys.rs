@@ -1,18 +1,18 @@
 //! Key management: make a key for an identity, import and export keys, forget one, mark one
 //! verified — and find the key to use for an address.
 //!
-//! Public keys go to the store, secret halves to the OS keyring through `mail_runtime::pgp`.
+//! Public keys go to the store, secret halves to the OS keyring through `crate::runtime::pgp`.
 //! Nothing here writes a secret key anywhere else.
 
 use super::{PgpError, epoch_changed};
 use crate::error::Logged;
+use crate::runtime::crypto::to_domain;
 use email_crypto::openpgp::{self, Fingerprint, Key, PublicKey, SecretKey};
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_logic::protection::{Ask, WithSecret};
-use mail_runtime::crypto::to_domain;
 use mail_store::{SqliteStore, Store};
 
 /// An identity of the user's, found by its address on any account.
@@ -55,7 +55,7 @@ pub fn key_for(
 /// the one used, and mail encrypted to the first would still need the first.
 pub fn generate(
     store: &SqliteStore,
-    secrets: &mail_secrets::Vault,
+    secrets: &crate::secrets::Vault,
     address: &str,
     now: Timestamp,
 ) -> Result<PgpKey, PgpError> {
@@ -69,7 +69,7 @@ pub fn generate(
     }
     let user_id = identity.from.user_id();
     let secret = openpgp::generate(&user_id, now, &mut rand::rngs::OsRng)?;
-    mail_runtime::pgp::keep_secret_key(secrets, identity.account, &secret)?;
+    crate::runtime::pgp::keep_secret_key(secrets, identity.account, &secret)?;
     let mut record = to_domain::pgp_key(
         &secret.public(),
         KeySource::Generated,
@@ -106,7 +106,7 @@ pub struct Imported {
 /// nobody's here is refused rather than kept, since there is no identity it could sign for.
 pub fn import(
     store: &SqliteStore,
-    secrets: &mail_secrets::Vault,
+    secrets: &crate::secrets::Vault,
     bytes: &[u8],
     now: Timestamp,
 ) -> Result<Vec<Imported>, PgpError> {
@@ -132,7 +132,7 @@ pub fn import(
 
 fn import_secret(
     store: &SqliteStore,
-    secrets: &mail_secrets::Vault,
+    secrets: &crate::secrets::Vault,
     secret: &SecretKey,
     now: Timestamp,
 ) -> Result<Imported, PgpError> {
@@ -145,7 +145,7 @@ fn import_secret(
             fingerprint: secret.fingerprint(),
             addresses: public.emails(),
         })?;
-    mail_runtime::pgp::keep_secret_key(secrets, identity.account, secret)?;
+    crate::runtime::pgp::keep_secret_key(secrets, identity.account, secret)?;
     let mut record = to_domain::pgp_key(&public, KeySource::Imported, now, &[]);
     record.secret = SecretHeld::Held;
     Ok(Imported {
@@ -180,21 +180,21 @@ pub fn export_public(key: &PgpKey) -> Result<String, PgpError> {
 /// The secret key, armored, from the keyring. Only for a key whose secret half is held.
 pub fn export_secret(
     store: &SqliteStore,
-    secrets: &mail_secrets::Vault,
+    secrets: &crate::secrets::Vault,
     key: &PgpKey,
 ) -> Result<String, PgpError> {
     if key.secret != SecretHeld::Held {
         return Err(PgpError::NoSecret(key.fingerprint));
     }
     let account = account_of(store, key);
-    let secret = mail_runtime::pgp::secret_key(secrets, account, key.fingerprint)?;
+    let secret = crate::runtime::pgp::secret_key(secrets, account, key.fingerprint)?;
     Ok(secret.to_armored_string()?)
 }
 
 /// Forget a key: its row, and — when confirmed — its secret half in the keyring.
 pub fn delete(
     store: &SqliteStore,
-    secrets: &mail_secrets::Vault,
+    secrets: &crate::secrets::Vault,
     key: &PgpKey,
     with_secret: WithSecret,
 ) -> Result<(), PgpError> {
@@ -202,7 +202,7 @@ pub fn delete(
         if with_secret == WithSecret::Refuse {
             return Err(PgpError::SecretWouldBeLost(key.fingerprint));
         }
-        mail_runtime::pgp::forget_secret_key(secrets, account_of(store, key), key.fingerprint)?;
+        crate::runtime::pgp::forget_secret_key(secrets, account_of(store, key), key.fingerprint)?;
     }
     store.delete_pgp_key(key.fingerprint)?;
     epoch_changed();
@@ -243,11 +243,11 @@ fn account_of(store: &SqliteStore, key: &PgpKey) -> AccountId {
 /// `ask` is asked only for a protected key, and only once.
 pub(crate) fn unlocking(
     store: &SqliteStore,
-    secrets: &mail_secrets::Vault,
+    secrets: &crate::secrets::Vault,
     key: &PgpKey,
     ask: Ask<'_>,
 ) -> Result<openpgp::Unlocking, PgpError> {
-    let secret = mail_runtime::pgp::secret_key(secrets, account_of(store, key), key.fingerprint)?;
+    let secret = crate::runtime::pgp::secret_key(secrets, account_of(store, key), key.fingerprint)?;
     let passphrase = if secret.is_locked() {
         // a passphrase that was not given is the empty one, which the key then refuses
         ask(key.fingerprint).unwrap_or_default()

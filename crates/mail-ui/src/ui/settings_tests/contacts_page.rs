@@ -4,7 +4,7 @@
 use crate::settings::contacts::page::key_of;
 use crate::ui::fixtures::{click, drain_seen, type_into, work};
 use crate::ui::settings_tests::window::opened_on;
-use mail_client::testing::Store;
+use mail_core::client::testing::Store;
 use mail_ui_kit::view::PageId;
 use mail_ui_model::copy;
 
@@ -54,7 +54,7 @@ async fn a_contact_is_made_edited_and_deleted_from_its_page() {
     let seen = click(&mut dom, save)
         .merge(drain_seen(&mut dom))
         .merge(seen);
-    let kept = mail_client::testing::core::contacts::people::details(
+    let kept = mail_core::client::testing::core::contacts::people::details(
         &built.store.card(&card.id).unwrap().unwrap(),
     );
     assert_eq!(kept.phones, ["+1 555 0100"]);
@@ -109,7 +109,7 @@ async fn a_group_is_made_and_given_members_from_its_page() {
 
 /// A card called `name` at `email`, made before the window opens.
 fn card_named(built: &crate::ui::fixtures::Work, name: &str, email: &str) {
-    let details = mail_client::contacts::people::Details {
+    let details = mail_core::client::contacts::people::Details {
         name: name.to_owned(),
         emails: vec![email.to_owned()],
         ..Default::default()

@@ -2,7 +2,7 @@ use super::super::app::App;
 use crate::reader::reading::Reader;
 use dioxus::prelude::*;
 use dioxus_core::{NoOpMutations, VirtualDom};
-use mail_client::testing::{SqliteStore, Store};
+use mail_core::client::testing::{SqliteStore, Store};
 use mail_domain::*;
 use mail_ui_kit::view::Shell;
 use std::sync::Arc;

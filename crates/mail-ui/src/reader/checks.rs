@@ -4,16 +4,16 @@
 //! a sender whose own domain says the server that sent it is not its gets one line under the
 //! head, and a signature that does not check is the seal's banner (`pgp::Seal`).
 //!
-//! What the receiving server checked is in the stored raw message ([`mail_client::auth`]), so
+//! What the receiving server checked is in the stored raw message ([`mail_core::client::auth`]), so
 //! finding it reads a blob. That is done off the thread that draws, once per message and body,
-//! and remembered in the app's [`Looks`](mail_client::message::Looks): the reader and the card ask
+//! and remembered in the app's [`Looks`](mail_core::client::message::Looks): the reader and the card ask
 //! for the same message and the second finds it already known. A message whose body is not here
 //! shows nothing — fetching it to find out would be a POP3 `RETR`, which marks it read. What its
 //! OpenPGP or S/MIME says is the seal's to find; this reads what the seal kept.
 
 use dioxus::prelude::*;
 use email_headers::AuthenticationResults;
-use mail_client::auth::{Standing, standing};
+use mail_core::client::auth::{Standing, standing};
 use mail_domain::{BlobId, MessageId};
 use mail_ui_kit::menu::anchor_at;
 use mail_ui_kit::pgp::{Look, Mark, Said, Tone};
@@ -69,7 +69,7 @@ pub fn trust_of(look: Option<&Look>, results: Option<&AuthenticationResults>) ->
     if let Some(results) = results {
         lines.push(Said {
             tone: Tone::Detail,
-            text: copy::status::sender_checks(&mail_client::auth::sentence(results)),
+            text: copy::status::sender_checks(&mail_core::client::auth::sentence(results)),
         });
     }
     Trust {
@@ -207,7 +207,7 @@ fn said_in_popover(at: usize, said: Said) -> Element {
 mod tests {
     use super::{Trust, trust_of};
     use email_headers::{AuthResult, AuthenticationResults, Resinfo};
-    use mail_client::auth::Standing;
+    use mail_core::client::auth::Standing;
     use mail_ui_kit::pgp::{Look, Mark, Opened, Said, Scheme, Tone};
 
     fn said(tone: Tone, text: &str) -> Said {

@@ -189,8 +189,8 @@ pub struct NotificationSettings {
 
 impl NotificationSettings {
     /// What `mailo watch` and the window hear about and play, as the core takes it.
-    pub fn interest(&self) -> mail_client::notify::Interest {
-        mail_client::notify::Interest {
+    pub fn interest(&self) -> mail_core::client::notify::Interest {
+        mail_core::client::notify::Interest {
             places: self.places.into(),
             muted: self.muted_accounts.clone(),
             sound: self.sound.into(),
@@ -463,8 +463,8 @@ impl PrivacySettings {
     pub fn route(
         &self,
         relay_key: Option<&str>,
-    ) -> Result<mail_client::remote_image::Route, RouteProblem> {
-        use mail_client::remote_image::Route;
+    ) -> Result<mail_core::client::remote_image::Route, RouteProblem> {
+        use mail_core::client::remote_image::Route;
         match self.protect {
             Protect::Off => Ok(Route::Direct),
             Protect::Relay => {
@@ -528,8 +528,8 @@ pub struct MailboxSettings {
 
 impl MailboxSettings {
     /// What erasing Trash and Spam does under these settings.
-    pub fn erasing(&self) -> mail_client::erase::Policy {
-        mail_client::erase::Policy {
+    pub fn erasing(&self) -> mail_core::client::erase::Policy {
+        mail_core::client::erase::Policy {
             delete: self.delete.into(),
             trash: self.erase_trash.into(),
             spam: self.erase_spam.into(),
@@ -590,23 +590,23 @@ pub struct JunkSettings {
 
 impl JunkSettings {
     /// How the junk filter behaves under these settings.
-    pub fn policy(&self) -> mail_client::junk::Policy {
-        mail_client::junk::Policy {
+    pub fn policy(&self) -> mail_core::client::junk::Policy {
+        mail_core::client::junk::Policy {
             filtering: match self.filter {
-                JunkSwitch::On => mail_client::junk::Filtering::On,
-                JunkSwitch::Off => mail_client::junk::Filtering::Off,
+                JunkSwitch::On => mail_core::client::junk::Filtering::On,
+                JunkSwitch::Off => mail_core::client::junk::Filtering::Off,
             },
             treat: match self.treat {
-                JunkTreat::Move => mail_client::junk::Treat::Move,
-                JunkTreat::Mark => mail_client::junk::Treat::Mark,
+                JunkTreat::Move => mail_core::client::junk::Treat::Move,
+                JunkTreat::Mark => mail_core::client::junk::Treat::Mark,
             },
             contacts: self.spare_contacts.into(),
             written_to: self.spare_written_to.into(),
             full_name: self.spare_full_name.into(),
             server_says: self.trust_server.into(),
             order: match self.order {
-                JunkOrder::After => mail_client::junk::Order::AfterRules,
-                JunkOrder::Before => mail_client::junk::Order::BeforeRules,
+                JunkOrder::After => mail_core::client::junk::Order::AfterRules,
+                JunkOrder::Before => mail_core::client::junk::Order::BeforeRules,
             },
         }
     }
@@ -755,7 +755,7 @@ fn with_word_labels(mut key: KeySpec) -> KeySpec {
 /// What the number on the app's icon counts, as the person's settings say; the Inbox where there
 /// are none to read. Asked on every poll of the count, so `settings.toml` is read again only
 /// when the file has changed.
-pub fn badge_places() -> mail_client::notify::Places {
+pub fn badge_places() -> mail_core::client::notify::Places {
     static MEMO: Mutex<Option<Counted>> = Mutex::new(None);
     person_root()
         .map(|root| badge_places_under(&root, &MEMO))
@@ -767,14 +767,14 @@ pub fn badge_places() -> mail_client::notify::Places {
 /// were.
 type Counted = (
     Option<(std::time::SystemTime, u64)>,
-    mail_client::notify::Places,
+    mail_core::client::notify::Places,
 );
 
 /// The places the badge counts under `root`, read from `memo` while the file is as it was.
 fn badge_places_under(
     root: &ConfigRoot,
     memo: &Mutex<Option<Counted>>,
-) -> mail_client::notify::Places {
+) -> mail_core::client::notify::Places {
     let looked = store(root.clone())
         .path::<MailSettings>()
         .and_then(|path| std::fs::metadata(path).ok())
@@ -785,7 +785,7 @@ fn badge_places_under(
     {
         return places;
     }
-    let places: mail_client::notify::Places = load(root).notifications.badge.into();
+    let places: mail_core::client::notify::Places = load(root).notifications.badge.into();
     // A first read may have written the file (from the old per-switch ones): look again.
     let after = store(root.clone())
         .path::<MailSettings>()
@@ -807,12 +807,12 @@ pub fn root_for(config_dir: &Path) -> ConfigRoot {
     }
 }
 
-/// The person's own config root: the one `mail_client::config::config_dir()` is mailo's
+/// The person's own config root: the one `mail_core::client::config::config_dir()` is mailo's
 /// directory in, as the window's is (`~/.config` on Linux, Application Support on macOS, the
 /// roaming folder on Windows), so the command line, `watch` and every window read and write
 /// one `settings.toml`. `None` where the machine has no config directory.
 pub fn person_root() -> Option<ConfigRoot> {
-    mail_client::config::config_dir().map(|dir| root_for(&dir))
+    mail_core::client::config::config_dir().map(|dir| root_for(&dir))
 }
 
 /// The person's own config root under the config directory the program was started with
@@ -823,7 +823,7 @@ pub fn person_root_in(config_dir: Option<&Path>) -> Option<ConfigRoot> {
 
 /// How the junk filter behaves for a sync this process starts: the person's settings under
 /// `root`, or the defaults with none.
-pub fn junk_policy(root: Option<&ConfigRoot>) -> mail_client::junk::Policy {
+pub fn junk_policy(root: Option<&ConfigRoot>) -> mail_core::client::junk::Policy {
     root.map(load).unwrap_or_default().junk.policy()
 }
 

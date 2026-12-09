@@ -3,7 +3,7 @@
 use super::app::App;
 use super::fixtures::{dispatching, rebuild_into, seeded, work};
 use dioxus::prelude::*;
-use mail_client::testing::SqliteStore;
+use mail_core::client::testing::SqliteStore;
 use std::sync::Arc;
 
 fn page_of(store: Arc<SqliteStore>, dirs: Option<mail_ui_kit::appearance::WindowDirs>) -> String {
@@ -135,7 +135,7 @@ fn favourites_appear_once_a_conversation_is_pinned() {
     );
     let hi = super::fixtures::thread_like(&store, "hi");
     assert!(
-        mail_client::testing::core::snooze::pin(&store, hi, jiff::Timestamp::now())
+        mail_core::client::testing::core::snooze::pin(&store, hi, jiff::Timestamp::now())
             .unwrap_or(false)
     );
     let page = page_of(store.clone(), None);
@@ -143,7 +143,7 @@ fn favourites_appear_once_a_conversation_is_pinned() {
         page.contains(mail_ui_model::copy::headers::FAVOURITES),
         "no Favourites with a pinned conversation:\n{page}"
     );
-    let subject = mail_client::testing::Store::thread(store.as_ref(), hi)
+    let subject = mail_core::client::testing::Store::thread(store.as_ref(), hi)
         .map(|thread| thread.summary.subject)
         .unwrap_or_default();
     assert!(
@@ -273,11 +273,11 @@ async fn follow(
 /// accounts, and not otherwise: not before one is scheduled, and not for another Space's.
 #[tokio::test]
 async fn scheduled_is_in_the_sidebar_only_while_a_send_waits_in_the_space() {
-    use mail_client::testing::Store as _;
+    use mail_core::client::testing::Store as _;
     dispatching();
     let (store, _dir) = seeded();
     async fn sidebar(
-        store: &std::sync::Arc<mail_client::testing::SqliteStore>,
+        store: &std::sync::Arc<mail_core::client::testing::SqliteStore>,
         spaces: mail_ui_kit::space::Spaces,
     ) -> bool {
         let mut dom = VirtualDom::new(App)
@@ -310,7 +310,7 @@ async fn scheduled_is_in_the_sidebar_only_while_a_send_waits_in_the_space() {
     );
 
     let now = jiff::Timestamp::now();
-    let draft = mail_client::testing::core::compose::draft_new(
+    let draft = mail_core::client::testing::core::compose::draft_new(
         &store,
         mine.clone(),
         &[],

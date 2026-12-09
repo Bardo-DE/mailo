@@ -6,8 +6,8 @@
 //! It sits beside the window's other parts and below the window: it names `mail-ui-kit` and the
 //! words of `mail-ui-model`, and no other part. What it needs the window to hand it (the
 //! Signatures page, which is written in the composer's body, and the window's stylesheet) it is
-//! given as props ([`settings::Slots`]). Like `mail-ui` it names no `mail-core`, `mail-store` or
-//! `mail-runtime`.
+//! given as props ([`window::Slots`]). Like `mail-ui` it names no `mail-store`, and of
+//! `mail-core` only its client.
 
 pub mod contacts;
 pub mod default_mail;

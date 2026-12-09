@@ -23,10 +23,10 @@ mod words;
 use attachments::Attachments;
 pub use column::reading_column;
 use dioxus::prelude::*;
-use mail_client::Client;
-use mail_client::Snapshot;
-use mail_client::message::{INLINE_BYTES, Sent};
-use mail_client::query::{Conversation, Messages};
+use mail_core::client::Client;
+use mail_core::client::Snapshot;
+use mail_core::client::message::{INLINE_BYTES, Sent};
+use mail_core::client::query::{Conversation, Messages};
 use mail_domain::*;
 use mail_logic::reader::FrameBody;
 use mail_ui_kit::cache::{use_frames, use_looks};
@@ -83,7 +83,7 @@ fn mark_read(client: &Client, thread: ThreadId, only: Option<MessageId>) {
     let Some(op) = op else {
         return;
     };
-    let ticket = mail_ui_kit::live::client().act(mail_client::Perform {
+    let ticket = mail_ui_kit::live::client().act(mail_core::client::Perform {
         ops: vec![(thread, op)],
         alone,
         then_erase: false,
@@ -243,12 +243,12 @@ pub fn Reader(
     let found = found::use_found(shell);
     // The client may have moved under this conversation, here or in another window.
     let _ = mail_ui_kit::live::moved_for(
-        mail_client::Topics::SUMMARIES
-            | mail_client::Topics::LABELS
-            | mail_client::Topics::ACCOUNTS
-            | mail_client::Topics::IDENTITIES
-            | mail_client::Topics::CONTACTS
-            | mail_client::Topics::KEYS,
+        mail_core::client::Topics::SUMMARIES
+            | mail_core::client::Topics::LABELS
+            | mail_core::client::Topics::ACCOUNTS
+            | mail_core::client::Topics::IDENTITIES
+            | mail_core::client::Topics::CONTACTS
+            | mail_core::client::Topics::KEYS,
     );
     // Moved when an OpenPGP or S/MIME message has been opened and has a body of its own to show,
     // so the messages are drawn again with it. The opening itself happens in `pgp::Seal`, off
@@ -622,7 +622,9 @@ pub fn Reader(
         .iter()
         .map(|row| row.address.trim().to_lowercase())
         .collect();
-    let toolbar = tools::toolbar_ops(&mail_client::conversation::allowed_actions(&loaded.summary));
+    let toolbar = tools::toolbar_ops(&mail_core::client::conversation::allowed_actions(
+        &loaded.summary,
+    ));
     rsx! {
         div { class: "reader-head",
             div { class: "head-row",

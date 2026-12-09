@@ -10,10 +10,10 @@ use account_core::Credential;
 use account_core::SecretText;
 use jiff::Timestamp;
 use mail_core::engine::AccountEngine;
+use mail_core::runtime::{Arrival, Searched};
 use mail_domain::*;
 use mail_proto::backend::{Authenticate, ImapBackend};
 use mail_proto::{ImapAuth, ImapCommand, ImapSession};
-use mail_runtime::{Arrival, Searched};
 use mail_store::{SqliteStore, Store};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -250,7 +250,7 @@ fn fixture(port: u16) -> Fixture {
     // 503 was synced from the inbox, at its inbox UID.
     let (_, raw) = all_mail().remove(2);
     let head = raw.split("\r\n\r\n").next().unwrap().to_owned() + "\r\n\r\n";
-    mail_runtime::absorb(
+    mail_core::runtime::absorb(
         &store,
         acct_account(),
         MailboxRef {
@@ -271,10 +271,13 @@ fn fixture(port: u16) -> Fixture {
     )
     .unwrap();
 
-    let secrets = mail_secrets::Vault::in_memory();
+    let secrets = mail_core::secrets::Vault::in_memory();
     secrets
         .blocking_set(
-            &mail_secrets::Entry::new(&acct_account(), mail_secrets::Slot::IncomingPassword),
+            &mail_core::secrets::Entry::new(
+                &acct_account(),
+                mail_core::secrets::Slot::IncomingPassword,
+            ),
             &Credential::Password(SecretText::new(PASSWORD.to_owned())),
         )
         .unwrap();
@@ -468,7 +471,7 @@ async fn a_query_that_cannot_be_asked_sends_nothing() {
         .unwrap();
     assert_eq!(
         said,
-        Searched::Unsaid(mail_runtime::Unsaid(vec![
+        Searched::Unsaid(mail_core::runtime::Unsaid(vec![
             "is:pinned (kept on this computer)".to_owned()
         ]))
     );

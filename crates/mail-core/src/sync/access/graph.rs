@@ -2,6 +2,10 @@
 
 use super::{Access, Answer, Pass, Wait, refuse};
 use crate::engine::AccountEngine;
+use crate::net::time::Clock;
+use crate::runtime::graph::push::Listener;
+use crate::runtime::graph::read::OverHttp;
+use crate::runtime::{RuntimeError, Searched, Woke};
 use crate::sync::error::PassError;
 use crate::sync::graph_push::relayed;
 use crate::sync::live::{lost, unsupported};
@@ -11,10 +15,6 @@ use crate::sync::{Mode, fetch_folder, graph_engine, poll_floor, sending_token};
 use mail_domain::AuthPlan;
 use mail_domain::{Filter, LabelId, MessageId};
 use mail_logic::schedule::Lost;
-use mail_net::time::Clock;
-use mail_runtime::graph::push::Listener;
-use mail_runtime::graph::read::OverHttp;
-use mail_runtime::{RuntimeError, Searched, Woke};
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
@@ -91,7 +91,7 @@ impl Access for Graph {
         })
     }
 
-    /// Through the account's push relay, where it names one: see `mail_runtime::graph::push`.
+    /// Through the account's push relay, where it names one: see `crate::runtime::graph::push`.
     /// Without one it is polled, and there is nothing to wait on.
     fn wait<'a>(
         &'a self,
@@ -106,7 +106,7 @@ impl Access for Graph {
             let AuthPlan::OAuth { issuer, .. } = &run.account.plan.auth else {
                 return Err(unsupported("a Graph account signs in with Microsoft"));
             };
-            let client = mail_secrets::clients::client(
+            let client = crate::secrets::clients::client(
                 run.registry,
                 mail_accounts::issuer_to_service(*issuer),
             )

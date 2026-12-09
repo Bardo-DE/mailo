@@ -13,19 +13,19 @@ use crate::engine::schedule::{Change, End, Host, ListenCall, Local, Note, PassCa
 use crate::error::{CoreError, Logged};
 use crate::fetch::{Event, Trigger};
 use crate::mail::{Clock, Mail, SyncOps};
+use crate::runtime::wanted::Wanted;
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_logic::junk::Policy;
 use mail_logic::notify::{Notifier, Whom};
 use mail_logic::schedule::{Daemon, Lost, Schedule};
-use mail_runtime::wanted::Wanted;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::watch;
 
 /// What a watch's scheduler listens on for a pass someone asked for at the watch's door
-/// (`mail_agent::ipc::watching::Watching::asked`): it moves once for each request.
+/// (`crate::agent::ipc::watching::Watching::asked`): it moves once for each request.
 pub type Asked = watch::Receiver<u64>;
 
 /// What a watch says of a pass that has ended, and what it announces of it.
@@ -106,7 +106,7 @@ impl SyncOps<'_> {
     /// each ends: a handle's own setting is the one it was built with, which a watch that runs
     /// for days would keep for as long.
     ///
-    /// `asked` is the watch's door (`mail_agent::ipc::watching::Watching::asked`): each time it
+    /// `asked` is the watch's door (`crate::agent::ipc::watching::Watching::asked`): each time it
     /// moves, every account is asked for a pass now, as the window's Sync asks its own.
     pub async fn watch(
         &self,
@@ -137,7 +137,7 @@ impl SyncOps<'_> {
     /// has nothing left to do once every account is refused; [`End::Never`] for a watch that
     /// runs for the session (`mailo watch`, the app's), which a sign-in may bring back to life.
     /// `wanted` is what that window is about to read and fetching itself
-    /// (`mail_client::Client::wanted`): each pass fetches bodies around it, as the window's own
+    /// (`crate::client::Client::wanted`): each pass fetches bodies around it, as the window's own
     /// passes do. `mailo watch` has no window and passes the default.
     #[expect(
         clippy::too_many_arguments,

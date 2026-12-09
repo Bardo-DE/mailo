@@ -240,7 +240,7 @@ pub fn RulePage(
                 .find(|listed| listed.rule.id == id)
         });
         Some(kept.map_or_else(Draft::blank, |listed| {
-            Draft::of(&mail_client::rules::ListedRule {
+            Draft::of(&mail_core::client::rules::ListedRule {
                 rule: listed.rule,
                 condition: listed.when,
             })
@@ -445,7 +445,7 @@ fn RuleEditor(
                     TextField {
                         label: copy::fields::REPLY_AGAIN_AFTER.to_owned(),
                         value: draft.reply_days.to_string(),
-                        placeholder: mail_client::rules::manage::DEFAULT_REPLY_DAYS.to_string(),
+                        placeholder: mail_core::client::rules::manage::DEFAULT_REPLY_DAYS.to_string(),
                         common: classed("rules-field"),
                         oninput: move |value: String| {
                             if let Some(draft) = editing.write().as_mut()

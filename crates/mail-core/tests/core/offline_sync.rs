@@ -247,7 +247,7 @@ async fn one_pass(keep: Keep) -> Passed {
             parts: parts.clone(),
         },
         store.clone(),
-        mail_secrets::Vault::in_memory(),
+        mail_core::secrets::Vault::in_memory(),
     );
     let account = Configured {
         id: account(),

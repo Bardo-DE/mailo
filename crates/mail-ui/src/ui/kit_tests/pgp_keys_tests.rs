@@ -11,7 +11,7 @@ use std::time::Duration;
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
 use email_crypto::openpgp::Fingerprint;
-use mail_client::testing::{SqliteStore, Store};
+use mail_core::client::testing::{SqliteStore, Store};
 use mail_domain::signing::{SigningKeyId, SigningKeyRef};
 use mail_domain::*;
 
@@ -130,15 +130,15 @@ fn key(fingerprint: u8, secret: SecretHeld) -> PgpKey {
 fn two_keys() -> (
     Arc<SqliteStore>,
     tempfile::TempDir,
-    mail_client::Vault,
+    mail_core::client::Vault,
     PgpKey,
     PgpKey,
 ) {
     let (store, dir) = seeded();
-    let secrets = mail_client::Vault::in_memory();
+    let secrets = mail_core::client::Vault::in_memory();
     let bea = someone_elses("bea@example.test", 71);
     let armored = bea.public().to_armored_string().unwrap();
-    let theirs = mail_client::testing::core::pgp::keys::import(
+    let theirs = mail_core::client::testing::core::pgp::keys::import(
         &store,
         &secrets,
         armored.as_bytes(),
@@ -151,7 +151,7 @@ fn two_keys() -> (
     (store, dir, secrets, mine, theirs)
 }
 
-fn held(secrets: &mail_client::Vault, key: &PgpKey) -> bool {
+fn held(secrets: &mail_core::client::Vault, key: &PgpKey) -> bool {
     secrets
         .signing_key(&SigningKeyRef {
             account: crate::ui::fixtures::acct_account(),
@@ -370,7 +370,7 @@ async fn exporting_the_secret_key_is_asked_again_and_only_then_written() {
 #[tokio::test]
 async fn generate_verify_and_import_go_through_the_keyring_handed_in() {
     let (store, dir) = seeded();
-    let secrets = mail_client::Vault::in_memory();
+    let secrets = mail_core::client::Vault::in_memory();
     let bea = someone_elses("bea@example.test", 72);
     let file = dir.path().join("bea.asc");
     std::fs::write(&file, bea.public().to_armored_string().unwrap()).unwrap();
@@ -383,7 +383,7 @@ async fn generate_verify_and_import_go_through_the_keyring_handed_in() {
         seen.one("aria-label", "Make a key for me@example.test"),
     );
     settle(&mut dom, &mut made).await;
-    let mine = mail_client::testing::core::pgp::own_key(&store, "me@example.test")
+    let mine = mail_core::client::testing::core::pgp::own_key(&store, "me@example.test")
         .unwrap()
         .unwrap();
     assert!(held(&secrets, &mine));

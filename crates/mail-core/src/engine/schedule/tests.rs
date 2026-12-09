@@ -2,10 +2,10 @@
 //! scripted, nothing that reaches a server.
 
 use super::*;
+use crate::runtime::fetch::{First, Pause, Step};
 use mail_domain::Retry;
 use mail_domain::SyncCursor;
 use mail_domain::id::account_id_from_uuid;
-use mail_runtime::fetch::{First, Pause, Step};
 use std::collections::BTreeSet;
 use std::sync::Mutex;
 
@@ -107,9 +107,9 @@ fn what_a_watch_hears_is_what_the_link_is_told() {
 
 #[test]
 fn a_wake_is_told_as_what_it_was() {
-    assert_eq!(Heard::from(mail_runtime::Woke::Mail), Heard::Mail);
-    assert_eq!(Heard::from(mail_runtime::Woke::Due), Heard::Due);
-    assert_eq!(Heard::from(mail_runtime::Woke::Interval), Heard::Interval);
+    assert_eq!(Heard::from(crate::runtime::Woke::Mail), Heard::Mail);
+    assert_eq!(Heard::from(crate::runtime::Woke::Due), Heard::Due);
+    assert_eq!(Heard::from(crate::runtime::Woke::Interval), Heard::Interval);
 }
 
 #[test]

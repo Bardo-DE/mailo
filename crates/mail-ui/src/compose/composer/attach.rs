@@ -10,7 +10,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use dioxus::prelude::*;
-use mail_client::{CallError, Fault};
+use mail_core::client::{CallError, Fault};
 use ui_components::components::controls::button_model::{Bezel, ImagePosition};
 use ui_components::file_drop::drag::FileDrop;
 use ui_components::file_drop::hook::{FileDropHandle, use_file_drop};
@@ -19,7 +19,7 @@ use ui_components::root::common::Common;
 
 use super::life;
 use super::page::{Guard, Page};
-use mail_client::compose::ATTACHMENT_BUDGET;
+use mail_core::client::compose::ATTACHMENT_BUDGET;
 use mail_ui_kit::press::on_primary;
 use mail_ui_model::settings::MessageFormat;
 
@@ -79,7 +79,7 @@ pub(super) fn use_drop_target(page: Signal<Page>) -> FileDropHandle {
             .into_iter()
             .map(|path| {
                 let picture =
-                    mail_client::compose::shows_inline(&mail_ui_kit::pick::file_name(&path));
+                    mail_core::client::compose::shows_inline(&mail_ui_kit::pick::file_name(&path));
                 (path, if picture { Lands::Body } else { Lands::Files })
             })
             .collect();
@@ -271,8 +271,8 @@ fn into_body(mut page: Signal<Page>, name: &str, bytes: &[u8]) -> Result<(), Bod
 #[cfg(test)]
 mod tests {
     use super::{BodyRefused, Lands, Picked, read_picked, shown_in};
-    use mail_client::compose::ATTACHMENT_BUDGET;
-    use mail_client::{CallError, Fault};
+    use mail_core::client::compose::ATTACHMENT_BUDGET;
+    use mail_core::client::{CallError, Fault};
     use mail_ui_model::settings::MessageFormat;
 
     /// A picture the body cannot take is attached; every other refusal is said.

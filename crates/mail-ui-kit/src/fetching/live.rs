@@ -1,16 +1,16 @@
 //! Push in the window: how the window holds a connection to hear the server.
 //!
-//! The scheduler (`mail_client::schedule`) decides which accounts are watched, turns what the
+//! The scheduler (`mail_core::client::schedule`) decides which accounts are watched, turns what the
 //! watch hears into the events the link reads, and reconnects when the connection is lost; what
 //! it is lent is [`Listener`], the one place the window reaches a server to wait on it and the
 //! lock that says whether anyone else already does. A test provides its own.
 
-use mail_client::Client;
-use mail_client::fetch::RETRY_NOW;
-use mail_client::fetch::{Listen, Pushers};
-use mail_client::schedule::Daemon;
+use mail_core::client::Client;
+use mail_core::client::fetch::RETRY_NOW;
+use mail_core::client::fetch::{Listen, Pushers};
+use mail_core::client::schedule::Daemon;
 #[cfg(any(test, feature = "testing"))]
-use mail_client::schedule::Lost;
+use mail_core::client::schedule::Lost;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -30,12 +30,12 @@ pub struct Listener {
 }
 
 impl Listener {
-    /// The servers, through [`mail_client::SyncOps::listen`]; the watch, through its lock.
+    /// The servers, through [`mail_core::client::SyncOps::listen`]; the watch, through its lock.
     #[cfg(not(any(test, feature = "testing")))]
     pub fn server(client: &Client) -> Self {
         Self {
             listen: client.net().listen(),
-            pushers: mail_client::fetch::pushers(),
+            pushers: mail_core::client::fetch::pushers(),
             daemon: Arc::new(|| {
                 // Racy by nature, as the lock's own documentation says: a watch that starts a
                 // moment later is noticed the next time a link rests or the accounts change.
@@ -43,7 +43,7 @@ impl Listener {
                 // holds the connection, and the window leaves scheduled fetching to it
                 // (`super::delegate`).
                 if crate::program::watching_here()
-                    || mail_client::ipc::watching::running(
+                    || mail_core::client::ipc::watching::running(
                         &crate::program::profile(),
                         &crate::program::environment(),
                     )

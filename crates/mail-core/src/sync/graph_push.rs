@@ -4,15 +4,15 @@
 //! Graph is polled ([`mail_domain::presets::GRAPH_POLL_EVERY`]) unless the account names a relay
 //! (`relay/` in the repository, deployed by whoever wants one). With one set, the account is
 //! pushed to ([`super::live::pushing`]): its watch registers with the relay, subscribes at Graph
-//! and holds a WebSocket to the relay (`mail_runtime::graph::push`), and each alert is a pass.
+//! and holds a WebSocket to the relay (`crate::runtime::graph::push`), and each alert is a pass.
 //! With none, or with the relay unreachable, nothing changes from polling: a watch that cannot
 //! connect is lost, and the scheduler polls while it reconnects with its backoff.
 
 use super::Configured;
 use crate::error::{CoreError, Logged};
+use crate::runtime::graph::push::Relay;
 use mail_domain::AccountId;
 use mail_domain::Incoming;
-use mail_runtime::graph::push::Relay;
 use mail_store::SqliteStore;
 
 /// The relay `account` is pushed through, as it was set. `None` when it is polled.

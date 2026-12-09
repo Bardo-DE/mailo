@@ -15,8 +15,8 @@
 use crate::compose::composer::{Body, Page};
 use crate::settings::window::account_list::{self, AccountList};
 use dioxus::prelude::*;
-use mail_client::Logged;
-use mail_client::signature;
+use mail_core::client::Logged;
+use mail_core::client::signature;
 use mail_domain::AccountId;
 use mail_domain::{Draft, Identity, IdentityId, IsDefault, Signature, SignatureId, SignatureUse};
 use mail_logic::editor::{Doc, Node, ParaKind, Session};
@@ -163,7 +163,7 @@ pub(super) fn Signatures(shell: Signal<Shell>) -> Element {
 #[component]
 fn Accounts(shell: Signal<Shell>) -> Element {
     // Read again when an account comes or goes.
-    let _ = mail_ui_kit::live::moved_for(mail_client::Topics::ACCOUNTS);
+    let _ = mail_ui_kit::live::moved_for(mail_core::client::Topics::ACCOUNTS);
     let rows = sending(use_account_rows()());
     rsx! {
         AccountList {
@@ -197,7 +197,7 @@ fn defaults_of(signature: &Signature) -> String {
 fn SignatureList(shell: Signal<Shell>, account: AccountId) -> Element {
     // Read again with each change: a signature made, renamed, made a default or deleted.
     let _ = mail_ui_kit::live::moved_for(
-        mail_client::Topics::IDENTITIES | mail_client::Topics::ACCOUNTS,
+        mail_core::client::Topics::IDENTITIES | mail_core::client::Topics::ACCOUNTS,
     );
     let client = mail_ui_kit::live::client();
     // Unreadable is nothing to list; the next change read again.
@@ -304,7 +304,7 @@ fn editing(kept: &Signature, identity: &Identity) -> Page {
 fn SignaturePage(shell: Signal<Shell>, id: SignatureId) -> Element {
     // Read again with each change, so the switches say what was kept.
     let _ = mail_ui_kit::live::moved_for(
-        mail_client::Topics::IDENTITIES | mail_client::Topics::ACCOUNTS,
+        mail_core::client::Topics::IDENTITIES | mail_core::client::Topics::ACCOUNTS,
     );
     let client = mail_ui_kit::live::client();
     let found = client.stored().signature(id).ok().and_then(|kept| {

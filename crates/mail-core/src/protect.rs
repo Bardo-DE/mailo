@@ -60,7 +60,7 @@ pub trait Seal {
     /// has it.
     fn signer(
         store: &SqliteStore,
-        secrets: &mail_secrets::Vault,
+        secrets: &crate::secrets::Vault,
         own: &Self::Own,
         ask: Ask<'_>,
     ) -> Result<Self::Signer, Self::Error>;
@@ -80,7 +80,7 @@ pub trait Seal {
     /// carries nothing of this scheme. `ask` is asked for a passphrase if the scheme has any.
     fn open(
         store: &SqliteStore,
-        secrets: &mail_secrets::Vault,
+        secrets: &crate::secrets::Vault,
         message: &Message,
         ask: Ask<'_>,
         now: Timestamp,
@@ -186,7 +186,7 @@ pub trait Seal {
     /// only here. [`Keyed::seal`] then protects bytes with no store and no prompt.
     fn keyed(
         store: &SqliteStore,
-        secrets: &mail_secrets::Vault,
+        secrets: &crate::secrets::Vault,
         ask: Ask<'_>,
         draft: &Draft,
         identity: &Identity,

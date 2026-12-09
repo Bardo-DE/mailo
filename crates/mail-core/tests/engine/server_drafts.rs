@@ -341,10 +341,13 @@ fn writing(imap: u16, smtp: u16) -> Writing {
         "me@example.test",
         Some("Me"),
     );
-    let secrets = mail_secrets::Vault::in_memory();
+    let secrets = mail_core::secrets::Vault::in_memory();
     secrets
         .blocking_set(
-            &mail_secrets::Entry::new(&acct_account(), mail_secrets::Slot::IncomingPassword),
+            &mail_core::secrets::Entry::new(
+                &acct_account(),
+                mail_core::secrets::Slot::IncomingPassword,
+            ),
             &Credential::Password(SecretText::new(PASSWORD.to_owned())),
         )
         .unwrap();
@@ -440,7 +443,7 @@ fn drafts() -> MailboxRef {
 /// Queue the draft's copy as it now stands, as the composer's autosave does.
 fn keep(store: &SqliteStore, draft: &Draft) {
     assert!(
-        mail_runtime::server_drafts::queue_keep(store, draft, drafts(), now()).unwrap(),
+        mail_core::runtime::server_drafts::queue_keep(store, draft, drafts(), now()).unwrap(),
         "the copy was not queued"
     );
 }

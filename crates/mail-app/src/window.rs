@@ -31,9 +31,9 @@ pub fn open(
     // worker's snapshot.
     SqliteStore::reserve_reader_for_this_thread();
     // The one client every window reads mail through, reaching the servers as the program does.
-    let client = mail_client::Client::open(
+    let client = mail_core::client::Client::open(
         store.clone(),
-        mail_client::ClientConfig::new(mail_os::process::runtime().handle().clone()),
+        mail_core::client::ClientConfig::new(mail_os::process::runtime().handle().clone()),
     );
     // The watch is lent the window's own `Wanted`, so its passes fetch around what the window is
     // showing and leave what it is opening to it.
@@ -46,7 +46,7 @@ pub fn open(
         );
     }
     let kept = config.clone();
-    client.reach(mail_client::Reach::new(move |store| {
+    client.reach(mail_core::client::Reach::new(move |store| {
         mail_os::process::mail(&store, kept.as_deref()).with_junk(
             mail_ui_model::settings::junk_policy(
                 mail_ui_model::settings::person_root_in(kept.as_deref()).as_ref(),

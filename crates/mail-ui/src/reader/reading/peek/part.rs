@@ -11,7 +11,7 @@
 use std::path::{Path, PathBuf};
 
 use dioxus::prelude::*;
-use mail_client::Client;
+use mail_core::client::Client;
 use mail_domain::MessageId;
 use ui_components::components::controls::button_model::{Bezel, ImagePosition};
 use ui_components::prelude::*;
@@ -19,7 +19,7 @@ use ui_components::style::appearance::peek::PeekMode;
 
 use super::own::Sheet;
 use super::previewer::{self, HEAD, Part};
-use mail_client::attachment_image::{self, Kind, Page, Picture, Unavailable};
+use mail_core::client::attachment_image::{self, Kind, Page, Picture, Unavailable};
 use mail_ui_kit::remedy::plainly;
 use mail_ui_kit::view::{Preview, Shell, Viewing};
 use mail_ui_model::copy;
@@ -85,7 +85,7 @@ pub(super) fn unreadable(why: impl std::fmt::Display) -> Drawn {
     Drawn::Said(copy::status::no_preview(copy::status::UNREADABLE))
 }
 
-/// A picture or a PDF page `mail_client::attachment_image` decodes; anything else is anyview's.
+/// A picture or a PDF page `mail_core::client::attachment_image` decodes; anything else is anyview's.
 pub(super) fn picture(client: &Client, message: MessageId, index: usize, page: u32) -> Drawn {
     match client.preview().load(message, index) {
         Ok((Kind::Pdf, bytes)) => {
@@ -156,7 +156,7 @@ fn name_of(client: &Client, viewing: Viewing) -> String {
             message
                 .attachments
                 .get(viewing.index)
-                .map(|a| mail_client::attach::safe_name(&a.name))
+                .map(|a| mail_core::client::attach::safe_name(&a.name))
         })
         .unwrap_or_default()
 }
@@ -184,8 +184,8 @@ fn save(viewing: Viewing, toasts: Toasts) {
 /// one for people (the part is still on the server, or there is no such part), else `said`, with
 /// core's words in the log.
 #[track_caller]
-fn attachment_failure(failure: mail_client::CallError, said: &str) -> String {
-    use mail_client::Fault;
+fn attachment_failure(failure: mail_core::client::CallError, said: &str) -> String {
+    use mail_core::client::Fault;
     match failure.fault() {
         Fault::AttachmentOnServer | Fault::NoAttachment => mail_ui_kit::remedy::told(failure),
         _ => plainly(said, failure),

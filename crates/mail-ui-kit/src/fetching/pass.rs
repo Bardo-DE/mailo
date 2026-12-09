@@ -1,10 +1,10 @@
 //! What runs one account's pass for the window: the seam a test replaces.
 //!
-//! The client's scheduler runs it off the thread that draws (`mail_client::fetch`); this is the
+//! The client's scheduler runs it off the thread that draws (`mail_core::client::fetch`); this is the
 //! call it makes to the servers.
 
-use mail_client::Client;
-pub use mail_client::fetch::Pass;
+use mail_core::client::Client;
+pub use mail_core::client::fetch::Pass;
 use std::sync::Arc;
 
 /// What runs a pass. The real one unless a test provided its own.
@@ -12,7 +12,7 @@ use std::sync::Arc;
 pub struct Passer(pub Pass);
 
 impl Passer {
-    /// The servers, through [`mail_client::SyncOps::run_due`].
+    /// The servers, through [`mail_core::client::SyncOps::run_due`].
     #[cfg(not(any(test, feature = "testing")))]
     pub fn server(client: &Client) -> Self {
         Self(client.net().pass())

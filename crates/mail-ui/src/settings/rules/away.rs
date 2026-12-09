@@ -8,7 +8,7 @@
 //! no form.
 
 use dioxus::prelude::*;
-use mail_client::Client;
+use mail_core::client::Client;
 use mail_domain::{DateRange, Vacation};
 use mail_logic::when::HourCycle;
 use ui_components::components::fields::field_row::FieldRow;
@@ -79,7 +79,7 @@ pub fn load(
             days: kept.days,
         },
         None => {
-            let fresh = mail_client::rules::server::vacation_for(
+            let fresh = mail_core::client::rules::server::vacation_for(
                 &configured(client, row, now),
                 "",
                 "",
@@ -110,7 +110,7 @@ pub fn when(
     if text.is_empty() {
         return Ok(None);
     }
-    mail_client::rules::server::instant(text, zone)
+    mail_core::client::rules::server::instant(text, zone)
         .or_else(|_| mail_logic::snooze::snooze_until(text, now, zone))
         .map(Some)
         .map_err(|_| copy::errors::not_a_time(text))
@@ -168,7 +168,7 @@ pub fn save(
     let addresses = addresses(&away.addresses)?;
     let reply = Vacation {
         addresses,
-        ..mail_client::rules::server::vacation_for(
+        ..mail_core::client::rules::server::vacation_for(
             &configured(client, row, now),
             away.subject.trim(),
             &away.body,
@@ -296,7 +296,7 @@ pub fn AwayPage(row: AccountRow, pushed: Callback<AccountRow>) -> Element {
                             match save(&client, &off, &form, jiff::Timestamp::now(), &jiff::tz::TimeZone::system(), hours) {
                                 Ok(_) => {
                                     refused.set(None);
-                                    if mail_client::rules::server::off_reaches_server(had, true) {
+                                    if mail_core::client::rules::server::off_reaches_server(had, true) {
                                         pushed.call(off.clone());
                                     }
                                 }
@@ -398,8 +398,8 @@ pub fn AwayPage(row: AccountRow, pushed: Callback<AccountRow>) -> Element {
 /// Which fields a server uses of the reply: its Subject and the addresses it answers for. A
 /// Sieve script uses both, JMAP's `VacationResponse` a subject but no addresses, and Exchange's
 /// automatic replies neither.
-fn fields_for(server: &mail_client::rules::server::AwayServer) -> (bool, bool) {
-    use mail_client::rules::server::AwayServer;
+fn fields_for(server: &mail_core::client::rules::server::AwayServer) -> (bool, bool) {
+    use mail_core::client::rules::server::AwayServer;
     match server {
         AwayServer::Sieve => (true, true),
         AwayServer::Jmap => (true, false),
@@ -410,7 +410,7 @@ fn fields_for(server: &mail_client::rules::server::AwayServer) -> (bool, bool) {
 #[cfg(test)]
 mod fields_tests {
     use super::fields_for;
-    use mail_client::rules::server::AwayServer;
+    use mail_core::client::rules::server::AwayServer;
 
     #[test]
     fn a_server_is_asked_only_for_what_it_keeps() {

@@ -29,6 +29,10 @@ mod search;
 
 use crate::engine::{AccountEngine, PartBudget};
 use crate::error::{CoreError, Logged};
+use crate::runtime::SyncReport;
+use crate::runtime::graph::read::{OverHttp, Reader};
+use crate::secrets::tokens::{self, Now};
+use crate::secrets::{ClientRegistry, Held, OAuthTokens, TokenSource, clients};
 use access::{Pass, access};
 use account_core::Credential;
 use mail_domain::AccountId;
@@ -36,10 +40,6 @@ use mail_domain::*;
 use mail_logic::accounts::Accounts;
 use mail_proto::backend::{Authenticate, ImapBackend, Pop3Backend};
 use mail_proto::{ImapAuth, ImapCommand, ImapSession, Pop3Command, Pop3Session};
-use mail_runtime::SyncReport;
-use mail_runtime::graph::read::{OverHttp, Reader};
-use mail_secrets::tokens::{self, Now};
-use mail_secrets::{ClientRegistry, Held, OAuthTokens, TokenSource, clients};
 use mail_store::SqliteStore;
 use report::{Done, Emit, Hooks, PassEnd, PassFailure, Progress};
 use run::Run;
@@ -209,7 +209,7 @@ impl crate::mail::SyncOps<'_> {
         &self,
         account: AccountId,
         path: &str,
-        wanted: mail_runtime::wanted::Wanted,
+        wanted: crate::runtime::wanted::Wanted,
     ) -> Result<PassEnd, CoreError> {
         let mail = self.0;
         let registry = mail.clients()?;
@@ -243,7 +243,7 @@ impl crate::mail::SyncOps<'_> {
 /// none, and that a failure in one account does not stop the next.
 pub async fn run_with(
     store: Arc<SqliteStore>,
-    secrets: mail_secrets::Vault,
+    secrets: crate::secrets::Vault,
     registry: &ClientRegistry,
     accounts: &Accounts,
     now: jiff::Timestamp,
@@ -276,7 +276,7 @@ pub(crate) fn pick(accounts: &Accounts, due: &dyn Fn(AccountId) -> bool) -> Vec<
 /// One pass over `accounts`, concurrently, each ended as a [`PassEnd`].
 async fn pass_over(
     store: &Arc<SqliteStore>,
-    secrets: mail_secrets::Vault,
+    secrets: crate::secrets::Vault,
     registry: &ClientRegistry,
     now: jiff::Timestamp,
     mode: Mode,
@@ -443,7 +443,7 @@ fn ended(
 pub(crate) async fn renewed(
     account: &Configured,
     credential: Credential,
-    secrets: &mail_secrets::Vault,
+    secrets: &crate::secrets::Vault,
     registry: &ClientRegistry,
     now: jiff::Timestamp,
 ) -> Result<Credential, CoreError> {
@@ -456,7 +456,7 @@ pub(crate) async fn renewed(
 async fn renewed_typed(
     account: &Configured,
     credential: Credential,
-    secrets: &mail_secrets::Vault,
+    secrets: &crate::secrets::Vault,
     registry: &ClientRegistry,
     now: jiff::Timestamp,
 ) -> Result<Credential, PassFailure> {
@@ -486,24 +486,24 @@ async fn renewed_typed(
 /// The credential stored for `account`'s sign-in: what the keyring holds for it.
 pub(crate) async fn stored_credential(
     account: &Configured,
-    secrets: &mail_secrets::Vault,
+    secrets: &crate::secrets::Vault,
 ) -> Result<Credential, PassFailure> {
     secrets
-        .get(&mail_secrets::Entry::new(
+        .get(&crate::secrets::Entry::new(
             &account.id,
-            mail_secrets::Slot::IncomingPassword,
+            crate::secrets::Slot::IncomingPassword,
         ))
         .await
         // A credential that is not there is one to be asked for again; a keyring that did not
         // answer is waited for, and says so.
         .map_err(
-            |error| match mail_secrets::SecretTrouble::of_vault(&error) {
-                mail_secrets::SecretTrouble::Absent => {
+            |error| match crate::secrets::SecretTrouble::of_vault(&error) {
+                crate::secrets::SecretTrouble::Absent => {
                     PassFailure::reauth(PassError::NoCredential {
                         auth: account.plan.auth.clone(),
                     })
                 }
-                trouble @ mail_secrets::SecretTrouble::Unreachable(why) => PassFailure {
+                trouble @ crate::secrets::SecretTrouble::Unreachable(why) => PassFailure {
                     retry: trouble.retry(),
                     pause: crate::fetch::Pause::ServerBusy,
                     refused: None,
@@ -524,7 +524,7 @@ pub(crate) async fn stored_credential(
 fn renewal_for(
     account: &Configured,
     held: &Held,
-    secrets: mail_secrets::Vault,
+    secrets: crate::secrets::Vault,
     registry: &ClientRegistry,
     clock: Now,
 ) -> Option<Arc<dyn TokenSource>> {
@@ -569,13 +569,13 @@ async fn one(run: &Run<'_>, mode: Mode, hooks: &Hooks) -> Result<Done, PassFailu
     let emit: Emit<'_> = Some(&emitting);
     say(emit, Progress::Connecting);
     // Not fatal to the pass: an account that cannot send can still receive. And a token for
-    // sending alone is sending's (`mail_runtime::sending`): what it could not have is said on
+    // sending alone is sending's (`crate::runtime::sending`): what it could not have is said on
     // the outbox, when there is something to send, and never asks this account to sign in or
     // wait. The one an account reading through Graph receives with is this pass's to report.
     let sending = sending_token(account, &secrets, registry, now)
         .await
         .err()
-        .filter(|_| !mail_runtime::sending::sending_alone(&account.plan));
+        .filter(|_| !crate::runtime::sending::sending_alone(&account.plan));
 
     let folders = {
         use mail_store::Store as _;
@@ -674,7 +674,7 @@ fn say(emit: Emit<'_>, progress: Progress) {
 /// account that reads through Graph has no IMAP one, and reads with this.
 async fn sending_token(
     account: &Configured,
-    secrets: &mail_secrets::Vault,
+    secrets: &crate::secrets::Vault,
     registry: &ClientRegistry,
     now: jiff::Timestamp,
 ) -> Result<(), PassFailure> {
@@ -706,7 +706,7 @@ pub async fn check_sign_in(
     store: &Arc<SqliteStore>,
     accounts: &Accounts,
     address: &str,
-    secrets: mail_secrets::Vault,
+    secrets: crate::secrets::Vault,
     now: jiff::Timestamp,
 ) -> Result<(), CoreError> {
     let address = address.to_lowercase();
@@ -751,7 +751,7 @@ fn pop3_engine(
     store: &Arc<SqliteStore>,
     account: &Configured,
     held: &Held,
-    secrets: mail_secrets::Vault,
+    secrets: crate::secrets::Vault,
 ) -> Result<AccountEngine<Pop3Backend>, PassFailure> {
     let username = username_for(&account.plan);
     let Credential::Password(password) = held.current() else {
@@ -798,7 +798,7 @@ fn imap_engine(
     store: &Arc<SqliteStore>,
     account: &Configured,
     held: Held,
-    secrets: mail_secrets::Vault,
+    secrets: crate::secrets::Vault,
 ) -> AccountEngine<ImapBackend> {
     // Password *and* bearer token. Only Gmail needs OAuth; every other IMAP server this client
     // will meet authenticates with `LOGIN`, and refusing one meant the IMAP path could not be
@@ -855,8 +855,8 @@ fn imap_engine(
 fn graph_engine(
     store: &Arc<SqliteStore>,
     account: &Configured,
-    secrets: mail_secrets::Vault,
-) -> Result<AccountEngine<OverHttp>, mail_runtime::RuntimeError> {
+    secrets: crate::secrets::Vault,
+) -> Result<AccountEngine<OverHttp>, crate::runtime::RuntimeError> {
     let reader = Reader::new(account.id.clone(), account.caps.clone())?;
     Ok(AccountEngine::new(
         account.id.clone(),
@@ -871,7 +871,7 @@ fn graph_engine(
 /// [`SyncOps::fetch_part`](crate::SyncOps), with the secret store named, so a test can run it.
 pub async fn fetch_part_with(
     store: &Arc<SqliteStore>,
-    secrets: mail_secrets::Vault,
+    secrets: crate::secrets::Vault,
     registry: &ClientRegistry,
     accounts: &Accounts,
     message: mail_domain::MessageId,
@@ -907,7 +907,7 @@ pub async fn fetch_part_with(
 /// [`SyncOps::drain`](crate::SyncOps), with the secret store named, so a test can run it.
 pub async fn drain_with(
     store: &Arc<SqliteStore>,
-    secrets: mail_secrets::Vault,
+    secrets: crate::secrets::Vault,
     registry: &ClientRegistry,
     accounts: &Accounts,
     account: AccountId,
@@ -1271,12 +1271,12 @@ async fn remote_parts<B: mail_proto::Backend>(
 /// the server says of them, and bodies. The secret store is named, so a test can run it.
 pub async fn folder_now_with(
     store: Arc<SqliteStore>,
-    secrets: mail_secrets::Vault,
+    secrets: crate::secrets::Vault,
     registry: &ClientRegistry,
     accounts: &Accounts,
     mailbox: &MailboxRef,
     now: jiff::Timestamp,
-    wanted: mail_runtime::wanted::Wanted,
+    wanted: crate::runtime::wanted::Wanted,
 ) -> Result<PassEnd, CoreError> {
     let account = connected_one(accounts, &mailbox.account).ok_or_else(|| {
         gone(

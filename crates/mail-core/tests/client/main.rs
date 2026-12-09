@@ -1,0 +1,1234 @@
+//! The client over real stores: values shared, read again when a commit touches what they read
+//! and not otherwise, gathered, dropped, and heard from another process.
+
+use jiff::Timestamp;
+use mail_core::client::query::{Accounts, Counts};
+use mail_core::client::testing::{PausedRuntime, paused_runtime, shared_runtime};
+use mail_core::client::{Client, ClientConfig, ClientError, Live, Query, Snapshot, Topics};
+use mail_domain::AccountId;
+use mail_domain::id::account_id_from_uuid;
+use mail_domain::{
+    Filter, LabelId, LabelOrigin, Property, ReadState, Sort, SortDir, Threading, View, ViewId,
+    ViewKind,
+};
+use mail_store::testing::{in_memory, seed_account, seed_label};
+use mail_store::{SqliteStore, Store};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+fn account(n: u128) -> AccountId {
+    account_id_from_uuid(uuid::Uuid::from_u128(n))
+}
+
+fn view(name: &str) -> View {
+    View {
+        id: ViewId::generate(),
+        name: name.to_owned(),
+        kind: ViewKind::Query,
+        filter: Filter::Read(ReadState::Unread),
+        sort: Sort {
+            property: Property::Date,
+            dir: SortDir::Desc,
+        },
+        group_by: None,
+        threading: Threading::Threaded,
+        hover: Vec::new(),
+    }
+}
+
+/// A client with threads of its own over `store`.
+fn client(store: &Arc<SqliteStore>) -> Client {
+    Client::open(store.clone(), ClientConfig::new(shared_runtime()))
+}
+
+/// A store on disk, so it has readers beside its writer, and the directory it is in.
+fn on_disk() -> (Arc<SqliteStore>, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let store = SqliteStore::open(dir.path().join("mail.db"), dir.path().join("blobs")).unwrap();
+    (Arc::new(store), dir)
+}
+
+/// Wait until `done` holds, or fail saying `what`.
+fn until(what: &str, mut done: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !done() {
+        assert!(Instant::now() < deadline, "{what} did not happen");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// A client on a paused clock that starts now, and when it starts: its time moves only as
+/// [`Client::advance`] moves it, so a test that needs time to pass says so and never sleeps.
+fn paused(store: &Arc<SqliteStore>) -> (Client, Timestamp, PausedRuntime) {
+    let at = Timestamp::now();
+    let (handle, runtime) = paused_runtime();
+    (
+        Client::open(store.clone(), ClientConfig::paused(at, handle)),
+        at,
+        runtime,
+    )
+}
+
+/// Wait until the account's link is busy: a pass has begun on it.
+fn busy(client: &Client, account: &AccountId) {
+    let fetched = client.fetched().expect("fetching");
+    until("a pass running", || {
+        fetched
+            .borrow()
+            .links
+            .get(account)
+            .is_some_and(mail_core::fetch::Link::is_busy)
+    });
+}
+
+/// Wait until nothing has been read for a while: settled, so a count of readings is final.
+///
+/// The while is real: the client's change thread gathers the commits that come together in real
+/// thread time, which no clock a test holds can move.
+fn settled(client: &Client) {
+    until("the client settling", || client.idle());
+    std::thread::sleep(Duration::from_millis(250));
+    until("the client settling", || client.idle());
+}
+
+/// A query that counts its readings and reads how many views there are, with what it reads as
+/// part of it. Two are the same query when their names are.
+#[derive(Clone)]
+struct Counted {
+    name: &'static str,
+    runs: Arc<AtomicUsize>,
+    /// Held by a reading until something is sent, when there is one.
+    gate: Option<Arc<Mutex<Receiver<()>>>>,
+}
+
+impl PartialEq for Counted {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name
+    }
+}
+impl Eq for Counted {}
+
+impl Counted {
+    fn new(name: &'static str) -> Self {
+        Self {
+            name,
+            runs: Arc::new(AtomicUsize::new(0)),
+            gate: None,
+        }
+    }
+
+    /// One whose readings each wait for a word on the sender returned.
+    fn gated(name: &'static str) -> (Self, Sender<()>) {
+        let (tx, rx) = channel();
+        let mut query = Self::new(name);
+        query.gate = Some(Arc::new(Mutex::new(rx)));
+        (query, tx)
+    }
+
+    fn runs(&self) -> usize {
+        self.runs.load(Ordering::SeqCst)
+    }
+}
+
+impl Query for Counted {
+    type Output = usize;
+    const READS: Topics = Topics::VIEWS;
+
+    fn run(&self, store: &SqliteStore, _now: Timestamp) -> Result<usize, ClientError> {
+        self.runs.fetch_add(1, Ordering::SeqCst);
+        if let Some(gate) = &self.gate {
+            gate.lock().unwrap().recv().unwrap();
+        }
+        Ok(store.views()?.len())
+    }
+}
+
+/// The same, reading only summaries: a write to views is nothing to it. One of its kind.
+#[derive(Clone)]
+struct Unrelated(Arc<AtomicUsize>);
+
+impl PartialEq for Unrelated {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+impl Eq for Unrelated {}
+
+impl Query for Unrelated {
+    type Output = ();
+    const READS: Topics = Topics::SUMMARIES;
+
+    fn run(&self, _store: &SqliteStore, _now: Timestamp) -> Result<(), ClientError> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+fn value<T: Send + Sync + 'static>(live: &Live<T>) -> Option<Arc<T>> {
+    match live.snapshot() {
+        Snapshot::Ready { value, .. } => Some(value),
+        _ => None,
+    }
+}
+
+#[test]
+fn two_asking_the_same_query_share_one_value_and_one_reading() {
+    let (store, _dir) = on_disk();
+    let client = client(&store);
+    let query = Counted::new("views");
+
+    let one = client.live(query.clone());
+    let two = client.live(query.clone());
+    assert_eq!(*one.wait(), 0);
+    settled(&client);
+
+    assert_eq!(query.runs(), 1);
+    assert_eq!(value(&two).as_deref(), Some(&0));
+}
+
+#[test]
+fn a_caller_that_must_have_a_value_before_it_goes_on_waits_for_it() {
+    let (store, _dir) = on_disk();
+    let client = client(&store);
+    let read = client.live(Counted::new("waited"));
+    assert_eq!(
+        read.wait_for(std::time::Duration::from_secs(10)).as_deref(),
+        Some(&0)
+    );
+}
+
+#[test]
+fn a_commit_reads_again_what_reads_what_it_touched_and_nothing_else() {
+    let (store, _dir) = on_disk();
+    let client = client(&store);
+    let views = client.live(Counted::new("views"));
+    let unrelated_runs = Arc::new(AtomicUsize::new(0));
+    let _unrelated = client.live(Unrelated(unrelated_runs.clone()));
+    views.wait();
+    settled(&client);
+
+    store.put_view(&view("Unread")).unwrap();
+
+    until("the view count reading 1", || {
+        value(&views).as_deref() == Some(&1)
+    });
+    settled(&client);
+    assert_eq!(
+        unrelated_runs.load(Ordering::SeqCst),
+        1,
+        "read again for views"
+    );
+}
+
+#[test]
+fn a_commit_that_said_nothing_reads_everything_again() {
+    let (store, _dir) = on_disk();
+    let client = client(&store);
+    let runs = Arc::new(AtomicUsize::new(0));
+    let _unrelated = client.live(Unrelated(runs.clone()));
+    settled(&client);
+
+    // Seeding writes through the writer without naming what it touches.
+    seed_account(&store, account(1), "one@example.test");
+
+    until("a second reading", || runs.load(Ordering::SeqCst) == 2);
+}
+
+#[test]
+fn commits_that_come_together_are_read_again_once_or_twice_not_each_time() {
+    let (store, _dir) = on_disk();
+    let client = client(&store);
+    let query = Counted::new("views");
+    let views = client.live(query.clone());
+    views.wait();
+    settled(&client);
+
+    for n in 0..40 {
+        store.put_view(&view(&format!("View {n}"))).unwrap();
+    }
+
+    until("every view counted", || {
+        value(&views).as_deref() == Some(&40)
+    });
+    settled(&client);
+    let again = query.runs() - 1;
+    assert!(
+        (1..=3).contains(&again),
+        "forty commits read the value again {again} times"
+    );
+}
+
+#[test]
+fn a_value_let_go_of_while_it_waits_is_not_read() {
+    // In memory: one reading thread, which the gated query holds.
+    let store = Arc::new(in_memory());
+    let client = client(&store);
+    let (busy, open) = Counted::gated("busy");
+    let _busy = client.live(busy.clone());
+    until("the busy reading to begin", || busy.runs() == 1);
+
+    let waiting = Counted::new("waiting");
+    drop(client.live(waiting.clone()));
+    open.send(()).unwrap();
+    settled(&client);
+
+    assert_eq!(waiting.runs(), 0);
+}
+
+#[test]
+fn a_value_that_goes_stale_while_it_is_read_is_read_again_after() {
+    let (store, _dir) = on_disk();
+    let client = client(&store);
+    let (query, open) = Counted::gated("views");
+    let views = client.live(query.clone());
+    until("the first reading to begin", || query.runs() == 1);
+
+    store.put_view(&view("During")).unwrap();
+    // The change thread gathers the commit on a real thread's time, which no clock moves.
+    std::thread::sleep(Duration::from_millis(250));
+    open.send(()).unwrap();
+    open.send(()).unwrap();
+
+    until("the view counted", || value(&views).as_deref() == Some(&1));
+    settled(&client);
+    assert_eq!(query.runs(), 2);
+}
+
+#[test]
+fn an_account_removed_takes_its_labels_with_it() {
+    let (store, _dir) = on_disk();
+    let client = client(&store);
+    let (one, two) = (account(1), account(2));
+    seed_account(&store, one.clone(), "one@example.test");
+    seed_account(&store, two.clone(), "two@example.test");
+    seed_label(
+        &store,
+        LabelId::generate(),
+        one.clone(),
+        "Travel",
+        LabelOrigin::User,
+    );
+    seed_label(
+        &store,
+        LabelId::generate(),
+        two.clone(),
+        "Work",
+        LabelOrigin::User,
+    );
+    let accounts = client.live(Accounts);
+    let labels = |accounts: &[mail_core::client::query::Account]| -> Vec<String> {
+        accounts
+            .iter()
+            .flat_map(|account| account.labels().iter().map(|label| label.name.clone()))
+            .collect()
+    };
+    assert_eq!(labels(&accounts.wait()), ["Travel", "Work"]);
+
+    store.remove_account(one).unwrap();
+
+    until("the account gone", || {
+        value(&accounts).is_some_and(|now| now.len() == 1)
+    });
+    assert_eq!(labels(&value(&accounts).unwrap()), ["Work"]);
+}
+
+#[test]
+fn counts_answer_each_filter_beside_it() {
+    let (store, _dir) = on_disk();
+    let client = client(&store);
+    seed_account(&store, account(1), "one@example.test");
+    let unread = Filter::Read(ReadState::Unread);
+    let nothing = Filter::Nothing;
+    let counts = client.live(Counts(vec![unread.clone(), nothing.clone()]));
+
+    let counted = counts.wait();
+
+    assert_eq!(Counts::of(&counted, &nothing), Some(0));
+    assert_eq!(Counts::of(&counted, &unread), Some(0));
+    assert_eq!(Counts::of(&counted, &Filter::All), None, "not asked");
+}
+
+#[test]
+fn another_process_committing_is_heard() {
+    let (store, dir) = on_disk();
+    let client = client(&store);
+    let accounts = client.live(Accounts);
+    assert!(accounts.wait().is_empty());
+
+    // Another connection to the same file: what `mailo watch` is.
+    let other = SqliteStore::open(dir.path().join("mail.db"), dir.path().join("blobs")).unwrap();
+    seed_account(&other, account(7), "seven@example.test");
+
+    until("the other process's account", || {
+        value(&accounts).is_some_and(|now| now.len() == 1)
+    });
+}
+
+#[test]
+fn an_inline_client_has_the_value_at_once_and_reads_again_when_settled() {
+    let store = Arc::new(in_memory());
+    let client = Client::inline(
+        store.clone(),
+        mail_core::mail::Clock::system(),
+        shared_runtime(),
+    );
+    let views = client.live(Counted::new("views"));
+    assert_eq!(
+        value(&views).as_deref(),
+        Some(&0),
+        "read as it was asked for"
+    );
+
+    store.put_view(&view("Unread")).unwrap();
+    assert_eq!(value(&views).as_deref(), Some(&0), "nothing until settled");
+    client.settle();
+
+    assert_eq!(value(&views).as_deref(), Some(&1));
+}
+
+#[test]
+fn a_change_is_told_and_the_same_answer_is_not() {
+    let (store, _dir) = on_disk();
+    let client = client(&store);
+    let mut views = client.live(Counted::new("views"));
+    views.wait();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .unwrap();
+    // The first reading has been told already; take it.
+    runtime.block_on(async {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a timeout is how long to wait for the first reading, not a failure"
+        )]
+        let _ = tokio::time::timeout(Duration::from_millis(50), views.changed()).await;
+    });
+
+    // A commit to views that leaves their count as it was: read again, and not news.
+    let kept = view("Kept");
+    store.put_view(&kept).unwrap();
+    runtime.block_on(async {
+        assert!(views.changed().await);
+    });
+    store.put_view(&kept).unwrap();
+    settled(&client);
+    let told = runtime.block_on(async {
+        tokio::time::timeout(Duration::from_millis(200), views.changed())
+            .await
+            .is_ok()
+    });
+    assert!(!told, "the same count was told as a change");
+}
+
+#[test]
+fn a_reading_that_finds_the_same_answer_is_still_told_as_read_with_the_generation_it_read_at() {
+    let (store, _dir) = on_disk();
+    let client = client(&store);
+    let mut views = client.live(Counted::new("views"));
+    views.wait();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .unwrap();
+    let read_at = |views: &Live<usize>| match views.snapshot() {
+        Snapshot::Ready { as_of, .. } => as_of,
+        _ => panic!("not read"),
+    };
+    let kept = view("Kept");
+    store.put_view(&kept).unwrap();
+    settled(&client);
+    // Take what has been told so far.
+    runtime.block_on(async {
+        while tokio::time::timeout(Duration::from_millis(50), views.read_again())
+            .await
+            .is_ok()
+        {}
+    });
+    let was = read_at(&views);
+
+    // A commit that leaves the count as it was: not news, but a front end waiting for the
+    // generation it wrote at is told a reading ended, and finds it newer.
+    store.put_view(&kept).unwrap();
+    runtime.block_on(async {
+        let told = tokio::time::timeout(Duration::from_secs(5), views.read_again()).await;
+        assert_eq!(told, Ok(true), "a reading of the same answer was not told");
+    });
+    assert!(read_at(&views) > was, "the reading is not newer");
+}
+
+#[test]
+fn a_stopped_client_reads_nothing_more() {
+    let (store, _dir) = on_disk();
+    let client = client(&store);
+    let query = Counted::new("views");
+    let views = client.live(query.clone());
+    views.wait();
+    client.clone().shutdown(Duration::from_secs(2));
+
+    // Every thread has ended, since shutdown waited for them: nothing is left to read it.
+    store.put_view(&view("After")).unwrap();
+
+    assert_eq!(query.runs(), 1);
+    assert_eq!(value(&views).as_deref(), Some(&0));
+}
+
+#[test]
+fn a_change_anywhere_is_told_to_whoever_follows_the_store() {
+    let (store, dir) = on_disk();
+    let client = client(&store);
+    let moved = client.moved();
+    let at = *moved.borrow();
+
+    store.put_view(&view("Here")).unwrap();
+    until("a commit here told", || *moved.borrow() > at);
+
+    let at = *moved.borrow();
+    let other = SqliteStore::open(dir.path().join("mail.db"), dir.path().join("blobs")).unwrap();
+    other.put_view(&view("There")).unwrap();
+    until("another process's commit told", || *moved.borrow() > at);
+}
+
+/// What time a reading was made at: a query that reads only the clock.
+#[derive(Clone, PartialEq, Eq)]
+struct Now;
+
+impl Query for Now {
+    type Output = Timestamp;
+    const READS: Topics = Topics::CLOCK;
+
+    fn run(&self, _: &SqliteStore, now: Timestamp) -> Result<Timestamp, ClientError> {
+        Ok(now)
+    }
+}
+
+#[test]
+fn a_new_clock_reads_again_what_reads_the_clock_at_its_time() {
+    let (store, _dir) = on_disk();
+    let client = client(&store);
+    let ahead = Timestamp::now() + jiff::SignedDuration::from_hours(24);
+    let now = client.live(Now);
+    now.wait();
+
+    client.set_clock(mail_core::mail::Clock::following(move || ahead));
+
+    until("the clock's time read", || {
+        value(&now).as_deref() == Some(&ahead)
+    });
+}
+
+#[test]
+fn a_conversation_that_is_not_there_is_none_not_a_failure() {
+    let store = Arc::new(in_memory());
+    let client = Client::inline(store, mail_core::mail::Clock::system(), shared_runtime());
+    let gone = client.live(mail_core::client::query::Conversation(
+        mail_domain::ThreadId::generate(),
+    ));
+
+    assert!(matches!(gone.snapshot(), Snapshot::Ready { value, .. } if value.is_none()));
+}
+
+/// `ticket`, waited for.
+fn done<D>(ticket: mail_core::client::Ticket<D>) -> Option<mail_core::client::Acted<D>> {
+    tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+        .block_on(ticket)
+}
+
+#[test]
+fn a_command_is_done_off_the_callers_thread_and_says_its_generation() {
+    let (store, _dir) = on_disk();
+    let client = client(&store);
+    seed_account(&store, account(1), "one@example.test");
+    let before = store.generation();
+
+    let acted = done(client.act(mail_core::client::Perform {
+        ops: vec![(mail_domain::ThreadId::generate(), mail_domain::Op::Archive)],
+        alone: Vec::new(),
+        then_erase: false,
+    }))
+    .expect("done");
+
+    // A conversation that is not there is not acted on, and that is all.
+    assert!(acted.done.is_empty());
+    assert!(acted.generation >= before);
+}
+
+#[test]
+fn what_was_given_before_a_stop_is_still_done() {
+    let (store, _dir) = on_disk();
+    let client = client(&store);
+    let ticket = client.act(mail_core::client::Destroy(vec![
+        mail_domain::ThreadId::generate(),
+    ]));
+    client.clone().shutdown(Duration::from_secs(2));
+
+    assert_eq!(done(ticket).map(|acted| acted.done), Some(Vec::new()));
+}
+
+#[test]
+fn an_inline_client_has_it_done_by_the_time_it_hands_the_ticket_back() {
+    let store = Arc::new(in_memory());
+    let client = Client::inline(store, mail_core::mail::Clock::system(), shared_runtime());
+    let mut ticket = client.act(mail_core::client::TakeBack(Vec::new()));
+
+    assert!(ticket.now().is_some());
+}
+
+/// An IMAP account `n` in `store`, as Add Account leaves one.
+fn imap_account(store: &SqliteStore, n: u128) -> AccountId {
+    let manual = mail_domain::presets::Manual {
+        imap: mail_domain::Endpoint {
+            host: "imap.nowhere.example".to_owned(),
+            port: 993,
+            tls: mail_domain::Tls::Implicit,
+        },
+        smtp: mail_domain::Endpoint {
+            host: "smtp.nowhere.example".to_owned(),
+            port: 465,
+            tls: mail_domain::Tls::Implicit,
+        },
+        login: None,
+    };
+    let address = format!("me{n}@nowhere.example");
+    let preset = mail_domain::presets::manual(&address, &manual, Timestamp::now());
+    mail_store::testing::seed_account_plan(
+        store,
+        account(n),
+        &preset.plan.address,
+        &preset.plan,
+        Some(Timestamp::now()),
+    );
+    store
+        .put_caps(account(n), &preset.expected_caps, Timestamp::now())
+        .unwrap();
+    account(n)
+}
+
+/// Seams that reach no server: each pass is counted and ends at once having fetched nothing.
+fn counting() -> (mail_core::client::fetch::Seams, Arc<Mutex<Vec<AccountId>>>) {
+    use mail_core::sync::report::{AccountReport, Counts, PassEnd};
+    let passes = Arc::new(Mutex::new(Vec::new()));
+    let counted = passes.clone();
+    let seams = mail_core::client::fetch::Seams {
+        pass: Arc::new(move |_, _, account, _| {
+            counted.lock().unwrap().push(account.clone());
+            Ok(vec![PassEnd::Finished(AccountReport {
+                account,
+                address: String::new(),
+                counts: Counts::default(),
+                trouble: vec![],
+            })])
+        }),
+        listen: Arc::new(|_, _, _, _, _| {
+            Err(mail_logic::schedule::Lost {
+                retry: mail_domain::Retry::Fatal,
+                why: "no watch here".to_owned(),
+            })
+        }),
+        pushers: Arc::new(|_, _| Vec::new()),
+        announce: None,
+        daemon: Arc::new(|| mail_logic::schedule::Daemon::Absent),
+        schedule: Arc::new(|| mail_logic::schedule::Schedule::Window),
+        folder: Arc::new(|_, _, _, _| Err("no folders here".to_owned())),
+        timing: mail_logic::schedule::Timing {
+            beat: Duration::ZERO,
+            first: Duration::ZERO,
+            ..mail_logic::schedule::Timing::default()
+        },
+    };
+    (seams, passes)
+}
+
+#[test]
+fn a_client_fetches_on_a_thread_of_its_own_the_accounts_it_has_and_those_added_after() {
+    let (store, _dir) = on_disk();
+    let first = imap_account(&store, 1);
+    let client = client(&store);
+    let (seams, passes) = counting();
+    assert!(client.fetched().is_none(), "nothing fetches until asked");
+
+    assert!(
+        client.fetch(seams.clone()).is_none(),
+        "run on its own thread"
+    );
+    assert!(client.fetch(seams).is_none(), "and started once");
+    let fetched = client.fetched().expect("fetching");
+    until("the account it had fetched", || {
+        passes.lock().unwrap().contains(&first)
+            && fetched
+                .borrow()
+                .links
+                .get(&first)
+                .is_some_and(|link| matches!(link, mail_core::fetch::Link::Current { .. }))
+    });
+
+    let later = imap_account(&store, 2);
+    until("the account added fetched", || {
+        passes.lock().unwrap().contains(&later) && fetched.borrow().links.contains_key(&later)
+    });
+    assert_eq!(passes.lock().unwrap().len(), 2, "each fetched once");
+    client.shutdown(Duration::from_secs(1));
+}
+
+/// A pass is handed the client's own `wanted`: what a window asks of its client reaches the
+/// passes that client runs, and a second client's passes do not hear it.
+#[test]
+fn a_pass_is_handed_what_its_clients_window_wants() {
+    let (store, _dir) = on_disk();
+    let account = imap_account(&store, 1);
+    let client = client(&store);
+    let other = self::client(&store);
+    let thread = mail_domain::ThreadId::from_uuid(uuid::Uuid::from_u128(11));
+    client.wanted().ask_first(&[thread]);
+    let (mut seams, passes) = counting();
+    let heard: Arc<Mutex<Vec<Vec<mail_domain::ThreadId>>>> = Arc::default();
+    let hearing = heard.clone();
+    let inner = seams.pass.clone();
+    seams.pass = Arc::new(move |store, started, account, hooks| {
+        hearing.lock().unwrap().push(hooks.wanted.first());
+        inner(store, started, account, hooks)
+    });
+    assert!(client.fetch(seams).is_none());
+    until("the pass", || passes.lock().unwrap().contains(&account));
+    assert_eq!(heard.lock().unwrap()[0], [thread]);
+    assert!(other.wanted().first().is_empty());
+    client.shutdown(Duration::from_secs(1));
+}
+
+/// A send in `account`'s outbox that is due at `due`.
+fn queue_send(store: &SqliteStore, account: &AccountId, due: Timestamp) {
+    store
+        .enqueue(
+            account.clone(),
+            mail_domain::RemoteIntent::Send {
+                draft: mail_domain::DraftId::generate(),
+                raw: mail_domain::BlobId::generate(),
+                mail_from: "me1@nowhere.example".to_owned(),
+                rcpt_to: vec!["you@example.test".to_owned()],
+                delivery: mail_domain::DeliveryReport::Unrequested,
+            },
+            &mail_domain::Patch {
+                id: mail_domain::ChangeId::generate(),
+                changes: Vec::new(),
+            },
+            due,
+        )
+        .unwrap();
+}
+
+/// `seams` with every pass held, once it has begun, until the returned gate is opened.
+fn held(seams: &mut mail_core::client::fetch::Seams) -> Arc<std::sync::atomic::AtomicBool> {
+    let gate = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let inner = seams.pass.clone();
+    let waiting = gate.clone();
+    seams.pass = Arc::new(move |store, started, account, hooks| {
+        while !waiting.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        inner(store, started, account, hooks)
+    });
+    gate
+}
+
+#[test]
+fn a_send_already_due_when_fetching_begins_goes_with_the_first_pass_and_is_not_asked_for_again() {
+    let (store, _dir) = on_disk();
+    let one = imap_account(&store, 1);
+    queue_send(
+        &store,
+        &one,
+        Timestamp::now() - jiff::SignedDuration::from_secs(5),
+    );
+    let (client, _, _runtime) = paused(&store);
+    let (seams, passes) = counting();
+    client.fetch(seams);
+    until("the first pass", || passes.lock().unwrap().len() == 1);
+    // Longer than the outbox waits before looking again.
+    client.advance(Duration::from_secs(61));
+    assert_eq!(passes.lock().unwrap().len(), 1, "asked for again");
+    client.shutdown(Duration::from_secs(1));
+}
+
+#[test]
+fn a_send_that_comes_due_while_its_account_is_fetching_is_asked_for_when_the_pass_ends_and_once() {
+    let (store, _dir) = on_disk();
+    let one = imap_account(&store, 1);
+    let (client, at, _runtime) = paused(&store);
+    let (mut seams, passes) = counting();
+    let gate = held(&mut seams);
+    // A pass is counted only once it is let go of, so none is counted while the link is busy.
+    client.fetch(seams);
+    busy(&client, &one);
+    let due = at + jiff::SignedDuration::from_millis(200);
+    queue_send(&store, &one, due);
+    // Past due, the link still busy: nothing can have been asked for.
+    client.advance(Duration::from_millis(600));
+    assert!(passes.lock().unwrap().is_empty(), "the pass is still held");
+    gate.store(true, Ordering::SeqCst);
+    until("the first pass", || passes.lock().unwrap().len() == 1);
+    // The outbox looks again a second after it found the account busy.
+    until("the send's own pass", || {
+        client.advance(Duration::from_secs(1));
+        passes.lock().unwrap().len() == 2
+    });
+    // Longer than the outbox waits before looking again.
+    client.advance(Duration::from_secs(61));
+    assert_eq!(passes.lock().unwrap().len(), 2, "asked for more than once");
+    client.shutdown(Duration::from_secs(1));
+}
+
+#[test]
+fn two_sends_due_at_one_instant_ask_their_account_once() {
+    let (store, _dir) = on_disk();
+    let one = imap_account(&store, 1);
+    let (client, at, _runtime) = paused(&store);
+    let (mut seams, passes) = counting();
+    seams.timing.beat = Duration::from_secs(3600);
+    client.fetch(seams);
+    until("fetching to begin", || {
+        client
+            .fetched()
+            .is_some_and(|fetched| fetched.borrow().began)
+    });
+    let due = at + jiff::SignedDuration::from_millis(300);
+    queue_send(&store, &one, due);
+    queue_send(&store, &one, due);
+    client.advance(Duration::from_millis(300));
+    until("the account asked for a pass", || {
+        !passes.lock().unwrap().is_empty()
+    });
+    // Longer than the outbox waits before looking again.
+    client.advance(Duration::from_secs(61));
+    assert_eq!(passes.lock().unwrap().len(), 1, "asked once per instant");
+    client.shutdown(Duration::from_secs(1));
+}
+
+#[test]
+fn stopping_ends_a_pass_in_flight_and_waits_for_it() {
+    let (store, _dir) = on_disk();
+    imap_account(&store, 1);
+    let client = client(&store);
+    let (mut seams, _passes) = counting();
+    let begun = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let ended = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (began, finished) = (begun.clone(), ended.clone());
+    // A pass that goes on until it is told to end, as one parked in a socket does.
+    seams.pass = Arc::new(move |_, _, account, hooks| {
+        began.store(true, Ordering::SeqCst);
+        let cancel = hooks.cancel.get(&account).expect("a signal to end it");
+        while !cancel.is_cancelled() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        finished.store(true, Ordering::SeqCst);
+        Err("ended".to_owned())
+    });
+    client.fetch(seams);
+    until("the pass begun", || begun.load(Ordering::SeqCst));
+    assert!(!ended.load(Ordering::SeqCst));
+
+    client.shutdown(Duration::from_secs(3));
+    assert!(
+        ended.load(Ordering::SeqCst),
+        "stopped with the pass still running"
+    );
+}
+
+#[test]
+fn asking_to_fetch_reads_the_store_on_the_fetching_thread_and_not_the_askers() {
+    let (store, _dir) = on_disk();
+    let first = imap_account(&store, 1);
+    let client = client(&store);
+    let (mut seams, passes) = counting();
+    let asker = std::thread::current().id();
+    let readers: Arc<Mutex<Vec<std::thread::ThreadId>>> = Arc::default();
+    let seen = readers.clone();
+    seams.pushers = Arc::new(move |_, _| {
+        seen.lock().unwrap().push(std::thread::current().id());
+        Vec::new()
+    });
+    client.fetch(seams);
+    assert!(
+        !readers.lock().unwrap().contains(&asker),
+        "the store was read on the asker's thread"
+    );
+    until("the account fetched", || {
+        passes.lock().unwrap().contains(&first)
+    });
+    assert!(!readers.lock().unwrap().is_empty());
+    assert!(!readers.lock().unwrap().contains(&asker));
+    client.shutdown(Duration::from_secs(1));
+}
+
+#[test]
+fn a_send_that_comes_due_asks_its_account_for_a_pass_then() {
+    let (store, _dir) = on_disk();
+    let one = imap_account(&store, 1);
+    let (client, at, _runtime) = paused(&store);
+    let (mut seams, passes) = counting();
+    // Not the first pass's to carry: that one is a while off.
+    seams.timing.beat = Duration::from_secs(3600);
+    client.fetch(seams);
+    until("fetching to begin", || {
+        client
+            .fetched()
+            .is_some_and(|fetched| fetched.borrow().began)
+    });
+    assert!(passes.lock().unwrap().is_empty());
+
+    let due = at + jiff::SignedDuration::from_millis(300);
+    queue_send(&store, &one, due);
+    client.advance(Duration::from_millis(299));
+    assert!(
+        passes.lock().unwrap().is_empty(),
+        "not before the send was due"
+    );
+    client.advance(Duration::from_millis(1));
+    until("the account asked for a pass", || {
+        passes.lock().unwrap().contains(&one)
+    });
+    client.shutdown(Duration::from_secs(1));
+}
+
+/// A conversation of account 1 in the inbox, as a sync leaves one.
+fn seed_conversation(store: &SqliteStore) -> mail_domain::ThreadId {
+    use mail_domain::{
+        Address, Body, Change, ChangeId, MailboxRole, Message, MessageId, MessageKey, Patch,
+        ReadState, Star, ThreadId,
+    };
+    let thread = ThreadId::generate();
+    let message = Message {
+        id: MessageId::generate(),
+        thread,
+        account: account(1),
+        key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("snoozed@example.test").unwrap()),
+        date: Timestamp::now(),
+        from: Some(Address {
+            name: None,
+            email: "ada@example.test".parse().unwrap(),
+        }),
+        reply_to: vec![],
+        to: vec![],
+        cc: vec![],
+        bcc: vec![],
+        subject: "later".to_owned(),
+        in_reply_to: None,
+        references: vec![],
+        rfc_message_id: None,
+        read: ReadState::Unread,
+        star: Star::Unstarred,
+        flag: mail_domain::Hue::Red,
+        mailbox: MailboxRole::Inbox,
+        labels: vec![],
+        body: Body::Absent,
+        attachments: vec![],
+    };
+    store
+        .apply(
+            account(1),
+            &Patch {
+                id: ChangeId::generate(),
+                changes: vec![Change::MessageUpsert(Box::new(message))],
+            },
+            jiff::Timestamp::now(),
+        )
+        .unwrap();
+    thread
+}
+
+#[test]
+fn what_reads_the_clock_is_read_again_when_a_snooze_ends_with_nobody_asking() {
+    let (store, _dir) = on_disk();
+    seed_account(&store, account(1), "one@example.test");
+    let thread = seed_conversation(&store);
+    let (client, at, _runtime) = paused(&store);
+    let now = client.live(Now);
+    now.wait();
+
+    let ends = at + jiff::SignedDuration::from_millis(400);
+    mail_core::act::perform(
+        &store,
+        thread,
+        mail_domain::Op::SetSnooze(mail_domain::Snooze::Until(ends)),
+    )
+    .expect("snoozed");
+    assert_eq!(client.next_clock(), Some(ends));
+    // The clock thread has heard of the snooze (the commit is gathered on a real thread), so it
+    // finds the end of it by the time that comes.
+    settled(&client);
+    client.advance(Duration::from_millis(400));
+
+    until("the clock read again once the snooze ended", || {
+        value(&now).is_some_and(|read| *read >= ends)
+    });
+    assert_eq!(client.next_clock(), None, "nothing more to wake for");
+}
+
+#[test]
+fn work_that_is_not_send_runs_on_a_thread_of_its_own_and_is_awaited_from_another_runtime() {
+    let client = Client::inline(
+        Arc::new(in_memory()),
+        mail_core::mail::Clock::system(),
+        shared_runtime(),
+    );
+    let local = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let got = local.block_on(client.net().on_thread("mailo-test", || {
+        // Not `Send`: the thread makes it and waits on it.
+        let held = std::rc::Rc::new(21);
+        async move { *held * 2 }
+    }));
+    assert_eq!(got, Some(42));
+}
+
+/// A reading that panics.
+#[derive(Clone, PartialEq, Eq)]
+struct Panics;
+
+impl Query for Panics {
+    type Output = ();
+    const READS: Topics = Topics::VIEWS;
+
+    fn run(&self, _store: &SqliteStore, _now: Timestamp) -> Result<(), ClientError> {
+        panic!("boom")
+    }
+}
+
+/// A reading that panics fails that reading and nothing else: the reader thread lives, the entry
+/// can be read again, and the client goes on answering what is asked of it.
+#[test]
+fn a_reading_that_panics_is_a_failed_reading_and_the_client_goes_on() {
+    let (store, _dir) = on_disk();
+    let client = client(&store);
+    let live = client.live(Panics);
+    let failed = |live: &Live<()>| {
+        matches!(
+            live.snapshot(),
+            Snapshot::Failed {
+                error: ClientError::Panicked(_),
+                ..
+            }
+        )
+    };
+    until("the panic said", || failed(&live));
+    // Another commit reads it again, and the other readings are served by the same threads.
+    store.put_view(&view("one")).unwrap();
+    let counted = client.live(Counted::new("after"));
+    until("the other reading", || value(&counted).is_some());
+}
+
+/// Hearing only some topics: what moves others is not heard.
+#[test]
+fn a_caller_hears_only_the_topics_it_asked_for() {
+    let (store, _dir) = on_disk();
+    let client = client(&store);
+    let mut drafts = client.moved_for(Topics::DRAFTS);
+    let all = client.moved();
+    client.invalidate(Topics::VIEWS);
+    assert!(
+        all.has_changed().unwrap(),
+        "the whole counter moves for anything"
+    );
+    assert!(!drafts.has_changed().unwrap(), "drafts did not move");
+    client.invalidate(Topics::DRAFTS | Topics::VIEWS);
+    assert!(drafts.has_changed().unwrap());
+    assert_eq!(*drafts.borrow_and_update(), 1);
+    // The same topics share one counter.
+    assert_eq!(*client.moved_for(Topics::DRAFTS).borrow(), 1);
+}
+
+/// A query that reads only the drafts, counting its readings.
+#[derive(Clone)]
+struct OnDrafts(Arc<AtomicUsize>);
+
+impl PartialEq for OnDrafts {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+impl Eq for OnDrafts {}
+
+impl Query for OnDrafts {
+    type Output = ();
+    const READS: Topics = Topics::DRAFTS;
+
+    fn run(&self, _store: &SqliteStore, _now: Timestamp) -> Result<(), ClientError> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+/// A burst of commits to the mail itself (what ingesting a thousand messages is, as the client
+/// hears it) wakes nobody who asked for the drafts, and reads nothing that reads only them.
+#[test]
+fn a_thousand_commits_to_the_mail_do_not_wake_the_drafts() {
+    let (store, _dir) = on_disk();
+    let client = client(&store);
+    let runs = Arc::new(AtomicUsize::new(0));
+    let drafts = client.live(OnDrafts(runs.clone()));
+    drafts.wait();
+    settled(&client);
+    let before = runs.load(Ordering::SeqCst);
+    let mut heard = client.moved_for(Topics::DRAFTS);
+    heard.borrow_and_update();
+    for _ in 0..1000 {
+        client.invalidate(Topics::SUMMARIES | Topics::LABELS);
+    }
+    settled(&client);
+    assert!(!heard.has_changed().unwrap(), "the drafts did not move");
+    assert_eq!(
+        runs.load(Ordering::SeqCst),
+        before,
+        "nothing read the drafts again"
+    );
+}
+
+/// A value asked for by id is read off the caller's thread, kept, and left out when the
+/// conversation is not there.
+#[test]
+fn summaries_asked_by_id_leave_out_what_is_not_there() {
+    let (store, _dir) = on_disk();
+    let client = client(&store);
+    let missing = mail_domain::ThreadId::generate();
+    let live = client.live(mail_core::client::query::Summaries(vec![missing]));
+    assert!(live.wait().is_empty());
+}
+
+/// Each account's pace is read for the accounts asked, in the order asked.
+#[test]
+fn paces_are_read_for_the_accounts_asked_in_order() {
+    let (store, _dir) = on_disk();
+    seed_account(&store, account(1), "one@example.test");
+    seed_account(&store, account(2), "two@example.test");
+    let client = client(&store);
+    let live = client.live(mail_core::client::query::Paces(vec![
+        account(2),
+        account(1),
+    ]));
+    let paces = live.wait();
+    let ids: Vec<AccountId> = paces.iter().map(|(id, _)| id.clone()).collect();
+    assert_eq!(ids, vec![account(2), account(1)]);
+}
+
+/// A view kept, forgotten, and a label made go through the client's act thread and say what
+/// came of them.
+#[test]
+fn a_keep_is_written_by_the_act_thread_and_says_what_came_of_it() {
+    use mail_core::client::act::Keep;
+    let (store, _dir) = on_disk();
+    seed_account(&store, account(1), "one@example.test");
+    let client = client(&store);
+    let kept = view("Unread");
+    let ticket = client.act(Keep::View(kept.clone()));
+    let acted = futures_block(ticket).expect("done");
+    assert_eq!(acted.done, Ok(None));
+    assert_eq!(store.views().unwrap().len(), 1);
+    let ticket = client.act(Keep::ForgetView(kept.id));
+    assert_eq!(futures_block(ticket).unwrap().done, Ok(None));
+    assert!(store.views().unwrap().is_empty());
+    let ticket = client.act(Keep::Label {
+        account: account(1),
+        name: "Receipts".to_owned(),
+    });
+    let Ok(Some(_)) = futures_block(ticket).unwrap().done else {
+        panic!("a label was made");
+    };
+}
+
+fn futures_block<T>(future: impl std::future::Future<Output = T>) -> T {
+    tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+        .block_on(future)
+}
+
+/// A label of mail kept here, or of a POP3 account, is the organisation that account has: it is
+/// read with the account, like an IMAP account's.
+#[test]
+fn a_local_accounts_labels_are_read_with_it() {
+    let store = Arc::new(in_memory());
+    let preset = mail_domain::presets::local_folders(Timestamp::now());
+    mail_store::testing::seed_account_plan(
+        &store,
+        account(3),
+        &preset.plan.address,
+        &preset.plan,
+        Some(Timestamp::now()),
+    );
+    seed_label(
+        &store,
+        LabelId::from_uuid(uuid::Uuid::from_u128(33)),
+        account(3),
+        "Kept",
+        mail_domain::LabelOrigin::User,
+    );
+    let client = Client::inline(store, mail_core::mail::Clock::system(), shared_runtime());
+    let read = client.read(mail_core::client::query::Accounts).unwrap();
+    let names: Vec<&str> = read[0].labels().iter().map(|l| l.name.as_str()).collect();
+    assert_eq!(names, ["Kept"]);
+}
+
+/// The privacy relay's key lives in the keyring and nowhere else: kept, read back, and forgotten
+/// by keeping nothing.
+#[test]
+fn the_relay_key_is_kept_in_the_keyring() {
+    let store = Arc::new(in_memory());
+    let client = Client::inline(store, mail_core::mail::Clock::system(), shared_runtime());
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let handle = runtime.handle().clone();
+    let keyring = mail_core::secrets::Vault::in_memory();
+    let held = keyring.clone();
+    client.reach(mail_core::client::Reach::new(move |store| {
+        mail_core::Mail::new(store, handle.clone()).with_vault(held.clone())
+    }));
+    assert_eq!(client.net().relay_key(), Ok(None), "none kept yet");
+    client.net().set_relay_key("  s3cret ").unwrap();
+    assert_eq!(client.net().relay_key(), Ok(Some("s3cret".to_owned())));
+    client.net().set_relay_key("").unwrap();
+    assert_eq!(
+        client.net().relay_key(),
+        Ok(None),
+        "an empty key forgets it"
+    );
+}
+
+/// A change that has a bug in it.
+struct Breaks;
+
+impl mail_core::client::Act for Breaks {
+    type Done = ();
+
+    fn run(self, _: &SqliteStore, _: jiff::Timestamp) {
+        panic!("a bug in a change");
+    }
+}
+
+/// A change that does nothing and says so.
+struct Fine;
+
+impl mail_core::client::Act for Fine {
+    type Done = u8;
+
+    fn run(self, _: &SqliteStore, _: jiff::Timestamp) -> u8 {
+        7
+    }
+}
+
+#[test]
+fn a_change_that_panics_is_not_done_and_the_next_one_still_is() {
+    let (store, _dir) = on_disk();
+    let client = client(&store);
+
+    assert!(
+        done(client.act(Breaks)).is_none(),
+        "the ticket says not done"
+    );
+    let next = done(client.act(Fine)).expect("the act thread went on");
+    assert_eq!(next.done, 7);
+}

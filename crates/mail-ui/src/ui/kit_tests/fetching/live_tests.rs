@@ -5,12 +5,12 @@ use crate::ui::fixtures::settle_quiet;
 use crate::ui::fixtures::{dispatching, empty};
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
-use mail_client::schedule::Daemon;
-use mail_client::testing::SqliteStore;
-use mail_client::testing::Store as _;
-use mail_client::testing::core::engine::schedule::Heard;
-use mail_client::testing::core::fetch::{Link, Live, Pause, Trigger};
-use mail_client::testing::core::sync::report::{AccountReport, Counts, PassEnd};
+use mail_core::client::schedule::Daemon;
+use mail_core::client::testing::SqliteStore;
+use mail_core::client::testing::Store as _;
+use mail_core::client::testing::core::engine::schedule::Heard;
+use mail_core::client::testing::core::fetch::{Link, Live, Pause, Trigger};
+use mail_core::client::testing::core::sync::report::{AccountReport, Counts, PassEnd};
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
@@ -46,14 +46,14 @@ fn account() -> (Arc<SqliteStore>, tempfile::TempDir) {
         login: None,
     };
     let preset = presets::manual("me@nowhere.example", &manual, jiff::Timestamp::now());
-    mail_client::testing::seed::seed_account_plan(
+    mail_core::client::testing::seed::seed_account_plan(
         &store,
         acct_account(),
         &preset.plan.address,
         &preset.plan,
         Some(jiff::Timestamp::now()),
     );
-    mail_client::testing::seed::seed_sync_state(
+    mail_core::client::testing::seed::seed_sync_state(
         &store,
         acct_account(),
         "INBOX",
@@ -87,7 +87,7 @@ fn refused() -> PassEnd {
         address: "me@nowhere.example".to_owned(),
         retry: Retry::NeedsReauth,
         error: std::sync::Arc::new(
-            mail_client::testing::core::sync::PassError::KeyringUnreachable {
+            mail_core::client::testing::core::sync::PassError::KeyringUnreachable {
                 why: "the server refused the password",
             },
         ),
@@ -102,7 +102,7 @@ fn unreachable() -> PassEnd {
         address: "me@nowhere.example".to_owned(),
         retry: Retry::After(Duration::from_secs(5)),
         error: std::sync::Arc::new(
-            mail_client::testing::core::sync::PassError::KeyringUnreachable {
+            mail_core::client::testing::core::sync::PassError::KeyringUnreachable {
                 why: "cannot connect",
             },
         ),

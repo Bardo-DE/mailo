@@ -707,13 +707,13 @@ fn privacy_starts_straight_and_asks_about_images() {
     );
     assert_eq!(
         privacy.route(None),
-        Ok(mail_client::remote_image::Route::Direct)
+        Ok(mail_core::client::remote_image::Route::Direct)
     );
 }
 
 #[test]
 fn a_relay_or_proxy_that_cannot_be_used_is_never_taken_as_off() {
-    use mail_client::remote_image::Route;
+    use mail_core::client::remote_image::Route;
     // (what is set, the relay's key as the keyring holds it, what the route is)
     let cases: Vec<(
         super::PrivacySettings,
@@ -852,15 +852,15 @@ fn notify_for_starts_at_all_new_mail_and_vips_only_is_written_and_read_back() {
     assert_eq!(key.labels.of("vips"), Some("VIPs only"));
     assert_eq!(key.default, toml::Value::String("all".to_owned()));
     assert_eq!(
-        mail_client::notify::Whom::from(NotifyFor::Vips),
-        mail_client::notify::Whom::Vips
+        mail_core::client::notify::Whom::from(NotifyFor::Vips),
+        mail_core::client::notify::Whom::Vips
     );
 }
 
 #[test]
 fn the_notification_settings_say_what_the_core_listens_for() {
     use super::{NotificationSettings, NotifyPlaces, NotifySound};
-    use mail_client::notify::{Places, Sound};
+    use mail_core::client::notify::{Places, Sound};
     let mut settings = NotificationSettings::default();
     let heard = settings.interest();
     assert_eq!(heard.places, Places::Inbox);
@@ -945,7 +945,7 @@ fn a_damaged_privacy_setting_is_in_doubt_and_an_unrelated_one_is_not() {
 /// has changed, and not before.
 #[test]
 fn the_badge_places_are_read_again_only_when_settings_toml_has_changed() {
-    use mail_client::notify::Places;
+    use mail_core::client::notify::Places;
     let (_dir, root) = scratch();
     let memo = std::sync::Mutex::new(None);
     assert_eq!(super::badge_places_under(&root, &memo), Places::Inbox);
@@ -969,7 +969,7 @@ fn the_badge_places_are_read_again_only_when_settings_toml_has_changed() {
 
 #[test]
 fn the_junk_settings_start_filtering_sparing_and_trusting_the_server_before_the_rules() {
-    use mail_client::junk::{Filtering, Heed, Order, Treat};
+    use mail_core::client::junk::{Filtering, Heed, Order, Treat};
     let policy = MailSettings::default().junk.policy();
     assert_eq!(policy.filtering, Filtering::On);
     assert_eq!(policy.treat, Treat::Move);

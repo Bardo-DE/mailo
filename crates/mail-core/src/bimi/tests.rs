@@ -1,6 +1,6 @@
 use super::*;
+use crate::net::lookup::Miss;
 use email_headers::{AuthResult, Resinfo};
-use mail_net::lookup::Miss;
 use std::sync::Mutex;
 
 /// DNS that has nothing, and remembers every name it was asked.
@@ -34,7 +34,7 @@ fn the_old_file_is_off_unless_it_says_on() {
 #[tokio::test]
 async fn nothing_is_looked_up_unless_the_setting_is_on_and_dmarc_passed_for_the_sender() {
     let cache = tempfile::tempdir().unwrap();
-    let http = mail_runtime::bimi::client_builder().build().unwrap();
+    let http = crate::runtime::bimi::client_builder().build().unwrap();
     let pass = results(AuthResult::Pass, "brand.example");
     let fail = results(AuthResult::Fail, "brand.example");
     let elsewhere = results(AuthResult::Pass, "other.example");
@@ -84,7 +84,7 @@ async fn nothing_is_looked_up_unless_the_setting_is_on_and_dmarc_passed_for_the_
         }
     }
     // Off, the cache is not read either: a remembered logo stays unshown.
-    mail_runtime::bimi::remember(
+    crate::runtime::bimi::remember(
         cache.path(),
         "brand.example",
         Some(b"\x89PNG\r\n\x1a\nlogo"),

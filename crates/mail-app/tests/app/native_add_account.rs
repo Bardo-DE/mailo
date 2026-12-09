@@ -159,10 +159,10 @@ fn open(script: Script, prefill: Option<&str>) -> Window {
     let wiring = AddAccountWiring::new(seams(&script, &log), browse);
     let config = HarnessConfig::new(VIEW)
         .with_clock(Clock::Virtual)
-        .with_context(mail_client::Client::inline(
+        .with_context(mail_core::client::Client::inline(
             store,
             mail_core::mail::Clock::system(),
-            mail_client::testing::shared_runtime(),
+            mail_core::client::testing::shared_runtime(),
         ))
         .with_context(environment(ui_components::prelude::Theme::Light))
         .with_context(AddAccountOpened::new(wiring, prefill.map(str::to_owned)));

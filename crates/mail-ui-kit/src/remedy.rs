@@ -5,7 +5,7 @@
 //! person in the window has no command line to type into. A failure is told as its own words,
 //! then the step as a sentence of its own.
 
-use mail_client::CallError;
+use mail_core::client::CallError;
 use mail_logic::remedy::{Remedy, SignInWith};
 
 /// The step, as a sentence without its full stop, so it reads after the failure's own words.
@@ -61,7 +61,7 @@ pub fn plainly(said: &str, why: impl std::fmt::Display) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mail_client::Fault;
+    use mail_core::client::Fault;
     use mail_domain::OAuthIssuer;
 
     fn address() -> String {

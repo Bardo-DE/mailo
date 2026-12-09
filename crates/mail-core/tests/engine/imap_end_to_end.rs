@@ -600,10 +600,13 @@ fn engine_over(
     store: Arc<SqliteStore>,
     caps: AccountCaps,
 ) -> AccountEngine<ImapBackend> {
-    let secrets = mail_secrets::Vault::in_memory();
+    let secrets = mail_core::secrets::Vault::in_memory();
     secrets
         .blocking_set(
-            &mail_secrets::Entry::new(&acct_account(), mail_secrets::Slot::IncomingPassword),
+            &mail_core::secrets::Entry::new(
+                &acct_account(),
+                mail_core::secrets::Slot::IncomingPassword,
+            ),
             &Credential::Password(SecretText::new(PASSWORD.to_owned())),
         )
         .unwrap();
@@ -2052,7 +2055,10 @@ async fn a_listing_with_no_inbox_is_an_error_and_not_an_empty_account() {
         .refresh_caps(&cancel, now())
         .await
         .expect_err("no inbox is not a listing to keep");
-    assert!(matches!(e, mail_runtime::RuntimeError::NoInbox), "{e}");
+    assert!(
+        matches!(e, mail_core::runtime::RuntimeError::NoInbox),
+        "{e}"
+    );
     assert!(matches!(e.retry(), Retry::Fatal), "{:?}", e.retry());
     assert!(!e.retry().needs_person(), "{:?}", e.retry());
     assert!(e.to_string().contains("no Inbox"), "{e}");
@@ -2063,7 +2069,10 @@ async fn a_listing_with_no_inbox_is_an_error_and_not_an_empty_account() {
         .refresh_folders(&cancel, now())
         .await
         .expect_err("the same listing, asked for on its own");
-    assert!(matches!(e, mail_runtime::RuntimeError::NoInbox), "{e}");
+    assert!(
+        matches!(e, mail_core::runtime::RuntimeError::NoInbox),
+        "{e}"
+    );
 }
 
 /// Hearing of more than the inbox (`NOTIFY`, RFC 5465), and compressing the connection that

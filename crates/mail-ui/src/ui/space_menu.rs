@@ -10,8 +10,8 @@
 
 use crate::ui::add_account::{AddPick, Join, add_menu, offered_redirects, picked};
 use dioxus::prelude::*;
-use mail_client::Logged;
-use mail_client::profile::ProfileId;
+use mail_core::client::Logged;
+use mail_core::client::profile::ProfileId;
 use mail_domain::AccountId;
 use mail_ui_kit::appearance::WindowDirs;
 pub(in crate::ui) use mail_ui_kit::data::account_names as accounts;

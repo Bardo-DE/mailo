@@ -15,9 +15,9 @@
 //! write moves the pane's `edits`, which the pages read, so what they list follows.
 
 use dioxus::prelude::*;
-use mail_client::Client;
-use mail_client::contacts::people::Details;
-use mail_client::contacts::{CardId, GroupHome, GroupId, PersonCard};
+use mail_core::client::Client;
+use mail_core::client::contacts::people::Details;
+use mail_core::client::contacts::{CardId, GroupHome, GroupId, PersonCard};
 use mail_pim::Postal;
 use ui_components::components::content::avatar::{
     AvatarFace, AvatarShape, AvatarSize, AvatarTone, person_hue,

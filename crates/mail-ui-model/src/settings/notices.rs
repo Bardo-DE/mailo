@@ -6,7 +6,7 @@
 //! next start.
 
 use super::{MailSettings, NewMail, load};
-use mail_client::notify::{Interest, Notification, Notifier, Sound, Whom};
+use mail_core::client::notify::{Interest, Notification, Notifier, Sound, Whom};
 use settings_store_fs::ConfigRoot;
 
 /// How a notification reaches the desktop, with the sound the settings choose.
@@ -58,7 +58,7 @@ impl Notifier for Notices {
 mod tests {
     use super::*;
     use crate::settings::{NotifyFor, NotifyPlaces, change};
-    use mail_client::notify::Places;
+    use mail_core::client::notify::Places;
     use std::sync::{Arc, Mutex};
 
     fn note() -> Notification {

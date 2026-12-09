@@ -417,8 +417,8 @@ pub const PICTURES_WITHOUT_LOCATION: &str = "Smaller pictures leave out where th
 
 /// The composer's warning, before Send, of a message larger than its server takes: its size, the
 /// limit, and who set it.
-pub fn too_large(size: &str, limit: &str, said: mail_client::compose::Said) -> String {
-    use mail_client::compose::Said;
+pub fn too_large(size: &str, limit: &str, said: mail_core::client::compose::Said) -> String {
+    use mail_core::client::compose::Said;
     match said {
         Said::Server => {
             format!("This message is {size}, and its mail server takes at most {limit}.")

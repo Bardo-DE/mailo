@@ -1,6 +1,6 @@
 //! Where there is no session bus: nothing is served.
 
-use mail_client::profile::ProfileId;
+use mail_core::client::profile::ProfileId;
 
 /// Never constructed.
 #[derive(Debug, Clone)]

@@ -5,7 +5,7 @@
 //! everyone else's mail.
 
 use super::{Mail, SpaceId, Spaces};
-use mail_client::profile::ProfileId;
+use mail_core::client::profile::ProfileId;
 use mail_domain::AccountId;
 
 /// Whether forgetting an account changed the Spaces, and so whether they need writing.
@@ -74,7 +74,7 @@ pub fn forget_unknown(spaces: &mut Spaces, profile: &ProfileId, known: &[Account
 mod tests {
     use super::{Forgot, forget_account, forget_unknown};
     use crate::space::{Mail, Spaces};
-    use mail_client::profile::ProfileId;
+    use mail_core::client::profile::ProfileId;
     use mail_domain::AccountId;
     use uuid::Uuid;
 

@@ -1,6 +1,6 @@
 //! Mail fetching in the window: every account's [`Link`], as the one scheduler moves them.
 //!
-//! The client fetches (`mail_client::fetch`): it runs the one scheduler (`mail_client::schedule`,
+//! The client fetches (`mail_core::client::fetch`): it runs the one scheduler (`mail_core::client::schedule`,
 //! the loop `mailo watch` runs too), which holds every account's link and does what each asks (a
 //! pass, a cancel, a timer). [`Fetching`] is what the window shares of it, provided once by
 //! `App`: the links, where each folder opened on demand stands, and the [`Operation`] a spinner
@@ -22,12 +22,12 @@ mod scope;
 use crate::view::Shell;
 use dioxus::prelude::*;
 use jiff::Timestamp;
-use mail_client::fetch::{Announce, Fetched, Seams, Speaking};
-use mail_client::fetch::{Event, FolderFetch, Link, Trigger};
-use mail_client::schedule::Timing;
-use mail_client::sync::fresh::Pace;
-use mail_client::sync::report::Offer;
-use mail_client::{Client, Snapshot};
+use mail_core::client::fetch::{Announce, Fetched, Seams, Speaking};
+use mail_core::client::fetch::{Event, FolderFetch, Link, Trigger};
+use mail_core::client::schedule::Timing;
+use mail_core::client::sync::fresh::Pace;
+use mail_core::client::sync::report::Offer;
+use mail_core::client::{Client, Snapshot};
 use mail_domain::AccountId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -176,7 +176,7 @@ impl Fetching {
             })
             .unwrap_or_else(|| {
                 Pace::of_watch(&mail_domain::WatchMode::Poll {
-                    every: mail_client::sync::due::IDLE,
+                    every: mail_core::client::sync::due::IDLE,
                 })
             })
     }
@@ -271,7 +271,7 @@ pub fn use_status(shell: Signal<Shell>) -> Option<StatusLine> {
 /// its own window (or by `mailo account add`) is otherwise seen only as the sidebar changing. As
 /// the client keeps the accounts read; the first reading is only what was already there.
 fn announce_added() {
-    let accounts = crate::live::use_live(|| mail_client::query::Accounts);
+    let accounts = crate::live::use_live(|| mail_core::client::query::Accounts);
     let known = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<BTreeSet<AccountId>>)));
     use_effect(move || {
         let Snapshot::Ready { value, .. } = &*accounts.read() else {
@@ -361,7 +361,7 @@ pub fn use_fetching() -> Fetching {
     let ops = use_signal(BTreeMap::new);
     let held = use_signal(|| client.clone());
     let paces = crate::live::use_live(move || {
-        mail_client::query::Paces(links.read().keys().cloned().collect())
+        mail_core::client::query::Paces(links.read().keys().cloned().collect())
     });
     let fetching = use_context_provider(|| Fetching {
         links,

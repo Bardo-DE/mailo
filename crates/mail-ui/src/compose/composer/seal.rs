@@ -1,7 +1,7 @@
 //! Signing and encrypting from the composer: the warning bar that says, in words, what stands
 //! between the protection chosen and Send, and the send that seals.
 //!
-//! What stands between them is [`mail_client::pgp::check`]'s or [`mail_client::smime::check`]'s answer, the
+//! What stands between them is [`mail_core::client::pgp::check`]'s or [`mail_core::client::smime::check`]'s answer, the
 //! same one `mailo compose` gives, asked of the client as Send is pressed and never of the
 //! keyring. Signing and encrypting themselves happen in [`super::life::queue`], off the thread
 //! that draws, with an OpenPGP key's passphrase asked for in the bar when it has one. S/MIME's
@@ -14,11 +14,11 @@ use ui_components::root::common::Common;
 use dioxus::prelude::*;
 use email_crypto::openpgp::Fingerprint;
 use jiff::Timestamp;
-use mail_client::Client;
+use mail_core::client::Client;
 use mail_domain::Draft;
 
-use mail_client::pgp::PgpError;
-use mail_client::smime::SmimeError;
+use mail_core::client::pgp::PgpError;
+use mail_core::client::smime::SmimeError;
 use mail_logic::password::Password;
 use mail_ui_kit::pgp::{Busy, Passphrase, Scheme, Tried, WRONG, seams, short};
 use mail_ui_kit::press::on_primary;

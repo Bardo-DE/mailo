@@ -1,7 +1,7 @@
 //! What the sync button shows of the links behind it: a pure mapping from fetch state to the
 //! availability the UI kit draws, so it can be tested with a table.
 
-use mail_client::fetch::Link;
+use mail_core::client::fetch::Link;
 use ui_components::prelude::Availability;
 
 /// The sync button's availability: busy while any account in view is fetching.
@@ -16,7 +16,7 @@ pub fn sync_availability(links: &[&Link]) -> Availability {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mail_client::fetch::{First, Live, Step};
+    use mail_core::client::fetch::{First, Live, Step};
 
     #[test]
     fn the_sync_button_is_busy_while_any_link_runs() {

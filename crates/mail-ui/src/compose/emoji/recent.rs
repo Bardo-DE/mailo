@@ -22,7 +22,7 @@ struct Stored {
 
 /// The remembered emoji, newest first. Nothing when there is no file or it cannot be read.
 pub fn load(dir: &Path) -> Vec<&'static Emoji> {
-    let stored = mail_client::config::read_json::<Stored>(dir, FILE_NAME);
+    let stored = mail_core::client::config::read_json::<Stored>(dir, FILE_NAME);
     let mut out: Vec<&'static Emoji> = Vec::new();
     for glyph in &stored.recent {
         if let Some(emoji) = find(glyph)
@@ -40,7 +40,7 @@ pub fn save(dir: &Path, recent: &[&'static Emoji]) -> Result<(), String> {
     let stored = Stored {
         recent: recent.iter().map(|emoji| emoji.glyph.to_owned()).collect(),
     };
-    mail_client::config::write_json(dir, FILE_NAME, &stored).map_err(String::from)
+    mail_core::client::config::write_json(dir, FILE_NAME, &stored).map_err(String::from)
 }
 
 /// `recent` with `picked` first: moved there if it was already in it, and the oldest dropped

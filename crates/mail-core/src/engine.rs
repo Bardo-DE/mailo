@@ -1,10 +1,10 @@
 //! The engines that run an account: sync passes over IMAP and POP3, the outbox, and the
 //! [`schedule`]r that decides when each of them runs.
 //!
-//! They call the protocol drivers of `mail-runtime` (`fetch`, `graph`, `jmap`, `sieve`, ...) and
+//! They call the protocol drivers of `mail_core::runtime` (`fetch`, `graph`, `jmap`, `sieve`, ...) and
 //! are called by the rest of this crate; no driver calls an engine, which is why the drivers are
 //! a crate under `mail-core` and not a module in it. What a driver and an engine both speak of
-//! (the report of a pass, how a wait ends) lives in `mail_runtime::pass`.
+//! (the report of a pass, how a wait ends) lives in `crate::runtime::pass`.
 //!
 //! One account's worth of work: sync passes, and draining the outbox.
 //!
@@ -16,6 +16,15 @@
 use account_core::Credential;
 use tokio_util::sync::CancellationToken;
 
+use crate::net::NetError;
+use crate::net::Transport;
+use crate::net::time::Clock;
+use crate::runtime::error::Logged;
+use crate::runtime::error::{UnusableCredential, refused_fresh};
+use crate::runtime::pass::{OUTBOX_LOOK, first_stored, given_up};
+use crate::runtime::sending::{self, Login, Outcome, SentCopy, Then};
+use crate::runtime::{RuntimeError, SyncReport, drive, drive_within};
+use crate::secrets::tokens::{AfterRefusal, Token, TokenSource};
 use jiff::{SignedDuration, Timestamp};
 use mail_domain::AccountId;
 use mail_domain::{
@@ -24,17 +33,8 @@ use mail_domain::{
     SyncCursor, SystemFlag, Tls, UidValidity, WatchMode,
 };
 use mail_mime::Posting;
-use mail_net::NetError;
-use mail_net::Transport;
-use mail_net::time::Clock;
 use mail_proto::backend::SmtpBackend;
 use mail_proto::{Authentication, Backend, Moved, ProtoOutcome, SignIn, Submission};
-use mail_runtime::error::Logged;
-use mail_runtime::error::{UnusableCredential, refused_fresh};
-use mail_runtime::pass::{OUTBOX_LOOK, first_stored, given_up};
-use mail_runtime::sending::{self, Login, Outcome, SentCopy, Then};
-use mail_runtime::{RuntimeError, SyncReport, drive, drive_within};
-use mail_secrets::tokens::{AfterRefusal, Token, TokenSource};
 use mail_store::{Dispatch, OutboxEntry, Settle, SqliteStore, Store};
 use std::sync::Arc;
 use std::time::Duration;
@@ -172,7 +172,7 @@ pub struct AccountEngine<B: Backend> {
     account: AccountId,
     backend: B,
     store: Arc<SqliteStore>,
-    secrets: mail_secrets::Vault,
+    secrets: crate::secrets::Vault,
     cadence: Cadence,
     /// Where [`Outgoing::Graph`] posts. Graph's own address, except under test.
     graph_url: String,
@@ -182,7 +182,7 @@ pub struct AccountEngine<B: Backend> {
     tokens: Option<Arc<dyn TokenSource>>,
     /// Where an account that reads through Microsoft Graph sends its operations, in place of
     /// `backend` and a connection. `None` for every other account.
-    graph: Option<mail_runtime::graph::read::Reader>,
+    graph: Option<crate::runtime::graph::read::Reader>,
     /// The mailboxes synced in full since the last drain: the folders a message the server moved
     /// without saying where has been looked for, counted when the drain begins
     /// ([`Store::unplaced_pass`]).
@@ -202,7 +202,7 @@ pub struct AccountEngine<B: Backend> {
     since: Option<Timestamp>,
     /// What the window is about to read and fetching itself, which a body pass fetches first and
     /// around ([`AccountEngine::with_wanted`]). Nothing, for an engine nobody gave any.
-    wanted: mail_runtime::wanted::Wanted,
+    wanted: crate::runtime::wanted::Wanted,
     /// What the server was last observed to support with what the person chose laid over it
     /// ([`mail_store::AccountPrefs::over`]): folders picked for roles, and labels kept on the
     /// server or not. Read back from the store after each refresh. `None` while they chose
@@ -312,7 +312,7 @@ impl<B: Backend> AccountEngine<B> {
         plan: AccountPlan,
         backend: B,
         store: Arc<SqliteStore>,
-        secrets: mail_secrets::Vault,
+        secrets: crate::secrets::Vault,
     ) -> Self {
         Self {
             plan,
@@ -321,7 +321,7 @@ impl<B: Backend> AccountEngine<B> {
             store,
             secrets,
             cadence: Cadence::default(),
-            graph_url: mail_runtime::graph::send_mail(),
+            graph_url: crate::runtime::graph::send_mail(),
             tokens: None,
             graph: None,
             synced: Vec::new(),
@@ -329,7 +329,7 @@ impl<B: Backend> AccountEngine<B> {
             kept: None,
             sending: None,
             since: None,
-            wanted: mail_runtime::wanted::Wanted::default(),
+            wanted: crate::runtime::wanted::Wanted::default(),
             picked: None,
             also: Vec::new(),
             notify: Notify::Unasked,
@@ -338,15 +338,15 @@ impl<B: Backend> AccountEngine<B> {
     }
 
     /// Read this account through Microsoft Graph: every operation goes to `reader`, over HTTPS,
-    /// and none to the backend, which is then [`mail_runtime::graph::read::OverHttp`].
+    /// and none to the backend, which is then [`crate::runtime::graph::read::OverHttp`].
     /// Fetch bodies in the order `wanted` says, and leave out what it says the window is fetching
     /// itself. An engine without it fetches in the ordinary order.
-    pub fn with_wanted(mut self, wanted: mail_runtime::wanted::Wanted) -> Self {
+    pub fn with_wanted(mut self, wanted: crate::runtime::wanted::Wanted) -> Self {
         self.wanted = wanted;
         self
     }
 
-    pub fn with_graph_reader(mut self, reader: mail_runtime::graph::read::Reader) -> Self {
+    pub fn with_graph_reader(mut self, reader: crate::runtime::graph::read::Reader) -> Self {
         self.graph = Some(reader);
         self
     }
@@ -445,7 +445,7 @@ impl<B: Backend> AccountEngine<B> {
     }
 
     /// Open every connection to the incoming server with `dial` instead of a socket: a test's
-    /// server in memory (`mail_net::testing::memory_transport`), which a paused clock can be
+    /// server in memory (`crate::net::testing::memory_transport`), which a paused clock can be
     /// run against where a loopback socket cannot.
     pub fn with_dial(mut self, dial: Dial) -> Self {
         self.dial = Some(dial);
@@ -455,7 +455,7 @@ impl<B: Backend> AccountEngine<B> {
     /// Where the incoming server lives. `None` for an account that keeps its mail here.
     fn incoming(&self) -> Option<(&str, u16, Tls)> {
         // No socket to open for Graph or JMAP: both are HTTPS. JMAP has an engine of its own
-        // (`mail_runtime::jmap::JmapEngine`); an `AccountEngine` built for one connects nowhere.
+        // (`crate::runtime::jmap::JmapEngine`); an `AccountEngine` built for one connects nowhere.
         self.plan
             .incoming
             .server()
@@ -616,7 +616,7 @@ impl<B: Backend> AccountEngine<B> {
         // A draft's copy is made from the draft as it stands now, so what waited sends the
         // latest; one with nothing to put there any more is done with.
         if let ProtoOp::KeepDraft { draft, .. } = &op {
-            match mail_runtime::server_drafts::copy(&self.store, *draft)? {
+            match crate::runtime::server_drafts::copy(&self.store, *draft)? {
                 Some(bytes) => self.backend.stage_append(bytes),
                 None => return Ok(ProtoOutcome::Applied),
             }
@@ -625,8 +625,8 @@ impl<B: Backend> AccountEngine<B> {
         // `IDLE_REARM`; this is only the floor under that. Anything else that goes this quiet
         // is a connection that is gone.
         let quiet = match op {
-            ProtoOp::Watch { .. } => mail_runtime::IDLE_REARM + mail_runtime::drive::QUIET,
-            _ => mail_runtime::drive::QUIET,
+            ProtoOp::Watch { .. } => crate::runtime::IDLE_REARM + crate::runtime::drive::QUIET,
+            _ => crate::runtime::drive::QUIET,
         };
         // Asked last, so nothing that can fail comes between the backend agreeing to resume and
         // the operation beginning.
@@ -713,9 +713,9 @@ impl<B: Backend> AccountEngine<B> {
         // preferred where one was stored, because a few hosts really do differ.
         let credential = match &self.tokens {
             Some(tokens) => tokens.current(Token::Sending).await?,
-            None => match self.secret(mail_secrets::Slot::OutgoingPassword).await {
+            None => match self.secret(crate::secrets::Slot::OutgoingPassword).await {
                 Ok(credential) => credential,
-                Err(_) => self.secret(mail_secrets::Slot::IncomingPassword).await?,
+                Err(_) => self.secret(crate::secrets::Slot::IncomingPassword).await?,
             },
         };
         let auth = Authentication::SignIn(SignIn {
@@ -756,18 +756,18 @@ impl<B: Backend> AccountEngine<B> {
             Some(tokens) => Ok(tokens.current(token).await?),
             None => {
                 self.secret(match token {
-                    Token::Sending => mail_secrets::Slot::OutgoingPassword,
-                    Token::Incoming => mail_secrets::Slot::IncomingPassword,
+                    Token::Sending => crate::secrets::Slot::OutgoingPassword,
+                    Token::Incoming => crate::secrets::Slot::IncomingPassword,
                 })
                 .await
             }
         }
     }
 
-    async fn secret(&self, purpose: mail_secrets::Slot) -> Result<Credential, RuntimeError> {
+    async fn secret(&self, purpose: crate::secrets::Slot) -> Result<Credential, RuntimeError> {
         Ok(self
             .secrets
-            .get(&mail_secrets::Entry::new(&self.account, purpose))
+            .get(&crate::secrets::Entry::new(&self.account, purpose))
             .await?)
     }
 
@@ -800,7 +800,7 @@ impl<B: Backend> AccountEngine<B> {
         // error to compile, not a message posted to the wrong company.
         let outgoing = match &self.plan.outgoing {
             Outgoing::Nowhere => return Err(RuntimeError::NoServer("send from")),
-            // Submitted by `mail_runtime::jmap::JmapEngine`, which holds the session this needs.
+            // Submitted by `crate::runtime::jmap::JmapEngine`, which holds the session this needs.
             Outgoing::Jmap => {
                 return Err(RuntimeError::Net(NetError::Unsupported(
                     "a JMAP account sends through its JMAP engine".to_owned(),
@@ -835,7 +835,7 @@ impl<B: Backend> AccountEngine<B> {
             }
             (done, _) => done,
         };
-        sent.map_err(|e| mail_runtime::sending::redirect_refused(e, resent))
+        sent.map_err(|e| crate::runtime::sending::redirect_refused(e, resent))
     }
 
     /// Submit `posting` on `kept`, or on a new connection to `outgoing`, and keep the
@@ -914,7 +914,7 @@ impl<B: Backend> AccountEngine<B> {
             clippy::let_underscore_must_use,
             reason = "the answer is not needed: the connection closes when `kept` goes, said or not"
         )]
-        let _ = mail_net::within(SAYING_GOODBYE, "saying goodbye", goodbye).await;
+        let _ = crate::net::within(SAYING_GOODBYE, "saying goodbye", goodbye).await;
     }
 
     /// Close the connection to the incoming server the last operation finished on, saying
@@ -938,7 +938,7 @@ impl<B: Backend> AccountEngine<B> {
             clippy::let_underscore_must_use,
             reason = "the answer is not needed: the connection closes when `kept` goes, said or not"
         )]
-        let _ = mail_net::within(SAYING_GOODBYE, "saying goodbye", goodbye).await;
+        let _ = crate::net::within(SAYING_GOODBYE, "saying goodbye", goodbye).await;
     }
 
     /// The bytes a submission hands the server: frozen when the user pressed send, so a draft
@@ -962,7 +962,7 @@ impl<B: Backend> AccountEngine<B> {
     }
 
     /// Keep what was just submitted as `raw`, dated `at`, as [`Self::sent_copy`] says: kept
-    /// here in Sent (see [`mail_runtime::assemble::sent`]), or queued as an upload into the server's
+    /// here in Sent (see [`crate::runtime::assemble::sent`]), or queued as an upload into the server's
     /// Sent mailbox so that going offline or a refusal retries it like any other operation.
     ///
     /// The copy is the message that went, with the blind recipients named in a `Bcc` field
@@ -980,7 +980,7 @@ impl<B: Backend> AccountEngine<B> {
         match how {
             SentCopy::Server => Ok(None),
             SentCopy::Here => {
-                mail_runtime::assemble::sent(&self.store, self.account.clone(), copy, at)
+                crate::runtime::assemble::sent(&self.store, self.account.clone(), copy, at)
             }
             SentCopy::Upload(path) => {
                 let raw = self.store.blobs().put(&copy)?;
@@ -1022,8 +1022,8 @@ impl<B: Backend> AccountEngine<B> {
         let account_core::Credential::OAuth { access, .. } = credential else {
             return Err(UnusableCredential::GraphNeedsToken.into());
         };
-        let http = mail_net::http::http_client()?;
-        mail_runtime::graph::send_mime(&http, &self.graph_url, access.expose(), message, rcpt_to)
+        let http = crate::net::http::http_client()?;
+        crate::runtime::graph::send_mime(&http, &self.graph_url, access.expose(), message, rcpt_to)
             .await?;
         Ok(ProtoOutcome::Submitted { remote: None })
     }
@@ -1340,10 +1340,10 @@ impl<B: Backend> AccountEngine<B> {
         let role = self.role_of(&mailbox);
         match remote {
             Some(remote) => {
-                mail_runtime::assemble::appended(
+                crate::runtime::assemble::appended(
                     &self.store,
                     self.account.clone(),
-                    mail_runtime::assemble::Destination { mailbox, role },
+                    crate::runtime::assemble::Destination { mailbox, role },
                     remote,
                     bytes,
                     &flags,
@@ -1352,10 +1352,10 @@ impl<B: Backend> AccountEngine<B> {
             }
             None => {
                 let placement = mail_archive::Placement::new(role, flags, Vec::new());
-                mail_runtime::assemble::keep(
+                crate::runtime::assemble::keep(
                     &self.store,
                     self.account.clone(),
-                    vec![mail_runtime::assemble::Keep {
+                    vec![crate::runtime::assemble::Keep {
                         raw: bytes,
                         placement,
                     }],
@@ -1490,7 +1490,7 @@ impl<B: Backend> AccountEngine<B> {
     }
 
     /// Queue the removal of a sent draft's copies from the server's Drafts folder
-    /// ([`mail_runtime::server_drafts`]), where this account keeps them: an IMAP account whose server
+    /// ([`crate::runtime::server_drafts`]), where this account keeps them: an IMAP account whose server
     /// names a Drafts folder. Whether anything was queued.
     fn drop_draft_copies(
         &self,
@@ -1499,7 +1499,7 @@ impl<B: Backend> AccountEngine<B> {
     ) -> Result<bool, RuntimeError> {
         // Where the server keeps drafts, if it does: not a Graph account's, nor Gmail's.
         let Some(path) =
-            mail_runtime::server_drafts::drafts_folder(&self.plan.incoming, self.caps())
+            crate::runtime::server_drafts::drafts_folder(&self.plan.incoming, self.caps())
         else {
             return Ok(false);
         };
@@ -1513,7 +1513,7 @@ impl<B: Backend> AccountEngine<B> {
             account: self.account.clone(),
             path,
         };
-        mail_runtime::server_drafts::queue_drop(&self.store, &draft, mailbox, now)
+        crate::runtime::server_drafts::queue_drop(&self.store, &draft, mailbox, now)
     }
 
     /// The server's path for a role, where it told us one.
@@ -1599,7 +1599,7 @@ impl<B: Backend> AccountEngine<B> {
     /// nothing; re-reading on every pass would be a wasted round trip every few minutes.
     ///
     /// A Graph account whose stored interval is slower than its folders now allow is stale at
-    /// once ([`Reader::polls_behind`](mail_runtime::graph::read::Reader::polls_behind)): it was written
+    /// once ([`Reader::polls_behind`](crate::runtime::graph::read::Reader::polls_behind)): it was written
     /// when Graph was polled every minute, and would otherwise keep that for up to a day. The
     /// folders are counted as the store holds them, as [`AccountEngine::refresh_caps`] counts
     /// them, so a refresh settles it and the next pass does not ask again.
@@ -1863,17 +1863,17 @@ impl<B: Backend> AccountEngine<B> {
         items: Vec<(RemoteRef, Vec<u8>)>,
         said: Said,
         now: Timestamp,
-    ) -> Result<mail_runtime::assemble::Absorbed, RuntimeError> {
+    ) -> Result<crate::runtime::assemble::Absorbed, RuntimeError> {
         let arrivals = items
             .into_iter()
-            .map(|(remote, raw)| mail_runtime::assemble::Arrival { remote, raw })
+            .map(|(remote, raw)| crate::runtime::assemble::Arrival { remote, raw })
             .collect::<Vec<_>>();
         // Headers only: Body::Absent says the body has not arrived, rather than storing an empty
         // message that looks complete.
-        let stored = mail_runtime::assemble::absorb_counted(
+        let stored = crate::runtime::assemble::absorb_counted(
             &self.store,
             self.account.clone(),
-            mail_runtime::assemble::Destination {
+            crate::runtime::assemble::Destination {
                 mailbox: mailbox.clone(),
                 role: self.role_of(mailbox),
             },
@@ -1990,17 +1990,17 @@ impl<B: Backend> AccountEngine<B> {
         // flags, which the ingest below applies. Only the rest are new to this folder.
         let held: std::collections::HashSet<RemoteRef> =
             self.store.remote_refs(mailbox)?.into_iter().collect();
-        let new: Vec<mail_runtime::assemble::Arrival> = arrivals
+        let new: Vec<crate::runtime::assemble::Arrival> = arrivals
             .into_iter()
             .filter(|(remote, _)| !held.contains(remote))
-            .map(|(remote, raw)| mail_runtime::assemble::Arrival { remote, raw })
+            .map(|(remote, raw)| crate::runtime::assemble::Arrival { remote, raw })
             .collect();
         if !new.is_empty() {
             report.headers_fetched += new.len();
-            let stored = match mail_runtime::assemble::absorb_counted(
+            let stored = match crate::runtime::assemble::absorb_counted(
                 &self.store,
                 self.account.clone(),
-                mail_runtime::assemble::Destination {
+                crate::runtime::assemble::Destination {
                     mailbox: mailbox.clone(),
                     role: self.role_of(mailbox),
                 },
@@ -2152,13 +2152,13 @@ impl<B: Backend> AccountEngine<B> {
     ) -> Result<(usize, Vec<RemoteRef>), RuntimeError> {
         let arrivals = items
             .into_iter()
-            .map(|(remote, raw)| mail_runtime::assemble::Arrival { remote, raw })
+            .map(|(remote, raw)| crate::runtime::assemble::Arrival { remote, raw })
             .collect::<Vec<_>>();
         let count = arrivals.len();
-        let stored = mail_runtime::assemble::absorb_counted(
+        let stored = crate::runtime::assemble::absorb_counted(
             &self.store,
             self.account.clone(),
-            mail_runtime::assemble::Destination {
+            crate::runtime::assemble::Destination {
                 mailbox: mailbox.clone(),
                 role: self.role_of(mailbox),
             },
@@ -2288,14 +2288,14 @@ impl<B: Backend> AccountEngine<B> {
                 whole.push(remote);
                 continue;
             };
-            mail_runtime::assemble::absorb_rebuilt_into(
+            crate::runtime::assemble::absorb_rebuilt_into(
                 &self.store,
                 self.account.clone(),
-                mail_runtime::assemble::Destination {
+                crate::runtime::assemble::Destination {
                     mailbox: mailbox.clone(),
                     role: self.role_of(mailbox),
                 },
-                vec![mail_runtime::assemble::Arrival { remote, raw }],
+                vec![crate::runtime::assemble::Arrival { remote, raw }],
                 now,
             )?;
             report.bodies_fetched += 1;

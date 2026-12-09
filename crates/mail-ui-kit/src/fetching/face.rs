@@ -5,7 +5,7 @@
 
 use super::need::Need;
 use crate::view::Nothing;
-use mail_client::fetch::{First, Link, Pause};
+use mail_core::client::fetch::{First, Link, Pause};
 
 /// Whether the list has any rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -130,7 +130,7 @@ fn problem(link: &Link) -> Option<Problem> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mail_client::fetch::{Live, Step};
+    use mail_core::client::fetch::{Live, Step};
 
     fn t() -> jiff::Timestamp {
         jiff::civil::date(2026, 10, 1)

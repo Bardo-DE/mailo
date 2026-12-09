@@ -60,17 +60,16 @@ fn save(mut shell: Signal<Shell>, mut pages: Signal<u32>) {
     match built {
         Ok(view) => {
             let kept = view.clone();
-            mail_ui_kit::motion::keep(
-                mail_client::act::Keep::View(view),
-                move |result| match result {
+            mail_ui_kit::motion::keep(mail_core::client::act::Keep::View(view), move |result| {
+                match result {
                     Ok(_) => {
                         saved::show_kept(&mut shell.write(), &kept);
                         pages.set(1);
                         mail_ui_kit::host::Host::focus_app();
                     }
                     Err(why) => edit(shell, |draft| draft.refused = Some(why)),
-                },
-            );
+                }
+            });
         }
         Err(why) => edit(shell, |draft| draft.refused = Some(why)),
     }
@@ -82,7 +81,7 @@ fn delete(mut shell: Signal<Shell>, mut pages: Signal<u32>) {
         return;
     };
     mail_ui_kit::motion::keep(
-        mail_client::act::Keep::ForgetView(id),
+        mail_core::client::act::Keep::ForgetView(id),
         move |result| match result {
             Ok(_) => {
                 saved::show_forgotten(&mut shell.write(), id);

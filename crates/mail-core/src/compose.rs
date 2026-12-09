@@ -8,6 +8,7 @@
 use crate::account::AccountError;
 use crate::attach::AttachError;
 use crate::error::{CoreError, Logged};
+use crate::secrets::Vault;
 use email_crypto::openpgp::Fingerprint;
 use jiff::Timestamp;
 use mail_domain::AccountId;
@@ -15,7 +16,6 @@ use mail_domain::*;
 use mail_logic::editor::{FORWARDED, plain_to_flowed};
 use mail_logic::picture::PictureSize;
 use mail_logic::snooze::TimeError;
-use mail_secrets::Vault;
 use mail_store::{SqliteStore, Store};
 
 /// The recipient box's two directions: [`mail_logic::compose::addresses`], with the error a
@@ -998,7 +998,7 @@ pub fn discard(store: &SqliteStore, draft: DraftId) -> Result<String, CoreError>
     // And off the server, where its copy was kept ([`keep_on_server`]). Discarded whatever
     // becomes of that: the draft is gone here, and a copy left there is only a copy.
     if let Some(mailbox) = drafts_on_server(store, &draft.account) {
-        mail_runtime::server_drafts::queue_drop(store, &draft, mailbox, Timestamp::now())
+        crate::runtime::server_drafts::queue_drop(store, &draft, mailbox, Timestamp::now())
             .or_log("the discarded draft's copy on the server was not queued to go");
     }
     Ok(draft.subject)
@@ -1006,7 +1006,7 @@ pub fn discard(store: &SqliteStore, draft: DraftId) -> Result<String, CoreError>
 
 /// Keep the draft's latest in the server's Drafts mailbox, in place of the copy kept there
 /// before, as Apple Mail and Thunderbird do: so a draft begun here can be finished on another
-/// device. Queued, like everything sent to a server ([`mail_runtime::server_drafts`]); an upload
+/// device. Queued, like everything sent to a server ([`crate::runtime::server_drafts`]); an upload
 /// of it still waiting is replaced. Whether anything was queued.
 ///
 /// Nothing, and no error, for a draft with nowhere to go: a POP3 or local account, or a server
@@ -1034,17 +1034,17 @@ pub fn keep_on_server(
     if draft.openpgp.is_some_and(Mode::encrypts) || draft.smime.is_some_and(Mode::encrypts) {
         // Asked to be encrypted after a copy was kept: the copy in the clear goes, and the
         // upload still waiting with it, which would have put the plaintext there.
-        mail_runtime::server_drafts::queue_drop(store, &draft, mailbox, now)?;
+        crate::runtime::server_drafts::queue_drop(store, &draft, mailbox, now)?;
         return Ok(false);
     }
-    Ok(mail_runtime::server_drafts::queue_keep(
+    Ok(crate::runtime::server_drafts::queue_keep(
         store, &draft, mailbox, now,
     )?)
 }
 
 /// The Drafts mailbox `account` keeps copies of drafts in on its server: the one its server
 /// named, on an IMAP or JMAP account that is not Gmail's
-/// ([`mail_runtime::server_drafts::keeps_copies`]). See [`keep_on_server`] for why no other.
+/// ([`crate::runtime::server_drafts::keeps_copies`]). See [`keep_on_server`] for why no other.
 fn drafts_on_server(store: &SqliteStore, account: &AccountId) -> Option<MailboxRef> {
     let stored = store
         .account(account.clone())
@@ -1055,7 +1055,7 @@ fn drafts_on_server(store: &SqliteStore, account: &AccountId) -> Option<MailboxR
     let caps = stored
         .caps?
         .or_log("the capabilities of the account a draft is on could not be read")?;
-    let path = mail_runtime::server_drafts::drafts_folder(&plan.incoming, &caps)?;
+    let path = crate::runtime::server_drafts::drafts_folder(&plan.incoming, &caps)?;
     Some(MailboxRef {
         account: account.clone(),
         path,
@@ -1300,7 +1300,7 @@ impl SendError {
 /// for its passphrase named.
 pub fn send_with(
     store: &SqliteStore,
-    secrets: &mail_secrets::Vault,
+    secrets: &crate::secrets::Vault,
     ask: mail_logic::protection::Ask<'_>,
     draft: DraftId,
     now: Timestamp,
@@ -1330,7 +1330,7 @@ pub fn send_later(
 /// [`send_later`], with the keyring and the passphrase prompt named, as [`send_with`] has them.
 pub fn send_later_with(
     store: &SqliteStore,
-    secrets: &mail_secrets::Vault,
+    secrets: &crate::secrets::Vault,
     ask: mail_logic::protection::Ask<'_>,
     draft: DraftId,
     phrase: &str,
@@ -1384,7 +1384,7 @@ pub fn queue(
 /// frozen, so what the outbox holds is already signed and encrypted — see `protect::Seal`.
 pub fn queue_with(
     store: &SqliteStore,
-    secrets: &mail_secrets::Vault,
+    secrets: &crate::secrets::Vault,
     ask: mail_logic::protection::Ask<'_>,
     draft: DraftId,
     leaves: Leaves,
@@ -1399,7 +1399,7 @@ pub fn queue_with(
 /// not draw, unless `pictures` is [`PictureSize::Actual`].
 pub fn queue_sized(
     store: &SqliteStore,
-    secrets: &mail_secrets::Vault,
+    secrets: &crate::secrets::Vault,
     ask: mail_logic::protection::Ask<'_>,
     draft: DraftId,
     leaves: Leaves,
@@ -1414,7 +1414,7 @@ pub fn queue_sized(
 /// send, so a send is never queued without the reminder the person asked for or the reverse.
 pub fn queue_reminding(
     store: &SqliteStore,
-    secrets: &mail_secrets::Vault,
+    secrets: &crate::secrets::Vault,
     ask: mail_logic::protection::Ask<'_>,
     (draft, pictures): (DraftId, PictureSize),
     (leaves, remind): (Leaves, Option<Timestamp>),
@@ -1437,7 +1437,7 @@ const DECISIONS: usize = 3;
 
 fn queue_inner(
     store: &SqliteStore,
-    secrets: &mail_secrets::Vault,
+    secrets: &crate::secrets::Vault,
     ask: mail_logic::protection::Ask<'_>,
     (draft, pictures): (DraftId, PictureSize),
     (leaves, remind): (Leaves, Option<Timestamp>),
@@ -1677,7 +1677,7 @@ mod server_copy_tests {
         assert_eq!(*message_id, format!("{}@example.test", draft.id));
         // Nothing is stored for the upload: its bytes are made from the draft when it runs.
         let bytes = String::from_utf8(
-            mail_runtime::server_drafts::copy(&store, draft.id)
+            crate::runtime::server_drafts::copy(&store, draft.id)
                 .unwrap()
                 .expect("a draft being written has a copy"),
         )

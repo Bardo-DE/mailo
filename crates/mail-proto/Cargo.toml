@@ -30,7 +30,7 @@ idna = "1"
 # ships parser/gmail.rs. nom::streaming Err::Incomplete maps onto Progress::Need(Read).
 imap-proto = "0.17"
 nom = "8"
-# JMAP's requests and responses (`jmap`). Already in the lock through mail-runtime.
+# JMAP's requests and responses (`jmap`). Already in the lock through mail-core.
 serde_json.workspace = true
 
 [[test]]

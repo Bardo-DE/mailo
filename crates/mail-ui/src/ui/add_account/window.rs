@@ -19,7 +19,7 @@ use mail_ui_model::settings::ProviderMarks;
 use std::sync::Arc;
 
 use dioxus::prelude::*;
-use mail_client::Client;
+use mail_core::client::Client;
 use ui_components::spawn::Spawner;
 use ui_settings::use_environment;
 use ui_shell::accounts::model::StepTitle;
@@ -118,7 +118,8 @@ pub fn add_account_root() -> Element {
 fn AddAccountShell(wiring: Wiring, prefill: Option<String>, join: Join) -> Element {
     // The provider icons as the first window read them, fetched here too when any is missing:
     // the list offers every known provider before an account is on one.
-    let loaded = try_consume_context::<mail_client::provider::icon::Loaded>().unwrap_or_default();
+    let loaded =
+        try_consume_context::<mail_core::client::provider::icon::Loaded>().unwrap_or_default();
     let icons = use_signal(|| loaded);
     use_context_provider(|| icons);
     mail_ui_kit::provider_chip::use_fetch_missing(icons);

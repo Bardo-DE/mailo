@@ -46,10 +46,10 @@ pub fn caps() -> AccountCaps {
 }
 
 /// [`account`]'s incoming password, kept in `secrets`.
-pub fn with_password(secrets: &mail_secrets::Vault, password: &str) {
+pub fn with_password(secrets: &crate::secrets::Vault, password: &str) {
     secrets
         .blocking_set(
-            &mail_secrets::Entry::new(&account(), mail_secrets::Slot::IncomingPassword),
+            &crate::secrets::Entry::new(&account(), crate::secrets::Slot::IncomingPassword),
             &account_core::Credential::Password(account_core::SecretText::new(password.to_owned())),
         )
         .unwrap();

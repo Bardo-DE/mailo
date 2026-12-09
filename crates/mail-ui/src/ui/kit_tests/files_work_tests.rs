@@ -6,16 +6,16 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use mail_archive::maildir::INFO;
-use mail_client::testing::{SqliteStore, Store};
+use mail_core::client::testing::{SqliteStore, Store};
 use mail_domain::AccountId;
 use mail_domain::id::new_account_id;
 use mail_domain::*;
 
-use mail_client::export::Target;
-use mail_client::formats::writers;
-use mail_client::import::Source;
-use mail_client::testing::core::formats::Archive;
-use mail_client::testing::core::import::{AppleMail, Eml, Emlx, Maildir, Mbox, Thunderbird};
+use mail_core::client::export::Target;
+use mail_core::client::formats::writers;
+use mail_core::client::import::Source;
+use mail_core::client::testing::core::formats::Archive;
+use mail_core::client::testing::core::import::{AppleMail, Eml, Emlx, Maildir, Mbox, Thunderbird};
 use mail_ui_kit::files::work::{
     self, Counted, Dest, Looked, export_now, import_now, look, prefill, suggested,
 };
@@ -102,7 +102,7 @@ fn subjects(store: &SqliteStore, account: AccountId) -> Vec<String> {
 }
 
 fn the_local_account(store: &SqliteStore) -> AccountId {
-    let local = mail_client::testing::core::sync::local_accounts(store);
+    let local = mail_core::client::testing::core::sync::local_accounts(store);
     assert_eq!(local.len(), 1, "one local account: {local:?}");
     local[0].clone()
 }
@@ -124,9 +124,12 @@ fn a_maildir_is_counted_then_imported_into_local_folders() {
     let (store, dir) = fresh_store();
     let root = a_maildir(dir.path());
     let (source, count, said) = looked_mail(&root);
-    assert_eq!(source, mail_client::testing::source(&Maildir, root.clone()));
+    assert_eq!(
+        source,
+        mail_core::client::testing::source(&Maildir, root.clone())
+    );
     assert_eq!((count, said.as_str()), (3, "Maildir, 3 messages"));
-    assert!(mail_client::testing::core::sync::local_accounts(&store).is_empty());
+    assert!(mail_core::client::testing::core::sync::local_accounts(&store).is_empty());
 
     let mut seen = Vec::new();
     let done = import_now(
@@ -156,7 +159,10 @@ fn an_mbox_is_counted_then_imported_into_local_folders_once() {
     let (store, dir) = fresh_store();
     let path = an_mbox(dir.path());
     let (source, count, said) = looked_mail(&path);
-    assert_eq!(source, mail_client::testing::source(&Mbox, path.clone()));
+    assert_eq!(
+        source,
+        mail_core::client::testing::source(&Mbox, path.clone())
+    );
     assert_eq!((count, said.as_str()), (2, "mbox, 2 messages"));
 
     let done = import_now(
@@ -196,7 +202,8 @@ fn an_mbox_is_counted_then_imported_into_local_folders_once() {
 fn a_place_exports_in_each_format_and_reads_back_as_as_many_messages() {
     let built = crate::ui::fixtures::work();
     let out = tempfile::tempdir().unwrap();
-    let chosen = mail_client::testing::core::export::select(&built.store, "inbox", now()).unwrap();
+    let chosen =
+        mail_core::client::testing::core::export::select(&built.store, "inbox", now()).unwrap();
     assert!(!chosen.is_empty(), "the fixture's inbox has mail");
     assert_eq!(
         work::counted(&crate::ui::fixtures::client(&built.store), "inbox", now()),
@@ -386,7 +393,7 @@ fn the_export_opens_on_the_search_or_the_place_being_shown() {
 fn with_folders() -> (Arc<SqliteStore>, tempfile::TempDir, AccountId) {
     let (store, dir) = fresh_store();
     let add = |id: AccountId, plan: &AccountPlan| {
-        mail_client::testing::seed::seed_account_plan(
+        mail_core::client::testing::seed::seed_account_plan(
             &store,
             id.clone(),
             &plan.address,
@@ -457,7 +464,7 @@ fn imported_mail_goes_to_local_folders_or_an_imap_accounts_folder() {
         wanted
     );
     // Local folders are somewhere to import into, never an account to upload to.
-    mail_client::testing::core::account::local(&store, now()).unwrap();
+    mail_core::client::testing::core::account::local(&store, now()).unwrap();
     assert_eq!(
         work::destinations(&crate::ui::fixtures::client(&store)),
         wanted
@@ -478,15 +485,18 @@ fn imported_mail_goes_to_local_folders_or_an_imap_accounts_folder() {
 #[test]
 fn only_a_thunderbird_profile_is_said_to_bring_only_what_was_kept_offline() {
     let dir = PathBuf::from("profile");
-    let thunderbird = work::described(&mail_client::testing::source(&Thunderbird, dir.clone()), 3);
+    let thunderbird = work::described(
+        &mail_core::client::testing::source(&Thunderbird, dir.clone()),
+        3,
+    );
     let offline = mail_ui_model::copy::status::source_note(Thunderbird.slug()).unwrap();
     assert!(thunderbird.contains(offline), "{thunderbird}");
     for other in [
-        mail_client::testing::source(&AppleMail, dir.clone()),
-        mail_client::testing::source(&Emlx, dir.clone()),
-        mail_client::testing::source(&Mbox, dir.clone()),
-        mail_client::testing::source(&Maildir, dir.clone()),
-        mail_client::testing::source(&Eml, dir),
+        mail_core::client::testing::source(&AppleMail, dir.clone()),
+        mail_core::client::testing::source(&Emlx, dir.clone()),
+        mail_core::client::testing::source(&Mbox, dir.clone()),
+        mail_core::client::testing::source(&Maildir, dir.clone()),
+        mail_core::client::testing::source(&Eml, dir),
     ] {
         let said = work::described(&other, 3);
         assert!(!said.contains(offline), "{said}");
@@ -495,7 +505,7 @@ fn only_a_thunderbird_profile_is_said_to_bring_only_what_was_kept_offline() {
 
 #[test]
 fn every_format_the_sheets_offer_has_its_own_words() {
-    let kinds: Vec<_> = mail_client::testing::core::formats::ARCHIVES
+    let kinds: Vec<_> = mail_core::client::testing::core::formats::ARCHIVES
         .iter()
         .map(|format| mail_ui_model::copy::status::source_kind(format.slug()))
         .collect();

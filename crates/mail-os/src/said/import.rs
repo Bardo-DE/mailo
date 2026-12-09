@@ -1,6 +1,6 @@
 //! What an import did, in words: the command line prints it, the window shows it.
 
-use mail_client::import::{Destination, Imported};
+use mail_core::client::import::{Destination, Imported};
 
 /// What an import says when it is done.
 pub fn said(total: &Imported, into: &Destination) -> String {

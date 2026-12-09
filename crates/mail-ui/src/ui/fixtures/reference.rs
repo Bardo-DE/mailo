@@ -5,7 +5,7 @@
 //! institution or a real person's mailbox.
 
 use super::store::gmail_caps;
-use mail_client::testing::{SqliteStore, Store};
+use mail_core::client::testing::{SqliteStore, Store};
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
@@ -261,7 +261,7 @@ pub(in crate::ui) fn work() -> Work {
                 email: "ci@example.com".to_owned(),
             },
         ],
-        profile: mail_client::profile::ProfileId::default(),
+        profile: mail_core::client::profile::ProfileId::default(),
     };
     let spaces = space::built(vec![("Work".to_owned(), work, mail)], 0);
     space::save(
@@ -317,9 +317,14 @@ fn insert_account(store: &SqliteStore, id: AccountId, address: &str, host: &str,
         },
         identities: Vec::new(),
     };
-    mail_client::testing::seed::seed_account_plan(store, id.clone(), address, &plan, None);
-    mail_client::testing::seed::seed_caps(store, id.clone(), &gmail_caps(), jiff::Timestamp::now())
-        .unwrap();
+    mail_core::client::testing::seed::seed_account_plan(store, id.clone(), address, &plan, None);
+    mail_core::client::testing::seed::seed_caps(
+        store,
+        id.clone(),
+        &gmail_caps(),
+        jiff::Timestamp::now(),
+    )
+    .unwrap();
 }
 
 fn at(days: i64, hour: u32, min: u32) -> jiff::Timestamp {

@@ -51,7 +51,7 @@ fn partly(coverage: Option<Coverage>, out: &mut Vec<Said>) {
 }
 
 /// What the reader says about an OpenPGP message.
-pub fn said(protected: &mail_client::pgp::Protected) -> Vec<Said> {
+pub fn said(protected: &mail_core::client::pgp::Protected) -> Vec<Said> {
     let mut out = Vec::new();
     out.push(match &protected.encryption {
         Encryption::NotEncrypted => line(Tone::Plain, words::NOT_ENCRYPTED),
@@ -112,7 +112,7 @@ pub fn whose(cert: &SmimeCert) -> String {
 }
 
 /// What the reader says about an S/MIME message.
-pub fn said_smime(protected: &mail_client::smime::Protected) -> Vec<Said> {
+pub fn said_smime(protected: &mail_core::client::smime::Protected) -> Vec<Said> {
     let mut out = Vec::new();
     out.push(match &protected.encryption {
         SmimeEncryption::NotEncrypted => line(Tone::Plain, words::NOT_ENCRYPTED),

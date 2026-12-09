@@ -4,7 +4,7 @@ use super::open_thread;
 use crate::ui::app::App;
 use crate::ui::fixtures::{dispatching, realistic, rebuild_into, settle_quiet, thread_like};
 use dioxus::dioxus_core::VirtualDom;
-use mail_client::testing::{SqliteStore, Store as _};
+use mail_core::client::testing::{SqliteStore, Store as _};
 use mail_domain::ThreadId;
 use mail_ui_kit::view::Shell;
 use mail_ui_model::ask::{Archive, Mailto, Open, Thread};
@@ -133,7 +133,7 @@ fn a_window_started_on_a_thread_opens_in_the_space_that_holds_its_account() {
 #[test]
 fn a_mailto_link_saves_the_draft_it_asks_for() {
     let (store, _dir) = realistic();
-    let accounts = mail_client::testing::core::compose::sending_accounts(&store);
+    let accounts = mail_core::client::testing::core::compose::sending_accounts(&store);
     let Some(account) = accounts.first().map(|(_, id)| id.clone()) else {
         panic!("the fixture has no sending account");
     };
@@ -206,7 +206,7 @@ async fn a_window_started_on_an_archive_archives_it_and_offers_undo() {
     use mail_domain::MailboxRole;
     dispatching();
     let built = work();
-    let in_inbox = |store: &mail_client::testing::SqliteStore| {
+    let in_inbox = |store: &mail_core::client::testing::SqliteStore| {
         store
             .thread(built.dana)
             .unwrap()

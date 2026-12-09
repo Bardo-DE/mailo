@@ -245,7 +245,7 @@ fn write(
     }
 
     // `Date` is the draft's own timestamp. Leaving it unset makes mail-builder call
-    // `SystemTime::now()`, and a library below `mail-runtime` does not read the clock.
+    // `SystemTime::now()`, and a library below `mail_core::runtime` does not read the clock.
     let mut builder = MessageBuilder::new()
         .from(mail_addr(&identity.from))
         .subject(draft.subject.as_str())

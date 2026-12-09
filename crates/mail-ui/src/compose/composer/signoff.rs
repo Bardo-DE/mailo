@@ -7,8 +7,8 @@
 //! is drawn while the identity has a signature to pick, so an account with none is asked nothing.
 
 use dioxus::prelude::*;
-use mail_client::Client;
-use mail_client::signature::{self, Placement};
+use mail_core::client::Client;
+use mail_core::client::signature::{self, Placement};
 use mail_domain::{Draft, Signature, SignatureId};
 use mail_logic::editor::{Caret, Doc, apply};
 

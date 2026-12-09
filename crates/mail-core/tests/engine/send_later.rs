@@ -10,10 +10,10 @@ use account_core::SecretText;
 use jiff::{SignedDuration, Timestamp};
 use mail_core::engine::AccountEngine;
 use mail_core::engine::Cadence;
+use mail_core::runtime::Woke;
 use mail_domain::*;
 use mail_mime::posting;
 use mail_proto::{Backend, IoNeed, IoReady, Progress, ProtoOutcome};
-use mail_runtime::Woke;
 use mail_store::{SqliteStore, Store};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -199,10 +199,13 @@ async fn fixture(watch: WatchMode) -> Fixture {
             None,
         );
     }
-    let secrets = mail_secrets::Vault::in_memory();
+    let secrets = mail_core::secrets::Vault::in_memory();
     secrets
         .blocking_set(
-            &mail_secrets::Entry::new(&acct_account(), mail_secrets::Slot::IncomingPassword),
+            &mail_core::secrets::Entry::new(
+                &acct_account(),
+                mail_core::secrets::Slot::IncomingPassword,
+            ),
             &Credential::Password(SecretText::new("s3cr3t".to_owned())),
         )
         .unwrap();
@@ -381,7 +384,13 @@ async fn the_date_it_carries_is_when_it_left_not_when_it_was_written() {
 }
 
 /// Wait with a poll interval far longer than the test, for a send due in a moment.
-async fn woken_for(mode: WatchMode) -> (Result<Woke, mail_runtime::RuntimeError>, Duration, bool) {
+async fn woken_for(
+    mode: WatchMode,
+) -> (
+    Result<Woke, mail_core::runtime::RuntimeError>,
+    Duration,
+    bool,
+) {
     let mut it = fixture(mode).await;
     // The clock starts where the due time is taken, not after the send is filed: on a loaded
     // runner filing it took over 100 ms, and a wake exactly on time then read as early.

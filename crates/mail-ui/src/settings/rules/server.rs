@@ -8,16 +8,16 @@
 //! A vacation reply kept where a JMAP or Graph server keeps one (`rules::server::away_server`)
 //! is set there instead, through [`AwaySetter`], a context for the same reason.
 
-use mail_client::Client;
-use mail_client::rules::server::AwayServer;
+use mail_core::client::Client;
+use mail_core::client::rules::server::AwayServer;
 use mail_domain::AccountPlan;
 use mail_proto::sieve::Pushed;
 use std::sync::Arc;
 
-use mail_client::sync::Configured;
+use mail_core::client::sync::Configured;
 use mail_ui_kit::data::AccountRow;
 
-/// Install an account's script: [`mail_client::RuleOps::push`], with the takeover decided. Given the
+/// Install an account's script: [`mail_core::client::RuleOps::push`], with the takeover decided. Given the
 /// client by `Arc`, which is what a `Mail` is made over.
 pub type Push =
     Arc<dyn Fn(&Client, &Configured, jiff::Timestamp) -> Result<Pushed, String> + Send + Sync>;
@@ -77,7 +77,7 @@ impl AwaySetter {
     /// The server, signed in to as `mailo vacation on` signs in.
     #[cfg(not(any(test, feature = "testing")))]
     pub fn server() -> Self {
-        use mail_client::rules::server::PushDone;
+        use mail_core::client::rules::server::PushDone;
         Self(Arc::new(|client, account| {
             match client.net().put_away(account) {
                 PushDone::NotPushed(why) => Err(mail_ui_kit::remedy::told(why)),
@@ -102,7 +102,7 @@ impl AwaySetter {
 /// Where the account's vacation reply is kept on its server, or why it has nowhere to go, in a
 /// sentence.
 pub fn reach_away(plan: &AccountPlan) -> Result<AwayServer, String> {
-    mail_client::rules::server::away_server(plan).map_err(|why| why.to_string())
+    mail_core::client::rules::server::away_server(plan).map_err(|why| why.to_string())
 }
 
 /// Set `row`'s kept reply on its JMAP or Graph server through `set`. Blocking.
@@ -129,11 +129,11 @@ pub fn configured(client: &Client, row: &AccountRow, now: jiff::Timestamp) -> Co
         address: row.address.clone(),
         plan: row.plan.clone(),
         caps: client.stored().caps(row.id.clone(), now),
-        keep: mail_client::offline::Keep::default(),
-        every: mail_client::offline::Every::default(),
-        window: mail_client::offline::Window::default(),
-        remove: mail_client::offline::Remove::default(),
-        junk: mail_client::junk::Policy::default(),
+        keep: mail_core::client::offline::Keep::default(),
+        every: mail_core::client::offline::Every::default(),
+        window: mail_core::client::offline::Window::default(),
+        remove: mail_core::client::offline::Remove::default(),
+        junk: mail_core::client::junk::Policy::default(),
     }
 }
 

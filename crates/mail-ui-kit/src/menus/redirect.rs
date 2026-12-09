@@ -13,7 +13,7 @@ use crate::motion::{Follow, Restore, tell};
 use crate::ops::newest;
 use crate::view::Shell;
 use dioxus::prelude::*;
-use mail_client::Client;
+use mail_core::client::Client;
 use mail_domain::*;
 use mail_ui_model::copy;
 use ui_components::base::geometry::placement::{Align, Side};
@@ -26,7 +26,8 @@ use ui_components::root::pass_through::ExtraClass;
 
 /// What pressing Return with `typed` in the field comes to: the addresses, or why there are none.
 pub(super) fn recipients(typed: &str) -> Result<Vec<Address>, String> {
-    let to = mail_client::compose::addresses::parse_addresses(typed).map_err(|e| e.to_string())?;
+    let to =
+        mail_core::client::compose::addresses::parse_addresses(typed).map_err(|e| e.to_string())?;
     if to.is_empty() {
         return Err(copy::fields::REDIRECT_HELP.to_owned());
     }

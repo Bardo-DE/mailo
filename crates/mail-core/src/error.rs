@@ -31,7 +31,7 @@ pub enum CoreError {
     #[error(transparent)]
     Store(#[from] mail_store::StoreError),
     #[error(transparent)]
-    Runtime(#[from] mail_runtime::RuntimeError),
+    Runtime(#[from] crate::runtime::RuntimeError),
     #[error(transparent)]
     Mime(#[from] mail_mime::MimeError),
     #[error(transparent)]
@@ -45,12 +45,12 @@ pub enum CoreError {
     #[error(transparent)]
     Regex(#[from] regex::Error),
     #[error(transparent)]
-    Vault(#[from] mail_secrets::VaultError),
+    Vault(#[from] crate::secrets::VaultError),
     #[error(transparent)]
     Calendar(#[from] account_calendar::CalendarError),
     /// A push relay's address that cannot be one (`sync::graph_push::set_relay`).
     #[error(transparent)]
-    Relay(#[from] mail_runtime::graph::push::RelayRefused),
+    Relay(#[from] crate::runtime::graph::push::RelayRefused),
     #[error(transparent)]
     ProfileId(#[from] mail_logic::profile::NotAProfileId),
     /// A recipient the box could not read as an address.
@@ -118,19 +118,19 @@ impl CoreError {
     }
 
     /// A credential of `address` that could not be read: a sign-in to ask for when it is not
-    /// there, a wait when the keyring did not answer ([`mail_secrets::SecretTrouble`] decides).
+    /// there, a wait when the keyring did not answer ([`crate::secrets::SecretTrouble`] decides).
     pub(crate) fn unread_credential(
         address: &str,
         auth: &mail_domain::AuthPlan,
-        trouble: mail_secrets::SecretTrouble,
+        trouble: crate::secrets::SecretTrouble,
     ) -> Self {
         match trouble {
-            mail_secrets::SecretTrouble::Absent => AccountError::NoCredential {
+            crate::secrets::SecretTrouble::Absent => AccountError::NoCredential {
                 address: address.to_owned(),
                 auth: auth.clone(),
             }
             .into(),
-            mail_secrets::SecretTrouble::Unreachable(why) => AccountError::KeyringUnreachable {
+            crate::secrets::SecretTrouble::Unreachable(why) => AccountError::KeyringUnreachable {
                 address: address.to_owned(),
                 why,
             }
@@ -145,17 +145,17 @@ impl CoreError {
     }
 }
 
-pub(crate) use mail_runtime::Logged;
+pub(crate) use crate::runtime::Logged;
 
-impl From<mail_secrets::CredentialError> for CoreError {
-    fn from(error: mail_secrets::CredentialError) -> Self {
+impl From<crate::secrets::CredentialError> for CoreError {
+    fn from(error: crate::secrets::CredentialError) -> Self {
         CoreError::Runtime(error.into())
     }
 }
 
-impl From<mail_runtime::unsubscribe::UnsubscribeFailure> for CoreError {
-    fn from(failure: mail_runtime::unsubscribe::UnsubscribeFailure) -> Self {
-        CoreError::Runtime(mail_runtime::RuntimeError::Unsubscribe(failure))
+impl From<crate::runtime::unsubscribe::UnsubscribeFailure> for CoreError {
+    fn from(failure: crate::runtime::unsubscribe::UnsubscribeFailure) -> Self {
+        CoreError::Runtime(crate::runtime::RuntimeError::Unsubscribe(failure))
     }
 }
 
@@ -165,10 +165,10 @@ impl Retryable for CoreError {
             CoreError::Store(e) => e.retry(),
             CoreError::Runtime(e) => e.retry(),
             CoreError::Mime(e) => e.retry(),
-            CoreError::Proto(e) => mail_runtime::error::proto_retry(e),
-            CoreError::Vault(e) => mail_secrets::SecretTrouble::of_vault(e).retry(),
+            CoreError::Proto(e) => crate::runtime::error::proto_retry(e),
+            CoreError::Vault(e) => crate::secrets::SecretTrouble::of_vault(e).retry(),
             CoreError::Account(AccountError::KeyringUnreachable { why, .. }) => {
-                mail_secrets::SecretTrouble::Unreachable(why).retry()
+                crate::secrets::SecretTrouble::Unreachable(why).retry()
             }
             CoreError::Sync(SyncError::Pass { retry, .. }) => retry.clone(),
             // A refusal of ours, or a fact about bytes already in hand: asking again gets the
@@ -181,7 +181,7 @@ impl Retryable for CoreError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mail_secrets::{SecretTrouble, VaultError};
+    use crate::secrets::{SecretTrouble, VaultError};
 
     fn read_failed(why: VaultError) -> SecretTrouble {
         SecretTrouble::of_vault(&why)

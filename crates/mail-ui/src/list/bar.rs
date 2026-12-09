@@ -6,7 +6,7 @@
 
 use crate::list::server_search::Asked;
 use dioxus::prelude::*;
-use mail_client::search;
+use mail_core::client::search;
 use mail_domain::AccountId;
 use mail_ui_kit::press::on_primary;
 use mail_ui_kit::summon::summon;

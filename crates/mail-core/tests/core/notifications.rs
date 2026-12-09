@@ -436,7 +436,7 @@ fn raw(uid: u32, from: &str, subject: &str, date: Timestamp) -> String {
     )
 }
 
-/// An IMAP server on a real socket, after the one in `mail-runtime/tests/runtime/imap_end_to_end.rs`:
+/// An IMAP server on a real socket, after the one in `mail-core/tests/runtime/imap_end_to_end.rs`:
 /// only as much of RFC 3501 as the client uses, with a maildrop that can grow, and an IDLE that
 /// reports the moment it does.
 ///
@@ -609,7 +609,7 @@ fn engine(port: u16, store: Arc<SqliteStore>) -> AccountEngine<ImapBackend> {
         plan(port),
         backend,
         store,
-        mail_secrets::Vault::in_memory(),
+        mail_core::secrets::Vault::in_memory(),
     )
 }
 

@@ -1,7 +1,7 @@
 //! Saved views, as the editor holds one and as the store keeps it.
 //!
 //! A view is a search that stays: its filter and how its list is grouped. It is a sidebar place
-//! ([`crate::view::saved_place`]) and a row in the store ([`mail_client::Store::views`]). Free
+//! ([`crate::view::saved_place`]) and a row in the store ([`mail_core::client::Store::views`]). Free
 //! of Dioxus, like [`crate::view`]: turning what was typed into a [`View`] can be wrong
 //! without a window.
 

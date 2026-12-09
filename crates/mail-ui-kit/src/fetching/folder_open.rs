@@ -5,9 +5,9 @@
 //! decides when, and keeps where each folder stands). What does the fetching is a context,
 //! [`Fetcher`], so a test can count what the window asks for without a server.
 
-use mail_client::Client;
-/// Fetch one folder now: the signature of [`mail_client::SyncOps::folder_now`].
-pub use mail_client::fetch::FetchFolder as Fetch;
+use mail_core::client::Client;
+/// Fetch one folder now: the signature of [`mail_core::client::SyncOps::folder_now`].
+pub use mail_core::client::fetch::FetchFolder as Fetch;
 use std::sync::Arc;
 
 /// What fetches a folder. The real one unless a test provided its own.
@@ -15,7 +15,7 @@ use std::sync::Arc;
 pub struct Fetcher(pub Fetch);
 
 impl Fetcher {
-    /// The server, through [`mail_client::SyncOps::folder_now`].
+    /// The server, through [`mail_core::client::SyncOps::folder_now`].
     #[cfg(not(any(test, feature = "testing")))]
     pub fn server(client: &Client) -> Self {
         // The client keeps this closure (it is one of its seams), so it holds the client weakly:

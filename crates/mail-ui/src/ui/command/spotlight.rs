@@ -22,7 +22,7 @@ use super::panel::{Drawn, Fetch, World, panel_rows};
 use super::sections::{completion, lights};
 use super::suggest::suggestions;
 use dioxus::prelude::*;
-use mail_client::search::without_operator;
+use mail_core::client::search::without_operator;
 use mail_ui_kit::menu::anchor_at;
 use mail_ui_kit::space::Spaces;
 use mail_ui_kit::view::{Bar, BarListing, BarOpen, Shell};

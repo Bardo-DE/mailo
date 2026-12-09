@@ -2,7 +2,7 @@
 
 use super::lit::{Landing, Under, lit};
 use dioxus::prelude::*;
-use mail_client::query::{self};
+use mail_core::client::query::{self};
 use mail_domain::*;
 use mail_logic::mailbox_filter::{for_role, pending_snooze};
 use mail_ui_kit::common::tagged;

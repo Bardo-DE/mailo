@@ -6,7 +6,7 @@
 //! store sends [`Committed`] to every subscriber. A commit that named nothing says [`Topics::ALL`],
 //! so a write that forgot to say what it touched costs a recount, never a stale window.
 //!
-//! The listener is `mail-client`, which reads again what depends on what changed. The store
+//! The listener is `mail_core::client`, which reads again what depends on what changed. The store
 //! itself never waits on a listener: a subscriber is a channel, and sending to one does not block.
 
 use parking_lot::Mutex;

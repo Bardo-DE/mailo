@@ -7,7 +7,7 @@
 //! other choices are. The list's ⋯ and the search bar's panel both turn it here.
 
 use dioxus::prelude::*;
-use mail_client::conversation::{kept_single, saved_of, saved_place};
+use mail_core::client::conversation::{kept_single, saved_of, saved_place};
 use mail_domain::Threading;
 use mail_ui_kit::view::Shell;
 
@@ -40,17 +40,20 @@ pub fn turn(mut shell: Signal<Shell>) {
                 ..view.clone()
             };
             // Written off the thread that draws; the list turns once the view is kept.
-            mail_ui_kit::motion::keep(mail_client::act::Keep::View(view.clone()), move |result| {
-                if let Err(why) = result {
-                    log::warn!("Organise by Conversation was not kept in the view: {why}");
-                    return;
-                }
-                let mut write = shell.write();
-                if let Some(place) = write.places.get_mut(at) {
-                    *place = saved_place(&view);
-                }
-                write.focus = None;
-            });
+            mail_ui_kit::motion::keep(
+                mail_core::client::act::Keep::View(view.clone()),
+                move |result| {
+                    if let Err(why) = result {
+                        log::warn!("Organise by Conversation was not kept in the view: {why}");
+                        return;
+                    }
+                    let mut write = shell.write();
+                    if let Some(place) = write.places.get_mut(at) {
+                        *place = saved_place(&view);
+                    }
+                    write.focus = None;
+                },
+            );
         }
         None => {
             {

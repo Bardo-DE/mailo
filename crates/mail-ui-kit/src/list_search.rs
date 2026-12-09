@@ -1,7 +1,7 @@
 //! The list box, as the client is asked it.
 //!
-//! A search is the client's ([`mail_client::query::Conversations::Searched`]), which runs
-//! [`mail_client::search::search_list`], the function `mailo search` calls, with the window's label
+//! A search is the client's ([`mail_core::client::query::Conversations::Searched`]), which runs
+//! [`mail_core::client::search::search_list`], the function `mailo search` calls, with the window's label
 //! index, over the accounts the Space shows. So `from:`, a prefix, a phrase and `re:/…/` mean the
 //! same thing in the list, in the search bar's panel and in the terminal. The rows are the
 //! matches in date order, paginated like a place; above them, a strip of the few top results
@@ -12,8 +12,8 @@
 //! mail that would look like a search and not be one.
 
 use crate::view::{Listing, Shell};
-use mail_client::query::{Conversations, Found, How};
-use mail_client::search::{self, Highlight};
+use mail_core::client::query::{Conversations, Found, How};
+use mail_core::client::search::{self, Highlight};
 use mail_domain::AccountId;
 use mail_domain::{Filter, LabelId, MessageId, Query, ThreadSummary};
 use std::ops::Range;
@@ -141,7 +141,7 @@ impl Request {
                 // Not conversations: the list draws them from elsewhere.
                 Listing::Drafts | Listing::Scheduled => Conversations::None,
             },
-            Request::Search(search) => Conversations::Searched(mail_client::query::Search {
+            Request::Search(search) => Conversations::Searched(mail_core::client::query::Search {
                 input: search.input.clone(),
                 labels: search.labels.clone(),
                 accounts: search.accounts.clone(),

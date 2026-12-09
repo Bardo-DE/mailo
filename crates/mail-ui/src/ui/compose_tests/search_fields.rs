@@ -15,11 +15,11 @@ use mail_ui_model::copy;
 fn opened() -> (
     Window,
     Seen,
-    std::sync::Arc<mail_client::testing::SqliteStore>,
+    std::sync::Arc<mail_core::client::testing::SqliteStore>,
     tempfile::TempDir,
 ) {
     let (store, dir) = seeded();
-    let draft = mail_client::testing::core::compose::draft_new(
+    let draft = mail_core::client::testing::core::compose::draft_new(
         &store,
         acct_account(),
         &[],

@@ -77,7 +77,7 @@ pub fn admits(draft: &Draft, has_server: bool) -> Result<(), CoreError> {
     // Refused before anything is built or queued: an entry in the outbox of an account with no
     // server would sit there for ever, and the draft would say "queued" the whole time.
     if !has_server {
-        return Err(mail_runtime::RuntimeError::NoServer("send from").into());
+        return Err(crate::runtime::RuntimeError::NoServer("send from").into());
     }
     Ok(())
 }
@@ -107,7 +107,7 @@ impl Keys {
 /// sender's own, a recipient with nothing to be encrypted to, blind recipients under encryption.
 pub fn keys(
     store: &SqliteStore,
-    secrets: &mail_secrets::Vault,
+    secrets: &crate::secrets::Vault,
     ask: Ask<'_>,
     snapshot: &Snapshot,
     now: Timestamp,

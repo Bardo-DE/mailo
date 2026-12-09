@@ -79,7 +79,7 @@ pub fn Accounts(shell: Signal<Shell>) -> Element {
 #[component]
 fn Root(shell: Signal<Shell>) -> Element {
     // Read again when an account comes or goes.
-    let _ = mail_ui_kit::live::moved_for(mail_client::Topics::ACCOUNTS);
+    let _ = mail_ui_kit::live::moved_for(mail_core::client::Topics::ACCOUNTS);
     let adding = use_adding();
     let rows = mail_ui_kit::data::use_account_rows()();
     // Add Account… is a list of its own under the accounts, as New Space is under the Spaces. With

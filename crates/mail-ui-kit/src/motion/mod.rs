@@ -8,7 +8,7 @@
 //!   `List` plays the exit for a key that stops being listed and closes the gap;
 //! - the undo toast is up because an op was applied, and it names it (the UI kit's `ToastHost`).
 //!
-//! **The row leaves on the press.** The write goes to the client (`mail_client::Act`), which
+//! **The row leaves on the press.** The write goes to the client (`mail_core::client::Act`), which
 //! applies it off the thread that draws; the list stops drawing what it takes out at once
 //! (`list_query::hide`), and the undo and the toast that names it come when it is done.
 
@@ -21,9 +21,9 @@ pub use toast::Toast;
 use crate::ops::resolve;
 use crate::view::Shell;
 use dioxus::prelude::*;
-use mail_client::Client;
-use mail_client::act::{Keep, TookBack};
-use mail_client::{Acted, Destroy, Perform, TakeBack, Ticket};
+use mail_core::client::Client;
+use mail_core::client::act::{Keep, TookBack};
+use mail_core::client::{Acted, Destroy, Perform, TakeBack, Ticket};
 use mail_domain::*;
 use mail_logic::undo::{Undo, UndoHandle};
 use mail_ui_model::copy;
@@ -115,7 +115,7 @@ pub enum Restore {
     Cert(SmimeCert),
     Signature(Signature),
     /// A redirect still in its grace period: Undo withdraws it.
-    Redirect(mail_client::compose::Redirected),
+    Redirect(mail_core::client::compose::Redirected),
 }
 
 impl Restore {
@@ -565,7 +565,7 @@ pub fn record_through(
 
 /// Apply what a button means to each of `threads`, as one gesture ([`act_all`]).
 ///
-/// Resolved per conversation, and only where that conversation allows it (`mail_client::conversation::offers`):
+/// Resolved per conversation, and only where that conversation allows it (`mail_core::client::conversation::offers`):
 /// archiving a selection that holds something already archived archives the rest and leaves
 /// that one be, and its undo does not "restore" what the gesture never moved.
 pub fn act_kind_all(
@@ -578,7 +578,7 @@ pub fn act_kind_all(
         .iter()
         .filter_map(|thread| {
             let loaded = client.stored().thread(*thread).ok()?;
-            mail_client::conversation::offers(&loaded.summary, kind)
+            mail_core::client::conversation::offers(&loaded.summary, kind)
                 .then(|| resolve(client, *thread, kind))
                 .flatten()
                 .map(|op| (*thread, op))

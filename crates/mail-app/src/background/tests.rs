@@ -38,11 +38,11 @@ fn the_app_s_lock_is_the_watch_s_own_and_refuses_a_second_holder() {
     // A lock in a scratch directory, never the person's: the app's claim and a `mailo watch`'s
     // are the same claim, so whichever comes second waits.
     let scratch = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    let agent = mail_agent::ipc::local::Agent::within("mailo-bg-test", scratch.path())
+    let agent = mail_core::agent::ipc::local::Agent::within("mailo-bg-test", scratch.path())
         .unwrap_or_else(|e| panic!("{e}"));
-    let first = step(mail_agent::ipc::watching::claim_at(&agent));
+    let first = step(mail_core::agent::ipc::watching::claim_at(&agent));
     assert!(matches!(first, Step::Watch(_)), "{first:?}");
-    let second = step(mail_agent::ipc::watching::claim_at(&agent));
+    let second = step(mail_core::agent::ipc::watching::claim_at(&agent));
     assert!(matches!(second, Step::Wait), "{second:?}");
 }
 

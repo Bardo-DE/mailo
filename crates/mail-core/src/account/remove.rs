@@ -28,7 +28,7 @@ pub struct Removed {
 /// Remove `account` and everything kept of it here. See the module's words for the order.
 pub async fn remove(
     store: &SqliteStore,
-    secrets: &mail_secrets::Vault,
+    secrets: &crate::secrets::Vault,
     account: AccountId,
 ) -> Result<Removed, RemoveError> {
     let stored = store

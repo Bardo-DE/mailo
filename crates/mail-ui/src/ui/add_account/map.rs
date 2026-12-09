@@ -3,7 +3,7 @@
 //! is told. The same mapping the shell's accounts sheet makes (`shell-overlays/src/accounts_sheet`), in
 //! this window: the sheet is controlled, so the window owns every value a step shows (what is
 //! typed, the cursor, the switches) in a [`Draft`], which with its transitions
-//! (`mail_client::account::draft`: what a view, a draft and an action make of each other) is
+//! (`mail_core::client::account::draft`: what a view, a draft and an action make of each other) is
 //! `mail-core`'s. What is here is the other half, the mapping to and from the parts. Nothing
 //! here draws, reads a secret store or talks to a service.
 //!
@@ -37,8 +37,8 @@ use account_sheet::{
     FieldKind, FieldProblem, FieldSpec, FieldValue, ProblemKind, RowKind, ServiceState, SheetView,
     SignInFault,
 };
-pub(super) use mail_client::account::draft::{Action, Out, Sheet, acted, shown};
-use mail_client::account::draft::{
+pub(super) use mail_core::client::account::draft::{Action, Out, Sheet, acted, shown};
+use mail_core::client::account::draft::{
     CopyMark, Draft, FieldDraft, ListKey, is_manual, problem_of, retries,
 };
 use ui_components::components::content::provider_mark::MarkProvider;

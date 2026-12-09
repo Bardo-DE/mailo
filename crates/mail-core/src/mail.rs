@@ -22,10 +22,10 @@
 
 use crate::environment::Environment;
 use crate::error::Logged;
-pub use mail_net::time::Clock;
+pub use crate::net::time::Clock;
 
+use crate::secrets::{ClientRegistry, Vault};
 use jiff::Timestamp;
-use mail_secrets::{ClientRegistry, Vault};
 use mail_store::SqliteStore;
 use std::sync::Arc;
 use tokio::runtime::Handle;
@@ -36,14 +36,14 @@ use tokio::runtime::Handle;
 /// A handle starts with none at hand ([`OAuthClients::default`]): every OAuth sign-in it starts
 /// stops at "needs a client id", and nothing reaches an issuer. The program hands it
 /// [`OAuthClients::here`], this installation's; a test hands it the clients it means to have
-/// (`mail_secrets::testing::fake_clients`), or none on purpose.
+/// (`crate::secrets::testing::fake_clients`), or none on purpose.
 #[derive(Debug, Clone)]
 pub enum OAuthClients {
     /// Exactly these.
     Given(ClientRegistry),
     /// Read from these files at each use, so a client a sign-in records, or one set up in the accounts service's
     /// Settings while the program runs, is the next sign-in's and the next renewal's.
-    Files(mail_secrets::clients::Files),
+    Files(crate::secrets::clients::Files),
 }
 
 impl Default for OAuthClients {
@@ -58,7 +58,7 @@ impl OAuthClients {
     /// `oauth.json`. For the program's edge alone: a test that called it
     /// would sign in as mailo with whatever the machine it runs on has set up.
     pub fn here() -> Self {
-        OAuthClients::Files(mail_secrets::clients::Files::here())
+        OAuthClients::Files(crate::secrets::clients::Files::here())
     }
 
     /// The registry now. One that cannot be read is an error, never read as empty (that would
@@ -66,14 +66,14 @@ impl OAuthClients {
     pub fn load(&self) -> Result<ClientRegistry, crate::CoreError> {
         match self {
             OAuthClients::Given(clients) => Ok(clients.clone()),
-            OAuthClients::Files(files) => Ok(mail_secrets::clients::load(files)?),
+            OAuthClients::Files(files) => Ok(crate::secrets::clients::load(files)?),
         }
     }
 
     /// Whether these clients can sign a personal Microsoft account in
-    /// (`mail_secrets::clients::personal_microsoft_ready`).
+    /// (`crate::secrets::clients::personal_microsoft_ready`).
     pub fn takes_personal_microsoft(&self) -> bool {
-        mail_secrets::clients::personal_microsoft_ready(&self.saved())
+        crate::secrets::clients::personal_microsoft_ready(&self.saved())
     }
 
     /// The same, for the places that sign in and can do without: a registry that cannot be read is
@@ -354,15 +354,15 @@ mod tests {
         let none = ClientRegistry::default();
         assert_eq!(mail.clients().unwrap(), none);
         assert_eq!(mail.saved_clients(), none);
-        let fake = mail_secrets::testing::fake_clients();
+        let fake = crate::secrets::testing::fake_clients();
         let given = mail.clone().with_clients(fake.clone());
         assert_eq!(given.clients().unwrap(), fake);
         assert_eq!(given.saved_clients(), fake);
         // Files are read at each use, and a file that is not there is empty.
         let dir = tempfile::tempdir().unwrap();
-        let files = mail.with_oauth_clients(OAuthClients::Files(mail_secrets::clients::Files {
+        let files = mail.with_oauth_clients(OAuthClients::Files(crate::secrets::clients::Files {
             own: Some(dir.path().join("clients.toml")),
-            ..mail_secrets::clients::Files::default()
+            ..crate::secrets::clients::Files::default()
         }));
         assert_eq!(files.clients().unwrap(), none);
     }

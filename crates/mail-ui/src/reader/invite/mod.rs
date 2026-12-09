@@ -4,15 +4,15 @@
 //! Whether a message invites is read from its stored raw bytes, so finding out reads a blob.
 //! That is done off the thread that draws, for the messages the reader has open and nowhere
 //! else — it is reached from [`draw::Invitation`] only, and a test counts the reads of the app's
-//! [`Looks`](mail_client::message::Looks) — and the answer is kept per message and body there, like
+//! [`Looks`](mail_core::client::message::Looks) — and the answer is kept per message and body there, like
 //! the receipt bar's. A message whose body has not
 //! been fetched shows no card: fetching it to find out would be a POP3 `RETR`, which marks it
 //! read.
 //!
-//! What an invitation says and what answering does are [`mail_client::invite`]'s, the module
+//! What an invitation says and what answering does are [`mail_core::client::invite`]'s, the module
 //! `mailo invite` uses, so the window and the command cannot disagree. Opening a message answers
 //! nothing: an automatic "accepted" would tell every sender that this mailbox reads its mail, so
-//! the only path to [`mail_client::invite::answer`] here is a press of Send.
+//! the only path to [`mail_core::client::invite::answer`] here is a press of Send.
 
 pub mod card;
 pub mod draw;
@@ -23,8 +23,8 @@ use card::{CHIPS, Calendar, Card, Stand};
 pub use draw::Invitation;
 
 use jiff::Timestamp;
-use mail_client::Client;
-use mail_client::message::{Invited, Looks};
+use mail_core::client::Client;
+use mail_core::client::message::{Invited, Looks};
 use mail_domain::*;
 use mail_logic::when::HourCycle;
 use std::path::Path;
@@ -70,7 +70,7 @@ pub fn lookup(
         .map(|invited| card_from(message, &invited, clock))
 }
 
-/// Answer `message`'s invitation through [`mail_client::invite::answer`], and read its card back so
+/// Answer `message`'s invitation through [`mail_core::client::invite::answer`], and read its card back so
 /// the reader shows what the client now holds. Blocking: the window calls it on a blocking
 /// thread, and only from Send.
 ///
@@ -108,7 +108,7 @@ pub fn save_ics(
         "" | "(no title)" => "invitation",
         named => named,
     };
-    mail_client::attach::write_new(dir, &format!("{stem}.ics"), &bytes).map_err(String::from)
+    mail_core::client::attach::write_new(dir, &format!("{stem}.ics"), &bytes).map_err(String::from)
 }
 
 /// The first line of `said`, starting with a capital.

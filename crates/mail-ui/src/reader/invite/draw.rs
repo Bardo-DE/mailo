@@ -2,7 +2,7 @@
 
 use super::{CHIPS, Calendar, Card, Stand, answer, cached, lookup, save_ics};
 use dioxus::prelude::*;
-use mail_client::message::Looks;
+use mail_core::client::message::Looks;
 use mail_domain::{Attendance, BlobId, MessageId};
 use mail_ui_kit::menu::{MenuKey, menu_key};
 use mail_ui_kit::motion::{Follow, tell};

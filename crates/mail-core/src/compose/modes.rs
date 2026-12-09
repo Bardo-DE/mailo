@@ -190,7 +190,7 @@ pub fn redirect(
     let original = store.message(message)?;
     let account = original.account.clone();
     if crate::sync::local_accounts(store).contains(&account) {
-        return Err(mail_runtime::RuntimeError::NoServer("send from").into());
+        return Err(crate::runtime::RuntimeError::NoServer("send from").into());
     }
     // This account's plan alone: another's that will not read is no reason to refuse this.
     let graph = store.list_accounts()?.into_iter().find(|stored| {

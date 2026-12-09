@@ -1,26 +1,26 @@
 //! What the Import and Export sheets do, as functions of a client and a path.
 //!
 //! The sheets only draw what these answer, and the tests drive these rather than a window. The
-//! work itself is `mail_client::import` and `mail_client::export`, the same functions `mailo import` and
+//! work itself is `mail_core::client::import` and `mail_core::client::export`, the same functions `mailo import` and
 //! `mailo export` run; this adds the words a person reads while choosing, and the one step the
 //! command line takes after an upload — sending it — is [`import_then_send`].
 
-use mail_client::Client;
+use mail_core::client::Client;
 use std::io::ErrorKind;
 use std::path::Path;
 
 use jiff::Timestamp;
-use mail_client::transfer::{self, IoCause, Refusal, Seen};
+use mail_core::client::transfer::{self, IoCause, Refusal, Seen};
 use mail_domain::AccountId;
 use mail_domain::{Filter, MailboxRole, Star};
 use mail_logic::mailbox_filter::{for_role, pending_snooze};
 
 use crate::view::{Shell, Source as Listed};
-use mail_client::export::{Exported, Target};
-use mail_client::import::{Destination, Imported, Source};
+use mail_core::client::export::{Exported, Target};
+use mail_core::client::import::{Destination, Imported, Source};
 use mail_ui_model::copy;
 
-pub use mail_client::transfer::{expand_here, suggested};
+pub use mail_core::client::transfer::{expand_here, suggested};
 
 /// What a typed path holds, as the sheet says it.
 #[derive(Debug, Clone, PartialEq, Eq)]

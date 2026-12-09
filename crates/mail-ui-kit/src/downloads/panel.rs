@@ -277,7 +277,7 @@ pub fn detail(
         return "Moved or deleted".to_owned();
     }
     let mut parts = vec![
-        mail_client::attach::human_size(entry.bytes),
+        mail_core::client::attach::human_size(entry.bytes),
         mail_logic::when::upcoming(entry.at, now, &jiff::tz::TimeZone::system(), clock),
     ];
     if let Some(origin) = &entry.origin

@@ -17,20 +17,32 @@ autotests = false
 # and the network; it must never depend on dioxus, ds, ui-settings or ui-blitz, or on anything
 # else that draws. `scripts/check-boundary.sh` enforces that.
 
+[package.metadata.cargo-shear]
+# The dev-dependency on itself switches `testing` on for its own tests.
+ignored = ["mail-core"]
+
 [features]
 # On for a plain `cargo test -p mail-core`; `mail-app` names the ones it wants, and a consumer of
 # the logic alone (`default-features = false`) gets none of the optional ones. Nothing that
 # reaches the platform's keyring is default: that is `keyring`, which the program that wants it
 # names.
 default = ["pdf"]
-# The platform's keyring for the vault, in mail-secrets. Without it the caller hands in its own
+# The platform's keyring for the vault (`secrets`). Without it the caller hands in its own
 # (`Mail::with_vault`).
-keyring = ["mail-secrets/keyring"]
+keyring = [
+    "dep:zbus-secret-service-keyring-store",
+    "dep:oo7",
+    "dep:apple-native-keyring-store",
+    "dep:windows-native-keyring-store",
+]
 # A PDF attachment's pages for the preview (`preview.rs`), by pdfrum. Without it a PDF has no
 # preview ("could not be read") and everything else previews as before.
 pdf = ["dep:pdfrum"]
-# The doubles a front end's tests swap in (`mail_core::testing`, mail-secrets'): off in the program.
-testing = ["mail-runtime/testing", "mail-secrets/testing", "mail-store/testing"]
+# The doubles a front end's tests swap in (`mail_core::testing`, the secrets', the wire's and the
+# client's): off in the program.
+testing = ["mail-store/testing", "tokio/test-util", "tokio/rt-multi-thread"]
+# The desktop's notifications and bus for the background watch (`agent`).
+desktop = ["dep:notify-rust", "dep:zbus"]
 
 [dependencies]
 account-core.workspace = true
@@ -49,21 +61,18 @@ mail-store.workspace = true
 mail-mime.workspace = true
 mime.workspace = true
 email-headers.workspace = true
-email-crypto = { workspace = true, features = ["openpgp", "smime"] }
+email-crypto = { workspace = true, features = ["openpgp", "smime", "vmc"] }
 mail-archive.workspace = true
 mail-proto.workspace = true
 mail-pim.workspace = true
-mail-net.workspace = true
-mail-secrets.workspace = true
-mail-runtime.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tokio = { workspace = true, features = ["rt", "macros", "time", "net", "io-util", "sync"] }
-tokio-util.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "time"] }
+tokio-util = { workspace = true, features = ["rt"] }
 # For `join_all` only: one pass over several accounts is several independent conversations with
 # several servers, and running them one after another spends the sum of their waiting.
-futures-util.workspace = true
-reqwest = { workspace = true, features = ["rustls-no-provider", "json", "charset", "http2"] }
+futures-util = { workspace = true, features = ["sink"] }
+reqwest = { workspace = true, features = ["charset", "http2", "json", "rustls-no-provider"] }
 jiff.workspace = true
 # Only the error type: a `re:/pattern/` the search refuses is `CoreError::Regex`. The search is `mail-logic`'s.
 regex.workspace = true
@@ -90,21 +99,78 @@ rand.workspace = true
 # A PDF attachment's pages (`preview.rs`): the UI kit rasterises only a first page.
 pdfrum = { workspace = true, optional = true }
 
+# CardDAV's request bodies and `207 Multi-Status` replies, as text.
+dav-proto.workspace = true
+bimi.workspace = true
+blake3.workspace = true
+# Push for a Graph account (`graph/push.rs`): the WebSocket to the relay, over the TLS this crate
+# already opens (`transport.rs`). tungstenite is already in the tree at this version; only its
+# handshake, no TLS or connector of its own. MIT. futures-util (MIT OR Apache-2.0, already in the
+# tree) for the socket's `Stream` and `Sink`.
+tokio-tungstenite.workspace = true
+# The registered domain of a host, for BIMI's organisational domain.
+psl.workspace = true
+# Brand logos (`bimi/`): an SVG drawn to pixels off the thread that draws the window. resvg
+# (Apache-2.0 OR MIT) over the usvg and tiny-skia already in the tree through Blitz. Default
+# features off: no system fonts, no raster images, so a logo can load nothing but itself.
+resvg = { version = "0.50", default-features = false }
+# The logo's cache key. Already here through S/MIME.
+sha2.workspace = true
+hex.workspace = true
+percent-encoding.workspace = true
+# A logo read as XML before it is drawn, to refuse what SVG Tiny PS leaves out. The parser usvg
+# already uses, at its version; it expands no entities and reads no DTD.
+roxmltree = "0.21"
+# The direct-connection client behind that seam (discovery and the token exchanges).
+http-reqwest.workspace = true
+# A the accounts service relay's byte stream (`AuthenticatedStream`), which `Transport::relayed` wraps and the
+# in-memory transport of `testing` is built on. Its `dbus` feature stays off: no zbus.
+account-client.workspace = true
+tokio-rustls = "0.26"
+# TCP keepalive on the sockets this crate opens (`transport.rs`): tokio has no setter for it.
+# MIT OR Apache-2.0, already in the tree through tokio, at its version.
+socket2 = "0.6"
+# IMAP COMPRESS=DEFLATE (RFC 4978): raw DEFLATE on the connection, see `transport::Deflate`.
+flate2.workspace = true
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-platform-verifier.workspace = true
+rustls-pki-types = "1"
+# A Camo relay's signature on an image URL (`remote_image/route.rs`); both already in the tree.
+hmac.workspace = true
+sha1.workspace = true
+# The system resolver, for `account_discover::Dns` (SRV and MX, RFC 6186) and BIMI's TXT lookups
+# (`lookup.rs`). MIT OR Apache-2.0; the system resolver's configuration, over tokio. Its
+# DNS-over-TLS/HTTPS features stay off.
+hickory-resolver = "0.26"
+# The operating system's certificate authorities, for what builds its own chains (`roots::system`,
+# S/MIME). Apache-2.0 OR ISC OR MIT; reads the platform's bundle (on Linux the files OpenSSL
+# would, found by `openssl-probe`, also permissive).
+rustls-native-certs = "0.8"
+account-oauth = { workspace = true, features = ["io"] }
+# The keyring's common API, with no store of its own; each platform's store is named below, under
+# its target. The vault (`vault.rs`) is over it.
+keyring-core = "1"
+# The OAuth clients file, written beside, synced and renamed over the old one (`clients.rs`). MIT OR Apache-2.0.
+atomic-write-file.workspace = true
+# The door's transport (`ipc::local`): Unix domain sockets and Windows named pipes behind one stream, and
+# the stream's receive timeout (`ipc::door`).
+interprocess = "2.4"
+parking_lot.workspace = true
+# Another process's commits are heard by watching the store's file (`external`). The version the app already locks.
+notify = "8.2"
 [dev-dependencies]
+# The test doubles (`testing`) for this crate's own tests: the program never has them.
+mail-core = { path = ".", features = ["testing"] }
 # The values a test starts from (`mail_domain::testing`): the program never has them.
 mail-domain = { workspace = true, features = ["testing"] }
 # Seeding a store without writing SQL (`mail_store::testing`): the program never has it.
 mail-store = { workspace = true, features = ["testing"] }
 # `RemoteImages`, which a test of the frame cache starts from.
 email-sanitize.workspace = true
-# The doubles at the runtime's seams (`mail_runtime::testing`): the program never has them.
-mail-runtime = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
 # A paused clock, so a test drives a debounce instead of sleeping through it, and a test of the
 # engines waits out a deadline on one (`silent_server`).
-tokio = { workspace = true, features = ["full", "test-util"] }
-# The vault a test keeps its secrets in (`Vault::in_memory`): the program never has it.
-mail-secrets = { workspace = true, features = ["testing"] }
+tokio = { workspace = true, features = ["full", "rt", "sync", "test-util", "time"] }
 # The DEFLATE the engines' compression test builds its far end with.
 flate2.workspace = true
 uuid = { workspace = true }
@@ -113,6 +179,46 @@ proptest.workspace = true
 # the WebSocket the runtime already speaks, at its version.
 tokio-tungstenite.workspace = true
 futures-util = { workspace = true, features = ["sink"] }
+
+# The relay stream the drive tests build their far ends with.
+account-client.workspace = true
+# The throwaway mark verifying authority `tests/runtime/bimi.rs` builds its certificates with.
+email-crypto = { workspace = true, features = ["testing"] }
+rand.workspace = true
+account-capability.workspace = true
+# What wrote the old names (`tests/secrets/legacy_formats.rs`): the move from them is proven
+# against the layer that wrote them. Removed with the move, in the release that drops it.
+account-secrets = { workspace = true, features = ["testing", "keyring"] }
+url.workspace = true
+tokio-util.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+xattr = "1"
+apple-native-keyring-store = { version = "1", features = ["keychain"], optional = true }
+# The per-user directories macOS and Windows name (`places.rs`). Linux keeps the XDG rule it has
+# always followed, spelled out there, so the directories it already uses cannot move.
+dirs = "6"
+
+[target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
+zbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"], optional = true }
+# MIGRATION ONLY: reads, and deletes, what bardo's accounts layer kept through oo7 (its file
+# keyring in a Flatpak, which keyring-core cannot read). Never written to. Remove with the move
+# from bardo's names (`vault/oo7_source.rs`). MIT.
+oo7 = { version = "0.6", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-native-keyring-store = { version = "1", optional = true }
+dirs = "6"
+widestring = "1"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1", default-features = false, features = ["std", "fs", "net", "process"] }
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+zbus = { workspace = true, optional = true }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+notify-rust = { version = "4.18", optional = true }
 
 [[test]]
 name = "core"
@@ -125,6 +231,38 @@ path = "tests/engine/main.rs"
 [[test]]
 name = "seed_scenario"
 path = "tests/seed_scenario.rs"
+
+[[test]]
+name = "runtime"
+path = "tests/runtime/main.rs"
+
+[[test]]
+name = "net"
+path = "tests/net/main.rs"
+
+[[test]]
+name = "tls_provider"
+path = "tests/tls_provider.rs"
+
+[[test]]
+name = "secrets"
+path = "tests/secrets/main.rs"
+
+[[test]]
+name = "ipc"
+path = "tests/ipc.rs"
+
+[[test]]
+name = "local"
+path = "tests/local.rs"
+
+[[test]]
+name = "client"
+path = "tests/client/main.rs"
+
+[[test]]
+name = "threads"
+path = "tests/threads.rs"
 
 [lints]
 workspace = true

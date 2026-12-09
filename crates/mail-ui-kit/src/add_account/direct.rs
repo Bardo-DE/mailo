@@ -6,7 +6,7 @@
 //! (which of them, [`entry`] decides from its provider file and whether a client is at hand),
 //! then Other Account…, which opens the add-account window for every provider that needs a form.
 //!
-//! The sign-in itself is `mail_client::account::sign_in_with`. What is here is its one-at-a-time
+//! The sign-in itself is `mail_core::client::account::sign_in_with`. What is here is its one-at-a-time
 //! state ([`Phase`], shared by every window on the event loop's thread) and what the main window
 //! says when it ends ([`DirectSignInWatch`]): a toast, and an account added joining the Space it
 //! was added from (`Join`), as the add-account window does.
@@ -16,7 +16,7 @@
 //! runs out. So a pick while one waits starts it afresh, and a sign-in that was replaced or ran out
 //! of time ends without a word; one that worked, or was declined in the browser, says so.
 
-use mail_client::Client;
+use mail_core::client::Client;
 use std::cell::{Cell, RefCell};
 use std::future::Future;
 use std::pin::Pin;
@@ -26,8 +26,8 @@ use account_core::AuthKind;
 use account_provider::{Issuer, ProviderSpec};
 use dioxus::prelude::*;
 use jiff::Timestamp;
-use mail_client::account::direct::{WAIT, signs_in_directly};
-use mail_client::account::{Mode, SignInError};
+use mail_core::client::account::direct::{WAIT, signs_in_directly};
+use mail_core::client::account::{Mode, SignInError};
 use mail_domain::AuthPlan;
 use tokio::sync::watch;
 use ui_components::host::measure::MountedRef;
@@ -167,13 +167,13 @@ impl SignInDirectly for Real {
             let _stop = stop;
             tokio::task::spawn_blocking(move || {
                 let browse = |url: &str| webbrowser::open(url);
-                let profiles = mail_client::account::direct::Profiles::default();
+                let profiles = mail_core::client::account::direct::Profiles::default();
                 client
                     .net()
                     .sign_in(
                         issuer,
                         mode,
-                        mail_client::SignIn {
+                        mail_core::client::SignIn {
                             browse: &browse,
                             profiles: &profiles,
                             wait: WAIT,

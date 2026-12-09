@@ -22,7 +22,7 @@
 //! | Local    | never: nothing to fetch                     |
 //!
 //! A Graph account with no relay is polled, as it always was; with one, it is waited on through
-//! the relay's WebSocket (`mail_runtime::graph::push`) at the floor of its poll interval, so the
+//! the relay's WebSocket (`crate::runtime::graph::push`) at the floor of its poll interval, so the
 //! relay only brings new mail sooner, and a relay that cannot be reached leaves it polling.
 //!
 //! And only an account checked automatically ([`mail_logic::offline::Every::Automatic`]): one the
@@ -32,13 +32,13 @@ use super::access::{Access, Wait, access};
 use super::report::PassFailure;
 use super::run::Run;
 use super::{Configured, connected_one};
+use crate::net::time::Clock;
+use crate::runtime::graph::push::subscriptions;
+use crate::runtime::{RuntimeError, Woke};
+use crate::secrets::ClientRegistry;
 use mail_domain::AccountId;
 use mail_domain::*;
 use mail_logic::accounts::Accounts;
-use mail_net::time::Clock;
-use mail_runtime::graph::push::subscriptions;
-use mail_runtime::{RuntimeError, Woke};
-use mail_secrets::ClientRegistry;
 use mail_store::SqliteStore;
 use std::sync::Arc;
 use std::time::Duration;
@@ -174,7 +174,7 @@ pub struct Watch {
 /// [`SyncOps::listen`](crate::SyncOps), with the secret store named, so a test can run it.
 pub async fn listen_with(
     store: Arc<SqliteStore>,
-    secrets: mail_secrets::Vault,
+    secrets: crate::secrets::Vault,
     registry: &ClientRegistry,
     accounts: &Accounts,
     account: AccountId,
@@ -199,7 +199,7 @@ pub async fn listen_with(
 /// test's own listener.
 pub async fn listen_at(
     store: Arc<SqliteStore>,
-    secrets: mail_secrets::Vault,
+    secrets: crate::secrets::Vault,
     registry: &ClientRegistry,
     subscriptions: &str,
     account: &Configured,
@@ -344,7 +344,7 @@ mod tests {
         let clock = Clock::paused();
         let run = Run {
             store: &store,
-            secrets: mail_secrets::Vault::in_memory(),
+            secrets: crate::secrets::Vault::in_memory(),
             registry: &ClientRegistry::default(),
             now: clock.now(),
             account: &account,

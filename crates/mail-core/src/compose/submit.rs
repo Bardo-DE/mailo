@@ -3,7 +3,7 @@
 //!
 //! [`Outgoing`] is the stored name of a way of sending and stays an enum. A [`Submit`] is the
 //! way it names, and [`of`] is the one place in this crate that matches on it. What the engine
-//! does to send is `mail_runtime`'s, and names every case of [`Outgoing`] where it does.
+//! does to send is `mail_core::runtime`'s, and names every case of [`Outgoing`] where it does.
 
 use mail_domain::Outgoing;
 use mail_logic::compose::weight::{Measure, Said, SendLimit};
@@ -44,7 +44,7 @@ struct Graph;
 impl Submit for Graph {
     fn limit(&self, _stored: Option<u64>) -> SendLimit {
         SendLimit {
-            octets: mail_runtime::graph::MAX_MESSAGE,
+            octets: crate::runtime::graph::MAX_MESSAGE,
             measure: Measure::Content,
             said: Said::Graph,
         }

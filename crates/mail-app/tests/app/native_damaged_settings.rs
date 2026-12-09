@@ -55,9 +55,9 @@ fn a_damaged_settings_file_is_asked_about_and_kept_aside_before_the_window_opens
     let found = damaged_files(&dirs);
     assert_eq!(found.len(), 2, "{found:?}");
     let contexts = mail_ui::ui::native::contexts(
-        mail_client::Client::open(
+        mail_core::client::Client::open(
             Arc::new(mail),
-            mail_client::ClientConfig::new(mail_client::testing::shared_runtime()),
+            mail_core::client::ClientConfig::new(mail_core::client::testing::shared_runtime()),
         ),
         mail_ui_kit::view::Appearance::default(),
         None,

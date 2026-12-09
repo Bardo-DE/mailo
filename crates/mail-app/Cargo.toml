@@ -95,16 +95,13 @@ anyview = ["mail-ui/anyview"]
 [dependencies]
 mail-domain.workspace = true
 mail-logic.workspace = true
-# PDF previews are a mail-core feature, and the desktop's notifications a mail-agent one, that the window and the watch use;
+# PDF previews and the desktop's notifications are mail-core features that the window and the watch use;
 # they stay on in a build without the desktop extras (`desktop`).
-mail-core = { workspace = true, features = ["pdf", "keyring"] }
-mail-agent = { workspace = true, features = ["desktop"] }
+mail-core = { workspace = true, features = ["desktop", "keyring", "pdf"] }
 # The command line, and `mailo watch`'s launcher badge the window keeps its Dock tile with.
 mail-cli.workspace = true
 # What the desktop's intent router asks of mailo, and the index the window keeps of the mail.
 mail-intents.workspace = true
-# What the window reads mail through: values already read, kept read as the store changes.
-mail-client.workspace = true
 # The window, over the client.
 mail-ui.workspace = true
 # The window below its parts: its shell state, hooks and shared controls, which the program and its
@@ -143,10 +140,6 @@ base64.workspace = true
 blitz-dom = { workspace = true }
 # The values a test starts from (`mail_domain::testing`): the program never has them.
 mail-domain = { workspace = true, features = ["testing"] }
-# Seeding a store without writing SQL (`mail_store::testing`): the program never has it.
-# A test's double at a seam keeping what a server gave in the window's store
-# (`Client::store_for_test`): the program never has it.
-mail-client = { workspace = true, features = ["testing"] }
 # The doubles at the runtime's seams (`mail_core::testing`): the program never has them.
 mail-core = { workspace = true, features = ["testing"] }
 # The pictures the preview tests make to attach (`tests/app/native_preview.rs`). Already in the

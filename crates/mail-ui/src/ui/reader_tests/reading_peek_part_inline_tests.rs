@@ -1,5 +1,5 @@
 use crate::reader::reading::peek::part::{LEFT_OPEN_FOR, OPEN_PREFIX, sweep_in, write_for_open};
-use mail_client::testing::Store as _;
+use mail_core::client::testing::Store as _;
 use mail_ui_kit::downloads::unedited;
 use mail_ui_kit::view::Viewing;
 use mail_ui_model::settings::RemoveUnedited;

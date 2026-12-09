@@ -1,8 +1,8 @@
 //! The fixed address table and the one HTTP request it allows.
 
 use super::{IconError, MAX_BYTES};
+use crate::net::http::BodyError;
 use mail_accounts::provider::Provider;
-use mail_net::http::BodyError;
 use std::time::Duration;
 
 /// The icon address for `provider`.
@@ -27,8 +27,8 @@ pub(crate) fn client() -> Result<reqwest::Client, IconError> {
     if let Some(client) = CLIENT.get() {
         return Ok(client.clone());
     }
-    let client = mail_net::clients::build(
-        mail_net::clients::public_builder(mail_net::clients::Redirects::HttpsUpTo(3))
+    let client = crate::net::clients::build(
+        crate::net::clients::public_builder(crate::net::clients::Redirects::HttpsUpTo(3))
             .timeout(Duration::from_secs(5))
             .connect_timeout(Duration::from_secs(5)),
     )
@@ -59,7 +59,7 @@ pub(crate) async fn fetch(
         return Err(IconError::Status(response.status().as_u16()));
     }
     let said = response.content_length();
-    mail_net::http::body_up_to(response, MAX_BYTES)
+    crate::net::http::body_up_to(response, MAX_BYTES)
         .await
         .map_err(|err| match err {
             BodyError::TooLarge(_) => IconError::TooLarge {

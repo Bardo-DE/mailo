@@ -6,7 +6,7 @@
 //! ([`mail_core::message::Looks::post`]), as the unsubscribe lookout does for the way out.
 
 use dioxus::prelude::*;
-use mail_client::message::Bodies;
+use mail_core::client::message::Bodies;
 use mail_domain::ThreadId;
 
 /// Finds it, and puts down `tag` in `found` when it is there. Draws nothing.

@@ -21,7 +21,7 @@ pub(in crate::ui) use self::panes::place_icon;
 use self::panes::{Favourites, PlaceList, counted_of, pins_of};
 use self::tiles::{AccountTiles, tile_filter, tile_rows};
 use dioxus::prelude::*;
-use mail_client::profile::ProfileId;
+use mail_core::client::profile::ProfileId;
 use mail_ui_kit::live::use_live;
 use mail_ui_kit::space::{Handle, Mail};
 use mail_ui_kit::view::Shell;
@@ -60,7 +60,7 @@ pub(super) fn Places(
     let spaces = handle.spaces();
     let space = spaces.read().current().clone();
     // Every account with its folders and labels, kept read by the client.
-    let accounts = use_live(|| mail_client::query::Accounts);
+    let accounts = use_live(|| mail_core::client::query::Accounts);
     // The Space's pins counted and its pinned conversations, kept read: nothing here reads the
     // store while a frame is drawn.
     let pinned = use_live(move || {
@@ -84,7 +84,7 @@ pub(super) fn Places(
     });
     // Each tile's unread, counted as the client counts anything: read again as mail arrives.
     let tile_counts = use_live(move || {
-        mail_client::query::Counts(
+        mail_core::client::query::Counts(
             spaces
                 .read()
                 .current()
@@ -134,7 +134,10 @@ pub(super) fn Places(
                     .collect()
             })
             .unwrap_or_default();
-        mail_client::query::DraftsOf(crate::compose::composer::sending_in(&sending, &in_scope()))
+        mail_core::client::query::DraftsOf(crate::compose::composer::sending_in(
+            &sending,
+            &in_scope(),
+        ))
     });
     let scheduled = use_memo(move || {
         // A send just held for later is a place before the client has read it back.

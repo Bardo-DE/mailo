@@ -5,8 +5,8 @@ use super::*;
 use crate::compose::composer::page::Float;
 use crate::compose::composer::recipients::{people_items, pick_person, typed};
 use crate::ui::settings_tests::contacts::{ADDED, HEARD, WRITTEN, the_book};
-use mail_client::testing::Store;
-use mail_client::testing::core::contacts::{Group, GroupHome, GroupId};
+use mail_core::client::testing::Store;
+use mail_core::client::testing::core::contacts::{Group, GroupHome, GroupId};
 use mail_ui_kit::lines::List;
 
 #[test]

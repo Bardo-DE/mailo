@@ -45,7 +45,9 @@ impl Whose {
 #[component]
 pub fn KeysPage(whose: Whose) -> Element {
     // Every change, and a toast's Undo that puts a deleted key back, moves the store.
-    let _ = crate::live::moved_for(mail_client::Topics::KEYS | mail_client::Topics::ACCOUNTS);
+    let _ = crate::live::moved_for(
+        mail_core::client::Topics::KEYS | mail_core::client::Topics::ACCOUNTS,
+    );
     let mut said = use_signal(|| None::<Result<String, String>>);
     let mut busy = use_signal(|| Busy::Idle);
     let mut confirm = use_signal(|| Confirm::Nothing);

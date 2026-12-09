@@ -2,7 +2,7 @@
 //!
 //! Config, not mail: it lives under `$XDG_CONFIG_HOME/mailo/` (`~/.config/mailo/` when unset)
 //! on Linux and in the system's per-user folder on macOS and Windows
-//! (`mail_client::places`), never in the mail database. A cosmetic choice must not be a write
+//! (`mail_core::client::places`), never in the mail database. A cosmetic choice must not be a write
 //! to the file that holds someone's mail, or be able to fail a migration.
 //!
 //! The look of the window is the desktop's, not mailo's: theme, accent, motion and Look are
@@ -18,7 +18,7 @@
 //! - `appearance.json` is what mailo wrote before the UI kit. Read, never written or deleted
 //!   ([`legacy`]); its theme seeds the desktop's file when nothing else does.
 
-use mail_client::config::{read_json, write_text};
+use mail_core::client::config::{read_json, write_text};
 use mail_ui_model::settings::ProviderMarks;
 use serde::Deserialize;
 use serde::de::Deserializer;

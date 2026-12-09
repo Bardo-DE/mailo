@@ -7,7 +7,7 @@ use crate::menu::MenuItem;
 use crate::motion::{Follow, tell};
 use crate::view::Shell;
 use dioxus::prelude::*;
-use mail_client::Client;
+use mail_core::client::Client;
 use mail_domain::Address;
 use mail_ui_model::copy;
 use ui_components::prelude::Icon;
@@ -170,7 +170,7 @@ pub fn run(act: Act, person: &Person, shell: Option<Signal<Shell>>, pages: Optio
             if let Some(shell) = shell {
                 let vips = shell.peek().vips.clone();
                 let name = Some(person.name.as_str()).filter(|name| !name.trim().is_empty());
-                let mark = mail_client::vip::toggled(&vips, &person.address);
+                let mark = mail_core::client::vip::toggled(&vips, &person.address);
                 crate::vip::set(crate::vip::Marking { shell }, &person.address, name, mark);
             }
         }

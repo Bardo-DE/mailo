@@ -3,7 +3,7 @@
 //! same labels, narrowed by the same matcher as every other picker ([`narrowed`]).
 
 use crate::menu::{MenuItem, Right, narrowed};
-use mail_client::Client;
+use mail_core::client::Client;
 use mail_domain::{Template, TemplateId};
 use mail_ui_model::copy;
 use ui_components::prelude::Icon;

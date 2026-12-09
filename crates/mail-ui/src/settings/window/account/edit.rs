@@ -10,7 +10,7 @@
 //! the next refresh of the server's folders keeps it; "Automatic" gives the role back.
 
 use dioxus::prelude::*;
-use mail_client::Syncing;
+use mail_core::client::Syncing;
 use mail_domain::MailboxRole;
 use mail_ui_kit::common::Problem;
 use mail_ui_kit::data::AccountRow;
@@ -27,7 +27,9 @@ use ui_components::root::common::Common;
 /// held by a sync): what names the account reads it again when the client sees the store move,
 /// and a write that fails is said in `failed`.
 fn keep(
-    write: impl FnOnce(&mail_client::Stored<'_>) -> Result<(), mail_client::CallError> + Send + 'static,
+    write: impl FnOnce(&mail_core::client::Stored<'_>) -> Result<(), mail_core::client::CallError>
+    + Send
+    + 'static,
     mut failed: Signal<Option<String>>,
 ) {
     let Some(client) = mail_ui_kit::live::try_client() else {

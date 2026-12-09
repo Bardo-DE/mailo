@@ -66,9 +66,9 @@ pub async fn switch_to_graph(
     if plan.outgoing == Outgoing::Graph {
         credentials
             .secrets
-            .delete(&mail_secrets::Entry::new(
+            .delete(&crate::secrets::Entry::new(
                 &account,
-                mail_secrets::Slot::OutgoingPassword,
+                crate::secrets::Slot::OutgoingPassword,
             ))
             .await?;
     }
@@ -92,13 +92,13 @@ pub async fn switch_to_graph(
 mod tests {
     use super::*;
     use crate::environment::Environment;
+    use crate::runtime::Arrival;
+    use crate::secrets::ClientRegistry;
     use crate::support_tests::now;
     use account_core::{Credential, SecretText};
     use base_time::UnixSeconds;
     use mail_domain::{Incoming, MailboxRef, RemoteRef, SyncCursor};
     use mail_logic::account::Outcome;
-    use mail_runtime::Arrival;
-    use mail_secrets::ClientRegistry;
 
     use mail_store::Store;
 
@@ -117,7 +117,7 @@ mod tests {
     /// added for a tenant with SMTP off, with one message in its inbox and a cursor there.
     fn on_imap(
         store: &SqliteStore,
-        secrets: &mail_secrets::Vault,
+        secrets: &crate::secrets::Vault,
     ) -> (AccountId, mail_domain::MessageId) {
         let added = crate::support_tests::block_on(super::super::add_receiving(
             store,
@@ -147,7 +147,7 @@ mod tests {
         let raw = "From: ada@example.test\r\nTo: someone@contoso.onmicrosoft.com\r\n\
                    Subject: the plan\r\nDate: Tue, 22 Sep 2026 09:00:00 +0800\r\n\
                    Message-ID: <plan@example.test>\r\n\r\nthe body\r\n";
-        mail_runtime::absorb(
+        crate::runtime::absorb(
             store,
             account.clone(),
             inbox.clone(),
@@ -182,7 +182,7 @@ mod tests {
         let message = mail_store::testing::message_ids(store)[0];
         secrets
             .blocking_set(
-                &mail_secrets::Entry::new(&account, mail_secrets::Slot::OutgoingPassword),
+                &crate::secrets::Entry::new(&account, crate::secrets::Slot::OutgoingPassword),
                 &token("graph-send-only"),
             )
             .unwrap();
@@ -195,7 +195,7 @@ mod tests {
     #[test]
     fn switching_to_graph_keeps_the_account_and_its_mail_and_asks_for_a_sign_in() {
         let store = mail_store::testing::in_memory();
-        let secrets = mail_secrets::Vault::in_memory();
+        let secrets = crate::secrets::Vault::in_memory();
         let (account, message) = on_imap(&store, &secrets);
         let inbox = MailboxRef {
             account: account.clone(),
@@ -258,9 +258,9 @@ mod tests {
         );
         assert!(
             secrets
-                .blocking_get(&mail_secrets::Entry::new(
+                .blocking_get(&crate::secrets::Entry::new(
                     &account,
-                    mail_secrets::Slot::OutgoingPassword
+                    crate::secrets::Slot::OutgoingPassword
                 ))
                 .is_err(),
             "the send-only Graph token is forgotten"
@@ -320,7 +320,7 @@ mod tests {
             Credentials {
                 password: None,
                 saved: &ClientRegistry::default(),
-                secrets: &mail_secrets::Vault::in_memory(),
+                secrets: &crate::secrets::Vault::in_memory(),
                 environment: &Environment::default(),
                 on_url: &|url| panic!("a sign-in asked for a browser: {url}"),
                 signed: None,

@@ -2,7 +2,7 @@
 //! open, what they list, and what a choice does. Every choice is an `mail_logic::editor::` op; nothing here
 //! edits text.
 
-use mail_client::Client;
+use mail_core::client::Client;
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::compose::emoji::Emoji;

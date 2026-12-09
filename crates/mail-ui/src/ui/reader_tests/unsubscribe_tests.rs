@@ -12,8 +12,8 @@ use crate::ui::fixtures::{
 };
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
-use mail_client::message::{Looks, Read};
-use mail_client::testing::{SqliteStore, Store};
+use mail_core::client::message::{Looks, Read};
+use mail_core::client::testing::{SqliteStore, Store};
 use mail_domain::*;
 use mail_logic::unsubscribe::offer_of;
 use mail_logic::unsubscribe::{Found, Outcome};

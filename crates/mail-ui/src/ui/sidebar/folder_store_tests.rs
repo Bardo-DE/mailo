@@ -10,8 +10,8 @@ use crate::ui::fixtures::{
 };
 use dioxus::prelude::*;
 use dioxus_core::ElementId;
-use mail_client::testing::core::act::take_back;
-use mail_client::testing::{SqliteStore, Store};
+use mail_core::client::testing::core::act::take_back;
+use mail_core::client::testing::{SqliteStore, Store};
 use mail_domain::AccountId;
 use mail_domain::folder::Refusal;
 use mail_domain::id::account_id_from_uuid;
@@ -19,7 +19,7 @@ use mail_domain::*;
 use std::sync::Arc;
 
 fn configure(store: &SqliteStore, id: AccountId, preset: presets::Preset) {
-    mail_client::testing::seed::seed_account_plan(
+    mail_core::client::testing::seed::seed_account_plan(
         store,
         id.clone(),
         &preset.plan.address,
@@ -71,7 +71,7 @@ fn imap_store() -> (Arc<SqliteStore>, tempfile::TempDir) {
         .unwrap();
     // Its folders were listed by a pass, so it has been fetched: the list is not waiting for a
     // first mail, which would draw its placeholder rows beside the menus these tests open.
-    mail_client::testing::seed::seed_sync_state(
+    mail_core::client::testing::seed::seed_sync_state(
         &store,
         acct_imap(),
         "INBOX",
@@ -107,7 +107,7 @@ fn drawn(store: &Arc<SqliteStore>) -> String {
         &load(
             &mail_ui_kit::live::read_now(
                 &crate::ui::fixtures::client(store),
-                mail_client::query::Accounts,
+                mail_core::client::query::Accounts,
             ),
             &mail_ui_kit::space::Scope::Accounts(vec![acct_imap()]),
         ),

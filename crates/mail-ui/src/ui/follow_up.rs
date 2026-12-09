@@ -50,9 +50,9 @@ pub(in crate::ui) fn use_reminders() {
     let mut began = use_hook(|| CopyValue::new(None::<jiff::Timestamp>));
     let _sweeping = use_resource(move || {
         let _ = mail_ui_kit::live::moved_for(
-            mail_client::Topics::SUMMARIES
-                | mail_client::Topics::FOLLOW_UPS
-                | mail_client::Topics::CLOCK,
+            mail_core::client::Topics::SUMMARIES
+                | mail_core::client::Topics::FOLLOW_UPS
+                | mail_core::client::Topics::CLOCK,
         );
         async move {
             loop {
@@ -111,7 +111,7 @@ pub(in crate::ui) fn use_snooze_wake() {
     let _waking = use_resource(move || {
         let client = client.clone();
         let _ = mail_ui_kit::live::moved_for(
-            mail_client::Topics::SUMMARIES | mail_client::Topics::CLOCK,
+            mail_core::client::Topics::SUMMARIES | mail_core::client::Topics::CLOCK,
         );
         async move {
             if !bridging {

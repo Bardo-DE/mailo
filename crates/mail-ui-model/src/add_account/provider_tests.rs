@@ -10,7 +10,7 @@ use account_sheet::{
     Entry, FieldAnswer, FieldKind, FieldSpec, FieldValue, Protocol, SignInFault, SignInInput,
     manual_form,
 };
-use mail_client::discover::{Failed, Found, Gap, Source};
+use mail_core::client::discover::{Failed, Found, Gap, Source};
 use mail_domain::presets::{self, Manual};
 use mail_domain::{Endpoint, HttpAuth, Incoming, LeaveOnServer, Outgoing, Tls};
 use mail_logic::account::Setup;

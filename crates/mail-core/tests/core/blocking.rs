@@ -6,10 +6,10 @@
 //! itself calls the library directly instead.
 
 use mail_core::CoreError;
+use mail_core::secrets::ClientRegistry;
 use mail_core::sync::{self, live, report::Hooks, report::PassEnd};
 use mail_domain::AccountId;
 use mail_domain::MessageId;
-use mail_secrets::ClientRegistry;
 use mail_store::SqliteStore;
 use std::future::Future;
 use std::sync::Arc;
@@ -25,7 +25,7 @@ pub fn block_on<T>(work: impl Future<Output = T>) -> T {
 
 pub fn run_with(
     store: Arc<SqliteStore>,
-    secrets: mail_secrets::Vault,
+    secrets: mail_core::secrets::Vault,
     registry: &ClientRegistry,
     now: jiff::Timestamp,
     hooks: Hooks,
@@ -38,7 +38,7 @@ pub fn run_with(
 
 pub fn folder_now_with(
     store: Arc<SqliteStore>,
-    secrets: mail_secrets::Vault,
+    secrets: mail_core::secrets::Vault,
     registry: &ClientRegistry,
     account: AccountId,
     path: &str,
@@ -62,7 +62,7 @@ pub fn folder_now_with(
 
 pub fn fetch_part_with(
     store: &Arc<SqliteStore>,
-    secrets: mail_secrets::Vault,
+    secrets: mail_core::secrets::Vault,
     registry: &ClientRegistry,
     message: MessageId,
     section: &mail_domain::Section,
@@ -76,7 +76,7 @@ pub fn fetch_part_with(
 
 pub fn fetch_body_with(
     store: Arc<SqliteStore>,
-    secrets: mail_secrets::Vault,
+    secrets: mail_core::secrets::Vault,
     registry: &ClientRegistry,
     message: MessageId,
     now: jiff::Timestamp,
@@ -89,7 +89,7 @@ pub fn fetch_body_with(
 
 pub fn listen_with(
     store: Arc<SqliteStore>,
-    secrets: mail_secrets::Vault,
+    secrets: mail_core::secrets::Vault,
     registry: &ClientRegistry,
     account: AccountId,
     watch: live::Watch,

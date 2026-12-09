@@ -13,9 +13,9 @@
 //! and on Gmail, where one message is at two addresses, it has it for the message. The next sync
 //! says what the server holds either way.
 
+use crate::runtime::RuntimeError;
 use mail_domain::AccountId;
 use mail_domain::{MessageId, Patch, ProtoOp, RemoteRef};
-use mail_runtime::RuntimeError;
 use mail_store::{Store, StoreError};
 
 /// How far a split operation got: the parts the server answered, in order, and the parts it did
@@ -215,7 +215,7 @@ mod tests {
             answered: vec![part(vec![imap("INBOX", 1)])],
             left: vec![part(vec![imap("Work", 3)])],
         };
-        let why = RuntimeError::Net(mail_net::NetError::Unsupported("no".to_owned()));
+        let why = RuntimeError::Net(crate::net::NetError::Unsupported("no".to_owned()));
         let text = said(&progress, Some("Archive"), &why);
         assert!(text.contains("did this in INBOX"), "{text}");
         assert!(text.contains("refused it in Work"), "{text}");

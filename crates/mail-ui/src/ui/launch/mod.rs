@@ -7,9 +7,9 @@
 
 use super::app::App;
 use dioxus::prelude::*;
-use mail_client::Client;
-use mail_client::profile::ProfileId;
-use mail_client::provider::icon::Loaded;
+use mail_core::client::Client;
+use mail_core::client::profile::ProfileId;
+use mail_core::client::provider::icon::Loaded;
 use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_kit::space::Spaces;
 use mail_ui_kit::view::Appearance;
@@ -119,7 +119,7 @@ pub fn run(
         program.client.net().environment(),
         program.resident.watching_here,
     );
-    let cache = mail_client::config::cache_dir();
+    let cache = mail_core::client::config::cache_dir();
     let icons = cache
         .as_ref()
         .map(|dir| mail_ui_kit::provider_chip::read(&dir.join("providers")))

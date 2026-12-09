@@ -1,6 +1,6 @@
 //! An invitation answered, in words: the command line prints it, the window shows it.
 
-use mail_client::invite::Answered;
+use mail_core::client::invite::Answered;
 use mail_domain::Attendance;
 
 /// What `mailo invite <message-id> accept|tentative|decline` prints once the answer is queued.

@@ -1,4 +1,4 @@
-//! The printout on paper, for the `native` frontend: [`mail_client::html_document`]'s document made into a PDF
+//! The printout on paper, for the `native` frontend: [`mail_core::client::html_document`]'s document made into a PDF
 //! by the UI kit (`ui_blitz::pdf`), with no webview anywhere.
 //!
 //! Blitz lays the document out and the UI kit cuts it into pages. Neither reads CSS fragmentation
@@ -29,8 +29,8 @@
 //! named, as the document's `<p class="missing">`.
 
 use jiff::tz::TimeZone;
-use mail_client::Client;
-use mail_client::html_document::{LABELS, Pictures, Printed};
+use mail_core::client::Client;
+use mail_core::client::html_document::{LABELS, Pictures, Printed};
 use mail_logic::reader::{Options, Script};
 use ui_blitz::{Margins, PageSize, PageSpec};
 

@@ -3,7 +3,7 @@
 //! when it is set back, and every choice is one step away under Send ▾ or ⋯. Rows are found by
 //! their `data-row`, controls by their accessible names.
 
-use mail_client::testing::Store;
+use mail_core::client::testing::Store;
 
 use super::*;
 use crate::compose::composer::foot::{More, more_items, pick_more, pick_send, send_items};
@@ -13,7 +13,7 @@ use crate::compose::composer::protection::{self, Protection};
 use crate::compose::composer::receipt;
 use crate::compose::composer::remind::{self, Remind};
 use crate::ui::fixtures::{acct_account, seeded};
-use mail_client::testing::SqliteStore;
+use mail_core::client::testing::SqliteStore;
 use mail_ui_kit::lines::List;
 use ui_components::components::menus::item::item::MenuItem as Line;
 
@@ -23,7 +23,7 @@ const OPTIONAL: [&str; 8] = [
 ];
 
 fn fresh_draft(store: &SqliteStore) -> Draft {
-    mail_client::testing::core::compose::draft_new(
+    mail_core::client::testing::core::compose::draft_new(
         store,
         acct_account(),
         &[],
@@ -197,7 +197,7 @@ async fn cc_and_bcc_are_drawn_once_added_or_while_someone_is_on_them() {
             List::Cc => draft.cc = vec![someone],
             _ => draft.bcc = vec![someone],
         }
-        mail_client::testing::core::compose::save(&store, &draft)
+        mail_core::client::testing::core::compose::save(&store, &draft)
             .unwrap_or_else(|why| panic!("{why}"));
         let (mut window, _seen) =
             Window::open(crate::ui::fixtures::client(&store.clone()), draft, None);
@@ -388,7 +388,8 @@ async fn delete_draft_can_be_taken_back() {
     let (store, _dir) = seeded();
     let mut draft = fresh_draft(&store);
     draft.subject = "Lunch on Friday".to_owned();
-    mail_client::testing::core::compose::save(&store, &draft).unwrap_or_else(|why| panic!("{why}"));
+    mail_core::client::testing::core::compose::save(&store, &draft)
+        .unwrap_or_else(|why| panic!("{why}"));
     let (mut window, _seen) = Window::open(
         crate::ui::fixtures::client(&store.clone()),
         draft.clone(),
@@ -409,7 +410,7 @@ async fn delete_draft_can_be_taken_back() {
         .unwrap_or_else(|| panic!("nothing to take back"));
     for part in &entry {
         assert!(
-            mail_client::testing::core::act::take_back(&store, part),
+            mail_core::client::testing::core::act::take_back(&store, part),
             "{part:?}"
         );
     }

@@ -5,15 +5,15 @@
 //! Found off the thread that draws, once per message and body, like the checks line beside it
 //! (`checks.rs`): the switch, the believed `Authentication-Results` and the cache are read on a
 //! blocking thread, and only a domain the cache knows nothing about is looked up, on the async
-//! runtime (`mail_client::bimi`, `mail_client::bimi`). The window hands the cache's directory in as
+//! runtime (`mail_core::client::bimi`, `mail_core::client::bimi`). The window hands the cache's directory in as
 //! a [`BrandCache`]; without one, and without a config directory to read the switch from,
 //! nothing is looked up at all. The logo reaches the page as a PNG `data:` URL, drawn from the
 //! SVG beforehand; the SVG itself is never put in the page.
 
 use base64::Engine as _;
 use dioxus::prelude::*;
-use mail_client::bimi::{Cached, Lookup, cached};
-use mail_client::bimi::{Setting, domain_of};
+use mail_core::client::bimi::{Cached, Lookup, cached};
+use mail_core::client::bimi::{Setting, domain_of};
 use mail_domain::{BlobId, MessageId};
 use mail_ui_kit::appearance::WindowDirs;
 use std::path::PathBuf;
@@ -62,7 +62,7 @@ fn local(
     match cached(cache, domain, jiff::Timestamp::now()) {
         Cached::Logo(png) => Local::Drawn(png),
         Cached::None => Local::Nothing,
-        Cached::Unknown => Local::Ask(mail_client::bimi::anchors(config), results),
+        Cached::Unknown => Local::Ask(mail_core::client::bimi::anchors(config), results),
     }
 }
 
@@ -123,7 +123,7 @@ async fn ask(
 ) -> Option<Vec<u8>> {
     // Building the resolver and the client blocks, so it is not done on the window's thread; the
     // first lookup waits for it and the rest find it built.
-    let shared = tokio::task::spawn_blocking(mail_client::bimi::shared)
+    let shared = tokio::task::spawn_blocking(mail_core::client::bimi::shared)
         .await
         .ok()??;
     let lookup = Lookup {
@@ -132,7 +132,7 @@ async fn ask(
         anchors,
         now: jiff::Timestamp::now(),
     };
-    mail_client::bimi::brand_logo(Setting::On, Some(results), from, &lookup, dir).await
+    mail_core::client::bimi::brand_logo(Setting::On, Some(results), from, &lookup, dir).await
 }
 
 /// How many px across an avatar of `size` is: the UI kit's `data-size`, which it keeps to itself. A

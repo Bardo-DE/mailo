@@ -156,13 +156,13 @@ struct Shared {
 /// threads (`mailo-read-*`, `mailo-act`, `mailo-clock`, ...) for the rest of the run, so a run of
 /// many lanes ends with hundreds of them competing for the machine.
 #[derive(Clone, Default)]
-pub struct Clients(Arc<Mutex<Vec<mail_client::WeakClient>>>);
+pub struct Clients(Arc<Mutex<Vec<mail_core::client::WeakClient>>>);
 
 impl Clients {
-    fn open(&self, store: Arc<SqliteStore>) -> mail_client::Client {
-        let client = mail_client::Client::open(
+    fn open(&self, store: Arc<SqliteStore>) -> mail_core::client::Client {
+        let client = mail_core::client::Client::open(
             store,
-            mail_client::ClientConfig::new(mail_client::testing::shared_runtime()),
+            mail_core::client::ClientConfig::new(mail_core::client::testing::shared_runtime()),
         );
         held(&self.0).push(client.downgrade());
         client

@@ -1,12 +1,12 @@
 //! Every question the Rules sheet asks and every rule it writes, as functions of a client.
 //!
 //! What `mailo rules` does, reached from the window: the same `Rule` rows, the condition in the
-//! same search language (`mail_client::query`), and the same `mail_client::rules::run_now`. The
-//! doing is `mail_client::rules::manage`; this is the words the sheet says about it. The sheet only
+//! same search language (`mail_core::client::query`), and the same `mail_core::client::rules::run_now`. The
+//! doing is `mail_core::client::rules::manage`; this is the words the sheet says about it. The sheet only
 //! draws what these answer, so the tests drive these and not the markup.
 
-use mail_client::Client;
-use mail_client::rules::manage::{self, ConditionError, SaveError};
+use mail_core::client::Client;
+use mail_core::client::rules::manage::{self, ConditionError, SaveError};
 use mail_domain::AccountId;
 use mail_domain::{AfterMatch, Filter, LabelId, Rule, RuleId, RuleState};
 
@@ -14,7 +14,7 @@ use mail_ui_kit::files::work::{grouped, messages};
 use mail_ui_kit::remedy::plainly;
 use mail_ui_model::copy;
 
-pub use mail_client::rules::manage::{Draft, Step};
+pub use mail_core::client::rules::manage::{Draft, Step};
 
 /// The search words a rule's condition may use, as the refusal lists them.
 const KNOWN: &str = "from:, to:, cc:, subject:, is:, in:, has:, label:, before:, after:, \
@@ -65,7 +65,7 @@ pub fn matching(
 pub fn apply_to(
     client: &Client,
     threads: &[mail_domain::ThreadId],
-    sending: mail_client::rules::manage::Sending,
+    sending: mail_core::client::rules::manage::Sending,
     now: jiff::Timestamp,
 ) -> String {
     match client.rules_manage().apply_to(threads, sending, now) {

@@ -26,7 +26,7 @@ fn Asker() -> Element {
 fn with_rule(actions: Vec<RuleAction>) -> bool {
     let (store, _dir) = seeded();
     let thread = thread_like(&store, "hi");
-    mail_client::testing::Store::put_rule(
+    mail_core::client::testing::Store::put_rule(
         &*store,
         &Rule {
             id: RuleId::generate(),

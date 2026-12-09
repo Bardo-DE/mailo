@@ -11,7 +11,7 @@
 use dioxus::html::input_data::keyboard_types::NamedKey;
 use dioxus::prelude::*;
 use keymap::StandardAction;
-use mail_client::search::Step;
+use mail_core::client::search::Step;
 use mail_ui_kit::actions::{self, Heard, Own};
 use mail_ui_kit::summon::FIELD;
 use mail_ui_kit::view::{Bar, BarListing, Finding, Shell};

@@ -6,7 +6,7 @@ use crate::ui::fixtures::{
 };
 use dioxus::prelude::*;
 use dioxus_core::{ElementId, VirtualDom};
-use mail_client::testing::{SqliteStore, Store};
+use mail_core::client::testing::{SqliteStore, Store};
 use mail_domain::*;
 use mail_logic::reader::Pages;
 use std::sync::Arc;

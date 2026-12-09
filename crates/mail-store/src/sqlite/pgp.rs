@@ -1,6 +1,6 @@
 //! OpenPGP public keys and Autocrypt peer state.
 //!
-//! Public keys only. The secret halves are in the OS keyring (`mail-runtime`'s `Secrets`), and
+//! Public keys only. The secret halves are in the OS keyring (`mail_core::runtime`'s `Secrets`), and
 //! the `secret` column says no more than whether it holds one.
 
 use super::SqliteStore;

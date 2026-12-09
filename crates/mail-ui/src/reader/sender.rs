@@ -6,7 +6,7 @@
 //! never renames it. Escape or a click outside leaves the book as it was.
 
 use dioxus::prelude::*;
-use mail_client::Client;
+use mail_core::client::Client;
 use mail_domain::Address;
 use ui_components::base::geometry::placement::{Align, Side};
 use ui_components::components::content::label::{LabelRole, LabelStyle};

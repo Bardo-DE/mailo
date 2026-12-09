@@ -6,7 +6,7 @@
 //! socket cannot have (too long for `sockaddr_un`, no home) means no hand-off, as no bus does on
 //! Linux.
 
-use mail_client::profile::ProfileId;
+use mail_core::client::profile::ProfileId;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::net::UnixStream;
@@ -24,7 +24,7 @@ pub const PATIENCE: Duration = Duration::from_secs(1);
 /// Profile is hashed in after it, so each Profile's window has a socket of its own. The default
 /// Profile's is the one it had before Profiles.
 pub fn socket_path(profile: &ProfileId) -> Option<PathBuf> {
-    let state = mail_client::config::state_dir()?;
+    let state = mail_core::client::config::state_dir()?;
     Some(std::env::temp_dir().join(socket_name(state.as_os_str().as_bytes(), profile)))
 }
 

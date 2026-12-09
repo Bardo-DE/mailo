@@ -14,14 +14,14 @@ use ui_components::root::pass_through::ExtraClass;
 
 use dioxus::prelude::*;
 use jiff::{Timestamp, tz::TimeZone};
-use mail_client::Client;
+use mail_core::client::Client;
 use mail_domain::{ChangeId, Draft, DraftId, Patch, SendState};
 use mail_logic::undo::{Resend, Undo};
 use mail_logic::when::HourCycle;
 
 use super::desk::{Desk, refusal};
 use super::page::{Float, Page, When};
-use mail_client::compose::Leaves;
+use mail_core::client::compose::Leaves;
 use mail_ui_kit::menu::{MenuKey, menu_key};
 use mail_ui_kit::menus::{when_in_sentence, when_words};
 use mail_ui_kit::motion::{Follow, record, tell};
@@ -260,7 +260,7 @@ pub fn send_again(client: &Client, resend: Resend) -> bool {
     super::life::queue_reminding(
         client,
         &secrets,
-        &mail_client::pgp::no_passphrase,
+        &mail_core::client::pgp::no_passphrase,
         resend.draft,
         // A time of its own: no grace is counted before it. The page that chose a picture size is
         // gone by now, so the size is the one the send was queued with.

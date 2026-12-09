@@ -12,7 +12,7 @@
 //!
 //! `Op::File` names a label: the server's label that *is* the folder, where mailboxes are labels,
 //! and elsewhere the label a move into it files under, named by its path — the same one a rule
-//! finds or makes (`mail_client::rules`), so a folder is one label whichever way mail got there.
+//! finds or makes (`mail_core::client::rules`), so a folder is one label whichever way mail got there.
 
 use crate::menu::{MenuItem, anchor_for, narrowed, palette_groups};
 use crate::motion::drag::Drag;
@@ -20,7 +20,7 @@ use crate::motion::with_selection;
 use crate::motion::{act_all, motion};
 use crate::view::Shell;
 use dioxus::prelude::*;
-use mail_client::Client;
+use mail_core::client::Client;
 use mail_domain::AccountId;
 use mail_domain::Label;
 use mail_domain::*;

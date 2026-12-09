@@ -19,7 +19,7 @@
 
 use crate::copy::errors;
 use email_headers::MailtoUri;
-use mail_client::Client;
+use mail_core::client::Client;
 use mail_domain::AccountId;
 use mail_domain::{DraftId, ThreadId};
 use std::sync::Arc;

@@ -72,10 +72,10 @@ fn with_account(store: &SqliteStore, id: AccountId, address: &str) {
 /// test that fails before dropping it leaves no thread behind for good). The placeholder rows
 /// show for as long as an account's first fetch runs; the idle pass the window is otherwise
 /// lent ends at once, and the rows are gone between two looks when the machine is busy.
-fn held_pass() -> (mail_client::fetch::Pass, mpsc::Sender<()>) {
+fn held_pass() -> (mail_core::client::fetch::Pass, mpsc::Sender<()>) {
     let (release, waiting) = mpsc::channel::<()>();
     let waiting = std::sync::Mutex::new(waiting);
-    let pass: mail_client::fetch::Pass = Arc::new(move |_store, _now, _account, _hooks| {
+    let pass: mail_core::client::fetch::Pass = Arc::new(move |_store, _now, _account, _hooks| {
         #[expect(
             clippy::let_underscore_must_use,
             reason = "the pass is held until released or the minute is up, either way it then returns"
@@ -95,9 +95,9 @@ fn an_account_never_fetched_shows_placeholder_rows_and_no_caption() {
     let store = bare(dir.path());
     let (pass, release) = held_pass();
     let contexts = mail_ui::ui::native::contexts_passing(
-        mail_client::Client::open(
+        mail_core::client::Client::open(
             store,
-            mail_client::ClientConfig::new(mail_client::testing::shared_runtime()),
+            mail_core::client::ClientConfig::new(mail_core::client::testing::shared_runtime()),
         ),
         mail_ui_kit::view::Appearance::default(),
         None,
@@ -144,9 +144,9 @@ fn an_account_added_while_the_window_is_open_is_said() {
     let store = bare(dir.path());
     let (pass, release) = held_pass();
     let contexts = mail_ui::ui::native::contexts_passing(
-        mail_client::Client::open(
+        mail_core::client::Client::open(
             Arc::clone(&store),
-            mail_client::ClientConfig::new(mail_client::testing::shared_runtime()),
+            mail_core::client::ClientConfig::new(mail_core::client::testing::shared_runtime()),
         ),
         mail_ui_kit::view::Appearance::default(),
         None,

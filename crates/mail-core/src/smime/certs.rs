@@ -1,19 +1,19 @@
 //! Certificate management: import an identity or a certificate, export one, trust one, forget
 //! one — and find the certificate to use for an address.
 //!
-//! Certificates go to the store, private keys to the OS keyring through `mail_runtime::smime`.
+//! Certificates go to the store, private keys to the OS keyring through `crate::runtime::smime`.
 //! Nothing here writes a private key anywhere else; the PKCS#12 file's password is used to open
 //! it and kept nowhere.
 
 use super::{SmimeError, epoch_changed};
 use crate::pgp::keys::identity_for;
+use crate::runtime::crypto::to_domain;
 use email_crypto::smime::{self, Certificate, Identity};
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_logic::protection::WithSecret;
-use mail_runtime::crypto::to_domain;
 use mail_store::{SqliteStore, Store};
 
 /// The user's own current certificate for `address`: one whose private key the keyring holds and
@@ -61,7 +61,7 @@ pub struct Imported {
 /// kept: there is no identity it could sign for.
 pub fn import(
     store: &SqliteStore,
-    secrets: &mail_secrets::Vault,
+    secrets: &crate::secrets::Vault,
     bytes: &[u8],
     password: &dyn Fn() -> Option<String>,
     now: Timestamp,
@@ -90,7 +90,7 @@ pub fn import(
 /// Keep `identity`: its private key in the keyring, its certificate and chain in the store.
 pub fn import_identity(
     store: &SqliteStore,
-    secrets: &mail_secrets::Vault,
+    secrets: &crate::secrets::Vault,
     identity: &Identity,
     now: Timestamp,
 ) -> Result<Imported, SmimeError> {
@@ -103,7 +103,7 @@ pub fn import_identity(
             addresses: emails.clone(),
         })?;
     let fingerprint = identity.cert().fingerprint();
-    mail_runtime::smime::keep_private_key(secrets, owner.account, fingerprint, identity.key())?;
+    crate::runtime::smime::keep_private_key(secrets, owner.account, fingerprint, identity.key())?;
     let mut record =
         to_domain::smime_cert(identity.cert(), identity.chain(), CertSource::Identity, now);
     record.secret = SecretHeld::Held;
@@ -155,7 +155,7 @@ pub fn trust(
 /// Forget a certificate: its row, and — when confirmed — its private key in the keyring.
 pub fn delete(
     store: &SqliteStore,
-    secrets: &mail_secrets::Vault,
+    secrets: &crate::secrets::Vault,
     cert: &SmimeCert,
     with_secret: WithSecret,
 ) -> Result<(), SmimeError> {
@@ -163,7 +163,7 @@ pub fn delete(
         if with_secret == WithSecret::Refuse {
             return Err(SmimeError::SecretWouldBeLost(cert.fingerprint));
         }
-        mail_runtime::smime::forget_private_key(
+        crate::runtime::smime::forget_private_key(
             secrets,
             account_of(store, cert),
             cert.fingerprint,
@@ -198,11 +198,11 @@ fn account_of(store: &SqliteStore, cert: &SmimeCert) -> AccountId {
 /// chain.
 pub(crate) fn identity_of(
     store: &SqliteStore,
-    secrets: &mail_secrets::Vault,
+    secrets: &crate::secrets::Vault,
     record: &SmimeCert,
 ) -> Result<Identity, SmimeError> {
     let key =
-        mail_runtime::smime::private_key(secrets, account_of(store, record), record.fingerprint)?;
+        crate::runtime::smime::private_key(secrets, account_of(store, record), record.fingerprint)?;
     let cert = Certificate::from_der(&record.der)?;
     let chain = record
         .chain

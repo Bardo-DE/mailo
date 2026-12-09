@@ -2,7 +2,7 @@
 //! there, and what it does once shown.
 
 use dioxus::prelude::*;
-use mail_client::Client;
+use mail_core::client::Client;
 use mail_domain::ThreadId;
 use mail_ui_kit::motion::{Follow, tell};
 use mail_ui_kit::space::{Handle, SpaceId, Spaces};

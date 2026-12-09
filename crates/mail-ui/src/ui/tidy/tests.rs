@@ -5,7 +5,7 @@ use crate::ui::fixtures::{
     thread_like, work,
 };
 use dioxus::prelude::*;
-use mail_client::testing::{SqliteStore, Store};
+use mail_core::client::testing::{SqliteStore, Store};
 use mail_domain::*;
 use mail_ui_kit::clock::WallClock;
 use std::sync::Arc;
@@ -41,7 +41,7 @@ fn only_old_read_conversations_nobody_marked_are_offered() {
     assert!(subjects(&store, None, Age::ThreeMonths).is_empty());
     let accepted = thread_like(&store, "Accepted");
     assert!(
-        mail_client::testing::core::snooze::pin(&store, accepted, jiff::Timestamp::now())
+        mail_core::client::testing::core::snooze::pin(&store, accepted, jiff::Timestamp::now())
             .unwrap_or(false)
     );
     assert!(

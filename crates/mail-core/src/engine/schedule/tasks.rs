@@ -8,8 +8,8 @@
 //!
 //! [`Scheduler::run`]: super::Scheduler::run
 
+use crate::runtime::fetch::Link;
 use mail_domain::AccountId;
-use mail_runtime::fetch::Link;
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;

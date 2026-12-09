@@ -6,7 +6,7 @@
 //! cannot be written is said in a dialog, and the switch stays as it was.
 
 use dioxus::prelude::*;
-use mail_client::offline::{self, Keep};
+use mail_core::client::offline::{self, Keep};
 use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_kit::common::Problem;
 use mail_ui_kit::data::AccountRow;

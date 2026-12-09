@@ -1,14 +1,14 @@
 //! Who draws an attachment: mailo, or anyview.
 //!
 //! mailo draws what it has always drawn itself: the pictures it decodes under its own size limits
-//! (`mail_client::attachment_image`), a PDF a page at a time, and the calendars, contacts and messages it
+//! (`mail_core::client::attachment_image`), a PDF a page at a time, and the calendars, contacts and messages it
 //! reads anyway (an invitation, a contact card, a forwarded message). Everything else goes to
 //! anyview, which peeks at the stored bytes and draws what it finds: a picture it can decode, a
 //! few lines, an archive's entries, or just the file's facts. With the `anyview` feature off, that
 //! is "no preview", as it was.
 //!
 //! An SVG is neither's to draw. It is a document with scripts and references of its own, not a
-//! picture, and mailo never draws one from a sender (`mail_client::attachment_image`); a part that looks like
+//! picture, and mailo never draws one from a sender (`mail_core::client::attachment_image`); a part that looks like
 //! one stays unpreviewed, whoever would have drawn it.
 //!
 //! The rule reads the part's own first bytes and name, never its declared type: the type is the
@@ -17,8 +17,8 @@
 
 use super::own::{self, Sheet};
 use super::part::{Drawn, picture};
-use mail_client::Client;
-use mail_client::attachment_image;
+use mail_core::client::Client;
+use mail_core::client::attachment_image;
 use mail_domain::{BlobId, MessageId};
 use mail_logic::when::HourCycle;
 use mail_ui_model::copy;
@@ -82,7 +82,7 @@ impl Previewer for Svg {
     }
 }
 
-/// A picture or a PDF that `mail_client::attachment_image` decodes.
+/// A picture or a PDF that `mail_core::client::attachment_image` decodes.
 #[derive(Debug)]
 struct Picture;
 

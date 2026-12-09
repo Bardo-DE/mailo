@@ -1,7 +1,7 @@
 //! The session-bus half of [`super`]: serving `org.freedesktop.Application` from the window, and
 //! (calling it is `mail_os::handoff::deliver`).
 
-use mail_client::profile::ProfileId;
+use mail_core::client::profile::ProfileId;
 use mail_os::handoff::{name_of, path_of};
 use mail_ui_model::ask::{ActivationToken, Open, Raise, opens_of};
 use std::collections::HashMap;

@@ -12,15 +12,15 @@
 //! [`mail_logic::query::parse_with`], except that `label:` resolves against the one account being
 //! searched — a label is a name on one server — and a `re:/…/` pattern, which no server
 //! matches, is said rather than dropped. Each protocol's translation is `mail_proto::search`'s;
-//! the engines are `mail_runtime`'s ([`crate::SyncOps::search_server`]).
+//! the engines are `mail_core::runtime`'s ([`crate::SyncOps::search_server`]).
 
 use crate::config::read_json;
 
 use crate::error::CoreError;
+use crate::runtime::Searched;
 use mail_domain::AccountId;
 use mail_domain::LabelId;
 use mail_logic::server_search::{Automatic, filter_of};
-use mail_runtime::Searched;
 use std::path::Path;
 
 const FILE_NAME: &str = "server-search.json";

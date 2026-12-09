@@ -29,9 +29,9 @@
 //! [`Schedule::Watch`]: mail_logic::schedule::Schedule::Watch
 //! [`Daemon::Holding`]: mail_logic::schedule::Daemon::Holding
 
-use mail_agent::ipc::watching::{Refused, Watching};
 use mail_cli::exec::AGAIN;
 use mail_core::SqliteStore;
+use mail_core::agent::ipc::watching::{Refused, Watching};
 use mail_core::engine::schedule::End;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -136,7 +136,7 @@ pub fn start(
 
 /// The lock for `profile`'s watch, when this process may have it now.
 fn claimed(profile: &mail_logic::profile::ProfileId) -> Option<Watching> {
-    match step(mail_agent::ipc::watching::claim(
+    match step(mail_core::agent::ipc::watching::claim(
         profile,
         &mail_os::process::environment(),
     )) {

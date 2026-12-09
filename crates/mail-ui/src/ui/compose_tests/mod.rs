@@ -24,7 +24,7 @@ use ui_components::prelude::*;
 
 use dioxus::prelude::*;
 use dioxus_core::{NoOpMutations, VirtualDom};
-use mail_client::Client;
+use mail_core::client::Client;
 use mail_domain::*;
 
 use crate::compose::composer::body::Body;

@@ -53,7 +53,7 @@ impl Every {
 /// How far back a pass downloads an account's mail: the account page's Keep Mail From.
 ///
 /// A message older than the window is still listed, from the headers every pass fetches, but its
-/// body is not fetched until it is opened, or shown on the screen (`mail_runtime::wanted`).
+/// body is not fetched until it is opened, or shown on the screen (`mail_core::runtime::wanted`).
 /// Headers are what a POP3 server and a list need to say how old a message is at all, so they are
 /// fetched whatever its age; it is the body, and its attachments, that make an account large.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]

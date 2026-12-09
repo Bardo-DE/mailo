@@ -61,7 +61,7 @@ impl Looks {
     pub fn sealed(
         &self,
         store: &SqliteStore,
-        secrets: &mail_secrets::Vault,
+        secrets: &crate::secrets::Vault,
         message: MessageId,
         body: Option<BlobId>,
         now: Timestamp,
@@ -87,7 +87,7 @@ impl Looks {
     pub fn unlocked(
         &self,
         store: &SqliteStore,
-        secrets: &mail_secrets::Vault,
+        secrets: &crate::secrets::Vault,
         message: MessageId,
         body: Option<BlobId>,
         passphrase: Password,
@@ -140,7 +140,7 @@ impl Looks {
     fn open(
         &self,
         store: &SqliteStore,
-        secrets: &mail_secrets::Vault,
+        secrets: &crate::secrets::Vault,
         message: MessageId,
         ask: Ask<'_>,
         tried: Tried,
@@ -175,7 +175,7 @@ impl Looks {
 /// was parsed from dropped, so the reader keeps the one and never the other.
 fn try_open<S: Seal>(
     store: &SqliteStore,
-    secrets: &mail_secrets::Vault,
+    secrets: &crate::secrets::Vault,
     message: &Message,
     ask: Ask<'_>,
     tried: Tried,

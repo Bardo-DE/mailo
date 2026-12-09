@@ -87,7 +87,7 @@ pub const KEEP_FOR_LATER: &str = "Keep for Later";
 pub const DELETE_DRAFT: &str = "Delete Draft";
 
 // A conversation's actions, in its row's menu, the reader's ⋯ and the selection bar: each named
-// by the side the conversation is offered (`mail_client::conversation::Say`), never the side it is on.
+// by the side the conversation is offered (`mail_core::client::conversation::Say`), never the side it is on.
 pub const ARCHIVE: &str = "Archive";
 /// Out of Archive or Trash, back to the inbox.
 pub const MOVE_TO_INBOX: &str = "Move to Inbox";
@@ -182,8 +182,8 @@ pub fn hue(hue: mail_domain::Hue) -> &'static str {
 }
 
 /// The word for the side of an action a conversation is offered.
-pub fn offered(say: mail_client::conversation::Say) -> &'static str {
-    use mail_client::conversation::Say;
+pub fn offered(say: mail_core::client::conversation::Say) -> &'static str {
+    use mail_core::client::conversation::Say;
     match say {
         Say::Archive => ARCHIVE,
         Say::MoveToInbox => MOVE_TO_INBOX,

@@ -2,7 +2,7 @@
 //!
 //! The pieces: [`keys`] makes, imports, exports and forgets keys; [`read`] opens a message when
 //! the reader shows it; [`send`] seals an outgoing one as Send is pressed. The cryptography is
-//! `email_crypto::openpgp`'s, the keyring and the Web Key Directory are `mail_runtime`'s, and this
+//! `email_crypto::openpgp`'s, the keyring and the Web Key Directory are `mail_core::runtime`'s, and this
 //! module decides which keys to use.
 
 pub mod keys;
@@ -13,11 +13,11 @@ pub use keys::{Imported, Lock, own_key};
 pub use read::{open_bytes, open_message};
 pub use seal::OpenPgp;
 
+use crate::runtime::RuntimeError;
+use crate::runtime::crypto::to_domain;
 use email_crypto::openpgp::Fingerprint;
 use jiff::Timestamp;
 use mail_domain::{KeySource, PgpKey};
-use mail_runtime::RuntimeError;
-use mail_runtime::crypto::to_domain;
 use mail_store::{SqliteStore, Store, StoreError};
 
 /// Why an OpenPGP step could not be done, named so the caller can say what to do about it.
@@ -107,14 +107,14 @@ impl From<email_crypto::Error> for PgpError {
 
 /// A count that moves whenever the keys or certificates this process holds or trusts change —
 /// imported, made, deleted, trusted, or learnt from arriving mail. Shared by OpenPGP and S/MIME
-/// (`mail_runtime::epoch`): a cache of opened messages keeps the count it was made under and
+/// (`crate::runtime::epoch`): a cache of opened messages keeps the count it was made under and
 /// opens them again when it has moved.
 pub fn epoch() -> u64 {
-    mail_runtime::epoch::keys()
+    crate::runtime::epoch::keys()
 }
 
 fn epoch_changed() {
-    mail_runtime::epoch::keys_changed();
+    crate::runtime::epoch::keys_changed();
 }
 
 impl crate::mail::CryptoOps<'_> {
@@ -137,8 +137,8 @@ pub async fn lookup_address(
     address: &str,
     now: Timestamp,
 ) -> Result<Option<PgpKey>, PgpError> {
-    let http = mail_net::wkd::client().map_err(RuntimeError::from)?;
-    let Some(cert) = mail_net::wkd::lookup(&http, address)
+    let http = crate::net::wkd::client().map_err(RuntimeError::from)?;
+    let Some(cert) = crate::net::wkd::lookup(&http, address)
         .await
         .map_err(RuntimeError::from)?
     else {

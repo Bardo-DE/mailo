@@ -31,7 +31,7 @@ mod session;
 #[cfg(target_os = "macos")]
 mod dock;
 
-use mail_client::notify::Places;
+use mail_core::client::notify::Places;
 use mail_domain::{Filter, MailboxRole};
 use mail_logic::mailbox_filter::{for_role, unread_in};
 use mail_logic::scope::Scope;

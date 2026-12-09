@@ -12,7 +12,7 @@ use crate::list_search::{Listed, Request};
 use crate::live::use_live_as_read;
 use crate::view::Shell;
 use dioxus::prelude::*;
-use mail_client::{Generation, Snapshot};
+use mail_core::client::{Generation, Snapshot};
 use mail_domain::{Filter, MessageId, Op, ThreadId, ThreadSummary};
 
 /// The list's answer, split into what each part of the pane reads.
@@ -190,7 +190,7 @@ pub fn hide(ops: &[(ThreadId, Op)]) -> Hiding {
                     .threads
                     .iter()
                     .find(|row| row.id == *thread)
-                    .is_some_and(|row| mail_client::act::leaves(&filter, row, op, now))
+                    .is_some_and(|row| mail_core::client::act::leaves(&filter, row, op, now))
             })
             .map(|(thread, _)| *thread)
             .collect()

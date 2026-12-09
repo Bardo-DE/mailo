@@ -17,7 +17,7 @@ pub(super) fn use_launcher_count(shell: Signal<Shell>) {
     let scope = use_memo(move || shell.read().scope.clone());
     let counted: Resource<Option<Unread>> = use_resource(move || {
         let _ = mail_ui_kit::live::moved_for(
-            mail_client::Topics::SUMMARIES | mail_client::Topics::FOLDERS,
+            mail_core::client::Topics::SUMMARIES | mail_core::client::Topics::FOLDERS,
         );
         let scope = scope();
         let client = mail_ui_kit::live::client();
@@ -29,8 +29,10 @@ pub(super) fn use_launcher_count(shell: Signal<Shell>) {
                 let places = mail_ui_model::settings::badge_places();
                 let stored = client.stored();
                 let followed = match places {
-                    mail_client::notify::Places::Inbox => Vec::new(),
-                    mail_client::notify::Places::Followed => stored.followed_folders().ok()?,
+                    mail_core::client::notify::Places::Inbox => Vec::new(),
+                    mail_core::client::notify::Places::Followed => {
+                        stored.followed_folders().ok()?
+                    }
                 };
                 let filter = launcher::filter_over(&followed, &scope, places);
                 stored

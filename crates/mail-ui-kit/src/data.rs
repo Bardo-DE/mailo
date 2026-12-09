@@ -1,6 +1,6 @@
 use dioxus::prelude::*;
-use mail_client::Client;
-use mail_client::Syncing;
+use mail_core::client::Client;
+use mail_core::client::Syncing;
 use mail_domain::AccountId;
 use mail_domain::*;
 
@@ -9,7 +9,7 @@ pub const PAGE: u32 = 100;
 
 /// The account's name as the window writes it: the description the person gave it, else its
 /// address, or "Local folders".
-pub fn named(account: &mail_client::query::Account) -> String {
+pub fn named(account: &mail_core::client::query::Account) -> String {
     if let Some(description) = &account.description {
         description.clone()
     } else if account.local {
@@ -60,12 +60,12 @@ pub fn account_rows(client: &Client) -> Vec<AccountRow> {
         .collect()
 }
 
-/// Every account as a row, from the accounts the client keeps read ([`mail_client::query::Accounts`],
+/// Every account as a row, from the accounts the client keeps read ([`mail_core::client::query::Accounts`],
 /// which carries each one's preferences): a component draws from it without asking the store, and
 /// draws again when an account, its folders or its preferences change. Empty until the client's
 /// first read, which is also what a read that failed shows.
 pub fn use_account_rows() -> Memo<Vec<AccountRow>> {
-    let every = crate::live::use_live(|| mail_client::query::Accounts);
+    let every = crate::live::use_live(|| mail_core::client::query::Accounts);
     use_memo(move || {
         every
             .read()
@@ -76,7 +76,7 @@ pub fn use_account_rows() -> Memo<Vec<AccountRow>> {
 }
 
 /// [`account_rows`], from the accounts the client keeps read: no store is asked.
-pub fn rows_of(accounts: &[mail_client::query::Account]) -> Vec<AccountRow> {
+pub fn rows_of(accounts: &[mail_core::client::query::Account]) -> Vec<AccountRow> {
     accounts
         .iter()
         .map(|account| AccountRow {
@@ -98,7 +98,7 @@ pub fn rows_of(accounts: &[mail_client::query::Account]) -> Vec<AccountRow> {
 
 impl AccountRow {
     /// Whether this is local folders: mail kept on this computer, never synced, never sent from.
-    /// The same test as [`mail_client::sync::local_accounts`].
+    /// The same test as [`mail_core::client::sync::local_accounts`].
     pub fn is_local(&self) -> bool {
         !self.plan.incoming.caps().has_server
     }
@@ -152,7 +152,7 @@ fn fallback_plan(address: &str) -> AccountPlan {
 /// Every configured account, or why the client could not say. Where an empty answer would be
 /// acted on (taking accounts out of the Spaces), a failed read must not look like no accounts.
 #[cfg(any(test, feature = "testing"))]
-pub fn known_accounts(client: &Client) -> Result<Vec<AccountId>, mail_client::CallError> {
+pub fn known_accounts(client: &Client) -> Result<Vec<AccountId>, mail_core::client::CallError> {
     Ok(client
         .stored()
         .list_accounts()?

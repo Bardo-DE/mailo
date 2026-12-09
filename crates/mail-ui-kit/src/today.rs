@@ -43,7 +43,7 @@ pub fn load(dir: &Path) -> Today {
 
 /// Why `today.json` in `dir` cannot be used: `None` when it is missing or reads.
 pub fn damage(dir: &Path) -> Option<String> {
-    mail_client::config::json_damage::<Today>(dir, FILE_NAME)
+    mail_core::client::config::json_damage::<Today>(dir, FILE_NAME)
 }
 
 /// The file Today is kept in, in the state directory.

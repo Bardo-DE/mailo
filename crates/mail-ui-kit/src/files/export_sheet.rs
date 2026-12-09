@@ -17,8 +17,8 @@ use crate::debounce::use_debounced;
 use crate::pick::{Ask, choose};
 use crate::press::{SheetClose, available, on_primary};
 use crate::view::{FileSheet, Shell};
-use mail_client::export::{Target, usual};
-use mail_client::formats::{Writer, writers};
+use mail_core::client::export::{Target, usual};
+use mail_core::client::formats::{Writer, writers};
 
 /// The query the sheet's field holds.
 fn typed(shell: &Shell) -> String {

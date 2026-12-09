@@ -307,7 +307,7 @@ async fn a_paused_account_is_not_asked_for_its_storage() {
     };
     crate::ui::fixtures::client(&built.store)
         .stored()
-        .set_account_syncing(poh(&built), mail_client::Syncing::Paused)
+        .set_account_syncing(poh(&built), mail_core::client::Syncing::Paused)
         .unwrap();
     dispatching();
     let mut dom = VirtualDom::new(settings_root)

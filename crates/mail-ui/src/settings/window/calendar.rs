@@ -47,7 +47,7 @@ pub(super) fn CalendarRow() -> Element {
     let choose = on_primary(move || {
         let desk = desk.clone();
         spawn(async move {
-            match mail_client::invite::calendars(&desk).await {
+            match mail_core::client::invite::calendars(&desk).await {
                 found if found.is_empty() => {
                     failed.set(Some(copy::errors::NO_CALENDAR_TO_ADD_TO.to_owned()));
                 }

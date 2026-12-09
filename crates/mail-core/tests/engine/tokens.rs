@@ -18,13 +18,13 @@ use base_time::UnixSeconds;
 use base64::Engine as _;
 use jiff::{SignedDuration, Timestamp};
 use mail_core::engine::AccountEngine;
+use mail_core::runtime::RuntimeError;
+use mail_core::secrets::tokens::Now;
+use mail_core::secrets::{Held, OAuthTokens, Token, TokenSource};
 use mail_domain::*;
 use mail_mime::posting;
 use mail_proto::backend::{Authenticate, ImapBackend, Pop3Backend};
 use mail_proto::{ImapAuth, ImapCommand, ImapSession, Pop3Command, Pop3Session};
-use mail_runtime::RuntimeError;
-use mail_secrets::tokens::Now;
-use mail_secrets::{Held, OAuthTokens, Token, TokenSource};
 use mail_store::{SqliteStore, Store};
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -191,7 +191,7 @@ async fn token_endpoint(script: Vec<(&'static str, String)>) -> (ClientEntry, Se
             token: EndpointUrl::parse(&format!("http://127.0.0.1:{port}/token")).unwrap(),
             revoke: None,
         }),
-        ..mail_secrets::clients::entry(Issuer::Microsoft, "client-id", None)
+        ..mail_core::secrets::clients::entry(Issuer::Microsoft, "client-id", None)
     };
     (registration, seen)
 }
@@ -337,11 +337,11 @@ fn token(access: &str, refresh: &str, expires_at: Timestamp) -> Credential {
     }
 }
 
-fn key(purpose: mail_secrets::Slot) -> mail_secrets::Entry {
-    mail_secrets::Entry::new(&acct_account(), purpose)
+fn key(purpose: mail_core::secrets::Slot) -> mail_core::secrets::Entry {
+    mail_core::secrets::Entry::new(&acct_account(), purpose)
 }
 
-fn access(secrets: &mail_secrets::Vault, purpose: mail_secrets::Slot) -> String {
+fn access(secrets: &mail_core::secrets::Vault, purpose: mail_core::secrets::Slot) -> String {
     match secrets.blocking_get(&key(purpose)).unwrap() {
         Credential::OAuth { access, .. } => access.expose().to_owned(),
         other => panic!("{other:?}"),
@@ -365,11 +365,11 @@ fn store() -> (Arc<SqliteStore>, tempfile::TempDir) {
 }
 
 /// The keyring as `account add` leaves it, with `incoming` as the sign-in's token.
-fn secrets(incoming: &Credential) -> mail_secrets::Vault {
-    let secrets: mail_secrets::Vault = mail_secrets::Vault::in_memory();
+fn secrets(incoming: &Credential) -> mail_core::secrets::Vault {
+    let secrets: mail_core::secrets::Vault = mail_core::secrets::Vault::in_memory();
     for purpose in [
-        mail_secrets::Slot::IncomingPassword,
-        mail_secrets::Slot::IncomingPassword,
+        mail_core::secrets::Slot::IncomingPassword,
+        mail_core::secrets::Slot::IncomingPassword,
     ] {
         secrets.blocking_set(&key(purpose), incoming).unwrap();
     }
@@ -378,7 +378,7 @@ fn secrets(incoming: &Credential) -> mail_secrets::Vault {
 
 struct Reading {
     engine: AccountEngine<ImapBackend>,
-    secrets: mail_secrets::Vault,
+    secrets: mail_core::secrets::Vault,
     clock: Clock,
     _dir: tempfile::TempDir,
 }
@@ -487,8 +487,8 @@ async fn an_engine_that_outlives_its_token_renews_it_without_restarting() {
 
     // Saved where the next process will look, under both keys `account add` wrote.
     for purpose in [
-        mail_secrets::Slot::IncomingPassword,
-        mail_secrets::Slot::IncomingPassword,
+        mail_core::secrets::Slot::IncomingPassword,
+        mail_core::secrets::Slot::IncomingPassword,
     ] {
         assert_eq!(access(&it.secrets, purpose), "second", "{purpose:?}");
     }
@@ -522,7 +522,7 @@ async fn a_refused_token_that_looked_valid_is_renewed_once_and_the_operation_ret
     );
     assert_eq!(presented.first().map(String::as_str), Some("revoked"));
     assert_eq!(
-        access(&it.secrets, mail_secrets::Slot::IncomingPassword),
+        access(&it.secrets, mail_core::secrets::Slot::IncomingPassword),
         "fresh"
     );
 }
@@ -622,7 +622,7 @@ async fn an_unreachable_issuer_is_waited_out_rather_than_called_a_refusal() {
             token: EndpointUrl::parse(&format!("http://127.0.0.1:{closed}/token")).unwrap(),
             revoke: None,
         }),
-        ..mail_secrets::clients::entry(Issuer::Microsoft, "client-id", None)
+        ..mail_core::secrets::clients::entry(Issuer::Microsoft, "client-id", None)
     };
     let mut it = reading(
         imap_port,
@@ -642,7 +642,7 @@ async fn microsoft_renews_each_resource_with_its_own_scopes() {
     let secrets = secrets(&token("imap-old", "r1", t0() - minutes(1)));
     secrets
         .blocking_set(
-            &key(mail_secrets::Slot::OutgoingPassword),
+            &key(mail_core::secrets::Slot::OutgoingPassword),
             &token("graph-old", "r1", t0() - minutes(1)),
         )
         .unwrap();
@@ -681,11 +681,11 @@ async fn microsoft_renews_each_resource_with_its_own_scopes() {
         "the Graph token named another resource"
     );
     assert_eq!(
-        access(&secrets, mail_secrets::Slot::IncomingPassword),
+        access(&secrets, mail_core::secrets::Slot::IncomingPassword),
         "imap-new"
     );
     assert_eq!(
-        access(&secrets, mail_secrets::Slot::OutgoingPassword),
+        access(&secrets, mail_core::secrets::Slot::OutgoingPassword),
         "graph-new"
     );
     match held.current() {
@@ -715,8 +715,8 @@ async fn a_rotated_refresh_token_is_saved_and_spent_next_time() {
 
     renewal.ahead(Token::Incoming).await.unwrap();
     for purpose in [
-        mail_secrets::Slot::IncomingPassword,
-        mail_secrets::Slot::IncomingPassword,
+        mail_core::secrets::Slot::IncomingPassword,
+        mail_core::secrets::Slot::IncomingPassword,
     ] {
         match secrets.blocking_get(&key(purpose)).unwrap() {
             Credential::OAuth { refresh, .. } => assert_eq!(refresh.expose(), "r2", "{purpose:?}"),
@@ -740,7 +740,7 @@ async fn a_rotated_refresh_token_is_saved_and_spent_next_time() {
 
 struct Sending {
     engine: AccountEngine<Pop3Backend>,
-    secrets: mail_secrets::Vault,
+    secrets: mail_core::secrets::Vault,
     _store: Arc<SqliteStore>,
     _dir: tempfile::TempDir,
 }
@@ -751,7 +751,7 @@ fn queued(graph_port: u16, registration: ClientEntry, graph: Credential) -> Send
     let (store, dir) = store();
     let secrets = secrets(&token("imap-token", "r1", t0() + minutes(60)));
     secrets
-        .blocking_set(&key(mail_secrets::Slot::OutgoingPassword), &graph)
+        .blocking_set(&key(mail_core::secrets::Slot::OutgoingPassword), &graph)
         .unwrap();
 
     let draft = Draft {
@@ -876,12 +876,12 @@ async fn a_graph_token_near_expiry_is_renewed_before_sending() {
         asked[0].scopes()
     );
     assert_eq!(
-        access(&it.secrets, mail_secrets::Slot::OutgoingPassword),
+        access(&it.secrets, mail_core::secrets::Slot::OutgoingPassword),
         "graph-new"
     );
     // The incoming token was not the subject and is untouched.
     assert_eq!(
-        access(&it.secrets, mail_secrets::Slot::IncomingPassword),
+        access(&it.secrets, mail_core::secrets::Slot::IncomingPassword),
         "imap-token"
     );
 }

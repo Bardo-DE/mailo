@@ -2,12 +2,12 @@
 //! amber, a changed or forged signature on the danger ground, and an encrypted message shown
 //! decrypted with what it has attached.
 //!
-//! Against a real store, the keyring a [`mail_client::Vault`], and every certificate made by the
+//! Against a real store, the keyring a [`mail_core::client::Vault`], and every certificate made by the
 //! throwaway authority the data side's tests use.
 
 use email_crypto::Coverage;
 use email_crypto::smime::{Certificate, Fingerprint, Identity, Options};
-use mail_client::testing::SqliteStore;
+use mail_core::client::testing::SqliteStore;
 use mail_domain::*;
 
 use super::pgp_tests::{ME, arrive, lines, reader, reader_looking, seals, shows, until};
@@ -33,9 +33,9 @@ pub(super) fn identity_file() -> Vec<u8> {
 }
 
 /// The user's identity imported, its private key in `secrets`.
-pub(super) fn with_identity(store: &SqliteStore, secrets: &mail_client::Vault) -> SmimeCert {
+pub(super) fn with_identity(store: &SqliteStore, secrets: &mail_core::client::Vault) -> SmimeCert {
     let given = || Some(PASSWORD.to_owned());
-    mail_client::testing::core::smime::certs::import(
+    mail_core::client::testing::core::smime::certs::import(
         store,
         secrets,
         &identity_file(),
@@ -48,8 +48,8 @@ pub(super) fn with_identity(store: &SqliteStore, secrets: &mail_client::Vault) -
 }
 
 /// The test authority's root, imported and trusted, as a user of it would have it.
-pub(super) fn trust_root(store: &SqliteStore, secrets: &mail_client::Vault) {
-    mail_client::testing::core::smime::certs::import(
+pub(super) fn trust_root(store: &SqliteStore, secrets: &mail_core::client::Vault) {
+    mail_core::client::testing::core::smime::certs::import(
         store,
         secrets,
         pki().root.cert.to_pem().as_bytes(),
@@ -57,7 +57,7 @@ pub(super) fn trust_root(store: &SqliteStore, secrets: &mail_client::Vault) {
         jiff::Timestamp::now(),
     )
     .unwrap();
-    mail_client::testing::core::smime::certs::trust(
+    mail_core::client::testing::core::smime::certs::trust(
         store,
         pki().root.cert.fingerprint(),
         KeyTrust::Verified,
@@ -382,7 +382,7 @@ fn each_certificate_problem_is_named_in_amber_and_says_what_it_means() {
 #[tokio::test]
 async fn a_good_smime_signature_says_who_signed_and_their_certificate() {
     let (store, _dir) = seeded();
-    let secrets = mail_client::Vault::in_memory();
+    let secrets = mail_core::client::Vault::in_memory();
     trust_root(&store, &secrets);
     let raw = letter("owl", "the owl note is signed");
     let message = arrive(&store, sealed(&raw, Operation::Sign, &bea(), &[]));
@@ -427,7 +427,7 @@ async fn a_good_smime_signature_says_who_signed_and_their_certificate() {
 #[tokio::test]
 async fn a_changed_smime_message_is_said_on_the_danger_ground() {
     let (store, _dir) = seeded();
-    let secrets = mail_client::Vault::in_memory();
+    let secrets = mail_core::client::Vault::in_memory();
     trust_root(&store, &secrets);
     let raw = letter("heron", "pay the heron invoice");
     let signed = String::from_utf8(sealed(&raw, Operation::Sign, &bea(), &[])).unwrap();
@@ -481,7 +481,7 @@ fn forged(signed: &str) -> String {
 #[tokio::test]
 async fn a_forged_smime_signature_is_said_on_the_danger_ground() {
     let (store, _dir) = seeded();
-    let secrets = mail_client::Vault::in_memory();
+    let secrets = mail_core::client::Vault::in_memory();
     trust_root(&store, &secrets);
     let raw = letter("lynx", "the lynx is signed by bea");
     let signed = String::from_utf8(sealed(&raw, Operation::Sign, &bea(), &[])).unwrap();
@@ -502,7 +502,7 @@ async fn a_forged_smime_signature_is_said_on_the_danger_ground() {
 #[tokio::test]
 async fn a_signature_from_an_authority_nobody_trusts_is_amber_and_says_why() {
     let (store, _dir) = seeded();
-    let secrets = mail_client::Vault::in_memory();
+    let secrets = mail_core::client::Vault::in_memory();
     trust_root(&store, &secrets);
     let stranger = identity(stranger_pki(), &Person::new("Carol", &[BEA], 13, 1003));
     let raw = letter("crane", "the crane is signed by a stranger");
@@ -538,7 +538,7 @@ async fn a_signature_from_an_authority_nobody_trusts_is_amber_and_says_why() {
 #[tokio::test]
 async fn an_encrypted_smime_message_shows_its_body_and_lists_what_is_attached_inside() {
     let (store, dir) = seeded();
-    let secrets = mail_client::Vault::in_memory();
+    let secrets = mail_core::client::Vault::in_memory();
     trust_root(&store, &secrets);
     with_identity(&store, &secrets);
     let raw = letter("zebra", "the zebra is under the mat");

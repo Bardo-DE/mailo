@@ -3,7 +3,7 @@
 
 use super::{Ask, Bodies, Offer, ask, cached, http, leave, lookup, said};
 use dioxus::prelude::*;
-use mail_client::unsubscribe::Outcome;
+use mail_core::client::unsubscribe::Outcome;
 use mail_domain::ThreadId;
 use mail_ui_kit::hover::copy;
 use mail_ui_kit::motion::{Deed, Follow, tell};

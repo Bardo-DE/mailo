@@ -1,6 +1,6 @@
 use email_sanitize::RemoteImages;
-use mail_client::message::Frames;
-use mail_client::testing::Store;
+use mail_core::client::message::Frames;
+use mail_core::client::testing::Store;
 use mail_domain::Message;
 use mail_logic::reader::SanitizePolicy;
 

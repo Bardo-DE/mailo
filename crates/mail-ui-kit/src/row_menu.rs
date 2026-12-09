@@ -19,7 +19,7 @@
 use crate::row_act::{Pressed, op_icon};
 use dioxus::prelude::*;
 use jiff::Timestamp;
-use mail_client::conversation::{offers, says};
+use mail_core::client::conversation::{offers, says};
 use mail_domain::{Hue, MailboxRole, OpKind, ReadState, Star, ThreadSummary};
 use mail_ui_model::copy::menus;
 use ui_components::components::menus::item::item::{MenuImage, MenuItem};
@@ -185,7 +185,7 @@ pub fn with_files(mut groups: Vec<Vec<Pick>>) -> Vec<Vec<Pick>> {
 }
 
 /// What a row is called: the side of its action the conversation is offered
-/// ([`mail_client::conversation::says`]), so an archived one says Move to Inbox and a pinned one Unpin. One
+/// ([`mail_core::client::conversation::says`]), so an archived one says Move to Inbox and a pinned one Unpin. One
 /// that opens a further menu or a sheet ends in "…", as the Mac's do.
 pub fn name(pick: Pick, summary: &ThreadSummary, now: Timestamp) -> &'static str {
     match pick {

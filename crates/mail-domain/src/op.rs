@@ -359,7 +359,7 @@ impl Op {
     /// `now` is unused. No op currently needs a timestamp: [`Snooze::Until`] and
     /// [`FollowUp::Until`] carry the instants the caller chose, and "has this snooze expired" is resolved against `now` at
     /// query time by [`crate::Filter::SnoozeDue`] rather than frozen in at apply time. The
-    /// parameter stays because `now` is an argument everywhere below `mail-runtime`
+    /// parameter stays because `now` is an argument everywhere below `mail_core::runtime`
     /// and because an op that does need one -- a send-later, a reminder -- is a plausible
     /// addition.
     pub fn apply(

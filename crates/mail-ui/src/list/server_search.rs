@@ -1,7 +1,7 @@
 //! "Search on Server", in the search shown in the list's header.
 //!
 //! A search lists what the client holds. Wherever a search narrows the list, the header offers
-//! each account in view that has a server to search it (`mail_client::server_search`); pressed,
+//! each account in view that has a server to search it (`mail_core::client::server_search`); pressed,
 //! the account's server is asked off the drawing thread, what it finds is kept as headers, and
 //! the conversations it named follow the list under "From the server", each with the chip that
 //! says so. The header says that it is asking and then how it went. What the server could not be
@@ -13,7 +13,7 @@
 //! so a test can answer for a server.
 
 use dioxus::prelude::*;
-use mail_client::Client;
+use mail_core::client::Client;
 use mail_domain::AccountId;
 use mail_domain::ThreadId;
 use mail_proto::search::Searched;
@@ -27,7 +27,7 @@ use ui_components::prelude::*;
 use ui_components::root::common::Common;
 use ui_components::style::tokens::control_size::ControlSize;
 
-/// Search one account's server for a typed line: the signature of [`mail_client::server_search::search`].
+/// Search one account's server for a typed line: the signature of [`mail_core::client::server_search::search`].
 pub type Search =
     Arc<dyn Fn(Client, AccountId, &str, jiff::Timestamp) -> Result<Searched, String> + Send + Sync>;
 
@@ -42,7 +42,7 @@ impl std::fmt::Debug for ServerSearcher {
 }
 
 impl ServerSearcher {
-    /// The server, through [`mail_client::server_search::search`].
+    /// The server, through [`mail_core::client::server_search::search`].
     #[cfg(not(any(test, feature = "testing")))]
     fn server() -> Self {
         Self(Arc::new(|client, account, input, _now| {
@@ -198,14 +198,16 @@ pub fn start(mut asked: Signal<Vec<Asked>>, input: String, account: AccountId) {
 pub fn use_server_search(input: &str, accounts: &[(AccountId, String)], asked: Signal<Vec<Asked>>) {
     let settings = mail_ui_kit::prefs::use_settings();
     let automatic = use_memo(move || {
-        mail_client::server_search::Automatic::from(settings.read().search.server_automatically)
+        mail_core::client::server_search::Automatic::from(
+            settings.read().search.server_automatically,
+        )
     });
     use_effect(use_reactive(
         (&input.to_owned(), &accounts.to_vec()),
         move |(wanted, everyone)| {
             // A category is only the server's to say, so a line that names one is asked at once.
-            if automatic() != mail_client::server_search::Automatic::On
-                && !mail_client::server_search::needs_server(&wanted)
+            if automatic() != mail_core::client::server_search::Automatic::On
+                && !mail_core::client::server_search::needs_server(&wanted)
             {
                 return;
             }

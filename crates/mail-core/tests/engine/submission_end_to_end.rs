@@ -342,10 +342,13 @@ fn open(smtp_port: u16, pop_port: u16) -> Sending {
         );
     }
 
-    let secrets = mail_secrets::Vault::in_memory();
+    let secrets = mail_core::secrets::Vault::in_memory();
     secrets
         .blocking_set(
-            &mail_secrets::Entry::new(&acct_account(), mail_secrets::Slot::IncomingPassword),
+            &mail_core::secrets::Entry::new(
+                &acct_account(),
+                mail_core::secrets::Slot::IncomingPassword,
+            ),
             &Credential::Password(SecretText::new(PASSWORD.to_owned())),
         )
         .unwrap();
@@ -366,7 +369,7 @@ fn open(smtp_port: u16, pop_port: u16) -> Sending {
         }),
     );
     let account_plan = plan(smtp_port, pop_port);
-    let secrets: mail_secrets::Vault = secrets;
+    let secrets: mail_core::secrets::Vault = secrets;
     let engine = AccountEngine::new(
         acct_account(),
         account_plan,
@@ -835,7 +838,7 @@ async fn a_pop3_send_is_kept_in_sent_on_its_conversation_and_outlives_the_next_s
 /// What a drain of three queued messages, against a server that answers `verb` with `reply`
 /// instead of its own, did to the first of them and to the rest.
 struct Refused {
-    report: mail_runtime::SyncReport,
+    report: mail_core::runtime::SyncReport,
     states: Vec<(String, SendState)>,
     waiting: Vec<String>,
     accepted: Vec<String>,

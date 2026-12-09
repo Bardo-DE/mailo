@@ -38,10 +38,6 @@ account-provider.workspace = true
 account-calendar.workspace = true
 mail-domain.workspace = true
 mail-logic.workspace = true
-# Everything the window knows of mail: values read, commands made, servers asked, all through the
-# one client. No `mail-core`, `mail-store` or `mail-runtime`: a store is not something the window
-# can name. `desktop` names the desktop's notification service, which the window speaks to itself.
-mail-client = { workspace = true, features = ["desktop"] }
 # The seams with the operating system that draw nothing: the launcher's count, the login item, the
 # mail-link handler and what an operation says.
 mail-os.workspace = true
@@ -109,6 +105,11 @@ uuid = { workspace = true }
 # dioxus-native, at this version and with its default (empty) features. MIT OR Apache-2.0.
 webbrowser.workspace = true
 
+# Everything the window knows of mail: values read, commands made, servers asked, all through the
+# one client (`mail_core::client`, and nothing else of mail-core: scripts/check-source.sh). No
+# `mail-store`: a store is not something the window
+# can name. `desktop` names the desktop's notification service, which the window speaks to itself.
+mail-core = { workspace = true, features = ["desktop"] }
 [target.'cfg(not(any(target_os = "macos", windows)))'.dependencies]
 # Another program's ask to open a conversation (`handoff/bus.rs`): the session bus. Already in the lock through notify-rust and the
 # keyring's Secret Service store, at this version and with these (its default) features. MIT.
@@ -136,9 +137,6 @@ mail-ui-kit = { workspace = true, features = ["testing"] }
 mail-domain = { workspace = true, features = ["testing"] }
 # `add_account::ListKey` and `sign_in::SignInError`, which the add-account tests name.
 mail-accounts.workspace = true
-# The store a test seeds and the doubles it swaps in (`mail_client::testing`), and the client's
-# own seam for a server's answers (`Client::store_for_test`): the program has neither.
-mail-client = { workspace = true, features = ["testing"] }
 # Read back by the window's own tests (reader blocks, print, PGP/S-MIME composer); not used by the
 # window itself, which gets them from `mail-core` and the UI kit.
 # Provider icons, and the reader's attachment previews (`preview.rs`): PNG, JPEG, GIF and WebP,
@@ -166,5 +164,8 @@ email-crypto = { workspace = true, features = ["testing"] }
 mail-archive.workspace = true
 # What a test reads back of a key the keyring holds (`ui/pgp/tests.rs`).
 
+# The store a test seeds and the doubles it swaps in (`mail_client::testing`), and the client's
+# own seam for a server's answers (`Client::store_for_test`): the program has neither.
+mail-core = { workspace = true, features = ["testing"] }
 [lints]
 workspace = true

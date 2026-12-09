@@ -10,8 +10,8 @@
 //! scheduler reads again which accounts are pushed to.
 
 use dioxus::prelude::*;
-use mail_client::RelayRefused;
-use mail_client::{CallError, Fault};
+use mail_core::client::RelayRefused;
+use mail_core::client::{CallError, Fault};
 use mail_ui_kit::data::AccountRow;
 use mail_ui_model::copy::errors;
 use mail_ui_model::copy::fields::account as row;

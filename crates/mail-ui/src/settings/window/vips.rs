@@ -7,7 +7,7 @@
 
 use dioxus::html::input_data::keyboard_types::NamedKey;
 use dioxus::prelude::*;
-use mail_client::vip::{Mark, Vip, Vips};
+use mail_core::client::vip::{Mark, Vip, Vips};
 use mail_ui_kit::press::on_primary;
 use mail_ui_kit::space::Pinned;
 use mail_ui_model::copy;
@@ -83,7 +83,7 @@ fn set_with_dialog(
 pub fn VipsPage() -> Element {
     // Read again whenever a VIP is marked or unmarked, here or in another window.
     let _ = mail_ui_kit::live::moved_for(
-        mail_client::Topics::CONTACTS | mail_client::Topics::SUMMARIES,
+        mail_core::client::Topics::CONTACTS | mail_core::client::Topics::SUMMARIES,
     );
     let client = mail_ui_kit::live::client();
     let listed: Vec<Vip> = match client.query().listed_vips() {

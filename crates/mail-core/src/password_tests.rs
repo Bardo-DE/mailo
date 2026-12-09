@@ -2,13 +2,13 @@
 
 use crate::Environment;
 use crate::account::{Credentials, add_with_password};
+use crate::secrets::ClientRegistry;
 use crate::support_tests::{now, pop3};
 use account_core::Credential;
 use account_core::SecretText;
 use mail_domain::AccountId;
 use mail_logic::account::Outcome;
 use mail_logic::password::Password;
-use mail_secrets::ClientRegistry;
 use mail_store::SqliteStore;
 
 const SECRET: &str = "hunter2-correct-horse";
@@ -29,7 +29,7 @@ fn everything_in(store: &SqliteStore) -> String {
 #[test]
 fn add_with_password_keeps_the_password_in_the_store_it_is_handed_and_nowhere_else() {
     let store = mail_store::testing::in_memory();
-    let secrets = mail_secrets::Vault::in_memory();
+    let secrets = crate::secrets::Vault::in_memory();
     let password = Password::new(SECRET.to_owned());
     let said = crate::support_tests::block_on(add_with_password(
         &store,
@@ -62,11 +62,11 @@ fn add_with_password_keeps_the_password_in_the_store_it_is_handed_and_nowhere_el
 
     let account = account_of(&store, "s1234567@example.edu");
     for purpose in [
-        mail_secrets::Slot::IncomingPassword,
-        mail_secrets::Slot::OutgoingPassword,
+        crate::secrets::Slot::IncomingPassword,
+        crate::secrets::Slot::OutgoingPassword,
     ] {
         let kept = secrets
-            .blocking_get(&mail_secrets::Entry::new(&account, purpose))
+            .blocking_get(&crate::secrets::Entry::new(&account, purpose))
             .unwrap();
         assert_eq!(
             kept,
@@ -83,7 +83,7 @@ fn add_with_password_keeps_the_password_in_the_store_it_is_handed_and_nowhere_el
 #[test]
 fn no_password_stores_nothing_and_says_so() {
     let store = mail_store::testing::in_memory();
-    let secrets = mail_secrets::Vault::in_memory();
+    let secrets = crate::secrets::Vault::in_memory();
     let empty = Password::default();
     for password in [None, Some(&empty)] {
         let said = crate::support_tests::block_on(add_with_password(
@@ -111,9 +111,9 @@ fn no_password_stores_nothing_and_says_so() {
     let account = account_of(&store, "s1234567@example.edu");
     assert!(
         secrets
-            .blocking_get(&mail_secrets::Entry::new(
+            .blocking_get(&crate::secrets::Entry::new(
                 &account,
-                mail_secrets::Slot::IncomingPassword
+                crate::secrets::Slot::IncomingPassword
             ))
             .is_err()
     );
@@ -124,7 +124,7 @@ fn a_jmap_bearer_token_goes_where_a_password_would_and_the_plan_says_bearer() {
     // The window's path: the token handed over in `Credentials`, `HttpAuth::Bearer` named in
     // the setup, and no environment variable read.
     let store = mail_store::testing::in_memory();
-    let secrets = mail_secrets::Vault::in_memory();
+    let secrets = crate::secrets::Vault::in_memory();
     let token = Password::new(SECRET.to_owned());
     let said = crate::support_tests::block_on(add_with_password(
         &store,
@@ -154,9 +154,9 @@ fn a_jmap_bearer_token_goes_where_a_password_would_and_the_plan_says_bearer() {
     assert!(!format!("{said:?}").contains(SECRET));
     let account = account_of(&store, "me@example.test");
     let kept = secrets
-        .blocking_get(&mail_secrets::Entry::new(
+        .blocking_get(&crate::secrets::Entry::new(
             &account,
-            mail_secrets::Slot::IncomingPassword,
+            crate::secrets::Slot::IncomingPassword,
         ))
         .unwrap();
     assert_eq!(
@@ -185,8 +185,8 @@ fn a_jmap_bearer_token_goes_where_a_password_would_and_the_plan_says_bearer() {
 #[test]
 fn a_credential_a_sign_in_already_made_is_filed_without_asking_for_a_browser_again() {
     let store = mail_store::testing::in_memory();
-    let secrets = mail_secrets::Vault::in_memory();
-    let saved = mail_secrets::clients::registry_of(vec![mail_secrets::clients::entry(
+    let secrets = crate::secrets::Vault::in_memory();
+    let saved = crate::secrets::clients::registry_of(vec![crate::secrets::clients::entry(
         account_provider::Issuer::Google,
         "client-id",
         Some("client-secret"),
@@ -215,9 +215,9 @@ fn a_credential_a_sign_in_already_made_is_filed_without_asking_for_a_browser_aga
     );
     let account = account_of(&store, "ada@gmail.com");
     let kept = secrets
-        .blocking_get(&mail_secrets::Entry::new(
+        .blocking_get(&crate::secrets::Entry::new(
             &account,
-            mail_secrets::Slot::IncomingPassword,
+            crate::secrets::Slot::IncomingPassword,
         ))
         .unwrap();
     assert_eq!(kept, signed);

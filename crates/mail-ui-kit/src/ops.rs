@@ -1,15 +1,15 @@
 use crate::view::Shell;
 use dioxus::prelude::{ReadableExt, Signal, WritableExt};
-use mail_client::Client;
-use mail_client::compose::{Answer, Quote};
-use mail_client::conversation::{mute_op, op_for, reply_target};
+use mail_core::client::Client;
+use mail_core::client::compose::{Answer, Quote};
+use mail_core::client::conversation::{mute_op, op_for, reply_target};
 use mail_domain::AccountId;
 use mail_domain::*;
 
 /// The composer pane.
 ///
 /// Every field writes straight back into `Shell.composing`, and every button goes through
-/// `mail_client::compose`, which is the same module the CLI calls. Two code paths for "send this
+/// `mail_core::client::compose`, which is the same module the CLI calls. Two code paths for "send this
 /// draft" is how a window and a command start disagreeing about what a draft is.
 /// What opening a composer on this action means.
 ///
@@ -46,7 +46,7 @@ pub fn composes(kind: OpKind) -> Option<Composes> {
 
 /// Create the draft a reply button opens.
 ///
-/// Which message that answers is [`mail_client::conversation::reply_target`]'s decision, not this function's.
+/// Which message that answers is [`mail_core::client::conversation::reply_target`]'s decision, not this function's.
 /// Open a composer on the newest message of `thread`, replying or forwarding.
 /// Begin a message that answers nothing, going to `to`.
 ///
@@ -160,8 +160,8 @@ fn copied(client: &Client, draft: Draft) -> Draft {
     use mail_ui_model::settings::CopyMyself;
     let to = match crate::prefs::current().compose.copy_myself {
         CopyMyself::Off => return draft,
-        CopyMyself::Cc => mail_client::compose::Myself::Cc,
-        CopyMyself::Bcc => mail_client::compose::Myself::Bcc,
+        CopyMyself::Cc => mail_core::client::compose::Myself::Cc,
+        CopyMyself::Bcc => mail_core::client::compose::Myself::Bcc,
     };
     match client.compose().copy_myself(draft.id, to) {
         Ok(copied) => copied,

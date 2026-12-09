@@ -8,7 +8,7 @@
 //! was attached, and the smaller copies are made as Send freezes the message.
 
 use dioxus::prelude::*;
-use mail_client::compose::{Fit, SendLimit, Weight, fit};
+use mail_core::client::compose::{Fit, SendLimit, Weight, fit};
 use mail_domain::human_size;
 use mail_logic::picture::PictureSize;
 use ui_components::components::content::label::{LabelRole, LabelStyle};

@@ -52,7 +52,8 @@ pub fn message_root() -> Element {
 #[component]
 pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
     // The provider icons, as the first window holds them.
-    let loaded = try_consume_context::<mail_client::provider::icon::Loaded>().unwrap_or_default();
+    let loaded =
+        try_consume_context::<mail_core::client::provider::icon::Loaded>().unwrap_or_default();
     let icons = use_signal(|| loaded);
     use_context_provider(|| icons);
     mail_ui_kit::provider_chip::use_fetch_missing(icons);
@@ -68,8 +69,8 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
     let core = use_window_core();
     let keys = core.keys;
     // The conversation and the labels, as the client keeps them read: the window reads no store.
-    let every = mail_ui_kit::live::use_live(|| mail_client::query::Accounts);
-    let read = mail_ui_kit::live::use_live(move || mail_client::query::Conversation(thread));
+    let every = mail_ui_kit::live::use_live(|| mail_core::client::query::Accounts);
+    let read = mail_ui_kit::live::use_live(move || mail_core::client::query::Conversation(thread));
     let shell = use_signal(|| {
         let client = mail_ui_kit::live::client();
         let mut shell = Shell {
@@ -235,11 +236,11 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
 
 /// The summary of `thread` as the client has it read, when it has it.
 fn conversation_of(
-    read: &mail_client::Snapshot<Option<mail_client::query::Messages>>,
+    read: &mail_core::client::Snapshot<Option<mail_core::client::query::Messages>>,
     thread: ThreadId,
 ) -> Option<ThreadSummary> {
     match read {
-        mail_client::Snapshot::Ready { value, .. } => value
+        mail_core::client::Snapshot::Ready { value, .. } => value
             .as_ref()
             .as_ref()
             .filter(|loaded| loaded.summary.id == thread)

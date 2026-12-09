@@ -131,7 +131,7 @@ impl Listed {
                 }
             }
             Listed::Draft(draft) => {
-                let who = mail_client::compose::addresses::join_addresses(&draft.to);
+                let who = mail_core::client::compose::addresses::join_addresses(&draft.to);
                 // A held one says when it leaves where the time is; any other, when it was last
                 // touched, and its state on the snippet's line.
                 let (time, snippet) = match self.held() {

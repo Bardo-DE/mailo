@@ -17,7 +17,7 @@
 //! closes, or at once for a preset.
 
 use dioxus::prelude::*;
-use mail_client::profile::ProfileId;
+use mail_core::client::profile::ProfileId;
 use mail_domain::AccountId;
 use mail_ui_kit::data::account_names as accounts;
 use mail_ui_kit::space::toggled;

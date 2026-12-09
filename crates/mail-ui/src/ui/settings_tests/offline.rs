@@ -3,8 +3,8 @@
 
 use crate::ui::fixtures::{Seen, Work, click, work};
 use dioxus::dioxus_core::VirtualDom;
-use mail_client::testing::Store as _;
-use mail_client::testing::core::offline;
+use mail_core::client::testing::Store as _;
+use mail_core::client::testing::core::offline;
 use mail_domain::AccountId;
 use mail_domain::*;
 use mail_logic::offline::Keep;

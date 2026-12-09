@@ -6,9 +6,9 @@ use super::run::Run;
 use super::{ClientRegistry, Configured, connected_one, gone, pass_error};
 use crate::account::AccountError;
 use crate::error::CoreError;
+use crate::runtime::Searched;
 use mail_domain::AccountId;
 use mail_domain::{Filter, LabelId};
-use mail_runtime::Searched;
 use mail_store::SqliteStore;
 use std::sync::Arc;
 
@@ -42,7 +42,7 @@ impl crate::mail::SyncOps<'_> {
 /// [`SyncOps::search_server`](crate::SyncOps), with the secret store named, so a test can run it.
 pub async fn search_server_with(
     store: &Arc<SqliteStore>,
-    secrets: mail_secrets::Vault,
+    secrets: crate::secrets::Vault,
     registry: &ClientRegistry,
     account: &Configured,
     filter: &Filter,

@@ -53,7 +53,7 @@ fn an_accounts_limit_is_what_its_server_said_or_graphs_or_the_usual() {
         said: Said::Server,
     };
     let graph = SendLimit {
-        octets: mail_runtime::graph::MAX_MESSAGE,
+        octets: crate::runtime::graph::MAX_MESSAGE,
         measure: Measure::Content,
         said: Said::Graph,
     };

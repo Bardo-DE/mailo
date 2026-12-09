@@ -18,7 +18,7 @@ pub enum SettingsAt {
     Page(PageId),
     Account(AccountId),
     Space(SpaceId),
-    Card(mail_client::contacts::CardId),
+    Card(mail_core::client::contacts::CardId),
 }
 
 impl SettingsAt {
@@ -152,7 +152,7 @@ pub fn open_space(space: SpaceId) {
 
 /// Open Settings on `card`'s page, pushed over Contacts, or raise it and turn it there: a
 /// sender's Show Contact Card.
-pub fn open_card(card: mail_client::contacts::CardId) {
+pub fn open_card(card: mail_core::client::contacts::CardId) {
     ask(Some(SettingsAt::Card(card)));
 }
 

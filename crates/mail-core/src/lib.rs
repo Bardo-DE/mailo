@@ -3,7 +3,7 @@
 //! Sync and the fetch state machines, accounts and the lookup of their servers, composing, the store
 //! behind rules and search, contacts, the switches kept in the config directory, and the rest, over the pure crates
 //! (`mail-domain`, `mail-mime`, `mail-proto`, `mail-pim`, `mail-logic`) and the I/O ones (`mail-store`,
-//! `mail-runtime`). `mail-app` is its only user, and draws two front-ends over it: the window
+//! `mail_core::runtime`). `mail-app` is its only user, and draws two front-ends over it: the window
 //! (`mail_ui::ui`) and the command line (`mail_cli`).
 //!
 //! The way in is [`Mail`]: one handle over the store, the secrets, the environment and the clock,
@@ -17,11 +17,13 @@
 
 pub mod account;
 pub mod act;
+pub mod agent;
 pub mod arrival;
 pub mod attach;
 pub mod attachment_image;
 pub mod auth;
 pub mod bimi;
+pub mod client;
 pub mod compose;
 pub mod config;
 pub mod contacts;
@@ -44,6 +46,7 @@ pub mod invite;
 pub mod junk;
 pub mod mail;
 pub mod message;
+pub mod net;
 pub mod notify;
 pub mod offline;
 pub mod pgp;
@@ -53,7 +56,9 @@ pub mod provider;
 pub mod query;
 pub mod receipt;
 pub mod rules;
+pub mod runtime;
 pub mod search;
+pub mod secrets;
 pub mod server_search;
 pub mod signature;
 pub mod single;
@@ -66,25 +71,25 @@ pub mod unsubscribe;
 pub mod upkeep;
 pub mod vip;
 
-pub use environment::{Environment, Program};
-pub use error::CoreError;
-pub use mail::{
-    AccountOps, Clock, ContactOps, CryptoOps, DiscoverOps, Mail, OAuthClients, RuleOps, SyncOps,
-};
-pub use mail_net::{Transport, remote_image};
+pub use crate::net::{Transport, remote_image};
 /// What the window tells the body pass it is reading and fetching, so the pass does not repeat it.
-pub use mail_runtime::wanted;
+pub use crate::runtime::wanted;
 /// The runtime types mail-core's API hands out and takes: re-exported, so a front end goes
 /// through mail-core alone.
-pub use mail_runtime::{
+pub use crate::runtime::{
     Arrival, Destination, Logged, Searched, ServerHits, absorb, absorb_into, assemble, fetch,
     graph::push::RelayRefused, sieve::Pushed,
 };
 /// The doubles at the credentials' seams, for a front end's tests:
 /// OAuth clients that sign in nowhere.
 #[cfg(feature = "testing")]
-pub use mail_secrets::testing;
-pub use mail_secrets::{ClientRegistry, Entry, Slot, Vault, VaultError, off_runtime};
+pub use crate::secrets::testing;
+pub use crate::secrets::{ClientRegistry, Entry, Slot, Vault, VaultError, off_runtime};
+pub use environment::{Environment, Program};
+pub use error::CoreError;
+pub use mail::{
+    AccountOps, Clock, ContactOps, CryptoOps, DiscoverOps, Mail, OAuthClients, RuleOps, SyncOps,
+};
 /// The store a front end opens and hands to mail-core.
 pub use mail_store::{AccountPrefs, Origin, OutboxEntry, SqliteStore, Store, StoreError, Syncing};
 
@@ -93,9 +98,9 @@ pub use mail_store::{AccountPrefs, Origin, OutboxEntry, SqliteStore, Store, Stor
 #[cfg(feature = "testing")]
 pub mod fixtures {
     pub use crate::engine::AccountEngine;
-    pub use mail_runtime::assemble::absorb_rebuilt_into;
-    pub use mail_runtime::bimi;
-    pub use mail_runtime::pgp::secret_key;
+    pub use crate::runtime::assemble::absorb_rebuilt_into;
+    pub use crate::runtime::bimi;
+    pub use crate::runtime::pgp::secret_key;
     pub use mail_store::testing as seed;
 }
 

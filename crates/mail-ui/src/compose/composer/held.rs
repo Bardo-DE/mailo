@@ -6,7 +6,7 @@
 
 use dioxus::prelude::*;
 use jiff::Timestamp;
-use mail_client::compose::addresses::join_addresses;
+use mail_core::client::compose::addresses::join_addresses;
 use mail_domain::{Address, Draft};
 use mail_ui_kit::lines::List;
 use mail_ui_kit::lines::{Line, list_label};

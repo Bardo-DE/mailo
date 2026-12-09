@@ -13,7 +13,7 @@
 //! one alike.
 
 use dioxus::prelude::*;
-use mail_client::identity::Typed;
+use mail_core::client::identity::Typed;
 use mail_domain::AccountId;
 use mail_domain::{Identity, IdentityId, IsDefault};
 use mail_ui_kit::common::Problem;
@@ -167,7 +167,7 @@ fn field(
 pub fn SendsAs(account: AccountId) -> Element {
     // Read again when an identity is added, changed or removed.
     let _ = mail_ui_kit::live::moved_for(
-        mail_client::Topics::ACCOUNTS | mail_client::Topics::IDENTITIES,
+        mail_core::client::Topics::ACCOUNTS | mail_core::client::Topics::IDENTITIES,
     );
     let mut editing = use_signal(|| None::<Editing>);
     let mut failed = use_signal(|| None::<(&'static str, String)>);

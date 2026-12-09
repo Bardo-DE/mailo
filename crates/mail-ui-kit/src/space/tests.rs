@@ -4,7 +4,7 @@
 
 use super::{Mail, Pinned, Recall, Scope, SpaceId, Spaces, boot, first_run, load};
 use crate::appearance::{Legacy, WindowDirs};
-use mail_client::profile::ProfileId;
+use mail_core::client::profile::ProfileId;
 use mail_domain::AccountId;
 use mail_domain::ThreadId;
 use mail_domain::id::account_id_from_uuid;

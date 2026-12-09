@@ -7,7 +7,7 @@
 //! every message already stored — all to cache something asked for once per list, by hand.
 //!
 //! What each way out means here:
-//! - one-click: an HTTPS `POST`, made now by [`mail_runtime::unsubscribe::one_click`];
+//! - one-click: an HTTPS `POST`, made now by [`crate::runtime::unsubscribe::one_click`];
 //! - a `mailto:`: a draft from the account the message came to, queued through the ordinary
 //!   send path, so it leaves on the next sync like any other message and can be seen in
 //!   `mailo drafts` until it has;
@@ -24,7 +24,7 @@ use mail_domain::*;
 use mail_store::{SqliteStore, Store};
 
 /// The HTTP client a one-click unsubscribe is made with: HTTPS only, and no redirect off it.
-pub use mail_runtime::unsubscribe::client;
+pub use crate::runtime::unsubscribe::client;
 
 /// The list headers of one message.
 ///
@@ -113,7 +113,7 @@ pub fn queue_mailto(
 
 /// Take the preferred way out of the list.
 ///
-/// `http` is a client from [`mail_runtime::unsubscribe::client`]; it is only used for one-click.
+/// `http` is a client from [`crate::runtime::unsubscribe::client`]; it is only used for one-click.
 pub async fn perform(
     store: &SqliteStore,
     found: &Found,
@@ -123,7 +123,7 @@ pub async fn perform(
     match found.list.preferred() {
         None => Err(CoreError::from(MessageError::NothingOffered)),
         Some(Unsubscribe::OneClick { url }) => {
-            mail_runtime::unsubscribe::one_click(http, url).await?;
+            crate::runtime::unsubscribe::one_click(http, url).await?;
             Ok(Outcome::Unsubscribed {
                 url: url.to_string(),
             })

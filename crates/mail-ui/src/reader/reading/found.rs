@@ -22,7 +22,7 @@
 use blitz_dom::{Attribute, BaseDocument, LocalName, Namespace, NodeId, QualName, ScrollBehavior};
 use dioxus::prelude::*;
 use dioxus_native_dom::NodeHandle;
-use mail_client::search::{Found, MOST_FOUND, find_terms};
+use mail_core::client::search::{Found, MOST_FOUND, find_terms};
 use mail_domain::MessageId;
 use mail_logic::reader::{FOUND_CURRENT, FOUND_MARK};
 use mail_ui_kit::view::{Finding, Shell};

@@ -26,7 +26,7 @@ pub mod sends_as;
 pub mod words;
 
 use dioxus::prelude::*;
-use mail_client::Storage;
+use mail_core::client::Storage;
 use mail_domain::AccountId;
 use mail_ui_kit::common::Problem;
 use mail_ui_kit::data::{AccountRow, use_account_rows};
@@ -49,8 +49,9 @@ const ASK: &str = "Remove Account\u{2026}";
 
 /// Ask an account's server how much of its storage is used: [`mail_core::SyncOps::quota`], or
 /// why it could not say. Blocks, so it is run off the thread that draws.
-pub type ReadStorage =
-    Arc<dyn Fn(mail_client::Client, AccountId) -> Result<Option<Storage>, String> + Send + Sync>;
+pub type ReadStorage = Arc<
+    dyn Fn(mail_core::client::Client, AccountId) -> Result<Option<Storage>, String> + Send + Sync,
+>;
 
 /// What asks a server how full the account is, handed in as a context so tests reach their own and never the user's.
 #[derive(Clone)]
@@ -127,7 +128,7 @@ pub fn remembered(ask: ReadStorage, kept: std::time::Duration) -> ReadStorage {
 pub async fn asked_within(
     wait: std::time::Duration,
     ask: ReadStorage,
-    client: mail_client::Client,
+    client: mail_core::client::Client,
     account: AccountId,
 ) -> Option<Storage> {
     let asked = tokio::task::spawn_blocking(move || ask(client, account));
@@ -247,7 +248,7 @@ fn use_storage(
         let asked = row_of(&rows.read(), &account)
             .is_some_and(|row| {
                 !waits
-                    && row.syncing != mail_client::Syncing::Paused
+                    && row.syncing != mail_core::client::Syncing::Paused
                     && row.plan.incoming.caps().has_quota
             })
             .then(mail_ui_kit::live::try_client)
@@ -262,7 +263,7 @@ fn use_storage(
 #[component]
 pub fn AccountPage(shell: Signal<Shell>, account: AccountId) -> Element {
     // Read again when an account comes or goes.
-    let _ = mail_ui_kit::live::moved_for(mail_client::Topics::ACCOUNTS);
+    let _ = mail_ui_kit::live::moved_for(mail_core::client::Topics::ACCOUNTS);
     // Whether the account waits for the person: the first window knows, and says so to this one.
     let waiting = use_needs();
     let rows = use_account_rows();

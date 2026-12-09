@@ -7,9 +7,9 @@ use crate::ui::fixtures::settle_quiet;
 use crate::ui::fixtures::{Seen, click, dispatching, empty, rebuild_into};
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
-use mail_client::testing::core::fetch::{Count, Event, First, Link, Step, Trigger};
-use mail_client::testing::core::sync::report::{AccountReport, Counts, PassEnd, Progress};
-use mail_client::testing::{SqliteStore, Store};
+use mail_core::client::testing::core::fetch::{Count, Event, First, Link, Step, Trigger};
+use mail_core::client::testing::core::sync::report::{AccountReport, Counts, PassEnd, Progress};
+use mail_core::client::testing::{SqliteStore, Store};
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
@@ -40,7 +40,7 @@ pub(super) fn account(fetched: bool) -> (Arc<SqliteStore>, tempfile::TempDir) {
         login: None,
     };
     let preset = presets::manual("me@nowhere.example", &manual, jiff::Timestamp::now());
-    mail_client::testing::seed::seed_account_plan(
+    mail_core::client::testing::seed::seed_account_plan(
         &store,
         acct_account(),
         &preset.plan.address,
@@ -48,7 +48,7 @@ pub(super) fn account(fetched: bool) -> (Arc<SqliteStore>, tempfile::TempDir) {
         Some(jiff::Timestamp::now()),
     );
     if fetched {
-        mail_client::testing::seed::seed_sync_state(
+        mail_core::client::testing::seed::seed_sync_state(
             &store,
             acct_account(),
             "INBOX",
@@ -92,11 +92,11 @@ pub(super) fn refused() -> PassEnd {
         address: "me@nowhere.example".to_owned(),
         retry: Retry::NeedsReauth,
         error: std::sync::Arc::new(
-            mail_client::testing::core::sync::PassError::KeyringUnreachable {
+            mail_core::client::testing::core::sync::PassError::KeyringUnreachable {
                 why: "the server refused the password",
             },
         ),
-        pause: mail_client::testing::core::fetch::Pause::ServerBusy,
+        pause: mail_core::client::testing::core::fetch::Pause::ServerBusy,
         offer: None,
     }
 }
@@ -107,11 +107,11 @@ pub(super) fn unreachable() -> PassEnd {
         address: "me@nowhere.example".to_owned(),
         retry: Retry::After(Duration::from_secs(5)),
         error: std::sync::Arc::new(
-            mail_client::testing::core::sync::PassError::KeyringUnreachable {
+            mail_core::client::testing::core::sync::PassError::KeyringUnreachable {
                 why: "cannot connect",
             },
         ),
-        pause: mail_client::testing::core::fetch::Pause::Unreachable,
+        pause: mail_core::client::testing::core::fetch::Pause::Unreachable,
         offer: None,
     }
 }
@@ -386,7 +386,7 @@ async fn the_accounts_that_come_and_go_get_and_lose_their_link() {
         login: None,
     };
     let preset = presets::manual("two@other.example", &manual, jiff::Timestamp::now());
-    mail_client::testing::seed::seed_account_plan(
+    mail_core::client::testing::seed::seed_account_plan(
         &store,
         acct_later(),
         &preset.plan.address,
@@ -415,7 +415,7 @@ async fn the_accounts_that_come_and_go_get_and_lose_their_link() {
     );
 
     // Gone: its link goes, and the pass it was running is cancelled and forgotten.
-    mail_client::testing::seed::delete_account_row(&store, acct_later());
+    mail_core::client::testing::seed::delete_account_row(&store, acct_later());
     settle_quiet(&mut dom).await;
     assert_eq!(
         dom.in_scope(ScopeId::APP, || fetching(&dom).link(acct_later())),

@@ -2,7 +2,7 @@
 
 use super::report::PassFailure;
 use super::{Configured, Mode, clock_for, renewal_for, renewed_typed, stored_credential};
-use mail_secrets::{ClientRegistry, Held, TokenSource};
+use crate::secrets::{ClientRegistry, Held, TokenSource};
 use mail_store::SqliteStore;
 use std::sync::Arc;
 
@@ -11,13 +11,13 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub(crate) struct Run<'a> {
     pub store: &'a Arc<SqliteStore>,
-    pub secrets: mail_secrets::Vault,
+    pub secrets: crate::secrets::Vault,
     pub registry: &'a ClientRegistry,
     pub now: jiff::Timestamp,
     pub account: &'a Configured,
     /// What the window is about to read and fetching itself, for the passes that fetch bodies
     /// (an empty one, for the rest).
-    pub wanted: mail_runtime::wanted::Wanted,
+    pub wanted: crate::runtime::wanted::Wanted,
 }
 
 /// A credential good for the operation that asked for it, and what keeps it good for as long

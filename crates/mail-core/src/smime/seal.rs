@@ -62,7 +62,7 @@ impl Seal for Smime {
     /// Nothing is asked: the identity's secret has no passphrase of its own here.
     fn signer(
         store: &SqliteStore,
-        secrets: &mail_secrets::Vault,
+        secrets: &crate::secrets::Vault,
         own: &SmimeCert,
         _ask: Ask<'_>,
     ) -> Result<Signer, SmimeError> {
@@ -102,7 +102,7 @@ impl Seal for Smime {
     /// Nothing is asked: an identity's secret has no passphrase of its own here.
     fn open(
         store: &SqliteStore,
-        secrets: &mail_secrets::Vault,
+        secrets: &crate::secrets::Vault,
         message: &Message,
         _ask: Ask<'_>,
         now: Timestamp,

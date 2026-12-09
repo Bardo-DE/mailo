@@ -9,8 +9,8 @@
 //! folder the person chose, or anywhere else can be reached from here.
 
 use dioxus::prelude::*;
-use mail_client::Client;
-use mail_client::Fault;
+use mail_core::client::Client;
+use mail_core::client::Fault;
 use mail_domain::{MailboxRole, MessageId};
 use mail_ui_model::settings::RemoveUnedited;
 use std::path::{Component, Path, PathBuf};
@@ -198,7 +198,7 @@ pub fn use_remove_unedited() {
     let settings = crate::prefs::use_settings();
     let _removing = use_resource(move || {
         // Read only to run again on the next revision.
-        let _ = crate::live::moved_for(mail_client::Topics::SUMMARIES);
+        let _ = crate::live::moved_for(mail_core::client::Topics::SUMMARIES);
         let due =
             settings.read().attachments.remove_unedited == RemoveUnedited::AfterMessageIsDeleted;
         async move {

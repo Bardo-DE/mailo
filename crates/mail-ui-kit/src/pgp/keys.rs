@@ -2,7 +2,7 @@
 //! then S/MIME certificates, the user's own first in each, and what can be done to each. An
 //! account's own are on its page; the composer's "Create a key…" opens Settings there.
 //!
-//! Every change goes through [`mail_client::pgp::keys`] or [`mail_client::smime::certs`], the
+//! Every change goes through [`mail_core::client::pgp::keys`] or [`mail_core::client::smime::certs`], the
 //! functions `mailo pgp` and `mailo smime` use, and runs on a blocking thread: a key is made,
 //! imported, exported or forgotten in the keyring, and a file is read or written, none of which
 //! the thread that draws may wait on. The
@@ -14,15 +14,15 @@
 
 use email_crypto::openpgp::Fingerprint;
 use jiff::Timestamp;
-use mail_client::Client;
-use mail_client::Vault;
+use mail_core::client::Client;
+use mail_core::client::Vault;
 use mail_domain::{PgpKey, SecretHeld};
 use std::path::{Path, PathBuf};
 
 use super::certs::CertJob;
 use super::{Seams, short, who};
 use crate::data::AccountRow;
-use mail_client::pgp::WithSecret;
+use mail_core::client::pgp::WithSecret;
 
 pub use super::keys_page::{KeysPage, Whose};
 
@@ -87,7 +87,8 @@ pub fn work(client: &Client, seams: &Seams, job: Job) -> Result<Done, String> {
             let Some(path) = (seams.save)(&file_name(&key, "public")) else {
                 return Ok(Done::Said("Nothing was saved.".to_owned()));
             };
-            let armored = mail_client::pgp::keys::export_public(&key).map_err(|e| e.to_string())?;
+            let armored =
+                mail_core::client::pgp::keys::export_public(&key).map_err(|e| e.to_string())?;
             write(&path, &armored)?;
             format!(
                 "Saved the public key of {} to {}",

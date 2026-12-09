@@ -1,8 +1,8 @@
 //! What the window's data hooks make of the accounts and the places the client keeps read: they
 //! seed a store, so they run beside the window's fixtures.
 
-use mail_client::Syncing;
-use mail_client::testing::SqliteStore;
+use mail_core::client::Syncing;
+use mail_core::client::testing::SqliteStore;
 use mail_domain::*;
 use mail_ui_kit::data::*;
 use mail_ui_kit::view::Listing;
@@ -10,11 +10,11 @@ use mail_ui_kit::view::Listing;
 /// The conversations a listing asks for, as the client reads them: for a test that checks what
 /// a place lists.
 fn list_for(
-    store: &mail_client::testing::SqliteStore,
+    store: &mail_core::client::testing::SqliteStore,
     listing: Listing,
     now: jiff::Timestamp,
 ) -> Vec<ThreadSummary> {
-    use mail_client::Query as _;
+    use mail_core::client::Query as _;
     mail_ui_kit::list_search::Request::Place(listing)
         .asked()
         .run(store, now)
@@ -46,7 +46,7 @@ mod tests {
         assert_eq!(asked[0].description.as_deref(), Some("Work"));
         assert_eq!(asked[1].syncing, Syncing::Paused);
 
-        let kept = mail_ui_kit::live::read_now(&client, mail_client::query::Accounts);
+        let kept = mail_ui_kit::live::read_now(&client, mail_core::client::query::Accounts);
         assert!(rows_of(&kept) == asked, "the kept accounts make other rows");
     }
 
@@ -64,7 +64,7 @@ mod tests {
         assert!(list_for(&store, shell.listing(PAGE), now).is_empty());
 
         let hi = thread_like(&store, "hi");
-        mail_client::testing::core::history::record(&store, hi, now);
+        mail_core::client::testing::core::history::record(&store, hi, now);
         let listed = list_for(&store, shell.listing(PAGE), now);
         assert_eq!(
             listed.iter().map(|summary| summary.id).collect::<Vec<_>>(),
@@ -74,14 +74,16 @@ mod tests {
 }
 /// What the client counts for `filter`, the way the sidebar asks for a badge: none for none.
 fn count_badges(store: &SqliteStore, filters: &[Option<Filter>]) -> Vec<Option<u64>> {
-    use mail_client::Query as _;
+    use mail_core::client::Query as _;
     let asked: Vec<Filter> = filters.iter().flatten().cloned().collect();
-    let counted = mail_client::query::Counts(asked)
+    let counted = mail_core::client::query::Counts(asked)
         .run(store, jiff::Timestamp::now())
         .expect("counted");
     filters
         .iter()
-        .map(|filter| mail_client::query::Counts::of(&counted, filter.as_ref()?).filter(|n| *n > 0))
+        .map(|filter| {
+            mail_core::client::query::Counts::of(&counted, filter.as_ref()?).filter(|n| *n > 0)
+        })
         .collect()
 }
 mod badge_tests {

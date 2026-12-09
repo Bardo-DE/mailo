@@ -257,7 +257,7 @@ pub fn sort_list(mut shell: Signal<Shell>, sort: Sort) {
     let write: std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>>>> =
         match &kept {
             SortKept::View(view) => Box::pin(mail_ui_kit::motion::kept(
-                mail_client::act::Keep::View(view.clone()),
+                mail_core::client::act::Keep::View(view.clone()),
             )),
             SortKept::Place(key, sort) => {
                 let (key, sort) = (key.clone(), *sort);

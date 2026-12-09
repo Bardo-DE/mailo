@@ -2,7 +2,7 @@
 //! back, and beside a label menu for the stylesheet test.
 
 use super::*;
-use mail_client::search::Source as _;
+use mail_core::client::search::Source as _;
 use mail_domain::Filter;
 use mail_ui_kit::view::Shell;
 use std::cell::Cell;
@@ -65,7 +65,7 @@ pub(in crate::ui) fn OpenMenus() -> Element {
         .source()
         .listed(
             &Filter::All,
-            mail_client::search::first(1),
+            mail_core::client::search::first(1),
             jiff::Timestamp::now(),
         )
         .into_iter()

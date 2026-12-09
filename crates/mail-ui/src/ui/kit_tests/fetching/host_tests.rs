@@ -1,6 +1,6 @@
 //! The link a fetched account starts from, read from a seeded store.
 
-use mail_client::fetch::{Link, Live};
+use mail_core::client::fetch::{Link, Live};
 
 fn at(second: i64) -> jiff::Timestamp {
     jiff::civil::date(2026, 10, 1)
@@ -14,7 +14,7 @@ fn at(second: i64) -> jiff::Timestamp {
 #[test]
 fn mail_with_no_stamp_is_a_fetched_account_current_as_of_now() {
     let (store, _dir) = crate::ui::fixtures::seeded();
-    let link = mail_client::testing::core::engine::schedule::probe(
+    let link = mail_core::client::testing::core::engine::schedule::probe(
         &store,
         crate::ui::fixtures::acct_account(),
         at(0),

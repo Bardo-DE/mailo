@@ -8,7 +8,7 @@
 //! beside it. A message whose body has not been fetched is [`ReceiptState::Unknown`] and is not
 //! answered: fetching it to find out would be a POP3 `RETR`, which marks it read.
 //!
-//! What asking and answering mean is [`mail_client::receipt`]'s, the module `mailo receipt` uses,
+//! What asking and answering mean is [`mail_core::client::receipt`]'s, the module `mailo receipt` uses,
 //! so the window and the command cannot disagree about it. Under [`ReadReceipts::Never`], the
 //! default, nothing is looked up and nothing is answered: the request stays as it came, and a
 //! later `mailo receipt` can still answer it. Under [`ReadReceipts::Ask`] each request outside
@@ -22,9 +22,9 @@
 use dioxus::prelude::*;
 use email_headers::{ReceiptRequest, ReturnPathCheck};
 use jiff::Timestamp;
-use mail_client::Client;
-use mail_client::message::Looks;
-use mail_client::receipt::ReceiptState;
+use mail_core::client::Client;
+use mail_core::client::message::Looks;
+use mail_core::client::receipt::ReceiptState;
 use mail_domain::*;
 use mail_ui_model::settings::{MailSettings, ReadReceipts};
 use std::sync::Mutex;
@@ -37,11 +37,11 @@ use ui_components::prelude::*;
 use ui_components::root::common::Common;
 
 // One message's standing, with the name of its sender.
-pub use mail_client::message::Receipt as Standing;
+pub use mail_core::client::message::Receipt as Standing;
 
 // What a thread's standings are a function of: the messages and the bytes each one has. A body
 // that arrives is a new key.
-pub use mail_client::message::Bodies;
+pub use mail_core::client::message::Bodies;
 
 /// What `policy` answers for a message in `mailbox` whose request stands as `state`: a receipt,
 /// or nothing at all.
@@ -150,7 +150,7 @@ pub fn questions(client: &Client, standings: &[Standing], policy: ReadReceipts) 
 static ANSWERING: Mutex<()> = Mutex::new(());
 
 /// Answer, under `policy`, every message among `standings` that asks: look each one up again in
-/// the client for where it is now, and queue a receipt through [`mail_client::receipt::answer`] where
+/// the client for where it is now, and queue a receipt through [`mail_core::client::receipt::answer`] where
 /// [`automatic`] says to. Returns the messages a receipt was queued for. Blocking: the reader
 /// calls it on a blocking thread.
 pub fn answer_asked(

@@ -8,8 +8,8 @@ use crate::reader::reading::{ReaderIn, reading_column};
 use crate::ui::ask::{self, Window};
 use dioxus::prelude::*;
 use keymap::StandardAction;
-use mail_client::Logged;
-use mail_client::profile::ProfileId;
+use mail_core::client::Logged;
+use mail_core::client::profile::ProfileId;
 use mail_domain::*;
 use mail_ui_kit::actions::{self, Heard};
 use mail_ui_kit::data::PAGE;
@@ -174,10 +174,10 @@ pub(super) fn App() -> Element {
     let mut seen_open = use_signal(|| None::<mail_domain::ThreadId>);
     // Every account with its folders and labels, and the saved views, kept read by the client:
     // the places are made of them.
-    let every = use_live(|| mail_client::query::Accounts);
-    let views = use_live(|| mail_client::query::Views);
+    let every = use_live(|| mail_core::client::query::Accounts);
+    let views = use_live(|| mail_core::client::query::Views);
     // The VIPs, whom the VIPs place lists and its badge counts.
-    let vips_live = use_live(|| mail_client::query::VipList);
+    let vips_live = use_live(|| mail_core::client::query::VipList);
     let vip_list = use_memo(move || {
         vips_live
             .read()
@@ -260,7 +260,7 @@ pub(super) fn App() -> Element {
     // The counts, kept by the client and read again as mail arrives or changes, off the thread
     // that draws.
     let counted = use_live(move || {
-        mail_client::query::Counts(badge_filters().into_iter().flatten().collect())
+        mail_core::client::query::Counts(badge_filters().into_iter().flatten().collect())
     });
     // Each place's badge: the count of its own filter, found by the filter, so an answer read
     // for another list of places never puts a count on the wrong row. None until counted, and
@@ -272,7 +272,7 @@ pub(super) fn App() -> Element {
             .iter()
             .map(|filter| {
                 let filter = filter.as_ref()?;
-                mail_client::query::Counts::of(counted?, filter).filter(|n| *n > 0)
+                mail_core::client::query::Counts::of(counted?, filter).filter(|n| *n > 0)
             })
             .collect::<Vec<Option<u64>>>()
     });
@@ -315,7 +315,7 @@ pub(super) fn App() -> Element {
     // window without a restart.
     use_effect(move || {
         let _ = mail_ui_kit::live::moved_for(
-            mail_client::Topics::ACCOUNTS | mail_client::Topics::IDENTITIES,
+            mail_core::client::Topics::ACCOUNTS | mail_core::client::Topics::IDENTITIES,
         );
         let client = mail_ui_kit::live::client();
         let sending = client.compose().sending_accounts();
@@ -466,7 +466,7 @@ pub(super) fn App() -> Element {
     // for any other place.
     let held = mail_ui_kit::live::use_live(move || {
         let listing = shell.read().listing(PAGE);
-        mail_client::query::DraftsOf(match listing {
+        mail_core::client::query::DraftsOf(match listing {
             Listing::Drafts => every
                 .read()
                 .value()
@@ -764,14 +764,15 @@ pub(super) fn App() -> Element {
                 if !singles.is_empty() && singles.len() == rows.len() {
                     // A message to a row: the cursor moves by message, and opens each alone.
                     let here = shell.read().focus.filter(|_| open.is_some());
-                    if let Some(next) = mail_client::conversation::step(here, &singles, forward)
+                    if let Some(next) =
+                        mail_core::client::conversation::step(here, &singles, forward)
                         && let Some(at) = singles.iter().position(|m| *m == next)
                     {
                         shell.write().open_message(rows[at].id, next, at);
                     }
                 } else {
                     let ids: Vec<ThreadId> = rows.iter().map(|t| t.id).collect();
-                    if let Some(id) = mail_client::conversation::step(open, &ids, forward) {
+                    if let Some(id) = mail_core::client::conversation::step(open, &ids, forward) {
                         shell.write().open(id);
                     }
                 }
@@ -999,7 +1000,7 @@ mod tests {
     };
     use dioxus::prelude::*;
     use dioxus_core::{NoOpMutations, VirtualDom};
-    use mail_client::testing::Store;
+    use mail_core::client::testing::Store;
 
     #[tokio::test]
     async fn the_first_run_offers_a_way_to_add_an_account() {

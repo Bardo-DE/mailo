@@ -6,7 +6,7 @@
 //! as it always was: a missing or damaged file is that switch's default.
 
 use super::{BrandLogos, MailSettings, NewMail, ProviderMarks, ServerSearch, Spelling};
-use mail_client::config::read_json;
+use mail_core::client::config::read_json;
 use serde::Deserialize;
 use std::path::Path;
 
@@ -38,10 +38,10 @@ fn marks(dir: &Path) -> ProviderMarks {
 pub(super) fn read(dir: &Path) -> MailSettings {
     let mut settings = MailSettings::default();
     settings.window.provider_marks = marks(dir);
-    settings.notifications.new_mail = NewMail::from(mail_client::notify::load(dir));
+    settings.notifications.new_mail = NewMail::from(mail_core::client::notify::load(dir));
     settings.compose.spelling = read_json::<Spelt>(dir, "spelling.json").spelling;
-    settings.reading.brand_logos = BrandLogos::from(mail_client::bimi::load(dir));
+    settings.reading.brand_logos = BrandLogos::from(mail_core::client::bimi::load(dir));
     settings.search.server_automatically =
-        ServerSearch::from(mail_client::server_search::load(dir));
+        ServerSearch::from(mail_core::client::server_search::load(dir));
     settings
 }

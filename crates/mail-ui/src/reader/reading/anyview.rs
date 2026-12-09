@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use anyview_core::{ByteLen, FileName, FileStamp, Input, ModTime, PeekBudget, PixelArea, ReadAt};
 use anyview_peek::{AnyPeeked, PeekWorker, Peeking, WorkerConfig};
-use mail_client::Client;
+use mail_core::client::Client;
 use mail_domain::{BlobId, MessageId};
 
 use super::peek::{HEAD, mailo_draws};
@@ -238,25 +238,26 @@ fn unreadable(why: impl std::fmt::Display) -> Seen {
 
 /// The name anyview sniffs by: the sender's claim made safe to write, or "file" when nothing is left.
 fn file_name(claimed: &str) -> FileName {
-    FileName::new(&mail_client::attach::safe_name(claimed)).unwrap_or_else(|_| FileName::unnamed())
+    FileName::new(&mail_core::client::attach::safe_name(claimed))
+        .unwrap_or_else(|_| FileName::unnamed())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use anyview_core::FormatKind;
-    use mail_client::testing::SqliteStore;
+    use mail_core::client::testing::SqliteStore;
 
     fn client(dir: &std::path::Path) -> Arc<SqliteStore> {
         std::fs::create_dir_all(dir.join("blobs")).unwrap();
         Arc::new(SqliteStore::open(dir.join("mail.db"), dir.join("blobs")).unwrap())
     }
 
-    fn as_client(store: &Arc<SqliteStore>) -> mail_client::Client {
-        mail_client::Client::inline(
+    fn as_client(store: &Arc<SqliteStore>) -> mail_core::client::Client {
+        mail_core::client::Client::inline(
             store.clone(),
-            mail_client::testing::core::mail::Clock::system(),
-            mail_client::testing::shared_runtime(),
+            mail_core::client::testing::core::mail::Clock::system(),
+            mail_core::client::testing::shared_runtime(),
         )
     }
 

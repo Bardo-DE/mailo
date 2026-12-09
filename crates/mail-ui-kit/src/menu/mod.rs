@@ -14,7 +14,7 @@
 mod state;
 
 use dioxus::prelude::*;
-use mail_client::search::match_list;
+use mail_core::client::search::match_list;
 pub use state::{MenuItem, MenuKey, Piece, Right, Run, Tile, Tone, menu_key, pieces};
 use ui_components::components::content::avatar::{AvatarFace, AvatarShape, AvatarSize, AvatarTone};
 use ui_components::components::content::text_runs::{RunTone, TextRun};

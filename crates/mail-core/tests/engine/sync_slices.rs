@@ -177,7 +177,7 @@ fn fixture(count: u32, stop_after: Option<(usize, CancellationToken)>) -> Fixtur
         plan,
         backend,
         store.clone(),
-        mail_secrets::Vault::in_memory(),
+        mail_core::secrets::Vault::in_memory(),
     );
     Fixture {
         engine,

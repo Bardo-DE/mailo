@@ -18,13 +18,11 @@ autotests = false
 # `mail-intents` either: `mailo intents` is dispatched by `mail-app`.
 
 [dependencies]
-mail-core = { workspace = true, features = ["pdf", "keyring"] }
-mail-agent = { workspace = true, features = ["desktop"] }
+mail-core = { workspace = true, features = ["desktop", "keyring", "pdf"] }
 mail-domain.workspace = true
 email-crypto.workspace = true
 mail-accounts.workspace = true
 mail-logic.workspace = true
-mail-client.workspace = true
 mail-os.workspace = true
 mail-ui-model.workspace = true
 mail-mime.workspace = true

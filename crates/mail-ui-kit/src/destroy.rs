@@ -11,7 +11,7 @@ use crate::motion::destroy_all;
 use crate::press::on_primary;
 use crate::view::Shell;
 use dioxus::prelude::*;
-use mail_client::Client;
+use mail_core::client::Client;
 use mail_domain::*;
 use mail_ui_model::copy;
 use ui_components::components::controls::button_model::{Bezel, ImagePosition};

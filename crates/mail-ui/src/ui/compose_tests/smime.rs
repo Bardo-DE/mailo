@@ -3,7 +3,7 @@
 //! a locked OpenPGP key is known by the send's typed error.
 
 use email_crypto::openpgp::Fingerprint;
-use mail_client::testing::Store;
+use mail_core::client::testing::Store;
 use rand::SeedableRng;
 
 use super::*;
@@ -11,7 +11,7 @@ use crate::compose::composer::protection::{Protection, items, label, pick};
 use crate::compose::composer::seal::SealBar;
 use crate::ui::fixtures::smime_support::{Person, identity, pki, rng};
 use crate::ui::fixtures::{Seen, acct_account, click, rebuild_into, seeded};
-use mail_client::testing::SqliteStore;
+use mail_core::client::testing::SqliteStore;
 use std::sync::Arc;
 
 thread_local! {
@@ -37,7 +37,7 @@ fn asking(store: &SqliteStore, openpgp: Option<Mode>, smime: Option<Mode>) -> Dr
         name: Some("Dana Whitfield".to_owned()),
         email: "dana@example.test".parse().unwrap(),
     }];
-    let mut draft = mail_client::testing::core::compose::draft_new(
+    let mut draft = mail_core::client::testing::core::compose::draft_new(
         store,
         acct_account(),
         &to,
@@ -48,11 +48,15 @@ fn asking(store: &SqliteStore, openpgp: Option<Mode>, smime: Option<Mode>) -> Dr
     .unwrap();
     draft.openpgp = openpgp;
     draft.smime = smime;
-    mail_client::testing::core::compose::save(store, &draft).unwrap();
+    mail_core::client::testing::core::compose::save(store, &draft).unwrap();
     draft
 }
 
-fn window(store: Arc<SqliteStore>, draft: Draft, secrets: mail_client::Vault) -> (Window, Seen) {
+fn window(
+    store: Arc<SqliteStore>,
+    draft: Draft,
+    secrets: mail_core::client::Vault,
+) -> (Window, Seen) {
     crate::ui::fixtures::dispatching();
     let mut dom = VirtualDom::new_with_props(PageHarness, PageHarnessProps { draft })
         .with_root_context(crate::ui::fixtures::client(&store))
@@ -149,7 +153,7 @@ async fn the_row_offers_both_schemes_in_one_menu_and_saves_the_choice() {
     let (mut window, seen) = window(
         store.clone(),
         draft.clone(),
-        mail_client::Vault::in_memory(),
+        mail_core::client::Vault::in_memory(),
     );
     click(
         &mut window.dom,
@@ -186,7 +190,7 @@ async fn the_row_offers_both_schemes_in_one_menu_and_saves_the_choice() {
 #[tokio::test]
 async fn what_smime_check_says_stands_in_the_way_is_said_in_the_bar() {
     let (store, _dir) = seeded();
-    let secrets = mail_client::Vault::in_memory();
+    let secrets = mail_core::client::Vault::in_memory();
     let draft = asking(&store, None, Some(Mode::Encrypt));
     let (mut window, seen) = window(store.clone(), draft.clone(), secrets.clone());
 
@@ -218,7 +222,7 @@ async fn what_smime_check_says_stands_in_the_way_is_said_in_the_bar() {
     // encryption is offered, and how her certificate would come is said.
     let me = identity(pki(), &Person::new("Me", &["me@example.test"], 20, 2001));
     let file = me.to_pkcs12(PASSWORD, &mut rng(1)).unwrap();
-    mail_client::testing::core::smime::certs::import(
+    mail_core::client::testing::core::smime::certs::import(
         &store,
         &secrets,
         &file,
@@ -255,7 +259,7 @@ async fn what_smime_check_says_stands_in_the_way_is_said_in_the_bar() {
 #[test]
 fn a_locked_openpgp_key_is_known_by_the_sends_typed_error() {
     let (store, _dir) = seeded();
-    let secrets = mail_client::Vault::in_memory();
+    let secrets = mail_core::client::Vault::in_memory();
     let key = email_crypto::openpgp::generate(
         "Me <me@example.test>",
         jiff::Timestamp::now(),
@@ -264,7 +268,7 @@ fn a_locked_openpgp_key_is_known_by_the_sends_typed_error() {
     .unwrap()
     .with_passphrase("owl at dusk", &mut rand::rngs::StdRng::seed_from_u64(84))
     .unwrap();
-    mail_client::testing::core::pgp::keys::import(
+    mail_core::client::testing::core::pgp::keys::import(
         &store,
         &secrets,
         key.to_armored_string().unwrap().as_bytes(),

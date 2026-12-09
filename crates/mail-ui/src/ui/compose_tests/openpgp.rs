@@ -2,7 +2,7 @@
 //! warning bar before anything is queued, and a locked key is asked for there.
 
 use email_crypto::openpgp::Fingerprint;
-use mail_client::testing::Store;
+use mail_core::client::testing::Store;
 use rand::SeedableRng;
 
 use super::*;
@@ -10,7 +10,7 @@ use crate::compose::composer::page::Float;
 use crate::compose::composer::protection::{Protection, items, pick};
 use crate::compose::composer::seal::SealBar;
 use crate::ui::fixtures::{Seen, acct_account, click, rebuild_into, seeded, type_into};
-use mail_client::testing::SqliteStore;
+use mail_core::client::testing::SqliteStore;
 use std::sync::Arc;
 
 thread_local! {
@@ -42,7 +42,7 @@ fn asking(store: &SqliteStore, openpgp: Option<Mode>) -> Draft {
         name: Some("Dana Whitfield".to_owned()),
         email: "dana@example.test".parse().unwrap(),
     }];
-    let mut draft = mail_client::testing::core::compose::draft_new(
+    let mut draft = mail_core::client::testing::core::compose::draft_new(
         store,
         acct_account(),
         &to,
@@ -52,12 +52,16 @@ fn asking(store: &SqliteStore, openpgp: Option<Mode>) -> Draft {
     )
     .unwrap();
     draft.openpgp = openpgp;
-    mail_client::testing::core::compose::save(store, &draft).unwrap();
+    mail_core::client::testing::core::compose::save(store, &draft).unwrap();
     draft
 }
 
 /// The page for `draft`, with `secrets` as the window's keyring.
-fn window(store: Arc<SqliteStore>, draft: Draft, secrets: mail_client::Vault) -> (Window, Seen) {
+fn window(
+    store: Arc<SqliteStore>,
+    draft: Draft,
+    secrets: mail_core::client::Vault,
+) -> (Window, Seen) {
     window_with(
         store,
         draft,
@@ -163,7 +167,7 @@ async fn security_is_chosen_from_the_more_menu_and_drawn_only_while_set() {
     let (mut window, _seen) = window(
         store.clone(),
         draft.clone(),
-        mail_client::Vault::in_memory(),
+        mail_core::client::Vault::in_memory(),
     );
     let markup = window.render();
     assert!(!markup.contains("data-row=\"security\""), "{markup}");
@@ -198,8 +202,8 @@ async fn security_is_chosen_from_the_more_menu_and_drawn_only_while_set() {
 #[tokio::test]
 async fn no_key_for_a_recipient_names_them_and_holds_the_send_until_a_choice() {
     let (store, _dir) = seeded();
-    let secrets = mail_client::Vault::in_memory();
-    mail_client::testing::core::pgp::keys::generate(
+    let secrets = mail_core::client::Vault::in_memory();
+    mail_core::client::testing::core::pgp::keys::generate(
         &store,
         &secrets,
         "me@example.test",
@@ -267,8 +271,8 @@ async fn no_key_for_a_recipient_names_them_and_holds_the_send_until_a_choice() {
 #[tokio::test]
 async fn a_key_found_by_looking_up_clears_the_bar_and_the_send_goes_encrypted() {
     let (store, _dir) = seeded();
-    let secrets = mail_client::Vault::in_memory();
-    mail_client::testing::core::pgp::keys::generate(
+    let secrets = mail_core::client::Vault::in_memory();
+    mail_core::client::testing::core::pgp::keys::generate(
         &store,
         &secrets,
         "me@example.test",
@@ -287,7 +291,7 @@ async fn a_key_found_by_looking_up_clears_the_bar_and_the_send_goes_encrypted() 
             let found = client
                 .keys()
                 .import(
-                    &mail_client::Vault::in_memory(),
+                    &mail_core::client::Vault::in_memory(),
                     armored.as_bytes(),
                     jiff::Timestamp::now(),
                 )
@@ -336,7 +340,7 @@ async fn a_key_found_by_looking_up_clears_the_bar_and_the_send_goes_encrypted() 
 async fn no_key_of_ones_own_offers_to_make_one() {
     let (store, _dir) = seeded();
     let draft = asking(&store, Some(Mode::Sign));
-    let (mut window, seen) = window(store.clone(), draft, mail_client::Vault::in_memory());
+    let (mut window, seen) = window(store.clone(), draft, mail_core::client::Vault::in_memory());
     let after = click(
         &mut window.dom,
         seen.one("aria-label", mail_ui_model::copy::controls::SEND),
@@ -360,7 +364,7 @@ async fn no_key_of_ones_own_offers_to_make_one() {
 #[tokio::test]
 async fn a_locked_key_is_asked_for_in_the_bar_and_a_wrong_passphrase_said() {
     let (store, _dir) = seeded();
-    let secrets = mail_client::Vault::in_memory();
+    let secrets = mail_core::client::Vault::in_memory();
     let passphrase = "kestrel over the hill";
     let key = email_crypto::openpgp::generate(
         "Me <me@example.test>",
@@ -370,7 +374,7 @@ async fn a_locked_key_is_asked_for_in_the_bar_and_a_wrong_passphrase_said() {
     .unwrap()
     .with_passphrase(passphrase, &mut rand::rngs::StdRng::seed_from_u64(82))
     .unwrap();
-    mail_client::testing::core::pgp::keys::import(
+    mail_core::client::testing::core::pgp::keys::import(
         &store,
         &secrets,
         key.to_armored_string().unwrap().as_bytes(),
@@ -449,8 +453,8 @@ async fn a_locked_key_is_asked_for_in_the_bar_and_a_wrong_passphrase_said() {
 pub(in crate::ui) async fn drawn_states() -> String {
     let (store, _dir) = seeded();
     let draft = asking(&store, Some(Mode::Encrypt));
-    let secrets = mail_client::Vault::in_memory();
-    mail_client::testing::core::pgp::keys::generate(
+    let secrets = mail_core::client::Vault::in_memory();
+    mail_core::client::testing::core::pgp::keys::generate(
         &store,
         &secrets,
         "me@example.test",

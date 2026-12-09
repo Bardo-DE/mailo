@@ -2,7 +2,7 @@
 //! core's own; on macOS the banners are posted, and their clicks heard, by `mail-appkit`, which
 //! the core does not reach up to, so this is where the two are joined.
 
-use mail_client::notify::desktop::Desktop;
+use mail_core::client::notify::desktop::Desktop;
 
 /// The notification service for a process with no run loop to hear a click on: `mailo watch`.
 pub fn connect() -> Desktop {
@@ -32,7 +32,7 @@ pub fn connect_in_window() -> Desktop {
 #[cfg(target_os = "macos")]
 mod macos {
     use mail_appkit::banner as appkit;
-    use mail_client::notify::banner::{Banner, Click, Posts, Pressed};
+    use mail_core::client::notify::banner::{Banner, Click, Posts, Pressed};
 
     /// The notification centre, reached through `mail-appkit`.
     #[derive(Debug)]
@@ -60,7 +60,7 @@ mod macos {
             appkit::Pressed::More(key) => Pressed::More(key),
             appkit::Pressed::Other => Pressed::Other,
         };
-        mail_client::notify::desktop::heard(Click {
+        mail_core::client::notify::desktop::heard(Click {
             pressed,
             info: click.info,
         });

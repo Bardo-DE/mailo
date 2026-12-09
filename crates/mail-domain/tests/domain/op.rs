@@ -20,7 +20,7 @@ use std::time::Duration;
 use uuid::Uuid;
 
 // ---------------------------------------------------------------------------------------
-// Fixtures. Every instant is fixed: nothing below `mail-runtime` calls `Timestamp::now()`, tests
+// Fixtures. Every instant is fixed: nothing below `mail_core::runtime` calls `Timestamp::now()`, tests
 // included, so that a failure reproduces.
 // ---------------------------------------------------------------------------------------
 

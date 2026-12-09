@@ -10,15 +10,15 @@ use crate::fixture::now;
 use account_core::stream::{ByteStream, DuplexEnd};
 use mail_core::engine::AccountEngine;
 use mail_core::engine::Dial;
+use mail_core::net::NetError;
+use mail_core::net::testing::memory_transport;
+use mail_core::runtime::{IDLE_REARM, RuntimeError, Woke};
+use mail_core::secrets::Vault;
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
-use mail_net::NetError;
-use mail_net::testing::memory_transport;
 use mail_proto::backend::ImapBackend;
 use mail_proto::{ImapAuth, ImapCommand, ImapSession};
-use mail_runtime::{IDLE_REARM, RuntimeError, Woke};
-use mail_secrets::Vault;
 use mail_store::SqliteStore;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -207,7 +207,7 @@ fn engine(script: Arc<Script>) -> Fixture {
     );
     let engine = AccountEngine::new(acct_account(), plan, backend, store, Vault::in_memory())
         .with_dial(dial(script))
-        .with_clock(mail_net::time::Clock::paused());
+        .with_clock(mail_core::net::time::Clock::paused());
     Fixture { engine, _dir: dir }
 }
 
@@ -257,7 +257,7 @@ async fn a_held_idle_is_ended_and_issued_again_before_twenty_nine_minutes() {
     assert_eq!(script.opened(), 2);
 }
 
-/// A server that greets and then never answers: within [`mail_runtime::drive::QUIET`] the pass
+/// A server that greets and then never answers: within [`mail_core::runtime::drive::QUIET`] the pass
 /// ends as [`NetError::Stalled`], a failure that waits a little and connects again, and the
 /// next attempt opens a connection of its own rather than waiting on the dead one.
 #[tokio::test(start_paused = true)]
@@ -277,14 +277,15 @@ async fn a_dead_read_is_stalled_and_the_next_attempt_connects_again() {
         "{err:?}"
     );
     assert!(
-        began.elapsed() <= mail_runtime::drive::QUIET + Duration::from_secs(1),
+        began.elapsed() <= mail_core::runtime::drive::QUIET + Duration::from_secs(1),
         "stalled only after {:?}",
         began.elapsed()
     );
     // Not a sign-in to ask for, not a fatal stop: a reconnect, soon.
     let retry = err.retry();
     assert!(matches!(retry, Retry::After(_)), "{retry:?}");
-    let next = mail_core::engine::schedule::reconnect(1, &retry, mail_runtime::fetch::RETRY_NOW);
+    let next =
+        mail_core::engine::schedule::reconnect(1, &retry, mail_core::runtime::fetch::RETRY_NOW);
     assert!(next.wait <= Duration::from_secs(60), "{next:?}");
 
     // And the next attempt is a new connection, which answers.

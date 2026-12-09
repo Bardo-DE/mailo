@@ -11,11 +11,11 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::runtime::pass::Verdict;
+use crate::runtime::{RuntimeError, SyncReport};
 use mail_domain::AccountId;
 use mail_domain::{MessageId, Retry, Retryable};
 use mail_proto::ProtoError;
-use mail_runtime::pass::Verdict;
-use mail_runtime::{RuntimeError, SyncReport};
 use tokio_util::sync::CancellationToken;
 
 use super::error::PassError;
@@ -127,15 +127,15 @@ impl Pauses for RuntimeError {
     }
 }
 
-impl Pauses for mail_secrets::CredentialError {
+impl Pauses for crate::secrets::CredentialError {
     fn pause(&self) -> Pause {
         match self {
-            mail_secrets::CredentialError::Io { .. } => Pause::Unreachable,
-            mail_secrets::CredentialError::Exchange {
-                fault: mail_secrets::ExchangeFault::Unreachable,
+            crate::secrets::CredentialError::Io { .. } => Pause::Unreachable,
+            crate::secrets::CredentialError::Exchange {
+                fault: crate::secrets::ExchangeFault::Unreachable,
                 ..
             } => Pause::Unreachable,
-            mail_secrets::CredentialError::Net(net) if net.is_unreachable() => Pause::Unreachable,
+            crate::secrets::CredentialError::Net(net) if net.is_unreachable() => Pause::Unreachable,
             _ => Pause::ServerBusy,
         }
     }
@@ -204,7 +204,7 @@ pub struct Hooks {
     pub cancel: BTreeMap<AccountId, CancellationToken>,
     /// What the window is about to read and fetching itself, which the pass's body fetches go
     /// first and around. Nothing, for a pass nobody's window is watching.
-    pub wanted: mail_runtime::wanted::Wanted,
+    pub wanted: crate::runtime::wanted::Wanted,
     /// When the pass began, as its caller counts it; the handle's clock when not said.
     pub now: Option<jiff::Timestamp>,
 }
@@ -235,7 +235,7 @@ impl Cause for RuntimeError {
     }
 }
 
-impl Cause for mail_secrets::CredentialError {
+impl Cause for crate::secrets::CredentialError {
     fn into_error(self, prefix: &'static str) -> PassError {
         PassError::Credential {
             prefix,

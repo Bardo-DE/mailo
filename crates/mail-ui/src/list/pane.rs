@@ -10,8 +10,8 @@ use crate::list::row::{AccountMark, ListRow};
 use crate::list::server_search::{Asked, found_threads};
 use crate::list::view_groups::group_list;
 use dioxus::prelude::*;
-use mail_client::fetch::Link;
-use mail_client::provider::provider;
+use mail_core::client::fetch::Link;
+use mail_core::client::provider::provider;
 use mail_domain::AccountId;
 use mail_domain::*;
 use mail_ui_kit::common::classed;
@@ -180,7 +180,7 @@ pub fn ThreadList(
     /// Whether the client could not read the rows (`list_query::ListView::failed`).
     failed: Memo<bool>,
 ) -> Element {
-    let every = mail_ui_kit::live::use_live(|| mail_client::query::Accounts);
+    let every = mail_ui_kit::live::use_live(|| mail_core::client::query::Accounts);
     let rows = use_memo(move || {
         every
             .read()
@@ -201,7 +201,8 @@ pub fn ThreadList(
         let listed: Vec<ThreadId> = threads.read().iter().map(|t| t.id).collect();
         found_threads(&asked.read(), &line, &listed)
     });
-    let summaries = mail_ui_kit::live::use_live(move || mail_client::query::Summaries(hits()));
+    let summaries =
+        mail_ui_kit::live::use_live(move || mail_core::client::query::Summaries(hits()));
     // Only the hits asked for now: while the answer to a new line is read, the last one's is
     // not drawn under it.
     let found = use_memo(move || {
@@ -469,8 +470,8 @@ pub fn ThreadList(
     };
     // A reading that failed, of the accounts or of the rows, with nothing earlier to show: said,
     // not drawn as an empty mailbox.
-    let unread =
-        nothing_here && (failed() || matches!(*every.read(), mail_client::Snapshot::Failed { .. }));
+    let unread = nothing_here
+        && (failed() || matches!(*every.read(), mail_core::client::Snapshot::Failed { .. }));
     let phase = match &face {
         ListFace::Empty | ListFace::NoAccount | ListFace::NoMatch(_) | ListFace::Filtered
             if unread =>
@@ -771,7 +772,7 @@ fn dress(
     accounts: &[AccountRow],
     several: bool,
     names: &BTreeMap<LabelId, String>,
-    highlight: &mail_client::search::Highlight,
+    highlight: &mail_core::client::search::Highlight,
 ) -> Dress {
     let chips: Vec<String> = summary
         .labels

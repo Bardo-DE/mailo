@@ -1,14 +1,14 @@
 //! A message body that is still on the server, and an attachment being saved.
 //!
-//! The states are `mail_client::fetch`'s pure machines (`Body`, `Download`); this file is what the
+//! The states are `mail_core::client::fetch`'s pure machines (`Body`, `Download`); this file is what the
 //! reader draws for each, in words a person reads, and the two places that start the work.
 //!
 //! What can fail is a network call, so both calls go through [`Fetchers`]: the window runs the
 //! real ones, a test provides its own and never touches a network.
 
 use dioxus::prelude::*;
-use mail_client::Client;
-use mail_client::fetch::{Body as BodyState, BodyEffect, BodyEvent};
+use mail_core::client::Client;
+use mail_core::client::fetch::{Body as BodyState, BodyEffect, BodyEvent};
 use mail_domain::AccountId;
 use mail_domain::{MessageId, Retry};
 use std::path::{Path, PathBuf};

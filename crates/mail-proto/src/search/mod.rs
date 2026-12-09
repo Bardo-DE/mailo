@@ -15,7 +15,7 @@
 //! one place a bound moves: a protocol whose dates are whole days gets the days the reader named
 //! (see [`whole_days`]).
 //!
-//! Pure: values in, values out. Sending what these build is `mail-runtime`'s.
+//! Pure: values in, values out. Sending what these build is `mail_core::runtime`'s.
 
 pub mod graph;
 pub mod imap;

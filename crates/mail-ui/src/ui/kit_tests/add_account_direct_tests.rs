@@ -7,7 +7,7 @@ use account_provider::Issuer;
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
 use mail_accounts::sign_in::SignInError;
-use mail_client::testing::core::{ClientRegistry, Environment};
+use mail_core::client::testing::core::{ClientRegistry, Environment};
 use mail_domain::AuthPlan;
 use mail_logic::account::Mode;
 use mail_ui_kit::add_account::direct::{
@@ -207,7 +207,7 @@ impl Fake {
 
 impl SignInDirectly for Fake {
     fn has_client(&self, issuer: Issuer) -> bool {
-        mail_client::testing::core::account::oauth_client(
+        mail_core::client::testing::core::account::oauth_client(
             issuer,
             &Environment::default(),
             &self.clients,
@@ -224,21 +224,21 @@ impl SignInDirectly for Fake {
 }
 
 /// Keep `address` as a Google account, as the sign-in's add does (here with no sign-in to keep).
-async fn keep_account(store: &mail_client::testing::SqliteStore, address: &str) {
+async fn keep_account(store: &mail_core::client::testing::SqliteStore, address: &str) {
     let now = jiff::Timestamp::now();
     let preset =
         mail_domain::presets::preset_for_issuer(mail_domain::OAuthIssuer::Google, address, now);
-    mail_client::testing::core::account::add_with_password(
+    mail_core::client::testing::core::account::add_with_password(
         store,
         address,
         Some(&mail_logic::account::Setup::Discovered(Box::new(preset))),
         false,
         false,
         now,
-        mail_client::testing::core::account::Credentials {
+        mail_core::client::testing::core::account::Credentials {
             password: None,
             saved: &ClientRegistry::default(),
-            secrets: &mail_client::Vault::in_memory(),
+            secrets: &mail_core::client::Vault::in_memory(),
             environment: &Environment::default(),
             on_url: &|_| {},
             signed: None,
@@ -290,7 +290,7 @@ fn names(rows: &[(String, AddPick)]) -> Vec<&str> {
 async fn google_from_the_space_menu_signs_in_in_the_browser_with_no_window() {
     dispatching();
     let (store, _dir) = empty();
-    let fake = Arc::new(Fake::with(mail_client::testing::fake_clients_for(&[
+    let fake = Arc::new(Fake::with(mail_core::client::testing::fake_clients_for(&[
         Issuer::Google,
     ])));
     let windows = Windows::default();
@@ -358,7 +358,7 @@ async fn google_from_the_space_menu_signs_in_in_the_browser_with_no_window() {
 async fn added_joining(join: Join) -> String {
     dispatching();
     let (store, _dir) = empty();
-    let fake = Arc::new(Fake::with(mail_client::testing::fake_clients_for(&[
+    let fake = Arc::new(Fake::with(mail_core::client::testing::fake_clients_for(&[
         Issuer::Google,
     ])));
     let mut dom = VirtualDom::new(crate::ui::app::App)
@@ -401,7 +401,7 @@ async fn an_account_added_joins_the_space_it_was_added_from_or_none() {
 async fn other_account_and_a_provider_without_a_client_open_the_window() {
     dispatching();
     let (store, _dir) = empty();
-    let fake = Arc::new(Fake::with(mail_client::testing::fake_clients_for(&[
+    let fake = Arc::new(Fake::with(mail_core::client::testing::fake_clients_for(&[
         Issuer::Google,
     ])));
     let windows = Windows::default();
@@ -438,7 +438,7 @@ async fn with_clients_at_hand_add_account_names_google_and_microsoft() {
     let (store, _dir) = empty();
     // Both stand-ins at hand, as an installation with both clients has: each is named, and a pick goes
     // to the sign-in (here the test's recorder), never to the window.
-    let fake = Arc::new(Fake::with(mail_client::testing::fake_clients()));
+    let fake = Arc::new(Fake::with(mail_core::client::testing::fake_clients()));
     let windows = Windows::default();
     let mut dom = VirtualDom::new(crate::ui::app::App)
         .with_root_context(crate::ui::fixtures::client(&store))

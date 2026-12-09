@@ -1,4 +1,4 @@
-//! Driving a JMAP account: one pass of [`mail_runtime::JmapEngine`].
+//! Driving a JMAP account: one pass of [`crate::runtime::JmapEngine`].
 //!
 //! The pass itself is the engine's — the mailbox list, changes, headers, bodies, the outbox — so
 //! all that is here is saying where it began and typing what comes back. Waiting between passes
@@ -6,7 +6,7 @@
 
 use super::report::{Done, Emit, PassFailure, Progress};
 use super::{Configured, arrival, say};
-use mail_runtime::JmapEngine;
+use crate::runtime::JmapEngine;
 use tokio_util::sync::CancellationToken;
 
 /// One pass, with the arrivals acted on between its fetches and its outbox, as an IMAP pass's

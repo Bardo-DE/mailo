@@ -7,7 +7,7 @@
 //! the mail; the panel keeps the places, people and commands it names, so Return on one goes
 //! there, and with none of them named Return leaves the panel for the list.
 
-use mail_client::search::{Results, match_list};
+use mail_core::client::search::{Results, match_list};
 use ui_components::prelude::Icon;
 
 use super::items::{self, Pick, interpret};

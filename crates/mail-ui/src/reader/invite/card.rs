@@ -2,7 +2,7 @@
 //! table test away, and the time zone is an argument so a test can name one.
 
 use jiff::tz::TimeZone;
-use mail_client::invite::{repeats_words, say_when};
+use mail_core::client::invite::{repeats_words, say_when};
 use mail_domain::{Attendance, InviteAnswer, MessageId};
 use mail_pim::ical::{PartStat, Party};
 use mail_pim::{Invite, Kind, Me, Revision};

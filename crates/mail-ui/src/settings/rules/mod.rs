@@ -32,7 +32,7 @@ use ui_components::root::common::Common;
 use crate::settings::window::account_list::{self, AccountList};
 use editor::RulePage;
 use list::RulesList;
-use mail_client::rules::server::AwayServer;
+use mail_core::client::rules::server::AwayServer;
 use mail_domain::AccountId;
 use mail_domain::Rule;
 use mail_ui_kit::common::Told;
@@ -152,7 +152,7 @@ pub fn RulesPage(shell: Signal<Shell>) -> Element {
 #[component]
 fn Accounts(shell: Signal<Shell>) -> Element {
     // Read again when an account comes or goes.
-    let _ = mail_ui_kit::live::moved_for(mail_client::Topics::ACCOUNTS);
+    let _ = mail_ui_kit::live::moved_for(mail_core::client::Topics::ACCOUNTS);
     let rows = mail_ui_kit::data::use_account_rows()();
     rsx! {
         AccountList {

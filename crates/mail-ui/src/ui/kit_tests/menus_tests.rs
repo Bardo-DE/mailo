@@ -2,7 +2,7 @@ use crate::ui::app::App;
 use crate::ui::fixtures::{acct_account, dispatching, inbox_query, realistic};
 use dioxus::prelude::*;
 use dioxus_core::{NoOpMutations, VirtualDom};
-use mail_client::testing::{SqliteStore, Store};
+use mail_core::client::testing::{SqliteStore, Store};
 use mail_domain::*;
 use mail_logic::when::HourCycle;
 use mail_ui_kit::menu::Right;
@@ -17,7 +17,7 @@ mod naming_a_conversation {
 
     fn a_label(store: &SqliteStore, name: &str) -> LabelId {
         let id = LabelId::generate();
-        mail_client::testing::seed::seed_label(
+        mail_core::client::testing::seed::seed_label(
             store,
             id,
             acct_account(),

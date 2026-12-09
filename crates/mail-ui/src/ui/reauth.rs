@@ -14,8 +14,8 @@
 //! suffer it retries by itself, and the sidebar foot's mark says while it does.
 
 use dioxus::prelude::*;
-use mail_client::fetch::Link;
-use mail_client::sync::report::Offer;
+use mail_core::client::fetch::Link;
+use mail_core::client::sync::report::Offer;
 use mail_domain::AccountId;
 use mail_ui_kit::common::in_card;
 use mail_ui_kit::data::account_rows;
@@ -224,7 +224,7 @@ impl Reauth {
     }
 
     /// Use Microsoft Graph for `account`: set it up again to read and send through Graph and sign
-    /// it in for that in the browser (`mail_client::account::switch_to_graph`), then fetch with the
+    /// it in for that in the browser (`mail_core::client::account::switch_to_graph`), then fetch with the
     /// new sign-in. It is not offered again while that runs, nor after.
     ///
     /// The sign-in waits on a browser, so it runs on a thread of its own, as the Add account
@@ -253,7 +253,7 @@ impl Reauth {
                     .switch_to_graph(
                         switching,
                         jiff::Timestamp::now(),
-                        mail_client::Proof {
+                        mail_core::client::Proof {
                             password: None,
                             on_url: &browse,
                             signed: None,
@@ -264,7 +264,7 @@ impl Reauth {
             });
             // A thread that panicked is an answer that never came.
             let said = match answer.await.ok() {
-                Some(Ok(mail_client::account::Outcome::SignedIn { .. })) => {
+                Some(Ok(mail_core::client::account::Outcome::SignedIn { .. })) => {
                     fetching.signed_in(account);
                     copy::toasts::graph_signed_in(&name)
                 }
@@ -432,7 +432,7 @@ pub(in crate::ui) fn ReauthPrompt() -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mail_client::fetch::{First, Live, Step};
+    use mail_core::client::fetch::{First, Live, Step};
     use mail_domain::id::account_id_from_uuid;
 
     fn id(n: u128) -> AccountId {

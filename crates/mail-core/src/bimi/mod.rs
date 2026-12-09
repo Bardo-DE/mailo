@@ -8,19 +8,19 @@
 //! With it on, a message asks only when the receiving server's believed
 //! `Authentication-Results` (`crate::auth`) says DMARC passed for its From domain.
 //! The rest — the record, the policy at enforcement, the mark certificate, the drawing and the
-//! cache — is `mail_runtime::bimi`'s. The certificate must chain to a mark verifying authority's
+//! cache — is `crate::runtime::bimi`'s. The certificate must chain to a mark verifying authority's
 //! root: those shipped in `roots.pem`, and any the user keeps in `bimi-roots.pem` beside
 //! `bimi.json`.
 
 use mail_logic::bimi::{Setting, domain_of};
 
-use email_crypto::smime::{Certificate, read_certs};
-use email_headers::AuthenticationResults;
-pub use mail_net::lookup::SystemDns;
+pub use crate::net::lookup::SystemDns;
 /// What a front end needs to ask for a logo: the lookup's seams, the cache's reader and the HTTP
 /// client builder, and the system resolver to fill the DNS seam with.
-pub use mail_runtime::bimi::{Cached, Lookup, Shared, cached, client_builder, shared};
-use mail_runtime::bimi::{Txt, logo};
+pub use crate::runtime::bimi::{Cached, Lookup, Shared, cached, client_builder, shared};
+use crate::runtime::bimi::{Txt, logo};
+use email_crypto::smime::{Certificate, read_certs};
+use email_headers::AuthenticationResults;
 use std::path::Path;
 
 const FILE_NAME: &str = "bimi.json";
@@ -65,7 +65,7 @@ fn pem_certs(bytes: &[u8]) -> Vec<Certificate> {
 }
 
 /// The logo of the sender at `from`, as a PNG, when every condition holds: the setting is on,
-/// the believed `results` say DMARC passed for `from`'s domain, and `mail_runtime::bimi::logo`
+/// the believed `results` say DMARC passed for `from`'s domain, and `crate::runtime::bimi::logo`
 /// finds a certified one (from the cache under `cache_dir`, or asked of `lookup`).
 ///
 /// Nothing is looked up, fetched or read unless the first two hold.

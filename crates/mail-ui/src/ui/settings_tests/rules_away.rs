@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use mail_client::testing::{SqliteStore, Store};
+use mail_core::client::testing::{SqliteStore, Store};
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
@@ -45,7 +45,7 @@ pub(super) fn own_server(store: &Arc<SqliteStore>) -> AccountRow {
 
 /// `plan` kept as account `id`, as `account add` keeps one, and its row.
 pub(super) fn seeded(store: &Arc<SqliteStore>, id: AccountId, plan: &AccountPlan) -> AccountRow {
-    mail_client::testing::seed::seed_account_plan(
+    mail_core::client::testing::seed::seed_account_plan(
         store,
         id.clone(),
         &plan.address,
@@ -234,7 +234,7 @@ fn a_reply_that_has_already_ended_is_refused_in_words() {
 
 /// A server that installs what it is sent: one rule it runs, one it cannot, and the reply.
 pub(super) fn answering(calls: Arc<AtomicUsize>) -> Push {
-    Arc::new(move |client: &mail_client::Client, account, _now| {
+    Arc::new(move |client: &mail_core::client::Client, account, _now| {
         calls.fetch_add(1, Ordering::SeqCst);
         assert!(client.stored().vacation(account.id.clone()).is_ok());
         Ok(Pushed {

@@ -1,12 +1,12 @@
 //! A draft's life on the page, against the client: load, save, park, send, and take a send back.
 //!
-//! Every write goes through `mail_client::compose`, the module the command line uses, so the window and
+//! Every write goes through `mail_core::client::compose`, the module the command line uses, so the window and
 //! `mailo send` cannot disagree about what a draft is.
 
 use jiff::{Timestamp, tz::TimeZone};
-use mail_client::Client;
-use mail_client::Vault;
-use mail_client::compose::Leaves;
+use mail_core::client::Client;
+use mail_core::client::Vault;
+use mail_core::client::compose::Leaves;
 use mail_domain::*;
 use mail_logic::picture::PictureSize;
 use std::collections::BTreeMap;
@@ -102,8 +102,8 @@ pub(crate) fn format_of(
         .in_reply_to
         .and_then(|answered| client.compose().written_as(answered))
         .map(|written| match written {
-            mail_client::compose::Written::Rich => MessageFormat::Rich,
-            mail_client::compose::Written::Plain => MessageFormat::Plain,
+            mail_core::client::compose::Written::Rich => MessageFormat::Rich,
+            mail_core::client::compose::Written::Plain => MessageFormat::Plain,
         });
     compose.format_for(original)
 }
@@ -162,7 +162,7 @@ pub(crate) fn pictures_queued(client: &Client, draft: DraftId) -> PictureSize {
 ///
 /// The record stays: dropped, it would let that autosave through. A page taken after it, as
 /// one is after the discard's Undo puts the draft back, is later and writes as ever.
-pub fn discard(client: &Client, draft: DraftId) -> Result<String, mail_client::CallError> {
+pub fn discard(client: &Client, draft: DraftId) -> Result<String, mail_core::client::CallError> {
     let ledger = ledger(client);
     let mut written = ledger.written();
     let done = client.compose().discard(draft)?;
@@ -229,7 +229,7 @@ pub fn keep_on_server(
     match client.compose().keep_on_server(draft, now) {
         Ok(queued) => Ok(queued),
         // Discarded or sent from somewhere else meanwhile: there is nothing to keep.
-        Err(why) if *why.fault() == mail_client::Fault::NoDraft => Ok(false),
+        Err(why) if *why.fault() == mail_core::client::Fault::NoDraft => Ok(false),
         Err(why) => Err(why.to_string()),
     }
 }
@@ -415,7 +415,7 @@ pub fn send(
     let due = queue_reminding(
         client,
         secrets,
-        &mail_client::pgp::no_passphrase,
+        &mail_core::client::pgp::no_passphrase,
         page.draft,
         Going {
             leaves,
@@ -434,11 +434,11 @@ pub fn send(
 pub fn queue(
     client: &Client,
     secrets: &Vault,
-    ask: mail_client::pgp::Ask<'_>,
+    ask: mail_core::client::pgp::Ask<'_>,
     draft: DraftId,
     leaves: Leaves,
     now: Timestamp,
-) -> Result<Timestamp, mail_client::compose::SendError> {
+) -> Result<Timestamp, mail_core::client::compose::SendError> {
     let going = Going {
         leaves,
         grace: jiff::SignedDuration::from_secs(5),
@@ -449,7 +449,7 @@ pub fn queue(
 
 /// Queue the saved draft to leave as `going.leaves` says, after `going.grace` when that is now,
 /// signed and encrypted as it asks, with `ask` for its OpenPGP key's passphrase. Returns when it may leave, or why not, typed: a key that
-/// stayed locked is [`mail_client::compose::SendError::locked`]. For a draft to be sealed this reads
+/// stayed locked is [`mail_core::client::compose::SendError::locked`]. For a draft to be sealed this reads
 /// the keyring, and the window calls it on a blocking thread.
 ///
 /// `remind` is held as the message's follow-up reminder until it has left (`mail_logic::follow_up`);
@@ -458,7 +458,7 @@ pub fn queue(
 pub(crate) fn queue_reminding(
     client: &Client,
     secrets: &Vault,
-    ask: mail_client::pgp::Ask<'_>,
+    ask: mail_core::client::pgp::Ask<'_>,
     draft: DraftId,
     Going {
         leaves,
@@ -467,7 +467,7 @@ pub(crate) fn queue_reminding(
     }: Going,
     remind: Option<Timestamp>,
     now: Timestamp,
-) -> Result<Timestamp, mail_client::compose::SendError> {
+) -> Result<Timestamp, mail_core::client::compose::SendError> {
     // The reminder is held in the commit that queues the send, so the two stand or fall together.
     let queue = |leaves, now| {
         client

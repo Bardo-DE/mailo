@@ -8,8 +8,8 @@ use super::*;
 use crate::ui::fixtures::work;
 use dioxus_core::VirtualDom;
 use keymap::Platform;
-use mail_client::search::{Results, Top};
-use mail_client::testing::SqliteStore;
+use mail_core::client::search::{Results, Top};
+use mail_core::client::testing::SqliteStore;
 use mail_ui_kit::menu::Right;
 use mail_ui_kit::view::Shell;
 use std::collections::HashMap;
@@ -199,7 +199,7 @@ fn an_offered_chip_is_typed_and_a_held_one_removed() {
     ];
     for (query, at, want) in CASES {
         assert_eq!(
-            mail_client::search::without_operator(query, *at).as_deref(),
+            mail_core::client::search::without_operator(query, *at).as_deref(),
             *want,
             "{query:?} {at}"
         );
@@ -261,7 +261,7 @@ const EVERY_COMMAND: &[&str] = &[
 fn every_palette_row_is_run_by_its_command() {
     use super::commands::COMMANDS;
     use super::items::action_key;
-    use mail_client::search::{ActionHit, Command as Words};
+    use mail_core::client::search::{ActionHit, Command as Words};
     let listed: Vec<String> = COMMANDS
         .iter()
         .map(|command| action_key(*command))

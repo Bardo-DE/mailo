@@ -105,7 +105,7 @@ fn start() {
     let Some(running) = Running::here() else {
         return;
     };
-    let Some(dir) = mail_client::config::cache_dir().map(|dir| dir.join("update")) else {
+    let Some(dir) = mail_core::client::config::cache_dir().map(|dir| dir.join("update")) else {
         return;
     };
     *updater() = Some(Updater {
@@ -163,7 +163,7 @@ async fn work() {
 /// The newest release on `channel`, when it is above `build`: downloaded into `dir`, unpacked
 /// and checked.
 async fn staged(build: u64, channel: Channel, dir: &Path) -> Result<Option<Pending>, Failure> {
-    let http = mail_client::update::client().map_err(|e| Failure::Network(e.to_string()))?;
+    let http = mail_core::client::update::client().map_err(|e| Failure::Network(e.to_string()))?;
     let key = manifest::release_key();
     let Some(offer) = fetch::look(&http, &fetch::Source::github(), channel, build, &key).await?
     else {

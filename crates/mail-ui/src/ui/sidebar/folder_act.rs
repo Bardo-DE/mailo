@@ -2,9 +2,9 @@
 //! takes too, onto the undo stack, and into words.
 use super::folder_tree::{AccountFolders, Mailboxes, placed};
 use dioxus::prelude::*;
-use mail_client::Client;
-use mail_client::folder::Refusal;
-use mail_client::query::Mailboxes as ClientMailboxes;
+use mail_core::client::Client;
+use mail_core::client::folder::Refusal;
+use mail_core::client::query::Mailboxes as ClientMailboxes;
 use mail_domain::AccountId;
 use mail_domain::{FolderError, FolderWork, LabelId, MailboxRef, NonEmpty, Subscription};
 use mail_logic::undo::{Undo, reverse_folder};
@@ -15,7 +15,7 @@ use mail_ui_model::copy;
 /// Every account in `scope` (empty meaning all), with what the section needs of each, from the
 /// accounts the client keeps read.
 pub(in crate::ui) fn load(
-    accounts: &[mail_client::query::Account],
+    accounts: &[mail_core::client::query::Account],
     scope: &mail_ui_kit::space::Scope,
 ) -> Vec<AccountFolders> {
     accounts
@@ -45,7 +45,7 @@ pub(in crate::ui) fn load(
 /// Every account and not the Space's: the places are the window's, and a Space narrows which
 /// of them the sidebar draws.
 pub(in crate::ui) fn folder_places(
-    accounts: &[mail_client::query::Account],
+    accounts: &[mail_core::client::query::Account],
 ) -> Vec<(String, MailboxRef)> {
     placed(&load(accounts, &mail_ui_kit::space::Scope::All))
 }
@@ -57,7 +57,7 @@ pub(in crate::ui) fn folder_places(
 /// them are drawn. Without it a Space whose accounts were all taken out still listed every other
 /// account's labels.
 pub(in crate::ui) fn labels_in(
-    accounts: &[mail_client::query::Account],
+    accounts: &[mail_core::client::query::Account],
     scope: &mail_ui_kit::space::Scope,
 ) -> Vec<LabelId> {
     accounts
@@ -69,7 +69,7 @@ pub(in crate::ui) fn labels_in(
 
 /// Every account's labels, by name: what the search box resolves `label:` against.
 pub(in crate::ui) fn known_labels(
-    accounts: &[mail_client::query::Account],
+    accounts: &[mail_core::client::query::Account],
 ) -> Vec<(String, LabelId)> {
     accounts
         .iter()

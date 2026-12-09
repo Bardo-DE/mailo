@@ -130,7 +130,7 @@ pub fn label_items(
     summary: &ThreadSummary,
     typed: &str,
 ) -> Vec<MenuItem> {
-    let mut items: Vec<MenuItem> = mail_client::conversation::label_choices(known, summary)
+    let mut items: Vec<MenuItem> = mail_core::client::conversation::label_choices(known, summary)
         .into_iter()
         .map(|choice| MenuItem {
             right: Right::Check(choice.membership == Membership::In),
@@ -341,7 +341,7 @@ pub fn LabelMenu(
                     .collect();
                 if let Some(name) = key.strip_prefix("create:") {
                     // Made off the thread that draws, and put on the conversations once it is.
-                    let keep = mail_client::act::Keep::Label {
+                    let keep = mail_core::client::act::Keep::Label {
                         account: account.clone(),
                         name: name.to_owned(),
                     };

@@ -7,8 +7,8 @@
 use super::items::RECENT;
 use super::recent::{thread_key, thread_of};
 use dioxus::prelude::*;
-use mail_client::Client;
-use mail_client::search::match_list;
+use mail_core::client::Client;
+use mail_core::client::search::match_list;
 use mail_domain::{Filter, TextMatch, ThreadSummary};
 use mail_ui_kit::avatar::{avatar_color, sender_color};
 use mail_ui_kit::menu::{MenuItem, Run, Tile, Tone};
@@ -218,10 +218,10 @@ pub(super) fn Threads(shell: Signal<Shell>, threads: Signal<Vec<ThreadSummary>>)
             };
             threads.set(Vec::new());
             let found = tokio::task::spawn_blocking(move || {
-                use mail_client::search::Source as _;
+                use mail_core::client::search::Source as _;
                 client.source().listed(
                     &filter,
-                    mail_client::search::first(THREADS),
+                    mail_core::client::search::first(THREADS),
                     jiff::Timestamp::now(),
                 )
             })

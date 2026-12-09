@@ -1,7 +1,7 @@
 //! Where the window says new mail arrived and a reminder came back.
 
 use dioxus::prelude::ReadableExt;
-use mail_client::notify::Notifier;
+use mail_core::client::notify::Notifier;
 use std::sync::Arc;
 
 /// Where the window says new mail arrived and a reminder came back: the desktop's notifications

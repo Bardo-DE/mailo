@@ -4,7 +4,7 @@
 //! file; removing an entry, or clearing the list, never touches the file itself.
 
 use jiff::Timestamp;
-use mail_client::config::{read_json, write_json};
+use mail_core::client::config::{read_json, write_json};
 use mail_domain::ThreadId;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};

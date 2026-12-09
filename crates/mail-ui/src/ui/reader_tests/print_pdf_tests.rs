@@ -8,7 +8,7 @@ use crate::reader::print::native_print::{
 use crate::reader::print::paper::{self, Cjk, Families, PICTURES_NOTE, Paper};
 use crate::reader::print::{Job, build};
 use crate::ui::fixtures::{acct_account, seeded};
-use mail_client::testing::{SqliteStore, Store};
+use mail_core::client::testing::{SqliteStore, Store};
 use mail_domain::*;
 use mail_logic::html_document::Printed;
 use mail_logic::reader::{Pages, Script};

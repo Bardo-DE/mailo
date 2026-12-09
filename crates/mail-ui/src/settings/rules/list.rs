@@ -41,8 +41,9 @@ pub fn RulesList(
     running: Signal<String>,
 ) -> Element {
     // A write of ours, or the toast's Undo putting a deleted rule back, moves the store.
-    let _ =
-        mail_ui_kit::live::moved_for(mail_client::Topics::RULES | mail_client::Topics::ACCOUNTS);
+    let _ = mail_ui_kit::live::moved_for(
+        mail_core::client::Topics::RULES | mail_core::client::Topics::ACCOUNTS,
+    );
     // The rule whose menu is open, and where the right click was.
     let menu = use_signal(|| None::<(Listed, Rect)>);
     // What a rule's menu asks, done here, as the menu closes on the pick.

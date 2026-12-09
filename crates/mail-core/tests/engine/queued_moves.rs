@@ -306,10 +306,13 @@ fn engine(port: u16) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let store = Arc::new(SqliteStore::open(dir.path().join("mail.db"), dir.path()).unwrap());
     mail_store::testing::seed_account(&store, acct_account(), "me@example.test");
-    let secrets = mail_secrets::Vault::in_memory();
+    let secrets = mail_core::secrets::Vault::in_memory();
     secrets
         .blocking_set(
-            &mail_secrets::Entry::new(&acct_account(), mail_secrets::Slot::IncomingPassword),
+            &mail_core::secrets::Entry::new(
+                &acct_account(),
+                mail_core::secrets::Slot::IncomingPassword,
+            ),
             &Credential::Password(SecretText::new(PASSWORD.to_owned())),
         )
         .unwrap();
@@ -719,7 +722,7 @@ async fn pass(
     cancel: &CancellationToken,
     paths: &[&str],
     at: Timestamp,
-) -> mail_runtime::SyncReport {
+) -> mail_core::runtime::SyncReport {
     for path in paths {
         it.engine
             .sync(&mailbox(path), cancel, at, 200)

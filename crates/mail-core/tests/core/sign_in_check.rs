@@ -65,7 +65,11 @@ async fn serve() -> u16 {
 
 /// A store holding one POP3 account on `port` that signs in as `username`, and secrets holding
 /// `password` for it.
-fn added(port: u16, username: Username, password: &str) -> (Arc<SqliteStore>, mail_secrets::Vault) {
+fn added(
+    port: u16,
+    username: Username,
+    password: &str,
+) -> (Arc<SqliteStore>, mail_core::secrets::Vault) {
     // Plaintext because this is loopback to a server in this process.
     let incoming = Incoming::Pop3 {
         endpoint: Endpoint {
@@ -83,7 +87,7 @@ fn added_on(
     incoming: Incoming,
     username: Username,
     password: &str,
-) -> (Arc<SqliteStore>, mail_secrets::Vault) {
+) -> (Arc<SqliteStore>, mail_core::secrets::Vault) {
     let store = Arc::new(mail_store::testing::in_memory());
     let manual = presets::ManualPop3 {
         pop3: mail_domain::Endpoint {
@@ -112,10 +116,10 @@ fn added_on(
         None,
     );
     mail_store::testing::seed_caps(&store, account(), &preset.expected_caps, now()).unwrap();
-    let secrets: mail_secrets::Vault = mail_secrets::Vault::in_memory();
+    let secrets: mail_core::secrets::Vault = mail_core::secrets::Vault::in_memory();
     secrets
         .blocking_set(
-            &mail_secrets::Entry::new(&account(), mail_secrets::Slot::IncomingPassword),
+            &mail_core::secrets::Entry::new(&account(), mail_core::secrets::Slot::IncomingPassword),
             &Credential::Password(SecretText::new(password.to_owned())),
         )
         .unwrap();

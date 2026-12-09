@@ -4,7 +4,7 @@
 //! to be created as a draft from its parts, its attachments uploaded one by one, and the draft
 //! sent. The parts come from the bytes frozen when the user pressed Send — the same bytes SMTP
 //! would carry — so what goes out through either path is one message. This is the pure half: it
-//! reads bytes and says what the draft should be. `mail-runtime` turns that into requests.
+//! reads bytes and says what the draft should be. `mail_core::runtime` turns that into requests.
 //!
 //! What does not survive: `Date` (Graph stamps its own `sentDateTime`), any header that is
 //! neither one of the properties below nor an `X-` field (Graph refuses other names in

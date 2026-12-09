@@ -1,7 +1,7 @@
 //! Opening a message the reader shows, in the window's words.
 //!
 //! A message is asked of OpenPGP first and of S/MIME when OpenPGP finds none, and what was found
-//! is kept per message and body: all of that is [`mail_client::message::Looks`]'s. This module turns
+//! is kept per message and body: all of that is [`mail_core::client::message::Looks`]'s. This module turns
 //! what it found into what the reader draws: the lines said about the protection, and the
 //! attachments inside an opened message.
 
@@ -9,9 +9,9 @@ use std::path::{Path, PathBuf};
 
 use email_crypto::openpgp::Fingerprint;
 use jiff::Timestamp;
-use mail_client::Client;
-use mail_client::Vault;
-use mail_client::message::{Looks, Opening, Protection, Sealed};
+use mail_core::client::Client;
+use mail_core::client::Vault;
+use mail_core::client::message::{Looks, Opening, Protection, Sealed};
 use mail_domain::*;
 use mail_mime::Parsed;
 
@@ -111,10 +111,10 @@ fn look_of(opening: Opening) -> Look {
     }
 }
 
-fn scheme_of(scheme: mail_client::message::Scheme) -> Scheme {
+fn scheme_of(scheme: mail_core::client::message::Scheme) -> Scheme {
     match scheme {
-        mail_client::message::Scheme::OpenPgp => Scheme::OpenPgp,
-        mail_client::message::Scheme::Smime => Scheme::Smime,
+        mail_core::client::message::Scheme::OpenPgp => Scheme::OpenPgp,
+        mail_core::client::message::Scheme::Smime => Scheme::Smime,
     }
 }
 
@@ -177,8 +177,8 @@ pub fn attachments(looks: &Looks, message: &Message) -> Option<Vec<AttachmentRow
             .enumerate()
             .map(|(index, part)| AttachmentRow {
                 index,
-                name: mail_client::attach::safe_name(&part.name),
-                size: mail_client::attach::human_size(part.bytes.len() as u64),
+                name: mail_core::client::attach::safe_name(&part.name),
+                size: mail_core::client::attach::human_size(part.bytes.len() as u64),
                 kept: Where::Opened,
             })
             .collect(),
@@ -198,6 +198,6 @@ pub fn save_attachment(
         return Err("The message is closed. Open it again.".to_owned());
     };
     let shown = opened.shown.ok_or("Can\u{2019}t read the attachments.")?;
-    let attachment = mail_client::attach::opened_attachment(&shown, index)?;
-    mail_client::attach::save_opened(&attachment, dir).map_err(String::from)
+    let attachment = mail_core::client::attach::opened_attachment(&shown, index)?;
+    mail_core::client::attach::save_opened(&attachment, dir).map_err(String::from)
 }

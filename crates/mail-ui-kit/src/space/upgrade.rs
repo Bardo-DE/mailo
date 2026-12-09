@@ -6,7 +6,7 @@
 //! Space of another Profile, whose store is not open here, cannot be told its accounts, and
 //! names none.
 
-use mail_client::profile::ProfileId;
+use mail_core::client::profile::ProfileId;
 use mail_domain::AccountId;
 use serde_json::{Map, Value};
 use ui_settings::Fixup;

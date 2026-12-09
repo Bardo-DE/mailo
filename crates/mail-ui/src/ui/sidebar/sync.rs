@@ -14,7 +14,7 @@
 
 use crate::ui::reauth::Reauth;
 use dioxus::prelude::*;
-use mail_client::fetch::Link;
+use mail_core::client::fetch::Link;
 use mail_ui_kit::data::syncs_nothing;
 use mail_ui_kit::fetching::{Fetching, sync_availability, use_status};
 use mail_ui_kit::press::on_primary;
@@ -56,7 +56,7 @@ pub(super) fn dot(line: &StatusLine) -> Option<&'static str> {
 /// The foot's sync mark, for the accounts `shell` shows.
 #[component]
 pub(super) fn SyncMark(shell: Signal<Shell>) -> Element {
-    let every = mail_ui_kit::live::use_live(|| mail_client::query::Accounts);
+    let every = mail_ui_kit::live::use_live(|| mail_core::client::query::Accounts);
     let rows = use_memo(move || {
         every
             .read()

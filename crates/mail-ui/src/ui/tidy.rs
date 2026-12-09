@@ -7,7 +7,7 @@
 //! gesture with one undo.
 
 use dioxus::prelude::*;
-use mail_client::Client;
+use mail_core::client::Client;
 use mail_domain::*;
 use mail_logic::when::HourCycle;
 use mail_ui_kit::common::in_card;
@@ -53,7 +53,7 @@ pub(in crate::ui) fn candidates(
         }),
     ]);
     let mut query = Query {
-        filter: mail_client::conversation::scoped(scope, filter),
+        filter: mail_core::client::conversation::scoped(scope, filter),
         sort: Sort {
             property: Property::Date,
             dir: SortDir::Desc,
@@ -136,7 +136,7 @@ pub(in crate::ui) fn TidySheet(shell: Signal<Shell>) -> Element {
     // conversation. Read again when the age, the Space, an archive or a sync changes it, and the
     // last list stays until the next is in.
     let listed = use_resource(move || {
-        let _ = mail_ui_kit::live::moved_for(mail_client::Topics::SUMMARIES);
+        let _ = mail_ui_kit::live::moved_for(mail_core::client::Topics::SUMMARIES);
         let age = shell.read().tidying;
         let scope = shell.read().account_filter();
         let client = mail_ui_kit::live::client();

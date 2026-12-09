@@ -1,6 +1,6 @@
 //! S/MIME certificates.
 //!
-//! Certificates only. The private keys are in the OS keyring (`mail-runtime`'s `Secrets`), and
+//! Certificates only. The private keys are in the OS keyring (`mail_core::runtime`'s `Secrets`), and
 //! the `secret` column says no more than whether it holds one.
 
 use super::SqliteStore;

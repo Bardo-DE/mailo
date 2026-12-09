@@ -1,16 +1,16 @@
 //! Asking for a read receipt: Send ▾'s item, the row it shows while on, and the draft it saves.
 
-use mail_client::testing::Store;
+use mail_core::client::testing::Store;
 
 use super::*;
 use crate::compose::composer::foot::pick_send;
 use crate::compose::composer::page::{Float, Saved};
 use crate::compose::composer::receipt::{ASK, KEY, OFF_KEY};
 use crate::ui::fixtures::{acct_account, click, seeded};
-use mail_client::testing::SqliteStore;
+use mail_core::client::testing::SqliteStore;
 
 fn fresh_draft(store: &SqliteStore) -> Draft {
-    mail_client::testing::core::compose::draft_new(
+    mail_core::client::testing::core::compose::draft_new(
         store,
         acct_account(),
         &[],

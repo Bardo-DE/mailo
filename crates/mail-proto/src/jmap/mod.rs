@@ -4,7 +4,7 @@
 //! here. What is protocol — which method to call with which arguments, how one call names the
 //! result of another, what a response means and which refusals are worth retrying — is here, as
 //! pure functions over [`serde_json::Value`]. Posting a request, following a download URL and
-//! holding an event stream open is `mail-runtime`'s, the same split the Graph sender has.
+//! holding an event stream open is `mail_core::runtime`'s, the same split the Graph sender has.
 //!
 //! Hostile input is the rule, as everywhere in this crate: a response is a stranger's JSON, and
 //! a field of the wrong type is a [`ProtoError::Malformed`] value, never a panic.

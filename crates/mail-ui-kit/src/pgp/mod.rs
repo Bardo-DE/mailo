@@ -2,12 +2,12 @@
 //! words, the passphrase asked for inline, and the keys and certificates Settings lists: an
 //! account's own on its page, every other on Other Keys under Accounts.
 //!
-//! What a message is — signed, encrypted, by whom — is [`mail_client::pgp`]'s and [`mail_client::smime`]'s,
+//! What a message is — signed, encrypted, by whom — is [`mail_core::client::pgp`]'s and [`mail_core::client::smime`]'s,
 //! the modules `mailo show`, `mailo pgp` and `mailo smime` use, so the window and the command
 //! cannot disagree. Opening decrypts, so it is slow and may need the keyring: it runs on a
 //! blocking thread, for a message the reader has open and nowhere else — it is reached from
 //! [`seal::Seal`] and [`unlock`] only, and a test counts the reads of the app's
-//! [`Looks`](mail_client::message::Looks) — and what it found is kept per message and body there,
+//! [`Looks`](mail_core::client::message::Looks) — and what it found is kept per message and body there,
 //! like the receipt bar's and the invitation card's. The decrypted body lives in that cache and
 //! nowhere else: it is shown in place of the stored one, through
 //! the same blocks, and never written down.
@@ -39,8 +39,8 @@ pub use unlock::{Passphrase, Unlock, WRONG};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use mail_client::Client;
-use mail_client::Vault;
+use mail_core::client::Client;
+use mail_core::client::Vault;
 use mail_domain::*;
 
 /// Look a key up by its address's domain. Blocks on the network: run it off the thread that draws.
@@ -69,7 +69,7 @@ impl std::fmt::Debug for Seams {
 impl Seams {
     /// The system keyring, the network and the desktop's dialogs: the launched window's, handed
     /// as a root context there (`launch::native`) and nowhere else.
-    pub fn real(client: &mail_client::Client) -> Seams {
+    pub fn real(client: &mail_core::client::Client) -> Seams {
         Seams {
             secrets: client.net().vault(),
             lookup: Arc::new(|client, address| {
@@ -101,7 +101,7 @@ pub fn seams() -> Seams {
     dioxus::prelude::try_consume_context::<Seams>().unwrap_or_else(Seams::none)
 }
 
-pub use mail_client::message::Tried;
+pub use mail_core::client::message::Tried;
 
 /// Whether something started by a press is still running, so a second press starts nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

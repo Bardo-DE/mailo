@@ -4,8 +4,8 @@
 //!
 //! It sits beside the window's other parts and below the window: it names `mail-ui-kit` and the
 //! words of `mail-ui-model`, and no other part, and what it needs another part to do it is handed
-//! in as a prop or a seam the kit holds. Like `mail-ui` it names no `mail-core`, `mail-store` or
-//! `mail-runtime`.
+//! in as a prop or a seam the kit holds. Like `mail-ui` it names no `mail-store`, and
+//! of `mail-core` only its client.
 
 pub mod brand;
 pub mod calendar;

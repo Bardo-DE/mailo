@@ -3,7 +3,7 @@
 
 use std::sync::Mutex;
 
-use mail_client::testing::Store;
+use mail_core::client::testing::Store;
 use mail_domain::*;
 
 use crate::settings::rules::work::{self, Draft};
@@ -85,7 +85,7 @@ fn running_a_rule_acts_on_what_matches_and_counts_to_the_end() {
         &jiff::tz::TimeZone::UTC,
     )
     .unwrap();
-    let total = mail_client::testing::core::rules::manage::conversations(
+    let total = mail_core::client::testing::core::rules::manage::conversations(
         &store,
         acct_account(),
         jiff::Timestamp::now(),

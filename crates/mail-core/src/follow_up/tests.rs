@@ -374,7 +374,7 @@ fn a_held_reminder_whose_message_never_comes_back_is_let_go_a_week_after_its_tim
 #[test]
 fn a_pop3_message_s_reminder_joins_the_copy_kept_when_it_was_sent() {
     // POP3 has no Sent folder for the copy to come back from. The outbox keeps one as it sends
-    // (`mail_runtime::assemble::sent`), and that copy is what the held reminder finds: the
+    // (`crate::runtime::assemble::sent`), and that copy is what the held reminder finds: the
     // reminder goes on at once rather than waiting a week to be let go.
     let dir = tempfile::tempdir().unwrap();
     let store = store(dir.path());
@@ -382,7 +382,7 @@ fn a_pop3_message_s_reminder_joins_the_copy_kept_when_it_was_sent() {
     let raw = raw_with_id("pop.1@example.test");
     after_queue(&store, &draft, &raw, Some(day(3)), day(0)).unwrap();
 
-    let copy = mail_runtime::assemble::sent(&store, account(), raw, day(0))
+    let copy = crate::runtime::assemble::sent(&store, account(), raw, day(0))
         .unwrap()
         .expect("the copy is kept");
     let t = store.message(copy).unwrap().thread;

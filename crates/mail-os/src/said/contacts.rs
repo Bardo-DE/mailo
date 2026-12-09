@@ -1,6 +1,6 @@
 //! What importing contacts did, in words: the command line prints it, the window shows it.
 
-use mail_client::contacts::Imported;
+use mail_core::client::contacts::Imported;
 
 /// What reading a `.vcf` file says.
 pub fn imported(done: &Imported) -> String {

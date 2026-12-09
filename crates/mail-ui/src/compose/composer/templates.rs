@@ -1,7 +1,7 @@
 //! Templates in the window: "Start from a template" in the `/` menu, "Save as Template…" in the
 //! foot's ⋯ (`foot.rs`), and the rows every list of templates draws, here and in ⌘K.
 //!
-//! Every write goes through `mail_client::template`, the module `mailo template` uses. Templates are
+//! Every write goes through `mail_core::client::template`, the module `mailo template` uses. Templates are
 //! local only; see `mail_domain::template`.
 
 use ui_components::base::geometry::placement::{Align, Side};
@@ -14,7 +14,7 @@ use ui_components::root::pass_through::ExtraClass;
 
 use dioxus::prelude::*;
 use jiff::Timestamp;
-use mail_client::Client;
+use mail_core::client::Client;
 use mail_domain::{Draft, TemplateId};
 
 use super::desk::{self, Desk};

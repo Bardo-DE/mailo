@@ -4,8 +4,8 @@
 
 use dioxus::prelude::*;
 use jiff::Timestamp;
-use mail_client::Client;
-use mail_client::Logged;
+use mail_core::client::Client;
+use mail_core::client::Logged;
 use mail_domain::DraftId;
 
 use super::life;

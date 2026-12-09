@@ -13,7 +13,7 @@ use ui_components::components::content::avatar::{
 };
 
 use jiff::tz::TimeZone;
-use mail_client::Client;
+use mail_core::client::Client;
 use mail_ui_kit::press::on_primary;
 use ui_components::components::controls::button_marks::Leading;
 use ui_components::components::controls::button_model::Bezel;
@@ -33,7 +33,7 @@ use super::protection::ProtectionRow;
 use super::receipt::ReceiptRow;
 use super::recipients::{commit_typed, people_items, pick_person, pop_last, remove, typed};
 use super::remind::RemindRow;
-use mail_client::provider::{provider, service_name};
+use mail_core::client::provider::{provider, service_name};
 use mail_ui_kit::actions::{self, Own};
 use mail_ui_kit::lines::List;
 use mail_ui_kit::lines::{Line, list_label};

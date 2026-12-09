@@ -4,8 +4,8 @@
 use super::items::{restate_sidebar, rows_of, search_now};
 use super::sections::{Destination, TEMPLATES, places_for, sections};
 use dioxus::prelude::*;
-use mail_client::Client;
-use mail_client::search::Results;
+use mail_core::client::Client;
+use mail_core::client::search::Results;
 use mail_ui_kit::debounce::{Settled, use_debounced};
 use mail_ui_kit::menu::{MenuItem, Right};
 use mail_ui_kit::space::Spaces;

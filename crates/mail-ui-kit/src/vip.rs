@@ -8,7 +8,7 @@
 use crate::motion::tell_through;
 use crate::view::Shell;
 use dioxus::prelude::*;
-use mail_client::vip::Mark;
+use mail_core::client::vip::Mark;
 use mail_ui_model::copy;
 use ui_components::prelude::*;
 use ui_components::style::icon::render::Glyph;
@@ -55,8 +55,8 @@ pub fn set(marking: Marking, address: &str, name: Option<&str>, mark: Mark) {
 }
 
 /// The menu row that marks `address`, or takes the mark off: its words, by what `vips` holds.
-pub fn menu_words(vips: &mail_client::vip::Vips, address: &str) -> &'static str {
-    match mail_client::vip::toggled(vips, address) {
+pub fn menu_words(vips: &mail_core::client::vip::Vips, address: &str) -> &'static str {
+    match mail_core::client::vip::toggled(vips, address) {
         Mark::Vip => copy::menus::ADD_TO_VIPS,
         Mark::NotVip => copy::menus::REMOVE_FROM_VIPS,
     }

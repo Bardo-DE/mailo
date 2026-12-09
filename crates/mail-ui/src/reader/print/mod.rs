@@ -1,6 +1,6 @@
 //! Printing the open conversation from the window: Print, and Save for printing.
 //!
-//! The document is [`mail_client::html_document`]'s, the one `mailo print` writes, so the window and the command
+//! The document is [`mail_core::client::html_document`]'s, the one `mailo print` writes, so the window and the command
 //! cannot disagree about what a printout holds. Building it reads every message's stored bytes,
 //! so it is done on a blocking thread started by the click or the key that asked for it, and never
 //! from a component body.
@@ -22,9 +22,9 @@ pub use tool::PrintMenu;
 
 use dioxus::prelude::*;
 use jiff::{Timestamp, tz::TimeZone};
-use mail_client::Client;
+use mail_core::client::Client;
 #[cfg(any(test, feature = "testing"))]
-use mail_client::html_document::Printed;
+use mail_core::client::html_document::Printed;
 use mail_domain::ThreadId;
 use mail_logic::reader::Pages;
 use mail_ui_kit::motion::{motion, tell_through};
@@ -85,7 +85,7 @@ pub fn save_into(
 ) -> Result<std::path::PathBuf, String> {
     saved_bytes(client, job, sources, zone, now, clock)
         .and_then(|(subject, bytes)| {
-            mail_client::html_document::write_file_into(dir, &subject, SAVED_AS, &bytes)
+            mail_core::client::html_document::write_file_into(dir, &subject, SAVED_AS, &bytes)
                 .map_err(String::from)
         })
         .map_err(|why| {
@@ -165,7 +165,7 @@ pub mod native_print {
     use super::paper::{self, Paper};
     use dioxus::prelude::*;
     use jiff::{Timestamp, tz::TimeZone};
-    use mail_client::html_document::{Pictures, Printed};
+    use mail_core::client::html_document::{Pictures, Printed};
     use mail_domain::MessageId;
     use mail_ui_kit::motion::{motion, tell_through};
     use mail_ui_kit::original::{Consent, FetchImage, ReaderNet, data_uri};
@@ -233,7 +233,7 @@ pub mod native_print {
     /// fetched for, only the images their printout draws (`mail_logic::reader::remote_images`), and if
     /// the grant is taken back while they come, none of them is drawn.
     pub fn made(
-        client: &mail_client::Client,
+        client: &mail_core::client::Client,
         job: Job,
         paper: &Paper,
         sources: &Sources,
@@ -437,7 +437,7 @@ pub mod native_print {
     /// it to `printer`'s dialog, and say what became of it. Blocking, for as long as the fetches
     /// and the dialog take.
     pub fn print_through(
-        client: &mail_client::Client,
+        client: &mail_core::client::Client,
         job: Job,
         paper: &Paper,
         printer: &Printer,
@@ -478,7 +478,7 @@ pub mod native_print {
 
     /// What Save for printing writes: the PDF Print would make, on the locale's paper.
     pub fn saved_bytes(
-        client: &mail_client::Client,
+        client: &mail_core::client::Client,
         job: Job,
         sources: &Sources,
         zone: &TimeZone,

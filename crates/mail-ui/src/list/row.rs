@@ -16,7 +16,7 @@ use crate::list::marked::{Piece, pieces};
 use dioxus::prelude::*;
 use keymap::Platform;
 use listed::{Listed, Opens, RowModel};
-use mail_client::provider::Provider;
+use mail_core::client::provider::Provider;
 use mail_domain::*;
 use mail_ui_kit::menus::FurtherMenus;
 use mail_ui_kit::motion::drawn_order;
@@ -269,7 +269,7 @@ pub fn ListRow(
                             }
                             (Pick::Vip, Some(_), _) => {
                                 if let Some((email, name)) = &sender {
-                                    let mark = mail_client::vip::toggled(&shell.peek().vips, email);
+                                    let mark = mail_core::client::vip::toggled(&shell.peek().vips, email);
                                     let marking = mail_ui_kit::vip::Marking { shell };
                                     mail_ui_kit::vip::set(marking, email, name.as_deref(), mark);
                                 }

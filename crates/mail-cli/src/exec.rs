@@ -323,19 +323,19 @@ pub fn execute(
         // exit) asks again every [`AGAIN`] and takes over once that one ends, as at ⌘Q
         // of mailo.app. The settings are read once it watches, not before it waited.
         let watching = loop {
-            match mail_agent::ipc::watching::claim(
+            match mail_core::agent::ipc::watching::claim(
                 mail_os::process::profile().id(),
                 &mail_os::process::environment(),
             ) {
                 Ok(held) => break held,
-                Err(mail_agent::ipc::watching::Refused::AlreadyWatching) if *wait => {
+                Err(mail_core::agent::ipc::watching::Refused::AlreadyWatching) if *wait => {
                     std::thread::sleep(AGAIN);
                 }
-                Err(mail_agent::ipc::watching::Refused::AlreadyWatching) => {
+                Err(mail_core::agent::ipc::watching::Refused::AlreadyWatching) => {
                     println!("a mailo watch is already running; leaving it to it");
                     return Ok(());
                 }
-                Err(mail_agent::ipc::watching::Refused::Failed(why)) => {
+                Err(mail_core::agent::ipc::watching::Refused::Failed(why)) => {
                     return Err(format!(
                         "can't tell whether a mailo watch is running: {why}"
                     ));

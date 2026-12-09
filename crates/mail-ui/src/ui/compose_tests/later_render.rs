@@ -51,7 +51,7 @@ fn window(dress: impl FnOnce(&mut Page), before: Before) -> (String, Work) {
             )
         });
         kept.unwrap_or_else(|why| panic!("a template: {why}"));
-        let other = mail_client::testing::core::compose::draft_new(
+        let other = mail_core::client::testing::core::compose::draft_new(
             &built.store,
             dom.in_runtime(|| page.peek().from.clone()),
             &[],
@@ -60,7 +60,7 @@ fn window(dress: impl FnOnce(&mut Page), before: Before) -> (String, Work) {
             jiff::Timestamp::now(),
         )
         .unwrap_or_else(|why| panic!("{why}"));
-        mail_client::testing::core::template::save(
+        mail_core::client::testing::core::template::save(
             &built.store,
             other.id,
             "Interview thanks",
@@ -87,7 +87,7 @@ fn window(dress: impl FnOnce(&mut Page), before: Before) -> (String, Work) {
             write.when = When::Tomorrow;
             let sent = life::send(
                 &crate::ui::fixtures::client(&built.store),
-                &mail_client::Vault::in_memory(),
+                &mail_core::client::Vault::in_memory(),
                 &mut write,
                 Anyway::Yes,
                 jiff::SignedDuration::from_secs(5),

@@ -4,7 +4,7 @@
 //!
 //! It is below every part of the window and names none: a part that needs another's work says
 //! so through [`intent`] or is handed what it needs as a prop, and what two parts share lives
-//! here. Like `mail-ui` it names no `mail-core`, `mail-store` or `mail-runtime`.
+//! here. Like `mail-ui` it names no `mail-store`, and of `mail-core` only its client.
 
 pub mod actions;
 pub mod add_account;

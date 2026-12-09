@@ -3,21 +3,21 @@
 //! schedules it.
 
 use dioxus::prelude::*;
-use mail_client::profile::ProfileId;
+use mail_core::client::profile::ProfileId;
 use settings_store_fs::{ConfigRoot, Store};
 use settings_types::AppName;
 use std::sync::OnceLock;
 use ui_settings::SystemSettingsSource;
 
 static PROFILE: OnceLock<ProfileId> = OnceLock::new();
-static ENVIRONMENT: OnceLock<mail_client::ipc::Environment> = OnceLock::new();
+static ENVIRONMENT: OnceLock<mail_core::client::ipc::Environment> = OnceLock::new();
 static WATCHING_HERE: OnceLock<fn() -> bool> = OnceLock::new();
 
 /// Record the program's Profile, what it was started with and whether it watches in this process.
 /// The first call wins.
 pub fn record(
     profile: ProfileId,
-    environment: mail_client::ipc::Environment,
+    environment: mail_core::client::ipc::Environment,
     watching_here: fn() -> bool,
 ) {
     #[expect(clippy::let_underscore_must_use, reason = "the first call wins")]
@@ -33,11 +33,11 @@ pub fn profile() -> ProfileId {
     PROFILE
         .get()
         .cloned()
-        .unwrap_or_else(|| mail_client::profile::Profile::default().id().clone())
+        .unwrap_or_else(|| mail_core::client::profile::Profile::default().id().clone())
 }
 
 /// What the running program was started with: empty until [`record`] is called.
-pub fn environment() -> mail_client::ipc::Environment {
+pub fn environment() -> mail_core::client::ipc::Environment {
     ENVIRONMENT.get().cloned().unwrap_or_default()
 }
 

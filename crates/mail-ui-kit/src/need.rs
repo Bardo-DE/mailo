@@ -5,7 +5,7 @@
 //! each asks [`needs_you`] of the same links, instead of keeping a state of its own.
 
 use dioxus::prelude::*;
-use mail_client::fetch::Link;
+use mail_core::client::fetch::Link;
 use mail_domain::AccountId;
 use std::sync::Arc;
 use tokio::sync::watch;
@@ -132,7 +132,7 @@ pub fn use_needs() -> Signal<Vec<(AccountId, Need)>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mail_client::fetch::{First, Live, Pause, Step};
+    use mail_core::client::fetch::{First, Live, Pause, Step};
     use mail_domain::id::account_id_from_uuid;
 
     fn id(n: u128) -> AccountId {

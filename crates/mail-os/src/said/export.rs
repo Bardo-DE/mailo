@@ -1,6 +1,6 @@
 //! What an export did, in words: the command line prints it, the window shows it.
 
-use mail_client::export::Exported;
+use mail_core::client::export::Exported;
 use std::path::Path;
 
 /// What an export says when it is done.

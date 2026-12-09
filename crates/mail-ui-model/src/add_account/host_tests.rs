@@ -10,7 +10,7 @@ use account_core::{ProviderId, SecretText};
 use account_sheet::{
     FieldAnswer, FieldKind, FieldValue, ProblemKind, SheetInput, SheetView, SignInFault,
 };
-use mail_client::discover::{Failed, Gap};
+use mail_core::client::discover::{Failed, Gap};
 
 use super::host::{self, Ended, Shown, WindowEnd};
 use super::provider::{Added, offered};

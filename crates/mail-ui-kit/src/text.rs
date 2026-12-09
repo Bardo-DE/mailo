@@ -48,12 +48,14 @@ pub fn attachment_rows(message: &Message) -> Vec<AttachmentRow> {
                 false => Kept::OnServer,
             };
             let size = match kept {
-                Kept::Here | Kept::Opened => mail_client::attach::human_size(a.size),
-                Kept::OnServer => format!("up to {}", mail_client::attach::human_size(a.size)),
+                Kept::Here | Kept::Opened => mail_core::client::attach::human_size(a.size),
+                Kept::OnServer => {
+                    format!("up to {}", mail_core::client::attach::human_size(a.size))
+                }
             };
             AttachmentRow {
                 index,
-                name: mail_client::attach::safe_name(&a.name),
+                name: mail_core::client::attach::safe_name(&a.name),
                 size,
                 kept,
             }

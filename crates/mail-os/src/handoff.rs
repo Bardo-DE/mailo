@@ -17,7 +17,7 @@
 //! name and path of its own ([`name_of`], [`path_of`]; on macOS a socket of its own). So
 //! `mailo --profile work` hands to the work window, or opens one, and never to another Profile's.
 
-use mail_client::profile::ProfileId;
+use mail_core::client::profile::ProfileId;
 use mail_domain::app::{BUNDLE_ID, HANDOFF_PATH};
 
 #[cfg(not(any(target_os = "macos", windows)))]

@@ -16,7 +16,7 @@
 # - HOME, XDG_RUNTIME_DIR, XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_STATE_HOME and XDG_CACHE_HOME are
 #   scratch (`scratch_new`), and `in_env` hands them to every process it runs.
 # - Credentials are plain files in the scratch tree (`MAILO_TEST_SECRETS_DIR`, a debug-build seam
-#   of mail-runtime), so no keyring is asked, and the IMAP account is the fake server's.
+#   of mail_core::runtime), so no keyring is asked, and the IMAP account is the fake server's.
 # - the shell runs with its fake DDC (`--fake-ddc`): no /dev/i2c-*.
 # - Only the processes a script started are killed (`track`, `cleanup`), and the compositor is the
 #   one this script started (the shell's dev/lib/compositor.sh: start_compositor, stop_compositor).

@@ -8,7 +8,7 @@
 //! and Today, so a table test can say it.
 
 use super::items::RECENT;
-use mail_client::Client;
+use mail_core::client::Client;
 use mail_domain::{Draft, DraftId, ThreadId};
 use mail_ui_kit::avatar::sender_color;
 use mail_ui_kit::menu::{MenuItem, Tile};

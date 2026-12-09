@@ -8,10 +8,10 @@
 use crate::support::{account, now};
 use account_core::Credential;
 use account_core::SecretText;
+use mail_core::secrets::ClientRegistry;
 use mail_core::sync::live::{self, Heard};
 use mail_domain::AccountId;
 use mail_domain::*;
-use mail_secrets::ClientRegistry;
 use mail_store::SqliteStore;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
@@ -129,11 +129,11 @@ fn configured(port: u16, watch: WatchMode) -> Arc<SqliteStore> {
     store
 }
 
-fn secrets() -> mail_secrets::Vault {
-    let secrets = mail_secrets::Vault::in_memory();
+fn secrets() -> mail_core::secrets::Vault {
+    let secrets = mail_core::secrets::Vault::in_memory();
     secrets
         .blocking_set(
-            &mail_secrets::Entry::new(&account(), mail_secrets::Slot::IncomingPassword),
+            &mail_core::secrets::Entry::new(&account(), mail_core::secrets::Slot::IncomingPassword),
             &Credential::Password(SecretText::new("s3cr3t-pass".to_owned())),
         )
         .unwrap();

@@ -218,7 +218,7 @@ pub(super) fn bodies_wanted(
     resting: &HashSet<RemoteRef>,
     limit: u32,
 ) -> (Vec<RemoteRef>, usize) {
-    let (mut order, mut first) = mail_runtime::wanted::ahead(
+    let (mut order, mut first) = crate::runtime::wanted::ahead(
         &wanted.asked,
         backlog.hinted,
         backlog.rest,

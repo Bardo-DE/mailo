@@ -15,11 +15,11 @@ use account_core::SecretText;
 use base_time::UnixSeconds;
 use base64::Engine as _;
 use mail_core::engine::AccountEngine;
+use mail_core::runtime::graph::{Limits, send_mime_within};
 use mail_domain::*;
 use mail_mime::posting;
 use mail_proto::backend::{Authenticate, Pop3Backend};
 use mail_proto::{Pop3Command, Pop3Session};
-use mail_runtime::graph::{Limits, send_mime_within};
 use mail_store::{SqliteStore, Store};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -242,14 +242,14 @@ fn compose_as(port: u16, message: Option<Vec<u8>>) -> Sending {
             Some("Me"),
         );
     }
-    let secrets = mail_secrets::Vault::in_memory();
+    let secrets = mail_core::secrets::Vault::in_memory();
     for (purpose, access) in [
-        (mail_secrets::Slot::IncomingPassword, "imap-token"),
-        (mail_secrets::Slot::OutgoingPassword, "graph-token"),
+        (mail_core::secrets::Slot::IncomingPassword, "imap-token"),
+        (mail_core::secrets::Slot::OutgoingPassword, "graph-token"),
     ] {
         secrets
             .blocking_set(
-                &mail_secrets::Entry::new(&acct_account(), purpose),
+                &mail_core::secrets::Entry::new(&acct_account(), purpose),
                 &token(access),
             )
             .unwrap();
@@ -543,10 +543,10 @@ fn json(request: &Request) -> serde_json::Value {
     serde_json::from_slice(&request.body).expect("a JSON body")
 }
 
-async fn send_small(port: u16, mime: &[u8]) -> Result<(), mail_runtime::RuntimeError> {
+async fn send_small(port: u16, mime: &[u8]) -> Result<(), mail_core::runtime::RuntimeError> {
     send_mime_within(
         &{
-            mail_net::roots::install_provider();
+            mail_core::net::roots::install_provider();
             reqwest::Client::new()
         },
         &format!("http://127.0.0.1:{port}/v1.0/me/sendMail"),
@@ -558,9 +558,9 @@ async fn send_small(port: u16, mime: &[u8]) -> Result<(), mail_runtime::RuntimeE
     .await
 }
 
-fn retry_of(result: Result<(), mail_runtime::RuntimeError>) -> (String, Retry) {
+fn retry_of(result: Result<(), mail_core::runtime::RuntimeError>) -> (String, Retry) {
     match result {
-        Err(mail_runtime::RuntimeError::Graph(error)) => (error.to_string(), error.retry()),
+        Err(mail_core::runtime::RuntimeError::Graph(error)) => (error.to_string(), error.retry()),
         other => panic!("{other:?}"),
     }
 }
@@ -576,7 +576,7 @@ async fn a_message_past_four_megabytes_goes_as_a_draft_with_its_attachment_uploa
     let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
 
     assert_eq!(report.submitted, 1, "{report:?}");
-    let chunk = mail_runtime::graph::CHUNK;
+    let chunk = mail_core::runtime::graph::CHUNK;
     assert_eq!(chunk % (320 * 1024), 0, "Graph wants multiples of 320 KiB");
     let draft = format!("POST {DRAFT_PATH}");
     assert_eq!(
@@ -823,7 +823,7 @@ async fn a_message_larger_than_graph_sends_is_refused_before_anything_is_asked()
 
     let result = send_mime_within(
         &{
-            mail_net::roots::install_provider();
+            mail_core::net::roots::install_provider();
             reqwest::Client::new()
         },
         &format!("http://127.0.0.1:{port}/v1.0/me/sendMail"),

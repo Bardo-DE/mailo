@@ -18,7 +18,7 @@ mod written;
 
 /// A file the user attached, already read into the blob store.
 ///
-/// A [`BlobId`], never a path: reading the file is I/O and must happen in `mail-runtime`
+/// A [`BlobId`], never a path: reading the file is I/O and must happen in `mail_core::runtime`
 /// *before* the pure domain op.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingAttachment {

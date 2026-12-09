@@ -3,7 +3,7 @@
 //! the composer's own list of them, whose rows carry the ×; a menu row has none.
 
 use dioxus::prelude::*;
-use mail_client::Client;
+use mail_core::client::Client;
 use mail_domain::Draft;
 
 use mail_ui_kit::menu::MenuItem;

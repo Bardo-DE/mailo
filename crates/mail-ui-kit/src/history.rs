@@ -1,12 +1,12 @@
 //! Who has written, how often, when last, and whether you have written back.
 //!
-//! One grouped read of the client ([`mail_client::Stored::sender_history`]): nothing written.
+//! One grouped read of the client ([`mail_core::client::Stored::sender_history`]): nothing written.
 //! It is asked once per move of the store and shared, never per hover, and the search bar ranks
 //! people from the same answer.
 
 use jiff::Timestamp;
-use mail_client::Client;
-use mail_client::search::{Affinity, SenderStats};
+use mail_core::client::Client;
+use mail_core::client::search::{Affinity, SenderStats};
 use std::collections::HashMap;
 
 /// One sender, as the sender card shows them.

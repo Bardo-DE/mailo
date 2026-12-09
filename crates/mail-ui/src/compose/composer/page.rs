@@ -15,7 +15,7 @@ use mail_logic::picture::PictureSize;
 use mail_logic::when::HourCycle;
 use mail_ui_model::settings::MessageFormat;
 
-use mail_client::compose::doc_of;
+use mail_core::client::compose::doc_of;
 use mail_logic::editor::{Person, Pos, Range, Session};
 
 /// Whether the page stands alone in the reader column or sits under a thread.
@@ -357,7 +357,7 @@ pub struct Page {
     pub people: Vec<Person>,
     /// The contact groups offered above [`Page::people`] for what is typed in To or Cc, each
     /// already expanded to its members.
-    pub groups: Vec<mail_client::contacts::groups::Offer>,
+    pub groups: Vec<mail_core::client::contacts::groups::Offer>,
     pub misread: Option<Misread>,
     pub notice: Option<String>,
 }

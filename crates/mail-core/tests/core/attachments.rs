@@ -362,7 +362,7 @@ JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZz4+ZW5kb2JqCg==\r\n\
     #[test]
     fn a_multipart_message_becomes_a_file_on_disk_under_a_name_it_did_not_choose() {
         let store = store();
-        mail_runtime::absorb(
+        mail_core::runtime::absorb(
             &store,
             account(),
             MailboxRef {
@@ -370,7 +370,7 @@ JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZz4+ZW5kb2JqCg==\r\n\
                 path: "INBOX".to_owned(),
             },
             Some(SyncCursor::Pop),
-            vec![mail_runtime::Arrival {
+            vec![mail_core::runtime::Arrival {
                 remote: RemoteRef::Pop {
                     uidl: "u1".to_owned(),
                 },
@@ -523,7 +523,7 @@ mod where_it_goes {
     fn a_saved_file_carries_the_quarantine_mark() {
         let dir = tempfile::tempdir().unwrap();
         let written = attach::write_new(dir.path(), "x.command", b"echo hi").unwrap();
-        let mark = mail_runtime::quarantine::read(&written).expect("no quarantine mark");
+        let mark = mail_core::runtime::quarantine::read(&written).expect("no quarantine mark");
         assert!(
             mark.starts_with("0081;") && mark.contains(";mailo;"),
             "{mark}"

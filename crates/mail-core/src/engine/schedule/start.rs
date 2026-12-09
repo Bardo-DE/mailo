@@ -1,10 +1,10 @@
 //! Where each account's link begins, and how the set of links follows the set of accounts.
 
+use crate::runtime::Logged;
+use crate::runtime::fetch::{Link, Live};
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::{Filter, JMAP_ALL, MailboxRef};
-use mail_runtime::Logged;
-use mail_runtime::fetch::{Link, Live};
 use mail_store::{SqliteStore, Store};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;

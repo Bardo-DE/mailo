@@ -3,12 +3,12 @@
 //! The menu offers the contact groups whose name fits what was typed above the people, and
 //! choosing a group puts each of its members on the message (`contacts::groups`).
 
-use mail_client::Client;
+use mail_core::client::Client;
 use ui_components::prelude::Icon;
 
 use super::float::people_rows;
 use super::page::{Float, Misread, Page, person};
-use mail_client::contacts::groups::Offer;
+use mail_core::client::contacts::groups::Offer;
 use mail_logic::editor::Person;
 use mail_ui_kit::book::suggest;
 use mail_ui_kit::lines::List;
@@ -122,7 +122,7 @@ pub fn commit_typed(page: &mut Page, list: List) -> bool {
         unmark(page, list);
         return true;
     }
-    match mail_client::compose::addresses::parse_addresses(&typed) {
+    match mail_core::client::compose::addresses::parse_addresses(&typed) {
         Ok(addresses) => {
             for address in &addresses {
                 add(page, list, person(address));

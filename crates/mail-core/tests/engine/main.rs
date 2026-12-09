@@ -1,7 +1,7 @@
 //! Every integration test of the engines (`mail_core::engine`), in one binary.
 //!
 //! These drive an `AccountEngine` (or the scheduler over it) against servers in this process: the
-//! IMAP, POP3, SMTP and Graph conversations end to end, through `mail-runtime`'s drivers. A file
+//! IMAP, POP3, SMTP and Graph conversations end to end, through `mail_core::runtime`'s drivers. A file
 //! here is a module, so a test's name gains its file's name as a prefix:
 //! `cargo nextest run -p mail-core -E 'test(imap_end_to_end::)'`.
 

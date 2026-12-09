@@ -13,14 +13,14 @@
 //! as Save Attachments… for the message it means ([`files_meant`]). A name already taken in the
 //! folder gets " (2)" and on (`mail_core::attach::write_new`): nothing is written over.
 //!
-//! Each tile's progress is a `mail_client::fetch::Download`: Running turns its button Busy, Saved
+//! Each tile's progress is a `mail_core::client::fetch::Download`: Running turns its button Busy, Saved
 //! says so in a toast, Failed says why under the strip until it is dismissed or tried again.
 //!
 //! A message OpenPGP or S/MIME opened to a body of its own lists what is attached inside it —
 //! what is stored is only its wrapping, the signature or the ciphertext. Those parts are in
 //! memory, in what the reader was opened to; Save writes one off the thread that draws.
 
-use mail_client::Client;
+use mail_core::client::Client;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -33,8 +33,8 @@ use ui_components::root::common::Common;
 use ui_components::style::icon::render::Glyph;
 
 use dioxus::prelude::*;
-use mail_client::fetch::{Download, DownloadEffect, DownloadEvent};
-use mail_client::message::Looks;
+use mail_core::client::fetch::{Download, DownloadEffect, DownloadEvent};
+use mail_core::client::message::Looks;
 use mail_domain::{BlobId, MessageId, Retry};
 
 use super::fetch::{self, Again};

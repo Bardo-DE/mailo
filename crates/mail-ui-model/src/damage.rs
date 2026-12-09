@@ -49,8 +49,8 @@ pub fn of_config(config: &Path) -> Vec<Damaged> {
         .into_iter()
         .chain(moved(
             config,
-            mail_client::offline::FILE_NAME,
-            mail_client::offline::damage(config),
+            mail_core::client::offline::FILE_NAME,
+            mail_core::client::offline::damage(config),
         ))
         .collect()
 }

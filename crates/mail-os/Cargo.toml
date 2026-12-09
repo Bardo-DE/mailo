@@ -15,9 +15,7 @@ authors = ["Po Hsuan Lai <pohsuanlai0208@gmail.com>"]
 [dependencies]
 # `process`: the handle on `mail-core` built over the process's runtime, environment and Profile;
 # `keyring` is the platform vault that handle's `Vault` reaches.
-mail-core = { workspace = true, features = ["keyring"] }
-# `desktop`: the notification service `desktop::connect` joins to the platform's.
-mail-client = { workspace = true, features = ["desktop"] }
+mail-core = { workspace = true, features = ["desktop", "keyring"] }
 mail-domain.workspace = true
 mail-logic.workspace = true
 mail-proto.workspace = true

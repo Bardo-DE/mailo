@@ -89,9 +89,12 @@ fn seed() {
             .unwrap();
     }
     // The scenario's own store (`MAILO_TEST_SECRETS_DIR` in a debug build).
-    mail_secrets::Vault::default()
+    mail_core::secrets::Vault::default()
         .blocking_set(
-            &mail_secrets::Entry::new(&acct_account(), mail_secrets::Slot::IncomingPassword),
+            &mail_core::secrets::Entry::new(
+                &acct_account(),
+                mail_core::secrets::Slot::IncomingPassword,
+            ),
             &Credential::Password(SecretText::new("s3cr3t-pass".to_owned())),
         )
         .unwrap();

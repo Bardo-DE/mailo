@@ -4,7 +4,7 @@
 use super::super::app::App;
 use crate::ui::fixtures::empty;
 use dioxus::prelude::*;
-use mail_client::testing::seed::{seed_account, seed_label};
+use mail_core::client::testing::seed::{seed_account, seed_label};
 use mail_domain::AccountId;
 use mail_domain::{LabelId, LabelOrigin};
 use mail_ui_kit::space::{Mail, built};
@@ -43,7 +43,7 @@ fn window(
     shown: Vec<AccountId>,
 ) -> (
     VirtualDom,
-    std::sync::Arc<mail_client::testing::SqliteStore>,
+    std::sync::Arc<mail_core::client::testing::SqliteStore>,
     tempfile::TempDir,
 ) {
     let (store, dir) = empty();
@@ -67,9 +67,9 @@ fn window(
         vec![("Mail".to_owned(), SpaceLook::default(), Mail::of(shown))],
         0,
     );
-    let client = mail_client::Client::open(
+    let client = mail_core::client::Client::open(
         store.clone(),
-        mail_client::ClientConfig::new(mail_client::testing::shared_runtime()),
+        mail_core::client::ClientConfig::new(mail_core::client::testing::shared_runtime()),
     );
     let mut dom = VirtualDom::new(App)
         .with_root_context(spaces)

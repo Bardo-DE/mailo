@@ -1,4 +1,4 @@
-//! Fetching a folder because it was opened: the client's to do (`mail_client::fetch`), and to
+//! Fetching a folder because it was opened: the client's to do (`mail_core::client::fetch`), and to
 //! keep where each folder stands.
 
 use super::Fetching;
@@ -23,7 +23,7 @@ impl Fetching {
         &self,
         account: mail_domain::AccountId,
         path: &str,
-    ) -> mail_client::fetch::FolderFetch {
+    ) -> mail_core::client::fetch::FolderFetch {
         self.folders
             .read()
             .get(&(account, path.to_owned()))

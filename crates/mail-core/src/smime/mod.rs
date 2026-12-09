@@ -4,7 +4,7 @@
 //! The pieces mirror OpenPGP's (`crate::pgp`): [`certs`] imports, exports, trusts and forgets
 //! certificates and identities; [`read`] opens a message when the reader shows it; [`send`]
 //! seals an outgoing one as Send is pressed. The cryptography is `email_crypto::smime`'s, the
-//! keyring and the system's trust anchors are `mail_runtime::smime`'s, and this module decides
+//! keyring and the system's trust anchors are `crate::runtime::smime`'s, and this module decides
 //! which certificates to use.
 //!
 //! Revocation is never checked: nothing here fetches a CRL or asks an OCSP responder, so a
@@ -18,8 +18,8 @@ pub use certs::{Imported, cert_for, own_cert};
 pub use read::{open_bytes, open_message};
 pub use seal::Smime;
 
+use crate::runtime::RuntimeError;
 use email_crypto::smime::Fingerprint;
-use mail_runtime::RuntimeError;
 use mail_store::StoreError;
 
 /// Why an S/MIME step could not be done, named so the caller can say what to do about it.
@@ -100,12 +100,12 @@ impl SmimeError {
 
 /// A count that moves whenever the keys or certificates this process holds or trusts change —
 /// imported, made, deleted, trusted, or learnt from arriving mail. Shared by OpenPGP and S/MIME
-/// (`mail_runtime::epoch`): a cache of opened messages keeps the count it was made under and
+/// (`crate::runtime::epoch`): a cache of opened messages keeps the count it was made under and
 /// opens them again when it has moved.
 pub fn epoch() -> u64 {
-    mail_runtime::epoch::keys()
+    crate::runtime::epoch::keys()
 }
 
 fn epoch_changed() {
-    mail_runtime::epoch::keys_changed();
+    crate::runtime::epoch::keys_changed();
 }

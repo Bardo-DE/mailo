@@ -3,7 +3,7 @@
 //! (`search`).
 //!
 //! Nothing here opens a socket, spawns a task, or reads a clock. A machine is fed bytes and
-//! returns what it needs next; `mail-runtime` owns the loop that satisfies those needs. Tests
+//! returns what it needs next; `mail_core::runtime` owns the loop that satisfies those needs. Tests
 //! are byte transcripts — see `tests/traces/FORMAT.md`.
 
 pub mod automatic_replies;

@@ -8,11 +8,11 @@ use mail_store::{SqliteStore, Store};
 /// Messages an older parser misread are read again from their stored bytes. How many were
 /// rewritten. Usually an empty queue and one query.
 pub fn reparse_queued(store: &SqliteStore, now: Timestamp) -> Result<usize, CoreError> {
-    Ok(mail_runtime::reparse_queued(store, now)?)
+    Ok(crate::runtime::reparse_queued(store, now)?)
 }
 
 /// OpenPGP keys kept before their dates were recorded have them read from their bytes. How many
 /// were dated.
 pub fn date_keys(store: &dyn Store) -> Result<usize, CoreError> {
-    Ok(mail_runtime::pgp::date_keys(store)?)
+    Ok(crate::runtime::pgp::date_keys(store)?)
 }

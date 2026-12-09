@@ -103,7 +103,7 @@ pub enum Incoming {
 
 /// How an HTTP request carries the account's secret.
 ///
-/// The secret itself is the account's password either way, kept in the keyring by `mail-secrets`
+/// The secret itself is the account's password either way, kept in the keyring by `mail_core::secrets`
 /// under its incoming-password slot; this says only which header it travels in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -156,7 +156,7 @@ pub struct Endpoint {
 /// There is no opportunistic-STARTTLS variant on purpose. Opportunistic STARTTLS is
 /// strippable by an active attacker and downgrades silently to cleartext credentials.
 /// The upgrade is required, or there is none to make: a connection without TLS is refused where
-/// it is opened (`mail_net::Transport::connect`), since every one signs in.
+/// it is opened (`mail_core::net::Transport::connect`), since every one signs in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Tls {
@@ -194,7 +194,7 @@ pub enum AuthPlan {
     /// The OAuth client id is deliberately absent. It is deployment configuration — it differs
     /// per build channel and is not a property of the user's account — so it lives in runtime
     /// config, keyed by [`OAuthIssuer`], and never in a persisted `AccountPlan`. That config is
-    /// `mail_secrets::clients` (account-oauth's `ClientRegistry`); without it an expired token cannot be renewed,
+    /// `mail_core::secrets::clients` (account-oauth's `ClientRegistry`); without it an expired token cannot be renewed,
     /// which is what an OAuth account needs about once an hour.
     OAuth {
         issuer: OAuthIssuer,

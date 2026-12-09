@@ -20,7 +20,7 @@ hand must not restart in a loop.
 
 | To | How | Where |
 | --- | --- | --- |
-| The notification server | `org.freedesktop.Notifications.Notify`: app name `mailo`, icon `mailo`, summary the sender, body the subject, action `default`, hints `category=email.arrived`, `desktop-entry=org.bardo.Mail`, `x-mailo-thread`, `x-mailo-account` | `mail-agent/src/notify/desktop.rs` |
+| The notification server | `org.freedesktop.Notifications.Notify`: app name `mailo`, icon `mailo`, summary the sender, body the subject, action `default`, hints `category=email.arrived`, `desktop-entry=org.bardo.Mail`, `x-mailo-thread`, `x-mailo-account` | `mail-core/src/agent/notify/desktop.rs` |
 | The dock | `com.canonical.Unity.LauncherEntry.Update("application://org.bardo.Mail.desktop", {count, count-visible})`, every account's unread inbox conversations, polled every 2 s and said again every minute | `mail-cli/src/session.rs`, `mail-os/src/launcher/` |
 
 With a watch running, the window leaves the launcher count to it (`mail_agent::ipc::watching::running`):
@@ -154,7 +154,7 @@ its anchor over (`Picked<T>`), and pdfrum moved to the rev the UI kit's pinned b
 the jail, or the layer-shell host's headless KWin), with a private bus, a scratch HOME and a fake IMAP server (`scripts/live-imapd.py`, which pushes a
 message dropped into `$MAILO_EXTRA_MAIL` to whoever is idling). Credentials in a scenario are
 plain files in the scratch tree: a debug build reads `MAILO_TEST_SECRETS_DIR` instead of the
-keyring (`mail-secrets/src/vault/scenario.rs`, compiled out of release builds).
+keyring (`mail-core/src/secrets/vault/scenario.rs`, compiled out of release builds).
 
 - `a-dark-mode.sh`: the desktop's appearance file changes, a running window turns dark.
 - `b-new-mail.sh`: a message arrives; a banner and a badge.

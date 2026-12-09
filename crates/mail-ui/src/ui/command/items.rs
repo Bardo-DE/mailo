@@ -3,7 +3,7 @@
 //!
 //! The ranker's sender affinity comes from the one grouped sender history the hover cards read
 //! (`ui::history`): how many conversations, and whether you have written to them.
-//! [`mail_client::search::Affinity::default`] is an empty map, and an empty map has no people, so
+//! [`mail_core::client::search::Affinity::default`] is an empty map, and an empty map has no people, so
 //! "dana" would never be a person. Who the People rows are is the contact book's answer
 //! (`people.rs`), the one the composer's To field gets.
 
@@ -13,8 +13,8 @@ use ui_components::prelude::*;
 
 use super::commands::{COMMANDS, Command};
 use keymap::Keymap;
-use mail_client::Client;
-use mail_client::search::{self, ActionHit, PersonHit, Results, Top};
+use mail_core::client::Client;
+use mail_core::client::search::{self, ActionHit, PersonHit, Results, Top};
 use mail_domain::ThreadId;
 use mail_ui_kit::actions;
 use mail_ui_kit::menu::{MenuItem, Right, Run, Tile, Tone};

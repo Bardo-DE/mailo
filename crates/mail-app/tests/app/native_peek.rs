@@ -130,9 +130,9 @@ fn open(browse: Opened) -> (Harness, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let original = Original::new(Arc::new(NoFetch), Arc::new(browse));
     let contexts = mail_ui::ui::native::contexts(
-        mail_client::Client::open(
+        mail_core::client::Client::open(
             seeded(dir.path()),
-            mail_client::ClientConfig::new(mail_client::testing::shared_runtime()),
+            mail_core::client::ClientConfig::new(mail_core::client::testing::shared_runtime()),
         ),
         mail_ui_kit::view::Appearance::default(),
         None,

@@ -8,7 +8,7 @@ pub mod direct;
 
 use crate::space::{self, SpaceId, Spaces};
 use dioxus::prelude::*;
-use mail_client::profile::ProfileId;
+use mail_core::client::profile::ProfileId;
 use mail_domain::AccountId;
 use std::sync::{Arc, OnceLock};
 

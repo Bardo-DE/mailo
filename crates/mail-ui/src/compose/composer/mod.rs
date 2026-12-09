@@ -48,7 +48,7 @@ use ui_components::root::common::Common;
 use ui_components::root::pass_through::ExtraClass;
 
 use dioxus::prelude::*;
-use mail_client::Client;
+use mail_core::client::Client;
 use mail_domain::{Change, ChangeId, Draft, DraftId, Patch, SendState};
 
 use attach::Attach;
@@ -597,7 +597,7 @@ pub fn delete_draft(mut page: Signal<Page>, shell: Signal<Shell>, desk: Desk) {
 fn deleted(
     client: &Client,
     stored: Draft,
-) -> Result<mail_logic::undo::Undo, mail_client::CallError> {
+) -> Result<mail_logic::undo::Undo, mail_core::client::CallError> {
     life::discard(client, stored.id)?;
     Ok(mail_logic::undo::Undo {
         thread: None,

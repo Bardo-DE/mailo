@@ -165,10 +165,10 @@ pub enum SignatureAboveQuote {
 
 impl SignatureAboveQuote {
     /// Where a reply's signature goes, as composing says it.
-    pub fn placement(self) -> mail_client::signature::Placement {
+    pub fn placement(self) -> mail_core::client::signature::Placement {
         match self {
-            SignatureAboveQuote::On => mail_client::signature::Placement::AboveQuote,
-            SignatureAboveQuote::Off => mail_client::signature::Placement::BelowQuote,
+            SignatureAboveQuote::On => mail_core::client::signature::Placement::AboveQuote,
+            SignatureAboveQuote::Off => mail_core::client::signature::Placement::BelowQuote,
         }
     }
 }
@@ -429,11 +429,11 @@ impl From<PreferPlainText> for mail_logic::reader::Prefer {
     }
 }
 
-impl From<NotifyPlaces> for mail_client::notify::Places {
+impl From<NotifyPlaces> for mail_core::client::notify::Places {
     fn from(places: NotifyPlaces) -> Self {
         match places {
-            NotifyPlaces::Inbox => mail_client::notify::Places::Inbox,
-            NotifyPlaces::Followed => mail_client::notify::Places::Followed,
+            NotifyPlaces::Inbox => mail_core::client::notify::Places::Inbox,
+            NotifyPlaces::Followed => mail_core::client::notify::Places::Followed,
         }
     }
 }
@@ -472,96 +472,96 @@ pub enum JunkOrder {
     Before,
 }
 
-impl From<JunkSwitch> for mail_client::junk::Heed {
+impl From<JunkSwitch> for mail_core::client::junk::Heed {
     fn from(switch: JunkSwitch) -> Self {
         match switch {
-            JunkSwitch::On => mail_client::junk::Heed::Yes,
-            JunkSwitch::Off => mail_client::junk::Heed::No,
+            JunkSwitch::On => mail_core::client::junk::Heed::Yes,
+            JunkSwitch::Off => mail_core::client::junk::Heed::No,
         }
     }
 }
 
-impl From<BadgeCounts> for mail_client::notify::Places {
+impl From<BadgeCounts> for mail_core::client::notify::Places {
     fn from(counts: BadgeCounts) -> Self {
         match counts {
-            BadgeCounts::Inbox => mail_client::notify::Places::Inbox,
-            BadgeCounts::Followed => mail_client::notify::Places::Followed,
+            BadgeCounts::Inbox => mail_core::client::notify::Places::Inbox,
+            BadgeCounts::Followed => mail_core::client::notify::Places::Followed,
         }
     }
 }
 
-impl From<NotifySound> for mail_client::notify::Sound {
+impl From<NotifySound> for mail_core::client::notify::Sound {
     fn from(sound: NotifySound) -> Self {
         match sound {
-            NotifySound::Default => mail_client::notify::Sound::Default,
-            NotifySound::Ping => mail_client::notify::Sound::Ping,
-            NotifySound::Glass => mail_client::notify::Sound::Glass,
-            NotifySound::Pop => mail_client::notify::Sound::Pop,
-            NotifySound::Submarine => mail_client::notify::Sound::Submarine,
-            NotifySound::Silent => mail_client::notify::Sound::Silent,
+            NotifySound::Default => mail_core::client::notify::Sound::Default,
+            NotifySound::Ping => mail_core::client::notify::Sound::Ping,
+            NotifySound::Glass => mail_core::client::notify::Sound::Glass,
+            NotifySound::Pop => mail_core::client::notify::Sound::Pop,
+            NotifySound::Submarine => mail_core::client::notify::Sound::Submarine,
+            NotifySound::Silent => mail_core::client::notify::Sound::Silent,
         }
     }
 }
 
-impl From<NewMail> for mail_client::notify::Setting {
+impl From<NewMail> for mail_core::client::notify::Setting {
     fn from(new_mail: NewMail) -> Self {
         match new_mail {
-            NewMail::On => mail_client::notify::Setting::On,
-            NewMail::Off => mail_client::notify::Setting::Off,
+            NewMail::On => mail_core::client::notify::Setting::On,
+            NewMail::Off => mail_core::client::notify::Setting::Off,
         }
     }
 }
 
-impl From<mail_client::notify::Setting> for NewMail {
-    fn from(setting: mail_client::notify::Setting) -> Self {
+impl From<mail_core::client::notify::Setting> for NewMail {
+    fn from(setting: mail_core::client::notify::Setting) -> Self {
         match setting {
-            mail_client::notify::Setting::On => NewMail::On,
-            mail_client::notify::Setting::Off => NewMail::Off,
+            mail_core::client::notify::Setting::On => NewMail::On,
+            mail_core::client::notify::Setting::Off => NewMail::Off,
         }
     }
 }
 
-impl From<NotifyFor> for mail_client::notify::Whom {
+impl From<NotifyFor> for mail_core::client::notify::Whom {
     fn from(notify_for: NotifyFor) -> Self {
         match notify_for {
-            NotifyFor::All => mail_client::notify::Whom::Everyone,
-            NotifyFor::Vips => mail_client::notify::Whom::Vips,
+            NotifyFor::All => mail_core::client::notify::Whom::Everyone,
+            NotifyFor::Vips => mail_core::client::notify::Whom::Vips,
         }
     }
 }
 
-impl From<BrandLogos> for mail_client::bimi::Setting {
+impl From<BrandLogos> for mail_core::client::bimi::Setting {
     fn from(logos: BrandLogos) -> Self {
         match logos {
-            BrandLogos::On => mail_client::bimi::Setting::On,
-            BrandLogos::Off => mail_client::bimi::Setting::Off,
+            BrandLogos::On => mail_core::client::bimi::Setting::On,
+            BrandLogos::Off => mail_core::client::bimi::Setting::Off,
         }
     }
 }
 
-impl From<mail_client::bimi::Setting> for BrandLogos {
-    fn from(setting: mail_client::bimi::Setting) -> Self {
+impl From<mail_core::client::bimi::Setting> for BrandLogos {
+    fn from(setting: mail_core::client::bimi::Setting) -> Self {
         match setting {
-            mail_client::bimi::Setting::On => BrandLogos::On,
-            mail_client::bimi::Setting::Off => BrandLogos::Off,
+            mail_core::client::bimi::Setting::On => BrandLogos::On,
+            mail_core::client::bimi::Setting::Off => BrandLogos::Off,
         }
     }
 }
 
-impl From<ServerSearch> for mail_client::server_search::Automatic {
+impl From<ServerSearch> for mail_core::client::server_search::Automatic {
     fn from(search: ServerSearch) -> Self {
         match search {
-            ServerSearch::On => mail_client::server_search::Automatic::On,
-            ServerSearch::Off => mail_client::server_search::Automatic::Off,
+            ServerSearch::On => mail_core::client::server_search::Automatic::On,
+            ServerSearch::Off => mail_core::client::server_search::Automatic::Off,
         }
     }
 }
 
-impl From<mail_client::server_search::Automatic> for ServerSearch {
-    fn from(automatic: mail_client::server_search::Automatic) -> Self {
+impl From<mail_core::client::server_search::Automatic> for ServerSearch {
+    fn from(automatic: mail_core::client::server_search::Automatic) -> Self {
         match automatic {
-            mail_client::server_search::Automatic::On => ServerSearch::On,
-            mail_client::server_search::Automatic::Off => ServerSearch::Off,
+            mail_core::client::server_search::Automatic::On => ServerSearch::On,
+            mail_core::client::server_search::Automatic::Off => ServerSearch::Off,
         }
     }
 }
@@ -640,22 +640,22 @@ pub enum EraseAfter {
     Month,
 }
 
-impl From<EraseAfter> for mail_client::erase::Keep {
+impl From<EraseAfter> for mail_core::client::erase::Keep {
     fn from(after: EraseAfter) -> Self {
         match after {
-            EraseAfter::Never => mail_client::erase::Keep::Always,
-            EraseAfter::Day => mail_client::erase::Keep::Day,
-            EraseAfter::Week => mail_client::erase::Keep::Week,
-            EraseAfter::Month => mail_client::erase::Keep::Month,
+            EraseAfter::Never => mail_core::client::erase::Keep::Always,
+            EraseAfter::Day => mail_core::client::erase::Keep::Day,
+            EraseAfter::Week => mail_core::client::erase::Keep::Week,
+            EraseAfter::Month => mail_core::client::erase::Keep::Month,
         }
     }
 }
 
-impl From<DeleteMeans> for mail_client::erase::Delete {
+impl From<DeleteMeans> for mail_core::client::erase::Delete {
     fn from(means: DeleteMeans) -> Self {
         match means {
-            DeleteMeans::Trash => mail_client::erase::Delete::ToTrash,
-            DeleteMeans::Now => mail_client::erase::Delete::Now,
+            DeleteMeans::Trash => mail_core::client::erase::Delete::ToTrash,
+            DeleteMeans::Now => mail_core::client::erase::Delete::Now,
         }
     }
 }
