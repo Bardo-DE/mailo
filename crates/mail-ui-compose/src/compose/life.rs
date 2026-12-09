@@ -17,7 +17,7 @@ use super::page::{Guard, Page, Phase, Saved, When, Wire};
 use super::protection::Protection;
 use super::recipients::commit_typed;
 use super::seal::SealBar;
-use mail_editor::missing_attachment;
+use mail_logic::editor::missing_attachment;
 use mail_ui_kit::lines::List;
 use mail_ui_kit::today::Today;
 use mail_ui_model::settings::{ComposeSettings, MessageFormat};

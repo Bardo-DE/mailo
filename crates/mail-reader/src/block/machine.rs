@@ -2,20 +2,20 @@
 //! or one short link that is the whole of its block — at least two of those.
 //!
 //! It is a count of signals, the same idea as heaviness. One signal is a
-//! letter that happens to link somewhere, or a newsletter with a button.
+//! letter that happens to link somewhere, or a newsletter with a call to action.
 //! Two is a receipt. The dominant link becomes [`Action`] and leaves the
 //! body; two-column label/value tables become [`Block::Facts`].
 
 use super::kind::{Action, Block, Shape, Span, span_text, word_count};
 use super::url::SafeUrl;
 
-/// Buttons for lone short links, then the machine verdict.
+/// Calls to action for lone short links, then the machine verdict.
 ///
-/// Button promotion runs for every shape: a newsletter's "read the issue"
-/// link is a button even when the body is not a receipt. Only the machine
-/// verdict lifts one button out of the body.
+/// The promotion runs for every shape: a newsletter's "read the issue"
+/// link is a call to action even when the body is not a receipt. Only the machine
+/// verdict lifts one call to action out of the body.
 pub(crate) fn finish(blocks: &mut Vec<Block>, heavy: bool) -> (Shape, Option<Action>) {
-    promote_buttons(blocks);
+    promote_calls_to_action(blocks);
     if !heavy {
         return (Shape::Letter, None);
     }
@@ -31,20 +31,22 @@ pub(crate) fn finish(blocks: &mut Vec<Block>, heavy: bool) -> (Shape, Option<Act
     (Shape::Machine, primary)
 }
 
-fn promote_buttons(blocks: &mut [Block]) {
+fn promote_calls_to_action(blocks: &mut [Block]) {
     for block in blocks.iter_mut() {
         match block {
             Block::Paragraph { spans, .. } => {
                 if let Some((label, url)) = lone_link(spans)
                     && (1..=5).contains(&word_count(&label))
                 {
-                    *block = Block::Button { label, url };
+                    *block = Block::CallToAction { label, url };
                 }
             }
-            Block::Quote { blocks, .. } | Block::Signature(blocks) => promote_buttons(blocks),
+            Block::Quote { blocks, .. } | Block::Signature(blocks) => {
+                promote_calls_to_action(blocks);
+            }
             Block::List { items, .. } => {
                 for item in items {
-                    promote_buttons(item);
+                    promote_calls_to_action(item);
                 }
             }
             _ => {}
@@ -54,7 +56,7 @@ fn promote_buttons(blocks: &mut [Block]) {
 
 fn has_cta(blocks: &[Block]) -> bool {
     blocks.iter().any(|block| match block {
-        Block::Button { label, .. } => is_cta(label),
+        Block::CallToAction { label, .. } => is_cta(label),
         Block::Quote { blocks, .. } | Block::Signature(blocks) => has_cta(blocks),
         Block::List { items, .. } => items.iter().any(|item| has_cta(item)),
         Block::Table { head, rows } => {
@@ -74,11 +76,11 @@ fn cell_is_cta(spans: &[Span]) -> bool {
 
 fn take_cta(blocks: &mut Vec<Block>) -> Option<Action> {
     if let Some(index) = blocks.iter().position(|block| match block {
-        Block::Button { label, .. } => is_cta(label),
+        Block::CallToAction { label, .. } => is_cta(label),
         _ => false,
     }) {
         return match blocks.remove(index) {
-            Block::Button { label, url } => Some(Action { label, url }),
+            Block::CallToAction { label, url } => Some(Action { label, url }),
             other => {
                 blocks.insert(index, other);
                 None
@@ -290,7 +292,7 @@ fn push_text(out: &mut String, block: &Block) {
                 out.push(' ');
             }
         }
-        Block::Button { label, .. } => out.push_str(label),
+        Block::CallToAction { label, .. } => out.push_str(label),
         Block::Signature(blocks) => {
             for child in blocks {
                 push_text(out, child);

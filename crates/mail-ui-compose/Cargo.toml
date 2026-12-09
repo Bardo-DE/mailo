@@ -56,7 +56,6 @@ ui-components.workspace = true
 ui-blitz.workspace = true
 base64.workspace = true
 # The composer's document: the editor model the body is written in.
-mail-editor.workspace = true
 serde.workspace = true
 unicode-segmentation.workspace = true
 

@@ -10,7 +10,7 @@
 use crate::error::CoreError;
 use crate::error::Logged;
 use mail_domain::filter::search_tokens;
-use mail_editor::Person;
+use mail_logic::editor::Person;
 use mail_pim::vcard::{self, Member};
 use mail_store::{Contact, Group, GroupHome, GroupId, Store};
 use std::collections::BTreeSet;

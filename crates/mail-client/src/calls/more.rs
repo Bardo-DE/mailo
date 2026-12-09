@@ -14,7 +14,7 @@ mod signature {
     #[allow(unused_imports)]
     use mail_domain::*;
     #[allow(unused_imports)]
-    use mail_editor::Doc;
+    use mail_logic::editor::Doc;
     #[allow(unused_imports)]
     use mail_store::*;
 
@@ -67,7 +67,7 @@ mod identity {
     #[allow(unused_imports)]
     use mail_domain::*;
     #[allow(unused_imports)]
-    use mail_editor::Doc;
+    use mail_logic::editor::Doc;
     #[allow(unused_imports)]
     use mail_store::*;
 
@@ -121,7 +121,7 @@ mod rules_block {
     #[allow(unused_imports)]
     use mail_domain::*;
     #[allow(unused_imports)]
-    use mail_editor::Doc;
+    use mail_logic::editor::Doc;
     #[allow(unused_imports)]
     use mail_store::*;
 
@@ -167,7 +167,7 @@ mod erase {
     #[allow(unused_imports)]
     use mail_domain::*;
     #[allow(unused_imports)]
-    use mail_editor::Doc;
+    use mail_logic::editor::Doc;
     #[allow(unused_imports)]
     use mail_store::*;
 
@@ -211,7 +211,7 @@ mod export {
     #[allow(unused_imports)]
     use mail_domain::*;
     #[allow(unused_imports)]
-    use mail_editor::Doc;
+    use mail_logic::editor::Doc;
     #[allow(unused_imports)]
     use mail_store::*;
 
@@ -235,7 +235,7 @@ mod signature_more {
     #[allow(unused_imports)]
     use mail_domain::*;
     #[allow(unused_imports)]
-    use mail_editor::Doc;
+    use mail_logic::editor::Doc;
     #[allow(unused_imports)]
     use mail_store::*;
 
@@ -291,7 +291,7 @@ mod identity_more {
     #[allow(unused_imports)]
     use mail_domain::*;
     #[allow(unused_imports)]
-    use mail_editor::Doc;
+    use mail_logic::editor::Doc;
     #[allow(unused_imports)]
     use mail_store::*;
 
@@ -315,7 +315,7 @@ mod graph_push {
     #[allow(unused_imports)]
     use mail_domain::*;
     #[allow(unused_imports)]
-    use mail_editor::Doc;
+    use mail_logic::editor::Doc;
     #[allow(unused_imports)]
     use mail_store::*;
 
@@ -369,7 +369,7 @@ mod rules_manage {
     #[allow(unused_imports)]
     use mail_domain::*;
     #[allow(unused_imports)]
-    use mail_editor::Doc;
+    use mail_logic::editor::Doc;
     #[allow(unused_imports)]
     use mail_store::*;
 
@@ -409,7 +409,7 @@ mod compose {
     #[allow(unused_imports)]
     use mail_domain::*;
     #[allow(unused_imports)]
-    use mail_editor::Doc;
+    use mail_logic::editor::Doc;
     #[allow(unused_imports)]
     use mail_store::*;
 
@@ -433,7 +433,7 @@ mod compose_weight {
     #[allow(unused_imports)]
     use mail_domain::*;
     #[allow(unused_imports)]
-    use mail_editor::Doc;
+    use mail_logic::editor::Doc;
     #[allow(unused_imports)]
     use mail_store::*;
 
@@ -469,7 +469,7 @@ mod compose_modes {
     #[allow(unused_imports)]
     use mail_domain::*;
     #[allow(unused_imports)]
-    use mail_editor::Doc;
+    use mail_logic::editor::Doc;
     #[allow(unused_imports)]
     use mail_store::*;
 
@@ -500,7 +500,7 @@ mod sync_caps {
     #[allow(unused_imports)]
     use mail_domain::*;
     #[allow(unused_imports)]
-    use mail_editor::Doc;
+    use mail_logic::editor::Doc;
     #[allow(unused_imports)]
     use mail_store::*;
 

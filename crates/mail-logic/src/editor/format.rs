@@ -7,10 +7,10 @@
 
 use mail_reader::{Align, TextColor, TextSize};
 
-use crate::doc::{Doc, Layout, Marks, Node, ParaKind, Pos, Range};
-use crate::op::{Op, apply_all, kind_targets};
-use crate::text::{marks_at, para_len};
-use crate::write::written_depths;
+use crate::editor::doc::{Doc, Layout, Marks, Node, ParaKind, Pos, Range};
+use crate::editor::op::{Op, apply_all, kind_targets};
+use crate::editor::text::{marks_at, para_len};
+use crate::editor::write::written_depths;
 
 /// Which way a level goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

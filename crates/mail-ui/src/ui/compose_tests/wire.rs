@@ -1,7 +1,7 @@
 //! Recorded editor events, replayed through the page's handler into documents and markup.
 
 use super::*;
-use mail_editor::{Level, Mark, Nest, Node, ParaKind, to_html};
+use mail_logic::editor::{Level, Mark, Nest, Node, ParaKind, to_html};
 use mail_ui_compose::compose::float::{pick_mention, pick_slash};
 use mail_ui_compose::compose::page::{Float, RowShown};
 use mail_ui_compose::compose::render::{para_renders, reset_para_renders};
@@ -130,7 +130,7 @@ fn enter_backspace_and_a_cross_paragraph_delete() {
 #[test]
 fn a_composition_leaves_its_paragraph_alone_until_it_ends() {
     let (mut dom, mut page) = body_dom(page_of("ab\n\nsecond"));
-    dom.in_runtime(|| page.write().session.caret = mail_editor::Caret::at(0, 2));
+    dom.in_runtime(|| page.write().session.caret = mail_logic::editor::Caret::at(0, 2));
     dom.render_immediate(&mut NoOpMutations);
     reset_para_renders();
     let key_before = dom.in_runtime(|| page.peek().node_key(0));
@@ -270,7 +270,8 @@ fn tab_is_taken_only_when_it_changes_a_list() {
         Node::plain(ParaKind::Bullet, "b"),
         Node::plain(ParaKind::Paragraph, "c"),
     ];
-    let at = |page: &mut Page, node: usize| page.session.caret = mail_editor::Caret::at(node, 0);
+    let at =
+        |page: &mut Page, node: usize| page.session.caret = mail_logic::editor::Caret::at(node, 0);
     at(&mut page, 0);
     assert!(
         tab_ops(&page, Nest::In).is_none(),

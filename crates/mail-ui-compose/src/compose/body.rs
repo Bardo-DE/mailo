@@ -1,7 +1,7 @@
 //! The message body: the UI kit's `EditSurface` (`surface.rs`), the `/`, `@` and `:` menus at the
 //! caret, and the selection bubble.
 //!
-//! Every handler here calls `mail_editor::` through [`super::wire`] and [`super::float`]. The only
+//! Every handler here calls `mail_logic::editor::` through [`super::wire`] and [`super::float`]. The only
 //! thing this file decides is which key goes where.
 
 use dioxus::prelude::*;
@@ -21,7 +21,7 @@ use super::float::{
 use super::page::{Float, Page};
 use super::styling;
 use super::templates::{self, TemplateFloat, page_slash_items};
-use mail_editor::{InputEvent, Mark, Nest, Node, Op, ParaKind, Presence, Range};
+use mail_logic::editor::{InputEvent, Mark, Nest, Node, Op, ParaKind, Presence, Range};
 use mail_ui_kit::actions::{Heard, Own};
 use mail_ui_kit::common::classed;
 use mail_ui_kit::menu::{MenuKey, anchor_at, menu_items, menu_key};
@@ -309,9 +309,9 @@ pub(super) fn key_taken(
         Some(Heard::Own(Own::Outdent)) => styling::indentation(page, Nest::Out),
         Some(Heard::Own(Own::QuoteMore)) => styling::quote_level(page, Nest::In),
         Some(Heard::Own(Own::QuoteLess)) => styling::quote_level(page, Nest::Out),
-        Some(Heard::Own(Own::AlignLeft)) => styling::align(page, mail_editor::Align::Left),
-        Some(Heard::Own(Own::AlignCenter)) => styling::align(page, mail_editor::Align::Center),
-        Some(Heard::Own(Own::AlignRight)) => styling::align(page, mail_editor::Align::Right),
+        Some(Heard::Own(Own::AlignLeft)) => styling::align(page, mail_reader::Align::Left),
+        Some(Heard::Own(Own::AlignCenter)) => styling::align(page, mail_reader::Align::Center),
+        Some(Heard::Own(Own::AlignRight)) => styling::align(page, mail_reader::Align::Right),
         // ⌘+ and ⌘− are the window's zoom, which its shell answers before the page hears them;
         // where they do reach the body they size the text, as in Apple Mail.
         Some(Heard::Own(Own::TextBigger) | Heard::Standard(StandardAction::Bigger)) => {
@@ -408,7 +408,7 @@ pub fn covered(page: &Page, range: Range, mark: Mark) -> bool {
             };
             let mut seen = 0usize;
             runs.iter().all(|run| {
-                let len = mail_editor::grapheme_len(&run.text);
+                let len = mail_logic::editor::grapheme_len(&run.text);
                 let overlaps = seen < to && seen + len > from;
                 seen += len;
                 !overlaps || run.marks.has(mark)
@@ -583,7 +583,7 @@ fn link(mut page: Signal<Page>) {
 #[cfg(test)]
 mod tests {
     use super::hinted;
-    use mail_editor::{Layout, Node, ParaKind};
+    use mail_logic::editor::{Layout, Node, ParaKind};
 
     #[test]
     fn only_an_empty_plain_paragraph_is_hinted() {

@@ -13,7 +13,7 @@
 use crate::error::CoreError;
 use jiff::Timestamp;
 use mail_domain::*;
-use mail_editor::plain_to_flowed;
+use mail_logic::editor::plain_to_flowed;
 use mail_store::{SqliteStore, Store};
 
 use super::{ATTACHMENT_BUDGET, identity_of, save, signed};

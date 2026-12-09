@@ -17,9 +17,8 @@ use ui_components::style::icon::render::Glyph;
 
 use super::float::{object_items, pick_object};
 use super::page::{Float, Fold, Page};
-use mail_editor::{
-    Align, Check, Layout, Mark, Node, Object, Op, ParaKind, Pos, Range, Run, TextSize,
-};
+use mail_logic::editor::{Check, Layout, Mark, Node, Object, Op, ParaKind, Pos, Range, Run};
+use mail_reader::{Align, TextSize};
 use mail_ui_kit::menu::Floating;
 
 #[cfg(any(test, feature = "testing"))]

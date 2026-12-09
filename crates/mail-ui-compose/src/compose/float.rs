@@ -1,5 +1,5 @@
 //! The `/` menu, the `@` menu, the `:` emoji menu, Turn into and the ⋮⋮ object menu: when they
-//! open, what they list, and what a choice does. Every choice is an `mail_editor::` op; nothing here
+//! open, what they list, and what a choice does. Every choice is an `mail_logic::editor::` op; nothing here
 //! edits text.
 
 use mail_client::Client;
@@ -11,7 +11,7 @@ pub use super::items::{
     emoji_items, mention_items, object_items, people_rows, slash_items, turn_items,
 };
 use super::page::{Float, Page};
-use mail_editor::{
+use mail_logic::editor::{
     Action, Caret, ImageRef, InputEvent, Node, Object, Op, ParaKind, Pos, Range, Table, apply_all,
     catalog, joins_cc, node_len, runs_text, settled, turn, turn_into,
 };
@@ -207,7 +207,7 @@ pub fn pick_slash(page: &mut Page, key: &str, today: &str) -> Picked {
     let insert = |text: &str| Op::Insert {
         at,
         text: text.to_owned(),
-        marks: mail_editor::Marks::new(),
+        marks: mail_logic::editor::Marks::new(),
     };
     let caret = match item.action {
         Action::Turn(kind) => {
@@ -218,15 +218,15 @@ pub fn pick_slash(page: &mut Page, key: &str, today: &str) -> Picked {
             Caret::at(at.node, at.offset)
         }
         Action::Snippet => {
-            ops.push(insert(mail_editor::SNIPPET));
+            ops.push(insert(mail_logic::editor::SNIPPET));
             Caret::at(
                 at.node,
-                at.offset + mail_editor::grapheme_len(mail_editor::SNIPPET),
+                at.offset + mail_logic::editor::grapheme_len(mail_logic::editor::SNIPPET),
             )
         }
         Action::Date => {
             ops.push(insert(today));
-            Caret::at(at.node, at.offset + mail_editor::grapheme_len(today))
+            Caret::at(at.node, at.offset + mail_logic::editor::grapheme_len(today))
         }
         Action::Attachment => {
             commit(page, ops, Caret::at(at.node, at.offset));
@@ -319,14 +319,14 @@ pub fn pick_mention(page: &mut Page, address: &str) {
     let text = format!("@{} ", person.name);
     let caret = Caret::at(
         typed.start.node,
-        typed.start.offset + mail_editor::grapheme_len(&text),
+        typed.start.offset + mail_logic::editor::grapheme_len(&text),
     );
     let ops = vec![
         Op::Delete { range: typed },
         Op::Insert {
             at: typed.start,
             text,
-            marks: mail_editor::Marks::new(),
+            marks: mail_logic::editor::Marks::new(),
         },
     ];
     if !commit(page, ops, caret) {
@@ -345,14 +345,14 @@ pub fn pick_emoji(page: &mut Page, glyph: &str) -> Option<&'static Emoji> {
     page.float = Float::Closed;
     let caret = Caret::at(
         typed.start.node,
-        typed.start.offset + mail_editor::grapheme_len(emoji.glyph),
+        typed.start.offset + mail_logic::editor::grapheme_len(emoji.glyph),
     );
     let ops = vec![
         Op::Delete { range: typed },
         Op::Insert {
             at: typed.start,
             text: emoji.glyph.to_owned(),
-            marks: mail_editor::Marks::new(),
+            marks: mail_logic::editor::Marks::new(),
         },
     ];
     commit(page, ops, caret).then_some(emoji)
@@ -372,11 +372,11 @@ pub fn insert_emoji(page: &mut Page, emoji: &Emoji) -> bool {
     ops.push(Op::Insert {
         at: range.start,
         text: emoji.glyph.to_owned(),
-        marks: mail_editor::Marks::new(),
+        marks: mail_logic::editor::Marks::new(),
     });
     let after = Caret::at(
         range.start.node,
-        range.start.offset + mail_editor::grapheme_len(emoji.glyph),
+        range.start.offset + mail_logic::editor::grapheme_len(emoji.glyph),
     );
     page.float = Float::Closed;
     commit(page, ops, after)

@@ -55,7 +55,6 @@ mail-reader.workspace = true
 email-crypto = { workspace = true, features = ["openpgp", "smime"] }
 mail-proto.workspace = true
 mail-pim.workspace = true
-mail-editor.workspace = true
 jiff.workspace = true
 serde.workspace = true
 # What the window logs; the program installs the one logger it goes through.

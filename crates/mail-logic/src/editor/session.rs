@@ -3,15 +3,15 @@
 //! This is what the composer holds. It owns no clock: every event arrives with the time the
 //! caller read, which is what groups typing into undo steps.
 
-use crate::doc::{Doc, Marks, Node, Presence};
-use crate::error::OpError;
-use crate::format::settled;
-use crate::input::{InputEvent, Record, interpret};
-use crate::keys::Caret;
-use crate::markdown::{self, Shortcut};
-use crate::op::{Op, apply_all};
-use crate::text::{marks_at, node_len};
-use crate::undo::Log;
+use crate::editor::doc::{Doc, Marks, Node, Presence};
+use crate::editor::error::OpError;
+use crate::editor::format::settled;
+use crate::editor::input::{InputEvent, Record, interpret};
+use crate::editor::keys::Caret;
+use crate::editor::markdown::{self, Shortcut};
+use crate::editor::op::{Op, apply_all};
+use crate::editor::text::{marks_at, node_len};
+use crate::editor::undo::Log;
 
 /// The body being written, with its history and caret.
 #[derive(Debug, Clone, PartialEq, Eq)]

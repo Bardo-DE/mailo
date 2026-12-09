@@ -1,5 +1,5 @@
 //! The paragraph and text styles the format bar and the keys set: alignment, indentation, quote
-//! level, size and colour. Each is `mail_editor::` edits over the selection (or the caret's paragraph),
+//! level, size and colour. Each is `mail_logic::editor::` edits over the selection (or the caret's paragraph),
 //! committed as one undo step with the selection kept, as the marks are. A size or a colour with
 //! nothing selected is what the next typed text takes.
 
@@ -13,10 +13,11 @@ use ui_components::root::common::Common;
 
 use super::float::commit;
 use super::page::{Float, Page};
-use mail_editor::{
-    Align, Caret, FontFace, Marks, Nest, Op, Range, TextColor, TextSize, align_at, code_tab,
-    indent, marks_at_start, quote, step_size, tab,
+use mail_logic::editor::{
+    Caret, Marks, Nest, Op, Range, align_at, code_tab, indent, marks_at_start, quote, step_size,
+    tab,
 };
+use mail_reader::{Align, FontFace, TextColor, TextSize};
 use mail_ui_kit::actions::{Own, hint_own};
 use mail_ui_kit::menu::{MenuItem, Right, menu_items};
 use mail_ui_kit::press::on_primary;

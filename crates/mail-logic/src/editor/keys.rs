@@ -7,10 +7,10 @@
 //! into a paragraph before it will merge, and just after an object it arms the object so a second
 //! press deletes it.
 
-use crate::doc::{Check, Doc, Marks, Node, ParaKind, Pos, Range};
-use crate::error::OpError;
-use crate::op::Op;
-use crate::text::{node_len, para_len, runs_text};
+use crate::editor::doc::{Check, Doc, Marks, Node, ParaKind, Pos, Range};
+use crate::editor::error::OpError;
+use crate::editor::op::Op;
+use crate::editor::text::{node_len, para_len, runs_text};
 
 /// The object Backspace will delete on the next press.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

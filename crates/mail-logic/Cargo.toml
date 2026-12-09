@@ -21,7 +21,6 @@ mail-domain.workspace = true
 email-crypto.workspace = true
 # Reads a message's own headers (`X-Spam-Flag`); no I/O.
 mail-archive.workspace = true
-mail-editor.workspace = true
 mail-mime.workspace = true
 email-headers.workspace = true
 # The media type of a file from its name (`compose.rs`): a table, no I/O.
@@ -47,9 +46,13 @@ aho-corasick = "1.1"
 regex.workspace = true
 # fzf-style fuzzy match for the menu's small sets. See `search/fuzzy.rs` for why this one.
 nucleo-matcher = { version = "0.3.1" }
+# Grapheme clusters: the composer's caret and its edits (`editor`) count what a person sees as one
+# character.
+unicode-segmentation.workspace = true
 
 [dev-dependencies]
 mail-domain = { workspace = true, features = ["testing"] }
+proptest.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
 

@@ -177,7 +177,7 @@ fn sketch_blocks(out: &mut String, blocks: &[Block], indent: usize) {
                     }
                 }
             }
-            Block::Button { label, url } => {
+            Block::CallToAction { label, url } => {
                 out.push_str(&format!("button {label} {}\n", url.as_str()));
             }
             Block::Signature(blocks) => {
@@ -303,7 +303,7 @@ fn write_plain(out: &mut String, blocks: &[Block]) {
                     write_plain_spans(out, value);
                 }
             }
-            Block::Button { label, .. } => out.push_str(label),
+            Block::CallToAction { label, .. } => out.push_str(label),
             Block::Signature(blocks) => write_plain(out, blocks),
             Block::Image { .. } | Block::Rule => {}
         }
@@ -377,7 +377,7 @@ fn collect_urls(blocks: &[Block], out: &mut Vec<SafeUrl>) {
                     out.push(url.clone());
                 }
             }
-            Block::Button { url, .. } => out.push(url.clone()),
+            Block::CallToAction { url, .. } => out.push(url.clone()),
             Block::Signature(blocks) => collect_urls(blocks, out),
             Block::Code { .. } | Block::Rule => {}
         }

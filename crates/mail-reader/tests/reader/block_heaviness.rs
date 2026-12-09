@@ -25,7 +25,7 @@ fn a_letter_is_lighter_than_a_newsletter_and_neither_is_the_other() {
     assert!(
         news.blocks
             .iter()
-            .any(|block| matches!(block, Block::Button { .. })),
+            .any(|block| matches!(block, Block::CallToAction { .. })),
         "the issue link should stay in the body: {}",
         sketch(&news)
     );
@@ -60,8 +60,8 @@ fn machine_mail_promotes_one_action() {
         sketch(&doc)
     );
     assert!(
-        !contains_button(&doc.blocks, "https://shop.example/track/48213"),
-        "the button stayed in the body: {}",
+        !has_call_to_action(&doc.blocks, "https://shop.example/track/48213"),
+        "the call to action stayed in the body: {}",
         sketch(&doc)
     );
 }
@@ -79,15 +79,15 @@ fn has_order_number(blocks: &[Block]) -> bool {
     })
 }
 
-fn contains_button(blocks: &[Block], url: &str) -> bool {
+fn has_call_to_action(blocks: &[Block], url: &str) -> bool {
     blocks.iter().any(|block| match block {
-        Block::Button { url: button, .. } => button.as_str() == url,
+        Block::CallToAction { url: cta, .. } => cta.as_str() == url,
         Block::Paragraph { spans, .. } => spans.iter().any(|span| match span {
             Span::Link { url: link, .. } => link.as_str() == url,
             _ => false,
         }),
-        Block::Quote { blocks, .. } | Block::Signature(blocks) => contains_button(blocks, url),
-        Block::List { items, .. } => items.iter().any(|item| contains_button(item, url)),
+        Block::Quote { blocks, .. } | Block::Signature(blocks) => has_call_to_action(blocks, url),
+        Block::List { items, .. } => items.iter().any(|item| has_call_to_action(item, url)),
         _ => false,
     })
 }

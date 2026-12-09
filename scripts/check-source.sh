@@ -103,6 +103,14 @@ library_code() { # <dir>...: "file:line: text" for every non-comment, non-test l
       $0 !~ /^[[:space:]]*\/\// { print f ":" NR ": " $0 }' "$file"
   done < <(find "$@" -name '*.rs' ! -name 'tests.rs' ! -name '*_tests.rs' ! -path '*/tests/*')
 }
+# The composer's document (`mail_logic::editor`) is a self-contained module that the rest of
+# `mail-logic` uses, never the reverse: it was a crate of its own, below the policy around it, and
+# it names no `crate::` path outside `crate::editor`.
+if library_code crates/mail-logic/src/editor crates/mail-logic/src/editor.rs \
+  | grep -E 'crate::' | grep -vE 'crate::editor\b'; then
+  echo "crates/mail-logic/src/editor names a crate:: path outside crate::editor: the editor stays self-contained, logic uses it and never the reverse"
+  fail=1
+fi
 if library_code crates/mail-accounts/src crates/mail-logic/src crates/mail-core/src crates/mail-net/src crates/mail-secrets/src crates/mail-runtime/src crates/mail-agent/src crates/mail-store/src \
   | grep -E 'new_current_thread|new_multi_thread|Runtime::new\(|runtime::Builder::new|OnceLock<.*Runtime>'; then
   echo "a library builds a tokio runtime: make the function async and let mail_os::process (crates/mail-os/src/process.rs) wait on it"
@@ -220,7 +228,7 @@ fi
 # platform keyring, the desktop's extras, the Secret Service or the test doubles. `email-crypto`'s
 # halves and `mail-core`'s `pdf` and `mail-agent`'s `desktop` are the defaults a plain user expects; the rest the
 # program names. (`mail-app` is the program: its own `desktop` default is its build's choice.)
-for crate in mail-domain mail-mime email-headers bimi email-crypto mail-archive mail-pim mail-editor email-sanitize email-quote mail-reader mail-logic mail-store mail-proto mail-net mail-secrets mail-runtime mail-agent mail-core; do
+for crate in mail-domain mail-mime email-headers bimi email-crypto mail-archive mail-pim email-sanitize email-quote mail-reader mail-logic mail-store mail-proto mail-net mail-secrets mail-runtime mail-agent mail-core; do
   if grep -E '^default[[:space:]]*=' "crates/$crate/Cargo.toml" | grep -E 'desktop|keyring|oo7|testing'; then
     echo "crates/$crate/Cargo.toml: a library's default features must not include desktop, keyring, oo7 or testing"
     fail=1

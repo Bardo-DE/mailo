@@ -3,7 +3,7 @@
 
 use super::page::Page;
 use mail_client::search::match_list;
-use mail_editor::{Action, Item, ParaKind, Person, filter, turn_into};
+use mail_logic::editor::{Action, Item, ParaKind, Person, filter, turn_into};
 use mail_ui_kit::menu::{MenuItem, Right, Tile};
 use ui_components::prelude::*;
 
@@ -43,7 +43,7 @@ fn row(item: &Item, grouped: bool, right: Right) -> MenuItem {
     }
 }
 
-/// The `/` menu for `query`, filtered by `mail_editor::filter`, whose fuzzy tier is the same match every menu uses.
+/// The `/` menu for `query`, filtered by `mail_logic::editor::filter`, whose fuzzy tier is the same match every menu uses.
 pub fn slash_items(query: &str) -> Vec<MenuItem> {
     let grouped = query.trim().is_empty();
     let fuzzy = |query: &str, labels: &[&str]| {

@@ -10,7 +10,7 @@ use dioxus::prelude::*;
 use mail_client::Client;
 use mail_client::signature::{self, Placement};
 use mail_domain::{Draft, Signature, SignatureId};
-use mail_editor::{Caret, Doc, apply};
+use mail_logic::editor::{Caret, Doc, apply};
 
 use super::float::commit;
 use super::page::{Float, Page};
@@ -50,7 +50,9 @@ pub fn adopt(client: &Client, page: &mut Page) {
     let Some(rich) = known.iter().find(|signature| signature.id == id) else {
         return;
     };
-    let mut nodes = vec![mail_editor::Node::Object(mail_editor::Object::Signature)];
+    let mut nodes = vec![mail_logic::editor::Node::Object(
+        mail_logic::editor::Object::Signature,
+    )];
     nodes.extend(signature::nodes_of(rich));
     // Not an edit: the draft says this already, so nothing is to be saved and nothing undone.
     page.session.doc.nodes.splice(at, nodes);

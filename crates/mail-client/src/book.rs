@@ -6,7 +6,7 @@
 //! also holds the core's own errors and so is not a caller's to name.
 
 use crate::CallError;
-use mail_editor::Person;
+use mail_logic::editor::Person;
 use mail_store::{GroupId, PersonCard};
 
 /// Who a group stands for now.

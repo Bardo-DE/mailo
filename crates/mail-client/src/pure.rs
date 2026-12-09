@@ -170,7 +170,7 @@ pub mod contacts {
         pub use crate::book::{Expanded, GroupError, Labelled, Offer};
 
         /// A contact as a chip names it: their name, else the local part of the address.
-        pub fn person_of(contact: &mail_store::Contact) -> mail_editor::Person {
+        pub fn person_of(contact: &mail_store::Contact) -> mail_logic::editor::Person {
             mail_core::contacts::groups::person_of(contact)
         }
     }

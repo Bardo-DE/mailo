@@ -9,7 +9,7 @@ pub use html::to_html;
 
 use mail_reader::{Block, Span};
 
-use crate::doc::{Check, Node, ParaKind};
+use crate::editor::doc::{Check, Node, ParaKind};
 
 /// Which list a run of list items is. A list is written once around consecutive items.
 #[derive(Clone, Copy)]
@@ -107,7 +107,7 @@ fn block_text(block: &Block) -> String {
             })
             .collect::<Vec<_>>()
             .join("\n"),
-        Block::Button { label, .. } => label.clone(),
+        Block::CallToAction { label, .. } => label.clone(),
         Block::Facts(pairs) => pairs
             .iter()
             .map(|(label, value)| format!("{} {}", spans_plain(label), spans_plain(value)))

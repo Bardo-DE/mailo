@@ -7,7 +7,7 @@ use super::*;
 use crate::ui::app::App;
 use crate::ui::fixtures::{key, work};
 use mail_client::testing::SqliteStore;
-use mail_editor::{Check, Doc, ImageRef, Level, Object, ParaKind, Range, Table};
+use mail_logic::editor::{Check, Doc, ImageRef, Level, Object, ParaKind, Range, Table};
 use mail_ui_compose::compose::page::{Float, Fold, Guard, RowShown, When};
 use std::sync::Arc;
 
@@ -58,7 +58,7 @@ fn composed(page: &mut Page) {
             ),
         ],
     };
-    page.session.caret = mail_editor::Caret::at(7, 1);
+    page.session.caret = mail_logic::editor::Caret::at(7, 1);
     page.float = Float::Slash {
         anchor: Pos::new(7, 0),
         active: 0,

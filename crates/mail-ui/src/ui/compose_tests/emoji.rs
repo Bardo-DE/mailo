@@ -2,7 +2,7 @@
 //! what it lists, and that a pick is one undo step in both the HTML and the plain text.
 
 use super::*;
-use mail_editor::to_flowed;
+use mail_logic::editor::to_flowed;
 use mail_ui_compose::compose::float::{emoji_items, insert_emoji, pick_emoji};
 use mail_ui_compose::compose::page::Float;
 
@@ -72,7 +72,7 @@ fn the_colon_menu_closes_when_the_name_ends_or_finds_nothing() {
     let mut page = page_of("");
     type_text(&mut page, ":cat");
     assert!(matches!(page.float, Float::Emoji { .. }));
-    page.session.caret = mail_editor::Caret::at(0, 1);
+    page.session.caret = mail_logic::editor::Caret::at(0, 1);
     mail_ui_compose::compose::float::after_move(&mut page);
     assert_eq!(page.float, Float::Closed, "the caret left the name");
 }
@@ -82,7 +82,7 @@ fn the_picker_puts_an_emoji_at_the_caret_or_over_the_selection_as_one_step() {
     let cat = mail_ui_compose::emoji::find("🐱").unwrap_or_else(|| panic!("🐱 is in the table"));
     let mut page = page_of("");
     type_text(&mut page, "a cat");
-    page.session.caret = mail_editor::Caret::at(0, 1);
+    page.session.caret = mail_logic::editor::Caret::at(0, 1);
     assert!(insert_emoji(&mut page, cat));
     assert_eq!(body(&page), "a🐱 cat");
     assert_eq!(page.session.caret.pos, Pos::new(0, 2));

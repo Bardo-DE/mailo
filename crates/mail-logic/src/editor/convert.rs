@@ -5,10 +5,10 @@
 
 use mail_reader::{Block, ListKind, ParaStyle, Span};
 
-use crate::doc::{
+use crate::editor::doc::{
     Check, ImageRef, Layout, Level, Mark, Marks, Node, Object, ParaKind, Presence, Run, Table,
 };
-use crate::text::{delete_text, grapheme_len, runs_text};
+use crate::editor::text::{delete_text, grapheme_len, runs_text};
 
 /// Paragraphs from plain clipboard text.
 ///
@@ -162,7 +162,7 @@ fn push_blocks(blocks: &[Block], within: Within, out: &mut Vec<Node>) {
                 out.push(Node::Object(Object::Signature));
                 push_blocks(inner, within, out);
             }
-            Block::Button { label, url } => {
+            Block::CallToAction { label, url } => {
                 let mut marks = Marks::new();
                 marks.link = Some(url.clone());
                 out.push(paragraph(
@@ -298,6 +298,7 @@ fn take_box(runs: &mut Vec<Run>) -> Option<Check> {
         return Some(*check);
     }
     let (prefix, check) = BOXES.iter().find(|(prefix, _)| text.starts_with(prefix))?;
+    // The prefix was just found at the start, so the delete cannot fail; if it did, there is no box.
     delete_text(runs, 0, grapheme_len(prefix)).ok()?;
     Some(*check)
 }

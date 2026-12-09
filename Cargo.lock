@@ -5463,7 +5463,6 @@ dependencies = [
  "mail-secrets",
  "mail-store",
  "mailo-domain",
- "mailo-editor",
  "mailo-logic",
  "mailo-mime",
  "mailo-pim",
@@ -5504,7 +5503,6 @@ dependencies = [
  "mail-store",
  "mailo-archive",
  "mailo-domain",
- "mailo-editor",
  "mailo-logic",
  "mailo-mime",
  "mailo-pim",
@@ -5759,7 +5757,6 @@ dependencies = [
  "mail-ui-settings",
  "mailo-archive",
  "mailo-domain",
- "mailo-editor",
  "mailo-logic",
  "mailo-pim",
  "mailo-proto",
@@ -5800,7 +5797,6 @@ dependencies = [
  "mail-ui-kit",
  "mail-ui-model",
  "mailo-domain",
- "mailo-editor",
  "mailo-logic",
  "mailo-mime",
  "mailo-reader",
@@ -5835,7 +5831,6 @@ dependencies = [
  "mail-os",
  "mail-ui-model",
  "mailo-domain",
- "mailo-editor",
  "mailo-logic",
  "mailo-mime",
  "mailo-reader",
@@ -6002,17 +5997,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mailo-editor"
-version = "0.1.0"
-dependencies = [
- "mailo-domain",
- "mailo-mime",
- "mailo-reader",
- "proptest",
- "unicode-segmentation",
-]
-
-[[package]]
 name = "mailo-logic"
 version = "0.1.0"
 dependencies = [
@@ -6022,19 +6006,20 @@ dependencies = [
  "jiff",
  "mailo-archive",
  "mailo-domain",
- "mailo-editor",
  "mailo-mime",
  "mailo-pim",
  "mailo-proto",
  "mailo-reader",
  "mime_guess",
  "nucleo-matcher",
+ "proptest",
  "psl",
  "regex",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "toml",
+ "unicode-segmentation",
  "uuid",
  "zeroize",
 ]

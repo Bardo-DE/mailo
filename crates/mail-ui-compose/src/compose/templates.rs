@@ -21,7 +21,7 @@ use super::desk::{self, Desk};
 use super::float::{commit, query, slash_items};
 use super::life;
 use super::page::{Float, Page, PageKind, Phase, address};
-use mail_editor::{Caret, Node, Op, Range, runs_text};
+use mail_logic::editor::{Caret, Node, Op, Range, runs_text};
 use mail_ui_kit::escape::{Escape, escape};
 use mail_ui_kit::menu::{MenuItem, MenuKey, anchor_at, menu_key, narrowed, palette_groups};
 use mail_ui_kit::motion::{Follow, tell};

@@ -15,7 +15,7 @@ use mail_logic::when::HourCycle;
 use mail_ui_model::settings::MessageFormat;
 
 use mail_client::compose::doc_of;
-use mail_editor::{Person, Pos, Range, Session};
+use mail_logic::editor::{Person, Pos, Range, Session};
 
 /// Whether the page stands alone in the reader column or sits under a thread.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -462,9 +462,9 @@ impl Page {
             cc: self.cc.iter().map(address).collect(),
             bcc: self.bcc.iter().map(address).collect(),
             subject: self.subject.clone(),
-            text: mail_editor::to_flowed(doc),
+            text: mail_logic::editor::to_flowed(doc),
             html: match self.format {
-                MessageFormat::Rich => Some(mail_editor::to_html(doc)),
+                MessageFormat::Rich => Some(mail_logic::editor::to_html(doc)),
                 MessageFormat::Plain => None,
             },
             receipt: self.receipt,

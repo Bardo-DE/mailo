@@ -7,13 +7,13 @@
 
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::doc::{Doc, Mark, Marks, Node, Pos, Presence, Range};
-use crate::error::OpError;
-use crate::keys::{self, Caret};
-use crate::op::{Op, apply};
-use crate::paste;
-use crate::text::{grapheme_len, marks_at, node_len, para_len, range_has_mark, runs_text};
-use crate::undo::Burst;
+use crate::editor::doc::{Doc, Mark, Marks, Node, Pos, Presence, Range};
+use crate::editor::error::OpError;
+use crate::editor::keys::{self, Caret};
+use crate::editor::op::{Op, apply};
+use crate::editor::paste;
+use crate::editor::text::{grapheme_len, marks_at, node_len, para_len, range_has_mark, runs_text};
+use crate::editor::undo::Burst;
 
 /// One `beforeinput` event, or a `compositionstart`/`compositionend` forwarded the same way.
 #[derive(Debug, Clone, PartialEq, Eq)]

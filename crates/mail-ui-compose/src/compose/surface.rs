@@ -50,7 +50,7 @@ use super::float::{self, suggest_mention};
 use super::page::{Page, PageKind};
 use super::render;
 use super::wire::{self, Heard};
-use mail_editor::{Caret, Doc, InputEvent, Pos, Range};
+use mail_logic::editor::{Caret, Doc, InputEvent, Pos, Range};
 use mail_ui_kit::actions;
 use mail_ui_kit::host::Host;
 use mail_ui_kit::view::Shell;

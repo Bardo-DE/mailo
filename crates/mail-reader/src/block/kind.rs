@@ -94,7 +94,7 @@ pub enum Block {
         height: Option<u32>,
     },
     /// A short link that was the only thing in its paragraph.
-    Button { label: String, url: SafeUrl },
+    CallToAction { label: String, url: SafeUrl },
     /// The signature after the last `-- ` at quote depth 0.
     Signature(Vec<Block>),
     /// A horizontal rule.
@@ -346,7 +346,7 @@ fn weight(blocks: &[Block], primary: &Option<Action>) -> usize {
                     ImgSrc::Blocked { host } => host.len(),
                 };
             }
-            Block::Button { label, url } => {
+            Block::CallToAction { label, url } => {
                 total += label.len() + url.as_str().len();
             }
             Block::Signature(blocks) => {

@@ -4,9 +4,9 @@
 use mail_reader::{FontFace, SafeUrl, TextColor, TextSize};
 
 use super::{Op, check_range, covers, one_or_seq, paragraph_mut};
-use crate::doc::{Doc, Mark, Marks, Node, Pos, Presence, Range, Run};
-use crate::error::OpError;
-use crate::text::{grapheme_len, normalize_runs, para_len, split_at};
+use crate::editor::doc::{Doc, Mark, Marks, Node, Pos, Presence, Range, Run};
+use crate::editor::error::OpError;
+use crate::editor::text::{grapheme_len, normalize_runs, para_len, split_at};
 
 pub(super) fn set_mark(
     doc: &mut Doc,

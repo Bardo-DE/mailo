@@ -51,7 +51,6 @@ email-crypto = { workspace = true, features = ["openpgp", "smime"] }
 mail-archive.workspace = true
 mail-proto.workspace = true
 mail-pim.workspace = true
-mail-editor.workspace = true
 mail-net.workspace = true
 mail-secrets.workspace = true
 mail-runtime.workspace = true

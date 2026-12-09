@@ -13,8 +13,8 @@ use crate::error::{CoreError, Logged};
 use crate::signature::{self, Placement};
 use jiff::Timestamp;
 use mail_domain::*;
-use mail_editor::plain_to_flowed;
 pub use mail_logic::compose::{Answer, Quote, Redirected};
+use mail_logic::editor::plain_to_flowed;
 use mail_store::{SqliteStore, Store};
 
 /// What an answer says: who it goes to, what it quotes of the original, and the `body` written

@@ -4,7 +4,7 @@
 //! (best first, as indices into the labels it is given). An empty query lists the whole menu, in
 //! catalog order.
 
-use crate::doc::{Check, Level, ParaKind};
+use crate::editor::doc::{Check, Level, ParaKind};
 
 /// What choosing the item does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

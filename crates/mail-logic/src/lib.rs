@@ -22,6 +22,7 @@ pub mod bimi;
 pub mod compose;
 pub mod contacts;
 pub mod conversation;
+pub mod editor;
 pub mod erase;
 pub mod fetch;
 pub mod follow_up;

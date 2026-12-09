@@ -2,8 +2,8 @@
 //!
 //! The detector is a guard, not a judge. "I didn't attach it" still counts: the word is there.
 
-use crate::doc::{Doc, Node, Object};
-use crate::text::runs_text;
+use crate::editor::doc::{Doc, Node, Object};
+use crate::editor::text::runs_text;
 
 /// Someone a message can be addressed to.
 #[derive(Debug, Clone, PartialEq, Eq)]

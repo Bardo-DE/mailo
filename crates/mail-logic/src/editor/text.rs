@@ -6,8 +6,8 @@
 
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::doc::{Mark, Marks, Node, Run};
-use crate::error::OpError;
+use crate::editor::doc::{Mark, Marks, Node, Run};
+use crate::editor::error::OpError;
 
 /// How many grapheme clusters `text` contains.
 pub fn grapheme_len(text: &str) -> usize {

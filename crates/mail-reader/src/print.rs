@@ -463,7 +463,7 @@ fn body(out: &mut String, sheet: &Sheet<'_>, labels: &Labels<'_>) {
     };
     out.push_str("<div class=\"body\">\n");
     if let Some(action) = &document.primary {
-        button(out, &action.label, action.url.as_str());
+        call_to_action(out, &action.label, action.url.as_str());
     }
     blocks(out, &document.blocks, sheet.remote, labels);
     out.push_str("</div>\n");
@@ -568,7 +568,7 @@ fn one_block(out: &mut String, block: &Block, remote: Remote<'_>, labels: &Label
             width,
             height,
         } => image(out, src, alt, (*width, *height), remote, labels),
-        Block::Button { label, url } => button(out, label, url.as_str()),
+        Block::CallToAction { label, url } => call_to_action(out, label, url.as_str()),
         Block::Signature(inner) => {
             out.push_str("<div class=\"signature\">\n");
             blocks(out, inner, remote, labels);
@@ -670,7 +670,7 @@ fn missing(out: &mut String, alt: &str, host: Option<&str>, labels: &Labels<'_>)
 }
 
 /// A lone link. On paper a link cannot be followed, so its address is printed beside it.
-fn button(out: &mut String, label: &str, url: &str) {
+fn call_to_action(out: &mut String, label: &str, url: &str) {
     let _ = writeln!(
         out,
         "<p class=\"button\"><a href=\"{}\">{}</a> <span class=\"url\">&lt;{}&gt;</span></p>",

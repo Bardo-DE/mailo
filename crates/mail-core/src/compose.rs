@@ -10,7 +10,7 @@ use email_crypto::openpgp::Fingerprint;
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::*;
-use mail_editor::{FORWARDED, plain_to_flowed};
+use mail_logic::editor::{FORWARDED, plain_to_flowed};
 use mail_logic::picture::PictureSize;
 use mail_logic::snooze::TimeError;
 use mail_secrets::Vault;
@@ -1087,16 +1087,18 @@ fn signed_new(
         .as_ref()
         .filter(|signature| signature.html.is_some())
         .map(|signature| {
-            let mut nodes = mail_editor::nodes_from_plain(body.trim());
+            let mut nodes = mail_logic::editor::nodes_from_plain(body.trim());
             if nodes.is_empty() {
-                nodes.push(mail_editor::Node::plain(
-                    mail_editor::ParaKind::Paragraph,
+                nodes.push(mail_logic::editor::Node::plain(
+                    mail_logic::editor::ParaKind::Paragraph,
                     "",
                 ));
             }
-            nodes.push(mail_editor::Node::Object(mail_editor::Object::Signature));
+            nodes.push(mail_logic::editor::Node::Object(
+                mail_logic::editor::Object::Signature,
+            ));
             nodes.extend(signature::nodes_of(signature));
-            mail_editor::to_html(&mail_editor::Doc { nodes })
+            mail_logic::editor::to_html(&mail_logic::editor::Doc { nodes })
         });
     Ok((text, html))
 }

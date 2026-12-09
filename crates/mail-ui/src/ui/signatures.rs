@@ -17,7 +17,7 @@ use mail_client::Logged;
 use mail_client::signature;
 use mail_domain::AccountId;
 use mail_domain::{Draft, Identity, IdentityId, IsDefault, Signature, SignatureId, SignatureUse};
-use mail_editor::{Doc, Node, ParaKind, Session};
+use mail_logic::editor::{Doc, Node, ParaKind, Session};
 use mail_ui_compose::compose::{Body, Page};
 use mail_ui_kit::data::{AccountRow, use_account_rows};
 use mail_ui_kit::motion::{Follow, Restore, tell};

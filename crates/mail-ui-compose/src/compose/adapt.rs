@@ -22,7 +22,7 @@ use ui_components::host::pasted::Pasted;
 use ui_components::host::position::TextPosition;
 use unicode_segmentation::UnicodeSegmentation;
 
-use mail_editor::{Doc, InputEvent, Node, Pos, Range, node_len, runs_text};
+use mail_logic::editor::{Doc, InputEvent, Node, Pos, Range, node_len, runs_text};
 
 /// What one input asks of the page.
 #[derive(Debug, Clone, PartialEq, Eq)]

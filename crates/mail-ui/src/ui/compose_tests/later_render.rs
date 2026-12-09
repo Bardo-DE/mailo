@@ -71,10 +71,10 @@ fn window(dress: impl FnOnce(&mut Page), before: Before) -> (String, Work) {
         dom.in_runtime(|| {
             let mut write = page.write();
             write.subject.clear();
-            write.session.doc = mail_editor::Doc {
-                nodes: vec![Node::plain(mail_editor::ParaKind::Paragraph, "")],
+            write.session.doc = mail_logic::editor::Doc {
+                nodes: vec![Node::plain(mail_logic::editor::ParaKind::Paragraph, "")],
             };
-            write.session.caret = mail_editor::Caret::at(0, 0);
+            write.session.caret = mail_logic::editor::Caret::at(0, 0);
             write.float = Float::Closed;
         });
     }

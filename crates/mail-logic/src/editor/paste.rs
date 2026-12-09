@@ -2,13 +2,13 @@
 
 use mail_reader::{Css, RemoteImages, SanitizePolicy, from_html, sanitize};
 
-use crate::convert::{nodes_from_blocks, nodes_from_plain};
-use crate::doc::{Doc, Marks, Node, ParaKind, Pos, Range};
-use crate::error::OpError;
-use crate::input::{Edit, InputEvent, Record, at, without_selection};
-use crate::keys::Caret;
-use crate::op::Op;
-use crate::text::{grapheme_len, node_len, runs_text};
+use crate::editor::convert::{nodes_from_blocks, nodes_from_plain};
+use crate::editor::doc::{Doc, Marks, Node, ParaKind, Pos, Range};
+use crate::editor::error::OpError;
+use crate::editor::input::{Edit, InputEvent, Record, at, without_selection};
+use crate::editor::keys::Caret;
+use crate::editor::op::Op;
+use crate::editor::text::{grapheme_len, node_len, runs_text};
 
 /// Clipboard HTML goes through `sanitize`, then `from_html`, then nodes. Plain text is
 /// paragraphs. One plain paragraph is typed into the line; anything more is inserted as nodes.
