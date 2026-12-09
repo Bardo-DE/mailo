@@ -71,7 +71,10 @@ pub fn open_window(store: &Arc<SqliteStore>, how: Open) -> Harness {
         mail_ui_reader::print::Printer::with_dialog(|_, _| Ok(PrintOutcome::Cancelled))
     });
     let mut contexts = mail_ui::ui::native::contexts(
-        mail_client::Client::open(Arc::clone(store), mail_client::ClientConfig::default()),
+        mail_client::Client::open(
+            Arc::clone(store),
+            mail_client::ClientConfig::new(mail_client::testing::shared_runtime()),
+        ),
         mail_ui_kit::view::Appearance::default(),
         how.spaces,
         how.dirs,

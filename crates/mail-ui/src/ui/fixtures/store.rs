@@ -432,5 +432,6 @@ pub(in crate::ui) fn client(store: &Arc<SqliteStore>) -> mail_client::Client {
     mail_client::Client::inline(
         store.clone(),
         mail_client::testing::core::mail::Clock::system(),
+        mail_client::testing::shared_runtime(),
     )
 }

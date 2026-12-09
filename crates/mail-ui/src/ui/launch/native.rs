@@ -71,7 +71,9 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
         profile,
         resident,
     } = program;
-    let original = Original::window(client.net().runtime());
+    // The program's one runtime: the window's tasks run on it, and so does everything else.
+    let runtime = client.net().runtime();
+    let original = Original::window(runtime.clone());
     // How the window reaches the world for a sign-in, for keys and for a removal's keyring: the
     // real ones, here and only here. A test's root (`contexts`) has none of them, and a window
     // without one reaches nothing (`add_account::DirectSignIns`, `pgp::seams`, Settings'
@@ -89,6 +91,7 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
     let app = ui_blitz::AppHandle::new();
     let stays = resident.stays;
     let config = AppConfig::new(TITLE, size())
+        .with_runtime(runtime)
         .with_last_window(resident.last_window())
         .with_handle(app.clone())
         .with_app_id(AppId(mail_domain::app::DESKTOP_ID.to_owned()))

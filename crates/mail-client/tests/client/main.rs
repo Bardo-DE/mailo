@@ -3,6 +3,7 @@
 
 use jiff::Timestamp;
 use mail_client::query::{Accounts, Counts};
+use mail_client::testing::{PausedRuntime, paused_runtime, shared_runtime};
 use mail_client::{Client, ClientConfig, ClientError, Live, Query, Snapshot, Topics};
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
@@ -39,7 +40,7 @@ fn view(name: &str) -> View {
 
 /// A client with threads of its own over `store`.
 fn client(store: &Arc<SqliteStore>) -> Client {
-    Client::open(store.clone(), ClientConfig::default())
+    Client::open(store.clone(), ClientConfig::new(shared_runtime()))
 }
 
 /// A store on disk, so it has readers beside its writer, and the directory it is in.
@@ -60,9 +61,14 @@ fn until(what: &str, mut done: impl FnMut() -> bool) {
 
 /// A client on a paused clock that starts now, and when it starts: its time moves only as
 /// [`Client::advance`] moves it, so a test that needs time to pass says so and never sleeps.
-fn paused(store: &Arc<SqliteStore>) -> (Client, Timestamp) {
+fn paused(store: &Arc<SqliteStore>) -> (Client, Timestamp, PausedRuntime) {
     let at = Timestamp::now();
-    (Client::open(store.clone(), ClientConfig::paused(at)), at)
+    let (handle, runtime) = paused_runtime();
+    (
+        Client::open(store.clone(), ClientConfig::paused(at, handle)),
+        at,
+        runtime,
+    )
 }
 
 /// Wait until the account's link is busy: a pass has begun on it.
@@ -363,7 +369,11 @@ fn another_process_committing_is_heard() {
 #[test]
 fn an_inline_client_has_the_value_at_once_and_reads_again_when_settled() {
     let store = Arc::new(in_memory());
-    let client = Client::inline(store.clone(), mail_core::mail::Clock::system());
+    let client = Client::inline(
+        store.clone(),
+        mail_core::mail::Clock::system(),
+        shared_runtime(),
+    );
     let views = client.live(Counted::new("views"));
     assert_eq!(
         value(&views).as_deref(),
@@ -508,7 +518,7 @@ fn a_new_clock_reads_again_what_reads_the_clock_at_its_time() {
 #[test]
 fn a_conversation_that_is_not_there_is_none_not_a_failure() {
     let store = Arc::new(in_memory());
-    let client = Client::inline(store, mail_core::mail::Clock::system());
+    let client = Client::inline(store, mail_core::mail::Clock::system(), shared_runtime());
     let gone = client.live(mail_client::query::Conversation(
         mail_domain::ThreadId::generate(),
     ));
@@ -558,7 +568,7 @@ fn what_was_given_before_a_stop_is_still_done() {
 #[test]
 fn an_inline_client_has_it_done_by_the_time_it_hands_the_ticket_back() {
     let store = Arc::new(in_memory());
-    let client = Client::inline(store, mail_core::mail::Clock::system());
+    let client = Client::inline(store, mail_core::mail::Clock::system(), shared_runtime());
     let mut ticket = client.act(mail_client::TakeBack(Vec::new()));
 
     assert!(ticket.now().is_some());
@@ -723,7 +733,7 @@ fn a_send_already_due_when_fetching_begins_goes_with_the_first_pass_and_is_not_a
         &one,
         Timestamp::now() - jiff::SignedDuration::from_secs(5),
     );
-    let (client, _) = paused(&store);
+    let (client, _, _runtime) = paused(&store);
     let (seams, passes) = counting();
     client.fetch(seams);
     until("the first pass", || passes.lock().unwrap().len() == 1);
@@ -737,7 +747,7 @@ fn a_send_already_due_when_fetching_begins_goes_with_the_first_pass_and_is_not_a
 fn a_send_that_comes_due_while_its_account_is_fetching_is_asked_for_when_the_pass_ends_and_once() {
     let (store, _dir) = on_disk();
     let one = imap_account(&store, 1);
-    let (client, at) = paused(&store);
+    let (client, at, _runtime) = paused(&store);
     let (mut seams, passes) = counting();
     let gate = held(&mut seams);
     // A pass is counted only once it is let go of, so none is counted while the link is busy.
@@ -765,7 +775,7 @@ fn a_send_that_comes_due_while_its_account_is_fetching_is_asked_for_when_the_pas
 fn two_sends_due_at_one_instant_ask_their_account_once() {
     let (store, _dir) = on_disk();
     let one = imap_account(&store, 1);
-    let (client, at) = paused(&store);
+    let (client, at, _runtime) = paused(&store);
     let (mut seams, passes) = counting();
     seams.timing.beat = Duration::from_secs(3600);
     client.fetch(seams);
@@ -847,7 +857,7 @@ fn asking_to_fetch_reads_the_store_on_the_fetching_thread_and_not_the_askers() {
 fn a_send_that_comes_due_asks_its_account_for_a_pass_then() {
     let (store, _dir) = on_disk();
     let one = imap_account(&store, 1);
-    let (client, at) = paused(&store);
+    let (client, at, _runtime) = paused(&store);
     let (mut seams, passes) = counting();
     // Not the first pass's to carry: that one is a while off.
     seams.timing.beat = Duration::from_secs(3600);
@@ -924,7 +934,7 @@ fn what_reads_the_clock_is_read_again_when_a_snooze_ends_with_nobody_asking() {
     let (store, _dir) = on_disk();
     seed_account(&store, account(1), "one@example.test");
     let thread = seed_conversation(&store);
-    let (client, at) = paused(&store);
+    let (client, at, _runtime) = paused(&store);
     let now = client.live(Now);
     now.wait();
 
@@ -949,7 +959,11 @@ fn what_reads_the_clock_is_read_again_when_a_snooze_ends_with_nobody_asking() {
 
 #[test]
 fn work_that_is_not_send_runs_on_a_thread_of_its_own_and_is_awaited_from_another_runtime() {
-    let client = Client::inline(Arc::new(in_memory()), mail_core::mail::Clock::system());
+    let client = Client::inline(
+        Arc::new(in_memory()),
+        mail_core::mail::Clock::system(),
+        shared_runtime(),
+    );
     let local = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap();
@@ -1139,7 +1153,7 @@ fn a_local_accounts_labels_are_read_with_it() {
         "Kept",
         mail_domain::LabelOrigin::User,
     );
-    let client = Client::inline(store, mail_core::mail::Clock::system());
+    let client = Client::inline(store, mail_core::mail::Clock::system(), shared_runtime());
     let read = client.read(mail_client::query::Accounts).unwrap();
     let names: Vec<&str> = read[0].labels().iter().map(|l| l.name.as_str()).collect();
     assert_eq!(names, ["Kept"]);
@@ -1150,7 +1164,7 @@ fn a_local_accounts_labels_are_read_with_it() {
 #[test]
 fn the_relay_key_is_kept_in_the_keyring() {
     let store = Arc::new(in_memory());
-    let client = Client::inline(store, mail_core::mail::Clock::system());
+    let client = Client::inline(store, mail_core::mail::Clock::system(), shared_runtime());
     let runtime = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap();

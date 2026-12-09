@@ -1,9 +1,9 @@
 //! Fetching mail: every account's [`Link`], and the one scheduler that moves them.
 //!
 //! The scheduler is `mail_core::engine::schedule`, the loop `mailo watch` runs too. The client runs it
-//! once, however many callers ask ([`crate::Client::fetch`]): on a thread of its own
-//! (`mailo-fetch`) for a client with threads, so it outlives whoever started it; on the caller's
-//! runtime for one that reads on its caller's thread ([`crate::Client::inline`]).
+//! once, however many callers ask ([`crate::Client::fetch`]): as a task on the client's runtime
+//! for a client with threads, so it outlives whoever started it; on the caller's runtime for one
+//! that reads on its caller's thread ([`crate::Client::inline`]).
 //!
 //! What reaches a server is lent by the caller as [`Seams`]: the pass, the push, the folder
 //! fetch, and who else schedules. The program lends the servers; a test lends its own.
@@ -35,6 +35,21 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+
+/// One pass, watch or folder fetch running on a blocking thread, held while it runs: it keeps a
+/// sender of the channel a stop waits on, which closes only once the fetch task and every one of
+/// these has ended (dropping the scheduler cancels them, but cannot join their threads).
+pub(crate) struct InFlight {
+    _alive: Option<std::sync::mpsc::Sender<()>>,
+}
+
+impl InFlight {
+    pub(crate) fn begin(shared: &Shared) -> Self {
+        Self {
+            _alive: shared.fetch_alive.lock().clone(),
+        }
+    }
+}
 
 /// Run one account's pass: the signature of `mail_core::SyncOps::run_due`.
 pub type Pass = Arc<
@@ -413,7 +428,9 @@ impl Host for ClientHost {
             let this_account = account.clone();
             // A thread of its own: a pass waits on the network, and may wait on a runtime of its
             // own, which an async task must not.
+            let counted = InFlight::begin(&self.shared);
             let done = tokio::task::spawn_blocking(move || {
+                let _counted = counted;
                 let said = move |_: AccountId, step: Progress| {
                     // The scheduler stops listening only once it is gone.
                     let _ = progress.send(step.event());
@@ -461,7 +478,9 @@ impl Host for ClientHost {
                 heard,
             } = call;
             // A thread of its own: the watch parks in a socket.
+            let counted = InFlight::begin(&self.shared);
             tokio::task::spawn_blocking(move || {
+                let _counted = counted;
                 let say = |said: Heard| heard(said);
                 listen(store, account, stop, hold, &say)
             })
@@ -511,19 +530,31 @@ pub(crate) fn run(shared: Arc<Shared>) -> Option<impl std::future::Future<Output
     })
 }
 
-/// Fetch each folder asked for, each on a thread of its own, and say how it went.
+/// Fetch each folder asked for, each on a thread of its own, and say how it went. The fetches are
+/// tasks of this one: ending it ends them.
 async fn folders(shared: Arc<Shared>, mut asked: UnboundedReceiver<FolderAsk>) {
-    while let Some((account, path, now)) = asked.recv().await {
+    let mut running = tokio::task::JoinSet::new();
+    loop {
+        let (account, path, now) = tokio::select! {
+            Some(ask) = asked.recv() => ask,
+            // A fetch that ended; only the asks ending ends this.
+            Some(_) = running.join_next(), if !running.is_empty() => continue,
+            else => return,
+        };
         let shared = shared.clone();
-        tokio::spawn(async move {
+        running.spawn(async move {
             let Some(fetcher) = shared.fetcher() else {
                 return;
             };
             let (fetch, store) = (fetcher.seams.folder.clone(), shared.store_arc());
             let (one, at) = (account.clone(), path.clone());
-            let done = tokio::task::spawn_blocking(move || fetch(store, one, &at, now))
-                .await
-                .unwrap_or_else(|e| Err(format!("fetching stopped: {e}")));
+            let counted = InFlight::begin(&shared);
+            let done = tokio::task::spawn_blocking(move || {
+                let _counted = counted;
+                fetch(store, one, &at, now)
+            })
+            .await
+            .unwrap_or_else(|e| Err(format!("fetching stopped: {e}")));
             let (event, at) = (ended(done), shared.now());
             fetcher.change(|fetched| {
                 let folder = fetched.folders.entry((account, path)).or_default();

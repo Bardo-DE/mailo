@@ -6,10 +6,13 @@
 //! Behind the `testing` feature, which a crate enables for its tests and the program never does.
 //! A window's own code does not reach any of this: it goes through the [`crate::Client`].
 
+mod runtimes;
+
 pub use mail_core::testing::*;
 pub use mail_core::{SqliteStore, Store};
 /// Seeding a store without writing SQL.
 pub use mail_store::testing as seed;
+pub use runtimes::{PausedRuntime, paused_runtime, shared_runtime};
 
 /// The core's operations on a store, for a test to do what the program would have done before the
 /// window was opened. A window never names these: its calls are the client's.

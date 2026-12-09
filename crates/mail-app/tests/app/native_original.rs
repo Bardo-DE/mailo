@@ -205,7 +205,10 @@ struct Window {
 
 fn contexts(dir: &std::path::Path) -> RootContexts {
     mail_ui::ui::native::contexts(
-        mail_client::Client::open(seeded(dir), mail_client::ClientConfig::default()),
+        mail_client::Client::open(
+            seeded(dir),
+            mail_client::ClientConfig::new(mail_client::testing::shared_runtime()),
+        ),
         mail_ui_kit::view::Appearance::default(),
         None,
         None,

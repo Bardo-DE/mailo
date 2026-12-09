@@ -98,13 +98,16 @@ fi
 # take what they need (the secrets, the environment, the clock) from the `Mail` handle.
 # So no library source builds a runtime or blocks on one, and `mail-core` reads no variable and
 # asks the operating system for no executable path. Comment lines are not code; code after a
-# file's `#[cfg(test)]` line, and files named `tests.rs` or `*_tests.rs`, are tests.
+# file's `#[cfg(test)]` line, and files named `tests.rs` or `*_tests.rs`, are tests. So is a crate's
+# `testing` module (`testing.rs`, `testing/`): it is built only by the `testing` feature, which a
+# crate turns on for its tests and the program never does (no library default names it, below).
 library_code() { # <dir>...: "file:line: text" for every non-comment, non-test line
   local file
   while IFS= read -r file; do
     awk -v f="$file" '/^#\[cfg\(test\)\]/ { exit }
       $0 !~ /^[[:space:]]*\/\// { print f ":" NR ": " $0 }' "$file"
-  done < <(find "$@" -name '*.rs' ! -name 'tests.rs' ! -name '*_tests.rs' ! -path '*/tests/*')
+  done < <(find "$@" -name '*.rs' ! -name 'tests.rs' ! -name '*_tests.rs' ! -path '*/tests/*' \
+    ! -name 'testing.rs' ! -path '*/testing/*')
 }
 # The composer's document (`mail_logic::editor`) and the reader (`mail_logic::reader`) are
 # self-contained modules that the rest of `mail-logic` uses, never the reverse: each was a crate of
@@ -131,7 +134,7 @@ if library_code crates/mail-core/src \
   echo "mail-core re-exports an item of a crate without I/O: callers name that crate instead"
   fail=1
 fi
-if library_code crates/mail-accounts/src crates/mail-logic/src crates/mail-core/src crates/mail-net/src crates/mail-secrets/src crates/mail-runtime/src crates/mail-agent/src crates/mail-store/src \
+if library_code crates/mail-accounts/src crates/mail-logic/src crates/mail-core/src crates/mail-net/src crates/mail-secrets/src crates/mail-runtime/src crates/mail-agent/src crates/mail-store/src crates/mail-client/src \
   | grep -E 'new_current_thread|new_multi_thread|Runtime::new\(|runtime::Builder::new|OnceLock<.*Runtime>'; then
   echo "a library builds a tokio runtime: make the function async and let mail_os::process (crates/mail-os/src/process.rs) wait on it"
   fail=1

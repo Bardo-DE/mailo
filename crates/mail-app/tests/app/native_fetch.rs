@@ -85,7 +85,10 @@ fn an_account_never_fetched_shows_placeholder_rows_and_no_caption() {
     let store = bare(dir.path());
     let (pass, release) = held_pass();
     let contexts = mail_ui::ui::native::contexts_passing(
-        mail_client::Client::open(store, mail_client::ClientConfig::default()),
+        mail_client::Client::open(
+            store,
+            mail_client::ClientConfig::new(mail_client::testing::shared_runtime()),
+        ),
         mail_ui_kit::view::Appearance::default(),
         None,
         None,
@@ -131,7 +134,10 @@ fn an_account_added_while_the_window_is_open_is_said() {
     let store = bare(dir.path());
     let (pass, release) = held_pass();
     let contexts = mail_ui::ui::native::contexts_passing(
-        mail_client::Client::open(Arc::clone(&store), mail_client::ClientConfig::default()),
+        mail_client::Client::open(
+            Arc::clone(&store),
+            mail_client::ClientConfig::new(mail_client::testing::shared_runtime()),
+        ),
         mail_ui_kit::view::Appearance::default(),
         None,
         None,

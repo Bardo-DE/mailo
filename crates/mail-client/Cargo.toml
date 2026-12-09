@@ -17,8 +17,9 @@ authors = ["Po Hsuan Lai <pohsuanlai0208@gmail.com>"]
 
 [features]
 # What a front end's tests build a client with (`Client::inline`): off in the program.
-# `mail-net/testing` and tokio's `test-util` are for a client on a paused clock (`ClientConfig::paused`).
-testing = ["mail-store/testing", "mail-core/testing", "mail-net/testing", "tokio/test-util"]
+# `mail-net/testing` and tokio's `test-util` are for a client on a paused clock (`ClientConfig::paused`);
+# `rt-multi-thread` is for the runtime a test hands a client (`testing::shared_runtime`).
+testing = ["mail-store/testing", "mail-core/testing", "mail-net/testing", "tokio/test-util", "tokio/rt-multi-thread"]
 # The desktop's notification service, named for a caller that shows notifications itself.
 desktop = ["mail-agent/desktop"]
 
@@ -51,7 +52,7 @@ log.workspace = true
 thiserror.workspace = true
 parking_lot.workspace = true
 # The watch channel a `Live` is followed through, so an `async` front end can await a change; and
-# the runtime the fetch thread runs the scheduler on (`fetch`).
+# the runtime handle the fetch task runs the scheduler on (`fetch`).
 tokio = { workspace = true, features = ["sync", "rt", "time", "macros"] }
 # Another process's commits are heard by watching the store's file (`external`). The version the app already locks.
 notify = { version = "8.2" }

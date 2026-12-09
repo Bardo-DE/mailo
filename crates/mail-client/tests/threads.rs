@@ -22,7 +22,10 @@ fn mailo_threads() -> Vec<String> {
 #[test]
 fn a_dropped_client_leaves_no_thread_behind() {
     assert_eq!(mailo_threads(), Vec::<String>::new(), "before");
-    let client = Client::open(in_memory().into(), ClientConfig::default());
+    let client = Client::open(
+        in_memory().into(),
+        ClientConfig::new(mail_client::testing::shared_runtime()),
+    );
     // A thread takes its name once it runs, so the names show a moment after `open`.
     until(|| !mailo_threads().is_empty());
     assert!(!mailo_threads().is_empty(), "an open client has threads");

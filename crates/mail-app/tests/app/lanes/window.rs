@@ -160,7 +160,10 @@ pub struct Clients(Arc<Mutex<Vec<mail_client::WeakClient>>>);
 
 impl Clients {
     fn open(&self, store: Arc<SqliteStore>) -> mail_client::Client {
-        let client = mail_client::Client::open(store, mail_client::ClientConfig::default());
+        let client = mail_client::Client::open(
+            store,
+            mail_client::ClientConfig::new(mail_client::testing::shared_runtime()),
+        );
         held(&self.0).push(client.downgrade());
         client
     }

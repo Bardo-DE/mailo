@@ -15,8 +15,11 @@
 //! - **Clock** (`mailo-clock`) marks stale what reads the clock when a snooze ends (`clock`).
 //! - **External** (`mailo-external`) watches the store's file for another process's commits
 //!   (`external`).
-//! - **Fetch** (`mailo-fetch`), once a caller asks for mail to be fetched ([`Client::fetch`]),
-//!   runs the scheduler that fetches it, on a runtime of its own (`fetch`).
+//!
+//! Once a caller asks for mail to be fetched ([`Client::fetch`]), the scheduler that fetches it
+//! is a task on the program's runtime, the [`tokio::runtime::Handle`] the client was given
+//! (`fetch`). The client starts no runtime and no thread for it; a stop ends the task and waits
+//! for the passes it started.
 //!
 //! A value is in the queue at most once, and read by at most one thread at a time; one that goes
 //! stale while it is read is read again when that reading ends. So the queue is never longer than
@@ -51,6 +54,9 @@ const AT_MOST: Duration = Duration::from_millis(150);
 /// How a [`Client`] is made.
 #[derive(Clone)]
 pub struct ClientConfig {
+    /// The program's runtime: what fetching runs on, and what servers are reached on when the
+    /// program has not said otherwise. A client starts none of its own.
+    pub runtime: tokio::runtime::Handle,
     /// What time it is, for what reads the clock (a snooze ending, a scheduled send).
     pub clock: Clock,
     /// Whether to watch the store's file for other processes' commits. Off for a store no other
@@ -61,9 +67,11 @@ pub struct ClientConfig {
     paused: Option<Arc<Mutex<Timestamp>>>,
 }
 
-impl Default for ClientConfig {
-    fn default() -> Self {
+impl ClientConfig {
+    /// A client's config on the system's clock, watching the store's file, running on `runtime`.
+    pub fn new(runtime: tokio::runtime::Handle) -> Self {
         Self {
+            runtime,
             clock: Clock::system(),
             external: true,
             #[cfg(feature = "testing")]
@@ -75,29 +83,18 @@ impl Default for ClientConfig {
 #[cfg(feature = "testing")]
 impl ClientConfig {
     /// A client's config whose time stands still at `at` until [`Client::advance`] moves it: the
-    /// clock says that time on every thread, and the runtime that fetches runs on tokio's paused
-    /// time, which advances only as the client does. A test that waits for time to pass says
-    /// `advance` rather than sleeping.
-    pub fn paused(at: Timestamp) -> Self {
+    /// clock says that time on every thread, and `runtime`, the test's own on tokio's paused
+    /// time and driven by the test ([`crate::testing::paused_runtime`]), advances only as the
+    /// client does. A test that waits for time to pass says `advance` rather than sleeping.
+    pub fn paused(at: Timestamp, runtime: tokio::runtime::Handle) -> Self {
         let now = Arc::new(Mutex::new(at));
         let told = now.clone();
         Self {
             clock: Clock::following(move || *told.lock()),
             paused: Some(now),
-            ..Self::default()
+            ..Self::new(runtime)
         }
     }
-}
-
-/// What a client built by [`ClientConfig::paused`] keeps to move its time by hand.
-#[cfg(feature = "testing")]
-struct Paused {
-    /// The time the client's clock says.
-    now: Arc<Mutex<Timestamp>>,
-    /// The runtime fetching runs on, once it has started, and the end of what holds off its
-    /// auto-advance: a blocking task that lives as long as the sender does, since tokio moves a
-    /// paused runtime's time by itself whenever it is idle and no blocking task is in flight.
-    runtime: Mutex<Option<(tokio::runtime::Handle, tokio::sync::oneshot::Sender<()>)>>,
 }
 
 /// How many times the runtime is turned, with its blocking threads let finish, after
@@ -180,8 +177,15 @@ pub(crate) struct Shared {
     acts: Mutex<Option<std::sync::mpsc::Sender<Asked>>>,
     /// Fetching, once a caller asked for it.
     fetcher: OnceLock<Fetcher>,
-    /// Stops the fetch thread.
-    fetch_stop: Mutex<Option<tokio::sync::oneshot::Sender<Duration>>>,
+    /// Stops the fetch task.
+    fetch_stop: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+    /// Closed once the fetch task and every pass, watch and folder fetch it started have ended:
+    /// what a stop waits on. Each holds a sender ([`crate::fetch::InFlight`]); this one is the
+    /// client's, dropped by the stop before it waits.
+    pub(crate) fetch_alive: Mutex<Option<std::sync::mpsc::Sender<()>>>,
+    fetch_ended: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+    /// The program's runtime, which fetching is a task of.
+    pub(crate) runtime: tokio::runtime::Handle,
     /// Wakes the clock thread to find its next moment again: set, then told.
     clock_poked: Mutex<bool>,
     clock_told: Condvar,
@@ -197,7 +201,7 @@ pub(crate) struct Shared {
     /// How a test moves this client's time by hand ([`Client::advance`]); `None` for a client on a
     /// real clock.
     #[cfg(feature = "testing")]
-    paused: Option<Paused>,
+    paused: Option<Arc<Mutex<Timestamp>>>,
 }
 
 /// A value a caller keeps with a client ([`Client::local`]).
@@ -231,13 +235,10 @@ impl Client {
     pub fn open(store: Arc<SqliteStore>, config: ClientConfig) -> Client {
         let heard = store.subscribe();
         #[cfg_attr(not(feature = "testing"), allow(unused_mut))]
-        let mut made = Shared::new(store, config.clock, false);
+        let mut made = Shared::new(store, config.clock, false, config.runtime);
         #[cfg(feature = "testing")]
         {
-            made.paused = config.paused.map(|now| Paused {
-                now,
-                runtime: Mutex::new(None),
-            });
+            made.paused = config.paused;
         }
         let shared = Arc::new(made);
         let mut threads = Vec::new();
@@ -292,8 +293,12 @@ impl Client {
     /// A client that reads on the thread that asks, at once, and starts no thread: for a test,
     /// whose first look at a value should find it read, and for a caller with no thread to spare.
     /// What the store commits is acted on at [`Client::settle`].
-    pub fn inline(store: Arc<SqliteStore>, clock: Clock) -> Client {
-        let shared = Shared::new(store.clone(), clock, true);
+    pub fn inline(
+        store: Arc<SqliteStore>,
+        clock: Clock,
+        runtime: tokio::runtime::Handle,
+    ) -> Client {
+        let shared = Shared::new(store.clone(), clock, true, runtime);
         let committed = shared.committed.clone();
         let heard = store.subscribe_waking(Arc::new(move || {
             committed.send_modify(|count| *count += 1);
@@ -499,6 +504,11 @@ impl Client {
         &self.0.shared.reach
     }
 
+    /// The program's runtime, which this client was handed.
+    pub(crate) fn runtime(&self) -> &tokio::runtime::Handle {
+        &self.0.shared.runtime
+    }
+
     pub(crate) fn store_arc(&self) -> Arc<SqliteStore> {
         self.0.shared.store.clone()
     }
@@ -532,9 +542,9 @@ impl Client {
     /// nothing and is handed `None`, so the seams are those of the first window to ask and any
     /// later window's are dropped.
     ///
-    /// A client with threads of its own runs it on one, until the client stops. One that reads
-    /// on its caller's thread hands back what to run, on a tokio runtime, for as long as fetching
-    /// should go on.
+    /// A client with threads of its own runs it as a task on its runtime, until the client stops.
+    /// One that reads on its caller's thread hands back what to run, on a tokio runtime, for as
+    /// long as fetching should go on.
     pub fn fetch(&self, seams: Seams) -> Option<FetchRun> {
         let shared = &self.0.shared;
         // Asking reads nothing: the accounts are found by the fetching thread ([`Fetcher::begin`]),
@@ -546,56 +556,36 @@ impl Client {
         if shared.inline {
             return crate::fetch::run(shared.clone()).map(|run| Box::pin(run) as FetchRun);
         }
-        let (stop, stopped) = tokio::sync::oneshot::channel::<Duration>();
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
         *shared.fetch_stop.lock() = Some(stop);
+        // Never sent on: closed when the task and what it started have ended, which is what a
+        // stop waits for.
+        let (ended, ending) = std::sync::mpsc::channel::<()>();
+        *shared.fetch_alive.lock() = Some(ended.clone());
+        *shared.fetch_ended.lock() = Some(ending);
+        let runtime = shared.runtime.clone();
         let shared = shared.clone();
-        let mut builder = tokio::runtime::Builder::new_current_thread();
-        builder.enable_all();
-        #[cfg(feature = "testing")]
-        if shared.paused.is_some() {
-            builder.start_paused(true);
-        }
-        let runtime = builder.build().expect("the system starts a runtime");
-        #[cfg(feature = "testing")]
-        if let Some(paused) = &shared.paused {
-            let (hold, held) = tokio::sync::oneshot::channel::<()>();
-            // Ends when `hold` is dropped, which is when the fetch thread is done with the runtime.
-            runtime.spawn_blocking(move || {
-                // Its only error is `hold` dropped, which is the end it waits for.
-                let _ = held.blocking_recv();
-            });
-            *paused.runtime.lock() = Some((runtime.handle().clone(), hold));
-        }
-        self.0.threads.lock().push(spawn("mailo-fetch", move || {
-            #[cfg(feature = "testing")]
-            let done = shared.clone();
-            // How long a stop gives the passes to end: what `stop` was given, or a short while
-            // when the client is dropped without being stopped.
-            let mut within = Duration::from_millis(500);
-            if let Some(run) = crate::fetch::run(shared) {
-                within = runtime.block_on(async {
-                    tokio::select! {
-                        () = run => within,
-                        // Told to stop, or the client gone.
-                        told = stopped => told.unwrap_or(within),
-                    }
-                });
-            }
-            #[cfg(feature = "testing")]
-            if let Some(paused) = &done.paused {
-                paused.runtime.lock().take();
+        // What the fetching needs of the store is read in the task, never on the asker's thread.
+        runtime.spawn(async move {
+            let _ended = ended;
+            let Some(run) = crate::fetch::run(shared) else {
+                return;
+            };
+            tokio::select! {
+                () = run => {}
+                // Told to stop, or the client gone.
+                _ = stopped => {}
             }
             // Stopped: the scheduler is dropped, and with it the sender of each running pass's
-            // cancel signal, which ends the pass; the runtime then waits, up to `within`, for
-            // the passes and watches on their threads to have ended.
-            runtime.shutdown_timeout(within);
-        }));
+            // cancel signal, which ends the pass; a stop waits for the passes and watches on
+            // their threads to have ended.
+        });
         None
     }
 
     /// Move a paused client's time forward by `by` and let what that releases run: the clock says
-    /// the later time on every thread, the client's clock thread looks again, and the runtime
-    /// fetching runs on is moved by `by` on its paused time, so each timer due in that span fires.
+    /// the later time on every thread, the client's clock thread looks again, and the runtime the
+    /// client was given is moved by `by` on its paused time, so each timer due in that span fires.
     /// Returns once the runtime has been turned enough times for what those timers started to
     /// have run; work a caller's own thread does (a pass held by a gate, say) is the caller's to
     /// wait for.
@@ -605,23 +595,17 @@ impl Client {
     #[cfg(feature = "testing")]
     pub fn advance(&self, by: Duration) {
         let shared = &self.0.shared;
-        let paused = shared
+        let now = shared
             .paused
             .as_ref()
             .expect("only a client built on ClientConfig::paused has time to move");
         {
-            let mut now = paused.now.lock();
+            let mut now = now.lock();
             *now += by;
         }
         shared.poke_clock();
-        let runtime = paused
-            .runtime
-            .lock()
-            .as_ref()
-            .map(|(handle, _)| handle.clone());
-        let Some(runtime) = runtime else { return };
         let (done, finished) = std::sync::mpsc::channel::<()>();
-        runtime.spawn(async move {
+        shared.runtime.spawn(async move {
             tokio::time::advance(by).await;
             for _ in 0..SETTLE {
                 tokio::task::yield_now().await;
@@ -692,14 +676,21 @@ impl Inner {
         // Nothing more is taken; what was given is still applied.
         self.shared.acts.lock().take();
         if let Some(stop) = self.shared.fetch_stop.lock().take() {
-            // A fetch thread that has ended has nothing left to stop.
-            let _ = stop.send(within);
+            // A fetch task that has ended has nothing left to stop.
+            let _ = stop.send(());
         }
         self.shared.queued.notify_all();
         self.shared.poke_clock();
         crate::external::wake(&self.shared);
         // Real time, whatever the client's clock says: these are real threads ending.
         let deadline = std::time::Instant::now() + within;
+        // What the passes stored is committed before the client is: they end once cancelled, and
+        // the channel closes when the task and the last of them has.
+        self.shared.fetch_alive.lock().take();
+        if let Some(ended) = self.shared.fetch_ended.lock().take() {
+            // Its only outcomes are that close and the deadline.
+            let _ = ended.recv_timeout(within);
+        }
         for thread in self.threads.lock().drain(..) {
             while !thread.is_finished() && std::time::Instant::now() < deadline {
                 std::thread::sleep(Duration::from_millis(2));
@@ -751,7 +742,12 @@ pub(crate) fn spawn(name: &str, run: impl FnOnce() + Send + 'static) -> JoinHand
 }
 
 impl Shared {
-    fn new(store: Arc<SqliteStore>, clock: Clock, inline: bool) -> Self {
+    fn new(
+        store: Arc<SqliteStore>,
+        clock: Clock,
+        inline: bool,
+        runtime: tokio::runtime::Handle,
+    ) -> Self {
         Self {
             store,
             clock: parking_lot::RwLock::new(clock),
@@ -769,6 +765,9 @@ impl Shared {
             acts: Mutex::new(None),
             fetcher: OnceLock::new(),
             fetch_stop: Mutex::new(None),
+            fetch_alive: Mutex::new(None),
+            fetch_ended: Mutex::new(None),
+            runtime,
             clock_poked: Mutex::new(false),
             clock_told: Condvar::new(),
             reach: OnceLock::new(),

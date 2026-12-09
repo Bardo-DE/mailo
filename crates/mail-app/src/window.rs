@@ -31,7 +31,10 @@ pub fn open(
     // worker's snapshot.
     SqliteStore::reserve_reader_for_this_thread();
     // The one client every window reads mail through, reaching the servers as the program does.
-    let client = mail_client::Client::open(store.clone(), mail_client::ClientConfig::default());
+    let client = mail_client::Client::open(
+        store.clone(),
+        mail_client::ClientConfig::new(mail_os::process::runtime().handle().clone()),
+    );
     // The watch is lent the window's own `Wanted`, so its passes fetch around what the window is
     // showing and leave what it is opening to it.
     if stays {

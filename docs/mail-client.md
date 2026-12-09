@@ -85,11 +85,14 @@ impl Client {
     the writer.
   - `mailo-changes`: hears commits, marks entries dirty, queues recomputes.
   - `mailo-clock`: marks stale what reads the clock when a snooze ends.
-  - `mailo-fetch`: the scheduler (`mail_core::engine::schedule`), once a caller asks for mail to be
-    fetched, on a current-thread runtime of its own. Passes, watches and folder fetches run on
-    its blocking threads.
-  - Network commands (`server_search`, `fetch_body`, `discover`, `unsubscribe`) run as tasks on
-    the runtime `edge::runtime()` is today, which moves into `Client`.
+  - No thread or runtime for fetching: the scheduler (`mail_core::engine::schedule`), once a
+    caller asks for mail to be fetched, is a task on the program's runtime, the `Handle` the
+    client is given (`ClientConfig::runtime`). Passes, watches and folder fetches run on that
+    runtime's blocking threads. A stop ends the task and waits, up to its bound, for it and for
+    those passes to finish.
+  - The client builds no runtime: the program hands it the one in `mail_os::process`, and a test
+    its own (`mail_client::testing::shared_runtime`, or `paused_runtime` for `ClientConfig::paused`).
+    A client never told how to reach servers reaches them on that handle with no keyring.
 - Shutdown closes the queues, lets a write in progress finish, drops read jobs and joins the
   threads within a bound. On macOS the `Client` lives in `main`, not in a window.
 
@@ -182,7 +185,7 @@ pub fn use_live<Q: Query>(key: impl FnMut() -> Q + 'static) -> Memo<Snapshot<Q::
 
 ## Testing
 
-- `Client::inline(store, clock)` starts no thread and computes on subscribe, synchronously, so
+- `Client::inline(store, clock, runtime)` starts no thread and computes on subscribe, synchronously, so
   SSR tests see data on the first render; what the store has committed since is acted on at
   `client.settle()`. `client.idle()` says nothing is queued or running. `ClientConfig::clock`
   takes the harness clock.
@@ -218,8 +221,8 @@ Each leaves the app working.
    tell), and shows it again when the list is read at that generation or the op is refused. The
    undo stack and the toast stay the window's, filled in when the ticket is answered. Settings,
    labels, views, VIPs and sends become commands with stage 4.
-3. Fetching moves into the client. `Client::fetch(Seams)` starts the one scheduler, on
-   `mailo-fetch` (an inline client hands back the future for its caller to run). What reaches a
+3. Fetching moves into the client. `Client::fetch(Seams)` starts the one scheduler, as a
+   task on the client's runtime (an inline client hands back the future for its caller to run). What reaches a
    server is lent as `Seams` (pass, watch, pushers, daemon, who schedules, folder fetch, timing):
    the window builds them from its contexts, so a test lends its own. Every account's link, the
    offer beside a failed pass and each folder fetched on opening are one `Fetched` value behind a

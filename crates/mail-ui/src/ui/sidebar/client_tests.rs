@@ -63,7 +63,10 @@ fn window(
         vec![("Mail".to_owned(), SpaceLook::default(), Mail::of(shown))],
         0,
     );
-    let client = mail_client::Client::open(store.clone(), mail_client::ClientConfig::default());
+    let client = mail_client::Client::open(
+        store.clone(),
+        mail_client::ClientConfig::new(mail_client::testing::shared_runtime()),
+    );
     let mut dom = VirtualDom::new(App)
         .with_root_context(spaces)
         .with_root_context(client);

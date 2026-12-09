@@ -18,7 +18,7 @@ use mail_logic::account::{RemoveError, Setup};
 use mail_logic::accounts::Configured;
 use mail_store::SqliteStore;
 use std::future::Future;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 /// How a client reaches servers: the [`Mail`] the program makes over a store, with what it was
 /// started with.
@@ -54,19 +54,22 @@ impl Client {
 #[derive(Clone, Copy, Debug)]
 pub struct Net<'a>(&'a Client);
 
-/// The runtime a client never told how to reach servers waits on.
-static UNREACHED: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
-
 /// Said once, by the first call made on a client never told how to reach servers.
 static UNREACHED_SAID: std::sync::Once = std::sync::Once::new();
 
-/// The [`Mail`] over `store`, as `reach` says, or with no keyring when nothing does.
+/// The [`Mail`] over `store`, as `reach` says, or with no keyring, on the client's `runtime`, when
+/// nothing does.
 ///
 /// A program always says ([`Client::reach`]), so a client that was not told is a program that
 /// forgot to, and every sign-in it attempts will fail for want of a keyring: said once in the
 /// log, and a debug build stops. A test, which wants exactly that of a call it did not fake, is
 /// built with the `testing` feature and is neither.
-fn mail_over(reach: Option<&Reach>, store: Arc<SqliteStore>, clock: Clock) -> Mail {
+fn mail_over(
+    reach: Option<&Reach>,
+    store: Arc<SqliteStore>,
+    clock: Clock,
+    runtime: &tokio::runtime::Handle,
+) -> Mail {
     match reach {
         Some(reach) => (reach.0)(store).with_clock(clock),
         None => {
@@ -80,15 +83,7 @@ fn mail_over(reach: Option<&Reach>, store: Arc<SqliteStore>, clock: Clock) -> Ma
                 false,
                 "a client was asked to reach servers before the program said how (Client::reach)"
             );
-            let runtime = UNREACHED.get_or_init(|| {
-                tokio::runtime::Builder::new_multi_thread()
-                    .worker_threads(1)
-                    .thread_name("mailo-unreached")
-                    .enable_all()
-                    .build()
-                    .expect("a runtime for a client that reaches no server")
-            });
-            Mail::new(store, runtime.handle().clone())
+            Mail::new(store, runtime.clone())
                 .with_vault(mail_secrets::Vault::unavailable())
                 .with_clock(clock)
         }
@@ -114,7 +109,7 @@ impl crate::client::Shared {
         // A client not yet told how to reach servers makes one each time, so it keeps nothing
         // that a later `Client::reach` would have to replace.
         if self.reach.get().is_none() {
-            return mail_over(None, self.store_arc(), self.clock());
+            return mail_over(None, self.store_arc(), self.clock(), &self.runtime);
         }
         let mut kept = self.mail.lock();
         let now = self.now();
@@ -123,7 +118,12 @@ impl crate::client::Shared {
         {
             return mail.clone();
         }
-        let mail = mail_over(self.reach.get(), self.store_arc(), self.clock());
+        let mail = mail_over(
+            self.reach.get(),
+            self.store_arc(),
+            self.clock(),
+            &self.runtime,
+        );
         *kept = Some((now, mail.clone()));
         mail
     }
@@ -220,9 +220,9 @@ impl Net<'_> {
             .map_err(|why| why.to_string())
     }
 
-    /// The runtime servers are reached on.
+    /// The runtime servers are reached on: the program's, which the client was handed.
     pub fn runtime(&self) -> tokio::runtime::Handle {
-        self.mail().runtime().clone()
+        self.0.runtime().clone()
     }
 
     /// Run the future `work` makes on a thread of its own, waiting on [`Net::runtime`] there, and
@@ -261,8 +261,9 @@ impl Net<'_> {
     pub fn pass(&self) -> crate::fetch::Pass {
         let reach = self.0.reached().get().cloned();
         let client = self.0.downgrade();
+        let runtime = self.runtime();
         Arc::new(move |store, _now, account, hooks| {
-            let mail = mail_over(reach.as_ref(), store, clock_of(&client));
+            let mail = mail_over(reach.as_ref(), store, clock_of(&client), &runtime);
             Self::wait(&mail, mail.sync().run_due(&[account], hooks)).map_err(String::from)
         })
     }
@@ -271,8 +272,9 @@ impl Net<'_> {
     pub fn listen(&self) -> crate::fetch::Listen {
         let reach = self.0.reached().get().cloned();
         let client = self.0.downgrade();
+        let runtime = self.runtime();
         Arc::new(move |store, account, stop, hold, heard| {
-            let mail = mail_over(reach.as_ref(), store, clock_of(&client));
+            let mail = mail_over(reach.as_ref(), store, clock_of(&client), &runtime);
             Self::wait(
                 &mail,
                 mail.sync().listen(
@@ -563,7 +565,14 @@ mod tests {
     #[test]
     fn a_client_never_told_how_to_reach_servers_says_so_once_and_still_answers() {
         let store = Arc::new(mail_store::testing::in_memory());
-        let client = Client::inline(store, mail_core::mail::Clock::system());
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let client = Client::inline(
+            store,
+            mail_core::mail::Clock::system(),
+            runtime.handle().clone(),
+        );
         let _ = client.net().vault();
         let _ = client.net().vault();
         assert!(UNREACHED_SAID.is_completed());
@@ -574,13 +583,13 @@ mod tests {
     #[test]
     fn the_config_directory_is_the_one_the_program_made_its_mail_with() {
         let store = Arc::new(mail_store::testing::in_memory());
-        let client = Client::inline(store, mail_core::mail::Clock::system());
-        assert_eq!(client.config_dir(), None, "not reached yet");
-
         let runtime = tokio::runtime::Builder::new_current_thread()
             .build()
             .unwrap();
         let handle = runtime.handle().clone();
+        let client = Client::inline(store, mail_core::mail::Clock::system(), handle.clone());
+        assert_eq!(client.config_dir(), None, "not reached yet");
+
         let dir = std::path::PathBuf::from("/nowhere/mailo-config");
         let given = dir.clone();
         client.reach(Reach::new(move |store| {
