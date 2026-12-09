@@ -3,6 +3,7 @@
 //! Account… asks before it removes and then goes back, and the window opens on the page when the
 //! main window asks for it.
 
+use crate::settings::window::account::Seams;
 use crate::ui::fixtures::{
     INSIDE_THE_SHELL, Seen, Work, click, dispatching, drain_seen, press, rebuild_into, work,
 };
@@ -14,7 +15,6 @@ use mail_proto::Storage;
 use mail_ui_kit::data::account_rows;
 use mail_ui_kit::settings_at::{SettingsAsked, SettingsAt};
 use mail_ui_kit::view::PageId;
-use mail_ui_settings::settings::account::Seams;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -337,7 +337,7 @@ fn a_servers_answer_about_storage_is_kept_and_a_failure_is_not() {
     let client = crate::ui::fixtures::client(&built.store);
     let account = poh(&built);
     let calls = Arc::new(Mutex::new(0usize));
-    let ask = |fail_first: bool| -> mail_ui_settings::settings::account::ReadStorage {
+    let ask = |fail_first: bool| -> crate::settings::window::account::ReadStorage {
         let calls = calls.clone();
         Arc::new(move |_, _| {
             let mut calls = calls.lock().unwrap();
@@ -351,13 +351,13 @@ fn a_servers_answer_about_storage_is_kept_and_a_failure_is_not() {
             }))
         })
     };
-    let kept = mail_ui_settings::settings::account::remembered(ask(false), Duration::from_secs(60));
+    let kept = crate::settings::window::account::remembered(ask(false), Duration::from_secs(60));
     assert!(kept(client.clone(), account.clone()).unwrap().is_some());
     assert!(kept(client.clone(), account.clone()).unwrap().is_some());
     assert_eq!(*calls.lock().unwrap(), 1, "the second look did not ask");
 
     *calls.lock().unwrap() = 0;
-    let forgotten = mail_ui_settings::settings::account::remembered(ask(false), Duration::ZERO);
+    let forgotten = crate::settings::window::account::remembered(ask(false), Duration::ZERO);
     #[expect(
         clippy::let_underscore_must_use,
         reason = "forgetting twice must not fail the second time; what it returns is not the point"
@@ -375,8 +375,7 @@ fn a_servers_answer_about_storage_is_kept_and_a_failure_is_not() {
     );
 
     *calls.lock().unwrap() = 0;
-    let failing =
-        mail_ui_settings::settings::account::remembered(ask(true), Duration::from_secs(60));
+    let failing = crate::settings::window::account::remembered(ask(true), Duration::from_secs(60));
     assert!(failing(client.clone(), account.clone()).is_err());
     assert!(failing(client, account).unwrap().is_some());
     assert_eq!(*calls.lock().unwrap(), 2, "a failure is not kept");
@@ -388,14 +387,14 @@ async fn a_server_that_does_not_answer_in_time_leaves_storage_unsaid() {
     let built = work();
     let client = crate::ui::fixtures::client(&built.store);
     let account = poh(&built);
-    let slow: mail_ui_settings::settings::account::ReadStorage = Arc::new(|_, _| {
+    let slow: crate::settings::window::account::ReadStorage = Arc::new(|_, _| {
         std::thread::sleep(Duration::from_millis(600));
         Ok(Some(Storage { used: 1, limit: 2 }))
     });
-    let fast: mail_ui_settings::settings::account::ReadStorage =
+    let fast: crate::settings::window::account::ReadStorage =
         Arc::new(|_, _| Ok(Some(Storage { used: 1, limit: 2 })));
     assert_eq!(
-        mail_ui_settings::settings::account::asked_within(
+        crate::settings::window::account::asked_within(
             Duration::from_millis(50),
             slow,
             client.clone(),
@@ -406,7 +405,7 @@ async fn a_server_that_does_not_answer_in_time_leaves_storage_unsaid() {
         "a slow server is not waited for"
     );
     assert!(
-        mail_ui_settings::settings::account::asked_within(
+        crate::settings::window::account::asked_within(
             Duration::from_secs(30),
             fast,
             client,

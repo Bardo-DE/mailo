@@ -14,18 +14,30 @@ set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
 
 fail=0
-# The crates the window is made of, for the one rule that reads their sources.
-FEATURES=(mail-ui-reader mail-ui-compose mail-ui-list mail-ui-settings)
+# The window's parts: the kit, and the feature modules of `mail-ui` drawn over it.
+FEATURES=(reader compose list settings)
 WINDOW_SRC=(crates/mail-ui-kit/src)
-for crate in "${FEATURES[@]}"; do WINDOW_SRC+=("crates/$crate/src"); done
+for part in "${FEATURES[@]}"; do WINDOW_SRC+=("crates/mail-ui/src/$part"); done
+
+# A feature module reaches neither another feature module nor the shell (`crate::ui`) that holds
+# them: what one asks of another goes through the kit's intents and the shell's props, so each can
+# be read, and changed, alone. Comment lines are not code.
+for part in "${FEATURES[@]}"; do
+  others=$(printf '%s\n' "${FEATURES[@]}" | grep -vx "$part" | paste -sd'|')
+  if grep -rnE "crate::($others|ui|handoff)\b" "crates/mail-ui/src/$part" --include='*.rs' \
+    | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//'; then
+    echo "mail-ui's $part reaches another feature module or the shell: go through the kit's intents or the shell's props (scripts/check-source.sh)"
+    fail=1
+  fi
+done
 
 # Within the window, anyview is named by the reader's attachment code only
-# (`mail-ui-reader`'s `reading`), behind the `anyview` feature: the strip's thumbnail, Peek's card, and the adapter
+# (`mail-ui`'s `reader::reading`), behind the `anyview` feature: the strip's thumbnail, Peek's card, and the adapter
 # between them.
 if grep -rnE '\banyview_(core|peek)\b' crates --include='*.rs' \
-  | grep -vE '^crates/mail-ui-reader/src/reading/(anyview|thumb|peek/part)\.rs:|^crates/mail-app/tests/app/native_anyview\.rs:' \
+  | grep -vE '^crates/mail-ui/src/reader/reading/(anyview|thumb|peek/part)\.rs:|^crates/mail-app/tests/app/native_anyview\.rs:' \
   | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//'; then
-  echo "anyview_core and anyview_peek belong to mail-ui-reader's reading/anyview.rs, thumb.rs and peek/part.rs: see scripts/check-source.sh"
+  echo "anyview_core and anyview_peek belong to mail-ui's reader/reading/anyview.rs, thumb.rs and peek/part.rs: see scripts/check-source.sh"
   fail=1
 fi
 
@@ -146,7 +158,7 @@ done
 # what it needs (a `Mail` over the client) and never names them. No window crate, `mail-ui-model`
 # included, names the module, alone or inside a grouped `use mail_os::{...}`.
 if grep -rlPz 'mail_os\s*::\s*(process\b|\{(?:[^{}]|\{[^{}]*\})*\bprocess\b)' \
-  crates/mail-ui crates/mail-ui-model crates/mail-ui-kit crates/mail-ui-reader crates/mail-ui-compose crates/mail-ui-list crates/mail-ui-settings --include='*.rs'; then
+  crates/mail-ui crates/mail-ui-model crates/mail-ui-kit --include='*.rs'; then
   echo "the window names mail_os::process: that is the program's (crates/mail-os/src/process.rs); take what it needs from the client it is handed"
   fail=1
 fi

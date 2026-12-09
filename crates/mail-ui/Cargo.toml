@@ -13,10 +13,19 @@ authors = ["Po Hsuan Lai <pohsuanlai0208@gmail.com>"]
 [features]
 # What `mail-app`'s integration tests drive the window with (`testing`): off in the program.
 testing = ["dep:ui-harness"]
-# anyview's previews in the reader (`mail-ui-reader`'s `anyview`), named by `mail-app`.
-anyview = ["mail-ui-reader/anyview"]
+# anyview's previews in the reader (`mail-ui`'s reader, behind `anyview`), named by `mail-app`.
+anyview = ["dep:anyview-peek", "dep:anyview-core"]
 
 [dependencies]
+mail-mime.workspace = true
+email-headers.workspace = true
+email-quote.workspace = true
+reqwest = { workspace = true, features = ["rustls-no-provider", "json", "charset", "http2"] }
+anyview-core = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2", optional = true }
+anyview-peek = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2", default-features = false, features = ["pane"], optional = true }
+mime.workspace = true
+settings-types.workspace = true
+toml.workspace = true
 # The folder Open writes a part into before the system opens it (`reading/peek/part.rs`): made
 # fresh for each run, named so no one can guess it, and only its owner's.
 tempfile.workspace = true
@@ -41,15 +50,11 @@ mail-ui-model.workspace = true
 # The window below its parts: its shell state, hooks, motion and shared controls.
 mail-ui-kit.workspace = true
 # The reader: a conversation drawn, and what is drawn from one, beside the window's other parts.
-mail-ui-reader.workspace = true
 # The composer: a message being written, beside the reader and below the window.
-mail-ui-compose.workspace = true
 # The list: its pane, rows, pages, search header and saved-view sheet, beside the reader and the
 # composer and below the window.
-mail-ui-list.workspace = true
 # Settings: its window of pages, the rules and the address book's page, beside the other parts and
 # below the window.
-mail-ui-settings.workspace = true
 # The OpenPGP and S/MIME halves are features of the library; this crate uses both.
 email-crypto = { workspace = true, features = ["openpgp", "smime"] }
 mail-proto.workspace = true
@@ -118,6 +123,7 @@ mail-appkit.workspace = true
 ignored = ["mail-ui"]
 
 [dev-dependencies]
+tempfile.workspace = true
 # The headers and receipts the window's tests read (`reader_tests`).
 email-headers.workspace = true
 # `RemoteImages`, which the cache tests start from.
@@ -126,10 +132,6 @@ email-sanitize.workspace = true
 mail-ui = { path = ".", features = ["testing"] }
 # The doubles the kit's hooks are driven with (a host that records its asks, a dialog that answers).
 mail-ui-kit = { workspace = true, features = ["testing"] }
-mail-ui-reader = { workspace = true, features = ["testing"] }
-mail-ui-compose = { workspace = true, features = ["testing"] }
-mail-ui-list = { workspace = true, features = ["testing"] }
-mail-ui-settings = { workspace = true, features = ["testing"] }
 # The values a test starts from (`mail_domain::testing`): the program never has them.
 mail-domain = { workspace = true, features = ["testing"] }
 # `add_account::ListKey` and `sign_in::SignInError`, which the add-account tests name.

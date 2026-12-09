@@ -1,4 +1,4 @@
-//! Tests of `mail-ui-reader` that seed a store or mount the whole window: they run over the
+//! Tests of the reader (`crate::reader`) that seed a store or mount the whole window: they run over the
 //! window's fixtures (`ui::fixtures`), which the reader cannot have.
 
 mod calendar_fake_tests;

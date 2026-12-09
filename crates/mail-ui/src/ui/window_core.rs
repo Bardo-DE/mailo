@@ -5,8 +5,8 @@
 //! takes a default one, and the reply's desk needs the Spaces that call makes.
 
 use super::frame;
+use crate::compose::composer::{self, Desk};
 use dioxus::prelude::*;
-use mail_ui_compose::compose::{self, Desk};
 use mail_ui_kit::space::{Handle, Spaces};
 use mail_ui_kit::today::Today;
 use mail_ui_kit::view::Shell;
@@ -25,7 +25,7 @@ pub(super) struct WindowCore {
 pub(super) fn use_window_core() -> WindowCore {
     let keys = actions::use_registered();
     hover::use_hover();
-    motion::use_motion_resending(mail_ui_compose::compose::send_again);
+    motion::use_motion_resending(crate::compose::composer::send_again);
     mail_ui_kit::frame_selection::use_selections();
     WindowCore { keys }
 }
@@ -41,8 +41,8 @@ pub(super) fn use_window_desk(
     today: Signal<Today>,
     dirs: Option<WindowDirs>,
 ) -> Desk {
-    let desk = compose::use_desk(today, spaces, dirs);
-    compose::use_test_dictionaries();
+    let desk = composer::use_desk(today, spaces, dirs);
+    composer::use_test_dictionaries();
     frame::use_followed_configuration(shell, spaces, handle, core.keys);
     desk
 }

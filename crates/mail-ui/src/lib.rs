@@ -11,7 +11,11 @@
 //! shows and the state it moves through without drawing are `mail-ui-model`'s. The seams with the platform that draw nothing, and
 //! what is said of a finished import, export or push, are `mail-os`'s.
 
+pub mod compose;
 pub mod handoff;
+pub mod list;
+pub mod reader;
+pub mod settings;
 #[cfg(feature = "testing")]
 pub mod testing;
 pub mod ui;

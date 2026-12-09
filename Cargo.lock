@@ -5370,10 +5370,8 @@ dependencies = [
  "mail-mime",
  "mail-os",
  "mail-ui",
- "mail-ui-compose",
  "mail-ui-kit",
  "mail-ui-model",
- "mail-ui-reader",
  "pdfrum",
  "settings-store-fs",
  "settings-types",
@@ -5848,6 +5846,8 @@ dependencies = [
  "account-core",
  "account-provider",
  "account-sheet",
+ "anyview-core",
+ "anyview-peek",
  "base-url",
  "base64 0.23.1",
  "blitz-dom",
@@ -5856,6 +5856,7 @@ dependencies = [
  "dioxus-ssr",
  "email-crypto",
  "email-headers",
+ "email-quote",
  "email-sanitize",
  "image",
  "jiff",
@@ -5867,24 +5868,25 @@ dependencies = [
  "mail-client",
  "mail-domain",
  "mail-logic",
+ "mail-mime",
  "mail-os",
  "mail-pim",
  "mail-proto",
  "mail-ui",
- "mail-ui-compose",
  "mail-ui-kit",
- "mail-ui-list",
  "mail-ui-model",
- "mail-ui-reader",
- "mail-ui-settings",
+ "mime",
  "pdfrum",
  "rand 0.8.8",
  "regex",
+ "reqwest",
  "serde",
  "serde_json",
  "settings-store-fs",
+ "settings-types",
  "tempfile",
  "tokio",
+ "toml",
  "ui-blitz",
  "ui-components",
  "ui-harness",
@@ -5896,32 +5898,6 @@ dependencies = [
  "uuid",
  "webbrowser",
  "zbus",
-]
-
-[[package]]
-name = "mail-ui-compose"
-version = "0.1.0"
-dependencies = [
- "base64 0.23.1",
- "dioxus",
- "email-crypto",
- "jiff",
- "keymap",
- "log",
- "mail-client",
- "mail-domain",
- "mail-logic",
- "mail-mime",
- "mail-os",
- "mail-ui-kit",
- "mail-ui-model",
- "mime",
- "serde",
- "tempfile",
- "tokio",
- "ui-blitz",
- "ui-components",
- "unicode-segmentation",
 ]
 
 [[package]]
@@ -5969,27 +5945,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mail-ui-list"
-version = "0.1.0"
-dependencies = [
- "dioxus",
- "dioxus-ssr",
- "jiff",
- "keymap",
- "log",
- "mail-client",
- "mail-domain",
- "mail-logic",
- "mail-proto",
- "mail-ui-kit",
- "mail-ui-model",
- "regex",
- "tokio",
- "ui-components",
- "uuid",
-]
-
-[[package]]
 name = "mail-ui-model"
 version = "0.1.0"
 dependencies = [
@@ -6019,69 +5974,6 @@ dependencies = [
  "toml",
  "url",
  "uuid",
-]
-
-[[package]]
-name = "mail-ui-reader"
-version = "0.1.0"
-dependencies = [
- "account-calendar",
- "anyview-core",
- "anyview-peek",
- "base64 0.23.1",
- "blitz-dom",
- "dioxus",
- "dioxus-native-dom",
- "email-crypto",
- "email-headers",
- "email-quote",
- "image",
- "jiff",
- "keymap",
- "log",
- "mail-appkit",
- "mail-client",
- "mail-domain",
- "mail-logic",
- "mail-mime",
- "mail-os",
- "mail-pim",
- "mail-ui-kit",
- "mail-ui-model",
- "reqwest",
- "tempfile",
- "tokio",
- "ui-blitz",
- "ui-components",
- "uuid",
-]
-
-[[package]]
-name = "mail-ui-settings"
-version = "0.1.0"
-dependencies = [
- "account-calendar",
- "account-provider",
- "dioxus",
- "jiff",
- "keymap",
- "log",
- "mail-client",
- "mail-domain",
- "mail-logic",
- "mail-os",
- "mail-pim",
- "mail-proto",
- "mail-ui-kit",
- "mail-ui-model",
- "serde",
- "settings-types",
- "tokio",
- "toml",
- "ui-blitz",
- "ui-components",
- "ui-host-hooks",
- "ui-settings",
 ]
 
 [[package]]

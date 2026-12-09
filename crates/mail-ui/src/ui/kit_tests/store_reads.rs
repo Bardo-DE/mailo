@@ -6,10 +6,7 @@
 #[test]
 fn the_files_that_draw_ask_the_store_nothing() {
     let files = [
-        (
-            "list.rs",
-            include_str!("../../../../mail-ui-list/src/list.rs"),
-        ),
+        ("list.rs", include_str!("../../list/pane.rs")),
         ("window/root.rs", include_str!("../window/root.rs")),
         (
             "fetching/mod.rs",
@@ -19,17 +16,11 @@ fn the_files_that_draw_ask_the_store_nothing() {
             "menus/mod.rs",
             include_str!("../../../../mail-ui-kit/src/menus/mod.rs"),
         ),
-        (
-            "views.rs",
-            include_str!("../../../../mail-ui-list/src/views.rs"),
-        ),
-        (
-            "organise.rs",
-            include_str!("../../../../mail-ui-list/src/organise.rs"),
-        ),
+        ("views.rs", include_str!("../../list/views.rs")),
+        ("organise.rs", include_str!("../../list/organise.rs")),
         (
             "reading/mod.rs",
-            include_str!("../../../../mail-ui-reader/src/reading/mod.rs"),
+            include_str!("../../reader/reading/mod.rs"),
         ),
     ];
     for (name, source) in files {

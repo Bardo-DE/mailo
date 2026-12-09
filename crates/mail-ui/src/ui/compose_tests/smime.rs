@@ -7,11 +7,11 @@ use mail_client::testing::Store;
 use rand::SeedableRng;
 
 use super::*;
+use crate::compose::composer::protection::{Protection, items, label, pick};
+use crate::compose::composer::seal::SealBar;
 use crate::ui::fixtures::smime_support::{Person, identity, pki, rng};
 use crate::ui::fixtures::{Seen, acct_account, click, rebuild_into, seeded};
 use mail_client::testing::SqliteStore;
-use mail_ui_compose::compose::protection::{Protection, items, label, pick};
-use mail_ui_compose::compose::seal::SealBar;
 use std::sync::Arc;
 
 thread_local! {
@@ -169,7 +169,7 @@ async fn the_row_offers_both_schemes_in_one_menu_and_saves_the_choice() {
         .dom
         .in_runtime(|| pick(&mut page.write(), "smime-sign-encrypt"));
     window.dom.in_runtime(|| {
-        mail_ui_compose::compose::life::save(
+        crate::compose::composer::life::save(
             &crate::ui::fixtures::client(&store),
             &mut page.write(),
             jiff::Timestamp::now(),
@@ -274,7 +274,7 @@ fn a_locked_openpgp_key_is_known_by_the_sends_typed_error() {
     let draft = asking(&store, Some(Mode::Sign), None);
 
     // The data side's answer, typed: the key, whether or not a passphrase was asked for.
-    let refused = mail_ui_compose::compose::life::queue(
+    let refused = crate::compose::composer::life::queue(
         &crate::ui::fixtures::client(&store),
         &secrets.clone(),
         &mail_logic::protection::no_passphrase,
@@ -287,7 +287,7 @@ fn a_locked_openpgp_key_is_known_by_the_sends_typed_error() {
 
     // Given one, and the wrong one, it is still that key: the window says "try again".
     let wrong = |_: Fingerprint| Some("not the words".to_owned());
-    let refused = mail_ui_compose::compose::life::queue(
+    let refused = crate::compose::composer::life::queue(
         &crate::ui::fixtures::client(&store),
         &secrets.clone(),
         &wrong,

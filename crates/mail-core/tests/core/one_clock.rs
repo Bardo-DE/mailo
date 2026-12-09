@@ -21,7 +21,7 @@ const ALLOWED: &[(&str, &str)] = &[
         "reads a typed `2026-10-08 09:00`",
     ),
     (
-        "mail-ui-reader/src/calendar/flow.rs",
+        "mail-ui/src/reader/calendar/flow.rs",
         "reads a typed `2026-11-02 14:30`, the new time Propose New Time takes",
     ),
     (
@@ -29,7 +29,7 @@ const ALLOWED: &[(&str, &str)] = &[
         "reads a typed vacation instant",
     ),
     (
-        "mail-ui-settings/src/rules/away.rs",
+        "mail-ui/src/settings/rules/away.rs",
         "writes a kept instant back into a field that reads it again",
     ),
     (

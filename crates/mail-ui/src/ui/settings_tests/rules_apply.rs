@@ -1,11 +1,11 @@
 //! Applying rules to existing mail asks first when a rule would send.
 
+use crate::settings::rules::apply::apply_or_ask;
 use crate::ui::fixtures::{acct_account, seeded, thread_like};
 use dioxus::prelude::*;
 use mail_domain::ThreadId;
 use mail_domain::{AfterMatch, Filter, Rule, RuleAction, RuleId, RuleState};
 use mail_ui_kit::view::Shell;
-use mail_ui_settings::rules::apply::apply_or_ask;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 

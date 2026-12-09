@@ -43,7 +43,7 @@ fn pushed(built: &Work, made: &Signature) -> (VirtualDom, Seen) {
         &mut dom,
         seen.one(
             "id",
-            &mail_ui_settings::settings::account_list::row_id("signatures-pane", &account),
+            &crate::settings::window::account_list::row_id("signatures-pane", &account),
         ),
     );
     let seen = seen.merge(picked).merge(drain_seen(&mut dom));

@@ -6,6 +6,8 @@ use super::calendar_fake_tests::Fake;
 use super::invite_tests::{
     ME, Open, OpenProps, Saves, far, ics, markup, outbox, put, request, submissions,
 };
+use crate::reader::calendar::Calendars;
+use crate::reader::calendar::flow::{self, Added, Kept};
 use crate::ui::fixtures::client as client_over;
 use crate::ui::fixtures::{Seen, click, dispatching, rebuild_into, seeded, settle_for};
 use account_calendar::When;
@@ -14,8 +16,6 @@ use mail_client::message::Looks;
 use mail_client::testing::{SqliteStore, Store};
 use mail_domain::*;
 use mail_ui_model::copy::controls;
-use mail_ui_reader::calendar::Calendars;
-use mail_ui_reader::calendar::flow::{self, Added, Kept};
 use std::sync::Arc;
 use std::time::Duration;
 

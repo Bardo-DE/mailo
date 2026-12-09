@@ -2,6 +2,9 @@
 //! to test against its local listener, and every fixture below that could reach it stops at
 //! the alert.
 
+use crate::reader::reading::Reader;
+use crate::reader::unsubscribe::head::{Confirm, Phase};
+use crate::reader::unsubscribe::{Offer, archive_from, ask, leave};
 use crate::ui::app::App;
 use crate::ui::fixtures::settle_for;
 use crate::ui::fixtures::{
@@ -16,9 +19,6 @@ use mail_logic::unsubscribe::offer_of;
 use mail_logic::unsubscribe::{Found, Outcome};
 use mail_ui_kit::view::Shell;
 use mail_ui_model::copy::menus::UNSUBSCRIBE;
-use mail_ui_reader::reading::Reader;
-use mail_ui_reader::unsubscribe::head::{Confirm, Phase};
-use mail_ui_reader::unsubscribe::{Offer, archive_from, ask, leave};
 use std::sync::Arc;
 use std::time::Duration;
 use ui_components::prelude::*;
@@ -327,7 +327,7 @@ fn archive_all_is_one_undo_for_the_whole_list() {
         let Handed(store, entries) = consume_context::<Handed>();
         let shell = use_signal(Shell::default);
         use_hook(|| {
-            mail_ui_reader::unsubscribe::archive_list(
+            crate::reader::unsubscribe::archive_list(
                 &crate::ui::fixtures::client(&store),
                 shell,
                 "weekly@rust.test",

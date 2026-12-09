@@ -2,11 +2,11 @@
 //! choosing it puts each member on the message once.
 
 use super::*;
+use crate::compose::composer::page::Float;
+use crate::compose::composer::recipients::{people_items, pick_person, typed};
 use crate::ui::settings_tests::contacts::{ADDED, HEARD, WRITTEN, the_book};
 use mail_client::testing::Store;
 use mail_client::testing::core::contacts::{Group, GroupHome, GroupId};
-use mail_ui_compose::compose::page::Float;
-use mail_ui_compose::compose::recipients::{people_items, pick_person, typed};
 use mail_ui_kit::lines::List;
 
 #[test]

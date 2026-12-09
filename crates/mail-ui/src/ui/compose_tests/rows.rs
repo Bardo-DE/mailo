@@ -6,14 +6,14 @@
 use mail_client::testing::Store;
 
 use super::*;
+use crate::compose::composer::foot::{More, more_items, pick_more, pick_send, send_items};
+use crate::compose::composer::page::Float;
+use crate::compose::composer::props::sends_items;
+use crate::compose::composer::protection::{self, Protection};
+use crate::compose::composer::receipt;
+use crate::compose::composer::remind::{self, Remind};
 use crate::ui::fixtures::{acct_account, seeded};
 use mail_client::testing::SqliteStore;
-use mail_ui_compose::compose::foot::{More, more_items, pick_more, pick_send, send_items};
-use mail_ui_compose::compose::page::Float;
-use mail_ui_compose::compose::props::sends_items;
-use mail_ui_compose::compose::protection::{self, Protection};
-use mail_ui_compose::compose::receipt;
-use mail_ui_compose::compose::remind::{self, Remind};
 use mail_ui_kit::lines::List;
 use ui_components::components::menus::item::item::MenuItem as Line;
 
@@ -114,7 +114,7 @@ async fn setting_a_choice_draws_its_row_and_setting_it_back_removes_it() {
         Choice {
             row: "sends",
             set: |page| pick_send(page, "later:tomorrow"),
-            reset: |page| mail_ui_compose::compose::props::pick_sends(page, "now"),
+            reset: |page| crate::compose::composer::props::pick_sends(page, "now"),
         },
         Choice {
             row: "remind",
@@ -221,11 +221,11 @@ async fn bcc_is_written_to_the_draft() {
     window.dom.in_runtime(|| {
         let mut write = page.write();
         write.typed_bcc = "hidden@example.test".to_owned();
-        assert!(mail_ui_compose::compose::recipients::commit_typed(
+        assert!(crate::compose::composer::recipients::commit_typed(
             &mut write,
             List::Bcc
         ));
-        mail_ui_compose::compose::life::save(
+        crate::compose::composer::life::save(
             &crate::ui::fixtures::client(&store),
             &mut write,
             jiff::Timestamp::now(),
@@ -249,7 +249,7 @@ async fn from_is_drawn_only_with_more_than_one_address_to_send_from() {
 fn each_rows_menu_sets_it_back_first() {
     let now = at(0);
     let mut page = page_of("");
-    page.when = mail_ui_compose::compose::page::When::Tomorrow;
+    page.when = crate::compose::composer::page::When::Tomorrow;
     let first = |items: Vec<mail_ui_kit::menu::MenuItem>| {
         items
             .first()
@@ -321,7 +321,7 @@ fn send_menu_and_more_hold_every_choice_once() {
     );
     let mut page = page;
     assert_eq!(pick_more(&mut page, "plain"), More::Done);
-    assert_eq!(page.plain, mail_ui_compose::compose::page::Fold::Open);
+    assert_eq!(page.plain, crate::compose::composer::page::Fold::Open);
     assert_eq!(pick_more(&mut page, "keep"), More::Keep);
     assert_eq!(pick_more(&mut page, "delete"), More::Delete);
     assert_eq!(page.float, Float::Closed);
@@ -396,7 +396,7 @@ async fn delete_draft_can_be_taken_back() {
     );
     let (page, shell, desk) = (window.page(), window.shell, window.desk);
     window.dom.in_scope(dioxus_core::ScopeId::APP, || {
-        mail_ui_compose::compose::delete_draft(page, shell, desk);
+        crate::compose::composer::delete_draft(page, shell, desk);
     });
     window.render();
     assert!(store.draft(draft.id).is_err(), "the draft is still there");
@@ -423,7 +423,7 @@ async fn delete_draft_can_be_taken_back() {
 /// the field takes the mark off, and an address committed there leaves no mark.
 #[test]
 fn what_is_not_an_address_marks_its_field() {
-    use mail_ui_compose::compose::recipients::{commit_typed, typed};
+    use crate::compose::composer::recipients::{commit_typed, typed};
     let (store, _dir) = seeded();
     let mut page = page_of("");
     page.typed_to = "/".to_owned();

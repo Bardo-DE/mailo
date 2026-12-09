@@ -2,12 +2,12 @@
 
 use super::render::with_identities;
 use super::*;
+use crate::compose::composer::desk::Outgoing;
+use crate::compose::composer::life::{self, Anyway, Sent};
+use crate::compose::composer::page::{Float, When};
+use crate::compose::composer::templates::pick;
 use crate::ui::app::App;
 use crate::ui::fixtures::{Work, key, work};
-use mail_ui_compose::compose::desk::Outgoing;
-use mail_ui_compose::compose::life::{self, Anyway, Sent};
-use mail_ui_compose::compose::page::{Float, When};
-use mail_ui_compose::compose::templates::pick;
 
 /// What happens in the window before the page is dressed.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -44,7 +44,7 @@ fn window(dress: impl FnOnce(&mut Page), before: Before) -> (String, Work) {
                 "Here is what moved this week, and what did not.",
             );
             write.float = Float::SaveTemplate("Weekly update".to_owned());
-            mail_ui_compose::compose::templates::save_named(
+            crate::compose::composer::templates::save_named(
                 &crate::ui::fixtures::client(&built.store),
                 &mut write,
                 jiff::Timestamp::now(),
@@ -135,7 +135,7 @@ pub(in crate::ui) fn drawn_states() -> String {
     let (templates, _built) = window(
         |page| {
             type_text(page, "/");
-            assert!(pick(page, mail_ui_compose::compose::templates::START_KEY));
+            assert!(pick(page, crate::compose::composer::templates::START_KEY));
         },
         Before::KeepTemplates,
     );

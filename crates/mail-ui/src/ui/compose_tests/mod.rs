@@ -27,12 +27,12 @@ use dioxus_core::{NoOpMutations, VirtualDom};
 use mail_client::Client;
 use mail_domain::*;
 
+use crate::compose::composer::body::Body;
+use crate::compose::composer::desk::{Desk, use_desk};
+use crate::compose::composer::page::Page;
+use crate::compose::composer::wire::{Heard, hear};
+use crate::compose::composer::{ComposerPage, SendPill, composing};
 use mail_logic::editor::{InputEvent, Node, Person, Pos, Range};
-use mail_ui_compose::compose::body::Body;
-use mail_ui_compose::compose::desk::{Desk, use_desk};
-use mail_ui_compose::compose::page::Page;
-use mail_ui_compose::compose::wire::{Heard, hear};
-use mail_ui_compose::compose::{ComposerPage, SendPill, composing};
 use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_kit::view::Shell;
 
@@ -226,7 +226,7 @@ fn ScheduledRows(shell: Signal<Shell>) -> Element {
     let _ = desk.outbox.read();
     let _ = mail_ui_kit::live::moved();
     let client = mail_ui_kit::live::client();
-    let held = mail_ui_compose::compose::scheduled(&client, &mail_ui_kit::space::Scope::All);
+    let held = crate::compose::composer::scheduled(&client, &mail_ui_kit::space::Scope::All);
     rsx! {
         for listed in held.into_iter().filter(|draft| matches!(draft.state, SendState::Scheduled { .. })).map(Listed::Draft) {
             crate::ui::row::ListRow {

@@ -26,11 +26,11 @@ pub(super) static STYLE: std::sync::LazyLock<&'static str> = std::sync::LazyLock
     Box::leak(
         format!(
             "{shell}{}{menus}{}{}{}{files_accounts}{}{pgp_controls}",
-            mail_ui_list::STYLE,
-            mail_ui_reader::STYLE,
-            mail_ui_compose::STYLE,
-            mail_ui_settings::CONTACTS_STYLE,
-            mail_ui_settings::STYLE
+            crate::list::STYLE,
+            crate::reader::STYLE,
+            crate::compose::STYLE,
+            crate::settings::CONTACTS_STYLE,
+            crate::settings::STYLE
         )
         .into_boxed_str(),
     )

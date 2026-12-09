@@ -6,18 +6,18 @@
 //! and motion state, its toast host and a composer desk for a reply.
 
 use super::note::left;
+use crate::compose::composer::{self, SendPill};
+use crate::reader::reading::{ReaderIn, reading_column};
 use crate::ui::style::STYLE;
 use crate::ui::window_core::{use_window_core, use_window_desk};
 use dioxus::prelude::*;
 use keymap::StandardAction;
 use mail_domain::*;
-use mail_ui_compose::compose::{self, SendPill};
 use mail_ui_kit::actions::{self, Heard};
 use mail_ui_kit::frame::Frame;
 use mail_ui_kit::intent::{Intent, Scope, intent, on_thread};
 use mail_ui_kit::space::Spaces;
 use mail_ui_kit::view::{Shell, Shortcut};
-use mail_ui_reader::reading::{ReaderIn, reading_column};
 use std::sync::Arc;
 use ui_components::components::overlays::inline_banner::InlineBanner;
 use ui_components::prelude::*;
@@ -121,7 +121,7 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
     let on_key = move |event: Event<KeyboardData>| {
         let key = event.key().to_string();
         if shell.read().preview.is_some() {
-            mail_ui_reader::reading::peek_key(shell, keys, &event);
+            crate::reader::reading::peek_key(shell, keys, &event);
             return;
         }
         // Escape clears the marks of a find first, as in the first window.
@@ -132,7 +132,7 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
         }
         if shell.read().raw.is_some() {
             if key == "Escape" {
-                mail_ui_reader::reading::close_raw(shell);
+                crate::reader::reading::close_raw(shell);
             }
             return;
         }
@@ -149,8 +149,8 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
         }
         match intent {
             Some(Intent::Print) => {
-                if let Some(job) = mail_ui_reader::print::job_for(Some(thread)) {
-                    mail_ui_reader::print::print(job);
+                if let Some(job) = crate::reader::print::job_for(Some(thread)) {
+                    crate::reader::print::print(job);
                 }
                 return;
             }
@@ -167,11 +167,11 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
         }
         match intent {
             Some(Intent::Zoom(step)) => {
-                mail_ui_reader::reading::zoom(step);
+                crate::reader::reading::zoom(step);
                 return;
             }
             Some(Intent::Raw(raw)) => {
-                mail_ui_reader::reading::ask_raw(shell, thread, raw);
+                crate::reader::reading::ask_raw(shell, thread, raw);
                 return;
             }
             _ => {}
@@ -184,7 +184,7 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
         match action {
             Shortcut::Back => {
                 if shell.read().composing.is_some() {
-                    compose::park_current(desk, shell);
+                    composer::park_current(desk, shell);
                 }
             }
             Shortcut::TogglePin | Shortcut::Reply | Shortcut::ReplyAll | Shortcut::Forward => {
@@ -211,17 +211,17 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
                 onmounted: mail_ui_kit::host::Host::app_mounted,
                 onkeydown: on_key,
                 if shell.read().preview.is_some() {
-                    mail_ui_reader::reading::PeekView { shell }
+                    crate::reader::reading::PeekView { shell }
                 }
                 if shell.read().raw.is_some() {
-                    mail_ui_reader::reading::RawSheet { shell }
+                    crate::reader::reading::RawSheet { shell }
                 }
                 div { class: "card",
                     section { class: "reader",
                         if let Some(note) = note {
                             InlineBanner { severity: Severity::Info, text: note }
                         }
-                        {reading_column(Some(thread), shell, ReaderIn::Window, compose::beside(shell))}
+                        {reading_column(Some(thread), shell, ReaderIn::Window, composer::beside(shell))}
                         mail_ui_kit::hover::LinkPill {}
                     }
                     SendPill { shell }

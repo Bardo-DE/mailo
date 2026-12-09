@@ -6,11 +6,11 @@ use mail_client::testing::Store;
 use rand::SeedableRng;
 
 use super::*;
+use crate::compose::composer::page::Float;
+use crate::compose::composer::protection::{Protection, items, pick};
+use crate::compose::composer::seal::SealBar;
 use crate::ui::fixtures::{Seen, acct_account, click, rebuild_into, seeded, type_into};
 use mail_client::testing::SqliteStore;
-use mail_ui_compose::compose::page::Float;
-use mail_ui_compose::compose::protection::{Protection, items, pick};
-use mail_ui_compose::compose::seal::SealBar;
 use std::sync::Arc;
 
 thread_local! {
@@ -142,7 +142,7 @@ fn the_row_writes_the_drafts_openpgp() {
     pick(&mut page, "pgp-sign-encrypt");
     assert_eq!(page.protection, Protection::OpenPgp(Mode::SignAndEncrypt));
     assert_eq!(page.float, Float::Closed);
-    assert_eq!(page.saved, mail_ui_compose::compose::page::Saved::Dirty);
+    assert_eq!(page.saved, crate::compose::composer::page::Saved::Dirty);
     assert_eq!(
         page.apply_to(&draft_of(""), at(1)).openpgp,
         Some(Mode::SignAndEncrypt)
@@ -175,13 +175,13 @@ async fn security_is_chosen_from_the_more_menu_and_drawn_only_while_set() {
         "⋯ has no Security:\n{markup}"
     );
     window.dom.in_runtime(|| {
-        let act = mail_ui_compose::compose::foot::pick_more(&mut page.write(), "security:pgp-sign");
-        assert_eq!(act, mail_ui_compose::compose::foot::More::Done);
+        let act = crate::compose::composer::foot::pick_more(&mut page.write(), "security:pgp-sign");
+        assert_eq!(act, crate::compose::composer::foot::More::Done);
     });
     let markup = window.render();
     assert!(markup.contains("data-row=\"security\""), "{markup}");
     window.dom.in_runtime(|| {
-        mail_ui_compose::compose::life::save(
+        crate::compose::composer::life::save(
             &crate::ui::fixtures::client(&store),
             &mut page.write(),
             jiff::Timestamp::now(),

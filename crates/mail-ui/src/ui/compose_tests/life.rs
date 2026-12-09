@@ -4,11 +4,11 @@ use mail_client::testing::Store;
 use ui_components::prelude::*;
 
 use super::*;
+use crate::compose::composer::desk::reopen;
+use crate::compose::composer::page::{Guard, Phase};
 use crate::ui::fixtures::{acct_account, click, press, seeded};
 use mail_client::testing::SqliteStore;
 use mail_logic::editor::{to_flowed, to_html};
-use mail_ui_compose::compose::desk::reopen;
-use mail_ui_compose::compose::page::{Guard, Phase};
 use ui_harness::harness::SETTLE_BOUND;
 
 fn far() -> jiff::Timestamp {
@@ -38,7 +38,7 @@ fn queued(store: &SqliteStore) -> usize {
 /// action) does not write it back.
 #[test]
 fn an_autosave_taken_before_a_discard_does_not_bring_the_draft_back() {
-    use mail_ui_compose::compose::life;
+    use crate::compose::composer::life;
     let (store, _dir) = seeded();
     let draft = fresh_draft(&store);
     let client = crate::ui::fixtures::client(&store);
@@ -60,7 +60,7 @@ fn an_autosave_taken_before_a_discard_does_not_bring_the_draft_back() {
 /// and is not refused by the first's discards.
 #[test]
 fn two_clients_keep_their_own_record_of_the_drafts_they_wrote() {
-    use mail_ui_compose::compose::life;
+    use crate::compose::composer::life;
     let (store, _dir) = seeded();
     let (one, other) = (
         crate::ui::fixtures::client(&store),
@@ -75,7 +75,7 @@ fn two_clients_keep_their_own_record_of_the_drafts_they_wrote() {
 /// parking the page asks for one whenever.
 #[test]
 fn a_copy_for_the_server_is_due_at_most_every_thirty_seconds_unless_the_page_is_going() {
-    use mail_ui_compose::compose::life::{KEEP_EVERY, Keeping, Kept};
+    use crate::compose::composer::life::{KEEP_EVERY, Keeping, Kept};
     let mut kept = Kept::default();
     let (draft, other) = (DraftId::generate(), DraftId::generate());
     let start = jiff::Timestamp::now();
@@ -106,7 +106,7 @@ fn a_copy_for_the_server_is_due_at_most_every_thirty_seconds_unless_the_page_is_
 /// and one made a moment later does not queue another.
 #[test]
 fn an_autosave_queues_the_draft_s_copy_for_the_server_s_drafts_folder() {
-    use mail_ui_compose::compose::life::{self, Keeping};
+    use crate::compose::composer::life::{self, Keeping};
     let (store, _dir) = seeded();
     let plan = AccountPlan {
         address: "me@example.test".to_owned(),
@@ -444,7 +444,7 @@ async fn esc_parks_the_draft_in_today_and_the_entry_brings_it_back_exactly() {
         });
     });
     window.dom.in_runtime(|| {
-        mail_ui_compose::compose::body::format(page, "formatUnderline");
+        crate::compose::composer::body::format(page, "formatUnderline");
     });
     let before = window.dom.in_runtime(|| to_html(&page.peek().session.doc));
     assert!(before.contains("<u>"), "{before}");
@@ -701,8 +701,8 @@ async fn send_then_undo_withdraws_the_submission_and_restores_the_draft() {
 /// back naming it by its part, which stays on the draft.
 #[tokio::test]
 async fn a_picture_in_the_body_reopens_drawn_and_is_saved_by_its_name() {
+    use crate::compose::composer::life;
     use mail_logic::editor::{Node, Object};
-    use mail_ui_compose::compose::life;
     let (store, _dir) = seeded();
     let draft = fresh_draft(&store);
     let png = b"\x89PNG\r\n\x1a\nnot really a picture";

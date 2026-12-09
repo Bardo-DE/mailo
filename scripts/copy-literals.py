@@ -2,7 +2,7 @@
 
 All the words the window shows live in crates/mail-ui-model/src/copy/, by kind. This finds the
 string literals that still say something to a person elsewhere under crates/mail-ui/src/ui,
-crates/mail-ui-kit/src, crates/mail-ui-reader/src, crates/mail-ui-compose/src, crates/mail-ui-list/src, crates/mail-ui-settings/src and
+crates/mail-ui-kit/src, crates/mail-ui/src/{reader,compose,list,settings} and
 in the model's modules that word the window (not its settings files), so
 scripts/check-copy.sh can hold their number to a ratchet (scripts/copy-literals.txt).
 
@@ -40,14 +40,11 @@ ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
 UI = os.path.join("crates", "mail-ui", "src", "ui")
 # What every part of the window is drawn from (`mail-ui-kit`): walked as the window is.
 KIT = os.path.join("crates", "mail-ui-kit", "src")
-# The reader, the first feature crate beside the kit: walked as the window is.
-READER = os.path.join("crates", "mail-ui-reader", "src")
-# The composer, the second: walked as the window is.
-COMPOSE = os.path.join("crates", "mail-ui-compose", "src")
-# The list, the third: walked as the window is.
-LIST = os.path.join("crates", "mail-ui-list", "src")
-# Settings, the fourth: walked as the window is.
-SETTINGS = os.path.join("crates", "mail-ui-settings", "src")
+# The feature modules of `mail-ui`, drawn over the kit: walked as the window is.
+READER = os.path.join("crates", "mail-ui", "src", "reader")
+COMPOSE = os.path.join("crates", "mail-ui", "src", "compose")
+LIST = os.path.join("crates", "mail-ui", "src", "list")
+SETTINGS = os.path.join("crates", "mail-ui", "src", "settings")
 MODEL = os.path.join("crates", "mail-ui-model", "src")
 COPY = os.path.join(MODEL, "copy")
 # What is walked: the window's code, and the model beside it. The model's settings files are

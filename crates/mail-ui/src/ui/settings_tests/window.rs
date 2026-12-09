@@ -32,8 +32,8 @@ pub(in crate::ui) fn opened_on(built: &Work, page: PageId) -> (VirtualDom, Seen)
 }
 
 /// The page `id` names.
-fn page_of(id: PageId) -> &'static dyn mail_ui_settings::settings::page::Page {
-    mail_ui_settings::settings::PAGES
+fn page_of(id: PageId) -> &'static dyn crate::settings::window::page::Page {
+    crate::settings::window::PAGES
         .iter()
         .copied()
         .find(|page| page.id() == id)
@@ -196,20 +196,20 @@ async fn each_page_draws_its_rows_in_order() {
 /// two pages.
 #[test]
 fn every_schema_key_is_on_one_page_or_left_to_detent_on_purpose() {
-    let named: Vec<&str> = mail_ui_settings::settings::PAGES
+    let named: Vec<&str> = crate::settings::window::PAGES
         .iter()
         .flat_map(|page| page.sections().iter())
         .flat_map(|section| section.lines.iter())
         .filter_map(|line| match line {
-            mail_ui_settings::settings::pages::Line::Key(path)
-            | mail_ui_settings::settings::pages::Line::Folder(path)
-            | mail_ui_settings::settings::pages::Line::Address(path) => Some(*path),
-            mail_ui_settings::settings::pages::Line::TrustedSenders
-            | mail_ui_settings::settings::pages::Line::DefaultMail
-            | mail_ui_settings::settings::pages::Line::Vips
-            | mail_ui_settings::settings::pages::Line::RelayKey
-            | mail_ui_settings::settings::pages::Line::MutedAccounts
-            | mail_ui_settings::settings::pages::Line::Calendar => None,
+            crate::settings::window::pages::Line::Key(path)
+            | crate::settings::window::pages::Line::Folder(path)
+            | crate::settings::window::pages::Line::Address(path) => Some(*path),
+            crate::settings::window::pages::Line::TrustedSenders
+            | crate::settings::window::pages::Line::DefaultMail
+            | crate::settings::window::pages::Line::Vips
+            | crate::settings::window::pages::Line::RelayKey
+            | crate::settings::window::pages::Line::MutedAccounts
+            | crate::settings::window::pages::Line::Calendar => None,
         })
         .collect();
     let left = [
@@ -434,7 +434,7 @@ const PAGES: &[(PageId, &str)] = &[
 #[test]
 fn settings_has_13_pages_in_that_order() {
     assert_eq!(
-        mail_ui_settings::settings::PAGES
+        crate::settings::window::PAGES
             .iter()
             .map(|page| page.name())
             .collect::<Vec<_>>(),
@@ -461,7 +461,7 @@ async fn every_page_is_drawn_in_the_window_from_its_sidebar_row() {
     let built = work();
     assert_eq!(
         PAGES.iter().map(|(page, _)| *page).collect::<Vec<_>>(),
-        mail_ui_settings::settings::PAGES
+        crate::settings::window::PAGES
             .iter()
             .map(|page| page.id())
             .collect::<Vec<_>>(),
@@ -627,7 +627,7 @@ fn Listed(rows: Vec<mail_ui_kit::data::AccountRow>) -> Element {
             appearance: Appearance::default(),
             material: Material::Window,
             stylesheet: ui_components::assembly::ds::Inject::Host,
-            mail_ui_settings::settings::account_list::AccountList {
+            crate::settings::window::account_list::AccountList {
                 pane: "solo-pane",
                 label: "Accounts",
                 rows,
@@ -820,7 +820,7 @@ async fn choose_sets_the_downloads_folder_and_use_downloads_clears_it() {
 
     let mut seen = click(
         &mut dom,
-        seen.one("id", mail_ui_settings::settings::pages::CHOOSE_FOLDER_ID),
+        seen.one("id", crate::settings::window::pages::CHOOSE_FOLDER_ID),
     );
     let wanted = folder.path().display().to_string();
     crate::ui::fixtures::settle_until(
@@ -849,7 +849,7 @@ async fn choose_sets_the_downloads_folder_and_use_downloads_clears_it() {
 
     click(
         &mut dom,
-        seen.one("id", mail_ui_settings::settings::pages::USE_DOWNLOADS_ID),
+        seen.one("id", crate::settings::window::pages::USE_DOWNLOADS_ID),
     );
     assert_eq!(
         stored(&built).attachments.downloads_folder,
@@ -869,7 +869,7 @@ async fn the_vips_page_offers_the_pinned_people_and_removes_a_vip() {
         &mut dom,
         seen.one(
             "id",
-            &mail_ui_settings::settings::pages::vips_row(page_of(PageId::NOTIFICATIONS).name()),
+            &crate::settings::window::pages::vips_row(page_of(PageId::NOTIFICATIONS).name()),
         ),
     )
     .merge(drain_seen(&mut dom));
@@ -955,8 +955,8 @@ async fn turning_to_another_page_leaves_a_pushed_page_behind() {
 /// proxy's for a proxy, none while they go straight.
 #[test]
 fn privacy_draws_only_the_rows_of_the_way_chosen() {
+    use crate::settings::window::pages::{Line, drawn};
     use mail_ui_model::settings::Protect;
-    use mail_ui_settings::settings::pages::{Line, drawn};
     let relay = [
         Line::Key("privacy.relay_kind"),
         Line::Address("privacy.relay"),
@@ -986,8 +986,8 @@ fn privacy_draws_only_the_rows_of_the_way_chosen() {
 /// Delay"; every other row of the page is there under any choice.
 #[test]
 fn the_mark_read_wait_is_drawn_only_after_a_delay() {
+    use crate::settings::window::pages::{Line, shown};
     use mail_ui_model::settings::MarkRead;
-    use mail_ui_settings::settings::pages::{Line, shown};
     for mark in [MarkRead::OnOpen, MarkRead::AfterDelay, MarkRead::Never] {
         let mut settings = MailSettings::default();
         settings.reading.mark_read = mark;
@@ -1040,7 +1040,7 @@ async fn an_address_that_cannot_be_used_is_said_under_its_field() {
 /// them.
 #[test]
 fn the_junk_switches_are_on_their_own_page_after_privacy() {
-    let all: Vec<PageId> = mail_ui_settings::settings::PAGES
+    let all: Vec<PageId> = crate::settings::window::PAGES
         .iter()
         .map(|page| page.id())
         .collect();
@@ -1053,7 +1053,7 @@ fn the_junk_switches_are_on_their_own_page_after_privacy() {
             .iter()
             .flat_map(|section| section.lines.iter())
             .filter_map(|line| match line {
-                mail_ui_settings::settings::pages::Line::Key(path) => Some(*path),
+                crate::settings::window::pages::Line::Key(path) => Some(*path),
                 _ => None,
             })
             .collect()
@@ -1111,7 +1111,7 @@ fn every_page_id_names_one_page_of_the_sidebar() {
         PageId::VACATION,
         PageId::KEYBOARD,
     ];
-    let listed: Vec<PageId> = mail_ui_settings::settings::PAGES
+    let listed: Vec<PageId> = crate::settings::window::PAGES
         .iter()
         .map(|page| page.id())
         .collect();
@@ -1125,7 +1125,7 @@ fn every_page_id_names_one_page_of_the_sidebar() {
 #[test]
 fn no_two_pages_share_an_icon() {
     let mut seen = std::collections::HashMap::new();
-    for page in mail_ui_settings::settings::PAGES {
+    for page in crate::settings::window::PAGES {
         if let Some(other) = seen.insert(page.icon(), page.name()) {
             panic!("{} and {} share an icon", other, page.name());
         }

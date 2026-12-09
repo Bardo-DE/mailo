@@ -1,12 +1,12 @@
 //! Settings › Contacts over the reference fixture: a card made from New Contact, edited from its
 //! row and deleted after asking; a group made from New Group and given a member.
 
+use crate::settings::contacts::page::key_of;
 use crate::ui::fixtures::{click, drain_seen, type_into, work};
 use crate::ui::settings_tests::window::opened_on;
 use mail_client::testing::Store;
 use mail_ui_kit::view::PageId;
 use mail_ui_model::copy;
-use mail_ui_settings::contacts::page::key_of;
 
 #[tokio::test]
 async fn a_contact_is_made_edited_and_deleted_from_its_page() {
@@ -14,7 +14,7 @@ async fn a_contact_is_made_edited_and_deleted_from_its_page() {
     let (mut dom, seen) = opened_on(&built, PageId::CONTACTS);
     let seen = click(
         &mut dom,
-        seen.one("id", mail_ui_settings::contacts::page::NEW_ROW),
+        seen.one("id", crate::settings::contacts::page::NEW_ROW),
     )
     .merge(drain_seen(&mut dom));
     let seen = type_into(&mut dom, seen.one("id", "contact-name"), "Grace Hopper").merge(seen);

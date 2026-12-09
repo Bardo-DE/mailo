@@ -21,13 +21,13 @@ mod spotlight;
 mod suggest;
 pub(in crate::ui) mod templates;
 
+pub(in crate::ui) use crate::list::bar::{Affordance, affordance, clear};
+#[cfg(test)]
+pub(in crate::ui) use crate::list::bar::{BOX_LABEL, CLEAR_LABEL};
 pub(in crate::ui) use commands::{Acts, Command, Settings, Sidebar, TidyUp};
 #[cfg(test)]
 pub(in crate::ui) use mail_ui_kit::summon::FIELD;
 pub(in crate::ui) use mail_ui_kit::summon::summon;
-pub(in crate::ui) use mail_ui_list::bar::{Affordance, affordance, clear};
-#[cfg(test)]
-pub(in crate::ui) use mail_ui_list::bar::{BOX_LABEL, CLEAR_LABEL};
 #[cfg(test)]
 pub(in crate::ui) use spotlight::LABEL;
 pub(in crate::ui) use spotlight::Spotlight;
@@ -89,7 +89,7 @@ fn act(ctx: Ctx, choice: Option<Choice>) {
         Choice::Draft(draft) => {
             close(shell);
             if let Some(desk) = desk {
-                mail_ui_compose::compose::reopen(desk, shell, draft);
+                crate::compose::composer::reopen(desk, shell, draft);
             }
         }
         Choice::Space(index) => {

@@ -11,7 +11,7 @@
 
 # The sans-I/O crates know no runtime, store, network or keyring, nor the accounts service's client, its bus
 # vocabulary or the UI kit's capability probe (the desktop's accounts daemon), nor anyview (the attachment
-# peek and its card): only `mail-ui-reader` draws, behind its `anyview` feature.
+# peek and its card): only `mail-ui`'s reader draws, behind its `anyview` feature.
 [[forbid]]
 crates = ["mail-domain", "mail-mime", "email-headers", "bimi", "email-crypto", "mail-archive", "mail-proto", "mail-pim", "email-sanitize", "email-quote", "mail-logic", "mail-accounts"]
 reach_none = ["tokio", "rusqlite", "dioxus", "reqwest", "keyring-core", "account-client", "account-dbus", "ui-desktop", "zbus", "anyview-core", "anyview-peek"]
@@ -32,16 +32,16 @@ reach_none = ["dioxus", "ui-components", "ui-settings", "ui-blitz", "blitz-dom",
 # `mail-os` does no drawing: no toolkit, no renderer, no `mail-ui` (which would pull both in).
 [[forbid]]
 crates = ["mail-os"]
-reach_none = ["dioxus", "ui-components", "ui-settings", "ui-blitz", "blitz-dom", "dioxus-native-dom", "anyview-core", "anyview-peek", "mail-ui", "mail-ui-kit", "mail-ui-reader", "mail-ui-compose", "mail-ui-list", "mail-ui-settings"]
+reach_none = ["dioxus", "ui-components", "ui-settings", "ui-blitz", "blitz-dom", "dioxus-native-dom", "anyview-core", "anyview-peek", "mail-ui", "mail-ui-kit"]
 
 # `mail-ui-model` and `mail-cli` draw nothing and reach neither the window nor what it is drawn from.
 # `settings-types`, `settings-store` and `settings-store-fs` (the settings-file libraries, which
 # know no `dioxus`) are allowed to them.
 [[forbid]]
 crates = ["mail-ui-model", "mail-cli"]
-reach_none = ["dioxus", "ui-components", "ui-shell", "ui-motion", "ui-blitz", "blitz-dom", "dioxus-native-dom", "anyview-core", "anyview-peek", "mail-ui", "mail-ui-kit", "mail-ui-reader", "mail-ui-compose", "mail-ui-list", "mail-ui-settings"]
+reach_none = ["dioxus", "ui-components", "ui-shell", "ui-motion", "ui-blitz", "blitz-dom", "dioxus-native-dom", "anyview-core", "anyview-peek", "mail-ui", "mail-ui-kit"]
 
-# Between the pure crates and the core, and drawing nothing: anyview is `mail-ui-reader`'s alone.
+# Between the pure crates and the core, and drawing nothing: anyview is `mail-ui`'s reader's alone.
 [[forbid]]
 crates = ["mail-store", "mail-net", "mail-secrets", "mail-runtime", "mail-agent"]
 reach_none = ["anyview-core", "anyview-peek"]
@@ -56,13 +56,12 @@ reach_none = ["mail-store"]
 crates = ["mail-net", "mail-secrets", "mail-runtime"]
 reach_none = ["mail-core"]
 
-# The window is `mail-ui` over the feature crates over `mail-ui-kit` over `mail-ui-model`. The kit
-# and each feature crate reach nothing above (the shell, the program) or beside them (the other
-# feature crates); the kit, being below all of them, reaches no feature crate at all. What one
-# asks of another goes through the kit's intents and the shell's props.
+# The window is `mail-ui` (its shell and feature modules) over `mail-ui-kit` over `mail-ui-model`.
+# The kit reaches nothing above it. That the feature modules reach neither each other nor the
+# shell is scripts/check-source.sh's, since they share a crate.
 [[forbid]]
-crates = ["mail-ui-kit", "mail-ui-reader", "mail-ui-compose", "mail-ui-list", "mail-ui-settings"]
-reach_none = ["mail-ui", "mail-app", "mail-ui-reader", "mail-ui-compose", "mail-ui-list", "mail-ui-settings"]
+crates = ["mail-ui-kit"]
+reach_none = ["mail-ui", "mail-app"]
 
 # The command line and the intents draw nothing: neither names the toolkit (`mail-os`, which holds
 # the process, is held to it by its `forbid` above).
@@ -103,7 +102,7 @@ names = ["mail-store", "mail-net", "mail-secrets", "mail-runtime"]
 # The window's crates, `mail-ui-model` too, name none of those nor `mail-core` or `mail-agent` (a
 # test seeds through `mail_client::testing`).
 [[forbid_direct]]
-crates = ["mail-ui-model", "mail-ui-kit", "mail-ui-reader", "mail-ui-compose", "mail-ui-list", "mail-ui-settings", "mail-ui"]
+crates = ["mail-ui-model", "mail-ui-kit", "mail-ui"]
 names = ["mail-store", "mail-net", "mail-secrets", "mail-runtime", "mail-core", "mail-agent"]
 
 # `mail-app` is the process over the front-ends: none of them names it or another's process crate.
@@ -116,7 +115,7 @@ crates = ["mail-intents"]
 names = ["mail-app", "mail-cli"]
 
 [[forbid_direct]]
-crates = ["mail-ui-model", "mail-ui-kit", "mail-ui-reader", "mail-ui-compose", "mail-ui-list", "mail-ui-settings", "mail-ui"]
+crates = ["mail-ui-model", "mail-ui-kit", "mail-ui"]
 names = ["mail-app", "mail-cli", "mail-intents"]
 
 # `mail-store` is the only crate that speaks SQL: above it the store is a typed API, and a test

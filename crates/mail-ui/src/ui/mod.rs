@@ -11,14 +11,14 @@ pub mod tidy;
 mod add_account;
 mod app;
 mod command;
-pub use mail_ui_settings::default_mail;
+pub use crate::settings::default_mail;
 mod erase;
 mod follow_up;
-pub(in crate::ui) use mail_ui_kit::frame;
 #[cfg(test)]
-pub(in crate::ui) use mail_ui_list::row;
-pub(in crate::ui) use mail_ui_list::{list, organise, views};
-pub(in crate::ui) use mail_ui_settings::{contacts, rules};
+pub(in crate::ui) use crate::list::row;
+pub(in crate::ui) use crate::list::{organise, pane, views};
+pub(in crate::ui) use crate::settings::{contacts, rules};
+pub(in crate::ui) use mail_ui_kit::frame;
 mod launch;
 mod launcher_count;
 mod no_account;
@@ -68,8 +68,8 @@ pub mod native {
     pub use super::original_frame::OriginalFrame;
     pub use super::settings::settings_root;
     pub use super::window::{MessageOpen, message_root};
+    pub use crate::compose::composer::Dictionaries;
     pub use crate::handoff::Requests;
-    pub use mail_ui_compose::compose::Dictionaries;
+    pub use crate::list::server_search::{Search, ServerSearcher};
     pub use mail_ui_kit::provider_chip::read as read_icons;
-    pub use mail_ui_list::server_search::{Search, ServerSearcher};
 }

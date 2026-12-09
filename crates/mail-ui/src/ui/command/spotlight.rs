@@ -48,7 +48,7 @@ pub(in crate::ui) fn Spotlight(
     let keys = use_keys();
     let drawn = use_signal(Drawn::default);
     let threads = use_signal(Vec::new);
-    let desk = try_use_context::<mail_ui_compose::compose::Desk>();
+    let desk = try_use_context::<crate::compose::composer::Desk>();
     // What was opened and put aside, for Recent. The window provides it; a test may not.
     let today = try_use_context::<Signal<mail_ui_kit::today::Today>>();
     let mut top = use_signal(|| None::<MountedRef>);
@@ -307,7 +307,7 @@ pub(super) struct Ctx {
     pub drawn: Signal<Drawn>,
     /// Where a draft put aside comes back from, picked in Recent. Taken when the panel is made,
     /// as a handler may run outside the window's scope.
-    pub desk: Option<mail_ui_compose::compose::Desk>,
+    pub desk: Option<crate::compose::composer::Desk>,
 }
 
 /// Run the row keyed `key`: a template while the panel lists them, nothing while it finds in the

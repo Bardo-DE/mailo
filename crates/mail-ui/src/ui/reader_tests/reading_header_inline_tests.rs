@@ -1,6 +1,6 @@
+use crate::reader::reading::header::{Detail, MessageHead, detail_at, shows_to};
 use dioxus::prelude::*;
 use mail_domain::*;
-use mail_ui_reader::reading::header::{Detail, MessageHead, detail_at, shows_to};
 
 fn person(name: &str, email: &str) -> Address {
     Address {
@@ -166,7 +166,7 @@ async fn the_count_of_the_rest_names_them_when_pressed() {
             ui_components::prelude::Ds {
                 appearance: ui_components::prelude::Appearance::default(),
                 material: ui_components::prelude::Material::Window,
-                mail_ui_reader::sender::People { people }
+                crate::reader::sender::People { people }
             }
         }
     }

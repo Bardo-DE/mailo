@@ -43,7 +43,7 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
         found,
     } = opening;
     // What earlier runs' Open left in the temporary folder, cleared off the thread that draws.
-    std::thread::spawn(mail_ui_reader::reading::sweep_left_open);
+    std::thread::spawn(crate::reader::reading::sweep_left_open);
     // Where the settings are, for what the quit removes.
     let quit_root = dirs
         .as_ref()
@@ -188,7 +188,7 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
     };
     // The calendar invitations are added to: EventKit on a Mac, the default calendar application
     // elsewhere. A test's window has none, so no test reaches a real calendar.
-    let config = match mail_ui_reader::calendar::platform() {
+    let config = match crate::reader::calendar::platform() {
         Some(calendars) => config.with_context(calendars),
         None => config,
     };

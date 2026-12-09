@@ -1,5 +1,5 @@
 //! Signatures: a pane of three levels. Its root lists the accounts that send
-//! ([`mail_ui_settings::settings::account_list`]); an account pushes the signatures of each
+//! ([`crate::settings::window::account_list`]); an account pushes the signatures of each
 //! address it sends from, ending in New Signature (a group for each only when the account has more
 //! than one address, aliases); a signature's row pushes its page. Which are shown is the window's
 //! `Shell` (`signatures_pane`).
@@ -12,18 +12,18 @@
 //! Undo puts the signature back. The composer reads the client when it opens a message, so the
 //! next one is signed with what was kept here.
 
+use crate::compose::composer::{Body, Page};
+use crate::settings::window::account_list::{self, AccountList};
 use dioxus::prelude::*;
 use mail_client::Logged;
 use mail_client::signature;
 use mail_domain::AccountId;
 use mail_domain::{Draft, Identity, IdentityId, IsDefault, Signature, SignatureId, SignatureUse};
 use mail_logic::editor::{Doc, Node, ParaKind, Session};
-use mail_ui_compose::compose::{Body, Page};
 use mail_ui_kit::data::{AccountRow, use_account_rows};
 use mail_ui_kit::motion::{Follow, Restore, tell};
 use mail_ui_kit::view::{Shell, SignaturesAt};
 use mail_ui_model::copy;
-use mail_ui_settings::settings::account_list::{self, AccountList};
 use ui_components::components::fields::field_row::FieldRow;
 use ui_components::components::lists::list::model::ListStyle;
 use ui_components::components::lists::row::size::RowSize;

@@ -4,13 +4,13 @@
 use mail_client::testing::Store;
 
 use super::*;
+use crate::compose::composer::later::{choose_time, leaves, pick_time, scheduled};
+use crate::compose::composer::page::{Float, Phase, When};
+use crate::compose::composer::props::pick_sends;
 use crate::ui::fixtures::{acct_account, click, pick_named, right_click, seeded, settle};
 use mail_client::testing::SqliteStore;
 use mail_logic::compose::Leaves;
 use mail_logic::editor::to_html;
-use mail_ui_compose::compose::later::{choose_time, leaves, pick_time, scheduled};
-use mail_ui_compose::compose::page::{Float, Phase, When};
-use mail_ui_compose::compose::props::pick_sends;
 use mail_ui_kit::space::Scope;
 
 /// 2026-09-23 10:00 UTC, a Wednesday, read in UTC.
@@ -108,14 +108,14 @@ fn pick_a_time_opens_a_field_and_enter_makes_the_typed_time_the_choice() {
     let now = wednesday(10, 0);
     let mut page = page_of("hello");
     page.float = Float::SendMenu;
-    mail_ui_compose::compose::foot::pick_send(&mut page, "later:at");
+    crate::compose::composer::foot::pick_send(&mut page, "later:at");
     assert_eq!(
         page.float,
         Float::PickTime(String::new()),
         "Send ▾ › Send Later › Pick a Time… did not open the field"
     );
     page.float = Float::Sends;
-    pick_sends(&mut page, mail_ui_compose::compose::later::PICK_KEY);
+    pick_sends(&mut page, crate::compose::composer::later::PICK_KEY);
     assert_eq!(
         page.float,
         Float::PickTime(String::new()),
@@ -369,7 +369,7 @@ async fn cancel_sending_from_scheduled_is_undone_to_its_time() {
         .unwrap_or_else(|| panic!("Cancel Sending left no undo"));
     let resent = window.dom.in_scope(dioxus_core::ScopeId::APP, || {
         entry.iter().filter_map(|part| part.resend).all(|resend| {
-            mail_ui_compose::compose::send_again(&crate::ui::fixtures::client(&store), resend)
+            crate::compose::composer::send_again(&crate::ui::fixtures::client(&store), resend)
         })
     });
     assert!(resent, "the undo was refused");

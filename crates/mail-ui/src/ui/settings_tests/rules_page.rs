@@ -13,6 +13,10 @@ use mail_client::testing::{SqliteStore, Store};
 use mail_domain::AccountId;
 use mail_domain::*;
 
+use crate::settings::rules::RulesPage;
+use crate::settings::rules::list::RunProgress;
+use crate::settings::rules::server::{AwaySetter, Pusher, reach};
+use crate::settings::rules::work::{self, Draft};
 use crate::ui::fixtures::{
     Seen, acct_account, click, dispatching, drain_seen, rebuild_into, right_click, type_into,
 };
@@ -21,10 +25,6 @@ use mail_ui_kit::data::{AccountRow, account_rows};
 use mail_ui_kit::files::Phase;
 use mail_ui_kit::view::{RulesAt, Shell, VacationAt};
 use mail_ui_model::copy;
-use mail_ui_settings::rules::RulesPage;
-use mail_ui_settings::rules::list::RunProgress;
-use mail_ui_settings::rules::server::{AwaySetter, Pusher, reach};
-use mail_ui_settings::rules::work::{self, Draft};
 
 /// The first render, then the ones after it, keeping every attribute they set: what floats in
 /// the UI kit's overlay, and a page the stack pushes, are drawn the frames after the one that asked
@@ -75,7 +75,7 @@ fn Page(account: Option<AccountId>, at: RulesAt, #[props(default)] vacation: boo
             material: Material::Window,
             stylesheet: ui_components::assembly::ds::Inject::Host,
             if vacation {
-                mail_ui_settings::rules::VacationPage { shell }
+                crate::settings::rules::VacationPage { shell }
             } else {
                 RulesPage { shell }
             }
@@ -451,7 +451,7 @@ async fn the_list_names_each_rule_with_its_switch_and_its_menu_moves_it() {
     // Right-click Bills: Move Down, and the order on the page is the order in the store.
     let bills_row = seen.one(
         "id",
-        &mail_ui_settings::rules::row_id(&RulesAt::Rule(
+        &crate::settings::rules::row_id(&RulesAt::Rule(
             row.id.clone(),
             Some(
                 work::listed(&crate::ui::fixtures::client(&store), row.id.clone()).unwrap()[0]
@@ -546,7 +546,7 @@ async fn a_jmap_account_s_reply_is_set_on_its_server_and_no_script_is_pushed() {
     let (store, _dir) = crate::ui::fixtures::empty();
     let row = jmap_account(&store);
     let kept = mail_logic::rules::server::vacation_for(
-        &mail_ui_settings::rules::server::configured(
+        &crate::settings::rules::server::configured(
             &crate::ui::fixtures::client(&store),
             &row,
             jiff::Timestamp::now(),
@@ -648,7 +648,7 @@ async fn every_state(store: &Arc<SqliteStore>) -> String {
     let row = own_server(store);
     two_rules(store, row.id.clone());
     let kept = mail_logic::rules::server::vacation_for(
-        &mail_ui_settings::rules::server::configured(
+        &crate::settings::rules::server::configured(
             &crate::ui::fixtures::client(store),
             &row,
             jiff::Timestamp::now(),
@@ -770,7 +770,7 @@ async fn undo_puts_a_deleted_rule_back_as_it_was() {
         .id;
     let news_row = seen.one(
         "id",
-        &mail_ui_settings::rules::row_id(&RulesAt::Rule(row.id.clone(), Some(news))).unwrap(),
+        &crate::settings::rules::row_id(&RulesAt::Rule(row.id.clone(), Some(news))).unwrap(),
     );
     let opened = right_click(&mut dom, news_row);
     let opened = landed(&mut dom, opened).await;

@@ -1,11 +1,11 @@
 //! Recorded editor events, replayed through the page's handler into documents and markup.
 
 use super::*;
+use crate::compose::composer::float::{pick_mention, pick_slash};
+use crate::compose::composer::page::{Float, RowShown};
+use crate::compose::composer::render::{para_renders, reset_para_renders};
+use crate::compose::composer::styling::tab_ops;
 use mail_logic::editor::{Level, Mark, Nest, Node, ParaKind, to_html};
-use mail_ui_compose::compose::float::{pick_mention, pick_slash};
-use mail_ui_compose::compose::page::{Float, RowShown};
-use mail_ui_compose::compose::render::{para_renders, reset_para_renders};
-use mail_ui_compose::compose::styling::tab_ops;
 
 #[test]
 fn typed_markdown_becomes_a_bold_run_and_the_markup_shows_it() {
@@ -200,10 +200,10 @@ fn slash_opens_a_menu_that_turns_the_line_into_a_heading() {
         page.float
     );
     assert_eq!(
-        mail_ui_compose::compose::float::query(&page).as_deref(),
+        crate::compose::composer::float::query(&page).as_deref(),
         Some("hea")
     );
-    let first = mail_ui_compose::compose::float::slash_items("hea");
+    let first = crate::compose::composer::float::slash_items("hea");
     assert_eq!(
         first.first().map(|item| item.name.as_str()),
         Some("Heading 1")

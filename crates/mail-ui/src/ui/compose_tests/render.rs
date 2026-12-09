@@ -4,11 +4,11 @@
 use base64::Engine as _;
 
 use super::*;
+use crate::compose::composer::page::{Float, Fold, Guard, RowShown, When};
 use crate::ui::app::App;
 use crate::ui::fixtures::{key, work};
 use mail_client::testing::SqliteStore;
 use mail_logic::editor::{Check, Doc, ImageRef, Level, Object, ParaKind, Range, Table};
-use mail_ui_compose::compose::page::{Float, Fold, Guard, RowShown, When};
 use std::sync::Arc;
 
 /// A small picture, embedded the way an image in a draft is: never fetched.
@@ -151,8 +151,8 @@ pub(in crate::ui) fn drawn_states() -> String {
             page.float = Float::Closed;
             page.bcc = vec![dana()];
             page.when = When::Monday;
-            page.remind = mail_ui_compose::compose::remind::Remind::After("three-days");
-            page.protection = mail_ui_compose::compose::protection::Protection::OpenPgp(Mode::Sign);
+            page.remind = crate::compose::composer::remind::Remind::After("three-days");
+            page.protection = crate::compose::composer::protection::Protection::OpenPgp(Mode::Sign);
             page.receipt = ReceiptRequest::Requested;
             page.plain = Fold::Open;
             page.attached = vec![("agenda.pdf".to_owned(), "1.2 MB".to_owned())];

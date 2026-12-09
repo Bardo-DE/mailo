@@ -11,9 +11,9 @@ use mail_domain::*;
 use mail_proto::sieve::Pushed;
 use mail_proto::sieve::{Compiled, SieveCaps, SieveOutcome, Unmappable, VacationPlaced};
 
+use crate::settings::rules::away::{self, Away, Reply};
+use crate::settings::rules::server::{Push, put, reach};
 use mail_ui_kit::data::{AccountRow, account_rows};
-use mail_ui_settings::rules::away::{self, Away, Reply};
-use mail_ui_settings::rules::server::{Push, put, reach};
 
 /// A mail server of the user's own, reached with a password: one that offers ManageSieve.
 pub(super) fn acct_own() -> AccountId {

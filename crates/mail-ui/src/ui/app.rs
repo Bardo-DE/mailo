@@ -1,15 +1,16 @@
 use super::frame::{self, Frame};
-use super::list::ThreadList;
+use super::pane::ThreadList;
 use super::sidebar::Places;
 use super::style::STYLE;
 use super::window_core::{use_window_core, use_window_desk};
+use crate::compose::composer::{self, SendPill};
+use crate::reader::reading::{ReaderIn, reading_column};
 use crate::ui::ask::{self, Window};
 use dioxus::prelude::*;
 use keymap::StandardAction;
 use mail_client::Logged;
 use mail_client::profile::ProfileId;
 use mail_domain::*;
-use mail_ui_compose::compose::{self, SendPill};
 use mail_ui_kit::actions::{self, Heard};
 use mail_ui_kit::data::PAGE;
 use mail_ui_kit::intent::{Intent, Scope, intent, on_thread};
@@ -23,7 +24,6 @@ use mail_ui_kit::view::{
 };
 use mail_ui_model::ask::Open;
 use mail_ui_model::selection::Toward;
-use mail_ui_reader::reading::{ReaderIn, reading_column};
 use ui_components::components::app::spaces::{Showing, SwitchChord, Switched, use_spaces};
 use ui_components::components::chrome::split_view::model::{PaneSize, PaneSpec, SplitPane};
 use ui_components::components::chrome::split_view::view::SplitView;
@@ -51,7 +51,7 @@ fn arrived_at(mut first: Spaces) -> Spaces {
 pub(super) fn App() -> Element {
     // The fixtures draw this with no layout, so every row is mounted (the program windows them).
     #[cfg(test)]
-    mail_ui_list::list::mount_every_row();
+    crate::list::pane::mount_every_row();
     // The places, labels and badges are values the client keeps read (`use_live`), never a read
     // on the thread that draws.
     // The launched look, when `main` provided one. A test that builds `App` with only the
@@ -484,7 +484,7 @@ pub(super) fn App() -> Element {
                             .collect()
                     })
                     .unwrap_or_default();
-                mail_ui_compose::compose::sending_in(&sending, &shell.read().scope)
+                crate::compose::composer::sending_in(&sending, &shell.read().scope)
             }
             _ => Vec::new(),
         })
@@ -497,7 +497,7 @@ pub(super) fn App() -> Element {
             .unwrap_or_default();
         match shell.read().listing(PAGE) {
             Listing::Drafts => found,
-            Listing::Scheduled => mail_ui_compose::compose::scheduled_in(found),
+            Listing::Scheduled => crate::compose::composer::scheduled_in(found),
             _ => Vec::new(),
         }
     });
@@ -550,7 +550,7 @@ pub(super) fn App() -> Element {
         // Peek owns it while it is open: Esc closes it, the arrows move between attachments and
         // turn a PDF's pages, and nothing reaches the conversation behind it.
         if shell.read().preview.is_some() {
-            mail_ui_reader::reading::peek_key(shell, keys, &event);
+            crate::reader::reading::peek_key(shell, keys, &event);
             return;
         }
         // The Import and Export sheets likewise: their fields take letters, Esc closes them.
@@ -602,7 +602,7 @@ pub(super) fn App() -> Element {
         // rows behind it.
         if shell.read().raw.is_some() {
             if key == "Escape" {
-                mail_ui_reader::reading::close_raw(shell);
+                crate::reader::reading::close_raw(shell);
             }
             return;
         }
@@ -660,8 +660,8 @@ pub(super) fn App() -> Element {
             Some(Intent::Print) => {
                 // The open conversation, as one flow. Nothing open: nothing printed, nothing said.
                 let open = shell.read().open;
-                if let Some(job) = mail_ui_reader::print::job_for(open) {
-                    mail_ui_reader::print::print(job);
+                if let Some(job) = crate::reader::print::job_for(open) {
+                    crate::reader::print::print(job);
                 }
                 return;
             }
@@ -685,13 +685,13 @@ pub(super) fn App() -> Element {
                 return;
             }
             Some(Intent::Zoom(step)) => {
-                mail_ui_reader::reading::zoom(step);
+                crate::reader::reading::zoom(step);
                 return;
             }
             Some(Intent::Raw(raw)) => {
                 let open = shell.read().open;
                 if let Some(open) = open {
-                    mail_ui_reader::reading::ask_raw(shell, open, raw);
+                    crate::reader::reading::ask_raw(shell, open, raw);
                 }
                 return;
             }
@@ -714,7 +714,7 @@ pub(super) fn App() -> Element {
         }
         // Filtering the list is the list's, so a menu that is open takes the key first.
         if intent == Some(Intent::FilterUnread) {
-            super::list::quick::toggle(shell, pages, mail_ui_kit::quick::Toggle::Unread);
+            super::pane::quick::toggle(shell, pages, mail_ui_kit::quick::Toggle::Unread);
             return;
         }
         let listed = || -> Vec<ThreadId> { threads().iter().map(|t| t.id).collect() };
@@ -793,7 +793,7 @@ pub(super) fn App() -> Element {
             Shortcut::Back => {
                 if shell.read().composing.is_some() {
                     // Parked, not closed: saved, and waiting in Today.
-                    compose::park_current(desk, shell);
+                    composer::park_current(desk, shell);
                 } else if open.is_some() {
                     let mut write = shell.write();
                     write.open = None;
@@ -848,9 +848,9 @@ pub(super) fn App() -> Element {
     let frame_class = if side_hidden() { "app no-side" } else { "app" };
     // The open thread or the composer: a column of the card, or, floating, the UI kit's `Peek` over it.
     let reading = rsx! {
-        {reading_column(shell.read().open, shell, ReaderIn::Pane, compose::beside(shell))}
+        {reading_column(shell.read().open, shell, ReaderIn::Pane, composer::beside(shell))}
     };
-    let floating = shell.read().open.is_some() || compose::composing(&shell.read()).is_some();
+    let floating = shell.read().open.is_some() || composer::composing(&shell.read()).is_some();
     let pinned = !side_hidden();
     let side_body = if side_hidden() {
         rsx! {}
@@ -939,7 +939,7 @@ pub(super) fn App() -> Element {
                 super::views::ViewSheet { shell, pages }
             }
             if shell.read().preview.is_some() {
-                mail_ui_reader::reading::PeekView { shell }
+                crate::reader::reading::PeekView { shell }
             }
             if shell.read().destroying.is_some() {
                 mail_ui_kit::destroy::DestroyAlert { shell }
@@ -951,7 +951,7 @@ pub(super) fn App() -> Element {
                 super::tidy::TidySheet { shell }
             }
             if shell.read().raw.is_some() {
-                mail_ui_reader::reading::RawSheet { shell }
+                crate::reader::reading::RawSheet { shell }
             }
             if shell.read().no_account {
                 super::no_account::NoAccountAlert { shell }
@@ -1245,7 +1245,7 @@ mod tests {
     #[tokio::test]
     async fn the_composer_offers_a_way_to_attach_a_file() {
         // Attaching from the window: what this asserts is the existence of the control, a button
-        // that opens the native dialog (`ui::pick`); `compose::tests::life` presses it.
+        // that opens the native dialog (`ui::pick`); `composer::tests::life` presses it.
         dispatching();
         let (store, _dir) = realistic();
         let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));

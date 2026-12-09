@@ -2,9 +2,9 @@
 //! what it lists, and that a pick is one undo step in both the HTML and the plain text.
 
 use super::*;
+use crate::compose::composer::float::{emoji_items, insert_emoji, pick_emoji};
+use crate::compose::composer::page::Float;
 use mail_logic::editor::to_flowed;
-use mail_ui_compose::compose::float::{emoji_items, insert_emoji, pick_emoji};
-use mail_ui_compose::compose::page::Float;
 
 fn undo(page: &mut Page) {
     let event = InputEvent::new("historyUndo", None, Vec::new(), false);
@@ -32,7 +32,7 @@ fn a_colon_and_a_name_open_the_menu_and_a_pick_is_one_undo_step() {
         Some("😊"),
         "the first name that starts with it"
     );
-    assert!(items.len() <= mail_ui_compose::compose::items::EMOJI_ROWS);
+    assert!(items.len() <= crate::compose::composer::items::EMOJI_ROWS);
 
     let picked = pick_emoji(&mut page, "😊").map(|emoji| emoji.name);
     assert_eq!(picked, Some("smiling face with smiling eyes"));
@@ -73,13 +73,13 @@ fn the_colon_menu_closes_when_the_name_ends_or_finds_nothing() {
     type_text(&mut page, ":cat");
     assert!(matches!(page.float, Float::Emoji { .. }));
     page.session.caret = mail_logic::editor::Caret::at(0, 1);
-    mail_ui_compose::compose::float::after_move(&mut page);
+    crate::compose::composer::float::after_move(&mut page);
     assert_eq!(page.float, Float::Closed, "the caret left the name");
 }
 
 #[test]
 fn the_picker_puts_an_emoji_at_the_caret_or_over_the_selection_as_one_step() {
-    let cat = mail_ui_compose::emoji::find("🐱").unwrap_or_else(|| panic!("🐱 is in the table"));
+    let cat = crate::compose::emoji::find("🐱").unwrap_or_else(|| panic!("🐱 is in the table"));
     let mut page = page_of("");
     type_text(&mut page, "a cat");
     page.session.caret = mail_logic::editor::Caret::at(0, 1);

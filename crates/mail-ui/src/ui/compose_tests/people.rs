@@ -3,10 +3,10 @@
 //! no-reply sender — and the ⌘K menu names the same people for the same text.
 
 use super::*;
+use crate::compose::composer::page::Float;
+use crate::compose::composer::recipients::{people_items, pick_person, typed};
 use crate::ui::settings_tests::contacts::{ADDED, HEARD, ME, NO_REPLY, WRITTEN, the_book};
 use mail_client::testing::SqliteStore;
-use mail_ui_compose::compose::page::Float;
-use mail_ui_compose::compose::recipients::{people_items, pick_person, typed};
 use mail_ui_kit::lines::List;
 
 fn keys(page: &Page, list: List) -> Vec<String> {

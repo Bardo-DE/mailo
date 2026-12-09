@@ -1,9 +1,9 @@
 //! What the outbox pill says, for every state a send can be in.
 
 use super::*;
-use mail_ui_compose::compose::desk::Outgoing;
-use mail_ui_compose::compose::page::When;
-use mail_ui_compose::compose::pill::{Face, Mood, Offer, Ring, face};
+use crate::compose::composer::desk::Outgoing;
+use crate::compose::composer::page::When;
+use crate::compose::composer::pill::{Face, Mood, Offer, Ring, face};
 
 /// A name, the send, its stored state, how long after sending, and the face wanted.
 type Case = (&'static str, When, SendState, i64, Option<Want>);

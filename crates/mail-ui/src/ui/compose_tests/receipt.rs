@@ -3,11 +3,11 @@
 use mail_client::testing::Store;
 
 use super::*;
+use crate::compose::composer::foot::pick_send;
+use crate::compose::composer::page::{Float, Saved};
+use crate::compose::composer::receipt::{ASK, KEY, OFF_KEY};
 use crate::ui::fixtures::{acct_account, click, seeded};
 use mail_client::testing::SqliteStore;
-use mail_ui_compose::compose::foot::pick_send;
-use mail_ui_compose::compose::page::{Float, Saved};
-use mail_ui_compose::compose::receipt::{ASK, KEY, OFF_KEY};
 
 fn fresh_draft(store: &SqliteStore) -> Draft {
     mail_client::testing::core::compose::draft_new(
@@ -58,7 +58,7 @@ fn send_menu_item_turns_the_request_on_and_off() {
     // A when is still a when: the receipt item does not shadow one.
     pick_send(&mut page, "later:tomorrow");
     assert_eq!(page.receipt, ReceiptRequest::Unrequested);
-    assert_eq!(page.when, mail_ui_compose::compose::page::When::Tomorrow);
+    assert_eq!(page.when, crate::compose::composer::page::When::Tomorrow);
 }
 
 #[tokio::test]
@@ -106,7 +106,7 @@ async fn asking_is_autosaved_shown_as_a_row_and_can_be_set_back_to_off() {
     let mut page = window.page();
     window
         .dom
-        .in_runtime(|| mail_ui_compose::compose::receipt::pick_row(&mut page.write(), OFF_KEY));
+        .in_runtime(|| crate::compose::composer::receipt::pick_row(&mut page.write(), OFF_KEY));
     let markup = window.render();
     assert!(!markup.contains("data-row=\"receipt\""), "{markup}");
     saved_as(&mut window, &store, draft.id, ReceiptRequest::Unrequested).await;

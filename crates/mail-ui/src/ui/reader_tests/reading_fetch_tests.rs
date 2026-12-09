@@ -1,3 +1,4 @@
+use crate::reader::reading::fetch::*;
 use crate::ui::fixtures::{Seen, settle_until};
 use crate::ui::fixtures::{
     acct_account, click, dispatching, held_and_remote, rebuild_into, seeded,
@@ -9,7 +10,6 @@ use mail_client::testing::{SqliteStore, Store as _};
 use mail_domain::*;
 use mail_ui_kit::need::Need;
 use mail_ui_kit::view::Shell;
-use mail_ui_reader::reading::fetch::*;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -195,7 +195,7 @@ fn headers_only() -> (Arc<SqliteStore>, ThreadId, tempfile::TempDir) {
 #[component]
 fn Open(thread: ThreadId) -> Element {
     let shell = use_signal(Shell::default);
-    rsx! { Ds { appearance: Appearance::default(), material: Material::Window, mail_ui_reader::reading::Reader { thread, shell } } }
+    rsx! { Ds { appearance: Appearance::default(), material: Material::Window, crate::reader::reading::Reader { thread, shell } } }
 }
 
 fn failing() -> Fetchers {

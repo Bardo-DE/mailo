@@ -1,4 +1,4 @@
-//! Tests of `mail-ui-settings` that mount the Settings window: they run over the window's
+//! Tests of Settings (`crate::settings`) that mount the Settings window: they run over the window's
 //! fixtures (`ui::fixtures`), which the settings cannot have, as it cannot name `mail-app`'s shell
 //! or a store.
 

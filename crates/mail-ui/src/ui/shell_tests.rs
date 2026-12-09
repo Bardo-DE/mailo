@@ -335,7 +335,7 @@ async fn scheduled_is_in_the_sidebar_only_while_a_send_waits_in_the_space() {
     // Another Space's: what the row is drawn from lists nothing there. Asked of the store, as
     // the window reaches a Space's accounts through effects whose order a test should not race.
     assert!(
-        mail_ui_compose::compose::scheduled(
+        crate::compose::composer::scheduled(
             &crate::ui::fixtures::client(&store),
             &mail_ui_kit::space::Scope::Accounts(vec![theirs])
         )

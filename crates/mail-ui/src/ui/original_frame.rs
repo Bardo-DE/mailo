@@ -11,7 +11,7 @@ pub fn OriginalFrame(html: String) -> Element {
         style { {*crate::ui::style::STYLE} }
         div { class: "reader-body",
             article { class: "frame",
-                mail_ui_reader::reading::blocks::Sandbox { html }
+                crate::reader::reading::blocks::Sandbox { html }
             }
         }
     }

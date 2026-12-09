@@ -264,7 +264,7 @@ impl Command for ReplyList {
 
     fn run(&self, acts: Acts) {
         on_open(acts.shell, |open| {
-            mail_ui_reader::reading::compose_on(acts.shell, open, Composes::ReplyList);
+            crate::reader::reading::compose_on(acts.shell, open, Composes::ReplyList);
         });
     }
 }
@@ -320,7 +320,7 @@ impl Command for EditAsNew {
 
     fn run(&self, acts: Acts) {
         on_open(acts.shell, |open| {
-            mail_ui_reader::reading::compose_on(acts.shell, open, Composes::Again);
+            crate::reader::reading::compose_on(acts.shell, open, Composes::Again);
         });
     }
 }
@@ -379,8 +379,8 @@ impl Command for Print {
 
     fn run(&self, acts: Acts) {
         let open = acts.shell.read().open;
-        if let Some(job) = mail_ui_reader::print::job_for(open) {
-            mail_ui_reader::print::print(job);
+        if let Some(job) = crate::reader::print::job_for(open) {
+            crate::reader::print::print(job);
         }
     }
 }

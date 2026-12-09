@@ -3,13 +3,13 @@
 use mail_client::testing::Store;
 
 use super::*;
-use crate::ui::fixtures::{acct_account, seeded};
-use mail_client::testing::SqliteStore;
-use mail_ui_compose::compose::page::Float;
-use mail_ui_compose::compose::templates::{
+use crate::compose::composer::page::Float;
+use crate::compose::composer::templates::{
     EMOJI_KEY, SAVE_KEY, START_KEY, every, forget, page_slash_items, pick, save_named,
     template_rows,
 };
+use crate::ui::fixtures::{acct_account, seeded};
+use mail_client::testing::SqliteStore;
 
 fn fresh(store: &SqliteStore) -> Draft {
     mail_client::testing::core::compose::draft_new(
@@ -86,8 +86,8 @@ async fn saved_listed_started_from_and_deleted() {
         write.subject = "Weekly notes".to_owned();
         type_text(&mut write, "Here is what moved this week. ");
         write.float = Float::More;
-        let act = mail_ui_compose::compose::foot::pick_more(&mut write, SAVE_KEY);
-        assert_eq!(act, mail_ui_compose::compose::foot::More::Done);
+        let act = crate::compose::composer::foot::pick_more(&mut write, SAVE_KEY);
+        assert_eq!(act, crate::compose::composer::foot::More::Done);
         assert_eq!(write.float, Float::SaveTemplate(String::new()));
         write.float = Float::SaveTemplate("Weekly".to_owned());
         save_named(
@@ -153,7 +153,7 @@ async fn saved_listed_started_from_and_deleted() {
     // Enter on the list, as the body hands it the key: the one template is the active row.
     let shell = window.shell;
     let taken = window.dom.in_scope(dioxus_core::ScopeId::APP, || {
-        mail_ui_compose::compose::templates::key(page, shell, "Enter")
+        crate::compose::composer::templates::key(page, shell, "Enter")
     });
     assert!(taken, "the open list did not take Enter");
     window.render();

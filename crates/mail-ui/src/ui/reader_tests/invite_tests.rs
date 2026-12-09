@@ -1,5 +1,6 @@
 //! Invitations in the window. Opening shows the card and answers nothing; only Send does.
 
+use crate::reader::reading::Reader;
 use crate::ui::fixtures::settle_for;
 use crate::ui::fixtures::{
     Seen, acct_account, chord, click, dispatching, rebuild_into, seeded, type_into,
@@ -12,7 +13,6 @@ use mail_client::testing::{SqliteStore, Store};
 use mail_domain::*;
 use mail_ui_kit::files::SaveDir;
 use mail_ui_kit::view::Shell;
-use mail_ui_reader::reading::Reader;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -444,7 +444,7 @@ fn saving_names_the_file_for_the_event() {
     let (store, _dir) = seeded();
     let saves = tempfile::tempdir().unwrap();
     let (_, message) = put(&store, &request(0), "REQUEST");
-    let saved = mail_ui_reader::invite::save_ics(
+    let saved = crate::reader::invite::save_ics(
         &crate::ui::fixtures::client(&store),
         message,
         "Design review",
@@ -452,7 +452,7 @@ fn saving_names_the_file_for_the_event() {
     )
     .unwrap();
     assert_eq!(saved, saves.path().join("Design review.ics"));
-    let unnamed = mail_ui_reader::invite::save_ics(
+    let unnamed = crate::reader::invite::save_ics(
         &crate::ui::fixtures::client(&store),
         message,
         "(no title)",
@@ -466,7 +466,7 @@ fn saving_names_the_file_for_the_event() {
 fn the_answer_says_who_it_goes_to() {
     let (store, _dir) = seeded();
     let (_, message) = put(&store, &request(0), "REQUEST");
-    let (said, card) = mail_ui_reader::invite::answer(
+    let (said, card) = crate::reader::invite::answer(
         &Looks::new(),
         &crate::ui::fixtures::client(&store),
         message,
@@ -479,6 +479,6 @@ fn the_answer_says_who_it_goes_to() {
     assert_eq!(said, "Queued your answer (tentative) to ada@example.test");
     assert!(matches!(
         card.map(|card| card.stand),
-        Some(mail_ui_reader::invite::card::Stand::Answered { said, note: None }) if said == "You said maybe"
+        Some(crate::reader::invite::card::Stand::Answered { said, note: None }) if said == "You said maybe"
     ));
 }

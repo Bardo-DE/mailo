@@ -6,8 +6,8 @@ use std::sync::Mutex;
 use mail_client::testing::Store;
 use mail_domain::*;
 
+use crate::settings::rules::work::{self, Draft};
 use crate::ui::fixtures::{acct_account, realistic, seeded};
-use mail_ui_settings::rules::work::{self, Draft};
 
 fn draft(name: &str, query: &str, actions: Vec<RuleAction>) -> Draft {
     Draft {

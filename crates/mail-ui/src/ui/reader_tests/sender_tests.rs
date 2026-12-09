@@ -8,13 +8,13 @@ use dioxus_core::VirtualDom;
 use mail_client::testing::{SqliteStore, Store};
 use ui_components::prelude::*;
 
+use crate::reader::sender::{PersonName, starting_name};
 use crate::ui::fixtures::{
     Seen, click, dispatching, drain_seen, pick_named, rebuild_into, right_click, type_into,
 };
 use crate::ui::settings_tests::contacts::{ADDED, HEARD, the_book};
 use mail_ui_kit::person::Person;
 use mail_ui_model::copy;
-use mail_ui_reader::sender::{PersonName, starting_name};
 
 #[test]
 fn the_field_starts_with_the_books_name_else_the_one_the_mail_gave() {

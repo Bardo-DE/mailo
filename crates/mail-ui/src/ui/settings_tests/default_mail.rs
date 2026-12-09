@@ -1,6 +1,9 @@
 //! The launch question and Settings › General's row over a fake handler, so no test changes what
 //! the real system opens email links with.
 
+use crate::settings::default_mail::{
+    Asked, DefaultMailQuestion, DefaultMailRow, load, name_of, save,
+};
 use crate::ui::fixtures::{acct_account, click, dispatching, drain_seen, rebuild_into};
 use dioxus::dioxus_core::VirtualDom;
 use dioxus::prelude::*;
@@ -8,9 +11,6 @@ use mail_os::mail_handler::{Done, Handler, Made, MailHandler, MailHandlers};
 use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_kit::view::Shell;
 use mail_ui_model::copy;
-use mail_ui_settings::default_mail::{
-    Asked, DefaultMailQuestion, DefaultMailRow, load, name_of, save,
-};
 use std::sync::{Arc, Mutex};
 use ui_components::prelude::*;
 
@@ -118,7 +118,7 @@ fn make_default_asks_the_system_and_the_question_is_not_asked_again() {
     let seen = rebuild_into(&mut dom).merge(drain_seen(&mut dom));
     click(
         &mut dom,
-        seen.one("id", mail_ui_settings::default_mail::ASK_MAKE_ID),
+        seen.one("id", crate::settings::default_mail::ASK_MAKE_ID),
     );
     let _ = drain_seen(&mut dom);
     assert_eq!(fake.asked(), 1, "the system was not asked");
@@ -141,7 +141,7 @@ fn not_now_is_an_answer_and_the_next_launch_does_not_ask() {
     let seen = rebuild_into(&mut dom).merge(drain_seen(&mut dom));
     click(
         &mut dom,
-        seen.one("id", mail_ui_settings::default_mail::ASK_LATER_ID),
+        seen.one("id", crate::settings::default_mail::ASK_LATER_ID),
     );
     let _ = drain_seen(&mut dom);
     assert_eq!(fake.asked(), 0, "Not Now asked the system");
@@ -201,7 +201,7 @@ fn the_row_names_the_app_and_make_default_turns_it_to_mailo() {
     assert!(page.contains(">Mail<"), "the other app's name: {page}");
     click(
         &mut dom,
-        seen.one("id", mail_ui_settings::default_mail::MAKE_DEFAULT_ID),
+        seen.one("id", crate::settings::default_mail::MAKE_DEFAULT_ID),
     );
     let _ = drain_seen(&mut dom);
     assert_eq!(fake.asked(), 1);
@@ -224,7 +224,7 @@ fn a_declined_request_leaves_the_row_offering_it() {
     let seen = rebuild_into(&mut dom).merge(drain_seen(&mut dom));
     click(
         &mut dom,
-        seen.one("id", mail_ui_settings::default_mail::MAKE_DEFAULT_ID),
+        seen.one("id", crate::settings::default_mail::MAKE_DEFAULT_ID),
     );
     let _ = drain_seen(&mut dom);
     let page = dioxus_ssr::render(&dom);

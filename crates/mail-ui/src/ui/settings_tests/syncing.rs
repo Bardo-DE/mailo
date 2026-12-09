@@ -1,6 +1,9 @@
 //! How an account is synced, on its page in Settings: each menu opens on what is kept, against a
 //! temporary config directory only, and Remove from Server is a POP3 account's alone.
 
+use crate::settings::window::syncing::{
+    asked, asks_first, every_label, remove_label, window_label,
+};
 use crate::ui::fixtures::{Work, work};
 use mail_client::testing::core::offline;
 use mail_domain::AccountId;
@@ -8,9 +11,6 @@ use mail_domain::*;
 use mail_logic::offline::{Every, Remove, Window};
 use mail_ui_kit::data::account_rows;
 use mail_ui_model::copy;
-use mail_ui_settings::settings::syncing::{
-    asked, asks_first, every_label, remove_label, window_label,
-};
 
 const ADDRESS: &str = "poh@acme.example";
 

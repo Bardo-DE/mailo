@@ -129,7 +129,7 @@ fn open(counts: &Arc<Counts>) -> Window {
         )
         .expect("the logo is cached");
         contexts
-            .with(mail_ui_reader::brand::BrandCache(cache))
+            .with(mail_ui::reader::brand::BrandCache(cache))
             .with(Launcher(counts as Arc<dyn Badge>))
     })
 }

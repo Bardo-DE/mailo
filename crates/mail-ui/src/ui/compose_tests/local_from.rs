@@ -2,7 +2,7 @@
 //! local folders, which send nothing.
 
 use super::render::window_with;
-use mail_ui_compose::compose::page::Float;
+use crate::compose::composer::page::Float;
 
 #[tokio::test]
 async fn the_from_menu_does_not_offer_local_folders() {

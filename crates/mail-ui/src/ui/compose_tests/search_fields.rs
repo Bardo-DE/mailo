@@ -3,12 +3,12 @@
 //! composer's templates are ⌘K's.
 
 use super::*;
-use crate::ui::fixtures::{Seen, acct_account, chord, drain_seen, seeded, type_into};
-use dioxus::html::input_data::keyboard_types::Modifiers;
-use mail_ui_compose::compose::page::Float;
-use mail_ui_compose::compose::templates::{
+use crate::compose::composer::page::Float;
+use crate::compose::composer::templates::{
     EMOJI_KEY, START_KEY, every, page_slash_items, save_named, template_rows,
 };
+use crate::ui::fixtures::{Seen, acct_account, chord, drain_seen, seeded, type_into};
+use dioxus::html::input_data::keyboard_types::Modifiers;
 use mail_ui_model::copy;
 
 /// The window with the composer open on a fresh draft.
