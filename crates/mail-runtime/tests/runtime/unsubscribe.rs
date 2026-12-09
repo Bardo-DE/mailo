@@ -223,7 +223,7 @@ async fn the_local_network_is_never_posted_to() {
         matches!(err, UnsubscribeFailure::NotPublic { .. }),
         "{err:?}"
     );
-    assert!(matches!(err.retry(), Retry::Fatal(_)));
+    assert!(matches!(err.retry(), Retry::Fatal));
 
     for to in [
         format!("https://127.0.0.1:{}/u", inside.port()),

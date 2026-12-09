@@ -1144,7 +1144,7 @@ async fn expunging_in_general_is_refused() {
         )
         .await
         .expect_err("refused");
-    assert!(matches!(e.retry(), Retry::Fatal(_)), "{e}");
+    assert!(matches!(e.retry(), Retry::Fatal), "{e}");
     assert!(
         !seen
             .lock()
@@ -1253,7 +1253,7 @@ async fn nothing_outside_deleted_items_and_junk_is_deleted_forever() {
         )
         .await
         .expect_err("refused");
-    assert!(matches!(e.retry(), Retry::Fatal(_)), "{e}");
+    assert!(matches!(e.retry(), Retry::Fatal), "{e}");
     assert!(seen.lock().unwrap().is_empty(), "nothing was asked at all");
 }
 

@@ -2,6 +2,7 @@
 //! across a save, and never lets an id that is not one onto disk.
 
 use super::*;
+use crate::profile::ProfileError;
 use mail_logic::profile::Home;
 use std::collections::BTreeSet;
 
@@ -72,19 +73,22 @@ fn a_profile_is_found_by_its_id_or_its_name_in_any_case() {
     assert!(registry.resolve("Default").unwrap().id().is_default());
     assert!(matches!(
         registry.resolve("Play"),
-        Err(CoreError::NoProfile(_))
+        Err(CoreError::Profile(ProfileError::Unknown(_)))
     ));
 
     // A name a lookup could not tell from an id, or from another Profile's, is refused.
     for name in ["", "  ", "default", "DEADBEEF"] {
         assert!(
-            matches!(registry.add(name), Err(CoreError::ProfileNameUnusable(_))),
+            matches!(
+                registry.add(name),
+                Err(CoreError::Profile(ProfileError::NameUnusable(_)))
+            ),
             "{name:?}"
         );
     }
     assert!(matches!(
         registry.add(" work "),
-        Err(CoreError::ProfileNameTaken(_))
+        Err(CoreError::Profile(ProfileError::NameTaken(_)))
     ));
     registry.rename(work.id(), "WORK").unwrap();
 }
@@ -109,7 +113,7 @@ fn a_removal_is_remembered_until_it_is_finished_and_the_default_cannot_be_remove
 
     assert!(matches!(
         registry.begin_remove(&ProfileId::default()),
-        Err(CoreError::DefaultProfileStays)
+        Err(CoreError::Profile(ProfileError::DefaultStays))
     ));
     registry.begin_remove(work.id()).unwrap();
     let mut again = Registry::load(dir.path()).unwrap();

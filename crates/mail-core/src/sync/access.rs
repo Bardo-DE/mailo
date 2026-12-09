@@ -17,7 +17,8 @@ mod jmap;
 mod local;
 mod pop3;
 
-use super::report::{Done, Emit, Failure};
+use super::error::{PassError, SyncError};
+use super::report::{Done, Emit, PassFailure};
 use super::run::Run;
 use super::{Configured, Mode, inbox_and_sent};
 use crate::error::CoreError;
@@ -32,7 +33,7 @@ use tokio_util::sync::CancellationToken;
 
 /// What an operation on a server answers with: a boxed future, `Send` so that a pass can run on
 /// a task of its own.
-pub(crate) type Answer<'a, T, E = Failure> =
+pub(crate) type Answer<'a, T, E = PassFailure> =
     Pin<Box<dyn Future<Output = Result<T, E>> + Send + 'a>>;
 
 /// What one pass is given beyond the [`Run`]: how long its `now` is good for, the mailboxes to
@@ -121,18 +122,18 @@ pub(crate) fn access(incoming: &Incoming) -> &'static dyn Access {
 }
 
 /// What a protocol that cannot do `what` answers, naming the account and the protocol.
-pub(crate) fn refusal(run: &Run<'_>, what: &str) -> Failure {
-    Failure::fatal(format!(
-        "{} is {}, which cannot {what}",
-        run.account.address,
-        run.account.plan.incoming.caps().name
-    ))
+pub(crate) fn refusal(run: &Run<'_>, what: &'static str) -> PassFailure {
+    PassFailure::fatal(PassError::Unsupported {
+        address: run.account.address.clone(),
+        protocol: run.account.plan.incoming.caps().name,
+        what,
+    })
 }
 
 /// [`refusal`], as the answer of an operation.
-fn refuse<'a, T: Send + 'a, E: From<Failure> + Send + 'a>(
+fn refuse<'a, T: Send + 'a, E: From<PassFailure> + Send + 'a>(
     run: &Run<'_>,
-    what: &str,
+    what: &'static str,
 ) -> Answer<'a, T, E> {
     Box::pin(std::future::ready(Err(refusal(run, what).into())))
 }
@@ -151,21 +152,17 @@ fn verdict(run: &Run<'_>, asked: Result<impl Sized, RuntimeError>) -> Result<(),
     match asked {
         Ok(_) => Ok(()),
         Err(RuntimeError::Proto(mail_proto::ProtoError::AuthRejected(said))) => {
-            let hint = if login.contains('@') {
-                " Some servers want the user name without the part after the @.".to_owned()
-            } else {
-                String::new()
-            };
-            Err(CoreError::SignInRefused {
+            let login_has_domain = login.contains('@');
+            Err(CoreError::from(SyncError::SignInRefused {
                 host,
                 login,
                 said,
-                hint,
-            })
+                login_has_domain,
+            }))
         }
-        Err(other) => Err(CoreError::ServerUnreachable {
+        Err(source) => Err(CoreError::from(SyncError::ServerUnreachable {
             host,
-            why: other.to_string(),
-        }),
+            source,
+        })),
     }
 }

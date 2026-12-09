@@ -73,9 +73,3 @@ impl Error {
         }
     }
 }
-
-impl From<Error> for mail_core::CoreError {
-    fn from(error: Error) -> Self {
-        Self::Door(Box::new(error))
-    }
-}

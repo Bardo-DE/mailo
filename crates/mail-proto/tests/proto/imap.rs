@@ -199,7 +199,6 @@ fn idle_refused_does_not_send_done() {
 /// A rate limit must back off, not discard the user's work.
 #[test]
 fn a_limit_response_is_throttled_not_refused() {
-    use mail_domain::{Retry, Retryable};
     let err = replay(
         &mut session(vec![ImapCommand::UidFetch {
             set: "1:*".to_owned(),
@@ -209,7 +208,6 @@ fn a_limit_response_is_throttled_not_refused() {
     )
     .unwrap_err();
     assert!(matches!(err, ProtoError::Throttled { .. }), "{err:?}");
-    assert!(matches!(err.retry(), Retry::After(_)));
 }
 
 /// Real sockets deliver a FETCH across many reads.
@@ -473,7 +471,6 @@ mod unreadable_responses {
 /// never learned Dovecot's vocabulary, not just for the two whose wording was to hand.
 mod a_refused_login {
     use super::*;
-    use mail_domain::{Retry, Retryable};
 
     fn refusing_with(text: &str) -> ProtoError {
         let auth = ImapAuth {
@@ -511,7 +508,7 @@ mod a_refused_login {
         ] {
             let err = refusing_with(text);
             assert!(
-                matches!(err.retry(), Retry::NeedsReauth),
+                matches!(err, ProtoError::AuthRejected(_)),
                 "{text:?} was classified {err:?}, so the client would keep trying the same \
                  password on a timer"
             );
@@ -555,7 +552,7 @@ mod a_refused_login {
             other => panic!("{other:?}"),
         };
         assert!(
-            !matches!(err.retry(), Retry::NeedsReauth),
+            !matches!(err, ProtoError::AuthRejected(_)),
             "a missing mailbox was blamed on the password: {err:?}"
         );
     }

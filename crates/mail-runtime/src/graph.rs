@@ -33,18 +33,21 @@
 //! properties Exchange writes those headers from (`PidTagInReplyToId`, 0x1042, and
 //! `PidTagInternetReferences`, 0x1039) through `singleValueExtendedProperties`.
 
+mod error;
 pub mod push;
 pub mod read;
 pub mod replies;
 
+pub use error::{Asked, GraphError, Refused};
+
 use crate::RuntimeError;
 use crate::error::Logged;
-use crate::refusal::{WAIT, classify, retry_after};
+use crate::refusal::retry_after;
 use base64::Engine as _;
-use mail_domain::{Address, Inline, ReceiptRequest, Retry};
+use mail_domain::{Address, Inline, ReceiptRequest};
 use mail_mime::{GraphBody, GraphDraft, GraphImportance, ParsedPart};
+use mail_net::NetError;
 use mail_net::clients::Redirects;
-use mail_net::{Failure, NetError};
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -133,7 +136,7 @@ pub async fn send_mime_within(
         .body(body)
         .send()
         .await
-        .map_err(|e| RuntimeError::Net(NetError::Connect(Failure::new("Microsoft Graph", e))))?;
+        .map_err(|e| RuntimeError::Net(NetError::connect("Microsoft Graph", e)))?;
 
     let status = response.status();
     if status.is_success() {
@@ -156,11 +159,11 @@ async fn send_as_draft(
     let draft = mail_mime::graph_draft(mime, rcpt_to)?;
     let size = draft.size();
     if size > limits.message {
-        return Err(too_large(format!(
-            "the message is {} MB, and Microsoft Graph sends at most {} MB",
-            size / (1024 * 1024),
-            limits.message / (1024 * 1024)
-        )));
+        return Err(GraphError::MessageTooLarge {
+            megabytes: megabytes(size),
+            limit: megabytes(limits.message),
+        }
+        .into());
     }
 
     // As many small attachments as fit go in the request that creates the draft; the rest of
@@ -168,11 +171,11 @@ async fn send_as_draft(
     let mut message = message_json(&draft);
     let mut used = json_len(&message);
     if used > limits.request {
-        return Err(too_large(format!(
-            "its text alone is {} MB, and Microsoft Graph takes at most {} MB in one request",
-            used / (1024 * 1024),
-            limits.request / (1024 * 1024)
-        )));
+        return Err(GraphError::TextTooLarge {
+            megabytes: megabytes(used),
+            limit: megabytes(limits.request),
+        }
+        .into());
     }
     let mut packed = Vec::new();
     let mut posted = Vec::new();
@@ -205,10 +208,7 @@ async fn send_as_draft(
     )
     .await?;
     let Some(id) = created.get("id").and_then(Value::as_str).map(segment) else {
-        return Err(RuntimeError::Graph {
-            why: "Microsoft Graph created the draft and did not say what it is called".to_owned(),
-            retry: Retry::After(Duration::from_secs(60)),
-        });
+        return Err(GraphError::DraftUnnamed.into());
     };
     let draft_url = format!("{messages}/{id}");
 
@@ -262,7 +262,7 @@ async fn call(
     let response = request
         .send()
         .await
-        .map_err(|e| RuntimeError::Net(NetError::Connect(Failure::new("Microsoft Graph", e))))?;
+        .map_err(|e| RuntimeError::Net(NetError::connect("Microsoft Graph", e)))?;
     let status = response.status();
     if status.is_success() {
         let text = mail_net::http::text_up_to(response, mail_net::http::MAX_DOCUMENT)
@@ -303,18 +303,12 @@ async fn upload(
     )
     .await?;
     let Some(upload_url) = session.get("uploadUrl").and_then(Value::as_str) else {
-        return Err(RuntimeError::Graph {
-            why: "Microsoft Graph opened an upload session and gave no address for it".to_owned(),
-            retry: Retry::After(Duration::from_secs(60)),
-        });
+        return Err(GraphError::NoUploadAddress.into());
     };
     // The address carries its own authorization; a plain-HTTP one handed out by an HTTPS Graph
     // would send the attachment, and that authorization, in the clear.
     if draft_url.starts_with("https://") && !upload_url.starts_with("https://") {
-        return Err(RuntimeError::Graph {
-            why: format!("Microsoft Graph gave an upload address that is not HTTPS: {upload_url}"),
-            retry: Retry::Fatal("the upload address is not HTTPS".to_owned()),
-        });
+        return Err(GraphError::UploadNotHttps(upload_url.to_owned()).into());
     }
 
     // Not the caller's client: nothing here may carry the token, and a redirect away from the
@@ -328,14 +322,12 @@ async fn upload(
     let mut rounds = 2 * total.div_ceil(chunk) + 4;
     loop {
         if offset >= total || rounds == 0 {
-            return Err(RuntimeError::Graph {
-                why: format!(
-                    "Microsoft Graph kept asking for more of {} than there is ({offset} of \
-                     {total} bytes)",
-                    part.name
-                ),
-                retry: Retry::After(Duration::from_secs(60)),
-            });
+            return Err(GraphError::UploadNeverEnds {
+                name: part.name.clone(),
+                offset,
+                total,
+            }
+            .into());
         }
         rounds -= 1;
         let end = (offset + chunk).min(total);
@@ -349,9 +341,7 @@ async fn upload(
             .body(part.bytes[offset..end].to_vec())
             .send()
             .await
-            .map_err(|e| {
-                RuntimeError::Net(NetError::Connect(Failure::new("Microsoft Graph upload", e)))
-            })?;
+            .map_err(|e| RuntimeError::Net(NetError::connect("Microsoft Graph upload", e)))?;
         match response.status().as_u16() {
             200 | 201 => return Ok(()),
             202 => {
@@ -477,52 +467,14 @@ const SEGMENT: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
     .remove(b'~')
     .remove(b'=');
 
-fn too_large(why: String) -> RuntimeError {
-    RuntimeError::Graph {
-        why: format!("{why}. Send it with a smaller attachment, or share the file by link."),
-        retry: Retry::Fatal("too large for Graph".to_owned()),
-    }
-}
-
-/// Which request was refused, which decides what a `401` or `403` means.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Asked {
-    /// `sendMail`, which needs `Mail.Send`.
-    SendMail,
-    /// A draft, its attachments, or its send, which need `Mail.ReadWrite` as well.
-    Draft,
-    /// A `PUT` to an upload session's own address, which is not shown the token.
-    Upload,
+/// `bytes`, in whole megabytes.
+fn megabytes(bytes: impl TryInto<u64>) -> u64 {
+    bytes.try_into().unwrap_or(u64::MAX) / (1024 * 1024)
 }
 
 /// What a refusal means, from its status and Graph's error body.
 fn refusal(status: u16, body: &str, after: Option<Duration>, asked: Asked) -> RuntimeError {
-    let detail = detail(body);
-    let why = format!("Microsoft Graph refused the message ({status}): {detail}");
-    let retry = match status {
-        // The upload address authorizes itself; refused, the session has lapsed, and the next
-        // attempt opens another.
-        401 | 403 if asked == Asked::Upload => Retry::After(WAIT),
-        // Allowed to send, not to write: a sign-in from before the draft path asked for it.
-        403 if asked == Asked::Draft => Retry::Fatal(
-            "the sign-in does not carry Graph's Mail.ReadWrite permission, which a message over \
-             4 MB needs besides Mail.Send: it is built as a draft before it is sent. Sign-ins \
-             made before mailo asked for it lack it; re-run `mailo account add … --microsoft \
-             --send graph` and accept it, or ask an administrator to consent to it"
-                .to_owned(),
-        ),
-        // Signed in, and not allowed: most often `Mail.Send` was never consented to.
-        403 => Retry::Fatal(
-            "the sign-in does not carry Graph's Mail.Send permission; re-run \
-             `mailo account add … --microsoft --send graph` and accept it, or ask an \
-             administrator to consent to it"
-                .to_owned(),
-        ),
-        // The token was not accepted (expired between the check and the call, or revoked),
-        // throttling, a server's bad minute, or a request that will be refused again.
-        _ => classify(status, after).retry(|| format!("Graph answered {status}")),
-    };
-    RuntimeError::Graph { why, retry }
+    GraphError::refused(asked, status, body, after).into()
 }
 
 /// The words of a refusal's body, for [`refusal`] to read. Ignoring a body that does not arrive
@@ -574,6 +526,7 @@ fn with_blind_copies(mime: &[u8], rcpt_to: &[String]) -> Result<Vec<u8>, Runtime
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mail_domain::{Retry, Retryable};
 
     const MIME: &[u8] = b"From: me@contoso.example\r\nTo: Ada <ada@example.test>\r\n\
         Cc: bob@example.test\r\nSubject: s\r\n\r\nhello\r\n";
@@ -641,23 +594,21 @@ mod tests {
     #[test]
     fn refusals_say_what_to_do() {
         let body = r#"{"error":{"code":"ErrorAccessDenied","message":"Access is denied."}}"#;
-        let RuntimeError::Graph { why, retry } = refusal(403, body, None, Asked::SendMail) else {
-            panic!()
-        };
+        let denied = refusal(403, body, None, Asked::SendMail);
+        let why = denied.to_string();
         assert!(
             why.contains("ErrorAccessDenied: Access is denied."),
             "{why}"
         );
-        assert!(matches!(retry, Retry::Fatal(ref w) if w.contains("Mail.Send")));
-        let RuntimeError::Graph { retry, .. } = refusal(401, "", None, Asked::SendMail) else {
-            panic!()
-        };
-        assert_eq!(retry, Retry::NeedsReauth);
-        let RuntimeError::Graph { retry, .. } =
-            refusal(429, "", Some(Duration::from_secs(7)), Asked::SendMail)
-        else {
-            panic!()
-        };
-        assert_eq!(retry, Retry::After(Duration::from_secs(7)));
+        assert!(why.contains("Mail.Send"), "{why}");
+        assert_eq!(denied.retry(), Retry::Fatal);
+        assert_eq!(
+            refusal(401, "", None, Asked::SendMail).retry(),
+            Retry::NeedsReauth
+        );
+        assert_eq!(
+            refusal(429, "", Some(Duration::from_secs(7)), Asked::SendMail).retry(),
+            Retry::After(Duration::from_secs(7))
+        );
     }
 }

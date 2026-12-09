@@ -15,9 +15,11 @@
 //! Sources are read one message at a time; a Takeout archive of several gigabytes never has to
 //! fit in memory, and a batch is written every [`BATCH`] messages with a progress line.
 
+use crate::account::AccountError;
 use crate::error::CoreError;
 use crate::export;
 use crate::formats::{self, Archive, Writer};
+use crate::transfer::TransferError;
 use jiff::Timestamp;
 use mail_archive::{self as archive, Placement, Sniffed, emlx, maildir, mbox, thunderbird};
 use mail_domain::AccountId;
@@ -85,8 +87,8 @@ fn has_extension(path: &Path, extension: &str) -> bool {
 
 /// A directory's entries, sorted by name, with whether each is a directory. Links are not
 /// followed: a library that links back into itself must not be walked for ever.
-fn entries(dir: &Path) -> Result<Vec<(String, PathBuf, bool)>, CoreError> {
-    let read = std::fs::read_dir(dir).map_err(CoreError::at(&dir))?;
+fn entries(dir: &Path) -> std::io::Result<Vec<(String, PathBuf, bool)>> {
+    let read = std::fs::read_dir(dir)?;
     let mut out: Vec<(String, PathBuf, bool)> = read
         // An entry that cannot be read is one this could not open either.
         .filter_map(Result::ok)
@@ -107,14 +109,22 @@ fn entries(dir: &Path) -> Result<Vec<(String, PathBuf, bool)>, CoreError> {
     Ok(out)
 }
 
-/// `dir`'s entries, and if it cannot be listed, the error naming `folder` as well as the path.
+/// `dir`'s entries; one that cannot be listed is named by `folder` as well as its path, when it is
+/// a folder being imported.
 fn folder_entries(
     dir: &Path,
     folder: Option<&str>,
 ) -> Result<Vec<(String, PathBuf, bool)>, CoreError> {
-    entries(dir).map_err(|e| match folder {
-        Some(folder) => CoreError::cannot(format!("list the folder {folder}"), e),
-        None => e,
+    entries(dir).map_err(|source| match folder {
+        Some(folder) => CoreError::from(TransferError::FolderUnlisted {
+            folder: folder.to_owned(),
+            path: dir.to_path_buf(),
+            source,
+        }),
+        None => CoreError::Io {
+            path: dir.to_path_buf(),
+            source,
+        },
     })
 }
 
@@ -396,12 +406,17 @@ enum Mailer {
 /// The messages in the mbox at `path`, placed in `folder`.
 fn mbox_items(path: &Path, folder: Option<String>, mailer: Mailer) -> Result<Items, CoreError> {
     let file = std::fs::File::open(path).map_err(CoreError::at(&path))?;
-    let shown = path.display().to_string();
+    let at = path.to_owned();
     let reader = mbox::Reader::new(BufReader::with_capacity(1 << 16, file));
     Ok(Box::new(reader.filter_map(move |message| {
         let message = match message {
             Ok(message) => message,
-            Err(e) => return Some(Err(CoreError::context(shown.clone(), e))),
+            Err(source) => {
+                return Some(Err(CoreError::from(TransferError::Mbox {
+                    path: at.clone(),
+                    source,
+                })));
+            }
         };
         let thunderbird = mailer == Mailer::Thunderbird;
         if thunderbird && thunderbird::expunged(&message.raw) {
@@ -424,7 +439,8 @@ fn mbox_items(path: &Path, folder: Option<String>, mailer: Mailer) -> Result<Ite
 /// One Apple Mail message file, placed in `folder`.
 fn emlx_item(path: &Path, folder: Option<&str>) -> Result<Item, CoreError> {
     let bytes = std::fs::read(path).map_err(CoreError::at(&path))?;
-    let split = emlx::split(&bytes).ok_or_else(|| CoreError::NotEmlx(path.to_owned()))?;
+    let split = emlx::split(&bytes)
+        .ok_or_else(|| CoreError::from(TransferError::NotEmlx(path.to_owned())))?;
     Ok(Item {
         raw: archive::crlf(split.raw),
         placement: emlx::placement(folder, split.flags),
@@ -516,7 +532,7 @@ fn thunderbird_accounts(root: &Path) -> Result<Vec<PathBuf>, CoreError> {
         .map(|home| root.join(home))
         .filter(|home| home.is_dir())
         .collect();
-    let listed = entries(root)?;
+    let listed = folder_entries(root, None)?;
     if homes.is_empty() && has_index(&listed) {
         return Ok(vec![root.to_owned()]);
     }
@@ -528,7 +544,7 @@ fn thunderbird_accounts(root: &Path) -> Result<Vec<PathBuf>, CoreError> {
     let mut out = Vec::new();
     for home in homes {
         out.extend(
-            entries(&home)?
+            folder_entries(&home, None)?
                 .into_iter()
                 .filter(|(_, _, is_dir)| *is_dir)
                 .map(|(_, path, _)| path),
@@ -713,18 +729,21 @@ pub fn queue_uploads(
     let account = accounts
         .by_address(&address)
         .and_then(mail_logic::accounts::Configured::of)
-        .ok_or_else(|| CoreError::NoAccountFor {
-            address: address.clone(),
+        .ok_or_else(|| {
+            CoreError::from(AccountError::Unknown {
+                address: address.clone(),
+                known: Vec::new(),
+            })
         })?;
     if !account.plan.incoming.caps().writes_mailboxes {
-        return Err(CoreError::NotImap { address });
+        return Err(CoreError::from(AccountError::NotImap { address }));
     }
     let listed = store.folders(account.id.clone())?;
     if !listed.is_empty() && !listed.iter().any(|f| f.path == folder) {
-        return Err(CoreError::NoFolder {
+        return Err(CoreError::from(TransferError::NoFolder {
             address,
             folder: folder.to_owned(),
-        });
+        }));
     }
     let mailbox = MailboxRef {
         account: account.id.clone(),
@@ -977,7 +996,10 @@ mod tests {
         let broken = dir.path().join("broken.emlx");
         put(&broken, b"From: a@b\n\nnot an emlx");
         let refused = Source::new(&Emlx, broken).items().unwrap().next().unwrap();
-        assert!(matches!(refused, Err(CoreError::NotEmlx(_))), "{refused:?}");
+        assert!(
+            matches!(refused, Err(CoreError::Transfer(TransferError::NotEmlx(_)))),
+            "{refused:?}"
+        );
     }
 
     #[test]
@@ -1128,7 +1150,10 @@ mod tests {
         put(&dir.path().join("Photos/one.jpg"), b"\xff\xd8");
         let refused = detect(&dir.path().join("Photos"));
         assert!(
-            matches!(refused, Err(CoreError::NotMailFolder(_))),
+            matches!(
+                refused,
+                Err(CoreError::Transfer(TransferError::NotMailFolder(_)))
+            ),
             "{refused:?}"
         );
     }

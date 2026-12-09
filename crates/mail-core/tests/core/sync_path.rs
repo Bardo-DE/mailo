@@ -36,7 +36,7 @@ fn words(ends: &[PassEnd]) -> String {
                     .collect();
                 format!("{}: {}\n", report.address, said.join("\n"))
             }
-            PassEnd::Failed { address, why, .. } => format!("{address}: {why}\n"),
+            PassEnd::Failed { address, error, .. } => format!("{address}: {error}\n"),
             PassEnd::Cancelled { address, .. } => format!("{address}: cancelled\n"),
         })
         .collect()
@@ -169,7 +169,7 @@ fn no_accounts_is_a_run_with_no_account_in_it() {
         sync::report::Hooks::default(),
     )
     .unwrap();
-    assert_eq!(ends, Vec::new());
+    assert!(ends.is_empty());
 }
 
 #[tokio::test]
@@ -564,7 +564,7 @@ mod renewing_an_expired_sign_in {
         let PassEnd::Failed { retry, offer, .. } = &end else {
             panic!("the refusal did not end the pass: {said}")
         };
-        assert!(matches!(retry, Retry::Fatal(_)), "{retry:?}: {said}");
+        assert!(matches!(retry, Retry::Fatal), "{retry:?}: {said}");
         assert_eq!(*offer, Some(mail_logic::remedy::Offer::UseGraph), "{said}");
         // Not a sign-in to ask for: the issuer has just stood by the one it has.
         let (link, _) = linked(end, waiting(0));

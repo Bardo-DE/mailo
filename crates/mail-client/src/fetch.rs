@@ -328,7 +328,8 @@ impl Fetcher {
 /// said, so the next opening fetches it.
 pub fn ended(done: Result<PassEnd, String>) -> FolderEvent {
     match done {
-        Err(why) | Ok(PassEnd::Failed { why, .. }) => FolderEvent::Refused(why),
+        Err(why) => FolderEvent::Refused(why),
+        Ok(PassEnd::Failed { error, .. }) => FolderEvent::Refused(error.to_string()),
         Ok(PassEnd::Cancelled { .. }) => FolderEvent::Refused(String::new()),
         Ok(end @ PassEnd::Finished(_)) => match end.event() {
             Event::Failed {
@@ -480,7 +481,7 @@ impl Host for ClientHost {
                 .await
                 .unwrap_or_else(|e| {
                     Err(Lost {
-                        retry: Retry::Fatal(e.to_string()),
+                        retry: Retry::Fatal,
                         why: format!("the watch stopped: {e}"),
                     })
                 })

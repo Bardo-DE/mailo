@@ -29,7 +29,7 @@
 //! person set to an interval is polled at it, and one set to manually holds no connection at all.
 
 use super::access::{Access, Wait, access};
-use super::report::Failure;
+use super::report::PassFailure;
 use super::run::Run;
 use super::{Configured, connected_one};
 use mail_domain::AccountId;
@@ -74,23 +74,29 @@ pub fn extra_idle(caps: &AccountCaps) -> usize {
 pub use crate::engine::schedule::Heard;
 use mail_logic::schedule::Lost;
 
-impl From<Failure> for Lost {
-    fn from(failure: Failure) -> Self {
+impl From<PassFailure> for Lost {
+    fn from(failure: PassFailure) -> Self {
         Lost {
             retry: failure.retry,
-            why: failure.why,
+            why: failure.error.to_string(),
         }
     }
 }
 
 /// Why waiting on the server failed, as the scheduler hears it.
 pub(super) fn lost(e: &RuntimeError) -> Lost {
-    Failure::of("", e).into()
+    Lost {
+        retry: e.retry(),
+        why: e.to_string(),
+    }
 }
 
 /// Why this account cannot be waited on at all.
 pub(super) fn unsupported(why: &str) -> Lost {
-    Failure::fatal(why).into()
+    Lost {
+        retry: Retry::Fatal,
+        why: why.to_owned(),
+    }
 }
 
 pub use crate::engine::schedule::Hold;
@@ -402,7 +408,7 @@ mod tests {
         let (ended, heard) =
             listening(&Deaf, Duration::from_millis(20), Duration::from_millis(100)).await;
         let lost = ended.expect_err("nothing to wait on");
-        assert!(matches!(lost.retry, Retry::Fatal(_)), "{lost:?}");
+        assert!(matches!(lost.retry, Retry::Fatal), "{lost:?}");
         assert!(lost.why.contains("cannot be waited on"), "{}", lost.why);
         assert!(heard.is_empty());
     }

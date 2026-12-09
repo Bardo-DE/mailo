@@ -19,8 +19,9 @@ pub enum Retry {
     /// withdrawn, or never covered this. Signing in again cannot help; the person allows Mail
     /// again, in the service's own consent sheet.
     NeedsGrant,
-    /// Permanently failed. The queued operation is dropped and its undo patch applied.
-    Fatal(String),
+    /// Permanently failed. The queued operation is dropped and its undo patch applied. What to
+    /// tell the person is the failure's own words, kept beside this by whoever holds both.
+    Fatal,
 }
 
 impl Retry {

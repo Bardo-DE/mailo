@@ -13,6 +13,8 @@
 
 use super::{product, raw_of};
 use crate::error::{CoreError, Logged};
+use crate::invite::InviteError;
+use crate::message::MessageError;
 use account_calendar::{CalendarRef, CalendarStore, Date, Event, Instant, Stored};
 use jiff::tz::TimeZone;
 use mail_accounts::calendar::Followed;
@@ -25,7 +27,7 @@ use mail_store::{SqliteStore, Store};
 /// it says that answer; without, the invitation is as it was sent.
 ///
 /// A time written without a zone is placed in `zone`, the reader's: a store keeps instants.
-/// [`CoreError::NoTimeToKeep`] when the event has no time at all.
+/// [`InviteError::NoTimeToKeep`] when the event has no time at all.
 pub fn event_of(
     store: &SqliteStore,
     message: MessageId,
@@ -33,7 +35,7 @@ pub fn event_of(
     zone: &TimeZone,
 ) -> Result<Event, CoreError> {
     let original = store.message(message)?;
-    let bytes = raw_of(store, &original)?.ok_or(CoreError::HeadersOnly)?;
+    let bytes = raw_of(store, &original)?.ok_or(CoreError::from(MessageError::NotDownloaded))?;
     let me = super::own(store, original.account);
     event_in(&bytes, &me, attendance, zone)
 }
@@ -45,11 +47,13 @@ pub fn event_in(
     attendance: Option<Attendance>,
     zone: &TimeZone,
 ) -> Result<Event, CoreError> {
-    let part = mail_mime::calendar_part(raw).ok_or(CoreError::NoCalendar)?;
-    let calendar =
-        ical::parse(&part.text).map_err(|e| CoreError::context("the calendar object", e))?;
-    let invite = mail_pim::summarise(&calendar, me).ok_or(CoreError::NoInvitation)?;
-    let main = calendar.main_event().ok_or(CoreError::NoInvitation)?;
+    let part = mail_mime::calendar_part(raw).ok_or(CoreError::from(InviteError::NoCalendar))?;
+    let calendar = ical::parse(&part.text)?;
+    let invite =
+        mail_pim::summarise(&calendar, me).ok_or(CoreError::from(InviteError::NoInvitation))?;
+    let main = calendar
+        .main_event()
+        .ok_or(CoreError::from(InviteError::NoInvitation))?;
     let standing = match (&invite.me, attendance) {
         (Me::Invited { address, .. }, Some(attendance)) => Some(Standing {
             address,
@@ -83,7 +87,7 @@ fn placed(when: &When, zone: &TimeZone) -> Result<account_calendar::When, CoreEr
             .map(|at| Instant(at.as_second()))
     };
     Ok(match when {
-        When::Unstated => return Err(CoreError::NoTimeToKeep),
+        When::Unstated => return Err(CoreError::from(InviteError::NoTimeToKeep)),
         When::AllDay { first, last } => account_calendar::When::AllDay {
             first: date(*first),
             last: date(*last),
@@ -96,7 +100,7 @@ fn placed(when: &When, zone: &TimeZone) -> Result<account_calendar::When, CoreEr
             }
         }
         When::Floating { start, end, .. } => {
-            let first = local(*start).ok_or(CoreError::NoTimeToKeep)?;
+            let first = local(*start).ok_or(CoreError::from(InviteError::NoTimeToKeep))?;
             account_calendar::When::Timed {
                 start: first,
                 end: end.and_then(local).unwrap_or(first),
@@ -111,10 +115,7 @@ pub async fn add<S: CalendarStore>(
     calendar: &str,
     event: &Event,
 ) -> Result<Stored, CoreError> {
-    store
-        .put(calendar, event)
-        .await
-        .map_err(|e| CoreError::context("the calendar", e))
+    store.put(calendar, event).await.map_err(CoreError::from)
 }
 
 /// Bring the calendar in step with an answer.
@@ -134,10 +135,7 @@ pub async fn follow_answer<S: CalendarStore>(
             add(store, calendar, event).await.map(Followed::Kept)
         }
         Attendance::Declined => {
-            let gone = store
-                .remove(calendar, &event.uid)
-                .await
-                .map_err(|e| CoreError::context("the calendar", e))?;
+            let gone = store.remove(calendar, &event.uid).await?;
             Ok(if gone {
                 Followed::Removed
             } else {
@@ -153,10 +151,7 @@ pub async fn follow_cancellation<S: CalendarStore>(
     calendar: &str,
     uid: &str,
 ) -> Result<bool, CoreError> {
-    store
-        .remove(calendar, uid)
-        .await
-        .map_err(|e| CoreError::context("the calendar", e))
+    store.remove(calendar, uid).await.map_err(CoreError::from)
 }
 
 /// A calendar store's calendars, or none when it cannot say: a store that cannot be reached

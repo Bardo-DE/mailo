@@ -183,11 +183,11 @@ impl Retryable for StoreError {
             | StoreError::NoPart { .. }
             | StoreError::BadAddress(_)
             | StoreError::Decode { .. }
-            | StoreError::BadCursor => Retry::Fatal(self.to_string()),
+            | StoreError::BadCursor => Retry::Fatal,
             // The same remedy as what stopped it.
             StoreError::Partial { cause, .. } => cause.retry(),
             // Downgrading into an upgraded database. Stop, do not migrate backwards.
-            StoreError::SchemaTooNew { .. } => Retry::Fatal(self.to_string()),
+            StoreError::SchemaTooNew { .. } => Retry::Fatal,
         }
     }
 }
@@ -220,7 +220,7 @@ mod tests {
         ));
         assert!(matches!(
             failure(rusqlite::ffi::SQLITE_CONSTRAINT).retry(),
-            Retry::Fatal(_)
+            Retry::Fatal
         ));
     }
 }

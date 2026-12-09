@@ -182,6 +182,62 @@ pub fn selection_size(
     Ok(export::select(store, query, now)?.len())
 }
 
+/// Why mail could not be exported or imported as asked.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum TransferError {
+    #[error("say which messages: a search, or inbox, sent, all…")]
+    NoSelection,
+    /// An export would not create the file it was told to write.
+    #[error("{}: {source}; choose a name that does not exist yet", .path.display())]
+    NotCreated {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error(
+        "{} is a directory but not a Maildir (it has no cur, new or tmp inside), Apple Mail's \
+         mailboxes or a Thunderbird profile",
+        .0.display()
+    )]
+    NotMailFolder(PathBuf),
+    #[error("{} is not an Apple Mail message: it does not begin with its length", .0.display())]
+    NotEmlx(PathBuf),
+    /// A folder being imported could not be listed.
+    #[error("cannot list the folder {folder} ({}): {source}", .path.display())]
+    FolderUnlisted {
+        folder: String,
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+    /// The mbox file at `path` could not be read through.
+    #[error("{}: {source}", .path.display())]
+    Mbox {
+        path: PathBuf,
+        #[source]
+        source: mail_archive::mbox::MboxError,
+    },
+    /// The account has no folder of that name to upload into.
+    #[error("{address} has no folder called {folder:?}")]
+    NoFolder { address: String, folder: String },
+}
+
+impl TransferError {
+    /// The step that mends this failure, when there is one: the front end words it.
+    pub fn remedy(&self) -> Option<mail_logic::remedy::Remedy> {
+        match self {
+            TransferError::NoFolder { address, folder } => {
+                Some(mail_logic::remedy::Remedy::Folders {
+                    address: address.clone(),
+                    folder: folder.clone(),
+                })
+            }
+            _ => None,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

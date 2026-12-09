@@ -3,7 +3,7 @@
 //! The rules (the authorize URL, what a redirect may be, the exchange) are account-oauth's; this
 //! is the part that needs a socket and randomness, which account-oauth takes as arguments.
 
-use crate::CredentialError;
+use crate::{CredentialError, ExchangeFault};
 use account_core::Credential;
 use account_oauth::{
     ExchangeCauseError, ExchangeError, LoopbackError, LoopbackServer, Pkce, RedirectPath,
@@ -12,45 +12,41 @@ use account_oauth::{
 use account_provider::{ClientEntry, Issuer};
 use base_time::UnixSeconds;
 use jiff::Timestamp;
-use mail_net::{Failure, NetError};
+use mail_net::NetError;
 use std::time::Duration;
 
 /// Give up if no browser arrives. The user may have closed the tab or never signed in.
 const WAIT: Duration = Duration::from_secs(300);
 
-/// What a failed exchange with an issuer means. Only the issuer's own refusal is `Secrets`, which
-/// reads as `NeedsReauth`: an issuer that cannot be reached this minute has refused nothing, and
-/// calling it a rejected sign-in would stop a watch that only had to wait.
-pub(crate) fn exchange_fault(what: &str, fault: ExchangeCauseError) -> CredentialError {
-    match fault {
-        ExchangeCauseError::Refused => {
-            CredentialError::Secrets(Failure::said(format!("{what}: the issuer refused it")))
-        }
-        ExchangeCauseError::Unreachable => {
-            CredentialError::connect(Failure::said(format!("{what}: token endpoint unreachable")))
-        }
-        // Unreadable, and a fault this build does not know, which is read as the same.
-        _ => CredentialError::connect(Failure::said(format!(
-            "{what}: the token endpoint answered unreadably"
-        ))),
+/// What a failed exchange with an issuer means. Only the issuer's own refusal is a sign-in to ask
+/// for ([`ExchangeFault::Refused`]): an issuer that cannot be reached this minute has refused
+/// nothing, and calling it a rejected sign-in would stop a watch that only had to wait.
+pub(crate) fn exchange_fault(what: &'static str, fault: ExchangeCauseError) -> CredentialError {
+    CredentialError::Exchange {
+        what,
+        fault: match fault {
+            ExchangeCauseError::Refused => ExchangeFault::Refused,
+            ExchangeCauseError::Unreachable => ExchangeFault::Unreachable,
+            // Unreadable, and a fault this build does not know, which is read as the same.
+            _ => ExchangeFault::Unreadable,
+        },
+        said: None,
     }
 }
 
 /// [`exchange_fault`] for a `*_detailed` call: the same meaning, and the issuer's own
 /// `error_description` (its `error` code when it gave none) after the fault, as mailo always showed it.
-pub(crate) fn exchange_failure(what: &str, failure: ExchangeError) -> CredentialError {
+pub(crate) fn exchange_failure(what: &'static str, failure: ExchangeError) -> CredentialError {
     let said = failure
         .says
         .and_then(|says| says.description.or(says.error))
         .filter(|text| !text.is_empty());
-    let mut error = exchange_fault(what, failure.fault);
-    if let Some(said) = said
-        && let CredentialError::Secrets(failure) | CredentialError::Net(NetError::Connect(failure)) =
-            &mut error
-    {
-        failure.add_detail(&said);
+    match exchange_fault(what, failure.fault) {
+        CredentialError::Exchange { what, fault, .. } => {
+            CredentialError::Exchange { what, fault, said }
+        }
+        other => other,
     }
-    error
 }
 
 /// Sign in as `client` in the user's browser and return the credential.
@@ -104,16 +100,9 @@ impl From<SignInFault> for CredentialError {
     /// (`Secrets`), except what failed on its own.
     fn from(fault: SignInFault) -> Self {
         match fault {
-            SignInFault::Declined(why) => {
-                CredentialError::Secrets(Failure::new("authorization declined", why))
-            }
-            SignInFault::TimedOut => CredentialError::Secrets(Failure::new(
-                "the sign-in did not complete",
-                LoopbackError::TimedOut,
-            )),
-            SignInFault::Unfinished(other) => {
-                CredentialError::Secrets(Failure::new("the sign-in did not complete", other))
-            }
+            SignInFault::Declined(why) => CredentialError::Declined(why),
+            SignInFault::TimedOut => CredentialError::Unfinished(LoopbackError::TimedOut),
+            SignInFault::Unfinished(other) => CredentialError::Unfinished(other),
             SignInFault::Failed(error) => error,
         }
     }
@@ -130,7 +119,7 @@ pub async fn sign_in_told(
     let endpoints = crate::clients::endpoints(client).map_err(SignInFault::Failed)?;
     let listener = LoopbackServer::bind_with(RedirectPath::Bare)
         .await
-        .map_err(|e| SignInFault::Failed(CredentialError::connect(Failure::new("loopback", e))))?;
+        .map_err(|e| SignInFault::Failed(CredentialError::Net(NetError::connect("loopback", e))))?;
     let redirect = listener.redirect_uri();
     let pkce = Pkce::from_random(rand::random(), rand::random());
     on_url(&authorize_url(&endpoints, client, &pkce, &redirect, scopes));
@@ -157,11 +146,7 @@ pub async fn sign_in_told(
     // No refresh token means the account works until the access token expires and then stops,
     // with no way to recover but a new browser round trip. Fail loudly now.
     let Some(refresh) = tokens.refresh_token.clone() else {
-        return Err(SignInFault::Failed(CredentialError::Secrets(
-            Failure::said(
-                "issuer returned no refresh token; access_type=offline may have been ignored",
-            ),
-        )));
+        return Err(SignInFault::Failed(CredentialError::NoRefreshToken));
     };
     let granted = crate::tokens::granted(&tokens);
     Ok(Credential::OAuth {
@@ -216,9 +201,7 @@ pub async fn whoami(
         access, refresh, ..
     } = credential
     else {
-        return Err(CredentialError::Secrets(Failure::said(
-            "only a browser sign-in names its account",
-        )));
+        return Err(CredentialError::NotABrowserSignIn);
     };
     let (url, token, fields): (&str, String, &[&str]) = match client.issuer {
         Issuer::Google => (
@@ -238,9 +221,7 @@ pub async fn whoami(
             )
             .await?;
             let Credential::OAuth { access, .. } = minted else {
-                return Err(CredentialError::Secrets(Failure::said(
-                    "the issuer answered a refresh with no token",
-                )));
+                return Err(CredentialError::NoTokenIssued);
             };
             (
                 at.microsoft.as_str(),
@@ -249,9 +230,7 @@ pub async fn whoami(
             )
         }
         other => {
-            return Err(CredentialError::Secrets(Failure::said(format!(
-                "no way to ask {other:?} whose account signed in"
-            ))));
+            return Err(CredentialError::NoIdentityLookup(other));
         }
     };
     let http = mail_net::http::http_client()?;
@@ -260,28 +239,26 @@ pub async fn whoami(
         .bearer_auth(token)
         .send()
         .await
-        .map_err(|e| CredentialError::connect(Failure::new("reading who signed in", e)))?;
+        .map_err(|e| NetError::connect("reading who signed in", e))?;
     let status = answer.status();
     // Who signed in is a few hundred bytes of JSON.
     let body = mail_net::http::body_up_to(answer, 1024 * 1024)
         .await
-        .map_err(|e| CredentialError::connect(Failure::new("reading who signed in", e)))?;
+        .map_err(|e| NetError::connect("reading who signed in", e))?;
     if !status.is_success() {
-        return Err(CredentialError::connect(Failure::said(format!(
-            "reading who signed in: the issuer answered {status}"
-        ))));
+        return Err(NetError::Status {
+            at: "reading who signed in".to_owned(),
+            status: status.as_u16(),
+        }
+        .into());
     }
-    let profile: serde_json::Value = serde_json::from_slice(&body)
-        .map_err(|e| CredentialError::connect(Failure::new("reading who signed in", e)))?;
+    let profile: serde_json::Value =
+        serde_json::from_slice(&body).map_err(|e| NetError::connect("reading who signed in", e))?;
     fields
         .iter()
         .filter_map(|field| profile.get(field).and_then(serde_json::Value::as_str))
         .map(str::trim)
         .find(|address| address.contains('@'))
         .map(str::to_lowercase)
-        .ok_or_else(|| {
-            CredentialError::connect(Failure::said(
-                "reading who signed in: the issuer named no address",
-            ))
-        })
+        .ok_or(CredentialError::NoAddress)
 }

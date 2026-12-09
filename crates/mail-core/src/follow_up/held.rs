@@ -1,6 +1,7 @@
 //! A composer's reminder, held in `follow_up_held` (migration 0027) until its message has left.
 
 use crate::error::{CoreError, Logged};
+use crate::message::MessageError;
 use jiff::Timestamp;
 use mail_domain::{Draft, DraftId, SendState, ThreadId};
 use mail_store::{SqliteStore, Store};
@@ -22,7 +23,9 @@ pub fn after_queue(
         return Ok(());
     };
     let parsed = mail_mime::parse(raw)?;
-    let message_id = parsed.rfc_message_id.ok_or(CoreError::NoMessageId)?;
+    let message_id = parsed
+        .rfc_message_id
+        .ok_or(CoreError::from(MessageError::NoMessageId))?;
     let thread = draft
         .in_reply_to
         .and_then(|parent| store.message(parent).or_log("a message could not be read"))
@@ -42,16 +45,12 @@ pub fn after_queue(
 
 /// Keep `held` until its message has left.
 pub fn hold(store: &SqliteStore, held: &Held) -> Result<(), CoreError> {
-    store
-        .hold_follow_up(held)
-        .map_err(|e| CoreError::cannot("keep the reminder", e))
+    store.hold_follow_up(held).map_err(CoreError::from)
 }
 
 /// Let a draft's held reminder go: its send was taken back, or sent again without one.
 pub fn release(store: &SqliteStore, draft: DraftId) -> Result<(), CoreError> {
-    store
-        .release_follow_up(draft)
-        .map_err(|e| CoreError::cannot("let the reminder go", e))
+    store.release_follow_up(draft).map_err(CoreError::from)
 }
 
 /// Every held reminder. A row that does not read back is skipped: it is a reminder, not mail.

@@ -24,6 +24,6 @@ pub enum PimError {
 impl Retryable for PimError {
     fn retry(&self) -> Retry {
         // Facts about bytes already received. Asking again gets the same bytes.
-        Retry::Fatal(self.to_string())
+        Retry::Fatal
     }
 }

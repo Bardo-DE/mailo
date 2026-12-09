@@ -4,7 +4,7 @@
 use super::{Access, Answer, Pass, verdict};
 use crate::engine::AccountEngine;
 use crate::error::CoreError;
-use crate::sync::report::{Done, Failure};
+use crate::sync::report::{Done, PassFailure};
 use crate::sync::run::{Run, Signed, signed_in};
 use crate::sync::{Mode, Removing, pop3_engine, remove_copies};
 use mail_proto::backend::Pop3Backend;
@@ -14,7 +14,10 @@ use tokio_util::sync::CancellationToken;
 pub(crate) struct Pop3;
 
 /// An engine for `run`'s account, signed in with its password.
-async fn signed_engine(run: &Run<'_>, mode: Mode) -> Result<AccountEngine<Pop3Backend>, Failure> {
+async fn signed_engine(
+    run: &Run<'_>,
+    mode: Mode,
+) -> Result<AccountEngine<Pop3Backend>, PassFailure> {
     let Signed { held, renewal } = signed_in(run, mode).await?;
     let engine = pop3_engine(run.store, run.account, &held, run.secrets.clone())?
         .with_wanted(run.wanted.clone());
@@ -45,7 +48,7 @@ impl Access for Pop3 {
                 now: run.now,
             };
             remove_copies(&mut engine, &removing, pass.cancel, &mut done).await;
-            Ok::<Done, Failure>(done)
+            Ok::<Done, PassFailure>(done)
         })
     }
 

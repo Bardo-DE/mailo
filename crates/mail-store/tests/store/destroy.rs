@@ -154,7 +154,7 @@ fn a_refused_deletion_lets_the_next_sync_bring_the_message_back() {
                 entry,
                 Settle::Failed {
                     reason: "the server does not offer UIDPLUS".to_owned(),
-                    retry: Retry::Fatal("no UIDPLUS".to_owned()),
+                    retry: Retry::Fatal,
                 },
                 at(2),
             )

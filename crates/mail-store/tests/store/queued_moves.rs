@@ -409,8 +409,8 @@ fn a_message_the_syncs_of_its_folder_never_find_is_given_up_and_its_change_undon
             .outbox_settle(
                 trashed,
                 Settle::Failed {
-                    reason: reason.clone(),
-                    retry: Retry::Fatal(reason),
+                    reason,
+                    retry: Retry::Fatal,
                 },
                 at(2),
             )

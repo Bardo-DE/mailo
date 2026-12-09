@@ -6,6 +6,7 @@
 //! adds its named faces ([`document_with`]) and, for a conversation whose remote images the
 //! reader consented to, those images ([`Pictures`]).
 
+use crate::message::MessageError;
 use mail_logic::html_document::{LABELS, Pictures, Printed};
 
 use crate::error::CoreError;
@@ -29,7 +30,7 @@ pub fn messages(store: &SqliteStore, id: uuid::Uuid) -> Result<Vec<Message>, Cor
     }
     let thread = store
         .thread(ThreadId::from_uuid(id))
-        .map_err(|_| CoreError::NeitherMessageNorThread(id))?;
+        .map_err(|_| CoreError::from(MessageError::NeitherMessageNorThread(id)))?;
     let mut messages = thread
         .messages
         .iter()
@@ -38,7 +39,7 @@ pub fn messages(store: &SqliteStore, id: uuid::Uuid) -> Result<Vec<Message>, Cor
     // A conversation reads in the order it was written.
     messages.sort_by_key(|message| message.date);
     if messages.is_empty() {
-        return Err(CoreError::EmptyThread(id));
+        return Err(CoreError::from(MessageError::EmptyThread(id)));
     }
     Ok(messages)
 }

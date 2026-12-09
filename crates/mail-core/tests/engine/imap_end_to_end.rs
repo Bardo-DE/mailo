@@ -2036,7 +2036,7 @@ async fn a_listing_with_no_inbox_is_an_error_and_not_an_empty_account() {
         .await
         .expect_err("no inbox is not a listing to keep");
     assert!(matches!(e, mail_runtime::RuntimeError::NoInbox), "{e}");
-    assert!(matches!(e.retry(), Retry::Fatal(_)), "{:?}", e.retry());
+    assert!(matches!(e.retry(), Retry::Fatal), "{:?}", e.retry());
     assert!(!e.retry().needs_person(), "{:?}", e.retry());
     assert!(e.to_string().contains("no Inbox"), "{e}");
     assert!(it.store.folders(acct_account()).unwrap().is_empty());

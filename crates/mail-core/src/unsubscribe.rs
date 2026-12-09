@@ -13,6 +13,7 @@
 //!   `mailo drafts` until it has;
 //! - a web page: reported, never fetched. Opening it is the person's decision.
 
+use crate::message::MessageError;
 use mail_logic::unsubscribe::{Found, Outcome};
 
 use crate::error::CoreError;
@@ -30,11 +31,11 @@ pub use mail_runtime::unsubscribe::client;
 /// An error only when there is nothing to read them from: the body has not been fetched yet
 /// (only its headers were, and those were not kept), or the stored bytes are gone.
 pub fn list_of(store: &SqliteStore, message: &Message) -> Result<ListHeaders, CoreError> {
-    let raw = message.body.raw().ok_or(CoreError::NotFetchedInFull)?;
-    let bytes = store
-        .blobs()
-        .get(raw)
-        .map_err(|e| CoreError::context("the stored message is unreadable", e))?;
+    let raw = message
+        .body
+        .raw()
+        .ok_or(CoreError::from(MessageError::NotDownloaded))?;
+    let bytes = store.blobs().get(raw)?;
     Ok(ListHeaders::from_message(&bytes))
 }
 
@@ -48,7 +49,7 @@ pub fn find(store: &SqliteStore, id: uuid::Uuid) -> Result<Found, CoreError> {
     }
     let thread = store
         .thread(ThreadId::from_uuid(id))
-        .map_err(|_| CoreError::NeitherMessageNorThread(id))?;
+        .map_err(|_| CoreError::from(MessageError::NeitherMessageNorThread(id)))?;
     let mut messages = thread
         .messages
         .iter()
@@ -66,7 +67,7 @@ pub fn find(store: &SqliteStore, id: uuid::Uuid) -> Result<Found, CoreError> {
         }
         first.get_or_insert(had);
     }
-    first.ok_or(CoreError::ThreadNotFetchedInFull)
+    first.ok_or(CoreError::from(MessageError::ThreadNotDownloaded))
 }
 
 fn found(store: &SqliteStore, message: &Message) -> Result<Found, CoreError> {
@@ -120,7 +121,7 @@ pub async fn perform(
     now: Timestamp,
 ) -> Result<Outcome, CoreError> {
     match found.list.preferred() {
-        None => Err(CoreError::NothingOffered),
+        None => Err(CoreError::from(MessageError::NothingOffered)),
         Some(Unsubscribe::OneClick { url }) => {
             mail_runtime::unsubscribe::one_click(http, url).await?;
             Ok(Outcome::Unsubscribed {

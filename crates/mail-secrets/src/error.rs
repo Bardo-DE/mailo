@@ -1,43 +1,111 @@
 //! What goes wrong keeping or minting a credential.
 
 use crate::VaultError;
+use account_oauth::LoopbackError;
+use account_provider::Issuer;
 use mail_domain::{Retry, Retryable};
-use mail_net::{Failure, NetError};
+use mail_net::NetError;
+use std::path::PathBuf;
 use std::time::Duration;
+
+/// How an exchange with an issuer's token endpoint failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum ExchangeFault {
+    /// The issuer said no: the grant or the sign-in is not good.
+    #[error("the issuer refused it")]
+    Refused,
+    /// The endpoint did not answer.
+    #[error("token endpoint unreachable")]
+    Unreachable,
+    /// The endpoint answered with something that is not a token response.
+    #[error("the token endpoint answered unreadably")]
+    Unreadable,
+}
 
 /// A credential could not be read, kept, renewed or minted.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum CredentialError {
     /// The vault said no. What it asks of the person is [`SecretTrouble::of`]'s to say.
     #[error("secret store: {0}")]
     Vault(#[from] VaultError),
-    /// The issuer or the sign-in said no, or what was kept is not what the caller needs.
-    #[error("secret store: {0}")]
-    Secrets(#[source] Failure),
+    /// An exchange with the issuer's token endpoint failed: `what` was being asked, and `said` is
+    /// the issuer's own description when it gave one.
+    #[error("{what}: {fault}{}", .said.as_ref().map(|said| format!(": {said}")).unwrap_or_default())]
+    Exchange {
+        what: &'static str,
+        fault: ExchangeFault,
+        said: Option<String>,
+    },
+    /// The issuer sent the browser back with an error: what it said.
+    #[error("authorization declined: {0}")]
+    Declined(String),
+    /// The browser came back with something that was not this sign-in's answer, or not at all.
+    #[error("the sign-in did not complete: {0}")]
+    Unfinished(LoopbackError),
+    /// The issuer gave an access token and no refresh token, so the account would stop working
+    /// when the access token expired.
+    #[error("issuer returned no refresh token; access_type=offline may have been ignored")]
+    NoRefreshToken,
+    /// A renewal answered with no token.
+    #[error("the issuer answered a refresh with no token")]
+    NoTokenIssued,
+    /// What the account kept is not a browser sign-in, and the caller needs one.
+    #[error("only a browser sign-in names its account")]
+    NotABrowserSignIn,
+    /// A Microsoft sign-in was needed to send through Graph, and the account's is another kind.
+    #[error("sending through Graph needs a Microsoft sign-in")]
+    NotAMicrosoftSignIn,
+    /// This build has no mail sign-in through the issuer.
+    #[error("mailo has no mail sign-in through {0:?}")]
+    NoMailSignIn(Issuer),
+    /// This build cannot ask the issuer whose account signed in.
+    #[error("no way to ask {0:?} whose account signed in")]
+    NoIdentityLookup(Issuer),
+    /// The issuer's answer to who signed in named no address.
+    #[error("reading who signed in: the issuer named no address")]
+    NoAddress,
+    /// A server refused the account's sign-in after it was renewed, and says so as it was heard.
+    #[error("{said}: sign in to {address} again")]
+    SignInRefused { address: String, said: String },
+    /// A registry file of OAuth clients that is there and cannot be read.
+    #[error("{}: unreadable: {source}", .path.display())]
+    Unreadable {
+        path: PathBuf,
+        #[source]
+        source: mail_net::Source,
+    },
+    /// The registry of OAuth clients could not be written as JSON.
+    #[error("cannot encode the registry: {0}")]
+    Encode(#[source] serde_json::Error),
     /// A file the credentials' configuration lives in could not be read or written.
-    #[error("io: {0}")]
-    Io(#[source] Failure),
+    #[error("{}: {source}", .path.display())]
+    Io {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
     /// The issuer could not be reached, or the connection to it failed.
     #[error(transparent)]
     Net(#[from] NetError),
-}
-
-impl CredentialError {
-    /// The issuer, or the way to it, did not answer.
-    pub(crate) fn connect(why: Failure) -> Self {
-        CredentialError::Net(NetError::Connect(why))
-    }
 }
 
 impl Retryable for CredentialError {
     fn retry(&self) -> Retry {
         match self {
             // Missing is a sign-in to ask for; a locked keyring is a wait (`SecretTrouble`).
-            CredentialError::Vault(_) | CredentialError::Secrets(_) => {
-                SecretTrouble::of(self).retry()
+            CredentialError::Vault(_) => SecretTrouble::of(self).retry(),
+            // An issuer that cannot be reached this minute has refused nothing.
+            CredentialError::Exchange {
+                fault: ExchangeFault::Unreachable | ExchangeFault::Unreadable,
+                ..
             }
-            CredentialError::Io(_) => Retry::After(Duration::from_secs(5)),
+            | CredentialError::Io { .. } => Retry::After(Duration::from_secs(5)),
             CredentialError::Net(error) => error.retry(),
+            // The issuer's or the sign-in's no, or what was kept is not what the caller needs:
+            // the person signs in again.
+            _ => SecretTrouble::of(self).retry(),
         }
     }
 }
@@ -82,14 +150,6 @@ impl SecretTrouble {
         }
     }
 
-    /// What `failure`, the vault's, asks of the person. For a caller that holds the failure
-    /// inside an error of its own.
-    pub fn of_failure(failure: &Failure) -> Self {
-        std::error::Error::source(failure)
-            .and_then(|source| source.downcast_ref::<VaultError>())
-            .map_or(SecretTrouble::Absent, Self::of_vault)
-    }
-
     /// What is done about it: sign in again, or wait for the keyring.
     pub fn retry(&self) -> Retry {
         match self {
@@ -129,23 +189,6 @@ mod tests {
             assert!(!error.retry().needs_person());
         }
         assert_eq!(missing.retry(), Retry::NeedsReauth);
-    }
-
-    #[test]
-    fn a_failure_that_holds_the_vaults_error_is_read_as_it() {
-        let held = |error: VaultError| Failure::caused(error);
-        assert_eq!(
-            SecretTrouble::of_failure(&held(VaultError::Locked)),
-            SecretTrouble::Unreachable("the keyring is locked")
-        );
-        assert_eq!(
-            SecretTrouble::of_failure(&held(VaultError::NotFound)),
-            SecretTrouble::Absent
-        );
-        assert_eq!(
-            SecretTrouble::of_failure(&Failure::said("no such thing")),
-            SecretTrouble::Absent
-        );
     }
 
     /// Every fault the vault knows is classed on purpose: only a missing or unreadable secret asks

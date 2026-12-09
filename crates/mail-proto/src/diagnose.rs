@@ -13,7 +13,7 @@
 //! text it replaced.
 //!
 //! Advice, never a decision: this changes what is printed, never whether something is retried.
-//! [`crate::Retryable`] owns that, and a diagnosis that quietly altered retry behaviour would be
+//! The program's retry policy owns that, and a diagnosis that quietly altered retry behaviour would be
 //! a second policy disagreeing with the first.
 
 use crate::machine::ProtoError;

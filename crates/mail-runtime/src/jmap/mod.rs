@@ -38,6 +38,7 @@ mod vacation;
 
 pub use client::{Auth, Client, find_session, safe_url};
 
+use crate::error::UnusableCredential;
 use crate::{RuntimeError, SyncReport};
 use account_core::Credential;
 use jiff::Timestamp;
@@ -47,8 +48,8 @@ use mail_domain::{
     Incoming, JMAP_ALL, JmapEmailId, MailboxRef, MailboxRole, MoveExt, RemoteRef, Retryable,
     ServerLabels, ServerThreads, Supported, SyncCursor, WatchMode,
 };
+use mail_net::NetError;
 use mail_net::time::Clock;
-use mail_net::{Failure, NetError};
 use mail_proto::jmap::{Identity, Mailboxes};
 use mail_store::{SqliteStore, Store};
 use std::sync::Arc;
@@ -176,9 +177,7 @@ impl JmapEngine {
             (Credential::Bearer(token), _) => Auth::Bearer(token.expose().to_owned()),
             // Not a sign-in: an API key or key pair is never kept under this purpose.
             (Credential::ApiKey(_) | Credential::KeyPair { .. }, _) => {
-                return Err(RuntimeError::Secrets(Failure::said(
-                    "the credential kept for this account is not a password or token",
-                )));
+                return Err(UnusableCredential::NotAPasswordOrToken.into());
             }
         })
     }
@@ -193,7 +192,7 @@ impl JmapEngine {
         }
         self.client
             .as_ref()
-            .ok_or_else(|| RuntimeError::Net(NetError::Connect(Failure::said("JMAP: no session"))))
+            .ok_or(RuntimeError::Net(NetError::NoSession))
     }
 
     /// Forget the session after a failure that may mean it is stale: a refused credential, or

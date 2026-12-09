@@ -9,7 +9,7 @@ use super::{Answer, EXPAND, INBOX, Reader, SELECT, describe, well_known};
 use crate::RuntimeError;
 use crate::graph::segment;
 use mail_domain::{ReadState, RemoteRef, Star};
-use mail_net::{Failure, NetError};
+use mail_net::NetError;
 use mail_proto::search::graph::{GraphPlace, GraphPlan, GraphQuery};
 use serde_json::Value;
 
@@ -51,8 +51,11 @@ impl Reader {
                 format!("{}/mailFolders/{}/messages", self.me, segment(&id))
             }
         };
-        let mut url = url::Url::parse(&base).map_err(|e| {
-            RuntimeError::Net(NetError::Connect(Failure::new("Microsoft Graph", e)))
+        let mut url = url::Url::parse(&base).map_err(|source| {
+            RuntimeError::Net(NetError::NotAUrl {
+                text: base.to_string(),
+                source,
+            })
         })?;
         {
             let mut query = url.query_pairs_mut();

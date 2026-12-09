@@ -66,7 +66,7 @@ fn nothing(any_account: bool) -> &'static str {
 pub fn pass_text(end: &PassEnd) -> String {
     match end {
         PassEnd::Finished(report) => line(&report.address, report),
-        PassEnd::Failed { address, why, .. } => format!("{address}: {why}\n"),
+        PassEnd::Failed { address, error, .. } => format!("{address}: {error}\n"),
         PassEnd::Cancelled { address, .. } => format!("{address}: cancelled\n"),
     }
 }
@@ -90,7 +90,7 @@ pub fn watched_text(watched: &Watched) -> String {
 pub fn folder_text(end: &PassEnd, path: &str) -> Result<String, String> {
     match end {
         PassEnd::Finished(report) => Ok(line(&format!("{} {path}", report.address), report)),
-        PassEnd::Failed { why, .. } => Err(why.clone()),
+        PassEnd::Failed { error, .. } => Err(error.to_string()),
         PassEnd::Cancelled { .. } => Err("cancelled".to_owned()),
     }
 }
@@ -224,7 +224,9 @@ mod tests {
             account: acct_account(),
             address: "bob@example.test".to_owned(),
             retry: Retry::Now,
-            why: "cannot connect".to_owned(),
+            error: std::sync::Arc::new(mail_core::sync::PassError::KeyringUnreachable {
+                why: "cannot connect",
+            }),
             pause: Pause::Unreachable,
             offer: None,
         };
@@ -254,7 +256,9 @@ mod tests {
             account: acct_account(),
             address: "ada@example.test".to_owned(),
             retry: Retry::Now,
-            why: "cannot connect".to_owned(),
+            error: std::sync::Arc::new(mail_core::sync::PassError::KeyringUnreachable {
+                why: "cannot connect",
+            }),
             pause: Pause::Unreachable,
             offer: None,
         });
@@ -285,7 +289,9 @@ mod tests {
             account: acct_account(),
             address: "ada@example.test".to_owned(),
             retry: Retry::NeedsReauth,
-            why: "not signed in".to_owned(),
+            error: std::sync::Arc::new(mail_core::sync::PassError::KeyringUnreachable {
+                why: "not signed in",
+            }),
             pause: Pause::ServerBusy,
             offer: None,
         };
@@ -300,7 +306,9 @@ mod tests {
             account: acct_account(),
             address: "ada@example.test".to_owned(),
             retry,
-            why: "refused".to_owned(),
+            error: std::sync::Arc::new(mail_core::sync::PassError::KeyringUnreachable {
+                why: "refused",
+            }),
             pause: Pause::ServerBusy,
             offer: None,
         };

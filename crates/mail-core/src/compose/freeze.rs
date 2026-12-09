@@ -17,6 +17,7 @@
 //! submission as they were.
 
 use super::Leaves;
+use crate::compose::DraftError;
 use crate::error::CoreError;
 use crate::pgp::OpenPgp;
 use crate::protect::{Keyed, Seal};
@@ -66,8 +67,8 @@ impl Ids {
 /// be sent says so before its identity or attachments are looked for.
 pub fn admits(draft: &Draft, has_server: bool) -> Result<(), CoreError> {
     match draft.state {
-        SendState::Sent { at, .. } => return Err(CoreError::DraftSentAt { at }),
-        SendState::Sending => return Err(CoreError::AlreadySending),
+        SendState::Sent { at, .. } => return Err(CoreError::from(DraftError::SentAt { at })),
+        SendState::Sending => return Err(CoreError::from(DraftError::AlreadySending)),
         SendState::Queued
         | SendState::Scheduled { .. }
         | SendState::Failed { .. }
@@ -603,11 +604,11 @@ mod tests {
         };
         assert!(matches!(
             admits(&draft(sent), true),
-            Err(CoreError::DraftSentAt { .. })
+            Err(CoreError::Draft(DraftError::SentAt { .. }))
         ));
         assert!(matches!(
             admits(&draft(SendState::Sending), true),
-            Err(CoreError::AlreadySending)
+            Err(CoreError::Draft(DraftError::AlreadySending))
         ));
         assert!(
             admits(&draft(SendState::Editing), false).is_err(),

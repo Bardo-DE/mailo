@@ -234,7 +234,7 @@ fn a_fatal_failure_undoes_the_optimistic_change() {
             id,
             Settle::Failed {
                 reason: "message no longer exists".into(),
-                retry: Retry::Fatal("gone".into()),
+                retry: Retry::Fatal,
             },
             at(20),
         )

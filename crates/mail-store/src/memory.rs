@@ -2024,7 +2024,7 @@ impl Inner {
             id,
             Settle::Failed {
                 reason: "taken back before it was sent".to_owned(),
-                retry: Retry::Fatal("taken back".to_owned()),
+                retry: Retry::Fatal,
             },
             now,
         )
@@ -2333,7 +2333,7 @@ impl Inner {
                         .ok_or_else(|| StoreError::db(format!("no such outbox entry: {id}")))?
                         .next_attempt = when;
                 }
-                Retry::Fatal(_) => {
+                Retry::Fatal => {
                     self.settle_destroyed(id, crate::dispatch::Answered::Refused);
                     let undo = self.outbox[&id].undo.clone();
                     self.drop_entry(id);

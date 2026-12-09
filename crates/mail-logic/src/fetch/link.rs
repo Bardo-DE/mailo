@@ -164,7 +164,7 @@ impl Trouble {
             (None, Retry::NeedsGrant) => "Mail is no longer allowed to use this account".to_owned(),
             (None, Retry::After(_)) => "The server asked to wait".to_owned(),
             (None, Retry::Now) => "The connection dropped".to_owned(),
-            (None, Retry::Fatal(why)) => why.clone(),
+            (None, Retry::Fatal) => "The server will not do this".to_owned(),
         }
     }
 
@@ -404,13 +404,7 @@ fn failed(
         }
         Retry::NeedsReauth => (Link::NeedsSignIn { why, first }, vec![]),
         Retry::NeedsGrant => (Link::NeedsAllow { why, first }, vec![]),
-        Retry::Fatal(fatal) => (
-            Link::Broken {
-                why: if fatal.is_empty() { why } else { fatal },
-                first,
-            },
-            vec![],
-        ),
+        Retry::Fatal => (Link::Broken { why, first }, vec![]),
     }
 }
 

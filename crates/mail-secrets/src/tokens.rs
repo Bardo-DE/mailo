@@ -24,7 +24,6 @@ use base_time::UnixSeconds;
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::{AccountPlan, AuthPlan, Incoming, Outgoing, Retry, Retryable};
-use mail_net::Failure;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
@@ -434,9 +433,7 @@ async fn sign_in_refresh(
         .await?
     {
         Credential::OAuth { refresh, .. } => Ok(Zeroizing::new(refresh.expose().to_owned())),
-        _ => Err(CredentialError::Secrets(Failure::said(
-            "sending through Graph needs a Microsoft sign-in",
-        ))),
+        _ => Err(CredentialError::NotAMicrosoftSignIn),
     }
 }
 
@@ -629,16 +626,16 @@ impl OAuthTokens {
         if !matches!(e.retry(), Retry::NeedsReauth) {
             return Err(e);
         }
-        let why = format!(
-            "{e}. Sign in again with: mailo account add {}",
-            self.address
-        );
+        let said = e.to_string();
         let mut spent = self.spent();
         match token {
-            Token::Incoming => spent.refused_incoming = Some(why.clone()),
-            Token::Sending => spent.refused_sending = Some(why.clone()),
+            Token::Incoming => spent.refused_incoming = Some(said.clone()),
+            Token::Sending => spent.refused_sending = Some(said.clone()),
         }
-        Err(CredentialError::Secrets(Failure::said(why)))
+        Err(CredentialError::SignInRefused {
+            address: self.address.clone(),
+            said,
+        })
     }
 
     /// The refusal already heard for `token`, if there was one, so it is not asked again.
@@ -649,7 +646,10 @@ impl OAuthTokens {
             Token::Sending => &spent.refused_sending,
         };
         match refused {
-            Some(why) => Err(CredentialError::Secrets(Failure::said(why.clone()))),
+            Some(said) => Err(CredentialError::SignInRefused {
+                address: self.address.clone(),
+                said: said.clone(),
+            }),
             None => Ok(()),
         }
     }

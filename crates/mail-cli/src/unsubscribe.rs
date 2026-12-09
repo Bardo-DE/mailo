@@ -2,6 +2,7 @@
 
 use email_headers::Unsubscribe;
 use mail_core::error::CoreError;
+use mail_core::message::MessageError;
 use mail_logic::unsubscribe::{Found, Outcome};
 use std::fmt::Write as _;
 
@@ -20,7 +21,7 @@ pub fn describe(found: &Found) -> String {
     }
     let _ = writeln!(out, "message {}", found.message);
     if found.list.unsubscribe.is_empty() {
-        let _ = writeln!(out, "\n{}", CoreError::NothingOffered);
+        let _ = writeln!(out, "\n{}", CoreError::from(MessageError::NothingOffered));
         return out;
     }
     let preferred = found.list.preferred();

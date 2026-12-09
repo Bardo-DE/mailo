@@ -16,6 +16,6 @@ pub mod tokens;
 mod vault;
 
 pub use account_oauth::ClientRegistry;
-pub use error::{CredentialError, SecretTrouble};
+pub use error::{CredentialError, ExchangeFault, SecretTrouble};
 pub use tokens::{AfterRefusal, Held, OAuthTokens, Token, TokenSource};
 pub use vault::{Entry, Error as VaultError, SERVICE, Slot, Vault, off_runtime};

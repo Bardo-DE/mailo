@@ -3,6 +3,7 @@
 //! of them holds was pinned before that, from `sync::configured` read one store call at a time.
 
 use crate::support::{caps, now};
+use mail_core::account::AccountError;
 use mail_core::sync::{self, due, live};
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
@@ -250,20 +251,27 @@ fn a_call_for_an_account_whose_plan_does_not_read_is_told_why() {
     let sync = mail.sync();
     let broken = runtime.block_on(sync.quota(id(5)));
     assert!(
-        matches!(&broken, Err(mail_core::CoreError::PlanUnreadable { address, .. })
+        matches!(&broken, Err(mail_core::CoreError::Sync(
+            mail_core::sync::SyncError::PlanUnreadable { address, .. }
+        ))
             if address == "five@example.test"),
         "{broken:?}"
     );
     let broken = runtime.block_on(sync.drain(id(5)));
     assert!(
-        matches!(broken, Err(mail_core::CoreError::PlanUnreadable { .. })),
+        matches!(
+            broken,
+            Err(mail_core::CoreError::Sync(
+                mail_core::sync::SyncError::PlanUnreadable { .. }
+            ))
+        ),
         "{broken:?}"
     );
     // Not connected yet, and not there at all, are the accounts they were.
     for other in [id(4), id(9)] {
         let gone = runtime.block_on(sync.quota(other));
         assert!(
-            matches!(gone, Err(mail_core::CoreError::AccountGone)),
+            matches!(gone, Err(mail_core::CoreError::Account(AccountError::Gone))),
             "{gone:?}"
         );
     }

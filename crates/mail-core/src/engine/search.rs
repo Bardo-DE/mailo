@@ -8,12 +8,12 @@
 use super::AccountEngine;
 use jiff::Timestamp;
 use mail_domain::{Filter, LabelId, MailboxRef, ProtoOp, RemoteRef, Retry, Retryable};
-use mail_net::{Failure, NetError};
+use mail_net::NetError;
 use mail_proto::backend::{Found, ImapBackend};
 use mail_proto::search::imap::{ImapCtx, ImapPlan};
 use mail_proto::search::{Asked, graph, imap};
 use mail_proto::{Backend, ProtoOutcome};
-use mail_runtime::error::refused_fresh;
+use mail_runtime::error::{UnusableCredential, refused_fresh};
 use mail_runtime::pass::first_stored;
 use mail_runtime::search::{SERVER_HITS, Searched, ServerHits};
 use mail_runtime::{RuntimeError, drive};
@@ -157,10 +157,10 @@ impl<B: Backend> AccountEngine<B> {
         let token = match self.presented(Token::Sending).await {
             Ok(account_core::Credential::OAuth { access, .. }) => access,
             _ => {
-                return Err(RuntimeError::Secrets(Failure::said(format!(
-                    "no Microsoft Graph sign-in is stored for {}",
-                    self.plan.address
-                ))));
+                return Err(UnusableCredential::NoGraphSignIn {
+                    address: self.plan.address.clone(),
+                }
+                .into());
             }
         };
         let Some(reader) = self.graph.as_mut() else {

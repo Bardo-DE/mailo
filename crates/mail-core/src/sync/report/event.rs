@@ -66,8 +66,15 @@ fn ended(end: PassEnd) -> Event {
             }
         }
         PassEnd::Failed {
-            retry, why, pause, ..
-        } => Event::Failed { retry, why, pause },
+            retry,
+            error,
+            pause,
+            ..
+        } => Event::Failed {
+            retry,
+            why: error.to_string(),
+            pause,
+        },
         PassEnd::Cancelled { .. } => Event::Cancel,
     }
 }

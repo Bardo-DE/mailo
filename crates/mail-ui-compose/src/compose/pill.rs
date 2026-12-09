@@ -121,7 +121,7 @@ pub fn face(
                 "Not sent · allow Mail to use the account again".to_owned(),
                 Mood::Shake,
             ),
-            Retry::Fatal(_) => failed(format!("Not sent: {reason}"), Mood::Fatal),
+            Retry::Fatal => failed(format!("Not sent: {reason}"), Mood::Fatal),
         }),
     }
 }

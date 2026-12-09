@@ -75,10 +75,7 @@ fn each_body_state_has_its_face_and_a_failure_says_what_to_do_about_it() {
             ),
         ),
         (
-            failed(
-                Retry::Fatal("POP3 cannot fetch one message".into()),
-                "POP3 cannot fetch one message",
-            ),
+            failed(Retry::Fatal, "POP3 cannot fetch one message"),
             Operation::Idle,
             failure(
                 "This account's messages download on the next sync.",

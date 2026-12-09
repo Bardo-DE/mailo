@@ -96,7 +96,7 @@ fn the_pill_wears_the_face_of_the_send() {
         (
             "fatal",
             When::Now,
-            failed(Retry::Fatal("rejected".to_owned())),
+            failed(Retry::Fatal),
             7000,
             Some((
                 "Not sent: the server said no",

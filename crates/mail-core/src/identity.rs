@@ -10,6 +10,7 @@
 //! later caller refuse the same things: an alias needs an address, a Reply-To that is given must
 //! be one, and a blank name is no name.
 
+use crate::compose::DraftError;
 use mail_domain::account::Typed;
 
 use crate::error::{CoreError, Logged};
@@ -92,14 +93,14 @@ pub fn add_alias(
 }
 
 /// Change an identity to what was typed. The account's own address keeps its address, which is
-/// the one it signs in as: [`CoreError::OwnAddressStays`] when another was typed for it.
+/// the one it signs in as: [`DraftError::OwnAddressStays`] when another was typed for it.
 pub fn edit(store: &SqliteStore, id: IdentityId, typed: &Typed) -> Result<Identity, CoreError> {
     let Some(had) = store.identity(id)? else {
         return Err(mail_store::StoreError::NoIdentity(id).into());
     };
     let from = from_of(typed)?;
     if had.default == IsDefault::Default && from.email != had.from.email {
-        return Err(CoreError::OwnAddressStays);
+        return Err(CoreError::from(DraftError::OwnAddressStays));
     }
     let reply_to = reply_to_of(typed)?;
     store.edit_identity(id, &from, reply_to.as_ref())?;
@@ -112,13 +113,13 @@ pub fn edit(store: &SqliteStore, id: IdentityId, typed: &Typed) -> Result<Identi
 }
 
 /// Remove an alias. Drafts written as it go to the account's own address (the store moves
-/// them); the account's own address is not removed ([`CoreError::OwnAddressStays`]).
+/// them); the account's own address is not removed ([`DraftError::OwnAddressStays`]).
 pub fn remove_alias(store: &SqliteStore, id: IdentityId) -> Result<(), CoreError> {
     let Some(had) = store.identity(id)? else {
         return Err(mail_store::StoreError::NoIdentity(id).into());
     };
     if had.default == IsDefault::Default {
-        return Err(CoreError::OwnAddressStays);
+        return Err(CoreError::from(DraftError::OwnAddressStays));
     }
     store.remove_identity(id)?;
     mirrored(store, &had.account);

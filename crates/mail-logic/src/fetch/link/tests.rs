@@ -309,16 +309,12 @@ fn rejection_and_fatal_stop_without_a_wake() {
     assert!(!to.may_start(Trigger::Poll));
     let (again, _) = go(&to, Event::SignedIn, t(0, 1));
     assert!(again.is_busy(), "{again:?}");
-    let (to, fx) = go(
-        &running,
-        failed(Retry::Fatal("gone".into()), Pause::Unreachable),
-        t(0, 0),
-    );
+    let (to, fx) = go(&running, failed(Retry::Fatal, Pause::Unreachable), t(0, 0));
     assert_eq!(
         (to, fx),
         (
             Link::Broken {
-                why: "gone".into(),
+                why: "why".into(),
                 first: First::No
             },
             vec![]
@@ -387,10 +383,7 @@ fn failures_from_fresh() -> Vec<(&'static str, Event)> {
         ),
         ("dropped", failed(Retry::Now, Pause::Unreachable)),
         ("rejected", failed(Retry::NeedsReauth, Pause::Unreachable)),
-        (
-            "fatal",
-            failed(Retry::Fatal("no".into()), Pause::ServerBusy),
-        ),
+        ("fatal", failed(Retry::Fatal, Pause::ServerBusy)),
     ]
 }
 

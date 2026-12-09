@@ -4,7 +4,7 @@
 //! all that is here is saying where it began and typing what comes back. Waiting between passes
 //! is the scheduler's, over [`super::live`]'s event source.
 
-use super::report::{Done, Emit, Failure, Progress};
+use super::report::{Done, Emit, PassFailure, Progress};
 use super::{Configured, arrival, say};
 use mail_runtime::JmapEngine;
 use tokio_util::sync::CancellationToken;
@@ -19,13 +19,13 @@ pub(super) async fn drive(
     cancel: &CancellationToken,
     now: jiff::Timestamp,
     emit: Emit<'_>,
-) -> Result<Done, Failure> {
+) -> Result<Done, PassFailure> {
     // One request round covers the account, so there is nothing finer to say than that it began.
     say(emit, Progress::Connecting);
     let midway = engine
         .pass_until_outbox(cancel, now)
         .await
-        .map_err(|e| Failure::of("", &e))?;
+        .map_err(|e| PassFailure::of("", e))?;
     let mut acted = Done::default();
     if let Some(caps) = &midway.caps
         && !midway.stopped

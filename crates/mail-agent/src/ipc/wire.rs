@@ -11,7 +11,6 @@
 //! it to install a new binary — so the first thing a new client meets is an old watch. It has
 //! to be told, not left to misparse a field.
 
-use mail_core::CoreError;
 use serde::{Deserialize, Serialize};
 
 /// The version of everything below. Bump it when a variant changes meaning; adding a variant
@@ -77,7 +76,7 @@ pub enum Response {
 }
 
 /// Serialise one message as a line.
-pub fn line<T: Serialize>(body: T) -> Result<String, CoreError> {
+pub fn line<T: Serialize>(body: T) -> Result<String, serde_json::Error> {
     let mut out = serde_json::to_string(&Framed::now(body))?;
     // The framing *is* the newline, so a value that contained one would end the message early.
     // `serde_json::to_string` never emits a raw newline — it escapes them — and this asserts the
@@ -116,10 +115,4 @@ pub enum Mismatch {
     Version { theirs: u32, ours: u32 },
     #[error("unreadable message: {0}")]
     Unreadable(String),
-}
-
-impl From<Mismatch> for CoreError {
-    fn from(mismatch: Mismatch) -> Self {
-        CoreError::Wire(mismatch.to_string())
-    }
 }

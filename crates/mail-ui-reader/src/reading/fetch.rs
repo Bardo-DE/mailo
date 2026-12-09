@@ -78,7 +78,7 @@ impl Again {
             Retry::Now | Retry::After(_) => Again::Offer,
             Retry::NeedsReauth => Again::SignIn(Need::SignIn),
             Retry::NeedsGrant => Again::SignIn(Need::Allow),
-            Retry::Fatal(_) => Again::Withhold,
+            Retry::Fatal => Again::Withhold,
         }
     }
 }
@@ -115,7 +115,7 @@ pub(super) fn body_reason(retry: &Retry, why: &str, account: &str) -> String {
     match retry {
         Retry::NeedsReauth => format!("Sign in to {account} again to download."),
         Retry::NeedsGrant => format!("Allow Mail to use {account} again to download."),
-        Retry::Fatal(_) => "This account's messages download on the next sync.".to_owned(),
+        Retry::Fatal => "This account's messages download on the next sync.".to_owned(),
         Retry::Now | Retry::After(_) => {
             let detail = one_line(why);
             if detail.is_empty() {

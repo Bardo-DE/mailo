@@ -12,6 +12,8 @@
 //! use, so a Gmail account has none. A vacation reply this client sent itself would stop
 //! whenever the laptop closed, so there is none of that either.
 
+use crate::account::AccountError;
+use crate::rules::RuleError;
 use mail_logic::rules::server::{
     AwayServer, away_server, instant, off_reaches_server, vacation_for,
 };
@@ -247,12 +249,13 @@ pub async fn run_vacation(
             let account = super::pick(accounts, account.as_deref())?;
             // Refused before anything is kept: a reply nobody will send is worse than none,
             // because the user believes it is going out.
-            away_server(&account.plan).map_err(|why| CoreError::NoSieve {
-                address: account.address.clone(),
-                why,
+            away_server(&account.plan).map_err(|why| {
+                CoreError::from(RuleError::NoSieve {
+                    address: account.address.clone(),
+                    why,
+                })
             })?;
-            let body = std::fs::read_to_string(body_file)
-                .map_err(|e| CoreError::cannot(format!("read {}", body_file.display()), e))?;
+            let body = std::fs::read_to_string(body_file).map_err(CoreError::at(body_file))?;
             let during = DateRange {
                 from: from
                     .as_deref()
@@ -266,7 +269,7 @@ pub async fn run_vacation(
             if let (Some(a), Some(b)) = (during.from, during.to)
                 && b <= a
             {
-                return Err(CoreError::UntilBeforeFrom);
+                return Err(CoreError::from(RuleError::EndBeforeStart));
             }
             let vacation = vacation_for(&account, subject, &body, *days, during);
             store.put_vacation(account.id.clone(), Some(&vacation), now)?;
@@ -347,7 +350,7 @@ fn script_may_answer(plan: &AccountPlan) -> bool {
 
 /// Why a vacation reply was not set on a server that keeps it.
 fn not_set(e: RuntimeError) -> CoreError {
-    CoreError::context("the vacation reply was not set", e)
+    CoreError::from(e)
 }
 
 /// Make the account's `VacationResponse` the reply kept here, or switch it off when none is.
@@ -464,10 +467,11 @@ async fn auth(
             )
         })?;
     let credential = crate::sync::renewed(account, stored, secrets, saved, now).await?;
-    let credential =
-        mail_accounts::credential_from_service(&credential).map_err(|_| CoreError::NotASignIn {
+    let credential = mail_accounts::credential_from_service(&credential).map_err(|_| {
+        CoreError::from(AccountError::NotASignIn {
             address: account.address.clone(),
-        })?;
+        })
+    })?;
     Ok(SieveAuth {
         username: account.plan.username(),
         credential,
@@ -486,9 +490,11 @@ pub async fn pushed(
     saved: &ClientRegistry,
     now: Timestamp,
 ) -> Result<Pushed, CoreError> {
-    let at = endpoint(&account.plan).map_err(|why| CoreError::NoSieve {
-        address: account.address.clone(),
-        why,
+    let at = endpoint(&account.plan).map_err(|why| {
+        CoreError::from(RuleError::NoSieve {
+            address: account.address.clone(),
+            why,
+        })
     })?;
     let rules = store.rules(account.id.clone())?;
     let vacation = scripted_vacation(store, account)?;
@@ -508,7 +514,7 @@ pub async fn pushed(
         &cancel,
     )
     .await
-    .map_err(|e| CoreError::context(format!("{}:{}", at.host, at.port), e))
+    .map_err(CoreError::from)
 }
 
 /// The reply the account's Sieve script carries: the kept one, unless the server keeps the reply
@@ -530,22 +536,22 @@ async fn status(
     saved: &ClientRegistry,
     now: Timestamp,
 ) -> Result<SieveStatus, CoreError> {
-    let at = endpoint(&account.plan).map_err(|why| CoreError::NoSieve {
-        address: account.address.clone(),
-        why,
+    let at = endpoint(&account.plan).map_err(|why| {
+        CoreError::from(RuleError::NoSieve {
+            address: account.address.clone(),
+            why,
+        })
     })?;
     let auth = auth(account, secrets, saved, now).await?;
     let cancel = CancellationToken::new();
-    let outcome = mail_runtime::sieve::manage(&at, &auth, SieveJob::Status, &cancel)
-        .await
-        .map_err(|e| CoreError::context(format!("{}:{}", at.host, at.port), e))?;
+    let outcome = mail_runtime::sieve::manage(&at, &auth, SieveJob::Status, &cancel).await?;
     let SieveOutcome::Status {
         caps,
         scripts,
         ours,
     } = outcome
     else {
-        return Err(CoreError::StatusExpected);
+        return Err(CoreError::from(RuleError::StatusExpected));
     };
     let scripts = scripts
         .iter()

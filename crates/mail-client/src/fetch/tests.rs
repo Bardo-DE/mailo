@@ -21,7 +21,9 @@ fn failed() -> PassEnd {
         account: acct_account(),
         address: "me@nowhere.example".to_owned(),
         retry: Retry::After(Duration::from_secs(5)),
-        why: "cannot connect".to_owned(),
+        error: std::sync::Arc::new(mail_core::sync::PassError::KeyringUnreachable {
+            why: "cannot connect",
+        }),
         pause: Pause::Unreachable,
         offer: None,
     }

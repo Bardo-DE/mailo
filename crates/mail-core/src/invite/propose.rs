@@ -8,6 +8,7 @@
 
 use super::{Asked, Itip, asked, one_line, product, queue, say_when};
 use crate::error::CoreError;
+use crate::invite::InviteError;
 use jiff::Timestamp;
 use mail_domain::MessageId;
 use mail_pim::When;
@@ -67,7 +68,9 @@ pub fn propose(
         organiser,
         identity,
     } = asked(store, message)?;
-    let event = calendar.main_event().ok_or(CoreError::NoInvitation)?;
+    let event = calendar
+        .main_event()
+        .ok_or(CoreError::from(InviteError::NoInvitation))?;
     let end = start + length(&invite.when);
     let comment = comment.map(str::trim).filter(|c| !c.is_empty());
     let calendar_text = ical::counter(

@@ -3,7 +3,10 @@
 //! `mail-core` says which step mends a failure and names no command; this is where the terminal
 //! turns it into one. A failure is told as its own words, a semicolon, then the step.
 
+use mail_core::account::AccountError;
+use mail_core::compose::DraftError;
 use mail_core::error::CoreError;
+use mail_core::rules::RuleError;
 use mail_domain::OAuthIssuer;
 use mail_logic::remedy::{Remedy, SignInWith};
 
@@ -80,22 +83,43 @@ pub fn error(failure: impl Into<CoreError>) -> String {
 
 /// [`error`] for a failure held by reference.
 pub fn told(failure: &CoreError) -> String {
+    if let Some(flag) = flag_for(failure) {
+        return format!("{failure}; {flag}");
+    }
     match failure.remedy() {
         Some(remedy) => format!("{failure}; {}", words(&remedy)),
         None => failure.to_string(),
     }
 }
 
+/// The command-line flag that mends a failure whose words name none: core does not know the
+/// flags are called that, so the terminal says them.
+fn flag_for(failure: &CoreError) -> Option<&'static str> {
+    Some(match failure {
+        CoreError::Account(AccountError::NotNamed) => "name it with --account you@example.com",
+        CoreError::Account(AccountError::Ambiguous { .. }) => "say which with --from <address>",
+        CoreError::Account(AccountError::NotImap { .. }) => {
+            "leave out --to-mailbox to keep the mail on this computer"
+        }
+        CoreError::Draft(DraftError::SendTimePassed { .. }) => "to send it now, leave out --at",
+        CoreError::Rule(RuleError::EndBeforeStart) => "--until has to be after --from",
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mail_core::invite::InviteError;
+    use mail_core::message::MessageError;
+    use mail_core::transfer::TransferError;
     use mail_domain::AuthPlan;
 
     fn told(auth: AuthPlan) -> String {
-        error(CoreError::NoCredential {
+        error(CoreError::from(AccountError::NoCredential {
             address: "ada@example.test".to_owned(),
             auth,
-        })
+        }))
     }
 
     #[test]
@@ -154,8 +178,8 @@ mod tests {
     #[test]
     fn a_failure_with_no_step_is_only_its_own_words() {
         assert_eq!(
-            error(CoreError::NoMessageId),
-            CoreError::NoMessageId.to_string()
+            error(CoreError::from(MessageError::NoMessageId)),
+            CoreError::from(MessageError::NoMessageId).to_string()
         );
     }
 
@@ -164,37 +188,47 @@ mod tests {
     #[test]
     fn a_step_core_used_to_spell_out_is_worded_here() {
         for (failure, needle) in [
-            (CoreError::NoAccounts, "mailo account add"),
-            (CoreError::HeadersOnly, "mailo sync"),
-            (CoreError::NotFetchedInFull, "mailo sync"),
-            (CoreError::ThreadNotFetchedInFull, "mailo sync"),
-            (CoreError::NotDownloaded, "mailo sync"),
-            (CoreError::PublishedEvent, "mailo invite"),
-            (CoreError::NoIdentityToSendAs, "mailo account add"),
             (
-                CoreError::NoAccountFor {
+                CoreError::from(AccountError::NoAccounts),
+                "mailo account add",
+            ),
+            (CoreError::from(MessageError::NotDownloaded), "mailo sync"),
+            (CoreError::from(MessageError::NotDownloaded), "mailo sync"),
+            (
+                CoreError::from(MessageError::ThreadNotDownloaded),
+                "mailo sync",
+            ),
+            (CoreError::from(MessageError::NotDownloaded), "mailo sync"),
+            (CoreError::from(InviteError::PublishedEvent), "mailo invite"),
+            (
+                CoreError::from(DraftError::NoIdentityToSendAs),
+                "mailo account add",
+            ),
+            (
+                CoreError::Account(AccountError::Unknown {
                     address: "a@example.test".to_owned(),
-                },
+                    known: Vec::new(),
+                }),
                 "mailo account list",
             ),
             (
-                CoreError::NoFolder {
+                CoreError::Transfer(TransferError::NoFolder {
                     address: "a@example.test".to_owned(),
                     folder: "Old".to_owned(),
-                },
+                }),
                 "mailo folder new a@example.test Old",
             ),
             (
-                CoreError::NoPreset {
+                CoreError::Account(AccountError::NoPreset {
                     address: "a@example.test".to_owned(),
                     known: "example.test".to_owned(),
-                },
+                }),
                 "--imap imap.example.com",
             ),
             (
-                CoreError::NoJmapSession {
+                CoreError::Account(AccountError::NoJmapSession {
                     address: "a@example.test".to_owned(),
-                },
+                }),
                 "--jmap https://jmap.example.com",
             ),
         ] {

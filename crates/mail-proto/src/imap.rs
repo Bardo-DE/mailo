@@ -1607,7 +1607,7 @@ impl Machine for ImapSession {
 /// its own. Reading the prose instead only works on servers that word it the way Dovecot and
 /// Gmail do: Exchange, Courier, UW-imapd and Zimbra all answer a wrong password with plain
 /// `NO LOGIN failed.`, which matches none of the phrases below. That used to come out
-/// `Refusal::Permanent`, so `retry()` said `Fatal` rather than `NeedsReauth`, the sync pass
+/// `Refusal::Permanent`, which the outbox gives up on rather than asking for a sign-in, the sync pass
 /// never raised `needs_reauth`, and the poll loop treated the pass as a success and came back in
 /// five minutes — 288 failed sign-ins a day against the user's own mail server, which is how an
 /// account gets locked. A `NO` to a sign-in is a rejected credential whatever the wording.

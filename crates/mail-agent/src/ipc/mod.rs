@@ -25,3 +25,27 @@ pub mod door;
 pub mod local;
 pub mod watching;
 pub mod wire;
+
+/// What can go wrong talking through the watch's door.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum IpcError {
+    /// The door could not be found, opened or trusted.
+    #[error(transparent)]
+    Door(#[from] local::Error),
+    /// The question could not be written to the watch.
+    #[error("the watch could not be reached: {0}")]
+    Unreachable(#[source] std::io::Error),
+    /// The answer stopped part way.
+    #[error("the watch stopped mid-answer: {0}")]
+    Interrupted(#[source] std::io::Error),
+    /// The watch closed its door before it answered.
+    #[error("the watch closed its door without an answer")]
+    Unanswered,
+    /// The two ends do not speak the same version, or the answer was not one.
+    #[error(transparent)]
+    Mismatch(#[from] wire::Mismatch),
+    /// A message could not be written as JSON.
+    #[error("a message could not be written: {0}")]
+    Encode(#[from] serde_json::Error),
+}

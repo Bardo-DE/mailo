@@ -9,7 +9,9 @@
 
 use super::enclosed::sent_bytes_of;
 use super::{answering, carried, identity_addressed, identity_of, quoted, quoting, save, signed};
+use crate::compose::DraftError;
 use crate::error::{CoreError, Logged};
+use crate::message::MessageError;
 use crate::signature;
 use jiff::Timestamp;
 use mail_domain::*;
@@ -59,7 +61,7 @@ pub fn draft_answer(
 /// account's own addresses is copied on it.
 ///
 /// [`super::draft_reply_in`] is this with [`Quote::Whole`]. A reply to the list is refused, with
-/// [`CoreError::NoListPost`], for a message that names no list address; one whose body has not
+/// [`DraftError::NoListPost`], for a message that names no list address; one whose body has not
 /// been fetched cannot say, and is refused as not fetched.
 pub fn draft_answer_in(
     store: &SqliteStore,
@@ -112,7 +114,7 @@ pub fn draft_answer_in(
 }
 
 /// Where a message to `message`'s list goes: its `List-Post` addresses, or
-/// [`CoreError::NoListPost`] when it names none.
+/// [`DraftError::NoListPost`] when it names none.
 ///
 /// Reads the stored message's header block, which is where the field is: nothing keeps it in a
 /// column, for the reason [`crate::unsubscribe`] gives for its own list headers.
@@ -120,7 +122,7 @@ pub fn list_post(store: &SqliteStore, message: &Message) -> Result<Vec<Address>,
     // A `List-Post` that is no address is no way to post.
     let post = Address::all_in(&crate::unsubscribe::list_of(store, message)?.post_to);
     if post.is_empty() {
-        return Err(CoreError::NoListPost);
+        return Err(CoreError::from(DraftError::NoListPost));
     }
     Ok(post)
 }
@@ -202,13 +204,17 @@ pub fn redirect(
             )
     });
     if let Some(stored) = graph {
-        return Err(CoreError::RedirectThroughGraph {
+        return Err(CoreError::from(DraftError::RedirectThroughGraph {
             address: stored.address,
-        });
+        }));
     }
     let bytes = sent_bytes_of(store, &original).map_err(|why| match why {
-        CoreError::NotDownloaded => CoreError::NothingToRedirect,
-        CoreError::RebuiltFromParts => CoreError::RebuiltNotRedirected,
+        CoreError::Message(MessageError::NotDownloaded) => {
+            CoreError::from(MessageError::NotDownloaded)
+        }
+        CoreError::Draft(DraftError::RebuiltFromParts) => {
+            CoreError::from(DraftError::RebuiltNotRedirected)
+        }
         other => other,
     })?;
     let reached: Vec<Address> = original.to.iter().chain(&original.cc).cloned().collect();
@@ -239,7 +245,9 @@ pub fn redirect(
     );
     match store.commit(&commit) {
         Ok(_) => {}
-        Err(mail_store::StoreError::NotQueued) => return Err(CoreError::SubmissionNotQueued),
+        Err(mail_store::StoreError::NotQueued) => {
+            return Err(CoreError::from(DraftError::NotQueued));
+        }
         Err(other) => return Err(other.into()),
     }
     Ok(Redirected {

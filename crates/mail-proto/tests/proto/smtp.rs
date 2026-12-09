@@ -435,16 +435,11 @@ fn debug_does_not_contain_a_token() {
 /// rather than an edge case.
 #[test]
 fn a_rate_limit_backs_off_instead_of_discarding_the_message() {
-    use mail_domain::{Retry, Retryable};
     let mut session = plain(SHORT, &["bob@example.com"]);
     let err = replay(&mut session, include_str!("../traces/smtp/throttled.trace")).unwrap_err();
     assert!(
         matches!(&err, ProtoError::Throttled { .. }),
         "421 must be Throttled, got {err:?}"
-    );
-    assert!(
-        matches!(err.retry(), Retry::After(_)),
-        "a throttle must schedule a retry, not give up"
     );
     assert_secrets_absent(&format!("{err} {err:?} {session:?}"));
 }

@@ -87,16 +87,15 @@ impl Registry {
     pub fn load(data_root: &Path) -> Result<Self, CoreError> {
         let path = data_root.join(FILE_NAME);
         let file = match std::fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice::<File>(&bytes)
-                .map_err(|e| CoreError::context(path.display().to_string(), e))?,
+            Ok(bytes) => serde_json::from_slice::<File>(&bytes)?,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => File::default(),
             Err(e) => return Err(CoreError::at(&path)(e)),
         };
         if file.version > VERSION {
-            return Err(CoreError::ProfilesTooNew {
+            return Err(CoreError::from(ProfileError::TooNew {
                 path,
                 version: file.version,
-            });
+            }));
         }
         Ok(Self {
             root: data_root.to_path_buf(),
@@ -133,7 +132,7 @@ impl Registry {
                     .iter()
                     .find(|p| p.name().is_some_and(|n| n.to_lowercase() == wanted))
             })
-            .ok_or_else(|| CoreError::NoProfile(text.to_owned()))
+            .ok_or_else(|| CoreError::from(ProfileError::Unknown(text.to_owned())))
     }
 
     /// A new Profile called `name`, with a folder home and an id no Profile has. Not saved until
@@ -159,7 +158,7 @@ impl Registry {
             .profiles
             .iter_mut()
             .find(|p| p.id() == id)
-            .ok_or_else(|| CoreError::NoProfile(id.to_string()))?;
+            .ok_or_else(|| CoreError::from(ProfileError::Unknown(id.to_string())))?;
         profile.rename(name);
         Ok(())
     }
@@ -169,7 +168,7 @@ impl Registry {
     fn usable_name(&self, name: &str, except: Option<&ProfileId>) -> Result<String, CoreError> {
         let name = name.trim();
         if name.is_empty() || name.to_ascii_lowercase().parse::<ProfileId>().is_ok() {
-            return Err(CoreError::ProfileNameUnusable(name.to_owned()));
+            return Err(CoreError::from(ProfileError::NameUnusable(name.to_owned())));
         }
         let lower = name.to_lowercase();
         let taken =
@@ -177,7 +176,7 @@ impl Registry {
                 Some(p.id()) != except && p.name().is_some_and(|n| n.to_lowercase() == lower)
             });
         if taken {
-            return Err(CoreError::ProfileNameTaken(name.to_owned()));
+            return Err(CoreError::from(ProfileError::NameTaken(name.to_owned())));
         }
         Ok(name.to_owned())
     }
@@ -187,10 +186,10 @@ impl Registry {
     /// the two.
     pub fn begin_remove(&mut self, id: &ProfileId) -> Result<(), CoreError> {
         if id.is_default() {
-            return Err(CoreError::DefaultProfileStays);
+            return Err(CoreError::from(ProfileError::DefaultStays));
         }
         if self.get(id).is_none() {
-            return Err(CoreError::NoProfile(id.to_string()));
+            return Err(CoreError::from(ProfileError::Unknown(id.to_string())));
         }
         if !self.file.removing.contains(id) {
             self.file.removing.push(id.clone());
@@ -201,7 +200,7 @@ impl Registry {
     /// Forget the Profile `id`, whose removal is done, and save.
     pub fn finish_remove(&mut self, id: &ProfileId) -> Result<(), CoreError> {
         if id.is_default() {
-            return Err(CoreError::DefaultProfileStays);
+            return Err(CoreError::from(ProfileError::DefaultStays));
         }
         self.file.profiles.retain(|p| p.id() != id);
         self.file.removing.retain(|r| r != id);
@@ -213,6 +212,25 @@ impl Registry {
 fn fresh_id() -> ProfileId {
     let bytes = uuid::Uuid::new_v4().into_bytes();
     ProfileId::from_random(u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+}
+
+/// Why a profile could not be named, made or removed.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum ProfileError {
+    /// A Profile was named by its id or its name and there is none like it.
+    #[error("no profile {0:?}")]
+    Unknown(String),
+    #[error("{0:?} cannot name a profile: a name is not blank and not a profile id")]
+    NameUnusable(String),
+    #[error("another profile is already called {0:?}")]
+    NameTaken(String),
+    #[error("the default profile is the install in place, and cannot be removed")]
+    DefaultStays,
+    /// `profiles.json` of a later version, which this build would write back without what the
+    /// version added.
+    #[error("{}: written by a newer mailo (version {version})", .path.display())]
+    TooNew { path: PathBuf, version: u32 },
 }
 
 #[cfg(test)]

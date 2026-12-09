@@ -15,7 +15,9 @@ use mail_domain::testing::account;
 use mail_domain::*;
 use mail_proto::Credential;
 use mail_proto::backend::{Authenticate, Pop3Backend, ServerCopies};
-use mail_proto::{Backend, IoNeed, IoReady, Machine, Pop3Command, Progress, ProtoOutcome};
+use mail_proto::{
+    Backend, IoNeed, IoReady, Machine, Pop3Command, Progress, ProtoError, ProtoOutcome, Refusal,
+};
 
 fn caps() -> AccountCaps {
     AccountCaps {
@@ -408,9 +410,15 @@ fn a_number_that_names_another_message_now_removes_nothing() {
         },
     );
     let err = replay(&mut driven, trace).unwrap_err();
-    assert_eq!(
-        err.retry(),
-        Retry::After(std::time::Duration::from_secs(60))
+    assert!(
+        matches!(
+            err,
+            ProtoError::Refused {
+                kind: Refusal::Transient,
+                ..
+            }
+        ),
+        "{err:?}"
     );
 }
 

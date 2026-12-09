@@ -26,9 +26,9 @@
 //! account polls as before.
 
 use crate::error::Logged;
-use crate::graph::{detail, refusal_text, segment};
+use crate::graph::{Asked, GraphError, refusal_text, segment};
 use crate::pass::due_alarm;
-use crate::refusal::{Class, WAIT, classify, retry_after};
+use crate::refusal::retry_after;
 use crate::{IDLE_REARM, RuntimeError, Woke};
 use account_core::{Credential, SecretText};
 use account_provider::ClientEntry;
@@ -36,9 +36,9 @@ use base64::Engine as _;
 use futures_util::{SinkExt, StreamExt};
 use jiff::{SignedDuration, Timestamp};
 use mail_domain::AccountId;
-use mail_domain::{AccountPlan, Retry};
+use mail_domain::AccountPlan;
 use mail_net::time::Clock;
-use mail_net::{Failure, NetError, within};
+use mail_net::{NetError, within};
 use mail_secrets::tokens::{self, GraphReach};
 use mail_store::{GraphPush, Registered, SqliteStore, Subscribed};
 use serde_json::{Value, json};
@@ -304,36 +304,21 @@ pub fn alert_of(text: &str) -> Option<Alert> {
 }
 
 /// What a refusal from Graph's subscriptions means.
-fn refused(status: u16, body: &str, after: Option<Duration>, doing: &str) -> RuntimeError {
-    let why = format!(
-        "Microsoft Graph refused to {doing} ({status}): {}",
-        detail(body)
-    );
-    let retry = match status {
-        // Most often the tenant does not allow subscriptions, or the notification address was
-        // not reachable when Graph checked it: neither changes by asking again soon.
-        400 | 403 => Retry::After(Duration::from_secs(6 * 3600)),
-        // A refusal that is not the sign-in's or throttling's is asked again in a minute, a
-        // permanent one included: the relay and the subscription come back on their own.
-        _ => match classify(status, after) {
-            Class::Permanent => Retry::After(WAIT),
-            class => class.retry(String::new),
-        },
-    };
-    RuntimeError::Graph { why, retry }
+fn refused(status: u16, body: &str, after: Option<Duration>, doing: &'static str) -> RuntimeError {
+    GraphError::refused(Asked::Subscription { doing }, status, body, after).into()
 }
 
 /// The relay did not do what it was asked.
 fn relay_refused(status: u16, body: &str) -> RuntimeError {
-    let said: String = body.chars().take(200).collect();
-    RuntimeError::Graph {
-        why: format!("the push relay refused ({status}): {said}"),
-        retry: Retry::After(Duration::from_secs(if status == 409 { 5 } else { 600 })),
+    GraphError::RelayRefused {
+        status,
+        said: body.chars().take(200).collect(),
     }
+    .into()
 }
 
-fn unreachable(what: &str, e: impl Into<mail_net::Source>) -> RuntimeError {
-    RuntimeError::Net(NetError::Connect(Failure::new(what.to_owned(), e)))
+fn unreachable(what: &'static str, e: impl Into<mail_net::Source>) -> RuntimeError {
+    RuntimeError::Net(NetError::connect(what, e))
 }
 
 /// Register `key` at `relay`, to be listened to with `secret`.
@@ -398,10 +383,7 @@ pub async fn subscribe(
     let id = answer
         .get("id")
         .and_then(Value::as_str)
-        .ok_or_else(|| RuntimeError::Graph {
-            why: "Microsoft Graph did not say which subscription it made".to_owned(),
-            retry: Retry::After(Duration::from_secs(60)),
-        })?;
+        .ok_or(GraphError::SubscriptionUnnamed)?;
     Ok(Subscribed {
         id: id.to_owned(),
         expires: ends(&answer).unwrap_or_else(|| expiry(now)),
@@ -487,7 +469,7 @@ async fn graph(
     url: &str,
     access: &str,
     body: &Value,
-    doing: &str,
+    doing: &'static str,
 ) -> Result<Answered, RuntimeError> {
     let response = http
         .request(method, url)
@@ -553,10 +535,8 @@ enum Opened {
     Unknown,
 }
 
-fn lost(why: &str) -> RuntimeError {
-    RuntimeError::Net(NetError::Connect(Failure::said(format!(
-        "the push relay {why}"
-    ))))
+fn lost() -> RuntimeError {
+    RuntimeError::Net(NetError::Closed("the push relay"))
 }
 
 /// Open the socket to `relay` for `key`, presenting `secret`, to be kept at `pacing`.
@@ -628,7 +608,7 @@ impl Socket {
                 biased;
                 frame = self.ws.next() => {
                     let frame = match frame {
-                        None => return Err(lost("closed the connection")),
+                        None => return Err(lost()),
                         Some(Err(e)) => return Err(unreachable("the push relay", e)),
                         Some(Ok(frame)) => frame,
                     };
@@ -638,7 +618,7 @@ impl Socket {
                             Some(Alert::Pong) | None => {}
                             Some(alert) => return Ok(alert),
                         },
-                        Message::Close(_) => return Err(lost("closed the connection")),
+                        Message::Close(_) => return Err(lost()),
                         Message::Ping(_) | Message::Pong(_) | Message::Binary(_) | Message::Frame(_) => {}
                     }
                 }
@@ -712,15 +692,11 @@ impl std::fmt::Debug for Listener {
 
 /// What the account's relay is, as a failure when it has none to push through.
 fn relay_of(held: &GraphPush) -> Result<Relay, RuntimeError> {
-    let fatal = |why: String| RuntimeError::Graph {
-        retry: Retry::Fatal(why.clone()),
-        why,
-    };
-    let text = held
-        .relay
-        .as_deref()
-        .ok_or_else(|| fatal("no push relay is set for this account".to_owned()))?;
-    Relay::parse(text).map_err(|e| fatal(format!("the push relay {text}: {e}")))
+    let text = held.relay.as_deref().ok_or(GraphError::NoRelay)?;
+    Ok(Relay::parse(text).map_err(|source| GraphError::BadRelay {
+        text: text.to_owned(),
+        source,
+    })?)
 }
 
 impl Listener {
@@ -802,10 +778,7 @@ impl Listener {
         .await?;
         match credential {
             Credential::OAuth { access, .. } => Ok(Zeroizing::new(access.expose().to_owned())),
-            _ => Err(RuntimeError::Graph {
-                why: "the account has no Microsoft Graph sign-in to subscribe with".to_owned(),
-                retry: Retry::NeedsReauth,
-            }),
+            _ => Err(GraphError::NoSignIn.into()),
         }
     }
 
@@ -922,10 +895,7 @@ impl Listener {
         let set = relay_of(&self.store.graph_push(self.account.clone())?)?;
         if set != self.relay {
             self.socket = None;
-            return Err(RuntimeError::Graph {
-                why: "the push relay was changed".to_owned(),
-                retry: Retry::Now,
-            });
+            return Err(GraphError::RelayChanged.into());
         }
         if std::mem::take(&mut self.owed) {
             return Ok(Woke::Mail);
@@ -955,10 +925,7 @@ impl Listener {
                 {
                     Opened::Socket(socket) => self.socket = Some(socket),
                     Opened::Unknown if self.fresh => {
-                        return Err(RuntimeError::Graph {
-                            why: "the push relay refused a key it had just registered".to_owned(),
-                            retry: Retry::After(Duration::from_secs(600)),
-                        });
+                        return Err(GraphError::RelayKeyRefused.into());
                     }
                     Opened::Unknown => {
                         if let Some(old) = self.subscription.take() {
@@ -1016,6 +983,7 @@ impl Listener {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mail_domain::{Retry, Retryable};
 
     fn at(minutes: i64) -> Timestamp {
         Timestamp::from_second(1_700_000_000).unwrap() + SignedDuration::from_mins(minutes)
@@ -1217,19 +1185,17 @@ mod tests {
 
     #[test]
     fn graph_s_refusals_wait_rather_than_spin() {
-        let RuntimeError::Graph { retry, .. } = refused(401, "", None, "subscribe") else {
-            panic!()
-        };
-        assert_eq!(retry, Retry::NeedsReauth);
-        let RuntimeError::Graph { retry, .. } = refused(403, "", None, "subscribe") else {
-            panic!()
-        };
-        assert!(matches!(retry, Retry::After(d) if d >= Duration::from_secs(3600)));
-        let RuntimeError::Graph { retry, .. } =
-            refused(429, "", Some(Duration::from_secs(9)), "subscribe")
-        else {
-            panic!()
-        };
-        assert_eq!(retry, Retry::After(Duration::from_secs(9)));
+        assert_eq!(
+            refused(401, "", None, "subscribe").retry(),
+            Retry::NeedsReauth
+        );
+        assert!(matches!(
+            refused(403, "", None, "subscribe").retry(),
+            Retry::After(d) if d >= Duration::from_secs(3600)
+        ));
+        assert_eq!(
+            refused(429, "", Some(Duration::from_secs(9)), "subscribe").retry(),
+            Retry::After(Duration::from_secs(9))
+        );
     }
 }

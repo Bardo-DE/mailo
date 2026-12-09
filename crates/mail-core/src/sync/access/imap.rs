@@ -5,7 +5,7 @@ use crate::engine::{AccountEngine, Notify};
 use crate::error::CoreError;
 use crate::error::Logged;
 use crate::sync::live::{extra_idle, pushes, unsupported};
-use crate::sync::report::{Done, Failure};
+use crate::sync::report::{Done, PassFailure};
 use crate::sync::run::{Run, Signed, signed_in};
 use crate::sync::{Mode, fetch_folder, imap_engine, poll_floor, pushed_folders, to_sync};
 use mail_domain::{Filter, LabelId, MailboxRef, MessageId};
@@ -27,7 +27,7 @@ pub(crate) struct Imap;
 pub(crate) async fn signed_engine(
     run: &Run<'_>,
     mode: Mode,
-) -> Result<AccountEngine<ImapBackend>, Failure> {
+) -> Result<AccountEngine<ImapBackend>, PassFailure> {
     let Signed { held, renewal } = signed_in(run, mode).await?;
     let engine = imap_engine(run.store, run.account, held, run.secrets.clone())
         .with_wanted(run.wanted.clone());
@@ -62,14 +62,17 @@ impl Access for Imap {
             engine
                 .fetch_body(message, &cancel, run.now)
                 .await
-                .map_err(|e| Failure::of("cannot download the message: ", &e))
+                .map_err(|e| PassFailure::of("cannot download the message: ", e))
         })
     }
 
     fn folder_now<'a>(&'a self, run: &'a Run<'a>, path: &'a str) -> Answer<'a, Done> {
         Box::pin(async move {
             let mut engine = signed_engine(run, Mode::Once).await?;
-            engine.reachable().await.map_err(|e| Failure::of("", &e))?;
+            engine
+                .reachable()
+                .await
+                .map_err(|e| PassFailure::of("", e))?;
             fetch_folder(&mut engine, run, path).await
         })
     }
@@ -86,7 +89,7 @@ impl Access for Imap {
             engine
                 .search_imap(filter, labels, &cancel, run.now)
                 .await
-                .map_err(|e| Failure::of("the server was not searched: ", &e))
+                .map_err(|e| PassFailure::of("the server was not searched: ", e))
         })
     }
 
@@ -94,10 +97,9 @@ impl Access for Imap {
         Box::pin(async move {
             let cancel = CancellationToken::new();
             let mut engine = signed_engine(run, Mode::Once).await?;
-            engine
-                .quota_imap(&cancel)
-                .await
-                .map_err(|e| Failure::of("the server did not say how much storage is used: ", &e))
+            engine.quota_imap(&cancel).await.map_err(|e| {
+                PassFailure::of("the server did not say how much storage is used: ", e)
+            })
         })
     }
 

@@ -14,6 +14,7 @@
 //! claim a picture that would take gigabytes to hold. The decoder is given the same limits, so a
 //! header that lies about its size still cannot allocate past [`MAX_ALLOC`].
 
+use crate::attach::AttachError;
 use std::io::Cursor;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -71,7 +72,7 @@ pub fn load(
         .message(message)
         .map_err(|e| Unavailable::Store(e.to_string()))?;
     let blob = crate::attach::blob_of(store, &message, index).map_err(|e| match e {
-        crate::CoreError::AttachmentOnServer { .. } => Unavailable::NotHere,
+        crate::CoreError::Attachment(AttachError::OnServer { .. }) => Unavailable::NotHere,
         other => Unavailable::Store(other.to_string()),
     })?;
     let blobs = store.blobs();

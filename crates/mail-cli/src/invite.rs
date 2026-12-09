@@ -3,7 +3,9 @@
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use mail_core::error::CoreError;
+use mail_core::invite::InviteError;
 use mail_core::invite::InviteState;
+use mail_core::message::MessageError;
 use mail_domain::{Address, Attendance, InviteAnswer, MessageId};
 use mail_logic::invite::{repeats_words, say_when};
 use mail_logic::when::HourCycle;
@@ -196,8 +198,8 @@ pub fn run(
                     &TimeZone::system(),
                     clock,
                 )),
-                InviteState::Unknown => Err(CoreError::HeadersOnly),
-                InviteState::NotInvite => Err(CoreError::NoCalendar),
+                InviteState::Unknown => Err(CoreError::from(MessageError::NotDownloaded)),
+                InviteState::NotInvite => Err(CoreError::from(InviteError::NoCalendar)),
             }
         }
         InviteAction::Answer {
@@ -215,8 +217,7 @@ pub fn run(
         }
         InviteAction::Ics(path) => {
             let bytes = mail_core::invite::export(store, command.message)?;
-            std::fs::write(path, &bytes)
-                .map_err(|e| CoreError::cannot(format!("write {}", path.display()), e))?;
+            std::fs::write(path, &bytes).map_err(CoreError::at(path))?;
             Ok(format!("wrote {}\n", path.display()))
         }
     }

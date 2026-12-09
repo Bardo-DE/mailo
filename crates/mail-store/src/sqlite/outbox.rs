@@ -513,7 +513,7 @@ impl SqliteStore {
                 }
                 // The server will refuse this forever. Undo the optimistic local change, or the
                 // user is left looking at a state that will never become true.
-                Retry::Fatal(_) => {
+                Retry::Fatal => {
                     self.settle_destroyed(id, Answered::Refused)?;
                     self.undo_entry(id, &[], now)?;
                 }
@@ -560,7 +560,7 @@ impl SqliteStore {
             OutboxId::from_i64(id),
             Settle::Failed {
                 reason: "taken back before it was sent".to_owned(),
-                retry: Retry::Fatal("taken back".to_owned()),
+                retry: Retry::Fatal,
             },
             now,
         )

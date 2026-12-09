@@ -8,12 +8,12 @@
 
 use crate::RuntimeError;
 use crate::crypto::to_domain;
+use crate::error::{KeyKind, UnusableCredential};
 use email_crypto::smime::{self, Certificate, Keys, PrivateKey};
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::CertSource;
 use mail_domain::signing::{SigningKeyId, SigningKeyRef, SigningSecret};
-use mail_net::Failure;
 use mail_secrets::Vault;
 use mail_store::Store;
 use std::sync::OnceLock;
@@ -37,9 +37,11 @@ pub fn private_key(
             Ok(PrivateKey::from_pkcs8_pem(&pem)?)
         }
         SigningSecret::OpenPgp(_) | SigningSecret::Relay(_) => {
-            Err(RuntimeError::Secrets(Failure::said(format!(
-                "the keyring entry for S/MIME certificate {fingerprint} holds something else"
-            ))))
+            Err(UnusableCredential::HoldsSomethingElse {
+                kind: KeyKind::Smime,
+                fingerprint: fingerprint.to_string(),
+            }
+            .into())
         }
     }
 }

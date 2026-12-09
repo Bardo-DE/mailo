@@ -107,11 +107,9 @@ impl Retryable for CardDavFailure {
     fn retry(&self) -> Retry {
         match self {
             CardDavFailure::Unauthorized => Retry::NeedsReauth,
-            CardDavFailure::Refused { status, .. } => {
-                classify(*status, None).retry(|| self.to_string())
-            }
+            CardDavFailure::Refused { status, .. } => classify(*status, None).retry(),
             CardDavFailure::Unreachable(_) => Retry::After(Duration::from_secs(5)),
-            other => Retry::Fatal(other.to_string()),
+            _ => Retry::Fatal,
         }
     }
 }

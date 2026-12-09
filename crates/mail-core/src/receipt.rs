@@ -6,6 +6,7 @@
 //! that this mailbox exists and was read, and when. The only way a receipt leaves is
 //! [`answer`] with [`ReceiptAnswer::Sent`], which a person asked for by name.
 
+use crate::message::MessageError;
 use mail_logic::receipt::ReceiptState;
 
 use crate::error::CoreError;
@@ -98,21 +99,24 @@ pub fn answer(
     let ask = match state(store, &original)? {
         ReceiptState::Pending(ask) => ask,
         ReceiptState::Answered(ReceiptAnswer::Sent) => {
-            return Err(CoreError::ReceiptSent);
+            return Err(CoreError::from(ReceiptError::Sent));
         }
         ReceiptState::Answered(ReceiptAnswer::Declined) => {
-            return Err(CoreError::ReceiptDeclined);
+            return Err(CoreError::from(ReceiptError::Declined));
         }
         ReceiptState::Unknown => {
-            return Err(CoreError::HeadersOnly);
+            return Err(CoreError::from(MessageError::NotDownloaded));
         }
         ReceiptState::NotAsked => {
-            return Err(CoreError::NoReceiptAsked);
+            return Err(CoreError::from(ReceiptError::NotAsked));
         }
     };
 
     let settled = if answer == ReceiptAnswer::Sent {
-        let raw = original.body.raw().ok_or(CoreError::BodyMissing)?;
+        let raw = original
+            .body
+            .raw()
+            .ok_or(CoreError::from(MessageError::NotDownloaded))?;
         let bytes = store.blobs().get(raw)?;
         let identity = crate::compose::identity_of(
             store,
@@ -143,7 +147,9 @@ pub fn answer(
         );
         match store.commit(&commit) {
             Ok(_) => {}
-            Err(mail_store::StoreError::NotQueued) => return Err(CoreError::ReceiptNotQueued),
+            Err(mail_store::StoreError::NotQueued) => {
+                return Err(CoreError::from(ReceiptError::NotQueued));
+            }
             Err(other) => return Err(other.into()),
         }
         Settled::Sent { to: post.rcpt_to }
@@ -204,4 +210,18 @@ fn identities(store: &SqliteStore, account: AccountId) -> Vec<(IdentityId, Email
         .into_iter()
         .map(|identity| (identity.id, identity.from.email))
         .collect()
+}
+
+/// Why a read receipt was not sent.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum ReceiptError {
+    #[error("a receipt for that message was already sent")]
+    Sent,
+    #[error("you already declined to send a receipt for that message")]
+    Declined,
+    #[error("that message did not ask for a read receipt")]
+    NotAsked,
+    #[error("the receipt could not be queued")]
+    NotQueued,
 }

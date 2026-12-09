@@ -93,20 +93,15 @@ pub fn save(
     dir: &Path,
 ) -> Result<PathBuf, CoreError> {
     let message = store.message(message)?;
-    let attachment: &Attachment =
-        message
-            .attachments
-            .get(index)
-            .ok_or_else(|| CoreError::NoAttachment {
-                have: message.attachments.len(),
-                index,
-            })?;
+    let attachment: &Attachment = message.attachments.get(index).ok_or_else(|| {
+        CoreError::from(AttachError::NoAttachment {
+            have: message.attachments.len(),
+            index,
+        })
+    })?;
 
     let blob = blob_of(store, &message, index)?;
-    let bytes = store
-        .blobs()
-        .get(blob)
-        .map_err(|e| CoreError::cannot("read the attachment", e))?;
+    let bytes = store.blobs().get(blob)?;
 
     write_new(dir, &attachment.name, &bytes)
 }
@@ -127,27 +122,28 @@ static REMEMBERED_PARTS: std::sync::Mutex<Vec<((MessageId, usize), BlobId)>> =
 /// the copy this puts is for whoever is reading it now, and nothing names it, so a sweep of the
 /// blobs takes it back once it has gone unused. Blocking: reads and parses the raw message.
 ///
-/// A part still on the server is [`CoreError::AttachmentOnServer`]. One whose message has lost its
+/// A part still on the server is [`AttachError::OnServer`]. One whose message has lost its
 /// raw bytes, or no longer holds a part of that name and size at that place, is
-/// [`CoreError::AttachmentUnreadable`], never a panic and never another part's bytes.
+/// [`AttachError::Unreadable`], never a panic and never another part's bytes.
 pub fn blob_of(store: &SqliteStore, message: &Message, index: usize) -> Result<BlobId, CoreError> {
-    let attachment = message
-        .attachments
-        .get(index)
-        .ok_or_else(|| CoreError::NoAttachment {
+    let attachment = message.attachments.get(index).ok_or_else(|| {
+        CoreError::from(AttachError::NoAttachment {
             have: message.attachments.len(),
             index,
-        })?;
-    let unreadable = |why: &str| CoreError::AttachmentUnreadable {
-        name: attachment.name.clone(),
-        why: why.to_owned(),
+        })
+    })?;
+    let unreadable = |why: Unreadable| {
+        CoreError::from(AttachError::Unreadable {
+            name: attachment.name.clone(),
+            why,
+        })
     };
     let place = match &attachment.content {
         PartContent::Held(blob) => return Ok(*blob),
         PartContent::Remote { .. } => {
-            return Err(CoreError::AttachmentOnServer {
+            return Err(CoreError::from(AttachError::OnServer {
                 name: attachment.name.clone(),
-            });
+            }));
         }
         PartContent::Inside { index } => *index as usize,
     };
@@ -167,12 +163,12 @@ pub fn blob_of(store: &SqliteStore, message: &Message, index: usize) -> Result<B
     let raw = message
         .body
         .raw()
-        .ok_or_else(|| unreadable("the message's bytes are not kept"))?;
+        .ok_or_else(|| unreadable(Unreadable::NotKept))?;
     let bytes = store
         .blobs()
         .get(raw)
-        .map_err(|_| unreadable("the message's bytes are missing from the store"))?;
-    let parsed = mail_mime::parse(&bytes).map_err(|why| unreadable(&why.to_string()))?;
+        .map_err(|_| unreadable(Unreadable::Missing))?;
+    let parsed = mail_mime::parse(&bytes).map_err(|why| unreadable(Unreadable::Mime(why)))?;
     // The place it was kept at, if a part of its name and size is still there: a reader that
     // numbers parts differently from the one that kept this must not hand over another file.
     let same = |part: &&mail_mime::ParsedPart| {
@@ -183,11 +179,8 @@ pub fn blob_of(store: &SqliteStore, message: &Message, index: usize) -> Result<B
         .get(place)
         .filter(same)
         .or_else(|| parsed.attachments.iter().find(same))
-        .ok_or_else(|| unreadable("the message no longer holds a part like it"))?;
-    let blob = store
-        .blobs()
-        .put(&part.bytes)
-        .map_err(|e| CoreError::cannot("keep the attachment for reading", e))?;
+        .ok_or_else(|| unreadable(Unreadable::NoSuchPart))?;
+    let blob = store.blobs().put(&part.bytes)?;
     if let Ok(mut parts) = REMEMBERED_PARTS.lock() {
         parts.retain(|(k, _)| *k != key);
         if parts.len() >= REMEMBERED {
@@ -205,13 +198,12 @@ pub fn opened_attachment(
     shown: &mail_mime::Parsed,
     index: usize,
 ) -> Result<OpenedAttachment, CoreError> {
-    let part = shown
-        .attachments
-        .get(index)
-        .ok_or_else(|| CoreError::NoAttachment {
+    let part = shown.attachments.get(index).ok_or_else(|| {
+        CoreError::from(AttachError::NoAttachment {
             have: shown.attachments.len(),
             index,
-        })?;
+        })
+    })?;
     Ok(OpenedAttachment {
         name: part.name.clone(),
         mime: part.mime.clone(),
@@ -256,10 +248,10 @@ pub(crate) fn create_unique(dir: &Path, name: &str, bytes: &[u8]) -> Result<Path
             Err(e) => return Err(CoreError::at(&path)(e)),
         }
     }
-    Err(CoreError::NamesTaken {
+    Err(CoreError::from(AttachError::NamesTaken {
         name: name.to_owned(),
         dir: dir.to_owned(),
-    })
+    }))
 }
 
 /// Who wrote a marked file, as the quarantine mark names it.
@@ -293,13 +285,12 @@ pub fn fetch_and_save(
     download: impl FnOnce(&mail_domain::Section) -> Result<(), CoreError>,
 ) -> Result<PathBuf, CoreError> {
     let stored = store.message(message)?;
-    let attachment = stored
-        .attachments
-        .get(index)
-        .ok_or_else(|| CoreError::NoAttachment {
+    let attachment = stored.attachments.get(index).ok_or_else(|| {
+        CoreError::from(AttachError::NoAttachment {
             have: stored.attachments.len(),
             index,
-        })?;
+        })
+    })?;
     if let mail_domain::PartContent::Remote { section } = &attachment.content {
         download(section)?;
     }
@@ -315,6 +306,38 @@ pub fn free_path(dir: &Path, name: &str) -> PathBuf {
         .map(|candidate| dir.join(candidate))
         .find(|path| !path.exists())
         .unwrap_or_else(|| dir.join(name))
+}
+
+/// Why an attachment could not be opened, read or saved.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum AttachError {
+    /// An attachment number the message or draft does not have.
+    #[error("it has {have} {}; there is no attachment number {index}", if *.have == 1 { "attachment" } else { "attachments" })]
+    NoAttachment { have: usize, index: usize },
+    /// The attachment was left on the server and is fetched when opened.
+    #[error("{name} is still on the server; it downloads when opened")]
+    OnServer { name: String },
+    /// The attachment is kept inside the message's own bytes and they could not give it back.
+    #[error("{name} could not be read out of its message: {why}")]
+    Unreadable { name: String, why: Unreadable },
+    /// Every numbered copy of the name is taken.
+    #[error("{name} and 998 numbered copies of it already exist in {}", .dir.display())]
+    NamesTaken { name: String, dir: PathBuf },
+}
+
+/// Why a message's own bytes did not give an attachment back.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum Unreadable {
+    #[error("the message's bytes are not kept")]
+    NotKept,
+    #[error("the message's bytes are missing from the store")]
+    Missing,
+    #[error("{0}")]
+    Mime(#[from] mail_mime::MimeError),
+    #[error("the message no longer holds a part like it")]
+    NoSuchPart,
 }
 
 #[cfg(test)]

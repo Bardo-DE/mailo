@@ -54,15 +54,10 @@ impl Retryable for UnsubscribeFailure {
             UnsubscribeFailure::Refused { status } => match classify(*status, None) {
                 Class::Throttled { .. } | Class::Transient => Retry::After(WAIT),
                 // A list's `401` is the list's, not a sign-in of the person's.
-                Class::Unauthorized | Class::Permanent => {
-                    Retry::Fatal(format!("the list's server answered {status}"))
-                }
+                Class::Unauthorized | Class::Permanent => Retry::Fatal,
             },
-            UnsubscribeFailure::InsecureRedirect { to } => {
-                Retry::Fatal(format!("redirected to {to}, which is not https"))
-            }
-            UnsubscribeFailure::NotPublic { to } => {
-                Retry::Fatal(format!("{to} is not on the public internet"))
+            UnsubscribeFailure::InsecureRedirect { .. } | UnsubscribeFailure::NotPublic { .. } => {
+                Retry::Fatal
             }
             UnsubscribeFailure::Unreachable(_) => Retry::After(Duration::from_secs(5)),
         }

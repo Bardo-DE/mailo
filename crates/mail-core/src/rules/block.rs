@@ -9,6 +9,7 @@
 
 use crate::error::CoreError;
 use crate::notify::own_addresses;
+use crate::rules::RuleError;
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::EmailAddress;
@@ -40,7 +41,9 @@ pub fn who_to_block(
 pub fn block(store: &SqliteStore, account: AccountId, email: &str) -> Result<Blocked, CoreError> {
     let email = email.trim();
     if email.is_empty() || !email.contains('@') {
-        return Err(CoreError::NotAnAddressToBlock(email.to_owned()));
+        return Err(CoreError::from(RuleError::NotAnAddressToBlock(
+            email.to_owned(),
+        )));
     }
     let existing = store.rules(account.clone())?;
     if let Some(rule) = existing.iter().find(|rule| blocks(rule, email)) {

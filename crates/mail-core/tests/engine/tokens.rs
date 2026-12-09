@@ -542,7 +542,7 @@ async fn a_server_that_refuses_the_renewed_token_too_does_not_start_a_loop() {
         let e = ask(&mut it).await.expect_err("the server accepts nothing");
         assert!(matches!(e, RuntimeError::RefusedFresh(_)), "{e}");
         assert!(
-            matches!(e.retry(), Retry::Fatal(_)),
+            matches!(e.retry(), Retry::Fatal),
             "a token the issuer just renewed was blamed on the sign-in: {e}"
         );
         let said = e.to_string();
@@ -588,7 +588,7 @@ async fn a_refused_renewal_asks_the_user_to_sign_in_and_is_not_repeated() {
             said.contains("The refresh token has been revoked."),
             "the issuer's own words were lost: {said}"
         );
-        assert!(said.contains("mailo account add me@example.test"), "{said}");
+        assert!(said.contains("sign in to me@example.test again"), "{said}");
     }
 
     assert_eq!(

@@ -3,6 +3,7 @@
 //! a copy to myself follows a draft to the address it is moved to.
 
 use crate::support::{account, now};
+use mail_core::compose::DraftError;
 use mail_core::identity;
 use mail_core::{Arrival, SqliteStore, Store, absorb, compose};
 use mail_domain::account::Typed;
@@ -157,11 +158,11 @@ fn the_plan_keeps_a_copy_of_every_alias_and_the_own_address_stays() {
     };
     assert!(matches!(
         identity::edit(&store, renamed.id, &moved),
-        Err(mail_core::CoreError::OwnAddressStays)
+        Err(mail_core::CoreError::Draft(DraftError::OwnAddressStays))
     ));
     assert!(matches!(
         identity::remove_alias(&store, renamed.id),
-        Err(mail_core::CoreError::OwnAddressStays)
+        Err(mail_core::CoreError::Draft(DraftError::OwnAddressStays))
     ));
     let nowhere = Typed {
         email: "no-at-sign".to_owned(),

@@ -19,5 +19,5 @@ pub mod time;
 pub mod transport;
 pub mod wkd;
 
-pub use error::{Failure, NetError, Source, within};
+pub use error::{NetError, Source, TlsError, within};
 pub use transport::Transport;

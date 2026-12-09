@@ -742,7 +742,7 @@ mod invite {
                 InviteState::Shown { invite, .. } if invite.kind == mail_pim::Kind::Cancelled => {
                     Ok(invite.uid)
                 }
-                _ => Err(CoreError::NoInvitation.into()),
+                _ => Err(CoreError::from(InviteError::NoInvitation).into()),
             }
         }
 

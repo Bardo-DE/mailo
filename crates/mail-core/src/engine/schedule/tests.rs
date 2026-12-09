@@ -136,7 +136,7 @@ fn a_refused_sign_in_is_never_retried_in_a_loop() {
     let refused = reconnect(1, &Retry::NeedsReauth, floor);
     assert_eq!(refused.wait, fetch::BACKOFF_CEILING);
     assert_eq!(refused.nudge, Some(Event::Start(Trigger::Poll)));
-    let unsupported = reconnect(1, &Retry::Fatal("no push".to_owned()), floor);
+    let unsupported = reconnect(1, &Retry::Fatal, floor);
     assert_eq!(unsupported.wait, fetch::BACKOFF_CEILING);
     assert_eq!(unsupported.nudge, None);
 }
@@ -638,7 +638,7 @@ impl Host for Scripted {
     fn listen(&self, _: ListenCall) -> Local<'_, Result<(), Lost>> {
         Box::pin(async {
             Err(Lost {
-                retry: Retry::Fatal("a test listened".to_owned()),
+                retry: Retry::Fatal,
                 why: "a test listened".to_owned(),
             })
         })

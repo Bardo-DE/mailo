@@ -134,7 +134,7 @@ pub fn settle(op: &ProtoOp, login: Login, outcome: Outcome<'_>, now: Timestamp) 
             halt: false,
         },
         // Not a refusal: the person closed the app or switched accounts. Nothing is settled, and
-        // the row goes again; `Retry::Fatal("cancelled")` would drop it.
+        // the row goes again; `Retry::Fatal` would drop it.
         Outcome::Refused {
             error: RuntimeError::Cancelled,
             ..
@@ -155,7 +155,7 @@ pub fn settle(op: &ProtoOp, login: Login, outcome: Outcome<'_>, now: Timestamp) 
             let heard = tells.then(|| retry.clone());
             // Refused for good after part of it was done: only the rest is undone.
             let done = match retry {
-                Retry::Fatal(_) => done,
+                Retry::Fatal => done,
                 _ => Vec::new(),
             };
             if !done.is_empty() {
@@ -170,12 +170,12 @@ pub fn settle(op: &ProtoOp, login: Login, outcome: Outcome<'_>, now: Timestamp) 
             }
             // Said as the error is, whatever the row does with it: a send the server refused
             // for good, or refused the protocol for, is worth a note.
-            let notes =
-                if (tells && retry.needs_person()) || matches!(error.retry(), Retry::Fatal(_)) {
-                    vec![error.to_string()]
-                } else {
-                    Vec::new()
-                };
+            let notes = if (tells && retry.needs_person()) || matches!(error.retry(), Retry::Fatal)
+            {
+                vec![error.to_string()]
+            } else {
+                Vec::new()
+            };
             Settled {
                 then: draft
                     .map(|draft| {
@@ -364,7 +364,7 @@ mod tests {
         for login in [Login::Apart, Login::Shared] {
             let settled = settle(&op, login, refused(&error), now());
             let Settle::Failed {
-                retry: Retry::Fatal(_),
+                retry: Retry::Fatal,
                 ..
             } = row(&settled)
             else {
@@ -372,7 +372,7 @@ mod tests {
             };
             assert_eq!(settled.notes, [error.to_string()]);
             assert!(
-                matches!(&settled.then[0], Then::Mark(d, Mark::Failed { retry: Retry::Fatal(_), .. }) if *d == draft)
+                matches!(&settled.then[0], Then::Mark(d, Mark::Failed { retry: Retry::Fatal, .. }) if *d == draft)
             );
             assert_eq!(settled.heard.is_some(), login == Login::Shared);
         }
@@ -415,7 +415,7 @@ mod tests {
         assert!(settled.notes.is_empty());
     }
 
-    /// The person closing the app is not a refusal: `Retry::Fatal("cancelled")` would drop a
+    /// The person closing the app is not a refusal: `Retry::Fatal` would drop a
     /// message that was never sent.
     #[test]
     fn a_cancelled_attempt_settles_nothing() {

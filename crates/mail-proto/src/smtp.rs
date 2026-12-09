@@ -2382,7 +2382,7 @@ mod tests {
         let mut session = session("hi\r\n");
         assert!(matches!(session.start(), Progress::Need(_)));
         let partial = session.feed(IoReady::Bytes(b"22".to_vec()));
-        assert_eq!(partial, Progress::Need(vec![IoNeed::Read]));
+        assert!(matches!(&partial, Progress::Need(need) if *need == [IoNeed::Read]));
         let done = session.feed(IoReady::Bytes(b"0 ready\r\n".to_vec()));
         match done {
             Progress::Need(needs) => {

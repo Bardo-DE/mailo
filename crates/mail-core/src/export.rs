@@ -13,6 +13,7 @@
 use crate::environment::Environment;
 use crate::error::{CoreError, Logged};
 use crate::formats::{Ctx, Sink, Writer};
+use crate::transfer::TransferError;
 use jiff::Timestamp;
 use mail_archive::{maildir, mbox};
 use mail_domain::{
@@ -63,7 +64,7 @@ pub fn select(
     let (filter, regex) = match (place, words) {
         (Some(Chosen::Role(role)), _) => (Filter::InMailbox(role), None),
         (Some(Chosen::All), _) => (Filter::All, None),
-        (None, "") => return Err(CoreError::NoSelection),
+        (None, "") => return Err(CoreError::from(TransferError::NoSelection)),
         (None, _) => {
             let index = crate::query::known_labels(store);
             let label = mail_logic::query::named(&index);
@@ -293,9 +294,11 @@ impl Writer for MboxWriter {
     fn open(&self, path: &Path, _ctx: &Ctx<'_>) -> Result<Box<dyn Sink>, CoreError> {
         // Never over an existing file: an export that replaced someone's archive with a
         // search that matched three messages would be the worst kind of success.
-        let file = create_private(path).map_err(|source| CoreError::NotCreated {
-            path: path.to_owned(),
-            source,
+        let file = create_private(path).map_err(|source| {
+            CoreError::from(TransferError::NotCreated {
+                path: path.to_owned(),
+                source,
+            })
         })?;
         Ok(Box::new(MboxSink(std::io::BufWriter::new(file))))
     }

@@ -32,6 +32,6 @@ impl std::error::Error for OpError {}
 impl Retryable for OpError {
     fn retry(&self) -> Retry {
         // The same edit on the same document fails the same way. Nothing to retry.
-        Retry::Fatal(self.to_string())
+        Retry::Fatal
     }
 }

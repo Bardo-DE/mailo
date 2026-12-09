@@ -1,93 +1,28 @@
 //! What goes wrong on a connection, and the words that carry it.
 
 use mail_domain::{Retry, Retryable};
-use std::fmt;
+use std::borrow::Cow;
 use std::time::Duration;
 
 /// What a failure carries as its cause, kept as the error it was rather than as its text.
 pub type Source = Box<dyn std::error::Error + Send + Sync + 'static>;
 
-/// What went wrong outside the protocol, in words, with the error underneath when there is one.
-///
-/// Reads as `doing: cause` (just `doing` or just the cause when the other is absent), the way
-/// the text always read; a caller that wants the cause itself walks [`std::error::Error::source`]
-/// rather than parsing the sentence.
-#[derive(Debug)]
-pub struct Failure {
-    doing: String,
-    source: Option<Source>,
-}
-
-impl Failure {
-    /// What was being done, and the error that stopped it.
-    pub fn new(doing: impl Into<String>, source: impl Into<Source>) -> Self {
-        Self {
-            doing: doing.into(),
-            source: Some(source.into()),
-        }
-    }
-
-    /// A failure with no cause beneath it, only words.
-    pub fn said(words: impl Into<String>) -> Self {
-        Self {
-            doing: words.into(),
-            source: None,
-        }
-    }
-
-    /// An error with nothing to say about what was being done.
-    pub fn caused(source: impl Into<Source>) -> Self {
-        Self {
-            doing: String::new(),
-            source: Some(source.into()),
-        }
-    }
-
-    /// The same failure with something more said after it, as an issuer says why it refused.
-    pub fn add_detail(&mut self, said: &str) {
-        *self = Failure::said(format!("{self}: {said}"));
-    }
-}
-
-impl fmt::Display for Failure {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match (self.doing.is_empty(), &self.source) {
-            (_, None) => f.write_str(&self.doing),
-            (true, Some(source)) => write!(f, "{source}"),
-            (false, Some(source)) => write!(f, "{}: {source}", self.doing),
-        }
-    }
-}
-
-impl std::error::Error for Failure {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        self.source
-            .as_deref()
-            .map(|source| source as &(dyn std::error::Error + 'static))
-    }
-}
-
-impl From<String> for Failure {
-    fn from(words: String) -> Self {
-        Failure::said(words)
-    }
-}
-
-impl From<&str> for Failure {
-    fn from(words: &str) -> Self {
-        Failure::said(words)
-    }
-}
-
 /// Something went wrong on the wire: a connection, a handshake, a lookup, a request.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum NetError {
-    #[error("cannot connect: {0}")]
-    Connect(#[source] Failure),
+    /// A connection or a request to `to` failed in the library that made it (the HTTP client, the
+    /// resolver, the socket's WebSocket); `source` is that library's own error, not its text.
+    #[error("{to}: {source}")]
+    Connect {
+        to: Cow<'static, str>,
+        #[source]
+        source: Source,
+    },
     #[error("TLS: {0}")]
-    Tls(#[source] Failure),
+    Tls(#[from] TlsError),
     #[error("io: {0}")]
-    Io(#[source] Failure),
+    Io(#[from] std::io::Error),
     /// The other end went quiet for longer than `doing` may take: no byte, no acknowledgement,
     /// no close. A NAT or a provider that drops a connection without a word leaves exactly
     /// this, a socket that looks open and never speaks again, so waiting on is only a hang.
@@ -99,6 +34,82 @@ pub enum NetError {
     /// What was asked cannot be done over this transport, or is not a thing to ask.
     #[error("unsupported io: {0}")]
     Unsupported(String),
+    /// A URL that is not one, as text was given for it.
+    #[error("{text:?} is not a URL: {source}")]
+    NotAUrl {
+        text: String,
+        #[source]
+        source: url::ParseError,
+    },
+    /// A server answered a lookup with a status that is neither the answer nor a refusal that
+    /// means something.
+    #[error("{at}: the server answered HTTP {status}")]
+    Status { at: String, status: u16 },
+    /// The peer ended the connection, and `peer` is who it was.
+    #[error("{0} closed the connection")]
+    Closed(&'static str),
+    /// A session was needed and none had been opened.
+    #[error("no session is open")]
+    NoSession,
+}
+
+impl NetError {
+    /// A failure of `to` in a library, keeping the library's own error.
+    pub fn connect(to: impl Into<Cow<'static, str>>, source: impl Into<Source>) -> Self {
+        NetError::Connect {
+            to: to.into(),
+            source: source.into(),
+        }
+    }
+
+    /// Whether the other end could not be reached, or stopped answering, as opposed to answering
+    /// with something unwanted.
+    pub fn is_unreachable(&self) -> bool {
+        matches!(
+            self,
+            NetError::Connect { .. }
+                | NetError::Io(_)
+                | NetError::Stalled { .. }
+                | NetError::Tls(_)
+        )
+    }
+}
+
+/// What went wrong securing a connection.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum TlsError {
+    /// The handshake with `host` failed: a bad chain, a reset, a protocol it would not speak.
+    #[error("{host}: {source}")]
+    Handshake {
+        host: String,
+        #[source]
+        source: std::io::Error,
+    },
+    /// The host is not a name a certificate can be checked against.
+    #[error("{host} is not a valid server name")]
+    BadServerName { host: String },
+    /// A relay's connection is already secured by the relay, so there is nothing to upgrade.
+    #[error("a relay's connection is already secured by the relay")]
+    Relayed,
+    /// Upgrading twice is a bug in the caller.
+    #[error("already upgraded")]
+    AlreadyUpgraded,
+    /// The transport was used while its upgrade was still under way.
+    #[error("transport used mid-upgrade")]
+    MidUpgrade,
+    /// The one TLS configuration could not be built: the platform's verifier is unavailable.
+    #[error("the TLS configuration: {0}")]
+    Config(#[source] rustls::Error),
+    /// A connection to `host:port` was asked for without TLS, and every connection made here signs
+    /// in with a password or a token.
+    #[error(
+        "refusing to sign in to {host}:{port} without TLS: a password or token would cross the network in the clear"
+    )]
+    Plaintext { host: String, port: u16 },
+    /// A URL that would carry a password over a connection that is not secured.
+    #[error("{url} is not HTTPS, and the account's password would cross the network in the clear")]
+    Cleartext { url: String },
 }
 
 impl Retryable for NetError {
@@ -108,14 +119,17 @@ impl Retryable for NetError {
             // the whole remedy, and the cost is one round trip.
             // A connection that went silent is one that is gone, whatever the socket says: the
             // same remedy, a new one.
-            NetError::Connect(_) | NetError::Io(_) | NetError::Stalled { .. } => {
-                Retry::After(Duration::from_secs(5))
-            }
+            NetError::Connect { .. }
+            | NetError::Io(_)
+            | NetError::Stalled { .. }
+            | NetError::Status { .. }
+            | NetError::Closed(_)
+            | NetError::NoSession => Retry::After(Duration::from_secs(5)),
             // Either the clock is wrong, the network is hostile, or the server really did
             // present a bad chain. None of those is fixed by trying again in a loop, and
             // retrying a rejected certificate is how a client teaches its user to ignore it.
-            NetError::Tls(why) => Retry::Fatal(why.to_string()),
-            NetError::Unsupported(why) => Retry::Fatal(why.clone()),
+            NetError::Tls(_) => Retry::Fatal,
+            NetError::Unsupported(_) | NetError::NotAUrl { .. } => Retry::Fatal,
         }
     }
 }

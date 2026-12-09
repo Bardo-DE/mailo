@@ -9,6 +9,7 @@
 use super::access::access;
 use super::run::Run;
 use super::{connected_one, gone, pass_error};
+use crate::account::AccountError;
 use crate::error::CoreError;
 use mail_domain::AccountId;
 use mail_proto::Storage;
@@ -21,7 +22,7 @@ impl crate::mail::SyncOps<'_> {
         let (store, secrets, now) = (mail.store(), mail.vault(), mail.now());
         let registry = mail.clients()?;
         let account = connected_one(&mail.roster()?, &account)
-            .ok_or_else(|| gone(store, &account, CoreError::AccountGone))?;
+            .ok_or_else(|| gone(store, &account, CoreError::from(AccountError::Gone)))?;
         let run = Run {
             store,
             secrets,

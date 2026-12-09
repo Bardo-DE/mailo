@@ -2,8 +2,8 @@
 //!
 //! Finding it is [`super::local`]'s; this is what is said once the door opens.
 
+use super::IpcError;
 use super::wire::{self, Request, Response};
-use mail_core::CoreError;
 use std::io::{BufRead, BufReader, Write};
 
 /// A connection to a watch's door.
@@ -14,29 +14,25 @@ pub struct Connection {
 
 impl Connection {
     /// Ask one question and read the answer.
-    pub fn ask(&mut self, request: Request) -> Result<Response, CoreError> {
+    pub fn ask(&mut self, request: Request) -> Result<Response, IpcError> {
         let text = wire::line(request)?;
         self.stream
             .write_all(text.as_bytes())
-            .map_err(|e| CoreError::cannot("reach the watch", e))?;
-        self.stream
-            .flush()
-            .map_err(|e| CoreError::cannot("reach the watch", e))?;
+            .map_err(IpcError::Unreachable)?;
+        self.stream.flush().map_err(IpcError::Unreachable)?;
 
         read(&mut BufReader::new(&mut self.stream))
     }
 }
 
 /// Read one answer, and say what a failure to was in a person's words.
-fn read(reader: &mut impl BufRead) -> Result<Response, CoreError> {
+fn read(reader: &mut impl BufRead) -> Result<Response, IpcError> {
     let mut reply = String::new();
     reader
         .read_line(&mut reply)
-        .map_err(|e| CoreError::context("the watch stopped mid-answer", e))?;
+        .map_err(IpcError::Interrupted)?;
     if reply.is_empty() {
-        return Err(CoreError::Wire(
-            "the watch closed its door without an answer".to_owned(),
-        ));
+        return Err(IpcError::Unanswered);
     }
     match wire::parse::<Response>(&reply) {
         Ok(response) => Ok(response),
@@ -49,6 +45,6 @@ fn read(reader: &mut impl BufRead) -> Result<Response, CoreError> {
 /// Connect to whatever is listening at `agent`, the watch's door or a test's.
 ///
 /// `Ok(None)` means nothing is listening.
-pub fn connect_at(agent: &super::local::Agent) -> Result<Option<Connection>, CoreError> {
+pub fn connect_at(agent: &super::local::Agent) -> Result<Option<Connection>, IpcError> {
     Ok(agent.connect()?.map(|stream| Connection { stream }))
 }

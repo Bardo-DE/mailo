@@ -923,7 +923,7 @@ fn remote_types_round_trip() {
             Retry::Now,
             Retry::After(Duration::from_millis(1_500)),
             Retry::NeedsReauth,
-            Retry::Fatal("message gone".to_owned()),
+            Retry::Fatal,
         ],
     );
 }
@@ -1266,8 +1266,8 @@ fn adjacently_tagged_enums_keep_their_tag() {
         serde_json::json!({"kind": "pop", "v": {"uidl": "UID-1"}})
     );
     assert_eq!(
-        serde_json::to_value(Retry::Fatal("gone".to_owned())).expect("serialize"),
-        serde_json::json!({"kind": "fatal", "v": "gone"})
+        serde_json::to_value(Retry::Fatal).expect("serialize"),
+        serde_json::json!({"kind": "fatal"})
     );
     assert_eq!(
         serde_json::to_value(ProtoOp::FetchCaps).expect("serialize"),
@@ -1540,7 +1540,7 @@ fixtures! {
         Retry::Now,
         Retry::After(Duration::from_secs(90)),
         Retry::NeedsReauth,
-        Retry::Fatal("message gone".to_owned()),
+        Retry::Fatal,
     ],
     "filters.json" => Vec<Filter> = filters(),
     "view.json" => View = view(),

@@ -5,6 +5,8 @@
 //! and queue them", never "open a connection". A send that depended on the network being up at
 //! the moment the user pressed the key would lose the message on a train.
 
+use crate::account::AccountError;
+use crate::attach::AttachError;
 use crate::error::{CoreError, Logged};
 use email_crypto::openpgp::Fingerprint;
 use jiff::Timestamp;
@@ -28,6 +30,7 @@ pub mod addresses {
     }
 }
 mod enclosed;
+mod error;
 mod format;
 pub mod freeze;
 mod modes;
@@ -35,6 +38,7 @@ mod pictures;
 mod submit;
 mod weight;
 pub use enclosed::{Carry, draft_forward_attached, eml_name, rebuilt};
+pub use error::DraftError;
 pub use format::written_as;
 use mail_logic::compose::{ATTACHMENT_BUDGET, Answer, Leaves, Myself, Quote, media_type_of};
 pub use modes::{
@@ -70,10 +74,10 @@ pub fn identity_of(
     match found {
         Ok(Some(identity)) => Ok(identity),
         Ok(None) => Err(match wanted {
-            Some(id) => CoreError::DraftIdentityGone { id },
-            None => CoreError::NoIdentityToSendAs,
+            Some(id) => CoreError::from(DraftError::IdentityGone { id }),
+            None => CoreError::from(DraftError::NoIdentityToSendAs),
         }),
-        Err(e) => Err(CoreError::context("stored identity is unreadable", e)),
+        Err(e) => Err(e.into()),
     }
 }
 
@@ -300,21 +304,23 @@ pub fn sending_accounts(store: &SqliteStore) -> Vec<(String, AccountId)> {
 pub fn account_for(store: &SqliteStore, wanted: Option<&str>) -> Result<AccountId, CoreError> {
     let accounts = sending_accounts(store);
     if accounts.is_empty() {
-        return Err(CoreError::NoAccounts);
+        return Err(CoreError::from(AccountError::NoAccounts));
     }
     match wanted {
         Some(address) => accounts
             .iter()
             .find(|(had, _)| had.eq_ignore_ascii_case(address))
             .map(|(_, id)| id.clone())
-            .ok_or_else(|| CoreError::NoSuchSender {
-                address: address.to_owned(),
-                known: accounts.iter().map(|(a, _)| a.clone()).collect(),
+            .ok_or_else(|| {
+                CoreError::from(AccountError::Unknown {
+                    address: address.to_owned(),
+                    known: accounts.iter().map(|(a, _)| a.clone()).collect(),
+                })
             }),
         None if accounts.len() == 1 => Ok(accounts[0].1.clone()),
-        None => Err(CoreError::WhichAccount {
+        None => Err(CoreError::from(AccountError::Ambiguous {
             known: accounts.iter().map(|(a, _)| a.clone()).collect(),
-        }),
+        })),
     }
 }
 
@@ -485,7 +491,7 @@ pub fn move_draft_to_identity(
         return Ok(draft);
     }
     let Some(chosen) = store.identity(identity)? else {
-        return Err(CoreError::DraftIdentityGone { id: identity });
+        return Err(CoreError::from(DraftError::IdentityGone { id: identity }));
     };
     // A copy to the address it was from ([`copy_myself`]) follows it to the new one: the person
     // wanted a copy, not a copy at the address they moved away from.
@@ -540,7 +546,7 @@ pub fn attach_bytes(
 ) -> Result<Draft, CoreError> {
     let mut draft = store.draft(draft)?;
     if on_its_way(&draft.state) {
-        return Err(CoreError::DraftOnItsWay);
+        return Err(CoreError::from(DraftError::OnItsWay));
     }
     // The name a file arrives under is the name it goes out under, and it is about to be a
     // header. `safe_name` is the same function that decides where an *incoming* attachment may
@@ -550,16 +556,13 @@ pub fn attach_bytes(
     let carried: u64 = attached_size(store, &draft);
     let total = carried.saturating_add(bytes.len() as u64);
     if total > ATTACHMENT_BUDGET {
-        return Err(CoreError::AttachmentsTooBig {
+        return Err(CoreError::from(DraftError::AttachmentsTooBig {
             total: mail_domain::human_size(total),
             limit: mail_domain::human_size(ATTACHMENT_BUDGET),
-        });
+        }));
     }
 
-    let blob = store
-        .blobs()
-        .put(bytes)
-        .map_err(|e| CoreError::cannot(format!("store {name}"), e))?;
+    let blob = store.blobs().put(bytes)?;
     draft.attachments.push(PendingAttachment {
         mime: media_type_of(&name),
         name,
@@ -588,20 +591,20 @@ pub fn attach_inline(
 ) -> Result<(Draft, mail_domain::ContentId), CoreError> {
     let mut draft = store.draft(draft)?;
     if on_its_way(&draft.state) {
-        return Err(CoreError::DraftOnItsWay);
+        return Err(CoreError::from(DraftError::OnItsWay));
     }
     let name = mail_logic::attach::safe_name(name);
     let Some(mime) = mail_domain::embeddable(&media_type_of(&name)) else {
-        return Err(CoreError::NotAnInlineImage { name });
+        return Err(CoreError::from(DraftError::NotAnInlineImage { name }));
     };
 
     let carried: u64 = attached_size(store, &draft);
     let total = carried.saturating_add(bytes.len() as u64);
     if total > ATTACHMENT_BUDGET {
-        return Err(CoreError::AttachmentsTooBig {
+        return Err(CoreError::from(DraftError::AttachmentsTooBig {
             total: mail_domain::human_size(total),
             limit: mail_domain::human_size(ATTACHMENT_BUDGET),
-        });
+        }));
     }
     // Measured as the reopened draft spends it: as base64.
     let shown: u64 = draft
@@ -618,15 +621,12 @@ pub fn attach_inline(
         .map(|size| size.div_ceil(3) * 4)
         .sum();
     if shown > mail_mime::INLINE_BUDGET as u64 {
-        return Err(CoreError::InlineImagesTooBig {
+        return Err(CoreError::from(DraftError::InlineImagesTooBig {
             limit: mail_domain::human_size(mail_mime::INLINE_BUDGET as u64 / 4 * 3),
-        });
+        }));
     }
 
-    let blob = store
-        .blobs()
-        .put(bytes)
-        .map_err(|e| CoreError::cannot(format!("store {name}"), e))?;
+    let blob = store.blobs().put(bytes)?;
     let cid = (1u32..)
         .find_map(|n| {
             let cid = mail_domain::ContentId::parse(&format!("img{n}.{}@mailo", draft.id))?;
@@ -636,7 +636,8 @@ pub fn attach_inline(
                 .any(|a| a.cid.as_ref() == Some(&cid));
             (!taken).then_some(cid)
         })
-        .ok_or_else(|| CoreError::cannot("name an inline image", "no free Content-ID"))?;
+        // A draft holds far fewer than u32::MAX images, so a free number is always found.
+        .expect("a free Content-ID among the draft's image numbers");
     draft.attachments.push(PendingAttachment {
         mime: mail_domain::media_type::parse(mime),
         name,
@@ -679,18 +680,15 @@ pub fn attach_file(
     now: Timestamp,
 ) -> Result<Draft, CoreError> {
     // Checked before reading, so attaching a 4 GB file is an error rather than 4 GB of memory.
-    let size = std::fs::metadata(path)
-        .map_err(|e| CoreError::cannot(format!("read {}", path.display()), e))?
-        .len();
+    let size = std::fs::metadata(path).map_err(CoreError::at(path))?.len();
     if size > ATTACHMENT_BUDGET {
-        return Err(CoreError::FileTooBig {
+        return Err(CoreError::from(DraftError::FileTooBig {
             path: path.to_owned(),
             size: mail_domain::human_size(size),
             limit: mail_domain::human_size(ATTACHMENT_BUDGET),
-        });
+        }));
     }
-    let bytes = std::fs::read(path)
-        .map_err(|e| CoreError::cannot(format!("read {}", path.display()), e))?;
+    let bytes = std::fs::read(path).map_err(CoreError::at(path))?;
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -710,10 +708,10 @@ pub fn detach(
 ) -> Result<Draft, CoreError> {
     let mut draft = store.draft(draft)?;
     if index >= draft.attachments.len() {
-        return Err(CoreError::NoDraftAttachment {
+        return Err(CoreError::from(AttachError::NoAttachment {
             have: draft.attachments.len(),
             index,
-        });
+        }));
     }
     draft.attachments.remove(index);
     draft.updated = now;
@@ -982,7 +980,7 @@ pub fn discard(store: &SqliteStore, draft: DraftId) -> Result<String, CoreError>
     // there — and `Sending` in particular may already be on the wire, where nothing here can
     // recall it.
     if on_its_way(&draft.state) {
-        return Err(CoreError::DraftQueued);
+        return Err(CoreError::from(DraftError::Queued));
     }
     store.apply(
         draft.account.clone(),
@@ -1444,7 +1442,7 @@ fn queue_inner(
     if let Leaves::At(at) = leaves
         && at <= now
     {
-        return Err(CoreError::SendTimePassed {
+        return Err(CoreError::from(DraftError::SendTimePassed {
             // The command line's refusal (it names `--at`); the window refuses a time that
             // has passed before it gets here, in its own words.
             stamp: mail_logic::when::stamp(
@@ -1453,7 +1451,7 @@ fn queue_inner(
                 mail_logic::when::Stamp::Full,
                 mail_logic::when::HourCycle::H23,
             ),
-        });
+        }));
     }
     for _ in 0..DECISIONS {
         let snapshot = crate::gather::sending(store, draft, pictures)?;
@@ -1476,11 +1474,13 @@ fn queue_inner(
             Ok(_) => return Ok((frozen.draft, frozen.post)),
             // Edited, queued or settled since it was read: decide again over what is there.
             Err(mail_store::StoreError::Stale) => continue,
-            Err(mail_store::StoreError::NotQueued) => return Err(CoreError::SubmissionNotQueued),
+            Err(mail_store::StoreError::NotQueued) => {
+                return Err(CoreError::from(DraftError::NotQueued));
+            }
             Err(other) => return Err(other.into()),
         }
     }
-    Err(CoreError::DraftChanging)
+    Err(CoreError::from(DraftError::Changing))
 }
 
 /// Take back a send that has not left: the queued submission goes, the draft is editable again.
@@ -1493,8 +1493,8 @@ pub fn unsend(store: &SqliteStore, draft: DraftId, now: Timestamp) -> Result<Dra
     for _ in 0..DECISIONS {
         let stored = store.draft(draft)?;
         match stored.state {
-            SendState::Sending => return Err(CoreError::AlreadySending),
-            SendState::Sent { .. } => return Err(CoreError::AlreadySent),
+            SendState::Sending => return Err(CoreError::from(DraftError::AlreadySending)),
+            SendState::Sent { .. } => return Err(CoreError::from(DraftError::AlreadySent)),
             SendState::Editing
             | SendState::Queued
             | SendState::Scheduled { .. }
@@ -1533,7 +1533,7 @@ pub fn unsend(store: &SqliteStore, draft: DraftId, now: Timestamp) -> Result<Dra
             Err(other) => return Err(other.into()),
         }
     }
-    Err(CoreError::DraftChanging)
+    Err(CoreError::from(DraftError::Changing))
 }
 
 /// Every draft of every account, oldest account first, each with the state it got to.

@@ -6,6 +6,9 @@
 //! which step mends it ([`CallError::remedy`]) and, for the handful of failures it has something
 //! of its own to say about, matches [`CallError::fault`].
 
+use mail_core::attach::AttachError;
+use mail_core::compose::DraftError;
+use mail_core::sync::SyncError;
 use mail_core::{CoreError, RelayRefused};
 use mail_domain::DraftId;
 use mail_logic::remedy::Remedy;
@@ -96,14 +99,14 @@ impl From<CallError> for String {
 impl From<CoreError> for CallError {
     fn from(error: CoreError) -> Self {
         let fault = match &error {
-            CoreError::NotAnInlineImage { .. } => Fault::NotAnInlineImage,
-            CoreError::InlineImagesTooBig { .. } => Fault::InlineImagesTooBig,
-            CoreError::DraftOnItsWay => Fault::DraftOnItsWay,
-            CoreError::SignInRefused { .. } => Fault::SignInRefused,
-            CoreError::ServerUnreachable { .. } => Fault::ServerUnreachable,
+            CoreError::Draft(DraftError::NotAnInlineImage { .. }) => Fault::NotAnInlineImage,
+            CoreError::Draft(DraftError::InlineImagesTooBig { .. }) => Fault::InlineImagesTooBig,
+            CoreError::Draft(DraftError::OnItsWay) => Fault::DraftOnItsWay,
+            CoreError::Sync(SyncError::SignInRefused { .. }) => Fault::SignInRefused,
+            CoreError::Sync(SyncError::ServerUnreachable { .. }) => Fault::ServerUnreachable,
             CoreError::Relay(refused) => Fault::Relay(refused.clone()),
-            CoreError::AttachmentOnServer { .. } => Fault::AttachmentOnServer,
-            CoreError::NoAttachment { .. } => Fault::NoAttachment,
+            CoreError::Attachment(AttachError::OnServer { .. }) => Fault::AttachmentOnServer,
+            CoreError::Attachment(AttachError::NoAttachment { .. }) => Fault::NoAttachment,
             CoreError::Store(StoreError::NoDraft(_)) => Fault::NoDraft,
             CoreError::Store(StoreError::NoMessage(_)) => Fault::NoMessage,
             _ => Fault::Other,
@@ -151,23 +154,25 @@ impl From<StoreError> for CallError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mail_core::account::AccountError;
+    use mail_core::invite::InviteError;
+    use mail_core::message::MessageError;
 
     /// A failure core can mend carries the step along; one that has none carries none.
     #[test]
     fn a_core_failure_keeps_its_words_and_its_step() {
         for failure in [
-            CoreError::NoAccounts,
-            CoreError::HeadersOnly,
-            CoreError::NotDownloaded,
-            CoreError::PublishedEvent,
-            CoreError::NoIdentityToSendAs,
+            CoreError::Account(AccountError::NoAccounts),
+            CoreError::Message(MessageError::NotDownloaded),
+            CoreError::Invite(InviteError::PublishedEvent),
+            CoreError::Draft(DraftError::NoIdentityToSendAs),
         ] {
             let words = failure.to_string();
             let call = CallError::from(failure);
             assert_eq!(call.to_string(), words);
             assert!(call.remedy().is_some(), "no step for {words}");
         }
-        let plain = CallError::from(CoreError::NoMessageId);
+        let plain = CallError::from(CoreError::from(MessageError::NoMessageId));
         assert_eq!(plain.remedy(), None);
         assert_eq!(plain.fault(), &Fault::Other);
     }
@@ -176,9 +181,14 @@ mod tests {
     #[test]
     fn the_failures_a_caller_answers_are_told_apart() {
         let call = |failure| CallError::from(failure).fault().clone();
-        assert_eq!(call(CoreError::DraftOnItsWay), Fault::DraftOnItsWay);
         assert_eq!(
-            call(CoreError::NotAnInlineImage { name: "a".into() }),
+            call(CoreError::from(DraftError::OnItsWay)),
+            Fault::DraftOnItsWay
+        );
+        assert_eq!(
+            call(CoreError::from(DraftError::NotAnInlineImage {
+                name: "a".into()
+            })),
             Fault::NotAnInlineImage
         );
         assert_eq!(

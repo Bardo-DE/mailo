@@ -8,6 +8,7 @@ use crate::support::account;
 use jiff::Timestamp;
 use mail_core::CoreError;
 use mail_core::compose;
+use mail_core::compose::DraftError;
 use mail_domain::*;
 use mail_logic::compose::Leaves;
 use mail_store::{SqliteStore, Store};
@@ -115,7 +116,10 @@ fn a_time_that_has_gone_leaves_an_existing_schedule_alone() {
     let later = at(3_600);
     compose::queue(&store, draft.id, Leaves::At(later), at(10)).unwrap();
     let refused = compose::queue(&store, draft.id, Leaves::At(at(5)), at(20));
-    assert!(matches!(refused, Err(CoreError::SendTimePassed { .. })));
+    assert!(matches!(
+        refused,
+        Err(CoreError::Draft(DraftError::SendTimePassed { .. }))
+    ));
     assert_eq!(submissions(&store).len(), 1);
     assert_eq!(
         store.draft(draft.id).unwrap().state,
@@ -144,7 +148,7 @@ fn a_sent_draft_cannot_be_sent_again() {
         .unwrap();
     assert!(matches!(
         compose::queue(&store, draft.id, Leaves::Now, at(12)),
-        Err(CoreError::AlreadySending)
+        Err(CoreError::Draft(DraftError::AlreadySending))
     ));
     assert_eq!(submissions(&store).len(), 1);
 }

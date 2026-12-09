@@ -1258,7 +1258,7 @@ async fn a_jmap_send_the_server_cannot_take_now_stays_queued_and_holds_back_the_
     assert_eq!(waiting, ["first", "second"], "no row is lost");
     assert_eq!(report.still_queued, 2);
     match first {
-        SendState::Failed { retry, .. } => assert!(!matches!(retry, Retry::Fatal(_)), "{retry:?}"),
+        SendState::Failed { retry, .. } => assert!(!matches!(retry, Retry::Fatal), "{retry:?}"),
         other => panic!("{other:?}"),
     }
     assert_eq!(second, SendState::Queued, "the next did not overtake");
@@ -1277,7 +1277,7 @@ async fn a_jmap_send_refused_for_good_is_dropped_with_its_reason() {
     assert_eq!(report.still_queued, 1);
     match first {
         SendState::Failed { retry, reason } => {
-            assert!(matches!(retry, Retry::Fatal(_)), "{retry:?}");
+            assert!(matches!(retry, Retry::Fatal), "{retry:?}");
             assert!(reason.contains("the server's reason"), "{reason}");
         }
         other => panic!("{other:?}"),

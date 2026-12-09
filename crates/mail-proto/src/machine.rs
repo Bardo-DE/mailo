@@ -51,7 +51,7 @@ pub enum IoReady {
 }
 
 /// Where a machine is after being fed.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub enum Progress<T> {
     /// Satisfy these, in order, then feed the results back.
     Need(Vec<IoNeed>),

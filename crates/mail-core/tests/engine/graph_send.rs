@@ -395,11 +395,9 @@ async fn a_refusal_says_which_permission_is_missing() {
     let said = report.needs_attention.join("\n");
     assert!(said.contains("ErrorAccessDenied"), "{said}");
     match it.store.draft(it.draft.id).unwrap().state {
-        SendState::Failed { retry, .. } => {
-            assert!(
-                matches!(retry, Retry::Fatal(ref why) if why.contains("Mail.Send")),
-                "{retry:?}"
-            )
+        SendState::Failed { retry, reason } => {
+            assert!(matches!(retry, Retry::Fatal), "{retry:?}");
+            assert!(reason.contains("Mail.Send"), "{reason}");
         }
         other => panic!("{other:?}"),
     }
@@ -562,7 +560,7 @@ async fn send_small(port: u16, mime: &[u8]) -> Result<(), mail_runtime::RuntimeE
 
 fn retry_of(result: Result<(), mail_runtime::RuntimeError>) -> (String, Retry) {
     match result {
-        Err(mail_runtime::RuntimeError::Graph { why, retry }) => (why, retry),
+        Err(mail_runtime::RuntimeError::Graph(error)) => (error.to_string(), error.retry()),
         other => panic!("{other:?}"),
     }
 }
@@ -798,11 +796,8 @@ async fn a_sign_in_without_mail_readwrite_is_told_to_consent_again() {
     let (why, retry) = retry_of(send_small(port, &message_with(&[("big.bin", 10_000)])).await);
 
     assert!(why.contains("ErrorAccessDenied"), "{why}");
-    assert!(
-        matches!(retry, Retry::Fatal(ref w) if w.contains("Mail.ReadWrite")
-            && w.contains("--microsoft --send graph")),
-        "{retry:?}"
-    );
+    assert!(matches!(retry, Retry::Fatal), "{retry:?}");
+    assert!(why.contains("Mail.ReadWrite"), "{why}");
     assert_eq!(
         lines(&seen),
         ["POST /v1.0/me/messages"],
@@ -844,6 +839,6 @@ async fn a_message_larger_than_graph_sends_is_refused_before_anything_is_asked()
 
     let (why, retry) = retry_of(result);
     assert!(why.contains("share the file by link"), "{why}");
-    assert!(matches!(retry, Retry::Fatal(_)), "{retry:?}");
+    assert!(matches!(retry, Retry::Fatal), "{retry:?}");
     assert!(seen.lock().unwrap().is_empty(), "nothing was created");
 }

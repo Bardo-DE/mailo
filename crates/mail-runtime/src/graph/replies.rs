@@ -6,13 +6,15 @@
 //! (`mail_domain::providers::graph().scopes`). One made before lacks it, and Graph's `403` is said
 //! as that, with the way out: signing in again.
 
+use super::{Asked, GraphError};
 use crate::RuntimeError;
-use crate::refusal::{classify, retry_after};
+use crate::error::UnusableCredential;
+use crate::refusal::retry_after;
 use account_core::Credential;
 use jiff::Timestamp;
 use mail_domain::AccountId;
-use mail_domain::{AccountPlan, AuthPlan, Retry, Vacation};
-use mail_net::{Failure, NetError};
+use mail_domain::{AccountPlan, AuthPlan, Vacation};
+use mail_net::NetError;
 use mail_proto::automatic_replies::mailbox_settings;
 use mail_secrets::ClientRegistry;
 use serde_json::Value;
@@ -30,22 +32,14 @@ pub async fn set(
     now: Timestamp,
 ) -> Result<(), RuntimeError> {
     let AuthPlan::OAuth { issuer, .. } = &plan.auth else {
-        return Err(RuntimeError::Secrets(Failure::said(
-            "an account that reads through Microsoft Graph signs in with Microsoft",
-        )));
+        return Err(UnusableCredential::GraphNeedsMicrosoft.into());
     };
     let client = mail_secrets::clients::client(saved, mail_accounts::issuer_to_service(*issuer))
-        .ok_or_else(|| {
-            RuntimeError::Secrets(Failure::said(
-                "no OAuth client id is configured, so Microsoft Graph cannot be signed in to",
-            ))
-        })?;
+        .ok_or(UnusableCredential::NoOAuthClient)?;
     let reach = mail_secrets::tokens::GraphReach::of(plan);
     let token = mail_secrets::tokens::graph_token(account, client, reach, secrets, now).await?;
     let Credential::OAuth { access, .. } = token else {
-        return Err(RuntimeError::Secrets(Failure::said(
-            "the Microsoft Graph credential kept for this account is not a token",
-        )));
+        return Err(UnusableCredential::GraphNotAToken.into());
     };
     let http = mail_net::http::http_client()?;
     let body = mail_proto::automatic_replies::automatic_replies(vacation, now);
@@ -74,7 +68,7 @@ async fn patch_settings(
         .json(body)
         .send()
         .await
-        .map_err(|e| RuntimeError::Net(NetError::Connect(Failure::new("Microsoft Graph", e))))?;
+        .map_err(|e| RuntimeError::Net(NetError::connect("Microsoft Graph", e)))?;
     let status = response.status();
     if status.is_success() {
         return Ok(());
@@ -86,26 +80,13 @@ async fn patch_settings(
 
 /// What a refusal of the settings means, from its status and Graph's error body.
 fn refused(status: u16, body: &str, after: Option<Duration>) -> RuntimeError {
-    let why = format!(
-        "Microsoft Graph did not change the automatic replies ({status}): {}",
-        super::detail(body)
-    );
-    let retry = match status {
-        403 => Retry::Fatal(
-            "the sign-in does not carry Graph's MailboxSettings.ReadWrite permission, which \
-             setting the vacation reply needs. Sign-ins made before mailo asked for it lack it: \
-             sign in to the account again and accept it, or ask an administrator to consent to it"
-                .to_owned(),
-        ),
-        _ => classify(status, after).retry(|| format!("Graph answered {status}")),
-    };
-    RuntimeError::Graph { why, retry }
+    GraphError::refused(Asked::AutomaticReplies, status, body, after).into()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mail_domain::Retryable;
+    use mail_domain::{Retry, Retryable};
 
     #[test]
     fn a_refusal_says_what_to_do_about_it() {
@@ -123,9 +104,10 @@ mod tests {
             );
         }
         let forbidden = refused(403, denied, None);
+        assert_eq!(forbidden.retry(), Retry::Fatal, "{forbidden:?}");
         assert!(
-            matches!(forbidden.retry(), Retry::Fatal(why) if why.contains("MailboxSettings.ReadWrite")),
-            "{forbidden:?}"
+            forbidden.to_string().contains("MailboxSettings.ReadWrite"),
+            "{forbidden}"
         );
         assert!(
             forbidden.to_string().contains("ErrorAccessDenied"),
@@ -220,9 +202,10 @@ mod tests {
         )
         .await
         .unwrap_err();
+        assert_eq!(err.retry(), Retry::Fatal, "{err:?}");
         assert!(
-            matches!(err.retry(), Retry::Fatal(why) if why.contains("MailboxSettings.ReadWrite")),
-            "{err:?}"
+            err.to_string().contains("MailboxSettings.ReadWrite"),
+            "{err}"
         );
     }
 }

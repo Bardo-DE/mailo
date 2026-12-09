@@ -8,6 +8,7 @@
 use crate::environment::Environment;
 use crate::error::CoreError;
 use crate::import::{AppleMail, Eml, Emlx, Items, Maildir, Mbox, Thunderbird};
+use crate::transfer::TransferError;
 use jiff::Timestamp;
 use mail_domain::Message;
 use mail_store::SqliteStore;
@@ -97,7 +98,9 @@ pub fn detect(path: &Path) -> Result<&'static dyn Archive, CoreError> {
             return Ok(*archive);
         }
     }
-    Err(CoreError::NotMailFolder(path.to_owned()))
+    Err(CoreError::from(TransferError::NotMailFolder(
+        path.to_owned(),
+    )))
 }
 
 /// Every format that can be written, in [`ARCHIVES`] order.

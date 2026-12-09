@@ -7,6 +7,7 @@
 use crate::support::account;
 use jiff::Timestamp;
 use mail_core::CoreError;
+use mail_core::compose::DraftError;
 use mail_core::compose::{self, Saying};
 use mail_domain::*;
 use mail_logic::compose::{Answer, Quote};
@@ -278,7 +279,7 @@ fn a_reply_to_the_list_goes_to_its_list_post_address_and_nobody_else() {
                     at(10),
                     Placement::default()
                 ),
-                Err(CoreError::NoListPost)
+                Err(CoreError::Draft(DraftError::NoListPost))
             ),
             "{extra:?}"
         );
@@ -415,7 +416,7 @@ fn a_redirect_that_cannot_go_as_it_came_is_refused() {
     let id = message(&graph, Stored::default());
     assert!(matches!(
         compose::redirect(&graph, id, &to, jiff::SignedDuration::ZERO, at(10)),
-        Err(CoreError::RedirectThroughGraph { .. })
+        Err(CoreError::Draft(DraftError::RedirectThroughGraph { .. }))
     ));
     assert!(graph.outbox_due(account(), at(20)).unwrap().is_empty());
 

@@ -1,6 +1,7 @@
 //! The address book beyond what the window asks of the store with `Store::contacts_matching`:
 //! importing and exporting `.vcf` files, and syncing a CardDAV address book.
 
+use crate::account::AccountError;
 use mail_logic::contacts::Imported;
 
 use crate::environment::Environment;
@@ -72,7 +73,7 @@ pub fn remove(store: &dyn Store, address: &str) -> Result<(), CoreError> {
     if store.delete_contact(address)? {
         Ok(())
     } else {
-        Err(CoreError::NoContact(address.to_owned()))
+        Err(CoreError::from(ContactError::NoContact(address.to_owned())))
     }
 }
 
@@ -259,9 +260,7 @@ async fn sync(
                 let owner = accounts
                     .iter()
                     .find(|a| Some(a.id.clone()) == book.account)
-                    .ok_or_else(|| CoreError::BookAccountGone {
-                        url: book.url.clone(),
-                    })?;
+                    .ok_or_else(|| CoreError::from(AccountError::Gone))?;
                 let base = parse_url(&book.url)?;
                 let (dav, _) =
                     open_dav(owner, book.login.as_deref(), Some(&base), &http, sign_in).await?;
@@ -299,11 +298,16 @@ fn owner_of<'a>(
         Some(address) => accounts
             .iter()
             .find(|a| a.address.eq_ignore_ascii_case(address))
-            .ok_or_else(|| CoreError::UnknownAccount(address.to_owned())),
+            .ok_or_else(|| {
+                CoreError::from(AccountError::Unknown {
+                    address: address.to_owned(),
+                    known: Vec::new(),
+                })
+            }),
         None => match accounts {
             [only] => Ok(only),
-            [] => Err(CoreError::AddAnAccountForBook),
-            _ => Err(CoreError::NameTheBookAccount),
+            [] => Err(CoreError::from(AccountError::NoAccounts)),
+            _ => Err(CoreError::from(AccountError::NotNamed)),
         },
     }
 }
@@ -317,7 +321,7 @@ async fn open_dav(
     http: &reqwest::Client,
     sign_in: &SignIn<'_>,
 ) -> Result<(Dav, url::Url), CoreError> {
-    let start = start.ok_or(CoreError::BookNeedsServer)?;
+    let start = start.ok_or(CoreError::from(ContactError::BookNeedsServer))?;
     let auth = auth_for(owner, login, sign_in).await?;
     let dav = Dav::new(http.clone(), start, auth)?;
     Ok((dav, start.clone()))
@@ -330,9 +334,7 @@ async fn sync_one(
     name: Option<String>,
 ) -> Result<BookSync, CoreError> {
     let url = book.url.clone();
-    let done = carddav::sync(dav, store, book)
-        .await
-        .map_err(|e| CoreError::context(url.clone(), e))?;
+    let done = carddav::sync(dav, store, book).await?;
     Ok(BookSync { name, url, done })
 }
 
@@ -342,9 +344,11 @@ fn parse_url(text: &str) -> Result<url::Url, CoreError> {
     } else {
         format!("https://{text}")
     };
-    url::Url::parse(&with_scheme).map_err(|source| CoreError::NotAUrl {
-        text: text.to_owned(),
-        source,
+    url::Url::parse(&with_scheme).map_err(|source| {
+        CoreError::from(ContactError::NotAUrl {
+            text: text.to_owned(),
+            source,
+        })
     })
 }
 
@@ -373,8 +377,7 @@ async fn auth_for(
                         &key,
                         &Credential::Password(SecretText::new(password.to_owned())),
                     )
-                    .await
-                    .map_err(|e| CoreError::cannot("save the password", e))?;
+                    .await?;
                 password.to_owned()
             }
             _ => match secrets.get(&key).await {
@@ -383,21 +386,21 @@ async fn auth_for(
                 // asked for again.
                 Err(error) => match mail_secrets::SecretTrouble::of_vault(&error) {
                     mail_secrets::SecretTrouble::Unreachable(why) => {
-                        return Err(CoreError::KeyringUnreachable {
+                        return Err(CoreError::from(AccountError::KeyringUnreachable {
                             address: login.to_owned(),
                             why,
-                        });
+                        }));
                     }
                     mail_secrets::SecretTrouble::Absent => {
-                        return Err(CoreError::NoServicePassword {
+                        return Err(CoreError::from(AccountError::NoServicePassword {
                             login: login.to_owned(),
-                        });
+                        }));
                     }
                 },
                 Ok(_) => {
-                    return Err(CoreError::NoServicePassword {
+                    return Err(CoreError::from(AccountError::NoServicePassword {
                         login: login.to_owned(),
-                    });
+                    }));
                 }
             },
         };
@@ -428,10 +431,26 @@ async fn auth_for(
             password: password.expose().to_owned(),
         }),
         // An API key, a key pair, or a kind this build does not know is no sign-in.
-        _ => Err(CoreError::NotASignIn {
+        _ => Err(CoreError::from(AccountError::NotASignIn {
             address: account.address.clone(),
-        }),
+        })),
     }
+}
+
+/// Why an address book or a contact could not be used as asked.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum ContactError {
+    #[error("no contact {0:?}")]
+    NoContact(String),
+    #[error("an address book needs the address of its server")]
+    BookNeedsServer,
+    #[error("{text:?} is not a URL: {source}")]
+    NotAUrl {
+        text: String,
+        #[source]
+        source: url::ParseError,
+    },
 }
 
 #[cfg(test)]

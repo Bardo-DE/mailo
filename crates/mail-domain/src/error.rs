@@ -35,7 +35,7 @@ pub enum FolderError {
 impl Retryable for FolderError {
     fn retry(&self) -> Retry {
         // Every one of these is a fact about the request, not the moment.
-        Retry::Fatal(self.to_string())
+        Retry::Fatal
     }
 }
 
@@ -60,7 +60,7 @@ pub enum ParseFingerprintError {
 
 impl Retryable for ParseFingerprintError {
     fn retry(&self) -> Retry {
-        Retry::Fatal(self.to_string())
+        Retry::Fatal
     }
 }
 
@@ -85,7 +85,7 @@ pub enum ParseAddressError {
 
 impl Retryable for ParseAddressError {
     fn retry(&self) -> Retry {
-        Retry::Fatal(self.to_string())
+        Retry::Fatal
     }
 }
 
@@ -96,6 +96,6 @@ pub struct ParseSectionError(pub String);
 
 impl Retryable for ParseSectionError {
     fn retry(&self) -> Retry {
-        Retry::Fatal(self.to_string())
+        Retry::Fatal
     }
 }

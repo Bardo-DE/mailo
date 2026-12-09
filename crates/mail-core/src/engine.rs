@@ -24,13 +24,13 @@ use mail_domain::{
     SyncCursor, SystemFlag, Tls, UidValidity, WatchMode,
 };
 use mail_mime::Posting;
+use mail_net::NetError;
 use mail_net::Transport;
 use mail_net::time::Clock;
-use mail_net::{Failure, NetError};
 use mail_proto::backend::SmtpBackend;
 use mail_proto::{Authentication, Backend, Moved, ProtoOutcome, SignIn, Submission};
 use mail_runtime::error::Logged;
-use mail_runtime::error::refused_fresh;
+use mail_runtime::error::{UnusableCredential, refused_fresh};
 use mail_runtime::pass::{OUTBOX_LOOK, first_stored, given_up};
 use mail_runtime::sending::{self, Login, Outcome, SentCopy, Then};
 use mail_runtime::{RuntimeError, SyncReport, drive, drive_within};
@@ -665,10 +665,10 @@ impl<B: Backend> AccountEngine<B> {
         let access = match self.presented(Token::Sending).await {
             Ok(Credential::OAuth { access, .. }) => access,
             _ => {
-                return Err(RuntimeError::Secrets(Failure::said(format!(
-                    "no Microsoft Graph sign-in is stored for {}",
-                    self.plan.address
-                ))));
+                return Err(UnusableCredential::NoGraphSignIn {
+                    address: self.plan.address.clone(),
+                }
+                .into());
             }
         };
         let staged = match &op {
@@ -1014,9 +1014,7 @@ impl<B: Backend> AccountEngine<B> {
     ) -> Result<ProtoOutcome, RuntimeError> {
         let credential = self.presented(Token::Sending).await?;
         let account_core::Credential::OAuth { access, .. } = credential else {
-            return Err(RuntimeError::Secrets(Failure::said(
-                "sending through Graph needs a Microsoft sign-in, not a password",
-            )));
+            return Err(UnusableCredential::GraphNeedsToken.into());
         };
         let http = mail_net::http::http_client()?;
         mail_runtime::graph::send_mime(&http, &self.graph_url, access.expose(), message, rcpt_to)
@@ -1279,7 +1277,7 @@ impl<B: Backend> AccountEngine<B> {
                 };
                 match target.filter(|_| !done.is_empty()) {
                     Some(folder) => {
-                        let retry = Retry::Fatal(reason.clone());
+                        let retry = Retry::Fatal;
                         report.saw(&retry);
                         report.needs_attention.push(format!(
                             "{reason} Of its messages, {} already in {folder} are left there.",
@@ -2325,7 +2323,7 @@ impl<B: Backend> AccountEngine<B> {
                         "{}: part {} of a message: {e}",
                         mailbox.path, part.section
                     ));
-                    if !matches!(retry, Retry::Fatal(_)) {
+                    if !matches!(retry, Retry::Fatal) {
                         break;
                     }
                 }

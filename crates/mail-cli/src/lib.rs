@@ -448,7 +448,9 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
                 .parse()
                 .map_err(|_| format!("{raw:?} is not a message id"))?;
             let to = match (args.get(2).map(String::as_str), args.get(3)) {
-                (Some("--to"), Some(list)) => mail_core::compose::addresses::parse_addresses(list)?,
+                (Some("--to"), Some(list)) => {
+                    mail_core::compose::addresses::parse_addresses(list).map_err(remedy::error)?
+                }
                 (Some("--to"), None) => {
                     return Err(format!("--to needs an address\n\n{}", usage()));
                 }
@@ -628,17 +630,20 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
                     "--to" => {
                         to = mail_core::compose::addresses::parse_addresses(
                             rest.next().ok_or(missing)?,
-                        )?;
+                        )
+                        .map_err(remedy::error)?;
                     }
                     "--cc" => {
                         cc = mail_core::compose::addresses::parse_addresses(
                             rest.next().ok_or(missing)?,
-                        )?;
+                        )
+                        .map_err(remedy::error)?;
                     }
                     "--bcc" => {
                         bcc = mail_core::compose::addresses::parse_addresses(
                             rest.next().ok_or(missing)?,
-                        )?;
+                        )
+                        .map_err(remedy::error)?;
                     }
                     "--subject" => {
                         subject = rest.next().ok_or(missing)?.clone();
@@ -998,7 +1003,7 @@ fn parse_template(args: &[String]) -> Result<Command, String> {
             to: Vec::new(),
         }),
         ["use", template, "--to", list] => {
-            let to = mail_core::compose::addresses::parse_addresses(list)?;
+            let to = mail_core::compose::addresses::parse_addresses(list).map_err(remedy::error)?;
             if to.is_empty() {
                 return Err("--to had no addresses in it".to_owned());
             }

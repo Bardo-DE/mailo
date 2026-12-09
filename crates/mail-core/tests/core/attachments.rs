@@ -303,7 +303,7 @@ mod saving {
             .unwrap_err()
             .to_string();
         assert!(why.contains("1 attachment"), "{why}");
-        assert!(why.contains("no number 7"), "{why}");
+        assert!(why.contains("no attachment number 7"), "{why}");
     }
 
     #[test]
@@ -598,10 +598,9 @@ mod left_on_the_server {
         let id = with_remote_part(&store);
         let out = tempfile::tempdir().unwrap();
         let err = attach::fetch_and_save(&store, id, 0, out.path(), |_| {
-            Err(CoreError::cannot(
-                "download the attachment",
+            Err(CoreError::Stream(std::io::Error::other(
                 "connection refused",
-            ))
+            )))
         })
         .unwrap_err()
         .to_string();
@@ -772,7 +771,10 @@ mod inside {
         for id in [headers_only, lost] {
             let error = attach::save(&store, id, 0, dir.path()).unwrap_err();
             assert!(
-                matches!(error, CoreError::AttachmentUnreadable { .. }),
+                matches!(
+                    error,
+                    CoreError::Attachment(mail_core::attach::AttachError::Unreadable { .. })
+                ),
                 "{error:?}"
             );
             assert!(error.to_string().contains("could not be read"), "{error}");
@@ -794,7 +796,10 @@ mod inside {
         });
         let error = attach::save(&store, id, 0, dir.path()).unwrap_err();
         assert!(
-            matches!(error, CoreError::AttachmentUnreadable { .. }),
+            matches!(
+                error,
+                CoreError::Attachment(mail_core::attach::AttachError::Unreadable { .. })
+            ),
             "{error:?}"
         );
     }

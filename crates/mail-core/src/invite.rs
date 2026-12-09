@@ -10,6 +10,7 @@
 
 use crate::error::CoreError;
 use crate::error::Logged;
+use crate::message::MessageError;
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::*;
@@ -89,25 +90,29 @@ struct Asked {
 /// answer, an event the reader organised or is not invited to, or one that names no organiser.
 fn asked(store: &SqliteStore, message: MessageId) -> Result<Asked, CoreError> {
     let original = store.message(message)?;
-    let bytes = raw_of(store, &original)?.ok_or(CoreError::HeadersOnly)?;
-    let part = mail_mime::calendar_part(&bytes).ok_or(CoreError::NoCalendar)?;
-    let calendar = ical::parse(&part.text).map_err(|e| CoreError::context("the invitation", e))?;
+    let bytes = raw_of(store, &original)?.ok_or(CoreError::from(MessageError::NotDownloaded))?;
+    let part = mail_mime::calendar_part(&bytes).ok_or(CoreError::from(InviteError::NoCalendar))?;
+    let calendar = ical::parse(&part.text)?;
     let mine = addresses(store, original.account.clone());
     let me: Vec<EmailAddress> = mine.iter().map(|(_, address)| address.clone()).collect();
-    let invite = mail_pim::summarise(&calendar, &me).ok_or(CoreError::NoInvitation)?;
+    let invite =
+        mail_pim::summarise(&calendar, &me).ok_or(CoreError::from(InviteError::NoInvitation))?;
     match invite.kind {
         Kind::Request(_) => {}
-        Kind::Cancelled => return Err(CoreError::EventCancelled),
-        Kind::Reply => return Err(CoreError::IsAnAnswer),
-        Kind::Published => return Err(CoreError::PublishedEvent),
-        Kind::Counter | Kind::Refresh => return Err(CoreError::NothingToAnswer),
+        Kind::Cancelled => return Err(CoreError::from(InviteError::EventCancelled)),
+        Kind::Reply => return Err(CoreError::from(InviteError::IsAnAnswer)),
+        Kind::Published => return Err(CoreError::from(InviteError::PublishedEvent)),
+        Kind::Counter | Kind::Refresh => return Err(CoreError::from(InviteError::NothingToAnswer)),
     }
     let address = match &invite.me {
         Me::Invited { address, .. } => address.clone(),
-        Me::Organiser => return Err(CoreError::YouOrganised),
-        Me::NotListed => return Err(CoreError::NotInvited),
+        Me::Organiser => return Err(CoreError::from(InviteError::YouOrganised)),
+        Me::NotListed => return Err(CoreError::from(InviteError::NotInvited)),
     };
-    let organiser = invite.organiser.as_ref().ok_or(CoreError::NoOrganiser)?;
+    let organiser = invite
+        .organiser
+        .as_ref()
+        .ok_or(CoreError::from(InviteError::NoOrganiser))?;
     let organiser = Address {
         name: organiser.name.clone(),
         // An organiser with no usable address cannot be answered.
@@ -151,7 +156,9 @@ pub fn answer(
         organiser,
         identity,
     } = asked(store, message)?;
-    let event = calendar.main_event().ok_or(CoreError::NoInvitation)?;
+    let event = calendar
+        .main_event()
+        .ok_or(CoreError::from(InviteError::NoInvitation))?;
     let comment = comment.map(str::trim).filter(|c| !c.is_empty());
     let calendar_text = ical::reply(
         &calendar,
@@ -242,7 +249,9 @@ fn queue(
     );
     match store.commit(&commit) {
         Ok(_) => {}
-        Err(mail_store::StoreError::NotQueued) => return Err(CoreError::AnswerNotQueued),
+        Err(mail_store::StoreError::NotQueued) => {
+            return Err(CoreError::from(InviteError::NotQueued));
+        }
         Err(other) => return Err(other.into()),
     }
     Ok(post.rcpt_to)
@@ -252,8 +261,8 @@ fn queue(
 /// can import.
 pub fn export(store: &SqliteStore, message: MessageId) -> Result<Vec<u8>, CoreError> {
     let original = store.message(message)?;
-    let bytes = raw_of(store, &original)?.ok_or(CoreError::HeadersOnly)?;
-    let part = mail_mime::calendar_part(&bytes).ok_or(CoreError::NoCalendar)?;
+    let bytes = raw_of(store, &original)?.ok_or(CoreError::from(MessageError::NotDownloaded))?;
+    let part = mail_mime::calendar_part(&bytes).ok_or(CoreError::from(InviteError::NoCalendar))?;
     let mut text = part.text;
     // The line break before a MIME boundary belongs to the boundary, so a part's last content
     // line arrives without its own; a file ends with one (RFC 5545 §3.1).
@@ -343,4 +352,43 @@ fn verb(attendance: Attendance) -> &'static str {
 /// its own in the terminal.
 fn one_line(value: &str) -> String {
     value.chars().take_while(|c| !c.is_control()).collect()
+}
+
+/// Why an invitation was not read, answered or kept.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum InviteError {
+    #[error("that message carries no calendar invitation")]
+    NoCalendar,
+    #[error("that message carries no invitation to answer")]
+    NoInvitation,
+    #[error("that event was cancelled; there is nothing to answer")]
+    EventCancelled,
+    #[error("that message is someone's answer to an invitation, not an invitation")]
+    IsAnAnswer,
+    /// The event was published to be added to a calendar and asks for no answer.
+    #[error("that event was published to be added to a calendar and asks for no answer")]
+    PublishedEvent,
+    #[error("that message asks for nothing the reader can answer with Accept, Maybe or Decline")]
+    NothingToAnswer,
+    #[error("that event has no time to put in a calendar")]
+    NoTimeToKeep,
+    #[error("you organised that event")]
+    YouOrganised,
+    #[error("none of this account's addresses is among that event's attendees")]
+    NotInvited,
+    #[error("the invitation names no organiser to answer")]
+    NoOrganiser,
+    #[error("the answer could not be queued")]
+    NotQueued,
+}
+
+impl InviteError {
+    /// The step that mends this failure, when there is one: the front end words it.
+    pub fn remedy(&self) -> Option<mail_logic::remedy::Remedy> {
+        match self {
+            InviteError::PublishedEvent => Some(mail_logic::remedy::Remedy::SaveInvitation),
+            _ => None,
+        }
+    }
 }

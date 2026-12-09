@@ -10,7 +10,9 @@
 //! to do instead: attaching a rebuilt one would send a stand-in with empty attachments, under
 //! the original's name.
 
+use crate::compose::DraftError;
 use crate::error::CoreError;
+use crate::message::MessageError;
 use jiff::Timestamp;
 use mail_domain::*;
 use mail_logic::editor::plain_to_flowed;
@@ -81,28 +83,28 @@ pub fn draft_forward_attached(
 /// The blob holding `message` as it was sent, or why there is none.
 fn sent_bytes(store: &SqliteStore, message: &Message) -> Result<BlobId, CoreError> {
     let Body::Present { raw, .. } = message.body else {
-        return Err(CoreError::NotDownloaded);
+        return Err(CoreError::from(MessageError::NotDownloaded));
     };
     let bytes = sent_bytes_of(store, message)?;
     let size = bytes.len() as u64;
     if size > ATTACHMENT_BUDGET {
-        return Err(CoreError::MessageTooBig {
+        return Err(CoreError::from(DraftError::MessageTooBig {
             size: mail_domain::human_size(size),
             limit: mail_domain::human_size(ATTACHMENT_BUDGET),
-        });
+        }));
     }
     Ok(raw)
 }
 
-/// `message` as it was sent, byte for byte: refused as [`CoreError::NotDownloaded`] when only
-/// its headers are here, and as [`CoreError::RebuiltFromParts`] when what is here was rebuilt.
+/// `message` as it was sent, byte for byte: refused as [`MessageError::NotDownloaded`] when only
+/// its headers are here, and as [`DraftError::RebuiltFromParts`] when what is here was rebuilt.
 pub(super) fn sent_bytes_of(store: &SqliteStore, message: &Message) -> Result<Vec<u8>, CoreError> {
     let Body::Present { raw, .. } = message.body else {
-        return Err(CoreError::NotDownloaded);
+        return Err(CoreError::from(MessageError::NotDownloaded));
     };
     let bytes = store.blobs().get(raw)?;
     if rebuilt(message, &bytes) {
-        return Err(CoreError::RebuiltFromParts);
+        return Err(CoreError::from(DraftError::RebuiltFromParts));
     }
     Ok(bytes)
 }

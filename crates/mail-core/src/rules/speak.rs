@@ -8,6 +8,7 @@
 
 use super::guard;
 use crate::error::{CoreError, Logged};
+use crate::rules::RuleError;
 use jiff::Timestamp;
 use mail_domain::{Address, EmailAddress, MessageId, ReplyScope, RuleAction};
 use mail_logic::arrival::{ArrivalEffect, DraftRequest};
@@ -107,7 +108,7 @@ fn reply(
         .templates(message.account.clone())?
         .into_iter()
         .find(|kept| kept.name == template)
-        .ok_or_else(|| CoreError::context(format!("template {template:?}"), "there is none"))?;
+        .ok_or_else(|| CoreError::from(RuleError::NoTemplate(template.to_owned())))?;
     // Last: it is what records the sender as answered.
     if guard::guard(store, one, &message, own, occasion, now).is_err() {
         return Ok(());

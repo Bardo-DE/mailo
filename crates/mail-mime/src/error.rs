@@ -25,6 +25,6 @@ impl Retryable for MimeError {
     fn retry(&self) -> Retry {
         // All of these are facts about the bytes or the keys, not about the network. Retrying re-runs the
         // same failure on the same input forever.
-        Retry::Fatal(self.to_string())
+        Retry::Fatal
     }
 }

@@ -2,9 +2,10 @@
 
 use super::{Access, Answer, Pass, Wait, refuse};
 use crate::engine::AccountEngine;
+use crate::sync::error::PassError;
 use crate::sync::graph_push::relayed;
 use crate::sync::live::{lost, unsupported};
-use crate::sync::report::{Done, Failure};
+use crate::sync::report::{Done, PassFailure};
 use crate::sync::run::{Run, Signed, signed_in};
 use crate::sync::{Mode, fetch_folder, graph_engine, poll_floor, sending_token};
 use mail_domain::AuthPlan;
@@ -22,10 +23,10 @@ pub(crate) struct Graph;
 
 /// An engine for `run`'s account, signed in. The Graph token it reads with is the caller's to
 /// have made sure of ([`sending_token`]).
-async fn built(run: &Run<'_>, mode: Mode) -> Result<AccountEngine<OverHttp>, Failure> {
+async fn built(run: &Run<'_>, mode: Mode) -> Result<AccountEngine<OverHttp>, PassFailure> {
     let Signed { renewal, .. } = signed_in(run, mode).await?;
     let engine = graph_engine(run.store, run.account, run.secrets.clone())
-        .map_err(|e| Failure::fatal(e.to_string()))?
+        .map_err(|e| PassFailure::of("", e))?
         .with_wanted(run.wanted.clone());
     Ok(match renewal {
         Some(source) => engine.with_tokens(source),
@@ -34,7 +35,7 @@ async fn built(run: &Run<'_>, mode: Mode) -> Result<AccountEngine<OverHttp>, Fai
 }
 
 /// [`built`], after making sure of a Graph token valid now.
-async fn signed_engine(run: &Run<'_>) -> Result<AccountEngine<OverHttp>, Failure> {
+async fn signed_engine(run: &Run<'_>) -> Result<AccountEngine<OverHttp>, PassFailure> {
     sending_token(run.account, &run.secrets, run.registry, run.now).await?;
     built(run, Mode::Once).await
 }
@@ -64,7 +65,7 @@ impl Access for Graph {
             engine
                 .fetch_body(message, &cancel, run.now)
                 .await
-                .map_err(|e| Failure::of("cannot download the message: ", &e))
+                .map_err(|e| PassFailure::of("cannot download the message: ", e))
         })
     }
 
@@ -86,7 +87,7 @@ impl Access for Graph {
                 .await?
                 .search_graph(filter, run.now)
                 .await
-                .map_err(|e| Failure::of("the server was not searched: ", &e))
+                .map_err(|e| PassFailure::of("the server was not searched: ", e))
         })
     }
 
@@ -109,7 +110,11 @@ impl Access for Graph {
                 run.registry,
                 mail_accounts::issuer_to_service(*issuer),
             )
-            .ok_or_else(|| Lost::from(Failure::reauth(crate::account::no_client_id(*issuer))))?
+            .ok_or_else(|| {
+                Lost::from(PassFailure::reauth(PassError::NoClientId {
+                    issuer: *issuer,
+                }))
+            })?
             .clone();
             let listener = Listener::open(
                 run.account.id.clone(),

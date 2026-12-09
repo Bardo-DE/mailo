@@ -264,7 +264,7 @@ impl Net<'_> {
         let runtime = self.runtime();
         Arc::new(move |store, _now, account, hooks| {
             let mail = mail_over(reach.as_ref(), store, clock_of(&client), &runtime);
-            Self::wait(&mail, mail.sync().run_due(&[account], hooks)).map_err(String::from)
+            Self::wait(&mail, mail.sync().run_due(&[account], hooks)).map_err(|e| e.to_string())
         })
     }
 

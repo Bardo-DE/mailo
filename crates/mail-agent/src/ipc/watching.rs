@@ -28,7 +28,7 @@
 use super::door;
 use super::local;
 use super::wire::{Request, Response};
-use mail_core::{CoreError, Environment};
+use mail_core::Environment;
 use mail_logic::profile::ProfileId;
 use std::sync::Arc;
 use tokio::sync::watch;
@@ -88,8 +88,8 @@ pub enum Refused {
 
 /// This user's watch over `profile`'s mail, wherever this platform puts such a thing: where its
 /// lock is, and the door the window knocks on.
-pub fn agent(profile: &ProfileId, env: &Environment) -> Result<local::Agent, CoreError> {
-    local::Agent::new(&name_of(profile), env).map_err(CoreError::from)
+pub fn agent(profile: &ProfileId, env: &Environment) -> Result<local::Agent, local::Error> {
+    local::Agent::new(&name_of(profile), env)
 }
 
 /// Become this user's watch over `profile`'s mail, or say why not.

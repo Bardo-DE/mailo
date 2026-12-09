@@ -1,7 +1,6 @@
 //! A method call the server answered with `error` (RFC 8620 §3.6.2).
 
 use crate::{ProtoError, Refusal};
-use mail_domain::{Retry, Retryable};
 use std::time::Duration;
 
 /// Why one method call in a request did not run.
@@ -50,13 +49,6 @@ impl MethodError {
                 .and_then(|d| d.as_str())
                 .map(str::to_owned),
         }
-    }
-}
-
-impl Retryable for MethodError {
-    /// As the [`ProtoError`] it would become.
-    fn retry(&self) -> Retry {
-        ProtoError::from(self.clone()).retry()
     }
 }
 

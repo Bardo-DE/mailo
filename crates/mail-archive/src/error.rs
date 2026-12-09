@@ -16,6 +16,6 @@ pub enum MboxError {
 impl Retryable for MboxError {
     fn retry(&self) -> Retry {
         // A file already on this computer: the same read gives the same answer.
-        Retry::Fatal(self.to_string())
+        Retry::Fatal
     }
 }

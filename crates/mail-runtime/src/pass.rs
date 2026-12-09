@@ -77,7 +77,7 @@ impl Verdict {
             // so, and are absorbed by the caller's own interval; a rate limit is an hour and is
             // not. Both mean the same thing to a scheduler, so neither needs a special case.
             Retry::After(wait) => self.hold = Some(self.hold.map_or(*wait, |had| had.max(*wait))),
-            Retry::Now | Retry::Fatal(_) => {}
+            Retry::Now | Retry::Fatal => {}
         }
     }
 
@@ -163,7 +163,7 @@ pub fn given_up(
     now: Timestamp,
     report: &mut SyncReport,
 ) -> Result<(), RuntimeError> {
-    let retry = Retry::Fatal(reason.clone());
+    let retry = Retry::Fatal;
     report.saw(&retry);
     report.needs_attention.push(reason.clone());
     store.outbox_settle(id, Settle::Failed { reason, retry }, now)?;

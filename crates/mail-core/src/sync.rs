@@ -5,15 +5,19 @@
 //! also where the application's async work starts: every entry point is `async`, awaited on the
 //! runtime the front-end owns.
 
+use crate::account::AccountError;
 pub use crate::notify::Announce;
 use mail_logic::accounts::Configured;
 use tokio_util::sync::CancellationToken;
 pub mod due;
+pub mod error;
 pub mod fresh;
 pub mod graph_push;
 pub mod live;
 pub mod report;
 pub mod watcher;
+
+pub use error::{PassError, SyncError};
 
 mod access;
 mod body;
@@ -37,7 +41,7 @@ use mail_runtime::graph::read::{OverHttp, Reader};
 use mail_secrets::tokens::{self, Now};
 use mail_secrets::{ClientRegistry, Held, OAuthTokens, TokenSource, clients};
 use mail_store::SqliteStore;
-use report::{Done, Emit, Failure, Hooks, PassEnd, Progress};
+use report::{Done, Emit, Hooks, PassEnd, PassFailure, Progress};
 use run::Run;
 pub use search::search_server_with;
 use std::sync::Arc;
@@ -72,19 +76,11 @@ pub(crate) fn gone(store: &SqliteStore, id: &AccountId, otherwise: CoreError) ->
 }
 
 /// A pass's classified failure as the error of a call that has no use for the classification.
-fn pass_error(failure: Failure) -> CoreError {
-    CoreError::PassFailed {
+fn pass_error(failure: PassFailure) -> CoreError {
+    CoreError::from(SyncError::Pass {
         retry: failure.retry,
-        why: failure.why,
-    }
-}
-
-/// Why a stored value would not read, without the store's own preamble.
-pub(crate) fn why(error: &mail_store::StoreError) -> String {
-    match error {
-        mail_store::StoreError::Decode { why, .. } => why.clone(),
-        other => other.to_string(),
-    }
+        error: Arc::new(failure.error),
+    })
 }
 
 /// How often a background sync should run, from the accounts' own capabilities.
@@ -371,10 +367,10 @@ fn worth_keeping(stored: &mail_store::Passes, end: &PassEnd, at: jiff::Timestamp
         PassEnd::Finished(_) => {
             stored.failed.is_some() || stored.finished.is_none_or(|kept| !recent(kept))
         }
-        PassEnd::Failed { why: now, .. } => stored
+        PassEnd::Failed { error, .. } => stored
             .failed
             .as_ref()
-            .is_none_or(|failed| failed.why != *now || !recent(failed.at)),
+            .is_none_or(|failed| failed.why != error.to_string() || !recent(failed.at)),
         PassEnd::Cancelled { .. } => false,
     }
 }
@@ -397,7 +393,9 @@ fn remember(store: &SqliteStore, end: &PassEnd, at: jiff::Timestamp) {
     }
     let kept = match end {
         PassEnd::Finished(report) => store.pass_finished(report.account.clone(), at),
-        PassEnd::Failed { account, why, .. } => store.pass_failed(account.clone(), at, why),
+        PassEnd::Failed { account, error, .. } => {
+            store.pass_failed(account.clone(), at, &error.to_string())
+        }
         PassEnd::Cancelled { .. } => return,
     };
     // Logged and no more: the pass has ended either way, and only the record of it is lost.
@@ -407,28 +405,28 @@ fn remember(store: &SqliteStore, end: &PassEnd, at: jiff::Timestamp) {
 /// How an account's pass ended, given what it returned and the signal it was given.
 fn ended(
     account: &Configured,
-    result: Result<Done, Failure>,
+    result: Result<Done, PassFailure>,
     cancel: Option<CancellationToken>,
 ) -> PassEnd {
     match result {
         Ok(done) => PassEnd::Finished(done.of(account)),
-        Err(Failure {
-            retry: Retry::Fatal(_),
+        Err(PassFailure {
+            retry: Retry::Fatal,
             ..
         }) if cancel.is_some_and(|signal| signal.is_cancelled()) => PassEnd::Cancelled {
             account: account.id.clone(),
             address: account.address.clone(),
         },
-        Err(Failure {
+        Err(PassFailure {
             retry,
-            why,
             pause,
             refused,
+            error,
         }) => PassEnd::Failed {
             account: account.id.clone(),
             address: account.address.clone(),
             retry,
-            why,
+            error: Arc::new(error),
             pause,
             // Refused the protocol, an account set up another way may be served.
             offer: refused.and_then(|_| crate::account::graph_offer(&account.plan)),
@@ -461,7 +459,7 @@ async fn renewed_typed(
     secrets: &mail_secrets::Vault,
     registry: &ClientRegistry,
     now: jiff::Timestamp,
-) -> Result<Credential, Failure> {
+) -> Result<Credential, PassFailure> {
     let AuthPlan::OAuth { issuer, scopes } = &account.plan.auth else {
         return Ok(credential);
     };
@@ -476,18 +474,20 @@ async fn renewed_typed(
         // thing entirely.
         //
         // The remedy is the user signing in again, so it is classified as one.
-        return Err(Failure::reauth(crate::account::no_client_id(*issuer)));
+        return Err(PassFailure::reauth(PassError::NoClientId {
+            issuer: *issuer,
+        }));
     };
     tokens::renew(account.id.clone(), client, scopes, credential, secrets, now)
         .await
-        .map_err(|e| Failure::of("cannot renew the sign-in: ", &e))
+        .map_err(|e| PassFailure::of("cannot renew the sign-in: ", e))
 }
 
 /// The credential stored for `account`'s sign-in: what the keyring holds for it.
 pub(crate) async fn stored_credential(
     account: &Configured,
     secrets: &mail_secrets::Vault,
-) -> Result<Credential, Failure> {
+) -> Result<Credential, PassFailure> {
     secrets
         .get(&mail_secrets::Entry::new(
             &account.id,
@@ -499,13 +499,15 @@ pub(crate) async fn stored_credential(
         .map_err(
             |error| match mail_secrets::SecretTrouble::of_vault(&error) {
                 mail_secrets::SecretTrouble::Absent => {
-                    Failure::reauth(crate::account::no_credential(&account.plan.auth))
+                    PassFailure::reauth(PassError::NoCredential {
+                        auth: account.plan.auth.clone(),
+                    })
                 }
-                trouble @ mail_secrets::SecretTrouble::Unreachable(why) => Failure {
+                trouble @ mail_secrets::SecretTrouble::Unreachable(why) => PassFailure {
                     retry: trouble.retry(),
-                    why: why.to_owned(),
                     pause: crate::fetch::Pause::ServerBusy,
                     refused: None,
+                    error: PassError::KeyringUnreachable { why },
                 },
             },
         )
@@ -549,7 +551,7 @@ fn clock_for(mode: Mode, now: jiff::Timestamp) -> Now {
     }
 }
 
-async fn one(run: &Run<'_>, mode: Mode, hooks: &Hooks) -> Result<Done, Failure> {
+async fn one(run: &Run<'_>, mode: Mode, hooks: &Hooks) -> Result<Done, PassFailure> {
     let Run {
         store,
         registry,
@@ -579,7 +581,7 @@ async fn one(run: &Run<'_>, mode: Mode, hooks: &Hooks) -> Result<Done, Failure> 
         use mail_store::Store as _;
         store
             .folders(account.id.clone())
-            .map_err(|e| Failure::of("", &e))?
+            .map_err(|e| PassFailure::of("", e))?
     };
     let access = access(&account.plan.incoming);
     let mailboxes = to_sync(account, &folders);
@@ -600,7 +602,7 @@ async fn one(run: &Run<'_>, mode: Mode, hooks: &Hooks) -> Result<Done, Failure> 
         .await;
     report.map(|mut done| {
         if let Some(failure) = sending {
-            done.trouble(None, failure.retry, failure.why);
+            done.trouble(None, failure.retry, failure.error.to_string());
         }
         done
     })
@@ -675,22 +677,20 @@ async fn sending_token(
     secrets: &mail_secrets::Vault,
     registry: &ClientRegistry,
     now: jiff::Timestamp,
-) -> Result<(), Failure> {
+) -> Result<(), PassFailure> {
     let AuthPlan::OAuth { issuer, .. } = &account.plan.auth else {
         return Ok(());
     };
     if account.plan.outgoing != Outgoing::Graph && account.plan.incoming != Incoming::Graph {
         return Ok(());
     }
-    let client =
-        clients::client(registry, mail_accounts::issuer_to_service(*issuer)).ok_or_else(|| {
-            Failure::fatal("no OAuth client id is configured, so nothing can be sent")
-        })?;
+    let client = clients::client(registry, mail_accounts::issuer_to_service(*issuer))
+        .ok_or_else(|| PassFailure::fatal(PassError::NoClientIdToSend))?;
     let reach = tokens::GraphReach::of(&account.plan);
     tokens::graph_token(account.id.clone(), client, reach, secrets, now)
         .await
         .map(|_| ())
-        .map_err(|e| Failure::of("cannot sign in to Microsoft Graph for sending: ", &e))
+        .map_err(|e| PassFailure::of("cannot sign in to Microsoft Graph for sending: ", e))
 }
 
 /// Sign in to `address`'s incoming server once, as a pass would, and say what it answered.
@@ -713,7 +713,12 @@ pub async fn check_sign_in(
     let account = accounts
         .by_address(&address)
         .and_then(Configured::of)
-        .ok_or_else(|| CoreError::UnknownAccount(address.clone()))?;
+        .ok_or_else(|| {
+            CoreError::from(AccountError::Unknown {
+                address: address.clone(),
+                known: Vec::new(),
+            })
+        })?;
     if account.plan.incoming.host().is_none()
         || !matches!(account.plan.auth, AuthPlan::Password { .. })
     {
@@ -747,10 +752,10 @@ fn pop3_engine(
     account: &Configured,
     held: &Held,
     secrets: mail_secrets::Vault,
-) -> Result<AccountEngine<Pop3Backend>, Failure> {
+) -> Result<AccountEngine<Pop3Backend>, PassFailure> {
     let username = username_for(&account.plan);
     let Credential::Password(password) = held.current() else {
-        return Err(Failure::fatal("POP3 needs a password credential"));
+        return Err(PassFailure::fatal(PassError::Pop3NeedsPassword));
     };
     let sasl = sasl_for(&account.plan);
     let starttls = starttls_for(&account.plan);
@@ -851,7 +856,7 @@ fn graph_engine(
     store: &Arc<SqliteStore>,
     account: &Configured,
     secrets: mail_secrets::Vault,
-) -> Result<AccountEngine<OverHttp>, CoreError> {
+) -> Result<AccountEngine<OverHttp>, mail_runtime::RuntimeError> {
     let reader = Reader::new(account.id.clone(), account.caps.clone())?;
     Ok(AccountEngine::new(
         account.id.clone(),
@@ -876,9 +881,9 @@ pub async fn fetch_part_with(
     use mail_store::Store as _;
     let owner = store.message(message)?.account;
     let account = connected_one(accounts, &owner)
-        .ok_or_else(|| gone(store, &owner, CoreError::MessageAccountGone))?;
+        .ok_or_else(|| gone(store, &owner, CoreError::from(AccountError::Gone)))?;
     if !account.plan.incoming.caps().writes_mailboxes {
-        return Err(CoreError::OnlyImapLeavesAttachments);
+        return Err(CoreError::from(AccountError::OnlyImapLeavesAttachments));
     }
     let cancel = CancellationToken::new();
     let run = Run {
@@ -896,7 +901,7 @@ pub async fn fetch_part_with(
         .fetch_part(message, section, &cancel)
         .await
         .map(|_| ())
-        .map_err(|e| CoreError::cannot("download the attachment", e))
+        .map_err(CoreError::from)
 }
 
 /// [`SyncOps::drain`](crate::SyncOps), with the secret store named, so a test can run it.
@@ -909,9 +914,11 @@ pub async fn drain_with(
     now: jiff::Timestamp,
 ) -> Result<SyncReport, CoreError> {
     let account = connected_one(accounts, &account)
-        .ok_or_else(|| gone(store, &account, CoreError::AccountGone))?;
+        .ok_or_else(|| gone(store, &account, CoreError::from(AccountError::Gone)))?;
     if !account.plan.incoming.caps().writes_mailboxes {
-        return Err(CoreError::OnlyImapUploads);
+        return Err(CoreError::from(AccountError::NotImap {
+            address: account.address.clone(),
+        }));
     }
     let cancel = CancellationToken::new();
     let run = Run {
@@ -980,7 +987,7 @@ async fn pass<B: mail_proto::Backend>(
     cancel: &CancellationToken,
     now: jiff::Timestamp,
     emit: Emit<'_>,
-) -> Result<Done, Failure> {
+) -> Result<Done, PassFailure> {
     let passed = pass_on(engine, mailboxes, account, cancel, now, emit).await;
     engine.let_go().await;
     passed
@@ -994,11 +1001,14 @@ async fn pass_on<B: mail_proto::Backend>(
     cancel: &CancellationToken,
     now: jiff::Timestamp,
     emit: Emit<'_>,
-) -> Result<Done, Failure> {
+) -> Result<Done, PassFailure> {
     // Reachability first, so an unreachable server reports once rather than three times as each
     // pass opens its own connection.
     say(emit, Progress::Connecting);
-    engine.reachable().await.map_err(|e| Failure::of("", &e))?;
+    engine
+        .reachable()
+        .await
+        .map_err(|e| PassFailure::of("", e))?;
 
     // Ask what the server supports before deciding how to talk to it. Stored capabilities start
     // as the preset's expectation, and an expectation that is never checked is a guess the
@@ -1017,7 +1027,7 @@ async fn pass_on<B: mail_proto::Backend>(
             }
             // Not fatal. A server that refuses CAPABILITY still delivers mail, and the stored
             // expectation is a worse answer than the truth but a better one than stopping.
-            Err(e) => return Err(Failure::of("could not read capabilities: ", &e)),
+            Err(e) => return Err(PassFailure::of("could not read capabilities: ", e)),
         }
     }
 
@@ -1050,7 +1060,7 @@ async fn pass_on<B: mail_proto::Backend>(
     let drained = engine
         .drain_outbox(cancel, now)
         .await
-        .map_err(|e| Failure::of("", &e))?;
+        .map_err(|e| PassFailure::of("", e))?;
     done.counts.outbox_settled += drained.outbox_settled;
     done.counts.submitted += drained.submitted;
     done.counts.appended += drained.appended;
@@ -1152,7 +1162,7 @@ async fn one_mailbox<B: mail_proto::Backend>(
     now: jiff::Timestamp,
     done: &mut Done,
     emit: Emit<'_>,
-) -> Result<(), Failure> {
+) -> Result<(), PassFailure> {
     let path = mailbox.path.as_str();
     let headers = |done: u32| Progress::Headers {
         mailbox: path.to_owned(),
@@ -1167,11 +1177,12 @@ async fn one_mailbox<B: mail_proto::Backend>(
         Err(e) => {
             // Classified while the error is still typed. By the time it reaches the user it
             // is prose, and prose is not something a loop can safely decide on.
-            let failure = Failure::of("", &e);
+            let (retry, said) = (e.retry(), format!("{path}: {e}"));
+            let failure = PassFailure::of("", e);
             if failure.refused.is_some() {
                 return Err(failure);
             }
-            done.trouble(Some(path), e.retry(), format!("{path}: {e}"));
+            done.trouble(Some(path), retry, said);
             return Ok(());
         }
     };
@@ -1267,8 +1278,13 @@ pub async fn folder_now_with(
     now: jiff::Timestamp,
     wanted: mail_runtime::wanted::Wanted,
 ) -> Result<PassEnd, CoreError> {
-    let account = connected_one(accounts, &mailbox.account)
-        .ok_or_else(|| gone(&store, &mailbox.account, CoreError::NoSuchAccount))?;
+    let account = connected_one(accounts, &mailbox.account).ok_or_else(|| {
+        gone(
+            &store,
+            &mailbox.account,
+            CoreError::from(AccountError::Gone),
+        )
+    })?;
     let access = access(&account.plan.incoming);
     let run = Run {
         store: &store,
@@ -1283,9 +1299,9 @@ pub async fn folder_now_with(
         return Err(pass_error(access::refusal(&run, "fetch one folder")));
     }
     if account.caps.labels == ServerLabels::Supported {
-        return Err(CoreError::FoldersAreLabels {
+        return Err(CoreError::from(AccountError::FoldersAreLabels {
             address: account.address,
-        });
+        }));
     }
     let done = access.folder_now(&run, &mailbox.path).await;
     Ok(ended(&account, done, None))
@@ -1297,7 +1313,7 @@ async fn fetch_folder<B: mail_proto::Backend>(
     engine: &mut AccountEngine<B>,
     run: &Run<'_>,
     path: &str,
-) -> Result<Done, Failure> {
+) -> Result<Done, PassFailure> {
     let mailbox = MailboxRef {
         account: run.account.id.clone(),
         path: path.to_owned(),
@@ -1476,12 +1492,12 @@ mod tests {
         PassEnd::Finished(Done::default().of(&configured_account()))
     }
 
-    fn failed_end(why: &str) -> PassEnd {
+    fn failed_end(why: &'static str) -> PassEnd {
         PassEnd::Failed {
             account: crate::support_tests::account(),
             address: "ada@example.test".to_owned(),
             retry: Retry::Now,
-            why: why.to_owned(),
+            error: Arc::new(PassError::KeyringUnreachable { why }),
             pause: crate::fetch::Pause::Unreachable,
             offer: None,
         }

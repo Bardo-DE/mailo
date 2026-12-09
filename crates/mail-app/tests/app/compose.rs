@@ -10,6 +10,7 @@ use jiff::{
 };
 use mail_cli::compose as words;
 use mail_core::compose;
+use mail_core::compose::DraftError;
 use mail_core::{SqliteStore, Store};
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
@@ -714,7 +715,7 @@ mod closing {
     fn close(store: &SqliteStore, editing: &Composing, now: Timestamp) -> Result<(), String> {
         let base = store.draft(editing.draft).map_err(|e| e.to_string())?;
         let edited = editing.apply_to(&base, now)?;
-        compose::save(store, &edited).map_err(String::from)
+        compose::save(store, &edited).map_err(|e| e.to_string())
     }
 
     #[test]
@@ -1573,7 +1574,6 @@ mod choosing_the_sender {
         let refused = compose::account_for(&store, None)
             .expect_err("a guess is not an answer")
             .to_string();
-        assert!(refused.contains("--from"), "{refused}");
         assert!(refused.contains("me@example.test"), "{refused}");
         assert!(refused.contains("work@example.test"), "{refused}");
     }
@@ -1812,7 +1812,7 @@ mod carrying_a_file {
         let refused = compose::detach(&store, draft, 3, at(22))
             .expect_err("there is no number 3")
             .to_string();
-        assert!(refused.contains("no number 3"), "{refused}");
+        assert!(refused.contains("no attachment number 3"), "{refused}");
     }
 
     #[test]
@@ -1958,7 +1958,7 @@ mod inline_images {
                     assert_eq!(part.cid.as_ref(), Some(&cid), "{name}");
                     assert!(compose::attached_to(&store, &stored).is_empty(), "{name}");
                 }
-                (Err(CoreError::NotAnInlineImage { .. }), None) => {}
+                (Err(CoreError::Draft(DraftError::NotAnInlineImage { .. })), None) => {}
                 (other, _) => panic!("{name}: {other:?}"),
             }
         }

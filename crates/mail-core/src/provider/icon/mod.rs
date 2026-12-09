@@ -76,7 +76,7 @@ impl Retryable for IconError {
             | IconError::Dimensions { .. }
             | IconError::NoFrame
             | IconError::Decode(_)
-            | IconError::NotHttps => Retry::Fatal(self.to_string()),
+            | IconError::NotHttps => Retry::Fatal,
         }
     }
 }

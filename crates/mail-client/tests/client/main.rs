@@ -615,7 +615,7 @@ fn counting() -> (mail_client::fetch::Seams, Arc<Mutex<Vec<AccountId>>>) {
         }),
         listen: Arc::new(|_, _, _, _, _| {
             Err(mail_logic::schedule::Lost {
-                retry: mail_domain::Retry::Fatal("no watch here".to_owned()),
+                retry: mail_domain::Retry::Fatal,
                 why: "no watch here".to_owned(),
             })
         }),

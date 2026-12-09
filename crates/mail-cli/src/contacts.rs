@@ -130,8 +130,7 @@ pub async fn run(mail: &Mail, command: &Contacts) -> Result<String, CoreError> {
             Ok(format!("removed {address}\n"))
         }
         Contacts::Import { path } => {
-            let bytes = std::fs::read(path)
-                .map_err(|e| CoreError::cannot(format!("read {}", path.display()), e))?;
+            let bytes = std::fs::read(path).map_err(CoreError::at(path))?;
             Ok(imported(&contacts::import(store, &bytes)?))
         }
         Contacts::Export { path } => {
@@ -139,8 +138,7 @@ pub async fn run(mail: &Mail, command: &Contacts) -> Result<String, CoreError> {
             match path {
                 None => Ok(text),
                 Some(path) => {
-                    std::fs::write(path, &text)
-                        .map_err(|e| CoreError::cannot(format!("write {}", path.display()), e))?;
+                    std::fs::write(path, &text).map_err(CoreError::at(path))?;
                     Ok(format!("wrote {}\n", path.display()))
                 }
             }

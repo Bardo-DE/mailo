@@ -6,6 +6,7 @@
 //! with `rules run`. Where the account's server takes Sieve, `mailo sieve push` puts the ones
 //! it can run there too; see [`server`].
 
+use crate::account::AccountError;
 use mail_logic::rules::ListedRule;
 
 pub mod block;
@@ -63,13 +64,18 @@ pub(crate) fn pick(
             let at = accounts
                 .iter()
                 .position(|a| a.address.eq_ignore_ascii_case(address))
-                .ok_or_else(|| CoreError::UnknownAccount(address.to_owned()))?;
+                .ok_or_else(|| {
+                    CoreError::from(AccountError::Unknown {
+                        address: address.to_owned(),
+                        known: Vec::new(),
+                    })
+                })?;
             Ok(accounts.swap_remove(at))
         }
         None => match accounts.len() {
             1 => Ok(accounts.remove(0)),
-            0 => Err(CoreError::AddAnAccountFirst),
-            _ => Err(CoreError::NameTheAccount),
+            0 => Err(CoreError::from(AccountError::NoAccounts)),
+            _ => Err(CoreError::from(AccountError::NotNamed)),
         },
     }
 }
@@ -271,11 +277,37 @@ fn named_rule(
         .rules(account.id.clone())?
         .into_iter()
         .find(|r| r.name == name)
-        .ok_or_else(|| CoreError::NoRuleNamed {
-            name: name.to_owned(),
-            address: account.address.clone(),
+        .ok_or_else(|| {
+            CoreError::from(RuleError::NoRuleNamed {
+                name: name.to_owned(),
+                address: account.address.clone(),
+            })
         })?;
     Ok((account, rule))
+}
+
+/// Why a rule, or a filter on the server, could not be made or changed.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum RuleError {
+    #[error("no rule {name:?} on {address}")]
+    NoRuleNamed { name: String, address: String },
+    /// A range of dates that ends before it begins.
+    #[error("the end of the range is before its start")]
+    EndBeforeStart,
+    /// An account has no ManageSieve server to speak to, and the reason why.
+    #[error("{address}: {why}")]
+    NoSieve {
+        address: String,
+        why: mail_proto::sieve::NoSieve,
+    },
+    /// A reply template was named and the account has none like it.
+    #[error("no template {0:?}")]
+    NoTemplate(String),
+    #[error("the server answered a status request with something else")]
+    StatusExpected,
+    #[error("{0:?} is not an address to block")]
+    NotAnAddressToBlock(String),
 }
 
 #[cfg(test)]

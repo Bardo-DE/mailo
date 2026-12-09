@@ -5,6 +5,7 @@
 //! the outbox, so a folder made on a train is there immediately and on the server after the
 //! next sync — or put back, if the server refuses it for good.
 
+use crate::account::AccountError;
 use mail_domain::folder::Refusal;
 
 use crate::error::{CoreError, Logged};
@@ -95,7 +96,7 @@ pub fn list(
 ) -> Result<Vec<AccountFolders>, CoreError> {
     let accounts = crate::sync::connected(accounts);
     if accounts.is_empty() {
-        return Err(CoreError::NoAccounts);
+        return Err(CoreError::from(AccountError::NoAccounts));
     }
     let mut out = Vec::new();
     for configured in accounts

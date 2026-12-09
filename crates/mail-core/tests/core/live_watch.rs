@@ -199,7 +199,7 @@ fn an_account_the_server_cannot_push_to_is_not_watched() {
     let rx = CancellationToken::new();
     let (handle, heard) = listening(store.clone(), rx);
     let lost = handle.join().unwrap().expect_err("nothing to wait on");
-    assert!(matches!(lost.retry, Retry::Fatal(_)), "{lost:?}");
+    assert!(matches!(lost.retry, Retry::Fatal), "{lost:?}");
     assert!(heard.lock().unwrap().is_empty());
     assert!(live::pushing(&store, &crate::support::accounts(&store)).is_empty());
 }

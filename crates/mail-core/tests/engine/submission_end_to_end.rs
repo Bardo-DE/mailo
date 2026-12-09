@@ -656,7 +656,7 @@ async fn a_submission_that_cannot_connect_is_retried_not_lost() {
 
     match it.store.draft(it.draft.id).unwrap().state {
         SendState::Failed { retry, .. } => assert!(
-            !matches!(retry, Retry::Fatal(_)),
+            !matches!(retry, Retry::Fatal),
             "a refused connection must not be fatal: {retry:?}"
         ),
         other => panic!("expected Failed with a retry, got {other:?}"),
@@ -888,7 +888,7 @@ async fn a_submission_told_to_wait_stays_queued_and_holds_back_what_follows() {
     assert_eq!(it.report.still_queued, 3);
     match &it.states[0].1 {
         SendState::Failed { retry, .. } => {
-            assert!(!matches!(retry, Retry::Fatal(_)), "{retry:?}");
+            assert!(!matches!(retry, Retry::Fatal), "{retry:?}");
         }
         other => panic!("{other:?}"),
     }
@@ -923,7 +923,7 @@ async fn a_submission_refused_for_good_is_dropped_with_its_reason_and_stops_the_
     assert_eq!(it.report.still_queued, 2);
     match &it.states[0].1 {
         SendState::Failed { retry, reason } => {
-            assert!(matches!(retry, Retry::Fatal(_)), "{retry:?}");
+            assert!(matches!(retry, Retry::Fatal), "{retry:?}");
             assert!(reason.contains("Sender refused"), "{reason}");
         }
         other => panic!("{other:?}"),

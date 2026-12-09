@@ -177,7 +177,6 @@ fn a_create_the_server_refuses_fails_permanently() {
         ),
         "{error:?}"
     );
-    assert!(matches!(error.retry(), Retry::Fatal(_)));
 }
 
 /// A rename onto a name that exists is not "already done": the folder being renamed is still
@@ -218,7 +217,16 @@ fn a_folder_the_server_says_holds_mail_is_not_deleted() {
     )
     .unwrap_err();
     assert!(error.to_string().contains("3 message"), "{error}");
-    assert!(matches!(error.retry(), Retry::Fatal(_)));
+    assert!(
+        matches!(
+            error,
+            ProtoError::Refused {
+                kind: Refusal::Permanent,
+                ..
+            }
+        ),
+        "{error:?}"
+    );
 }
 
 /// A server that does not say how much is in there is not taken to mean nothing is.

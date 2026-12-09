@@ -8,9 +8,9 @@
 //! passes all failed told nobody, never found that its windows had gone, and ran out of file
 //! descriptors.)
 
+use super::IpcError;
 use super::wire::{self, Mismatch, Request, Response};
 use interprocess::local_socket::traits::Stream as _;
-use mail_core::CoreError;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::time::Duration;
 
@@ -124,10 +124,12 @@ pub(crate) fn pong() -> Response {
 }
 
 /// Write one message on `stream`.
-pub(crate) fn say(stream: &mut super::local::Stream, response: Response) -> Result<(), CoreError> {
+pub(crate) fn say(stream: &mut super::local::Stream, response: Response) -> Result<(), IpcError> {
     let text = wire::line(response)?;
-    stream.write_all(text.as_bytes())?;
-    Ok(stream.flush()?)
+    stream
+        .write_all(text.as_bytes())
+        .map_err(IpcError::Unreachable)?;
+    stream.flush().map_err(IpcError::Unreachable)
 }
 
 #[cfg(test)]

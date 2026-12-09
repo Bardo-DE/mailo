@@ -142,7 +142,7 @@ fn an_upload_replaced_while_it_ran_settles_into_nothing() {
                 running,
                 Settle::Failed {
                     reason: "gone".to_owned(),
-                    retry: Retry::Fatal("gone".to_owned()),
+                    retry: Retry::Fatal,
                 },
                 at(3),
             )

@@ -121,8 +121,6 @@ fn without_uidplus_nothing_is_marked_and_the_refusal_says_why() {
         panic!("{err:?}");
     };
     assert!(why.contains("UIDPLUS"), "{why}");
-    // Fatal, so the outbox stops and tells the user rather than retrying.
-    assert!(matches!(err.retry(), Retry::Fatal(_)), "{err:?}");
 }
 
 #[test]

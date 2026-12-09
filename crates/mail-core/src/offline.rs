@@ -17,6 +17,8 @@
 //! account id, as `spaces.json` keys whose mail a Space shows; an id the database no longer has
 //! is simply never asked about.
 
+use crate::account::AccountError;
+use crate::config::ConfigError;
 use crate::config::{json_damage, read_json, write_json};
 use crate::error::CoreError;
 use mail_domain::AccountId;
@@ -47,10 +49,10 @@ pub fn save(dir: &Path, account: AccountId, keep: Keep) -> Result<(), CoreError>
 /// rule for a file that cannot be read holds for every choice.
 pub fn change(dir: &Path, edit: impl FnOnce(Kept) -> Kept) -> Result<(), CoreError> {
     if let Some(why) = damage(dir) {
-        return Err(CoreError::Damaged {
+        return Err(CoreError::from(ConfigError::Damaged {
             path: dir.join(FILE_NAME),
             why,
-        });
+        }));
     }
     write_json(dir, FILE_NAME, &edit(load(dir)))
 }
@@ -118,14 +120,17 @@ pub fn standing(
                 .filter(|(_, a)| a.eq_ignore_ascii_case(address))
                 .collect();
             if found.is_empty() {
-                return Err(CoreError::UnknownAccount(address.to_owned()));
+                return Err(CoreError::from(AccountError::Unknown {
+                    address: address.to_owned(),
+                    known: Vec::new(),
+                }));
             }
             found
         }
     };
     if let Some(keep) = set {
         let Some(dir) = dir else {
-            return Err(CoreError::NoConfigDir);
+            return Err(CoreError::from(ConfigError::NoConfigDir));
         };
         for (id, _) in &chosen {
             save(dir, id.clone(), keep)?;
@@ -248,7 +253,7 @@ mod tests {
         assert!(damage(dir.path()).is_some());
         assert!(matches!(
             save(dir.path(), acct_ada(), Keep::Everything),
-            Err(CoreError::Damaged { .. })
+            Err(CoreError::Config(ConfigError::Damaged { .. }))
         ));
         assert_eq!(
             std::fs::read(dir.path().join(FILE_NAME)).unwrap(),

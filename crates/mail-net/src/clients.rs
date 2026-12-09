@@ -14,7 +14,6 @@
 //! can add a root it trusts; [`build`] is the one place a build failure becomes a [`NetError`].
 
 use crate::NetError;
-use crate::error::Failure;
 use reqwest::redirect::{Attempt, Policy};
 
 /// What a client does with a redirect.
@@ -98,5 +97,5 @@ pub fn proxied_public_builder(
 pub fn build(builder: reqwest::ClientBuilder) -> Result<reqwest::Client, NetError> {
     builder
         .build()
-        .map_err(|e| NetError::Connect(Failure::new("cannot build an HTTP client", e)))
+        .map_err(|e| NetError::connect("cannot build an HTTP client", e))
 }

@@ -20,7 +20,6 @@ use account_oauth::ClientRegistry;
 use account_provider::{
     ClientChannel, ClientEntry, ClientId, ClientsFile, Issuer, IssuerEndpoints, parse_clients,
 };
-use mail_net::Failure;
 use std::path::{Path, PathBuf};
 
 /// The channel mailo's ids are registered for. mailo has no build channels of its own.
@@ -75,9 +74,11 @@ pub fn load(files: &Files) -> Result<ClientRegistry, CredentialError> {
     if let Some(path) = &files.legacy
         && let Some(text) = text(path)?
     {
-        let legacy = account_oauth::from_mailo(&text, CHANNEL).map_err(|e| {
-            CredentialError::Secrets(Failure::new(format!("{}: unreadable", path.display()), e))
-        })?;
+        let legacy =
+            account_oauth::from_mailo(&text, CHANNEL).map_err(|e| CredentialError::Unreadable {
+                path: path.clone(),
+                source: e.into(),
+            })?;
         for entry in legacy.clients {
             let covered = |file: &ClientsFile| {
                 file.clients
@@ -156,9 +157,7 @@ pub fn endpoints(client: &ClientEntry) -> Result<IssuerEndpoints, CredentialErro
                 revoke: None,
             })
         }
-        other => Err(CredentialError::Secrets(Failure::said(format!(
-            "mailo has no mail sign-in through {other:?}"
-        )))),
+        other => Err(CredentialError::NoMailSignIn(other)),
     }
 }
 
@@ -179,16 +178,17 @@ pub fn remember(
     let mut rows: Vec<serde_json::Value> = match text(path)? {
         None => Vec::new(),
         Some(text) => {
-            let file: serde_json::Value = serde_json::from_str(&text).map_err(|e| {
-                CredentialError::Secrets(Failure::new(format!("{}: unreadable", path.display()), e))
-            })?;
+            let file: serde_json::Value =
+                serde_json::from_str(&text).map_err(|e| CredentialError::Unreadable {
+                    path: path.to_owned(),
+                    source: e.into(),
+                })?;
             file.get("registrations")
                 .and_then(|r| r.as_array().cloned())
                 .unwrap_or_default()
         }
     };
-    let issuer_name = serde_json::to_value(issuer)
-        .map_err(|e| CredentialError::Secrets(Failure::new("cannot encode the registry", e)))?;
+    let issuer_name = serde_json::to_value(issuer).map_err(CredentialError::Encode)?;
     let mut row = serde_json::json!({ "issuer": issuer_name, "client_id": client_id });
     if let Some(secret) = client_secret {
         row["client_secret"] = secret.into();
@@ -201,10 +201,12 @@ pub fn remember(
         None => rows.push(row),
     }
     let body = serde_json::to_string_pretty(&serde_json::json!({ "registrations": rows }))
-        .map_err(|e| CredentialError::Secrets(Failure::new("cannot encode the registry", e)))?;
+        .map_err(CredentialError::Encode)?;
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| CredentialError::Io(Failure::new(parent.display().to_string(), e)))?;
+        std::fs::create_dir_all(parent).map_err(|source| CredentialError::Io {
+            path: parent.to_owned(),
+            source,
+        })?;
     }
     // Owner-only, as it always was: the application secret in here is not the user's credential,
     // but a config file nobody else can read costs nothing and removes the question. Written
@@ -212,17 +214,27 @@ pub fn remember(
     // lost.
     {
         use std::io::Write as _;
-        let mut file = atomic_write_file::AtomicWriteFile::open(path)
-            .map_err(|e| CredentialError::Io(Failure::new(path.display().to_string(), e)))?;
+        let mut file = atomic_write_file::AtomicWriteFile::open(path).map_err(|source| {
+            CredentialError::Io {
+                path: path.to_owned(),
+                source,
+            }
+        })?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;
             file.set_permissions(std::fs::Permissions::from_mode(0o600))
-                .map_err(|e| CredentialError::Io(Failure::new(path.display().to_string(), e)))?;
+                .map_err(|source| CredentialError::Io {
+                    path: path.to_owned(),
+                    source,
+                })?;
         }
         file.write_all(body.as_bytes())
             .and_then(|()| file.commit())
-            .map_err(|e| CredentialError::Io(Failure::new(path.display().to_string(), e)))?;
+            .map_err(|source| CredentialError::Io {
+                path: path.to_owned(),
+                source,
+            })?;
     }
     Ok(Some(path.to_owned()))
 }
@@ -231,10 +243,10 @@ fn text(path: &Path) -> Result<Option<String>, CredentialError> {
     match std::fs::read_to_string(path) {
         Ok(text) => Ok(Some(text)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(CredentialError::Io(Failure::new(
-            path.display().to_string(),
-            e,
-        ))),
+        Err(source) => Err(CredentialError::Io {
+            path: path.to_owned(),
+            source,
+        }),
     }
 }
 
@@ -244,8 +256,9 @@ fn read(path: Option<&Path>) -> Result<ClientsFile, CredentialError> {
     };
     match text(path)? {
         None => Ok(ClientsFile::default()),
-        Some(text) => parse_clients(&text).map_err(|e| {
-            CredentialError::Secrets(Failure::new(format!("{}: unreadable", path.display()), e))
+        Some(text) => parse_clients(&text).map_err(|e| CredentialError::Unreadable {
+            path: path.to_owned(),
+            source: e.into(),
         }),
     }
 }

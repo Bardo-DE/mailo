@@ -10,8 +10,8 @@
 use super::JmapEngine;
 use crate::pass::due_alarm;
 use crate::{RuntimeError, Woke};
+use mail_net::NetError;
 use mail_net::clients::Redirects;
-use mail_net::{Failure, NetError};
 use mail_proto::jmap::{EventKind, EventStream, StateChange};
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
@@ -107,7 +107,7 @@ impl JmapEngine {
                 () = self.clock.sleep_until(deadline) => return Ok(false),
             };
             let Some(bytes) =
-                chunk.map_err(|e| RuntimeError::Net(NetError::Io(Failure::new("JMAP push", e))))?
+                chunk.map_err(|e| RuntimeError::Net(NetError::connect("JMAP push", e)))?
             else {
                 return Ok(false);
             };

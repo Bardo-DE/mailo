@@ -74,7 +74,7 @@ pub fn prepare(command: Option<Command>) -> Result<Prepared, String> {
                 command,
                 |domain: &str| {
                     mail_os::process::block_on(mail_core::discover::find_jmap(domain))
-                        .map_err(String::from)
+                        .map_err(crate::remedy::error)
                 },
                 super::discover::Terminal::of_stdin(),
                 say,
@@ -246,7 +246,8 @@ pub fn execute(
         let download = |section: &mail_domain::Section| {
             mail_os::process::block_on(mail.sync().fetch_part(*message, section))
         };
-        let path = mail_core::attach::fetch_and_save(&store, *message, *index, dir, download)?;
+        let path = mail_core::attach::fetch_and_save(&store, *message, *index, dir, download)
+            .map_err(super::remedy::error)?;
         println!("{}", super::attach::saved(&path));
         return Ok(());
     }

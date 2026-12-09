@@ -6,13 +6,13 @@
 
 use crate::RuntimeError;
 use crate::crypto::to_domain;
+use crate::error::{KeyKind, UnusableCredential};
 use email_crypto::openpgp::{Fingerprint, SecretKey};
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::KeySource;
 use mail_domain::autocrypt::{self, effective_date};
 use mail_domain::signing::{SigningKeyId, SigningKeyRef, SigningSecret};
-use mail_net::Failure;
 use mail_secrets::Vault;
 use mail_store::Store;
 
@@ -32,9 +32,11 @@ pub fn secret_key(
     match secrets.signing_key(&entry(account, fingerprint))? {
         SigningSecret::OpenPgp(armored) => Ok(SecretKey::from_armored_str(&armored)?),
         SigningSecret::SmimeKey(_) | SigningSecret::Relay(_) => {
-            Err(RuntimeError::Secrets(Failure::said(format!(
-                "the keyring entry for OpenPGP key {fingerprint} holds something else"
-            ))))
+            Err(UnusableCredential::HoldsSomethingElse {
+                kind: KeyKind::OpenPgp,
+                fingerprint: fingerprint.to_string(),
+            }
+            .into())
         }
     }
 }

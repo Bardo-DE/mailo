@@ -21,12 +21,8 @@ impl crate::mail::SyncOps<'_> {
     /// Download one message's body and store it, so the reader's next read shows it.
     pub async fn fetch_body(&self, message: mail_domain::MessageId) -> Result<(), (Retry, String)> {
         let mail = self.0;
-        let registry = mail
-            .clients()
-            .map_err(|e| (Retry::Fatal(e.to_string()), e.to_string()))?;
-        let accounts = mail
-            .roster()
-            .map_err(|e| (Retry::Fatal(e.to_string()), e.to_string()))?;
+        let registry = mail.clients().map_err(|e| (Retry::Fatal, e.to_string()))?;
+        let accounts = mail.roster().map_err(|e| (Retry::Fatal, e.to_string()))?;
         fetch_body_with(
             mail.store().clone(),
             mail.vault(),
@@ -49,7 +45,7 @@ pub async fn fetch_body_with(
     now: jiff::Timestamp,
 ) -> Result<(), (Retry, String)> {
     use mail_store::Store as _;
-    let fatal = |why: String| (Retry::Fatal(why.clone()), why);
+    let fatal = |why: String| (Retry::Fatal, why);
     let owner = store
         .message(message)
         .map_err(|e| fatal(e.to_string()))?
@@ -71,5 +67,5 @@ pub async fn fetch_body_with(
     access(&account.plan.incoming)
         .body(&run, message)
         .await
-        .map_err(|f| (f.retry, f.why))
+        .map_err(|f| (f.retry, f.error.to_string()))
 }

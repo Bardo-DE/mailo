@@ -2,6 +2,7 @@
 //! value out, so that what decides never reads either itself.
 
 use crate::error::{CoreError, Logged};
+use crate::sync::SyncError;
 use mail_logic::accounts::{Account, Accounts, Prefs, Settings};
 use mail_logic::act::ThreadView;
 use mail_store::{SqliteStore, Store};
@@ -53,16 +54,16 @@ fn read_one(
     settings: &Settings,
 ) -> Result<Account, CoreError> {
     let address = stored.address;
-    let plan = stored.plan.map_err(|e| CoreError::PlanUnreadable {
+    let plan = stored.plan.map_err(|source| SyncError::PlanUnreadable {
         address: address.clone(),
-        why: crate::sync::why(&e),
+        source,
     })?;
     let caps = stored
         .caps
         .map(|caps| {
-            caps.map_err(|e| CoreError::CapsUnreadable {
+            caps.map_err(|source| SyncError::CapsUnreadable {
                 address: address.clone(),
-                why: crate::sync::why(&e),
+                source,
             })
         })
         .transpose()?;
@@ -286,10 +287,7 @@ pub fn sending(
     // an argument rather than reading anything.
     let mut parts = Vec::with_capacity(draft.attachments.len());
     for attachment in &draft.attachments {
-        let bytes = store
-            .blobs()
-            .get(attachment.blob)
-            .map_err(|e| CoreError::context(format!("attachment {}", attachment.name), e))?;
+        let bytes = store.blobs().get(attachment.blob)?;
         let bytes = match crate::compose::sized(&bytes, pictures) {
             std::borrow::Cow::Owned(smaller) => smaller,
             std::borrow::Cow::Borrowed(_) => bytes,

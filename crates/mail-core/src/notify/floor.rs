@@ -24,5 +24,5 @@ pub fn armed(
 ) -> Result<Timestamp, CoreError> {
     store
         .arm_notify_floor(account, now)
-        .map_err(|e| CoreError::cannot("arm notifications", e))
+        .map_err(CoreError::from)
 }

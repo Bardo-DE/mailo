@@ -1,6 +1,6 @@
 //! What every operation on one account's server starts from, and the sign-in they all begin with.
 
-use super::report::Failure;
+use super::report::PassFailure;
 use super::{Configured, Mode, clock_for, renewal_for, renewed_typed, stored_credential};
 use mail_secrets::{ClientRegistry, Held, TokenSource};
 use mail_store::SqliteStore;
@@ -34,7 +34,7 @@ pub(crate) struct Signed {
 /// make the source that keeps it renewed.
 ///
 /// `mode` is where the renewal reads the clock ([`clock_for`]).
-pub(crate) async fn signed_in(run: &Run<'_>, mode: Mode) -> Result<Signed, Failure> {
+pub(crate) async fn signed_in(run: &Run<'_>, mode: Mode) -> Result<Signed, PassFailure> {
     let stored = stored_credential(run.account, &run.secrets).await?;
     let credential =
         renewed_typed(run.account, stored, &run.secrets, run.registry, run.now).await?;

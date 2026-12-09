@@ -6,7 +6,7 @@
 
 use crate::NetError;
 use crate::deflate::Deflate;
-use crate::error::{Failure, within};
+use crate::error::{TlsError, within};
 use account_client::AuthenticatedStream;
 use account_core::stream::{ByteStream, DuplexEnd};
 use mail_domain::Tls;
@@ -68,8 +68,6 @@ pub struct Transport {
     inflated: Vec<u8>,
 }
 
-const RELAYED: &str = "a relay's connection is already secured by the relay";
-
 /// Have the kernel probe `tcp` when it has been quiet for [`KEEPALIVE_IDLE`].
 ///
 /// Best effort: a system that refuses the option still has the read deadlines in
@@ -115,15 +113,15 @@ impl Transport {
     pub async fn connect(host: &str, port: u16, tls: Tls) -> Result<Self, NetError> {
         #[cfg(not(any(test, feature = "testing")))]
         if tls == Tls::Plaintext {
-            return Err(NetError::Tls(Failure::said(format!(
-                "refusing to sign in to {host}:{port} without TLS: a password or token would \
-                 cross the network in the clear"
-            ))));
+            return Err(NetError::Tls(TlsError::Plaintext {
+                host: host.to_owned(),
+                port,
+            }));
         }
         let tcp = within(OPENING, "connecting", async {
             TcpStream::connect((host, port))
                 .await
-                .map_err(|e| NetError::Connect(Failure::new(format!("{host}:{port}"), e)))
+                .map_err(|e| NetError::connect(format!("{host}:{port}"), e))
         })
         .await?;
         // Mail is request/response and latency-sensitive; waiting to coalesce a 20-byte command
@@ -147,11 +145,8 @@ impl Transport {
             #[cfg(unix)]
             AuthenticatedStream::Fd(fd) => {
                 let socket = std::os::unix::net::UnixStream::from(fd);
-                socket
-                    .set_nonblocking(true)
-                    .map_err(|e| NetError::Io(Failure::new("the relay's socket", e)))?;
-                let socket = tokio::net::UnixStream::from_std(socket)
-                    .map_err(|e| NetError::Io(Failure::new("the relay's socket", e)))?;
+                socket.set_nonblocking(true).map_err(NetError::Io)?;
+                let socket = tokio::net::UnixStream::from_std(socket).map_err(NetError::Io)?;
                 Stream::Relay(socket)
             }
             AuthenticatedStream::Memory(end) => Stream::Memory(end),
@@ -171,17 +166,17 @@ impl Transport {
             #[cfg(unix)]
             other @ Stream::Relay(_) => {
                 self.stream = other;
-                Err(NetError::Tls(Failure::said(RELAYED)))
+                Err(NetError::Tls(TlsError::Relayed))
             }
             other @ Stream::Memory(_) => {
                 self.stream = other;
-                Err(NetError::Tls(Failure::said(RELAYED)))
+                Err(NetError::Tls(TlsError::Relayed))
             }
             // Upgrading twice is a bug in the caller, not a condition to tolerate silently.
             // Put the stream back so the error does not also destroy the connection.
             other => {
                 self.stream = other;
-                Err(NetError::Tls(Failure::said("already upgraded")))
+                Err(NetError::Tls(TlsError::AlreadyUpgraded))
             }
         }
     }
@@ -190,16 +185,23 @@ impl Transport {
         // Here rather than in `connect`, because `upgrade` secures a connection too and this is
         // the one place that touches rustls at all. One configuration for all of them, with the
         // system's verifier and no way to disable verification (`crate::roots`).
-        let config = crate::roots::client_config()
-            .map_err(|e| NetError::Tls(Failure::new("the TLS configuration", e)))?;
+        let config =
+            crate::roots::client_config().map_err(|e| NetError::Tls(TlsError::Config(e)))?;
         let name = rustls_pki_types::ServerName::try_from(host.to_owned()).map_err(|_| {
-            NetError::Tls(Failure::said(format!("{host} is not a valid server name")))
+            NetError::Tls(TlsError::BadServerName {
+                host: host.to_owned(),
+            })
         })?;
         within(OPENING, "securing the connection", async {
             TlsConnector::from(config)
                 .connect(name, tcp)
                 .await
-                .map_err(|e| NetError::Tls(Failure::new(host.to_string(), e)))
+                .map_err(|e| {
+                    NetError::Tls(TlsError::Handshake {
+                        host: host.to_owned(),
+                        source: e,
+                    })
+                })
         })
         .await
     }
@@ -219,9 +221,7 @@ impl Transport {
                 let mut deflate = Box::new(Deflate::new());
                 // Read with the `OK`, so not on the socket any more.
                 if !leftover.is_empty() {
-                    self.inflated = deflate
-                        .inflate(leftover)
-                        .map_err(|e| NetError::Io(Failure::caused(e)))?;
+                    self.inflated = deflate.inflate(leftover).map_err(NetError::Io)?;
                 }
                 self.deflate = Some(deflate);
                 Ok(None)
@@ -244,9 +244,7 @@ impl Transport {
     async fn write_all(&mut self, bytes: &[u8]) -> Result<(), NetError> {
         match &mut self.deflate {
             Some(deflate) => {
-                let squeezed = deflate
-                    .compress(bytes)
-                    .map_err(|e| NetError::Io(Failure::caused(e)))?;
+                let squeezed = deflate.compress(bytes).map_err(NetError::Io)?;
                 self.write_raw(&squeezed).await
             }
             None => self.write_raw(bytes).await,
@@ -261,10 +259,10 @@ impl Transport {
             Stream::Relay(s) => s.write_all(bytes).await,
             Stream::Memory(s) => ByteStream::write_all(s, bytes).await,
             Stream::Upgrading => {
-                return Err(NetError::Tls(Failure::said("transport used mid-upgrade")));
+                return Err(NetError::Tls(TlsError::MidUpgrade));
             }
         }
-        .map_err(|e| NetError::Io(Failure::caused(e)))
+        .map_err(NetError::Io)
     }
 
     async fn read(&mut self, buf: &mut [u8]) -> Result<usize, NetError> {
@@ -279,9 +277,7 @@ impl Transport {
                 return Ok(0);
             }
             if let Some(deflate) = &mut self.deflate {
-                self.inflated = deflate
-                    .inflate(&raw[..n])
-                    .map_err(|e| NetError::Io(Failure::caused(e)))?;
+                self.inflated = deflate.inflate(&raw[..n]).map_err(NetError::Io)?;
             }
         }
         let n = buf.len().min(self.inflated.len());
@@ -298,9 +294,9 @@ impl Transport {
             Stream::Relay(s) => s.read(buf).await,
             Stream::Memory(s) => ByteStream::read(s, buf).await,
             Stream::Upgrading => {
-                return Err(NetError::Tls(Failure::said("transport used mid-upgrade")));
+                return Err(NetError::Tls(TlsError::MidUpgrade));
             }
         }
-        .map_err(|e| NetError::Io(Failure::caused(e)))
+        .map_err(NetError::Io)
     }
 }

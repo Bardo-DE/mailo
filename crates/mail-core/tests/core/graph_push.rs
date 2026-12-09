@@ -809,7 +809,7 @@ fn a_graph_account_without_a_relay_is_polled() {
         &|_| {},
     ))
     .unwrap_err();
-    assert!(matches!(lost.retry, Retry::Fatal(_)), "{lost:?}");
+    assert!(matches!(lost.retry, Retry::Fatal), "{lost:?}");
 
     // A relay set makes it pushed to; cleared, polled again.
     graph_push::set_relay(&store, account(), "https://relay.example.test/").unwrap();

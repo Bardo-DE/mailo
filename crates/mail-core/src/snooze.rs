@@ -9,6 +9,7 @@
 
 use crate::error::CoreError;
 use crate::error::Logged;
+use crate::message::MessageError;
 use jiff::Timestamp;
 use mail_domain::{
     Filter, Message, Op, PageReq, Property, Query, Snooze, Sort, SortDir, Target, ThreadId,
@@ -120,7 +121,7 @@ pub(crate) fn apply(
             .filter_map(|id| store.message(*id).or_log("a message could not be read"))
             .collect();
         if messages.is_empty() {
-            return Err(CoreError::EmptyConversation);
+            return Err(CoreError::from(MessageError::EmptyConversation));
         }
         let views = [mail_logic::act::ThreadView {
             thread: view,

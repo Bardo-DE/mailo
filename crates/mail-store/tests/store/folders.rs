@@ -335,7 +335,7 @@ fn a_refused_create_is_taken_back() {
                 queued,
                 Settle::Failed {
                     reason: "NO [CANNOT] Invalid name".to_owned(),
-                    retry: Retry::Fatal("NO".to_owned()),
+                    retry: Retry::Fatal,
                 },
                 at(1),
             )

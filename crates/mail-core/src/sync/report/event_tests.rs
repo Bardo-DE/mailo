@@ -1,9 +1,11 @@
 use super::{AccountReport, Counts, PassEnd, Progress, outcome};
 use crate::fetch::{Count, Effect, Event, First, Link, Pause, Step, Trouble, step};
 use crate::support_tests::account;
+use crate::sync::error::PassError;
 use mail_domain::AccountId;
 use mail_domain::Retry;
 use mail_domain::id::account_id_from_uuid;
+use std::sync::Arc;
 use std::time::Duration;
 
 fn acct_other() -> AccountId {
@@ -115,13 +117,13 @@ fn how_a_pass_ended_is_what_the_link_hears() {
             "a folder that failed is kept, in words",
             finished(vec![found(
                 Some("Archive"),
-                Retry::Fatal("cannot select".into()),
+                Retry::Fatal,
                 Some("Archive: cannot select"),
             )]),
             Event::Finished {
                 trouble: vec![Trouble {
                     mailbox: Some("Archive".into()),
-                    retry: Retry::Fatal("cannot select".into()),
+                    retry: Retry::Fatal,
                     why: Some("Archive: cannot select".into()),
                 }],
             },
@@ -167,7 +169,9 @@ fn how_a_pass_ended_is_what_the_link_hears() {
                 account: account(),
                 address: "a".into(),
                 retry: Retry::After(secs(5)),
-                why: "cannot connect".into(),
+                error: Arc::new(PassError::KeyringUnreachable {
+                    why: "cannot connect",
+                }),
                 pause: Pause::Unreachable,
                 offer: None,
             },
@@ -197,7 +201,7 @@ fn a_whole_run_is_read_for_the_account_that_asked() {
         account: acct_other(),
         address: "b".into(),
         retry: Retry::NeedsReauth,
-        why: "not yours".into(),
+        error: Arc::new(PassError::KeyringUnreachable { why: "not yours" }),
         pause: Pause::ServerBusy,
         offer: None,
     };

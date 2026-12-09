@@ -11,6 +11,7 @@
 //! ([`graph_offer`]), and the person chooses it.
 
 use super::{Added, Credentials, Receive, Requested, add_receiving, microsoft_account_of};
+use crate::account::AccountError;
 use crate::error::CoreError;
 use mail_domain::AccountId;
 use mail_domain::presets::MicrosoftAccount;
@@ -54,12 +55,12 @@ pub async fn switch_to_graph(
 ) -> Result<Added, CoreError> {
     let stored = store
         .account(account.clone())?
-        .ok_or(CoreError::AccountGone)?;
+        .ok_or(CoreError::from(AccountError::Gone))?;
     let plan = stored.plan?;
     if graph_offer(&plan).is_none() {
-        return Err(CoreError::NotMicrosoftImap {
+        return Err(CoreError::from(AccountError::NotMicrosoftImap {
             address: stored.address,
-        });
+        }));
     }
     store.forget_addresses(account.clone())?;
     if plan.outgoing == Outgoing::Graph {
@@ -69,8 +70,7 @@ pub async fn switch_to_graph(
                 &account,
                 mail_secrets::Slot::OutgoingPassword,
             ))
-            .await
-            .map_err(|e| CoreError::cannot("forget the Graph sign-in for sending", e))?;
+            .await?;
     }
     // `--microsoft --receive graph`: named, so an account on IMAP is moved, as asked.
     add_receiving(
@@ -327,7 +327,10 @@ mod tests {
             },
         ));
         assert!(
-            matches!(refused, Err(CoreError::NotMicrosoftImap { .. })),
+            matches!(
+                refused,
+                Err(CoreError::Account(AccountError::NotMicrosoftImap { .. }))
+            ),
             "{refused:?}"
         );
         let kept = store

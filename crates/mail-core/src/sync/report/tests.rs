@@ -1,7 +1,9 @@
 use super::*;
 use crate::support_tests::{account, caps, now, with_password};
+use crate::sync::error::PassError;
 use crate::sync::run_with;
 use mail_domain::*;
+use mail_net::NetError;
 use mail_secrets::ClientRegistry;
 use mail_store::SqliteStore;
 use std::sync::Arc;
@@ -46,11 +48,11 @@ async fn a_missing_credential_fails_the_account_as_needing_a_sign_in() {
     )
     .await
     .unwrap();
-    let [PassEnd::Failed { retry, why, .. }] = ends.as_slice() else {
+    let [PassEnd::Failed { retry, error, .. }] = ends.as_slice() else {
         panic!("one failed account expected: {ends:?}");
     };
     assert_eq!(*retry, Retry::NeedsReauth);
-    assert!(why.contains("no credential stored"), "{why}");
+    assert!(matches!(**error, PassError::NoCredential { .. }), "{error}");
 }
 
 #[tokio::test]
@@ -187,12 +189,15 @@ fn each_failure_says_what_kind_of_wait_it_asks_for() {
     let cases: Vec<(&str, RuntimeError, Pause)> = vec![
         (
             "refused connection",
-            RuntimeError::Net(NetError::Connect("refused".into())),
+            RuntimeError::Net(NetError::connect(
+                "refused",
+                std::io::Error::other("refused"),
+            )),
             Pause::Unreachable,
         ),
         (
             "dropped socket",
-            RuntimeError::Net(NetError::Io("reset".into())),
+            RuntimeError::Net(NetError::Io(std::io::Error::other("reset"))),
             Pause::Unreachable,
         ),
         (
@@ -241,13 +246,10 @@ fn each_failure_says_what_kind_of_wait_it_asks_for() {
     for (name, error, expected) in cases {
         assert_eq!(error.pause(), expected, "{name}");
         // And it travels with the decision, through the constructor a pass uses.
-        let failure = Failure::of("", &error);
-        assert_eq!(failure.pause, expected, "{name}: Failure::of");
-        assert_eq!(
-            failure.retry,
-            error.retry(),
-            "{name}: the decision is unchanged"
-        );
+        let retry = error.retry();
+        let failure = PassFailure::of("", error);
+        assert_eq!(failure.pause, expected, "{name}: PassFailure::of");
+        assert_eq!(failure.retry, retry, "{name}: the decision is unchanged");
     }
 }
 
@@ -260,7 +262,7 @@ fn a_stalled_pass_leaves_the_account_waiting_with_a_wake() {
         doing: "waiting for its answer",
         after: std::time::Duration::from_secs(240),
     });
-    let failure = Failure::of("", &error);
+    let failure = PassFailure::of("", error);
     let syncing = Link::Syncing {
         first: First::No,
         step: Step::Headers {
@@ -271,7 +273,7 @@ fn a_stalled_pass_leaves_the_account_waiting_with_a_wake() {
     };
     let event = Event::Failed {
         retry: failure.retry,
-        why: failure.why,
+        why: failure.error.to_string(),
         pause: failure.pause,
     };
     let every = std::time::Duration::from_secs(300);
@@ -312,7 +314,7 @@ fn what_a_pass_asks_is_the_same_whichever_way_it_is_read() {
         ("nothing", vec![], None, None, 0),
         (
             "an ordinary retry and a fatal one decide nothing for the caller",
-            vec![Retry::Now, Retry::Fatal("x".into())],
+            vec![Retry::Now, Retry::Fatal],
             None,
             None,
             0,

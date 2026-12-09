@@ -2,7 +2,7 @@
 
 use super::{Access, Answer, Pass, Wait};
 use crate::sync::live::{lost, pushes, unsupported};
-use crate::sync::report::{Done, Failure};
+use crate::sync::report::{Done, PassFailure};
 use crate::sync::run::{Run, signed_in};
 use crate::sync::{Mode, poll_floor};
 use mail_domain::{Filter, Folder, JMAP_ALL, LabelId, MailboxRef};
@@ -20,7 +20,7 @@ pub(crate) struct Jmap;
 /// An engine for `run`'s account.
 ///
 /// It reads its credential itself, so it asks for nothing signed in: that is [`Jmap::pass`]'s.
-pub(super) fn engine(run: &Run<'_>) -> Result<JmapEngine, Failure> {
+pub(super) fn engine(run: &Run<'_>) -> Result<JmapEngine, PassFailure> {
     JmapEngine::new(
         run.account.id.clone(),
         run.account.plan.clone(),
@@ -28,7 +28,7 @@ pub(super) fn engine(run: &Run<'_>) -> Result<JmapEngine, Failure> {
         run.secrets.clone(),
     )
     .map(|engine| engine.with_wanted(run.wanted.clone()))
-    .map_err(|e| Failure::of("", &e))
+    .map_err(|e| PassFailure::of("", e))
 }
 
 impl Access for Jmap {
@@ -52,16 +52,15 @@ impl Access for Jmap {
             engine(run)?
                 .search_jmap(filter, labels, run.now)
                 .await
-                .map_err(|e| Failure::of("the server was not searched: ", &e))
+                .map_err(|e| PassFailure::of("the server was not searched: ", e))
         })
     }
 
     fn quota<'a>(&'a self, run: &'a Run<'a>) -> Answer<'a, Option<Storage>> {
         Box::pin(async move {
-            engine(run)?
-                .quota_jmap()
-                .await
-                .map_err(|e| Failure::of("the server did not say how much storage is used: ", &e))
+            engine(run)?.quota_jmap().await.map_err(|e| {
+                PassFailure::of("the server did not say how much storage is used: ", e)
+            })
         })
     }
 

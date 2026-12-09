@@ -1,11 +1,14 @@
 //! Runtime failures.
 
 use mail_domain::{Retry, Retryable};
-use mail_net::{Failure, NetError};
+use mail_net::NetError;
+use mail_proto::{ProtoError, Refusal};
 use mail_secrets::{CredentialError, SecretTrouble, VaultError};
+use std::time::Duration;
 
 /// Something went wrong outside the protocol machines.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum RuntimeError {
     /// A failure on the wire: a connection, a handshake, a request, a stall, or a transport that
     /// cannot do what was asked. It is [`NetError`]'s, and answers [`Retryable::retry`] as it does.
@@ -19,8 +22,13 @@ pub enum RuntimeError {
     Compose(#[from] mail_mime::MimeError),
     #[error("cryptography: {0}")]
     Crypto(#[from] email_crypto::Error),
-    #[error("secret store: {0}")]
-    Secrets(#[source] Failure),
+    /// A credential could not be read, kept, renewed or minted. What it asks of the person is
+    /// [`SecretTrouble::of`]'s to say.
+    #[error(transparent)]
+    Credential(CredentialError),
+    /// The credential kept for the account is not the kind this needs.
+    #[error(transparent)]
+    Unusable(#[from] UnusableCredential),
     /// The account keeps its mail on this computer ([`mail_domain::Incoming::Local`]): there is
     /// no server to do this with. The field says what was attempted: "send from", "connect to".
     #[error("this account keeps its mail on this computer; there is no server to {0}")]
@@ -28,9 +36,9 @@ pub enum RuntimeError {
     /// The engine was asked to stop.
     #[error("cancelled")]
     Cancelled,
-    /// Microsoft Graph answered, and not with acceptance. Classified where the status is read.
-    #[error("{why}")]
-    Graph { why: String, retry: Retry },
+    /// Microsoft Graph refused, or could not be used as asked.
+    #[error(transparent)]
+    Graph(#[from] crate::graph::GraphError),
     /// A one-click unsubscribe did not go through. See [`crate::unsubscribe`].
     #[error("{0}")]
     Unsubscribe(crate::unsubscribe::UnsubscribeFailure),
@@ -55,6 +63,78 @@ pub enum RuntimeError {
     RefusedFresh(Box<RuntimeError>),
 }
 
+/// The credential an account keeps is not what an operation needs. Signing in again replaces it.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum UnusableCredential {
+    /// Graph is the account's route, and nothing Graph can use is stored for it.
+    #[error("no Microsoft Graph sign-in is stored for {address}")]
+    NoGraphSignIn { address: String },
+    /// Sending through Graph needs a token, and the account keeps a password.
+    #[error("sending through Graph needs a Microsoft sign-in, not a password")]
+    GraphNeedsToken,
+    /// An account that reads through Graph signs in with Microsoft, and this one does not.
+    #[error("an account that reads through Microsoft Graph signs in with Microsoft")]
+    GraphNeedsMicrosoft,
+    /// No OAuth client is configured for Microsoft, so there is no way to sign in to Graph.
+    #[error("no OAuth client id is configured, so Microsoft Graph cannot be signed in to")]
+    NoOAuthClient,
+    /// What is kept for Graph is not a token.
+    #[error("the Microsoft Graph credential kept for this account is not a token")]
+    GraphNotAToken,
+    /// What is kept is an API key or a key pair, which is never kept as a sign-in.
+    #[error("the credential kept for this account is not a password or token")]
+    NotAPasswordOrToken,
+    /// The keyring's entry for a key or certificate holds another kind of secret.
+    #[error("the keyring entry for {kind} {fingerprint} holds something else")]
+    HoldsSomethingElse { kind: KeyKind, fingerprint: String },
+}
+
+/// What a keyring entry was meant to hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum KeyKind {
+    #[error("S/MIME certificate")]
+    Smime,
+    #[error("OpenPGP key")]
+    OpenPgp,
+}
+
+/// How a protocol failure is handled: mailo's policy over the facts [`ProtoError`] carries.
+pub fn proto_retry(error: &ProtoError) -> Retry {
+    match error {
+        // A dropped connection is the common case and costs one reconnect.
+        ProtoError::UnexpectedEof => Retry::Now,
+        // Retrying cannot help; the user has to reauthenticate.
+        ProtoError::AuthRejected(_) => Retry::NeedsReauth,
+        // 4xx and its equivalents mean "not now". Greylisting is the common case and many
+        // servers do it deliberately on first contact, so treating a transient refusal as fatal
+        // would apply the undo patch and DISCARD the user's outgoing message.
+        ProtoError::Refused {
+            kind: Refusal::Transient,
+            ..
+        } => Retry::After(Duration::from_secs(60)),
+        // The message is gone, or the server will refuse this forever. Undo the local change
+        // rather than retrying into a loop.
+        ProtoError::Refused {
+            kind: Refusal::Permanent,
+            ..
+        }
+        | ProtoError::Unsupported(_) => Retry::Fatal,
+        // Backing off is the entire remedy, and hammering makes the lockout longer. An hour is
+        // the floor when the server offers no hint, because Gmail's own lockouts are measured in
+        // hours.
+        ProtoError::Throttled { retry_after, .. } => {
+            Retry::After(retry_after.unwrap_or(Duration::from_secs(3600)))
+        }
+        // Possibly our parser, possibly a transient truncation. Back off rather than hammering,
+        // and keep the operation so a fix ships without data loss.
+        ProtoError::Malformed(_) => Retry::After(Duration::from_secs(60)),
+        // A failure this build does not know is not a reason to drop the user's change.
+        _ => Retry::After(Duration::from_secs(60)),
+    }
+}
+
 impl Retryable for RuntimeError {
     fn retry(&self) -> Retry {
         match self {
@@ -65,41 +145,41 @@ impl Retryable for RuntimeError {
             // bytes and fails the same way, forever.
             RuntimeError::Compose(e) => e.retry(),
             // Every crypto failure is a fact about the bytes or the keys: asking again re-runs it.
-            RuntimeError::Crypto(e) => Retry::Fatal(e.to_string()),
-            // Delegate: the machines already classify their own failures, including the
-            // transient/permanent split and rate limiting.
-            RuntimeError::Proto(e) => e.retry(),
+            RuntimeError::Crypto(_) => Retry::Fatal,
+            // The machines' failures, classified here: the transient/permanent split and rate
+            // limiting.
+            RuntimeError::Proto(e) => proto_retry(e),
             RuntimeError::Store(e) => e.retry(),
             // Missing is a sign-in to ask for; a locked keyring is a wait (`SecretTrouble`).
-            RuntimeError::Secrets(failure) => SecretTrouble::of_failure(failure).retry(),
+            RuntimeError::Credential(e) => e.retry(),
+            RuntimeError::Unusable(_) => Retry::NeedsReauth,
             // Nothing will change: the account has no server and never will.
-            RuntimeError::NoServer(_) => Retry::Fatal(self.to_string()),
+            RuntimeError::NoServer(_) => Retry::Fatal,
             // Not a failure: the user closed the app or switched accounts.
-            RuntimeError::Cancelled => Retry::Fatal("cancelled".to_owned()),
-            RuntimeError::Graph { retry, .. } => retry.clone(),
+            RuntimeError::Cancelled => Retry::Fatal,
+            RuntimeError::Graph(e) => e.retry(),
             RuntimeError::Unsubscribe(failure) => failure.retry(),
             RuntimeError::CardDav(failure) => failure.retry(),
             // The server's answer, and it will give the same one next time.
-            RuntimeError::NoInbox | RuntimeError::RefusedFresh(_) => Retry::Fatal(self.to_string()),
+            RuntimeError::NoInbox | RuntimeError::RefusedFresh(_) => Retry::Fatal,
         }
     }
 }
 
-/// The vault's failure is the runtime's secret store failure, which keeps it as its cause.
+/// The vault's failure is the runtime's credential failure.
 impl From<VaultError> for RuntimeError {
     fn from(error: VaultError) -> Self {
-        RuntimeError::Secrets(Failure::caused(error))
+        RuntimeError::Credential(CredentialError::Vault(error))
     }
 }
 
-/// A failure over a credential is the runtime's failure of the same kind.
+/// A failure over a credential is the runtime's failure of the same kind; one on the wire is the
+/// wire's.
 impl From<CredentialError> for RuntimeError {
     fn from(error: CredentialError) -> Self {
         match error {
-            CredentialError::Vault(why) => RuntimeError::Secrets(Failure::caused(why)),
-            CredentialError::Secrets(why) => RuntimeError::Secrets(why),
-            CredentialError::Io(why) => RuntimeError::Net(NetError::Io(why)),
             CredentialError::Net(error) => RuntimeError::Net(error),
+            other => RuntimeError::Credential(other),
         }
     }
 }
@@ -109,7 +189,7 @@ impl RuntimeError {
     /// the failures that are the store's, a sign-in for anything else.
     pub fn secret_trouble(&self) -> SecretTrouble {
         match self {
-            RuntimeError::Secrets(failure) => SecretTrouble::of_failure(failure),
+            RuntimeError::Credential(error) => SecretTrouble::of(error),
             _ => SecretTrouble::Absent,
         }
     }

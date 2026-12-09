@@ -16,7 +16,6 @@
 //! Each request has [`PER_REQUEST`], and a caller that wants a bound on a whole search wraps it
 //! in [`TOTAL`].
 
-use crate::error::Failure;
 use account_discover::{Dns, DnsError, MxRecord, SrvRecord};
 use account_provider::DomainName;
 use http_core::http::{Method, Request, Response, Uri, header};
@@ -59,13 +58,13 @@ impl fmt::Debug for SystemDns {
 impl SystemDns {
     pub fn new() -> Result<Self, crate::NetError> {
         let mut builder = hickory_resolver::TokioResolver::builder_tokio()
-            .map_err(|e| crate::NetError::Connect(Failure::new("no DNS configuration", e)))?;
+            .map_err(|e| crate::NetError::connect("no DNS configuration", e))?;
         builder.options_mut().timeout = PER_REQUEST;
         builder.options_mut().attempts = 1;
         builder
             .build()
             .map(SystemDns)
-            .map_err(|e| crate::NetError::Connect(Failure::new("cannot start a resolver", e)))
+            .map_err(|e| crate::NetError::connect("cannot start a resolver", e))
     }
 
     /// The TXT records at `name`, each one's strings joined as RFC 7208 §3.3 joins SPF's. A

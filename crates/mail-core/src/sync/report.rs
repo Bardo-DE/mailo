@@ -13,12 +13,12 @@ use std::time::Duration;
 
 use mail_domain::AccountId;
 use mail_domain::{MessageId, Retry, Retryable};
-use mail_net::NetError;
 use mail_proto::ProtoError;
 use mail_runtime::pass::Verdict;
 use mail_runtime::{RuntimeError, SyncReport};
 use tokio_util::sync::CancellationToken;
 
+use super::error::PassError;
 use crate::fetch::Pause;
 pub use crate::fetch::Trouble;
 
@@ -55,7 +55,7 @@ pub struct AccountReport {
 }
 
 /// How one account's pass ended.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub enum PassEnd {
     /// It ran. Some of it may still have gone wrong: see [`AccountReport::trouble`].
     Finished(AccountReport),
@@ -64,7 +64,8 @@ pub enum PassEnd {
         account: AccountId,
         address: String,
         retry: Retry,
-        why: String,
+        /// What went wrong, kept as the typed error so nothing reads it back out of a sentence.
+        error: Arc<PassError>,
         /// Why the server is to be left alone, when `retry` says to wait.
         pause: Pause,
         /// What the person can do about it that neither waiting nor signing in again would.
@@ -82,16 +83,17 @@ pub enum PassEnd {
 pub(crate) struct ProtocolRefused;
 
 /// A pass's failure to run, before it knows which account it was.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Failure {
+#[derive(Debug)]
+pub(crate) struct PassFailure {
     pub retry: Retry,
-    pub why: String,
     /// What kind of wait `retry` asks for. Said only where the error is classified: the delay
     /// alone cannot tell a rate limit from a dropped connection.
     pub pause: Pause,
     /// Whether it was the protocol, not the account, that was refused. Kept while the error is
     /// still typed, so the account's [`Offer`] can be decided once the account is known.
     pub refused: Option<ProtocolRefused>,
+    /// What went wrong, as data. Its `Display` is what a person is told.
+    pub error: PassError,
 }
 
 /// An error that knows why a wait after it is a wait.
@@ -108,13 +110,9 @@ pub(crate) trait Pauses {
 impl Pauses for RuntimeError {
     fn pause(&self) -> Pause {
         match self {
-            RuntimeError::Net(
-                NetError::Connect(_)
-                | NetError::Io(_)
-                | NetError::Stalled { .. }
-                | NetError::Tls(_),
-            )
-            | RuntimeError::Proto(ProtoError::UnexpectedEof) => Pause::Unreachable,
+            RuntimeError::Net(net) if net.is_unreachable() => Pause::Unreachable,
+            RuntimeError::Credential(error) => error.pause(),
+            RuntimeError::Proto(ProtoError::UnexpectedEof) => Pause::Unreachable,
             RuntimeError::Proto(ProtoError::Throttled { .. }) => Pause::Throttled,
             // A transient refusal is the server saying "not now". Everything else that waits is
             // a server that answered, and answered badly. Graph folds a `429` in with `503`
@@ -132,13 +130,12 @@ impl Pauses for RuntimeError {
 impl Pauses for mail_secrets::CredentialError {
     fn pause(&self) -> Pause {
         match self {
-            mail_secrets::CredentialError::Io(_) => Pause::Unreachable,
-            mail_secrets::CredentialError::Net(
-                NetError::Connect(_)
-                | NetError::Io(_)
-                | NetError::Stalled { .. }
-                | NetError::Tls(_),
-            ) => Pause::Unreachable,
+            mail_secrets::CredentialError::Io { .. } => Pause::Unreachable,
+            mail_secrets::CredentialError::Exchange {
+                fault: mail_secrets::ExchangeFault::Unreachable,
+                ..
+            } => Pause::Unreachable,
+            mail_secrets::CredentialError::Net(net) if net.is_unreachable() => Pause::Unreachable,
             _ => Pause::ServerBusy,
         }
     }
@@ -180,7 +177,7 @@ pub(crate) type Emit<'a> = Option<&'a (dyn Fn(Progress) + Sync)>;
 ///
 /// A watch has no end to return a report from, so each thing it would have said is handed over
 /// as it happens. The caller words them; none of them is a sentence yet.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub enum Watched {
     /// One account's pass ended.
     Pass(PassEnd),
@@ -222,34 +219,69 @@ impl std::fmt::Debug for Hooks {
     }
 }
 
-impl Failure {
-    pub fn fatal(why: impl Into<String>) -> Self {
-        let why = why.into();
-        Failure {
-            retry: Retry::Fatal(why.clone()),
-            why,
+/// An error a pass can fail with, which says how to wait after it and can be kept as a
+/// [`PassError`].
+pub(crate) trait Cause: Retryable + Pauses + Sized {
+    /// This error as the failure of a step, with `prefix` before what it says.
+    fn into_error(self, prefix: &'static str) -> PassError;
+}
+
+impl Cause for RuntimeError {
+    fn into_error(self, prefix: &'static str) -> PassError {
+        PassError::Runtime {
+            prefix,
+            source: self,
+        }
+    }
+}
+
+impl Cause for mail_secrets::CredentialError {
+    fn into_error(self, prefix: &'static str) -> PassError {
+        PassError::Credential {
+            prefix,
+            source: self,
+        }
+    }
+}
+
+impl Cause for mail_store::StoreError {
+    fn into_error(self, prefix: &'static str) -> PassError {
+        PassError::Store {
+            prefix,
+            source: self,
+        }
+    }
+}
+
+impl PassFailure {
+    /// A failure that nothing waits out: asking again gets the same answer.
+    pub fn fatal(error: PassError) -> Self {
+        PassFailure {
+            retry: Retry::Fatal,
             pause: Pause::ServerBusy,
             refused: None,
+            error,
         }
     }
 
     /// A credential that is missing or refused: nothing to wait for, so the pause is not read.
-    pub fn reauth(why: impl Into<String>) -> Self {
-        Failure {
+    pub fn reauth(error: PassError) -> Self {
+        PassFailure {
             retry: Retry::NeedsReauth,
-            why: why.into(),
             pause: Pause::ServerBusy,
             refused: None,
+            error,
         }
     }
 
     /// A typed error, with `prefix` before what it says.
-    pub fn of<E: Retryable + Pauses + std::fmt::Display>(prefix: &str, e: &E) -> Self {
-        Failure {
-            retry: e.retry(),
-            why: format!("{prefix}{e}"),
-            pause: e.pause(),
-            refused: e.refused(),
+    pub fn of<E: Cause>(prefix: &'static str, e: E) -> Self {
+        let (retry, pause, refused) = (e.retry(), e.pause(), e.refused());
+        PassFailure {
+            retry,
+            pause,
+            refused,
+            error: e.into_error(prefix),
         }
     }
 }
@@ -275,7 +307,7 @@ impl Done {
     /// operation given up on, which is what the engine surfaces rather than retries.
     pub fn notes(&mut self, mailbox: Option<&str>, notes: Vec<String>) {
         for note in notes {
-            self.trouble(mailbox, Retry::Fatal(note.clone()), note);
+            self.trouble(mailbox, Retry::Fatal, note);
         }
     }
 

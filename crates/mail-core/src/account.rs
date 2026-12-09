@@ -20,11 +20,13 @@ use mail_store::{NewAccount, SqliteStore};
 
 mod advice;
 pub mod direct;
+mod error;
 mod remove;
 mod switch;
 
 pub use advice::{no_client_id, no_credential};
 pub use direct::{Direct, sign_in_with};
+pub use error::AccountError;
 use mail_logic::account::{ClientRecord, GraphSetup, MicrosoftRoute, Outcome, RemoveError, Setup};
 pub use remove::{Removed, remove};
 pub use switch::{graph_offer, switch_to_graph};
@@ -312,8 +314,10 @@ pub async fn add_receiving(
             login,
             auth,
         }) => {
-            let session = url::Url::parse(session).map_err(|_| CoreError::NoJmapSession {
-                address: address.clone(),
+            let session = url::Url::parse(session).map_err(|_| {
+                CoreError::from(AccountError::NoJmapSession {
+                    address: address.clone(),
+                })
             })?;
             let mut preset = mail_domain::presets::jmap(&address, session, *auth);
             if let (Some(name), AuthPlan::Password { username, .. }) =
@@ -326,7 +330,7 @@ pub async fn add_receiving(
         // Discovery fills the URL in before this runs (`discover::before_add_jmap`); a caller
         // that skipped it gets told how to name the server instead.
         Some(mail_logic::account::Setup::Jmap { session: None, .. }) => {
-            return Err(CoreError::NoJmapSession { address });
+            return Err(CoreError::from(AccountError::NoJmapSession { address }));
         }
         // Found by discovery and already shown to the user, who said yes. The address is set
         // again because it is the one normalised here that the stored column will hold.
@@ -341,7 +345,7 @@ pub async fn add_receiving(
                 let known = mail_domain::providers::by_issuer(mail_domain::OAuthIssuer::Google)
                     .domains
                     .join(", ");
-                return Err(CoreError::NoPreset { address, known });
+                return Err(CoreError::from(AccountError::NoPreset { address, known }));
             }
         },
     };
@@ -396,16 +400,14 @@ pub async fn add_receiving(
     });
     plan.identities = vec![identity.clone()];
 
-    store
-        .upsert_account(&NewAccount {
-            id: &account,
-            address: &address,
-            plan: &plan,
-            caps: &unobserved(&preset.expected_caps),
-            identities: &plan.identities,
-            at: now,
-        })
-        .map_err(|e| CoreError::cannot("save the account", e))?;
+    store.upsert_account(&NewAccount {
+        id: &account,
+        address: &address,
+        plan: &plan,
+        caps: &unobserved(&preset.expected_caps),
+        identities: &plan.identities,
+        at: now,
+    })?;
 
     let updated = existing.is_some();
     // A JMAP bearer token is kept where a password would be.
@@ -428,10 +430,7 @@ pub async fn add_receiving(
                         let key = mail_secrets::Entry::new(&account, purpose);
                         let value =
                             Credential::Password(SecretText::new(password.expose().to_owned()));
-                        secrets
-                            .set(&key, &value)
-                            .await
-                            .map_err(|e| CoreError::cannot("save the password", e))?;
+                        secrets.set(&key, &value).await?;
                     }
                     Outcome::PasswordStored {
                         bearer,
@@ -468,8 +467,7 @@ pub async fn add_receiving(
                         &mail_secrets::Entry::new(&account, mail_secrets::Slot::IncomingPassword),
                         &credential,
                     )
-                    .await
-                    .map_err(|e| CoreError::cannot("save the token", e))?;
+                    .await?;
                 // Minted now rather than at the first send, so a permission the tenant withheld
                 // is reported while the user is still at the setup command — not hours later as
                 // a draft that will not leave.
@@ -546,24 +544,20 @@ pub async fn add_receiving(
 /// stored like any account's, because everything that lists accounts reads them.
 pub fn local(store: &SqliteStore, now: jiff::Timestamp) -> Result<AccountId, CoreError> {
     let address = mail_domain::presets::LOCAL_FOLDERS;
-    let existing = store
-        .account_by_address(address)
-        .map_err(|e| CoreError::cannot("read the accounts", e))?;
+    let existing = store.account_by_address(address)?;
     if let Some(account) = existing {
         return Ok(account.id);
     }
     let account = new_account_id();
     let preset = mail_domain::presets::local_folders(now);
-    store
-        .upsert_account(&NewAccount {
-            id: &account,
-            address,
-            plan: &preset.plan,
-            caps: &preset.expected_caps,
-            identities: &[],
-            at: now,
-        })
-        .map_err(|e| CoreError::cannot("save the local account", e))?;
+    store.upsert_account(&NewAccount {
+        id: &account,
+        address,
+        plan: &preset.plan,
+        caps: &preset.expected_caps,
+        identities: &[],
+        at: now,
+    })?;
     Ok(account)
 }
 

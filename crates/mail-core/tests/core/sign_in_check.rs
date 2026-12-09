@@ -137,7 +137,13 @@ async fn a_wrong_password_is_refused_in_the_servers_words() {
     .await
     .expect_err("the server refuses this password");
     let said = refused.to_string();
-    assert!(matches!(refused, CoreError::SignInRefused { .. }), "{said}");
+    assert!(
+        matches!(
+            refused,
+            CoreError::Sync(mail_core::sync::SyncError::SignInRefused { .. })
+        ),
+        "{said}"
+    );
     assert!(said.contains("127.0.0.1"), "names the server: {said}");
     assert!(
         said.contains("as ada:"),
@@ -192,7 +198,10 @@ async fn a_server_nobody_listens_on_is_unreachable_not_refused() {
     .await
     .expect_err("nothing answers");
     assert!(
-        matches!(failed, CoreError::ServerUnreachable { .. }),
+        matches!(
+            failed,
+            CoreError::Sync(mail_core::sync::SyncError::ServerUnreachable { .. })
+        ),
         "an unreachable server is not a refused login: {failed}"
     );
     assert!(failed.to_string().contains("127.0.0.1"), "{failed}");

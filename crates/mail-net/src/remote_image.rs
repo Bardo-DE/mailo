@@ -22,7 +22,6 @@
 //! first, and what comes back is shown by the same rule.
 
 use crate::NetError;
-use crate::error::Failure;
 use std::time::Duration;
 use tokio::runtime::Handle;
 
@@ -95,9 +94,8 @@ impl ImageFetcher {
             // The proxy resolves the image's host, so the public-only resolver is never asked;
             // the URL and each redirect are still checked by name and address.
             Route::Proxy { url } => proxied_public_builder(
-                reqwest::Proxy::all(url.as_str()).map_err(|e| {
-                    NetError::Connect(Failure::new("the proxy is not one to use", e))
-                })?,
+                reqwest::Proxy::all(url.as_str())
+                    .map_err(|e| NetError::connect("the proxy is not one to use", e))?,
                 Redirects::HttpsUpTo(3),
             ),
             // The relay is the person's, as their mail server is: it is reached as they wrote

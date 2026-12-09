@@ -13,7 +13,6 @@
     "kind": "needs_reauth"
   },
   {
-    "kind": "fatal",
-    "v": "message gone"
+    "kind": "fatal"
   }
 ]

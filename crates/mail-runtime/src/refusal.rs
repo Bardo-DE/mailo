@@ -40,13 +40,13 @@ pub fn classify(status: u16, after: Option<Duration>) -> Class {
 }
 
 impl Class {
-    /// What to do about it. `fatal` is what a [`Class::Permanent`] refusal says to the person.
-    pub fn retry(self, fatal: impl FnOnce() -> String) -> Retry {
+    /// What to do about it.
+    pub fn retry(self) -> Retry {
         match self {
             Class::Unauthorized => Retry::NeedsReauth,
             Class::Throttled { after } => Retry::After(after.unwrap_or(WAIT)),
             Class::Transient => Retry::After(WAIT),
-            Class::Permanent => Retry::Fatal(fatal()),
+            Class::Permanent => Retry::Fatal,
         }
     }
 }
@@ -120,9 +120,9 @@ mod tests {
         assert_eq!(classify(500, after), Class::Transient);
         assert_eq!(classify(404, None), Class::Permanent);
         assert_eq!(
-            classify(429, after).retry(String::new),
+            classify(429, after).retry(),
             Retry::After(Duration::from_secs(9))
         );
-        assert_eq!(classify(502, None).retry(String::new), Retry::After(WAIT));
+        assert_eq!(classify(502, None).retry(), Retry::After(WAIT));
     }
 }

@@ -460,7 +460,7 @@ fn moved_out_and_back(store: &dyn Store) -> Views {
                 entry.id,
                 mail_store::Settle::Failed {
                     reason: "NO no such folder".to_owned(),
-                    retry: Retry::Fatal("NO no such folder".to_owned()),
+                    retry: Retry::Fatal,
                 },
                 at(2),
             )
@@ -677,7 +677,7 @@ fn a_copy_the_server_refuses_leaves_the_folder_as_it_was() {
                     entry.id,
                     mail_store::Settle::Failed {
                         reason: "NO [TRYCREATE] no such folder".to_owned(),
-                        retry: Retry::Fatal("NO no such folder".to_owned()),
+                        retry: Retry::Fatal,
                     },
                     at(2),
                 )

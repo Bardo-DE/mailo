@@ -228,17 +228,14 @@ fn check(
             (1, 0, SendState::Sent { .. }) => {}
             (0, 1, SendState::Queued | SendState::Sending | SendState::Failed { .. }) => {
                 if let SendState::Failed { retry, .. } = &state {
-                    prop_assert!(
-                        !matches!(retry, Retry::Fatal(_)),
-                        "{draft} waits but is lost"
-                    );
+                    prop_assert!(!matches!(retry, Retry::Fatal), "{draft} waits but is lost");
                 }
             }
             (
                 0,
                 0,
                 SendState::Failed {
-                    retry: Retry::Fatal(_),
+                    retry: Retry::Fatal,
                     ..
                 },
             ) => {}

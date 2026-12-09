@@ -85,7 +85,11 @@ pub(super) fn refused() -> PassEnd {
         account: acct_account(),
         address: "me@nowhere.example".to_owned(),
         retry: Retry::NeedsReauth,
-        why: "the server refused the password".to_owned(),
+        error: std::sync::Arc::new(
+            mail_client::testing::core::sync::PassError::KeyringUnreachable {
+                why: "the server refused the password",
+            },
+        ),
         pause: mail_client::testing::core::fetch::Pause::ServerBusy,
         offer: None,
     }
@@ -96,7 +100,11 @@ pub(super) fn unreachable() -> PassEnd {
         account: acct_account(),
         address: "me@nowhere.example".to_owned(),
         retry: Retry::After(Duration::from_secs(5)),
-        why: "cannot connect".to_owned(),
+        error: std::sync::Arc::new(
+            mail_client::testing::core::sync::PassError::KeyringUnreachable {
+                why: "cannot connect",
+            },
+        ),
         pause: mail_client::testing::core::fetch::Pause::Unreachable,
         offer: None,
     }
