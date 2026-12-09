@@ -1,3 +1,11 @@
+//! The engines that run an account: sync passes over IMAP and POP3, the outbox, and the
+//! [`schedule`]r that decides when each of them runs.
+//!
+//! They call the protocol drivers of `mail-runtime` (`fetch`, `graph`, `jmap`, `sieve`, ...) and
+//! are called by the rest of this crate; no driver calls an engine, which is why the drivers are
+//! a crate under `mail-core` and not a module in it. What a driver and an engine both speak of
+//! (the report of a pass, how a wait ends) lives in `mail_runtime::pass`.
+//!
 //! One account's worth of work: sync passes, and draining the outbox.
 //!
 //! One generic parameter, not five. `Store` and `Secrets` are process-wide singletons — one
@@ -33,6 +41,7 @@ use std::time::Duration;
 mod decide;
 mod partial;
 mod quota;
+pub mod schedule;
 mod search;
 mod split;
 pub(crate) mod wait;

@@ -9,10 +9,10 @@
 use crate::fixture::now;
 use account_core::Credential;
 use account_core::SecretText;
+use mail_core::engine::AccountEngine;
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
-use mail_engine::AccountEngine;
 use mail_mime::posting;
 use mail_proto::backend::{Authenticate, ImapBackend};
 use mail_proto::{ImapAuth, ImapCommand, ImapSession};

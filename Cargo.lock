@@ -5364,7 +5364,6 @@ dependencies = [
  "mail-cli",
  "mail-client",
  "mail-core",
- "mail-edge",
  "mail-intents",
  "mail-os",
  "mail-ui",
@@ -5428,7 +5427,6 @@ dependencies = [
  "mail-agent",
  "mail-client",
  "mail-core",
- "mail-edge",
  "mail-os",
  "mail-ui-model",
  "mailo-archive",
@@ -5493,13 +5491,13 @@ dependencies = [
  "base64 0.22.1",
  "email-crypto",
  "email-headers",
+ "flate2",
  "futures-util",
  "http-core",
  "image",
  "jiff",
  "log",
  "mail-accounts",
- "mail-engine",
  "mail-net",
  "mail-runtime",
  "mail-secrets",
@@ -5529,46 +5527,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mail-edge"
-version = "0.1.0"
-dependencies = [
- "mail-core",
- "mailo-logic",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "mail-engine"
-version = "0.1.0"
-dependencies = [
- "account-core",
- "account-provider",
- "base-time",
- "base64 0.22.1",
- "email-headers",
- "flate2",
- "jiff",
- "mail-accounts",
- "mail-engine",
- "mail-net",
- "mail-runtime",
- "mail-secrets",
- "mail-store",
- "mailo-archive",
- "mailo-domain",
- "mailo-logic",
- "mailo-mime",
- "mailo-proto",
- "reqwest",
- "serde_json",
- "tempfile",
- "tokio",
- "url",
- "uuid",
-]
-
-[[package]]
 name = "mail-intents"
 version = "0.1.0"
 dependencies = [
@@ -5577,7 +5535,6 @@ dependencies = [
  "log",
  "mail-client",
  "mail-core",
- "mail-edge",
  "mail-os",
  "mail-ui-model",
  "mailo-domain",
@@ -5637,6 +5594,7 @@ dependencies = [
  "hex",
  "mail-appkit",
  "mail-client",
+ "mail-core",
  "mailo-domain",
  "mailo-logic",
  "mailo-proto",
@@ -5648,6 +5606,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
+ "tokio",
  "zbus",
 ]
 

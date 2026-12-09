@@ -44,7 +44,10 @@ fn every_integration_test_is_in_this_binary() {
         .map(|entry| entry.unwrap().path())
         .filter(|path| {
             if path.is_dir() {
-                path.join("main.rs").exists() && path.file_name().is_some_and(|name| name != "core")
+                path.join("main.rs").exists()
+                    && path
+                        .file_name()
+                        .is_some_and(|name| name != "core" && name != "engine")
             } else {
                 path.extension().is_some_and(|ext| ext == "rs")
                     && path

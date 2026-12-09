@@ -589,7 +589,7 @@ fn sync_never_touches_the_local_account() {
     let before = every_message(&store, local_account(&store));
 
     // A vault with no keyring: asking it for a credential would end the pass in an error.
-    let ends = mail_edge::block_on(sync::run_with(
+    let ends = mail_os::process::block_on(sync::run_with(
         store.clone(),
         mail_core::Vault::unavailable(),
         &ClientRegistry::default(),

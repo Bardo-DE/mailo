@@ -158,7 +158,7 @@ mod tests {
             ("delta", "do compose it", 40),
         ]);
         let now = at(10_000);
-        let mail = mail_edge::mail(&store, None).with_clock(Clock::following(move || now));
+        let mail = mail_os::process::mail(&store, None).with_clock(Clock::following(move || now));
         let out = crate::run(
             &mail,
             &crate::Command::Search {

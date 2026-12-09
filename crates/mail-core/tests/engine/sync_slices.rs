@@ -5,8 +5,8 @@
 //! what a person watching the list would have seen. The store's own commits are counted too.
 
 use crate::fixture::{acct_account, inbox, now};
+use mail_core::engine::AccountEngine;
 use mail_domain::*;
-use mail_engine::AccountEngine;
 use mail_proto::{Backend, IoReady, Progress, ProtoOutcome};
 use mail_store::{SqliteStore, Store};
 use std::sync::{Arc, Mutex, OnceLock};

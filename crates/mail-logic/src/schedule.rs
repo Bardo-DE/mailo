@@ -1,6 +1,6 @@
 //! What the scheduler of fetching is told and says, as plain values: who schedules, how long it
 //! waits, whether the background daemon holds the accounts, and why a watch was lost. The
-//! scheduler itself, which runs passes and watches, is `mail-engine`'s.
+//! scheduler itself, which runs passes and watches, is `mail_core::engine::schedule`.
 
 use mail_domain::Retry;
 use std::time::Duration;

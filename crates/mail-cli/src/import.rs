@@ -27,7 +27,7 @@ pub fn run(
             Ok(said(&total, into))
         }
         Destination::Mailbox { account, folder } => {
-            let mail = mail_edge::mail(store, config);
+            let mail = mail_os::process::mail(store, config);
             let accounts = mail.roster().map_err(super::remedy::error)?;
             let (id, total) =
                 import::queue_uploads(store, &accounts, account, folder, &source, now, &mut tell)
@@ -35,7 +35,7 @@ pub fn run(
             let mut out = said(&total, into);
             // Sent now, so the user sees it go; whatever fails stays queued for the next sync.
             let report =
-                mail_edge::block_on(mail.sync().drain(id)).map_err(super::remedy::error)?;
+                mail_os::process::block_on(mail.sync().drain(id)).map_err(super::remedy::error)?;
             out.push_str(&format!("{} uploaded\n", report.appended));
             if report.still_queued > 0 {
                 out.push_str(&format!(

@@ -55,7 +55,7 @@ pub fn follow_accounts(
                     let _ = tx.send(());
                 })
             });
-            let mail = mail_edge::mail(&store, config.as_deref());
+            let mail = mail_os::process::mail(&store, config.as_deref());
             // How often each account is fetched, and when each last finished a pass: a pass
             // finished in a window that signed an account in is news to a watch that gave up on it.
             let intervals = || {

@@ -4,7 +4,7 @@
 //! Everything below returns `IoNeed` and gets fed `IoReady`. [`drive`] is the loop that satisfies
 //! those, which is what makes cancellation expressible at all. IMAP's pass (`fetch`), Graph, JMAP,
 //! CardDAV, ManageSieve, submission and the lookups (BIMI, keys) are here; the engines that run
-//! them on a schedule are `mail-engine`'s, over this crate, so nothing here names an engine.
+//! them on a schedule are `mail_core::engine`'s, over this crate, so nothing here names an engine.
 
 pub mod assemble;
 pub mod bimi;

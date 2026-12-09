@@ -16,9 +16,9 @@ pub use mail_store::testing as seed;
 pub mod core {
     pub use mail_core::{
         Arrival, ClientRegistry, Environment, Pushed, RuleOps, Storage, SyncOps, account, act,
-        assemble, attach, compose, contacts, conversation, discover, erase, export, fetch, folder,
-        formats, history, html_document, identity, import, mail, message, notify, offline, pgp,
-        profile, query, receipt, rules, schedule, search, signature, single, smime, snooze, sync,
+        assemble, attach, compose, contacts, conversation, discover, engine, erase, export, fetch,
+        folder, formats, history, html_document, identity, import, mail, message, notify, offline,
+        pgp, profile, query, receipt, rules, search, signature, single, smime, snooze, sync,
         template, unsubscribe, vip,
     };
 }

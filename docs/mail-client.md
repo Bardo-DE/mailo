@@ -24,14 +24,14 @@ has to remember to read again after a write.
 
 ```
 mail-domain  mime  reader  proto  pim   (pure)
-mail-store, mail-net, mail-secrets → mail-runtime → mail-engine → mail-core → mail-agent    (I/O)
+mail-store, mail-net, mail-secrets → mail-runtime → mail-core (engines inside) → mail-agent    (I/O)
 mail-client  → mail-core, mail-store, mail-domain, tokio, notify   (no dioxus, no ds)
 mail-ui      → mail-client, the pure crates, dioxus, ds            (the window)
 mail-app     → mail-ui, mail-client, mail-core                     (binary, CLI, background)
 ```
 
 The fence is the compiler: `mail-ui`'s `Cargo.toml` names no `mail-core`, `mail-store`,
-`mail-net`, `mail-secrets`, `mail-runtime`, `mail-engine` or `mail-agent` among its dependencies, so the window cannot name the store crate. `Stored`
+`mail-net`, `mail-secrets`, `mail-runtime` or `mail-agent` among its dependencies, so the window cannot name the store crate. `Stored`
 still shows the store's API (`Patch`, `StoreError`, rows) to the window that holds one. Its tests
 have them as dev-dependencies, to seed a store as a fixture and hand the window a client over it
 (`fixtures::client`); that code is compiled for tests alone. `mail-core` re-exports
@@ -85,7 +85,7 @@ impl Client {
     the writer.
   - `mailo-changes`: hears commits, marks entries dirty, queues recomputes.
   - `mailo-clock`: marks stale what reads the clock when a snooze ends.
-  - `mailo-fetch`: the scheduler (`mail_core::schedule`), once a caller asks for mail to be
+  - `mailo-fetch`: the scheduler (`mail_core::engine::schedule`), once a caller asks for mail to be
     fetched, on a current-thread runtime of its own. Passes, watches and folder fetches run on
     its blocking threads.
   - Network commands (`server_search`, `fetch_body`, `discover`, `unsubscribe`) run as tasks on

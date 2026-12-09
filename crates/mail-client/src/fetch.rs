@@ -1,6 +1,6 @@
 //! Fetching mail: every account's [`Link`], and the one scheduler that moves them.
 //!
-//! The scheduler is `mail_core::schedule`, the loop `mailo watch` runs too. The client runs it
+//! The scheduler is `mail_core::engine::schedule`, the loop `mailo watch` runs too. The client runs it
 //! once, however many callers ask ([`crate::Client::fetch`]): on a thread of its own
 //! (`mailo-fetch`) for a client with threads, so it outlives whoever started it; on the caller's
 //! runtime for one that reads on its caller's thread ([`crate::Client::inline`]).
@@ -17,12 +17,12 @@
 
 use crate::client::Shared;
 use jiff::Timestamp;
-use mail_core::fetch::{FolderEffect, FolderEvent};
-use mail_core::mail::Clock;
-use mail_core::schedule::{
+use mail_core::engine::schedule::{
     self, Change, Daemon, End, Heard, Hold, Host, ListenCall, Local, Lost, Note, PassCall,
     Schedule, Scheduler, Stop, Timing,
 };
+use mail_core::fetch::{FolderEffect, FolderEvent};
+use mail_core::mail::Clock;
 use mail_core::sync::report::{Hooks, Offer, PassEnd, Progress, outcome};
 use mail_domain::AccountId;
 use mail_domain::{MailboxRef, Retry};

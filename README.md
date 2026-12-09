@@ -210,13 +210,11 @@ conversions between them, and the decisions over what the service says, as disco
 the add-account sheet's draft, which provider an address is on and the invitation's calendar; pure), `mail-store` (SQLite, FTS5, the outbox), `mail-net` (sockets, TLS, DNS and
 the HTTP clients, with the lookups that are one fetch; no store), `mail-secrets` (the keyrings, the
 OAuth clients, sign-in and token renewal; no store), `mail-runtime` (the protocol drivers over
-them, and the BIMI and key lookups), `mail-engine` (the engines and the scheduler that run an
-account's passes and outbox over the drivers), `mail-agent` (the per-user watch's lock and door, and the
+them, and the BIMI and key lookups), `mail-agent` (the per-user watch's lock and door, and the
 desktop notifications that announce new mail), `mail-core` (everything the application does, with no window or terminal),
 `mail-client` (the one door to mail: values already read, kept read as the store changes, and the
 calls the window makes), `mail-ui` (the window, with no store in its dependencies), `mail-appkit`
-(macOS only: the one place that needs `unsafe`, for the AppKit delegate), `mail-edge` (the
-process's runtime, environment and Profile, as `mail-core` is handed them), `mail-cli` (the command
+(macOS only: the one place that needs `unsafe`, for the AppKit delegate), `mail-cli` (the command
 line), `mail-intents` (what the desktop's intent router asks of mailo over D-Bus) and `mail-app` (the
 `mailo` binary: it makes the client and hands it to the window, and starts the command line or the
 intents provider).

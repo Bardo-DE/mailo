@@ -13,7 +13,7 @@ pub fn run(store: &SqliteStore, query: &str, target: &Target) -> Result<String, 
     eprintln!("{} message(s) match", chosen.len());
     let done = export::export(
         store,
-        &mail_edge::environment(),
+        &mail_os::process::environment(),
         &chosen,
         target,
         now,

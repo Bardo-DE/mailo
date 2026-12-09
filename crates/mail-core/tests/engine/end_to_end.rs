@@ -13,8 +13,8 @@
 use crate::fixture::{acct_account, inbox, now};
 use account_core::Credential;
 use account_core::SecretText;
+use mail_core::engine::AccountEngine;
 use mail_domain::*;
-use mail_engine::AccountEngine;
 use mail_proto::backend::{Authenticate, Pop3Backend};
 use mail_proto::{Pop3Command, Pop3Session};
 use mail_runtime::wanted::Wanted;

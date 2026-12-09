@@ -7,11 +7,11 @@
 //! parts the pass asked the server for, in what order, and what the store says is held after.
 
 use crate::support::{account, caps, now};
+use mail_core::engine::AccountEngine;
 use mail_core::offline::Keep;
 use mail_core::sync::report::{AccountReport, PassEnd};
 use mail_core::sync::{self, Configured};
 use mail_domain::*;
-use mail_engine::AccountEngine;
 use mail_proto::{Backend, IoReady, Progress, ProtoOutcome};
 use mail_store::{SqliteStore, Store};
 use std::sync::{Arc, Mutex};

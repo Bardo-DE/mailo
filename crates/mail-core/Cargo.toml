@@ -55,7 +55,6 @@ mail-editor.workspace = true
 mail-net.workspace = true
 mail-secrets.workspace = true
 mail-runtime.workspace = true
-mail-engine.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["rt", "macros", "time", "net", "io-util", "sync"] }
@@ -97,8 +96,13 @@ mail-store = { workspace = true, features = ["testing"] }
 # The doubles at the runtime's seams (`mail_runtime::testing`): the program never has them.
 mail-runtime = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
-# A paused clock, so a test drives a debounce instead of sleeping through it.
-tokio = { workspace = true, features = ["test-util"] }
+# A paused clock, so a test drives a debounce instead of sleeping through it, and a test of the
+# engines waits out a deadline on one (`silent_server`).
+tokio = { workspace = true, features = ["full", "test-util"] }
+# The vault a test keeps its secrets in (`Vault::in_memory`): the program never has it.
+mail-secrets = { workspace = true, features = ["testing"] }
+# The DEFLATE the engines' compression test builds its far end with.
+flate2.workspace = true
 uuid = { workspace = true }
 proptest.workspace = true
 # The push relay's side of a Graph account's push, played on loopback (`tests/core/graph_push.rs`):

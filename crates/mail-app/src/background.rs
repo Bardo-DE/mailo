@@ -26,13 +26,13 @@
 //! with no window. Only the launched window starts any of this: a test's window (`ui::native::
 //! contexts`, the harness) never does.
 //!
-//! [`Schedule::Watch`]: mail_core::schedule::Schedule::Watch
-//! [`Daemon::Holding`]: mail_core::schedule::Daemon::Holding
+//! [`Schedule::Watch`]: mail_core::engine::schedule::Schedule::Watch
+//! [`Daemon::Holding`]: mail_core::engine::schedule::Daemon::Holding
 
 use mail_agent::ipc::watching::{Refused, Watching};
 use mail_cli::exec::AGAIN;
 use mail_core::SqliteStore;
-use mail_core::schedule::End;
+use mail_core::engine::schedule::End;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -138,7 +138,7 @@ pub fn start(
 fn claimed(profile: &mail_logic::profile::ProfileId) -> Option<Watching> {
     match step(mail_agent::ipc::watching::claim(
         profile,
-        &mail_edge::environment(),
+        &mail_os::process::environment(),
     )) {
         Step::Watch(held) => Some(held),
         Step::Wait => None,
@@ -174,8 +174,8 @@ fn watch(
         // A panic in the watch ends this run of it, not the thread: the lock is the process's
         // and stays held, so the same claim is used again and nothing is claimed twice.
         let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let mail = mail_edge::mail(store, config);
-            mail_edge::block_on(mail.sync().watch_until(
+            let mail = mail_os::process::mail(store, config);
+            mail_os::process::block_on(mail.sync().watch_until(
                 Some(&notifier),
                 mail_core::sync::watcher::Live {
                     whom: &|| notifier.whom(),

@@ -9,8 +9,8 @@
 //! every wire format involved is tested where it is parsed.
 
 use crate::fixture::{acct_account, inbox, now};
+use mail_core::engine::AccountEngine;
 use mail_domain::*;
-use mail_engine::AccountEngine;
 use mail_proto::{Backend, IoReady, Progress, ProtoError, ProtoOutcome};
 use mail_runtime::Arrival;
 use mail_store::{SqliteStore, Store};

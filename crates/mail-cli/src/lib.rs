@@ -1480,7 +1480,7 @@ pub fn version() -> String {
 /// Returns a `String` rather than printing, so tests assert on output instead of capturing
 /// stdout. The handle carries what the commands read besides the store: the environment (a
 /// password or a passphrase given there), the secrets, the OAuth clients and the time. The binary
-/// builds it with [`mail_edge::mail`], whose clients are the ones `main` installed
+/// builds it with [`mail_os::process::mail`], whose clients are the ones `main` installed
 /// ([`mail_core::OAuthClients::here`], this installation's files); a test's handle has the ones the
 /// test hands it, and none when it hands none, so no test opens a real sign-in and waits.
 pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
@@ -1809,13 +1809,14 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
                 return Ok(described);
             }
             let http = mail_core::unsubscribe::client().map_err(|e| e.to_string())?;
-            let outcome =
-                mail_edge::block_on(mail_core::unsubscribe::perform(store, &found, &http, now))
-                    .map_err(remedy::error)?;
+            let outcome = mail_os::process::block_on(mail_core::unsubscribe::perform(
+                store, &found, &http, now,
+            ))
+            .map_err(remedy::error)?;
             Ok(format!("{described}\n{}", unsubscribe::report(&outcome)))
         }
         Command::Contacts(command) => {
-            mail_edge::block_on(contacts::run(mail, command)).map_err(remedy::error)
+            mail_os::process::block_on(contacts::run(mail, command)).map_err(remedy::error)
         }
         Command::Print { target, out, pages } => {
             let printed = mail_core::html_document::document(
@@ -1843,10 +1844,10 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
                 .map_err(remedy::error)
         }
         Command::Vacation(vacation) => {
-            mail_edge::block_on(rules::run_vacation(mail, vacation)).map_err(remedy::error)
+            mail_os::process::block_on(rules::run_vacation(mail, vacation)).map_err(remedy::error)
         }
         Command::Sieve(sieve) => {
-            mail_edge::block_on(rules::run_sieve(mail, sieve)).map_err(remedy::error)
+            mail_os::process::block_on(rules::run_sieve(mail, sieve)).map_err(remedy::error)
         }
         Command::Discard { draft } => mail_core::compose::discard(store, *draft)
             .map(|subject| format!("discarded {subject:?}\n"))
@@ -1858,7 +1859,7 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
             graph,
             receive,
             consent: _,
-        } => mail_edge::block_on(mail.accounts().add(
+        } => mail_os::process::block_on(mail.accounts().add(
             mail_core::account::Requested {
                 address,
                 manual: manual.as_ref(),
@@ -1870,7 +1871,7 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
         ))
         .map(|added| account::added(&added))
         .map_err(remedy::error),
-        Command::AccountList => mail_edge::block_on(mail.accounts().list())
+        Command::AccountList => mail_os::process::block_on(mail.accounts().list())
             .map(|accounts| account::listed(&accounts))
             .map_err(remedy::error),
         Command::AccountRemove { address, consent } => account::remove(mail, address, *consent),
@@ -1900,7 +1901,7 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
             if providers.is_empty() {
                 return Ok("no accounts. Add one with: mailo account add <address>\n".to_owned());
             }
-            let results = mail_edge::block_on(mail_core::provider::icon::refresh(
+            let results = mail_os::process::block_on(mail_core::provider::icon::refresh(
                 &root.join("providers"),
                 &providers,
             ));
@@ -1976,8 +1977,8 @@ pub fn sync_folder(
     config: Option<&std::path::Path>,
 ) -> Result<String, String> {
     let id = account_named(&store, account)?;
-    let mail = mail_edge::mail(&store, config);
-    let end = mail_edge::block_on(mail.sync().folder_now(id, path, Default::default()))
+    let mail = mail_os::process::mail(&store, config);
+    let end = mail_os::process::block_on(mail.sync().folder_now(id, path, Default::default()))
         .map_err(remedy::error)?;
     sync::folder_text(&end, path)
 }

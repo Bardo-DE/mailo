@@ -1,6 +1,6 @@
 //! `mailo watch`: the scheduler the window runs, with its passes announced as they end.
 //!
-//! The loop is `mail_engine::schedule`'s, so a watch and a window fetch the same way: a link per
+//! The loop is `crate::engine::schedule`'s, so a watch and a window fetch the same way: a link per
 //! account, a pass at each account's interval, a connection held to hear the server push where it
 //! can, a backoff after a failure, and no pass at all for an account whose credential the server
 //! refused. What this adds is what a watch is for. Each pass that ends is handed to the caller
@@ -9,15 +9,15 @@
 
 use super::report::{Hooks, PassEnd, Progress, Watched, outcome};
 use super::{Announce, live};
+use crate::engine::schedule::{
+    Change, Daemon, End, Host, ListenCall, Local, Lost, Note, PassCall, Schedule, Scheduler,
+};
 use crate::error::{CoreError, Logged};
 use crate::fetch::{Event, Trigger};
 use crate::mail::{Clock, Mail, SyncOps};
 use crate::notify::{Notifier, Whom};
 use jiff::Timestamp;
 use mail_domain::AccountId;
-use mail_engine::schedule::{
-    Change, Daemon, End, Host, ListenCall, Local, Lost, Note, PassCall, Schedule, Scheduler,
-};
 use mail_logic::junk::Policy;
 use mail_runtime::wanted::Wanted;
 use std::cell::RefCell;

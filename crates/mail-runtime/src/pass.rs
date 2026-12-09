@@ -1,7 +1,7 @@
 //! What every engine of an account shares: the report of a pass, how a wait ends, and the few
 //! helpers that settle an outbox entry.
 //!
-//! The IMAP and POP3 engine (`mail-engine`'s `AccountEngine`) and [`crate::jmap::JmapEngine`]
+//! The IMAP and POP3 engine (`mail_core::engine::AccountEngine`) and [`crate::jmap::JmapEngine`]
 //! each run a pass and wait for the next; this is the vocabulary of both, so that neither
 //! depends on the other.
 

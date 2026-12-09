@@ -12,8 +12,8 @@ use crate::fixture::{acct_account, inbox, now};
 use account_core::Credential;
 use account_core::SecretText;
 use jiff::Timestamp;
+use mail_core::engine::AccountEngine;
 use mail_domain::*;
-use mail_engine::AccountEngine;
 use mail_proto::backend::{Authenticate, ImapBackend};
 use mail_proto::{ImapAuth, ImapCommand, ImapSession};
 use mail_store::{SqliteStore, Store};
@@ -2131,7 +2131,7 @@ async fn a_listing_with_no_inbox_is_an_error_and_not_an_empty_account() {
 mod pushing {
     use super::*;
     use flate2::{Compress, Compression, Decompress, FlushCompress, FlushDecompress};
-    use mail_engine::Notify;
+    use mail_core::engine::Notify;
     use tokio::net::TcpStream;
 
     /// What the scripted server has and does.

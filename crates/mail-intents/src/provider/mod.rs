@@ -97,7 +97,7 @@ impl Opener {
 /// feature is on (the keyring's Secret Service store turns it on): blocking there panics "Cannot start a runtime
 /// from within a runtime". So the call is made off the runtime.
 fn handed_to_window(ask: &dyn Ask, token: Option<&str>) -> bool {
-    let profile = mail_edge::profile();
+    let profile = mail_os::process::profile();
     mail_core::off_runtime(|| mail_os::handoff::deliver(profile.id(), &ask.uri(), token))
 }
 

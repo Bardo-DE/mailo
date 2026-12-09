@@ -14,7 +14,7 @@ fn at(second: i64) -> jiff::Timestamp {
 #[test]
 fn mail_with_no_stamp_is_a_fetched_account_current_as_of_now() {
     let (store, _dir) = crate::ui::fixtures::seeded();
-    let link = mail_client::testing::core::schedule::probe(
+    let link = mail_client::testing::core::engine::schedule::probe(
         &store,
         crate::ui::fixtures::acct_account(),
         at(0),

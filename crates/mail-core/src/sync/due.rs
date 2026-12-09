@@ -18,7 +18,7 @@ use mail_domain::AccountId;
 use mail_domain::WatchMode;
 use mail_logic::accounts::Accounts;
 
-pub use mail_engine::schedule::MANUALLY;
+pub use crate::engine::schedule::MANUALLY;
 
 pub use mail_logic::accounts::{IDLE, every};
 

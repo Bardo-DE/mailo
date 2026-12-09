@@ -24,7 +24,7 @@ pub(super) fn remove(mail: &Mail, address: &str, consent: Consent) -> Result<Str
             Err(asking(address, held, incoming.as_ref()))
         }
         Consent::Given => {
-            let removed = mail_edge::block_on(mail.accounts().remove(id.clone()))
+            let removed = mail_os::process::block_on(mail.accounts().remove(id.clone()))
                 .map_err(|e| e.to_string())?;
             Ok(format!(
                 "removed {} and {} of stored mail\n",
@@ -327,7 +327,7 @@ mod tests {
             None,
         );
         let store = std::sync::Arc::new(store);
-        let mail = mail_edge::mail(&store, None).with_vault(mail_core::Vault::in_memory());
+        let mail = mail_os::process::mail(&store, None).with_vault(mail_core::Vault::in_memory());
 
         let asked = remove(&mail, ADDRESS, Consent::Ask).unwrap_err();
         assert!(asked.contains("Nothing was removed"), "{asked}");

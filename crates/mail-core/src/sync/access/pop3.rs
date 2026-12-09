@@ -2,11 +2,11 @@
 //! says so.
 
 use super::{Access, Answer, Pass, verdict};
+use crate::engine::AccountEngine;
 use crate::error::CoreError;
 use crate::sync::report::{Done, Failure};
 use crate::sync::run::{Run, Signed, signed_in};
 use crate::sync::{Mode, Removing, pop3_engine, remove_copies};
-use mail_engine::AccountEngine;
 use mail_proto::backend::Pop3Backend;
 use tokio::sync::watch;
 

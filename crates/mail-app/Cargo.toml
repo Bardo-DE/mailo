@@ -97,8 +97,6 @@ mail-logic.workspace = true
 # they stay on in a build without the desktop extras (`desktop`).
 mail-core = { workspace = true, features = ["pdf", "keyring"] }
 mail-agent = { workspace = true, features = ["desktop"] }
-# The process records its runtime, environment, Profile and OAuth clients here, for the three below.
-mail-edge.workspace = true
 # The command line, and `mailo watch`'s launcher badge the window keeps its Dock tile with.
 mail-cli.workspace = true
 # What the desktop's intent router asks of mailo, and the index the window keeps of the mail.

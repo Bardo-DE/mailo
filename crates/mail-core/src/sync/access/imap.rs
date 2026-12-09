@@ -1,6 +1,7 @@
 //! IMAP: a socket per session, signed in with a password or an OAuth token.
 
 use super::{Access, Answer, Pass, Wait, verdict};
+use crate::engine::{AccountEngine, Notify};
 use crate::error::CoreError;
 use crate::error::Logged;
 use crate::sync::live::{Lost, extra_idle, pushes, unsupported};
@@ -8,7 +9,6 @@ use crate::sync::report::{Done, Failure};
 use crate::sync::run::{Run, Signed, signed_in};
 use crate::sync::{Mode, fetch_folder, imap_engine, poll_floor, pushed_folders, to_sync};
 use mail_domain::{Filter, LabelId, MailboxRef, MessageId};
-use mail_engine::{AccountEngine, Notify};
 use mail_net::time::Clock;
 use mail_proto::Storage;
 use mail_proto::backend::ImapBackend;

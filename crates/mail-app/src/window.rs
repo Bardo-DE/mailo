@@ -1,7 +1,7 @@
 //! Opening the window: what only the program makes for it, handed to `mail-ui`.
 //!
 //! The window reads mail through one client and names no store, so the program makes that client
-//! here, over the store it opened, reaching servers as [`mail_edge`] says, and hands it over
+//! here, over the store it opened, reaching servers as [`mail_os::process`] says, and hands it over
 //! with whose mail it is. A test's window is handed a client of its own and never comes here.
 
 use mail_core::SqliteStore;
@@ -21,7 +21,7 @@ pub fn open(
     // the window runs, on threads of its own (`intents::index`).
     #[cfg(not(any(target_os = "macos", windows)))]
     mail_intents::index::start(store.clone());
-    let profile = mail_edge::profile().id().clone();
+    let profile = mail_os::process::profile().id().clone();
     // On macOS the app goes on with no window open, checking for mail, until it is quit, and is
     // the one that does whether a window is open or not (`crate::background`): its scheduler
     // starts here, before the window, so the window finds it.
@@ -44,9 +44,11 @@ pub fn open(
     }
     let kept = config.clone();
     client.reach(mail_client::Reach::new(move |store| {
-        mail_edge::mail(&store, kept.as_deref()).with_junk(mail_ui_model::settings::junk_policy(
-            mail_ui_model::settings::person_root_in(kept.as_deref()).as_ref(),
-        ))
+        mail_os::process::mail(&store, kept.as_deref()).with_junk(
+            mail_ui_model::settings::junk_policy(
+                mail_ui_model::settings::person_root_in(kept.as_deref()).as_ref(),
+            ),
+        )
     }));
     let resident = mail_ui::ui::Resident {
         stays,

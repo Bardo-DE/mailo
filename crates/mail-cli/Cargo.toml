@@ -23,7 +23,6 @@ email-crypto.workspace = true
 mail-accounts.workspace = true
 mail-logic.workspace = true
 mail-client.workspace = true
-mail-edge.workspace = true
 mail-os.workspace = true
 mail-ui-model.workspace = true
 mail-mime.workspace = true

@@ -116,7 +116,7 @@ pub fn failed(failure: &Failed) -> String {
 /// none. The `lookup` of [`show`] and [`before_add`].
 pub fn lookup(address: &str) -> Result<Found, String> {
     use mail_core::discover::Looked;
-    match mail_edge::block_on(mail_core::discover::resolve(
+    match mail_os::process::block_on(mail_core::discover::resolve(
         address,
         jiff::Timestamp::now(),
     )) {

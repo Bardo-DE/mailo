@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 /// The handle over `store`, at `now`, with no OAuth client at hand.
 pub fn mail_at(store: &Arc<SqliteStore>, now: Timestamp) -> Mail {
-    mail_edge::mail(store, None)
+    mail_os::process::mail(store, None)
         .with_clients(ClientRegistry::default())
         .with_clock(Clock::following(move || now))
 }

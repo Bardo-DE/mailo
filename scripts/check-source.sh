@@ -32,7 +32,7 @@ fi
 # the SQL migrations, which are applied
 # files and not edited. Words are matched in lower case; a capitalised one is caught in comments.
 UI_WORDS='sidebar|toast|toolbar|dialog|modal|popover|tooltip|pane|button|sheet'
-LOWER_CRATES=(crates/mail-logic crates/mail-accounts crates/mail-core crates/mail-client crates/mail-store/src crates/mail-store/tests crates/mail-net crates/mail-secrets crates/mail-runtime crates/mail-engine crates/mail-agent)
+LOWER_CRATES=(crates/mail-logic crates/mail-accounts crates/mail-core crates/mail-client crates/mail-store/src crates/mail-store/tests crates/mail-net crates/mail-secrets crates/mail-runtime crates/mail-agent)
 if grep -rnE "\\b($UI_WORDS)s?\\b" "${LOWER_CRATES[@]}" --include='*.rs' \
   | grep -vE '^crates/mail-core/src/notify(/|\.rs)|^crates/mail-agent/src/notify(/|\.rs)|openxmlformats-officedocument'; then
   echo "a crate below the window names a part of the window: say what happened and let mail-ui word it"
@@ -89,8 +89,8 @@ if grep -rnE 'Result<.*, *String>' crates/mail-core/src --include='*.rs' \
   fail=1
 fi
 
-# The libraries start no runtime and read no environment. The application (`mail-edge`)
-# owns the one tokio runtime and waits on `async` work there; `mail-core`, `mail-net`, `mail-secrets`, `mail-runtime`, `mail-engine`, `mail-agent` and
+# The libraries start no runtime and read no environment. The application (`mail_os::process`)
+# owns the one tokio runtime and waits on `async` work there; `mail-core`, `mail-net`, `mail-secrets`, `mail-runtime`, `mail-agent` and
 # `mail-store` hand every operation that waits on a network or the keyring back as a future, and
 # take what they need (the secrets, the environment, the clock) from the `Mail` handle.
 # So no library source builds a runtime or blocks on one, and `mail-core` reads no variable and
@@ -103,13 +103,13 @@ library_code() { # <dir>...: "file:line: text" for every non-comment, non-test l
       $0 !~ /^[[:space:]]*\/\// { print f ":" NR ": " $0 }' "$file"
   done < <(find "$@" -name '*.rs' ! -name 'tests.rs' ! -name '*_tests.rs' ! -path '*/tests/*')
 }
-if library_code crates/mail-accounts/src crates/mail-logic/src crates/mail-core/src crates/mail-net/src crates/mail-secrets/src crates/mail-runtime/src crates/mail-engine/src crates/mail-agent/src crates/mail-store/src \
+if library_code crates/mail-accounts/src crates/mail-logic/src crates/mail-core/src crates/mail-net/src crates/mail-secrets/src crates/mail-runtime/src crates/mail-agent/src crates/mail-store/src \
   | grep -E 'new_current_thread|new_multi_thread|Runtime::new\(|runtime::Builder::new|OnceLock<.*Runtime>'; then
-  echo "a library builds a tokio runtime: make the function async and let mail-edge (crates/mail-edge/src/lib.rs) wait on it"
+  echo "a library builds a tokio runtime: make the function async and let mail_os::process (crates/mail-os/src/process.rs) wait on it"
   fail=1
 fi
 if library_code crates/mail-accounts/src crates/mail-logic/src crates/mail-core/src | grep -E '\bblock_on\('; then
-  echo "mail-core blocks on a future: make the function async and let mail-edge wait on it"
+  echo "mail-core blocks on a future: make the function async and let mail_os::process wait on it"
   fail=1
 fi
 # The desktop notification adapter (`notify/desktop.rs`, behind the `desktop` feature) asks for the
@@ -173,7 +173,7 @@ fi
 # (`mail-domain`'s `presets.rs` still holds Graph's host for `mail-secrets`, which another change
 # moves; its test ties the constants to the file, and the name `graph.microsoft.com` is left out of
 # this pattern until they go.)
-if library_code crates/mail-domain/src crates/mail-logic/src crates/mail-proto/src crates/mail-core/src crates/mail-accounts/src crates/mail-ui-model/src crates/mail-engine/src crates/mail-runtime/src crates/mail-client/src \
+if library_code crates/mail-domain/src crates/mail-logic/src crates/mail-proto/src crates/mail-core/src crates/mail-accounts/src crates/mail-ui-model/src crates/mail-runtime/src crates/mail-client/src \
   | grep -vE '^crates/mail-domain/src/providers\.rs:' \
   | grep -iE '"[^"]*\b(gmail|googlemail|office365|outlook|hotmail|yahoo|icloud|fastmail|messagingengine|gmx|accounts\.google|microsoftonline)\.(com|de|net|fm)\b'; then
   echo "a provider's host or domain is spelled in code: add it to crates/mail-domain/providers.toml and read it through mail_domain::providers"
@@ -210,7 +210,7 @@ fi
 # `raw_connection` that only `mail-store`'s own tests use. Comment lines are not
 # code and are not counted.
 if grep -rnE '\brusqlite\b|\.connection\(\)|\.reader\(\)|\braw_connection\b' \
-  crates/mail-core crates/mail-net crates/mail-secrets crates/mail-runtime crates/mail-engine crates/mail-agent crates/mail-app crates/mail-cli crates/mail-intents crates/mail-edge --include='*.rs' \
+  crates/mail-core crates/mail-net crates/mail-secrets crates/mail-runtime crates/mail-agent crates/mail-app crates/mail-cli crates/mail-intents crates/mail-os --include='*.rs' \
   | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//'; then
   echo "SQL above mail-store: add the typed call to mail_store (or a seeding helper to mail_store::testing) instead"
   fail=1
@@ -220,12 +220,22 @@ fi
 # platform keyring, the desktop's extras, the Secret Service or the test doubles. `email-crypto`'s
 # halves and `mail-core`'s `pdf` and `mail-agent`'s `desktop` are the defaults a plain user expects; the rest the
 # program names. (`mail-app` is the program: its own `desktop` default is its build's choice.)
-for crate in mail-domain mail-mime email-headers bimi email-crypto mail-archive mail-pim mail-editor email-sanitize email-quote mail-reader mail-logic mail-store mail-proto mail-net mail-secrets mail-runtime mail-engine mail-agent mail-core; do
+for crate in mail-domain mail-mime email-headers bimi email-crypto mail-archive mail-pim mail-editor email-sanitize email-quote mail-reader mail-logic mail-store mail-proto mail-net mail-secrets mail-runtime mail-agent mail-core; do
   if grep -E '^default[[:space:]]*=' "crates/$crate/Cargo.toml" | grep -E 'desktop|keyring|oo7|testing'; then
     echo "crates/$crate/Cargo.toml: a library's default features must not include desktop, keyring, oo7 or testing"
     fail=1
   fi
 done
+
+# The process's one runtime, environment, Profile and OAuth clients (`mail_os::process`) are the
+# program's: the command line, the intents provider and `main` reach them, and the window is handed
+# what it needs (a `Mail` over the client) and never names them. No window crate, `mail-ui-model`
+# included, names the module, alone or inside a grouped `use mail_os::{...}`.
+if grep -rlPz 'mail_os\s*::\s*(process\b|\{(?:[^{}]|\{[^{}]*\})*\bprocess\b)' \
+  crates/mail-ui crates/mail-ui-model crates/mail-ui-kit crates/mail-ui-reader crates/mail-ui-compose crates/mail-ui-list crates/mail-ui-settings --include='*.rs'; then
+  echo "the window names mail_os::process: that is the program's (crates/mail-os/src/process.rs); take what it needs from the client it is handed"
+  fail=1
+fi
 
 # The reader draws blocks. A raw HTML sink in the UI would put a sender's markup
 # in our document, which is what the block types exist to prevent.

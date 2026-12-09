@@ -1,6 +1,6 @@
 //! What only the program decides from its command line and its desktop: the profile flag, the
 //! hours the person keeps, and which log records reach stderr. The runtime, the environment and
-//! the Profile `main` records are `mail-edge`'s, below the command line and the intents provider
+//! the Profile `main` records are `mail_os::process`'s, below the command line and the intents provider
 //! as well as `main`.
 
 use mail_logic::when::HourCycle;

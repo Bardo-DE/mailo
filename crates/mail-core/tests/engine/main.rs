@@ -1,9 +1,9 @@
-//! Every integration test of `mail-engine`, in one binary.
+//! Every integration test of the engines (`mail_core::engine`), in one binary.
 //!
 //! These drive an `AccountEngine` (or the scheduler over it) against servers in this process: the
 //! IMAP, POP3, SMTP and Graph conversations end to end, through `mail-runtime`'s drivers. A file
 //! here is a module, so a test's name gains its file's name as a prefix:
-//! `cargo nextest run -p mail-engine -E 'test(imap_end_to_end::)'`.
+//! `cargo nextest run -p mail-core -E 'test(imap_end_to_end::)'`.
 
 // The helpers the tests share, declared once.
 mod fixture;
@@ -34,9 +34,15 @@ fn every_integration_test_is_in_this_binary() {
         .filter(|path| {
             if path.is_dir() {
                 path.join("main.rs").exists()
-                    && path.file_name().is_some_and(|name| name != "engine")
+                    && path
+                        .file_name()
+                        .is_some_and(|name| name != "engine" && name != "core")
             } else {
                 path.extension().is_some_and(|ext| ext == "rs")
+                    && path
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .is_none_or(|name| name != "seed_scenario.rs")
             }
         })
         .map(|path| path.display().to_string())

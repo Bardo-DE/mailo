@@ -41,10 +41,10 @@ fn main() {
         environment.executable = Some(exe);
     }
     environment.hours = mail_app::edge::hour_cycle();
-    mail_edge::install_environment(environment);
+    mail_os::process::install_environment(environment);
     // The OAuth clients it signs in as: the accounts service's files and mailo's earlier one. Chosen here and
     // handed down, so no library and no test reads them for itself.
-    mail_edge::install_clients(mail_core::OAuthClients::here());
+    mail_os::process::install_clients(mail_core::OAuthClients::here());
 
     // No arguments opens the window, and `open <thread>` opens it on a conversation; anything
     // else is the CLI. One binary because they are one application over one store, and a
@@ -132,7 +132,7 @@ fn main() {
     {
         return;
     }
-    mail_edge::install_profile(chosen);
+    mail_os::process::install_profile(chosen);
     if let Err(e) = std::fs::create_dir_all(&dirs.blobs) {
         eprintln!("cannot create {}: {e}", dirs.blobs.display());
         std::process::exit(1);

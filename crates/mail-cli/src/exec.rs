@@ -73,7 +73,7 @@ pub fn prepare(command: Option<Command>) -> Result<Prepared, String> {
             super::discover::before_add_jmap(
                 command,
                 |domain: &str| {
-                    mail_edge::block_on(mail_core::discover::find_jmap(domain))
+                    mail_os::process::block_on(mail_core::discover::find_jmap(domain))
                         .map_err(String::from)
                 },
                 super::discover::Terminal::of_stdin(),
@@ -238,8 +238,8 @@ pub fn execute(
     // Sync needs an async runtime and the store by Arc, so it is dispatched here rather than
     // inside super::run, which is deliberately synchronous and testable.
     if matches!(command, Command::Sync) {
-        let mail = mail_edge::mail(&store, config);
-        let ends = mail_edge::block_on(mail.sync().run(Default::default()))
+        let mail = mail_os::process::mail(&store, config);
+        let ends = mail_os::process::block_on(mail.sync().run(Default::default()))
             .map_err(super::remedy::error)?;
         let accounts = mail.roster().map_err(super::remedy::error)?;
         print!("{}", super::sync::run_text(&accounts, &ends));
@@ -257,9 +257,9 @@ pub fn execute(
         dir,
     } = &command
     {
-        let mail = mail_edge::mail(&store, config);
+        let mail = mail_os::process::mail(&store, config);
         let download = |section: &mail_domain::Section| {
-            mail_edge::block_on(mail.sync().fetch_part(*message, section))
+            mail_os::process::block_on(mail.sync().fetch_part(*message, section))
         };
         let path = mail_core::attach::fetch_and_save(&store, *message, *index, dir, download)?;
         println!("{}", super::attach::saved(&path));
@@ -271,15 +271,15 @@ pub fn execute(
         Command::Daemon { stop: false } => {
             let kept = config.map(std::path::Path::to_path_buf);
             let ended = mail_agent::ipc::daemon::serve(
-                &mail_edge::environment(),
+                &mail_os::process::environment(),
                 store,
                 std::sync::Arc::new(move |store| {
-                    let mail = mail_edge::mail(&store, kept.as_deref()).with_junk(
+                    let mail = mail_os::process::mail(&store, kept.as_deref()).with_junk(
                         mail_ui_model::settings::junk_policy(
                             mail_ui_model::settings::person_root_in(kept.as_deref()).as_ref(),
                         ),
                     );
-                    match mail_edge::block_on(mail.sync().run(Default::default())) {
+                    match mail_os::process::block_on(mail.sync().run(Default::default())) {
                         Ok(ends) => match mail.roster() {
                             Ok(accounts) => print!("{}", super::sync::run_text(&accounts, &ends)),
                             Err(why) => eprintln!("{}", super::remedy::error(why)),
@@ -306,8 +306,9 @@ pub fn execute(
             // Never starts one in order to stop it, which is why this is `connect` and not
             // `reach`: "there was nothing to stop" is a success, not a reason to spawn a daemon
             // and immediately ask it to leave.
-            let Some(mut daemon) = mail_agent::ipc::client::connect(&mail_edge::environment())
-                .map_err(|why| why.to_string())?
+            let Some(mut daemon) =
+                mail_agent::ipc::client::connect(&mail_os::process::environment())
+                    .map_err(|why| why.to_string())?
             else {
                 println!("no daemon is running");
                 return Ok(());
@@ -322,7 +323,7 @@ pub fn execute(
             return Ok(());
         }
         Command::Ping => {
-            match mail_agent::ipc::client::reach(&mail_edge::environment())
+            match mail_agent::ipc::client::reach(&mail_os::process::environment())
                 .and_then(|mut d| d.ask(mail_agent::ipc::wire::Request::Ping))
                 .map_err(|why| why.to_string())?
             {
@@ -339,8 +340,8 @@ pub fn execute(
     // A Web Key Directory lookup needs the network: dispatched here with the other commands that
     // do, so `super::run` stays something a test can call without one.
     if let Command::Pgp(super::pgp::PgpCommand::Lookup { address }) = &command {
-        let found = mail_edge::block_on(
-            mail_edge::mail(&store, config)
+        let found = mail_os::process::block_on(
+            mail_os::process::mail(&store, config)
                 .crypto()
                 .lookup_address(address),
         )
@@ -356,8 +357,8 @@ pub fn execute(
         && openpgp.is_some_and(mail_domain::Mode::encrypts)
     {
         let addresses: Vec<String> = to.iter().chain(cc).map(|a| a.email.clone()).collect();
-        let found = mail_edge::block_on(
-            mail_edge::mail(&store, config)
+        let found = mail_os::process::block_on(
+            mail_os::process::mail(&store, config)
                 .crypto()
                 .discover(&addresses),
         );
@@ -385,7 +386,7 @@ pub fn execute(
         return Ok(());
     }
     if let Command::Offline { address, set } = &command {
-        let accounts = mail_edge::mail(&store, config)
+        let accounts = mail_os::process::mail(&store, config)
             .roster()
             .map_err(super::remedy::error)?
             .addresses();
@@ -405,8 +406,8 @@ pub fn execute(
         // of mailo.app. The settings are read once it watches, not before it waited.
         let watching = loop {
             match mail_agent::ipc::watching::claim(
-                mail_edge::profile().id(),
-                &mail_edge::environment(),
+                mail_os::process::profile().id(),
+                &mail_os::process::environment(),
             ) {
                 Ok(held) => break held,
                 Err(mail_agent::ipc::watching::Refused::AlreadyWatching) if *wait => {
@@ -436,7 +437,7 @@ pub fn execute(
         println!("watching. Ctrl-C to stop.");
         // Said as it happens, and flushed: a watch is read by someone waiting on it. An open
         // window sees what was stored from the store's file, not from here.
-        let mail = mail_edge::mail(&store, config);
+        let mail = mail_os::process::mail(&store, config);
         let say = |watched: mail_core::sync::report::Watched| {
             use std::io::Write as _;
             print!("{}", super::sync::watched_text(&watched));
@@ -479,7 +480,7 @@ pub fn execute(
         // Never ends for an account that cannot sync (none signed in yet, a credential the
         // server refused): that is said once, and the watch idles until the accounts change.
         // Ended by its unit, by Ctrl-C, or by an error the watch itself cannot run past.
-        let ends = mail_edge::block_on(mail.sync().watch_until(
+        let ends = mail_os::process::block_on(mail.sync().watch_until(
             notifier,
             mail_core::sync::watcher::Live {
                 whom: &whom,
@@ -492,7 +493,7 @@ pub fn execute(
             &say,
             asked,
             Some(accounts),
-            mail_core::schedule::End::Never,
+            mail_core::engine::schedule::End::Never,
             // No window here to say what is about to be read.
             Default::default(),
         ))
@@ -504,7 +505,7 @@ pub fn execute(
 
     print!(
         "{}",
-        super::run(&mail_edge::mail(&store, config), &command)?
+        super::run(&mail_os::process::mail(&store, config), &command)?
     );
     Ok(())
 }

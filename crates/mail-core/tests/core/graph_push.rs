@@ -478,7 +478,7 @@ async fn an_alert_from_the_relay_is_heard_as_mail_and_starts_a_pass() {
     );
     // Which the scheduler answers with a pass.
     assert_eq!(
-        mail_core::schedule::event_for(Heard::Mail),
+        mail_core::engine::schedule::event_for(Heard::Mail),
         Event::Start(Trigger::Push)
     );
 

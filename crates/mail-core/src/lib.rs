@@ -27,6 +27,7 @@ pub mod compose;
 pub mod config;
 pub mod contacts;
 pub mod discover;
+pub mod engine;
 pub mod environment;
 pub mod erase;
 pub mod error;
@@ -71,7 +72,6 @@ pub use error::CoreError;
 pub use mail::{
     AccountOps, Clock, ContactOps, CryptoOps, DiscoverOps, Mail, OAuthClients, RuleOps, SyncOps,
 };
-pub use mail_engine::schedule;
 pub use mail_logic::conversation;
 pub use mail_net::{Transport, remote_image};
 /// An account's storage as its server counts it ([`SyncOps::quota`]).
@@ -96,7 +96,7 @@ pub use mail_store::{AccountPrefs, Origin, OutboxEntry, SqliteStore, Store, Stor
 /// rows seeded into a store without writing SQL, the runtime's pieces read back, and an engine.
 #[cfg(feature = "testing")]
 pub mod fixtures {
-    pub use mail_engine::AccountEngine;
+    pub use crate::engine::AccountEngine;
     pub use mail_runtime::assemble::absorb_rebuilt_into;
     pub use mail_runtime::bimi;
     pub use mail_runtime::pgp::secret_key;

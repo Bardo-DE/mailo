@@ -2,12 +2,13 @@
 //! started with.
 //!
 //! The command line, the intents provider and the window all reach `mail-core` through the one
-//! [`Mail`] this crate builds, so the runtime, the environment, the Profile and the OAuth clients
-//! `main` chose are kept here, once, below all three and naming none of them.
+//! [`Mail`] this module builds, so the runtime, the environment, the Profile and the OAuth clients
+//! `main` chose are kept here, once, below all three and naming none of them: no `mail-ui`, no dioxus, no ds-*, and the window's crates never name this
+//! module (`scripts/check-source.sh`).
 //!
 //! `mail-core` and `mail-runtime` are libraries. They start no runtime, read no environment
 //! variable and keep no process-wide state; their I/O is `async`, and every piece they need
-//! (the environment, the clock) is handed to a [`Mail`]. This crate is
+//! (the environment, the clock) is handed to a [`Mail`]. This module is
 //! where the binary records those pieces, once, in `main`, and the one place a
 //! synchronous caller (the command line) waits on `async` work.
 //!

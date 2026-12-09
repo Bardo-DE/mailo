@@ -20,7 +20,7 @@ check() {
   fi
 }
 
-for crate in mailo-domain mailo-mime email-headers bimi email-crypto mailo-archive mailo-pim mailo-editor email-sanitize email-quote mailo-reader mailo-logic mail-store mailo-proto mail-net mail-secrets mail-runtime mail-engine mail-agent mail-core mail-appkit; do
+for crate in mailo-domain mailo-mime email-headers bimi email-crypto mailo-archive mailo-pim mailo-editor email-sanitize email-quote mailo-reader mailo-logic mail-store mailo-proto mail-net mail-secrets mail-runtime mail-agent mail-core mail-appkit; do
   echo "nodef: $crate"
   check -p "$crate" --no-default-features
 done
@@ -37,7 +37,7 @@ check -p mailo-mime --no-default-features --tests
 
 # Each crate's test doubles (`testing`) build with nothing else on: the secrets' and runtime's without the
 # platform keyring and the bus, and the others' without whatever the workspace turns on for them.
-for crate in mailo-domain mail-store mail-net mail-secrets mail-runtime mail-engine mail-core; do
+for crate in mailo-domain mail-store mail-net mail-secrets mail-runtime mail-core; do
   echo "nodef: $crate --features testing"
   check -p "$crate" --no-default-features --features testing
 done
