@@ -78,18 +78,18 @@ pub(crate) fn arriving(n: u32, sender: &str, mailbox: MailboxRole, raw: BlobId) 
     let message = Message {
         id: MessageId::generate(),
         thread: ThreadId::generate(),
-        key: MessageKey::Rfc(key.clone()),
+        key: MessageKey::Rfc(mail_domain::RfcMessageId::parse(&key).unwrap()),
         date: at(i64::from(n)),
         from: Address {
             name: None,
-            email: sender.to_owned(),
+            email: sender.parse().unwrap(),
         },
         to: vec![Address {
             name: None,
-            email: "me@example.test".to_owned(),
+            email: "me@example.test".parse().unwrap(),
         }],
         subject: format!("Message {n}"),
-        rfc_message_id: Some(key.clone()),
+        rfc_message_id: mail_domain::RfcMessageId::parse(&key),
         mailbox,
         body: Body::Present {
             text: Some(format!("body of message {n}")),
@@ -104,7 +104,7 @@ pub(crate) fn arriving(n: u32, sender: &str, mailbox: MailboxRole, raw: BlobId) 
             uidvalidity: 1,
             uid: n,
         },
-        key: MessageKey::Rfc(key),
+        key: MessageKey::Rfc(mail_domain::RfcMessageId::parse(&key).unwrap()),
         raw,
         message,
     }

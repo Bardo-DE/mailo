@@ -8,6 +8,7 @@ use mail_client::profile::ProfileId;
 use mail_domain::AccountId;
 use mail_domain::ThreadId;
 use mail_domain::id::account_id_from_uuid;
+use mail_logic::place_id::{OwnPlace, PlaceId};
 use ui_components::prelude::{SpaceLook, Theme};
 use ui_components::style::space::palette::Dot;
 use ui_components::style::space::presets::PRESETS;
@@ -135,7 +136,7 @@ fn the_last_file_before_the_kit_keeps_its_spaces_current_and_recall() {
     };
     let accounts = format!(r#"{{"kind":"accounts","v":["{one}"]}}"#);
     let text = format!(
-        r#"{{"spaces":[{},{},{},{}],"current":1,"recall":{{"0":{{"place":"Sent","open":null,"account":null}},"1":{{"place":"Archive","open":"{thread}","account":"{one}"}}}}}}"#,
+        r#"{{"spaces":[{},{},{},{}],"current":1,"recall":{{"0":{{"place":"sent","open":null,"account":null}},"1":{{"place":"archive","open":"{thread}","account":"{one}"}}}}}}"#,
         space("A", &accounts),
         space("B", &accounts),
         space("C", &accounts),
@@ -159,11 +160,14 @@ fn the_last_file_before_the_kit_keeps_its_spaces_current_and_recall() {
     assert_eq!(
         read.recall().of(SpaceId(1)),
         Recall {
-            place: "Archive".to_owned(),
+            place: Some(PlaceId::Own(OwnPlace::Archive)),
             open: Some(thread),
         }
     );
-    assert_eq!(read.recall().of(SpaceId(0)).place, "Sent");
+    assert_eq!(
+        read.recall().of(SpaceId(0)).place,
+        Some(PlaceId::Own(OwnPlace::Sent))
+    );
 }
 
 /// What a Space holds that is mail's reads field by field: accounts that are not a list are

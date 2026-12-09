@@ -61,7 +61,7 @@ fn account() -> AccountId {
 fn address(email: &str) -> Address {
     Address {
         name: Some("A Name".to_owned()),
-        email: email.to_owned(),
+        email: email.parse().unwrap(),
     }
 }
 
@@ -101,7 +101,7 @@ fn label() -> Label {
         id: LabelId::from_uuid(uuid(3)),
         account: account(),
         name: "Receipts".to_owned(),
-        color: Some("#ff8800".to_owned()),
+        color: Some(Hue::Orange),
         origin: LabelOrigin::User,
     }
 }
@@ -109,13 +109,17 @@ fn label() -> Label {
 fn attachment() -> Attachment {
     Attachment {
         name: "invoice.pdf".to_owned(),
-        mime: "application/pdf".to_owned(),
+        mime: mime::APPLICATION_PDF,
         size: 12_345,
         content: PartContent::Held(BlobId::from_uuid(uuid(4))),
         inline: Inline::Embedded {
-            cid: "part1@example.test".to_owned(),
+            cid: mail_domain::ContentId::parse("part1@example.test").unwrap(),
         },
     }
+}
+
+fn rfc(raw: &str) -> RfcMessageId {
+    RfcMessageId::parse(raw).unwrap()
 }
 
 fn message() -> Message {
@@ -123,7 +127,7 @@ fn message() -> Message {
         id: MessageId::from_uuid(uuid(5)),
         thread: ThreadId::from_uuid(uuid(6)),
         account: account(),
-        key: MessageKey::Rfc("abc@example.test".to_owned()),
+        key: MessageKey::Rfc(rfc("abc@example.test")),
         date: at(4),
         from: address("sender@example.test"),
         reply_to: Vec::new(),
@@ -131,9 +135,9 @@ fn message() -> Message {
         cc: vec![address("cc@example.test")],
         bcc: vec![],
         subject: "Lunch".to_owned(),
-        in_reply_to: Some("older@example.test".to_owned()),
-        references: vec!["oldest@example.test".to_owned()],
-        rfc_message_id: Some("abc@example.test".to_owned()),
+        in_reply_to: Some(rfc("older@example.test")),
+        references: vec![rfc("oldest@example.test")],
+        rfc_message_id: Some(rfc("abc@example.test")),
         read: ReadState::Read,
         star: Star::Starred,
         flag: mail_domain::Hue::Red,
@@ -269,7 +273,7 @@ fn draft() -> Draft {
         html: Some("<p>yes</p>".to_owned()),
         attachments: vec![PendingAttachment {
             name: "map.png".to_owned(),
-            mime: "image/png".to_owned(),
+            mime: mime::IMAGE_PNG,
             blob: BlobId::from_uuid(uuid(10)),
             cid: None,
         }],
@@ -301,7 +305,7 @@ fn template() -> Template {
         html: None,
         attachments: vec![PendingAttachment {
             name: "plan.pdf".to_owned(),
-            mime: "application/pdf".to_owned(),
+            mime: mime::APPLICATION_PDF,
             blob: BlobId::from_uuid(uuid(10)),
             cid: None,
         }],
@@ -514,7 +518,7 @@ fn filters() -> Vec<Filter> {
         Filter::Smaller(1_000),
         Filter::NewerThan(7),
         Filter::OlderThan(365),
-        Filter::FromAddress("ada@example.test".to_owned()),
+        Filter::FromAddress("ada@example.test".parse().unwrap()),
         Filter::Vip,
         Filter::Cc(TextMatch::Exact("carol@example.test".to_owned())),
     ]
@@ -765,15 +769,17 @@ fn account_types_round_trip() {
     round_trip_each(
         "Incoming",
         vec![
-            Incoming::Imap {
+            Incoming::Imap(Endpoint {
                 host: "imap.example.test".to_owned(),
                 port: 993,
                 tls: Tls::Implicit,
-            },
+            }),
             Incoming::Pop3 {
-                host: "pop.example.test".to_owned(),
-                port: 995,
-                tls: Tls::StartTlsRequired,
+                endpoint: Endpoint {
+                    host: "pop.example.test".to_owned(),
+                    port: 995,
+                    tls: Tls::StartTlsRequired,
+                },
                 leave: LeaveOnServer::Keep,
             },
             Incoming::Graph,
@@ -781,11 +787,11 @@ fn account_types_round_trip() {
     );
     round_trip(
         "Outgoing",
-        Outgoing::Smtp {
+        Outgoing::Smtp(Endpoint {
             host: "smtp.example.test".to_owned(),
             port: 465,
             tls: Tls::Implicit,
-        },
+        }),
     );
     round_trip_each(
         "Username",
@@ -818,16 +824,16 @@ fn account_types_round_trip() {
         "AccountPlan",
         AccountPlan {
             address: "me@example.test".to_owned(),
-            incoming: Incoming::Imap {
+            incoming: Incoming::Imap(Endpoint {
                 host: "imap.example.test".to_owned(),
                 port: 993,
                 tls: Tls::Implicit,
-            },
-            outgoing: Outgoing::Smtp {
+            }),
+            outgoing: Outgoing::Smtp(Endpoint {
                 host: "smtp.example.test".to_owned(),
                 port: 465,
                 tls: Tls::Implicit,
-            },
+            }),
             auth: AuthPlan::Password {
                 username: Username::SameAsAddress,
                 sasl: vec![SaslMech::Plain],
@@ -1048,7 +1054,7 @@ fn content_and_message_types_round_trip() {
             address("me@example.test"),
             Address {
                 name: None,
-                email: "bare@example.test".to_owned(),
+                email: "bare@example.test".parse().unwrap(),
             },
         ],
     );
@@ -1070,7 +1076,7 @@ fn content_and_message_types_round_trip() {
         vec![
             Inline::Attached,
             Inline::Embedded {
-                cid: "cid@example.test".to_owned(),
+                cid: mail_domain::ContentId::parse("cid@example.test").unwrap(),
             },
         ],
     );
@@ -1079,7 +1085,7 @@ fn content_and_message_types_round_trip() {
     round_trip_each(
         "MessageKey",
         vec![
-            MessageKey::Rfc("abc@example.test".to_owned()),
+            MessageKey::Rfc(rfc("abc@example.test")),
             MessageKey::Gmail(1),
             MessageKey::Synthetic([7u8; 32]),
         ],
@@ -1105,15 +1111,15 @@ fn draft_types_round_trip() {
         vec![
             PendingAttachment {
                 name: "map.png".to_owned(),
-                mime: "image/png".to_owned(),
+                mime: mime::IMAGE_PNG,
                 blob: BlobId::from_uuid(uuid(10)),
                 cid: None,
             },
             PendingAttachment {
                 name: "photo.png".to_owned(),
-                mime: "image/png".to_owned(),
+                mime: mime::IMAGE_PNG,
                 blob: BlobId::from_uuid(uuid(10)),
-                cid: Some("img1@mailo".to_owned()),
+                cid: Some(mail_domain::ContentId::parse("img1@mailo").unwrap()),
             },
         ],
     );
@@ -1446,16 +1452,18 @@ fixtures! {
     "account_plan_local_part.json" => AccountPlan = AccountPlan {
         address: "s1234567@example.edu".to_owned(),
         incoming: Incoming::Pop3 {
-            host: "pop.example.edu".to_owned(),
-            port: 995,
-            tls: Tls::Implicit,
+            endpoint: Endpoint {
+                host: "pop.example.edu".to_owned(),
+                port: 995,
+                tls: Tls::Implicit,
+            },
             leave: LeaveOnServer::Keep,
         },
-        outgoing: Outgoing::Smtp {
+        outgoing: Outgoing::Smtp(Endpoint {
             host: "smtp.example.edu".to_owned(),
             port: 465,
             tls: Tls::Implicit,
-        },
+        }),
         auth: AuthPlan::Password {
             username: Username::LocalPart,
             sasl: vec![SaslMech::Login, SaslMech::Plain],
@@ -1465,16 +1473,18 @@ fixtures! {
     "account_plan_manual.json" => AccountPlan = AccountPlan {
         address: "me@example.test".to_owned(),
         incoming: Incoming::Pop3 {
-            host: "pop.example.test".to_owned(),
-            port: 110,
-            tls: Tls::StartTlsRequired,
+            endpoint: Endpoint {
+                host: "pop.example.test".to_owned(),
+                port: 110,
+                tls: Tls::StartTlsRequired,
+            },
             leave: LeaveOnServer::DeleteAfterFetch,
         },
-        outgoing: Outgoing::Smtp {
+        outgoing: Outgoing::Smtp(Endpoint {
             host: "smtp.example.test".to_owned(),
             port: 587,
             tls: Tls::StartTlsRequired,
-        },
+        }),
         auth: AuthPlan::Password {
             username: Username::Literal("login-name".to_owned()),
             sasl: vec![SaslMech::Plain],
@@ -1506,7 +1516,7 @@ fixtures! {
     // JMAP: an account read and sent over one session URL, its addresses, and
     // its cursor. Additive variants; the files above are untouched.
     "account_plan_jmap.json" => AccountPlan =
-        presets::jmap("me@example.test", "https://jmap.example.test/.well-known/jmap", HttpAuth::Bearer).plan,
+        presets::jmap("me@example.test", "https://jmap.example.test/.well-known/jmap".parse().unwrap(), HttpAuth::Bearer).plan,
     "remote_refs_jmap.json" => Vec<RemoteRef> = vec![
         RemoteRef::Jmap { email_id: "Mf40b5f831".into() },
     ],
@@ -1546,7 +1556,7 @@ fixtures! {
     "filter_category.json" => Vec<Filter> = Category::ALL.into_iter().map(Filter::Category).collect(),
     // Who wrote, who is a VIP now, and who was copied, added after the files above were frozen.
     "filters_people.json" => Vec<Filter> = vec![
-        Filter::FromAddress("ada@example.test".to_owned()),
+        Filter::FromAddress("ada@example.test".parse().unwrap()),
         Filter::Vip,
         Filter::Cc(TextMatch::Contains("bob".to_owned())),
     ],
@@ -1642,7 +1652,7 @@ fixtures! {
         folder: "Money/Bills".to_owned(),
     }],
     "message_keys.json" => Vec<MessageKey> = vec![
-        MessageKey::Rfc("abc@example.test".to_owned()),
+        MessageKey::Rfc(rfc("abc@example.test")),
         MessageKey::Gmail(1),
         MessageKey::Synthetic([7u8; 32]),
     ],
@@ -1794,9 +1804,9 @@ fixtures! {
         html: Some("<p>yes</p><img alt=\"\" src=\"cid:img1@mailo\">".to_owned()),
         attachments: vec![PendingAttachment {
             name: "photo.png".to_owned(),
-            mime: "image/png".to_owned(),
+            mime: mime::IMAGE_PNG,
             blob: BlobId::from_uuid(uuid(10)),
-            cid: Some("img1@mailo".to_owned()),
+            cid: Some(mail_domain::ContentId::parse("img1@mailo").unwrap()),
         }],
         ..draft()
     },
@@ -2116,7 +2126,9 @@ fn jmap_types_round_trip() {
     round_trip(
         "Incoming::Jmap",
         Incoming::Jmap {
-            session: "https://jmap.example.test/.well-known/jmap".to_owned(),
+            session: "https://jmap.example.test/.well-known/jmap"
+                .parse()
+                .unwrap(),
             auth: HttpAuth::Basic,
         },
     );
@@ -2341,14 +2353,14 @@ fn a_flag_from_before_colours_is_red_and_a_colour_is_its_word() {
 /// plans say, so a refactor of the type must not move it.
 #[test]
 fn outgoing_is_stored_as_a_kind_with_its_server_in_v() {
-    let smtp = Outgoing::Smtp {
+    let smtp = Outgoing::Smtp(Endpoint {
         host: "smtp.example.test".to_owned(),
         port: 465,
         tls: Tls::Implicit,
-    };
+    });
     let server = smtp
         .server()
-        .map(|server| (server.host, server.port, server.tls));
+        .map(|server| (server.host.as_str(), server.port, server.tls));
     assert_eq!(server, Some(("smtp.example.test", 465, Tls::Implicit)));
     for (value, json) in [
         (

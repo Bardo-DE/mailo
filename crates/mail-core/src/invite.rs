@@ -35,7 +35,7 @@ pub use propose::{Proposed, propose};
 ///
 /// `None` when the message carries no calendar object, or one that is not an invitation to show.
 /// Pure: the window may call it on bytes it already holds.
-pub fn invite_of(raw: &[u8], me: &[&str]) -> Option<Invite> {
+pub fn invite_of(raw: &[u8], me: &[EmailAddress]) -> Option<Invite> {
     let part = mail_mime::calendar_part(raw)?;
     let calendar = ical::parse(&part.text).ok()?;
     mail_pim::summarise(&calendar, me)
@@ -61,8 +61,7 @@ pub fn state(store: &SqliteStore, message: &Message) -> Result<InviteState, Core
     let Some(bytes) = raw_of(store, message)? else {
         return Ok(InviteState::Unknown);
     };
-    let me = addresses(store, message.account.clone());
-    let me: Vec<&str> = me.iter().map(|(_, address)| address.as_str()).collect();
+    let me = own(store, message.account.clone());
     let Some(invite) = invite_of(&bytes, &me) else {
         return Ok(InviteState::NotInvite);
     };
@@ -80,7 +79,7 @@ struct Asked {
     calendar: ical::Calendar,
     invite: Invite,
     /// The reader's address the invitation lists.
-    address: String,
+    address: EmailAddress,
     organiser: Address,
     /// The identity that address belongs to: the one the reply leaves as.
     identity: Identity,
@@ -94,7 +93,7 @@ fn asked(store: &SqliteStore, message: MessageId) -> Result<Asked, CoreError> {
     let part = mail_mime::calendar_part(&bytes).ok_or(CoreError::NoCalendar)?;
     let calendar = ical::parse(&part.text).map_err(|e| CoreError::context("the invitation", e))?;
     let mine = addresses(store, original.account.clone());
-    let me: Vec<&str> = mine.iter().map(|(_, address)| address.as_str()).collect();
+    let me: Vec<EmailAddress> = mine.iter().map(|(_, address)| address.clone()).collect();
     let invite = mail_pim::summarise(&calendar, &me).ok_or(CoreError::NoInvitation)?;
     match invite.kind {
         Kind::Request(_) => {}
@@ -111,11 +110,12 @@ fn asked(store: &SqliteStore, message: MessageId) -> Result<Asked, CoreError> {
     let organiser = invite.organiser.as_ref().ok_or(CoreError::NoOrganiser)?;
     let organiser = Address {
         name: organiser.name.clone(),
+        // An organiser with no usable address cannot be answered.
         email: organiser.email.clone(),
     };
     let identity_id = mine
         .iter()
-        .find(|(_, mail)| mail.eq_ignore_ascii_case(&address))
+        .find(|(_, mail)| *mail == address)
         .map(|(id, _)| *id);
     let identity = crate::compose::identity_of(store, original.account.clone(), identity_id)?;
     Ok(Asked {
@@ -273,7 +273,7 @@ fn raw_of(store: &SqliteStore, message: &Message) -> Result<Option<Vec<u8>>, Cor
 
 /// Every address this account answers to — each identity's own and its reply-to — with the
 /// identity it belongs to. An invitation sent to any of them is to the user.
-pub fn addresses(store: &SqliteStore, account: AccountId) -> Vec<(IdentityId, String)> {
+pub fn addresses(store: &SqliteStore, account: AccountId) -> Vec<(IdentityId, EmailAddress)> {
     let mut out = Vec::new();
     for identity in store
         .identities(account)
@@ -285,6 +285,14 @@ pub fn addresses(store: &SqliteStore, account: AccountId) -> Vec<(IdentityId, St
         }
     }
     out
+}
+
+/// The reader's addresses on `account`, every identity's From and Reply-To.
+pub fn own(store: &SqliteStore, account: AccountId) -> Vec<EmailAddress> {
+    addresses(store, account)
+        .into_iter()
+        .map(|(_, address)| address)
+        .collect()
 }
 
 /// The part a person reads in the answer: who answered what, when, and their note.

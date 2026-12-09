@@ -405,7 +405,7 @@ mod tests {
             subject: name.to_owned(),
             from: Address {
                 name: Some(name.to_owned()),
-                email: email.to_owned(),
+                email: email.parse().unwrap(),
             },
             last_date: now - jiff::SignedDuration::from_hours(24 * days_ago),
             read: if unread {

@@ -15,7 +15,7 @@ fn at(minute: i64) -> Timestamp {
 fn person(name: &str, email: &str) -> Address {
     Address {
         name: (!name.is_empty()).then(|| name.to_owned()),
-        email: email.to_owned(),
+        email: email.parse().unwrap(),
     }
 }
 
@@ -25,7 +25,9 @@ fn message(n: u128, thread: u128, subject: &str, from: Address, mailbox: Mailbox
         id: MessageId::from_uuid(uuid::Uuid::from_u128(0x9000 + n)),
         thread: ThreadId::from_uuid(uuid::Uuid::from_u128(0x7000 + thread)),
         account: account(),
-        key: MessageKey::Rfc(format!("m{n}@example.test")),
+        key: MessageKey::Rfc(
+            mail_domain::RfcMessageId::parse(&format!("m{n}@example.test")).unwrap(),
+        ),
         date: at(n as i64),
         from,
         reply_to: vec![],
@@ -35,7 +37,7 @@ fn message(n: u128, thread: u128, subject: &str, from: Address, mailbox: Mailbox
         subject: subject.to_owned(),
         in_reply_to: None,
         references: vec![],
-        rfc_message_id: Some(format!("m{n}@example.test")),
+        rfc_message_id: mail_domain::RfcMessageId::parse(&format!("m{n}@example.test")),
         read: ReadState::Unread,
         star: Star::Unstarred,
         flag: mail_domain::Hue::Red,

@@ -12,7 +12,7 @@ use account_sheet::{
 };
 use mail_client::discover::{Failed, Found, Gap, Source};
 use mail_domain::presets::{self, Manual};
-use mail_domain::{HttpAuth, Incoming, LeaveOnServer, Outgoing, Tls};
+use mail_domain::{Endpoint, HttpAuth, Incoming, LeaveOnServer, Outgoing, Tls};
 use mail_logic::account::Setup;
 use tokio::sync::Notify;
 
@@ -486,19 +486,21 @@ async fn a_typed_pop3_server_with_starttls_and_a_login_is_added_as_pop3_with_eac
     assert_eq!(
         preset.plan.incoming,
         Incoming::Pop3 {
-            host: "pop.example.test".to_owned(),
-            port: 2110,
-            tls: Tls::StartTlsRequired,
+            endpoint: Endpoint {
+                host: "pop.example.test".to_owned(),
+                port: 2110,
+                tls: Tls::StartTlsRequired,
+            },
             leave: LeaveOnServer::Keep,
         }
     );
     assert_eq!(
         preset.plan.outgoing,
-        Outgoing::Smtp {
+        Outgoing::Smtp(Endpoint {
             host: "smtp.example.test".to_owned(),
             port: 465,
             tls: Tls::Implicit,
-        }
+        })
     );
     assert_eq!(preset.plan.username(), "ada");
     assert_eq!(secret.as_deref(), Some(PASSWORD));

@@ -70,7 +70,10 @@ fn reply_to_list_answers_at_the_lists_address() {
     );
     let mail = parsed(&sent[0].raw);
     assert_eq!(mail.subject, format!("Re: {LIST_SUBJECT}"));
-    assert_eq!(mail.in_reply_to.as_deref(), Some("rc2@example.test"));
+    assert_eq!(
+        mail.in_reply_to.as_ref().map(|id| id.as_str()),
+        Some("rc2@example.test")
+    );
     assert!(
         sent[0].raw.contains("> The second candidate is up."),
         "the message is quoted:\n{}",

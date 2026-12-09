@@ -20,7 +20,7 @@
 //! and is not what the file says is a failure, and the file is what to correct.
 use mail_accounts::discover::Source;
 use mail_core::discover;
-use mail_domain::{AuthPlan, Incoming, Outgoing, SaslMech, Tls, Username};
+use mail_domain::{AuthPlan, Endpoint, Incoming, Outgoing, SaslMech, Tls, Username};
 use mail_net::Transport;
 use mail_proto::{ImapAuth, ImapCommand, ImapSession};
 use mail_runtime::drive;
@@ -122,7 +122,7 @@ async fn the_four_providers_servers_are_what_their_files_say() {
                 ..
             }
         ));
-        let Incoming::Imap { host, port, tls } = &plan.incoming else {
+        let Incoming::Imap(Endpoint { host, port, tls }) = &plan.incoming else {
             panic!("{address}: {:?}", plan.incoming)
         };
         assert_eq!(*tls, Tls::Implicit);
@@ -130,7 +130,7 @@ async fn the_four_providers_servers_are_what_their_files_say() {
             eprintln!("{label}: {host}:{port} says {said}");
             assert!(said.contains("IMAP4REV1"), "{label}: {said}");
         }
-        let Outgoing::Smtp { host, port, tls } = &plan.outgoing else {
+        let Outgoing::Smtp(Endpoint { host, port, tls }) = &plan.outgoing else {
             panic!("{address}: {:?}", plan.outgoing)
         };
         if let Some(said) = smtp_greeting(host, *port, *tls).await {

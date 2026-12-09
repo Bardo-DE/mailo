@@ -490,8 +490,8 @@ mod tests {
     use crate::accounts::Account;
     use mail_domain::testing::{account, at, message, now};
     use mail_domain::{
-        AccountPlan, AuthPlan, Incoming, Outgoing, ReadState, SaslMech, Star, ThreadSummary, Tls,
-        Username,
+        AccountPlan, AuthPlan, Endpoint, Incoming, Outgoing, ReadState, SaslMech, Star,
+        ThreadSummary, Tls, Username,
     };
 
     fn plan(incoming: Incoming) -> AccountPlan {
@@ -508,11 +508,11 @@ mod tests {
     }
 
     fn imap() -> Incoming {
-        Incoming::Imap {
+        Incoming::Imap(Endpoint {
             host: "imap.example.test".to_owned(),
             port: 993,
             tls: Tls::Implicit,
-        }
+        })
     }
 
     fn folders() -> AccountCaps {

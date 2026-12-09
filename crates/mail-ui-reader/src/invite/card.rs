@@ -289,7 +289,7 @@ fn name_of(party: &Party) -> String {
         .as_deref()
         .map(one_line)
         .filter(|name| !name.trim().is_empty())
-        .unwrap_or_else(|| party.email.clone())
+        .unwrap_or_else(|| party.email.to_string())
 }
 
 /// A value from a stranger's calendar, cut at its first control character, so a title cannot

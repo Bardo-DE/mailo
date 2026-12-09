@@ -1268,8 +1268,14 @@ mod tests {
         assert_eq!(described.size, 2048);
         let parsed = mail_mime::parse(&described.headers).unwrap();
         assert_eq!(parsed.subject, "Quarterly numbers");
-        assert_eq!(parsed.rfc_message_id.as_deref(), Some("m1@example.test"));
-        assert_eq!(parsed.in_reply_to.as_deref(), Some("parent@example.test"));
+        assert_eq!(
+            parsed.rfc_message_id.as_ref().map(|id| id.as_str()),
+            Some("m1@example.test")
+        );
+        assert_eq!(
+            parsed.in_reply_to.as_ref().map(|id| id.as_str()),
+            Some("parent@example.test")
+        );
         assert_eq!(parsed.references.len(), 2);
         assert_eq!(parsed.from.unwrap().email, "ada@example.test");
         assert_eq!(parsed.to.len(), 2);

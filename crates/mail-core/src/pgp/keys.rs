@@ -63,7 +63,7 @@ pub fn generate(
         identity_for(store, address).ok_or_else(|| PgpError::NoIdentity(address.to_owned()))?;
     if let Some(held) = own_key(store, &identity.from.email)? {
         return Err(PgpError::AlreadyHasKey {
-            address: identity.from.email.clone(),
+            address: identity.from.email.to_string(),
             fingerprint: held.fingerprint,
         });
     }
@@ -74,7 +74,7 @@ pub fn generate(
         &secret.public(),
         KeySource::Generated,
         now,
-        &[&identity.from.email],
+        &[identity.from.email.as_str()],
     );
     record.secret = SecretHeld::Held;
     let kept = store.put_pgp_key(record)?;

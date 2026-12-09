@@ -894,11 +894,11 @@ fn seed_conversation(store: &SqliteStore) -> mail_domain::ThreadId {
         id: MessageId::generate(),
         thread,
         account: account(1),
-        key: MessageKey::Rfc("snoozed@example.test".to_owned()),
+        key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("snoozed@example.test").unwrap()),
         date: Timestamp::now(),
         from: Address {
             name: None,
-            email: "ada@example.test".to_owned(),
+            email: "ada@example.test".parse().unwrap(),
         },
         reply_to: vec![],
         to: vec![],

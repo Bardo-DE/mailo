@@ -37,7 +37,10 @@ fn conversation() -> (Arc<SqliteStore>, ThreadId, tempfile::TempDir) {
                 id: MessageId::generate(),
                 thread,
                 account: acct_account(),
-                key: MessageKey::Rfc(format!("print{index}@example.test")),
+                key: MessageKey::Rfc(
+                    mail_domain::RfcMessageId::parse(&format!("print{index}@example.test"))
+                        .unwrap(),
+                ),
                 date: jiff::civil::date(
                     2026,
                     9,
@@ -49,7 +52,7 @@ fn conversation() -> (Arc<SqliteStore>, ThreadId, tempfile::TempDir) {
                 .timestamp(),
                 from: Address {
                     name: Some("Ada".to_owned()),
-                    email: "ada@example.test".to_owned(),
+                    email: "ada@example.test".parse().unwrap(),
                 },
                 reply_to: vec![],
                 to: vec![],
@@ -58,7 +61,9 @@ fn conversation() -> (Arc<SqliteStore>, ThreadId, tempfile::TempDir) {
                 subject: SUBJECT.to_owned(),
                 in_reply_to: None,
                 references: vec![],
-                rfc_message_id: Some(format!("print{index}@example.test")),
+                rfc_message_id: mail_domain::RfcMessageId::parse(&format!(
+                    "print{index}@example.test"
+                )),
                 read: ReadState::Read,
                 star: Star::Unstarred,
                 flag: mail_domain::Hue::Red,

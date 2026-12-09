@@ -20,20 +20,20 @@
 
 use crate::id::ThreadId;
 use crate::message::Message;
+use crate::message_id::RfcMessageId;
 use std::collections::HashMap;
 
 /// The headers threading needs, without requiring a fully-built [`Message`].
 ///
-/// Ids here are *conventionally* normalized, but nothing depends on the caller having done it:
-/// every read below runs [`normalize_id`] defensively, so an un-normalized input threads the
-/// same way.
+/// Ids are [`RfcMessageId`]s, so they are normalized and usable by construction; a message whose
+/// header held an unusable id carries `None` and is threaded by its references alone.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ThreadInput<'a> {
-    /// This message's own `Message-ID`, normalized.
-    pub message_id: Option<&'a str>,
-    pub in_reply_to: Option<&'a str>,
-    /// `References`, oldest first, normalized.
-    pub references: &'a [String],
+    /// This message's own `Message-ID`.
+    pub message_id: Option<&'a RfcMessageId>,
+    pub in_reply_to: Option<&'a RfcMessageId>,
+    /// `References`, oldest first.
+    pub references: &'a [RfcMessageId],
     /// Used only by the subject fallback for clients that emit no references at all.
     pub subject: &'a str,
     /// The thread id the server itself gave this message (Gmail's `X-GM-THRID`), if it does.
@@ -46,7 +46,7 @@ pub struct ThreadInput<'a> {
 
 /// What `existing` is asked about for a server's own thread id.
 ///
-/// Holds a space, which [`normalize_id`] never lets through, so no `Message-ID` can be mistaken
+/// Holds a space, which [`RfcMessageId::parse`] never lets through, so no `Message-ID` can be mistaken
 /// for one.
 pub fn provider_key(id: &str) -> String {
     format!("{PROVIDER_PREFIX}{id}")
@@ -59,53 +59,13 @@ impl<'a> ThreadInput<'a> {
     /// Borrow the threading-relevant headers out of a message.
     pub fn of(msg: &'a Message) -> ThreadInput<'a> {
         ThreadInput {
-            message_id: msg.rfc_message_id.as_deref(),
-            in_reply_to: msg.in_reply_to.as_deref(),
+            message_id: msg.rfc_message_id.as_ref(),
+            in_reply_to: msg.in_reply_to.as_ref(),
             references: &msg.references,
             subject: &msg.subject,
             provider: None,
         }
     }
-}
-
-/// Normalize a `Message-ID`: strip angle brackets and surrounding space, ASCII-lowercase.
-///
-/// Every comparison in this module and every [`crate::MessageKey::Rfc`] goes through it.
-///
-/// One layer of angle brackets is removed, and only one: `<<a@b>>` keeps an inner `<a@b>`.
-///
-/// # The unusable id
-///
-/// An id that is empty, or that still contains a character an `addr-spec` may never hold —
-/// ASCII whitespace, a control character, `<` or `>` — normalizes to the **empty string**.
-/// The empty string is a sentinel meaning *no usable id*, never a value: [`thread`] never
-/// enters it in its id table, never links on it and never hands it to `existing`, so a
-/// message carrying one is threaded by its references alone and can never be joined to
-/// another message by id. Two messages with unusable ids are therefore not related to each
-/// other — which is the point, because "broken the same way" is not evidence of anything.
-///
-/// Callers that persist ids (for example [`crate::MessageKey::Rfc`]) must treat an empty
-/// result as *absent* and fall back to [`crate::MessageKey::Synthetic`].
-pub fn normalize_id(raw: &str) -> String {
-    let trimmed = raw.trim();
-    // `<` and `>` are ASCII, so slicing either end stays on a char boundary.
-    let core = match (
-        trimmed.starts_with('<'),
-        trimmed.ends_with('>'),
-        trimmed.len(),
-    ) {
-        (true, true, len) if len >= 2 => &trimmed[1..len - 1],
-        _ => trimmed,
-    };
-    let core = core.trim();
-    let unusable = core.is_empty()
-        || core
-            .chars()
-            .any(|c| c.is_whitespace() || c.is_control() || c == '<' || c == '>');
-    if unusable {
-        return String::new();
-    }
-    core.to_ascii_lowercase()
 }
 
 /// Group messages into conversations.
@@ -154,8 +114,7 @@ pub fn thread_with<'a>(
     let mut home = Vec::with_capacity(inputs.len()); // container holding input i
     let mut rootless = Vec::with_capacity(inputs.len()); // input i named no usable reference
     for (i, input) in inputs.iter().enumerate() {
-        let own = input.message_id.map(normalize_id).unwrap_or_default();
-        let here = forest.seat(&own, i);
+        let here = forest.seat(input.message_id, i);
         let chain = forest.chain(input);
 
         for pair in chain.windows(2) {
@@ -202,9 +161,9 @@ pub fn thread_with<'a>(
 /// One node of the JWZ forest: a `Message-ID` we have heard of, with or without the message.
 #[derive(Debug, Default)]
 struct Container {
-    /// The normalized id this container stands for. Empty for a *private* container, which is
-    /// one that is deliberately unreachable through the id table.
-    id: String,
+    /// The id this container stands for. `None` for a *private* container, which is one that
+    /// is deliberately unreachable through the id table.
+    id: Option<String>,
     /// Index into `inputs` of the message seated here, if we have it.
     msg: Option<usize>,
     parent: Option<usize>,
@@ -222,10 +181,10 @@ struct Forest {
 }
 
 impl Forest {
-    fn push(&mut self, id: &str) -> usize {
+    fn push(&mut self, id: Option<&str>) -> usize {
         let at = self.nodes.len();
         self.nodes.push(Container {
-            id: id.to_string(),
+            id: id.map(str::to_owned),
             ..Container::default()
         });
         self.class.push(at);
@@ -237,7 +196,7 @@ impl Forest {
         match self.table.get(id) {
             Some(&at) => at,
             None => {
-                let at = self.push(id);
+                let at = self.push(Some(id));
                 self.table.insert(id.to_string(), at);
                 at
             }
@@ -251,31 +210,29 @@ impl Forest {
     /// a mailer that stamps one id on everything it sends is a real failure mode, and
     /// collapsing a mailbox into a single thread is worse than leaving a duplicate apart. The
     /// duplicate still lands in the right thread whenever it carries the same references.
-    fn seat(&mut self, id: &str, i: usize) -> usize {
-        if !id.is_empty() {
-            let at = self.intern(id);
+    fn seat(&mut self, id: Option<&RfcMessageId>, i: usize) -> usize {
+        if let Some(id) = id {
+            let at = self.intern(id.as_str());
             if self.nodes[at].msg.is_none() {
                 self.nodes[at].msg = Some(i);
                 return at;
             }
         }
-        let at = self.push("");
+        let at = self.push(None);
         self.nodes[at].msg = Some(i);
         at
     }
 
     /// `References` oldest first, with `In-Reply-To` appended when it is not already there,
-    /// normalized, with unusable and repeated ids dropped.
+    /// with repeated ids dropped.
     fn chain(&mut self, input: &ThreadInput<'_>) -> Vec<usize> {
-        let mut ids: Vec<String> = Vec::with_capacity(input.references.len() + 1);
-        let refs = input.references.iter().map(String::as_str);
-        for raw in refs.chain(input.in_reply_to) {
-            let id = normalize_id(raw);
-            if !id.is_empty() && !ids.contains(&id) {
+        let mut ids: Vec<&RfcMessageId> = Vec::with_capacity(input.references.len() + 1);
+        for id in input.references.iter().chain(input.in_reply_to) {
+            if !ids.contains(&id) {
                 ids.push(id);
             }
         }
-        ids.iter().map(|id| self.intern(id)).collect()
+        ids.iter().map(|id| self.intern(id.as_str())).collect()
     }
 
     /// Make `child` a child of `parent`, unless that would close a cycle.
@@ -544,10 +501,10 @@ fn assign(
 ) -> Vec<ThreadId> {
     let mut known: HashMap<usize, ThreadId> = HashMap::new();
     for n in 0..forest.nodes.len() {
-        if forest.nodes[n].id.is_empty() {
+        let Some(id) = forest.nodes[n].id.as_deref() else {
             continue;
-        }
-        let Some(tid) = existing(&forest.nodes[n].id) else {
+        };
+        let Some(tid) = existing(id) else {
             continue;
         };
         let class = forest.root_of(n);
@@ -601,12 +558,17 @@ mod tests {
         }
     }
 
+    /// A Message-ID for a test, parsed.
+    fn id(text: &str) -> RfcMessageId {
+        RfcMessageId::parse(text).expect("a test id parses")
+    }
+
     #[test]
     fn prune_drops_empty_leaves_and_promotes_a_lone_child() {
         // phantom -> real: the phantom root has one child, so the child becomes the root.
         let mut f = Forest::default();
         let ghost = f.intern("ghost@x");
-        let seen = f.seat("seen@x", 0);
+        let seen = f.seat(Some(&id("seen@x")), 0);
         f.link(ghost, seen);
         f.prune();
         assert!(f.nodes[ghost].dead);
@@ -615,8 +577,8 @@ mod tests {
         // A phantom root with two real children stays: it is what holds them together.
         let mut f = Forest::default();
         let ghost = f.intern("ghost@x");
-        let a = f.seat("a@x", 0);
-        let b = f.seat("b@x", 1);
+        let a = f.seat(Some(&id("a@x")), 0);
+        let b = f.seat(Some(&id("b@x")), 1);
         f.link(ghost, a);
         f.link(ghost, b);
         f.prune();
@@ -625,10 +587,10 @@ mod tests {
 
         // A phantom in the middle is spliced out whatever its child count.
         let mut f = Forest::default();
-        let top = f.seat("top@x", 0);
+        let top = f.seat(Some(&id("top@x")), 0);
         let ghost = f.intern("ghost@x");
-        let a = f.seat("a@x", 1);
-        let b = f.seat("b@x", 2);
+        let a = f.seat(Some(&id("a@x")), 1);
+        let b = f.seat(Some(&id("b@x")), 2);
         f.link(top, ghost);
         f.link(ghost, a);
         f.link(ghost, b);
@@ -641,8 +603,8 @@ mod tests {
     #[test]
     fn a_link_that_would_close_a_cycle_is_refused() {
         let mut f = Forest::default();
-        let a = f.seat("a@x", 0);
-        let b = f.seat("b@x", 1);
+        let a = f.seat(Some(&id("a@x")), 0);
+        let b = f.seat(Some(&id("b@x")), 1);
         f.link(a, b);
         f.link(b, a); // would close a -> b -> a
         assert_eq!(f.nodes[a].parent, None);
@@ -654,7 +616,7 @@ mod tests {
     #[test]
     fn a_container_is_never_its_own_parent() {
         let mut f = Forest::default();
-        let a = f.seat("a@x", 0);
+        let a = f.seat(Some(&id("a@x")), 0);
         f.link(a, a);
         assert_eq!(f.nodes[a].parent, None);
         assert!(f.nodes[a].children.is_empty());

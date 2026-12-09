@@ -63,7 +63,7 @@ fn my_identity() -> Identity {
         account: acct_account(),
         from: Address {
             name: Some("Me".to_owned()),
-            email: ME.to_owned(),
+            email: ME.parse().unwrap(),
         },
         ..mail_domain::testing::identity()
     }

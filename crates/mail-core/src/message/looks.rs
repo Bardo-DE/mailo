@@ -286,7 +286,7 @@ impl Looks {
             .name
             .clone()
             .filter(|name| !name.trim().is_empty())
-            .unwrap_or_else(|| stored.from.email.clone());
+            .unwrap_or_else(|| stored.from.email.to_string());
         Some(Receipt {
             message,
             sender,

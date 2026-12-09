@@ -1139,7 +1139,7 @@ mod parts {
         };
         let leaf = |section: &str, mime: &str, octets: u64, attachment: bool| PartTree::Leaf {
             section: section.parse().unwrap(),
-            mime: mime.to_owned(),
+            mime: mail_domain::media_type::parse(mime),
             octets,
             attachment,
         };

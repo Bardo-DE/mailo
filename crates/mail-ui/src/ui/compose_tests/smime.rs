@@ -35,7 +35,7 @@ fn keys() -> Vec<String> {
 fn asking(store: &SqliteStore, openpgp: Option<Mode>, smime: Option<Mode>) -> Draft {
     let to = [Address {
         name: Some("Dana Whitfield".to_owned()),
-        email: "dana@example.test".to_owned(),
+        email: "dana@example.test".parse().unwrap(),
     }];
     let mut draft = mail_client::testing::core::compose::draft_new(
         store,

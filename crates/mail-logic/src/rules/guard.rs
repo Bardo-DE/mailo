@@ -23,7 +23,7 @@
 
 use crate::own::Own;
 use jiff::{SignedDuration, Timestamp};
-use mail_domain::{Message, ReadState, RuleAction};
+use mail_domain::{EmailAddress, Message, ReadState, RuleAction};
 
 /// What the rule does with the mail it is guarded for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,7 +47,7 @@ pub enum Refusal {
     NullReturnPath,
     /// From one of the user's own addresses.
     Own,
-    /// From no one, or from an address that takes no answers.
+    /// From an address that takes no answers.
     NoSender,
     /// Only its headers are here: its bytes cannot be read yet.
     NotHere,
@@ -99,14 +99,10 @@ fn header_names(raw: &[u8]) -> Vec<String> {
 /// what was sent before: the part of [`guard`] that is a function of the message alone.
 pub fn headers_allow(
     raw: Option<&[u8]>,
-    from: &str,
+    from: &EmailAddress,
     own: &Own,
     sends: Sends,
 ) -> Result<(), Refusal> {
-    let from = from.trim();
-    if from.is_empty() {
-        return Err(Refusal::NoSender);
-    }
     if own.includes(from) {
         return Err(Refusal::Own);
     }
@@ -189,7 +185,7 @@ mod tests {
     use super::*;
 
     fn own() -> Own {
-        Own::new(["me@example.test"])
+        Own::new(["me@example.test".parse().unwrap()])
     }
 
     fn mail(headers: &str) -> Vec<u8> {
@@ -310,13 +306,6 @@ mod tests {
                 Err(Refusal::Own),
             ),
             (
-                "no sender",
-                mail(PATH),
-                "",
-                Sends::Reply,
-                Err(Refusal::NoSender),
-            ),
-            (
                 "a machine's address",
                 mail(PATH),
                 "noreply@bank.example",
@@ -333,13 +322,18 @@ mod tests {
         ];
         for (name, raw, from, sends, want) in cases {
             assert_eq!(
-                headers_allow(Some(&raw), from, &own(), sends),
+                headers_allow(Some(&raw), &from.parse().unwrap(), &own(), sends),
                 want,
                 "{name}"
             );
         }
         assert_eq!(
-            headers_allow(None, "ada@example.test", &own(), Sends::Reply),
+            headers_allow(
+                None,
+                &"ada@example.test".parse().unwrap(),
+                &own(),
+                Sends::Reply
+            ),
             Err(Refusal::NotHere),
             "headers only"
         );
@@ -351,7 +345,7 @@ mod tests {
             assert_eq!(
                 headers_allow(
                     Some(&mail(&format!("{PATH}{flag}"))),
-                    "ada@example.test",
+                    &"ada@example.test".parse().unwrap(),
                     &own(),
                     Sends::Forward
                 ),
@@ -399,7 +393,12 @@ mod tests {
             format!("{PATH}Subject: Re\r\n\r\nList-Id: <x>\r\nAuto-Submitted: auto-replied\r\n")
                 .into_bytes();
         assert_eq!(
-            headers_allow(Some(&raw), "ada@example.test", &own(), Sends::Reply),
+            headers_allow(
+                Some(&raw),
+                &"ada@example.test".parse().unwrap(),
+                &own(),
+                Sends::Reply
+            ),
             Ok(())
         );
     }

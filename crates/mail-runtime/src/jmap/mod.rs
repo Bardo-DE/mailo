@@ -145,7 +145,7 @@ impl JmapEngine {
     /// Where the session lives, from the plan.
     fn session_url(&self) -> Result<(&str, HttpAuth), RuntimeError> {
         match &self.plan.incoming {
-            Incoming::Jmap { session, auth } => Ok((session, *auth)),
+            Incoming::Jmap { session, auth } => Ok((session.as_str(), *auth)),
             _ => Err(RuntimeError::Net(NetError::Unsupported(
                 "not a JMAP account".to_owned(),
             ))),

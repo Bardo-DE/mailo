@@ -60,7 +60,7 @@ pub fn plan(work: &FolderWork, ctx: &FolderCtx<'_>) -> Result<Applied, FolderErr
         Incoming::Local => return Err(FolderError::KeptLocally),
         // JMAP mailboxes are created, renamed and deleted by `Mailbox/set`, and an email's
         // membership in one is a label here, exactly as on a server whose folders are labels.
-        Incoming::Imap { .. } | Incoming::Graph | Incoming::Jmap { .. } => {}
+        Incoming::Imap(_) | Incoming::Graph | Incoming::Jmap { .. } => {}
     }
     let (forward, inverse) = match work {
         FolderWork::Create { path } => create(path, ctx)?,

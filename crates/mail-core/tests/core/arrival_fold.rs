@@ -80,11 +80,11 @@ fn rules_over(
 ) {
     ran.examined += 1;
     let mut fired = Vec::new();
-    let vips: Vec<String> = store
+    let vips: Vec<mail_domain::EmailAddress> = store
         .vips()
         .unwrap()
-        .into_iter()
-        .map(|vip| vip.address)
+        .iter()
+        .map(|vip| vip.address.parse().unwrap())
         .collect();
     for rule in rules {
         let summary = one_message(&message);

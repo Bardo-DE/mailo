@@ -10,7 +10,7 @@ use mail_ui_kit::debounce::{Settled, use_debounced};
 use mail_ui_kit::menu::{MenuItem, Right};
 use mail_ui_kit::space::Spaces;
 use mail_ui_kit::today::Today;
-use mail_ui_kit::view::{BarListing, Shell, Source, place_key};
+use mail_ui_kit::view::{BarListing, PlaceId, Shell, Source};
 use std::collections::HashMap;
 
 /// What the panel's rows are read from besides the answer.
@@ -84,10 +84,10 @@ pub(super) fn panel_rows(
                 .places
                 .iter()
                 .map(|place| Destination {
-                    name: place.name.clone(),
+                    name: mail_ui_kit::view::place_name(place).to_owned(),
                     icon: crate::ui::sidebar::place_icon(place),
                     // The VIPs, like the sidebar, only while someone is one.
-                    at_rest: place_key(place) == format!("place:{}", place.name)
+                    at_rest: matches!(place.id, PlaceId::Own(_))
                         && (waiting || place.source != Source::Scheduled)
                         && (!mail_ui_kit::view::is_vips(place) || !shell.vips.is_empty()),
                 })

@@ -22,7 +22,7 @@ pub(super) use previewer::{HEAD, mailo_draws};
 
 use dioxus::prelude::*;
 use mail_client::Client;
-use mail_domain::MessageId;
+use mail_domain::{ContentId, MessageId};
 use ui_components::prelude::Keys;
 
 use mail_ui_kit::view::{LinkCard, Preview, Shell, Viewing};
@@ -37,7 +37,7 @@ pub fn open(mut shell: Signal<Shell>, message: MessageId, index: usize) {
 /// Open in Peek the part of `message` (as stored) whose `Content-ID` is `cid`, an inline image
 /// clicked in its frame; nothing when it has none. `cid` came from that message's own markup and
 /// is only ever matched against that message's parts.
-pub fn open_inline(shell: Signal<Shell>, client: &Client, message: MessageId, cid: &str) {
+pub fn open_inline(shell: Signal<Shell>, client: &Client, message: MessageId, cid: &ContentId) {
     let Ok(stored) = client.stored().message(message) else {
         return;
     };
@@ -48,11 +48,9 @@ pub fn open_inline(shell: Signal<Shell>, client: &Client, message: MessageId, ci
 
 /// Where the part whose `Content-ID` is `cid` sits among `attachments`: the first, as the frame
 /// embeds the first part a reference names (`mail_mime::embed_inline`).
-fn inline_index(attachments: &[mail_domain::Attachment], cid: &str) -> Option<usize> {
+fn inline_index(attachments: &[mail_domain::Attachment], cid: &ContentId) -> Option<usize> {
     attachments.iter().position(|part| match &part.inline {
-        mail_domain::Inline::Embedded { cid: own } => {
-            own.trim_start_matches('<').trim_end_matches('>') == cid
-        }
+        mail_domain::Inline::Embedded { cid: own } => own == cid,
         mail_domain::Inline::Attached => false,
     })
 }

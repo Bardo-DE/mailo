@@ -267,11 +267,11 @@ fn bearer(initial: &str) -> String {
 fn plan(imap_port: u16) -> AccountPlan {
     AccountPlan {
         address: ADDRESS.to_owned(),
-        incoming: Incoming::Imap {
+        incoming: Incoming::Imap(Endpoint {
             host: "127.0.0.1".to_owned(),
             port: imap_port,
             tls: Tls::Plaintext,
-        },
+        }),
         outgoing: Outgoing::Graph,
         // What `send_through_graph` makes of a Microsoft sign-in: two resources, one consent.
         auth: AuthPlan::OAuth {
@@ -296,7 +296,7 @@ fn identity() -> Identity {
         account: acct_account(),
         from: Address {
             name: Some("Me".to_owned()),
-            email: ADDRESS.to_owned(),
+            email: ADDRESS.parse().unwrap(),
         },
         reply_to: None,
         signature: None,
@@ -756,7 +756,7 @@ fn queued(graph_port: u16, registration: ClientEntry, graph: Credential) -> Send
         identity: IDENTITY,
         to: vec![Address {
             name: None,
-            email: "bea@example.test".to_owned(),
+            email: "bea@example.test".parse().unwrap(),
         }],
         cc: Vec::new(),
         bcc: Vec::new(),

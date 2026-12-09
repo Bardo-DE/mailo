@@ -3,8 +3,9 @@
 use crate::MimeError;
 use crate::flowed::{Delsp, Flowed};
 use jiff::Timestamp;
-use mail_domain::{Address, Inline, normalize_id};
+use mail_domain::{Address, ContentId, Inline, RfcMessageId, media_type};
 use mail_parser::{HeaderName, HeaderValue, Message, MessageParser, MimeHeaders, PartType};
+use mime::Mime;
 use std::collections::HashSet;
 
 /// One part worth keeping: an attachment, or an image the HTML body references.
@@ -12,7 +13,7 @@ use std::collections::HashSet;
 pub struct ParsedPart {
     pub name: String,
     /// The declared media type, untrusted. Never used to decide how to execute anything.
-    pub mime: String,
+    pub mime: Mime,
     pub bytes: Vec<u8>,
     pub inline: Inline,
     /// Left on the server when the message was fetched, so `bytes` is empty. Only ever set by
@@ -36,9 +37,9 @@ pub struct RemotePart {
 /// those and assembles.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Parsed {
-    /// The `Message-ID`, normalized by [`mail_domain::normalize_id`]. `None` when absent or
-    /// unusable, in which case the caller must fall back to [`mail_domain::MessageKey::Synthetic`].
-    pub rfc_message_id: Option<String>,
+    /// The `Message-ID`. `None` when absent or unusable, in which case the caller must fall back
+    /// to [`mail_domain::MessageKey::Synthetic`].
+    pub rfc_message_id: Option<RfcMessageId>,
     /// `None` when the `Date` header is absent or unparseable — common, and not an error.
     /// The caller substitutes the server's internal date.
     pub date: Option<Timestamp>,
@@ -49,10 +50,9 @@ pub struct Parsed {
     pub cc: Vec<Address>,
     pub bcc: Vec<Address>,
     pub subject: String,
-    /// Normalized like `rfc_message_id`.
-    pub in_reply_to: Option<String>,
-    /// Normalized, oldest first, duplicates removed.
-    pub references: Vec<String>,
+    pub in_reply_to: Option<RfcMessageId>,
+    /// Oldest first, duplicates removed.
+    pub references: Vec<RfcMessageId>,
     pub text: Option<String>,
     /// `format` and `delsp` on the text/plain part [`Self::text`] was taken from.
     ///
@@ -202,36 +202,37 @@ fn addresses(message: &Message<'_>, name: HeaderName<'static>) -> Vec<Address> {
             else {
                 continue;
             };
+            // What is not an address (no `@`, a space) is dropped: a header that holds such a
+            // thing names nobody the message can be answered to.
+            let Ok(email) = email.parse() else {
+                continue;
+            };
             let name = addr
                 .name()
                 .map(str::trim)
                 .filter(|name| !name.is_empty())
                 .map(str::to_owned);
-            out.push(Address {
-                name,
-                email: email.to_owned(),
-            });
+            out.push(Address { name, email });
         }
     }
     out
 }
 
-/// The ids a field holds, in order, each through [`normalize_id`]. An unusable id (empty after
-/// it) is absent.
+/// The ids a field holds, in order, each through [`RfcMessageId::parse`]. An unusable id is
+/// absent.
 pub(crate) fn ids<'m>(
     message: &'m Message<'_>,
     name: HeaderName<'static>,
-) -> impl Iterator<Item = String> + 'm {
+) -> impl Iterator<Item = RfcMessageId> + 'm {
     message
         .header_values(name)
         .filter_map(HeaderValue::as_text_list)
         .flatten()
-        .map(|raw| normalize_id(raw))
-        .filter(|id| !id.is_empty())
+        .filter_map(|raw| RfcMessageId::parse(raw))
 }
 
 /// Oldest first. The first spelling of a repeated id wins, which keeps the oldest position.
-fn reference_ids(message: &Message<'_>) -> Vec<String> {
+fn reference_ids(message: &Message<'_>) -> Vec<RfcMessageId> {
     let mut seen = HashSet::new();
     ids(message, HeaderName::References)
         .filter(|id| seen.insert(id.clone()))
@@ -431,16 +432,17 @@ const PREFERRED: &[(&str, &str)] = &[
 /// The extension, with its dot, an unnamed part of type `mime` is given: [`PREFERRED`] first,
 /// else the one `mime_guess` lists that is spelled like the type's subtype (`html`, `png`,
 /// `pdf`), else the first it lists. None for a type it does not know.
-fn extension_of(mime: &str) -> String {
-    if let Some((_, extension)) = PREFERRED.iter().find(|(known, _)| *known == mime) {
+fn extension_of(mime: &Mime) -> String {
+    let essence = mime.essence_str();
+    if let Some((_, extension)) = PREFERRED.iter().find(|(known, _)| *known == essence) {
         return format!(".{extension}");
     }
     // A sender's `*/*` is no type, and the lookup would answer it with every extension.
-    let extensions = match mime_guess::get_mime_extensions_str(mime) {
-        Some(extensions) if !mime.contains('*') => extensions,
+    let extensions = match mime_guess::get_mime_extensions_str(essence) {
+        Some(extensions) if !essence.contains('*') => extensions,
         _ => return String::new(),
     };
-    let subtype = mime.rsplit_once('/').map_or("", |(_, sub)| sub);
+    let subtype = mime.subtype().as_str();
     extensions
         .iter()
         .find(|extension| **extension == subtype)
@@ -448,47 +450,29 @@ fn extension_of(mime: &str) -> String {
         .map_or_else(String::new, |extension| format!(".{extension}"))
 }
 
-fn part_mime(part: &mail_parser::MessagePart<'_>) -> String {
+fn part_mime(part: &mail_parser::MessagePart<'_>) -> Mime {
     let Some(ct) = part.content_type() else {
-        return "application/octet-stream".to_owned();
+        return mime::APPLICATION_OCTET_STREAM;
     };
-    let top = ct.ctype().trim();
-    if top.is_empty() {
-        return "application/octet-stream".to_owned();
-    }
     match ct.subtype().map(str::trim).filter(|sub| !sub.is_empty()) {
-        Some(sub) => format!("{top}/{sub}").to_ascii_lowercase(),
-        None => top.to_ascii_lowercase(),
+        Some(sub) => media_type::parse(&format!("{}/{sub}", ct.ctype().trim())),
+        None => mime::APPLICATION_OCTET_STREAM,
     }
 }
 
 /// `Content-ID` with the angle brackets removed. Case is preserved: a renderer matches
 /// this string against `cid:` URLs, and message-ids' lowercasing rule does not apply.
 fn part_inline(part: &mail_parser::MessagePart<'_>) -> Inline {
-    let Some(raw) = part.content_id() else {
-        return Inline::Attached;
-    };
-    let trimmed = raw.trim();
-    let core = match (
-        trimmed.starts_with('<'),
-        trimmed.ends_with('>'),
-        trimmed.len(),
-    ) {
-        (true, true, len) if len >= 2 => trimmed[1..len - 1].trim(),
-        _ => trimmed,
-    };
-    if core.is_empty() {
-        Inline::Attached
-    } else {
-        Inline::Embedded {
-            cid: core.to_owned(),
-        }
+    match part.content_id().and_then(ContentId::parse) {
+        Some(cid) => Inline::Embedded { cid },
+        None => Inline::Attached,
     }
 }
 
 #[cfg(test)]
 mod extension_tests {
     use super::extension_of;
+    use mail_domain::media_type;
 
     #[test]
     fn a_part_without_a_name_gets_the_extension_people_know_its_type_by() {
@@ -504,7 +488,7 @@ mod extension_tests {
             ("text/html", ".html"),
             ("*/*", ""),
         ] {
-            assert_eq!(extension_of(mime), want, "{mime}");
+            assert_eq!(extension_of(&media_type::parse(mime)), want, "{mime}");
         }
     }
 }

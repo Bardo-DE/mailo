@@ -37,7 +37,10 @@ fn open_thread_selects_the_inbox_and_opens_the_conversation() {
     shell.show_remote_images = true;
     open_thread(&mut shell, thread);
     assert_eq!(shell.selected, 0, "not the inbox");
-    assert_eq!(shell.places[shell.selected].name, "Inbox");
+    assert_eq!(
+        shell.places[shell.selected].id,
+        mail_ui_kit::view::PlaceId::INBOX
+    );
     assert_eq!(shell.open, Some(thread));
     assert!(!shell.show_remote_images, "consent carried over");
 }
@@ -159,7 +162,7 @@ fn a_mailto_link_saves_the_draft_it_asks_for() {
     };
     assert_eq!(draft.account, account);
     let emails = |list: &[mail_domain::Address]| -> Vec<String> {
-        list.iter().map(|a| a.email.clone()).collect()
+        list.iter().map(|a| a.email.to_string()).collect()
     };
     assert_eq!(emails(&draft.to), ["someone@example.org"]);
     assert_eq!(emails(&draft.cc), ["other@example.org"]);

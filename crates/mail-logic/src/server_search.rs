@@ -141,7 +141,10 @@ mod tests {
     fn an_account_and_the_vips_are_said_as_the_store_hears_them() {
         let work = mail_domain::id::account_id_from_uuid(uuid::Uuid::from_u128(1));
         let accounts = [("work@example.test".to_owned(), work.clone())];
-        let some = Vips::new(["Dana@example.test", "bob@example.test"]);
+        let some = Vips::new([
+            "Dana@example.test".parse().unwrap(),
+            "bob@example.test".parse().unwrap(),
+        ]);
         let said = |input: &str, vips: &Vips| filter_of(input, &[], &accounts, vips).unwrap();
         assert_eq!(
             said("account:work", &some),
@@ -151,14 +154,16 @@ mod tests {
         assert_eq!(
             said("is:vip", &some),
             Filter::Or(vec![
-                Filter::FromAddress("bob@example.test".to_owned()),
-                Filter::FromAddress("dana@example.test".to_owned()),
+                Filter::FromAddress("bob@example.test".parse().unwrap()),
+                Filter::FromAddress("dana@example.test".parse().unwrap()),
             ]),
             "the address alone, each, as the list keeps them"
         );
         assert_eq!(
-            said("-is:vip", &Vips::new(["bob@example.test"])),
-            Filter::Not(Box::new(Filter::FromAddress("bob@example.test".to_owned())))
+            said("-is:vip", &Vips::new(["bob@example.test".parse().unwrap()])),
+            Filter::Not(Box::new(Filter::FromAddress(
+                "bob@example.test".parse().unwrap()
+            )))
         );
         assert_eq!(
             said("is:vip", &Vips::default()),

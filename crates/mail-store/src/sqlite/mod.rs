@@ -420,6 +420,10 @@ fn backfill_fts(db: &Connection) -> Result<(), StoreError> {
             let attachments: Vec<mail_domain::Attachment> =
                 // Its attachments likewise: indexed without their names rather than not at all.
                 row::json("Message.attachments", &attachments).unwrap_or_default();
+            // A sender no longer an address is left out of the index with its message.
+            let Ok(from_email) = from_email.parse() else {
+                continue;
+            };
             let from = mail_domain::Address {
                 name: from_name,
                 email: from_email,

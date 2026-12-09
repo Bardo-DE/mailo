@@ -157,11 +157,15 @@ pub async fn run(mail: &Mail, command: &Contacts) -> Result<String, CoreError> {
 
 /// `Name <address>`, or the address alone.
 fn shown(name: Option<&str>, address: &str) -> String {
-    mail_domain::Address {
-        name: name.map(str::to_owned),
-        email: address.to_owned(),
+    // An address the book holds that is no address is shown as it stands.
+    match address.parse() {
+        Ok(email) => mail_domain::Address {
+            name: name.map(str::to_owned),
+            email,
+        }
+        .to_string(),
+        Err(_) => address.to_owned(),
     }
-    .to_string()
 }
 
 /// What a sync of address books says: a line for each, and what it wrote back.

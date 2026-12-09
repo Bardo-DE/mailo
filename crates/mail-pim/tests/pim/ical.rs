@@ -16,6 +16,14 @@ use proptest::prelude::*;
 
 const ME: &[&str] = &["me@example.test"];
 
+/// The reader's addresses, parsed.
+fn mine(addresses: &[&str]) -> Vec<mail_domain::EmailAddress> {
+    addresses
+        .iter()
+        .map(|a| a.trim().parse().unwrap())
+        .collect()
+}
+
 /// A web calendar's invitation: UTC times, a long folded description, guests with `CUTYPE`
 /// and vendor parameters.
 const WEB: &str = "BEGIN:VCALENDAR\r\n\
@@ -180,7 +188,7 @@ fn day(y: i16, m: i8, d: i8) -> Date {
 }
 
 fn read_invite(text: &str) -> Invite {
-    summarise(&ical::parse(text).unwrap(), ME).unwrap()
+    summarise(&ical::parse(text).unwrap(), &mine(ME)).unwrap()
 }
 
 fn tz(name: &str) -> TimeZone {
@@ -247,7 +255,7 @@ fn a_web_calendar_invitation_reads_in_utc_with_its_guests_and_their_answers() {
     assert_eq!(
         invite.me,
         Me::Invited {
-            address: "me@example.test".into(),
+            address: "me@example.test".parse().unwrap(),
             answer: PartStat::NeedsAction
         }
     );
@@ -277,7 +285,7 @@ fn a_windows_zone_name_is_read_as_its_iana_zone_and_shown_in_both() {
     assert_eq!(
         invite.me,
         Me::Invited {
-            address: "Me@Example.TEST".into(),
+            address: "Me@Example.TEST".parse().unwrap(),
             answer: PartStat::NeedsAction
         }
     );
@@ -378,7 +386,7 @@ fn a_higher_sequence_is_an_update_and_a_cancel_is_a_cancellation() {
     assert_eq!(read_invite(&cancelled).kind, Kind::Cancelled);
     // A method that is not an invitation to show.
     let text = WEB.replace("METHOD:REQUEST", "METHOD:DECLINECOUNTER");
-    assert_eq!(summarise(&ical::parse(&text).unwrap(), ME), None);
+    assert_eq!(summarise(&ical::parse(&text).unwrap(), &mine(ME)), None);
 }
 
 /// An organiser moving one occurrence of a series: the request carries only that occurrence.
@@ -463,16 +471,18 @@ fn identities_match_case_insensitively_and_through_any_of_the_users_addresses() 
         (&[], None),
     ];
     for (me, expected) in CASES {
-        let invite = summarise(&calendar, me).unwrap();
+        let invite = summarise(&calendar, &mine(me)).unwrap();
         let found = match &invite.me {
-            Me::Invited { address, .. } => Some(address.as_str()),
+            Me::Invited { address, .. } => Some(address.to_string()),
             _ => None,
         };
-        assert_eq!(found, *expected, "{me:?}");
+        assert_eq!(found.as_deref(), *expected, "{me:?}");
     }
     // The organiser is the organiser, even though they list themselves as an attendee.
     assert_eq!(
-        summarise(&calendar, &["Ada@Example.Test"]).unwrap().me,
+        summarise(&calendar, &mine(&["Ada@Example.Test"]))
+            .unwrap()
+            .me,
         Me::Organiser
     );
 }
@@ -551,7 +561,7 @@ fn a_reply_names_only_the_answering_attendee_and_echoes_what_the_organiser_match
     assert_eq!(answer.comment.as_deref(), Some("See you, then"));
 
     // And summarised, as the organiser's own mail client would show it.
-    let seen = summarise(&back, &["grace@example.test"]).unwrap();
+    let seen = summarise(&back, &mine(&["grace@example.test"])).unwrap();
     assert_eq!(seen.kind, Kind::Reply);
     assert_eq!(seen.me, Me::Organiser);
     assert_eq!(seen.attendees[0].answer, PartStat::Accepted);
@@ -712,7 +722,7 @@ fn ten_thousand_attendees_are_read_and_the_reader_is_found_among_them() {
     text.push_str("END:VEVENT\r\nEND:VCALENDAR\r\n");
     assert!(text.len() < ical::MAX_CALENDAR_BYTES);
     let calendar = ical::parse(&text).unwrap();
-    let invite = summarise(&calendar, ME).unwrap();
+    let invite = summarise(&calendar, &mine(ME)).unwrap();
     assert_eq!(invite.attendees.len(), 10_001);
     assert!(matches!(
         invite.me,
@@ -761,7 +771,7 @@ fn nonsense_nesting_and_garbage_do_not_panic() {
     ] {
         if let Ok(calendar) = ical::parse(text) {
             // Only that it returns: what it makes of nonsense is beside the point.
-            let _ = summarise(&calendar, ME);
+            let _ = summarise(&calendar, &mine(ME));
         }
     }
 }
@@ -818,7 +828,7 @@ proptest! {
         let text = lines.join("\r\n");
         if let Ok(calendar) = ical::parse(&text) {
             // Only that each returns: what they make of nonsense is beside the point.
-            let _ = summarise(&calendar, ME);
+            let _ = summarise(&calendar, &mine(ME));
             if let Some(event) = calendar.main_event() {
                 let _ = ical::reply(
                     &calendar,
@@ -942,7 +952,7 @@ fn a_counter_proposal_echoes_the_event_and_carries_the_new_time_in_utc() {
     assert_eq!(proposal.comment.as_deref(), Some("Friday suits me better"));
 
     // The organiser's client reads it as a proposal for the time it carries.
-    let seen = summarise(&back, &["ada@example.test"]).unwrap();
+    let seen = summarise(&back, &mine(&["ada@example.test"])).unwrap();
     assert_eq!(seen.kind, Kind::Counter);
     assert_eq!(seen.me, Me::Organiser);
 }
@@ -975,10 +985,10 @@ fn a_counter_needs_an_organiser_and_an_attendee_it_lists() {
 fn a_refresh_and_a_counter_are_shown_as_what_they_ask() {
     let message = |method: &str| {
         let text = WEB.replace("METHOD:REQUEST", &format!("METHOD:{method}"));
-        summarise(&ical::parse(&text).unwrap(), &["ada@example.test"]).unwrap()
+        summarise(&ical::parse(&text).unwrap(), &mine(&["ada@example.test"])).unwrap()
     };
     assert_eq!(message("REFRESH").kind, Kind::Refresh);
     assert_eq!(message("COUNTER").kind, Kind::Counter);
     let declined = WEB.replace("METHOD:REQUEST", "METHOD:DECLINECOUNTER");
-    assert!(summarise(&ical::parse(&declined).unwrap(), ME).is_none());
+    assert!(summarise(&ical::parse(&declined).unwrap(), &mine(ME)).is_none());
 }

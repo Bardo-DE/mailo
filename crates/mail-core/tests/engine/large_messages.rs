@@ -40,13 +40,13 @@ fn tree() -> PartTree {
         parts: vec![
             PartTree::Leaf {
                 section: "1".parse().unwrap(),
-                mime: "text/plain".to_owned(),
+                mime: mail_domain::media_type::parse("text/plain"),
                 octets: TEXT.len() as u64,
                 attachment: false,
             },
             PartTree::Leaf {
                 section: "2".parse().unwrap(),
-                mime: "application/pdf".to_owned(),
+                mime: mail_domain::media_type::parse("application/pdf"),
                 octets: 9_000_000,
                 attachment: true,
             },
@@ -190,16 +190,16 @@ fn fixture(structure_fails: bool) -> Fixture {
     };
     let plan = AccountPlan {
         address: "me@example.test".to_owned(),
-        incoming: Incoming::Imap {
+        incoming: Incoming::Imap(Endpoint {
             host: "127.0.0.1".to_owned(),
             port: somewhere_to_connect(),
             tls: Tls::Plaintext,
-        },
-        outgoing: Outgoing::Smtp {
+        }),
+        outgoing: Outgoing::Smtp(Endpoint {
             host: "127.0.0.1".to_owned(),
             port: 1,
             tls: Tls::Plaintext,
-        },
+        }),
         auth: AuthPlan::Password {
             username: Username::SameAsAddress,
             sasl: vec![SaslMech::Plain],

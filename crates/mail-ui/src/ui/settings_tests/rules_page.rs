@@ -534,7 +534,7 @@ fn jmap_account(store: &Arc<SqliteStore>) -> AccountRow {
         mail_domain::id::account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000d1"));
     let preset = presets::jmap(
         "me@jmap.example",
-        "https://jmap.example/.well-known/jmap",
+        "https://jmap.example/.well-known/jmap".parse().unwrap(),
         HttpAuth::Basic,
     );
     crate::ui::settings_tests::rules_away::seeded(store, account, &preset.plan)

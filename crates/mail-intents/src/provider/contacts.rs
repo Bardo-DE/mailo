@@ -76,7 +76,10 @@ impl Provider {
             .ok_or_else(|| AppRefusal::NotFound(id.clone()))?;
         Ok(Address {
             name: contact.name,
-            email: contact.address,
+            email: contact
+                .address
+                .parse()
+                .map_err(|_| AppRefusal::NotFound(id.clone()))?,
         })
     }
 }

@@ -165,15 +165,9 @@ impl<'a> Builder<'a> {
         let Some(reference) = src.trim().strip_prefix("cid:") else {
             return;
         };
-        let wanted = reference
-            .trim()
-            .trim_start_matches('<')
-            .trim_end_matches('>');
+        let wanted = mail_domain::ContentId::parse(reference);
         let named = self.parts.iter().find_map(|part| match &part.inline {
-            mail_domain::Inline::Embedded { cid }
-                if !wanted.is_empty()
-                    && cid.trim_start_matches('<').trim_end_matches('>') == wanted =>
-            {
+            mail_domain::Inline::Embedded { cid } if wanted.as_ref() == Some(cid) => {
                 Some(part.name.as_str())
             }
             _ => None,

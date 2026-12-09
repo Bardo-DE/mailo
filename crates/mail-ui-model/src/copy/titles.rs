@@ -4,8 +4,20 @@
 
 /// The "+" menu after the account tiles: the accounts the Space can show, and a new one.
 pub const ADD_TO_SPACE: &str = "Add to This Space";
-/// The list's title when no place is chosen.
+/// The list's title when no place is chosen, and the Inbox place's name.
 pub const INBOX: &str = "Inbox";
+// The rest of mailo's own places, as the sidebar and the list's title name them.
+pub const STARRED: &str = "Starred";
+pub const SNOOZED: &str = "Snoozed";
+pub const ARCHIVE: &str = "Archive";
+pub const SENT: &str = "Sent";
+pub const DRAFTS: &str = "Drafts";
+pub const SCHEDULED: &str = "Scheduled";
+pub const SPAM: &str = "Spam";
+pub const TRASH: &str = "Trash";
+pub const PINNED: &str = "Pinned";
+pub const WAITING: &str = "Waiting";
+pub const HISTORY: &str = "History";
 /// The menu of accounts a new folder can go on.
 pub const NEW_FOLDER: &str = "New Folder";
 /// The sheet that archives the Inbox's old read conversations.

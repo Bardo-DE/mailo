@@ -215,7 +215,7 @@ pub(super) fn PlaceList(
         let place = &places[*index];
         items.push(place_item(
             *index,
-            &place.name,
+            mail_ui_kit::view::place_name(place),
             place_icon(place),
             shell,
             pages,
@@ -299,7 +299,7 @@ fn PlaceRow(
         }
         _ => None,
     };
-    let hue = label.as_ref().and_then(super::label_editor::hue_of);
+    let hue = label.as_ref().and_then(|label| label.color);
     let leading = match hue {
         Some(hue) => RowLeading::Element(rsx! {
             span { class: "label-hue", "data-hue": hue.as_str(),

@@ -56,11 +56,11 @@ fn with_a_part_on_the_server(built: &Work, id: AccountId) {
         id: MessageId::generate(),
         thread: ThreadId::generate(),
         account: id.clone(),
-        key: MessageKey::Rfc("large@example.com".to_owned()),
+        key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("large@example.com").unwrap()),
         date: jiff::Timestamp::now() - jiff::SignedDuration::from_hours(72),
         from: Address {
             name: None,
-            email: "large@example.com".to_owned(),
+            email: "large@example.com".parse().unwrap(),
         },
         reply_to: vec![],
         to: vec![],
@@ -69,7 +69,7 @@ fn with_a_part_on_the_server(built: &Work, id: AccountId) {
         subject: "The scans".to_owned(),
         in_reply_to: None,
         references: vec![],
-        rfc_message_id: Some("large@example.com".to_owned()),
+        rfc_message_id: mail_domain::RfcMessageId::parse("large@example.com"),
         read: ReadState::Read,
         star: Star::Unstarred,
         flag: mail_domain::Hue::Red,
@@ -81,7 +81,7 @@ fn with_a_part_on_the_server(built: &Work, id: AccountId) {
         },
         attachments: vec![Attachment {
             name: "scans.pdf".to_owned(),
-            mime: "application/pdf".to_owned(),
+            mime: mail_domain::media_type::parse("application/pdf"),
             size: 2 * 1024 * 1024,
             content: PartContent::Remote {
                 section: "2".parse().unwrap(),

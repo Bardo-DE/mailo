@@ -16,7 +16,7 @@ pub use session::{
     SieveOutcome, SieveSession, Takeover,
 };
 
-use mail_domain::{AccountPlan, AuthPlan, Incoming, OAuthIssuer, Tls};
+use mail_domain::{AccountPlan, AuthPlan, Endpoint, Incoming, OAuthIssuer, Tls};
 
 /// What a push wrote, and what the server said to it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,14 +26,6 @@ pub struct Pushed {
     /// `takeover` did not allow replacing it, or [`SieveOutcome::Removed`] when there was nothing
     /// left to install.
     pub outcome: SieveOutcome,
-}
-
-/// Where an account's ManageSieve server is expected.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Endpoint {
-    pub host: String,
-    pub port: u16,
-    pub tls: Tls,
 }
 
 /// Why an account has no ManageSieve server to talk to.
@@ -79,7 +71,7 @@ pub fn endpoint(plan: &AccountPlan) -> Result<Endpoint, NoSieve> {
         // The host the mail is served from, which for JMAP is its session's: JMAP servers that
         // keep Sieve scripts commonly offer ManageSieve beside it, and one that does not
         // refuses the connection, which says so.
-        Incoming::Imap { .. } | Incoming::Pop3 { .. } | Incoming::Jmap { .. } => {
+        Incoming::Imap(_) | Incoming::Pop3 { .. } | Incoming::Jmap { .. } => {
             match plan.incoming.served_from() {
                 Some(host) => host,
                 None => return Err(NoSieve::Local),

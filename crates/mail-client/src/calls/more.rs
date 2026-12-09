@@ -140,7 +140,10 @@ mod rules_block {
 
     impl RulesBlockCalls<'_> {
         /// `mail_core::rules::block::who_to_block`.
-        pub fn who_to_block(&self, thread: ThreadId) -> Result<Option<String>, CallError> {
+        pub fn who_to_block(
+            &self,
+            thread: ThreadId,
+        ) -> Result<Option<mail_domain::EmailAddress>, CallError> {
             mail_core::rules::block::who_to_block(self.0.store(), thread)
                 .map_err(crate::CallError::from)
         }

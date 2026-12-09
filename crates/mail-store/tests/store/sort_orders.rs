@@ -80,7 +80,7 @@ const ROWS: [Row; 5] = [
 fn part(size: u64) -> Attachment {
     Attachment {
         name: "part.bin".to_owned(),
-        mime: "application/octet-stream".to_owned(),
+        mime: mail_domain::media_type::parse("application/octet-stream"),
         size,
         content: PartContent::Remote {
             section: Section::root(),
@@ -95,7 +95,7 @@ fn written(row: &Row) -> Message {
         subject: row.subject.to_owned(),
         from: Address {
             name: row.name.map(str::to_owned),
-            email: row.email.to_owned(),
+            email: row.email.parse().unwrap(),
         },
         read: if row.unread {
             ReadState::Unread
@@ -205,13 +205,13 @@ fn a_conversation_sorts_by_its_newest_message() {
     };
     let newest = Message {
         id: MessageId::from_uuid(uuid::Uuid::from_u128(11)),
-        key: MessageKey::Rfc("m11@example.test".to_owned()),
+        key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("m11@example.test").unwrap()),
         thread,
         date: at(150),
         subject: "Re: aardvark".to_owned(),
         from: Address {
             name: Some("Aaron".to_owned()),
-            email: "aaron@example.test".to_owned(),
+            email: "aaron@example.test".parse().unwrap(),
         },
         attachments: vec![],
         ..message(11)

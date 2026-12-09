@@ -199,7 +199,7 @@ fn a_draft_keeps_what_it_asks_openpgp_to_do() {
         identity,
         to: vec![Address {
             name: None,
-            email: "you@example.test".to_owned(),
+            email: "you@example.test".parse().unwrap(),
         }],
         cc: Vec::new(),
         bcc: Vec::new(),

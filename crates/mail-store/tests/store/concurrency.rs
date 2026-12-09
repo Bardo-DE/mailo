@@ -33,10 +33,10 @@ fn ingest_of(store: &SqliteStore, from: i64, count: i64) -> Ingest {
             let message = Message {
                 id: MessageId::generate(),
                 thread: ThreadId::generate(),
-                key: MessageKey::Rfc(key.clone()),
+                key: MessageKey::Rfc(mail_domain::RfcMessageId::parse(&key).unwrap()),
                 date: at(n),
                 subject: format!("subject {n}"),
-                rfc_message_id: Some(key.clone()),
+                rfc_message_id: mail_domain::RfcMessageId::parse(&key),
                 body: Body::Present {
                     text: Some("body".to_owned()),
                     raw,
@@ -264,10 +264,10 @@ mod a_reader_that_is_not_the_writer {
         let message = Message {
             id: MessageId::generate(),
             thread,
-            key: MessageKey::Rfc("m@example.test".to_owned()),
+            key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("m@example.test").unwrap()),
             date: Timestamp::now(),
             subject: "written just now".to_owned(),
-            rfc_message_id: Some("m@example.test".to_owned()),
+            rfc_message_id: mail_domain::RfcMessageId::parse("m@example.test"),
             body: Body::Present {
                 text: Some("body".to_owned()),
                 raw,
@@ -390,15 +390,21 @@ mod a_reader_that_is_not_the_writer {
             (
                 "message_by_rfc_id",
                 Box::new(|s| {
-                    s.message_by_rfc_id(acct_account(), "c0@example.test")
-                        .map(drop)
+                    s.message_by_rfc_id(
+                        acct_account(),
+                        &mail_domain::RfcMessageId::parse("c0@example.test").unwrap(),
+                    )
+                    .map(drop)
                 }),
             ),
             (
                 "thread_by_rfc_id",
                 Box::new(|s| {
-                    s.thread_by_rfc_id(acct_account(), "c0@example.test")
-                        .map(drop)
+                    s.thread_by_rfc_id(
+                        acct_account(),
+                        &mail_domain::RfcMessageId::parse("c0@example.test").unwrap(),
+                    )
+                    .map(drop)
                 }),
             ),
             (
@@ -406,7 +412,9 @@ mod a_reader_that_is_not_the_writer {
                 Box::new(|s| {
                     s.holds(
                         acct_account(),
-                        &MessageKey::Rfc("c0@example.test".to_owned()),
+                        &MessageKey::Rfc(
+                            mail_domain::RfcMessageId::parse("c0@example.test").unwrap(),
+                        ),
                     )
                     .map(drop)
                 }),

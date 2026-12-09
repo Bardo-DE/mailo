@@ -644,7 +644,7 @@ fn folder_work_is_a_mailbox_set_that_never_removes_mail() {
 fn a_send_is_an_import_and_a_submission_with_the_envelope_named() {
     let identity = Identity {
         id: "I1".into(),
-        address: mail_domain::Address::new("john@example.com"),
+        address: mail_domain::Address::new("john@example.com".parse().unwrap()),
     };
     let calls = submission(
         &"A1".into(),
@@ -717,7 +717,7 @@ fn a_send_is_an_import_and_a_submission_with_the_envelope_named() {
 fn a_requested_delivery_report_names_notify_on_each_recipient() {
     let identity = Identity {
         id: "I1".into(),
-        address: mail_domain::Address::new("john@example.com"),
+        address: mail_domain::Address::new("john@example.com".parse().unwrap()),
     };
     let calls = submission(
         &"A1".into(),

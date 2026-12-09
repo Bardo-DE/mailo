@@ -19,16 +19,16 @@ fn account_with_header_only_message(port: u16) -> (Arc<SqliteStore>, MessageId) 
     let store = Arc::new(mail_store::testing::in_memory());
     let plan = AccountPlan {
         address: "ada@example.test".to_owned(),
-        incoming: Incoming::Imap {
+        incoming: Incoming::Imap(Endpoint {
             host: "127.0.0.1".to_owned(),
             port,
             tls: Tls::Plaintext,
-        },
-        outgoing: Outgoing::Smtp {
+        }),
+        outgoing: Outgoing::Smtp(Endpoint {
             host: "127.0.0.1".to_owned(),
             port: 1,
             tls: Tls::Plaintext,
-        },
+        }),
         auth: AuthPlan::Password {
             username: Username::SameAsAddress,
             sasl: vec![SaslMech::Plain],

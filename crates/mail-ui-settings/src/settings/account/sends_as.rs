@@ -195,7 +195,7 @@ pub fn SendsAs(account: AccountId) -> Element {
     let mut items: Vec<ListItem<String>> = aliases
         .iter()
         .map(|alias| {
-            let shown = alias.from.email.clone();
+            let shown = alias.from.email.to_string();
             let detail = alias.from.display_name().map(TextLine::from);
             let opened = Editing {
                 id: Some(alias.id),

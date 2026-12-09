@@ -29,12 +29,13 @@ impl Person {
         }
     }
 
-    /// Their address as a recipient, under the name they gave.
-    fn recipient(&self) -> Address {
-        Address {
+    /// Their address as a recipient, under the name they gave. `None` when what they are
+    /// called by is no address, which nothing can be written to.
+    fn recipient(&self) -> Option<Address> {
+        Some(Address {
             name: Some(self.name.trim().to_owned()).filter(|name| !name.is_empty()),
-            email: self.address.clone(),
-        }
+            email: self.address.parse().ok()?,
+        })
     }
 }
 
@@ -149,7 +150,9 @@ pub fn run(act: Act, person: &Person, shell: Option<Signal<Shell>>, pages: Optio
             if let Some(shell) = shell {
                 let client = crate::live::client();
                 // A refusal is the composer's to say (`write_to` logs it).
-                let _ = crate::ops::write_to(&client, shell, &[person.recipient()]);
+                if let Some(recipient) = person.recipient() {
+                    let _ = crate::ops::write_to(&client, shell, &[recipient]);
+                }
             }
         }
         Act::Copy => {
@@ -213,7 +216,7 @@ mod tests {
             ..ada()
         };
         assert_eq!(bare.shown(), "ada@example.test");
-        assert_eq!(bare.recipient().name, None);
+        assert_eq!(bare.recipient().unwrap().name, None);
     }
 
     #[test]

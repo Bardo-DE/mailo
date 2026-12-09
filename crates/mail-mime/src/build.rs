@@ -8,9 +8,10 @@ use mail_builder::headers::content_type::ContentType;
 use mail_builder::headers::raw::Raw;
 use mail_builder::mime::{BodyPart, MimePart};
 use mail_domain::{
-    Address, BlobId, DeliveryReport, Draft, DraftId, Identity, Message, PendingAttachment,
-    ReceiptRequest, normalize_id,
+    Address, BlobId, ContentId, DeliveryReport, Draft, DraftId, Identity, Message,
+    PendingAttachment, ReceiptRequest,
 };
+use mime::Mime;
 use std::collections::HashSet;
 
 /// Whether the built bytes may name blind recipients.
@@ -70,24 +71,20 @@ pub fn posting(
 ) -> Result<Posting, MimeError> {
     let rcpt_to = envelope(draft.to.iter().chain(&draft.cc).chain(&draft.bcc))?;
     Ok(Posting {
-        mail_from: identity.from.email.trim().to_owned(),
+        mail_from: identity.from.email.to_string(),
         rcpt_to,
         message: build(draft, identity, in_reply_to, parts, Disclosure::HideBlind)?,
         delivery: draft.delivery,
     })
 }
 
-/// `RCPT TO` for `addresses`: each mailbox once, the first spelling kept, blanks dropped. Never
+/// `RCPT TO` for `addresses`: each mailbox once, the first spelling kept. Never
 /// empty: a message to nobody is [`MimeError::NoRecipients`].
 fn envelope<'a>(addresses: impl Iterator<Item = &'a Address>) -> Result<Vec<String>, MimeError> {
     let mut rcpt_to: Vec<String> = Vec::new();
     for addr in addresses {
-        let email = addr.email.trim();
-        if email.is_empty() {
-            continue;
-        }
-        if !rcpt_to.iter().any(|kept| kept.eq_ignore_ascii_case(email)) {
-            rcpt_to.push(email.to_owned());
+        if !rcpt_to.iter().any(|kept| addr.email == *kept) {
+            rcpt_to.push(addr.email.to_string());
         }
     }
     if rcpt_to.is_empty() {
@@ -314,7 +311,8 @@ fn write(
     }
     let mut inline = Vec::new();
     for (attachment, bytes) in resolved {
-        let mime = media_type(&attachment.mime);
+        // A `Mime` holds no control character, so the type is safe to write into a header raw.
+        let mime: &str = attachment.mime.as_ref();
         if let Placement::Inline(cid) = placement(attachment, html) {
             // Inline, and named, so a reader that offers to save the picture has a name for it.
             let disposition =
@@ -326,7 +324,7 @@ fn write(
             );
             continue;
         }
-        let enclosed = is_enclosed_message(mime);
+        let enclosed = is_enclosed_message(&attachment.mime);
         if enclosed && enclosed_encoding(&crlf_lines(bytes)) != "binary" {
             builder
                 .attachments
@@ -380,7 +378,7 @@ enum Placement<'a> {
 /// HTML names it, and dropped when it does not; with no HTML to name it, or a `Content-ID` that
 /// cannot be written into a header as it is, it goes as a file, so its bytes still arrive.
 fn placement<'a>(attachment: &'a PendingAttachment, html: Option<&str>) -> Placement<'a> {
-    let (Some(cid), Some(html)) = (attachment.cid.as_deref(), html) else {
+    let (Some(cid), Some(html)) = (attachment.cid.as_ref().map(ContentId::as_str), html) else {
         return Placement::Attached;
     };
     if !is_content_id(cid) {
@@ -418,27 +416,19 @@ fn names_cid(html: &str, cid: &str) -> bool {
 /// of a duplicate, so leaving an earlier copy in place would make the recipient thread the
 /// reply under that earlier message instead of under this parent.
 fn reply_headers(parent: &Message) -> (Option<String>, Vec<String>) {
-    let mut references = Vec::new();
+    let mut references: Vec<String> = Vec::new();
     let mut seen = HashSet::new();
-    for raw in &parent.references {
-        let Some(id) = usable_id(raw) else {
-            continue;
-        };
-        if seen.insert(id.clone()) {
-            references.push(id);
+    for id in &parent.references {
+        if seen.insert(id) {
+            references.push(id.to_string());
         }
     }
-    let parent_id = parent.rfc_message_id.as_deref().and_then(usable_id);
+    let parent_id = parent.rfc_message_id.as_ref().map(ToString::to_string);
     if let Some(id) = &parent_id {
         references.retain(|existing| existing != id);
         references.push(id.clone());
     }
     (parent_id, references)
-}
-
-fn usable_id(raw: &str) -> Option<String> {
-    let id = normalize_id(raw);
-    if id.is_empty() { None } else { Some(id) }
 }
 
 /// Stable id from the draft, so the bytes do not depend on the clock. The domain half is
@@ -449,10 +439,7 @@ fn message_id(draft: &Draft, identity: &Identity) -> String {
 
 /// `{id}@{domain}`, the domain `from`'s when it is safe to put in a header unquoted.
 fn id_at(id: DraftId, from: &Address) -> String {
-    let domain = from
-        .email
-        .rsplit_once('@')
-        .map(|(_, domain)| domain)
+    let domain = Some(from.email.domain())
         .filter(|domain| email_headers::is_domain(domain))
         .unwrap_or("localhost");
     format!("{id}@{domain}").to_ascii_lowercase()
@@ -492,9 +479,8 @@ fn filename(name: &str) -> String {
 }
 
 /// Whether `mime` is `message/rfc822`, parameters aside.
-fn is_enclosed_message(mime: &str) -> bool {
-    let head = mime.split_once(';').map_or(mime, |(head, _)| head).trim();
-    head.eq_ignore_ascii_case("message/rfc822")
+fn is_enclosed_message(mime: &Mime) -> bool {
+    mime.essence_str() == "message/rfc822"
 }
 
 /// A whole message carried as a `message/rfc822` part.
@@ -552,53 +538,4 @@ fn enclosed_encoding(body: &[u8]) -> &'static str {
     } else {
         "8bit"
     }
-}
-
-/// Parameters (`text/plain; charset=utf-8`) are kept. A type that is not `token/token`,
-/// or any control character, is replaced: the content-type is written raw, so a newline
-/// in the declared type would otherwise become a new header.
-fn media_type(raw: &str) -> &str {
-    let head = match raw.split_once(';') {
-        Some((head, _)) => head.trim(),
-        None => raw.trim(),
-    };
-    if is_media_type(head) && !raw.bytes().any(|byte| byte.is_ascii_control()) {
-        raw
-    } else {
-        "application/octet-stream"
-    }
-}
-
-fn is_media_type(raw: &str) -> bool {
-    let Some((top, sub)) = raw.split_once('/') else {
-        return false;
-    };
-    is_token(top) && is_token(sub)
-}
-
-fn is_token(token: &str) -> bool {
-    !token.is_empty()
-        && token.bytes().all(|byte| {
-            matches!(
-                byte,
-                b'!' | b'#' | b'$'
-                    | b'%'
-                    | b'&'
-                    | b'\''
-                    | b'*'
-                    | b'+'
-                    | b'-'
-                    | b'.'
-                    | b'0'..=b'9'
-                    | b'A'..=b'Z'
-                    | b'^'
-                    | b'_'
-                    | b'`'
-                    | b'a'..=b'z'
-                    | b'{'
-                    | b'|'
-                    | b'}'
-                    | b'~'
-            )
-        })
 }

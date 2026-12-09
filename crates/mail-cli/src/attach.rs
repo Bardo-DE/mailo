@@ -16,7 +16,7 @@ pub fn listing(attachments: &[Listed]) -> String {
             out,
             "{index}  {:>9}  {:<24}  {}",
             human_size(attachment.size),
-            attachment.mime,
+            attachment.mime.to_string(),
             attachment.name
         );
     }
@@ -39,7 +39,7 @@ mod tests {
     fn listed(name: &str, mime: &str, size: u64) -> Listed {
         Listed {
             name: name.to_owned(),
-            mime: mime.to_owned(),
+            mime: mail_domain::media_type::parse(mime),
             size,
         }
     }

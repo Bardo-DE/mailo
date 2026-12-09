@@ -112,11 +112,11 @@ fn a_message_with_no_calendar_or_only_a_forwarded_one_has_none() {
 fn an_answer_is_calendar_and_text_alternatives_to_the_organiser_alone() {
     let me = Address {
         name: Some("Me".into()),
-        email: "me@example.test".into(),
+        email: "me@example.test".parse().unwrap(),
     };
     let organiser = Address {
         name: Some("Ada".into()),
-        email: "ada@example.test".into(),
+        email: "ada@example.test".parse().unwrap(),
     };
     let calendar = "BEGIN:VCALENDAR\r\nMETHOD:REPLY\r\nEND:VCALENDAR\r\n";
     let id = DraftId::generate();

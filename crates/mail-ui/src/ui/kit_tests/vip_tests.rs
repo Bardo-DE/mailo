@@ -76,7 +76,7 @@ async fn a_sender_marked_vip_in_the_reader_is_marked_and_listed_in_the_vips_plac
         .store
         .threads(
             &Query {
-                filter: Filter::FromAddress(DANA.to_owned()),
+                filter: Filter::FromAddress(DANA.parse().unwrap()),
                 sort: Sort {
                     property: Property::Date,
                     dir: SortDir::Desc,
@@ -150,13 +150,13 @@ fn the_last_vip_removed_leaves_the_vips_place_for_the_inbox() {
     use mail_client::vip::Vips;
     use mail_ui_kit::view::{is_vips, own_places, selected_after};
 
-    let some = Vips::new(["dana@example.test"]);
+    let some = Vips::new(["dana@example.test".parse().unwrap()]);
     let was = own_places(&some);
     let at = was.iter().position(is_vips).expect("the VIPs place");
     let next = own_places(&Vips::default());
     let inbox = next
         .iter()
-        .position(|place| place.name == "Inbox")
+        .position(|place| place.id == mail_ui_kit::view::PlaceId::INBOX)
         .expect("the Inbox");
     assert_eq!(selected_after(&was, at, &next, &Vips::default()), inbox);
     // While somebody is a VIP the place stays chosen, and another place stays as it was.

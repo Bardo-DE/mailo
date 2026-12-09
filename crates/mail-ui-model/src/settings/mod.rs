@@ -30,13 +30,14 @@ pub use words::{
 };
 
 use base_words::Word;
+use mail_logic::place_id::PlaceId;
+use serde::{Deserialize, Serialize};
 use settings_store::{FileName, Format, SettingsDoc};
 use settings_store_fs::Store;
 use settings_types::AppName;
 use settings_types::schema::{AppId, FilePath, KeySpec, Page, Schema, SettingsSchema, WordLabels};
 // The root every settings call takes, named here for the callers (`mail-cli`) that hold one and
 // should not need `settings-store-fs` to say so.
-use serde::{Deserialize, Serialize};
 pub use settings_store_fs::ConfigRoot;
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
@@ -83,26 +84,26 @@ pub struct WindowSettings {
         section = "Message list"
     )]
     pub group_by_date: GroupByDate,
-    /// The places listed a message to a row, each by its `mail_logic::conversation::place_key`:
+    /// The places listed a message to a row, each by its [`PlaceId`]:
     /// Organise by Conversation turned off in the list's ⋯ for each. Only the exceptions are
     /// kept, since a place lists conversations until told otherwise; a saved view keeps its own
-    /// choice in the view. Not a key of the schema: a place's key means nothing in the Settings
+    /// choice in the view. Not a key of the schema: a place's id means nothing in the Settings
     /// app, and the list is where it is changed.
     #[settings(skip)]
-    pub single_messages: Vec<String>,
-    /// The order each place's list was last sorted in from the list's ⋯, by the place's key
-    /// (`mail_logic::conversation::place_key`). A saved view keeps its order on the view instead. Not a
+    pub single_messages: Vec<PlaceId>,
+    /// The order each place's list was last sorted in from the list's ⋯, by the place's id.
+    /// A saved view keeps its order on the view instead. Not a
     /// key: nobody sets it from a Settings page, and the Settings app shows no map.
     #[settings(skip)]
-    pub sorts: std::collections::BTreeMap<String, ListOrder>,
+    pub sorts: std::collections::BTreeMap<PlaceId, ListOrder>,
 }
 
 /// The places' orders as the window sorts by them, out of `window.sorts`.
-pub fn sorts_of(window: &WindowSettings) -> std::collections::BTreeMap<String, mail_domain::Sort> {
+pub fn sorts_of(window: &WindowSettings) -> std::collections::BTreeMap<PlaceId, mail_domain::Sort> {
     window
         .sorts
         .iter()
-        .map(|(key, order)| (key.clone(), order.0))
+        .map(|(id, order)| (id.clone(), order.0))
         .collect()
 }
 

@@ -93,7 +93,7 @@ pub fn seed_identity(store: &SqliteStore, identity: &Identity) {
                 identity.id.to_string(),
                 identity.account.to_string(),
                 identity.from.name,
-                identity.from.email,
+                identity.from.email.as_str(),
                 identity
                     .reply_to
                     .as_ref()
@@ -148,7 +148,7 @@ pub fn seed_identity_for(
             account,
             from: mail_domain::Address {
                 name: name.map(str::to_owned),
-                email: email.to_owned(),
+                email: email.parse().unwrap(),
             },
             reply_to: None,
             signature: None,

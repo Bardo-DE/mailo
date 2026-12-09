@@ -175,7 +175,7 @@ mod one_definition {
         // agreed with the window because they spelled its filter out themselves.
         let from_the_sidebar = view::default_places()
             .into_iter()
-            .find(|p| p.name == "Inbox")
+            .find(|p| p.id == view::PlaceId::INBOX)
             .expect("an Inbox place")
             .source;
         assert_eq!(
@@ -269,7 +269,7 @@ mod pinning {
         let places = view::default_places();
         let pinned = places
             .iter()
-            .find(|p| p.name == "Pinned")
+            .find(|p| p.id == view::PlaceId::Own(view::OwnPlace::Pinned))
             .expect("no Pinned place");
         assert_eq!(pinned.source, view::Source::Mail(Filter::Pinned));
     }

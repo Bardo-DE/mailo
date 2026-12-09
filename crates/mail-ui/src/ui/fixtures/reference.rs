@@ -297,19 +297,19 @@ pub(in crate::ui) fn work() -> Work {
 fn insert_account(store: &SqliteStore, id: AccountId, address: &str, host: &str, graph: bool) {
     let plan = AccountPlan {
         address: address.to_owned(),
-        incoming: Incoming::Imap {
+        incoming: Incoming::Imap(Endpoint {
             host: host.to_owned(),
             port: 993,
             tls: Tls::Implicit,
-        },
+        }),
         outgoing: if graph {
             Outgoing::Graph
         } else {
-            Outgoing::Smtp {
+            Outgoing::Smtp(Endpoint {
                 host: host.replacen("imap", "smtp", 1),
                 port: 465,
                 tls: Tls::Implicit,
-            }
+            })
         },
         auth: AuthPlan::Password {
             username: Username::SameAsAddress,
@@ -397,11 +397,14 @@ fn build(store: &SqliteStore, batch: &[&Mail]) -> BuiltMail {
             id: MessageId::generate(),
             thread,
             account: item.account.clone(),
-            key: MessageKey::Rfc(format!("w-{n}-{}@example.test", item.account)),
+            key: MessageKey::Rfc(
+                mail_domain::RfcMessageId::parse(&format!("w-{n}-{}@example.test", item.account))
+                    .unwrap(),
+            ),
             date: at(item.days, item.hour, item.min),
             from: Address {
                 name: Some(item.name.to_owned()),
-                email: item.email.to_owned(),
+                email: item.email.parse().unwrap(),
             },
             reply_to: vec![],
             to: vec![],
@@ -410,7 +413,7 @@ fn build(store: &SqliteStore, batch: &[&Mail]) -> BuiltMail {
             subject: item.subject.to_owned(),
             in_reply_to: None,
             references: vec![],
-            rfc_message_id: Some(format!("w-{n}@example.test")),
+            rfc_message_id: mail_domain::RfcMessageId::parse(&format!("w-{n}@example.test")),
             read: if item.read {
                 ReadState::Read
             } else {
@@ -434,7 +437,7 @@ fn build(store: &SqliteStore, batch: &[&Mail]) -> BuiltMail {
             attachments: if item.file {
                 vec![Attachment {
                     name: "invite.ics".to_owned(),
-                    mime: "text/calendar".to_owned(),
+                    mime: mail_domain::media_type::parse("text/calendar"),
                     size: 2048,
                     content: PartContent::Remote {
                         section: "2".parse().unwrap(),

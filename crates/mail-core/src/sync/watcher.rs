@@ -423,11 +423,11 @@ mod tests {
         let store = mail_store::testing::in_memory();
         let plan = AccountPlan {
             address: "ada@example.test".to_owned(),
-            incoming: Incoming::Imap {
+            incoming: Incoming::Imap(Endpoint {
                 host: "imap.example.test".to_owned(),
                 port: 993,
                 tls: Tls::Implicit,
-            },
+            }),
             outgoing: Outgoing::Nowhere,
             auth: AuthPlan::Password {
                 username: Username::SameAsAddress,

@@ -39,11 +39,11 @@ fn writing_to_someone_is_what_replied_means() {
         }
         message.from = mail_domain::Address {
             name: None,
-            email: "poh@acme.example".to_owned(),
+            email: "poh@acme.example".parse().unwrap(),
         };
         message.to = vec![mail_domain::Address {
             name: None,
-            email: "Dana@Example.com".to_owned(),
+            email: "Dana@Example.com".parse().unwrap(),
         }];
         message.reply_to.clear();
         message.cc.clear();

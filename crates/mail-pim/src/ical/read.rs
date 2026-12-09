@@ -39,7 +39,7 @@ const MAX_DEPTH: usize = 16;
 ///             ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:me@example.test\r\n\
 ///             END:VEVENT\r\nEND:VCALENDAR\r\n";
 /// let calendar = ical::parse(text).unwrap();
-/// let invite = summarise(&calendar, &["me@example.test"]).unwrap();
+/// let invite = summarise(&calendar, &["me@example.test".parse().unwrap()]).unwrap();
 /// assert_eq!(invite.title.as_deref(), Some("Design review"));
 /// assert!(matches!(invite.kind, Kind::Request(_)));
 /// assert_eq!(invite.organiser.unwrap().name.as_deref(), Some("Ada"));
@@ -357,9 +357,7 @@ fn party(line: &ContentLine) -> Option<Party> {
             .map(|e| e.trim().to_owned())
             .unwrap_or_default(),
     };
-    if !email.contains('@') || email.chars().any(char::is_control) {
-        return None;
-    }
+    let email: mail_domain::EmailAddress = email.parse().ok()?;
     let name = line
         .values("CN")
         .next()

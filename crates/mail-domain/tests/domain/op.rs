@@ -10,8 +10,9 @@ use mail_domain::testing::{account, now};
 use mail_domain::{
     AccountCaps, ArchiveMeans, Attachments, BlobId, Body, Change, Condstore, ConnectionBudget,
     ExpungeMeans, FolderRoles, LabelId, MailboxRole, MailboxSet, Membership, Message, MessageId,
-    MessageKey, MoveExt, Op, OpKind, OpPreview, Patch, Pin, ReadState, RemoteIntent, ServerLabels,
-    ServerThreads, Snooze, Star, Supported, Target, Thread, ThreadId, ThreadSummary, WatchMode,
+    MessageKey, MoveExt, Op, OpKind, OpPreview, Patch, Pin, ReadState, RemoteIntent, RfcMessageId,
+    ServerLabels, ServerThreads, Snooze, Star, Supported, Target, Thread, ThreadId, ThreadSummary,
+    WatchMode,
 };
 use mail_domain::{Address, Attachment, FollowUp, Hue, Inline, Mute, PartContent, SortFacts};
 use proptest::prelude::*;
@@ -47,7 +48,7 @@ fn at(secs: i64) -> Timestamp {
 fn addr(name: Option<&str>, email: &str) -> Address {
     Address {
         name: name.map(str::to_owned),
-        email: email.to_owned(),
+        email: email.parse().unwrap(),
     }
 }
 
@@ -57,7 +58,7 @@ fn message(n: u128, date: i64) -> Message {
         id: mid(n),
         thread: THREAD,
         account: account(),
-        key: MessageKey::Rfc(format!("m{n}@example.test")),
+        key: MessageKey::Rfc(RfcMessageId::parse(&format!("m{n}@example.test")).unwrap()),
         date: at(date),
         from: addr(None, "ada@example.test"),
         reply_to: Vec::new(),
@@ -67,7 +68,7 @@ fn message(n: u128, date: i64) -> Message {
         subject: format!("Subject {n}"),
         in_reply_to: None,
         references: Vec::new(),
-        rfc_message_id: Some(format!("m{n}@example.test")),
+        rfc_message_id: RfcMessageId::parse(&format!("m{n}@example.test")),
         read: ReadState::Unread,
         star: Star::Unstarred,
         flag: mail_domain::Hue::Red,
@@ -84,7 +85,7 @@ fn message(n: u128, date: i64) -> Message {
 fn attachment(name: &str) -> Attachment {
     Attachment {
         name: name.to_owned(),
-        mime: "text/plain".to_owned(),
+        mime: mime::TEXT_PLAIN,
         size: 3,
         content: PartContent::Held(BlobId::from_uuid(Uuid::from_u128(0xf00d))),
         inline: Inline::Attached,
@@ -1382,7 +1383,7 @@ fn derive_rolls_up_recipients_without_bcc() {
         .iter()
         .map(|a| a.email.as_str())
         .collect();
-    assert_eq!(emails, vec!["Ada@Example.test", "cc@example.test"]);
+    assert_eq!(emails, vec!["Ada@example.test", "cc@example.test"]);
     assert!(
         !summary.recipients.iter().any(|a| a.email.contains("blind")),
         "Bcc must not surface in a list row"
@@ -1396,13 +1397,13 @@ fn embedded_images_are_not_counted_as_attachments() {
     newsletter.attachments = vec![
         Attachment {
             inline: Inline::Embedded {
-                cid: "logo@x".to_owned(),
+                cid: mail_domain::ContentId::parse("logo@x").unwrap(),
             },
             ..attachment("logo.png")
         },
         Attachment {
             inline: Inline::Embedded {
-                cid: "banner@x".to_owned(),
+                cid: mail_domain::ContentId::parse("banner@x").unwrap(),
             },
             ..attachment("banner.png")
         },
@@ -1412,7 +1413,7 @@ fn embedded_images_are_not_counted_as_attachments() {
         attachment("report.pdf"),
         Attachment {
             inline: Inline::Embedded {
-                cid: "chart@x".to_owned(),
+                cid: mail_domain::ContentId::parse("chart@x").unwrap(),
             },
             ..attachment("chart.png")
         },

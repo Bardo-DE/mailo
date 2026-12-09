@@ -267,7 +267,7 @@ fn identity() -> Identity {
         account: acct_account(),
         from: Address {
             name: Some("Me".to_owned()),
-            email: "me@example.test".to_owned(),
+            email: "me@example.test".parse().unwrap(),
         },
         reply_to: None,
         signature: None,
@@ -282,12 +282,12 @@ fn draft() -> Draft {
         identity: IDENTITY,
         to: vec![Address {
             name: None,
-            email: "bea@example.test".to_owned(),
+            email: "bea@example.test".parse().unwrap(),
         }],
         cc: vec![],
         bcc: vec![Address {
             name: None,
-            email: "dee@example.test".to_owned(),
+            email: "dee@example.test".parse().unwrap(),
         }],
         subject: "half a thought".to_owned(),
         in_reply_to: None,
@@ -371,16 +371,16 @@ fn writing(imap: u16, smtp: u16) -> Writing {
     );
     let plan = AccountPlan {
         address: "me@example.test".to_owned(),
-        incoming: Incoming::Imap {
+        incoming: Incoming::Imap(Endpoint {
             host: "127.0.0.1".to_owned(),
             port: imap,
             tls: Tls::Plaintext,
-        },
-        outgoing: Outgoing::Smtp {
+        }),
+        outgoing: Outgoing::Smtp(Endpoint {
             host: "127.0.0.1".to_owned(),
             port: smtp,
             tls: Tls::Plaintext,
-        },
+        }),
         auth: AuthPlan::Password {
             username: Username::SameAsAddress,
             sasl: vec![SaslMech::Plain],

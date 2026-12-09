@@ -24,7 +24,7 @@ fn summary(snippet: &str, read: ReadState) -> ThreadSummary {
         snippet: snippet.into(),
         from: Address {
             name: Some("Ada Lovelace".into()),
-            email: "ada@example.test".into(),
+            email: "ada@example.test".parse().unwrap(),
         },
         last_date: now(),
         read,
@@ -40,7 +40,7 @@ fn draft(subject: &str, to: &[&str], state: SendState) -> Draft {
             .iter()
             .map(|email| Address {
                 name: None,
-                email: (*email).into(),
+                email: (*email).parse().unwrap(),
             })
             .collect(),
         state,

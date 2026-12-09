@@ -150,7 +150,7 @@ fn every_grouping_has_a_key_that_finds_it_again() {
 /// `settings.toml`, a view's on the view. A search, or Drafts, offers no sort and keeps none.
 #[test]
 fn a_sort_is_kept_by_the_place_it_sorts() {
-    use crate::view::{NEWEST_FIRST, SortKept, place_key};
+    use crate::view::{NEWEST_FIRST, SortKept};
     let view = saved("Trips", "label:travel");
     let mut shell = Shell::default();
     assert_eq!(shell.query(50).sort, NEWEST_FIRST);
@@ -158,7 +158,7 @@ fn a_sort_is_kept_by_the_place_it_sorts() {
         property: Property::Size,
         dir: SortDir::Desc,
     };
-    let inbox = place_key(&shell.places[0]);
+    let inbox = shell.places[0].id.clone();
     assert_eq!(
         shell.sort_by(by_size),
         Some(SortKept::Place(inbox.clone(), by_size))

@@ -9,9 +9,9 @@
 //! the plans for servers named by hand.
 
 use crate::account::{
-    AccountCaps, AccountPlan, ArchiveMeans, AuthPlan, Condstore, ConnectionBudget, ExpungeMeans,
-    FolderRoles, Incoming, LeaveOnServer, MoveExt, OAuthIssuer, Outgoing, SaslMech, ServerLabels,
-    ServerThreads, Supported, Tls, Username, WatchMode,
+    AccountCaps, AccountPlan, ArchiveMeans, AuthPlan, Condstore, ConnectionBudget, Endpoint,
+    ExpungeMeans, FolderRoles, Incoming, LeaveOnServer, MoveExt, OAuthIssuer, Outgoing, SaslMech,
+    ServerLabels, ServerThreads, Supported, Tls, Username, WatchMode,
 };
 use crate::providers::{self, Passwords, Provider};
 use jiff::Timestamp;
@@ -60,26 +60,15 @@ const POLL_EVERY: Duration = Duration::from_secs(5 * 60);
 /// A provider with an issuer has both servers (`providers`' tests say so), so a missing one is a
 /// bug in the file that no build ships.
 fn oauth_plan(provider: &Provider, address: &str) -> AccountPlan {
-    let server = |server: &Option<providers::Server>| {
-        let server = server
-            .as_ref()
-            .expect("a provider with an issuer names its servers");
-        (server.host.clone(), server.port, server.tls)
+    let server = |server: &Option<Endpoint>| {
+        server
+            .clone()
+            .expect("a provider with an issuer names its servers")
     };
-    let (imap, imap_port, imap_tls) = server(&provider.imap);
-    let (smtp, smtp_port, smtp_tls) = server(&provider.smtp);
     AccountPlan {
         address: address.to_owned(),
-        incoming: Incoming::Imap {
-            host: imap,
-            port: imap_port,
-            tls: imap_tls,
-        },
-        outgoing: Outgoing::Smtp {
-            host: smtp,
-            port: smtp_port,
-            tls: smtp_tls,
-        },
+        incoming: Incoming::Imap(server(&provider.imap)),
+        outgoing: Outgoing::Smtp(server(&provider.smtp)),
         auth: AuthPlan::OAuth {
             issuer: provider.issuer.expect("a provider with an issuer"),
             scopes: provider.scopes.clone(),
@@ -228,16 +217,16 @@ pub fn manual(address: &str, manual: &Manual, now: Timestamp) -> Preset {
     Preset {
         plan: AccountPlan {
             address: address.to_owned(),
-            incoming: Incoming::Imap {
+            incoming: Incoming::Imap(Endpoint {
                 host: manual.imap_host.clone(),
                 port: manual.imap_port,
                 tls: Tls::Implicit,
-            },
-            outgoing: Outgoing::Smtp {
+            }),
+            outgoing: Outgoing::Smtp(Endpoint {
                 host: manual.smtp_host.clone(),
                 port: manual.smtp_port,
                 tls: Tls::Implicit,
-            },
+            }),
             auth: AuthPlan::Password {
                 username: match &manual.login {
                     Some(name) => Username::Literal(name.clone()),
@@ -300,16 +289,18 @@ pub fn manual_pop3(address: &str, manual: &ManualPop3, _now: Timestamp) -> Prese
         plan: AccountPlan {
             address: address.to_owned(),
             incoming: Incoming::Pop3 {
-                host: manual.pop3_host.clone(),
-                port: manual.pop3_port,
-                tls: Tls::Implicit,
+                endpoint: Endpoint {
+                    host: manual.pop3_host.clone(),
+                    port: manual.pop3_port,
+                    tls: Tls::Implicit,
+                },
                 leave: LeaveOnServer::Keep,
             },
-            outgoing: Outgoing::Smtp {
+            outgoing: Outgoing::Smtp(Endpoint {
                 host: manual.smtp_host.clone(),
                 port: manual.smtp_port,
                 tls: Tls::Implicit,
-            },
+            }),
             auth: AuthPlan::Password {
                 username: match &manual.login {
                     Some(name) => Username::Literal(name.clone()),
@@ -603,11 +594,11 @@ mod tests {
             let preset = preset_for_issuer(OAuthIssuer::Google, address, at());
             assert_eq!(
                 preset.plan.incoming,
-                Incoming::Imap {
+                Incoming::Imap(Endpoint {
                     host: "imap.gmail.com".to_owned(),
                     port: 993,
                     tls: Tls::Implicit,
-                },
+                }),
                 "{address}"
             );
             assert_eq!(preset.plan.address, address, "{address}");
@@ -637,9 +628,11 @@ mod tests {
         assert_eq!(
             preset.plan.incoming,
             Incoming::Pop3 {
-                host: "pop.example.edu".to_owned(),
-                port: 995,
-                tls: Tls::Implicit,
+                endpoint: Endpoint {
+                    host: "pop.example.edu".to_owned(),
+                    port: 995,
+                    tls: Tls::Implicit,
+                },
                 leave: LeaveOnServer::Keep,
             }
         );
@@ -792,16 +785,16 @@ mod tests {
         }
 
         // (kind, incoming, outgoing)
-        let imap = Incoming::Imap {
+        let imap = Incoming::Imap(Endpoint {
             host: "outlook.office365.com".to_owned(),
             port: 993,
             tls: Tls::Implicit,
-        };
-        let smtp = Outgoing::Smtp {
+        });
+        let smtp = Outgoing::Smtp(Endpoint {
             host: "smtp.office365.com".to_owned(),
             port: 587,
             tls: Tls::StartTlsRequired,
-        };
+        });
         let plans = [
             (Personal, imap, smtp),
             (Organisation, Incoming::Graph, Outgoing::Graph),

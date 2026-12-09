@@ -1202,7 +1202,12 @@ impl Inner {
     /// therefore sit across that join; FTS5 will not, because a phrase cannot cross rows.
     fn matching(&self, filter: &Filter, now: Timestamp) -> Vec<ThreadSummary> {
         let ids: Vec<ThreadId> = self.threads.keys().copied().collect();
-        let vips: Vec<String> = self.vips.keys().cloned().collect();
+        let vips: Vec<mail_domain::EmailAddress> = self
+            .vips
+            .keys()
+            // Text that is no address names no mailbox: it can match or reach nobody, so it is left out.
+            .filter_map(|vip| vip.parse().ok())
+            .collect();
         let mut out = Vec::new();
         for id in ids {
             let Some((summary, body)) = self.view(id) else {

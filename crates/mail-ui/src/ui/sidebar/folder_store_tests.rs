@@ -260,11 +260,11 @@ fn a_delete_that_takes_mail_is_asked_first_and_offers_no_undo() {
         id: MessageId::generate(),
         thread: ThreadId::generate(),
         account: acct_imap(),
-        key: MessageKey::Rfc("r1@example.test".to_owned()),
+        key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("r1@example.test").unwrap()),
         date: jiff::Timestamp::now(),
         from: Address {
             name: None,
-            email: "shop@example.test".to_owned(),
+            email: "shop@example.test".parse().unwrap(),
         },
         reply_to: vec![],
         to: vec![],

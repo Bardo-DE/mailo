@@ -2,6 +2,7 @@
 //! offline draft is never lost.
 
 use crate::content::Address;
+use crate::content_id::ContentId;
 use crate::id::AccountId;
 use crate::id::{BlobId, DraftId, IdentityId, MessageId};
 use crate::message::Message;
@@ -10,6 +11,7 @@ use crate::protect::{self, Mode};
 use crate::receipt::{DeliveryReport, ReceiptRequest};
 use crate::retry::Retry;
 use jiff::Timestamp;
+use mime::Mime;
 use serde::{Deserialize, Serialize};
 
 mod written;
@@ -21,14 +23,15 @@ mod written;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingAttachment {
     pub name: String,
-    pub mime: String,
+    #[serde(with = "crate::media_type")]
+    pub mime: Mime,
     pub blob: BlobId,
     /// The `Content-ID` of an image shown in the body (`<img src="cid:…">`), without angle
     /// brackets; `None` for a file on the message. Such a part goes out inline, in the HTML's
     /// `multipart/related`. Defaulted, and left out when absent, so drafts persisted before
     /// inline images still load and are written as they were.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cid: Option<String>,
+    pub cid: Option<ContentId>,
 }
 
 /// Where a draft is in its lifecycle. Visible in the UI: "Sending…", "Failed — retry".
@@ -288,7 +291,7 @@ fn prefixed(subject: &str, prefix: &str, existing: &[&str]) -> String {
 /// compared ASCII case-insensitively — the domain is case-insensitive by RFC 5321 and, while
 /// the local part is not, no mail system in practice treats `A@x` and `a@x` as two people.
 fn same_mailbox(a: &Address, b: &Address) -> bool {
-    a.email.eq_ignore_ascii_case(&b.email)
+    a.email == b.email
 }
 
 /// Drop our own addresses and any repeats, keeping the first occurrence of each mailbox.
@@ -330,7 +333,7 @@ mod tests {
     fn addr(email: &str) -> Address {
         Address {
             name: None,
-            email: email.to_owned(),
+            email: email.parse().unwrap(),
         }
     }
 
@@ -339,7 +342,7 @@ mod tests {
             id: MessageId::generate(),
             thread: ThreadId::generate(),
             account: new_account_id(),
-            key: MessageKey::Rfc("original@example.test".to_owned()),
+            key: MessageKey::Rfc(crate::RfcMessageId::parse("original@example.test").unwrap()),
             date: at(),
             from: addr("sender@example.test"),
             reply_to: Vec::new(),
@@ -349,7 +352,7 @@ mod tests {
             subject: subject.to_owned(),
             in_reply_to: None,
             references: Vec::new(),
-            rfc_message_id: Some("original@example.test".to_owned()),
+            rfc_message_id: crate::RfcMessageId::parse("original@example.test"),
             read: ReadState::Unread,
             star: Star::Unstarred,
             flag: crate::Hue::Red,

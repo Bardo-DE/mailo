@@ -39,7 +39,7 @@ fn both<T>(scenario: impl Fn(&dyn Store) -> T) -> (T, T) {
 fn addr(name: Option<&str>, email: &str) -> Address {
     Address {
         name: name.map(str::to_owned),
-        email: email.to_owned(),
+        email: email.parse().unwrap(),
     }
 }
 
@@ -48,7 +48,9 @@ fn message(n: u128, day: i64, mailbox: MailboxRole, from: Address, to: Vec<Addre
     Message {
         id: MessageId::from_uuid(uuid::Uuid::from_u128(n)),
         thread: ThreadId::from_uuid(uuid::Uuid::from_u128(n + 1_000_000)),
-        key: MessageKey::Rfc(format!("m{n}@example.test")),
+        key: MessageKey::Rfc(
+            mail_domain::RfcMessageId::parse(&format!("m{n}@example.test")).unwrap(),
+        ),
         date: at(day),
         from,
         to,
@@ -386,7 +388,7 @@ fn send(store: &dyn Store, draft: &Draft, now: Timestamp) {
         .iter()
         .chain(&draft.cc)
         .chain(&draft.bcc)
-        .map(|a| a.email.clone())
+        .map(|a| a.email.to_string())
         .collect();
     let id = store
         .enqueue(
@@ -561,7 +563,7 @@ proptest! {
                     1 => Some(name.to_owned()),
                     _ => Some(format!("{name} (work)")),
                 };
-                let them = Address { name, email: email.to_owned() };
+                let them = Address { name, email: email.parse().unwrap() };
                 let n = n as u128 + 1;
                 let m = match kind {
                     0 | 1 => received(n, *day, them),

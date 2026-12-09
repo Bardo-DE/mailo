@@ -243,7 +243,7 @@ fn create_appears_only_for_a_new_name_and_checks_follow_the_thread() {
         subject: "hi".to_owned(),
         from: Address {
             name: None,
-            email: "a@b.c".to_owned(),
+            email: "a@b.c".parse().unwrap(),
         },
         last_date: jiff::Timestamp::now(),
         labels: vec![travel],

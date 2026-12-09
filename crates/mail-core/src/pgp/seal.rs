@@ -166,7 +166,12 @@ impl Seal for OpenPgp {
         // `prefer-encrypt` is left unsaid: it is the user's preference to state, and nothing
         // here has asked them.
         Ok(Some(
-            Header::new(&identity.from.email, PreferEncrypt::NoPreference, cert).to_field(),
+            Header::new(
+                identity.from.email.as_str(),
+                PreferEncrypt::NoPreference,
+                cert,
+            )
+            .to_field(),
         ))
     }
 }

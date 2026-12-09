@@ -6,11 +6,11 @@ use mail_store::testing::{clear_outbox, in_memory, seed_caps};
 fn seed_imap_account(store: &SqliteStore) {
     let plan = AccountPlan {
         address: "me@example.test".to_owned(),
-        incoming: Incoming::Imap {
+        incoming: Incoming::Imap(Endpoint {
             host: "imap.example.test".to_owned(),
             port: 993,
             tls: Tls::Implicit,
-        },
+        }),
         outgoing: Outgoing::Nowhere,
         auth: AuthPlan::Password {
             username: Username::SameAsAddress,

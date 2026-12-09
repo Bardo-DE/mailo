@@ -288,7 +288,7 @@ async fn upload(
         "attachmentType": "file",
         "name": part.name,
         "size": total,
-        "contentType": part.mime,
+        "contentType": part.mime.to_string(),
         "isInline": matches!(part.inline, Inline::Embedded { .. }),
     });
     if let Inline::Embedded { cid } = &part.inline {
@@ -439,7 +439,7 @@ fn attachment_json(part: &ParsedPart) -> Value {
     let mut value = json!({
         "@odata.type": "#microsoft.graph.fileAttachment",
         "name": part.name,
-        "contentType": part.mime,
+        "contentType": part.mime.to_string(),
         "contentBytes": base64::engine::general_purpose::STANDARD.encode(&part.bytes),
         "isInline": matches!(part.inline, Inline::Embedded { .. }),
     });

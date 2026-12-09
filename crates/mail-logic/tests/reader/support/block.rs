@@ -34,10 +34,10 @@ pub fn text(raw: &str, flowed: Flowed) -> Document {
 pub fn part(cid: &str, mime: &str, bytes: &[u8]) -> ParsedPart {
     ParsedPart {
         name: "logo".to_owned(),
-        mime: mime.to_owned(),
+        mime: mail_domain::media_type::parse(mime),
         bytes: bytes.to_vec(),
         inline: Inline::Embedded {
-            cid: cid.to_owned(),
+            cid: mail_domain::ContentId::parse(cid).unwrap(),
         },
         remote: None,
     }

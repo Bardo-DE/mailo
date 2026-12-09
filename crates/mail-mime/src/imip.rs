@@ -110,13 +110,10 @@ pub fn calendar_reply(original: &[u8], reply: &CalendarReply<'_>) -> Result<Post
     let parent = MessageParser::new()
         .with_message_ids()
         .parse_headers(original)
-        .and_then(|headers| crate::parse::ids(&headers, HeaderName::MessageId).next());
+        .and_then(|headers| crate::parse::ids(&headers, HeaderName::MessageId).next())
+        .map(|id| id.to_string());
 
-    let domain = reply
-        .from
-        .email
-        .rsplit_once('@')
-        .map(|(_, domain)| domain)
+    let domain = Some(reply.from.email.domain())
         .filter(|domain| email_headers::is_domain(domain))
         .unwrap_or("localhost");
     let message_id = format!("{}@{domain}", reply.id).to_ascii_lowercase();

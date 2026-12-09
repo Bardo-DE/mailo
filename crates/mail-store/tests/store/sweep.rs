@@ -30,7 +30,7 @@ fn large(seed: u8) -> Vec<u8> {
 }
 
 fn kept(key: &str, raw: BlobId, parts: &[BlobId]) -> Kept {
-    let key = MessageKey::Rfc(key.to_owned());
+    let key = MessageKey::Rfc(mail_domain::RfcMessageId::parse(key).unwrap());
     Kept {
         key: key.clone(),
         raw,
@@ -47,7 +47,7 @@ fn kept(key: &str, raw: BlobId, parts: &[BlobId]) -> Kept {
                 .iter()
                 .map(|blob| Attachment {
                     name: "part.bin".to_owned(),
-                    mime: "application/octet-stream".to_owned(),
+                    mime: mail_domain::media_type::parse("application/octet-stream"),
                     size: 1,
                     content: PartContent::Held(*blob),
                     inline: Inline::Attached,
@@ -165,7 +165,7 @@ fn a_blob_a_draft_or_a_queued_send_names_survives_and_one_nothing_names_does_not
         html: None,
         attachments: vec![PendingAttachment {
             name: "a.bin".to_owned(),
-            mime: "application/octet-stream".to_owned(),
+            mime: mail_domain::media_type::parse("application/octet-stream"),
             blob: in_draft,
             cid: None,
         }],

@@ -1,5 +1,5 @@
 //! Lane 15: sorting the list. The list's ⋯ › Sort By sorts the inbox by subject, then the other
-//! way, and the order is kept in `settings.toml` under the inbox's key; a window opened over a
+//! way, and the order is kept in `settings.toml` under the inbox's id; a window opened over a
 //! kept order lists the inbox in it from its first rows.
 
 use mail_domain::{Property, Sort, SortDir};
@@ -11,8 +11,8 @@ use super::look::row;
 use super::seed::INBOX;
 use super::window::Window;
 
-/// The inbox's key in `window.sorts` (`mail_logic::conversation::place_key`).
-const INBOX_KEY: &str = "place:Inbox";
+/// The inbox's id in `window.sorts`.
+const INBOX_ID: mail_logic::place_id::PlaceId = mail_logic::place_id::PlaceId::INBOX;
 
 fn more() -> String {
     format!(".list-head button[*|aria-label=\"{}\"]", copy::aria::MORE)
@@ -63,11 +63,11 @@ fn the_list_sorts_from_its_more_menu_and_keeps_the_order() {
         property: Property::Subject,
         dir: SortDir::Desc,
     }));
-    window.until("the order is kept under the inbox's key", move |_| {
+    window.until("the order is kept under the inbox's id", move |_| {
         mail_ui_model::settings::load(&root)
             .window
             .sorts
-            .get(INBOX_KEY)
+            .get(&INBOX_ID)
             == want.as_ref()
     });
 
@@ -88,10 +88,7 @@ fn a_kept_order_is_the_list_s_when_the_window_opens() {
         |dir, contexts| {
             let root = mail_ui_model::settings::root_for(&dir.join("config"));
             mail_ui_model::settings::change(&root, |settings| {
-                settings
-                    .window
-                    .sorts
-                    .insert(INBOX_KEY.to_owned(), ListOrder(kept));
+                settings.window.sorts.insert(INBOX_ID, ListOrder(kept));
             })
             .expect("settings.toml is written");
             contexts

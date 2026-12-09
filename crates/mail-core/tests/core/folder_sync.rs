@@ -225,16 +225,16 @@ fn configured(
     let store = Arc::new(mail_store::testing::in_memory());
     let plan = AccountPlan {
         address: "ada@example.test".to_owned(),
-        incoming: Incoming::Imap {
+        incoming: Incoming::Imap(Endpoint {
             host: "127.0.0.1".to_owned(),
             port,
             tls: Tls::Plaintext,
-        },
-        outgoing: Outgoing::Smtp {
+        }),
+        outgoing: Outgoing::Smtp(Endpoint {
             host: "127.0.0.1".to_owned(),
             port: 1,
             tls: Tls::Plaintext,
-        },
+        }),
         auth: AuthPlan::Password {
             username: Username::SameAsAddress,
             sasl: vec![SaslMech::Plain],
@@ -486,7 +486,7 @@ fn the_inbox_is_brought_up_to_date_before_a_large_folder() {
         let rfc = store.message(message).unwrap().rfc_message_id;
         for remote in store.remotes_of(message).unwrap() {
             if let (RemoteRef::Imap { mailbox, uid, .. }, Some(rfc)) = (remote, rfc.clone()) {
-                rows.push((mailbox, i64::from(uid), rfc));
+                rows.push((mailbox, i64::from(uid), rfc.to_string()));
             }
         }
     }
@@ -738,11 +738,11 @@ mod sending_apart {
         let (store, _) = super::configured(port, caps(ServerLabels::LocalOnly), listing());
         let plan = AccountPlan {
             address: "ada@example.test".to_owned(),
-            incoming: Incoming::Imap {
+            incoming: Incoming::Imap(Endpoint {
                 host: "127.0.0.1".to_owned(),
                 port,
                 tls: Tls::Plaintext,
-            },
+            }),
             outgoing: Outgoing::Graph,
             auth: AuthPlan::OAuth {
                 issuer: mail_domain::OAuthIssuer::Microsoft,
@@ -781,7 +781,7 @@ mod sending_apart {
             account: account(),
             from: Address {
                 name: None,
-                email: "ada@example.test".to_owned(),
+                email: "ada@example.test".parse().unwrap(),
             },
             reply_to: None,
             signature: None,
@@ -794,7 +794,7 @@ mod sending_apart {
             identity: identity.id,
             to: vec![Address {
                 name: None,
-                email: "bea@example.test".to_owned(),
+                email: "bea@example.test".parse().unwrap(),
             }],
             cc: Vec::new(),
             bcc: Vec::new(),

@@ -208,7 +208,7 @@ fn key(filter: &Filter, ctx: &ImapCtx<'_>) -> Result<SearchKey, Unsaid> {
         Filter::From(m) => SearchKey::From(whole(m)?),
         // The server's FROM finds the address as text of the header, name or address; the mail it
         // finds is judged again by the filter when it is read.
-        Filter::FromAddress(email) => SearchKey::From(email.clone()),
+        Filter::FromAddress(email) => SearchKey::From(email.to_string()),
         Filter::Cc(m) => SearchKey::Cc(whole(m)?),
         Filter::To(m) => {
             let who = whole(m)?;

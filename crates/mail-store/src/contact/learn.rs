@@ -106,9 +106,7 @@ pub fn events(seen: &Seen<'_>) -> Vec<(String, Event)> {
         MailboxRole::Spam | MailboxRole::Drafts => Vec::new(),
         MailboxRole::Sent => sent(seen.from, [seen.to, seen.cc, seen.bcc], seen.date),
         MailboxRole::Inbox | MailboxRole::Archive | MailboxRole::Trash => {
-            let Some(address) = normalise(&seen.from.email) else {
-                return Vec::new();
-            };
+            let address = seen.from.email.key();
             let looks = if seen.sender == Kind::Bulk || mail_domain::address::no_reply(&address) {
                 Kind::Bulk
             } else {
@@ -129,13 +127,11 @@ pub fn events(seen: &Seen<'_>) -> Vec<(String, Event)> {
 /// What sending a message says: the sender is the user, and each recipient was written to,
 /// under the name the user wrote them with. Writing to oneself is not writing to a contact.
 pub fn sent(from: &Address, lists: [&[Address]; 3], at: Timestamp) -> Vec<(String, Event)> {
-    let own = normalise(&from.email);
-    let mut out: Vec<(String, Event)> = own.iter().map(|a| (a.clone(), Event::Own)).collect();
+    let own = from.email.key();
+    let mut out: Vec<(String, Event)> = vec![(own.clone(), Event::Own)];
     for recipient in lists.iter().flat_map(|l| l.iter()) {
-        let Some(address) = normalise(&recipient.email) else {
-            continue;
-        };
-        if Some(&address) == own.as_ref() || out.iter().any(|(a, _)| *a == address) {
+        let address = recipient.email.key();
+        if out.iter().any(|(a, _)| *a == address) {
             continue;
         }
         out.push((
@@ -161,7 +157,7 @@ pub fn fingerprint(lists: [&[Address]; 2], subject: &str) -> String {
     let mut addresses: Vec<String> = lists
         .iter()
         .flat_map(|l| l.iter())
-        .filter_map(|a| normalise(&a.email))
+        .map(|a| a.email.key())
         .collect();
     addresses.sort();
     addresses.dedup();
@@ -380,7 +376,7 @@ mod tests {
     fn addr(name: Option<&str>, email: &str) -> Address {
         Address {
             name: name.map(str::to_owned),
-            email: email.to_owned(),
+            email: email.parse().unwrap(),
         }
     }
 

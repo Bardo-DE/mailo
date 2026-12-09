@@ -23,11 +23,11 @@ fn caps(labels: ServerLabels) -> AccountCaps {
 }
 
 fn imap() -> Incoming {
-    Incoming::Imap {
+    Incoming::Imap(Endpoint {
         host: "imap.example.test".to_owned(),
         port: 993,
         tls: Tls::Implicit,
-    }
+    })
 }
 
 fn folder(path: &str, special: Option<SpecialUse>) -> Folder {
@@ -200,9 +200,11 @@ fn a_folder_holding_a_special_use_folder_cannot_be_renamed() {
 fn a_pop3_account_has_no_folders_to_change() {
     let mut world = World::imap();
     world.incoming = Incoming::Pop3 {
-        host: "pop.example.test".to_owned(),
-        port: 995,
-        tls: Tls::Implicit,
+        endpoint: Endpoint {
+            host: "pop.example.test".to_owned(),
+            port: 995,
+            tls: Tls::Implicit,
+        },
         leave: LeaveOnServer::Keep,
     };
     for work in [

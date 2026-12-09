@@ -113,19 +113,23 @@ pub(crate) fn learn_sent(
 ) -> Result<(), StoreError> {
     let envelope: Vec<Address> = rcpt_to
         .iter()
-        .map(|email| Address {
-            name: None,
-            email: email.clone(),
+        .filter_map(|email| {
+            Some(Address {
+                name: None,
+                // Text that is no address names no mailbox: it can match or reach nobody, so it is left out.
+                email: email.parse().ok()?,
+            })
         })
         .collect();
     let (to, cc, bcc, subject) = match draft {
         Some(d) => (&d.to[..], &d.cc[..], &d.bcc[..], d.subject.as_str()),
         None => (&envelope[..], &[][..], &[][..], ""),
     };
-    let from = Address {
-        name: None,
-        email: mail_from.to_owned(),
-    };
     ledger.keep_print(&learn::fingerprint([to, cc], subject), at)?;
+    // A sender that is no address teaches nothing.
+    let Ok(email) = mail_from.parse() else {
+        return Ok(());
+    };
+    let from = Address { name: None, email };
     ledger.hear(Some(account), &learn::sent(&from, [to, cc, bcc], at))
 }

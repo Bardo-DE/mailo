@@ -55,7 +55,7 @@ struct Setup {
 fn setup() -> Setup {
     let fake = start_fake();
     let store = Arc::new(mail_store::testing::in_memory());
-    let preset = presets::jmap(USER, &fake.session_url(), HttpAuth::Basic);
+    let preset = presets::jmap(USER, fake.session_url().parse().unwrap(), HttpAuth::Basic);
     mail_store::testing::seed_account_plan(&store, account(), USER, &preset.plan, Some(now()));
     mail_store::testing::seed_caps(&store, account(), &crate::support::caps(), now()).unwrap();
     mail_store::testing::seed_default_identity(&store, account(), USER, None);
@@ -104,7 +104,10 @@ impl Setup {
     fn held(&self, n: u32) -> Message {
         let id = self
             .store
-            .message_by_rfc_id(account(), &format!("m{n}@example.test"))
+            .message_by_rfc_id(
+                account(),
+                &mail_domain::RfcMessageId::parse(&format!("m{n}@example.test")).unwrap(),
+            )
             .unwrap()
             .unwrap_or_else(|| panic!("message {n} is not here"));
         self.store.message(id).unwrap()

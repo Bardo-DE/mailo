@@ -93,16 +93,16 @@ fn configured_with(port: u16, caps: AccountCaps, auth: AuthPlan) -> Arc<SqliteSt
     let store = Arc::new(mail_store::testing::in_memory());
     let plan = AccountPlan {
         address: "ada@example.test".to_owned(),
-        incoming: Incoming::Imap {
+        incoming: Incoming::Imap(Endpoint {
             host: "127.0.0.1".to_owned(),
             port,
             tls: Tls::Plaintext,
-        },
-        outgoing: Outgoing::Smtp {
+        }),
+        outgoing: Outgoing::Smtp(Endpoint {
             host: "127.0.0.1".to_owned(),
             port: 1,
             tls: Tls::Plaintext,
-        },
+        }),
         auth,
         identities: Vec::new(),
     };
@@ -306,16 +306,16 @@ mod renewing_an_expired_sign_in {
         let store = configured(1, caps());
         let plan = AccountPlan {
             address: "ada@example.test".to_owned(),
-            incoming: Incoming::Imap {
+            incoming: Incoming::Imap(Endpoint {
                 host: "127.0.0.1".to_owned(),
                 port: 1,
                 tls: Tls::Plaintext,
-            },
-            outgoing: Outgoing::Smtp {
+            }),
+            outgoing: Outgoing::Smtp(Endpoint {
                 host: "127.0.0.1".to_owned(),
                 port: 1,
                 tls: Tls::Plaintext,
-            },
+            }),
             auth: AuthPlan::OAuth {
                 issuer: mail_domain::OAuthIssuer::Google,
                 scopes: vec!["https://mail.google.com/".to_owned()],
@@ -1196,16 +1196,16 @@ mod both_accounts_at_once {
         let other = other_account();
         let plan = AccountPlan {
             address: "bee@example.test".to_owned(),
-            incoming: Incoming::Imap {
+            incoming: Incoming::Imap(Endpoint {
                 host: "127.0.0.1".to_owned(),
                 port: second,
                 tls: Tls::Plaintext,
-            },
-            outgoing: Outgoing::Smtp {
+            }),
+            outgoing: Outgoing::Smtp(Endpoint {
                 host: "127.0.0.1".to_owned(),
                 port: 1,
                 tls: Tls::Plaintext,
-            },
+            }),
             auth: AuthPlan::Password {
                 username: Username::SameAsAddress,
                 sasl: vec![SaslMech::Plain],
@@ -1279,9 +1279,11 @@ fn fetching_a_part_of_a_pop3_message_is_refused_before_anything_is_sent() {
     // Repoint the account at POP3: the one fact under test.
     let mut plan = store.list_accounts().unwrap().remove(0).plan.unwrap();
     plan.incoming = Incoming::Pop3 {
-        host: "127.0.0.1".to_owned(),
-        port: 1,
-        tls: Tls::Plaintext,
+        endpoint: Endpoint {
+            host: "127.0.0.1".to_owned(),
+            port: 1,
+            tls: Tls::Plaintext,
+        },
         leave: LeaveOnServer::Keep,
     };
     store.set_account_plan(account(), &plan).unwrap();

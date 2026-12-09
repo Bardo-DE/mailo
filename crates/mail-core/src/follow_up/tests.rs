@@ -43,11 +43,13 @@ fn message(n: u128, t: ThreadId, from: &str, at: Timestamp, role: MailboxRole) -
         id: MessageId::from_uuid(uuid::Uuid::from_u128(0x9000 + n)),
         thread: t,
         account: account(),
-        key: MessageKey::Rfc(format!("m{n}@example.test")),
+        key: MessageKey::Rfc(
+            mail_domain::RfcMessageId::parse(&format!("m{n}@example.test")).unwrap(),
+        ),
         date: at,
         from: Address {
             name: None,
-            email: from.to_owned(),
+            email: from.parse().unwrap(),
         },
         reply_to: vec![],
         to: vec![],
@@ -56,7 +58,7 @@ fn message(n: u128, t: ThreadId, from: &str, at: Timestamp, role: MailboxRole) -
         subject: format!("subject {n}"),
         in_reply_to: None,
         references: vec![],
-        rfc_message_id: Some(format!("m{n}@example.test")),
+        rfc_message_id: mail_domain::RfcMessageId::parse(&format!("m{n}@example.test")),
         read: ReadState::Read,
         star: Star::Unstarred,
         flag: mail_domain::Hue::Red,
@@ -268,7 +270,7 @@ fn a_new_message_s_reminder_joins_the_conversation_its_sent_copy_lands_in() {
     // The Sent folder's copy arrives, under the id it was sent with.
     let t = thread(9);
     let mut copy = message(9, t, ME, day(0), MailboxRole::Sent);
-    copy.rfc_message_id = Some("out.1@example.test".to_owned());
+    copy.rfc_message_id = mail_domain::RfcMessageId::parse("out.1@example.test");
     put(&store, copy);
     let swept = sweep(&store, day(0)).unwrap();
     assert_eq!(swept.attached, vec![t]);

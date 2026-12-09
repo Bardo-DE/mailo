@@ -13,7 +13,7 @@ use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::{
     AccountCaps, Body, Change, FolderRoles, Import, Ingest, LabelOrigin, MailboxRole, Membership,
-    Message, MessageId, Patch, RemoteRef, Row, ThreadId, ThreadSummary, UidValidity,
+    Message, MessageId, Patch, RemoteRef, RfcMessageId, Row, ThreadId, ThreadSummary, UidValidity,
 };
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 use std::collections::BTreeSet;
@@ -291,7 +291,11 @@ impl SqliteStore {
                 label.id.to_string(),
                 label.account.to_string(),
                 label.name,
-                label.color,
+                label
+                    .color
+                    .as_ref()
+                    .map(|hue| to_json("Hue", hue))
+                    .transpose()?,
                 to_json("LabelOrigin", &label.origin)?,
             ])?;
         Ok(())
@@ -376,12 +380,12 @@ impl SqliteStore {
                 to_json("MessageKey", &m.key)?,
                 from_time(m.date),
                 m.from.name,
-                m.from.email,
+                m.from.email.as_str(),
                 to_json("Recipients", &recipients)?,
                 m.subject,
-                m.in_reply_to,
+                m.in_reply_to.as_ref().map(RfcMessageId::as_str),
                 to_json("references", &m.references)?,
-                m.rfc_message_id,
+                m.rfc_message_id.as_ref().map(RfcMessageId::as_str),
                 to_json("ReadState", &m.read)?,
                 to_json("Star", &m.star)?,
                 to_json("MailboxRole", &m.mailbox)?,
@@ -490,7 +494,7 @@ impl SqliteStore {
                 s.subject,
                 s.snippet,
                 s.from.name,
-                s.from.email,
+                s.from.email.as_str(),
                 to_json("participants", &s.participants)?,
                 to_json("recipients", &s.recipients)?,
                 from_time(s.last_date),

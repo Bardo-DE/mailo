@@ -2,7 +2,7 @@
 
 use jiff::Timestamp;
 use mail_domain::AccountId;
-use mail_domain::{DraftId, FollowUp, ThreadId, ThreadSummary};
+use mail_domain::{DraftId, FollowUp, RfcMessageId, ThreadId, ThreadSummary};
 
 /// A composer's reminder, waiting for its message to leave (migration 0027).
 ///
@@ -12,8 +12,8 @@ use mail_domain::{DraftId, FollowUp, ThreadId, ThreadSummary};
 pub struct FollowUpHold {
     pub draft: DraftId,
     pub account: AccountId,
-    /// The `Message-ID` the message goes with, normalized.
-    pub message_id: String,
+    /// The `Message-ID` the message goes with.
+    pub message_id: RfcMessageId,
     /// The conversation a reply answers.
     pub thread: Option<ThreadId>,
     pub at: Timestamp,

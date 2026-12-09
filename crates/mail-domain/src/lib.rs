@@ -11,6 +11,7 @@ pub mod app;
 pub mod autocrypt;
 pub mod commit;
 pub mod content;
+pub mod content_id;
 pub mod draft;
 pub mod error;
 pub mod filter;
@@ -23,7 +24,9 @@ pub mod invite;
 pub mod jmap_id;
 pub mod junk;
 pub mod keyword;
+pub mod media_type;
 pub mod message;
+pub mod message_id;
 pub mod op;
 pub mod parts;
 pub mod pgp;
@@ -49,15 +52,16 @@ pub mod view;
 pub mod words;
 
 pub use account::{
-    AccountCaps, AccountPlan, ArchiveMeans, AuthPlan, Condstore, ConnectionBudget, ExpungeMeans,
-    FolderRoles, HttpAuth, Identity, Incoming, LeaveOnServer, MoveExt, OAuthIssuer, Outgoing,
-    SaslMech, ServerLabels, ServerThreads, Supported, Tls, Username, WatchMode,
+    AccountCaps, AccountPlan, ArchiveMeans, AuthPlan, Condstore, ConnectionBudget, Endpoint,
+    ExpungeMeans, FolderRoles, HttpAuth, Identity, Incoming, LeaveOnServer, MoveExt, OAuthIssuer,
+    Outgoing, SaslMech, ServerLabels, ServerThreads, Supported, Tls, Username, WatchMode,
 };
-pub use address::Address;
+pub use address::{Address, EmailAddress};
 pub use autocrypt::{AutocryptPeer, Sighting};
 // `Written` is `commit::Written`: another `Written` is exported below, and callers glob this crate.
 pub use commit::{Commit, Expect, Queue, Resolve, Row, Taught, UndoId, Unplaced};
 pub use content::{Attachment, Body, Inline, Label, PartContent, embeddable};
+pub use content_id::ContentId;
 pub use draft::{Draft, PendingAttachment, ReplyScope, SendState};
 pub use error::{FolderError, ParseAddressError, ParseFingerprintError, ParseSectionError};
 pub use filter::{
@@ -71,7 +75,7 @@ pub use id::{
     AccountId, AccountIdError, BlobId, ChangeId, DraftId, IdentityId, LabelId, MessageId, OutboxId,
     RuleId, SignatureId, TemplateId, ThreadId, ViewId,
 };
-pub use incoming::{Caps, Server};
+pub use incoming::Caps;
 pub use ingest::{Fetched, Import, Ingest, Kept};
 pub use invite::{Attendance, InviteAnswer};
 pub use jmap_id::{
@@ -80,6 +84,7 @@ pub use jmap_id::{
 pub use junk::{Judged, JunkCounts};
 pub use keyword::{THUNDERBIRD_TAGS, keyword_label, label_keyword};
 pub use message::{Message, MessageKey, SortFacts, Thread, ThreadSummary};
+pub use message_id::RfcMessageId;
 pub use op::{Action, Applied, Change, Op, OpKind, OpPreview, Patch, RemoteIntent, Target};
 pub use parts::PartTree;
 pub use pgp::{
@@ -106,6 +111,6 @@ pub use state::{
 };
 pub use template::Template;
 pub use term::Term;
-pub use threading::{ThreadInput, normalize_id, sort_subject, thread, thread_with};
+pub use threading::{ThreadInput, sort_subject, thread, thread_with};
 pub use view::{Cursor, GroupKey, Page, PageReq, Property, Query, Sort, SortDir, View, ViewKind};
 pub use words::{NO_SUBJECT, human_size, subject_or_none};

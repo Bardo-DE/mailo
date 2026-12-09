@@ -206,9 +206,6 @@ fn try_open<S: Seal>(
 /// auth-enveloped or opaque-signed data; only opening it tells which.
 fn carries_pkcs7(message: &Message) -> bool {
     message.attachments.iter().any(|part| {
-        let mime = part.mime.split(';').next().unwrap_or("").trim();
-        ["application/pkcs7-mime", "application/x-pkcs7-mime"]
-            .iter()
-            .any(|kind| mime.eq_ignore_ascii_case(kind))
+        ["application/pkcs7-mime", "application/x-pkcs7-mime"].contains(&part.mime.essence_str())
     })
 }

@@ -185,6 +185,6 @@ pub struct OpenedAttachment {
     /// As the message names it, untrusted: [`save_opened`] makes it safe.
     pub name: String,
     /// The declared media type, untrusted.
-    pub mime: String,
+    pub mime: mime::Mime,
     pub bytes: Vec<u8>,
 }

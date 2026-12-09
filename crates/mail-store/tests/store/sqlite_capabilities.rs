@@ -121,11 +121,11 @@ fn fts5vocab_row_accepts_the_external_content_index() {
         id: MessageId::generate(),
         thread: ThreadId::generate(),
         account: account.clone(),
-        key: MessageKey::Rfc("vocab@example.test".into()),
+        key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("vocab@example.test").unwrap()),
         date: jiff::Timestamp::from_second(1_700_000_000).unwrap(),
         from: Address {
             name: None,
-            email: "a@b.test".into(),
+            email: "a@b.test".parse().unwrap(),
         },
         subject: "Résumé widgets".into(),
         body: Body::Present {
@@ -189,11 +189,11 @@ fn nested_connection_access_does_not_deadlock() {
         id: MessageId::generate(),
         thread,
         account: account.clone(),
-        key: MessageKey::Rfc("deadlock@example.test".into()),
+        key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("deadlock@example.test").unwrap()),
         date: jiff::Timestamp::from_second(1_700_000_000).unwrap(),
         from: Address {
             name: None,
-            email: "a@b.test".into(),
+            email: "a@b.test".parse().unwrap(),
         },
         subject: "nested".into(),
         body: Body::Present {

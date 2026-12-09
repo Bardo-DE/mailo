@@ -35,6 +35,7 @@ percent-encoding.workspace = true
 html5ever.workspace = true
 # The media type of a file from its name (`compose.rs`): a table, no I/O.
 mime_guess.workspace = true
+mime.workspace = true
 mail-pim.workspace = true
 mail-proto.workspace = true
 thiserror.workspace = true

@@ -137,7 +137,7 @@ fn block_sender_makes_a_rule_and_files_the_conversation_in_spam() {
     let rules = window.store.rules(super::window::account()).unwrap();
     let block = rules
         .iter()
-        .find(|rule| rule.filter == Filter::From(TextMatch::Exact(sender.clone())))
+        .find(|rule| rule.filter == Filter::From(TextMatch::Exact(sender.to_string())))
         .expect("a rule for the sender");
     assert_eq!(block.actions, vec![RuleAction::Spam]);
     assert!(rules.iter().all(|rule| rule.position >= block.position));
@@ -161,7 +161,7 @@ fn block_sender_makes_a_rule_and_files_the_conversation_in_spam() {
     assert!(
         rules
             .iter()
-            .all(|rule| rule.filter != Filter::From(TextMatch::Exact(sender.clone()))),
+            .all(|rule| rule.filter != Filter::From(TextMatch::Exact(sender.to_string()))),
         "the rule is still there: {rules:?}"
     );
 }

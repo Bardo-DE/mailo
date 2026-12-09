@@ -298,7 +298,7 @@ mod tests {
     use crate::Consent;
     use mail_core::SqliteStore;
 
-    use mail_domain::{Incoming, LeaveOnServer, Tls, presets};
+    use mail_domain::{Endpoint, Incoming, LeaveOnServer, Tls, presets};
 
     const ADDRESS: &str = "me@nowhere.example";
 
@@ -344,9 +344,11 @@ mod tests {
     #[test]
     fn asking_names_the_mail_and_whether_the_server_keeps_a_copy() {
         let pop3 = |leave| Incoming::Pop3 {
-            host: "pop.example.test".to_owned(),
-            port: 995,
-            tls: Tls::Implicit,
+            endpoint: Endpoint {
+                host: "pop.example.test".to_owned(),
+                port: 995,
+                tls: Tls::Implicit,
+            },
             leave,
         };
         // (held, incoming, words it has, words it lacks)

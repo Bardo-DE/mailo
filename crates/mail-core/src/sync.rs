@@ -738,7 +738,7 @@ fn starttls_for(plan: &AccountPlan) -> Option<(String, u16)> {
     plan.incoming
         .server()
         .filter(|server| server.tls == Tls::StartTlsRequired)
-        .map(|server| (server.host.to_owned(), server.port))
+        .map(|server| (server.host.clone(), server.port))
 }
 
 /// An engine for a POP3 account, signed in with the password `held` holds.

@@ -7,6 +7,7 @@ use crate::account::{
     Username, WatchMode,
 };
 use jiff::Timestamp;
+use url::Url;
 
 /// Where a domain publishes its JMAP session, by RFC 8620 §2.2: `/.well-known/jmap` over HTTPS.
 ///
@@ -30,14 +31,11 @@ pub fn well_known(address: &str) -> Option<String> {
 /// Labels are [`ServerLabels::Supported`] from the start because that is a fact about the
 /// protocol, not the server: every JMAP email lists the mailboxes it is in, and a mailbox that is
 /// not the inbox, Sent or another role is a label in this client's sense.
-pub fn jmap(address: &str, session: &str, auth: HttpAuth) -> Preset {
+pub fn jmap(address: &str, session: Url, auth: HttpAuth) -> Preset {
     Preset {
         plan: AccountPlan {
             address: address.to_owned(),
-            incoming: Incoming::Jmap {
-                session: session.to_owned(),
-                auth,
-            },
+            incoming: Incoming::Jmap { session, auth },
             outgoing: Outgoing::Jmap,
             auth: AuthPlan::Password {
                 username: Username::SameAsAddress,
@@ -92,7 +90,7 @@ mod tests {
     fn a_jmap_account_sends_where_it_reads() {
         let preset = jmap(
             "me@example.com",
-            "https://example.com/jmap",
+            "https://example.com/jmap".parse().unwrap(),
             HttpAuth::Basic,
         );
         assert_eq!(preset.plan.outgoing, Outgoing::Jmap);

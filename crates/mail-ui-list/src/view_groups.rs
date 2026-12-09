@@ -107,7 +107,7 @@ mod tests {
             subject: subject.to_owned(),
             from: Address {
                 name: None,
-                email: "a@example.test".to_owned(),
+                email: "a@example.test".parse().unwrap(),
             },
             last_date: jiff::Timestamp::now(),
             read,

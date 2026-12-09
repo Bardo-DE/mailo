@@ -75,7 +75,7 @@ fn queued(count: usize) -> (tempfile::TempDir, SqliteStore, Vec<DraftId>) {
             id: DraftId::generate(),
             account: account(),
             identity,
-            to: vec![Address::new("bea@example.test")],
+            to: vec![Address::new("bea@example.test".parse().unwrap())],
             cc: Vec::new(),
             bcc: Vec::new(),
             subject: format!("message {n}"),

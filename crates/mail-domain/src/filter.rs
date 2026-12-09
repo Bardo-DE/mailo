@@ -1,6 +1,7 @@
 //! The one query language. The UI, saved views and search all build a [`Filter`]; nothing
 //! else queries the store.
 
+use crate::address::EmailAddress;
 use crate::content::Address;
 use crate::id::AccountId;
 use crate::id::LabelId;
@@ -104,7 +105,7 @@ pub enum Filter {
     ///
     /// Not [`Filter::From`], whose needle is also read against the display name: anyone can
     /// write `"ada@example.test" <someone@else.test>` and be found as that address.
-    FromAddress(String),
+    FromAddress(EmailAddress),
     /// True when one of the thread's senders is a VIP: the addresses the store holds in its
     /// VIP list **when the filter is asked**, handed in as [`MatchCtx::vips`]. A saved view or a
     /// rule that says `is:vip` therefore follows the list as it changes, and never keeps the
@@ -282,7 +283,7 @@ pub struct MatchCtx<'a> {
     pub folders: &'a [Placed],
     pub sizes: &'a [u64],
     pub cc: &'a [Address],
-    pub vips: &'a [String],
+    pub vips: &'a [EmailAddress],
     pub now: Timestamp,
 }
 
@@ -555,13 +556,8 @@ fn push_address<'a>(fields: &mut Vec<&'a str>, addr: &'a Address) {
 }
 
 /// Whether `email` wrote in the thread: its newest sender, or any sender it has had.
-fn sent_by(email: &str, summary: &ThreadSummary) -> bool {
-    let email = email.trim();
-    summary.from.email.eq_ignore_ascii_case(email)
-        || summary
-            .participants
-            .iter()
-            .any(|p| p.email.eq_ignore_ascii_case(email))
+fn sent_by(email: &EmailAddress, summary: &ThreadSummary) -> bool {
+    summary.from.email == *email || summary.participants.iter().any(|p| p.email == *email)
 }
 
 /// Whether a [`Filter::To`] clause matches: whether anyone the thread was addressed to fits.

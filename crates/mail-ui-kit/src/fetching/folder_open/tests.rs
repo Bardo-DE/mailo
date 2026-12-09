@@ -47,7 +47,7 @@ fn summary(account: AccountId) -> ThreadSummary {
         subject: "receipt".to_owned(),
         from: Address {
             name: None,
-            email: "shop@example.test".to_owned(),
+            email: "shop@example.test".parse().unwrap(),
         },
         last_date: at(0),
         mailboxes: MailboxSet::only(MailboxRole::Archive),

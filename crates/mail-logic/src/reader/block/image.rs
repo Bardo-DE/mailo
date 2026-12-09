@@ -12,6 +12,7 @@ use super::url::image_host;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use email_sanitize::RemoteImages;
+use mail_domain::ContentId;
 use mail_domain::Inline;
 use mail_domain::embeddable;
 use mail_mime::INLINE_BUDGET;
@@ -37,15 +38,9 @@ pub(crate) fn resolve(
 }
 
 fn inline_part(reference: &str, parts: &[ParsedPart], spent: &mut usize) -> Option<Inlined> {
-    let wanted = reference
-        .trim()
-        .trim_start_matches('<')
-        .trim_end_matches('>');
-    if wanted.is_empty() {
-        return None;
-    }
+    let wanted = ContentId::parse(reference)?;
     let part = parts.iter().find(|part| match &part.inline {
-        Inline::Embedded { cid } => cid.trim_start_matches('<').trim_end_matches('>') == wanted,
+        Inline::Embedded { cid } => *cid == wanted,
         Inline::Attached => false,
     })?;
     let mime = embeddable(&part.mime)?;

@@ -147,7 +147,7 @@ pub(crate) fn start_from(
     template: TemplateId,
     now: Timestamp,
 ) -> Result<Draft, String> {
-    let to: Vec<_> = page.to.iter().map(address).collect();
+    let to: Vec<_> = page.to.iter().filter_map(address).collect();
     let started = client.template().start(template, &to, now)?;
     super::life::discard(client, page.draft)?;
     Ok(started)

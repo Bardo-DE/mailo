@@ -158,7 +158,8 @@ fn slot(provider: Provider) -> usize {
 mod tests {
     use super::{Provider, provider, service_name};
     use mail_domain::{
-        AccountPlan, AuthPlan, HttpAuth, Incoming, LeaveOnServer, Outgoing, SaslMech, Tls, Username,
+        AccountPlan, AuthPlan, Endpoint, HttpAuth, Incoming, LeaveOnServer, Outgoing, SaslMech,
+        Tls, Username,
     };
 
     struct Case {
@@ -172,19 +173,19 @@ mod tests {
     fn plan(case: &Case) -> AccountPlan {
         AccountPlan {
             address: case.address.to_owned(),
-            incoming: Incoming::Imap {
+            incoming: Incoming::Imap(Endpoint {
                 host: case.host.to_owned(),
                 port: 993,
                 tls: Tls::Implicit,
-            },
+            }),
             outgoing: if case.graph {
                 Outgoing::Graph
             } else {
-                Outgoing::Smtp {
+                Outgoing::Smtp(Endpoint {
                     host: "smtp.example".to_owned(),
                     port: 465,
                     tls: Tls::Implicit,
-                }
+                })
             },
             auth: AuthPlan::Password {
                 username: Username::SameAsAddress,
@@ -316,16 +317,20 @@ mod tests {
         });
         let pop3 = AccountPlan {
             incoming: Incoming::Pop3 {
-                host: "mail.example.test".to_owned(),
-                port: 995,
-                tls: Tls::Implicit,
+                endpoint: Endpoint {
+                    host: "mail.example.test".to_owned(),
+                    port: 995,
+                    tls: Tls::Implicit,
+                },
                 leave: LeaveOnServer::DeleteAfterFetch,
             },
             ..imap.clone()
         };
         let jmap = AccountPlan {
             incoming: Incoming::Jmap {
-                session: "https://mail.example.test/.well-known/jmap".to_owned(),
+                session: "https://mail.example.test/.well-known/jmap"
+                    .parse()
+                    .unwrap(),
                 auth: HttpAuth::Basic,
             },
             ..imap.clone()

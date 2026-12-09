@@ -241,11 +241,15 @@ fn filter() -> impl Strategy<Value = Filter> {
         text.clone().prop_map(Filter::To),
         text.clone().prop_map(Filter::Cc),
         // The address alone, in any ASCII case, which `lower` and `eq_ignore_ascii_case` fold alike.
-        (0..WORDS.len(), any::<bool>()).prop_map(|(i, shout)| Filter::FromAddress(if shout {
-            address_of(i).to_ascii_uppercase()
-        } else {
-            address_of(i)
-        })),
+        (0..WORDS.len(), any::<bool>()).prop_map(|(i, shout)| Filter::FromAddress(
+            if shout {
+                address_of(i).to_ascii_uppercase()
+            } else {
+                address_of(i)
+            }
+            .parse()
+            .unwrap()
+        )),
         Just(Filter::Vip),
         text.clone().prop_map(Filter::Subject),
         text.prop_map(Filter::Text),
@@ -319,26 +323,28 @@ fn build(specs: &[Spec]) -> Both {
         let message = Message {
             id: MessageId::from_uuid(uuid::Uuid::from_u128(0x9000 + i as u128)),
             thread,
-            key: MessageKey::Rfc(format!("m{i}@example.test")),
+            key: MessageKey::Rfc(
+                mail_domain::RfcMessageId::parse(&format!("m{i}@example.test")).unwrap(),
+            ),
             date: at(s.date),
             from: Address {
                 name: s.from_name.map(|n| WORDS[n].to_owned()),
-                email: address_of(s.from_local),
+                email: address_of(s.from_local).parse().unwrap(),
             },
             to: vec![Address {
                 name: None,
-                email: address_of(s.to_local),
+                email: address_of(s.to_local).parse().unwrap(),
             }],
             cc: s
                 .cc
                 .map(|word| Address {
                     name: None,
-                    email: address_of(word),
+                    email: address_of(word).parse().unwrap(),
                 })
                 .into_iter()
                 .collect(),
             subject: words(&s.subject),
-            rfc_message_id: Some(format!("m{i}@example.test")),
+            rfc_message_id: mail_domain::RfcMessageId::parse(&format!("m{i}@example.test")),
             read: if s.read {
                 ReadState::Read
             } else {
@@ -359,7 +365,7 @@ fn build(specs: &[Spec]) -> Both {
                 .attached
                 .map(|(word, size)| Attachment {
                     name: format!("{}.pdf", WORDS[word]),
-                    mime: "application/pdf".to_owned(),
+                    mime: mail_domain::media_type::parse("application/pdf"),
                     size,
                     content: PartContent::Remote {
                         section: Section::of(&[2]).unwrap(),

@@ -35,7 +35,7 @@ fn inbox(uid: u32) -> RemoteRef {
 fn headers(n: u128) -> Message {
     Message {
         id: MessageId::generate(),
-        rfc_message_id: Some(format!("m{n}@example.test")),
+        rfc_message_id: mail_domain::RfcMessageId::parse(&format!("m{n}@example.test")),
         mailbox: MailboxRole::Archive,
         ..message(n)
     }

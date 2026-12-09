@@ -59,17 +59,17 @@ pub fn results_of(store: &SqliteStore, message: &Message) -> Option<Authenticati
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mail_domain::{AuthPlan, Identity, Incoming, LeaveOnServer, Outgoing, Tls};
+    use mail_domain::{AuthPlan, Endpoint, Identity, Incoming, LeaveOnServer, Outgoing, Tls};
 
     fn plan(incoming: Incoming) -> AccountPlan {
         AccountPlan {
             address: "me@example.com".to_owned(),
             incoming,
-            outgoing: Outgoing::Smtp {
+            outgoing: Outgoing::Smtp(Endpoint {
                 host: "smtp.example.com".to_owned(),
                 port: 465,
                 tls: Tls::Implicit,
-            },
+            }),
             auth: AuthPlan::Password {
                 username: mail_domain::Username::SameAsAddress,
                 sasl: Vec::new(),
@@ -79,11 +79,11 @@ mod tests {
     }
 
     fn imap(host: &str) -> Incoming {
-        Incoming::Imap {
+        Incoming::Imap(Endpoint {
             host: host.to_owned(),
             port: 993,
             tls: Tls::Implicit,
-        }
+        })
     }
 
     #[test]
@@ -103,9 +103,11 @@ mod tests {
             (
                 "pop3 too",
                 Incoming::Pop3 {
-                    host: "pop.example.com".to_owned(),
-                    port: 995,
-                    tls: Tls::Implicit,
+                    endpoint: Endpoint {
+                        host: "pop.example.com".to_owned(),
+                        port: 995,
+                        tls: Tls::Implicit,
+                    },
                     leave: LeaveOnServer::Keep,
                 },
                 domains(&["example.com"]),

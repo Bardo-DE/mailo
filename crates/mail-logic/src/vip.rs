@@ -1,32 +1,28 @@
 //! Who counts as a VIP and what a menu row for them does: the list as a value, and the two sides of
 //! the mark. Keeping the mark is the store's, and `mail_core::vip` does it.
 
-use mail_domain::Filter;
+use mail_domain::{EmailAddress, Filter};
 
-/// The VIPs' addresses, lower-cased, sorted and once each: what a filter, a mark and a
+/// The VIPs' addresses, sorted and once each: what a filter, a mark and a
 /// notification ask of the list.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Vips(Vec<String>);
+pub struct Vips(Vec<EmailAddress>);
 
 impl Vips {
-    pub fn new<S: AsRef<str>>(addresses: impl IntoIterator<Item = S>) -> Self {
-        let mut all: Vec<String> = addresses
-            .into_iter()
-            .map(|a| a.as_ref().trim().to_lowercase())
-            .filter(|a| !a.is_empty())
-            .collect();
+    pub fn new(addresses: impl IntoIterator<Item = EmailAddress>) -> Self {
+        let mut all: Vec<EmailAddress> = addresses.into_iter().collect();
         all.sort();
         all.dedup();
         Vips(all)
     }
 
     /// Whether `email` is a VIP's, whatever its case.
-    pub fn includes(&self, email: &str) -> bool {
-        self.0.binary_search(&email.trim().to_lowercase()).is_ok()
+    pub fn includes(&self, email: impl AsRef<str>) -> bool {
+        crate::own::includes(&self.0, email.as_ref())
     }
 
     /// The addresses, sorted.
-    pub fn addresses(&self) -> &[String] {
+    pub fn addresses(&self) -> &[EmailAddress] {
         &self.0
     }
 
@@ -77,13 +73,12 @@ mod tests {
     #[test]
     fn the_list_is_folded_sorted_and_once_each() {
         let vips = Vips::new([
-            " Dana@Example.test",
-            "ada@example.test",
-            "dana@example.test",
-            " ",
+            "Dana@Example.test".parse().unwrap(),
+            "ada@example.test".parse().unwrap(),
+            "dana@example.test".parse().unwrap(),
         ]);
         assert_eq!(vips.addresses(), ["ada@example.test", "dana@example.test"]);
-        assert!(vips.includes("DANA@example.TEST "));
+        assert!(vips.includes("DANA@example.TEST"));
         assert!(!vips.includes("dan@example.test"));
         assert!(!Vips::default().includes(""));
     }
@@ -92,8 +87,19 @@ mod tests {
     fn the_place_lists_the_vips_clause_while_there_are_any() {
         let cases: [(&str, Vips, Filter); 3] = [
             ("nobody", Vips::default(), Filter::Nothing),
-            ("one", Vips::new(["ada@x.test"]), Filter::Vip),
-            ("two", Vips::new(["dana@x.test", "ada@x.test"]), Filter::Vip),
+            (
+                "one",
+                Vips::new(["ada@x.test".parse().unwrap()]),
+                Filter::Vip,
+            ),
+            (
+                "two",
+                Vips::new([
+                    "dana@x.test".parse().unwrap(),
+                    "ada@x.test".parse().unwrap(),
+                ]),
+                Filter::Vip,
+            ),
         ];
         for (case, vips, want) in cases {
             assert_eq!(vips.filter(), want, "{case}");
@@ -104,9 +110,9 @@ mod tests {
     fn a_conversation_is_marked_when_any_of_its_senders_is_a_vip() {
         let person = |email: &str| mail_domain::Address {
             name: None,
-            email: email.to_owned(),
+            email: email.parse().unwrap(),
         };
-        let vips = Vips::new(["dana@x.test"]);
+        let vips = Vips::new(["dana@x.test".parse().unwrap()]);
         let thread = [person("Dana@X.test"), person("me@x.test")];
         assert!(
             vips.any(&thread),

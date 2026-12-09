@@ -90,7 +90,9 @@ fn find(store: &SqliteStore, id: &str) -> (ThreadId, MessageId) {
     for summary in store.threads(&query, now()).unwrap().items {
         for message in store.thread(summary.id).unwrap().messages {
             let held = store.message(message).unwrap();
-            if held.rfc_message_id.as_deref() == Some(&format!("{id}@example.test")) {
+            if held.rfc_message_id.as_ref().map(|id| id.as_str())
+                == Some(format!("{id}@example.test").as_str())
+            {
                 return (summary.id, message);
             }
         }

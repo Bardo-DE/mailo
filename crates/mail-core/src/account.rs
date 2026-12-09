@@ -312,6 +312,9 @@ pub async fn add_receiving(
             login,
             auth,
         }) => {
+            let session = url::Url::parse(session).map_err(|_| CoreError::NoJmapSession {
+                address: address.clone(),
+            })?;
             let mut preset = mail_domain::presets::jmap(&address, session, *auth);
             if let (Some(name), AuthPlan::Password { username, .. }) =
                 (login, &mut preset.plan.auth)
@@ -377,6 +380,7 @@ pub async fn add_receiving(
         Some(account) => default_identity(store, account.clone())?,
         None => None,
     };
+    let from_email: EmailAddress = address.parse()?;
     let identity = established.unwrap_or_else(|| Identity {
         id: IdentityId::generate(),
         account: account.clone(),
@@ -384,7 +388,7 @@ pub async fn add_receiving(
             // No display name. Inventing one from the local part produces "S1234567", and a
             // name the user did not choose is worse than no name: it goes out on every message.
             name: None,
-            email: address.clone(),
+            email: from_email,
         },
         reply_to: None,
         signature: None,
@@ -1126,16 +1130,16 @@ mod tests {
             crate::account::Receive::Imap,
         )
         .unwrap();
-        assert!(matches!(incoming(&store), Incoming::Imap { .. }));
+        assert!(matches!(incoming(&store), Incoming::Imap(_)));
 
         let id = again(crate::account::Receive::Usual).account;
         assert!(
-            matches!(incoming(&store), Incoming::Imap { .. }),
+            matches!(incoming(&store), Incoming::Imap(_)),
             "moved unasked"
         );
         again(crate::account::Receive::Imap);
         assert!(
-            matches!(incoming(&store), Incoming::Imap { .. }),
+            matches!(incoming(&store), Incoming::Imap(_)),
             "moved unasked"
         );
 

@@ -10,6 +10,7 @@ use crate::ical::{
 };
 use jiff::civil::{Date, DateTime};
 use jiff::{SignedDuration, Timestamp};
+use mail_domain::EmailAddress;
 
 /// What an invitation says, for the reader.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -71,7 +72,10 @@ pub enum Me {
     Organiser,
     /// One of the reader's addresses is among the attendees, with the answer the message
     /// records for it.
-    Invited { address: String, answer: PartStat },
+    Invited {
+        address: EmailAddress,
+        answer: PartStat,
+    },
     /// None of the reader's addresses is named: forwarded, or sent to a list.
     NotListed,
 }
@@ -110,7 +114,7 @@ pub enum Unplaced {
 ///
 /// `None` when it holds no event, or asks for something that is not an invitation to show
 /// (`DECLINECOUNTER`). Addresses are compared case-insensitively.
-pub fn summarise(calendar: &Calendar, me: &[&str]) -> Option<Invite> {
+pub fn summarise(calendar: &Calendar, me: &[EmailAddress]) -> Option<Invite> {
     let event = calendar.main_event()?;
     let cancelled = event.status == Some(EventStatus::Cancelled);
     let kind = match calendar.method {
@@ -126,7 +130,7 @@ pub fn summarise(calendar: &Calendar, me: &[&str]) -> Option<Invite> {
         Method::Refresh => Kind::Refresh,
         Method::DeclineCounter => return None,
     };
-    let mine = |address: &str| me.iter().any(|m| m.trim().eq_ignore_ascii_case(address));
+    let mine = |address: &EmailAddress| me.contains(address);
     let me = if event.organizer.as_ref().is_some_and(|o| mine(&o.email)) {
         Me::Organiser
     } else {

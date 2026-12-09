@@ -9,7 +9,7 @@ use image::codecs::png::{PngDecoder, PngEncoder};
 use image::{DynamicImage, ImageDecoder};
 use image::{ExtendedColorType, GenericImageView, ImageEncoder};
 use mail_accounts::provider::Provider;
-use mail_domain::{AccountPlan, AuthPlan, Incoming, Outgoing, SaslMech, Tls, Username};
+use mail_domain::{AccountPlan, AuthPlan, Endpoint, Incoming, Outgoing, SaslMech, Tls, Username};
 use std::io::Cursor;
 use std::path::Path;
 use std::time::Duration;
@@ -359,16 +359,16 @@ fn configured_accounts_contribute_their_provider_once() {
     {
         let plan = AccountPlan {
             address: address.to_owned(),
-            incoming: Incoming::Imap {
+            incoming: Incoming::Imap(Endpoint {
                 host: host.to_owned(),
                 port: 993,
                 tls: Tls::Implicit,
-            },
-            outgoing: Outgoing::Smtp {
+            }),
+            outgoing: Outgoing::Smtp(Endpoint {
                 host: host.to_owned(),
                 port: 465,
                 tls: Tls::Implicit,
-            },
+            }),
             auth: AuthPlan::Password {
                 username: Username::SameAsAddress,
                 sasl: vec![SaslMech::Plain],

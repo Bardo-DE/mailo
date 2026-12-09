@@ -25,11 +25,12 @@ fn what_each_place_accepts() {
     for (name, want) in cases {
         let place = places
             .iter()
-            .find(|place| place.name == name)
+            .find(|place| crate::view::place_name(place) == name)
             .unwrap_or_else(|| panic!("no place {name}"));
         assert_eq!(drop_op(&view_kind(place)), want, "{name}");
     }
     let labelled = crate::view::Place {
+        id: crate::view::PlaceId::Label(label),
         name: "spec".to_owned(),
         source: crate::view::Source::Mail(Filter::HasLabel(label)),
         unread: None,

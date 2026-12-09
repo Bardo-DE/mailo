@@ -19,9 +19,9 @@ use tokio_util::sync::CancellationToken;
 use jiff::{SignedDuration, Timestamp};
 use mail_domain::AccountId;
 use mail_domain::{
-    AccountCaps, AccountPlan, BlobId, Condstore, FetchSince, MailboxRef, MailboxRole, MessageId,
-    Outgoing, PartTree, ProtoOp, RemoteRef, Resync, Retry, Retryable, SendState, SyncCursor,
-    SystemFlag, Tls, UidValidity, WatchMode,
+    AccountCaps, AccountPlan, BlobId, Condstore, Endpoint, FetchSince, MailboxRef, MailboxRole,
+    MessageId, Outgoing, PartTree, ProtoOp, RemoteRef, Resync, Retry, Retryable, SendState,
+    SyncCursor, SystemFlag, Tls, UidValidity, WatchMode,
 };
 use mail_mime::Posting;
 use mail_net::Transport;
@@ -90,7 +90,7 @@ fn keep_now(node: &PartTree) -> bool {
             octets,
             attachment,
             ..
-        } => (!attachment && mime.starts_with("text/")) || *octets <= BANDS[0],
+        } => (!attachment && mime.type_() == mime::TEXT) || *octets <= BANDS[0],
         PartTree::Multipart { .. } => true,
     }
 }
@@ -459,7 +459,7 @@ impl<B: Backend> AccountEngine<B> {
         self.plan
             .incoming
             .server()
-            .map(|server| (server.host, server.port, server.tls))
+            .map(|server| (server.host.as_str(), server.port, server.tls))
     }
 
     /// Open a connection to the incoming server.
@@ -706,7 +706,7 @@ impl<B: Backend> AccountEngine<B> {
             ))
         })?;
         let (port, tls) = (server.port, server.tls);
-        let (host, ehlo) = (server.host.to_owned(), self.plan.ehlo_or("mailo.invalid"));
+        let (host, ehlo) = (server.host.clone(), self.plan.ehlo_or("mailo.invalid"));
         let (username, sasl) = (self.plan.username(), self.plan.sasl());
         // Most providers authenticate submission with the same secret as retrieval, which is
         // what `AuthPlan` means by covering both directions. A separate outgoing secret is
@@ -810,7 +810,7 @@ impl<B: Backend> AccountEngine<B> {
                 let message = self.leaving_bytes(raw, leaving)?;
                 return self.submit_to_graph(&message, rcpt_to).await;
             }
-            Outgoing::Smtp { host, port, tls } => (host.to_owned(), *port, *tls),
+            Outgoing::Smtp(Endpoint { host, port, tls }) => (host.to_owned(), *port, *tls),
         };
         let message = self.leaving_bytes(raw, leaving)?;
         let resent = email_headers::date::is_resent(&message);

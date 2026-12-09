@@ -82,7 +82,7 @@ fn the_store_lists_the_vips_conversations() {
         );
         mail.from = Address {
             name: name.map(str::to_owned),
-            email: email.to_owned(),
+            email: email.parse().unwrap(),
         };
         store
             .apply(
@@ -112,7 +112,7 @@ fn the_store_lists_the_vips_conversations() {
             .unwrap()
             .items
             .into_iter()
-            .map(|summary| summary.from.email)
+            .map(|summary| summary.from.email.to_string())
             .collect()
     };
     assert_eq!(listed("is:vip"), Vec::<String>::new(), "nobody yet");

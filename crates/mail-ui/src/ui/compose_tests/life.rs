@@ -110,16 +110,16 @@ fn an_autosave_queues_the_draft_s_copy_for_the_server_s_drafts_folder() {
     let (store, _dir) = seeded();
     let plan = AccountPlan {
         address: "me@example.test".to_owned(),
-        incoming: Incoming::Imap {
+        incoming: Incoming::Imap(Endpoint {
             host: "imap.example.test".to_owned(),
             port: 993,
             tls: Tls::Implicit,
-        },
-        outgoing: Outgoing::Smtp {
+        }),
+        outgoing: Outgoing::Smtp(Endpoint {
             host: "smtp.example.test".to_owned(),
             port: 465,
             tls: Tls::Implicit,
-        },
+        }),
         auth: AuthPlan::Password {
             username: Username::SameAsAddress,
             sasl: vec![SaslMech::Plain],
@@ -718,7 +718,7 @@ async fn a_picture_in_the_body_reopens_drawn_and_is_saved_by_its_name() {
     )
     .expect("the draft's page");
     let shown = page.session.doc.nodes.iter().any(|node| {
-        matches!(node, Node::Object(Object::Image { src, .. }) if src.cid() == Some(cid.as_str()))
+        matches!(node, Node::Object(Object::Image { src, .. }) if src.cid().as_ref() == Some(&cid))
     });
     assert!(shown, "{:?}", page.session.doc.nodes);
     assert!(

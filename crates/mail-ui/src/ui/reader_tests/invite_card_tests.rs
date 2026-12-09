@@ -23,7 +23,7 @@ fn east() -> jiff::tz::TimeZone {
 
 fn card(calendar: &str, answered: Option<(Attendance, u32)>) -> Card {
     let parsed = mail_pim::ical::parse(calendar).unwrap();
-    let invite = mail_pim::summarise(&parsed, &[ME]).unwrap();
+    let invite = mail_pim::summarise(&parsed, &[ME.parse().unwrap()]).unwrap();
     let message = MessageId::generate();
     let answered = answered.map(|(attendance, sequence)| InviteAnswer {
         message,
@@ -196,7 +196,7 @@ fn every_kind_and_every_place_draws_what_it_should() {
 #[test]
 fn the_organisers_time_is_said_only_when_it_differs() {
     let parsed = mail_pim::ical::parse(&request(0)).unwrap();
-    let invite = mail_pim::summarise(&parsed, &[ME]).unwrap();
+    let invite = mail_pim::summarise(&parsed, &[ME.parse().unwrap()]).unwrap();
     // Berlin in October is two hours east of UTC.
     let berlin = jiff::tz::TimeZone::fixed(jiff::tz::Offset::from_seconds(2 * 3600).unwrap());
     let same = card_of(

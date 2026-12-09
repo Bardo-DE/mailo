@@ -15,7 +15,7 @@ pub fn to(addresses: &[&str]) -> Vec<Address> {
         .iter()
         .map(|email| Address {
             name: None,
-            email: (*email).to_owned(),
+            email: (*email).parse().unwrap(),
         })
         .collect()
 }

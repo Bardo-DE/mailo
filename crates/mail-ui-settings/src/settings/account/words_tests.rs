@@ -1,8 +1,8 @@
 use super::{asking, refused, settings, storage};
 use mail_domain::human_size as amount;
 use mail_domain::{
-    AccountPlan, Address, AuthPlan, HttpAuth, Identity, Incoming, LeaveOnServer, Outgoing,
-    SaslMech, Tls, Username,
+    AccountPlan, Address, AuthPlan, Endpoint, HttpAuth, Identity, Incoming, LeaveOnServer,
+    Outgoing, SaslMech, Tls, Username,
 };
 use mail_logic::account::RemoveError;
 use mail_proto::Storage;
@@ -28,18 +28,20 @@ fn plan(incoming: Incoming, outgoing: Outgoing, auth: AuthPlan) -> AccountPlan {
 }
 
 fn smtp(tls: Tls) -> Outgoing {
-    Outgoing::Smtp {
+    Outgoing::Smtp(Endpoint {
         host: "smtp.example.com".to_owned(),
         port: 587,
         tls,
-    }
+    })
 }
 
 fn pop3(leave: LeaveOnServer) -> Incoming {
     Incoming::Pop3 {
-        host: "pop.example.com".to_owned(),
-        port: 995,
-        tls: Tls::Implicit,
+        endpoint: Endpoint {
+            host: "pop.example.com".to_owned(),
+            port: 995,
+            tls: Tls::Implicit,
+        },
         leave,
     }
 }
@@ -57,11 +59,11 @@ fn each_kind_of_account_lists_its_servers_and_how_it_signs_in() {
     let cases: Vec<(AccountPlan, &[&str])> = vec![
         (
             plan(
-                Incoming::Imap {
+                Incoming::Imap(Endpoint {
                     host: "imap.example.com".to_owned(),
                     port: 993,
                     tls: Tls::Implicit,
-                },
+                }),
                 smtp(Tls::StartTlsRequired),
                 password(Username::LocalPart),
             ),
@@ -101,7 +103,7 @@ fn each_kind_of_account_lists_its_servers_and_how_it_signs_in() {
         (
             plan(
                 Incoming::Jmap {
-                    session: "https://jmap.example.com/.well-known/jmap".to_owned(),
+                    session: "https://jmap.example.com/.well-known/jmap".parse().unwrap(),
                     auth: HttpAuth::Bearer,
                 },
                 Outgoing::Jmap,
@@ -126,7 +128,7 @@ fn the_addresses_it_sends_as_are_not_server_lines() {
     let identity = |name: Option<&str>, email: &str| Identity {
         from: Address {
             name: name.map(str::to_owned),
-            email: email.to_owned(),
+            email: email.parse().unwrap(),
         },
         ..mail_domain::testing::identity()
     };
@@ -149,11 +151,11 @@ fn the_addresses_it_sends_as_are_not_server_lines() {
 #[test]
 fn the_confirmation_counts_the_mail_and_says_when_it_is_the_only_copy() {
     // (incoming, held, words the body must have, words it must not)
-    let imap = Incoming::Imap {
+    let imap = Incoming::Imap(Endpoint {
         host: "imap.example.com".to_owned(),
         port: 993,
         tls: Tls::Implicit,
-    };
+    });
     let cases = [
         (
             imap.clone(),

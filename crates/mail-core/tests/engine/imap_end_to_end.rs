@@ -520,16 +520,16 @@ fn bodies(drop: &[(u32, String)], upper: &str, tag: &str) -> String {
 fn plan(port: u16) -> AccountPlan {
     AccountPlan {
         address: "me@example.test".to_owned(),
-        incoming: Incoming::Imap {
+        incoming: Incoming::Imap(Endpoint {
             host: "127.0.0.1".to_owned(),
             port,
             tls: Tls::Plaintext,
-        },
-        outgoing: Outgoing::Smtp {
+        }),
+        outgoing: Outgoing::Smtp(Endpoint {
             host: "127.0.0.1".to_owned(),
             port: 1,
             tls: Tls::Plaintext,
-        },
+        }),
         auth: AuthPlan::Password {
             username: Username::SameAsAddress,
             sasl: vec![SaslMech::Plain],
@@ -1939,7 +1939,8 @@ kept for years\r\n";
         assert!(line.contains("(\\Seen)"), "{line}");
         assert!(line.contains("\"13-Sep-2020 12:26:40 +0000\""), "{line}");
 
-        let key = MessageKey::Rfc("imported-1@example.test".to_owned());
+        let key =
+            MessageKey::Rfc(mail_domain::RfcMessageId::parse("imported-1@example.test").unwrap());
         assert!(it.store.holds(acct_account(), &key).unwrap());
         assert_eq!(
             it.store.remote_refs(&mailbox).unwrap(),

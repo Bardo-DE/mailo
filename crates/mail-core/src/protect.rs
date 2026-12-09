@@ -142,13 +142,13 @@ pub trait Seal {
         }
         let address = &identity.from.email;
         let Some(own) = Self::own(store, address, now)? else {
-            return Err(Self::no_own(address.clone()));
+            return Err(Self::no_own(address.to_string()));
         };
         let mut to = Vec::new();
         if mode.encrypts() {
             if !draft.bcc.is_empty() {
                 return Err(Self::blind(
-                    draft.bcc.iter().map(|a| a.email.clone()).collect(),
+                    draft.bcc.iter().map(|a| a.email.to_string()).collect(),
                 ));
             }
             Self::own_encrypts(&own, address)?;
@@ -301,8 +301,8 @@ pub fn check_both(
 fn recipients(draft: &Draft) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for address in draft.to.iter().chain(&draft.cc) {
-        let email = address.email.trim().to_ascii_lowercase();
-        if !email.is_empty() && !out.contains(&email) {
+        let email = address.email.key();
+        if !out.contains(&email) {
             out.push(email);
         }
     }

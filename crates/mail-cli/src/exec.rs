@@ -269,7 +269,7 @@ pub fn execute(
     } = &command
         && openpgp.is_some_and(mail_domain::Mode::encrypts)
     {
-        let addresses: Vec<String> = to.iter().chain(cc).map(|a| a.email.clone()).collect();
+        let addresses: Vec<String> = to.iter().chain(cc).map(|a| a.email.to_string()).collect();
         let found = mail_os::process::block_on(
             mail_os::process::mail(&store, config)
                 .crypto()

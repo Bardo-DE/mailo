@@ -585,7 +585,7 @@ async fn status(
 mod off_tests {
     use super::{off_reaches_server, script_may_answer};
     use mail_domain::{
-        AccountPlan, AuthPlan, HttpAuth, Incoming, Outgoing, SaslMech, Tls, Username,
+        AccountPlan, AuthPlan, Endpoint, HttpAuth, Incoming, Outgoing, SaslMech, Tls, Username,
     };
 
     fn plan(incoming: Incoming) -> AccountPlan {
@@ -604,22 +604,22 @@ mod off_tests {
     #[test]
     fn a_jmap_accounts_old_sieve_script_is_rewritten_when_a_server_could_hold_one() {
         let jmap = |session: &str| Incoming::Jmap {
-            session: session.to_owned(),
+            session: session.parse().unwrap(),
             auth: HttpAuth::Basic,
         };
         assert!(script_may_answer(&plan(jmap(
             "https://mail.example.test/.well-known/jmap"
         ))));
         assert!(
-            !script_may_answer(&plan(jmap("not a url"))),
+            !script_may_answer(&plan(jmap("data:,no-host"))),
             "no host to ask"
         );
         assert!(
-            !script_may_answer(&plan(Incoming::Imap {
+            !script_may_answer(&plan(Incoming::Imap(Endpoint {
                 host: "imap.example.test".to_owned(),
                 port: 993,
                 tls: Tls::Implicit,
-            })),
+            }))),
             "an IMAP account's script is the one its reply is set in"
         );
     }

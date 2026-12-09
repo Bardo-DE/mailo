@@ -87,11 +87,11 @@ fn a_label_on_the_wire_becomes_a_label_you_can_search_for() {
         id: MessageId::generate(),
         thread: ThreadId::generate(),
         account: acct_account(),
-        key: MessageKey::Rfc("m1@example.test".to_owned()),
+        key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("m1@example.test").unwrap()),
         date: now(),
         from: Address {
             name: None,
-            email: "ada@example.test".to_owned(),
+            email: "ada@example.test".parse().unwrap(),
         },
         reply_to: vec![],
         to: vec![],

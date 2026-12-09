@@ -11,6 +11,7 @@ use crate::error::CoreError;
 use crate::notify::own_addresses;
 use jiff::Timestamp;
 use mail_domain::AccountId;
+use mail_domain::EmailAddress;
 use mail_domain::{AfterMatch, Rule, RuleAction, RuleId, RuleState, ThreadId};
 use mail_logic::rules::block::Blocked;
 use mail_logic::rules::block::{blocks, condition, newest_outside};
@@ -20,7 +21,10 @@ use mail_store::{SqliteStore, Store};
 /// the user's own addresses (an account's, or an identity's), since a conversation's last word is
 /// often their own and blocking that would send their own mail to Spam. `None` when every
 /// message is theirs, and then there is no one to block.
-pub fn who_to_block(store: &SqliteStore, thread: ThreadId) -> Result<Option<String>, CoreError> {
+pub fn who_to_block(
+    store: &SqliteStore,
+    thread: ThreadId,
+) -> Result<Option<EmailAddress>, CoreError> {
     let own = own_addresses(store)?;
     let mut senders = Vec::new();
     for id in store.thread(thread)?.messages {

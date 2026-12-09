@@ -167,6 +167,10 @@ impl SqliteStore {
                 continue;
             }
             let sender = ledger::sender_of(&held, mailbox, raw);
+            // A sender no longer an address teaches nothing.
+            let Ok(from_email) = from_email.parse() else {
+                continue;
+            };
             let from = Address {
                 name: from_name,
                 email: from_email,

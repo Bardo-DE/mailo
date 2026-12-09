@@ -13,7 +13,7 @@
 use super::{Command, Consent};
 use mail_accounts::discover::{Failed, Found, Gap};
 use mail_domain::presets::Preset;
-use mail_domain::{AuthPlan, Incoming, OAuthIssuer, Outgoing, Tls, Username};
+use mail_domain::{AuthPlan, Endpoint, Incoming, OAuthIssuer, Outgoing, Tls, Username};
 use mail_logic::account::Setup;
 use std::fmt::Write as _;
 
@@ -22,9 +22,12 @@ pub fn describe(address: &str, origin: &str, found: &Preset) -> String {
     let plan = &found.plan;
     let mut out = format!("for {address}, {origin}:\n");
     let incoming = match &plan.incoming {
-        Incoming::Imap { host, port, tls } => format!("IMAP {host}:{port}, {}", tls_said(*tls)),
+        Incoming::Imap(Endpoint { host, port, tls }) => {
+            format!("IMAP {host}:{port}, {}", tls_said(*tls))
+        }
         Incoming::Pop3 {
-            host, port, tls, ..
+            endpoint: Endpoint { host, port, tls },
+            ..
         } => format!(
             "POP3 {host}:{port}, {} (mail is left on the server)",
             tls_said(*tls)
@@ -40,7 +43,9 @@ pub fn describe(address: &str, origin: &str, found: &Preset) -> String {
         ),
     };
     let outgoing = match &plan.outgoing {
-        Outgoing::Smtp { host, port, tls } => format!("SMTP {host}:{port}, {}", tls_said(*tls)),
+        Outgoing::Smtp(Endpoint { host, port, tls }) => {
+            format!("SMTP {host}:{port}, {}", tls_said(*tls))
+        }
         Outgoing::Graph => "Microsoft Graph".to_owned(),
         Outgoing::Jmap => "JMAP submission, on the same server".to_owned(),
         Outgoing::Nowhere => "none".to_owned(),

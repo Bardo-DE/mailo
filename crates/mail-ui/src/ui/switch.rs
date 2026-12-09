@@ -15,8 +15,7 @@ pub(super) fn recall_of(shell: &Shell) -> Recall {
         place: shell
             .places
             .get(shell.selected)
-            .map(mail_ui_kit::view::place_key)
-            .unwrap_or_default(),
+            .map(|place| place.id.clone()),
         open: shell.open,
     }
 }
@@ -25,11 +24,13 @@ pub(super) fn recall_of(shell: &Shell) -> Recall {
 ///
 /// A place that no longer exists is the first place: a Space can lose a label while you are
 /// elsewhere, and coming back must not show a list that cannot exist. The place is found by its
-/// key, so a label called Archive comes back as the label and not as the Archive place; a name
-/// stored before keys, and one the sidebar no longer uses (Done, Kept), is read as the place it
-/// meant. The whole Space is shown: a Space is the only narrowing of accounts there is.
+/// id, so a label called Archive comes back as the label and not as the Archive place. The whole Space is shown: a Space is the only narrowing of accounts there is.
 pub(super) fn restore(shell: &mut Shell, recall: &Recall) {
-    shell.selected = mail_ui_kit::view::find_place(&shell.places, &recall.place).unwrap_or(0);
+    shell.selected = recall
+        .place
+        .as_ref()
+        .and_then(|id| mail_ui_kit::view::find_place(&shell.places, id))
+        .unwrap_or(0);
     shell.open = recall.open;
     shell.picked = mail_ui_model::selection::Picked::none();
     shell.show_remote_images = false;

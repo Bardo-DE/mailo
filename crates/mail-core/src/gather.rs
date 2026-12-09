@@ -131,7 +131,7 @@ pub fn junk_label(
 pub struct ArrivalInput {
     pub rules: Vec<mail_domain::Rule>,
     pub labels: Vec<mail_domain::Label>,
-    pub vips: Vec<String>,
+    pub vips: Vec<mail_domain::EmailAddress>,
     pub names: Vec<String>,
     pub threads: Vec<ThreadView>,
     pub evidence: Vec<mail_logic::arrival::Evidence>,
@@ -180,7 +180,12 @@ pub fn arrival_input(
     let mut input = ArrivalInput {
         rules,
         labels: store.labels(account.clone())?,
-        vips: store.vips()?.into_iter().map(|vip| vip.address).collect(),
+        vips: store
+            .vips()?
+            .iter()
+            // Text that is no address names no mailbox: it can match or reach nobody, so it is left out.
+            .filter_map(|vip| vip.address.parse().ok())
+            .collect(),
         ..ArrivalInput::default()
     };
     let judging = policy.filtering == Filtering::On;

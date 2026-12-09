@@ -177,7 +177,7 @@ pub(super) fn ReaderMore(
     let blocking = blocking.blocking().who_to_block(id).ok().flatten();
     let sender = blocking
         .clone()
-        .map(|email| (summary.account.clone(), email));
+        .map(|email| (summary.account.clone(), email.to_string()));
     // Asked through the alert's own phase, so Unsubscribe's sending state is the alert's.
     let mut leaving = use_signal(|| Phase::Closed);
     let groups = reader_groups(

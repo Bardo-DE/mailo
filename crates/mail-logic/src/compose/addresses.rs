@@ -21,7 +21,7 @@ mod tests {
     fn addr(name: Option<&str>, email: &str) -> Address {
         Address {
             name: name.map(str::to_owned),
-            email: email.to_owned(),
+            email: email.parse().unwrap(),
         }
     }
 

@@ -68,7 +68,7 @@ const TEXT: &str = "The numbers are attached.";
 fn tree(uid: u32) -> PartTree {
     let mut parts = vec![PartTree::Leaf {
         section: "1".parse().unwrap(),
-        mime: "text/plain".to_owned(),
+        mime: mail_domain::media_type::parse("text/plain"),
         octets: TEXT.len() as u64,
         attachment: false,
     }];
@@ -77,7 +77,7 @@ fn tree(uid: u32) -> PartTree {
             .iter()
             .map(|(section, mime, octets)| PartTree::Leaf {
                 section: section.parse().unwrap(),
-                mime: (*mime).to_owned(),
+                mime: mail_domain::media_type::parse(mime),
                 octets: *octets,
                 attachment: true,
             }),
@@ -222,16 +222,16 @@ async fn one_pass(keep: Keep) -> Passed {
     let port = somewhere_to_connect();
     let plan = AccountPlan {
         address: "me@example.test".to_owned(),
-        incoming: Incoming::Imap {
+        incoming: Incoming::Imap(Endpoint {
             host: "127.0.0.1".to_owned(),
             port,
             tls: Tls::Plaintext,
-        },
-        outgoing: Outgoing::Smtp {
+        }),
+        outgoing: Outgoing::Smtp(Endpoint {
             host: "127.0.0.1".to_owned(),
             port,
             tls: Tls::Plaintext,
-        },
+        }),
         auth: AuthPlan::Password {
             username: Username::SameAsAddress,
             sasl: vec![SaslMech::Plain],

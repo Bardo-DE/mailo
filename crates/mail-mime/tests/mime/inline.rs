@@ -1,15 +1,15 @@
 //! Inline images, and the media type that must never be echoed back.
 
-use mail_domain::Inline;
+use mail_domain::{ContentId, Inline, media_type};
 use mail_mime::{INLINE_BUDGET, ParsedPart, embed_inline, embed_inline_listed};
 
 fn part(cid: &str, mime: &str, bytes: &[u8]) -> ParsedPart {
     ParsedPart {
         name: "logo".to_owned(),
-        mime: mime.to_owned(),
+        mime: media_type::parse(mime),
         bytes: bytes.to_vec(),
         inline: Inline::Embedded {
-            cid: cid.to_owned(),
+            cid: ContentId::parse(cid).unwrap(),
         },
         remote: None,
     }

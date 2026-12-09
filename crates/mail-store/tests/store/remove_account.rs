@@ -36,7 +36,7 @@ fn put(store: &SqliteStore, bytes: &[u8]) -> BlobId {
 }
 
 fn kept(account: AccountId, key: &str, raw: BlobId, parts: &[BlobId]) -> Kept {
-    let key = MessageKey::Rfc(key.to_owned());
+    let key = MessageKey::Rfc(mail_domain::RfcMessageId::parse(key).unwrap());
     Kept {
         key: key.clone(),
         raw,
@@ -53,7 +53,7 @@ fn kept(account: AccountId, key: &str, raw: BlobId, parts: &[BlobId]) -> Kept {
                 .iter()
                 .map(|blob| Attachment {
                     name: "part.bin".to_owned(),
-                    mime: "application/octet-stream".to_owned(),
+                    mime: mail_domain::media_type::parse("application/octet-stream"),
                     size: 1,
                     content: PartContent::Held(*blob),
                     inline: Inline::Attached,
@@ -233,7 +233,7 @@ fn a_blob_a_kept_draft_attaches_stays() {
         html: None,
         attachments: vec![PendingAttachment {
             name: "report.pdf".to_owned(),
-            mime: "application/pdf".to_owned(),
+            mime: mail_domain::media_type::parse("application/pdf"),
             blob: shared,
             cid: None,
         }],

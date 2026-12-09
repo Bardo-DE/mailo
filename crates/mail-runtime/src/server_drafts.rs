@@ -161,8 +161,8 @@ fn queue(
 mod tests {
     use super::*;
     use mail_domain::{
-        Condstore, ConnectionBudget, ExpungeMeans, FolderRoles, Incoming, MailboxRole, MoveExt,
-        ServerLabels, ServerThreads, Supported, Tls, WatchMode,
+        Condstore, ConnectionBudget, Endpoint, ExpungeMeans, FolderRoles, Incoming, MailboxRole,
+        MoveExt, ServerLabels, ServerThreads, Supported, Tls, WatchMode,
     };
 
     fn caps(archive: ArchiveMeans) -> AccountCaps {
@@ -183,11 +183,11 @@ mod tests {
     }
 
     fn imap() -> Incoming {
-        Incoming::Imap {
+        Incoming::Imap(Endpoint {
             host: "imap.example.test".to_owned(),
             port: 993,
             tls: Tls::Implicit,
-        }
+        })
     }
 
     /// Whether a draft is kept on the server at all, for every protocol and every archive.

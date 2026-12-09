@@ -60,9 +60,11 @@ async fn serve() -> u16 {
 fn added(port: u16, username: Username, password: &str) -> (Arc<SqliteStore>, mail_secrets::Vault) {
     // Plaintext because this is loopback to a server in this process.
     let incoming = Incoming::Pop3 {
-        host: "127.0.0.1".to_owned(),
-        port,
-        tls: Tls::Plaintext,
+        endpoint: Endpoint {
+            host: "127.0.0.1".to_owned(),
+            port,
+            tls: Tls::Plaintext,
+        },
         leave: LeaveOnServer::Keep,
     };
     added_on(incoming, username, password)
@@ -245,16 +247,18 @@ async fn a_server_that_will_not_start_tls_never_hears_the_password() {
         };
         let (port, heard) = refusing_tls(greeting).await;
         let incoming = if imap {
-            Incoming::Imap {
+            Incoming::Imap(Endpoint {
                 host: "127.0.0.1".to_owned(),
                 port,
                 tls: Tls::StartTlsRequired,
-            }
+            })
         } else {
             Incoming::Pop3 {
-                host: "127.0.0.1".to_owned(),
-                port,
-                tls: Tls::StartTlsRequired,
+                endpoint: Endpoint {
+                    host: "127.0.0.1".to_owned(),
+                    port,
+                    tls: Tls::StartTlsRequired,
+                },
                 leave: LeaveOnServer::Keep,
             }
         };

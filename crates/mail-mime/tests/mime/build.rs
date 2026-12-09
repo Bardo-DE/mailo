@@ -83,7 +83,7 @@ fn draft(replying_to: Option<MessageId>, blob: Option<BlobId>) -> Draft {
         attachments: blob
             .map(|blob| PendingAttachment {
                 name: "notes.bin".to_owned(),
-                mime: "application/octet-stream".to_owned(),
+                mime: mime::APPLICATION_OCTET_STREAM,
                 blob,
                 cid: None,
             })
@@ -119,17 +119,18 @@ fn reply_round_trips_threading_headers() {
         .unwrap_or_else(|err| panic!("{}: {err}", case.name));
         let parsed = parse(&raw).unwrap_or_else(|err| panic!("{}: parse {err}", case.name));
         assert_eq!(
-            parsed.in_reply_to.as_deref(),
+            parsed.in_reply_to.as_ref().map(|id| id.as_str()),
             case.expect_irt,
             "{}",
             case.name
         );
         assert_eq!(
-            parsed.references,
-            case.expect_refs
+            parsed
+                .references
                 .iter()
-                .map(|id| (*id).to_owned())
+                .map(|id| id.as_str())
                 .collect::<Vec<_>>(),
+            case.expect_refs,
             "{}",
             case.name
         );
@@ -157,10 +158,10 @@ fn reply_round_trips_threading_headers() {
             assert_eq!(emails(&parsed.bcc), vec!["dee@example.test"]);
             assert_eq!(parsed.attachments.len(), 1, "{}", case.name);
             assert_eq!(parsed.attachments[0].name, "notes.bin");
-            assert_eq!(parsed.attachments[0].mime, "application/octet-stream");
+            assert_eq!(parsed.attachments[0].mime, mime::APPLICATION_OCTET_STREAM);
             assert_eq!(parsed.attachments[0].bytes, bytes);
             assert_eq!(parsed.attachments[0].inline, Inline::Attached);
-            let id = parsed.rfc_message_id.as_deref().expect("message-id");
+            let id = parsed.rfc_message_id.as_ref().expect("message-id").as_str();
             assert!(
                 id.contains(&draft.id.to_string()),
                 "{id} should be derived from the draft id"
@@ -203,13 +204,17 @@ fn hostile_header_values_cannot_inject_a_header() {
     let mut draft = draft(None, Some(BlobId::generate()));
     let blob = draft.attachments[0].blob;
     draft.subject = "Hello\r\nBcc: injected@evil.test".to_owned();
-    draft.to = vec![addr(
-        Some("Evil\r\nBcc: also@evil.test"),
-        "a@b.test\r\nBcc: injected@evil.test",
-    )];
+    // An address with a line break in it is not one: it cannot reach a draft at all.
+    assert!(
+        "a@b.test\r\nBcc: injected@evil.test"
+            .parse::<mail_domain::EmailAddress>()
+            .is_err()
+    );
+    draft.to = vec![addr(Some("Evil\r\nBcc: also@evil.test"), "a@b.test")];
     draft.cc.clear();
     draft.bcc.clear();
-    draft.attachments[0].mime = "text/plain\r\nBcc: injected@evil.test".to_owned();
+    draft.attachments[0].mime =
+        mail_domain::media_type::parse("text/plain\r\nBcc: injected@evil.test");
     draft.attachments[0].name = "notes\r\nBcc: injected@evil.test.bin".to_owned();
     let raw = build(
         &draft,
@@ -226,7 +231,7 @@ fn hostile_header_values_cannot_inject_a_header() {
     );
     assert_eq!(parsed.to.len(), 1);
     assert_eq!(parsed.to[0].email, "a@b.test");
-    assert_eq!(parsed.attachments[0].mime, "application/octet-stream");
+    assert_eq!(parsed.attachments[0].mime, mime::APPLICATION_OCTET_STREAM);
 }
 
 /// Blind copies must reach their recipients without the other recipients learning of them.
@@ -519,7 +524,7 @@ mod enclosed_message {
         let mut draft = draft(None, Some(blob));
         draft.html = None;
         draft.attachments[0].name = "Lunch.eml".to_owned();
-        draft.attachments[0].mime = "message/rfc822".to_owned();
+        draft.attachments[0].mime = mail_domain::media_type::parse("message/rfc822");
         build(
             &draft,
             &identity(),
@@ -588,7 +593,12 @@ mod enclosed_message {
             let built = carrying(case.carried.as_bytes());
             let outer = parse(&built).unwrap();
             assert_eq!(outer.attachments.len(), 1, "{}", case.name);
-            assert_eq!(outer.attachments[0].mime, "message/rfc822", "{}", case.name);
+            assert_eq!(
+                outer.attachments[0].mime.essence_str(),
+                "message/rfc822",
+                "{}",
+                case.name
+            );
             let inner = parse(&outer.attachments[0].bytes).unwrap();
             // What was carried, in its canonical CRLF form (the case's `expect`).
             let original = parse(case.expect.as_bytes()).unwrap();
@@ -614,7 +624,7 @@ mod enclosed_message {
             assert!(!text.contains("message/rfc822"), "{text}");
             let outer = parse(&built).unwrap();
             assert_eq!(outer.attachments.len(), 1);
-            assert_eq!(outer.attachments[0].mime, "application/octet-stream");
+            assert_eq!(outer.attachments[0].mime, mime::APPLICATION_OCTET_STREAM);
             assert_eq!(outer.attachments[0].name, "Lunch.eml");
             // Every byte still arrives, with its line ends made CRLF.
             assert_eq!(outer.attachments[0].bytes, carried);
@@ -704,7 +714,10 @@ fn a_redirect_is_the_original_beneath_its_resent_block() {
     ));
     let parsed = parse(&post.message).expect("still a message");
     assert_eq!(parsed.from, Some(addr(Some("Ada"), "ada@example.test")));
-    assert_eq!(parsed.rfc_message_id.as_deref(), Some("first@example.test"));
+    assert_eq!(
+        parsed.rfc_message_id.as_ref().map(|id| id.as_str()),
+        Some("first@example.test")
+    );
 
     // Leaving later moves the redirect's own date and never its author's.
     let left = jiff::civil::date(2026, 3, 16)
@@ -720,7 +733,7 @@ fn a_redirect_is_the_original_beneath_its_resent_block() {
         original,
         &mail_mime::Resending {
             from: &me,
-            to: &[addr(None, " ")],
+            to: &[],
             at: at(),
             id,
         },

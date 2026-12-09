@@ -223,7 +223,7 @@ fn check_b64(parsed: &Parsed) {
     assert_eq!(parsed.attachments.len(), 1);
     let part = &parsed.attachments[0];
     assert_eq!(part.name, "note.pdf");
-    assert_eq!(part.mime, "application/pdf");
+    assert_eq!(part.mime, mime::APPLICATION_PDF);
     assert_eq!(part.bytes, b"hello");
     assert_eq!(part.inline, Inline::Attached);
     assert_eq!(parsed.text, None);
@@ -239,7 +239,7 @@ fn check_alt(parsed: &Parsed) {
 
 fn check_nested(parsed: &Parsed) {
     assert_eq!(
-        parsed.rfc_message_id.as_deref(),
+        parsed.rfc_message_id.as_ref().map(|id| id.as_str()),
         Some("nested@example.test")
     );
     assert_eq!(parsed.date, Some(at()));
@@ -257,7 +257,7 @@ fn check_nested(parsed: &Parsed) {
     assert!(html.contains("html body"), "{html:?}");
     assert_eq!(parsed.attachments.len(), 1);
     assert_eq!(parsed.attachments[0].name, "note.bin");
-    assert_eq!(parsed.attachments[0].mime, "application/octet-stream");
+    assert_eq!(parsed.attachments[0].mime, mime::APPLICATION_OCTET_STREAM);
     assert_eq!(parsed.attachments[0].bytes, b"hello");
 }
 
@@ -268,7 +268,7 @@ fn check_encoded(parsed: &Parsed) {
         Some(("Ada Lovelace", "ada@example.test"))
     );
     assert_eq!(
-        parsed.rfc_message_id.as_deref(),
+        parsed.rfc_message_id.as_ref().map(|id| id.as_str()),
         Some("encoded@example.test")
     );
 }
@@ -292,14 +292,21 @@ fn check_truncated(parsed: &Parsed) {
 }
 
 fn check_thread(parsed: &Parsed) {
-    assert_eq!(parsed.rfc_message_id.as_deref(), Some("abc@example.test"));
-    assert_eq!(parsed.in_reply_to.as_deref(), Some("new@example.test"));
     assert_eq!(
-        parsed.references,
-        vec![
-            "root@example.test".to_owned(),
-            "old@example.test".to_owned(),
-        ]
+        parsed.rfc_message_id.as_ref().map(|id| id.as_str()),
+        Some("abc@example.test")
+    );
+    assert_eq!(
+        parsed.in_reply_to.as_ref().map(|id| id.as_str()),
+        Some("new@example.test")
+    );
+    assert_eq!(
+        parsed
+            .references
+            .iter()
+            .map(|id| id.as_str())
+            .collect::<Vec<_>>(),
+        ["root@example.test", "old@example.test"]
     );
 }
 
@@ -309,12 +316,12 @@ fn check_cid(parsed: &Parsed) {
     assert_eq!(parsed.attachments.len(), 1);
     let part = &parsed.attachments[0];
     assert_eq!(part.name, "logo.png");
-    assert_eq!(part.mime, "image/png");
+    assert_eq!(part.mime, mime::IMAGE_PNG);
     assert_eq!(part.bytes, b"hello");
     assert_eq!(
         part.inline,
         Inline::Embedded {
-            cid: "logo@mail.test".to_owned(),
+            cid: mail_domain::ContentId::parse("logo@mail.test").unwrap(),
         }
     );
 }
@@ -477,13 +484,13 @@ fn a_reconstructed_text_part_keeps_its_flowed_parameters() {
         parts: vec![
             PartTree::Leaf {
                 section: "1".parse().unwrap(),
-                mime: "text/plain".into(),
+                mime: mime::TEXT_PLAIN,
                 octets: attach.len() as u64,
                 attachment: true,
             },
             PartTree::Leaf {
                 section: "2".parse().unwrap(),
-                mime: "text/plain".into(),
+                mime: mime::TEXT_PLAIN,
                 octets: plain.len() as u64,
                 attachment: false,
             },

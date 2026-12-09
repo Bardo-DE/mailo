@@ -3,7 +3,7 @@
 
 use crate::own::Own;
 use jiff::Timestamp;
-use mail_domain::{Filter, Rule, RuleAction, TextMatch};
+use mail_domain::{EmailAddress, Filter, Rule, RuleAction, TextMatch};
 
 /// What blocking did.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,7 +20,7 @@ pub fn condition(email: &str) -> Filter {
 }
 
 /// The address of the newest of `senders` (dated, then the address) that `own` does not include.
-pub fn newest_outside(senders: Vec<(Timestamp, String)>, own: &Own) -> Option<String> {
+pub fn newest_outside(senders: Vec<(Timestamp, EmailAddress)>, own: &Own) -> Option<EmailAddress> {
     senders
         .into_iter()
         .filter(|(_, email)| !own.includes(email))
@@ -51,24 +51,27 @@ mod tests {
 
     #[test]
     fn the_newest_sender_who_is_not_the_user_is_the_one_to_block() {
-        let own = Own::new(["Me@Example.test", "alias@example.test"]);
+        let own = Own::new([
+            "Me@Example.test".parse().unwrap(),
+            "alias@example.test".parse().unwrap(),
+        ]);
         let senders = vec![
-            (at(9), "pest@spam.example".to_owned()),
-            (at(11), "ME@example.test".to_owned()),
-            (at(10), "other@spam.example".to_owned()),
-            (at(12), "alias@example.test".to_owned()),
+            (at(9), "pest@spam.example".parse().unwrap()),
+            (at(11), "ME@example.test".parse().unwrap()),
+            (at(10), "other@spam.example".parse().unwrap()),
+            (at(12), "alias@example.test".parse().unwrap()),
         ];
         assert_eq!(
-            newest_outside(senders, &own).as_deref(),
-            Some("other@spam.example"),
+            newest_outside(senders, &own),
+            Some("other@spam.example".parse().unwrap()),
             "the last word is the user's own, so the newest sender besides them"
         );
     }
 
     #[test]
     fn a_conversation_the_user_wrote_alone_has_no_one_to_block() {
-        let own = Own::new(["me@example.test"]);
-        let senders = vec![(at(9), "Me@example.test".to_owned())];
+        let own = Own::new(["me@example.test".parse().unwrap()]);
+        let senders = vec![(at(9), "Me@example.test".parse().unwrap())];
         assert_eq!(newest_outside(senders, &own), None);
         assert_eq!(newest_outside(Vec::new(), &own), None);
     }

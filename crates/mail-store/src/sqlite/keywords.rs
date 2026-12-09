@@ -64,7 +64,7 @@ impl SqliteStore {
         let color = THUNDERBIRD_TAGS
             .iter()
             .find(|(_, tag, _)| *tag == name)
-            .map(|(_, _, hue)| hue.as_str().to_owned());
+            .map(|(_, _, hue)| *hue);
         let label = Label {
             id: LabelId::generate(),
             account,

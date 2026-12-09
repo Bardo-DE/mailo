@@ -67,7 +67,7 @@ impl Submit for Nowhere {
 /// The way `outgoing` names. The only match on [`Outgoing`] in this crate.
 pub(super) fn of(outgoing: &Outgoing) -> &'static dyn Submit {
     match outgoing {
-        Outgoing::Smtp { .. } => &Smtp,
+        Outgoing::Smtp(_) => &Smtp,
         Outgoing::Graph => &Graph,
         Outgoing::Jmap => &Jmap,
         Outgoing::Nowhere => &Nowhere,

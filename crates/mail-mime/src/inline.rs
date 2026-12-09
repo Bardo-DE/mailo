@@ -20,7 +20,7 @@
 use crate::parse::ParsedPart;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use mail_domain::{Inline, embeddable};
+use mail_domain::{ContentId, Inline, embeddable};
 
 /// How many bytes of inline image may be embedded into one message.
 ///
@@ -110,15 +110,15 @@ pub fn embed_inline_listed(
 pub struct EmbeddedImage {
     /// The part's `Content-ID`, without angle brackets: untrusted, and only ever matched against
     /// the same message's parts.
-    pub cid: String,
+    pub cid: ContentId,
     len: usize,
     digest: u64,
 }
 
 impl EmbeddedImage {
-    fn new(uri: &str, cid: &str) -> Self {
+    fn new(uri: &str, cid: &ContentId) -> Self {
         EmbeddedImage {
-            cid: cid.to_owned(),
+            cid: cid.clone(),
             len: uri.len(),
             digest: digest(uri),
         }
@@ -135,15 +135,14 @@ impl EmbeddedImage {
 /// reference left as written (past the budget, or of a type never embedded). `None` for anything
 /// else: a remote image, or a `data:` URI the sender wrote. The `cid` is the message's own, and
 /// only for matching against that same message's parts.
-pub fn drawn_from(src: &str, embedded: &[EmbeddedImage]) -> Option<String> {
+pub fn drawn_from(src: &str, embedded: &[EmbeddedImage]) -> Option<ContentId> {
     let src = src.trim();
     if let Some(reference) = src
         .get(..4)
         .filter(|scheme| scheme.eq_ignore_ascii_case("cid:"))
         .and_then(|_| src.get(4..))
     {
-        let cid = reference.trim_start_matches('<').trim_end_matches('>');
-        return (!cid.is_empty()).then(|| cid.to_owned());
+        return ContentId::parse(reference);
     }
     embedded
         .iter()
@@ -167,17 +166,11 @@ fn encoded_len(bytes: usize) -> usize {
 fn resolve<'a>(
     reference: &str,
     parts: &'a [ParsedPart],
-) -> Option<(&'static str, &'a str, &'a [u8])> {
+) -> Option<(&'static str, &'a ContentId, &'a [u8])> {
     // Some senders write `cid:<id>` with the angle brackets a Content-ID header carries.
-    let wanted = reference.trim_start_matches('<').trim_end_matches('>');
-    if wanted.is_empty() {
-        return None;
-    }
+    let wanted = ContentId::parse(reference)?;
     let (part, cid) = parts.iter().find_map(|part| match &part.inline {
-        Inline::Embedded { cid } => {
-            let cid = cid.trim_start_matches('<').trim_end_matches('>');
-            (cid == wanted).then_some((part, cid))
-        }
+        Inline::Embedded { cid } => (*cid == wanted).then_some((part, cid)),
         Inline::Attached => None,
     })?;
     // The declared type decides only whether we embed, never what we emit: the string written

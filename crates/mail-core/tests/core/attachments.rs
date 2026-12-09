@@ -39,11 +39,14 @@ fn ingested(
         id,
         thread: ThreadId::generate(),
         account: account(),
-        key: MessageKey::Rfc(format!("{}@example.test", uuid::Uuid::new_v4())),
+        key: MessageKey::Rfc(
+            mail_domain::RfcMessageId::parse(&format!("{}@example.test", uuid::Uuid::new_v4()))
+                .unwrap(),
+        ),
         date: jiff::Timestamp::now(),
         from: Address {
             name: None,
-            email: "sender@example.test".to_owned(),
+            email: "sender@example.test".parse().unwrap(),
         },
         reply_to: vec![],
         to: vec![],
@@ -67,7 +70,7 @@ fn ingested(
         },
         attachments: vec![Attachment {
             name: claimed.to_owned(),
-            mime: "application/pdf".to_owned(),
+            mime: mail_domain::media_type::parse("application/pdf"),
             size: bytes.len() as u64,
             content: PartContent::Held(blob),
             inline: Inline::Attached,
@@ -312,7 +315,7 @@ mod saving {
         let out = attach::list(&store, id).unwrap();
         assert_eq!(out.len(), 1, "{out:?}");
         assert_eq!(out[0].name, "escape.pdf", "{out:?}");
-        assert_eq!(out[0].mime, "application/pdf", "{out:?}");
+        assert_eq!(out[0].mime, mime::APPLICATION_PDF, "{out:?}");
     }
 
     #[test]
@@ -404,7 +407,7 @@ JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZz4+ZW5kb2JqCg==\r\n\
             listed[0].name, "invoice.pdf",
             "the claim reached the listing: {listed:?}"
         );
-        assert_eq!(listed[0].mime, "application/pdf", "{listed:?}");
+        assert_eq!(listed[0].mime, mime::APPLICATION_PDF, "{listed:?}");
 
         let out = tempfile::tempdir().unwrap();
         let path = attach::save(&store, message_id, 0, out.path()).unwrap();
@@ -541,7 +544,7 @@ mod left_on_the_server {
             }
             message.attachments = vec![Attachment {
                 name: "report.pdf".to_owned(),
-                mime: "application/pdf".to_owned(),
+                mime: mail_domain::media_type::parse("application/pdf"),
                 size: 900,
                 content: PartContent::Remote {
                     section: "2".parse().unwrap(),

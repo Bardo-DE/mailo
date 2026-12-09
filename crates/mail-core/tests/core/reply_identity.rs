@@ -69,7 +69,10 @@ fn delivered(store: &SqliteStore, uidl: &str, to: &str) -> MessageId {
     )
     .expect("the message is absorbed");
     store
-        .message_by_rfc_id(account(), &format!("{uidl}@example.test"))
+        .message_by_rfc_id(
+            account(),
+            &mail_domain::RfcMessageId::parse(&format!("{uidl}@example.test")).unwrap(),
+        )
         .expect("the store answers")
         .expect("the message is stored")
 }

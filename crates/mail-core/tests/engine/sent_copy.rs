@@ -174,7 +174,7 @@ fn identity() -> Identity {
         account: acct_account(),
         from: Address {
             name: Some("Me".to_owned()),
-            email: "me@example.test".to_owned(),
+            email: "me@example.test".parse().unwrap(),
         },
         reply_to: None,
         signature: None,
@@ -185,7 +185,7 @@ fn identity() -> Identity {
 fn draft() -> Draft {
     let to = |email: &str| Address {
         name: None,
-        email: email.to_owned(),
+        email: email.parse().unwrap(),
     };
     Draft {
         id: DraftId::generate(),
@@ -313,17 +313,17 @@ fn compose(smtp: u16, imap: u16, sent_folder: bool) -> Sending {
     );
     let plan = AccountPlan {
         address: "me@example.test".to_owned(),
-        incoming: Incoming::Imap {
+        incoming: Incoming::Imap(Endpoint {
             host: "127.0.0.1".to_owned(),
             port: imap,
             tls: Tls::Plaintext,
-        },
+        }),
         // A loopback server that is no Gmail, so nothing files the copy but this client.
-        outgoing: Outgoing::Smtp {
+        outgoing: Outgoing::Smtp(Endpoint {
             host: "127.0.0.1".to_owned(),
             port: smtp,
             tls: Tls::Plaintext,
-        },
+        }),
         auth: AuthPlan::Password {
             username: Username::SameAsAddress,
             sasl: vec![SaslMech::Plain],

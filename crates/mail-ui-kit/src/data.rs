@@ -131,16 +131,16 @@ pub const LOCAL_FOLDERS: &str = "Local folders";
 fn fallback_plan(address: &str) -> AccountPlan {
     AccountPlan {
         address: address.to_owned(),
-        incoming: Incoming::Imap {
+        incoming: Incoming::Imap(Endpoint {
             host: "imap.example".to_owned(),
             port: 993,
             tls: Tls::Implicit,
-        },
-        outgoing: Outgoing::Smtp {
+        }),
+        outgoing: Outgoing::Smtp(Endpoint {
             host: "smtp.example".to_owned(),
             port: 465,
             tls: Tls::Implicit,
-        },
+        }),
         auth: AuthPlan::Password {
             username: Username::SameAsAddress,
             sasl: vec![SaslMech::Plain],

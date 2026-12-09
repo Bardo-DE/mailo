@@ -36,7 +36,9 @@ impl Identity {
                 Ok(Identity {
                     id: string(i, "id")?.into(),
                     address: Address {
-                        email: string(i, "email")?.to_owned(),
+                        email: string(i, "email")?
+                            .parse()
+                            .map_err(|e| malformed(format!("Identity/get: {e}")))?,
                         name: opt_string(i, "name")?
                             .filter(|n| !n.is_empty())
                             .map(str::to_owned),
@@ -53,16 +55,11 @@ impl Identity {
 /// `None` when neither exists. The server would refuse such a submission (`forbiddenFrom`), and
 /// sending as some other identity instead would put a From the user did not choose on the mail.
 pub fn choose_identity<'a>(identities: &'a [Identity], mail_from: &str) -> Option<&'a Identity> {
-    let exact = identities
-        .iter()
-        .find(|i| i.address.email.eq_ignore_ascii_case(mail_from));
+    let exact = identities.iter().find(|i| i.address.email == mail_from);
     exact.or_else(|| {
         let (_, domain) = mail_from.rsplit_once('@')?;
         identities.iter().find(|i| {
-            i.address
-                .email
-                .strip_prefix("*@")
-                .is_some_and(|d| d.eq_ignore_ascii_case(domain))
+            i.address.email.local() == "*" && i.address.email.domain().eq_ignore_ascii_case(domain)
         })
     })
 }

@@ -318,7 +318,7 @@ fn drawable(uri: &str) -> bool {
     let Some((mime, data)) = rest.split_once(";base64,") else {
         return false;
     };
-    mail_domain::embeddable(mime) == Some(mime)
+    mail_domain::embeddable(&mail_domain::media_type::parse(mime)) == Some(mime)
         && !data.is_empty()
         && data
             .bytes()

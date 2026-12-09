@@ -18,13 +18,13 @@ fn sent(n: u128, thread: ThreadId, date: i64) -> Message {
         date: at(date),
         from: Address {
             name: None,
-            email: "me@example.test".to_owned(),
+            email: "me@example.test".parse().unwrap(),
         },
         to: vec![Address {
             name: None,
-            email: "ada@example.test".to_owned(),
+            email: "ada@example.test".parse().unwrap(),
         }],
-        rfc_message_id: Some(format!("m{n}@example.test")),
+        rfc_message_id: mail_domain::RfcMessageId::parse(&format!("m{n}@example.test")),
         read: ReadState::Read,
         mailbox: MailboxRole::Sent,
         ..message(n)

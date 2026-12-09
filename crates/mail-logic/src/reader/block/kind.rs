@@ -7,6 +7,7 @@
 use super::limits::Reached;
 use super::style::{ParaStyle, RunStyle};
 use super::url::SafeUrl;
+use mail_domain::ContentId;
 
 /// How heavily the body is laid out, and whether it is a machine talking.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -145,15 +146,12 @@ pub enum ImgSrc {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Inlined {
     uri: String,
-    cid: String,
+    cid: ContentId,
 }
 
 impl Inlined {
-    pub(crate) fn new(uri: String, cid: &str) -> Self {
-        Self {
-            uri,
-            cid: cid.to_owned(),
-        }
+    pub(crate) fn new(uri: String, cid: ContentId) -> Self {
+        Self { uri, cid }
     }
 
     /// The `data:` URI.
@@ -164,7 +162,7 @@ impl Inlined {
     /// The `Content-ID` of the part the bytes came from, without angle brackets: untrusted, and
     /// only ever matched against the same message's parts. The composer reopens a draft's image
     /// by it, so the image goes out again under the name its HTML gives it.
-    pub fn cid(&self) -> &str {
+    pub fn cid(&self) -> &ContentId {
         &self.cid
     }
 }

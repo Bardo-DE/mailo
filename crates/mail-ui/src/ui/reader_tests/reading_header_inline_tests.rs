@@ -5,7 +5,7 @@ use mail_ui_reader::reading::header::{Detail, MessageHead, detail_at, shows_to};
 fn person(name: &str, email: &str) -> Address {
     Address {
         name: (!name.is_empty()).then(|| name.to_owned()),
-        email: email.to_owned(),
+        email: email.parse().unwrap(),
     }
 }
 
@@ -27,7 +27,7 @@ fn message(to: Vec<Address>, cc: Vec<Address>) -> Message {
         id: MessageId::generate(),
         thread: ThreadId::generate(),
         account: crate::ui::fixtures::acct_account(),
-        key: MessageKey::Rfc("m1@example.test".to_owned()),
+        key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("m1@example.test").unwrap()),
         date: jiff::Timestamp::now(),
         from: person("Bob", "bob@example.test"),
         reply_to: vec![],

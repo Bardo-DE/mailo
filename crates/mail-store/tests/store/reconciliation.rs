@@ -25,18 +25,18 @@ fn message(f: &Fixture, thread: ThreadId, key: &str, n: i64) -> Message {
     Message {
         id: MessageId::generate(),
         thread,
-        key: MessageKey::Rfc(key.to_owned()),
+        key: MessageKey::Rfc(mail_domain::RfcMessageId::parse(key).unwrap()),
         date: at(n),
         from: Address {
             name: None,
-            email: "sender@example.test".into(),
+            email: "sender@example.test".parse().unwrap(),
         },
         to: vec![Address {
             name: None,
-            email: "me@example.test".into(),
+            email: "me@example.test".parse().unwrap(),
         }],
         subject: format!("Subject {n}"),
-        rfc_message_id: Some(key.to_owned()),
+        rfc_message_id: mail_domain::RfcMessageId::parse(key),
         body: Body::Present {
             text: Some(format!("body {n}")),
             raw: blob(f, format!("raw {n}").as_bytes()),
@@ -606,7 +606,7 @@ mod remote_parts {
         let mut m = message(f, ThreadId::generate(), "big@example.test", 1);
         m.attachments = vec![Attachment {
             name: "report.pdf".into(),
-            mime: "application/pdf".into(),
+            mime: mail_domain::media_type::parse("application/pdf"),
             size: 12_000_000,
             content: PartContent::Remote {
                 section: "2".parse().unwrap(),

@@ -9,7 +9,7 @@
 //! and `gmail.com.evil.test` are not. Getting that wrong only produces a misleading warning here,
 //! but the same mistake in a security decision is how the wrong host gets trusted.
 
-use crate::account::{OAuthIssuer, Tls};
+use crate::account::{Endpoint, OAuthIssuer};
 use crate::state::MailboxRole;
 use serde::Deserialize;
 use std::sync::OnceLock;
@@ -64,10 +64,10 @@ pub struct Provider {
     pub consumer_tenant: Option<String>,
     /// Its IMAP server.
     #[serde(default)]
-    pub imap: Option<Server>,
+    pub imap: Option<Endpoint>,
     /// Its SMTP submission server.
     #[serde(default)]
-    pub smtp: Option<Server>,
+    pub smtp: Option<Endpoint>,
     /// The special-use folders to start from, before `LIST (SPECIAL-USE)` answers.
     #[serde(default)]
     pub folders: Vec<Folder>,
@@ -90,15 +90,6 @@ pub enum Passwords {
     AppOnly,
     /// Password authentication is switched off; the mailbox needs OAuth.
     Refused,
-}
-
-/// A mail server: where, and how the connection is secured.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Server {
-    pub host: String,
-    pub port: u16,
-    pub tls: Tls,
 }
 
 /// A folder path and the role it plays.
@@ -374,6 +365,7 @@ fn under(host: &str, domain: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::account::Tls;
 
     fn lower_domain(domain: &str) -> bool {
         !domain.is_empty()

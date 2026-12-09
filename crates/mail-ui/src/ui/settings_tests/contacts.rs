@@ -29,7 +29,7 @@ fn at(day: i64) -> jiff::Timestamp {
 fn addr(name: Option<&str>, email: &str) -> Address {
     Address {
         name: name.map(str::to_owned),
-        email: email.to_owned(),
+        email: email.parse().unwrap(),
     }
 }
 
@@ -39,7 +39,9 @@ fn message(n: u128, day: i64, mailbox: MailboxRole, from: Address, to: Vec<Addre
         id: MessageId::from_uuid(uuid::Uuid::from_u128(n)),
         thread: ThreadId::from_uuid(uuid::Uuid::from_u128(n + 1_000_000)),
         account: acct_account(),
-        key: MessageKey::Rfc(format!("m{n}@example.test")),
+        key: MessageKey::Rfc(
+            mail_domain::RfcMessageId::parse(&format!("m{n}@example.test")).unwrap(),
+        ),
         date: at(day),
         from,
         reply_to: vec![],

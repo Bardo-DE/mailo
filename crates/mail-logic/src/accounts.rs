@@ -247,7 +247,7 @@ impl<'a> IntoIterator for &'a Accounts {
 mod tests {
     use super::*;
     use mail_domain::id::account_id_from_uuid;
-    use mail_domain::{Incoming, Outgoing, SaslMech, Tls, Username};
+    use mail_domain::{Endpoint, Incoming, Outgoing, SaslMech, Tls, Username};
 
     fn id(n: u128) -> AccountId {
         account_id_from_uuid(uuid::Uuid::from_u128(0x4000_8000_0000_0000_0000 + n))
@@ -257,11 +257,11 @@ mod tests {
         AccountPlan {
             address: "a@example.test".to_owned(),
             incoming,
-            outgoing: Outgoing::Smtp {
+            outgoing: Outgoing::Smtp(Endpoint {
                 host: "smtp.example.test".to_owned(),
                 port: 465,
                 tls: Tls::Implicit,
-            },
+            }),
             auth: AuthPlan::Password {
                 username: Username::SameAsAddress,
                 sasl: vec![SaslMech::Plain],
@@ -271,11 +271,11 @@ mod tests {
     }
 
     fn imap() -> Incoming {
-        Incoming::Imap {
+        Incoming::Imap(Endpoint {
             host: "imap.example.test".to_owned(),
             port: 993,
             tls: Tls::Implicit,
-        }
+        })
     }
 
     #[test]

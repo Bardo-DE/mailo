@@ -24,7 +24,7 @@ fn at(n: i64) -> Timestamp {
 fn addr(name: Option<&str>, email: &str) -> Address {
     Address {
         name: name.map(str::to_owned),
-        email: email.to_owned(),
+        email: email.parse().unwrap(),
     }
 }
 
@@ -52,11 +52,11 @@ fn seeded(outgoing: Outgoing) -> SqliteStore {
 }
 
 fn smtp() -> Outgoing {
-    Outgoing::Smtp {
+    Outgoing::Smtp(Endpoint {
         host: "smtp.example.test".to_owned(),
         port: 465,
         tls: Tls::Implicit,
-    }
+    })
 }
 
 /// What a message is, for [`message`].
@@ -103,7 +103,7 @@ fn message(store: &SqliteStore, stored: Stored<'_>) -> MessageId {
         .attachment
         .map(|bytes| Attachment {
             name: "plan.pdf".to_owned(),
-            mime: "application/pdf".to_owned(),
+            mime: mail_domain::media_type::parse("application/pdf"),
             size: bytes.len() as u64,
             content: PartContent::Held(store.blobs().put(bytes).unwrap()),
             inline: Inline::Attached,
@@ -114,7 +114,7 @@ fn message(store: &SqliteStore, stored: Stored<'_>) -> MessageId {
         id,
         thread: ThreadId::generate(),
         account: account(),
-        key: MessageKey::Rfc(rfc.clone()),
+        key: MessageKey::Rfc(mail_domain::RfcMessageId::parse(&rfc).unwrap()),
         date: at(0),
         from: stored.from,
         reply_to: vec![],
@@ -124,7 +124,7 @@ fn message(store: &SqliteStore, stored: Stored<'_>) -> MessageId {
         subject: "lunch on friday".to_owned(),
         in_reply_to: None,
         references: vec![],
-        rfc_message_id: Some(rfc),
+        rfc_message_id: mail_domain::RfcMessageId::parse(&rfc),
         read: ReadState::Unread,
         star: Star::Unstarred,
         flag: mail_domain::Hue::Red,
@@ -422,13 +422,7 @@ fn a_redirect_that_cannot_go_as_it_came_is_refused() {
     let store = seeded(smtp());
     let id = message(&store, Stored::default());
     assert!(matches!(
-        compose::redirect(
-            &store,
-            id,
-            &[addr(None, " ")],
-            jiff::SignedDuration::ZERO,
-            at(10)
-        ),
+        compose::redirect(&store, id, &[], jiff::SignedDuration::ZERO, at(10)),
         Err(CoreError::Mime(_))
     ));
     assert!(store.outbox_due(account(), at(20)).unwrap().is_empty());

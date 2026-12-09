@@ -48,7 +48,7 @@ fn new_row_id(identity: IdentityId) -> String {
 fn heading(identity: &Identity) -> String {
     match identity.from.name.as_deref().map(str::trim) {
         Some(name) if !name.is_empty() => format!("{name} <{}>", identity.from.email),
-        _ => identity.from.email.clone(),
+        _ => identity.from.email.to_string(),
     }
 }
 

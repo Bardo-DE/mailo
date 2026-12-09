@@ -289,7 +289,7 @@ mod tests {
         ThreadSummary {
             from: Address {
                 name: None,
-                email: "a@b.test".into(),
+                email: "a@b.test".parse().unwrap(),
             },
             ..mail_domain::testing::summary()
         }

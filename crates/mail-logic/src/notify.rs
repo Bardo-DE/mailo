@@ -318,11 +318,13 @@ mod tests {
             id: MessageId::from_uuid(uuid::Uuid::from_u128(0x9000 + n)),
             thread: ThreadId::from_uuid(uuid::Uuid::from_u128(0x7000 + n)),
             account: account(),
-            key: MessageKey::Rfc(format!("m{n}@example.test")),
+            key: MessageKey::Rfc(
+                mail_domain::RfcMessageId::parse(&format!("m{n}@example.test")).unwrap(),
+            ),
             date: at(12),
             from: Address {
                 name: (!from.0.is_empty()).then(|| from.0.to_owned()),
-                email: from.1.to_owned(),
+                email: from.1.parse().unwrap(),
             },
             reply_to: Vec::new(),
             to: Vec::new(),
@@ -344,7 +346,10 @@ mod tests {
 
     #[test]
     fn only_new_unread_inbox_mail_from_someone_else_is_announced() {
-        let own = Own::new(["Me@Example.test", "alias@example.test"]);
+        let own = Own::new([
+            "Me@Example.test".parse().unwrap(),
+            "alias@example.test".parse().unwrap(),
+        ]);
         let floor = at(9);
         let now = at(13);
         let base = message(1, ("Ada", "ada@example.test"), "lunch");
@@ -388,13 +393,13 @@ mod tests {
             ),
             (
                 "from my own address, in another case",
-                with(&|m| m.from.email = "ME@example.TEST".to_owned()),
+                with(&|m| m.from.email = "ME@example.TEST".parse().unwrap()),
                 inactive,
                 Verdict::Quiet(Quiet::FromSelf),
             ),
             (
                 "from another identity of mine",
-                with(&|m| m.from.email = "alias@example.test".to_owned()),
+                with(&|m| m.from.email = "alias@example.test".parse().unwrap()),
                 inactive,
                 Verdict::Quiet(Quiet::FromSelf),
             ),
@@ -434,8 +439,8 @@ mod tests {
 
     #[test]
     fn vips_only_lets_a_vip_s_mail_through_and_holds_back_everyone_else_s() {
-        let own = Own::new(["me@example.test"]);
-        let vips = Heard::Only(Vips::new(["Dana@Example.test"]));
+        let own = Own::new(["me@example.test".parse().unwrap()]);
+        let vips = Heard::Only(Vips::new(["Dana@Example.test".parse().unwrap()]));
         let dana = message(1, ("Dana", "dana@example.test"), "plans");
         let ada = message(2, ("Ada", "ada@example.test"), "lunch");
         let read = Message {

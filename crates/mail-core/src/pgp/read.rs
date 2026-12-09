@@ -71,7 +71,7 @@ pub fn open_message(
             .to
             .iter()
             .chain(&message.cc)
-            .map(|a| a.email.clone())
+            .map(|a| a.email.to_string())
             .collect();
         // What gossip teaches is a convenience; failing to record it is no reason not to show
         // the message.

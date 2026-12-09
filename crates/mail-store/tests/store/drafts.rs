@@ -35,7 +35,7 @@ fn both() -> Both {
 fn addr(email: &str) -> Address {
     Address {
         name: None,
-        email: email.to_owned(),
+        email: email.parse().unwrap(),
     }
 }
 
@@ -227,12 +227,12 @@ fn ingest_one(b: &Both) -> MessageId {
     let message = Message {
         id: MessageId::generate(),
         thread,
-        key: MessageKey::Rfc("original@example.test".to_owned()),
+        key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("original@example.test").unwrap()),
         date: at(0),
         from: addr("sender@example.test"),
         to: vec![addr("me@example.test")],
         subject: "the thing".to_owned(),
-        rfc_message_id: Some("original@example.test".to_owned()),
+        rfc_message_id: mail_domain::RfcMessageId::parse("original@example.test"),
         body: Body::Present {
             text: Some("hello".to_owned()),
             raw,

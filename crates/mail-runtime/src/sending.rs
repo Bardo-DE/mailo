@@ -18,7 +18,9 @@ pub use settle::{Login, Mark, Outcome, Settled, Then, settle};
 
 use crate::RuntimeError;
 use jiff::Timestamp;
-use mail_domain::{AccountPlan, DraftId, Incoming, Outgoing, ProtoOp, Retry, Retryable, SendState};
+use mail_domain::{
+    AccountPlan, DraftId, Endpoint, Incoming, Outgoing, ProtoOp, Retry, Retryable, SendState,
+};
 use std::time::Duration;
 
 /// How long a message waits when the server will not take mail from the account over the
@@ -59,8 +61,8 @@ pub fn sent_copy(plan: &AccountPlan, sent_folder: Option<String>) -> SentCopy {
             SentCopy::Server
         }
         (Incoming::Pop3 { .. } | Incoming::Local, _) => SentCopy::Here,
-        (Incoming::Imap { .. }, Outgoing::Graph) => SentCopy::Server,
-        (Incoming::Imap { .. }, Outgoing::Smtp { host, .. }) => {
+        (Incoming::Imap(_), Outgoing::Graph) => SentCopy::Server,
+        (Incoming::Imap(_), Outgoing::Smtp(Endpoint { host, .. })) => {
             if mail_domain::presets::files_sent_itself(host) {
                 SentCopy::Server
             } else {

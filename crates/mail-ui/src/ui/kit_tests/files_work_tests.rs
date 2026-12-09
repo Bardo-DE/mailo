@@ -353,7 +353,8 @@ fn counts_are_read_with_their_thousands_apart() {
 #[test]
 fn the_export_opens_on_the_search_or_the_place_being_shown() {
     let mut shell = Shell::default();
-    let place = |shell: &Shell| shell.places[shell.selected].name.clone();
+    let place =
+        |shell: &Shell| mail_ui_kit::view::place_name(&shell.places[shell.selected]).to_owned();
     assert_eq!(place(&shell), "Inbox");
     assert_eq!(prefill(&shell), "inbox");
     for (name, wanted) in [
@@ -366,7 +367,7 @@ fn the_export_opens_on_the_search_or_the_place_being_shown() {
         let index = shell
             .places
             .iter()
-            .position(|one| one.name == name)
+            .position(|one| mail_ui_kit::view::place_name(one) == name)
             .unwrap_or_else(|| panic!("no place {name}"));
         shell.select(index);
         assert_eq!(prefill(&shell), wanted, "{name}");

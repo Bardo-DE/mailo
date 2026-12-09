@@ -302,7 +302,7 @@ mod keys {
                 account: acct_account(),
                 from: Address {
                     name: None,
-                    email: "alias@example.test".to_owned(),
+                    email: "alias@example.test".parse().unwrap(),
                 },
                 reply_to: None,
                 signature: None,
@@ -393,7 +393,7 @@ mod sending {
             account: acct_account(),
             from: Address {
                 name: Some("Me".to_owned()),
-                email: ME.to_owned(),
+                email: ME.parse().unwrap(),
             },
             ..mail_domain::testing::identity()
         }

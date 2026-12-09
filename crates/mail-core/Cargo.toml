@@ -47,6 +47,7 @@ mail-logic.workspace = true
 mail-store.workspace = true
 # The OpenPGP and S/MIME halves are features of the library; this crate uses both.
 mail-mime.workspace = true
+mime.workspace = true
 email-headers.workspace = true
 email-crypto = { workspace = true, features = ["openpgp", "smime"] }
 mail-archive.workspace = true

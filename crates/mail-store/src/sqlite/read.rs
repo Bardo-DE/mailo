@@ -1,12 +1,12 @@
 //! Reading threads and messages back out.
 
 use super::SqliteStore;
-use super::row::{json, time, uuid};
+use super::row::{email, json, time, uuid};
 use crate::StoreError;
 use mail_domain::{
     Address, Attachment, Attachments, BlobId, Body, FollowUp, Hue, LabelId, MailboxRole,
-    MailboxSet, Message, MessageId, MessageKey, Mute, Pin, ReadState, Snooze, Star, Thread,
-    ThreadId, ThreadSummary,
+    MailboxSet, Message, MessageId, MessageKey, Mute, Pin, ReadState, RfcMessageId, Snooze, Star,
+    Thread, ThreadId, ThreadSummary,
 };
 use rusqlite::{Connection, Row, params};
 use std::collections::HashMap;
@@ -68,7 +68,7 @@ impl SqliteStore {
             snippet: row.get::<_, String>(3)?,
             from: Address {
                 name: row.get::<_, Option<String>>(4)?,
-                email: row.get::<_, String>(5)?,
+                email: email("ThreadSummary.from", &row.get::<_, String>(5)?)?,
             },
             participants: json("participants", &row.get::<_, String>(6)?)?,
             recipients: json("recipients", &row.get::<_, String>(7)?)?,
@@ -114,7 +114,10 @@ impl SqliteStore {
                 id: uuid("LabelId", &id).map(LabelId::from_uuid)?,
                 account: account.clone(),
                 name,
-                color,
+                color: color
+                    .as_deref()
+                    .map(|text| json::<Hue>("Hue", text))
+                    .transpose()?,
                 origin: json("LabelOrigin", &origin)?,
             });
         }
@@ -240,6 +243,19 @@ impl SqliteStore {
     }
 }
 
+/// A stored `Message-ID` column, which was written from an [`RfcMessageId`] and so parses back; one
+/// that does not is a corrupt row.
+fn rfc_id(what: &str, stored: Option<String>) -> Result<Option<RfcMessageId>, StoreError> {
+    stored
+        .map(|text| {
+            RfcMessageId::parse(&text).ok_or_else(|| StoreError::Decode {
+                what: what.to_owned(),
+                why: format!("not a usable Message-ID: {text:?}"),
+            })
+        })
+        .transpose()
+}
+
 /// A message from a `MESSAGE_COLUMNS` row whose id is already decoded, with its labels.
 fn message_from(id: MessageId, row: &Row<'_>, labels: Vec<LabelId>) -> Result<Message, StoreError> {
     let recipients: Recipients = json("Message.recipients", &row.get::<_, String>(7)?)?;
@@ -254,16 +270,16 @@ fn message_from(id: MessageId, row: &Row<'_>, labels: Vec<LabelId>) -> Result<Me
         date: time("Message.date", &row.get::<_, String>(4)?)?,
         from: Address {
             name: row.get::<_, Option<String>>(5)?,
-            email: row.get::<_, String>(6)?,
+            email: email("Message.from", &row.get::<_, String>(6)?)?,
         },
         reply_to: recipients.reply_to,
         to: recipients.to,
         cc: recipients.cc,
         bcc: recipients.bcc,
         subject: row.get::<_, String>(8)?,
-        in_reply_to: row.get::<_, Option<String>>(9)?,
+        in_reply_to: rfc_id("Message.in_reply_to", row.get::<_, Option<String>>(9)?)?,
         references: json("Message.references", &row.get::<_, String>(10)?)?,
-        rfc_message_id: row.get::<_, Option<String>>(11)?,
+        rfc_message_id: rfc_id("Message.rfc_message_id", row.get::<_, Option<String>>(11)?)?,
         read: json("ReadState", &row.get::<_, String>(12)?)?,
         star: json("Star", &row.get::<_, String>(13)?)?,
         flag: json("Hue", &row.get::<_, String>(18)?)?,

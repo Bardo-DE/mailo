@@ -256,7 +256,7 @@ pub fn pick_slash(page: &mut Page, key: &str, today: &str) -> Picked {
 
 /// The draft's image `cid` at the caret, in place of the selection when there is one, as one
 /// undo step: a picture picked, dropped or pasted.
-pub(crate) fn insert_image(page: &mut Page, cid: &str) {
+pub(crate) fn insert_image(page: &mut Page, cid: &mail_domain::ContentId) {
     let caret = page.session.caret.pos;
     let (at, ops) = match page.selection {
         Some(range) => {

@@ -52,23 +52,23 @@ fn put(store: &SqliteStore, sender: &str, headers: &str, held: Held) -> ThreadId
         id,
         thread: ThreadId::generate(),
         account: acct_account(),
-        key: MessageKey::Rfc(rfc.clone()),
+        key: MessageKey::Rfc(mail_domain::RfcMessageId::parse(&rfc).unwrap()),
         date: jiff::Timestamp::now(),
         from: Address {
             name: Some("News".to_owned()),
-            email: sender.to_owned(),
+            email: sender.parse().unwrap(),
         },
         reply_to: vec![],
         to: vec![Address {
             name: None,
-            email: "me@example.test".to_owned(),
+            email: "me@example.test".parse().unwrap(),
         }],
         cc: vec![],
         bcc: vec![],
         subject: "news".to_owned(),
         in_reply_to: None,
         references: vec![],
-        rfc_message_id: Some(rfc.clone()),
+        rfc_message_id: mail_domain::RfcMessageId::parse(&rfc),
         read: ReadState::Unread,
         star: Star::Unstarred,
         flag: mail_domain::Hue::Red,
@@ -116,7 +116,7 @@ fn put(store: &SqliteStore, sender: &str, headers: &str, held: Held) -> ThreadId
 fn address(email: &str) -> Address {
     Address {
         name: None,
-        email: email.to_owned(),
+        email: email.parse().unwrap(),
     }
 }
 

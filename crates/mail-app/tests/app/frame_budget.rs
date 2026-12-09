@@ -89,11 +89,11 @@ fn generated() -> (SqliteStore, tempfile::TempDir) {
                     ThreadId::generate()
                 },
                 account: acct_account(),
-                key: MessageKey::Rfc(key.clone()),
+                key: MessageKey::Rfc(mail_domain::RfcMessageId::parse(&key).unwrap()),
                 date: at(n),
                 from: Address {
                     name: Some(format!("Sender {}", n % 97)),
-                    email: format!("s{}@example.test", n % 97),
+                    email: format!("s{}@example.test", n % 97).parse().unwrap(),
                 },
                 reply_to: vec![],
                 to: vec![],
@@ -102,7 +102,7 @@ fn generated() -> (SqliteStore, tempfile::TempDir) {
                 subject: format!("message {n} about quarterly widgets"),
                 in_reply_to: None,
                 references: vec![],
-                rfc_message_id: Some(key.clone()),
+                rfc_message_id: mail_domain::RfcMessageId::parse(&key),
                 read: if n % 3 == 0 {
                     ReadState::Unread
                 } else {

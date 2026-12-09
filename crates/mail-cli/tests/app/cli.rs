@@ -40,11 +40,13 @@ fn seeded() -> (Arc<SqliteStore>, tempfile::TempDir, ThreadId) {
             id: MessageId::from_uuid(uuid::Uuid::from_u128(0x9000 + i as u128)),
             thread,
             account: acct_account(),
-            key: MessageKey::Rfc(format!("m{i}@example.test")),
+            key: MessageKey::Rfc(
+                mail_domain::RfcMessageId::parse(&format!("m{i}@example.test")).unwrap(),
+            ),
             date: Timestamp::from_second(1_700_000_000 + i as i64 * 3600).unwrap(),
             from: Address {
                 name: Some(format!("Sender {i}")),
-                email: format!("s{i}@example.test"),
+                email: format!("s{i}@example.test").parse().unwrap(),
             },
             reply_to: vec![],
             to: vec![],
@@ -53,7 +55,7 @@ fn seeded() -> (Arc<SqliteStore>, tempfile::TempDir, ThreadId) {
             subject: (*subject).to_owned(),
             in_reply_to: None,
             references: vec![],
-            rfc_message_id: Some(format!("m{i}@example.test")),
+            rfc_message_id: mail_domain::RfcMessageId::parse(&format!("m{i}@example.test")),
             read: if i == 0 {
                 ReadState::Unread
             } else {
@@ -441,9 +443,7 @@ mod manual_setup {
             .unwrap();
         match plan.incoming {
             Incoming::Pop3 {
-                host,
-                port,
-                tls,
+                endpoint: Endpoint { host, port, tls },
                 leave,
             } => {
                 assert_eq!((host.as_str(), port), ("pop.example.edu", 1995));
@@ -473,7 +473,7 @@ mod manual_setup {
             .plan
             .unwrap();
         match plan.incoming {
-            Incoming::Imap { host, port, tls } => {
+            Incoming::Imap(Endpoint { host, port, tls }) => {
                 assert_eq!(host, "imap.nowhere.example");
                 assert_eq!(port, 993);
                 // Never StartTls and never Plaintext: an opportunistic upgrade is strippable.
@@ -640,7 +640,7 @@ mod microsoft {
         // cleartext.
         let preset = mail_domain::presets::microsoft_preset("me@yourcompany.example", now());
         match preset.plan.outgoing {
-            Outgoing::Smtp { host, port, tls } => {
+            Outgoing::Smtp(Endpoint { host, port, tls }) => {
                 assert_eq!(host, "smtp.office365.com");
                 assert_eq!(port, 587);
                 assert_eq!(tls, Tls::StartTlsRequired);
@@ -1056,7 +1056,7 @@ mod jmap_setup {
             .unwrap();
         assert!(matches!(
             plan.incoming,
-            Incoming::Jmap { ref session, .. } if session == "https://jmap.example.test/.well-known/jmap"
+            Incoming::Jmap { ref session, .. } if session.as_str() == "https://jmap.example.test/.well-known/jmap"
         ));
         assert_eq!(plan.outgoing, Outgoing::Jmap);
     }

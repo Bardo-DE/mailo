@@ -149,7 +149,7 @@ fn generic_rows() -> Vec<ImapRow> {
         ),
         (
             "an address is a sender's address",
-            Filter::FromAddress("ada@example.test".to_owned()),
+            Filter::FromAddress("ada@example.test".parse().unwrap()),
             Ok((
                 inbox_archive.clone(),
                 "a1 UID SEARCH FROM \"ada@example.test\"\r\n",
@@ -585,7 +585,7 @@ fn jmap_carries_the_query_whole_as_a_filter_tree() {
         ),
         (
             "an address is a sender's address",
-            Filter::FromAddress("ada@example.test".to_owned()),
+            Filter::FromAddress("ada@example.test".parse().unwrap()),
             Ok(json!({ "from": "ada@example.test" })),
         ),
         (
@@ -745,7 +745,7 @@ fn graph_uses_filter_for_state_and_search_for_words_never_both() {
         ),
         (
             "an address is a sender's address",
-            Filter::FromAddress("ada@example.test".to_owned()),
+            Filter::FromAddress("ada@example.test".parse().unwrap()),
             Ok(everywhere(GraphQuery::Search("from:\"ada@example.test\"".to_owned()))),
         ),
         (

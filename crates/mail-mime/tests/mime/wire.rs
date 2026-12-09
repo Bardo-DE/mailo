@@ -18,7 +18,7 @@ fn attached(name: &str, mime: &str) -> (PendingAttachment, (BlobId, Vec<u8>)) {
     (
         PendingAttachment {
             name: name.to_owned(),
-            mime: mime.to_owned(),
+            mime: mail_domain::media_type::parse(mime),
             blob,
             cid: None,
         },
@@ -260,6 +260,16 @@ fn a_long_references_list_folds_and_keeps_every_id() {
     let parsed = parse(&built).unwrap();
     let mut want = references;
     want.push("parent@example.test".to_owned());
-    assert_eq!(parsed.references, want);
-    assert_eq!(parsed.in_reply_to.as_deref(), Some("parent@example.test"));
+    assert_eq!(
+        parsed
+            .references
+            .iter()
+            .map(|id| id.as_str())
+            .collect::<Vec<_>>(),
+        want
+    );
+    assert_eq!(
+        parsed.in_reply_to.as_ref().map(|id| id.as_str()),
+        Some("parent@example.test")
+    );
 }

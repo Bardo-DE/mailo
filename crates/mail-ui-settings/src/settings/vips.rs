@@ -93,7 +93,7 @@ pub fn VipsPage() -> Element {
             Vec::new()
         }
     };
-    let vips = Vips::new(listed.iter().map(|vip| vip.address.clone()));
+    let vips = Vips::new(listed.iter().filter_map(|vip| vip.address.parse().ok()));
     let pins: Vec<Pinned> = try_consume_context::<mail_ui_kit::space::Handle>()
         .map(|handle| {
             handle
@@ -231,7 +231,7 @@ mod tests {
             person("Ada", "ada@example.test"),
         ];
         assert_eq!(
-            suggested(&pins, &Vips::new(["bob@example.test"])),
+            suggested(&pins, &Vips::new(["bob@example.test".parse().unwrap()])),
             [
                 ("Ada".to_owned(), "ada@example.test".to_owned()),
                 ("Dana".to_owned(), "dana@example.test".to_owned()),

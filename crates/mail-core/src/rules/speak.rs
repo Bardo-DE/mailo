@@ -9,7 +9,7 @@
 use super::guard;
 use crate::error::{CoreError, Logged};
 use jiff::Timestamp;
-use mail_domain::{Address, MessageId, ReplyScope, RuleAction};
+use mail_domain::{Address, EmailAddress, MessageId, ReplyScope, RuleAction};
 use mail_logic::arrival::{ArrivalEffect, DraftRequest};
 use mail_logic::compose::Leaves;
 use mail_logic::own::Own;
@@ -77,18 +77,20 @@ fn forward(
 ) -> Result<(), CoreError> {
     let message = store.message(one.message)?;
     // Never back to whoever sent it: two people's rules forwarding to each other would loop.
-    if message.from.email.eq_ignore_ascii_case(to.trim()) {
-        return Ok(());
-    }
     // A rule written before the address was checked: not a thing to hand a server.
     if RuleAction::forward(to).is_err() {
+        return Ok(());
+    }
+    let Ok(to) = to.trim().parse::<EmailAddress>() else {
+        return Ok(());
+    };
+    if message.from.email == to {
         return Ok(());
     }
     if guard::guard(store, one, &message, own, occasion, now).is_err() {
         return Ok(());
     }
-    let draft =
-        crate::compose::draft_forward(store, one.message, &[Address::new(to.trim())], "", now)?;
+    let draft = crate::compose::draft_forward(store, one.message, &[Address::new(to)], "", now)?;
     send(store, draft, now)
 }
 

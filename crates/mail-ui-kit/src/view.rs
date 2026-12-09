@@ -20,9 +20,33 @@ use ui_components::prelude::*;
 use ui_components::style::appearance::peek::PeekMode;
 
 pub use mail_client::conversation::{
-    Place, Source, default_places, find_place, folder_filter, folder_of, is_label_place, is_vips,
-    own_places, place_key, places_with, saved_of, saved_place, scoped_unread_filter, unread_filter,
+    OwnPlace, Place, PlaceId, Source, default_places, find_place, folder_filter, folder_of,
+    is_label_place, is_vips, own_places, places_with, saved_of, saved_place, scoped_unread_filter,
+    unread_filter,
 };
+
+/// What a place is called in the window: mailo's own places by the window's copy, a label, folder
+/// or saved view by the name the person gave it.
+pub fn place_name(place: &Place) -> &str {
+    match &place.id {
+        PlaceId::Own(own) => match own {
+            OwnPlace::Inbox => copy::titles::INBOX,
+            OwnPlace::Starred => copy::titles::STARRED,
+            OwnPlace::Snoozed => copy::titles::SNOOZED,
+            OwnPlace::Archive => copy::titles::ARCHIVE,
+            OwnPlace::Sent => copy::titles::SENT,
+            OwnPlace::Drafts => copy::titles::DRAFTS,
+            OwnPlace::Scheduled => copy::titles::SCHEDULED,
+            OwnPlace::Spam => copy::titles::SPAM,
+            OwnPlace::Trash => copy::titles::TRASH,
+            OwnPlace::Pinned => copy::titles::PINNED,
+            OwnPlace::Waiting => copy::titles::WAITING,
+            OwnPlace::History => copy::titles::HISTORY,
+            OwnPlace::Vips => copy::titles::VIPS,
+        },
+        PlaceId::Label(_) | PlaceId::Folder(_) | PlaceId::View(_) => &place.name,
+    }
+}
 
 /// The place to have chosen once the places are `next`, the window having had `was` with `selected`
 /// chosen: the same place, found again by its source. A place that has gone leaves the choice at
@@ -154,8 +178,8 @@ pub const NEWEST_FIRST: Sort = Sort {
 pub enum SortKept {
     /// A saved view, with its new order, to be kept again in the client.
     View(View),
-    /// One of mailo's places, a label or a folder, by its key, for `window.sorts`.
-    Place(String, Sort),
+    /// One of mailo's places, a label or a folder, by its id, for `window.sorts`.
+    Place(PlaceId, Sort),
 }
 
 /// Whether the list toolbar's ⋯ menu is open.
@@ -546,10 +570,10 @@ pub struct Shell {
     /// of single messages ([`Self::threading`]). `None` shows the conversation whole. Belongs to
     /// the open conversation: [`Self::open`], [`Self::select`] and [`Self::close`] drop it.
     pub focus: Option<MessageId>,
-    /// The places listed a message to a row, by [`mail_logic::conversation::place_key`]: the window's
+    /// The places listed a message to a row, by [`PlaceId`]: the window's
     /// `window.single_messages`, which the window keeps in step with the file. A saved view keeps
     /// its own choice in the view ([`mail_logic::conversation::threading_of`]).
-    pub single: Vec<String>,
+    pub single: Vec<PlaceId>,
     /// The sidebar list the open thread was opened from, if one was. The sidebar has one
     /// selected row: that list's row for the thread while this holds, the place otherwise.
     pub from_side: Option<SideList>,
@@ -611,10 +635,10 @@ pub struct Shell {
     pub account: Option<AccountId>,
     /// How this page's rows are grouped. Not a client query.
     pub group: GroupByDate,
-    /// The order chosen for each place's list, by [`place_key`]: `window.sorts` in
+    /// The order chosen for each place's list, by [`PlaceId`]: `window.sorts` in
     /// `settings.toml`, held here so [`Self::query`] stays a function of the shell. A saved view
     /// keeps its own on the view.
-    pub sorts: std::collections::BTreeMap<String, Sort>,
+    pub sorts: std::collections::BTreeMap<PlaceId, Sort>,
     /// Whether a row draws a line of its latest message.
     pub snippets: Snippets,
     /// Whether a row draws its labels.
@@ -954,11 +978,7 @@ impl Shell {
         };
         match saved_of(place) {
             Some(view) => view.sort,
-            None => self
-                .sorts
-                .get(&place_key(place))
-                .copied()
-                .unwrap_or(NEWEST_FIRST),
+            None => self.sorts.get(&place.id).copied().unwrap_or(NEWEST_FIRST),
         }
     }
 
@@ -985,9 +1005,9 @@ impl Shell {
             view.sort = sort;
             return Some(SortKept::View(view.as_ref().clone()));
         }
-        let key = place_key(place);
-        self.sorts.insert(key.clone(), sort);
-        Some(SortKept::Place(key, sort))
+        let id = place.id.clone();
+        self.sorts.insert(id.clone(), sort);
+        Some(SortKept::Place(id, sort))
     }
 
     /// Put back the order `kept` changed, `previous` being the one the list had, when the choice
@@ -1003,11 +1023,11 @@ impl Shell {
                     }
                 }
             }
-            SortKept::Place(key, _) if previous == NEWEST_FIRST => {
-                self.sorts.remove(key);
+            SortKept::Place(id, _) if previous == NEWEST_FIRST => {
+                self.sorts.remove(id);
             }
-            SortKept::Place(key, _) => {
-                self.sorts.insert(key.clone(), previous);
+            SortKept::Place(id, _) => {
+                self.sorts.insert(id.clone(), previous);
             }
         }
     }
@@ -1706,7 +1726,7 @@ mod composer_tests {
     fn addr(name: Option<&str>, email: &str) -> Address {
         Address {
             name: name.map(str::to_owned),
-            email: email.to_owned(),
+            email: email.parse().unwrap(),
         }
     }
 
@@ -1836,7 +1856,7 @@ mod listing_tests {
             let index = shell
                 .places
                 .iter()
-                .position(|p| p.name == place)
+                .position(|p| place_name(p) == place)
                 .unwrap_or_else(|| panic!("{name}: there is no {place} place"));
             shell.select(index);
             shell.search = search.to_owned();
@@ -1862,7 +1882,7 @@ mod listing_tests {
             assert!(
                 !matches!(shell.listing(50), Listing::Drafts),
                 "{} stopped listing threads",
-                place.name
+                place_name(place)
             );
         }
     }
@@ -1891,7 +1911,7 @@ mod listing_tests {
     #[test]
     fn a_place_kept_a_message_to_a_row_lists_messages() {
         let mut shell = Shell {
-            single: vec!["place:Inbox".to_owned(), "place:Waiting".to_owned()],
+            single: vec![PlaceId::INBOX, PlaceId::Own(OwnPlace::Waiting)],
             ..Shell::default()
         };
         let inbox = shell.query(50);
@@ -1945,7 +1965,7 @@ mod listing_tests {
             shell
                 .places
                 .iter()
-                .position(|p| p.name == name)
+                .position(|p| place_name(p) == name)
                 .unwrap_or_else(|| panic!("there is no {name} place"))
         };
         let unread = Filter::Read(ReadState::Unread);
@@ -2102,7 +2122,7 @@ mod keyboard {
             subject: "lunch".to_owned(),
             from: Address {
                 name: None,
-                email: "ada@example.test".to_owned(),
+                email: "ada@example.test".parse().unwrap(),
             },
             last_date: jiff::civil::date(2026, 9, 22)
                 .at(0, 0, 0, 0)

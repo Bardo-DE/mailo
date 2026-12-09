@@ -26,16 +26,16 @@ fn sqlite() -> SqliteStore {
 
 fn kept(key: &str, n: i64, raw: BlobId, labels: &[&str]) -> Kept {
     Kept {
-        key: MessageKey::Rfc(key.to_owned()),
+        key: MessageKey::Rfc(mail_domain::RfcMessageId::parse(key).unwrap()),
         raw,
         message: Message {
             id: MessageId::generate(),
             thread: ThreadId::generate(),
             account: acct_account(),
-            key: MessageKey::Rfc(key.to_owned()),
+            key: MessageKey::Rfc(mail_domain::RfcMessageId::parse(key).unwrap()),
             date: at(n),
             subject: format!("Subject {n}"),
-            rfc_message_id: Some(key.to_owned()),
+            rfc_message_id: mail_domain::RfcMessageId::parse(key),
             read: ReadState::Read,
             mailbox: MailboxRole::Archive,
             body: Body::Present {
@@ -117,12 +117,18 @@ fn run(store: &dyn Store, raws: [BlobId; 2]) -> Vec<(String, usize, usize)> {
     assert_eq!(added(&second), 0, "nothing is kept twice");
     assert!(
         store
-            .holds(acct_account(), &MessageKey::Rfc("a@x".into()))
+            .holds(
+                acct_account(),
+                &MessageKey::Rfc(mail_domain::RfcMessageId::parse("a@x").unwrap())
+            )
             .unwrap()
     );
     assert!(
         !store
-            .holds(acct_account(), &MessageKey::Rfc("c@x".into()))
+            .holds(
+                acct_account(),
+                &MessageKey::Rfc(mail_domain::RfcMessageId::parse("c@x").unwrap())
+            )
             .unwrap()
     );
     held(store)

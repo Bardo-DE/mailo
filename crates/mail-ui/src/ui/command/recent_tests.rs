@@ -138,7 +138,7 @@ fn each_draft_is_named_by_what_is_in_it_and_an_empty_or_gone_one_is_left_out() {
     let mut today = Today::default();
     let ada = Address {
         name: Some("Ada Lovelace".to_owned()),
-        email: "ada@example.test".to_owned(),
+        email: "ada@example.test".parse().unwrap(),
     };
     let long = "A note about the offsite that runs on well past forty characters";
     let named = parked(&store, &mut today, "Offsite plans", &[], "", 1);

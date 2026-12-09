@@ -24,7 +24,7 @@ use crate::error::CoreError;
 use crate::error::Logged;
 use jiff::Timestamp;
 use mail_domain::AccountId;
-use mail_domain::{Message, MessageId};
+use mail_domain::{EmailAddress, Message, MessageId};
 use mail_logic::own::Own;
 use mail_store::{SqliteStore, Store as _};
 use std::collections::HashSet;
@@ -188,15 +188,22 @@ fn followed_messages(
 
 /// Every address the user sends from: each account's own, and each identity's.
 pub fn own_addresses(store: &SqliteStore) -> Result<Own, CoreError> {
-    let mut addresses: Vec<String> = Vec::new();
+    let mut addresses: Vec<EmailAddress> = Vec::new();
     for account in store.list_accounts()? {
-        addresses.push(account.address);
+        // An address the store holds that is no address is not one the user writes from.
+        addresses.extend(account.address.parse());
         // An unreadable plan still has its address; the identities are a bonus.
         if let Ok(plan) = account.plan {
             addresses.extend(plan.identities.into_iter().map(|i| i.from.email));
         }
     }
-    addresses.extend(store.identity_addresses()?);
+    addresses.extend(
+        store
+            .identity_addresses()?
+            .iter()
+            // Text that is no address names no mailbox: it can match or reach nobody, so it is left out.
+            .filter_map(|address| address.parse().ok()),
+    );
     Ok(Own::new(addresses))
 }
 
@@ -223,11 +230,13 @@ mod tests {
             id: MessageId::from_uuid(uuid::Uuid::from_u128(0x9000 + n)),
             thread: ThreadId::from_uuid(uuid::Uuid::from_u128(0x7000 + n)),
             account: account(),
-            key: MessageKey::Rfc(format!("m{n}@example.test")),
+            key: MessageKey::Rfc(
+                mail_domain::RfcMessageId::parse(&format!("m{n}@example.test")).unwrap(),
+            ),
             date: at(12),
             from: Address {
                 name: (!from.0.is_empty()).then(|| from.0.to_owned()),
-                email: from.1.to_owned(),
+                email: from.1.parse().unwrap(),
             },
             reply_to: Vec::new(),
             to: Vec::new(),

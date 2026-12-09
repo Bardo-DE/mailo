@@ -429,7 +429,7 @@ async fn new_message_to_writes_to_the_person_picked() {
         .unwrap_or_else(|why| panic!("the draft: {why}"))
         .to
         .into_iter()
-        .map(|to| to.email)
+        .map(|to| to.email.to_string())
         .collect();
     assert_eq!(to, [HEARD]);
 }

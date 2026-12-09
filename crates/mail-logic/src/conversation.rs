@@ -6,6 +6,7 @@
 //! conversation and not about how it is shown, so they live here where a table can test them.
 
 use crate::mailbox_filter::{for_role, pending_snooze};
+use crate::place_id::{OwnPlace, PlaceId};
 use crate::vip::Vips;
 use jiff::Timestamp;
 use mail_domain::{
@@ -360,6 +361,10 @@ pub fn reply_target(messages: &[Message]) -> Option<&Message> {
 /// A place mail is listed from: a mailbox, a label, a folder or a saved view.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Place {
+    /// What the place is, which a rename leaves alone.
+    pub id: PlaceId,
+    /// What the person called a label, folder or saved view. Empty for one of mailo's own
+    /// places ([`PlaceId::Own`]), whose names the window supplies from its copy.
     pub name: String,
     /// What this place lists. Not a `Filter`: see [`Source`].
     pub source: Source,
@@ -410,16 +415,13 @@ fn source_for(role: MailboxRole) -> Source {
     }
 }
 
-/// What the VIPs place is called, and so what a Space remembers it by.
-pub const VIPS: &str = "VIPs";
-
 /// The default places, in listed order: the standard mailboxes and marks every mail app
 /// has, then Waiting and History, then the VIPs with nobody marked ([`own_places`]).
 ///
 /// Inbox is `for_role(Inbox)` rather than anything special, which is the plan's claim that a
 /// place is just a saved filter, made true here rather than asserted. Positions are not stored:
-/// a Space remembers its place by [`place_key`] ([`find_place`] reads the names it used to
-/// store), and a running window finds a place again by its source.
+/// a Space remembers its place by its [`PlaceId`], and a running window finds a place again by its
+/// source.
 pub fn default_places() -> Vec<Place> {
     own_places(&Vips::default())
 }
@@ -431,65 +433,38 @@ pub fn default_places() -> Vec<Place> {
 /// the list fills and empties.
 pub fn own_places(vips: &Vips) -> Vec<Place> {
     [
-        ("Inbox", source_for(MailboxRole::Inbox)),
-        ("Starred", Source::Mail(Filter::Starred(Star::Starred))),
+        (OwnPlace::Inbox, source_for(MailboxRole::Inbox)),
+        (
+            OwnPlace::Starred,
+            Source::Mail(Filter::Starred(Star::Starred)),
+        ),
         // Only the ones still away. A due thread is back in the inbox, and showing it here as
         // well would make "snoozed" mean two different things in two places.
-        ("Snoozed", Source::Mail(pending_snooze())),
-        ("Archive", source_for(MailboxRole::Archive)),
-        ("Sent", source_for(MailboxRole::Sent)),
-        ("Drafts", source_for(MailboxRole::Drafts)),
+        (OwnPlace::Snoozed, Source::Mail(pending_snooze())),
+        (OwnPlace::Archive, source_for(MailboxRole::Archive)),
+        (OwnPlace::Sent, source_for(MailboxRole::Sent)),
+        (OwnPlace::Drafts, source_for(MailboxRole::Drafts)),
         // Only while a message is waiting for its time: the window draws it then and not before.
-        ("Scheduled", Source::Scheduled),
-        ("Spam", source_for(MailboxRole::Spam)),
-        ("Trash", source_for(MailboxRole::Trash)),
-        ("Pinned", Source::Mail(Filter::Pinned)),
+        (OwnPlace::Scheduled, Source::Scheduled),
+        (OwnPlace::Spam, source_for(MailboxRole::Spam)),
+        (OwnPlace::Trash, source_for(MailboxRole::Trash)),
+        (OwnPlace::Pinned, Source::Mail(Filter::Pinned)),
         // Sent mail the person asked to be reminded about: it comes back to the inbox if no
         // answer arrives.
-        ("Waiting", Source::Waiting),
+        (OwnPlace::Waiting, Source::Waiting),
         // Every conversation the person opened, newest first: a place like the others, its list
         // in the card.
-        ("History", Source::History),
-        (VIPS, Source::Mail(vips.filter())),
+        (OwnPlace::History, Source::History),
+        (OwnPlace::Vips, Source::Mail(vips.filter())),
     ]
     .into_iter()
-    .map(|(name, source)| Place {
-        name: name.to_owned(),
+    .map(|(own, source)| Place {
+        id: PlaceId::Own(own),
+        name: String::new(),
         source,
         unread: None,
     })
     .collect()
-}
-
-/// The place a Space may have stored while the places were lifecycle: Done is Archive again, and
-/// Kept is Starred. By name or by key; any other is itself.
-pub fn renamed(stored: &str) -> &str {
-    match stored {
-        "Done" => "Archive",
-        "Kept" => "Starred",
-        "place:Done" => "place:Archive",
-        "place:Kept" => "place:Starred",
-        other => other,
-    }
-}
-
-/// What a Space remembers a place by: a key that tells mailo's own places apart from a label,
-/// folder or saved view the person named the same. A label called "Archive" and the Archive
-/// place share a name and nothing else.
-///
-/// A label, folder or view is keyed by what it is, not what it is called, so renaming one keeps
-/// it remembered; one of mailo's own places by its name, which mailo chose.
-pub fn place_key(place: &Place) -> String {
-    if let Some(view) = saved_of(place) {
-        return format!("view:{}", view.id);
-    }
-    if let Some(mailbox) = folder_of(place) {
-        return format!("folder:{}:{}", mailbox.account, mailbox.path);
-    }
-    match &place.source {
-        Source::Mail(Filter::HasLabel(label)) => format!("label:{label}"),
-        _ => format!("place:{}", place.name),
-    }
 }
 
 /// Whether `place` offers Organise by Conversation at all: it lists mail by a filter, as a
@@ -502,68 +477,43 @@ pub fn organises(place: &Place) -> bool {
 /// Whether `place` lists conversations or a message to a row.
 ///
 /// A saved view keeps its own ([`View::threading`]), in its row in the store, as it keeps its
-/// grouping. Any other place that [`organises`] is a message to a row when its [`place_key`] is
-/// among `single`, the places the window keeps that way: Organise by Conversation is on until it
-/// is turned off for a place, so only the exceptions are kept, and a place nobody has touched
-/// needs no entry.
-pub fn threading_of(place: &Place, single: &[String]) -> Threading {
+/// grouping. Any other place that [`organises`] is a message to a row when its id is among
+/// `single`, the places the window keeps that way: Organise by Conversation is on until it is
+/// turned off for a place, so only the exceptions are kept, and a place nobody has touched needs
+/// no entry.
+pub fn threading_of(place: &Place, single: &[PlaceId]) -> Threading {
     if let Some(view) = saved_of(place) {
         return view.threading;
     }
-    if organises(place) && single.contains(&place_key(place)) {
+    if organises(place) && single.contains(&place.id) {
         Threading::Single
     } else {
         Threading::Threaded
     }
 }
 
-/// `single` with `place`'s key in it when it is to list a message to a row, and out of it when
-/// it is to list conversations. Each key once, in the order they were added.
-pub fn kept_single(single: &[String], place: &Place, threading: Threading) -> Vec<String> {
-    let key = place_key(place);
-    let mut kept: Vec<String> = single.iter().filter(|k| **k != key).cloned().collect();
+/// `single` with `place`'s id in it when it is to list a message to a row, and out of it when it
+/// is to list conversations. Each id once, in the order they were added.
+pub fn kept_single(single: &[PlaceId], place: &Place, threading: Threading) -> Vec<PlaceId> {
+    let mut kept: Vec<PlaceId> = single
+        .iter()
+        .filter(|id| **id != place.id)
+        .cloned()
+        .collect();
     if threading == Threading::Single {
-        kept.push(key);
+        kept.push(place.id.clone());
     }
     kept
 }
 
-/// The names mailo's own places had while a Space stored a place by its name alone. A stored
-/// name among them was one of mailo's places; any other was the person's label, folder or view
-/// (or one of the lifecycle places', which [`renamed`] reads).
-const NAMED_BEFORE_KEYS: &[&str] = &[
-    "Inbox", "Starred", "Snoozed", "Archive", "Sent", "Drafts", "Spam", "Trash", "Pinned",
-    "Waiting", "History",
-];
-
-/// Where among `places` the place a Space stored as `stored` is now, if it is still there.
-///
-/// `stored` is a [`place_key`], or one the lifecycle places stored ([`renamed`]). A Space left
-/// before keys stored the place's name: one of mailo's own names then is mailo's place, and any
-/// other name is the person's first, so a label called "Done" is still that label.
-pub fn find_place(places: &[Place], stored: &str) -> Option<usize> {
-    let key = renamed(stored);
-    if let Some(at) = places.iter().position(|place| place_key(place) == key) {
-        return Some(at);
-    }
-    let own = |place: &Place| place_key(place) == format!("place:{}", place.name);
-    if !NAMED_BEFORE_KEYS.contains(&stored)
-        && let Some(at) = places
-            .iter()
-            .position(|place| place.name == stored && !own(place))
-    {
-        return Some(at);
-    }
-    let name = renamed(stored);
-    places
-        .iter()
-        .position(|place| place.name == name && own(place))
-        .or_else(|| places.iter().position(|place| place.name == name))
+/// Where among `places` the place a Space stored as `id` is now, if it is still there.
+pub fn find_place(places: &[Place], id: &PlaceId) -> Option<usize> {
+    places.iter().position(|place| place.id == *id)
 }
 
-/// The VIPs place, known by its key: its filter is whoever the VIPs are.
+/// The VIPs place: its filter is whoever the VIPs are.
 pub fn is_vips(place: &Place) -> bool {
-    place_key(place) == format!("place:{VIPS}")
+    place.id == PlaceId::Own(OwnPlace::Vips)
 }
 
 /// A place that lists one label, as opposed to a mailbox.
@@ -613,11 +563,13 @@ pub fn places_with(
     vips: &Vips,
 ) -> Vec<Place> {
     let labelled = labels.iter().map(|(name, id)| Place {
+        id: PlaceId::Label(*id),
         name: name.clone(),
         source: Source::Mail(Filter::HasLabel(*id)),
         unread: None,
     });
     let foldered = folders.iter().map(|(name, mailbox)| Place {
+        id: PlaceId::Folder(mailbox.clone()),
         name: name.clone(),
         source: Source::Mail(folder_filter(mailbox)),
         unread: None,
@@ -633,6 +585,7 @@ pub fn places_with(
 /// The place a saved view is.
 pub fn saved_place(view: &View) -> Place {
     Place {
+        id: PlaceId::View(view.id),
         name: view.name.clone(),
         source: Source::Saved(Box::new(view.clone())),
         unread: None,
@@ -696,7 +649,7 @@ mod tests {
         let mut s = ThreadSummary {
             from: Address {
                 name: None,
-                email: "a@b.test".into(),
+                email: "a@b.test".parse().unwrap(),
             },
             ..mail_domain::testing::summary()
         };
@@ -971,11 +924,13 @@ mod tests {
             id: MessageId::generate(),
             thread: ThreadId::generate(),
             account: new_account_id(),
-            key: MessageKey::Rfc(format!("m{n}@example.test")),
+            key: MessageKey::Rfc(
+                mail_domain::RfcMessageId::parse(&format!("m{n}@example.test")).unwrap(),
+            ),
             date: Timestamp::from_second(1_700_000_000 + n).unwrap(),
             from: Address {
                 name: None,
-                email: format!("s{n}@example.test"),
+                email: format!("s{n}@example.test").parse().unwrap(),
             },
             reply_to: Vec::new(),
             to: Vec::new(),
@@ -984,7 +939,7 @@ mod tests {
             subject: format!("subject {n}"),
             in_reply_to: None,
             references: Vec::new(),
-            rfc_message_id: Some(format!("m{n}@example.test")),
+            rfc_message_id: mail_domain::RfcMessageId::parse(&format!("m{n}@example.test")),
             read: ReadState::Unread,
             star: Star::Unstarred,
             flag: mail_domain::Hue::Red,
@@ -1064,7 +1019,7 @@ mod tests {
         let places = default_places();
         let snoozed = places
             .iter()
-            .find(|p| p.name == "Snoozed")
+            .find(|p| p.id == PlaceId::Own(OwnPlace::Snoozed))
             .expect("no Snoozed place");
         assert_eq!(snoozed.source, Source::Mail(pending_snooze()));
     }
@@ -1073,39 +1028,56 @@ mod tests {
     /// Waiting and History.
     #[test]
     fn the_places_are_the_standard_mailboxes_and_marks() {
-        let want: [(&str, Source); 13] = [
-            ("Inbox", Source::Mail(for_role(MailboxRole::Inbox))),
-            ("Starred", Source::Mail(Filter::Starred(Star::Starred))),
-            ("Snoozed", Source::Mail(pending_snooze())),
-            ("Archive", Source::Mail(for_role(MailboxRole::Archive))),
-            ("Sent", Source::Mail(for_role(MailboxRole::Sent))),
-            ("Drafts", Source::Drafts),
-            ("Scheduled", Source::Scheduled),
-            ("Spam", Source::Mail(for_role(MailboxRole::Spam))),
-            ("Trash", Source::Mail(for_role(MailboxRole::Trash))),
-            ("Pinned", Source::Mail(Filter::Pinned)),
-            ("Waiting", Source::Waiting),
-            ("History", Source::History),
-            ("VIPs", Source::Mail(Filter::Nothing)),
+        let want: [(OwnPlace, Source); 13] = [
+            (OwnPlace::Inbox, Source::Mail(for_role(MailboxRole::Inbox))),
+            (
+                OwnPlace::Starred,
+                Source::Mail(Filter::Starred(Star::Starred)),
+            ),
+            (OwnPlace::Snoozed, Source::Mail(pending_snooze())),
+            (
+                OwnPlace::Archive,
+                Source::Mail(for_role(MailboxRole::Archive)),
+            ),
+            (OwnPlace::Sent, Source::Mail(for_role(MailboxRole::Sent))),
+            (OwnPlace::Drafts, Source::Drafts),
+            (OwnPlace::Scheduled, Source::Scheduled),
+            (OwnPlace::Spam, Source::Mail(for_role(MailboxRole::Spam))),
+            (OwnPlace::Trash, Source::Mail(for_role(MailboxRole::Trash))),
+            (OwnPlace::Pinned, Source::Mail(Filter::Pinned)),
+            (OwnPlace::Waiting, Source::Waiting),
+            (OwnPlace::History, Source::History),
+            (OwnPlace::Vips, Source::Mail(Filter::Nothing)),
         ];
-        let got: Vec<(String, Source)> = default_places()
+        let got: Vec<(PlaceId, Source)> = default_places()
             .into_iter()
-            .map(|place| (place.name, place.source))
+            .map(|place| (place.id, place.source))
             .collect();
-        let want: Vec<(String, Source)> = want
+        let want: Vec<(PlaceId, Source)> = want
             .into_iter()
-            .map(|(name, source)| (name.to_owned(), source))
+            .map(|(own, source)| (PlaceId::Own(own), source))
             .collect();
         assert_eq!(got, want);
+        assert_eq!(
+            default_places()
+                .iter()
+                .map(|place| place.id.clone())
+                .collect::<Vec<_>>(),
+            OwnPlace::ALL
+                .into_iter()
+                .map(PlaceId::Own)
+                .collect::<Vec<_>>(),
+            "ALL is the listed order"
+        );
     }
 
     /// The VIPs place lists the VIPs' conversations, built again as they change, and is known by
-    /// its key whoever they are; a label called VIPs is not it.
+    /// its id whoever they are; a label called VIPs is not it.
     #[test]
-    fn the_vips_place_lists_the_vips_and_keeps_its_key() {
+    fn the_vips_place_lists_the_vips_and_keeps_its_id() {
         let label = LabelId::generate();
-        let vips = Vips::new(["dana@example.test"]);
-        let places = places_with(&[(VIPS.to_owned(), label)], &[], &[], &vips);
+        let vips = Vips::new(["dana@example.test".parse().unwrap()]);
+        let places = places_with(&[("VIPs".to_owned(), label)], &[], &[], &vips);
         let ours: Vec<&Place> = places.iter().filter(|place| is_vips(place)).collect();
         assert_eq!(ours.len(), 1, "{places:?}");
         assert_eq!(ours[0].source, Source::Mail(vips.filter()));
@@ -1115,7 +1087,7 @@ mod tests {
             "the VIPs move no place"
         );
         assert_eq!(
-            find_place(&places, &place_key(ours[0])),
+            find_place(&places, &ours[0].id),
             places.iter().position(is_vips)
         );
         assert_eq!(
@@ -1158,71 +1130,83 @@ mod tests {
         }
     }
 
-    /// A Space that stored a lifecycle place, by name or by key, lands on the standard place that
-    /// replaced it; every older name is a place again.
-    #[test]
-    fn a_lifecycle_place_lands_on_the_standard_place_that_replaced_it() {
-        let places = default_places();
-        let at = |stored: &str| find_place(&places, stored).map(|at| places[at].name.as_str());
-        for (stored, now) in [
-            ("Done", "Archive"),
-            ("place:Done", "Archive"),
-            ("Kept", "Starred"),
-            ("place:Kept", "Starred"),
-        ] {
-            assert_eq!(at(stored), Some(now), "{stored}");
-        }
-        for name in NAMED_BEFORE_KEYS {
-            assert_eq!(at(name), Some(*name));
-            assert_eq!(at(&format!("place:{name}")), Some(*name));
-        }
-    }
-
-    /// A label called Archive is not the Archive place: each is remembered by its own key and
-    /// found again by it, and a name stored before keys finds the one that bore it then.
+    /// A label called Archive is not the Archive place: each is remembered by its own id and
+    /// found again by it, and the id of a label that is gone finds nothing.
     #[test]
     fn a_label_called_archive_is_not_the_archive_place() {
         let label = LabelId::generate();
-        let done = LabelId::generate();
+        let places = places_with(&[("Archive".to_owned(), label)], &[], &[], &Vips::default());
+        let theirs = find_place(&places, &PlaceId::Label(label)).expect("the label's place");
+        let ours = find_place(&places, &PlaceId::Own(OwnPlace::Archive)).expect("Archive");
+        assert_ne!(theirs, ours);
+        assert_eq!(places[theirs].source, Source::Mail(Filter::HasLabel(label)));
+        assert_eq!(
+            places[ours].source,
+            Source::Mail(for_role(MailboxRole::Archive))
+        );
+        assert_eq!(places[theirs].name, "Archive");
+        assert_eq!(
+            find_place(&places, &PlaceId::Label(LabelId::generate())),
+            None
+        );
+    }
+
+    /// Every place is found again by its id: an own place, a label, a folder and a saved view.
+    #[test]
+    fn find_place_finds_each_place_by_its_id() {
+        let label = LabelId::generate();
+        let mailbox = MailboxRef {
+            account: mail_domain::id::new_account_id(),
+            path: "Work/2026".to_owned(),
+        };
+        let view = crate::saved_search::Draft::from_search("is:unread")
+            .build(
+                &crate::query::Known {
+                    labels: &[],
+                    accounts: &[],
+                },
+                &jiff::tz::TimeZone::UTC,
+            )
+            .unwrap();
         let places = places_with(
-            &[("Archive".to_owned(), label), ("Done".to_owned(), done)],
-            &[],
-            &[],
+            &[("Trips".to_owned(), label)],
+            &[("2026".to_owned(), mailbox.clone())],
+            std::slice::from_ref(&view),
             &Vips::default(),
         );
-        let label_at = |id: LabelId| {
-            places
-                .iter()
-                .position(|place| place.source == Source::Mail(Filter::HasLabel(id)))
-                .expect("the label's place")
-        };
-        let theirs = label_at(label);
-        let ours = places
-            .iter()
-            .position(|place| place.source == Source::Mail(for_role(MailboxRole::Archive)))
-            .expect("Archive");
-        assert_ne!(place_key(&places[theirs]), place_key(&places[ours]));
-        for at in [theirs, ours] {
-            assert_eq!(find_place(&places, &place_key(&places[at])), Some(at));
+        for (at, place) in places.iter().enumerate() {
+            assert_eq!(find_place(&places, &place.id), Some(at), "{}", place.id);
         }
-        // Stored by name before keys: "Archive" was mailo's then, and "Done" the person's label.
-        assert_eq!(find_place(&places, "Archive"), Some(ours));
-        assert_eq!(find_place(&places, "Done"), Some(label_at(done)));
-        // Without the label, an old "Done" has only mailo's place to land on.
-        assert_eq!(find_place(&default_places(), "Done"), Some(3));
-        assert_eq!(find_place(&places, "place:Gone"), None);
+        assert_eq!(
+            places[find_place(&places, &PlaceId::Folder(mailbox)).unwrap()].name,
+            "2026"
+        );
+        assert_eq!(
+            places[find_place(&places, &PlaceId::View(view.id)).unwrap()].name,
+            view.name
+        );
     }
 
     /// Organise by Conversation is kept per place: a saved view's in the view, any other mail
-    /// place's by its key among the window's exceptions; a place that lists no mail by a filter
+    /// place's by its id among the window's exceptions; a place that lists no mail by a filter
     /// is never offered it.
     #[test]
     fn threading_is_kept_per_place() {
         let places = default_places();
-        let named = |name: &str| places.iter().find(|p| p.name == name).unwrap().clone();
-        let (inbox, sent, waiting) = (named("Inbox"), named("Sent"), named("Waiting"));
+        let named = |own: OwnPlace| {
+            places
+                .iter()
+                .find(|p| p.id == PlaceId::Own(own))
+                .unwrap()
+                .clone()
+        };
+        let (inbox, sent, waiting) = (
+            named(OwnPlace::Inbox),
+            named(OwnPlace::Sent),
+            named(OwnPlace::Waiting),
+        );
         let single = kept_single(&[], &inbox, Threading::Single);
-        assert_eq!(single, ["place:Inbox"]);
+        assert_eq!(single, [PlaceId::INBOX]);
         assert_eq!(threading_of(&inbox, &single), Threading::Single);
         assert_eq!(
             threading_of(&sent, &single),
@@ -1289,7 +1273,7 @@ mod unread_filter_tests {
                 Source::Mail(_) | Source::Saved(_) => assert!(
                     unread_filter(&place.source).is_some(),
                     "{} has no unread count",
-                    place.name
+                    place.id
                 ),
                 // The user wrote the last word in each of them: nothing there is unread news.
                 // "3 unread drafts" is not a thing: a draft did not arrive and nobody failed to
@@ -1299,7 +1283,7 @@ mod unread_filter_tests {
                         unread_filter(&place.source),
                         None,
                         "{} has a unread count",
-                        place.name
+                        place.id
                     )
                 }
             }

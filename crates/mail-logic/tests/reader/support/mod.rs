@@ -11,7 +11,7 @@ use mail_domain::{
 pub fn addr(name: Option<&str>, email: &str) -> Address {
     Address {
         name: name.map(str::to_owned),
-        email: email.to_owned(),
+        email: email.parse().unwrap(),
     }
 }
 
@@ -30,7 +30,7 @@ pub fn parent(references: Vec<String>, rfc_message_id: Option<&str>) -> Message 
         id: MessageId::generate(),
         thread: ThreadId::generate(),
         account: new_account_id(),
-        key: MessageKey::Rfc("parent@example.test".to_owned()),
+        key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("parent@example.test").unwrap()),
         date: at(),
         from: addr(Some("Ada"), "ada@example.test"),
         reply_to: Vec::new(),
@@ -38,9 +38,12 @@ pub fn parent(references: Vec<String>, rfc_message_id: Option<&str>) -> Message 
         cc: Vec::new(),
         bcc: Vec::new(),
         subject: "Lunch".to_owned(),
-        in_reply_to: Some("mid@example.test".to_owned()),
-        references,
-        rfc_message_id: rfc_message_id.map(str::to_owned),
+        in_reply_to: mail_domain::RfcMessageId::parse("mid@example.test"),
+        references: references
+            .iter()
+            .map(|id| mail_domain::RfcMessageId::parse(id).unwrap())
+            .collect(),
+        rfc_message_id: rfc_message_id.map(|id| mail_domain::RfcMessageId::parse(id).unwrap()),
         read: ReadState::Unread,
         star: Star::Unstarred,
         flag: mail_domain::Hue::Red,

@@ -360,11 +360,9 @@ pub fn draft_mailto(
 ) -> Result<Draft, CoreError> {
     let identity = identity_of(store, account, None)?;
     let mut draft = Draft::blank(&identity, now);
-    let addresses =
-        |emails: &[String]| -> Vec<Address> { emails.iter().cloned().map(Address::new).collect() };
-    draft.to = addresses(&link.to);
-    draft.cc = addresses(&link.cc);
-    draft.bcc = addresses(&link.bcc);
+    draft.to = Address::all_in(&link.to);
+    draft.cc = Address::all_in(&link.cc);
+    draft.bcc = Address::all_in(&link.bcc);
     draft.subject = link.subject.clone();
     let (text, html) = signed_new(store, &identity, &link.body)?;
     draft.text = plain_to_flowed(&text);
@@ -427,11 +425,7 @@ pub fn identity_addressed(
         .identities(account)
         .or_log("the account's identities could not be read")?
         .into_iter()
-        .find(|identity| {
-            addressed
-                .iter()
-                .any(|a| a.email.eq_ignore_ascii_case(&identity.from.email))
-        })
+        .find(|identity| addressed.iter().any(|a| a.email == identity.from.email))
         .map(|identity| identity.id)
 }
 
@@ -455,7 +449,7 @@ pub(crate) fn answering(store: &SqliteStore, original: &Message) -> Option<Ident
         .chain(&original.bcc)
         .find_map(|addressed| {
             own.iter()
-                .find(|identity| identity.from.email.eq_ignore_ascii_case(&addressed.email))
+                .find(|identity| identity.from.email == addressed.email)
         })
         .map(|identity| identity.id)
 }
@@ -498,7 +492,7 @@ pub fn move_draft_to_identity(
     if let Some(was) = store.identity(draft.identity)? {
         for list in [&mut draft.cc, &mut draft.bcc] {
             for address in list.iter_mut() {
-                if address.email.eq_ignore_ascii_case(&was.from.email) {
+                if address.email == was.from.email {
                     *address = chosen.from.clone();
                 }
             }
@@ -521,7 +515,7 @@ pub fn copy_myself(store: &SqliteStore, draft: DraftId, to: Myself) -> Result<Dr
         .iter()
         .chain(&draft.cc)
         .chain(&draft.bcc)
-        .any(|a| a.email.eq_ignore_ascii_case(&identity.from.email));
+        .any(|a| a.email == identity.from.email);
     if already {
         return Ok(draft);
     }
@@ -567,7 +561,7 @@ pub fn attach_bytes(
         .put(bytes)
         .map_err(|e| CoreError::cannot(format!("store {name}"), e))?;
     draft.attachments.push(PendingAttachment {
-        mime: media_type_of(&name).to_owned(),
+        mime: media_type_of(&name),
         name,
         blob,
         cid: None,
@@ -591,13 +585,13 @@ pub fn attach_inline(
     name: &str,
     bytes: &[u8],
     now: Timestamp,
-) -> Result<(Draft, String), CoreError> {
+) -> Result<(Draft, mail_domain::ContentId), CoreError> {
     let mut draft = store.draft(draft)?;
     if on_its_way(&draft.state) {
         return Err(CoreError::DraftOnItsWay);
     }
     let name = mail_logic::attach::safe_name(name);
-    let Some(mime) = mail_domain::embeddable(media_type_of(&name)) else {
+    let Some(mime) = mail_domain::embeddable(&media_type_of(&name)) else {
         return Err(CoreError::NotAnInlineImage { name });
     };
 
@@ -633,17 +627,18 @@ pub fn attach_inline(
         .blobs()
         .put(bytes)
         .map_err(|e| CoreError::cannot(format!("store {name}"), e))?;
-    let cid = (1..)
-        .map(|n| format!("img{n}.{}@mailo", draft.id))
-        .find(|cid| {
-            !draft
+    let cid = (1u32..)
+        .find_map(|n| {
+            let cid = mail_domain::ContentId::parse(&format!("img{n}.{}@mailo", draft.id))?;
+            let taken = draft
                 .attachments
                 .iter()
-                .any(|a| a.cid.as_ref() == Some(cid))
+                .any(|a| a.cid.as_ref() == Some(&cid));
+            (!taken).then_some(cid)
         })
-        .unwrap_or_else(|| format!("img.{}@mailo", draft.id));
+        .ok_or_else(|| CoreError::cannot("name an inline image", "no free Content-ID"))?;
     draft.attachments.push(PendingAttachment {
-        mime: mime.to_owned(),
+        mime: mail_domain::media_type::parse(mime),
         name,
         blob,
         cid: Some(cid.clone()),
@@ -769,7 +764,7 @@ pub fn attached_to(store: &SqliteStore, draft: &Draft) -> Vec<(String, String)> 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AttachedFile {
     pub name: String,
-    pub mime: String,
+    pub mime: mime::Mime,
     /// `None` when the store no longer has the bytes, which a listing says rather than hides.
     pub size: Option<u64>,
 }
@@ -1148,7 +1143,7 @@ pub fn set_signature(
     let trimmed = signature.map(str::trim_end).filter(|s| !s.is_empty());
     store.set_signature(identity.id, trimmed)?;
     Ok(SignatureChange {
-        email: identity.from.email,
+        email: identity.from.email.to_string(),
         set: trimmed.is_some(),
     })
 }
@@ -1181,7 +1176,7 @@ fn quoting(
         .from
         .name
         .clone()
-        .unwrap_or_else(|| original.from.email.clone());
+        .unwrap_or_else(|| original.from.email.to_string());
     // In the sender's own zone. Quoted in UTC this said "at 01:02" for a message written at
     // 09:02, in a line the recipient reads and cannot correct.
     //
@@ -1561,7 +1556,7 @@ mod carried_tests {
     fn part(name: &str, size: u64) -> Attachment {
         Attachment {
             name: name.to_owned(),
-            mime: "application/octet-stream".to_owned(),
+            mime: mail_domain::media_type::parse("application/octet-stream"),
             size,
             content: PartContent::Held(BlobId::generate()),
             inline: Inline::Attached,
@@ -1600,11 +1595,11 @@ mod server_copy_tests {
         let plan = AccountPlan {
             address: "me@example.test".to_owned(),
             incoming,
-            outgoing: Outgoing::Smtp {
+            outgoing: Outgoing::Smtp(Endpoint {
                 host: "smtp.example.test".to_owned(),
                 port: 465,
                 tls: Tls::Implicit,
-            },
+            }),
             auth: AuthPlan::Password {
                 username: Username::SameAsAddress,
                 sasl: vec![SaslMech::Plain],
@@ -1626,18 +1621,18 @@ mod server_copy_tests {
         mail_store::testing::seed_caps(&store, account(), &caps, at(0)).unwrap();
         let to = [Address {
             name: None,
-            email: "bea@example.test".to_owned(),
+            email: "bea@example.test".parse().unwrap(),
         }];
         let draft = draft_new(&store, account(), &to, "half a thought", "", at(1)).unwrap();
         (store, draft)
     }
 
     fn imap() -> Incoming {
-        Incoming::Imap {
+        Incoming::Imap(Endpoint {
             host: "imap.example.test".to_owned(),
             port: 993,
             tls: Tls::Implicit,
-        }
+        })
     }
 
     fn with_drafts() -> Vec<(String, MailboxRole)> {
@@ -1707,9 +1702,11 @@ mod server_copy_tests {
     #[test]
     fn nothing_is_queued_where_there_is_no_drafts_folder_to_keep_a_copy_in() {
         let pop3 = Incoming::Pop3 {
-            host: "pop.example.test".to_owned(),
-            port: 995,
-            tls: Tls::Implicit,
+            endpoint: Endpoint {
+                host: "pop.example.test".to_owned(),
+                port: 995,
+                tls: Tls::Implicit,
+            },
             leave: LeaveOnServer::Keep,
         };
         // (incoming, the folders its server lists, why nothing goes)
@@ -1806,7 +1803,7 @@ mod reflow_tests {
             account: account(),
             from: Address {
                 name: None,
-                email: "me@example.test".to_owned(),
+                email: "me@example.test".parse().unwrap(),
             },
             reply_to: None,
             signature: None,

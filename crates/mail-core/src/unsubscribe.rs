@@ -96,7 +96,7 @@ pub fn queue_mailto(
     } else {
         mailto.subject.as_str()
     };
-    let to: Vec<Address> = mailto.to.iter().cloned().map(Address::new).collect();
+    let to = Address::all_in(&mailto.to);
     let draft = crate::compose::draft_exact(
         store,
         found.account.clone(),

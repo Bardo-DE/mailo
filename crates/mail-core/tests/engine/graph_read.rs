@@ -366,7 +366,10 @@ fn account_with(port: u16, caps: AccountCaps) -> Account {
 /// The message whose `Message-ID` is `<m{n}@example.test>`.
 fn held(store: &SqliteStore, n: u32) -> Option<Message> {
     let id = store
-        .message_by_rfc_id(acct_account(), &format!("m{n}@example.test"))
+        .message_by_rfc_id(
+            acct_account(),
+            &mail_domain::RfcMessageId::parse(&format!("m{n}@example.test")).unwrap(),
+        )
         .ok()??;
     store.message(id).ok()
 }
@@ -708,8 +711,8 @@ async fn a_later_sync_takes_what_is_new_what_changed_and_what_left() {
     assert!(
         answer
             .in_reply_to
-            .as_deref()
-            .is_some_and(|parent| parent.contains("m1@example.test")),
+            .as_ref()
+            .is_some_and(|parent| parent.as_str().contains("m1@example.test")),
         "the threading header Graph keeps as an extended property: {:?}",
         answer.in_reply_to
     );

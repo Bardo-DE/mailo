@@ -48,10 +48,12 @@ pub(super) fn open(mut shell: Signal<Shell>, person: Person) {
 
 /// The threads `person` is in, within `shell`'s Space: what they sent, and what went to them.
 fn with(shell: &Shell, person: &Person) -> Filter {
-    shell.scope.over(Filter::Or(vec![
-        Filter::FromAddress(person.address.clone()),
-        Filter::To(TextMatch::Contains(person.address.clone())),
-    ]))
+    let mut any = vec![Filter::To(TextMatch::Contains(person.address.clone()))];
+    // A name that is no address has sent nothing.
+    if let Ok(email) = person.address.parse() {
+        any.insert(0, Filter::FromAddress(email));
+    }
+    shell.scope.over(Filter::Or(any))
 }
 
 /// The panel's rows for `person` opened: their acts under their name, then `threads` under

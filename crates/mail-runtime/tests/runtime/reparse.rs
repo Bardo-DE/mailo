@@ -22,12 +22,14 @@ fn message(n: u128, subject: &str, body: Body) -> Message {
         id: MessageId::from_uuid(uuid::Uuid::from_u128(0x9000 + n)),
         thread: ThreadId::from_uuid(uuid::Uuid::from_u128(0x7000 + n)),
         account: acct_account(),
-        key: MessageKey::Rfc(format!("m{n}@example.test")),
+        key: MessageKey::Rfc(
+            mail_domain::RfcMessageId::parse(&format!("m{n}@example.test")).unwrap(),
+        ),
         date: Timestamp::from_second(1_700_000_000 + n as i64).unwrap(),
         from: Address {
             // What the old parser made of the GBK name.
             name: Some("\u{FFFD}\u{FFFD}\u{FFFD}".to_owned()),
-            email: "wang@example.test".to_owned(),
+            email: "wang@example.test".parse().unwrap(),
         },
         reply_to: vec![],
         to: vec![],
@@ -36,7 +38,7 @@ fn message(n: u128, subject: &str, body: Body) -> Message {
         subject: subject.to_owned(),
         in_reply_to: None,
         references: vec![],
-        rfc_message_id: Some(format!("m{n}@example.test")),
+        rfc_message_id: mail_domain::RfcMessageId::parse(&format!("m{n}@example.test")),
         read: ReadState::Read,
         star: Star::Starred,
         flag: mail_domain::Hue::Red,
@@ -64,7 +66,7 @@ fn garbled_messages_held_whole_are_re_read_and_the_rest_are_left_alone() {
         let clean = Message {
             from: Address {
                 name: Some("Ada".to_owned()),
-                email: "ada@example.test".to_owned(),
+                email: "ada@example.test".parse().unwrap(),
             },
             ..message(2, "lunch", held())
         };

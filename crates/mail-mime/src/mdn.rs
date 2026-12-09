@@ -92,9 +92,11 @@ pub fn receipt(original: &[u8], reporting: &Reporting<'_>) -> Result<Posting, Mi
     let notify_to: Vec<Address> = ask
         .notify_to
         .iter()
-        .map(|mailbox| Address {
-            name: mailbox.name.clone(),
-            email: mailbox.address.clone(),
+        .filter_map(|mailbox| {
+            Some(Address {
+                name: mailbox.name.clone(),
+                email: mailbox.address.parse().ok()?,
+            })
         })
         .collect();
     // Only the header block is read from here on, so only it is decoded (a receipt is a few
@@ -107,12 +109,11 @@ pub fn receipt(original: &[u8], reporting: &Reporting<'_>) -> Result<Posting, Mi
         .ok_or_else(|| MimeError::Unparseable("no RFC 5322 header was found".to_owned()))?;
 
     let reader = &reporting.reader.from;
-    let original_id = crate::parse::ids(&message, HeaderName::MessageId).next();
+    let original_id = crate::parse::ids(&message, HeaderName::MessageId)
+        .next()
+        .map(|id| id.to_string());
     let subject = message.subject().unwrap_or("").trim();
-    let domain = reader
-        .email
-        .rsplit_once('@')
-        .map(|(_, domain)| domain)
+    let domain = Some(reader.email.domain())
         .filter(|domain| email_headers::is_domain(domain))
         .unwrap_or("localhost");
     let id = format!("{}@{domain}", reporting.id).to_ascii_lowercase();

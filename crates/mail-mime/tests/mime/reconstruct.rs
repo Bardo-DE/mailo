@@ -52,7 +52,7 @@ impl Report {
     fn tree(&self) -> PartTree {
         let leaf = |section: &str, mime: &str, octets: usize, attachment| PartTree::Leaf {
             section: section.parse().unwrap(),
-            mime: mime.to_owned(),
+            mime: mail_domain::media_type::parse(mime),
             octets: octets as u64,
             attachment,
         };
@@ -158,7 +158,7 @@ fn a_partial_rebuild_lists_marks_and_only_trusts_its_own_marker() {
     assert_eq!(partial.attachments.len(), 1, "listed: attachments");
     let pdf = &partial.attachments[0];
     assert_eq!(pdf.name, "report.pdf", "listed");
-    assert_eq!(pdf.mime, "application/pdf", "listed");
+    assert_eq!(pdf.mime, mime::APPLICATION_PDF, "listed");
     assert!(pdf.bytes.is_empty(), "listed: nothing was downloaded");
     let remote = pdf.remote.as_ref().expect("marked as left on the server");
     assert_eq!(remote.section, "2", "listed");
@@ -208,7 +208,7 @@ fn a_marker_in_the_message_itself_is_removed_and_never_believed() {
 fn a_message_that_is_not_multipart_is_fetched_whole() {
     let leaf = PartTree::Leaf {
         section: "1".parse().unwrap(),
-        mime: "text/plain".to_owned(),
+        mime: mime::TEXT_PLAIN,
         octets: 9,
         attachment: false,
     };

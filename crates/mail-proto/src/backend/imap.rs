@@ -1647,7 +1647,10 @@ fn part_tree(body: &imap_proto::BodyStructure<'_>, path: &[u32]) -> Option<PartT
         | B::Text { common, other, .. }
         | B::Message { common, other, .. } => Some(PartTree::Leaf {
             section: section(path)?,
-            mime: format!("{}/{}", common.ty.ty, common.ty.subtype).to_ascii_lowercase(),
+            mime: mail_domain::media_type::parse(&format!(
+                "{}/{}",
+                common.ty.ty, common.ty.subtype
+            )),
             octets: u64::from(other.octets),
             attachment: common
                 .disposition

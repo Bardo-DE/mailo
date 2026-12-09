@@ -15,8 +15,8 @@ use crate::error::CoreError;
 use crate::notify::own_addresses;
 use jiff::Timestamp;
 use mail_domain::{
-    Address, Filter, LabelId, MailboxRole, PageReq, Property, Query, Sort, SortDir, ThreadSummary,
-    subject_or_none,
+    Address, EmailAddress, Filter, LabelId, MailboxRole, PageReq, Property, Query, Sort, SortDir,
+    ThreadSummary, subject_or_none,
 };
 use mail_logic::own::Own;
 use mail_store::{SqliteStore, Store, StoreError};
@@ -181,13 +181,12 @@ fn others<'a>(summary: &'a ThreadSummary, own: &Own) -> Vec<&'a Address> {
     let everyone = std::iter::once(&summary.from)
         .chain(summary.participants.iter().rev())
         .chain(summary.recipients.iter().rev());
-    let mut seen: Vec<String> = Vec::new();
+    let mut seen: Vec<EmailAddress> = Vec::new();
     everyone
         .filter(|address| !own.includes(&address.email))
         .filter(|address| {
-            let email = address.email.trim().to_ascii_lowercase();
-            let new = !email.is_empty() && !seen.contains(&email);
-            seen.push(email);
+            let new = !seen.contains(&address.email);
+            seen.push(address.email.clone());
             new
         })
         .collect()

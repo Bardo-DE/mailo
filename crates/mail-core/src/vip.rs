@@ -24,8 +24,9 @@ pub fn read<S: Store + ?Sized>(store: &S) -> Vips {
         store
             .vips()
             .or_log_default("the VIPs could not be read")
-            .into_iter()
-            .map(|vip| vip.address),
+            .iter()
+            // Text that is no address names no mailbox: it can match or reach nobody, so it is left out.
+            .filter_map(|vip| vip.address.parse().ok()),
     )
 }
 
@@ -78,7 +79,7 @@ mod tests {
         let store = MemoryStore::new();
         assert_eq!(toggled(&read(&store), "dana@x.test"), Mark::Vip);
         set(&store, "Dana@X.test", Some("Dana"), Mark::Vip).unwrap();
-        assert_eq!(read(&store), Vips::new(["dana@x.test"]));
+        assert_eq!(read(&store), Vips::new(["dana@x.test".parse().unwrap()]));
         assert_eq!(toggled(&read(&store), "dana@x.test"), Mark::NotVip);
         store
             .put_contact("dana@x.test", Some("Dana W"), &mail_store::Origin::Manual)

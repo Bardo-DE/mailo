@@ -20,11 +20,11 @@ fn plan(address: &str, incoming: Incoming) -> AccountPlan {
     AccountPlan {
         address: address.to_owned(),
         incoming,
-        outgoing: Outgoing::Smtp {
+        outgoing: Outgoing::Smtp(Endpoint {
             host: "127.0.0.1".to_owned(),
             port: 1,
             tls: Tls::Plaintext,
-        },
+        }),
         auth: AuthPlan::Password {
             username: Username::SameAsAddress,
             sasl: vec![SaslMech::Plain],
@@ -34,11 +34,11 @@ fn plan(address: &str, incoming: Incoming) -> AccountPlan {
 }
 
 fn imap() -> Incoming {
-    Incoming::Imap {
+    Incoming::Imap(Endpoint {
         host: "127.0.0.1".to_owned(),
         port: 1,
         tls: Tls::Plaintext,
-    }
+    })
 }
 
 fn seed(

@@ -6,7 +6,7 @@ fn summary_in(roles: &[MailboxRole]) -> ThreadSummary {
     ThreadSummary {
         from: Address {
             name: None,
-            email: "a@example.test".to_owned(),
+            email: "a@example.test".parse().unwrap(),
         },
         last_date: jiff::Timestamp::from_second(1_700_000_000).unwrap(),
         read: ReadState::Read,
@@ -20,7 +20,7 @@ fn shell_at(place: &str, search: &str) -> Shell {
     let index = shell
         .places
         .iter()
-        .position(|p| p.name == place)
+        .position(|p| crate::view::place_name(p) == place)
         .unwrap_or_else(|| panic!("no place {place}"));
     shell.select(index);
     shell.search = search.to_owned();

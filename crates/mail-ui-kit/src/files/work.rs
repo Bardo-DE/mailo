@@ -295,7 +295,7 @@ pub fn prefill(shell: &Shell) -> String {
     if let Some(words) = place_words(&place.source) {
         return words.to_owned();
     }
-    place.name.to_lowercase()
+    crate::view::place_name(place).to_lowercase()
 }
 
 /// A built-in place in the words `export::select` reads, found by what the place lists, not

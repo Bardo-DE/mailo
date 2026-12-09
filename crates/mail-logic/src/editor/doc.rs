@@ -213,7 +213,7 @@ impl ImageRef {
 
     /// An image carried on the draft as its own part, named by `cid`: the `Content-ID` the
     /// written HTML refers to it by (`cid:…`).
-    pub fn of_cid(cid: &str) -> Self {
+    pub fn of_cid(cid: &mail_domain::ContentId) -> Self {
         Self(format!("cid:{cid}"))
     }
 
@@ -224,13 +224,16 @@ impl ImageRef {
 
     /// The `Content-ID` of an image carried on the draft, when this is one and the id can be
     /// written into the HTML as it is: printable ASCII with no space, bracket or quote.
-    pub fn cid(&self) -> Option<&str> {
+    pub fn cid(&self) -> Option<mail_domain::ContentId> {
         let cid = self.0.strip_prefix("cid:")?;
-        let plain = !cid.is_empty()
-            && cid
-                .bytes()
-                .all(|byte| byte.is_ascii_graphic() && !matches!(byte, b'<' | b'>' | b'"' | b'\''));
-        plain.then_some(cid)
+        let plain = cid
+            .bytes()
+            .all(|byte| byte.is_ascii_graphic() && !matches!(byte, b'<' | b'>' | b'"' | b'\''));
+        if plain {
+            mail_domain::ContentId::parse(cid)
+        } else {
+            None
+        }
     }
 }
 

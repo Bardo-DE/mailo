@@ -178,7 +178,7 @@ fn identity() -> Identity {
         account: acct_account(),
         from: Address {
             name: Some("Me".to_owned()),
-            email: "me@example.test".to_owned(),
+            email: "me@example.test".parse().unwrap(),
         },
         reply_to: None,
         signature: None,
@@ -190,18 +190,18 @@ fn plan(smtp_port: u16, pop_port: u16) -> AccountPlan {
     AccountPlan {
         address: "me@example.test".to_owned(),
         incoming: Incoming::Pop3 {
-            host: "127.0.0.1".to_owned(),
-            port: pop_port,
-            tls: Tls::Plaintext,
+            endpoint: Endpoint {
+                host: "127.0.0.1".to_owned(),
+                port: pop_port,
+                tls: Tls::Plaintext,
+            },
             leave: LeaveOnServer::Keep,
         },
-        outgoing: Outgoing::Smtp {
+        outgoing: Outgoing::Smtp(Endpoint {
             host: "127.0.0.1".to_owned(),
             port: smtp_port,
-            // Loopback to a server in this process. TLS has its own tests; using it here would
-            // only be testing rustls.
             tls: Tls::Plaintext,
-        },
+        }),
         auth: AuthPlan::Password {
             username: Username::SameAsAddress,
             sasl: vec![SaslMech::Plain],
@@ -237,15 +237,15 @@ fn draft() -> Draft {
         identity: IDENTITY,
         to: vec![Address {
             name: Some("Bea".to_owned()),
-            email: "bea@example.test".to_owned(),
+            email: "bea@example.test".parse().unwrap(),
         }],
         cc: vec![Address {
             name: None,
-            email: "cara@example.test".to_owned(),
+            email: "cara@example.test".parse().unwrap(),
         }],
         bcc: vec![Address {
             name: None,
-            email: "dee@example.test".to_owned(),
+            email: "dee@example.test".parse().unwrap(),
         }],
         subject: "lunch on friday".to_owned(),
         in_reply_to: None,
@@ -740,7 +740,10 @@ async fn a_pop3_send_is_kept_in_sent_on_its_conversation_and_outlives_the_next_s
     assert_eq!(in_inbox, 1, "precondition: her message arrived");
     let asked = it
         .store
-        .message_by_rfc_id(acct_account(), "ask@example.test")
+        .message_by_rfc_id(
+            acct_account(),
+            &mail_domain::RfcMessageId::parse("ask@example.test").unwrap(),
+        )
         .unwrap()
         .expect("her message is stored");
     let parent = it.store.message(asked).unwrap();

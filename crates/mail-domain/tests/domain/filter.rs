@@ -34,7 +34,7 @@ fn now() -> Timestamp {
 fn addr(name: Option<&str>, email: &str) -> Address {
     Address {
         name: name.map(str::to_owned),
-        email: email.to_owned(),
+        email: email.parse().unwrap(),
     }
 }
 
@@ -814,11 +814,11 @@ fn to_matches_thread_recipients() {
         s.recipients = vec![
             Address {
                 name: Some("Ada Lovelace".into()),
-                email: "ada@example.test".into(),
+                email: "ada@example.test".parse().unwrap(),
             },
             Address {
                 name: None,
-                email: "team@example.test".into(),
+                email: "team@example.test".parse().unwrap(),
             },
         ];
     });
@@ -854,7 +854,7 @@ fn text_matches_thread_recipients() {
     let s = summary(|s| {
         s.recipients = vec![Address {
             name: Some("Grace Hopper".into()),
-            email: "grace@navy.test".into(),
+            email: "grace@navy.test".parse().unwrap(),
         }];
     });
     let ctx = MatchCtx {
@@ -1119,7 +1119,7 @@ fn from_address_is_an_address_of_any_sender_and_never_a_name() {
             now: now(),
         })
     };
-    let ada = Filter::FromAddress("ADA@example.com".to_owned());
+    let ada = Filter::FromAddress("ADA@example.com".parse().unwrap());
     let base = summary(|_| {});
     assert!(fits(&ada, &base), "the newest sender, in any case");
     // Bob answered last; Ada wrote earlier and is still a sender of the thread.
@@ -1135,14 +1135,17 @@ fn from_address_is_an_address_of_any_sender_and_never_a_name() {
         fits(&Filter::From(exact("ada@example.com")), &spoofed),
         "`from:` still reads the name, which is the difference"
     );
-    assert!(!fits(&Filter::FromAddress("ada@example".to_owned()), &base));
+    assert!(!fits(
+        &Filter::FromAddress("ada@example".parse().unwrap()),
+        &base
+    ));
 }
 
 /// `Vip` asks the list handed in when it is asked: the same filter, a different list, a different
 /// answer, and by any sender of the thread.
 #[test]
 fn vip_follows_the_list_it_is_asked_with() {
-    let fits = |s: &ThreadSummary, vips: &[String]| {
+    let fits = |s: &ThreadSummary, vips: &[mail_domain::EmailAddress]| {
         Filter::Vip.fit(&MatchCtx {
             summary: s,
             corpus: None,
@@ -1154,11 +1157,11 @@ fn vip_follows_the_list_it_is_asked_with() {
         })
     };
     let base = summary(|_| {});
-    let ada = ["ada@example.com".to_owned()];
-    let bob = ["bob@example.org".to_owned()];
+    let ada = ["ada@example.com".parse().unwrap()];
+    let bob = ["bob@example.org".parse().unwrap()];
     assert!(fits(&base, &ada), "the newest sender is a VIP");
     assert!(fits(&base, &bob), "a sender who is not the newest");
-    assert!(!fits(&base, &["carol@example.test".to_owned()]));
+    assert!(!fits(&base, &["carol@example.test".parse().unwrap()]));
     assert!(!fits(&base, &[]), "nobody is a VIP");
 }
 

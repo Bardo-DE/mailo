@@ -222,9 +222,9 @@ fn new_mail_is_judged_as_the_policy_says() {
         let mut arriving = message(500, case.from, "Hello", case.text);
         arriving.mailbox = case.arrives_in;
         if let Some(name) = case.to_name {
-            arriving.to = vec![Address::named(name, "ada@example.test")];
+            arriving.to = vec![Address::named(name, "ada@example.test".parse().unwrap())];
         } else {
-            arriving.to = vec![Address::new("ada@example.test")];
+            arriving.to = vec![Address::new("ada@example.test".parse().unwrap())];
         }
         let arriving = stored(&store, arriving, case.raw);
         let sifted = sift(
@@ -288,7 +288,7 @@ fn a_handle_nobody_set_up_does_not_judge() {
 fn an_identity_with_an_empty_name_spares_nobody() {
     let store = trained_as(Some(""));
     let mut arriving = message(500, "promo@prizes.example", "Hello", SPAMMY);
-    arriving.to = vec![Address::named("", "ada@example.test")];
+    arriving.to = vec![Address::named("", "ada@example.test".parse().unwrap())];
     let arriving = stored(&store, arriving, b"");
     let sifted = sift(&store, account(), &caps(), &[arriving.id], &on(), at(1000)).unwrap();
     assert!(

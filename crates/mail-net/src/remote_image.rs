@@ -52,8 +52,10 @@ impl Image {
         if self.bytes.is_empty() || self.bytes.len() > MAX_BYTES {
             return None;
         }
-        mail_domain::embeddable(self.content_type.as_deref()?)?;
-        let kind = mail_domain::embeddable(sniff(&self.bytes)?)?;
+        mail_domain::embeddable(&mail_domain::media_type::parse(
+            self.content_type.as_deref()?,
+        ))?;
+        let kind = mail_domain::embeddable(&mail_domain::media_type::parse(sniff(&self.bytes)?))?;
         Some(format!(
             "data:{kind};base64,{}",
             base64::engine::general_purpose::STANDARD.encode(&self.bytes)

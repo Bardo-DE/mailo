@@ -6,6 +6,7 @@ use super::{
     ReadReceipts, ReadingSettings, RelayKind, RemoveUnedited, RouteProblem, ServerSearch, Spelling,
     TextZoom, ZoomStep, change, load, schema, store,
 };
+use mail_logic::place_id::{OwnPlace, PlaceId};
 use settings_store_fs::ConfigRoot;
 use settings_types::schema::{KeyKind, Page, Schema};
 use std::path::Path;
@@ -372,26 +373,26 @@ fn a_list_s_order_is_written_and_read_back_and_is_not_a_key() {
         settings
             .window
             .sorts
-            .insert("place:Inbox".to_owned(), ListOrder(by_size));
+            .insert(PlaceId::INBOX, ListOrder(by_size));
     })
     .unwrap();
     assert_eq!(load(&root), written);
     assert_eq!(
-        load(&root).window.sorts.get("place:Inbox"),
+        load(&root).window.sorts.get(&PlaceId::INBOX),
         Some(&ListOrder(by_size))
     );
     let text = std::fs::read_to_string(dir.path().join("mailo").join("settings.toml")).unwrap();
-    assert!(text.contains("\"place:Inbox\" = \"size desc\""), "{text}");
+    assert!(text.contains("inbox = \"size desc\""), "{text}");
     // An order this build cannot read costs only itself.
     write(
         &mailo_dir(&dir),
         "settings.toml",
-        "[window.sorts]\n\"place:Inbox\" = \"size\"\n\"place:Sent\" = \"subject asc\"\n",
+        "[window.sorts]\ninbox = \"size\"\nsent = \"subject asc\"\n",
     );
     let sorts = load(&root).window.sorts;
-    assert_eq!(sorts.get("place:Inbox"), None);
+    assert_eq!(sorts.get(&PlaceId::INBOX), None);
     assert_eq!(
-        sorts.get("place:Sent"),
+        sorts.get(&PlaceId::Own(OwnPlace::Sent)),
         Some(&ListOrder(Sort {
             property: Property::Subject,
             dir: SortDir::Asc,

@@ -191,7 +191,7 @@ async fn cc_and_bcc_are_drawn_once_added_or_while_someone_is_on_them() {
         let mut draft = fresh_draft(&store);
         let someone = Address {
             name: None,
-            email: "sam@example.test".to_owned(),
+            email: "sam@example.test".parse().unwrap(),
         };
         match list {
             List::Cc => draft.cc = vec![someone],

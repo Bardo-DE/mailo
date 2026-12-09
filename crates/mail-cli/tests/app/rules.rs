@@ -48,16 +48,16 @@ fn configure(store: &SqliteStore, id: AccountId, plan: &AccountPlan, caps: &Acco
 fn plan(port: u16) -> AccountPlan {
     AccountPlan {
         address: ME.to_owned(),
-        incoming: Incoming::Imap {
+        incoming: Incoming::Imap(Endpoint {
             host: "127.0.0.1".to_owned(),
             port,
             tls: Tls::Plaintext,
-        },
-        outgoing: Outgoing::Smtp {
+        }),
+        outgoing: Outgoing::Smtp(Endpoint {
             host: "127.0.0.1".to_owned(),
             port: 1,
             tls: Tls::Plaintext,
-        },
+        }),
         auth: AuthPlan::Password {
             username: Username::SameAsAddress,
             sasl: vec![SaslMech::Plain],
@@ -172,11 +172,11 @@ fn held(store: &SqliteStore, uid: u32, from: &str) -> MessageId {
         id: MessageId::generate(),
         thread: ThreadId::generate(),
         account: acct_account(),
-        key: MessageKey::Rfc(key.clone()),
+        key: MessageKey::Rfc(mail_domain::RfcMessageId::parse(&key).unwrap()),
         date: now() - jiff::SignedDuration::from_hours(24 * i64::from(uid)),
         from: Address {
             name: None,
-            email: from.to_owned(),
+            email: from.parse().unwrap(),
         },
         reply_to: vec![],
         to: vec![],
@@ -185,7 +185,7 @@ fn held(store: &SqliteStore, uid: u32, from: &str) -> MessageId {
         subject: format!("message {uid}"),
         in_reply_to: None,
         references: vec![],
-        rfc_message_id: Some(key.clone()),
+        rfc_message_id: mail_domain::RfcMessageId::parse(&key),
         read: ReadState::Unread,
         star: Star::Unstarred,
         flag: mail_domain::Hue::Red,
@@ -214,7 +214,7 @@ fn held(store: &SqliteStore, uid: u32, from: &str) -> MessageId {
                         uidvalidity: 42,
                         uid,
                     },
-                    key: MessageKey::Rfc(key),
+                    key: MessageKey::Rfc(mail_domain::RfcMessageId::parse(&key).unwrap()),
                     raw,
                     message,
                 }],

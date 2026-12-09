@@ -4,8 +4,8 @@ const MB: u64 = 1024 * 1024;
 
 #[test]
 fn an_accounts_limit_is_what_its_server_said_or_graphs_or_the_usual() {
-    use mail_domain::Outgoing;
     use mail_domain::presets::{self, Manual};
+    use mail_domain::{Endpoint, Outgoing};
 
     let store = mail_store::testing::in_memory();
     let now = mail_domain::testing::now();
@@ -34,10 +34,12 @@ fn an_accounts_limit_is_what_its_server_said_or_graphs_or_the_usual() {
             .unwrap_or_else(|why| panic!("limit: {why}"));
         id
     };
-    let smtp = || Outgoing::Smtp {
-        host: "smtp.example.test".to_owned(),
-        port: 465,
-        tls: mail_domain::Tls::Implicit,
+    let smtp = || {
+        Outgoing::Smtp(Endpoint {
+            host: "smtp.example.test".to_owned(),
+            port: 465,
+            tls: mail_domain::Tls::Implicit,
+        })
     };
     let server = |octets| SendLimit {
         octets,

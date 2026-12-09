@@ -8,7 +8,7 @@ pub mod icon;
 mod tests {
     use mail_accounts::provider::{Provider, provider};
     use mail_domain::{
-        AccountPlan, AuthPlan, HttpAuth, Incoming, Outgoing, SaslMech, Tls, Username,
+        AccountPlan, AuthPlan, Endpoint, HttpAuth, Incoming, Outgoing, SaslMech, Tls, Username,
     };
 
     /// A JMAP session URL is read once, so a port, a user part, an upper-case name or an IPv6
@@ -21,16 +21,16 @@ mod tests {
 
         let base = AccountPlan {
             address: "a@example.test".to_owned(),
-            incoming: Incoming::Imap {
+            incoming: Incoming::Imap(Endpoint {
                 host: "mail.example.test".to_owned(),
                 port: 993,
                 tls: Tls::Implicit,
-            },
-            outgoing: Outgoing::Smtp {
+            }),
+            outgoing: Outgoing::Smtp(Endpoint {
                 host: "smtp.example".to_owned(),
                 port: 465,
                 tls: Tls::Implicit,
-            },
+            }),
             auth: AuthPlan::Password {
                 username: Username::SameAsAddress,
                 sasl: vec![SaslMech::Plain],
@@ -68,7 +68,7 @@ mod tests {
         for (session, host, expect) in cases {
             let plan = AccountPlan {
                 incoming: Incoming::Jmap {
-                    session: session.to_owned(),
+                    session: session.parse().unwrap(),
                     auth: HttpAuth::Basic,
                 },
                 ..base.clone()

@@ -55,11 +55,11 @@ fn fill(store: &SqliteStore, count: i64) {
                 id: MessageId::generate(),
                 thread: ThreadId::generate(),
                 account: acct_account(),
-                key: MessageKey::Rfc(key.clone()),
+                key: MessageKey::Rfc(mail_domain::RfcMessageId::parse(&key).unwrap()),
                 date: at(n),
                 from: Address {
                     name: Some(format!("Sender {}", n % 97)),
-                    email: format!("s{}@example.test", n % 97),
+                    email: format!("s{}@example.test", n % 97).parse().unwrap(),
                 },
                 reply_to: vec![],
                 to: vec![],
@@ -68,7 +68,7 @@ fn fill(store: &SqliteStore, count: i64) {
                 subject: format!("message {n} about quarterly widgets"),
                 in_reply_to: None,
                 references: vec![],
-                rfc_message_id: Some(key.clone()),
+                rfc_message_id: mail_domain::RfcMessageId::parse(&key),
                 read: if n % 3 == 0 {
                     ReadState::Unread
                 } else {
@@ -295,11 +295,11 @@ mod ingest_throughput {
                 id: MessageId::generate(),
                 thread: thread.unwrap_or_else(ThreadId::generate),
                 account: acct_account(),
-                key: MessageKey::Rfc(key.clone()),
+                key: MessageKey::Rfc(mail_domain::RfcMessageId::parse(&key).unwrap()),
                 date: at(n),
                 from: Address {
                     name: None,
-                    email: "sender@example.test".to_owned(),
+                    email: "sender@example.test".parse().unwrap(),
                 },
                 reply_to: vec![],
                 to: vec![],
@@ -308,7 +308,7 @@ mod ingest_throughput {
                 subject: format!("subject {n}"),
                 in_reply_to: None,
                 references: vec![],
-                rfc_message_id: Some(key.clone()),
+                rfc_message_id: mail_domain::RfcMessageId::parse(&key),
                 read: ReadState::Unread,
                 star: Star::Unstarred,
                 flag: mail_domain::Hue::Red,
@@ -529,7 +529,7 @@ mod the_search_language {
             ("is:vip", Filter::Vip),
             (
                 "from the address s1@…",
-                Filter::FromAddress("s1@example.test".to_owned()),
+                Filter::FromAddress("s1@example.test".parse().unwrap()),
             ),
             (
                 "after:…",

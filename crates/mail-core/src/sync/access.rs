@@ -112,7 +112,7 @@ pub(crate) trait Wait: Send {
 /// The protocol `incoming` names. The only match on [`Incoming`] in this crate.
 pub(crate) fn access(incoming: &Incoming) -> &'static dyn Access {
     match incoming {
-        Incoming::Imap { .. } => &imap::Imap,
+        Incoming::Imap(_) => &imap::Imap,
         Incoming::Pop3 { .. } => &pop3::Pop3,
         Incoming::Graph => &graph::Graph,
         Incoming::Jmap { .. } => &jmap::Jmap,

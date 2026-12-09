@@ -6,6 +6,7 @@
 
 use crate::StoreError;
 use jiff::Timestamp;
+use mail_domain::{EmailAddress, ParseAddressError};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use uuid::Uuid;
@@ -16,6 +17,15 @@ pub fn json<T: DeserializeOwned>(what: &str, text: &str) -> Result<T, StoreError
         what: what.to_owned(),
         why: e.to_string(),
     })
+}
+
+/// Decode an email address column.
+pub fn email(what: &str, text: &str) -> Result<EmailAddress, StoreError> {
+    text.parse()
+        .map_err(|e: ParseAddressError| StoreError::Decode {
+            what: what.to_owned(),
+            why: e.to_string(),
+        })
 }
 
 /// Encode a value for a JSON column.

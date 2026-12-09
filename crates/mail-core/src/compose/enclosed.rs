@@ -70,7 +70,7 @@ pub fn draft_forward_attached(
     draft.text = plain_to_flowed(&signed(body, signature.as_ref()));
     draft.attachments.push(PendingAttachment {
         name: eml_name(&original.subject),
-        mime: ENCLOSED.to_owned(),
+        mime: mail_domain::media_type::parse(ENCLOSED),
         blob: raw,
         cid: None,
     });

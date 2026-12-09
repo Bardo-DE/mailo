@@ -25,7 +25,7 @@ fn draft(state: SendState) -> Draft {
         id: DraftId::generate(),
         account: acct_account(),
         identity: IDENTITY,
-        to: vec![Address::new("you@example.test")],
+        to: vec![Address::new("you@example.test".parse().unwrap())],
         cc: vec![],
         bcc: vec![],
         subject: "tomorrow morning".to_owned(),
@@ -79,7 +79,7 @@ fn send(draft: &Draft, read: &Draft, pulls_back: bool, leaves: i64) -> Commit {
     rows.push(Row::FollowUpHeld {
         draft: draft.id,
         account: acct_account(),
-        message_id: "m1@example.test".to_owned(),
+        message_id: mail_domain::RfcMessageId::parse("m1@example.test").unwrap(),
         thread: None,
         due: at(86_400),
         set: at(leaves),
@@ -145,7 +145,7 @@ fn a_send_queues_the_submission_sets_the_draft_and_holds_the_reminder() {
     }
     let held = b.sqlite.follow_up_holds().unwrap();
     assert_eq!(held.len(), 1);
-    assert_eq!(held[0].message_id, "m1@example.test");
+    assert_eq!(held[0].message_id.as_str(), "m1@example.test");
     assert_eq!((held[0].at, held[0].set), (at(86_400), at(3_600)));
 }
 

@@ -111,11 +111,13 @@ fn deliver(
         id: MessageId::generate(),
         thread,
         account: account.clone(),
-        key: MessageKey::Rfc(format!("m{uid}@example.test")),
+        key: MessageKey::Rfc(
+            mail_domain::RfcMessageId::parse(&format!("m{uid}@example.test")).unwrap(),
+        ),
         date: jiff::Timestamp::now() - jiff::SignedDuration::from_hours(i64::from(uid)),
         from: Address {
             name: None,
-            email: "someone@example.test".to_owned(),
+            email: "someone@example.test".parse().unwrap(),
         },
         reply_to: vec![],
         to: vec![],

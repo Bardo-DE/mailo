@@ -113,7 +113,7 @@ pub(super) fn message(bytes: &[u8], clock: HourCycle) -> Option<Sheet> {
 fn person(address: &Address) -> String {
     match address.name.as_deref().map(str::trim) {
         Some(name) if !name.is_empty() => format!("{name} <{}>", address.email),
-        _ => address.email.clone(),
+        _ => address.email.to_string(),
     }
 }
 

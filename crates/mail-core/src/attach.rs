@@ -25,7 +25,7 @@ pub struct Listed {
     /// listing that showed the claim would mislead about what happens next.
     pub name: String,
     /// The declared media type, untrusted.
-    pub mime: String,
+    pub mime: mime::Mime,
     pub size: u64,
 }
 

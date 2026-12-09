@@ -58,7 +58,7 @@ pub fn attachment_rows(message: &Message) -> Vec<AttachmentRow> {
 }
 
 pub fn address(message: &Message) -> String {
-    message.from.email.clone()
+    message.from.email.to_string()
 }
 
 pub fn stamp(message: &Message, clock: mail_logic::when::HourCycle) -> String {
@@ -93,11 +93,11 @@ mod tests {
             id: MessageId::generate(),
             thread: ThreadId::generate(),
             account: mail_domain::id::new_account_id(),
-            key: MessageKey::Rfc("rows@example.test".to_owned()),
+            key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("rows@example.test").unwrap()),
             date: jiff::Timestamp::from_second(1_700_000_000).unwrap(),
             from: Address {
                 name: None,
-                email: "sender@example.test".to_owned(),
+                email: "sender@example.test".parse().unwrap(),
             },
             reply_to: Vec::new(),
             to: Vec::new(),
@@ -106,7 +106,7 @@ mod tests {
             subject: "rows".to_owned(),
             in_reply_to: None,
             references: Vec::new(),
-            rfc_message_id: Some("rows@example.test".to_owned()),
+            rfc_message_id: mail_domain::RfcMessageId::parse("rows@example.test"),
             read: ReadState::Unread,
             star: Star::Unstarred,
             flag: mail_domain::Hue::Red,
@@ -117,7 +117,7 @@ mod tests {
                 .iter()
                 .map(|(name, size, stored)| Attachment {
                     name: (*name).to_owned(),
-                    mime: "application/octet-stream".to_owned(),
+                    mime: mail_domain::media_type::parse("application/octet-stream"),
                     size: *size,
                     content: match stored {
                         Stored::Held => PartContent::Held(BlobId::generate()),

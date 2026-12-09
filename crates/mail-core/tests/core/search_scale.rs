@@ -213,11 +213,11 @@ fn fill(store: &SqliteStore) {
                     id: MessageId::generate(),
                     thread: ThreadId::generate(),
                     account: account(),
-                    key: MessageKey::Rfc(key.clone()),
+                    key: MessageKey::Rfc(mail_domain::RfcMessageId::parse(&key).unwrap()),
                     date: at(n),
                     from: Address {
                         name: Some(format!("Sender {}", n % 211)),
-                        email: format!("s{}@example.test", n % 211),
+                        email: format!("s{}@example.test", n % 211).parse().unwrap(),
                     },
                     reply_to: vec![],
                     to: vec![],
@@ -226,7 +226,7 @@ fn fill(store: &SqliteStore) {
                     subject,
                     in_reply_to: None,
                     references: vec![],
-                    rfc_message_id: Some(key.clone()),
+                    rfc_message_id: mail_domain::RfcMessageId::parse(&key),
                     read: if n.is_multiple_of(3) {
                         ReadState::Unread
                     } else {

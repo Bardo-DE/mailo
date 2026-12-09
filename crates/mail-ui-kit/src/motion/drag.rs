@@ -103,7 +103,7 @@ pub fn moved(at: (f64, f64), held: bool) {
                 .from
                 .name
                 .clone()
-                .unwrap_or_else(|| loaded.summary.from.email.clone());
+                .unwrap_or_else(|| loaded.summary.from.email.to_string());
             state.drag.set(Drag::Live {
                 thread,
                 subject: loaded.summary.subject,

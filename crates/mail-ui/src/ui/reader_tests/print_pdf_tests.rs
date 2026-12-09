@@ -59,7 +59,7 @@ fn thread_of(store: &SqliteStore, seeds: Vec<Seed>) -> ThreadId {
                 id: MessageId::generate(),
                 thread,
                 account: acct_account(),
-                key: MessageKey::Rfc(key.clone()),
+                key: MessageKey::Rfc(mail_domain::RfcMessageId::parse(&key).unwrap()),
                 date: jiff::civil::date(
                     2026,
                     9,
@@ -71,20 +71,23 @@ fn thread_of(store: &SqliteStore, seeds: Vec<Seed>) -> ThreadId {
                 .timestamp(),
                 from: Address {
                     name: None,
-                    email: seed.from.to_owned(),
+                    email: seed.from.parse().unwrap(),
                 },
                 reply_to: vec![],
                 to: seed
                     .to
                     .into_iter()
-                    .map(|email| Address { name: None, email })
+                    .map(|email| Address {
+                        name: None,
+                        email: email.parse().unwrap(),
+                    })
                     .collect(),
                 cc: vec![],
                 bcc: vec![],
                 subject: seed.subject,
                 in_reply_to: None,
                 references: vec![],
-                rfc_message_id: Some(key.clone()),
+                rfc_message_id: mail_domain::RfcMessageId::parse(&key),
                 read: ReadState::Read,
                 star: Star::Unstarred,
                 flag: mail_domain::Hue::Red,
@@ -97,7 +100,7 @@ fn thread_of(store: &SqliteStore, seeds: Vec<Seed>) -> ThreadId {
                     .enumerate()
                     .map(|(part, (name, size))| Attachment {
                         name,
-                        mime: "application/octet-stream".to_owned(),
+                        mime: mail_domain::media_type::parse("application/octet-stream"),
                         size,
                         content: PartContent::Remote {
                             section: (part + 2).to_string().parse().unwrap(),

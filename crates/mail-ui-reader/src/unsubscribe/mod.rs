@@ -80,7 +80,7 @@ pub fn ask(offer: &Offer) -> Option<Ask> {
                 .map(String::as_str)
                 .collect::<Vec<_>>()
                 .join(", "),
-            from: offer.from.email.clone(),
+            from: offer.from.email.to_string(),
         },
         Unsubscribe::Web { url } => Ask::Web { url: url.clone() },
     })

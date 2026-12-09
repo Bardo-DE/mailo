@@ -49,16 +49,16 @@ fn with_account(store: &SqliteStore, plan: &AccountPlan) {
 fn plan(port: u16) -> AccountPlan {
     AccountPlan {
         address: ME.to_owned(),
-        incoming: Incoming::Imap {
+        incoming: Incoming::Imap(Endpoint {
             host: "127.0.0.1".to_owned(),
             port,
             tls: Tls::Plaintext,
-        },
-        outgoing: Outgoing::Smtp {
+        }),
+        outgoing: Outgoing::Smtp(Endpoint {
             host: "127.0.0.1".to_owned(),
             port: 1,
             tls: Tls::Plaintext,
-        },
+        }),
         auth: AuthPlan::Password {
             username: Username::SameAsAddress,
             sasl: vec![SaslMech::Plain],
@@ -157,11 +157,13 @@ fn stored_as(
         id,
         thread: ThreadId::from_uuid(uuid::Uuid::from_u128(0x7000 + n)),
         account: account(),
-        key: MessageKey::Rfc(format!("m{n}@example.test")),
+        key: MessageKey::Rfc(
+            mail_domain::RfcMessageId::parse(&format!("m{n}@example.test")).unwrap(),
+        ),
         date,
         from: Address {
             name: None,
-            email: from.to_owned(),
+            email: from.parse().unwrap(),
         },
         reply_to: Vec::new(),
         to: Vec::new(),

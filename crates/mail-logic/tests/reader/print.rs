@@ -30,7 +30,10 @@ fn zone() -> TimeZone {
 
 fn message(subject: &str, date: Timestamp, body: Body) -> Message {
     Message {
-        key: MessageKey::Rfc(format!("{}@example.test", date.as_second())),
+        key: MessageKey::Rfc(
+            mail_domain::RfcMessageId::parse(&format!("{}@example.test", date.as_second()))
+                .unwrap(),
+        ),
         date,
         from: addr(Some("Ada Lovelace"), "ada@example.test"),
         cc: vec![addr(Some("Bo"), "bo@example.test")],
@@ -280,7 +283,7 @@ fn a_text_message_prints_its_headers_in_the_given_zone_and_its_text_with_quotes_
     let mut msg = message("Lunch on Friday", at(0), fetched(parsed.text.as_deref()));
     msg.attachments = vec![Attachment {
         name: "menu.pdf".to_owned(),
-        mime: "application/pdf".to_owned(),
+        mime: mail_domain::media_type::parse("application/pdf"),
         size: 2_560,
         content: PartContent::Held(BlobId::generate()),
         inline: Inline::Attached,
@@ -494,11 +497,11 @@ fn a_subject_cannot_escape_its_element() {
     let mut msg = message("s", at(0), fetched(Some("hi")));
     msg.from = addr(
         Some("<script>x</script>"),
-        "a\"><img src=x onerror=y>@example.test",
+        "a\"><img/src=x/onerror=y>@example.test",
     );
     msg.attachments = vec![Attachment {
         name: "<img src=x onerror=alert(1)>.pdf".to_owned(),
-        mime: "application/pdf".to_owned(),
+        mime: mail_domain::media_type::parse("application/pdf"),
         size: 1,
         content: PartContent::Remote {
             section: "2".parse().unwrap(),
@@ -619,16 +622,16 @@ fn inline_images_are_not_listed_as_attachments() {
     msg.attachments = vec![
         Attachment {
             name: "logo.png".to_owned(),
-            mime: "image/png".to_owned(),
+            mime: mail_domain::media_type::parse("image/png"),
             size: 10,
             content: PartContent::Held(BlobId::generate()),
             inline: Inline::Embedded {
-                cid: "logo@x".to_owned(),
+                cid: mail_domain::ContentId::parse("logo@x").unwrap(),
             },
         },
         Attachment {
             name: "big.zip".to_owned(),
-            mime: "application/zip".to_owned(),
+            mime: mail_domain::media_type::parse("application/zip"),
             size: 3 * 1024 * 1024,
             content: PartContent::Remote {
                 section: "3".parse().unwrap(),
@@ -682,7 +685,7 @@ fn the_builder_marks_what_a_page_end_must_not_cut_and_where_a_page_starts() {
     let mut first = message("Plan", at(0), fetched(None));
     first.attachments = vec![Attachment {
         name: "plan.pdf".to_owned(),
-        mime: "application/pdf".to_owned(),
+        mime: mail_domain::media_type::parse("application/pdf"),
         size: 10,
         content: PartContent::Held(BlobId::generate()),
         inline: Inline::Attached,

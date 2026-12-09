@@ -65,8 +65,17 @@ fn a_reply_goes_out_quoted_its_answer_threads_back_and_reply_all_answers_everyon
     assert_eq!(sent[0].rcpt_to, ["ada@example.test"]);
     let mail = parsed(&sent[0].raw);
     assert_eq!(mail.subject, format!("Re: {subject}"));
-    assert_eq!(mail.in_reply_to.as_deref(), Some("seed0@example.test"));
-    assert_eq!(mail.references, ["seed0@example.test"]);
+    assert_eq!(
+        mail.in_reply_to.as_ref().map(|id| id.as_str()),
+        Some("seed0@example.test")
+    );
+    assert_eq!(
+        mail.references
+            .iter()
+            .map(|id| id.as_str())
+            .collect::<Vec<_>>(),
+        ["seed0@example.test"]
+    );
     // The text part reads as an answer, then who wrote what it answers, then that, quoted.
     let raw = sent[0].raw.as_str();
     let answer = raw

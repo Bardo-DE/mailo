@@ -116,11 +116,13 @@ pub fn message(n: u128) -> Message {
         id: MessageId::from_uuid(uuid::Uuid::from_u128(n)),
         thread: ThreadId::from_uuid(uuid::Uuid::from_u128(n + 1000)),
         account: acct_account(),
-        key: MessageKey::Rfc(format!("m{n}@example.test")),
+        key: MessageKey::Rfc(
+            mail_domain::RfcMessageId::parse(&format!("m{n}@example.test")).unwrap(),
+        ),
         date: at(n as i64),
         from: Address {
             name: None,
-            email: "ada@example.test".to_owned(),
+            email: "ada@example.test".parse().unwrap(),
         },
         reply_to: vec![],
         to: vec![],

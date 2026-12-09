@@ -20,10 +20,12 @@ use mail_store::SqliteStore;
 /// The `From` that `typed` says: the name trimmed, and none when it is blank, which goes out as
 /// the bare address rather than as an empty quoted name.
 fn from_of(typed: &Typed) -> Result<Address, CoreError> {
-    let email: Address = typed.email.trim().parse()?;
+    // Read as an entry of a recipient box, so a `Name <a@b.test>` typed here still gives the
+    // address inside.
+    let entry: Address = typed.email.trim().parse()?;
     Ok(Address {
         name: name(&typed.name),
-        email: email.email,
+        email: entry.email,
     })
 }
 
@@ -96,7 +98,7 @@ pub fn edit(store: &SqliteStore, id: IdentityId, typed: &Typed) -> Result<Identi
         return Err(mail_store::StoreError::NoIdentity(id).into());
     };
     let from = from_of(typed)?;
-    if had.default == IsDefault::Default && !from.email.eq_ignore_ascii_case(&had.from.email) {
+    if had.default == IsDefault::Default && from.email != had.from.email {
         return Err(CoreError::OwnAddressStays);
     }
     let reply_to = reply_to_of(typed)?;

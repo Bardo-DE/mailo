@@ -85,7 +85,7 @@ fn arrive(store: &SqliteStore, n: u32, from: &str, headers: &str) -> Message {
         .messages
         .iter()
         .map(|id| store.message(*id).unwrap())
-        .find(|message| message.rfc_message_id.as_deref() == Some(rfc.as_str()))
+        .find(|message| message.rfc_message_id.as_ref().map(|id| id.as_str()) == Some(rfc.as_str()))
         .unwrap()
 }
 

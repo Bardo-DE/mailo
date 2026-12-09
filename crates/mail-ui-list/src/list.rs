@@ -222,7 +222,7 @@ pub fn ThreadList(
         .read()
         .places
         .get(shell.read().selected)
-        .map(|place| place.name.clone())
+        .map(|place| mail_ui_kit::view::place_name(place).to_owned())
         .unwrap_or_else(|| copy::titles::INBOX.to_owned());
     let names: BTreeMap<LabelId, String> = shell
         .read()

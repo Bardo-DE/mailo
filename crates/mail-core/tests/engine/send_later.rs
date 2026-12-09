@@ -158,7 +158,7 @@ fn identity() -> Identity {
         account: acct_account(),
         from: Address {
             name: None,
-            email: "me@example.test".to_owned(),
+            email: "me@example.test".parse().unwrap(),
         },
         reply_to: None,
         signature: None,
@@ -197,16 +197,16 @@ async fn fixture(watch: WatchMode) -> Fixture {
     let (smtp_port, delivered) = smtp().await;
     let plan = AccountPlan {
         address: "me@example.test".to_owned(),
-        incoming: Incoming::Imap {
+        incoming: Incoming::Imap(Endpoint {
             host: "127.0.0.1".to_owned(),
             port: silent(),
             tls: Tls::Plaintext,
-        },
-        outgoing: Outgoing::Smtp {
+        }),
+        outgoing: Outgoing::Smtp(Endpoint {
             host: "127.0.0.1".to_owned(),
             port: smtp_port,
             tls: Tls::Plaintext,
-        },
+        }),
         auth: AuthPlan::Password {
             username: Username::SameAsAddress,
             sasl: vec![SaslMech::Plain],
@@ -246,7 +246,7 @@ fn schedule(store: &SqliteStore, at: Timestamp) -> Draft {
         identity: IDENTITY,
         to: vec![Address {
             name: None,
-            email: "you@example.test".to_owned(),
+            email: "you@example.test".parse().unwrap(),
         }],
         cc: vec![],
         bcc: vec![],

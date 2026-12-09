@@ -43,7 +43,7 @@ pub fn detail_at(at: usize, count: usize) -> Detail {
 pub fn shows_to(message: &Message, yours: &[String]) -> bool {
     let only_you = message.cc.is_empty()
         && message.to.len() == 1
-        && yours.contains(&message.to[0].email.trim().to_lowercase());
+        && yours.contains(&message.to[0].email.key());
     !message.to.is_empty() && !only_you
 }
 
@@ -120,7 +120,7 @@ fn FullHead(
             key: "{message.id}-{message.body.raw():?}",
             message: message.id,
             body: message.body.raw(),
-            from: message.from.email.clone(),
+            from: message.from.email.to_string(),
             face,
         }
     };
@@ -181,7 +181,7 @@ fn full_head(
 ) -> Element {
     // The sender as their card and editor start from: the name the mail gave, and whom.
     let sender = Person {
-        address: message.from.email.clone(),
+        address: message.from.email.to_string(),
         name: from_name(message),
     };
     let face = row_face(message);

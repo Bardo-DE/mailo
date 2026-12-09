@@ -322,7 +322,7 @@ pub const NAMED: usize = 2;
 /// `address` as a person: their address, and the name the mail gave.
 pub fn person_of(address: &Address) -> Person {
     Person {
-        address: address.email.clone(),
+        address: address.email.to_string(),
         name: address.name.clone().unwrap_or_default(),
     }
 }

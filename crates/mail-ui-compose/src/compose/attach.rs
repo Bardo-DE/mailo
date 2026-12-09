@@ -258,10 +258,12 @@ fn into_body(mut page: Signal<Page>, name: &str, bytes: &[u8]) -> Result<(), Bod
     let mime = stored
         .attachments
         .iter()
-        .find(|part| part.cid.as_deref() == Some(cid.as_str()))
-        .map_or("", |part| part.mime.as_str());
+        .find(|part| part.cid.as_ref() == Some(&cid))
+        .map(|part| part.mime.clone());
     let mut write = page.write();
-    write.images.insert(&cid, mime, bytes);
+    if let Some(mime) = mime {
+        write.images.insert(&cid, &mime, bytes);
+    }
     super::float::insert_image(&mut write, &cid);
     Ok(())
 }

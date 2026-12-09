@@ -11,7 +11,7 @@ use account_core::Tls as Secured;
 use account_sheet::{Hop, MailServers, Manual as Typed};
 use jiff::Timestamp;
 use mail_domain::presets::{self, Manual, ManualPop3, Preset};
-use mail_domain::{HttpAuth, Incoming, Outgoing, Tls};
+use mail_domain::{Endpoint, HttpAuth, Incoming, Outgoing, Tls};
 use mail_logic::account::Setup;
 use mail_logic::password::Password;
 
@@ -126,12 +126,16 @@ fn secured(mut preset: Preset, servers: &MailServers) -> Preset {
         Secured::Plain => Tls::Plaintext,
     };
     match &mut preset.plan.incoming {
-        Incoming::Imap { tls: at, .. } | Incoming::Pop3 { tls: at, .. } => {
+        Incoming::Imap(Endpoint { tls: at, .. })
+        | Incoming::Pop3 {
+            endpoint: Endpoint { tls: at, .. },
+            ..
+        } => {
             *at = tls(&servers.incoming);
         }
         _ => {}
     }
-    if let Outgoing::Smtp { tls: at, .. } = &mut preset.plan.outgoing {
+    if let Outgoing::Smtp(Endpoint { tls: at, .. }) = &mut preset.plan.outgoing {
         *at = tls(&servers.outgoing);
     }
     preset

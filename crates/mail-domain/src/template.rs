@@ -134,7 +134,7 @@ mod tests {
     fn addr(email: &str) -> Address {
         Address {
             name: None,
-            email: email.to_owned(),
+            email: email.parse().unwrap(),
         }
     }
 
@@ -153,7 +153,7 @@ mod tests {
             html: Some("<p>This week:</p>".to_owned()),
             attachments: vec![PendingAttachment {
                 name: "plan.pdf".to_owned(),
-                mime: "application/pdf".to_owned(),
+                mime: mime::APPLICATION_PDF,
                 blob: BlobId::generate(),
                 cid: None,
             }],

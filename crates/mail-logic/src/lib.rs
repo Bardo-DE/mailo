@@ -39,6 +39,7 @@ mod otp_words;
 pub mod own;
 pub mod password;
 pub mod picture;
+pub mod place_id;
 pub mod profile;
 pub mod protection;
 pub mod query;

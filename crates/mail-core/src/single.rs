@@ -52,7 +52,7 @@ pub fn fits(
     summary: &ThreadSummary,
     message: &Message,
     folders: &[Placed],
-    vips: &[String],
+    vips: &[mail_domain::EmailAddress],
     now: Timestamp,
 ) -> bool {
     filter.fit(&MatchCtx {
@@ -88,7 +88,12 @@ pub fn listed(
 ) -> Result<Page<Single>, CoreError> {
     let limit = query.page.limit;
     let folders = names_folder(&query.filter);
-    let vips: Vec<String> = store.vips()?.into_iter().map(|vip| vip.address).collect();
+    let vips: Vec<mail_domain::EmailAddress> = store
+        .vips()?
+        .iter()
+        // Text that is no address names no mailbox: it can match or reach nobody, so it is left out.
+        .filter_map(|vip| vip.address.parse().ok())
+        .collect();
     let mut after = query.page.after.clone();
     let mut items: Vec<Single> = Vec::new();
     loop {

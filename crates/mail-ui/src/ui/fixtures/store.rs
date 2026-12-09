@@ -66,11 +66,11 @@ pub(in crate::ui) fn seeded() -> (Arc<SqliteStore>, tempfile::TempDir) {
         id: MessageId::generate(),
         thread: ThreadId::generate(),
         account: acct_account(),
-        key: MessageKey::Rfc("m1@example.test".to_owned()),
+        key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("m1@example.test").unwrap()),
         date: jiff::Timestamp::now(),
         from: Address {
             name: Some("Ada".to_owned()),
-            email: "ada@example.test".to_owned(),
+            email: "ada@example.test".parse().unwrap(),
         },
         reply_to: vec![],
         to: vec![],
@@ -79,7 +79,7 @@ pub(in crate::ui) fn seeded() -> (Arc<SqliteStore>, tempfile::TempDir) {
         subject: "hi".to_owned(),
         in_reply_to: None,
         references: vec![],
-        rfc_message_id: Some("m1@example.test".to_owned()),
+        rfc_message_id: mail_domain::RfcMessageId::parse("m1@example.test"),
         read: ReadState::Unread,
         star: Star::Unstarred,
         flag: mail_domain::Hue::Red,
@@ -131,7 +131,7 @@ pub(in crate::ui) fn seeded() -> (Arc<SqliteStore>, tempfile::TempDir) {
                     identity,
                     to: vec![Address {
                         name: None,
-                        email: "ada@example.test".to_owned(),
+                        email: "ada@example.test".parse().unwrap(),
                     }],
                     cc: vec![],
                     bcc: vec![],
@@ -168,16 +168,16 @@ pub(in crate::ui) fn realistic() -> (Arc<SqliteStore>, tempfile::TempDir) {
     // an operation has a server half is the account's plan and its capabilities together.
     let plan = AccountPlan {
         address: "me@example.test".to_owned(),
-        incoming: Incoming::Imap {
+        incoming: Incoming::Imap(Endpoint {
             host: "imap.example.test".to_owned(),
             port: 993,
             tls: Tls::Implicit,
-        },
-        outgoing: Outgoing::Smtp {
+        }),
+        outgoing: Outgoing::Smtp(Endpoint {
             host: "smtp.example.test".to_owned(),
             port: 465,
             tls: Tls::Implicit,
-        },
+        }),
         auth: AuthPlan::Password {
             username: Username::SameAsAddress,
             sasl: vec![SaslMech::Plain],
@@ -256,12 +256,14 @@ pub(in crate::ui) fn realistic() -> (Arc<SqliteStore>, tempfile::TempDir) {
             id: MessageId::generate(),
             thread: ThreadId::generate(),
             account: acct_account(),
-            key: MessageKey::Rfc(format!("real{n}@example.test")),
+            key: MessageKey::Rfc(
+                mail_domain::RfcMessageId::parse(&format!("real{n}@example.test")).unwrap(),
+            ),
             // Spread over days, so the date column has more than one shape in it.
             date: jiff::Timestamp::now() - jiff::SignedDuration::from_hours(n as i64 * 19),
             from: Address {
                 name: Some((*name).to_owned()),
-                email: (*email).to_owned(),
+                email: email.parse().unwrap(),
             },
             reply_to: vec![],
             to: vec![],
@@ -270,7 +272,7 @@ pub(in crate::ui) fn realistic() -> (Arc<SqliteStore>, tempfile::TempDir) {
             subject: (*subject).to_owned(),
             in_reply_to: None,
             references: vec![],
-            rfc_message_id: Some(format!("real{n}@example.test")),
+            rfc_message_id: mail_domain::RfcMessageId::parse(&format!("real{n}@example.test")),
             read: if *read {
                 ReadState::Read
             } else {
@@ -340,11 +342,11 @@ pub(in crate::ui) fn held_and_remote() -> (Arc<SqliteStore>, tempfile::TempDir) 
         id: MessageId::generate(),
         thread: ThreadId::generate(),
         account: acct_account(),
-        key: MessageKey::Rfc("quarterly@example.test".to_owned()),
+        key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("quarterly@example.test").unwrap()),
         date: jiff::Timestamp::now(),
         from: Address {
             name: Some("Ada".to_owned()),
-            email: "ada@example.test".to_owned(),
+            email: "ada@example.test".parse().unwrap(),
         },
         reply_to: vec![],
         to: vec![],
@@ -353,7 +355,7 @@ pub(in crate::ui) fn held_and_remote() -> (Arc<SqliteStore>, tempfile::TempDir) 
         subject: "quarterly figures".to_owned(),
         in_reply_to: None,
         references: vec![],
-        rfc_message_id: Some("quarterly@example.test".to_owned()),
+        rfc_message_id: mail_domain::RfcMessageId::parse("quarterly@example.test"),
         read: ReadState::Unread,
         star: Star::Unstarred,
         flag: mail_domain::Hue::Red,
@@ -366,14 +368,14 @@ pub(in crate::ui) fn held_and_remote() -> (Arc<SqliteStore>, tempfile::TempDir) 
         attachments: vec![
             Attachment {
                 name: "notes.txt".to_owned(),
-                mime: "text/plain".to_owned(),
+                mime: mail_domain::media_type::parse("text/plain"),
                 size: 1536,
                 content: PartContent::Held(notes),
                 inline: Inline::Attached,
             },
             Attachment {
                 name: "report.pdf".to_owned(),
-                mime: "application/pdf".to_owned(),
+                mime: mail_domain::media_type::parse("application/pdf"),
                 size: 5 * 1024 * 1024,
                 content: PartContent::Remote {
                     section: "2".parse().unwrap(),

@@ -68,7 +68,7 @@ fn organise_by_conversation_turns_off_for_the_inbox_and_back() {
     let kept = load(&root_for(&window.dirs().config));
     assert_eq!(
         kept.window.single_messages,
-        ["place:Inbox"],
+        [mail_logic::place_id::PlaceId::INBOX],
         "kept for the inbox alone"
     );
 

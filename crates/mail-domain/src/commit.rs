@@ -9,6 +9,7 @@ use crate::draft::SendState;
 use crate::id::AccountId;
 use crate::id::{ChangeId, DraftId, MessageId, OutboxId, ThreadId};
 use crate::junk::Judged;
+use crate::message_id::RfcMessageId;
 use crate::op::{Applied, Patch, RemoteIntent};
 use crate::pgp::PgpKey;
 use crate::smime::SmimeCert;
@@ -97,8 +98,8 @@ pub enum Row {
     FollowUpHeld {
         draft: DraftId,
         account: AccountId,
-        /// The `Message-ID` the message goes with, normalized.
-        message_id: String,
+        /// The `Message-ID` the message goes with.
+        message_id: RfcMessageId,
         /// The conversation a reply answers.
         thread: Option<ThreadId>,
         /// When the reminder is due.

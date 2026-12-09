@@ -181,11 +181,11 @@ fn engine(script: Arc<Script>) -> Fixture {
     mail_store::testing::seed_account(&store, acct_account(), "me@example.test");
     let plan = AccountPlan {
         address: "me@example.test".to_owned(),
-        incoming: Incoming::Imap {
+        incoming: Incoming::Imap(Endpoint {
             host: "imap.example.test".to_owned(),
             port: 993,
             tls: Tls::Implicit,
-        },
+        }),
         outgoing: Outgoing::Nowhere,
         auth: AuthPlan::Password {
             username: Username::SameAsAddress,

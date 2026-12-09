@@ -45,7 +45,7 @@ impl Hue {
         Hue::Gray,
     ];
 
-    /// The hue's word: the name serde writes, and the one a label's colour is stored as.
+    /// The hue's word: the name serde writes.
     pub const fn as_str(self) -> &'static str {
         match self {
             Hue::Red => "red",
@@ -56,12 +56,6 @@ impl Hue {
             Hue::Purple => "purple",
             Hue::Gray => "gray",
         }
-    }
-
-    /// The hue a stored word names, or `None` for any other text: a label coloured `#rrggbb` by
-    /// an earlier build, or nothing at all.
-    pub fn parse(word: &str) -> Option<Hue> {
-        Hue::ALL.into_iter().find(|hue| hue.as_str() == word)
     }
 
     /// Apple Mail's number for this colour: bit 0 is `$MailFlagBit0`.
@@ -192,12 +186,10 @@ mod tests {
     #[test]
     fn a_hue_is_stored_as_its_word() {
         for hue in Hue::ALL {
-            assert_eq!(Hue::parse(hue.as_str()), Some(hue));
             assert_eq!(
                 serde_json::to_string(&hue).expect("serialize"),
                 format!("\"{hue}\"")
             );
         }
-        assert_eq!(Hue::parse("#ff0000"), None);
     }
 }

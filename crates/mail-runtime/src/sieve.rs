@@ -7,13 +7,13 @@
 
 use crate::{RuntimeError, drive};
 use jiff::Timestamp;
-use mail_domain::{Rule, Vacation};
+use mail_domain::{Endpoint, Rule, Vacation};
 use mail_net::{NetError, Transport};
 use mail_proto::Credential;
 pub use mail_proto::sieve::Pushed;
 use mail_proto::sieve::{
-    Endpoint, Places, SieveAuthentication, SieveJob, SieveLogin, SieveOutcome, SieveSession,
-    Takeover, compile,
+    Places, SieveAuthentication, SieveJob, SieveLogin, SieveOutcome, SieveSession, Takeover,
+    compile,
 };
 use tokio_util::sync::CancellationToken;
 

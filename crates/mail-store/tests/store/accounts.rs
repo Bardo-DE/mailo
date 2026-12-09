@@ -39,7 +39,7 @@ fn identity(account: &AccountId, email: &str, default: IsDefault) -> Identity {
         account: account.clone(),
         from: Address {
             name: None,
-            email: email.to_owned(),
+            email: email.parse().unwrap(),
         },
         reply_to: None,
         signature: None,
@@ -343,13 +343,13 @@ fn a_hold_is_kept_replaced_listed_and_let_go() {
     let mut hold = FollowUpHold {
         draft,
         account: id,
-        message_id: "m1@example.test".to_owned(),
+        message_id: mail_domain::RfcMessageId::parse("m1@example.test").unwrap(),
         thread: Some(ThreadId::generate()),
         at: at(10),
         set: at(4),
     };
     store.hold_follow_up(&hold).unwrap();
-    hold.message_id = "m2@example.test".to_owned();
+    hold.message_id = mail_domain::RfcMessageId::parse("m2@example.test").unwrap();
     hold.thread = None;
     store.hold_follow_up(&hold).unwrap();
 
@@ -366,13 +366,19 @@ fn a_message_is_found_by_the_message_id_it_came_with() {
 
     assert_eq!(
         store
-            .message_by_rfc_id(id.clone(), "nope@example.test")
+            .message_by_rfc_id(
+                id.clone(),
+                &mail_domain::RfcMessageId::parse("nope@example.test").unwrap()
+            )
             .unwrap(),
         None
     );
     assert_eq!(
         store
-            .thread_by_rfc_id(id.clone(), "nope@example.test")
+            .thread_by_rfc_id(
+                id.clone(),
+                &mail_domain::RfcMessageId::parse("nope@example.test").unwrap()
+            )
             .unwrap(),
         None
     );
@@ -382,14 +388,16 @@ fn a_message_is_found_by_the_message_id_it_came_with() {
         id: mail_domain::MessageId::generate(),
         thread: ThreadId::generate(),
         account: id.clone(),
-        key: mail_domain::MessageKey::Rfc("m1@example.test".to_owned()),
+        key: mail_domain::MessageKey::Rfc(
+            mail_domain::RfcMessageId::parse("m1@example.test").unwrap(),
+        ),
         date: at(2),
         from: Address {
             name: None,
-            email: "bee@example.test".to_owned(),
+            email: "bee@example.test".parse().unwrap(),
         },
         subject: "hello".to_owned(),
-        rfc_message_id: Some("m1@example.test".to_owned()),
+        rfc_message_id: mail_domain::RfcMessageId::parse("m1@example.test"),
         body: mail_domain::Body::Present { text: None, raw },
         ..crate::support::message(0)
     };
@@ -407,12 +415,20 @@ fn a_message_is_found_by_the_message_id_it_came_with() {
 
     assert_eq!(
         store
-            .message_by_rfc_id(id.clone(), "m1@example.test")
+            .message_by_rfc_id(
+                id.clone(),
+                &mail_domain::RfcMessageId::parse("m1@example.test").unwrap()
+            )
             .unwrap(),
         Some(mid)
     );
     assert_eq!(
-        store.thread_by_rfc_id(id, "m1@example.test").unwrap(),
+        store
+            .thread_by_rfc_id(
+                id,
+                &mail_domain::RfcMessageId::parse("m1@example.test").unwrap()
+            )
+            .unwrap(),
         Some(tid)
     );
 }
@@ -436,7 +452,7 @@ fn an_alias_is_added_edited_and_removed_and_its_drafts_go_to_the_default() {
     let alias = Identity {
         reply_to: Some(Address {
             name: None,
-            email: "replies@example.test".to_owned(),
+            email: "replies@example.test".parse().unwrap(),
         }),
         ..identity(&id, "ada@lovelace.test", IsDefault::Alternate)
     };
@@ -463,7 +479,7 @@ fn an_alias_is_added_edited_and_removed_and_its_drafts_go_to_the_default() {
     // Edited: a name, a new address, no Reply-To; its own address in another case is not taken.
     let named = Address {
         name: Some("Ada L.".to_owned()),
-        email: "countess@lovelace.test".to_owned(),
+        email: "countess@lovelace.test".parse().unwrap(),
     };
     store.edit_identity(alias.id, &named, None).unwrap();
     let edited = store.identity(alias.id).unwrap().unwrap();
@@ -472,7 +488,7 @@ fn an_alias_is_added_edited_and_removed_and_its_drafts_go_to_the_default() {
     assert_eq!(edited.default, IsDefault::Alternate);
     let same = Address {
         name: None,
-        email: "COUNTESS@lovelace.test".to_owned(),
+        email: "COUNTESS@lovelace.test".parse().unwrap(),
     };
     store.edit_identity(alias.id, &same, None).unwrap();
     assert!(matches!(

@@ -25,14 +25,14 @@ fn thread(n: u128) -> ThreadId {
 }
 
 fn place(shell: &Shell) -> &str {
-    &shell.places[shell.selected].name
+    mail_ui_kit::view::place_name(&shell.places[shell.selected])
 }
 
 fn select(shell: &mut Shell, name: &str) {
     let index = shell
         .places
         .iter()
-        .position(|place| place.name == name)
+        .position(|place| mail_ui_kit::view::place_name(place) == name)
         .unwrap_or_else(|| panic!("no place {name}"));
     shell.select(index);
 }
@@ -85,7 +85,7 @@ fn a_space_gets_its_place_and_thread_back_and_nothing_else() {
 fn a_space_left_on_an_account_tile_comes_back_whole() {
     let scope = Scope::Accounts(vec![account(1), account(2)]);
     let stored = format!(
-        r#"{{"place":"Done","open":"{}","account":"{}"}}"#,
+        r#"{{"place":"archive","open":"{}","account":"{}"}}"#,
         thread(7),
         account(1)
     );

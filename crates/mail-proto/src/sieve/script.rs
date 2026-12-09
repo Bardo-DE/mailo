@@ -278,7 +278,7 @@ fn test(filter: &Filter, account: AccountId) -> Result<String, Unmappable> {
         Filter::Account(id) => if *id == account { "true" } else { "false" }.to_owned(),
         Filter::From(m) => address_test(&["from"], m, "from:")?,
         Filter::FromAddress(email) => {
-            address_test(&["from"], &TextMatch::Exact(email.clone()), "from:")?
+            address_test(&["from"], &TextMatch::Exact(email.to_string()), "from:")?
         }
         // The VIP list is this client's, and a script on the server cannot read it.
         Filter::Vip => return Err(Unmappable::Clause("is:vip")),

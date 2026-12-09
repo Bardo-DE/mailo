@@ -36,7 +36,7 @@ fn draft() -> Draft {
         identity: IDENTITY,
         to: vec![Address {
             name: None,
-            email: "you@example.test".to_owned(),
+            email: "you@example.test".parse().unwrap(),
         }],
         cc: vec![],
         bcc: vec![],

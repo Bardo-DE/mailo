@@ -71,7 +71,7 @@ mod tests {
     fn a_draft_is_untouched_until_anything_is_put_in_it() {
         let ada = Address {
             name: None,
-            email: "ada@example.test".to_owned(),
+            email: "ada@example.test".parse().unwrap(),
         };
         type Case = (&'static str, fn(&mut Draft, &Address), bool);
         let cases: [Case; 9] = [

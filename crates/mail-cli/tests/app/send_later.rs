@@ -58,7 +58,7 @@ fn seeded() -> (Arc<SqliteStore>, tempfile::TempDir) {
 fn someone() -> Vec<Address> {
     vec![Address {
         name: None,
-        email: "you@example.test".to_owned(),
+        email: "you@example.test".parse().unwrap(),
     }]
 }
 
@@ -415,7 +415,7 @@ mod templates {
         let mut draft = a_draft(&store);
         draft.cc = vec![Address {
             name: None,
-            email: "lead@example.test".to_owned(),
+            email: "lead@example.test".parse().unwrap(),
         }];
         compose::save(&store, &draft).unwrap();
         let draft =
@@ -449,7 +449,7 @@ mod templates {
         let kept = template::save(&store, a_draft(&store).id, "", now()).unwrap();
         let other = vec![Address {
             name: None,
-            email: "someone-else@example.test".to_owned(),
+            email: "someone-else@example.test".parse().unwrap(),
         }];
         let started = template::start(&store, kept.id, &other, now()).unwrap();
         assert_eq!(started.to, other);

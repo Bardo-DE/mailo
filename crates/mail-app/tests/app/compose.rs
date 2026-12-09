@@ -76,32 +76,32 @@ fn seeded() -> (SqliteStore, tempfile::TempDir) {
         id: ORIGINAL,
         thread,
         account: acct_account(),
-        key: MessageKey::Rfc("original@example.test".to_owned()),
+        key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("original@example.test").unwrap()),
         date: at(0),
         from: Address {
             name: Some("Ada Lovelace".to_owned()),
-            email: "ada@example.test".to_owned(),
+            email: "ada@example.test".parse().unwrap(),
         },
         reply_to: vec![],
         to: vec![
             Address {
                 name: None,
-                email: "me@example.test".to_owned(),
+                email: "me@example.test".parse().unwrap(),
             },
             Address {
                 name: None,
-                email: "bea@example.test".to_owned(),
+                email: "bea@example.test".parse().unwrap(),
             },
         ],
         cc: vec![Address {
             name: None,
-            email: "cara@example.test".to_owned(),
+            email: "cara@example.test".parse().unwrap(),
         }],
         bcc: vec![],
         subject: "lunch on friday".to_owned(),
         in_reply_to: None,
         references: vec![],
-        rfc_message_id: Some("original@example.test".to_owned()),
+        rfc_message_id: mail_domain::RfcMessageId::parse("original@example.test"),
         read: ReadState::Unread,
         star: Star::Unstarred,
         flag: mail_domain::Hue::Red,
@@ -308,23 +308,23 @@ fn own_message(store: &SqliteStore) -> MessageId {
         id,
         thread: ThreadId::generate(),
         account: acct_account(),
-        key: MessageKey::Rfc("mine@example.test".to_owned()),
+        key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("mine@example.test").unwrap()),
         date: at(7),
         from: Address {
             name: None,
-            email: "me@example.test".to_owned(),
+            email: "me@example.test".parse().unwrap(),
         },
         reply_to: vec![],
         to: vec![Address {
             name: None,
-            email: "me@example.test".to_owned(),
+            email: "me@example.test".parse().unwrap(),
         }],
         cc: vec![],
         bcc: vec![],
         subject: "a note to myself".to_owned(),
         in_reply_to: None,
         references: vec![],
-        rfc_message_id: Some("mine@example.test".to_owned()),
+        rfc_message_id: mail_domain::RfcMessageId::parse("mine@example.test"),
         read: ReadState::Read,
         star: Star::Unstarred,
         flag: mail_domain::Hue::Red,
@@ -375,11 +375,11 @@ fn headers_only(store: &SqliteStore) -> MessageId {
         id,
         thread: ThreadId::generate(),
         account: acct_account(),
-        key: MessageKey::Rfc("second@example.test".to_owned()),
+        key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("second@example.test").unwrap()),
         date: at(5),
         from: Address {
             name: Some("Bob".to_owned()),
-            email: "bob@example.test".to_owned(),
+            email: "bob@example.test".parse().unwrap(),
         },
         reply_to: vec![],
         to: vec![],
@@ -388,7 +388,7 @@ fn headers_only(store: &SqliteStore) -> MessageId {
         subject: "no body yet".to_owned(),
         in_reply_to: None,
         references: vec![],
-        rfc_message_id: Some("second@example.test".to_owned()),
+        rfc_message_id: mail_domain::RfcMessageId::parse("second@example.test"),
         read: ReadState::Unread,
         star: Star::Unstarred,
         flag: mail_domain::Hue::Red,
@@ -879,7 +879,7 @@ mod forwarding {
     fn to() -> Vec<Address> {
         vec![Address {
             name: Some("Bea".to_owned()),
-            email: "bea@example.test".to_owned(),
+            email: "bea@example.test".parse().unwrap(),
         }]
     }
 
@@ -1026,7 +1026,7 @@ mod forwarding_as_an_attachment {
     fn bea() -> Vec<Address> {
         vec![Address {
             name: Some("Bea".to_owned()),
-            email: "bea@example.test".to_owned(),
+            email: "bea@example.test".parse().unwrap(),
         }]
     }
 
@@ -1034,7 +1034,9 @@ mod forwarding_as_an_attachment {
     fn stored(store: &SqliteStore, raw: &[u8], attachments: Vec<Attachment>) -> MessageId {
         let id = MessageId::generate();
         let blob = store.blobs().put(raw).unwrap();
-        let key = MessageKey::Rfc(format!("{id}@example.test"));
+        let key = MessageKey::Rfc(
+            mail_domain::RfcMessageId::parse(&format!("{id}@example.test")).unwrap(),
+        );
         let message = Message {
             id,
             thread: ThreadId::generate(),
@@ -1043,7 +1045,7 @@ mod forwarding_as_an_attachment {
             date: at(5),
             from: Address {
                 name: Some("Ada Lovelace".to_owned()),
-                email: "ada@example.test".to_owned(),
+                email: "ada@example.test".parse().unwrap(),
             },
             reply_to: vec![],
             to: vec![],
@@ -1185,7 +1187,7 @@ mod forwarding_as_an_attachment {
         );
         let part = |content| Attachment {
             name: "table.bin".to_owned(),
-            mime: "application/octet-stream".to_owned(),
+            mime: mail_domain::media_type::parse("application/octet-stream"),
             size: 4,
             content,
             inline: Inline::Attached,
@@ -1265,7 +1267,7 @@ mod signatures {
             ORIGINAL,
             &[Address {
                 name: None,
-                email: "bea@example.test".to_owned(),
+                email: "bea@example.test".parse().unwrap(),
             }],
             "passing this on",
             at(10),
@@ -1328,7 +1330,7 @@ mod writing_to_someone_new {
             name: None,
             // Deliberately not `ada@example.test`: nobody at this address has ever written to
             // us, so no reply or forward could reach it and only a new message can.
-            email: "kim@elsewhere.test".to_owned(),
+            email: "kim@elsewhere.test".parse().unwrap(),
         }]
     }
 
@@ -1427,7 +1429,7 @@ mod writing_to_someone_new {
         let (store, _dir) = seeded();
         let blind = vec![Address {
             name: None,
-            email: "lee@elsewhere.test".to_owned(),
+            email: "lee@elsewhere.test".parse().unwrap(),
         }];
         let out = words::composed(
             &compose::new_message(
@@ -1653,7 +1655,7 @@ mod carrying_a_file {
             acct_account(),
             &[Address {
                 name: None,
-                email: "kim@elsewhere.test".to_owned(),
+                email: "kim@elsewhere.test".parse().unwrap(),
             }],
             "the report",
             "here it is",
@@ -1953,7 +1955,7 @@ mod inline_images {
                 (Ok((stored, cid)), Some(mime)) => {
                     let part = stored.attachments.last().expect("a part");
                     assert_eq!(part.mime, mime, "{name}");
-                    assert_eq!(part.cid.as_deref(), Some(cid.as_str()), "{name}");
+                    assert_eq!(part.cid.as_ref(), Some(&cid), "{name}");
                     assert!(compose::attached_to(&store, &stored).is_empty(), "{name}");
                 }
                 (Err(CoreError::NotAnInlineImage { .. }), None) => {}
@@ -1997,7 +1999,10 @@ mod inline_images {
         let text = String::from_utf8_lossy(&bytes).to_ascii_lowercase();
         assert!(text.contains("multipart/related"), "{text}");
         assert!(
-            text.contains(&format!("content-id: <{}>", cid.to_ascii_lowercase())),
+            text.contains(&format!(
+                "content-id: <{}>",
+                cid.as_str().to_ascii_lowercase()
+            )),
             "{text}"
         );
         let sent = mail_mime::parse(&bytes).unwrap();

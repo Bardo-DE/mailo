@@ -17,6 +17,8 @@ testing = []
 
 [dependencies]
 mail-domain.workspace = true
+# A picture's media type, the one `Images` draws only when a reader draws it inline.
+mime.workspace = true
 email-crypto.workspace = true
 mail-logic.workspace = true
 # Everything the window knows of mail: values read, commands made, servers asked, all through the

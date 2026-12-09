@@ -146,8 +146,8 @@ fn predicate(
         // The address alone, exactly: `lower` is ASCII-only as `eq_ignore_ascii_case` is. Against
         // the newest sender and every sender the thread has had (`ts.participants`).
         Filter::FromAddress(email) => {
-            params.push(SqlValue::Text(email.trim().to_owned()));
-            params.push(SqlValue::Text(email.trim().to_owned()));
+            params.push(SqlValue::Text(email.to_string()));
+            params.push(SqlValue::Text(email.to_string()));
             format!("({SENT_BY})")
         }
         // The VIP list as the `vips` table holds it when the query runs (addresses lower-cased

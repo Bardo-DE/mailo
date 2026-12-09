@@ -62,7 +62,7 @@ fn seeded() -> (Arc<SqliteStore>, tempfile::TempDir) {
                     account: acct_account(),
                     from: Address {
                         name: None,
-                        email: email.to_owned(),
+                        email: email.parse().unwrap(),
                     },
                     reply_to: None,
                     signature: None,
@@ -94,23 +94,23 @@ fn list_message(
         id,
         thread: thread.unwrap_or_else(ThreadId::generate),
         account: acct_account(),
-        key: MessageKey::Rfc(rfc_id.clone()),
+        key: MessageKey::Rfc(mail_domain::RfcMessageId::parse(&rfc_id).unwrap()),
         date: at(n),
         from: Address {
             name: Some("News".to_owned()),
-            email: "news@example.test".to_owned(),
+            email: "news@example.test".parse().unwrap(),
         },
         reply_to: vec![],
         to: vec![Address {
             name: None,
-            email: "lists@example.test".to_owned(),
+            email: "lists@example.test".parse().unwrap(),
         }],
         cc: vec![],
         bcc: vec![],
         subject: format!("news {n}"),
         in_reply_to: None,
         references: vec![],
-        rfc_message_id: Some(rfc_id),
+        rfc_message_id: mail_domain::RfcMessageId::parse(&rfc_id),
         read: ReadState::Unread,
         star: Star::Unstarred,
         flag: mail_domain::Hue::Red,
@@ -221,7 +221,7 @@ fn a_mailto_becomes_a_queued_message_from_the_address_the_list_writes_to() {
         draft.to,
         vec![Address {
             name: None,
-            email: "leave@example.test".to_owned()
+            email: "leave@example.test".parse().unwrap()
         }]
     );
     assert!(draft.cc.is_empty() && draft.bcc.is_empty());

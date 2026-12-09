@@ -169,11 +169,12 @@ fn fits_alone(store: &SqliteStore, filter: &Filter, message: &Message, now: Time
         Body::Absent => None,
     };
     let sizes = [mail_domain::filter::message_size(message)];
-    let vips: Vec<String> = store
+    let vips: Vec<mail_domain::EmailAddress> = store
         .vips()
         .or_log_default("the VIPs could not be read")
-        .into_iter()
-        .map(|vip| vip.address)
+        .iter()
+        // Text that is no address names no mailbox: it can match or reach nobody, so it is left out.
+        .filter_map(|vip| vip.address.parse().ok())
         .collect();
     filter.fit(&MatchCtx {
         summary: &summary,

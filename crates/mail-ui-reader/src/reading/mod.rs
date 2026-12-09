@@ -567,13 +567,13 @@ pub fn Reader(
         let worth = route_problem.is_none()
             && reading.remote_images != mail_ui_model::settings::LoadRemoteImages::Always
             && message.mailbox != MailboxRole::Spam
-            && !message.from.email.trim().is_empty();
+            && !message.from.email.is_unknown();
         if !worth {
             return None;
         }
         let passed = images::dmarc_known(&looks, &looked.borrow(), message, &mut wanted)?;
         (!images::suspicious(message.from.name.as_deref(), &message.from.email, passed))
-            .then(|| message.from.email.trim().to_lowercase())
+            .then(|| message.from.email.key())
     });
     if !wanted.is_empty() {
         let messages = shown.iter().map(|(message, ..)| message.clone()).collect();

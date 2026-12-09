@@ -159,7 +159,7 @@ mod tests {
     use http_core::{Http, HttpError};
     use mail_accounts::discover::Source;
     use mail_domain::presets;
-    use mail_domain::{AuthPlan, Incoming, Outgoing, SaslMech, Tls, Username};
+    use mail_domain::{AuthPlan, Endpoint, Incoming, Outgoing, SaslMech, Tls, Username};
     use std::collections::HashMap;
     use std::sync::Mutex;
 
@@ -270,7 +270,7 @@ mod tests {
 
     fn imap_host(found: &Found) -> &str {
         match &found.preset.plan.incoming {
-            Incoming::Imap { host, .. } => host,
+            Incoming::Imap(Endpoint { host, .. }) => host,
             other => panic!("{other:?}"),
         }
     }
@@ -394,20 +394,20 @@ mod tests {
             let plan = &found.preset.plan;
             assert_eq!(
                 plan.incoming,
-                Incoming::Imap {
+                Incoming::Imap(Endpoint {
                     host: imap.0.to_owned(),
                     port: imap.1,
-                    tls: Implicit
-                },
+                    tls: Implicit,
+                }),
                 "{address} via {mx:?}"
             );
             assert_eq!(
                 plan.outgoing,
-                Outgoing::Smtp {
+                Outgoing::Smtp(Endpoint {
                     host: smtp.0.to_owned(),
                     port: smtp.1,
-                    tls: smtp.2
-                },
+                    tls: smtp.2,
+                }),
                 "{address} via {mx:?}"
             );
             assert!(
@@ -706,7 +706,10 @@ mod tests {
         let found = net.found("me@example.test").await.expect("found");
         assert!(matches!(
             found.preset.plan.incoming,
-            Incoming::Pop3 { port: 995, .. }
+            Incoming::Pop3 {
+                endpoint: Endpoint { port: 995, .. },
+                ..
+            }
         ));
     }
 

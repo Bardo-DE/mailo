@@ -285,19 +285,21 @@ fn check_for_mail_when_quit_starts_and_stops_the_login_item() {
 /// The lane's account as Add Account would have kept one typed by hand: IMAP and SMTP, a
 /// password.
 fn typed_by_hand() -> mail_domain::AccountPlan {
-    use mail_domain::{AccountPlan, AuthPlan, Incoming, Outgoing, SaslMech, Tls, Username};
+    use mail_domain::{
+        AccountPlan, AuthPlan, Endpoint, Incoming, Outgoing, SaslMech, Tls, Username,
+    };
     AccountPlan {
         address: super::seed::ME.to_owned(),
-        incoming: Incoming::Imap {
+        incoming: Incoming::Imap(Endpoint {
             host: "imap.example.test".to_owned(),
             port: 993,
             tls: Tls::Implicit,
-        },
-        outgoing: Outgoing::Smtp {
+        }),
+        outgoing: Outgoing::Smtp(Endpoint {
             host: "smtp.example.test".to_owned(),
             port: 465,
             tls: Tls::Implicit,
-        },
+        }),
         auth: AuthPlan::Password {
             username: Username::SameAsAddress,
             sasl: vec![SaslMech::Plain],

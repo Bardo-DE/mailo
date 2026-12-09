@@ -105,7 +105,7 @@ pub fn list(
         let listing = match configured.plan.incoming {
             Incoming::Pop3 { .. } => Listing::Pop3,
             Incoming::Local => Listing::Local,
-            Incoming::Imap { .. } | Incoming::Graph | Incoming::Jmap { .. } => {
+            Incoming::Imap(_) | Incoming::Graph | Incoming::Jmap { .. } => {
                 let folders = store.folders(configured.id.clone())?;
                 if folders.is_empty() {
                     Listing::Unlisted

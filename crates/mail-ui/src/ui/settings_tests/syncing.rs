@@ -26,9 +26,11 @@ fn account(built: &Work) -> AccountId {
 fn as_pop3(built: &Work, id: AccountId) {
     let plan = AccountPlan {
         incoming: Incoming::Pop3 {
-            host: "pop.acme.example".to_owned(),
-            port: 995,
-            tls: Tls::Implicit,
+            endpoint: Endpoint {
+                host: "pop.acme.example".to_owned(),
+                port: 995,
+                tls: Tls::Implicit,
+            },
             leave: LeaveOnServer::Keep,
         },
         ..account_rows(&crate::ui::fixtures::client(&built.store))

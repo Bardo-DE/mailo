@@ -4,8 +4,8 @@
 //! never the ids themselves: a fresh [`ThreadId`] is random by construction, and a test that
 //! pinned one would be testing `uuid`.
 
-use mail_domain::ThreadId;
-use mail_domain::threading::{PROVIDER_PREFIX, ThreadInput, normalize_id, provider_key, thread};
+use mail_domain::threading::{PROVIDER_PREFIX, ThreadInput, provider_key, thread};
+use mail_domain::{RfcMessageId, ThreadId};
 use std::collections::HashMap;
 use uuid::Uuid;
 
@@ -54,17 +54,31 @@ impl Msg {
 }
 
 fn run(msgs: &[Msg], existing: &dyn Fn(&str) -> Option<ThreadId>) -> Vec<ThreadId> {
-    let refs: Vec<Vec<String>> = msgs
+    // The headers as a parser hands them over: an unusable id is no id at all.
+    let ids: Vec<Option<RfcMessageId>> = msgs
         .iter()
-        .map(|m| m.refs.iter().map(|r| (*r).to_string()).collect())
+        .map(|m| m.id.and_then(RfcMessageId::parse))
+        .collect();
+    let irts: Vec<Option<RfcMessageId>> = msgs
+        .iter()
+        .map(|m| m.irt.and_then(RfcMessageId::parse))
+        .collect();
+    let refs: Vec<Vec<RfcMessageId>> = msgs
+        .iter()
+        .map(|m| {
+            m.refs
+                .iter()
+                .filter_map(|r| RfcMessageId::parse(r))
+                .collect()
+        })
         .collect();
     let inputs: Vec<ThreadInput<'_>> = msgs
         .iter()
-        .zip(&refs)
-        .map(|(m, r)| ThreadInput {
-            message_id: m.id,
-            in_reply_to: m.irt,
-            references: r,
+        .enumerate()
+        .map(|(i, m)| ThreadInput {
+            message_id: ids[i].as_ref(),
+            in_reply_to: irts[i].as_ref(),
+            references: &refs[i],
             subject: m.subject,
             provider: None,
         })
@@ -104,32 +118,47 @@ fn expect(groups: &[&[usize]]) -> Vec<Vec<usize>> {
 }
 
 // ---------------------------------------------------------------------------------------
-// normalize_id
+// RfcMessageId::parse
 // ---------------------------------------------------------------------------------------
 
 #[test]
 fn ids_normalize() {
-    // (raw, normalized). The empty string is the "no usable id" sentinel.
-    const CASES: &[(&str, &str)] = &[
-        ("<a@b.example>", "a@b.example"),
-        ("  <A@B.Example>  ", "a@b.example"),
-        ("a@b.example", "a@b.example"),
-        ("< a@b.example >", "a@b.example"),
-        ("<CAFÉ@b.example>", "cafÉ@b.example"), // ASCII-only lowercasing, by design
-        ("<<a@b.example>>", ""),                // one layer stripped, inner brackets are junk
-        ("", ""),
-        ("   ", ""),
-        ("<>", ""),
-        ("<   >", ""),
-        ("<a b@example>", ""),  // whitespace inside is not an addr-spec
-        ("<a\tb@example>", ""), // nor a tab
-        ("<a\u{0}b@ex>", ""),   // nor a control character
-        ("<a@b>extra", ""),     // trailing junk after the bracket pair
-        ("mangled<a@b>", ""),   // and leading junk
+    // (raw, normalized). `None` is "no usable id".
+    const CASES: &[(&str, Option<&str>)] = &[
+        ("<a@b.example>", Some("a@b.example")),
+        ("  <A@B.Example>  ", Some("a@b.example")),
+        ("a@b.example", Some("a@b.example")),
+        ("< a@b.example >", Some("a@b.example")),
+        ("<CAFÉ@b.example>", Some("cafÉ@b.example")), // ASCII-only lowercasing, by design
+        ("<<a@b.example>>", None),                    // one layer stripped, inner brackets are junk
+        ("", None),
+        ("   ", None),
+        ("<>", None),
+        ("<   >", None),
+        ("<a b@example>", None),  // whitespace inside is not an addr-spec
+        ("<a\tb@example>", None), // nor a tab
+        ("<a\u{0}b@ex>", None),   // nor a control character
+        ("<a@b>extra", None),     // trailing junk after the bracket pair
+        ("mangled<a@b>", None),   // and leading junk
     ];
     for &(raw, want) in CASES {
-        assert_eq!(normalize_id(raw), want, "normalize_id({raw:?})");
+        assert_eq!(
+            RfcMessageId::parse(raw).as_ref().map(RfcMessageId::as_str),
+            want,
+            "RfcMessageId::parse({raw:?})"
+        );
     }
+}
+
+#[test]
+fn an_id_is_read_back_normalized_and_an_unusable_one_is_refused() {
+    let id = RfcMessageId::parse("<A@B.Example>").unwrap();
+    assert_eq!(id.to_string(), "a@b.example");
+    assert_eq!(serde_json::to_string(&id).unwrap(), "\"a@b.example\"");
+    let back: RfcMessageId = serde_json::from_str("\"<A@B.Example>\"").unwrap();
+    assert_eq!(back, id);
+    assert!(serde_json::from_str::<RfcMessageId>("\"a b@c\"").is_err());
+    assert!(serde_json::from_str::<RfcMessageId>("\"\"").is_err());
 }
 
 #[test]
@@ -386,13 +415,15 @@ fn threading_is_deterministic() {
 fn a_cycle_of_a_thousand_messages_terminates() {
     // Every message references the next, and the last references the first. A JWZ
     // implementation that trusts its headers never returns from this.
-    let ids: Vec<String> = (0..1000).map(|n| format!("<m{n}@x>")).collect();
-    let refs: Vec<Vec<String>> = (0..1000)
+    let ids: Vec<RfcMessageId> = (0..1000)
+        .map(|n| RfcMessageId::parse(&format!("<m{n}@x>")).unwrap())
+        .collect();
+    let refs: Vec<Vec<RfcMessageId>> = (0..1000)
         .map(|n| vec![ids[(n + 1) % 1000].clone()])
         .collect();
     let inputs: Vec<ThreadInput<'_>> = (0..1000)
         .map(|n| ThreadInput {
-            message_id: Some(ids[n].as_str()),
+            message_id: Some(&ids[n]),
             in_reply_to: None,
             references: &refs[n],
             subject: "loop",
@@ -516,18 +547,22 @@ fn threads_with_nothing_known_get_fresh_ids() {
 /// so, a stored message with that id lends its thread, and no `Message-ID` can pass for one.
 #[test]
 fn a_provider_thread_id_joins_messages_the_headers_do_not() {
-    let input = |id: &'static str, provider: Option<&'static str>| ThreadInput {
-        message_id: Some(id),
-        in_reply_to: None,
-        references: &[],
-        subject: "",
-        provider,
-    };
+    fn input<'a>(id: &'a RfcMessageId, provider: Option<&'static str>) -> ThreadInput<'a> {
+        ThreadInput {
+            message_id: Some(id),
+            in_reply_to: None,
+            references: &[],
+            subject: "",
+            provider,
+        }
+    }
+    let [a, b, c, d] =
+        ["<a@x>", "<b@x>", "<c@x>", "<d@x>"].map(|raw| RfcMessageId::parse(raw).unwrap());
     let inputs = [
-        input("<a@x>", Some("18")),
-        input("<b@x>", Some("18")),
-        input("<c@x>", Some("19")),
-        input("<d@x>", None),
+        input(&a, Some("18")),
+        input(&b, Some("18")),
+        input(&c, Some("19")),
+        input(&d, None),
     ];
     let out = thread(&inputs, &none);
     assert_eq!(out[0], out[1]);
@@ -544,6 +579,6 @@ fn a_provider_thread_id_joins_messages_the_headers_do_not() {
     for odd in ["18", "1876965017123110734"] {
         assert!(!provider_key(odd).is_empty());
         assert!(provider_key(odd).starts_with(PROVIDER_PREFIX));
-        assert!(normalize_id(&provider_key(odd)).is_empty());
+        assert_eq!(RfcMessageId::parse(&provider_key(odd)), None);
     }
 }

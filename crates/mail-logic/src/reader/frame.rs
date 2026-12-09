@@ -60,7 +60,7 @@ impl FrameBody {
 
     /// The `Content-ID` of the message's own part an image in this frame drawn from `src` shows
     /// ([`mail_mime::drawn_from`]). A plain-text message's frame draws no images.
-    pub fn inline_part(&self, src: &str) -> Option<String> {
+    pub fn inline_part(&self, src: &str) -> Option<mail_domain::ContentId> {
         match self {
             FrameBody::Present { plain: false, .. } => mail_mime::drawn_from(src, self.embedded()),
             _ => None,
@@ -570,10 +570,19 @@ mod tests {
         let html = body.frame_html().expect("present");
         let at = html.find("data:image/png;base64,").expect("embedded");
         let uri = &html[at..at + html[at..].find('"').expect("closed")];
-        assert_eq!(body.inline_part(uri).as_deref(), Some("logo@x"));
+        assert_eq!(
+            body.inline_part(uri),
+            mail_domain::ContentId::parse("logo@x")
+        );
         let resolved = url::Url::parse(uri).expect("a URL").to_string();
-        assert_eq!(body.inline_part(&resolved).as_deref(), Some("logo@x"));
-        assert_eq!(body.inline_part("cid:<gone@x>").as_deref(), Some("gone@x"));
+        assert_eq!(
+            body.inline_part(&resolved),
+            mail_domain::ContentId::parse("logo@x")
+        );
+        assert_eq!(
+            body.inline_part("cid:<gone@x>"),
+            mail_domain::ContentId::parse("gone@x")
+        );
         assert_eq!(body.inline_part("https://cdn.example.test/a.png"), None);
         assert_eq!(body.inline_part("data:image/png;base64,R0lGODlh"), None);
         assert_eq!(

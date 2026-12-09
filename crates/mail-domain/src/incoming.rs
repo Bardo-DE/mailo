@@ -4,7 +4,7 @@
 //! it that have a plain answer, whether it has a server, can search, can say how much storage is
 //! used, are answered here once, in [`Incoming::caps`], so no caller lists protocols to ask.
 
-use crate::account::{Incoming, Tls};
+use crate::account::{Endpoint, Incoming};
 
 /// What an incoming protocol can do. A plain table: one row per protocol, built by
 /// [`Incoming::caps`].
@@ -39,20 +39,11 @@ pub struct Caps {
     pub server_drafts: bool,
 }
 
-/// An incoming server reached over a socket: the host, port and transport security the plan
-/// names.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Server<'a> {
-    pub host: &'a str,
-    pub port: u16,
-    pub tls: Tls,
-}
-
 impl Incoming {
     /// What this protocol can do.
     pub const fn caps(&self) -> Caps {
         match self {
-            Self::Imap { .. } => Caps {
+            Self::Imap(_) => Caps {
                 name: "IMAP",
                 has_server: true,
                 lists_folders: true,
@@ -118,23 +109,16 @@ impl Incoming {
     /// The socket server mail is fetched from: IMAP's or POP3's. `None` for local folders, and
     /// for Graph and JMAP, which are HTTPS to a fixed host or a session URL and have no host and
     /// port of the plan's own to open.
-    pub fn server(&self) -> Option<Server<'_>> {
+    pub fn server(&self) -> Option<&Endpoint> {
         match self {
-            Self::Imap { host, port, tls }
-            | Self::Pop3 {
-                host, port, tls, ..
-            } => Some(Server {
-                host,
-                port: *port,
-                tls: *tls,
-            }),
+            Self::Imap(endpoint) | Self::Pop3 { endpoint, .. } => Some(endpoint),
             Self::Local | Self::Graph | Self::Jmap { .. } => None,
         }
     }
 
     /// The host of [`Self::server`].
     pub fn host(&self) -> Option<&str> {
-        self.server().map(|server| server.host)
+        self.server().map(|server| server.host.as_str())
     }
 
     /// The host mail is served from: [`Self::host`], or for JMAP the host of its session URL,
@@ -145,10 +129,9 @@ impl Incoming {
     /// provider, whose mail to believe and where a ManageSieve server is all ask this.
     pub fn served_from(&self) -> Option<String> {
         match self {
-            Self::Jmap { session, .. } => url::Url::parse(session).ok().and_then(|url| {
-                url.host_str()
-                    .map(|host| host.trim_matches(['[', ']']).to_owned())
-            }),
+            Self::Jmap { session, .. } => session
+                .host_str()
+                .map(|host| host.trim_matches(['[', ']']).to_owned()),
             other => other.host().map(str::to_owned),
         }
     }

@@ -49,7 +49,7 @@ fn load(mails: &[Mail<'_>]) -> Held {
             // A sender whose words no prefix below asks for.
             from: Address {
                 name: None,
-                email: "q@q.qq".into(),
+                email: "q@q.qq".parse().unwrap(),
             },
             subject: mail.subject.into(),
             body: Body::Present {
@@ -409,7 +409,7 @@ fn attachment_names_and_sizes_are_searched() {
         },
         attachments: vec![Attachment {
             name: "quarterly-figures.pdf".to_owned(),
-            mime: "application/pdf".to_owned(),
+            mime: mail_domain::media_type::parse("application/pdf"),
             size: 2048,
             content: PartContent::Held(raw),
             inline: Inline::Attached,
@@ -475,7 +475,7 @@ fn a_messages_size_is_kept_as_it_changes() {
         },
         attachments: vec![Attachment {
             name: "figures.pdf".to_owned(),
-            mime: "application/pdf".to_owned(),
+            mime: mail_domain::media_type::parse("application/pdf"),
             size: 100,
             content: PartContent::Remote {
                 section: Section::of(&[2]).unwrap(),

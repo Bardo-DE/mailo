@@ -4,7 +4,7 @@
 //! answers are what each place that used to match on the protocol said, transcribed once per
 //! protocol before `Incoming::caps` existed, and `Incoming::caps` is checked against them.
 
-use mail_domain::{Incoming, Tls};
+use mail_domain::{Endpoint, Incoming, Tls};
 
 /// One stored form and what the old matches said of it.
 struct Row {
@@ -152,7 +152,7 @@ fn caps_are_what_the_old_ladders_said() {
         said("server_drafts", row.server_drafts, caps.server_drafts);
         assert_eq!(
             row.socket,
-            i.server().map(|server| (server.host, server.port)),
+            i.server().map(|server| (server.host.as_str(), server.port)),
             "server of {}",
             row.json
         );
@@ -176,11 +176,11 @@ fn a_socket_server_carries_its_transport_security() {
 }
 
 /// The host mail is served from is read from a JMAP session URL as a URL: without its port, user
-/// part or brackets, in lower case, and not at all from text that is no URL.
+/// part or brackets, and in lower case.
 #[test]
 fn served_from_reads_a_session_url_as_a_url() {
     let jmap = |session: &str| Incoming::Jmap {
-        session: session.to_owned(),
+        session: session.parse().unwrap(),
         auth: mail_domain::HttpAuth::Basic,
     };
     let cases = [
@@ -197,17 +197,15 @@ fn served_from_reads_a_session_url_as_a_url() {
             Some("mail.example.test"),
         ),
         ("https://[2001:db8::1]:8443/jmap", Some("2001:db8::1")),
-        ("mail.example.test/jmap", None),
-        ("", None),
     ];
     for (session, want) in cases {
         assert_eq!(jmap(session).served_from().as_deref(), want, "{session:?}");
     }
-    let imap = Incoming::Imap {
+    let imap = Incoming::Imap(Endpoint {
         host: "imap.example.test".to_owned(),
         port: 993,
         tls: Tls::Implicit,
-    };
+    });
     assert_eq!(imap.served_from().as_deref(), Some("imap.example.test"));
     assert_eq!(Incoming::Graph.served_from(), None);
     assert_eq!(Incoming::Local.served_from(), None);

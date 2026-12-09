@@ -140,7 +140,7 @@ pub struct Frozen {
 /// A reminder to hold until the message has left.
 #[derive(Debug)]
 struct Held {
-    message_id: String,
+    message_id: mail_domain::RfcMessageId,
     thread: Option<ThreadId>,
     due: Timestamp,
 }
@@ -349,7 +349,7 @@ mod tests {
             account: account(),
             from: Address {
                 name: Some("Me".to_owned()),
-                email: "me@example.test".to_owned(),
+                email: "me@example.test".parse().unwrap(),
             },
             reply_to: None,
             signature: None,
@@ -363,9 +363,9 @@ mod tests {
             id: DraftId::from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000d1")),
             account: account(),
             identity: identity().id,
-            to: vec![Address::new("bea@example.test")],
+            to: vec![Address::new("bea@example.test".parse().unwrap())],
             cc: vec![],
-            bcc: vec![Address::new("dee@example.test")],
+            bcc: vec![Address::new("dee@example.test".parse().unwrap())],
             subject: "lunch on friday".to_owned(),
             in_reply_to: None,
             forward_of: None,
@@ -585,7 +585,7 @@ mod tests {
             commit.rows.contains(&Row::FollowUpHeld {
                 draft: read.id,
                 account: account(),
-                message_id: id.to_owned(),
+                message_id: mail_domain::RfcMessageId::parse(id).unwrap(),
                 thread: Some(thread),
                 due: at(86_400),
                 set: at(3_600),

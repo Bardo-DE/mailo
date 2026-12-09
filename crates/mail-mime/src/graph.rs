@@ -12,7 +12,7 @@
 //! becomes an ordinary `.ics` attachment.
 
 use crate::{MimeError, ParsedPart};
-use mail_domain::{Address, ReceiptRequest};
+use mail_domain::{Address, EmailAddress, ReceiptRequest};
 use mail_parser::MessageParser;
 
 /// The body Graph shows. One of the two: a message resource has a single `body`.
@@ -83,21 +83,22 @@ pub fn graph_draft(message: &[u8], rcpt_to: &[String]) -> Result<GraphDraft, Mim
             .filter(|v| !v.is_empty())
     };
 
-    let named: Vec<String> = parsed
+    let named: Vec<EmailAddress> = parsed
         .to
         .iter()
         .chain(&parsed.cc)
         .chain(&parsed.bcc)
-        .map(|a| a.email.to_lowercase())
+        .map(|a| a.email.clone())
         .collect();
     let mut bcc = parsed.bcc.clone();
     for rcpt in rcpt_to {
-        let lower = rcpt.to_lowercase();
-        if !named.contains(&lower) && !bcc.iter().any(|a| a.email.to_lowercase() == lower) {
-            bcc.push(Address {
-                name: None,
-                email: rcpt.clone(),
-            });
+        // An envelope recipient that is no address cannot be named in Bcc, and was never
+        // deliverable.
+        let Ok(email) = rcpt.parse::<EmailAddress>() else {
+            continue;
+        };
+        if !named.contains(&email) && !bcc.iter().any(|a| a.email == email) {
+            bcc.push(Address { name: None, email });
         }
     }
 
@@ -265,10 +266,10 @@ iVBORw0K\r\n\
         assert_eq!(
             draft.attachments[0].inline,
             Inline::Embedded {
-                cid: "logo@here".to_owned()
+                cid: mail_domain::ContentId::parse("logo@here").unwrap()
             }
         );
-        assert_eq!(draft.attachments[0].mime, "image/png");
+        assert_eq!(draft.attachments[0].mime, mime::IMAGE_PNG);
     }
 
     #[test]

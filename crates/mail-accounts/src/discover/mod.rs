@@ -25,7 +25,7 @@ use account_provider::{DomainMatch, DomainName, Issuer, ProviderSpec};
 use base_url::UrlScheme;
 use jiff::Timestamp;
 use mail_domain::presets::{self, Manual, ManualPop3, Preset};
-use mail_domain::{AuthPlan, OAuthIssuer, Outgoing, Retry, SaslMech, Tls, Username};
+use mail_domain::{AuthPlan, Endpoint, OAuthIssuer, Outgoing, Retry, SaslMech, Tls, Username};
 use std::sync::RwLock;
 
 /// Where a configuration came from, which is what the user is asked to trust.
@@ -325,7 +325,7 @@ fn from_file(spec: &ProviderSpec, address: &str, now: Timestamp) -> Result<Prese
         },
         now,
     );
-    if let Outgoing::Smtp { tls, .. } = &mut preset.plan.outgoing {
+    if let Outgoing::Smtp(Endpoint { tls, .. }) = &mut preset.plan.outgoing {
         *tls = smtp_tls;
     }
     Ok(preset)
@@ -592,7 +592,7 @@ mod tests {
 
     fn imap_host(found: &Found) -> &str {
         match &found.preset.plan.incoming {
-            Incoming::Imap { host, .. } => host,
+            Incoming::Imap(Endpoint { host, .. }) => host,
             other => panic!("{other:?}"),
         }
     }
@@ -982,7 +982,7 @@ mod tests {
         let found = found_under_mailo(&pop3_first, ADDRESS).expect("pop3");
         assert!(matches!(
             found.preset.plan.incoming,
-            Incoming::Pop3 { ref host, port: 995, tls: Tls::Implicit, .. } if host == "pop.example.test"
+            Incoming::Pop3 { endpoint: Endpoint { ref host, port: 995, tls: Tls::Implicit }, .. } if host == "pop.example.test"
         ));
         assert!(matches!(
             found.preset.plan.auth,
@@ -993,7 +993,7 @@ mod tests {
         ));
         assert!(matches!(
             found.preset.plan.outgoing,
-            Outgoing::Smtp { ref host, port: 465, .. } if host == "smtp.example.test"
+            Outgoing::Smtp(Endpoint { ref host, port: 465, .. }) if host == "smtp.example.test"
         ));
 
         // An IMAP server that will do wins over a POP3 one listed before it.

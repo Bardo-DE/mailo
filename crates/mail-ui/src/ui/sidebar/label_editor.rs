@@ -32,12 +32,6 @@ pub(super) fn label_of(client: &Client, id: LabelId) -> Option<Label> {
     })
 }
 
-/// The colour a label is drawn in, if it has one mailo can draw: an earlier build's `#rrggbb` is
-/// none.
-pub(super) fn hue_of(label: &Label) -> Option<Hue> {
-    label.color.as_deref().and_then(Hue::parse)
-}
-
 /// The editor's swatches: none, then the seven in Apple Mail's order.
 pub(super) fn choices() -> Vec<Choice<Option<Hue>>> {
     std::iter::once(Choice::new(None, copy::menus::NO_COLOUR).with_swatch("--fill"))
@@ -52,7 +46,7 @@ pub(super) fn choices() -> Vec<Choice<Option<Hue>>> {
 fn keep(label: &Label, hue: Option<Hue>) {
     let client = mail_ui_kit::live::client();
     let changed = Label {
-        color: hue.map(|hue| hue.as_str().to_owned()),
+        color: hue,
         ..label.clone()
     };
     let patch = Patch {
@@ -84,7 +78,7 @@ pub(super) fn LabelEditor(
     on_change: EventHandler<Option<Hue>>,
     on_close: EventHandler<()>,
 ) -> Element {
-    let picked = hue_of(&label);
+    let picked = label.color;
     let name = label.name.clone();
     rsx! {
         Popover {
@@ -131,20 +125,5 @@ mod tests {
             swatches[7],
             (Some(Hue::Gray), Some("--tag-gray".to_owned()))
         );
-    }
-
-    /// A label's colour is a hue's word; an earlier build's `#rrggbb` is no colour.
-    #[test]
-    fn a_label_wears_a_hue_word_and_nothing_else() {
-        let label = |color: Option<&str>| Label {
-            id: LabelId::generate(),
-            account: mail_domain::testing::account(),
-            name: "Work".to_owned(),
-            color: color.map(str::to_owned),
-            origin: mail_domain::LabelOrigin::User,
-        };
-        assert_eq!(hue_of(&label(Some("purple"))), Some(Hue::Purple));
-        assert_eq!(hue_of(&label(Some("#ff0000"))), None);
-        assert_eq!(hue_of(&label(None)), None);
     }
 }

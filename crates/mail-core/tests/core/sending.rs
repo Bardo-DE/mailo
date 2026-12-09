@@ -32,11 +32,11 @@ fn seeded() -> SqliteStore {
         at(0),
     )
     .plan;
-    plan.outgoing = Outgoing::Smtp {
+    plan.outgoing = Outgoing::Smtp(Endpoint {
         host: "smtp.example.test".to_owned(),
         port: 465,
         tls: Tls::Implicit,
-    };
+    });
     mail_store::testing::seed_account_plan(&store, account(), "me@example.test", &plan, None);
     mail_store::testing::seed_identity_for(&store, ME, account(), "me@example.test", Some("Me"));
     store
@@ -47,7 +47,7 @@ fn written(store: &SqliteStore) -> Draft {
     let draft = compose::draft_new(
         store,
         account(),
-        &[Address::new("bea@example.test")],
+        &[Address::new("bea@example.test".parse().unwrap())],
         "lunch on friday",
         "Shall we say one o'clock?",
         at(1),

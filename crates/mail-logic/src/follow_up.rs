@@ -182,7 +182,7 @@ mod tests {
             mailbox,
             ..made(n, from, "s", "t")
         };
-        let own = Own::new([ME, "alias@example.test"]);
+        let own = Own::new([ME.parse().unwrap(), "alias@example.test".parse().unwrap()]);
         let set = day(0);
         let t = thread(1);
         let mine = message(1, t, ME, day(-1), MailboxRole::Sent);

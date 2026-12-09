@@ -167,15 +167,21 @@ impl EmailSummary {
 fn addresses(email: &Value, key: &str) -> Result<Vec<Address>, ProtoError> {
     match email.get(key) {
         None | Some(Value::Null) => Ok(Vec::new()),
-        Some(Value::Array(items)) => items
-            .iter()
-            .map(|a| {
-                Ok(Address {
+        Some(Value::Array(items)) => {
+            let mut out = Vec::new();
+            for a in items {
+                // An entry with no usable address (a group's name, an empty one) names nobody
+                // the message could be answered to.
+                let Ok(email) = opt_string(a, "email")?.unwrap_or("").parse() else {
+                    continue;
+                };
+                out.push(Address {
                     name: opt_string(a, "name")?.map(str::to_owned),
-                    email: opt_string(a, "email")?.unwrap_or("").to_owned(),
-                })
-            })
-            .collect(),
+                    email,
+                });
+            }
+            Ok(out)
+        }
         Some(_) => Err(malformed(format!("`{key}` is not a list of addresses"))),
     }
 }

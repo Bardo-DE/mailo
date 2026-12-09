@@ -48,7 +48,7 @@ async fn setup() -> Setup {
     let fake = jmap_fake::start().await;
     let dir = tempfile::tempdir().unwrap();
     let store = Arc::new(SqliteStore::in_memory(dir.path()).unwrap());
-    let preset = presets::jmap(USER, &fake.session_url(), HttpAuth::Basic);
+    let preset = presets::jmap(USER, fake.session_url().parse().unwrap(), HttpAuth::Basic);
     mail_store::testing::seed_account_plan(&store, acct_account(), USER, &preset.plan, Some(now()));
     let secrets: mail_secrets::Vault = mail_secrets::Vault::in_memory();
     for purpose in [
@@ -126,7 +126,12 @@ fn held(store: &SqliteStore, n: u32) -> Option<Message> {
 
 /// The message with this `Message-ID`, as the store holds it.
 fn by_message_id(store: &SqliteStore, rfc_id: &str) -> Option<Message> {
-    let id = store.message_by_rfc_id(acct_account(), rfc_id).unwrap()?;
+    let id = store
+        .message_by_rfc_id(
+            acct_account(),
+            &mail_domain::RfcMessageId::parse(rfc_id).unwrap(),
+        )
+        .unwrap()?;
     Some(store.message(id).unwrap())
 }
 
@@ -364,7 +369,12 @@ async fn a_copy_to_a_folder_adds_the_mailbox_and_keeps_the_rest() {
     let thread = s.store.thread(hello.thread).unwrap();
     let caps = AccountCaps {
         archive: ArchiveMeans::DropInbox,
-        ..presets::jmap(USER, "https://unused.example", HttpAuth::Basic).expected_caps
+        ..presets::jmap(
+            USER,
+            "https://unused.example".parse().unwrap(),
+            HttpAuth::Basic,
+        )
+        .expected_caps
     };
     let applied = Op::Copy(work).apply(
         &Target::Threads(vec![hello.thread]),
@@ -536,7 +546,7 @@ async fn a_refused_password_stops_the_pass_and_says_so() {
             &Credential::Password(SecretText::new("wrong".to_owned())),
         )
         .unwrap();
-    let plan = presets::jmap(USER, &s.fake.session_url(), HttpAuth::Basic).plan;
+    let plan = presets::jmap(USER, s.fake.session_url().parse().unwrap(), HttpAuth::Basic).plan;
     s.engine = JmapEngine::new(acct_account(), plan, s.store.clone(), secrets).unwrap();
     let cancel = CancellationToken::new();
     let report = whole(&mut s.engine, &cancel).await;
@@ -553,7 +563,12 @@ fn delete_forever(store: &SqliteStore, message: &Message) {
         .map(|id| store.message(*id).unwrap())
         .collect();
     // Destroying is queued whatever the capabilities say.
-    let caps = presets::jmap(USER, "https://jmap.example.test/", HttpAuth::Basic).expected_caps;
+    let caps = presets::jmap(
+        USER,
+        "https://jmap.example.test/".parse().unwrap(),
+        HttpAuth::Basic,
+    )
+    .expected_caps;
     let applied = Op::Destroy.apply(
         &Target::Threads(vec![message.thread]),
         &thread,
@@ -1134,7 +1149,7 @@ fn queued_send(s: &Setup, identity: IdentityId, subject: &str) -> DraftId {
         id: DraftId::generate(),
         account: acct_account(),
         identity,
-        to: vec![Address::new("ada@example.test")],
+        to: vec![Address::new("ada@example.test".parse().unwrap())],
         cc: Vec::new(),
         bcc: Vec::new(),
         subject: subject.to_owned(),

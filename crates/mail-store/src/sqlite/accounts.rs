@@ -5,7 +5,7 @@
 //! one.
 
 use super::SqliteStore;
-use super::row::{from_time, json, time, to_json, uuid};
+use super::row::{email, from_time, json, time, to_json, uuid};
 use crate::account::{NewAccount, StoredAccount};
 use crate::changes::Topics;
 use crate::{FollowUpHold, SenderRecord, StoreError};
@@ -16,7 +16,7 @@ use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::{
     AccountCaps, AccountPlan, Address, DraftId, Identity, IdentityId, IsDefault, LabelId,
-    LabelOrigin, MessageId, RemoteRef, ThreadId,
+    LabelOrigin, MessageId, RemoteRef, RfcMessageId, ThreadId,
 };
 use rusqlite::{OptionalExtension, Row, params};
 
@@ -40,7 +40,7 @@ fn identity_of(row: &Row<'_>) -> Result<Identity, StoreError> {
         account: account_id_from_uuid(uuid("AccountId", &account)?),
         from: Address {
             name: row.get(2)?,
-            email: row.get(3)?,
+            email: email("Identity.from", &row.get::<_, String>(3)?)?,
         },
         reply_to: match reply_to {
             Some(text) => json::<Option<Address>>("Identity.reply_to", &text)?,
@@ -150,7 +150,7 @@ impl SqliteStore {
                     identity.id.to_string(),
                     account,
                     identity.from.name,
-                    identity.from.email,
+                    identity.from.email.as_str(),
                     identity
                         .reply_to
                         .as_ref()
@@ -324,7 +324,7 @@ impl SqliteStore {
         if known.is_none() {
             return Err(StoreError::NoAccount(identity.account.clone()));
         }
-        refuse_taken(&tx, &account, &identity.from.email, None)?;
+        refuse_taken(&tx, &account, identity.from.email.as_str(), None)?;
         // As in `put_account`: the signature it arrives with is its first in `signatures`, the
         // default for both, and the column it would once have gone in is left empty.
         tx.execute(
@@ -335,7 +335,7 @@ impl SqliteStore {
                 identity.id.to_string(),
                 account,
                 identity.from.name,
-                identity.from.email,
+                identity.from.email.as_str(),
                 reply_to_column(identity.reply_to.as_ref())?,
                 to_json("Identity.is_default", &identity.default)?,
             ],
@@ -384,13 +384,13 @@ impl SqliteStore {
         let Some(account) = account else {
             return Err(StoreError::NoIdentity(id));
         };
-        refuse_taken(&tx, &account, &from.email, Some(id))?;
+        refuse_taken(&tx, &account, from.email.as_str(), Some(id))?;
         tx.execute(
             "UPDATE identities SET from_name = ?2, from_email = ?3, reply_to = ?4 WHERE id = ?1",
             params![
                 id.to_string(),
                 from.name,
-                from.email,
+                from.email.as_str(),
                 reply_to_column(reply_to)?
             ],
         )?;
@@ -496,7 +496,7 @@ impl SqliteStore {
     pub fn message_by_rfc_id(
         &self,
         account: AccountId,
-        rfc_id: &str,
+        rfc_id: &RfcMessageId,
     ) -> Result<Option<MessageId>, StoreError> {
         self.rfc_lookup("id", account, rfc_id)?
             .map(|id| uuid("MessageId", &id).map(MessageId::from_uuid))
@@ -507,7 +507,7 @@ impl SqliteStore {
     pub fn thread_by_rfc_id(
         &self,
         account: AccountId,
-        rfc_id: &str,
+        rfc_id: &RfcMessageId,
     ) -> Result<Option<ThreadId>, StoreError> {
         self.rfc_lookup("thread", account, rfc_id)?
             .map(|id| uuid("ThreadId", &id).map(ThreadId::from_uuid))
@@ -560,7 +560,7 @@ impl SqliteStore {
         &self,
         column: &str,
         account: AccountId,
-        rfc_id: &str,
+        rfc_id: &RfcMessageId,
     ) -> Result<Option<String>, StoreError> {
         Ok(self
             .reader()
@@ -569,7 +569,7 @@ impl SqliteStore {
                     "SELECT {column} FROM messages WHERE account = ?1 AND rfc_message_id = ?2
                      LIMIT 1"
                 ),
-                params![account.to_string(), rfc_id],
+                params![account.to_string(), rfc_id.as_str()],
                 |r| r.get(0),
             )
             .optional()?)
@@ -610,7 +610,7 @@ impl SqliteStore {
             params![
                 held.draft.to_string(),
                 held.account.to_string(),
-                held.message_id,
+                held.message_id.as_str(),
                 held.thread.map(|thread| thread.to_string()),
                 from_time(held.at),
                 from_time(held.set),
@@ -652,7 +652,12 @@ impl SqliteStore {
                 Ok(FollowUpHold {
                     draft: DraftId::from_uuid(uuid("DraftId", &draft)?),
                     account: account_id_from_uuid(uuid("AccountId", &account)?),
-                    message_id,
+                    message_id: RfcMessageId::parse(&message_id).ok_or_else(|| {
+                        StoreError::Decode {
+                            what: "follow_up_held.message_id".to_owned(),
+                            why: format!("not a usable Message-ID: {message_id:?}"),
+                        }
+                    })?,
                     thread: thread
                         .map(|thread| uuid("ThreadId", &thread).map(ThreadId::from_uuid))
                         .transpose()?,

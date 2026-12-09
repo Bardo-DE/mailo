@@ -28,7 +28,7 @@ pub enum SystemFlag {
 }
 
 /// One server-side mailbox. `"INBOX"` for POP3, which has only one.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct MailboxRef {
     pub account: AccountId,
     /// The IMAP folder path exactly as the server spells it, e.g. `"[Gmail]/All Mail"`.

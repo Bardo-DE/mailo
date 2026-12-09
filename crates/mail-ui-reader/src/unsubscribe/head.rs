@@ -153,7 +153,7 @@ fn landed(offer: &Offer, outcome: &Outcome, queued: Option<ShowQueued>) {
     let text = said(outcome, &offer.list);
     match outcome {
         Outcome::Unsubscribed { .. } => tell(text, {
-            let (sender, list) = (offer.sender.email.clone(), offer.list.clone());
+            let (sender, list) = (offer.sender.email.to_string(), offer.list.clone());
             Follow::Do(Deed::new(
                 mail_ui_model::copy::controls::ARCHIVE_ALL,
                 move |client, shell| {

@@ -226,7 +226,7 @@ mod compose {
             name: &str,
             bytes: &[u8],
             now: Timestamp,
-        ) -> Result<(Draft, String), CallError> {
+        ) -> Result<(Draft, mail_domain::ContentId), CallError> {
             mail_core::compose::attach_inline(self.0.store(), draft, name, bytes, now)
                 .map_err(crate::CallError::from)
         }

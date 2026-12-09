@@ -425,11 +425,11 @@ fn arriving() -> Passer {
             id,
             thread: ThreadId::generate(),
             account: account.clone(),
-            key: MessageKey::Rfc("new@example.test".to_owned()),
+            key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("new@example.test").unwrap()),
             date: started + jiff::SignedDuration::from_mins(1),
             from: Address {
                 name: Some("Bea".to_owned()),
-                email: "bea@example.test".to_owned(),
+                email: "bea@example.test".parse().unwrap(),
             },
             reply_to: vec![],
             to: vec![],

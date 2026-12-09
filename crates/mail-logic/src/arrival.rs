@@ -71,7 +71,7 @@ pub struct ArrivalSnapshot<'a> {
     pub rules: &'a [Rule],
     pub labels: &'a [Label],
     /// The addresses of the VIPs, as a rule asking `is:vip` sees them.
-    pub vips: &'a [String],
+    pub vips: &'a [mail_domain::EmailAddress],
     /// The user's full names, from their identities.
     pub names: &'a [String],
     pub policy: Policy,
@@ -714,7 +714,7 @@ mod tests {
 
     fn arriving(n: u128, sender: &str) -> Message {
         let mut m = message(n, sender, "Hello", "body");
-        m.from = Address::new(sender);
+        m.from = Address::new(sender.parse().unwrap());
         m
     }
 

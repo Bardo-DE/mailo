@@ -117,9 +117,9 @@ fn drafted(case: &Case) -> (Draft, Vec<(BlobId, Vec<u8>)>) {
             bytes.push((blob, png()));
             PendingAttachment {
                 name: part.name.to_owned(),
-                mime: part.mime.to_owned(),
+                mime: mail_domain::media_type::parse(part.mime),
                 blob,
-                cid: part.cid.map(str::to_owned),
+                cid: part.cid.and_then(mail_domain::ContentId::parse),
             }
         })
         .collect();
@@ -226,7 +226,7 @@ fn an_image_sent_inline_reads_back_as_the_message_s_own_image() {
         .find(|part| {
             part.inline
                 == Inline::Embedded {
-                    cid: "img1@mailo".to_owned(),
+                    cid: mail_domain::ContentId::parse("img1@mailo").unwrap(),
                 }
         })
         .expect("the image is the message's own, by its Content-ID");

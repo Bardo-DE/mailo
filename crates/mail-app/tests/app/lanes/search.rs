@@ -9,8 +9,8 @@
 
 use mail_core::{Arrival, Searched, ServerHits, SqliteStore, Store, absorb};
 use mail_domain::{
-    AccountPlan, AuthPlan, Change, GroupKey, Incoming, MailboxRef, MessageId, Outgoing, ReadState,
-    RemoteRef, SaslMech, Tls, Username,
+    AccountPlan, AuthPlan, Change, Endpoint, GroupKey, Incoming, MailboxRef, MessageId, Outgoing,
+    ReadState, RemoteRef, SaslMech, Tls, Username,
 };
 use mail_ui::ui::native::ServerSearcher;
 use mail_ui_model::copy;
@@ -38,11 +38,11 @@ type Gate = Arc<Mutex<mpsc::Receiver<()>>>;
 fn on_imap(store: &SqliteStore) {
     with_incoming(
         store,
-        Incoming::Imap {
+        Incoming::Imap(Endpoint {
             host: "imap.example.test".to_owned(),
             port: 993,
             tls: Tls::Implicit,
-        },
+        }),
     );
 }
 
@@ -56,11 +56,11 @@ fn with_incoming(store: &SqliteStore, incoming: Incoming) {
     let plan = AccountPlan {
         address: ME.to_owned(),
         incoming,
-        outgoing: Outgoing::Smtp {
+        outgoing: Outgoing::Smtp(Endpoint {
             host: "smtp.example.test".to_owned(),
             port: 465,
             tls: Tls::Implicit,
-        },
+        }),
         auth: AuthPlan::Password {
             username: Username::SameAsAddress,
             sasl: vec![SaslMech::Plain],

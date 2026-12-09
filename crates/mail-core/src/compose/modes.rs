@@ -92,10 +92,7 @@ pub fn draft_answer_in(
     let own = store
         .identities(original.account.clone())
         .or_log_default("the account's identities could not be read");
-    let mine = |a: &Address| {
-        own.iter()
-            .any(|i| i.from.email.eq_ignore_ascii_case(&a.email))
-    };
+    let mine = |a: &Address| own.iter().any(|i| i.from.email == a.email);
     draft.to.retain(|a| !mine(a));
     draft.cc.retain(|a| !mine(a));
     // `Draft::reply_to` leaves the text empty on purpose — quoting is a rendering decision, not
@@ -120,11 +117,12 @@ pub fn draft_answer_in(
 /// Reads the stored message's header block, which is where the field is: nothing keeps it in a
 /// column, for the reason [`crate::unsubscribe`] gives for its own list headers.
 pub fn list_post(store: &SqliteStore, message: &Message) -> Result<Vec<Address>, CoreError> {
-    let post = crate::unsubscribe::list_of(store, message)?.post_to;
+    // A `List-Post` that is no address is no way to post.
+    let post = Address::all_in(&crate::unsubscribe::list_of(store, message)?.post_to);
     if post.is_empty() {
         return Err(CoreError::NoListPost);
     }
-    Ok(post.into_iter().map(Address::new).collect())
+    Ok(post)
 }
 
 /// Create and persist a new message made from `message`: Edit as New, and Send Again.

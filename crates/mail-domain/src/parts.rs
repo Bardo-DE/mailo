@@ -1,6 +1,7 @@
 //! A message's MIME tree, as a server describes it before sending any of it.
 
 use crate::section::Section;
+use mime::Mime;
 use serde::{Deserialize, Serialize};
 
 /// One node of a message's MIME structure: IMAP's `BODYSTRUCTURE`, reduced to what deciding
@@ -17,7 +18,8 @@ pub enum PartTree {
     Leaf {
         section: Section,
         /// `type/subtype`, lowercase. Declared by the sender, so untrusted.
-        mime: String,
+        #[serde(with = "crate::media_type")]
+        mime: Mime,
         /// The size on the wire, before any content transfer decoding.
         octets: u64,
         /// Declared `Content-Disposition: attachment`. A text part that is not one may be the

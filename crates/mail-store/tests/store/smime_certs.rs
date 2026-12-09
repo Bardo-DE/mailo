@@ -146,7 +146,7 @@ fn a_draft_and_a_template_keep_what_they_ask_smime_to_do() {
             account: account.clone(),
             from: Address {
                 name: None,
-                email: "me@example.test".to_owned(),
+                email: "me@example.test".parse().unwrap(),
             },
             reply_to: None,
             signature: None,
@@ -156,7 +156,7 @@ fn a_draft_and_a_template_keep_what_they_ask_smime_to_do() {
     );
     draft.to = vec![Address {
         name: None,
-        email: "you@example.test".to_owned(),
+        email: "you@example.test".parse().unwrap(),
     }];
     draft.smime = Some(Mode::SignAndEncrypt);
     let memory = MemoryStore::new();

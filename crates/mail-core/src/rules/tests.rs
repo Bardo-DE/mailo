@@ -30,7 +30,7 @@ fn a_vacation_reply_goes_where_the_account_s_server_keeps_one() {
     };
     let jmap = presets::jmap(
         "me@jmap.example",
-        "https://jmap.example/.well-known/jmap",
+        "https://jmap.example/.well-known/jmap".parse().unwrap(),
         mail_domain::HttpAuth::Basic,
     );
     let organisation = presets::microsoft_for(

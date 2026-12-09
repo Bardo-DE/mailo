@@ -227,7 +227,9 @@ fn a_signature_keeps_its_words_and_leaves_out_a_picture() {
         nodes: vec![
             para("Ada at Work"),
             Node::Object(mail_logic::editor::Object::Image {
-                src: mail_logic::editor::ImageRef::of_cid("logo@example.test"),
+                src: mail_logic::editor::ImageRef::of_cid(
+                    &mail_domain::ContentId::parse("logo@example.test").unwrap(),
+                ),
                 alt: "Logo".to_owned(),
             }),
         ],

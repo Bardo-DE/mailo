@@ -11,12 +11,12 @@
 //! person for access the first time it is used, and reading mail is no reason to ask. Each call
 //! is the answer to something the person asked for.
 
-use super::{addresses, product, raw_of};
+use super::{product, raw_of};
 use crate::error::{CoreError, Logged};
 use account_calendar::{CalendarRef, CalendarStore, Date, Event, Instant, Stored};
 use jiff::tz::TimeZone;
 use mail_accounts::calendar::Followed;
-use mail_domain::{Attendance, MessageId};
+use mail_domain::{Attendance, EmailAddress, MessageId};
 use mail_pim::ical::{self, PartStat, Standing};
 use mail_pim::{Me, When};
 use mail_store::{SqliteStore, Store};
@@ -34,15 +34,14 @@ pub fn event_of(
 ) -> Result<Event, CoreError> {
     let original = store.message(message)?;
     let bytes = raw_of(store, &original)?.ok_or(CoreError::HeadersOnly)?;
-    let mine = addresses(store, original.account);
-    let me: Vec<&str> = mine.iter().map(|(_, address)| address.as_str()).collect();
+    let me = super::own(store, original.account);
     event_in(&bytes, &me, attendance, zone)
 }
 
 /// [`event_of`] over a message's bytes: pure, for the window to call on bytes it holds.
 pub fn event_in(
     raw: &[u8],
-    me: &[&str],
+    me: &[EmailAddress],
     attendance: Option<Attendance>,
     zone: &TimeZone,
 ) -> Result<Event, CoreError> {

@@ -4,7 +4,7 @@
 use mail_client::Storage;
 use mail_client::account::RemoveError;
 use mail_domain::{
-    AccountPlan, AuthPlan, HttpAuth, Incoming, LeaveOnServer, OAuthIssuer, Outgoing, Tls,
+    AccountPlan, AuthPlan, Endpoint, HttpAuth, Incoming, LeaveOnServer, OAuthIssuer, Outgoing, Tls,
 };
 use mail_ui_kit::files::work::messages;
 use mail_ui_model::copy;
@@ -54,14 +54,15 @@ fn issuer(issuer: OAuthIssuer) -> &'static str {
 pub fn settings(plan: &AccountPlan) -> Vec<Line> {
     let mut lines = Vec::new();
     let token = match &plan.incoming {
-        Incoming::Imap { host, port, tls } => {
+        Incoming::Imap(Endpoint { host, port, tls }) => {
             lines.push(line(row::RECEIVING, server("IMAP", host, *port, *tls)));
             false
         }
         // What becomes of the server's copies is the page's Remove from Server, which a pass
         // reads; the plan's `leave` never decided it.
         Incoming::Pop3 {
-            host, port, tls, ..
+            endpoint: Endpoint { host, port, tls },
+            ..
         } => {
             lines.push(line(row::RECEIVING, server("POP3", host, *port, *tls)));
             false
@@ -71,7 +72,7 @@ pub fn settings(plan: &AccountPlan) -> Vec<Line> {
             false
         }
         Incoming::Jmap { session, auth } => {
-            lines.push(line(row::RECEIVING, said::jmap(&session.to_string())));
+            lines.push(line(row::RECEIVING, said::jmap(session.as_ref())));
             *auth == HttpAuth::Bearer
         }
         Incoming::Local => {
@@ -82,7 +83,7 @@ pub fn settings(plan: &AccountPlan) -> Vec<Line> {
     lines.push(line(
         row::SENDING,
         match &plan.outgoing {
-            Outgoing::Smtp { host, port, tls } => server("SMTP", host, *port, *tls),
+            Outgoing::Smtp(Endpoint { host, port, tls }) => server("SMTP", host, *port, *tls),
             Outgoing::Graph => said::GRAPH.to_owned(),
             Outgoing::Jmap => said::JMAP_SAME_SERVER.to_owned(),
             Outgoing::Nowhere => said::DOES_NOT_SEND.to_owned(),

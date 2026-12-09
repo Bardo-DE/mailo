@@ -2,8 +2,198 @@
 
 use crate::error::ParseAddressError;
 use serde::{Deserialize, Serialize};
+use std::cmp::Ordering;
 use std::fmt;
+use std::hash::{Hash, Hasher};
+use std::ops::Deref;
 use std::str::FromStr;
+
+/// A bare email address, `local@domain`, checked once when it is made.
+///
+/// One `@`, with something either side and no whitespace. Not a full RFC 5322 validation: that
+/// accepts things no mail server does, and rejecting what a person's own server accepts is worse
+/// than letting the server answer. This catches the mistake people actually make, which is a
+/// missing `@`.
+///
+/// The domain is lower-cased when parsed, since domains are case-insensitive. The local part
+/// keeps its case, so it displays as it was written. RFC 5321 lets a server treat the local part's
+/// case as significant, but none that matters does and every comparison in this app ignores it,
+/// so equality, ordering and hashing ignore ASCII case on the whole address: `Ada@x.test` and
+/// `ada@x.test` are one mailbox, and one contact.
+///
+/// It reads as a `str` (`contains`, `split`, `len`, ...) and serializes as a plain string; reading
+/// one back checks it again.
+///
+/// ```
+/// use mail_domain::address::EmailAddress;
+///
+/// let ada: EmailAddress = "Ada@Example.TEST".parse().unwrap();
+/// assert_eq!(ada.as_str(), "Ada@example.test");
+/// assert_eq!((ada.local(), ada.domain()), ("Ada", "example.test"));
+/// assert_eq!(ada, "ada@example.test".parse::<EmailAddress>().unwrap());
+/// assert!("ada".parse::<EmailAddress>().is_err());
+/// ```
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct EmailAddress {
+    text: String,
+    /// Where the `@` is in `text`.
+    at: usize,
+}
+
+impl EmailAddress {
+    /// The whole address, `local@domain`, the domain in lower case.
+    pub fn as_str(&self) -> &str {
+        &self.text
+    }
+
+    /// What comes before the `@`, in the case it was written.
+    pub fn local(&self) -> &str {
+        &self.text[..self.at]
+    }
+
+    /// What comes after the `@`, in lower case.
+    pub fn domain(&self) -> &str {
+        &self.text[self.at + 1..]
+    }
+
+    /// The address of a message that names no sender, `unknown@invalid`. `.invalid` is reserved
+    /// (RFC 2606) so that it is never a real mailbox: a message with no usable `From` still has
+    /// to be listable, and an obviously empty sender is better than a plausible invented one.
+    pub fn unknown() -> EmailAddress {
+        EmailAddress {
+            text: "unknown@invalid".to_owned(),
+            at: "unknown".len(),
+        }
+    }
+
+    /// Whether this is [`EmailAddress::unknown`].
+    pub fn is_unknown(&self) -> bool {
+        *self == EmailAddress::unknown()
+    }
+
+    /// The address as the contact book keys it: all lower case.
+    pub fn key(&self) -> String {
+        self.text.to_lowercase()
+    }
+
+    fn lowered(&self) -> impl Iterator<Item = u8> + '_ {
+        self.text.bytes().map(|b| b.to_ascii_lowercase())
+    }
+}
+
+impl FromStr for EmailAddress {
+    type Err = ParseAddressError;
+
+    fn from_str(email: &str) -> Result<Self, Self::Err> {
+        if email.is_empty() {
+            return Err(ParseAddressError::Empty(email.to_owned()));
+        }
+        let mut halves = email.split('@');
+        let (local, domain) = (halves.next().unwrap_or(""), halves.next().unwrap_or(""));
+        if local.is_empty()
+            || domain.is_empty()
+            || halves.next().is_some()
+            || email.contains(char::is_control)
+        {
+            return Err(ParseAddressError::NotAnAddress(email.to_owned()));
+        }
+        if email.contains(char::is_whitespace) {
+            return Err(ParseAddressError::Whitespace(email.to_owned()));
+        }
+        Ok(EmailAddress {
+            text: format!("{local}@{}", domain.to_ascii_lowercase()),
+            at: local.len(),
+        })
+    }
+}
+
+impl TryFrom<String> for EmailAddress {
+    type Error = ParseAddressError;
+
+    fn try_from(email: String) -> Result<Self, Self::Error> {
+        email.parse()
+    }
+}
+
+impl From<EmailAddress> for String {
+    fn from(email: EmailAddress) -> String {
+        email.text
+    }
+}
+
+impl PartialEq for EmailAddress {
+    fn eq(&self, other: &Self) -> bool {
+        self.text.eq_ignore_ascii_case(&other.text)
+    }
+}
+
+impl Eq for EmailAddress {}
+
+impl PartialEq<str> for EmailAddress {
+    fn eq(&self, other: &str) -> bool {
+        self.text.eq_ignore_ascii_case(other)
+    }
+}
+
+impl PartialEq<&str> for EmailAddress {
+    fn eq(&self, other: &&str) -> bool {
+        self.text.eq_ignore_ascii_case(other)
+    }
+}
+
+impl PartialEq<String> for EmailAddress {
+    fn eq(&self, other: &String) -> bool {
+        self.text.eq_ignore_ascii_case(other)
+    }
+}
+
+impl PartialOrd for EmailAddress {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for EmailAddress {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.lowered().cmp(other.lowered())
+    }
+}
+
+impl Hash for EmailAddress {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        for byte in self.lowered() {
+            state.write_u8(byte);
+        }
+        state.write_u8(0xff);
+    }
+}
+
+impl fmt::Debug for EmailAddress {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(&self.text, f)
+    }
+}
+
+impl fmt::Display for EmailAddress {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.text)
+    }
+}
+
+impl AsRef<str> for EmailAddress {
+    fn as_ref(&self) -> &str {
+        &self.text
+    }
+}
+
+impl Deref for EmailAddress {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        &self.text
+    }
+}
 
 /// A mailbox address with its optional display name.
 ///
@@ -28,23 +218,31 @@ use std::str::FromStr;
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Address {
     pub name: Option<String>,
-    pub email: String,
+    pub email: EmailAddress,
 }
 
 impl Address {
+    /// The addresses among `texts`, bare and in order: how a library's address strings (a
+    /// `mailto:` link's fields, a `List-Post` header) become addresses, in one place.
+    pub fn all_in<S: AsRef<str>>(texts: &[S]) -> Vec<Address> {
+        texts
+            .iter()
+            // Text that is no address names no mailbox: it can reach nobody, so it is left out
+            // rather than sent to as it stands.
+            .filter_map(|text| text.as_ref().trim().parse().ok().map(Address::new))
+            .collect()
+    }
+
     /// A bare address with no display name.
-    pub fn new(email: impl Into<String>) -> Self {
-        Address {
-            name: None,
-            email: email.into(),
-        }
+    pub fn new(email: EmailAddress) -> Self {
+        Address { name: None, email }
     }
 
     /// An address with a display name.
-    pub fn named(name: impl Into<String>, email: impl Into<String>) -> Self {
+    pub fn named(name: impl Into<String>, email: EmailAddress) -> Self {
         Address {
             name: Some(name.into()),
-            email: email.into(),
+            email,
         }
     }
 
@@ -59,7 +257,7 @@ impl Address {
     /// What names this address to a reader: the display name when it says anything, else the
     /// email.
     pub fn shown(&self) -> &str {
-        self.display_name().unwrap_or(&self.email)
+        self.display_name().unwrap_or(self.email.as_str())
     }
 
     /// `text` split at its last angle brackets: what comes before them, and what is inside.
@@ -111,10 +309,7 @@ impl Address {
                 continue;
             }
             let address: Address = entry.parse()?;
-            if !out
-                .iter()
-                .any(|kept| kept.email.eq_ignore_ascii_case(&address.email))
-            {
+            if !out.iter().any(|kept| kept.email == address.email) {
                 out.push(address);
             }
         }
@@ -138,12 +333,8 @@ impl fmt::Display for Address {
 impl FromStr for Address {
     type Err = ParseAddressError;
 
-    /// One entry of a recipient box: `a@b.test`, `Name <a@b.test>` or `"Name" <a@b.test>`.
-    ///
-    /// One `@`, with something either side and no whitespace. Not a full RFC 5322 validation:
-    /// that accepts things no mail server does, and rejecting what a person's own server accepts
-    /// is worse than letting the server answer. This catches the mistake people actually make,
-    /// which is a missing `@`.
+    /// One entry of a recipient box: `a@b.test`, `Name <a@b.test>` or `"Name" <a@b.test>`. What
+    /// is inside is judged as an [`EmailAddress`].
     fn from_str(entry: &str) -> Result<Self, Self::Err> {
         let entry = entry.trim();
         let (name, email) = match Address::split_angled(entry) {
@@ -156,17 +347,9 @@ impl FromStr for Address {
         if email.is_empty() {
             return Err(ParseAddressError::Empty(entry.to_owned()));
         }
-        let mut halves = email.split('@');
-        let (local, domain) = (halves.next().unwrap_or(""), halves.next().unwrap_or(""));
-        if local.is_empty() || domain.is_empty() || halves.next().is_some() {
-            return Err(ParseAddressError::NotAnAddress(email.to_owned()));
-        }
-        if email.contains(char::is_whitespace) {
-            return Err(ParseAddressError::Whitespace(email.to_owned()));
-        }
         Ok(Address {
             name,
-            email: email.to_owned(),
+            email: email.parse()?,
         })
     }
 }
@@ -203,6 +386,10 @@ fn split_entries(input: &str) -> Vec<&str> {
 /// Lower-cased whole, although RFC 5321 lets a server treat the local part's case as
 /// significant: none that matters does, and `Ada@x` and `ada@x` as two contacts would be a
 /// duplicate in every list the user sees.
+///
+/// Not [`EmailAddress::key`] on a parse: this reads what a person typed or an old header held, so
+/// it takes angle brackets around the address and judges only that there is a local part and a
+/// domain, where [`EmailAddress`] also refuses a second `@`.
 pub fn normalise(address: &str) -> Option<String> {
     let trimmed = address
         .trim()
@@ -257,9 +444,9 @@ mod tests {
     #[test]
     fn what_display_writes_parses_back() {
         for address in [
-            Address::new("bob@example.test"),
-            Address::named("Ada Lovelace", "ada@example.test"),
-            Address::named("Lovelace, Ada", "ada@example.test"),
+            Address::new("bob@example.test".parse().unwrap()),
+            Address::named("Ada Lovelace", "ada@example.test".parse().unwrap()),
+            Address::named("Lovelace, Ada", "ada@example.test".parse().unwrap()),
         ] {
             assert_eq!(
                 address.to_string().parse::<Address>().as_ref(),
@@ -270,8 +457,40 @@ mod tests {
     }
 
     #[test]
+    fn an_email_address_keeps_its_local_case_and_lowers_its_domain() {
+        let a: EmailAddress = "Ada@Example.TEST".parse().unwrap();
+        assert_eq!((a.local(), a.domain()), ("Ada", "example.test"));
+        assert_eq!(a.to_string(), "Ada@example.test");
+        assert_eq!(a.key(), "ada@example.test");
+    }
+
+    #[test]
+    fn an_email_address_compares_hashes_and_orders_without_case() {
+        use std::collections::HashSet;
+        let upper: EmailAddress = "ADA@x.test".parse().unwrap();
+        let lower: EmailAddress = "ada@x.test".parse().unwrap();
+        assert_eq!(upper, lower);
+        assert_eq!(upper.cmp(&lower), Ordering::Equal);
+        assert_eq!(HashSet::from([upper, lower]).len(), 1);
+    }
+
+    #[test]
+    fn an_email_address_is_a_string_in_json_and_is_checked_coming_back() {
+        let a: EmailAddress = "ada@x.test".parse().unwrap();
+        assert_eq!(serde_json::to_string(&a).unwrap(), "\"ada@x.test\"");
+        assert_eq!(
+            serde_json::from_str::<EmailAddress>("\"ada@x.test\"").unwrap(),
+            a
+        );
+        assert!(serde_json::from_str::<EmailAddress>("\"ada\"").is_err());
+    }
+
+    #[test]
     fn a_blank_name_is_no_name() {
-        assert_eq!(Address::named("  ", "a@b.test").to_string(), "a@b.test");
+        assert_eq!(
+            Address::named("  ", "a@b.test".parse().unwrap()).to_string(),
+            "a@b.test"
+        );
     }
 
     #[test]
@@ -307,19 +526,19 @@ mod tests {
     #[test]
     fn a_user_id_is_the_name_then_the_angled_address() {
         assert_eq!(
-            Address::named(" Ada ", "ada@example.test").user_id(),
+            Address::named(" Ada ", "ada@example.test".parse().unwrap()).user_id(),
             "Ada <ada@example.test>"
         );
         assert_eq!(
-            Address::named("Lovelace, Ada", "ada@example.test").user_id(),
+            Address::named("Lovelace, Ada", "ada@example.test".parse().unwrap()).user_id(),
             "Lovelace, Ada <ada@example.test>"
         );
         assert_eq!(
-            Address::new("ada@example.test").user_id(),
+            Address::new("ada@example.test".parse().unwrap()).user_id(),
             "<ada@example.test>"
         );
         assert_eq!(
-            Address::named("  ", "ada@example.test").user_id(),
+            Address::named("  ", "ada@example.test".parse().unwrap()).user_id(),
             "<ada@example.test>"
         );
     }

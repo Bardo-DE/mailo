@@ -179,7 +179,7 @@ fn nothing_to_undo() -> Patch {
 fn is_ours(store: &SqliteStore, message: &Message) -> bool {
     identities(store, message.account.clone())
         .iter()
-        .any(|(_, email)| email.eq_ignore_ascii_case(&message.from.email))
+        .any(|(_, email)| *email == message.from.email)
 }
 
 /// The identity the original was addressed to, when one of the account's is among its
@@ -192,12 +192,12 @@ fn addressed_identity(store: &SqliteStore, message: &Message) -> Option<Identity
                 .to
                 .iter()
                 .chain(&message.cc)
-                .any(|addr| addr.email.eq_ignore_ascii_case(email))
+                .any(|addr| addr.email == *email)
         })
         .map(|(id, _)| id)
 }
 
-fn identities(store: &SqliteStore, account: AccountId) -> Vec<(IdentityId, String)> {
+fn identities(store: &SqliteStore, account: AccountId) -> Vec<(IdentityId, EmailAddress)> {
     store
         .identities(account)
         .or_log_default("the account's identities could not be read")

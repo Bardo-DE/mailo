@@ -192,18 +192,20 @@ fn plan(port: u16) -> AccountPlan {
     AccountPlan {
         address: "me@example.test".to_owned(),
         incoming: Incoming::Pop3 {
-            host: "127.0.0.1".to_owned(),
-            port,
-            // Plaintext because this is loopback to a server in this process; TLS is exercised
-            // by the transport's own tests and would only be testing rustls here.
-            tls: Tls::Plaintext,
+            endpoint: Endpoint {
+                host: "127.0.0.1".to_owned(),
+                port,
+                // Plaintext because this is loopback to a server in this process; TLS is
+                // exercised by the transport's own tests and would only be testing rustls here.
+                tls: Tls::Plaintext,
+            },
             leave: LeaveOnServer::Keep,
         },
-        outgoing: Outgoing::Smtp {
+        outgoing: Outgoing::Smtp(Endpoint {
             host: "127.0.0.1".to_owned(),
             port: 0,
             tls: Tls::Plaintext,
-        },
+        }),
         auth: AuthPlan::Password {
             username: Username::LocalPart,
             sasl: vec![SaslMech::Plain],

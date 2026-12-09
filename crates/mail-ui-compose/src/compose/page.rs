@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use jiff::{Timestamp, tz::TimeZone};
 use mail_domain::AccountId;
+use mail_domain::EmailAddress;
 use mail_domain::{
     Address, DeliveryReport, Draft, DraftId, IdentityId, Priority, ReceiptRequest, SignatureId,
 };
@@ -248,7 +249,7 @@ pub struct Misread {
 /// as the `data:` URI it is drawn from. Apart from the document, which holds only the names, and
 /// never emptied while the page is open, so an undo that brings an image back finds it here.
 #[derive(Clone, PartialEq, Eq, Default)]
-pub struct Images(BTreeMap<String, Arc<str>>);
+pub struct Images(BTreeMap<mail_domain::ContentId, Arc<str>>);
 
 impl Images {
     /// The draft's images, from its parts as `mail_core::compose::inline_parts` reads them: those
@@ -264,18 +265,18 @@ impl Images {
     }
 
     /// Draw the image `cid` from `bytes` of type `mime`, when it is a type drawn inline.
-    pub fn insert(&mut self, cid: &str, mime: &str, bytes: &[u8]) {
+    pub fn insert(&mut self, cid: &mail_domain::ContentId, mime: &mime::Mime, bytes: &[u8]) {
         use base64::Engine as _;
         let Some(mime) = mail_domain::embeddable(mime) else {
             return;
         };
         let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
         let uri = format!("data:{mime};base64,{encoded}");
-        self.0.insert(cid.to_owned(), Arc::from(uri));
+        self.0.insert(cid.clone(), Arc::from(uri));
     }
 
     /// The `data:` URI the image `cid` is drawn from.
-    pub fn get(&self, cid: &str) -> Option<&str> {
+    pub fn get(&self, cid: &mail_domain::ContentId) -> Option<&str> {
         self.0.get(cid).map(|uri| &**uri)
     }
 }
@@ -458,9 +459,9 @@ impl Page {
         let doc = &self.session.doc;
         let (openpgp, smime) = self.protection.fields();
         Draft {
-            to: self.to.iter().map(address).collect(),
-            cc: self.cc.iter().map(address).collect(),
-            bcc: self.bcc.iter().map(address).collect(),
+            to: self.to.iter().filter_map(address).collect(),
+            cc: self.cc.iter().filter_map(address).collect(),
+            bcc: self.bcc.iter().filter_map(address).collect(),
             subject: self.subject.clone(),
             text: mail_logic::editor::to_flowed(doc),
             html: match self.format {
@@ -573,26 +574,20 @@ impl Page {
 pub fn person(address: &Address) -> Person {
     let name = match address.name.as_deref().map(str::trim) {
         Some(name) if !name.is_empty() => name.to_owned(),
-        _ => address
-            .email
-            .split('@')
-            .next()
-            .unwrap_or(&address.email)
-            .to_owned(),
+        _ => address.email.local().to_owned(),
     };
     Person {
         name,
-        address: address.email.clone(),
+        address: address.email.to_string(),
     }
 }
 
-/// The address a person chip stands for.
-pub fn address(person: &Person) -> Address {
-    Address {
-        name: Some(person.name.clone()).filter(|name| {
-            let local = person.address.split('@').next().unwrap_or("");
-            !name.is_empty() && name != local
-        }),
-        email: person.address.clone(),
-    }
+/// The address a person chip stands for. `None` for a chip that is no address: every chip is made
+/// from one, so none is dropped in practice.
+pub fn address(person: &Person) -> Option<Address> {
+    let email: EmailAddress = person.address.parse().ok()?;
+    Some(Address {
+        name: Some(person.name.clone()).filter(|name| !name.is_empty() && name != email.local()),
+        email,
+    })
 }

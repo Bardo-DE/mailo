@@ -32,7 +32,7 @@ fn both<T>(scenario: impl Fn(&dyn Store, &Blobs) -> T) -> (T, T) {
 fn remote(name: &str, section: &str, size: u64) -> Attachment {
     Attachment {
         name: name.to_owned(),
-        mime: "application/pdf".to_owned(),
+        mime: mail_domain::media_type::parse("application/pdf"),
         size,
         content: PartContent::Remote {
             section: section.parse().unwrap(),
@@ -44,7 +44,7 @@ fn remote(name: &str, section: &str, size: u64) -> Attachment {
 fn held(name: &str, blob: BlobId, size: u64) -> Attachment {
     Attachment {
         name: name.to_owned(),
-        mime: "image/png".to_owned(),
+        mime: mail_domain::media_type::parse("image/png"),
         size,
         content: PartContent::Held(blob),
         inline: Inline::Attached,

@@ -403,7 +403,7 @@ fn Obj(n: usize, object: Object, menu: bool, quoted: Fold, page: Signal<Page>) -
             // Peeked: a picture is in `images` before an image names it, and never leaves, so a
             // keystroke elsewhere need not draw the picture again.
             let drawn = match src.cid() {
-                Some(cid) => page.peek().images.get(cid).unwrap_or("").to_owned(),
+                Some(cid) => page.peek().images.get(&cid).unwrap_or("").to_owned(),
                 None => src.as_str().to_owned(),
             };
             rsx! {

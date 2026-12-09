@@ -1,9 +1,12 @@
 //! Message content: who, what, and the bytes behind it.
 
+use crate::content_id::ContentId;
+use crate::hue::Hue;
 use crate::id::AccountId;
 use crate::id::{BlobId, LabelId};
 use crate::section::Section;
 use crate::state::LabelOrigin;
+use mime::Mime;
 use serde::{Deserialize, Serialize};
 
 pub use crate::address::Address;
@@ -67,7 +70,7 @@ pub enum Inline {
     /// Referenced by `cid:` from the HTML body. The `cid` is untrusted input from the
     /// message and is only ever matched against this list — never used to build a path.
     Embedded {
-        cid: String,
+        cid: ContentId,
     },
 }
 
@@ -77,7 +80,7 @@ pub enum Inline {
 pub struct Attachment {
     pub name: String,
     /// The declared media type. Untrusted; never used to decide how to execute anything.
-    pub mime: String,
+    pub mime: Mime,
     /// Decoded bytes when held; the server's figure for a part still on it, which for base64 is
     /// about a third more than the file will be.
     pub size: u64,
@@ -125,7 +128,8 @@ pub enum PartContent {
 #[derive(Serialize, Deserialize)]
 struct AttachmentRow {
     name: String,
-    mime: String,
+    #[serde(with = "crate::media_type")]
+    mime: Mime,
     size: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     blob: Option<BlobId>,
@@ -191,9 +195,8 @@ pub struct Label {
     pub id: LabelId,
     pub account: AccountId,
     pub name: String,
-    /// The colour the person gave it, as a [`crate::Hue`]'s word (`"orange"`), or `None` to let
-    /// the UI choose. An earlier build wrote `#rrggbb` here; that reads as no colour.
-    pub color: Option<String>,
+    /// The colour the person gave it, or `None` to let the UI choose.
+    pub color: Option<Hue>,
     pub origin: LabelOrigin,
 }
 
@@ -212,7 +215,9 @@ const EMBEDDABLE: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/we
 /// The message's own spelling is attacker-controlled. Callers emit this string
 /// and never the one from the part, so the `data:` writer and the block parser
 /// cross the boundary in the same place.
-pub fn embeddable(declared: &str) -> Option<&'static str> {
-    let primary = declared.split(';').next()?.trim().to_ascii_lowercase();
-    EMBEDDABLE.iter().copied().find(|known| *known == primary)
+pub fn embeddable(declared: &Mime) -> Option<&'static str> {
+    EMBEDDABLE
+        .iter()
+        .copied()
+        .find(|known| *known == declared.essence_str())
 }

@@ -91,7 +91,7 @@ fn seeded(raw: Option<Vec<u8>>) -> (Arc<SqliteStore>, tempfile::TempDir, ThreadI
             account: acct_account(),
             from: Address {
                 name: Some(name.to_owned()),
-                email: email.to_owned(),
+                email: email.parse().unwrap(),
             },
             reply_to,
             signature: None,
@@ -105,7 +105,7 @@ fn seeded(raw: Option<Vec<u8>>) -> (Arc<SqliteStore>, tempfile::TempDir, ThreadI
                 "me@example.test",
                 Some(Address {
                     name: None,
-                    email: "me.reply@example.test".to_owned(),
+                    email: "me.reply@example.test".parse().unwrap(),
                 }),
                 IsDefault::Default,
             ),
@@ -130,23 +130,25 @@ fn seeded(raw: Option<Vec<u8>>) -> (Arc<SqliteStore>, tempfile::TempDir, ThreadI
         id: INVITE,
         thread,
         account: acct_account(),
-        key: MessageKey::Rfc("review-7-mail@example.test".to_owned()),
+        key: MessageKey::Rfc(
+            mail_domain::RfcMessageId::parse("review-7-mail@example.test").unwrap(),
+        ),
         date: at(0),
         from: Address {
             name: Some("Ada Lovelace".to_owned()),
-            email: "ada@example.test".to_owned(),
+            email: "ada@example.test".parse().unwrap(),
         },
         reply_to: vec![],
         to: vec![Address {
             name: None,
-            email: "me@example.test".to_owned(),
+            email: "me@example.test".parse().unwrap(),
         }],
         cc: vec![],
         bcc: vec![],
         subject: "Invitation: Design review".to_owned(),
         in_reply_to: None,
         references: vec![],
-        rfc_message_id: Some("review-7-mail@example.test".to_owned()),
+        rfc_message_id: mail_domain::RfcMessageId::parse("review-7-mail@example.test"),
         read: ReadState::Unread,
         star: Star::Unstarred,
         flag: mail_domain::Hue::Red,
@@ -460,7 +462,7 @@ fn the_ics_export_is_the_invitation_and_reads_back_as_the_same_one() {
         String::from_utf8(exported.clone()).unwrap(),
         calendar("REQUEST", "me@example.test", 0, "CONFIRMED")
     );
-    let me = ["me@example.test"];
+    let me = ["me@example.test".parse().unwrap()];
     let from_file = mail_pim::summarise(
         &mail_pim::ical::parse(std::str::from_utf8(&exported).unwrap()).unwrap(),
         &me,

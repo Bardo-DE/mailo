@@ -16,9 +16,9 @@ use mail_domain::AccountId;
 use mail_domain::autocrypt::{Sighting, effective_date};
 use mail_domain::threading::{self, PROVIDER_PREFIX};
 use mail_domain::{
-    Address, Attachment, BlobId, Body, Fetched, Ingest, KeySource, MailboxRole, Message, MessageId,
-    MessageKey, PartContent, ReadState, RemoteRef, Row, Star, SyncCursor, Taught, ThreadId,
-    UidValidity,
+    Address, Attachment, BlobId, Body, EmailAddress, Fetched, Ingest, KeySource, MailboxRole,
+    Message, MessageId, MessageKey, PartContent, ReadState, RemoteRef, RfcMessageId, Row, Star,
+    SyncCursor, Taught, ThreadId, UidValidity,
 };
 use std::collections::HashMap;
 
@@ -28,8 +28,8 @@ use std::collections::HashMap;
 /// as big as the batch and never as big as the mailbox.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(super) struct ThreadIndex {
-    /// Normalized `Message-ID` to the conversation holding it.
-    pub by_rfc_id: HashMap<String, ThreadId>,
+    /// `Message-ID` to the conversation holding it.
+    pub by_rfc_id: HashMap<RfcMessageId, ThreadId>,
     /// A server's own thread id to the conversation holding it.
     pub by_provider: HashMap<String, ThreadId>,
     /// The server thread id already held against an address.
@@ -42,12 +42,12 @@ impl ThreadIndex {
     fn known(&self, id: &str) -> Option<ThreadId> {
         match id.strip_prefix(PROVIDER_PREFIX) {
             Some(thrid) => self.by_provider.get(thrid).copied(),
-            None => self.by_rfc_id.get(id).copied(),
+            None => RfcMessageId::parse(id).and_then(|id| self.by_rfc_id.get(&id).copied()),
         }
     }
 
     /// Every `Message-ID` that threading may ask the store about, for these messages.
-    pub fn rfc_ids_asked<'a>(parsed: impl Iterator<Item = &'a Parsed>) -> Vec<String> {
+    pub fn rfc_ids_asked<'a>(parsed: impl Iterator<Item = &'a Parsed>) -> Vec<RfcMessageId> {
         let mut ids = Vec::new();
         for parsed in parsed {
             let fields = &parsed.fields;
@@ -56,10 +56,9 @@ impl ThreadIndex {
                 .iter()
                 .chain(&fields.in_reply_to)
                 .chain(&fields.references);
-            for raw in named {
-                let id = threading::normalize_id(raw);
-                if !id.is_empty() && !ids.contains(&id) {
-                    ids.push(id);
+            for id in named {
+                if !ids.contains(id) {
+                    ids.push(id.clone());
                 }
             }
         }
@@ -166,8 +165,8 @@ fn taught(frame: &Frame<'_>, parsed: &Parsed) -> Vec<Taught> {
         return Vec::new();
     };
     let mut out = Vec::new();
-    let address = from.email.trim();
-    if !address.is_empty() {
+    let address = from.email.as_str();
+    if !from.email.is_unknown() {
         let at = effective_date(fields.date, frame.fallback);
         out.push(Taught::Autocrypt {
             sighting: Sighting {
@@ -201,8 +200,8 @@ pub(super) fn messages(
     let inputs: Vec<threading::ThreadInput<'_>> = entries
         .iter()
         .map(|e| threading::ThreadInput {
-            message_id: e.parsed.fields.rfc_message_id.as_deref(),
-            in_reply_to: e.parsed.fields.in_reply_to.as_deref(),
+            message_id: e.parsed.fields.rfc_message_id.as_ref(),
+            in_reply_to: e.parsed.fields.in_reply_to.as_ref(),
             references: &e.parsed.fields.references,
             subject: &e.parsed.fields.subject,
             provider: e.provider,
@@ -225,7 +224,7 @@ pub(super) fn messages(
                 // A message with no From is malformed and still has to be listable; inventing a
                 // plausible-looking sender would be worse than an obviously empty one.
                 name: None,
-                email: String::new(),
+                email: EmailAddress::unknown(),
             });
             let attachments = fields
                 .attachments
@@ -465,7 +464,7 @@ mod tests {
         );
         assert_eq!(
             messages[1].key,
-            MessageKey::Rfc("r1@example.test".to_owned())
+            MessageKey::Rfc(RfcMessageId::parse("r1@example.test").unwrap())
         );
         // Resolving again gives the same answer: nothing in it is drawn from a clock or a rng.
         assert_eq!(
@@ -478,7 +477,7 @@ mod tests {
     fn a_reply_joins_the_conversation_the_index_says_holds_its_parent() {
         let held = ThreadId::from_uuid(Uuid::from_u128(0x77));
         let index = ThreadIndex {
-            by_rfc_id: [("root@example.test".to_owned(), held)].into(),
+            by_rfc_id: [(RfcMessageId::parse("root@example.test").unwrap(), held)].into(),
             ..ThreadIndex::default()
         };
         let out = run(&index, inbox(), &[(remote(2), read(REPLY, false))]);

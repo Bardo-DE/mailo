@@ -621,15 +621,15 @@ fn a_refused_sign_in_asks_for_reauthentication() {
 #[test]
 fn the_server_is_the_incoming_host_on_4190_with_starttls_required() {
     use mail_domain::OAuthIssuer;
-    use mail_domain::{AccountPlan, AuthPlan, Incoming, Outgoing, SaslMech, Username};
-    use mail_proto::sieve::{Endpoint, NoSieve, endpoint};
+    use mail_domain::{AccountPlan, AuthPlan, Endpoint, Incoming, Outgoing, SaslMech, Username};
+    use mail_proto::sieve::{NoSieve, endpoint};
     let plan = |host: &str, auth: AuthPlan| AccountPlan {
         address: "me@example.test".to_owned(),
-        incoming: Incoming::Imap {
+        incoming: Incoming::Imap(Endpoint {
             host: host.to_owned(),
             port: 993,
             tls: Tls::Implicit,
-        },
+        }),
         outgoing: Outgoing::Nowhere,
         auth,
         identities: vec![],

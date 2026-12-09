@@ -23,7 +23,7 @@ fn list_name(found: &Found, sender: &Address) -> String {
             .name
             .clone()
             .filter(|name| !name.trim().is_empty())
-            .unwrap_or_else(|| sender.email.clone()),
+            .unwrap_or_else(|| sender.email.to_string()),
     }
 }
 
@@ -57,7 +57,7 @@ mod tests {
     fn address(email: &str) -> Address {
         Address {
             name: None,
-            email: email.to_owned(),
+            email: email.parse().unwrap(),
         }
     }
 
@@ -108,7 +108,7 @@ mod tests {
             };
             let sender = Address {
                 name: Some("News".to_owned()),
-                email: "news@example.test".to_owned(),
+                email: "news@example.test".parse().unwrap(),
             };
             offer_of(found, sender, address("me@example.test"))
                 .unwrap()

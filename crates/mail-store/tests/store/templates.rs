@@ -31,7 +31,7 @@ fn both() -> Both {
 fn addr(email: &str) -> Address {
     Address {
         name: Some("Someone".to_owned()),
-        email: email.to_owned(),
+        email: email.parse().unwrap(),
     }
 }
 
@@ -50,7 +50,7 @@ fn template(name: &str) -> Template {
         html: Some("<p>This week:</p>".to_owned()),
         attachments: vec![PendingAttachment {
             name: "plan.pdf".to_owned(),
-            mime: "application/pdf".to_owned(),
+            mime: mail_domain::media_type::parse("application/pdf"),
             blob: BlobId::generate(),
             cid: None,
         }],

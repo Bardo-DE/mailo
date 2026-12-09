@@ -226,7 +226,7 @@ fn FromRow(page: Signal<Page>, shell: Signal<Shell>) -> Element {
                 .map(|row| row.address.clone())
                 .unwrap_or_default()
         },
-        |identity| identity.from.email.clone(),
+        |identity| identity.from.email.to_string(),
     );
     // A provider's mark says which one only when the addresses are on more than one.
     let mut providers: Vec<&str> = rows

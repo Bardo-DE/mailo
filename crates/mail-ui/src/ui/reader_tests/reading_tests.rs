@@ -330,7 +330,7 @@ pub(super) fn add_thread(store: &SqliteStore, tag: &str, parts: &[(&str, Vec<u8>
 pub(super) fn add_to(store: &SqliteStore, thread: ThreadId, tag: &str, parts: &[(&str, Vec<u8>)]) {
     let ada = Address {
         name: Some("Ada".to_owned()),
-        email: "ada@example.test".to_owned(),
+        email: "ada@example.test".parse().unwrap(),
     };
     add_from(store, thread, tag, &ada, parts);
 }
@@ -369,7 +369,9 @@ fn add_as(
             id: MessageId::generate(),
             thread,
             account: crate::ui::fixtures::acct_account(),
-            key: MessageKey::Rfc(format!("{tag}{index}@example.test")),
+            key: MessageKey::Rfc(
+                mail_domain::RfcMessageId::parse(&format!("{tag}{index}@example.test")).unwrap(),
+            ),
             date: jiff::Timestamp::now() - jiff::SignedDuration::from_hours(index as i64),
             from: from.clone(),
             reply_to: vec![],
@@ -379,7 +381,7 @@ fn add_as(
             subject: (*subject).to_owned(),
             in_reply_to: None,
             references: vec![],
-            rfc_message_id: Some(format!("{tag}{index}@example.test")),
+            rfc_message_id: mail_domain::RfcMessageId::parse(&format!("{tag}{index}@example.test")),
             read,
             star: Star::Unstarred,
             flag: mail_domain::Hue::Red,
@@ -679,7 +681,7 @@ async fn settle(dom: &mut VirtualDom, seen: &mut crate::ui::fixtures::Seen) -> S
 fn ada() -> Address {
     Address {
         name: Some("Ada".to_owned()),
-        email: "ada@example.test".to_owned(),
+        email: "ada@example.test".parse().unwrap(),
     }
 }
 
@@ -776,7 +778,7 @@ async fn a_trusted_address_that_cannot_be_believed_still_asks() {
     });
     let spoofed = Address {
         name: Some("PayPal".to_owned()),
-        email: "ada@example.test".to_owned(),
+        email: "ada@example.test".parse().unwrap(),
     };
     for (from, raw, why) in [
         (spoofed, pixel_from_ada(true), "a spoofed display name"),

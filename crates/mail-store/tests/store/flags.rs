@@ -184,7 +184,7 @@ fn keywords_read_back_as_the_labels_that_wrote_them() {
         .unwrap();
 
     let to_do = label_named(&store, "To Do").expect("To Do is made");
-    assert_eq!(to_do.color.as_deref(), Some("blue"));
+    assert_eq!(to_do.color, Some(mail_domain::Hue::Blue));
     assert_eq!(to_do.origin, LabelOrigin::User);
     assert!(label_named(&store, "Project_X").is_none(), "a second label");
     let mut held = store.message(m.id).unwrap().labels;

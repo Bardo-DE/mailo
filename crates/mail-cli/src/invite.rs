@@ -234,8 +234,8 @@ fn partstat_word(answer: PartStat) -> &'static str {
 
 fn party(who: &mail_pim::ical::Party) -> String {
     match &who.name {
-        Some(name) => Address::named(one_line(name), &who.email).to_string(),
-        None => who.email.clone(),
+        Some(name) => Address::named(one_line(name), who.email.clone()).to_string(),
+        None => who.email.to_string(),
     }
 }
 

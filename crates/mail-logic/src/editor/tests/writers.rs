@@ -356,10 +356,10 @@ fn an_image_on_the_draft_is_written_by_its_content_id_and_reopens_by_it() {
     // Reopened with the draft's part, the image is that part again, by the same name.
     let part = mail_mime::ParsedPart {
         name: "photo.png".to_owned(),
-        mime: "image/png".to_owned(),
+        mime: mail_domain::media_type::parse("image/png"),
         bytes: b"\x89PNG".to_vec(),
         inline: mail_domain::Inline::Embedded {
-            cid: "img1@mailo".to_owned(),
+            cid: mail_domain::ContentId::parse("img1@mailo").unwrap(),
         },
         remote: None,
     };
@@ -369,7 +369,7 @@ fn an_image_on_the_draft_is_written_by_its_content_id_and_reopens_by_it() {
     assert_eq!(
         nodes_from_blocks(&parsed.blocks),
         vec![Node::Object(Object::Image {
-            src: ImageRef::of_cid("img1@mailo"),
+            src: ImageRef::of_cid(&mail_domain::ContentId::parse("img1@mailo").unwrap()),
             alt: "Garden".to_owned(),
         })]
     );

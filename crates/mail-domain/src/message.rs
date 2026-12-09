@@ -1,9 +1,11 @@
 //! Messages, threads, and the derivation between them.
 
+use crate::address::EmailAddress;
 use crate::content::{Address, Attachment, Body};
 use crate::hue::Hue;
 use crate::id::AccountId;
 use crate::id::{LabelId, MessageId, ThreadId};
+use crate::message_id::RfcMessageId;
 use crate::state::{
     Attachments, FollowUp, MailboxRole, MailboxSet, Mute, Pin, ReadState, Snooze, Star,
 };
@@ -18,7 +20,7 @@ use serde::{Deserialize, Serialize};
 #[serde(tag = "kind", content = "v", rename_all = "snake_case")]
 pub enum MessageKey {
     /// The `Message-ID` header, normalized: angle brackets stripped, ASCII-lowercased.
-    Rfc(String),
+    Rfc(RfcMessageId),
     /// `X-GM-MSGID`. Stable across mailboxes on Gmail, which is exactly the case
     /// [`crate::RemoteRef`] cannot express.
     Gmail(u64),
@@ -74,11 +76,11 @@ pub struct Message {
     pub bcc: Vec<Address>,
     pub subject: String,
     /// The `In-Reply-To` header, normalized like [`MessageKey::Rfc`].
-    pub in_reply_to: Option<String>,
+    pub in_reply_to: Option<RfcMessageId>,
     /// The `References` header, oldest first, normalized like [`MessageKey::Rfc`].
-    pub references: Vec<String>,
-    /// This message's own `Message-ID`, normalized. Absent when the sender omitted it.
-    pub rfc_message_id: Option<String>,
+    pub references: Vec<RfcMessageId>,
+    /// This message's own `Message-ID`. Absent when the sender omitted it.
+    pub rfc_message_id: Option<RfcMessageId>,
     pub read: ReadState,
     pub star: Star,
     /// The flag's colour, which means something only while the message is starred. Added
@@ -183,9 +185,9 @@ impl ThreadSummary {
         let newest = order[order.len() - 1]; // non-empty: asserted above
 
         let mut participants: Vec<Address> = Vec::new();
-        let mut seen: Vec<String> = Vec::new();
+        let mut seen: Vec<EmailAddress> = Vec::new();
         let mut recipients: Vec<Address> = Vec::new();
-        let mut seen_rcpt: Vec<String> = Vec::new();
+        let mut seen_rcpt: Vec<EmailAddress> = Vec::new();
         let mut labels: Vec<LabelId> = Vec::new();
         let mut read = ReadState::Read;
         let mut star = Star::Unstarred;
@@ -196,14 +198,14 @@ impl ThreadSummary {
             // Addresses are compared case-insensitively: `Ada@Example.com` and
             // `ada@example.com` are one participant, and the first spelling seen wins because
             // it carries the display name the sender used first.
-            let key = m.from.email.to_lowercase();
+            let key = m.from.email.clone();
             if !seen.contains(&key) {
                 seen.push(key);
                 participants.push(m.from.clone());
             }
             // To and Cc only. Bcc stays out: see the field's doc comment.
             for addr in m.to.iter().chain(m.cc.iter()) {
-                let key = addr.email.to_lowercase();
+                let key = addr.email.clone();
                 if !seen_rcpt.contains(&key) {
                     seen_rcpt.push(key);
                     recipients.push(addr.clone());

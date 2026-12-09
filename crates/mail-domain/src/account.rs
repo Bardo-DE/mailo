@@ -8,11 +8,11 @@
 
 use crate::content::Address;
 use crate::id::{AccountId, IdentityId};
-use crate::incoming::Server;
 use crate::state::{IsDefault, MailboxRole};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
+use url::Url;
 
 /// Everything the user configured about an account. Persisted as JSON in `accounts`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,15 +66,10 @@ impl AccountPlan {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "v", rename_all = "snake_case")]
 pub enum Incoming {
-    Imap {
-        host: String,
-        port: u16,
-        tls: Tls,
-    },
+    Imap(Endpoint),
     Pop3 {
-        host: String,
-        port: u16,
-        tls: Tls,
+        #[serde(flatten)]
+        endpoint: Endpoint,
         leave: LeaveOnServer,
     },
     /// No server at all: mail kept only on this computer, the way other clients keep "Local
@@ -100,7 +95,7 @@ pub enum Incoming {
     /// session lives at `/.well-known/jmap` on the mail domain, or wherever that redirects.
     Jmap {
         /// The session resource, e.g. `https://jmap.example.com/.well-known/jmap`.
-        session: String,
+        session: Url,
         /// How each request proves who is asking.
         auth: HttpAuth,
     },
@@ -123,11 +118,7 @@ pub enum HttpAuth {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "v", rename_all = "snake_case")]
 pub enum Outgoing {
-    Smtp {
-        host: String,
-        port: u16,
-        tls: Tls,
-    },
+    Smtp(Endpoint),
     /// Microsoft Graph's `sendMail`, for a Microsoft 365 mailbox whose tenant has SMTP AUTH
     /// switched off — the default in many. HTTPS to a fixed host with the account's OAuth
     /// sign-in, so there is nothing to configure: no host, no port, no TLS mode.
@@ -144,16 +135,20 @@ pub enum Outgoing {
 impl Outgoing {
     /// The submission server mail is handed to: SMTP's. `None` for Graph and JMAP, which are
     /// HTTPS to a fixed host or a session URL, and for an account that sends nowhere.
-    pub fn server(&self) -> Option<Server<'_>> {
+    pub fn server(&self) -> Option<&Endpoint> {
         match self {
-            Self::Smtp { host, port, tls } => Some(Server {
-                host,
-                port: *port,
-                tls: *tls,
-            }),
+            Self::Smtp(endpoint) => Some(endpoint),
             Self::Graph | Self::Jmap | Self::Nowhere => None,
         }
     }
+}
+
+/// A mail server reached over a socket: the host, the port and how the connection is secured.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Endpoint {
+    pub host: String,
+    pub port: u16,
+    pub tls: Tls,
 }
 
 /// Transport security.
@@ -278,7 +273,7 @@ impl Typed {
         let reply_to = reply_to.unwrap_or_default();
         Typed {
             name,
-            email: identity.from.email.clone(),
+            email: identity.from.email.to_string(),
             reply_to,
         }
     }

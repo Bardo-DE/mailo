@@ -380,7 +380,7 @@ mod tests {
         let mut s = ThreadSummary {
             from: Address {
                 name: None,
-                email: "a@example.test".into(),
+                email: "a@example.test".parse().unwrap(),
             },
             last_date: now(),
             ..mail_domain::testing::summary()

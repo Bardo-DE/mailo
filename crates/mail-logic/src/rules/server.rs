@@ -34,7 +34,7 @@ pub fn vacation_for(
 ) -> Vacation {
     let mut addresses = vec![account.address.to_lowercase()];
     for identity in &account.plan.identities {
-        let address = identity.from.email.to_lowercase();
+        let address = identity.from.email.key();
         if !addresses.contains(&address) {
             addresses.push(address);
         }
@@ -44,7 +44,7 @@ pub fn vacation_for(
         .identities
         .iter()
         .find(|i| i.default == IsDefault::Default)
-        .map(|i| i.from.email.clone());
+        .map(|i| i.from.email.to_string());
     Vacation {
         account: account.id.clone(),
         subject: subject.to_owned(),
