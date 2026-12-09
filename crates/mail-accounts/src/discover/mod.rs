@@ -317,10 +317,16 @@ fn from_file(spec: &ProviderSpec, address: &str, now: Timestamp) -> Result<Prese
     let mut preset = presets::manual(
         address,
         &Manual {
-            imap_host: imap.host,
-            imap_port: imap.port,
-            smtp_host: smtp.host,
-            smtp_port: smtp.port,
+            imap: mail_domain::Endpoint {
+                host: imap.host,
+                port: imap.port,
+                tls: mail_domain::Tls::Implicit,
+            },
+            smtp: mail_domain::Endpoint {
+                host: smtp.host,
+                port: smtp.port,
+                tls: mail_domain::Tls::Implicit,
+            },
             login: None,
         },
         now,
@@ -377,10 +383,16 @@ fn from_servers(servers: &Servers, address: &str, now: Timestamp) -> Result<Foun
             let preset = presets::manual(
                 address,
                 &Manual {
-                    imap_host: incoming.host,
-                    imap_port: incoming.port,
-                    smtp_host: smtp_origin.host,
-                    smtp_port: smtp_origin.port,
+                    imap: mail_domain::Endpoint {
+                        host: incoming.host,
+                        port: incoming.port,
+                        tls: mail_domain::Tls::Implicit,
+                    },
+                    smtp: mail_domain::Endpoint {
+                        host: smtp_origin.host,
+                        port: smtp_origin.port,
+                        tls: mail_domain::Tls::Implicit,
+                    },
                     login: None,
                 },
                 now,
@@ -405,13 +417,18 @@ fn from_servers(servers: &Servers, address: &str, now: Timestamp) -> Result<Foun
             let preset = presets::manual_pop3(
                 address,
                 &ManualPop3 {
-                    pop3_host: pop3.host.clone(),
-                    pop3_port: pop3.port,
-                    smtp_host: smtp_origin.host,
-                    smtp_port: smtp_origin.port,
+                    pop3: mail_domain::Endpoint {
+                        host: pop3.host.clone(),
+                        port: pop3.port,
+                        tls: mail_domain::Tls::Implicit,
+                    },
+                    smtp: mail_domain::Endpoint {
+                        host: smtp_origin.host,
+                        port: smtp_origin.port,
+                        tls: mail_domain::Tls::Implicit,
+                    },
                     login: None,
                 },
-                now,
             );
             (preset, &pop3.login.0)
         }

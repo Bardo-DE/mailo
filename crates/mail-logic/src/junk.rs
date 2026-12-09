@@ -103,7 +103,9 @@ pub fn words(message: &Message) -> Vec<String> {
         }
         out.len() >= MOST_WORDS
     };
-    add(format!("from:{}", message.from.email.domain()));
+    if let Some(from) = &message.from {
+        add(format!("from:{}", from.email.domain()));
+    }
     let text = match &message.body {
         Body::Present { text, .. } => text.as_deref().unwrap_or(""),
         Body::Absent => "",

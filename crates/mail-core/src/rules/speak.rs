@@ -85,7 +85,7 @@ fn forward(
     let Ok(to) = to.trim().parse::<EmailAddress>() else {
         return Ok(());
     };
-    if message.from.email == to {
+    if message.from.as_ref().is_some_and(|from| from.email == to) {
         return Ok(());
     }
     if guard::guard(store, one, &message, own, occasion, now).is_err() {

@@ -229,7 +229,7 @@ fn ingest_one(b: &Both) -> MessageId {
         thread,
         key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("original@example.test").unwrap()),
         date: at(0),
-        from: addr("sender@example.test"),
+        from: Some(addr("sender@example.test")),
         to: vec![addr("me@example.test")],
         subject: "the thing".to_owned(),
         rfc_message_id: mail_domain::RfcMessageId::parse("original@example.test"),

@@ -29,7 +29,7 @@ fn message(n: u128, thread: u128, subject: &str, from: Address, mailbox: Mailbox
             mail_domain::RfcMessageId::parse(&format!("m{n}@example.test")).unwrap(),
         ),
         date: at(n as i64),
-        from,
+        from: Some(from),
         reply_to: vec![],
         to: vec![person("", "me@example.test")],
         cc: vec![],

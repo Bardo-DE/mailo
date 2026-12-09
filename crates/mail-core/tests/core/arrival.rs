@@ -80,10 +80,10 @@ pub(crate) fn arriving(n: u32, sender: &str, mailbox: MailboxRole, raw: BlobId) 
         thread: ThreadId::generate(),
         key: MessageKey::Rfc(mail_domain::RfcMessageId::parse(&key).unwrap()),
         date: at(i64::from(n)),
-        from: Address {
+        from: Some(Address {
             name: None,
             email: sender.parse().unwrap(),
-        },
+        }),
         to: vec![Address {
             name: None,
             email: "me@example.test".parse().unwrap(),

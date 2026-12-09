@@ -283,10 +283,14 @@ impl Looks {
             crate::receipt::state(store, &stored).or_log("a read receipt could not be read")?;
         let sender = stored
             .from
-            .name
-            .clone()
-            .filter(|name| !name.trim().is_empty())
-            .unwrap_or_else(|| stored.from.email.to_string());
+            .as_ref()
+            .map(|from| {
+                from.name
+                    .clone()
+                    .filter(|name| !name.trim().is_empty())
+                    .unwrap_or_else(|| from.email.to_string())
+            })
+            .unwrap_or_default();
         Some(Receipt {
             message,
             sender,
@@ -356,10 +360,11 @@ impl Looks {
         self.count(Read::List);
         // Only stored bytes are read: a message whose body is not here is skipped, never fetched.
         let found = crate::unsubscribe::find(store, *thread.as_uuid()).ok()?;
+        // A message with no sender is no mailing list's: there is no one to name the list by.
         let sender = store
             .message(found.message)
             .or_log("a message could not be read")?
-            .from;
+            .from?;
         let from =
             crate::compose::address_addressed(store, found.account.clone(), &found.addressed)
                 .ok()?;

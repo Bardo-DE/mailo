@@ -185,7 +185,12 @@ fn nothing_to_undo() -> Patch {
 fn is_ours(store: &SqliteStore, message: &Message) -> bool {
     identities(store, message.account.clone())
         .iter()
-        .any(|(_, email)| *email == message.from.email)
+        .any(|(_, email)| {
+            message
+                .from
+                .as_ref()
+                .is_some_and(|from| *email == from.email)
+        })
 }
 
 /// The identity the original was addressed to, when one of the account's is among its

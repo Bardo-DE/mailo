@@ -44,10 +44,10 @@ fn seeded() -> (Arc<SqliteStore>, tempfile::TempDir, ThreadId) {
                 mail_domain::RfcMessageId::parse(&format!("m{i}@example.test")).unwrap(),
             ),
             date: Timestamp::from_second(1_700_000_000 + i as i64 * 3600).unwrap(),
-            from: Address {
+            from: Some(Address {
                 name: Some(format!("Sender {i}")),
                 email: format!("s{i}@example.test").parse().unwrap(),
-            },
+            }),
             reply_to: vec![],
             to: vec![],
             cc: vec![],
@@ -306,18 +306,30 @@ mod manual_setup {
             let login = row.login.map(str::to_owned);
             let manual = if row.pop3 {
                 Setup::Pop3(ManualPop3 {
-                    pop3_host: row.incoming.0.to_owned(),
-                    pop3_port: row.incoming.1,
-                    smtp_host,
-                    smtp_port,
+                    pop3: mail_domain::Endpoint {
+                        host: row.incoming.0.to_owned(),
+                        port: row.incoming.1,
+                        tls: mail_domain::Tls::Implicit,
+                    },
+                    smtp: mail_domain::Endpoint {
+                        host: smtp_host,
+                        port: smtp_port,
+                        tls: mail_domain::Tls::Implicit,
+                    },
                     login,
                 })
             } else {
                 Setup::Imap(Manual {
-                    imap_host: row.incoming.0.to_owned(),
-                    imap_port: row.incoming.1,
-                    smtp_host,
-                    smtp_port,
+                    imap: mail_domain::Endpoint {
+                        host: row.incoming.0.to_owned(),
+                        port: row.incoming.1,
+                        tls: mail_domain::Tls::Implicit,
+                    },
+                    smtp: mail_domain::Endpoint {
+                        host: smtp_host,
+                        port: smtp_port,
+                        tls: mail_domain::Tls::Implicit,
+                    },
                     login,
                 })
             };

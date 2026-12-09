@@ -2376,8 +2376,8 @@ fn thread_corpus(messages: &[Message]) -> Option<String> {
         // The same fields, in the same order, as `sql::message_index`.
         let mut pieces = vec![
             Some(message.subject.as_str()),
-            message.from.name.as_deref(),
-            Some(message.from.email.as_str()),
+            message.from.as_ref().and_then(|from| from.name.as_deref()),
+            message.from.as_ref().map(|from| from.email.as_str()),
         ];
         for addr in message.to.iter().chain(&message.cc) {
             pieces.push(addr.name.as_deref());

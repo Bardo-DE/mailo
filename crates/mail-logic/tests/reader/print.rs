@@ -35,7 +35,7 @@ fn message(subject: &str, date: Timestamp, body: Body) -> Message {
                 .unwrap(),
         ),
         date,
-        from: addr(Some("Ada Lovelace"), "ada@example.test"),
+        from: Some(addr(Some("Ada Lovelace"), "ada@example.test")),
         cc: vec![addr(Some("Bo"), "bo@example.test")],
         bcc: vec![addr(None, "secret@example.test")],
         subject: subject.to_owned(),
@@ -495,10 +495,10 @@ fn a_subject_cannot_escape_its_element() {
 
     // Names and addresses are the sender's words too.
     let mut msg = message("s", at(0), fetched(Some("hi")));
-    msg.from = addr(
+    msg.from = Some(addr(
         Some("<script>x</script>"),
         "a\"><img/src=x/onerror=y>@example.test",
-    );
+    ));
     msg.attachments = vec![Attachment {
         name: "<img src=x onerror=alert(1)>.pdf".to_owned(),
         mime: mail_domain::media_type::parse("application/pdf"),
@@ -552,7 +552,7 @@ fn a_thread_prints_every_message_in_the_order_given() {
         .enumerate()
         .map(|(n, subject)| {
             let mut msg = message(subject, at(n as i64 * 60), fetched(None));
-            msg.from = addr(None, &format!("{}@example.test", ["a", "b", "c"][n]));
+            msg.from = Some(addr(None, &format!("{}@example.test", ["a", "b", "c"][n])));
             msg
         })
         .collect();

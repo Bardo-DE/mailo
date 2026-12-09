@@ -27,10 +27,16 @@ pub(super) fn acct_account() -> AccountId {
 pub(super) fn account(fetched: bool) -> (Arc<SqliteStore>, tempfile::TempDir) {
     let (store, dir) = empty();
     let manual = presets::Manual {
-        imap_host: "imap.nowhere.example".to_owned(),
-        imap_port: 993,
-        smtp_host: "smtp.nowhere.example".to_owned(),
-        smtp_port: 465,
+        imap: mail_domain::Endpoint {
+            host: "imap.nowhere.example".to_owned(),
+            port: 993,
+            tls: mail_domain::Tls::Implicit,
+        },
+        smtp: mail_domain::Endpoint {
+            host: "smtp.nowhere.example".to_owned(),
+            port: 465,
+            tls: mail_domain::Tls::Implicit,
+        },
         login: None,
     };
     let preset = presets::manual("me@nowhere.example", &manual, jiff::Timestamp::now());
@@ -367,10 +373,16 @@ async fn the_accounts_that_come_and_go_get_and_lose_their_link() {
 
     // A new account is fetched at once, from nothing: it is the first pass.
     let manual = presets::Manual {
-        imap_host: "imap.other.example".to_owned(),
-        imap_port: 993,
-        smtp_host: "smtp.other.example".to_owned(),
-        smtp_port: 465,
+        imap: mail_domain::Endpoint {
+            host: "imap.other.example".to_owned(),
+            port: 993,
+            tls: mail_domain::Tls::Implicit,
+        },
+        smtp: mail_domain::Endpoint {
+            host: "smtp.other.example".to_owned(),
+            port: 465,
+            tls: mail_domain::Tls::Implicit,
+        },
         login: None,
     };
     let preset = presets::manual("two@other.example", &manual, jiff::Timestamp::now());
@@ -435,10 +447,10 @@ fn arriving() -> Passer {
             account: account.clone(),
             key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("new@example.test").unwrap()),
             date: started + jiff::SignedDuration::from_mins(1),
-            from: Address {
+            from: Some(Address {
                 name: Some("Bea".to_owned()),
                 email: "bea@example.test".parse().unwrap(),
-            },
+            }),
             reply_to: vec![],
             to: vec![],
             cc: vec![],

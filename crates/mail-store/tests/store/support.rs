@@ -120,10 +120,10 @@ pub fn message(n: u128) -> Message {
             mail_domain::RfcMessageId::parse(&format!("m{n}@example.test")).unwrap(),
         ),
         date: at(n as i64),
-        from: Address {
+        from: Some(Address {
             name: None,
             email: "ada@example.test".parse().unwrap(),
-        },
+        }),
         reply_to: vec![],
         to: vec![],
         cc: vec![],

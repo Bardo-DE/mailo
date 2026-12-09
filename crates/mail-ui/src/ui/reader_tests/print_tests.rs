@@ -50,10 +50,10 @@ fn conversation() -> (Arc<SqliteStore>, ThreadId, tempfile::TempDir) {
                 .to_zoned(jiff::tz::TimeZone::UTC)
                 .unwrap()
                 .timestamp(),
-                from: Address {
+                from: Some(Address {
                     name: Some("Ada".to_owned()),
                     email: "ada@example.test".parse().unwrap(),
-                },
+                }),
                 reply_to: vec![],
                 to: vec![],
                 cc: vec![],

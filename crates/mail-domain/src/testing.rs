@@ -42,10 +42,10 @@ pub fn summary() -> ThreadSummary {
         account: new_account_id(),
         subject: "s".into(),
         snippet: String::new(),
-        from: Address {
+        from: Some(Address {
             name: None,
             email: "a@example.test".parse().unwrap(),
-        },
+        }),
         participants: vec![],
         recipients: vec![],
         last_date: now(),
@@ -94,10 +94,10 @@ pub fn listed(
         account: account(),
         subject: subject.to_owned(),
         snippet: snippet.to_owned(),
-        from: Address {
+        from: Some(Address {
             name: None,
             email: email.parse().unwrap(),
-        },
+        }),
         last_date: at(secs),
         read,
         star,
@@ -115,7 +115,7 @@ pub fn message(n: u128, from: &str, subject: &str, text: &str) -> crate::Message
         account: account(),
         key: MessageKey::Rfc(crate::RfcMessageId::parse(&format!("m{n}@example.test")).unwrap()),
         date: at(n as i64),
-        from: Address::new(from.parse().unwrap()),
+        from: Some(Address::new(from.parse().unwrap())),
         reply_to: vec![],
         to: vec![Address::named(
             "Ada Lovelace",

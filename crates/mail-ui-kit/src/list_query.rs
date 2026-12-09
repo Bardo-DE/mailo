@@ -287,10 +287,10 @@ mod tests {
 
     fn row() -> ThreadSummary {
         ThreadSummary {
-            from: Address {
+            from: Some(Address {
                 name: None,
                 email: "a@b.test".parse().unwrap(),
-            },
+            }),
             ..mail_domain::testing::summary()
         }
     }

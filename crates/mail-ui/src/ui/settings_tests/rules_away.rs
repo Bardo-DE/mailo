@@ -23,10 +23,16 @@ pub(super) fn acct_own() -> AccountId {
 /// Add an account on `imap.nowhere.example`, as `account add` would with its hosts typed.
 pub(super) fn own_server(store: &Arc<SqliteStore>) -> AccountRow {
     let manual = presets::Manual {
-        imap_host: "imap.nowhere.example".to_owned(),
-        imap_port: 993,
-        smtp_host: "smtp.nowhere.example".to_owned(),
-        smtp_port: 465,
+        imap: mail_domain::Endpoint {
+            host: "imap.nowhere.example".to_owned(),
+            port: 993,
+            tls: mail_domain::Tls::Implicit,
+        },
+        smtp: mail_domain::Endpoint {
+            host: "smtp.nowhere.example".to_owned(),
+            port: 465,
+            tls: mail_domain::Tls::Implicit,
+        },
         login: None,
     };
     let preset = presets::manual("me@nowhere.example", &manual, jiff::Timestamp::now());

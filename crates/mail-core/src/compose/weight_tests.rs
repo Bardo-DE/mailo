@@ -12,10 +12,16 @@ fn an_accounts_limit_is_what_its_server_said_or_graphs_or_the_usual() {
     let preset = presets::manual(
         "ada@example.test",
         &Manual {
-            imap_host: "imap.example.test".to_owned(),
-            imap_port: 993,
-            smtp_host: "smtp.example.test".to_owned(),
-            smtp_port: 465,
+            imap: mail_domain::Endpoint {
+                host: "imap.example.test".to_owned(),
+                port: 993,
+                tls: mail_domain::Tls::Implicit,
+            },
+            smtp: mail_domain::Endpoint {
+                host: "smtp.example.test".to_owned(),
+                port: 465,
+                tls: mail_domain::Tls::Implicit,
+            },
             login: None,
         },
         now,
@@ -97,10 +103,16 @@ fn delivery_reports_are_offered_for_every_account_but_graph() {
     let preset = presets::manual(
         "ada@example.test",
         &Manual {
-            imap_host: "imap.example.test".to_owned(),
-            imap_port: 993,
-            smtp_host: "smtp.example.test".to_owned(),
-            smtp_port: 465,
+            imap: mail_domain::Endpoint {
+                host: "imap.example.test".to_owned(),
+                port: 993,
+                tls: mail_domain::Tls::Implicit,
+            },
+            smtp: mail_domain::Endpoint {
+                host: "smtp.example.test".to_owned(),
+                port: 465,
+                tls: mail_domain::Tls::Implicit,
+            },
             login: None,
         },
         now,

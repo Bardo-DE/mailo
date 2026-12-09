@@ -95,14 +95,15 @@ pub fn ListRow(
     // menu's last row, which marks them or takes the mark off.
     let sender = thread
         .as_ref()
-        .map(|summary| (summary.from.email.clone(), summary.from.name.clone()));
+        .and_then(|summary| summary.from.as_ref())
+        .map(|from| (from.email.clone(), from.name.clone()));
     // The mark is for the conversation, not for whoever wrote last: a VIP who started it stays
     // marked after anyone else has answered.
     let vip = thread.as_ref().is_some_and(|summary| {
         shell
             .read()
             .vips
-            .any(std::iter::once(&summary.from).chain(&summary.participants))
+            .any(summary.from.iter().chain(&summary.participants))
     });
     let mut menu_rows = listed.menu(jiff::Timestamp::now());
     if let Some((email, _)) = sender

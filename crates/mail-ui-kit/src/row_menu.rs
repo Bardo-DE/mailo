@@ -378,10 +378,10 @@ mod tests {
 
     fn summary(tweak: impl FnOnce(&mut ThreadSummary)) -> ThreadSummary {
         let mut s = ThreadSummary {
-            from: Address {
+            from: Some(Address {
                 name: None,
                 email: "a@example.test".parse().unwrap(),
-            },
+            }),
             last_date: now(),
             ..mail_domain::testing::summary()
         };

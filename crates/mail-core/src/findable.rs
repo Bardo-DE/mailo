@@ -178,7 +178,9 @@ pub fn conversations(
 
 /// The people of `summary` other than the person, latest sender first, each once.
 fn others<'a>(summary: &'a ThreadSummary, own: &Own) -> Vec<&'a Address> {
-    let everyone = std::iter::once(&summary.from)
+    let everyone = summary
+        .from
+        .iter()
         .chain(summary.participants.iter().rev())
         .chain(summary.recipients.iter().rev());
     let mut seen: Vec<EmailAddress> = Vec::new();
@@ -196,7 +198,11 @@ fn conversation(summary: &ThreadSummary, own: &Own, labels: &HashMap<LabelId, St
     let others = others(summary, own);
     let subtitle = match others.as_slice() {
         // A note to oneself has nobody else in it: it says who sent it.
-        [] => summary.from.shown().to_owned(),
+        [] => summary
+            .from
+            .as_ref()
+            .map(|from| from.shown().to_owned())
+            .unwrap_or_default(),
         some => some
             .iter()
             .take(NAMED)

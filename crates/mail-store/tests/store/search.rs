@@ -47,10 +47,10 @@ fn load(mails: &[Mail<'_>]) -> Held {
             account: mail.account.clone(),
             date: at(mail.secs),
             // A sender whose words no prefix below asks for.
-            from: Address {
+            from: Some(Address {
                 name: None,
                 email: "q@q.qq".parse().unwrap(),
-            },
+            }),
             subject: mail.subject.into(),
             body: Body::Present {
                 text: mail.body.map(str::to_owned),

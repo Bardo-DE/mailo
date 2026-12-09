@@ -421,16 +421,12 @@ fn backfill_fts(db: &Connection) -> Result<(), StoreError> {
                 // Its attachments likewise: indexed without their names rather than not at all.
                 row::json("Message.attachments", &attachments).unwrap_or_default();
             // A sender no longer an address is left out of the index with its message.
-            let Ok(from_email) = from_email.parse() else {
+            let Ok(from) = row::sender("Message.from", from_name, &from_email) else {
                 continue;
-            };
-            let from = mail_domain::Address {
-                name: from_name,
-                email: from_email,
             };
             let text = crate::sql::message_index(
                 &subject,
-                &from,
+                from.as_ref(),
                 &recipients.to,
                 &recipients.cc,
                 body_text.as_deref(),

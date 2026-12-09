@@ -32,7 +32,7 @@ pub fn parent(references: Vec<String>, rfc_message_id: Option<&str>) -> Message 
         account: new_account_id(),
         key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("parent@example.test").unwrap()),
         date: at(),
-        from: addr(Some("Ada"), "ada@example.test"),
+        from: Some(addr(Some("Ada"), "ada@example.test")),
         reply_to: Vec::new(),
         to: vec![addr(None, "me@example.test")],
         cc: Vec::new(),

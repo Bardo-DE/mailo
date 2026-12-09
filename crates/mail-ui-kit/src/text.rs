@@ -2,7 +2,11 @@ use mail_domain::*;
 use mail_logic::when::Stamp;
 
 pub fn from_name(message: &Message) -> String {
-    message.from.name.clone().unwrap_or_default()
+    message
+        .from
+        .as_ref()
+        .and_then(|from| from.name.clone())
+        .unwrap_or_default()
 }
 
 /// Where an attachment's bytes are.
@@ -57,8 +61,13 @@ pub fn attachment_rows(message: &Message) -> Vec<AttachmentRow> {
         .collect()
 }
 
+/// The sender's address, empty for a message that names none.
 pub fn address(message: &Message) -> String {
-    message.from.email.to_string()
+    message
+        .from
+        .as_ref()
+        .map(|from| from.email.to_string())
+        .unwrap_or_default()
 }
 
 pub fn stamp(message: &Message, clock: mail_logic::when::HourCycle) -> String {
@@ -70,8 +79,12 @@ pub fn stamp(message: &Message, clock: mail_logic::when::HourCycle) -> String {
     )
 }
 
+/// Who a conversation's row names: its newest sender, or the words for none.
 pub fn sender(summary: &ThreadSummary) -> String {
-    summary.from.shown().to_owned()
+    summary.from.as_ref().map_or_else(
+        || mail_ui_model::copy::empty::NO_SENDER.to_owned(),
+        |from| from.shown().to_owned(),
+    )
 }
 
 #[cfg(test)]
@@ -95,10 +108,10 @@ mod tests {
             account: mail_domain::id::new_account_id(),
             key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("rows@example.test").unwrap()),
             date: jiff::Timestamp::from_second(1_700_000_000).unwrap(),
-            from: Address {
+            from: Some(Address {
                 name: None,
                 email: "sender@example.test".parse().unwrap(),
-            },
+            }),
             reply_to: Vec::new(),
             to: Vec::new(),
             cc: Vec::new(),

@@ -63,7 +63,10 @@ pub struct Message {
     pub account: AccountId,
     pub key: MessageKey,
     pub date: Timestamp,
-    pub from: Address,
+    /// Who sent it. Absent when the message names no usable sender, which mail in the wild
+    /// sometimes does; a draft or an identity always has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<Address>,
     /// The `Reply-To` header; empty when the sender omitted it, in which case a reply goes to
     /// `from`.
     ///
@@ -105,8 +108,9 @@ pub struct ThreadSummary {
     pub subject: String,
     /// Derived: a preview of the newest message.
     pub snippet: String,
-    /// Derived: the sender of the newest message.
-    pub from: Address,
+    /// Derived: the sender of the newest message, absent when it names none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<Address>,
     /// Derived: everyone who appeared as a sender, oldest first, deduplicated.
     pub participants: Vec<Address>,
     /// Derived: everyone addressed on any message — `To` and `Cc` — oldest first,
@@ -198,10 +202,12 @@ impl ThreadSummary {
             // Addresses are compared case-insensitively: `Ada@Example.com` and
             // `ada@example.com` are one participant, and the first spelling seen wins because
             // it carries the display name the sender used first.
-            let key = m.from.email.clone();
-            if !seen.contains(&key) {
-                seen.push(key);
-                participants.push(m.from.clone());
+            if let Some(from) = &m.from {
+                let key = from.email.clone();
+                if !seen.contains(&key) {
+                    seen.push(key);
+                    participants.push(from.clone());
+                }
             }
             // To and Cc only. Bcc stays out: see the field's doc comment.
             for addr in m.to.iter().chain(m.cc.iter()) {
@@ -268,7 +274,8 @@ pub struct SortFacts {
     /// The newest message's subject as threading compares subjects
     /// ([`crate::threading::sort_subject`]).
     pub subject: String,
-    /// The newest message's sender as a row names it, lowercased.
+    /// The newest message's sender as a row names it, lowercased; empty for none, which sorts
+    /// before every named sender.
     pub sender: String,
     /// The newest message's bytes: its text and every part it carries ([`Message::size`]).
     pub size: u64,
@@ -282,7 +289,10 @@ impl SortFacts {
         let newest = messages.iter().max_by_key(|m| m.date)?;
         Some(SortFacts {
             subject: crate::threading::sort_subject(&newest.subject),
-            sender: newest.from.shown().to_lowercase(),
+            sender: newest
+                .from
+                .as_ref()
+                .map_or_else(String::new, |from| from.shown().to_lowercase()),
             size: newest.size(),
         })
     }

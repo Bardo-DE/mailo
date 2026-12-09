@@ -93,10 +93,10 @@ fn written(row: &Row) -> Message {
     Message {
         date: at(row.date),
         subject: row.subject.to_owned(),
-        from: Address {
+        from: Some(Address {
             name: row.name.map(str::to_owned),
             email: row.email.parse().unwrap(),
-        },
+        }),
         read: if row.unread {
             ReadState::Unread
         } else {
@@ -209,10 +209,10 @@ fn a_conversation_sorts_by_its_newest_message() {
         thread,
         date: at(150),
         subject: "Re: aardvark".to_owned(),
-        from: Address {
+        from: Some(Address {
             name: Some("Aaron".to_owned()),
             email: "aaron@example.test".parse().unwrap(),
-        },
+        }),
         attachments: vec![],
         ..message(11)
     };

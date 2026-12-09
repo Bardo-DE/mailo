@@ -270,10 +270,10 @@ fn summary(subject: &str, snippet: &str) -> ThreadSummary {
     ThreadSummary {
         subject: subject.to_owned(),
         snippet: snippet.to_owned(),
-        from: Address {
+        from: Some(Address {
             name: None,
             email: "a@example.test".parse().unwrap(),
-        },
+        }),
         last_date: jiff::Timestamp::now(),
         read: ReadState::Read,
         ..mail_domain::testing::summary()

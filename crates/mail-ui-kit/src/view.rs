@@ -2120,10 +2120,10 @@ mod keyboard {
     fn summary(read: ReadState, star: Star, mailbox: MailboxRole) -> ThreadSummary {
         ThreadSummary {
             subject: "lunch".to_owned(),
-            from: Address {
+            from: Some(Address {
                 name: None,
                 email: "ada@example.test".parse().unwrap(),
-            },
+            }),
             last_date: jiff::civil::date(2026, 9, 22)
                 .at(0, 0, 0, 0)
                 .to_zoned(jiff::tz::TimeZone::UTC)

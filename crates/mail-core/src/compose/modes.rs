@@ -144,8 +144,8 @@ pub fn draft_again(
 ) -> Result<Draft, CoreError> {
     let original = store.message(message)?;
     let account = original.account.clone();
-    let wanted = identity_addressed(store, account.clone(), std::slice::from_ref(&original.from))
-        .or_else(|| {
+    let wanted =
+        identity_addressed(store, account.clone(), original.from.as_slice()).or_else(|| {
             let reached: Vec<Address> = original.to.iter().chain(&original.cc).cloned().collect();
             identity_addressed(store, account.clone(), &reached)
         });

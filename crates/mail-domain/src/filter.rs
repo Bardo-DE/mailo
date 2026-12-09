@@ -438,7 +438,7 @@ impl Filter {
                 .folders
                 .iter()
                 .any(|placed| placed.mailbox == *mailbox && placed.filed_here()),
-            Filter::From(m) => address_fits(m, &s.from),
+            Filter::From(m) => s.from.as_ref().is_some_and(|from| address_fits(m, from)),
             Filter::FromAddress(email) => sent_by(email, s),
             Filter::Vip => ctx.vips.iter().any(|vip| sent_by(vip, s)),
             Filter::To(m) => to_fits(m, s),
@@ -535,7 +535,9 @@ fn text_corpus<'a>(ctx: &MatchCtx<'a>) -> Vec<&'a str> {
     let mut fields = Vec::with_capacity(4 + 2 * (s.participants.len() + s.recipients.len()));
     fields.push(s.subject.as_str());
     fields.push(s.snippet.as_str());
-    push_address(&mut fields, &s.from);
+    if let Some(from) = &s.from {
+        push_address(&mut fields, from);
+    }
     for participant in &s.participants {
         push_address(&mut fields, participant);
     }
@@ -557,7 +559,11 @@ fn push_address<'a>(fields: &mut Vec<&'a str>, addr: &'a Address) {
 
 /// Whether `email` wrote in the thread: its newest sender, or any sender it has had.
 fn sent_by(email: &EmailAddress, summary: &ThreadSummary) -> bool {
-    summary.from.email == *email || summary.participants.iter().any(|p| p.email == *email)
+    summary
+        .from
+        .as_ref()
+        .is_some_and(|from| from.email == *email)
+        || summary.participants.iter().any(|p| p.email == *email)
 }
 
 /// Whether a [`Filter::To`] clause matches: whether anyone the thread was addressed to fits.

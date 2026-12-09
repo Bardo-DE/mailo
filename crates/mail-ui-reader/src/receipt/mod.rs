@@ -133,7 +133,11 @@ pub fn questions(client: &Client, standings: &[Standing], policy: ReadReceipts) 
             }
             Some(Question {
                 message: standing.message,
-                sender: standing.sender.clone(),
+                sender: if standing.sender.is_empty() {
+                    mail_ui_model::copy::empty::NO_SENDER.to_owned()
+                } else {
+                    standing.sender.clone()
+                },
                 destination: destination(ask),
             })
         })

@@ -1,7 +1,7 @@
 //! Reading threads and messages back out.
 
 use super::SqliteStore;
-use super::row::{email, json, time, uuid};
+use super::row::{json, sender, time, uuid};
 use crate::StoreError;
 use mail_domain::{
     Address, Attachment, Attachments, BlobId, Body, FollowUp, Hue, LabelId, MailboxRole,
@@ -66,10 +66,11 @@ impl SqliteStore {
             )?),
             subject: row.get::<_, String>(2)?,
             snippet: row.get::<_, String>(3)?,
-            from: Address {
-                name: row.get::<_, Option<String>>(4)?,
-                email: email("ThreadSummary.from", &row.get::<_, String>(5)?)?,
-            },
+            from: sender(
+                "ThreadSummary.from",
+                row.get::<_, Option<String>>(4)?,
+                &row.get::<_, String>(5)?,
+            )?,
             participants: json("participants", &row.get::<_, String>(6)?)?,
             recipients: json("recipients", &row.get::<_, String>(7)?)?,
             last_date: time("last_date", &row.get::<_, String>(8)?)?,
@@ -268,10 +269,11 @@ fn message_from(id: MessageId, row: &Row<'_>, labels: Vec<LabelId>) -> Result<Me
         )?),
         key: json::<MessageKey>("MessageKey", &row.get::<_, String>(3)?)?,
         date: time("Message.date", &row.get::<_, String>(4)?)?,
-        from: Address {
-            name: row.get::<_, Option<String>>(5)?,
-            email: email("Message.from", &row.get::<_, String>(6)?)?,
-        },
+        from: sender(
+            "Message.from",
+            row.get::<_, Option<String>>(5)?,
+            &row.get::<_, String>(6)?,
+        )?,
         reply_to: recipients.reply_to,
         to: recipients.to,
         cc: recipients.cc,

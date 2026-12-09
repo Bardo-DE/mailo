@@ -49,7 +49,7 @@ fn saved_bands<T: Borrow<ThreadSummary>>(
         GroupKey::Mailbox => by_key(threads, |t| where_it_is(t).to_owned()),
         GroupKey::Property(property) => match property {
             Property::Date => date_bands(threads, now, zone),
-            Property::From | Property::Sender => by_key(threads, |t| t.from.shown().to_owned()),
+            Property::From | Property::Sender => by_key(threads, mail_ui_kit::text::sender),
             Property::Subject => by_key(threads, |t| t.subject.clone()),
             Property::Attachments => two(threads, "With attachments", "Without", |t| {
                 matches!(t.attachments, Attachments::Present { .. })
@@ -105,10 +105,10 @@ mod tests {
     fn thread(subject: &str, read: ReadState, star: Star, labels: Vec<LabelId>) -> ThreadSummary {
         ThreadSummary {
             subject: subject.to_owned(),
-            from: Address {
+            from: Some(Address {
                 name: None,
                 email: "a@example.test".parse().unwrap(),
-            },
+            }),
             last_date: jiff::Timestamp::now(),
             read,
             star,

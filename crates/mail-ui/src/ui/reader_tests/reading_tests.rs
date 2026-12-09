@@ -373,7 +373,7 @@ fn add_as(
                 mail_domain::RfcMessageId::parse(&format!("{tag}{index}@example.test")).unwrap(),
             ),
             date: jiff::Timestamp::now() - jiff::SignedDuration::from_hours(index as i64),
-            from: from.clone(),
+            from: Some(from.clone()),
             reply_to: vec![],
             to: vec![],
             cc: vec![],

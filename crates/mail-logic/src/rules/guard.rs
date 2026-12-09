@@ -47,7 +47,7 @@ pub enum Refusal {
     NullReturnPath,
     /// From one of the user's own addresses.
     Own,
-    /// From an address that takes no answers.
+    /// From an address that takes no answers, or from none at all.
     NoSender,
     /// Only its headers are here: its bytes cannot be read yet.
     NotHere,

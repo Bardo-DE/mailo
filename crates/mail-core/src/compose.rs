@@ -449,7 +449,9 @@ pub(crate) fn answering(store: &SqliteStore, original: &Message) -> Option<Ident
         .or_log("the account's identities could not be read")?;
     // In the order the original names them, so mail To an alias and Cc the account's own
     // address is answered from the alias it was written to.
-    std::iter::once(&original.from)
+    original
+        .from
+        .iter()
         .chain(&original.to)
         .chain(&original.cc)
         .chain(&original.bcc)
@@ -886,10 +888,13 @@ fn forwarded(body: &str, original: &Message, zone: &jiff::tz::TimeZone) -> Strin
         out.push_str("\r\n");
     }
     out.push_str(&format!("\r\n{FORWARDED}\r\n"));
-    out.push_str(&format!(
-        "From: {}\r\n",
-        addresses(std::slice::from_ref(&original.from))
-    ));
+    // A message that named no sender has no `From` line to copy, rather than a blank one.
+    if let Some(from) = &original.from {
+        out.push_str(&format!(
+            "From: {}\r\n",
+            addresses(std::slice::from_ref(from))
+        ));
+    }
     out.push_str(&format!(
         "Date: {}\r\n",
         // Twenty-four hours, as the attribution line in [`quoted`] is written.
@@ -1170,11 +1175,11 @@ fn quoting(
     text: Option<&str>,
     zone: &jiff::tz::TimeZone,
 ) -> String {
-    let who = original
-        .from
-        .name
-        .clone()
-        .unwrap_or_else(|| original.from.email.to_string());
+    // Someone the message does not name is still said to have written it.
+    let who = original.from.as_ref().map_or_else(
+        || "the sender".to_owned(),
+        |from| from.name.clone().unwrap_or_else(|| from.email.to_string()),
+    );
     // In the sender's own zone. Quoted in UTC this said "at 01:02" for a message written at
     // 09:02, in a line the recipient reads and cannot correct.
     //

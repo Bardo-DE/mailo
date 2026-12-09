@@ -222,7 +222,12 @@ pub fn arrival_input(
             && message.mailbox == MailboxRole::Inbox
             && !matches!(message.body, Body::Absent);
         if judgeable {
-            standing.acquaintance = acquaintance(store, &message.from.email);
+            // A sender no one has named is a stranger.
+            standing.acquaintance = message
+                .from
+                .as_ref()
+                .map(|from| acquaintance(store, &from.email))
+                .unwrap_or_default();
             let spared =
                 mail_logic::junk::spared(standing.acquaintance, &message, policy, &input.names);
             if !spared {

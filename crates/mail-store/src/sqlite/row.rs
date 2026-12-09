@@ -28,6 +28,30 @@ pub fn email(what: &str, text: &str) -> Result<EmailAddress, StoreError> {
         })
 }
 
+/// Decode a sender stored as a name column and an address column. The address column cannot be
+/// NULL, so a message with no sender keeps it empty, which reads back as none.
+pub fn sender(
+    what: &str,
+    name: Option<String>,
+    text: &str,
+) -> Result<Option<mail_domain::Address>, StoreError> {
+    if text.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(mail_domain::Address {
+        name,
+        email: email(what, text)?,
+    }))
+}
+
+/// A sender as the name column and address column hold it: empty for none, which is how
+/// [`sender`] reads none back.
+pub fn sender_columns(from: Option<&mail_domain::Address>) -> (Option<&str>, &str) {
+    from.map_or((None, ""), |from| {
+        (from.name.as_deref(), from.email.as_str())
+    })
+}
+
 /// Encode a value for a JSON column.
 pub fn to_json<T: Serialize>(what: &str, value: &T) -> Result<String, StoreError> {
     serde_json::to_string(value).map_err(|e| StoreError::Decode {

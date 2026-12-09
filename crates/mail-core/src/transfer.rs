@@ -348,10 +348,16 @@ mod tests {
         };
         let imap = new_account_id();
         let manual = presets::Manual {
-            imap_host: "imap.nowhere.example".to_owned(),
-            imap_port: 993,
-            smtp_host: "smtp.nowhere.example".to_owned(),
-            smtp_port: 465,
+            imap: mail_domain::Endpoint {
+                host: "imap.nowhere.example".to_owned(),
+                port: 993,
+                tls: mail_domain::Tls::Implicit,
+            },
+            smtp: mail_domain::Endpoint {
+                host: "smtp.nowhere.example".to_owned(),
+                port: 465,
+                tls: mail_domain::Tls::Implicit,
+            },
             login: None,
         };
         add(
@@ -359,15 +365,21 @@ mod tests {
             &presets::manual("me@nowhere.example", &manual, now()).plan,
         );
         let pop = presets::ManualPop3 {
-            pop3_host: "pop.nowhere.example".to_owned(),
-            pop3_port: 995,
-            smtp_host: "smtp.nowhere.example".to_owned(),
-            smtp_port: 465,
+            pop3: mail_domain::Endpoint {
+                host: "pop.nowhere.example".to_owned(),
+                port: 995,
+                tls: mail_domain::Tls::Implicit,
+            },
+            smtp: mail_domain::Endpoint {
+                host: "smtp.nowhere.example".to_owned(),
+                port: 465,
+                tls: mail_domain::Tls::Implicit,
+            },
             login: None,
         };
         add(
             new_account_id(),
-            &presets::manual_pop3("pop@nowhere.example", &pop, now()).plan,
+            &presets::manual_pop3("pop@nowhere.example", &pop).plan,
         );
         let folder = |path: &str| Folder {
             account: imap.clone(),

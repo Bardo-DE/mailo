@@ -141,10 +141,10 @@ fn headers_only() -> (Arc<SqliteStore>, ThreadId, tempfile::TempDir) {
         account: acct_account(),
         key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("headers@example.test").unwrap()),
         date: jiff::Timestamp::now(),
-        from: Address {
+        from: Some(Address {
             name: Some("Ada".to_owned()),
             email: "ada@example.test".parse().unwrap(),
-        },
+        }),
         reply_to: vec![],
         to: vec![],
         cc: vec![],

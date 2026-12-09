@@ -375,10 +375,16 @@ mod tests {
             preset: mail_domain::presets::manual(
                 address,
                 &mail_domain::presets::Manual {
-                    imap_host: "imap.example.test".to_owned(),
-                    imap_port: 993,
-                    smtp_host: "smtp.example.test".to_owned(),
-                    smtp_port: 465,
+                    imap: mail_domain::Endpoint {
+                        host: "imap.example.test".to_owned(),
+                        port: 993,
+                        tls: mail_domain::Tls::Implicit,
+                    },
+                    smtp: mail_domain::Endpoint {
+                        host: "smtp.example.test".to_owned(),
+                        port: 465,
+                        tls: mail_domain::Tls::Implicit,
+                    },
                     login: None,
                 },
                 now(),
@@ -555,7 +561,6 @@ mod tests {
 
 #[cfg(test)]
 mod jmap_tests {
-    use super::tests::now;
     use super::*;
     use mail_accounts::discover::Source;
 
@@ -655,13 +660,18 @@ mod jmap_tests {
         let preset = mail_domain::presets::manual_pop3(
             "me@example.test",
             &mail_domain::presets::ManualPop3 {
-                pop3_host: "pop.example.test".to_owned(),
-                pop3_port: 995,
-                smtp_host: "smtp.example.test".to_owned(),
-                smtp_port: 465,
+                pop3: mail_domain::Endpoint {
+                    host: "pop.example.test".to_owned(),
+                    port: 995,
+                    tls: mail_domain::Tls::Implicit,
+                },
+                smtp: mail_domain::Endpoint {
+                    host: "smtp.example.test".to_owned(),
+                    port: 465,
+                    tls: mail_domain::Tls::Implicit,
+                },
                 login: None,
             },
-            now(),
         );
         let text = describe("me@example.test", &Source::Autoconfig.to_string(), &preset);
         assert!(text.contains("POP3 pop.example.test:995"), "{text}");

@@ -22,7 +22,7 @@ pub struct Invited {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Receipt {
     pub message: MessageId,
-    /// The sender's name, else their address.
+    /// The sender's name, else their address; empty when the message names no sender.
     pub sender: String,
     pub state: ReceiptState,
 }

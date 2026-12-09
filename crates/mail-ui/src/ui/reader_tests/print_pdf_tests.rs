@@ -69,10 +69,10 @@ fn thread_of(store: &SqliteStore, seeds: Vec<Seed>) -> ThreadId {
                 .to_zoned(jiff::tz::TimeZone::UTC)
                 .unwrap()
                 .timestamp(),
-                from: Address {
+                from: Some(Address {
                     name: None,
                     email: seed.from.parse().unwrap(),
-                },
+                }),
                 reply_to: vec![],
                 to: seed
                     .to

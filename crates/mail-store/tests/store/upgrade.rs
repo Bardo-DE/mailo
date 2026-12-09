@@ -1118,10 +1118,16 @@ fn imap(mailbox: &str, uid: u32) -> mail_domain::RemoteRef {
 /// A plan of mailo's own, as `presets::manual` writes one.
 fn own_plan() -> mail_domain::AccountPlan {
     let manual = mail_domain::presets::Manual {
-        imap_host: "imap.example.test".to_owned(),
-        imap_port: 993,
-        smtp_host: "smtp.example.test".to_owned(),
-        smtp_port: 465,
+        imap: mail_domain::Endpoint {
+            host: "imap.example.test".to_owned(),
+            port: 993,
+            tls: mail_domain::Tls::Implicit,
+        },
+        smtp: mail_domain::Endpoint {
+            host: "smtp.example.test".to_owned(),
+            port: 465,
+            tls: mail_domain::Tls::Implicit,
+        },
         login: None,
     };
     let at = jiff::Timestamp::from_second(1_700_000_000).unwrap();

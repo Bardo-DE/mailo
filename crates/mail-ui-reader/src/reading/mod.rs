@@ -133,11 +133,20 @@ pub fn initial(name: &str) -> char {
 
 /// The sender's avatar: their first letter on the hue their address hashes to, as everywhere
 /// else a person is drawn.
+///
+/// A message that names no sender has a letter-less, neutral one.
 fn sender_face(message: &Message) -> AvatarFace {
+    let (initial, tone) = match &message.from {
+        Some(from) => (
+            initial(from.shown()),
+            AvatarTone::Person(person_hue(&from.email)),
+        ),
+        None => (initial(""), AvatarTone::Stack),
+    };
     AvatarFace {
-        initial: initial(message.from.shown()),
+        initial,
         size: AvatarSize::Size34,
-        tone: AvatarTone::Person(person_hue(&message.from.email)),
+        tone,
         shape: AvatarShape::Round,
     }
 }
@@ -564,16 +573,16 @@ pub fn Reader(
     // trust everyone who forges it next.
     // Until the sender's checks are known it is not offered; it appears when they land.
     let offer = blocked.as_ref().and_then(|message| {
+        // A message with no sender has nobody to always load from.
+        let from = message.from.as_ref()?;
         let worth = route_problem.is_none()
             && reading.remote_images != mail_ui_model::settings::LoadRemoteImages::Always
-            && message.mailbox != MailboxRole::Spam
-            && !message.from.email.is_unknown();
+            && message.mailbox != MailboxRole::Spam;
         if !worth {
             return None;
         }
         let passed = images::dmarc_known(&looks, &looked.borrow(), message, &mut wanted)?;
-        (!images::suspicious(message.from.name.as_deref(), &message.from.email, passed))
-            .then(|| message.from.email.key())
+        (!images::suspicious(from.name.as_deref(), &from.email, passed)).then(|| from.email.key())
     });
     if !wanted.is_empty() {
         let messages = shown.iter().map(|(message, ..)| message.clone()).collect();

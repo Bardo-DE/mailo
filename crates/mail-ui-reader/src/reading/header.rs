@@ -120,7 +120,7 @@ fn FullHead(
             key: "{message.id}-{message.body.raw():?}",
             message: message.id,
             body: message.body.raw(),
-            from: message.from.email.to_string(),
+            from: address(&message),
             face,
         }
     };
@@ -151,7 +151,12 @@ pub(super) fn named(message: &Message) -> (String, String) {
     let name = from_name(message);
     let addr = address(message);
     if name.trim().is_empty() {
-        (addr, String::new())
+        let said = if addr.is_empty() {
+            mail_ui_model::copy::empty::NO_SENDER.to_owned()
+        } else {
+            addr
+        };
+        (said, String::new())
     } else {
         (name, addr)
     }
@@ -181,7 +186,7 @@ fn full_head(
 ) -> Element {
     // The sender as their card and editor start from: the name the mail gave, and whom.
     let sender = Person {
-        address: message.from.email.to_string(),
+        address: address(message),
         name: from_name(message),
     };
     let face = row_face(message);
@@ -203,7 +208,11 @@ fn full_head(
         header { class: "msg-head reader-meta", "data-detail": "full", "data-standing": standing,
             Line { label: mail_ui_model::copy::fields::FROM, row: "from",
                 {avatar}
-                crate::sender::PersonName { person: sender }
+                if message.from.is_some() {
+                    crate::sender::PersonName { person: sender }
+                } else {
+                    span { class: "person-none", {mail_ui_model::copy::empty::NO_SENDER} }
+                }
                 if let Some((mark, lines)) = mark {
                     TrustMark { mark, lines }
                 }

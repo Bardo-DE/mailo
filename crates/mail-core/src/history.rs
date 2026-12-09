@@ -69,10 +69,10 @@ mod tests {
                 mail_domain::RfcMessageId::parse(&format!("m{n}@example.test")).unwrap(),
             ),
             date: day(0),
-            from: Address {
+            from: Some(Address {
                 name: None,
                 email: "ada@example.test".parse().unwrap(),
-            },
+            }),
             reply_to: vec![],
             to: vec![],
             cc: vec![],

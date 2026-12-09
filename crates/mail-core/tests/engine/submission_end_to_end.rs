@@ -773,7 +773,7 @@ async fn a_pop3_send_is_kept_in_sent_on_its_conversation_and_outlives_the_next_s
     assert_eq!(kept.mailbox, MailboxRole::Sent);
     assert_eq!(kept.read, ReadState::Read, "the user wrote it");
     assert_eq!(kept.thread, parent.thread, "the answer joins her question");
-    assert_eq!(kept.from.email, "me@example.test");
+    assert_eq!(kept.from.unwrap().email, "me@example.test");
     // The copy is the message that went, byte for byte, as the server was handed it, plus the
     // `Bcc` that the transmitted bytes leave out (RFC 5322 §3.6.3).
     let Body::Present { raw, .. } = kept.body else {

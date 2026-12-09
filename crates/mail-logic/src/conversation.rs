@@ -647,10 +647,10 @@ mod tests {
 
     fn summary(tweak: impl FnOnce(&mut ThreadSummary)) -> ThreadSummary {
         let mut s = ThreadSummary {
-            from: Address {
+            from: Some(Address {
                 name: None,
                 email: "a@b.test".parse().unwrap(),
-            },
+            }),
             ..mail_domain::testing::summary()
         };
         tweak(&mut s);
@@ -928,10 +928,10 @@ mod tests {
                 mail_domain::RfcMessageId::parse(&format!("m{n}@example.test")).unwrap(),
             ),
             date: Timestamp::from_second(1_700_000_000 + n).unwrap(),
-            from: Address {
+            from: Some(Address {
                 name: None,
                 email: format!("s{n}@example.test").parse().unwrap(),
-            },
+            }),
             reply_to: Vec::new(),
             to: Vec::new(),
             cc: Vec::new(),

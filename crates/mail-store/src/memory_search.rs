@@ -26,7 +26,7 @@ pub(crate) fn terms_with_prefix<'a>(
     for message in messages {
         let indexed = message_index(
             &message.subject,
-            &message.from,
+            message.from.as_ref(),
             &message.to,
             &message.cc,
             message.body.text(),

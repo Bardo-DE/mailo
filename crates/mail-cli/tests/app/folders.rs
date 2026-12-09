@@ -45,10 +45,16 @@ fn store() -> (Arc<SqliteStore>, tempfile::TempDir, AccountId) {
         presets::manual(
             IMAP,
             &presets::Manual {
-                imap_host: "imap.nowhere.example".to_owned(),
-                imap_port: 993,
-                smtp_host: "smtp.nowhere.example".to_owned(),
-                smtp_port: 465,
+                imap: mail_domain::Endpoint {
+                    host: "imap.nowhere.example".to_owned(),
+                    port: 993,
+                    tls: mail_domain::Tls::Implicit,
+                },
+                smtp: mail_domain::Endpoint {
+                    host: "smtp.nowhere.example".to_owned(),
+                    port: 465,
+                    tls: mail_domain::Tls::Implicit,
+                },
                 login: None,
             },
             now(),
@@ -60,13 +66,18 @@ fn store() -> (Arc<SqliteStore>, tempfile::TempDir, AccountId) {
         presets::manual_pop3(
             POP,
             &presets::ManualPop3 {
-                pop3_host: "pop.nowhere.example".to_owned(),
-                pop3_port: 995,
-                smtp_host: "smtp.nowhere.example".to_owned(),
-                smtp_port: 465,
+                pop3: mail_domain::Endpoint {
+                    host: "pop.nowhere.example".to_owned(),
+                    port: 995,
+                    tls: mail_domain::Tls::Implicit,
+                },
+                smtp: mail_domain::Endpoint {
+                    host: "smtp.nowhere.example".to_owned(),
+                    port: 465,
+                    tls: mail_domain::Tls::Implicit,
+                },
                 login: None,
             },
-            now(),
         ),
     );
     let folder = |path: &str, special: Option<SpecialUse>| Folder {
@@ -239,10 +250,10 @@ fn message(account: AccountId) -> Message {
         account,
         key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("m5@example.test").unwrap()),
         date: now(),
-        from: Address {
+        from: Some(Address {
             name: None,
             email: "ada@example.test".parse().unwrap(),
-        },
+        }),
         reply_to: vec![],
         to: vec![],
         cc: vec![],

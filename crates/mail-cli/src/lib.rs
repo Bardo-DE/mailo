@@ -1188,19 +1188,31 @@ fn parse_manual(args: &[String]) -> Result<Option<Setup>, String> {
     match (imap, pop3, smtp) {
         (Some((imap_host, imap_port)), None, Some((smtp_host, smtp_port))) => {
             Ok(Some(Setup::Imap(mail_domain::presets::Manual {
-                imap_host,
-                imap_port,
-                smtp_host,
-                smtp_port,
+                imap: mail_domain::Endpoint {
+                    host: imap_host,
+                    port: imap_port,
+                    tls: mail_domain::Tls::Implicit,
+                },
+                smtp: mail_domain::Endpoint {
+                    host: smtp_host,
+                    port: smtp_port,
+                    tls: mail_domain::Tls::Implicit,
+                },
                 login,
             })))
         }
         (None, Some((pop3_host, pop3_port)), Some((smtp_host, smtp_port))) => {
             Ok(Some(Setup::Pop3(mail_domain::presets::ManualPop3 {
-                pop3_host,
-                pop3_port,
-                smtp_host,
-                smtp_port,
+                pop3: mail_domain::Endpoint {
+                    host: pop3_host,
+                    port: pop3_port,
+                    tls: mail_domain::Tls::Implicit,
+                },
+                smtp: mail_domain::Endpoint {
+                    host: smtp_host,
+                    port: smtp_port,
+                    tls: mail_domain::Tls::Implicit,
+                },
                 login,
             })))
         }
@@ -1521,11 +1533,16 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
                 // The id is here because `reply` needs one and nothing else prints it: the
                 // sequence `list` → `show` → `reply` was unusable without opening the database
                 // by hand. Found by running the three in order rather than each on its own.
+                let sender = match &message.from {
+                    Some(from) => {
+                        format!("{} <{}>", from.name.as_deref().unwrap_or(""), from.email)
+                    }
+                    None => mail_ui_model::copy::empty::NO_SENDER.to_owned(),
+                };
                 let _ = writeln!(
                     out,
-                    "\n--- {} <{}>  {}\n    {}",
-                    message.from.name.as_deref().unwrap_or(""),
-                    message.from.email,
+                    "\n--- {}  {}\n    {}",
+                    sender,
                     mail_logic::when::stamp(message.date, &TimeZone::system(), Stamp::Full, clock),
                     message.id
                 );
@@ -1997,7 +2014,10 @@ fn render_list(items: &[ThreadSummary], clock: mail_logic::when::HourCycle) -> S
                 " "
             },
             mail_logic::when::stamp(summary.last_date, &TimeZone::system(), Stamp::Row, clock),
-            summary.from.shown(),
+            summary
+                .from
+                .as_ref()
+                .map_or(mail_ui_model::copy::empty::NO_SENDER, |from| from.shown()),
             summary.subject,
             summary.id
         );

@@ -43,10 +43,16 @@ fn folder(path: &str, special: Option<SpecialUse>, holds: Holds) -> Folder {
 fn store() -> (Arc<SqliteStore>, tempfile::TempDir, Vec<ThreadId>) {
     let (store, dir) = empty();
     let manual = presets::Manual {
-        imap_host: "imap.nowhere.example".to_owned(),
-        imap_port: 993,
-        smtp_host: "smtp.nowhere.example".to_owned(),
-        smtp_port: 465,
+        imap: mail_domain::Endpoint {
+            host: "imap.nowhere.example".to_owned(),
+            port: 993,
+            tls: mail_domain::Tls::Implicit,
+        },
+        smtp: mail_domain::Endpoint {
+            host: "smtp.nowhere.example".to_owned(),
+            port: 465,
+            tls: mail_domain::Tls::Implicit,
+        },
         login: None,
     };
     let preset = presets::manual("me@nowhere.example", &manual, jiff::Timestamp::now());
@@ -115,10 +121,10 @@ fn deliver(store: &SqliteStore, uid: u32, subject: &str) -> ThreadId {
             mail_domain::RfcMessageId::parse(&format!("m{uid}@example.test")).unwrap(),
         ),
         date: jiff::Timestamp::now() - jiff::SignedDuration::from_hours(i64::from(uid)),
-        from: Address {
+        from: Some(Address {
             name: None,
             email: "someone@example.test".parse().unwrap(),
-        },
+        }),
         reply_to: vec![],
         to: vec![],
         cc: vec![],

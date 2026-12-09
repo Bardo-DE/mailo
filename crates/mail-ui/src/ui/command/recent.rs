@@ -10,7 +10,7 @@
 use super::items::RECENT;
 use mail_client::Client;
 use mail_domain::{Draft, DraftId, ThreadId};
-use mail_ui_kit::avatar::avatar_color;
+use mail_ui_kit::avatar::sender_color;
 use mail_ui_kit::menu::{MenuItem, Tile};
 use mail_ui_kit::space::SpaceId;
 use mail_ui_kit::today::Today;
@@ -61,14 +61,17 @@ pub(super) fn rows(
         .take(SHOWN)
         .map(|loaded| {
             let summary = &loaded.summary;
-            let who = summary.from.shown().to_owned();
+            let who = summary
+                .from
+                .as_ref()
+                .map_or_else(String::new, |from| from.shown().to_owned());
             let name = mail_domain::subject_or_none(&summary.subject).into_owned();
             row(
                 thread_key(summary.id),
                 name,
                 Tile::Avatar {
                     letter: who.chars().next().unwrap_or('·').to_ascii_uppercase(),
-                    color: avatar_color(&summary.from.email),
+                    color: sender_color(summary),
                 },
             )
         });

@@ -714,7 +714,7 @@ mod tests {
 
     fn arriving(n: u128, sender: &str) -> Message {
         let mut m = message(n, sender, "Hello", "body");
-        m.from = Address::new(sender.parse().unwrap());
+        m.from = Some(Address::new(sender.parse().unwrap()));
         m
     }
 

@@ -29,7 +29,7 @@ fn message(to: Vec<Address>, cc: Vec<Address>) -> Message {
         account: crate::ui::fixtures::acct_account(),
         key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("m1@example.test").unwrap()),
         date: jiff::Timestamp::now(),
-        from: person("Bob", "bob@example.test"),
+        from: Some(person("Bob", "bob@example.test")),
         reply_to: vec![],
         to,
         cc,

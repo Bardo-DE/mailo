@@ -22,13 +22,18 @@ fn seeded(dir: &std::path::Path) -> SqliteStore {
     let plan = mail_domain::presets::manual_pop3(
         "me@provider.example",
         &mail_domain::presets::ManualPop3 {
-            pop3_host: "pop.provider.example".to_owned(),
-            pop3_port: 995,
-            smtp_host: "smtp.provider.example".to_owned(),
-            smtp_port: 465,
+            pop3: mail_domain::Endpoint {
+                host: "pop.provider.example".to_owned(),
+                port: 995,
+                tls: mail_domain::Tls::Implicit,
+            },
+            smtp: mail_domain::Endpoint {
+                host: "smtp.provider.example".to_owned(),
+                port: 465,
+                tls: mail_domain::Tls::Implicit,
+            },
             login: None,
         },
-        jiff::Timestamp::now(),
     )
     .plan;
     mail_store::testing::seed_account_plan(&store, account(), "me@provider.example", &plan, None);

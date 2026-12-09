@@ -234,10 +234,10 @@ mod tests {
                 mail_domain::RfcMessageId::parse(&format!("m{n}@example.test")).unwrap(),
             ),
             date: at(12),
-            from: Address {
+            from: Some(Address {
                 name: (!from.0.is_empty()).then(|| from.0.to_owned()),
                 email: from.1.parse().unwrap(),
-            },
+            }),
             reply_to: Vec::new(),
             to: Vec::new(),
             cc: Vec::new(),

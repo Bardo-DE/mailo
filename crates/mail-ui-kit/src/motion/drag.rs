@@ -98,12 +98,10 @@ pub fn moved(at: (f64, f64), held: bool) {
                 state.drag.set(Drag::Idle);
                 return;
             };
-            let sender = loaded
-                .summary
-                .from
-                .name
-                .clone()
-                .unwrap_or_else(|| loaded.summary.from.email.to_string());
+            let sender = loaded.summary.from.as_ref().map_or_else(
+                || mail_ui_model::copy::empty::NO_SENDER.to_owned(),
+                |from| from.name.clone().unwrap_or_else(|| from.email.to_string()),
+            );
             state.drag.set(Drag::Live {
                 thread,
                 subject: loaded.summary.subject,

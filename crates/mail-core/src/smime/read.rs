@@ -67,8 +67,11 @@ pub fn open_message(
     };
     // What a signature teaches is a convenience; failing to record it is no reason not to show
     // the message.
-    mail_runtime::smime::keep_signer(store, &opened, &message.from.email, now)
-        .or_log("the signer's certificate was not kept");
+    // With no sender there is no address to keep the signer's certificate for.
+    if let Some(from) = &message.from {
+        mail_runtime::smime::keep_signer(store, &opened, &from.email, now)
+            .or_log("the signer's certificate was not kept");
+    }
     if matches!(
         protected.encryption,
         SmimeEncryption::Decrypted

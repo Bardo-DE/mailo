@@ -29,13 +29,17 @@ pub fn guard(
         return Ok(());
     };
     timely(occasion, left.made, message, now)?;
+    // Nobody to answer or to tell apart from the user: an automatic send needs a sender.
+    let Some(from) = &message.from else {
+        return Err(Refusal::NoSender);
+    };
     let raw = crate::export::raw_message(store, message.id)
         .or_else_none("a rule could not read a message");
-    headers_allow(raw.as_deref(), &message.from.email, own, sends)?;
+    headers_allow(raw.as_deref(), &from.email, own, sends)?;
     if sends == Sends::Reply {
         let within = jiff::SignedDuration::from_hours(24 * i64::from(left.reply_days));
         let free = store
-            .claim_reply(left.rule, &message.from.email, now, within)
+            .claim_reply(left.rule, &from.email, now, within)
             .unwrap_or(false);
         if !free {
             return Err(Refusal::Recently);

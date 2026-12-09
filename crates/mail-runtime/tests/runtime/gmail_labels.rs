@@ -89,10 +89,10 @@ fn a_label_on_the_wire_becomes_a_label_you_can_search_for() {
         account: acct_account(),
         key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("m1@example.test").unwrap()),
         date: now(),
-        from: Address {
+        from: Some(Address {
             name: None,
             email: "ada@example.test".parse().unwrap(),
-        },
+        }),
         reply_to: vec![],
         to: vec![],
         cc: vec![],

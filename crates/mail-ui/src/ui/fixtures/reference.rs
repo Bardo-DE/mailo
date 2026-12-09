@@ -402,10 +402,10 @@ fn build(store: &SqliteStore, batch: &[&Mail]) -> BuiltMail {
                     .unwrap(),
             ),
             date: at(item.days, item.hour, item.min),
-            from: Address {
+            from: Some(Address {
                 name: Some(item.name.to_owned()),
                 email: item.email.parse().unwrap(),
-            },
+            }),
             reply_to: vec![],
             to: vec![],
             cc: vec![],

@@ -150,9 +150,19 @@ pub fn verdict(
         Some(Quiet::Elsewhere(message.mailbox))
     } else if message.read == ReadState::Read {
         Some(Quiet::Read)
-    } else if own.includes(&message.from.email) {
+    } else if message
+        .from
+        .as_ref()
+        .is_some_and(|from| own.includes(&from.email))
+    {
         Some(Quiet::FromSelf)
-    } else if !heard.hears(&message.from.email) {
+    } else if !message
+        .from
+        .as_ref()
+        .map_or(matches!(heard, Heard::Everyone), |from| {
+            heard.hears(&from.email)
+        })
+    {
         Some(Quiet::NotVip)
     } else if matches!(snooze, Snooze::Until(at) if at > now) {
         Some(Quiet::Snoozed)
@@ -240,18 +250,30 @@ pub fn batch(account: AccountId, announced: &[&Message]) -> Vec<Notification> {
     if announced.len() <= ONE_BY_ONE {
         return announced
             .iter()
-            .map(|message| Notification {
-                account: account.clone(),
-                summary: sender(message),
-                body: mail_domain::subject_or_none(&message.subject).into_owned(),
-                opens: Opens::Thread(message.thread),
-                reply: true,
+            .map(|message| {
+                let subject = mail_domain::subject_or_none(&message.subject).into_owned();
+                // With no sender to headline, the subject is the headline and there is no body.
+                let (summary, body) = match sender(message) {
+                    from if from.is_empty() => (subject, String::new()),
+                    from => (from, subject),
+                };
+                Notification {
+                    account: account.clone(),
+                    summary,
+                    body,
+                    opens: Opens::Thread(message.thread),
+                    reply: true,
+                }
             })
             .collect();
     }
     let mut senders: Vec<(String, usize)> = Vec::new();
     for message in announced {
         let name = sender(message);
+        // A message with no sender is counted in the summary, and not named in it.
+        if name.is_empty() {
+            continue;
+        }
         match senders.iter_mut().find(|(seen, _)| *seen == name) {
             Some((_, count)) => *count += 1,
             None => senders.push((name, 1)),
@@ -266,6 +288,7 @@ pub fn batch(account: AccountId, announced: &[&Message]) -> Vec<Notification> {
         .collect();
     let others = senders.len().saturating_sub(NAMED);
     let body = match others {
+        _ if named.is_empty() => String::new(),
         0 => format!("From {}", named.join(", ")),
         1 => format!("From {} and 1 other", named.join(", ")),
         n => format!("From {} and {n} others", named.join(", ")),
@@ -280,8 +303,14 @@ pub fn batch(account: AccountId, announced: &[&Message]) -> Vec<Notification> {
 }
 
 /// The name a person would recognise: the display name where there is one, else the address.
+///
+/// Empty for a message that names no sender; a banner is then headed by its subject.
 fn sender(message: &Message) -> String {
-    message.from.shown().to_owned()
+    message
+        .from
+        .as_ref()
+        .map(|from| from.shown().to_owned())
+        .unwrap_or_default()
 }
 
 /// Where notifications go.
@@ -322,10 +351,10 @@ mod tests {
                 mail_domain::RfcMessageId::parse(&format!("m{n}@example.test")).unwrap(),
             ),
             date: at(12),
-            from: Address {
+            from: Some(Address {
                 name: (!from.0.is_empty()).then(|| from.0.to_owned()),
                 email: from.1.parse().unwrap(),
-            },
+            }),
             reply_to: Vec::new(),
             to: Vec::new(),
             cc: Vec::new(),
@@ -393,13 +422,13 @@ mod tests {
             ),
             (
                 "from my own address, in another case",
-                with(&|m| m.from.email = "ME@example.TEST".parse().unwrap()),
+                with(&|m| m.from = Some(Address::new("ME@example.TEST".parse().unwrap()))),
                 inactive,
                 Verdict::Quiet(Quiet::FromSelf),
             ),
             (
                 "from another identity of mine",
-                with(&|m| m.from.email = "alias@example.test".parse().unwrap()),
+                with(&|m| m.from = Some(Address::new("alias@example.test".parse().unwrap()))),
                 inactive,
                 Verdict::Quiet(Quiet::FromSelf),
             ),

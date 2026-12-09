@@ -577,10 +577,16 @@ fn an_inline_client_has_it_done_by_the_time_it_hands_the_ticket_back() {
 /// An IMAP account `n` in `store`, as Add Account leaves one.
 fn imap_account(store: &SqliteStore, n: u128) -> AccountId {
     let manual = mail_domain::presets::Manual {
-        imap_host: "imap.nowhere.example".to_owned(),
-        imap_port: 993,
-        smtp_host: "smtp.nowhere.example".to_owned(),
-        smtp_port: 465,
+        imap: mail_domain::Endpoint {
+            host: "imap.nowhere.example".to_owned(),
+            port: 993,
+            tls: mail_domain::Tls::Implicit,
+        },
+        smtp: mail_domain::Endpoint {
+            host: "smtp.nowhere.example".to_owned(),
+            port: 465,
+            tls: mail_domain::Tls::Implicit,
+        },
         login: None,
     };
     let address = format!("me{n}@nowhere.example");
@@ -896,10 +902,10 @@ fn seed_conversation(store: &SqliteStore) -> mail_domain::ThreadId {
         account: account(1),
         key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("snoozed@example.test").unwrap()),
         date: Timestamp::now(),
-        from: Address {
+        from: Some(Address {
             name: None,
             email: "ada@example.test".parse().unwrap(),
-        },
+        }),
         reply_to: vec![],
         to: vec![],
         cc: vec![],

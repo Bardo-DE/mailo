@@ -16,9 +16,9 @@ use mail_domain::AccountId;
 use mail_domain::autocrypt::{Sighting, effective_date};
 use mail_domain::threading::{self, PROVIDER_PREFIX};
 use mail_domain::{
-    Address, Attachment, BlobId, Body, EmailAddress, Fetched, Ingest, KeySource, MailboxRole,
-    Message, MessageId, MessageKey, PartContent, ReadState, RemoteRef, RfcMessageId, Row, Star,
-    SyncCursor, Taught, ThreadId, UidValidity,
+    Attachment, BlobId, Body, Fetched, Ingest, KeySource, MailboxRole, Message, MessageId,
+    MessageKey, PartContent, ReadState, RemoteRef, RfcMessageId, Row, Star, SyncCursor, Taught,
+    ThreadId, UidValidity,
 };
 use std::collections::HashMap;
 
@@ -166,23 +166,21 @@ fn taught(frame: &Frame<'_>, parsed: &Parsed) -> Vec<Taught> {
     };
     let mut out = Vec::new();
     let address = from.email.as_str();
-    if !from.email.is_unknown() {
-        let at = effective_date(fields.date, frame.fallback);
-        out.push(Taught::Autocrypt {
-            sighting: Sighting {
-                address: address.to_owned(),
-                at,
-                header: parsed
-                    .autocrypt
-                    .as_ref()
-                    .map(|h| (h.key.fingerprint(), h.prefer_encrypt)),
-            },
-            key: parsed
+    let at = effective_date(fields.date, frame.fallback);
+    out.push(Taught::Autocrypt {
+        sighting: Sighting {
+            address: address.to_owned(),
+            at,
+            header: parsed
                 .autocrypt
                 .as_ref()
-                .map(|h| to_domain::pgp_key(&h.key, KeySource::Autocrypt, at, &[address])),
-        });
-    }
+                .map(|h| (h.key.fingerprint(), h.prefer_encrypt)),
+        },
+        key: parsed
+            .autocrypt
+            .as_ref()
+            .map(|h| to_domain::pgp_key(&h.key, KeySource::Autocrypt, at, &[address])),
+    });
     out.extend(parsed.signer.iter().cloned().map(Taught::Signer));
     out
 }
@@ -220,12 +218,8 @@ pub(super) fn messages(
                 part_digests,
                 ..
             } = entry.parsed;
-            let from = fields.from.clone().unwrap_or_else(|| Address {
-                // A message with no From is malformed and still has to be listable; inventing a
-                // plausible-looking sender would be worse than an obviously empty one.
-                name: None,
-                email: EmailAddress::unknown(),
-            });
+            // A message with no usable `From` has no sender: it is listable all the same.
+            let from = fields.from.clone();
             let attachments = fields
                 .attachments
                 .iter()

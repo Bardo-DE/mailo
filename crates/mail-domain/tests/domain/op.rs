@@ -60,7 +60,7 @@ fn message(n: u128, date: i64) -> Message {
         account: account(),
         key: MessageKey::Rfc(RfcMessageId::parse(&format!("m{n}@example.test")).unwrap()),
         date: at(date),
-        from: addr(None, "ada@example.test"),
+        from: Some(addr(None, "ada@example.test")),
         reply_to: Vec::new(),
         to: vec![addr(None, "bob@example.test")],
         cc: Vec::new(),
@@ -220,14 +220,14 @@ fn kind_strips_the_payload() {
 fn derive_rolls_up_the_thread() {
     let mut m1 = message(1, 300); // deliberately not in date order
     m1.subject = "Original subject".to_owned();
-    m1.from = addr(Some("Ada"), "Ada@Example.test");
+    m1.from = Some(addr(Some("Ada"), "Ada@Example.test"));
     m1.mailbox = MailboxRole::Inbox;
     m1.labels = vec![LABEL_B, LABEL_A];
     m1.attachments = vec![attachment("one.txt")];
 
     let mut m2 = message(2, 100);
     m2.subject = "Re: Original subject".to_owned();
-    m2.from = addr(Some("Bob"), "bob@example.test");
+    m2.from = Some(addr(Some("Bob"), "bob@example.test"));
     m2.mailbox = MailboxRole::Sent;
     m2.read = ReadState::Read;
     m2.labels = vec![LABEL_A];
@@ -235,7 +235,7 @@ fn derive_rolls_up_the_thread() {
     let mut m3 = message(3, 500);
     m3.subject = "Re: Re: Original subject".to_owned();
     // Same address as m1 in a different case: one participant, first spelling wins.
-    m3.from = addr(Some("Ada Lovelace"), "ada@example.test");
+    m3.from = Some(addr(Some("Ada Lovelace"), "ada@example.test"));
     m3.mailbox = MailboxRole::Archive;
     m3.read = ReadState::Read;
     m3.star = Star::Starred;
@@ -264,7 +264,7 @@ fn derive_rolls_up_the_thread() {
     assert_eq!(s.subject, "Re: Original subject");
     // Newest is m3 (date 500).
     assert_eq!(s.snippet, "the newest body");
-    assert_eq!(s.from, addr(Some("Ada Lovelace"), "ada@example.test"));
+    assert_eq!(s.from, Some(addr(Some("Ada Lovelace"), "ada@example.test")));
     assert_eq!(s.last_date, at(500));
     assert_eq!(
         s.participants,
@@ -419,17 +419,17 @@ fn derive_builds_the_snippet_from_the_newest_body() {
 fn derive_breaks_date_ties_by_position() {
     let mut first = message(1, 100);
     first.subject = "first".to_owned();
-    first.from = addr(None, "first@example.test");
+    first.from = Some(addr(None, "first@example.test"));
     let mut second = message(2, 100);
     second.subject = "second".to_owned();
-    second.from = addr(None, "second@example.test");
+    second.from = Some(addr(None, "second@example.test"));
 
     let s = derive(&[first, second]);
     assert_eq!(
         s.subject, "first",
         "the earlier position is the older message"
     );
-    assert_eq!(s.from, addr(None, "second@example.test"));
+    assert_eq!(s.from, Some(addr(None, "second@example.test")));
 }
 
 /// The list sorts a conversation by its newest message: its subject as threading compares it,
@@ -441,7 +441,7 @@ fn sort_facts_are_the_newest_message_s() {
     older.attachments = vec![attachment("big.bin"); 4];
     let mut newest = message(2, 200);
     newest.subject = "Re:  Lunch   Plans".to_owned();
-    newest.from = addr(Some("Émile"), "e@example.test");
+    newest.from = Some(addr(Some("Émile"), "e@example.test"));
     newest.body = Body::Present {
         text: Some("héllo".to_owned()),
         raw: BlobId::from_uuid(Uuid::from_u128(0xb002)),

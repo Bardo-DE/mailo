@@ -47,10 +47,10 @@ fn message(n: u128, t: ThreadId, from: &str, at: Timestamp, role: MailboxRole) -
             mail_domain::RfcMessageId::parse(&format!("m{n}@example.test")).unwrap(),
         ),
         date: at,
-        from: Address {
+        from: Some(Address {
             name: None,
             email: from.parse().unwrap(),
-        },
+        }),
         reply_to: vec![],
         to: vec![],
         cc: vec![],

@@ -70,10 +70,16 @@ pub fn typed(
     match typed {
         Typed::Imap(servers) => {
             let manual = Manual {
-                imap_host: servers.incoming.host.clone(),
-                imap_port: servers.incoming.port,
-                smtp_host: servers.outgoing.host.clone(),
-                smtp_port: servers.outgoing.port,
+                imap: mail_domain::Endpoint {
+                    host: servers.incoming.host.clone(),
+                    port: servers.incoming.port,
+                    tls: mail_domain::Tls::Implicit,
+                },
+                smtp: mail_domain::Endpoint {
+                    host: servers.outgoing.host.clone(),
+                    port: servers.outgoing.port,
+                    tls: mail_domain::Tls::Implicit,
+                },
                 login: servers.login.clone(),
             };
             let preset = presets::manual(address, &manual, now);
@@ -84,13 +90,19 @@ pub fn typed(
         }
         Typed::Pop3(servers) => {
             let manual = ManualPop3 {
-                pop3_host: servers.incoming.host.clone(),
-                pop3_port: servers.incoming.port,
-                smtp_host: servers.outgoing.host.clone(),
-                smtp_port: servers.outgoing.port,
+                pop3: mail_domain::Endpoint {
+                    host: servers.incoming.host.clone(),
+                    port: servers.incoming.port,
+                    tls: mail_domain::Tls::Implicit,
+                },
+                smtp: mail_domain::Endpoint {
+                    host: servers.outgoing.host.clone(),
+                    port: servers.outgoing.port,
+                    tls: mail_domain::Tls::Implicit,
+                },
                 login: servers.login.clone(),
             };
-            let preset = presets::manual_pop3(address, &manual, now);
+            let preset = presets::manual_pop3(address, &manual);
             (
                 Setup::Discovered(Box::new(secured(preset, &servers))),
                 password,

@@ -24,13 +24,18 @@ fn seeded() -> SqliteStore {
     let mut plan = mail_domain::presets::manual_pop3(
         "me@example.test",
         &mail_domain::presets::ManualPop3 {
-            pop3_host: "pop.example.test".to_owned(),
-            pop3_port: 995,
-            smtp_host: "smtp.example.test".to_owned(),
-            smtp_port: 465,
+            pop3: mail_domain::Endpoint {
+                host: "pop.example.test".to_owned(),
+                port: 995,
+                tls: mail_domain::Tls::Implicit,
+            },
+            smtp: mail_domain::Endpoint {
+                host: "smtp.example.test".to_owned(),
+                port: 465,
+                tls: mail_domain::Tls::Implicit,
+            },
             login: None,
         },
-        at(0),
     )
     .plan;
     plan.outgoing = Outgoing::Smtp(Endpoint {

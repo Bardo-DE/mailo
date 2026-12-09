@@ -118,7 +118,10 @@ fn block_sender_makes_a_rule_and_files_the_conversation_in_spam() {
     use mail_domain::{Filter, MailboxRole, RuleAction, TextMatch};
     let mut window = Window::open(|_| {});
     let subject = super::window::INBOX[0].1;
-    let sender = super::look::conversation(&window.store, subject).from.email;
+    let sender = super::look::conversation(&window.store, subject)
+        .from
+        .unwrap()
+        .email;
     window.open_subject(subject);
     window.click(&format!(
         ".reader-head [*|aria-label=\"{}\"]",

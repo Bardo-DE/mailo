@@ -1514,13 +1514,18 @@ mod tests {
         let preset = mail_domain::presets::manual_pop3(
             address,
             &mail_domain::presets::ManualPop3 {
-                pop3_host: "pop.example.test".to_owned(),
-                pop3_port: 995,
-                smtp_host: "smtp.example.test".to_owned(),
-                smtp_port: 465,
+                pop3: mail_domain::Endpoint {
+                    host: "pop.example.test".to_owned(),
+                    port: 995,
+                    tls: mail_domain::Tls::Implicit,
+                },
+                smtp: mail_domain::Endpoint {
+                    host: "smtp.example.test".to_owned(),
+                    port: 465,
+                    tls: mail_domain::Tls::Implicit,
+                },
                 login: None,
             },
-            crate::support_tests::now(),
         );
         mail_store::testing::seed_account_plan(store, id.clone(), address, &preset.plan, None);
         mail_store::testing::seed_caps(
@@ -1642,13 +1647,18 @@ mod tests {
         let preset = mail_domain::presets::manual_pop3(
             "s1234567@example.edu",
             &mail_domain::presets::ManualPop3 {
-                pop3_host: "pop.example.edu".to_owned(),
-                pop3_port: 995,
-                smtp_host: "smtp.example.edu".to_owned(),
-                smtp_port: 465,
+                pop3: mail_domain::Endpoint {
+                    host: "pop.example.edu".to_owned(),
+                    port: 995,
+                    tls: mail_domain::Tls::Implicit,
+                },
+                smtp: mail_domain::Endpoint {
+                    host: "smtp.example.edu".to_owned(),
+                    port: 465,
+                    tls: mail_domain::Tls::Implicit,
+                },
                 login: Some("s1234567".to_owned()),
             },
-            crate::support_tests::now(),
         );
         assert_eq!(username_for(&preset.plan), "s1234567");
     }

@@ -43,7 +43,7 @@ pub(crate) const MATCHING: &str = concat!(
 /// [`Filter::Text`]: mail_domain::Filter::Text
 pub(crate) fn message_index(
     subject: &str,
-    from: &Address,
+    from: Option<&Address>,
     to: &[Address],
     cc: &[Address],
     body: Option<&str>,
@@ -51,8 +51,8 @@ pub(crate) fn message_index(
 ) -> String {
     let mut fields = vec![
         Some(subject),
-        from.name.as_deref(),
-        Some(from.email.as_str()),
+        from.and_then(|from| from.name.as_deref()),
+        from.map(|from| from.email.as_str()),
     ];
     for addr in to.iter().chain(cc) {
         fields.push(addr.name.as_deref());

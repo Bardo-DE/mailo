@@ -78,13 +78,19 @@ fn added_on(
 ) -> (Arc<SqliteStore>, mail_secrets::Vault) {
     let store = Arc::new(mail_store::testing::in_memory());
     let manual = presets::ManualPop3 {
-        pop3_host: "127.0.0.1".to_owned(),
-        pop3_port: 110,
-        smtp_host: "127.0.0.1".to_owned(),
-        smtp_port: 1,
+        pop3: mail_domain::Endpoint {
+            host: "127.0.0.1".to_owned(),
+            port: 110,
+            tls: mail_domain::Tls::Implicit,
+        },
+        smtp: mail_domain::Endpoint {
+            host: "127.0.0.1".to_owned(),
+            port: 1,
+            tls: mail_domain::Tls::Implicit,
+        },
         login: None,
     };
-    let mut preset = presets::manual_pop3("ada@example.test", &manual, now());
+    let mut preset = presets::manual_pop3("ada@example.test", &manual);
     preset.plan.incoming = incoming;
     preset.plan.auth = AuthPlan::Password {
         username,

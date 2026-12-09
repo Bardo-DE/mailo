@@ -134,10 +134,10 @@ fn seeded(raw: Option<Vec<u8>>) -> (Arc<SqliteStore>, tempfile::TempDir, ThreadI
             mail_domain::RfcMessageId::parse("review-7-mail@example.test").unwrap(),
         ),
         date: at(0),
-        from: Address {
+        from: Some(Address {
             name: Some("Ada Lovelace".to_owned()),
             email: "ada@example.test".parse().unwrap(),
-        },
+        }),
         reply_to: vec![],
         to: vec![Address {
             name: None,

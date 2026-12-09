@@ -632,10 +632,10 @@ async fn a_card_leaving_the_book_hands_an_address_back_to_mail_and_spares_a_hand
         account: account.clone(),
         key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("m@example.test").unwrap()),
         date: jiff::Timestamp::from_second(1_700_000_000).unwrap(),
-        from: Address {
+        from: Some(Address {
             name: Some("Ada L.".to_owned()),
             email: "ada@example.test".parse().unwrap(),
-        },
+        }),
         reply_to: vec![],
         to: vec![],
         cc: vec![],

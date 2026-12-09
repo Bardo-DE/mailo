@@ -450,10 +450,10 @@ fn a_message_with_no_body_yet_is_skipped_and_counted() {
             mail_domain::RfcMessageId::parse("headers-only@example.test").unwrap(),
         ),
         date: now(),
-        from: Address {
+        from: Some(Address {
             name: None,
             email: "a@example.test".parse().unwrap(),
-        },
+        }),
         reply_to: vec![],
         to: vec![],
         cc: vec![],
@@ -524,10 +524,10 @@ fn a_message_rebuilt_from_its_parts_is_not_exported_as_the_message_even_once_its
         account: account.clone(),
         key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("r@example.test").unwrap()),
         date: now(),
-        from: Address {
+        from: Some(Address {
             name: None,
             email: "a@example.test".parse().unwrap(),
-        },
+        }),
         reply_to: vec![],
         to: vec![],
         cc: vec![],

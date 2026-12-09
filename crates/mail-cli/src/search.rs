@@ -97,10 +97,10 @@ mod tests {
             account: acct_account(),
             key: MessageKey::Rfc(mail_domain::RfcMessageId::parse(&format!("m{n}@b.c")).unwrap()),
             date: at(secs),
-            from: Address {
+            from: Some(Address {
                 name: None,
                 email: "a@b.c".parse().unwrap(),
-            },
+            }),
             reply_to: vec![],
             to: vec![],
             cc: vec![],

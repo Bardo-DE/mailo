@@ -45,10 +45,10 @@ fn summary(account: AccountId) -> ThreadSummary {
         id: ThreadId::from_uuid(uuid::Uuid::from_u128(7)),
         account,
         subject: "receipt".to_owned(),
-        from: Address {
+        from: Some(Address {
             name: None,
             email: "shop@example.test".parse().unwrap(),
-        },
+        }),
         last_date: at(0),
         mailboxes: MailboxSet::only(MailboxRole::Archive),
         ..mail_domain::testing::summary()

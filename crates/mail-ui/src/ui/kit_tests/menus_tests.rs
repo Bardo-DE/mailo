@@ -241,10 +241,10 @@ fn create_appears_only_for_a_new_name_and_checks_follow_the_thread() {
     let known = vec![("travel".to_owned(), travel), ("home".to_owned(), home)];
     let mut summary = mail_domain::ThreadSummary {
         subject: "hi".to_owned(),
-        from: Address {
+        from: Some(Address {
             name: None,
             email: "a@b.c".parse().unwrap(),
-        },
+        }),
         last_date: jiff::Timestamp::now(),
         labels: vec![travel],
         ..mail_domain::testing::summary()

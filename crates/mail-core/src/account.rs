@@ -305,7 +305,7 @@ pub async fn add_receiving(
             mail_domain::presets::manual(&address, manual, now)
         }
         Some(mail_logic::account::Setup::Pop3(manual)) => {
-            mail_domain::presets::manual_pop3(&address, manual, now)
+            mail_domain::presets::manual_pop3(&address, manual)
         }
         // The secret in `credentials.password` is a password sent as HTTP Basic, or a bearer
         // token, as the setup says.

@@ -91,10 +91,10 @@ fn generated() -> (SqliteStore, tempfile::TempDir) {
                 account: acct_account(),
                 key: MessageKey::Rfc(mail_domain::RfcMessageId::parse(&key).unwrap()),
                 date: at(n),
-                from: Address {
+                from: Some(Address {
                     name: Some(format!("Sender {}", n % 97)),
                     email: format!("s{}@example.test", n % 97).parse().unwrap(),
-                },
+                }),
                 reply_to: vec![],
                 to: vec![],
                 cc: vec![],

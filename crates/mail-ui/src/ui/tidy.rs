@@ -104,12 +104,13 @@ fn row(summary: &ThreadSummary, now: jiff::Timestamp, clock: HourCycle) -> ListI
     let face = AvatarFace {
         initial: summary
             .from
-            .shown()
-            .chars()
-            .next()
+            .as_ref()
+            .and_then(|from| from.shown().chars().next())
             .map_or('?', |c| c.to_ascii_uppercase()),
         size: AvatarSize::Size28,
-        tone: AvatarTone::Person(person_hue(&summary.from.email)),
+        tone: summary.from.as_ref().map_or(AvatarTone::Stack, |from| {
+            AvatarTone::Person(person_hue(&from.email))
+        }),
         shape: AvatarShape::Round,
     };
     ListItem::row(
@@ -119,7 +120,7 @@ fn row(summary: &ThreadSummary, now: jiff::Timestamp, clock: HourCycle) -> ListI
             Row {
                 leading: RowLeading::Avatar(face),
                 title: subject,
-                detail: Some(TextLine::from(summary.from.shown().to_owned())),
+                detail: Some(TextLine::from(mail_ui_kit::text::sender(summary))),
                 accessory: Accessory::Text(mail_logic::when::listed(summary.last_date, now, &jiff::tz::TimeZone::system(), clock)),
                 size: RowSize::Settings,
             }

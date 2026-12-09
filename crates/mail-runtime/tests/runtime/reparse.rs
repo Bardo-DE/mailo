@@ -26,11 +26,11 @@ fn message(n: u128, subject: &str, body: Body) -> Message {
             mail_domain::RfcMessageId::parse(&format!("m{n}@example.test")).unwrap(),
         ),
         date: Timestamp::from_second(1_700_000_000 + n as i64).unwrap(),
-        from: Address {
+        from: Some(Address {
             // What the old parser made of the GBK name.
             name: Some("\u{FFFD}\u{FFFD}\u{FFFD}".to_owned()),
             email: "wang@example.test".parse().unwrap(),
-        },
+        }),
         reply_to: vec![],
         to: vec![],
         cc: vec![],
@@ -64,10 +64,10 @@ fn garbled_messages_held_whole_are_re_read_and_the_rest_are_left_alone() {
         };
         let garbled = message(1, "\u{FFFD}\u{FFFD}\u{FFFD}\u{FFFD}", held());
         let clean = Message {
-            from: Address {
+            from: Some(Address {
                 name: Some("Ada".to_owned()),
                 email: "ada@example.test".parse().unwrap(),
-            },
+            }),
             ..message(2, "lunch", held())
         };
         let headers_only = message(3, "\u{FFFD}\u{FFFD}", Body::Absent);
@@ -105,7 +105,7 @@ fn garbled_messages_held_whole_are_re_read_and_the_rest_are_left_alone() {
     );
     let fixed = store.message(garbled).unwrap();
     assert_eq!(fixed.subject, "关于下周项目会议的安排");
-    assert_eq!(fixed.from.name.as_deref(), Some("王小明"));
+    assert_eq!(fixed.from.as_ref().unwrap().name.as_deref(), Some("王小明"));
     assert_eq!(fixed.to[0].email, "me@example.test");
     // What the user did to it is not undone by its being re-read.
     assert_eq!(fixed.star, Star::Starred);

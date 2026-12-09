@@ -78,7 +78,9 @@ fn vocabulary(store: &MemoryStore, now: Timestamp) -> Vec<Term> {
             if let Some(text) = message.body.text() {
                 tokens.extend(search_tokens(text));
             }
-            tokens.extend(search_tokens(&message.from.email));
+            if let Some(from) = &message.from {
+                tokens.extend(search_tokens(&from.email));
+            }
         }
         for token in tokens {
             *docs.entry(token).or_default() += 1;

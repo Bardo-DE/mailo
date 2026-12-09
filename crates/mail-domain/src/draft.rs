@@ -155,8 +155,9 @@ impl Draft {
     ) -> Draft {
         // `Reply-To` when present, else `From`. Under `ReplyScope::All` the original sender
         // is kept as well, so a list reply still reaches the person who wrote it.
-        let mut to = if msg.reply_to.is_empty() {
-            vec![msg.from.clone()]
+        // A message with no sender and no `Reply-To` has nobody to answer: `to` starts empty.
+        let mut to: Vec<Address> = if msg.reply_to.is_empty() {
+            msg.from.iter().cloned().collect()
         } else {
             msg.reply_to.clone()
         };
@@ -164,7 +165,7 @@ impl Draft {
         if scope == ReplyScope::All {
             // The original recipients join `to`; the original `Cc` stays `Cc`, which is what
             // every other client does and what the recipients expect to see.
-            to.push(msg.from.clone());
+            to.extend(msg.from.iter().cloned());
             to.extend(msg.to.iter().cloned());
             cc.extend(msg.cc.iter().cloned());
         }
@@ -344,7 +345,7 @@ mod tests {
             account: new_account_id(),
             key: MessageKey::Rfc(crate::RfcMessageId::parse("original@example.test").unwrap()),
             date: at(),
-            from: addr("sender@example.test"),
+            from: Some(addr("sender@example.test")),
             reply_to: Vec::new(),
             to: vec![addr("me@example.test"), addr("other@example.test")],
             cc: vec![addr("cc@example.test")],
@@ -388,6 +389,16 @@ mod tests {
             all.to.iter().any(|a| a.email == "sender@example.test"),
             "reply-all must keep the original author, not only the list"
         );
+    }
+
+    #[test]
+    fn a_reply_to_a_message_with_no_sender_has_nobody_to_write_to() {
+        let mut msg = message("Lunch");
+        msg.from = None;
+        let draft = Draft::reply_to(&msg, &identity(), ReplyScope::Sender, at());
+        assert!(draft.to.is_empty());
+        let all = Draft::reply_to(&msg, &identity(), ReplyScope::All, at());
+        assert_eq!(all.to, vec![addr("other@example.test")]);
     }
 
     #[test]

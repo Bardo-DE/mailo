@@ -44,10 +44,10 @@ fn ingested(
                 .unwrap(),
         ),
         date: jiff::Timestamp::now(),
-        from: Address {
+        from: Some(Address {
             name: None,
             email: "sender@example.test".parse().unwrap(),
-        },
+        }),
         reply_to: vec![],
         to: vec![],
         cc: vec![],

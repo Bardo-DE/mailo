@@ -67,7 +67,10 @@ fn a_whole_message_becomes_something_listable_and_searchable() {
         .unwrap();
     assert_eq!(listed.items.len(), 1);
     assert_eq!(listed.items[0].subject, "lunch on friday");
-    assert_eq!(listed.items[0].from.email, "ada@example.test");
+    assert_eq!(
+        listed.items[0].from.as_ref().unwrap().email,
+        "ada@example.test"
+    );
 
     // Searchable through the full-text path, which means the body reached FTS5.
     let found = store

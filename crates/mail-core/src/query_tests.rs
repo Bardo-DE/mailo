@@ -80,10 +80,10 @@ fn the_store_lists_the_vips_conversations() {
             ReadState::Unread,
             Star::Unstarred,
         );
-        mail.from = Address {
+        mail.from = Some(Address {
             name: name.map(str::to_owned),
             email: email.parse().unwrap(),
-        };
+        });
         store
             .apply(
                 in_store(),
@@ -112,7 +112,7 @@ fn the_store_lists_the_vips_conversations() {
             .unwrap()
             .items
             .into_iter()
-            .map(|summary| summary.from.email.to_string())
+            .map(|summary| summary.from.unwrap().email.to_string())
             .collect()
     };
     assert_eq!(listed("is:vip"), Vec::<String>::new(), "nobody yet");

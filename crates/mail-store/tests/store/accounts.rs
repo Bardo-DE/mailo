@@ -23,10 +23,16 @@ fn preset(address: &str, host: &str) -> presets::Preset {
     presets::manual(
         address,
         &Manual {
-            imap_host: format!("imap.{host}"),
-            imap_port: 993,
-            smtp_host: format!("smtp.{host}"),
-            smtp_port: 465,
+            imap: mail_domain::Endpoint {
+                host: format!("imap.{host}"),
+                port: 993,
+                tls: mail_domain::Tls::Implicit,
+            },
+            smtp: mail_domain::Endpoint {
+                host: format!("smtp.{host}"),
+                port: 465,
+                tls: mail_domain::Tls::Implicit,
+            },
             login: None,
         },
         at(1),
@@ -392,10 +398,10 @@ fn a_message_is_found_by_the_message_id_it_came_with() {
             mail_domain::RfcMessageId::parse("m1@example.test").unwrap(),
         ),
         date: at(2),
-        from: Address {
+        from: Some(Address {
             name: None,
             email: "bee@example.test".parse().unwrap(),
-        },
+        }),
         subject: "hello".to_owned(),
         rfc_message_id: mail_domain::RfcMessageId::parse("m1@example.test"),
         body: mail_domain::Body::Present { text: None, raw },

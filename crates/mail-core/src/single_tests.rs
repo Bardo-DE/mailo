@@ -41,10 +41,10 @@ fn message(
             mail_domain::RfcMessageId::parse(&format!("m{n}@example.test")).unwrap(),
         ),
         date: at,
-        from: Address {
+        from: Some(Address {
             name: None,
             email: from.parse().unwrap(),
-        },
+        }),
         reply_to: vec![],
         to: vec![],
         cc: vec![],
@@ -167,7 +167,7 @@ fn a_message_alone_is_its_own_row_under_its_conversation() {
     };
     let row = alone(&ada, &conversation);
     assert_eq!(row.id, thread(1));
-    assert_eq!(row.from.email, "ada@example.test");
+    assert_eq!(row.from.as_ref().unwrap().email, "ada@example.test");
     assert_eq!(row.subject, "subject 1");
     assert_eq!(row.last_date, day(-3));
     assert_eq!(row.message_count, 1);

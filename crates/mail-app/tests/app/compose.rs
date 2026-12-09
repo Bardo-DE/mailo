@@ -42,13 +42,18 @@ fn seeded() -> (SqliteStore, tempfile::TempDir) {
     let mut plan = mail_domain::presets::manual_pop3(
         "me@example.edu",
         &mail_domain::presets::ManualPop3 {
-            pop3_host: "pop.example.edu".to_owned(),
-            pop3_port: 995,
-            smtp_host: "smtp.example.edu".to_owned(),
-            smtp_port: 465,
+            pop3: mail_domain::Endpoint {
+                host: "pop.example.edu".to_owned(),
+                port: 995,
+                tls: mail_domain::Tls::Implicit,
+            },
+            smtp: mail_domain::Endpoint {
+                host: "smtp.example.edu".to_owned(),
+                port: 465,
+                tls: mail_domain::Tls::Implicit,
+            },
             login: None,
         },
-        at(0),
     )
     .plan;
     plan.address = "me@example.test".to_owned();
@@ -79,10 +84,10 @@ fn seeded() -> (SqliteStore, tempfile::TempDir) {
         account: acct_account(),
         key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("original@example.test").unwrap()),
         date: at(0),
-        from: Address {
+        from: Some(Address {
             name: Some("Ada Lovelace".to_owned()),
             email: "ada@example.test".parse().unwrap(),
-        },
+        }),
         reply_to: vec![],
         to: vec![
             Address {
@@ -311,10 +316,10 @@ fn own_message(store: &SqliteStore) -> MessageId {
         account: acct_account(),
         key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("mine@example.test").unwrap()),
         date: at(7),
-        from: Address {
+        from: Some(Address {
             name: None,
             email: "me@example.test".parse().unwrap(),
-        },
+        }),
         reply_to: vec![],
         to: vec![Address {
             name: None,
@@ -378,10 +383,10 @@ fn headers_only(store: &SqliteStore) -> MessageId {
         account: acct_account(),
         key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("second@example.test").unwrap()),
         date: at(5),
-        from: Address {
+        from: Some(Address {
             name: Some("Bob".to_owned()),
             email: "bob@example.test".parse().unwrap(),
-        },
+        }),
         reply_to: vec![],
         to: vec![],
         cc: vec![],
@@ -1044,10 +1049,10 @@ mod forwarding_as_an_attachment {
             account: acct_account(),
             key: key.clone(),
             date: at(5),
-            from: Address {
+            from: Some(Address {
                 name: Some("Ada Lovelace".to_owned()),
                 email: "ada@example.test".parse().unwrap(),
-            },
+            }),
             reply_to: vec![],
             to: vec![],
             cc: vec![],
@@ -1533,13 +1538,18 @@ mod choosing_the_sender {
         let mut plan = mail_domain::presets::manual_pop3(
             "me@example.edu",
             &mail_domain::presets::ManualPop3 {
-                pop3_host: "pop.example.edu".to_owned(),
-                pop3_port: 995,
-                smtp_host: "smtp.example.edu".to_owned(),
-                smtp_port: 465,
+                pop3: mail_domain::Endpoint {
+                    host: "pop.example.edu".to_owned(),
+                    port: 995,
+                    tls: mail_domain::Tls::Implicit,
+                },
+                smtp: mail_domain::Endpoint {
+                    host: "smtp.example.edu".to_owned(),
+                    port: 465,
+                    tls: mail_domain::Tls::Implicit,
+                },
                 login: None,
             },
-            at(0),
         )
         .plan;
         plan.address = "work@example.test".to_owned();

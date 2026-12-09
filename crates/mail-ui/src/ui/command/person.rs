@@ -10,7 +10,7 @@ use dioxus::prelude::*;
 use mail_client::Client;
 use mail_client::search::match_list;
 use mail_domain::{Filter, TextMatch, ThreadSummary};
-use mail_ui_kit::avatar::avatar_color;
+use mail_ui_kit::avatar::{avatar_color, sender_color};
 use mail_ui_kit::menu::{MenuItem, Run, Tile, Tone};
 use mail_ui_kit::person::{Act, Person};
 use mail_ui_kit::view::{Bar, BarListing, Shell};
@@ -72,14 +72,14 @@ pub(super) fn rows(
             ..row
         });
     let threads = threads.iter().take(THREADS).map(|summary| {
-        let who = summary.from.shown();
+        let who = summary.from.as_ref().map_or("", |from| from.shown());
         MenuItem {
             tile: Tile::Avatar {
                 letter: initial(who),
-                color: avatar_color(&summary.from.email),
+                color: sender_color(summary),
             },
             group: Some(headers::WITH_THEM.to_owned()),
-            help: Some(who.to_owned()),
+            help: Some(mail_ui_kit::text::sender(summary)),
             ..MenuItem::plain(
                 thread_key(summary.id),
                 mail_domain::subject_or_none(&summary.subject).into_owned(),

@@ -16,10 +16,10 @@ fn sent(n: u128, thread: ThreadId, date: i64) -> Message {
         id: MessageId::from_uuid(uuid::Uuid::from_u128(0x9000 + n)),
         thread,
         date: at(date),
-        from: Address {
+        from: Some(Address {
             name: None,
             email: "me@example.test".parse().unwrap(),
-        },
+        }),
         to: vec![Address {
             name: None,
             email: "ada@example.test".parse().unwrap(),

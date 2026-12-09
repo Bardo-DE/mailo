@@ -142,7 +142,12 @@ fn predicate(
             }
             format!("(ts.thread IN ({IN_FOLDER} UNION {COPYING_IN}))")
         }
-        Filter::From(m) => like_either("ts.from_email", "ts.from_name", m, params),
+        // A thread whose newest message has no sender holds an empty address, and matches no
+        // `From`, as `Filter::fit` has it.
+        Filter::From(m) => format!(
+            "(ts.from_email <> '' AND {})",
+            like_either("ts.from_email", "ts.from_name", m, params)
+        ),
         // The address alone, exactly: `lower` is ASCII-only as `eq_ignore_ascii_case` is. Against
         // the newest sender and every sender the thread has had (`ts.participants`).
         Filter::FromAddress(email) => {

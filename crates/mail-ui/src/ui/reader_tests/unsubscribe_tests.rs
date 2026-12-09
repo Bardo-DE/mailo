@@ -54,10 +54,10 @@ fn put(store: &SqliteStore, sender: &str, headers: &str, held: Held) -> ThreadId
         account: acct_account(),
         key: MessageKey::Rfc(mail_domain::RfcMessageId::parse(&rfc).unwrap()),
         date: jiff::Timestamp::now(),
-        from: Address {
+        from: Some(Address {
             name: Some("News".to_owned()),
             email: sender.parse().unwrap(),
-        },
+        }),
         reply_to: vec![],
         to: vec![Address {
             name: None,

@@ -135,7 +135,9 @@ fn score(
     if summary.star == mail_domain::Star::Starred {
         total += WEIGHTS.starred;
     }
-    total += affinity_score(affinity.get(&summary.from.email));
+    if let Some(from) = &summary.from {
+        total += affinity_score(affinity.get(&from.email));
+    }
     if subject_hit(&summary.subject, words) {
         total += WEIGHTS.subject;
     }

@@ -58,10 +58,10 @@ fn with_a_part_on_the_server(built: &Work, id: AccountId) {
         account: id.clone(),
         key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("large@example.com").unwrap()),
         date: jiff::Timestamp::now() - jiff::SignedDuration::from_hours(72),
-        from: Address {
+        from: Some(Address {
             name: None,
             email: "large@example.com".parse().unwrap(),
-        },
+        }),
         reply_to: vec![],
         to: vec![],
         cc: vec![],

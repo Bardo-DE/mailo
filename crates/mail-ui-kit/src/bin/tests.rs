@@ -4,10 +4,10 @@ use mail_domain::*;
 
 fn summary_in(roles: &[MailboxRole]) -> ThreadSummary {
     ThreadSummary {
-        from: Address {
+        from: Some(Address {
             name: None,
             email: "a@example.test".parse().unwrap(),
-        },
+        }),
         last_date: jiff::Timestamp::from_second(1_700_000_000).unwrap(),
         read: ReadState::Read,
         mailboxes: roles.iter().copied().collect(),

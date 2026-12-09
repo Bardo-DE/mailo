@@ -129,7 +129,7 @@ fn message() -> Message {
         account: account(),
         key: MessageKey::Rfc(rfc("abc@example.test")),
         date: at(4),
-        from: address("sender@example.test"),
+        from: Some(address("sender@example.test")),
         reply_to: Vec::new(),
         to: vec![address("me@example.test")],
         cc: vec![address("cc@example.test")],
@@ -159,7 +159,7 @@ fn summary() -> ThreadSummary {
         account: account(),
         subject: "Lunch".to_owned(),
         snippet: "hello".to_owned(),
-        from: address("sender@example.test"),
+        from: Some(address("sender@example.test")),
         participants: vec![address("sender@example.test"), address("me@example.test")],
         last_date: at(4),
         message_count: 2,
@@ -1302,13 +1302,18 @@ fn presets_round_trip_and_carry_the_given_instant() {
     let manual = mail_domain::presets::manual_pop3(
         "s1234567@example.edu",
         &mail_domain::presets::ManualPop3 {
-            pop3_host: "pop.example.edu".to_owned(),
-            pop3_port: 995,
-            smtp_host: "smtp.example.edu".to_owned(),
-            smtp_port: 465,
+            pop3: mail_domain::Endpoint {
+                host: "pop.example.edu".to_owned(),
+                port: 995,
+                tls: mail_domain::Tls::Implicit,
+            },
+            smtp: mail_domain::Endpoint {
+                host: "smtp.example.edu".to_owned(),
+                port: 465,
+                tls: mail_domain::Tls::Implicit,
+            },
             login: Some("s1234567".to_owned()),
         },
-        at(3),
     );
     round_trip("preset/manual_pop3/plan", manual.plan);
     round_trip("preset/manual_pop3/caps", manual.expected_caps);

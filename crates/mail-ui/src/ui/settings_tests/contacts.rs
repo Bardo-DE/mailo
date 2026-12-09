@@ -43,7 +43,7 @@ fn message(n: u128, day: i64, mailbox: MailboxRole, from: Address, to: Vec<Addre
             mail_domain::RfcMessageId::parse(&format!("m{n}@example.test")).unwrap(),
         ),
         date: at(day),
-        from,
+        from: Some(from),
         reply_to: vec![],
         to,
         cc: vec![],

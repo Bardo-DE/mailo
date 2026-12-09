@@ -57,24 +57,10 @@ impl EmailAddress {
         &self.text[self.at + 1..]
     }
 
-    /// The address of a message that names no sender, `unknown@invalid`. `.invalid` is reserved
-    /// (RFC 2606) so that it is never a real mailbox: a message with no usable `From` still has
-    /// to be listable, and an obviously empty sender is better than a plausible invented one.
-    pub fn unknown() -> EmailAddress {
-        EmailAddress {
-            text: "unknown@invalid".to_owned(),
-            at: "unknown".len(),
-        }
-    }
-
-    /// Whether this is [`EmailAddress::unknown`].
-    pub fn is_unknown(&self) -> bool {
-        *self == EmailAddress::unknown()
-    }
-
-    /// The address as the contact book keys it: all lower case.
+    /// The address as the contact book keys it: the text with ASCII letters lower-cased, the
+    /// same fold [`Eq`] and [`Hash`] use, so two addresses that are equal have one key.
     pub fn key(&self) -> String {
-        self.text.to_lowercase()
+        self.text.to_ascii_lowercase()
     }
 
     fn lowered(&self) -> impl Iterator<Item = u8> + '_ {

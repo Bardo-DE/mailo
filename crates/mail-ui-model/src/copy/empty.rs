@@ -4,6 +4,8 @@
 
 /// A conversation or a draft with no subject, where its subject would be.
 pub use mail_domain::NO_SUBJECT;
+/// A conversation or a message that names no sender, where its sender would be.
+pub const NO_SENDER: &str = "(no sender)";
 /// A draft with nobody to go to yet, where its recipients would be.
 pub const NO_RECIPIENT: &str = "(no recipient)";
 /// Settings › Privacy › Trusted Senders, before anyone is trusted.

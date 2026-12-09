@@ -27,10 +27,10 @@ fn message(f: &Fixture, thread: ThreadId, key: &str, n: i64) -> Message {
         thread,
         key: MessageKey::Rfc(mail_domain::RfcMessageId::parse(key).unwrap()),
         date: at(n),
-        from: Address {
+        from: Some(Address {
             name: None,
             email: "sender@example.test".parse().unwrap(),
-        },
+        }),
         to: vec![Address {
             name: None,
             email: "me@example.test".parse().unwrap(),

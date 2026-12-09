@@ -385,11 +385,10 @@ fn header(
     };
     writeln!(out, "<h2>{}</h2>", escape_html(subject))?;
     out.push_str("<table>\n");
-    row(
-        out,
-        labels.from,
-        &addresses(std::slice::from_ref(&message.from)),
-    )?;
+    // A message with no sender has no From row.
+    if let Some(from) = &message.from {
+        row(out, labels.from, &addresses(std::slice::from_ref(from)))?;
+    }
     if !message.to.is_empty() {
         row(out, labels.to, &addresses(&message.to))?;
     }

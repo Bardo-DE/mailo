@@ -327,10 +327,10 @@ fn build(specs: &[Spec]) -> Both {
                 mail_domain::RfcMessageId::parse(&format!("m{i}@example.test")).unwrap(),
             ),
             date: at(s.date),
-            from: Address {
+            from: Some(Address {
                 name: s.from_name.map(|n| WORDS[n].to_owned()),
                 email: address_of(s.from_local).parse().unwrap(),
-            },
+            }),
             to: vec![Address {
                 name: None,
                 email: address_of(s.to_local).parse().unwrap(),
@@ -383,9 +383,9 @@ fn build(specs: &[Spec]) -> Both {
         memory
             .apply(acct_account(), &patch, jiff::Timestamp::now())
             .unwrap();
-        if s.vip {
-            sqlite.put_vip(&message.from.email, None).unwrap();
-            memory.put_vip(&message.from.email, None).unwrap();
+        if let (true, Some(from)) = (s.vip, &message.from) {
+            sqlite.put_vip(&from.email, None).unwrap();
+            memory.put_vip(&from.email, None).unwrap();
         }
         held.push((message, s));
     }

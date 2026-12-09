@@ -174,10 +174,10 @@ fn held(store: &SqliteStore, uid: u32, from: &str) -> MessageId {
         account: acct_account(),
         key: MessageKey::Rfc(mail_domain::RfcMessageId::parse(&key).unwrap()),
         date: now() - jiff::SignedDuration::from_hours(24 * i64::from(uid)),
-        from: Address {
+        from: Some(Address {
             name: None,
             email: from.parse().unwrap(),
-        },
+        }),
         reply_to: vec![],
         to: vec![],
         cc: vec![],

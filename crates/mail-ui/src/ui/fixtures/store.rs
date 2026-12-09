@@ -68,10 +68,10 @@ pub(in crate::ui) fn seeded() -> (Arc<SqliteStore>, tempfile::TempDir) {
         account: acct_account(),
         key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("m1@example.test").unwrap()),
         date: jiff::Timestamp::now(),
-        from: Address {
+        from: Some(Address {
             name: Some("Ada".to_owned()),
             email: "ada@example.test".parse().unwrap(),
-        },
+        }),
         reply_to: vec![],
         to: vec![],
         cc: vec![],
@@ -261,10 +261,10 @@ pub(in crate::ui) fn realistic() -> (Arc<SqliteStore>, tempfile::TempDir) {
             ),
             // Spread over days, so the date column has more than one shape in it.
             date: jiff::Timestamp::now() - jiff::SignedDuration::from_hours(n as i64 * 19),
-            from: Address {
+            from: Some(Address {
                 name: Some((*name).to_owned()),
                 email: email.parse().unwrap(),
-            },
+            }),
             reply_to: vec![],
             to: vec![],
             cc: vec![],
@@ -344,10 +344,10 @@ pub(in crate::ui) fn held_and_remote() -> (Arc<SqliteStore>, tempfile::TempDir) 
         account: acct_account(),
         key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("quarterly@example.test").unwrap()),
         date: jiff::Timestamp::now(),
-        from: Address {
+        from: Some(Address {
             name: Some("Ada".to_owned()),
             email: "ada@example.test".parse().unwrap(),
-        },
+        }),
         reply_to: vec![],
         to: vec![],
         cc: vec![],

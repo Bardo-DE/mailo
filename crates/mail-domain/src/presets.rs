@@ -11,7 +11,7 @@
 use crate::account::{
     AccountCaps, AccountPlan, ArchiveMeans, AuthPlan, Condstore, ConnectionBudget, Endpoint,
     ExpungeMeans, FolderRoles, Incoming, LeaveOnServer, MoveExt, OAuthIssuer, Outgoing, SaslMech,
-    ServerLabels, ServerThreads, Supported, Tls, Username, WatchMode,
+    ServerLabels, ServerThreads, Supported, Username, WatchMode,
 };
 use crate::providers::{self, Passwords, Provider};
 use jiff::Timestamp;
@@ -185,15 +185,15 @@ pub enum PasswordWarning {
 
 /// Where a manually configured account's servers are.
 ///
-/// A separate type from [`AccountPlan`] because the caller has typed a host and maybe a port,
-/// and nothing else: the auth plan, the identities and the capabilities are this module's to
-/// decide, not the command line's.
+/// A separate type from [`AccountPlan`] because the caller has typed the two servers and nothing
+/// else: the auth plan, the identities and the capabilities are this module's to decide, not the
+/// command line's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Manual {
-    pub imap_host: String,
-    pub imap_port: u16,
-    pub smtp_host: String,
-    pub smtp_port: u16,
+    /// The server mail is read from.
+    pub imap: Endpoint,
+    /// The server mail is sent through.
+    pub smtp: Endpoint,
     /// The login name, when it is not the whole address.
     pub login: Option<String>,
 }
@@ -203,10 +203,10 @@ pub struct Manual {
 /// Every preset here was written from a measured probe of a specific host. This one cannot
 /// be, so it assumes only what is nearly universal and safe to be wrong about:
 ///
-/// - **Implicit TLS.** Never `StartTlsRequired` and never `Plaintext`. An opportunistic upgrade
-///   is strippable and a cleartext password is a cleartext password; 993 and 465 are what a
-///   server offering implicit TLS uses, and one that does not will refuse the connection rather
-///   than quietly downgrade.
+/// - **Implicit TLS**, which is what the caller's endpoints should say: never an opportunistic
+///   upgrade, which is strippable, and a cleartext password is a cleartext password. 993 and 465
+///   are what a server offering implicit TLS uses, and one that does not will refuse the
+///   connection rather than quietly downgrade.
 /// - **`LOGIN`-shaped auth with `PLAIN` offered.** `AuthPlan::Password`, because a manually
 ///   configured account is one the user has a password for — an OAuth account needs an issuer,
 ///   a client id and a scope list, none of which can be guessed from a hostname.
@@ -217,16 +217,8 @@ pub fn manual(address: &str, manual: &Manual, now: Timestamp) -> Preset {
     Preset {
         plan: AccountPlan {
             address: address.to_owned(),
-            incoming: Incoming::Imap(Endpoint {
-                host: manual.imap_host.clone(),
-                port: manual.imap_port,
-                tls: Tls::Implicit,
-            }),
-            outgoing: Outgoing::Smtp(Endpoint {
-                host: manual.smtp_host.clone(),
-                port: manual.smtp_port,
-                tls: Tls::Implicit,
-            }),
+            incoming: Incoming::Imap(manual.imap.clone()),
+            outgoing: Outgoing::Smtp(manual.smtp.clone()),
             auth: AuthPlan::Password {
                 username: match &manual.login {
                     Some(name) => Username::Literal(name.clone()),
@@ -264,10 +256,10 @@ pub fn manual(address: &str, manual: &Manual, now: Timestamp) -> Preset {
 /// the frozen interface.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ManualPop3 {
-    pub pop3_host: String,
-    pub pop3_port: u16,
-    pub smtp_host: String,
-    pub smtp_port: u16,
+    /// The server mail is fetched from.
+    pub pop3: Endpoint,
+    /// The server mail is sent through.
+    pub smtp: Endpoint,
     /// The login name, when it is not the whole address.
     pub login: Option<String>,
 }
@@ -284,23 +276,15 @@ pub struct ManualPop3 {
 ///   matters is `TOP`: without it headers cannot be fetched without `RETR`, which marks mail
 ///   read on the server, and the backend refuses rather than do that. Assuming `TOP` would be a
 ///   guess; asking costs one round trip.
-pub fn manual_pop3(address: &str, manual: &ManualPop3, _now: Timestamp) -> Preset {
+pub fn manual_pop3(address: &str, manual: &ManualPop3) -> Preset {
     Preset {
         plan: AccountPlan {
             address: address.to_owned(),
             incoming: Incoming::Pop3 {
-                endpoint: Endpoint {
-                    host: manual.pop3_host.clone(),
-                    port: manual.pop3_port,
-                    tls: Tls::Implicit,
-                },
+                endpoint: manual.pop3.clone(),
                 leave: LeaveOnServer::Keep,
             },
-            outgoing: Outgoing::Smtp(Endpoint {
-                host: manual.smtp_host.clone(),
-                port: manual.smtp_port,
-                tls: Tls::Implicit,
-            }),
+            outgoing: Outgoing::Smtp(manual.smtp.clone()),
             auth: AuthPlan::Password {
                 username: match &manual.login {
                     Some(name) => Username::Literal(name.clone()),
@@ -572,6 +556,7 @@ fn microsoft(address: &str, now: Timestamp) -> Preset {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Tls;
     use crate::state::MailboxRole;
     use jiff::SignedDuration;
 
@@ -617,13 +602,18 @@ mod tests {
         let preset = manual_pop3(
             "someone@example.edu",
             &ManualPop3 {
-                pop3_host: "pop.example.edu".to_owned(),
-                pop3_port: 995,
-                smtp_host: "smtp.example.edu".to_owned(),
-                smtp_port: 465,
+                pop3: Endpoint {
+                    host: "pop.example.edu".to_owned(),
+                    port: 995,
+                    tls: Tls::Implicit,
+                },
+                smtp: Endpoint {
+                    host: "smtp.example.edu".to_owned(),
+                    port: 465,
+                    tls: Tls::Implicit,
+                },
                 login: Some("someone".to_owned()),
             },
-            at(),
         );
         assert_eq!(
             preset.plan.incoming,

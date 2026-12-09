@@ -73,10 +73,14 @@ pub(crate) fn learn_fetched(
     if !first_sighting(ledger, id, message.mailbox)? {
         return Ok(());
     }
+    // No sender, nobody to hear from: the message is counted and teaches the book nothing.
+    let Some(from) = &message.from else {
+        return Ok(());
+    };
     let seen = Seen {
         mailbox: message.mailbox,
         date: message.date,
-        from: &message.from,
+        from,
         to: &message.to,
         cc: &message.cc,
         bcc: &message.bcc,

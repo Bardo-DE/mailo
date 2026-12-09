@@ -9,10 +9,16 @@ pub use mail_domain::testing::{account, at, listed as summary, now};
 /// A POP3 account's setup at `example.edu`, signing in as `login` (the address when `None`).
 pub fn pop3(login: Option<&str>) -> mail_logic::account::Setup {
     mail_logic::account::Setup::Pop3(mail_domain::presets::ManualPop3 {
-        pop3_host: "pop.example.edu".to_owned(),
-        pop3_port: 995,
-        smtp_host: "smtp.example.edu".to_owned(),
-        smtp_port: 465,
+        pop3: mail_domain::Endpoint {
+            host: "pop.example.edu".to_owned(),
+            port: 995,
+            tls: mail_domain::Tls::Implicit,
+        },
+        smtp: mail_domain::Endpoint {
+            host: "smtp.example.edu".to_owned(),
+            port: 465,
+            tls: mail_domain::Tls::Implicit,
+        },
         login: login.map(str::to_owned),
     })
 }
@@ -77,10 +83,10 @@ pub fn message(
         account: account(),
         key: MessageKey::Rfc(mail_domain::RfcMessageId::parse(&format!("m{n}@b.c")).unwrap()),
         date: at(secs),
-        from: Address {
+        from: Some(Address {
             name: None,
             email: "a@b.c".parse().unwrap(),
-        },
+        }),
         reply_to: vec![],
         to: vec![],
         cc: vec![],

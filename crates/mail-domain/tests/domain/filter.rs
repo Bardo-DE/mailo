@@ -49,7 +49,7 @@ fn summary(tweak: impl FnOnce(&mut ThreadSummary)) -> ThreadSummary {
         account: acct_account_a(),
         subject: "Lunch on Friday".to_owned(),
         snippet: "Sounds good, see you at the cafe".to_owned(),
-        from: addr(Some("Ada Lovelace"), "ada@example.com"),
+        from: Some(addr(Some("Ada Lovelace"), "ada@example.com")),
         participants: vec![
             addr(Some("Ada Lovelace"), "ada@example.com"),
             addr(Some("Bob Stone"), "bob@example.org"),
@@ -276,7 +276,7 @@ fn cases() -> Vec<Case> {
             Filter::From(contains("lovelace")),
             false,
         )
-        .on(|s| s.from = addr(None, "ada@example.com")),
+        .on(|s| s.from = Some(addr(None, "ada@example.com"))),
         // ---------------------------------------------------------------- to
         // `To` is unsatisfiable from a summary alone; see `to_fits` in filter.rs. Both of
         // these would match if `To` consulted participants or fell back to "always true".
@@ -1123,12 +1123,12 @@ fn from_address_is_an_address_of_any_sender_and_never_a_name() {
     let base = summary(|_| {});
     assert!(fits(&ada, &base), "the newest sender, in any case");
     // Bob answered last; Ada wrote earlier and is still a sender of the thread.
-    let answered = summary(|s| s.from = addr(Some("Bob Stone"), "bob@example.org"));
+    let answered = summary(|s| s.from = Some(addr(Some("Bob Stone"), "bob@example.org")));
     assert!(fits(&ada, &answered), "an earlier sender");
     // Someone writes under the name of an address that is not theirs.
     let spoofed = summary(|s| {
-        s.from = addr(Some("ada@example.com"), "mallory@example.test");
-        s.participants = vec![s.from.clone()];
+        s.from = Some(addr(Some("ada@example.com"), "mallory@example.test"));
+        s.participants = s.from.iter().cloned().collect();
     });
     assert!(!fits(&ada, &spoofed), "a display name is not an address");
     assert!(

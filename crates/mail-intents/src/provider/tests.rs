@@ -26,10 +26,10 @@ fn message(store: &SqliteStore, n: u128, subject: &str, body: &str) -> Message {
         account: acct_account(),
         key: MessageKey::Rfc(mail_domain::RfcMessageId::parse(&format!("m{n}@b.c")).unwrap()),
         date: jiff::Timestamp::from_second(1_700_000_000 + n as i64 * 60).expect("time"),
-        from: Address {
+        from: Some(Address {
             name: Some("Ada".to_owned()),
             email: "ada@b.c".parse().unwrap(),
-        },
+        }),
         reply_to: vec![],
         to: vec![],
         cc: vec![],
@@ -78,10 +78,16 @@ fn world_opening(opener: Opener) -> (Provider, Arc<SqliteStore>, tempfile::TempD
     let dir = tempfile::tempdir().expect("tempdir");
     let store = Arc::new(SqliteStore::in_memory(dir.path()).expect("sqlite"));
     let manual = presets::Manual {
-        imap_host: "imap.nowhere.example".to_owned(),
-        imap_port: 993,
-        smtp_host: "smtp.nowhere.example".to_owned(),
-        smtp_port: 465,
+        imap: mail_domain::Endpoint {
+            host: "imap.nowhere.example".to_owned(),
+            port: 993,
+            tls: mail_domain::Tls::Implicit,
+        },
+        smtp: mail_domain::Endpoint {
+            host: "smtp.nowhere.example".to_owned(),
+            port: 465,
+            tls: mail_domain::Tls::Implicit,
+        },
         login: None,
     };
     let preset = presets::manual("me@example.test", &manual, Timestamp::now());

@@ -37,10 +37,10 @@ fn writing_to_someone_is_what_replied_means() {
         if message.subject != "Accepted: Design review, Thursday 14:00" {
             return false;
         }
-        message.from = mail_domain::Address {
+        message.from = Some(mail_domain::Address {
             name: None,
             email: "poh@acme.example".parse().unwrap(),
-        };
+        });
         message.to = vec![mail_domain::Address {
             name: None,
             email: "Dana@Example.com".parse().unwrap(),

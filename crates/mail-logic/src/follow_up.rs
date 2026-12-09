@@ -96,7 +96,14 @@ pub fn remind(at: Timestamp, set: Timestamp) -> Op {
 pub fn replied(messages: &[Message], own: &Own, set: Timestamp) -> bool {
     messages
         .iter()
-        .any(|message| message.date > set && !own.includes(&message.from.email))
+        // A message with no sender is not the user's own.
+        .any(|message| {
+            message.date > set
+                && !message
+                    .from
+                    .as_ref()
+                    .is_some_and(|from| own.includes(&from.email))
+        })
 }
 
 #[cfg(test)]

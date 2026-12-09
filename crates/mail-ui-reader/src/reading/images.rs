@@ -99,7 +99,10 @@ pub(super) fn dmarc_known(
     let Some(raw) = message.body.raw() else {
         return Some(false);
     };
-    let Some(domain) = mail_client::bimi::domain_of(&message.from.email) else {
+    let Some(from) = &message.from else {
+        return Some(false);
+    };
+    let Some(domain) = mail_client::bimi::domain_of(&from.email) else {
         return Some(false);
     };
     let key = (message.id, raw);
@@ -125,11 +128,15 @@ pub(super) fn auto_allow_message(
     message: &Message,
     wanted: &mut Vec<Wanted>,
 ) -> bool {
+    // Nothing is auto-loaded for a message with no sender: there is no one to trust.
+    let Some(from) = &message.from else {
+        return false;
+    };
     auto_allow(
         reading.remote_images,
         &reading.trusted_image_senders,
-        &message.from.email,
-        message.from.name.as_deref(),
+        &from.email,
+        from.name.as_deref(),
         || dmarc_known(looks, checked, message, wanted).unwrap_or(false),
         message.mailbox == MailboxRole::Spam,
     )
@@ -172,7 +179,7 @@ pub(super) fn look_later(
                 .iter()
                 .filter_map(|message| {
                     let raw = message.body.raw()?;
-                    let domain = mail_client::bimi::domain_of(&message.from.email)?;
+                    let domain = mail_client::bimi::domain_of(&message.from.as_ref()?.email)?;
                     let results = client.looking(&looks).checks(message.id, raw);
                     Some(((message.id, raw), passed(results.as_ref(), domain)))
                 })

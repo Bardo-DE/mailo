@@ -22,10 +22,10 @@ fn summary(snippet: &str, read: ReadState) -> ThreadSummary {
     ThreadSummary {
         subject: "Offsite plans".into(),
         snippet: snippet.into(),
-        from: Address {
+        from: Some(Address {
             name: Some("Ada Lovelace".into()),
             email: "ada@example.test".parse().unwrap(),
-        },
+        }),
         last_date: now(),
         read,
         ..mail_domain::testing::summary()

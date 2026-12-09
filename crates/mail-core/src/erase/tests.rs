@@ -168,10 +168,10 @@ fn message(n: u128, mailbox: MailboxRole) -> Message {
             mail_domain::RfcMessageId::parse(&format!("m{n}@example.test")).unwrap(),
         ),
         date: day(-400),
-        from: Address {
+        from: Some(Address {
             name: None,
             email: "ada@example.test".parse().unwrap(),
-        },
+        }),
         reply_to: vec![],
         to: vec![],
         cc: vec![],

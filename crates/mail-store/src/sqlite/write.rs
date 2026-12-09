@@ -6,7 +6,7 @@
 
 use super::SqliteStore;
 use super::read::Recipients;
-use super::row::{from_time, json, to_json, uuid};
+use super::row::{from_time, json, sender_columns, to_json, uuid};
 use crate::changes::Topics;
 use crate::{Ingested, StoreError};
 use jiff::Timestamp;
@@ -358,6 +358,7 @@ impl SqliteStore {
             cc: m.cc.clone(),
             bcc: m.bcc.clone(),
         };
+        let (from_name, from_email) = sender_columns(m.from.as_ref());
         self.connection()
             .prepare_cached(
                 "INSERT INTO messages (id, thread, account, msg_key, date, from_name, from_email,
@@ -379,8 +380,8 @@ impl SqliteStore {
                 m.account.to_string(),
                 to_json("MessageKey", &m.key)?,
                 from_time(m.date),
-                m.from.name,
-                m.from.email.as_str(),
+                from_name,
+                from_email,
                 to_json("Recipients", &recipients)?,
                 m.subject,
                 m.in_reply_to.as_ref().map(RfcMessageId::as_str),
@@ -396,7 +397,7 @@ impl SqliteStore {
                 // else. See `crate::sql::message_index`.
                 crate::sql::message_index(
                     &m.subject,
-                    &m.from,
+                    m.from.as_ref(),
                     &m.to,
                     &m.cc,
                     m.body.text(),
@@ -457,6 +458,7 @@ impl SqliteStore {
             .prepare_cached("SELECT mailboxes, labels FROM thread_summary WHERE thread = ?1")?
             .query_row(params![thread.to_string()], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()?;
+        let (from_name, from_email) = sender_columns(s.from.as_ref());
         self.connection()
             .prepare_cached(
                 "INSERT INTO thread_summary (thread, account, subject, snippet, from_name, from_email,
@@ -493,8 +495,8 @@ impl SqliteStore {
                 s.account.to_string(),
                 s.subject,
                 s.snippet,
-                s.from.name,
-                s.from.email.as_str(),
+                from_name,
+                from_email,
                 to_json("participants", &s.participants)?,
                 to_json("recipients", &s.recipients)?,
                 from_time(s.last_date),
@@ -1044,7 +1046,7 @@ impl SqliteStore {
                 to_json("attachments", &filled.attachments)?,
                 crate::sql::message_index(
                     &filled.subject,
-                    &filled.from,
+                    filled.from.as_ref(),
                     &filled.to,
                     &filled.cc,
                     text.as_deref(),

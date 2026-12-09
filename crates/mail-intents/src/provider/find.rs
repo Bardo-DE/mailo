@@ -29,8 +29,11 @@ fn thread_id(thread: ThreadId) -> EntityId {
 }
 
 /// Somebody's name, or their address when they gave none.
-fn who(address: &Address) -> String {
-    address.shown().to_owned()
+fn who(address: Option<&Address>) -> String {
+    address.map_or_else(
+        || mail_ui_model::copy::empty::NO_SENDER.to_owned(),
+        |address| address.shown().to_owned(),
+    )
 }
 
 fn third_party(value: String, space: &str) -> Labelled<String> {
@@ -47,7 +50,7 @@ fn entity_of(summary: &ThreadSummary, space: &str, hours: HourCycle) -> EntityRe
         subtitle: third_party(
             format!(
                 "{}, {}",
-                who(&summary.from),
+                who(summary.from.as_ref()),
                 stamp(summary.last_date, &TimeZone::system(), Stamp::Full, hours)
             ),
             space,
@@ -180,7 +183,7 @@ impl Provider {
                 .iter()
                 .rev()
                 .map(|message| Snip {
-                    from: third_party(who(&message.from), SPACE),
+                    from: third_party(who(message.from.as_ref()), SPACE),
                     snippet: third_party(
                         message
                             .body
@@ -205,11 +208,14 @@ fn thread_text(store: &SqliteStore, thread: &mail_domain::Thread, hours: HourCyc
         let Ok(message) = store.message(*id) else {
             continue;
         };
+        let sender = match &message.from {
+            Some(from) => format!("{} <{}>", from.name.as_deref().unwrap_or(""), from.email),
+            None => mail_ui_model::copy::empty::NO_SENDER.to_owned(),
+        };
         let _ = write!(
             out,
-            "\n--- {} <{}>  {}\n{}\n",
-            message.from.name.as_deref().unwrap_or(""),
-            message.from.email,
+            "\n--- {}  {}\n{}\n",
+            sender,
             stamp(message.date, &TimeZone::system(), Stamp::Full, hours),
             message
                 .body

@@ -30,7 +30,8 @@ pub fn who_to_block(
     let mut senders = Vec::new();
     for id in store.thread(thread)?.messages {
         let message = store.message(id)?;
-        senders.push((message.date, message.from.email));
+        // A message with no sender has no one to block.
+        senders.extend(message.from.map(|from| (message.date, from.email)));
     }
     Ok(newest_outside(senders, &own))
 }

@@ -161,10 +161,10 @@ fn stored_as(
             mail_domain::RfcMessageId::parse(&format!("m{n}@example.test")).unwrap(),
         ),
         date,
-        from: Address {
+        from: Some(Address {
             name: None,
             email: from.parse().unwrap(),
-        },
+        }),
         reply_to: Vec::new(),
         to: Vec::new(),
         cc: Vec::new(),

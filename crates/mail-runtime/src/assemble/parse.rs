@@ -69,9 +69,7 @@ pub(super) fn parse(raw: &[u8], how: Reading) -> Result<Parsed, MimeError> {
     if how.learns
         && let Some(from) = &fields.from
     {
-        if !from.email.is_unknown() {
-            autocrypt = AutocryptHeader::from_message(raw, from.email.as_str());
-        }
+        autocrypt = AutocryptHeader::from_message(raw, from.email.as_str());
         signer = crate::smime::signer_of(raw, &from.email, how.at);
     }
     let whole = matches!(how.provenance, Provenance::Wire);

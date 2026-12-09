@@ -35,10 +35,16 @@ fn configure(store: &SqliteStore, id: AccountId, preset: presets::Preset) {
 fn imap_store() -> (Arc<SqliteStore>, tempfile::TempDir) {
     let (store, dir) = empty();
     let manual = presets::Manual {
-        imap_host: "imap.nowhere.example".to_owned(),
-        imap_port: 993,
-        smtp_host: "smtp.nowhere.example".to_owned(),
-        smtp_port: 465,
+        imap: mail_domain::Endpoint {
+            host: "imap.nowhere.example".to_owned(),
+            port: 993,
+            tls: mail_domain::Tls::Implicit,
+        },
+        smtp: mail_domain::Endpoint {
+            host: "smtp.nowhere.example".to_owned(),
+            port: 465,
+            tls: mail_domain::Tls::Implicit,
+        },
         login: None,
     };
     configure(
@@ -77,16 +83,22 @@ fn imap_store() -> (Arc<SqliteStore>, tempfile::TempDir) {
 
 fn add_pop(store: &SqliteStore) {
     let manual = presets::ManualPop3 {
-        pop3_host: "pop.nowhere.example".to_owned(),
-        pop3_port: 995,
-        smtp_host: "smtp.nowhere.example".to_owned(),
-        smtp_port: 465,
+        pop3: mail_domain::Endpoint {
+            host: "pop.nowhere.example".to_owned(),
+            port: 995,
+            tls: mail_domain::Tls::Implicit,
+        },
+        smtp: mail_domain::Endpoint {
+            host: "smtp.nowhere.example".to_owned(),
+            port: 465,
+            tls: mail_domain::Tls::Implicit,
+        },
         login: None,
     };
     configure(
         store,
         acct_pop(),
-        presets::manual_pop3("you@nowhere.example", &manual, jiff::Timestamp::now()),
+        presets::manual_pop3("you@nowhere.example", &manual),
     );
 }
 
@@ -262,10 +274,10 @@ fn a_delete_that_takes_mail_is_asked_first_and_offers_no_undo() {
         account: acct_imap(),
         key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("r1@example.test").unwrap()),
         date: jiff::Timestamp::now(),
-        from: Address {
+        from: Some(Address {
             name: None,
             email: "shop@example.test".parse().unwrap(),
-        },
+        }),
         reply_to: vec![],
         to: vec![],
         cc: vec![],
@@ -493,10 +505,16 @@ async fn several_accounts_are_each_named_over_their_folders() {
     let (store, _dir) = imap_store();
     let other = account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000f3"));
     let manual = presets::Manual {
-        imap_host: "imap.elsewhere.example".to_owned(),
-        imap_port: 993,
-        smtp_host: "smtp.elsewhere.example".to_owned(),
-        smtp_port: 465,
+        imap: mail_domain::Endpoint {
+            host: "imap.elsewhere.example".to_owned(),
+            port: 993,
+            tls: mail_domain::Tls::Implicit,
+        },
+        smtp: mail_domain::Endpoint {
+            host: "smtp.elsewhere.example".to_owned(),
+            port: 465,
+            tls: mail_domain::Tls::Implicit,
+        },
         login: None,
     };
     configure(

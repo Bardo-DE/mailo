@@ -60,10 +60,16 @@ impl Default for Script {
 
 pub(super) fn imap_found(address: &str) -> Found {
     let manual = Manual {
-        imap_host: "imap.example.test".to_owned(),
-        imap_port: 993,
-        smtp_host: "smtp.example.test".to_owned(),
-        smtp_port: 465,
+        imap: mail_domain::Endpoint {
+            host: "imap.example.test".to_owned(),
+            port: 993,
+            tls: mail_domain::Tls::Implicit,
+        },
+        smtp: mail_domain::Endpoint {
+            host: "smtp.example.test".to_owned(),
+            port: 465,
+            tls: mail_domain::Tls::Implicit,
+        },
         login: None,
     };
     Found {
@@ -443,10 +449,16 @@ async fn no_servers_found_asks_for_the_typed_server_form_and_adds_imap_and_smtp_
     sign_in.next(SignInInput::Confirm(vec![])).await;
     let (setup, secret) = seen.lock().unwrap().clone().expect("added");
     let manual = Manual {
-        imap_host: "mail.example.test".to_owned(),
-        imap_port: 993,
-        smtp_host: "smtp.example.test".to_owned(),
-        smtp_port: 465,
+        imap: mail_domain::Endpoint {
+            host: "mail.example.test".to_owned(),
+            port: 993,
+            tls: mail_domain::Tls::Implicit,
+        },
+        smtp: mail_domain::Endpoint {
+            host: "smtp.example.test".to_owned(),
+            port: 465,
+            tls: mail_domain::Tls::Implicit,
+        },
         login: None,
     };
     let want = Setup::Discovered(Box::new(presets::manual(
