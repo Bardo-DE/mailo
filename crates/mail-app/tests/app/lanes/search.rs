@@ -10,7 +10,7 @@
 use mail_core::{Arrival, Searched, ServerHits, SqliteStore, Store, absorb};
 use mail_domain::{
     AccountPlan, AuthPlan, Change, GroupKey, Incoming, MailboxRef, MessageId, Outgoing, ReadState,
-    RemoteRef, SaslMech, Tls, Username, View,
+    RemoteRef, SaslMech, Tls, Username,
 };
 use mail_ui::ui::native::ServerSearcher;
 use mail_ui_model::copy;
@@ -296,7 +296,9 @@ fn the_search_panel_filters_the_list_saves_a_view_and_offers_the_server() {
     window.until("the view goes", |h| {
         h.count(".sheet-form") == 0 && h.count(&place("Mine")) == 0
     });
-    assert_eq!(window.store.views().expect("the views"), Vec::<View>::new());
+    window.until_stored("the view leaves the store", |store| {
+        store.views().expect("the views").is_empty()
+    });
 
     // A search that finds nothing here offers the server from the header, asked only once that
     // is pressed; the footer of the list is gone.

@@ -279,7 +279,7 @@ fn a_sideways_swipe_over_the_sidebar_moves_one_space_and_a_scroll_down_does_not(
         }
     });
     let ids = ids.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let stored = |window: &Window| space::stored(&window.dirs()).map(|spaces| spaces.current().id);
+    let stored = |dirs: &WindowDirs| space::stored(dirs).map(|spaces| spaces.current().id);
     assert_eq!(space_on_screen(&window), "Space 1");
 
     // Down, and down with a drift sideways: the lists', never a switch.
@@ -303,11 +303,9 @@ fn a_sideways_swipe_over_the_sidebar_moves_one_space_and_a_scroll_down_does_not(
     // and only that one, as a click on its dot would.
     swipe(&mut window, -30.0, 0.0, 40);
     window.until("the swipe switches", |h| text(h, SPACE_HEAD) == "Space 2");
-    assert_eq!(
-        stored(&window),
-        ids.get(1).copied(),
-        "the switch was not kept"
-    );
+    let dirs = window.dirs();
+    let second = ids.get(1).copied();
+    window.until("the switch is kept", move |_| stored(&dirs) == second);
     assert_eq!(
         window.harness.count(".side .slide.a-slide-r"),
         1,
@@ -319,7 +317,9 @@ fn a_sideways_swipe_over_the_sidebar_moves_one_space_and_a_scroll_down_does_not(
     window.until("the swipe back switches", |h| {
         text(h, SPACE_HEAD) == "Space 1"
     });
-    assert_eq!(stored(&window), ids.first().copied());
+    let dirs = window.dirs();
+    let first = ids.first().copied();
+    window.until("the switch back is kept", move |_| stored(&dirs) == first);
     assert_eq!(window.harness.count(".side .slide.a-slide-l"), 1);
     // At rest, nothing is carried.
     assert_eq!(window.harness.count(".side [*|data-swipe]"), 0);

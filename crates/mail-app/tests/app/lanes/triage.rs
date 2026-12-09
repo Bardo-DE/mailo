@@ -5,7 +5,7 @@
 //! offers the account's folders; in Trash, Delete Forever and Empty Trash ask first and offer no
 //! Undo after.
 
-use mail_core::Store;
+use mail_core::{SqliteStore, Store};
 use mail_domain::{
     Change, ChangeId, Hue, MailboxRole, Mute, Patch, ProtoOp, Snooze, Star, ThreadSummary,
 };
@@ -36,8 +36,13 @@ fn reading(harness: &ui_harness::Harness, subject: &str) -> bool {
 
 /// The subjects of the account's stored conversations `keep` holds for, newest first.
 fn stored_where(window: &Window, keep: impl Fn(&ThreadSummary) -> bool) -> Vec<String> {
+    stored_in(&window.store, keep)
+}
+
+/// The subjects of the account's conversations in `store` that `keep` keeps.
+fn stored_in(store: &SqliteStore, keep: impl Fn(&ThreadSummary) -> bool) -> Vec<String> {
     listed(
-        &window.store,
+        store,
         mail_domain::Filter::Account(account()),
         jiff::Timestamp::now(),
     )
@@ -419,7 +424,7 @@ fn in_trash_a_row_is_deleted_forever_and_the_trash_emptied_only_once_asked() {
     });
     let alert = ".ds-alert";
     let in_trash =
-        |window: &Window| stored_where(window, |t| t.mailboxes.contains(MailboxRole::Trash)).len();
+        |store: &SqliteStore| stored_in(store, |t| t.mailboxes.contains(MailboxRole::Trash)).len();
 
     // Outside Trash, deleting is a move to Trash and nothing offers Delete Forever.
     open_row_menu(&mut window.harness, &item(1));
@@ -435,10 +440,10 @@ fn in_trash_a_row_is_deleted_forever_and_the_trash_emptied_only_once_asked() {
     });
     row_action(&mut window.harness, &item(2), copy::menus::DELETE_FOREVER);
     window.until("the alert asks", |h| h.count(alert) == 1);
-    assert_eq!(in_trash(&window), 3, "deleted before it was answered");
+    assert_eq!(in_trash(&window.store), 3, "deleted before it was answered");
     window.click(&format!("{alert} {}", labelled(copy::aria::DELETE_FOREVER)));
     window.until("the row goes", |h| h.count(".list .ds-thread") == 2);
-    assert_eq!(in_trash(&window), 2);
+    window.until_stored("the row is deleted", |store| in_trash(store) == 2);
     assert_eq!(
         window.harness.count(".ds-toast-tab"),
         0,
@@ -451,11 +456,11 @@ fn in_trash_a_row_is_deleted_forever_and_the_trash_emptied_only_once_asked() {
     window.until("the alert asks", |h| h.count(alert) == 1);
     window.press(&[], Key::Escape, 1);
     window.until("Escape answers no", |h| h.count(alert) == 0);
-    assert_eq!(in_trash(&window), 2);
+    assert_eq!(in_trash(&window.store), 2);
     window.click(&empty);
     window.click(&format!("{alert} {}", labelled(&empty_trash())));
     window.until("the list empties", |h| h.count(".list .ds-thread") == 0);
-    assert_eq!(in_trash(&window), 0);
+    window.until_stored("the trash is emptied", |store| in_trash(store) == 0);
     assert_eq!(
         inbox_at(&window.store, jiff::Timestamp::now()),
         [INBOX[0].1],
@@ -468,7 +473,7 @@ fn in_trash_a_row_is_deleted_forever_and_the_trash_emptied_only_once_asked() {
         "an Undo is offered"
     );
     window.press(&[PRIMARY], Key::Char('z'), 1);
-    assert_eq!(in_trash(&window), 0, "Ctrl-Z took something back");
+    assert_eq!(in_trash(&window.store), 0, "Ctrl-Z took something back");
 }
 
 /// A click on a row only opens it, wherever on the row it lands: at 70% of its width, where a
