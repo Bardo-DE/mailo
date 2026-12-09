@@ -5610,7 +5610,6 @@ dependencies = [
  "log",
  "mail-net",
  "mailo-domain",
- "mailo-mime",
  "mailo-proto",
  "rand 0.8.8",
  "reqwest",

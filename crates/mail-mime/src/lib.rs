@@ -31,9 +31,7 @@ pub use error::MimeError;
 pub use flowed::{Delsp, Flowed, unflow};
 pub use graph::{GraphBody, GraphDraft, GraphImportance, graph_draft};
 pub use imip::{CalendarPart, CalendarReply, calendar_part, calendar_reply};
-pub use inline::{
-    EmbeddedImage, INLINE_BUDGET, drawn_from, embed_inline, embed_inline_listed, embeddable,
-};
+pub use inline::{EmbeddedImage, INLINE_BUDGET, drawn_from, embed_inline, embed_inline_listed};
 pub use mdn::{Human, OriginalHeaders, Reporting, Words, receipt};
 pub use parse::{Parsed, ParsedPart, RemotePart, parse, parse_reconstructed};
 pub use reconstruct::{left_on_server, reconstruct, sections_for};

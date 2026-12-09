@@ -2,7 +2,7 @@
 //!
 //! A message's remote pictures are fetched only when the reader's consent admits them, and by
 //! mailo rather than by any document: the front end asks, with the URL it has already checked,
-//! and shows what comes back only if it is a raster image of a kind `mail-mime` embeds
+//! and shows what comes back only if it is a raster image of a kind mail-domain's `embeddable` allows
 //! ([`Image::data_uri`]).
 //!
 //! An image is fetched over `https` alone: an `http:` URL is asked for at the same address over
@@ -44,7 +44,7 @@ pub struct Image {
 
 impl Image {
     /// The image as a `data:` URI for an `<img>`, or `None` when it is not one to show: past
-    /// [`MAX_BYTES`], declared as something `mail-mime` would not embed (`mail_mime::embeddable`:
+    /// [`MAX_BYTES`], declared as something a reader would not embed (`mail_domain::embeddable`:
     /// PNG, JPEG, GIF, WebP; never SVG), or with first bytes that are not one of those. The type
     /// written is the one the bytes are, in the allowlist's spelling, never the server's string.
     pub fn data_uri(&self) -> Option<String> {
@@ -52,8 +52,8 @@ impl Image {
         if self.bytes.is_empty() || self.bytes.len() > MAX_BYTES {
             return None;
         }
-        mail_mime::embeddable(self.content_type.as_deref()?)?;
-        let kind = mail_mime::embeddable(sniff(&self.bytes)?)?;
+        mail_domain::embeddable(self.content_type.as_deref()?)?;
+        let kind = mail_domain::embeddable(sniff(&self.bytes)?)?;
         Some(format!(
             "data:{kind};base64,{}",
             base64::engine::general_purpose::STANDARD.encode(&self.bytes)

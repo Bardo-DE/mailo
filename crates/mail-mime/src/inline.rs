@@ -20,7 +20,7 @@
 use crate::parse::ParsedPart;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use mail_domain::Inline;
+use mail_domain::{Inline, embeddable};
 
 /// How many bytes of inline image may be embedded into one message.
 ///
@@ -29,18 +29,6 @@ use mail_domain::Inline;
 /// with forty megabytes of inline photographs would stall the renderer, so past this point the
 /// remaining references are left as `cid:` — a broken image, which is what they already were.
 pub const INLINE_BUDGET: usize = 8 * 1024 * 1024;
-
-/// Media types that may be emitted as a `data:` URI.
-///
-/// An allowlist, and the security boundary of this module. The media type in the message is
-/// attacker-controlled, and `data:text/html` in an `href` is script execution; echoing the
-/// declared type would hand that straight through. Only these are emitted, and anything else
-/// keeps its `cid:` and renders broken.
-///
-/// `image/svg+xml` is deliberately absent. An SVG is a document that can carry script, and
-/// while `<img src>` does not execute it, nothing here guarantees the reference came from an
-/// `<img>` — the sanitizer permits `cid:` wherever a URL is allowed.
-const EMBEDDABLE: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 
 /// Replace `cid:` references in `html` with the bytes of the matching parts.
 ///
@@ -172,16 +160,6 @@ fn digest(uri: &str) -> u64 {
 
 fn encoded_len(bytes: usize) -> usize {
     bytes.div_ceil(3) * 4
-}
-
-/// The allowlist's spelling of `declared`, when this module will embed it.
-///
-/// The message's own spelling is attacker-controlled. Callers emit this string
-/// and never the one from the part, so the `data:` writer and the block parser
-/// cross the boundary in the same place.
-pub fn embeddable(declared: &str) -> Option<&'static str> {
-    let primary = declared.split(';').next()?.trim().to_ascii_lowercase();
-    EMBEDDABLE.iter().copied().find(|known| *known == primary)
 }
 
 /// The part a `cid` names, if it is one this module will embed: its type, its `cid` without

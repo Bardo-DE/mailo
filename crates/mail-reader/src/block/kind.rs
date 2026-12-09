@@ -139,7 +139,7 @@ pub enum ImgSrc {
 
 /// A `data:image/...;base64,...` URI.
 ///
-/// Built only from a part whose declared type [`mail_mime::embeddable`] accepts.
+/// Built only from a part whose declared type [`mail_domain::embeddable`] accepts.
 /// The string is private so a caller cannot assemble `data:text/html` and hand
 /// it to the renderer as if this crate had checked it.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -588,7 +588,7 @@ pub fn attach_bytes(
 ///
 /// It is stored as any attachment is, under the same budget, and marked with its `Content-ID`
 /// so `mail_mime::build` sends it inside the HTML's `multipart/related` rather than as a file.
-/// Only the types a reader draws inline are taken (`mail_mime::embeddable`: PNG, JPEG, GIF and
+/// Only the types a reader draws inline are taken (`mail_domain::embeddable`: PNG, JPEG, GIF and
 /// WebP, never SVG), and the pictures in one body together stay within what a draft reopens with
 /// (`mail_mime::INLINE_BUDGET`), so one put in is never missing when the draft comes back.
 pub fn attach_inline(
@@ -603,7 +603,7 @@ pub fn attach_inline(
         return Err(CoreError::DraftOnItsWay);
     }
     let name = crate::attach::safe_name(name);
-    let Some(mime) = mail_mime::embeddable(media_type_of(&name)) else {
+    let Some(mime) = mail_domain::embeddable(media_type_of(&name)) else {
         return Err(CoreError::NotAnInlineImage { name });
     };
 

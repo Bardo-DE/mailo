@@ -42,7 +42,7 @@ pub fn media_type_of(name: &str) -> &'static str {
 /// Whether a file named `name` is a picture the body can show (`attach_inline` takes it): by
 /// its name, as everything here that types a file does.
 pub fn shows_inline(name: &str) -> bool {
-    mail_mime::embeddable(media_type_of(name)).is_some()
+    mail_domain::embeddable(media_type_of(name)).is_some()
 }
 
 /// When a queued message may leave the outbox.

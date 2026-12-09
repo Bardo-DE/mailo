@@ -196,3 +196,23 @@ pub struct Label {
     pub color: Option<String>,
     pub origin: LabelOrigin,
 }
+
+/// An allowlist, and the security boundary of the reader. The media type in the message is
+/// attacker-controlled, and `data:text/html` in an `href` is script execution; echoing the
+/// declared type would hand that straight through. Only these are emitted, and anything else
+/// keeps its `cid:` and renders broken.
+///
+/// `image/svg+xml` is deliberately absent. An SVG is a document that can carry script, and
+/// while `<img src>` does not execute it, nothing here guarantees the reference came from an
+/// `<img>` — the sanitizer permits `cid:` wherever a URL is allowed.
+const EMBEDDABLE: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+
+/// The allowlist's spelling of `declared`, when a reader will embed it.
+///
+/// The message's own spelling is attacker-controlled. Callers emit this string
+/// and never the one from the part, so the `data:` writer and the block parser
+/// cross the boundary in the same place.
+pub fn embeddable(declared: &str) -> Option<&'static str> {
+    let primary = declared.split(';').next()?.trim().to_ascii_lowercase();
+    EMBEDDABLE.iter().copied().find(|known| *known == primary)
+}

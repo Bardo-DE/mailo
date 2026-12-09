@@ -252,7 +252,7 @@ pub struct Images(BTreeMap<String, Arc<str>>);
 
 impl Images {
     /// The draft's images, from its parts as `mail_core::compose::inline_parts` reads them: those
-    /// a reader draws inline (`mail_mime::embeddable`); any other is not drawn.
+    /// a reader draws inline (`mail_domain::embeddable`); any other is not drawn.
     pub fn of(parts: &[mail_mime::ParsedPart]) -> Self {
         let mut images = Images::default();
         for part in parts {
@@ -266,7 +266,7 @@ impl Images {
     /// Draw the image `cid` from `bytes` of type `mime`, when it is a type drawn inline.
     pub fn insert(&mut self, cid: &str, mime: &str, bytes: &[u8]) {
         use base64::Engine as _;
-        let Some(mime) = mail_mime::embeddable(mime) else {
+        let Some(mime) = mail_domain::embeddable(mime) else {
             return;
         };
         let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);

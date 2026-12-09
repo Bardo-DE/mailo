@@ -21,7 +21,6 @@ http-reqwest.workspace = true
 account-client.workspace = true
 mail-domain.workspace = true
 mail-proto.workspace = true
-mail-mime.workspace = true
 # The Web Key Directory's URLs and the answer's key (`wkd.rs`).
 email-crypto = { workspace = true, features = ["openpgp"] }
 thiserror.workspace = true

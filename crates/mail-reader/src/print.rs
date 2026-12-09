@@ -10,7 +10,7 @@
 //! Self-contained on purpose: printing happens from a file on disk or a webview with the
 //! network nowhere in the picture, and a printout that fetched something would tell the sender
 //! it had been printed. The only URLs that load anything are `data:` URIs: those this crate
-//! built from the message's own parts, through [`mail_mime::embeddable`]'s allowlist, and, for a
+//! built from the message's own parts, through [`mail_domain::embeddable`]'s allowlist, and, for a
 //! message whose remote images the reader consented to ([`Remote::Allowed`]), those the caller
 //! fetched already and hands in, held to the same allowlist. Nothing here fetches.
 //!
@@ -300,7 +300,7 @@ fn collect_remote(blocks: &[Block], urls: &mut Vec<String>) {
     }
 }
 
-/// A `data:` URI this document may draw: base64 of one of [`mail_mime::embeddable`]'s raster types,
+/// A `data:` URI this document may draw: base64 of one of [`mail_domain::embeddable`]'s raster types,
 /// and nothing that could end the attribute or say anything else.
 fn drawable(uri: &str) -> bool {
     let Some(rest) = uri.strip_prefix("data:") else {
@@ -309,7 +309,7 @@ fn drawable(uri: &str) -> bool {
     let Some((mime, data)) = rest.split_once(";base64,") else {
         return false;
     };
-    mail_mime::embeddable(mime) == Some(mime)
+    mail_domain::embeddable(mime) == Some(mime)
         && !data.is_empty()
         && data
             .bytes()

@@ -57,7 +57,7 @@ pub use address::Address;
 pub use autocrypt::{AutocryptPeer, Sighting};
 // `Written` is `commit::Written`: another `Written` is exported below, and callers glob this crate.
 pub use commit::{Commit, Expect, Queue, Resolve, Row, Taught, UndoId, Unplaced};
-pub use content::{Attachment, Body, Inline, Label, PartContent};
+pub use content::{Attachment, Body, Inline, Label, PartContent, embeddable};
 pub use draft::{Draft, PendingAttachment, ReplyScope, SendState};
 pub use error::{FolderError, ParseAddressError, ParseFingerprintError, ParseSectionError};
 pub use filter::{
