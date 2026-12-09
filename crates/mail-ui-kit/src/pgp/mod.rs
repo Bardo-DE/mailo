@@ -127,12 +127,12 @@ impl Scheme {
 }
 
 /// A key's short name: its key id, in the groups of four people read fingerprints aloud in.
-pub fn short(fingerprint: Fingerprint) -> String {
+pub fn short(fingerprint: email_crypto::openpgp::Fingerprint) -> String {
     grouped(&fingerprint.key_id().to_string())
 }
 
 /// A certificate's short name: the first eight bytes of its fingerprint, grouped the same way.
-pub fn cert_short(fingerprint: CertFingerprint) -> String {
+pub fn cert_short(fingerprint: email_crypto::smime::Fingerprint) -> String {
     grouped(&fingerprint.to_string()[..16])
 }
 

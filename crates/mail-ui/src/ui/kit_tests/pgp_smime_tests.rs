@@ -5,7 +5,8 @@
 //! Against a real store, the keyring a [`mail_client::Vault`], and every certificate made by the
 //! throwaway authority the data side's tests use.
 
-use email_crypto::smime::{Certificate, Identity, Options};
+use email_crypto::Coverage;
+use email_crypto::smime::{Certificate, Fingerprint, Identity, Options};
 use mail_client::testing::SqliteStore;
 use mail_domain::*;
 
@@ -58,7 +59,7 @@ pub(super) fn trust_root(store: &SqliteStore, secrets: &mail_client::Vault) {
     .unwrap();
     mail_client::testing::core::smime::certs::trust(
         store,
-        crate::ui::fixtures::cert_fingerprint(pki().root.cert.fingerprint()),
+        pki().root.cert.fingerprint(),
         KeyTrust::Verified,
     )
     .unwrap();
@@ -111,7 +112,7 @@ fn at(y: i16, m: i8, d: i8) -> jiff::Timestamp {
 
 fn signer() -> SmimeCert {
     SmimeCert {
-        fingerprint: CertFingerprint([0xAB; 32]),
+        fingerprint: Fingerprint::from([0xAB; 32]),
         subject: "CN=Bea".to_owned(),
         issuer: "CN=Example Test Mail CA,O=Example".to_owned(),
         serial: "15".to_owned(),

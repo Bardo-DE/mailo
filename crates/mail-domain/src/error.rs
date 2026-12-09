@@ -39,7 +39,8 @@ impl Retryable for FolderError {
     }
 }
 
-/// Why text is not a key id, a key fingerprint or a certificate fingerprint.
+/// Why text is not a key fingerprint or a certificate fingerprint as a person writes one
+/// ([`crate::pgp::parse_fingerprint`], [`crate::smime::parse_cert_fingerprint`]).
 ///
 /// The text is carried with every variant because the usual place this is shown is beside a
 /// command-line argument or a stored row, and the reader needs to see which one.

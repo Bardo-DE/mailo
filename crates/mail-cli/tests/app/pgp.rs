@@ -4,8 +4,9 @@
 
 use crate::sealed::{self, to};
 use crate::store::acct_account;
+use email_crypto::Coverage;
 use email_crypto::openpgp::autocrypt::Header;
-use email_crypto::openpgp::{self, Keys, Options, PublicKey, SecretKey, Unlocking};
+use email_crypto::openpgp::{self, Fingerprint, Keys, Options, PublicKey, SecretKey, Unlocking};
 use jiff::Timestamp;
 use mail_cli as cli;
 use mail_core::Arrival;
@@ -29,12 +30,6 @@ fn now() -> Timestamp {
         .to_zoned(jiff::tz::TimeZone::UTC)
         .unwrap()
         .timestamp()
-}
-
-/// A key's fingerprint as the store names it: the crypto crate's and the domain's print the same
-/// upper-case hex.
-fn named(fingerprint: impl std::fmt::Display) -> Fingerprint {
-    fingerprint.to_string().parse().unwrap()
 }
 
 fn seed(store: &SqliteStore) {
@@ -244,7 +239,7 @@ mod keys {
         // A correspondent's key needs no confirmation: nothing is lost that cannot be fetched again.
         let bea = someone_elses(BEA, 2);
         import_public(&store, &secrets, &bea);
-        let theirs = store.pgp_key(named(bea.fingerprint())).unwrap().unwrap();
+        let theirs = store.pgp_key(bea.fingerprint()).unwrap().unwrap();
         pgp::keys::delete(&store, &secrets, &theirs, pgp::WithSecret::Refuse).unwrap();
         assert!(store.pgp_keys().unwrap().is_empty());
     }
@@ -254,11 +249,7 @@ mod keys {
         let (store, _dir, secrets, _) = with_key();
         let bea = someone_elses(BEA, 3);
         import_public(&store, &secrets, &bea);
-        let before = store
-            .pgp_key(named(bea.fingerprint()))
-            .unwrap()
-            .unwrap()
-            .trust;
+        let before = store.pgp_key(bea.fingerprint()).unwrap().unwrap().trust;
         let said = cli::pgp::run(
             &store,
             &secrets,
@@ -269,11 +260,7 @@ mod keys {
         assert!(said.contains("marked"));
         assert_eq!(before, KeyTrust::Unverified);
         assert_eq!(
-            store
-                .pgp_key(named(bea.fingerprint()))
-                .unwrap()
-                .unwrap()
-                .trust,
+            store.pgp_key(bea.fingerprint()).unwrap().unwrap().trust,
             KeyTrust::Verified
         );
         let listing = cli::pgp::run(&store, &secrets, &cli::pgp::PgpCommand::Keys, now()).unwrap();
@@ -376,7 +363,7 @@ mod sending {
         let cert = PublicKey::from_bytes(&key.key).unwrap();
         let opened = openpgp::open(&stamped, &Keys::new(vec![cert], Vec::new())).unwrap();
         assert!(
-            matches!(opened.verification, openpgp::Verification::Good { signer, coverage: email_crypto::Coverage::Whole } if named(signer) == key.fingerprint),
+            matches!(opened.verification, openpgp::Verification::Good { signer, coverage: email_crypto::Coverage::Whole } if signer == key.fingerprint),
             "{:?}",
             opened.verification
         );
@@ -459,7 +446,7 @@ mod sending {
         send(&store, &secrets, after.id).unwrap();
         let sent = frozen(&store);
         let header = Header::from_message(&sent, ME).expect("an Autocrypt header for the sender");
-        assert_eq!(named(header.key.fingerprint()), key.fingerprint);
+        assert_eq!(header.key.fingerprint(), key.fingerprint);
         assert_eq!(
             mail_mime::parse(&sent).unwrap().text.unwrap().trim_end(),
             "meet at the usual place",
@@ -546,7 +533,7 @@ mod sending {
         .unwrap();
         assert_eq!(hers.encryption, openpgp::Encryption::Decrypted);
         assert!(
-            matches!(hers.verification, openpgp::Verification::Good { signer, .. } if named(signer) == key.fingerprint)
+            matches!(hers.verification, openpgp::Verification::Good { signer, .. } if signer == key.fingerprint)
         );
         let gossiped: Vec<&str> = hers.gossip.iter().map(|g| g.addr.as_str()).collect();
         assert_eq!(gossiped, vec![BEA, "cara@example.test"]);
@@ -597,7 +584,7 @@ mod sending {
         )
         .unwrap_err();
         // Typed, so the window can ask for the passphrase of exactly that key and try again.
-        assert_eq!(wrong.locked(), Some(named(locked.fingerprint())));
+        assert_eq!(wrong.locked(), Some(locked.fingerprint()));
         assert!(
             wrong.to_string().contains("needs its passphrase"),
             "{wrong}"
@@ -607,7 +594,7 @@ mod sending {
         let asked = std::cell::Cell::new(0);
         let ask = |fingerprint: Fingerprint| {
             asked.set(asked.get() + 1);
-            (fingerprint == named(locked.fingerprint())).then(|| "pw".to_owned())
+            (fingerprint == locked.fingerprint()).then(|| "pw".to_owned())
         };
         compose::send_with(&store, &secrets, &ask, draft.id, now()).unwrap();
         assert_eq!(asked.get(), 1, "asked once");
@@ -713,7 +700,7 @@ mod reading {
         assert_eq!(
             opened.verification,
             Verification::UnknownKey {
-                issuer: named(bea.fingerprint()).key_id(),
+                issuer: bea.fingerprint().key_id(),
                 coverage: Coverage::Whole,
             }
         );
@@ -726,7 +713,7 @@ mod reading {
             .unwrap()
             .unwrap();
         assert!(
-            matches!(again.verification, Verification::Good { signer, .. } if signer == named(bea.fingerprint())),
+            matches!(again.verification, Verification::Good { signer, .. } if signer == bea.fingerprint()),
             "{:?}",
             again.verification
         );

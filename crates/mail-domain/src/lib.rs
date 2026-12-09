@@ -54,7 +54,7 @@ pub use account::{
     SaslMech, ServerLabels, ServerThreads, Supported, Tls, Username, WatchMode,
 };
 pub use address::Address;
-pub use autocrypt::{AutocryptPeer, PreferEncrypt, Sighting};
+pub use autocrypt::{AutocryptPeer, Sighting};
 // `Written` is `commit::Written`: another `Written` is exported below, and callers glob this crate.
 pub use commit::{Commit, Expect, Queue, Resolve, Row, Taught, UndoId, Unplaced};
 pub use content::{Attachment, Body, Inline, Label, PartContent};
@@ -83,7 +83,7 @@ pub use message::{Message, MessageKey, SortFacts, Thread, ThreadSummary};
 pub use op::{Action, Applied, Change, Op, OpKind, OpPreview, Patch, RemoteIntent, Target};
 pub use parts::PartTree;
 pub use pgp::{
-    Coverage, Encryption, Fingerprint, KeyId, KeySource, KeyTrust, PgpKey, SecretHeld, Verification,
+    Encryption, KeySource, KeyTrust, PgpKey, SecretHeld, Verification, parse_fingerprint,
 };
 pub use priority::Priority;
 pub use protect::Mode;
@@ -97,8 +97,8 @@ pub use rule::{AfterMatch, Rule, RuleAction, RuleState, Vacation};
 pub use section::Section;
 pub use signature::{Signature, SignatureUse, UNNAMED_SIGNATURE};
 pub use smime::{
-    BadSignature, CertFingerprint, CertProblem, CertSource, SmimeCert, SmimeEncryption,
-    SmimeVerification,
+    BadSignature, CertProblem, CertSource, SmimeCert, SmimeEncryption, SmimeVerification,
+    parse_cert_fingerprint,
 };
 pub use state::{
     Attachments, FollowUp, IsDefault, LabelOrigin, MailboxRole, MailboxSet, Membership, Mute, Pin,

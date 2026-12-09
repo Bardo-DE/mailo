@@ -13,6 +13,7 @@
 
 #[cfg(any(feature = "openpgp", feature = "smime"))]
 mod common;
+mod coverage;
 #[cfg(any(feature = "openpgp", feature = "smime"))]
 mod entity;
 // What the formats raise and bound is unused until one of them is on.
@@ -26,23 +27,23 @@ mod error;
     allow(dead_code, reason = "used by the formats, which are features")
 )]
 mod limits;
-#[cfg(feature = "openpgp")]
-#[cfg_attr(docsrs, doc(cfg(feature = "openpgp")))]
+// The plain types are there with no format on; what needs one is gated inside.
 pub mod openpgp;
 mod passphrase;
-#[cfg(feature = "smime")]
-#[cfg_attr(docsrs, doc(cfg(feature = "smime")))]
 pub mod smime;
 #[cfg(feature = "testing")]
 #[cfg_attr(docsrs, doc(cfg(feature = "testing")))]
 #[doc(hidden)]
 pub mod testing;
+#[cfg(feature = "serde")]
+mod text;
 #[cfg(feature = "vmc")]
 #[cfg_attr(docsrs, doc(cfg(feature = "vmc")))]
 pub mod vmc;
 
 #[cfg(any(feature = "openpgp", feature = "smime"))]
-pub use common::{Coverage, Rng};
+pub use common::Rng;
+pub use coverage::Coverage;
 pub use error::{Error, ErrorKind, Format, Limit, Result};
 #[cfg(any(feature = "openpgp", feature = "smime"))]
 pub use jiff::Timestamp;

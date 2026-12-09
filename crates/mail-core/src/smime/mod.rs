@@ -18,7 +18,7 @@ pub use certs::{Imported, cert_for, own_cert};
 pub use read::{Protected, open_bytes, open_message};
 pub use seal::Smime;
 
-use mail_domain::CertFingerprint;
+use email_crypto::smime::Fingerprint;
 use mail_runtime::RuntimeError;
 use mail_store::StoreError;
 
@@ -61,7 +61,7 @@ pub enum SmimeError {
         addresses.join(", ")
     )]
     NotYours {
-        fingerprint: CertFingerprint,
+        fingerprint: Fingerprint,
         addresses: Vec<String>,
     },
     #[error("no S/MIME certificate {0}")]
@@ -71,7 +71,7 @@ pub enum SmimeError {
          can never be read again. Keep the PKCS#12 file you imported it from, then delete with \
          --with-secret"
     )]
-    SecretWouldBeLost(CertFingerprint),
+    SecretWouldBeLost(Fingerprint),
     /// A PKCS#12 file was given without its password.
     #[error(
         "that PKCS#12 file needs its password: set MAILO_SMIME_PASSWORD, or run from a terminal \

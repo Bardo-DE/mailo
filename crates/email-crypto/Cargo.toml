@@ -21,8 +21,11 @@ thiserror.workspace = true
 # `Passphrase` wipes itself on drop in both formats.
 zeroize.workspace = true
 base64 = { workspace = true, optional = true }
-# Hex in fingerprints and digests (`smime/`, `openpgp/seal.rs`) and the Web Key Directory's query escape (`openpgp/wkd.rs`).
-hex = { workspace = true, optional = true }
+# Hex in fingerprints and key ids (`openpgp/identifier.rs`, `smime/fingerprint.rs`), which are
+# there with no format on, and in digests (`smime/`, `openpgp/seal.rs`).
+hex.workspace = true
+# The `serde` feature: the identifier types and the plain enums beside them as text and as tags.
+serde = { workspace = true, optional = true }
 percent-encoding = { workspace = true, optional = true }
 # The sender's address and date, read from the header of a signed message to judge its
 # certificate (`smime/open.rs`): an RFC 5322 address and date parser the crate does not repeat.
@@ -74,18 +77,22 @@ default = []
 # Web Key Directory addresses.
 openpgp = [
     "dep:email-headers", "dep:base64", "dep:jiff", "dep:pgp", "dep:rand", "dep:sha1", "dep:smallvec",
-    "dep:hex", "dep:percent-encoding",
+    "dep:percent-encoding",
 ]
 # S/MIME 4.0 (RFC 8551): certificates, CMS (RFC 5652), PKCS#12 identities. Independent of
 # `openpgp`.
 smime = [
-    "dep:email-headers", "dep:mail-parser", "dep:jiff", "dep:hex", "dep:rand", "dep:sha1", "dep:base64",
+    "dep:email-headers", "dep:mail-parser", "dep:jiff", "dep:rand", "dep:sha1", "dep:base64",
     "dep:cms", "dep:x509-cert", "dep:der", "dep:spki", "dep:const-oid", "dep:pkcs12", "dep:pkcs5",
     "dep:pkcs8", "dep:des", "dep:rsa", "dep:p256", "dep:p384", "dep:aes", "dep:cbc", "dep:aes-gcm",
     "dep:sha2", "dep:hmac", "dep:signature",
 ]
 # The check of a BIMI Verified Mark Certificate (`vmc`): reads a certificate, so it needs `smime`.
 vmc = ["smime", "dep:base64", "dep:flate2"]
+# `Serialize` and `Deserialize` for the plain types a program stores: the fingerprints and the key
+# id as upper-case hex text, and `Coverage` and `PreferEncrypt` as snake_case names. Needs neither
+# format, so a crate that only keeps these values builds none of the crypto stack.
+serde = ["dep:serde"]
 # Throwaway certificate authorities and fixtures (`email_crypto::testing`) for this crate's tests
 # and its dependents'. Test-only and outside semver: its items may change in any release.
 testing = ["smime", "vmc"]
@@ -99,6 +106,8 @@ tempfile.workspace = true
 mail-parser.workspace = true
 email-headers.workspace = true
 jiff.workspace = true
+# The stored forms of the types behind the `serde` feature are pinned in its tests.
+serde_json.workspace = true
 
 [package.metadata.docs.rs]
 all-features = true

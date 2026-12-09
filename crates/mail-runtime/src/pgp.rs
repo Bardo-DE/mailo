@@ -6,12 +6,12 @@
 
 use crate::RuntimeError;
 use crate::crypto::to_domain;
-use email_crypto::openpgp::SecretKey;
+use email_crypto::openpgp::{Fingerprint, SecretKey};
 use jiff::Timestamp;
 use mail_domain::AccountId;
+use mail_domain::KeySource;
 use mail_domain::autocrypt::{self, effective_date};
 use mail_domain::signing::{SigningKeyId, SigningKeyRef, SigningSecret};
-use mail_domain::{Fingerprint, KeySource};
 use mail_net::Failure;
 use mail_secrets::Vault;
 use mail_store::Store;
@@ -46,7 +46,7 @@ pub fn keep_secret_key(
     key: &SecretKey,
 ) -> Result<(), RuntimeError> {
     Ok(secrets.set_signing_key(
-        &entry(account, to_domain::fingerprint(key.fingerprint())),
+        &entry(account, key.fingerprint()),
         &SigningSecret::OpenPgp(key.to_armored_string()?),
     )?)
 }
@@ -78,7 +78,7 @@ pub fn learn_gossip(
             continue;
         }
         let before = store.autocrypt_peer(&header.addr)?;
-        let fingerprint = to_domain::fingerprint(header.key.fingerprint());
+        let fingerprint = header.key.fingerprint();
         let after = autocrypt::gossip(before.clone(), &header.addr, fingerprint, at);
         if Some(&after) != before.as_ref() {
             keep(

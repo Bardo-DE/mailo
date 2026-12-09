@@ -5,8 +5,10 @@
 //! the rows ([`Held`]).
 
 use crate::StoreError;
+use email_crypto::openpgp::Fingerprint;
+use email_crypto::smime;
 use mail_domain::autocrypt;
-use mail_domain::{AutocryptPeer, CertFingerprint, Fingerprint, PgpKey, SmimeCert, Taught};
+use mail_domain::{AutocryptPeer, PgpKey, SmimeCert, Taught};
 
 /// The key rows a lesson reads and writes.
 pub(crate) trait Held {
@@ -14,8 +16,10 @@ pub(crate) trait Held {
     fn put_autocrypt_peer(&mut self, peer: &AutocryptPeer) -> Result<(), StoreError>;
     fn pgp_key(&mut self, fingerprint: Fingerprint) -> Result<Option<PgpKey>, StoreError>;
     fn put_pgp_key(&mut self, key: PgpKey) -> Result<PgpKey, StoreError>;
-    fn smime_cert(&mut self, fingerprint: CertFingerprint)
-    -> Result<Option<SmimeCert>, StoreError>;
+    fn smime_cert(
+        &mut self,
+        fingerprint: smime::Fingerprint,
+    ) -> Result<Option<SmimeCert>, StoreError>;
     fn put_smime_cert(&mut self, cert: SmimeCert) -> Result<SmimeCert, StoreError>;
 }
 

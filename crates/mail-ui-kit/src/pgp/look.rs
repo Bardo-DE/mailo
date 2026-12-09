@@ -7,6 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
+use email_crypto::openpgp::Fingerprint;
 use jiff::Timestamp;
 use mail_client::Client;
 use mail_client::Vault;

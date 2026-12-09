@@ -5,12 +5,13 @@
 //! a query ([`crate::Query`]) instead, read off the caller's thread and read again as it moves.
 
 use crate::{CallError, Client};
+use email_crypto::{openpgp, smime};
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::{
-    CertFingerprint, Draft, DraftId, Filter, Fingerprint, Folder, InviteAnswer, Label, LabelId,
-    Message, MessageId, Page, Patch, PgpKey, Placed, Query, ReceiptAnswer, Rule, SmimeCert, Thread,
-    ThreadId, ThreadSummary, Vacation, View, ViewId,
+    Draft, DraftId, Filter, Folder, InviteAnswer, Label, LabelId, Message, MessageId, Page, Patch,
+    PgpKey, Placed, Query, ReceiptAnswer, Rule, SmimeCert, Thread, ThreadId, ThreadSummary,
+    Vacation, View, ViewId,
 };
 use mail_store::{
     Blobs, Contact, Group, GroupId, Offline, Origin, OutboxEntry, SenderRecord, Store,
@@ -309,7 +310,7 @@ impl Stored<'_> {
         self.0.store().pgp_keys().map_err(CallError::from)
     }
 
-    pub fn pgp_key(&self, fingerprint: Fingerprint) -> Result<Option<PgpKey>, CallError> {
+    pub fn pgp_key(&self, fingerprint: openpgp::Fingerprint) -> Result<Option<PgpKey>, CallError> {
         self.0.store().pgp_key(fingerprint).map_err(CallError::from)
     }
 
@@ -317,7 +318,10 @@ impl Stored<'_> {
         self.0.store().smime_certs().map_err(CallError::from)
     }
 
-    pub fn smime_cert(&self, fingerprint: CertFingerprint) -> Result<Option<SmimeCert>, CallError> {
+    pub fn smime_cert(
+        &self,
+        fingerprint: smime::Fingerprint,
+    ) -> Result<Option<SmimeCert>, CallError> {
         self.0
             .store()
             .smime_cert(fingerprint)

@@ -14,6 +14,7 @@ use crate::error::CoreError;
 use crate::message::{Protection, Scheme};
 use crate::pgp::{Ask, OpenPgp};
 use crate::smime::Smime;
+use email_crypto::openpgp::Fingerprint;
 use jiff::Timestamp;
 use mail_domain::*;
 use mail_mime::Parsed;

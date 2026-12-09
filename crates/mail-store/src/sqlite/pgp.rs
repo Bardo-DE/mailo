@@ -7,7 +7,8 @@ use super::SqliteStore;
 use super::row::{from_time, json, time, to_json};
 use crate::StoreError;
 use crate::changes::Topics;
-use mail_domain::{AutocryptPeer, Fingerprint, KeyId, KeyTrust, PgpKey};
+use email_crypto::openpgp::{Fingerprint, KeyId};
+use mail_domain::{AutocryptPeer, KeyTrust, PgpKey};
 use rusqlite::{OptionalExtension, params};
 
 const KEY_COLUMNS: &str = "fingerprint, key_ids, user_ids, emails, key, source, first_seen, \

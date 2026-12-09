@@ -15,8 +15,9 @@ use ui_components::root::common::Common;
 use ui_components::style::icon::family::PlateFamily;
 
 use dioxus::prelude::*;
+use email_crypto::{openpgp, smime};
 use jiff::Timestamp;
-use mail_domain::{CertFingerprint, Fingerprint, KeySource, KeyTrust, PgpKey, SecretHeld};
+use mail_domain::{KeySource, KeyTrust, PgpKey, SecretHeld};
 
 use super::actions::{Act, Opened, RowActions, line};
 use super::certs::CertJob;
@@ -34,11 +35,11 @@ use mail_ui_model::copy::menus;
 pub enum Confirm {
     Nothing,
     /// Write this key's secret half to a file.
-    ExportSecret(Fingerprint),
+    ExportSecret(openpgp::Fingerprint),
     /// Delete this key and its secret half.
-    Delete(Fingerprint),
+    Delete(openpgp::Fingerprint),
     /// Delete this certificate and its private key.
-    DeleteCert(CertFingerprint),
+    DeleteCert(smime::Fingerprint),
     /// The password of the PKCS#12 file at this path, to import it.
     Password(PathBuf),
 }

@@ -529,7 +529,7 @@ const SMIME: &str = include_str!("../../tests/fixtures/keyring/smime.json");
 fn pgp_ref() -> SigningKeyRef {
     SigningKeyRef {
         account: account(),
-        key: SigningKeyId::OpenPgp(mail_domain::Fingerprint::V4([7; 20])),
+        key: SigningKeyId::OpenPgp(email_crypto::openpgp::Fingerprint::V4([7; 20])),
     }
 }
 
@@ -540,11 +540,11 @@ fn the_frozen_signing_fixtures_read_and_write_back_through_the_vault() {
     for (text, id) in [
         (
             OPENPGP,
-            SigningKeyId::OpenPgp(mail_domain::Fingerprint::V4([1; 20])),
+            SigningKeyId::OpenPgp(email_crypto::openpgp::Fingerprint::V4([1; 20])),
         ),
         (
             SMIME,
-            SigningKeyId::Smime(mail_domain::smime::CertFingerprint([2; 32])),
+            SigningKeyId::Smime(email_crypto::smime::Fingerprint::from([2; 32])),
         ),
     ] {
         let key = SigningKeyRef {
@@ -584,7 +584,7 @@ fn a_key_over_the_credential_managers_limit_is_kept_in_parts_and_forgotten_whole
     );
     let smime = SigningKeyRef {
         account: account(),
-        key: SigningKeyId::Smime(mail_domain::smime::CertFingerprint([9; 32])),
+        key: SigningKeyId::Smime(email_crypto::smime::Fingerprint::from([9; 32])),
     };
     for (key, secret) in [
         (pgp_ref(), SigningSecret::OpenPgp(armored)),

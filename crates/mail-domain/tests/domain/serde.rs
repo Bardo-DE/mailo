@@ -27,6 +27,9 @@
 //! Every time is a fixed instant. Nothing here calls `Timestamp::now()` — a test that moves with
 //! the clock cannot be re-run against a failure.
 
+use email_crypto::Coverage;
+use email_crypto::openpgp::autocrypt::PreferEncrypt;
+use email_crypto::openpgp::{Fingerprint, KeyId};
 use jiff::Timestamp;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
@@ -1689,12 +1692,12 @@ fixtures! {
             coverage: Coverage::Whole,
         },
         Verification::Bad { coverage: Coverage::Part },
-        Verification::UnknownKey { issuer: KeyId([0xAB; 8]), coverage: Coverage::Whole },
+        Verification::UnknownKey { issuer: KeyId::from([0xAB; 8]), coverage: Coverage::Whole },
     ],
     "encryptions.json" => Vec<Encryption> = vec![
         Encryption::NotEncrypted,
         Encryption::Decrypted,
-        Encryption::CannotDecrypt { to: vec![KeyId([0xCD; 8])] },
+        Encryption::CannotDecrypt { to: vec![KeyId::from([0xCD; 8])] },
         Encryption::Locked { key: fingerprint() },
         Encryption::Unreadable { why: "modification detected".to_owned() },
     ],
@@ -1845,8 +1848,8 @@ fixtures! {
     ],
 }
 
-fn cert_fingerprint() -> CertFingerprint {
-    CertFingerprint([0x5A; 32])
+fn cert_fingerprint() -> email_crypto::smime::Fingerprint {
+    email_crypto::smime::Fingerprint::from([0x5A; 32])
 }
 
 fn smime_cert() -> SmimeCert {
@@ -1933,7 +1936,7 @@ fn fingerprint() -> Fingerprint {
 fn pgp_key() -> PgpKey {
     PgpKey {
         fingerprint: fingerprint(),
-        key_ids: vec![fingerprint().key_id(), KeyId([0x11; 8])],
+        key_ids: vec![fingerprint().key_id(), KeyId::from([0x11; 8])],
         user_ids: vec!["Peer <peer@example.test>".to_owned()],
         emails: vec!["peer@example.test".to_owned()],
         key: vec![0x99, 0x00, 0x33],
@@ -1965,6 +1968,22 @@ fn openpgp_values_round_trip_and_a_fingerprint_persists_as_its_hex() {
         serde_json::json!("0123456789ABCDEF0123456789ABCDEF01234567")
     );
     assert!(serde_json::from_value::<Fingerprint>(serde_json::json!("0123")).is_err());
+    assert_eq!(
+        serde_json::to_value(KeyId::from([0xAB; 8])).unwrap(),
+        serde_json::json!("ABABABABABABABAB")
+    );
+    assert_eq!(
+        serde_json::to_value(cert_fingerprint()).unwrap(),
+        serde_json::json!("5A".repeat(32))
+    );
+    assert_eq!(
+        serde_json::to_value(PreferEncrypt::Mutual).unwrap(),
+        serde_json::json!("mutual")
+    );
+    assert_eq!(
+        serde_json::to_value(Coverage::Part).unwrap(),
+        serde_json::json!("part")
+    );
 }
 
 #[test]

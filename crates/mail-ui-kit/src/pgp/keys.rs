@@ -12,10 +12,11 @@
 //! Nothing here clears what the reader found when it opened a message: every change moves the
 //! count of key changes, and the reader opens a message again when that has moved.
 
+use email_crypto::openpgp::Fingerprint;
 use jiff::Timestamp;
 use mail_client::Client;
 use mail_client::Vault;
-use mail_domain::{Fingerprint, PgpKey, SecretHeld};
+use mail_domain::{PgpKey, SecretHeld};
 use std::path::{Path, PathBuf};
 
 use super::certs::CertJob;

@@ -99,10 +99,10 @@ pub fn import_identity(
         .iter()
         .find_map(|email| identity_for(store, email))
         .ok_or_else(|| SmimeError::NotYours {
-            fingerprint: to_domain::cert_fingerprint(identity.cert().fingerprint()),
+            fingerprint: identity.cert().fingerprint(),
             addresses: emails.clone(),
         })?;
-    let fingerprint = to_domain::cert_fingerprint(identity.cert().fingerprint());
+    let fingerprint = identity.cert().fingerprint();
     mail_runtime::smime::keep_private_key(secrets, owner.account, fingerprint, identity.key())?;
     let mut record =
         to_domain::smime_cert(identity.cert(), identity.chain(), CertSource::Identity, now);
@@ -124,7 +124,7 @@ pub fn import_identity(
 
 /// A certificate named by its fingerprint, or by an address it is for.
 pub fn find(store: &SqliteStore, named: &str) -> Result<SmimeCert, SmimeError> {
-    if let Ok(fingerprint) = named.parse::<CertFingerprint>() {
+    if let Ok(fingerprint) = parse_cert_fingerprint(named) {
         return store
             .smime_cert(fingerprint)?
             .ok_or_else(|| SmimeError::NoCert(named.to_owned()));
@@ -144,7 +144,7 @@ pub fn export(cert: &SmimeCert) -> Result<String, SmimeError> {
 /// Trust a certificate as an anchor of the user's own, or take that back.
 pub fn trust(
     store: &SqliteStore,
-    fingerprint: CertFingerprint,
+    fingerprint: smime::Fingerprint,
     trust: KeyTrust,
 ) -> Result<(), SmimeError> {
     store.set_smime_trust(fingerprint, trust)?;

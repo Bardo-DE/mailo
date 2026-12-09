@@ -1,141 +1,28 @@
 //! OpenPGP as product vocabulary: which key, whose, how far it is trusted, and
 //! what reading a protected message found.
 //!
-//! No cryptography here. The keys themselves are parsed, made and used in `mail-mime`, where
-//! the OpenPGP implementation lives; the store keeps [`PgpKey`] rows, the OS keyring keeps the
-//! secret halves ([`crate::signing::SigningKeyRef`]), and these types are what passes between
-//! them.
+//! No cryptography here. The keys themselves are parsed, made and used in `email-crypto`, which
+//! also names them (`email_crypto::openpgp::Fingerprint` and `KeyId`, stored as upper-case hex
+//! text); the store keeps [`PgpKey`] rows, the OS keyring keeps the secret halves
+//! ([`crate::signing::SigningKeyRef`]), and these types are what passes between them.
 
 use crate::error::ParseFingerprintError;
+use email_crypto::Coverage;
+use email_crypto::openpgp::{Fingerprint, KeyId};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
-use std::fmt;
-use std::str::FromStr;
 
-/// An OpenPGP key's fingerprint: what names a key everywhere in this client.
+/// A key fingerprint as a person writes it: hex in either case, with any spaces removed —
+/// GnuPG prints fingerprints in groups.
 ///
-/// Two lengths, because the key version decides the hash — SHA-1 for version 4, SHA-256 for
-/// version 6 (RFC 9580 §5.5.4) — and a fingerprint of the wrong length names no key at all.
-/// Written as upper-case hex, which is how every OpenPGP tool prints one, and stored that way.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
-pub enum Fingerprint {
-    V4([u8; 20]),
-    V6([u8; 32]),
-}
-
-impl Fingerprint {
-    /// The fingerprint's bytes.
-    pub fn as_bytes(&self) -> &[u8] {
-        match self {
-            Fingerprint::V4(bytes) => bytes,
-            Fingerprint::V6(bytes) => bytes,
-        }
-    }
-
-    /// From raw bytes, by their length. `None` for any other length.
-    pub fn from_bytes(bytes: &[u8]) -> Option<Fingerprint> {
-        match bytes.len() {
-            20 => bytes.try_into().ok().map(Fingerprint::V4),
-            32 => bytes.try_into().ok().map(Fingerprint::V6),
-            _ => None,
-        }
-    }
-
-    /// The short id a message names this key by in its encryption and signature packets.
-    ///
-    /// The last eight bytes of a version 4 fingerprint, and the first eight of a version 6 one
-    /// (RFC 9580 §5.5.4.2, §5.5.4.3).
-    pub fn key_id(&self) -> KeyId {
-        let bytes = self.as_bytes();
-        let window = match self {
-            Fingerprint::V4(_) => &bytes[12..20],
-            Fingerprint::V6(_) => &bytes[..8],
-        };
-        let mut id = [0u8; 8];
-        id.copy_from_slice(window);
-        KeyId(id)
-    }
-}
-
-impl fmt::Display for Fingerprint {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&hex::encode_upper(self.as_bytes()))
-    }
-}
-
-impl FromStr for Fingerprint {
-    type Err = ParseFingerprintError;
-
-    /// Hex, in either case, with any spaces removed — GnuPG prints fingerprints in groups.
-    fn from_str(text: &str) -> Result<Self, Self::Err> {
-        let bytes = unhex(text)?;
-        Fingerprint::from_bytes(&bytes).ok_or_else(|| ParseFingerprintError::WrongLength {
-            text: text.to_owned(),
-            what: "40- or 64-digit fingerprint",
-        })
-    }
-}
-
-impl TryFrom<String> for Fingerprint {
-    type Error = ParseFingerprintError;
-    fn try_from(text: String) -> Result<Self, Self::Error> {
-        text.parse()
-    }
-}
-
-impl From<Fingerprint> for String {
-    fn from(fingerprint: Fingerprint) -> String {
-        fingerprint.to_string()
-    }
-}
-
-/// The eight-byte id a message uses to say which key it was encrypted to or signed by.
-///
-/// Not an identity: two keys can share one. Used only to find candidates, which the signature
-/// or the decryption then proves or rules out.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
-pub struct KeyId(pub [u8; 8]);
-
-impl KeyId {
-    /// The all-zero id an anonymous recipient is written with (RFC 9580 §5.1.1).
-    pub fn is_wildcard(&self) -> bool {
-        self.0 == [0; 8]
-    }
-}
-
-impl fmt::Display for KeyId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&hex::encode_upper(self.0))
-    }
-}
-
-impl FromStr for KeyId {
-    type Err = ParseFingerprintError;
-    fn from_str(text: &str) -> Result<Self, Self::Err> {
-        let bytes = unhex(text)?;
-        let id: [u8; 8] = bytes
-            .try_into()
-            .map_err(|_| ParseFingerprintError::WrongLength {
-                text: text.to_owned(),
-                what: "16-digit key id",
-            })?;
-        Ok(KeyId(id))
-    }
-}
-
-impl TryFrom<String> for KeyId {
-    type Error = ParseFingerprintError;
-    fn try_from(text: String) -> Result<Self, Self::Error> {
-        text.parse()
-    }
-}
-
-impl From<KeyId> for String {
-    fn from(id: KeyId) -> String {
-        id.to_string()
-    }
+/// What the store keeps is read strictly, with `str::parse`; this is for what is typed or
+/// pasted.
+pub fn parse_fingerprint(text: &str) -> Result<Fingerprint, ParseFingerprintError> {
+    let bytes = unhex(text)?;
+    Fingerprint::from_bytes(&bytes).ok_or_else(|| ParseFingerprintError::WrongLength {
+        text: text.to_owned(),
+        what: "40- or 64-digit fingerprint",
+    })
 }
 
 fn unhex(text: &str) -> Result<Vec<u8>, ParseFingerprintError> {
@@ -322,17 +209,6 @@ impl SecretHeld {
     }
 }
 
-/// How much of a message a signature covers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Coverage {
-    /// The whole body the reader shows.
-    Whole,
-    /// Only part of it: a signed part beside unsigned ones — a mailing list's footer, text
-    /// around an inline signed block. The unsigned rest could say anything.
-    Part,
-}
-
 /// What checking a message's signature found.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "v", rename_all = "snake_case")]
@@ -378,7 +254,7 @@ mod tests {
         let at = Timestamp::from_second(1_700_000_000 + seen).unwrap();
         PgpKey {
             fingerprint: Fingerprint::V4([7; 20]),
-            key_ids: vec![KeyId([7; 8])],
+            key_ids: vec![KeyId::from([7; 8])],
             user_ids: vec![format!("user {seen}")],
             emails: vec!["a@example.test".to_owned()],
             key: bytes.to_vec(),
@@ -393,31 +269,21 @@ mod tests {
     }
 
     #[test]
-    fn fingerprints_read_back_from_what_they_print() {
+    fn fingerprints_are_read_as_a_person_writes_them() {
         const CASES: &[&str] = &[
             "0123456789ABCDEF0123456789ABCDEF01234567",
             "0123 4567 89ab cdef 0123  4567 89AB CDEF 0123 4567",
         ];
         for text in CASES {
-            let fp: Fingerprint = text.parse().unwrap();
+            let fp = parse_fingerprint(text).unwrap();
             assert_eq!(
                 fp.to_string(),
                 "0123456789ABCDEF0123456789ABCDEF01234567",
                 "{text}"
             );
         }
-        assert!("0123".parse::<Fingerprint>().is_err());
-        assert!(
-            "zz23456789ABCDEF0123456789ABCDEF01234567"
-                .parse::<Fingerprint>()
-                .is_err()
-        );
-    }
-
-    #[test]
-    fn a_v4_key_id_is_the_fingerprints_tail() {
-        let fp: Fingerprint = "0123456789ABCDEF0123456789ABCDEF01234567".parse().unwrap();
-        assert_eq!(fp.key_id().to_string(), "89ABCDEF01234567");
+        assert!(parse_fingerprint("0123").is_err());
+        assert!(parse_fingerprint("zz23456789ABCDEF0123456789ABCDEF01234567").is_err());
     }
 
     #[test]

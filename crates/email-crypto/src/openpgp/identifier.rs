@@ -8,7 +8,8 @@ use std::str::FromStr;
 ///
 /// Two lengths, because the key version decides the hash: SHA-1 for version 4, SHA-256 for
 /// version 6. A fingerprint of any other length names no key at all. Printed as upper-case hex,
-/// as every OpenPGP tool prints one, and read back from hex by [`FromStr`].
+/// as every OpenPGP tool prints one, and read back from hex by [`FromStr`]. With the `serde`
+/// feature it is written and read as that text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum Fingerprint {
@@ -102,7 +103,7 @@ impl fmt::LowerHex for Fingerprint {
 ///
 /// Not an identity: two keys can share one. It finds candidates, which the signature or the
 /// decryption then proves or rules out. Printed as upper-case hex, and read back by
-/// [`FromStr`].
+/// [`FromStr`]. With the `serde` feature it is written and read as that text.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct KeyId([u8; 8]);
 
@@ -162,6 +163,11 @@ impl fmt::LowerHex for KeyId {
     }
 }
 
+#[cfg(feature = "serde")]
+crate::text::serde_as_text!(Fingerprint);
+#[cfg(feature = "serde")]
+crate::text::serde_as_text!(KeyId);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -191,5 +197,34 @@ mod tests {
         let id: KeyId = "89abcdef01234567".parse().unwrap();
         assert_eq!(id, fp.key_id());
         assert!("zz".parse::<KeyId>().is_err());
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn ids_are_stored_as_upper_case_hex_text() {
+        let fp = Fingerprint::V4([0xAB; 20]);
+        assert_eq!(
+            serde_json::to_string(&fp).unwrap(),
+            format!("\"{}\"", "AB".repeat(20))
+        );
+        let long = Fingerprint::V6([0x01; 32]);
+        assert_eq!(
+            serde_json::to_string(&long).unwrap(),
+            format!("\"{}\"", "01".repeat(32))
+        );
+        let id = KeyId::from([0x12; 8]);
+        assert_eq!(serde_json::to_string(&id).unwrap(), "\"1212121212121212\"");
+        let text = serde_json::to_string(&fp).unwrap();
+        assert_eq!(serde_json::from_str::<Fingerprint>(&text).unwrap(), fp);
+        assert_eq!(
+            serde_json::from_str::<Fingerprint>(&format!("\"{}\"", "ab".repeat(20))).unwrap(),
+            fp
+        );
+        assert_eq!(
+            serde_json::from_str::<KeyId>("\"1212121212121212\"").unwrap(),
+            id
+        );
+        assert!(serde_json::from_str::<Fingerprint>("\"0123\"").is_err());
+        assert!(serde_json::from_str::<KeyId>("\"zz\"").is_err());
     }
 }

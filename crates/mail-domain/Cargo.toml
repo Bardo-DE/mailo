@@ -20,6 +20,8 @@ serde.workspace = true
 jiff.workspace = true
 uuid.workspace = true
 thiserror.workspace = true
+# What names a key or a certificate, and what a signature covers: `email-crypto`'s plain types, with no format on.
+email-crypto = { workspace = true, features = ["serde"] }
 url.workspace = true
 toml.workspace = true
 # Fingerprints and digests as hex (`pgp.rs`, `smime.rs`, `message.rs`).

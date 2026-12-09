@@ -8,7 +8,8 @@
 
 use super::autocrypt::{Header, gossip_of};
 use super::keys::find;
-use super::{Fingerprint, KeyId, Keys, PublicKey, Unlocking, convert_fingerprint, convert_key_id};
+use super::rpgp::{convert_fingerprint, convert_key_id};
+use super::{Fingerprint, KeyId, Keys, PublicKey, Unlocking};
 use crate::entity::{Entity, MAX_DEPTH, crlf, is_content_field};
 use crate::{Coverage, Limits, Result};
 use email_headers::header::{field_name, fields, is_named};

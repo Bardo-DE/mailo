@@ -1,28 +1,11 @@
-//! Autocrypt Level 1 headers: `Autocrypt:` on the outside of a message, `Autocrypt-Gossip:`
-//! inside an encrypted one.
-//!
-//! A header is `attribute=value` pairs separated by `;`: `addr`, optionally `prefer-encrypt`,
-//! and `keydata`, the sender's public key in base64. An attribute whose name begins with `_` is
-//! optional and ignored; any other unknown attribute makes the whole header unusable, which is
-//! how the spec leaves room to add critical ones later.
+//! The header itself: read from a message, written into one.
 
-use super::keys::{Key, PublicKey, read_keys};
+use super::PreferEncrypt;
 use crate::entity::Entity;
+use crate::openpgp::keys::{Key, PublicKey, read_keys};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use email_headers::header::{field_value, fields, is_named, split_head};
-
-/// What an Autocrypt header's `prefer-encrypt` attribute says (Autocrypt Level 1, "The
-/// Autocrypt Header").
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum PreferEncrypt {
-    /// No `prefer-encrypt` attribute, or one with a value the specification does not define.
-    #[default]
-    NoPreference,
-    /// `prefer-encrypt=mutual`: encrypt by default when both sides said so.
-    Mutual,
-}
 
 /// One usable Autocrypt or Autocrypt-Gossip header.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,7 +83,7 @@ impl Header {
 }
 
 /// Every usable `Autocrypt-Gossip:` header in a header block — the decrypted part's.
-pub(super) fn gossip_of(head: &[u8]) -> Vec<Header> {
+pub(crate) fn gossip_of(head: &[u8]) -> Vec<Header> {
     fields(head)
         .into_iter()
         .filter(|field| is_named(field, "Autocrypt-Gossip"))

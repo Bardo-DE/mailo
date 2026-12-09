@@ -19,6 +19,7 @@ authors = ["Po Hsuan Lai <pohsuanlai0208@gmail.com>"]
 mail-core = { workspace = true, features = ["pdf", "keyring"] }
 mail-agent = { workspace = true, features = ["desktop"] }
 mail-domain.workspace = true
+email-crypto.workspace = true
 mail-accounts.workspace = true
 mail-logic.workspace = true
 mail-client.workspace = true

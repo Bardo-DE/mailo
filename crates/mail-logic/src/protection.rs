@@ -5,8 +5,9 @@
 //! The answers are typed: which protection a message carries, what was checked, the body it was
 //! opened to. The words for them are the front-end's.
 
+use email_crypto::openpgp::Fingerprint;
 use mail_domain::{
-    Encryption, Fingerprint, PgpKey, SmimeCert, SmimeEncryption, SmimeVerification, Verification,
+    Encryption, PgpKey, SmimeCert, SmimeEncryption, SmimeVerification, Verification,
 };
 use mail_mime::Parsed;
 

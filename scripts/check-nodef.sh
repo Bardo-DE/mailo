@@ -25,8 +25,8 @@ for crate in mailo-domain mailo-mime email-headers bimi email-crypto mailo-archi
   check -p "$crate" --no-default-features
 done
 
-# Each half of email-crypto alone, tests included (they are gated by the same features).
-for feature in openpgp smime; do
+# Each half of email-crypto alone, and its serde feature alone, tests included (they are gated by the same features).
+for feature in openpgp smime serde; do
   echo "nodef: email-crypto --features $feature"
   check -p email-crypto --no-default-features --features "$feature" --tests
 done

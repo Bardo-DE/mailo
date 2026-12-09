@@ -3,7 +3,8 @@
 
 use super::Inner;
 use crate::StoreError;
-use mail_domain::{AutocryptPeer, Fingerprint, KeyId, KeyTrust, PgpKey};
+use email_crypto::openpgp::{Fingerprint, KeyId};
+use mail_domain::{AutocryptPeer, KeyTrust, PgpKey};
 
 impl Inner {
     fn pgp_keys_where(&self, keep: impl Fn(&PgpKey) -> bool) -> Vec<PgpKey> {

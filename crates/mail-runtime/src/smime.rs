@@ -11,14 +11,14 @@ use crate::crypto::to_domain;
 use email_crypto::smime::{self, Certificate, Keys, PrivateKey};
 use jiff::Timestamp;
 use mail_domain::AccountId;
+use mail_domain::CertSource;
 use mail_domain::signing::{SigningKeyId, SigningKeyRef, SigningSecret};
-use mail_domain::{CertFingerprint, CertSource};
 use mail_net::Failure;
 use mail_secrets::Vault;
 use mail_store::Store;
 use std::sync::OnceLock;
 
-fn entry(account: AccountId, fingerprint: CertFingerprint) -> SigningKeyRef {
+fn entry(account: AccountId, fingerprint: smime::Fingerprint) -> SigningKeyRef {
     SigningKeyRef {
         account,
         key: SigningKeyId::Smime(fingerprint),
@@ -29,7 +29,7 @@ fn entry(account: AccountId, fingerprint: CertFingerprint) -> SigningKeyRef {
 pub fn private_key(
     secrets: &Vault,
     account: AccountId,
-    fingerprint: CertFingerprint,
+    fingerprint: smime::Fingerprint,
 ) -> Result<PrivateKey, RuntimeError> {
     match secrets.signing_key(&entry(account, fingerprint))? {
         SigningSecret::SmimeKey(pem) => {
@@ -48,7 +48,7 @@ pub fn private_key(
 pub fn keep_private_key(
     secrets: &Vault,
     account: AccountId,
-    fingerprint: CertFingerprint,
+    fingerprint: smime::Fingerprint,
     key: &PrivateKey,
 ) -> Result<(), RuntimeError> {
     let pem = key.to_pkcs8_pem()?;
@@ -62,7 +62,7 @@ pub fn keep_private_key(
 pub fn forget_private_key(
     secrets: &Vault,
     account: AccountId,
-    fingerprint: CertFingerprint,
+    fingerprint: smime::Fingerprint,
 ) -> Result<(), RuntimeError> {
     Ok(secrets.delete_signing_key(&entry(account, fingerprint))?)
 }

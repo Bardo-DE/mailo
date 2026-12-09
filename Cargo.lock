@@ -3102,6 +3102,8 @@ dependencies = [
  "pkcs8",
  "rand 0.8.8",
  "rsa",
+ "serde",
+ "serde_json",
  "sha1 0.10.7",
  "sha2 0.10.9",
  "signature",
@@ -5722,6 +5724,7 @@ dependencies = [
  "base-time",
  "base64 0.22.1",
  "dirs",
+ "email-crypto",
  "jiff",
  "keyring-core",
  "mail-net",
@@ -5748,6 +5751,7 @@ dependencies = [
  "atomic-write-file",
  "bitflags 2.13.2",
  "blake3",
+ "email-crypto",
  "hex",
  "jiff",
  "log",
@@ -5829,6 +5833,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "dioxus",
+ "email-crypto",
  "jiff",
  "keymap",
  "log",
@@ -5862,6 +5867,7 @@ dependencies = [
  "dioxus",
  "dioxus-native-dom",
  "dioxus-ssr",
+ "email-crypto",
  "image",
  "jiff",
  "keymap",
@@ -6024,6 +6030,7 @@ dependencies = [
 name = "mailo-domain"
 version = "0.1.0"
 dependencies = [
+ "email-crypto",
  "hex",
  "jiff",
  "mailo-domain",
@@ -6052,6 +6059,7 @@ name = "mailo-logic"
 version = "0.1.0"
 dependencies = [
  "aho-corasick",
+ "email-crypto",
  "email-headers",
  "jiff",
  "mailo-archive",

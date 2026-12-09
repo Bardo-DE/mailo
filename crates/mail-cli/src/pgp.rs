@@ -5,6 +5,8 @@
 //! the arguments, asks for a passphrase on the terminal, and says what happened.
 
 use super::usage::UsageError;
+use email_crypto::Coverage;
+use email_crypto::openpgp::Fingerprint;
 use jiff::Timestamp;
 use mail_core::Environment;
 use mail_core::error::CoreError;
@@ -185,7 +187,7 @@ pub fn parse(args: &[String]) -> Result<PgpCommand, UsageError> {
         "verify" => {
             let raw = arg(1, "a fingerprint")?;
             extra(2, &[])?;
-            let fingerprint = raw.parse().map_err(UsageError::PgpFingerprint)?;
+            let fingerprint = parse_fingerprint(&raw).map_err(UsageError::PgpFingerprint)?;
             Ok(PgpCommand::Verify { fingerprint })
         }
         other => Err(UsageError::UnknownCommand {
@@ -340,7 +342,8 @@ pub fn describe(protected: &Protected) -> String {
     }
     let part = |coverage: &Coverage| match coverage {
         Coverage::Whole => "",
-        Coverage::Part => " — only part of the message is signed; the rest could say anything",
+        // Anything less than the whole message is read as part of it.
+        _ => " — only part of the message is signed; the rest could say anything",
     };
     match &protected.verification {
         Verification::NoSignature => {}

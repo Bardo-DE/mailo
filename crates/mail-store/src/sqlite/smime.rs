@@ -7,7 +7,8 @@ use super::SqliteStore;
 use super::row::{from_time, json, time, to_json};
 use crate::StoreError;
 use crate::changes::Topics;
-use mail_domain::{CertFingerprint, KeyTrust, SmimeCert};
+use email_crypto::smime::Fingerprint;
+use mail_domain::{KeyTrust, SmimeCert};
 use rusqlite::{OptionalExtension, params};
 
 const CERT_COLUMNS: &str = "fingerprint, subject, issuer, serial, emails, not_before, not_after, \
@@ -37,10 +38,7 @@ impl SqliteStore {
         Ok(certs)
     }
 
-    pub(super) fn load_smime_cert(
-        &self,
-        fp: CertFingerprint,
-    ) -> Result<Option<SmimeCert>, StoreError> {
+    pub(super) fn load_smime_cert(&self, fp: Fingerprint) -> Result<Option<SmimeCert>, StoreError> {
         Ok(self
             .certs_where("WHERE fingerprint = ?1", &fp.to_string())?
             .into_iter()
@@ -71,7 +69,7 @@ impl SqliteStore {
 
     pub(super) fn write_smime_trust(
         &self,
-        fp: CertFingerprint,
+        fp: Fingerprint,
         trust: KeyTrust,
     ) -> Result<(), StoreError> {
         let changed = self.touch(Topics::KEYS).execute(
@@ -84,7 +82,7 @@ impl SqliteStore {
         Ok(())
     }
 
-    pub(super) fn remove_smime_cert(&self, fp: CertFingerprint) -> Result<bool, StoreError> {
+    pub(super) fn remove_smime_cert(&self, fp: Fingerprint) -> Result<bool, StoreError> {
         let changed = self.touch(Topics::KEYS).execute(
             "DELETE FROM smime_certs WHERE fingerprint = ?1",
             params![fp.to_string()],
@@ -136,7 +134,7 @@ fn read_cert(row: &rusqlite::Row<'_>) -> Result<SmimeCert, StoreError> {
     let fingerprint: String = row.get(0)?;
     Ok(SmimeCert {
         fingerprint: fingerprint
-            .parse::<CertFingerprint>()
+            .parse::<Fingerprint>()
             .map_err(|why| StoreError::Decode {
                 what: "smime_certs.fingerprint".to_owned(),
                 why: why.to_string(),

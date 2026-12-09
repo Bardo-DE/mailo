@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
+use email_crypto::openpgp::Fingerprint;
 use mail_client::testing::{SqliteStore, Store};
 use mail_domain::signing::{SigningKeyId, SigningKeyRef};
 use mail_domain::*;
@@ -16,8 +17,7 @@ use super::pgp_smime_tests::{PASSWORD, identity_file, trust_root, with_identity}
 use super::pgp_tests::{own_key, seams_with};
 use crate::ui::fixtures::smime_support::pki;
 use crate::ui::fixtures::{
-    Seen, acct_account, cert_fingerprint, click, dispatching, drain_seen, rebuild_into, seeded,
-    type_into,
+    Seen, acct_account, click, dispatching, drain_seen, rebuild_into, seeded, type_into,
 };
 use mail_ui_kit::pgp::certs::ordered;
 use mail_ui_kit::pgp::key_row::lifetime;
@@ -54,7 +54,7 @@ fn markup(dom: &VirtualDom) -> String {
 fn cert(fingerprint: u8, secret: SecretHeld) -> SmimeCert {
     let at = jiff::Timestamp::now();
     SmimeCert {
-        fingerprint: CertFingerprint([fingerprint; 32]),
+        fingerprint: email_crypto::smime::Fingerprint::from([fingerprint; 32]),
         subject: format!("CN=Cert {fingerprint}"),
         issuer: "CN=CA".to_owned(),
         serial: "01".to_owned(),
@@ -88,7 +88,7 @@ fn the_users_own_certificates_come_first() {
         cert(3, SecretHeld::Absent),
         cert(4, SecretHeld::Held),
     ]);
-    let order: Vec<u8> = listed.iter().map(|c| c.fingerprint.0[0]).collect();
+    let order: Vec<u8> = listed.iter().map(|c| c.fingerprint.as_bytes()[0]).collect();
     assert_eq!(order, [2, 4, 1, 3]);
 }
 
@@ -103,7 +103,7 @@ async fn certificates_are_listed_own_first_with_what_is_known_of_each() {
     // Mine, then the authorities its file carried, then the root imported first of all.
     let at_mine = page.find(&cert_short(mine.fingerprint)).unwrap();
     let at_root = page
-        .find(&cert_short(cert_fingerprint(pki().root.cert.fingerprint())))
+        .find(&cert_short(pki().root.cert.fingerprint()))
         .unwrap();
     assert!(at_mine < at_root, "{page}");
     assert!(page.contains("CN=Me"), "{page}");
@@ -198,7 +198,7 @@ async fn deleting_a_certificate_with_its_private_key_is_asked_again_first() {
 async fn a_certificate_is_trusted_and_the_trust_taken_back() {
     let (store, _dir) = seeded();
     let secrets = mail_client::Vault::in_memory();
-    let root = cert_fingerprint(pki().root.cert.fingerprint());
+    let root = pki().root.cert.fingerprint();
     mail_client::testing::core::smime::certs::import(
         &store,
         &secrets,
@@ -312,7 +312,7 @@ pub(in crate::ui) async fn drawn_states() -> String {
     settle(&mut dom, &mut asked).await;
     let mut page = markup(&dom);
     assert!(page.contains("keys-ask"), "{page}");
-    let root = cert_short(cert_fingerprint(pki().root.cert.fingerprint()));
+    let root = cert_short(pki().root.cert.fingerprint());
     let mut untrusted = pick(
         &mut dom,
         &seen,

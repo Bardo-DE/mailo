@@ -1,52 +1,22 @@
 //! Where mailo's vocabulary meets `email_crypto`'s.
 //!
-//! `email_crypto` reports facts in plain types named by the standards: a fingerprint, what a
-//! signature covers, what checking it found. `mail_domain` keeps mailo's own: the same facts as
-//! the store holds them and the windows show them, with what mailo adds (how far a key is trusted,
-//! where it came from). Every conversion between the two is here, and nowhere else.
+//! `email_crypto` reports facts in plain types named by the standards, and the names a program
+//! keeps — a fingerprint, a key id, what a signature covers, an Autocrypt preference — are its
+//! types in `mail_domain` too, so nothing here converts those. What is translated is what mailo
+//! adds or holds apart: the verdicts, which `mail_domain` keeps as plain exhaustive enums with
+//! how far the user trusts a key (where the crypto ones may grow), and the rows the store keeps
+//! for a key or a certificate, with where it came from and how far it is trusted.
 //!
-//! They are functions rather than `From` impls because neither type is this crate's, and a
-//! `mail_domain` that depended on `email_crypto` would close a cycle (`email_crypto` reads messages
-//! with `mail_mime`, which is built over `mail_domain`).
+//! They are functions rather than `From` impls because neither type is this crate's.
 //!
 //! The crypto enums may grow, so each conversion of one ends in an arm for what it does not know,
 //! and that arm is the cautious one: never a good signature, never a readable message.
 
 /// A `email_crypto` value as mailo's: what the store keeps and the reader shows.
 pub mod to_domain {
-    use email_crypto::{openpgp, smime};
+    use email_crypto::{Coverage, openpgp, smime};
     use jiff::Timestamp;
     use mail_domain as domain;
-
-    /// What a signature covers.
-    pub fn coverage(coverage: email_crypto::Coverage) -> domain::Coverage {
-        match coverage {
-            email_crypto::Coverage::Whole => domain::Coverage::Whole,
-            // Anything less than the whole message is read as part of it.
-            _ => domain::Coverage::Part,
-        }
-    }
-
-    /// An OpenPGP key's fingerprint.
-    pub fn fingerprint(fingerprint: openpgp::Fingerprint) -> domain::Fingerprint {
-        // A fingerprint is 20 or 32 bytes by construction; the zero one is for a length that
-        // `email_crypto` does not make.
-        domain::Fingerprint::from_bytes(fingerprint.as_bytes())
-            .unwrap_or(domain::Fingerprint::V4([0; 20]))
-    }
-
-    /// An OpenPGP key id.
-    pub fn key_id(id: openpgp::KeyId) -> domain::KeyId {
-        domain::KeyId(*id.as_bytes())
-    }
-
-    /// What an Autocrypt header's `prefer-encrypt` says.
-    pub fn prefer_encrypt(preference: openpgp::autocrypt::PreferEncrypt) -> domain::PreferEncrypt {
-        match preference {
-            openpgp::autocrypt::PreferEncrypt::Mutual => domain::PreferEncrypt::Mutual,
-            _ => domain::PreferEncrypt::NoPreference,
-        }
-    }
 
     /// What checking an OpenPGP signature found, with how far the user trusts the signer's key
     /// (`trust`, which only a signature that is good has a use for).
@@ -58,26 +28,17 @@ pub mod to_domain {
     ) -> domain::Verification {
         match verification {
             openpgp::Verification::NoSignature => domain::Verification::NoSignature,
-            openpgp::Verification::Good {
+            openpgp::Verification::Good { signer, coverage } => domain::Verification::Good {
                 signer,
-                coverage: c,
-            } => domain::Verification::Good {
-                signer: fingerprint(signer),
                 trust,
-                coverage: coverage(c),
+                coverage,
             },
-            openpgp::Verification::Bad { coverage: c } => domain::Verification::Bad {
-                coverage: coverage(c),
-            },
-            openpgp::Verification::UnknownKey {
-                issuer,
-                coverage: c,
-            } => domain::Verification::UnknownKey {
-                issuer: key_id(issuer),
-                coverage: coverage(c),
-            },
+            openpgp::Verification::Bad { coverage } => domain::Verification::Bad { coverage },
+            openpgp::Verification::UnknownKey { issuer, coverage } => {
+                domain::Verification::UnknownKey { issuer, coverage }
+            }
             _ => domain::Verification::Bad {
-                coverage: domain::Coverage::Part,
+                coverage: Coverage::Part,
             },
         }
     }
@@ -87,12 +48,8 @@ pub mod to_domain {
         match encryption {
             openpgp::Encryption::NotEncrypted => domain::Encryption::NotEncrypted,
             openpgp::Encryption::Decrypted => domain::Encryption::Decrypted,
-            openpgp::Encryption::CannotDecrypt { to } => domain::Encryption::CannotDecrypt {
-                to: to.into_iter().map(key_id).collect(),
-            },
-            openpgp::Encryption::Locked { key } => domain::Encryption::Locked {
-                key: fingerprint(key),
-            },
+            openpgp::Encryption::CannotDecrypt { to } => domain::Encryption::CannotDecrypt { to },
+            openpgp::Encryption::Locked { key } => domain::Encryption::Locked { key },
             openpgp::Encryption::Unreadable { why } => domain::Encryption::Unreadable { why },
             _ => domain::Encryption::Unreadable {
                 why: "an encryption this program does not know".to_owned(),
@@ -117,8 +74,8 @@ pub mod to_domain {
             }
         }
         domain::PgpKey {
-            fingerprint: fingerprint(cert.fingerprint()),
-            key_ids: cert.key_ids().into_iter().map(key_id).collect(),
+            fingerprint: cert.fingerprint(),
+            key_ids: cert.key_ids(),
             user_ids: cert.user_ids(),
             emails,
             key: cert.to_bytes(),
@@ -130,11 +87,6 @@ pub mod to_domain {
             created: Some(cert.created_at()),
             expires: cert.expires_at(),
         }
-    }
-
-    /// An S/MIME certificate's fingerprint.
-    pub fn cert_fingerprint(fingerprint: smime::Fingerprint) -> domain::CertFingerprint {
-        domain::CertFingerprint(*fingerprint.as_bytes())
     }
 
     /// Why a certificate is not believed. One this does not know is an untrusted one.
@@ -172,36 +124,30 @@ pub mod to_domain {
     pub fn smime_verification(verification: smime::Verification) -> domain::SmimeVerification {
         match verification {
             smime::Verification::NoSignature => domain::SmimeVerification::NoSignature,
-            smime::Verification::Good {
-                signer,
-                coverage: c,
-            } => domain::SmimeVerification::Good {
-                signer: cert_fingerprint(signer),
-                coverage: coverage(c),
-            },
+            smime::Verification::Good { signer, coverage } => {
+                domain::SmimeVerification::Good { signer, coverage }
+            }
             smime::Verification::Doubtful {
                 signer,
                 problems,
-                coverage: c,
+                coverage,
             } => domain::SmimeVerification::Doubtful {
-                signer: cert_fingerprint(signer),
+                signer,
                 problems: problems.into_iter().map(cert_problem).collect(),
-                coverage: coverage(c),
+                coverage,
             },
-            smime::Verification::Bad { why, coverage: c } => domain::SmimeVerification::Bad {
+            smime::Verification::Bad { why, coverage } => domain::SmimeVerification::Bad {
                 why: bad_signature(why),
-                coverage: coverage(c),
+                coverage,
             },
-            smime::Verification::UnknownSigner { coverage: c } => {
-                domain::SmimeVerification::UnknownSigner {
-                    coverage: coverage(c),
-                }
+            smime::Verification::UnknownSigner { coverage } => {
+                domain::SmimeVerification::UnknownSigner { coverage }
             }
             _ => domain::SmimeVerification::Bad {
                 why: domain::BadSignature::Malformed {
                     why: "a verdict this program does not know".to_owned(),
                 },
-                coverage: domain::Coverage::Part,
+                coverage: Coverage::Part,
             },
         }
     }
@@ -233,7 +179,7 @@ pub mod to_domain {
         now: Timestamp,
     ) -> domain::SmimeCert {
         domain::SmimeCert {
-            fingerprint: cert_fingerprint(cert.fingerprint()),
+            fingerprint: cert.fingerprint(),
             subject: cert.subject(),
             issuer: cert.issuer(),
             serial: cert.serial(),

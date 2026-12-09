@@ -12,9 +12,10 @@ use ui_components::prelude::*;
 use ui_components::root::common::Common;
 
 use dioxus::prelude::*;
+use email_crypto::openpgp::Fingerprint;
 use jiff::Timestamp;
 use mail_client::Client;
-use mail_domain::{Draft, Fingerprint};
+use mail_domain::Draft;
 
 use mail_client::pgp::PgpError;
 use mail_client::smime::SmimeError;

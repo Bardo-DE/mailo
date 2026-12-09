@@ -39,12 +39,16 @@ assert!(matches!(opened.verification, Verification::Good { .. }));
 ## Features
 
 None is on by default; the crypto stack is about twenty crates, so a dependent names the half it
-uses.
+uses. With none on, the plain types a program keeps are still there: `openpgp::Fingerprint`,
+`openpgp::KeyId`, `openpgp::autocrypt::PreferEncrypt`, `smime::Fingerprint` and `Coverage`.
 
 - `openpgp`: keys, `sign`, `encrypt`, `sign_and_encrypt` and `open` for PGP/MIME and inline PGP
   (rPGP), Autocrypt, and Web Key Directory addresses.
 - `smime`: the same with S/MIME (CMS) and PKCS#12 identities. Independent of `openpgp`.
 - `vmc`: the BIMI Verified Mark Certificate check. Brings `smime` in.
+- `serde`: `Serialize` and `Deserialize` for those plain types. The fingerprints and the key id
+  are written as upper-case hex text and read back from hex in either case; `Coverage` and
+  `PreferEncrypt` as snake_case names. Needs neither format.
 - `testing`: throwaway certificate authorities and fixtures for tests. Test-only and outside
   semver: its items may change in any release.
 

@@ -10,13 +10,14 @@ use std::time::Duration;
 
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
+use email_crypto::openpgp::Fingerprint;
 use mail_client::testing::{SqliteStore, Store};
 use mail_domain::signing::{SigningKeyId, SigningKeyRef};
 use mail_domain::*;
 
 use super::pgp_tests::{own_key, seams_with, someone_elses};
 use crate::ui::fixtures::{
-    Seen, click, dispatching, drain_seen, later, pgp_fingerprint, rebuild_into, right_click, seeded,
+    Seen, click, dispatching, drain_seen, later, rebuild_into, right_click, seeded,
 };
 use mail_ui_kit::pgp::keys::{KeysPage, Whose, ordered};
 use mail_ui_kit::pgp::short;
@@ -390,10 +391,7 @@ async fn generate_verify_and_import_go_through_the_keyring_handed_in() {
     // Someone else's key, from Other Keys' Import: the second page's.
     let mut imported = click(&mut dom, seen.all("aria-label", "Import from a file…")[1]);
     settle(&mut dom, &mut imported).await;
-    let theirs = store
-        .pgp_key(pgp_fingerprint(bea.fingerprint()))
-        .unwrap()
-        .unwrap();
+    let theirs = store.pgp_key(bea.fingerprint()).unwrap().unwrap();
 
     let all = seen.merge(made).merge(imported);
     let mut verified = pick(
@@ -405,11 +403,7 @@ async fn generate_verify_and_import_go_through_the_keyring_handed_in() {
     .await;
     settle(&mut dom, &mut verified).await;
     assert_eq!(
-        store
-            .pgp_key(pgp_fingerprint(bea.fingerprint()))
-            .unwrap()
-            .unwrap()
-            .trust,
+        store.pgp_key(bea.fingerprint()).unwrap().unwrap().trust,
         KeyTrust::Verified
     );
 }

@@ -5,6 +5,8 @@
 //! arguments, asks for a PKCS#12 password on the terminal, and says what happened.
 
 use super::usage::UsageError;
+use email_crypto::Coverage;
+use email_crypto::smime::Fingerprint;
 use jiff::Timestamp;
 use mail_core::Environment;
 use mail_core::error::CoreError;
@@ -42,7 +44,7 @@ pub enum SmimeCommand {
     },
     /// Trust a certificate as an anchor, or take that back.
     Trust {
-        fingerprint: CertFingerprint,
+        fingerprint: Fingerprint,
         trust: KeyTrust,
     },
     /// Open one message and say what its S/MIME protection is.
@@ -75,8 +77,8 @@ pub fn parse(args: &[String]) -> Result<SmimeCommand, UsageError> {
             None => Ok(rest),
         }
     };
-    let fingerprint = |raw: String| -> Result<CertFingerprint, UsageError> {
-        raw.parse().map_err(UsageError::SmimeFingerprint)
+    let fingerprint = |raw: String| -> Result<Fingerprint, UsageError> {
+        parse_cert_fingerprint(&raw).map_err(UsageError::SmimeFingerprint)
     };
     match verb.as_str() {
         "list" | "certs" => {
@@ -290,7 +292,8 @@ pub fn describe(protected: &Protected) -> String {
     }
     let part = |coverage: &Coverage| match coverage {
         Coverage::Whole => "",
-        Coverage::Part => " — only part of the message is signed; the rest could say anything",
+        // Anything less than the whole message is read as part of it.
+        _ => " — only part of the message is signed; the rest could say anything",
     };
     let who = protected
         .signer

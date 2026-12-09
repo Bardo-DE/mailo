@@ -276,7 +276,7 @@ mod tests {
             (
                 "locked",
                 Some(Look::Locked {
-                    key: mail_domain::Fingerprint::V4([7; 20]),
+                    key: email_crypto::openpgp::Fingerprint::V4([7; 20]),
                     tried: mail_ui_kit::pgp::Tried::Nothing,
                 }),
                 None,

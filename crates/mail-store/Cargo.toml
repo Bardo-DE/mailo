@@ -9,6 +9,8 @@ rust-version.workspace = true
 
 [dependencies]
 mail-domain.workspace = true
+# The names rows are keyed by (`Fingerprint`, `KeyId`), stored as the text they print as.
+email-crypto.workspace = true
 jiff.workspace = true
 log.workspace = true
 thiserror.workspace = true

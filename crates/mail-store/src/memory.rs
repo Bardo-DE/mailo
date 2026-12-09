@@ -117,11 +117,11 @@ struct Inner {
     /// Each account's messages learned as spam and as not spam.
     junk_totals: BTreeMap<AccountId, (u64, u64)>,
     /// OpenPGP public keys, by fingerprint.
-    pgp_keys: BTreeMap<mail_domain::Fingerprint, mail_domain::PgpKey>,
+    pgp_keys: BTreeMap<email_crypto::openpgp::Fingerprint, mail_domain::PgpKey>,
     /// Autocrypt peer state, by lower-cased address.
     autocrypt: BTreeMap<String, mail_domain::AutocryptPeer>,
     /// S/MIME certificates, by fingerprint.
-    smime_certs: BTreeMap<mail_domain::CertFingerprint, mail_domain::SmimeCert>,
+    smime_certs: BTreeMap<email_crypto::smime::Fingerprint, mail_domain::SmimeCert>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -965,7 +965,7 @@ impl Store for MemoryStore {
 
     fn pgp_key(
         &self,
-        fingerprint: mail_domain::Fingerprint,
+        fingerprint: email_crypto::openpgp::Fingerprint,
     ) -> Result<Option<mail_domain::PgpKey>, StoreError> {
         Ok(self.inner.borrow().pgp_keys.get(&fingerprint).cloned())
     }
@@ -976,7 +976,7 @@ impl Store for MemoryStore {
 
     fn pgp_keys_by_id(
         &self,
-        id: mail_domain::KeyId,
+        id: email_crypto::openpgp::KeyId,
     ) -> Result<Vec<mail_domain::PgpKey>, StoreError> {
         Ok(self.inner.borrow().pgp_keys_by_id(id))
     }
@@ -987,13 +987,16 @@ impl Store for MemoryStore {
 
     fn set_pgp_trust(
         &self,
-        fingerprint: mail_domain::Fingerprint,
+        fingerprint: email_crypto::openpgp::Fingerprint,
         trust: mail_domain::KeyTrust,
     ) -> Result<(), StoreError> {
         self.inner.borrow_mut().set_pgp_trust(fingerprint, trust)
     }
 
-    fn delete_pgp_key(&self, fingerprint: mail_domain::Fingerprint) -> Result<bool, StoreError> {
+    fn delete_pgp_key(
+        &self,
+        fingerprint: email_crypto::openpgp::Fingerprint,
+    ) -> Result<bool, StoreError> {
         Ok(self
             .inner
             .borrow_mut()
@@ -1021,7 +1024,7 @@ impl Store for MemoryStore {
 
     fn smime_cert(
         &self,
-        fingerprint: mail_domain::CertFingerprint,
+        fingerprint: email_crypto::smime::Fingerprint,
     ) -> Result<Option<mail_domain::SmimeCert>, StoreError> {
         Ok(self.inner.borrow().smime_certs.get(&fingerprint).cloned())
     }
@@ -1039,7 +1042,7 @@ impl Store for MemoryStore {
 
     fn set_smime_trust(
         &self,
-        fingerprint: mail_domain::CertFingerprint,
+        fingerprint: email_crypto::smime::Fingerprint,
         trust: mail_domain::KeyTrust,
     ) -> Result<(), StoreError> {
         self.inner.borrow_mut().set_smime_trust(fingerprint, trust)
@@ -1047,7 +1050,7 @@ impl Store for MemoryStore {
 
     fn delete_smime_cert(
         &self,
-        fingerprint: mail_domain::CertFingerprint,
+        fingerprint: email_crypto::smime::Fingerprint,
     ) -> Result<bool, StoreError> {
         Ok(self
             .inner
@@ -2525,7 +2528,7 @@ impl crate::learned::Held for Inner {
 
     fn pgp_key(
         &mut self,
-        fingerprint: mail_domain::Fingerprint,
+        fingerprint: email_crypto::openpgp::Fingerprint,
     ) -> Result<Option<mail_domain::PgpKey>, StoreError> {
         Ok(self.pgp_keys.get(&fingerprint).cloned())
     }
@@ -2536,7 +2539,7 @@ impl crate::learned::Held for Inner {
 
     fn smime_cert(
         &mut self,
-        fingerprint: mail_domain::CertFingerprint,
+        fingerprint: email_crypto::smime::Fingerprint,
     ) -> Result<Option<mail_domain::SmimeCert>, StoreError> {
         Ok(self.smime_certs.get(&fingerprint).cloned())
     }

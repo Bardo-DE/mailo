@@ -1,9 +1,10 @@
 //! S/MIME as product vocabulary: which certificate, whose, whether the user trusts it, and what
 //! reading a protected message found.
 //!
-//! No cryptography here. Certificates are parsed, checked and used in `mail-mime`, where the CMS
-//! implementation lives; the store keeps [`SmimeCert`] rows, the OS keyring keeps the private
-//! keys ([`crate::signing::SigningKeyRef`]), and these types are what passes between them.
+//! No cryptography here. Certificates are parsed, checked and used in `email-crypto`, which also
+//! names them (`email_crypto::smime::Fingerprint`, stored as upper-case hex text); the store
+//! keeps [`SmimeCert`] rows, the OS keyring keeps the private keys
+//! ([`crate::signing::SigningKeyRef`]), and these types are what passes between them.
 //!
 //! The shapes follow OpenPGP's ([`crate::pgp`]) so one badge can show either kind of
 //! protection: [`Coverage`], [`KeyTrust`] and [`SecretHeld`] are shared, and where the two
@@ -11,59 +12,32 @@
 //! when a chain of issuers vouches for it — S/MIME has its own type.
 
 use crate::error::ParseFingerprintError;
-use crate::pgp::{Coverage, KeyTrust, SecretHeld};
+use crate::pgp::{KeyTrust, SecretHeld};
+use email_crypto::Coverage;
+use email_crypto::smime::Fingerprint;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
-use std::fmt;
-use std::str::FromStr;
 
-/// A certificate's SHA-256 fingerprint: the hash of its DER encoding, which is what names a
-/// certificate everywhere in this client. Written as upper-case hex, as certificate viewers
-/// print one, and stored that way.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
-pub struct CertFingerprint(pub [u8; 32]);
-
-impl fmt::Display for CertFingerprint {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&hex::encode_upper(self.0))
+/// A certificate fingerprint as a person writes it: hex in either case, with spaces or colons
+/// between the bytes ignored — viewers print it both ways.
+///
+/// What the store keeps is read strictly, with `str::parse`; this is for what is typed or
+/// pasted.
+pub fn parse_cert_fingerprint(text: &str) -> Result<Fingerprint, ParseFingerprintError> {
+    let digits: Vec<u8> = text
+        .bytes()
+        .filter(|b| !b.is_ascii_whitespace() && *b != b':')
+        .collect();
+    if digits.len() != 64 {
+        return Err(ParseFingerprintError::WrongLength {
+            text: text.to_owned(),
+            what: "64-digit certificate fingerprint",
+        });
     }
-}
-
-impl FromStr for CertFingerprint {
-    type Err = ParseFingerprintError;
-
-    /// Hex in either case, with spaces or colons between the bytes ignored — viewers print it
-    /// both ways.
-    fn from_str(text: &str) -> Result<Self, Self::Err> {
-        let digits: Vec<u8> = text
-            .bytes()
-            .filter(|b| !b.is_ascii_whitespace() && *b != b':')
-            .collect();
-        if digits.len() != 64 {
-            return Err(ParseFingerprintError::WrongLength {
-                text: text.to_owned(),
-                what: "64-digit certificate fingerprint",
-            });
-        }
-        let mut out = [0u8; 32];
-        hex::decode_to_slice(&digits, &mut out)
-            .map_err(|_| ParseFingerprintError::NotHex(text.to_owned()))?;
-        Ok(CertFingerprint(out))
-    }
-}
-
-impl TryFrom<String> for CertFingerprint {
-    type Error = ParseFingerprintError;
-    fn try_from(text: String) -> Result<Self, Self::Error> {
-        text.parse()
-    }
-}
-
-impl From<CertFingerprint> for String {
-    fn from(fingerprint: CertFingerprint) -> String {
-        fingerprint.to_string()
-    }
+    let mut out = [0u8; 32];
+    hex::decode_to_slice(&digits, &mut out)
+        .map_err(|_| ParseFingerprintError::NotHex(text.to_owned()))?;
+    Ok(Fingerprint::from(out))
 }
 
 /// How a certificate came to be here. Part of how much to prefer it for an address.
@@ -93,7 +67,7 @@ impl CertSource {
 /// One X.509 certificate the client holds: the user's own, a correspondent's, or an issuer's.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SmimeCert {
-    pub fingerprint: CertFingerprint,
+    pub fingerprint: Fingerprint,
     /// The subject's distinguished name, as RFC 4514 writes it.
     pub subject: String,
     /// The issuer's distinguished name, likewise.
@@ -234,12 +208,12 @@ pub enum SmimeVerification {
     /// Signed by the certificate named, the signed bytes are the bytes here, and the certificate
     /// chains to a trust anchor, was valid, is for mail, and names the sender.
     Good {
-        signer: CertFingerprint,
+        signer: Fingerprint,
         coverage: Coverage,
     },
     /// The signed bytes are the bytes here, and the certificate falls short: each problem named.
     Doubtful {
-        signer: CertFingerprint,
+        signer: Fingerprint,
         problems: Vec<CertProblem>,
         coverage: Coverage,
     },
@@ -283,7 +257,7 @@ mod tests {
     fn cert(source: CertSource, seen: i64) -> SmimeCert {
         let at = Timestamp::from_second(1_700_000_000 + seen).unwrap();
         SmimeCert {
-            fingerprint: CertFingerprint([9; 32]),
+            fingerprint: Fingerprint::from([9; 32]),
             subject: "CN=A".to_owned(),
             issuer: "CN=CA".to_owned(),
             serial: "01".to_owned(),
@@ -301,9 +275,9 @@ mod tests {
     }
 
     #[test]
-    fn a_fingerprint_reads_back_from_what_it_prints_with_or_without_colons() {
+    fn a_fingerprint_is_read_as_a_person_writes_it_with_or_without_colons() {
         let hex = "00112233445566778899AABBCCDDEEFF00112233445566778899AABBCCDDEEFF";
-        let fp: CertFingerprint = hex.parse().unwrap();
+        let fp = parse_cert_fingerprint(hex).unwrap();
         assert_eq!(fp.to_string(), hex);
         let colons = hex
             .as_bytes()
@@ -311,8 +285,8 @@ mod tests {
             .map(|c| std::str::from_utf8(c).unwrap().to_ascii_lowercase())
             .collect::<Vec<_>>()
             .join(":");
-        assert_eq!(colons.parse::<CertFingerprint>().unwrap(), fp);
-        assert!("0011".parse::<CertFingerprint>().is_err());
+        assert_eq!(parse_cert_fingerprint(&colons).unwrap(), fp);
+        assert!(parse_cert_fingerprint("0011").is_err());
     }
 
     #[test]

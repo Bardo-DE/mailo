@@ -23,7 +23,7 @@ use super::{Ask, PgpError, Protected, open_message};
 use crate::message::{Protection, Scheme};
 use crate::protect::Seal;
 use email_crypto::openpgp::autocrypt::{Header, PreferEncrypt};
-use email_crypto::openpgp::{self, PublicKey, Unlocking};
+use email_crypto::openpgp::{self, Fingerprint, PublicKey, Unlocking};
 use jiff::Timestamp;
 use mail_domain::*;
 use mail_mime::Parsed;

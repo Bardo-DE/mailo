@@ -2,6 +2,7 @@
 //! both protections, what `smime::check` says stands in the way is said in the warning bar, and
 //! a locked OpenPGP key is known by the send's typed error.
 
+use email_crypto::openpgp::Fingerprint;
 use mail_client::testing::Store;
 use rand::SeedableRng;
 
@@ -282,10 +283,7 @@ fn a_locked_openpgp_key_is_known_by_the_sends_typed_error() {
         jiff::Timestamp::now(),
     )
     .unwrap_err();
-    assert_eq!(
-        refused.locked(),
-        Some(crate::ui::fixtures::pgp_fingerprint(key.fingerprint()))
-    );
+    assert_eq!(refused.locked(), Some(key.fingerprint()));
 
     // Given one, and the wrong one, it is still that key: the window says "try again".
     let wrong = |_: Fingerprint| Some("not the words".to_owned());
@@ -298,10 +296,7 @@ fn a_locked_openpgp_key_is_known_by_the_sends_typed_error() {
         jiff::Timestamp::now(),
     )
     .unwrap_err();
-    assert_eq!(
-        refused.locked(),
-        Some(crate::ui::fixtures::pgp_fingerprint(key.fingerprint()))
-    );
+    assert_eq!(refused.locked(), Some(key.fingerprint()));
     assert!(queued_nothing(&store));
 }
 

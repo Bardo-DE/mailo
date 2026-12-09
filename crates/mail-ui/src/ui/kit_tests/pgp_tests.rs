@@ -9,7 +9,8 @@ use std::sync::Arc;
 
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
-use email_crypto::openpgp::{self, Options, PublicKey, SecretKey, Unlocking};
+use email_crypto::Coverage;
+use email_crypto::openpgp::{self, Fingerprint, KeyId, Options, PublicKey, SecretKey, Unlocking};
 use mail_client::message::{Looks, Read};
 use mail_client::testing::core::Arrival;
 use mail_client::testing::{SqliteStore, Store};
@@ -441,7 +442,7 @@ fn every_verdict_is_said_in_words_and_a_bad_one_is_unmissable() {
             protected(
                 Encryption::NotEncrypted,
                 Verification::UnknownKey {
-                    issuer: KeyId([0x12; 8]),
+                    issuer: KeyId::from([0x12; 8]),
                     coverage: Coverage::Part,
                 },
             ),
@@ -458,7 +459,7 @@ fn every_verdict_is_said_in_words_and_a_bad_one_is_unmissable() {
             "encrypted to someone else",
             protected(
                 Encryption::CannotDecrypt {
-                    to: vec![KeyId([0x34; 8])],
+                    to: vec![KeyId::from([0x34; 8])],
                 },
                 Verification::NoSignature,
             ),
@@ -677,11 +678,7 @@ fn locked(
         store,
         sealed(&raw, Operation::Encrypt, None, &[key.public()], seed + 2),
     );
-    (
-        message,
-        passphrase,
-        crate::ui::fixtures::pgp_fingerprint(key.fingerprint()),
-    )
+    (message, passphrase, key.fingerprint())
 }
 
 const ASKED: &str = "Passphrase for key";

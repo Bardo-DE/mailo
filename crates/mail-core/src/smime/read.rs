@@ -119,16 +119,13 @@ fn opened(
     let Some(opened) = smime::open(raw, &keys) else {
         return Ok(None);
     };
-    let signer = match &opened.signer {
-        Some(signer) => Some(
-            store
-                .smime_cert(to_domain::cert_fingerprint(signer.cert.fingerprint()))?
-                .unwrap_or_else(|| {
-                    to_domain::smime_cert(&signer.cert, &signer.chain, CertSource::Received, now)
-                }),
-        ),
-        None => None,
-    };
+    let signer =
+        match &opened.signer {
+            Some(signer) => Some(store.smime_cert(signer.cert.fingerprint())?.unwrap_or_else(
+                || to_domain::smime_cert(&signer.cert, &signer.chain, CertSource::Received, now),
+            )),
+            None => None,
+        };
     let readable = matches!(
         opened.encryption,
         smime::Encryption::Decrypted

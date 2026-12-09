@@ -8,8 +8,7 @@
 //! secret and neither can be mistaken for one.
 
 use crate::id::AccountId;
-use crate::pgp::Fingerprint;
-use crate::smime::CertFingerprint;
+use email_crypto::{openpgp, smime};
 use std::fmt;
 
 /// Which key, by the name its kind is known by everywhere else.
@@ -21,9 +20,9 @@ use std::fmt;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SigningKeyId {
     /// The OpenPGP key with this fingerprint.
-    OpenPgp(Fingerprint),
+    OpenPgp(openpgp::Fingerprint),
     /// The S/MIME certificate with this fingerprint.
-    Smime(CertFingerprint),
+    Smime(smime::Fingerprint),
     /// The key or token the privacy relay for remote images was set up with: one for the
     /// Profile. A secret like the others, and so kept where they are, never in the settings file.
     PrivacyRelay,

@@ -11,85 +11,30 @@
 //! content only ever leaves this module as the return value of [`open`] — it is the caller's to
 //! show and not to keep.
 
+// The names and the Autocrypt preference are plain values, there with no format on. Everything
+// else needs the `openpgp` feature.
 pub mod autocrypt;
 mod identifier;
+#[cfg(feature = "openpgp")]
 mod keys;
+#[cfg(feature = "openpgp")]
 mod open;
+#[cfg(feature = "openpgp")]
+mod rpgp;
+#[cfg(feature = "openpgp")]
 mod seal;
+#[cfg(feature = "openpgp")]
+mod unlocking;
+#[cfg(feature = "openpgp")]
+#[cfg_attr(docsrs, doc(cfg(feature = "openpgp")))]
 pub mod wkd;
 
 pub use identifier::{Fingerprint, KeyId};
+#[cfg(feature = "openpgp")]
 pub use keys::{Key, PublicKey, SecretKey, generate, read_keys, read_keys_with};
+#[cfg(feature = "openpgp")]
 pub use open::{Encryption, Opened, Verification, open, open_with, recipients};
+#[cfg(feature = "openpgp")]
 pub use seal::{Options, PROTECTED_HEADERS, encrypt, sign, sign_and_encrypt};
-
-use crate::{Error, Passphrase};
-
-/// A secret key offered for signing or decryption, with the passphrase to try on it.
-///
-/// The passphrase is empty for a key that has none, and for one whose passphrase has not been
-/// asked for yet — which [`open`] reports as [`Encryption::Locked`]. `Debug` prints the key's
-/// fingerprint and nothing secret.
-#[derive(Debug, Clone)]
-pub struct Unlocking {
-    key: SecretKey,
-    passphrase: Passphrase,
-}
-
-impl Unlocking {
-    /// `key`, to be unlocked with `passphrase`.
-    pub fn new(key: SecretKey, passphrase: impl Into<Passphrase>) -> Unlocking {
-        Unlocking {
-            key,
-            passphrase: passphrase.into(),
-        }
-    }
-
-    /// The secret key.
-    #[must_use]
-    pub fn key(&self) -> &SecretKey {
-        &self.key
-    }
-
-    /// The passphrase offered for it.
-    #[must_use]
-    pub fn passphrase(&self) -> &Passphrase {
-        &self.passphrase
-    }
-}
-
-/// The keys [`open`] may use.
-#[derive(Debug, Clone, Default)]
-#[non_exhaustive]
-pub struct Keys {
-    /// Public keys to check signatures against.
-    pub public: Vec<PublicKey>,
-    /// The user's secret keys that the message is encrypted to, from [`recipients`].
-    pub secret: Vec<Unlocking>,
-}
-
-impl Keys {
-    /// `public` keys to check signatures against, and `secret` keys to decrypt with.
-    #[must_use]
-    pub fn new(public: Vec<PublicKey>, secret: Vec<Unlocking>) -> Keys {
-        Keys { public, secret }
-    }
-}
-
-fn pgp_error(e: pgp::errors::Error) -> Error {
-    Error::openpgp(e.to_string())
-}
-
-fn convert_fingerprint(fp: &pgp::types::Fingerprint) -> Option<Fingerprint> {
-    Fingerprint::from_bytes(fp.as_bytes())
-}
-
-fn convert_key_id(id: &pgp::types::KeyId) -> KeyId {
-    let mut bytes = [0u8; 8];
-    // A key id is eight bytes by construction; a shorter slice leaves the rest zero.
-    let raw: &[u8] = id.as_ref();
-    for (to, from) in bytes.iter_mut().zip(raw) {
-        *to = *from;
-    }
-    KeyId::from(bytes)
-}
+#[cfg(feature = "openpgp")]
+pub use unlocking::{Keys, Unlocking};

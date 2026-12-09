@@ -6,7 +6,7 @@
 //! also holds the store's and the keyring's failures and so is not a caller's to name.
 
 use crate::{CallError, Fault};
-use mail_domain::Fingerprint;
+use email_crypto::openpgp::Fingerprint;
 use mail_logic::remedy::Remedy;
 
 /// `said` as a failure of no kind in particular, mended by `remedy` when there is one.

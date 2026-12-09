@@ -10,7 +10,7 @@ pub use mail_logic::protection::pgp::Protected;
 
 use super::keys::unlocking;
 use super::{Ask, PgpError, epoch};
-use email_crypto::openpgp::{self, Keys, PublicKey};
+use email_crypto::openpgp::{self, KeyId, Keys, PublicKey};
 use jiff::Timestamp;
 use mail_domain::*;
 use mail_runtime::crypto::to_domain;
@@ -111,7 +111,7 @@ fn opened(
     // The signer is only known once the message is open, so the certificates are fetched then:
     // by the issuer's key id, from the store, and the message checked again against them.
     if let openpgp::Verification::UnknownKey { issuer, .. } = &opened.verification {
-        let certs = certs_for(store, to_domain::key_id(*issuer))?;
+        let certs = certs_for(store, *issuer)?;
         if !certs.is_empty() {
             keys.public = certs;
             if let Some(again) = openpgp::open(raw, &keys) {
@@ -120,9 +120,7 @@ fn opened(
         }
     }
     let signer = match &opened.verification {
-        openpgp::Verification::Good { signer, .. } => {
-            store.pgp_key(to_domain::fingerprint(*signer))?
-        }
+        openpgp::Verification::Good { signer, .. } => store.pgp_key(*signer)?,
         _ => None,
     };
     let readable = matches!(
@@ -162,7 +160,6 @@ fn secrets_for(
     let Some(to) = openpgp::recipients(raw) else {
         return Ok(Vec::new());
     };
-    let to: Vec<KeyId> = to.into_iter().map(to_domain::key_id).collect();
     let mut held: Vec<PgpKey> = Vec::new();
     for id in &to {
         for key in store.pgp_keys_by_id(*id)? {

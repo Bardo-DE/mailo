@@ -3,13 +3,14 @@
 //! here are placeholders: the store keeps them and never reads them.
 
 use crate::support::*;
+use email_crypto::smime::Fingerprint;
 use mail_domain::id::new_account_id;
 use mail_domain::*;
 use mail_store::testing::{in_memory, seed_account, seed_identity_for};
 use mail_store::{MemoryStore, Store, StoreError};
 
-fn fp(byte: u8) -> CertFingerprint {
-    CertFingerprint([byte; 32])
+fn fp(byte: u8) -> Fingerprint {
+    Fingerprint::from([byte; 32])
 }
 
 fn cert(byte: u8, email: &str, source: CertSource, seen: i64, expires: i64) -> SmimeCert {
@@ -94,7 +95,7 @@ fn an_addresss_certificates_come_trusted_first_then_by_source_then_longest_valid
         stores.agree(|s| s.put_smime_cert((*c).clone()).unwrap());
     }
     stores.agree(|s| s.set_smime_trust(fp(4), KeyTrust::Verified).unwrap());
-    let order: Vec<CertFingerprint> = stores
+    let order: Vec<Fingerprint> = stores
         .agree(|s| s.smime_certs_for(address).unwrap())
         .into_iter()
         .map(|c| c.fingerprint)

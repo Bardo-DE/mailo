@@ -15,6 +15,7 @@ base-time.workspace = true
 account-provider.workspace = true
 account-oauth = { workspace = true, features = ["io"] }
 mail-domain.workspace = true
+email-crypto.workspace = true
 mail-net.workspace = true
 jiff.workspace = true
 thiserror.workspace = true

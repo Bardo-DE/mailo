@@ -4,6 +4,7 @@
 //! The facts are the ones `mailo show` prints (`cli::pgp::describe`,
 //! `cli::smime::describe`); the words are the window's.
 
+use email_crypto::Coverage;
 use mail_domain::*;
 
 use super::{grouped, short, who};

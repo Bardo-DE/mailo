@@ -6,6 +6,8 @@
 //! here are placeholders — the store keeps them and never reads them.
 
 use crate::support::*;
+use email_crypto::openpgp::autocrypt::PreferEncrypt;
+use email_crypto::openpgp::{Fingerprint, KeyId};
 use mail_domain::id::new_account_id;
 use mail_domain::*;
 use mail_store::testing::{in_memory, seed_account, seed_identity_for};
@@ -18,7 +20,7 @@ fn fp(byte: u8) -> Fingerprint {
 fn key(byte: u8, email: &str, source: KeySource, seen: i64) -> PgpKey {
     PgpKey {
         fingerprint: fp(byte),
-        key_ids: vec![fp(byte).key_id(), KeyId([byte ^ 0xFF; 8])],
+        key_ids: vec![fp(byte).key_id(), KeyId::from([byte ^ 0xFF; 8])],
         user_ids: vec![format!("Someone <{email}>")],
         emails: vec![email.to_ascii_lowercase()],
         key: vec![0x98, byte, byte],
@@ -62,7 +64,7 @@ fn a_key_round_trips_and_is_found_by_address_and_by_any_of_its_ids() {
     }
     assert!(
         stores
-            .agree(|s| s.pgp_keys_by_id(KeyId([9; 8])).unwrap())
+            .agree(|s| s.pgp_keys_by_id(KeyId::from([9; 8])).unwrap())
             .is_empty()
     );
     assert_eq!(stores.agree(|s| s.pgp_key(fp(2)).unwrap()), None);

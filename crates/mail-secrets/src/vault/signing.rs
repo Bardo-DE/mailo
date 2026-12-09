@@ -96,12 +96,17 @@ mod tests {
             })
         };
         assert_eq!(
-            named(SigningKeyId::OpenPgp(mail_domain::Fingerprint::V4([7; 20]))),
-            format!("openpgp:{}", mail_domain::Fingerprint::V4([7; 20]))
+            named(SigningKeyId::OpenPgp(
+                email_crypto::openpgp::Fingerprint::V4([7; 20])
+            )),
+            format!(
+                "openpgp:{}",
+                email_crypto::openpgp::Fingerprint::V4([7; 20])
+            )
         );
         assert_eq!(named(SigningKeyId::PrivacyRelay), "privacy-relay");
         assert!(
-            named(SigningKeyId::Smime(mail_domain::smime::CertFingerprint(
+            named(SigningKeyId::Smime(email_crypto::smime::Fingerprint::from(
                 [2; 32]
             )))
             .starts_with("smime:")

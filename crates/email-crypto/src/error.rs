@@ -64,13 +64,11 @@ impl Error {
     }
 
     /// OpenPGP data that does not hold together.
-    #[cfg(feature = "openpgp")]
     pub(crate) fn openpgp(why: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> Error {
         Error::malformed(Format::OpenPgp, why)
     }
 
     /// S/MIME data that does not hold together.
-    #[cfg(feature = "smime")]
     pub(crate) fn smime(why: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> Error {
         Error::malformed(Format::Smime, why)
     }

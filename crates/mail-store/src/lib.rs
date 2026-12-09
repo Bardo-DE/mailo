@@ -73,14 +73,15 @@ pub struct Ingested {
     pub keys_changed: bool,
 }
 
+use email_crypto::openpgp::{Fingerprint, KeyId};
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::{
-    AccountCaps, AutocryptPeer, BlobId, Change, Draft, DraftId, Filter, Fingerprint, Folder,
-    FolderContents, Import, Ingest, InviteAnswer, KeyId, KeyTrust, Label, MailboxRef, MailboxRole,
-    Message, MessageId, MessageKey, OutboxId, Page, Patch, PgpKey, ProtoOp, Query, ReceiptAnswer,
-    RemoteIntent, RemoteRef, Retry, Rule, RuleId, SendState, SmimeCert, SyncCursor, Template,
-    TemplateId, Term, Thread, ThreadId, ThreadSummary, Vacation, View, ViewId,
+    AccountCaps, AutocryptPeer, BlobId, Change, Draft, DraftId, Filter, Folder, FolderContents,
+    Import, Ingest, InviteAnswer, KeyTrust, Label, MailboxRef, MailboxRole, Message, MessageId,
+    MessageKey, OutboxId, Page, Patch, PgpKey, ProtoOp, Query, ReceiptAnswer, RemoteIntent,
+    RemoteRef, Retry, Rule, RuleId, SendState, SmimeCert, SyncCursor, Template, TemplateId, Term,
+    Thread, ThreadId, ThreadSummary, Vacation, View, ViewId,
 };
 
 /// One queued unit of remote work, with everything needed to retry or abandon it.
@@ -857,7 +858,7 @@ pub trait Store {
     /// One certificate by fingerprint.
     fn smime_cert(
         &self,
-        fingerprint: mail_domain::CertFingerprint,
+        fingerprint: email_crypto::smime::Fingerprint,
     ) -> Result<Option<SmimeCert>, StoreError>;
 
     /// The certificates for `address`, compared whole and without regard to case, best first:
@@ -873,14 +874,14 @@ pub trait Store {
     /// when there is no such certificate.
     fn set_smime_trust(
         &self,
-        fingerprint: mail_domain::CertFingerprint,
+        fingerprint: email_crypto::smime::Fingerprint,
         trust: KeyTrust,
     ) -> Result<(), StoreError>;
 
     /// Forget a certificate. `true` when there was one. Mail arriving later may bring it back.
     fn delete_smime_cert(
         &self,
-        fingerprint: mail_domain::CertFingerprint,
+        fingerprint: email_crypto::smime::Fingerprint,
     ) -> Result<bool, StoreError>;
 
     /// Autocomplete: the best `k` contacts with a word beginning with `typed`, best first.

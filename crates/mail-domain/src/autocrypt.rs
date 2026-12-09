@@ -8,20 +8,10 @@
 //! State" and "Updating Autocrypt Peer State from Key Gossip"); the keys themselves are
 //! [`crate::PgpKey`] rows the peer state points at by fingerprint.
 
-use crate::pgp::Fingerprint;
+use email_crypto::openpgp::Fingerprint;
+use email_crypto::openpgp::autocrypt::PreferEncrypt;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
-
-/// Whether a correspondent asked for encrypted replies.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PreferEncrypt {
-    /// No `prefer-encrypt` attribute, or one with a value the spec does not define.
-    #[default]
-    NoPreference,
-    /// `prefer-encrypt=mutual`: encrypt by default when both sides said so.
-    Mutual,
-}
 
 /// What this client knows about one correspondent's Autocrypt key.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

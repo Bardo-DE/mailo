@@ -3,7 +3,8 @@
 
 use super::Inner;
 use crate::StoreError;
-use mail_domain::{CertFingerprint, KeyTrust, SmimeCert};
+use email_crypto::smime::Fingerprint;
+use mail_domain::{KeyTrust, SmimeCert};
 
 impl Inner {
     pub(super) fn smime_certs_for(&self, address: &str) -> Vec<SmimeCert> {
@@ -29,7 +30,7 @@ impl Inner {
 
     pub(super) fn set_smime_trust(
         &mut self,
-        fp: CertFingerprint,
+        fp: Fingerprint,
         trust: KeyTrust,
     ) -> Result<(), StoreError> {
         let cert = self

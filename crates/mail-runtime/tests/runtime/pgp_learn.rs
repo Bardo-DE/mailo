@@ -22,11 +22,6 @@ fn day(n: i8) -> Timestamp {
         .timestamp()
 }
 
-/// The key's fingerprint, as the store names it.
-fn fp(key: &SecretKey) -> Fingerprint {
-    to_domain::fingerprint(key.fingerprint())
-}
-
 fn key_for(address: &str, seed: u64) -> SecretKey {
     openpgp::generate(
         &format!("Peer <{address}>"),
@@ -97,13 +92,13 @@ fn an_autocrypt_header_on_arriving_mail_keeps_the_senders_key() {
 
     let keys = store.pgp_keys_for("peer@example.test").unwrap();
     assert_eq!(keys.len(), 1);
-    assert_eq!(keys[0].fingerprint, fp(&peer));
+    assert_eq!(keys[0].fingerprint, peer.fingerprint());
     assert_eq!(keys[0].source, KeySource::Autocrypt);
     assert_eq!(keys[0].trust, KeyTrust::Unverified);
     let state = store.autocrypt_peer("peer@example.test").unwrap().unwrap();
-    assert_eq!(state.key, Some(fp(&peer)));
+    assert_eq!(state.key, Some(peer.fingerprint()));
     assert_eq!(state.autocrypt_timestamp, Some(day(5)));
-    assert_eq!(state.prefer_encrypt, mail_domain::PreferEncrypt::Mutual);
+    assert_eq!(state.prefer_encrypt, PreferEncrypt::Mutual);
 }
 
 #[test]
@@ -130,9 +125,9 @@ fn the_peer_state_follows_the_specs_order_rules_through_a_sync() {
         day(6),
     );
     let state = store.autocrypt_peer("peer@example.test").unwrap().unwrap();
-    assert_eq!(state.key, Some(fp(&first)));
+    assert_eq!(state.key, Some(first.fingerprint()));
     assert!(
-        store.pgp_key(fp(&second)).unwrap().is_none(),
+        store.pgp_key(second.fingerprint()).unwrap().is_none(),
         "the stale key is not kept"
     );
 
@@ -146,7 +141,7 @@ fn the_peer_state_follows_the_specs_order_rules_through_a_sync() {
     );
     let state = store.autocrypt_peer("peer@example.test").unwrap().unwrap();
     assert_eq!(state.last_seen, Some(day(8)));
-    assert_eq!(state.key, Some(fp(&first)));
+    assert_eq!(state.key, Some(first.fingerprint()));
 
     // A newer header replaces the key.
     arrive(
@@ -157,7 +152,7 @@ fn the_peer_state_follows_the_specs_order_rules_through_a_sync() {
         day(9),
     );
     let state = store.autocrypt_peer("peer@example.test").unwrap().unwrap();
-    assert_eq!(state.key, Some(fp(&second)));
+    assert_eq!(state.key, Some(second.fingerprint()));
 
     // A date in the future counts as the moment it arrived.
     let third = key_for("peer@example.test", 4);
@@ -225,7 +220,7 @@ fn gossip_is_kept_only_for_the_messages_own_recipients() {
     assert_eq!(kept.len(), 1);
     assert_eq!(kept[0].source, KeySource::Gossip);
     let state = store.autocrypt_peer("bea@example.test").unwrap().unwrap();
-    assert_eq!(state.gossip_key, Some(fp(&bea)));
+    assert_eq!(state.gossip_key, Some(bea.fingerprint()));
     assert_eq!(state.key, None, "gossip is not the peer's own header");
     assert!(
         store.pgp_keys_for("eve@example.test").unwrap().is_empty(),
@@ -240,17 +235,17 @@ fn a_secret_key_goes_into_the_keyring_whole_and_comes_back_out() {
     pgp::keep_secret_key(&secrets, acct_account(), &mine).unwrap();
     // A secret key has no `==` (comparing secrets is not offered); the same key is the same
     // fingerprint and the same armored text.
-    let back = pgp::secret_key(&secrets, acct_account(), fp(&mine)).unwrap();
+    let back = pgp::secret_key(&secrets, acct_account(), mine.fingerprint()).unwrap();
     assert_eq!(
         back.to_armored_string().unwrap(),
         mine.to_armored_string().unwrap()
     );
     // Named by the key, not the account: another account's identity with the same key finds it.
     let other = new_account_id();
-    let found = pgp::secret_key(&secrets, other, fp(&mine)).unwrap();
+    let found = pgp::secret_key(&secrets, other, mine.fingerprint()).unwrap();
     assert_eq!(found.public().fingerprint(), mine.public().fingerprint());
-    pgp::forget_secret_key(&secrets, acct_account(), fp(&mine)).unwrap();
-    assert!(pgp::secret_key(&secrets, acct_account(), fp(&mine)).is_err());
+    pgp::forget_secret_key(&secrets, acct_account(), mine.fingerprint()).unwrap();
+    assert!(pgp::secret_key(&secrets, acct_account(), mine.fingerprint()).is_err());
 }
 
 #[test]

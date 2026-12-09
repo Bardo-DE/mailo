@@ -1650,7 +1650,7 @@ impl Store for SqliteStore {
 
     fn pgp_key(
         &self,
-        fingerprint: mail_domain::Fingerprint,
+        fingerprint: email_crypto::openpgp::Fingerprint,
     ) -> Result<Option<mail_domain::PgpKey>, StoreError> {
         self.load_pgp_key(fingerprint)
     }
@@ -1661,7 +1661,7 @@ impl Store for SqliteStore {
 
     fn pgp_keys_by_id(
         &self,
-        id: mail_domain::KeyId,
+        id: email_crypto::openpgp::KeyId,
     ) -> Result<Vec<mail_domain::PgpKey>, StoreError> {
         self.load_pgp_keys_by_id(id)
     }
@@ -1672,13 +1672,16 @@ impl Store for SqliteStore {
 
     fn set_pgp_trust(
         &self,
-        fingerprint: mail_domain::Fingerprint,
+        fingerprint: email_crypto::openpgp::Fingerprint,
         trust: mail_domain::KeyTrust,
     ) -> Result<(), StoreError> {
         self.write_pgp_trust(fingerprint, trust)
     }
 
-    fn delete_pgp_key(&self, fingerprint: mail_domain::Fingerprint) -> Result<bool, StoreError> {
+    fn delete_pgp_key(
+        &self,
+        fingerprint: email_crypto::openpgp::Fingerprint,
+    ) -> Result<bool, StoreError> {
         self.remove_pgp_key(fingerprint)
     }
 
@@ -1699,7 +1702,7 @@ impl Store for SqliteStore {
 
     fn smime_cert(
         &self,
-        fingerprint: mail_domain::CertFingerprint,
+        fingerprint: email_crypto::smime::Fingerprint,
     ) -> Result<Option<mail_domain::SmimeCert>, StoreError> {
         self.load_smime_cert(fingerprint)
     }
@@ -1717,7 +1720,7 @@ impl Store for SqliteStore {
 
     fn set_smime_trust(
         &self,
-        fingerprint: mail_domain::CertFingerprint,
+        fingerprint: email_crypto::smime::Fingerprint,
         trust: mail_domain::KeyTrust,
     ) -> Result<(), StoreError> {
         self.write_smime_trust(fingerprint, trust)
@@ -1725,7 +1728,7 @@ impl Store for SqliteStore {
 
     fn delete_smime_cert(
         &self,
-        fingerprint: mail_domain::CertFingerprint,
+        fingerprint: email_crypto::smime::Fingerprint,
     ) -> Result<bool, StoreError> {
         self.remove_smime_cert(fingerprint)
     }

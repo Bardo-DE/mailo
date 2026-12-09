@@ -1,9 +1,10 @@
 //! Store failures.
 
+use email_crypto::openpgp::Fingerprint;
 use mail_domain::AccountId;
 use mail_domain::{
-    CertFingerprint, DraftId, Fingerprint, IdentityId, MessageId, Retry, Retryable, RuleId,
-    SignatureId, TemplateId, ThreadId, ViewId,
+    DraftId, IdentityId, MessageId, Retry, Retryable, RuleId, SignatureId, TemplateId, ThreadId,
+    ViewId,
 };
 use std::time::Duration;
 
@@ -58,7 +59,7 @@ pub enum StoreError {
     #[error("no OpenPGP key {0}")]
     NoPgpKey(Fingerprint),
     #[error("no S/MIME certificate {0}")]
-    NoSmimeCert(CertFingerprint),
+    NoSmimeCert(email_crypto::smime::Fingerprint),
     #[error("blob {0}: {1}")]
     Blob(String, String),
     /// A stored value no longer matches its type. Almost always a missing migration or a

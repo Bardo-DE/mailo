@@ -17,6 +17,8 @@ name = "mail_logic"
 
 [dependencies]
 mail-domain.workspace = true
+# The name of a key (`Fingerprint`) in the passphrase seam and the remedies; no format on.
+email-crypto.workspace = true
 # Reads a message's own headers (`X-Spam-Flag`); no I/O.
 mail-archive.workspace = true
 mail-editor.workspace = true

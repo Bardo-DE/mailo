@@ -5,7 +5,8 @@
 //! self-signature binding its user ids and subkeys verified when it was read, so nothing past
 //! this module holds a key whose parts were stitched together by someone else.
 
-use super::{Fingerprint, KeyId, convert_fingerprint, convert_key_id, pgp_error};
+use super::rpgp::{convert_fingerprint, convert_key_id, pgp_error};
+use super::{Fingerprint, KeyId};
 use crate::{Error, Limits, Passphrase, Result, Rng};
 use jiff::{SignedDuration, Timestamp};
 use pgp::composed::{

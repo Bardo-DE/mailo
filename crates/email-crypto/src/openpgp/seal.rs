@@ -12,9 +12,10 @@
 //! protected fields: the outer one is replaced as the message leaves, and an inner copy would
 //! disagree with it.
 
+use super::Unlocking;
 use super::autocrypt::Header;
 use super::keys::{PublicKey, live, newest, timestamp};
-use super::{Unlocking, pgp_error};
+use super::rpgp::pgp_error;
 use crate::entity::{Entity, crlf, is_content_field};
 use crate::{Error, ErrorKind, Result, Rng, Timestamp};
 use email_headers::header::{field_name, fields};

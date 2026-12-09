@@ -6,7 +6,8 @@
 //! `ui::remedy`).
 //! `mail-core` never names a command.
 
-use mail_domain::{Fingerprint, OAuthIssuer};
+use email_crypto::openpgp::Fingerprint;
+use mail_domain::OAuthIssuer;
 
 /// What a person can do about a pass that failed, when it is neither waiting nor signing in
 /// again: the one action the window offers beside the failure.

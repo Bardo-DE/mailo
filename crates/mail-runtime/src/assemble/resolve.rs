@@ -173,12 +173,10 @@ fn taught(frame: &Frame<'_>, parsed: &Parsed) -> Vec<Taught> {
             sighting: Sighting {
                 address: address.to_owned(),
                 at,
-                header: parsed.autocrypt.as_ref().map(|h| {
-                    (
-                        to_domain::fingerprint(h.key.fingerprint()),
-                        to_domain::prefer_encrypt(h.prefer_encrypt),
-                    )
-                }),
+                header: parsed
+                    .autocrypt
+                    .as_ref()
+                    .map(|h| (h.key.fingerprint(), h.prefer_encrypt)),
             },
             key: parsed
                 .autocrypt

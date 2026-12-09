@@ -17,6 +17,7 @@ testing = []
 
 [dependencies]
 mail-domain.workspace = true
+email-crypto.workspace = true
 mail-logic.workspace = true
 # Everything the window knows of mail: values read, commands made, servers asked, all through the
 # one client. No `mail-core`, `mail-store` or `mail-runtime`: a store is not something the window

@@ -16,10 +16,11 @@ use ui_components::root::common::Common;
 use ui_components::style::icon::family::PlateFamily;
 
 use dioxus::prelude::*;
+use email_crypto::smime::Fingerprint;
 use jiff::Timestamp;
 use mail_client::Client;
 use mail_client::Vault;
-use mail_domain::{CertFingerprint, CertSource, KeyTrust, SecretHeld, SmimeCert};
+use mail_domain::{CertSource, KeyTrust, SecretHeld, SmimeCert};
 
 use super::actions::{Act, Opened, RowActions, line};
 use super::key_row::Confirm;
@@ -51,7 +52,7 @@ pub enum CertJob {
     /// Import the identity file at this path with the password typed for it.
     ImportWith(PathBuf, Password),
     Save(SmimeCert),
-    Trust(CertFingerprint, KeyTrust),
+    Trust(Fingerprint, KeyTrust),
     Delete(SmimeCert, WithSecret),
 }
 

@@ -6,6 +6,7 @@
 use crate::sealed::{self, to};
 use crate::smime_support;
 
+use email_crypto::Coverage;
 use email_crypto::smime::{self as cms_smime, Certificate, Options};
 use mail_cli as cli;
 use mail_core::Arrival;
@@ -93,12 +94,7 @@ fn trust_root(store: &SqliteStore, secrets: &mail_core::Vault) {
         now(),
     )
     .unwrap();
-    smime::certs::trust(
-        store,
-        named(pki().root.cert.fingerprint()),
-        KeyTrust::Verified,
-    )
-    .unwrap();
+    smime::certs::trust(store, pki().root.cert.fingerprint(), KeyTrust::Verified).unwrap();
 }
 
 fn draft(store: &SqliteStore, mode: Option<Mode>, recipients: &[&str], bcc: &[&str]) -> Draft {
@@ -163,12 +159,6 @@ fn arrive(store: &SqliteStore, raw: Vec<u8>) -> Message {
 }
 
 /// A message from Bea to the user, sealed by Bea's client.
-/// A certificate's fingerprint as the store names it: the crypto crate's and the domain's print
-/// the same upper-case hex.
-fn named(fingerprint: impl std::fmt::Display) -> CertFingerprint {
-    fingerprint.to_string().parse().unwrap()
-}
-
 /// What `from_bea` is asked to do to a message.
 #[derive(Clone, Copy)]
 enum Operation {
@@ -201,7 +191,7 @@ mod identities {
         let file = me().to_pkcs12(PASSWORD, &mut rng(1)).unwrap();
         let imported = smime::certs::import(&store, &secrets, &file, &password, now()).unwrap();
         let mine = &imported[0].cert;
-        assert_eq!(mine.fingerprint, named(me().cert().clone().fingerprint()));
+        assert_eq!(mine.fingerprint, me().cert().clone().fingerprint());
         assert_eq!(mine.source, CertSource::Identity);
         assert_eq!(mine.secret, SecretHeld::Held);
         assert_eq!(mine.emails, vec![ME]);
@@ -325,7 +315,7 @@ mod identities {
         assert!(imported > before, "an import is a change");
         smime::certs::trust(
             &store,
-            named(bea().cert().clone().fingerprint()),
+            bea().cert().clone().fingerprint(),
             KeyTrust::Verified,
         )
         .unwrap();
@@ -357,7 +347,7 @@ mod sending {
         assert_eq!(
             opened.verification,
             SmimeVerification::Good {
-                signer: named(me().cert().clone().fingerprint()),
+                signer: me().cert().clone().fingerprint(),
                 coverage: Coverage::Whole
             }
         );
@@ -591,10 +581,7 @@ mod reading {
         arrive(&store, from_bea(Operation::Sign, &[], BODY));
         let learnt = smime::certs::find(&store, BEA).unwrap();
         assert_eq!(learnt.source, CertSource::Received);
-        assert_eq!(
-            learnt.fingerprint,
-            named(bea().cert().clone().fingerprint())
-        );
+        assert_eq!(learnt.fingerprint, bea().cert().clone().fingerprint());
         assert!(smime::epoch() > before, "a new certificate is a change");
         // Seen again, the same certificate changes nothing.
         let again = smime::epoch();
@@ -641,7 +628,7 @@ mod reading {
         assert_eq!(
             opened.verification,
             SmimeVerification::Good {
-                signer: named(bea().cert().clone().fingerprint()),
+                signer: bea().cert().clone().fingerprint(),
                 coverage: Coverage::Whole,
             }
         );
@@ -727,7 +714,7 @@ mod command_line {
     #[test]
     fn the_smime_verbs_parse_as_the_usage_says() {
         let _serial = serial();
-        let fp = named(me().cert().clone().fingerprint());
+        let fp = me().cert().clone().fingerprint();
         let cases: Vec<(Vec<&str>, cli::smime::SmimeCommand)> = vec![
             (vec!["list"], cli::smime::SmimeCommand::List),
             (

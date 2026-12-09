@@ -14,8 +14,9 @@ pub use mail_logic::protection::{Ask, WithSecret, no_passphrase};
 pub use read::{Protected, open_bytes, open_message};
 pub use seal::OpenPgp;
 
+use email_crypto::openpgp::Fingerprint;
 use jiff::Timestamp;
-use mail_domain::{Fingerprint, KeySource, PgpKey};
+use mail_domain::{KeySource, PgpKey};
 use mail_runtime::RuntimeError;
 use mail_runtime::crypto::to_domain;
 use mail_store::{SqliteStore, Store, StoreError};
@@ -99,9 +100,9 @@ impl PgpError {
 impl From<email_crypto::Error> for PgpError {
     fn from(e: email_crypto::Error) -> Self {
         if let email_crypto::ErrorKind::KeyLocked { fingerprint } = e.kind()
-            && let Ok(fingerprint) = fingerprint.parse::<email_crypto::openpgp::Fingerprint>()
+            && let Ok(fingerprint) = fingerprint.parse::<Fingerprint>()
         {
-            return PgpError::Locked(to_domain::fingerprint(fingerprint));
+            return PgpError::Locked(fingerprint);
         }
         PgpError::Crypto(e)
     }

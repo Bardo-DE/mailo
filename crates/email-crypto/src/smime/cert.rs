@@ -1,5 +1,6 @@
 //! X.509 certificates as S/MIME uses them: whose they are, when, and for what.
 
+use super::Fingerprint;
 use super::asn1;
 use super::smime_error;
 use crate::{Error, Limits, Result};
@@ -7,65 +8,9 @@ use der::{Decode, Encode};
 use jiff::Timestamp;
 use rsa::traits::PublicKeyParts as _;
 use sha2::{Digest, Sha256};
-use std::str::FromStr;
 use x509_cert::Certificate as X509;
 use x509_cert::ext::pkix::name::GeneralName;
 use x509_cert::ext::pkix::{BasicConstraints, ExtendedKeyUsage, KeyUsage, SubjectAltName};
-
-/// A certificate's SHA-256 fingerprint: the hash of its DER encoding. Printed as upper-case hex,
-/// as certificate viewers print one, and read back from hex by [`FromStr`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Fingerprint([u8; 32]);
-
-impl Fingerprint {
-    /// The fingerprint's 32 bytes.
-    #[must_use]
-    pub fn as_bytes(&self) -> &[u8; 32] {
-        &self.0
-    }
-}
-
-impl From<[u8; 32]> for Fingerprint {
-    fn from(bytes: [u8; 32]) -> Fingerprint {
-        Fingerprint(bytes)
-    }
-}
-
-impl AsRef<[u8]> for Fingerprint {
-    fn as_ref(&self) -> &[u8] {
-        &self.0
-    }
-}
-
-impl FromStr for Fingerprint {
-    type Err = Error;
-
-    /// From 64 hex digits, in either case.
-    fn from_str(text: &str) -> Result<Fingerprint> {
-        let bytes = hex::decode(text).map_err(|e| Error::smime(e.to_string()))?;
-        <[u8; 32]>::try_from(bytes.as_slice())
-            .map(Fingerprint)
-            .map_err(|_| Error::smime("a certificate fingerprint is 32 bytes"))
-    }
-}
-
-impl std::fmt::Display for Fingerprint {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&hex::encode_upper(self.0))
-    }
-}
-
-impl std::fmt::UpperHex for Fingerprint {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&hex::encode_upper(self.0))
-    }
-}
-
-impl std::fmt::LowerHex for Fingerprint {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&hex::encode(self.0))
-    }
-}
 
 /// One X.509 certificate (RFC 5280), parsed, with the exact bytes it was read from — which is
 /// what its fingerprint and every signature over it are computed on.
@@ -168,7 +113,8 @@ impl Certificate {
     /// SHA-256 over the DER encoding.
     #[must_use]
     pub fn fingerprint(&self) -> Fingerprint {
-        Fingerprint(Sha256::digest(&self.der).into())
+        let digest: [u8; 32] = Sha256::digest(&self.der).into();
+        Fingerprint::from(digest)
     }
 
     /// The subject's distinguished name, RFC 4514.

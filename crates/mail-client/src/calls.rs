@@ -799,6 +799,7 @@ pub use pgp::Pgp;
 
 mod pgp_keys {
     use crate::Client;
+    use email_crypto::openpgp::Fingerprint;
     use jiff::Timestamp;
     use mail_core::pgp::keys::*;
     use mail_domain::*;
@@ -1139,6 +1140,7 @@ pub use rules_manage::RulesManage;
 
 mod smime_certs {
     use crate::Client;
+    use email_crypto::smime::Fingerprint;
     use jiff::Timestamp;
     use mail_core::smime::certs::*;
     use mail_domain::*;
@@ -1188,7 +1190,7 @@ mod smime_certs {
         /// `mail_core::smime::certs::trust`.
         pub fn trust(
             &self,
-            fingerprint: CertFingerprint,
+            fingerprint: Fingerprint,
             trust: KeyTrust,
         ) -> Result<(), crate::protect::SmimeError> {
             mail_core::smime::certs::trust(self.0.store(), fingerprint, trust)

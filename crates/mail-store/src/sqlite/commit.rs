@@ -183,7 +183,7 @@ impl crate::learned::Held for Through<'_> {
 
     fn pgp_key(
         &mut self,
-        fingerprint: mail_domain::Fingerprint,
+        fingerprint: email_crypto::openpgp::Fingerprint,
     ) -> Result<Option<mail_domain::PgpKey>, StoreError> {
         self.0.load_pgp_key(fingerprint)
     }
@@ -194,7 +194,7 @@ impl crate::learned::Held for Through<'_> {
 
     fn smime_cert(
         &mut self,
-        fingerprint: mail_domain::CertFingerprint,
+        fingerprint: email_crypto::smime::Fingerprint,
     ) -> Result<Option<mail_domain::SmimeCert>, StoreError> {
         self.0.load_smime_cert(fingerprint)
     }

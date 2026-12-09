@@ -6,7 +6,7 @@
 
 use super::{PgpError, WithSecret, epoch_changed};
 use crate::error::Logged;
-use email_crypto::openpgp::{self, Key, PublicKey, SecretKey};
+use email_crypto::openpgp::{self, Fingerprint, Key, PublicKey, SecretKey};
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
@@ -141,7 +141,7 @@ fn import_secret(
         .iter()
         .find_map(|email| identity_for(store, email))
         .ok_or_else(|| PgpError::NotYours {
-            fingerprint: to_domain::fingerprint(secret.fingerprint()),
+            fingerprint: secret.fingerprint(),
             addresses: public.emails(),
         })?;
     mail_runtime::pgp::keep_secret_key(secrets, identity.account, secret)?;
@@ -159,7 +159,7 @@ fn import_secret(
 
 /// A key named by its fingerprint, or by an address it is for.
 pub fn find(store: &SqliteStore, named: &str) -> Result<PgpKey, PgpError> {
-    if let Ok(fingerprint) = named.parse::<Fingerprint>() {
+    if let Ok(fingerprint) = parse_fingerprint(named) {
         return store
             .pgp_key(fingerprint)?
             .ok_or_else(|| PgpError::NoKey(named.to_owned()));

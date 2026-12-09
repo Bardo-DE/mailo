@@ -16,6 +16,7 @@ use super::looks::{Looks, Read, held};
 use crate::pgp::{Ask, OpenPgp};
 use crate::protect::Seal;
 use crate::smime::Smime;
+use email_crypto::openpgp::Fingerprint;
 use jiff::Timestamp;
 use mail_domain::*;
 use mail_logic::password::Password;

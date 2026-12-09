@@ -18,29 +18,49 @@
 //! (RFC 8551 §3.1's wrapped `message/rfc822`): the subject of an encrypted message travels in
 //! the clear, as every S/MIME client has always sent it.
 
+// The certificate's name is a plain value, there with no format on. Everything else needs the
+// `smime` feature.
+#[cfg(feature = "smime")]
 mod asn1;
+#[cfg(feature = "smime")]
 mod ber;
+#[cfg(feature = "smime")]
 mod cert;
+#[cfg(feature = "smime")]
 mod chain;
+#[cfg(feature = "smime")]
 mod decrypt;
+mod fingerprint;
+#[cfg(feature = "smime")]
 mod keys;
+#[cfg(feature = "smime")]
 mod open;
+#[cfg(feature = "smime")]
 mod pkcs12;
+#[cfg(feature = "smime")]
 mod seal;
+#[cfg(feature = "smime")]
 mod sign;
+#[cfg(feature = "smime")]
 mod verdict;
+#[cfg(feature = "smime")]
 mod verify;
 
-pub use cert::{Certificate, Fingerprint, read_certs, read_certs_with};
+#[cfg(feature = "smime")]
+pub use cert::{Certificate, read_certs, read_certs_with};
 #[cfg(feature = "vmc")]
 pub(crate) use chain::chain_to_anchor;
+pub use fingerprint::Fingerprint;
+#[cfg(feature = "smime")]
 pub use keys::{Identity, KeyAlgorithm, PrivateKey};
+#[cfg(feature = "smime")]
 pub use open::{Keys, Opened, RecipientId, Signer, open, open_with, recipients};
+#[cfg(feature = "smime")]
 pub use seal::{Options, encrypt, sign, sign_and_encrypt};
+#[cfg(feature = "smime")]
 pub use verdict::{BadSignature, CertProblem, Encryption, Verification};
 
-use crate::Error;
-
-fn smime_error(what: &str, e: impl std::fmt::Display) -> Error {
-    Error::smime(format!("{what}: {e}"))
+#[cfg(feature = "smime")]
+fn smime_error(what: &str, e: impl std::fmt::Display) -> crate::Error {
+    crate::Error::smime(format!("{what}: {e}"))
 }
