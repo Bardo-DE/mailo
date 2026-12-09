@@ -1,6 +1,6 @@
 //! The sender's own copy of a message: the blind recipients its envelope carried.
 
-use mail_headers::header::split_head;
+use email_headers::header::split_head;
 
 /// `message` as its sender keeps it: the blind recipients named in a `Bcc` field.
 ///
@@ -12,11 +12,11 @@ use mail_headers::header::split_head;
 /// is not counted blind. A message with none, or one that is not a message, comes back as it
 /// was; every other byte always does.
 ///
-/// A redirected message ([`mail_headers::date::is_resent`]) comes back as it was: its `To` and `Cc` are its author's,
+/// A redirected message ([`email_headers::date::is_resent`]) comes back as it was: its `To` and `Cc` are its author's,
 /// so every address it was redirected to would read as blind, and its `Resent-To` already names
 /// them all.
 pub fn with_blind(message: &[u8], rcpt_to: &[String]) -> Vec<u8> {
-    if mail_headers::date::is_resent(message) {
+    if email_headers::date::is_resent(message) {
         return message.to_vec();
     }
     let Ok(parsed) = crate::parse(message) else {
@@ -86,7 +86,8 @@ mod tests {
             .to_zoned(jiff::tz::TimeZone::UTC)
             .unwrap()
             .timestamp();
-        let parsed = crate::parse(&mail_headers::date::replace(built.as_bytes(), leaving)).unwrap();
+        let parsed =
+            crate::parse(&email_headers::date::replace(built.as_bytes(), leaving)).unwrap();
         assert_eq!(parsed.date, Some(leaving));
         assert_eq!(parsed.subject, "hi");
     }

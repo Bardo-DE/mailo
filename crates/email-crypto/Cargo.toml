@@ -1,0 +1,118 @@
+[package]
+name = "email-crypto"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "OpenPGP and S/MIME for email, and the Verified Mark Certificate check behind BIMI logos, as pure bytes-in, values-out code."
+readme = "README.md"
+include = ["src/**", "tests/**", "LICENSE-*", "README.md", "Cargo.toml"]
+keywords = ["email", "openpgp", "smime", "pgp", "bimi"]
+categories = ["email", "cryptography"]
+
+[dependencies]
+# Reading and writing the header block of the message that is signed or encrypted
+# (`entity.rs`, `openpgp/seal.rs`, `smime/seal.rs`). Both formats need it.
+email-headers = { workspace = true, optional = true }
+jiff = { workspace = true, optional = true }
+thiserror.workspace = true
+# `Passphrase` wipes itself on drop in both formats.
+zeroize.workspace = true
+base64 = { workspace = true, optional = true }
+# Hex in fingerprints and digests (`smime/`, `openpgp/seal.rs`) and the Web Key Directory's query escape (`openpgp/wkd.rs`).
+hex = { workspace = true, optional = true }
+percent-encoding = { workspace = true, optional = true }
+# The sender's address and date, read from the header of a signed message to judge its
+# certificate (`smime/open.rs`): an RFC 5322 address and date parser the crate does not repeat.
+mail-parser = { workspace = true, optional = true }
+# OpenPGP (`openpgp/`): rPGP, MIT OR Apache-2.0. Sequoia is LGPL and stays out.
+# Pure — it takes the random number generator and every instant as arguments, as this crate's
+# callers already hand it the clock. Default features off: the only default is BZip2 compression,
+# whose C-derived implementation is under the bzip2-1.0.6 licence the allow-list does not name.
+# GnuPG compresses with ZIP or ZLIB, which rPGP reads without it; a BZip2-compressed message is
+# reported as unreadable rather than guessed at.
+pgp = { version = "0.20", default-features = false, optional = true }
+# rPGP's own `rand` generation: its APIs take a `rand 0.8` `CryptoRng + Rng`.
+rand = { workspace = true, optional = true }
+# Web Key Directory: the SHA-1 of a local part names the key's file. Already in the tree via rPGP.
+sha1 = { workspace = true, features = ["oid"], optional = true }
+# rPGP's key builder takes its algorithm preferences as `SmallVec`s. Already in the tree.
+smallvec = { version = "1", optional = true }
+# S/MIME (`smime/`): the RustCrypto formats and primitives, all MIT OR Apache-2.0 and pure.
+# CMS (RFC 5652) and X.509 structures; the builders make SignedData and EnvelopedData.
+cms = { version = "0.2", features = ["builder", "std"], optional = true }
+x509-cert = { version = "0.2", features = ["builder", "std"], optional = true }
+der = { version = "0.7", features = ["std", "pem", "zeroize", "derive", "oid"], optional = true }
+spki = { version = "0.7", optional = true }
+const-oid = { version = "0.9", features = ["db"], optional = true }
+# PKCS#12 identity files: the PFX structures and their key derivation, PBES2 (PKCS#5) for the
+# modern encryption, DES for the legacy triple-DES bag encryption older exports still use.
+pkcs12 = { version = "0.1", features = ["kdf"], optional = true }
+pkcs5 = { version = "0.7", features = ["pbes2", "alloc"], optional = true }
+pkcs8 = { version = "0.10", features = ["std"], optional = true }
+des = { version = "0.8", optional = true }
+rsa = { version = "0.9", features = ["sha2"], optional = true }
+p256 = { version = "0.13", features = ["ecdsa"], optional = true }
+p384 = { version = "0.13", features = ["ecdsa"], optional = true }
+aes = { version = "0.8", optional = true }
+cbc = { version = "0.1", features = ["std"], optional = true }
+aes-gcm = { version = "0.10", optional = true }
+sha2 = { workspace = true, features = ["oid"], optional = true }
+hmac = { workspace = true, optional = true }
+# A Verified Mark Certificate carries its logo gzipped (`vmc.rs`). Already in the tree
+# through usvg and reqwest.
+flate2 = { workspace = true, optional = true }
+signature = { version = "2", optional = true }
+
+[features]
+# Nothing on: a dependent that signs, seals or reads a certificate names the feature it uses,
+# so the crypto stack, about twenty crates, is only built for those that want it.
+default = []
+# OpenPGP (RFC 9580) and PGP/MIME (RFC 3156): keys, signing, encrypting, opening, Autocrypt and
+# Web Key Directory addresses.
+openpgp = [
+    "dep:email-headers", "dep:base64", "dep:jiff", "dep:pgp", "dep:rand", "dep:sha1", "dep:smallvec",
+    "dep:hex", "dep:percent-encoding",
+]
+# S/MIME 4.0 (RFC 8551): certificates, CMS (RFC 5652), PKCS#12 identities. Independent of
+# `openpgp`.
+smime = [
+    "dep:email-headers", "dep:mail-parser", "dep:jiff", "dep:hex", "dep:rand", "dep:sha1", "dep:base64",
+    "dep:cms", "dep:x509-cert", "dep:der", "dep:spki", "dep:const-oid", "dep:pkcs12", "dep:pkcs5",
+    "dep:pkcs8", "dep:des", "dep:rsa", "dep:p256", "dep:p384", "dep:aes", "dep:cbc", "dep:aes-gcm",
+    "dep:sha2", "dep:hmac", "dep:signature",
+]
+# The check of a BIMI Verified Mark Certificate (`vmc`): reads a certificate, so it needs `smime`.
+vmc = ["smime", "dep:base64", "dep:flate2"]
+# Throwaway certificate authorities and fixtures (`email_crypto::testing`) for this crate's tests
+# and its dependents'. Test-only and outside semver: its items may change in any release.
+testing = ["smime", "vmc"]
+
+[dev-dependencies]
+# Its own tests use the authorities it exports.
+email-crypto = { path = ".", features = ["testing", "openpgp"] }
+# A directory for the S/MIME interoperability test to hand files to OpenSSL in.
+tempfile.workspace = true
+# The tests read a sealed message back with it, as a program built over this crate would.
+mail-parser.workspace = true
+email-headers.workspace = true
+jiff.workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+unused_lifetimes = "warn"
+redundant_lifetimes = "warn"
+trivial_numeric_casts = "warn"
+
+[lints.clippy]
+allow_attributes_without_reason = "warn"
+clone_on_ref_ptr = "warn"
+unused_result_ok = "warn"

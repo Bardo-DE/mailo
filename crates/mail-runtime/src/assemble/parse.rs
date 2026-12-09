@@ -5,8 +5,8 @@
 //! (which thread a message belongs to, which blob holds it, what it is called here) is for
 //! [`super::resolve`], and writing any of it is for [`super::commit`].
 
+use email_crypto::openpgp::autocrypt::Header as AutocryptHeader;
 use jiff::Timestamp;
-use mail_crypto::openpgp::autocrypt::Header as AutocryptHeader;
 use mail_domain::{MailboxRole, SmimeCert};
 use mail_mime::MimeError;
 

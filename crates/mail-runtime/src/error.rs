@@ -18,7 +18,7 @@ pub enum RuntimeError {
     #[error("composing: {0}")]
     Compose(#[from] mail_mime::MimeError),
     #[error("cryptography: {0}")]
-    Crypto(#[from] mail_crypto::Error),
+    Crypto(#[from] email_crypto::Error),
     #[error("secret store: {0}")]
     Secrets(#[source] Failure),
     /// The account keeps its mail on this computer ([`mail_domain::Incoming::Local`]): there is

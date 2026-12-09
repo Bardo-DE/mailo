@@ -1,4 +1,4 @@
-//! mailo's policy over [`mail_sanitize`]: which sanitizers the program builds, and what each
+//! mailo's policy over [`email_sanitize`]: which sanitizers the program builds, and what each
 //! keeps.
 //!
 //! The sanitizing is the library's. What is the program's: the reserved names its own frame
@@ -6,7 +6,7 @@
 //! does not ([`block::allowed_style`](crate::block)), the two ways it asks (a policy), and the
 //! version of that policy a render cache names.
 
-use mail_sanitize::{Builder, Css, Error, RemoteImages, Sanitized, Sanitizer};
+use email_sanitize::{Builder, Css, Error, RemoteImages, Sanitized, Sanitizer};
 use std::sync::OnceLock;
 
 /// What mailo's own elements in a frame's document are named with (`mailo-inset`, `mailo-quote`):
@@ -74,7 +74,7 @@ impl SanitizePolicy {
 ///
 /// # Errors
 ///
-/// [`mail_sanitize::ErrorKind::LimitExceeded`] for markup past the limits.
+/// [`email_sanitize::ErrorKind::LimitExceeded`] for markup past the limits.
 pub fn sanitize(html: &str, policy: SanitizePolicy) -> Result<Sanitized, Error> {
     sanitizer(policy.css, policy.remote_images)?.sanitize(html)
 }

@@ -1,0 +1,35 @@
+[package]
+name = "bimi"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Brand Indicators for Message Identification: the BIMI DNS record, and the rule that says whether a message may show its sender's logo. No I/O."
+readme = "README.md"
+include = ["src/**", "tests/**", "LICENSE-*", "README.md", "Cargo.toml"]
+keywords = ["email", "bimi", "dmarc", "brand", "dns"]
+categories = ["email", "parser-implementations"]
+
+[dependencies]
+# The one `HttpsUrl` (credentials refused) and the `AuthenticationResults` the logo rule reads.
+email-headers.workspace = true
+thiserror.workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+unused_lifetimes = "warn"
+redundant_lifetimes = "warn"
+trivial_numeric_casts = "warn"
+
+[lints.clippy]
+allow_attributes_without_reason = "warn"
+clone_on_ref_ptr = "warn"
+unused_result_ok = "warn"

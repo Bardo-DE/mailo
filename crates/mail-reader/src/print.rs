@@ -35,11 +35,11 @@ use crate::block::{
 };
 use crate::sanitize::{SanitizePolicy, sanitize};
 use crate::script::{Script, script_of, script_of_parsed};
+use email_sanitize::RemoteImages;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use mail_domain::{Address, Body, Message, human_size};
 use mail_mime::Parsed;
-use mail_sanitize::RemoteImages;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 

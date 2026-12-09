@@ -4,9 +4,9 @@
 //! decrypts. The keyring here is [`mail_secrets::Vault`], never the user's.
 
 use crate::fixture::{acct_account, store};
+use email_crypto::openpgp::autocrypt::{self, Header, PreferEncrypt};
+use email_crypto::openpgp::{self, SecretKey};
 use jiff::Timestamp;
-use mail_crypto::openpgp::autocrypt::{self, Header, PreferEncrypt};
-use mail_crypto::openpgp::{self, SecretKey};
 use mail_domain::id::new_account_id;
 use mail_domain::*;
 use mail_runtime::crypto::to_domain;

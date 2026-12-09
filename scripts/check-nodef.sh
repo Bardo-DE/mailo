@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Every library crate builds on its own with nothing switched on, and mail-crypto with each of its
+# Every library crate builds on its own with nothing switched on, and email-crypto with each of its
 # halves alone. A headless or third-party user names the features it wants, so none of them
 # may be needed by accident.
 #
@@ -20,18 +20,18 @@ check() {
   fi
 }
 
-for crate in mailo-domain mailo-mime mailo-headers mailo-bimi mailo-crypto mailo-archive mailo-pim mailo-editor mailo-sanitize mailo-quote mailo-reader mailo-logic mail-store mailo-proto mail-net mail-secrets mail-runtime mail-engine mail-agent mail-core mail-appkit; do
+for crate in mailo-domain mailo-mime email-headers bimi email-crypto mailo-archive mailo-pim mailo-editor email-sanitize email-quote mailo-reader mailo-logic mail-store mailo-proto mail-net mail-secrets mail-runtime mail-engine mail-agent mail-core mail-appkit; do
   echo "nodef: $crate"
   check -p "$crate" --no-default-features
 done
 
-# Each half of mail-crypto alone, tests included (they are gated by the same features).
+# Each half of email-crypto alone, tests included (they are gated by the same features).
 for feature in openpgp smime; do
-  echo "nodef: mail-crypto --features $feature"
-  check -p mailo-crypto --no-default-features --features "$feature" --tests
+  echo "nodef: email-crypto --features $feature"
+  check -p email-crypto --no-default-features --features "$feature" --tests
 done
-echo "nodef: mail-crypto"
-check -p mailo-crypto --no-default-features --tests
+echo "nodef: email-crypto"
+check -p email-crypto --no-default-features --tests
 echo "nodef: mail-mime"
 check -p mailo-mime --no-default-features --tests
 

@@ -193,15 +193,15 @@ Published libraries (each package is named `mailo-*`; its folder keeps the `crat
 | Crate | For |
 | --- | --- |
 | `mailo-domain` (`crates/mail-domain`) | The vocabulary: accounts, messages, folders, rules, drafts, identifiers. Pure data and functions. |
-| `mailo-headers` (`crates/mail-headers`) | What a message's header block says: its fields as bytes, legacy 8-bit charsets, `List-Unsubscribe`, `Authentication-Results`, read-receipt requests and `mailto:` links, with limits on what it reads. |
-| `mailo-bimi` (`crates/mail-bimi`) | The BIMI DNS record, and the rule that says whether a message may show its sender's logo. |
-| `mailo-crypto` (`crates/mail-crypto`) | OpenPGP and S/MIME (behind features), and the mark-certificate check behind BIMI logos: bytes in, values out. |
+| `email-headers` (`crates/email-headers`) | What a message's header block says: its fields as bytes, legacy 8-bit charsets, `List-Unsubscribe`, `Authentication-Results`, read-receipt requests and `mailto:` links, with limits on what it reads. |
+| `bimi` (`crates/bimi`) | The BIMI DNS record, and the rule that says whether a message may show its sender's logo. |
+| `email-crypto` (`crates/email-crypto`) | OpenPGP and S/MIME (behind features), and the mark-certificate check behind BIMI logos: bytes in, values out. |
 | `mailo-archive` (`crates/mail-archive`) | mbox, Maildir, `.emlx`, Thunderbird and Takeout archives, read and written without touching a file. |
 | `mailo-proto` (`crates/mail-proto`) | Sans-I/O protocol machines for IMAP, POP3, SMTP, ManageSieve, and JMAP's requests and responses: bytes in, "what I need next" out. |
 | `mailo-pim` (`crates/mail-pim`) | vCard, iCalendar invitations and the WebDAV/CardDAV conversation, as text in and values out. |
 | `mailo-editor` (`crates/mail-editor`) | The composer's rich-text document as pure edits: operations, undo, markdown shortcuts, slash commands, and writers to HTML and `format=flowed`. |
-| `mailo-sanitize` (`crates/mail-sanitize`) | Untrusted email HTML made safe to show: an allowlist sanitizer on ammonia, a CSS scrub that removes everything that fetches or runs, and limits on what it reads. |
-| `mailo-quote` (`crates/mail-quote`) | Where the quoted tail of a reply starts, in plain text and HTML, and the line that introduces it ("On Monday, Ada wrote:") in many languages. No dependencies. |
+| `email-sanitize` (`crates/email-sanitize`) | Untrusted email HTML made safe to show: an allowlist sanitizer on ammonia, a CSS scrub that removes everything that fetches or runs, and limits on what it reads. |
+| `email-quote` (`crates/email-quote`) | Where the quoted tail of a reply starts, in plain text and HTML, and the line that introduces it ("On Monday, Ada wrote:") in many languages. No dependencies. |
 | `mailo-reader` (`crates/mail-reader`) | How a received message becomes what is read in mailo: mailo's policy over the two above, HTML lowered to blocks, plain text, the reader's frame, the script a message is written in, and the printed page. |
 | `mailo-logic` (`crates/mail-logic`) | The decisions that need no I/O: how an instant is written for a reader, what an undo reverses, how a typed time and a typed search line are read, ranked and marked, what the junk filter's words say, when a rule may send on its own, and what a filter means. A clock or a store is passed in, never reached for. |
 

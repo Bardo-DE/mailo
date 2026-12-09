@@ -14,8 +14,8 @@
 
 pub use mail_logic::bimi::{Setting, domain_of};
 
-use mail_crypto::smime::{Certificate, read_certs};
-use mail_headers::AuthenticationResults;
+use email_crypto::smime::{Certificate, read_certs};
+use email_headers::AuthenticationResults;
 pub use mail_net::lookup::SystemDns;
 /// What a front end needs to ask for a logo: the lookup's seams, the cache's reader and the HTTP
 /// client builder, and the system resolver to fill the DNS seam with.

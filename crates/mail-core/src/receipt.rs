@@ -75,7 +75,7 @@ pub fn state(store: &SqliteStore, message: &Message) -> Result<ReceiptState, Cor
         return Ok(ReceiptState::Unknown);
     };
     let bytes = store.blobs().get(raw)?;
-    Ok(match mail_headers::ReceiptRequest::from_message(&bytes) {
+    Ok(match email_headers::ReceiptRequest::from_message(&bytes) {
         Some(ask) => ReceiptState::Pending(ask),
         None => ReceiptState::NotAsked,
     })

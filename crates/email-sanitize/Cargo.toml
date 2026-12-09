@@ -1,0 +1,42 @@
+[package]
+name = "email-sanitize"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Untrusted email HTML made safe to show: an allowlist sanitizer on ammonia, a CSS scrub that removes everything that fetches or runs, and limits on what it reads. No I/O."
+readme = "README.md"
+include = ["src/**", "tests/**", "LICENSE-*", "README.md", "Cargo.toml"]
+keywords = ["email", "html", "sanitize", "css", "xss"]
+categories = ["email", "text-processing", "web-programming"]
+
+[dependencies]
+ammonia.workspace = true
+# The tokenizer ammonia and the renderer already use: the CSS scrub reads sheets with it.
+cssparser = "0.38"
+# Pinned to ammonia's own (the workspace's `html5ever`, which says why): `body.rs` and the depth
+# check tokenize the sender's markup with the parser ammonia cleans it with.
+html5ever.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+unused_lifetimes = "warn"
+redundant_lifetimes = "warn"
+trivial_numeric_casts = "warn"
+
+[lints.clippy]
+allow_attributes_without_reason = "warn"
+clone_on_ref_ptr = "warn"
+unused_result_ok = "warn"

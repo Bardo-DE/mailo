@@ -21,9 +21,9 @@ mail-secrets.workspace = true
 mail-store.workspace = true
 # The OpenPGP and S/MIME halves are features of the library; this crate uses both.
 mail-mime.workspace = true
-mail-headers.workspace = true
-mail-bimi.workspace = true
-mail-crypto = { workspace = true, features = ["openpgp", "smime", "vmc"] }
+email-headers.workspace = true
+bimi.workspace = true
+email-crypto = { workspace = true, features = ["openpgp", "smime", "vmc"] }
 mail-archive.workspace = true
 mail-pim.workspace = true
 jiff.workspace = true
@@ -88,7 +88,7 @@ tempfile.workspace = true
 # The sequences of outcomes `tests/runtime/settling.rs` holds the settlement to.
 proptest.workspace = true
 # The throwaway mark verifying authority `tests/runtime/bimi.rs` builds its certificates with.
-mail-crypto = { workspace = true, features = ["testing"] }
+email-crypto = { workspace = true, features = ["testing"] }
 
 [lints]
 workspace = true

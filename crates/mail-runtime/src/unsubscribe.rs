@@ -12,8 +12,8 @@
 
 use crate::RuntimeError;
 use crate::refusal::{Class, WAIT, classify};
+use email_headers::{HttpsUrl, ONE_CLICK};
 use mail_domain::{Retry, Retryable};
-use mail_headers::{HttpsUrl, ONE_CLICK};
 use mail_net::clients::Redirects;
 use reqwest::redirect::{Attempt, Policy};
 use std::time::Duration;

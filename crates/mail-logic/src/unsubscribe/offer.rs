@@ -43,7 +43,7 @@ mod tests {
     use super::*;
     use mail_domain::testing::account;
 
-    use mail_headers::{ListHeaders, ListId, Unsubscribe};
+    use email_headers::{ListHeaders, ListId, Unsubscribe};
 
     const ONE_CLICK: &str = "List-Id: Rust Weekly <weekly.rust.test>\r\n\
          List-Unsubscribe: <https://lists.rust.test/u/abc>, <mailto:leave@rust.test>\r\n\

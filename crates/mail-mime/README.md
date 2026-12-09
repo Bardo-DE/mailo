@@ -5,8 +5,8 @@ mailo's side of reading and writing email: MIME parsing into mailo's own values 
 and the answers to a read receipt and a calendar invitation. Not published: it names
 `mailo-domain`.
 
-What a message's headers say on their own is [`mailo-headers`](../mail-headers)'s, and the BIMI
-record [`mailo-bimi`](../mail-bimi)'s. Signing and sealing are `mailo-crypto`'s. Bytes in,
+What a message's headers say on their own is [`email-headers`](../email-headers)'s, and the BIMI
+record [`bimi`](../bimi)'s. Signing and sealing are `email-crypto`'s. Bytes in,
 values out: nothing here opens a socket or reads a file.
 
 ```rust

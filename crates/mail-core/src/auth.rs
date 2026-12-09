@@ -1,9 +1,9 @@
 //! What the server that received a message says it checked about the sender: SPF, DKIM and
-//! DMARC, from the `Authentication-Results` field `mail_headers::authres` believes.
+//! DMARC, from the `Authentication-Results` field `email_headers::authres` believes.
 //!
 //! Which field is believed follows from who received the mail, and that is the account's
 //! server: its registered domain is the provider's, and only a field whose authserv-id lies
-//! under it is read (`mail_headers::Trusted::AuthservIds`). An account with no server name to go on (a
+//! under it is read (`email_headers::Trusted::AuthservIds`). An account with no server name to go on (a
 //! local one, Graph, an IP literal) reads only the topmost field.
 //!
 //! Read from the stored raw message each time, like the list headers (`crate::unsubscribe`):
@@ -13,9 +13,9 @@
 pub use mail_logic::auth::{Standing, sentence, standing, words};
 
 use crate::error::Logged;
+use email_headers::{AuthenticationResults, Trusted};
 use mail_domain::AccountId;
 use mail_domain::{AccountPlan, Message};
-use mail_headers::{AuthenticationResults, Trusted};
 use mail_store::SqliteStore;
 
 /// Whose `Authentication-Results` to believe for mail that came to an account with `plan`.

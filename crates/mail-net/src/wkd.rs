@@ -1,14 +1,14 @@
 //! Web Key Directory lookup: an address's key, asked of the address's own domain over HTTPS.
 //!
-//! Where to ask is `mail_crypto::openpgp::wkd::Urls`; this does the asking. The advanced method
+//! Where to ask is `email_crypto::openpgp::wkd::Urls`; this does the asking. The advanced method
 //! first, then the direct method — the draft says to fall back when the `openpgpkey` host does
 //! not exist, and a host that exists but has no key for the address is treated the same way,
 //! since a domain that moved its directory leaves the old one empty rather than gone. HTTPS
 //! only, redirects included: a key fetched in the clear could be anyone's.
 
 use crate::NetError;
-use mail_crypto::openpgp::PublicKey;
-use mail_crypto::openpgp::wkd::{Urls, key_for_address};
+use email_crypto::openpgp::PublicKey;
+use email_crypto::openpgp::wkd::{Urls, key_for_address};
 use std::time::Duration;
 
 /// How long one request may take. Someone is composing and waiting on the answer.

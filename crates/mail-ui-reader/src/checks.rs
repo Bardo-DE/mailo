@@ -12,9 +12,9 @@
 //! OpenPGP or S/MIME says is the seal's to find; this reads what the seal kept.
 
 use dioxus::prelude::*;
+use email_headers::AuthenticationResults;
 use mail_client::auth::{Standing, standing};
 use mail_domain::{BlobId, MessageId};
-use mail_headers::AuthenticationResults;
 use mail_ui_kit::menu::anchor_at;
 use mail_ui_kit::pgp::{Look, Mark, Said, Tone};
 use mail_ui_model::copy;
@@ -206,8 +206,8 @@ fn said_in_popover(at: usize, said: Said) -> Element {
 #[cfg(test)]
 mod tests {
     use super::{Trust, trust_of};
+    use email_headers::{AuthResult, AuthenticationResults, Resinfo};
     use mail_client::auth::Standing;
-    use mail_headers::{AuthResult, AuthenticationResults, Resinfo};
     use mail_ui_kit::pgp::{Look, Mark, Opened, Said, Scheme, Tone};
 
     fn said(tone: Tone, text: &str) -> Said {

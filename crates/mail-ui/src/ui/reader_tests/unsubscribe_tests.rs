@@ -126,7 +126,7 @@ fn offer_from(raw_headers: &str) -> Option<Offer> {
         message: MessageId::generate(),
         account: acct_account(),
         addressed: vec![address("me@example.test")],
-        list: mail_headers::ListHeaders::from_message(bytes.as_bytes()),
+        list: email_headers::ListHeaders::from_message(bytes.as_bytes()),
     };
     offer_of(
         found,

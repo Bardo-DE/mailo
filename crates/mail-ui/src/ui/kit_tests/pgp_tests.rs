@@ -9,10 +9,10 @@ use std::sync::Arc;
 
 use dioxus::prelude::*;
 use dioxus_core::VirtualDom;
+use email_crypto::openpgp::{self, Options, PublicKey, SecretKey, Unlocking};
 use mail_client::message::{Looks, Read};
 use mail_client::testing::core::Arrival;
 use mail_client::testing::{SqliteStore, Store};
-use mail_crypto::openpgp::{self, Options, PublicKey, SecretKey, Unlocking};
 use mail_domain::*;
 use rand::SeedableRng;
 

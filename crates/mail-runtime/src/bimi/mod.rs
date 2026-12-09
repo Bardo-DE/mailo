@@ -1,7 +1,7 @@
 //! Brand logos (BIMI): a domain's logo, looked up in DNS, fetched over HTTPS, checked against its
 //! Verified Mark Certificate, drawn to a PNG and cached.
 //!
-//! What the records and the certificate mean is `mail_bimi`'s; this asks and fetches, in
+//! What the records and the certificate mean is `bimi`'s; this asks and fetches, in
 //! an order that stops at the first answer that rules a logo out:
 //!
 //! 1. the assertion record, TXT at `default._bimi.<domain>`, else at the organisational
@@ -26,10 +26,10 @@ pub use cache::{Cached, cached, remember};
 pub use draw::{SIZE, draw};
 
 use crate::error::Logged;
+use bimi::{BimiRecord, DmarcRecord};
+use email_crypto::smime::Certificate;
+use email_crypto::vmc;
 use jiff::Timestamp;
-use mail_bimi::{BimiRecord, DmarcRecord};
-use mail_crypto::smime::Certificate;
-use mail_crypto::vmc;
 use mail_net::clients::Redirects;
 use mail_net::http::BodyError;
 use mail_net::lookup::{Miss, SystemDns};
@@ -129,7 +129,7 @@ pub enum NoLogo {
     /// No BIMI record, at the domain or its organisational domain.
     NoRecord,
     /// A record that cannot be used.
-    BadRecord(mail_bimi::Error),
+    BadRecord(bimi::Error),
     /// The record declines to name a logo.
     Declined,
     /// The DMARC policy is not at enforcement.
@@ -220,7 +220,7 @@ pub async fn find<D: Txt + Sync>(lookup: &Lookup<'_, D>, domain: &str) -> Result
     } else {
         dmarc_at(lookup.dns, &org).await?
     };
-    if !mail_bimi::enforced(author.as_ref(), organisational.as_ref(), same) {
+    if !bimi::enforced(author.as_ref(), organisational.as_ref(), same) {
         return Err(NoLogo::NotEnforced);
     }
 

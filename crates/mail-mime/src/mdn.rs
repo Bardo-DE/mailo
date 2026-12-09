@@ -1,5 +1,5 @@
 //! The report that answers a read receipt's request (RFC 8098). Whether a message asks for one is
-//! `mail_headers::ReceiptRequest`'s.
+//! `email_headers::ReceiptRequest`'s.
 //!
 //! It reads the original's raw bytes, never a stored [`mail_domain::Message`]: the headers that
 //! matter here (`Disposition-Notification-To`, `Return-Path`, `Original-Recipient`) are not
@@ -10,13 +10,13 @@
 
 use crate::MimeError;
 use crate::build::Posting;
+use email_headers::ReceiptRequest;
 use jiff::Timestamp;
 use mail_builder::MessageBuilder;
 use mail_builder::headers::address::Address as MailAddress;
 use mail_builder::headers::raw::Raw;
 use mail_builder::mime::{BodyPart, MimePart};
 use mail_domain::{Address, DraftId, Identity};
-use mail_headers::ReceiptRequest;
 use mail_parser::{HeaderName, Message, MessageParser};
 use std::fmt::Write as _;
 
@@ -79,7 +79,7 @@ pub struct Human<'a> {
 /// displayed`.
 ///
 /// Addressed to the original's `Disposition-Notification-To`; [`MimeError::MissingHeader`]
-/// when it has none (or names more than `mail_headers::Limits::max_notify_to`), or is itself a
+/// when it has none (or names more than `email_headers::Limits::max_notify_to`), or is itself a
 /// receipt.
 ///
 /// `MAIL FROM` is the reader's own address, where RFC 8098 §3 asks for the null path `<>`.
@@ -99,8 +99,8 @@ pub fn receipt(original: &[u8], reporting: &Reporting<'_>) -> Result<Posting, Mi
         .collect();
     // Only the header block is read from here on, so only it is decoded (a receipt is a few
     // fields, not a copy of the message).
-    let head = mail_headers::header::split_head(original).0;
-    let decoded = mail_headers::decode_headers(head);
+    let head = email_headers::header::split_head(original).0;
+    let decoded = email_headers::decode_headers(head);
     let original = decoded.as_deref().unwrap_or(head);
     let message = headers_parser()
         .parse_headers(original)
@@ -113,7 +113,7 @@ pub fn receipt(original: &[u8], reporting: &Reporting<'_>) -> Result<Posting, Mi
         .email
         .rsplit_once('@')
         .map(|(_, domain)| domain)
-        .filter(|domain| mail_headers::is_domain(domain))
+        .filter(|domain| email_headers::is_domain(domain))
         .unwrap_or("localhost");
     let id = format!("{}@{domain}", reporting.id).to_ascii_lowercase();
 

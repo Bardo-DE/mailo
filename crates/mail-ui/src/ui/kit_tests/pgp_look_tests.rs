@@ -1,7 +1,7 @@
 //! What the reader keeps of an opened message: the attachments inside it, saved as they were
 //! sent, and an opening asked again once the keys have changed — without the sheet's help.
 
-use mail_crypto::openpgp::PublicKey;
+use email_crypto::openpgp::PublicKey;
 
 use super::pgp_tests::{
     ME, Operation, arrive, own_key, reader_looking, sealed, someone_elses, until,

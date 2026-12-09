@@ -1,8 +1,8 @@
 //! What `mailo unsubscribe` says: the ways out a message offers, and what taking one did.
 
+use email_headers::Unsubscribe;
 use mail_core::error::CoreError;
 use mail_core::unsubscribe::{Found, Outcome};
-use mail_headers::Unsubscribe;
 use std::fmt::Write as _;
 
 /// Every way out the message offers, and which one `mailo unsubscribe` would take.

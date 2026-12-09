@@ -65,7 +65,7 @@ pub(super) fn auto_allow(
 }
 
 /// Whether the receiving server said DMARC passed for `domain`, by what `results` hold.
-fn passed(results: Option<&mail_headers::AuthenticationResults>, domain: &str) -> bool {
+fn passed(results: Option<&email_headers::AuthenticationResults>, domain: &str) -> bool {
     results.is_some_and(|results| results.dmarc_passed_for(domain))
 }
 

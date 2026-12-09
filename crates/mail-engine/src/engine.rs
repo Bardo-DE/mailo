@@ -766,7 +766,7 @@ impl<B: Backend> AccountEngine<B> {
     ///
     /// `leaving` replaces the frozen `Date`, so a message held in the outbox — scheduled, or
     /// waiting out a lid that was shut — says when it left rather than when Send was pressed.
-    /// Only that one field changes (`mail_headers::date::replace`), and it is safe to change because this
+    /// Only that one field changes (`email_headers::date::replace`), and it is safe to change because this
     /// client signs nothing: there is no DKIM signature over the header for it to break.
     async fn submit(
         &mut self,
@@ -803,7 +803,7 @@ impl<B: Backend> AccountEngine<B> {
             Outgoing::Smtp { host, port, tls } => (host.to_owned(), *port, *tls),
         };
         let message = self.leaving_bytes(raw, leaving)?;
-        let resent = mail_headers::date::is_resent(&message);
+        let resent = email_headers::date::is_resent(&message);
         let posting = Posting {
             mail_from: mail_from.clone(),
             rcpt_to: rcpt_to.clone(),
@@ -927,7 +927,7 @@ impl<B: Backend> AccountEngine<B> {
     ) -> Result<Vec<u8>, RuntimeError> {
         let frozen = self.store.blobs().get(raw)?;
         Ok(match leaving {
-            Some(at) => mail_headers::date::replace(&frozen, at),
+            Some(at) => email_headers::date::replace(&frozen, at),
             None => frozen,
         })
     }
@@ -2369,7 +2369,7 @@ impl<B: Backend> AccountEngine<B> {
                 format!("the server did not send section {section} and its headers"),
             )));
         };
-        let bytes = mail_headers::decode_part(mime, content);
+        let bytes = email_headers::decode_part(mime, content);
         let blob = self
             .store
             .blobs()

@@ -2,7 +2,7 @@
 //! DMARC, and what the checks come to. Which field is believed, and reading it from the stored
 //! message, are `mail_core::auth`'s.
 
-use mail_headers::{AuthResult, AuthenticationResults, Resinfo};
+use email_headers::{AuthResult, AuthenticationResults, Resinfo};
 
 /// What the checks come to, as one word the reader can show.
 ///

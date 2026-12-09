@@ -1,13 +1,13 @@
 //! OpenPGP's effects: secret keys in and out of the OS keyring, and keys learnt from mail.
 //!
-//! The cryptography is `mail_crypto::openpgp`'s and is pure. What happens here is what it cannot
+//! The cryptography is `email_crypto::openpgp`'s and is pure. What happens here is what it cannot
 //! do: read and write the keyring, and write what arriving mail taught to the store. Nothing
 //! here decrypts anything — mail is decrypted when the reader opens it, never as it arrives.
 
 use crate::RuntimeError;
 use crate::crypto::to_domain;
+use email_crypto::openpgp::SecretKey;
 use jiff::Timestamp;
-use mail_crypto::openpgp::SecretKey;
 use mail_domain::AccountId;
 use mail_domain::autocrypt::{self, effective_date};
 use mail_domain::signing::{SigningKeyId, SigningKeyRef, SigningSecret};
@@ -64,7 +64,7 @@ pub fn forget_secret_key(
 /// sent to. Gossip about anyone else is ignored: a sender may only vouch for its own recipients.
 pub fn learn_gossip(
     store: &dyn Store,
-    gossip: &[mail_crypto::openpgp::autocrypt::Header],
+    gossip: &[email_crypto::openpgp::autocrypt::Header],
     recipients: &[String],
     date: Option<Timestamp>,
     arrived: Timestamp,
@@ -111,7 +111,7 @@ pub fn date_keys(store: &dyn Store) -> Result<usize, RuntimeError> {
         if key.created.is_some() {
             continue;
         }
-        let Ok(cert) = mail_crypto::openpgp::PublicKey::from_bytes(&key.key) else {
+        let Ok(cert) = email_crypto::openpgp::PublicKey::from_bytes(&key.key) else {
             continue;
         };
         store.put_pgp_key(mail_domain::PgpKey {

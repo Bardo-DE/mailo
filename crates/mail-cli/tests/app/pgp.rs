@@ -4,6 +4,8 @@
 
 use crate::sealed::{self, to};
 use crate::store::acct_account;
+use email_crypto::openpgp::autocrypt::Header;
+use email_crypto::openpgp::{self, Keys, Options, PublicKey, SecretKey, Unlocking};
 use jiff::Timestamp;
 use mail_cli as cli;
 use mail_core::Arrival;
@@ -11,8 +13,6 @@ use mail_core::compose;
 use mail_core::pgp;
 use mail_core::protect::Seal;
 use mail_core::{SqliteStore, Store};
-use mail_crypto::openpgp::autocrypt::Header;
-use mail_crypto::openpgp::{self, Keys, Options, PublicKey, SecretKey, Unlocking};
 use mail_domain::signing::{SigningKeyId, SigningKeyRef, SigningSecret};
 use mail_domain::*;
 use rand::SeedableRng;
@@ -371,12 +371,12 @@ mod sending {
             .to_zoned(jiff::tz::TimeZone::UTC)
             .unwrap()
             .timestamp();
-        let stamped = mail_headers::date::replace(&sealed, leaving);
+        let stamped = email_headers::date::replace(&sealed, leaving);
         assert_eq!(mail_mime::parse(&stamped).unwrap().date, Some(leaving));
         let cert = PublicKey::from_bytes(&key.key).unwrap();
         let opened = openpgp::open(&stamped, &Keys::new(vec![cert], Vec::new())).unwrap();
         assert!(
-            matches!(opened.verification, openpgp::Verification::Good { signer, coverage: mail_crypto::Coverage::Whole } if named(signer) == key.fingerprint),
+            matches!(opened.verification, openpgp::Verification::Good { signer, coverage: email_crypto::Coverage::Whole } if named(signer) == key.fingerprint),
             "{:?}",
             opened.verification
         );

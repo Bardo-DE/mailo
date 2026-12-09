@@ -1141,6 +1141,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 
 [[package]]
+name = "bimi"
+version = "0.1.0"
+dependencies = [
+ "email-headers",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "bincode"
 version = "1.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3064,6 +3072,76 @@ dependencies = [
  "subtle",
  "tap",
  "zeroize",
+]
+
+[[package]]
+name = "email-crypto"
+version = "0.1.0"
+dependencies = [
+ "aes 0.8.4",
+ "aes-gcm",
+ "base64 0.22.1",
+ "cbc 0.1.2",
+ "cms",
+ "const-oid 0.9.6",
+ "der",
+ "des",
+ "email-crypto",
+ "email-headers",
+ "flate2",
+ "hex",
+ "hmac 0.12.1",
+ "jiff",
+ "mail-parser",
+ "p256",
+ "p384",
+ "percent-encoding",
+ "pgp",
+ "pkcs12",
+ "pkcs5",
+ "pkcs8",
+ "rand 0.8.8",
+ "rsa",
+ "sha1 0.10.7",
+ "sha2 0.10.9",
+ "signature",
+ "smallvec",
+ "spki",
+ "tempfile",
+ "thiserror 2.0.21",
+ "x509-cert",
+ "zeroize",
+]
+
+[[package]]
+name = "email-headers"
+version = "0.1.0"
+dependencies = [
+ "chardetng",
+ "encoding_rs",
+ "jiff",
+ "mail-parser",
+ "percent-encoding",
+ "thiserror 2.0.21",
+ "url",
+]
+
+[[package]]
+name = "email-quote"
+version = "0.1.0"
+dependencies = [
+ "toml",
+]
+
+[[package]]
+name = "email-sanitize"
+version = "0.1.0"
+dependencies = [
+ "ammonia",
+ "cssparser 0.38.0",
+ "html5ever",
+ "proptest",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -5340,6 +5418,8 @@ dependencies = [
 name = "mail-cli"
 version = "0.1.0"
 dependencies = [
+ "email-crypto",
+ "email-headers",
  "jiff",
  "log",
  "mail-accounts",
@@ -5350,9 +5430,7 @@ dependencies = [
  "mail-os",
  "mail-ui-model",
  "mailo-archive",
- "mailo-crypto",
  "mailo-domain",
- "mailo-headers",
  "mailo-logic",
  "mailo-mime",
  "mailo-pim",
@@ -5372,6 +5450,8 @@ dependencies = [
  "account-calendar",
  "account-core",
  "account-provider",
+ "email-crypto",
+ "email-headers",
  "jiff",
  "log",
  "mail-accounts",
@@ -5382,10 +5462,8 @@ dependencies = [
  "mail-runtime",
  "mail-secrets",
  "mail-store",
- "mailo-crypto",
  "mailo-domain",
  "mailo-editor",
- "mailo-headers",
  "mailo-logic",
  "mailo-mime",
  "mailo-pim",
@@ -5411,6 +5489,8 @@ dependencies = [
  "account-provider",
  "base-time",
  "base64 0.22.1",
+ "email-crypto",
+ "email-headers",
  "futures-util",
  "http-core",
  "image",
@@ -5423,10 +5503,8 @@ dependencies = [
  "mail-secrets",
  "mail-store",
  "mailo-archive",
- "mailo-crypto",
  "mailo-domain",
  "mailo-editor",
- "mailo-headers",
  "mailo-logic",
  "mailo-mime",
  "mailo-pim",
@@ -5466,6 +5544,7 @@ dependencies = [
  "account-provider",
  "base-time",
  "base64 0.22.1",
+ "email-headers",
  "flate2",
  "jiff",
  "mail-accounts",
@@ -5476,7 +5555,6 @@ dependencies = [
  "mail-store",
  "mailo-archive",
  "mailo-domain",
- "mailo-headers",
  "mailo-logic",
  "mailo-mime",
  "mailo-proto",
@@ -5519,6 +5597,7 @@ dependencies = [
  "account-discover",
  "account-provider",
  "base64 0.22.1",
+ "email-crypto",
  "flate2",
  "hex",
  "hickory-resolver",
@@ -5528,7 +5607,6 @@ dependencies = [
  "jiff",
  "log",
  "mail-net",
- "mailo-crypto",
  "mailo-domain",
  "mailo-mime",
  "mailo-proto",
@@ -5590,8 +5668,11 @@ dependencies = [
  "account-core",
  "account-provider",
  "base64 0.22.1",
+ "bimi",
  "blake3",
  "dav-proto",
+ "email-crypto",
+ "email-headers",
  "futures-util",
  "hex",
  "jiff",
@@ -5602,10 +5683,7 @@ dependencies = [
  "mail-secrets",
  "mail-store",
  "mailo-archive",
- "mailo-bimi",
- "mailo-crypto",
  "mailo-domain",
- "mailo-headers",
  "mailo-logic",
  "mailo-mime",
  "mailo-pim",
@@ -5701,6 +5779,8 @@ dependencies = [
  "dioxus",
  "dioxus-native-dom",
  "dioxus-ssr",
+ "email-crypto",
+ "email-headers",
  "image",
  "jiff",
  "keymap",
@@ -5716,10 +5796,8 @@ dependencies = [
  "mail-ui-reader",
  "mail-ui-settings",
  "mailo-archive",
- "mailo-crypto",
  "mailo-domain",
  "mailo-editor",
- "mailo-headers",
  "mailo-logic",
  "mailo-pim",
  "mailo-proto",
@@ -5849,12 +5927,12 @@ dependencies = [
  "account-wire",
  "base-url",
  "base-words",
+ "email-headers",
  "jiff",
  "log",
  "mail-accounts",
  "mail-client",
  "mailo-domain",
- "mailo-headers",
  "mailo-logic",
  "mailo-reader",
  "serde",
@@ -5880,6 +5958,9 @@ dependencies = [
  "blitz-dom",
  "dioxus",
  "dioxus-native-dom",
+ "email-crypto",
+ "email-headers",
+ "email-quote",
  "image",
  "jiff",
  "keymap",
@@ -5889,13 +5970,10 @@ dependencies = [
  "mail-os",
  "mail-ui-kit",
  "mail-ui-model",
- "mailo-crypto",
  "mailo-domain",
- "mailo-headers",
  "mailo-logic",
  "mailo-mime",
  "mailo-pim",
- "mailo-quote",
  "mailo-reader",
  "reqwest",
  "tempfile",
@@ -5943,53 +6021,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mailo-bimi"
-version = "0.1.0"
-dependencies = [
- "mailo-headers",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "mailo-crypto"
-version = "0.1.0"
-dependencies = [
- "aes 0.8.4",
- "aes-gcm",
- "base64 0.22.1",
- "cbc 0.1.2",
- "cms",
- "const-oid 0.9.6",
- "der",
- "des",
- "flate2",
- "hex",
- "hmac 0.12.1",
- "jiff",
- "mail-parser",
- "mailo-crypto",
- "mailo-headers",
- "p256",
- "p384",
- "percent-encoding",
- "pgp",
- "pkcs12",
- "pkcs5",
- "pkcs8",
- "rand 0.8.8",
- "rsa",
- "sha1 0.10.7",
- "sha2 0.10.9",
- "signature",
- "smallvec",
- "spki",
- "tempfile",
- "thiserror 2.0.21",
- "x509-cert",
- "zeroize",
-]
-
-[[package]]
 name = "mailo-domain"
 version = "0.1.0"
 dependencies = [
@@ -6017,28 +6048,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "mailo-headers"
-version = "0.1.0"
-dependencies = [
- "chardetng",
- "encoding_rs",
- "jiff",
- "mail-parser",
- "percent-encoding",
- "thiserror 2.0.21",
- "url",
-]
-
-[[package]]
 name = "mailo-logic"
 version = "0.1.0"
 dependencies = [
  "aho-corasick",
+ "email-headers",
  "jiff",
  "mailo-archive",
  "mailo-domain",
  "mailo-editor",
- "mailo-headers",
  "mailo-mime",
  "mailo-pim",
  "mailo-proto",
@@ -6060,12 +6078,12 @@ name = "mailo-mime"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "email-headers",
  "encoding_rs",
  "jiff",
  "mail-builder",
  "mail-parser",
  "mailo-domain",
- "mailo-headers",
  "mime_guess",
  "proptest",
  "thiserror 2.0.21",
@@ -6107,40 +6125,22 @@ dependencies = [
 ]
 
 [[package]]
-name = "mailo-quote"
-version = "0.1.0"
-dependencies = [
- "toml",
-]
-
-[[package]]
 name = "mailo-reader"
 version = "0.1.0"
 dependencies = [
  "ammonia",
  "base64 0.22.1",
+ "email-quote",
+ "email-sanitize",
  "html5ever",
  "jiff",
  "mailo-domain",
  "mailo-mime",
- "mailo-quote",
- "mailo-sanitize",
  "percent-encoding",
  "proptest",
  "serde",
  "toml",
  "url",
-]
-
-[[package]]
-name = "mailo-sanitize"
-version = "0.1.0"
-dependencies = [
- "ammonia",
- "cssparser 0.38.0",
- "html5ever",
- "proptest",
- "thiserror 2.0.21",
 ]
 
 [[package]]

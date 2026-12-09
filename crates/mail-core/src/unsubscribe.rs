@@ -17,9 +17,9 @@ pub use mail_logic::unsubscribe::{Found, Outcome};
 
 use crate::error::CoreError;
 use crate::error::Logged;
+use email_headers::{ListHeaders, MailtoUri, Unsubscribe};
 use jiff::Timestamp;
 use mail_domain::*;
-use mail_headers::{ListHeaders, MailtoUri, Unsubscribe};
 use mail_store::{SqliteStore, Store};
 
 /// The HTTP client a one-click unsubscribe is made with: HTTPS only, and no redirect off it.

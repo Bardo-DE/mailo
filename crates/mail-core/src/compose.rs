@@ -360,7 +360,7 @@ pub fn draft_new(
 pub fn draft_mailto(
     store: &SqliteStore,
     account: AccountId,
-    link: &mail_headers::MailtoUri,
+    link: &email_headers::MailtoUri,
     now: Timestamp,
 ) -> Result<Draft, CoreError> {
     let identity = identity_of(store, account, None)?;

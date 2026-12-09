@@ -1,9 +1,9 @@
 //! Read receipts: seeing a request, and the RFC 8098 report that answers one.
 
 use crate::support::sender;
+use email_headers::ReceiptRequest;
 use jiff::Timestamp;
 use mail_domain::{DraftId, Identity};
-use mail_headers::ReceiptRequest;
 use mail_mime::{Human, OriginalHeaders, Reporting, Words, receipt};
 use mail_parser::{MessageParser, MimeHeaders};
 use uuid::Uuid;

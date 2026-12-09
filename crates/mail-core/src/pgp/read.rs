@@ -10,8 +10,8 @@ pub use mail_logic::protection::pgp::Protected;
 
 use super::keys::unlocking;
 use super::{Ask, PgpError, epoch};
+use email_crypto::openpgp::{self, Keys, PublicKey};
 use jiff::Timestamp;
-use mail_crypto::openpgp::{self, Keys, PublicKey};
 use mail_domain::*;
 use mail_runtime::crypto::to_domain;
 use mail_store::{SqliteStore, Store};

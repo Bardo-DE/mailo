@@ -15,13 +15,13 @@ pub mod head;
 pub use head::{Confirm, Lookout, Phase};
 
 use dioxus::prelude::*;
+use email_headers::Unsubscribe;
 use jiff::Timestamp;
 use mail_client::Client;
 use mail_client::message::Looks;
 use mail_client::unsubscribe::{Found, Outcome};
 use mail_client::{Acted, Perform};
 use mail_domain::*;
-use mail_headers::Unsubscribe;
 use mail_logic::undo::Undo;
 use mail_ui_kit::view::Shell;
 

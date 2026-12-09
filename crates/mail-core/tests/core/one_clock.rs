@@ -18,7 +18,7 @@ const ALLOWED: &[(&str, &str)] = &[
          mail-core's print tests hold the two to the same words",
     ),
     (
-        "mail-headers/src/date.rs",
+        "email-headers/src/date.rs",
         "the RFC 5322 Date header a sent message carries, read by mail programs, not by a person",
     ),
     (

@@ -7,8 +7,8 @@
 //! domain's own word that a server is not its is a warning. Forwarding, fetching into another
 //! mailbox and mailing lists break SPF or DKIM routinely; they must not read as forgery.
 
+use email_headers::{AuthenticationResults, Trusted};
 use mail_core::auth::{Standing, standing};
-use mail_headers::{AuthenticationResults, Trusted};
 
 struct Sample {
     name: &'static str,

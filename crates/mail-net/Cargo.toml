@@ -23,7 +23,7 @@ mail-domain.workspace = true
 mail-proto.workspace = true
 mail-mime.workspace = true
 # The Web Key Directory's URLs and the answer's key (`wkd.rs`).
-mail-crypto = { workspace = true, features = ["openpgp"] }
+email-crypto = { workspace = true, features = ["openpgp"] }
 thiserror.workspace = true
 # `time::Clock::now` is a `Timestamp`.
 jiff.workspace = true

@@ -18,8 +18,8 @@
 use super::seal::{self, Kept};
 use crate::error::Logged;
 use crate::invite::InviteState;
+use email_headers::AuthenticationResults;
 use mail_domain::*;
-use mail_headers::AuthenticationResults;
 pub use mail_logic::looks::{Bodies, Invited, Read, Receipt};
 use mail_logic::recent::Recent;
 use mail_logic::unsubscribe::{Offer, offer_of};

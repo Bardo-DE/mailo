@@ -3,7 +3,7 @@
 //! Opening the toggle is the document's own (`<details>`, which Blitz opens and closes on a click
 //! of its `<summary>`), so the reader keeps no state for it.
 //!
-//! Finding the tail is `mail-quote`'s. This is mailo's wrapping of it: the element, its two class
+//! Finding the tail is `email-quote`'s. This is mailo's wrapping of it: the element, its two class
 //! names (reserved to the program: [`crate::sanitize`] keeps a sender's markup and CSS from
 //! carrying them), the toggle's face and its stylesheet. The toggle's words are the caller's
 //! ([`FrameWords`](crate::frame::FrameWords)).
@@ -45,7 +45,7 @@ pub(crate) fn stylesheet(ink: &str) -> String {
 /// Plain `text` as the frame's markup, escaped by `escape`, with its quoted tail folded behind a
 /// toggle that says `tip`.
 pub(crate) fn fold_plain(text: &str, tip: &str, escape: impl Fn(&str) -> String) -> String {
-    let parts = mail_quote::text_tail(text)
+    let parts = email_quote::text_tail(text)
         .and_then(|tail| Some((text.get(..tail.start)?, text.get(tail)?)));
     match parts {
         Some((before, tail)) => {
@@ -63,7 +63,7 @@ pub(crate) fn fold_plain(text: &str, tip: &str, escape: impl Fn(&str) -> String)
 /// `html` (sanitized markup, as the frame shows it) with its quoted tail folded behind a toggle
 /// that says `tip`.
 pub(crate) fn fold_html(html: &str, tip: &str) -> String {
-    let parts = mail_quote::html_tail(html).and_then(|tail| {
+    let parts = email_quote::html_tail(html).and_then(|tail| {
         Some((
             html.get(..tail.start)?,
             html.get(tail.clone())?,
@@ -139,10 +139,10 @@ mod tests {
             })
         }
 
-        for language in mail_quote::languages() {
+        for language in email_quote::languages() {
             let name = language.name;
             let line = language.example;
-            assert!(mail_quote::is_attribution(line), "{name}: matcher: {line}");
+            assert!(email_quote::is_attribution(line), "{name}: matcher: {line}");
 
             let plain = format!("Fine.\n\n{line}\n> Ten?\n");
             let folded = fold_plain(&plain, TIP, str::to_owned);

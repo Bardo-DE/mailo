@@ -52,7 +52,7 @@ mail-ui-list.workspace = true
 mail-ui-settings.workspace = true
 # The OpenPGP and S/MIME halves are features of the library; this crate uses both.
 mail-reader.workspace = true
-mail-crypto = { workspace = true, features = ["openpgp", "smime"] }
+email-crypto = { workspace = true, features = ["openpgp", "smime"] }
 mail-proto.workspace = true
 mail-pim.workspace = true
 mail-editor.workspace = true
@@ -121,7 +121,7 @@ ignored = ["mail-ui"]
 
 [dev-dependencies]
 # The headers and receipts the window's tests read (`reader_tests`).
-mail-headers.workspace = true
+email-headers.workspace = true
 # The test driver (`ui-harness`) behind `testing`, on for the window's own tests.
 mail-ui = { path = ".", features = ["testing"] }
 # The doubles the kit's hooks are driven with (a host that records its asks, a dialog that answers).
@@ -157,7 +157,7 @@ uuid = { workspace = true }
 # The linter (`lint::assert_clean`, the markup lint): the UI kit's own crate, at the same tag.
 ui-lint.workspace = true
 # The throwaway certificate authority the S/MIME tests build their fixtures with.
-mail-crypto = { workspace = true, features = ["testing"] }
+email-crypto = { workspace = true, features = ["testing"] }
 # The Maildir naming the import and export tests read a file with.
 mail-archive.workspace = true
 # What a test reads back of a key the keyring holds (`ui/pgp/tests.rs`).

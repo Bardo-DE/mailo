@@ -8,7 +8,7 @@ authors.workspace = true
 repository.workspace = true
 description = "mailo's email messages in and out: MIME parsing into mailo's domain values, message building, Graph drafts, iMIP and read-receipt answers."
 readme = "README.md"
-# mailo's own glue (it names `mail-domain`): the standalone parts are `mailo-headers` and `mailo-bimi`.
+# mailo's own glue (it names `mail-domain`): the standalone parts are `email-headers` and `bimi`.
 keywords = ["email", "mime", "mdn"]
 categories = ["email", "parser-implementations", "encoding"]
 
@@ -20,7 +20,7 @@ name = "mail_mime"
 mail-domain.workspace = true
 # The header block as bytes, raw 8-bit headers, receipt requests, `Date` (everything of a message's
 # headers that needs no mailo type).
-mail-headers.workspace = true
+email-headers.workspace = true
 jiff.workspace = true
 thiserror.workspace = true
 # `full_encoding`: without it every multi-byte charset — Big5, GBK, Shift_JIS, EUC-KR, in bodies

@@ -4,10 +4,10 @@
 //! what fills them is read from the client's store.
 
 use crate::Client;
+use email_headers::AuthenticationResults;
 use jiff::Timestamp;
 use mail_core::message as core;
 use mail_domain::{BlobId, Message, MessageId, ThreadId};
-use mail_headers::AuthenticationResults;
 use mail_logic::frames::{Key, Sent, Unsealed};
 use mail_logic::looks::{Bodies, Invited, Read, Receipt};
 use mail_logic::password::Password;

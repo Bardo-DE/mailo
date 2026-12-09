@@ -73,9 +73,9 @@ fn deep_html_stays_on_a_small_stack() {
     // The program's sanitizer refuses markup this deep; the block walk must still hold up on
     // whatever a sanitizer with a looser limit hands it.
     assert!(sanitize(&nested, support::policy(RemoteImages::Blocked)).is_err());
-    let mut limits = mail_sanitize::Limits::default();
+    let mut limits = email_sanitize::Limits::default();
     limits.max_depth = 20_000;
-    let loose = mail_sanitize::Sanitizer::builder()
+    let loose = email_sanitize::Sanitizer::builder()
         .limits(limits)
         .build()
         .expect("a sanitizer");
@@ -111,9 +111,9 @@ fn on_small_stack<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) 
         .expect("the walker overflowed a 256 KiB stack")
 }
 
-/// Second strings of the `PAYLOADS` table in `mail-sanitize`'s adversarial test.
+/// Second strings of the `PAYLOADS` table in `email-sanitize`'s adversarial test.
 fn payloads_from_the_sanitizer_suite() -> Vec<(String, String)> {
-    let src = include_str!("../../../mail-sanitize/tests/sanitize/adversarial.rs");
+    let src = include_str!("../../../email-sanitize/tests/sanitize/adversarial.rs");
     // The type is `&[(&str, &str)]`, so the first `&[` is not the array.
     let start = src
         .find("const PAYLOADS")

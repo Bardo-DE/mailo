@@ -5,7 +5,7 @@
 //! opened, the body it opened to. Whoever renders often keeps the answers; this keeps none.
 //!
 //! What a reply quotes of the message it answers is folded behind a small toggle in the
-//! document itself (`fold.rs`, over `mail-quote`), so the reader keeps no state for it.
+//! document itself (`fold.rs`, over `email-quote`), so the reader keeps no state for it.
 
 use crate::fold;
 use crate::{SanitizePolicy, escape_html};

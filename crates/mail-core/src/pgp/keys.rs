@@ -6,8 +6,8 @@
 
 use super::{PgpError, WithSecret, epoch_changed};
 use crate::error::Logged;
+use email_crypto::openpgp::{self, Key, PublicKey, SecretKey};
 use jiff::Timestamp;
-use mail_crypto::openpgp::{self, Key, PublicKey, SecretKey};
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;

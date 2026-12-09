@@ -26,7 +26,7 @@ mail-edge.workspace = true
 mail-os.workspace = true
 mail-ui-model.workspace = true
 mail-mime.workspace = true
-mail-headers.workspace = true
+email-headers.workspace = true
 mail-reader.workspace = true
 mail-proto.workspace = true
 mail-pim.workspace = true
@@ -50,7 +50,7 @@ rpassword = "7"
 mail-domain = { workspace = true, features = ["testing"] }
 mail-core = { workspace = true, features = ["testing"] }
 # Keys and certificates the tests make for the commands to read.
-mail-crypto = { workspace = true, features = ["testing", "openpgp"] }
+email-crypto = { workspace = true, features = ["testing", "openpgp"] }
 rand.workspace = true
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time", "net", "io-util", "sync"] }
 uuid = { workspace = true }

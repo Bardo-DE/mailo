@@ -3,8 +3,8 @@
 //!
 //! Its own crate because none of it touches a store or a socket, and because what a message
 //! shows is decided here once, not in every program that draws it: untrusted HTML made safe
-//! ([`sanitize`], mailo's policy over `mail-sanitize`), lowered to blocks a reader can draw
-//! ([`block`]), a reply's quoted tail folded ([`fold`], over `mail-quote`), the script a message
+//! ([`sanitize`], mailo's policy over `email-sanitize`), lowered to blocks a reader can draw
+//! ([`block`]), a reply's quoted tail folded ([`fold`], over `email-quote`), the script a message
 //! is written in ([`script`]), and the printed page ([`print`]).
 //! Parsing the bytes into parts is `mail-mime`'s; this starts from its output.
 //!
@@ -24,8 +24,8 @@ pub use block::{
     LINK_TARGET, Limits, ListKind, ParaStyle, Reached, RunStyle, SafeUrl, Shape, Span, TextColor,
     TextSize, UnsafeUrl, from_html, from_text, is_mapped, mapped_tags,
 };
+pub use email_sanitize::{Css, RemoteImages, Sanitized};
 pub use frame::{FOUND_CURRENT, FOUND_MARK, FrameBody, FrameWords, Prefer, Source, frame_of};
-pub use mail_sanitize::{Css, RemoteImages, Sanitized};
 pub use print::{Labels, Options, Pages, Remote, Sheet, escape_html, print_with, remote_images};
 pub use sanitize::{SanitizePolicy, sanitize};
 pub use script::{Script, script_of, script_of_parsed};

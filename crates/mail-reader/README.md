@@ -6,8 +6,8 @@ meant, a reply's quoted tail folded, the script a message is written in, and the
 Nothing here opens a file, reads a clock or draws a window.
 
 This is mailo's policy over two libraries any mail program can use on their own:
-[`mailo-sanitize`](https://crates.io/crates/mailo-sanitize) makes untrusted HTML safe, and
-[`mailo-quote`](https://crates.io/crates/mailo-quote) finds a reply's quoted tail. What is
+[`email-sanitize`](https://crates.io/crates/email-sanitize) makes untrusted HTML safe, and
+[`email-quote`](https://crates.io/crates/email-quote) finds a reply's quoted tail. What is
 mailo's, and so is here: the names it reserves for its own elements, the few styles its composer
 keeps, the words on the fold's toggle, block lowering, the reader's frame and the printed page.
 

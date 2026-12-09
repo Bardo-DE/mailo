@@ -62,8 +62,8 @@ pub mod auth {
     pub use mail_logic::auth::{Standing, sentence, standing};
 }
 pub mod bimi {
-    use mail_crypto::smime::Certificate;
-    use mail_headers::AuthenticationResults;
+    use email_crypto::smime::Certificate;
+    use email_headers::AuthenticationResults;
     use mail_runtime::bimi::Txt;
     use std::path::Path;
 

@@ -31,8 +31,8 @@ mail-logic.workspace = true
 mail-store.workspace = true
 # What the calls it makes for a caller take and hand back (`calls`).
 mail-mime.workspace = true
-mail-headers.workspace = true
-mail-crypto.workspace = true
+email-headers.workspace = true
+email-crypto.workspace = true
 mail-reader.workspace = true
 mail-editor.workspace = true
 mail-pim.workspace = true

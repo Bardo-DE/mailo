@@ -1,8 +1,8 @@
 //! What the read-receipt commands say: the request under a shown message, and the answer given.
 
+use email_headers::ReturnPathCheck;
 use mail_core::receipt::{ReceiptState, Settled};
 use mail_domain::{MessageId, ReceiptAnswer};
-use mail_headers::ReturnPathCheck;
 
 /// The lines `mailo show` prints under a message, or nothing.
 pub fn describe(state: &ReceiptState, message: MessageId) -> String {

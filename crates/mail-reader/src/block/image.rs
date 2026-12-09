@@ -11,10 +11,10 @@ use super::url::SafeUrl;
 use super::url::image_host;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use email_sanitize::RemoteImages;
 use mail_domain::Inline;
 use mail_mime::ParsedPart;
 use mail_mime::{INLINE_BUDGET, embeddable};
-use mail_sanitize::RemoteImages;
 
 /// Resolve an `img src` into the image the document will carry.
 pub(crate) fn resolve(

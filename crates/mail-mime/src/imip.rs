@@ -104,8 +104,8 @@ pub fn calendar_reply(original: &[u8], reply: &CalendarReply<'_>) -> Result<Post
         return Err(MimeError::NoRecipients);
     }
     // Only the header block is read from here on, so only it is decoded.
-    let head = mail_headers::header::split_head(original).0;
-    let decoded = mail_headers::decode_headers(head);
+    let head = email_headers::header::split_head(original).0;
+    let decoded = email_headers::decode_headers(head);
     let original = decoded.as_deref().unwrap_or(head);
     let parent = MessageParser::new()
         .with_message_ids()
@@ -117,7 +117,7 @@ pub fn calendar_reply(original: &[u8], reply: &CalendarReply<'_>) -> Result<Post
         .email
         .rsplit_once('@')
         .map(|(_, domain)| domain)
-        .filter(|domain| mail_headers::is_domain(domain))
+        .filter(|domain| email_headers::is_domain(domain))
         .unwrap_or("localhost");
     let message_id = format!("{}@{domain}", reply.id).to_ascii_lowercase();
     let calendar = ContentType::new("text/calendar")

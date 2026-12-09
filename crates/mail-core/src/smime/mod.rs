@@ -3,7 +3,7 @@
 //!
 //! The pieces mirror OpenPGP's (`crate::pgp`): [`certs`] imports, exports, trusts and forgets
 //! certificates and identities; [`read`] opens a message when the reader shows it; [`send`]
-//! seals an outgoing one as Send is pressed. The cryptography is `mail_crypto::smime`'s, the
+//! seals an outgoing one as Send is pressed. The cryptography is `email_crypto::smime`'s, the
 //! keyring and the system's trust anchors are `mail_runtime::smime`'s, and this module decides
 //! which certificates to use.
 //!
@@ -79,7 +79,7 @@ pub enum SmimeError {
     )]
     NoPassword,
     #[error("{0}")]
-    Crypto(#[from] mail_crypto::Error),
+    Crypto(#[from] email_crypto::Error),
     #[error("{0}")]
     Runtime(#[from] RuntimeError),
     #[error("store: {0}")]

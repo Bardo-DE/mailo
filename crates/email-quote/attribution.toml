@@ -1,0 +1,60 @@
+# The words a mail client puts at the end of the line that introduces a quote, per language:
+# "On Monday, Ada wrote:", "Le 3 mars, Bea a écrit :", "Am Dienstag schrieb Cy:". Read through
+# `email_quote::is_attribution` (build.rs writes this file into the crate as a table). A phrase is
+# lower case and matched as a whole word, wherever it stands on the line; `example` is a line the
+# language's clients write, which tests run through every path that reads these.
+
+[[language]]
+name = "English"
+phrases = ["wrote"]
+example = "On Monday, Ada wrote:"
+
+[[language]]
+name = "French"
+phrases = ["écrit", "a ecrit"]
+example = "Le 3 mars, Bea a écrit :"
+
+[[language]]
+name = "German"
+phrases = ["schrieb"]
+example = "Am Dienstag schrieb Cy:"
+
+[[language]]
+name = "Spanish"
+phrases = ["escribió", "escribio"]
+example = "El lunes, Dee escribió:"
+
+[[language]]
+name = "Italian"
+phrases = ["scritto"]
+example = "Il 3 marzo, Gia ha scritto:"
+
+[[language]]
+name = "Swedish, Danish and Norwegian"
+phrases = ["skrev"]
+example = "Den 3 mars skrev Ida:"
+
+[[language]]
+name = "Dutch"
+phrases = ["schreef"]
+example = "Op 3 maart schreef Jan:"
+
+[[language]]
+name = "Polish"
+phrases = ["napisał"]
+example = "W dniu 3 marca Ola napisał:"
+
+[[language]]
+name = "Portuguese"
+phrases = ["escreveu"]
+example = "Na segunda, Eve escreveu:"
+
+[[language]]
+name = "Finnish"
+phrases = ["kirjoitti"]
+example = "Ma 3.3. Kaisa kirjoitti:"
+
+[[language]]
+name = "Chinese"
+phrases = ["写道", "寫道"]
+example = "Ada 写道："

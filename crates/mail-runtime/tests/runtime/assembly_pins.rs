@@ -4,8 +4,8 @@
 //! ids the messages come out with.
 
 use crate::fixture::{acct_account, inbox, now, store};
-use mail_crypto::smime::{self, Options};
-use mail_crypto::testing::smime::{DATE, Person, identity, message, pki, rng};
+use email_crypto::smime::{self, Options};
+use email_crypto::testing::smime::{DATE, Person, identity, message, pki, rng};
 use mail_domain::*;
 use mail_runtime::crypto::to_domain;
 use mail_runtime::{Arrival, Destination, absorb_counted, absorb_into};
@@ -126,18 +126,18 @@ fn bytes_are_stored_once_whoever_names_them_and_attachments_are_inside_them() {
     assert_eq!(message.attachments[0].size, 6);
 }
 
-fn alice() -> mail_crypto::smime::Identity {
+fn alice() -> email_crypto::smime::Identity {
     identity(
         pki(),
         &Person::new("Alice", &["alice@example.test"], 10, 1001),
     )
 }
 
-fn signed(from_header: &str, by: &mail_crypto::smime::Identity) -> Vec<u8> {
+fn signed(from_header: &str, by: &email_crypto::smime::Identity) -> Vec<u8> {
     smime::sign(
         &message(from_header, "me@example.test", DATE),
         by,
-        mail_crypto::testing::smime::now(),
+        email_crypto::testing::smime::now(),
         &Options::default().with_boundary_prefix("mailo"),
         &mut rng(7),
     )
@@ -160,7 +160,7 @@ fn arrive_signed(store: &SqliteStore, role: MailboxRole, raw: Vec<u8>, uidl: &st
             raw,
         }],
         false,
-        mail_crypto::testing::smime::now(),
+        email_crypto::testing::smime::now(),
     )
     .unwrap();
 }

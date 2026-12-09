@@ -20,12 +20,12 @@
 //! marked read ([`answers_now`]).
 
 use dioxus::prelude::*;
+use email_headers::{ReceiptRequest, ReturnPathCheck};
 use jiff::Timestamp;
 use mail_client::Client;
 use mail_client::message::Looks;
 use mail_client::receipt::ReceiptState;
 use mail_domain::*;
-use mail_headers::{ReceiptRequest, ReturnPathCheck};
 use mail_ui_model::settings::{MailSettings, ReadReceipts};
 use std::sync::Mutex;
 

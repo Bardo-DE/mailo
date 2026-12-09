@@ -255,7 +255,7 @@ async fn what_smime_check_says_stands_in_the_way_is_said_in_the_bar() {
 fn a_locked_openpgp_key_is_known_by_the_sends_typed_error() {
     let (store, _dir) = seeded();
     let secrets = mail_client::Vault::in_memory();
-    let key = mail_crypto::openpgp::generate(
+    let key = email_crypto::openpgp::generate(
         "Me <me@example.test>",
         jiff::Timestamp::now(),
         &mut rand::rngs::StdRng::seed_from_u64(83),

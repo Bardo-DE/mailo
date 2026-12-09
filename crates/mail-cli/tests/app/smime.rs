@@ -1,11 +1,12 @@
 //! S/MIME from the user's side: identities imported and forgotten, drafts sent
 //! signed and encrypted, protected mail opened when it is read — against a real store, with the
 //! keyring a [`mail_core::Vault`] so the user's own is never touched, and every certificate and key
-//! made by the throwaway authority in `mail_crypto::testing::smime`.
+//! made by the throwaway authority in `email_crypto::testing::smime`.
 
 use crate::sealed::{self, to};
 use crate::smime_support;
 
+use email_crypto::smime::{self as cms_smime, Certificate, Options};
 use mail_cli as cli;
 use mail_core::Arrival;
 use mail_core::compose;
@@ -13,7 +14,6 @@ use mail_core::pgp::WithSecret;
 use mail_core::protect::Seal;
 use mail_core::smime;
 use mail_core::{SqliteStore, Store};
-use mail_crypto::smime::{self as cms_smime, Certificate, Options};
 use mail_domain::signing::{SigningKeyId, SigningKeyRef, SigningSecret};
 use mail_domain::*;
 use smime_support::*;
@@ -228,7 +228,7 @@ mod identities {
             panic!("{held:?}");
         };
         assert_eq!(
-            mail_crypto::smime::PrivateKey::from_pkcs8_pem(&pem).unwrap(),
+            email_crypto::smime::PrivateKey::from_pkcs8_pem(&pem).unwrap(),
             me().key().clone()
         );
     }

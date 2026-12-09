@@ -1,8 +1,8 @@
 //! MIME parsing and building, in mailo's vocabulary. Pure: bytes in, domain values out.
 //!
 //! What a message's headers say on their own (list headers, authentication results, receipt
-//! requests, `mailto:` links, the header block as bytes) is the library `mail-headers`'s, and the
-//! BIMI record `mail-bimi`'s: neither knows `mail-domain`. This crate is what turns parsed parts
+//! requests, `mailto:` links, the header block as bytes) is the library `email-headers`'s, and the
+//! BIMI record `bimi`'s: neither knows `mail-domain`. This crate is what turns parsed parts
 //! into mailo's own values (`Parsed`, `Posting`, a drafted message, a Graph body, the
 //! reconstructed message of an IMAP fetch) and back.
 //!

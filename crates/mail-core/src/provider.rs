@@ -15,7 +15,7 @@ mod tests {
     /// address gives the provider, the sieve server and the receiver the same host.
     #[test]
     fn a_jmap_session_url_has_one_host_for_every_reader() {
-        use mail_headers::Trusted;
+        use email_headers::Trusted;
         use mail_logic::trust::registered;
         use mail_proto::sieve::{NoSieve, endpoint};
 

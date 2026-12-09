@@ -5,8 +5,8 @@
 //! Against a real store, the keyring a [`mail_client::Vault`], and every certificate made by the
 //! throwaway authority the data side's tests use.
 
+use email_crypto::smime::{Certificate, Identity, Options};
 use mail_client::testing::SqliteStore;
-use mail_crypto::smime::{Certificate, Identity, Options};
 use mail_domain::*;
 
 use super::pgp_tests::{ME, arrive, lines, reader, reader_looking, seals, shows, until};
@@ -91,9 +91,9 @@ fn sealed(raw: &str, operation: Operation, signer: &Identity, to: &[Certificate]
     let now = jiff::Timestamp::now();
     match operation {
         Operation::Sign => {
-            mail_crypto::smime::sign(raw.as_bytes(), signer, now, &options, &mut rng(9))
+            email_crypto::smime::sign(raw.as_bytes(), signer, now, &options, &mut rng(9))
         }
-        Operation::SignAndEncrypt => mail_crypto::smime::sign_and_encrypt(
+        Operation::SignAndEncrypt => email_crypto::smime::sign_and_encrypt(
             raw.as_bytes(),
             signer,
             to,

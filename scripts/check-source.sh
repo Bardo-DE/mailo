@@ -181,11 +181,11 @@ if library_code crates/mail-domain/src crates/mail-logic/src crates/mail-proto/s
 fi
 
 # Word lists are data, one home for each kind, read through a typed module with one matcher: the
-# words that introduce a quote are `crates/mail-quote/attribution.toml`'s (`mail_quote::is_attribution`),
+# words that introduce a quote are `crates/email-quote/attribution.toml`'s (`email_quote::is_attribution`),
 # the tracking parameters `crates/mail-reader/tracking.toml`'s, the one-time-code words
 # `crates/mail-logic/otp.toml`'s (`otp_words`), and the no-reply spellings
 # `crates/mail-domain/no_reply.toml`'s. None is spelled as a string in library code.
-if library_code crates/mail-*/src \
+if library_code crates/*/src \
   | grep -iE '"[^"]*(schrieb|schreef|escribi[oó]|escreveu|kirjoitti|napisał|skrev|scritto|a [eé]crit)[^"]*"|"(utm_source|utm_medium|utm_campaign|gclid|fbclid|msclkid|mc_eid|mkt_tok)"|"(verification|bestätigungscode|código|passcode|one-time)"|"(noreply|donotreply|do-not-reply)"'; then
   echo "a word list is spelled in code: add it to its toml (attribution, tracking, otp, no_reply) and read it through the module that owns it"
   fail=1
@@ -217,10 +217,10 @@ if grep -rnE '\brusqlite\b|\.connection\(\)|\.reader\(\)|\braw_connection\b' \
 fi
 
 # A library crate pays for nothing it was not asked for: its default features carry none of the
-# platform keyring, the desktop's extras, the Secret Service or the test doubles. `mail-crypto`'s
+# platform keyring, the desktop's extras, the Secret Service or the test doubles. `email-crypto`'s
 # halves and `mail-core`'s `pdf` and `mail-agent`'s `desktop` are the defaults a plain user expects; the rest the
 # program names. (`mail-app` is the program: its own `desktop` default is its build's choice.)
-for crate in mail-domain mail-mime mail-headers mail-bimi mail-crypto mail-archive mail-pim mail-editor mail-sanitize mail-quote mail-reader mail-logic mail-store mail-proto mail-net mail-secrets mail-runtime mail-engine mail-agent mail-core; do
+for crate in mail-domain mail-mime email-headers bimi email-crypto mail-archive mail-pim mail-editor email-sanitize email-quote mail-reader mail-logic mail-store mail-proto mail-net mail-secrets mail-runtime mail-engine mail-agent mail-core; do
   if grep -E '^default[[:space:]]*=' "crates/$crate/Cargo.toml" | grep -E 'desktop|keyring|oo7|testing'; then
     echo "crates/$crate/Cargo.toml: a library's default features must not include desktop, keyring, oo7 or testing"
     fail=1

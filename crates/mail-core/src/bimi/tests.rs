@@ -1,5 +1,5 @@
 use super::*;
-use mail_headers::{AuthResult, Resinfo};
+use email_headers::{AuthResult, Resinfo};
 use mail_net::lookup::Miss;
 use std::sync::Mutex;
 

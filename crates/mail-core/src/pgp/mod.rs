@@ -2,7 +2,7 @@
 //!
 //! The pieces: [`keys`] makes, imports, exports and forgets keys; [`read`] opens a message when
 //! the reader shows it; [`send`] seals an outgoing one as Send is pressed. The cryptography is
-//! `mail_crypto::openpgp`'s, the keyring and the Web Key Directory are `mail_runtime`'s, and this
+//! `email_crypto::openpgp`'s, the keyring and the Web Key Directory are `mail_runtime`'s, and this
 //! module decides which keys to use.
 
 pub mod keys;
@@ -72,7 +72,7 @@ pub enum PgpError {
     )]
     SecretWouldBeLost(Fingerprint),
     #[error("{0}")]
-    Crypto(mail_crypto::Error),
+    Crypto(email_crypto::Error),
     #[error("{0}")]
     Runtime(#[from] RuntimeError),
     #[error("store: {0}")]
@@ -96,10 +96,10 @@ impl PgpError {
     }
 }
 
-impl From<mail_crypto::Error> for PgpError {
-    fn from(e: mail_crypto::Error) -> Self {
-        if let mail_crypto::ErrorKind::KeyLocked { fingerprint } = e.kind()
-            && let Ok(fingerprint) = fingerprint.parse::<mail_crypto::openpgp::Fingerprint>()
+impl From<email_crypto::Error> for PgpError {
+    fn from(e: email_crypto::Error) -> Self {
+        if let email_crypto::ErrorKind::KeyLocked { fingerprint } = e.kind()
+            && let Ok(fingerprint) = fingerprint.parse::<email_crypto::openpgp::Fingerprint>()
         {
             return PgpError::Locked(to_domain::fingerprint(fingerprint));
         }

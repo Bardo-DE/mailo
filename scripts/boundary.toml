@@ -34,14 +34,14 @@
 # vocabulary or the UI kit's capability probe (the desktop's accounts daemon), nor anyview (the attachment
 # peek and its card): only `mail-ui-reader` draws, behind its `anyview` feature.
 [[forbid]]
-crates = ["mailo-domain", "mailo-mime", "mailo-headers", "mailo-bimi", "mailo-crypto", "mailo-archive", "mailo-proto", "mailo-pim", "mailo-editor", "mailo-sanitize", "mailo-quote", "mailo-reader", "mailo-logic", "mail-accounts"]
+crates = ["mailo-domain", "mailo-mime", "email-headers", "bimi", "email-crypto", "mailo-archive", "mailo-proto", "mailo-pim", "mailo-editor", "email-sanitize", "email-quote", "mailo-reader", "mailo-logic", "mail-accounts"]
 reach_none = ["tokio", "rusqlite", "dioxus", "reqwest", "keyring-core", "account-client", "account-dbus", "ui-desktop", "zbus", "anyview-core", "anyview-peek"]
 
 # The pure crates that are published stand alone: they reach nothing of the desktop's accounts
 # service (the `account-*` and `base-*` packages of its repository) and not `mail-accounts`, the
 # one unpublished crate that meets it. What they need of an account is `mail-domain`'s own.
 [[forbid]]
-crates = ["mailo-domain", "mailo-mime", "mailo-headers", "mailo-bimi", "mailo-crypto", "mailo-archive", "mailo-proto", "mailo-pim", "mailo-editor", "mailo-sanitize", "mailo-quote", "mailo-reader", "mailo-logic"]
+crates = ["mailo-domain", "mailo-mime", "email-headers", "bimi", "email-crypto", "mailo-archive", "mailo-proto", "mailo-pim", "mailo-editor", "email-sanitize", "email-quote", "mailo-reader", "mailo-logic"]
 reach_none = ["account-*", "base-*", "mail-accounts"]
 
 # `mail-core` may use tokio and the network, but nothing that draws: the window's toolkit, the
@@ -90,27 +90,27 @@ reach_none = ["mail-ui", "mail-app", "mail-ui-reader", "mail-ui-compose", "mail-
 crates = ["mail-cli", "mail-intents", "mail-edge"]
 names = ["dioxus*", "ui-*", "blitz*", "anyview*"]
 
-# `mailo-crypto` speaks plain types, named by RFC 9580, RFC 8551 and Autocrypt: it names nothing of
+# `email-crypto` speaks plain types, named by RFC 9580, RFC 8551 and Autocrypt: it names nothing of
 # mailo's vocabulary, so it can be published and used on its own. What it reports is mapped to
 # `mail-domain`'s in `mail_runtime::crypto`, one place.
 [[forbid_direct]]
-crates = ["mailo-crypto"]
+crates = ["email-crypto"]
 names = ["mailo-domain"]
 
-# `mailo-sanitize` and `mailo-quote` are libraries for any mail program: they name no mailo crate
+# `email-sanitize` and `email-quote` are libraries for any mail program: they name no mailo crate
 # (not the domain's types, not the parser, not the reader that is mailo's policy over them), so
 # they can be published and used on their own.
 [[forbid_direct]]
-crates = ["mailo-sanitize", "mailo-quote"]
+crates = ["email-sanitize", "email-quote"]
 names = ["mailo-*"]
 
-# `mailo-headers` and `mailo-bimi` are libraries for any mail program too: they name no mailo
+# `email-headers` and `bimi` are libraries for any mail program too: they name no mailo
 # crate but each other, so they stay free of `mailo-domain` (mailo's vocabulary) and
 # `mailo-mime` (the glue over it), and can be published and used on their own. That is also what
-# lets `mailo-domain` depend on `mailo-crypto`, which reads headers through `mailo-headers`.
+# lets `mailo-domain` depend on `email-crypto`, which reads headers through `email-headers`.
 [[forbid_direct]]
-crates = ["mailo-headers", "mailo-bimi"]
-names = ["mailo-domain", "mailo-mime", "mailo-crypto", "mailo-archive", "mailo-proto", "mailo-pim", "mailo-editor", "mailo-sanitize", "mailo-quote", "mailo-reader", "mailo-logic"]
+crates = ["email-headers", "bimi"]
+names = ["mailo-domain", "mailo-mime", "email-crypto", "mailo-archive", "mailo-proto", "mailo-pim", "mailo-editor", "email-sanitize", "email-quote", "mailo-reader", "mailo-logic"]
 
 # `mail-store` is the only crate that speaks SQL: above it the store is a typed API, and a test
 # that needs a row asks `mail_store::testing`.
@@ -130,17 +130,17 @@ names = ["rpassword"]
 [crates.mailo-domain]
 deps = []
 
-[crates.mailo-headers]
+[crates.email-headers]
 deps = []
 
-[crates.mailo-bimi]
-deps = ["mailo-headers"]
+[crates.bimi]
+deps = ["email-headers"]
 
 [crates.mailo-mime]
-deps = ["mailo-domain", "mailo-headers"]
+deps = ["mailo-domain", "email-headers"]
 
-[crates.mailo-crypto]
-deps = ["mailo-headers"]
+[crates.email-crypto]
+deps = ["email-headers"]
 
 [crates.mailo-archive]
 deps = ["mailo-domain"]
@@ -159,17 +159,17 @@ deps = ["mailo-domain"]
 [crates.mailo-editor]
 deps = ["mailo-domain", "mailo-mime", "mailo-reader"]
 
-[crates.mailo-sanitize]
+[crates.email-sanitize]
 deps = []
 
-[crates.mailo-quote]
+[crates.email-quote]
 deps = []
 
 [crates.mailo-reader]
-deps = ["mailo-domain", "mailo-mime", "mailo-quote", "mailo-sanitize"]
+deps = ["mailo-domain", "mailo-mime", "email-quote", "email-sanitize"]
 
 [crates.mailo-logic]
-deps = ["mailo-archive", "mailo-domain", "mailo-editor", "mailo-headers", "mailo-mime", "mailo-pim", "mailo-proto", "mailo-reader"]
+deps = ["mailo-archive", "mailo-domain", "mailo-editor", "email-headers", "mailo-mime", "mailo-pim", "mailo-proto", "mailo-reader"]
 
 # Between the pure crates and the core: the store, the wire, the secrets, the drivers, the engines.
 
@@ -177,27 +177,27 @@ deps = ["mailo-archive", "mailo-domain", "mailo-editor", "mailo-headers", "mailo
 deps = ["mailo-domain"]
 
 [crates.mail-net]
-deps = ["mailo-crypto", "mailo-domain", "mailo-mime", "mailo-proto"]
+deps = ["email-crypto", "mailo-domain", "mailo-mime", "mailo-proto"]
 
 [crates.mail-secrets]
 deps = ["mail-net", "mailo-domain"]
 
 [crates.mail-runtime]
-deps = ["mail-accounts", "mail-net", "mail-secrets", "mail-store", "mailo-archive", "mailo-bimi", "mailo-crypto", "mailo-domain", "mailo-headers", "mailo-logic", "mailo-mime", "mailo-pim", "mailo-proto"]
+deps = ["mail-accounts", "mail-net", "mail-secrets", "mail-store", "mailo-archive", "bimi", "email-crypto", "mailo-domain", "email-headers", "mailo-logic", "mailo-mime", "mailo-pim", "mailo-proto"]
 
 [crates.mail-engine]
-deps = ["mail-accounts", "mail-net", "mail-runtime", "mail-secrets", "mail-store", "mailo-archive", "mailo-domain", "mailo-headers", "mailo-logic", "mailo-mime", "mailo-proto"]
+deps = ["mail-accounts", "mail-net", "mail-runtime", "mail-secrets", "mail-store", "mailo-archive", "mailo-domain", "email-headers", "mailo-logic", "mailo-mime", "mailo-proto"]
 
 # The core, the agent and the one client the front-ends share.
 
 [crates.mail-core]
-deps = ["mail-accounts", "mail-engine", "mail-net", "mail-runtime", "mail-secrets", "mail-store", "mailo-archive", "mailo-crypto", "mailo-domain", "mailo-editor", "mailo-headers", "mailo-logic", "mailo-mime", "mailo-pim", "mailo-proto", "mailo-reader"]
+deps = ["mail-accounts", "mail-engine", "mail-net", "mail-runtime", "mail-secrets", "mail-store", "mailo-archive", "email-crypto", "mailo-domain", "mailo-editor", "email-headers", "mailo-logic", "mailo-mime", "mailo-pim", "mailo-proto", "mailo-reader"]
 
 [crates.mail-agent]
 deps = ["mail-core", "mail-secrets", "mail-store", "mailo-domain", "mailo-logic"]
 
 [crates.mail-client]
-deps = ["mail-accounts", "mail-agent", "mail-core", "mail-net", "mail-runtime", "mail-secrets", "mail-store", "mailo-crypto", "mailo-domain", "mailo-editor", "mailo-headers", "mailo-logic", "mailo-mime", "mailo-pim", "mailo-proto", "mailo-reader"]
+deps = ["mail-accounts", "mail-agent", "mail-core", "mail-net", "mail-runtime", "mail-secrets", "mail-store", "email-crypto", "mailo-domain", "mailo-editor", "email-headers", "mailo-logic", "mailo-mime", "mailo-pim", "mailo-proto", "mailo-reader"]
 
 # The app layer: OS integration, the shared toolkit-free pieces, the front-ends' process.
 
@@ -214,8 +214,8 @@ deps = ["mail-core", "mailo-logic"]
 deps = ["mail-client", "mail-core", "mail-edge", "mail-os", "mail-ui-model", "mailo-domain", "mailo-logic"]
 
 [crates.mail-cli]
-deps = ["mail-accounts", "mail-agent", "mail-client", "mail-core", "mail-edge", "mail-os", "mail-ui-model", "mailo-domain", "mailo-headers", "mailo-logic", "mailo-mime", "mailo-pim", "mailo-proto", "mailo-reader"]
-dev = ["mailo-archive", "mailo-crypto"]
+deps = ["mail-accounts", "mail-agent", "mail-client", "mail-core", "mail-edge", "mail-os", "mail-ui-model", "mailo-domain", "email-headers", "mailo-logic", "mailo-mime", "mailo-pim", "mailo-proto", "mailo-reader"]
+dev = ["mailo-archive", "email-crypto"]
 
 [crates.mail-app]
 deps = ["mail-agent", "mail-cli", "mail-client", "mail-core", "mail-edge", "mail-intents", "mail-os", "mail-ui", "mail-ui-kit", "mail-ui-model", "mailo-domain", "mailo-logic"]
@@ -224,13 +224,13 @@ dev = ["mail-accounts", "mail-ui-compose", "mail-ui-reader", "mailo-mime", "mail
 # The window: the state, the kit, the feature crates, the shell.
 
 [crates.mail-ui-model]
-deps = ["mail-accounts", "mail-client", "mailo-domain", "mailo-headers", "mailo-logic", "mailo-reader"]
+deps = ["mail-accounts", "mail-client", "mailo-domain", "email-headers", "mailo-logic", "mailo-reader"]
 
 [crates.mail-ui-kit]
 deps = ["mail-accounts", "mail-client", "mail-os", "mail-ui-model", "mailo-domain", "mailo-editor", "mailo-logic", "mailo-mime", "mailo-reader"]
 
 [crates.mail-ui-reader]
-deps = ["mail-appkit", "mail-client", "mail-os", "mail-ui-kit", "mail-ui-model", "mailo-crypto", "mailo-domain", "mailo-headers", "mailo-logic", "mailo-mime", "mailo-pim", "mailo-quote", "mailo-reader"]
+deps = ["mail-appkit", "mail-client", "mail-os", "mail-ui-kit", "mail-ui-model", "email-crypto", "mailo-domain", "email-headers", "mailo-logic", "mailo-mime", "mailo-pim", "email-quote", "mailo-reader"]
 
 [crates.mail-ui-compose]
 deps = ["mail-client", "mail-os", "mail-ui-kit", "mail-ui-model", "mailo-domain", "mailo-editor", "mailo-logic", "mailo-mime", "mailo-reader"]
@@ -242,6 +242,6 @@ deps = ["mail-client", "mail-ui-kit", "mail-ui-model", "mailo-domain", "mailo-lo
 deps = ["mail-client", "mail-os", "mail-ui-kit", "mail-ui-model", "mailo-domain", "mailo-logic", "mailo-pim", "mailo-proto"]
 
 [crates.mail-ui]
-deps = ["mail-appkit", "mail-client", "mail-os", "mail-ui-compose", "mail-ui-kit", "mail-ui-list", "mail-ui-model", "mail-ui-reader", "mail-ui-settings", "mailo-crypto", "mailo-domain", "mailo-editor", "mailo-logic", "mailo-pim", "mailo-proto", "mailo-reader"]
-dev = ["mailo-archive", "mailo-headers"]
+deps = ["mail-appkit", "mail-client", "mail-os", "mail-ui-compose", "mail-ui-kit", "mail-ui-list", "mail-ui-model", "mail-ui-reader", "mail-ui-settings", "email-crypto", "mailo-domain", "mailo-editor", "mailo-logic", "mailo-pim", "mailo-proto", "mailo-reader"]
+dev = ["mailo-archive", "email-headers"]
 

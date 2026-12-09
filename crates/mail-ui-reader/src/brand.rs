@@ -33,15 +33,15 @@ enum Local {
     Drawn(Vec<u8>),
     /// Worth asking, with these roots.
     Ask(
-        Vec<mail_crypto::smime::Certificate>,
-        mail_headers::AuthenticationResults,
+        Vec<email_crypto::smime::Certificate>,
+        email_headers::AuthenticationResults,
     ),
 }
 
 /// The switch, the checks (`checks`, asked only once the switch is on and the sender has a
 /// domain) and the cache, read from disk. Blocking.
 fn local(
-    checks: impl FnOnce() -> Option<mail_headers::AuthenticationResults>,
+    checks: impl FnOnce() -> Option<email_headers::AuthenticationResults>,
     logos: mail_ui_model::settings::BrandLogos,
     config: &std::path::Path,
     cache: &std::path::Path,
@@ -116,8 +116,8 @@ fn use_brand_logo(
 
 /// Look the sender's domain up with the system's resolver.
 async fn ask(
-    anchors: &[mail_crypto::smime::Certificate],
-    results: &mail_headers::AuthenticationResults,
+    anchors: &[email_crypto::smime::Certificate],
+    results: &email_headers::AuthenticationResults,
     from: &str,
     dir: &std::path::Path,
 ) -> Option<Vec<u8>> {
