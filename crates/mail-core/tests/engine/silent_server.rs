@@ -23,8 +23,8 @@ use mail_store::SqliteStore;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::sync::watch;
 use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
 
 fn acct_account() -> AccountId {
     account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000c7"))
@@ -219,12 +219,12 @@ async fn a_held_idle_is_ended_and_issued_again_before_twenty_nine_minutes() {
     assert!(IDLE_REARM < Duration::from_secs(29 * 60), "RFC 2177");
     let script = Script::serving(&[Server::QuietAfterIdle, Server::QuietAfterIdle]);
     let mut it = engine(script.clone());
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
     let began = Instant::now();
 
     let woke = it
         .engine
-        .wait(&inbox(), &mut cancel, Duration::from_secs(30))
+        .wait(&inbox(), &cancel, Duration::from_secs(30))
         .await
         .expect("a re-arm is not a failure");
     // A look at the account follows, which is what a quiet wait has always ended in.
@@ -249,8 +249,7 @@ async fn a_held_idle_is_ended_and_issued_again_before_twenty_nine_minutes() {
     // The next wait parks again, on a new connection.
     let again = tokio::time::timeout(
         Duration::from_secs(60),
-        it.engine
-            .wait(&inbox(), &mut cancel, Duration::from_secs(30)),
+        it.engine.wait(&inbox(), &cancel, Duration::from_secs(30)),
     )
     .await;
     assert!(again.is_err(), "the second IDLE ended by itself: {again:?}");
@@ -265,12 +264,12 @@ async fn a_held_idle_is_ended_and_issued_again_before_twenty_nine_minutes() {
 async fn a_dead_read_is_stalled_and_the_next_attempt_connects_again() {
     let script = Script::serving(&[Server::Silent, Server::QuietAfterIdle]);
     let mut it = engine(script.clone());
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
     let began = Instant::now();
 
     let err = it
         .engine
-        .sync(&inbox(), &mut cancel, now(), 200)
+        .sync(&inbox(), &cancel, now(), 200)
         .await
         .expect_err("a server that never answers does not complete a pass");
     assert!(
@@ -291,8 +290,7 @@ async fn a_dead_read_is_stalled_and_the_next_attempt_connects_again() {
     // And the next attempt is a new connection, which answers.
     let parked = tokio::time::timeout(
         Duration::from_secs(60),
-        it.engine
-            .wait(&inbox(), &mut cancel, Duration::from_secs(30)),
+        it.engine.wait(&inbox(), &cancel, Duration::from_secs(30)),
     )
     .await;
     assert!(parked.is_err(), "{parked:?}");

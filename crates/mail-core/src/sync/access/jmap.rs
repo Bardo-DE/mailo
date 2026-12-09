@@ -10,8 +10,9 @@ use mail_logic::accounts::Configured;
 use mail_logic::schedule::Lost;
 use mail_net::time::Clock;
 use mail_proto::Storage;
-use mail_runtime::{Cancel, JmapEngine, RuntimeError, Searched, Woke};
+use mail_runtime::{JmapEngine, RuntimeError, Searched, Woke};
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 /// JMAP.
 pub(crate) struct Jmap;
@@ -106,7 +107,7 @@ struct Pushing {
 }
 
 impl Wait for Pushing {
-    fn wait<'a>(&'a mut self, cancel: &'a mut Cancel) -> Answer<'a, Woke, RuntimeError> {
+    fn wait<'a>(&'a mut self, cancel: &'a CancellationToken) -> Answer<'a, Woke, RuntimeError> {
         Box::pin(self.engine.wait(cancel, self.floor))
     }
 }

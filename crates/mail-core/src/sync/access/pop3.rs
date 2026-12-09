@@ -8,7 +8,7 @@ use crate::sync::report::{Done, Failure};
 use crate::sync::run::{Run, Signed, signed_in};
 use crate::sync::{Mode, Removing, pop3_engine, remove_copies};
 use mail_proto::backend::Pop3Backend;
-use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 /// POP3.
 pub(crate) struct Pop3;
@@ -51,11 +51,11 @@ impl Access for Pop3 {
 
     fn check_sign_in<'a>(&'a self, run: &'a Run<'a>) -> Answer<'a, (), CoreError> {
         Box::pin(async move {
-            let (_tx, mut cancel) = watch::channel(false);
+            let cancel = CancellationToken::new();
             let mut engine = signed_engine(run, Mode::Once)
                 .await
                 .map_err(crate::sync::pass_error)?;
-            let asked = engine.refresh_caps(&mut cancel, run.now).await;
+            let asked = engine.refresh_caps(&cancel, run.now).await;
             verdict(run, asked)
         })
     }

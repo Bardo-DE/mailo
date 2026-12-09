@@ -9,11 +9,12 @@
 
 use super::JmapEngine;
 use crate::pass::due_alarm;
-use crate::{Cancel, RuntimeError, Woke};
+use crate::{RuntimeError, Woke};
 use mail_net::clients::Redirects;
 use mail_net::{Failure, NetError};
 use mail_proto::jmap::{EventKind, EventStream, StateChange};
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 /// How often the server is asked to ping. Also how silence is judged: three missed pings and
 /// the connection is taken for dead, however the network hid it.
@@ -36,7 +37,7 @@ impl JmapEngine {
     /// stream that ended without news. Reads the wall clock, as a watch must.
     pub async fn wait(
         &mut self,
-        cancel: &mut Cancel,
+        cancel: &CancellationToken,
         poll: Duration,
     ) -> Result<Woke, RuntimeError> {
         let started = self.clock.now();
@@ -68,24 +69,14 @@ impl JmapEngine {
                     Err(e) => return Err(e),
                 },
                 () = &mut alarm => return Ok(Woke::Due),
-                changed = cancel.changed() => {
-                    if changed.is_err() || *cancel.borrow() {
-                        return Err(RuntimeError::Cancelled);
-                    }
-                }
+                () = cancel.cancelled() => return Err(RuntimeError::Cancelled),
             }
         }
 
         tokio::select! {
             () = self.clock.sleep(poll) => Ok(Woke::Interval),
             () = alarm() => Ok(Woke::Due),
-            changed = cancel.changed() => {
-                if changed.is_err() || *cancel.borrow() {
-                    Err(RuntimeError::Cancelled)
-                } else {
-                    Ok(Woke::Interval)
-                }
-            }
+            () = cancel.cancelled() => Err(RuntimeError::Cancelled),
         }
     }
 

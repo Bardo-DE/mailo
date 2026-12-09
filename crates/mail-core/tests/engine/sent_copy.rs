@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
-use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 fn acct_account() -> AccountId {
     account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000c1"))
@@ -363,9 +363,9 @@ async fn an_imap_send_on_a_server_that_files_nothing_uploads_a_seen_copy_to_sent
         serve_imap(stored.clone(), false).await,
         true,
     );
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
 
-    let report = it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+    let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
 
     assert_eq!(report.submitted, 1, "{report:?}");
     assert_eq!(
@@ -420,16 +420,16 @@ async fn a_copy_that_could_not_be_uploaded_waits_in_the_outbox_and_is_never_sent
         serve_imap(stored.clone(), true).await,
         true,
     );
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
 
-    let first = it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+    let first = it.engine.drain_outbox(&cancel, now()).await.unwrap();
     assert_eq!(first.submitted, 1, "the message went: {first:?}");
     assert!(stored.lock().unwrap().is_empty(), "the connection was cut");
     assert_eq!(first.still_queued, 1, "the copy is waiting: {first:?}");
 
     // Later, with the network back.
     let later = now() + jiff::SignedDuration::from_hours(1);
-    let second = it.engine.drain_outbox(&mut cancel, later).await.unwrap();
+    let second = it.engine.drain_outbox(&cancel, later).await.unwrap();
     assert_eq!(second.appended, 1, "{second:?}");
     assert_eq!(second.submitted, 0, "{second:?}");
     assert_eq!(stored.lock().unwrap().len(), 1);
@@ -452,9 +452,9 @@ async fn an_imap_account_whose_server_names_no_sent_mailbox_keeps_its_copy_here(
         serve_imap(stored.clone(), false).await,
         false,
     );
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
 
-    let report = it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+    let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
 
     assert_eq!(report.submitted, 1, "{report:?}");
     assert!(stored.lock().unwrap().is_empty(), "nothing was guessed");

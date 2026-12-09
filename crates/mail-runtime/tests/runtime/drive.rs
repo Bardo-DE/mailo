@@ -14,7 +14,7 @@ use mail_runtime::{RuntimeError, drive};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
-use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 /// Greet, send one command, read one reply. A real session's shape without a protocol.
 #[derive(Default)]
@@ -100,9 +100,9 @@ async fn connect(port: u16) -> Transport {
 async fn a_session_runs_to_completion_over_a_real_socket() {
     let (port, server) = serve(vec![b"+OK ready\r\n", b"+OK done\r\n"]).await;
     let mut transport = connect(port).await;
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
 
-    let out = drive(&mut Echo::default(), &mut transport, &mut cancel)
+    let out = drive(&mut Echo::default(), &mut transport, &cancel)
         .await
         .expect("should complete");
     assert_eq!(out, "+OK done");
@@ -117,9 +117,9 @@ async fn a_session_runs_to_completion_over_a_real_socket() {
 async fn a_reply_split_across_segments_is_reassembled() {
     let (port, _server) = serve(vec![b"+OK rea", b"dy\r\n", b"+OK do", b"ne\r\n"]).await;
     let mut transport = connect(port).await;
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
     assert_eq!(
-        drive(&mut Echo::default(), &mut transport, &mut cancel)
+        drive(&mut Echo::default(), &mut transport, &cancel)
             .await
             .expect("should complete"),
         "+OK done"
@@ -131,8 +131,8 @@ async fn a_reply_split_across_segments_is_reassembled() {
 async fn a_closed_connection_ends_the_session() {
     let (port, _server) = serve(vec![b"+OK ready\r\n"]).await;
     let mut transport = connect(port).await;
-    let (_tx, mut cancel) = watch::channel(false);
-    let err = drive(&mut Echo::default(), &mut transport, &mut cancel)
+    let cancel = CancellationToken::new();
+    let err = drive(&mut Echo::default(), &mut transport, &cancel)
         .await
         .expect_err("the server closes without replying");
     let text = format!("{err}");
@@ -166,15 +166,16 @@ async fn cancelling_interrupts_a_parked_machine_and_lets_it_send_done() {
     });
 
     let mut transport = connect(port).await;
-    let (tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
+    let stop = cancel.clone();
     tokio::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-        let _ = tx.send(true);
+        stop.cancel();
     });
 
     let err = tokio::time::timeout(
         std::time::Duration::from_secs(3),
-        drive(&mut Echo::default(), &mut transport, &mut cancel),
+        drive(&mut Echo::default(), &mut transport, &cancel),
     )
     .await
     .expect("cancellation must not hang")
@@ -208,10 +209,10 @@ async fn a_server_gone_silent_is_stalled_not_waited_on() {
     ByteStream::write_all(&mut server, b"+OK ready\r\n")
         .await
         .unwrap();
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
     let began = tokio::time::Instant::now();
 
-    let err = drive(&mut Echo::default(), &mut transport, &mut cancel)
+    let err = drive(&mut Echo::default(), &mut transport, &cancel)
         .await
         .expect_err("a server that never answers does not complete a session");
 
@@ -250,8 +251,8 @@ async fn a_slow_server_is_not_a_stalled_one() {
             .unwrap();
         server
     });
-    let (_tx, mut cancel) = watch::channel(false);
-    let out = drive(&mut Echo::default(), &mut transport, &mut cancel)
+    let cancel = CancellationToken::new();
+    let out = drive(&mut Echo::default(), &mut transport, &cancel)
         .await
         .expect("a slow server is still a server");
     assert_eq!(out, "+OK done");
@@ -272,13 +273,14 @@ async fn the_wind_down_after_an_interrupt_is_bounded() {
         std::future::pending::<()>().await;
         drop(server);
     });
-    let (tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
+    let stop = cancel.clone();
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_secs(1)).await;
-        let _ = tx.send(true);
+        stop.cancel();
     });
 
-    let err = drive(&mut Echo::default(), &mut transport, &mut cancel)
+    let err = drive(&mut Echo::default(), &mut transport, &cancel)
         .await
         .expect_err("a wind-down that cannot be written does not complete");
     assert!(

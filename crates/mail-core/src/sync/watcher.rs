@@ -414,6 +414,7 @@ mod tests {
     use super::*;
     use crate::support_tests::{account, caps};
     use mail_store::SqliteStore;
+    use tokio_util::sync::CancellationToken;
 
     use mail_domain::*;
 
@@ -519,13 +520,12 @@ mod tests {
             wanted: Wanted::default(),
             ends: Mutex::new(BTreeMap::new()),
         };
-        let (_cancel, receiver) = tokio::sync::watch::channel(false);
         let (progress, _said) = tokio::sync::mpsc::unbounded_channel();
         sendable(host.pass(PassCall {
             account: account(),
             started: crate::support_tests::now(),
             wanted: Wanted::default(),
-            cancel: receiver,
+            cancel: CancellationToken::new(),
             progress,
         }));
     }

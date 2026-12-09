@@ -26,7 +26,7 @@ use mail_domain::Tls;
 use mail_net::Transport;
 use mail_proto::{Pop3Command, Pop3Session};
 use mail_runtime::drive;
-use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 /// `HOST[:PORT]` of a POP3 server with implicit TLS; 995 when no port is given.
 const SERVER: &str = "MAILO_LIVE_POP3";
@@ -58,9 +58,9 @@ async fn a_real_pop3_server_accepts_what_this_client_sends() {
     // Our own session, our own TLS, our own drive loop — only the server is someone else's.
     let mut session =
         Pop3Session::new("unused", "unused", vec![Pop3Command::Capa]).expect("a clean credential");
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
 
-    let replies = drive(&mut session, &mut transport, &mut cancel)
+    let replies = drive(&mut session, &mut transport, &cancel)
         .await
         .expect("a real server accepts the bytes this client renders");
 

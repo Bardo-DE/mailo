@@ -5,7 +5,7 @@
 //! connections a push needs — one to learn what the server's Sieve can do, one to install a
 //! script written for exactly that.
 
-use crate::{Cancel, RuntimeError, drive};
+use crate::{RuntimeError, drive};
 use jiff::Timestamp;
 use mail_domain::{Rule, Vacation};
 use mail_net::{NetError, Transport};
@@ -15,6 +15,7 @@ use mail_proto::sieve::{
     Endpoint, Places, SieveAuthentication, SieveJob, SieveLogin, SieveOutcome, SieveSession,
     Takeover, compile,
 };
+use tokio_util::sync::CancellationToken;
 
 /// Who to sign in as.
 ///
@@ -32,7 +33,7 @@ pub async fn manage(
     endpoint: &Endpoint,
     auth: &SieveAuth,
     job: SieveJob,
-    cancel: &mut Cancel,
+    cancel: &CancellationToken,
 ) -> Result<SieveOutcome, RuntimeError> {
     let mut transport = Transport::connect(&endpoint.host, endpoint.port, endpoint.tls).await?;
     let mut session = SieveSession::new(
@@ -71,7 +72,7 @@ pub async fn push(
     wanted: Wanted<'_>,
     takeover: Takeover,
     now: Timestamp,
-    cancel: &mut Cancel,
+    cancel: &CancellationToken,
 ) -> Result<Pushed, RuntimeError> {
     let Wanted {
         rules,

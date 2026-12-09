@@ -10,7 +10,7 @@ use mail_domain::*;
 use mail_proto::{Backend, IoReady, Progress, ProtoOutcome};
 use mail_store::{SqliteStore, Store};
 use std::sync::{Arc, Mutex, OnceLock};
-use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 fn remote(uid: u32) -> RemoteRef {
     RemoteRef::Imap {
@@ -36,7 +36,7 @@ struct Scripted {
     asked: Asked,
     store: Arc<OnceLock<Arc<SqliteStore>>>,
     /// Stop the pass once this many slices have been asked for.
-    stop_after: Option<(usize, watch::Sender<bool>)>,
+    stop_after: Option<(usize, CancellationToken)>,
 }
 
 impl Backend for Scripted {
@@ -74,7 +74,7 @@ impl Backend for Scripted {
                 if let Some((n, tx)) = &self.stop_after
                     && asked.len() >= *n
                 {
-                    tx.send(true).unwrap();
+                    tx.cancel();
                 }
                 Progress::Done(ProtoOutcome::Fetched {
                     items: uids.iter().map(|u| (remote(*u), raw(*u))).collect(),
@@ -122,7 +122,7 @@ struct Fixture {
     _dir: tempfile::TempDir,
 }
 
-fn fixture(count: u32, stop_after: Option<(usize, watch::Sender<bool>)>) -> Fixture {
+fn fixture(count: u32, stop_after: Option<(usize, CancellationToken)>) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let store = Arc::new(SqliteStore::in_memory(dir.path()).unwrap());
     mail_store::testing::seed_account(&store, acct_account(), "me@example.test");
@@ -191,13 +191,9 @@ fn commits(heard: &std::sync::mpsc::Receiver<mail_store::Committed>) -> usize {
 async fn new_mail_lands_in_slices_newest_first() {
     let mut it = fixture(120, None);
     let heard = it.store.subscribe();
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
 
-    let report = it
-        .engine
-        .sync(&inbox(), &mut cancel, now(), 200)
-        .await
-        .unwrap();
+    let report = it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
     assert_eq!(report.headers_fetched, 120, "{:?}", report.needs_attention);
 
     let asked = it.asked.lock().unwrap();
@@ -224,12 +220,9 @@ async fn new_mail_lands_in_slices_newest_first() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_few_new_messages_are_still_one_fetch_and_one_commit() {
     let mut it = fixture(5, None);
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
     // The survey's own commit is not what is counted.
-    it.engine
-        .sync(&inbox(), &mut cancel, now(), 200)
-        .await
-        .unwrap();
+    it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
     let asked = it.asked.lock().unwrap();
     assert_eq!(asked.len(), 1);
     assert_eq!(asked[0].0.len(), 5);
@@ -237,13 +230,10 @@ async fn a_few_new_messages_are_still_one_fetch_and_one_commit() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_stopped_pass_keeps_its_slices_and_the_next_one_finishes_the_rest() {
-    let (tx, mut cancel) = watch::channel(false);
-    let mut it = fixture(120, Some((1, tx)));
+    let cancel = CancellationToken::new();
+    let mut it = fixture(120, Some((1, cancel.clone())));
 
-    it.engine
-        .sync(&inbox(), &mut cancel, now(), 200)
-        .await
-        .unwrap();
+    it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
     let kept = mail_store::testing::message_ids(&it.store).len();
     assert_eq!(
         kept, 25,
@@ -256,11 +246,8 @@ async fn a_stopped_pass_keeps_its_slices_and_the_next_one_finishes_the_rest() {
     );
 
     // The next pass fetches only what is missing.
-    let (_tx2, mut cancel) = watch::channel(false);
-    it.engine
-        .sync(&inbox(), &mut cancel, now(), 200)
-        .await
-        .unwrap();
+    let cancel = CancellationToken::new();
+    it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
     assert_eq!(mail_store::testing::message_ids(&it.store).len(), 120);
     let asked = it.asked.lock().unwrap();
     let again: usize = asked[1..].iter().map(|(uids, _)| uids.len()).sum();

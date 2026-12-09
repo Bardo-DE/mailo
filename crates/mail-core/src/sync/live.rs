@@ -37,12 +37,12 @@ use mail_domain::*;
 use mail_logic::accounts::Accounts;
 use mail_net::time::Clock;
 use mail_runtime::graph::push::subscriptions;
-use mail_runtime::{Cancel, RuntimeError, Woke};
+use mail_runtime::{RuntimeError, Woke};
 use mail_secrets::ClientRegistry;
 use mail_store::SqliteStore;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 /// How long the connection must have stayed up before it is called established.
 ///
@@ -124,12 +124,11 @@ pub fn pushing(store: &SqliteStore, accounts: &Accounts) -> Vec<AccountId> {
 impl crate::mail::SyncOps<'_> {
     /// Wait on one account until `cancel` fires or the connection is lost, saying what is heard.
     ///
-    /// `Ok(())` means `cancel` fired (or its sender was dropped, which the engines read the same
-    /// way). `hold` is described at [`Hold`].
+    /// `Ok(())` means `cancel` fired. `hold` is described at [`Hold`].
     pub async fn listen(
         &self,
         account: AccountId,
-        cancel: watch::Receiver<bool>,
+        cancel: CancellationToken,
         hold: Option<Hold>,
         grace: Duration,
         heard: &(dyn Fn(Heard) + Sync),
@@ -160,7 +159,7 @@ impl crate::mail::SyncOps<'_> {
 /// established, and the clock that tells the time and times every wait.
 #[derive(Debug)]
 pub struct Watch {
-    pub cancel: watch::Receiver<bool>,
+    pub cancel: CancellationToken,
     pub hold: Option<Hold>,
     pub grace: Duration,
     pub clock: Clock,
@@ -227,7 +226,7 @@ pub(super) async fn listen_on(
     run: &Run<'_>,
     subscriptions: &str,
     Watch {
-        mut cancel,
+        cancel,
         hold,
         grace,
         clock,
@@ -235,13 +234,13 @@ pub(super) async fn listen_on(
     heard: &(dyn Fn(Heard) + Sync),
 ) -> Result<(), Lost> {
     let mut waiting = access.wait(run, subscriptions, &clock).await?;
-    hearing(&mut *waiting, &mut cancel, hold, grace, &clock, heard).await
+    hearing(&mut *waiting, &cancel, hold, grace, &clock, heard).await
 }
 
 /// Wait, say what was heard, and wait again, until cancelled or lost.
 async fn hearing(
     waiter: &mut dyn Wait,
-    cancel: &mut Cancel,
+    cancel: &CancellationToken,
     mut hold: Option<Hold>,
     grace: Duration,
     clock: &Clock,
@@ -285,12 +284,12 @@ pub fn said(woke: Woke) -> Heard {
 }
 
 /// After a wake for mail: wait until the caller has reacted, the ceiling, or cancellation.
-async fn rest(hold: Option<&mut Hold>, cancel: &mut Cancel, clock: &Clock) {
+async fn rest(hold: Option<&mut Hold>, cancel: &CancellationToken, clock: &Clock) {
     let Some(hold) = hold else { return };
     tokio::select! {
         _ = hold.changed() => {}
         () = clock.sleep(ACT_CEILING) => {}
-        _ = cancel.changed() => {}
+        () = cancel.cancelled() => {}
     }
 }
 
@@ -345,7 +344,8 @@ mod tests {
             account: &account,
             wanted: Default::default(),
         };
-        let (stop, cancel) = watch::channel(false);
+        let cancel = CancellationToken::new();
+        let stop = cancel.clone();
         let seen = Mutex::new(Vec::new());
         let heard = |h| seen.lock().unwrap().push(h);
         let hearing = listen_on(
@@ -362,7 +362,7 @@ mod tests {
         );
         let cancelling = async {
             clock.sleep(lasting).await;
-            let _ = stop.send(true);
+            stop.cancel();
         };
         let (ended, ()) = tokio::join!(hearing, cancelling);
         (ended, seen.into_inner().unwrap())

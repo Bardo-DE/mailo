@@ -25,7 +25,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
-use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 /// One request, as the listener received it.
 #[derive(Debug, Default, Clone)]
@@ -324,9 +324,9 @@ async fn a_queued_message_goes_to_graph_with_the_graph_token() {
     let seen: Seen = Arc::default();
     let port = serve(seen.clone(), "202 Accepted", "").await;
     let mut it = compose(port);
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
 
-    let report = it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+    let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
 
     assert_eq!(report.submitted, 1, "{report:?}");
     assert!(report.needs_attention.is_empty(), "{report:?}");
@@ -385,9 +385,9 @@ async fn a_refusal_says_which_permission_is_missing() {
     )
     .await;
     let mut it = compose(port);
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
 
-    let report = it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+    let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
 
     assert_eq!(report.submitted, 0);
     let said = report.needs_attention.join("\n");
@@ -571,9 +571,9 @@ async fn a_message_past_four_megabytes_goes_as_a_draft_with_its_attachment_uploa
     let seen: Seen = Arc::default();
     let port = serve_script(seen.clone(), drafting(take_the_range, None)).await;
     let mut it = compose_as(port, Some(message_with(&[("photos.zip", TEN_MB)])));
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
 
-    let report = it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+    let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
 
     assert_eq!(report.submitted, 1, "{report:?}");
     let chunk = mail_runtime::graph::CHUNK;

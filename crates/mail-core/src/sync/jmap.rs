@@ -7,6 +7,7 @@
 use super::report::{Done, Emit, Failure, Progress};
 use super::{Configured, arrival, say};
 use mail_runtime::JmapEngine;
+use tokio_util::sync::CancellationToken;
 
 /// One pass, with the arrivals acted on between its fetches and its outbox, as an IMAP pass's
 /// are: the engine stops short of the outbox ([`JmapEngine::pass_until_outbox`]), the account's
@@ -15,7 +16,7 @@ use mail_runtime::JmapEngine;
 pub(super) async fn drive(
     engine: &mut JmapEngine,
     account: &Configured,
-    cancel: &mut mail_runtime::Cancel,
+    cancel: &CancellationToken,
     now: jiff::Timestamp,
     emit: Emit<'_>,
 ) -> Result<Done, Failure> {

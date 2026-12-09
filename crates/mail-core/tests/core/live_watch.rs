@@ -17,7 +17,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 /// What the scripted server does when the client asks to idle.
 #[derive(Clone, Copy)]
@@ -143,14 +143,14 @@ type Listening = (
 );
 
 /// Run the watch on a thread, as the window does; returns what it heard and how it ended.
-fn listening(store: Arc<SqliteStore>, cancel: watch::Receiver<bool>) -> Listening {
+fn listening(store: Arc<SqliteStore>, cancel: CancellationToken) -> Listening {
     listening_with_grace(store, cancel, Duration::from_millis(100))
 }
 
 /// [`listening`], with the grace after which a wait that has not failed counts as established.
 fn listening_with_grace(
     store: Arc<SqliteStore>,
-    cancel: watch::Receiver<bool>,
+    cancel: CancellationToken,
     grace: Duration,
 ) -> Listening {
     let heard = Arc::new(Mutex::new(Vec::new()));
@@ -177,7 +177,7 @@ fn listening_with_grace(
 fn a_refused_sign_in_is_a_loss_that_asks_for_one() {
     let port = server(Idling::Quiet, Login::Refuse);
     let store = configured(port, WatchMode::Idle);
-    let (_cancel, rx) = watch::channel(false);
+    let rx = CancellationToken::new();
     // "Established" is a wait that outlived its grace, not a login that succeeded. With the
     // others' 100 ms, a loaded CI runner took longer than that to be refused and heard it.
     let (handle, heard) = listening_with_grace(store, rx, Duration::from_secs(30));
@@ -196,7 +196,7 @@ fn an_account_the_server_cannot_push_to_is_not_watched() {
             every: Duration::from_secs(300),
         },
     );
-    let (_cancel, rx) = watch::channel(false);
+    let rx = CancellationToken::new();
     let (handle, heard) = listening(store.clone(), rx);
     let lost = handle.join().unwrap().expect_err("nothing to wait on");
     assert!(matches!(lost.retry, Retry::Fatal(_)), "{lost:?}");
@@ -250,7 +250,8 @@ fn a_followed_folder_is_idled_on_its_own_connection_where_there_is_no_notify() {
     let store = configured(port, WatchMode::Idle);
     follow(&store, "Lists");
     seed_budget(&store, 4);
-    let (cancel, rx) = watch::channel(false);
+    let cancel = CancellationToken::new();
+    let rx = cancel.clone();
     let (handle, heard) = listening(store, rx);
 
     // The first wait finds there is no NOTIFY and ends at once; the second idles the folder.
@@ -259,7 +260,7 @@ fn a_followed_folder_is_idled_on_its_own_connection_where_there_is_no_notify() {
         heard.lock().unwrap().contains(&Heard::Mail)
     });
     assert!(heard_mail, "heard {:?}", heard.lock().unwrap());
-    cancel.send(true).unwrap();
+    cancel.cancel();
     assert_eq!(handle.join().unwrap(), Ok(()));
 }
 
@@ -270,7 +271,8 @@ fn a_budget_with_no_connection_to_spare_watches_the_inbox_alone() {
     let port = server(Idling::AnnounceIn("Lists"), Login::Accept);
     let store = configured(port, WatchMode::Idle);
     follow(&store, "Lists");
-    let (cancel, rx) = watch::channel(false);
+    let cancel = CancellationToken::new();
+    let rx = cancel.clone();
     let (handle, heard) = listening(store, rx);
 
     std::thread::sleep(Duration::from_millis(1500));
@@ -279,7 +281,7 @@ fn a_budget_with_no_connection_to_spare_watches_the_inbox_alone() {
         "a folder was idled past the budget: {:?}",
         heard.lock().unwrap()
     );
-    cancel.send(true).unwrap();
+    cancel.cancel();
     assert_eq!(handle.join().unwrap(), Ok(()));
 }
 

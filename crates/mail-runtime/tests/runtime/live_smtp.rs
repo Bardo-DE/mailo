@@ -21,7 +21,7 @@ use mail_domain::{SaslMech, Tls};
 use mail_net::Transport;
 use mail_proto::{Authentication, SignIn, SmtpSession, Submission};
 use mail_runtime::drive;
-use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 const PORT: u16 = 12525;
 const USER: &str = "ada@example.test";
@@ -71,9 +71,9 @@ async fn a_real_server_accepts_what_this_client_sends() {
     };
 
     let mut session = SmtpSession::new(submission);
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
 
-    let reply = drive(&mut session, &mut transport, &mut cancel)
+    let reply = drive(&mut session, &mut transport, &cancel)
         .await
         .expect("a real SMTP server accepts this client's bytes");
     eprintln!("server accepted: {reply:?}");
@@ -151,8 +151,8 @@ async fn a_real_server_rejecting_a_password_is_an_auth_error_not_a_crash() {
     };
 
     let mut session = SmtpSession::new(submission);
-    let (_tx, mut cancel) = watch::channel(false);
-    let outcome = drive(&mut session, &mut transport, &mut cancel).await;
+    let cancel = CancellationToken::new();
+    let outcome = drive(&mut session, &mut transport, &cancel).await;
 
     let err = outcome.expect_err("a wrong password must not look like a delivery");
     let text = format!("{err}");

@@ -9,11 +9,11 @@
 use super::{AccountEngine, Notify};
 use mail_domain::{MailboxRef, WatchMode};
 use mail_proto::Backend;
+use mail_runtime::RuntimeError;
 use mail_runtime::pass::due_alarm;
-use mail_runtime::{Cancel, RuntimeError};
 use mail_runtime::{IDLE_REARM, Woke};
 use std::time::Duration;
-use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 /// Why a held IDLE was ended from this side.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,7 +40,7 @@ impl<B: Backend> AccountEngine<B> {
     pub async fn wait(
         &mut self,
         mailbox: &MailboxRef,
-        cancel: &mut Cancel,
+        cancel: &CancellationToken,
         poll: Duration,
     ) -> Result<Woke, RuntimeError> {
         let started = self.clock.now();
@@ -70,10 +70,10 @@ impl<B: Backend> AccountEngine<B> {
             // returns, so the next one issues it again on a fresh connection, and the pass in
             // between proves the account is reachable rather than assuming it.
             let rearm = clock.sleep(IDLE_REARM);
-            let (tx, mut inner) = watch::channel(false);
+            let inner = cancel.child_token();
             // Scoped, so the watch lets go of the engine before the arms below read it.
             let (ended, result) = {
-                let watched = self.watch(mailbox, &mut inner);
+                let watched = self.watch(mailbox, &inner);
                 tokio::pin!(watched, alarm, rearm);
                 let mut ended = None;
                 let result = loop {
@@ -81,18 +81,15 @@ impl<B: Backend> AccountEngine<B> {
                         result = &mut watched => break result,
                         () = &mut alarm, if ended.is_none() => {
                             ended = Some(Ended::Due);
-                            let _ = tx.send(true);
+                            inner.cancel();
                         }
                         () = &mut rearm, if ended.is_none() => {
                             ended = Some(Ended::Rearm);
-                            // The watch ends on its own once it is gone; nothing waits on this send.
-                            let _ = tx.send(true);
+                            inner.cancel();
                         }
-                        changed = cancel.changed(), if ended.is_none() => {
-                            if changed.is_err() || *cancel.borrow() {
-                                ended = Some(Ended::Cancelled);
-                                let _ = tx.send(true);
-                            }
+                        () = cancel.cancelled(), if ended.is_none() => {
+                            ended = Some(Ended::Cancelled);
+                            inner.cancel();
                         }
                     }
                 };
@@ -124,14 +121,7 @@ impl<B: Backend> AccountEngine<B> {
         tokio::select! {
             () = clock.sleep(poll) => Ok(Woke::Interval),
             () = alarm() => Ok(Woke::Due),
-            // A closed sender means the owner went away, which `drive` treats as cancellation too.
-            changed = cancel.changed() => {
-                if changed.is_err() || *cancel.borrow() {
-                    Err(RuntimeError::Cancelled)
-                } else {
-                    Ok(Woke::Interval)
-                }
-            }
+            () = cancel.cancelled() => Err(RuntimeError::Cancelled),
         }
     }
 }

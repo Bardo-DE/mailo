@@ -43,6 +43,8 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, OnceLock, Weak};
 use std::thread::JoinHandle;
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 
 /// How long the change thread waits for more commits after one before it marks anything stale:
 /// a sync commits every few hundred messages, and one recount for a burst is enough.
@@ -177,13 +179,10 @@ pub(crate) struct Shared {
     acts: Mutex<Option<std::sync::mpsc::Sender<Asked>>>,
     /// Fetching, once a caller asked for it.
     fetcher: OnceLock<Fetcher>,
-    /// Stops the fetch task.
-    fetch_stop: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
-    /// Closed once the fetch task and every pass, watch and folder fetch it started have ended:
-    /// what a stop waits on. Each holds a sender ([`crate::fetch::InFlight`]); this one is the
-    /// client's, dropped by the stop before it waits.
-    pub(crate) fetch_alive: Mutex<Option<std::sync::mpsc::Sender<()>>>,
-    fetch_ended: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+    /// Cancelled by a stop: ends the fetch task.
+    fetching: CancellationToken,
+    /// The fetch task and every pass, watch and folder fetch it started: what a stop waits on.
+    pub(crate) tracker: TaskTracker,
     /// The program's runtime, which fetching is a task of.
     pub(crate) runtime: tokio::runtime::Handle,
     /// Wakes the clock thread to find its next moment again: set, then told.
@@ -556,30 +555,26 @@ impl Client {
         if shared.inline {
             return crate::fetch::run(shared.clone()).map(|run| Box::pin(run) as FetchRun);
         }
-        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-        *shared.fetch_stop.lock() = Some(stop);
-        // Never sent on: closed when the task and what it started have ended, which is what a
-        // stop waits for.
-        let (ended, ending) = std::sync::mpsc::channel::<()>();
-        *shared.fetch_alive.lock() = Some(ended.clone());
-        *shared.fetch_ended.lock() = Some(ending);
+        let fetching = shared.fetching.clone();
         let runtime = shared.runtime.clone();
         let shared = shared.clone();
+        let tracker = shared.tracker.clone();
         // What the fetching needs of the store is read in the task, never on the asker's thread.
-        runtime.spawn(async move {
-            let _ended = ended;
-            let Some(run) = crate::fetch::run(shared) else {
-                return;
-            };
-            tokio::select! {
-                () = run => {}
-                // Told to stop, or the client gone.
-                _ = stopped => {}
-            }
-            // Stopped: the scheduler is dropped, and with it the sender of each running pass's
-            // cancel signal, which ends the pass; a stop waits for the passes and watches on
-            // their threads to have ended.
-        });
+        tracker.spawn_on(
+            async move {
+                let Some(run) = crate::fetch::run(shared) else {
+                    return;
+                };
+                tokio::select! {
+                    () = run => {}
+                    () = fetching.cancelled() => {}
+                }
+                // Stopped: the scheduler is dropped, and with it the token of each running pass,
+                // which ends the pass; a stop waits for the passes and watches on their threads
+                // to have ended.
+            },
+            &runtime,
+        );
         None
     }
 
@@ -675,20 +670,27 @@ impl Inner {
         }
         // Nothing more is taken; what was given is still applied.
         self.shared.acts.lock().take();
-        if let Some(stop) = self.shared.fetch_stop.lock().take() {
-            // A fetch task that has ended has nothing left to stop.
-            let _ = stop.send(());
-        }
+        self.shared.fetching.cancel();
+        self.shared.tracker.close();
         self.shared.queued.notify_all();
         self.shared.poke_clock();
         crate::external::wake(&self.shared);
         // Real time, whatever the client's clock says: these are real threads ending.
         let deadline = std::time::Instant::now() + within;
         // What the passes stored is committed before the client is: they end once cancelled, and
-        // the channel closes when the task and the last of them has.
-        self.shared.fetch_alive.lock().take();
-        if let Some(ended) = self.shared.fetch_ended.lock().take() {
-            // Its only outcomes are that close and the deadline.
+        // the tracker is empty when the task and the last of them has ended. An inline client's
+        // fetching runs on its caller's runtime, which may be the thread stopping it: nothing is
+        // waited for there.
+        if !self.shared.inline && !self.shared.tracker.is_empty() {
+            let (done, ended) = std::sync::mpsc::channel::<()>();
+            let tracker = self.shared.tracker.clone();
+            self.shared.runtime.spawn(async move {
+                tracker.wait().await;
+                // Its receiver is gone only once the deadline has passed.
+                let _ = done.send(());
+            });
+            // Its only outcomes are the task's send, the runtime gone (which drops the task and
+            // its sender), and the deadline.
             let _ = ended.recv_timeout(within);
         }
         for thread in self.threads.lock().drain(..) {
@@ -764,9 +766,8 @@ impl Shared {
             external: Mutex::new(None),
             acts: Mutex::new(None),
             fetcher: OnceLock::new(),
-            fetch_stop: Mutex::new(None),
-            fetch_alive: Mutex::new(None),
-            fetch_ended: Mutex::new(None),
+            fetching: CancellationToken::new(),
+            tracker: TaskTracker::new(),
             runtime,
             clock_poked: Mutex::new(false),
             clock_told: Condvar::new(),

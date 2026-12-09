@@ -26,7 +26,7 @@ use mail_proto::{ImapAuth, ImapCommand, ImapSession};
 use mail_runtime::drive;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::net::TcpStream;
-use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 /// One address per provider, and the file it must resolve to.
 const PROVIDERS: &[(&str, &str)] = &[
@@ -57,8 +57,8 @@ async fn capability(host: &str, port: u16) -> Option<String> {
     };
     let mut session =
         ImapSession::new(auth, vec![ImapCommand::Capability]).expect("a clean credential");
-    let (_tx, mut cancel) = watch::channel(false);
-    let transcript = drive(&mut session, &mut transport, &mut cancel)
+    let cancel = CancellationToken::new();
+    let transcript = drive(&mut session, &mut transport, &cancel)
         .await
         .unwrap_or_else(|e| panic!("{host}:{port} does not take the bytes this client sends: {e}"));
     Some(

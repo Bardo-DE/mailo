@@ -22,7 +22,7 @@ use mail_store::{SqliteStore, Store};
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
-use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 const PASSWORD: &str = "s3cr3t";
 
@@ -288,11 +288,11 @@ async fn a_whole_sync_over_a_real_socket_lands_mail_in_the_store() {
         _dir,
     } = fixture(port);
     let mailbox = inbox();
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
 
     // --- the header pass ----------------------------------------------------------------
     let headers = engine
-        .sync(&mailbox, &mut cancel, now(), 50)
+        .sync(&mailbox, &cancel, now(), 50)
         .await
         .expect("a sync pass should succeed");
     assert_eq!(headers.headers_fetched, 3, "{:?}", headers.needs_attention);
@@ -326,7 +326,7 @@ async fn a_whole_sync_over_a_real_socket_lands_mail_in_the_store() {
 
     // --- the body pass ------------------------------------------------------------------
     let bodies = engine
-        .fetch_bodies(&mailbox, &mut cancel, now(), 50)
+        .fetch_bodies(&mailbox, &cancel, now(), 50)
         .await
         .expect("fetching bodies should succeed");
     assert_eq!(bodies.bodies_fetched, 3, "{:?}", bodies.needs_attention);
@@ -371,7 +371,7 @@ async fn a_whole_sync_over_a_real_socket_lands_mail_in_the_store() {
 
     // --- a second sync must not duplicate anything --------------------------------------
     engine
-        .sync(&mailbox, &mut cancel, now(), 50)
+        .sync(&mailbox, &cancel, now(), 50)
         .await
         .expect("a second pass should succeed");
     let again = store.threads(&query(Filter::All), now()).unwrap();
@@ -409,15 +409,12 @@ mod repeated_passes {
     async fn syncing_three_times_stores_each_message_once() {
         let port = serve().await;
         let mut it = fixture(port);
-        let (_tx, mut cancel) = watch::channel(false);
+        let cancel = CancellationToken::new();
 
         for _ in 0..3 {
+            it.engine.sync(&inbox(), &cancel, now(), 50).await.unwrap();
             it.engine
-                .sync(&inbox(), &mut cancel, now(), 50)
-                .await
-                .unwrap();
-            it.engine
-                .fetch_bodies(&inbox(), &mut cancel, now(), 50)
+                .fetch_bodies(&inbox(), &cancel, now(), 50)
                 .await
                 .unwrap();
         }
@@ -439,20 +436,12 @@ mod repeated_passes {
         // which stayed true the whole time.
         let port = serve().await;
         let mut it = fixture(port);
-        let (_tx, mut cancel) = watch::channel(false);
+        let cancel = CancellationToken::new();
 
-        let first = it
-            .engine
-            .sync(&inbox(), &mut cancel, now(), 50)
-            .await
-            .unwrap();
+        let first = it.engine.sync(&inbox(), &cancel, now(), 50).await.unwrap();
         assert_eq!(first.headers_fetched, 3, "the first pass fetches all three");
 
-        let second = it
-            .engine
-            .sync(&inbox(), &mut cancel, now(), 50)
-            .await
-            .unwrap();
+        let second = it.engine.sync(&inbox(), &cancel, now(), 50).await.unwrap();
         assert_eq!(
             second.headers_fetched, 0,
             "a second pass re-fetched headers already stored"
@@ -465,22 +454,19 @@ mod repeated_passes {
         // redownload the whole maildrop — which on POP3 also means RETR, which sets \Seen.
         let port = serve().await;
         let mut it = fixture(port);
-        let (_tx, mut cancel) = watch::channel(false);
+        let cancel = CancellationToken::new();
 
-        it.engine
-            .sync(&inbox(), &mut cancel, now(), 50)
-            .await
-            .unwrap();
+        it.engine.sync(&inbox(), &cancel, now(), 50).await.unwrap();
         let first = it
             .engine
-            .fetch_bodies(&inbox(), &mut cancel, now(), 50)
+            .fetch_bodies(&inbox(), &cancel, now(), 50)
             .await
             .unwrap();
         assert!(first.bodies_fetched > 0, "{first:?}");
 
         let second = it
             .engine
-            .fetch_bodies(&inbox(), &mut cancel, now(), 50)
+            .fetch_bodies(&inbox(), &cancel, now(), 50)
             .await
             .unwrap();
         assert_eq!(
@@ -502,12 +488,9 @@ mod repeated_passes {
         for (left, expected) in [(1, 1), (3, 3)] {
             let (port, present) = serve_full().await;
             let mut it = fixture(port);
-            let (_tx, mut cancel) = watch::channel(false);
+            let cancel = CancellationToken::new();
 
-            it.engine
-                .sync(&inbox(), &mut cancel, now(), 50)
-                .await
-                .unwrap();
+            it.engine.sync(&inbox(), &cancel, now(), 50).await.unwrap();
             assert_eq!(messages(&it.store), 3);
 
             // What is left in the maildrop: one of the three, or all of them.
@@ -515,7 +498,7 @@ mod repeated_passes {
 
             // The expunge interval is the longest of the three, so a sweep now would not be due.
             let later = now() + jiff::SignedDuration::from_hours(2);
-            it.engine.sweep(&inbox(), &mut cancel, later).await.unwrap();
+            it.engine.sweep(&inbox(), &cancel, later).await.unwrap();
 
             assert_eq!(
                 messages(&it.store),
@@ -558,12 +541,12 @@ async fn the_first_sync_fetches_the_newest_mail_first_within_each_band() {
         mut engine, _dir, ..
     } = fixture(port);
     let mailbox = inbox();
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
 
-    let headers = engine.sync(&mailbox, &mut cancel, now(), 50).await.unwrap();
+    let headers = engine.sync(&mailbox, &cancel, now(), 50).await.unwrap();
     assert_eq!(headers.headers_fetched, 4, "{:?}", headers.needs_attention);
     let bodies = engine
-        .fetch_bodies(&mailbox, &mut cancel, now(), 50)
+        .fetch_bodies(&mailbox, &cancel, now(), 50)
         .await
         .unwrap();
     assert_eq!(bodies.bodies_fetched, 4, "{:?}", bodies.needs_attention);
@@ -610,9 +593,9 @@ async fn bodies_fetched_with(
     } = fixture(port);
     let mut engine = engine.with_wanted(wanted.clone());
     let mailbox = inbox();
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
 
-    let headers = engine.sync(&mailbox, &mut cancel, now(), 50).await.unwrap();
+    let headers = engine.sync(&mailbox, &cancel, now(), 50).await.unwrap();
     assert_eq!(headers.headers_fetched, 4, "{:?}", headers.needs_attention);
 
     let listed = store
@@ -645,7 +628,7 @@ async fn bodies_fetched_with(
     let claim =
         claimed.map(|subject| wanted.claim(store.thread(thread(subject)).unwrap().messages[0]));
     let bodies = engine
-        .fetch_bodies(&mailbox, &mut cancel, now(), 50)
+        .fetch_bodies(&mailbox, &cancel, now(), 50)
         .await
         .unwrap();
     drop(claim);

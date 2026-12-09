@@ -29,7 +29,7 @@ use crate::error::Logged;
 use crate::graph::{detail, refusal_text, segment};
 use crate::pass::due_alarm;
 use crate::refusal::{Class, WAIT, classify, retry_after};
-use crate::{Cancel, IDLE_REARM, RuntimeError, Woke};
+use crate::{IDLE_REARM, RuntimeError, Woke};
 use account_core::{Credential, SecretText};
 use account_provider::ClientEntry;
 use base64::Engine as _;
@@ -48,6 +48,7 @@ use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::{self, Message, client::IntoClientRequest, http};
+use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
 /// Graph's subscriptions, for the signed-in user.
@@ -913,7 +914,7 @@ impl Listener {
     /// the module's documentation. Reads the wall clock, as a watch must.
     pub async fn wait(
         &mut self,
-        cancel: &mut Cancel,
+        cancel: &CancellationToken,
         poll: Duration,
     ) -> Result<Woke, RuntimeError> {
         // The relay set now. One changed while this listened is listened to afresh, by a listener
@@ -979,13 +980,7 @@ impl Listener {
                 () = self.clock.sleep_until(rearm) => Step::Rearm,
                 () = &mut interval => Step::Interval,
                 () = &mut alarm => Step::Due,
-                changed = cancel.changed() => {
-                    if changed.is_err() || *cancel.borrow() {
-                        Step::Cancel
-                    } else {
-                        continue;
-                    }
-                }
+                () = cancel.cancelled() => Step::Cancel,
             };
             match step {
                 Step::Alert(Ok(Alert::Mail | Alert::Missed)) => return Ok(Woke::Mail),

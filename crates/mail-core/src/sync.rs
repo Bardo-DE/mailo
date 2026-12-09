@@ -7,6 +7,7 @@
 
 pub use crate::notify::Announce;
 use mail_logic::accounts::Configured;
+use tokio_util::sync::CancellationToken;
 pub mod due;
 pub mod fresh;
 pub mod graph_push;
@@ -40,7 +41,6 @@ use report::{Done, Emit, Failure, Hooks, PassEnd, Progress};
 use run::Run;
 pub use search::search_server_with;
 use std::sync::Arc;
-use tokio::sync::watch;
 
 /// What the server was last observed to support, for one account.
 ///
@@ -408,14 +408,14 @@ fn remember(store: &SqliteStore, end: &PassEnd, at: jiff::Timestamp) {
 fn ended(
     account: &Configured,
     result: Result<Done, Failure>,
-    cancel: Option<watch::Receiver<bool>>,
+    cancel: Option<CancellationToken>,
 ) -> PassEnd {
     match result {
         Ok(done) => PassEnd::Finished(done.of(account)),
         Err(Failure {
             retry: Retry::Fatal(_),
             ..
-        }) if cancel.is_some_and(|signal| *signal.borrow()) => PassEnd::Cancelled {
+        }) if cancel.is_some_and(|signal| signal.is_cancelled()) => PassEnd::Cancelled {
             account: account.id.clone(),
             address: account.address.clone(),
         },
@@ -583,10 +583,9 @@ async fn one(run: &Run<'_>, mode: Mode, hooks: &Hooks) -> Result<Done, Failure> 
     };
     let access = access(&account.plan.incoming);
     let mailboxes = to_sync(account, &folders);
-    // Nothing cancels a one-shot CLI sync, but the loop requires a receiver. The window hands in
+    // Nothing cancels a one-shot CLI sync, but the loop requires a token. The window hands in
     // the real one, which is what lets the same engine serve it unchanged.
-    let (_tx, quiet) = watch::channel(false);
-    let mut cancel = cancel.unwrap_or(quiet);
+    let cancel = cancel.unwrap_or_default();
 
     let report = access
         .pass(
@@ -594,7 +593,7 @@ async fn one(run: &Run<'_>, mode: Mode, hooks: &Hooks) -> Result<Done, Failure> 
             Pass {
                 mode,
                 mailboxes,
-                cancel: &mut cancel,
+                cancel: &cancel,
                 emit,
             },
         )
@@ -625,7 +624,7 @@ struct Removing<'a> {
 async fn remove_copies(
     engine: &mut AccountEngine<Pop3Backend>,
     removing: &Removing<'_>,
-    cancel: &mut mail_runtime::Cancel,
+    cancel: &CancellationToken,
     done: &mut Done,
 ) {
     use mail_logic::offline::Remove;
@@ -881,7 +880,7 @@ pub async fn fetch_part_with(
     if !account.plan.incoming.caps().writes_mailboxes {
         return Err(CoreError::OnlyImapLeavesAttachments);
     }
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
     let run = Run {
         store,
         secrets,
@@ -894,7 +893,7 @@ pub async fn fetch_part_with(
         .await
         .map_err(pass_error)?;
     engine
-        .fetch_part(message, section, &mut cancel)
+        .fetch_part(message, section, &cancel)
         .await
         .map(|_| ())
         .map_err(|e| CoreError::cannot("download the attachment", e))
@@ -914,7 +913,7 @@ pub async fn drain_with(
     if !account.plan.incoming.caps().writes_mailboxes {
         return Err(CoreError::OnlyImapUploads);
     }
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
     let run = Run {
         store,
         secrets,
@@ -926,7 +925,7 @@ pub async fn drain_with(
     let mut engine = access::imap::signed_engine(&run, Mode::Once)
         .await
         .map_err(pass_error)?;
-    Ok(engine.drain_outbox(&mut cancel, now).await?)
+    Ok(engine.drain_outbox(&cancel, now).await?)
 }
 
 /// How long the caller's `now` is good for.
@@ -948,7 +947,7 @@ pub async fn drive<B: mail_proto::Backend>(
     engine: &mut AccountEngine<B>,
     account: &Configured,
     mailboxes: &[MailboxRef],
-    cancel: &mut mail_runtime::Cancel,
+    cancel: &CancellationToken,
     now: jiff::Timestamp,
 ) -> PassEnd {
     let result = pass(engine, mailboxes, account, cancel, now, None).await;
@@ -978,7 +977,7 @@ async fn pass<B: mail_proto::Backend>(
     engine: &mut AccountEngine<B>,
     mailboxes: &[MailboxRef],
     account: &Configured,
-    cancel: &mut mail_runtime::Cancel,
+    cancel: &CancellationToken,
     now: jiff::Timestamp,
     emit: Emit<'_>,
 ) -> Result<Done, Failure> {
@@ -992,7 +991,7 @@ async fn pass_on<B: mail_proto::Backend>(
     engine: &mut AccountEngine<B>,
     mailboxes: &[MailboxRef],
     account: &Configured,
-    cancel: &mut mail_runtime::Cancel,
+    cancel: &CancellationToken,
     now: jiff::Timestamp,
     emit: Emit<'_>,
 ) -> Result<Done, Failure> {
@@ -1149,7 +1148,7 @@ async fn one_mailbox<B: mail_proto::Backend>(
     engine: &mut AccountEngine<B>,
     mailbox: &MailboxRef,
     keep: mail_logic::offline::Keep,
-    cancel: &mut mail_runtime::Cancel,
+    cancel: &CancellationToken,
     now: jiff::Timestamp,
     done: &mut Done,
     emit: Emit<'_>,
@@ -1240,7 +1239,7 @@ fn done_count(n: usize) -> u32 {
 async fn remote_parts<B: mail_proto::Backend>(
     engine: &mut AccountEngine<B>,
     mailbox: &MailboxRef,
-    cancel: &mut mail_runtime::Cancel,
+    cancel: &CancellationToken,
     done: &mut Done,
 ) {
     let path = mailbox.path.as_str();
@@ -1303,13 +1302,13 @@ async fn fetch_folder<B: mail_proto::Backend>(
         account: run.account.id.clone(),
         path: path.to_owned(),
     };
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
     let mut done = Done::default();
     one_mailbox(
         engine,
         &mailbox,
         run.account.keep,
-        &mut cancel,
+        &cancel,
         run.now,
         &mut done,
         None,

@@ -22,7 +22,7 @@ use mail_store::{SqliteStore, Store};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
-use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 const PASSWORD: &str = "s3cr3t";
 
@@ -381,7 +381,7 @@ async fn a_queued_message_is_submitted_whole() {
     let seen: Shared = Arc::new(Mutex::new(Transcript::default()));
     let port = serve(seen.clone()).await;
     let mut it = compose(port);
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
 
     assert_eq!(
         it.store.draft(it.draft.id).unwrap().state,
@@ -392,7 +392,7 @@ async fn a_queued_message_is_submitted_whole() {
     assert_eq!(it.store.send_limit(acct_account()).unwrap(), None);
     let report = it
         .engine
-        .drain_outbox(&mut cancel, now())
+        .drain_outbox(&cancel, now())
         .await
         .expect("the drain reaches the submission server");
 
@@ -558,8 +558,8 @@ async fn a_delivery_receipt_reaches_rcpt_to_where_the_server_offers_dsn() {
         };
         queue(&it.store, &asking, None);
         let mut it = it;
-        let (_tx, mut cancel) = watch::channel(false);
-        let report = it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+        let cancel = CancellationToken::new();
+        let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
         assert_eq!(report.submitted, 1, "DSN offered: {dsn}: {report:?}");
 
         let seen = seen.lock().unwrap();
@@ -586,9 +586,9 @@ async fn a_drain_sends_every_message_on_one_connection() {
     let seen: Shared = Arc::new(Mutex::new(Transcript::default()));
     let port = serve(seen.clone()).await;
     let mut it = three_queued(port);
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
 
-    let report = it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+    let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
     assert_eq!(report.submitted, 3, "{report:?}");
     assert_eq!(report.still_queued, 0, "{report:?}");
 
@@ -617,9 +617,9 @@ async fn a_connection_closed_mid_drain_is_opened_again_and_nothing_is_sent_twice
     }));
     let port = serve(seen.clone()).await;
     let mut it = three_queued(port);
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
 
-    let report = it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+    let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
     assert_eq!(report.submitted, 3, "{report:?}");
     assert_eq!(report.outbox_settled, 3, "{report:?}");
     assert!(report.needs_attention.is_empty(), "{report:?}");
@@ -635,9 +635,9 @@ async fn a_submission_that_cannot_connect_is_retried_not_lost() {
     // Port 1 on loopback refuses. A send that failed must stay queued: the user pressed send,
     // and a message that vanishes because the laptop was on a train is the worst outcome here.
     let mut it = compose(1);
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
 
-    let report = it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+    let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
     assert_eq!(report.submitted, 0);
     assert_eq!(report.outbox_settled, 0, "nothing was settled");
     // And the pass says so. A refused connection is a retry rather than trouble, so it never
@@ -727,10 +727,10 @@ async fn a_pop3_send_is_kept_in_sent_on_its_conversation_and_outlives_the_next_s
         account: acct_account(),
         path: "INBOX".to_owned(),
     };
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
 
     it.engine
-        .sync(&inbox, &mut cancel, now(), 50)
+        .sync(&inbox, &cancel, now(), 50)
         .await
         .expect("the first sync fetches Bea's question");
     let in_inbox = it
@@ -751,7 +751,7 @@ async fn a_pop3_send_is_kept_in_sent_on_its_conversation_and_outlives_the_next_s
         ..it.draft.clone()
     };
     queue(&it.store, &answer, Some(&parent));
-    let report = it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+    let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
     assert_eq!(report.submitted, 1, "{report:?}");
     assert!(
         report.needs_attention.is_empty(),
@@ -799,7 +799,7 @@ async fn a_pop3_send_is_kept_in_sent_on_its_conversation_and_outlives_the_next_s
 
     // The next sync knows nothing of it, and must not take it away.
     it.engine
-        .sync(&inbox, &mut cancel, now(), 50)
+        .sync(&inbox, &cancel, now(), 50)
         .await
         .expect("the next sync");
     let after = it.store.message(copy).expect("the copy outlives the sync");
@@ -830,8 +830,8 @@ async fn refused_at(verb: &'static str, reply: &'static str) -> Refused {
     }));
     let port = serve(seen.clone()).await;
     let mut it = three_queued(port);
-    let (_tx, mut cancel) = watch::channel(false);
-    let report = it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+    let cancel = CancellationToken::new();
+    let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
     let mut states: Vec<(String, SendState)> = it
         .store
         .drafts(acct_account())

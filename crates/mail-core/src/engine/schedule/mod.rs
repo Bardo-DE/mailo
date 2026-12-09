@@ -25,8 +25,7 @@ mod tasks;
 
 pub use delegate::{Verdict, verdict};
 pub use live::{
-    Action, Dirty, Heard, Hold, ListenCall, Push, Reconnect, Rerun, Stop, decide, event_for,
-    reconnect,
+    Action, Dirty, Heard, Hold, ListenCall, Push, Reconnect, Rerun, decide, event_for, reconnect,
 };
 use mail_logic::schedule::{Daemon, Lost, Schedule, Timing};
 pub use start::{Changes, initial, last_synced, link_for, probe, reconcile};
@@ -44,7 +43,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tasks::{Generations, Task, Tasks, stuck};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
-use tokio::sync::watch;
+use tokio_util::sync::{CancellationToken, DropGuard};
 
 /// Tell the scheduler `note`. Ignoring a failure is right: the send fails only once the
 /// scheduler has stopped, and then there is nobody left to tell.
@@ -97,8 +96,8 @@ pub struct PassCall {
     pub started: Timestamp,
     /// What the host's window is about to read and fetching itself ([`Host::wanted`]).
     pub wanted: Wanted,
-    /// Ends the pass: set, or its sender dropped.
-    pub cancel: watch::Receiver<bool>,
+    /// Ends the pass when cancelled.
+    pub cancel: CancellationToken,
     /// Where the pass says where it has got to. Dropped by the host when it has said everything.
     pub progress: UnboundedSender<Event>,
 }
@@ -156,10 +155,12 @@ pub enum End {
 
 /// What the scheduler keeps for each pass, wait and live watch it has started.
 ///
-/// Dropped with the scheduler: dropping a watch stops it, and a dropped cancel sender is read by
-/// a pass as a cancellation.
+/// Dropped with the scheduler: dropping a watch stops it, and dropping `stop_all` cancels every
+/// pass's token, each a child of `root`.
 struct Held {
-    cancels: BTreeMap<AccountId, Arc<watch::Sender<bool>>>,
+    root: CancellationToken,
+    _stop_all: DropGuard,
+    cancels: BTreeMap<AccountId, CancellationToken>,
     passes: Generations,
     wakes: Generations,
     lives: Lives,
@@ -211,6 +212,7 @@ impl Scheduler {
         every: BTreeMap<AccountId, Duration>,
         tx: UnboundedSender<Note>,
     ) -> Self {
+        let root = CancellationToken::new();
         Scheduler {
             host,
             store,
@@ -218,6 +220,8 @@ impl Scheduler {
             every,
             tx,
             held: Held {
+                _stop_all: root.clone().drop_guard(),
+                root,
                 cancels: BTreeMap::new(),
                 passes: Generations::default(),
                 wakes: Generations::default(),
@@ -389,8 +393,7 @@ impl Scheduler {
     fn effect(&mut self, account: AccountId, effect: Effect, now: Timestamp) {
         match effect {
             Effect::RunPass => {
-                let (cancel, _) = watch::channel(false);
-                let cancel = Arc::new(cancel);
+                let cancel = self.held.root.child_token();
                 self.held.cancels.insert(account.clone(), cancel.clone());
                 self.fresh.push(Box::pin(run_pass(Running {
                     host: self.host.clone(),
@@ -405,8 +408,7 @@ impl Scheduler {
                 // What the pass says from here on is about a pass that no longer counts.
                 self.held.passes.next(&account);
                 if let Some(cancel) = self.held.cancels.remove(&account) {
-                    // The pass may have ended already, and then there is nothing to stop.
-                    let _ = cancel.send(true);
+                    cancel.cancel();
                 }
             }
             Effect::WakeAt(at) => {
@@ -435,8 +437,7 @@ impl Scheduler {
         let now = self.host.clock().now();
         for account in changes.removed {
             if let Some(cancel) = self.held.cancels.remove(&account) {
-                // The pass may have ended already, and then there is nothing to stop.
-                let _ = cancel.send(true);
+                cancel.cancel();
             }
             self.held.passes.forget(&account);
             self.held.wakes.forget(&account);
@@ -469,8 +470,7 @@ struct Running {
     generation: u64,
     generations: Generations,
     tx: UnboundedSender<Note>,
-    /// Held for the whole pass: the engines read a dropped sender as a cancellation.
-    cancel: Arc<watch::Sender<bool>>,
+    cancel: CancellationToken,
 }
 
 /// Run the pass, sending its progress and then its end to the scheduler.
@@ -494,7 +494,7 @@ async fn run_pass(running: Running) {
         account: account.clone(),
         started: host.clock().now(),
         wanted: host.wanted(),
-        cancel: cancel.subscribe(),
+        cancel,
         progress,
     };
     let running = host.pass(call);
@@ -510,7 +510,6 @@ async fn run_pass(running: Running) {
     if generations.current(&account, generation) {
         tell(&tx, Note::Event(account, ended));
     }
-    drop(cancel);
 }
 
 #[cfg(test)]

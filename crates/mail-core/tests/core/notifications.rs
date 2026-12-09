@@ -18,6 +18,7 @@ use mail_store::{SqliteStore, Store};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
+use tokio_util::sync::CancellationToken;
 
 const ME: &str = "me@example.test";
 
@@ -631,7 +632,7 @@ async fn watching<F: std::future::Future<Output = ()>>(
         account: account.id.clone(),
         path: "INBOX".to_owned(),
     }];
-    let (_tx, mut cancel) = tokio::sync::watch::channel(false);
+    let cancel = CancellationToken::new();
     let announce = sync::Announce::To {
         store,
         notifier: recorder,
@@ -640,7 +641,7 @@ async fn watching<F: std::future::Future<Output = ()>>(
     let loop_ = async {
         loop {
             let at = Timestamp::now();
-            let end = sync::drive(&mut engine, &account, &inbox, &mut cancel, at).await;
+            let end = sync::drive(&mut engine, &account, &inbox, &cancel, at).await;
             sync::watcher::told(&end, announce, at, &|_| {});
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }

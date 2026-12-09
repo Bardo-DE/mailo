@@ -6,6 +6,7 @@
 //! RFC 8620 and RFC 8621 describe, against a server written from the same pages.
 
 use crate::jmap_fake;
+use tokio_util::sync::CancellationToken;
 
 use account_core::Credential;
 use account_core::SecretText;
@@ -18,7 +19,6 @@ use mail_runtime::{JmapEngine, Searched, SyncReport, Woke};
 use mail_store::{SqliteStore, Store};
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::watch;
 
 fn acct_account() -> AccountId {
     account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000c1"))
@@ -72,14 +72,14 @@ async fn setup() -> Setup {
 }
 
 async fn pass(setup: &mut Setup) -> SyncReport {
-    let (_tx, mut cancel) = watch::channel(false);
-    let report = whole(&mut setup.engine, &mut cancel).await;
+    let cancel = CancellationToken::new();
+    let report = whole(&mut setup.engine, &cancel).await;
     assert!(report.needs_attention.is_empty(), "{report:?}");
     report
 }
 
 /// A whole pass, with nothing done to what arrived before the outbox drains.
-async fn whole(engine: &mut JmapEngine, cancel: &mut mail_runtime::Cancel) -> SyncReport {
+async fn whole(engine: &mut JmapEngine, cancel: &CancellationToken) -> SyncReport {
     let midway = engine.pass_until_outbox(cancel, now()).await.unwrap();
     engine.outbox(cancel, now(), midway).await
 }
@@ -87,10 +87,10 @@ async fn whole(engine: &mut JmapEngine, cancel: &mut mail_runtime::Cancel) -> Sy
 /// A pass whose arrivals are all called junk, as the junk filter would: each is sent to Spam
 /// before the outbox drains.
 async fn pass_calling_arrivals_junk(setup: &mut Setup) -> SyncReport {
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
     let midway = setup
         .engine
-        .pass_until_outbox(&mut cancel, now())
+        .pass_until_outbox(&cancel, now())
         .await
         .unwrap();
     let caps = midway.caps.clone().expect("the mailboxes are known by now");
@@ -114,7 +114,7 @@ async fn pass_calling_arrivals_junk(setup: &mut Setup) -> SyncReport {
             .commit(&applied.into_commit(message.account.clone(), now(), true))
             .unwrap();
     }
-    let report = setup.engine.outbox(&mut cancel, now(), midway).await;
+    let report = setup.engine.outbox(&cancel, now(), midway).await;
     assert!(report.needs_attention.is_empty(), "{report:?}");
     report
 }
@@ -512,10 +512,10 @@ async fn a_push_with_a_new_state_wakes_the_watch() {
         };
         fake.push_state(&state);
     });
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
     let woke = tokio::time::timeout(
         Duration::from_secs(10),
-        s.engine.wait(&mut cancel, Duration::from_secs(3600)),
+        s.engine.wait(&cancel, Duration::from_secs(3600)),
     )
     .await
     .expect("the push should wake the wait long before the poll interval")
@@ -538,8 +538,8 @@ async fn a_refused_password_stops_the_pass_and_says_so() {
         .unwrap();
     let plan = presets::jmap(USER, &s.fake.session_url(), HttpAuth::Basic).plan;
     s.engine = JmapEngine::new(acct_account(), plan, s.store.clone(), secrets).unwrap();
-    let (_tx, mut cancel) = watch::channel(false);
-    let report = whole(&mut s.engine, &mut cancel).await;
+    let cancel = CancellationToken::new();
+    let report = whole(&mut s.engine, &cancel).await;
     assert!(report.verdict.reauth, "{report:?}");
 }
 
@@ -639,8 +639,8 @@ async fn an_email_filed_elsewhere_meanwhile_is_not_destroyed_and_comes_back() {
         .unwrap()
         .touch(&trashed, |email| email.mailboxes = vec!["mbI".to_owned()]);
 
-    let (_tx, mut cancel) = watch::channel(false);
-    let report = whole(&mut s.engine, &mut cancel).await;
+    let cancel = CancellationToken::new();
+    let report = whole(&mut s.engine, &cancel).await;
     assert!(
         report
             .needs_attention
@@ -1040,8 +1040,8 @@ async fn moving_to_a_folder_the_server_does_not_have_is_refused_for_good() {
     move_to(&s.store, &hello, "Elsewhere");
     let lists = s.fake.calls("Mailbox/get").len();
 
-    let (_tx, mut cancel) = watch::channel(false);
-    let report = whole(&mut s.engine, &mut cancel).await;
+    let cancel = CancellationToken::new();
+    let report = whole(&mut s.engine, &cancel).await;
     assert!(
         report
             .needs_attention
@@ -1202,8 +1202,8 @@ async fn refused_sends(kind: &str) -> (SyncReport, SendState, SendState, Vec<Str
     let second = queued_send(&s, identity, "second");
     s.fake.state.lock().unwrap().refuse_submission =
         Some((kind.to_owned(), "the server's reason".to_owned()));
-    let (_tx, mut cancel) = watch::channel(false);
-    let report = whole(&mut s.engine, &mut cancel).await;
+    let cancel = CancellationToken::new();
+    let report = whole(&mut s.engine, &cancel).await;
     let waiting = s
         .store
         .outbox_due(

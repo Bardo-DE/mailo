@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
-use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 const PASSWORD: &str = "s3cr3t";
 
@@ -628,11 +628,11 @@ async fn a_whole_sync_over_a_real_socket_lands_mail_in_the_store() {
     let seen: Shared = Arc::new(Mutex::new(Seen::default()));
     let (port, _validity) = serve(seen.clone(), Fault::None).await;
     let mut it = engine(port, tempfile::tempdir().unwrap());
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
 
     let report = it
         .engine
-        .sync(&inbox(), &mut cancel, now(), 200)
+        .sync(&inbox(), &cancel, now(), 200)
         .await
         .expect("a sync over IMAP");
     // The fixture holds exactly two, and `> 0` is true of a pass that fetched the same header
@@ -641,7 +641,7 @@ async fn a_whole_sync_over_a_real_socket_lands_mail_in_the_store() {
 
     let bodies = it
         .engine
-        .fetch_bodies(&inbox(), &mut cancel, now(), 100)
+        .fetch_bodies(&inbox(), &cancel, now(), 100)
         .await
         .expect("bodies");
     assert_eq!(bodies.bodies_fetched, 2, "{bodies:?}");
@@ -670,33 +670,29 @@ async fn a_pass_over_two_mailboxes_signs_in_once_on_one_connection() {
     let seen: Shared = Arc::new(Mutex::new(Seen::default()));
     let (port, _validity) = serve(seen.clone(), Fault::None).await;
     let mut it = engine(port, tempfile::tempdir().unwrap());
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
     let sent = MailboxRef {
         account: acct_account(),
         path: "Sent".to_owned(),
     };
 
     it.engine.reachable().await.unwrap();
-    it.engine.refresh_caps(&mut cancel, now()).await.unwrap();
+    it.engine.refresh_caps(&cancel, now()).await.unwrap();
     let mut bodies_fetched = 0;
     for mailbox in [inbox(), sent] {
-        let report = it
-            .engine
-            .sync(&mailbox, &mut cancel, now(), 200)
-            .await
-            .unwrap();
+        let report = it.engine.sync(&mailbox, &cancel, now(), 200).await.unwrap();
         assert_eq!(report.headers_fetched, 2, "{report:?}");
-        it.engine.sweep(&mailbox, &mut cancel, now()).await.unwrap();
+        it.engine.sweep(&mailbox, &cancel, now()).await.unwrap();
         let bodies = it
             .engine
-            .fetch_bodies(&mailbox, &mut cancel, now(), 100)
+            .fetch_bodies(&mailbox, &cancel, now(), 100)
             .await
             .unwrap();
         bodies_fetched += bodies.bodies_fetched;
     }
     // The fixture's Sent holds the inbox's two messages, already whole by then.
     assert_eq!(bodies_fetched, 2);
-    it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+    it.engine.drain_outbox(&cancel, now()).await.unwrap();
 
     let seen = seen.lock().unwrap();
     assert_eq!(seen.connections, 1, "{:?}", seen.commands);
@@ -718,19 +714,13 @@ async fn mailboxes_are_left_between_operations_and_the_connection_logs_out_when_
     let seen: Shared = Arc::new(Mutex::new(Seen::default()));
     let (port, _validity) = serve(seen.clone(), Fault::None).await;
     let mut it = engine(port, tempfile::tempdir().unwrap());
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
 
     it.engine.reachable().await.unwrap();
-    it.engine.refresh_caps(&mut cancel, now()).await.unwrap();
-    it.engine
-        .sync(&inbox(), &mut cancel, now(), 200)
-        .await
-        .unwrap();
+    it.engine.refresh_caps(&cancel, now()).await.unwrap();
+    it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
     it.engine.let_go().await;
-    it.engine
-        .sync(&inbox(), &mut cancel, now(), 200)
-        .await
-        .unwrap();
+    it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
 
     let seen = seen.lock().unwrap();
     assert_eq!(seen.connections, 2, "{:?}", seen.commands);
@@ -769,23 +759,20 @@ async fn after_a_dropped_connection_the_next_operation_opens_another() {
     let seen: Shared = Arc::new(Mutex::new(Seen::default()));
     let (port, _validity) = serve(seen.clone(), Fault::DropDuringFetch).await;
     let mut it = engine(port, tempfile::tempdir().unwrap());
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
 
-    it.engine
-        .sync(&inbox(), &mut cancel, now(), 200)
-        .await
-        .unwrap();
+    it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
     assert_eq!(seen.lock().unwrap().connections, 1);
     // Dies partway through the body: reported in the report, as before.
     let bodies = it
         .engine
-        .fetch_bodies(&inbox(), &mut cancel, now(), 100)
+        .fetch_bodies(&inbox(), &cancel, now(), 100)
         .await
         .unwrap();
     assert_eq!(bodies.bodies_fetched, 0, "{bodies:?}");
     let bodies = it
         .engine
-        .fetch_bodies(&inbox(), &mut cancel, now(), 100)
+        .fetch_bodies(&inbox(), &cancel, now(), 100)
         .await
         .unwrap();
     assert_eq!(bodies.bodies_fetched, 2, "{bodies:?}");
@@ -803,14 +790,11 @@ async fn headers_are_peeked_so_a_sync_does_not_mark_the_mailbox_read() {
     let seen: Shared = Arc::new(Mutex::new(Seen::default()));
     let (port, _validity) = serve(seen.clone(), Fault::None).await;
     let mut it = engine(port, tempfile::tempdir().unwrap());
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
 
+    it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
     it.engine
-        .sync(&inbox(), &mut cancel, now(), 200)
-        .await
-        .unwrap();
-    it.engine
-        .fetch_bodies(&inbox(), &mut cancel, now(), 100)
+        .fetch_bodies(&inbox(), &cancel, now(), 100)
         .await
         .unwrap();
 
@@ -845,14 +829,11 @@ async fn a_literal_body_survives_a_line_that_looks_like_a_tagged_response() {
     let seen: Shared = Arc::new(Mutex::new(Seen::default()));
     let (port, _validity) = serve(seen, Fault::None).await;
     let mut it = engine(port, tempfile::tempdir().unwrap());
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
 
+    it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
     it.engine
-        .sync(&inbox(), &mut cancel, now(), 200)
-        .await
-        .unwrap();
-    it.engine
-        .fetch_bodies(&inbox(), &mut cancel, now(), 100)
+        .fetch_bodies(&inbox(), &cancel, now(), 100)
         .await
         .unwrap();
 
@@ -914,16 +895,10 @@ async fn killing_the_app_mid_sync_and_restarting_produces_no_duplicates() {
 
     let after_crash = {
         let mut it = engine(port, dir);
-        let (_tx, mut cancel) = watch::channel(false);
-        it.engine
-            .sync(&inbox(), &mut cancel, now(), 200)
-            .await
-            .unwrap();
+        let cancel = CancellationToken::new();
+        it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
         // This one dies partway through. A failure here is the expected outcome, not a problem.
-        let _ = it
-            .engine
-            .fetch_bodies(&inbox(), &mut cancel, now(), 100)
-            .await;
+        let _ = it.engine.fetch_bodies(&inbox(), &cancel, now(), 100).await;
         let seen_now = count(&it.store);
         // Hand the directory back so the restart opens the same database.
         (seen_now, it._dir)
@@ -933,13 +908,10 @@ async fn killing_the_app_mid_sync_and_restarting_produces_no_duplicates() {
 
     // Restart: a new engine, a new connection, the same database on disk.
     let mut it = engine(port, dir);
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
+    it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
     it.engine
-        .sync(&inbox(), &mut cancel, now(), 200)
-        .await
-        .unwrap();
-    it.engine
-        .fetch_bodies(&inbox(), &mut cancel, now(), 100)
+        .fetch_bodies(&inbox(), &cancel, now(), 100)
         .await
         .expect("the second pass completes");
 
@@ -967,13 +939,10 @@ async fn only_a_condstore_server_gets_a_changedsince_sweep_after_the_first_pass(
         let seen: Shared = Arc::new(Mutex::new(Seen::default()));
         let (port, _validity) = serve(seen.clone(), Fault::None).await;
         let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps_with(condstore));
-        let (_tx, mut cancel) = watch::channel(false);
+        let cancel = CancellationToken::new();
 
         // First pass: nothing is known, so this must be a full sweep.
-        it.engine
-            .sync(&inbox(), &mut cancel, now(), 200)
-            .await
-            .unwrap();
+        it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
 
         // The cursor carries what the server said, whether or not the capability lets it be used.
         match it.store.cursor(&inbox()).unwrap() {
@@ -990,7 +959,7 @@ async fn only_a_condstore_server_gets_a_changedsince_sweep_after_the_first_pass(
 
         seen.lock().unwrap().commands.clear();
         it.engine
-            .sweep(&inbox(), &mut cancel, now())
+            .sweep(&inbox(), &cancel, now())
             .await
             .expect("a sweep");
 
@@ -1028,14 +997,11 @@ async fn a_mailbox_recreated_on_the_server_invalidates_the_uids_we_stored() {
     let seen: Shared = Arc::new(Mutex::new(Seen::default()));
     let (port, validity) = serve(seen, Fault::None).await;
     let dir = tempfile::tempdir().unwrap();
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
 
     let dir = {
         let mut it = engine(port, dir);
-        it.engine
-            .sync(&inbox(), &mut cancel, now(), 200)
-            .await
-            .unwrap();
+        it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
         assert_eq!(remote_rows(&it.store), 2, "the first sync mapped both UIDs");
         it._dir
     };
@@ -1044,10 +1010,7 @@ async fn a_mailbox_recreated_on_the_server_invalidates_the_uids_we_stored() {
     validity.store(99, Ordering::SeqCst);
 
     let mut it = engine(port, dir);
-    it.engine
-        .sync(&inbox(), &mut cancel, now(), 200)
-        .await
-        .unwrap();
+    it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
 
     match it.store.cursor(&inbox()).unwrap() {
         Some(SyncCursor::Imap { uidvalidity, .. }) => assert_eq!(uidvalidity, 99),
@@ -1069,26 +1032,20 @@ async fn an_unchanged_uidvalidity_does_not_throw_the_mailbox_away() {
     let seen: Shared = Arc::new(Mutex::new(Seen::default()));
     let (port, _validity) = serve(seen, Fault::None).await;
     let dir = tempfile::tempdir().unwrap();
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
 
     let dir = {
         let mut it = engine(port, dir);
+        it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
         it.engine
-            .sync(&inbox(), &mut cancel, now(), 200)
-            .await
-            .unwrap();
-        it.engine
-            .fetch_bodies(&inbox(), &mut cancel, now(), 100)
+            .fetch_bodies(&inbox(), &cancel, now(), 100)
             .await
             .unwrap();
         it._dir
     };
 
     let mut it = engine(port, dir);
-    it.engine
-        .sync(&inbox(), &mut cancel, now(), 200)
-        .await
-        .unwrap();
+    it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
     assert_eq!(count(&it.store), 2, "a second sync duplicated the mailbox");
     assert_eq!(remote_rows(&it.store), 2);
 }
@@ -1124,12 +1081,9 @@ async fn a_sweep_removes_what_was_deleted_elsewhere_and_nothing_else() {
         let seen: Shared = Arc::new(Mutex::new(Seen::default()));
         let (port, _validity, present) = serve_full(seen.clone(), Fault::None).await;
         let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps_with(condstore));
-        let (_tx, mut cancel) = watch::channel(false);
+        let cancel = CancellationToken::new();
 
-        it.engine
-            .sync(&inbox(), &mut cancel, now(), 200)
-            .await
-            .unwrap();
+        it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
         assert_eq!(count(&it.store), 2, "both messages arrived: {case}");
 
         if deleted {
@@ -1140,7 +1094,7 @@ async fn a_sweep_removes_what_was_deleted_elsewhere_and_nothing_else() {
         // The expunge interval is the longest of the three, so a sweep at `now()` would not be
         // due.
         let later = now() + jiff::SignedDuration::from_hours(2);
-        it.engine.sweep(&inbox(), &mut cancel, later).await.unwrap();
+        it.engine.sweep(&inbox(), &cancel, later).await.unwrap();
 
         assert_eq!(
             count(&it.store),
@@ -1179,20 +1133,17 @@ async fn a_sweep_is_not_repeated_by_the_next_pass_before_it_is_due() {
         tempfile::tempdir().unwrap(),
         caps_with(Condstore::Absent),
     );
-    let (_tx, mut cancel) = watch::channel(false);
-    it.engine
-        .sync(&inbox(), &mut cancel, now(), 200)
-        .await
-        .unwrap();
+    let cancel = CancellationToken::new();
+    it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
 
     let swept_on_a_fresh_engine = |at: jiff::Timestamp| {
         let store = it.store.clone();
         let seen = seen.clone();
         async move {
             let mut engine = engine_over(port, store, caps_with(Condstore::Absent));
-            let (_tx, mut cancel) = watch::channel(false);
+            let cancel = CancellationToken::new();
             seen.lock().unwrap().commands.clear();
-            engine.sweep(&inbox(), &mut cancel, at).await.unwrap();
+            engine.sweep(&inbox(), &cancel, at).await.unwrap();
             let commands = seen.lock().unwrap().commands.clone();
             let flags = commands.iter().any(|c| c.starts_with("UID FETCH 1:*"));
             let expunges = commands.iter().any(|c| c.starts_with("UID SEARCH"));
@@ -1233,11 +1184,11 @@ async fn a_pass(
     at: jiff::Timestamp,
 ) -> Vec<String> {
     let mut engine = engine_over(port, store.clone(), caps_with(Condstore::Absent));
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
     seen.lock().unwrap().commands.clear();
-    engine.sync(&inbox(), &mut cancel, at, 200).await.unwrap();
+    engine.sync(&inbox(), &cancel, at, 200).await.unwrap();
     let sent = seen.lock().unwrap().commands.clone();
-    engine.sweep(&inbox(), &mut cancel, at).await.unwrap();
+    engine.sweep(&inbox(), &cancel, at).await.unwrap();
     sent
 }
 
@@ -1430,17 +1381,14 @@ mod round_trip {
         let seen: Shared = Arc::new(Mutex::new(Seen::default()));
         let (port, _validity, _present, flags) = serve_flags(seen.clone(), Fault::None).await;
         let mut it = engine(port, tempfile::tempdir().unwrap());
-        let (_tx, mut cancel) = watch::channel(false);
+        let cancel = CancellationToken::new();
 
-        it.engine
-            .sync(&inbox(), &mut cancel, now(), 200)
-            .await
-            .unwrap();
+        it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
         let thread = star(&it.store, &caps());
         assert!(is_starred(&it.store, thread), "the optimistic apply");
 
         // The outbox carries it to the server.
-        let report = it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+        let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
         assert_eq!(report.outbox_settled, 1, "{report:?}");
         assert!(
             flags
@@ -1453,10 +1401,7 @@ mod round_trip {
         );
 
         // And the next sync, which now hears \Flagged back, leaves it starred.
-        it.engine
-            .sync(&inbox(), &mut cancel, now(), 200)
-            .await
-            .unwrap();
+        it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
         assert!(
             is_starred(&it.store, thread),
             "server truth un-starred what the user starred"
@@ -1474,14 +1419,11 @@ mod round_trip {
             ..caps()
         };
         let mut it = engine_with(port, tempfile::tempdir().unwrap(), keywords.clone());
-        let (_tx, mut cancel) = watch::channel(false);
-        it.engine
-            .sync(&inbox(), &mut cancel, now(), 200)
-            .await
-            .unwrap();
+        let cancel = CancellationToken::new();
+        it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
 
         let thread = act(&it.store, &keywords, Op::Flag(Hue::Orange));
-        let report = it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+        let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
         assert_eq!(report.outbox_settled, 1, "{report:?}");
         let stores: Vec<String> = seen
             .lock()
@@ -1500,10 +1442,7 @@ mod round_trip {
         );
 
         // The next sync reads the keywords back: still orange, not a red flag.
-        it.engine
-            .sync(&inbox(), &mut cancel, now(), 200)
-            .await
-            .unwrap();
+        it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
         assert_eq!(it.store.thread(thread).unwrap().summary.flag, Hue::Orange);
 
         // Another client flags the other message blue.
@@ -1515,10 +1454,7 @@ mod round_trip {
                 "$MailFlagBit2".to_owned(),
             ],
         );
-        it.engine
-            .sync(&inbox(), &mut cancel, now(), 200)
-            .await
-            .unwrap();
+        it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
         let blue = it
             .store
             .threads(
@@ -1552,19 +1488,13 @@ mod round_trip {
         let seen: Shared = Arc::new(Mutex::new(Seen::default()));
         let (port, _validity, _present, _flags) = serve_flags(seen, Fault::None).await;
         let mut it = engine(port, tempfile::tempdir().unwrap());
-        let (_tx, mut cancel) = watch::channel(false);
+        let cancel = CancellationToken::new();
 
-        it.engine
-            .sync(&inbox(), &mut cancel, now(), 200)
-            .await
-            .unwrap();
+        it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
         let thread = star(&it.store, &caps());
 
         // No drain. The server still says unstarred.
-        it.engine
-            .sync(&inbox(), &mut cancel, now(), 200)
-            .await
-            .unwrap();
+        it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
 
         assert!(
             is_starred(&it.store, thread),
@@ -1580,14 +1510,11 @@ mod round_trip {
         let seen: Shared = Arc::new(Mutex::new(Seen::default()));
         let (port, _validity, _present, _flags) = serve_flags(seen, Fault::None).await;
         let mut it = engine(port, tempfile::tempdir().unwrap());
-        let (_tx, mut cancel) = watch::channel(false);
+        let cancel = CancellationToken::new();
 
-        it.engine
-            .sync(&inbox(), &mut cancel, now(), 200)
-            .await
-            .unwrap();
+        it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
         star(&it.store, &caps());
-        it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+        it.engine.drain_outbox(&cancel, now()).await.unwrap();
 
         let pending: i64 = mail_store::testing::count(&it.store, "pending_changes");
         assert_eq!(pending, 0, "a confirmed change is still pending");
@@ -1614,7 +1541,7 @@ mod archiving {
     }
 
     /// Archive the newest thread, exactly as the window does.
-    async fn archive(it: &mut Fixture, caps: &AccountCaps, cancel: &mut mail_runtime::Cancel) {
+    async fn archive(it: &mut Fixture, caps: &AccountCaps, cancel: &CancellationToken) {
         let page = it
             .store
             .threads(
@@ -1669,14 +1596,11 @@ mod archiving {
             let seen: Shared = Arc::new(Mutex::new(Seen::default()));
             let (port, _v, _p, _f) = serve_flags(seen.clone(), Fault::None).await;
             let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps_archiving(move_ext));
-            let (_tx, mut cancel) = watch::channel(false);
+            let cancel = CancellationToken::new();
 
-            it.engine
-                .sync(&inbox(), &mut cancel, now(), 200)
-                .await
-                .unwrap();
+            it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
             seen.lock().unwrap().commands.clear();
-            archive(&mut it, &caps_archiving(move_ext), &mut cancel).await;
+            archive(&mut it, &caps_archiving(move_ext), &cancel).await;
 
             let sent = commands(&seen);
             let any = |what: &str| sent.iter().any(|c| c.to_uppercase().starts_with(what));
@@ -1703,15 +1627,12 @@ mod archiving {
             let (port, _v, _p, _f) = serve_flags(seen.clone(), Fault::None).await;
             let caps = caps_archiving(move_ext);
             let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps.clone());
-            let (_tx, mut cancel) = watch::channel(false);
+            let cancel = CancellationToken::new();
 
-            it.engine
-                .sync(&inbox(), &mut cancel, now(), 200)
-                .await
-                .unwrap();
-            archive(&mut it, &caps, &mut cancel).await;
+            it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
+            archive(&mut it, &caps, &cancel).await;
             let later = now() + jiff::SignedDuration::from_hours(2);
-            it.engine.sweep(&inbox(), &mut cancel, later).await.unwrap();
+            it.engine.sweep(&inbox(), &cancel, later).await.unwrap();
 
             for command in commands(&seen) {
                 let upper = command.to_uppercase();
@@ -1764,11 +1685,11 @@ mod discovery {
         let seen: Shared = Arc::new(Mutex::new(Seen::default()));
         let (port, _v, _p, _f) = serve_flags(seen.clone(), Fault::None).await;
         let mut it = pessimistic(port);
-        let (_tx, mut cancel) = watch::channel(false);
+        let cancel = CancellationToken::new();
 
         assert_eq!(caps().move_ext, MoveExt::Absent, "precondition: the guess");
 
-        let found = it.engine.refresh_caps(&mut cancel, now()).await.unwrap();
+        let found = it.engine.refresh_caps(&cancel, now()).await.unwrap();
         assert_eq!(
             found.move_ext,
             MoveExt::Supported,
@@ -1787,9 +1708,9 @@ mod discovery {
         let seen: Shared = Arc::new(Mutex::new(Seen::default()));
         let (port, _v, _p, _f) = serve_flags(seen.clone(), Fault::None).await;
         let mut it = pessimistic(port);
-        let (_tx, mut cancel) = watch::channel(false);
+        let cancel = CancellationToken::new();
 
-        it.engine.refresh_caps(&mut cancel, now()).await.unwrap();
+        it.engine.refresh_caps(&cancel, now()).await.unwrap();
 
         let sent = seen.lock().unwrap().commands.clone();
         let login = sent.iter().position(|c| c == "LOGIN").expect("logged in");
@@ -1811,9 +1732,9 @@ mod discovery {
         let seen: Shared = Arc::new(Mutex::new(Seen::default()));
         let (port, _v, _p, _f) = serve_flags(seen, Fault::None).await;
         let mut it = pessimistic(port);
-        let (_tx, mut cancel) = watch::channel(false);
+        let cancel = CancellationToken::new();
 
-        let found = it.engine.refresh_caps(&mut cancel, now()).await.unwrap();
+        let found = it.engine.refresh_caps(&cancel, now()).await.unwrap();
         assert!(
             found
                 .folders
@@ -1831,7 +1752,7 @@ mod discovery {
         let seen: Shared = Arc::new(Mutex::new(Seen::default()));
         let (port, _v, _p, _f) = serve_flags(seen, Fault::None).await;
         let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps());
-        let (_tx, mut cancel) = watch::channel(false);
+        let cancel = CancellationToken::new();
 
         // `caps()` is observed at `now()`, so nothing is stale.
         assert!(!it.engine.caps_are_stale(now()));
@@ -1841,7 +1762,7 @@ mod discovery {
                 .caps_are_stale(now() + jiff::SignedDuration::from_hours(24 * 2))
         );
 
-        it.engine.refresh_caps(&mut cancel, now()).await.unwrap();
+        it.engine.refresh_caps(&cancel, now()).await.unwrap();
     }
 }
 
@@ -1866,14 +1787,14 @@ mod watching {
         let seen: Shared = Arc::new(Mutex::new(Seen::default()));
         let (port, _v, _p, _f) = serve_flags(seen.clone(), Fault::None).await;
         let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps_idle());
-        let (_tx, mut cancel) = watch::channel(false);
+        let cancel = CancellationToken::new();
 
         // Bounded, because the failure this guards is a wait that never ends: with the news
         // check removed the session parks for ever, and a test that hangs blocks a run instead
         // of reporting. Five seconds is far longer than a loopback round trip.
         let woken = tokio::time::timeout(
             std::time::Duration::from_secs(5),
-            it.engine.watch(&inbox(), &mut cancel),
+            it.engine.watch(&inbox(), &cancel),
         )
         .await
         .expect("IDLE never ended: the server signalled and the session kept parking")
@@ -1894,13 +1815,13 @@ mod watching {
         let seen: Shared = Arc::new(Mutex::new(Seen::default()));
         let (port, _v, _p, _f) = serve_flags(seen.clone(), Fault::None).await;
         let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps());
-        let (_tx, mut cancel) = watch::channel(false);
+        let cancel = CancellationToken::new();
 
         assert!(
             matches!(caps().watch, WatchMode::Poll { .. }),
             "precondition"
         );
-        let woken = it.engine.watch(&inbox(), &mut cancel).await.unwrap();
+        let woken = it.engine.watch(&inbox(), &cancel).await.unwrap();
         assert!(!woken, "a polling account claimed to have been woken");
         assert!(
             seen.lock().unwrap().commands.is_empty(),
@@ -1944,15 +1865,16 @@ mod watching {
         });
 
         let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps_idle());
-        let (tx, mut cancel) = watch::channel(false);
+        let cancel = CancellationToken::new();
+        let stop = cancel.clone();
         tokio::spawn(async move {
             tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-            let _ = tx.send(true);
+            stop.cancel();
         });
 
         let outcome = tokio::time::timeout(
             std::time::Duration::from_secs(5),
-            it.engine.watch(&inbox(), &mut cancel),
+            it.engine.watch(&inbox(), &cancel),
         )
         .await;
         assert!(
@@ -1973,7 +1895,7 @@ mod appending {
         let seen: Shared = Arc::new(Mutex::new(Seen::default()));
         let (port, _v, _p, _f, appended) = serve_appending(seen.clone(), Fault::None).await;
         let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps());
-        let (_tx, mut cancel) = watch::channel(false);
+        let cancel = CancellationToken::new();
 
         const IMPORTED: &[u8] = b"From: old@example.test\r\n\
 Message-ID: <imported-1@example.test>\r\n\
@@ -2003,7 +1925,7 @@ kept for years\r\n";
             .unwrap()
             .expect("queued");
 
-        let report = it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+        let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
         assert_eq!(report.appended, 1, "{report:?}");
         assert_eq!(appended.lock().unwrap()[0].as_bytes(), IMPORTED);
         let line = seen
@@ -2047,11 +1969,11 @@ async fn an_exchange_listing_finds_every_role_and_the_first_pass_syncs_the_inbox
     let seen: Shared = Arc::new(Mutex::new(Seen::default()));
     let (port, _validity) = serve(seen, Fault::Exchange).await;
     let mut it = engine(port, tempfile::tempdir().unwrap());
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
 
     let caps = it
         .engine
-        .refresh_caps(&mut cancel, now())
+        .refresh_caps(&cancel, now())
         .await
         .expect("an Exchange listing is a listing");
     for (role, path) in [
@@ -2090,7 +2012,7 @@ async fn an_exchange_listing_finds_every_role_and_the_first_pass_syncs_the_inbox
 
     let report = it
         .engine
-        .sync(&inbox(), &mut cancel, now(), 200)
+        .sync(&inbox(), &cancel, now(), 200)
         .await
         .expect("the inbox syncs");
     assert_eq!(report.headers_fetched, 2, "{report:?}");
@@ -2105,11 +2027,11 @@ async fn a_listing_with_no_inbox_is_an_error_and_not_an_empty_account() {
     let seen: Shared = Arc::new(Mutex::new(Seen::default()));
     let (port, _validity) = serve(seen, Fault::NoFolders).await;
     let mut it = engine(port, tempfile::tempdir().unwrap());
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
 
     let e = it
         .engine
-        .refresh_caps(&mut cancel, now())
+        .refresh_caps(&cancel, now())
         .await
         .expect_err("no inbox is not a listing to keep");
     assert!(matches!(e, mail_runtime::RuntimeError::NoInbox), "{e}");
@@ -2120,7 +2042,7 @@ async fn a_listing_with_no_inbox_is_an_error_and_not_an_empty_account() {
 
     let e = it
         .engine
-        .refresh_folders(&mut cancel, now())
+        .refresh_folders(&cancel, now())
         .await
         .expect_err("the same listing, asked for on its own");
     assert!(matches!(e, mail_runtime::RuntimeError::NoInbox), "{e}");
@@ -2314,9 +2236,9 @@ mod pushing {
         .await;
         let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps_idle());
         it.engine = it.engine.with_also(vec![lists()]);
-        let (_tx, mut cancel) = watch::channel(false);
+        let cancel = CancellationToken::new();
 
-        let woken = tokio::time::timeout(FIVE, it.engine.watch(&inbox(), &mut cancel))
+        let woken = tokio::time::timeout(FIVE, it.engine.watch(&inbox(), &cancel))
             .await
             .expect("the STATUS did not end the idle")
             .unwrap();
@@ -2345,10 +2267,10 @@ mod pushing {
         .await;
         let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps_idle());
         it.engine = it.engine.with_also(vec![lists()]);
-        let (_tx, mut cancel) = watch::channel(false);
+        let cancel = CancellationToken::new();
         assert_eq!(it.engine.notifies(), Notify::Unasked);
 
-        let woken = tokio::time::timeout(FIVE, it.engine.watch(&inbox(), &mut cancel))
+        let woken = tokio::time::timeout(FIVE, it.engine.watch(&inbox(), &cancel))
             .await
             .expect("the refusal ended nothing")
             .unwrap();
@@ -2361,7 +2283,7 @@ mod pushing {
         );
 
         // Asked once: the next watch is the inbox alone, and idles.
-        let woken = tokio::time::timeout(FIVE, it.engine.watch(&inbox(), &mut cancel))
+        let woken = tokio::time::timeout(FIVE, it.engine.watch(&inbox(), &cancel))
             .await
             .expect("the inbox's own news did not end the idle")
             .unwrap();
@@ -2378,9 +2300,9 @@ mod pushing {
         })
         .await;
         let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps_idle());
-        let (_tx, mut cancel) = watch::channel(false);
+        let cancel = CancellationToken::new();
 
-        let woken = tokio::time::timeout(FIVE, it.engine.watch(&inbox(), &mut cancel))
+        let woken = tokio::time::timeout(FIVE, it.engine.watch(&inbox(), &cancel))
             .await
             .expect("the compressed idle never ended")
             .unwrap();
@@ -2405,9 +2327,9 @@ mod pushing {
         })
         .await;
         let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps_idle());
-        let (_tx, mut cancel) = watch::channel(false);
+        let cancel = CancellationToken::new();
 
-        let woken = tokio::time::timeout(FIVE, it.engine.watch(&inbox(), &mut cancel))
+        let woken = tokio::time::timeout(FIVE, it.engine.watch(&inbox(), &cancel))
             .await
             .expect("the watch hung on bytes read with the OK")
             .unwrap();

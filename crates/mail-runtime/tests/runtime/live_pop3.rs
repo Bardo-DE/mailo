@@ -17,7 +17,7 @@ use mail_domain::Tls;
 use mail_net::Transport;
 use mail_proto::{Pop3Command, Pop3Reply, Pop3Session};
 use mail_runtime::drive;
-use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 const PORT: u16 = 11110;
 
@@ -47,9 +47,9 @@ async fn a_retrieved_message_is_byte_for_byte_what_the_server_holds() {
         ],
     )
     .expect("a clean credential");
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
 
-    let replies = drive(&mut session, &mut transport, &mut cancel)
+    let replies = drive(&mut session, &mut transport, &cancel)
         .await
         .expect("a real POP3 server accepts this client's bytes");
 
@@ -103,9 +103,9 @@ async fn top_returns_headers_without_marking_the_message_read() {
         vec![Pop3Command::User, Pop3Command::Pass, Pop3Command::Top(2, 0)],
     )
     .expect("a clean credential");
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
 
-    let replies = drive(&mut session, &mut transport, &mut cancel)
+    let replies = drive(&mut session, &mut transport, &cancel)
         .await
         .expect("TOP is accepted");
     let headers = replies

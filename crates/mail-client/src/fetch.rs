@@ -18,7 +18,7 @@
 use crate::client::Shared;
 use jiff::Timestamp;
 use mail_core::engine::schedule::{
-    self, Change, End, Heard, Hold, Host, ListenCall, Local, Note, PassCall, Scheduler, Stop,
+    self, Change, End, Heard, Hold, Host, ListenCall, Local, Note, PassCall, Scheduler,
 };
 use mail_core::fetch::{FolderEffect, FolderEvent};
 use mail_core::mail::Clock;
@@ -35,21 +35,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
-
-/// One pass, watch or folder fetch running on a blocking thread, held while it runs: it keeps a
-/// sender of the channel a stop waits on, which closes only once the fetch task and every one of
-/// these has ended (dropping the scheduler cancels them, but cannot join their threads).
-pub(crate) struct InFlight {
-    _alive: Option<std::sync::mpsc::Sender<()>>,
-}
-
-impl InFlight {
-    pub(crate) fn begin(shared: &Shared) -> Self {
-        Self {
-            _alive: shared.fetch_alive.lock().clone(),
-        }
-    }
-}
+use tokio_util::sync::CancellationToken;
 
 /// Run one account's pass: the signature of `mail_core::SyncOps::run_due`.
 pub type Pass = Arc<
@@ -60,7 +46,13 @@ pub type Pass = Arc<
 
 /// Hold one connection of a watch: the signature of `mail_core::SyncOps::listen`.
 pub type Listen = Arc<
-    dyn Fn(Arc<SqliteStore>, AccountId, Stop, Hold, &(dyn Fn(Heard) + Sync)) -> Result<(), Lost>
+    dyn Fn(
+            Arc<SqliteStore>,
+            AccountId,
+            CancellationToken,
+            Hold,
+            &(dyn Fn(Heard) + Sync),
+        ) -> Result<(), Lost>
         + Send
         + Sync,
 >;
@@ -428,27 +420,28 @@ impl Host for ClientHost {
             let this_account = account.clone();
             // A thread of its own: a pass waits on the network, and may wait on a runtime of its
             // own, which an async task must not.
-            let counted = InFlight::begin(&self.shared);
-            let done = tokio::task::spawn_blocking(move || {
-                let _counted = counted;
-                let said = move |_: AccountId, step: Progress| {
-                    // The scheduler stops listening only once it is gone.
-                    let _ = progress.send(step.event());
-                };
-                let hooks = Hooks {
-                    progress: Some(Arc::new(said)),
-                    cancel: BTreeMap::from([(this_account.clone(), cancel)]),
-                    wanted,
-                    now: Some(started),
-                };
-                let done = pass(store.clone(), started, this_account, hooks);
-                if let (Some(on), Ok(ends)) = (&announcing, &done) {
-                    announce(&store, ends, on, started);
-                }
-                done
-            })
-            .await
-            .unwrap_or_else(|e| Err(format!("the sync pass stopped: {e}")));
+            let done = self
+                .shared
+                .tracker
+                .spawn_blocking(move || {
+                    let said = move |_: AccountId, step: Progress| {
+                        // The scheduler stops listening only once it is gone.
+                        let _ = progress.send(step.event());
+                    };
+                    let hooks = Hooks {
+                        progress: Some(Arc::new(said)),
+                        cancel: BTreeMap::from([(this_account.clone(), cancel)]),
+                        wanted,
+                        now: Some(started),
+                    };
+                    let done = pass(store.clone(), started, this_account, hooks);
+                    if let (Some(on), Ok(ends)) = (&announcing, &done) {
+                        announce(&store, ends, on, started);
+                    }
+                    done
+                })
+                .await
+                .unwrap_or_else(|e| Err(format!("the sync pass stopped: {e}")));
             let offer = offer_of(&done, &account);
             if self.fetcher().state.borrow().offers.get(&account) != offer.as_ref() {
                 self.fetcher().change(|fetched| match offer {
@@ -478,19 +471,19 @@ impl Host for ClientHost {
                 heard,
             } = call;
             // A thread of its own: the watch parks in a socket.
-            let counted = InFlight::begin(&self.shared);
-            tokio::task::spawn_blocking(move || {
-                let _counted = counted;
-                let say = |said: Heard| heard(said);
-                listen(store, account, stop, hold, &say)
-            })
-            .await
-            .unwrap_or_else(|e| {
-                Err(Lost {
-                    retry: Retry::Fatal(e.to_string()),
-                    why: format!("the watch stopped: {e}"),
+            self.shared
+                .tracker
+                .spawn_blocking(move || {
+                    let say = |said: Heard| heard(said);
+                    listen(store, account, stop, hold, &say)
                 })
-            })
+                .await
+                .unwrap_or_else(|e| {
+                    Err(Lost {
+                        retry: Retry::Fatal(e.to_string()),
+                        why: format!("the watch stopped: {e}"),
+                    })
+                })
         })
     }
 
@@ -548,13 +541,11 @@ async fn folders(shared: Arc<Shared>, mut asked: UnboundedReceiver<FolderAsk>) {
             };
             let (fetch, store) = (fetcher.seams.folder.clone(), shared.store_arc());
             let (one, at) = (account.clone(), path.clone());
-            let counted = InFlight::begin(&shared);
-            let done = tokio::task::spawn_blocking(move || {
-                let _counted = counted;
-                fetch(store, one, &at, now)
-            })
-            .await
-            .unwrap_or_else(|e| Err(format!("fetching stopped: {e}")));
+            let done = shared
+                .tracker
+                .spawn_blocking(move || fetch(store, one, &at, now))
+                .await
+                .unwrap_or_else(|e| Err(format!("fetching stopped: {e}")));
             let (event, at) = (ended(done), shared.now());
             fetcher.change(|fetched| {
                 let folder = fetched.folders.entry((account, path)).or_default();

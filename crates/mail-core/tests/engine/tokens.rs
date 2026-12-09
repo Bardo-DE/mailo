@@ -31,7 +31,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
-use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 const ADDRESS: &str = "me@example.test";
 const IMAP_SCOPE: &str = "https://outlook.office.com/IMAP.AccessAsUser.All";
@@ -432,9 +432,9 @@ fn reading(imap_port: u16, registration: ClientEntry, incoming: Credential) -> R
 }
 
 async fn ask(it: &mut Reading) -> Result<AccountCaps, RuntimeError> {
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
     let now = t0();
-    it.engine.refresh_caps(&mut cancel, now).await
+    it.engine.refresh_caps(&cancel, now).await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -853,9 +853,9 @@ async fn a_graph_token_near_expiry_is_renewed_before_sending() {
         registration,
         token("graph-old", "r1", t0() + SignedDuration::from_secs(30)),
     );
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
 
-    let report = it.engine.drain_outbox(&mut cancel, t0()).await.unwrap();
+    let report = it.engine.drain_outbox(&cancel, t0()).await.unwrap();
 
     assert_eq!(report.submitted, 1, "{report:?}");
     let posted = posted.lock().unwrap().clone();
@@ -895,9 +895,9 @@ async fn a_graph_401_renews_the_graph_token_once_and_sends_again() {
         registration,
         token("graph-looked-fine", "r1", t0() + minutes(40)),
     );
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
 
-    let report = it.engine.drain_outbox(&mut cancel, t0()).await.unwrap();
+    let report = it.engine.drain_outbox(&cancel, t0()).await.unwrap();
 
     assert_eq!(report.submitted, 1, "{report:?}");
     assert!(!report.verdict.reauth, "{report:?}");
@@ -923,9 +923,9 @@ async fn a_graph_refusal_after_renewing_surfaces_rather_than_renewing_again() {
         registration,
         token("graph-looked-fine", "r1", t0() + minutes(40)),
     );
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
 
-    let report = it.engine.drain_outbox(&mut cancel, t0()).await.unwrap();
+    let report = it.engine.drain_outbox(&cancel, t0()).await.unwrap();
 
     assert_eq!(report.submitted, 0);
     // Graph refused the token the issuer had just minted: not the user's sign-in to redo.

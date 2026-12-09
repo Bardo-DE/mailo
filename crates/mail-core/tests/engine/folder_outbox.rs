@@ -16,7 +16,7 @@ use mail_store::{SqliteStore, Store};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
-use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 type Heard = Arc<Mutex<Vec<String>>>;
 
@@ -221,8 +221,8 @@ async fn a_folder_made_offline_reaches_the_server_after_a_restart() {
     // The process ends; a new one opens the same database and drains what was left.
     let store = open(&dir);
     let mut engine = engine(port, store.clone());
-    let (_tx, mut cancel) = watch::channel(false);
-    let report = engine.drain_outbox(&mut cancel, now()).await.unwrap();
+    let cancel = CancellationToken::new();
+    let report = engine.drain_outbox(&cancel, now()).await.unwrap();
     assert_eq!(report.outbox_settled, 1, "{report:?}");
     assert_eq!(
         heard.lock().unwrap().as_slice(),
@@ -230,7 +230,7 @@ async fn a_folder_made_offline_reaches_the_server_after_a_restart() {
     );
     assert!(store.outbox_due(acct_account(), now()).unwrap().is_empty());
 
-    let listed = engine.refresh_folders(&mut cancel, now()).await.unwrap();
+    let listed = engine.refresh_folders(&cancel, now()).await.unwrap();
     let names: Vec<(&str, Subscription)> = listed
         .iter()
         .map(|f| (f.path.as_str(), f.subscription))
@@ -260,8 +260,8 @@ async fn a_folder_the_server_refuses_is_taken_back() {
     assert_eq!(paths(&store), ["Forbidden"]);
 
     let mut engine = engine(port, store.clone());
-    let (_tx, mut cancel) = watch::channel(false);
-    let report = engine.drain_outbox(&mut cancel, now()).await.unwrap();
+    let cancel = CancellationToken::new();
+    let report = engine.drain_outbox(&cancel, now()).await.unwrap();
 
     assert_eq!(paths(&store), Vec::<String>::new(), "the undo ran");
     assert!(store.outbox_due(acct_account(), now()).unwrap().is_empty());

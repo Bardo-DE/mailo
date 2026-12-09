@@ -25,9 +25,10 @@ use mail_domain::{Filter, Incoming, LabelId, MailboxRef, MessageId};
 use mail_logic::schedule::Lost;
 use mail_net::time::Clock;
 use mail_proto::Storage;
-use mail_runtime::{Cancel, RuntimeError, Searched, Woke};
+use mail_runtime::{RuntimeError, Searched, Woke};
 use std::future::Future;
 use std::pin::Pin;
+use tokio_util::sync::CancellationToken;
 
 /// What an operation on a server answers with: a boxed future, `Send` so that a pass can run on
 /// a task of its own.
@@ -39,7 +40,7 @@ pub(crate) type Answer<'a, T, E = Failure> =
 pub(crate) struct Pass<'a> {
     pub mode: Mode,
     pub mailboxes: Vec<MailboxRef>,
-    pub cancel: &'a mut Cancel,
+    pub cancel: &'a CancellationToken,
     pub emit: Emit<'a>,
 }
 
@@ -105,7 +106,7 @@ pub(crate) trait Access: Send + Sync {
 /// An open wait on one account's server, which ends when the server has news, the outbox has
 /// something due, the floor has passed, or `cancel` fires.
 pub(crate) trait Wait: Send {
-    fn wait<'a>(&'a mut self, cancel: &'a mut Cancel) -> Answer<'a, Woke, RuntimeError>;
+    fn wait<'a>(&'a mut self, cancel: &'a CancellationToken) -> Answer<'a, Woke, RuntimeError>;
 }
 
 /// The protocol `incoming` names. The only match on [`Incoming`] in this crate.

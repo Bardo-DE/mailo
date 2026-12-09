@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
-use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 /// When the message was written and frozen.
 fn written() -> Timestamp {
@@ -312,11 +312,11 @@ fn date_header(message: &str) -> Option<&str> {
 async fn a_scheduled_send_waits_for_its_time_and_then_goes() {
     let mut it = fixture(WatchMode::Idle).await;
     let draft = schedule(&it.store, leaves());
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
 
     let early = it
         .engine
-        .drain_outbox(&mut cancel, leaves() - SignedDuration::from_secs(1))
+        .drain_outbox(&cancel, leaves() - SignedDuration::from_secs(1))
         .await
         .unwrap();
     assert_eq!(early.submitted, 0, "it left early");
@@ -327,7 +327,7 @@ async fn a_scheduled_send_waits_for_its_time_and_then_goes() {
         SendState::Scheduled { at: leaves() }
     );
 
-    let due = it.engine.drain_outbox(&mut cancel, leaves()).await.unwrap();
+    let due = it.engine.drain_outbox(&cancel, leaves()).await.unwrap();
     assert_eq!(due.submitted, 1, "{due:?}");
     assert_eq!(it.delivered.lock().unwrap().len(), 1);
     // The fixture's server names no Sent mailbox, so the copy is kept here, as a message.
@@ -342,10 +342,10 @@ async fn a_scheduled_send_waits_for_its_time_and_then_goes() {
 async fn the_date_it_carries_is_when_it_left_not_when_it_was_written() {
     let mut it = fixture(WatchMode::Idle).await;
     schedule(&it.store, leaves());
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
     // Later than asked, as after a night with the lid shut.
     let left = leaves() + SignedDuration::from_mins(40);
-    it.engine.drain_outbox(&mut cancel, left).await.unwrap();
+    it.engine.drain_outbox(&cancel, left).await.unwrap();
 
     let delivered = it.delivered.lock().unwrap();
     let message = delivered.first().expect("delivered");
@@ -376,15 +376,14 @@ async fn woken_for(mode: WatchMode) -> (Result<Woke, mail_runtime::RuntimeError>
     let started = Instant::now();
     let soon = Timestamp::now() + SignedDuration::from_millis(300);
     schedule(&it.store, soon);
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
     let inbox = MailboxRef {
         account: acct_account(),
         path: "INBOX".to_owned(),
     };
     let woke = tokio::time::timeout(
         Duration::from_secs(10),
-        it.engine
-            .wait(&inbox, &mut cancel, Duration::from_secs(300)),
+        it.engine.wait(&inbox, &cancel, Duration::from_secs(300)),
     )
     .await
     .expect("the wait slept through a send that came due");
@@ -424,7 +423,7 @@ async fn a_send_scheduled_while_the_watch_waits_is_noticed() {
     // looked at the outbox and gone to sleep.
     let mut it = fixture(WatchMode::Idle).await;
     let store = it.store.clone();
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
     let inbox = MailboxRef {
         account: acct_account(),
         path: "INBOX".to_owned(),
@@ -435,8 +434,7 @@ async fn a_send_scheduled_while_the_watch_waits_is_noticed() {
     });
     let woke = tokio::time::timeout(
         Duration::from_secs(10),
-        it.engine
-            .wait(&inbox, &mut cancel, Duration::from_secs(300)),
+        it.engine.wait(&inbox, &cancel, Duration::from_secs(300)),
     )
     .await
     .expect("a send queued during the wait was never noticed");
@@ -452,14 +450,14 @@ async fn nothing_due_means_the_watch_waits_out_its_interval() {
     .await;
     // Due long after the interval: the interval ends the wait, not the send.
     schedule(&it.store, Timestamp::now() + SignedDuration::from_hours(1));
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
     let inbox = MailboxRef {
         account: acct_account(),
         path: "INBOX".to_owned(),
     };
     let woke = it
         .engine
-        .wait(&inbox, &mut cancel, Duration::from_millis(200))
+        .wait(&inbox, &cancel, Duration::from_millis(200))
         .await;
     assert_eq!(woke.unwrap(), Woke::Interval);
     assert!(it.delivered.lock().unwrap().is_empty());

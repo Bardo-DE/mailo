@@ -13,9 +13,9 @@ use mail_logic::schedule::Lost;
 use mail_net::time::Clock;
 use mail_proto::Storage;
 use mail_proto::backend::ImapBackend;
-use mail_runtime::{Cancel, RuntimeError, Searched, Woke};
+use mail_runtime::{RuntimeError, Searched, Woke};
 use std::time::Duration;
-use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 /// How long extra connections have to end their IDLE in protocol once the wait is over.
 const WIND_DOWN: Duration = Duration::from_secs(3);
@@ -57,10 +57,10 @@ impl Access for Imap {
 
     fn body<'a>(&'a self, run: &'a Run<'a>, message: MessageId) -> Answer<'a, ()> {
         Box::pin(async move {
-            let (_tx, mut cancel) = watch::channel(false);
+            let cancel = CancellationToken::new();
             let mut engine = signed_engine(run, Mode::Once).await?;
             engine
-                .fetch_body(message, &mut cancel, run.now)
+                .fetch_body(message, &cancel, run.now)
                 .await
                 .map_err(|e| Failure::of("cannot download the message: ", &e))
         })
@@ -81,10 +81,10 @@ impl Access for Imap {
         labels: &'a [(LabelId, String)],
     ) -> Answer<'a, Searched> {
         Box::pin(async move {
-            let (_tx, mut cancel) = watch::channel(false);
+            let cancel = CancellationToken::new();
             let mut engine = signed_engine(run, Mode::Once).await?;
             engine
-                .search_imap(filter, labels, &mut cancel, run.now)
+                .search_imap(filter, labels, &cancel, run.now)
                 .await
                 .map_err(|e| Failure::of("the server was not searched: ", &e))
         })
@@ -92,10 +92,10 @@ impl Access for Imap {
 
     fn quota<'a>(&'a self, run: &'a Run<'a>) -> Answer<'a, Option<Storage>> {
         Box::pin(async move {
-            let (_tx, mut cancel) = watch::channel(false);
+            let cancel = CancellationToken::new();
             let mut engine = signed_engine(run, Mode::Once).await?;
             engine
-                .quota_imap(&mut cancel)
+                .quota_imap(&cancel)
                 .await
                 .map_err(|e| Failure::of("the server did not say how much storage is used: ", &e))
         })
@@ -151,11 +151,11 @@ impl Access for Imap {
 
     fn check_sign_in<'a>(&'a self, run: &'a Run<'a>) -> Answer<'a, (), CoreError> {
         Box::pin(async move {
-            let (_tx, mut cancel) = watch::channel(false);
+            let cancel = CancellationToken::new();
             let mut engine = signed_engine(run, Mode::Once)
                 .await
                 .map_err(crate::sync::pass_error)?;
-            let asked = engine.refresh_caps(&mut cancel, run.now).await;
+            let asked = engine.refresh_caps(&cancel, run.now).await;
             verdict(run, asked)
         })
     }
@@ -173,7 +173,7 @@ struct Idling {
 }
 
 impl Wait for Idling {
-    fn wait<'a>(&'a mut self, cancel: &'a mut Cancel) -> Answer<'a, Woke, RuntimeError> {
+    fn wait<'a>(&'a mut self, cancel: &'a CancellationToken) -> Answer<'a, Woke, RuntimeError> {
         Box::pin(async move {
             let Idling {
                 engine,
@@ -202,18 +202,18 @@ async fn wait_on_each(
     inbox: &MailboxRef,
     floor: Duration,
     extras: &mut [(MailboxRef, AccountEngine<ImapBackend>)],
-    cancel: &mut Cancel,
+    cancel: &CancellationToken,
     clock: &Clock,
 ) -> Result<Woke, RuntimeError> {
     use futures_util::StreamExt;
     use futures_util::stream::FuturesUnordered;
 
-    let (stop, stopped) = watch::channel(false);
+    let stop = CancellationToken::new();
     let mut others: FuturesUnordered<_> = extras
         .iter_mut()
         .map(|(mailbox, engine)| {
-            let mut stopped = stopped.clone();
-            async move { engine.watch(mailbox, &mut stopped).await }
+            let stopped = stop.clone();
+            async move { engine.watch(mailbox, &stopped).await }
         })
         .collect();
     let primary = engine.wait(inbox, cancel, floor);
@@ -231,7 +231,7 @@ async fn wait_on_each(
     };
     // Ended in protocol, so each connection stays usable; bounded, so a dead one cannot hold
     // the wait.
-    let _ = stop.send(true);
+    stop.cancel();
     let drained = async { while others.next().await.is_some() {} };
     if clock.timeout(WIND_DOWN, drained).await.is_err() {
         log::debug!("an extra connection did not end its IDLE in time");

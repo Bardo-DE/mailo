@@ -13,9 +13,9 @@ use mail_logic::schedule::Lost;
 use mail_net::time::Clock;
 use mail_runtime::graph::push::Listener;
 use mail_runtime::graph::read::OverHttp;
-use mail_runtime::{Cancel, RuntimeError, Searched, Woke};
+use mail_runtime::{RuntimeError, Searched, Woke};
 use std::time::Duration;
-use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 /// Microsoft Graph.
 pub(crate) struct Graph;
@@ -59,10 +59,10 @@ impl Access for Graph {
 
     fn body<'a>(&'a self, run: &'a Run<'a>, message: MessageId) -> Answer<'a, ()> {
         Box::pin(async move {
-            let (_tx, mut cancel) = watch::channel(false);
+            let cancel = CancellationToken::new();
             let mut engine = signed_engine(run).await?;
             engine
-                .fetch_body(message, &mut cancel, run.now)
+                .fetch_body(message, &cancel, run.now)
                 .await
                 .map_err(|e| Failure::of("cannot download the message: ", &e))
         })
@@ -138,7 +138,7 @@ struct Relayed {
 }
 
 impl Wait for Relayed {
-    fn wait<'a>(&'a mut self, cancel: &'a mut Cancel) -> Answer<'a, Woke, RuntimeError> {
+    fn wait<'a>(&'a mut self, cancel: &'a CancellationToken) -> Answer<'a, Woke, RuntimeError> {
         Box::pin(self.listener.wait(cancel, self.floor))
     }
 }

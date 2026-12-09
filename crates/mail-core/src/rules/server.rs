@@ -15,6 +15,7 @@
 use mail_logic::rules::server::{
     AwayServer, away_server, instant, off_reaches_server, vacation_for,
 };
+use tokio_util::sync::CancellationToken;
 
 use crate::error::CoreError;
 use account_core::Credential;
@@ -493,7 +494,7 @@ pub async fn pushed(
     let vacation = scripted_vacation(store, account)?;
     let places = Places::from_caps(&account.caps);
     let auth = auth(account, secrets, saved, now).await?;
-    let (_tx, mut cancel) = tokio::sync::watch::channel(false);
+    let cancel = CancellationToken::new();
     mail_runtime::sieve::push(
         &at,
         &auth,
@@ -504,7 +505,7 @@ pub async fn pushed(
         },
         takeover,
         now,
-        &mut cancel,
+        &cancel,
     )
     .await
     .map_err(|e| CoreError::context(format!("{}:{}", at.host, at.port), e))
@@ -534,8 +535,8 @@ async fn status(
         why,
     })?;
     let auth = auth(account, secrets, saved, now).await?;
-    let (_tx, mut cancel) = tokio::sync::watch::channel(false);
-    let outcome = mail_runtime::sieve::manage(&at, &auth, SieveJob::Status, &mut cancel)
+    let cancel = CancellationToken::new();
+    let outcome = mail_runtime::sieve::manage(&at, &auth, SieveJob::Status, &cancel)
         .await
         .map_err(|e| CoreError::context(format!("{}:{}", at.host, at.port), e))?;
     let SieveOutcome::Status {

@@ -13,7 +13,7 @@ use mail_net::within;
 use mail_net::{NetError, Transport};
 use mail_proto::{IoNeed, IoReady, Machine, Progress};
 use std::time::Duration;
-use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 /// The longest one exchange may go without a byte moving before the connection is called dead.
 ///
@@ -25,12 +25,6 @@ pub const QUIET: Duration = Duration::from_secs(4 * 60);
 /// How long the wind-down after an interrupt (`DONE`, `QUIT`) may take.
 pub const WIND_DOWN: Duration = Duration::from_secs(60);
 
-/// Told to stop.
-///
-/// A `watch` rather than a one-shot: several engines share one signal, and a late subscriber
-/// still sees that cancellation already happened instead of waiting forever.
-pub type Cancel = watch::Receiver<bool>;
-
 /// Drive `machine` to completion over `transport`.
 ///
 /// Returns the machine's output, or the failure that stopped it. On cancellation the machine is
@@ -40,7 +34,7 @@ pub type Cancel = watch::Receiver<bool>;
 pub async fn drive<M: Machine>(
     machine: &mut M,
     transport: &mut Transport,
-    cancel: &mut Cancel,
+    cancel: &CancellationToken,
 ) -> Result<M::Out, RuntimeError> {
     drive_within(machine, transport, cancel, QUIET).await
 }
@@ -52,7 +46,7 @@ pub async fn drive<M: Machine>(
 pub async fn drive_within<M: Machine>(
     machine: &mut M,
     transport: &mut Transport,
-    cancel: &mut Cancel,
+    cancel: &CancellationToken,
     quiet: Duration,
 ) -> Result<M::Out, RuntimeError> {
     let mut progress = machine.start();
@@ -87,14 +81,9 @@ pub async fn drive_within<M: Machine>(
             // reachable.
             let outcome = tokio::select! {
                 biased;
-                changed = cancel.changed(), if !winding_down => {
-                    // A closed sender means the owner went away: treat it as cancellation.
-                    if changed.is_err() || *cancel.borrow() {
-                        winding_down = true;
-                        Some(IoReady::Interrupt)
-                    } else {
-                        continue;
-                    }
+                () = cancel.cancelled(), if !winding_down => {
+                    winding_down = true;
+                    Some(IoReady::Interrupt)
                 }
                 result = within(quiet, doing(need), transport.satisfy(need)) => {
                     result?

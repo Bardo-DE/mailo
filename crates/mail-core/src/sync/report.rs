@@ -17,7 +17,7 @@ use mail_net::NetError;
 use mail_proto::ProtoError;
 use mail_runtime::pass::Verdict;
 use mail_runtime::{RuntimeError, SyncReport};
-use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 use crate::fetch::Pause;
 pub use crate::fetch::Trouble;
@@ -204,7 +204,7 @@ pub struct Hooks {
     /// send the step on to wherever it is wanted.
     pub progress: Option<Arc<dyn Fn(AccountId, Progress) + Send + Sync>>,
     /// A signal per account that ends its pass. An account with none runs to the end.
-    pub cancel: BTreeMap<AccountId, watch::Receiver<bool>>,
+    pub cancel: BTreeMap<AccountId, CancellationToken>,
     /// What the window is about to read and fetching itself, which the pass's body fetches go
     /// first and around. Nothing, for a pass nobody's window is watching.
     pub wanted: mail_runtime::wanted::Wanted,

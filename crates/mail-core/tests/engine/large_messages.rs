@@ -15,7 +15,7 @@ use mail_proto::{Backend, IoReady, Progress, ProtoError, ProtoOutcome};
 use mail_runtime::Arrival;
 use mail_store::{SqliteStore, Store};
 use std::sync::{Arc, Mutex};
-use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 const HEADER: &str = "From: Ada <ada@example.test>\r\nTo: me@example.test\r\nSubject: The report\r\nMessage-ID: <report@example.test>\r\nDate: Tue, 14 Nov 2023 22:13:20 +0000\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"mix\"\r\n\r\n";
 const TEXT_MIME: &str = "Content-Type: text/plain; charset=utf-8\r\n\r\n";
@@ -235,11 +235,11 @@ fn the_message(store: &SqliteStore) -> Message {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_large_message_arrives_without_its_attachment() {
     let mut it = fixture(false);
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
 
     let report = it
         .engine
-        .fetch_bodies(&inbox(), &mut cancel, now(), 10)
+        .fetch_bodies(&inbox(), &cancel, now(), 10)
         .await
         .unwrap();
     assert_eq!(report.bodies_fetched, 1, "{:?}", report.needs_attention);
@@ -265,9 +265,9 @@ async fn a_large_message_arrives_without_its_attachment() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn opening_the_attachment_downloads_and_decodes_it() {
     let mut it = fixture(false);
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
     it.engine
-        .fetch_bodies(&inbox(), &mut cancel, now(), 10)
+        .fetch_bodies(&inbox(), &cancel, now(), 10)
         .await
         .unwrap();
     it.asked.lock().unwrap().clear();
@@ -275,7 +275,7 @@ async fn opening_the_attachment_downloads_and_decodes_it() {
 
     let blob = it
         .engine
-        .fetch_part(id, &"2".parse().unwrap(), &mut cancel)
+        .fetch_part(id, &"2".parse().unwrap(), &cancel)
         .await
         .unwrap();
 
@@ -297,11 +297,11 @@ async fn opening_the_attachment_downloads_and_decodes_it() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_server_that_cannot_describe_the_message_sends_it_whole() {
     let mut it = fixture(true);
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
 
     let report = it
         .engine
-        .fetch_bodies(&inbox(), &mut cancel, now(), 10)
+        .fetch_bodies(&inbox(), &cancel, now(), 10)
         .await
         .unwrap();
 

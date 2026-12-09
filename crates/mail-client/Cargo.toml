@@ -54,6 +54,8 @@ parking_lot.workspace = true
 # The watch channel a `Live` is followed through, so an `async` front end can await a change; and
 # the runtime handle the fetch task runs the scheduler on (`fetch`).
 tokio = { workspace = true, features = ["sync", "rt", "time", "macros"] }
+# The fetching's stop signal (`CancellationToken`) and the tracker a stop waits on (`TaskTracker`, `rt`).
+tokio-util = { workspace = true, features = ["rt"] }
 # Another process's commits are heard by watching the store's file (`external`). The version the app already locks.
 notify = { version = "8.2" }
 
@@ -65,6 +67,7 @@ mail-store = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
 # To await a change in a test (`Live::changed`).
 tokio = { workspace = true, features = ["rt", "time", "sync"] }
+tokio-util.workspace = true
 
 [lints]
 workspace = true

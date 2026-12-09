@@ -19,6 +19,7 @@ use mail_proto::{ImapAuth, ImapCommand, ImapSession};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
+use tokio_util::sync::CancellationToken;
 
 fn now() -> Timestamp {
     Timestamp::from_second(1_700_000_000).unwrap()
@@ -484,8 +485,8 @@ async fn one_pass(port: u16, store: &Arc<SqliteStore>) -> AccountReport {
         account: acct_account(),
         path: "INBOX".to_owned(),
     }];
-    let (_tx, mut cancel) = tokio::sync::watch::channel(false);
-    match sync::drive(&mut engine, &account, &inbox, &mut cancel, Timestamp::now()).await {
+    let cancel = CancellationToken::new();
+    match sync::drive(&mut engine, &account, &inbox, &cancel, Timestamp::now()).await {
         PassEnd::Finished(report) => report,
         other => panic!("the pass did not run to its end: {other:?}"),
     }

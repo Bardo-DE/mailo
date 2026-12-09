@@ -21,7 +21,7 @@ mail-runtime unwrap_or_default 8
 mail-agent let_underscore 0
 mail-agent ok 4
 mail-agent unwrap_or_default 0
-mail-core let_underscore 2
+mail-core let_underscore 0
 mail-core ok 20
 mail-core unwrap_or_default 8
 mail-proto let_underscore 0

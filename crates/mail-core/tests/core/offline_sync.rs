@@ -16,6 +16,7 @@ use mail_logic::offline::Keep;
 use mail_proto::{Backend, IoReady, Progress, ProtoOutcome};
 use mail_store::{SqliteStore, Store};
 use std::sync::{Arc, Mutex};
+use tokio_util::sync::CancellationToken;
 
 fn inbox() -> MailboxRef {
     MailboxRef {
@@ -259,8 +260,8 @@ async fn one_pass(keep: Keep) -> Passed {
         remove: mail_logic::offline::Remove::default(),
         junk: mail_logic::junk::Policy::default(),
     };
-    let (_tx, mut cancel) = tokio::sync::watch::channel(false);
-    let report = match sync::drive(&mut engine, &account, &[inbox()], &mut cancel, now()).await {
+    let cancel = CancellationToken::new();
+    let report = match sync::drive(&mut engine, &account, &[inbox()], &cancel, now()).await {
         PassEnd::Finished(report) => report,
         other => panic!("the pass did not run to its end: {other:?}"),
     };

@@ -56,6 +56,7 @@ mail-runtime.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["rt", "macros", "time", "net", "io-util", "sync"] }
+tokio-util.workspace = true
 # For `join_all` only: one pass over several accounts is several independent conversations with
 # several servers, and running them one after another spends the sum of their waiting.
 futures-util.workspace = true

@@ -53,6 +53,7 @@ use mail_proto::jmap::{Identity, Mailboxes};
 use mail_store::{SqliteStore, Store};
 use std::sync::Arc;
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 /// What to do with an email whose server gives no header fields to keep.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -278,7 +279,7 @@ impl JmapEngine {
     /// so, so a watch stops instead of retrying it every minute.
     pub async fn pass_until_outbox(
         &mut self,
-        cancel: &mut crate::Cancel,
+        cancel: &CancellationToken,
         now: Timestamp,
     ) -> Result<Midway, RuntimeError> {
         let mut report = SyncReport::default();
@@ -297,7 +298,7 @@ impl JmapEngine {
         }
         let mut stopped = false;
         for step in [Step::Mail, Step::Bodies] {
-            if *cancel.borrow() {
+            if cancel.is_cancelled() {
                 stopped = true;
                 break;
             }
@@ -331,7 +332,7 @@ impl JmapEngine {
     /// [`JmapEngine::pass_until_outbox`]. Not at all when that stopped, or `cancel` has fired.
     pub async fn outbox(
         &mut self,
-        cancel: &mut crate::Cancel,
+        cancel: &CancellationToken,
         now: Timestamp,
         midway: Midway,
     ) -> SyncReport {
@@ -340,7 +341,7 @@ impl JmapEngine {
             stopped,
             ..
         } = midway;
-        if stopped || *cancel.borrow() {
+        if stopped || cancel.is_cancelled() {
             return report;
         }
         if let Err(e) = self.drain_into(now, &mut report).await {

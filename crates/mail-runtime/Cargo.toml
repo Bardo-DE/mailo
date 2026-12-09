@@ -30,6 +30,7 @@ jiff.workspace = true
 thiserror.workspace = true
 log.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync"] }
+tokio-util.workspace = true
 blake3.workspace = true
 reqwest = { workspace = true, features = ["rustls-no-provider", "json", "charset", "http2"] }
 url.workspace = true

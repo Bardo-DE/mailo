@@ -14,6 +14,7 @@ use mail_runtime::sieve::{SieveAuth, Wanted, push};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
+use tokio_util::sync::CancellationToken;
 
 fn acct_account() -> AccountId {
     account_id_from_uuid(uuid::Uuid::from_u128(1))
@@ -192,7 +193,7 @@ async fn a_push_installs_what_the_server_can_run_and_makes_it_active() {
         ..Server::default()
     })
     .await;
-    let (_tx, mut cancel) = tokio::sync::watch::channel(false);
+    let cancel = CancellationToken::new();
     let pushed = push(
         &endpoint,
         &auth(),
@@ -203,7 +204,7 @@ async fn a_push_installs_what_the_server_can_run_and_makes_it_active() {
         },
         Takeover::Refuse,
         now(),
-        &mut cancel,
+        &cancel,
     )
     .await
     .unwrap();
@@ -247,7 +248,7 @@ async fn another_active_script_is_left_alone_and_named() {
         ..Server::default()
     })
     .await;
-    let (_tx, mut cancel) = tokio::sync::watch::channel(false);
+    let cancel = CancellationToken::new();
     let pushed = push(
         &endpoint,
         &auth(),
@@ -258,7 +259,7 @@ async fn another_active_script_is_left_alone_and_named() {
         },
         Takeover::Refuse,
         now(),
-        &mut cancel,
+        &cancel,
     )
     .await
     .unwrap();
@@ -283,7 +284,7 @@ async fn with_nothing_left_to_run_our_script_is_taken_down() {
     })
     .await;
     let only_local = vec![rules().remove(1)];
-    let (_tx, mut cancel) = tokio::sync::watch::channel(false);
+    let cancel = CancellationToken::new();
     let pushed = push(
         &endpoint,
         &auth(),
@@ -294,7 +295,7 @@ async fn with_nothing_left_to_run_our_script_is_taken_down() {
         },
         Takeover::Refuse,
         now(),
-        &mut cancel,
+        &cancel,
     )
     .await
     .unwrap();
@@ -316,7 +317,7 @@ async fn with_nothing_left_to_run_our_script_is_taken_down() {
 async fn a_server_without_starttls_never_hears_a_credential() {
     let (mut endpoint, state) = server(Server::default()).await;
     endpoint.tls = Tls::StartTlsRequired;
-    let (_tx, mut cancel) = tokio::sync::watch::channel(false);
+    let cancel = CancellationToken::new();
     let err = push(
         &endpoint,
         &auth(),
@@ -327,7 +328,7 @@ async fn a_server_without_starttls_never_hears_a_credential() {
         },
         Takeover::Refuse,
         now(),
-        &mut cancel,
+        &cancel,
     )
     .await
     .unwrap_err();

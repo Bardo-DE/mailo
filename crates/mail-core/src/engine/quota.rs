@@ -6,8 +6,9 @@ use mail_domain::{Retry, Retryable};
 use mail_proto::Storage;
 use mail_proto::backend::ImapBackend;
 use mail_runtime::error::refused_fresh;
-use mail_runtime::{Cancel, RuntimeError, drive};
+use mail_runtime::{RuntimeError, drive};
 use mail_secrets::tokens::{AfterRefusal, Token};
+use tokio_util::sync::CancellationToken;
 
 impl AccountEngine<ImapBackend> {
     /// The account's storage as the server counts it: `None` when the server offers no quota.
@@ -16,7 +17,7 @@ impl AccountEngine<ImapBackend> {
     /// run.
     pub async fn quota_imap(
         &mut self,
-        cancel: &mut Cancel,
+        cancel: &CancellationToken,
     ) -> Result<Option<Storage>, RuntimeError> {
         if let Some(tokens) = &self.tokens {
             tokens.ahead(Token::Incoming).await?;
@@ -33,7 +34,10 @@ impl AccountEngine<ImapBackend> {
         }
     }
 
-    async fn quota_once(&mut self, cancel: &mut Cancel) -> Result<Option<Storage>, RuntimeError> {
+    async fn quota_once(
+        &mut self,
+        cancel: &CancellationToken,
+    ) -> Result<Option<Storage>, RuntimeError> {
         let mut transport = self.connect().await?;
         let mut walk = self.backend.quota();
         drive(&mut walk, &mut transport, cancel).await

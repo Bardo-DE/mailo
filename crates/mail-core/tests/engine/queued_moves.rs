@@ -20,7 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
-use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 fn acct_account() -> AccountId {
     account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000a2"))
@@ -452,9 +452,9 @@ fn flagged(server: &Shared, path: &str) -> Vec<u32> {
 async fn a_second_move_in_the_same_drain_goes_to_the_uid_the_first_was_given() {
     let (port, server) = serve(Uidplus::Yes).await;
     let mut it = engine(port);
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
     it.engine
-        .sync(&mailbox("INBOX"), &mut cancel, now(), 200)
+        .sync(&mailbox("INBOX"), &cancel, now(), 200)
         .await
         .unwrap();
     let message = the_message(&it.store);
@@ -463,7 +463,7 @@ async fn a_second_move_in_the_same_drain_goes_to_the_uid_the_first_was_given() {
     // Archived, then — before anything reached the server — trashed.
     queue(&it.store, file_into(message, MailboxRole::Archive));
     queue(&it.store, file_into(message, MailboxRole::Trash));
-    let drained = it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+    let drained = it.engine.drain_outbox(&cancel, now()).await.unwrap();
 
     assert_eq!(drained.outbox_settled, 2, "{:?}", drained.needs_attention);
     assert_eq!(drained.still_queued, 0);
@@ -493,9 +493,9 @@ async fn a_second_move_in_the_same_drain_goes_to_the_uid_the_first_was_given() {
 async fn a_flag_change_queued_behind_a_move_is_stored_on_the_moved_message() {
     let (port, server) = serve(Uidplus::Yes).await;
     let mut it = engine(port);
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
     it.engine
-        .sync(&mailbox("INBOX"), &mut cancel, now(), 200)
+        .sync(&mailbox("INBOX"), &cancel, now(), 200)
         .await
         .unwrap();
     let message = the_message(&it.store);
@@ -510,7 +510,7 @@ async fn a_flag_change_queued_behind_a_move_is_stored_on_the_moved_message() {
             star: Some(Star::Starred),
         },
     );
-    let drained = it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+    let drained = it.engine.drain_outbox(&cancel, now()).await.unwrap();
 
     assert_eq!(drained.outbox_settled, 2, "{:?}", drained.needs_attention);
     assert_eq!(
@@ -528,9 +528,9 @@ async fn a_flag_change_queued_behind_a_move_is_stored_on_the_moved_message() {
 async fn without_copyuid_the_second_move_waits_for_the_sync_that_finds_the_message() {
     let (port, server) = serve(Uidplus::No).await;
     let mut it = engine(port);
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
     it.engine
-        .sync(&mailbox("INBOX"), &mut cancel, now(), 200)
+        .sync(&mailbox("INBOX"), &cancel, now(), 200)
         .await
         .unwrap();
     let message = the_message(&it.store);
@@ -538,7 +538,7 @@ async fn without_copyuid_the_second_move_waits_for_the_sync_that_finds_the_messa
 
     queue(&it.store, file_into(message, MailboxRole::Archive));
     queue(&it.store, file_into(message, MailboxRole::Trash));
-    let drained = it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+    let drained = it.engine.drain_outbox(&cancel, now()).await.unwrap();
 
     // The first went; the second has nowhere to go yet and is not sent to UID 10 in the inbox,
     // which the server would have answered OK and done nothing with.
@@ -571,7 +571,7 @@ async fn without_copyuid_the_second_move_waits_for_the_sync_that_finds_the_messa
     server.lock().unwrap().commands.clear();
     for path in ["INBOX", "Archive"] {
         it.engine
-            .sync(&mailbox(path), &mut cancel, now(), 200)
+            .sync(&mailbox(path), &cancel, now(), 200)
             .await
             .unwrap();
     }
@@ -580,7 +580,7 @@ async fn without_copyuid_the_second_move_waits_for_the_sync_that_finds_the_messa
         message,
         "found in Archive as the same message, not a new one"
     );
-    let drained = it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+    let drained = it.engine.drain_outbox(&cancel, now()).await.unwrap();
     assert_eq!(drained.outbox_settled, 1, "{:?}", drained.needs_attention);
     assert_eq!(drained.still_queued, 0);
     assert_eq!(
@@ -597,14 +597,14 @@ async fn without_copyuid_the_second_move_waits_for_the_sync_that_finds_the_messa
 async fn a_move_made_before_the_sync_finds_where_the_last_one_went_is_sent_after_it() {
     let (port, server) = serve(Uidplus::No).await;
     let mut it = engine(port);
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
     it.engine
-        .sync(&mailbox("INBOX"), &mut cancel, now(), 200)
+        .sync(&mailbox("INBOX"), &cancel, now(), 200)
         .await
         .unwrap();
     let message = the_message(&it.store);
     queue(&it.store, file_into(message, MailboxRole::Archive));
-    let drained = it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+    let drained = it.engine.drain_outbox(&cancel, now()).await.unwrap();
     assert_eq!(drained.outbox_settled, 1, "{:?}", drained.needs_attention);
     assert!(it.store.remotes_of(message).unwrap().is_empty());
 
@@ -612,19 +612,19 @@ async fn a_move_made_before_the_sync_finds_where_the_last_one_went_is_sent_after
     // the server holds: queued, not kept to this client.
     queue(&it.store, file_into(message, MailboxRole::Trash));
     server.lock().unwrap().commands.clear();
-    let drained = it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+    let drained = it.engine.drain_outbox(&cancel, now()).await.unwrap();
     assert_eq!(drained.outbox_settled, 0);
     assert_eq!(drained.still_queued, 1);
     assert!(changes(&server).is_empty(), "{:?}", changes(&server));
 
     for path in ["INBOX", "Archive"] {
         it.engine
-            .sync(&mailbox(path), &mut cancel, now(), 200)
+            .sync(&mailbox(path), &cancel, now(), 200)
             .await
             .unwrap();
     }
     server.lock().unwrap().commands.clear();
-    let drained = it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+    let drained = it.engine.drain_outbox(&cancel, now()).await.unwrap();
     assert_eq!(drained.outbox_settled, 1, "{:?}", drained.needs_attention);
     assert_eq!(
         changes(&server),
@@ -654,10 +654,10 @@ async fn an_operation_on_a_message_in_two_mailboxes_names_each_uid_in_its_own() 
         archive.next = 8;
     }
     let mut it = engine(port);
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
     for path in ["INBOX", "Archive"] {
         it.engine
-            .sync(&mailbox(path), &mut cancel, now(), 200)
+            .sync(&mailbox(path), &cancel, now(), 200)
             .await
             .unwrap();
     }
@@ -694,7 +694,7 @@ async fn an_operation_on_a_message_in_two_mailboxes_names_each_uid_in_its_own() 
             star: Some(Star::Starred),
         },
     );
-    let drained = it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+    let drained = it.engine.drain_outbox(&cancel, now()).await.unwrap();
 
     assert_eq!(drained.outbox_settled, 1, "{:?}", drained.needs_attention);
     let mut sent = changes(&server);
@@ -716,7 +716,7 @@ async fn an_operation_on_a_message_in_two_mailboxes_names_each_uid_in_its_own() 
 /// One pass as `mailo sync` and a watch run it: each of `paths` synced, then the outbox drained.
 async fn pass(
     it: &mut Fixture,
-    cancel: &mut tokio::sync::watch::Receiver<bool>,
+    cancel: &CancellationToken,
     paths: &[&str],
     at: Timestamp,
 ) -> mail_runtime::SyncReport {
@@ -732,10 +732,7 @@ async fn pass(
 /// Archived, where the server does not say where it put the message, and then trashed before
 /// any sync found it: the trash waits. The window moved it to Trash here at once, and the undo
 /// puts it back in Archive.
-async fn archived_then_trashed(
-    it: &mut Fixture,
-    cancel: &mut tokio::sync::watch::Receiver<bool>,
-) -> MessageId {
+async fn archived_then_trashed(it: &mut Fixture, cancel: &CancellationToken) -> MessageId {
     it.engine
         .sync(&mailbox("INBOX"), cancel, now(), 200)
         .await
@@ -774,8 +771,8 @@ async fn archived_then_trashed(
 async fn a_move_waiting_on_a_message_no_sync_finds_is_refused_and_undone() {
     let (port, server) = serve(Uidplus::No).await;
     let mut it = engine(port);
-    let (_tx, mut cancel) = watch::channel(false);
-    let message = archived_then_trashed(&mut it, &mut cancel).await;
+    let cancel = CancellationToken::new();
+    let message = archived_then_trashed(&mut it, &cancel).await;
     // A star behind it, on the same message.
     queue(
         &it.store,
@@ -797,7 +794,7 @@ async fn a_move_waiting_on_a_message_no_sync_finds_is_refused_and_undone() {
     server.lock().unwrap().commands.clear();
 
     for n in 1..SYNCS_TO_FIND {
-        let drained = pass(&mut it, &mut cancel, &["INBOX", "Archive"], now()).await;
+        let drained = pass(&mut it, &cancel, &["INBOX", "Archive"], now()).await;
         assert_eq!(drained.still_queued, 2, "pass {n}: still waiting");
         assert!(
             drained.needs_attention.is_empty(),
@@ -805,7 +802,7 @@ async fn a_move_waiting_on_a_message_no_sync_finds_is_refused_and_undone() {
             drained.needs_attention
         );
     }
-    let drained = pass(&mut it, &mut cancel, &["INBOX", "Archive"], now()).await;
+    let drained = pass(&mut it, &cancel, &["INBOX", "Archive"], now()).await;
 
     assert_eq!(
         drained.still_queued, 0,
@@ -841,8 +838,8 @@ async fn a_move_waiting_on_a_message_no_sync_finds_is_refused_and_undone() {
 async fn a_move_waiting_on_a_message_is_sent_once_a_sync_finds_it_within_the_bound() {
     let (port, server) = serve(Uidplus::No).await;
     let mut it = engine(port);
-    let (_tx, mut cancel) = watch::channel(false);
-    let message = archived_then_trashed(&mut it, &mut cancel).await;
+    let cancel = CancellationToken::new();
+    let message = archived_then_trashed(&mut it, &cancel).await;
     // A server whose Archive shows the message late: not there for the first syncs.
     let hidden = server
         .lock()
@@ -854,7 +851,7 @@ async fn a_move_waiting_on_a_message_is_sent_once_a_sync_finds_it_within_the_bou
         .remove(&1)
         .expect("the move put it in Archive");
     for _ in 1..SYNCS_TO_FIND {
-        let drained = pass(&mut it, &mut cancel, &["INBOX", "Archive"], now()).await;
+        let drained = pass(&mut it, &cancel, &["INBOX", "Archive"], now()).await;
         assert_eq!(drained.still_queued, 1);
     }
     server
@@ -867,7 +864,7 @@ async fn a_move_waiting_on_a_message_is_sent_once_a_sync_finds_it_within_the_bou
         .insert(1, hidden);
     server.lock().unwrap().commands.clear();
 
-    let drained = pass(&mut it, &mut cancel, &["INBOX", "Archive"], now()).await;
+    let drained = pass(&mut it, &cancel, &["INBOX", "Archive"], now()).await;
     assert_eq!(drained.outbox_settled, 1, "{:?}", drained.needs_attention);
     assert_eq!(drained.still_queued, 0);
     assert!(
@@ -894,12 +891,12 @@ async fn a_move_waiting_on_a_message_is_sent_once_a_sync_finds_it_within_the_bou
 async fn passes_that_do_not_sync_the_folder_a_message_was_moved_into_do_not_count() {
     let (port, server) = serve(Uidplus::No).await;
     let mut it = engine(port);
-    let (_tx, mut cancel) = watch::channel(false);
-    archived_then_trashed(&mut it, &mut cancel).await;
+    let cancel = CancellationToken::new();
+    archived_then_trashed(&mut it, &cancel).await;
 
     // Syncs of the inbox alone, more than the bound: none of them could have found it.
     for _ in 0..SYNCS_TO_FIND * 2 {
-        let drained = pass(&mut it, &mut cancel, &["INBOX"], now()).await;
+        let drained = pass(&mut it, &cancel, &["INBOX"], now()).await;
         assert_eq!(drained.still_queued, 1);
         assert!(
             drained.needs_attention.is_empty(),
@@ -909,12 +906,12 @@ async fn passes_that_do_not_sync_the_folder_a_message_was_moved_into_do_not_coun
     }
     // And a drain with no sync before it counts nothing at all.
     for _ in 0..PASSES_TO_FIND {
-        let drained = it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+        let drained = it.engine.drain_outbox(&cancel, now()).await.unwrap();
         assert_eq!(drained.still_queued, 1);
     }
     server.lock().unwrap().commands.clear();
 
-    let drained = pass(&mut it, &mut cancel, &["INBOX", "Archive"], now()).await;
+    let drained = pass(&mut it, &cancel, &["INBOX", "Archive"], now()).await;
     assert_eq!(drained.outbox_settled, 1, "{:?}", drained.needs_attention);
     assert!(
         changes(&server).ends_with(&[
@@ -943,7 +940,7 @@ const WORK: &str = "From: Ada Lovelace <ada@example.test>\r\n\
 async fn in_two_mailboxes(
     it: &mut Fixture,
     server: &Shared,
-    cancel: &mut tokio::sync::watch::Receiver<bool>,
+    cancel: &CancellationToken,
 ) -> (MessageId, MessageId) {
     {
         let mut held = server.lock().unwrap();
@@ -998,8 +995,8 @@ fn later() -> Timestamp {
 async fn a_move_retried_after_its_second_mailbox_failed_moves_each_message_once() {
     let (port, server) = serve(Uidplus::Yes).await;
     let mut it = engine(port);
-    let (_tx, mut cancel) = watch::channel(false);
-    let (inbox, work) = in_two_mailboxes(&mut it, &server, &mut cancel).await;
+    let cancel = CancellationToken::new();
+    let (inbox, work) = in_two_mailboxes(&mut it, &server, &cancel).await;
     server.lock().unwrap().commands.clear();
     server.lock().unwrap().hang_up = Some(("Work".to_owned(), "UID MOVE".to_owned()));
 
@@ -1010,12 +1007,12 @@ async fn a_move_retried_after_its_second_mailbox_failed_moves_each_message_once(
             role: MailboxRole::Trash,
         },
     );
-    let drained = it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+    let drained = it.engine.drain_outbox(&cancel, now()).await.unwrap();
     assert_eq!(drained.outbox_settled, 0);
     assert_eq!(drained.still_queued, 1, "retried, not given up");
     assert_eq!(holds(&server, "Trash"), vec![1], "the inbox's part went");
 
-    let drained = it.engine.drain_outbox(&mut cancel, later()).await.unwrap();
+    let drained = it.engine.drain_outbox(&cancel, later()).await.unwrap();
     assert_eq!(drained.outbox_settled, 1, "{:?}", drained.needs_attention);
     assert_eq!(
         changes(&server),
@@ -1047,8 +1044,8 @@ async fn a_move_retried_after_its_second_mailbox_failed_moves_each_message_once(
 async fn without_copyuid_a_retried_move_waits_for_the_sync_then_moves_only_the_rest() {
     let (port, server) = serve(Uidplus::No).await;
     let mut it = engine(port);
-    let (_tx, mut cancel) = watch::channel(false);
-    let (inbox, work) = in_two_mailboxes(&mut it, &server, &mut cancel).await;
+    let cancel = CancellationToken::new();
+    let (inbox, work) = in_two_mailboxes(&mut it, &server, &cancel).await;
     server.lock().unwrap().commands.clear();
     server.lock().unwrap().hang_up = Some(("Work".to_owned(), "UID MOVE".to_owned()));
 
@@ -1059,10 +1056,10 @@ async fn without_copyuid_a_retried_move_waits_for_the_sync_then_moves_only_the_r
             role: MailboxRole::Trash,
         },
     );
-    let drained = it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+    let drained = it.engine.drain_outbox(&cancel, now()).await.unwrap();
     assert_eq!(drained.still_queued, 1);
     // Where the inbox's message went is not known until a sync of Trash finds it.
-    let drained = pass(&mut it, &mut cancel, &["INBOX", "Work", "Trash"], later()).await;
+    let drained = pass(&mut it, &cancel, &["INBOX", "Work", "Trash"], later()).await;
     assert_eq!(drained.outbox_settled, 1, "{:?}", drained.needs_attention);
     let moves: Vec<String> = changes(&server)
         .into_iter()
@@ -1085,8 +1082,8 @@ async fn without_copyuid_a_retried_move_waits_for_the_sync_then_moves_only_the_r
 async fn a_star_retried_after_its_second_mailbox_failed_is_set_again_harmlessly() {
     let (port, server) = serve(Uidplus::Yes).await;
     let mut it = engine(port);
-    let (_tx, mut cancel) = watch::channel(false);
-    let (inbox, work) = in_two_mailboxes(&mut it, &server, &mut cancel).await;
+    let cancel = CancellationToken::new();
+    let (inbox, work) = in_two_mailboxes(&mut it, &server, &cancel).await;
     server.lock().unwrap().commands.clear();
     server.lock().unwrap().hang_up = Some(("Work".to_owned(), "UID STORE".to_owned()));
 
@@ -1098,9 +1095,9 @@ async fn a_star_retried_after_its_second_mailbox_failed_is_set_again_harmlessly(
             star: Some(Star::Starred),
         },
     );
-    let drained = it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+    let drained = it.engine.drain_outbox(&cancel, now()).await.unwrap();
     assert_eq!(drained.still_queued, 1);
-    let drained = it.engine.drain_outbox(&mut cancel, later()).await.unwrap();
+    let drained = it.engine.drain_outbox(&cancel, later()).await.unwrap();
     assert_eq!(drained.outbox_settled, 1, "{:?}", drained.needs_attention);
 
     // The inbox's part is sent twice. `+FLAGS` adds to what is there, so the second changes
@@ -1198,12 +1195,12 @@ fn refuse(server: &Shared, path: &str, command: &str) {
 async fn a_trash_refused_in_its_second_mailbox_undoes_only_that_mailbox_here() {
     let (port, server) = serve(Uidplus::Yes).await;
     let mut it = engine(port);
-    let (_tx, mut cancel) = watch::channel(false);
-    let (inbox, work) = in_two_mailboxes(&mut it, &server, &mut cancel).await;
+    let cancel = CancellationToken::new();
+    let (inbox, work) = in_two_mailboxes(&mut it, &server, &cancel).await;
     refuse(&server, "Work", "UID MOVE");
 
     let (_, work_was) = trash_both(&it.store, inbox, work);
-    let drained = it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+    let drained = it.engine.drain_outbox(&cancel, now()).await.unwrap();
 
     assert_eq!(drained.still_queued, 0, "refused for good, not retried");
     assert_eq!(holds(&server, "Trash"), vec![1], "the inbox's part went");
@@ -1238,8 +1235,8 @@ async fn a_trash_refused_in_its_second_mailbox_undoes_only_that_mailbox_here() {
 async fn a_star_refused_in_its_second_mailbox_stays_on_the_message_the_server_starred() {
     let (port, server) = serve(Uidplus::Yes).await;
     let mut it = engine(port);
-    let (_tx, mut cancel) = watch::channel(false);
-    let (inbox, work) = in_two_mailboxes(&mut it, &server, &mut cancel).await;
+    let cancel = CancellationToken::new();
+    let (inbox, work) = in_two_mailboxes(&mut it, &server, &cancel).await;
     refuse(&server, "Work", "UID STORE");
 
     queue_applied(
@@ -1258,7 +1255,7 @@ async fn a_star_refused_in_its_second_mailbox_stays_on_the_message_the_server_st
             Change::MessageStar(work, Star::Unstarred),
         ],
     );
-    let drained = it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+    let drained = it.engine.drain_outbox(&cancel, now()).await.unwrap();
 
     assert_eq!(drained.still_queued, 0);
     assert_eq!(flagged(&server, "INBOX"), vec![10]);
@@ -1282,12 +1279,12 @@ async fn a_star_refused_in_its_second_mailbox_stays_on_the_message_the_server_st
 async fn a_trash_whose_second_mailbox_failed_for_now_stays_whole_and_goes_on_retry() {
     let (port, server) = serve(Uidplus::Yes).await;
     let mut it = engine(port);
-    let (_tx, mut cancel) = watch::channel(false);
-    let (inbox, work) = in_two_mailboxes(&mut it, &server, &mut cancel).await;
+    let cancel = CancellationToken::new();
+    let (inbox, work) = in_two_mailboxes(&mut it, &server, &cancel).await;
     server.lock().unwrap().hang_up = Some(("Work".to_owned(), "UID MOVE".to_owned()));
 
     trash_both(&it.store, inbox, work);
-    let drained = it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+    let drained = it.engine.drain_outbox(&cancel, now()).await.unwrap();
     assert_eq!(drained.still_queued, 1, "retried, not given up");
     assert!(
         drained.needs_attention.is_empty(),
@@ -1297,7 +1294,7 @@ async fn a_trash_whose_second_mailbox_failed_for_now_stays_whole_and_goes_on_ret
     assert_eq!(it.store.message(inbox).unwrap().mailbox, MailboxRole::Trash);
     assert_eq!(it.store.message(work).unwrap().mailbox, MailboxRole::Trash);
 
-    let drained = it.engine.drain_outbox(&mut cancel, later()).await.unwrap();
+    let drained = it.engine.drain_outbox(&cancel, later()).await.unwrap();
     assert_eq!(drained.outbox_settled, 1, "{:?}", drained.needs_attention);
     assert!(drained.needs_attention.is_empty());
     assert_eq!(holds(&server, "Trash"), vec![1, 2]);
@@ -1309,13 +1306,13 @@ async fn a_trash_whose_second_mailbox_failed_for_now_stays_whole_and_goes_on_ret
 async fn a_trash_refused_in_every_mailbox_is_undone_whole() {
     let (port, server) = serve(Uidplus::Yes).await;
     let mut it = engine(port);
-    let (_tx, mut cancel) = watch::channel(false);
-    let (inbox, work) = in_two_mailboxes(&mut it, &server, &mut cancel).await;
+    let cancel = CancellationToken::new();
+    let (inbox, work) = in_two_mailboxes(&mut it, &server, &cancel).await;
     refuse(&server, "INBOX", "UID MOVE");
     refuse(&server, "Work", "UID MOVE");
 
     let (inbox_was, work_was) = trash_both(&it.store, inbox, work);
-    let drained = it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+    let drained = it.engine.drain_outbox(&cancel, now()).await.unwrap();
 
     assert_eq!(drained.still_queued, 0);
     assert!(holds(&server, "Trash").is_empty());
@@ -1341,19 +1338,19 @@ async fn a_trash_refused_in_every_mailbox_is_undone_whole() {
 async fn a_split_trash_given_up_while_waiting_leaves_the_part_that_went_in_trash() {
     let (port, server) = serve(Uidplus::No).await;
     let mut it = engine(port);
-    let (_tx, mut cancel) = watch::channel(false);
-    let (inbox, work) = in_two_mailboxes(&mut it, &server, &mut cancel).await;
+    let cancel = CancellationToken::new();
+    let (inbox, work) = in_two_mailboxes(&mut it, &server, &cancel).await;
     server.lock().unwrap().hang_up = Some(("Work".to_owned(), "UID MOVE".to_owned()));
 
     let (_, work_was) = trash_both(&it.store, inbox, work);
-    let drained = it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+    let drained = it.engine.drain_outbox(&cancel, now()).await.unwrap();
     assert_eq!(drained.still_queued, 1);
     assert!(it.store.remotes_of(inbox).unwrap().is_empty(), "waiting");
 
     // Passes that never sync Trash, until the wait is given up.
     let mut given_up = None;
     for _ in 0..=PASSES_TO_FIND {
-        let drained = pass(&mut it, &mut cancel, &["INBOX"], later()).await;
+        let drained = pass(&mut it, &cancel, &["INBOX"], later()).await;
         if !drained.needs_attention.is_empty() {
             given_up = Some(drained);
             break;

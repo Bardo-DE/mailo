@@ -16,7 +16,7 @@ use mail_domain::{SaslMech, Tls};
 use mail_net::Transport;
 use mail_proto::{Access, ImapAuth, ImapCommand, ImapSession};
 use mail_runtime::drive;
-use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 const PORT: u16 = 11143;
 
@@ -37,9 +37,9 @@ async fn run(commands: Vec<ImapCommand>) -> Option<mail_proto::ImapTranscript> {
         }
     };
     let mut session = ImapSession::new(auth(), commands).expect("a clean credential");
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
     Some(
-        drive(&mut session, &mut transport, &mut cancel)
+        drive(&mut session, &mut transport, &cancel)
             .await
             .expect("a real IMAP server accepts this client's bytes"),
     )

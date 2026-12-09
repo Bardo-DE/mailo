@@ -17,7 +17,7 @@ use mail_store::{SqliteStore, Store};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
-use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 const PASSWORD: &str = "s3cr3t";
 
@@ -438,11 +438,11 @@ async fn a_draft_kept_twice_leaves_one_copy_and_sending_it_removes_that_copy() {
         serve_imap(folder.clone(), true).await,
         serve_smtp(sent.clone()).await,
     );
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
     let message_id = format!("<{}@example.test>", it.draft.id);
 
     keep(&it.store, &it.draft);
-    let report = it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+    let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
     assert!(report.needs_attention.is_empty(), "{report:?}");
     {
         let folder = folder.lock().unwrap();
@@ -471,7 +471,7 @@ async fn a_draft_kept_twice_leaves_one_copy_and_sending_it_removes_that_copy() {
     };
     save(&it.store, &edited);
     keep(&it.store, &edited);
-    let report = it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+    let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
     assert!(report.needs_attention.is_empty(), "{report:?}");
     {
         let folder = folder.lock().unwrap();
@@ -520,7 +520,7 @@ async fn a_draft_kept_twice_leaves_one_copy_and_sending_it_removes_that_copy() {
     it.store
         .set_send_state(edited.id, &SendState::Queued, now())
         .unwrap();
-    let report = it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+    let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
     assert_eq!(report.submitted, 1, "{report:?}");
     assert!(report.needs_attention.is_empty(), "{report:?}");
     assert_eq!(
@@ -543,12 +543,12 @@ async fn without_uidplus_the_old_copy_is_left_marked_deleted_and_nothing_is_expu
         serve_imap(folder.clone(), false).await,
         serve_smtp(Arc::default()).await,
     );
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
 
     keep(&it.store, &it.draft);
-    it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+    it.engine.drain_outbox(&cancel, now()).await.unwrap();
     keep(&it.store, &it.draft);
-    let report = it.engine.drain_outbox(&mut cancel, now()).await.unwrap();
+    let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
     assert!(report.needs_attention.is_empty(), "{report:?}");
 
     let folder = folder.lock().unwrap();

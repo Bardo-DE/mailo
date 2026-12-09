@@ -14,6 +14,7 @@
 //! rather than a `Clock` trait (`CONTRIBUTING.md`, "Time").
 
 use account_core::Credential;
+use tokio_util::sync::CancellationToken;
 
 use jiff::{SignedDuration, Timestamp};
 use mail_domain::AccountId;
@@ -32,7 +33,7 @@ use mail_runtime::error::Logged;
 use mail_runtime::error::refused_fresh;
 use mail_runtime::pass::{OUTBOX_LOOK, first_stored, given_up};
 use mail_runtime::sending::{self, Login, Outcome, SentCopy, Then};
-use mail_runtime::{Cancel, RuntimeError, SyncReport, drive, drive_within};
+use mail_runtime::{RuntimeError, SyncReport, drive, drive_within};
 use mail_secrets::tokens::{AfterRefusal, Token, TokenSource};
 use mail_store::{Dispatch, OutboxEntry, Settle, SqliteStore, Store};
 use std::sync::Arc;
@@ -486,7 +487,7 @@ impl<B: Backend> AccountEngine<B> {
     async fn run(
         &mut self,
         op: ProtoOp,
-        cancel: &mut Cancel,
+        cancel: &CancellationToken,
     ) -> Result<ProtoOutcome, RuntimeError> {
         self.run_leaving(op, cancel, None).await
     }
@@ -502,7 +503,7 @@ impl<B: Backend> AccountEngine<B> {
     async fn run_per_mailbox(
         &mut self,
         op: ProtoOp,
-        cancel: &mut Cancel,
+        cancel: &CancellationToken,
         leaving: Option<Timestamp>,
         progress: &mut partial::Progress,
     ) -> Result<ProtoOutcome, RuntimeError> {
@@ -539,7 +540,7 @@ impl<B: Backend> AccountEngine<B> {
     async fn run_leaving(
         &mut self,
         op: ProtoOp,
-        cancel: &mut Cancel,
+        cancel: &CancellationToken,
         leaving: Option<Timestamp>,
     ) -> Result<ProtoOutcome, RuntimeError> {
         let Some(tokens) = &self.tokens else {
@@ -593,7 +594,7 @@ impl<B: Backend> AccountEngine<B> {
     async fn run_once(
         &mut self,
         op: ProtoOp,
-        cancel: &mut Cancel,
+        cancel: &CancellationToken,
         leaving: Option<Timestamp>,
     ) -> Result<ProtoOutcome, RuntimeError> {
         // Submission is a different server on a different port speaking a different protocol.
@@ -645,7 +646,7 @@ impl<B: Backend> AccountEngine<B> {
         let outcome = drive_within(&mut step, &mut transport, cancel, quiet).await?;
         // Interrupted, a session may have stopped with a command still unanswered, and the
         // answer would arrive in the middle of the next.
-        if !*cancel.borrow() {
+        if !cancel.is_cancelled() {
             self.kept = Some(Kept::now(transport, true, self.clock.now()));
         }
         Ok(outcome)
@@ -659,7 +660,7 @@ impl<B: Backend> AccountEngine<B> {
     async fn run_graph(
         &mut self,
         op: ProtoOp,
-        cancel: &mut Cancel,
+        cancel: &CancellationToken,
     ) -> Result<ProtoOutcome, RuntimeError> {
         let access = match self.presented(Token::Sending).await {
             Ok(Credential::OAuth { access, .. }) => access,
@@ -681,7 +682,7 @@ impl<B: Backend> AccountEngine<B> {
         };
         let outcome = tokio::select! {
             outcome = reader.run(op, access.expose(), staged) => outcome,
-            () = cancelled(cancel) => Err(RuntimeError::Cancelled),
+            () = cancel.cancelled() => Err(RuntimeError::Cancelled),
         };
         let moves = reader.take_moves();
         for (from, to) in moves {
@@ -780,7 +781,7 @@ impl<B: Backend> AccountEngine<B> {
     async fn submit(
         &mut self,
         op: ProtoOp,
-        cancel: &mut Cancel,
+        cancel: &CancellationToken,
         leaving: Option<Timestamp>,
     ) -> Result<ProtoOutcome, RuntimeError> {
         let ProtoOp::Submit {
@@ -845,7 +846,7 @@ impl<B: Backend> AccountEngine<B> {
         posting: Posting,
         op: ProtoOp,
         kept: Option<(Kept, mail_proto::Open)>,
-        cancel: &mut Cancel,
+        cancel: &CancellationToken,
     ) -> Result<ProtoOutcome, RuntimeError> {
         let mut backend = self.submitter().await?;
         let (transport, on) = match kept {
@@ -874,7 +875,7 @@ impl<B: Backend> AccountEngine<B> {
         // leaves the size it takes written down for the next one composed.
         self.heard_size(backend.size_limit());
         let outcome = outcome?;
-        if let Some(on) = backend.left_open().filter(|_| !*cancel.borrow()) {
+        if let Some(on) = backend.left_open().filter(|_| !cancel.is_cancelled()) {
             self.sending = Some((Kept::now(transport, true, self.clock.now()), on));
         }
         Ok(outcome)
@@ -1042,7 +1043,7 @@ impl<B: Backend> AccountEngine<B> {
     /// which the drain closes as it ends.
     pub async fn drain_outbox(
         &mut self,
-        cancel: &mut Cancel,
+        cancel: &CancellationToken,
         now: Timestamp,
     ) -> Result<SyncReport, RuntimeError> {
         let drained = self.drain_passes(cancel, now).await;
@@ -1053,7 +1054,7 @@ impl<B: Backend> AccountEngine<B> {
     /// [`Self::drain_outbox`], until no pass queues another.
     async fn drain_passes(
         &mut self,
-        cancel: &mut Cancel,
+        cancel: &CancellationToken,
         now: Timestamp,
     ) -> Result<SyncReport, RuntimeError> {
         let (mut report, mut again) = self.drain_pass(cancel, now).await?;
@@ -1072,7 +1073,7 @@ impl<B: Backend> AccountEngine<B> {
     /// worth making at once.
     async fn drain_pass(
         &mut self,
-        cancel: &mut Cancel,
+        cancel: &CancellationToken,
         now: Timestamp,
     ) -> Result<(SyncReport, bool), RuntimeError> {
         let mut report = SyncReport::default();
@@ -1385,7 +1386,7 @@ impl<B: Backend> AccountEngine<B> {
     /// discard what `CAPABILITY` already established.
     pub async fn refresh_caps(
         &mut self,
-        cancel: &mut Cancel,
+        cancel: &CancellationToken,
         now: Timestamp,
     ) -> Result<AccountCaps, RuntimeError> {
         if let ProtoOutcome::Caps(caps) = self.run(ProtoOp::FetchCaps, cancel).await? {
@@ -1432,7 +1433,7 @@ impl<B: Backend> AccountEngine<B> {
     /// wanted and the capabilities are not stale. The roles come with it, as they always have.
     pub async fn refresh_folders(
         &mut self,
-        cancel: &mut Cancel,
+        cancel: &CancellationToken,
         now: Timestamp,
     ) -> Result<Vec<mail_domain::Folder>, RuntimeError> {
         // A protocol without folders answers something else, and that is not a failure.
@@ -1539,7 +1540,7 @@ impl<B: Backend> AccountEngine<B> {
     pub async fn watch(
         &mut self,
         mailbox: &MailboxRef,
-        cancel: &mut Cancel,
+        cancel: &CancellationToken,
     ) -> Result<bool, RuntimeError> {
         if !matches!(self.caps().watch, WatchMode::Idle) {
             return Ok(false);
@@ -1618,7 +1619,7 @@ impl<B: Backend> AccountEngine<B> {
     pub async fn sync(
         &mut self,
         mailbox: &MailboxRef,
-        cancel: &mut Cancel,
+        cancel: &CancellationToken,
         now: Timestamp,
         budget: usize,
     ) -> Result<SyncReport, RuntimeError> {
@@ -1715,7 +1716,7 @@ impl<B: Backend> AccountEngine<B> {
                 if batch.is_empty() {
                     break;
                 }
-                if *cancel.borrow() {
+                if cancel.is_cancelled() {
                     return Ok(report);
                 }
                 // One operation for the slice, on one connection. A per-message operation
@@ -1792,7 +1793,7 @@ impl<B: Backend> AccountEngine<B> {
         &mut self,
         mailbox: &MailboxRef,
         survey: &Survey,
-        cancel: &mut Cancel,
+        cancel: &CancellationToken,
     ) -> Result<Surveyed, RuntimeError> {
         let outcome = self
             .run(
@@ -1929,7 +1930,7 @@ impl<B: Backend> AccountEngine<B> {
     async fn sync_graph(
         &mut self,
         mailbox: &MailboxRef,
-        cancel: &mut Cancel,
+        cancel: &CancellationToken,
         now: Timestamp,
         budget: usize,
     ) -> Result<SyncReport, RuntimeError> {
@@ -2033,7 +2034,7 @@ impl<B: Backend> AccountEngine<B> {
     pub async fn fetch_bodies(
         &mut self,
         mailbox: &MailboxRef,
-        cancel: &mut Cancel,
+        cancel: &CancellationToken,
         now: Timestamp,
         budget: usize,
     ) -> Result<SyncReport, RuntimeError> {
@@ -2063,7 +2064,7 @@ impl<B: Backend> AccountEngine<B> {
         &mut self,
         wanted: Vec<(RemoteRef, u64)>,
         mailbox: &MailboxRef,
-        cancel: &mut Cancel,
+        cancel: &CancellationToken,
         now: Timestamp,
         report: &mut SyncReport,
     ) -> Result<bool, RuntimeError> {
@@ -2109,7 +2110,7 @@ impl<B: Backend> AccountEngine<B> {
         &mut self,
         batch: Vec<RemoteRef>,
         mailbox: &MailboxRef,
-        cancel: &mut Cancel,
+        cancel: &CancellationToken,
         now: Timestamp,
         report: &mut SyncReport,
     ) -> Result<bool, RuntimeError> {
@@ -2174,7 +2175,7 @@ impl<B: Backend> AccountEngine<B> {
     pub async fn fetch_body(
         &mut self,
         message: MessageId,
-        cancel: &mut Cancel,
+        cancel: &CancellationToken,
         now: Timestamp,
     ) -> Result<(), RuntimeError> {
         let graph = self.graph.is_some();
@@ -2234,7 +2235,7 @@ impl<B: Backend> AccountEngine<B> {
         &mut self,
         remotes: Vec<RemoteRef>,
         mailbox: &MailboxRef,
-        cancel: &mut Cancel,
+        cancel: &CancellationToken,
         now: Timestamp,
         report: &mut SyncReport,
     ) -> Result<Vec<RemoteRef>, RuntimeError> {
@@ -2308,7 +2309,7 @@ impl<B: Backend> AccountEngine<B> {
     pub async fn fetch_remote_parts(
         &mut self,
         mailbox: &MailboxRef,
-        cancel: &mut Cancel,
+        cancel: &CancellationToken,
         budget: PartBudget,
     ) -> Result<SyncReport, RuntimeError> {
         let mut report = SyncReport::default();
@@ -2341,7 +2342,7 @@ impl<B: Backend> AccountEngine<B> {
         &mut self,
         message: MessageId,
         section: &mail_domain::Section,
-        cancel: &mut Cancel,
+        cancel: &CancellationToken,
     ) -> Result<BlobId, RuntimeError> {
         let remote = self
             .store
@@ -2417,7 +2418,7 @@ impl<B: Backend> AccountEngine<B> {
     pub async fn sweep(
         &mut self,
         mailbox: &MailboxRef,
-        cancel: &mut Cancel,
+        cancel: &CancellationToken,
         now: Timestamp,
     ) -> Result<SyncReport, RuntimeError> {
         let mut report = SyncReport::default();
@@ -2669,7 +2670,7 @@ impl AccountEngine<mail_proto::backend::Pop3Backend> {
     pub async fn remove_copies(
         &mut self,
         remotes: Vec<RemoteRef>,
-        cancel: &mut Cancel,
+        cancel: &CancellationToken,
     ) -> Result<usize, RuntimeError> {
         let listed: std::collections::HashSet<RemoteRef> = self
             .surveyed()
@@ -2700,18 +2701,6 @@ impl<B: Backend> std::fmt::Debug for AccountEngine<B> {
             .field("account", &self.account)
             .field("address", &self.plan.address)
             .finish()
-    }
-}
-
-/// Resolves when `cancel` says stop, or its sender has gone; never otherwise.
-async fn cancelled(cancel: &mut Cancel) {
-    loop {
-        if *cancel.borrow() {
-            return;
-        }
-        if cancel.changed().await.is_err() {
-            return;
-        }
     }
 }
 

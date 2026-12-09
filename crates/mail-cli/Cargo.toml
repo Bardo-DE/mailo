@@ -52,6 +52,8 @@ mail-core = { workspace = true, features = ["testing"] }
 email-crypto = { workspace = true, features = ["testing", "openpgp"] }
 rand.workspace = true
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time", "net", "io-util", "sync"] }
+# The stop signal a test hands a pass (`CancellationToken`).
+tokio-util.workspace = true
 uuid = { workspace = true }
 mail-archive.workspace = true
 

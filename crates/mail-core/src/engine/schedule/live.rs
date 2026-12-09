@@ -31,9 +31,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::sync::{mpsc::UnboundedSender, watch};
-
-/// How a started watch is told it may stop: the sender is dropped or set.
-pub type Stop = watch::Receiver<bool>;
+use tokio_util::sync::{CancellationToken, DropGuard};
 
 /// How the scheduler lets a watch know it has finished reacting to a wake.
 ///
@@ -197,25 +195,14 @@ impl Dirty {
     }
 }
 
-/// What a running watch is, to the scheduler. Dropping it stops the watch.
-struct Watch {
-    stop: watch::Sender<bool>,
-}
-
-impl Drop for Watch {
-    fn drop(&mut self) {
-        // A watch that already ended has nobody listening: nothing to stop.
-        let _ = self.stop.send(true);
-    }
-}
-
 /// Every account's watch, and what the scheduler remembers about them.
 #[derive(Default)]
 pub(super) struct Lives {
     pub dirty: Dirty,
     /// The accounts the server can push to, as of the last time the accounts changed.
     pub pushers: BTreeSet<AccountId>,
-    running: BTreeMap<AccountId, Watch>,
+    /// Each running watch's stop: dropping it stops the watch.
+    running: BTreeMap<AccountId, DropGuard>,
     /// What each watch last said about being connected.
     said: BTreeMap<AccountId, Live>,
     /// Bumped each time one of the account's passes ends: [`Hold`].
@@ -261,15 +248,16 @@ impl Lives {
     }
 
     /// Note that a watch of `account` is running, and give it what it listens with.
-    pub fn begin(&mut self, account: &AccountId) -> (Stop, Hold) {
-        let (stop, stopped) = watch::channel(false);
+    pub fn begin(&mut self, account: &AccountId) -> (CancellationToken, Hold) {
+        let stop = CancellationToken::new();
         let passes = self
             .passes
             .entry(account.clone())
             .or_insert_with(|| watch::channel(0).0)
             .subscribe();
-        self.running.insert(account.clone(), Watch { stop });
-        (stopped, passes)
+        self.running
+            .insert(account.clone(), stop.clone().drop_guard());
+        (stop, passes)
     }
 
     /// Stop the watch, if any, and forget what it said.
@@ -291,7 +279,7 @@ pub(super) struct Keeping {
     pub host: Arc<dyn Host>,
     pub account: AccountId,
     pub tx: UnboundedSender<Note>,
-    pub stop: Stop,
+    pub stop: CancellationToken,
     pub passes: Hold,
     pub first: Duration,
     pub retry: Duration,
@@ -300,8 +288,8 @@ pub(super) struct Keeping {
 /// What the host is asked to hold one connection with.
 pub struct ListenCall {
     pub account: AccountId,
-    /// Ends the wait: set, or its sender dropped.
-    pub stop: Stop,
+    /// Ends the wait when cancelled.
+    pub stop: CancellationToken,
     pub hold: Hold,
     /// Says what the connection hears. Callable from any thread.
     pub heard: Arc<dyn Fn(Heard) + Send + Sync>,
@@ -315,31 +303,26 @@ impl std::fmt::Debug for ListenCall {
     }
 }
 
-/// Whether the watch has been told to stop, or its owner is gone.
-fn stopped(stop: &Stop) -> bool {
-    stop.has_changed().map_or(true, |_| *stop.borrow())
-}
-
 /// Sleep for `wait`, or until stopped. `false` when stopped.
-async fn rest(clock: &Clock, wait: Duration, stop: &mut Stop) -> bool {
+async fn rest(clock: &Clock, wait: Duration, stop: &CancellationToken) -> bool {
     tokio::select! {
-        () = clock.sleep(wait) => !stopped(stop),
-        _ = stop.changed() => !stopped(stop),
+        () = clock.sleep(wait) => !stop.is_cancelled(),
+        () = stop.cancelled() => false,
     }
 }
 
 /// Keep one account's watch alive: connect, say what is heard, and when the connection is lost
 /// say so and connect again, further apart each time it fails. Ends when stopped.
-pub(super) async fn keep(mut k: Keeping) {
+pub(super) async fn keep(k: Keeping) {
     let account = k.account.clone();
     let send = |event: Event| {
         super::tell(&k.tx, Note::Event(account.clone(), event));
     };
-    if !rest(&k.host.clock(), k.first, &mut k.stop).await {
+    if !rest(&k.host.clock(), k.first, &k.stop).await {
         return;
     }
     let mut failures = 0u32;
-    while !stopped(&k.stop) {
+    while !k.stop.is_cancelled() {
         let up = Arc::new(AtomicBool::new(false));
         let heard: Arc<dyn Fn(Heard) + Send + Sync> = {
             let (tx, account, up) = (k.tx.clone(), account.clone(), up.clone());
@@ -363,7 +346,7 @@ pub(super) async fn keep(mut k: Keeping) {
             Ok(()) => return,
             Err(lost) => lost,
         };
-        if stopped(&k.stop) {
+        if k.stop.is_cancelled() {
             return;
         }
         send(Event::Live(Live::Polling));
@@ -377,7 +360,7 @@ pub(super) async fn keep(mut k: Keeping) {
         if let Some(nudge) = next.nudge {
             send(nudge);
         }
-        if !rest(&k.host.clock(), next.wait, &mut k.stop).await {
+        if !rest(&k.host.clock(), next.wait, &k.stop).await {
             return;
         }
     }

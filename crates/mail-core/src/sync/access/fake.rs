@@ -6,10 +6,11 @@ use crate::sync::report::Done;
 use crate::sync::run::Run;
 use mail_logic::schedule::Lost;
 use mail_net::time::Clock;
-use mail_runtime::{Cancel, RuntimeError, Woke};
+use mail_runtime::{RuntimeError, Woke};
 use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 /// What one wait does.
 pub(crate) enum Step {
@@ -59,16 +60,15 @@ struct Script {
 }
 
 impl Wait for Script {
-    fn wait<'a>(&'a mut self, cancel: &'a mut Cancel) -> Answer<'a, Woke, RuntimeError> {
+    fn wait<'a>(&'a mut self, cancel: &'a CancellationToken) -> Answer<'a, Woke, RuntimeError> {
         Box::pin(async move {
             if let Some(Step::After(after, woke)) = self.steps.pop_front() {
                 tokio::select! {
                     () = self.clock.sleep(after) => return Ok(woke),
-                    _ = cancel.changed() => return Err(RuntimeError::Cancelled),
+                    () = cancel.cancelled() => return Err(RuntimeError::Cancelled),
                 }
             }
-            // Either way the wait ends cancelled: a closed channel means its watch has gone.
-            let _ = cancel.changed().await;
+            cancel.cancelled().await;
             Err(RuntimeError::Cancelled)
         })
     }

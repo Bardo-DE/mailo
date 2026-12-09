@@ -5439,6 +5439,7 @@ dependencies = [
  "rpassword",
  "tempfile",
  "tokio",
+ "tokio-util",
  "uuid",
 ]
 
@@ -5473,6 +5474,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-util",
  "uuid",
 ]
 
@@ -5517,6 +5519,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tokio-tungstenite",
+ "tokio-util",
  "url",
  "uuid",
  "zeroize",
@@ -5658,6 +5661,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tokio-tungstenite",
+ "tokio-util",
  "url",
  "uuid",
  "xattr",
@@ -10233,6 +10237,7 @@ dependencies = [
  "bytes",
  "futures-core",
  "futures-sink",
+ "futures-util",
  "libc",
  "pin-project-lite",
  "tokio",

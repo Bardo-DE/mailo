@@ -16,9 +16,10 @@ use mail_proto::{Backend, ProtoOutcome};
 use mail_runtime::error::refused_fresh;
 use mail_runtime::pass::first_stored;
 use mail_runtime::search::{SERVER_HITS, Searched, ServerHits};
-use mail_runtime::{Cancel, RuntimeError, drive};
+use mail_runtime::{RuntimeError, drive};
 use mail_secrets::tokens::{AfterRefusal, Token};
 use mail_store::Store;
+use tokio_util::sync::CancellationToken;
 
 impl AccountEngine<ImapBackend> {
     /// Search the IMAP server for `filter`, and keep what it finds here.
@@ -29,7 +30,7 @@ impl AccountEngine<ImapBackend> {
         &mut self,
         filter: &Filter,
         labels: &[(LabelId, String)],
-        cancel: &mut Cancel,
+        cancel: &CancellationToken,
         now: Timestamp,
     ) -> Result<Searched, RuntimeError> {
         let folders = self.store.folders(self.account.clone())?;
@@ -103,7 +104,7 @@ impl AccountEngine<ImapBackend> {
     async fn imap_search(
         &mut self,
         plan: ImapPlan,
-        cancel: &mut Cancel,
+        cancel: &CancellationToken,
     ) -> Result<Vec<Found>, RuntimeError> {
         if let Some(tokens) = &self.tokens {
             tokens.ahead(Token::Incoming).await?;
@@ -126,7 +127,7 @@ impl AccountEngine<ImapBackend> {
     async fn imap_search_once(
         &mut self,
         plan: ImapPlan,
-        cancel: &mut Cancel,
+        cancel: &CancellationToken,
     ) -> Result<Vec<Found>, RuntimeError> {
         let mut transport = self.connect().await?;
         let mut walk = self.backend.searching(plan);

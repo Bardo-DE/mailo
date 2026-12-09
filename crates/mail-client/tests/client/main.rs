@@ -810,7 +810,7 @@ fn stopping_ends_a_pass_in_flight_and_waits_for_it() {
     seams.pass = Arc::new(move |_, _, account, hooks| {
         began.store(true, Ordering::SeqCst);
         let cancel = hooks.cancel.get(&account).expect("a signal to end it");
-        while !*cancel.borrow() && cancel.has_changed().is_ok() {
+        while !cancel.is_cancelled() {
             std::thread::sleep(Duration::from_millis(5));
         }
         finished.store(true, Ordering::SeqCst);

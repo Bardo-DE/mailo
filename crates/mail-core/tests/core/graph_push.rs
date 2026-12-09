@@ -26,10 +26,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::mpsc;
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::Role;
+use tokio_util::sync::CancellationToken;
 
 // ---------------------------------------------------------------------------------------------
 // One HTTP request off a socket.
@@ -341,14 +342,15 @@ fn secrets() -> mail_secrets::Vault {
 /// A watch on a thread of its own, and what it has heard.
 struct Watching {
     heard: Arc<Mutex<Vec<Heard>>>,
-    stop: watch::Sender<bool>,
+    stop: CancellationToken,
     done: std::thread::JoinHandle<Result<(), mail_logic::schedule::Lost>>,
 }
 
 fn watching(store: Arc<SqliteStore>, secrets: mail_secrets::Vault, graph: &str) -> Watching {
     let heard = Arc::new(Mutex::new(Vec::new()));
     let said = heard.clone();
-    let (stop, cancel) = watch::channel(false);
+    let stop = CancellationToken::new();
+    let cancel = stop.clone();
     let graph = graph.to_owned();
     let accounts = configured(&store);
     let done = std::thread::spawn(move || {
@@ -391,7 +393,7 @@ impl Watching {
     }
 
     fn stop(self) -> Result<(), mail_logic::schedule::Lost> {
-        self.stop.send(true).unwrap();
+        self.stop.cancel();
         self.done.join().unwrap()
     }
 }
@@ -791,7 +793,7 @@ fn a_graph_account_without_a_relay_is_polled() {
     let intervals = mail_core::sync::due::intervals(&crate::support::accounts(&store));
     assert_eq!(intervals, [(account(), Duration::from_secs(60))]);
     // A watch asked of it anyway says there is nothing to wait on, and for good.
-    let (_stop, cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
     let lost = crate::blocking::block_on(live::listen_at(
         store.clone(),
         secrets(),
@@ -835,7 +837,7 @@ async fn an_unreachable_relay_is_a_loss_the_scheduler_waits_out_while_polling() 
         listener.local_addr().unwrap().port()
     };
     let store = store(Some(&format!("http://127.0.0.1:{port}")));
-    let (_stop, cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
     let secrets = secrets();
     let accounts = configured(&store);
     let lost = tokio::task::spawn_blocking(move || {

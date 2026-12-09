@@ -18,7 +18,7 @@ use mail_store::{SqliteStore, Store};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
-use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 const PASSWORD: &str = "s3cr3t";
 const ALL_MAIL: &str = "[Gmail]/All Mail";
@@ -337,12 +337,12 @@ fn lunch() -> Filter {
 async fn searches_all_mail_and_keeps_only_what_is_new(esearch: bool) {
     let (port, seen) = serve(esearch).await;
     let mut f = fixture(port);
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
     assert_eq!(subjects(&f.store), vec!["lunch on friday"]);
 
     let Searched::Found(hits) = f
         .engine
-        .search_imap(&lunch(), &[], &mut cancel, now())
+        .search_imap(&lunch(), &[], &cancel, now())
         .await
         .unwrap()
     else {
@@ -411,7 +411,7 @@ async fn searches_all_mail_and_keeps_only_what_is_new(esearch: bool) {
     // Again: everything it finds is held now, so nothing is fetched.
     let Searched::Found(again) = f
         .engine
-        .search_imap(&lunch(), &[], &mut cancel, now())
+        .search_imap(&lunch(), &[], &cancel, now())
         .await
         .unwrap()
     else {
@@ -459,11 +459,11 @@ async fn searches_all_mail_with_and_without_esearch() {
 async fn a_query_that_cannot_be_asked_sends_nothing() {
     let (port, seen) = serve(true).await;
     let mut f = fixture(port);
-    let (_tx, mut cancel) = watch::channel(false);
+    let cancel = CancellationToken::new();
     let pinned = Filter::And(vec![Filter::Pinned, lunch()]);
     let said = f
         .engine
-        .search_imap(&pinned, &[], &mut cancel, now())
+        .search_imap(&pinned, &[], &cancel, now())
         .await
         .unwrap();
     assert_eq!(

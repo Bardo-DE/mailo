@@ -8,7 +8,7 @@ use dioxus_core::VirtualDom;
 use mail_client::schedule::Daemon;
 use mail_client::testing::SqliteStore;
 use mail_client::testing::Store as _;
-use mail_client::testing::core::engine::schedule::{Heard, Stop};
+use mail_client::testing::core::engine::schedule::Heard;
 use mail_client::testing::core::fetch::{Link, Live, Pause, Trigger};
 use mail_client::testing::core::sync::report::{AccountReport, Counts, PassEnd};
 use mail_domain::AccountId;
@@ -25,11 +25,6 @@ use std::time::Duration;
 
 fn acct_account() -> AccountId {
     account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000e9"))
-}
-
-/// Whether a watch has been told to stop, or its owner is gone.
-fn stopped(stop: &Stop) -> bool {
-    stop.has_changed().map_or(true, |_| *stop.borrow())
 }
 
 // --- the window -------------------------------------------------------------------------
@@ -145,7 +140,7 @@ impl Script {
                 starts.fetch_add(1, Ordering::SeqCst);
                 alive.fetch_add(1, Ordering::SeqCst);
                 loop {
-                    if stopped(&stop) {
+                    if stop.is_cancelled() {
                         alive.fetch_sub(1, Ordering::SeqCst);
                         return Ok(());
                     }
