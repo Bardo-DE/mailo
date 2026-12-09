@@ -721,19 +721,19 @@ impl<B: Backend> AccountEngine<B> {
         Ok(SmtpBackend::new(
             self.account.clone(),
             caps,
-            Box::new(move |posting: Posting| {
+            Box::new(move |envelope: mail_proto::Envelope| {
                 Ok(Submission {
                     ehlo: ehlo.clone(),
                     host: host.clone(),
                     port,
                     tls,
                     auth: auth.clone(),
-                    // Straight from the Posting. Re-deriving either of these from `message`
+                    // Straight from the Envelope. Re-deriving either of these from `message`
                     // would lose the `Bcc` recipients, which its headers deliberately omit.
-                    mail_from: posting.mail_from,
-                    recipients: posting.rcpt_to,
-                    receipt: delivery_receipt(posting.delivery),
-                    message: posting.message,
+                    mail_from: envelope.mail_from,
+                    recipients: envelope.recipients,
+                    receipt: envelope.receipt,
+                    message: envelope.message,
                 })
             }),
         ))
@@ -843,7 +843,15 @@ impl<B: Backend> AccountEngine<B> {
             Some((kept, on)) => (Some(kept.transport), Some(on)),
             None => (None, None),
         };
-        backend.stage_open(posting, on)?;
+        backend.stage_open(
+            mail_proto::Envelope {
+                mail_from: posting.mail_from,
+                recipients: posting.rcpt_to,
+                receipt: delivery_receipt(posting.delivery),
+                message: posting.message,
+            },
+            on,
+        )?;
         let mut transport = match transport {
             Some(transport) => transport,
             None => Transport::connect(host, *port, *tls).await?,

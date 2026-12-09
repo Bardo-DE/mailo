@@ -436,16 +436,15 @@ fn nothing_listed_or_nothing_removable_never_touches_the_wire() {
 /// Submission is its own backend on its own connection, and the incoming one refuses it.
 #[test]
 fn smtp_backend_submits_and_reports_no_remote_copy() {
-    use mail_mime::Posting;
     use mail_proto::backend::SmtpBackend;
-    use mail_proto::{Authentication, SignIn, Submission};
+    use mail_proto::{Authentication, Envelope, SignIn, Submission};
 
     let mut backend = SmtpBackend::new(
         account(),
         caps(),
-        // The envelope comes from the Posting, not from the closure: the closure knows the
+        // The envelope comes from the Envelope, not from the closure: the closure knows the
         // host and the credential, and nothing about who this particular message is for.
-        Box::new(|posting: Posting| {
+        Box::new(|envelope: Envelope| {
             Ok(Submission {
                 ehlo: "client.example".to_owned(),
                 host: "smtp.example".to_owned(),
@@ -456,10 +455,10 @@ fn smtp_backend_submits_and_reports_no_remote_copy() {
                     credential: Credential::password("s3cr3t-password".to_owned()),
                     sasl: vec![SaslMech::Plain],
                 }),
-                mail_from: posting.mail_from,
-                recipients: posting.rcpt_to,
-                receipt: None,
-                message: posting.message,
+                mail_from: envelope.mail_from,
+                recipients: envelope.recipients,
+                receipt: envelope.receipt,
+                message: envelope.message,
             })
         }),
     );
@@ -479,12 +478,12 @@ fn smtp_backend_submits_and_reports_no_remote_copy() {
     );
 
     backend
-        .stage(Posting {
+        .stage(Envelope {
             mail_from: "ada@example.com".to_owned(),
-            rcpt_to: vec!["bob@example.com".to_owned()],
+            recipients: vec!["bob@example.com".to_owned()],
+            receipt: None,
             message: b"From: ada@example.com\r\nTo: bob@example.com\r\nSubject: hi\r\n\r\nbody\r\n"
                 .to_vec(),
-            delivery: mail_domain::DeliveryReport::Unrequested,
         })
         .unwrap();
 

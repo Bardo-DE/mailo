@@ -156,6 +156,36 @@ pub struct SignIn {
     pub sasl: Vec<SaslMech>,
 }
 
+/// What one message is submitted with: its envelope and its bytes, and nothing of the server.
+///
+/// The envelope is stated, not derived from the message. Deriving it from the headers is how a
+/// `Bcc` recipient stops being delivered to the moment the headers stop naming them, so the
+/// caller supplies the recipients and the bytes together, and a [`Submission`] is made of them
+/// and what only the account knows: the host and the credential.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Envelope {
+    /// `MAIL FROM`: the return path for bounces.
+    pub mail_from: String,
+    /// `RCPT TO`, one per envelope recipient: `To`, `Cc` and `Bcc`.
+    pub recipients: Vec<String>,
+    /// Delivery status to request. `None` leaves the envelope commands unchanged.
+    pub receipt: Option<Receipt>,
+    /// The RFC 5322 content, not yet dot-stuffed.
+    pub message: Vec<u8>,
+}
+
+// Hand-written for the reason `Submission`'s is: the message body is left out of a log.
+impl fmt::Debug for Envelope {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Envelope")
+            .field("mail_from", &self.mail_from)
+            .field("recipients", &self.recipients)
+            .field("receipt", &self.receipt)
+            .field("message_len", &self.message.len())
+            .finish()
+    }
+}
+
 /// One message to submit.
 ///
 /// The message is the RFC 5322 content, not yet dot-stuffed.

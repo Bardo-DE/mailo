@@ -6122,7 +6122,6 @@ dependencies = [
  "imap-proto",
  "jiff",
  "mailo-domain",
- "mailo-mime",
  "nom",
  "percent-encoding",
  "proptest",

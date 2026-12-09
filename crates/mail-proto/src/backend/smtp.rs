@@ -5,21 +5,20 @@
 //! here.
 
 use crate::machine::{Backend, IoReady, Machine, Progress, ProtoError, ProtoOutcome};
-use crate::smtp::{Open, SizeLimit, SmtpSession, Submission};
+use crate::smtp::{Envelope, Open, SizeLimit, SmtpSession, Submission};
 use mail_domain::AccountId;
 use mail_domain::{AccountCaps, DraftId, ProtoOp};
-use mail_mime::Posting;
 
 /// Builds a session for one submission.
 ///
-/// Takes a [`Posting`] — envelope *and* bytes — rather than bytes alone. An envelope derived
+/// Takes an [`Envelope`] — recipients *and* bytes — rather than bytes alone. An envelope derived
 /// from the message is how a `Bcc` recipient stops being delivered to the moment the headers
 /// stop naming them, so the two travel together and the closure supplies only
 /// what it alone knows: the host, and the credential.
 ///
 /// A closure for the same reason as POP3's: the backend never holds a password and so cannot
 /// leak one.
-pub type SubmissionFactory = Box<dyn FnMut(Posting) -> Result<Submission, ProtoError> + Send>;
+pub type SubmissionFactory = Box<dyn FnMut(Envelope) -> Result<Submission, ProtoError> + Send>;
 
 /// Sends one message per operation.
 pub struct SmtpBackend {
@@ -41,7 +40,7 @@ pub struct SmtpBackend {
 impl SmtpBackend {
     /// A backend that submits through `build`.
     ///
-    /// The [`Posting`] is supplied by the caller rather than built here: it needs the draft,
+    /// The [`Envelope`] is supplied by the caller rather than built here: it needs the draft,
     /// the identity and the blob store, none of which this crate knows about.
     pub fn new(account: AccountId, caps: AccountCaps, build: SubmissionFactory) -> Self {
         Self {
@@ -64,9 +63,9 @@ impl SmtpBackend {
     /// Hand over the envelope and bytes for the next [`ProtoOp::Submit`].
     ///
     /// `ProtoOp::Submit` names a `BlobId`, and resolving one means reading the blob store, which
-    /// is above this crate. The runtime builds the [`Posting`] and calls this first.
-    pub fn stage(&mut self, posting: Posting) -> Result<(), ProtoError> {
-        let submission = (self.build)(posting)?;
+    /// is above this crate. The runtime builds the [`Envelope`] and calls this first.
+    pub fn stage(&mut self, envelope: Envelope) -> Result<(), ProtoError> {
+        let submission = (self.build)(envelope)?;
         self.session = Some(SmtpSession::new(submission));
         self.stays = false;
         Ok(())
@@ -75,8 +74,8 @@ impl SmtpBackend {
     /// [`Self::stage`], for a submission that leaves its connection open once accepted, so the
     /// next can go on it ([`SmtpSession::open`]). `on` is what the one before left it with, when
     /// the connection is that one's.
-    pub fn stage_open(&mut self, posting: Posting, on: Option<Open>) -> Result<(), ProtoError> {
-        let submission = (self.build)(posting)?;
+    pub fn stage_open(&mut self, envelope: Envelope, on: Option<Open>) -> Result<(), ProtoError> {
+        let submission = (self.build)(envelope)?;
         self.session = Some(SmtpSession::open(submission, on));
         self.stays = true;
         Ok(())

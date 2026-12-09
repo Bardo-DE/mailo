@@ -17,7 +17,6 @@ name = "mail_proto"
 
 [dependencies]
 mail-domain.workspace = true
-mail-mime.workspace = true
 jiff.workspace = true
 thiserror.workspace = true
 base64.workspace = true

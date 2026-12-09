@@ -33,8 +33,8 @@ pub use machine::{Backend, IoNeed, IoReady, Machine, Moved, Progress, ProtoOutco
 pub use pop3::{ListEntry, Pop3Command, Pop3Reply, Pop3Session, UidlEntry};
 pub use quota::Storage;
 pub use smtp::{
-    Advertised, Authentication, EhloExtensions, Open, ReplyText, SignIn, SizeLimit, SmtpReply,
-    SmtpSession, Submission,
+    Advertised, Authentication, EhloExtensions, Envelope, Open, ReplyText, SignIn, SizeLimit,
+    SmtpReply, SmtpSession, Submission,
 };
 
 /// The README's examples, compiled and run as doctests.

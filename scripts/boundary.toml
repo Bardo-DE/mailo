@@ -149,7 +149,7 @@ deps = ["email-headers"]
 deps = ["mailo-domain"]
 
 [crates.mailo-proto]
-deps = ["mailo-domain", "mailo-mime"]
+deps = ["mailo-domain"]
 
 # Where mailo's mail types meet the accounts service's: the conversions, and the decisions made
 # over what the service says (discovery, the add-account sheet, the invitation's calendar).
