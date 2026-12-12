@@ -617,11 +617,9 @@ fn a_client_fetches_on_a_thread_of_its_own_the_accounts_it_has_and_those_added_a
     let (seams, passes) = counting();
     assert!(client.fetched().is_none(), "nothing fetches until asked");
 
-    assert!(
-        client.fetch(seams.clone()).is_none(),
-        "run on its own thread"
-    );
-    assert!(client.fetch(seams).is_none(), "and started once");
+    // Run on a task of the client's own, and started once: the second asking does nothing.
+    client.fetch(seams.clone());
+    client.fetch(seams);
     let fetched = client.fetched().expect("fetching");
     until("the account it had fetched", || {
         passes.lock().unwrap().contains(&first)
@@ -658,7 +656,7 @@ fn a_pass_is_handed_what_its_clients_window_wants() {
         hearing.lock().unwrap().push(hooks.wanted.first());
         inner(store, started, account, hooks)
     });
-    assert!(client.fetch(seams).is_none());
+    client.fetch(seams);
     until("the pass", || passes.lock().unwrap().contains(&account));
     assert_eq!(heard.lock().unwrap()[0], [thread]);
     assert!(other.wanted().first().is_empty());

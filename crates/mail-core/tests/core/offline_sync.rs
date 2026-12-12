@@ -327,7 +327,7 @@ async fn kept_offline_every_part_is_fetched_largest_last() {
     // which export and forward tell from the whole one by its bytes.
     for message in messages(&passed.store).await {
         let raw = message.body.raw().expect("a body");
-        let bytes = in_read!(passed.store, |read| mail_store::blob::get(&mut read, raw)
+        let bytes = in_read!(passed.store, |read| mail_store::blob::get(&mut read, &raw)
             .await
             .unwrap()
             .expect("the blob is held"));

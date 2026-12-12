@@ -75,11 +75,11 @@ async fn a_whole_message_becomes_something_listable_and_searchable() {
         .await
         .unwrap();
 
-    let listed = listed(&store, Filter::InMailbox(MailboxRole::Inbox)).await;
-    assert_eq!(listed.items.len(), 1);
-    assert_eq!(listed.items[0].subject, "lunch on friday");
+    let inbox = listed(&store, Filter::InMailbox(MailboxRole::Inbox)).await;
+    assert_eq!(inbox.items.len(), 1);
+    assert_eq!(inbox.items[0].subject, "lunch on friday");
     assert_eq!(
-        listed.items[0].from.as_ref().unwrap().email,
+        inbox.items[0].from.as_ref().unwrap().email,
         "ada@example.test"
     );
 

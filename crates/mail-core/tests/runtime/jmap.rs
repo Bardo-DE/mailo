@@ -310,7 +310,7 @@ async fn a_first_sync_fetches_headers_then_bodies_and_files_by_mailbox() {
     )
     .await
     .unwrap());
-    assert!(folders.iter().any(|f| f.path == "Work"));
+    assert!(folders.iter().any(|f| f.folder.path == "Work"));
     assert!(s.engine.pushes());
     // Paged listing (the fake pages by two) and chunked gets (two per get) both happened.
     assert!(s.fake.calls("Email/query").len() >= 2);

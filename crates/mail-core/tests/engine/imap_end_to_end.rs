@@ -1801,11 +1801,12 @@ mod discovery {
         let cancel = CancellationToken::new();
 
         // `caps()` is observed at `now()`, so nothing is stale.
-        assert!(!it.engine.caps_are_stale(now()));
+        assert!(!it.engine.caps_are_stale(now()).await);
         // A day later it is.
         assert!(
             it.engine
                 .caps_are_stale(now() + jiff::SignedDuration::from_hours(24 * 2))
+                .await
         );
 
         it.engine.refresh_caps(&cancel, now()).await.unwrap();

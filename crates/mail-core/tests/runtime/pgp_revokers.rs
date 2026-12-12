@@ -5,7 +5,6 @@
 //! and carries Rex's hard revocation (key compromised); the message was signed by Ann before it.
 
 use crate::fixture::store;
-use email_crypto::openpgp::Fingerprint;
 use jiff::Timestamp;
 use mail_core::pgp;
 use mail_domain::*;
@@ -27,7 +26,7 @@ async fn verdict(held: &[&[u8]]) -> Verification {
             .await
             .unwrap();
     }
-    let ask: &dyn Fn(Fingerprint) -> Option<String> = &|_| None;
+    let ask: mail_logic::protection::Ask<'_> = &|_| None;
     pgp::open_bytes(&store, &secrets, SIGNED, ask, now())
         .await
         .unwrap()

@@ -343,7 +343,7 @@ async fn a_queued_message_goes_to_graph_with_the_graph_token() {
 
     assert_eq!(report.submitted, 1, "{report:?}");
     assert!(report.needs_attention.is_empty(), "{report:?}");
-    let seen = seen.lock().unwrap();
+    let seen = std::mem::take(&mut *seen.lock().unwrap());
     assert_eq!(seen.len(), 1);
     let request = &seen[0];
     assert!(
@@ -607,7 +607,7 @@ async fn a_message_past_four_megabytes_goes_as_a_draft_with_its_attachment_uploa
             format!("{draft}/send"),
         ]
     );
-    let seen = seen.lock().unwrap();
+    let seen = std::mem::take(&mut *seen.lock().unwrap());
 
     for request in seen.iter().filter(|r| !r.line.starts_with("PUT")) {
         assert_eq!(request.header("authorization"), Some("Bearer graph-token"));

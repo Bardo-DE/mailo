@@ -605,7 +605,10 @@ async fn an_interval_stored_when_graph_polled_every_minute_is_asked_again_at_onc
         ..caps()
     };
     let mut it = account_with(port, minute).await;
-    assert!(it.engine.caps_are_stale(now()), "a minute, for six folders");
+    assert!(
+        it.engine.caps_are_stale(now()).await,
+        "a minute, for six folders"
+    );
     let cancel = CancellationToken::new();
     it.engine.refresh_caps(&cancel, now()).await.unwrap();
 
@@ -622,10 +625,19 @@ async fn an_interval_stored_when_graph_polled_every_minute_is_asked_again_at_onc
             every: presets::GRAPH_POLL_EVERY
         }
     );
-    assert!(!it.engine.caps_are_stale(now()), "settled by one refresh");
+    assert!(
+        !it.engine.caps_are_stale(now()).await,
+        "settled by one refresh"
+    );
     let next = engine(port, stored, &it.store, &it.secrets);
-    assert!(!next.caps_are_stale(now()), "and the next pass agrees");
-    assert!(next.caps_are_stale(now() + SignedDuration::from_hours(24 * 2)));
+    assert!(
+        !next.caps_are_stale(now()).await,
+        "and the next pass agrees"
+    );
+    assert!(
+        next.caps_are_stale(now() + SignedDuration::from_hours(24 * 2))
+            .await
+    );
 }
 
 /// A pass over a folder with a stored delta link asks that link and nothing else: no listing

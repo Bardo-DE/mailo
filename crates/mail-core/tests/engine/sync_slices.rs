@@ -230,7 +230,7 @@ async fn new_mail_lands_in_slices_newest_first() {
     let report = it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
     assert_eq!(report.headers_fetched, 120, "{:?}", report.needs_attention);
 
-    let asked = it.asked.lock().unwrap();
+    let asked = std::mem::take(&mut *it.asked.lock().unwrap());
     let sizes: Vec<usize> = asked.iter().map(|(uids, _)| uids.len()).collect();
     assert_eq!(sizes, [25, 50, 45]);
     assert_eq!(

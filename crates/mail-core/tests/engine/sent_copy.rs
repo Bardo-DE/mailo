@@ -415,7 +415,7 @@ async fn an_imap_send_on_a_server_that_files_nothing_uploads_a_seen_copy_to_sent
     assert!(report.needs_attention.is_empty(), "{report:?}");
     assert_eq!(report.still_queued, 0, "{report:?}");
 
-    let stored = stored.lock().unwrap();
+    let stored = std::mem::take(&mut *stored.lock().unwrap());
     assert_eq!(stored.len(), 1, "exactly one copy is filed: {stored:?}");
     let (line, literal) = &stored[0];
     assert!(line.contains("Sent"), "the \\Sent mailbox: {line}");
@@ -427,7 +427,7 @@ async fn an_imap_send_on_a_server_that_files_nothing_uploads_a_seen_copy_to_sent
     assert!(literal.contains("Subject: lunch on friday"), "{literal}");
 
     // The wire never had it: the blind recipient is in the envelope and nowhere else.
-    let smtp = smtp.lock().unwrap();
+    let smtp = std::mem::take(&mut *smtp.lock().unwrap());
     assert!(
         smtp.commands
             .iter()
