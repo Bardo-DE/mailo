@@ -829,6 +829,8 @@ async fn a_card_of_no_book_is_refused_and_a_book_takes_its_cards_with_it() {
             uid: None,
             name: "G".to_owned(),
             members: vec!["mailto:a@example.test".to_owned()],
+            vcard: String::new(),
+            etag: None,
             home: Home::Book { url: BOOK.to_owned(), href: "https://dav.example.test/book/g.vcf".to_owned(), edit: Edit::Edited },
         }).await.unwrap();
     });
@@ -859,9 +861,15 @@ fn local_group(uid: &str, name: &str, members: &[&str]) -> Group {
         uid: Some(uid.to_owned()),
         name: name.to_owned(),
         members: members.iter().map(|m| (*m).to_owned()).collect(),
+        vcard: String::new(),
+        etag: None,
         home: Home::Local,
     }
 }
+
+/// A synced group's card, with a property nothing here reads.
+const FAMILY_CARD: &str = "BEGIN:VCARD\r\nVERSION:4.0\r\nKIND:group\r\nFN:Family\r\n\
+                           MEMBER:mailto:mum@example.test\r\nX-ODDITY:1\r\nEND:VCARD\r\n";
 
 #[tokio::test]
 async fn groups_are_kept_listed_replaced_and_forgotten() {
@@ -882,6 +890,8 @@ async fn groups_are_kept_listed_replaced_and_forgotten() {
         uid: None,
         name: "Family".to_owned(),
         members: vec!["mailto:mum@example.test".to_owned()],
+        vcard: FAMILY_CARD.to_owned(),
+        etag: Some("\"7\"".to_owned()),
         home: Home::Book {
             url: BOOK.to_owned(),
             href: href.to_owned(),
@@ -900,6 +910,11 @@ async fn groups_are_kept_listed_replaced_and_forgotten() {
     let names: Vec<_> = listed.iter().map(|g| g.name.as_str()).collect();
     assert_eq!(names, ["Family", "team", "Āfter everyone"]);
     assert_eq!(listed[1], team, "members in order, the unknown one kept");
+    assert_eq!(
+        (listed[0].etag.as_deref(), listed[0].vcard.as_str()),
+        (Some("\"7\""), FAMILY_CARD),
+        "a synced group keeps the etag and the card text it came with"
+    );
     assert_eq!(
         listed[2].members,
         Vec::<String>::new(),

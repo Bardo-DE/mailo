@@ -591,12 +591,14 @@ CREATE INDEX card_address_by_address ON card_address(address, card);
 
 -- A contact group (vCard KIND:group); a NULL book is local.
 CREATE TABLE card_group (
-  id   TEXT PRIMARY KEY,
-  book TEXT REFERENCES address_book(url) ON DELETE CASCADE,
-  href TEXT,
-  uid  TEXT,
-  name TEXT NOT NULL,
-  edit TEXT CHECK (edit IN ('synced','edited','refused')),
+  id    TEXT PRIMARY KEY,
+  book  TEXT REFERENCES address_book(url) ON DELETE CASCADE,
+  href  TEXT,
+  uid   TEXT,
+  etag  TEXT,
+  name  TEXT NOT NULL,
+  vcard TEXT NOT NULL,
+  edit  TEXT CHECK (edit IN ('synced','edited','refused')),
   CHECK ((book IS NULL) = (href IS NULL) AND (book IS NULL) = (edit IS NULL))
 ) STRICT;
 CREATE INDEX card_group_book ON card_group(book) WHERE book IS NOT NULL;

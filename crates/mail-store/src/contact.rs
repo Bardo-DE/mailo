@@ -89,6 +89,26 @@ impl Home {
         }
     }
 
+    /// Whether this is a synced card or group holding a change the server has not been sent.
+    pub fn is_edited(&self) -> bool {
+        matches!(
+            self,
+            Home::Book {
+                edit: Edit::Edited,
+                ..
+            }
+        )
+    }
+
+    /// This with its change marked as `edit`; a local one is left as it is.
+    #[must_use]
+    pub fn marked(self, edit: Edit) -> Home {
+        match self {
+            Home::Book { url, href, .. } => Home::Book { url, href, edit },
+            local => local,
+        }
+    }
+
     /// The columns `book`, `href` and `edit`.
     fn columns(&self) -> (Option<&str>, Option<&str>, Option<&'static str>) {
         match self {

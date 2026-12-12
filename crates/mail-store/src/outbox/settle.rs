@@ -197,6 +197,16 @@ async fn remove(write: &mut Write, id: OutboxId) -> Result<(), StoreError> {
     Ok(())
 }
 
+/// The patch that would put back the act which queued entry `id`; `None` when there is no such
+/// entry. Read apart from the entry itself, so an undo that cannot be read stops only what needs it.
+pub async fn undo_of(reads: &mut impl Reads, id: OutboxId) -> Result<Option<Patch>, StoreError> {
+    let text: Option<String> = sqlx::query_scalar(UNDO_GET)
+        .bind(id.as_i64())
+        .fetch_optional(reads.connection())
+        .await?;
+    text.map(|text| from_json("outbox undo", &text)).transpose()
+}
+
 /// Drops an entry the server will not do and puts back its undo, except the changes about `done`.
 /// The undo is read first, so one that cannot be read changes nothing.
 async fn give_up(
@@ -205,14 +215,9 @@ async fn give_up(
     done: &[MessageId],
     now: Timestamp,
 ) -> Result<Undone, StoreError> {
-    let text: Option<String> = sqlx::query_scalar(UNDO_GET)
-        .bind(id.as_i64())
-        .fetch_optional(write.connection())
-        .await?;
-    let Some(text) = text else {
+    let Some(patch) = undo_of(write, id).await? else {
         return Ok(Undone::default());
     };
-    let patch: Patch = from_json("outbox undo", &text)?;
     crate::remote::refused(write, id).await?;
     remove(write, id).await?;
     let changes = patch

@@ -49,6 +49,13 @@ pub struct Group {
     pub name: String,
     /// `MEMBER` URIs, in order. Empty is a group with nobody in it yet, which is valid.
     pub members: Vec<String>,
+    /// The group's card as its text is kept: a made one as vCard 4.0, a synced one as the
+    /// server sent it, whatever its version, with the properties nothing here reads. Empty for a
+    /// group not yet written as a card.
+    pub vcard: String,
+    /// A synced group's etag, compared with the server's to tell whether it changed and sent as
+    /// `If-Match` to write it.
+    pub etag: Option<String>,
     pub home: Home,
 }
 
@@ -105,7 +112,9 @@ pub async fn put_group(write: &mut Write, group: &Group) -> Result<(), StoreErro
         .bind(book)
         .bind(href)
         .bind(&group.uid)
+        .bind(&group.etag)
         .bind(&group.name)
+        .bind(&group.vcard)
         .bind(edit)
         .execute(write.connection())
         .await?;
@@ -150,6 +159,8 @@ fn group_of_row(row: &SqliteRow) -> Result<Group, StoreError> {
         uid: row.try_get("uid")?,
         name: row.try_get("name")?,
         members: Vec::new(),
+        vcard: row.try_get("vcard")?,
+        etag: row.try_get("etag")?,
         home: Home::from_columns(
             "group",
             row.try_get("book")?,
