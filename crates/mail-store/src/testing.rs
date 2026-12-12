@@ -124,6 +124,37 @@ pub async fn add(store: &Store, account: &AccountId, address: &str) {
     .unwrap());
 }
 
+/// Writes and commits an account by `plan`, with the plan's identities and caps `caps` if given:
+/// the shape `mailo account add` leaves.
+pub async fn add_planned(
+    store: &Store,
+    account: &AccountId,
+    plan: &AccountPlan,
+    caps: Option<&AccountCaps>,
+) {
+    committed!(store, w => account::put(
+        &mut w,
+        &NewAccount { id: account, plan, caps, at: at(1) },
+    )
+    .await
+    .unwrap());
+}
+
+/// Replaces `account`'s caps with `caps`, and commits.
+pub async fn set_caps(store: &Store, account: &AccountId, caps: &AccountCaps) {
+    committed!(store, w => account::put_caps(&mut w, account, caps).await.unwrap());
+}
+
+/// Says that `message` is at `remote` on `account`'s server, and commits.
+pub async fn remote_at(
+    store: &Store,
+    account: &AccountId,
+    remote: &mail_domain::RemoteRef,
+    message: mail_domain::MessageId,
+) {
+    committed!(store, w => crate::remote::put(&mut w, account, remote, message).await.unwrap());
+}
+
 /// A folder of `account` at `path`, subscribed, that holds mail, with the special use `special`.
 pub fn folder(account: &AccountId, path: &str, special: Option<SpecialUse>) -> Folder {
     Folder {
