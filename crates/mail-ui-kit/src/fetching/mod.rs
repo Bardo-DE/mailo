@@ -342,14 +342,11 @@ pub fn use_fetching() -> Fetching {
             }
         });
     }
-    let run = use_hook({
+    // Asked once: the client runs the fetching on a task of its own until it stops.
+    use_hook({
         let client = client.clone();
         let speaking = speaking.clone();
-        move || {
-            std::rc::Rc::new(std::cell::RefCell::new(
-                client.fetch(seams(&client, speaking)),
-            ))
-        }
+        move || client.fetch(seams(&client, speaking))
     });
     let first = client
         .fetched()
@@ -372,14 +369,6 @@ pub fn use_fetching() -> Fetching {
         paces,
     });
     announce_added();
-    let _running = use_future(move || {
-        let run = run.borrow_mut().take();
-        async move {
-            if let Some(run) = run {
-                run.await;
-            }
-        }
-    });
     let _following = use_future(move || {
         let fetched = held.peek().fetched();
         async move {

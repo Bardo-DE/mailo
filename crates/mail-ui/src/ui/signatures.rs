@@ -118,9 +118,7 @@ pub(super) fn Signatures(shell: Signal<Shell>) -> Element {
     let rows = use_account_rows();
     // The names of the signatures, read again with each change, for the titles of their pages.
     let names = use_resource(move || {
-        let _ = mail_ui_kit::live::moved_for(
-            mail_core::client::Watch::ACCOUNTS,
-        );
+        let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::ACCOUNTS);
         let client = mail_ui_kit::live::client();
         async move {
             client
@@ -181,9 +179,7 @@ pub(super) fn Signatures(shell: Signal<Shell>) -> Element {
 fn Accounts(shell: Signal<Shell>) -> Element {
     // Read again when an account comes or goes.
     let sending_accounts = use_resource(move || {
-        let _ = mail_ui_kit::live::moved_for(
-            mail_core::client::Watch::ACCOUNTS,
-        );
+        let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::ACCOUNTS);
         let client = mail_ui_kit::live::client();
         async move { client.compose().sending_accounts().await }
     });
@@ -223,9 +219,7 @@ fn defaults_of(signature: &Signature) -> String {
 fn SignatureList(shell: Signal<Shell>, account: AccountId) -> Element {
     // Read again with each change: a signature made, renamed, made a default or deleted.
     let listed = use_resource(move || {
-        let _ = mail_ui_kit::live::moved_for(
-            mail_core::client::Watch::ACCOUNTS,
-        );
+        let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::ACCOUNTS);
         let client = mail_ui_kit::live::client();
         // Unreadable is nothing to list; the next change read again.
         async move { client.signing().every().await.unwrap_or_default() }
@@ -336,9 +330,7 @@ fn editing(kept: &Signature, identity: &Identity) -> Page {
 fn SignaturePage(shell: Signal<Shell>, id: SignatureId) -> Element {
     // Read again with each change, so the switches say what was kept.
     let read = use_resource(move || {
-        let _ = mail_ui_kit::live::moved_for(
-            mail_core::client::Watch::ACCOUNTS,
-        );
+        let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::ACCOUNTS);
         let client = mail_ui_kit::live::client();
         async move {
             // A signature or identity that cannot be read is gone, as far as the page can say.

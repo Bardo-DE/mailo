@@ -110,7 +110,9 @@ pub fn beside(shell: Signal<Shell>) -> Option<mail_ui_kit::composing::Composing>
     });
     let draft = composing(&shell.read())?;
     // The answer of the last draft is not this draft's.
-    let (_, kind) = kind.read().clone().flatten().filter(|(read, _)| *read == draft)?;
+    let (_, kind) = (*kind.read())
+        .flatten()
+        .filter(|(read, _)| *read == draft)?;
     Some(mail_ui_kit::composing::Composing {
         reply: kind == PageKind::Reply,
         page: rsx! { ComposerPage { key: "{draft}", draft, shell } },
@@ -174,9 +176,7 @@ fn Writing(draft: DraftId, shell: Signal<Shell>) -> Element {
         let copy = life::parked_copy(draft, &mut parked.write());
         let page = match copy {
             Some(page) => Some(page),
-            None => {
-                life::load(&client, draft, &mail_ui_kit::prefs::current().compose).await
-            }
+            None => life::load(&client, draft, &mail_ui_kit::prefs::current().compose).await,
         };
         desk::unpark(desk, draft);
         page
@@ -260,13 +260,9 @@ fn PageView(initial: Page, shell: Signal<Shell>) -> Element {
                     // And a copy for the server's Drafts, at most every `KEEP_EVERY`. The save
                     // stands whatever becomes of it.
                     if saved.is_some()
-                        && let Err(why) = life::keep_on_server(
-                            &client,
-                            taken.draft,
-                            now,
-                            life::Keeping::WhenDue,
-                        )
-                        .await
+                        && let Err(why) =
+                            life::keep_on_server(&client, taken.draft, now, life::Keeping::WhenDue)
+                                .await
                     {
                         log::warn!("the draft's copy on the server was not queued: {why}");
                     }
@@ -453,7 +449,7 @@ fn PageView(initial: Page, shell: Signal<Shell>) -> Element {
 /// signed or encrypted is sealed, awaited off the frame, with `passphrase` for its key when one
 /// was typed; it is dropped once the send is done. Called from a press, in a task.
 async fn send_page(
-    page: Signal<Page>,
+    mut page: Signal<Page>,
     desk: Desk,
     folding: Folding,
     anyway: Anyway,

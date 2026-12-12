@@ -48,7 +48,7 @@ pub fn PushRelay(row: AccountRow) -> Element {
         }
     });
     let mut failed = use_signal(|| None::<&'static str>);
-    let mut keep = move || {
+    let keep = move || {
         let Some(client) = client.clone() else {
             return;
         };
@@ -84,7 +84,7 @@ pub fn PushRelay(row: AccountRow) -> Element {
                     failed.set(None);
                 },
                 onblur: {
-                    let mut keep = keep.clone();
+                    let keep = keep.clone();
                     move |()| keep()
                 },
                 onsubmit: move |_| keep(),

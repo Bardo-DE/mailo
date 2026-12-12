@@ -221,7 +221,9 @@ pub fn Asking(confirm: Signal<Confirm>, run: Callback<Job>, busy: Busy) -> Eleme
     match confirm() {
         Confirm::Nothing => rsx! {},
         Confirm::ExportSecret(fingerprint) => {
-            let Some(Asked::Key(key)) = asked().filter(|read| matches!(read, Asked::Key(key) if key.fingerprint == fingerprint)) else {
+            let Some(Asked::Key(key)) = asked()
+                .filter(|read| matches!(read, Asked::Key(key) if key.fingerprint == fingerprint))
+            else {
                 return rsx! {};
             };
             let title = format!("Export the secret key of {}?", who(&key));
@@ -241,7 +243,9 @@ pub fn Asking(confirm: Signal<Confirm>, run: Callback<Job>, busy: Busy) -> Eleme
             }
         }
         Confirm::Delete(fingerprint) => {
-            let Some(Asked::Key(key)) = asked().filter(|read| matches!(read, Asked::Key(key) if key.fingerprint == fingerprint)) else {
+            let Some(Asked::Key(key)) = asked()
+                .filter(|read| matches!(read, Asked::Key(key) if key.fingerprint == fingerprint))
+            else {
                 return rsx! {};
             };
             let id = short(fingerprint);
@@ -261,7 +265,9 @@ pub fn Asking(confirm: Signal<Confirm>, run: Callback<Job>, busy: Busy) -> Eleme
             }
         }
         Confirm::DeleteCert(fingerprint) => {
-            let Some(Asked::Cert(cert)) = asked().filter(|read| matches!(read, Asked::Cert(cert) if cert.fingerprint == fingerprint)) else {
+            let Some(Asked::Cert(cert)) = asked().filter(
+                |read| matches!(read, Asked::Cert(cert) if cert.fingerprint == fingerprint),
+            ) else {
                 return rsx! {};
             };
             let id = cert_short(fingerprint);

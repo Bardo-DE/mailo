@@ -255,13 +255,7 @@ fn RuleMenu(
 }
 
 /// Do what `key` in a rule's menu asks.
-async fn act(
-    key: &str,
-    rule: &Rule,
-    row: &AccountRow,
-    said: Said,
-    pushed: Callback<AccountRow>,
-) {
+async fn act(key: &str, rule: &Rule, row: &AccountRow, said: Said, pushed: Callback<AccountRow>) {
     let client = mail_ui_kit::live::client();
     match key {
         UP | DOWN => {

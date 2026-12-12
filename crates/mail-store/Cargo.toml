@@ -35,7 +35,7 @@ sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio
 tokio = { workspace = true, features = ["rt", "sync", "time"] }
 # The folder of the database watched for another process's writes (`others`). CC0 / MIT OR Apache-2.0.
 notify.workspace = true
-# Says why another process's writes cannot be heard, the one thing the store logs.
+# What the store cannot do and goes on without: hear another process, read one account of many.
 log.workspace = true
 # The areas a commit touched (`Topics`). MIT OR Apache-2.0, already in the lock.
 bitflags.workspace = true

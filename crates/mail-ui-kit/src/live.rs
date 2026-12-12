@@ -72,7 +72,7 @@ fn moved_signal() -> Signal<u64> {
 
 /// [`moved`], for what reads only `topics`: it runs again when the store moves in one of them,
 /// not on every commit. Each set of topics is one signal for the window, followed from one task.
-pub fn moved_for(topics: mail_core::client::Topics) -> u64 {
+pub fn moved_for(topics: mail_core::client::Watch) -> u64 {
     moved_for_signal(topics)()
 }
 
@@ -81,9 +81,9 @@ pub fn moved_for(topics: mail_core::client::Topics) -> u64 {
 struct MovedFor(std::rc::Rc<std::cell::RefCell<Heard>>);
 
 /// The topics asked for, and the signal that follows each.
-type Heard = Vec<(mail_core::client::Topics, Signal<u64>)>;
+type Heard = Vec<(mail_core::client::Watch, Signal<u64>)>;
 
-fn moved_for_signal(topics: mail_core::client::Topics) -> Signal<u64> {
+fn moved_for_signal(topics: mail_core::client::Watch) -> Signal<u64> {
     let held = try_consume_context::<MovedFor>().unwrap_or_else(|| {
         let held = MovedFor(Default::default());
         provide_root_context(held.clone());
@@ -118,7 +118,7 @@ pub fn clock_moved(client: &Client) {
         Some(wall) if try_consume_context::<ClockGiven>().is_some() => {
             client.set_clock(ahead(&wall));
         }
-        _ => client.invalidate(mail_core::client::Topics::CLOCK),
+        _ => client.invalidate(mail_core::client::Changed::clock()),
     }
 }
 

@@ -1677,10 +1677,9 @@ pub async fn run(mail: &Mail, command: &Command) -> Result<String, String> {
             body,
         } => {
             let mut write = store.write().await.map_err(remedy::error)?;
-            let draft =
-                mail_core::compose::draft_reply(&mut write, *message, *scope, body, now)
-                    .await
-                    .map_err(remedy::error)?;
+            let draft = mail_core::compose::draft_reply(&mut write, *message, *scope, body, now)
+                .await
+                .map_err(remedy::error)?;
             write.commit().await.map_err(remedy::error)?;
             Ok(compose::replied(&draft))
         }
@@ -1779,12 +1778,10 @@ pub async fn run(mail: &Mail, command: &Command) -> Result<String, String> {
             .await
             .map(snooze::pinned)
             .map_err(remedy::error),
-        Command::Snooze { thread, when } => {
-            mail_core::snooze::snooze(store, *thread, when, now)
-                .await
-                .map(|at| snooze::snoozed(at, clock))
-                .map_err(remedy::error)
-        }
+        Command::Snooze { thread, when } => mail_core::snooze::snooze(store, *thread, when, now)
+            .await
+            .map(|at| snooze::snoozed(at, clock))
+            .map_err(remedy::error),
         Command::Archive { thread } => {
             match mail_core::act::perform(store, *thread, mail_domain::Op::Archive).await {
                 Some(_) => Ok(snooze::archived()),
@@ -1814,10 +1811,9 @@ pub async fn run(mail: &Mail, command: &Command) -> Result<String, String> {
             carry,
         } => {
             let mut write = store.write().await.map_err(remedy::error)?;
-            let draft =
-                mail_core::compose::forward(&mut write, *message, to, body, *carry, now)
-                    .await
-                    .map_err(remedy::error)?;
+            let draft = mail_core::compose::forward(&mut write, *message, to, body, *carry, now)
+                .await
+                .map_err(remedy::error)?;
             write.commit().await.map_err(remedy::error)?;
             Ok(compose::forwarded(&draft))
         }
@@ -2058,8 +2054,8 @@ pub async fn run(mail: &Mail, command: &Command) -> Result<String, String> {
             Ok(compose::signature(&change))
         }
         Command::Status => {
-            use mail_core::client::query::Counts;
             use mail_core::client::Query as _;
+            use mail_core::client::query::Counts;
             // What the window's place lists: Archive is what is not in the inbox too.
             let places: Vec<(MailboxRole, Filter)> = MailboxRole::ALL
                 .into_iter()

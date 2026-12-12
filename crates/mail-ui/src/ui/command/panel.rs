@@ -7,9 +7,9 @@ use super::sections::{Destination, TEMPLATES, places_for, sections};
 use dioxus::prelude::*;
 use mail_core::client::Client;
 use mail_core::client::search::Results;
+use mail_domain::Template;
 use mail_ui_kit::debounce::{Settled, use_debounced};
 use mail_ui_kit::menu::{MenuItem, Right};
-use mail_domain::Template;
 use mail_ui_kit::space::{Scope, SpaceId, Spaces};
 use mail_ui_kit::template_list::every;
 use mail_ui_kit::today::Today;
@@ -142,8 +142,7 @@ pub(super) fn panel_rows(
                 .collect();
             // Nothing typed: Recent leads, where the person was.
             if query.trim().is_empty() {
-                let mut recent =
-                    super::recent::rows(&reads.recent, jiff::Timestamp::now(), *hours);
+                let mut recent = super::recent::rows(&reads.recent, jiff::Timestamp::now(), *hours);
                 recent.append(&mut rows);
                 rows = recent;
             }
@@ -223,7 +222,9 @@ pub(super) fn Fetch(
     let scope = use_memo(move || shell.read().scope.clone());
     let _read = use_resource(move || {
         let _ = mail_ui_kit::live::moved_for(
-            mail_core::client::Watch::THREADS | mail_core::client::Watch::DRAFTS | mail_core::client::Watch::CONTACTS,
+            mail_core::client::Watch::THREADS
+                | mail_core::client::Watch::DRAFTS
+                | mail_core::client::Watch::CONTACTS,
         );
         let wanted = wanted();
         let scope = scope();

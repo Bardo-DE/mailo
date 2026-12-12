@@ -243,13 +243,17 @@ pub fn Reader(
     let found = found::use_found(shell);
     // The client may have moved under this conversation, here or in another window.
     let _ = mail_ui_kit::live::moved_for(
-        mail_core::client::Watch::THREADS | mail_core::client::Watch::LABELS | mail_core::client::Watch::ACCOUNTS | mail_core::client::Watch::CONTACTS | mail_core::client::Watch::KEYS,
+        mail_core::client::Watch::THREADS
+            | mail_core::client::Watch::LABELS
+            | mail_core::client::Watch::ACCOUNTS
+            | mail_core::client::Watch::CONTACTS
+            | mail_core::client::Watch::KEYS,
     );
     // Moved when an OpenPGP or S/MIME message has been opened and has a body of its own to show,
     // so the messages are drawn again with it. The opening itself happens in `pgp::Seal`, off
     // this thread; here it is only looked up.
     let landed = use_signal(|| 0u64);
-    let stamp = landed();
+    let opened = landed();
     // The window's settings, for whose images load without asking. Not `prefs::use_settings`: a
     // reader drawn with no window around it (a test's) asks about every image rather than read
     // the person's own `settings.toml`, which is the safe way for a stray reader to be wrong.
@@ -437,7 +441,7 @@ pub fn Reader(
                 render::drawn_or_later(
                     &frames,
                     &kept.borrow(),
-                    stamp,
+                    opened,
                     &message,
                     policy,
                     &sent.borrow(),
@@ -475,7 +479,7 @@ pub fn Reader(
             later,
             sent.clone(),
             kept.clone(),
-            stamp,
+            opened,
             rendered_later,
         );
     }

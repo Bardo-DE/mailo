@@ -70,7 +70,13 @@ pub async fn load(
     zone: &jiff::tz::TimeZone,
 ) -> Away {
     // A reply that cannot be read is shown as none kept: the form starts empty.
-    match client.stored().vacation(row.id.clone()).await.ok().flatten() {
+    match client
+        .stored()
+        .vacation(row.id.clone())
+        .await
+        .ok()
+        .flatten()
+    {
         Some(kept) => Away {
             reply: Reply::On,
             subject: kept.subject,

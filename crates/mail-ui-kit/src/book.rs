@@ -14,7 +14,7 @@ use mail_core::client::contacts::{Contact, Origin};
 
 use mail_core::client::contacts::groups::{GroupError, Labelled, person_of};
 use mail_core::client::contacts::people::{self, Added, Details, PersonError};
-use mail_core::client::contacts::{CardId, Group, GroupId, PersonCard};
+use mail_core::client::contacts::{Card, CardId, Group, GroupId};
 use mail_logic::editor::Person;
 
 /// How many people a suggestion menu offers.
@@ -94,7 +94,7 @@ fn group_error(error: GroupError) -> String {
 
 /// Every card with a word of its name or an address beginning each word of `filter`, by name.
 /// A client that cannot answer lists nobody.
-pub async fn cards(client: &Client, filter: &str) -> Vec<PersonCard> {
+pub async fn cards(client: &Client, filter: &str) -> Vec<Card> {
     client.people().listed(filter).await.unwrap_or_else(|why| {
         log::warn!("the cards could not be read: {why}");
         Vec::new()
@@ -102,7 +102,7 @@ pub async fn cards(client: &Client, filter: &str) -> Vec<PersonCard> {
 }
 
 /// One card, `None` when it is gone.
-pub async fn card(client: &Client, id: &CardId) -> Option<PersonCard> {
+pub async fn card(client: &Client, id: &CardId) -> Option<Card> {
     client.stored().card(id).await.unwrap_or_else(|why| {
         log::warn!("a card could not be read: {why}");
         None
@@ -123,7 +123,7 @@ pub async fn keep_card(
     client: &Client,
     id: Option<&CardId>,
     details: &Details,
-) -> Result<PersonCard, String> {
+) -> Result<Card, String> {
     match id {
         Some(id) => client.people().save(id, details).await,
         None => client.people().create(details).await,
@@ -176,10 +176,14 @@ pub async fn photo(client: &Client, address: &str) -> Option<String> {
 
 /// Every group, by name. A client that cannot answer lists none.
 pub async fn every_group(client: &Client) -> Vec<Group> {
-    client.contacts_groups().listed("").await.unwrap_or_else(|why| {
-        log::warn!("the groups could not be read: {why}");
-        Vec::new()
-    })
+    client
+        .contacts_groups()
+        .listed("")
+        .await
+        .unwrap_or_else(|why| {
+            log::warn!("the groups could not be read: {why}");
+            Vec::new()
+        })
 }
 
 /// One group, `None` when it is gone.
@@ -192,7 +196,11 @@ pub async fn group(client: &Client, id: &GroupId) -> Option<Group> {
 
 /// A new group of nobody, called `name`.
 pub async fn new_group(client: &Client, name: &str) -> Result<Group, String> {
-    client.contacts_groups().create(name).await.map_err(group_error)
+    client
+        .contacts_groups()
+        .create(name)
+        .await
+        .map_err(group_error)
 }
 
 /// Call the group `id` `name`.
@@ -227,7 +235,11 @@ pub async fn remove_member(client: &Client, id: &GroupId, uri: &str) -> Result<(
 
 /// Delete a group made here.
 pub async fn forget_group(client: &Client, id: &GroupId) -> Result<(), String> {
-    client.contacts_groups().forget(id).await.map_err(group_error)
+    client
+        .contacts_groups()
+        .forget(id)
+        .await
+        .map_err(group_error)
 }
 
 /// Each member of `group` as written, with what to call it: the person it names, the addresses,

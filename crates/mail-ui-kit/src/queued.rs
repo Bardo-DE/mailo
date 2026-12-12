@@ -31,8 +31,8 @@ impl ShowQueued {
 pub struct DraftActs {
     /// Delete the stored draft, and offer it back.
     pub delete: Callback<(Signal<Shell>, DraftId)>,
-    /// Cancel the draft's scheduled send, said in the toast if refused; whether it was.
-    pub cancel_sending: Callback<(Signal<Shell>, DraftId), bool>,
+    /// Cancel the draft's scheduled send, in a task; said in the toast if refused.
+    pub cancel_sending: Callback<(Signal<Shell>, DraftId)>,
 }
 
 impl std::fmt::Debug for DraftActs {
@@ -47,8 +47,8 @@ impl DraftActs {
         self.delete.call((shell, draft));
     }
 
-    /// Cancel `draft`'s scheduled send; whether it was cancelled.
-    pub fn cancel_sending(self, shell: Signal<Shell>, draft: DraftId) -> bool {
-        self.cancel_sending.call((shell, draft))
+    /// Cancel `draft`'s scheduled send. Call it from an event handler.
+    pub fn cancel_sending(self, shell: Signal<Shell>, draft: DraftId) {
+        self.cancel_sending.call((shell, draft));
     }
 }

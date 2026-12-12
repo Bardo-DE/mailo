@@ -555,9 +555,7 @@ async fn write(
             .await
             .unwrap_or_else(|error| Err(format!("it stopped early: {error}")))
         }
-        Kept::OnServer => {
-            fetch::fetch_then_save(client, fetchers, message, part.index, dir).await
-        }
+        Kept::OnServer => fetch::fetch_then_save(client, fetchers, message, part.index, dir).await,
     }
 }
 

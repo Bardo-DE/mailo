@@ -38,13 +38,10 @@ enum Local {
     ),
 }
 
-/// The switch, the checks (asked only once the switch is on and the sender has a domain) and
+/// The switch, the checks (awaited only once the switch is on and the sender has a domain) and
 /// the cache, read from disk on a blocking thread.
 async fn local(
-    client: &mail_core::client::Client,
-    looks: &mail_core::client::message::Looks,
-    message: MessageId,
-    raw: BlobHash,
+    checks: impl std::future::Future<Output = Option<email_headers::AuthenticationResults>>,
     logos: mail_ui_model::settings::BrandLogos,
     config: PathBuf,
     cache: PathBuf,
@@ -53,7 +50,7 @@ async fn local(
     if Setting::from(logos) == Setting::Off || domain_of(&from).is_none() {
         return Local::Nothing;
     }
-    let Some(results) = client.looking(looks).checks(message, raw).await else {
+    let Some(results) = checks.await else {
         return Local::Nothing;
     };
     let found = tokio::task::spawn_blocking(move || {
@@ -94,10 +91,7 @@ fn use_brand_logo(
                 return;
             };
             let found = local(
-                &client,
-                &looks,
-                message,
-                raw,
+                client.looking(&looks).checks(message, raw),
                 logos,
                 dirs.config.clone(),
                 dir.clone(),

@@ -17,7 +17,9 @@ pub async fn command(
     set: Option<Keep>,
 ) -> Result<String, CoreError> {
     let mut read = store.read().await?;
-    Ok(render(&standing(dir, &mut read, accounts, address, set).await?))
+    Ok(render(
+        &standing(dir, &mut read, accounts, address, set).await?,
+    ))
 }
 
 /// One line for each account, or how to add one when there are none.

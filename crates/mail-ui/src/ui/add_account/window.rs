@@ -228,9 +228,7 @@ fn AddAccountShell(wiring: Wiring, prefill: Option<String>, join: Join) -> Eleme
         let Some(ended) = finished() else { return };
         // Nothing is left to draw (and nothing typed is kept) while the window goes.
         sheet.set(Sheet::default());
-        let address = (ended == Ended::Added)
-            .then(|| added_to.take())
-            .flatten();
+        let address = (ended == Ended::Added).then(|| added_to.take()).flatten();
         let handle = handle.clone();
         spawn(async move {
             if let Some(address) = address

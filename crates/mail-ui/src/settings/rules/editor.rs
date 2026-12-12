@@ -372,7 +372,7 @@ fn RuleEditor(
     let readable = conditions::ready(writing(), &rows(), filter.is_some());
     // A size is measured on this computer, which a server may count differently.
     let sized = draft.query.contains("larger:") || draft.query.contains("smaller:");
-    let matching = counted.read().clone().flatten();
+    let matching = (*counted.read()).flatten();
     let mut add = move |action: RuleAction| {
         if let Some(draft) = editing.write().as_mut()
             && !draft.actions.contains(&action)

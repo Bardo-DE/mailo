@@ -17,7 +17,7 @@
 use dioxus::prelude::*;
 use mail_core::client::Client;
 use mail_core::client::contacts::people::Details;
-use mail_core::client::contacts::{CardId, GroupHome, GroupId, PersonCard};
+use mail_core::client::contacts::{Card, CardId, GroupId, Home};
 use mail_domain::pim::Postal;
 use ui_components::components::content::avatar::{
     AvatarFace, AvatarShape, AvatarSize, AvatarTone, person_hue,
@@ -86,7 +86,7 @@ fn initial(name: &str) -> char {
 }
 
 /// A card's face: its `photo` when it has one written in, else its initial on its address's hue.
-fn face(card: &PersonCard, photo: Option<String>, size: AvatarSize) -> RowLeading {
+fn face(card: &Card, photo: Option<String>, size: AvatarSize) -> RowLeading {
     let address = card.addresses.first().cloned().unwrap_or_default();
     match photo {
         Some(src) => RowLeading::Element(rsx! {
@@ -114,12 +114,8 @@ pub fn Contacts(shell: Signal<Shell>) -> Element {
         async move {
             let client = client();
             let name = match &top {
-                ContactsPage::Person(id) => {
-                    book::card(&client, id).await.map(|card| card.name)
-                }
-                ContactsPage::Group(id) => {
-                    book::group(&client, id).await.map(|group| group.name)
-                }
+                ContactsPage::Person(id) => book::card(&client, id).await.map(|card| card.name),
+                ContactsPage::Group(id) => book::group(&client, id).await.map(|group| group.name),
                 ContactsPage::List | ContactsPage::NewPerson => None,
             };
             (top, name)
@@ -369,9 +365,7 @@ fn CardPage(shell: Signal<Shell>, edits: Signal<u64>, id: Option<CardId>) -> Ele
     });
     let mut deleting = use_signal(|| Deleting::Showing);
     let held = read.read().clone().and_then(|(_, card)| card);
-    let local = held
-        .as_ref()
-        .is_some_and(|card| card.home == GroupHome::Local);
+    let local = held.as_ref().is_some_and(|card| card.home == Home::Local);
     let shown = draft();
     let name = shown.name.clone();
     let emails: Vec<String> = shown
@@ -664,7 +658,7 @@ fn GroupPage(shell: Signal<Shell>, edits: Signal<u64>, id: GroupId) -> Element {
     let Some(Some((group, listed))) = read.read().clone() else {
         return rsx! {};
     };
-    let local = group.home == GroupHome::Local;
+    let local = group.home == Home::Local;
     let name = group.name.clone();
     let members: Vec<ListItem<String>> = listed
         .into_iter()
@@ -735,7 +729,7 @@ fn GroupPage(shell: Signal<Shell>, edits: Signal<u64>, id: GroupId) -> Element {
             });
         }
     };
-    let mut add_on_enter = add.clone();
+    let add_on_enter = add.clone();
     rsx! {
         Form {
             FormSection {

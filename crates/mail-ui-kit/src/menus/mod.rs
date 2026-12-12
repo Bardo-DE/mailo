@@ -313,7 +313,7 @@ pub fn LabelMenu(
             .partition(|item| item.key.starts_with("create:"));
     let mut items = crate::menu::narrowed(&base, &typed());
     items.extend(create);
-    let account = summary.account;
+    let account = summary.account.clone();
     let empty = if shell.read().labels.is_empty() {
         copy::empty::NO_LABELS
     } else {

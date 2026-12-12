@@ -914,7 +914,12 @@ impl Motion {
 /// list draws is the client's own answer to that query; this asks it of one thread, for the
 /// tests that pin the two to each other.
 #[cfg(any(test, feature = "testing"))]
-pub async fn belongs(client: &Client, shell: &Shell, thread: ThreadId, now: jiff::Timestamp) -> bool {
+pub async fn belongs(
+    client: &Client,
+    shell: &Shell,
+    thread: ThreadId,
+    now: jiff::Timestamp,
+) -> bool {
     if shell.replaces_place() {
         return true;
     }

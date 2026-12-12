@@ -60,7 +60,7 @@ pub fn About(row: AccountRow) -> Element {
         }
     });
     // Not offered until the first read is in.
-    let (keeps_offered, keeps) = labels.read().clone().unwrap_or_default();
+    let (keeps_offered, keeps) = (*labels.read()).unwrap_or_default();
     let labelled = row.id.clone();
     let id = row.id.clone();
     let described = id.clone();
@@ -117,7 +117,12 @@ pub fn About(row: AccountRow) -> Element {
                         onchange: move |now: Check| {
                             let account = labelled.clone();
                             keep(
-                                move |stored| stored.set_account_keeps_labels(account, now == Check::On),
+                                move |client| async move {
+                                    client
+                                        .stored()
+                                        .set_account_keeps_labels(account, now == Check::On)
+                                        .await
+                                },
                                 failed,
                             );
                         },
@@ -188,7 +193,10 @@ pub fn FolderRoles(row: AccountRow) -> Element {
                     .caps_of(row.id.clone())
                     .await
                     .map(|caps| caps.folders);
-                Some(read.map(|(folders, picks)| (folders, picks, observed)).map_err(|why| why.to_string()))
+                Some(
+                    read.map(|(folders, picks)| (folders, picks, observed))
+                        .map_err(|why| why.to_string()),
+                )
             }
         }
     });

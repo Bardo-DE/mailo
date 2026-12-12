@@ -37,11 +37,7 @@ pub async fn run(
                     .map_err(super::remedy::error)?;
             let mut out = said(&total, into);
             // Sent now, so the user sees it go; whatever fails stays queued for the next sync.
-            let report = mail
-                .sync()
-                .drain(id)
-                .await
-                .map_err(super::remedy::error)?;
+            let report = mail.sync().drain(id).await.map_err(super::remedy::error)?;
             out.push_str(&format!("{} uploaded\n", report.appended));
             if report.still_queued > 0 {
                 out.push_str(&format!(

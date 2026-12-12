@@ -290,10 +290,13 @@ fn PlaceRow(
     let mut menu_at = use_signal(|| None::<Rect>);
     let mut kept = use_signal(|| 0u32);
     let row_ref = use_signal(|| None::<MountedRef>);
-    let wanted = use_memo(move || match shell.read().places.get(index).map(|place| &place.source) {
-        Some(Source::Mail(Filter::HasLabel(id))) => Some(*id),
-        _ => None,
-    });
+    let wanted =
+        use_memo(
+            move || match shell.read().places.get(index).map(|place| &place.source) {
+                Some(Source::Mail(Filter::HasLabel(id))) => Some(*id),
+                _ => None,
+            },
+        );
     // Read again once a colour is kept, or the labels change, so the row wears it.
     let read = use_resource(move || {
         let _kept = kept();

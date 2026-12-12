@@ -25,7 +25,9 @@ pub(super) struct WindowCore {
 pub(super) fn use_window_core() -> WindowCore {
     let keys = actions::use_registered();
     hover::use_hover();
-    motion::use_motion_resending(crate::compose::composer::send_again);
+    motion::use_motion_resending(|client, resend| {
+        Box::pin(crate::compose::composer::send_again(client, resend))
+    });
     mail_ui_kit::frame_selection::use_selections();
     WindowCore { keys }
 }

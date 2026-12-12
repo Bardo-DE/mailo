@@ -162,11 +162,9 @@ pub async fn unread(
     let wanted = filter(store, scope, now, places).await?;
     let mut read = store.read().await?;
     let counted = Counts(vec![wanted.clone()]).run(&mut read, now).await?;
-    Counts::of(&counted, &wanted)
-        .map(Unread)
-        .ok_or_else(|| {
-            ClientError::Store("the unread conversations could not be counted".to_owned())
-        })
+    Counts::of(&counted, &wanted).map(Unread).ok_or_else(|| {
+        ClientError::Store("the unread conversations could not be counted".to_owned())
+    })
 }
 
 #[cfg(test)]

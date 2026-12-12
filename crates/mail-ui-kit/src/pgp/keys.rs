@@ -40,7 +40,11 @@ pub fn ordered(keys: Vec<PgpKey>) -> Vec<PgpKey> {
 /// Generate is offered for.
 pub(crate) async fn keyless(client: &Client, rows: &[AccountRow]) -> Vec<String> {
     let mut keyless = Vec::new();
-    for address in rows.iter().filter(|row| !row.is_local()).map(|row| &row.address) {
+    for address in rows
+        .iter()
+        .filter(|row| !row.is_local())
+        .map(|row| &row.address)
+    {
         if matches!(client.pgp().own_key(address).await, Ok(None)) {
             keyless.push(address.clone());
         }
@@ -190,8 +194,7 @@ fn file_name(key: &PgpKey, half: &str) -> String {
 
 /// The bytes of the file at `path`, read off the task that awaits.
 pub(super) async fn read_later(path: PathBuf) -> Result<Vec<u8>, String> {
-    blocking(move || std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display())))
-        .await?
+    blocking(move || std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))).await?
 }
 
 /// [`write`], off the task that awaits.

@@ -124,7 +124,8 @@ pub async fn open_composer(
             match start_composing_on(client, thread, only, composes, selected).await {
                 Ok(draft) => {
                     let draft = copied(client, draft).await;
-                    Ok(shell.write().compose(&draft))
+                    shell.write().compose(&draft);
+                    Ok(())
                 }
                 Err(why) => Err(why),
             }
@@ -140,7 +141,11 @@ pub async fn open_composer(
 /// Open the composer on a new message to `to`: a person's New Message, or none for the pencil.
 /// With no account to send from it says so and offers Add Account (`no_account`), as
 /// [`open_composer`] does.
-pub async fn write_to(client: &Client, mut shell: Signal<Shell>, to: &[Address]) -> Result<(), String> {
+pub async fn write_to(
+    client: &Client,
+    mut shell: Signal<Shell>,
+    to: &[Address],
+) -> Result<(), String> {
     let known = shell.peek().accounts.clone();
     let started = start_new(client, &known, to).await;
     if let Err(why) = &started
@@ -153,7 +158,8 @@ pub async fn write_to(client: &Client, mut shell: Signal<Shell>, to: &[Address])
     let opened = match started {
         Ok(draft) => {
             let draft = copied(client, draft).await;
-            Ok(shell.write().compose(&draft))
+            shell.write().compose(&draft);
+            Ok(())
         }
         Err(why) => Err(why),
     };
@@ -194,7 +200,9 @@ pub(crate) async fn start_composing_on(
     selected: Option<(MessageId, String)>,
 ) -> Result<Draft, String> {
     match what {
-        Composes::Reply(scope) => start_reply(client, thread, only, Answer::Scope(scope), selected).await,
+        Composes::Reply(scope) => {
+            start_reply(client, thread, only, Answer::Scope(scope), selected).await
+        }
         Composes::ReplyList => start_reply(client, thread, only, Answer::List, selected).await,
         Composes::Again => {
             let target = match only {

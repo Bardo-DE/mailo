@@ -19,9 +19,7 @@ pub async fn apply_or_ask(client: &Client, mut shell: Signal<Shell>, threads: Ve
     if client.rules_manage().would_send(&threads).await {
         shell.write().applying_rules = Some(threads);
     } else {
-        say(
-            &apply_to(client, &threads, Sending::Yes, jiff::Timestamp::now()).await,
-        );
+        say(&apply_to(client, &threads, Sending::Yes, jiff::Timestamp::now()).await);
     }
 }
 

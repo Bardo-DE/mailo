@@ -97,7 +97,7 @@ pub fn KeysPage(whose: Whose) -> Element {
     let mut read = use_signal(|| None::<Read>);
     let _reading = use_resource(move || {
         let _ = crate::live::moved_for(
-            mail_core::client::Topics::KEYS | mail_core::client::Topics::ACCOUNTS,
+            mail_core::client::Watch::KEYS | mail_core::client::Watch::ACCOUNTS,
         );
         let rows = rows.read().clone();
         let client = crate::live::client();
@@ -170,7 +170,8 @@ pub fn KeysPage(whose: Whose) -> Element {
         .collect();
     // Why a list could not be read, or that the others have nothing, is a row of its own.
     let quiet = failed.or(certs_failed).or_else(|| {
-        (nothing && loaded.is_some() && whose == Whose::Others).then(|| copy::empty::NO_OTHER_KEYS.to_owned())
+        (nothing && loaded.is_some() && whose == Whose::Others)
+            .then(|| copy::empty::NO_OTHER_KEYS.to_owned())
     });
     if let Some(quiet) = quiet {
         items.push(quiet_item(quiet));

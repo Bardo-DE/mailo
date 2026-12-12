@@ -89,7 +89,7 @@ fn act(ctx: Ctx, choice: Option<Choice>) {
         Choice::Draft(draft) => {
             close(shell);
             if let Some(desk) = desk {
-                crate::compose::composer::reopen(desk, shell, draft);
+                spawn(crate::compose::composer::reopen(desk, shell, draft));
             }
         }
         Choice::Space(index) => {

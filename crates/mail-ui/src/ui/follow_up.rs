@@ -89,15 +89,14 @@ pub(in crate::ui) fn use_reminders() {
 }
 
 /// Tell the client when the next snoozed conversation comes back, where it cannot tell by
-/// itself: the program's client keeps the system's time on a thread of its own, but a window
-/// whose clock is its own (a test's, on the UI kit's virtual time) sleeps on that clock, and a client
-/// that reads on the thread that draws has no thread to keep it. The sleep is the UI kit's, as
+/// itself: the client keeps the system's time in a task of its own, but a window whose clock is
+/// its own (a test's, on the UI kit's virtual time) sleeps on that clock. The sleep is the UI
+/// kit's, as
 /// [`use_reminders`]'s is; what the client marks stale moves the store, which starts this
 /// again with the next one.
 pub(in crate::ui) fn use_snooze_wake() {
     let client = mail_ui_kit::live::use_client();
-    let bridging =
-        !client.keeps_time() || try_consume_context::<mail_ui_kit::clock::WallClock>().is_some();
+    let bridging = try_consume_context::<mail_ui_kit::clock::WallClock>().is_some();
     let _waking = use_resource(move || {
         let client = client.clone();
         let _ = mail_ui_kit::live::moved_for(
@@ -107,7 +106,7 @@ pub(in crate::ui) fn use_snooze_wake() {
             if !bridging {
                 return;
             }
-            let Some(at) = client.next_clock() else {
+            let Some(at) = client.next_clock().await else {
                 return;
             };
             loop {

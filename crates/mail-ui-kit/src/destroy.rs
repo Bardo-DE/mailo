@@ -31,11 +31,18 @@ pub(crate) fn ask_chosen(client: &Client, shell: Signal<Shell>, threads: &[Threa
     let shown = bin_shown(&shell.peek());
     let client = client.clone();
     let threads = threads.to_vec();
-    opened(shell, async move { chosen_in(&client, shown, &threads).await });
+    opened(
+        shell,
+        async move { chosen_in(&client, shown, &threads).await },
+    );
 }
 
 /// What [`ask_chosen`] asks, once read.
-async fn chosen_in(client: &Client, shown: Option<Bin>, threads: &[ThreadId]) -> Option<Destroying> {
+async fn chosen_in(
+    client: &Client,
+    shown: Option<Bin>,
+    threads: &[ThreadId],
+) -> Option<Destroying> {
     let bin = match shown {
         Some(bin) => bin,
         None => {
@@ -66,13 +73,20 @@ pub fn ask_everything(client: &Client, shell: Signal<Shell>) {
     // The whole bin, whatever the quick filter shows of it.
     let query = shell.peek().whole_query(PAGE);
     let client = client.clone();
-    opened(shell, async move { everything_in(&client, bin, query).await });
+    opened(
+        shell,
+        async move { everything_in(&client, bin, query).await },
+    );
 }
 
 /// What [`ask_everything`] asks, once read.
 async fn everything_in(client: &Client, bin: Bin, mut query: Query) -> Option<Destroying> {
     let mut threads = Vec::new();
-    while let Ok(page) = client.stored().threads(&query, jiff::Timestamp::now()).await {
+    while let Ok(page) = client
+        .stored()
+        .threads(&query, jiff::Timestamp::now())
+        .await
+    {
         threads.extend(page.items.iter().map(|summary| summary.id));
         match page.next {
             Some(next) if !page.items.is_empty() => query.page.after = Some(next),

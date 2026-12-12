@@ -238,7 +238,7 @@ pub(super) fn Surface(
                     // The paste chord, and the surface had nothing to paste: the clipboard holds
                     // no text, and may hold a picture (`mail_ui_kit::pasted_image`).
                     mail_ui_kit::pasted_image::read(move |png| {
-                        super::attach::paste_image(page, png);
+                        spawn(super::attach::paste_image(page, png));
                     });
                 }
             },

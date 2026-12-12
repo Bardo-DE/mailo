@@ -74,7 +74,7 @@ pub(super) fn tile_rows(
             via: if account.local {
                 None
             } else {
-                account.plan.as_ref().map(provider)
+                Some(provider(&account.plan))
             },
             paused: account.paused,
         })

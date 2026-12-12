@@ -345,9 +345,7 @@ fn Opened(boot: Booted) -> Element {
     // The accounts the From row can send from: an account added in a terminal reaches the open
     // window without a restart.
     use_effect(move || {
-        let _ = mail_ui_kit::live::moved_for(
-            mail_core::client::Watch::ACCOUNTS,
-        );
+        let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::ACCOUNTS);
         let client = mail_ui_kit::live::client();
         spawn(async move {
             let sending = client.compose().sending_accounts().await;

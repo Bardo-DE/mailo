@@ -115,12 +115,21 @@ pub struct NewAccount<'a> {
     pub at: Timestamp,
 }
 
-/// Every account, oldest first.
+/// Every account, oldest first. One whose row this build cannot read is left out, with a
+/// warning; [`get`] says why.
 pub async fn list(reads: &mut impl Reads) -> Result<Vec<StoredAccount>, StoreError> {
     let rows = sqlx::query(LIST).fetch_all(reads.connection()).await?;
     let mut accounts = Vec::with_capacity(rows.len());
     for row in &rows {
-        accounts.push(read_account(reads, row).await?);
+        match read_account(reads, row).await {
+            Ok(account) => accounts.push(account),
+            // One account this build cannot read does not hide the others: it is left out here,
+            // and asked for by its id ([`get`]) it says why.
+            Err(StoreError::Unreadable { what, why }) => {
+                log::warn!("an account is left out of the list: its {what} cannot be read: {why}");
+            }
+            Err(other) => return Err(other),
+        }
     }
     Ok(accounts)
 }

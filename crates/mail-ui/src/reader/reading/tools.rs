@@ -402,10 +402,9 @@ async fn save_thread(client: &Client, thread: ThreadId, dir: &Path) -> Downloade
     };
     for message in messages {
         match client.export().save_eml(message, dir).await {
-            Ok(Some(path)) => done.saved.push((
-                path,
-                mail_ui_kit::downloads::origin(client, message).await,
-            )),
+            Ok(Some(path)) => done
+                .saved
+                .push((path, mail_ui_kit::downloads::origin(client, message).await)),
             Ok(None) => done.absent += 1,
             Err(error) => {
                 done.failed = Some(String::from(error));

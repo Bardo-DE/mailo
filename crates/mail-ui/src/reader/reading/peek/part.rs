@@ -137,7 +137,12 @@ async fn beyond_mailo(_store: &Client, _message: MessageId, _index: usize) -> Dr
 /// Peek opens only what is here, as the strip does.
 pub(super) async fn stepped(client: &Client, viewing: Viewing, by: i32) -> Option<Viewing> {
     // A message that cannot be read has no attachment to step to.
-    let attachments = client.stored().message(viewing.message).await.ok()?.attachments;
+    let attachments = client
+        .stored()
+        .message(viewing.message)
+        .await
+        .ok()?
+        .attachments;
     let here = |index: &usize| attachments.get(*index).is_some_and(|a| a.is_here());
     let next = if by > 0 {
         (viewing.index + 1..attachments.len()).find(here)
@@ -320,7 +325,11 @@ impl Owner {
 
 /// Write the part into its message's folder under `root` for Open, and record the copy so
 /// `attachments.remove_unedited` can remove it while it is unchanged.
-pub async fn write_for_open(client: &Client, root: &Path, viewing: Viewing) -> Result<PathBuf, String> {
+pub async fn write_for_open(
+    client: &Client,
+    root: &Path,
+    viewing: Viewing,
+) -> Result<PathBuf, String> {
     let said = copy::errors::ATTACHMENT_NOT_OPENED;
     let dir = root.join(viewing.message.to_string());
     std::fs::create_dir_all(&dir).map_err(|why| plainly(said, why))?;

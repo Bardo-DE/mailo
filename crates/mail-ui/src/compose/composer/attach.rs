@@ -88,20 +88,20 @@ pub(super) fn use_drop_target(page: Signal<Page>) -> FileDropHandle {
 }
 
 /// The picture on the clipboard, `png`, shown in the body at the caret: a paste the surface
-/// brought nothing for (`mail_ui_kit::pasted_image`).
-pub(super) fn paste_image(mut page: Signal<Page>, png: Vec<u8>) {
+/// brought nothing for (`mail_ui_kit::pasted_image`). Called from a paste, in a task.
+pub(super) async fn paste_image(mut page: Signal<Page>, png: Vec<u8>) {
     let name = mail_ui_model::copy::fields::PASTED_IMAGE;
     let lands = shown_in(page.peek().format, Lands::Body);
     let placed = match lands {
-        Lands::Body => into_body(page, name, &png),
-        Lands::Files => as_file(page, name, &png).map_err(BodyRefused::Said),
+        Lands::Body => into_body(page, name, &png).await,
+        Lands::Files => as_file(page, name, &png).await.map_err(BodyRefused::Said),
     };
     match placed {
         Ok(()) => {}
         Err(BodyRefused::Said(why)) => page.write().notice = Some(why),
         // A pasted picture the body cannot hold is kept as a file, as a dropped one is.
         Err(BodyRefused::AsFile) => {
-            if let Err(why) = as_file(page, name, &png) {
+            if let Err(why) = as_file(page, name, &png).await {
                 page.write().notice = Some(why);
             }
         }
@@ -247,11 +247,7 @@ async fn as_file(mut page: Signal<Page>, name: &str, bytes: &[u8]) -> Result<(),
 /// Store the picture `bytes`, named `name`, on the draft, and show it in the body at the caret,
 /// as one undo step. The page is saved first, so the client's draft is the page's when the
 /// picture is added to it. A picture the body cannot take is [`BodyRefused::AsFile`].
-async fn into_body(
-    mut page: Signal<Page>,
-    name: &str,
-    bytes: &[u8],
-) -> Result<(), BodyRefused> {
+async fn into_body(mut page: Signal<Page>, name: &str, bytes: &[u8]) -> Result<(), BodyRefused> {
     let client = mail_ui_kit::live::client();
     let draft = page.peek().draft;
     let now = jiff::Timestamp::now();

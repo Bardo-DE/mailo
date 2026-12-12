@@ -238,7 +238,10 @@ pub async fn execute(
         return Ok(());
     }
     if let Command::SyncFolder { account, path } = &command {
-        print!("{}", super::sync_folder(store, account, path, config).await?);
+        print!(
+            "{}",
+            super::sync_folder(store, account, path, config).await?
+        );
         return Ok(());
     }
     // Saving an attachment may have to download it first — a large IMAP message's attachments
@@ -250,9 +253,8 @@ pub async fn execute(
     } = &command
     {
         let mail = mail_os::process::mail(&store, config);
-        let download = async |section: &mail_domain::Section| {
-            mail.sync().fetch_part(*message, section).await
-        };
+        let download =
+            async |section: &mail_domain::Section| mail.sync().fetch_part(*message, section).await;
         let path = mail_core::attach::fetch_and_save(&store, *message, *index, dir, download)
             .await
             .map_err(super::remedy::error)?;

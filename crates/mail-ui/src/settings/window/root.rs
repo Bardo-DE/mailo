@@ -55,20 +55,17 @@ fn SettingsShell(slots: Slots) -> Element {
     let first = asked.as_ref().map(SettingsAsked::at).unwrap_or_default();
     let mut shell = use_signal({
         let dirs = dirs.clone();
-        move || {
-            Shell {
-                settings: Some(first.page()),
-                accounts_pane: first.pane(),
-                spaces_pane: first.spaces_pane(),
-                contacts_pane: first.contacts_pane(),
-                appearance: try_consume_context::<mail_ui_kit::view::Appearance>()
-                    .unwrap_or_default(),
-                keymap: dirs
-                    .as_ref()
-                    .map(|dirs| mail_ui_kit::keymap::load(&dirs.config))
-                    .unwrap_or_default(),
-                ..Shell::default()
-            }
+        move || Shell {
+            settings: Some(first.page()),
+            accounts_pane: first.pane(),
+            spaces_pane: first.spaces_pane(),
+            contacts_pane: first.contacts_pane(),
+            appearance: try_consume_context::<mail_ui_kit::view::Appearance>().unwrap_or_default(),
+            keymap: dirs
+                .as_ref()
+                .map(|dirs| mail_ui_kit::keymap::load(&dirs.config))
+                .unwrap_or_default(),
+            ..Shell::default()
         }
     });
     // The labels and the accounts that send, read once the window is up.

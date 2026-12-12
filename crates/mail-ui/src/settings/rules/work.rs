@@ -142,7 +142,12 @@ pub async fn save(
 }
 
 /// Move the rule `id` one place up or down, and number the account's rules 1, 2, 3… again.
-pub async fn reorder(client: &Client, account: AccountId, id: RuleId, step: Step) -> Result<(), String> {
+pub async fn reorder(
+    client: &Client,
+    account: AccountId,
+    id: RuleId,
+    step: Step,
+) -> Result<(), String> {
     client
         .rules_manage()
         .reorder(account, id, step)

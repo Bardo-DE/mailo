@@ -106,7 +106,8 @@ async fn archive(thread: ThreadId, window: Window) {
         tell(errors::NOT_ARCHIVED.to_owned(), Follow::Nothing);
         return;
     }
-    mail_ui_kit::motion::act_kind(&client, window.shell, thread, mail_domain::OpKind::Archive).await;
+    mail_ui_kit::motion::act_kind(&client, window.shell, thread, mail_domain::OpKind::Archive)
+        .await;
 }
 
 /// The draft is saved first, then the composer opens on it. The draft is read before the shell is

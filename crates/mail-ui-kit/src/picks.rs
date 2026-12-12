@@ -93,11 +93,7 @@ pub async fn mute_all(client: &Client, shell: Signal<Shell>, threads: &[ThreadId
 
 /// [`mute_all`] over what `action`s mean among `listed`: the picked ones, or with none picked
 /// the open one. `m`, and the pick bar's Mute.
-pub async fn mute_picked(
-    client: &Client,
-    shell: Signal<Shell>,
-    listed: &[ThreadSummary],
-) -> usize {
+pub async fn mute_picked(client: &Client, shell: Signal<Shell>, listed: &[ThreadSummary]) -> usize {
     let ids: Vec<ThreadId> = listed.iter().map(|summary| summary.id).collect();
     let targets = shell.peek().acted_on(&ids);
     mute_all(client, shell, &targets).await

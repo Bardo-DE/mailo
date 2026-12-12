@@ -191,7 +191,7 @@ pub(super) async fn account_address(client: &Client, account: AccountId) -> Stri
         // An account that cannot be read is named as any unnamed one is.
         .ok()
         .flatten()
-        .map_or_else(|| "this account".to_owned(), |stored| stored.address)
+        .map_or_else(|| "this account".to_owned(), |stored| stored.plan.address)
 }
 
 /// Whether opening a headers-only message of this account should fetch it at once: IMAP and
@@ -204,8 +204,7 @@ pub(super) async fn fetches_on_open(client: &Client, account: AccountId) -> bool
         // An account that cannot be read fetches nothing on open.
         .ok()
         .flatten()
-        .and_then(|stored| stored.plan.ok())
-        .is_some_and(|plan| plan.incoming.caps().fetches_one)
+        .is_some_and(|stored| stored.plan.incoming.caps().fetches_one)
 }
 
 /// Fetch a part still on the server, then write it into `dir`. The fetch waits on the

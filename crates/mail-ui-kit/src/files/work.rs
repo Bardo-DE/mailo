@@ -370,7 +370,10 @@ pub async fn export_now(
     if chosen.is_empty() {
         return Err("Nothing to export.".to_owned());
     }
-    let done = client.export().export(&chosen, target, now, progress).await?;
+    let done = client
+        .export()
+        .export(&chosen, target, now, progress)
+        .await?;
     let said = mail_os::said::export::said(&done, &target.path)
         .lines()
         .collect::<Vec<_>>()

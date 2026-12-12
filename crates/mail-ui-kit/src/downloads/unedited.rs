@@ -172,8 +172,10 @@ pub fn remove_on_quit(setting: RemoveUnedited) {
 
 /// Remove the unedited copies whose message is deleted: in Trash, or no longer stored.
 pub async fn remove_for_deleted(client: &Client) -> Vec<PathBuf> {
+    // Taken first, so the list of opened copies is not held locked across the reads.
+    let messages = opened().messages();
     let mut deleted: Vec<MessageId> = Vec::new();
-    for message in opened().messages() {
+    for message in messages {
         if is_deleted(client, message).await {
             deleted.push(message);
         }
@@ -207,7 +209,7 @@ pub fn use_remove_unedited() {
     let settings = crate::prefs::use_settings();
     let _removing = use_resource(move || {
         // Read only to run again on the next revision.
-        let _ = crate::live::moved_for(mail_core::client::Topics::SUMMARIES);
+        let _ = crate::live::moved_for(mail_core::client::Watch::THREADS);
         let due =
             settings.read().attachments.remove_unedited == RemoveUnedited::AfterMessageIsDeleted;
         async move {

@@ -12,11 +12,7 @@ use mail_domain::{AccountPlan, Incoming, LeaveOnServer, OAuthIssuer, SaslMech};
 use mail_logic::account::{ClientRecord, GraphSetup, MicrosoftRoute, Outcome};
 
 /// Remove the account at `address`, or say what removing it would take.
-pub(super) async fn remove(
-    mail: &Mail,
-    address: &str,
-    consent: Consent,
-) -> Result<String, String> {
+pub(super) async fn remove(mail: &Mail, address: &str, consent: Consent) -> Result<String, String> {
     let store: &Store = mail.store();
     let id = account_named(store, address).await?;
     match consent {
@@ -41,11 +37,17 @@ async fn held_by(store: &Store, id: mail_domain::AccountId, address: &str) -> u6
     let Ok(mut read) = store.read().await else {
         return 0;
     };
-    mail_core::offline::standing(None, &mut read, &[(id, address.to_owned())], Some(address), None)
-        .await
-        .map_or(0, |standing| {
-            standing.first().map_or(0, |one| one.counted.messages)
-        })
+    mail_core::offline::standing(
+        None,
+        &mut read,
+        &[(id, address.to_owned())],
+        Some(address),
+        None,
+    )
+    .await
+    .map_or(0, |standing| {
+        standing.first().map_or(0, |one| one.counted.messages)
+    })
 }
 
 async fn plan_of(store: &Store, address: &str) -> Option<AccountPlan> {

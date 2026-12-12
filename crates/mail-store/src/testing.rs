@@ -445,6 +445,20 @@ macro_rules! in_read {
     }};
 }
 
+/// Writes and commits an account `id` whose plan this build cannot read, as a row an older or newer
+/// build left would be.
+pub async fn unreadable_account(store: &Store, id: &AccountId) {
+    use crate::transaction::sealed::Sealed;
+    committed!(store, w => {
+        sqlx::query(include_str!("../sql/fixture/unreadable_account.sql"))
+            .bind(id.as_str())
+            .bind(format!("{}@example.test", id.as_str()))
+            .execute(w.connection())
+            .await
+            .unwrap();
+    });
+}
+
 /// Every text value the database holds, one a line: what a test searches for a value that must
 /// never be stored, such as a password.
 pub async fn all_text(store: &Store) -> String {

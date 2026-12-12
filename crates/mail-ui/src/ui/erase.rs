@@ -38,7 +38,10 @@ pub(super) fn use_eraser(shell: Signal<Shell>) {
             if policy.idle() {
                 return;
             }
-            let gone = client.erasing().sweep(&policy, jiff::Timestamp::now()).await;
+            let gone = client
+                .erasing()
+                .sweep(&policy, jiff::Timestamp::now())
+                .await;
             if !gone.is_empty() {
                 // An Undo of the Delete that put them there has nothing left to bring back.
                 shell.write().undo.forget_messages(&gone);

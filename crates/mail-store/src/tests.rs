@@ -325,3 +325,26 @@ async fn hearing_asked_twice_is_one_looking_and_another_commit_is_told_once() {
     let again = tokio::time::timeout(std::time::Duration::from_millis(500), told.recv()).await;
     assert!(again.is_err(), "told twice: {again:?}");
 }
+
+/// An account this build cannot read is left out of the list, and the others are still listed;
+/// asked for by its id, it says why.
+#[tokio::test]
+async fn an_unreadable_account_is_left_out_of_the_list_and_says_why_when_asked_for() {
+    let (_dir, store) = open().await;
+    let ada = testing::id("ada");
+    let odd = testing::id("odd");
+    testing::add(&store, &ada, "ada@example.test").await;
+    testing::unreadable_account(&store, &odd).await;
+    let mut read = store.read().await.unwrap();
+    let listed: Vec<AccountId> = crate::account::list(&mut read)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|account| account.id)
+        .collect();
+    assert_eq!(listed, [ada]);
+    assert!(matches!(
+        crate::account::get(&mut read, &odd).await,
+        Err(StoreError::Unreadable { .. })
+    ));
+}

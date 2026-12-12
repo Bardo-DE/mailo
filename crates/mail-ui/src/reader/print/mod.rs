@@ -98,9 +98,9 @@ pub async fn save_into(
         Err(why) => Err(why),
     };
     written.map_err(|why| {
-            log::warn!("save for printing: {why}");
-            format!("Couldn’t save for printing: {why}")
-        })
+        log::warn!("save for printing: {why}");
+        format!("Couldn’t save for printing: {why}")
+    })
 }
 
 #[cfg(any(test, feature = "testing"))]

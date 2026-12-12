@@ -31,30 +31,25 @@ pub struct AccountRow {
     pub syncing: Syncing,
 }
 
-/// Every account, oldest first. A plan that does not parse becomes a plain IMAP account so the
-/// account still has a host to name; `'{}'` is what the oldest fixtures wrote.
+/// Every account the store can read, oldest first; one it cannot is left out ([`mail_core::Store`]
+/// logs it).
 pub async fn account_rows(client: &Client) -> Vec<AccountRow> {
     // An unreadable list of accounts is an empty one, as the doc says.
     let accounts = client.stored().list_accounts().await.unwrap_or_default();
     let mut rows = Vec::with_capacity(accounts.len());
     for account in accounts {
-        let plan = account
-            .plan
-            .unwrap_or_else(|_| fallback_plan(&account.address));
-        // An account whose preferences cannot be read is shown as it was before there were
-        // any: by its address, syncing.
-        let prefs = client
-            .stored()
-            .account_prefs(account.id.clone())
-            .await
-            // The default preferences are those of an account with none kept.
-            .unwrap_or_default();
+        // An account whose preferences cannot be read is shown as one with none kept: by its
+        // address, syncing.
+        let (description, syncing) = match client.stored().account_prefs(account.id.clone()).await {
+            Ok(prefs) => (prefs.description, prefs.syncing),
+            Err(_) => (None, Syncing::default()),
+        };
         rows.push(AccountRow {
             id: account.id,
-            address: account.address,
-            plan,
-            description: prefs.description,
-            syncing: prefs.syncing,
+            address: account.plan.address.clone(),
+            plan: account.plan,
+            description,
+            syncing,
         });
     }
     rows
@@ -82,10 +77,7 @@ pub fn rows_of(accounts: &[mail_core::client::query::Account]) -> Vec<AccountRow
         .map(|account| AccountRow {
             id: account.id.clone(),
             address: account.address.clone(),
-            plan: account
-                .plan
-                .clone()
-                .unwrap_or_else(|| fallback_plan(&account.address)),
+            plan: account.plan.clone(),
             description: account.description.clone(),
             syncing: if account.paused {
                 Syncing::Paused
@@ -128,27 +120,6 @@ pub fn syncs_nothing(rows: &[AccountRow], scope: &crate::space::Scope) -> bool {
 /// What the window calls the local-only account, wherever it names it.
 pub const LOCAL_FOLDERS: &str = "Local folders";
 
-fn fallback_plan(address: &str) -> AccountPlan {
-    AccountPlan {
-        address: address.to_owned(),
-        incoming: Incoming::Imap(Endpoint {
-            host: "imap.example".to_owned(),
-            port: 993,
-            tls: Tls::Implicit,
-        }),
-        outgoing: Outgoing::Smtp(Endpoint {
-            host: "smtp.example".to_owned(),
-            port: 465,
-            tls: Tls::Implicit,
-        }),
-        auth: AuthPlan::Password {
-            username: Username::SameAsAddress,
-            sasl: vec![SaslMech::Plain],
-        },
-        identities: Vec::new(),
-    }
-}
-
 /// Every configured account, or why the client could not say. Where an empty answer would be
 /// acted on (taking accounts out of the Spaces), a failed read must not look like no accounts.
 #[cfg(any(test, feature = "testing"))]
@@ -168,7 +139,9 @@ pub async fn known_accounts(
 pub async fn accounts(client: &Client) -> Vec<AccountId> {
     account_rows(client)
         .await
-        .into_iter().map(|row| row.id).collect()
+        .into_iter()
+        .map(|row| row.id)
+        .collect()
 }
 
 /// Every account there is, in order, and how the window names it.

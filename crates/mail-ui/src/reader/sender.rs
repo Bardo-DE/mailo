@@ -180,9 +180,9 @@ pub fn PersonName(person: Person, #[props(default)] quiet: bool) -> Element {
             let client = mail_ui_kit::live::try_client();
             async move {
                 match (open, client) {
-                    (true, Some(client)) => {
-                        mail_ui_kit::book::card_of(&client, &address).await.is_some()
-                    }
+                    (true, Some(client)) => mail_ui_kit::book::card_of(&client, &address)
+                        .await
+                        .is_some(),
                     _ => false,
                 }
             }

@@ -560,7 +560,11 @@ pub fn folded(page: &mut Page, due: Timestamp, grace: jiff::SignedDuration) -> S
 }
 
 /// Undo a send: the queued submission is withdrawn and the draft is editable again.
-pub(crate) async fn unsend(client: &Client, draft: DraftId, now: Timestamp) -> Result<Draft, String> {
+pub(crate) async fn unsend(
+    client: &Client,
+    draft: DraftId,
+    now: Timestamp,
+) -> Result<Draft, String> {
     client
         .compose()
         .unsend(draft, now)

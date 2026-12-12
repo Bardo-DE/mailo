@@ -77,7 +77,11 @@ pub async fn destinations(client: &Client, account: AccountId) -> Vec<Destinatio
 
 /// The label `Op::File` files under for the folder at `path`: the server's own label of that
 /// name where there is one, made (as the server's) where there is not.
-pub async fn folder_label(client: &Client, account: AccountId, path: &str) -> Result<LabelId, String> {
+pub async fn folder_label(
+    client: &Client,
+    account: AccountId,
+    path: &str,
+) -> Result<LabelId, String> {
     let labels = client
         .stored()
         .labels(account.clone())
@@ -116,7 +120,12 @@ pub async fn account_of(client: &Client, thread: ThreadId) -> Option<AccountId> 
     // A conversation or message that cannot be read has no account to name.
     let loaded = client.stored().thread(thread).await.ok()?;
     let first = loaded.messages.first()?;
-    client.stored().message(*first).await.ok().map(|m| m.account)
+    client
+        .stored()
+        .message(*first)
+        .await
+        .ok()
+        .map(|m| m.account)
 }
 
 /// File each of `threads` on the folder's account into it, with the undo and the toast, as one
@@ -154,7 +163,7 @@ pub(crate) async fn put_all_into(
                 .into_iter()
                 .map(|thread| (thread, gesture.op(label)))
                 .collect();
-            act_all(client, shell, ops).await
+            act_all(client, shell, ops)
         }
         Err(why) => {
             log::warn!("{gesture:?} to {}: {why}", folder.path);
