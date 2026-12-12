@@ -9,6 +9,7 @@ use crate::account::AccountError;
 use crate::attach::AttachError;
 use crate::error::{CoreError, Logged};
 use crate::secrets::Vault;
+use crate::write::CommitError;
 use email_crypto::openpgp::Fingerprint;
 use jiff::Timestamp;
 use mail_domain::AccountId;
@@ -16,7 +17,6 @@ use mail_domain::*;
 use mail_logic::editor::{FORWARDED, plain_to_flowed};
 use mail_logic::picture::PictureSize;
 use mail_logic::snooze::TimeError;
-use crate::write::CommitError;
 use mail_store::{Reads, Store, StoreError, Write};
 
 /// The recipient box's two directions: [`mail_logic::compose::addresses`], with the error a
@@ -52,7 +52,10 @@ use crate::signature;
 use mail_logic::signature::Placement;
 
 /// The message `id`, or the [`StoreError::NotFound`] that says there is none.
-pub(crate) async fn message_of(reads: &mut impl Reads, id: MessageId) -> Result<Message, StoreError> {
+pub(crate) async fn message_of(
+    reads: &mut impl Reads,
+    id: MessageId,
+) -> Result<Message, StoreError> {
     crate::read::message(reads, id)
         .await?
         .ok_or(StoreError::NotFound { what: "message" })
@@ -66,7 +69,10 @@ pub(crate) async fn draft_of(reads: &mut impl Reads, id: DraftId) -> Result<Draf
 }
 
 /// The bytes of the blob `hash`, or the [`StoreError::NotFound`] that says there are none.
-pub(crate) async fn bytes_of(reads: &mut impl Reads, hash: &BlobHash) -> Result<Vec<u8>, StoreError> {
+pub(crate) async fn bytes_of(
+    reads: &mut impl Reads,
+    hash: &BlobHash,
+) -> Result<Vec<u8>, StoreError> {
     mail_store::blob::get(reads, hash)
         .await?
         .ok_or(StoreError::NotFound { what: "blob" })
@@ -281,12 +287,14 @@ async fn carried(write: &mut Write, original: &Message) -> Vec<PendingAttachment
         .filter(|(_, a)| a.inline == Inline::Attached)
         .filter(|(_, a)| a.is_here())
         .collect();
-    let blobs = crate::read::each(held.iter().map(|(index, _)| *index), async |index| {
-        crate::attach::blob_of(write, original, index)
-            .await
-            .or_log("a part to forward could not be read")
-    })
-    .await;
+    let mut blobs = Vec::with_capacity(held.len());
+    for (index, _) in &held {
+        blobs.push(
+            crate::attach::blob_of(write, original, *index)
+                .await
+                .or_log("a part to forward could not be read"),
+        );
+    }
     held.into_iter()
         .zip(blobs)
         .filter_map(|((_, a), blob)| Some((a, blob?)))
@@ -506,15 +514,15 @@ pub(crate) async fn answering(reads: &mut impl Reads, original: &Message) -> Opt
 /// identities cannot be read offers none rather than hiding every other account's.
 pub async fn sending_identities(reads: &mut impl Reads) -> Vec<Identity> {
     let accounts = sending_accounts(reads).await;
-    crate::read::each(accounts, async |(_, account)| {
-        mail_store::account::identities(reads, &account)
-            .await
-            .or_log_default("an account's identities could not be read")
-    })
-    .await
-    .into_iter()
-    .flatten()
-    .collect()
+    let mut identities = Vec::new();
+    for (_, account) in &accounts {
+        identities.extend(
+            mail_store::account::identities(reads, account)
+                .await
+                .or_log_default("an account's identities could not be read"),
+        );
+    }
+    identities
 }
 
 /// Move a draft to `identity`, and to its account: what picking an address in From does.
@@ -699,12 +707,14 @@ pub async fn inline_parts(
         .iter()
         .filter_map(|a| Some((a, a.cid.clone()?)))
         .collect();
-    let bytes = crate::read::each(inline.iter().map(|(a, _)| a.blob), async |blob| {
-        bytes_of(reads, &blob)
-            .await
-            .or_log("an inline image could not be read")
-    })
-    .await;
+    let mut bytes = Vec::with_capacity(inline.len());
+    for (a, _) in &inline {
+        bytes.push(
+            bytes_of(reads, &a.blob)
+                .await
+                .or_log("an inline image could not be read"),
+        );
+    }
     inline
         .into_iter()
         .zip(bytes)
@@ -785,13 +795,16 @@ async fn sizes_of<'a>(
     reads: &mut impl Reads,
     attachments: impl Iterator<Item = &'a PendingAttachment>,
 ) -> Vec<Option<u64>> {
-    crate::read::each(attachments.map(|a| a.blob), async |blob| {
-        mail_store::blob::size(reads, &blob)
-            .await
-            .or_log("an attachment's size could not be read")
-            .flatten()
-    })
-    .await
+    let mut sizes = Vec::new();
+    for a in attachments {
+        sizes.push(
+            mail_store::blob::size(reads, &a.blob)
+                .await
+                .or_log("an attachment's size could not be read")
+                .flatten(),
+        );
+    }
+    sizes
 }
 
 /// What a draft carries, as `(name, size)` ready to show.
@@ -1102,8 +1115,7 @@ async fn drafts_on_server(reads: &mut impl Reads, account: &AccountId) -> Option
     let stored = mail_store::account::get(reads, account)
         .await
         .or_log("the account a draft is on could not be read")??;
-    let path =
-        crate::runtime::server_drafts::drafts_folder(&stored.plan.incoming, &stored.caps?)?;
+    let path = crate::runtime::server_drafts::drafts_folder(&stored.plan.incoming, &stored.caps?)?;
     Some(MailboxRef {
         account: account.clone(),
         path,
@@ -1589,23 +1601,20 @@ pub async fn unsend(write: &mut Write, draft: DraftId, now: Timestamp) -> Result
             Row::FollowUpReleased { draft: back.id },
         ],
     };
-    crate::write::commit(write, &commit).await.map_err(committed)?;
+    crate::write::commit(write, &commit)
+        .await
+        .map_err(committed)?;
     Ok(back)
 }
 
 /// Every draft of every account, oldest account first, each with the state it got to.
 pub async fn drafts(reads: &mut impl Reads) -> Result<Vec<Draft>, CoreError> {
     let accounts = mail_store::account::list(reads).await?;
-    let lists = crate::read::each(accounts, async |account| {
-        crate::read::drafts(reads, &account.id).await
-    })
-    .await;
-    Ok(lists
-        .into_iter()
-        .collect::<Result<Vec<_>, _>>()?
-        .into_iter()
-        .flatten()
-        .collect())
+    let mut drafts = Vec::new();
+    for account in &accounts {
+        drafts.extend(crate::read::drafts(reads, &account.id).await?);
+    }
+    Ok(drafts)
 }
 
 fn addresses(list: &[Address]) -> String {
@@ -1685,7 +1694,8 @@ mod server_copy_tests {
                 .await
                 .unwrap();
         }
-        let identity = mail_store::testing::identity(&account, "me@example.test", IsDefault::Default);
+        let identity =
+            mail_store::testing::identity(&account, "me@example.test", IsDefault::Default);
         mail_store::account::insert_identity(&mut write, &identity)
             .await
             .unwrap();
@@ -1878,6 +1888,10 @@ mod server_copy_tests {
             .unwrap();
         write.commit().await.unwrap();
         assert!(!kept(&store, draft.id, 3).await);
-        assert!(queued(&store).await.is_empty(), "{:?}", queued(&store).await);
+        assert!(
+            queued(&store).await.is_empty(),
+            "{:?}",
+            queued(&store).await
+        );
     }
 }

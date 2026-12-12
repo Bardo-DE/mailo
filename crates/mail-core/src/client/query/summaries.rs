@@ -23,7 +23,11 @@ impl Query for Summaries {
         self.0.iter().any(|id| changed.topics.threads.contains(id))
     }
 
-    async fn run(&self, read: &mut Read, _now: Timestamp) -> Result<Vec<ThreadSummary>, ClientError> {
+    async fn run(
+        &self,
+        read: &mut Read,
+        _now: Timestamp,
+    ) -> Result<Vec<ThreadSummary>, ClientError> {
         Ok(crate::read::summaries_of(read, &self.0).await?)
     }
 }

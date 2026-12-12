@@ -35,24 +35,33 @@ impl Export<'_> {
             &target.core(),
             now,
             progress,
-        ).await
+        )
+        .await
         .map_err(crate::client::CallError::from)
     }
 
     /// `crate::export::raw_head`.
-    pub async fn raw_head(&self, id: MessageId, limit: usize) -> Result<Option<RawHead>, CallError> {
-        crate::export::raw_head(self.0.store(), id, limit).await
+    pub async fn raw_head(
+        &self,
+        id: MessageId,
+        limit: usize,
+    ) -> Result<Option<RawHead>, CallError> {
+        crate::export::raw_head(self.0.store(), id, limit)
+            .await
             .map_err(crate::client::CallError::from)
     }
 
     /// `crate::export::save_eml`.
     pub async fn save_eml(&self, id: MessageId, dir: &Path) -> Result<Option<PathBuf>, CallError> {
-        crate::export::save_eml(self.0.store(), id, dir).await.map_err(crate::client::CallError::from)
+        crate::export::save_eml(self.0.store(), id, dir)
+            .await
+            .map_err(crate::client::CallError::from)
     }
 
     /// `crate::export::select`.
     pub async fn select(&self, query: &str, now: Timestamp) -> Result<Vec<MessageId>, CallError> {
-        crate::export::select(self.0.store(), query, now).await
+        crate::export::select(self.0.store(), query, now)
+            .await
             .map_err(crate::client::CallError::from)
     }
 }

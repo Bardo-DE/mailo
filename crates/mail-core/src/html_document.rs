@@ -31,16 +31,15 @@ pub async fn messages(reads: &mut impl Reads, id: uuid::Uuid) -> Result<Vec<Mess
     let thread = crate::read::thread(reads, ThreadId::from_uuid(id))
         .await?
         .ok_or_else(|| CoreError::from(MessageError::NeitherMessageNorThread(id)))?;
-    let mut messages: Vec<Message> = crate::read::each(thread.messages, async |id| {
-        crate::read::message(reads, id)
-            .await
-            .or_log("a message could not be read")
-            .flatten()
-    })
-    .await
-    .into_iter()
-    .flatten()
-    .collect();
+    let mut messages: Vec<Message> = Vec::with_capacity(thread.messages.len());
+    for id in thread.messages {
+        messages.extend(
+            crate::read::message(reads, id)
+                .await
+                .or_log("a message could not be read")
+                .flatten(),
+        );
+    }
     // A conversation reads in the order it was written.
     messages.sort_by_key(|message| message.date);
     if messages.is_empty() {
@@ -103,7 +102,11 @@ pub async fn of_messages_with(
         .or_log("the stored mail could not be read to print")
     {
         Some(mut read) => {
-            crate::read::each(messages, async |message| parse_body(&mut read, message).await).await
+            let mut parsed = Vec::with_capacity(messages.len());
+            for message in messages {
+                parsed.push(parse_body(&mut read, message).await);
+            }
+            parsed
         }
         // Without the stored bytes every message prints from its own fields.
         None => messages.iter().map(|_| None).collect(),

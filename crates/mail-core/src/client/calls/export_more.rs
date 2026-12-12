@@ -15,6 +15,8 @@ use mail_store::*;
 impl super::export::Export<'_> {
     /// `crate::export::raw_message`.
     pub async fn raw_message(&self, id: MessageId) -> Result<Option<Vec<u8>>, CallError> {
-        crate::export::raw_message(self.0.store(), id).await.map_err(crate::client::CallError::from)
+        crate::export::raw_message(self.0.store(), id)
+            .await
+            .map_err(crate::client::CallError::from)
     }
 }

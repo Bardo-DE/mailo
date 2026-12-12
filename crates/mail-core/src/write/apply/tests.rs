@@ -1,7 +1,7 @@
 use mail_domain::{
     AccountId, Change, ChangeId, Draft, FollowUp, Hue, IsDefault, Label, LabelId, LabelOrigin,
-    MailboxRef, MailboxRole, Membership, Message, MessageId, Mute, Patch, Pin, ReadState, RemoteRef,
-    Snooze, Star, ThreadId,
+    MailboxRef, MailboxRole, Membership, Message, MessageId, Mute, Patch, Pin, ReadState,
+    RemoteRef, Snooze, Star, ThreadId,
 };
 use mail_store::testing::{self, Table, at, id};
 use mail_store::{Store, draft, folder, label, message, thread};
@@ -23,7 +23,10 @@ async fn seed() -> Seed {
     testing::add(&store, &ada, "ada@example.test").await;
     testing::folders(&store, &ada, &["INBOX"]).await;
     let thread = ThreadId::generate();
-    let records = [testing::record(&ada, thread, 1), testing::record(&ada, thread, 2)];
+    let records = [
+        testing::record(&ada, thread, 1),
+        testing::record(&ada, thread, 2),
+    ];
     testing::put(&store, &records).await;
     Seed {
         _dir: dir,
@@ -64,12 +67,18 @@ async fn label_of(seed: &Seed, id: LabelId) -> Option<Label> {
 
 async fn subject_of(seed: &Seed, id: mail_domain::DraftId) -> Option<String> {
     let mut read = seed.store.read().await.unwrap();
-    draft::get(&mut read, id).await.unwrap().map(|held| held.subject)
+    draft::get(&mut read, id)
+        .await
+        .unwrap()
+        .map(|held| held.subject)
 }
 
 async fn has_folder(seed: &Seed, path: &str) -> bool {
     let mut read = seed.store.read().await.unwrap();
-    folder::get(&mut read, &seed.ada, path).await.unwrap().is_some()
+    folder::get(&mut read, &seed.ada, path)
+        .await
+        .unwrap()
+        .is_some()
 }
 
 #[tokio::test]
@@ -102,9 +111,20 @@ async fn a_label_is_put_on_a_message_and_taken_off() {
     let seed = seed().await;
     let [first, _] = seed.messages;
     let work = testing::label(&seed.store, &seed.ada, "Work").await;
-    run(&seed, vec![Change::MessageLabel(first, work, Membership::In)]).await;
-    assert_eq!(stored(&seed, first).await.unwrap().record.labels, vec![work]);
-    run(&seed, vec![Change::MessageLabel(first, work, Membership::Out)]).await;
+    run(
+        &seed,
+        vec![Change::MessageLabel(first, work, Membership::In)],
+    )
+    .await;
+    assert_eq!(
+        stored(&seed, first).await.unwrap().record.labels,
+        vec![work]
+    );
+    run(
+        &seed,
+        vec![Change::MessageLabel(first, work, Membership::Out)],
+    )
+    .await;
     assert!(stored(&seed, first).await.unwrap().record.labels.is_empty());
 }
 
@@ -138,7 +158,11 @@ async fn a_thread_is_snoozed_pinned_muted_and_reminded() {
 #[tokio::test]
 async fn a_change_to_a_thread_that_is_gone_is_passed_over() {
     let seed = seed().await;
-    run(&seed, vec![Change::ThreadPin(ThreadId::generate(), Pin::Rank(1))]).await;
+    run(
+        &seed,
+        vec![Change::ThreadPin(ThreadId::generate(), Pin::Rank(1))],
+    )
+    .await;
 }
 
 #[tokio::test]
@@ -146,7 +170,10 @@ async fn a_message_not_held_is_written_and_a_deleted_one_comes_back() {
     let seed = seed().await;
     let fresh = Message::from(testing::record(&seed.ada, seed.thread, 5));
     run(&seed, vec![Change::MessageUpsert(Box::new(fresh.clone()))]).await;
-    assert_eq!(stored(&seed, fresh.id).await.unwrap().record.subject, "Subject 5");
+    assert_eq!(
+        stored(&seed, fresh.id).await.unwrap().record.subject,
+        "Subject 5"
+    );
 
     run(&seed, vec![Change::MessageDelete(fresh.id)]).await;
     assert!(stored(&seed, fresh.id).await.is_none());
@@ -219,15 +246,23 @@ async fn a_label_is_written_renamed_recoloured_and_removed() {
 #[tokio::test]
 async fn a_draft_is_written_replaced_and_deleted() {
     let seed = seed().await;
-    let identity =
-        testing::add_identity(&seed.store, &seed.ada, "ada@example.test", IsDefault::Default).await;
+    let identity = testing::add_identity(
+        &seed.store,
+        &seed.ada,
+        "ada@example.test",
+        IsDefault::Default,
+    )
+    .await;
     let mut wanted = Draft::from(testing::draft(&seed.ada, identity, "first", 10));
     run(&seed, vec![Change::DraftUpsert(Box::new(wanted.clone()))]).await;
     assert_eq!(subject_of(&seed, wanted.id).await.as_deref(), Some("first"));
 
     wanted.subject = "second".to_owned();
     run(&seed, vec![Change::DraftUpsert(Box::new(wanted.clone()))]).await;
-    assert_eq!(subject_of(&seed, wanted.id).await.as_deref(), Some("second"));
+    assert_eq!(
+        subject_of(&seed, wanted.id).await.as_deref(),
+        Some("second")
+    );
 
     run(&seed, vec![Change::DraftDelete(wanted.id)]).await;
     assert_eq!(subject_of(&seed, wanted.id).await, None);

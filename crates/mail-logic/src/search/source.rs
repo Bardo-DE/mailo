@@ -12,15 +12,26 @@ use mail_domain::Term;
 /// Where prefix expansion, the date-ordered list and the top hits come from.
 ///
 /// Two implementations are swapped here: the real store (through `mail-core`'s `StoreSource`), and
-/// a fake the tests build with the terms and scores they want to assert about. The pipeline takes `&dyn Source` for that reason.
-pub trait Source {
+/// a fake the tests build with the terms and scores they want to assert about. The pipeline takes
+/// a `&mut impl Source` for that reason: an answer is an await on whatever the source reads from,
+/// which a real one holds a transaction for.
+pub trait Source: Send {
     /// Vocabulary entries whose text starts with `prefix`, most frequent first is the caller's
     /// job. `prefix` is already folded with `search_tokens`.
-    fn terms_with_prefix(&self, prefix: &str, limit: usize) -> Vec<Term>;
+    fn terms_with_prefix(
+        &mut self,
+        prefix: &str,
+        limit: usize,
+    ) -> impl Future<Output = Vec<Term>> + Send;
 
     /// One page of the threads matching `filter`, newest first: what a place lists, and what a
     /// search lists under its top results. Cheap, because it is paginated and never scores.
-    fn listed(&self, filter: &Filter, page: PageReq, now: Timestamp) -> Vec<ThreadSummary>;
+    fn listed(
+        &mut self,
+        filter: &Filter,
+        page: PageReq,
+        now: Timestamp,
+    ) -> impl Future<Output = Vec<ThreadSummary>> + Send;
 
     /// The best `k` of `window` by full-text relevance to `filter`, best first, each with a
     /// bm25 score where higher is better.
@@ -30,12 +41,12 @@ pub trait Source {
     /// Empty when the filter has no text term: there is nothing to rank by. The cost is
     /// bounded by `window`, not by how many messages a common word hits.
     fn top(
-        &self,
+        &mut self,
         filter: &Filter,
         k: usize,
         window: &[ThreadId],
         now: Timestamp,
-    ) -> Vec<(ThreadSummary, f64)>;
+    ) -> impl Future<Output = Vec<(ThreadSummary, f64)>> + Send;
 }
 
 /// The first `limit` rows, newest first.

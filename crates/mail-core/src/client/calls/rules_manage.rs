@@ -28,7 +28,8 @@ impl RulesManage<'_> {
 
     /// `crate::rules::manage::delete`.
     pub async fn delete(&self, rule: &Rule) -> Result<(), CallError> {
-        crate::rules::manage::delete(self.0.store(), rule).await
+        crate::rules::manage::delete(self.0.store(), rule)
+            .await
             .map_err(crate::client::CallError::from)
     }
 
@@ -39,7 +40,8 @@ impl RulesManage<'_> {
 
     /// `crate::rules::manage::listed`.
     pub async fn listed(&self, account: AccountId) -> Result<Vec<ListedRule>, CallError> {
-        crate::rules::manage::listed(self.0.store(), account).await
+        crate::rules::manage::listed(self.0.store(), account)
+            .await
             .map_err(crate::client::CallError::from)
     }
 
@@ -50,19 +52,27 @@ impl RulesManage<'_> {
         filter: Filter,
         now: Timestamp,
     ) -> Result<u64, CallError> {
-        crate::rules::manage::matching(self.0.store(), account, filter, now).await
+        crate::rules::manage::matching(self.0.store(), account, filter, now)
+            .await
             .map_err(crate::client::CallError::from)
     }
 
     /// `crate::rules::manage::reorder`.
-    pub async fn reorder(&self, account: AccountId, id: RuleId, step: Step) -> Result<(), CallError> {
-        crate::rules::manage::reorder(self.0.store(), account, id, step).await
+    pub async fn reorder(
+        &self,
+        account: AccountId,
+        id: RuleId,
+        step: Step,
+    ) -> Result<(), CallError> {
+        crate::rules::manage::reorder(self.0.store(), account, id, step)
+            .await
             .map_err(crate::client::CallError::from)
     }
 
     /// `crate::rules::manage::restore`.
     pub async fn restore(&self, rule: &Rule) -> Result<(), CallError> {
-        crate::rules::manage::restore(self.0.store(), rule).await
+        crate::rules::manage::restore(self.0.store(), rule)
+            .await
             .map_err(crate::client::CallError::from)
     }
 
@@ -73,7 +83,8 @@ impl RulesManage<'_> {
         now: Timestamp,
         report: &(dyn Fn(usize) + Sync),
     ) -> Result<crate::arrival::Arrived, CallError> {
-        crate::rules::manage::run(self.0.store(), rule, now, report).await
+        crate::rules::manage::run(self.0.store(), rule, now, report)
+            .await
             .map_err(crate::client::CallError::from)
     }
 
@@ -84,13 +95,15 @@ impl RulesManage<'_> {
         draft: &Draft,
         zone: &jiff::tz::TimeZone,
     ) -> Result<Rule, crate::client::saved::SaveError> {
-        crate::rules::manage::save(self.0.store(), account, draft, zone).await
+        crate::rules::manage::save(self.0.store(), account, draft, zone)
+            .await
             .map_err(crate::client::saved::SaveError::from)
     }
 
     /// `crate::rules::manage::switch`.
     pub async fn switch(&self, rule: &Rule, state: RuleState) -> Result<(), CallError> {
-        crate::rules::manage::switch(self.0.store(), rule, state).await
+        crate::rules::manage::switch(self.0.store(), rule, state)
+            .await
             .map_err(crate::client::CallError::from)
     }
 }

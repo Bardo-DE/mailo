@@ -230,7 +230,12 @@ impl Source for Scoped<'_> {
             .await
     }
 
-    async fn listed(&mut self, filter: &Filter, page: PageReq, now: Timestamp) -> Vec<ThreadSummary> {
+    async fn listed(
+        &mut self,
+        filter: &Filter,
+        page: PageReq,
+        now: Timestamp,
+    ) -> Vec<ThreadSummary> {
         let narrowed = self.narrow(filter);
         StoreSource(&mut *self.read)
             .listed(&narrowed, page, now)

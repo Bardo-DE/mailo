@@ -9,6 +9,7 @@
 use crate::message::MessageError;
 use mail_logic::receipt::ReceiptState;
 
+use crate::compose::{bytes_of, committed, identity_of, message_of};
 use crate::error::CoreError;
 use crate::error::Logged;
 use crate::runtime::reading;
@@ -16,7 +17,6 @@ use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::mime::{Human, OriginalHeaders, Reporting, Words};
 use mail_domain::*;
-use crate::compose::{bytes_of, committed, identity_of, message_of};
 use mail_store::{Reads, Write};
 
 /// What [`answer`] did.

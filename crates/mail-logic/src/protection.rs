@@ -16,7 +16,7 @@ use mail_domain::{
 ///
 /// The command line asks on the terminal; the window asks in the window; a test
 /// answers from a table. Nothing is asked for a key that has no passphrase.
-pub type Ask<'a> = &'a dyn Fn(Fingerprint) -> Option<String>;
+pub type Ask<'a> = &'a (dyn Fn(Fingerprint) -> Option<String> + Sync);
 
 /// The [`Ask`] that never has an answer: for callers with nobody to ask.
 pub fn no_passphrase(_: Fingerprint) -> Option<String> {

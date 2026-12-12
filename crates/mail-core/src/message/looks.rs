@@ -91,7 +91,10 @@ async fn snapshot(store: &Store) -> Option<mail_store::Read> {
 
 /// The message `id`, or `None` after saying why there is none.
 async fn message_of(reads: &mut impl Reads, id: MessageId, doing: &str) -> Option<Message> {
-    crate::read::message(reads, id).await.or_log(doing).flatten()
+    crate::read::message(reads, id)
+        .await
+        .or_log(doing)
+        .flatten()
 }
 
 impl std::fmt::Debug for Looks {
@@ -291,15 +294,13 @@ impl Looks {
         let Some(mut read) = snapshot(store).await else {
             return Vec::new();
         };
-        crate::read::each(key, async |(message, body)| {
+        let mut receipts = Vec::with_capacity(key.len());
+        for (message, body) in key {
             let standing = self.read_receipt(&mut read, *message).await;
             held(&self.receipts).put(*message, (*body, standing.clone()));
-            standing
-        })
-        .await
-        .into_iter()
-        .flatten()
-        .collect()
+            receipts.extend(standing);
+        }
+        receipts
     }
 
     /// The standing as the store holds it now, kept under the body the message has: for after an
@@ -384,13 +385,10 @@ impl Looks {
             .flatten();
         let post = match loaded {
             Some(loaded) => {
-                let messages: Vec<Message> = crate::read::each(loaded.messages, async |id| {
-                    message_of(&mut read, id, "a message could not be read").await
-                })
-                .await
-                .into_iter()
-                .flatten()
-                .collect();
+                let mut messages: Vec<Message> = Vec::with_capacity(loaded.messages.len());
+                for id in loaded.messages {
+                    messages.extend(message_of(&mut read, id, "a message could not be read").await);
+                }
                 match mail_logic::conversation::reply_target(&messages) {
                     // Only stored bytes are read: a message whose body is not here names nothing.
                     Some(target) => crate::compose::list_post(&mut read, target)
@@ -410,7 +408,9 @@ impl Looks {
         self.count(Read::List);
         // Only stored bytes are read: a message whose body is not here is skipped, never fetched.
         // A thread with no message to find offers nothing.
-        let found = crate::unsubscribe::find(reads, *thread.as_uuid()).await.ok()?;
+        let found = crate::unsubscribe::find(reads, *thread.as_uuid())
+            .await
+            .ok()?;
         // A message with no sender is no mailing list's: there is no one to name the list by.
         let sender = message_of(reads, found.message, "a message could not be read")
             .await?

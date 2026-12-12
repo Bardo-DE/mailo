@@ -146,9 +146,12 @@ async fn to_offers_a_group_by_a_word_of_its_name_and_not_one_of_nobody() {
         Home::Local,
     );
     contact::put_group(&mut write, &family).await.unwrap();
-    contact::put_group(&mut write, &group("fam-2", "Family nobody", &[], Home::Local))
-        .await
-        .unwrap();
+    contact::put_group(
+        &mut write,
+        &group("fam-2", "Family nobody", &[], Home::Local),
+    )
+    .await
+    .unwrap();
     contact::put_group(
         &mut write,
         &group("fam-3", "Family unknown", &[NOBODY], Home::Local),

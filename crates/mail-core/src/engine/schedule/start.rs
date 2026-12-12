@@ -1,7 +1,6 @@
 //! Where each account's link begins, and how the set of links follows the set of accounts.
 
 use crate::runtime::Logged;
-use crate::runtime::pass::reading;
 use crate::runtime::fetch::{Link, Live};
 use jiff::Timestamp;
 use mail_domain::AccountId;
@@ -16,45 +15,65 @@ use std::time::Duration;
 /// store from before that record has. The stamp moves as a pass ingests, so it says progress
 /// rather than a pass that ran to its end, and is only the fallback.
 pub async fn last_synced(store: &Store, account: &AccountId) -> Option<Timestamp> {
-    let finished = reading(store, async |read| account::passes(read, account).await)
+    let finished = passes_of(store, account)
         .await
         .or_log("how the account's last pass ended could not be read")
         .flatten()
         .and_then(|passes| passes.finished);
     match finished {
         Some(finished) => Some(finished),
-        None => reading(store, async |read| sync::last_synced(read, account).await)
+        None => stamp_of(store, account)
             .await
             .or_log("when the account last synced could not be read")
             .flatten(),
     }
 }
 
+async fn passes_of(
+    store: &Store,
+    account: &AccountId,
+) -> Result<Option<account::Passes>, mail_store::StoreError> {
+    let mut read = store.read().await?;
+    account::passes(&mut read, account).await
+}
+
+async fn stamp_of(
+    store: &Store,
+    account: &AccountId,
+) -> Result<Option<Timestamp>, mail_store::StoreError> {
+    let mut read = store.read().await?;
+    sync::last_synced(&mut read, account).await
+}
+
 /// Whether the store holds anything of `account`'s: a cursor, or mail that an import left
 /// without one.
 async fn has_mail(store: &Store, account: &AccountId, now: Timestamp) -> bool {
-    let counted = reading(store, async |read| {
-        let mut found = false;
-        for path in ["INBOX", JMAP_ALL] {
-            let mailbox = MailboxRef {
-                account: account.clone(),
-                path: path.to_owned(),
-            };
-            found = found || sync::cursor(read, &mailbox).await?.is_some();
-        }
-        if found {
-            return Ok(true);
-        }
-        let scope = Scope {
-            account: Some(account.clone()),
-            place: Place::Everywhere,
-        };
-        Ok(mail_store::filter::count(read, &Filter::All, &scope, now).await? > 0)
-    })
-    .await;
-    counted
+    holds_mail(store, account, now)
+        .await
         .or_log("the account's mail could not be read")
         .unwrap_or(false)
+}
+
+async fn holds_mail(
+    store: &Store,
+    account: &AccountId,
+    now: Timestamp,
+) -> Result<bool, mail_store::StoreError> {
+    let mut read = store.read().await?;
+    for path in ["INBOX", JMAP_ALL] {
+        let mailbox = MailboxRef {
+            account: account.clone(),
+            path: path.to_owned(),
+        };
+        if sync::cursor(&mut read, &mailbox).await?.is_some() {
+            return Ok(true);
+        }
+    }
+    let scope = Scope {
+        account: Some(account.clone()),
+        place: Place::Everywhere,
+    };
+    Ok(mail_store::filter::count(&mut read, &Filter::All, &scope, now).await? > 0)
 }
 
 /// The link an account begins at: knowing nothing, or resting after an earlier window's pass.
@@ -89,9 +108,11 @@ pub async fn initial(
     accounts: &[(AccountId, Duration)],
     now: Timestamp,
 ) -> BTreeMap<AccountId, Link> {
-    futures_util::future::join_all(accounts.iter().map(async |(id, _)| {
-        (id.clone(), probe(store, id, now).await)
-    }))
+    futures_util::future::join_all(
+        accounts
+            .iter()
+            .map(async |(id, _)| (id.clone(), probe(store, id, now).await)),
+    )
     .await
     .into_iter()
     .collect()

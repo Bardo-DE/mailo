@@ -54,20 +54,12 @@ async fn thread_index(
     account: &AccountId,
     batch: &[Gather<'_>],
 ) -> Result<ThreadIndex, StoreError> {
-    let held = crate::read::each(
-        batch.iter().filter_map(|item| item.remote),
-        async |remote| {
-            Ok::<_, StoreError>(
-                remote::thread_id_of(write, account, remote)
-                    .await?
-                    .map(|thrid| (remote.clone(), thrid)),
-            )
-        },
-    )
-    .await
-    .into_iter()
-    .collect::<Result<Vec<_>, _>>()?;
-    let provider_of: HashMap<RemoteRef, String> = held.into_iter().flatten().collect();
+    let mut provider_of: HashMap<RemoteRef, String> = HashMap::new();
+    for remote in batch.iter().filter_map(|item| item.remote) {
+        if let Some(thrid) = remote::thread_id_of(write, account, remote).await? {
+            provider_of.insert(remote.clone(), thrid);
+        }
+    }
     // Each thread id once: several messages of a conversation arrive in one batch.
     let thrids: Vec<String> = provider_of
         .values()
@@ -75,7 +67,8 @@ async fn thread_index(
         .collect::<std::collections::BTreeSet<_>>()
         .into_iter()
         .collect();
-    let rfc_ids: Vec<RfcMessageId> = ThreadIndex::rfc_ids_asked(batch.iter().map(|item| item.parsed));
+    let rfc_ids: Vec<RfcMessageId> =
+        ThreadIndex::rfc_ids_asked(batch.iter().map(|item| item.parsed));
     let known = message::threads_known(write, account, &rfc_ids, &thrids).await?;
     Ok(ThreadIndex {
         by_rfc_id: known.by_rfc_id,

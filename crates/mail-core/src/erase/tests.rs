@@ -358,10 +358,7 @@ async fn deleting_now_erases_once_the_move_has_landed() {
         sweep(&store, &accounts_of(&store).await, &policy, later(1)).await,
         vec![id(3)]
     );
-    assert!(
-        holds(&store, 1).await,
-        "what was there already went too"
-    );
+    assert!(holds(&store, 1).await, "what was there already went too");
 }
 
 /// A message trashed, restored and trashed again between two sweeps starts its time again: the

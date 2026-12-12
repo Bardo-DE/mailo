@@ -22,7 +22,8 @@ impl Query for Paces {
 
     /// A pass finished is a write that touches its account.
     fn reads(&self, changed: &Changed) -> bool {
-        self.0.iter().any(|id| changed.topics.accounts.contains(id)) || changed.touches(Watch::CLOCK)
+        self.0.iter().any(|id| changed.topics.accounts.contains(id))
+            || changed.touches(Watch::CLOCK)
     }
 
     async fn run(
@@ -30,9 +31,10 @@ impl Query for Paces {
         read: &mut Read,
         _now: Timestamp,
     ) -> Result<Vec<(AccountId, Pace)>, ClientError> {
-        Ok(crate::read::each(self.0.iter(), async |account| {
-            (account.clone(), pace_of(read, account).await)
-        })
-        .await)
+        let mut paces = Vec::with_capacity(self.0.len());
+        for account in &self.0 {
+            paces.push((account.clone(), pace_of(read, account).await));
+        }
+        Ok(paces)
     }
 }

@@ -105,7 +105,7 @@ impl crate::mail::AccountOps<'_> {
 
     /// Every account, with what each one still needs. See [`list`].
     pub async fn list(&self) -> Result<Vec<Listed>, CoreError> {
-        list(self.0.store(), &self.0.roster()?, &self.0.vault()).await
+        list(self.0.store(), &self.0.roster().await?, &self.0.vault()).await
     }
 
     /// Remove `account` and everything kept of it here. See [`remove`].
@@ -1083,7 +1083,11 @@ mod tests {
         .unwrap();
         assert_eq!(testing::count(&store, Table::Account).await, 1);
         let mut read = store.read().await.unwrap();
-        let id = mail_store::account::list(&mut read).await.unwrap().remove(0).id;
+        let id = mail_store::account::list(&mut read)
+            .await
+            .unwrap()
+            .remove(0)
+            .id;
         assert!(
             mail_store::account::caps(&mut read, &id)
                 .await

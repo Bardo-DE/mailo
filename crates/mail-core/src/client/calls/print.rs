@@ -28,7 +28,8 @@ impl Print<'_> {
         pages: Pages,
         clock: HourCycle,
     ) -> Result<Printed, CallError> {
-        crate::html_document::document(self.0.store(), id, zone, now, pages, clock).await
+        crate::html_document::document(self.0.store(), id, zone, now, pages, clock)
+            .await
             .map_err(crate::client::CallError::from)
     }
 
@@ -41,7 +42,8 @@ impl Print<'_> {
         options: &Options<'_>,
         pictures: Option<&Pictures<'_>>,
     ) -> Result<Printed, CallError> {
-        crate::html_document::document_with(self.0.store(), id, zone, now, options, pictures).await
+        crate::html_document::document_with(self.0.store(), id, zone, now, options, pictures)
+            .await
             .map_err(crate::client::CallError::from)
     }
 }

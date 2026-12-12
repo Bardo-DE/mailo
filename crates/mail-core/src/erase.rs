@@ -46,7 +46,13 @@ pub enum Settled {
 /// Only a message whose place the server has confirmed is erased, or one wholly here
 /// (`local`: its account has no server). A message marked by Delete is erased at once only
 /// while Delete still means "now" and only from Trash; otherwise it waits like any other.
-pub fn due(policy: &Policy, binned: &Binned, settled: Settled, local: bool, now: Timestamp) -> bool {
+pub fn due(
+    policy: &Policy,
+    binned: &Binned,
+    settled: Settled,
+    local: bool,
+    now: Timestamp,
+) -> bool {
     let confirmed = match settled {
         Settled::Yes => true,
         Settled::Unplaced => local,
@@ -75,30 +81,25 @@ pub fn due(policy: &Policy, binned: &Binned, settled: Settled, local: bool, now:
 /// it, or an address on the server.
 async fn settled(reads: &mut impl Reads, binned: &[Binned]) -> Result<Vec<Settled>, StoreError> {
     let threads: BTreeSet<ThreadId> = binned.iter().map(|one| one.thread).collect();
-    let waiting: HashSet<MessageId> = crate::read::each(threads, async |thread| {
-        mail_store::outbox::pending_for_thread(reads, thread).await
-    })
-    .await
-    .into_iter()
-    .collect::<Result<Vec<_>, _>>()?
-    .into_iter()
-    .flatten()
-    .map(|pending| pending.message)
-    .collect();
-    let addressed = crate::read::each(binned, async |one| {
-        mail_store::remote::is_addressed(reads, one.message).await
-    })
-    .await
-    .into_iter()
-    .collect::<Result<Vec<_>, _>>()?;
+    let mut pending = Vec::new();
+    for thread in threads {
+        pending.extend(mail_store::outbox::pending_for_thread(reads, thread).await?);
+    }
+    let waiting: HashSet<MessageId> = pending.into_iter().map(|pending| pending.message).collect();
+    let mut addressed = Vec::with_capacity(binned.len());
+    for one in binned {
+        addressed.push(mail_store::remote::is_addressed(reads, one.message).await?);
+    }
     Ok(binned
         .iter()
         .zip(addressed)
-        .map(|(one, addressed)| match (waiting.contains(&one.message), addressed) {
-            (true, _) => Settled::Pending,
-            (false, true) => Settled::Yes,
-            (false, false) => Settled::Unplaced,
-        })
+        .map(
+            |(one, addressed)| match (waiting.contains(&one.message), addressed) {
+                (true, _) => Settled::Pending,
+                (false, true) => Settled::Yes,
+                (false, false) => Settled::Unplaced,
+            },
+        )
         .collect())
 }
 
@@ -145,11 +146,16 @@ pub async fn sweep(
     };
     futures_util::stream::iter(by_thread)
         .then(|(thread, messages)| async move {
-            crate::act::written(store, "a deletion could not be applied", async |write| {
-                crate::act::destroy_messages(write, thread, messages).await
-            })
-            .await
-            .flatten()
+            let destroyed = async {
+                let mut write = store.write().await?;
+                let destroyed = crate::act::destroy_messages(&mut write, thread, messages).await?;
+                write.commit().await?;
+                Ok::<_, StoreError>(destroyed)
+            };
+            destroyed
+                .await
+                .or_log("a deletion could not be applied")
+                .flatten()
         })
         .collect::<Vec<Option<Vec<MessageId>>>>()
         .await

@@ -23,18 +23,22 @@ impl super::signature::SignatureCalls<'_> {
 
     /// `crate::signature::create`.
     pub async fn create(&self, identity: IdentityId, name: &str) -> Result<Signature, CallError> {
-        crate::signature::create(self.0.store(), identity, name).await
+        crate::signature::create(self.0.store(), identity, name)
+            .await
             .map_err(crate::client::CallError::from)
     }
 
     /// `crate::signature::write`.
     pub async fn write(&self, id: SignatureId, doc: &Doc) -> Result<Signature, CallError> {
-        crate::signature::write(self.0.store(), id, doc).await.map_err(crate::client::CallError::from)
+        crate::signature::write(self.0.store(), id, doc)
+            .await
+            .map_err(crate::client::CallError::from)
     }
 
     /// `crate::signature::rename`.
     pub async fn rename(&self, id: SignatureId, name: &str) -> Result<Signature, CallError> {
-        crate::signature::rename(self.0.store(), id, name).await
+        crate::signature::rename(self.0.store(), id, name)
+            .await
             .map_err(crate::client::CallError::from)
     }
 
@@ -45,12 +49,15 @@ impl super::signature::SignatureCalls<'_> {
         purpose: SignatureUse,
         default: IsDefault,
     ) -> Result<Signature, CallError> {
-        crate::signature::make_default(self.0.store(), id, purpose, default).await
+        crate::signature::make_default(self.0.store(), id, purpose, default)
+            .await
             .map_err(crate::client::CallError::from)
     }
 
     /// `crate::signature::delete`.
     pub async fn delete(&self, id: SignatureId) -> Result<Signature, CallError> {
-        crate::signature::delete(self.0.store(), id).await.map_err(crate::client::CallError::from)
+        crate::signature::delete(self.0.store(), id)
+            .await
+            .map_err(crate::client::CallError::from)
     }
 }

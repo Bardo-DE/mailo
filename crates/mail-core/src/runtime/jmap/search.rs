@@ -19,10 +19,8 @@ impl JmapEngine {
         &self,
         found: &[RemoteRef],
     ) -> Result<Vec<(RemoteRef, mail_domain::MessageId)>, RuntimeError> {
-        Ok(crate::runtime::pass::reading(&self.store, async |read| {
-            remote::held_at(read, &self.account, found).await
-        })
-        .await?)
+        let mut read = self.store.read().await?;
+        Ok(remote::held_at(&mut read, &self.account, found).await?)
     }
 
     /// Search the server for `filter`, and keep what it finds here.
@@ -96,10 +94,9 @@ impl JmapEngine {
             Whole::Never,
         )
         .await?;
-        crate::runtime::pass::writing(&self.store, async |write| {
-            message::mark_found(write, &self.account, &report.arrived, now).await
-        })
-        .await?;
+        let mut write = self.store.write().await?;
+        message::mark_found(&mut write, &self.account, &report.arrived, now).await?;
+        write.commit().await?;
         let mut hits = ServerHits {
             fetched: report.arrived.len(),
             more: page
@@ -107,12 +104,7 @@ impl JmapEngine {
                 .map_or(0, |total| total.saturating_sub(found.len() as u64)),
             ..ServerHits::default()
         };
-        hits.hold(
-            self.held_at(&found)
-                .await?
-                .into_iter()
-                .map(|(_, id)| id),
-        );
+        hits.hold(self.held_at(&found).await?.into_iter().map(|(_, id)| id));
         Ok(Searched::Found(hits))
     }
 }

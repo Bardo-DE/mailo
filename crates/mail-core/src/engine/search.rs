@@ -18,7 +18,7 @@ use mail_proto::backend::{Found, ImapBackend};
 use mail_proto::search::imap::{ImapCtx, ImapPlan};
 use mail_proto::search::{Asked, graph, imap};
 use mail_proto::{Backend, ProtoOutcome};
-use mail_store::{folder, message, remote};
+use mail_store::{message, remote};
 use tokio_util::sync::CancellationToken;
 
 impl AccountEngine<ImapBackend> {
@@ -34,7 +34,7 @@ impl AccountEngine<ImapBackend> {
         now: Timestamp,
     ) -> Result<Searched, RuntimeError> {
         let folders: Vec<mail_domain::Folder> = self
-            .read(async |read| folder::list(read, &self.account).await)
+            .folders_listed()
             .await?
             .into_iter()
             .map(|stored| stored.folder)
@@ -96,7 +96,8 @@ impl AccountEngine<ImapBackend> {
                         flag_colors,
                         label_names,
                     };
-                    self.keep_found(&mailbox, items, said, now, &mut hits).await?;
+                    self.keep_found(&mailbox, items, said, now, &mut hits)
+                        .await?;
                 }
             }
             hits.hold(self.held(&remotes).await?);
@@ -218,7 +219,8 @@ impl<B: Backend> AccountEngine<B> {
                 label_names: Vec::new(),
             };
             if !items.is_empty() {
-                self.keep_found(&mailbox, items, said, now, &mut hits).await?;
+                self.keep_found(&mailbox, items, said, now, &mut hits)
+                    .await?;
             }
         }
         let every: Vec<RemoteRef> = found.hits.iter().map(|h| h.remote.clone()).collect();
@@ -228,9 +230,9 @@ impl<B: Backend> AccountEngine<B> {
 
     /// Of `remotes`, those that name nothing held here.
     async fn not_held(&self, remotes: &[RemoteRef]) -> Result<Vec<RemoteRef>, RuntimeError> {
-        let held = self
-            .read(async |read| remote::held_at(read, &self.account, remotes).await)
-            .await?;
+        let mut read = self.store.read().await?;
+        let held = remote::held_at(&mut read, &self.account, remotes).await?;
+        drop(read);
         Ok(remotes
             .iter()
             .filter(|r| !held.iter().any(|(h, _)| h == *r))
@@ -243,8 +245,8 @@ impl<B: Backend> AccountEngine<B> {
         &self,
         remotes: &[RemoteRef],
     ) -> Result<Vec<mail_domain::MessageId>, RuntimeError> {
-        Ok(self
-            .read(async |read| remote::held_at(read, &self.account, remotes).await)
+        let mut read = self.store.read().await?;
+        Ok(remote::held_at(&mut read, &self.account, remotes)
             .await?
             .into_iter()
             .map(|(_, id)| id)
@@ -264,8 +266,9 @@ impl<B: Backend> AccountEngine<B> {
         // report it to.
         let stored = self.absorb_headers(mailbox, items, said, now).await?;
         let new: Vec<_> = first_stored(&stored.patch).collect();
-        self.write(async |write| message::mark_found(write, &self.account, &new, now).await)
-            .await?;
+        let mut write = self.store.write().await?;
+        message::mark_found(&mut write, &self.account, &new, now).await?;
+        write.commit().await?;
         hits.fetched += new.len();
         Ok(())
     }

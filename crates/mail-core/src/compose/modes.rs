@@ -215,15 +215,17 @@ pub async fn redirect(
             address: stored.plan.address,
         }));
     }
-    let bytes = sent_bytes_of(write, &original).await.map_err(|why| match why {
-        CoreError::Message(MessageError::NotDownloaded) => {
-            CoreError::from(MessageError::NotDownloaded)
-        }
-        CoreError::Draft(DraftError::RebuiltFromParts) => {
-            CoreError::from(DraftError::RebuiltNotRedirected)
-        }
-        other => other,
-    })?;
+    let bytes = sent_bytes_of(write, &original)
+        .await
+        .map_err(|why| match why {
+            CoreError::Message(MessageError::NotDownloaded) => {
+                CoreError::from(MessageError::NotDownloaded)
+            }
+            CoreError::Draft(DraftError::RebuiltFromParts) => {
+                CoreError::from(DraftError::RebuiltNotRedirected)
+            }
+            other => other,
+        })?;
     let reached: Vec<Address> = original.to.iter().chain(&original.cc).cloned().collect();
     let addressed = identity_addressed(write, account.clone(), &reached).await;
     let identity = identity_of(write, account.clone(), addressed).await?;
@@ -247,7 +249,9 @@ pub async fn redirect(
         now + grace,
         super::freeze::Ids::generate(),
     );
-    crate::write::commit(write, &commit).await.map_err(committed)?;
+    crate::write::commit(write, &commit)
+        .await
+        .map_err(committed)?;
     Ok(Redirected {
         to: post.rcpt_to,
         account,

@@ -26,7 +26,8 @@ impl SmimeCerts<'_> {
         cert: &SmimeCert,
         with_secret: WithSecret,
     ) -> Result<(), crate::client::protect::SmimeError> {
-        crate::smime::certs::delete(self.0.store(), secrets, cert, with_secret).await
+        crate::smime::certs::delete(self.0.store(), secrets, cert, with_secret)
+            .await
             .map_err(crate::client::protect::SmimeError::from)
     }
 
@@ -38,13 +39,18 @@ impl SmimeCerts<'_> {
         password: &dyn Fn() -> Option<String>,
         now: Timestamp,
     ) -> Result<Vec<Imported>, crate::client::protect::SmimeError> {
-        crate::smime::certs::import(self.0.store(), secrets, bytes, password, now).await
+        crate::smime::certs::import(self.0.store(), secrets, bytes, password, now)
+            .await
             .map_err(crate::client::protect::SmimeError::from)
     }
 
     /// `crate::smime::certs::restore`.
-    pub async fn restore(&self, cert: &SmimeCert) -> Result<(), crate::client::protect::SmimeError> {
-        crate::smime::certs::restore(self.0.store(), cert).await
+    pub async fn restore(
+        &self,
+        cert: &SmimeCert,
+    ) -> Result<(), crate::client::protect::SmimeError> {
+        crate::smime::certs::restore(self.0.store(), cert)
+            .await
             .map_err(crate::client::protect::SmimeError::from)
     }
 
@@ -54,7 +60,8 @@ impl SmimeCerts<'_> {
         fingerprint: Fingerprint,
         trust: KeyTrust,
     ) -> Result<(), crate::client::protect::SmimeError> {
-        crate::smime::certs::trust(self.0.store(), fingerprint, trust).await
+        crate::smime::certs::trust(self.0.store(), fingerprint, trust)
+            .await
             .map_err(crate::client::protect::SmimeError::from)
     }
 }

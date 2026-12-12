@@ -38,9 +38,7 @@ use tokio_util::sync::CancellationToken;
 
 /// Run one account's pass: the signature of `crate::SyncOps::run_due`.
 pub type Pass = Arc<
-    dyn Fn(Arc<Store>, Timestamp, AccountId, Hooks) -> Result<Vec<PassEnd>, String>
-        + Send
-        + Sync,
+    dyn Fn(Arc<Store>, Timestamp, AccountId, Hooks) -> Result<Vec<PassEnd>, String> + Send + Sync,
 >;
 
 /// Hold one connection of a watch: the signature of `crate::SyncOps::listen`.
@@ -57,17 +55,20 @@ pub type Listen = Arc<
 >;
 
 /// Which accounts the server can push to: the signature of `crate::sync::live::pushing`.
-pub type Pushers = Arc<dyn Fn(&Store, &Accounts) -> Vec<AccountId> + Send + Sync>;
+pub type Pushers =
+    Arc<dyn for<'a> Fn(&'a Store, &'a Accounts) -> Local<'a, Vec<AccountId>> + Send + Sync>;
 
 /// The accounts whose server pushes, as the store keeps them: what a program's [`Seams`] say.
 pub fn pushers() -> Pushers {
-    Arc::new(crate::sync::live::pushing)
+    fn pushing<'a>(store: &'a Store, accounts: &'a Accounts) -> Local<'a, Vec<AccountId>> {
+        Box::pin(crate::sync::live::pushing(store, accounts))
+    }
+    Arc::new(pushing)
 }
 
 /// Fetch one folder now: the signature of `crate::SyncOps::folder_now`.
-pub type FetchFolder = Arc<
-    dyn Fn(Arc<Store>, AccountId, &str, Timestamp) -> Result<PassEnd, String> + Send + Sync,
->;
+pub type FetchFolder =
+    Arc<dyn Fn(Arc<Store>, AccountId, &str, Timestamp) -> Result<PassEnd, String> + Send + Sync>;
 
 /// Whether the notices speak, and whose new mail they say: the settings as they stand, handed to a
 /// pass that runs on a thread of the client's, which cannot read what the caller's settings are.
@@ -103,7 +104,7 @@ impl std::fmt::Debug for Announce {
 /// Say what each finished pass in `ends` stored, as `mailo watch` does
 /// (`crate::sync::watcher::told`). A message is an arrival only on the pass that first stores
 /// it, so a watch and a window running side by side seldom both announce one.
-fn announce(store: &Store, ends: &[PassEnd], on: &Announce, at: Timestamp) {
+async fn announce(store: &Store, ends: &[PassEnd], on: &Announce, at: Timestamp) {
     let speaks = *on
         .speaking
         .lock()
@@ -123,7 +124,9 @@ fn announce(store: &Store, ends: &[PassEnd], on: &Announce, at: Timestamp) {
             on.notifier.as_ref(),
             speaks.whom,
             at,
-        ) {
+        )
+        .await
+        {
             log::warn!(
                 "new mail for {} could not be announced: {why}",
                 report.address
@@ -214,12 +217,15 @@ pub(crate) struct Fetcher {
 }
 
 /// The accounts as the store and the person's settings have them now.
-fn read_accounts(config: Option<&std::path::Path>, store: &Store) -> Accounts {
+async fn read_accounts(config: Option<&std::path::Path>, store: &Store) -> Accounts {
     let settings = crate::gather::settings(config, Default::default());
-    crate::gather::accounts(store, &settings).unwrap_or_else(|why| {
-        log::warn!("the accounts could not be read: {why}");
-        Accounts::default()
-    })
+    match crate::gather::accounts(store, &settings).await {
+        Ok(accounts) => accounts,
+        Err(why) => {
+            log::warn!("the accounts could not be read: {why}");
+            Accounts::default()
+        }
+    }
 }
 
 impl Fetcher {
@@ -242,11 +248,11 @@ impl Fetcher {
 
     /// Find the accounts to fetch and where each one's link stands, and tell the scheduler. Reads
     /// the store, so it is called on the fetching thread and never on the caller's.
-    fn begin(&self, config: Option<&std::path::Path>, store: &Store, now: Timestamp) {
-        let accounts = read_accounts(config, store);
+    async fn begin(&self, config: Option<&std::path::Path>, store: &Store, now: Timestamp) {
+        let accounts = read_accounts(config, store).await;
         let every = crate::sync::due::intervals(&accounts);
-        let links = schedule::initial(store, &every, now);
-        let pushed = (self.seams.pushers)(store, &accounts);
+        let links = schedule::initial(store, &every, now).await;
+        let pushed = (self.seams.pushers)(store, &accounts).await;
         self.change(|fetched| {
             fetched.links = links;
             fetched.began = true;
@@ -284,10 +290,10 @@ impl Fetcher {
     }
 
     /// The accounts may have changed: tell the scheduler when they have.
-    pub(crate) fn accounts(&self, config: Option<&std::path::Path>, store: &Store) {
-        let accounts = read_accounts(config, store);
+    pub(crate) async fn accounts(&self, config: Option<&std::path::Path>, store: &Store) {
+        let accounts = read_accounts(config, store).await;
         let now = crate::sync::due::intervals(&accounts);
-        let pushed_now = (self.seams.pushers)(store, &accounts);
+        let pushed_now = (self.seams.pushers)(store, &accounts).await;
         let mut every = self.every.lock();
         let mut pushed = self.pushed.lock();
         if *every != now || *pushed != pushed_now {
@@ -396,10 +402,12 @@ impl Host for ClientHost {
         (self.fetcher().seams.daemon)()
     }
 
-    fn pushers(&self) -> Vec<AccountId> {
-        let fetcher = self.fetcher();
-        let accounts = read_accounts(self.shared.config_dir().as_deref(), self.shared.store());
-        (fetcher.seams.pushers)(self.shared.store(), &accounts)
+    fn pushers(&self) -> Local<'_, Vec<AccountId>> {
+        Box::pin(async move {
+            let accounts =
+                read_accounts(self.shared.config_dir().as_deref(), self.shared.store()).await;
+            (self.fetcher().seams.pushers)(self.shared.store(), &accounts).await
+        })
     }
 
     fn folder_in_flight(&self, account: &AccountId) -> bool {
@@ -451,14 +459,13 @@ impl Host for ClientHost {
                         wanted,
                         now: Some(started),
                     };
-                    let done = pass(store.clone(), started, this_account, hooks);
-                    if let (Some(on), Ok(ends)) = (&announcing, &done) {
-                        announce(&store, ends, on, started);
-                    }
-                    done
+                    pass(store, started, this_account, hooks)
                 })
                 .await
                 .unwrap_or_else(|e| Err(format!("the sync pass stopped: {e}")));
+            if let (Some(on), Ok(ends)) = (&announcing, &done) {
+                announce(&self.shared.store_arc(), ends, on, started).await;
+            }
             let offer = offer_of(&done, &account);
             if self.fetcher().state.borrow().offers.get(&account) != offer.as_ref() {
                 self.fetcher().change(|fetched| match offer {
@@ -518,10 +525,12 @@ impl Host for ClientHost {
 
 /// Fetching for `shared`, run until it is dropped: the scheduler, and the folders fetched on
 /// opening. `None` once it has been started already.
-pub(crate) fn run(shared: Arc<Shared>) -> Option<impl std::future::Future<Output = ()>> {
+pub(crate) async fn run(shared: Arc<Shared>) -> Option<impl std::future::Future<Output = ()>> {
     let fetcher = shared.fetcher()?;
     let (inbox, asked) = fetcher.inboxes.lock().take()?;
-    fetcher.begin(shared.config_dir().as_deref(), shared.store(), shared.now());
+    fetcher
+        .begin(shared.config_dir().as_deref(), shared.store(), shared.now())
+        .await;
     let links = fetcher.state.borrow().links.clone();
     let every = fetcher.every.lock().iter().cloned().collect();
     let tx = fetcher.tx.clone();
@@ -570,6 +579,16 @@ async fn folders(shared: Arc<Shared>, mut asked: UnboundedReceiver<FolderAsk>) {
     }
 }
 
+/// When the next send of `account` never yet tried is due after `after`.
+async fn next_due(
+    store: &Store,
+    account: &AccountId,
+    after: Timestamp,
+) -> Result<Option<Timestamp>, mail_store::StoreError> {
+    let mut read = store.read().await?;
+    mail_store::outbox::next_fresh(&mut read, account, after).await
+}
+
 /// Ask each account for a pass when a send in its outbox comes due: one queued for later, or
 /// held for Undo. Sends already due when fetching began go with the first pass.
 async fn outbox(shared: Arc<Shared>) {
@@ -590,19 +609,10 @@ async fn outbox(shared: Arc<Shared>) {
         let mut wait = OUTBOX_AT_MOST;
         for account in accounts {
             let after = *asked.entry(account.clone()).or_insert(began);
-            // Read off the thread the scheduler and its timers run on: a reader may be busy. An
-            // outbox that cannot be read now is said, and read again on the next look.
-            let store = shared.store_arc();
-            let asked_of = account.clone();
-            let read =
-                tokio::task::spawn_blocking(move || store.outbox_next(asked_of, after)).await;
-            let due = match read {
-                Ok(Ok(Some(due))) => due,
-                Ok(Ok(None)) => continue,
-                Ok(Err(why)) => {
-                    log::warn!("a send's time could not be read: {why}");
-                    continue;
-                }
+            // An outbox that cannot be read now is said, and read again on the next look.
+            let due = match next_due(shared.store(), &account, after).await {
+                Ok(Some(due)) => due,
+                Ok(None) => continue,
                 Err(why) => {
                     log::warn!("a send's time could not be read: {why}");
                     continue;

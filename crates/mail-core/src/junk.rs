@@ -18,13 +18,14 @@ pub async fn learn(
     messages: &[Message],
     judged: Judged,
 ) -> Result<usize, CoreError> {
-    let said = crate::read::each(messages, async |message| {
-        mail_store::junk::learn(write, &message.account, message.id, &words(message), judged).await
-    })
-    .await;
+    let mut said = Vec::with_capacity(messages.len());
+    for message in messages {
+        said.push(
+            mail_store::junk::learn(write, &message.account, message.id, &words(message), judged)
+                .await?,
+        );
+    }
     Ok(said
-        .into_iter()
-        .collect::<Result<Vec<_>, _>>()?
         .into_iter()
         .filter(|said| *said != Learned::Unchanged)
         .count())

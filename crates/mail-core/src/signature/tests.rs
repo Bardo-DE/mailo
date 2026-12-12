@@ -54,7 +54,8 @@ async fn two_accounts() -> (TempDir, Store, MessageId, IdentityId, IdentityId) {
     testing::add(&store, &account(), ME).await;
     testing::add(&store, &other_account(), ELSEWHERE).await;
     let here = testing::add_identity(&store, &account(), ME, IsDefault::Default).await;
-    let there = testing::add_identity(&store, &other_account(), ELSEWHERE, IsDefault::Default).await;
+    let there =
+        testing::add_identity(&store, &other_account(), ELSEWHERE, IsDefault::Default).await;
     use IsDefault::{Alternate, Default};
     for signature in [
         rich(here, "Work", "Ada at Work", Default, Default),

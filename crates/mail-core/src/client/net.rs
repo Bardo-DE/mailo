@@ -148,7 +148,8 @@ impl Net<'_> {
     /// Every account as a value, read now with the person's syncing choices as the program told
     /// the client where to find them.
     pub fn roster(&self) -> Result<mail_logic::accounts::Accounts, CallError> {
-        self.mail().roster().map_err(CallError::from)
+        let mail = self.mail();
+        Self::wait(&mail, mail.roster()).map_err(CallError::from)
     }
 
     /// Where secrets are kept, signing keys among them, as the program told the client.
@@ -445,7 +446,7 @@ impl Net<'_> {
     pub fn check_sign_in(&self, address: &str, now: Timestamp) -> Result<(), CallError> {
         let mail = self.mail();
         let secrets = mail.vault();
-        let accounts = mail.roster().map_err(CallError::from)?;
+        let accounts = Self::wait(&mail, mail.roster()).map_err(CallError::from)?;
         Self::wait(
             &mail,
             crate::sync::check_sign_in(&self.0.store_arc(), &accounts, address, secrets, now),

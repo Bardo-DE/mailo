@@ -229,11 +229,7 @@ async fn a_reminder_that_came_due_while_mailo_was_closed_comes_back_at_the_first
         },
         "it keeps the time it was due"
     );
-    assert_eq!(
-        next_due(&store).await,
-        None,
-        "nothing is waiting any more"
-    );
+    assert_eq!(next_due(&store).await, None, "nothing is waiting any more");
 }
 
 #[tokio::test]
@@ -246,11 +242,7 @@ async fn a_returned_conversation_leaves_the_top_when_archived_or_snoozed() {
     assert_eq!(returned_at(&store, day(1)).await.len(), 1);
 
     remind_on(&store, t, Op::SetSnooze(Snooze::Until(day(2))), day(1)).await;
-    assert_eq!(
-        returned_at(&store, day(1)).await.len(),
-        0,
-        "snoozed away"
-    );
+    assert_eq!(returned_at(&store, day(1)).await.len(), 0, "snoozed away");
     assert_eq!(
         returned_at(&store, day(2)).await.len(),
         1,

@@ -61,22 +61,6 @@ async fn acting_accounts(store: &Store) -> Accounts {
         .or_log_default("the accounts an op acts on could not be read")
 }
 
-/// Make one change in a write of its own, which is committed when `change` says it made one.
-/// `None`, with the reason logged, when the write could not be made or kept.
-async fn in_write<T: Send>(
-    store: &Store,
-    what: &str,
-    change: impl AsyncFnOnce(&mut mail_store::Write) -> Result<T, StoreError>,
-) -> Option<T> {
-    let made = async {
-        let mut write = store.write().await?;
-        let made = change(&mut write).await?;
-        write.commit().await?;
-        Ok::<_, StoreError>(made)
-    };
-    made.await.or_log(what)
-}
-
 impl Act for Perform {
     type Done = Performed;
 
@@ -94,20 +78,29 @@ impl Act for Perform {
                     Some((_, message)) => Target::Messages(vec![*message]),
                     None => Target::Threads(vec![thread]),
                 };
-                let undo = in_write(store, "an op could not be applied", async |write| {
-                    crate::act::perform_with(write, accounts, thread, target, op.clone()).await
-                })
-                .await??;
+                let undo = async {
+                    let mut write = store.write().await?;
+                    let undo =
+                        crate::act::perform_with(&mut write, accounts, thread, target, op.clone())
+                            .await?;
+                    write.commit().await?;
+                    Ok::<_, StoreError>(undo)
+                }
+                .await
+                .or_log("an op could not be applied")??;
                 Some((thread, op, undo))
             })
             .collect()
             .await;
         if then_erase && done.iter().any(|(_, op, _)| *op == Op::Trash) {
             let undos: Vec<Undo> = done.iter().map(|(_, _, undo)| undo.clone()).collect();
-            in_write(store, "what was trashed could not be marked", async |write| {
-                crate::erase::mark_deleted(write, &undos, now).await
-            })
-            .await;
+            async {
+                let mut write = store.write().await?;
+                crate::erase::mark_deleted(&mut write, &undos, now).await?;
+                write.commit().await
+            }
+            .await
+            .or_log("what was trashed could not be marked");
         }
         done
     }
@@ -132,11 +125,14 @@ impl Act for TakeBack {
         let accounts = &accounts;
         let asked: Vec<(Undo, bool)> = futures_util::stream::iter(self.0)
             .then(|undo| async move {
-                let back = in_write(store, "an undo could not be applied", async |write| {
-                    crate::act::take_back_with(write, accounts, &undo).await
-                })
+                let back = async {
+                    let mut write = store.write().await?;
+                    let back = crate::act::take_back_with(&mut write, accounts, &undo).await?;
+                    write.commit().await?;
+                    Ok::<_, StoreError>(back)
+                }
                 .await
-                .unwrap_or(false);
+                .or_log_default("an undo could not be applied");
                 (undo, back)
             })
             .collect()
@@ -161,10 +157,14 @@ impl Act for Destroy {
     async fn run(self, store: &Store, _now: Timestamp) -> Vec<MessageId> {
         futures_util::stream::iter(self.0)
             .filter_map(|thread| async move {
-                in_write(store, "a conversation could not be deleted", async |write| {
-                    crate::act::destroy(write, thread).await
-                })
-                .await?
+                async {
+                    let mut write = store.write().await?;
+                    let gone = crate::act::destroy(&mut write, thread).await?;
+                    write.commit().await?;
+                    Ok::<_, StoreError>(gone)
+                }
+                .await
+                .or_log("a conversation could not be deleted")?
             })
             .collect::<Vec<Vec<MessageId>>>()
             .await

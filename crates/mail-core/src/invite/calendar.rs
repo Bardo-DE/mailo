@@ -12,6 +12,7 @@
 //! is the answer to something the person asked for.
 
 use super::{product, raw_of};
+use crate::compose::message_of;
 use crate::error::{CoreError, Logged};
 use crate::invite::InviteError;
 use crate::message::MessageError;
@@ -21,7 +22,6 @@ use mail_accounts::calendar::Followed;
 use mail_domain::pim::ical::{self, PartStat, Standing};
 use mail_domain::pim::{Me, When};
 use mail_domain::{Attendance, EmailAddress, MessageId};
-use crate::compose::message_of;
 use mail_store::Reads;
 
 /// The event `message` holds, as a store takes it. With `attendance`, the reader's own line in

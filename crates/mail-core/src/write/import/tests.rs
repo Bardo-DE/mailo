@@ -98,7 +98,10 @@ async fn importing_twice_keeps_each_message_once_and_labels_only_grow() {
     );
     assert_eq!(
         held(&store, &local).await,
-        [("Subject 1".to_owned(), 2, 0), ("Subject 2".to_owned(), 0, 0)],
+        [
+            ("Subject 1".to_owned(), 2, 0),
+            ("Subject 2".to_owned(), 0, 0)
+        ],
         "two labels on a, none on b, and no server address on either"
     );
     let mut read = store.read().await.unwrap();
@@ -129,7 +132,10 @@ async fn an_imported_message_says_what_it_added() {
     let patch = imported(&store, &local, vec![a.clone()]).await;
 
     let mut read = store.read().await.unwrap();
-    let receipts = label::by_name(&mut read, &local, "Receipts").await.unwrap().unwrap();
+    let receipts = label::by_name(&mut read, &local, "Receipts")
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(
         patch.changes,
         [
@@ -148,6 +154,9 @@ async fn the_address_book_learns_from_imported_mail_once_per_message() {
     imported(&store, &local, vec![a]).await;
 
     let mut read = store.read().await.unwrap();
-    let heard = contact::get(&mut read, "sender@example.test").await.unwrap().unwrap();
+    let heard = contact::get(&mut read, "sender@example.test")
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(heard.received.count, 1);
 }

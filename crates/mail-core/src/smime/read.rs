@@ -201,10 +201,9 @@ async fn identities_for(
                 .is_ok_and(|cert| to.iter().any(|id| id.identifies(&cert)))
         })
         .collect();
-    crate::read::each(&addressed, async |record| {
-        identity_of(reads, secrets, record).await
-    })
-    .await
-    .into_iter()
-    .collect()
+    let mut identities = Vec::with_capacity(addressed.len());
+    for record in &addressed {
+        identities.push(identity_of(reads, secrets, record).await?);
+    }
+    Ok(identities)
 }

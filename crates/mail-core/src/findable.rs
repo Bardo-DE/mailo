@@ -139,16 +139,15 @@ pub async fn conversations(
     now: Timestamp,
 ) -> Result<Vec<Findable>, StoreError> {
     let accounts = mail_store::account::list(reads).await?;
-    let labels: HashMap<LabelId, String> = crate::read::each(&accounts, async |account| {
-        mail_store::label::list(reads, &account.id).await
-    })
-    .await
-    .into_iter()
-    .collect::<Result<Vec<_>, _>>()?
-    .into_iter()
-    .flatten()
-    .map(|label| (label.id, label.name))
-    .collect();
+    let mut labels: HashMap<LabelId, String> = HashMap::new();
+    for account in &accounts {
+        labels.extend(
+            mail_store::label::list(reads, &account.id)
+                .await?
+                .into_iter()
+                .map(|label| (label.id, label.name)),
+        );
+    }
     let mut found = Vec::new();
     let mut after = None;
     while found.len() < limit {

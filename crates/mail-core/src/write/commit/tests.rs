@@ -34,7 +34,10 @@ async fn seed() -> Seed {
     let identity =
         testing::add_identity(&store, &ada, "ada@example.test", IsDefault::Default).await;
     let thread = ThreadId::generate();
-    let records = [testing::record(&ada, thread, 1), testing::record(&ada, thread, 2)];
+    let records = [
+        testing::record(&ada, thread, 1),
+        testing::record(&ada, thread, 2),
+    ];
     testing::put(&store, &records).await;
     let held = testing::draft(&ada, identity, "hello", 100);
     let mut write = store.write().await.unwrap();
@@ -98,12 +101,21 @@ async fn run(seed: &Seed, commit_of: &Commit) -> Result<Written, CommitError> {
 
 async fn read_of(seed: &Seed, id: MessageId) -> ReadState {
     let mut read = seed.store.read().await.unwrap();
-    message::get(&mut read, id).await.unwrap().unwrap().record.read
+    message::get(&mut read, id)
+        .await
+        .unwrap()
+        .unwrap()
+        .record
+        .read
 }
 
 async fn state_of(seed: &Seed) -> SendState {
     let mut read = seed.store.read().await.unwrap();
-    draft::get(&mut read, seed.draft).await.unwrap().unwrap().state
+    draft::get(&mut read, seed.draft)
+        .await
+        .unwrap()
+        .unwrap()
+        .state
 }
 
 async fn reminder(seed: &Seed) -> Option<draft::Held> {

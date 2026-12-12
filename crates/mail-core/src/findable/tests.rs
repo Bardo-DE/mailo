@@ -3,10 +3,10 @@
 
 use super::*;
 use crate::support_tests::account;
-use mail_store::Store;
 use mail_domain::{
     Body, Change, ChangeId, Message, MessageId, MessageKey, Patch, ReadState, Star, ThreadId,
 };
+use mail_store::Store;
 use mail_store::contact::{self, Origin};
 
 fn at(minute: i64) -> Timestamp {
@@ -172,9 +172,14 @@ async fn a_contact_is_its_name_or_address_and_the_book_adds_its_other_words() {
     let url = "https://dav.example.test/book/";
     let href = format!("{url}ada.vcf");
     let mut write = store.write().await.expect("a write");
-    contact::put(&mut write, "ada@example.test", Some("Ada Lovelace"), &Origin::Manual)
-        .await
-        .expect("ada");
+    contact::put(
+        &mut write,
+        "ada@example.test",
+        Some("Ada Lovelace"),
+        &Origin::Manual,
+    )
+    .await
+    .expect("ada");
     contact::put(&mut write, "grace@example.test", None, &Origin::Manual)
         .await
         .expect("grace");

@@ -253,10 +253,9 @@ impl JmapEngine {
     /// The stored cursor, if this account has one.
     async fn cursor(&self) -> Result<Option<(String, String)>, RuntimeError> {
         let mailbox = self.mailbox();
-        let held = crate::runtime::pass::reading(&self.store, async |read| {
-            mail_store::sync::cursor(read, &mailbox).await
-        })
-        .await?;
+        let mut read = self.store.read().await?;
+        let held = mail_store::sync::cursor(&mut read, &mailbox).await?;
+        drop(read);
         Ok(match held {
             Some(SyncCursor::Jmap {
                 email_state,

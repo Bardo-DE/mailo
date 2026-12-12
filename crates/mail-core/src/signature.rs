@@ -219,7 +219,7 @@ pub async fn send_as(
     let had = crate::read::draft(write, draft)
         .await?
         .ok_or(StoreError::NotFound { what: "draft" })?;
-    let next = identity_of(write, &account, identity).await?;
+    let next = identity_of(write, account.clone(), identity).await?;
     if had.identity == next.id {
         return Ok(had);
     }

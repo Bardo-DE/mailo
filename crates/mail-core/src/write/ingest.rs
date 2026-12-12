@@ -11,8 +11,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use jiff::Timestamp;
 use mail_domain::{
-    AccountId, BlobHash, Change, ChangeId, Fetched, Label, LabelId, LabelOrigin, MailboxRole, Membership,
-    Message, MessageId, Patch, ReadState, RemoteRef, Row, ServerLabels, Star, ThreadId,
+    AccountId, BlobHash, Change, ChangeId, Fetched, Label, LabelId, LabelOrigin, MailboxRole,
+    Membership, Message, MessageId, Patch, ReadState, RemoteRef, Row, ServerLabels, Star, ThreadId,
     UidValidity,
 };
 use mail_domain::{Ingest, label_keyword};
@@ -116,7 +116,11 @@ pub(super) struct Done {
 }
 
 impl Done {
-    pub(super) fn record(&mut self, thread: Option<ThreadId>, changes: impl IntoIterator<Item = Change>) {
+    pub(super) fn record(
+        &mut self,
+        thread: Option<ThreadId>,
+        changes: impl IntoIterator<Item = Change>,
+    ) {
         self.threads.extend(thread);
         self.changes.extend(changes);
     }
@@ -247,7 +251,10 @@ pub(super) async fn put_messages(
     now: Timestamp,
     done: &mut Done,
 ) -> Result<Vec<Put>, StoreError> {
-    let records: Vec<Record> = messages.iter().map(|arrived| Record::from(*arrived)).collect();
+    let records: Vec<Record> = messages
+        .iter()
+        .map(|arrived| Record::from(*arrived))
+        .collect();
     let before = inbox_arrivals(write, account, messages).await?;
     let puts = message::put_all(write, &records, now).await?;
     for (arrived, put) in messages.iter().zip(&puts) {
@@ -400,9 +407,7 @@ impl Held {
 
     /// The message at `remote`, if one is held there.
     fn get(&self, remote: &RemoteRef) -> Option<&Stored> {
-        self.at
-            .get(remote)
-            .and_then(|id| self.messages.get(id))
+        self.at.get(remote).and_then(|id| self.messages.get(id))
     }
 }
 
@@ -525,7 +530,7 @@ async fn label_names(
             .collect();
         message::change_labels(write, &memberships).await?;
         done.record(
-            Some(stored.record.thread).filter(|_| !changes.is_empty()),
+            (!changes.is_empty()).then_some(stored.record.thread),
             changes,
         );
     }
@@ -602,7 +607,12 @@ async fn expunge(
         .collect();
     let roles = folder::roles(write, account).await?;
     let thread = Some(stored.record.thread);
-    match decide::after_expunge(stored.record.role, remote::mailbox_of(gone), &remaining, &roles) {
+    match decide::after_expunge(
+        stored.record.role,
+        remote::mailbox_of(gone),
+        &remaining,
+        &roles,
+    ) {
         Expunged::Delete => {
             remote::delete_messages(write, account, &[id], None).await?;
             done.record(thread, [Change::MessageDelete(id)]);

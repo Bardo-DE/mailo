@@ -30,7 +30,6 @@ mod search;
 use crate::engine::{AccountEngine, PartBudget};
 use crate::error::{CoreError, Logged};
 use crate::runtime::SyncReport;
-use crate::runtime::pass::{reading, writing};
 use crate::runtime::graph::read::{OverHttp, Reader};
 use crate::secrets::tokens::{self, Now};
 use crate::secrets::{ClientRegistry, Held, OAuthTokens, TokenSource, clients};
@@ -53,10 +52,15 @@ use std::sync::Arc;
 /// than as an error: the window can be opened before the first sync, and refusing to act at all
 /// would be worse than acting locally.
 pub async fn caps_of(store: &Store, id: AccountId) -> Option<AccountCaps> {
-    reading(store, async |read| account::caps(read, &id).await)
+    capabilities(store, &id)
         .await
         .or_log("the account's capabilities could not be read")
         .flatten()
+}
+
+async fn capabilities(store: &Store, id: &AccountId) -> Result<Option<AccountCaps>, StoreError> {
+    let mut read = store.read().await?;
+    account::caps(&mut read, id).await
 }
 
 /// The accounts a pass can be run for, in the order they were added: those something has
@@ -112,11 +116,16 @@ pub fn sign_in_remedy(accounts: &Accounts, address: &str) -> mail_logic::remedy:
     }
 }
 
+async fn stored_accounts(store: &Store) -> Result<Vec<account::StoredAccount>, StoreError> {
+    let mut read = store.read().await?;
+    account::list(&mut read).await
+}
+
 /// The accounts that keep their mail on this computer ([`Incoming::Local`]), read from the store
 /// alone. For the actions and the composer, which decide one account at a time and are given no
 /// [`Accounts`] yet; the one action path takes them from its snapshot.
 pub async fn local_accounts(store: &Store) -> Vec<AccountId> {
-    reading(store, async |read| account::list(read).await)
+    stored_accounts(store)
         .await
         .or_log_default("the accounts could not be read")
         .into_iter()
@@ -380,29 +389,33 @@ async fn remember(store: &Store, end: &PassEnd, at: jiff::Timestamp) {
         PassEnd::Failed { account, .. } | PassEnd::Cancelled { account, .. } => account.clone(),
     };
     // A record that cannot be read is written over: the write is the way to get a good one.
-    let stored = reading(store, async |read| account::passes(read, &account).await)
-        .await
+    let read_back = async {
+        let mut read = store.read().await?;
+        account::passes(&mut read, &account).await
+    }
+    .await;
+    let stored = read_back
         .or_log_default("how the last pass ended could not be read")
         // an account with no record has not had a pass
         .unwrap_or_default();
     if !worth_keeping(&stored, end, at) {
         return;
     }
-    let kept = match end {
-        PassEnd::Finished(report) => {
-            writing(store, async |write| {
-                account::pass_finished(write, &report.account, at).await
-            })
-            .await
+    let kept = async {
+        let mut write = store.write().await?;
+        match end {
+            PassEnd::Finished(report) => {
+                account::pass_finished(&mut write, &report.account, at).await?;
+            }
+            PassEnd::Failed { account, error, .. } => {
+                account::pass_failed(&mut write, account, at, &error.to_string()).await?;
+            }
+            PassEnd::Cancelled { .. } => return Ok(()),
         }
-        PassEnd::Failed { account, error, .. } => {
-            writing(store, async |write| {
-                account::pass_failed(write, account, at, &error.to_string()).await
-            })
-            .await
-        }
-        PassEnd::Cancelled { .. } => return,
-    };
+        write.commit().await?;
+        Ok::<_, StoreError>(())
+    }
+    .await;
     // Logged and no more: the pass has ended either way, and only the record of it is lost.
     kept.or_log("how a pass ended could not be kept");
 }
@@ -641,22 +654,23 @@ async fn remove_copies(
         account: account.id.clone(),
         path: "INBOX".to_owned(),
     };
-    let chosen = match account.remove {
-        Remove::Never => return,
-        Remove::AfterDays(days) => {
-            let before = now - jiff::SignedDuration::from_hours(24 * i64::from(days.max(1)));
-            reading(store, async |read| {
-                remote::copies_held_before(read, &inbox, before, REMOVED_PER_PASS).await
-            })
-            .await
+    if matches!(account.remove, Remove::Never) {
+        return;
+    }
+    let chosen = async {
+        let mut read = store.read().await?;
+        match account.remove {
+            Remove::Never => Ok(Vec::new()),
+            Remove::AfterDays(days) => {
+                let before = now - jiff::SignedDuration::from_hours(24 * i64::from(days.max(1)));
+                remote::copies_held_before(&mut read, &inbox, before, REMOVED_PER_PASS).await
+            }
+            Remove::WhenDeleted => {
+                remote::copies_deleted_here(&mut read, &inbox, REMOVED_PER_PASS).await
+            }
         }
-        Remove::WhenDeleted => {
-            reading(store, async |read| {
-                remote::copies_deleted_here(read, &inbox, REMOVED_PER_PASS).await
-            })
-            .await
-        }
-    };
+    }
+    .await;
     let removed = match chosen {
         Ok(remotes) => engine.remove_copies(remotes, cancel).await,
         Err(e) => Err(e.into()),
@@ -887,14 +901,13 @@ pub async fn fetch_part_with(
     section: &mail_domain::Section,
     now: jiff::Timestamp,
 ) -> Result<(), CoreError> {
-    let owner = reading(store, async |read| {
-        mail_store::message::get(read, message)
-            .await?
-            .ok_or(StoreError::NotFound { what: "message" })
-    })
-    .await?
-    .record
-    .account;
+    let mut read = store.read().await?;
+    let owner = mail_store::message::get(&mut read, message)
+        .await?
+        .ok_or(StoreError::NotFound { what: "message" })?
+        .record
+        .account;
+    drop(read);
     let Some(account) = connected_one(accounts, &owner) else {
         return Err(gone(store, &owner, CoreError::from(AccountError::Gone)).await);
     };
@@ -1121,9 +1134,10 @@ async fn arrival(
     done: &mut Done,
 ) {
     let has_server = account.plan.incoming.caps().has_server;
-    let ran = writing(store, async |write| {
-        crate::arrival::arrive(
-            write,
+    let ran = async {
+        let mut write = store.write().await?;
+        let ran = crate::arrival::arrive(
+            &mut write,
             &account.id,
             has_server,
             caps,
@@ -1131,8 +1145,10 @@ async fn arrival(
             account.junk,
             now,
         )
-        .await
-    })
+        .await?;
+        write.commit().await?;
+        Ok::<_, StoreError>(ran)
+    }
     .await;
     match ran {
         Ok(ran) => {
@@ -1303,7 +1319,12 @@ pub async fn folder_now_with(
     wanted: crate::runtime::wanted::Wanted,
 ) -> Result<PassEnd, CoreError> {
     let Some(account) = connected_one(accounts, &mailbox.account) else {
-        return Err(gone(&store, &mailbox.account, CoreError::from(AccountError::Gone)).await);
+        return Err(gone(
+            &store,
+            &mailbox.account,
+            CoreError::from(AccountError::Gone),
+        )
+        .await);
     };
     let access = access(&account.plan.incoming);
     let run = Run {
@@ -1379,7 +1400,8 @@ pub(crate) async fn folders_of(
     store: &Store,
     account: &AccountId,
 ) -> Result<Vec<Folder>, StoreError> {
-    reading(store, async |read| folders_in(read, account).await).await
+    let mut read = store.read().await?;
+    folders_in(&mut read, account).await
 }
 
 /// [`folders_of`], on a snapshot already open.
@@ -1606,14 +1628,14 @@ mod tests {
         let (_dir, store) = mail_store::testing::open().await;
         let id = crate::support_tests::account();
         mail_store::testing::add(&store, &id, "ada@example.test").await;
-        let end = PassEnd::Finished(Done::default().of(
-            &connected(
+        let end = PassEnd::Finished(
+            Done::default().of(&connected(
                 &crate::gather::accounts(&store, &Default::default())
                     .await
                     .unwrap(),
             )
-            .remove(0),
-        ));
+            .remove(0)),
+        );
         let before = *store.generation().borrow();
         remember(&store, &end, seen(0)).await;
         remember(&store, &end, seen(0) + jiff::SignedDuration::from_secs(20)).await;

@@ -23,9 +23,9 @@ impl super::compose::Compose<'_> {
         grace: jiff::SignedDuration,
         now: Timestamp,
     ) -> Result<Redirected, CallError> {
-        self.write(async |write| {
-            crate::compose::redirect(write, message, to, grace, now).await
-        })
-        .await
+        let mut write = self.0.store().write().await?;
+        let done = crate::compose::redirect(&mut write, message, to, grace, now).await?;
+        write.commit().await?;
+        Ok(done)
     }
 }

@@ -1,6 +1,6 @@
 use mail_domain::{
-    AccountId, Body, ChangeId, Change, Fetched, Ingest, MailboxRef, MailboxRole, Message,
-    ProtoOp, RemoteIntent, RemoteRef, UidValidity,
+    AccountId, Body, Change, ChangeId, Fetched, Ingest, MailboxRef, MailboxRole, Message, ProtoOp,
+    RemoteIntent, RemoteRef, UidValidity,
 };
 use mail_store::testing as seed;
 use mail_store::{Store, blob, message, outbox};
@@ -61,14 +61,21 @@ fn jmap(email_id: &str) -> RemoteRef {
 
 async fn refiled(store: &Store, account: &AccountId, filed: &[(RemoteRef, MailboxRole)]) -> Patch {
     let mut write = store.write().await.unwrap();
-    let patch = refile(&mut write, account, filed, seed::at(50)).await.unwrap();
+    let patch = refile(&mut write, account, filed, seed::at(50))
+        .await
+        .unwrap();
     write.commit().await.unwrap();
     patch
 }
 
 async fn role_of(store: &Store, id: mail_domain::MessageId) -> MailboxRole {
     let mut read = store.read().await.unwrap();
-    message::get(&mut read, id).await.unwrap().unwrap().record.role
+    message::get(&mut read, id)
+        .await
+        .unwrap()
+        .unwrap()
+        .record
+        .role
 }
 
 #[tokio::test]
@@ -78,7 +85,10 @@ async fn a_message_the_server_filed_elsewhere_moves_there() {
 
     let patch = refiled(&store, &jane, &[(jmap("e1"), MailboxRole::Trash)]).await;
 
-    assert_eq!(patch.changes, [Change::MessageMailbox(id, MailboxRole::Trash)]);
+    assert_eq!(
+        patch.changes,
+        [Change::MessageMailbox(id, MailboxRole::Trash)]
+    );
     assert_eq!(role_of(&store, id).await, MailboxRole::Trash);
 }
 

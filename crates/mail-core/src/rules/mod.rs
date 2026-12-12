@@ -19,7 +19,7 @@ use crate::error::CoreError;
 use jiff::Timestamp;
 use mail_domain::{AfterMatch, Filter, LabelId, Rule, RuleAction, RuleId, RuleState};
 use mail_logic::accounts::Accounts;
-use mail_store::{Reads, Store, StoreError};
+use mail_store::{Reads, Store};
 
 /// What `mailo rules …` asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -137,10 +137,11 @@ pub async fn run(
                 None => crate::sync::connected(accounts),
             };
             let mut read = store.read().await?;
-            let listed = crate::read::each(accounts, async |account| {
+            let mut listed = Vec::new();
+            for account in accounts {
                 let rules = mail_store::rule::list(&mut read, &account.id).await?;
                 if rules.is_empty() {
-                    return Ok(None);
+                    continue;
                 }
                 let labels = mail_store::label::list(&mut read, &account.id).await?;
                 let label = |id: LabelId| {
@@ -150,7 +151,7 @@ pub async fn run(
                         .map(|l| l.name.clone())
                         .unwrap_or_else(|| "(deleted)".to_owned())
                 };
-                Ok::<_, StoreError>(Some(AccountRules {
+                listed.push(AccountRules {
                     address: account.address,
                     rules: rules
                         .into_iter()
@@ -159,14 +160,8 @@ pub async fn run(
                             rule,
                         })
                         .collect(),
-                }))
-            })
-            .await
-            .into_iter()
-            .collect::<Result<Vec<_>, _>>()?
-            .into_iter()
-            .flatten()
-            .collect();
+                });
+            }
             Ok(RulesDone::Listed(listed))
         }
         RulesCmd::Add {

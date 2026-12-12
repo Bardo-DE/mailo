@@ -33,7 +33,7 @@ pub async fn render(
     message: &Message,
     policy: SanitizePolicy,
     prefer: Prefer,
-    unsealed: &dyn Fn(&Message) -> Option<Parsed>,
+    unsealed: &(dyn Fn(&Message) -> Option<Parsed> + Sync),
 ) -> (FrameBody, Source) {
     // The stored bytes are read only when nothing was opened and there are bytes to read.
     let stored = if unsealed(message).is_none() {
@@ -42,14 +42,9 @@ pub async fn render(
         None
     };
     let stored = std::cell::Cell::new(stored);
-    frame_of(
-        message,
-        policy,
-        prefer,
-        &FRAME_WORDS,
-        unsealed,
-        &|_| stored.take(),
-    )
+    frame_of(message, policy, prefer, &FRAME_WORDS, unsealed, &|_| {
+        stored.take()
+    })
 }
 
 /// The message's stored bytes, parsed; `None` when there are none or they do not parse.
@@ -369,18 +364,16 @@ async fn messages_of(store: &Store, thread: ThreadId) -> Option<Vec<Message>> {
         .await
         .or_log("a conversation could not be read to warm it")
         .flatten()?;
-    Some(
-        crate::read::each(loaded.messages, async |id| {
+    let mut messages = Vec::with_capacity(loaded.messages.len());
+    for id in loaded.messages {
+        messages.extend(
             crate::read::message(&mut read, id)
                 .await
                 .or_log("a message could not be read to warm it")
-                .flatten()
-        })
-        .await
-        .into_iter()
-        .flatten()
-        .collect(),
-    )
+                .flatten(),
+        );
+    }
+    Some(messages)
 }
 
 #[cfg(test)]

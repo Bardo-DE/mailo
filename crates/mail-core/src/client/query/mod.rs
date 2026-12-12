@@ -7,7 +7,7 @@
 use crate::client::{Changed, ClientError, Query, Watch};
 use jiff::Timestamp;
 use mail_domain::AccountId;
-use mail_domain::{AccountPlan, Filter, Folder, Incoming, Label, ServerLabels, View};
+use mail_domain::{AccountPlan, Filter, Folder, Label, ServerLabels, View};
 use mail_store::{Read, StoreError};
 
 /// Every account, oldest first, with its mailboxes.
@@ -65,7 +65,8 @@ impl Query for Accounts {
     /// An account whose folders or labels cannot be read has none, and the others still do.
     async fn run(&self, read: &mut Read, _now: Timestamp) -> Result<Vec<Account>, ClientError> {
         let stored = mail_store::account::list(read).await?;
-        Ok(crate::read::each(stored, async |account| {
+        let mut accounts = Vec::with_capacity(stored.len());
+        for account in stored {
             let caps = account.plan.incoming.caps();
             let labels = or_none(mail_store::label::list(read, &account.id).await, "labels");
             let mailboxes = if caps.lists_folders {
@@ -83,7 +84,7 @@ impl Query for Accounts {
             } else {
                 Mailboxes::One { labels }
             };
-            Account {
+            accounts.push(Account {
                 description: account.description,
                 paused: account.syncing == mail_store::account::Syncing::Paused,
                 id: account.id,
@@ -91,9 +92,9 @@ impl Query for Accounts {
                 local: !caps.has_server,
                 plan: account.plan,
                 mailboxes,
-            }
-        })
-        .await)
+            });
+        }
+        Ok(accounts)
     }
 }
 
@@ -150,15 +151,16 @@ impl Query for Counts {
     }
 
     async fn run(&self, read: &mut Read, now: Timestamp) -> Result<Counted, ClientError> {
-        Ok(crate::read::each(self.0.iter(), async |filter| {
+        let mut counted = Vec::with_capacity(self.0.len());
+        for filter in &self.0 {
             let n = count(read, filter, now)
                 .await
                 .inspect_err(|why| log::warn!("a count failed: {why}"))
                 // Said above; no number rather than a wrong one.
                 .ok();
-            (filter.clone(), n)
-        })
-        .await)
+            counted.push((filter.clone(), n));
+        }
+        Ok(counted)
     }
 }
 
@@ -200,18 +202,20 @@ impl Query for Pins {
 
     async fn run(&self, read: &mut Read, now: Timestamp) -> Result<Pinned, ClientError> {
         use mail_domain::{PageReq, Property, Query as Asked, ReadState, Sort, SortDir};
-        let unread = crate::read::each(self.pins.iter(), async |pin| {
+        let mut unread = Vec::with_capacity(self.pins.len());
+        for pin in &self.pins {
             let parts: Vec<Filter> = [Filter::Read(ReadState::Unread), pin.clone()]
                 .into_iter()
                 .chain(self.scope.clone())
                 .collect();
-            count(read, &Filter::And(parts), now)
-                .await
-                .inspect_err(|why| log::warn!("a pin could not be counted: {why}"))
-                // Said above; a count that could not be made is nothing.
-                .unwrap_or(0)
-        })
-        .await;
+            unread.push(
+                count(read, &Filter::And(parts), now)
+                    .await
+                    .inspect_err(|why| log::warn!("a pin could not be counted: {why}"))
+                    // Said above; a count that could not be made is nothing.
+                    .unwrap_or(0),
+            );
+        }
         let pinned = Filter::Pinned;
         let filter = match self.scope.clone() {
             Some(scope) => Filter::And(vec![scope, pinned]),
@@ -255,16 +259,11 @@ impl Query for DraftsOf {
     }
 
     async fn run(&self, read: &mut Read, _now: Timestamp) -> Result<Self::Output, ClientError> {
-        let drafts = crate::read::each(self.0.iter(), async |account| {
-            crate::read::drafts(read, account).await
-        })
-        .await;
-        Ok(drafts
-            .into_iter()
-            .collect::<Result<Vec<_>, _>>()?
-            .into_iter()
-            .flatten()
-            .collect())
+        let mut drafts = Vec::new();
+        for account in &self.0 {
+            drafts.extend(crate::read::drafts(read, account).await?);
+        }
+        Ok(drafts)
     }
 }
 

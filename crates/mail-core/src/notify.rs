@@ -53,7 +53,7 @@ pub enum Announce<'a> {
         notifier: &'a dyn Notifier,
         /// Whose mail is said, asked as each pass ends: the person's setting changed meanwhile
         /// is followed from the next pass.
-        whom: &'a dyn Fn() -> Whom,
+        whom: &'a (dyn Fn() -> Whom + Sync),
     },
 }
 
@@ -113,11 +113,15 @@ pub async fn announce(
     };
     // A message gone again already, expunged by the sweep of the same pass, has nothing to
     // announce.
-    let held: Vec<(Message, mail_domain::Snooze)> = crate::read::each(arrived, async |id| {
-        let message = crate::read::message(&mut read, *id)
+    let mut held: Vec<(Message, mail_domain::Snooze)> = Vec::with_capacity(arrived.len());
+    for id in arrived {
+        let Some(message) = crate::read::message(&mut read, *id)
             .await
             .or_log("an arrived message could not be read")
-            .flatten()?;
+            .flatten()
+        else {
+            continue;
+        };
         let snooze = crate::read::summary(&mut read, message.thread)
             .await
             .or_log("a conversation's snooze could not be read")
@@ -125,12 +129,8 @@ pub async fn announce(
             .map(|summary| summary.snooze)
             // A conversation that is gone is not snoozed.
             .unwrap_or_default();
-        Some((message, snooze))
-    })
-    .await
-    .into_iter()
-    .flatten()
-    .collect();
+        held.push((message, snooze));
+    }
     let announced: Vec<&Message> = held
         .iter()
         .filter(|(message, snooze)| {
@@ -190,17 +190,16 @@ async fn followed_messages(
         .into_iter()
         .map(|stored| stored.folder)
         .collect();
-    let held = crate::read::each(mail_logic::accounts::followed(&folders), async |mailbox| {
-        mail_store::remote::addresses_in(reads, &mailbox, arrived).await
-    })
-    .await
-    .into_iter()
-    .collect::<Result<Vec<_>, _>>()?;
-    Ok(held
-        .into_iter()
-        .flatten()
-        .map(|(message, _)| message)
-        .collect())
+    let mut held = HashSet::new();
+    for mailbox in mail_logic::accounts::followed(&folders) {
+        held.extend(
+            mail_store::remote::addresses_in(reads, &mailbox, arrived)
+                .await?
+                .into_iter()
+                .map(|(message, _)| message),
+        );
+    }
+    Ok(held)
 }
 
 /// Every address the user sends from: each account's own, and each identity's.

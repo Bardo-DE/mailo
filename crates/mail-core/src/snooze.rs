@@ -10,9 +10,7 @@
 use crate::error::CoreError;
 use crate::message::MessageError;
 use jiff::Timestamp;
-use mail_domain::{
-    Filter, Op, PageReq, Property, Query, Snooze, Sort, SortDir, Target, ThreadId,
-};
+use mail_domain::{Filter, Op, PageReq, Property, Query, Snooze, Sort, SortDir, Target, ThreadId};
 use mail_logic::snooze::snooze_until;
 use mail_store::{Reads, Store, StoreError, Write};
 

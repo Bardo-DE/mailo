@@ -34,7 +34,6 @@ use super::run::Run;
 use super::{Configured, connected_one};
 use crate::error::Logged;
 use crate::net::time::Clock;
-use crate::runtime::pass::reading;
 use crate::runtime::graph::push::subscriptions;
 use crate::runtime::{RuntimeError, Woke};
 use crate::secrets::ClientRegistry;
@@ -114,23 +113,27 @@ pub fn pushes(account: &Configured) -> bool {
         && account.every == mail_logic::offline::Every::Automatic
 }
 
+/// Whether `account` is pushed to through a Graph relay, as the store has it.
+async fn relayed(
+    store: &Store,
+    account: &super::Configured,
+) -> Result<bool, mail_store::StoreError> {
+    let mut read = store.read().await?;
+    Ok(super::graph_push::relayed(&mut read, account).await)
+}
+
 /// Every account that can be waited on, as `accounts` describe them: the ones that push, and the
 /// Graph accounts the person set a relay for, that are not paused.
 pub async fn pushing(store: &Store, accounts: &Accounts) -> Vec<AccountId> {
-    futures_util::future::join_all(
-        accounts
-            .syncing()
-            .filter_map(super::Configured::of)
-            .map(async |account| {
-                let relayed = account.every == mail_logic::offline::Every::Automatic
-                    && reading(store, async |read| {
-                        Ok(super::graph_push::relayed(read, &account).await)
-                    })
+    futures_util::future::join_all(accounts.syncing().filter_map(super::Configured::of).map(
+        async |account| {
+            let relayed = account.every == mail_logic::offline::Every::Automatic
+                && relayed(store, &account)
                     .await
                     .or_log_default("whether Graph is pushed to could not be read");
-                (pushes(&account) || relayed).then_some(account.id)
-            }),
-    )
+            (pushes(&account) || relayed).then_some(account.id)
+        },
+    ))
     .await
     .into_iter()
     .flatten()

@@ -59,7 +59,7 @@ pub async fn set_name(
     typed: &str,
 ) -> Result<Identity, CoreError> {
     let mut write = store.write().await?;
-    let own = crate::compose::identity_of(&mut write, &account, None).await?;
+    let own = crate::compose::identity_of(&mut write, account, None).await?;
     let from = Address {
         name: name(typed),
         email: own.from.email.clone(),
@@ -80,7 +80,7 @@ pub async fn add_alias(
     typed: &Typed,
 ) -> Result<Identity, CoreError> {
     let mut write = store.write().await?;
-    crate::compose::identity_of(&mut write, &account, None).await?;
+    crate::compose::identity_of(&mut write, account.clone(), None).await?;
     let alias = Identity {
         id: IdentityId::generate(),
         account,

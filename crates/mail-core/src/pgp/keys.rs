@@ -206,10 +206,7 @@ async fn import_secret(
 }
 
 /// The first identity of the user's with one of `emails` as its address.
-pub(crate) async fn first_identity(
-    reads: &mut impl Reads,
-    emails: &[String],
-) -> Option<Identity> {
+pub(crate) async fn first_identity(reads: &mut impl Reads, emails: &[String]) -> Option<Identity> {
     for email in emails {
         if let Some(identity) = identity_for(reads, email).await {
             return Some(identity);
@@ -318,7 +315,8 @@ pub(crate) async fn unlocking(
     key: &PgpKey,
     ask: Ask<'_>,
 ) -> Result<openpgp::Unlocking, PgpError> {
-    let secret = crate::runtime::pgp::secret_key(secrets, account_of(reads, key).await, key.fingerprint)?;
+    let secret =
+        crate::runtime::pgp::secret_key(secrets, account_of(reads, key).await, key.fingerprint)?;
     let passphrase = if secret.is_locked() {
         // a passphrase that was not given is the empty one, which the key then refuses
         ask(key.fingerprint).unwrap_or_default()

@@ -34,18 +34,19 @@ pub async fn read(reads: &mut impl Reads) -> Vips {
 /// else none.
 pub async fn listed(reads: &mut impl Reads) -> Result<Vec<Vip>, CoreError> {
     let vips = contact::vips(reads).await?;
-    Ok(crate::read::each(vips, async |vip| {
+    let mut named = Vec::with_capacity(vips.len());
+    for vip in vips {
         let book = contact::get(reads, &vip.address)
             .await
             .or_log("a VIP's contact could not be read")
             .flatten()
             .and_then(|contact| contact.name);
-        Vip {
+        named.push(Vip {
             name: book.or(vip.name),
             ..vip
-        }
-    })
-    .await)
+        });
+    }
+    Ok(named)
 }
 
 /// Mark `address` a VIP (`name` the name they wrote with, if any) or take the mark off.
@@ -83,10 +84,18 @@ mod tests {
             read(&mut write).await,
             Vips::new(["dana@x.test".parse().unwrap()])
         );
-        assert_eq!(toggled(&read(&mut write).await, "dana@x.test"), Mark::NotVip);
-        contact::put(&mut write, "dana@x.test", Some("Dana W"), &contact::Origin::Manual)
-            .await
-            .unwrap();
+        assert_eq!(
+            toggled(&read(&mut write).await, "dana@x.test"),
+            Mark::NotVip
+        );
+        contact::put(
+            &mut write,
+            "dana@x.test",
+            Some("Dana W"),
+            &contact::Origin::Manual,
+        )
+        .await
+        .unwrap();
         assert_eq!(
             listed(&mut write).await.unwrap(),
             [Vip {

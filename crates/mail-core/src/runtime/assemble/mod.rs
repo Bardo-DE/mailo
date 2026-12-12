@@ -74,7 +74,7 @@ impl Assembly {
                 if error.written.keys_changed {
                     crate::runtime::epoch::keys_changed();
                 }
-                Err(RuntimeError::Ingest(error))
+                Err(error.into())
             }
         }
     }

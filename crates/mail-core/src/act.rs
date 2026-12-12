@@ -29,22 +29,6 @@ pub(crate) fn refused(error: CommitError) -> StoreError {
     }
 }
 
-/// Make `change` in a write of its own, which is committed when `change` succeeds. `None`, with
-/// the reason logged, when the write could not be made or kept.
-pub(crate) async fn written<T>(
-    store: &Store,
-    what: &str,
-    change: impl AsyncFnOnce(&mut Write) -> Result<T, StoreError>,
-) -> Option<T> {
-    let made = async {
-        let mut write = store.write().await?;
-        let made = change(&mut write).await?;
-        write.commit().await?;
-        Ok::<_, StoreError>(made)
-    };
-    made.await.or_log(what)
-}
-
 /// Take back one operation: its inverse, written like any other patch, and the reverse queued
 /// for the server when the operation had told it anything.
 ///
@@ -62,12 +46,17 @@ pub(crate) async fn written<T>(
 /// message is back here and filed there, and the next sync shows it filed.
 pub async fn take_back(store: &Store, entry: &Undo) -> bool {
     let accounts = crate::gather::acting_accounts_of(store).await;
-    written(store, "an undo could not be applied", async |write| {
-        take_back_with(write, &accounts, entry).await
-    })
-    .await
-    // an undo that could not be written (said above) is not taken back
-    .unwrap_or_default()
+    let taken = async {
+        let mut write = store.write().await?;
+        let taken = take_back_with(&mut write, &accounts, entry).await?;
+        write.commit().await?;
+        Ok::<_, StoreError>(taken)
+    };
+    taken
+        .await
+        .or_log("an undo could not be applied")
+        // an undo that could not be written (said above) is not taken back
+        .unwrap_or_default()
 }
 
 /// [`take_back`], over accounts already read, in the transaction the caller holds. The caller
@@ -79,18 +68,21 @@ pub async fn take_back_with(
 ) -> Result<bool, StoreError> {
     // The whole queue, not only what is due: a later operation waiting out a retry or a
     // credential is later all the same.
-    let waiting: Vec<Waiting> =
-        mail_store::outbox::due(write, &entry.account, queue_horizon())
-            .await?
-            .into_iter()
-            .map(|queued| Waiting {
-                id: queued.id,
-                op: queued.op,
-                undo: queued.undo,
-                forward: queued.forward,
-                attempts: queued.attempts,
-            })
-            .collect();
+    let queue = mail_store::outbox::due(write, &entry.account, queue_horizon()).await?;
+    let mut waiting: Vec<Waiting> = Vec::with_capacity(queue.len());
+    for queued in queue {
+        // An entry gone since the queue was listed is no longer waiting.
+        let Some(undo) = mail_store::outbox::undo_of(write, queued.id).await? else {
+            continue;
+        };
+        waiting.push(Waiting {
+            id: queued.id,
+            op: queued.op,
+            undo,
+            forward: queued.forward,
+            attempts: queued.attempts,
+        });
+    }
     let snapshot = TakeBackSnapshot {
         accounts,
         waiting: &waiting,
@@ -99,7 +91,9 @@ pub async fn take_back_with(
     let Some(commit) = mail_logic::act::take_back(&snapshot, entry, Timestamp::now()) else {
         return Ok(false);
     };
-    crate::write::commit(write, &commit).await.map_err(refused)?;
+    crate::write::commit(write, &commit)
+        .await
+        .map_err(refused)?;
     Ok(true)
 }
 
@@ -133,11 +127,16 @@ pub async fn perform(store: &Store, thread: ThreadId, op: Op) -> Option<Undo> {
 /// as opening one message of a list of single messages reads that message and not the rest.
 pub async fn perform_on(store: &Store, thread: ThreadId, target: Target, op: Op) -> Option<Undo> {
     let accounts = crate::gather::acting_accounts_of(store).await;
-    written(store, "an operation could not be applied", async |write| {
-        perform_with(write, &accounts, thread, target, op).await
-    })
-    .await
-    .flatten()
+    let performed = async {
+        let mut write = store.write().await?;
+        let performed = perform_with(&mut write, &accounts, thread, target, op).await?;
+        write.commit().await?;
+        Ok::<_, StoreError>(performed)
+    };
+    performed
+        .await
+        .or_log("an operation could not be applied")
+        .flatten()
 }
 
 /// [`perform_on`], over accounts already read, in the transaction the caller holds: for many
@@ -189,10 +188,7 @@ async fn decide(
         accounts,
         junk_labels: &junk_labels,
     };
-    Ok(
-        mail_logic::act::act(&snapshot, &[Act { thread, target, op }], Timestamp::now())
-            .pop(),
-    )
+    Ok(mail_logic::act::act(&snapshot, &[Act { thread, target, op }], Timestamp::now()).pop())
 }
 
 /// Delete forever what `thread` holds in Trash or Spam, here and on the server. Returns the

@@ -101,9 +101,10 @@ impl Access for Graph {
         clock: &'a Clock,
     ) -> Answer<'a, Box<dyn Wait>, Lost> {
         Box::pin(async move {
-            let relay = crate::runtime::pass::reading(run.store, async |read| {
-                Ok(relayed(read, run.account).await)
-            })
+            let relay = async {
+                let mut read = run.store.read().await?;
+                Ok::<_, mail_store::StoreError>(relayed(&mut read, run.account).await)
+            }
             .await
             .or_log_default("whether Graph is pushed to could not be read");
             if !relay {

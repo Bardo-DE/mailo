@@ -36,7 +36,12 @@ impl Source for Indexed<'_> {
         terms
     }
 
-    async fn listed(&mut self, filter: &Filter, page: PageReq, now: Timestamp) -> Vec<ThreadSummary> {
+    async fn listed(
+        &mut self,
+        filter: &Filter,
+        page: PageReq,
+        now: Timestamp,
+    ) -> Vec<ThreadSummary> {
         Source::listed(&mut StoreSource(&mut *self.read), filter, page, now).await
     }
 

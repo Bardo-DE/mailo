@@ -76,8 +76,8 @@ impl crate::mail::SyncOps<'_> {
 mod tests {
     use super::*;
     use mail_domain::id::account_id_from_uuid;
-    use mail_store::Store;
     use mail_logic::accounts::IDLE;
+    use mail_store::Store;
 
     fn acct_imap() -> AccountId {
         account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000e2"))

@@ -1,6 +1,6 @@
 use mail_domain::{
-    AccountId, BlobHash, Change, ChangeId, Message, MessageId, Patch, ProtoOp,
-    ReadState, RemoteIntent, RemoteRef, Star, ThreadId, UndoId,
+    AccountId, BlobHash, Change, ChangeId, Message, MessageId, Patch, ProtoOp, ReadState,
+    RemoteIntent, RemoteRef, Star, ThreadId, UndoId,
 };
 use mail_store::testing::{self, Table, at, id};
 use mail_store::{Store, message, outbox, remote};
@@ -29,9 +29,7 @@ async fn seed() -> Seed {
     testing::add(&store, &ada, "ada@example.test").await;
     testing::folders(&store, &ada, &["INBOX", "Archive"]).await;
     let thread = ThreadId::generate();
-    let records: Vec<_> = (1..=3)
-        .map(|n| testing::record(&ada, thread, n))
-        .collect();
+    let records: Vec<_> = (1..=3).map(|n| testing::record(&ada, thread, n)).collect();
     testing::put(&store, &records).await;
     let messages = [records[0].id, records[1].id, records[2].id];
     let mut write = store.write().await.unwrap();
@@ -83,7 +81,10 @@ async fn queue(
 async fn work_on_messages_the_server_does_not_hold_queues_nothing() {
     let seed = seed().await;
     let undo = patch(Vec::new());
-    assert_eq!(queue(&seed, mark_read(&[seed.messages[2]]), &undo, None).await, None);
+    assert_eq!(
+        queue(&seed, mark_read(&[seed.messages[2]]), &undo, None).await,
+        None
+    );
     assert_eq!(queue(&seed, mark_read(&[]), &undo, None).await, None);
     assert!(testing::outbox_ops(&seed.store, &seed.ada).await.is_empty());
     assert_eq!(testing::count(&seed.store, Table::PendingChange).await, 0);
@@ -127,7 +128,11 @@ async fn a_message_waiting_to_be_found_is_queued_with_no_address() {
         read: None,
         star: Some(Star::Starred),
     };
-    assert!(queue(&seed, intent, &patch(Vec::new()), None).await.is_some());
+    assert!(
+        queue(&seed, intent, &patch(Vec::new()), None)
+            .await
+            .is_some()
+    );
     assert_eq!(
         testing::outbox_ops(&seed.store, &seed.ada).await,
         vec![ProtoOp::SetFlags {
@@ -219,7 +224,10 @@ async fn the_blobs_an_undo_would_restore_are_kept_with_the_entry() {
     let undo = patch(vec![Change::MessageUpsert(Box::new(restored))]);
     let queued = queue(&seed, mark_read(&[held]), &undo, None).await.unwrap();
     let mut read = seed.store.read().await.unwrap();
-    assert_eq!(outbox::undo_blobs(&mut read, queued).await.unwrap(), vec![raw]);
+    assert_eq!(
+        outbox::undo_blobs(&mut read, queued).await.unwrap(),
+        vec![raw]
+    );
 }
 
 #[tokio::test]

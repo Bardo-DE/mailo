@@ -5,7 +5,6 @@ use crate::client::Client;
 use crate::client::book::{GroupError, Labelled, Offer};
 use crate::error::Logged;
 use mail_store::contact::{Group, GroupId};
-use mail_store::Write;
 
 /// What the client calls in `crate::contacts::groups`.
 #[derive(Clone, Copy, Debug)]
@@ -39,20 +38,38 @@ impl ContactsGroups<'_> {
 
     /// `crate::contacts::groups::add`.
     pub async fn add(&self, id: &GroupId, typed: &str) -> Result<Group, GroupError> {
-        self.write(async |write| crate::contacts::groups::add(write, id, typed).await)
-            .await
+        let done = async {
+            let mut write = self.0.store().write().await?;
+            let done = crate::contacts::groups::add(&mut write, id, typed).await?;
+            write.commit().await?;
+            Ok::<_, crate::contacts::groups::GroupError>(done)
+        }
+        .await;
+        done.map_err(GroupError::from)
     }
 
     /// `crate::contacts::groups::create`.
     pub async fn create(&self, name: &str) -> Result<Group, GroupError> {
-        self.write(async |write| crate::contacts::groups::create(write, name).await)
-            .await
+        let done = async {
+            let mut write = self.0.store().write().await?;
+            let done = crate::contacts::groups::create(&mut write, name).await?;
+            write.commit().await?;
+            Ok::<_, crate::contacts::groups::GroupError>(done)
+        }
+        .await;
+        done.map_err(GroupError::from)
     }
 
     /// `crate::contacts::groups::forget`.
     pub async fn forget(&self, id: &GroupId) -> Result<(), GroupError> {
-        self.write(async |write| crate::contacts::groups::forget(write, id).await)
-            .await
+        let done = async {
+            let mut write = self.0.store().write().await?;
+            crate::contacts::groups::forget(&mut write, id).await?;
+            write.commit().await?;
+            Ok::<_, crate::contacts::groups::GroupError>(())
+        }
+        .await;
+        done.map_err(GroupError::from)
     }
 
     /// `crate::contacts::groups::listed`.
@@ -83,24 +100,21 @@ impl ContactsGroups<'_> {
 
     /// `crate::contacts::groups::remove`.
     pub async fn remove(&self, id: &GroupId, uri: &str) -> Result<Group, GroupError> {
-        self.write(async |write| crate::contacts::groups::remove(write, id, uri).await)
-            .await
+        let done = async {
+            let mut write = self.0.store().write().await?;
+            let done = crate::contacts::groups::remove(&mut write, id, uri).await?;
+            write.commit().await?;
+            Ok::<_, crate::contacts::groups::GroupError>(done)
+        }
+        .await;
+        done.map_err(GroupError::from)
     }
 
     /// `crate::contacts::groups::rename`.
     pub async fn rename(&self, id: &GroupId, name: &str) -> Result<Group, GroupError> {
-        self.write(async |write| crate::contacts::groups::rename(write, id, name).await)
-            .await
-    }
-
-    /// A change to a group, in a transaction of its own, committed when it is made.
-    async fn write<T>(
-        &self,
-        change: impl AsyncFnOnce(&mut Write) -> Result<T, crate::contacts::groups::GroupError>,
-    ) -> Result<T, GroupError> {
         let done = async {
             let mut write = self.0.store().write().await?;
-            let done = change(&mut write).await?;
+            let done = crate::contacts::groups::rename(&mut write, id, name).await?;
             write.commit().await?;
             Ok::<_, crate::contacts::groups::GroupError>(done)
         }

@@ -666,12 +666,7 @@ pub async fn into_local(
     now: Timestamp,
     progress: &mut dyn FnMut(&Imported),
 ) -> Result<Imported, CoreError> {
-    let account = {
-        let mut write = store.write().await?;
-        let account = crate::account::local(&mut write, now).await?;
-        write.commit().await?;
-        account
-    };
+    let account = crate::account::local(store, now).await?;
     let mut total = Imported::default();
     let mut batch: Vec<Keep> = Vec::with_capacity(BATCH);
     for item in source.items()? {

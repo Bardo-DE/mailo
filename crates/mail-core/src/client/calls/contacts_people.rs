@@ -3,9 +3,8 @@
 use crate::client::CallError;
 use crate::client::Client;
 use crate::client::book::{Added, PersonError};
-use mail_domain::pim::vcard::Details;
 use crate::error::Logged;
-use mail_store::Write;
+use mail_domain::pim::vcard::Details;
 use mail_store::contact::{Card, CardId};
 
 /// What the client calls in `crate::contacts::people`.
@@ -22,21 +21,38 @@ impl Client {
 impl ContactsPeople<'_> {
     /// `crate::contacts::people::add_sender`.
     pub async fn add_sender(&self, address: &str, name: &str) -> Result<Added, PersonError> {
-        self.write(async |write| crate::contacts::people::add_sender(write, address, name).await)
-            .await
-            .map(Added::from)
+        let done = async {
+            let mut write = self.0.store().write().await?;
+            let done = crate::contacts::people::add_sender(&mut write, address, name).await?;
+            write.commit().await?;
+            Ok::<_, crate::contacts::people::PersonError>(done)
+        }
+        .await;
+        done.map(Added::from).map_err(PersonError::from)
     }
 
     /// `crate::contacts::people::create`.
     pub async fn create(&self, details: &Details) -> Result<Card, PersonError> {
-        self.write(async |write| crate::contacts::people::create(write, details).await)
-            .await
+        let done = async {
+            let mut write = self.0.store().write().await?;
+            let done = crate::contacts::people::create(&mut write, details).await?;
+            write.commit().await?;
+            Ok::<_, crate::contacts::people::PersonError>(done)
+        }
+        .await;
+        done.map_err(PersonError::from)
     }
 
     /// `crate::contacts::people::forget`.
     pub async fn forget(&self, id: &CardId) -> Result<(), PersonError> {
-        self.write(async |write| crate::contacts::people::forget(write, id).await)
-            .await
+        let done = async {
+            let mut write = self.0.store().write().await?;
+            crate::contacts::people::forget(&mut write, id).await?;
+            write.commit().await?;
+            Ok::<_, crate::contacts::people::PersonError>(())
+        }
+        .await;
+        done.map_err(PersonError::from)
     }
 
     /// `crate::contacts::people::listed`.
@@ -60,18 +76,9 @@ impl ContactsPeople<'_> {
 
     /// `crate::contacts::people::save`.
     pub async fn save(&self, id: &CardId, details: &Details) -> Result<Card, PersonError> {
-        self.write(async |write| crate::contacts::people::save(write, id, details).await)
-            .await
-    }
-
-    /// A change to a card, in a transaction of its own, committed when it is made.
-    async fn write<T>(
-        &self,
-        change: impl AsyncFnOnce(&mut Write) -> Result<T, crate::contacts::people::PersonError>,
-    ) -> Result<T, PersonError> {
         let done = async {
             let mut write = self.0.store().write().await?;
-            let done = change(&mut write).await?;
+            let done = crate::contacts::people::save(&mut write, id, details).await?;
             write.commit().await?;
             Ok::<_, crate::contacts::people::PersonError>(done)
         }

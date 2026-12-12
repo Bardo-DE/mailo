@@ -8,6 +8,7 @@
 //! the reader can show it. Nothing is answered unless the user asks — an automatic "accepted"
 //! would tell every sender that this mailbox reads its mail.
 
+use crate::compose::{bytes_of, committed, identity_of, message_of};
 use crate::error::CoreError;
 use crate::error::Logged;
 use crate::message::MessageError;
@@ -16,7 +17,6 @@ use mail_domain::AccountId;
 use mail_domain::pim::ical::{self, Answering};
 use mail_domain::pim::{Invite, Kind, Me};
 use mail_domain::*;
-use crate::compose::{bytes_of, committed, identity_of, message_of};
 use mail_store::{Reads, Write};
 
 /// What `PRODID` says of a calendar object mailo wrote.

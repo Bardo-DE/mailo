@@ -78,7 +78,10 @@ async fn a_new_card_is_listed_says_what_it_was_given_and_names_its_addresses() {
     let made = create(&mut write, &given).await.unwrap();
     assert_eq!(made.home, Home::Local);
     assert_eq!(made.addresses, ["ada@example.test"]);
-    assert_eq!(listed(&mut write, "lov").await.unwrap(), std::slice::from_ref(&made));
+    assert_eq!(
+        listed(&mut write, "lov").await.unwrap(),
+        std::slice::from_ref(&made)
+    );
     assert_eq!(
         listed(&mut write, "example").await.unwrap(),
         std::slice::from_ref(&made)
@@ -97,7 +100,10 @@ async fn a_new_card_is_listed_says_what_it_was_given_and_names_its_addresses() {
         origin(&mut write, "ada@example.test").await,
         Some((Some("Ada Lovelace".to_owned()), Origin::Manual))
     );
-    assert_eq!(photo_of(&mut write, "ADA@example.test").await.as_deref(), Some(PHOTO));
+    assert_eq!(
+        photo_of(&mut write, "ADA@example.test").await.as_deref(),
+        Some(PHOTO)
+    );
 }
 
 #[tokio::test]

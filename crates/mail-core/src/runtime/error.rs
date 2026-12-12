@@ -19,8 +19,9 @@ pub enum RuntimeError {
     #[error("store: {0}")]
     Store(#[from] mail_store::StoreError),
     /// An ingest was written in part: what it did write is kept ([`crate::write::ChunkError`]).
+    /// Boxed, as it carries the patch of what was written and the error would be large.
     #[error("store: {0}")]
-    Ingest(#[from] crate::write::ChunkError),
+    Ingest(Box<crate::write::ChunkError>),
     #[error("composing: {0}")]
     Compose(#[from] mail_domain::mime::MimeError),
     #[error("cryptography: {0}")]
@@ -135,6 +136,12 @@ pub fn proto_retry(error: &ProtoError) -> Retry {
         ProtoError::Malformed(_) => Retry::After(Duration::from_secs(60)),
         // A failure this build does not know is not a reason to drop the user's change.
         _ => Retry::After(Duration::from_secs(60)),
+    }
+}
+
+impl From<crate::write::ChunkError> for RuntimeError {
+    fn from(error: crate::write::ChunkError) -> RuntimeError {
+        RuntimeError::Ingest(Box::new(error))
     }
 }
 

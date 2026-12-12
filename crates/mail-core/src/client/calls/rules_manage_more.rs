@@ -27,7 +27,8 @@ impl super::rules_manage::RulesManage<'_> {
         sending: Sending,
         now: Timestamp,
     ) -> Result<usize, CallError> {
-        crate::rules::manage::apply_to(self.0.store(), threads, sending, now).await
+        crate::rules::manage::apply_to(self.0.store(), threads, sending, now)
+            .await
             .map_err(crate::client::CallError::from)
     }
 

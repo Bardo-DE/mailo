@@ -86,7 +86,9 @@ pub(super) async fn landed(
         return Ok(Some(thread));
     }
     let sent = matches!(
-        crate::read::draft(reads, held.draft).await?.map(|draft| draft.state),
+        crate::read::draft(reads, held.draft)
+            .await?
+            .map(|draft| draft.state),
         Some(SendState::Sent { .. })
     );
     Ok(held.thread.filter(|_| sent))

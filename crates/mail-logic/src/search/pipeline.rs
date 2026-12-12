@@ -37,11 +37,11 @@ pub struct Prepared {
 }
 
 /// Parse and expand `input`. An invalid `re:/pattern/` is `Err` of the `regex` crate's message.
-pub fn prepare(
+pub async fn prepare(
     input: &str,
-    source: &dyn Source,
+    source: &mut impl Source,
     zone: &jiff::tz::TimeZone,
-    label: &dyn crate::query::Names,
+    label: &(dyn crate::query::Names + Sync),
 ) -> Result<Prepared, regex::Error> {
     let extracted = extract(input)?;
     // Trailing whitespace is significant: it means the last word is finished and must not be
@@ -52,7 +52,7 @@ pub fn prepare(
     } else {
         parse(&extracted.rest, zone, label)
     };
-    let expansion = expand(&parsed, source);
+    let expansion = expand(&parsed, source).await;
     let filter = if blank {
         Filter::All
     } else {
@@ -82,9 +82,9 @@ impl Prepared {
     /// `window` is threads [`Prepared::listed`] already returned for this query, newest first:
     /// the page in hand, or the newest [`NEWEST_POOL`]. Ranking them is one bounded pass over their
     /// messages; asking the store to choose them again would be the whole search a second time.
-    pub fn top(
+    pub async fn top(
         &self,
-        source: &dyn Source,
+        source: &mut impl Source,
         affinity: &Affinity,
         k: usize,
         window: &[ThreadId],
@@ -94,7 +94,7 @@ impl Prepared {
             return Vec::new();
         }
         let mut rows = rank(
-            source.top(&self.filter, k, window, now),
+            source.top(&self.filter, k, window, now).await,
             affinity,
             &self.parsed,
             now,
@@ -109,11 +109,16 @@ impl Prepared {
     ///
     /// A pattern is applied to the page the store returned, so a page under `re:/…/` can hold
     /// fewer rows than it asked for.
-    pub fn listed(&self, source: &dyn Source, page: PageReq, now: Timestamp) -> Vec<ThreadSummary> {
+    pub async fn listed(
+        &self,
+        source: &mut impl Source,
+        page: PageReq,
+        now: Timestamp,
+    ) -> Vec<ThreadSummary> {
         if self.is_blank() {
             return Vec::new();
         }
-        let mut rows = source.listed(&self.filter, page, now);
+        let mut rows = source.listed(&self.filter, page, now).await;
         if let Some(regex) = &self.regex {
             rows.retain(|summary| regex_hits(regex, &summary.subject, &summary.snippet));
         }
@@ -168,20 +173,22 @@ impl Searched {
 /// Parse and expand `input`, then ask for one `page` of its matches and its [`TOP_LIMIT`] top hits.
 ///
 /// An invalid `re:/pattern/` is `Err` of the `regex` crate's message.
-pub fn search_list(
+pub async fn search_list(
     input: &str,
-    source: &dyn Source,
+    source: &mut impl Source,
     affinity: &Affinity,
     zone: &jiff::tz::TimeZone,
-    label: &dyn crate::query::Names,
+    label: &(dyn crate::query::Names + Sync),
     page: PageReq,
     now: Timestamp,
 ) -> Result<Searched, regex::Error> {
-    let prepared = prepare(input, source, zone, label)?;
-    let rows = prepared.listed(source, page, now);
+    let prepared = prepare(input, source, zone, label).await?;
+    let rows = prepared.listed(source, page, now).await;
     // The strip ranks the page it sits above: those threads are already in hand.
     let window: Vec<ThreadId> = rows.iter().map(|summary| summary.id).collect();
-    let top = prepared.top(source, affinity, TOP_LIMIT, &window, now);
+    let top = prepared
+        .top(source, affinity, TOP_LIMIT, &window, now)
+        .await;
     Ok(Searched {
         prepared,
         top,

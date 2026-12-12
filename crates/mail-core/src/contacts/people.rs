@@ -78,9 +78,7 @@ pub fn details(card: &Card) -> Details {
 /// Every address of `details` checked, or the first that is not one.
 fn check(details: &Details) -> Result<(), PersonError> {
     for typed in &details.emails {
-        if !typed.trim().is_empty()
-            && mail_logic::contact::learn::normalise(typed).is_none()
-        {
+        if !typed.trim().is_empty() && mail_logic::contact::learn::normalise(typed).is_none() {
             return Err(PersonError::BadAddress(typed.trim().to_owned()));
         }
     }
@@ -232,7 +230,9 @@ pub async fn add_sender(
         .await?
         .and_then(|contact: Contact| contact.name);
     let name = known.as_deref().unwrap_or(name);
-    create(write, &Details::of(name, address)).await.map(Added::New)
+    create(write, &Details::of(name, address))
+        .await
+        .map(Added::New)
 }
 
 /// The photo to show for `address`: its card's, when it has one written into the card. A
@@ -250,10 +250,7 @@ pub async fn photo_of(reads: &mut impl Reads, address: &str) -> Option<String> {
 /// `card` as a person's card made here, for an import: its `UID` kept, or one given it, and a
 /// card imported before with that `UID` replaced. A card that says nothing — no name, no
 /// address — is not kept.
-pub(crate) async fn import_card(
-    write: &mut Write,
-    card: &vcard::Card,
-) -> Result<bool, StoreError> {
+pub(crate) async fn import_card(write: &mut Write, card: &vcard::Card) -> Result<bool, StoreError> {
     if card.display_name().is_none() && card.addresses().is_empty() {
         return Ok(false);
     }

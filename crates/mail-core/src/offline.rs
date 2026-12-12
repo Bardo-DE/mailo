@@ -139,17 +139,15 @@ pub async fn standing(
     }
     // no directory keeps the defaults
     let kept = dir.map(load).unwrap_or_default();
-    crate::read::each(chosen, async |(id, address)| {
-        Ok(Standing {
+    let mut standing = Vec::with_capacity(chosen.len());
+    for (id, address) in chosen {
+        standing.push(Standing {
             address: address.clone(),
             keep: kept.of(id.clone()),
             counted: mail_store::message::offline(reads, id).await?,
-        })
-    })
-    .await
-    .into_iter()
-    .collect::<Result<_, mail_store::StoreError>>()
-    .map_err(CoreError::from)
+        });
+    }
+    Ok(standing)
 }
 
 #[cfg(test)]

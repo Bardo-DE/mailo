@@ -348,7 +348,7 @@ pub async fn dispatch_scope(
 pub async fn dispatch(
     reads: &mut impl Reads,
     id: OutboxId,
-    places: &dyn Fn(MessageId) -> Place,
+    places: &(dyn Fn(MessageId) -> Place + Sync),
 ) -> Result<Dispatch, StoreError> {
     let Some(entry) = get(reads, id).await? else {
         return Ok(Dispatch::Wait);

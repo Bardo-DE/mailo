@@ -102,7 +102,8 @@ pub async fn upload_folders(reads: &mut impl Reads) -> Vec<Upload> {
         .into_iter()
         .filter(|account| account.plan.incoming.caps().writes_mailboxes)
         .collect();
-    crate::read::each(accounts, async |account| {
+    let mut uploads = Vec::new();
+    for account in accounts {
         let mut folders: Vec<String> = folder::list(reads, &account.id)
             .await
             .or_log_default("an account's folders could not be read")
@@ -110,19 +111,13 @@ pub async fn upload_folders(reads: &mut impl Reads) -> Vec<Upload> {
             .map(|stored| stored.folder.path)
             .collect();
         folders.sort();
-        folders
-            .into_iter()
-            .map(|folder| Upload {
-                account: account.id.clone(),
-                address: account.plan.address.clone(),
-                folder,
-            })
-            .collect::<Vec<_>>()
-    })
-    .await
-    .into_iter()
-    .flatten()
-    .collect()
+        uploads.extend(folders.into_iter().map(|folder| Upload {
+            account: account.id.clone(),
+            address: account.plan.address.clone(),
+            folder,
+        }));
+    }
+    uploads
 }
 
 /// Import `source` into `into`: kept in local folders, or queued for a folder's upload. Returns

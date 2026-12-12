@@ -23,7 +23,7 @@ use mail_domain::mime::Parsed;
 use mail_domain::*;
 use mail_logic::protection::Ask;
 use mail_logic::protection::{Protection, Scheme};
-use mail_store::Reads;
+use mail_store::{Reads, Store};
 use std::future::Future;
 
 /// One way of protecting a message: OpenPGP, or S/MIME.
@@ -84,7 +84,7 @@ pub trait Seal {
     /// `message` opened: its signature checked and its encryption decrypted. `None` when it
     /// carries nothing of this scheme. `ask` is asked for a passphrase if the scheme has any.
     fn open(
-        reads: &mut impl Reads,
+        store: &Store,
         secrets: &crate::secrets::Vault,
         message: &Message,
         ask: Ask<'_>,

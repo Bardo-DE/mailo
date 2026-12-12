@@ -82,15 +82,14 @@ pub async fn import(
         .filter(|certs| !certs.is_empty());
     let imported = match read {
         Some(read) => {
-            crate::read::each(&read, async |cert| {
+            let mut imported = Vec::with_capacity(read.len());
+            for cert in &read {
                 let record = to_domain::smime_cert(cert, &[], CertSource::Imported, now);
-                Ok::<_, SmimeError>(Imported {
+                imported.push(Imported {
                     cert: certs::put(&mut write, record).await?,
-                })
-            })
-            .await
-            .into_iter()
-            .collect::<Result<Vec<_>, _>>()?
+                });
+            }
+            imported
         }
         None => {
             let password = zeroize::Zeroizing::new(password().ok_or(SmimeError::NoPassword)?);
@@ -126,16 +125,13 @@ pub async fn import_identity(
     let kept = certs::put(write, record).await?;
     // The issuers are certificates too, and a later message signed under them needs them to
     // build its chain even when it does not carry them.
-    crate::read::each(identity.chain(), async |issuer| {
+    for issuer in identity.chain() {
         certs::put(
             write,
             to_domain::smime_cert(issuer, &[], CertSource::Imported, now),
         )
-        .await
-    })
-    .await
-    .into_iter()
-    .collect::<Result<Vec<_>, _>>()?;
+        .await?;
+    }
     Ok(Imported { cert: kept })
 }
 

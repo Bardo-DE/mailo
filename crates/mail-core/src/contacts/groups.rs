@@ -186,16 +186,17 @@ fn walk(index: &Index, group: &Group, opened: &mut BTreeSet<GroupId>, out: &mut 
                         1
                     }
                     None => {
-                        let card = index
-                            .cards
-                            .iter()
-                            .find(|card| card.key == key)
-                            .and_then(|card| {
-                                normalise(&card.address).map(|address| Step::Person {
-                                    address,
-                                    card_name: card.name.clone(),
-                                })
-                            });
+                        let card =
+                            index
+                                .cards
+                                .iter()
+                                .find(|card| card.key == key)
+                                .and_then(|card| {
+                                    normalise(&card.address).map(|address| Step::Person {
+                                        address,
+                                        card_name: card.name.clone(),
+                                    })
+                                });
                         let found = usize::from(card.is_some());
                         out.extend(card);
                         found
@@ -211,20 +212,17 @@ fn walk(index: &Index, group: &Group, opened: &mut BTreeSet<GroupId>, out: &mut 
 
 /// `steps` as the people they name, each address once, and the members that named nobody.
 async fn resolve(reads: &mut impl Reads, steps: Vec<Step>) -> Expanded {
-    let resolved = crate::read::each(steps, async |step| match step {
-        Step::Person { address, card_name } => Ok(person(reads, &address, card_name.as_deref()).await),
-        Step::Unresolved(uri) => Err(uri),
-    })
-    .await;
-    resolved
-        .into_iter()
-        .fold(Expanded::default(), |mut out, step| {
-            match step {
-                Ok(person) => join(&mut out, person),
-                Err(uri) => out.unresolved.push(uri),
+    let mut out = Expanded::default();
+    for step in steps {
+        match step {
+            Step::Person { address, card_name } => {
+                let found = person(reads, &address, card_name.as_deref()).await;
+                join(&mut out, found);
             }
-            out
-        })
+            Step::Unresolved(uri) => out.unresolved.push(uri),
+        }
+    }
+    out
 }
 
 fn join(out: &mut Expanded, person: Person) {
@@ -282,16 +280,19 @@ pub async fn offers(reads: &mut impl Reads, typed: &str) -> Vec<Offer> {
         .iter()
         .filter(|group| named_by(&group.name, &wanted))
         .collect();
-    crate::read::each(named, async |group| Offer {
-        id: group.id.clone(),
-        name: group.name.clone(),
-        expanded: expand_with(reads, &index, group).await,
-    })
-    .await
-    .into_iter()
-    .filter(|offer| !offer.expanded.people.is_empty())
-    .take(OFFERED)
-    .collect()
+    let mut offers = Vec::with_capacity(named.len());
+    for group in named {
+        offers.push(Offer {
+            id: group.id.clone(),
+            name: group.name.clone(),
+            expanded: expand_with(reads, &index, group).await,
+        });
+    }
+    offers
+        .into_iter()
+        .filter(|offer| !offer.expanded.people.is_empty())
+        .take(OFFERED)
+        .collect()
 }
 
 /// Every group, with a word of its name beginning each word of `filter`.
@@ -414,7 +415,8 @@ pub enum Labelled {
 /// Each member of `group` as written, with who it names.
 pub async fn members(reads: &mut impl Reads, group: &Group) -> Vec<(String, Labelled)> {
     let index = Index::of(reads).await;
-    crate::read::each(&group.members, async |uri| {
+    let mut labelled_members = Vec::with_capacity(group.members.len());
+    for uri in &group.members {
         let mut steps = Vec::new();
         walk(
             &index,
@@ -431,9 +433,9 @@ pub async fn members(reads: &mut impl Reads, group: &Group) -> Vec<(String, Labe
             [person] if person.name != person.address => Labelled::Named(person.clone()),
             people => Labelled::Addresses(people.iter().map(|p| p.address.clone()).collect()),
         };
-        (uri.clone(), labelled)
-    })
-    .await
+        labelled_members.push((uri.clone(), labelled));
+    }
+    labelled_members
 }
 
 #[cfg(test)]

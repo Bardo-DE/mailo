@@ -64,7 +64,14 @@ pub async fn start(
         let started = draft::get(write, draft.id)
             .await?
             .ok_or(StoreError::NotFound { what: "draft" })?;
-        draft::put(write, &draft::Record { reply_to, ..started }).await?;
+        draft::put(
+            write,
+            &draft::Record {
+                reply_to,
+                ..started
+            },
+        )
+        .await?;
     }
     Ok(draft)
 }
@@ -79,19 +86,14 @@ pub async fn delete(write: &mut Write, template: TemplateId) -> Result<String, C
 /// Every template on every account, as `(account address, template)`, accounts oldest first.
 pub async fn all(reads: &mut impl Reads) -> Result<Vec<(String, Template)>, CoreError> {
     let accounts = crate::compose::sending_accounts(reads).await;
-    let lists = crate::read::each(accounts, async |(address, account)| {
-        draft::templates(reads, &account).await.map(|records| {
+    let mut all = Vec::new();
+    for (address, account) in accounts {
+        let records = draft::templates(reads, &account).await?;
+        all.extend(
             records
                 .into_iter()
-                .map(|record| (address.clone(), Template::from(record)))
-                .collect::<Vec<_>>()
-        })
-    })
-    .await;
-    Ok(lists
-        .into_iter()
-        .collect::<Result<Vec<_>, _>>()?
-        .into_iter()
-        .flatten()
-        .collect())
+                .map(|record| (address.clone(), Template::from(record))),
+        );
+    }
+    Ok(all)
 }

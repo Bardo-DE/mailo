@@ -25,16 +25,15 @@ pub async fn known_labels(reads: &mut impl Reads) -> Vec<(String, LabelId)> {
         .into_iter()
         .map(|account| account.id)
         .collect();
-    crate::read::each(accounts, async |account| {
-        label::list(reads, &account)
-            .await
-            .or_log_default("an account's labels could not be read")
-    })
-    .await
-    .into_iter()
-    .flatten()
-    .map(|l| (l.name, l.id))
-    .collect()
+    let mut labels = Vec::new();
+    for account in &accounts {
+        labels.extend(
+            label::list(reads, account)
+                .await
+                .or_log_default("an account's labels could not be read"),
+        );
+    }
+    labels.into_iter().map(|l| (l.name, l.id)).collect()
 }
 
 /// Every account in the store, by its address: the other half of `account:`.

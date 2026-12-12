@@ -82,13 +82,11 @@ pub async fn copy(reads: &mut impl Reads, draft: DraftId) -> Result<Option<Vec<u
             .flatten(),
         None => None,
     };
-    let held = crate::read::each(draft.attachments.iter().map(|a| a.blob), async |blob| {
-        crate::compose::bytes_of(reads, &blob)
-            .await
-            .map(|bytes| (blob, bytes))
-    })
-    .await;
-    let parts = held.into_iter().collect::<Result<Vec<_>, _>>()?;
+    let mut parts = Vec::with_capacity(draft.attachments.len());
+    for attachment in &draft.attachments {
+        let blob = attachment.blob;
+        parts.push((blob, crate::compose::bytes_of(reads, &blob).await?));
+    }
     Ok(Some(mail_domain::mime::draft_copy(
         &draft,
         &identity,

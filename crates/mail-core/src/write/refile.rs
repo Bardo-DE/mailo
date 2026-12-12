@@ -4,7 +4,9 @@
 use std::collections::HashMap;
 
 use jiff::Timestamp;
-use mail_domain::{AccountId, Change, ChangeId, MailboxRole, MessageId, Patch, RemoteRef, ThreadId};
+use mail_domain::{
+    AccountId, Change, ChangeId, MailboxRole, MessageId, Patch, RemoteRef, ThreadId,
+};
 use mail_store::{StoreError, Write, message, remote};
 
 use super::ingest::{Done, relayer};

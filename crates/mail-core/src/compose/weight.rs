@@ -58,12 +58,14 @@ pub async fn can_ask_delivery_report(reads: &mut impl Reads, account: &AccountId
 /// A file the store no longer has counts as nothing: it cannot be sent either, and Send says so.
 pub async fn weigh(reads: &mut impl Reads, draft: &Draft) -> Weight {
     let body = draft.text.len() + draft.html.as_ref().map_or(0, String::len);
-    let held = crate::read::each(draft.attachments.iter().map(|a| a.blob), async |blob| {
-        super::bytes_of(reads, &blob)
-            .await
-            .or_log("an attachment could not be read to weigh it")
-    })
-    .await;
+    let mut held = Vec::with_capacity(draft.attachments.len());
+    for a in &draft.attachments {
+        held.push(
+            super::bytes_of(reads, &a.blob)
+                .await
+                .or_log("an attachment could not be read to weigh it"),
+        );
+    }
     let files: Vec<([u64; 4], Picture)> = held
         .into_iter()
         .flatten()

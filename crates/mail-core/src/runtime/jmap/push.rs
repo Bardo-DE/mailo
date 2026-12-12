@@ -87,7 +87,7 @@ impl JmapEngine {
         let Some(client) = &self.client else {
             return Ok(false);
         };
-        let synced = self.cursor()?;
+        let synced = self.cursor().await?;
         // Its own client: the shared one times a request out after thirty seconds, and a stream
         // is one request that lasts as long as it is useful.
         let http = crate::net::clients::build(

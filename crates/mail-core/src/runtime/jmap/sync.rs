@@ -94,22 +94,21 @@ impl JmapEngine {
         let caps = self.caps(&mailboxes, now);
         let listed = mailboxes.folders(self.account.clone());
         let limit = send_limit(&client.session.limits);
-        crate::runtime::pass::writing(&self.store, async |write| {
-            // The listing as the server gave it, with the folder work still queued laid over it.
-            let work = outbox::folder_work(write, &self.account).await?;
-            let listing: Vec<folder::Listed> =
-                mail_domain::folder::layered(self.account.clone(), listed, &work)
-                    .into_iter()
-                    .map(|folder| folder::Listed {
-                        role: caps.folders.role(&folder.path),
-                        folder,
-                    })
-                    .collect();
-            folder::replace_listing(write, &self.account, &listing).await?;
-            account::put_caps(write, &self.account, &caps).await?;
-            account::put_send_limit(write, &self.account, limit).await
-        })
-        .await?;
+        let mut write = self.store.write().await?;
+        // The listing as the server gave it, with the folder work still queued laid over it.
+        let work = outbox::folder_work(&mut write, &self.account).await?;
+        let listing: Vec<folder::Listed> =
+            mail_domain::folder::layered(self.account.clone(), listed, &work)
+                .into_iter()
+                .map(|folder| folder::Listed {
+                    role: caps.folders.role(&folder.path),
+                    folder,
+                })
+                .collect();
+        folder::replace_listing(&mut write, &self.account, &listing).await?;
+        account::put_caps(&mut write, &self.account, &caps).await?;
+        account::put_send_limit(&mut write, &self.account, limit).await?;
+        write.commit().await?;
         self.mailboxes = Some(mailboxes.clone());
         Ok(mailboxes)
     }
@@ -137,14 +136,10 @@ impl JmapEngine {
         }
 
         let mailbox = self.mailbox();
-        let held: HashSet<JmapEmailId> = email_ids(
-            &crate::runtime::pass::reading(&self.store, async |read| {
-                remote::held_in(read, &mailbox).await
-            })
-            .await?,
-        )
-        .into_iter()
-        .collect();
+        let mut read = self.store.read().await?;
+        let held_remotes = remote::held_in(&mut read, &mailbox).await?;
+        drop(read);
+        let held: HashSet<JmapEmailId> = email_ids(&held_remotes).into_iter().collect();
         // Caught up only if the server holds exactly what is held here plus what the changes
         // just named. Anything else — a backfill cut short by the budget, a message that would
         // not parse — is settled by a listing, which costs a few kilobytes of ids per thousand
@@ -420,10 +415,11 @@ impl JmapEngine {
         // What the window is showing first, and nothing it is fetching for itself. However old:
         // a JMAP pass is not cut by the account's window, which only the other protocols read.
         let mailbox = self.mailbox();
-        let (backlog, _) = crate::runtime::pass::reading(&self.store, async |read| {
-            crate::runtime::wanted::backlog(&self.wanted, read, &mailbox, None, budget as u32).await
-        })
-        .await?;
+        let mut read = self.store.read().await?;
+        let (backlog, _) =
+            crate::runtime::wanted::backlog(&self.wanted, &mut read, &mailbox, None, budget as u32)
+                .await?;
+        drop(read);
         let wanted = email_ids(&backlog);
         if wanted.is_empty() {
             return Ok(());
@@ -499,10 +495,9 @@ impl JmapEngine {
             now,
         )
         .await?;
-        crate::runtime::pass::writing(&self.store, async |write| {
-            crate::write::refile(write, &self.account, &filed, now).await
-        })
-        .await?;
+        let mut write = self.store.write().await?;
+        crate::write::refile(&mut write, &self.account, &filed, now).await?;
+        write.commit().await?;
         Ok(())
     }
 }

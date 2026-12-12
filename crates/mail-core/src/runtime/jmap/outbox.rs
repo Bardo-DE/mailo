@@ -17,16 +17,14 @@ use mail_domain::{
     BlobHash, DeliveryReport, JmapEmailId, JmapMailboxId, MailboxRef, MailboxRole, OutboxId,
     ProtoOp, RemoteRef, SendState, SystemFlag,
 };
+use mail_logic::dispatch::Dispatch;
 use mail_proto::jmap::{
     self, CORE, Dsn, EmailSummary, Filed, Identity, Ids, MAIL, Mailboxes, SUBMISSION, SetResult,
     Submission,
 };
 use mail_proto::{ProtoError, ProtoOutcome, Refusal};
-use mail_logic::dispatch::Dispatch;
 use mail_store::outbox::{self, Settle};
-use mail_store::remote;
 use serde_json::{Map, Value};
-use std::collections::HashMap;
 
 /// One message to submit: the frozen bytes, the envelope, whether a delivery report is asked
 /// for, and when it leaves (stamped into its `Date`).
@@ -184,16 +182,7 @@ impl JmapEngine {
     /// What entry `id` asks of the server now, pointed at where its messages are.
     async fn addressed(&self, id: OutboxId) -> Result<Dispatch, RuntimeError> {
         let mut read = self.store.read().await?;
-        let scope = outbox::dispatch_scope(&mut read, id).await?;
-        let places = crate::read::each(scope, async |message| {
-            remote::place_of(&mut read, message)
-                .await
-                .map(|place| (message, place))
-        })
-        .await
-        .into_iter()
-        .collect::<Result<HashMap<_, _>, _>>()?;
-        Ok(outbox::dispatch(&mut read, id, &outbox::places_of(&places)).await?)
+        Ok(crate::runtime::pass::dispatched(&mut read, id).await?)
     }
 
     async fn mark_draft(&self, draft: mail_domain::DraftId, state: SendState, now: Timestamp) {

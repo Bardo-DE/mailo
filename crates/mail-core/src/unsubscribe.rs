@@ -16,13 +16,13 @@
 use crate::message::MessageError;
 use mail_logic::unsubscribe::{Found, Outcome};
 
+use crate::compose::{bytes_of, draft_of};
 use crate::error::CoreError;
 use crate::error::Logged;
 use crate::runtime::reading;
 use email_headers::{ListHeaders, ListMailto, Unsubscribe};
 use jiff::Timestamp;
 use mail_domain::*;
-use crate::compose::{bytes_of, draft_of};
 use mail_store::{Reads, Store};
 
 /// The HTTP client a one-click unsubscribe is made with: HTTPS only, and no redirect off it.
@@ -62,25 +62,23 @@ pub async fn find(reads: &mut impl Reads, id: uuid::Uuid) -> Result<Found, CoreE
         .or_log("a conversation could not be read")
         .flatten()
         .ok_or(CoreError::from(MessageError::NeitherMessageNorThread(id)))?;
-    let mut messages = crate::read::each(thread.messages, async |id| {
-        crate::read::message(reads, id)
-            .await
-            .or_log("a message could not be read")
-            .flatten()
-    })
-    .await
-    .into_iter()
-    .flatten()
-    .collect::<Vec<_>>();
+    let mut messages = Vec::with_capacity(thread.messages.len());
+    for id in thread.messages {
+        messages.extend(
+            crate::read::message(reads, id)
+                .await
+                .or_log("a message could not be read")
+                .flatten(),
+        );
+    }
     // Newest first: a list that moved its unsubscribe address says so in its latest mail.
     messages.sort_by_key(|message| std::cmp::Reverse(message.date));
     // A message whose bytes are not here offers nothing, and the next newest is asked.
-    let offered: Vec<Found> =
-        crate::read::each(&messages, async |message| found(reads, message).await.ok())
-            .await
-            .into_iter()
-            .flatten()
-            .collect();
+    let mut offered: Vec<Found> = Vec::with_capacity(messages.len());
+    for message in &messages {
+        // A message that offers nothing is passed over, as said above.
+        offered.extend(found(reads, message).await.ok());
+    }
     let way = offered
         .iter()
         .position(|had| !had.list.unsubscribe.is_empty())
@@ -120,12 +118,9 @@ pub async fn queue_mailto(
     // The draft is kept whether or not the send is refused: it is the person's to see and mend.
     let draft = {
         let mut write = store.write().await?;
-        let identity = crate::compose::identity_addressed(
-            &mut write,
-            found.account.clone(),
-            &found.addressed,
-        )
-        .await;
+        let identity =
+            crate::compose::identity_addressed(&mut write, found.account.clone(), &found.addressed)
+                .await;
         let draft = crate::compose::draft_exact(
             &mut write,
             found.account.clone(),

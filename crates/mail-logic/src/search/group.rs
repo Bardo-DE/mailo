@@ -85,8 +85,12 @@ pub struct Results {
 ///
 /// `top` is the newest thread. It is not repeated in `mail`, so `top` plus `mail` is those five
 /// (or fewer, when the store has fewer).
-pub fn empty_query(source: &dyn Source, commands: &[Command], now: Timestamp) -> Results {
-    let recent = source.listed(&Filter::All, first(RECENT), now);
+pub async fn empty_query(
+    source: &mut impl Source,
+    commands: &[Command],
+    now: Timestamp,
+) -> Results {
+    let recent = source.listed(&Filter::All, first(RECENT), now).await;
     let mut mail: Vec<MailHit> = recent
         .into_iter()
         .map(|summary| MailHit {

@@ -6,10 +6,10 @@
 //! next sync — or put back, if the server refuses it for good.
 
 use crate::account::AccountError;
-use mail_domain::folder::Refusal;
 use crate::error::CoreError;
 use jiff::Timestamp;
 use mail_domain::AccountId;
+use mail_domain::folder::Refusal;
 use mail_domain::folder::{FolderContents, FolderCtx, plan};
 use mail_domain::{Applied, Folder, FolderWork, Incoming, LabelOrigin, MailboxRef};
 use mail_logic::accounts::Accounts;
@@ -40,17 +40,15 @@ pub async fn change(
     let labels = label::list(&mut write, &account).await.map_err(failed)?;
     let contents = match &work {
         // Only a delete reads it, and only a delete needs the cost of asking.
-        FolderWork::Delete { path, .. } => {
-            contents(
-                &mut write,
-                &MailboxRef {
-                    account: account.clone(),
-                    path: path.clone(),
-                },
-            )
-            .await
-            .map_err(failed)?
-        }
+        FolderWork::Delete { path, .. } => contents(
+            &mut write,
+            &MailboxRef {
+                account: account.clone(),
+                path: path.clone(),
+            },
+        )
+        .await
+        .map_err(failed)?,
         _ => FolderContents::default(),
     };
     let applied = plan(
@@ -126,7 +124,8 @@ pub async fn list(
         .iter()
         .filter(|c| account.as_ref().is_none_or(|a| *a == c.id))
         .collect();
-    let listed = crate::read::each(wanted, async |configured| {
+    let mut listed = Vec::with_capacity(wanted.len());
+    for configured in wanted {
         let listing = match configured.plan.incoming {
             Incoming::Pop3 { .. } => Listing::Pop3,
             Incoming::Local => Listing::Local,
@@ -139,11 +138,10 @@ pub async fn list(
                 }
             }
         };
-        Ok::<_, CoreError>(AccountFolders {
+        listed.push(AccountFolders {
             address: configured.address.clone(),
             listing,
-        })
-    })
-    .await;
-    listed.into_iter().collect()
+        });
+    }
+    Ok(listed)
 }

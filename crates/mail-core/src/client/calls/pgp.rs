@@ -24,7 +24,12 @@ impl Pgp<'_> {
         identity: &Identity,
         now: Timestamp,
     ) -> Result<(), crate::client::protect::PgpError> {
-        let mut read = self.0.store().read().await.map_err(crate::pgp::PgpError::from)?;
+        let mut read = self
+            .0
+            .store()
+            .read()
+            .await
+            .map_err(crate::pgp::PgpError::from)?;
         crate::pgp::OpenPgp::check(&mut read, draft, identity, now)
             .await
             .map_err(crate::client::protect::PgpError::from)
@@ -35,7 +40,8 @@ impl Pgp<'_> {
         &self,
         address: &str,
     ) -> Result<Option<PgpKey>, crate::client::protect::PgpError> {
-        crate::pgp::own_key(self.0.store(), address).await
+        crate::pgp::own_key(self.0.store(), address)
+            .await
             .map_err(crate::client::protect::PgpError::from)
     }
 }

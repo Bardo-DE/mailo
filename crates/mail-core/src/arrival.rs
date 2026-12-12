@@ -92,7 +92,8 @@ pub async fn apply_to(
     let input =
         crate::gather::arrival_input(write, account, picked, rules, &Policy::default()).await?;
     let snapshot = input.snapshot(account, has_server, caps, Policy::default());
-    let arrival = mail_logic::arrival::apply_rules(&snapshot, picked, speaking, now, &mut Generated);
+    let arrival =
+        mail_logic::arrival::apply_rules(&snapshot, picked, speaking, now, &mut Generated);
     written(write, arrival).await
 }
 
@@ -148,13 +149,11 @@ pub async fn run_now(
             now,
         )
         .await?;
-        let picked: Vec<MessageId> =
-            crate::read::each(&page.items, async |summary| {
-                crate::read::conversation(&mut write, summary.id).await
-            })
-            .await
-            .into_iter()
-            .collect::<Result<Vec<_>, _>>()?
+        let mut conversations = Vec::with_capacity(page.items.len());
+        for summary in &page.items {
+            conversations.push(crate::read::conversation(&mut write, summary.id).await?);
+        }
+        let picked: Vec<MessageId> = conversations
             .into_iter()
             .flatten()
             .flat_map(|(_, messages)| messages)
@@ -163,7 +162,10 @@ pub async fn run_now(
             .filter(|message| {
                 !matches!(
                     message.mailbox,
-                    MailboxRole::Sent | MailboxRole::Drafts | MailboxRole::Trash | MailboxRole::Spam
+                    MailboxRole::Sent
+                        | MailboxRole::Drafts
+                        | MailboxRole::Trash
+                        | MailboxRole::Spam
                 )
             })
             .map(|message| message.id)
@@ -177,13 +179,8 @@ pub async fn run_now(
         )
         .await?;
         let snapshot = input.snapshot(&chosen.account, has_server, caps, Policy::default());
-        let arrival = mail_logic::arrival::apply_rules(
-            &snapshot,
-            &picked,
-            Speaking::No,
-            now,
-            &mut Generated,
-        );
+        let arrival =
+            mail_logic::arrival::apply_rules(&snapshot, &picked, Speaking::No, now, &mut Generated);
         let ran = written(&mut write, arrival).await?;
         write.commit().await?;
         progress(&ran);

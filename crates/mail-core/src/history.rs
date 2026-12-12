@@ -17,10 +17,14 @@ pub const KEPT: jiff::SignedDuration = mail_logic::history::KEPT;
 /// Note that `thread` was opened at `now`. A store that cannot write it is logged and the open
 /// goes ahead: History is a convenience, and failing to keep it must not stop anyone reading.
 pub async fn record(store: &Store, thread: ThreadId, now: Timestamp) {
-    crate::act::written(store, "the open could not be added to History", async |write| {
-        mail_store::history::record(write, thread, now).await
-    })
-    .await;
+    let recorded = async {
+        let mut write = store.write().await?;
+        mail_store::history::record(&mut write, thread, now).await?;
+        write.commit().await
+    };
+    recorded
+        .await
+        .or_log("the open could not be added to History");
 }
 
 /// Every conversation opened, newest first, each once, narrowed to `scope`: the History place.

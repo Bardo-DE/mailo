@@ -11,9 +11,7 @@ use jiff::Timestamp;
 use mail_domain::{Message, RuleId};
 use mail_logic::arrival::DraftRequest;
 use mail_logic::own::Own;
-use mail_logic::rules::guard::{
-    Occasion, Refusal, Sends, headers_allow, reply_allowed, timely,
-};
+use mail_logic::rules::guard::{Occasion, Refusal, Sends, headers_allow, reply_allowed, timely};
 use mail_store::{Store, StoreError};
 
 /// Whether the rule behind `left` may send for `message`, and, for a Reply, that it has now

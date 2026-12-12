@@ -167,11 +167,7 @@ pub struct Looking<'a> {
 
 impl Looking<'_> {
     /// [`core::Looks::checks`].
-    pub async fn checks(
-        &self,
-        message: MessageId,
-        raw: BlobHash,
-    ) -> Option<AuthenticationResults> {
+    pub async fn checks(&self, message: MessageId, raw: BlobHash) -> Option<AuthenticationResults> {
         self.of.checks(self.client.store(), message, raw).await
     }
 
@@ -272,8 +268,12 @@ impl Framing<'_> {
 
     /// [`core::Frames::warm`].
     pub fn warm(&self, threads: Vec<ThreadId>, policy: SanitizePolicy) {
-        self.of
-            .warm(self.client.runtime(), self.client.store_arc(), threads, policy)
+        self.of.warm(
+            self.client.runtime(),
+            self.client.store_arc(),
+            threads,
+            policy,
+        )
     }
 
     /// [`core::Frames::warm_now`].

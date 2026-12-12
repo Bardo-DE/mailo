@@ -265,7 +265,10 @@ async fn flags_the_store_already_holds_are_not_written_again() {
     // The first says the one message that was read; the second has nothing to say.
     assert_eq!(first.patch.changes.len(), 1);
     assert!(second.patch.changes.is_empty());
-    assert!(commits.try_recv().is_err(), "a sync that finds nothing new says nothing");
+    assert!(
+        commits.try_recv().is_err(),
+        "a sync that finds nothing new says nothing"
+    );
 }
 
 #[tokio::test]
@@ -315,7 +318,10 @@ async fn a_star_and_its_colour_are_written_where_they_differ() {
         ]
     );
     let held = stored(&store, id).await;
-    assert_eq!((held.record.star, held.record.flag), (Star::Starred, Hue::Blue));
+    assert_eq!(
+        (held.record.star, held.record.flag),
+        (Star::Starred, Hue::Blue)
+    );
 }
 
 #[tokio::test]
@@ -333,9 +339,15 @@ async fn the_labels_a_server_lists_are_the_labels_a_message_has() {
 
     assert_eq!(first.patch.changes.len(), 2);
     let mut read = store.read().await.unwrap();
-    let receipts = label::by_name(&mut read, &ada, "Receipts").await.unwrap().unwrap();
+    let receipts = label::by_name(&mut read, &ada, "Receipts")
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(receipts.origin, LabelOrigin::Provider);
-    let travel = label::by_name(&mut read, &ada, "Travel").await.unwrap().unwrap();
+    let travel = label::by_name(&mut read, &ada, "Travel")
+        .await
+        .unwrap()
+        .unwrap();
     drop(read);
     assert_eq!(
         sorted(stored(&store, id).await.record.labels),
@@ -351,7 +363,10 @@ async fn the_labels_a_server_lists_are_the_labels_a_message_has() {
     let second = run(&store, &ada, next).await;
 
     let mut read = store.read().await.unwrap();
-    let work = label::by_name(&mut read, &ada, "Work").await.unwrap().unwrap();
+    let work = label::by_name(&mut read, &ada, "Work")
+        .await
+        .unwrap()
+        .unwrap();
     drop(read);
     assert_eq!(
         second.patch.changes,
@@ -372,7 +387,9 @@ async fn as_keywords_a_name_finds_its_label_by_keyword_and_a_local_label_is_left
     let mut caps = seed::caps();
     caps.labels = ServerLabels::Keywords;
     let mut write = store.write().await.unwrap();
-    mail_store::account::put_caps(&mut write, &ada, &caps).await.unwrap();
+    mail_store::account::put_caps(&mut write, &ada, &caps)
+        .await
+        .unwrap();
     write.commit().await.unwrap();
     let project = seed::label(&store, &ada, "Project X").await;
     let local = seed::label(&store, &ada, "!!!").await;
@@ -428,7 +445,10 @@ async fn a_label_definition_is_written_and_changed() {
     run(&store, &ada, second).await;
 
     let mut read = store.read().await.unwrap();
-    assert_eq!(label::get(&mut read, label.id).await.unwrap(), Some(renamed));
+    assert_eq!(
+        label::get(&mut read, label.id).await.unwrap(),
+        Some(renamed)
+    );
 }
 
 #[tokio::test]
@@ -441,7 +461,9 @@ async fn the_server_thread_ids_are_kept_against_the_address() {
 
     let mut read = store.read().await.unwrap();
     assert_eq!(
-        remote::thread_id_of(&mut read, &ada, &imap("INBOX", 3)).await.unwrap(),
+        remote::thread_id_of(&mut read, &ada, &imap("INBOX", 3))
+            .await
+            .unwrap(),
         Some("thrid-3".to_owned())
     );
 }
@@ -530,7 +552,10 @@ async fn a_cursor_is_written_only_when_the_ingest_knows_where_the_mailbox_got_to
     run(&store, &ada, surveyed).await;
 
     let mut read = store.read().await.unwrap();
-    assert_eq!(sync::cursor(&mut read, &mailbox).await.unwrap(), Some(cursor));
+    assert_eq!(
+        sync::cursor(&mut read, &mailbox).await.unwrap(),
+        Some(cursor)
+    );
 }
 
 /// A pass that learns only that a POP mailbox is where it was, at `ms` milliseconds.
@@ -539,7 +564,9 @@ async fn pop_pass(store: &Store, ada: &AccountId, ms: i64) {
         cursor: Some(SyncCursor::Pop),
         ..nothing(ada, "INBOX")
     };
-    super::ingest(store, ada, pass, &[], seed::at(ms)).await.unwrap();
+    super::ingest(store, ada, pass, &[], seed::at(ms))
+        .await
+        .unwrap();
 }
 
 async fn last_synced(store: &Store, ada: &AccountId) -> Option<jiff::Timestamp> {
@@ -567,7 +594,9 @@ async fn what_the_person_did_that_the_server_has_not_confirmed_goes_back_on_top(
     let id = all[0].message.id;
     // The person reads it here, and the entry is queued.
     let mut write = store.write().await.unwrap();
-    message::set_read(&mut write, &[id], ReadState::Read).await.unwrap();
+    message::set_read(&mut write, &[id], ReadState::Read)
+        .await
+        .unwrap();
     outbox::enqueue(
         &mut write,
         &outbox::Queued {
@@ -620,7 +649,10 @@ async fn the_address_book_learns_from_a_message_once() {
     run(&store, &ada, ingest).await;
 
     let mut read = store.read().await.unwrap();
-    let heard = contact::get(&mut read, "sender@example.test").await.unwrap().unwrap();
+    let heard = contact::get(&mut read, "sender@example.test")
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(heard.received.count, 1);
 }
 
@@ -640,7 +672,10 @@ async fn a_row_that_is_not_about_keys_is_refused_and_nothing_of_the_chunk_is_wri
 
     assert_eq!(refused.chunk, 0);
     assert!(refused.written.patch.changes.is_empty());
-    assert!(matches!(refused.source, mail_store::StoreError::Conflict { .. }));
+    assert!(matches!(
+        refused.source,
+        mail_store::StoreError::Conflict { .. }
+    ));
     assert!(seed::message_ids(&store, &ada).await.is_empty());
 }
 
@@ -651,7 +686,13 @@ async fn a_batch_of_more_than_a_chunk_is_committed_in_several_writes() {
     let mut ingest = nothing(&ada, "INBOX");
     for n in 1..=count {
         ingest.messages.push(
-            arrival(&store, &ada, n as u128, imap("INBOX", u32::try_from(n).unwrap())).await,
+            arrival(
+                &store,
+                &ada,
+                n as u128,
+                imap("INBOX", u32::try_from(n).unwrap()),
+            )
+            .await,
         );
     }
     let mut commits = store.subscribe();
@@ -674,7 +715,13 @@ async fn a_chunk_that_fails_leaves_the_chunks_before_it() {
     let mut ingest = nothing(&ada, "INBOX");
     for n in 1..=size + 10 {
         ingest.messages.push(
-            arrival(&store, &ada, n as u128, imap("INBOX", u32::try_from(n).unwrap())).await,
+            arrival(
+                &store,
+                &ada,
+                n as u128,
+                imap("INBOX", u32::try_from(n).unwrap()),
+            )
+            .await,
         );
     }
     // An address in a folder the account does not have: the second chunk cannot be written.
@@ -685,7 +732,10 @@ async fn a_chunk_that_fails_leaves_the_chunks_before_it() {
         .unwrap_err();
 
     assert_eq!(failed.chunk, 1);
-    assert!(matches!(failed.source, mail_store::StoreError::NotFound { .. }));
+    assert!(matches!(
+        failed.source,
+        mail_store::StoreError::NotFound { .. }
+    ));
     assert_eq!(upserts(&failed.written.patch), size);
     assert_eq!(seed::message_ids(&store, &ada).await.len(), size);
 }

@@ -89,9 +89,15 @@ async fn message_of(store: &Store, id: MessageId) -> Result<Message, StoreError>
 }
 
 /// Make `draft` the rule's, not a person's, and queue it.
-async fn send(store: &Store, mut draft: mail_domain::Draft, now: Timestamp) -> Result<(), CoreError> {
+async fn send(
+    store: &Store,
+    mut draft: mail_domain::Draft,
+    now: Timestamp,
+) -> Result<(), CoreError> {
     draft.automatic = true;
-    crate::compose::save(store, &draft).await?;
+    let mut write = store.write().await?;
+    crate::compose::save(&mut write, &draft).await?;
+    write.commit().await?;
     crate::compose::queue(store, draft.id, Leaves::Now, now).await?;
     Ok(())
 }
@@ -122,8 +128,11 @@ async fn forward(
     {
         return Ok(());
     }
+    let mut write = store.write().await?;
     let draft =
-        crate::compose::draft_forward(store, one.message, &[Address::new(to)], "", now).await?;
+        crate::compose::draft_forward(&mut write, one.message, &[Address::new(to)], "", now)
+            .await?;
+    write.commit().await?;
     send(store, draft, now).await
 }
 
@@ -150,9 +159,11 @@ async fn reply(
     {
         return Ok(());
     }
+    let mut write = store.write().await?;
     let draft =
-        crate::compose::draft_reply(store, one.message, ReplyScope::Sender, &kept.text, now)
+        crate::compose::draft_reply(&mut write, one.message, ReplyScope::Sender, &kept.text, now)
             .await?;
+    write.commit().await?;
     send(store, draft, now).await
 }
 
@@ -178,7 +189,9 @@ mod tests {
     }
 
     async fn queued(store: &Store) -> usize {
-        mail_store::testing::outbox_ops(store, &account()).await.len()
+        mail_store::testing::outbox_ops(store, &account())
+            .await
+            .len()
     }
 
     async fn setup(mail: &str) -> (tempfile::TempDir, Store, mail_domain::Message) {

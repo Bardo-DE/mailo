@@ -25,7 +25,7 @@ pub struct Expansion {
 }
 
 /// Build the filter for `parsed`.
-pub fn expand(parsed: &Parsed, source: &dyn Source) -> Expansion {
+pub async fn expand(parsed: &Parsed, source: &mut impl Source) -> Expansion {
     let mut clauses = parsed.operators.clone();
     let mut needles = Vec::new();
 
@@ -39,7 +39,7 @@ pub fn expand(parsed: &Parsed, source: &dyn Source) -> Expansion {
     }
 
     let suggestions = if let Some(word) = &parsed.typing {
-        let (clause, typed_needles, suggestions) = expand_word(word, source);
+        let (clause, typed_needles, suggestions) = expand_word(word, source).await;
         clauses.push(clause);
         needles.extend(typed_needles);
         suggestions
@@ -55,18 +55,18 @@ pub fn expand(parsed: &Parsed, source: &dyn Source) -> Expansion {
 }
 
 /// The suggestions [`expand`] would offer. Bigrams are absent.
-pub fn suggestions(parsed: &Parsed, source: &dyn Source) -> Vec<Term> {
-    expand(parsed, source).suggestions
+pub async fn suggestions(parsed: &Parsed, source: &mut impl Source) -> Vec<Term> {
+    expand(parsed, source).await.suggestions
 }
 
 /// Fold `word` and complete its last token. No vocabulary hit means the word itself, unchanged.
-fn expand_word(word: &str, source: &dyn Source) -> (Filter, Vec<String>, Vec<Term>) {
+async fn expand_word(word: &str, source: &mut impl Source) -> (Filter, Vec<String>, Vec<Term>) {
     let tokens = search_tokens(word);
     let Some((prefix, earlier)) = tokens.split_last() else {
         return (text(word), vec![word.to_owned()], Vec::new());
     };
 
-    let terms = vocabulary(prefix, source);
+    let terms = vocabulary(prefix, source).await;
     // One letter completes to nothing. Its completions are the commonest words that start with
     // it — `us`, `up`, `use`, `update` — whose union is most of the index, and ranking most of
     // the index is what a keystroke cannot afford. `tests/core/search_scale.rs` measured `u` at
@@ -96,8 +96,8 @@ fn expand_word(word: &str, source: &dyn Source) -> (Filter, Vec<String>, Vec<Ter
     (and_all(clauses), needles, suggestions)
 }
 
-fn vocabulary(prefix: &str, source: &dyn Source) -> Vec<Term> {
-    let mut terms = source.terms_with_prefix(prefix, PREFIX_LIMIT);
+async fn vocabulary(prefix: &str, source: &mut impl Source) -> Vec<Term> {
+    let mut terms = source.terms_with_prefix(prefix, PREFIX_LIMIT).await;
     // Most frequent first. Equal counts stay in text order so a test can name the sequence.
     terms.sort_by(|a, b| b.docs.cmp(&a.docs).then(a.text.cmp(&b.text)));
     terms.truncate(PREFIX_LIMIT);
@@ -118,7 +118,8 @@ fn and_all(mut clauses: Vec<Filter>) -> Filter {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
+    use std::pin::pin;
+    use std::task::{Context, Poll, Waker};
 
     use mail_domain::{Filter, Term, TextMatch, ThreadSummary};
 
@@ -127,14 +128,22 @@ mod tests {
     use super::{expand, suggestions};
     use crate::search::parse;
 
+    /// The value of `work`, which waits on nothing: every source here answers at once.
+    fn ready<T>(work: impl Future<Output = T>) -> T {
+        match pin!(work).poll(&mut Context::from_waker(Waker::noop())) {
+            Poll::Ready(done) => done,
+            Poll::Pending => panic!("a source that answers at once did not"),
+        }
+    }
+
     struct Vocab {
         terms: Vec<Term>,
-        calls: Cell<usize>,
+        calls: usize,
     }
 
     impl Source for Vocab {
-        fn terms_with_prefix(&self, prefix: &str, limit: usize) -> Vec<Term> {
-            self.calls.set(self.calls.get() + 1);
+        async fn terms_with_prefix(&mut self, prefix: &str, limit: usize) -> Vec<Term> {
+            self.calls += 1;
             self.terms
                 .iter()
                 .filter(|term| term.text.starts_with(prefix))
@@ -143,8 +152,8 @@ mod tests {
                 .collect()
         }
 
-        fn listed(
-            &self,
+        async fn listed(
+            &mut self,
             _: &Filter,
             _: mail_domain::PageReq,
             _: jiff::Timestamp,
@@ -152,8 +161,8 @@ mod tests {
             Vec::new()
         }
 
-        fn top(
-            &self,
+        async fn top(
+            &mut self,
             _: &Filter,
             _: usize,
             _: &[mail_domain::ThreadId],
@@ -164,10 +173,7 @@ mod tests {
     }
 
     fn vocab(terms: Vec<Term>) -> Vocab {
-        Vocab {
-            terms,
-            calls: Cell::new(0),
-        }
+        Vocab { terms, calls: 0 }
     }
 
     fn latin() -> Vec<Term> {
@@ -306,12 +312,13 @@ mod tests {
         ];
 
         for case in cases {
-            let source = vocab((case.terms)());
+            let mut source = vocab((case.terms)());
             let parsed = parsed(case.input);
-            let expansion = expand(&parsed, &source);
-            let offered = suggestions(&parsed, &source);
+            let expansion = ready(expand(&parsed, &mut source));
+            let first_calls = source.calls;
+            let offered = ready(suggestions(&parsed, &mut source));
             if !case.calls {
-                assert_eq!(source.calls.get(), 0, "{}", case.name);
+                assert_eq!(first_calls, 0, "{}", case.name);
             }
             if let Some(text) = case.text {
                 assert!(
@@ -372,8 +379,8 @@ mod tests {
 
     #[test]
     fn operators_stay_operators() {
-        let source = vocab(latin());
-        let expansion = expand(&parsed("from:ada valid"), &source);
+        let mut source = vocab(latin());
+        let expansion = ready(expand(&parsed("from:ada valid"), &mut source));
         let Filter::And(parts) = &expansion.filter else {
             panic!("{:?}", expansion.filter);
         };

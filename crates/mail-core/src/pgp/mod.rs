@@ -178,24 +178,22 @@ pub enum Discovery {
 /// domain's Web Key Directory. An address that already has a key is not asked about and is
 /// absent from the answer.
 pub async fn discover(store: &Store, addresses: &[String], now: Timestamp) -> Vec<Discovered> {
-    crate::read::each(addresses, async |address| {
+    let mut discovered = Vec::new();
+    for address in addresses {
         if has_key(store, address, now).await {
-            return None;
+            continue;
         }
         let outcome = match lookup_address(store, address, now).await {
             Ok(Some(key)) => Discovery::Found(key),
             Ok(None) => Discovery::NoKey,
             Err(e) => Discovery::Failed(e),
         };
-        Some(Discovered {
+        discovered.push(Discovered {
             address: address.clone(),
             outcome,
-        })
-    })
-    .await
-    .into_iter()
-    .flatten()
-    .collect()
+        });
+    }
+    discovered
 }
 
 /// Whether a key to encrypt to is held for `address`. A store that cannot say holds none that is

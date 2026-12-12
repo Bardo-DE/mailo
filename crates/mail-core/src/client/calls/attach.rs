@@ -24,7 +24,8 @@ impl Attach<'_> {
         index: usize,
         dir: &Path,
     ) -> Result<PathBuf, CallError> {
-        crate::attach::save(self.0.store(), message, index, dir).await
+        crate::attach::save(self.0.store(), message, index, dir)
+            .await
             .map_err(crate::client::CallError::from)
     }
 }

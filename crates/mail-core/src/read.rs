@@ -4,8 +4,8 @@
 
 use jiff::Timestamp;
 use mail_domain::{
-    AccountId, Draft, DraftId, MailboxRole, MatchCtx, Message, MessageId, Page, Placed, Query, Thread,
-    ThreadId, ThreadSummary,
+    AccountId, Draft, DraftId, MailboxRole, MatchCtx, Message, MessageId, Page, Placed, Query,
+    Thread, ThreadId, ThreadSummary,
 };
 use mail_store::account::Syncing;
 use mail_store::thread::{self, ListQuery, Place, Scope, ThreadOrder, ThreadRow};
@@ -116,7 +116,9 @@ async fn pinned(
 
 /// The message `id`, if there is one.
 pub async fn message(reads: &mut impl Reads, id: MessageId) -> Result<Option<Message>, StoreError> {
-    Ok(mail_store::message::get(reads, id).await?.map(Message::from))
+    Ok(mail_store::message::get(reads, id)
+        .await?
+        .map(Message::from))
 }
 
 /// The conversation `id`: its summary and its messages, oldest first. `None` when there is no
@@ -129,7 +131,12 @@ pub async fn conversation(
         return Ok(None);
     };
     let summary = summaries(reads, vec![open.thread]).await?.pop();
-    Ok(summary.map(|summary| (summary, open.messages.into_iter().map(Message::from).collect())))
+    Ok(summary.map(|summary| {
+        (
+            summary,
+            open.messages.into_iter().map(Message::from).collect(),
+        )
+    }))
 }
 
 /// The draft `id`, if there is one.
@@ -144,19 +151,6 @@ pub async fn drafts(reads: &mut impl Reads, account: &AccountId) -> Result<Vec<D
         .into_iter()
         .map(Draft::from)
         .collect())
-}
-
-/// `read` for each of `items` in turn, in one transaction: what a loop over reads on one
-/// `&mut` transaction is, since the reads cannot run together.
-pub async fn each<T, U>(
-    items: impl IntoIterator<Item = T>,
-    mut read: impl AsyncFnMut(T) -> U,
-) -> Vec<U> {
-    let mut out = Vec::new();
-    for item in items {
-        out.push(read(item).await);
-    }
-    out
 }
 
 /// The conversation `id` as its summary and its message ids, oldest first. `None` when there is

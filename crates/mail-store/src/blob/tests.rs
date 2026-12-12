@@ -284,5 +284,10 @@ async fn a_daily_sweep_runs_once_in_a_day_and_again_after_it() {
     let hour = jiff::SignedDuration::from_hours(1);
     assert!(sweep_daily(&store, now).await.unwrap().is_some());
     assert!(sweep_daily(&store, now + hour).await.unwrap().is_none());
-    assert!(sweep_daily(&store, now + hour * 25).await.unwrap().is_some());
+    assert!(
+        sweep_daily(&store, now + hour * 25)
+            .await
+            .unwrap()
+            .is_some()
+    );
 }

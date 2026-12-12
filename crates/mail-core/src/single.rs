@@ -16,10 +16,10 @@
 
 use crate::error::CoreError;
 use jiff::Timestamp;
+use mail_domain::Property;
 use mail_domain::{
     Filter, MatchCtx, Message, MessageId, Page, PageReq, Placed, Query, ThreadSummary,
 };
-use mail_domain::Property;
 use mail_store::message::{self, MessageOrder};
 use mail_store::thread::{Place, Scope};
 use mail_store::{Reads, contact};

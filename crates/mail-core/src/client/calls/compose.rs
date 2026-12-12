@@ -7,7 +7,7 @@ use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::*;
 use mail_logic::compose::*;
-use mail_store::{Read, StoreError, Write};
+use mail_store::Read;
 
 /// What the client calls in `crate::compose`.
 #[derive(Clone, Copy, Debug)]
@@ -21,32 +21,6 @@ impl Client {
 }
 
 impl Compose<'_> {
-    /// Read in a snapshot of its own.
-    pub(super) async fn read<T, E>(
-        &self,
-        read: impl AsyncFnOnce(&mut Read) -> Result<T, E>,
-    ) -> Result<T, CallError>
-    where
-        CallError: From<E>,
-    {
-        let mut snapshot = self.0.store().read().await?;
-        Ok(read(&mut snapshot).await?)
-    }
-
-    /// Write in a transaction of its own, committed when `write` succeeds.
-    pub(super) async fn write<T, E>(
-        &self,
-        write: impl AsyncFnOnce(&mut Write) -> Result<T, E>,
-    ) -> Result<T, CallError>
-    where
-        CallError: From<E>,
-    {
-        let mut transaction = self.0.store().write().await?;
-        let done = write(&mut transaction).await?;
-        transaction.commit().await?;
-        Ok(done)
-    }
-
     /// A snapshot for a call that has no error to say: `None`, after saying why, when there is
     /// none to be had.
     pub(super) async fn snapshot(&self) -> Option<Read> {
@@ -59,8 +33,8 @@ impl Compose<'_> {
 
     /// `crate::compose::account_for`.
     pub async fn account_for(&self, wanted: Option<&str>) -> Result<AccountId, CallError> {
-        self.read(async |read| crate::compose::account_for(read, wanted).await)
-            .await
+        let mut read = self.0.store().read().await?;
+        Ok(crate::compose::account_for(&mut read, wanted).await?)
     }
 
     /// `crate::compose::attach_bytes`.
@@ -71,10 +45,10 @@ impl Compose<'_> {
         bytes: &[u8],
         now: Timestamp,
     ) -> Result<Draft, CallError> {
-        self.write(async |write| {
-            crate::compose::attach_bytes(write, draft, name, bytes, now).await
-        })
-        .await
+        let mut write = self.0.store().write().await?;
+        let done = crate::compose::attach_bytes(&mut write, draft, name, bytes, now).await?;
+        write.commit().await?;
+        Ok(done)
     }
 
     /// `crate::compose::attached_to`.
@@ -87,8 +61,10 @@ impl Compose<'_> {
 
     /// `crate::compose::discard`.
     pub async fn discard(&self, draft: DraftId) -> Result<String, CallError> {
-        self.write(async |write| crate::compose::discard(write, draft).await)
-            .await
+        let mut write = self.0.store().write().await?;
+        let done = crate::compose::discard(&mut write, draft).await?;
+        write.commit().await?;
+        Ok(done)
     }
 
     /// `crate::compose::draft_forward`.
@@ -99,10 +75,10 @@ impl Compose<'_> {
         body: &str,
         now: Timestamp,
     ) -> Result<Draft, CallError> {
-        self.write(async |write| {
-            crate::compose::draft_forward(write, message, to, body, now).await
-        })
-        .await
+        let mut write = self.0.store().write().await?;
+        let done = crate::compose::draft_forward(&mut write, message, to, body, now).await?;
+        write.commit().await?;
+        Ok(done)
     }
 
     /// `crate::compose::draft_forward_attached`.
@@ -113,10 +89,11 @@ impl Compose<'_> {
         body: &str,
         now: Timestamp,
     ) -> Result<Draft, CallError> {
-        self.write(async |write| {
-            crate::compose::draft_forward_attached(write, message, to, body, now).await
-        })
-        .await
+        let mut write = self.0.store().write().await?;
+        let done =
+            crate::compose::draft_forward_attached(&mut write, message, to, body, now).await?;
+        write.commit().await?;
+        Ok(done)
     }
 
     /// `crate::compose::draft_mailto`.
@@ -126,10 +103,10 @@ impl Compose<'_> {
         link: &email_headers::MailtoUri,
         now: Timestamp,
     ) -> Result<Draft, CallError> {
-        self.write(async |write| {
-            crate::compose::draft_mailto(write, account, link, now).await
-        })
-        .await
+        let mut write = self.0.store().write().await?;
+        let done = crate::compose::draft_mailto(&mut write, account, link, now).await?;
+        write.commit().await?;
+        Ok(done)
     }
 
     /// `crate::compose::draft_new`.
@@ -141,10 +118,10 @@ impl Compose<'_> {
         body: &str,
         now: Timestamp,
     ) -> Result<Draft, CallError> {
-        self.write(async |write| {
-            crate::compose::draft_new(write, account, to, subject, body, now).await
-        })
-        .await
+        let mut write = self.0.store().write().await?;
+        let done = crate::compose::draft_new(&mut write, account, to, subject, body, now).await?;
+        write.commit().await?;
+        Ok(done)
     }
 
     /// `crate::compose::draft_reply`.
@@ -155,10 +132,10 @@ impl Compose<'_> {
         body: &str,
         now: Timestamp,
     ) -> Result<Draft, CallError> {
-        self.write(async |write| {
-            crate::compose::draft_reply(write, message, scope, body, now).await
-        })
-        .await
+        let mut write = self.0.store().write().await?;
+        let done = crate::compose::draft_reply(&mut write, message, scope, body, now).await?;
+        write.commit().await?;
+        Ok(done)
     }
 
     /// `crate::compose::identity_of`.
@@ -167,8 +144,8 @@ impl Compose<'_> {
         account: AccountId,
         wanted: Option<IdentityId>,
     ) -> Result<Identity, CallError> {
-        self.read(async |read| crate::compose::identity_of(read, account, wanted).await)
-            .await
+        let mut read = self.0.store().read().await?;
+        Ok(crate::compose::identity_of(&mut read, account, wanted).await?)
     }
 
     /// `crate::compose::move_draft_to`.
@@ -178,10 +155,10 @@ impl Compose<'_> {
         account: AccountId,
         now: Timestamp,
     ) -> Result<Draft, CallError> {
-        self.write(async |write| {
-            crate::compose::move_draft_to(write, draft, account, now).await
-        })
-        .await
+        let mut write = self.0.store().write().await?;
+        let done = crate::compose::move_draft_to(&mut write, draft, account, now).await?;
+        write.commit().await?;
+        Ok(done)
     }
 
     /// `crate::compose::queue_with`.
@@ -192,16 +169,18 @@ impl Compose<'_> {
         draft: DraftId,
         leaves: Leaves,
         now: Timestamp,
-    ) -> Result<(Draft, mail_domain::mime::Posting), crate::client::protect::SendError>
-    {
-        crate::compose::queue_with(self.0.store(), secrets, ask, draft, leaves, now).await
+    ) -> Result<(Draft, mail_domain::mime::Posting), crate::client::protect::SendError> {
+        crate::compose::queue_with(self.0.store(), secrets, ask, draft, leaves, now)
+            .await
             .map_err(crate::client::protect::SendError::from)
     }
 
     /// `crate::compose::save`.
     pub async fn save(&self, draft: &Draft) -> Result<(), CallError> {
-        self.write(async |write| crate::compose::save(write, draft).await)
-            .await
+        let mut write = self.0.store().write().await?;
+        crate::compose::save(&mut write, draft).await?;
+        write.commit().await?;
+        Ok(())
     }
 
     /// `crate::compose::sending_accounts`.
@@ -220,22 +199,30 @@ impl Compose<'_> {
         bytes: &[u8],
         now: Timestamp,
     ) -> Result<(Draft, mail_domain::ContentId), CallError> {
-        self.write(async |write| {
-            crate::compose::attach_inline(write, draft, name, bytes, now).await
-        })
-        .await
+        let mut write = self.0.store().write().await?;
+        let done = crate::compose::attach_inline(&mut write, draft, name, bytes, now).await?;
+        write.commit().await?;
+        Ok(done)
     }
 
     /// `crate::compose::copy_myself`.
     pub async fn copy_myself(&self, draft: DraftId, to: Myself) -> Result<Draft, CallError> {
-        self.write(async |write| crate::compose::copy_myself(write, draft, to).await)
-            .await
+        let mut write = self.0.store().write().await?;
+        let done = crate::compose::copy_myself(&mut write, draft, to).await?;
+        write.commit().await?;
+        Ok(done)
     }
 
     /// `crate::compose::draft_again`.
-    pub async fn draft_again(&self, message: MessageId, now: Timestamp) -> Result<Draft, CallError> {
-        self.write(async |write| crate::compose::draft_again(write, message, now).await)
-            .await
+    pub async fn draft_again(
+        &self,
+        message: MessageId,
+        now: Timestamp,
+    ) -> Result<Draft, CallError> {
+        let mut write = self.0.store().write().await?;
+        let done = crate::compose::draft_again(&mut write, message, now).await?;
+        write.commit().await?;
+        Ok(done)
     }
 
     /// `crate::compose::draft_answer`.
@@ -247,10 +234,11 @@ impl Compose<'_> {
         now: Timestamp,
         placement: mail_logic::signature::Placement,
     ) -> Result<Draft, CallError> {
-        self.write(async |write| {
-            crate::compose::draft_answer(write, message, to, quote, now, placement).await
-        })
-        .await
+        let mut write = self.0.store().write().await?;
+        let done =
+            crate::compose::draft_answer(&mut write, message, to, quote, now, placement).await?;
+        write.commit().await?;
+        Ok(done)
     }
 
     /// `crate::compose::inline_parts`.
@@ -263,8 +251,10 @@ impl Compose<'_> {
 
     /// `crate::compose::keep_on_server`.
     pub async fn keep_on_server(&self, draft: DraftId, now: Timestamp) -> Result<bool, CallError> {
-        self.write(async |write| crate::compose::keep_on_server(write, draft, now).await)
-            .await
+        let mut write = self.0.store().write().await?;
+        let done = crate::compose::keep_on_server(&mut write, draft, now).await?;
+        write.commit().await?;
+        Ok(done)
     }
 
     /// `crate::compose::move_draft_to_identity`.
@@ -274,10 +264,10 @@ impl Compose<'_> {
         identity: IdentityId,
         now: Timestamp,
     ) -> Result<Draft, CallError> {
-        self.write(async |write| {
-            crate::compose::move_draft_to_identity(write, draft, identity, now).await
-        })
-        .await
+        let mut write = self.0.store().write().await?;
+        let done = crate::compose::move_draft_to_identity(&mut write, draft, identity, now).await?;
+        write.commit().await?;
+        Ok(done)
     }
 
     /// `crate::compose::queue_sized`.
@@ -289,9 +279,9 @@ impl Compose<'_> {
         leaves: Leaves,
         pictures: mail_logic::picture::PictureSize,
         now: Timestamp,
-    ) -> Result<(Draft, mail_domain::mime::Posting), crate::client::protect::SendError>
-    {
-        crate::compose::queue_sized(self.0.store(), secrets, ask, draft, leaves, pictures, now).await
+    ) -> Result<(Draft, mail_domain::mime::Posting), crate::client::protect::SendError> {
+        crate::compose::queue_sized(self.0.store(), secrets, ask, draft, leaves, pictures, now)
+            .await
             .map_err(crate::client::protect::SendError::from)
     }
 
@@ -303,8 +293,7 @@ impl Compose<'_> {
         (draft, pictures): (DraftId, mail_logic::picture::PictureSize),
         (leaves, remind): (Leaves, Option<Timestamp>),
         now: Timestamp,
-    ) -> Result<(Draft, mail_domain::mime::Posting), crate::client::protect::SendError>
-    {
+    ) -> Result<(Draft, mail_domain::mime::Posting), crate::client::protect::SendError> {
         crate::compose::queue_reminding(
             self.0.store(),
             secrets,
@@ -312,14 +301,17 @@ impl Compose<'_> {
             (draft, pictures),
             (leaves, remind),
             now,
-        ).await
+        )
+        .await
         .map_err(crate::client::protect::SendError::from)
     }
 
     /// `crate::compose::withdraw_redirect`.
     pub async fn withdraw_redirect(&self, redirected: &Redirected) -> Result<(), CallError> {
-        self.write(async |write| crate::compose::withdraw_redirect(write, redirected).await)
-            .await
+        let mut write = self.0.store().write().await?;
+        crate::compose::withdraw_redirect(&mut write, redirected).await?;
+        write.commit().await?;
+        Ok(())
     }
 
     /// `crate::compose::written_as`.
@@ -330,7 +322,9 @@ impl Compose<'_> {
 
     /// `crate::compose::unsend`.
     pub async fn unsend(&self, draft: DraftId, now: Timestamp) -> Result<Draft, CallError> {
-        self.write(async |write| crate::compose::unsend(write, draft, now).await)
-            .await
+        let mut write = self.0.store().write().await?;
+        let done = crate::compose::unsend(&mut write, draft, now).await?;
+        write.commit().await?;
+        Ok(done)
     }
 }

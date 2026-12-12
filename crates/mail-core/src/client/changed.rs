@@ -124,7 +124,9 @@ impl From<Topics> for Changed {
 
 fn union<T: Ord>(a: Touched<T>, b: Touched<T>) -> Touched<T> {
     match (a, b) {
-        (Touched::Some(a), Touched::Some(b)) => Touched::Some(a.into_iter().chain(b).collect::<BTreeSet<T>>()),
+        (Touched::Some(a), Touched::Some(b)) => {
+            Touched::Some(a.into_iter().chain(b).collect::<BTreeSet<T>>())
+        }
         _ => Touched::All,
     }
 }

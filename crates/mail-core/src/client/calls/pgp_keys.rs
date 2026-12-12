@@ -26,7 +26,8 @@ impl PgpKeys<'_> {
         key: &PgpKey,
         with_secret: WithSecret,
     ) -> Result<(), crate::client::protect::PgpError> {
-        crate::pgp::keys::delete(self.0.store(), secrets, key, with_secret).await
+        crate::pgp::keys::delete(self.0.store(), secrets, key, with_secret)
+            .await
             .map_err(crate::client::protect::PgpError::from)
     }
 
@@ -36,7 +37,8 @@ impl PgpKeys<'_> {
         secrets: &crate::secrets::Vault,
         key: &PgpKey,
     ) -> Result<String, crate::client::protect::PgpError> {
-        crate::pgp::keys::export_secret(self.0.store(), secrets, key).await
+        crate::pgp::keys::export_secret(self.0.store(), secrets, key)
+            .await
             .map_err(crate::client::protect::PgpError::from)
     }
 
@@ -47,7 +49,8 @@ impl PgpKeys<'_> {
         address: &str,
         now: Timestamp,
     ) -> Result<PgpKey, crate::client::protect::PgpError> {
-        crate::pgp::keys::generate(self.0.store(), secrets, address, now).await
+        crate::pgp::keys::generate(self.0.store(), secrets, address, now)
+            .await
             .map_err(crate::client::protect::PgpError::from)
     }
 
@@ -58,13 +61,15 @@ impl PgpKeys<'_> {
         bytes: &[u8],
         now: Timestamp,
     ) -> Result<Vec<Imported>, crate::client::protect::PgpError> {
-        crate::pgp::keys::import(self.0.store(), secrets, bytes, now).await
+        crate::pgp::keys::import(self.0.store(), secrets, bytes, now)
+            .await
             .map_err(crate::client::protect::PgpError::from)
     }
 
     /// `crate::pgp::keys::restore`.
     pub async fn restore(&self, key: &PgpKey) -> Result<(), crate::client::protect::PgpError> {
-        crate::pgp::keys::restore(self.0.store(), key).await
+        crate::pgp::keys::restore(self.0.store(), key)
+            .await
             .map_err(crate::client::protect::PgpError::from)
     }
 
@@ -73,7 +78,8 @@ impl PgpKeys<'_> {
         &self,
         fingerprint: Fingerprint,
     ) -> Result<(), crate::client::protect::PgpError> {
-        crate::pgp::keys::verify(self.0.store(), fingerprint).await
+        crate::pgp::keys::verify(self.0.store(), fingerprint)
+            .await
             .map_err(crate::client::protect::PgpError::from)
     }
 }

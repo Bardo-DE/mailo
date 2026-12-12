@@ -185,10 +185,11 @@ pub async fn arrival_input(
     } else {
         Vec::new()
     };
-    let held = crate::read::each(messages, async |id| crate::read::message(reads, *id).await)
-        .await
-        .into_iter()
-        .collect::<Result<Vec<_>, _>>()?
+    let mut read_messages = Vec::with_capacity(messages.len());
+    for id in messages {
+        read_messages.push(crate::read::message(reads, *id).await?);
+    }
+    let held = read_messages
         .into_iter()
         .flatten()
         .filter(|message| message.account == *account)
@@ -199,15 +200,10 @@ pub async fn arrival_input(
         .map(|message| message.thread)
         .filter(|thread| seen.insert(*thread))
         .collect();
-    let threads: Vec<ThreadView> = crate::read::each(thread_ids, async |thread| {
-        thread_view(reads, thread).await
-    })
-    .await
-    .into_iter()
-    .collect::<Result<Vec<_>, _>>()?
-    .into_iter()
-    .flatten()
-    .collect();
+    let mut threads: Vec<ThreadView> = Vec::with_capacity(thread_ids.len());
+    for thread in thread_ids {
+        threads.extend(thread_view(reads, thread).await?);
+    }
     // A message whose conversation cannot be read is left out with it.
     let held = held
         .into_iter()
@@ -217,17 +213,15 @@ pub async fn arrival_input(
                 .any(|view| view.thread.summary.id == message.thread)
         })
         .collect::<Vec<_>>();
-    let evidence = crate::read::each(held, async |message| {
-        let standing = standing_of(reads, account, &message, policy, &names).await?;
-        Ok::<_, StoreError>(Evidence {
+    let mut evidence = Vec::with_capacity(held.len());
+    for message in &held {
+        let standing = standing_of(reads, account, message, policy, &names).await?;
+        evidence.push(Evidence {
             message: message.id,
             standing,
             places: mail_store::remote::placing(reads, message.id).await?,
-        })
-    })
-    .await
-    .into_iter()
-    .collect::<Result<Vec<_>, _>>()?;
+        });
+    }
     Ok(ArrivalInput {
         rules,
         labels,
@@ -323,7 +317,7 @@ pub async fn sending(
         .contains(&draft.account);
     crate::compose::freeze::admits(&draft, has_server)?;
     let identity =
-        crate::compose::identity_of(reads, &draft.account, Some(draft.identity)).await?;
+        crate::compose::identity_of(reads, draft.account.clone(), Some(draft.identity)).await?;
     let parent = match draft.in_reply_to {
         Some(id) => crate::read::message(reads, id)
             .await
@@ -334,7 +328,8 @@ pub async fn sending(
 
     // Attachment bytes come from the blob store, because `posting` is pure and takes them as
     // an argument rather than reading anything.
-    let parts = crate::read::each(&draft.attachments, async |attachment| {
+    let mut parts = Vec::with_capacity(draft.attachments.len());
+    for attachment in &draft.attachments {
         let bytes = mail_store::blob::get(reads, &attachment.blob)
             .await?
             .ok_or(StoreError::NotFound { what: "blob" })?;
@@ -342,11 +337,8 @@ pub async fn sending(
             std::borrow::Cow::Owned(smaller) => smaller,
             std::borrow::Cow::Borrowed(_) => bytes,
         };
-        Ok::<_, StoreError>((attachment.blob, bytes))
-    })
-    .await
-    .into_iter()
-    .collect::<Result<Vec<_>, _>>()?;
+        parts.push((attachment.blob, bytes));
+    }
     Ok(crate::compose::freeze::Snapshot {
         draft,
         identity,

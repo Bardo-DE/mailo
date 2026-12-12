@@ -65,23 +65,22 @@ async fn labels_in(
 pub async fn would_send(store: &Store, threads: &[mail_domain::ThreadId]) -> bool {
     let read = async {
         let mut read = store.read().await?;
-        let accounts: Vec<AccountId> = crate::read::each(threads, async |thread| {
-            crate::read::summary(&mut read, *thread).await
-        })
-        .await
-        .into_iter()
-        // A conversation that cannot be read, said in the log, has no account to ask about.
-        .filter_map(|summary| summary.or_log("a conversation could not be read").flatten())
-        .map(|summary| summary.account)
-        .collect::<std::collections::BTreeSet<_>>()
-        .into_iter()
-        .collect();
-        let sending = crate::read::each(accounts, async |account| {
-            mail_store::rule::list(&mut read, &account).await
-        })
-        .await
-        .into_iter()
-        .collect::<Result<Vec<_>, _>>()?;
+        let mut summaries = Vec::with_capacity(threads.len());
+        for thread in threads {
+            summaries.push(crate::read::summary(&mut read, *thread).await);
+        }
+        let accounts: Vec<AccountId> = summaries
+            .into_iter()
+            // A conversation that cannot be read, said in the log, has no account to ask about.
+            .filter_map(|summary| summary.or_log("a conversation could not be read").flatten())
+            .map(|summary| summary.account)
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let mut sending = Vec::with_capacity(accounts.len());
+        for account in &accounts {
+            sending.push(mail_store::rule::list(&mut read, account).await?);
+        }
         Ok::<_, StoreError>(sending.iter().any(|rules| {
             mail_domain::rule::ordered(rules).iter().any(|rule| {
                 rule.actions
@@ -104,13 +103,11 @@ pub async fn apply_to(
     now: Timestamp,
 ) -> Result<usize, CoreError> {
     let mut read = store.read().await?;
-    let by_account: Vec<(AccountId, Vec<mail_domain::MessageId>)> =
-        crate::read::each(threads, async |thread| {
-            crate::read::thread(&mut read, *thread).await
-        })
-        .await
-        .into_iter()
-        .collect::<Result<Vec<_>, _>>()?
+    let mut loaded = Vec::with_capacity(threads.len());
+    for thread in threads {
+        loaded.push(crate::read::thread(&mut read, *thread).await?);
+    }
+    let by_account: Vec<(AccountId, Vec<mail_domain::MessageId>)> = loaded
         .into_iter()
         .flatten()
         .fold(Vec::new(), |mut by_account, thread| {

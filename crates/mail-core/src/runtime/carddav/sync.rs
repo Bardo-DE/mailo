@@ -140,7 +140,8 @@ pub async fn sync(dav: &Dav, store: &Store, book: AddressBook) -> Result<Synced,
         contact::set_book_token(&mut write, &book.url, listing.token.as_deref()).await?;
         write.commit().await?;
     }
-    let (mut written, mut unwritten) = group::write_back(dav, store, &collection, &book.url).await?;
+    let (mut written, mut unwritten) =
+        group::write_back(dav, store, &collection, &book.url).await?;
     let (people, unsent) = person::write_back(dav, store, &collection, &book.url).await?;
     written += people;
     unwritten.extend(unsent);
@@ -439,7 +440,13 @@ async fn put_card(
         if theirs.is_some_and(|c| c.origin == Origin::Manual) {
             continue;
         }
-        contact::put(write, address, name.as_deref(), &Origin::Book(source.to_owned())).await?;
+        contact::put(
+            write,
+            address,
+            name.as_deref(),
+            &Origin::Book(source.to_owned()),
+        )
+        .await?;
     }
     Ok(before
         .into_iter()

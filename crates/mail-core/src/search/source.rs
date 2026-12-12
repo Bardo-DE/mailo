@@ -31,7 +31,12 @@ impl<R: Reads + Send> Source for StoreSource<'_, R> {
             .or_log_default("search: the store could not suggest terms")
     }
 
-    async fn listed(&mut self, filter: &Filter, page: PageReq, now: Timestamp) -> Vec<ThreadSummary> {
+    async fn listed(
+        &mut self,
+        filter: &Filter,
+        page: PageReq,
+        now: Timestamp,
+    ) -> Vec<ThreadSummary> {
         let query = Query {
             filter: filter.clone(),
             sort: Sort {

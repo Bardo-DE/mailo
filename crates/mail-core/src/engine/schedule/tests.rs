@@ -3,9 +3,9 @@
 
 use super::*;
 use crate::runtime::fetch::{First, Pause, Step};
-use mail_domain::{MailboxRef, Retry};
 use mail_domain::SyncCursor;
 use mail_domain::id::account_id_from_uuid;
+use mail_domain::{MailboxRef, Retry};
 use std::collections::BTreeSet;
 use std::sync::Mutex;
 
@@ -452,7 +452,12 @@ async fn an_account_with_a_recorded_pass_begins_current_as_of_it() {
         .unwrap()
         .timestamp();
     // The newest of its mailboxes' stamps, not the first.
-    stamped(&store, &acct_known(), &[("INBOX", earlier), ("Sent", stamp)]).await;
+    stamped(
+        &store,
+        &acct_known(),
+        &[("INBOX", earlier), ("Sent", stamp)],
+    )
+    .await;
     assert_eq!(last_synced(&store, &acct_known()).await, Some(stamp));
     assert_eq!(
         probe(&store, &acct_known(), at(0)).await,

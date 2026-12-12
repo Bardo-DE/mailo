@@ -28,24 +28,33 @@ impl Client {
 impl IdentityCalls<'_> {
     /// `crate::identity::of_account`.
     pub async fn of_account(&self, account: AccountId) -> Result<Vec<Identity>, CallError> {
-        crate::identity::of_account(self.0.store(), account).await
+        crate::identity::of_account(self.0.store(), account)
+            .await
             .map_err(crate::client::CallError::from)
     }
 
     /// `crate::identity::set_name`.
     pub async fn set_name(&self, account: AccountId, typed: &str) -> Result<Identity, CallError> {
-        crate::identity::set_name(self.0.store(), account, typed).await
+        crate::identity::set_name(self.0.store(), account, typed)
+            .await
             .map_err(crate::client::CallError::from)
     }
 
     /// `crate::identity::add_alias`.
-    pub async fn add_alias(&self, account: AccountId, typed: &Typed) -> Result<Identity, CallError> {
-        crate::identity::add_alias(self.0.store(), account, typed).await
+    pub async fn add_alias(
+        &self,
+        account: AccountId,
+        typed: &Typed,
+    ) -> Result<Identity, CallError> {
+        crate::identity::add_alias(self.0.store(), account, typed)
+            .await
             .map_err(crate::client::CallError::from)
     }
 
     /// `crate::identity::edit`.
     pub async fn edit(&self, id: IdentityId, typed: &Typed) -> Result<Identity, CallError> {
-        crate::identity::edit(self.0.store(), id, typed).await.map_err(crate::client::CallError::from)
+        crate::identity::edit(self.0.store(), id, typed)
+            .await
+            .map_err(crate::client::CallError::from)
     }
 }

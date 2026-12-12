@@ -214,23 +214,22 @@ async fn secrets_for(
     else {
         return Ok(Vec::new());
     };
-    let named = crate::read::each(&to, async |id| pgp::for_key_id(reads, *id).await)
-        .await
-        .into_iter()
-        .collect::<Result<Vec<_>, _>>()?
-        .into_iter()
-        .flatten();
+    let mut named = Vec::with_capacity(to.len());
+    for id in &to {
+        named.extend(pgp::for_key_id(reads, *id).await?);
+    }
     // A message to an anonymous recipient names no key; every key of the user's is a candidate.
     let every = if to.iter().any(KeyId::is_wildcard) {
         pgp::list(reads).await?
     } else {
         Vec::new()
     };
-    let held = held_once(named.chain(every));
-    crate::read::each(&held, async |key| unlocking(reads, secrets, key, ask).await)
-        .await
-        .into_iter()
-        .collect()
+    let held = held_once(named.into_iter().chain(every));
+    let mut unlocked = Vec::with_capacity(held.len());
+    for key in &held {
+        unlocked.push(unlocking(reads, secrets, key, ask).await?);
+    }
+    Ok(unlocked)
 }
 
 /// The keys of `keys` whose secret half is held, each once.

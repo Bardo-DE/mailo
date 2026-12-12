@@ -2,8 +2,8 @@
 
 use crate::client::CallError;
 use crate::client::Client;
-use crate::error::Logged;
 use crate::client::files::Source;
+use crate::error::Logged;
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_logic::transfer::{Destination, Imported, Upload};
@@ -29,13 +29,15 @@ impl Transfer<'_> {
         progress: &mut dyn FnMut(&Imported),
     ) -> Result<(Imported, Option<AccountId>), CallError> {
         let accounts = self.0.net().roster()?;
-        crate::transfer::import_into(self.0.store(), &accounts, &source.0, into, now, progress).await
+        crate::transfer::import_into(self.0.store(), &accounts, &source.0, into, now, progress)
+            .await
             .map_err(crate::client::CallError::from)
     }
 
     /// `crate::transfer::selection_size`.
     pub async fn selection_size(&self, query: &str, now: Timestamp) -> Result<usize, CallError> {
-        crate::transfer::selection_size(self.0.store(), query, now).await
+        crate::transfer::selection_size(self.0.store(), query, now)
+            .await
             .map_err(crate::client::CallError::from)
     }
 

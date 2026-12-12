@@ -35,7 +35,7 @@ impl crate::mail::ContactOps<'_> {
         let mail = self.0;
         sync(
             mail.store(),
-            &mail.roster()?,
+            &mail.roster().await?,
             url,
             account,
             user,

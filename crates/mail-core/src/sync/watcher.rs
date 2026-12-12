@@ -13,7 +13,6 @@ use crate::engine::schedule::{Change, End, Host, ListenCall, Local, Note, PassCa
 use crate::error::{CoreError, Logged};
 use crate::fetch::{Event, Trigger};
 use crate::mail::{Clock, Mail, SyncOps};
-use crate::runtime::pass::reading;
 use crate::runtime::wanted::Wanted;
 use jiff::Timestamp;
 use mail_domain::AccountId;
@@ -38,7 +37,12 @@ pub type Asked = watch::Receiver<u64>;
 /// the Sent copy a composer's reminder was waiting to join, and one may simply have come due.
 /// Only a watch that announces sweeps, so that a reminder coming back is said by whoever brings
 /// it back: a quiet watch leaves it to the window.
-pub async fn told(end: &PassEnd, announce: Announce<'_>, at: Timestamp, tell: &dyn Fn(Watched)) {
+pub async fn told(
+    end: &PassEnd,
+    announce: Announce<'_>,
+    at: Timestamp,
+    tell: &(dyn Fn(Watched) + Sync),
+) {
     tell(Watched::Pass(end.clone()));
     let PassEnd::Finished(report) = end else {
         return;
@@ -235,13 +239,15 @@ pub async fn answer(asked: Option<Asked>, mail: &Mail, tx: UnboundedSender<Note>
 pub async fn finished(mail: &Mail) -> BTreeMap<AccountId, Option<Timestamp>> {
     let mut finished = BTreeMap::new();
     for (account, _) in intervals(mail).await {
-        let passes = reading(mail.store(), async |read| {
-            mail_store::account::passes(read, &account).await
-        })
-        .await
-        .or_log_default("an account's last pass could not be read")
-        // an account with no record has not finished a pass
-        .unwrap_or_default();
+        let read_back = async {
+            let mut read = mail.store().read().await?;
+            mail_store::account::passes(&mut read, &account).await
+        }
+        .await;
+        let passes = read_back
+            .or_log_default("an account's last pass could not be read")
+            // an account with no record has not finished a pass
+            .unwrap_or_default();
         finished.insert(account, passes.finished);
     }
     finished
@@ -502,7 +508,10 @@ mod tests {
     async fn each_pass_runs_over_the_junk_policy_as_it_is_set_then() {
         use mail_logic::junk::Filtering;
         let (_dir, store) = mail_store::testing::open().await;
-        let mail = Mail::new(std::sync::Arc::new(store), tokio::runtime::Handle::current());
+        let mail = Mail::new(
+            std::sync::Arc::new(store),
+            tokio::runtime::Handle::current(),
+        );
         let now = Arc::new(Mutex::new(Policy::default()));
         let junk = {
             let now = now.clone();
@@ -536,7 +545,10 @@ mod tests {
     async fn a_pass_can_be_sent_to_another_thread() {
         fn sendable<T: Send>(_: T) {}
         let (_dir, store) = mail_store::testing::open().await;
-        let mail = Mail::new(std::sync::Arc::new(store), tokio::runtime::Handle::current());
+        let mail = Mail::new(
+            std::sync::Arc::new(store),
+            tokio::runtime::Handle::current(),
+        );
         let ops = mail.sync();
         sendable(ops.run(Hooks::default()));
         let host = Watching {
@@ -642,7 +654,10 @@ mod tests {
     #[tokio::test]
     async fn the_watch_hands_its_passes_the_windows_wanted() {
         let (_dir, store) = mail_store::testing::open().await;
-        let mail = Mail::new(std::sync::Arc::new(store), tokio::runtime::Handle::current());
+        let mail = Mail::new(
+            std::sync::Arc::new(store),
+            tokio::runtime::Handle::current(),
+        );
         let window = Wanted::default();
         let host = Watching {
             mail: mail.clone(),

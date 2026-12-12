@@ -53,9 +53,10 @@ pub struct RankedMail {
 }
 
 /// The newest [`NEWEST_POOL`] matches of `prepared`: the window its top hits are chosen from.
-fn newest(prepared: &Prepared, source: &dyn Source, now: Timestamp) -> Vec<ThreadId> {
+async fn newest(prepared: &Prepared, source: &mut impl Source, now: Timestamp) -> Vec<ThreadId> {
     prepared
         .listed(source, first(NEWEST_POOL), now)
+        .await
         .iter()
         .map(|summary| summary.id)
         .collect()
@@ -69,17 +70,18 @@ fn newest(prepared: &Prepared, source: &dyn Source, now: Timestamp) -> Vec<Threa
 ///
 /// Operators alone rank nothing: `hits` is empty, and the date-ordered list is the answer.
 /// An invalid `re:/pattern/` is `Err` of the `regex` crate's message.
-pub fn rank_query(
+pub async fn rank_query(
     input: &str,
-    source: &dyn Source,
+    source: &mut impl Source,
     affinity: &Affinity,
     zone: &jiff::tz::TimeZone,
-    label: &dyn crate::query::Names,
+    label: &(dyn crate::query::Names + Sync),
     k: usize,
     now: Timestamp,
 ) -> Result<RankedMail, ::regex::Error> {
-    let prepared = prepare(input, source, zone, label)?;
-    let hits = prepared.top(source, affinity, k, &newest(&prepared, source, now), now);
+    let prepared = prepare(input, source, zone, label).await?;
+    let window = newest(&prepared, source, now).await;
+    let hits = prepared.top(source, affinity, k, &window, now).await;
     Ok(prepared.ranked(hits))
 }
 
@@ -89,35 +91,35 @@ pub fn rank_query(
 /// nothing to rank, so its mail is the newest [`QUICK_LIMIT`] matches, scored by the ranker's other
 /// signals. Pure apart from the [`Source`] calls. An invalid regex yields an empty menu rather
 /// than a panic; the message itself is [`extract`]'s `Err`.
-pub fn run(
+pub async fn run(
     input: &str,
-    source: &dyn Source,
+    source: &mut impl Source,
     affinity: &Affinity,
     commands: &[Command],
     now: Timestamp,
 ) -> Results {
     if input.trim().is_empty() {
-        return group::empty_query(source, commands, now);
+        return group::empty_query(source, commands, now).await;
     }
     let Ok(prepared) = prepare(
         input,
         source,
         &jiff::tz::TimeZone::UTC,
         &crate::query::unnamed,
-    ) else {
+    )
+    .await
+    else {
         return Results::default();
     };
     let hits = if prepared.has_text() {
-        prepared.top(
-            source,
-            affinity,
-            QUICK_LIMIT,
-            &newest(&prepared, source, now),
-            now,
-        )
+        let window = newest(&prepared, source, now).await;
+        prepared
+            .top(source, affinity, QUICK_LIMIT, &window, now)
+            .await
     } else {
         let newest = prepared
             .listed(source, first(QUICK_LIMIT), now)
+            .await
             .into_iter()
             .map(|summary| (summary, 0.0))
             .collect();

@@ -27,7 +27,8 @@ impl FollowUp<'_> {
         at: Option<Timestamp>,
         set: Timestamp,
     ) -> Result<(), CallError> {
-        crate::follow_up::after_queue(self.0.store(), draft, raw, at, set).await
+        crate::follow_up::after_queue(self.0.store(), draft, raw, at, set)
+            .await
             .map_err(crate::client::CallError::from)
     }
 
@@ -42,7 +43,8 @@ impl FollowUp<'_> {
         notifier: Option<&dyn Notifier>,
         now: Timestamp,
     ) -> Result<Swept, CallError> {
-        crate::follow_up::sweep_and_announce(self.0.store(), notifier, now).await
+        crate::follow_up::sweep_and_announce(self.0.store(), notifier, now)
+            .await
             .map_err(crate::client::CallError::from)
     }
 }

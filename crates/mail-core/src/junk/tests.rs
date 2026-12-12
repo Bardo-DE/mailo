@@ -388,7 +388,9 @@ async fn undoing_spam_and_not_spam_leaves_the_counts_as_they_were() {
     assert_eq!(counts(&store).await, before, "Spam, undone");
 
     // Not Spam: from the Spam folder back out.
-    crate::act::perform(&store, arriving.thread, Op::Spam).await.unwrap();
+    crate::act::perform(&store, arriving.thread, Op::Spam)
+        .await
+        .unwrap();
     let restored = crate::act::perform(&store, arriving.thread, Op::Restore)
         .await
         .unwrap();

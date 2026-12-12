@@ -27,7 +27,8 @@ impl Client {
 impl SignatureCalls<'_> {
     /// `crate::signature::of_identity`.
     pub async fn of_identity(&self, identity: IdentityId) -> Result<Vec<Signature>, CallError> {
-        crate::signature::of_identity(self.0.store(), identity).await
+        crate::signature::of_identity(self.0.store(), identity)
+            .await
             .map_err(crate::client::CallError::from)
     }
 
@@ -45,6 +46,8 @@ impl SignatureCalls<'_> {
 
     /// `crate::signature::restore`.
     pub async fn restore(&self, had: &Signature) -> Result<(), CallError> {
-        crate::signature::restore(self.0.store(), had).await.map_err(crate::client::CallError::from)
+        crate::signature::restore(self.0.store(), had)
+            .await
+            .map_err(crate::client::CallError::from)
     }
 }

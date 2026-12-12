@@ -29,10 +29,10 @@ use crate::client::{Changed, Watch};
 use crate::fetch::Event;
 use crate::mail::Clock;
 use crate::runtime::Logged;
+use futures_util::FutureExt as _;
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::MailboxRef;
-use futures_util::FutureExt as _;
 use mail_store::{Checkpoint, Store, Topics};
 use parking_lot::Mutex;
 use std::any::{Any, TypeId};
@@ -207,7 +207,10 @@ impl Client {
     /// The client over `store`, its tasks started on `config.runtime`.
     pub fn open(store: Arc<Store>, config: ClientConfig) -> Client {
         let heard = store.subscribe();
-        #[cfg_attr(not(feature = "testing"), allow(unused_mut))]
+        #[cfg_attr(
+            not(feature = "testing"),
+            expect(unused_mut, reason = "only a test build changes it")
+        )]
         let mut made = Shared::new(store, config.clock, config.runtime);
         #[cfg(feature = "testing")]
         {
@@ -757,8 +760,8 @@ impl Shared {
             let until = self.now() + AT_MOST;
             loop {
                 // Past `until` the span is negative, which is none left.
-                let left = Duration::try_from(until.duration_since(self.now()))
-                    .unwrap_or(Duration::ZERO);
+                let left =
+                    Duration::try_from(until.duration_since(self.now())).unwrap_or(Duration::ZERO);
                 let next = tokio::time::timeout(GATHER.min(left), heard.recv()).await;
                 match next {
                     Err(_elapsed) => break,

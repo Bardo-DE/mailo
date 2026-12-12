@@ -147,27 +147,6 @@ pub struct SyncReport {
     pub appended: usize,
 }
 
-/// Reads in a snapshot of its own.
-pub async fn reading<T>(
-    store: &Store,
-    read: impl AsyncFnOnce(&mut mail_store::Read) -> Result<T, StoreError>,
-) -> Result<T, StoreError> {
-    let mut snapshot = store.read().await?;
-    read(&mut snapshot).await
-}
-
-/// Writes in a transaction of its own, committed when `write` succeeds. It is held for the
-/// call alone, so a caller does not hold it across a network wait.
-pub async fn writing<T>(
-    store: &Store,
-    write: impl AsyncFnOnce(&mut mail_store::Write) -> Result<T, StoreError>,
-) -> Result<T, StoreError> {
-    let mut transaction = store.write().await?;
-    let done = write(&mut transaction).await?;
-    transaction.commit().await?;
-    Ok(done)
-}
-
 /// What entry `id` asks of the server now: its operation pointed at where its messages are, or
 /// that it waits, is moot or is given up. The places of the messages it and the entries before it
 /// act on are read in one snapshot.
@@ -176,14 +155,10 @@ pub async fn dispatched(
     id: OutboxId,
 ) -> Result<Dispatch, StoreError> {
     let scope = outbox::dispatch_scope(reads, id).await?;
-    let places = crate::read::each(scope, async |message| {
-        remote::place_of(reads, message)
-            .await
-            .map(|place| (message, place))
-    })
-    .await
-    .into_iter()
-    .collect::<Result<std::collections::HashMap<_, _>, StoreError>>()?;
+    let mut places = std::collections::HashMap::with_capacity(scope.len());
+    for message in scope {
+        places.insert(message, remote::place_of(reads, message).await?);
+    }
     outbox::dispatch(reads, id, &outbox::places_of(&places)).await
 }
 
@@ -195,11 +170,11 @@ pub async fn hold_folder(store: &Store, mailbox: &MailboxRef) -> Result<(), Stor
     if mailbox.path == mail_domain::JMAP_ALL {
         return Ok(());
     }
-    let held = reading(store, async |read| {
-        folder::get(read, &mailbox.account, &mailbox.path).await
-    })
-    .await?
-    .is_some();
+    let mut read = store.read().await?;
+    let held = folder::get(&mut read, &mailbox.account, &mailbox.path)
+        .await?
+        .is_some();
+    drop(read);
     if held {
         return Ok(());
     }
@@ -207,18 +182,18 @@ pub async fn hold_folder(store: &Store, mailbox: &MailboxRef) -> Result<(), Stor
         .path
         .eq_ignore_ascii_case("INBOX")
         .then_some(mail_domain::SpecialUse::Inbox);
-    writing(store, async |write| {
-        let plain = mail_domain::Folder {
-            account: mailbox.account.clone(),
-            path: mailbox.path.clone(),
-            delimiter: None,
-            special,
-            subscription: mail_domain::Subscription::Subscribed,
-            holds: mail_domain::Holds::Mail,
-        };
-        folder::put(write, &mailbox.account, &plain).await
-    })
-    .await
+    let plain = mail_domain::Folder {
+        account: mailbox.account.clone(),
+        path: mailbox.path.clone(),
+        delimiter: None,
+        special,
+        subscription: mail_domain::Subscription::Subscribed,
+        holds: mail_domain::Holds::Mail,
+    };
+    let mut write = store.write().await?;
+    folder::put(&mut write, &mailbox.account, &plain).await?;
+    write.commit().await?;
+    Ok(())
 }
 
 /// A draft's new send state, written down without letting the write fail the drain. A draft
@@ -255,10 +230,8 @@ pub async fn settle(
             };
             crate::write::apply(&mut write, account, &restore, now).await?;
         }
-        Settled::Gone
-        | Settled::Superseded
-        | Settled::Retrying { .. }
-        | Settled::Parked { .. } => {}
+        Settled::Gone | Settled::Superseded | Settled::Retrying { .. } | Settled::Parked { .. } => {
+        }
     }
     write.commit().await?;
     Ok(settled)

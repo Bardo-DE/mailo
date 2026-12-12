@@ -48,20 +48,23 @@ pub async fn fetch_body_with(
     now: jiff::Timestamp,
 ) -> Result<(), (Retry, String)> {
     let fatal = |why: String| (Retry::Fatal, why);
-    let owner = reading(&store, async |read| {
-        mail_store::message::get(read, message)
+    let owner = async {
+        let mut read = store.read().await?;
+        mail_store::message::get(&mut read, message)
             .await?
             .ok_or(StoreError::NotFound { what: "message" })
-    })
+    }
     .await
     .map_err(|e| fatal(e.to_string()))?
     .record
     .account;
     let Some(account) = connected_one(accounts, &owner) else {
-        return Err(fatal(match crate::gather::unreadable(&store, &owner).await {
-            Some(why) => why.to_string(),
-            None => "the account this message belongs to is no longer configured".to_owned(),
-        }));
+        return Err(fatal(
+            match crate::gather::unreadable(&store, &owner).await {
+                Some(why) => why.to_string(),
+                None => "the account this message belongs to is no longer configured".to_owned(),
+            },
+        ));
     };
     let run = Run {
         store: &store,

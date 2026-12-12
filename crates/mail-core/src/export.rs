@@ -17,8 +17,8 @@ use crate::transfer::TransferError;
 use jiff::Timestamp;
 use mail_domain::archive::{maildir, mbox};
 use mail_domain::{
-    BlobHash, Body, Filter, LabelId, MailboxRole, MatchCtx, Message, MessageId, Mute, PageReq, Pin, Property,
-    Query, Snooze, Sort, SortDir, SystemFlag, ThreadSummary,
+    BlobHash, Body, Filter, LabelId, MailboxRole, MatchCtx, Message, MessageId, Mute, PageReq, Pin,
+    Property, Query, Snooze, Sort, SortDir, SystemFlag, ThreadSummary,
 };
 use mail_logic::transfer::{Exported, RawHead};
 use mail_store::{Reads, Store, contact};
@@ -108,24 +108,23 @@ pub async fn select(
             let thread = crate::read::thread(&mut read, summary.id)
                 .await?
                 .ok_or(mail_store::StoreError::NotFound { what: "thread" })?;
-            let messages: Vec<Message> = crate::read::each(thread.messages, async |id| {
-                crate::read::message(&mut read, id)
-                    .await
-                    .or_log("a message could not be read")
-                    .flatten()
-            })
-            .await
-            .into_iter()
-            .flatten()
-            .collect();
+            let mut messages: Vec<Message> = Vec::with_capacity(thread.messages.len());
+            for id in thread.messages {
+                messages.extend(
+                    crate::read::message(&mut read, id)
+                        .await
+                        .or_log("a message could not be read")
+                        .flatten(),
+                );
+            }
             let fits: Vec<&Message> = match place {
                 Some(Chosen::Role(role)) => messages.iter().filter(|m| m.mailbox == role).collect(),
                 Some(Chosen::All) => messages.iter().collect(),
                 None => {
-                    let fitting = crate::read::each(&messages, async |m| {
-                        fits_alone(&mut read, &filter, m, now).await
-                    })
-                    .await;
+                    let mut fitting = Vec::with_capacity(messages.len());
+                    for m in &messages {
+                        fitting.push(fits_alone(&mut read, &filter, m, now).await);
+                    }
                     let alone: Vec<&Message> = messages
                         .iter()
                         .zip(fitting)
