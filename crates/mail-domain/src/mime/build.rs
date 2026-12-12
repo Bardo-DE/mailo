@@ -2,7 +2,7 @@
 
 use crate::mime::MimeError;
 use crate::{
-    Address, BlobId, ContentId, DeliveryReport, Draft, DraftId, Identity, Message,
+    Address, BlobHash, ContentId, DeliveryReport, Draft, DraftId, Identity, Message,
     PendingAttachment, ReceiptRequest,
 };
 use jiff::Timestamp;
@@ -69,7 +69,7 @@ pub fn posting(
     draft: &Draft,
     identity: &Identity,
     in_reply_to: Option<&Message>,
-    parts: &[(BlobId, Vec<u8>)],
+    parts: &[(BlobHash, Vec<u8>)],
 ) -> Result<Posting, MimeError> {
     let rcpt_to = envelope(draft.to.iter().chain(&draft.cc).chain(&draft.bcc))?;
     Ok(Posting {
@@ -188,7 +188,7 @@ pub fn resent(original: &[u8], resending: &Resending<'_>) -> Result<Posting, Mim
 
 /// Build the bytes to submit for `draft`.
 ///
-/// `parts` supplies the contents of every [`mail_domain::PendingAttachment`] by `BlobId`;
+/// `parts` supplies the contents of every [`mail_domain::PendingAttachment`] by `BlobHash`;
 /// a referenced blob that is absent is [`MimeError::MissingPart`] rather than a silent drop.
 ///
 /// `in_reply_to` is the message being replied to, when there is one. It is needed for correct
@@ -199,7 +199,7 @@ pub fn build(
     draft: &Draft,
     identity: &Identity,
     in_reply_to: Option<&Message>,
-    parts: &[(BlobId, Vec<u8>)],
+    parts: &[(BlobHash, Vec<u8>)],
     disclosure: Disclosure,
 ) -> Result<Vec<u8>, MimeError> {
     if draft.to.is_empty() && draft.cc.is_empty() && draft.bcc.is_empty() {
@@ -218,7 +218,7 @@ pub fn draft_copy(
     draft: &Draft,
     identity: &Identity,
     in_reply_to: Option<&Message>,
-    parts: &[(BlobId, Vec<u8>)],
+    parts: &[(BlobHash, Vec<u8>)],
 ) -> Result<Vec<u8>, MimeError> {
     write(draft, identity, in_reply_to, parts, Disclosure::Full)
 }
@@ -234,7 +234,7 @@ fn write(
     draft: &Draft,
     identity: &Identity,
     in_reply_to: Option<&Message>,
-    parts: &[(BlobId, Vec<u8>)],
+    parts: &[(BlobHash, Vec<u8>)],
     disclosure: Disclosure,
 ) -> Result<Vec<u8>, MimeError> {
     let html = draft.html.as_deref();

@@ -667,7 +667,7 @@ async fn a_card_leaving_the_book_hands_an_address_back_to_mail_and_spares_a_hand
                         uidl: "1".to_owned(),
                     },
                     key: message.key.clone(),
-                    raw: BlobId::generate(),
+                    raw: BlobHash::of(b"raw message"),
                     message: message.clone(),
                 }],
                 flags: vec![],

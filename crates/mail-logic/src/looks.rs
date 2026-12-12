@@ -4,12 +4,12 @@
 
 use crate::receipt::ReceiptState;
 use mail_domain::pim::Invite;
-use mail_domain::{BlobId, InviteAnswer, MessageId};
+use mail_domain::{BlobHash, InviteAnswer, MessageId};
 
 /// What a thread's answers are a function of: its messages and the bytes each one has. A body
 /// that arrives, or a message that joins the thread, is a new key; nothing else changes it,
 /// because a blob is content-addressed.
-pub type Bodies = Vec<(MessageId, Option<BlobId>)>;
+pub type Bodies = Vec<(MessageId, Option<BlobHash>)>;
 
 /// An invitation a message carries, with what the user last answered it.
 #[derive(Debug, Clone, PartialEq, Eq)]

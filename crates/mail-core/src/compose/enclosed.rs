@@ -81,7 +81,7 @@ pub fn draft_forward_attached(
 }
 
 /// The blob holding `message` as it was sent, or why there is none.
-fn sent_bytes(store: &SqliteStore, message: &Message) -> Result<BlobId, CoreError> {
+fn sent_bytes(store: &SqliteStore, message: &Message) -> Result<BlobHash, CoreError> {
     let Body::Present { raw, .. } = message.body else {
         return Err(CoreError::from(MessageError::NotDownloaded));
     };

@@ -11,13 +11,13 @@ use crate::runtime::RuntimeError;
 use crate::runtime::error::Logged;
 use jiff::Timestamp;
 use mail_domain::AccountId;
-use mail_domain::{BlobId, Ingest, Patch, RemoteRef, Row};
+use mail_domain::{BlobHash, Ingest, Patch, RemoteRef, Row};
 use mail_store::{SqliteStore, Store, StoreError};
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
 /// The blobs of a batch, by the digest of their bytes.
-pub(super) type Blobs = HashMap<blake3::Hash, BlobId>;
+pub(super) type Blobs = HashMap<blake3::Hash, BlobHash>;
 
 /// A message to gather for: its bytes, what they parse to, and where a server holds it.
 pub(super) struct Gather<'a> {

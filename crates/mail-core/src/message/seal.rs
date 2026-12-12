@@ -28,7 +28,7 @@ use mail_store::{SqliteStore, Store};
 /// One message's opening, and the count of key changes it was found under.
 #[derive(Debug)]
 pub(super) struct Kept {
-    body: Option<BlobId>,
+    body: Option<BlobHash>,
     epoch: u64,
     opening: Opening,
 }
@@ -38,7 +38,7 @@ pub(super) const KEPT: usize = 32;
 
 impl Looks {
     /// What was found for `message` holding `body`, if it was opened under the keys held now.
-    pub fn sealed_cached(&self, message: MessageId, body: Option<BlobId>) -> Option<Opening> {
+    pub fn sealed_cached(&self, message: MessageId, body: Option<BlobHash>) -> Option<Opening> {
         let now = crate::pgp::epoch();
         held(&self.seals)
             .get(&message)
@@ -48,7 +48,7 @@ impl Looks {
 
     /// What was last found for `message` holding `body`, under whichever keys. What the reader
     /// draws until the message is opened again: the body and the words stay together.
-    pub fn sealed_last(&self, message: MessageId, body: Option<BlobId>) -> Option<Opening> {
+    pub fn sealed_last(&self, message: MessageId, body: Option<BlobHash>) -> Option<Opening> {
         held(&self.seals)
             .get(&message)
             .filter(|kept| kept.body == body)
@@ -63,7 +63,7 @@ impl Looks {
         store: &SqliteStore,
         secrets: &crate::secrets::Vault,
         message: MessageId,
-        body: Option<BlobId>,
+        body: Option<BlobHash>,
         now: Timestamp,
     ) -> Opening {
         if let Some(had) = self.sealed_cached(message, body) {
@@ -89,7 +89,7 @@ impl Looks {
         store: &SqliteStore,
         secrets: &crate::secrets::Vault,
         message: MessageId,
-        body: Option<BlobId>,
+        body: Option<BlobHash>,
         passphrase: Password,
         now: Timestamp,
     ) -> Opening {
@@ -157,7 +157,7 @@ impl Looks {
 
     /// Keep `opening`, under the count as it stands once the opening is done: opening a signed
     /// message may itself teach a certificate, and what it found already knows it.
-    fn keep_sealed(&self, message: MessageId, body: Option<BlobId>, opening: &Opening) {
+    fn keep_sealed(&self, message: MessageId, body: Option<BlobHash>, opening: &Opening) {
         let epoch = crate::pgp::epoch();
         held(&self.seals).put(
             message,

@@ -14,7 +14,7 @@
 use dioxus::prelude::*;
 use email_headers::AuthenticationResults;
 use mail_core::client::auth::{Standing, standing};
-use mail_domain::{BlobId, MessageId};
+use mail_domain::{BlobHash, MessageId};
 use mail_ui_kit::menu::anchor_at;
 use mail_ui_kit::pgp::{Look, Mark, Said, Tone};
 use mail_ui_model::copy;
@@ -85,7 +85,7 @@ pub fn trust_of(look: Option<&Look>, results: Option<&AuthenticationResults>) ->
 /// arriving asks again and one message's answer is never drawn under another.
 pub fn use_checks(
     message: MessageId,
-    body: Option<BlobId>,
+    body: Option<BlobHash>,
 ) -> Signal<Option<Option<AuthenticationResults>>> {
     let looks = mail_ui_kit::cache::use_looks();
     let known = use_signal({

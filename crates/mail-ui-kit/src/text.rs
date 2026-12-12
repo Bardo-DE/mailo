@@ -135,7 +135,7 @@ mod tests {
                     mime: mail_domain::media_type::parse("application/octet-stream"),
                     size: *size,
                     content: match stored {
-                        Stored::Held => PartContent::Held(BlobId::generate()),
+                        Stored::Held => PartContent::Held(BlobHash::of(b"part")),
                         Stored::Remote => PartContent::Remote {
                             section: "2".parse().unwrap(),
                         },

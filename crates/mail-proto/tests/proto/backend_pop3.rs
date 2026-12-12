@@ -233,7 +233,7 @@ fn submission_is_unsupported_not_silently_ignored() {
     let mut backend = backend();
     let outcome = backend.begin(ProtoOp::Submit {
         draft: DraftId::generate(),
-        raw: BlobId::generate(),
+        raw: BlobHash::of(b"raw message"),
         mail_from: "ada@example.com".to_owned(),
         rcpt_to: vec!["bob@example.com".to_owned()],
         delivery: mail_domain::DeliveryReport::Unrequested,
@@ -475,7 +475,7 @@ fn smtp_backend_submits_and_reports_no_remote_copy() {
     // know about. Submitting without staging must fail loudly rather than send nothing.
     let unstaged = backend.begin(ProtoOp::Submit {
         draft: DraftId::generate(),
-        raw: BlobId::generate(),
+        raw: BlobHash::of(b"raw message"),
         mail_from: "ada@example.com".to_owned(),
         rcpt_to: vec!["bob@example.com".to_owned()],
         delivery: mail_domain::DeliveryReport::Unrequested,
@@ -514,7 +514,7 @@ fn smtp_backend_submits_and_reports_no_remote_copy() {
         backend,
         op: Some(ProtoOp::Submit {
             draft: DraftId::generate(),
-            raw: BlobId::generate(),
+            raw: BlobHash::of(b"raw message"),
             mail_from: "ada@example.com".to_owned(),
             rcpt_to: vec!["bob@example.com".to_owned()],
             delivery: mail_domain::DeliveryReport::Unrequested,

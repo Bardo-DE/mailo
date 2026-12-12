@@ -19,7 +19,7 @@ use super::own::{self, Sheet};
 use super::part::{Drawn, picture};
 use mail_core::client::Client;
 use mail_core::client::attachment_image;
-use mail_domain::{BlobId, MessageId};
+use mail_domain::{BlobHash, MessageId};
 use mail_logic::when::HourCycle;
 use mail_ui_model::copy;
 use std::fmt::Debug;
@@ -38,7 +38,7 @@ pub(super) struct Part<'a> {
     /// The page of a PDF.
     pub page: u32,
     pub clock: HourCycle,
-    pub blob: BlobId,
+    pub blob: BlobHash,
 }
 
 /// A kind of part mailo draws itself, or keeps from everyone.

@@ -52,7 +52,7 @@ impl Stored<'_> {
         &self,
         message: &Message,
         index: usize,
-    ) -> Result<mail_domain::BlobId, CallError> {
+    ) -> Result<mail_domain::BlobHash, CallError> {
         crate::attach::blob_of(self.0.store(), message, index).map_err(CallError::from)
     }
 

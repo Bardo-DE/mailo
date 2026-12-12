@@ -27,9 +27,9 @@ const CACHE_SIZE: usize = 32;
 /// Opened messages, newest last, with the key epoch they were opened under. Only results worth
 /// keeping are here: a message that could not be opened is asked about again next time, when the
 /// user may have given a passphrase or imported a key.
-static CACHE: Mutex<Vec<(BlobId, u64, Protected)>> = Mutex::new(Vec::new());
+static CACHE: Mutex<Vec<(BlobHash, u64, Protected)>> = Mutex::new(Vec::new());
 
-fn cached(raw: BlobId) -> Option<Protected> {
+fn cached(raw: BlobHash) -> Option<Protected> {
     let now = epoch();
     let cache = CACHE.lock().unwrap_or_else(|held| held.into_inner());
     cache
@@ -38,7 +38,7 @@ fn cached(raw: BlobId) -> Option<Protected> {
         .map(|(_, _, protected)| protected.clone())
 }
 
-fn keep(raw: BlobId, protected: &Protected) {
+fn keep(raw: BlobHash, protected: &Protected) {
     let mut cache = CACHE.lock().unwrap_or_else(|held| held.into_inner());
     cache.retain(|(blob, _, _)| *blob != raw);
     cache.push((raw, epoch(), protected.clone()));

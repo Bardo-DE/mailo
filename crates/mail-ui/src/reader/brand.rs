@@ -14,7 +14,7 @@ use base64::Engine as _;
 use dioxus::prelude::*;
 use mail_core::client::bimi::{Cached, Lookup, cached};
 use mail_core::client::bimi::{Setting, domain_of};
-use mail_domain::{BlobId, MessageId};
+use mail_domain::{BlobHash, MessageId};
 use mail_ui_kit::appearance::WindowDirs;
 use std::path::PathBuf;
 use ui_components::components::content::avatar::AvatarSize;
@@ -69,7 +69,7 @@ fn local(
 /// The sender's logo as a `data:` URL, once found; `None` before, and for a sender without one.
 fn use_brand_logo(
     message: MessageId,
-    body: Option<BlobId>,
+    body: Option<BlobHash>,
     from: String,
 ) -> Signal<Option<String>> {
     let mut logo = use_signal(|| None::<String>);
@@ -176,7 +176,7 @@ fn use_card_photo(from: String) -> Signal<Option<String>> {
 #[component]
 pub fn ReaderAvatar(
     message: MessageId,
-    body: Option<BlobId>,
+    body: Option<BlobHash>,
     from: String,
     face: ui_components::components::content::avatar::AvatarFace,
 ) -> Element {

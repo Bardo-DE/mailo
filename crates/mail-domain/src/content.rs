@@ -1,9 +1,10 @@
 //! Message content: who, what, and the bytes behind it.
 
+use crate::blob_hash::BlobHash;
 use crate::content_id::ContentId;
 use crate::hue::Hue;
 use crate::id::AccountId;
-use crate::id::{BlobId, LabelId};
+use crate::id::LabelId;
 use crate::section::Section;
 use crate::state::LabelOrigin;
 use mime::Mime;
@@ -23,7 +24,7 @@ pub use crate::address::Address;
 /// view would mark the user's entire mailbox read in their webmail. IMAP does the same thing
 /// for a different reason — envelopes first, bodies on demand.
 ///
-/// Making it an `Option<BlobId>` would let a caller reach for `raw` and get `None` without
+/// Making it an `Option<BlobHash>` would let a caller reach for `raw` and get `None` without
 /// having thought about which case it is in; this way the compiler asks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "v", rename_all = "snake_case")]
@@ -40,13 +41,13 @@ pub enum Body {
         /// header and every text part exactly as sent, and each attachment left on the server
         /// present with its own headers and an empty body. Such an attachment is
         /// [`PartContent::Remote`] in [`crate::Message::attachments`], which is what says so.
-        raw: BlobId,
+        raw: BlobHash,
     },
 }
 
 impl Body {
     /// The raw blob, or `None` while only headers are held.
-    pub fn raw(&self) -> Option<BlobId> {
+    pub fn raw(&self) -> Option<BlobHash> {
         match self {
             Body::Absent => None,
             Body::Present { raw, .. } => Some(*raw),
@@ -90,7 +91,7 @@ pub struct Attachment {
 
 impl Attachment {
     /// The stored bytes, or `None` while the part is still on the server.
-    pub fn blob(&self) -> Option<BlobId> {
+    pub fn blob(&self) -> Option<BlobHash> {
         match self.content {
             PartContent::Held(blob) => Some(blob),
             PartContent::Inside { .. } | PartContent::Remote { .. } => None,
@@ -111,7 +112,7 @@ impl Attachment {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PartContent {
     /// Stored locally.
-    Held(BlobId),
+    Held(BlobHash),
     /// Not stored apart: it is the `index`th attachment of the message's raw bytes, as
     /// `mail_domain::mime` reads them, and is decoded from there when it is wanted. Costs nothing on disk
     /// beyond the message itself.
@@ -132,7 +133,7 @@ struct AttachmentRow {
     mime: Mime,
     size: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    blob: Option<BlobId>,
+    blob: Option<BlobHash>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     remote_section: Option<String>,
     /// The part's place among the message's attachments, when it is kept only inside the raw

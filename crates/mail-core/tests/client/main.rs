@@ -706,7 +706,7 @@ fn queue_send(store: &SqliteStore, account: &AccountId, due: Timestamp) {
             account.clone(),
             mail_domain::RemoteIntent::Send {
                 draft: mail_domain::DraftId::generate(),
-                raw: mail_domain::BlobId::generate(),
+                raw: mail_domain::BlobHash::of(b"raw message"),
                 mail_from: "me1@nowhere.example".to_owned(),
                 rcpt_to: vec!["you@example.test".to_owned()],
                 delivery: mail_domain::DeliveryReport::Unrequested,

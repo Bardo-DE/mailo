@@ -176,7 +176,7 @@ fn headers_only() -> (Arc<SqliteStore>, ThreadId, tempfile::TempDir) {
                         uidl: "headers".to_owned(),
                     },
                     key: message.key.clone(),
-                    raw: BlobId::generate(),
+                    raw: BlobHash::of(b"raw message"),
                     message,
                 }],
                 flags: vec![],

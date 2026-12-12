@@ -195,7 +195,7 @@ fn deleting_a_folder_with_mail_in_it_needs_saying_so() {
                     key: MessageKey::Rfc(
                         mail_domain::RfcMessageId::parse("m5@example.test").unwrap(),
                     ),
-                    raw: BlobId::generate(),
+                    raw: BlobHash::of(b"raw message"),
                     message: message(account),
                 }],
                 flags: vec![],

@@ -111,7 +111,7 @@ fn attachment() -> Attachment {
         name: "invoice.pdf".to_owned(),
         mime: ::mime::APPLICATION_PDF,
         size: 12_345,
-        content: PartContent::Held(BlobId::from_uuid(uuid(4))),
+        content: PartContent::Held(BlobHash::from_bytes([4; 32])),
         inline: Inline::Embedded {
             cid: mail_domain::ContentId::parse("part1@example.test").unwrap(),
         },
@@ -145,7 +145,7 @@ fn message() -> Message {
         labels: vec![LabelId::from_uuid(uuid(3))],
         body: Body::Present {
             text: Some("hello".to_owned()),
-            raw: BlobId::from_uuid(uuid(7)),
+            raw: BlobHash::from_bytes([7; 32]),
         },
         attachments: vec![attachment()],
     }
@@ -274,7 +274,7 @@ fn draft() -> Draft {
         attachments: vec![PendingAttachment {
             name: "map.png".to_owned(),
             mime: ::mime::IMAGE_PNG,
-            blob: BlobId::from_uuid(uuid(10)),
+            blob: BlobHash::from_bytes([10; 32]),
             cid: None,
         }],
         receipt: ReceiptRequest::Unrequested,
@@ -306,7 +306,7 @@ fn template() -> Template {
         attachments: vec![PendingAttachment {
             name: "plan.pdf".to_owned(),
             mime: ::mime::APPLICATION_PDF,
-            blob: BlobId::from_uuid(uuid(10)),
+            blob: BlobHash::from_bytes([10; 32]),
             cid: None,
         }],
         receipt: ReceiptRequest::Requested,
@@ -389,11 +389,11 @@ fn proto_ops() -> Vec<ProtoOp> {
             mailbox: mailbox_ref(),
             flags: vec![SystemFlag::Draft, SystemFlag::Seen],
             date: None,
-            raw: BlobId::from_uuid(uuid(7)),
+            raw: BlobHash::from_bytes([7; 32]),
         },
         ProtoOp::Submit {
             draft: DraftId::from_uuid(uuid(9)),
-            raw: BlobId::from_uuid(uuid(7)),
+            raw: BlobHash::from_bytes([7; 32]),
             mail_from: "me@example.test".to_owned(),
             rcpt_to: vec![
                 "to@example.test".to_owned(),
@@ -648,7 +648,7 @@ fn ingest() -> Ingest {
         messages: vec![Fetched {
             remote: imap_ref(),
             key: MessageKey::Gmail(18_446_744_073_709_551_615),
-            raw: BlobId::from_uuid(uuid(7)),
+            raw: BlobHash::from_bytes([7; 32]),
             message: message(),
         }],
         flags: vec![(imap_ref(), ReadState::Unread, Star::Starred)],
@@ -729,13 +729,16 @@ fn attachment_content_round_trips() {
 #[test]
 fn an_attachment_row_from_before_remote_parts_still_reads() {
     let old = r#"{"name":"invoice.pdf","mime":"application/pdf","size":12345,
-        "blob":"04040404-0404-0404-0404-040404040404",
+        "blob":"0404040404040404040404040404040404040404040404040404040404040404",
         "inline":{"kind":"attached"}}"#;
     let read: Attachment = serde_json::from_str(old).expect("an old row must still parse");
-    assert_eq!(read.content, PartContent::Held(BlobId::from_uuid(uuid(4))));
+    assert_eq!(
+        read.content,
+        PartContent::Held(BlobHash::from_bytes([4; 32]))
+    );
     assert_eq!(
         serde_json::to_value(&read).unwrap()["blob"],
-        "04040404-0404-0404-0404-040404040404",
+        "0404040404040404040404040404040404040404040404040404040404040404",
         "and a held part is still written the old way"
     );
 }
@@ -1063,11 +1066,11 @@ fn content_and_message_types_round_trip() {
         vec![
             Body::Present {
                 text: Some("hi".to_owned()),
-                raw: BlobId::from_uuid(uuid(7)),
+                raw: BlobHash::from_bytes([7; 32]),
             },
             Body::Present {
                 text: None,
-                raw: BlobId::from_uuid(uuid(7)),
+                raw: BlobHash::from_bytes([7; 32]),
             },
         ],
     );
@@ -1112,13 +1115,13 @@ fn draft_types_round_trip() {
             PendingAttachment {
                 name: "map.png".to_owned(),
                 mime: ::mime::IMAGE_PNG,
-                blob: BlobId::from_uuid(uuid(10)),
+                blob: BlobHash::from_bytes([10; 32]),
                 cid: None,
             },
             PendingAttachment {
                 name: "photo.png".to_owned(),
                 mime: ::mime::IMAGE_PNG,
-                blob: BlobId::from_uuid(uuid(10)),
+                blob: BlobHash::from_bytes([10; 32]),
                 cid: Some(mail_domain::ContentId::parse("img1@mailo").unwrap()),
             },
         ],
@@ -1204,7 +1207,7 @@ fn id_types_round_trip() {
     round_trip("TemplateId", TemplateId::from_uuid(uuid(13)));
     round_trip("LabelId", LabelId::from_uuid(uuid(3)));
     round_trip("ViewId", ViewId::from_uuid(uuid(11)));
-    round_trip("BlobId", BlobId::from_uuid(uuid(7)));
+    round_trip("BlobHash", BlobHash::from_bytes([7; 32]));
     round_trip("IdentityId", IdentityId::from_uuid(uuid(2)));
     round_trip("ChangeId", ChangeId::from_uuid(uuid(12)));
     round_trip("OutboxId", OutboxId::from_i64(i64::MAX));
@@ -1631,7 +1634,7 @@ fixtures! {
         mailbox: mailbox_ref(),
         flags: vec![SystemFlag::Seen, SystemFlag::Flagged],
         date: Some(at(4)),
-        raw: BlobId::from_uuid(uuid(7)),
+        raw: BlobHash::from_bytes([7; 32]),
     }],
     // The local-only account imported mail lands in.
     "account_plan_local.json" => AccountPlan = presets::local_folders(at(3)).plan,
@@ -1853,7 +1856,7 @@ fixtures! {
     "priorities.json" => Vec<Priority> = Priority::ALL.to_vec(),
     "proto_ops_delivery.json" => Vec<ProtoOp> = vec![ProtoOp::Submit {
         draft: DraftId::from_uuid(uuid(9)),
-        raw: BlobId::from_uuid(uuid(7)),
+        raw: BlobHash::from_bytes([7; 32]),
         mail_from: "me@example.test".to_owned(),
         rcpt_to: vec!["to@example.test".to_owned()],
         delivery: DeliveryReport::Requested,
@@ -1865,7 +1868,7 @@ fixtures! {
         attachments: vec![PendingAttachment {
             name: "photo.png".to_owned(),
             mime: ::mime::IMAGE_PNG,
-            blob: BlobId::from_uuid(uuid(10)),
+            blob: BlobHash::from_bytes([10; 32]),
             cid: Some(mail_domain::ContentId::parse("img1@mailo").unwrap()),
         }],
         ..draft()

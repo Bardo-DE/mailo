@@ -8,7 +8,7 @@
 use jiff::Timestamp;
 use mail_domain::testing::{account, now};
 use mail_domain::{
-    AccountCaps, ArchiveMeans, Attachments, BlobId, Body, Change, Condstore, ConnectionBudget,
+    AccountCaps, ArchiveMeans, Attachments, BlobHash, Body, Change, Condstore, ConnectionBudget,
     ExpungeMeans, FolderRoles, LabelId, MailboxRole, MailboxSet, Membership, Message, MessageId,
     MessageKey, MoveExt, Op, OpKind, OpPreview, Patch, Pin, ReadState, RemoteIntent, RfcMessageId,
     ServerLabels, ServerThreads, Snooze, Star, Supported, Target, Thread, ThreadId, ThreadSummary,
@@ -76,7 +76,7 @@ fn message(n: u128, date: i64) -> Message {
         labels: Vec::new(),
         body: Body::Present {
             text: None,
-            raw: BlobId::from_uuid(Uuid::from_u128(0xb000 + n)),
+            raw: BlobHash::of(&n.to_le_bytes()),
         },
         attachments: Vec::new(),
     }
@@ -87,7 +87,7 @@ fn attachment(name: &str) -> Attachment {
         name: name.to_owned(),
         mime: mime::TEXT_PLAIN,
         size: 3,
-        content: PartContent::Held(BlobId::from_uuid(Uuid::from_u128(0xf00d))),
+        content: PartContent::Held(BlobHash::of(b"blob 0xf00d")),
         inline: Inline::Attached,
     }
 }
@@ -444,7 +444,7 @@ fn sort_facts_are_the_newest_message_s() {
     newest.from = Some(addr(Some("Émile"), "e@example.test"));
     newest.body = Body::Present {
         text: Some("héllo".to_owned()),
-        raw: BlobId::from_uuid(Uuid::from_u128(0xb002)),
+        raw: BlobHash::of(b"blob 0xb002"),
     };
     newest.attachments = vec![attachment("a.txt")];
     let facts = SortFacts::of(&[newest, older]).expect("two messages");

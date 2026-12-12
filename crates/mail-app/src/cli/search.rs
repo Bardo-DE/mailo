@@ -116,7 +116,7 @@ mod tests {
             labels: vec![],
             body: Body::Present {
                 text: Some(body.to_owned()),
-                raw: BlobId::from_uuid(uuid::Uuid::from_u128(0xB000 + n)),
+                raw: BlobHash::of(&n.to_le_bytes()),
             },
             attachments: vec![],
         }

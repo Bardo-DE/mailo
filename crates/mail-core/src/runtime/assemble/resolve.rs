@@ -17,7 +17,7 @@ use mail_domain::AccountId;
 use mail_domain::autocrypt::{Sighting, effective_date};
 use mail_domain::threading::{self, PROVIDER_PREFIX};
 use mail_domain::{
-    Attachment, BlobId, Body, Fetched, Ingest, KeySource, MailboxRole, Message, MessageId,
+    Attachment, BlobHash, Body, Fetched, Ingest, KeySource, MailboxRole, Message, MessageId,
     MessageKey, PartContent, ReadState, RemoteRef, RfcMessageId, Row, Star, SyncCursor, Taught,
     ThreadId, UidValidity,
 };
@@ -75,7 +75,7 @@ pub(super) struct Ids<'a> {
     pub thread: &'a mut dyn FnMut() -> ThreadId,
     /// The blob holding the bytes with this digest, which was stored before the batch was
     /// resolved.
-    pub blob: &'a dyn Fn(&blake3::Hash) -> BlobId,
+    pub blob: &'a dyn Fn(&blake3::Hash) -> BlobHash,
 }
 
 /// What a batch is being resolved into.
@@ -393,7 +393,7 @@ mod tests {
     }
 
     /// Resolve with ids numbered from one: messages `0x1000+n`, conversations `0x2000+n`, and a
-    /// blob named by the first bytes of its digest.
+    /// blob named by its digest.
     fn run(
         index: &ThreadIndex,
         role_dest: Destination,
@@ -420,11 +420,7 @@ mod tests {
                     t += 1;
                     ThreadId::from_uuid(Uuid::from_u128(0x2000 + t))
                 },
-                blob: &|digest| {
-                    let mut bytes = [0u8; 16];
-                    bytes.copy_from_slice(&digest.as_bytes()[..16]);
-                    BlobId::from_uuid(Uuid::from_bytes(bytes))
-                },
+                blob: &|digest| BlobHash::from_bytes(*digest.as_bytes()),
             },
         )
     }

@@ -24,6 +24,8 @@ mime.workspace = true
 toml.workspace = true
 # Fingerprints and digests as hex (`pgp.rs`, `smime.rs`, `message.rs`), and `=XX` in vCard values.
 hex.workspace = true
+# `BlobHash::of`: the name the store gives bytes.
+blake3.workspace = true
 # Messages in and out (`mime`): the header block as bytes, raw 8-bit headers, receipt requests and
 # `Date` (everything of a message's headers that needs no mailo type).
 email-headers.workspace = true

@@ -89,7 +89,7 @@ pub struct ImapBackend {
     /// Bytes for the next [`ProtoOp::Append`].
     ///
     /// Staged separately for the same reason `SmtpBackend` stages a submission: the op names a
-    /// `BlobId`, and resolving one means reading the blob store, which is above this crate.
+    /// `BlobHash`, and resolving one means reading the blob store, which is above this crate.
     staged: Option<Vec<u8>>,
     /// What the last envelope walk found on the server: every UID, with its size.
     ///
@@ -979,7 +979,7 @@ impl Backend for ImapBackend {
                 // different server. Refusing them together is why a draft composed here never
                 // reached the Drafts folder on any other device.
                 //
-                // The bytes are a `BlobId` in the op and `Vec<u8>` on the command, because
+                // The bytes are a `BlobHash` in the op and `Vec<u8>` on the command, because
                 // reading a blob is I/O: the runtime resolves it before calling.
                 let _ = raw;
                 let Some(body) = self.staged.take() else {

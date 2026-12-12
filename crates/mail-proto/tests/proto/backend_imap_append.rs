@@ -28,7 +28,7 @@ fn append() -> Driven<ImapBackend> {
             },
             flags: vec![SystemFlag::Seen, SystemFlag::Flagged],
             date: jiff::Timestamp::from_second(1_641_032_430).ok(),
-            raw: BlobId::generate(),
+            raw: BlobHash::of(b"raw message"),
         }),
     }
 }

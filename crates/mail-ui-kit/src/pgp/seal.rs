@@ -7,7 +7,7 @@
 //! under the head, as banners nobody can miss.
 
 use dioxus::prelude::*;
-use mail_domain::{BlobId, MessageId};
+use mail_domain::{BlobHash, MessageId};
 use std::sync::Arc;
 use ui_components::components::content::label::{LabelRole, LabelStyle};
 use ui_components::components::overlays::inline_banner::InlineBanner;
@@ -26,7 +26,7 @@ use mail_logic::password::Password;
 /// another. `landed` is the reader's: moved when anything but a plain message is found, so the
 /// reader draws the body it opened to, and the head its glyph.
 #[component]
-pub fn Seal(message: MessageId, body: Option<BlobId>, landed: Signal<u64>) -> Element {
+pub fn Seal(message: MessageId, body: Option<BlobHash>, landed: Signal<u64>) -> Element {
     let looks = crate::cache::use_looks();
     let mut known = use_signal({
         let looks = looks.clone();
@@ -134,7 +134,7 @@ fn is_wrong(tone: Tone) -> bool {
 fn open_with(
     looks: Arc<Looks>,
     message: MessageId,
-    body: Option<BlobId>,
+    body: Option<BlobHash>,
     passphrase: Password,
     mut known: Signal<Option<Look>>,
     mut working: Signal<Busy>,

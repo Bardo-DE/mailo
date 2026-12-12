@@ -750,7 +750,7 @@ pub fn queue_uploads(
         path: folder.to_owned(),
     };
     // Uploads already waiting, from an import whose drain did not finish.
-    let mut waiting: Vec<mail_domain::BlobId> = store
+    let mut waiting: Vec<mail_domain::BlobHash> = store
         .outbox_due(
             account.id.clone(),
             now + jiff::SignedDuration::from_hours(24 * 3650),

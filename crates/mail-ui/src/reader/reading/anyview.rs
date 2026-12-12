@@ -19,7 +19,7 @@ use std::time::Duration;
 use anyview_core::{ByteLen, FileName, FileStamp, Input, ModTime, PeekBudget, PixelArea, ReadAt};
 use anyview_peek::{AnyPeeked, PeekWorker, Peeking, WorkerConfig};
 use mail_core::client::Client;
-use mail_domain::{BlobId, MessageId};
+use mail_domain::{BlobHash, MessageId};
 
 use super::peek::{HEAD, mailo_draws};
 
@@ -42,7 +42,7 @@ const FRONT: u64 = 8 * 1024;
 /// A stored part as anyview reads a file.
 pub(super) struct BlobBytes {
     client: Client,
-    blob: BlobId,
+    blob: BlobHash,
     len: u64,
     /// The most that is loaded whole.
     limit: u64,
@@ -62,7 +62,7 @@ impl std::fmt::Debug for BlobBytes {
 
 impl BlobBytes {
     /// `blob`, `len` bytes long, loaded whole only if it is no longer than `limit`.
-    pub(super) fn new(client: Client, blob: BlobId, len: u64, limit: u64) -> Self {
+    pub(super) fn new(client: Client, blob: BlobHash, len: u64, limit: u64) -> Self {
         BlobBytes {
             client,
             blob,
@@ -337,7 +337,7 @@ mod tests {
     fn a_part_that_is_not_in_the_store_is_an_error_not_a_panic() {
         let dir = tempfile::tempdir().unwrap();
         let client = client(dir.path());
-        let part = BlobBytes::new(as_client(&client), BlobId::generate(), 70_000, 1 << 20);
+        let part = BlobBytes::new(as_client(&client), BlobHash::of(b"part"), 70_000, 1 << 20);
         assert!(part.read_range(0..16).is_err());
         assert!(part.read_range(60_000..60_010).is_err());
     }

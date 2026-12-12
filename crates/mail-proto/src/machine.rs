@@ -117,7 +117,7 @@ pub enum ProtoOutcome {
     ///
     /// Not folded into [`ProtoOutcome::Ingested`] because an `Ingest` carries fully-built
     /// `Message` values, and a protocol machine cannot build one: a `Message` needs a
-    /// `MessageId`, a `ThreadId` and a stored `BlobId`, none of which the wire supplies. The
+    /// `MessageId`, a `ThreadId` and a stored `BlobHash`, none of which the wire supplies. The
     /// runtime stores the bytes, assigns the ids, and parses.
     Fetched {
         /// One entry per message the batch retrieved, in arrival order.
@@ -231,6 +231,6 @@ pub trait Backend {
     /// the `Append` itself, which is the honest answer rather than a silent success.
     ///
     /// Separate from the op for the same reason `SmtpBackend::stage` is: the op names a
-    /// `BlobId`, and resolving one means reading the blob store, which is above this crate.
+    /// `BlobHash`, and resolving one means reading the blob store, which is above this crate.
     fn stage_append(&mut self, _raw: Vec<u8>) {}
 }

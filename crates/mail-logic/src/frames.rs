@@ -5,11 +5,11 @@
 
 use crate::reader::{FrameWords, Prefer, SanitizePolicy};
 use mail_domain::mime::Parsed;
-use mail_domain::{BlobId, Message, ThreadId};
+use mail_domain::{BlobHash, Message, ThreadId};
 use std::sync::Arc;
 
 /// What a rendering is cached under: the bytes, the policy, and which body was preferred.
-pub type Key = (BlobId, SanitizePolicy, Prefer);
+pub type Key = (BlobHash, SanitizePolicy, Prefer);
 
 /// What a frame's document says in its own right, which it cannot take from the window's copy:
 /// the toggle a folded quote sits behind. Where the printout's [`LABELS`](crate::html_document::LABELS)

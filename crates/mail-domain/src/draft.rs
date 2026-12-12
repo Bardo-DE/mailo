@@ -1,10 +1,11 @@
 //! Composition. Local-first: a draft is persisted before it is ever uploaded or sent, so an
 //! offline draft is never lost.
 
+use crate::blob_hash::BlobHash;
 use crate::content::Address;
 use crate::content_id::ContentId;
 use crate::id::AccountId;
-use crate::id::{BlobId, DraftId, IdentityId, MessageId};
+use crate::id::{DraftId, IdentityId, MessageId};
 use crate::message::Message;
 use crate::priority::Priority;
 use crate::protect::{self, Mode};
@@ -18,14 +19,14 @@ mod written;
 
 /// A file the user attached, already read into the blob store.
 ///
-/// A [`BlobId`], never a path: reading the file is I/O and must happen in `mail_core::runtime`
+/// A [`BlobHash`], never a path: reading the file is I/O and must happen in `mail_core::runtime`
 /// *before* the pure domain op.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingAttachment {
     pub name: String,
     #[serde(with = "crate::media_type")]
     pub mime: Mime,
-    pub blob: BlobId,
+    pub blob: BlobHash,
     /// The `Content-ID` of an image shown in the body (`<img src="cid:…">`), without angle
     /// brackets; `None` for a file on the message. Such a part goes out inline, in the HTML's
     /// `multipart/related`. Defaulted, and left out when absent, so drafts persisted before
@@ -318,9 +319,10 @@ fn dedup_addresses(addresses: &mut Vec<Address>, identity: &crate::account::Iden
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::blob_hash::BlobHash;
     use crate::content::Body;
+    use crate::id::ThreadId;
     use crate::id::new_account_id;
-    use crate::id::{BlobId, ThreadId};
     use crate::message::MessageKey;
     use crate::state::{MailboxRole, ReadState, Star};
     use crate::testing::identity;
@@ -361,7 +363,7 @@ mod tests {
             labels: Vec::new(),
             body: Body::Present {
                 text: Some("hello".to_owned()),
-                raw: BlobId::generate(),
+                raw: BlobHash::of(b"raw message"),
             },
             attachments: Vec::new(),
         }

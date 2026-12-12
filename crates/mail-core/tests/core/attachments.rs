@@ -756,7 +756,7 @@ mod inside {
             }
             message.body = Body::Present {
                 text: None,
-                raw: BlobId::generate(),
+                raw: BlobHash::of(b"raw message"),
             };
             true
         });

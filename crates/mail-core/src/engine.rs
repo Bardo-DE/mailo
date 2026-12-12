@@ -29,7 +29,7 @@ use jiff::{SignedDuration, Timestamp};
 use mail_domain::AccountId;
 use mail_domain::mime::Posting;
 use mail_domain::{
-    AccountCaps, AccountPlan, BlobId, Condstore, Endpoint, FetchSince, MailboxRef, MailboxRole,
+    AccountCaps, AccountPlan, BlobHash, Condstore, Endpoint, FetchSince, MailboxRef, MailboxRole,
     MessageId, Outgoing, PartTree, ProtoOp, RemoteRef, Resync, Retry, Retryable, SendState,
     SyncCursor, SystemFlag, Tls, UidValidity, WatchMode,
 };
@@ -946,7 +946,7 @@ impl<B: Backend> AccountEngine<B> {
     /// One place, so the copy [`Self::keep_sent`] keeps is the message that went.
     fn leaving_bytes(
         &self,
-        raw: BlobId,
+        raw: BlobHash,
         leaving: Option<Timestamp>,
     ) -> Result<Vec<u8>, RuntimeError> {
         let frozen = self.store.blobs().get(raw)?;
@@ -971,7 +971,7 @@ impl<B: Backend> AccountEngine<B> {
     fn keep_sent(
         &self,
         how: &SentCopy,
-        raw: BlobId,
+        raw: BlobHash,
         rcpt_to: &[String],
         at: Timestamp,
     ) -> Result<Option<MessageId>, RuntimeError> {
@@ -1332,7 +1332,7 @@ impl<B: Backend> AccountEngine<B> {
     /// uploads nothing.
     fn keep_appended(
         &self,
-        (mailbox, flags, raw): (MailboxRef, Vec<SystemFlag>, mail_domain::BlobId),
+        (mailbox, flags, raw): (MailboxRef, Vec<SystemFlag>, mail_domain::BlobHash),
         remote: Option<RemoteRef>,
         now: Timestamp,
     ) -> Result<(), RuntimeError> {
@@ -2348,7 +2348,7 @@ impl<B: Backend> AccountEngine<B> {
         message: MessageId,
         section: &mail_domain::Section,
         cancel: &CancellationToken,
-    ) -> Result<BlobId, RuntimeError> {
+    ) -> Result<BlobHash, RuntimeError> {
         let remote = self
             .store
             .remotes_of(message)?

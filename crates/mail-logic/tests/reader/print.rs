@@ -73,7 +73,7 @@ fn print(printables: &[Printable<'_>], zone: &TimeZone, now: Timestamp, pages: P
 fn fetched(text: Option<&str>) -> Body {
     Body::Present {
         text: text.map(str::to_owned),
-        raw: BlobId::generate(),
+        raw: BlobHash::of(b"raw message"),
     }
 }
 
@@ -289,7 +289,7 @@ fn a_text_message_prints_its_headers_in_the_given_zone_and_its_text_with_quotes_
         name: "menu.pdf".to_owned(),
         mime: mail_domain::media_type::parse("application/pdf"),
         size: 2_560,
-        content: PartContent::Held(BlobId::generate()),
+        content: PartContent::Held(BlobHash::of(b"part")),
         inline: Inline::Attached,
     }];
     let html = one(&msg, Some(&parsed));
@@ -628,7 +628,7 @@ fn inline_images_are_not_listed_as_attachments() {
             name: "logo.png".to_owned(),
             mime: mail_domain::media_type::parse("image/png"),
             size: 10,
-            content: PartContent::Held(BlobId::generate()),
+            content: PartContent::Held(BlobHash::of(b"part")),
             inline: Inline::Embedded {
                 cid: mail_domain::ContentId::parse("logo@x").unwrap(),
             },
@@ -691,7 +691,7 @@ fn the_builder_marks_what_a_page_end_must_not_cut_and_where_a_page_starts() {
         name: "plan.pdf".to_owned(),
         mime: mail_domain::media_type::parse("application/pdf"),
         size: 10,
-        content: PartContent::Held(BlobId::generate()),
+        content: PartContent::Held(BlobHash::of(b"part")),
         inline: Inline::Attached,
     }];
     let second = message("Re: Plan", at(60), fetched(Some("Agreed.")));

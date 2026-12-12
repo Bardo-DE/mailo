@@ -35,7 +35,7 @@ use ui_components::style::icon::render::Glyph;
 use dioxus::prelude::*;
 use mail_core::client::fetch::{Download, DownloadEffect, DownloadEvent};
 use mail_core::client::message::Looks;
-use mail_domain::{BlobId, MessageId, Retry};
+use mail_domain::{BlobHash, MessageId, Retry};
 
 use super::fetch::{self, Again};
 use super::thumb::Thumb;
@@ -97,7 +97,7 @@ pub(super) fn files_meant(
 #[component]
 pub(super) fn Attachments(
     message: MessageId,
-    body: Option<BlobId>,
+    body: Option<BlobHash>,
     rows: Vec<AttachmentRow>,
     // The address of the account the message is in, as the reader has it from the accounts the
     // client keeps read: what a sign-in and a failed download name.
@@ -341,7 +341,7 @@ fn TileMenu(
 struct Saver {
     looks: Arc<Looks>,
     message: MessageId,
-    body: Option<BlobId>,
+    body: Option<BlobHash>,
     downloads: Downloads,
     toasts: Toasts,
 }
@@ -561,7 +561,7 @@ fn write(
     looks: &Looks,
     fetchers: &fetch::Fetchers,
     message: MessageId,
-    body: Option<BlobId>,
+    body: Option<BlobHash>,
     part: &Part,
     dir: &Path,
 ) -> Result<PathBuf, String> {

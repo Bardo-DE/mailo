@@ -25,8 +25,8 @@ use crate::smime::Smime;
 use jiff::Timestamp;
 use mail_domain::mime::{Posting, posting};
 use mail_domain::{
-    BlobId, Change, ChangeId, Commit, Draft, Expect, Identity, Message, Patch, Queue, RemoteIntent,
-    Resolve, Row, SendState, ThreadId, Unplaced,
+    BlobHash, Change, ChangeId, Commit, Draft, Expect, Identity, Message, Patch, Queue,
+    RemoteIntent, Resolve, Row, SendState, ThreadId, Unplaced,
 };
 use mail_logic::protection::Ask;
 use mail_store::SqliteStore;
@@ -41,7 +41,7 @@ pub struct Snapshot {
     /// The message it answers, when that is still held.
     pub parent: Option<Message>,
     /// Each attachment's bytes, with pictures already made as small as the person asked.
-    pub parts: Vec<(BlobId, Vec<u8>)>,
+    pub parts: Vec<(BlobHash, Vec<u8>)>,
 }
 
 /// The ids a send draws: it names the pull-back of the earlier submission and the new one's
@@ -227,7 +227,7 @@ pub fn freeze(
 pub fn unattached(
     account: mail_domain::AccountId,
     id: mail_domain::DraftId,
-    (post, raw): (&Posting, BlobId),
+    (post, raw): (&Posting, BlobHash),
     leaves: Timestamp,
     ids: Ids,
 ) -> Commit {
@@ -261,7 +261,7 @@ pub fn unattached(
 
 impl Frozen {
     /// What to write once the bytes are in the blob store as `raw`.
-    pub fn commit(&self, raw: BlobId) -> Commit {
+    pub fn commit(&self, raw: BlobHash) -> Commit {
         let draft = self.draft.id;
         let mut rows = vec![
             Row::Expect(self.seen.clone()),
@@ -402,8 +402,8 @@ mod tests {
         }
     }
 
-    fn raw() -> BlobId {
-        BlobId::from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000f1"))
+    fn raw() -> BlobHash {
+        BlobHash::of(b"the raw message")
     }
 
     /// The message and its envelope, with fixed ids and times, are the same every time, and the

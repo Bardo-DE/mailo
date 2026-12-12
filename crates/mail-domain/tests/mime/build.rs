@@ -4,7 +4,7 @@ use crate::support::{self, addr, at, emails, sender};
 use email_headers::ReturnPathCheck;
 use mail_domain::mime::{Disclosure, MimeError, base64_len, build, parse, posting};
 use mail_domain::{
-    BlobId, DeliveryReport, Draft, Identity, Inline, Message, MessageId, PendingAttachment,
+    BlobHash, DeliveryReport, Draft, Identity, Inline, Message, MessageId, PendingAttachment,
     Priority, ReceiptRequest,
 };
 
@@ -72,7 +72,7 @@ fn identity() -> Identity {
     }
 }
 
-fn draft(replying_to: Option<MessageId>, blob: Option<BlobId>) -> Draft {
+fn draft(replying_to: Option<MessageId>, blob: Option<BlobHash>) -> Draft {
     Draft {
         cc: vec![addr(None, "cara@example.test")],
         bcc: vec![addr(None, "dee@example.test")],
@@ -103,8 +103,8 @@ fn parent(references: &[&str], rfc_message_id: Option<&str>) -> Message {
 #[test]
 fn reply_round_trips_threading_headers() {
     let me = identity();
-    let blob = BlobId::generate();
     let bytes = b"abc".to_vec();
+    let blob = BlobHash::of(&bytes);
     for case in THREADS {
         let original = parent(case.references, case.rfc_message_id);
         let draft = draft(case.pass_parent.then_some(original.id), Some(blob));
@@ -174,7 +174,7 @@ fn reply_round_trips_threading_headers() {
 fn build_rejects_unsendable_drafts() {
     let me = identity();
     let original = parent(&[], Some("parent@example.test"));
-    let blob = BlobId::generate();
+    let blob = BlobHash::of(b"attachment");
 
     let mut empty = draft(None, None);
     empty.to.clear();
@@ -201,7 +201,7 @@ fn build_rejects_unsendable_drafts() {
 #[test]
 fn hostile_header_values_cannot_inject_a_header() {
     let me = identity();
-    let mut draft = draft(None, Some(BlobId::generate()));
+    let mut draft = draft(None, Some(BlobHash::of(b"attachment")));
     let blob = draft.attachments[0].blob;
     draft.subject = "Hello\r\nBcc: injected@evil.test".to_owned();
     // An address with a line break in it is not one: it cannot reach a draft at all.
@@ -520,7 +520,7 @@ mod enclosed_message {
     ];
 
     fn carrying(bytes: &[u8]) -> Vec<u8> {
-        let blob = BlobId::generate();
+        let blob = BlobHash::of(b"attachment");
         let mut draft = draft(None, Some(blob));
         draft.html = None;
         draft.attachments[0].name = "Lunch.eml".to_owned();
@@ -746,7 +746,7 @@ fn a_redirect_is_the_original_beneath_its_resent_block() {
 #[test]
 fn an_attachment_costs_what_base64_len_says() {
     let me = identity();
-    let blob = BlobId::generate();
+    let blob = BlobHash::of(b"attachment");
     let built = |len: usize| {
         // High bytes, so the part is base64 and not text.
         let bytes = vec![0xFF_u8; len];

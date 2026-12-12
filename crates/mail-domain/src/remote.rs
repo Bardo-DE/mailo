@@ -4,8 +4,9 @@
 //! persists them — `remote_map`, `sync_state` and `outbox` — and `mail-store` does not depend
 //! on `mail-proto`. They are protocol-neutral vocabulary; wire *syntax* stays in `mail-proto`.
 
+use crate::blob_hash::BlobHash;
 use crate::id::AccountId;
-use crate::id::{BlobId, DraftId};
+use crate::id::DraftId;
 use crate::jmap_id::JmapEmailId;
 use crate::receipt::DeliveryReport;
 use crate::section::Section;
@@ -243,17 +244,17 @@ pub enum ProtoOp {
         /// as the newest thing in the folder. `None` leaves it to the server: now.
         #[serde(default)]
         date: Option<Timestamp>,
-        raw: BlobId,
+        raw: BlobHash,
     },
     /// Hand one composed message to the submission server.
     ///
     /// Everything here is frozen at the moment the user pressed send, which is why the bytes
-    /// are a [`BlobId`] rather than a draft to re-render: a draft edited while the outbox was
+    /// are a [`BlobHash`] rather than a draft to re-render: a draft edited while the outbox was
     /// backed off would otherwise send the edit, not what was sent.
     Submit {
         draft: DraftId,
         /// The exact bytes to transmit.
-        raw: BlobId,
+        raw: BlobHash,
         /// `MAIL FROM` — the return path for bounces.
         mail_from: String,
         /// `RCPT TO`: `To`, `Cc` **and** `Bcc`.

@@ -4,7 +4,7 @@
 use jiff::Timestamp;
 use mail_domain::id::new_account_id;
 use mail_domain::{
-    Address, BlobId, Body, Draft, DraftId, Identity, IdentityId, MailboxRole, Message, MessageId,
+    Address, BlobHash, Body, Draft, DraftId, Identity, IdentityId, MailboxRole, Message, MessageId,
     MessageKey, ReadState, ReceiptRequest, RfcMessageId, SendState, Star, ThreadId,
 };
 
@@ -92,7 +92,7 @@ pub fn parent(references: Vec<String>, rfc_message_id: Option<&str>) -> Message 
         labels: Vec::new(),
         body: Body::Present {
             text: Some("original".to_owned()),
-            raw: BlobId::generate(),
+            raw: BlobHash::of(b"raw message"),
         },
         attachments: Vec::new(),
     }

@@ -6,7 +6,7 @@ pub mod block;
 use jiff::Timestamp;
 use mail_domain::id::new_account_id;
 use mail_domain::{
-    Address, BlobId, Body, MailboxRole, Message, MessageId, MessageKey, ReadState, Star, ThreadId,
+    Address, BlobHash, Body, MailboxRole, Message, MessageId, MessageKey, ReadState, Star, ThreadId,
 };
 pub fn addr(name: Option<&str>, email: &str) -> Address {
     Address {
@@ -51,7 +51,7 @@ pub fn parent(references: Vec<String>, rfc_message_id: Option<&str>) -> Message 
         labels: Vec::new(),
         body: Body::Present {
             text: Some("original".to_owned()),
-            raw: BlobId::generate(),
+            raw: BlobHash::of(b"raw message"),
         },
         attachments: Vec::new(),
     }

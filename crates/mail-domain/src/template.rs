@@ -122,8 +122,9 @@ impl Template {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::blob_hash::BlobHash;
+    use crate::id::MessageId;
     use crate::id::new_account_id;
-    use crate::id::{BlobId, MessageId};
 
     fn at(hour: u32) -> Timestamp {
         format!("2026-03-01T{hour:02}:00:00Z")
@@ -154,7 +155,7 @@ mod tests {
             attachments: vec![PendingAttachment {
                 name: "plan.pdf".to_owned(),
                 mime: mime::APPLICATION_PDF,
-                blob: BlobId::generate(),
+                blob: BlobHash::of(b"attachment"),
                 cid: None,
             }],
             receipt: ReceiptRequest::Requested,

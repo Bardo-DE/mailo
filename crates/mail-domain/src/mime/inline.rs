@@ -4,7 +4,7 @@
 //! sanitizer keeps `cid:` deliberately — it names this message's own part and is safe in both
 //! image modes — and unresolved, every inline image renders broken.
 //!
-//! A custom protocol handler keyed on `BlobId` cannot work here: the
+//! A custom protocol handler keyed on `BlobHash` cannot work here: the
 //! reader renders into an iframe with `sandbox=""` and no `allow-same-origin`, which gives the
 //! document an opaque origin, and a custom scheme requested from an opaque origin is treated as
 //! cross-origin and refused. Adding `allow-same-origin` to make it work would hand every

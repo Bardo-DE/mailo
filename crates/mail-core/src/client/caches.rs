@@ -8,7 +8,7 @@ use crate::message as core;
 use email_headers::AuthenticationResults;
 use jiff::Timestamp;
 use mail_domain::mime::Parsed;
-use mail_domain::{BlobId, Message, MessageId, ThreadId};
+use mail_domain::{BlobHash, Message, MessageId, ThreadId};
 use mail_logic::frames::{Key, Sent, Unsealed};
 use mail_logic::looks::{Bodies, Invited, Read, Receipt};
 use mail_logic::password::Password;
@@ -39,7 +39,7 @@ impl Looks {
     pub fn checks_cached(
         &self,
         message: MessageId,
-        raw: BlobId,
+        raw: BlobHash,
     ) -> Option<Option<AuthenticationResults>> {
         self.0.checks_cached(message, raw)
     }
@@ -48,18 +48,22 @@ impl Looks {
     pub fn invite_cached(
         &self,
         message: MessageId,
-        body: Option<BlobId>,
+        body: Option<BlobHash>,
     ) -> Option<Option<Invited>> {
         self.0.invite_cached(message, body)
     }
 
     /// The one-time code in `message`, when it has been looked for under `body`.
-    pub fn code_cached(&self, message: MessageId, body: Option<BlobId>) -> Option<Option<String>> {
+    pub fn code_cached(
+        &self,
+        message: MessageId,
+        body: Option<BlobHash>,
+    ) -> Option<Option<String>> {
         self.0.code_cached(message, body)
     }
 
     /// The read receipt standings of the messages in `key`, when they have been read.
-    pub fn receipts_cached(&self, key: &[(MessageId, Option<BlobId>)]) -> Option<Vec<Receipt>> {
+    pub fn receipts_cached(&self, key: &[(MessageId, Option<BlobHash>)]) -> Option<Vec<Receipt>> {
         self.0.receipts_cached(key)
     }
 
@@ -74,12 +78,12 @@ impl Looks {
     }
 
     /// What was found for `message` holding `body`, if it was opened under the keys held now.
-    pub fn sealed_cached(&self, message: MessageId, body: Option<BlobId>) -> Option<Opening> {
+    pub fn sealed_cached(&self, message: MessageId, body: Option<BlobHash>) -> Option<Opening> {
         self.0.sealed_cached(message, body)
     }
 
     /// What was last found for `message` holding `body`, under whichever keys.
-    pub fn sealed_last(&self, message: MessageId, body: Option<BlobId>) -> Option<Opening> {
+    pub fn sealed_last(&self, message: MessageId, body: Option<BlobHash>) -> Option<Opening> {
         self.0.sealed_last(message, body)
     }
 
@@ -163,12 +167,12 @@ pub struct Looking<'a> {
 
 impl Looking<'_> {
     /// [`core::Looks::checks`].
-    pub fn checks(&self, message: MessageId, raw: BlobId) -> Option<AuthenticationResults> {
+    pub fn checks(&self, message: MessageId, raw: BlobHash) -> Option<AuthenticationResults> {
         self.of.checks(self.client.store(), message, raw)
     }
 
     /// [`core::Looks::invite`].
-    pub fn invite(&self, message: MessageId, body: Option<BlobId>) -> Option<Invited> {
+    pub fn invite(&self, message: MessageId, body: Option<BlobHash>) -> Option<Invited> {
         self.of.invite(self.client.store(), message, body)
     }
 
@@ -178,12 +182,12 @@ impl Looking<'_> {
     }
 
     /// [`core::Looks::receipts`].
-    pub fn receipts(&self, key: &[(MessageId, Option<BlobId>)]) -> Vec<Receipt> {
+    pub fn receipts(&self, key: &[(MessageId, Option<BlobHash>)]) -> Vec<Receipt> {
         self.of.receipts(self.client.store(), key)
     }
 
     /// [`core::Looks::code`].
-    pub fn code(&self, message: MessageId, body: Option<BlobId>) -> Option<String> {
+    pub fn code(&self, message: MessageId, body: Option<BlobHash>) -> Option<String> {
         self.of.code(self.client.store(), message, body)
     }
 
@@ -207,7 +211,7 @@ impl Looking<'_> {
         &self,
         secrets: &crate::secrets::Vault,
         message: MessageId,
-        body: Option<BlobId>,
+        body: Option<BlobHash>,
         now: Timestamp,
     ) -> Opening {
         self.of
@@ -219,7 +223,7 @@ impl Looking<'_> {
         &self,
         secrets: &crate::secrets::Vault,
         message: MessageId,
-        body: Option<BlobId>,
+        body: Option<BlobHash>,
         passphrase: Password,
         now: Timestamp,
     ) -> Opening {

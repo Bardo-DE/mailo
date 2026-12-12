@@ -1563,7 +1563,7 @@ mod carried_tests {
             name: name.to_owned(),
             mime: mail_domain::media_type::parse("application/octet-stream"),
             size,
-            content: PartContent::Held(BlobId::generate()),
+            content: PartContent::Held(BlobHash::of(b"part")),
             inline: Inline::Attached,
         }
     }

@@ -43,11 +43,11 @@ const POSTS: usize = 64;
 const READS: usize = 7;
 
 /// What a lookup found for a message, and the body it was found in: a new body asks again.
-type Found<T> = Mutex<Recent<MessageId, (Option<BlobId>, Option<T>)>>;
+type Found<T> = Mutex<Recent<MessageId, (Option<BlobHash>, Option<T>)>>;
 
 /// The reader's per-message lookups and what they found. One for the whole app.
 pub struct Looks {
-    checks: Mutex<Recent<MessageId, (BlobId, Option<AuthenticationResults>)>>,
+    checks: Mutex<Recent<MessageId, (BlobHash, Option<AuthenticationResults>)>>,
     invites: Found<Invited>,
     receipts: Found<Receipt>,
     lists: Mutex<Recent<ThreadId, (Bodies, Option<Offer>)>>,
@@ -122,7 +122,7 @@ impl Looks {
     pub fn checks_cached(
         &self,
         message: MessageId,
-        raw: BlobId,
+        raw: BlobHash,
     ) -> Option<Option<AuthenticationResults>> {
         held(&self.checks)
             .get(&message)
@@ -136,7 +136,7 @@ impl Looks {
         &self,
         store: &SqliteStore,
         message: MessageId,
-        raw: BlobId,
+        raw: BlobHash,
     ) -> Option<AuthenticationResults> {
         if let Some(had) = self.checks_cached(message, raw) {
             return had;
@@ -155,7 +155,7 @@ impl Looks {
     pub fn invite_cached(
         &self,
         message: MessageId,
-        body: Option<BlobId>,
+        body: Option<BlobHash>,
     ) -> Option<Option<Invited>> {
         held(&self.invites)
             .get(&message)
@@ -170,7 +170,7 @@ impl Looks {
         &self,
         store: &SqliteStore,
         message: MessageId,
-        body: Option<BlobId>,
+        body: Option<BlobHash>,
     ) -> Option<Invited> {
         if let Some(had) = self.invite_cached(message, body) {
             return had;
@@ -203,7 +203,11 @@ impl Looks {
 
     /// The code already found in `message` holding `body`, if it has been looked at. `Some(None)`
     /// is a message that was looked at and carries none. Never reads the store.
-    pub fn code_cached(&self, message: MessageId, body: Option<BlobId>) -> Option<Option<String>> {
+    pub fn code_cached(
+        &self,
+        message: MessageId,
+        body: Option<BlobHash>,
+    ) -> Option<Option<String>> {
         held(&self.codes)
             .get(&message)
             .filter(|(at, _)| *at == body)
@@ -218,7 +222,7 @@ impl Looks {
         &self,
         store: &SqliteStore,
         message: MessageId,
-        body: Option<BlobId>,
+        body: Option<BlobHash>,
     ) -> Option<String> {
         if let Some(had) = self.code_cached(message, body) {
             return had;
@@ -233,7 +237,7 @@ impl Looks {
     }
 
     /// The standings already found for every message in `key`, or `None` if any is missing.
-    pub fn receipts_cached(&self, key: &[(MessageId, Option<BlobId>)]) -> Option<Vec<Receipt>> {
+    pub fn receipts_cached(&self, key: &[(MessageId, Option<BlobHash>)]) -> Option<Vec<Receipt>> {
         let memory = held(&self.receipts);
         key.iter()
             .map(|(message, body)| {
@@ -251,7 +255,7 @@ impl Looks {
     pub fn receipts(
         &self,
         store: &SqliteStore,
-        key: &[(MessageId, Option<BlobId>)],
+        key: &[(MessageId, Option<BlobHash>)],
     ) -> Vec<Receipt> {
         if let Some(had) = self.receipts_cached(key) {
             return had;
@@ -378,10 +382,10 @@ impl Looks {
 mod tests {
     use super::*;
 
-    fn unknown() -> (MessageId, BlobId) {
+    fn unknown() -> (MessageId, BlobHash) {
         (
             MessageId::from_uuid(uuid::Uuid::from_u128(1)),
-            BlobId::from_uuid(uuid::Uuid::from_u128(2)),
+            BlobHash::of(b"blob 2"),
         )
     }
 
@@ -426,7 +430,7 @@ mod tests {
         let (message, _) = unknown();
         assert_eq!(looks.invite(&store, message, None), None);
         assert_eq!(looks.invite_cached(message, None), Some(None));
-        let body = Some(BlobId::from_uuid(uuid::Uuid::from_u128(3)));
+        let body = Some(BlobHash::of(b"blob 3"));
         assert_eq!(looks.invite_cached(message, body), None);
         assert_eq!(looks.invite(&store, message, body), None);
         assert_eq!(looks.reads(Read::Invite), 2);

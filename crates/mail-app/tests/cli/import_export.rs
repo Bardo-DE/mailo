@@ -476,7 +476,7 @@ fn a_message_with_no_body_yet_is_skipped_and_counted() {
             Import {
                 messages: vec![Kept {
                     key: message.key.clone(),
-                    raw: BlobId::generate(),
+                    raw: BlobHash::of(b"raw message"),
                     message,
                     labels: vec![],
                 }],

@@ -80,8 +80,8 @@ pub use folder::{
 };
 pub use hue::{FLAG_BIT_KEYWORDS, Hue};
 pub use id::{
-    AccountId, AccountIdError, BlobId, ChangeId, DraftId, IdentityId, LabelId, MessageId, OutboxId,
-    RuleId, SignatureId, TemplateId, ThreadId, ViewId,
+    AccountId, AccountIdError, ChangeId, DraftId, IdentityId, LabelId, MessageId, OutboxId, RuleId,
+    SignatureId, TemplateId, ThreadId, ViewId,
 };
 pub use incoming::Caps;
 pub use ingest::{Fetched, Import, Ingest, Kept};

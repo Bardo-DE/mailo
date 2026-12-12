@@ -22,11 +22,12 @@
 //! worked around here.
 
 use crate::account::{AccountCaps, ArchiveMeans, ServerLabels};
+use crate::blob_hash::BlobHash;
 use crate::content::Label;
 use crate::draft::Draft;
 use crate::folder::{Folder, FolderWork};
 use crate::hue::Hue;
-use crate::id::{BlobId, ChangeId, DraftId, LabelId, MessageId, ThreadId};
+use crate::id::{ChangeId, DraftId, LabelId, MessageId, ThreadId};
 use crate::message::ThreadSummary;
 use crate::message::{Message, Thread};
 use crate::receipt::{DeliveryReport, Keyword};
@@ -237,7 +238,7 @@ pub enum RemoteIntent {
     /// the new one. Everything it needs was resolved when the user pressed send.
     Send {
         draft: DraftId,
-        raw: BlobId,
+        raw: BlobHash,
         mail_from: String,
         rcpt_to: Vec<String>,
         /// Whether the envelope asks for delivery reports, as the draft did when it was sent.
@@ -269,7 +270,7 @@ pub enum RemoteIntent {
         mailbox: MailboxRef,
         flags: Vec<crate::remote::SystemFlag>,
         date: Option<Timestamp>,
-        raw: BlobId,
+        raw: BlobHash,
     },
     /// Keep a copy of a draft in the server's Drafts mailbox, in place of any copy put there
     /// before, so the draft can be finished on another device.

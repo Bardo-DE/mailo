@@ -36,7 +36,7 @@ pub struct RemotePart {
 /// Everything a message's bytes say about it.
 ///
 /// Deliberately *not* a [`mail_domain::Message`]: that needs a `MessageId`, `ThreadId`,
-/// `AccountId` and a stored `BlobId`, none of which the bytes can supply. The caller assigns
+/// `AccountId` and a stored `BlobHash`, none of which the bytes can supply. The caller assigns
 /// those and assembles.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Parsed {

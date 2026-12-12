@@ -3,7 +3,7 @@
 use super::{CHIPS, Calendar, Card, Stand, answer, cached, lookup, save_ics};
 use dioxus::prelude::*;
 use mail_core::client::message::Looks;
-use mail_domain::{Attendance, BlobId, MessageId};
+use mail_domain::{Attendance, BlobHash, MessageId};
 use mail_ui_kit::menu::{MenuKey, menu_key};
 use mail_ui_kit::motion::{Follow, tell};
 use mail_ui_kit::press::{available, on_primary};
@@ -70,7 +70,7 @@ impl Disclosure {
 /// and lands here, or is already kept from the last time the message was open. Keyed by the
 /// reader on the message and its body, so one message's card is never drawn under another.
 #[component]
-pub fn Invitation(message: MessageId, body: Option<BlobId>) -> Element {
+pub fn Invitation(message: MessageId, body: Option<BlobHash>) -> Element {
     let looks = mail_ui_kit::cache::use_looks();
     let hours = mail_ui_kit::clock::hours();
     let mut known = use_signal({

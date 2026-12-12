@@ -1,8 +1,8 @@
 //! Bulk facts arriving from a server. The counterpart to [`crate::Patch`].
 
+use crate::blob_hash::BlobHash;
 use crate::content::Label;
 use crate::hue::Hue;
-use crate::id::BlobId;
 use crate::message::{Message, MessageKey};
 use crate::remote::{MailboxRef, RemoteRef, SyncCursor, UidValidity};
 use crate::state::{ReadState, Star};
@@ -17,7 +17,7 @@ pub struct Fetched {
     pub remote: RemoteRef,
     pub key: MessageKey,
     /// The raw bytes, already stored. Everything else here can be rebuilt from it.
-    pub raw: BlobId,
+    pub raw: BlobHash,
     pub message: Message,
 }
 
@@ -93,7 +93,7 @@ pub struct Ingest {
 pub struct Kept {
     pub key: MessageKey,
     /// The raw bytes, already stored.
-    pub raw: BlobId,
+    pub raw: BlobHash,
     pub message: Message,
     /// Labels by name, created on the account where new. Added to a message already held,
     /// never taken away: the same message found in two folders of an export is one message

@@ -119,7 +119,7 @@ fn scheme_of(scheme: mail_core::client::message::Scheme) -> Scheme {
 }
 
 /// What was found for `message` holding `body`, if it was opened under the keys held now.
-pub fn cached(looks: &Looks, message: MessageId, body: Option<BlobId>) -> Option<Look> {
+pub fn cached(looks: &Looks, message: MessageId, body: Option<BlobHash>) -> Option<Look> {
     looks.sealed_cached(message, body).map(look_of)
 }
 
@@ -127,7 +127,7 @@ pub fn cached(looks: &Looks, message: MessageId, body: Option<BlobId>) -> Option
 /// beside the body that opening showed, until the message is opened again. The head's glyph
 /// reads this, so a key added or removed elsewhere never leaves the glyph saying less than the
 /// body it sits over.
-pub fn last(looks: &Looks, message: MessageId, body: Option<BlobId>) -> Option<Look> {
+pub fn last(looks: &Looks, message: MessageId, body: Option<BlobHash>) -> Option<Look> {
     looks.sealed_last(message, body).map(look_of)
 }
 
@@ -139,7 +139,7 @@ pub fn lookup(
     client: &Client,
     secrets: &Vault,
     message: MessageId,
-    body: Option<BlobId>,
+    body: Option<BlobHash>,
 ) -> Look {
     look_of(
         client
@@ -155,7 +155,7 @@ pub fn unlock(
     client: &Client,
     secrets: &Vault,
     message: MessageId,
-    body: Option<BlobId>,
+    body: Option<BlobHash>,
     passphrase: Password,
 ) -> Look {
     look_of(
@@ -190,7 +190,7 @@ pub fn attachments(looks: &Looks, message: &Message) -> Option<Vec<AttachmentRow
 pub fn save_attachment(
     looks: &Looks,
     message: MessageId,
-    body: Option<BlobId>,
+    body: Option<BlobHash>,
     index: usize,
     dir: &Path,
 ) -> Result<PathBuf, String> {

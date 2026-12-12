@@ -62,7 +62,7 @@ impl SmtpBackend {
 
     /// Hand over the envelope and bytes for the next [`ProtoOp::Submit`].
     ///
-    /// `ProtoOp::Submit` names a `BlobId`, and resolving one means reading the blob store, which
+    /// `ProtoOp::Submit` names a `BlobHash`, and resolving one means reading the blob store, which
     /// is above this crate. The runtime builds the [`Envelope`] and calls this first.
     pub fn stage(&mut self, envelope: Envelope) -> Result<(), ProtoError> {
         let submission = (self.build)(envelope)?;

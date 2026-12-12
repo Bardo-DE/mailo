@@ -1207,7 +1207,7 @@ mod forwarding_as_an_attachment {
             ),
             (
                 "its attachment fetched since",
-                part(PartContent::Held(BlobId::generate())),
+                part(PartContent::Held(BlobHash::of(b"part"))),
             ),
         ];
         for (name, attachment) in cases {

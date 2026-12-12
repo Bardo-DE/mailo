@@ -108,7 +108,7 @@ pub fn listed(
 /// Message number `n` in the Inbox of [`account`], from `from`, unread, with a stored body of
 /// `text`; its ids come from `n`, so two numbers are two messages and one number is one.
 pub fn message(n: u128, from: &str, subject: &str, text: &str) -> crate::Message {
-    use crate::{BlobId, Body, MailboxRole, Message, MessageId, MessageKey};
+    use crate::{BlobHash, Body, MailboxRole, Message, MessageId, MessageKey};
     Message {
         id: MessageId::from_uuid(Uuid::from_u128(0x9000 + n)),
         thread: ThreadId::from_uuid(Uuid::from_u128(0x7000 + n)),
@@ -134,7 +134,7 @@ pub fn message(n: u128, from: &str, subject: &str, text: &str) -> crate::Message
         labels: vec![],
         body: Body::Present {
             text: Some(text.to_owned()),
-            raw: BlobId::from_uuid(Uuid::from_u128(0xB000 + n)),
+            raw: BlobHash::of(&n.to_le_bytes()),
         },
         attachments: vec![],
     }

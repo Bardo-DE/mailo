@@ -46,7 +46,7 @@ fn card_from(message: MessageId, invited: &Invited, clock: HourCycle) -> Card {
 pub fn cached(
     looks: &Looks,
     message: MessageId,
-    body: Option<BlobId>,
+    body: Option<BlobHash>,
     clock: HourCycle,
 ) -> Option<Option<Card>> {
     looks
@@ -61,7 +61,7 @@ pub fn lookup(
     looks: &Looks,
     client: &Client,
     message: MessageId,
-    body: Option<BlobId>,
+    body: Option<BlobHash>,
     clock: HourCycle,
 ) -> Option<Card> {
     client

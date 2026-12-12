@@ -5579,6 +5579,7 @@ name = "mail-domain"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "blake3",
  "email-crypto",
  "email-headers",
  "encoding_rs",

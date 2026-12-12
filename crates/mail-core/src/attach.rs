@@ -16,7 +16,7 @@ use mail_logic::attach::{OpenedAttachment, safe_name};
 use crate::Logged;
 use crate::error::CoreError;
 
-use mail_domain::{Attachment, BlobId, Message, MessageId, PartContent};
+use mail_domain::{Attachment, BlobHash, Message, MessageId, PartContent};
 use mail_store::{SqliteStore, Store};
 use std::path::{Path, PathBuf};
 
@@ -114,7 +114,7 @@ const REMEMBERED: usize = 16;
 /// The decoded parts [`blob_of`] has put back lately, newest last, so a preview that asks for the
 /// same part once a page does not decode the message each time. A blob that has since been swept
 /// is found out by its size being unreadable, and decoded again.
-static REMEMBERED_PARTS: std::sync::Mutex<Vec<((MessageId, usize), BlobId)>> =
+static REMEMBERED_PARTS: std::sync::Mutex<Vec<((MessageId, usize), BlobHash)>> =
     std::sync::Mutex::new(Vec::new());
 
 /// The blob holding attachment `index` of `message`'s decoded bytes: its own when the message was
@@ -127,7 +127,11 @@ static REMEMBERED_PARTS: std::sync::Mutex<Vec<((MessageId, usize), BlobId)>> =
 /// A part still on the server is [`AttachError::OnServer`]. One whose message has lost its
 /// raw bytes, or no longer holds a part of that name and size at that place, is
 /// [`AttachError::Unreadable`], never a panic and never another part's bytes.
-pub fn blob_of(store: &SqliteStore, message: &Message, index: usize) -> Result<BlobId, CoreError> {
+pub fn blob_of(
+    store: &SqliteStore,
+    message: &Message,
+    index: usize,
+) -> Result<BlobHash, CoreError> {
     let attachment = message.attachments.get(index).ok_or_else(|| {
         CoreError::from(AttachError::NoAttachment {
             have: message.attachments.len(),

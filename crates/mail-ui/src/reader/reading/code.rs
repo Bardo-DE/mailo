@@ -8,7 +8,7 @@
 //! clipboard history and cloud sync, which the host's plain copy does not do.
 
 use dioxus::prelude::*;
-use mail_domain::{BlobId, MessageId};
+use mail_domain::{BlobHash, MessageId};
 use mail_ui_kit::press::on_primary;
 use mail_ui_model::copy::{controls, status, toasts};
 use ui_components::components::content::label::{LabelRole, LabelStyle};
@@ -21,7 +21,7 @@ use ui_components::root::common::Common;
 /// Keyed by the reader on the message and its body, so a body arriving looks again and one
 /// message's code is never drawn under another.
 #[component]
-pub(super) fn CodeLine(message: MessageId, body: Option<BlobId>) -> Element {
+pub(super) fn CodeLine(message: MessageId, body: Option<BlobHash>) -> Element {
     let looks = mail_ui_kit::cache::use_looks();
     let mut known = use_signal({
         let looks = looks.clone();

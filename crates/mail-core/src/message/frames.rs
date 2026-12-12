@@ -1,7 +1,7 @@
 //! What the reader has already rendered, kept so opening a conversation twice costs a lookup.
 //!
 //! [`frame_of`] is a pure function of the message's raw blob and the sanitize policy: a blob is
-//! content-addressed, so the same [`BlobId`] is the same bytes for ever, and the cache can never
+//! content-addressed, so the same [`BlobHash`] is the same bytes for ever, and the cache can never
 //! need invalidating. The whole [`SanitizePolicy`] is in the key, version included — a key
 //! without it would serve markup sanitized under one policy to a reader that asked for another,
 //! which for `RemoteImages` is a read receipt nobody granted.
@@ -341,7 +341,7 @@ impl Frames {
 mod tests {
     use super::*;
     use email_sanitize::RemoteImages;
-    use mail_domain::BlobId;
+    use mail_domain::BlobHash;
 
     fn html(n: usize) -> Arc<FrameBody> {
         Arc::new(FrameBody::Present {
@@ -356,7 +356,7 @@ mod tests {
 
     fn key(n: u8, remote_images: RemoteImages, version: u32) -> Key {
         (
-            BlobId::from_uuid(uuid::Uuid::from_u128(u128::from(n))),
+            BlobHash::from_bytes([n; 32]),
             SanitizePolicy {
                 remote_images,
                 version,

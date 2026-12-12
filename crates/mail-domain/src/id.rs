@@ -171,10 +171,6 @@ uuid_id!(
     ViewId
 );
 uuid_id!(
-    /// Content-addressed bytes on disk: raw `.eml`, unsanitized HTML, attachment parts.
-    BlobId
-);
-uuid_id!(
     /// One send-as identity belonging to an account.
     IdentityId
 );

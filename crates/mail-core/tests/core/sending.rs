@@ -64,7 +64,7 @@ fn written(store: &SqliteStore) -> Draft {
 }
 
 /// The submissions in the outbox, each with when it may leave.
-fn submissions(store: &SqliteStore) -> Vec<(DraftId, BlobId, Timestamp)> {
+fn submissions(store: &SqliteStore) -> Vec<(DraftId, BlobHash, Timestamp)> {
     store
         .outbox_due(account(), at(1_000_000))
         .unwrap()

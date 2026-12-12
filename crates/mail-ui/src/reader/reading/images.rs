@@ -16,7 +16,7 @@
 use dioxus::prelude::*;
 use mail_core::client::Client;
 use mail_core::client::message::Looks;
-use mail_domain::{BlobId, MailboxRole, Message, MessageId};
+use mail_domain::{BlobHash, MailboxRole, Message, MessageId};
 use mail_ui_model::settings::LoadRemoteImages;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -70,7 +70,7 @@ fn passed(results: Option<&email_headers::AuthenticationResults>, domain: &str) 
 }
 
 /// One message whose checks the reader is waiting on: which message, and the body they are in.
-type Wanted = (MessageId, BlobId);
+type Wanted = (MessageId, BlobHash);
 
 /// What one reader has looked up off the thread that draws, as `cache::Sent` is for renderings.
 #[derive(Default)]

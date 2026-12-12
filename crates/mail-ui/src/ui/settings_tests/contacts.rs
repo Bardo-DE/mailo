@@ -86,7 +86,7 @@ fn deliver(store: &SqliteStore, m: &Message) {
                         uid,
                     },
                     key: m.key.clone(),
-                    raw: BlobId::generate(),
+                    raw: BlobHash::of(b"raw message"),
                     message: m.clone(),
                 }],
                 flags: vec![],

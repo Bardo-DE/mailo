@@ -6,7 +6,7 @@
 
 use crate::support::{draft, sender};
 use mail_domain::mime::{Disclosure, INLINE_BUDGET, build, embed_inline, parse};
-use mail_domain::{BlobId, Draft, Inline, PendingAttachment};
+use mail_domain::{BlobHash, Draft, Inline, PendingAttachment};
 use mail_parser::{MessageParser, MessagePart};
 
 /// One of the draft's parts: its name, type and `Content-ID`.
@@ -107,13 +107,13 @@ fn png() -> Vec<u8> {
     b"\x89PNG\r\n\x1a\nnot really a picture".to_vec()
 }
 
-fn drafted(case: &Case) -> (Draft, Vec<(BlobId, Vec<u8>)>) {
+fn drafted(case: &Case) -> (Draft, Vec<(BlobHash, Vec<u8>)>) {
     let mut bytes = Vec::new();
     let attachments = case
         .parts
         .iter()
         .map(|part| {
-            let blob = BlobId::generate();
+            let blob = BlobHash::of(&png());
             bytes.push((blob, png()));
             PendingAttachment {
                 name: part.name.to_owned(),

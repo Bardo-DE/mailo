@@ -209,7 +209,7 @@ pub fn settle(op: &ProtoOp, login: Login, outcome: Outcome<'_>, now: Timestamp) 
 mod tests {
     use super::*;
     use crate::runtime::sending::PROTOCOL_REFUSED_WAIT;
-    use mail_domain::{BlobId, DeliveryReport, ProtoOp, RemoteRef};
+    use mail_domain::{BlobHash, DeliveryReport, ProtoOp, RemoteRef};
     use mail_proto::{ProtoError, Refusal};
     use std::time::Duration;
 
@@ -221,7 +221,7 @@ mod tests {
         let draft = DraftId::generate();
         let op = ProtoOp::Submit {
             draft,
-            raw: BlobId::generate(),
+            raw: BlobHash::of(b"raw message"),
             mail_from: "me@example.test".to_owned(),
             rcpt_to: vec!["bea@example.test".to_owned()],
             delivery: DeliveryReport::Unrequested,
@@ -237,7 +237,7 @@ mod tests {
             },
             flags: Vec::new(),
             date: None,
-            raw: BlobId::generate(),
+            raw: BlobHash::of(b"raw message"),
         }
     }
 

@@ -73,7 +73,7 @@ pub(crate) fn from(s: &str) -> Filter {
 }
 
 /// One message from `sender`, in its own thread, as the server would hand it over.
-pub(crate) fn arriving(n: u32, sender: &str, mailbox: MailboxRole, raw: BlobId) -> Fetched {
+pub(crate) fn arriving(n: u32, sender: &str, mailbox: MailboxRole, raw: BlobHash) -> Fetched {
     let key = format!("m{n}@example.test");
     let message = Message {
         id: MessageId::generate(),
@@ -150,7 +150,7 @@ pub(crate) fn outbox(store: &SqliteStore) -> Vec<ProtoOp> {
 }
 
 /// A store holding both accounts, with a blob for the messages' raw bytes.
-pub(crate) fn fixture() -> (SqliteStore, BlobId) {
+pub(crate) fn fixture() -> (SqliteStore, BlobHash) {
     let store = store();
     mail_store::testing::seed_account(&store, other(), "also@example.test");
     let raw = store.blobs().put(b"raw").unwrap();
@@ -603,7 +603,7 @@ fn a_rule_that_files_a_message_takes_it_out_of_its_folder_for_the_rules_after() 
 // ---------------------------------------------------------------------------------------
 
 /// A message from `sender`, as a reply in the conversation `into`.
-pub(crate) fn reply_in(into: &Fetched, n: u32, sender: &str, raw: BlobId) -> Fetched {
+pub(crate) fn reply_in(into: &Fetched, n: u32, sender: &str, raw: BlobHash) -> Fetched {
     let mut reply = arriving(n, sender, MailboxRole::Inbox, raw);
     reply.message.thread = into.message.thread;
     reply.message.in_reply_to = into.message.rfc_message_id.clone();
@@ -862,7 +862,7 @@ fn on(order: Order) -> Policy {
 }
 
 /// A store whose filter has learned enough: spam about prizes, good mail about meetings.
-fn trained() -> (SqliteStore, BlobId) {
+fn trained() -> (SqliteStore, BlobHash) {
     let (store, raw) = fixture();
     mail_store::testing::seed_default_identity(&store, account(), "me@example.test", None);
     for n in 0..ENOUGH as u128 {
@@ -898,7 +898,7 @@ fn trained() -> (SqliteStore, BlobId) {
 }
 
 /// A message of junk, which arrives with its body, and one of good mail.
-fn junk_and_good(store: &SqliteStore, _raw: BlobId) -> (Fetched, Fetched, Vec<MessageId>) {
+fn junk_and_good(store: &SqliteStore, _raw: BlobHash) -> (Fetched, Fetched, Vec<MessageId>) {
     let mail = |from: &str, subject: &str, text: &str| {
         store
             .blobs()

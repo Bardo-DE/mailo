@@ -14,7 +14,7 @@ use crate::runtime::sending::{self, Login, Outcome, Then};
 use crate::runtime::{RuntimeError, SyncReport};
 use jiff::Timestamp;
 use mail_domain::{
-    BlobId, DeliveryReport, JmapEmailId, JmapMailboxId, MailboxRef, MailboxRole, ProtoOp,
+    BlobHash, DeliveryReport, JmapEmailId, JmapMailboxId, MailboxRef, MailboxRole, ProtoOp,
     RemoteRef, SendState, SystemFlag,
 };
 use mail_proto::jmap::{
@@ -28,7 +28,7 @@ use serde_json::{Map, Value};
 /// One message to submit: the frozen bytes, the envelope, whether a delivery report is asked
 /// for, and when it leaves (stamped into its `Date`).
 struct Sending<'a> {
-    raw: BlobId,
+    raw: BlobHash,
     mail_from: &'a str,
     rcpt_to: &'a [String],
     delivery: DeliveryReport,
@@ -189,7 +189,7 @@ impl JmapEngine {
     /// Keep a message this client just uploaded, at the id the server gave it.
     fn keep_appended(
         &self,
-        (mailbox, flags, raw): (MailboxRef, Vec<SystemFlag>, BlobId),
+        (mailbox, flags, raw): (MailboxRef, Vec<SystemFlag>, BlobHash),
         remote: RemoteRef,
         now: Timestamp,
     ) -> Result<(), RuntimeError> {

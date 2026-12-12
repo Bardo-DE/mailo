@@ -11,7 +11,7 @@
 use super::sender_face;
 use crate::reader::checks::{TrustMark, trust_of, use_checks};
 use dioxus::prelude::*;
-use mail_domain::{BlobId, Message, MessageId};
+use mail_domain::{BlobHash, Message, MessageId};
 use mail_ui_kit::lines::{Line, List, list_label};
 use mail_ui_kit::person::Person;
 use mail_ui_kit::text::{address, from_name};
@@ -52,7 +52,7 @@ pub fn shows_to(message: &Message, yours: &[String]) -> bool {
 /// seal finds what the message's protection says.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Extras {
-    pub checked: (MessageId, Option<BlobId>),
+    pub checked: (MessageId, Option<BlobHash>),
     pub landed: Signal<u64>,
 }
 

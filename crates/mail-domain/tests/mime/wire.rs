@@ -7,14 +7,15 @@
 
 use crate::support::{addr, draft, parent, sender};
 use mail_domain::mime::{Disclosure, build, parse};
-use mail_domain::{BlobId, Draft, Identity, PendingAttachment};
+use mail_domain::{BlobHash, Draft, Identity, PendingAttachment};
 
 fn identity() -> Identity {
     sender(Some("Zoë Ångström"), "me@example.test")
 }
 
-fn attached(name: &str, mime: &str) -> (PendingAttachment, (BlobId, Vec<u8>)) {
-    let blob = BlobId::generate();
+fn attached(name: &str, mime: &str) -> (PendingAttachment, (BlobHash, Vec<u8>)) {
+    let bytes: Vec<u8> = (0..=255u8).cycle().take(5000).collect();
+    let blob = BlobHash::of(&bytes);
     (
         PendingAttachment {
             name: name.to_owned(),
@@ -22,17 +23,17 @@ fn attached(name: &str, mime: &str) -> (PendingAttachment, (BlobId, Vec<u8>)) {
             blob,
             cid: None,
         },
-        (blob, (0..=255u8).cycle().take(5000).collect()),
+        (blob, bytes),
     )
 }
 
 /// `(what is special about it, the draft)`.
 /// One corpus row: its name, the draft, and the attachment bytes by blob.
-type Row = (&'static str, Draft, Vec<(BlobId, Vec<u8>)>);
+type Row = (&'static str, Draft, Vec<(BlobHash, Vec<u8>)>);
 
 fn corpus() -> Vec<Row> {
     let mut rows = Vec::new();
-    let mut row = |name, d: Draft, parts: Vec<(BlobId, Vec<u8>)>| rows.push((name, d, parts));
+    let mut row = |name, d: Draft, parts: Vec<(BlobHash, Vec<u8>)>| rows.push((name, d, parts));
 
     row("plain", draft(), Vec::new());
     row(
