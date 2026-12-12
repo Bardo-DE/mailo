@@ -205,7 +205,8 @@ mod compose {
             draft: DraftId,
             leaves: Leaves,
             now: Timestamp,
-        ) -> Result<(Draft, mail_mime::Posting), crate::client::protect::SendError> {
+        ) -> Result<(Draft, mail_domain::mime::Posting), crate::client::protect::SendError>
+        {
             crate::compose::queue_with(self.0.store(), secrets, ask, draft, leaves, now)
                 .map_err(crate::client::protect::SendError::from)
         }
@@ -258,7 +259,7 @@ mod compose {
         }
 
         /// `crate::compose::inline_parts`.
-        pub fn inline_parts(&self, draft: &Draft) -> Vec<mail_mime::ParsedPart> {
+        pub fn inline_parts(&self, draft: &Draft) -> Vec<mail_domain::mime::ParsedPart> {
             crate::compose::inline_parts(self.0.store(), draft)
         }
 
@@ -288,7 +289,8 @@ mod compose {
             leaves: Leaves,
             pictures: mail_logic::picture::PictureSize,
             now: Timestamp,
-        ) -> Result<(Draft, mail_mime::Posting), crate::client::protect::SendError> {
+        ) -> Result<(Draft, mail_domain::mime::Posting), crate::client::protect::SendError>
+        {
             crate::compose::queue_sized(self.0.store(), secrets, ask, draft, leaves, pictures, now)
                 .map_err(crate::client::protect::SendError::from)
         }
@@ -301,7 +303,8 @@ mod compose {
             (draft, pictures): (DraftId, mail_logic::picture::PictureSize),
             (leaves, remind): (Leaves, Option<Timestamp>),
             now: Timestamp,
-        ) -> Result<(Draft, mail_mime::Posting), crate::client::protect::SendError> {
+        ) -> Result<(Draft, mail_domain::mime::Posting), crate::client::protect::SendError>
+        {
             crate::compose::queue_reminding(
                 self.0.store(),
                 secrets,
@@ -435,7 +438,7 @@ mod contacts_people {
     use crate::client::CallError;
     use crate::client::Client;
     use crate::client::book::{Added, PersonError};
-    use mail_pim::vcard::Details;
+    use mail_domain::pim::vcard::Details;
     use mail_store::{CardId, PersonCard};
 
     /// What the client calls in `crate::contacts::people`.
@@ -734,7 +737,9 @@ mod invite {
             match state(store, &store.message(message).map_err(CallError::from)?)
                 .map_err(CallError::from)?
             {
-                InviteState::Shown { invite, .. } if invite.kind == mail_pim::Kind::Cancelled => {
+                InviteState::Shown { invite, .. }
+                    if invite.kind == mail_domain::pim::Kind::Cancelled =>
+                {
                     Ok(invite.uid)
                 }
                 _ => Err(CoreError::from(InviteError::NoInvitation).into()),

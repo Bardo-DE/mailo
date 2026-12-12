@@ -41,7 +41,7 @@ const ALLOWED: &[(&str, &str)] = &[
         "Graph's `dateTimeTimeZone`, a wire format",
     ),
     (
-        "mail-archive/src/mbox.rs",
+        "mail-domain/src/archive/mbox.rs",
         "the mbox `From ` line, a file format",
     ),
     ("mail-proto/src/imap.rs", "IMAP's date-time (RFC 3501)"),

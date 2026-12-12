@@ -13,14 +13,14 @@
 # vocabulary or the UI kit's capability probe (the desktop's accounts daemon), nor anyview (the attachment
 # peek and its card): only `mail-ui`'s reader draws, behind its `anyview` feature.
 [[forbid]]
-crates = ["mail-domain", "mail-mime", "mail-archive", "mail-proto", "mail-pim", "mail-logic", "mail-accounts"]
+crates = ["mail-domain", "mail-proto", "mail-logic", "mail-accounts"]
 reach_none = ["tokio", "rusqlite", "dioxus", "reqwest", "keyring-core", "account-client", "account-dbus", "ui-desktop", "zbus", "anyview-core", "anyview-peek"]
 
 # The pure crates that are published stand alone: they reach nothing of the desktop's accounts
 # service (the `account-*` and `base-*` packages of its repository) and not `mail-accounts`, the
 # one unpublished crate that meets it. What they need of an account is `mail-domain`'s own.
 [[forbid]]
-crates = ["mail-domain", "mail-mime", "mail-archive", "mail-proto", "mail-pim", "mail-logic"]
+crates = ["mail-domain", "mail-proto", "mail-logic"]
 reach_none = ["account-*", "base-*", "mail-accounts"]
 
 # `mail-core` may use tokio and the network, but nothing that draws: the window's toolkit, the

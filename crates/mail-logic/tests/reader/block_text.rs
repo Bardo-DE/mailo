@@ -2,8 +2,8 @@
 
 use crate::support::block as support;
 
+use mail_domain::mime::{Delsp, Flowed};
 use mail_logic::reader::{Block, Dir};
-use mail_mime::{Delsp, Flowed};
 use support::{sketch, text};
 
 const LISTPOST: &str = include_str!("../fixtures/reader/block/listpost.txt");
@@ -360,7 +360,7 @@ fn unflow_gives_back_the_lines_the_writer_meant() {
         ("crlf", "a \r\nb\r\n", no, "a b\n"),
     ];
     for (name, text, delsp, expected) in cases {
-        assert_eq!(mail_mime::unflow(text, *delsp), *expected, "{name}");
+        assert_eq!(mail_domain::mime::unflow(text, *delsp), *expected, "{name}");
     }
 }
 

@@ -831,7 +831,8 @@ mod sending_apart {
                 jiff::Timestamp::now(),
             )
             .unwrap();
-        let post = mail_mime::posting(&draft, &identity, None, &[]).expect("it has a recipient");
+        let post =
+            mail_domain::mime::posting(&draft, &identity, None, &[]).expect("it has a recipient");
         let raw = store.blobs().put(&post.message).unwrap();
         store
             .enqueue(

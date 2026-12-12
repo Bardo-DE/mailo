@@ -244,7 +244,7 @@ pub fn contacts(store: &SqliteStore, limit: usize) -> Result<Vec<Findable>, Stor
     let mut cards: HashMap<String, (Vec<String>, Option<String>)> = HashMap::new();
     for book in store.address_books()? {
         for card in book.cards.values() {
-            let org = mail_pim::vcard::parse(&card.vcard)
+            let org = mail_domain::pim::vcard::parse(&card.vcard)
                 .into_iter()
                 .next()
                 .and_then(|read| read.org.into_iter().next())

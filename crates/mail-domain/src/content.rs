@@ -113,7 +113,7 @@ pub enum PartContent {
     /// Stored locally.
     Held(BlobId),
     /// Not stored apart: it is the `index`th attachment of the message's raw bytes, as
-    /// `mail-mime` reads them, and is decoded from there when it is wanted. Costs nothing on disk
+    /// `mail_domain::mime` reads them, and is decoded from there when it is wanted. Costs nothing on disk
     /// beyond the message itself.
     Inside { index: u32 },
     /// Still on the server, as this IMAP section of the message (`"2"`, `"1.3"`). Fetched when

@@ -386,7 +386,10 @@ mod sending {
             .unwrap()
             .timestamp();
         let stamped = email_headers::date::replace(&sealed, SystemTime::from(leaving));
-        assert_eq!(mail_mime::parse(&stamped).unwrap().date, Some(leaving));
+        assert_eq!(
+            mail_domain::mime::parse(&stamped).unwrap().date,
+            Some(leaving)
+        );
         let cert = PublicKey::from_bytes(&key.key, &crate::limits()).unwrap();
         let parsed = MessageParser::default().parse(&stamped).unwrap();
         let opened = openpgp::open(
@@ -484,7 +487,11 @@ mod sending {
             .expect("an Autocrypt header for the sender");
         assert_eq!(header.key.fingerprint(), key.fingerprint);
         assert_eq!(
-            mail_mime::parse(&sent).unwrap().text.unwrap().trim_end(),
+            mail_domain::mime::parse(&sent)
+                .unwrap()
+                .text
+                .unwrap()
+                .trim_end(),
             "meet at the usual place",
             "not signed or encrypted: only the header was added"
         );

@@ -23,12 +23,12 @@ use crate::pgp::OpenPgp;
 use crate::protect::{Keyed, Seal};
 use crate::smime::Smime;
 use jiff::Timestamp;
+use mail_domain::mime::{Posting, posting};
 use mail_domain::{
     BlobId, Change, ChangeId, Commit, Draft, Expect, Identity, Message, Patch, Queue, RemoteIntent,
     Resolve, Row, SendState, ThreadId, Unplaced,
 };
 use mail_logic::protection::Ask;
-use mail_mime::{Posting, posting};
 use mail_store::SqliteStore;
 
 /// What a send is decided over.
@@ -193,8 +193,10 @@ pub fn freeze(
         Leaves::At(at) => (SendState::Scheduled { at }, at),
     };
     let held = remind.and_then(|due| {
-        // A message with no `Message-ID` cannot be waited on, and the send goes without.
-        let message_id = mail_mime::parse(&post.message).ok()?.rfc_message_id?;
+        let message_id = mail_domain::mime::parse(&post.message)
+            // A message with no `Message-ID` cannot be waited on, and the send goes without.
+            .ok()?
+            .rfc_message_id?;
         Some(Held {
             message_id,
             thread: parent.as_ref().map(|parent| parent.thread),

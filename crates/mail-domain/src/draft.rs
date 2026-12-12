@@ -238,7 +238,7 @@ impl Draft {
     /// not a guess the sender would have to notice and undo.
     ///
     /// `in_reply_to` and `forward_of` are both `None`, which is the whole difference: this is
-    /// the one draft that starts a conversation instead of joining one, so `mail-mime` writes
+    /// the one draft that starts a conversation instead of joining one, so `mail_domain::mime` writes
     /// neither `In-Reply-To` nor `References` and the recipient's client threads it as new.
     pub fn blank(identity: &crate::account::Identity, now: Timestamp) -> Draft {
         Draft {

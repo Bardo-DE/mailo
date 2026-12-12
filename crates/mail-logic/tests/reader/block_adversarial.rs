@@ -3,8 +3,8 @@
 use crate::support::block as support;
 
 use email_sanitize::RemoteImages;
+use mail_domain::mime::Flowed;
 use mail_logic::reader::{ImgSrc, Reached, SafeUrl, from_html, from_text, sanitize};
-use mail_mime::Flowed;
 use std::thread::Builder;
 
 #[test]

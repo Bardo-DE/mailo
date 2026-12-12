@@ -109,7 +109,7 @@ fn label() -> Label {
 fn attachment() -> Attachment {
     Attachment {
         name: "invoice.pdf".to_owned(),
-        mime: mime::APPLICATION_PDF,
+        mime: ::mime::APPLICATION_PDF,
         size: 12_345,
         content: PartContent::Held(BlobId::from_uuid(uuid(4))),
         inline: Inline::Embedded {
@@ -273,7 +273,7 @@ fn draft() -> Draft {
         html: Some("<p>yes</p>".to_owned()),
         attachments: vec![PendingAttachment {
             name: "map.png".to_owned(),
-            mime: mime::IMAGE_PNG,
+            mime: ::mime::IMAGE_PNG,
             blob: BlobId::from_uuid(uuid(10)),
             cid: None,
         }],
@@ -305,7 +305,7 @@ fn template() -> Template {
         html: None,
         attachments: vec![PendingAttachment {
             name: "plan.pdf".to_owned(),
-            mime: mime::APPLICATION_PDF,
+            mime: ::mime::APPLICATION_PDF,
             blob: BlobId::from_uuid(uuid(10)),
             cid: None,
         }],
@@ -1111,13 +1111,13 @@ fn draft_types_round_trip() {
         vec![
             PendingAttachment {
                 name: "map.png".to_owned(),
-                mime: mime::IMAGE_PNG,
+                mime: ::mime::IMAGE_PNG,
                 blob: BlobId::from_uuid(uuid(10)),
                 cid: None,
             },
             PendingAttachment {
                 name: "photo.png".to_owned(),
-                mime: mime::IMAGE_PNG,
+                mime: ::mime::IMAGE_PNG,
                 blob: BlobId::from_uuid(uuid(10)),
                 cid: Some(mail_domain::ContentId::parse("img1@mailo").unwrap()),
             },
@@ -1864,7 +1864,7 @@ fixtures! {
         html: Some("<p>yes</p><img alt=\"\" src=\"cid:img1@mailo\">".to_owned()),
         attachments: vec![PendingAttachment {
             name: "photo.png".to_owned(),
-            mime: mime::IMAGE_PNG,
+            mime: ::mime::IMAGE_PNG,
             blob: BlobId::from_uuid(uuid(10)),
             cid: Some(mail_domain::ContentId::parse("img1@mailo").unwrap()),
         }],

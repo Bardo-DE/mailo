@@ -10,8 +10,8 @@ use super::kind::{Document, Shape};
 use super::machine;
 use super::text;
 use email_sanitize::{RemoteImages, Sanitized};
-use mail_mime::Flowed;
-use mail_mime::ParsedPart;
+use mail_domain::mime::Flowed;
+use mail_domain::mime::ParsedPart;
 
 /// Lower sanitized HTML to blocks.
 ///

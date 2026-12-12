@@ -20,11 +20,11 @@ use crate::runtime::crypto::instant;
 use crate::runtime::reading;
 use email_crypto::smime::{self, Certificate, Identity as Signer};
 use jiff::Timestamp;
+use mail_domain::mime::Parsed;
 use mail_domain::*;
 use mail_logic::protection::Ask;
 use mail_logic::protection::smime::Protected;
 use mail_logic::protection::{Protection, Scheme};
-use mail_mime::Parsed;
 use mail_store::SqliteStore;
 
 /// S/MIME, as a way of protecting a message.

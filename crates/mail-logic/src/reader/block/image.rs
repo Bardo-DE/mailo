@@ -15,8 +15,8 @@ use email_sanitize::RemoteImages;
 use mail_domain::ContentId;
 use mail_domain::Inline;
 use mail_domain::embeddable;
-use mail_mime::INLINE_BUDGET;
-use mail_mime::ParsedPart;
+use mail_domain::mime::INLINE_BUDGET;
+use mail_domain::mime::ParsedPart;
 
 /// Resolve an `img src` into the image the document will carry.
 pub(crate) fn resolve(

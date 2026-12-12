@@ -1,7 +1,7 @@
 //! A large IMAP message arrives as its text, and its attachment waits on the server.
 //!
 //! The pieces each have their own tests — the backend turns `BODYSTRUCTURE` into a tree,
-//! `mail-mime` rebuilds a message from sections, the store records a part as held. This is the
+//! `mail_domain::mime` rebuilds a message from sections, the store records a part as held. This is the
 //! engine putting them together: which sections it asks for, what it stores, when it falls back
 //! to fetching the message whole, and the download when someone opens the attachment.
 //!

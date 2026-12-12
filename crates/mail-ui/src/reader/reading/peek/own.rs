@@ -25,8 +25,8 @@ pub(super) struct Sheet {
 /// `message` is the message it came in, which the card names. Times are in the reader's zone.
 pub(super) fn calendar(message: MessageId, bytes: &[u8], clock: HourCycle) -> Option<Sheet> {
     let text = String::from_utf8_lossy(bytes);
-    let calendar = mail_pim::ical::parse(&text).ok()?;
-    let invite = mail_pim::summarise(&calendar, &[])?;
+    let calendar = mail_domain::pim::ical::parse(&text).ok()?;
+    let invite = mail_domain::pim::summarise(&calendar, &[])?;
     let card = crate::reader::invite::card_of(
         message,
         &invite,
@@ -52,7 +52,9 @@ pub(super) fn calendar(message: MessageId, bytes: &[u8], clock: HourCycle) -> Op
 /// A vCard: the first card in it, with its addresses (the preferred first), numbers and
 /// organisation.
 pub(super) fn contact(bytes: &[u8]) -> Option<Sheet> {
-    let card = mail_pim::vcard::parse_bytes(bytes).into_iter().next()?;
+    let card = mail_domain::pim::vcard::parse_bytes(bytes)
+        .into_iter()
+        .next()?;
     let mut facts: Vec<(&'static str, String)> = card
         .addresses_by_preference()
         .into_iter()
@@ -82,7 +84,7 @@ pub(super) fn contact(bytes: &[u8]) -> Option<Sheet> {
 /// A message, as a forward attaches one: its subject, who sent it to whom and when, and its plain
 /// text.
 pub(super) fn message(bytes: &[u8], clock: HourCycle) -> Option<Sheet> {
-    let parsed = mail_mime::parse(bytes).ok()?;
+    let parsed = mail_domain::mime::parse(bytes).ok()?;
     let to = parsed.to.iter().map(person).collect::<Vec<_>>().join(", ");
     let facts = [
         parsed

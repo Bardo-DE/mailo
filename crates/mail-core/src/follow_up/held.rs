@@ -22,7 +22,7 @@ pub fn after_queue(
     let Some(at) = at else {
         return Ok(());
     };
-    let parsed = mail_mime::parse(raw)?;
+    let parsed = mail_domain::mime::parse(raw)?;
     let message_id = parsed
         .rfc_message_id
         .ok_or(CoreError::from(MessageError::NoMessageId))?;

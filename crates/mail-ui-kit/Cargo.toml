@@ -36,7 +36,6 @@ mail-ui-model.workspace = true
 mail-os.workspace = true
 # The sanitizer's own settings (`RemoteImages`), named from the library that defines them.
 email-sanitize.workspace = true
-mail-mime.workspace = true
 serde.workspace = true
 # What the window logs; the program installs the one logger it goes through.
 log.workspace = true

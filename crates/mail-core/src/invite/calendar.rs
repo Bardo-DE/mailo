@@ -3,7 +3,7 @@
 //!
 //! The store is [`account_calendar::CalendarStore`], whatever the platform's is (EventKit,
 //! Evolution Data Server, a CalDAV or Graph account); this module is generic over it and knows
-//! none of them, so the window's tests hand it a fake. The iCalendar text is `mail-pim`'s, from
+//! none of them, so the window's tests hand it a fake. The iCalendar text is `mail_domain::pim`'s, from
 //! the message; the store keeps it whole where it can, and takes the few fields beside it where
 //! it cannot.
 //!
@@ -18,9 +18,9 @@ use crate::message::MessageError;
 use account_calendar::{CalendarRef, CalendarStore, Date, Event, Instant, Stored};
 use jiff::tz::TimeZone;
 use mail_accounts::calendar::Followed;
+use mail_domain::pim::ical::{self, PartStat, Standing};
+use mail_domain::pim::{Me, When};
 use mail_domain::{Attendance, EmailAddress, MessageId};
-use mail_pim::ical::{self, PartStat, Standing};
-use mail_pim::{Me, When};
 use mail_store::{SqliteStore, Store};
 
 /// The event `message` holds, as a store takes it. With `attendance`, the reader's own line in
@@ -47,10 +47,11 @@ pub fn event_in(
     attendance: Option<Attendance>,
     zone: &TimeZone,
 ) -> Result<Event, CoreError> {
-    let part = mail_mime::calendar_part(raw).ok_or(CoreError::from(InviteError::NoCalendar))?;
+    let part =
+        mail_domain::mime::calendar_part(raw).ok_or(CoreError::from(InviteError::NoCalendar))?;
     let calendar = ical::parse(&part.text)?;
-    let invite =
-        mail_pim::summarise(&calendar, me).ok_or(CoreError::from(InviteError::NoInvitation))?;
+    let invite = mail_domain::pim::summarise(&calendar, me)
+        .ok_or(CoreError::from(InviteError::NoInvitation))?;
     let main = calendar
         .main_event()
         .ok_or(CoreError::from(InviteError::NoInvitation))?;

@@ -18,7 +18,7 @@ use super::limits::{Limits, Reached};
 use super::linkify::linked;
 use super::style::ParaStyle;
 use email_quote::is_attribution;
-use mail_mime::{Delsp, Flowed};
+use mail_domain::mime::{Delsp, Flowed};
 
 pub(crate) struct TextOut {
     pub blocks: Vec<Block>,

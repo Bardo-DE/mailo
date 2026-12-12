@@ -39,8 +39,8 @@ use crate::when::{HourCycle, time_of_day};
 use email_sanitize::RemoteImages;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use mail_domain::mime::Parsed;
 use mail_domain::{Address, Body, Message, human_size};
-use mail_mime::Parsed;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
@@ -438,7 +438,10 @@ fn document(printable: &Printable<'_>) -> Option<Document> {
     };
     let stored = text.as_deref().unwrap_or("");
     let Some(parsed) = printable.parsed else {
-        return Some(from_text_keeping_lines(stored, mail_mime::Flowed::Fixed));
+        return Some(from_text_keeping_lines(
+            stored,
+            mail_domain::mime::Flowed::Fixed,
+        ));
     };
     // Sanitized with remote URLs kept, then lowered with them blocked: the reader's two steps.
     // The block parser keeps only the host of a blocked image, so the printout can say whose

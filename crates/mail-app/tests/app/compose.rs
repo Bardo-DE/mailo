@@ -1130,7 +1130,7 @@ mod forwarding_as_an_attachment {
 
         compose::send(&store, draft.id, at(30)).expect("send queues");
         let out = queued(&store);
-        let parsed = mail_mime::parse(&out).unwrap();
+        let parsed = mail_domain::mime::parse(&out).unwrap();
         assert_eq!(
             parsed.attachments.len(),
             1,
@@ -1145,7 +1145,7 @@ mod forwarding_as_an_attachment {
             SENT,
             "the carried message is not the stored one"
         );
-        let inner = mail_mime::parse(&carried.bytes).unwrap();
+        let inner = mail_domain::mime::parse(&carried.bytes).unwrap();
         assert_eq!(inner.text.as_deref(), Some("Les notes, enfin — voilà."));
         assert_eq!(inner.attachments[0].bytes, [0xff, 0xfe, 0x00, 0x01]);
 
@@ -1917,7 +1917,7 @@ mod carrying_a_file {
         let ProtoOp::Submit { raw, .. } = &due[0].op else {
             panic!("expected a submission");
         };
-        let sent = mail_mime::parse(&store.blobs().get(*raw).unwrap()).unwrap();
+        let sent = mail_domain::mime::parse(&store.blobs().get(*raw).unwrap()).unwrap();
         let names: Vec<&str> = sent.attachments.iter().map(|a| a.name.as_str()).collect();
         assert_eq!(names, ["beach.jpg", "notes.bin"]);
         let beach = image::load_from_memory(&sent.attachments[0].bytes).unwrap();
@@ -2015,7 +2015,7 @@ mod inline_images {
             )),
             "{text}"
         );
-        let sent = mail_mime::parse(&bytes).unwrap();
+        let sent = mail_domain::mime::parse(&bytes).unwrap();
         assert!(
             sent.attachments
                 .iter()

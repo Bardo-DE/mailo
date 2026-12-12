@@ -4,8 +4,6 @@
 
 use jiff::Timestamp;
 use mail_app::cli;
-use mail_archive::maildir::INFO;
-use mail_archive::mbox;
 use mail_core::ClientRegistry;
 use mail_core::Environment;
 use mail_core::compose;
@@ -14,6 +12,8 @@ use mail_core::import;
 use mail_core::sync;
 use mail_core::{SqliteStore, Store};
 use mail_domain::AccountId;
+use mail_domain::archive::maildir::INFO;
+use mail_domain::archive::mbox;
 use mail_domain::id::new_account_id;
 use mail_domain::*;
 use std::sync::Arc;

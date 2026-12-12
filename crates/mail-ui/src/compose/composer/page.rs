@@ -254,7 +254,7 @@ pub struct Images(BTreeMap<mail_domain::ContentId, Arc<str>>);
 impl Images {
     /// The draft's images, from its parts as `mail_core::compose::inline_parts` reads them: those
     /// a reader draws inline (`mail_domain::embeddable`); any other is not drawn.
-    pub fn of(parts: &[mail_mime::ParsedPart]) -> Self {
+    pub fn of(parts: &[mail_domain::mime::ParsedPart]) -> Self {
         let mut images = Images::default();
         for part in parts {
             if let mail_domain::Inline::Embedded { cid } = &part.inline {
@@ -376,7 +376,7 @@ impl Page {
         draft: &Draft,
         people: Vec<Person>,
         attached: Vec<(String, String)>,
-        inline: &[mail_mime::ParsedPart],
+        inline: &[mail_domain::mime::ParsedPart],
     ) -> Self {
         let kind = if draft.in_reply_to.is_some() {
             PageKind::Reply

@@ -6,11 +6,11 @@ use mail_core::error::CoreError;
 use mail_core::invite::InviteError;
 use mail_core::invite::InviteState;
 use mail_core::message::MessageError;
+use mail_domain::pim::ical::PartStat;
+use mail_domain::pim::{Invite, Kind, Me, Revision};
 use mail_domain::{Address, Attendance, InviteAnswer, MessageId};
 use mail_logic::invite::{repeats_words, say_when};
 use mail_logic::when::HourCycle;
-use mail_pim::ical::PartStat;
-use mail_pim::{Invite, Kind, Me, Revision};
 use std::path::PathBuf;
 
 use super::{SqliteStore, Store};
@@ -232,7 +232,7 @@ fn partstat_word(answer: PartStat) -> &'static str {
     }
 }
 
-fn party(who: &mail_pim::ical::Party) -> String {
+fn party(who: &mail_domain::pim::ical::Party) -> String {
     match &who.name {
         Some(name) => Address::named(one_line(name), who.email.clone()).to_string(),
         None => who.email.to_string(),

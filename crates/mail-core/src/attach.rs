@@ -170,10 +170,11 @@ pub fn blob_of(store: &SqliteStore, message: &Message, index: usize) -> Result<B
         .blobs()
         .get(raw)
         .map_err(|_| unreadable(Unreadable::Missing))?;
-    let parsed = mail_mime::parse(&bytes).map_err(|why| unreadable(Unreadable::Mime(why)))?;
+    let parsed =
+        mail_domain::mime::parse(&bytes).map_err(|why| unreadable(Unreadable::Mime(why)))?;
     // The place it was kept at, if a part of its name and size is still there: a reader that
     // numbers parts differently from the one that kept this must not hand over another file.
-    let same = |part: &&mail_mime::ParsedPart| {
+    let same = |part: &&mail_domain::mime::ParsedPart| {
         part.name == attachment.name && part.bytes.len() as u64 == attachment.size
     };
     let part = parsed
@@ -194,10 +195,10 @@ pub fn blob_of(store: &SqliteStore, message: &Message, index: usize) -> Result<B
 }
 
 /// Attachment `index` of an opened message, numbered as the reader lists an opened message's
-/// attachments: in the order [`mail_mime::Parsed::attachments`] holds them, which is the order a
+/// attachments: in the order [`mail_domain::mime::Parsed::attachments`] holds them, which is the order a
 /// stored message's own attachments are numbered in too.
 pub fn opened_attachment(
-    shown: &mail_mime::Parsed,
+    shown: &mail_domain::mime::Parsed,
     index: usize,
 ) -> Result<OpenedAttachment, CoreError> {
     let part = shown.attachments.get(index).ok_or_else(|| {
@@ -339,7 +340,7 @@ pub enum Unreadable {
     #[error("the message's bytes are missing from the store")]
     Missing,
     #[error("{0}")]
-    Mime(#[from] mail_mime::MimeError),
+    Mime(#[from] mail_domain::mime::MimeError),
     #[error("the message no longer holds a part like it")]
     NoSuchPart,
 }

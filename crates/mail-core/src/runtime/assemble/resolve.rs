@@ -304,7 +304,10 @@ pub(super) enum Tiebreak<'a> {
 /// `Message-ID` where there is one. Where there is not — and real mail frequently has none —
 /// a digest of the fields that do exist, so two copies of the same message still collapse
 /// instead of arriving twice.
-pub(super) fn message_key(fields: &mail_mime::Parsed, tiebreak: Tiebreak<'_>) -> MessageKey {
+pub(super) fn message_key(
+    fields: &mail_domain::mime::Parsed,
+    tiebreak: Tiebreak<'_>,
+) -> MessageKey {
     if let Some(id) = &fields.rfc_message_id {
         return MessageKey::Rfc(id.clone());
     }

@@ -2,7 +2,7 @@
 //!
 //! On `SqliteStore` alone, not on [`crate::Store`]: the queue exists only because databases on
 //! disk were written by an older parser, and a `MemoryStore` never holds anything an older
-//! build wrote. Draining it needs `mail-mime`, which this crate does not see, so the runtime
+//! build wrote. Draining it needs `mail_domain::mime`, which this crate does not see, so the runtime
 //! reads the queue, re-parses, writes each message back as an ordinary upsert, and says so here.
 
 use super::SqliteStore;

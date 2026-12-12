@@ -486,7 +486,7 @@ impl JmapEngine {
 pub(crate) fn send_limit(limits: &mail_proto::jmap::Limits) -> Option<u64> {
     let upload = (limits.max_size_upload > 0).then_some(limits.max_size_upload);
     let attachments = (limits.max_size_attachments > 0)
-        .then(|| mail_mime::base64_len(limits.max_size_attachments));
+        .then(|| mail_domain::mime::base64_len(limits.max_size_attachments));
     upload.into_iter().chain(attachments).min()
 }
 

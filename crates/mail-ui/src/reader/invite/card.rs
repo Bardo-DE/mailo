@@ -3,9 +3,9 @@
 
 use jiff::tz::TimeZone;
 use mail_core::client::invite::{repeats_words, say_when};
+use mail_domain::pim::ical::{PartStat, Party};
+use mail_domain::pim::{Invite, Kind, Me, Revision};
 use mail_domain::{Attendance, InviteAnswer, MessageId};
-use mail_pim::ical::{PartStat, Party};
-use mail_pim::{Invite, Kind, Me, Revision};
 
 /// How many attendees the card names before folding the rest into "+N".
 pub const CHIPS: usize = 6;

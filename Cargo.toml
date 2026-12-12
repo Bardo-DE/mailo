@@ -2,11 +2,8 @@
 resolver = "3"
 members = [
   "crates/mail-domain",
-  "crates/mail-mime",
-  "crates/mail-archive",
   "crates/mail-proto",
   "crates/mail-accounts",
-  "crates/mail-pim",
   "crates/mail-logic",
   "crates/mail-store",
   "crates/mail-core",
@@ -38,12 +35,9 @@ mail-ui-kit = { path = "crates/mail-ui-kit" }
 mail-ui = { path = "crates/mail-ui" }
 mail-core   = { path = "crates/mail-core", default-features = false }
 mail-domain = { path = "crates/mail-domain" }
-mail-archive = { path = "crates/mail-archive" }
 email-crypto = { version = "0.1.1", default-features = false }
 email-headers = "0.1.1"
 bimi = "0.1.1"
-mail-mime   = { path = "crates/mail-mime", default-features = false }
-mail-pim    = { path = "crates/mail-pim" }
 email-sanitize = "0.1.1"
 email-quote = "0.1.1"
 mail-logic = { path = "crates/mail-logic" }
@@ -84,7 +78,7 @@ account-wire = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
 http-reqwest = { git = "https://github.com/Bardo-DE/bardo", tag = "v0.1.2" }
 # WebDAV, CalDAV and CardDAV as text with no I/O (request bodies, multistatus replies).
 dav-proto = "0.1"
-# The Windows time zone names to IANA ones (CLDR's table), used by the pure `mail-pim`.
+# The Windows time zone names to IANA ones (CLDR's table), used by the pure `mail_domain::pim`.
 windows-zones = "0.2"
 # account-client is the app-facing API: the relay's byte stream `mail_core::runtime`'s transport can wrap.
 # account-client-inproc is its in-process transport: the add-account window hosts the accounts service's account
@@ -224,12 +218,11 @@ opt-level = "s"
 [profile.dev.package."*"]
 debug = "line-tables-only"
 
-# The reader parses every message body into blocks when it opens a thread: html5ever tokenizes,
-# mail-mime walks. Unoptimised, that walk spent most of `reader_scale`'s budget (five 2 MB bodies
-# took ~425 ms against 500) and made a debug window slow on large mail. With these built optimised
-# even in dev it is ~170 ms. mail-mime is pure bytes-in, values-out and has its own tests, so
-# losing step-through debugging there is the cheaper trade; the crates that do I/O and mailo's own
-# UI crates stay at the dev default.
+# The reader sanitizes a message's HTML when it opens a thread: html5ever tokenizes and ammonia
+# cleans. Unoptimised, that made a debug window slow on large mail, so these are built optimised
+# even in dev, at the cost of step-through debugging inside them. mailo's own crates stay at the dev
+# default: reading a message (`mail_domain::mime::parse`) takes ~8 ms for a 2 MB one unoptimised
+# (measured 2026-12-12), which needs no such trade.
 [profile.dev.package.html5ever]
 opt-level = 2
 
@@ -240,9 +233,6 @@ opt-level = 2
 opt-level = 2
 
 [profile.dev.package.ammonia]
-opt-level = 2
-
-[profile.dev.package.mail-mime]
 opt-level = 2
 
 [profile.dev.package.email-crypto]

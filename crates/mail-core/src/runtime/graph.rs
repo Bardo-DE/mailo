@@ -14,7 +14,7 @@
 //! `sendMail` refuses a request over 4 MB, so a larger message goes the long way Graph
 //! documents for large attachments:
 //!
-//! 1. `POST /me/messages` creates a draft from the message's parts ([`mail_mime::graph_draft`]),
+//! 1. `POST /me/messages` creates a draft from the message's parts ([`mail_domain::mime::graph_draft`]),
 //!    with as many of the small attachments as fit in that one request;
 //! 2. every other attachment of 3 MB or less is `POST`ed to the draft's `attachments`, and every
 //!    larger one goes through an upload session: `createUploadSession`, then `PUT`s of
@@ -46,8 +46,8 @@ use crate::runtime::RuntimeError;
 use crate::runtime::error::Logged;
 use crate::runtime::refusal::retry_after;
 use base64::Engine as _;
+use mail_domain::mime::{GraphBody, GraphDraft, GraphImportance, ParsedPart};
 use mail_domain::{Address, Inline, ReceiptRequest};
-use mail_mime::{GraphBody, GraphDraft, GraphImportance, ParsedPart};
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -156,7 +156,7 @@ async fn send_as_draft(
     rcpt_to: &[String],
     limits: &Limits,
 ) -> Result<(), RuntimeError> {
-    let draft = mail_mime::graph_draft(mime, rcpt_to)?;
+    let draft = mail_domain::mime::graph_draft(mime, rcpt_to)?;
     let size = draft.size();
     if size > limits.message {
         return Err(GraphError::MessageTooLarge {
@@ -506,7 +506,7 @@ pub(crate) fn detail(body: &str) -> String {
 
 /// `mime` with a `Bcc:` header naming every envelope recipient its `To` and `Cc` do not.
 fn with_blind_copies(mime: &[u8], rcpt_to: &[String]) -> Result<Vec<u8>, RuntimeError> {
-    let parsed = mail_mime::parse(mime)?;
+    let parsed = mail_domain::mime::parse(mime)?;
     let named: Vec<String> = parsed
         .to
         .iter()
@@ -560,7 +560,7 @@ mod tests {
 
     #[test]
     fn a_reply_keeps_its_threading_where_graph_has_no_property_for_it() {
-        let draft = mail_mime::graph_draft(
+        let draft = mail_domain::mime::graph_draft(
             b"From: me@contoso.example\r\nTo: ada@example.test\r\nSubject: re: s\r\n\
               In-Reply-To: <Parent@example.test>\r\n\
               References: <Root@example.test> <Parent@example.test>\r\n\

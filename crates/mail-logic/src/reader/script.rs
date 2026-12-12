@@ -16,7 +16,7 @@
 //! `None` means the message does not say, or is not CJK at all: the caller's own default (a
 //! locale's, say) is then as good a guess as any. Pure: text in, a hint out.
 
-use mail_mime::Parsed;
+use mail_domain::mime::Parsed;
 
 /// A CJK writing system, as far as choosing a face for it goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

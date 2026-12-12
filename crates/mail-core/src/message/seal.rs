@@ -18,11 +18,11 @@ use crate::protect::Seal;
 use crate::smime::Smime;
 use email_crypto::openpgp::Fingerprint;
 use jiff::Timestamp;
+use mail_domain::mime::Parsed;
 use mail_domain::*;
 use mail_logic::looks::Read;
 use mail_logic::password::Password;
 use mail_logic::protection::Ask;
-use mail_mime::Parsed;
 use mail_store::{SqliteStore, Store};
 
 /// One message's opening, and the count of key changes it was found under.

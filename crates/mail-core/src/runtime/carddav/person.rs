@@ -4,8 +4,8 @@
 use super::group::{Unwritten, refusal, refused_for_good};
 use super::{CardDavFailure, Dav, Put};
 use crate::runtime::RuntimeError;
-use mail_pim::Card;
-use mail_pim::vcard;
+use mail_domain::pim::Card;
+use mail_domain::pim::vcard;
 use mail_store::{AddressBook, BookCard, CardId, Edit, GroupHome, PersonCard, Store};
 use url::Url;
 

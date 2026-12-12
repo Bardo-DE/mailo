@@ -174,7 +174,7 @@ pub fn draft_again(
 }
 
 /// Redirect `message` to `to`: queue the original, unchanged, beneath a `Resent-` block
-/// ([`mail_mime::resent`]), and say whom it went to.
+/// ([`mail_domain::mime::resent`]), and say whom it went to.
 ///
 /// Sent from the address the message reached, else the account's default, through the ordinary
 /// outbox, so it leaves on the first sync after `grace` and is retried like any message. Until
@@ -229,9 +229,9 @@ pub fn redirect(
         identity_addressed(store, account.clone(), &reached),
     )?;
     let id = DraftId::generate();
-    let post = mail_mime::resent(
+    let post = mail_domain::mime::resent(
         &bytes,
-        &mail_mime::Resending {
+        &mail_domain::mime::Resending {
             from: &identity.from,
             to,
             at: now,

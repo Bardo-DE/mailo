@@ -7,7 +7,7 @@ so in the pull request rather than working around it.
 
 Effects live at the edges, and the layering encodes that:
 
-- `mail-domain`, `mail-mime`, `email-headers`, `bimi`, `email-crypto`, `mail-archive`, `mail-proto`, `mail-pim`, `email-sanitize`, `email-quote` and `mail-logic` are pure. They reach no socket, clock,
+- `mail-domain` (its messages, vCards, invitations and archives included), `email-headers`, `bimi`, `email-crypto`, `mail-proto`, `email-sanitize`, `email-quote` and `mail-logic` are pure. They reach no socket, clock,
   disk, runtime or window. When one seems to need an effect, the effect belongs to the caller:
   `Op::apply` returns a `RemoteIntent` rather than performing one, and `Machine::feed` returns an
   `IoNeed` rather than satisfying it.
@@ -92,8 +92,8 @@ between backing off, asking for reauthentication and giving up.
 ## Time
 
 `now: jiff::Timestamp` is an argument. There is no `Clock` trait and no `Timestamp::now()` in the
-pure crates (`mail-domain`, `mail-mime`, `email-headers`, `bimi`, `email-crypto`, `mail-archive`,
-`mail-proto`, `mail-pim`, `email-sanitize`, `email-quote`, `mail-logic` and `mail-accounts`), and
+pure crates (`mail-domain`, `email-headers`, `bimi`, `email-crypto`, `mail-proto`,
+`email-sanitize`, `email-quote`, `mail-logic` and `mail-accounts`), and
 `mail-logic` and `mail-accounts` hold it with clippy's `disallowed-methods` (their `clippy.toml`),
 tests included: tests use fixed instants. `std::time::Duration` is for configured intervals,
 `jiff::Span` for arithmetic on a `Timestamp` or `Zoned`.

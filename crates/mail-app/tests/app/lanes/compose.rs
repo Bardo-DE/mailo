@@ -457,8 +457,8 @@ fn photo(width: u32, height: u32) -> Vec<u8> {
 fn a_photo_past_what_the_server_takes_is_warned_of_before_send_and_goes_smaller() {
     use mail_core::compose::sized;
     use mail_domain::human_size;
+    use mail_domain::mime::base64_len;
     use mail_logic::picture::PictureSize;
-    use mail_mime::base64_len;
 
     // A server that takes about halfway between the photo as it is and the photo made small,
     // in octets as it goes: the size its `SIZE` said at the last submission.

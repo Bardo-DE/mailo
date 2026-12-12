@@ -25,7 +25,7 @@ use html5ever::tendril::StrTendril;
 use html5ever::tokenizer::{
     Tag, TagToken, Token, TokenSink, TokenSinkResult, Tokenizer, TokenizerOpts,
 };
-use mail_mime::ParsedPart;
+use mail_domain::mime::ParsedPart;
 use std::cell::RefCell;
 
 pub(crate) struct HtmlOut {

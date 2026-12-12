@@ -374,7 +374,7 @@ pub async fn add_receiving(
     // an `AccountId`, which would make a preset impure and invent an account id no row
     // matches. Creating the account is where both exist, so this is where the default identity
     // is built — and without it nothing can be sent, because a draft names the identity it is
-    // from and `mail_mime::build` reads the `From` header out of it.
+    // from and `mail_domain::mime::build` reads the `From` header out of it.
     let mut plan = preset.plan;
     // Reuse the identity too, where there is one. `mailo signature` writes to that row, and
     // replacing it on a re-run would silently delete a signature the user had set — the sort of

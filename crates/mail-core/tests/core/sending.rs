@@ -199,7 +199,7 @@ fn queue_remind(
     leaves: Leaves,
     remind: Option<Timestamp>,
     now: Timestamp,
-) -> Result<(Draft, mail_mime::Posting), compose::SendError> {
+) -> Result<(Draft, mail_domain::mime::Posting), compose::SendError> {
     compose::queue_reminding(
         store,
         &mail_core::secrets::Vault::in_memory(),

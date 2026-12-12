@@ -4,7 +4,7 @@
 //! `MessageId`, a `ThreadId` and a stored `BlobId`, and none of the three is anything the wire
 //! supplies — so `mail-proto` hands back `ProtoOutcome::Fetched { remote, raw }` and the work
 //! of turning that into something the store will accept happens here, where the blob store,
-//! `mail-mime` and the id space all exist.
+//! `mail_domain::mime` and the id space all exist.
 //!
 //! Three stages, so that the middle one can be tested with the store left out:
 //!
@@ -170,7 +170,7 @@ fn assemble_as(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Keep {
     pub raw: Vec<u8>,
-    pub placement: mail_archive::Placement,
+    pub placement: mail_domain::archive::Placement,
 }
 
 /// What [`keep`] did with a batch.
@@ -228,7 +228,7 @@ pub fn sent(
     at: Timestamp,
 ) -> Result<Option<MessageId>, RuntimeError> {
     let placement =
-        mail_archive::Placement::new(MailboxRole::Sent, vec![SystemFlag::Seen], Vec::new());
+        mail_domain::archive::Placement::new(MailboxRole::Sent, vec![SystemFlag::Seen], Vec::new());
     let (kept, _) = prepare(store, account.clone(), vec![Keep { raw, placement }], at)?;
     let Some(first) = kept.first() else {
         return Ok(None);
@@ -411,7 +411,7 @@ fn assemble_headers_counted(
 
 /// The identity [`keep`] gives a message: what an import asks the store about before it
 /// uploads anything, so the answer matches what keeping it would have recorded.
-pub fn identity(fields: &mail_mime::Parsed, raw: &[u8]) -> MessageKey {
+pub fn identity(fields: &mail_domain::mime::Parsed, raw: &[u8]) -> MessageKey {
     message_key(fields, Tiebreak::Bytes(&blake3::hash(raw)))
 }
 

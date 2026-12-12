@@ -73,11 +73,11 @@ impl Weight {
     /// A message of `body` octets of text carrying `files`: each its size at every picture size,
     /// smallest first, and whether it is a picture.
     pub fn of(body: u64, files: &[([u64; 4], Picture)]) -> Weight {
-        let mut wire = [HEADERS + mail_mime::base64_len(body); 4];
+        let mut wire = [HEADERS + mail_domain::mime::base64_len(body); 4];
         let mut content = [body; 4];
         for (sizes, _) in files {
             for at in 0..4 {
-                wire[at] += PART_HEADERS + mail_mime::base64_len(sizes[at]);
+                wire[at] += PART_HEADERS + mail_domain::mime::base64_len(sizes[at]);
                 content[at] += sizes[at];
             }
         }

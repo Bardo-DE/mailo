@@ -22,7 +22,7 @@ pub fn written_as(store: &SqliteStore, message: MessageId) -> Option<Written> {
         .or_log("the message a reply answers has no bytes here")?;
     // Bytes that do not parse say nothing about their format, and the reply is written as a new
     // message would be.
-    let parsed = mail_mime::parse(&bytes).ok()?;
+    let parsed = mail_domain::mime::parse(&bytes).ok()?;
     Some(if parsed.html.is_some() {
         Written::Rich
     } else {

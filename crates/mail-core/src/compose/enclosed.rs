@@ -41,7 +41,7 @@ pub fn rebuilt(message: &Message, raw: &[u8]) -> bool {
         .attachments
         .iter()
         .any(|a| matches!(a.content, PartContent::Remote { .. }))
-        || mail_mime::left_on_server(raw)
+        || mail_domain::mime::left_on_server(raw)
 }
 
 /// Create and persist a forward of `message` that carries it as an attachment, addressed to

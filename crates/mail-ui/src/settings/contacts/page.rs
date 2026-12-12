@@ -18,7 +18,7 @@ use dioxus::prelude::*;
 use mail_core::client::Client;
 use mail_core::client::contacts::people::Details;
 use mail_core::client::contacts::{CardId, GroupHome, GroupId, PersonCard};
-use mail_pim::Postal;
+use mail_domain::pim::Postal;
 use ui_components::components::content::avatar::{
     AvatarFace, AvatarShape, AvatarSize, AvatarTone, person_hue,
 };

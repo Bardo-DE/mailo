@@ -67,7 +67,7 @@ fn code_of_message(store: &SqliteStore, message: &Message) -> Option<String> {
             .blobs()
             .get(raw)
             .or_log("a message's text could not be read for its code")
-            .and_then(|bytes| mail_mime::parse::readable_text(&bytes)),
+            .and_then(|bytes| mail_domain::mime::parse::readable_text(&bytes)),
         (None, None) => None,
     };
     // No text here: the subject is read alone.

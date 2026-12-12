@@ -4,10 +4,14 @@
 //! protocol's syntax. It does own [`RemoteRef`] and [`ProtoOp`] — "this message, over there"
 //! and "do this remotely" are product vocabulary that `mail-store` must persist, and
 //! `mail-store` cannot see `mail-proto`.
+//!
+//! The formats a mail client reads and writes as bytes in, values out are here too: messages
+//! ([`mime`]), vCard and iCalendar ([`pim`]), and mail at rest in files ([`archive`]).
 
 pub mod account;
 pub mod address;
 pub mod app;
+pub mod archive;
 pub mod autocrypt;
 pub mod commit;
 pub mod content;
@@ -27,9 +31,11 @@ pub mod keyword;
 pub mod media_type;
 pub mod message;
 pub mod message_id;
+pub mod mime;
 pub mod op;
 pub mod parts;
 pub mod pgp;
+pub mod pim;
 pub mod presets;
 pub mod priority;
 pub mod protect;

@@ -26,11 +26,11 @@ use crate::runtime::reading;
 use email_crypto::openpgp::autocrypt::{Header, PreferEncrypt};
 use email_crypto::openpgp::{self, Fingerprint, PublicKey, Unlocking};
 use jiff::Timestamp;
+use mail_domain::mime::Parsed;
 use mail_domain::*;
 use mail_logic::protection::Ask;
 use mail_logic::protection::pgp::Protected;
 use mail_logic::protection::{Protection, Scheme};
-use mail_mime::Parsed;
 use mail_store::SqliteStore;
 
 /// OpenPGP, as a way of protecting a message.

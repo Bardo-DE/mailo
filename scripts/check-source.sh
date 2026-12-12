@@ -96,7 +96,7 @@ fi
 # of which crate owns a decision. What mail-core passes on from the store, the wire, the secrets and
 # the drivers is the fence (the program may not name those crates) and stays. Tests excluded.
 if library_code "${CORE_OWN[@]}" \
-  | grep -E 'pub use (mail_logic|mail_domain|mail_proto|mail_accounts|mail_mime|mail_pim|mail_archive|email_[a-z]+|bimi|dav_proto)\b'; then
+  | grep -E 'pub use (mail_logic|mail_domain|mail_proto|mail_accounts|email_[a-z]+|bimi|dav_proto)\b'; then
   echo "mail-core re-exports an item of a crate without I/O: callers name that crate instead"
   fail=1
 fi
@@ -218,7 +218,7 @@ fi
 # platform keyring, the desktop's extras, the Secret Service or the test doubles. `mail-core`'s
 # `pdf` is the default a plain user expects; the rest the
 # program names. (`mail-app` is the program: its own `desktop` default is its build's choice.)
-for crate in mail-domain mail-mime mail-archive mail-pim mail-logic mail-store mail-proto mail-core; do
+for crate in mail-domain mail-logic mail-store mail-proto mail-core; do
   if grep -E '^default[[:space:]]*=' "crates/$crate/Cargo.toml" | grep -E 'desktop|keyring|oo7|testing'; then
     echo "crates/$crate/Cargo.toml: a library's default features must not include desktop, keyring, oo7 or testing"
     fail=1

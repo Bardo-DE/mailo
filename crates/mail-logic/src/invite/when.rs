@@ -1,13 +1,13 @@
 //! Saying an invitation's time and repetition in words.
 //!
-//! `mail-pim` reads a calendar object into values ([`When`], [`Repeats`]); the wording is a
+//! `mail_domain::pim` reads a calendar object into values ([`When`], [`Repeats`]); the wording is a
 //! front-end's, so it lives here, above the parser, where a translation can replace it.
 
 use jiff::Timestamp;
 use jiff::civil::{DateTime, Weekday};
 use jiff::tz::TimeZone;
-use mail_pim::ical::{EventZone, RepeatEnd, RepeatUnit, Repeats};
-use mail_pim::{Unplaced, When};
+use mail_domain::pim::ical::{EventZone, RepeatEnd, RepeatUnit, Repeats};
+use mail_domain::pim::{Unplaced, When};
 
 use crate::when::{HourCycle, hour_text};
 
@@ -148,13 +148,13 @@ fn list(items: &[&str]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mail_pim::ical::{Recurrence, resolve_iana};
+    use mail_domain::pim::ical::{Recurrence, resolve_iana};
 
     fn at(text: &str) -> Timestamp {
         text.parse().unwrap()
     }
 
-    fn iana(name: &str) -> mail_pim::ical::EventZone {
+    fn iana(name: &str) -> mail_domain::pim::ical::EventZone {
         EventZone::Iana(resolve_iana(name).unwrap())
     }
 

@@ -10,7 +10,7 @@ use crate::runtime::carddav::{self, Dav, DavAuth};
 use crate::secrets::ClientRegistry;
 use account_core::{Credential, SecretText};
 use jiff::Timestamp;
-use mail_pim::vcard::{self, Card, Email};
+use mail_domain::pim::vcard::{self, Card, Email};
 use mail_store::{SqliteStore, Store};
 use std::collections::BTreeSet;
 

@@ -48,7 +48,8 @@ fn reparsed(store: &SqliteStore, id: MessageId) -> Option<Message> {
         .blobs()
         .get(raw)
         .or_log("a message's bytes could not be read to read its header again")?;
-    let fields = mail_mime::parse(&bytes).or_log("a stored message could not be read again")?;
+    let fields =
+        mail_domain::mime::parse(&bytes).or_log("a stored message could not be read again")?;
     let from = fields.from.or_else(|| message.from.clone());
     Some(Message {
         subject: fields.subject,

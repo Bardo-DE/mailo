@@ -9,8 +9,8 @@
 use crate::fixture::{IDENTITY, acct_account, now};
 use account_core::{Credential, SecretText};
 use mail_core::engine::AccountEngine;
+use mail_domain::mime::posting;
 use mail_domain::*;
-use mail_mime::posting;
 use mail_proto::backend::{Authenticate, ImapBackend};
 use mail_proto::{ImapAuth, ImapCommand, ImapSession};
 use mail_store::{SqliteStore, Store};

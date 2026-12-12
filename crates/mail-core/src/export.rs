@@ -15,7 +15,7 @@ use crate::error::{CoreError, Logged};
 use crate::formats::{Ctx, Sink, Writer};
 use crate::transfer::TransferError;
 use jiff::Timestamp;
-use mail_archive::{maildir, mbox};
+use mail_domain::archive::{maildir, mbox};
 use mail_domain::{
     Body, Filter, LabelId, MailboxRole, MatchCtx, Message, MessageId, Mute, PageReq, Pin, Property,
     Query, Snooze, Sort, SortDir, SystemFlag, ThreadSummary,
@@ -387,7 +387,7 @@ impl Sink for MaildirSink {
         // half a message under a finished name.
         let tmp = dir.join("tmp").join(&unique);
         create_private(&tmp)
-            .and_then(|mut out| out.write_all(&mail_archive::lf(raw)))
+            .and_then(|mut out| out.write_all(&mail_domain::archive::lf(raw)))
             .map_err(CoreError::at(&tmp))?;
         let cur = dir.join("cur").join(&name);
         std::fs::rename(&tmp, &cur).map_err(CoreError::at(&cur))

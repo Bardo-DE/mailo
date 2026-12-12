@@ -6,7 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 repository.workspace = true
-description = "The vocabulary of a mail client as plain data and pure functions: messages, threads, mailboxes, drafts, filters, views and threading."
+description = "The vocabulary of a mail client as plain data and pure functions: messages, threads, mailboxes, drafts, filters, views and threading; and the formats it reads and writes, bytes in and values out: MIME, vCard and iCalendar, and mail archives."
 publish = false
 # Each test binary is named below: a new `tests/*.rs` is not a binary of its own but a module of one.
 autotests = false
@@ -22,8 +22,24 @@ url.workspace = true
 # A part's media type (`media_type.rs`).
 mime.workspace = true
 toml.workspace = true
-# Fingerprints and digests as hex (`pgp.rs`, `smime.rs`, `message.rs`).
+# Fingerprints and digests as hex (`pgp.rs`, `smime.rs`, `message.rs`), and `=XX` in vCard values.
 hex.workspace = true
+# Messages in and out (`mime`): the header block as bytes, raw 8-bit headers, receipt requests and
+# `Date` (everything of a message's headers that needs no mailo type).
+email-headers.workspace = true
+# `full_encoding`: without it every multi-byte charset — Big5, GBK, Shift_JIS, EUC-KR, in bodies
+# and in RFC 2047 encoded-words alike — is decoded as if it were UTF-8, which is to say lost.
+mail-parser.workspace = true
+mail-builder = "1"
+# The extension a file of a given type usually has (`mime/parse.rs`): data only.
+mime_guess.workspace = true
+base64.workspace = true
+# `%XX` in vCard member URIs (`pim`).
+percent-encoding.workspace = true
+# Charsets named by vCard 2.1's `CHARSET` parameter (`pim`).
+encoding_rs.workspace = true
+# The Windows zone names Outlook and Exchange write in `TZID`, as IANA ones (CLDR's table, `pim`).
+windows-zones.workspace = true
 
 [features]
 # The values a test starts from (`mail_domain::testing`): off in the program.
@@ -38,6 +54,14 @@ mail-domain = { path = ".", features = ["testing"] }
 [[test]]
 name = "domain"
 path = "tests/domain/main.rs"
+
+[[test]]
+name = "mime"
+path = "tests/mime/main.rs"
+
+[[test]]
+name = "pim"
+path = "tests/pim/main.rs"
 
 [lints]
 workspace = true

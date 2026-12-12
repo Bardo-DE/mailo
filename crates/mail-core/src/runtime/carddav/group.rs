@@ -3,7 +3,7 @@
 
 use super::{CardDavFailure, Dav, Put};
 use crate::runtime::RuntimeError;
-use mail_pim::vcard::{self, CardKind};
+use mail_domain::pim::vcard::{self, CardKind};
 use mail_store::{AddressBook, BookCard, Edit, Group, GroupHome, GroupId, Store};
 use url::Url;
 
@@ -140,7 +140,7 @@ pub(super) fn put_group<S: Store + ?Sized>(
     store: &S,
     url: &str,
     href: &str,
-    card: Option<&mail_pim::Card>,
+    card: Option<&mail_domain::pim::Card>,
     name: Option<&str>,
 ) -> Result<(), RuntimeError> {
     let id = GroupId(href.to_owned());

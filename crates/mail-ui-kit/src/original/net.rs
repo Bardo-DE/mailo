@@ -15,7 +15,7 @@
 //! The Reader view's remote images are in the window's own document, so the refusal above holds
 //! them too. mailo fetches those itself instead (`reading/remote.rs`), through [`FetchImage`] on
 //! the same client, and hands the window each as a `data:` URI ([`data_uri`]) only when it is a
-//! raster image of a kind `mail-mime` embeds, by its declared type and by its first bytes. The
+//! raster image of a kind `mail_domain::mime` embeds, by its declared type and by its first bytes. The
 //! fetching and that rule are `mail_core::client::remote_image`'s; this is the window's use of them.
 
 use super::consent::{Consent, Holder};

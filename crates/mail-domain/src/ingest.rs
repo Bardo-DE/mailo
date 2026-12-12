@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 /// One message as the server just gave it to us.
 ///
-/// Carries a fully-parsed domain [`Message`]: parsing happens in `mail-proto` via `mail-mime`,
+/// Carries a fully-parsed domain [`Message`]: parsing happens in `mail-proto` via `mail_domain::mime`,
 /// so this crate never needs to name a MIME type and there is no dependency cycle.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Fetched {

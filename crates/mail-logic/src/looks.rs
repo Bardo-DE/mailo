@@ -3,8 +3,8 @@
 //! receipts. Finding them out, and keeping them, is `mail_core::message::Looks`.
 
 use crate::receipt::ReceiptState;
+use mail_domain::pim::Invite;
 use mail_domain::{BlobId, InviteAnswer, MessageId};
-use mail_pim::Invite;
 
 /// What a thread's answers are a function of: its messages and the bytes each one has. A body
 /// that arrives, or a message that joins the thread, is a new key; nothing else changes it,

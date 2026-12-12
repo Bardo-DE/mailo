@@ -421,7 +421,7 @@ impl Backend for Pop3Backend {
             Job::Remove => Progress::Done(ProtoOutcome::Applied),
             Job::Body { remotes } => {
                 // Parsing into a Message needs ids the protocol cannot supply, so the raw bytes
-                // go back and the runtime assembles. That keeps mail-mime out of this crate and
+                // go back and the runtime assembles. That keeps `mail_domain::mime` out of this crate and
                 // the blob store out of its knowledge entirely.
                 let bodies: Vec<Vec<u8>> = replies
                     .iter()

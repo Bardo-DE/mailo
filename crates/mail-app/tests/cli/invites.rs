@@ -232,10 +232,10 @@ fn answer(attendance: Attendance, comment: Option<&str>) -> cli::Command {
 }
 
 /// The `text/calendar` part of a queued answer, decoded.
-fn calendar_of(bytes: &str) -> mail_pim::Calendar {
-    let part = mail_mime::calendar_part(bytes.as_bytes()).expect("a calendar part");
+fn calendar_of(bytes: &str) -> mail_domain::pim::Calendar {
+    let part = mail_domain::mime::calendar_part(bytes.as_bytes()).expect("a calendar part");
     assert_eq!(part.method.as_deref(), Some("REPLY"));
-    mail_pim::ical::parse(&part.text).unwrap()
+    mail_domain::pim::ical::parse(&part.text).unwrap()
 }
 
 #[test]
@@ -294,7 +294,7 @@ fn accepting_queues_a_reply_to_the_organiser_naming_only_the_user_and_records_it
     assert!(bytes.contains("multipart/alternative"), "{bytes}");
 
     let reply = calendar_of(bytes);
-    assert_eq!(reply.method, mail_pim::ical::Method::Reply);
+    assert_eq!(reply.method, mail_domain::pim::ical::Method::Reply);
     let event = &reply.events[0];
     assert_eq!(event.uid, "review-7@example.test");
     assert_eq!(event.sequence, 0);
@@ -307,7 +307,7 @@ fn accepting_queues_a_reply_to_the_organiser_naming_only_the_user_and_records_it
     assert_eq!(event.attendees[0].party.email, "me@example.test");
     assert_eq!(
         event.attendees[0].answer,
-        mail_pim::ical::PartStat::Accepted
+        mail_domain::pim::ical::PartStat::Accepted
     );
     assert_eq!(event.comment.as_deref(), Some("Looking forward to it"));
     assert_eq!(
@@ -343,7 +343,7 @@ fn answering_again_sends_a_new_reply_and_shows_the_current_answer() {
     let reply = calendar_of(&sent[1].2);
     assert_eq!(
         reply.events[0].attendees[0].answer,
-        mail_pim::ical::PartStat::Declined
+        mail_domain::pim::ical::PartStat::Declined
     );
     assert_eq!(
         store.invite_answer(INVITE).unwrap().map(|a| a.attendance),
@@ -371,7 +371,7 @@ fn an_invitation_to_an_alias_is_answered_as_that_identity_whatever_its_case() {
     );
     assert_eq!(
         reply.events[0].attendees[0].answer,
-        mail_pim::ical::PartStat::Tentative
+        mail_domain::pim::ical::PartStat::Tentative
     );
 }
 
@@ -463,8 +463,8 @@ fn the_ics_export_is_the_invitation_and_reads_back_as_the_same_one() {
         calendar("REQUEST", "me@example.test", 0, "CONFIRMED")
     );
     let me = ["me@example.test".parse().unwrap()];
-    let from_file = mail_pim::summarise(
-        &mail_pim::ical::parse(std::str::from_utf8(&exported).unwrap()).unwrap(),
+    let from_file = mail_domain::pim::summarise(
+        &mail_domain::pim::ical::parse(std::str::from_utf8(&exported).unwrap()).unwrap(),
         &me,
     );
     let from_message = mail_core::invite::invite_of(&request("me@example.test"), &me);

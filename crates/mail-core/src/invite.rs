@@ -2,7 +2,7 @@
 //! it, and saving it for a calendar.
 //!
 //! The mail half of scheduling only. The invitation is read from the message's bytes each time
-//! (`mail-mime` finds the calendar part, `mail-pim` reads it); the answer goes to the organiser
+//! (`mail_domain::mime` finds the calendar part, `mail_domain::pim` reads it); the answer goes to the organiser
 //! as an iTIP `REPLY` through the outbox like any other message, from the account the invitation
 //! came to and as the identity it named; and what was answered is kept beside the message so
 //! the reader can show it. Nothing is answered unless the user asks — an automatic "accepted"
@@ -13,9 +13,9 @@ use crate::error::Logged;
 use crate::message::MessageError;
 use jiff::Timestamp;
 use mail_domain::AccountId;
+use mail_domain::pim::ical::{self, Answering};
+use mail_domain::pim::{Invite, Kind, Me};
 use mail_domain::*;
-use mail_pim::ical::{self, Answering};
-use mail_pim::{Invite, Kind, Me};
 use mail_store::{SqliteStore, Store};
 
 /// What `PRODID` says of a calendar object mailo wrote.
@@ -37,10 +37,10 @@ pub use propose::{Proposed, propose};
 /// `None` when the message carries no calendar object, or one that is not an invitation to show.
 /// Pure: the window may call it on bytes it already holds.
 pub fn invite_of(raw: &[u8], me: &[EmailAddress]) -> Option<Invite> {
-    let part = mail_mime::calendar_part(raw)?;
+    let part = mail_domain::mime::calendar_part(raw)?;
     // a calendar part that does not parse is no invitation
     let calendar = ical::parse(&part.text).ok()?;
-    mail_pim::summarise(&calendar, me)
+    mail_domain::pim::summarise(&calendar, me)
 }
 
 /// Where a message stands as an invitation, for the reader.
@@ -92,12 +92,13 @@ struct Asked {
 fn asked(store: &SqliteStore, message: MessageId) -> Result<Asked, CoreError> {
     let original = store.message(message)?;
     let bytes = raw_of(store, &original)?.ok_or(CoreError::from(MessageError::NotDownloaded))?;
-    let part = mail_mime::calendar_part(&bytes).ok_or(CoreError::from(InviteError::NoCalendar))?;
+    let part =
+        mail_domain::mime::calendar_part(&bytes).ok_or(CoreError::from(InviteError::NoCalendar))?;
     let calendar = ical::parse(&part.text)?;
     let mine = addresses(store, original.account.clone());
     let me: Vec<EmailAddress> = mine.iter().map(|(_, address)| address.clone()).collect();
-    let invite =
-        mail_pim::summarise(&calendar, &me).ok_or(CoreError::from(InviteError::NoInvitation))?;
+    let invite = mail_domain::pim::summarise(&calendar, &me)
+        .ok_or(CoreError::from(InviteError::NoInvitation))?;
     match invite.kind {
         Kind::Request(_) => {}
         Kind::Cancelled => return Err(CoreError::from(InviteError::EventCancelled)),
@@ -224,9 +225,9 @@ fn queue(
     now: Timestamp,
 ) -> Result<Vec<String>, CoreError> {
     let id = DraftId::generate();
-    let post = mail_mime::calendar_reply(
+    let post = mail_domain::mime::calendar_reply(
         bytes,
-        &mail_mime::CalendarReply {
+        &mail_domain::mime::CalendarReply {
             from,
             to,
             subject: itip.subject,
@@ -263,7 +264,8 @@ fn queue(
 pub fn export(store: &SqliteStore, message: MessageId) -> Result<Vec<u8>, CoreError> {
     let original = store.message(message)?;
     let bytes = raw_of(store, &original)?.ok_or(CoreError::from(MessageError::NotDownloaded))?;
-    let part = mail_mime::calendar_part(&bytes).ok_or(CoreError::from(InviteError::NoCalendar))?;
+    let part =
+        mail_domain::mime::calendar_part(&bytes).ok_or(CoreError::from(InviteError::NoCalendar))?;
     let mut text = part.text;
     // The line break before a MIME boundary belongs to the boundary, so a part's last content
     // line arrives without its own; a file ends with one (RFC 5545 §3.1).

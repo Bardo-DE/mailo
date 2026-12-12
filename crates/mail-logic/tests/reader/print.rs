@@ -11,11 +11,11 @@ use html5ever::tokenizer::{
 };
 use jiff::Timestamp;
 use jiff::tz::{Offset, TimeZone};
+use mail_domain::mime::parse;
 use mail_domain::*;
 use mail_logic::reader::{
     Labels, Options, Pages, Printable, Remote, Script, print_with, remote_images,
 };
-use mail_mime::parse;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
@@ -77,7 +77,7 @@ fn fetched(text: Option<&str>) -> Body {
     }
 }
 
-fn one(message: &Message, parsed: Option<&mail_mime::Parsed>) -> String {
+fn one(message: &Message, parsed: Option<&mail_domain::mime::Parsed>) -> String {
     print(
         &[Printable {
             message,

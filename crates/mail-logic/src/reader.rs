@@ -5,7 +5,7 @@
 //! made safe ([`sanitize`], mailo's policy over `email-sanitize`), lowered to blocks a reader can
 //! draw ([`block`]), a reply's quoted tail folded ([`fold`], over `email-quote`), the script a message
 //! is written in ([`script`]), and the printed page ([`print`]).
-//! Parsing the bytes into parts is `mail-mime`'s; this starts from its output.
+//! Parsing the bytes into parts is `mail_domain::mime`'s; this starts from its output.
 //!
 //! The sanitizer and the quote finder are libraries of their own, for any mail program. What is
 //! mailo's is here: the names reserved for its own elements, the styles its composer keeps, the
@@ -17,7 +17,7 @@
 //!
 //! ```
 //! use mail_logic::reader::{SanitizePolicy, sanitize};
-//! use mail_mime::parse;
+//! use mail_domain::mime::parse;
 //!
 //! let raw = b"From: Ada <ada@example.test>\r\n\
 //! Subject: Minutes\r\n\

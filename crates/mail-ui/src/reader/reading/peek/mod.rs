@@ -47,7 +47,7 @@ pub fn open_inline(shell: Signal<Shell>, client: &Client, message: MessageId, ci
 }
 
 /// Where the part whose `Content-ID` is `cid` sits among `attachments`: the first, as the frame
-/// embeds the first part a reference names (`mail_mime::embed_inline`).
+/// embeds the first part a reference names (`mail_domain::mime::embed_inline`).
 fn inline_index(attachments: &[mail_domain::Attachment], cid: &ContentId) -> Option<usize> {
     attachments.iter().position(|part| match &part.inline {
         mail_domain::Inline::Embedded { cid: own } => own == cid,

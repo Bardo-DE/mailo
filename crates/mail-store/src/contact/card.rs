@@ -4,7 +4,7 @@
 //!
 //! The book autocomplete ranks stays one entry an address ([`crate::Contact`]); a card is the
 //! person behind some of those entries, and is what the address book lists and edits. The store
-//! keeps the card as vCard text and does not read it: `mail_pim::vcard` does, above it. What it
+//! keeps the card as vCard text and does not read it: `mail_domain::pim::vcard` does, above it. What it
 //! keeps beside the text is what it is asked by — the name the card is listed by and its
 //! addresses, so the reader can find a sender's card, and its photo, by address.
 

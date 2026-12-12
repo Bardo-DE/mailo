@@ -7,6 +7,7 @@ use crate::client::Client;
 use crate::message as core;
 use email_headers::AuthenticationResults;
 use jiff::Timestamp;
+use mail_domain::mime::Parsed;
 use mail_domain::{BlobId, Message, MessageId, ThreadId};
 use mail_logic::frames::{Key, Sent, Unsealed};
 use mail_logic::looks::{Bodies, Invited, Read, Receipt};
@@ -15,7 +16,6 @@ use mail_logic::protection::Opening;
 use mail_logic::reader::Prefer;
 use mail_logic::reader::{FrameBody, SanitizePolicy};
 use mail_logic::unsubscribe::Offer;
-use mail_mime::Parsed;
 use std::sync::Arc;
 
 /// What the reader has found out about messages, kept so that opening one again costs a lookup.

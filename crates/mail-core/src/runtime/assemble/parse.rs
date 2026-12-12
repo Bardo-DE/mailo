@@ -8,15 +8,15 @@
 use crate::runtime::reading;
 use email_crypto::openpgp::autocrypt::Header as AutocryptHeader;
 use jiff::Timestamp;
+use mail_domain::mime::MimeError;
 use mail_domain::{MailboxRole, SmimeCert};
-use mail_mime::MimeError;
 
 /// Where a batch of bytes came from, which decides what in them may be believed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Provenance {
     /// Straight from a server: every byte is the sender's.
     Wire,
-    /// Rebuilt by [`mail_mime::reconstruct`] from sections, with its own markers on the parts
+    /// Rebuilt by [`mail_domain::mime::reconstruct`] from sections, with its own markers on the parts
     /// it left on the server. Only this runtime makes these, so only it says so.
     Rebuilt,
 }
@@ -39,14 +39,14 @@ pub(super) fn learns_from(role: MailboxRole) -> bool {
 
 /// Everything one message's bytes say about it.
 pub(super) struct Parsed {
-    pub fields: mail_mime::Parsed,
+    pub fields: mail_domain::mime::Parsed,
     /// A digest of the whole message, which is what names its blob before the blob has an id.
     pub digest: blake3::Hash,
     /// Whether the bytes are the message as it came, so that its parts are inside them to be
     /// decoded when wanted and are not stored apart. A message rebuilt from sections is not: its
     /// parts were fetched one by one and the bytes held are not all of them.
     pub whole: bool,
-    /// The same, for each attachment held apart from the message ([`mail_mime::ParsedPart::remote`]
+    /// The same, for each attachment held apart from the message ([`mail_domain::mime::ParsedPart::remote`]
     /// is `None` and the message is not [`Parsed::whole`]); `None` for one left on the server or
     /// inside the message's own bytes.
     pub part_digests: Vec<Option<blake3::Hash>>,
@@ -60,8 +60,8 @@ pub(super) struct Parsed {
 /// broken header is a fact about the message and not an error.
 pub(super) fn parse(raw: &[u8], how: Reading) -> Result<Parsed, MimeError> {
     let fields = match how.provenance {
-        Provenance::Wire => mail_mime::parse(raw),
-        Provenance::Rebuilt => mail_mime::parse_reconstructed(raw),
+        Provenance::Wire => mail_domain::mime::parse(raw),
+        Provenance::Rebuilt => mail_domain::mime::parse_reconstructed(raw),
     }?;
     // Autocrypt keys ride in on the header of mail their owners send, read from the header
     // alone, and an S/MIME signature carries its signer's certificate, which is what lets the

@@ -315,7 +315,7 @@ mod saving {
         let out = attach::list(&store, id).unwrap();
         assert_eq!(out.len(), 1, "{out:?}");
         assert_eq!(out[0].name, "escape.pdf", "{out:?}");
-        assert_eq!(out[0].mime, mime::APPLICATION_PDF, "{out:?}");
+        assert_eq!(out[0].mime, ::mime::APPLICATION_PDF, "{out:?}");
     }
 
     #[test]
@@ -407,7 +407,7 @@ JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZz4+ZW5kb2JqCg==\r\n\
             listed[0].name, "invoice.pdf",
             "the claim reached the listing: {listed:?}"
         );
-        assert_eq!(listed[0].mime, mime::APPLICATION_PDF, "{listed:?}");
+        assert_eq!(listed[0].mime, ::mime::APPLICATION_PDF, "{listed:?}");
 
         let out = tempfile::tempdir().unwrap();
         let path = attach::save(&store, message_id, 0, out.path()).unwrap();
@@ -818,7 +818,7 @@ mod inside {
             .to_vec();
         sent.extend_from_slice(armor);
         sent.extend_from_slice(b"\r\n--e--\r\n");
-        let parsed = mail_mime::parse(&sent).unwrap();
+        let parsed = mail_domain::mime::parse(&sent).unwrap();
         let part = parsed
             .attachments
             .first()

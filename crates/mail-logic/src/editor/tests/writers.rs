@@ -280,7 +280,7 @@ fn quote_marks_with_spaces_between_them_are_run_together() {
 #[test]
 fn plain_text_reads_back_as_itself_through_flowed() {
     use crate::editor::plain_to_flowed;
-    use mail_mime::{Delsp, unflow};
+    use mail_domain::mime::{Delsp, unflow};
     let long = "word ".repeat(30);
     let cases: &[(&str, &str, &str)] = &[
         (
@@ -319,7 +319,7 @@ fn plain_text_reads_back_as_itself_through_flowed() {
 /// What the editor soft-wraps reads back as the one paragraph the author typed.
 #[test]
 fn the_editors_soft_breaks_read_back_joined() {
-    use mail_mime::{Delsp, unflow};
+    use mail_domain::mime::{Delsp, unflow};
     let para = "word ".repeat(40);
     let para = para.trim_end();
     let flowed = to_flowed(&Doc::from_text(para));
@@ -354,7 +354,7 @@ fn an_image_on_the_draft_is_written_by_its_content_id_and_reopens_by_it() {
     }
 
     // Reopened with the draft's part, the image is that part again, by the same name.
-    let part = mail_mime::ParsedPart {
+    let part = mail_domain::mime::ParsedPart {
         name: "photo.png".to_owned(),
         mime: mail_domain::media_type::parse("image/png"),
         bytes: b"\x89PNG".to_vec(),

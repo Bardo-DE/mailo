@@ -7,7 +7,7 @@ use mail_domain::MessageId;
 use std::collections::BTreeMap;
 
 /// What a printout says in front of a reader: the header rows, the counts, the notes where a
-/// body or an image is missing. `mail-mime` writes the document and none of these words.
+/// body or an image is missing. `mail_domain::mime` writes the document and none of these words.
 pub const LABELS: Labels<'static> = Labels {
     from: "From",
     to: "To",

@@ -14,10 +14,10 @@
 use mail_logic::frames::{Key, Sent, Unsealed};
 
 use crate::error::Logged;
+use mail_domain::mime::Parsed;
 use mail_domain::{Message, ThreadId};
 use mail_logic::frames::FRAME_WORDS;
 use mail_logic::reader::{FrameBody, Prefer, SanitizePolicy, Source, frame_of};
-use mail_mime::Parsed;
 use mail_store::{SqliteStore, Store};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -49,7 +49,7 @@ pub fn render(
                 .get(raw)
                 .or_log("a message's bytes could not be read")?;
             // a message that does not parse has no frames
-            mail_mime::parse(&bytes).ok()
+            mail_domain::mime::parse(&bytes).ok()
         },
     )
 }

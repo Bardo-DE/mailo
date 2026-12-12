@@ -40,7 +40,7 @@ pub mod attach {
     /// Attachment `index` of an opened message, numbered as the reader lists an opened message's
     /// attachments.
     pub fn opened_attachment(
-        shown: &mail_mime::Parsed,
+        shown: &mail_domain::mime::Parsed,
         index: usize,
     ) -> Result<OpenedAttachment, CallError> {
         Ok(crate::attach::opened_attachment(shown, index)?)
@@ -176,7 +176,7 @@ pub mod contacts {
     }
     pub mod people {
         pub use crate::client::book::{Added, PersonError};
-        pub use mail_pim::vcard::Details;
+        pub use mail_domain::pim::vcard::Details;
 
         /// What `card` says, for the editor.
         pub fn details(card: &mail_store::PersonCard) -> Details {

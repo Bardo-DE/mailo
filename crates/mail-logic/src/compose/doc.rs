@@ -8,7 +8,7 @@
 use crate::reader::{Block, Dir, ParaStyle, SanitizePolicy, Span, from_html, sanitize};
 use email_sanitize::RemoteImages;
 use mail_domain::Draft;
-use mail_mime::{Delsp, ParsedPart, unflow};
+use mail_domain::mime::{Delsp, ParsedPart, unflow};
 
 use crate::editor::{Doc, Node, Object, ParaKind, nodes_from_blocks, nodes_from_plain, runs_text};
 

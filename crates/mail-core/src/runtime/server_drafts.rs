@@ -4,7 +4,7 @@
 //! it changes and remove it once it is sent or thrown away, so a reply started on one device can
 //! be finished on another. The copy is the server's alone: it is never brought in here as a
 //! message (Drafts is not followed by a sync), and the draft this client holds stays the
-//! document. Every copy carries the draft's `Message-ID` ([`mail_mime::draft_message_id`]), which
+//! document. Every copy carries the draft's `Message-ID` ([`mail_domain::mime::draft_message_id`]), which
 //! is how each operation finds the ones before it.
 
 use crate::runtime::RuntimeError;
@@ -46,7 +46,7 @@ pub fn drafts_folder(incoming: &mail_domain::Incoming, caps: &AccountCaps) -> Op
 pub fn message_id(store: &SqliteStore, draft: &Draft) -> Result<Option<String>, RuntimeError> {
     Ok(store
         .identity(draft.identity)?
-        .map(|identity| mail_mime::draft_message_id(draft, &identity)))
+        .map(|identity| mail_domain::mime::draft_message_id(draft, &identity)))
 }
 
 /// The bytes of the copy of `draft` for the server's Drafts mailbox, made from the draft as it
@@ -84,7 +84,7 @@ pub fn copy(store: &SqliteStore, draft: DraftId) -> Result<Option<Vec<u8>>, Runt
     for attachment in &draft.attachments {
         parts.push((attachment.blob, store.blobs().get(attachment.blob)?));
     }
-    Ok(Some(mail_mime::draft_copy(
+    Ok(Some(mail_domain::mime::draft_copy(
         &draft,
         &identity,
         parent.as_ref(),

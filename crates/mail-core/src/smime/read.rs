@@ -149,7 +149,7 @@ fn opened(
     );
     let shown = if readable {
         // a message that does not parse is shown as not readable
-        mail_mime::parse(&opened.message).ok()
+        mail_domain::mime::parse(&opened.message).ok()
     } else {
         None
     };

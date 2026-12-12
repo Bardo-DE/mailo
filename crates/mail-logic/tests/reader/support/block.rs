@@ -2,11 +2,11 @@
 
 use email_sanitize::RemoteImages;
 use mail_domain::Inline;
+use mail_domain::mime::{Flowed, ParsedPart};
 use mail_logic::reader::{
     Block, Dir, Document, ImgSrc, ListKind, Reached, SafeUrl, SanitizePolicy, Shape, Span,
     from_html, from_text, sanitize,
 };
-use mail_mime::{Flowed, ParsedPart};
 
 pub fn policy(images: RemoteImages) -> SanitizePolicy {
     SanitizePolicy {

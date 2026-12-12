@@ -108,7 +108,7 @@ pub fn forwarded(draft: &Draft) -> String {
 }
 
 /// A send that was queued, as `mailo send` reports it.
-pub fn queued(draft: &Draft, post: &mail_mime::Posting) -> String {
+pub fn queued(draft: &Draft, post: &mail_domain::mime::Posting) -> String {
     let mut out = format!("queued {} for delivery\n", draft.id);
     putln!(out, "  from    {}", post.mail_from);
     putln!(out, "  to      {}", post.rcpt_to.join(", "));

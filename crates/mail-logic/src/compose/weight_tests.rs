@@ -24,10 +24,10 @@ fn a_message_weighs_its_text_and_files_as_they_go_and_as_they_were() {
     );
     let wire = |picture: u64| {
         HEADERS
-            + mail_mime::base64_len(100)
+            + mail_domain::mime::base64_len(100)
             + 2 * PART_HEADERS
             + 78
-            + mail_mime::base64_len(picture)
+            + mail_domain::mime::base64_len(picture)
     };
     let cases = [
         (PictureSize::Small, 114),

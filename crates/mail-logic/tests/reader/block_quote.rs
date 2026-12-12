@@ -2,7 +2,7 @@
 
 use crate::support::block as support;
 
-use mail_mime::Flowed;
+use mail_domain::mime::Flowed;
 use support::{html, sketch, text};
 
 #[test]

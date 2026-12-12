@@ -11,8 +11,8 @@ use crate::error::CoreError;
 use crate::invite::InviteError;
 use jiff::Timestamp;
 use mail_domain::MessageId;
-use mail_pim::When;
-use mail_pim::ical::{self, Proposing};
+use mail_domain::pim::When;
+use mail_domain::pim::ical::{self, Proposing};
 use mail_store::SqliteStore;
 
 /// A proposal that is queued: who it goes to.

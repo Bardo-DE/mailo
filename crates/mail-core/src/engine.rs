@@ -27,12 +27,12 @@ use crate::runtime::{RuntimeError, SyncReport, drive, drive_within};
 use crate::secrets::tokens::{AfterRefusal, Token, TokenSource};
 use jiff::{SignedDuration, Timestamp};
 use mail_domain::AccountId;
+use mail_domain::mime::Posting;
 use mail_domain::{
     AccountCaps, AccountPlan, BlobId, Condstore, Endpoint, FetchSince, MailboxRef, MailboxRole,
     MessageId, Outgoing, PartTree, ProtoOp, RemoteRef, Resync, Retry, Retryable, SendState,
     SyncCursor, SystemFlag, Tls, UidValidity, WatchMode,
 };
-use mail_mime::Posting;
 use mail_proto::backend::SmtpBackend;
 use mail_proto::{Authentication, Backend, Moved, ProtoOutcome, SignIn, Submission};
 use mail_store::{Dispatch, OutboxEntry, Settle, SqliteStore, Store};
@@ -976,7 +976,7 @@ impl<B: Backend> AccountEngine<B> {
         at: Timestamp,
     ) -> Result<Option<MessageId>, RuntimeError> {
         let sent = self.leaving_bytes(raw, Some(at))?;
-        let copy = mail_mime::with_blind(&sent, rcpt_to);
+        let copy = mail_domain::mime::with_blind(&sent, rcpt_to);
         match how {
             SentCopy::Server => Ok(None),
             SentCopy::Here => {
@@ -1351,7 +1351,7 @@ impl<B: Backend> AccountEngine<B> {
                 )?;
             }
             None => {
-                let placement = mail_archive::Placement::new(role, flags, Vec::new());
+                let placement = mail_domain::archive::Placement::new(role, flags, Vec::new());
                 crate::runtime::assemble::keep(
                     &self.store,
                     self.account.clone(),
@@ -2262,7 +2262,7 @@ impl<B: Backend> AccountEngine<B> {
             .filter(|r| !trees.iter().any(|(described, _)| described == r))
             .collect();
         for (remote, tree) in trees {
-            let Some(sections) = mail_mime::sections_for(&tree, &keep_now) else {
+            let Some(sections) = mail_domain::mime::sections_for(&tree, &keep_now) else {
                 whole.push(remote);
                 continue;
             };
@@ -2284,7 +2284,7 @@ impl<B: Backend> AccountEngine<B> {
                 }
             };
             let fetched: std::collections::HashMap<String, Vec<u8>> = parts.into_iter().collect();
-            let Some(raw) = mail_mime::reconstruct(&tree, &fetched) else {
+            let Some(raw) = mail_domain::mime::reconstruct(&tree, &fetched) else {
                 whole.push(remote);
                 continue;
             };

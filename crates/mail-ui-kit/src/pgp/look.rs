@@ -12,8 +12,8 @@ use jiff::Timestamp;
 use mail_core::client::Client;
 use mail_core::client::Vault;
 use mail_core::client::message::{Looks, Opening, Protection, Sealed};
+use mail_domain::mime::Parsed;
 use mail_domain::*;
-use mail_mime::Parsed;
 
 use super::{Said, Scheme, Tried, said, said_smime};
 use crate::text::{AttachmentRow, Kept as Where};

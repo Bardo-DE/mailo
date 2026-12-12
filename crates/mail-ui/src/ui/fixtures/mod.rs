@@ -14,7 +14,7 @@ mod settle;
 mod store;
 
 /// The throwaway certificate authority S/MIME tests make their certificates with: the one
-/// `mail-mime`'s tests and `tests/app/smime.rs` use, so all three build fixtures the same way
+/// `mail_domain::mime`'s tests and `tests/app/smime.rs` use, so all three build fixtures the same way
 /// (`email_crypto::testing::smime`).
 pub(in crate::ui) use email_crypto::testing::smime as smime_support;
 

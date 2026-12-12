@@ -911,7 +911,7 @@ async fn a_group_edited_here_is_written_back_as_a_group_over_the_etag_it_came_wi
         "sent only over the card it was edited from"
     );
     assert!(body.contains("\r\nKIND:group\r\n"), "{body}");
-    let written = mail_pim::vcard::parse(&body).remove(0);
+    let written = mail_domain::pim::vcard::parse(&body).remove(0);
     assert!(written.is_group(), "{body}");
     assert_eq!(written.uid.as_deref(), Some("team-1"));
     assert_eq!(written.formatted_name.as_deref(), Some("The team"));
@@ -969,7 +969,7 @@ async fn a_group_changed_on_the_server_too_keeps_the_edit_and_goes_onto_the_newe
     assert_eq!(s.puts.len(), 1);
     let (_, if_match, body) = s.puts[0].clone();
     assert_eq!(if_match, Some(newer), "over the newer card's etag");
-    let written = mail_pim::vcard::parse(&body).remove(0);
+    let written = mail_domain::pim::vcard::parse(&body).remove(0);
     assert_eq!(
         written.formatted_name.as_deref(),
         Some("Mine"),
@@ -1071,7 +1071,7 @@ async fn a_persons_card_is_kept_whole_written_back_when_edited_and_goes_with_its
         store.card_of("ADA@example.test").unwrap(),
         Some(held.clone())
     );
-    let card = mail_pim::vcard::parse(&held.vcard).remove(0);
+    let card = mail_domain::pim::vcard::parse(&held.vcard).remove(0);
     assert_eq!(card.phones[0].number, "+44 1");
     assert_eq!(card.postal()[0].locality, "Bath");
     let etag = server.lock().unwrap().cards[&format!("{BOOK}ada.vcf")]
@@ -1084,7 +1084,7 @@ async fn a_persons_card_is_kept_whole_written_back_when_edited_and_goes_with_its
         id.clone(),
         edited.list_name(),
         edited.addresses(),
-        mail_pim::vcard::write(&edited),
+        mail_domain::pim::vcard::write(&edited),
         held.home.clone(),
     );
     if let GroupHome::Book { edit, .. } = &mut person.home {
@@ -1100,7 +1100,7 @@ async fn a_persons_card_is_kept_whole_written_back_when_edited_and_goes_with_its
         (path.as_str(), if_match),
         (format!("{BOOK}ada.vcf").as_str(), Some(etag))
     );
-    let sent = mail_pim::vcard::parse(&body).remove(0);
+    let sent = mail_domain::pim::vcard::parse(&body).remove(0);
     assert_eq!(sent.note.as_deref(), Some("met at the society"));
     assert_eq!(
         sent.postal()[0].street,
@@ -1143,13 +1143,13 @@ async fn an_edited_card_is_sent_over_the_servers_newer_one_not_over_the_one_edit
     let held = store.card(&id).unwrap().expect("the card is kept");
 
     // Edited here, from the card as it was.
-    let mut edited = mail_pim::vcard::parse(&held.vcard).remove(0);
+    let mut edited = mail_domain::pim::vcard::parse(&held.vcard).remove(0);
     edited.note = Some("met at the society".to_owned());
     let mut person = mail_store::PersonCard::new(
         id.clone(),
         edited.list_name(),
         edited.addresses(),
-        mail_pim::vcard::write(&edited),
+        mail_domain::pim::vcard::write(&edited),
         held.home.clone(),
     );
     if let GroupHome::Book { edit, .. } = &mut person.home {

@@ -580,10 +580,10 @@ pub fn attach_bytes(
 /// `Content-ID` the body refers to it by (`ImageRef::of_cid`).
 ///
 /// It is stored as any attachment is, under the same budget, and marked with its `Content-ID`
-/// so `mail_mime::build` sends it inside the HTML's `multipart/related` rather than as a file.
+/// so `mail_domain::mime::build` sends it inside the HTML's `multipart/related` rather than as a file.
 /// Only the types a reader draws inline are taken (`mail_domain::embeddable`: PNG, JPEG, GIF and
 /// WebP, never SVG), and the pictures in one body together stay within what a draft reopens with
-/// (`mail_mime::INLINE_BUDGET`), so one put in is never missing when the draft comes back.
+/// (`mail_domain::mime::INLINE_BUDGET`), so one put in is never missing when the draft comes back.
 pub fn attach_inline(
     store: &SqliteStore,
     draft: DraftId,
@@ -622,9 +622,9 @@ pub fn attach_inline(
         .chain([bytes.len() as u64])
         .map(|size| size.div_ceil(3) * 4)
         .sum();
-    if shown > mail_mime::INLINE_BUDGET as u64 {
+    if shown > mail_domain::mime::INLINE_BUDGET as u64 {
         return Err(CoreError::from(DraftError::InlineImagesTooBig {
-            limit: mail_domain::human_size(mail_mime::INLINE_BUDGET as u64 / 4 * 3),
+            limit: mail_domain::human_size(mail_domain::mime::INLINE_BUDGET as u64 / 4 * 3),
         }));
     }
 
@@ -653,7 +653,7 @@ pub fn attach_inline(
 
 /// The images `draft` shows in its body, as the parts its stored HTML names them by: what the
 /// composer reopens the body with. One the store no longer has is left out, and the body drops it.
-pub fn inline_parts(store: &SqliteStore, draft: &Draft) -> Vec<mail_mime::ParsedPart> {
+pub fn inline_parts(store: &SqliteStore, draft: &Draft) -> Vec<mail_domain::mime::ParsedPart> {
     draft
         .attachments
         .iter()
@@ -663,7 +663,7 @@ pub fn inline_parts(store: &SqliteStore, draft: &Draft) -> Vec<mail_mime::Parsed
                 .blobs()
                 .get(a.blob)
                 .or_log("an inline image could not be read")?;
-            Some(mail_mime::ParsedPart {
+            Some(mail_domain::mime::ParsedPart {
                 name: a.name.clone(),
                 mime: a.mime.clone(),
                 bytes,
@@ -764,7 +764,7 @@ pub fn attached_to(store: &SqliteStore, draft: &Draft) -> Vec<(String, String)> 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AttachedFile {
     pub name: String,
-    pub mime: mime::Mime,
+    pub mime: ::mime::Mime,
     /// `None` when the store no longer has the bytes, which a listing says rather than hides.
     pub size: Option<u64>,
 }
@@ -1228,7 +1228,7 @@ pub fn send(
     store: &SqliteStore,
     draft: DraftId,
     now: Timestamp,
-) -> Result<(Draft, mail_mime::Posting), CoreError> {
+) -> Result<(Draft, mail_domain::mime::Posting), CoreError> {
     Ok(send_with(
         store,
         &Vault::unavailable(),
@@ -1304,7 +1304,7 @@ pub fn send_with(
     ask: mail_logic::protection::Ask<'_>,
     draft: DraftId,
     now: Timestamp,
-) -> Result<(Draft, mail_mime::Posting), SendError> {
+) -> Result<(Draft, mail_domain::mime::Posting), SendError> {
     queue_with(store, secrets, ask, draft, Leaves::Now, now)
 }
 
@@ -1312,7 +1312,7 @@ pub fn send_with(
 #[derive(Debug)]
 pub struct Scheduled {
     pub draft: Draft,
-    pub post: mail_mime::Posting,
+    pub post: mail_domain::mime::Posting,
     pub at: Timestamp,
 }
 
@@ -1366,7 +1366,7 @@ pub fn queue(
     draft: DraftId,
     leaves: Leaves,
     now: Timestamp,
-) -> Result<(Draft, mail_mime::Posting), CoreError> {
+) -> Result<(Draft, mail_domain::mime::Posting), CoreError> {
     queue_inner(
         store,
         &Vault::unavailable(),
@@ -1389,7 +1389,7 @@ pub fn queue_with(
     draft: DraftId,
     leaves: Leaves,
     now: Timestamp,
-) -> Result<(Draft, mail_mime::Posting), SendError> {
+) -> Result<(Draft, mail_domain::mime::Posting), SendError> {
     queue_sized(store, secrets, ask, draft, leaves, PictureSize::Actual, now)
 }
 
@@ -1405,7 +1405,7 @@ pub fn queue_sized(
     leaves: Leaves,
     pictures: PictureSize,
     now: Timestamp,
-) -> Result<(Draft, mail_mime::Posting), SendError> {
+) -> Result<(Draft, mail_domain::mime::Posting), SendError> {
     queue_reminding(store, secrets, ask, (draft, pictures), (leaves, None), now)
 }
 
@@ -1419,7 +1419,7 @@ pub fn queue_reminding(
     (draft, pictures): (DraftId, PictureSize),
     (leaves, remind): (Leaves, Option<Timestamp>),
     now: Timestamp,
-) -> Result<(Draft, mail_mime::Posting), SendError> {
+) -> Result<(Draft, mail_domain::mime::Posting), SendError> {
     queue_inner(
         store,
         secrets,
@@ -1442,7 +1442,7 @@ fn queue_inner(
     (draft, pictures): (DraftId, PictureSize),
     (leaves, remind): (Leaves, Option<Timestamp>),
     now: Timestamp,
-) -> Result<(Draft, mail_mime::Posting), CoreError> {
+) -> Result<(Draft, mail_domain::mime::Posting), CoreError> {
     // Before anything is read, so a time that has gone leaves an existing schedule alone.
     if let Leaves::At(at) = leaves
         && at <= now
@@ -1838,7 +1838,7 @@ mod reflow_tests {
             "Dear Ada,\nthe numbers:\n   12\n From here on\n> quoted\n-- \nBea"
         );
         assert_eq!(
-            mail_mime::unflow(&text, mail_mime::Delsp::No),
+            mail_domain::mime::unflow(&text, mail_domain::mime::Delsp::No),
             "Dear Ada,\nthe numbers:\n  12\nFrom here on\n> quoted\n-- \nBea",
             "and reads back as it was written"
         );

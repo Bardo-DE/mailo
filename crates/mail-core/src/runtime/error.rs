@@ -19,7 +19,7 @@ pub enum RuntimeError {
     #[error("store: {0}")]
     Store(#[from] mail_store::StoreError),
     #[error("composing: {0}")]
-    Compose(#[from] mail_mime::MimeError),
+    Compose(#[from] mail_domain::mime::MimeError),
     #[error("cryptography: {0}")]
     Crypto(#[from] email_crypto::Error),
     /// A credential could not be read, kept, renewed or minted. What it asks of the person is

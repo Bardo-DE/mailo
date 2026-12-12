@@ -4,8 +4,8 @@
 //! `mail_core::message::Frames`.
 
 use crate::reader::{FrameWords, Prefer, SanitizePolicy};
+use mail_domain::mime::Parsed;
 use mail_domain::{BlobId, Message, ThreadId};
-use mail_mime::Parsed;
 use std::sync::Arc;
 
 /// What a rendering is cached under: the bytes, the policy, and which body was preferred.

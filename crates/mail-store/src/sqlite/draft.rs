@@ -28,7 +28,7 @@ impl SqliteStore {
     pub(super) fn write_draft(&self, draft: &Draft) -> Result<(), StoreError> {
         let recipients = Recipients {
             // A draft has no `Reply-To` of its own: it comes from the identity at build time,
-            // which is where `mail_mime::build` reads it from.
+            // which is where `mail_domain::mime::build` reads it from.
             reply_to: Vec::new(),
             to: draft.to.clone(),
             cc: draft.cc.clone(),

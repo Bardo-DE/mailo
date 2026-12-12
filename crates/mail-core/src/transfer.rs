@@ -216,7 +216,7 @@ pub enum TransferError {
     Mbox {
         path: PathBuf,
         #[source]
-        source: mail_archive::mbox::MboxError,
+        source: mail_domain::archive::mbox::MboxError,
     },
     /// The account has no folder of that name to upload into.
     #[error("{address} has no folder called {folder:?}")]

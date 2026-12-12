@@ -6,10 +6,10 @@
 //! opened to. The words for them are the front-end's.
 
 use email_crypto::openpgp::Fingerprint;
+use mail_domain::mime::Parsed;
 use mail_domain::{
     Encryption, PgpKey, SmimeCert, SmimeEncryption, SmimeVerification, Verification,
 };
-use mail_mime::Parsed;
 
 /// Asked for the passphrase of the user's key with this fingerprint, when a protected key has
 /// to sign or decrypt. `None` is "not given": the send is refused or the message stays locked.

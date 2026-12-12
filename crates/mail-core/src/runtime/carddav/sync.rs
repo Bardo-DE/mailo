@@ -163,7 +163,9 @@ pub async fn sync<S: Store + ?Sized>(
         .collect();
     for (href, held) in &book.cards {
         if !kept.contains(href) {
-            let card = mail_pim::vcard::parse(&held.vcard).into_iter().next();
+            let card = mail_domain::pim::vcard::parse(&held.vcard)
+                .into_iter()
+                .next();
             put_person(store, &book.url, href, card.as_ref(), &held.vcard)?;
         }
     }
@@ -369,14 +371,14 @@ fn put_card<S: Store + ?Sized>(
     etag: String,
     data: String,
 ) -> Result<(), RuntimeError> {
-    let card = mail_pim::vcard::parse(&data).into_iter().next();
+    let card = mail_domain::pim::vcard::parse(&data).into_iter().next();
     let name = card.as_ref().and_then(|c| c.display_name());
     put_group(store, &book.url, href, card.as_ref(), name.as_deref())?;
     put_person(store, &book.url, href, card.as_ref(), &data)?;
     // A card that does not parse lists nobody.
     let addresses = card
         .as_ref()
-        .map_or_else(Default::default, mail_pim::Card::addresses);
+        .map_or_else(Default::default, mail_domain::pim::Card::addresses);
     let before = book.cards.remove(href);
     for address in before.iter().flat_map(|c| &c.addresses) {
         if !addresses.contains(address) {

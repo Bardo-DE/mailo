@@ -22,8 +22,8 @@ use crate::formats::{self, Archive, Writer};
 use crate::runtime::assemble::{self, Keep};
 use crate::transfer::TransferError;
 use jiff::Timestamp;
-use mail_archive::{self as archive, Placement, Sniffed, emlx, maildir, mbox, thunderbird};
 use mail_domain::AccountId;
+use mail_domain::archive::{self as archive, Placement, Sniffed, emlx, maildir, mbox, thunderbird};
 use mail_domain::{ChangeId, MailboxRef, Patch, ProtoOp, RemoteIntent};
 use mail_logic::transfer::Imported;
 use mail_store::{SqliteStore, Store};
@@ -772,7 +772,7 @@ pub fn queue_uploads(
         if !item.tally(&mut total) {
             continue;
         }
-        let Ok(fields) = mail_mime::parse(&item.raw) else {
+        let Ok(fields) = mail_domain::mime::parse(&item.raw) else {
             total.unreadable += 1;
             continue;
         };

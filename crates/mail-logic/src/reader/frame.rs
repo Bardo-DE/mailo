@@ -24,8 +24,8 @@ pub enum FrameBody {
         /// A plain-text message's lines: no ground of its own, so the reader's shows through.
         plain: bool,
         /// The message's own parts the html embeds as `data:` URIs, for [`FrameBody::inline_part`].
-        inline: Vec<mail_mime::EmbeddedImage>,
-        /// The message has more than was read ([`mail_mime::Parsed::cut_short`]), so the frame
+        inline: Vec<mail_domain::mime::EmbeddedImage>,
+        /// The message has more than was read ([`mail_domain::mime::Parsed::cut_short`]), so the frame
         /// is not all of it.
         cut_short: bool,
     },
@@ -62,7 +62,7 @@ impl FrameBody {
     }
 
     /// The message's own parts this frame embeds as `data:` URIs.
-    pub fn embedded(&self) -> &[mail_mime::EmbeddedImage] {
+    pub fn embedded(&self) -> &[mail_domain::mime::EmbeddedImage] {
         match self {
             FrameBody::Present { inline, .. } => inline,
             FrameBody::NotFetched => &[],
@@ -70,10 +70,12 @@ impl FrameBody {
     }
 
     /// The `Content-ID` of the message's own part an image in this frame drawn from `src` shows
-    /// ([`mail_mime::drawn_from`]). A plain-text message's frame draws no images.
+    /// ([`mail_domain::mime::drawn_from`]). A plain-text message's frame draws no images.
     pub fn inline_part(&self, src: &str) -> Option<mail_domain::ContentId> {
         match self {
-            FrameBody::Present { plain: false, .. } => mail_mime::drawn_from(src, self.embedded()),
+            FrameBody::Present { plain: false, .. } => {
+                mail_domain::mime::drawn_from(src, self.embedded())
+            }
             _ => None,
         }
     }
@@ -129,8 +131,8 @@ pub fn frame_of(
     policy: SanitizePolicy,
     prefer: Prefer,
     words: &FrameWords<'_>,
-    unsealed: &dyn Fn(&Message) -> Option<mail_mime::Parsed>,
-    stored: &dyn Fn(&Message) -> Option<mail_mime::Parsed>,
+    unsealed: &dyn Fn(&Message) -> Option<mail_domain::mime::Parsed>,
+    stored: &dyn Fn(&Message) -> Option<mail_domain::mime::Parsed>,
 ) -> (FrameBody, Source) {
     match &message.body {
         Body::Absent => (FrameBody::NotFetched, Source::Stored),
@@ -154,7 +156,7 @@ pub fn frame_of(
 /// some to show; else its text, or `stored`, the text kept beside the blob. A text part of only
 /// whitespace is no text to prefer: the sender put everything in the HTML.
 fn chosen_frame(
-    parsed: &mail_mime::Parsed,
+    parsed: &mail_domain::mime::Parsed,
     stored: Option<&str>,
     policy: SanitizePolicy,
     prefer: Prefer,
@@ -181,7 +183,7 @@ fn chosen_frame(
 /// The frame for `html`, or `None` when it cannot be sanitized (past the sanitizer's limits).
 fn html_frame(
     html: &str,
-    parsed: &mail_mime::Parsed,
+    parsed: &mail_domain::mime::Parsed,
     policy: SanitizePolicy,
     words: &FrameWords<'_>,
 ) -> Option<FrameBody> {
@@ -190,8 +192,11 @@ fn html_frame(
     let blocked_remote = safe.blocked_remote() > 0;
     let fetches = safe.remote_fetches().to_vec();
     let folded = fold::fold_html(safe.as_str(), words.show_quoted);
-    let (embedded, inline) =
-        mail_mime::embed_inline_listed(&folded, &parsed.attachments, mail_mime::INLINE_BUDGET);
+    let (embedded, inline) = mail_domain::mime::embed_inline_listed(
+        &folded,
+        &parsed.attachments,
+        mail_domain::mime::INLINE_BUDGET,
+    );
     Some(FrameBody::Present {
         html: frame_document(&html_sheet(), safe.body_style(), &embedded),
         blocked_remote,
@@ -379,7 +384,7 @@ mod tests {
             assert!(!stylesheet.contains("margin: 18px"), "{stylesheet}");
         }
         let raw = include_str!("../../tests/fixtures/reader/flush-notice.eml");
-        let parsed = mail_mime::parse(raw.as_bytes()).expect("the notice parses");
+        let parsed = mail_domain::mime::parse(raw.as_bytes()).expect("the notice parses");
         let html = parsed.html.as_deref().expect("its HTML part");
         let body = html_frame(html, &parsed, SanitizePolicy::FRAME, &WORDS).expect("sanitized");
         let page = body.frame_html().expect("present");
@@ -396,7 +401,7 @@ mod tests {
                       [class*=inset-mailo]{margin:0} div:not(#z){padding:0!important;width:100%!important}</style>\
                       <div class=\"mailo-inset lead\" id=\"mailo-inset\">Hi</div>";
         let parsed =
-            mail_mime::parse(format!("Content-Type: text/html\r\n\r\n{posing}").as_bytes())
+            mail_domain::mime::parse(format!("Content-Type: text/html\r\n\r\n{posing}").as_bytes())
                 .expect("parses");
         let body = html_frame(
             parsed.html.as_deref().expect("html"),
@@ -452,7 +457,7 @@ mod tests {
                 && html.contains("On Mon, Ada wrote:\n&gt; Ten?\n</div></details>"),
             "{html}"
         );
-        let parsed = mail_mime::parse(
+        let parsed = mail_domain::mime::parse(
             b"Content-Type: text/html\r\n\r\n<p>Yes.</p><blockquote>Ten?</blockquote>",
         )
         .unwrap();
@@ -480,7 +485,7 @@ mod tests {
              --b\r\nContent-Type: text/plain\r\n\r\nPlain words\r\n\
              --b\r\nContent-Type: text/html\r\n\r\n{deep}Rich\r\n--b--\r\n"
         );
-        let parsed = mail_mime::parse(raw.as_bytes()).expect("a message");
+        let parsed = mail_domain::mime::parse(raw.as_bytes()).expect("a message");
         let FrameBody::Present { html, plain, .. } =
             chosen_frame(&parsed, None, SanitizePolicy::FRAME, Prefer::Html, &WORDS)
         else {
@@ -531,7 +536,7 @@ mod tests {
             ),
         ];
         for (case, raw, prefer, plain_wanted, words) in cases {
-            let parsed = mail_mime::parse(raw.as_bytes()).expect("a message");
+            let parsed = mail_domain::mime::parse(raw.as_bytes()).expect("a message");
             let FrameBody::Present { html, plain, .. } =
                 chosen_frame(&parsed, None, SanitizePolicy::FRAME, prefer, &WORDS)
             else {
@@ -576,7 +581,7 @@ mod tests {
              <img src=\"https://cdn.example.test/a.png\">\r\n\
              --b\r\nContent-Type: image/png\r\nContent-ID: <logo@x>\r\n\
              Content-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=\r\n--b--\r\n";
-        let parsed = mail_mime::parse(raw.as_bytes()).expect("a message");
+        let parsed = mail_domain::mime::parse(raw.as_bytes()).expect("a message");
         let body = html_frame(
             parsed.html.as_deref().expect("html"),
             &parsed,

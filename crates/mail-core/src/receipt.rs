@@ -14,8 +14,8 @@ use crate::error::Logged;
 use crate::runtime::reading;
 use jiff::Timestamp;
 use mail_domain::AccountId;
+use mail_domain::mime::{Human, OriginalHeaders, Reporting, Words};
 use mail_domain::*;
-use mail_mime::{Human, OriginalHeaders, Reporting, Words};
 use mail_store::{SqliteStore, Store};
 
 /// What [`answer`] did.
@@ -132,7 +132,7 @@ pub fn answer(
         // Named like a draft because the outbox's submission is keyed by one; no draft row
         // exists, which the drain already treats as "nothing to mark".
         let id = DraftId::generate();
-        let post = mail_mime::receipt(
+        let post = mail_domain::mime::receipt(
             &bytes,
             &Reporting {
                 reader: &identity,

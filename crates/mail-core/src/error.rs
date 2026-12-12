@@ -33,11 +33,11 @@ pub enum CoreError {
     #[error(transparent)]
     Runtime(#[from] crate::runtime::RuntimeError),
     #[error(transparent)]
-    Mime(#[from] mail_mime::MimeError),
+    Mime(#[from] mail_domain::mime::MimeError),
     #[error(transparent)]
     Proto(#[from] mail_proto::ProtoError),
     #[error(transparent)]
-    Pim(#[from] mail_pim::PimError),
+    Pim(#[from] mail_domain::pim::PimError),
     #[error(transparent)]
     Time(#[from] mail_logic::snooze::TimeError),
     #[error(transparent)]

@@ -12,7 +12,7 @@ use serde_json::Value;
 /// The properties a summary asks for.
 ///
 /// `headers` is the one that matters most. It is every header field exactly as the message
-/// carries it (RFC 8621 §4.1.2, the raw form), so the header block handed to `mail-mime` is the
+/// carries it (RFC 8621 §4.1.2, the raw form), so the header block handed to `mail_domain::mime` is the
 /// message's own and not a rebuild from parsed values — which is how search, threading, receipts
 /// and invitations see the same fields on a JMAP account as on any other. The parsed properties
 /// beside it are what the server says, kept for a caller that wants them without parsing.

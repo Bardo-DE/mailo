@@ -788,7 +788,7 @@ pub fn Reader(
 }
 
 /// Each shown message and the images its frame embeds (`FrameBody::embedded`).
-type Embedded = Vec<(MessageId, Vec<mail_mime::EmbeddedImage>)>;
+type Embedded = Vec<(MessageId, Vec<mail_domain::mime::EmbeddedImage>)>;
 
 /// On Blitz, a click on an image in an Original frame is reported by the UI kit outside any component
 /// (`ui/original/links.rs`). One in a frame this reader drew (its tag names `holder`), drawn from
@@ -823,7 +823,7 @@ fn use_frame_images(
                     .borrow()
                     .iter()
                     .find(|(id, _)| *id == message)
-                    .and_then(|(_, images)| mail_mime::drawn_from(&clicked.src, images));
+                    .and_then(|(_, images)| mail_domain::mime::drawn_from(&clicked.src, images));
                 if let Some(cid) = cid {
                     peek::open_inline(shell, &client, message, &cid);
                 }

@@ -115,8 +115,8 @@ pub fn queued(store: &SqliteStore) -> Vec<Queued> {
 }
 
 /// `raw` read as mail is read: its text, its HTML and its attachments, decoded.
-pub fn parsed(raw: &str) -> mail_mime::Parsed {
-    mail_mime::parse(raw.as_bytes()).expect("the submission parses")
+pub fn parsed(raw: &str) -> mail_domain::mime::Parsed {
+    mail_domain::mime::parse(raw.as_bytes()).expect("the submission parses")
 }
 
 /// The conversations `filter` lists at `at`, newest first.

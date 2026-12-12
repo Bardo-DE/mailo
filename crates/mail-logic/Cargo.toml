@@ -15,9 +15,6 @@ autotests = false
 mail-domain.workspace = true
 # The name of a key (`Fingerprint`) in the passphrase seam and the remedies; no format on.
 email-crypto.workspace = true
-# Reads a message's own headers (`X-Spam-Flag`); no I/O.
-mail-archive.workspace = true
-mail-mime.workspace = true
 email-headers.workspace = true
 # Sanitizing untrusted HTML and finding a reply's quoted tail are libraries of their own; the
 # reader (`reader`) is mailo's policy over them (what it keeps, the words, the frame's document).
@@ -36,7 +33,6 @@ html5ever.workspace = true
 # The media type of a file from its name (`compose.rs`): a table, no I/O.
 mime_guess.workspace = true
 mime.workspace = true
-mail-pim.workspace = true
 mail-proto.workspace = true
 thiserror.workspace = true
 jiff.workspace = true

@@ -117,10 +117,8 @@ jiff.workspace = true
 
 email-crypto.workspace = true
 mail-accounts.workspace = true
-mail-mime.workspace = true
 email-headers.workspace = true
 mail-proto.workspace = true
-mail-pim.workspace = true
 # The folder Open writes a part into before the system opens it: made fresh for each run, named so
 # no one can guess it, and only its owner's.
 tempfile.workspace = true
@@ -162,7 +160,6 @@ mail-core = { workspace = true, features = ["testing"] }
 image = { workspace = true, features = ["ico", "jpeg", "gif", "webp"] }
 # Reads the printed PDF back in the print test (`tests/app/lanes/print.rs`).
 pdfrum.workspace = true
-mail-mime.workspace = true
 # `RemoteImages`, which the frame budget test starts from.
 email-sanitize.workspace = true
 # A watch's scratch directory (`background/tests.rs`).
@@ -182,7 +179,6 @@ email-crypto = { workspace = true, features = ["testing", "openpgp"] }
 rand.workspace = true
 # The stop signal a test hands a pass (`CancellationToken`).
 tokio-util.workspace = true
-mail-archive.workspace = true
 toml.workspace = true
 
 [target.'cfg(not(any(target_os = "macos", windows)))'.dependencies]

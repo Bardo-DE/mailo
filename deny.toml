@@ -102,7 +102,7 @@ allow = ["bzip2-1.0.6"]
 #
 # The ban is on this crate, not on html5ever 0.39, which the window does carry:
 # blitz-html (← dioxus-native ← ui-blitz) parses an `<iframe srcdoc>` into a sub-document with
-# it. That copy is renderer-side and reads only what mail-mime's ammonia pass already wrote
+# it. That copy is renderer-side and reads only what mail_domain::mime's ammonia pass already wrote
 # (the reader's Original view), into a separate document with no scripts, no shared DOM and no
 # shared cascade. A parser differential there can at worst change markup inside the frame; it
 # cannot reach the window's own document, which is what this ban protects. Nothing in mailo

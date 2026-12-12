@@ -322,7 +322,7 @@ const SNIPPET_CHARS: usize = 140;
 /// multi-byte character). No ellipsis is appended: whether a truncated preview ends in one is
 /// the renderer's decision, and baking it in would make the stored snippet lie about its own
 /// length. A message with no `text/plain` part yields an empty snippet rather than a guess
-/// scraped out of HTML -- extracting text from HTML is `mail-mime`'s job, not the domain's.
+/// scraped out of HTML -- extracting text from HTML is `mail_domain::mime`'s job, not the domain's.
 fn snippet_of(text: Option<&str>) -> String {
     let Some(text) = text else {
         return String::new();

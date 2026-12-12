@@ -166,7 +166,7 @@ pub fn resigned(
     known: &[Signature],
     next: Option<&Signature>,
     placement: Placement,
-    inline: &[mail_mime::ParsedPart],
+    inline: &[mail_domain::mime::ParsedPart],
 ) -> Draft {
     let mut doc = doc_of(draft, inline);
     let Some((op, _)) = swap(&doc, known, next, placement) else {

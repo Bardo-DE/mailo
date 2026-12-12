@@ -131,7 +131,7 @@ mod tests {
     fn every_language_is_recognised_by_every_path() {
         use crate::reader::{Block, SanitizePolicy, from_html, from_text, sanitize};
         use email_sanitize::RemoteImages;
-        use mail_mime::Flowed;
+        use mail_domain::mime::Flowed;
 
         fn attributed(blocks: &[Block]) -> bool {
             blocks.iter().any(|block| {

@@ -12,10 +12,10 @@ use mail_logic::html_document::{LABELS, Pictures, Printed};
 use crate::error::CoreError;
 use crate::error::Logged;
 use jiff::Timestamp;
+use mail_domain::mime::Parsed;
 use mail_domain::{Message, MessageId, ThreadId};
 use mail_logic::reader::{Options, Pages, Printable, Remote};
 use mail_logic::when::HourCycle;
-use mail_mime::Parsed;
 use mail_store::{SqliteStore, Store};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -175,7 +175,7 @@ fn parse_body(store: &SqliteStore, message: &Message) -> Option<Parsed> {
         .get(raw)
         .or_log("a message's bytes could not be read")?;
     // a message that does not parse has nothing to print
-    mail_mime::parse(&bytes).ok()
+    mail_domain::mime::parse(&bytes).ok()
 }
 
 /// The longest subject, in bytes, a file name keeps.

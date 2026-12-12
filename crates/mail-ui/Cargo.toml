@@ -17,7 +17,6 @@ testing = ["dep:ui-harness"]
 anyview = ["dep:anyview-peek", "dep:anyview-core"]
 
 [dependencies]
-mail-mime.workspace = true
 email-headers.workspace = true
 email-quote.workspace = true
 reqwest = { workspace = true, features = ["rustls-no-provider", "json", "charset", "http2"] }
@@ -54,7 +53,6 @@ mail-ui-kit.workspace = true
 # The OpenPGP and S/MIME halves are features of the library; this crate uses both.
 email-crypto = { workspace = true, features = ["openpgp", "smime"] }
 mail-proto.workspace = true
-mail-pim.workspace = true
 jiff.workspace = true
 serde.workspace = true
 # What the window logs; the program installs the one logger it goes through.
@@ -160,8 +158,6 @@ uuid = { workspace = true }
 ui-lint.workspace = true
 # The throwaway certificate authority the S/MIME tests build their fixtures with.
 email-crypto = { workspace = true, features = ["testing"] }
-# The Maildir naming the import and export tests read a file with.
-mail-archive.workspace = true
 # What a test reads back of a key the keyring holds (`ui/pgp/tests.rs`).
 
 # The store a test seeds and the doubles it swaps in (`mail_client::testing`), and the client's

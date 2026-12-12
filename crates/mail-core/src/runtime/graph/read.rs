@@ -1249,7 +1249,7 @@ mod tests {
         assert_eq!(described.read, ReadState::Read);
         assert_eq!(described.star, Star::Starred);
         assert_eq!(described.size, 2048);
-        let parsed = mail_mime::parse(&described.headers).unwrap();
+        let parsed = mail_domain::mime::parse(&described.headers).unwrap();
         assert_eq!(parsed.subject, "Quarterly numbers");
         assert_eq!(
             parsed.rfc_message_id.as_ref().map(|id| id.as_str()),
@@ -1272,7 +1272,7 @@ mod tests {
             "subject": "會議記錄：第三季的預算與人事安排，請在週五前回覆",
             "from": { "emailAddress": { "name": "陳小姐", "address": "chen@example.test" } },
         });
-        let parsed = mail_mime::parse(&describe(&item).headers).unwrap();
+        let parsed = mail_domain::mime::parse(&describe(&item).headers).unwrap();
         assert_eq!(
             parsed.subject,
             "會議記錄：第三季的預算與人事安排，請在週五前回覆"

@@ -31,7 +31,7 @@ pub const ATTACHMENT_BUDGET: u64 = 20 * 1024 * 1024;
 /// dependency that sniffs content. The receiving client re-sniffs anyway, the honest fallback is
 /// never wrong — it says "bytes", which they are — and a `Mime` is a well-formed media type by
 /// construction, so a wrong guess here cannot forge a header. A saved message (`.eml`) is `message/rfc822`, which the recipient's client shows as the message
-/// it is and `mail_mime::build` sends under an encoding RFC 2046 allows.
+/// it is and `mail_domain::mime::build` sends under an encoding RFC 2046 allows.
 pub fn media_type_of(name: &str) -> mime::Mime {
     mime_guess::from_path(name).first_or_octet_stream()
 }
