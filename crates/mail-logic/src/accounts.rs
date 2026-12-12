@@ -276,6 +276,25 @@ impl<'a> IntoIterator for &'a Accounts {
     }
 }
 
+/// The mailboxes a background watch follows, of these folders: subscribed, holding mail, not one
+/// the server or the protocol reserves, and with no special use. What a person files into is
+/// followed; the inbox and the system folders have watches of their own.
+pub fn followed(folders: &[mail_domain::Folder]) -> Vec<mail_domain::MailboxRef> {
+    folders
+        .iter()
+        .filter(|folder| {
+            folder.subscription == mail_domain::Subscription::Subscribed
+                && folder.holds == mail_domain::Holds::Mail
+                && folder.protected().is_none()
+                && folder.special.is_none()
+        })
+        .map(|folder| mail_domain::MailboxRef {
+            account: folder.account.clone(),
+            path: folder.path.clone(),
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -336,5 +355,36 @@ mod tests {
         let reached: Vec<_> = accounts.syncing().map(|a| a.id.clone()).collect();
         assert_eq!(reached, [id(3)]);
         assert_eq!(accounts.addresses().len(), 3);
+    }
+
+    #[test]
+    fn only_subscribed_mail_folders_with_no_reserved_role_are_followed() {
+        let folder = |path: &str, special, subscription, holds| mail_domain::Folder {
+            account: id(1),
+            path: path.to_owned(),
+            delimiter: Some('/'),
+            special,
+            subscription,
+            holds,
+        };
+        use mail_domain::{
+            Holds, SpecialUse,
+            Subscription::{Subscribed, Unsubscribed},
+        };
+        let folders = [
+            folder("Projects", None, Subscribed, Holds::Mail),
+            folder("Later", None, Unsubscribed, Holds::Mail),
+            folder("Sent", Some(SpecialUse::Sent), Subscribed, Holds::Mail),
+            folder("INBOX", None, Subscribed, Holds::Mail),
+            folder("Group", None, Subscribed, Holds::FoldersOnly),
+        ];
+        let followed = followed(&folders);
+        assert_eq!(
+            followed,
+            vec![mail_domain::MailboxRef {
+                account: id(1),
+                path: "Projects".to_owned()
+            }]
+        );
     }
 }

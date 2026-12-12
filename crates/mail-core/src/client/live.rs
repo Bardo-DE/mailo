@@ -1,10 +1,16 @@
 //! A value read from the store and kept read: what a [`Query`] answers, as a [`Live`].
 
-use crate::client::ClientError;
+use crate::client::{Changed, ClientError};
+use futures_util::FutureExt as _;
 use jiff::Timestamp;
-use mail_store::{Generation, SqliteStore, Topics};
+use mail_store::{Generation, Read, Store};
 use parking_lot::Mutex;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
+
+/// A future the client's tasks drive, as a [`Job`] hands it out.
+pub(crate) type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// Something read from the store.
 ///
@@ -15,8 +21,11 @@ pub trait Query: Clone + Eq + Send + Sync + 'static {
     /// What it answers.
     type Output: PartialEq + Send + Sync + 'static;
 
-    /// What it reads: a commit that touched none of these leaves its answer as it was.
-    const READS: Topics;
+    /// Whether it reads anything `changed` says moved: a commit that touched nothing it reads
+    /// leaves its answer as it was. A query for one conversation asks whether that
+    /// conversation is among the threads touched ([`Changed::topics`]); one that counts
+    /// by the clock asks for [`Changed::clock`].
+    fn reads(&self, changed: &Changed) -> bool;
 
     /// A number equal queries share, so the client finds a value that is held without comparing
     /// the query to every other of its type. Queries that differ may share one number; `Eq`
@@ -26,9 +35,13 @@ pub trait Query: Clone + Eq + Send + Sync + 'static {
         0
     }
 
-    /// Read it. Every read made here is of one moment of the database
-    /// ([`SqliteStore::read_pinned`]), and `now` is the client's clock.
-    fn run(&self, store: &SqliteStore, now: Timestamp) -> Result<Self::Output, ClientError>;
+    /// Read it. Every read made here is of one moment of the database, which `read` is the
+    /// snapshot of, and `now` is the client's clock.
+    fn run(
+        &self,
+        read: &mut Read,
+        now: Timestamp,
+    ) -> impl Future<Output = Result<Self::Output, ClientError>> + Send;
 }
 
 /// A [`Query::bucket`] from what a query is made of.
@@ -161,7 +174,7 @@ impl<T: Send + Sync + 'static> Live<T> {
     /// Wait up to `timeout` for the value to be read, here on this thread: for a caller that must
     /// have it before it goes on, such as a window's first frame. `None` when it was not read in
     /// time or its reading failed; the caller then goes on with what the `Live` shows as it
-    /// stands. Never reads the store itself: the client's threads do.
+    /// stands. Never reads the store itself: the client's tasks do.
     ///
     /// Real time, whatever the client's clock says: it waits for real threads to finish reading.
     pub fn wait_for(&self, timeout: std::time::Duration) -> Option<Arc<T>> {
@@ -197,16 +210,16 @@ trait Source<T>: Send + Sync {
     fn snapshot(&self) -> Snapshot<T>;
 }
 
-/// An entry seen as work: what the client's threads and the change thread hold.
+/// An entry seen as work: what the client's tasks hold.
 pub(crate) trait Job: Send + Sync {
-    /// What it reads.
-    fn reads(&self) -> Topics;
+    /// Whether it reads anything `changed` says moved.
+    fn reads(&self, changed: &Changed) -> bool;
     /// The store changed under it. Whether it should be put in the queue: not when it already
     /// is, and not while it is being read, when it is read again as that reading ends.
     fn stale(&self) -> bool;
     /// Read it, and keep the answer. Whether it went stale while being read and wants the queue
     /// again.
-    fn run(&self, store: &SqliteStore, now: Timestamp) -> bool;
+    fn run<'a>(&'a self, store: &'a Store, now: Timestamp) -> BoxFuture<'a, bool>;
 }
 
 /// One query's value, shared by every [`Live`] for it.
@@ -260,48 +273,27 @@ impl<Q: Query> Source<Q::Output> for Entry<Q> {
     }
 }
 
-impl<Q: Query> Job for Entry<Q> {
-    fn reads(&self) -> Topics {
-        Q::READS
+impl<Q: Query> Entry<Q> {
+    /// One reading: a snapshot of the store, and the query run over it.
+    async fn read(&self, store: &Store, now: Timestamp) -> Result<Q::Output, ClientError> {
+        let mut read = store.read().await?;
+        self.query.run(&mut read, now).await
     }
 
-    fn stale(&self) -> bool {
-        let mut state = self.state.lock();
-        if state.running {
-            state.again = true;
-            return false;
-        }
-        if state.queued {
-            return false;
-        }
-        state.queued = true;
-        true
-    }
-
-    fn run(&self, store: &SqliteStore, now: Timestamp) -> bool {
+    async fn run_once(&self, store: &Store, now: Timestamp) -> bool {
         {
             let mut state = self.state.lock();
             state.queued = false;
             state.running = true;
         }
         // Before the reading begins, so every commit up to it is one the reading sees.
-        let as_of = store.generation();
-        // A reading that panics is a failed reading, not a reader thread gone: `running` is
-        // cleared below either way, so the entry reads again at the next commit.
-        let answer = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            store
-                .read_pinned(|| self.query.run(store, now))
-                .map_err(ClientError::from)
-                .and_then(|answer| answer)
-        }))
-        .unwrap_or_else(|panicked| {
-            let what = panicked
-                .downcast_ref::<&str>()
-                .map(|text| (*text).to_owned())
-                .or_else(|| panicked.downcast_ref::<String>().cloned())
-                .unwrap_or_else(|| "a reading panicked".to_owned());
-            Err(ClientError::Panicked(what))
-        });
+        let as_of = *store.generation().borrow();
+        // A reading that panics is a failed reading, not a reader gone: `running` is cleared
+        // below either way, so the entry reads again at the next commit.
+        let answer = std::panic::AssertUnwindSafe(self.read(store, now))
+            .catch_unwind()
+            .await
+            .unwrap_or_else(|panicked| Err(ClientError::Panicked(panic_text(panicked.as_ref()))));
         let mut state = self.state.lock();
         state.running = false;
         let last = state.snapshot.value().cloned();
@@ -337,5 +329,37 @@ impl<Q: Query> Job for Entry<Q> {
         }
         self.read.send_modify(|read| *read += 1);
         again
+    }
+}
+
+/// What a panic said, for the log and for the [`ClientError`] a reading that panicked comes to.
+pub(crate) fn panic_text(panicked: &(dyn std::any::Any + Send)) -> String {
+    panicked
+        .downcast_ref::<&str>()
+        .map(|text| (*text).to_owned())
+        .or_else(|| panicked.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "a reading panicked".to_owned())
+}
+
+impl<Q: Query> Job for Entry<Q> {
+    fn reads(&self, changed: &Changed) -> bool {
+        self.query.reads(changed)
+    }
+
+    fn stale(&self) -> bool {
+        let mut state = self.state.lock();
+        if state.running {
+            state.again = true;
+            return false;
+        }
+        if state.queued {
+            return false;
+        }
+        state.queued = true;
+        true
+    }
+
+    fn run<'a>(&'a self, store: &'a Store, now: Timestamp) -> BoxFuture<'a, bool> {
+        Box::pin(self.run_once(store, now))
     }
 }

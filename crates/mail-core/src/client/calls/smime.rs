@@ -1,0 +1,40 @@
+//! What the client calls in `crate::smime`, over its store (file `smime`).
+
+use crate::client::Client;
+use crate::protect::Seal;
+use jiff::Timestamp;
+use mail_domain::*;
+
+/// What the client calls in `crate::smime`.
+#[derive(Clone, Copy, Debug)]
+pub struct Smime<'a>(pub(super) &'a Client);
+
+impl Client {
+    /// `crate::smime`, over this client's store.
+    pub fn smime(&self) -> Smime<'_> {
+        Smime(self)
+    }
+}
+
+impl Smime<'_> {
+    /// `crate::smime::Smime::check`.
+    pub async fn check(
+        &self,
+        draft: &Draft,
+        identity: &Identity,
+        now: Timestamp,
+    ) -> Result<(), crate::client::protect::SmimeError> {
+        crate::smime::Smime::check(self.0.store(), draft, identity, now).await
+            .map_err(crate::client::protect::SmimeError::from)
+    }
+
+    /// `crate::smime::own_cert`.
+    pub async fn own_cert(
+        &self,
+        address: &str,
+        now: Timestamp,
+    ) -> Result<Option<SmimeCert>, crate::client::protect::SmimeError> {
+        crate::smime::own_cert(self.0.store(), address, now).await
+            .map_err(crate::client::protect::SmimeError::from)
+    }
+}

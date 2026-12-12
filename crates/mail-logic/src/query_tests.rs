@@ -263,3 +263,27 @@ fn a_filter_is_spelled_in_the_words_it_was_written_in() {
         "from:bank.example -is:read label:Money \"due date\""
     );
 }
+
+#[test]
+fn a_list_starts_where_its_filter_says_every_thread_is() {
+    let work = account(1);
+    let label = LabelId::generate();
+    let filter = Filter::And(vec![
+        Filter::Read(ReadState::Unread),
+        Filter::Account(work.clone()),
+        Filter::InMailbox(MailboxRole::Inbox),
+        Filter::HasLabel(label),
+    ]);
+    let start = start_of(&filter);
+    assert_eq!(start.account, Some(&work));
+    assert_eq!(start.place, Place::Role(MailboxRole::Inbox));
+    let labelled = Filter::HasLabel(label);
+    let one = start_of(&labelled);
+    assert_eq!((one.account, one.place), (None, Place::Label(label)));
+    // An `Or` says nothing every thread has.
+    let either = Filter::Or(vec![
+        Filter::InMailbox(MailboxRole::Inbox),
+        Filter::Starred(Star::Starred),
+    ]);
+    assert_eq!(start_of(&either).place, Place::Everywhere);
+}

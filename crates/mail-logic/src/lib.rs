@@ -19,6 +19,7 @@ pub mod attach;
 pub mod attachment_image;
 pub mod auth;
 pub mod bimi;
+pub mod commit;
 pub mod compose;
 pub mod contact;
 pub mod contacts;

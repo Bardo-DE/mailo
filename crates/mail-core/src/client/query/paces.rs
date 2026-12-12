@@ -1,12 +1,12 @@
 //! How fresh each account is judged to be besides its link: when the store last recorded a
 //! finished pass of it, and what its server allows between passes.
 
-use crate::client::{ClientError, Query, Topics};
+use crate::client::{Changed, ClientError, Query, Watch};
 use crate::sync::fresh::pace_of;
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_logic::fetch::fresh::Pace;
-use mail_store::SqliteStore;
+use mail_store::Read;
 
 /// The [`Pace`] of each of the accounts asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,18 +20,19 @@ impl Query for Paces {
     /// Each account asked, with its pace, in the order asked.
     type Output = Vec<(AccountId, Pace)>;
 
-    /// A pass finished is a write that declares nothing, which publishes every topic.
-    const READS: Topics = Topics::ACCOUNTS.union(Topics::CLOCK);
+    /// A pass finished is a write that touches its account.
+    fn reads(&self, changed: &Changed) -> bool {
+        self.0.iter().any(|id| changed.topics.accounts.contains(id)) || changed.touches(Watch::CLOCK)
+    }
 
-    fn run(
+    async fn run(
         &self,
-        store: &SqliteStore,
+        read: &mut Read,
         _now: Timestamp,
     ) -> Result<Vec<(AccountId, Pace)>, ClientError> {
-        Ok(self
-            .0
-            .iter()
-            .map(|account| (account.clone(), pace_of(store, account.clone())))
-            .collect())
+        Ok(crate::read::each(self.0.iter(), async |account| {
+            (account.clone(), pace_of(read, account).await)
+        })
+        .await)
     }
 }

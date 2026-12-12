@@ -465,6 +465,47 @@ pub fn condition(filter: &Filter, label: &dyn Fn(LabelId) -> String) -> String {
     })
 }
 
+/// Where a list looks, as far as a query's filter says so: the account it is limited to and the
+/// one place (a role or a label) every thread it lists is in. A list read from that place's
+/// members is far cheaper than one that walks every thread, and the filter is still applied
+/// whole, so this only says where to start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Start<'a> {
+    pub account: Option<&'a AccountId>,
+    pub place: Place,
+}
+
+/// The one place a thread must be in to be listed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    /// No single place is required.
+    Everywhere,
+    Role(MailboxRole),
+    Label(LabelId),
+}
+
+/// Where a list of `filter` starts: the first account, role or label that every thread it lists
+/// must have, found among a top-level `And`'s terms.
+pub fn start_of(filter: &Filter) -> Start<'_> {
+    let terms: &[Filter] = match filter {
+        Filter::And(terms) => terms,
+        one => std::slice::from_ref(one),
+    };
+    let account = terms.iter().find_map(|term| match term {
+        Filter::Account(account) => Some(account),
+        _ => None,
+    });
+    let place = terms
+        .iter()
+        .find_map(|term| match term {
+            Filter::InMailbox(role) => Some(Place::Role(*role)),
+            Filter::HasLabel(label) => Some(Place::Label(*label)),
+            _ => None,
+        })
+        .unwrap_or(Place::Everywhere);
+    Start { account, place }
+}
+
 #[cfg(test)]
 #[path = "query_tests.rs"]
 mod tests;

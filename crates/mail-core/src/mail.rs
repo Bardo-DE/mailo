@@ -26,7 +26,7 @@ pub use crate::net::time::Clock;
 
 use crate::secrets::{ClientRegistry, Vault};
 use jiff::Timestamp;
-use mail_store::SqliteStore;
+use mail_store::Store;
 use std::sync::Arc;
 use tokio::runtime::Handle;
 
@@ -88,7 +88,7 @@ impl OAuthClients {
 /// that mailo's operations run over. See the module documentation.
 #[derive(Clone)]
 pub struct Mail {
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
     vault: Vault,
     environment: Environment,
     clients: OAuthClients,
@@ -111,7 +111,7 @@ impl Mail {
     /// platform's keyring under the service `mailo`, the environment is empty, no OAuth client is at hand and the clock is the
     /// wall's; change any with the `with_` methods. The junk filter judges nothing until
     /// [`Mail::with_junk`] gives it the person's settings.
-    pub fn new(store: Arc<SqliteStore>, runtime: Handle) -> Self {
+    pub fn new(store: Arc<Store>, runtime: Handle) -> Self {
         Self {
             store,
             vault: Vault::default(),
@@ -150,8 +150,8 @@ impl Mail {
     }
 
     /// Every account as a value, read now ([`crate::gather::accounts`]).
-    pub fn roster(&self) -> Result<mail_logic::accounts::Accounts, crate::CoreError> {
-        crate::gather::accounts(&self.store, &self.settings())
+    pub async fn roster(&self) -> Result<mail_logic::accounts::Accounts, crate::CoreError> {
+        crate::gather::accounts(&self.store, &self.settings()).await
     }
 
     /// How the junk filter behaves on what a sync brings.
@@ -196,7 +196,7 @@ impl Mail {
     }
 
     /// The store.
-    pub fn store(&self) -> &Arc<SqliteStore> {
+    pub fn store(&self) -> &Arc<Store> {
         &self.store
     }
 
@@ -302,19 +302,16 @@ pub struct DiscoverOps<'a>(pub(crate) &'a Mail);
 mod tests {
     use super::*;
 
-    fn handle() -> (Mail, tokio::runtime::Runtime) {
-        let store = Arc::new(mail_store::testing::in_memory());
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
-        let mail = Mail::new(store, runtime.handle().clone()).with_vault(Vault::in_memory());
-        (mail, runtime)
+    /// A handle over a store in a temporary folder, which lives as long as the folder does.
+    async fn handle() -> (Mail, tempfile::TempDir) {
+        let (folder, store) = mail_store::testing::open().await;
+        let mail = Mail::new(Arc::new(store), Handle::current()).with_vault(Vault::in_memory());
+        (mail, folder)
     }
 
-    #[test]
-    fn a_handle_carries_what_it_was_built_with_and_nothing_global() {
-        let (mail, _runtime) = handle();
+    #[tokio::test]
+    async fn a_handle_carries_what_it_was_built_with_and_nothing_global() {
+        let (mail, _folder) = handle().await;
         assert_eq!(*mail.environment(), Environment::default());
         let given = Environment {
             password: Some("hunter2".to_owned()),
@@ -331,8 +328,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn the_clock_is_the_handles_own() {
-        let store = Arc::new(mail_store::testing::in_memory());
-        let mail = Mail::new(store, Handle::current()).with_vault(Vault::in_memory());
+        let (mail, _folder) = handle().await;
         let noon = jiff::civil::date(2026, 1, 2)
             .at(12, 0, 0, 0)
             .to_zoned(jiff::tz::TimeZone::UTC)
@@ -347,9 +343,9 @@ mod tests {
         assert_eq!(mail.now(), noon + jiff::SignedDuration::from_hours(3));
     }
 
-    #[test]
-    fn a_handle_has_the_oauth_clients_it_is_handed_and_none_until_it_is() {
-        let (mail, _runtime) = handle();
+    #[tokio::test]
+    async fn a_handle_has_the_oauth_clients_it_is_handed_and_none_until_it_is() {
+        let (mail, _folder) = handle().await;
         // Nothing handed: no client at hand, whatever this machine has set up.
         let none = ClientRegistry::default();
         assert_eq!(mail.clients().unwrap(), none);

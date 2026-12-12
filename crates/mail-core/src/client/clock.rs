@@ -1,32 +1,39 @@
 //! When what is read by the clock changes on its own: a snoozed conversation coming back.
 //!
-//! The client marks stale what reads the clock ([`Topics::CLOCK`]) at that moment, on a thread
-//! of its own (`mailo-clock`), so a list holding snoozed mail shows it come back on time with
+//! The client marks stale what reads the clock ([`Changed::clock`]) at that moment, in a task
+//! of its own, so a list holding snoozed mail shows it come back on time with
 //! no caller keeping a timer. The moment is found again whenever a commit touches the
 //! conversations or the clock is moved.
 
-use crate::client::handle::Shared;
+use crate::client::handle::{Shared, survive};
+use crate::client::{Changed, Watch};
+use crate::runtime::Logged;
 use jiff::Timestamp;
-use mail_store::{SqliteStore, Topics};
+use mail_store::Store;
 use std::sync::Arc;
-use std::thread::JoinHandle;
 use std::time::Duration;
 
-/// The longest the thread sleeps without looking again. A sleep is measured on a clock that
-/// stops while the machine is suspended, so a snooze that ended during a suspend comes back at
-/// most this long after the machine wakes.
+/// The longest the task waits without looking again. A wait is measured on a clock that stops
+/// while the machine is suspended, so a snooze that ended during a suspend comes back at most
+/// this long after the machine wakes.
 const LONGEST: Duration = Duration::from_secs(300);
 
-/// What a commit has to touch for the next moment to be found again.
-pub(crate) const MOVES: Topics = Topics::SUMMARIES.union(Topics::CLOCK);
+/// What has to move for the next moment to be found again: a commit that touched the
+/// conversations, or the clock.
+pub(crate) const MOVES: Watch = Watch::THREADS.union(Watch::CLOCK);
 
 /// The next moment, after `now`, that what reads the clock reads differently: the earliest
-/// snooze still ahead.
-pub(crate) fn next(store: &SqliteStore, now: Timestamp) -> Option<Timestamp> {
-    crate::snooze::next_wake(store, now)
+/// snooze still ahead. None, with the reason logged, when the store cannot say.
+pub(crate) async fn next(store: &Store, now: Timestamp) -> Option<Timestamp> {
+    let found = async {
+        let mut read = store.read().await?;
+        crate::snooze::next_wake(&mut read, now).await
+    }
+    .await;
+    found.or_log("the next moment on the clock could not be found")?
 }
 
-/// How long to sleep from `now` until `next`, never longer than [`LONGEST`].
+/// How long to wait from `now` until `next`, never longer than [`LONGEST`].
 fn wait(next: Option<Timestamp>, now: Timestamp) -> Duration {
     next.map_or(LONGEST, |at| {
         Duration::try_from(at.duration_since(now))
@@ -35,25 +42,24 @@ fn wait(next: Option<Timestamp>, now: Timestamp) -> Duration {
     })
 }
 
-/// The clock thread, until the client stops.
-pub(crate) fn start(shared: Arc<Shared>) -> JoinHandle<()> {
-    crate::client::handle::spawn("mailo-clock", move || {
+/// Start the clock task, which ends when the client stops.
+pub(crate) fn start(shared: &Arc<Shared>) {
+    shared.task(|shared| async move {
         while !shared.stopping() {
-            let next =
-                crate::client::handle::survive("finding the next moment on the clock", || {
-                    next(shared.store(), shared.now())
-                })
-                .flatten();
-            shared.clock_sleep(wait(next, shared.now()));
+            let next = survive(
+                "finding the next moment on the clock",
+                next(shared.store(), shared.now()),
+            )
+            .await
+            .flatten();
+            shared.clock_sleep(wait(next, shared.now())).await;
             // Woken early or not: a moment passed meanwhile is marked, so a commit that came
             // with it does not hide it.
             if next.is_some_and(|at| at <= shared.now()) {
-                crate::client::handle::survive("marking the clock moved", || {
-                    shared.invalidate(Topics::CLOCK);
-                });
+                shared.invalidate(Changed::clock());
             }
         }
-    })
+    });
 }
 
 #[cfg(test)]

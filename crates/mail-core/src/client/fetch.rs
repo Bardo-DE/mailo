@@ -1,9 +1,8 @@
 //! Fetching mail: every account's [`Link`], and the one scheduler that moves them.
 //!
 //! The scheduler is `crate::engine::schedule`, the loop `mailo watch` runs too. The client runs it
-//! once, however many callers ask ([`crate::client::Client::fetch`]): as a task on the client's runtime
-//! for a client with threads, so it outlives whoever started it; on the caller's runtime for one
-//! that reads on its caller's thread ([`crate::client::Client::inline`]).
+//! once, however many callers ask ([`crate::client::Client::fetch`]): as a task on the client's
+//! runtime, so it outlives whoever started it.
 //!
 //! What reaches a server is lent by the caller as [`Seams`]: the pass, the push, the folder
 //! fetch, and who else schedules. The program lends the servers; a test lends its own.
@@ -29,7 +28,7 @@ use mail_logic::accounts::Accounts;
 pub use mail_logic::fetch::{Event, FolderFetch, Link, Trigger};
 use mail_logic::remedy::Offer;
 use mail_logic::schedule::{Daemon, Lost, Schedule, Timing};
-use mail_store::{SqliteStore, Store};
+use mail_store::Store;
 use parking_lot::Mutex;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -39,7 +38,7 @@ use tokio_util::sync::CancellationToken;
 
 /// Run one account's pass: the signature of `crate::SyncOps::run_due`.
 pub type Pass = Arc<
-    dyn Fn(Arc<SqliteStore>, Timestamp, AccountId, Hooks) -> Result<Vec<PassEnd>, String>
+    dyn Fn(Arc<Store>, Timestamp, AccountId, Hooks) -> Result<Vec<PassEnd>, String>
         + Send
         + Sync,
 >;
@@ -47,7 +46,7 @@ pub type Pass = Arc<
 /// Hold one connection of a watch: the signature of `crate::SyncOps::listen`.
 pub type Listen = Arc<
     dyn Fn(
-            Arc<SqliteStore>,
+            Arc<Store>,
             AccountId,
             CancellationToken,
             Hold,
@@ -58,7 +57,7 @@ pub type Listen = Arc<
 >;
 
 /// Which accounts the server can push to: the signature of `crate::sync::live::pushing`.
-pub type Pushers = Arc<dyn Fn(&SqliteStore, &Accounts) -> Vec<AccountId> + Send + Sync>;
+pub type Pushers = Arc<dyn Fn(&Store, &Accounts) -> Vec<AccountId> + Send + Sync>;
 
 /// The accounts whose server pushes, as the store keeps them: what a program's [`Seams`] say.
 pub fn pushers() -> Pushers {
@@ -67,7 +66,7 @@ pub fn pushers() -> Pushers {
 
 /// Fetch one folder now: the signature of `crate::SyncOps::folder_now`.
 pub type FetchFolder = Arc<
-    dyn Fn(Arc<SqliteStore>, AccountId, &str, Timestamp) -> Result<PassEnd, String> + Send + Sync,
+    dyn Fn(Arc<Store>, AccountId, &str, Timestamp) -> Result<PassEnd, String> + Send + Sync,
 >;
 
 /// Whether the notices speak, and whose new mail they say: the settings as they stand, handed to a
@@ -104,7 +103,7 @@ impl std::fmt::Debug for Announce {
 /// Say what each finished pass in `ends` stored, as `mailo watch` does
 /// (`crate::sync::watcher::told`). A message is an arrival only on the pass that first stores
 /// it, so a watch and a window running side by side seldom both announce one.
-fn announce(store: &SqliteStore, ends: &[PassEnd], on: &Announce, at: Timestamp) {
+fn announce(store: &Store, ends: &[PassEnd], on: &Announce, at: Timestamp) {
     let speaks = *on
         .speaking
         .lock()
@@ -215,7 +214,7 @@ pub(crate) struct Fetcher {
 }
 
 /// The accounts as the store and the person's settings have them now.
-fn read_accounts(config: Option<&std::path::Path>, store: &SqliteStore) -> Accounts {
+fn read_accounts(config: Option<&std::path::Path>, store: &Store) -> Accounts {
     let settings = crate::gather::settings(config, Default::default());
     crate::gather::accounts(store, &settings).unwrap_or_else(|why| {
         log::warn!("the accounts could not be read: {why}");
@@ -243,7 +242,7 @@ impl Fetcher {
 
     /// Find the accounts to fetch and where each one's link stands, and tell the scheduler. Reads
     /// the store, so it is called on the fetching thread and never on the caller's.
-    fn begin(&self, config: Option<&std::path::Path>, store: &SqliteStore, now: Timestamp) {
+    fn begin(&self, config: Option<&std::path::Path>, store: &Store, now: Timestamp) {
         let accounts = read_accounts(config, store);
         let every = crate::sync::due::intervals(&accounts);
         let links = schedule::initial(store, &every, now);
@@ -285,7 +284,7 @@ impl Fetcher {
     }
 
     /// The accounts may have changed: tell the scheduler when they have.
-    pub(crate) fn accounts(&self, config: Option<&std::path::Path>, store: &SqliteStore) {
+    pub(crate) fn accounts(&self, config: Option<&std::path::Path>, store: &Store) {
         let accounts = read_accounts(config, store);
         let now = crate::sync::due::intervals(&accounts);
         let pushed_now = (self.seams.pushers)(store, &accounts);
@@ -471,9 +470,7 @@ impl Host for ClientHost {
                     }
                 });
             }
-            // What the pass stored reaches the client as the store's own commits; a client that
-            // reads on its caller's thread hears them now.
-            self.shared.stored();
+            // What the pass stored reaches the client as the store's own commits.
             outcome(done, account)
         })
     }
@@ -569,7 +566,6 @@ async fn folders(shared: Arc<Shared>, mut asked: UnboundedReceiver<FolderAsk>) {
                 let folder = fetched.folders.entry((account, path)).or_default();
                 *folder = folder.step(event, at).0;
             });
-            shared.stored();
         });
     }
 }

@@ -44,9 +44,7 @@ email-quote = "0.1.1"
 mail-logic = { path = "crates/mail-logic" }
 mail-proto  = { path = "crates/mail-proto" }
 mail-accounts = { path = "crates/mail-accounts" }
-# The store being replaced (W2): the new `mail-store` is written beside it, and mail-core keeps
-# naming this one `mail-store` until it moves over (W2.4).
-mail-store  = { path = "crates/mail-store-legacy", package = "mail-store-legacy" }
+mail-store  = { path = "crates/mail-store" }
 # The accounts system's vocabulary, pinned by git rev like the UI kit (the accounts service is public). mailo names its
 # accounts, their secrets and their OAuth issuers with the accounts service's types instead of its own, so the
 # desktop's accounts daemon and mailo agree on what an account is.

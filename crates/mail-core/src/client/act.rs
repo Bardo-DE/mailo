@@ -1,4 +1,4 @@
-//! What a caller changes: [`Act`]s, applied in order on a thread of the client's own.
+//! What a caller changes: [`Act`]s, applied in order in a task of the client's own.
 //!
 //! A change is the same rule the command line applies ([`crate::act`]): an op on a
 //! conversation, taking one back, deleting one for good. The caller is handed a [`Ticket`] at
@@ -8,16 +8,20 @@
 //! What a caller shows meanwhile is its own: [`after`] says what an op will make of a
 //! conversation, as near as its summary tells, so a caller can stop listing it at once.
 
+use crate::runtime::Logged;
+use futures_util::StreamExt as _;
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::{
     Filter, LabelId, MatchCtx, MessageId, Op, OpPreview, Target, ThreadId, ThreadSummary, View,
     ViewId,
 };
+use mail_logic::accounts::Accounts;
 use mail_logic::undo::Undo;
-use mail_store::{Generation, SqliteStore, Store};
+use mail_store::{Generation, Store, StoreError};
+use std::future::Future;
 
-/// A change the client makes, on a thread of its own.
+/// A change the client makes, in a task of its own.
 ///
 /// Each kind of change is a type, and what it came to is its [`Done`](Act::Done): the ticket
 /// [`Client::act`](crate::client::Client::act) hands back is typed by it, so a caller reads what it asked
@@ -26,8 +30,9 @@ pub trait Act: Send + 'static {
     /// What the change came to.
     type Done: Send + 'static;
 
-    /// Make the change in `store`, at `now` by the client's clock.
-    fn run(self, store: &SqliteStore, now: Timestamp) -> Self::Done;
+    /// Make the change in `store`, at `now` by the client's clock. It opens the transactions it
+    /// needs and commits each, so what it did is told to every listener as it is done.
+    fn run(self, store: &Store, now: Timestamp) -> impl Future<Output = Self::Done> + Send;
 }
 
 /// Apply each op to its conversation, oldest first.
@@ -45,30 +50,64 @@ pub struct Perform {
 /// The ops that were applied, each with what takes it back. One that was refused is not here.
 pub type Performed = Vec<(ThreadId, Op, Undo)>;
 
+/// The accounts an op may act on, read in a snapshot of their own. With none known, which
+/// refuses every op, when the store cannot be read: the reason is logged.
+async fn acting_accounts(store: &Store) -> Accounts {
+    let read = async {
+        let mut read = store.read().await?;
+        Ok::<_, StoreError>(crate::gather::acting_accounts(&mut read).await)
+    };
+    read.await
+        .or_log_default("the accounts an op acts on could not be read")
+}
+
+/// Make one change in a write of its own, which is committed when `change` says it made one.
+/// `None`, with the reason logged, when the write could not be made or kept.
+async fn in_write<T: Send>(
+    store: &Store,
+    what: &str,
+    change: impl AsyncFnOnce(&mut mail_store::Write) -> Result<T, StoreError>,
+) -> Option<T> {
+    let made = async {
+        let mut write = store.write().await?;
+        let made = change(&mut write).await?;
+        write.commit().await?;
+        Ok::<_, StoreError>(made)
+    };
+    made.await.or_log(what)
+}
+
 impl Act for Perform {
     type Done = Performed;
 
-    fn run(self, store: &SqliteStore, now: Timestamp) -> Performed {
+    async fn run(self, store: &Store, now: Timestamp) -> Performed {
         let Perform {
             ops,
             alone,
             then_erase,
         } = self;
-        let accounts = crate::gather::acting_accounts(store);
-        let done: Performed = ops
-            .into_iter()
-            .filter_map(|(thread, op)| {
+        let accounts = acting_accounts(store).await;
+        let (accounts, alone) = (&accounts, &alone);
+        let done: Performed = futures_util::stream::iter(ops)
+            .filter_map(|(thread, op)| async move {
                 let target = match alone.iter().find(|(of, _)| *of == thread) {
                     Some((_, message)) => Target::Messages(vec![*message]),
                     None => Target::Threads(vec![thread]),
                 };
-                crate::act::perform_with(store, &accounts, thread, target, op.clone())
-                    .map(|undo| (thread, op, undo))
+                let undo = in_write(store, "an op could not be applied", async |write| {
+                    crate::act::perform_with(write, accounts, thread, target, op.clone()).await
+                })
+                .await??;
+                Some((thread, op, undo))
             })
-            .collect();
+            .collect()
+            .await;
         if then_erase && done.iter().any(|(_, op, _)| *op == Op::Trash) {
             let undos: Vec<Undo> = done.iter().map(|(_, _, undo)| undo.clone()).collect();
-            crate::erase::mark_deleted(store, &undos, now);
+            in_write(store, "what was trashed could not be marked", async |write| {
+                crate::erase::mark_deleted(write, &undos, now).await
+            })
+            .await;
         }
         done
     }
@@ -88,13 +127,26 @@ pub struct TookBack {
 impl Act for TakeBack {
     type Done = TookBack;
 
-    fn run(self, store: &SqliteStore, _now: Timestamp) -> TookBack {
-        let accounts = crate::gather::acting_accounts(store);
-        let (back, refused) = self
-            .0
-            .into_iter()
-            .partition(|undo| crate::act::take_back_with(store, &accounts, undo));
-        TookBack { back, refused }
+    async fn run(self, store: &Store, _now: Timestamp) -> TookBack {
+        let accounts = acting_accounts(store).await;
+        let accounts = &accounts;
+        let asked: Vec<(Undo, bool)> = futures_util::stream::iter(self.0)
+            .then(|undo| async move {
+                let back = in_write(store, "an undo could not be applied", async |write| {
+                    crate::act::take_back_with(write, accounts, &undo).await
+                })
+                .await
+                .unwrap_or(false);
+                (undo, back)
+            })
+            .collect()
+            .await;
+        let (back, refused): (Vec<_>, Vec<_>) = asked.into_iter().partition(|(_, back)| *back);
+        let undos = |asked: Vec<(Undo, bool)>| asked.into_iter().map(|(undo, _)| undo).collect();
+        TookBack {
+            back: undos(back),
+            refused: undos(refused),
+        }
     }
 }
 
@@ -106,10 +158,17 @@ impl Act for Destroy {
     /// The messages deleted.
     type Done = Vec<MessageId>;
 
-    fn run(self, store: &SqliteStore, _now: Timestamp) -> Vec<MessageId> {
-        self.0
+    async fn run(self, store: &Store, _now: Timestamp) -> Vec<MessageId> {
+        futures_util::stream::iter(self.0)
+            .filter_map(|thread| async move {
+                in_write(store, "a conversation could not be deleted", async |write| {
+                    crate::act::destroy(write, thread).await
+                })
+                .await?
+            })
+            .collect::<Vec<Vec<MessageId>>>()
+            .await
             .into_iter()
-            .filter_map(|thread| crate::act::destroy(store, thread))
             .flatten()
             .collect()
     }
@@ -133,13 +192,24 @@ pub type Kept = Result<Option<LabelId>, String>;
 impl Act for Keep {
     type Done = Kept;
 
-    fn run(self, store: &SqliteStore, _now: Timestamp) -> Kept {
-        match self {
-            Keep::View(view) => store.put_view(&view).map(|()| None),
-            Keep::ForgetView(id) => store.delete_view(id).map(|()| None),
-            Keep::Label { account, name } => store.create_label(account, &name).map(Some),
-        }
-        .map_err(|why| why.to_string())
+    async fn run(self, store: &Store, _now: Timestamp) -> Kept {
+        let kept = async {
+            let mut write = store.write().await?;
+            let made = match &self {
+                Keep::View(view) => mail_store::view::put(&mut write, view).await.map(|()| None),
+                Keep::ForgetView(id) => mail_store::view::remove(&mut write, *id)
+                    .await
+                    .map(|()| None),
+                Keep::Label { account, name } => {
+                    mail_store::label::create(&mut write, account, name)
+                        .await
+                        .map(Some)
+                }
+            }?;
+            write.commit().await?;
+            Ok::<_, StoreError>(made)
+        };
+        kept.await.map_err(|why| why.to_string())
     }
 }
 
@@ -180,11 +250,11 @@ impl<D> std::future::Future for Ticket<D> {
 }
 
 /// Make `change` in `store`, here.
-pub(crate) fn apply<A: Act>(store: &SqliteStore, change: A, now: Timestamp) -> Acted<A::Done> {
-    let done = change.run(store, now);
+pub(crate) async fn apply<A: Act>(store: &Store, change: A, now: Timestamp) -> Acted<A::Done> {
+    let done = change.run(store, now).await;
     Acted {
         done,
-        generation: store.generation(),
+        generation: *store.generation().borrow(),
     }
 }
 

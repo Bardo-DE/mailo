@@ -1,10 +1,10 @@
 //! The summaries of some conversations named by id: what a list holds for rows it was not asked
 //! for, such as the matches a server's search found.
 
-use crate::client::{ClientError, Query, Topics};
+use crate::client::{Changed, ClientError, Query};
 use jiff::Timestamp;
 use mail_domain::{ThreadId, ThreadSummary};
-use mail_store::{SqliteStore, Store, StoreError};
+use mail_store::Read;
 
 /// The summaries of `ThreadId`s, in the order asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,17 +19,11 @@ impl Query for Summaries {
     /// is left out.
     type Output = Vec<ThreadSummary>;
 
-    const READS: Topics = Topics::SUMMARIES;
+    fn reads(&self, changed: &Changed) -> bool {
+        self.0.iter().any(|id| changed.topics.threads.contains(id))
+    }
 
-    fn run(&self, store: &SqliteStore, _now: Timestamp) -> Result<Vec<ThreadSummary>, ClientError> {
-        let mut found = Vec::with_capacity(self.0.len());
-        for id in &self.0 {
-            match store.thread(*id) {
-                Ok(thread) => found.push(thread.summary),
-                Err(StoreError::NoThread(_)) => {}
-                Err(why) => return Err(why.into()),
-            }
-        }
-        Ok(found)
+    async fn run(&self, read: &mut Read, _now: Timestamp) -> Result<Vec<ThreadSummary>, ClientError> {
+        Ok(crate::read::summaries_of(read, &self.0).await?)
     }
 }

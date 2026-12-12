@@ -57,6 +57,8 @@ mail-accounts.workspace = true
 mail-domain.workspace = true
 mail-logic.workspace = true
 mail-store.workspace = true
+# What a view of the store reads ([`crate::client::Watch`]).
+bitflags.workspace = true
 mime.workspace = true
 email-headers.workspace = true
 # The one parse a message is read from, handed to `email_headers` and `email_crypto` (`runtime/reading.rs`).
@@ -154,8 +156,6 @@ atomic-write-file.workspace = true
 # the stream's receive timeout (`ipc::door`).
 interprocess = "2.4"
 parking_lot.workspace = true
-# Another process's commits are heard by watching the store's file (`external`). The version the app already locks.
-notify = "8.2"
 [dev-dependencies]
 # The test doubles (`testing`) for this crate's own tests: the program never has them.
 mail-core = { path = ".", features = ["testing"] }

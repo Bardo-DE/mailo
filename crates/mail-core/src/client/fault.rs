@@ -107,8 +107,8 @@ impl From<CoreError> for CallError {
             CoreError::Relay(refused) => Fault::Relay(refused.clone()),
             CoreError::Attachment(AttachError::OnServer { .. }) => Fault::AttachmentOnServer,
             CoreError::Attachment(AttachError::NoAttachment { .. }) => Fault::NoAttachment,
-            CoreError::Store(StoreError::NoDraft(_)) => Fault::NoDraft,
-            CoreError::Store(StoreError::NoMessage(_)) => Fault::NoMessage,
+            CoreError::Store(StoreError::NotFound { what: "draft" }) => Fault::NoDraft,
+            CoreError::Store(StoreError::NotFound { what: "message" }) => Fault::NoMessage,
             _ => Fault::Other,
         };
         CallError {
@@ -139,8 +139,8 @@ through_core!(
 impl From<StoreError> for CallError {
     fn from(error: StoreError) -> Self {
         let fault = match &error {
-            StoreError::NoDraft(_) => Fault::NoDraft,
-            StoreError::NoMessage(_) => Fault::NoMessage,
+            StoreError::NotFound { what: "draft" } => Fault::NoDraft,
+            StoreError::NotFound { what: "message" } => Fault::NoMessage,
             _ => Fault::Other,
         };
         CallError {

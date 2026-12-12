@@ -16,17 +16,17 @@ use mail_domain::AccountId;
 use mail_domain::{MessageId, PgpKey, Retry, Section};
 use mail_logic::account::{RemoveError, Setup};
 use mail_logic::accounts::Configured;
-use mail_store::SqliteStore;
+use mail_store::Store;
 use std::future::Future;
 use std::sync::Arc;
 
 /// How a client reaches servers: the [`Mail`] the program makes over a store, with what it was
 /// started with.
 #[derive(Clone)]
-pub struct Reach(Arc<dyn Fn(Arc<SqliteStore>) -> Mail + Send + Sync>);
+pub struct Reach(Arc<dyn Fn(Arc<Store>) -> Mail + Send + Sync>);
 
 impl Reach {
-    pub fn new(mail: impl Fn(Arc<SqliteStore>) -> Mail + Send + Sync + 'static) -> Reach {
+    pub fn new(mail: impl Fn(Arc<Store>) -> Mail + Send + Sync + 'static) -> Reach {
         Reach(Arc::new(mail))
     }
 }
@@ -69,7 +69,7 @@ static UNREACHED_SAID: std::sync::Once = std::sync::Once::new();
 /// built with the `testing` feature and is neither.
 fn mail_over(
     reach: Option<&Reach>,
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
     clock: Clock,
     runtime: &tokio::runtime::Handle,
 ) -> Mail {
@@ -560,16 +560,12 @@ impl Net<'_> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_client_never_told_how_to_reach_servers_says_so_once_and_still_answers() {
-        let store = Arc::new(mail_store::testing::in_memory());
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .build()
-            .unwrap();
-        let client = Client::inline(
-            store,
-            crate::mail::Clock::system(),
-            runtime.handle().clone(),
+    #[tokio::test]
+    async fn a_client_never_told_how_to_reach_servers_says_so_once_and_still_answers() {
+        let (_folder, store) = mail_store::testing::open().await;
+        let client = Client::open(
+            Arc::new(store),
+            crate::client::ClientConfig::new(tokio::runtime::Handle::current()),
         );
         let _ = client.net().vault();
         let _ = client.net().vault();
@@ -578,14 +574,14 @@ mod tests {
 
     /// The fetcher's accounts and a pass's accounts are read with the same choices: the config
     /// directory is the one the program's `Mail` was made with, and none until it says.
-    #[test]
-    fn the_config_directory_is_the_one_the_program_made_its_mail_with() {
-        let store = Arc::new(mail_store::testing::in_memory());
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .build()
-            .unwrap();
-        let handle = runtime.handle().clone();
-        let client = Client::inline(store, crate::mail::Clock::system(), handle.clone());
+    #[tokio::test]
+    async fn the_config_directory_is_the_one_the_program_made_its_mail_with() {
+        let (_folder, store) = mail_store::testing::open().await;
+        let handle = tokio::runtime::Handle::current();
+        let client = Client::open(
+            Arc::new(store),
+            crate::client::ClientConfig::new(handle.clone()),
+        );
         assert_eq!(client.config_dir(), None, "not reached yet");
 
         let dir = std::path::PathBuf::from("/nowhere/mailo-config");

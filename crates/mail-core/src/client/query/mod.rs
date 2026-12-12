@@ -4,11 +4,11 @@
 //! it calls the result, is the caller's: a list of places is the accounts' folders and labels and
 //! the saved views, and a number beside one is a [`Counts`] of the filter it lists.
 
-use crate::client::{ClientError, Logged, Query, Topics};
+use crate::client::{Changed, ClientError, Query, Watch};
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::{AccountPlan, Filter, Folder, Incoming, Label, ServerLabels, View};
-use mail_store::{SqliteStore, Store};
+use mail_store::{Read, StoreError};
 
 /// Every account, oldest first, with its mailboxes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -19,8 +19,8 @@ pub struct Accounts;
 pub struct Account {
     pub id: AccountId,
     pub address: String,
-    /// How the account reaches its server, or `None` when the stored plan could not be read.
-    pub plan: Option<AccountPlan>,
+    /// How the account reaches its server.
+    pub plan: AccountPlan,
     /// Mail kept on this computer and never synced.
     pub local: bool,
     /// What the person calls the account, in place of its address.
@@ -58,57 +58,46 @@ impl Account {
 impl Query for Accounts {
     type Output = Vec<Account>;
 
-    const READS: Topics = Topics::ACCOUNTS
-        .union(Topics::FOLDERS)
-        .union(Topics::LABELS);
+    fn reads(&self, changed: &Changed) -> bool {
+        changed.touches(Watch::ACCOUNTS | Watch::FOLDERS | Watch::LABELS)
+    }
 
-    /// A plan that does not parse is read as a server's, so the account still has its folders;
-    /// an account whose folders or labels cannot be read has none, and the others still do.
-    fn run(&self, store: &SqliteStore, _now: Timestamp) -> Result<Vec<Account>, ClientError> {
-        Ok(store
-            .list_accounts()?
-            .into_iter()
-            .map(|account| {
-                // A plan that does not parse is no plan here, and the account keeps its folders.
-                let plan = account
-                    .plan
-                    .inspect_err(|why| log::warn!("an account's plan could not be read: {why}"))
-                    // the plan error is logged by `inspect_err` above
-                    .ok();
-                let incoming = plan.as_ref().map(|plan| &plan.incoming);
-                let caps = incoming.map(Incoming::caps);
-                let local = caps.is_some_and(|caps| !caps.has_server);
-                let mailboxes = match caps {
-                    Some(caps) if !caps.lists_folders => Mailboxes::One {
-                        labels: or_none(store.labels(account.id.clone()), "labels"),
-                    },
-                    _ => Mailboxes::Many {
-                        folders: or_none(store.folders(account.id.clone()), "folders"),
-                        labels: or_none(store.labels(account.id.clone()), "labels"),
-                        server_labels: account
-                            .caps
-                            .and_then(Result::ok)
-                            .map_or(ServerLabels::LocalOnly, |caps| caps.labels),
-                    },
-                };
-                let prefs = store
-                    .account_prefs(account.id.clone())
-                    .or_log_default("an account's preferences could not be read");
-                Account {
-                    description: prefs.description,
-                    paused: prefs.syncing == mail_store::Syncing::Paused,
-                    id: account.id,
-                    address: account.address,
-                    plan,
-                    local,
-                    mailboxes,
+    /// An account whose folders or labels cannot be read has none, and the others still do.
+    async fn run(&self, read: &mut Read, _now: Timestamp) -> Result<Vec<Account>, ClientError> {
+        let stored = mail_store::account::list(read).await?;
+        Ok(crate::read::each(stored, async |account| {
+            let caps = account.plan.incoming.caps();
+            let labels = or_none(mail_store::label::list(read, &account.id).await, "labels");
+            let mailboxes = if caps.lists_folders {
+                let folders = mail_store::folder::list(read, &account.id).await;
+                Mailboxes::Many {
+                    folders: or_none(folders, "folders")
+                        .into_iter()
+                        .map(|stored| stored.folder)
+                        .collect(),
+                    labels,
+                    server_labels: account
+                        .caps
+                        .map_or(ServerLabels::LocalOnly, |caps| caps.labels),
                 }
-            })
-            .collect())
+            } else {
+                Mailboxes::One { labels }
+            };
+            Account {
+                description: account.description,
+                paused: account.syncing == mail_store::account::Syncing::Paused,
+                id: account.id,
+                address: account.plan.address.clone(),
+                local: !caps.has_server,
+                plan: account.plan,
+                mailboxes,
+            }
+        })
+        .await)
     }
 }
 
-fn or_none<T>(read: Result<Vec<T>, mail_store::StoreError>, what: &str) -> Vec<T> {
+fn or_none<T>(read: Result<Vec<T>, StoreError>, what: &str) -> Vec<T> {
     read.unwrap_or_else(|why| {
         log::warn!("an account's {what} could not be read: {why}");
         Vec::new()
@@ -122,10 +111,12 @@ pub struct Views;
 impl Query for Views {
     type Output = Vec<View>;
 
-    const READS: Topics = Topics::VIEWS;
+    fn reads(&self, changed: &Changed) -> bool {
+        changed.touches(Watch::VIEWS)
+    }
 
-    fn run(&self, store: &SqliteStore, _now: Timestamp) -> Result<Vec<View>, ClientError> {
-        Ok(store.views()?)
+    async fn run(&self, read: &mut Read, _now: Timestamp) -> Result<Vec<View>, ClientError> {
+        Ok(mail_store::view::list(read).await?)
     }
 }
 
@@ -154,22 +145,30 @@ impl Query for Counts {
     type Output = Counted;
 
     /// The clock too: a snoozed conversation comes back when its time comes.
-    const READS: Topics = Topics::SUMMARIES.union(Topics::LABELS).union(Topics::CLOCK);
-
-    fn run(&self, store: &SqliteStore, now: Timestamp) -> Result<Counted, ClientError> {
-        Ok(self
-            .0
-            .iter()
-            .map(|filter| {
-                let n = store
-                    .count(filter, now)
-                    .inspect_err(|why| log::warn!("a count failed: {why}"))
-                    // Said above; no number rather than a wrong one.
-                    .ok();
-                (filter.clone(), n)
-            })
-            .collect())
+    fn reads(&self, changed: &Changed) -> bool {
+        changed.touches(Watch::THREADS | Watch::LABELS | Watch::CLOCK)
     }
+
+    async fn run(&self, read: &mut Read, now: Timestamp) -> Result<Counted, ClientError> {
+        Ok(crate::read::each(self.0.iter(), async |filter| {
+            let n = count(read, filter, now)
+                .await
+                .inspect_err(|why| log::warn!("a count failed: {why}"))
+                // Said above; no number rather than a wrong one.
+                .ok();
+            (filter.clone(), n)
+        })
+        .await)
+    }
+}
+
+/// How many conversations of every account `filter` matches at `now`.
+async fn count(read: &mut Read, filter: &Filter, now: Timestamp) -> Result<u64, StoreError> {
+    let everywhere = mail_store::thread::Scope {
+        account: None,
+        place: mail_store::thread::Place::Everywhere,
+    };
+    mail_store::filter::count(read, filter, &everywhere, now).await
 }
 
 /// What Favourites shows of a Space's pins: each pin's unread count, and the pinned conversations
@@ -195,43 +194,46 @@ pub struct Pinned {
 impl Query for Pins {
     type Output = Pinned;
 
-    const READS: Topics = Topics::SUMMARIES.union(Topics::LABELS).union(Topics::CLOCK);
+    fn reads(&self, changed: &Changed) -> bool {
+        changed.touches(Watch::THREADS | Watch::LABELS | Watch::CLOCK)
+    }
 
-    fn run(&self, store: &SqliteStore, now: Timestamp) -> Result<Pinned, ClientError> {
+    async fn run(&self, read: &mut Read, now: Timestamp) -> Result<Pinned, ClientError> {
         use mail_domain::{PageReq, Property, Query as Asked, ReadState, Sort, SortDir};
-        let unread = self
-            .pins
-            .iter()
-            .map(|pin| {
-                let mut parts = vec![Filter::Read(ReadState::Unread), pin.clone()];
-                parts.extend(self.scope.clone());
-                store
-                    .count(&Filter::And(parts), now)
-                    .inspect_err(|why| log::warn!("a pin could not be counted: {why}"))
-                    .unwrap_or(0)
-            })
-            .collect();
+        let unread = crate::read::each(self.pins.iter(), async |pin| {
+            let parts: Vec<Filter> = [Filter::Read(ReadState::Unread), pin.clone()]
+                .into_iter()
+                .chain(self.scope.clone())
+                .collect();
+            count(read, &Filter::And(parts), now)
+                .await
+                .inspect_err(|why| log::warn!("a pin could not be counted: {why}"))
+                // Said above; a count that could not be made is nothing.
+                .unwrap_or(0)
+        })
+        .await;
         let pinned = Filter::Pinned;
         let filter = match self.scope.clone() {
             Some(scope) => Filter::And(vec![scope, pinned]),
             None => pinned,
         };
-        let threads = store
-            .threads(
-                &Asked {
-                    filter,
-                    sort: Sort {
-                        property: Property::Pin,
-                        dir: SortDir::Desc,
-                    },
-                    page: PageReq {
-                        after: None,
-                        limit: self.shown,
-                    },
+        let threads = crate::read::threads(
+            read,
+            &Asked {
+                filter,
+                sort: Sort {
+                    property: Property::Pin,
+                    dir: SortDir::Desc,
                 },
-                now,
-            )?
-            .items;
+                page: PageReq {
+                    after: None,
+                    limit: self.shown,
+                },
+            },
+            now,
+        )
+        .await?
+        .items;
         Ok(Pinned { unread, threads })
     }
 }
@@ -248,14 +250,21 @@ impl Query for DraftsOf {
 
     type Output = Vec<mail_domain::Draft>;
 
-    const READS: Topics = Topics::DRAFTS.union(Topics::OUTBOX);
+    fn reads(&self, changed: &Changed) -> bool {
+        changed.touches(Watch::DRAFTS | Watch::OUTBOX)
+    }
 
-    fn run(&self, store: &SqliteStore, _now: Timestamp) -> Result<Self::Output, ClientError> {
-        let mut out = Vec::new();
-        for account in &self.0 {
-            out.extend(store.drafts(account.clone())?);
-        }
-        Ok(out)
+    async fn run(&self, read: &mut Read, _now: Timestamp) -> Result<Self::Output, ClientError> {
+        let drafts = crate::read::each(self.0.iter(), async |account| {
+            crate::read::drafts(read, account).await
+        })
+        .await;
+        Ok(drafts
+            .into_iter()
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter()
+            .flatten()
+            .collect())
     }
 }
 
@@ -275,13 +284,15 @@ pub struct VipList;
 impl Query for VipList {
     type Output = mail_logic::vip::Vips;
 
-    const READS: Topics = Topics::CONTACTS.union(Topics::SUMMARIES);
+    fn reads(&self, changed: &Changed) -> bool {
+        changed.touches(Watch::CONTACTS | Watch::THREADS)
+    }
 
-    fn run(
+    async fn run(
         &self,
-        store: &SqliteStore,
+        read: &mut Read,
         _now: Timestamp,
     ) -> Result<mail_logic::vip::Vips, ClientError> {
-        Ok(crate::vip::read(store))
+        Ok(crate::vip::read(read).await)
     }
 }

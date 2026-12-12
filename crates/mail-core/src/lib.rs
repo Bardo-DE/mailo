@@ -54,6 +54,7 @@ pub mod profile;
 pub mod protect;
 pub mod provider;
 pub mod query;
+pub mod read;
 pub mod receipt;
 pub mod rules;
 pub mod runtime;
@@ -70,6 +71,7 @@ pub mod transfer;
 pub mod unsubscribe;
 pub mod upkeep;
 pub mod vip;
+pub mod write;
 
 pub use crate::net::{Transport, remote_image};
 /// What the window tells the body pass it is reading and fetching, so the pass does not repeat it.
@@ -90,8 +92,9 @@ pub use error::CoreError;
 pub use mail::{
     AccountOps, Clock, ContactOps, CryptoOps, DiscoverOps, Mail, OAuthClients, RuleOps, SyncOps,
 };
-/// The store a front end opens and hands to mail-core.
-pub use mail_store::{AccountPrefs, Origin, OutboxEntry, SqliteStore, Store, StoreError, Syncing};
+/// The store a front end opens and hands to mail-core, what its commits say changed, and what
+/// its calls fail with.
+pub use mail_store::{Areas, Generation, Store, StoreError, Topics, Touched};
 
 /// What a front end's integration tests arrange the world with beyond the credentials' doubles:
 /// rows seeded into a store without writing SQL, the runtime's pieces read back, and an engine.

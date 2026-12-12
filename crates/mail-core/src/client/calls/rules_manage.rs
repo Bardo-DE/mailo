@@ -1,0 +1,96 @@
+//! What the client calls in `crate::rules`, over its store (file `rules_manage`).
+
+use crate::client::CallError;
+use crate::client::Client;
+use jiff::Timestamp;
+use mail_domain::AccountId;
+use mail_domain::*;
+use mail_logic::rules::ListedRule;
+use mail_logic::rules::manage::Draft;
+use mail_logic::rules::manage::*;
+
+/// What the client calls in `crate::rules::manage`.
+#[derive(Clone, Copy, Debug)]
+pub struct RulesManage<'a>(pub(super) &'a Client);
+
+impl Client {
+    /// `crate::rules::manage`, over this client's store.
+    pub fn rules_manage(&self) -> RulesManage<'_> {
+        RulesManage(self)
+    }
+}
+
+impl RulesManage<'_> {
+    /// `crate::rules::manage::conversations`.
+    pub async fn conversations(&self, account: AccountId, now: Timestamp) -> usize {
+        crate::rules::manage::conversations(self.0.store(), account, now).await
+    }
+
+    /// `crate::rules::manage::delete`.
+    pub async fn delete(&self, rule: &Rule) -> Result<(), CallError> {
+        crate::rules::manage::delete(self.0.store(), rule).await
+            .map_err(crate::client::CallError::from)
+    }
+
+    /// `crate::rules::manage::labels`.
+    pub async fn labels(&self, account: AccountId) -> Vec<(String, LabelId)> {
+        crate::rules::manage::labels(self.0.store(), account).await
+    }
+
+    /// `crate::rules::manage::listed`.
+    pub async fn listed(&self, account: AccountId) -> Result<Vec<ListedRule>, CallError> {
+        crate::rules::manage::listed(self.0.store(), account).await
+            .map_err(crate::client::CallError::from)
+    }
+
+    /// `crate::rules::manage::matching`.
+    pub async fn matching(
+        &self,
+        account: AccountId,
+        filter: Filter,
+        now: Timestamp,
+    ) -> Result<u64, CallError> {
+        crate::rules::manage::matching(self.0.store(), account, filter, now).await
+            .map_err(crate::client::CallError::from)
+    }
+
+    /// `crate::rules::manage::reorder`.
+    pub async fn reorder(&self, account: AccountId, id: RuleId, step: Step) -> Result<(), CallError> {
+        crate::rules::manage::reorder(self.0.store(), account, id, step).await
+            .map_err(crate::client::CallError::from)
+    }
+
+    /// `crate::rules::manage::restore`.
+    pub async fn restore(&self, rule: &Rule) -> Result<(), CallError> {
+        crate::rules::manage::restore(self.0.store(), rule).await
+            .map_err(crate::client::CallError::from)
+    }
+
+    /// `crate::rules::manage::run`.
+    pub async fn run(
+        &self,
+        rule: &Rule,
+        now: Timestamp,
+        report: &(dyn Fn(usize) + Sync),
+    ) -> Result<crate::arrival::Arrived, CallError> {
+        crate::rules::manage::run(self.0.store(), rule, now, report).await
+            .map_err(crate::client::CallError::from)
+    }
+
+    /// `crate::rules::manage::save`.
+    pub async fn save(
+        &self,
+        account: AccountId,
+        draft: &Draft,
+        zone: &jiff::tz::TimeZone,
+    ) -> Result<Rule, crate::client::saved::SaveError> {
+        crate::rules::manage::save(self.0.store(), account, draft, zone).await
+            .map_err(crate::client::saved::SaveError::from)
+    }
+
+    /// `crate::rules::manage::switch`.
+    pub async fn switch(&self, rule: &Rule, state: RuleState) -> Result<(), CallError> {
+        crate::rules::manage::switch(self.0.store(), rule, state).await
+            .map_err(crate::client::CallError::from)
+    }
+}

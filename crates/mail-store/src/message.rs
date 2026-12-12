@@ -24,6 +24,9 @@ use crate::codec::{self, AddressKind, Word, unreadable};
 use crate::in_list;
 use crate::{Reads, StoreError};
 
+mod convert;
+#[cfg(test)]
+mod convert_tests;
 mod list;
 mod lookup;
 #[cfg(test)]

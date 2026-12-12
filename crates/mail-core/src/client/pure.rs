@@ -165,12 +165,12 @@ pub mod config {
 }
 pub mod contacts {
     pub use mail_logic::contacts::Imported;
-    pub use mail_store::{CardId, Contact, Group, GroupHome, GroupId, Origin, PersonCard};
+    pub use mail_store::contact::{Card, CardId, Contact, Group, GroupId, Home, Origin};
     pub mod groups {
         pub use crate::client::book::{Expanded, GroupError, Labelled, Offer};
 
         /// A contact as a chip names it: their name, else the local part of the address.
-        pub fn person_of(contact: &mail_store::Contact) -> mail_logic::editor::Person {
+        pub fn person_of(contact: &mail_store::contact::Contact) -> mail_logic::editor::Person {
             crate::contacts::groups::person_of(contact)
         }
     }
@@ -179,7 +179,7 @@ pub mod contacts {
         pub use mail_domain::pim::vcard::Details;
 
         /// What `card` says, for the editor.
-        pub fn details(card: &mail_store::PersonCard) -> Details {
+        pub fn details(card: &mail_store::contact::Card) -> Details {
             crate::contacts::people::details(card)
         }
     }
@@ -510,7 +510,7 @@ pub mod junk {
 }
 pub use crate::runtime::Logged;
 pub use crate::runtime::graph::push::RelayRefused;
-pub use mail_store::Syncing;
+pub use mail_store::account::Syncing;
 pub mod erase {
     pub use mail_logic::erase::{Delete, Keep, Policy};
 }
@@ -519,7 +519,7 @@ pub mod signature {
 }
 pub mod vip {
     pub use mail_logic::vip::{Mark, Vips, toggled};
-    pub use mail_store::Vip;
+    pub use mail_store::contact::Vip;
 }
 pub mod identity {
     pub use mail_domain::account::Typed;

@@ -20,6 +20,9 @@ use crate::codec::{self, AddressKind, Word, unreadable};
 use crate::transaction::sealed::Sealed;
 use crate::{Areas, Reads, StoreError, Write, blob};
 
+mod convert;
+#[cfg(test)]
+mod convert_tests;
 mod held;
 mod template;
 #[cfg(test)]

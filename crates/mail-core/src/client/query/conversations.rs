@@ -7,14 +7,14 @@
 //! is asked within ([`How::Within`]) rather than over a ranked sample of all mail that would look
 //! like a search and not be one.
 
-use crate::client::{ClientError, Query as Asked, Topics};
+use crate::client::{Changed, ClientError, Query as Asked, Watch};
 use crate::search::StoreSource;
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::Term;
 use mail_domain::{Filter, LabelId, MessageId, PageReq, Query, ThreadId, ThreadSummary};
 use mail_logic::search::{self, Highlight, Source};
-use mail_store::{SqliteStore, Store};
+use mail_store::Read;
 
 /// Which conversations.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,20 +87,20 @@ impl Asked for Conversations {
 
     /// The clock too: a snoozed conversation comes back, and a reminder comes due, as time
     /// passes. And everything a search reads: its labels, and the index of what was opened.
-    const READS: Topics = Topics::SUMMARIES
-        .union(Topics::LABELS)
-        .union(Topics::FOLLOW_UPS)
-        .union(Topics::CLOCK);
+    fn reads(&self, changed: &Changed) -> bool {
+        changed.touches(Watch::THREADS | Watch::LABELS | Watch::CLOCK)
+    }
 
-    fn run(&self, store: &SqliteStore, now: Timestamp) -> Result<Found, ClientError> {
+    async fn run(&self, read: &mut Read, now: Timestamp) -> Result<Found, ClientError> {
         let listed = |threads| Found {
             threads,
             ..Found::default()
         };
         Ok(match self {
-            Conversations::Matching(query) => listed(matching(store, query, now)?),
+            Conversations::Matching(query) => listed(matching(read, query, now).await?),
             Conversations::Singles(query) => {
-                let (threads, messages) = crate::single::listed(store, query, now)?
+                let (threads, messages) = crate::single::listed(read, query, now)
+                    .await?
                     .items
                     .into_iter()
                     .map(|single| (single.summary, single.message))
@@ -111,31 +111,34 @@ impl Asked for Conversations {
                     ..Found::default()
                 }
             }
-            Conversations::WithReturned { query, scope } => listed(mail_logic::follow_up::on_top(
-                crate::follow_up::returned(store, scope.as_ref(), now),
-                matching(store, query, now)?,
-            )),
+            Conversations::WithReturned { query, scope } => {
+                let returned = crate::follow_up::returned(read, scope.as_ref(), now).await;
+                listed(mail_logic::follow_up::on_top(
+                    returned,
+                    matching(read, query, now).await?,
+                ))
+            }
             Conversations::Waiting { scope } => {
-                listed(crate::follow_up::waiting(store, scope.as_ref(), now))
+                listed(crate::follow_up::waiting(read, scope.as_ref(), now).await)
             }
             Conversations::Opened { scope } => {
-                listed(crate::history::listed(store, scope.as_ref(), now))
+                listed(crate::history::listed(read, scope.as_ref(), now).await)
             }
-            Conversations::Searched(search) => searched(store, search, now)?,
+            Conversations::Searched(search) => searched(read, search, now).await?,
             Conversations::None => Found::default(),
         })
     }
 }
 
-fn matching(
-    store: &SqliteStore,
+async fn matching(
+    read: &mut Read,
     query: &Query,
     now: Timestamp,
 ) -> Result<Vec<ThreadSummary>, ClientError> {
-    Ok(store.threads(query, now)?.items)
+    Ok(crate::read::threads(read, query, now).await?.items)
 }
 
-fn searched(store: &SqliteStore, search: &Search, now: Timestamp) -> Result<Found, ClientError> {
+async fn searched(read: &mut Read, search: &Search, now: Timestamp) -> Result<Found, ClientError> {
     let label = mail_logic::query::Known {
         labels: &search.labels,
         accounts: &search.accounts,
@@ -149,7 +152,7 @@ fn searched(store: &SqliteStore, search: &Search, now: Timestamp) -> Result<Foun
     let bare = highlight.pattern.is_some()
         && search::extract(&search.input).is_ok_and(|extracted| extracted.rest.trim().is_empty());
     if bare && let Some(within) = &search.within {
-        let threads = matching(store, within, now)?;
+        let threads = matching(read, within, now).await?;
         let threads = match &highlight.pattern {
             Some(pattern) => threads
                 .into_iter()
@@ -165,19 +168,21 @@ fn searched(store: &SqliteStore, search: &Search, now: Timestamp) -> Result<Foun
             how: How::Within,
         });
     }
-    let scoped = Scoped {
-        store,
+    let mut scoped = Scoped {
+        read,
         scope: search.scope.clone(),
     };
     let searched = match search::search_list(
         &search.input,
-        &scoped,
+        &mut scoped,
         &search::Affinity::default(),
         &jiff::tz::TimeZone::system(),
         &label,
         search::first(usize::try_from(search.limit).unwrap_or(usize::MAX)),
         now,
-    ) {
+    )
+    .await
+    {
         Ok(searched) => searched,
         Err(why) => return Ok(invalid(why.to_string())),
     };
@@ -199,13 +204,13 @@ fn invalid(why: String) -> Found {
     }
 }
 
-/// The store, narrowed to the accounts asked for.
+/// The snapshot, narrowed to the accounts asked for.
 ///
 /// `search_list` has no account in its signature, and should not: the terminal searches every
 /// account. The narrowing is applied here, to both calls that return conversations, so it is
-/// the same `And(accounts, …)` a query over them is.
+/// the same `And(accounts, ...)` a query over them is.
 struct Scoped<'a> {
-    store: &'a SqliteStore,
+    read: &'a mut Read,
     scope: Option<Filter>,
 }
 
@@ -219,27 +224,29 @@ impl Scoped<'_> {
 }
 
 impl Source for Scoped<'_> {
-    fn terms_with_prefix(&self, prefix: &str, limit: usize) -> Vec<Term> {
-        Source::terms_with_prefix(&StoreSource(self.store), prefix, limit)
+    async fn terms_with_prefix(&mut self, prefix: &str, limit: usize) -> Vec<Term> {
+        StoreSource(&mut *self.read)
+            .terms_with_prefix(prefix, limit)
+            .await
     }
 
-    fn listed(&self, filter: &Filter, page: PageReq, now: Timestamp) -> Vec<ThreadSummary> {
-        Source::listed(&StoreSource(self.store), &self.narrow(filter), page, now)
+    async fn listed(&mut self, filter: &Filter, page: PageReq, now: Timestamp) -> Vec<ThreadSummary> {
+        let narrowed = self.narrow(filter);
+        StoreSource(&mut *self.read)
+            .listed(&narrowed, page, now)
+            .await
     }
 
-    fn top(
-        &self,
+    async fn top(
+        &mut self,
         filter: &Filter,
         k: usize,
         window: &[ThreadId],
         now: Timestamp,
     ) -> Vec<(ThreadSummary, f64)> {
-        Source::top(
-            &StoreSource(self.store),
-            &self.narrow(filter),
-            k,
-            window,
-            now,
-        )
+        let narrowed = self.narrow(filter);
+        StoreSource(&mut *self.read)
+            .top(&narrowed, k, window, now)
+            .await
     }
 }
