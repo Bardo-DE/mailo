@@ -11,6 +11,9 @@ rust-version.workspace = true
 mail-domain.workspace = true
 # The decisions rows are read into (`accounts::as_chosen`).
 mail-logic.workspace = true
+# What names a key or a certificate (fingerprints, key ids, Autocrypt's preference): kept as the
+# upper-case hex text it prints as.
+email-crypto.workspace = true
 jiff.workspace = true
 # A blob is named by its hash; a file of it is named by the hash in hex.
 blake3.workspace = true

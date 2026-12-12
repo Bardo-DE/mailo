@@ -659,7 +659,7 @@ CREATE TABLE pgp_key_uid (
 -- The key an address announced by Autocrypt, and the one gossiped about it.
 CREATE TABLE autocrypt_peer (
   address     TEXT PRIMARY KEY,
-  last_seen   INTEGER NOT NULL,
+  last_seen   INTEGER,                   -- NULL: known only by gossip
   autocrypt_timestamp INTEGER,
   key         TEXT REFERENCES pgp_key(fingerprint) ON DELETE SET NULL,
   prefer_encrypt TEXT NOT NULL CHECK (prefer_encrypt IN ('no_preference','mutual')),

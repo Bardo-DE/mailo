@@ -19,6 +19,7 @@ mod fixture;
 pub mod folder;
 pub mod history;
 pub mod junk;
+pub mod key;
 pub mod label;
 mod migrate;
 pub mod rule;

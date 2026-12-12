@@ -5697,6 +5697,7 @@ version = "0.1.0"
 dependencies = [
  "bitflags 2.13.2",
  "blake3",
+ "email-crypto",
  "hex",
  "jiff",
  "mail-domain",

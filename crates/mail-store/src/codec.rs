@@ -3,8 +3,8 @@
 
 use jiff::Timestamp;
 use mail_domain::{
-    Address, BlobHash, EmailAddress, Holds, Hue, IsDefault, LabelOrigin, MailboxRole, SpecialUse,
-    Subscription,
+    Address, BlobHash, EmailAddress, Holds, Hue, IsDefault, KeySource, KeyTrust, LabelOrigin,
+    MailboxRole, SecretHeld, SpecialUse, Subscription,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -255,6 +255,104 @@ impl Word for mail_domain::Judged {
         (mail_domain::Judged::Spam, "spam"),
         (mail_domain::Judged::Ham, "ham"),
     ];
+}
+
+// -- key: OpenPGP keys, Autocrypt peers and S/MIME certificates ------------------------------
+
+impl Word for KeySource {
+    const KIND: &'static str = "key source";
+    const WORDS: &'static [(Self, &'static str)] = &[
+        (KeySource::Generated, "generated"),
+        (KeySource::Imported, "imported"),
+        (KeySource::Wkd, "wkd"),
+        (KeySource::Autocrypt, "autocrypt"),
+        (KeySource::Gossip, "gossip"),
+    ];
+}
+
+impl Word for mail_domain::CertSource {
+    const KIND: &'static str = "certificate source";
+    const WORDS: &'static [(Self, &'static str)] = &[
+        (mail_domain::CertSource::Identity, "identity"),
+        (mail_domain::CertSource::Imported, "imported"),
+        (mail_domain::CertSource::Received, "received"),
+    ];
+}
+
+impl Word for KeyTrust {
+    const KIND: &'static str = "key trust";
+    const WORDS: &'static [(Self, &'static str)] = &[
+        (KeyTrust::Unverified, "unverified"),
+        (KeyTrust::Verified, "verified"),
+    ];
+}
+
+impl Word for SecretHeld {
+    const KIND: &'static str = "secret held";
+    const WORDS: &'static [(Self, &'static str)] =
+        &[(SecretHeld::Absent, "absent"), (SecretHeld::Held, "held")];
+}
+
+impl Word for email_crypto::openpgp::autocrypt::PreferEncrypt {
+    const KIND: &'static str = "prefer-encrypt";
+    const WORDS: &'static [(Self, &'static str)] = &[
+        (
+            email_crypto::openpgp::autocrypt::PreferEncrypt::NoPreference,
+            "no_preference",
+        ),
+        (
+            email_crypto::openpgp::autocrypt::PreferEncrypt::Mutual,
+            "mutual",
+        ),
+    ];
+}
+
+/// An OpenPGP fingerprint as stored: upper-case hex.
+pub(crate) fn pgp_fingerprint_text(fingerprint: email_crypto::openpgp::Fingerprint) -> String {
+    fingerprint.to_string()
+}
+
+/// An OpenPGP fingerprint read back from its hex.
+pub(crate) fn pgp_fingerprint_from(
+    text: &str,
+) -> Result<email_crypto::openpgp::Fingerprint, DecodeError> {
+    text.parse().map_err(|_| DecodeError::Word {
+        kind: "OpenPGP fingerprint",
+        word: text.to_owned(),
+    })
+}
+
+/// An OpenPGP key id as stored: upper-case hex.
+pub(crate) fn key_id_text(id: email_crypto::openpgp::KeyId) -> String {
+    id.to_string()
+}
+
+/// An OpenPGP key id read back from its hex.
+pub(crate) fn key_id_from(text: &str) -> Result<email_crypto::openpgp::KeyId, DecodeError> {
+    text.parse().map_err(|_| DecodeError::Word {
+        kind: "OpenPGP key id",
+        word: text.to_owned(),
+    })
+}
+
+/// An S/MIME certificate fingerprint as stored: upper-case hex of the SHA-256 of the DER.
+pub(crate) fn cert_fingerprint_text(fingerprint: email_crypto::smime::Fingerprint) -> String {
+    fingerprint.to_string()
+}
+
+/// An S/MIME certificate fingerprint read back from its hex.
+pub(crate) fn cert_fingerprint_from(
+    text: &str,
+) -> Result<email_crypto::smime::Fingerprint, DecodeError> {
+    text.parse().map_err(|_| DecodeError::Word {
+        kind: "certificate fingerprint",
+        word: text.to_owned(),
+    })
+}
+
+/// An address as it is matched: trimmed and lower-cased, as `pgp_key_email` and friends keep it.
+pub(crate) fn address_key(address: &str) -> String {
+    address.trim().to_ascii_lowercase()
 }
 
 #[cfg(test)]

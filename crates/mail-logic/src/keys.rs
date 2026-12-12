@@ -4,7 +4,9 @@
 //! these functions take, inside the transaction the message is written in, and writes what they
 //! return.
 
-use mail_domain::{AutocryptPeer, PgpKey, Sighting, SmimeCert, autocrypt};
+use std::cmp::Reverse;
+
+use mail_domain::{AutocryptPeer, KeyTrust, PgpKey, Sighting, SmimeCert, autocrypt};
 
 /// The rows an Autocrypt sighting asks to be written.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -52,10 +54,116 @@ pub fn cert_changed(was: Option<&SmimeCert>, now: &SmimeCert) -> bool {
     was.is_none_or(|was| was.chain != now.chain || was.emails != now.emails)
 }
 
+/// A recipient's keys, best first: one the user verified, then by how it arrived
+/// ([`mail_domain::KeySource::rank`]), then the most recently seen, then by fingerprint so the
+/// order is total.
+pub fn preferred_keys(mut keys: Vec<PgpKey>) -> Vec<PgpKey> {
+    keys.sort_by_key(|key| {
+        (
+            Reverse(key.trust == KeyTrust::Verified),
+            Reverse(key.source.rank()),
+            Reverse(key.last_seen),
+            key.fingerprint,
+        )
+    });
+    keys
+}
+
+/// An address's certificates, best first: one the user trusts, then by how it arrived
+/// ([`mail_domain::CertSource::rank`]), then the one valid longest, then the most recently seen,
+/// then by fingerprint so the order is total.
+pub fn preferred_certs(mut certs: Vec<SmimeCert>) -> Vec<SmimeCert> {
+    certs.sort_by_key(|cert| {
+        (
+            Reverse(cert.trust == KeyTrust::Verified),
+            Reverse(cert.source.rank()),
+            Reverse(cert.not_after),
+            Reverse(cert.last_seen),
+            cert.fingerprint,
+        )
+    });
+    certs
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use mail_domain::testing::at;
+
+    fn key(byte: u8, source: mail_domain::KeySource, seen: i64) -> PgpKey {
+        let fingerprint = email_crypto::openpgp::Fingerprint::V4([byte; 20]);
+        PgpKey {
+            fingerprint,
+            key_ids: vec![fingerprint.key_id()],
+            user_ids: Vec::new(),
+            emails: Vec::new(),
+            key: vec![byte],
+            source,
+            first_seen: at(seen),
+            last_seen: at(seen),
+            trust: KeyTrust::Unverified,
+            secret: mail_domain::SecretHeld::Absent,
+            created: None,
+            expires: None,
+        }
+    }
+
+    fn cert(byte: u8, source: mail_domain::CertSource, seen: i64, expires: i64) -> SmimeCert {
+        SmimeCert {
+            fingerprint: email_crypto::smime::Fingerprint::from([byte; 32]),
+            subject: String::new(),
+            issuer: String::new(),
+            serial: String::new(),
+            emails: Vec::new(),
+            not_before: at(0),
+            not_after: at(expires),
+            der: vec![byte],
+            chain: Vec::new(),
+            source,
+            first_seen: at(seen),
+            last_seen: at(seen),
+            trust: KeyTrust::Unverified,
+            secret: mail_domain::SecretHeld::Absent,
+        }
+    }
+
+    #[test]
+    fn keys_come_verified_first_then_by_source_then_newest() {
+        use mail_domain::KeySource::{Autocrypt, Gossip};
+        let verified = PgpKey {
+            trust: KeyTrust::Verified,
+            ..key(4, Gossip, 0)
+        };
+        let order: Vec<u8> = preferred_keys(vec![
+            key(1, Gossip, 90),
+            key(2, Autocrypt, 10),
+            key(3, Autocrypt, 20),
+            verified,
+        ])
+        .iter()
+        .map(|key| key.key[0])
+        .collect();
+        assert_eq!(order, [4, 3, 2, 1]);
+    }
+
+    #[test]
+    fn certificates_come_trusted_first_then_by_source_then_longest_valid_then_newest() {
+        use mail_domain::CertSource::{Imported, Received};
+        let trusted = SmimeCert {
+            trust: KeyTrust::Verified,
+            ..cert(4, Received, 0, 1)
+        };
+        let order: Vec<u8> = preferred_certs(vec![
+            cert(1, Received, 99, 999),
+            cert(2, Imported, 1, 10),
+            cert(3, Imported, 1, 20),
+            trusted,
+        ])
+        .iter()
+        .map(|cert| cert.der[0])
+        .collect();
+        assert_eq!(order, [4, 3, 2, 1]);
+    }
 
     fn sighting(header: bool) -> Sighting {
         Sighting {
