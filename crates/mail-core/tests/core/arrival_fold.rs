@@ -1,19 +1,20 @@
-//! The arrival fold, held to the way arrival was done before it: one operation at a time, each
-//! written to the store before the next was decided, every question asked of the store again.
+//! The arrival fold, held to arriving one operation at a time: each written to the store before
+//! the next is decided, every question asked of the store again.
 //!
-//! [`sequentially`] is that way, kept here as the oracle: the store's own rules path as it stood
-//! (re-read the message after each operation, ask the store where a message is listed, make a
-//! label when a rule names one that is not there, queue and write each operation on its own).
-//! Random rules over random arrivals, some in muted conversations, are run through it and through
+//! [`sequentially`] is that way, kept here as the oracle: the message is re-read after each
+//! operation, the store is asked where a message is listed, a label is made when a rule names one
+//! that is not there, and each operation is queued and written on its own. Random rules over
+//! random arrivals, some in muted conversations, are run through it and through
 //! [`mail_core::arrival::arrive`] on identical stores, and everything either could be seen to do
 //! is compared.
 
 use super::arrival::*;
 use crate::support::account;
 use jiff::Timestamp;
+use mail_core::Store;
+use mail_core::fixtures::{in_read, in_write, seed};
 use mail_domain::rule::{self, one_message};
 use mail_domain::*;
-use mail_store::{SqliteStore, Store, StoreError};
 use proptest::prelude::*;
 
 // ---------------------------------------------------------------------------------------
@@ -29,49 +30,54 @@ struct Ran {
     left: Vec<(MessageId, RuleAction)>,
 }
 
-fn sequentially(
-    store: &SqliteStore,
+/// The message `id`, if the store holds it.
+async fn held(store: &Store, id: MessageId) -> Option<Message> {
+    in_read!(store, |read| mail_core::read::message(&mut read, id)
+        .await
+        .unwrap())
+}
+
+async fn sequentially(
+    store: &Store,
     caps: &AccountCaps,
     arrived: &[MessageId],
     now: Timestamp,
 ) -> Ran {
-    let rules = store.rules(account()).unwrap();
+    let rules = rules(store).await;
     let ordered = rule::ordered(&rules);
     let mut ran = Ran::default();
     for id in arrived {
-        let message = match store.message(*id) {
-            Ok(message) => message,
-            Err(StoreError::NoMessage(_)) => continue,
-            Err(e) => panic!("{e}"),
+        let Some(message) = held(store, *id).await else {
+            continue;
         };
         if message.account != account() || message.mailbox != MailboxRole::Inbox {
             continue;
         }
         if !ordered.is_empty() {
-            rules_over(store, caps, &ordered, message, now, &mut ran);
+            rules_over(store, caps, &ordered, message, now, &mut ran).await;
         }
-        muted(store, caps, *id, now, &mut ran);
+        muted(store, caps, *id, now, &mut ran).await;
     }
     ran
 }
 
-fn muted(store: &SqliteStore, caps: &AccountCaps, id: MessageId, now: Timestamp, ran: &mut Ran) {
-    let Ok(message) = store.message(id) else {
+async fn muted(store: &Store, caps: &AccountCaps, id: MessageId, now: Timestamp, ran: &mut Ran) {
+    let Some(message) = held(store, id).await else {
         return;
     };
-    if store.thread(message.thread).unwrap().summary.mute != Mute::Muted {
+    if thread_mute(store, message.thread).await != Mute::Muted {
         return;
     }
-    ran.queued += perform(store, caps, &Op::SetRead(ReadState::Read), &message, now);
-    let message = store.message(id).unwrap();
+    ran.queued += perform(store, caps, &Op::SetRead(ReadState::Read), &message, now).await;
+    let message = held(store, id).await.unwrap();
     if message.mailbox == MailboxRole::Inbox {
-        ran.queued += perform(store, caps, &Op::Archive, &message, now);
+        ran.queued += perform(store, caps, &Op::Archive, &message, now).await;
     }
     ran.muted.push(id);
 }
 
-fn rules_over(
-    store: &SqliteStore,
+async fn rules_over(
+    store: &Store,
     caps: &AccountCaps,
     rules: &[&Rule],
     mut message: Message,
@@ -80,9 +86,10 @@ fn rules_over(
 ) {
     ran.examined += 1;
     let mut fired = Vec::new();
-    let vips: Vec<mail_domain::EmailAddress> = store
-        .vips()
-        .unwrap()
+    let vips: Vec<mail_domain::EmailAddress> =
+        in_read!(store, |read| mail_store::contact::vips(&mut read)
+            .await
+            .unwrap())
         .iter()
         .map(|vip| vip.address.parse().unwrap())
         .collect();
@@ -92,7 +99,9 @@ fn rules_over(
             Body::Present { text, .. } => text.as_deref(),
             Body::Absent => None,
         };
-        let folders = store.placed(message.id).unwrap();
+        let folders = in_read!(store, |read| mail_core::read::placed(&mut read, message.id)
+            .await
+            .unwrap());
         let sizes = [mail_domain::filter::message_size(&message)];
         let ctx = MatchCtx {
             summary: &summary,
@@ -109,8 +118,7 @@ fn rules_over(
         fired.push(rule.name.clone());
         for action in &rule.actions {
             if action.speaks() {
-                // A message a rule asked to hear of is said once (`speak::carry_out` did that
-                // when it was handed the lot; the fold hands over each once).
+                // A message a rule asked to hear of is said once; the fold hands over each once.
                 let again = *action == RuleAction::Notify
                     && ran.left.contains(&(message.id, RuleAction::Notify));
                 if !again {
@@ -119,10 +127,13 @@ fn rules_over(
                 continue;
             }
             let op = match action {
-                RuleAction::Label(name) => {
-                    Op::Label(label_named(store, name, LabelOrigin::User), Membership::In)
+                RuleAction::Label(name) => Op::Label(
+                    label_named(store, name, LabelOrigin::User).await,
+                    Membership::In,
+                ),
+                RuleAction::File(path) => {
+                    Op::File(label_named(store, path, LabelOrigin::Provider).await)
                 }
-                RuleAction::File(path) => Op::File(label_named(store, path, LabelOrigin::Provider)),
                 RuleAction::Archive => Op::Archive,
                 RuleAction::Trash => Op::Trash,
                 RuleAction::Spam => Op::Spam,
@@ -131,8 +142,8 @@ fn rules_over(
                 RuleAction::MarkUnread => Op::SetRead(ReadState::Unread),
                 _ => continue,
             };
-            ran.queued += perform(store, caps, &op, &message, now);
-            message = store.message(message.id).unwrap();
+            ran.queued += perform(store, caps, &op, &message, now).await;
+            message = held(store, message.id).await.unwrap();
         }
         if rule.after == AfterMatch::Stop {
             break;
@@ -143,8 +154,8 @@ fn rules_over(
     }
 }
 
-fn label_named(store: &SqliteStore, name: &str, origin: LabelOrigin) -> LabelId {
-    let labels = store.labels(account()).unwrap();
+async fn label_named(store: &Store, name: &str, origin: LabelOrigin) -> LabelId {
+    let labels = labels(store).await;
     let found = labels
         .iter()
         .find(|l| l.name == name)
@@ -159,32 +170,44 @@ fn label_named(store: &SqliteStore, name: &str, origin: LabelOrigin) -> LabelId 
         color: None,
         origin,
     };
-    store
-        .apply(
-            account(),
-            &Patch {
-                id: ChangeId::generate(),
-                changes: vec![Change::LabelUpsert(label.clone())],
-            },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
+    let patch = Patch {
+        id: ChangeId::generate(),
+        changes: vec![Change::LabelUpsert(label.clone())],
+    };
+    in_write!(store, |write| mail_core::write::apply(
+        &mut write,
+        &account(),
+        &patch,
+        jiff::Timestamp::now()
+    )
+    .await
+    .unwrap());
     label.id
 }
 
-fn perform(
-    store: &SqliteStore,
+async fn perform(
+    store: &Store,
     caps: &AccountCaps,
     op: &Op,
     message: &Message,
     now: Timestamp,
 ) -> usize {
-    let thread = store.thread(message.thread).unwrap();
-    let messages: Vec<Message> = thread
-        .messages
-        .iter()
-        .map(|id| store.message(*id).unwrap())
-        .collect();
+    let (thread, messages) = in_read!(store, |read| {
+        let thread = mail_core::read::thread(&mut read, message.thread)
+            .await
+            .unwrap()
+            .unwrap();
+        let mut messages = Vec::with_capacity(thread.messages.len());
+        for id in &thread.messages {
+            messages.push(
+                mail_core::read::message(&mut read, *id)
+                    .await
+                    .unwrap()
+                    .unwrap(),
+            );
+        }
+        (thread, messages)
+    });
     let applied = op.apply(
         &Target::Messages(vec![message.id]),
         &thread,
@@ -196,13 +219,10 @@ fn perform(
         return 0;
     }
     let commit = applied.into_commit(message.account.clone(), now, true);
-    store
-        .commit(&commit)
-        .unwrap()
-        .queued
-        .iter()
-        .flatten()
-        .count()
+    let written = in_write!(store, |write| mail_core::write::commit(&mut write, &commit)
+        .await
+        .unwrap());
+    written.queued.iter().flatten().count()
 }
 
 // ---------------------------------------------------------------------------------------
@@ -315,12 +335,18 @@ fn thread_id(n: usize) -> ThreadId {
     ThreadId::from_uuid(uuid::Uuid::from_u128(0x7100 + n as u128))
 }
 
+/// How mail that has arrived is acted on.
+#[derive(Debug, Clone, Copy)]
+enum Way {
+    /// One operation at a time, each written before the next is decided.
+    Sequentially,
+    /// The arrival fold.
+    Fold,
+}
+
 /// The scenario set up in a fresh store, and arrived: by `way`.
-fn run(
-    scenario: &Scenario,
-    way: impl FnOnce(&SqliteStore, &AccountCaps, &[MessageId], Timestamp) -> Ran,
-) -> Seen {
-    let (store, raw) = fixture();
+async fn run(scenario: &Scenario, way: Way) -> Seen {
+    let (_dir, store, raw) = fixture().await;
     for (n, spec) in scenario.rules.iter().enumerate() {
         let mut r = rule(
             n as u32 + 1,
@@ -332,7 +358,7 @@ fn run(
         if spec.stop {
             r.after = AfterMatch::Stop;
         }
-        store.put_rule(&r).unwrap();
+        put_rule(&store, &r).await;
     }
     let caps = if scenario.gmail { gmail() } else { folders() };
     // The conversations exist before the mail under test: one earlier message in each.
@@ -345,12 +371,10 @@ fn run(
             m
         })
         .collect();
-    store
-        .ingest(account(), ingest(older), jiff::Timestamp::now())
-        .unwrap();
+    ingested(&store, older).await;
     for (t, muted) in scenario.muted.iter().enumerate() {
         if *muted {
-            set_mute(&store, thread_id(t), Mute::Muted);
+            set_mute(&store, thread_id(t), Mute::Muted).await;
         }
     }
     let fresh: Vec<Fetched> = scenario
@@ -369,49 +393,50 @@ fn run(
             m
         })
         .collect();
-    let new = arrived(
-        &store
-            .ingest(account(), ingest(fresh), jiff::Timestamp::now())
-            .unwrap(),
-    );
-    let ran = way(&store, &caps, &new, at(500));
+    let new = arrived(&ingested(&store, fresh).await);
+    let ran = match way {
+        Way::Sequentially => sequentially(&store, &caps, &new, at(500)).await,
+        Way::Fold => fold(&store, &caps, &new, at(500)).await,
+    };
 
-    let mut ids: Vec<MessageId> = store_ids(&store);
+    let mut ids: Vec<MessageId> = seed::message_ids(&store, &account()).await;
     ids.sort();
-    let mut labels: Vec<(String, LabelOrigin)> = store
-        .labels(account())
-        .unwrap()
+    let mut labels: Vec<(String, LabelOrigin)> = labels(&store)
+        .await
         .into_iter()
         .map(|l| (l.name, l.origin))
         .collect();
     labels.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut states = Vec::with_capacity(ids.len());
+    for id in &ids {
+        states.push(state(&store, *id).await);
+    }
+    let mut muted = Vec::with_capacity(2);
+    for t in 0..2 {
+        muted.push(thread_mute(&store, thread_id(t)).await);
+    }
     Seen {
         ran,
-        states: ids.iter().map(|id| state(&store, *id)).collect(),
-        ops: outbox(&store),
+        states,
+        ops: outbox(&store).await,
         labels,
-        muted: (0..2)
-            .map(|t| store.thread(thread_id(t)).unwrap().summary.mute)
-            .collect(),
+        muted,
     }
 }
 
-fn store_ids(store: &SqliteStore) -> Vec<MessageId> {
-    mail_store::testing::message_ids(store)
-}
-
-fn fold(store: &SqliteStore, caps: &AccountCaps, arrived: &[MessageId], now: Timestamp) -> Ran {
+async fn fold(store: &Store, caps: &AccountCaps, arrived: &[MessageId], now: Timestamp) -> Ran {
     use mail_logic::arrival::ArrivalEffect;
-    let ran = mail_core::arrival::arrive(
-        store,
+    let ran = in_write!(store, |write| mail_core::arrival::arrive(
+        &mut write,
         &account(),
         true,
         caps,
         arrived,
         mail_logic::junk::Policy::default(),
-        now,
+        now
     )
-    .unwrap();
+    .await
+    .unwrap());
     Ran {
         acted: ran.acted,
         queued: ran.queued,
@@ -435,8 +460,13 @@ proptest! {
     /// caller as the sequential way did.
     #[test]
     fn the_fold_does_what_arriving_one_operation_at_a_time_did(scenario in scenario()) {
-        let before = run(&scenario, sequentially);
-        let after = run(&scenario, fold);
+        // The runtime is the test's own: proptest runs a plain function.
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let before = runtime.block_on(run(&scenario, Way::Sequentially));
+        let after = runtime.block_on(run(&scenario, Way::Fold));
         prop_assert_eq!(&after.ran, &before.ran);
         prop_assert_eq!(&after.states, &before.states);
         prop_assert_eq!(&after.ops, &before.ops);

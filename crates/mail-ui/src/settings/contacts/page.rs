@@ -85,14 +85,10 @@ fn initial(name: &str) -> char {
         .unwrap_or('?')
 }
 
-/// A card's face: its photo when it has one written in, else its initial on its address's hue.
-fn face(card: &PersonCard, size: AvatarSize) -> RowLeading {
+/// A card's face: its `photo` when it has one written in, else its initial on its address's hue.
+fn face(card: &PersonCard, photo: Option<String>, size: AvatarSize) -> RowLeading {
     let address = card.addresses.first().cloned().unwrap_or_default();
-    match card
-        .addresses
-        .first()
-        .and_then(|a| book::photo(&client(), a))
-    {
+    match photo {
         Some(src) => RowLeading::Element(rsx! {
             img { class: "contact-photo", "data-size": "row", src: "{src}", alt: "" }
         }),
@@ -110,14 +106,34 @@ fn face(card: &PersonCard, size: AvatarSize) -> RowLeading {
 pub fn Contacts(shell: Signal<Shell>) -> Element {
     let edits = use_signal(|| 0u64);
     let path = shell.read().contacts_pane.clone();
+    // The name of the card or group on top, read again with each write and each change.
+    let named = use_resource(move || {
+        let _ = edits();
+        let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::CONTACTS);
+        let top = shell.read().contacts_pane.current().clone();
+        async move {
+            let client = client();
+            let name = match &top {
+                ContactsPage::Person(id) => {
+                    book::card(&client, id).await.map(|card| card.name)
+                }
+                ContactsPage::Group(id) => {
+                    book::group(&client, id).await.map(|group| group.name)
+                }
+                ContactsPage::List | ContactsPage::NewPerson => None,
+            };
+            (top, name)
+        }
+    });
     let title = use_callback(move |page: ContactsPage| match page {
         ContactsPage::List => copy::titles::CONTACTS.to_owned(),
-        ContactsPage::Person(id) => book::card(&client(), &id)
-            .map(|card| card.name)
-            .unwrap_or_default(),
         ContactsPage::NewPerson => copy::controls::NEW_CONTACT.to_owned(),
-        ContactsPage::Group(id) => book::group(&client(), &id)
-            .map(|group| group.name)
+        ContactsPage::Person(_) | ContactsPage::Group(_) => named
+            .read()
+            .clone()
+            .filter(|(top, _)| *top == page)
+            .and_then(|(_, name)| name)
+            // A page not read yet, or whose card is gone, has no name to give.
             .unwrap_or_default(),
     });
     let page = use_callback(move |page: ContactsPage| match page {
@@ -146,15 +162,28 @@ fn ContactList(shell: Signal<Shell>, edits: Signal<u64>) -> Element {
     // The store is asked once the box has been still, not once per keystroke; a write
     // elsewhere on the pane (`edits`) lists again.
     let quiet = use_debounced_text(filter);
-    let found = use_memo(move || {
+    let found = use_resource(move || {
         let _ = edits();
-        book::cards(&client(), &quiet.settled.read().text)
+        let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::CONTACTS);
+        let text = quiet.settled.read().text.clone();
+        async move {
+            let client = client();
+            let mut cards = Vec::new();
+            for card in book::cards(&client, &text).await {
+                let photo = match card.addresses.first() {
+                    Some(address) => book::photo(&client, address).await,
+                    None => None,
+                };
+                cards.push((card, photo));
+            }
+            (cards, book::every_group(&client).await)
+        }
     });
-    let cards = found.read().clone();
-    let client = client();
+    // Nothing is listed until the first read is in.
+    let (cards, every_group) = found.read().clone().unwrap_or_default();
     let people: Vec<ListItem<String>> = cards
-        .iter()
-        .map(|card| {
+        .into_iter()
+        .map(|(card, photo)| {
             let page = ContactsPage::Person(card.id.clone());
             let id = row_id(&page).unwrap_or_default();
             let name = card.name.clone();
@@ -164,7 +193,7 @@ fn ContactList(shell: Signal<Shell>, edits: Signal<u64>) -> Element {
                 name.clone(),
                 rsx! {
                     Row {
-                        leading: face(card, AvatarSize::Size28),
+                        leading: face(&card, photo, AvatarSize::Size28),
                         title: name.clone(),
                         detail: address.filter(|a| *a != name).map(TextLine::from),
                         accessory: Accessory::Chevron,
@@ -197,7 +226,7 @@ fn ContactList(shell: Signal<Shell>, edits: Signal<u64>) -> Element {
             }
         },
     )];
-    let groups: Vec<ListItem<String>> = book::every_group(&client)
+    let groups: Vec<ListItem<String>> = every_group
         .into_iter()
         .map(|group| {
             let page = ContactsPage::Group(group.id.clone());
@@ -278,13 +307,15 @@ fn ContactList(shell: Signal<Shell>, edits: Signal<u64>) -> Element {
 
 /// New Group: a group of nobody, named as the row is, and its page pushed to name it and fill it.
 fn make_group(shell: Signal<Shell>, mut edits: Signal<u64>) {
-    match book::new_group(&client(), copy::controls::NEW_GROUP) {
-        Ok(group) => {
-            edits += 1;
-            push(shell, ContactsPage::Group(group.id));
+    spawn(async move {
+        match book::new_group(&client(), copy::controls::NEW_GROUP).await {
+            Ok(group) => {
+                edits += 1;
+                push(shell, ContactsPage::Group(group.id));
+            }
+            Err(why) => tell(why, Follow::Nothing),
         }
-        Err(why) => tell(why, Follow::Nothing),
-    }
+    });
 }
 
 /// Whether a card's page is asking before the card is deleted.
@@ -308,15 +339,36 @@ fn typed_into(lines: &mut Vec<String>, at: usize, typed: String) {
 /// kept by Save; a new card's (`id` none) by Add Contact.
 #[component]
 fn CardPage(shell: Signal<Shell>, edits: Signal<u64>, id: Option<CardId>) -> Element {
-    let mut draft = use_signal({
+    let read = use_resource({
         let id = id.clone();
-        move || match &id {
-            Some(id) => book::details(&client(), id),
-            None => Details::default(),
+        move || {
+            let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::CONTACTS);
+            let id = id.clone();
+            async move {
+                let client = client();
+                match &id {
+                    Some(id) => (
+                        book::details(&client, id).await,
+                        book::card(&client, id).await,
+                    ),
+                    None => (Details::default(), None),
+                }
+            }
+        }
+    });
+    // The draft starts as the card is kept, once read; the fields are the person's from then on.
+    let mut draft = use_signal(Details::default);
+    let mut started = use_signal(|| false);
+    use_effect(move || {
+        if let Some((details, _)) = read.read().clone()
+            && !*started.peek()
+        {
+            started.set(true);
+            draft.set(details);
         }
     });
     let mut deleting = use_signal(|| Deleting::Showing);
-    let held = id.as_ref().and_then(|id| book::card(&client(), id));
+    let held = read.read().clone().and_then(|(_, card)| card);
     let local = held
         .as_ref()
         .is_some_and(|card| card.home == GroupHome::Local);
@@ -544,26 +596,32 @@ fn choose_photo(mut draft: Signal<Details>) {
 /// Keep the draft as `id`'s card, or as a new one, and say only a failure. A new card's page
 /// goes back to the list, which shows it.
 fn keep(shell: Signal<Shell>, mut edits: Signal<u64>, id: Option<&CardId>, draft: &Details) {
-    match book::keep_card(&client(), id, draft) {
-        Ok(_) => {
-            edits += 1;
-            if id.is_none() {
-                back(shell);
+    let (id, draft) = (id.cloned(), draft.clone());
+    spawn(async move {
+        match book::keep_card(&client(), id.as_ref(), &draft).await {
+            Ok(_) => {
+                edits += 1;
+                if id.is_none() {
+                    back(shell);
+                }
             }
+            Err(why) => tell(why, Follow::Nothing),
         }
-        Err(why) => tell(why, Follow::Nothing),
-    }
+    });
 }
 
 /// Delete a card and go back to the list.
 fn forget(shell: Signal<Shell>, mut edits: Signal<u64>, id: &CardId) {
-    match book::forget_card(&client(), id) {
-        Ok(()) => {
-            edits += 1;
-            back(shell);
+    let id = id.clone();
+    spawn(async move {
+        match book::forget_card(&client(), &id).await {
+            Ok(()) => {
+                edits += 1;
+                back(shell);
+            }
+            Err(why) => tell(why, Follow::Nothing),
         }
-        Err(why) => tell(why, Follow::Nothing),
-    }
+    });
 }
 
 /// A group's page: its name, its members each with Remove, a field to add more, and Delete
@@ -571,31 +629,56 @@ fn forget(shell: Signal<Shell>, mut edits: Signal<u64>, id: &CardId) {
 #[component]
 fn GroupPage(shell: Signal<Shell>, edits: Signal<u64>, id: GroupId) -> Element {
     // Read, so each write here draws the group again.
-    let _ = edits();
-    let mut adding = use_signal(String::new);
-    let mut deleting = use_signal(|| Deleting::Showing);
-    let mut named = use_signal({
+    let read = use_resource({
         let id = id.clone();
         move || {
-            book::group(&client(), &id)
-                .map(|group| group.name)
-                .unwrap_or_default()
+            let _ = edits();
+            let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::CONTACTS);
+            let id = id.clone();
+            async move {
+                let client = client();
+                match book::group(&client, &id).await {
+                    Some(group) => {
+                        let members = book::members(&client, &group).await;
+                        Some((group, members))
+                    }
+                    None => None,
+                }
+            }
         }
     });
-    let client = client();
-    let Some(group) = book::group(&client, &id) else {
-        // Deleted from elsewhere while the page was shown.
+    let mut adding = use_signal(String::new);
+    let mut deleting = use_signal(|| Deleting::Showing);
+    // The name field starts as the group is named, once read; the field is the person's from then on.
+    let mut named = use_signal(String::new);
+    let mut started = use_signal(|| false);
+    use_effect(move || {
+        if let Some(Some((group, _))) = read.read().clone()
+            && !*started.peek()
+        {
+            started.set(true);
+            named.set(group.name);
+        }
+    });
+    // Nothing is drawn until the group is read; a group gone from elsewhere draws nothing either.
+    let Some(Some((group, listed))) = read.read().clone() else {
         return rsx! {};
     };
     let local = group.home == GroupHome::Local;
     let name = group.name.clone();
-    let members: Vec<ListItem<String>> = book::members(&client, &group)
+    let members: Vec<ListItem<String>> = listed
         .into_iter()
         .map(|(uri, said)| {
             let remove = EventHandler::new({
                 let (id, uri) = (id.clone(), uri.clone());
                 move |()| {
-                    write(edits, |client| book::remove_member(client, &id, &uri));
+                    let (id, uri) = (id.clone(), uri.clone());
+                    spawn(async move {
+                        write(edits, |client| async move {
+                            book::remove_member(&client, &id, &uri).await
+                        })
+                        .await;
+                    });
                 }
             });
             ListItem::row(
@@ -622,7 +705,13 @@ fn GroupPage(shell: Signal<Shell>, edits: Signal<u64>, id: GroupId) -> Element {
         move || {
             let typed = named.peek().clone();
             if typed.trim() != name.trim() {
-                write(edits, |client| book::rename_group(client, &id, &typed));
+                let id = id.clone();
+                spawn(async move {
+                    write(edits, |client| async move {
+                        book::rename_group(&client, &id, &typed).await
+                    })
+                    .await;
+                });
             }
         }
     };
@@ -634,9 +723,16 @@ fn GroupPage(shell: Signal<Shell>, edits: Signal<u64>, id: GroupId) -> Element {
             if typed.trim().is_empty() {
                 return;
             }
-            if write(edits, |client| book::add_members(client, &id, &typed)) {
-                adding.set(String::new());
-            }
+            let id = id.clone();
+            spawn(async move {
+                let added = write(edits, |client| async move {
+                    book::add_members(&client, &id, &typed).await
+                })
+                .await;
+                if added {
+                    adding.set(String::new());
+                }
+            });
         }
     };
     let mut add_on_enter = add.clone();
@@ -696,9 +792,16 @@ fn GroupPage(shell: Signal<Shell>, edits: Signal<u64>, id: GroupId) -> Element {
                         let id = id.clone();
                         move |()| {
                             deleting.set(Deleting::Showing);
-                            if write(edits, |client| book::forget_group(client, &id)) {
-                                back(shell);
-                            }
+                            let id = id.clone();
+                            spawn(async move {
+                                let forgotten = write(edits, |client| async move {
+                                    book::forget_group(&client, &id).await
+                                })
+                                .await;
+                                if forgotten {
+                                    back(shell);
+                                }
+                            });
                         }
                     })),
                     AlertButton::new(
@@ -714,8 +817,11 @@ fn GroupPage(shell: Signal<Shell>, edits: Signal<u64>, id: GroupId) -> Element {
 
 /// Make one write of the pane's, move `edits` when it is made, and say why when it is not.
 /// Whether it was made.
-fn write(mut edits: Signal<u64>, made: impl FnOnce(&Client) -> Result<(), String>) -> bool {
-    match made(&client()) {
+async fn write<Fut>(mut edits: Signal<u64>, made: impl FnOnce(Client) -> Fut) -> bool
+where
+    Fut: std::future::Future<Output = Result<(), String>>,
+{
+    match made(client()).await {
         Ok(()) => {
             edits += 1;
             true

@@ -13,7 +13,7 @@ use mail_logic::invite::{repeats_words, say_when};
 use mail_logic::when::HourCycle;
 use std::path::PathBuf;
 
-use super::{SqliteStore, Store};
+use super::Store;
 use mail_os::said::invite::{said, word};
 
 /// `mailo invite …`.
@@ -181,16 +181,19 @@ pub fn render(
 }
 
 /// Run `mailo invite …`.
-pub fn run(
-    store: &SqliteStore,
+pub async fn run(
+    store: &Store,
     command: &InviteCommand,
     now: Timestamp,
     clock: HourCycle,
 ) -> Result<String, CoreError> {
     match &command.action {
         InviteAction::Show => {
-            let message = store.message(command.message)?;
-            match mail_core::invite::state(store, &message)? {
+            let message = super::stored_message(store, command.message).await?;
+            let mut read = store.read().await?;
+            let state = mail_core::invite::state(&mut read, &message).await?;
+            drop(read);
+            match state {
                 InviteState::Shown { invite, answered } => Ok(render(
                     &invite,
                     answered.as_ref(),
@@ -205,17 +208,22 @@ pub fn run(
             attendance,
             comment,
         } => {
+            let mut write = store.write().await?;
             let answered = mail_core::invite::answer(
-                store,
+                &mut write,
                 command.message,
                 *attendance,
                 comment.as_deref(),
                 now,
-            )?;
+            )
+            .await?;
+            write.commit().await?;
             Ok(said(&answered))
         }
         InviteAction::Ics(path) => {
-            let bytes = mail_core::invite::export(store, command.message)?;
+            let mut read = store.read().await?;
+            let bytes = mail_core::invite::export(&mut read, command.message).await?;
+            drop(read);
             std::fs::write(path, &bytes).map_err(CoreError::at(path))?;
             Ok(format!("wrote {}\n", path.display()))
         }

@@ -22,7 +22,12 @@ use email_headers::MailtoUri;
 use mail_core::client::Client;
 use mail_domain::AccountId;
 use mail_domain::{DraftId, ThreadId};
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
+
+/// A future an ask answers with, boxed so that [`Ask`] stays one trait object.
+pub type Answer<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// Something a person or another program asks the window to open.
 pub trait Ask: Send + Sync + std::fmt::Debug {
@@ -34,8 +39,8 @@ pub trait Ask: Send + Sync + std::fmt::Debug {
 
     /// The account whose mail this shows, to arrive in a Space that holds it. `None` names no
     /// account, and keeps the window in the Space it is in.
-    fn account(&self, _client: &Client) -> Option<AccountId> {
-        None
+    fn account<'a>(&'a self, _client: &'a Client) -> Answer<'a, Option<AccountId>> {
+        Box::pin(std::future::ready(None))
     }
 
     /// What the ask is, for whoever acts on it.
@@ -151,10 +156,12 @@ fn thread_after(uri: &str, prefix: &str) -> Option<ThreadId> {
 /// The account `thread` is in, as the client has it: `None` for a conversation it does not have
 /// (deleted since the banner, or never this Profile's). It is still opened, where the window is,
 /// and the reader says what it can.
-fn account_of_thread(client: &Client, thread: ThreadId) -> Option<AccountId> {
+async fn account_of_thread(client: &Client, thread: ThreadId) -> Option<AccountId> {
     client
         .stored()
         .thread(thread)
+        .await
+        // A conversation the client cannot read has no account to arrive in; the reader says why.
         .ok()
         .map(|thread| thread.summary.account)
 }
@@ -182,8 +189,8 @@ impl Ask for Thread {
         vec!["open".to_owned(), self.0.to_string()]
     }
 
-    fn account(&self, client: &Client) -> Option<AccountId> {
-        account_of_thread(client, self.0)
+    fn account<'a>(&'a self, client: &'a Client) -> Answer<'a, Option<AccountId>> {
+        Box::pin(account_of_thread(client, self.0))
     }
 
     fn kind(&self) -> Kind<'_> {
@@ -214,8 +221,8 @@ impl Ask for Reply {
         vec!["open".to_owned(), "--reply".to_owned(), self.0.to_string()]
     }
 
-    fn account(&self, client: &Client) -> Option<AccountId> {
-        account_of_thread(client, self.0)
+    fn account<'a>(&'a self, client: &'a Client) -> Answer<'a, Option<AccountId>> {
+        Box::pin(account_of_thread(client, self.0))
     }
 
     fn kind(&self) -> Kind<'_> {
@@ -251,8 +258,8 @@ impl Ask for Archive {
         ]
     }
 
-    fn account(&self, client: &Client) -> Option<AccountId> {
-        account_of_thread(client, self.0)
+    fn account<'a>(&'a self, client: &'a Client) -> Answer<'a, Option<AccountId>> {
+        Box::pin(account_of_thread(client, self.0))
     }
 
     fn kind(&self) -> Kind<'_> {
@@ -285,8 +292,8 @@ impl Ask for Inbox {
         vec!["open".to_owned(), "--inbox".to_owned(), self.0.to_string()]
     }
 
-    fn account(&self, _client: &Client) -> Option<AccountId> {
-        Some(self.0.clone())
+    fn account<'a>(&'a self, _client: &'a Client) -> Answer<'a, Option<AccountId>> {
+        Box::pin(std::future::ready(Some(self.0.clone())))
     }
 
     fn kind(&self) -> Kind<'_> {
@@ -335,14 +342,15 @@ impl Mailto {
     ///
     /// From the first sending account, as the window's Compose does (`ui::ops::start_new`): the
     /// composer shows who it is from and lets that be changed before anything is sent.
-    pub fn draft(&self, client: &Client, now: jiff::Timestamp) -> Result<DraftId, String> {
-        let account = match client.compose().sending_accounts().first() {
+    pub async fn draft(&self, client: &Client, now: jiff::Timestamp) -> Result<DraftId, String> {
+        let account = match client.compose().sending_accounts().await.first() {
             Some((_, id)) => id.clone(),
-            None => client.compose().account_for(None)?,
+            None => client.compose().account_for(None).await?,
         };
         client
             .compose()
             .draft_mailto(account, &self.link, now)
+            .await
             .map(|draft| draft.id)
             .map_err(String::from)
     }

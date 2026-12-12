@@ -228,16 +228,20 @@ fn AddAccountShell(wiring: Wiring, prefill: Option<String>, join: Join) -> Eleme
         let Some(ended) = finished() else { return };
         // Nothing is left to draw (and nothing typed is kept) while the window goes.
         sheet.set(Sheet::default());
-        if ended == Ended::Added
-            && let Some(account) = added_to
-                .take()
-                .and_then(|address| mail_ui_kit::add_account::account_at(&address))
-        {
-            mail_ui_kit::add_account::into_scope(&mut spaces, account, join);
-        }
-        if let Some(handle) = &handle {
-            handle.close();
-        }
+        let address = (ended == Ended::Added)
+            .then(|| added_to.take())
+            .flatten();
+        let handle = handle.clone();
+        spawn(async move {
+            if let Some(address) = address
+                && let Some(account) = mail_ui_kit::add_account::account_at(&address).await
+            {
+                mail_ui_kit::add_account::into_scope(&mut spaces, account, join);
+            }
+            if let Some(handle) = &handle {
+                handle.close();
+            }
+        });
     });
 
     let step = map::step_of(&sheet.read()).map(|step| step.said(added.said()));

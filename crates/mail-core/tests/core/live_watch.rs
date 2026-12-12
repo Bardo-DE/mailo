@@ -8,15 +8,18 @@
 use crate::support::{account, now};
 use account_core::Credential;
 use account_core::SecretText;
+use mail_core::Store;
+use mail_core::fixtures::{in_write, seed};
 use mail_core::secrets::ClientRegistry;
 use mail_core::sync::live::{self, Heard};
 use mail_domain::AccountId;
 use mail_domain::*;
-use mail_store::SqliteStore;
+use mail_store::account::{self, NewAccount};
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
 
 /// What the scripted server does when the client asks to idle.
@@ -104,8 +107,9 @@ fn session(sock: std::net::TcpStream, idling: Idling, login: Login) {
     }
 }
 
-fn configured(port: u16, watch: WatchMode) -> Arc<SqliteStore> {
-    let store = Arc::new(mail_store::testing::in_memory());
+async fn configured(port: u16, watch: WatchMode) -> (TempDir, Arc<Store>) {
+    let (dir, store) = seed::open().await;
+    let store = Arc::new(store);
     let plan = AccountPlan {
         address: "ada@example.test".to_owned(),
         incoming: Incoming::Imap(Endpoint {
@@ -124,9 +128,18 @@ fn configured(port: u16, watch: WatchMode) -> Arc<SqliteStore> {
         },
         identities: Vec::new(),
     };
-    mail_store::testing::seed_account_plan(&store, account(), "ada@example.test", &plan, None);
-    mail_store::testing::seed_caps(&store, account(), &caps(watch), now()).unwrap();
-    store
+    in_write!(store, |write| account::put(
+        &mut write,
+        &NewAccount {
+            id: &account(),
+            plan: &plan,
+            caps: Some(&caps(watch)),
+            at: now(),
+        },
+    )
+    .await
+    .unwrap());
+    (dir, store)
 }
 
 fn secrets() -> mail_core::secrets::Vault {
@@ -140,26 +153,26 @@ fn secrets() -> mail_core::secrets::Vault {
     secrets.clone()
 }
 
-/// A watch running on a thread, and what it has heard so far.
+/// A watch running as a task, and what it has heard so far.
 type Listening = (
-    std::thread::JoinHandle<Result<(), mail_logic::schedule::Lost>>,
+    tokio::task::JoinHandle<Result<(), mail_logic::schedule::Lost>>,
     Arc<Mutex<Vec<Heard>>>,
 );
 
-/// Run the watch on a thread, as the window does; returns what it heard and how it ended.
-fn listening(store: Arc<SqliteStore>, cancel: CancellationToken) -> Listening {
+/// Run the watch as a task, as the window does; returns what it heard and how it ended.
+fn listening(store: Arc<Store>, cancel: CancellationToken) -> Listening {
     listening_with_grace(store, cancel, Duration::from_millis(100))
 }
 
 /// [`listening`], with the grace after which a wait that has not failed counts as established.
 fn listening_with_grace(
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
     cancel: CancellationToken,
     grace: Duration,
 ) -> Listening {
     let heard = Arc::new(Mutex::new(Vec::new()));
     let said = heard.clone();
-    let handle = std::thread::spawn(move || {
+    let handle = tokio::spawn(async move {
         crate::blocking::listen_with(
             store,
             secrets(),
@@ -173,56 +186,62 @@ fn listening_with_grace(
             },
             &|h| said.lock().unwrap().push(h),
         )
+        .await
     });
     (handle, heard)
 }
 
-#[test]
-fn a_refused_sign_in_is_a_loss_that_asks_for_one() {
+#[tokio::test]
+async fn a_refused_sign_in_is_a_loss_that_asks_for_one() {
     let port = server(Idling::Quiet, Login::Refuse);
-    let store = configured(port, WatchMode::Idle);
+    let (_dir, store) = configured(port, WatchMode::Idle).await;
     let rx = CancellationToken::new();
     // "Established" is a wait that outlived its grace, not a login that succeeded. With the
     // others' 100 ms, a loaded CI runner took longer than that to be refused and heard it.
     let (handle, heard) = listening_with_grace(store, rx, Duration::from_secs(30));
 
-    let lost = handle.join().unwrap().expect_err("the server said no");
+    let lost = handle.await.unwrap().expect_err("the server said no");
     assert_eq!(lost.retry, Retry::NeedsReauth, "{lost:?}");
     assert!(heard.lock().unwrap().is_empty(), "never called established");
 }
 
-#[test]
-fn an_account_the_server_cannot_push_to_is_not_watched() {
+#[tokio::test]
+async fn an_account_the_server_cannot_push_to_is_not_watched() {
     // No server at all: it must be refused before anything is connected to.
-    let store = configured(
+    let (_dir, store) = configured(
         1,
         WatchMode::Poll {
             every: Duration::from_secs(300),
         },
-    );
+    )
+    .await;
     let rx = CancellationToken::new();
     let (handle, heard) = listening(store.clone(), rx);
-    let lost = handle.join().unwrap().expect_err("nothing to wait on");
+    let lost = handle.await.unwrap().expect_err("nothing to wait on");
     assert!(matches!(lost.retry, Retry::Fatal), "{lost:?}");
     assert!(heard.lock().unwrap().is_empty());
-    assert!(live::pushing(&store, &crate::support::accounts(&store)).is_empty());
+    assert!(
+        live::pushing(&store, &crate::support::accounts(&store).await)
+            .await
+            .is_empty()
+    );
 }
 
-#[test]
-fn an_idle_account_is_one_that_pushes() {
-    let store = configured(1, WatchMode::Idle);
+#[tokio::test]
+async fn an_idle_account_is_one_that_pushes() {
+    let (_dir, store) = configured(1, WatchMode::Idle).await;
     assert_eq!(
-        live::pushing(&store, &crate::support::accounts(&store)),
+        live::pushing(&store, &crate::support::accounts(&store).await).await,
         [account()]
     );
 }
 
 /// Pushed only while it is checked automatically: an interval the person chose is polled at, and
 /// manually holds no connection.
-#[test]
-fn an_idle_account_checked_on_its_own_terms_is_not_pushed_to() {
+#[tokio::test]
+async fn an_idle_account_checked_on_its_own_terms_is_not_pushed_to() {
     use mail_logic::offline::{Every, Kept};
-    let store = configured(1, WatchMode::Idle);
+    let (_dir, store) = configured(1, WatchMode::Idle).await;
     let table: [(Every, &[AccountId]); 3] = [
         (Every::Automatic, &[account()]),
         (Every::Minutes(15), &[]),
@@ -233,8 +252,10 @@ fn an_idle_account_checked_on_its_own_terms_is_not_pushed_to() {
             kept: Kept::default().with_every(account(), every),
             ..Default::default()
         };
-        let accounts = mail_core::gather::accounts(&store, &settings).unwrap();
-        assert_eq!(live::pushing(&store, &accounts), want, "{every:?}");
+        let accounts = mail_core::gather::accounts(&store, &settings)
+            .await
+            .unwrap();
+        assert_eq!(live::pushing(&store, &accounts).await, want, "{every:?}");
     }
 }
 
@@ -248,50 +269,54 @@ fn caps(watch: WatchMode) -> AccountCaps {
 
 /// Without `NOTIFY`, a followed folder besides the inbox is idled on a connection of its own
 /// where the server's budget allows it, and its news is heard as mail.
-#[test]
-fn a_followed_folder_is_idled_on_its_own_connection_where_there_is_no_notify() {
+#[tokio::test]
+async fn a_followed_folder_is_idled_on_its_own_connection_where_there_is_no_notify() {
     let port = server(Idling::AnnounceIn("Lists"), Login::Accept);
-    let store = configured(port, WatchMode::Idle);
-    follow(&store, "Lists");
-    seed_budget(&store, 4);
+    let (_dir, store) = configured(port, WatchMode::Idle).await;
+    follow(&store, "Lists").await;
+    seed_budget(&store, 4).await;
     let cancel = CancellationToken::new();
     let rx = cancel.clone();
     let (handle, heard) = listening(store, rx);
 
     // The first wait finds there is no NOTIFY and ends at once; the second idles the folder.
-    let heard_mail = (0..100).any(|_| {
-        std::thread::sleep(Duration::from_millis(50));
-        heard.lock().unwrap().contains(&Heard::Mail)
-    });
+    let mut heard_mail = false;
+    for _ in 0..100 {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        if heard.lock().unwrap().contains(&Heard::Mail) {
+            heard_mail = true;
+            break;
+        }
+    }
     assert!(heard_mail, "heard {:?}", heard.lock().unwrap());
     cancel.cancel();
-    assert_eq!(handle.join().unwrap(), Ok(()));
+    assert_eq!(handle.await.unwrap(), Ok(()));
 }
 
 /// The same server and the same folder, with a budget that leaves no connection to spare: the
 /// inbox alone is idled and the folder is left to the interval.
-#[test]
-fn a_budget_with_no_connection_to_spare_watches_the_inbox_alone() {
+#[tokio::test]
+async fn a_budget_with_no_connection_to_spare_watches_the_inbox_alone() {
     let port = server(Idling::AnnounceIn("Lists"), Login::Accept);
-    let store = configured(port, WatchMode::Idle);
-    follow(&store, "Lists");
+    let (_dir, store) = configured(port, WatchMode::Idle).await;
+    follow(&store, "Lists").await;
     let cancel = CancellationToken::new();
     let rx = cancel.clone();
     let (handle, heard) = listening(store, rx);
 
-    std::thread::sleep(Duration::from_millis(1500));
+    tokio::time::sleep(Duration::from_millis(1500)).await;
     assert!(
         !heard.lock().unwrap().contains(&Heard::Mail),
         "a folder was idled past the budget: {:?}",
         heard.lock().unwrap()
     );
     cancel.cancel();
-    assert_eq!(handle.join().unwrap(), Ok(()));
+    assert_eq!(handle.await.unwrap(), Ok(()));
 }
 
 /// How many connections a watch may spare for folders, by what the server allows.
-#[test]
-fn the_extra_connections_follow_the_budget_and_stop_at_the_limit() {
+#[tokio::test]
+async fn the_extra_connections_follow_the_budget_and_stop_at_the_limit() {
     let cases = [
         (0u8, 0usize),
         (1, 0),
@@ -310,27 +335,20 @@ fn the_extra_connections_follow_the_budget_and_stop_at_the_limit() {
     }
 }
 
-fn follow(store: &SqliteStore, path: &str) {
-    use mail_store::Store as _;
-    store
-        .put_folders(
-            account(),
-            vec![Folder {
-                account: account(),
-                path: path.to_owned(),
-                delimiter: Some('/'),
-                special: None,
-                subscription: Subscription::Subscribed,
-                holds: Holds::Mail,
-            }],
-        )
-        .unwrap();
+async fn follow(store: &Store, path: &str) {
+    seed::folders(store, &account(), &[path]).await;
 }
 
-fn seed_budget(store: &SqliteStore, max: u8) {
+async fn seed_budget(store: &Store, max: u8) {
     let caps = AccountCaps {
         connections: ConnectionBudget { max },
         ..caps(WatchMode::Idle)
     };
-    mail_store::testing::seed_caps(store, account(), &caps, now()).unwrap();
+    in_write!(store, |write| account::put_caps(
+        &mut write,
+        &account(),
+        &caps
+    )
+    .await
+    .unwrap());
 }

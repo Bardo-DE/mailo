@@ -37,16 +37,19 @@ impl std::fmt::Debug for Windows {
 /// longer has opens nothing, and so does a window given no [`Windows`].
 pub fn open_in_window(thread: ThreadId) {
     let client = crate::live::client();
-    let Ok(loaded) = client.stored().thread(thread) else {
-        return;
-    };
-    let ask = Ask {
-        thread,
-        title: mail_domain::subject_or_none(&loaded.summary.subject).into_owned(),
-    };
-    if let Some(windows) = try_consume_context::<Windows>() {
-        windows.0.open(ask);
-    }
+    let windows = try_consume_context::<Windows>();
+    spawn(async move {
+        let Ok(loaded) = client.stored().thread(thread).await else {
+            return;
+        };
+        let ask = Ask {
+            thread,
+            title: mail_domain::subject_or_none(&loaded.summary.subject).into_owned(),
+        };
+        if let Some(windows) = windows {
+            windows.0.open(ask);
+        }
+    });
 }
 
 /// What the menu row that opens a conversation in its own window is called.

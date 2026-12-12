@@ -2,6 +2,7 @@
 //! open, what they list, and what a choice does. Every choice is an `mail_logic::editor::` op; nothing here
 //! edits text.
 
+use dioxus::prelude::{ReadableExt, Signal, WritableExt};
 use mail_core::client::Client;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -145,12 +146,21 @@ pub fn query(page: &Page) -> Option<String> {
 /// While the `@` menu is open, ask the contact book for what follows the `@`: the same
 /// question, and so the same people in the same order, as the To and Cc fields. The whole book's
 /// top when nothing follows it yet.
-pub(crate) fn suggest_mention(page: &mut Page, client: &Client) {
-    if !matches!(page.float, Float::Mention { .. }) {
+pub(crate) async fn suggest_mention(mut page: Signal<Page>, client: &Client) {
+    let asked = {
+        let read = page.peek();
+        if !matches!(read.float, Float::Mention { .. }) {
+            return;
+        }
+        query(&read)
+    };
+    let Some(typed) = asked else {
         return;
-    }
-    if let Some(typed) = query(page) {
-        page.people = mail_ui_kit::book::suggest(client, &typed);
+    };
+    let people = mail_ui_kit::book::suggest(client, &typed).await;
+    // What follows the `@` may have moved on while the book was asked: its answer is then stale.
+    if query(&page.peek()).as_deref() == Some(typed.as_str()) {
+        page.write().people = people;
     }
 }
 

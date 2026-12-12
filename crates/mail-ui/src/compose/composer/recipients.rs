@@ -3,6 +3,7 @@
 //! The menu offers the contact groups whose name fits what was typed above the people, and
 //! choosing a group puts each of its members on the message (`contacts::groups`).
 
+use dioxus::prelude::{Signal, WritableExt};
 use mail_core::client::Client;
 use ui_components::prelude::Icon;
 
@@ -22,22 +23,33 @@ use mail_ui_kit::menu::MenuItem;
 /// 1 ms for most and about 6 ms for a first letter or a miss. The client's scale fixture's ten
 /// thousand messages come from 97 senders. A menu that lags the field by a quiet period would
 /// offer people for text that is no longer there.
-pub fn typed(page: &mut Page, list: List, value: String, client: &Client) {
-    unmark(page, list);
-    if let Some(done) = value.strip_suffix(',') {
-        *page.typed_mut(list) = done.to_owned();
-        commit_typed(page, list);
-        return;
+pub async fn typed(mut page: Signal<Page>, list: List, value: String, client: &Client) {
+    {
+        let mut write = page.write();
+        unmark(&mut write, list);
+        if let Some(done) = value.strip_suffix(',') {
+            *write.typed_mut(list) = done.to_owned();
+            commit_typed(&mut write, list);
+            return;
+        }
+        // The text is on the page at once; the book's answer follows it.
+        *write.typed_mut(list) = value.clone();
     }
-    (page.people, page.groups) = if value.trim().is_empty() {
+    let (people, groups) = if value.trim().is_empty() {
         (Vec::new(), Vec::new())
     } else {
         (
-            suggest(client, &value),
-            client.contacts_groups().offers(&value),
+            suggest(client, &value).await,
+            client.contacts_groups().offers(&value).await,
         )
     };
-    *page.typed_mut(list) = value;
+    let mut page = page.write();
+    // More was typed while the book was asked: its answer is for text that is no longer there.
+    if page.typed(list) != value {
+        return;
+    }
+    (page.people, page.groups) = (people, groups);
+    let page = &mut *page;
     page.float = if people_items(page, list).is_empty() {
         Float::Closed
     } else {

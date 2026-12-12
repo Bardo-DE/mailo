@@ -290,15 +290,24 @@ fn PlaceRow(
     let mut menu_at = use_signal(|| None::<Rect>);
     let mut kept = use_signal(|| 0u32);
     let row_ref = use_signal(|| None::<MountedRef>);
-    let label = match shell.read().places.get(index).map(|place| &place.source) {
-        Some(Source::Mail(Filter::HasLabel(id))) => {
-            // Read again once a colour is kept, so the row wears it.
-            let _kept = kept();
-            let client = mail_ui_kit::live::client();
-            super::label_editor::label_of(&client, *id)
-        }
+    let wanted = use_memo(move || match shell.read().places.get(index).map(|place| &place.source) {
+        Some(Source::Mail(Filter::HasLabel(id))) => Some(*id),
         _ => None,
-    };
+    });
+    // Read again once a colour is kept, or the labels change, so the row wears it.
+    let read = use_resource(move || {
+        let _kept = kept();
+        let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::LABELS);
+        let wanted = wanted();
+        let client = mail_ui_kit::live::client();
+        async move {
+            match wanted {
+                Some(id) => super::label_editor::label_of(&client, id).await,
+                None => None,
+            }
+        }
+    });
+    let label = read.read().clone().flatten();
     let hue = label.as_ref().and_then(|label| label.color);
     let leading = match hue {
         Some(hue) => RowLeading::Element(rsx! {

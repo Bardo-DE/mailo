@@ -50,12 +50,12 @@ pub fn job_for(open: Option<ThreadId>) -> Option<Job> {
     })
 }
 
-/// The printable document for `job`, dates in `zone`. Blocking: it reads the stored mail.
+/// The printable document for `job`, dates in `zone`.
 ///
 /// The document `mailo print` writes. The window's printout is
 /// [`paper::printed`], the same document with its faces named for paper.
 #[cfg(any(test, feature = "testing"))]
-pub fn build(
+pub async fn build(
     client: &Client,
     job: Job,
     zone: &TimeZone,
@@ -65,6 +65,7 @@ pub fn build(
     client
         .print()
         .document(*job.thread.as_uuid(), zone, now, job.pages, clock)
+        .await
         .map_err(mail_ui_kit::remedy::told)
 }
 
@@ -72,9 +73,9 @@ pub fn build(
 pub const SAVED_AS: &str = "pdf";
 
 /// Build `job` and write it into `dir` beside anything already there, and answer where it went,
-/// or the sentence that says why it did not. Blocking. A PDF, with the remote images `sources`
+/// or the sentence that says why it did not. A PDF, with the remote images `sources`
 /// consents to.
-pub fn save_into(
+pub async fn save_into(
     client: &Client,
     job: Job,
     sources: &Sources,
@@ -83,12 +84,20 @@ pub fn save_into(
     now: Timestamp,
     clock: mail_logic::when::HourCycle,
 ) -> Result<std::path::PathBuf, String> {
-    saved_bytes(client, job, sources, zone, now, clock)
-        .and_then(|(subject, bytes)| {
-            mail_core::client::html_document::write_file_into(dir, &subject, SAVED_AS, &bytes)
-                .map_err(String::from)
-        })
-        .map_err(|why| {
+    let written = match saved_bytes(client, job, sources, zone, now, clock).await {
+        Ok((subject, bytes)) => {
+            let dir = dir.to_path_buf();
+            tokio::task::spawn_blocking(move || {
+                mail_core::client::html_document::write_file_into(&dir, &subject, SAVED_AS, &bytes)
+                    .map_err(String::from)
+            })
+            .await
+            .map_err(|error| error.to_string())
+            .and_then(|written| written)
+        }
+        Err(why) => Err(why),
+    };
+    written.map_err(|why| {
             log::warn!("save for printing: {why}");
             format!("Couldn’t save for printing: {why}")
         })
@@ -126,20 +135,18 @@ pub fn save(job: Job) {
     let saving = mail_ui_kit::downloads::Saving::quick();
     let hours = mail_ui_kit::clock::hours();
     dioxus::core::spawn_forever(async move {
-        let done = tokio::task::spawn_blocking(move || {
-            save_into(
-                &client,
-                job,
-                &sources,
-                &dir,
-                &jiff::tz::TimeZone::system(),
-                Timestamp::now(),
-                hours,
-            )
-        })
+        let done = save_into(
+            &client,
+            job,
+            &sources,
+            &dir,
+            &jiff::tz::TimeZone::system(),
+            Timestamp::now(),
+            hours,
+        )
         .await;
         let text = match done {
-            Ok(Ok(path)) => {
+            Ok(path) => {
                 // The file is named for the conversation's subject: the list's name for it.
                 let subject = path
                     .file_stem()
@@ -152,8 +159,7 @@ pub fn save(job: Job) {
                 saving.end(Some(&path), Some(origin));
                 format!("Saved for printing to {}", path.display())
             }
-            Ok(Err(said)) => said,
-            Err(error) => format!("Couldn\u{2019}t save: {error}"),
+            Err(said) => said,
         };
         tell_through(said, text);
     });
@@ -225,14 +231,14 @@ pub mod native_print {
     const WAIT: Duration = Duration::from_secs(25);
 
     /// `job`'s printout on `paper`, with the remote images of the messages whose images the
-    /// reader consented to, when `sources` can fetch them. Blocking, for as long as the fetches
-    /// take (at most [`WAIT`]).
+    /// reader consented to, when `sources` can fetch them. The fetches block the task for as long
+    /// as they take (at most [`WAIT`]).
     ///
-    /// Asked of the consent here, on the blocking thread, and not when the click came: what is
+    /// Asked of the consent here, and not when the click came: what is
     /// printed is what stands when the print is made. Only the messages the grant covers are
     /// fetched for, only the images their printout draws (`mail_logic::reader::remote_images`), and if
     /// the grant is taken back while they come, none of them is drawn.
-    pub fn made(
+    pub async fn made(
         client: &mail_core::client::Client,
         job: Job,
         paper: &Paper,
@@ -242,14 +248,16 @@ pub mod native_print {
         clock: mail_logic::when::HourCycle,
     ) -> Result<Printed, String> {
         let (Some(consent), Some(net)) = (&sources.consent, &sources.net) else {
-            return paper::printed(client, job, paper, None, zone, now, clock);
+            return paper::printed(client, job, paper, None, zone, now, clock).await;
         };
         let Some((ticket, messages)) = consent.thread(job.thread) else {
-            return paper::printed(client, job, paper, None, zone, now, clock);
+            return paper::printed(client, job, paper, None, zone, now, clock).await;
         };
         let consented = |id: MessageId| messages.contains(&id);
         let fetch = |urls: &[String]| {
-            let fetched = fetch_all(net.0.as_ref(), urls, WAIT);
+            // Called by the document's builder while it awaits nothing else, so this task is
+            // handed over to a blocking one for as long as the images take.
+            let fetched = tokio::task::block_in_place(|| fetch_all(net.0.as_ref(), urls, WAIT));
             if consent.stands(ticket) {
                 fetched
             } else {
@@ -260,7 +268,7 @@ pub mod native_print {
             consented: &consented,
             fetch: &fetch,
         };
-        paper::printed(client, job, paper, Some(&pictures), zone, now, clock)
+        paper::printed(client, job, paper, Some(&pictures), zone, now, clock).await
     }
 
     /// Fetch `urls` through `net`, all at once, and wait at most `wait` for them: those that
@@ -395,26 +403,20 @@ pub mod native_print {
         let sources = Sources::window();
         let hours = mail_ui_kit::clock::hours();
         dioxus::core::spawn_forever(async move {
-            let done = tokio::task::spawn_blocking(move || {
-                let _claim = claim;
-                print_through(
-                    &client,
-                    job,
-                    &paper,
-                    &printer,
-                    &sources,
-                    Dated {
-                        zone: &jiff::tz::TimeZone::system(),
-                        now: Timestamp::now(),
-                        clock: hours,
-                    },
-                )
-            })
+            let _claim = claim;
+            let words = print_through(
+                &client,
+                job,
+                &paper,
+                &printer,
+                &sources,
+                Dated {
+                    zone: &jiff::tz::TimeZone::system(),
+                    now: Timestamp::now(),
+                    clock: hours,
+                },
+            )
             .await;
-            let words = done.unwrap_or_else(|error| {
-                log::warn!("print: {error}");
-                format!("Couldn\u{2019}t print: {error}")
-            });
             tell_through(said, words);
         });
     }
@@ -434,9 +436,9 @@ pub mod native_print {
     }
 
     /// Build `job` with the remote images `sources` consents to, make it a PDF on `paper`, hand
-    /// it to `printer`'s dialog, and say what became of it. Blocking, for as long as the fetches
-    /// and the dialog take.
-    pub fn print_through(
+    /// it to `printer`'s dialog, and say what became of it. The layout and the dialog run on a
+    /// blocking thread.
+    pub async fn print_through(
         client: &mail_core::client::Client,
         job: Job,
         paper: &Paper,
@@ -445,15 +447,18 @@ pub mod native_print {
         dated: Dated<'_>,
     ) -> String {
         let Dated { zone, now, clock } = dated;
-        let made = made(client, job, paper, sources, zone, now, clock).and_then(|printed| {
-            let pdf = paper::pdf(&printed, paper)?;
-            Ok((
-                mail_domain::subject_or_none(&printed.subject).into_owned(),
-                pdf,
-            ))
-        });
-        match made {
-            Ok((title, pdf)) => said((printer.dialog)(&pdf, &title)),
+        let printed = made(client, job, paper, sources, zone, now, clock).await;
+        let (paper, printer) = (*paper, printer.clone());
+        let done = tokio::task::spawn_blocking(move || {
+            let printed = printed?;
+            let pdf = paper::pdf(&printed, &paper)?;
+            let title = mail_domain::subject_or_none(&printed.subject).into_owned();
+            Ok::<_, String>(said((printer.dialog)(&pdf, &title)))
+        })
+        .await
+        .unwrap_or_else(|error| Err(format!("it stopped early: {error}")));
+        match done {
+            Ok(words) => words,
             Err(why) => {
                 log::warn!("print: {why}");
                 format!("Couldn\u{2019}t print: {why}")
@@ -477,7 +482,7 @@ pub mod native_print {
     }
 
     /// What Save for printing writes: the PDF Print would make, on the locale's paper.
-    pub fn saved_bytes(
+    pub async fn saved_bytes(
         client: &mail_core::client::Client,
         job: Job,
         sources: &Sources,
@@ -486,8 +491,12 @@ pub mod native_print {
         clock: mail_logic::when::HourCycle,
     ) -> Result<(String, Vec<u8>), String> {
         let paper = Paper::from_env();
-        let printed = made(client, job, &paper, sources, zone, now, clock)?;
-        let pdf = paper::pdf(&printed, &paper)?;
-        Ok((printed.subject, pdf))
+        let printed = made(client, job, &paper, sources, zone, now, clock).await?;
+        tokio::task::spawn_blocking(move || {
+            let pdf = paper::pdf(&printed, &paper)?;
+            Ok((printed.subject, pdf))
+        })
+        .await
+        .map_err(|error| error.to_string())?
     }
 }

@@ -175,12 +175,13 @@ impl Dest {
 
 /// Every place imported mail can go: local folders first, then each IMAP account's folders as
 /// the client lists them, accounts oldest first. POP3 has no folders to upload into.
-pub fn destinations(client: &Client) -> Vec<Dest> {
+pub async fn destinations(client: &Client) -> Vec<Dest> {
     std::iter::once(Dest::Local)
         .chain(
             client
                 .transfer()
                 .upload_folders()
+                .await
                 .into_iter()
                 .map(|upload| Dest::Folder {
                     account: upload.account,
@@ -205,7 +206,7 @@ pub struct Done {
 ///
 /// The window's function, and the one its tests drive. Nothing leaves here; see
 /// [`import_then_send`].
-pub fn import_now(
+pub async fn import_now(
     client: &Client,
     source: &Source,
     into: &Dest,
@@ -215,6 +216,7 @@ pub fn import_now(
     let (total, queued) = client
         .transfer()
         .import_into(source, &into.destination(), now, progress)
+        .await
         .map_err(|why| why.to_string())?;
     let said = mail_os::said::import::said(&total, &into.destination())
         .trim()
@@ -229,18 +231,23 @@ pub fn import_now(
 /// [`import_now`], then an upload sent while the person watches, as `mailo import
 /// --to-mailbox` does. Whatever does not go stays queued for the next sync, and the sentence
 /// says so.
-pub(crate) fn import_then_send(
+pub(crate) async fn import_then_send(
     client: &Client,
     source: &Source,
     into: &Dest,
     now: Timestamp,
     progress: &mut dyn FnMut(&Imported),
 ) -> Result<String, String> {
-    let done = import_now(client, source, into, now, progress)?;
+    let done = import_now(client, source, into, now, progress).await?;
     let Some(account) = done.queued else {
         return Ok(done.said);
     };
-    let sent = match client.net().drain(account) {
+    // Sending waits on the servers from a thread that may block.
+    let net = client.clone();
+    let drained = tokio::task::spawn_blocking(move || net.net().drain(account))
+        .await
+        .map_err(|why| why.to_string());
+    let sent = match drained.and_then(|drained| drained.map_err(|why| why.to_string())) {
         Ok(report) => {
             let mut out = format!("{}. {} uploaded", done.said, report.appended);
             if report.still_queued > 0 {
@@ -329,11 +336,11 @@ fn place_words(source: &Listed) -> Option<&'static str> {
 }
 
 /// How many messages `query` means, as the sheet says it, or why it means none.
-pub fn counted(client: &Client, query: &str, now: Timestamp) -> Counted {
+pub async fn counted(client: &Client, query: &str, now: Timestamp) -> Counted {
     if query.trim().is_empty() {
         return Counted::Blank;
     }
-    match client.transfer().selection_size(query, now) {
+    match client.transfer().selection_size(query, now).await {
         Ok(count) => Counted::Some(count),
         Err(why) => Counted::Refused(sentence(&why)),
     }
@@ -348,7 +355,7 @@ pub enum Counted {
 }
 
 /// Export what `query` means to `target`: the window's function, and the one its tests drive.
-pub fn export_now(
+pub async fn export_now(
     client: &Client,
     query: &str,
     target: &Target,
@@ -358,11 +365,12 @@ pub fn export_now(
     let chosen = client
         .export()
         .select(query, now)
+        .await
         .map_err(|why| sentence(&why))?;
     if chosen.is_empty() {
         return Err("Nothing to export.".to_owned());
     }
-    let done = client.export().export(&chosen, target, now, progress)?;
+    let done = client.export().export(&chosen, target, now, progress).await?;
     let said = mail_os::said::export::said(&done, &target.path)
         .lines()
         .collect::<Vec<_>>()

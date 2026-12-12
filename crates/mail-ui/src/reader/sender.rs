@@ -26,26 +26,32 @@ use ui_components::components::content::avatar::{
 };
 
 /// The name the field starts with: the book's, else the one the mail gave.
-pub fn starting_name(client: &Client, address: &str, in_mail: &str) -> String {
+pub async fn starting_name(client: &Client, address: &str, in_mail: &str) -> String {
     client
         .stored()
         .contact(address)
+        .await
+        // A book that cannot be read has no name for them: the mail's is used.
         .ok()
         .flatten()
         .and_then(|contact| contact.name)
         .unwrap_or_else(|| in_mail.to_owned())
 }
 
-/// Keep `typed` as `address`'s name, saying only a failure.
+/// Keep `typed` as `address`'s name, saying only a failure, then close.
 fn keep(address: &str, typed: &str, on_close: EventHandler<()>) {
-    let client = mail_ui_kit::live::client();
-    if let Err(why) = book::name(&client, address, typed) {
-        tell(why, Follow::Nothing);
-    }
-    on_close.call(());
+    let (address, typed) = (address.to_owned(), typed.to_owned());
+    spawn(async move {
+        let client = mail_ui_kit::live::client();
+        if let Err(why) = book::name(&client, &address, &typed).await {
+            tell(why, Follow::Nothing);
+        }
+        on_close.call(());
+    });
 }
 
-/// The editor for `address`, hung from `anchor`; `in_mail` is the name the message gave.
+/// The editor for `address`, hung from `anchor`; `in_mail` is the name the message gave. Drawn
+/// once the name it starts with is read.
 #[component]
 pub fn ContactEditor(
     address: String,
@@ -53,13 +59,29 @@ pub fn ContactEditor(
     anchor: Option<MountedRef>,
     on_close: EventHandler<()>,
 ) -> Element {
-    let mut typed = use_signal({
+    let starting = use_resource({
         let address = address.clone();
         move || {
+            let (address, in_mail) = (address.clone(), in_mail.clone());
             let client = mail_ui_kit::live::client();
-            starting_name(&client, &address, &in_mail)
+            async move { starting_name(&client, &address, &in_mail).await }
         }
     });
+    let Some(start) = starting.read().clone() else {
+        return rsx! {};
+    };
+    rsx! { ContactForm { address, start, anchor, on_close } }
+}
+
+/// [`ContactEditor`] once the name it starts with is read.
+#[component]
+fn ContactForm(
+    address: String,
+    start: String,
+    anchor: Option<MountedRef>,
+    on_close: EventHandler<()>,
+) -> Element {
+    let mut typed = use_signal(|| start.clone());
     let on_enter = address.clone();
     rsx! {
         Popover {
@@ -117,10 +139,12 @@ const EDIT: &str = "edit-contact";
 
 /// What a name offers, in its card and its menu: [`mail_ui_kit::person::rows`], with Edit
 /// Contact… after the card's row.
-fn offered(person: &Person, shell: Option<&mail_ui_kit::view::Shell>) -> Vec<MenuItem> {
-    // A window with no client (a lone component in a test) knows no cards.
-    let client = mail_ui_kit::live::try_client();
-    let mut rows = mail_ui_kit::person::rows(person, client.as_ref(), shell);
+fn offered(
+    person: &Person,
+    has_card: bool,
+    shell: Option<&mail_ui_kit::view::Shell>,
+) -> Vec<MenuItem> {
+    let mut rows = mail_ui_kit::person::rows(person, has_card, shell);
     let card = rows
         .iter()
         .position(|row| row.key == Act::Card.key())
@@ -145,9 +169,30 @@ pub fn PersonName(person: Person, #[props(default)] quiet: bool) -> Element {
     let marking = try_use_context::<mail_ui_kit::vip::Marking>();
     let vip = marking.is_some_and(|marking| marking.shell.read().vips.includes(&person.address));
     let open = !matches!(asked(), Asked::Resting);
+    // Whether the book has a card for them, read while the card or menu is open. A window with no
+    // client (a lone component in a test) knows no cards.
+    let carded = use_resource({
+        let address = person.address.clone();
+        move || {
+            let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::CONTACTS);
+            let open = !matches!(asked(), Asked::Resting);
+            let address = address.clone();
+            let client = mail_ui_kit::live::try_client();
+            async move {
+                match (open, client) {
+                    (true, Some(client)) => {
+                        mail_ui_kit::book::card_of(&client, &address).await.is_some()
+                    }
+                    _ => false,
+                }
+            }
+        }
+    });
+    let has_card = (*carded.read()).unwrap_or(false);
     let items = if open {
         offered(
             &person,
+            has_card,
             marking.map(|marking| marking.shell.read().clone()).as_ref(),
         )
     } else {

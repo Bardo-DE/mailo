@@ -20,8 +20,8 @@ use mail_logic::password::Password;
 
 /// One message's protection, once it is known.
 ///
-/// Draws nothing until then: finding out reads the stored blob and may decrypt, so it runs on a
-/// blocking thread and lands here, or is already kept from the last time the message was open.
+/// Draws nothing until then: finding out reads the stored blob and may decrypt, so it runs off
+/// the frame and lands here, or is already kept from the last time the message was open.
 /// Keyed by the reader on the message and its body, so one message's words are never drawn under
 /// another. `landed` is the reader's: moved when anything but a plain message is found, so the
 /// reader draws the body it opened to, and the head its glyph.
@@ -50,11 +50,7 @@ pub fn Seal(message: MessageId, body: Option<BlobHash>, landed: Signal<u64>) -> 
                     }
                     return;
                 }
-                let found = tokio::task::spawn_blocking(move || {
-                    lookup(&looks, &client, &secrets, message, body)
-                })
-                .await
-                .unwrap_or_else(|error| Look::Failed(format!("Opening it stopped: {error}")));
+                let found = lookup(&looks, &client, &secrets, message, body).await;
                 let shows = redraws(&found);
                 known.set(Some(found));
                 if shows {
@@ -130,7 +126,7 @@ fn is_wrong(tone: Tone) -> bool {
     matches!(tone, Tone::Bad | Tone::Warn)
 }
 
-/// Open the message again with `passphrase`, on a blocking thread, and say what that found.
+/// Open the message again with `passphrase`, off the frame, and say what that found.
 fn open_with(
     looks: Arc<Looks>,
     message: MessageId,
@@ -148,11 +144,7 @@ fn open_with(
     let secrets = seams().secrets;
     // Spawned from a press, which is where a task is polled.
     spawn(async move {
-        let found = tokio::task::spawn_blocking(move || {
-            unlock(&looks, &client, &secrets, message, body, passphrase)
-        })
-        .await
-        .unwrap_or_else(|error| Look::Failed(format!("Unlocking stopped: {error}")));
+        let found = unlock(&looks, &client, &secrets, message, body, passphrase).await;
         let shows = redraws(&found);
         known.set(Some(found));
         working.set(Busy::Idle);

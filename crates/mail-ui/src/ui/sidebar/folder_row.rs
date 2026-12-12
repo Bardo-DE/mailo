@@ -308,14 +308,16 @@ fn pick(wires: Wires, key: &str, account: AccountId, path: String, delimiter: Op
                 path: path.clone(),
                 non_empty: NonEmpty::Refuse,
             };
-            let client = mail_ui_kit::live::client();
-            match act(&client, wires.shell, account.clone(), work, delimiter) {
-                Ok(()) => open.set(Open::Closed),
-                Err(Refusal::Folder(FolderError::NotEmpty { messages, .. })) => {
-                    open.set(Open::Confirm { spot, messages });
+            spawn(async move {
+                let client = mail_ui_kit::live::client();
+                match act(&client, wires.shell, account.clone(), work, delimiter).await {
+                    Ok(()) => open.set(Open::Closed),
+                    Err(Refusal::Folder(FolderError::NotEmpty { messages, .. })) => {
+                        open.set(Open::Confirm { spot, messages });
+                    }
+                    Err(refusal) => refuse(wires, account, Some(path), &refusal),
                 }
-                Err(refusal) => refuse(wires, account, Some(path), &refusal),
-            }
+            });
         }
         _ => {}
     }
@@ -329,15 +331,17 @@ pub(super) fn run(
     work: FolderWork,
     delimiter: Option<char>,
 ) {
-    let client = mail_ui_kit::live::client();
-    match act(&client, wires.shell, account.clone(), work, delimiter) {
-        Ok(()) => {
-            let (mut open, mut note) = (wires.open, wires.note);
-            open.set(Open::Closed);
-            note.set(None);
+    spawn(async move {
+        let client = mail_ui_kit::live::client();
+        match act(&client, wires.shell, account.clone(), work, delimiter).await {
+            Ok(()) => {
+                let (mut open, mut note) = (wires.open, wires.note);
+                open.set(Open::Closed);
+                note.set(None);
+            }
+            Err(refusal) => refuse(wires, account, path, &refusal),
         }
-        Err(refusal) => refuse(wires, account, path, &refusal),
-    }
+    });
 }
 
 fn refuse(wires: Wires, account: AccountId, path: Option<String>, refusal: &Refusal) {

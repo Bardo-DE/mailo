@@ -198,17 +198,21 @@ pub(super) fn AccountTiles(
                 label: copy::aria::ADD_ACCOUNT.to_owned(),
                 hint: Some(copy::tooltips::ADD_ACCOUNT.to_owned()),
                 onadd: EventHandler::new(move |()| {
-                    let client = mail_ui_kit::live::client();
-                    let all: Vec<(AccountId, String)> = account_rows(&client)
-                        .into_iter()
-                        .map(|row| (row.id.clone(), row.shown()))
-                        .collect();
-                    match join::plus(&shown, &all) {
-                        Plus::AddNew => crate::ui::add_account::add_from(crate::ui::add_account::Join::OnScreen, |offered| {
-                            adding.set(Some(offered))
-                        }),
-                        Plus::Offer(outside) => joining.set(Some(outside)),
-                    }
+                    let shown = shown.clone();
+                    spawn(async move {
+                        let client = mail_ui_kit::live::client();
+                        let all: Vec<(AccountId, String)> = account_rows(&client)
+                            .await
+                            .into_iter()
+                            .map(|row| (row.id.clone(), row.shown()))
+                            .collect();
+                        match join::plus(&shown, &all) {
+                            Plus::AddNew => crate::ui::add_account::add_from(crate::ui::add_account::Join::OnScreen, |offered| {
+                                adding.set(Some(offered))
+                            }),
+                            Plus::Offer(outside) => joining.set(Some(outside)),
+                        }
+                    });
                 }),
             },
             common: Common {

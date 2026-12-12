@@ -206,7 +206,7 @@ fn take(mut page: Signal<Page>, paths: Vec<(PathBuf, Lands)>) {
                 }
             };
             if shown_in(page.peek().format, lands) == Lands::Body {
-                match into_body(page, &name, &bytes) {
+                match into_body(page, &name, &bytes).await {
                     Ok(()) => continue,
                     Err(BodyRefused::Said(why)) => {
                         refused.push(why);
@@ -216,7 +216,7 @@ fn take(mut page: Signal<Page>, paths: Vec<(PathBuf, Lands)>) {
                     Err(BodyRefused::AsFile) => {}
                 }
             }
-            if let Err(why) = as_file(page, &name, &bytes) {
+            if let Err(why) = as_file(page, &name, &bytes).await {
                 refused.push(why);
             }
         }
@@ -227,18 +227,19 @@ fn take(mut page: Signal<Page>, paths: Vec<(PathBuf, Lands)>) {
 }
 
 /// Store `bytes`, named `name`, on the draft as a file in the strip at the body's end.
-fn as_file(mut page: Signal<Page>, name: &str, bytes: &[u8]) -> Result<(), String> {
+async fn as_file(mut page: Signal<Page>, name: &str, bytes: &[u8]) -> Result<(), String> {
     let client = mail_ui_kit::live::client();
     let draft = page.peek().draft;
     let now = jiff::Timestamp::now();
-    let stored = life::save(&client, &mut page.write(), now).and_then(|_| {
-        client
-            .compose()
-            .attach_bytes(draft, name, bytes, now)
-            .map_err(mail_ui_kit::remedy::told)
-    })?;
+    life::save_shown(&client, page, now).await?;
+    let stored = client
+        .compose()
+        .attach_bytes(draft, name, bytes, now)
+        .await
+        .map_err(mail_ui_kit::remedy::told)?;
+    let attached = client.compose().attached_to(&stored).await;
     let mut write = page.write();
-    write.attached = client.compose().attached_to(&stored);
+    write.attached = attached;
     write.guard = Guard::Clear;
     Ok(())
 }
@@ -246,14 +247,21 @@ fn as_file(mut page: Signal<Page>, name: &str, bytes: &[u8]) -> Result<(), Strin
 /// Store the picture `bytes`, named `name`, on the draft, and show it in the body at the caret,
 /// as one undo step. The page is saved first, so the client's draft is the page's when the
 /// picture is added to it. A picture the body cannot take is [`BodyRefused::AsFile`].
-fn into_body(mut page: Signal<Page>, name: &str, bytes: &[u8]) -> Result<(), BodyRefused> {
+async fn into_body(
+    mut page: Signal<Page>,
+    name: &str,
+    bytes: &[u8],
+) -> Result<(), BodyRefused> {
     let client = mail_ui_kit::live::client();
     let draft = page.peek().draft;
     let now = jiff::Timestamp::now();
-    life::save(&client, &mut page.write(), now).map_err(BodyRefused::Said)?;
+    life::save_shown(&client, page, now)
+        .await
+        .map_err(BodyRefused::Said)?;
     let (stored, cid) = client
         .compose()
         .attach_inline(draft, name, bytes, now)
+        .await
         .map_err(BodyRefused::of)?;
     let mime = stored
         .attachments

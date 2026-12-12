@@ -183,10 +183,12 @@ pub(super) fn folder_of(path: &Path) -> Option<&str> {
 // --- Store lookups -----------------------------------------------------------------------------
 
 /// The address an account signs in with.
-pub(super) fn account_address(client: &Client, account: AccountId) -> String {
+pub(super) async fn account_address(client: &Client, account: AccountId) -> String {
     client
         .stored()
         .account(account)
+        .await
+        // An account that cannot be read is named as any unnamed one is.
         .ok()
         .flatten()
         .map_or_else(|| "this account".to_owned(), |stored| stored.address)
@@ -194,18 +196,21 @@ pub(super) fn account_address(client: &Client, account: AccountId) -> String {
 
 /// Whether opening a headers-only message of this account should fetch it at once: IMAP and
 /// Graph can; POP3, JMAP and local accounts get their bodies with a sync.
-pub(super) fn fetches_on_open(client: &Client, account: AccountId) -> bool {
+pub(super) async fn fetches_on_open(client: &Client, account: AccountId) -> bool {
     client
         .stored()
         .account(account)
+        .await
+        // An account that cannot be read fetches nothing on open.
         .ok()
         .flatten()
         .and_then(|stored| stored.plan.ok())
         .is_some_and(|plan| plan.incoming.caps().fetches_one)
 }
 
-/// Fetch a part still on the server, then write it into `dir`.
-pub(super) fn fetch_then_save(
+/// Fetch a part still on the server, then write it into `dir`. The fetch waits on the
+/// application's runtime, so it runs on a blocking thread.
+pub(super) async fn fetch_then_save(
     client: &Client,
     fetchers: &Fetchers,
     message: MessageId,
@@ -215,15 +220,20 @@ pub(super) fn fetch_then_save(
     let stored = client
         .stored()
         .message(message)
+        .await
         .map_err(|e| e.to_string())?;
     if let Some(attachment) = stored.attachments.get(index)
         && let mail_domain::PartContent::Remote { section } = &attachment.content
     {
-        (fetchers.part)(client, message, section)?;
+        let (client, part, section) = (client.clone(), Arc::clone(&fetchers.part), section.clone());
+        tokio::task::spawn_blocking(move || part(&client, message, &section))
+            .await
+            .map_err(|e| e.to_string())??;
     }
     client
         .attach()
         .save(message, index, dir)
+        .await
         .map_err(String::from)
 }
 
@@ -233,14 +243,37 @@ pub(super) fn fetch_then_save(
 ///
 /// `landed` is the reader's, moved when the body arrives so the reader reads it again.
 #[component]
-pub(super) fn BodyPane(message: MessageId, account: AccountId, mut landed: Signal<u64>) -> Element {
-    let client = mail_ui_kit::live::use_client();
-    let address = use_hook(|| account_address(&client, account.clone()));
+pub(super) fn BodyPane(message: MessageId, account: AccountId, landed: Signal<u64>) -> Element {
+    // What the account is called and whether it fetches on open, read once the pane is up.
+    let read = use_resource(move || {
+        let account = account.clone();
+        let client = mail_ui_kit::live::client();
+        async move {
+            (
+                account_address(&client, account.clone()).await,
+                fetches_on_open(&client, account).await,
+            )
+        }
+    });
+    let Some((address, fetches)) = read.read().clone() else {
+        return rsx! {};
+    };
+    rsx! { BodyFetching { message, address, fetches, landed } }
+}
+
+/// [`BodyPane`] once its account is read.
+#[component]
+fn BodyFetching(
+    message: MessageId,
+    address: String,
+    fetches: bool,
+    mut landed: Signal<u64>,
+) -> Element {
     // Mail fetches a body when its message is opened; so does this, where the account can. The
     // pane starts as Fetching with no operation yet, and the effect below starts it: an
     // operation's token is made where the work starts, not while drawing.
     let mut state = use_signal(|| {
-        if fetches_on_open(&client, account) {
+        if fetches {
             BodyState::Fetching
         } else {
             BodyState::Missing

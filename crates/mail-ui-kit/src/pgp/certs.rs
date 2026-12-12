@@ -1,8 +1,8 @@
 //! The S/MIME half of an Encryption group: the certificates it lists, and what can be done to
 //! each.
 //!
-//! Every change goes through [`mail_core::client::smime::certs`], the functions `mailo smime` uses, on the
-//! sheet's blocking thread. A PKCS#12 identity file's password is asked for in the sheet only
+//! Every change goes through [`mail_core::client::smime::certs`], the functions `mailo smime` uses, off the
+//! thread that draws. A PKCS#12 identity file's password is asked for in the sheet only
 //! when the file turns out to need one: typed into a [`Password`], moved into the one import
 //! that uses it, and dropped with it — never drawn, never in a signal.
 
@@ -24,7 +24,7 @@ use mail_domain::{CertSource, KeyTrust, SecretHeld, SmimeCert};
 
 use super::actions::{Act, Opened, RowActions, line};
 use super::key_row::Confirm;
-use super::keys::{Done, Job, write};
+use super::keys::{Done, Job, blocking, read_later, write_later};
 use super::{Busy, Seams, cert_short, whose};
 use crate::common::tagged;
 use crate::common::{add_mark, tile};
@@ -56,26 +56,33 @@ pub enum CertJob {
     Delete(SmimeCert, WithSecret),
 }
 
-/// Do `job`. Blocks — on the keyring, a file dialog, the disk.
-pub fn work(client: &Client, seams: &Seams, job: CertJob) -> Result<Done, String> {
+/// Do `job`. A file dialog and the disk block, so each runs off the task that awaits it.
+pub async fn work(client: &Client, seams: &Seams, job: CertJob) -> Result<Done, String> {
     let secrets = &seams.secrets;
     let said = match job {
         CertJob::Import => {
-            let Some(path) = (seams.pick)() else {
+            let pick = seams.pick.clone();
+            let Some(path) = blocking(move || pick()).await? else {
                 return Ok(Done::Said("Nothing was imported.".to_owned()));
             };
-            return import(client, secrets, &path, None);
+            return import(client, secrets, &path, None).await;
         }
         CertJob::ImportWith(path, password) => {
-            return import(client, secrets, &path, Some(password));
+            return import(client, secrets, &path, Some(password)).await;
         }
         CertJob::Save(cert) => {
             let name = format!("{}.pem", cert_short(cert.fingerprint).replace(' ', ""));
-            let Some(path) = (seams.save)(&name) else {
+            let save = seams.save.clone();
+            let Some(path) = blocking({
+                let name = name.clone();
+                move || save(&name)
+            })
+            .await?
+            else {
                 return Ok(Done::Said("Nothing was saved.".to_owned()));
             };
             let pem = mail_core::client::smime::certs::export(&cert).map_err(|e| e.to_string())?;
-            write(&path, &pem)?;
+            write_later(path.clone(), pem).await?;
             format!(
                 "Saved the certificate of {} to {}",
                 whose(&cert),
@@ -86,6 +93,7 @@ pub fn work(client: &Client, seams: &Seams, job: CertJob) -> Result<Done, String
             client
                 .certs()
                 .trust(fingerprint, trust)
+                .await
                 .map_err(|e| e.to_string())?;
             match trust {
                 KeyTrust::Verified => format!("Trusted {}", cert_short(fingerprint)),
@@ -98,6 +106,7 @@ pub fn work(client: &Client, seams: &Seams, job: CertJob) -> Result<Done, String
             client
                 .certs()
                 .delete(secrets, &cert, with_secret)
+                .await
                 .map_err(|e| e.to_string())?;
             let said = format!("Deleted the certificate of {}", whose(&cert));
             if cert.secret == SecretHeld::Absent {
@@ -115,17 +124,18 @@ pub fn work(client: &Client, seams: &Seams, job: CertJob) -> Result<Done, String
 /// Import the file at `path`, with `password` for an identity file when one was typed. A file
 /// that needs one and was given none comes back as a question. The password is dropped when
 /// this returns.
-fn import(
+async fn import(
     client: &Client,
     secrets: &Vault,
     path: &Path,
     password: Option<Password>,
 ) -> Result<Done, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let bytes = read_later(path.to_owned()).await?;
     let given = || password.as_ref().map(|typed| typed.expose().to_owned());
     let imported = match client
         .certs()
         .import(secrets, &bytes, &given, Timestamp::now())
+        .await
     {
         Err(SmimeError::NoPassword) => return Ok(Done::Password(path.to_owned())),
         other => other.map_err(|e| e.to_string())?,

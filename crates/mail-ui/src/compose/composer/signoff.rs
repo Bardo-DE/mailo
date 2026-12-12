@@ -9,7 +9,7 @@
 use dioxus::prelude::*;
 use mail_core::client::Client;
 use mail_core::client::signature::{self, Placement};
-use mail_domain::{Draft, Signature, SignatureId};
+use mail_domain::{Draft, IdentityId, Signature, SignatureId};
 use mail_logic::editor::{Caret, Doc, apply};
 
 use super::float::commit;
@@ -23,11 +23,12 @@ const NONE_KEY: &str = "signature:none";
 
 /// The page's identity's signatures, or none when they cannot be read: the row is then not drawn,
 /// and the message is signed as it was opened.
-fn signatures(client: &Client, page: &Page) -> Vec<Signature> {
+async fn signatures(client: &Client, identity: IdentityId) -> Vec<Signature> {
     // Unreadable is none to pick: the row goes, and the signature on the page stays as it is.
     client
         .signing()
-        .of_identity(page.identity)
+        .of_identity(identity)
+        .await
         .unwrap_or_default()
 }
 
@@ -41,8 +42,8 @@ fn placement() -> Placement {
 
 /// `page`, just opened on `draft`, knowing which of its identity's signatures it has, with that
 /// signature's own formatting in place of its words.
-pub fn adopt(client: &Client, page: &mut Page) {
-    let known = signatures(client, page);
+pub async fn adopt(client: &Client, page: &mut Page) {
+    let known = signatures(client, page.identity).await;
     let Some((id, at)) = signature::recognise(&page.session.doc, &known) else {
         return;
     };
@@ -81,20 +82,26 @@ fn put(page: &mut Page, known: &[Signature], next: Option<&Signature>) {
 
 /// From moved the draft to `moved`'s identity: the signature becomes that identity's default, in
 /// place of the one the page had from the identity it left.
-pub(crate) fn follow_from(client: &Client, page: &mut Page, moved: &Draft) {
-    if page.identity == moved.identity {
+///
+/// The page is borrowed only between awaits, so what is typed meanwhile is kept.
+pub(crate) async fn follow_from(client: &Client, mut page: Signal<Page>, moved: &Draft) {
+    let left = page.peek().identity;
+    if left == moved.identity {
         return;
     }
-    let known = signatures(client, page);
+    let known = signatures(client, left).await;
     // A default that cannot be read is none: the signature comes off rather than staying the
     // identity's the draft left.
     let next = client
         .signing()
         .default_for(moved.identity, signature::purpose_of(moved))
+        .await
+        // None, as the comment above says.
         .ok()
         .flatten();
+    let mut page = page.write();
     page.identity = moved.identity;
-    put(page, &known, next.as_ref());
+    put(&mut page, &known, next.as_ref());
 }
 
 /// The Signature row's menu: "None", then each of the identity's, the one on the page checked.
@@ -115,8 +122,15 @@ fn items(known: &[Signature], on: Option<SignatureId>) -> Vec<MenuItem> {
 /// Drawn only while the identity has one to pick.
 #[component]
 pub(crate) fn SignatureRow(page: Signal<Page>) -> Element {
-    let client = mail_ui_kit::live::client();
-    let known = signatures(&client, &page.read());
+    // Read again when the identity changes and when an account or identity is written.
+    let read = use_resource(move || {
+        let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::ACCOUNTS);
+        let identity = page.read().identity;
+        let client = mail_ui_kit::live::client();
+        async move { signatures(&client, identity).await }
+    });
+    // Not read yet is none to pick: the row comes once the read is in.
+    let known = read.read().clone().unwrap_or_default();
     if known.is_empty() {
         return rsx! {};
     }

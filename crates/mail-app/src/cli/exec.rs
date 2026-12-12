@@ -1,13 +1,13 @@
 //! What each command does once `main` has chosen it: the steps around the store.
 //!
-//! [`run`](super::run) is synchronous and tested without a network, a runtime or a person at a
-//! terminal. Everything that needs one of those lives here instead: [`prepare`] before the store
-//! is opened (discovery, which asks a person; the body read from stdin), and [`execute`] after
-//! (sync and watch, the commands that wait on the network). Both return what went
+//! [`run`](super::run) is tested without a network or a person at a terminal. Everything that
+//! needs one of those lives here instead: [`prepare`] before the store is opened (discovery, which
+//! asks a person; the body read from stdin), and [`execute`] after (sync and watch, the commands
+//! that wait on the network). `main` waits for [`execute`] once, on the process's runtime. Both return what went
 //! wrong rather than ending the process: `main` prints it, once, and exits with a failing status.
 
 use super::Command;
-use mail_core::SqliteStore;
+use mail_core::Store;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -209,8 +209,8 @@ fn reads_settings(command: &Command) -> bool {
 ///
 /// A command that reads a settings file that is there and cannot be used says which and why, and
 /// stops: running on the defaults in its place would hide it, and a write would replace it.
-pub fn execute(
-    store: Arc<SqliteStore>,
+pub async fn execute(
+    store: Arc<Store>,
     command: Command,
     config: Option<&std::path::Path>,
 ) -> Result<(), String> {
@@ -224,18 +224,21 @@ pub fn execute(
             return Err(said.join("\n"));
         }
     }
-    // Sync needs an async runtime and the store by Arc, so it is dispatched here rather than
-    // inside super::run, which is deliberately synchronous and testable.
+    // Sync needs the store by Arc, so it is dispatched here rather than inside super::run, which
+    // is tested without a network.
     if matches!(command, Command::Sync) {
         let mail = mail_os::process::mail(&store, config);
-        let ends = mail_os::process::block_on(mail.sync().run(Default::default()))
+        let ends = mail
+            .sync()
+            .run(Default::default())
+            .await
             .map_err(super::remedy::error)?;
-        let accounts = mail.roster().map_err(super::remedy::error)?;
+        let accounts = mail.roster().await.map_err(super::remedy::error)?;
         print!("{}", super::sync::run_text(&accounts, &ends));
         return Ok(());
     }
     if let Command::SyncFolder { account, path } = &command {
-        print!("{}", super::sync_folder(store, account, path, config)?);
+        print!("{}", super::sync_folder(store, account, path, config).await?);
         return Ok(());
     }
     // Saving an attachment may have to download it first — a large IMAP message's attachments
@@ -247,10 +250,11 @@ pub fn execute(
     } = &command
     {
         let mail = mail_os::process::mail(&store, config);
-        let download = |section: &mail_domain::Section| {
-            mail_os::process::block_on(mail.sync().fetch_part(*message, section))
+        let download = async |section: &mail_domain::Section| {
+            mail.sync().fetch_part(*message, section).await
         };
         let path = mail_core::attach::fetch_and_save(&store, *message, *index, dir, download)
+            .await
             .map_err(super::remedy::error)?;
         println!("{}", super::attach::saved(&path));
         return Ok(());
@@ -258,12 +262,11 @@ pub fn execute(
     // A Web Key Directory lookup needs the network: dispatched here with the other commands that
     // do, so `super::run` stays something a test can call without one.
     if let Command::Pgp(super::pgp::PgpCommand::Lookup { address }) = &command {
-        let found = mail_os::process::block_on(
-            mail_os::process::mail(&store, config)
-                .crypto()
-                .lookup_address(address),
-        )
-        .map_err(|message| message.to_string())?;
+        let found = mail_os::process::mail(&store, config)
+            .crypto()
+            .lookup_address(address)
+            .await
+            .map_err(|message| message.to_string())?;
         print!("{}", super::pgp::lookup(found.as_ref(), address));
         return Ok(());
     }
@@ -275,22 +278,23 @@ pub fn execute(
         && openpgp.is_some_and(mail_domain::Mode::encrypts)
     {
         let addresses: Vec<String> = to.iter().chain(cc).map(|a| a.email.to_string()).collect();
-        let found = mail_os::process::block_on(
-            mail_os::process::mail(&store, config)
-                .crypto()
-                .discover(&addresses),
-        );
+        let found = mail_os::process::mail(&store, config)
+            .crypto()
+            .discover(&addresses)
+            .await;
         eprint!("{}", super::pgp::discovered(&found));
     }
 
     // Import and export print progress as they go, to stderr, and an upload needs the network:
     // dispatched here for the same reasons as `sync`.
     if let Command::Import { path, into } = &command {
-        print!("{}", super::import::run(&store, path, into, config)?);
+        print!("{}", super::import::run(&store, path, into, config).await?);
         return Ok(());
     }
     if let Command::Export { query, target } = &command {
-        let said = super::export::run(&store, query, target).map_err(super::remedy::error)?;
+        let said = super::export::run(&store, query, target)
+            .await
+            .map_err(super::remedy::error)?;
         print!("{said}");
         return Ok(());
     }
@@ -306,10 +310,12 @@ pub fn execute(
     if let Command::Offline { address, set } = &command {
         let accounts = mail_os::process::mail(&store, config)
             .roster()
+            .await
             .map_err(super::remedy::error)?
             .addresses();
         let said =
             super::offline::command(config, store.as_ref(), &accounts, address.as_deref(), *set)
+                .await
                 .map_err(super::remedy::error)?;
         print!("{said}");
         return Ok(());
@@ -329,7 +335,7 @@ pub fn execute(
             ) {
                 Ok(held) => break held,
                 Err(mail_core::agent::ipc::watching::Refused::AlreadyWatching) if *wait => {
-                    std::thread::sleep(AGAIN);
+                    tokio::time::sleep(AGAIN).await;
                 }
                 Err(mail_core::agent::ipc::watching::Refused::AlreadyWatching) => {
                     println!("a mailo watch is already running; leaving it to it");
@@ -347,30 +353,25 @@ pub fn execute(
         }
         // The unread count on the launcher, kept up whether or not a window is open. (Not on
         // macOS, where the Dock tile is mailo.app's, which keeps it itself.)
-        if let Some(Err(e)) = crate::cli::session::keep_the_launchers_badge(
-            store.clone(),
-            store.file().map(Into::into),
-        ) {
-            eprintln!("the launcher's unread count is off: {e}");
-        }
+        crate::cli::session::keep_the_launchers_badge(store.clone());
         println!("watching. Ctrl-C to stop.");
-        // Said as it happens, and flushed: a watch is read by someone waiting on it. An open
-        // window sees what was stored from the store's file, not from here.
+        // Said as it happens, and flushed: a watch is read by someone waiting on it.
         let mail = mail_os::process::mail(&store, config);
         let roster = mail.clone();
         let say = move |watched: mail_core::sync::report::Watched| {
-            use std::io::Write as _;
             print!("{}", super::sync::watched_text(&watched));
-            if let mail_core::sync::report::Watched::Pass(end) = &watched
-                && let Ok(accounts) = roster.roster()
-            {
-                print!("{}", super::sync::sign_in_hint(&accounts, end));
+            flush();
+            // The accounts are read where the pass is told of, which is not async: the hint
+            // follows on the runtime, when they have been read.
+            if let mail_core::sync::report::Watched::Pass(end) = watched {
+                let roster = roster.clone();
+                mail_os::process::runtime().spawn(async move {
+                    if let Ok(accounts) = roster.roster().await {
+                        print!("{}", super::sync::sign_in_hint(&accounts, &end));
+                        flush();
+                    }
+                });
             }
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "a terminal that cannot be flushed shows the words late; the watch carries on"
-            )]
-            let _ = std::io::stdout().flush();
         };
         // The desktop's notification service unless the watch was told to say nothing. What it
         // says, whose mail, in which mailboxes, with which sound, and how the junk filter
@@ -407,34 +408,47 @@ pub fn execute(
         // Never ends for an account that cannot sync (none signed in yet, a credential the
         // server refused): that is said once, and the watch idles until the accounts change.
         // Ended by its unit, by Ctrl-C, or by an error the watch itself cannot run past.
-        let ends = mail_os::process::block_on(mail.sync().watch_until(
-            notifier,
-            mail_core::sync::watcher::Live {
-                whom: std::sync::Arc::new(whom),
-                junk: std::sync::Arc::new(move || {
-                    mail_ui_model::settings::junk_policy(
-                        mail_ui_model::settings::person_root_in(kept.as_deref()).as_ref(),
-                    )
-                }),
-            },
-            std::sync::Arc::new(say),
-            asked,
-            Some(accounts),
-            mail_core::engine::schedule::End::Never,
-            // No window here to say what is about to be read.
-            Default::default(),
-        ))
-        .map_err(super::remedy::error)?;
-        let accounts = mail.roster().map_err(super::remedy::error)?;
+        let ends = mail
+            .sync()
+            .watch_until(
+                notifier,
+                mail_core::sync::watcher::Live {
+                    whom: std::sync::Arc::new(whom),
+                    junk: std::sync::Arc::new(move || {
+                        mail_ui_model::settings::junk_policy(
+                            mail_ui_model::settings::person_root_in(kept.as_deref()).as_ref(),
+                        )
+                    }),
+                },
+                std::sync::Arc::new(say),
+                asked,
+                Some(accounts),
+                mail_core::engine::schedule::End::Never,
+                // No window here to say what is about to be read.
+                Default::default(),
+            )
+            .await
+            .map_err(super::remedy::error)?;
+        let accounts = mail.roster().await.map_err(super::remedy::error)?;
         print!("{}", super::sync::run_text(&accounts, &ends));
         return Err("stopped watching; nothing left to watch".to_owned());
     }
 
     print!(
         "{}",
-        super::run(&mail_os::process::mail(&store, config), &command)?
+        super::run(&mail_os::process::mail(&store, config), &command).await?
     );
     Ok(())
+}
+
+/// Flush what was printed, as a watch is read by someone waiting on it.
+fn flush() {
+    use std::io::Write as _;
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "a terminal that cannot be flushed shows the words late; the watch carries on"
+    )]
+    let _ = std::io::stdout().flush();
 }
 
 #[cfg(test)]

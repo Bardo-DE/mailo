@@ -9,10 +9,10 @@ use email_crypto::Coverage;
 use email_crypto::openpgp::Fingerprint;
 use jiff::Timestamp;
 use mail_core::Environment;
+use mail_core::Store;
 use mail_core::error::CoreError;
 use mail_core::pgp::keys;
 use mail_core::pgp::{Discovered, Discovery, PgpError};
-use mail_core::{SqliteStore, Store};
 use mail_domain::*;
 use mail_logic::protection::WithSecret;
 use mail_logic::protection::pgp::Protected;
@@ -157,25 +157,27 @@ pub fn parse(args: &[String]) -> Result<PgpCommand, UsageError> {
 }
 
 /// Run a `mailo pgp` command that needs no network, as the CLI reports it.
-pub fn run(
-    store: &SqliteStore,
+pub async fn run(
+    store: &Store,
     secrets: &mail_core::Vault,
     command: &PgpCommand,
     now: Timestamp,
 ) -> Result<String, CoreError> {
-    run_typed(store, secrets, command, now).map_err(CoreError::from)
+    run_typed(store, secrets, command, now)
+        .await
+        .map_err(CoreError::from)
 }
 
-fn run_typed(
-    store: &SqliteStore,
+async fn run_typed(
+    store: &Store,
     secrets: &mail_core::Vault,
     command: &PgpCommand,
     now: Timestamp,
 ) -> Result<String, PgpError> {
     match command {
-        PgpCommand::Keys => Ok(listing(&store.pgp_keys()?)),
+        PgpCommand::Keys => Ok(listing(&keys::list(store).await?)),
         PgpCommand::Generate { address } => {
-            let key = keys::generate(store, secrets, address, now)?;
+            let key = keys::generate(store, secrets, address, now).await?;
             Ok(format!(
                 "made an OpenPGP key for {address}\n  {}\n\
                  its secret half is in your system keyring. Mail from {address} now carries it \
@@ -186,7 +188,7 @@ fn run_typed(
         PgpCommand::Import { path } => {
             let bytes = std::fs::read(path)
                 .map_err(|e| PgpError::NoKey(format!("{}: {e}", path.display())))?;
-            let imported = keys::import(store, secrets, &bytes, now)?;
+            let imported = keys::import(store, secrets, &bytes, now).await?;
             let mut out = String::new();
             for one in &imported {
                 let who = one.key.emails.join(", ");
@@ -208,11 +210,11 @@ fn run_typed(
             Ok(out)
         }
         PgpCommand::Export { named, secret } => {
-            let key = keys::find(store, named)?;
+            let key = keys::find(store, named).await?;
             match secret {
                 Secret::Public => keys::export_public(&key),
                 Secret::Included => {
-                    let armored = keys::export_secret(store, secrets, &key)?;
+                    let armored = keys::export_secret(store, secrets, &key).await?;
                     // Before the armor, where every OpenPGP reader skips it, so the output is
                     // still a key file when redirected into one.
                     Ok(format!(
@@ -225,12 +227,12 @@ fn run_typed(
             }
         }
         PgpCommand::Delete { named, with_secret } => {
-            let key = keys::find(store, named)?;
-            keys::delete(store, secrets, &key, *with_secret)?;
+            let key = keys::find(store, named).await?;
+            keys::delete(store, secrets, &key, *with_secret).await?;
             Ok(format!("deleted {}\n", key.fingerprint))
         }
         PgpCommand::Verify { fingerprint } => {
-            keys::verify(store, *fingerprint)?;
+            keys::verify(store, *fingerprint).await?;
             Ok(format!(
                 "marked {} as verified\n  compare it with its owner: {}\n",
                 fingerprint,

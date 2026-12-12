@@ -8,10 +8,13 @@
 use crate::support::{account, now};
 use account_core::{Credential, SecretText};
 use mail_core::CoreError;
+use mail_core::Store;
+use mail_core::fixtures::{in_write, seed};
 use mail_core::sync::check_sign_in;
 use mail_domain::*;
-use mail_store::SqliteStore;
+use mail_store::account::{self, NewAccount};
 use std::sync::Arc;
+use tempfile::TempDir;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 
@@ -64,12 +67,12 @@ async fn serve() -> u16 {
 }
 
 /// A store holding one POP3 account on `port` that signs in as `username`, and secrets holding
-/// `password` for it.
-fn added(
+/// `password` for it. Keep the folder as long as the store.
+async fn added(
     port: u16,
     username: Username,
     password: &str,
-) -> (Arc<SqliteStore>, mail_core::secrets::Vault) {
+) -> (TempDir, Arc<Store>, mail_core::secrets::Vault) {
     // Plaintext because this is loopback to a server in this process.
     let incoming = Incoming::Pop3 {
         endpoint: Endpoint {
@@ -79,16 +82,17 @@ fn added(
         },
         leave: LeaveOnServer::Keep,
     };
-    added_on(incoming, username, password)
+    added_on(incoming, username, password).await
 }
 
 /// [`added`], with `incoming` as the account's incoming server.
-fn added_on(
+async fn added_on(
     incoming: Incoming,
     username: Username,
     password: &str,
-) -> (Arc<SqliteStore>, mail_core::secrets::Vault) {
-    let store = Arc::new(mail_store::testing::in_memory());
+) -> (TempDir, Arc<Store>, mail_core::secrets::Vault) {
+    let (dir, store) = seed::open().await;
+    let store = Arc::new(store);
     let manual = presets::ManualPop3 {
         pop3: mail_domain::Endpoint {
             host: "127.0.0.1".to_owned(),
@@ -108,31 +112,35 @@ fn added_on(
         username,
         sasl: Vec::new(),
     };
-    mail_store::testing::seed_account_plan(
-        &store,
-        account(),
-        "ada@example.test",
-        &preset.plan,
-        None,
-    );
-    mail_store::testing::seed_caps(&store, account(), &preset.expected_caps, now()).unwrap();
+    in_write!(store, |write| account::put(
+        &mut write,
+        &NewAccount {
+            id: &account(),
+            plan: &preset.plan,
+            caps: Some(&preset.expected_caps),
+            at: now(),
+        },
+    )
+    .await
+    .unwrap());
     let secrets: mail_core::secrets::Vault = mail_core::secrets::Vault::in_memory();
     secrets
-        .blocking_set(
+        .set(
             &mail_core::secrets::Entry::new(&account(), mail_core::secrets::Slot::IncomingPassword),
             &Credential::Password(SecretText::new(password.to_owned())),
         )
+        .await
         .unwrap();
-    (store, secrets)
+    (dir, store, secrets)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_login_the_server_takes_passes() {
     let port = serve().await;
-    let (store, secrets) = added(port, Username::Literal("ada".to_owned()), "right");
+    let (_dir, store, secrets) = added(port, Username::Literal("ada".to_owned()), "right").await;
     check_sign_in(
         &store,
-        &crate::support::accounts(&store),
+        &crate::support::accounts(&store).await,
         "ada@example.test",
         secrets,
         now(),
@@ -144,10 +152,10 @@ async fn a_login_the_server_takes_passes() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_wrong_password_is_refused_in_the_servers_words() {
     let port = serve().await;
-    let (store, secrets) = added(port, Username::Literal("ada".to_owned()), "wrong");
+    let (_dir, store, secrets) = added(port, Username::Literal("ada".to_owned()), "wrong").await;
     let refused = check_sign_in(
         &store,
-        &crate::support::accounts(&store),
+        &crate::support::accounts(&store).await,
         "ada@example.test",
         secrets,
         now(),
@@ -180,10 +188,10 @@ async fn a_wrong_password_is_refused_in_the_servers_words() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_full_address_as_user_name_is_told_to_try_without_the_domain() {
     let port = serve().await;
-    let (store, secrets) = added(port, Username::SameAsAddress, "right");
+    let (_dir, store, secrets) = added(port, Username::SameAsAddress, "right").await;
     let refused = check_sign_in(
         &store,
-        &crate::support::accounts(&store),
+        &crate::support::accounts(&store).await,
         "ada@example.test",
         secrets,
         now(),
@@ -205,10 +213,10 @@ async fn a_server_nobody_listens_on_is_unreachable_not_refused() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         listener.local_addr().unwrap().port()
     };
-    let (store, secrets) = added(port, Username::Literal("ada".to_owned()), "right");
+    let (_dir, store, secrets) = added(port, Username::Literal("ada".to_owned()), "right").await;
     let failed = check_sign_in(
         &store,
-        &crate::support::accounts(&store),
+        &crate::support::accounts(&store).await,
         "ada@example.test",
         secrets,
         now(),
@@ -293,10 +301,11 @@ async fn a_server_that_will_not_start_tls_never_hears_the_password() {
                 leave: LeaveOnServer::Keep,
             }
         };
-        let (store, secrets) = added_on(incoming, Username::Literal("ada".to_owned()), "right");
+        let (_dir, store, secrets) =
+            added_on(incoming, Username::Literal("ada".to_owned()), "right").await;
         check_sign_in(
             &store,
-            &crate::support::accounts(&store),
+            &crate::support::accounts(&store).await,
             "ada@example.test",
             secrets,
             now(),

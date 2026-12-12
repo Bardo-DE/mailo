@@ -337,10 +337,14 @@ pub(super) fn MoreButton(
     let mut at = use_signal(|| None::<MountedRef>);
     let open = page.read().float == Float::More;
     // Asked of the client again only when the page's From account changes.
-    let delivery_offered = use_memo(move || {
+    let from = use_memo(move || page.read().from.clone());
+    let delivery = use_resource(move || {
+        let from = from();
         let client = mail_ui_kit::live::client();
-        client.compose().can_ask_delivery_report(&page.read().from)
+        async move { client.compose().can_ask_delivery_report(&from).await }
     });
+    // Not read yet is not offered.
+    let delivery_offered = || delivery.read().unwrap_or(false);
     let items = if open {
         more_items(&page.read(), delivery_offered())
     } else {

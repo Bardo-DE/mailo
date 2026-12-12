@@ -25,7 +25,7 @@ pub use column::reading_column;
 use dioxus::prelude::*;
 use mail_core::client::Client;
 use mail_core::client::Snapshot;
-use mail_core::client::message::{INLINE_BYTES, Sent};
+use mail_core::client::message::Sent;
 use mail_core::client::query::{Conversation, Messages};
 use mail_domain::*;
 use mail_logic::reader::FrameBody;
@@ -72,11 +72,11 @@ fn is_unread(read: &Snapshot<Option<Messages>>, thread: ThreadId, only: Option<M
 /// Mark what is shown read as showing it does: on the server too, where the server keeps flags,
 /// with no toast and no undo, and the list loses its dot. A message opened alone is the only one
 /// read.
-fn mark_read(client: &Client, thread: ThreadId, only: Option<MessageId>) {
+async fn mark_read(client: &Client, thread: ThreadId, only: Option<MessageId>) {
     let (op, alone) = match only {
         Some(message) => (Some(Op::SetRead(ReadState::Read)), vec![(thread, message)]),
         None => (
-            mail_ui_kit::ops::resolve(client, thread, OpKind::MarkRead),
+            mail_ui_kit::ops::resolve(client, thread, OpKind::MarkRead).await,
             Vec::new(),
         ),
     };
@@ -243,18 +243,13 @@ pub fn Reader(
     let found = found::use_found(shell);
     // The client may have moved under this conversation, here or in another window.
     let _ = mail_ui_kit::live::moved_for(
-        mail_core::client::Topics::SUMMARIES
-            | mail_core::client::Topics::LABELS
-            | mail_core::client::Topics::ACCOUNTS
-            | mail_core::client::Topics::IDENTITIES
-            | mail_core::client::Topics::CONTACTS
-            | mail_core::client::Topics::KEYS,
+        mail_core::client::Watch::THREADS | mail_core::client::Watch::LABELS | mail_core::client::Watch::ACCOUNTS | mail_core::client::Watch::CONTACTS | mail_core::client::Watch::KEYS,
     );
     // Moved when an OpenPGP or S/MIME message has been opened and has a body of its own to show,
     // so the messages are drawn again with it. The opening itself happens in `pgp::Seal`, off
     // this thread; here it is only looked up.
     let landed = use_signal(|| 0u64);
-    let _ = landed();
+    let stamp = landed();
     // The window's settings, for whose images load without asking. Not `prefs::use_settings`: a
     // reader drawn with no window around it (a test's) asks about every image rather than read
     // the person's own `settings.toml`, which is the safe way for a stray reader to be wrong.
@@ -338,7 +333,8 @@ pub fn Reader(
             match marking::on_show(reading.mark_read, reading.mark_read_delay, unread) {
                 marking::Mark::Now => {
                     pending.borrow_mut().left();
-                    mark_read(&client, thread, only);
+                    let client = client.clone();
+                    spawn(async move { mark_read(&client, thread, only).await });
                 }
                 marking::Mark::Leave => pending.borrow_mut().left(),
                 marking::Mark::After(wait) => {
@@ -355,7 +351,7 @@ pub fn Reader(
                             .borrow_mut()
                             .due(thread, ui_components::base::time::clock::now());
                         if due && is_unread(&read.peek(), thread, only) {
-                            mark_read(&client, thread, only);
+                            mark_read(&client, thread, only).await;
                         }
                     });
                 }
@@ -398,8 +394,9 @@ pub fn Reader(
     let looked = use_hook(|| Rc::new(RefCell::new(images::Checked::default())));
     let checked_later = use_signal(|| 0u64);
     let _ = checked_later();
+    // What was rendered off the frame and is not in the cache (`render::drawn_or_later`).
+    let kept = use_hook(|| Rc::new(RefCell::new(render::Kept::default())));
     let mut wanted = Vec::new();
-    let mut room = INLINE_BYTES;
     let mut later = Vec::new();
     // Newest first, so the message the conversation opens on is the one the frame's room goes
     // to; drawn oldest first as before.
@@ -437,10 +434,12 @@ pub fn Reader(
                 shell.read().policy_with(showing)
             };
             let mut frame = |policy| {
-                client.framing(&frames).render_inline(
+                render::drawn_or_later(
+                    &frames,
+                    &kept.borrow(),
+                    stamp,
                     &message,
                     policy,
-                    &mut room,
                     &sent.borrow(),
                     &mut later,
                 )
@@ -475,6 +474,8 @@ pub fn Reader(
             client.clone(),
             later,
             sent.clone(),
+            kept.clone(),
+            stamp,
             rendered_later,
         );
     }
@@ -825,7 +826,7 @@ fn use_frame_images(
                     .find(|(id, _)| *id == message)
                     .and_then(|(_, images)| mail_domain::mime::drawn_from(&clicked.src, images));
                 if let Some(cid) = cid {
-                    peek::open_inline(shell, &client, message, &cid);
+                    peek::open_inline(shell, &client, message, &cid).await;
                 }
             }
         }

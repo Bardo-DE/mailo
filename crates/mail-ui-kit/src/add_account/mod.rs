@@ -92,9 +92,10 @@ pub fn record_opener(open: fn(Ask)) {
 }
 
 /// The account mailo's client has for `address`, which the add has just written.
-pub fn account_at(address: &str) -> Option<AccountId> {
+pub async fn account_at(address: &str) -> Option<AccountId> {
     let client = crate::live::client();
     crate::data::account_rows(&client)
+        .await
         .into_iter()
         .find(|row| row.address == address)
         .map(|row| row.id)

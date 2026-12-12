@@ -10,11 +10,12 @@ use account_core::Credential;
 use account_core::SecretText;
 use jiff::Timestamp;
 use mail_core::engine::AccountEngine;
+use mail_core::fixtures::{in_read, in_write, seed};
 use mail_core::runtime::{Arrival, Searched};
+use mail_core::{Store, read};
 use mail_domain::*;
 use mail_proto::backend::{Authenticate, ImapBackend};
 use mail_proto::{ImapAuth, ImapCommand, ImapSession};
-use mail_store::{SqliteStore, Store};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -215,38 +216,37 @@ fn caps() -> AccountCaps {
 }
 
 struct Fixture {
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
     engine: AccountEngine<ImapBackend>,
     _dir: tempfile::TempDir,
 }
 
-fn fixture(port: u16) -> Fixture {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Arc::new(SqliteStore::in_memory(dir.path()).unwrap());
-    mail_store::testing::seed_account(&store, acct_account(), "me@example.test");
-    store
-        .put_folders(
-            acct_account(),
-            vec![
-                Folder {
-                    account: acct_account(),
-                    path: "INBOX".to_owned(),
-                    delimiter: Some('/'),
-                    special: Some(SpecialUse::Inbox),
-                    subscription: Subscription::Subscribed,
-                    holds: Holds::Mail,
-                },
-                Folder {
-                    account: acct_account(),
-                    path: ALL_MAIL.to_owned(),
-                    delimiter: Some('/'),
-                    special: Some(SpecialUse::All),
-                    subscription: Subscription::Subscribed,
-                    holds: Holds::Mail,
-                },
-            ],
-        )
-        .unwrap();
+async fn fixture(port: u16) -> Fixture {
+    let (dir, store) = seed::open().await;
+    let store = Arc::new(store);
+    seed::add(&store, &acct_account(), "me@example.test").await;
+    // The listing a server of this shape gives: the inbox, and All Mail as the archive.
+    let listing = [
+        (
+            seed::folder(&acct_account(), "INBOX", Some(SpecialUse::Inbox)),
+            MailboxRole::Inbox,
+        ),
+        (
+            seed::folder(&acct_account(), ALL_MAIL, Some(SpecialUse::All)),
+            MailboxRole::Archive,
+        ),
+    ]
+    .map(|(folder, role)| mail_store::folder::Listed {
+        folder,
+        role: Some(role),
+    });
+    in_write!(store, |write| mail_store::folder::replace_listing(
+        &mut write,
+        &acct_account(),
+        &listing
+    )
+    .await
+    .unwrap());
     // 503 was synced from the inbox, at its inbox UID.
     let (_, raw) = all_mail().remove(2);
     let head = raw.split("\r\n\r\n").next().unwrap().to_owned() + "\r\n\r\n";
@@ -269,6 +269,7 @@ fn fixture(port: u16) -> Fixture {
         true,
         now(),
     )
+    .await
     .unwrap();
 
     let secrets = mail_core::secrets::Vault::in_memory();
@@ -312,22 +313,28 @@ fn fixture(port: u16) -> Fixture {
     }
 }
 
-fn subjects(store: &SqliteStore) -> Vec<String> {
-    let query = Query {
-        filter: Filter::Account(acct_account()),
-        sort: Sort {
-            property: Property::Date,
-            dir: SortDir::Desc,
+/// The conversations `filter` lists, newest first, at most `limit`.
+async fn threads(store: &Store, filter: Filter, limit: u32) -> Vec<ThreadSummary> {
+    in_read!(store, |reader| read::threads(
+        &mut reader,
+        &Query {
+            filter,
+            sort: Sort {
+                property: Property::Date,
+                dir: SortDir::Desc,
+            },
+            page: PageReq { after: None, limit },
         },
-        page: PageReq {
-            after: None,
-            limit: 50,
-        },
-    };
-    store
-        .threads(&query, now())
-        .unwrap()
-        .items
+        now()
+    )
+    .await
+    .unwrap()
+    .items)
+}
+
+async fn subjects(store: &Store) -> Vec<String> {
+    threads(store, Filter::Account(acct_account()), 50)
+        .await
         .into_iter()
         .map(|t| t.subject)
         .collect()
@@ -339,9 +346,9 @@ fn lunch() -> Filter {
 
 async fn searches_all_mail_and_keeps_only_what_is_new(esearch: bool) {
     let (port, seen) = serve(esearch).await;
-    let mut f = fixture(port);
+    let mut f = fixture(port).await;
     let cancel = CancellationToken::new();
-    assert_eq!(subjects(&f.store), vec!["lunch on friday"]);
+    assert_eq!(subjects(&f.store).await, vec!["lunch on friday"]);
 
     let Searched::Found(hits) = f
         .engine
@@ -355,55 +362,38 @@ async fn searches_all_mail_and_keeps_only_what_is_new(esearch: bool) {
     assert_eq!(hits.fetched, 1, "only the 2019 lunch is new here");
     assert_eq!(hits.more, 0);
     assert_eq!(
-        subjects(&f.store),
+        subjects(&f.store).await,
         vec!["lunch on friday", "lunch in 2019"],
         "the hit is listed like any other message, and nothing twice"
     );
-    let old = f
-        .store
-        .threads(
-            &Query {
-                filter: Filter::Subject(TextMatch::Contains("2019".to_owned())),
-                sort: Sort {
-                    property: Property::Date,
-                    dir: SortDir::Desc,
-                },
-                page: PageReq {
-                    after: None,
-                    limit: 5,
-                },
-            },
-            now(),
-        )
-        .unwrap()
-        .items;
-    let every: Vec<ThreadId> = f
-        .store
-        .threads(
-            &Query {
-                filter: Filter::All,
-                sort: Sort {
-                    property: Property::Date,
-                    dir: SortDir::Desc,
-                },
-                page: PageReq {
-                    after: None,
-                    limit: 50,
-                },
-            },
-            now(),
-        )
-        .unwrap()
-        .items
+    let old = threads(
+        &f.store,
+        Filter::Subject(TextMatch::Contains("2019".to_owned())),
+        5,
+    )
+    .await;
+    let every: Vec<ThreadId> = threads(&f.store, Filter::All, 50)
+        .await
         .into_iter()
         .map(|t| t.id)
         .collect();
     assert_eq!(
-        f.store.found_in(&every).unwrap(),
+        in_read!(f.store, |reader| mail_store::message::found_in(
+            &mut reader,
+            &every
+        )
+        .await
+        .unwrap()),
         vec![old[0].id],
         "only what the search brought is from the server"
     );
-    let message = f.store.message(hits.messages[1]).unwrap();
+    let message = in_read!(f.store, |reader| read::message(
+        &mut reader,
+        hits.messages[1]
+    )
+    .await
+    .unwrap()
+    .expect("the hit is held"));
     assert_eq!(message.body, Body::Absent, "headers only");
     assert_eq!(
         message.read,
@@ -422,7 +412,7 @@ async fn searches_all_mail_and_keeps_only_what_is_new(esearch: bool) {
     };
     assert_eq!(again.messages, hits.messages);
     assert_eq!(again.fetched, 0);
-    assert_eq!(subjects(&f.store).len(), 2, "no duplicate");
+    assert_eq!(subjects(&f.store).await.len(), 2, "no duplicate");
 
     let seen = seen.lock().unwrap().clone();
     let searches: Vec<&String> = seen
@@ -461,7 +451,7 @@ async fn searches_all_mail_with_and_without_esearch() {
 #[tokio::test]
 async fn a_query_that_cannot_be_asked_sends_nothing() {
     let (port, seen) = serve(true).await;
-    let mut f = fixture(port);
+    let mut f = fixture(port).await;
     let cancel = CancellationToken::new();
     let pinned = Filter::And(vec![Filter::Pinned, lunch()]);
     let said = f

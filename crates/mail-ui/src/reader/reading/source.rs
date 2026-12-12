@@ -106,15 +106,18 @@ fn meant(messages: &[MessageId], focus: Option<MessageId>) -> Option<MessageId> 
 pub fn ask(shell: Signal<Shell>, thread: ThreadId, raw: Raw) {
     let client = mail_ui_kit::live::client();
     let focus = shell.peek().focus;
-    let newest = client
-        .stored()
-        .thread(thread)
-        // A conversation gone since the key was pressed has nothing to show.
-        .ok()
-        .and_then(|loaded| meant(&loaded.messages, focus));
-    if let Some(message) = newest {
-        ask_message(shell, message, raw);
-    }
+    spawn(async move {
+        let newest = client
+            .stored()
+            .thread(thread)
+            .await
+            // A conversation gone since the key was pressed has nothing to show.
+            .ok()
+            .and_then(|loaded| meant(&loaded.messages, focus));
+        if let Some(message) = newest {
+            ask_message(shell, message, raw);
+        }
+    });
 }
 
 /// Ask for `raw` of `message`, as its own menu does.
@@ -174,23 +177,19 @@ fn read_of(head: Result<Option<RawHead>, CallError>, raw: Raw) -> Read {
 
 /// Read `asked` from the client: the first [`SHOWN`] bytes and one more, to know there are more,
 /// and never the whole of a large message.
-fn read(client: &Client, asked: RawAsked) -> Read {
+async fn read(client: &Client, asked: RawAsked) -> Read {
     read_of(
-        client.export().raw_head(asked.message, SHOWN + 1),
+        client.export().raw_head(asked.message, SHOWN + 1).await,
         asked.raw,
     )
 }
 
 #[component]
 fn RawBody(asked: RawAsked, title: &'static str, shell: Signal<Shell>) -> Element {
-    // Read off the thread that draws, as the sheet opens; the sheet says so until it is in.
+    // Read off the frame, as the sheet opens; the sheet says so until it is in.
     let reading = use_resource(move || {
         let client = mail_ui_kit::live::client();
-        async move {
-            tokio::task::spawn_blocking(move || read(&client, asked))
-                .await
-                .unwrap_or_else(|_| (None, Some(copy::errors::NOT_READ_HERE.to_owned())))
-        }
+        async move { read(&client, asked).await }
     });
     let read_so_far: Option<Read> = (*reading.read()).clone();
     let Some((text, note)) = read_so_far else {

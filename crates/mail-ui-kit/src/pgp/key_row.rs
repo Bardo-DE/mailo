@@ -44,6 +44,13 @@ pub enum Confirm {
     Password(PathBuf),
 }
 
+/// What a [`Confirm`] asks about, as the store holds it.
+#[derive(Debug, Clone)]
+enum Asked {
+    Key(PgpKey),
+    Cert(mail_domain::SmimeCert),
+}
+
 /// Where a key came from, in words.
 fn source(key: &PgpKey) -> &'static str {
     match key.source {
@@ -176,7 +183,34 @@ pub fn KeyRow(pgp: PgpKey, confirm: Signal<Confirm>, run: Callback<Job>, busy: B
 #[component]
 pub fn Asking(confirm: Signal<Confirm>, run: Callback<Job>, busy: Busy) -> Element {
     let mut confirm = confirm;
-    let client = crate::live::client();
+    // What the question is about, read off the frame each time the question changes.
+    let mut asked = use_signal(|| None::<Asked>);
+    let _reading = use_resource(move || {
+        let client = crate::live::client();
+        let question = confirm();
+        async move {
+            let read = match question {
+                Confirm::ExportSecret(fingerprint) | Confirm::Delete(fingerprint) => client
+                    .stored()
+                    .pgp_key(fingerprint)
+                    .await
+                    // A key that cannot be read is as good as gone: nothing is asked.
+                    .ok()
+                    .flatten()
+                    .map(Asked::Key),
+                Confirm::DeleteCert(fingerprint) => client
+                    .stored()
+                    .smime_cert(fingerprint)
+                    .await
+                    // A certificate that cannot be read is as good as gone: nothing is asked.
+                    .ok()
+                    .flatten()
+                    .map(Asked::Cert),
+                Confirm::Nothing | Confirm::Password(_) => None,
+            };
+            asked.set(read);
+        }
+    });
     let cancel = move || {
         AlertButton::new(
             "Cancel",
@@ -187,7 +221,7 @@ pub fn Asking(confirm: Signal<Confirm>, run: Callback<Job>, busy: Busy) -> Eleme
     match confirm() {
         Confirm::Nothing => rsx! {},
         Confirm::ExportSecret(fingerprint) => {
-            let Some(key) = client.stored().pgp_key(fingerprint).ok().flatten() else {
+            let Some(Asked::Key(key)) = asked().filter(|read| matches!(read, Asked::Key(key) if key.fingerprint == fingerprint)) else {
                 return rsx! {};
             };
             let title = format!("Export the secret key of {}?", who(&key));
@@ -207,7 +241,7 @@ pub fn Asking(confirm: Signal<Confirm>, run: Callback<Job>, busy: Busy) -> Eleme
             }
         }
         Confirm::Delete(fingerprint) => {
-            let Some(key) = client.stored().pgp_key(fingerprint).ok().flatten() else {
+            let Some(Asked::Key(key)) = asked().filter(|read| matches!(read, Asked::Key(key) if key.fingerprint == fingerprint)) else {
                 return rsx! {};
             };
             let id = short(fingerprint);
@@ -227,7 +261,7 @@ pub fn Asking(confirm: Signal<Confirm>, run: Callback<Job>, busy: Busy) -> Eleme
             }
         }
         Confirm::DeleteCert(fingerprint) => {
-            let Some(cert) = client.stored().smime_cert(fingerprint).ok().flatten() else {
+            let Some(Asked::Cert(cert)) = asked().filter(|read| matches!(read, Asked::Cert(cert) if cert.fingerprint == fingerprint)) else {
                 return rsx! {};
             };
             let id = cert_short(fingerprint);

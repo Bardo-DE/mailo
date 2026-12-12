@@ -1,10 +1,10 @@
 //! A JMAP account's arrivals meet the user's rules, muted conversations and rule replies, as an
 //! IMAP account's do.
 //!
-//! The JMAP pass used to call only the junk filter between its bodies and its outbox, so on a
-//! JMAP account a filing rule, a muting rule and a rule's reply never ran, though the engine's
-//! documentation said they did. Each test here runs a whole pass (`sync::run`'s) against the fake
-//! JMAP server the runtime's own tests use.
+//! Between its bodies and its outbox the pass runs the junk filter, the rules, the muting of
+//! conversations and the replies of rules, so a filing rule, a muting rule and a rule's reply act
+//! on a JMAP account as on any other. Each test here runs a whole pass (`sync::run`'s) against the
+//! fake JMAP server the runtime's own tests use.
 
 #[allow(
     dead_code,
@@ -17,11 +17,14 @@ use crate::support::account;
 use account_core::{Credential, SecretText};
 use jiff::Timestamp;
 use jmap_fake::{Fake, PASSWORD, USER};
+use mail_core::Store;
+use mail_core::fixtures::{in_write, seed};
 use mail_core::secrets::ClientRegistry;
 use mail_core::sync::report::{Hooks, PassEnd};
 use mail_domain::*;
-use mail_store::{SqliteStore, Store};
+use mail_store::account::{self, NewAccount};
 use std::sync::Arc;
+use tempfile::TempDir;
 
 /// Just after the mail below was dated, so it is fresh enough for a rule to answer.
 fn now() -> Timestamp {
@@ -49,31 +52,44 @@ fn start_fake() -> Fake {
 }
 
 struct Setup {
+    _dir: TempDir,
     fake: Fake,
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
     secrets: mail_core::secrets::Vault,
 }
 
-fn setup() -> Setup {
+async fn setup() -> Setup {
     let fake = start_fake();
-    let store = Arc::new(mail_store::testing::in_memory());
+    let (dir, store) = seed::open().await;
+    let store = Arc::new(store);
     let preset = presets::jmap(USER, fake.session_url().parse().unwrap(), HttpAuth::Basic);
-    mail_store::testing::seed_account_plan(&store, account(), USER, &preset.plan, Some(now()));
-    mail_store::testing::seed_caps(&store, account(), &crate::support::caps(), now()).unwrap();
-    mail_store::testing::seed_default_identity(&store, account(), USER, None);
+    in_write!(store, |write| account::put(
+        &mut write,
+        &NewAccount {
+            id: &account(),
+            plan: &preset.plan,
+            caps: Some(&crate::support::caps()),
+            at: now(),
+        },
+    )
+    .await
+    .unwrap());
+    seed::add_identity(&store, &account(), USER, IsDefault::Default).await;
     let secrets = mail_core::secrets::Vault::in_memory();
     for purpose in [
         mail_core::secrets::Slot::IncomingPassword,
         mail_core::secrets::Slot::OutgoingPassword,
     ] {
         secrets
-            .blocking_set(
+            .set(
                 &mail_core::secrets::Entry::new(&account(), purpose),
                 &Credential::Password(SecretText::new(PASSWORD.to_owned())),
             )
+            .await
             .unwrap();
     }
     Setup {
+        _dir: dir,
         fake,
         store,
         secrets,
@@ -82,7 +98,7 @@ fn setup() -> Setup {
 
 impl Setup {
     /// One pass over the account, as the program runs it.
-    fn pass(&self) -> mail_core::sync::report::AccountReport {
+    async fn pass(&self) -> mail_core::sync::report::AccountReport {
         let secrets: mail_core::secrets::Vault = self.secrets.clone();
         let ends = crate::blocking::run_with(
             self.store.clone(),
@@ -91,6 +107,7 @@ impl Setup {
             now(),
             Hooks::default(),
         )
+        .await
         .expect("the run");
         let [PassEnd::Finished(report)] = ends.as_slice() else {
             panic!("one account, one finished pass: {ends:?}");
@@ -103,16 +120,17 @@ impl Setup {
         report.clone()
     }
 
-    fn held(&self, n: u32) -> Message {
-        let id = self
-            .store
-            .message_by_rfc_id(
-                account(),
-                &mail_domain::RfcMessageId::parse(&format!("m{n}@example.test")).unwrap(),
-            )
+    async fn held(&self, n: u32) -> Message {
+        let rfc = mail_domain::RfcMessageId::parse(&format!("m{n}@example.test")).unwrap();
+        let mut read = self.store.read().await.unwrap();
+        let id = mail_store::message::by_rfc_id(&mut read, &account(), &rfc)
+            .await
             .unwrap()
             .unwrap_or_else(|| panic!("message {n} is not here"));
-        self.store.message(id).unwrap()
+        mail_core::read::message(&mut read, id)
+            .await
+            .unwrap()
+            .unwrap()
     }
 
     /// The mailboxes the server holds email `id` in.
@@ -127,9 +145,10 @@ impl Setup {
             .clone()
     }
 
-    fn rule(&self, name: &str, filter: Filter, actions: Vec<RuleAction>) {
-        self.store
-            .put_rule(&Rule {
+    async fn rule(&self, name: &str, filter: Filter, actions: Vec<RuleAction>) {
+        in_write!(self.store, |write| mail_store::rule::put(
+            &mut write,
+            &Rule {
                 id: RuleId::generate(),
                 account: account(),
                 name: name.to_owned(),
@@ -140,8 +159,10 @@ impl Setup {
                 after: AfterMatch::Continue,
                 made: now() - jiff::SignedDuration::from_hours(24 * 30),
                 reply_days: 4,
-            })
-            .unwrap();
+            }
+        )
+        .await
+        .unwrap());
     }
 }
 
@@ -160,14 +181,15 @@ fn ada() -> Filter {
     Filter::From(TextMatch::Contains("ada@example.test".to_owned()))
 }
 
-#[test]
-fn a_filing_rule_runs_on_a_jmap_account_and_the_server_hears_of_it_in_the_same_pass() {
-    let s = setup();
+#[tokio::test]
+async fn a_filing_rule_runs_on_a_jmap_account_and_the_server_hears_of_it_in_the_same_pass() {
+    let s = setup().await;
     s.rule(
         "Pelicans",
         ada(),
         vec![RuleAction::MarkRead, RuleAction::Archive],
-    );
+    )
+    .await;
     let id = s.fake.state.lock().unwrap().deliver(
         &raw(1, "Hello", ""),
         &["mbI"],
@@ -175,9 +197,9 @@ fn a_filing_rule_runs_on_a_jmap_account_and_the_server_hears_of_it_in_the_same_p
         "2026-09-01T09:01:00Z",
     );
 
-    let report = s.pass();
+    let report = s.pass().await;
 
-    let hello = s.held(1);
+    let hello = s.held(1).await;
     assert_eq!(hello.mailbox, MailboxRole::Archive, "the rule filed it");
     assert_eq!(hello.read, ReadState::Read);
     assert_eq!(report.counts.ruled.len(), 1, "and the pass said so");
@@ -188,18 +210,22 @@ fn a_filing_rule_runs_on_a_jmap_account_and_the_server_hears_of_it_in_the_same_p
     );
 }
 
-#[test]
-fn a_muted_conversations_reply_arrives_read_and_archived_on_a_jmap_account() {
-    let s = setup();
+#[tokio::test]
+async fn a_muted_conversations_reply_arrives_read_and_archived_on_a_jmap_account() {
+    let s = setup().await;
     let first = s.fake.state.lock().unwrap().deliver(
         &raw(1, "Hello", ""),
         &["mbI"],
         &[],
         "2026-09-01T09:01:00Z",
     );
-    s.pass();
-    let thread = s.held(1).thread;
-    assert!(mail_core::act::perform(&s.store, thread, Op::SetMute(Mute::Muted)).is_some());
+    s.pass().await;
+    let thread = s.held(1).await.thread;
+    assert!(
+        mail_core::act::perform(&s.store, thread, Op::SetMute(Mute::Muted))
+            .await
+            .is_some()
+    );
 
     let reply = s.fake.state.lock().unwrap().deliver(
         &raw(
@@ -211,9 +237,9 @@ fn a_muted_conversations_reply_arrives_read_and_archived_on_a_jmap_account() {
         &[],
         "2026-09-01T09:02:00Z",
     );
-    s.pass();
+    s.pass().await;
 
-    let (hello, replied) = (s.held(1), s.held(2));
+    let (hello, replied) = (s.held(1).await, s.held(2).await);
     assert_eq!(replied.thread, thread, "it is a reply in the conversation");
     assert_eq!(hello.mailbox, MailboxRole::Inbox, "what was here stays");
     assert_eq!(replied.mailbox, MailboxRole::Archive);
@@ -222,13 +248,20 @@ fn a_muted_conversations_reply_arrives_read_and_archived_on_a_jmap_account() {
     assert!(s.on_server(&first).contains(&"mbI".to_owned()));
 }
 
-#[test]
-fn a_rules_reply_is_sent_by_a_jmap_account_in_the_pass_that_brought_the_mail() {
-    let s = setup();
-    let kept =
-        mail_core::compose::draft_new(&s.store, account(), &[], "", "Back soon.", now()).unwrap();
-    mail_core::template::save(&s.store, kept.id, "Away", now()).unwrap();
-    s.rule("Away", ada(), vec![RuleAction::Reply("Away".to_owned())]);
+#[tokio::test]
+async fn a_rules_reply_is_sent_by_a_jmap_account_in_the_pass_that_brought_the_mail() {
+    let s = setup().await;
+    in_write!(s.store, |write| {
+        let kept =
+            mail_core::compose::draft_new(&mut write, account(), &[], "", "Back soon.", now())
+                .await
+                .unwrap();
+        mail_core::template::save(&mut write, kept.id, "Away", now())
+            .await
+            .unwrap()
+    });
+    s.rule("Away", ada(), vec![RuleAction::Reply("Away".to_owned())])
+        .await;
     s.fake.state.lock().unwrap().deliver(
         &raw(1, "Hello", ""),
         &["mbI"],
@@ -236,7 +269,7 @@ fn a_rules_reply_is_sent_by_a_jmap_account_in_the_pass_that_brought_the_mail() {
         "2026-09-01T09:01:00Z",
     );
 
-    let report = s.pass();
+    let report = s.pass().await;
 
     assert_eq!(
         report.counts.submitted, 1,

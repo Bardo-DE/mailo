@@ -58,10 +58,12 @@ pub struct Destination {
 /// The account's own folders that hold mail, by path: never the inbox or a special-use folder,
 /// which are places with ops of their own, never a label that is only a label, and never a
 /// mailbox with no name of the person's ([`Folder::named`]).
-pub fn destinations(client: &Client, account: AccountId) -> Vec<Destination> {
+pub async fn destinations(client: &Client, account: AccountId) -> Vec<Destination> {
     let mut folders: Vec<Folder> = client
         .stored()
         .folders(account)
+        .await
+        // An account whose folders cannot be read offers none.
         .unwrap_or_default()
         .into_iter()
         .filter(|f| f.protected().is_none() && f.named() && f.holds == Holds::Mail)
@@ -75,10 +77,11 @@ pub fn destinations(client: &Client, account: AccountId) -> Vec<Destination> {
 
 /// The label `Op::File` files under for the folder at `path`: the server's own label of that
 /// name where there is one, made (as the server's) where there is not.
-pub fn folder_label(client: &Client, account: AccountId, path: &str) -> Result<LabelId, String> {
+pub async fn folder_label(client: &Client, account: AccountId, path: &str) -> Result<LabelId, String> {
     let labels = client
         .stored()
         .labels(account.clone())
+        .await
         .map_err(|e| e.to_string())?;
     if let Some(label) = labels
         .iter()
@@ -103,52 +106,55 @@ pub fn folder_label(client: &Client, account: AccountId, path: &str) -> Result<L
             },
             jiff::Timestamp::now(),
         )
+        .await
         .map_err(|e| e.to_string())?;
     Ok(label.id)
 }
 
 /// The account `thread` belongs to.
-pub fn account_of(client: &Client, thread: ThreadId) -> Option<AccountId> {
-    let loaded = client.stored().thread(thread).ok()?;
+pub async fn account_of(client: &Client, thread: ThreadId) -> Option<AccountId> {
+    // A conversation or message that cannot be read has no account to name.
+    let loaded = client.stored().thread(thread).await.ok()?;
     let first = loaded.messages.first()?;
-    client.stored().message(*first).ok().map(|m| m.account)
+    client.stored().message(*first).await.ok().map(|m| m.account)
 }
 
 /// File each of `threads` on the folder's account into it, with the undo and the toast, as one
 /// gesture: one undo puts them all back. Nothing happens to one on another account: a folder is
 /// one server's. Returns how many were filed.
-pub(crate) fn file_all_into(
+pub(crate) async fn file_all_into(
     client: &Client,
     shell: Signal<Shell>,
     threads: &[ThreadId],
     folder: &MailboxRef,
 ) -> usize {
-    put_all_into(client, shell, threads, folder, Gesture::Move)
+    put_all_into(client, shell, threads, folder, Gesture::Move).await
 }
 
 /// [`file_all_into`], moving or copying as `gesture` says.
-pub(crate) fn put_all_into(
+pub(crate) async fn put_all_into(
     client: &Client,
     shell: Signal<Shell>,
     threads: &[ThreadId],
     folder: &MailboxRef,
     gesture: Gesture,
 ) -> usize {
-    let ours: Vec<ThreadId> = threads
-        .iter()
-        .copied()
-        .filter(|thread| account_of(client, *thread) == Some(folder.account.clone()))
-        .collect();
+    let mut ours: Vec<ThreadId> = Vec::with_capacity(threads.len());
+    for thread in threads {
+        if account_of(client, *thread).await == Some(folder.account.clone()) {
+            ours.push(*thread);
+        }
+    }
     if ours.is_empty() {
         return 0;
     }
-    match folder_label(client, folder.account.clone(), &folder.path) {
+    match folder_label(client, folder.account.clone(), &folder.path).await {
         Ok(label) => {
             let ops = ours
                 .into_iter()
                 .map(|thread| (thread, gesture.op(label)))
                 .collect();
-            act_all(client, shell, ops)
+            act_all(client, shell, ops).await
         }
         Err(why) => {
             log::warn!("{gesture:?} to {}: {why}", folder.path);
@@ -173,7 +179,11 @@ pub fn drop_on(shell: Signal<Shell>, folder: &MailboxRef) -> bool {
     };
     state.drag.set(Drag::Idle);
     let client = crate::live::client();
-    file_all_into(&client, shell, &with_selection(shell, thread), folder);
+    let threads = with_selection(shell, thread);
+    let folder = folder.clone();
+    spawn(async move {
+        file_all_into(&client, shell, &threads, &folder).await;
+    });
     true
 }
 
@@ -201,11 +211,21 @@ pub(crate) fn MoveMenu(
     gesture: Gesture,
     on_close: EventHandler<()>,
 ) -> Element {
-    let client = crate::live::client();
-    let account = account_of(&client, thread);
-    let found = account
-        .clone()
-        .map_or_else(Vec::new, |a| destinations(&client, a));
+    // The folders are read off the frame: nothing is shown until they are in.
+    let mut loaded = use_signal(|| None::<(Option<AccountId>, Vec<Destination>)>);
+    let _reading = use_resource(move || {
+        let client = crate::live::client();
+        async move {
+            let account = account_of(&client, thread).await;
+            let found = match account.clone() {
+                Some(account) => destinations(&client, account).await,
+                None => Vec::new(),
+            };
+            loaded.set(Some((account, found)));
+        }
+    });
+    // Before the read ends there is no account and no folder.
+    let (account, found) = loaded.read().clone().unwrap_or_default();
     // The folders are in memory, so the list narrows on every keystroke. Escape closes the list
     // whatever the field holds: the UI kit's `PickList` keeps the field's keys to itself and its
     // popover takes Escape, so the clear-then-close rule (`escape`) cannot be put in front.
@@ -248,13 +268,10 @@ pub(crate) fn MoveMenu(
                 let folder = MailboxRef { account, path };
                 on_close.call(());
                 // The whole selection when this row is picked, as one gesture.
-                put_all_into(
-                    &client,
-                    shell,
-                    &with_selection(shell, thread),
-                    &folder,
-                    gesture,
-                );
+                let threads = with_selection(shell, thread);
+                spawn(async move {
+                    put_all_into(&client, shell, &threads, &folder, gesture).await;
+                });
             },
             onclose: move |()| on_close.call(()),
         }

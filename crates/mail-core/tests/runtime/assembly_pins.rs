@@ -6,9 +6,10 @@
 use crate::fixture::{acct_account, inbox, now, store};
 use email_crypto::smime::{self, Options};
 use email_crypto::testing::smime::{DATE, Person, identity, message, pki, rng};
+use mail_core::Store;
+use mail_core::fixtures::in_read;
 use mail_core::runtime::{Arrival, Destination, absorb_counted, absorb_into};
 use mail_domain::*;
-use mail_store::{SqliteStore, Store};
 use std::collections::BTreeSet;
 
 fn pop(uidl: &str, raw: &str) -> Arrival {
@@ -20,7 +21,7 @@ fn pop(uidl: &str, raw: &str) -> Arrival {
     }
 }
 
-fn absorb_in(store: &SqliteStore, role: MailboxRole, arrivals: Vec<Arrival>) -> Vec<Message> {
+async fn absorb_in(store: &Store, role: MailboxRole, arrivals: Vec<Arrival>) -> Vec<Message> {
     let absorbed = absorb_counted(
         store,
         acct_account(),
@@ -33,6 +34,7 @@ fn absorb_in(store: &SqliteStore, role: MailboxRole, arrivals: Vec<Arrival>) -> 
         false,
         now(),
     )
+    .await
     .unwrap();
     absorbed
         .patch
@@ -45,9 +47,9 @@ fn absorb_in(store: &SqliteStore, role: MailboxRole, arrivals: Vec<Arrival>) -> 
         .collect()
 }
 
-#[test]
-fn a_batch_threads_within_itself_and_onto_what_is_stored() {
-    let (store, _dir) = store();
+#[tokio::test]
+async fn a_batch_threads_within_itself_and_onto_what_is_stored() {
+    let (_dir, store) = store().await;
     let first = absorb_in(
         &store,
         MailboxRole::Inbox,
@@ -55,7 +57,8 @@ fn a_batch_threads_within_itself_and_onto_what_is_stored() {
             "1",
             "From: a@example.test\nSubject: plan\nMessage-ID: <root@example.test>\n\nroot\n",
         )],
-    );
+    )
+    .await;
     let batch = absorb_in(
         &store,
         MailboxRole::Inbox,
@@ -78,7 +81,8 @@ fn a_batch_threads_within_itself_and_onto_what_is_stored() {
                 "From: c@example.test\nSubject: lunch\nMessage-ID: <other@example.test>\n\nother\n",
             ),
         ],
-    );
+    )
+    .await;
     assert_eq!(batch.len(), 3);
     assert_eq!(batch[0].thread, first[0].thread);
     assert_eq!(batch[1].thread, first[0].thread);
@@ -92,9 +96,9 @@ fn a_batch_threads_within_itself_and_onto_what_is_stored() {
     );
 }
 
-#[test]
-fn bytes_are_stored_once_whoever_names_them_and_attachments_are_inside_them() {
-    let (store, _dir) = store();
+#[tokio::test]
+async fn bytes_are_stored_once_whoever_names_them_and_attachments_are_inside_them() {
+    let (_dir, store) = store().await;
     let raw = "From: a@example.test\nSubject: pic\nMessage-ID: <pic@example.test>\n\
                MIME-Version: 1.0\nContent-Type: multipart/mixed; boundary=\"b\"\n\n\
                --b\nContent-Type: text/plain\n\nlook\n\
@@ -105,17 +109,18 @@ fn bytes_are_stored_once_whoever_names_them_and_attachments_are_inside_them() {
         &store,
         MailboxRole::Inbox,
         vec![pop("1", raw), pop("2", raw)],
-    );
+    )
+    .await;
     // The same bytes under two addresses are one message.
     assert_eq!(stored.len(), 1, "{stored:?}");
     let message = &stored[0];
     let Body::Present { raw: blob, .. } = &message.body else {
         panic!("a whole message has its body");
     };
-    assert_eq!(
-        store.blobs().get(*blob).unwrap(),
-        raw.replace('\n', "\r\n").into_bytes()
-    );
+    let held = in_read!(store, |read| mail_store::blob::get(&mut read, blob)
+        .await
+        .unwrap());
+    assert_eq!(held, Some(raw.replace('\n', "\r\n").into_bytes()));
     assert_eq!(message.attachments.len(), 1);
     assert_eq!(
         message.attachments[0].content,
@@ -123,6 +128,13 @@ fn bytes_are_stored_once_whoever_names_them_and_attachments_are_inside_them() {
         "a part the message carries is inside it, not stored again"
     );
     assert_eq!(message.attachments[0].size, 6);
+}
+
+/// The certificates the store holds.
+async fn certs(store: &Store) -> Vec<SmimeCert> {
+    in_read!(store, |read| mail_store::key::smime::list(&mut read)
+        .await
+        .unwrap())
 }
 
 fn alice() -> email_crypto::smime::Identity {
@@ -143,7 +155,7 @@ fn signed(from_header: &str, by: &email_crypto::smime::Identity) -> Vec<u8> {
     .unwrap()
 }
 
-fn arrive_signed(store: &SqliteStore, role: MailboxRole, raw: Vec<u8>, uidl: &str) {
+async fn arrive_signed(store: &Store, role: MailboxRole, raw: Vec<u8>, uidl: &str) {
     absorb_into(
         store,
         acct_account(),
@@ -161,47 +173,52 @@ fn arrive_signed(store: &SqliteStore, role: MailboxRole, raw: Vec<u8>, uidl: &st
         false,
         jiff::Timestamp::try_from(email_crypto::testing::smime::now()).unwrap(),
     )
+    .await
     .unwrap();
 }
 
-#[test]
-fn a_signers_certificate_is_kept_when_mail_from_its_address_proves_the_key() {
-    let (store, _dir) = store();
-    assert!(store.smime_certs().unwrap().is_empty());
+#[tokio::test]
+async fn a_signers_certificate_is_kept_when_mail_from_its_address_proves_the_key() {
+    let (_dir, store) = store().await;
+    assert!(certs(&store).await.is_empty());
     arrive_signed(
         &store,
         MailboxRole::Inbox,
         signed("alice@example.test", &alice()),
         "a",
-    );
-    let kept = store.smime_certs().unwrap();
+    )
+    .await;
+    let kept = certs(&store).await;
     assert_eq!(kept.len(), 1);
     assert_eq!(kept[0].fingerprint, alice().cert().fingerprint());
     assert_eq!(kept[0].source, CertSource::Received);
 }
 
-#[test]
-fn a_certificate_is_not_kept_for_mail_from_another_address_or_from_our_own_copies() {
-    let (store, _dir) = store();
+#[tokio::test]
+async fn a_certificate_is_not_kept_for_mail_from_another_address_or_from_our_own_copies() {
+    let (_dir, store) = store().await;
     // Signed by Alice's key but claiming to be from someone her certificate is not for.
     arrive_signed(
         &store,
         MailboxRole::Inbox,
         signed("mallory@example.test", &alice()),
         "m",
-    );
+    )
+    .await;
     // Our own Sent and Drafts copies teach nothing.
     arrive_signed(
         &store,
         MailboxRole::Sent,
         signed("alice@example.test", &alice()),
         "s",
-    );
+    )
+    .await;
     arrive_signed(
         &store,
         MailboxRole::Drafts,
         signed("alice@example.test", &alice()),
         "d",
-    );
-    assert!(store.smime_certs().unwrap().is_empty());
+    )
+    .await;
+    assert!(certs(&store).await.is_empty());
 }

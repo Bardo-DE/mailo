@@ -30,7 +30,7 @@
 //! [`Daemon::Holding`]: mail_logic::schedule::Daemon::Holding
 
 use crate::cli::exec::AGAIN;
-use mail_core::SqliteStore;
+use mail_core::Store;
 use mail_core::agent::ipc::watching::{Refused, Watching};
 use mail_core::engine::schedule::End;
 use std::sync::Arc;
@@ -108,7 +108,7 @@ pub fn watching_here() -> bool {
 /// The lock is asked here, before the window opens, so that the window's first look at who
 /// schedules already finds the app watching.
 pub fn start(
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
     profile: mail_logic::profile::ProfileId,
     config: Option<std::path::PathBuf>,
     wanted: mail_core::wanted::Wanted,
@@ -148,7 +148,7 @@ fn claimed(profile: &mail_logic::profile::ProfileId) -> Option<Watching> {
 /// Watch `store` while holding the lock, for as long as the process runs. The lock stays with
 /// the process once taken, so a watch that ended on an error is started again after [`AGAIN`].
 fn watch(
-    store: &Arc<SqliteStore>,
+    store: &Arc<Store>,
     held: Watching,
     config: Option<&std::path::Path>,
     wanted: &mail_core::wanted::Wanted,

@@ -307,3 +307,21 @@ async fn another_process_committing_is_heard_and_this_ones_own_commit_is_not_hea
         "this store's own commit was heard as another's: {again:?}"
     );
 }
+
+/// Two who ask to hear other processes share one looking, so another's commit is told once.
+#[tokio::test]
+async fn hearing_asked_twice_is_one_looking_and_another_commit_is_told_once() {
+    let (folder, here) = open().await;
+    let elsewhere = Store::open(&folder.path().join("mail.db")).await.unwrap();
+    let first = here.hear_others().await;
+    let second = here.hear_others().await;
+    assert!(std::sync::Arc::ptr_eq(&first, &second));
+    let mut told = here.subscribe();
+    add_account(&elsewhere, "ada").await.unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(20), told.recv())
+        .await
+        .expect("another process's commit was never heard")
+        .unwrap();
+    let again = tokio::time::timeout(std::time::Duration::from_millis(500), told.recv()).await;
+    assert!(again.is_err(), "told twice: {again:?}");
+}

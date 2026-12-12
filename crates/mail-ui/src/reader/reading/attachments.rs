@@ -405,21 +405,11 @@ fn save_all(saver: &Saver, parts: Vec<Part>, dir: PathBuf) {
     let (message, body, toasts) = (saver.message, saver.body, saver.toasts);
     let wanted: Vec<Part> = begun.iter().map(|(part, _)| part.clone()).collect();
     spawn(async move {
-        let done = tokio::task::spawn_blocking(move || {
-            let saved: Vec<Result<PathBuf, String>> = wanted
-                .iter()
-                .map(|part| write(&client, &looks, &fetchers, message, body, part, &dir))
-                .collect();
-            (saved, mail_ui_kit::downloads::origin(&client, message))
-        })
-        .await;
-        let (saved, origin) = match done {
-            Ok((saved, origin)) => (saved, origin),
-            Err(error) => {
-                let why = stopped_early(&error);
-                (begun.iter().map(|_| Err(why.clone())).collect(), None)
-            }
-        };
+        let mut saved: Vec<Result<PathBuf, String>> = Vec::new();
+        for part in &wanted {
+            saved.push(write(&client, &looks, &fetchers, message, body, part, &dir).await);
+        }
+        let origin = mail_ui_kit::downloads::origin(&client, message).await;
         let mut written = Vec::new();
         for ((part, saving), result) in begun.into_iter().zip(saved) {
             if let Some(path) = finish(downloads, part.index, saving, result, origin.clone()) {
@@ -522,28 +512,14 @@ fn start(saver: &Saver, part: Part, dir: PathBuf) {
     let client = mail_ui_kit::live::client();
     let fetchers = fetch::fetchers();
     spawn(async move {
-        // `spawn_blocking`, not this task: a fetch waits on the application's runtime
-        // (`Client::net`), and `Runtime::block_on` inside an async context panics.
-        let done = tokio::task::spawn_blocking(move || {
-            let saved = write(&client, &looks, &fetchers, message, body, &part, &dir);
-            (saved, mail_ui_kit::downloads::origin(&client, message))
-        })
-        .await;
-        let (saved, origin) = match done {
-            Ok((saved, origin)) => (saved, origin),
-            Err(error) => (Err(stopped_early(&error)), None),
-        };
+        let saved = write(&client, &looks, &fetchers, message, body, &part, &dir).await;
+        let origin = mail_ui_kit::downloads::origin(&client, message).await;
         if let Some(path) = finish(downloads, index, saving, saved, origin)
             && let Some(toasts) = toasts
         {
             toasts.push(fetch::saved_toast(&path), None);
         }
     });
-}
-
-/// Why a save's task ended with no answer.
-fn stopped_early(error: &tokio::task::JoinError) -> String {
-    format!("it stopped early: {error}")
 }
 
 /// How a part's save reports to Downloads: what is on the server takes a while, and shows there
@@ -555,10 +531,10 @@ fn saving_for(part: &Part) -> mail_ui_kit::downloads::Saving {
     }
 }
 
-/// Write `part` into `dir`, fetching it first when it is still on the server. Blocking.
-fn write(
+/// Write `part` into `dir`, fetching it first when it is still on the server.
+async fn write(
     client: &Client,
-    looks: &Looks,
+    looks: &Arc<Looks>,
     fetchers: &fetch::Fetchers,
     message: MessageId,
     body: Option<BlobHash>,
@@ -569,9 +545,19 @@ fn write(
         Kept::Here => client
             .attach()
             .save(message, part.index, dir)
+            .await
             .map_err(String::from),
-        Kept::Opened => mail_ui_kit::pgp::save_attachment(looks, message, body, part.index, dir),
-        Kept::OnServer => fetch::fetch_then_save(client, fetchers, message, part.index, dir),
+        Kept::Opened => {
+            let (looks, index, dir) = (Arc::clone(looks), part.index, dir.to_path_buf());
+            tokio::task::spawn_blocking(move || {
+                mail_ui_kit::pgp::save_attachment(&looks, message, body, index, &dir)
+            })
+            .await
+            .unwrap_or_else(|error| Err(format!("it stopped early: {error}")))
+        }
+        Kept::OnServer => {
+            fetch::fetch_then_save(client, fetchers, message, part.index, dir).await
+        }
     }
 }
 

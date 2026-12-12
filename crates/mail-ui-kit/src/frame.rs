@@ -26,13 +26,13 @@ impl std::fmt::Debug for Boot {
 
 /// Load Spaces and Today.
 ///
-/// Called from the component, where the contexts are. A missing file is a first run: one Space
+/// Called from a task of the component, where the contexts are. A missing file is a first run: one Space
 /// per account, saved when there is a config directory to save it in (`space::boot`). A window
 /// handed no directories takes the Spaces it was handed, if any (a test's), else a first run.
-pub fn load_boot() -> Boot {
+pub async fn load_boot() -> Boot {
     let dirs = try_consume_dirs();
     let client = crate::live::client();
-    let ids = crate::data::accounts(&client);
+    let ids = crate::data::accounts(&client).await;
     // What mailo wrote before the UI kit, read only: the window-wide theme a Space without one of its
     // own starts from.
     let legacy = dirs

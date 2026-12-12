@@ -4,12 +4,13 @@
 //! of work is a denial of service anyone can post, and a mail client accepts input from
 //! strangers by definition. The answer is that there isn't one — the cost is linear in the size
 //! of the message and the blob store collapses repeated parts by content — but "we checked" is
-//! only worth anything if it keeps being checked, so the measurements are assertions now.
+//! only worth anything if it keeps being checked, so the measurements are assertions.
 
 use crate::fixture::{acct_account, now, store};
+use mail_core::Store;
+use mail_core::fixtures::seed::{self, Table};
 use mail_core::runtime::{Arrival, absorb};
 use mail_domain::*;
-use mail_store::{SqliteStore, Store};
 use std::time::Instant;
 
 /// A multipart message with `parts` attachments. `unique` decides whether their contents differ,
@@ -39,7 +40,7 @@ fn flood(parts: usize, unique: bool) -> Vec<u8> {
 /// default, and the multipart that holds them is one of them.
 const MOST: usize = 9_999;
 
-fn ingest(store: &SqliteStore, raw: Vec<u8>) {
+async fn ingest(store: &Store, raw: Vec<u8>) {
     absorb(
         store,
         acct_account(),
@@ -57,52 +58,57 @@ fn ingest(store: &SqliteStore, raw: Vec<u8>) {
         false,
         now(),
     )
+    .await
     .expect("a message with many parts is still a message");
 }
 
-fn blob_rows(store: &SqliteStore) -> i64 {
-    mail_store::testing::count(store, "blobs")
+async fn blob_rows(store: &Store) -> u64 {
+    seed::count(store, Table::Blob).await
 }
 
-#[test]
-fn the_most_parts_cost_one_blob_and_no_more() {
+#[tokio::test]
+async fn the_most_parts_cost_one_blob_and_no_more() {
     // Linear, which is the property that matters: the work is bounded by the size of the
     // message, so the worst a sender can do is send a big message. Anything superlinear here
     // would be a message that costs more to receive than to write.
-    let (store, _dir) = store();
+    let (_dir, store) = store().await;
     let raw = flood(MOST, true);
     let started = Instant::now();
-    ingest(&store, raw);
+    ingest(&store, raw).await;
     let elapsed = started.elapsed();
 
-    let message = mail_store::testing::count(&store, "messages");
+    let message = seed::count(&store, Table::Message).await;
     assert_eq!(message, 1, "one message, however many parts it has");
     // The parts are places in the raw message, which is the one blob.
-    assert_eq!(blob_rows(&store), 1);
+    assert_eq!(blob_rows(&store).await, 1);
     // Measured at about 0.4s; this catches a change of complexity, not a slow machine.
     assert!(
         elapsed.as_secs() < 5,
-        "{MOST} parts took {elapsed:?}, which is not linear any more"
+        "{MOST} parts took {elapsed:?}, which is not linear"
     );
 }
 
-#[test]
-fn the_most_identical_parts_cost_one_blob_and_each_is_reachable() {
+#[tokio::test]
+async fn the_most_identical_parts_cost_one_blob_and_each_is_reachable() {
     // The blob store is content-addressed, so the obvious flood — one byte repeated — collapses
     // to a single stored part. Worth pinning: it is the difference between a hostile message
     // costing what it weighs and costing what it claims.
-    let (store, _dir) = store();
-    ingest(&store, flood(MOST, false));
+    let (_dir, store) = store().await;
+    ingest(&store, flood(MOST, false)).await;
     assert_eq!(
-        blob_rows(&store),
+        blob_rows(&store).await,
         1,
         "one blob: the raw message, and no copy of any part"
     );
 
     // Cheapness must not have cost correctness: each of them is a separate
     // attachment with its own name, even where the bytes are shared.
-    let id = mail_store::testing::message_ids(&store).remove(0);
-    let message = store.message(id).unwrap();
+    let id = seed::message_ids(&store, &acct_account()).await.remove(0);
+    let message =
+        mail_core::fixtures::in_read!(store, |read| mail_core::read::message(&mut read, id)
+            .await
+            .unwrap()
+            .unwrap());
     assert_eq!(message.attachments.len(), MOST, "reachable: every part");
     assert_eq!(message.attachments[0].name, "f0", "reachable: the first");
     assert_eq!(

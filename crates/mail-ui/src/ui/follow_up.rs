@@ -38,8 +38,7 @@ const SWEEP_EVERY: Duration = Duration::from_secs(5);
 ///
 /// A reply arriving is a change to the summaries, and it is what ends a reminder, so the sweep
 /// follows them as well as the reminders and the clock; [`SWEEP_EVERY`] keeps a sync's stream of
-/// commits from sweeping with each. The sweep runs off the thread that draws, as it reads the
-/// store, and the window waits for its answer.
+/// commits from sweeping with each. The sweep is awaited off the frame, as it reads the store.
 ///
 /// The first sweep is the launch's: a reminder that came due while mailo was closed comes back
 /// then. The sleep is the UI kit's, so it runs on the window's clock (a harness's virtual one in a
@@ -50,9 +49,7 @@ pub(in crate::ui) fn use_reminders() {
     let mut began = use_hook(|| CopyValue::new(None::<jiff::Timestamp>));
     let _sweeping = use_resource(move || {
         let _ = mail_ui_kit::live::moved_for(
-            mail_core::client::Topics::SUMMARIES
-                | mail_core::client::Topics::FOLLOW_UPS
-                | mail_core::client::Topics::CLOCK,
+            mail_core::client::Watch::THREADS | mail_core::client::Watch::CLOCK,
         );
         async move {
             loop {
@@ -70,26 +67,19 @@ pub(in crate::ui) fn use_reminders() {
                     try_consume_context::<Notices>().as_ref(),
                     try_consume_context::<Signal<mail_ui_model::settings::MailSettings>>(),
                 );
-                let swept = tokio::task::spawn_blocking(move || {
-                    let swept = client
-                        .follow_up()
-                        .sweep_and_announce(notices.as_deref(), now);
-                    (swept, client.follow_up().next_due())
-                })
-                .await;
+                let swept = client
+                    .follow_up()
+                    .sweep_and_announce(notices.as_deref(), now)
+                    .await;
                 let next = match swept {
                     // The store moving starts this again, with the next due time.
-                    Ok((Ok(swept), _)) if swept.changed() => {
+                    Ok(swept) if swept.changed() => {
                         return;
                     }
-                    Ok((Ok(_), next)) => next,
-                    Ok((Err(why), next)) => {
-                        log::warn!("reminders: {why}");
-                        next
-                    }
+                    Ok(_) => client.follow_up().next_due().await,
                     Err(why) => {
-                        log::warn!("reminders: the sweep did not finish: {why}");
-                        None
+                        log::warn!("reminders: {why}");
+                        client.follow_up().next_due().await
                     }
                 };
                 ui_components::base::time::clock::sleep(wait(next, now)).await;
@@ -111,7 +101,7 @@ pub(in crate::ui) fn use_snooze_wake() {
     let _waking = use_resource(move || {
         let client = client.clone();
         let _ = mail_ui_kit::live::moved_for(
-            mail_core::client::Topics::SUMMARIES | mail_core::client::Topics::CLOCK,
+            mail_core::client::Watch::THREADS | mail_core::client::Watch::CLOCK,
         );
         async move {
             if !bridging {

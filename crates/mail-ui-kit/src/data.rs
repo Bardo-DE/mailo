@@ -33,31 +33,31 @@ pub struct AccountRow {
 
 /// Every account, oldest first. A plan that does not parse becomes a plain IMAP account so the
 /// account still has a host to name; `'{}'` is what the oldest fixtures wrote.
-pub fn account_rows(client: &Client) -> Vec<AccountRow> {
-    client
-        .stored()
-        .list_accounts()
-        .unwrap_or_default()
-        .into_iter()
-        .map(|account| {
-            let plan = account
-                .plan
-                .unwrap_or_else(|_| fallback_plan(&account.address));
-            // An account whose preferences cannot be read is shown as it was before there were
-            // any: by its address, syncing.
-            let prefs = client
-                .stored()
-                .account_prefs(account.id.clone())
-                .unwrap_or_default();
-            AccountRow {
-                id: account.id,
-                address: account.address,
-                plan,
-                description: prefs.description,
-                syncing: prefs.syncing,
-            }
-        })
-        .collect()
+pub async fn account_rows(client: &Client) -> Vec<AccountRow> {
+    // An unreadable list of accounts is an empty one, as the doc says.
+    let accounts = client.stored().list_accounts().await.unwrap_or_default();
+    let mut rows = Vec::with_capacity(accounts.len());
+    for account in accounts {
+        let plan = account
+            .plan
+            .unwrap_or_else(|_| fallback_plan(&account.address));
+        // An account whose preferences cannot be read is shown as it was before there were
+        // any: by its address, syncing.
+        let prefs = client
+            .stored()
+            .account_prefs(account.id.clone())
+            .await
+            // The default preferences are those of an account with none kept.
+            .unwrap_or_default();
+        rows.push(AccountRow {
+            id: account.id,
+            address: account.address,
+            plan,
+            description: prefs.description,
+            syncing: prefs.syncing,
+        });
+    }
+    rows
 }
 
 /// Every account as a row, from the accounts the client keeps read ([`mail_core::client::query::Accounts`],
@@ -152,18 +152,23 @@ fn fallback_plan(address: &str) -> AccountPlan {
 /// Every configured account, or why the client could not say. Where an empty answer would be
 /// acted on (taking accounts out of the Spaces), a failed read must not look like no accounts.
 #[cfg(any(test, feature = "testing"))]
-pub fn known_accounts(client: &Client) -> Result<Vec<AccountId>, mail_core::client::CallError> {
+pub async fn known_accounts(
+    client: &Client,
+) -> Result<Vec<AccountId>, mail_core::client::CallError> {
     Ok(client
         .stored()
-        .list_accounts()?
+        .list_accounts()
+        .await?
         .into_iter()
         .map(|account| account.id)
         .collect())
 }
 
 /// Every configured account, for the places that are not scoped to one.
-pub fn accounts(client: &Client) -> Vec<AccountId> {
-    account_rows(client).into_iter().map(|row| row.id).collect()
+pub async fn accounts(client: &Client) -> Vec<AccountId> {
+    account_rows(client)
+        .await
+        .into_iter().map(|row| row.id).collect()
 }
 
 /// Every account there is, in order, and how the window names it.

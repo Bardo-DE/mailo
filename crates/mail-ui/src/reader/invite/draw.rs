@@ -66,7 +66,7 @@ impl Disclosure {
 
 /// The card for one message, once its invitation is known.
 ///
-/// Draws nothing until then: finding out reads the stored blob, so it runs on a blocking thread
+/// Draws nothing until then: finding out reads the stored blob, so it runs off the frame
 /// and lands here, or is already kept from the last time the message was open. Keyed by the
 /// reader on the message and its body, so one message's card is never drawn under another.
 #[component]
@@ -84,10 +84,7 @@ pub fn Invitation(message: MessageId, body: Option<BlobHash>) -> Element {
             if known.peek().is_some() {
                 return;
             }
-            let found =
-                tokio::task::spawn_blocking(move || lookup(&looks, &client, message, body, hours))
-                    .await
-                    .unwrap_or_default();
+            let found = lookup(&looks, &client, message, body, hours).await;
             known.set(Some(found));
         }
     });
@@ -419,7 +416,7 @@ fn Noting(
         }
 }
 
-/// Queue `attendance` with `note` on a blocking thread, then say so in the toast and settle
+/// Queue `attendance` with `note`, then say so in the toast and settle
 /// the card on what the client now holds.
 fn give(
     looks: Arc<Looks>,
@@ -441,21 +438,19 @@ fn give(
     let calendar_client = client.clone();
     // Spawned from a click or a key, which is where a task is polled.
     spawn(async move {
-        let done = tokio::task::spawn_blocking(move || {
-            let note = Some(note.as_str()).filter(|note| !note.trim().is_empty());
-            answer(
-                &looks,
-                &client,
-                message,
-                attendance,
-                note,
-                jiff::Timestamp::now(),
-                hours,
-            )
-        })
+        let note = Some(note.as_str()).filter(|note| !note.trim().is_empty());
+        let done = answer(
+            &looks,
+            &client,
+            message,
+            attendance,
+            note,
+            jiff::Timestamp::now(),
+            hours,
+        )
         .await;
         match done {
-            Ok(Ok((said, card))) => {
+            Ok((said, card)) => {
                 known.set(Some(card));
                 phase.set(Phase::Resting);
                 // The calendar follows the answer, never the other way round: a calendar that
@@ -486,32 +481,25 @@ fn give(
                 // answering again is how a person changes their mind.
                 tell(said, Follow::Nothing);
             }
-            Ok(Err(why)) => phase.set(Phase::Failed(why)),
-            Err(error) => phase.set(Phase::Failed(format!(
-                "Couldn\u{2019}t send the answer: {error}"
-            ))),
+            Err(why) => phase.set(Phase::Failed(why)),
         }
     });
 }
 
-/// Write the event's `.ics` into the save directory on a blocking thread; the toast says where.
+/// Write the event's `.ics` into the save directory; the toast says where.
 fn save_file(message: MessageId, title: String, mut phase: Signal<Phase>) {
     let client = mail_ui_kit::live::client();
     let dir = mail_ui_kit::files::save_dir();
     let saving = mail_ui_kit::downloads::Saving::quick();
     spawn(async move {
-        let done = tokio::task::spawn_blocking(move || {
-            let saved = save_ics(&client, message, &title, &dir);
-            (saved, mail_ui_kit::downloads::origin(&client, message))
-        })
-        .await;
-        match done {
-            Ok((Ok(path), origin)) => {
+        let saved = save_ics(&client, message, &title, &dir).await;
+        match saved {
+            Ok(path) => {
+                let origin = mail_ui_kit::downloads::origin(&client, message).await;
                 saving.end(Some(&path), origin);
                 tell(format!("Saved to {}", path.display()), Follow::Nothing);
             }
-            Ok((Err(why), _)) => phase.set(Phase::Failed(format!("Couldn’t save the file: {why}"))),
-            Err(error) => phase.set(Phase::Failed(format!("Couldn’t save the file: {error}"))),
+            Err(why) => phase.set(Phase::Failed(format!("Couldn’t save the file: {why}"))),
         }
     });
 }
@@ -570,7 +558,7 @@ fn out_of_calendar(
     });
 }
 
-/// Queue the proposed time for the organiser on a blocking thread.
+/// Queue the proposed time for the organiser.
 fn propose(message: MessageId, start: String, note: String, mut phase: Signal<Phase>) {
     let Some(start) = crate::reader::calendar::flow::local_time(&start) else {
         phase.set(Phase::Failed(errors::NEW_TIME_NOT_READ.to_owned()));
@@ -579,20 +567,17 @@ fn propose(message: MessageId, start: String, note: String, mut phase: Signal<Ph
     let client = mail_ui_kit::live::client();
     phase.set(Phase::Working);
     spawn(async move {
-        let done = tokio::task::spawn_blocking(move || {
-            let note = Some(note.as_str()).filter(|note| !note.trim().is_empty());
-            client
-                .invite()
-                .propose(message, start, note, jiff::Timestamp::now())
-        })
-        .await;
+        let note = Some(note.as_str()).filter(|note| !note.trim().is_empty());
+        let done = client
+            .invite()
+            .propose(message, start, note, jiff::Timestamp::now())
+            .await;
         match done {
-            Ok(Ok(_)) => {
+            Ok(_) => {
                 phase.set(Phase::Resting);
                 tell(toasts::PROPOSAL_SENT.to_owned(), Follow::Nothing);
             }
-            Ok(Err(why)) => phase.set(Phase::Failed(why.to_string())),
-            Err(error) => phase.set(Phase::Failed(error.to_string())),
+            Err(why) => phase.set(Phase::Failed(why.to_string())),
         }
     });
 }

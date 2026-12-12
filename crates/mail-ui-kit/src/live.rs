@@ -12,8 +12,7 @@ use mail_core::client::mail::Clock;
 use mail_core::client::{Client, Live, Query, Snapshot};
 use std::sync::Arc;
 
-/// The app's client: the one the program gave every window (a test's, one that reads on the
-/// thread that draws).
+/// The app's client: the one the program gave every window.
 ///
 /// A window with a [`WallClock`] of its own (a test's, which follows the UI kit's virtual clock and
 /// jumps ahead) gives the client its time, so what the client reads by the clock — a snooze
@@ -29,14 +28,8 @@ pub fn client() -> Client {
     if try_consume_context::<ClockGiven>().is_none() {
         provide_root_context(ClockGiven);
         if let Some(wall) = try_consume_context::<WallClock>() {
-            // A client that reads here reads the window's clock itself; one with threads of its
-            // own is told how far ahead it is.
-            let clock = if client.keeps_time() {
-                ahead(&wall)
-            } else {
-                Clock::following(move || wall.now())
-            };
-            client.set_clock(clock);
+            // The client reads on tasks of its own, so it is told how far ahead the window is.
+            client.set_clock(ahead(&wall));
         }
     }
     client
@@ -68,15 +61,6 @@ fn moved_signal() -> Signal<u64> {
     let mut heard = client.moved();
     let mut moved = Signal::new_in_scope(*heard.borrow_and_update(), ScopeId::ROOT);
     provide_root_context(Moved(moved));
-    // A client that reads on the thread that draws (a test's) acts on a commit when it is told
-    // to, here, which is what moves it.
-    if let Some(mut committed) = client.committed() {
-        dioxus::dioxus_core::spawn_forever(async move {
-            while committed.changed().await.is_ok() {
-                client.settle();
-            }
-        });
-    }
     dioxus::dioxus_core::spawn_forever(async move {
         while heard.changed().await.is_ok() {
             let now = *heard.borrow_and_update();
@@ -130,10 +114,8 @@ pub fn try_client() -> Option<Client> {
 /// Tell `client` the clock has passed something it may count — a snooze ending, a reminder
 /// coming due — so what it reads by the clock is read again, at the window's time.
 pub fn clock_moved(client: &Client) {
-    // Given only to a client with threads of its own; one that reads here reads the window's
-    // clock itself.
     match try_consume_context::<WallClock>() {
-        Some(wall) if try_consume_context::<ClockGiven>().is_some() && client.keeps_time() => {
+        Some(wall) if try_consume_context::<ClockGiven>().is_some() => {
             client.set_clock(ahead(&wall));
         }
         _ => client.invalidate(mail_core::client::Topics::CLOCK),
@@ -144,7 +126,7 @@ pub fn clock_moved(client: &Client) {
 #[derive(Clone, Copy)]
 struct ClockGiven;
 
-/// The window's clock for a client that reads on threads of its own: how far the window's time
+/// The window's clock for the client, which reads on tasks of its own: how far the window's time
 /// is from the system's, taken on the thread that draws. A test's window clock follows the UI kit's
 /// virtual clock, which only that thread has, so the client's threads keep the system's time
 /// moved on by how far the window's was ahead when it was last told.
@@ -223,11 +205,11 @@ impl<T> PartialEq for Held<T> {
 /// What `query` answers now, read here: for a test that checks what a component makes of it. A
 /// read that fails is said in the log and answers what nothing read is, as a frame does.
 #[cfg(any(test, feature = "testing"))]
-pub fn read_now<Q: Query>(client: &Client, query: Q) -> Q::Output
+pub async fn read_now<Q: Query>(client: &Client, query: Q) -> Q::Output
 where
     Q::Output: Default,
 {
-    client.read(query).unwrap_or_else(|why| {
+    client.read(query).await.unwrap_or_else(|why| {
         log::warn!("a read failed: {why}");
         Q::Output::default()
     })

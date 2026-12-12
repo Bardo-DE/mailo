@@ -12,18 +12,20 @@
 
 use account_core::Credential;
 use account_core::SecretText;
+use mail_core::fixtures::{in_write, seed};
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
-use mail_store::SqliteStore;
+use mail_store::Store;
+use mail_store::account::NewAccount;
 
 fn acct_account() -> AccountId {
     account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000c1"))
 }
 
-#[test]
+#[tokio::test]
 #[ignore = "fixture generator: set MAILO_SEED_DIR, MAILO_SCENARIO_IMAP_PORT and MAILO_TEST_SECRETS_DIR"]
-fn seed() {
+async fn seed() {
     let base = std::path::PathBuf::from(
         std::env::var("MAILO_SEED_DIR").expect("MAILO_SEED_DIR names the data home"),
     )
@@ -37,7 +39,7 @@ fn seed() {
         "without MAILO_TEST_SECRETS_DIR the password would go to the real keyring"
     );
     std::fs::create_dir_all(base.join("blobs")).unwrap();
-    let store = SqliteStore::open(base.join("mail.db"), base.join("blobs")).unwrap();
+    let store = Store::open(&base.join("mail.db")).await.unwrap();
     let plan = AccountPlan {
         address: "ada@example.test".to_owned(),
         incoming: Incoming::Imap(Endpoint {
@@ -70,32 +72,28 @@ fn seed() {
         connections: ConnectionBudget { max: 1 },
         observed_at: jiff::Timestamp::now(),
     };
-    {
-        mail_store::testing::seed_account_plan(
-            &store,
-            acct_account(),
-            "ada@example.test",
-            &plan,
-            None,
-        );
-        mail_store::testing::seed_identity_for(
-            &store,
-            IdentityId::generate(),
-            acct_account(),
-            "ada@example.test",
-            None,
-        );
-        mail_store::testing::seed_caps(&store, acct_account(), &caps, jiff::Timestamp::now())
-            .unwrap();
-    }
+    let id = acct_account();
+    in_write!(store, |write| mail_store::account::put(
+        &mut write,
+        &NewAccount {
+            id: &id,
+            plan: &plan,
+            caps: Some(&caps),
+            at: jiff::Timestamp::now(),
+        },
+    )
+    .await
+    .unwrap());
+    seed::add_identity(&store, &id, "ada@example.test", IsDefault::Default).await;
     // The scenario's own store (`MAILO_TEST_SECRETS_DIR` in a debug build).
     mail_core::secrets::Vault::default()
-        .blocking_set(
+        .set(
             &mail_core::secrets::Entry::new(
                 &acct_account(),
                 mail_core::secrets::Slot::IncomingPassword,
             ),
             &Credential::Password(SecretText::new("s3cr3t-pass".to_owned())),
         )
+        .await
         .unwrap();
 }

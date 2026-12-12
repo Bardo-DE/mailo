@@ -132,9 +132,8 @@ pub fn last(looks: &Looks, message: MessageId, body: Option<BlobHash>) -> Option
 }
 
 /// [`cached`], else the message opened with no passphrase, remembered. This decrypts and may
-/// read the keyring: it runs on a blocking thread, for a message the reader has open, and
-/// nowhere else.
-pub fn lookup(
+/// read the keyring: it runs off the frame, for a message the reader has open, and nowhere else.
+pub async fn lookup(
     looks: &Looks,
     client: &Client,
     secrets: &Vault,
@@ -144,13 +143,14 @@ pub fn lookup(
     look_of(
         client
             .looking(looks)
-            .sealed(secrets, message, body, Timestamp::now()),
+            .sealed(secrets, message, body, Timestamp::now())
+            .await,
     )
 }
 
 /// Open `message` again with the passphrase typed for it, and keep what that found. The
-/// passphrase is dropped when this returns. Runs on a blocking thread, and only from Unlock.
-pub fn unlock(
+/// passphrase is dropped when this returns. Runs off the frame, and only from Unlock.
+pub async fn unlock(
     looks: &Looks,
     client: &Client,
     secrets: &Vault,
@@ -161,7 +161,8 @@ pub fn unlock(
     look_of(
         client
             .looking(looks)
-            .unlocked(secrets, message, body, passphrase, Timestamp::now()),
+            .unlocked(secrets, message, body, passphrase, Timestamp::now())
+            .await,
     )
 }
 

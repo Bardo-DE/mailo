@@ -3,7 +3,7 @@
 
 use jiff::Timestamp;
 use mail_core::Mail;
-use mail_core::SqliteStore;
+use mail_core::Store;
 use mail_core::error::CoreError;
 use mail_core::rules::server::{
     KeptVacation, PushDone, ScriptState, SieveCmd, SieveDone, SieveStatus, VacationCmd,
@@ -240,15 +240,16 @@ pub fn parse_vacation(args: &[String]) -> Result<VacationCmd, String> {
 }
 
 /// `rules …`: run it, and say what it did. A `rules run` reports each batch on stderr as it goes.
-pub fn run(
-    store: &SqliteStore,
+pub async fn run(
+    store: &Store,
     accounts: &mail_logic::accounts::Accounts,
     command: &RulesCmd,
     now: Timestamp,
 ) -> Result<String, CoreError> {
     let done = mail_core::rules::run(store, accounts, command, now, &mut |batch: RunProgress| {
         eprintln!("  {} looked at, {} matched", batch.examined, batch.matched);
-    })?;
+    })
+    .await?;
     Ok(rules_text(&done))
 }
 

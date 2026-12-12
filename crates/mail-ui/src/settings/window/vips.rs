@@ -43,7 +43,7 @@ pub fn suggested<'a>(
     out
 }
 
-/// Mark or unmark `address` on a blocking thread, and hand `then` how it went: the failure in
+/// Mark or unmark `address` off the frame, and hand `then` how it went: the failure in
 /// the window's words. The VIPs are read again by every window when the store moves.
 fn set(
     address: &str,
@@ -54,14 +54,11 @@ fn set(
     let client = mail_ui_kit::live::client();
     let (address, name) = (address.to_owned(), name.map(str::to_owned));
     spawn(async move {
-        let done = tokio::task::spawn_blocking(move || {
-            client
-                .query()
-                .set_vip(&address, name.as_deref(), mark)
-                .map_err(mail_ui_kit::remedy::told)
-        })
-        .await
-        .unwrap_or_else(|why| Err(why.to_string()));
+        let done = client
+            .query()
+            .set_vip(&address, name.as_deref(), mark)
+            .await
+            .map_err(mail_ui_kit::remedy::told);
         then(done);
     });
 }
@@ -82,17 +79,23 @@ fn set_with_dialog(
 #[component]
 pub fn VipsPage() -> Element {
     // Read again whenever a VIP is marked or unmarked, here or in another window.
-    let _ = mail_ui_kit::live::moved_for(
-        mail_core::client::Topics::CONTACTS | mail_core::client::Topics::SUMMARIES,
-    );
-    let client = mail_ui_kit::live::client();
-    let listed: Vec<Vip> = match client.query().listed_vips() {
-        Ok(listed) => listed,
-        Err(why) => {
-            log::warn!("the VIPs could not be listed: {why}");
-            Vec::new()
+    let read = use_resource(move || {
+        let _ = mail_ui_kit::live::moved_for(
+            mail_core::client::Watch::CONTACTS | mail_core::client::Watch::THREADS,
+        );
+        let client = mail_ui_kit::live::client();
+        async move {
+            match client.query().listed_vips().await {
+                Ok(listed) => listed,
+                Err(why) => {
+                    log::warn!("the VIPs could not be listed: {why}");
+                    Vec::new()
+                }
+            }
         }
-    };
+    });
+    // None is listed until the first read is in.
+    let listed: Vec<Vip> = read.read().clone().unwrap_or_default();
     let vips = Vips::new(listed.iter().filter_map(|vip| vip.address.parse().ok()));
     let pins: Vec<Pinned> = try_consume_context::<mail_ui_kit::space::Handle>()
         .map(|handle| {

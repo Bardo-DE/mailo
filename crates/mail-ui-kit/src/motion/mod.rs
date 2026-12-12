@@ -120,15 +120,20 @@ pub enum Restore {
 
 impl Restore {
     /// Put it back in `client`, or say why not.
-    pub fn put_back(&self, client: &Client) -> Result<(), String> {
+    pub async fn put_back(&self, client: &Client) -> Result<(), String> {
         match self {
-            Restore::Rule(rule) => client.rules_manage().restore(rule).map_err(not_put_back),
-            Restore::Key(key) => client.keys().restore(key).map_err(not_put_back),
-            Restore::Cert(cert) => client.certs().restore(cert).map_err(not_put_back),
-            Restore::Signature(had) => client.signing().restore(had).map_err(not_put_back),
+            Restore::Rule(rule) => client
+                .rules_manage()
+                .restore(rule)
+                .await
+                .map_err(not_put_back),
+            Restore::Key(key) => client.keys().restore(key).await.map_err(not_put_back),
+            Restore::Cert(cert) => client.certs().restore(cert).await.map_err(not_put_back),
+            Restore::Signature(had) => client.signing().restore(had).await.map_err(not_put_back),
             Restore::Redirect(redirected) => client
                 .compose()
                 .withdraw_redirect(redirected)
+                .await
                 .map_err(not_put_back),
         }
     }
@@ -183,10 +188,13 @@ pub struct Motion {
 }
 
 /// Queue a send again for its time, sealed again as it asks: whether it could be.
-pub type Resender = fn(&Client, mail_logic::undo::Resend) -> bool;
+pub type Resender = for<'a> fn(&'a Client, mail_logic::undo::Resend) -> Resent<'a>;
 
-fn no_resend(_: &Client, _: mail_logic::undo::Resend) -> bool {
-    false
+/// What a [`Resender`] answers: whether the send could be queued again.
+pub type Resent<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = bool> + 'a>>;
+
+fn no_resend<'a>(_: &'a Client, _: mail_logic::undo::Resend) -> Resent<'a> {
+    Box::pin(std::future::ready(false))
 }
 
 /// What a press has asked of the client that has not come back, so an Undo pressed in between
@@ -259,8 +267,16 @@ pub fn motion() -> Option<Motion> {
 }
 
 /// Apply what a button means, and let the window show it.
-pub fn act_kind(client: &Client, shell: Signal<Shell>, thread: ThreadId, kind: OpKind) -> bool {
-    resolve(client, thread, kind).is_some_and(|op| act(client, shell, thread, op))
+pub async fn act_kind(
+    client: &Client,
+    shell: Signal<Shell>,
+    thread: ThreadId,
+    kind: OpKind,
+) -> bool {
+    match resolve(client, thread, kind).await {
+        Some(op) => act(client, shell, thread, op),
+        None => false,
+    }
 }
 
 /// Apply `op` to `thread` now, keep its undo, and start whatever motion it means.
@@ -349,7 +365,11 @@ pub fn end(motion: Option<Motion>, shell: Signal<Shell>, gesture: u64, kept: Opt
     };
     let owed = owner.underway.write().done(gesture);
     if let (true, Some(handle)) = (owed, kept) {
-        undo_by(&crate::live::client(), shell, motion, handle);
+        let client = crate::live::client();
+        // Outlives the component that asked, as the gesture it takes back does.
+        dioxus::dioxus_core::spawn_forever(async move {
+            undo_by(&client, shell, motion, handle).await;
+        });
     }
 }
 
@@ -568,22 +588,25 @@ pub fn record_through(
 /// Resolved per conversation, and only where that conversation allows it (`mail_core::client::conversation::offers`):
 /// archiving a selection that holds something already archived archives the rest and leaves
 /// that one be, and its undo does not "restore" what the gesture never moved.
-pub fn act_kind_all(
+pub async fn act_kind_all(
     client: &Client,
     shell: Signal<Shell>,
     threads: &[ThreadId],
     kind: OpKind,
 ) -> usize {
-    let ops = threads
-        .iter()
-        .filter_map(|thread| {
-            let loaded = client.stored().thread(*thread).ok()?;
-            mail_core::client::conversation::offers(&loaded.summary, kind)
-                .then(|| resolve(client, *thread, kind))
-                .flatten()
-                .map(|op| (*thread, op))
-        })
-        .collect();
+    let mut ops = Vec::with_capacity(threads.len());
+    for thread in threads {
+        // A conversation that cannot be read is left alone.
+        let Ok(loaded) = client.stored().thread(*thread).await else {
+            continue;
+        };
+        if !mail_core::client::conversation::offers(&loaded.summary, kind) {
+            continue;
+        }
+        if let Some(op) = resolve(client, *thread, kind).await {
+            ops.push((*thread, op));
+        }
+    }
     act_all(client, shell, ops)
 }
 
@@ -664,16 +687,18 @@ pub fn offer_restore(motion: Option<Motion>, text: String, restore: Restore) -> 
 /// Block Sender's second half: file `thread` in Spam as Mark as Spam does, and say `text` once,
 /// with the one Undo that takes back both that move and `rule`, the rule just made
 /// ([`Follow::Unblock`]).
-pub fn spam_and_offer_unblock(
+pub async fn spam_and_offer_unblock(
     client: &Client,
     mut shell: Signal<Shell>,
     thread: ThreadId,
     rule: Option<Rule>,
     text: String,
 ) {
-    let moved = resolve(client, thread, OpKind::Spam)
-        .and_then(|op| client.acting().perform(thread, op))
-        .and_then(|undo| shell.write().undo.push_all(vec![undo]));
+    let undo = match resolve(client, thread, OpKind::Spam).await {
+        Some(op) => client.acting().perform(thread, op).await,
+        None => None,
+    };
+    let moved = undo.and_then(|undo| shell.write().undo.push_all(vec![undo]));
     tell(text, Follow::Unblock { rule, undo: moved });
 }
 
@@ -681,7 +706,7 @@ pub fn spam_and_offer_unblock(
 ///
 /// A gesture asked a moment ago and not done yet is the newest one: the undo waits for it and
 /// then takes it back, rather than taking back the one before.
-pub(crate) fn undo_last(client: &Client, mut shell: Signal<Shell>) -> bool {
+pub(crate) async fn undo_last(client: &Client, mut shell: Signal<Shell>) -> bool {
     if let Some(mut motion) = motion()
         && motion.underway.write().undo_pressed()
     {
@@ -690,7 +715,7 @@ pub(crate) fn undo_last(client: &Client, mut shell: Signal<Shell>) -> bool {
     let Some(entry) = shell.write().undo.pop() else {
         return false;
     };
-    restore(client, shell, motion(), entry)
+    restore(client, shell, motion(), entry).await
 }
 
 /// The ids the list drew last, in order: what a click on a row measures a range over.
@@ -715,7 +740,7 @@ pub fn with_selection(shell: Signal<Shell>, thread: ThreadId) -> Vec<ThreadId> {
 }
 
 /// Take back the op the toast named, by the handle its undo carried: the toast's tab.
-pub(crate) fn undo_by(
+pub(crate) async fn undo_by(
     client: &Client,
     mut shell: Signal<Shell>,
     motion: Option<Motion>,
@@ -724,12 +749,12 @@ pub(crate) fn undo_by(
     let Some(entry) = shell.write().undo.take(handle) else {
         return false;
     };
-    restore(client, shell, motion, entry)
+    restore(client, shell, motion, entry).await
 }
 
 /// Put `entry` back, every part of it, and take down the toast that offered it. A part that
 /// is refused goes back on the stack, as an entry of its own gesture's parts.
-fn restore(
+async fn restore(
     client: &Client,
     mut shell: Signal<Shell>,
     motion: Option<Motion>,
@@ -742,9 +767,19 @@ fn restore(
         .into_iter()
         .rev()
         .partition(|part| part.resend.is_some());
-    let (sent, unsent): (Vec<Undo>, Vec<Undo>) = sends
-        .into_iter()
-        .partition(|part| part.resend.is_some_and(|resend| resender(client, resend)));
+    let mut sent: Vec<Undo> = Vec::with_capacity(sends.len());
+    let mut unsent: Vec<Undo> = Vec::new();
+    for part in sends {
+        let again = match part.resend {
+            Some(resend) => resender(client, resend).await,
+            None => false,
+        };
+        if again {
+            sent.push(part);
+        } else {
+            unsent.push(part);
+        }
+    }
     let asked = !sent.is_empty() || !parts.is_empty();
     let mut took = move |refused: Vec<Undo>| {
         let _ = shell
@@ -795,7 +830,9 @@ pub fn key(name: &str, undo: bool, typing: bool, shell: Signal<Shell>) -> bool {
     }
     if undo {
         let client = crate::live::client();
-        undo_last(&client, shell);
+        spawn(async move {
+            undo_last(&client, shell).await;
+        });
         return true;
     }
     false
@@ -877,19 +914,20 @@ impl Motion {
 /// list draws is the client's own answer to that query; this asks it of one thread, for the
 /// tests that pin the two to each other.
 #[cfg(any(test, feature = "testing"))]
-pub fn belongs(client: &Client, shell: &Shell, thread: ThreadId, now: jiff::Timestamp) -> bool {
+pub async fn belongs(client: &Client, shell: &Shell, thread: ThreadId, now: jiff::Timestamp) -> bool {
     if shell.replaces_place() {
         return true;
     }
-    let Ok(after) = client.stored().thread(thread) else {
+    let Ok(after) = client.stored().thread(thread).await else {
         return false;
     };
-    let folders: Vec<Placed> = after
-        .messages
-        .iter()
-        .filter_map(|message| client.stored().placed(*message).ok())
-        .flatten()
-        .collect();
+    let mut folders: Vec<Placed> = Vec::new();
+    for message in &after.messages {
+        // A message whose places cannot be read has none.
+        if let Ok(placed) = client.stored().placed(*message).await {
+            folders.extend(placed);
+        }
+    }
     shell.query(1).filter.fit(&MatchCtx {
         summary: &after.summary,
         corpus: None,

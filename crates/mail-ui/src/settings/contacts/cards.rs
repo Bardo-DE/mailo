@@ -22,7 +22,7 @@ pub fn import_cards() {
                 said = Some(match read {
                     Ok(Ok(bytes)) => {
                         let client = mail_ui_kit::live::client();
-                        book::import(&client, &bytes)
+                        book::import(&client, &bytes).await
                     }
                     _ => Err(copy::errors::cannot_read(&name)),
                 });
@@ -38,11 +38,13 @@ pub fn import_cards() {
 pub fn export_cards() {
     let client = mail_ui_kit::live::client();
     let dir = mail_ui_kit::files::save_dir();
-    match book::export(&client, &dir) {
-        Ok(path) => {
-            mail_ui_kit::downloads::Saving::quick().end(Some(&path), None);
-            tell(copy::toasts::saved_to(&path), Follow::Nothing);
+    spawn(async move {
+        match book::export(&client, &dir).await {
+            Ok(path) => {
+                mail_ui_kit::downloads::Saving::quick().end(Some(&path), None);
+                tell(copy::toasts::saved_to(&path), Follow::Nothing);
+            }
+            Err(why) => tell(why, Follow::Nothing),
         }
-        Err(why) => tell(why, Follow::Nothing),
-    }
+    });
 }

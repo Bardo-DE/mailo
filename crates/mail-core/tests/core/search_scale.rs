@@ -25,12 +25,14 @@
 
 use crate::support::account;
 use jiff::Timestamp;
+use mail_core::Store;
+use mail_core::fixtures::{in_write, seed};
 use mail_core::search::StoreSource;
 use mail_domain::*;
 use mail_logic::search::{Affinity, Source, first, search_list};
-use mail_store::{SqliteStore, Store};
-use std::cell::Cell;
+use mail_store::Read;
 use std::time::{Duration, Instant};
+use tempfile::TempDir;
 
 /// The mailbox. Fifty thousand is a long-lived account, and twenty times the measured maildrop
 /// this project was designed around.
@@ -186,18 +188,25 @@ impl Zipf {
     }
 }
 
-/// A file-backed store in `dir`, the way the window opens one, with one account.
-fn store(dir: &std::path::Path) -> SqliteStore {
-    let store = SqliteStore::open(dir.join("mail.db"), dir.join("blobs")).unwrap();
-    mail_store::testing::seed_account(&store, account(), "me@example.test");
-    store
+/// A file-backed store in a temporary folder, the way the window opens one, with one account and
+/// its inbox.
+async fn store() -> (TempDir, Store) {
+    let (dir, store) = seed::open().await;
+    seed::add(&store, &account(), "me@example.test").await;
+    seed::folders(&store, &account(), &["INBOX"]).await;
+    (dir, store)
 }
 
 /// Ingest `MESSAGES` messages through the store API, in batches, each its own thread.
-fn fill(store: &SqliteStore) {
+async fn fill(store: &Store) {
     // One raw blob shared by every message: the index reads `text`, and fifty thousand copies
     // of the same bytes would measure the disk, not the search.
-    let raw = store.blobs().put(b"shared body bytes").unwrap();
+    let raw = in_write!(store, |write| mail_store::blob::put(
+        &mut write,
+        b"shared body bytes"
+    )
+    .await
+    .unwrap());
     let mut zipf = Zipf::new();
     for batch in 0..MESSAGES / BATCH {
         let messages = (0..BATCH)
@@ -250,27 +259,29 @@ fn fill(store: &SqliteStore) {
                 }
             })
             .collect();
-        store
-            .ingest(
-                account(),
-                Ingest {
-                    mailbox: MailboxRef {
-                        account: account(),
-                        path: "INBOX".to_owned(),
-                    },
-                    validity: UidValidity::Same,
-                    cursor: Some(SyncCursor::Pop),
-                    messages,
-                    flags: vec![],
-                    flag_colors: Vec::new(),
-                    labels: vec![],
-                    label_names: Vec::new(),
-                    provider_threads: Vec::new(),
-                    gone: vec![],
+        mail_core::write::ingest(
+            store,
+            &account(),
+            Ingest {
+                mailbox: MailboxRef {
+                    account: account(),
+                    path: "INBOX".to_owned(),
                 },
-                jiff::Timestamp::now(),
-            )
-            .unwrap();
+                validity: UidValidity::Same,
+                cursor: Some(SyncCursor::Pop),
+                messages,
+                flags: vec![],
+                flag_colors: Vec::new(),
+                labels: vec![],
+                label_names: Vec::new(),
+                provider_threads: Vec::new(),
+                gone: vec![],
+            },
+            &[],
+            jiff::Timestamp::now(),
+        )
+        .await
+        .unwrap();
     }
 }
 
@@ -283,39 +294,44 @@ const COMMON_RUNS: usize = 7;
 /// What the top results may add to a common word's date-ordered list, as a multiple of it.
 const STRIP_OVERHEAD: f64 = 1.5;
 
-/// The store, with the time spent in each of its three calls written down.
+/// The store's source, with the time spent in each of its three calls written down.
 struct Timed<'a> {
-    store: &'a SqliteStore,
-    vocabulary: Cell<Duration>,
-    listed: Cell<Duration>,
-    top: Cell<Duration>,
+    source: StoreSource<'a, Read>,
+    vocabulary: Duration,
+    listed: Duration,
+    top: Duration,
 }
 
 impl Source for Timed<'_> {
-    fn terms_with_prefix(&self, prefix: &str, limit: usize) -> Vec<Term> {
+    async fn terms_with_prefix(&mut self, prefix: &str, limit: usize) -> Vec<Term> {
         let start = Instant::now();
-        let terms = Source::terms_with_prefix(&StoreSource(self.store), prefix, limit);
-        self.vocabulary.set(self.vocabulary.get() + start.elapsed());
+        let terms = self.source.terms_with_prefix(prefix, limit).await;
+        self.vocabulary += start.elapsed();
         terms
     }
 
-    fn listed(&self, filter: &Filter, page: PageReq, now: Timestamp) -> Vec<ThreadSummary> {
+    async fn listed(
+        &mut self,
+        filter: &Filter,
+        page: PageReq,
+        now: Timestamp,
+    ) -> Vec<ThreadSummary> {
         let start = Instant::now();
-        let rows = Source::listed(&StoreSource(self.store), filter, page, now);
-        self.listed.set(self.listed.get() + start.elapsed());
+        let rows = self.source.listed(filter, page, now).await;
+        self.listed += start.elapsed();
         rows
     }
 
-    fn top(
-        &self,
+    async fn top(
+        &mut self,
         filter: &Filter,
         k: usize,
         window: &[ThreadId],
         now: Timestamp,
     ) -> Vec<(ThreadSummary, f64)> {
         let start = Instant::now();
-        let rows = Source::top(&StoreSource(self.store), filter, k, window, now);
-        self.top.set(self.top.get() + start.elapsed());
+        let rows = self.source.top(filter, k, window, now).await;
+        self.top += start.elapsed();
         rows
     }
 }
@@ -331,30 +347,32 @@ struct Cost {
 }
 
 /// One keystroke: the typed text through the list box's whole pipeline, one page and the strip.
-fn keystroke(store: &SqliteStore, typed: &str, now: Timestamp) -> Cost {
-    let timed = Timed {
-        store,
-        vocabulary: Cell::new(Duration::ZERO),
-        listed: Cell::new(Duration::ZERO),
-        top: Cell::new(Duration::ZERO),
+async fn keystroke(store: &Store, typed: &str, now: Timestamp) -> Cost {
+    let mut read = store.read().await.unwrap();
+    let mut timed = Timed {
+        source: StoreSource(&mut read),
+        vocabulary: Duration::ZERO,
+        listed: Duration::ZERO,
+        top: Duration::ZERO,
     };
     let start = Instant::now();
     let searched = search_list(
         typed,
-        &timed,
+        &mut timed,
         &Affinity::default(),
         &jiff::tz::TimeZone::UTC,
         &mail_logic::query::unnamed,
         first(PAGE),
         now,
     )
+    .await
     .unwrap_or_else(|why| panic!("{typed:?} is plain text, not a pattern: {why}"));
     let total = start.elapsed();
     Cost {
         total,
-        vocabulary: timed.vocabulary.get(),
-        listed: timed.listed.get(),
-        top: timed.top.get(),
+        vocabulary: timed.vocabulary,
+        listed: timed.listed,
+        top: timed.top,
         best: searched
             .top
             .into_iter()
@@ -378,19 +396,19 @@ fn median(mut samples: Vec<Duration>) -> Duration {
 // build the same pipeline, SQLite included, is compiled without optimisation, so the number
 // would measure the build and not the search; and ingesting fifty thousand messages there
 // takes minutes of every `cargo test`.
-#[test]
+#[tokio::test]
 #[ignore = "50k-message scale test: run with --release -- --ignored --nocapture"]
-fn typing_uidvalidity_stays_under_thirty_ms_a_keystroke() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = store(dir.path());
+async fn typing_uidvalidity_stays_under_thirty_ms_a_keystroke() {
+    let (_dir, store) = store().await;
     let started = Instant::now();
-    fill(&store);
+    fill(&store).await;
     eprintln!("ingested {MESSAGES} messages in {:?}", started.elapsed());
     let now = at(MESSAGES + 60);
 
     // Not vacuous: the whole word ranks a thread with it in the subject first, and lists the
     // newest thread about it at the top of the date order.
-    let whole = keystroke(&store, TYPED, now);
+    let whole = keystroke(&store, TYPED, now).await;
+    // No best thread is an empty subject, which fails the assertion below with its text.
     let best = whole.best.unwrap_or_default();
     assert!(
         best.split_whitespace()
@@ -406,14 +424,14 @@ fn typing_uidvalidity_stays_under_thirty_ms_a_keystroke() {
 
     // One untimed pass, so the first sample is not also SQLite paging the index in.
     for end in 1..=TYPED.len() {
-        keystroke(&store, &TYPED[..end], now);
+        keystroke(&store, &TYPED[..end], now).await;
     }
 
     let mut samples = Vec::with_capacity(ROUNDS * TYPED.len());
     let mut worst: Vec<Option<Cost>> = (0..TYPED.len()).map(|_| None).collect();
     for _ in 0..ROUNDS {
         for end in 1..=TYPED.len() {
-            let cost = keystroke(&store, &TYPED[..end], now);
+            let cost = keystroke(&store, &TYPED[..end], now).await;
             samples.push(cost.total);
             let slot = &mut worst[end - 1];
             if slot.as_ref().is_none_or(|seen| cost.total > seen.total) {
@@ -424,6 +442,7 @@ fn typing_uidvalidity_stays_under_thirty_ms_a_keystroke() {
     samples.sort();
     let p50 = percentile(&samples, 50);
     let p95 = percentile(&samples, 95);
+    // `samples` is never empty: ROUNDS and TYPED are not.
     let max = samples.last().copied().unwrap_or_default();
     eprintln!(
         "{} keystrokes over {MESSAGES} messages: p50 {p50:?}, p95 {p95:?}, max {max:?}",
@@ -449,10 +468,11 @@ fn typing_uidvalidity_stays_under_thirty_ms_a_keystroke() {
     // the cost of ranking every match: the window bounds `top`, whatever the word.
     let mut overheads = Vec::new();
     for word in ["the ", "us ", "update "] {
-        keystroke(&store, word, now);
-        let costs: Vec<Cost> = (0..COMMON_RUNS)
-            .map(|_| keystroke(&store, word, now))
-            .collect();
+        keystroke(&store, word, now).await;
+        let mut costs: Vec<Cost> = Vec::with_capacity(COMMON_RUNS);
+        for _ in 0..COMMON_RUNS {
+            costs.push(keystroke(&store, word, now).await);
+        }
         let listed = median(costs.iter().map(|cost| cost.listed).collect());
         let top = median(costs.iter().map(|cost| cost.top).collect());
         let total = median(costs.iter().map(|cost| cost.total).collect());

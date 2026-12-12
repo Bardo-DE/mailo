@@ -92,7 +92,7 @@ pub(in crate::ui) struct Done {
 /// Make `work` on `account`: here at once, queued for the server, and kept for Undo.
 ///
 /// The window's own function, and the one its tests drive. `delimiter` only shapes the words.
-pub(in crate::ui) fn perform(
+pub(in crate::ui) async fn perform(
     client: &Client,
     account: AccountId,
     work: FolderWork,
@@ -100,7 +100,8 @@ pub(in crate::ui) fn perform(
 ) -> Result<Done, Refusal> {
     let applied = client
         .folder()
-        .change(account.clone(), work.clone(), jiff::Timestamp::now())?;
+        .change(account.clone(), work.clone(), jiff::Timestamp::now())
+        .await?;
     let said = told(&work, delimiter);
     let undo = reverse_folder(&work).map(|_| Undo {
         thread: None,
@@ -115,14 +116,14 @@ pub(in crate::ui) fn perform(
 
 /// [`perform`], then let the window show it: the undo on the stack, a fresh read of every
 /// list, and the toast.
-pub(in crate::ui) fn act(
+pub(in crate::ui) async fn act(
     client: &Client,
     shell: Signal<Shell>,
     account: AccountId,
     work: FolderWork,
     delimiter: Option<char>,
 ) -> Result<(), Refusal> {
-    let done = perform(client, account, work, delimiter)?;
+    let done = perform(client, account, work, delimiter).await?;
     record(shell, done.undo.into_iter().collect(), done.said);
     Ok(())
 }

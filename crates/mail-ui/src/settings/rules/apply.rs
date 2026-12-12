@@ -15,16 +15,13 @@ use ui_components::components::overlays::alert_model::{AlertButton, AlertRole, A
 use ui_components::prelude::*;
 
 /// Apply the rules to `threads`: at once when none of them would send, else ask first.
-pub fn apply_or_ask(client: &Client, mut shell: Signal<Shell>, threads: Vec<ThreadId>) {
-    if client.rules_manage().would_send(&threads) {
+pub async fn apply_or_ask(client: &Client, mut shell: Signal<Shell>, threads: Vec<ThreadId>) {
+    if client.rules_manage().would_send(&threads).await {
         shell.write().applying_rules = Some(threads);
     } else {
-        say(&apply_to(
-            client,
-            &threads,
-            Sending::Yes,
-            jiff::Timestamp::now(),
-        ));
+        say(
+            &apply_to(client, &threads, Sending::Yes, jiff::Timestamp::now()).await,
+        );
     }
 }
 
@@ -43,13 +40,10 @@ fn answer(shell: Signal<Shell>, sending: Sending) {
         return;
     };
     close(shell);
-    let client = mail_ui_kit::live::client();
-    say(&apply_to(
-        &client,
-        &threads,
-        sending,
-        jiff::Timestamp::now(),
-    ));
+    spawn(async move {
+        let client = mail_ui_kit::live::client();
+        say(&apply_to(&client, &threads, sending, jiff::Timestamp::now()).await);
+    });
 }
 
 /// The alert while it is open: its Cancel answers Escape.

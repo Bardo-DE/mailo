@@ -7,7 +7,6 @@ use crate::menu::MenuItem;
 use crate::motion::{Follow, tell};
 use crate::view::Shell;
 use dioxus::prelude::*;
-use mail_core::client::Client;
 use mail_domain::Address;
 use mail_ui_model::copy;
 use ui_components::prelude::Icon;
@@ -101,10 +100,10 @@ pub fn mail_with(address: &str) -> String {
 }
 
 /// The rows for what can be done with `person`, in [`Act::ALL`]'s order. The card's row says Show
-/// Contact Card when a card lists them, else Add to Contacts (a window with no client knows no
-/// cards); the VIP row is there only with a `shell` to mark in, and never for the person's own
+/// Contact Card when `has_card` (a card lists them, [`crate::book::card_of`]), else Add to
+/// Contacts; the VIP row is there only with a `shell` to mark in, and never for the person's own
 /// address.
-pub fn rows(person: &Person, client: Option<&Client>, shell: Option<&Shell>) -> Vec<MenuItem> {
+pub fn rows(person: &Person, has_card: bool, shell: Option<&Shell>) -> Vec<MenuItem> {
     let address = person.address.as_str();
     Act::ALL
         .into_iter()
@@ -114,12 +113,8 @@ pub fn rows(person: &Person, client: Option<&Client>, shell: Option<&Shell>) -> 
                 Act::Copy => (Icon::Copy, copy::menus::COPY_ADDRESS),
                 Act::MailFrom => (Icon::Search, copy::menus::MAIL_FROM),
                 Act::MailWith => (Icon::Mail, copy::menus::MAIL_WITH),
-                Act::Card => {
-                    match client.and_then(|client| crate::book::card_of(client, address)) {
-                        Some(_) => (Icon::Group, copy::menus::SHOW_CONTACT_CARD),
-                        None => (Icon::Plus, copy::menus::ADD_TO_CONTACTS),
-                    }
-                }
+                Act::Card if has_card => (Icon::Group, copy::menus::SHOW_CONTACT_CARD),
+                Act::Card => (Icon::Plus, copy::menus::ADD_TO_CONTACTS),
                 Act::Vip => {
                     let shell = shell.filter(|shell| crate::vip::markable(shell, address))?;
                     (
@@ -151,11 +146,13 @@ pub fn run(act: Act, person: &Person, shell: Option<Signal<Shell>>, pages: Optio
                 let client = crate::live::client();
                 // A refusal is the composer's to say (`write_to` logs it).
                 if let Some(recipient) = person.recipient() {
-                    #[expect(
-                        clippy::let_underscore_must_use,
-                        reason = "a refusal is the composer's to say (`write_to` logs it)"
-                    )]
-                    let _ = crate::ops::write_to(&client, shell, &[recipient]);
+                    spawn(async move {
+                        #[expect(
+                            clippy::let_underscore_must_use,
+                            reason = "a refusal is the composer's to say (`write_to` logs it)"
+                        )]
+                        let _ = crate::ops::write_to(&client, shell, &[recipient]).await;
+                    });
                 }
             }
         }
@@ -165,7 +162,10 @@ pub fn run(act: Act, person: &Person, shell: Option<Signal<Shell>>, pages: Optio
         }
         Act::MailFrom => search(mail_from(&person.address)),
         Act::MailWith => search(mail_with(&person.address)),
-        Act::Card => show_card(&person.address, &person.name),
+        Act::Card => {
+            let (address, name) = (person.address.clone(), person.name.clone());
+            spawn(async move { show_card(&address, &name).await });
+        }
         Act::Vip => {
             if let Some(shell) = shell {
                 let vips = shell.peek().vips.clone();
@@ -180,9 +180,9 @@ pub fn run(act: Act, person: &Person, shell: Option<Signal<Shell>>, pages: Optio
 /// Add to Contacts, or Show Contact Card: `address`'s card, made if there was none (named
 /// `in_mail`, the name the mail gave), opened in Settings › Contacts. A new card is said in a
 /// toast.
-pub fn show_card(address: &str, in_mail: &str) {
+pub async fn show_card(address: &str, in_mail: &str) {
     let client = crate::live::client();
-    match crate::book::add_sender(&client, address, in_mail) {
+    match crate::book::add_sender(&client, address, in_mail).await {
         Ok((card, said)) => {
             if let Some(said) = said {
                 tell(said, Follow::Nothing);
@@ -234,7 +234,7 @@ mod tests {
 
     #[test]
     fn without_a_shell_there_is_no_vip_row_and_without_a_client_no_card() {
-        let keys: Vec<String> = rows(&ada(), None, None)
+        let keys: Vec<String> = rows(&ada(), false, None)
             .into_iter()
             .map(|row| row.key)
             .collect();
@@ -260,13 +260,13 @@ mod tests {
             )],
             ..Default::default()
         };
-        let rows = rows(&ada(), None, Some(&shell));
+        let rows = rows(&ada(), false, Some(&shell));
         assert!(rows.iter().all(|row| row.key != Act::Vip.key()));
         let other = Person {
             address: "bob@example.test".to_owned(),
             name: String::new(),
         };
-        let rows = super::rows(&other, None, Some(&shell));
+        let rows = super::rows(&other, false, Some(&shell));
         assert_eq!(
             rows.last().map(|row| row.key.as_str()),
             Some(Act::Vip.key())

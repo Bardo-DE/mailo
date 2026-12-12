@@ -37,8 +37,13 @@ pub fn open(mut shell: Signal<Shell>, message: MessageId, index: usize) {
 /// Open in Peek the part of `message` (as stored) whose `Content-ID` is `cid`, an inline image
 /// clicked in its frame; nothing when it has none. `cid` came from that message's own markup and
 /// is only ever matched against that message's parts.
-pub fn open_inline(shell: Signal<Shell>, client: &Client, message: MessageId, cid: &ContentId) {
-    let Ok(stored) = client.stored().message(message) else {
+pub async fn open_inline(
+    shell: Signal<Shell>,
+    client: &Client,
+    message: MessageId,
+    cid: &ContentId,
+) {
+    let Ok(stored) = client.stored().message(message).await else {
         return;
     };
     if let Some(index) = inline_index(&stored.attachments, cid) {
@@ -91,10 +96,12 @@ fn step(mut shell: Signal<Shell>, by: i32) {
     let Some(Preview::Part(viewing)) = preview else {
         return;
     };
-    let client = mail_ui_kit::live::client();
-    if let Some(next) = part::stepped(&client, viewing, by) {
-        shell.write().preview = Some(Preview::Part(next));
-    }
+    spawn(async move {
+        let client = mail_ui_kit::live::client();
+        if let Some(next) = part::stepped(&client, viewing, by).await {
+            shell.write().preview = Some(Preview::Part(next));
+        }
+    });
 }
 
 /// A key while Peek is open. It takes every key, so nothing reaches the conversation behind it.

@@ -303,8 +303,8 @@ pub fn paper_css(default: Cjk) -> String {
 
 /// `job`'s printout, made for paper: the builder's document with [`paper_css`]'s faces and the
 /// note on pictures, and the consented messages' remote images when `pictures` fetches them.
-/// Blocking: it reads the stored mail, and may fetch.
-pub fn printed(
+/// Fetching the images blocks the task it runs on.
+pub async fn printed(
     client: &Client,
     job: super::Job,
     paper: &Paper,
@@ -324,6 +324,7 @@ pub fn printed(
     client
         .print()
         .document_with(*job.thread.as_uuid(), zone, now, &options, pictures)
+        .await
         .map_err(String::from)
 }
 

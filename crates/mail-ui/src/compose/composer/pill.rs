@@ -192,15 +192,26 @@ pub fn SendPill(shell: Signal<Shell>) -> Element {
         }
     });
     let _ = tick();
+    // Where the send stands, read again with each tick and each move of the store.
+    let read = use_resource(move || {
+        let _ = tick();
+        let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::OUTBOX);
+        let draft = desk.outbox.read().as_ref().map(|out| out.draft);
+        let client = mail_ui_kit::live::client();
+        async move {
+            client
+                .stored()
+                .draft(draft?)
+                .await
+                // A draft the client cannot read has no state to say.
+                .ok()
+                .map(|draft| draft.state)
+        }
+    });
+    let state = read.read().clone().flatten();
     let Some(out) = desk.outbox.read().clone() else {
         return rsx! {};
     };
-    let client = mail_ui_kit::live::client();
-    let state = client
-        .stored()
-        .draft(out.draft)
-        .ok()
-        .map(|draft| draft.state);
     let now = Timestamp::now();
     let Some(face) = face(
         &out,
@@ -227,11 +238,13 @@ pub fn SendPill(shell: Signal<Shell>) -> Element {
                 action: face.offer.to_kit(),
                 refusal: out.refused,
                 onundo: move |()| {
-                    #[expect(
-                        clippy::let_underscore_must_use,
-                        reason = "refused, it is said on the pill and in the toast; nothing else to do here"
-                    )]
-                    let _ = take_back_said(desk, shell, draft);
+                    spawn(async move {
+                        #[expect(
+                            clippy::let_underscore_must_use,
+                            reason = "refused, it is said on the pill and in the toast; nothing else to do here"
+                        )]
+                        let _ = take_back_said(desk, shell, draft).await;
+                    });
                 },
             }
         }

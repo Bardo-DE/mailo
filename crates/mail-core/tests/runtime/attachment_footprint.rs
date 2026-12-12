@@ -1,19 +1,16 @@
-//! What keeping each attachment next to the raw message cost, measured, and that it no longer does.
+//! What keeping each attachment next to the raw message costs, measured: nothing.
 //!
-//! The raw message is a blob and every attachment used to be a second blob of its decoded bytes,
-//! so an attachment was on disk twice: once inside the raw message as base64 (about 1.37 times its
-//! size with the line breaks) and once decoded. Measured with that, on this synthetic mailbox, the
-//! second copies were 42.2% of the blob bytes of attachment-heavy mail (24 messages, 50 KB to 5 MB
-//! attachments) and 40.1% of a mailbox of 300 text messages and 30 with attachments; text-only
-//! mail had none. Now a message's parts are kept as places in its raw bytes
-//! (`PartContent::Inside`) and the second copies are none. Run with `--no-capture` to see the
-//! table.
+//! A message's parts are kept as places in its raw bytes (`PartContent::Inside`), so the blobs
+//! the store holds are the raw messages and no attachment is on disk a second time, whether the
+//! mailbox is plain text, HTML or heavy with attachments from 50 KB to 5 MB. Run with
+//! `--no-capture` to see the table.
 
 use crate::fixture::{acct_account, now, store};
 use base64::Engine;
+use mail_core::Store;
+use mail_core::fixtures::seed::{self, Table};
 use mail_core::runtime::{Arrival, absorb};
 use mail_domain::*;
-use mail_store::SqliteStore;
 
 /// `len` bytes that do not repeat, so the blob store cannot fold them together.
 fn noise(len: usize, seed: u64) -> Vec<u8> {
@@ -59,7 +56,7 @@ fn message(n: usize, html: Option<usize>, attached: &[usize]) -> Vec<u8> {
     m
 }
 
-fn ingest(store: &SqliteStore, raws: Vec<Vec<u8>>) {
+async fn ingest(store: &Store, raws: Vec<Vec<u8>>) {
     let arrivals = raws
         .into_iter()
         .enumerate()
@@ -82,25 +79,28 @@ fn ingest(store: &SqliteStore, raws: Vec<Vec<u8>>) {
         false,
         now(),
     )
+    .await
     .unwrap();
 }
 
-fn report(name: &str, raws: Vec<Vec<u8>>) -> f64 {
-    let (store, _dir) = store();
+/// The blobs held beyond the one raw message each message has, as a share of the blobs held,
+/// in percent.
+async fn report(name: &str, raws: Vec<Vec<u8>>) -> f64 {
+    let (_dir, store) = store().await;
     let wire: usize = raws.iter().map(Vec::len).sum();
-    ingest(&store, raws);
-    let (total, raw) = mail_store::testing::blob_bytes(&store);
+    ingest(&store, raws).await;
+    let total = seed::count(&store, Table::Blob).await;
+    let raw = seed::count(&store, Table::Message).await;
     let extra = total - raw;
     let share = extra as f64 / total as f64 * 100.0;
     println!(
-        "{name:<18} wire {:>9} B  blobs {:>9} B  raw {:>9} B  second copies {:>9} B  = {share:.1}% of blob bytes",
-        wire, total, raw, extra
+        "{name:<18} wire {wire:>9} B  blobs {total:>5}  raw {raw:>5}  second copies {extra:>5}  = {share:.1}% of blobs"
     );
     share
 }
 
-#[test]
-fn the_second_copy_of_attachments_is_measured() {
+#[tokio::test]
+async fn the_second_copy_of_attachments_is_measured() {
     let plain: Vec<_> = (0..300).map(|n| message(n, None, &[])).collect();
     let html: Vec<_> = (0..150).map(|n| message(n, Some(20_000), &[])).collect();
     let sizes = [50_000, 200_000, 1_000_000, 5_000_000];
@@ -112,10 +112,10 @@ fn the_second_copy_of_attachments_is_measured() {
         .chain((300..330).map(|n| message(n, None, &[sizes[n % 3]])))
         .collect();
 
-    let a = report("plain", plain);
-    let b = report("html", html);
-    let c = report("attachment-heavy", heavy);
-    let d = report("mixed mailbox", mixed);
+    let a = report("plain", plain).await;
+    let b = report("html", html).await;
+    let c = report("attachment-heavy", heavy).await;
+    let d = report("mixed mailbox", mixed).await;
     for share in [a, b, c, d] {
         assert_eq!(
             share, 0.0,

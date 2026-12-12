@@ -125,8 +125,9 @@ tempfile.workspace = true
 # Already a dependency of every id type. Named here because `mailo unsubscribe` takes an id that
 # may be a message or a thread, and only the store can say which.
 uuid.workspace = true
-# The channel the watch is told of changed accounts by (`following.rs`).
-tokio = { workspace = true, features = ["sync"] }
+# The channel the watch is told of changed accounts by (`following.rs`), and the tasks and timers
+# the badge and the watch run on.
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
 # A passphrase asked on the terminal with echo off (`pgp.rs`, `ask_tty`). Apache-2.0.
 rpassword = "7"
 serde.workspace = true

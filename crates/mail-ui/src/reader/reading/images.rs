@@ -174,19 +174,21 @@ pub(super) fn look_later(
         return;
     }
     spawn(async move {
-        let found = tokio::task::spawn_blocking(move || {
-            fresh
-                .iter()
-                .filter_map(|message| {
-                    let raw = message.body.raw()?;
-                    let domain = mail_core::client::bimi::domain_of(&message.from.as_ref()?.email)?;
-                    let results = client.looking(&looks).checks(message.id, raw);
-                    Some(((message.id, raw), passed(results.as_ref(), domain)))
-                })
-                .collect::<Vec<_>>()
-        })
-        .await
-        .unwrap_or_default();
+        let mut found = Vec::new();
+        for message in &fresh {
+            let Some(raw) = message.body.raw() else {
+                continue;
+            };
+            let Some(domain) = message
+                .from
+                .as_ref()
+                .and_then(|from| mail_core::client::bimi::domain_of(&from.email))
+            else {
+                continue;
+            };
+            let results = client.looking(&looks).checks(message.id, raw).await;
+            found.push(((message.id, raw), passed(results.as_ref(), domain)));
+        }
         {
             let mut checked = checked.borrow_mut();
             checked

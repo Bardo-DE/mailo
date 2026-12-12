@@ -4,12 +4,12 @@
 //!
 //! This is what the sidebar's Today held. Arc's list of open tabs works because it empties
 //! itself; mailo moves nothing by time, so a list that only grew had no place at rest. Here it
-//! is one keystroke away and never in the way. What it lists is [`rows`], pure over the client
-//! and Today, so a table test can say it.
+//! is one keystroke away and never in the way. What it lists is [`rows`], pure over what [`held`] read from the
+//! client and Today, so a table test can say it.
 
 use super::items::RECENT;
 use mail_core::client::Client;
-use mail_domain::{Draft, DraftId, ThreadId};
+use mail_domain::{Draft, DraftId, ThreadId, ThreadSummary};
 use mail_ui_kit::avatar::sender_color;
 use mail_ui_kit::menu::{MenuItem, Tile};
 use mail_ui_kit::space::SpaceId;
@@ -40,46 +40,71 @@ pub(super) fn draft_of(rest: &str) -> Option<DraftId> {
     uuid::Uuid::parse_str(rest).ok().map(DraftId::from_uuid)
 }
 
-/// Recent's rows: `space`'s opened conversations still in the client, newest first and at most
-/// [`SHOWN`], then its drafts put aside that are still in the client with something in them.
-pub(super) fn rows(
-    client: &Client,
-    today: &Today,
-    space: SpaceId,
-    now: jiff::Timestamp,
-    clock: mail_logic::when::HourCycle,
-) -> Vec<MenuItem> {
+/// What Recent's rows are drawn from, as the client has it.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Held {
+    /// The conversations `space` opened, still in the client, newest opened first and at most
+    /// [`SHOWN`].
+    pub threads: Vec<ThreadSummary>,
+    /// The drafts put aside in `space` that are still in the client.
+    pub drafts: Vec<Draft>,
+}
+
+/// Read what Recent lists for `space`: its opened conversations still in the client, newest
+/// first and at most [`SHOWN`], and its drafts put aside that are still in the client.
+pub(super) async fn held(client: &Client, today: &Today, space: SpaceId) -> Held {
     let mut opened: Vec<_> = today
         .all(space)
         .into_iter()
         .map(|entry| (entry.item, entry.last_opened))
         .collect();
     opened.sort_by_key(|entry| std::cmp::Reverse(entry.1));
-    let threads = opened
-        .into_iter()
-        .filter_map(|(thread, _)| client.stored().thread(thread).ok())
-        .take(SHOWN)
-        .map(|loaded| {
-            let summary = &loaded.summary;
-            let who = summary
-                .from
-                .as_ref()
-                .map_or_else(String::new, |from| from.shown().to_owned());
-            let name = mail_domain::subject_or_none(&summary.subject).into_owned();
-            row(
-                thread_key(summary.id),
-                name,
-                Tile::Avatar {
-                    letter: who.chars().next().unwrap_or('·').to_ascii_uppercase(),
-                    color: sender_color(summary),
-                },
-            )
-        });
-    // A draft sent, discarded or emptied somewhere else leaves no row behind.
-    let drafts = today
-        .parked_in(space)
-        .into_iter()
-        .filter_map(|parked| client.stored().draft(parked.item).ok())
+    let mut threads = Vec::new();
+    for (thread, _) in opened {
+        if threads.len() == SHOWN {
+            break;
+        }
+        // A conversation the client no longer has leaves no row behind.
+        if let Ok(loaded) = client.stored().thread(thread).await {
+            threads.push(loaded.summary);
+        }
+    }
+    let mut drafts = Vec::new();
+    for parked in today.parked_in(space) {
+        // A draft sent or discarded somewhere else leaves no row behind.
+        if let Ok(draft) = client.stored().draft(parked.item).await {
+            drafts.push(draft);
+        }
+    }
+    Held { threads, drafts }
+}
+
+/// Recent's rows: the conversations of `held`, then its drafts with something in them, each
+/// named by what is in it.
+pub(super) fn rows(
+    held: &Held,
+    now: jiff::Timestamp,
+    clock: mail_logic::when::HourCycle,
+) -> Vec<MenuItem> {
+    let threads = held.threads.iter().map(|summary| {
+        let who = summary
+            .from
+            .as_ref()
+            .map_or_else(String::new, |from| from.shown().to_owned());
+        let name = mail_domain::subject_or_none(&summary.subject).into_owned();
+        row(
+            thread_key(summary.id),
+            name,
+            Tile::Avatar {
+                letter: who.chars().next().unwrap_or('·').to_ascii_uppercase(),
+                color: sender_color(summary),
+            },
+        )
+    });
+    // A draft emptied somewhere else leaves no row behind.
+    let drafts = held
+        .drafts
+        .iter()
         .filter(|draft| !draft.untouched())
         .map(|draft| MenuItem {
             help: Some(copy::status::draft_touched(&mail_logic::when::listed(
@@ -90,7 +115,7 @@ pub(super) fn rows(
             ))),
             ..row(
                 draft_key(draft.id),
-                draft_name(&draft),
+                draft_name(draft),
                 Tile::Icon(Icon::Pen),
             )
         });

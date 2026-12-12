@@ -96,16 +96,21 @@ impl Phase {
 /// How often a running job's counter is read into the sheet.
 const TICK: std::time::Duration = std::time::Duration::from_millis(120);
 
-/// Run `job` on a blocking thread, drawing its counter into `phase` while it runs, and say what
-/// it said in the sheet and the toast. `after` runs once it has finished either way.
+/// The counter a running job reports to: how many it has done so far.
+pub type Progress = Arc<dyn Fn(usize) + Send + Sync>;
+
+/// Run `job`, drawing its counter into `phase` while it runs, and say what it said in the sheet
+/// and the toast. `after` runs once it has finished either way.
 ///
 /// Call it from an event handler: that is where a spawned task is polled.
-pub fn run(
+pub fn run<F>(
     mut phase: Signal<Phase>,
     of: usize,
-    job: impl FnOnce(&(dyn Fn(usize) + Sync)) -> Result<String, String> + Send + 'static,
+    job: impl FnOnce(Progress) -> F + 'static,
     mut after: impl FnMut() + 'static,
-) {
+) where
+    F: std::future::Future<Output = Result<String, String>> + 'static,
+{
     if phase.peek().running() {
         return;
     }
@@ -113,21 +118,24 @@ pub fn run(
     let seen = Arc::new(AtomicUsize::new(0));
     let writer = seen.clone();
     spawn(async move {
-        let handle = tokio::task::spawn_blocking(move || {
-            job(&|done: usize| writer.store(done, Ordering::Relaxed))
-        });
-        while !handle.is_finished() {
-            tokio::time::sleep(TICK).await;
-            let done = seen.load(Ordering::Relaxed);
-            phase.set(Phase::Running { done, of });
-        }
-        match handle.await {
-            Ok(Ok(said)) => {
+        let mut job = std::pin::pin!(job(Arc::new(move |done: usize| {
+            writer.store(done, Ordering::Relaxed);
+        })));
+        let outcome = loop {
+            tokio::select! {
+                done = &mut job => break done,
+                () = tokio::time::sleep(TICK) => {
+                    let done = seen.load(Ordering::Relaxed);
+                    phase.set(Phase::Running { done, of });
+                }
+            }
+        };
+        match outcome {
+            Ok(said) => {
                 tell(said.clone(), Follow::Nothing);
                 phase.set(Phase::Finished(said));
             }
-            Ok(Err(why)) => phase.set(Phase::Failed(why)),
-            Err(error) => phase.set(Phase::Failed(format!("Stopped early: {error}"))),
+            Err(why) => phase.set(Phase::Failed(why)),
         }
         after();
     });

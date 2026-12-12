@@ -17,7 +17,9 @@ use account_provider::{ClientEntry, Issuer, IssuerEndpoints};
 use base_time::UnixSeconds;
 use base64::Engine as _;
 use jiff::{SignedDuration, Timestamp};
+use mail_core::Store;
 use mail_core::engine::AccountEngine;
+use mail_core::fixtures::{in_write, seed};
 use mail_core::runtime::RuntimeError;
 use mail_core::secrets::tokens::Now;
 use mail_core::secrets::{Held, OAuthTokens, Token, TokenSource};
@@ -25,7 +27,6 @@ use mail_domain::mime::posting;
 use mail_domain::*;
 use mail_proto::backend::{Authenticate, ImapBackend, Pop3Backend};
 use mail_proto::{ImapAuth, ImapCommand, ImapSession, Pop3Command, Pop3Session};
-use mail_store::{SqliteStore, Store};
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -348,19 +349,16 @@ fn access(secrets: &mail_core::secrets::Vault, purpose: mail_core::secrets::Slot
     }
 }
 
-fn store() -> (Arc<SqliteStore>, tempfile::TempDir) {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Arc::new(SqliteStore::in_memory(dir.path()).unwrap());
-    {
-        mail_store::testing::seed_account(&store, acct_account(), "me@example.test");
-        mail_store::testing::seed_identity_for(
-            &store,
-            IDENTITY,
-            acct_account(),
-            "me@example.test",
-            Some("Me"),
-        );
-    }
+async fn store() -> (Arc<Store>, tempfile::TempDir) {
+    let (dir, store) = seed::open().await;
+    let store = Arc::new(store);
+    seed::add(&store, &acct_account(), "me@example.test").await;
+    in_write!(store, |write| mail_store::account::insert_identity(
+        &mut write,
+        &identity()
+    )
+    .await
+    .unwrap());
     (store, dir)
 }
 
@@ -387,8 +385,8 @@ struct Reading {
 ///
 /// The session factory reads its credential from the renewal's cell on every connection, which
 /// is the other half of the contract [`AccountEngine::with_tokens`] states.
-fn reading(imap_port: u16, registration: ClientEntry, incoming: Credential) -> Reading {
-    let (store, dir) = store();
+async fn reading(imap_port: u16, registration: ClientEntry, incoming: Credential) -> Reading {
+    let (store, dir) = store().await;
     let secrets = secrets(&incoming);
     let clock = Clock::at(t0());
     let held = Held::new(incoming);
@@ -452,7 +450,8 @@ async fn an_engine_that_outlives_its_token_renews_it_without_restarting() {
         imap_port,
         registration,
         token("first", "r1", t0() + minutes(60)),
-    );
+    )
+    .await;
 
     // With most of its hour left, the token is presented as it is and the issuer hears nothing.
     ask(&mut it).await.expect("the first token is good");
@@ -509,7 +508,8 @@ async fn a_refused_token_that_looked_valid_is_renewed_once_and_the_operation_ret
         imap_port,
         registration,
         token("revoked", "r1", t0() + minutes(50)),
-    );
+    )
+    .await;
 
     ask(&mut it).await.expect("the retry succeeded");
 
@@ -540,7 +540,8 @@ async fn a_server_that_refuses_the_renewed_token_too_does_not_start_a_loop() {
         imap_port,
         registration,
         token("looked-fine", "r1", t0() + minutes(50)),
-    );
+    )
+    .await;
 
     for _ in 0..3 {
         let e = ask(&mut it).await.expect_err("the server accepts nothing");
@@ -575,7 +576,8 @@ async fn a_refused_renewal_asks_the_user_to_sign_in_and_is_not_repeated() {
         imap_port,
         registration,
         token("expired", "r1", t0() - minutes(5)),
-    );
+    )
+    .await;
 
     for _ in 0..3 {
         let e = ask(&mut it)
@@ -628,7 +630,8 @@ async fn an_unreachable_issuer_is_waited_out_rather_than_called_a_refusal() {
         imap_port,
         registration,
         token("expired", "r1", t0() - minutes(5)),
-    );
+    )
+    .await;
 
     let e = ask(&mut it).await.expect_err("the issuer is down");
     assert!(matches!(e.retry(), Retry::After(_)), "{e}: {:?}", e.retry());
@@ -741,14 +744,14 @@ async fn a_rotated_refresh_token_is_saved_and_spent_next_time() {
 struct Sending {
     engine: AccountEngine<Pop3Backend>,
     secrets: mail_core::secrets::Vault,
-    _store: Arc<SqliteStore>,
+    _store: Arc<Store>,
     _dir: tempfile::TempDir,
 }
 
 /// A message queued for an account that sends through Graph at `graph_port`, holding `graph`
 /// as its Graph token.
-fn queued(graph_port: u16, registration: ClientEntry, graph: Credential) -> Sending {
-    let (store, dir) = store();
+async fn queued(graph_port: u16, registration: ClientEntry, graph: Credential) -> Sending {
+    let (store, dir) = store().await;
     let secrets = secrets(&token("imap-token", "r1", t0() + minutes(60)));
     secrets
         .blocking_set(&key(mail_core::secrets::Slot::OutgoingPassword), &graph)
@@ -779,36 +782,43 @@ fn queued(graph_port: u16, registration: ClientEntry, graph: Credential) -> Send
         state: SendState::Editing,
         updated: t0(),
     };
-    store
-        .apply(
-            acct_account(),
-            &Patch {
-                id: ChangeId::generate(),
-                changes: vec![Change::DraftUpsert(Box::new(draft.clone()))],
-            },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
     let post = posting(&draft, &identity(), None, &[]).unwrap();
-    let raw = store.blobs().put(&post.message).unwrap();
-    store
-        .enqueue(
-            acct_account(),
-            RemoteIntent::Send {
-                draft: draft.id,
-                raw,
-                mail_from: post.mail_from.clone(),
-                rcpt_to: post.rcpt_to.clone(),
-                delivery: mail_domain::DeliveryReport::Unrequested,
-            },
-            &Patch {
-                id: ChangeId::generate(),
-                changes: Vec::new(),
-            },
-            t0(),
-        )
-        .unwrap()
+    let mut write = store.write().await.unwrap();
+    mail_core::write::apply(
+        &mut write,
+        &acct_account(),
+        &Patch {
+            id: ChangeId::generate(),
+            changes: vec![Change::DraftUpsert(Box::new(draft.clone()))],
+        },
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap();
+    let raw = mail_store::blob::put(&mut write, &post.message)
+        .await
         .unwrap();
+    mail_core::write::enqueue(
+        &mut write,
+        &acct_account(),
+        RemoteIntent::Send {
+            draft: draft.id,
+            raw,
+            mail_from: post.mail_from.clone(),
+            rcpt_to: post.rcpt_to.clone(),
+            delivery: mail_domain::DeliveryReport::Unrequested,
+        },
+        &Patch {
+            id: ChangeId::generate(),
+            changes: Vec::new(),
+        },
+        None,
+        t0(),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    write.commit().await.unwrap();
 
     // Never reached: submission goes to Graph, and nothing here reads mail.
     let backend = Pop3Backend::new(
@@ -856,7 +866,8 @@ async fn a_graph_token_near_expiry_is_renewed_before_sending() {
         graph_port,
         registration,
         token("graph-old", "r1", t0() + SignedDuration::from_secs(30)),
-    );
+    )
+    .await;
     let cancel = CancellationToken::new();
 
     let report = it.engine.drain_outbox(&cancel, t0()).await.unwrap();
@@ -898,7 +909,8 @@ async fn a_graph_401_renews_the_graph_token_once_and_sends_again() {
         graph_port,
         registration,
         token("graph-looked-fine", "r1", t0() + minutes(40)),
-    );
+    )
+    .await;
     let cancel = CancellationToken::new();
 
     let report = it.engine.drain_outbox(&cancel, t0()).await.unwrap();
@@ -926,7 +938,8 @@ async fn a_graph_refusal_after_renewing_surfaces_rather_than_renewing_again() {
         graph_port,
         registration,
         token("graph-looked-fine", "r1", t0() + minutes(40)),
-    );
+    )
+    .await;
     let cancel = CancellationToken::new();
 
     let report = it.engine.drain_outbox(&cancel, t0()).await.unwrap();

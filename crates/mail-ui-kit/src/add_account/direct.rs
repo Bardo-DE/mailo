@@ -447,7 +447,7 @@ pub fn DirectSignInWatch(spaces: Signal<Spaces>) -> Element {
             } if run > *heard.peek() => {
                 let mut heard = heard;
                 heard.set(run);
-                settle(spaces, issuer, &mode, join, &outcome);
+                spawn(async move { settle(spaces, issuer, &mode, join, &outcome).await });
             }
             _ => {}
         }
@@ -481,7 +481,7 @@ async fn left(heard: &mut watch::Receiver<Phase>, run: u64) {
 
 /// Say how sign-in ended, and draw what it added: an account added joins the Space `join` names,
 /// if any. Every window reads it as the client says the store moved.
-fn settle(
+async fn settle(
     mut spaces: Signal<Spaces>,
     issuer: Issuer,
     mode: &Mode,
@@ -490,7 +490,7 @@ fn settle(
 ) {
     if let Ok(address) = outcome
         && *mode == Mode::Add
-        && let Some(account) = super::account_at(address)
+        && let Some(account) = super::account_at(address).await
     {
         super::into_scope(&mut spaces, account, join);
     }
@@ -551,16 +551,22 @@ pub fn add_from(join: Join, mut open_menu: impl FnMut(Vec<(Issuer, String)>)) {
 /// event handler.
 pub fn again(address: String) {
     let client = crate::live::client();
-    let plan = crate::data::account_rows(&client)
-        .into_iter()
-        .find(|row| row.address == address)
-        .map(|row| row.plan.auth);
-    let entry = match (plan, runner()) {
-        (Some(auth), Some(runner)) => entry_for_plan(&auth, &|issuer| runner.0.has_client(issuer)),
-        _ => Entry::Window,
-    };
-    match entry {
-        Entry::Redirect(issuer) => start(issuer, Mode::Again { address }, Join::Nowhere),
-        Entry::Window => super::open_for(address),
-    }
+    let runner = runner();
+    spawn(async move {
+        let plan = crate::data::account_rows(&client)
+            .await
+            .into_iter()
+            .find(|row| row.address == address)
+            .map(|row| row.plan.auth);
+        let entry = match (plan, runner) {
+            (Some(auth), Some(runner)) => {
+                entry_for_plan(&auth, &|issuer| runner.0.has_client(issuer))
+            }
+            _ => Entry::Window,
+        };
+        match entry {
+            Entry::Redirect(issuer) => start(issuer, Mode::Again { address }, Join::Nowhere),
+            Entry::Window => super::open_for(address),
+        }
+    });
 }

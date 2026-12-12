@@ -82,7 +82,7 @@ impl Object {
         let _ = options;
         from_router(connection, &header).await?;
         let invocation: Invocation = parse(&invocation)?;
-        Ok(answer_of(&self.provider.perform(&invocation)))
+        Ok(answer_of(&self.provider.perform(&invocation).await))
     }
 
     async fn dry_run(
@@ -95,7 +95,7 @@ impl Object {
         let _ = options;
         from_router(connection, &header).await?;
         let invocation: Invocation = parse(&invocation)?;
-        Ok(answer_of(&self.provider.dry_run(&invocation)))
+        Ok(answer_of(&self.provider.dry_run(&invocation).await))
     }
 
     async fn undo(
@@ -109,7 +109,7 @@ impl Object {
         let token: String = parse(&token)?;
         // Who undoes it is the router's to record; mailo only checks that it is well formed.
         let _: serde_json::Value = parse(&actor)?;
-        Ok(answer_of(&self.provider.undo(&token)))
+        Ok(answer_of(&self.provider.undo(&token).await))
     }
 
     async fn context(
@@ -137,7 +137,7 @@ impl Object {
     ) -> fdo::Result<String> {
         let _ = generation;
         from_router(connection, &header).await?;
-        render(&self.provider.search(&text))
+        render(&self.provider.search(&text).await)
     }
 
     async fn preview(
@@ -147,7 +147,7 @@ impl Object {
         #[zbus(connection)] connection: &zbus::Connection,
     ) -> fdo::Result<String> {
         from_router(connection, &header).await?;
-        render(&self.provider.preview(&parse(&entity)?))
+        render(&self.provider.preview(&parse(&entity)?).await)
     }
 
     async fn suggest(
@@ -199,10 +199,11 @@ pub async fn serve_on(connection: &zbus::Connection, provider: Provider) -> Resu
     }
 }
 
-/// Serve on the session bus until the bus goes away, which is when the session ends.
+/// Serve on the session bus until the bus goes away, which is when the session ends. The one wait:
+/// the provider answers on the process's runtime, where the store is.
 pub fn serve(provider: Provider) -> Result<(), ServeError> {
     use futures_util::StreamExt as _;
-    zbus::block_on(async {
+    mail_os::process::block_on(async {
         let connection = zbus::connection::Builder::session()?.build().await?;
         serve_on(&connection, provider).await?;
         let mut messages = zbus::MessageStream::from(&connection);

@@ -17,38 +17,68 @@ use mail_ui_kit::intent::{Intent, Scope, intent, on_thread};
 use mail_ui_kit::list_query::{ListView, use_list};
 use mail_ui_kit::live::use_live;
 use mail_ui_kit::ops::{Writes, open_composer};
-use mail_ui_kit::space::Spaces;
+use mail_ui_kit::space::Handle;
 use mail_ui_kit::view::{
     Appearance, Listing, PageMenu, Peek, Shell, Shortcut, nothing_to_show, places_with,
     scoped_unread_filter,
 };
-use mail_ui_model::ask::Open;
+use mail_ui_model::ask::{Ask, Open};
 use mail_ui_model::selection::Toward;
 use ui_components::components::app::spaces::{Showing, SwitchChord, Switched, use_spaces};
 use ui_components::components::chrome::split_view::model::{PaneSize, PaneSpec, SplitPane};
 use ui_components::components::chrome::split_view::view::SplitView;
 use ui_components::prelude::*;
 
-/// The Spaces the window opens on, `first` as stored: a window started from a click (`mailo
-/// open`, its conversation already in the shell) opens on the Space [`ask::space_for`] chooses
-/// for it, written so that is where the window is. Shown without a switch: nothing was on
-/// screen to remember.
-fn arrived_at(mut first: Spaces) -> Spaces {
-    let Some(open) = try_consume_context::<Open>() else {
-        return first;
-    };
+/// Put the window in the Space [`ask::space_for`] chooses for a window started on `ask` (`mailo
+/// open`, its conversation already in the shell), written so that is where the window is. Shown
+/// without a switch: nothing was on screen to remember.
+async fn arrive_at(handle: Handle, ask: &dyn Ask) {
     let client = mail_ui_kit::live::client();
-    if let Some(id) = ask::space_for(&first, &client, &*open.ask)
-        && id != first.current().id
-    {
-        first.select(id);
-        frame::keep(&first);
+    let account = ask.account(&client).await;
+    let mut spaces = handle.spaces();
+    let chosen = {
+        let list = spaces.peek();
+        ask::space_for(&list, account.as_ref()).filter(|id| *id != list.current().id)
+    };
+    if let Some(id) = chosen {
+        spaces.write().select(id);
+        frame::keep(&spaces.peek());
     }
-    first
 }
 
+/// The Spaces and Today the window opens on, read once ([`frame::load_boot`]) and shared with the
+/// window that draws from them.
+#[derive(Clone)]
+struct Booted(std::rc::Rc<frame::Boot>);
+
+impl PartialEq for Booted {
+    fn eq(&self, other: &Self) -> bool {
+        std::rc::Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl std::ops::Deref for Booted {
+    type Target = frame::Boot;
+
+    fn deref(&self) -> &frame::Boot {
+        &self.0
+    }
+}
+
+/// The window: nothing until what it opens on is read, then [`Opened`].
 #[component]
 pub(super) fn App() -> Element {
+    let boot = use_resource(|| async { Booted(std::rc::Rc::new(frame::load_boot().await)) });
+    let ready = boot.read().clone();
+    match ready {
+        Some(boot) => rsx! { Opened { boot } },
+        None => rsx! {},
+    }
+}
+
+/// The window, over the Spaces and Today it opens on.
+#[component]
+fn Opened(boot: Booted) -> Element {
     // The fixtures draw this with no layout, so every row is mounted (the program windows them).
     #[cfg(test)]
     crate::list::pane::mount_every_row();
@@ -84,7 +114,6 @@ pub(super) fn App() -> Element {
     // The conversations opened in windows of their own, to raise one asked for again.
     super::window::use_opened();
     super::settings::use_settings_opened(super::settings::settings_window);
-    let boot = use_hook(frame::load_boot);
     // the UI kit's Spaces: the list, switching, the look and the menu. Where a Space was left is the
     // shell's place and open thread; arriving shows where the Space was left.
     // How many pages of the list have been asked for. Reset whenever the list itself changes,
@@ -93,7 +122,7 @@ pub(super) fn App() -> Element {
     let handle = {
         let first = boot.spaces.clone();
         use_spaces(
-            move || arrived_at(first),
+            move || first,
             |spaces: &mail_ui_kit::space::Spaces| frame::keep(spaces),
             move || super::switch::recall_of(&shell.peek()),
             move |arrived: Switched<mail_ui_kit::space::Recall>| {
@@ -117,13 +146,17 @@ pub(super) fn App() -> Element {
     use_effect(move || {
         let asked = launched.write().take();
         if let Some(open) = asked {
-            ask::run(
-                &*open.ask,
-                Window {
-                    shell,
-                    spaces: handle,
-                },
-            );
+            spawn(async move {
+                arrive_at(handle, &*open.ask).await;
+                ask::run(
+                    &*open.ask,
+                    Window {
+                        shell,
+                        spaces: handle,
+                    },
+                )
+                .await;
+            });
         }
     });
     let spaces = handle.spaces();
@@ -212,7 +245,6 @@ pub(super) fn App() -> Element {
     // program reads them before the window opens): a chip's name is a lookup, and a lookup
     // against an empty list draws an empty chip.
     use_hook(|| {
-        let client = mail_ui_kit::live::client();
         let mut write = shell.write();
         if every.peek().value().is_some() {
             write.labels = known.peek().clone();
@@ -224,7 +256,6 @@ pub(super) fn App() -> Element {
                 &vip_list.peek(),
             );
         }
-        write.accounts = client.compose().sending_accounts();
     });
 
     // The window follows the store's moves from its first frame: a client that reads on the thread
@@ -315,13 +346,15 @@ pub(super) fn App() -> Element {
     // window without a restart.
     use_effect(move || {
         let _ = mail_ui_kit::live::moved_for(
-            mail_core::client::Topics::ACCOUNTS | mail_core::client::Topics::IDENTITIES,
+            mail_core::client::Watch::ACCOUNTS,
         );
         let client = mail_ui_kit::live::client();
-        let sending = client.compose().sending_accounts();
-        if shell.peek().accounts != sending {
-            shell.write().accounts = sending;
-        }
+        spawn(async move {
+            let sending = client.compose().sending_accounts().await;
+            if shell.peek().accounts != sending {
+                shell.write().accounts = sending;
+            }
+        });
     });
 
     // The Space's account list, whenever the Spaces change: the Space's menu (Accounts) edits
@@ -433,11 +466,11 @@ pub(super) fn App() -> Element {
         };
         let space = spaces.peek().current().id;
         let now = jiff::Timestamp::now();
-        // Off the thread that draws: the store's writer may be held by a sync.
+        // Off the frame: the store's writer may be held by a sync.
         let client = mail_ui_kit::live::client();
-        drop(tokio::task::spawn_blocking(move || {
-            client.history().record(id, now)
-        }));
+        spawn(async move {
+            client.history().record(id, now).await;
+        });
         today_list
             .write()
             .opened(space, id, mail_ui_kit::today::at(now));
@@ -814,7 +847,11 @@ pub(super) fn App() -> Element {
                 }
             }
             Shortcut::ToggleMute => {
-                mail_ui_kit::picks::mute_picked(&client, shell, &threads());
+                let shown = threads();
+                let client = client.clone();
+                spawn(async move {
+                    mail_ui_kit::picks::mute_picked(&client, shell, &shown).await;
+                });
             }
             Shortcut::Compose => {
                 // The only shortcut that does not consult the conversation under the cursor, and
@@ -822,17 +859,24 @@ pub(super) fn App() -> Element {
                 // Cloned out and the guard dropped before anything writes back. The same
                 // hazard the composer's handlers document, caught here by the borrow checker
                 // rather than at runtime.
-                #[expect(
-                    clippy::let_underscore_must_use,
-                    reason = "a refusal is the composer's to say (`open_composer` logs it)"
-                )]
-                let _ = open_composer(&client, shell, Writes::New);
+                let client = client.clone();
+                spawn(async move {
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "a refusal is the composer's to say (`open_composer` logs it)"
+                    )]
+                    let _ = open_composer(&client, shell, Writes::New).await;
+                });
             }
             _ => {
                 // The picked conversations, or with none picked the open one. Resolved against
                 // their own summaries, so the keyboard reaches exactly what their rows offer and
                 // nothing else, and all of it is one gesture with one undo.
-                mail_ui_kit::picks::act_on_picked(&client, shell, action, &threads());
+                let shown = threads();
+                let client = client.clone();
+                spawn(async move {
+                    mail_ui_kit::picks::act_on_picked(&client, shell, action, &shown).await;
+                });
             }
         }
     };

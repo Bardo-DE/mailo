@@ -7,12 +7,48 @@ use crate::fixture::{acct_account, store};
 use email_crypto::openpgp::autocrypt::{Header, PreferEncrypt};
 use email_crypto::openpgp::{self, SecretKey};
 use jiff::Timestamp;
+use mail_core::Store;
+use mail_core::fixtures::{in_read, in_write};
 use mail_core::runtime::crypto::to_domain;
 use mail_core::runtime::{Arrival, assemble, pgp};
 use mail_domain::id::new_account_id;
 use mail_domain::*;
-use mail_store::{SqliteStore, Store};
 use rand::SeedableRng;
+
+/// The keys held for `address`.
+async fn keys_for(store: &Store, address: &str) -> Vec<PgpKey> {
+    in_read!(store, |read| mail_store::key::pgp::for_address(
+        &mut read, address
+    )
+    .await
+    .unwrap())
+}
+
+/// The Autocrypt state kept for `address`.
+async fn autocrypt_peer(store: &Store, address: &str) -> Option<AutocryptPeer> {
+    in_read!(store, |read| mail_store::key::autocrypt::get(
+        &mut read, address
+    )
+    .await
+    .unwrap())
+}
+
+/// Every key held.
+async fn all_keys(store: &Store) -> Vec<PgpKey> {
+    in_read!(store, |read| mail_store::key::pgp::list(&mut read)
+        .await
+        .unwrap())
+}
+
+/// The key with `fingerprint`, if one is held.
+async fn held(store: &Store, fingerprint: openpgp::Fingerprint) -> Option<PgpKey> {
+    in_read!(store, |read| mail_store::key::pgp::get(
+        &mut read,
+        fingerprint
+    )
+    .await
+    .unwrap())
+}
 
 fn day(n: i8) -> Timestamp {
     jiff::civil::date(2026, 9, n)
@@ -51,7 +87,7 @@ fn message(from: &str, date: Timestamp, key: Option<&SecretKey>, id: &str) -> Ve
     }
 }
 
-fn arrive(store: &SqliteStore, role: MailboxRole, raw: Vec<u8>, uidl: &str, now: Timestamp) {
+async fn arrive(store: &Store, role: MailboxRole, raw: Vec<u8>, uidl: &str, now: Timestamp) {
     let assembly = assemble(
         store,
         acct_account(),
@@ -69,6 +105,7 @@ fn arrive(store: &SqliteStore, role: MailboxRole, raw: Vec<u8>, uidl: &str, now:
         }],
         now,
     )
+    .await
     .unwrap();
     assert_eq!(
         assembly.ingest.messages.len(),
@@ -76,14 +113,14 @@ fn arrive(store: &SqliteStore, role: MailboxRole, raw: Vec<u8>, uidl: &str, now:
         "the message itself still arrives"
     );
     // What it taught is kept in the transaction the message is written in.
-    assembly.write(store, acct_account(), now).unwrap();
+    assembly.write(store, &acct_account(), now).await.unwrap();
 }
 
-#[test]
-fn an_autocrypt_header_on_arriving_mail_keeps_the_senders_key() {
-    let (store, _dir) = store();
+#[tokio::test]
+async fn an_autocrypt_header_on_arriving_mail_keeps_the_senders_key() {
+    let (_dir, store) = store().await;
     let peer = key_for("peer@example.test", 1);
-    assert!(store.pgp_keys_for("peer@example.test").unwrap().is_empty());
+    assert!(keys_for(&store, "peer@example.test").await.is_empty());
 
     arrive(
         &store,
@@ -91,22 +128,23 @@ fn an_autocrypt_header_on_arriving_mail_keeps_the_senders_key() {
         message("peer@example.test", day(5), Some(&peer), "a"),
         "a",
         day(5),
-    );
+    )
+    .await;
 
-    let keys = store.pgp_keys_for("peer@example.test").unwrap();
+    let keys = keys_for(&store, "peer@example.test").await;
     assert_eq!(keys.len(), 1);
     assert_eq!(keys[0].fingerprint, peer.fingerprint());
     assert_eq!(keys[0].source, KeySource::Autocrypt);
     assert_eq!(keys[0].trust, KeyTrust::Unverified);
-    let state = store.autocrypt_peer("peer@example.test").unwrap().unwrap();
+    let state = autocrypt_peer(&store, "peer@example.test").await.unwrap();
     assert_eq!(state.key, Some(peer.fingerprint()));
     assert_eq!(state.autocrypt_timestamp, Some(day(5)));
     assert_eq!(state.prefer_encrypt, PreferEncrypt::Mutual);
 }
 
-#[test]
-fn the_peer_state_follows_the_specs_order_rules_through_a_sync() {
-    let (store, _dir) = store();
+#[tokio::test]
+async fn the_peer_state_follows_the_specs_order_rules_through_a_sync() {
+    let (_dir, store) = store().await;
     let (first, second) = (
         key_for("peer@example.test", 2),
         key_for("peer@example.test", 3),
@@ -117,7 +155,8 @@ fn the_peer_state_follows_the_specs_order_rules_through_a_sync() {
         message("peer@example.test", day(5), Some(&first), "a"),
         "a",
         day(5),
-    );
+    )
+    .await;
 
     // Delivered late: dated before the header already recorded, so it changes nothing.
     arrive(
@@ -126,11 +165,12 @@ fn the_peer_state_follows_the_specs_order_rules_through_a_sync() {
         message("peer@example.test", day(4), Some(&second), "b"),
         "b",
         day(6),
-    );
-    let state = store.autocrypt_peer("peer@example.test").unwrap().unwrap();
+    )
+    .await;
+    let state = autocrypt_peer(&store, "peer@example.test").await.unwrap();
     assert_eq!(state.key, Some(first.fingerprint()));
     assert!(
-        store.pgp_key(second.fingerprint()).unwrap().is_none(),
+        held(&store, second.fingerprint()).await.is_none(),
         "the stale key is not kept"
     );
 
@@ -141,8 +181,9 @@ fn the_peer_state_follows_the_specs_order_rules_through_a_sync() {
         message("peer@example.test", day(8), None, "c"),
         "c",
         day(8),
-    );
-    let state = store.autocrypt_peer("peer@example.test").unwrap().unwrap();
+    )
+    .await;
+    let state = autocrypt_peer(&store, "peer@example.test").await.unwrap();
     assert_eq!(state.last_seen, Some(day(8)));
     assert_eq!(state.key, Some(first.fingerprint()));
 
@@ -153,8 +194,9 @@ fn the_peer_state_follows_the_specs_order_rules_through_a_sync() {
         message("peer@example.test", day(9), Some(&second), "d"),
         "d",
         day(9),
-    );
-    let state = store.autocrypt_peer("peer@example.test").unwrap().unwrap();
+    )
+    .await;
+    let state = autocrypt_peer(&store, "peer@example.test").await.unwrap();
     assert_eq!(state.key, Some(second.fingerprint()));
 
     // A date in the future counts as the moment it arrived.
@@ -165,14 +207,15 @@ fn the_peer_state_follows_the_specs_order_rules_through_a_sync() {
         message("peer@example.test", day(30), Some(&third), "e"),
         "e",
         day(10),
-    );
-    let state = store.autocrypt_peer("peer@example.test").unwrap().unwrap();
+    )
+    .await;
+    let state = autocrypt_peer(&store, "peer@example.test").await.unwrap();
     assert_eq!(state.autocrypt_timestamp, Some(day(10)));
 }
 
-#[test]
-fn our_own_sent_copies_teach_nothing_and_strangers_leave_no_state() {
-    let (store, _dir) = store();
+#[tokio::test]
+async fn our_own_sent_copies_teach_nothing_and_strangers_leave_no_state() {
+    let (_dir, store) = store().await;
     let mine = key_for("me@example.test", 5);
     arrive(
         &store,
@@ -180,21 +223,23 @@ fn our_own_sent_copies_teach_nothing_and_strangers_leave_no_state() {
         message("me@example.test", day(5), Some(&mine), "s"),
         "s",
         day(5),
-    );
-    assert!(store.pgp_keys().unwrap().is_empty());
+    )
+    .await;
+    assert!(all_keys(&store).await.is_empty());
     arrive(
         &store,
         MailboxRole::Inbox,
         message("news@example.test", day(5), None, "n"),
         "n",
         day(5),
-    );
-    assert_eq!(store.autocrypt_peer("news@example.test").unwrap(), None);
+    )
+    .await;
+    assert_eq!(autocrypt_peer(&store, "news@example.test").await, None);
 }
 
-#[test]
-fn gossip_is_kept_only_for_the_messages_own_recipients() {
-    let (store, _dir) = store();
+#[tokio::test]
+async fn gossip_is_kept_only_for_the_messages_own_recipients() {
+    let (_dir, store) = store().await;
     let (bea, eve) = (
         key_for("bea@example.test", 6),
         key_for("eve@example.test", 7),
@@ -218,21 +263,22 @@ fn gossip_is_kept_only_for_the_messages_own_recipients() {
         Some(day(5)),
         day(5),
     )
+    .await
     .unwrap();
-    let kept = store.pgp_keys_for("bea@example.test").unwrap();
+    let kept = keys_for(&store, "bea@example.test").await;
     assert_eq!(kept.len(), 1);
     assert_eq!(kept[0].source, KeySource::Gossip);
-    let state = store.autocrypt_peer("bea@example.test").unwrap().unwrap();
+    let state = autocrypt_peer(&store, "bea@example.test").await.unwrap();
     assert_eq!(state.gossip_key, Some(bea.fingerprint()));
     assert_eq!(state.key, None, "gossip is not the peer's own header");
     assert!(
-        store.pgp_keys_for("eve@example.test").unwrap().is_empty(),
+        keys_for(&store, "eve@example.test").await.is_empty(),
         "not a recipient"
     );
 }
 
-#[test]
-fn a_secret_key_goes_into_the_keyring_whole_and_comes_back_out() {
+#[tokio::test]
+async fn a_secret_key_goes_into_the_keyring_whole_and_comes_back_out() {
     let secrets = mail_core::secrets::Vault::in_memory();
     let mine = key_for("me@example.test", 8);
     pgp::keep_secret_key(&secrets, acct_account(), &mine).unwrap();
@@ -251,9 +297,9 @@ fn a_secret_key_goes_into_the_keyring_whole_and_comes_back_out() {
     assert!(pgp::secret_key(&secrets, acct_account(), mine.fingerprint()).is_err());
 }
 
-#[test]
-fn keys_kept_before_their_dates_were_recorded_are_dated_from_their_bytes_once() {
-    let (store, _dir) = store();
+#[tokio::test]
+async fn keys_kept_without_their_dates_are_dated_from_their_bytes_once() {
+    let (_dir, store) = store().await;
     let key = key_for("peer@example.test", 40).public();
     let record = to_domain::pgp_key(&key, KeySource::Imported, day(3), &[]).unwrap();
     assert_eq!(
@@ -261,18 +307,25 @@ fn keys_kept_before_their_dates_were_recorded_are_dated_from_their_bytes_once() 
         Some(day(1)),
         "a new record carries the key's own date"
     );
-    store
-        .put_pgp_key(PgpKey {
+    in_write!(store, |write| mail_store::key::pgp::put(
+        &mut write,
+        PgpKey {
             created: None,
             expires: None,
             ..record.clone()
-        })
-        .unwrap();
-    assert_eq!(pgp::date_keys(&store).unwrap(), 1);
-    let dated = store.pgp_key(record.fingerprint).unwrap().unwrap();
+        }
+    )
+    .await
+    .unwrap());
+    assert_eq!(pgp::date_keys(&store).await.unwrap(), 1);
+    let dated = held(&store, record.fingerprint).await.unwrap();
     assert_eq!(
         (dated.created, dated.expires),
         (record.created, record.expires)
     );
-    assert_eq!(pgp::date_keys(&store).unwrap(), 0, "nothing left to do");
+    assert_eq!(
+        pgp::date_keys(&store).await.unwrap(),
+        0,
+        "nothing left to do"
+    );
 }

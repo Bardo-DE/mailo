@@ -35,7 +35,7 @@ const SHOWN: usize = 5;
 /// The conversations Tidy Up archives, newest first: read, in the Inbox of the accounts `scope`
 /// names (`None` is every account), last written to more than `age` before `now`, and neither
 /// starred, pinned, snoozed nor waiting on a reply.
-pub(in crate::ui) fn candidates(
+pub(in crate::ui) async fn candidates(
     client: &Client,
     scope: Option<Filter>,
     age: Age,
@@ -64,7 +64,7 @@ pub(in crate::ui) fn candidates(
         },
     };
     let mut found = Vec::new();
-    while let Ok(page) = client.stored().threads(&query, now) {
+    while let Ok(page) = client.stored().threads(&query, now).await {
         let last = page.items.is_empty();
         found.extend(
             page.items
@@ -91,10 +91,10 @@ pub(in crate::ui) fn close(mut shell: Signal<Shell>) {
 }
 
 /// The sheet's button: archive what it listed, as one gesture, then close.
-fn run(shell: Signal<Shell>, threads: &[ThreadId]) {
+async fn run(shell: Signal<Shell>, threads: &[ThreadId]) {
     let client = mail_ui_kit::live::client();
     close(shell);
-    mail_ui_kit::motion::act_kind_all(&client, shell, threads, OpKind::Archive);
+    mail_ui_kit::motion::act_kind_all(&client, shell, threads, OpKind::Archive).await;
 }
 
 /// One conversation Tidy Up would archive, drawn as a row like the app's other lists: the
@@ -132,21 +132,18 @@ fn row(summary: &ThreadSummary, now: jiff::Timestamp, clock: HourCycle) -> ListI
 /// archives as a grouped list, laid out as a Settings page is.
 #[component]
 pub(in crate::ui) fn TidySheet(shell: Signal<Shell>) -> Element {
-    // What the sheet lists, read off the thread that draws: it pages through every old
+    // What the sheet lists, read off the frame: it pages through every old
     // conversation. Read again when the age, the Space, an archive or a sync changes it, and the
     // last list stays until the next is in.
     let listed = use_resource(move || {
-        let _ = mail_ui_kit::live::moved_for(mail_core::client::Topics::SUMMARIES);
+        let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::THREADS);
         let age = shell.read().tidying;
         let scope = shell.read().account_filter();
         let client = mail_ui_kit::live::client();
         let now = mail_ui_kit::clock::now();
         async move {
             let age = age?;
-            tokio::task::spawn_blocking(move || candidates(&client, scope, age, now))
-                .await
-                .inspect_err(|why| log::warn!("tidy up: the list was not read: {why}"))
-                .ok()
+            Some(candidates(&client, scope, age, now).await)
         }
     });
     let Some(age) = shell.read().tidying else {
@@ -219,7 +216,10 @@ pub(in crate::ui) fn TidySheet(shell: Signal<Shell>) -> Element {
                         label: copy::controls::archive_count(count),
                         availability: available(count > 0),
                         common: mail_ui_kit::common::tagged("answer", "archive"),
-                        onclick: on_primary(move || run(shell, &ids)),
+                        onclick: on_primary(move || {
+                            let ids = ids.clone();
+                            spawn(async move { run(shell, &ids).await });
+                        }),
                     }
                 }
             }

@@ -41,21 +41,34 @@ pub fn RulesList(
     running: Signal<String>,
 ) -> Element {
     // A write of ours, or the toast's Undo putting a deleted rule back, moves the store.
-    let _ = mail_ui_kit::live::moved_for(
-        mail_core::client::Topics::RULES | mail_core::client::Topics::ACCOUNTS,
-    );
+    let listing = use_resource({
+        let account = row.id.clone();
+        move || {
+            let _ = mail_ui_kit::live::moved_for(
+                mail_core::client::Watch::RULES | mail_core::client::Watch::ACCOUNTS,
+            );
+            let account = account.clone();
+            let client = mail_ui_kit::live::client();
+            async move { work::listed(&client, account).await }
+        }
+    });
     // The rule whose menu is open, and where the right click was.
     let menu = use_signal(|| None::<(Listed, Rect)>);
     // What a rule's menu asks, done here, as the menu closes on the pick.
     let acted = use_callback({
         let row = row.clone();
-        move |(key, rule): (String, Rule)| act(&key, &rule, &row, said, pushed)
+        move |(key, rule): (String, Rule)| {
+            let row = row.clone();
+            spawn(async move { act(&key, &rule, &row, said, pushed).await });
+        }
     });
-    let client = mail_ui_kit::live::client();
-    let (rules, failed) = match work::listed(&client, row.id.clone()) {
-        Ok(rules) => (rules, None),
-        Err(why) => (Vec::new(), Some(why)),
+    // Nothing is listed until the first read is in.
+    let (rules, failed) = match listing.read().clone() {
+        Some(Ok(rules)) => (rules, None),
+        Some(Err(why)) => (Vec::new(), Some(why)),
+        None => (Vec::new(), None),
     };
+    let ordered = rules.clone();
     let mut items: Vec<ListItem<String>> = Vec::new();
     if let Some(failed) = failed {
         items.push(ListItem::row(
@@ -121,7 +134,7 @@ pub fn RulesList(
             RunProgress { phase, name: running() }
         }
         if let Some((listed, at)) = menu() {
-            RuleMenu { listed, at, row, menu, acted }
+            RuleMenu { listed, at, row, rules: ordered, menu, acted }
         }
     }
 }
@@ -150,9 +163,12 @@ fn RuleRow(
             accessory: Accessory::Toggle {
                 value: if on { Check::On } else { Check::Off },
                 on_toggle: EventHandler::new(move |_| {
-                    let client = mail_ui_kit::live::client();
                     let state = if on { RuleState::Disabled } else { RuleState::Enabled };
-                    wrote(work::switch(&client, &toggled, state), &row, said, pushed);
+                    let (toggled, row) = (toggled.clone(), row.clone());
+                    spawn(async move {
+                        let client = mail_ui_kit::live::client();
+                        wrote(work::switch(&client, &toggled, state).await, &row, said, pushed);
+                    });
                 }),
             },
             onclick: move |press: Press| {
@@ -210,11 +226,10 @@ fn RuleMenu(
     listed: Listed,
     at: Rect,
     row: AccountRow,
+    rules: Vec<Listed>,
     menu: Signal<Option<(Listed, Rect)>>,
     acted: Callback<(String, Rule)>,
 ) -> Element {
-    let client = mail_ui_kit::live::client();
-    let rules = work::listed(&client, row.id.clone()).unwrap_or_default();
     let place = rules.iter().position(|one| one.rule.id == listed.rule.id);
     let first = place == Some(0);
     let last = place.is_some_and(|at| at + 1 == rules.len());
@@ -240,16 +255,23 @@ fn RuleMenu(
 }
 
 /// Do what `key` in a rule's menu asks.
-fn act(key: &str, rule: &Rule, row: &AccountRow, said: Said, pushed: Callback<AccountRow>) {
+async fn act(
+    key: &str,
+    rule: &Rule,
+    row: &AccountRow,
+    said: Said,
+    pushed: Callback<AccountRow>,
+) {
     let client = mail_ui_kit::live::client();
     match key {
         UP | DOWN => {
             let step = if key == UP { Step::Up } else { Step::Down };
-            let moved = work::reorder(&client, rule.account.clone(), rule.id, step);
+            let moved = work::reorder(&client, rule.account.clone(), rule.id, step).await;
             wrote(moved, row, said, pushed);
         }
         DELETE => {
             let deleted = work::delete(&client, rule)
+                .await
                 .map(|text| tell(text, Follow::Restore(Restore::Rule(rule.clone()))));
             wrote(deleted, row, said, pushed);
         }

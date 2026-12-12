@@ -1322,13 +1322,21 @@ impl Shell {
     }
 
     /// Open the composer on the stored draft `id`, read now. A draft that is gone is the error.
-    pub fn compose_id(
-        &mut self,
+    ///
+    /// Takes the shell's signal, not a borrow of it: the read waits, and the shell is written
+    /// only once the draft is in hand.
+    pub async fn compose_id(
+        mut shell: dioxus::prelude::Signal<Shell>,
         client: &mail_core::client::Client,
         id: DraftId,
     ) -> Result<(), String> {
-        let draft = client.stored().draft(id).map_err(|why| why.to_string())?;
-        self.compose(&draft);
+        use dioxus::prelude::WritableExt as _;
+        let draft = client
+            .stored()
+            .draft(id)
+            .await
+            .map_err(|why| why.to_string())?;
+        shell.write().compose(&draft);
         Ok(())
     }
 

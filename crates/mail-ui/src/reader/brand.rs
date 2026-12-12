@@ -3,8 +3,8 @@
 //! their domain's.
 //!
 //! Found off the thread that draws, once per message and body, like the checks line beside it
-//! (`checks.rs`): the switch, the believed `Authentication-Results` and the cache are read on a
-//! blocking thread, and only a domain the cache knows nothing about is looked up, on the async
+//! (`checks.rs`): the switch, the believed `Authentication-Results` and the cache are read off the frame, the
+//! cache on a blocking thread, and only a domain the cache knows nothing about is looked up, on the async
 //! runtime (`mail_core::client::bimi`, `mail_core::client::bimi`). The window hands the cache's directory in as
 //! a [`BrandCache`]; without one, and without a config directory to read the switch from,
 //! nothing is looked up at all. The logo reaches the page as a PNG `data:` URL, drawn from the
@@ -38,32 +38,38 @@ enum Local {
     ),
 }
 
-/// The switch, the checks (`checks`, asked only once the switch is on and the sender has a
-/// domain) and the cache, read from disk. Blocking.
-fn local(
-    checks: impl FnOnce() -> Option<email_headers::AuthenticationResults>,
+/// The switch, the checks (asked only once the switch is on and the sender has a domain) and
+/// the cache, read from disk on a blocking thread.
+async fn local(
+    client: &mail_core::client::Client,
+    looks: &mail_core::client::message::Looks,
+    message: MessageId,
+    raw: BlobHash,
     logos: mail_ui_model::settings::BrandLogos,
-    config: &std::path::Path,
-    cache: &std::path::Path,
-    from: &str,
+    config: PathBuf,
+    cache: PathBuf,
+    from: String,
 ) -> Local {
-    if Setting::from(logos) == Setting::Off {
+    if Setting::from(logos) == Setting::Off || domain_of(&from).is_none() {
         return Local::Nothing;
     }
-    let Some(domain) = domain_of(from) else {
+    let Some(results) = client.looking(looks).checks(message, raw).await else {
         return Local::Nothing;
     };
-    let Some(results) = checks() else {
-        return Local::Nothing;
-    };
-    if !results.dmarc_passed_for(domain) {
-        return Local::Nothing;
-    }
-    match cached(cache, domain, jiff::Timestamp::now()) {
-        Cached::Logo(png) => Local::Drawn(png),
-        Cached::None => Local::Nothing,
-        Cached::Unknown => Local::Ask(mail_core::client::bimi::anchors(config), results),
-    }
+    let found = tokio::task::spawn_blocking(move || {
+        let domain = domain_of(&from)?;
+        if !results.dmarc_passed_for(domain) {
+            return Some(Local::Nothing);
+        }
+        Some(match cached(&cache, domain, jiff::Timestamp::now()) {
+            Cached::Logo(png) => Local::Drawn(png),
+            Cached::None => Local::Nothing,
+            Cached::Unknown => Local::Ask(mail_core::client::bimi::anchors(&config), results),
+        })
+    })
+    .await;
+    // A lookup that panicked found nothing to show.
+    found.ok().flatten().unwrap_or(Local::Nothing)
 }
 
 /// The sender's logo as a `data:` URL, once found; `None` before, and for a sender without one.
@@ -87,21 +93,21 @@ fn use_brand_logo(
             let (Some(dirs), Some(BrandCache(dir)), Some(raw)) = (dirs, place, body) else {
                 return;
             };
-            let (asked, at) = (from.clone(), dir.clone());
-            let found = tokio::task::spawn_blocking(move || {
-                local(
-                    || client.looking(&looks).checks(message, raw),
-                    logos,
-                    &dirs.config,
-                    &at,
-                    &asked,
-                )
-            })
+            let found = local(
+                &client,
+                &looks,
+                message,
+                raw,
+                logos,
+                dirs.config.clone(),
+                dir.clone(),
+                from.clone(),
+            )
             .await;
             let png = match found {
-                Ok(Local::Drawn(png)) => Some(png),
-                Ok(Local::Ask(anchors, results)) => ask(&anchors, &results, &from, &dir).await,
-                Ok(Local::Nothing) | Err(_) => None,
+                Local::Drawn(png) => Some(png),
+                Local::Ask(anchors, results) => ask(&anchors, &results, &from, &dir).await,
+                Local::Nothing => None,
             };
             if let Some(png) = png {
                 logo.set(Some(format!(
@@ -152,7 +158,7 @@ fn side_of(size: AvatarSize) -> u8 {
     }
 }
 
-/// The photo on the sender's card in Contacts, read off the thread that draws; `None` before,
+/// The photo on the sender's card in Contacts, read off the frame; `None` before,
 /// and for a sender whose card has none written in.
 fn use_card_photo(from: String) -> Signal<Option<String>> {
     let mut photo = use_signal(|| None::<String>);
@@ -160,9 +166,7 @@ fn use_card_photo(from: String) -> Signal<Option<String>> {
         let client = mail_ui_kit::live::client();
         let from = from.clone();
         async move {
-            let found =
-                tokio::task::spawn_blocking(move || mail_ui_kit::book::photo(&client, &from)).await;
-            if let Ok(Some(src)) = found {
+            if let Some(src) = mail_ui_kit::book::photo(&client, &from).await {
                 photo.set(Some(src));
             }
         }

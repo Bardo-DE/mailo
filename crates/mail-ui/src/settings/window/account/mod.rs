@@ -263,7 +263,7 @@ fn use_storage(
 #[component]
 pub fn AccountPage(shell: Signal<Shell>, account: AccountId) -> Element {
     // Read again when an account comes or goes.
-    let _ = mail_ui_kit::live::moved_for(mail_core::client::Topics::ACCOUNTS);
+    let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::ACCOUNTS);
     // Whether the account waits for the person: the first window knows, and says so to this one.
     let waiting = use_needs();
     let rows = use_account_rows();
@@ -276,6 +276,31 @@ pub fn AccountPage(shell: Signal<Shell>, account: AccountId) -> Element {
             to_list(shell);
         }
     }));
+    // How many messages the account holds offline, read while the removal is asked for.
+    let offline = use_resource({
+        let account = account.clone();
+        move || {
+            let asking = shell.read().accounts_pane.step == AccountStep::Asking;
+            let account = account.clone();
+            async move {
+                if !asking {
+                    return 0;
+                }
+                let Some(client) = mail_ui_kit::live::try_client() else {
+                    return 0;
+                };
+                client
+                    .stored()
+                    .offline(account)
+                    .await
+                    // A count that cannot be read is none held.
+                    .ok()
+                    .map_or(0, |offline| {
+                        usize::try_from(offline.messages).unwrap_or(usize::MAX)
+                    })
+            }
+        }
+    });
     let Some(row) = row else {
         return rsx! {};
     };
@@ -291,11 +316,7 @@ pub fn AccountPage(shell: Signal<Shell>, account: AccountId) -> Element {
         AccountStep::Showing | AccountStep::Asking | AccountStep::Removing => None,
     };
     let asking = (step == AccountStep::Asking).then(|| {
-        let held = mail_ui_kit::live::try_client()
-            .and_then(|client| client.stored().offline(row.id.clone()).ok())
-            .map_or(0, |offline| {
-                usize::try_from(offline.messages).unwrap_or(usize::MAX)
-            });
+        let held = (*offline.read()).unwrap_or(0);
         words::asking(&row.address, held, &row.plan.incoming)
     });
     let removing = if step == AccountStep::Removing {

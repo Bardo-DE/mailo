@@ -8,14 +8,16 @@
 //! after each.
 
 use jiff::{SignedDuration, Timestamp};
+use mail_core::Store;
+use mail_core::fixtures::{in_read, in_write, seed};
 use mail_core::runtime::RuntimeError;
 use mail_core::runtime::sending::{Login, Outcome, Then, mark_draft, settle};
 use mail_domain::AccountId;
 use mail_domain::*;
 use mail_proto::{ProtoError, Refusal};
-use mail_store::{SqliteStore, Store};
 use proptest::prelude::*;
 use std::collections::HashMap;
+use tempfile::TempDir;
 
 fn account() -> AccountId {
     mail_domain::id::account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000c9"))
@@ -63,12 +65,11 @@ fn error(said: Said) -> Option<RuntimeError> {
 }
 
 /// `count` drafts, each queued to be sent, and the store they are in.
-fn queued(count: usize) -> (tempfile::TempDir, SqliteStore, Vec<DraftId>) {
-    let dir = tempfile::tempdir().unwrap();
-    let store = SqliteStore::in_memory(dir.path()).unwrap();
-    mail_store::testing::seed_account(&store, account(), "me@example.test");
-    let identity = IdentityId::generate();
-    mail_store::testing::seed_identity_for(&store, identity, account(), "me@example.test", None);
+async fn queued(count: usize) -> (TempDir, Store, Vec<DraftId>) {
+    let (dir, store) = seed::open().await;
+    seed::add(&store, &account(), "me@example.test").await;
+    let identity =
+        seed::add_identity(&store, &account(), "me@example.test", IsDefault::Default).await;
     let mut drafts = Vec::new();
     for n in 0..count {
         let draft = Draft {
@@ -93,23 +94,25 @@ fn queued(count: usize) -> (tempfile::TempDir, SqliteStore, Vec<DraftId>) {
             state: SendState::Editing,
             updated: start(),
         };
-        store
-            .apply(
-                account(),
+        in_write!(store, |write| {
+            mail_core::write::apply(
+                &mut write,
+                &account(),
                 &Patch {
                     id: ChangeId::generate(),
                     changes: vec![Change::DraftUpsert(Box::new(draft.clone()))],
                 },
                 jiff::Timestamp::now(),
             )
+            .await
             .unwrap();
-        let raw = store
-            .blobs()
-            .put(format!("Subject: {n}\r\n\r\nhi").as_bytes())
-            .unwrap();
-        store
-            .enqueue(
-                account(),
+            let raw =
+                mail_store::blob::put(&mut write, format!("Subject: {n}\r\n\r\nhi").as_bytes())
+                    .await
+                    .unwrap();
+            mail_core::write::enqueue(
+                &mut write,
+                &account(),
                 RemoteIntent::Send {
                     draft: draft.id,
                     raw,
@@ -121,23 +124,36 @@ fn queued(count: usize) -> (tempfile::TempDir, SqliteStore, Vec<DraftId>) {
                     id: ChangeId::generate(),
                     changes: Vec::new(),
                 },
+                None,
                 start(),
             )
+            .await
             .unwrap()
             .expect("a submission is always queued");
-        store
-            .set_send_state(draft.id, &SendState::Queued, start())
-            .unwrap();
+            mail_store::draft::set_state(&mut write, draft.id, &SendState::Queued, start())
+                .await
+                .unwrap();
+        });
         drafts.push(draft.id);
     }
     (dir, store, drafts)
 }
 
+/// The entries of the outbox due at `now`, in the order they were queued.
+async fn due(store: &Store, now: Timestamp) -> Vec<mail_store::outbox::Entry> {
+    in_read!(store, |read| mail_store::outbox::due(
+        &mut read,
+        &account(),
+        now
+    )
+    .await
+    .unwrap())
+}
+
 /// The drafts whose submissions are in the outbox, however far off they are due.
-fn waiting(store: &SqliteStore) -> Vec<DraftId> {
-    store
-        .outbox_due(account(), start() + SignedDuration::from_hours(24 * 10_000))
-        .unwrap()
+async fn waiting(store: &Store) -> Vec<DraftId> {
+    due(store, start() + SignedDuration::from_hours(24 * 10_000))
+        .await
         .into_iter()
         .filter_map(|entry| match entry.op {
             ProtoOp::Submit { draft, .. } => Some(draft),
@@ -160,43 +176,56 @@ proptest! {
         count in 1usize..5,
         script in proptest::collection::vec((any::<Login2>(), said()), 1..40),
     ) {
-        let (_dir, store, drafts) = queued(count);
-        let mut sent: HashMap<DraftId, u32> = HashMap::new();
-        let mut script = script.into_iter();
-        let mut now = start();
-        'passes: for _ in 0..40 {
-            now += SignedDuration::from_hours(24);
-            for entry in store.outbox_due(account(), now).unwrap() {
-                let Some((login, said)) = script.next() else { break 'passes };
-                let ProtoOp::Submit { draft, .. } = &entry.op else { unreachable!() };
-                mark_draft(&store, *draft, SendState::Sending, now);
-                let failure = error(said);
-                let outcome = match &failure {
-                    None => Outcome::Accepted,
-                    Some(error) => Outcome::Refused { error, done: Vec::new(), said: String::new() },
-                };
-                let settled = settle(&entry.op, login.0, outcome, now);
-                let mut kept = None;
-                for step in &settled.then {
-                    match step {
-                        Then::SettleRow(row) => store.outbox_settle(entry.id, row.clone(), now).unwrap(),
-                        Then::KeepSentCopy => kept = None,
-                        Then::Mark(draft, mark) => {
-                            mark_draft(&store, *draft, mark.clone().state(kept), now);
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            let (_dir, store, drafts) = queued(count).await;
+            let mut sent: HashMap<DraftId, u32> = HashMap::new();
+            let mut script = script.into_iter();
+            let mut now = start();
+            'passes: for _ in 0..40 {
+                now += SignedDuration::from_hours(24);
+                for entry in due(&store, now).await {
+                    let Some((login, said)) = script.next() else { break 'passes };
+                    let ProtoOp::Submit { draft, .. } = &entry.op else { unreachable!() };
+                    mark_draft(&store, *draft, SendState::Sending, now).await;
+                    let failure = error(said);
+                    let outcome = match &failure {
+                        None => Outcome::Accepted,
+                        Some(error) => Outcome::Refused { error, done: Vec::new(), said: String::new() },
+                    };
+                    let settled = settle(&entry.op, login.0, outcome, now);
+                    let mut kept = None;
+                    for step in &settled.then {
+                        match step {
+                            Then::SettleRow(row) => {
+                                in_write!(store, |write| mail_store::outbox::settle(
+                                    &mut write,
+                                    entry.id,
+                                    row.clone(),
+                                    now
+                                )
+                                .await
+                                .unwrap());
+                            }
+                            Then::KeepSentCopy => kept = None,
+                            Then::Mark(draft, mark) => {
+                                mark_draft(&store, *draft, mark.clone().state(kept), now).await;
+                            }
+                            Then::KeepUpload | Then::DropDraftCopies(_) => {}
                         }
-                        Then::KeepUpload | Then::DropDraftCopies(_) => {}
+                    }
+                    if settled.submitted {
+                        *sent.entry(*draft).or_default() += 1;
+                    }
+                    if settled.halt {
+                        break;
                     }
                 }
-                if settled.submitted {
-                    *sent.entry(*draft).or_default() += 1;
-                }
-                if settled.halt {
-                    break;
-                }
+                check(&store, &drafts, &sent).await?;
             }
-            check(&store, &drafts, &sent)?;
-        }
-        check(&store, &drafts, &sent)?;
+            check(&store, &drafts, &sent).await?;
+            Ok::<(), TestCaseError>(())
+        })?;
     }
 }
 
@@ -212,18 +241,22 @@ impl Arbitrary for Login2 {
     }
 }
 
-fn check(
-    store: &SqliteStore,
+async fn check(
+    store: &Store,
     drafts: &[DraftId],
     sent: &HashMap<DraftId, u32>,
 ) -> Result<(), TestCaseError> {
-    let rows = waiting(store);
+    let rows = waiting(store).await;
     for draft in drafts {
         let times = sent.get(draft).copied().unwrap_or(0);
         prop_assert!(times <= 1, "{draft} was sent {times} times");
         let in_box = rows.iter().filter(|row| *row == draft).count();
         prop_assert!(in_box <= 1, "{draft} is queued {in_box} times");
-        let state = store.draft(*draft).unwrap().state;
+        let state = in_read!(store, |read| mail_store::draft::get(&mut read, *draft)
+            .await
+            .unwrap()
+            .unwrap())
+        .state;
         match (times, in_box, &state) {
             (1, 0, SendState::Sent { .. }) => {}
             (0, 1, SendState::Queued | SendState::Sending | SendState::Failed { .. }) => {

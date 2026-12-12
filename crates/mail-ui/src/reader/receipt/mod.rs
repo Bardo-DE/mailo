@@ -27,7 +27,7 @@ use mail_core::client::message::Looks;
 use mail_core::client::receipt::ReceiptState;
 use mail_domain::*;
 use mail_ui_model::settings::{MailSettings, ReadReceipts};
-use std::sync::Mutex;
+use tokio::sync::Mutex;
 
 use mail_ui_kit::press::on_primary;
 use mail_ui_model::copy::{controls, status, tooltips};
@@ -114,47 +114,49 @@ pub fn destination(ask: &ReceiptRequest) -> Destination {
 }
 
 /// The requests among `standings` that `policy` puts to the person, each looked up again in the
-/// client for where its message is now. Blocking: the reader calls it on a blocking thread.
-pub fn questions(client: &Client, standings: &[Standing], policy: ReadReceipts) -> Vec<Question> {
-    standings
-        .iter()
-        .filter_map(|standing| {
-            let ReceiptState::Pending(ask) = &standing.state else {
-                return None;
-            };
-            let message = client
-                .stored()
-                .message(standing.message)
-                .map_err(|why| {
-                    log::warn!("a message that asks for a receipt could not be read: {why}")
-                })
-                .ok()?;
-            if !asks(policy, &standing.state, message.mailbox) {
-                return None;
+/// client for where its message is now.
+pub async fn questions(
+    client: &Client,
+    standings: &[Standing],
+    policy: ReadReceipts,
+) -> Vec<Question> {
+    let mut asked = Vec::new();
+    for standing in standings {
+        let ReceiptState::Pending(ask) = &standing.state else {
+            continue;
+        };
+        let message = match client.stored().message(standing.message).await {
+            Ok(message) => message,
+            Err(why) => {
+                log::warn!("a message that asks for a receipt could not be read: {why}");
+                continue;
             }
-            Some(Question {
-                message: standing.message,
-                sender: if standing.sender.is_empty() {
-                    mail_ui_model::copy::empty::NO_SENDER.to_owned()
-                } else {
-                    standing.sender.clone()
-                },
-                destination: destination(ask),
-            })
-        })
-        .collect()
+        };
+        if !asks(policy, &standing.state, message.mailbox) {
+            continue;
+        }
+        asked.push(Question {
+            message: standing.message,
+            sender: if standing.sender.is_empty() {
+                mail_ui_model::copy::empty::NO_SENDER.to_owned()
+            } else {
+                standing.sender.clone()
+            },
+            destination: destination(ask),
+        });
+    }
+    asked
 }
 
 /// Held while a receipt is being given, so two windows opening the same message cannot both
 /// find it unanswered and both queue one. The client's own answer, read again under it, keeps a
 /// message from being answered twice across launches.
-static ANSWERING: Mutex<()> = Mutex::new(());
+static ANSWERING: Mutex<()> = Mutex::const_new(());
 
 /// Answer, under `policy`, every message among `standings` that asks: look each one up again in
 /// the client for where it is now, and queue a receipt through [`mail_core::client::receipt::answer`] where
-/// [`automatic`] says to. Returns the messages a receipt was queued for. Blocking: the reader
-/// calls it on a blocking thread.
-pub fn answer_asked(
+/// [`automatic`] says to. Returns the messages a receipt was queued for.
+pub async fn answer_asked(
     looks: &Looks,
     client: &Client,
     standings: &[Standing],
@@ -163,18 +165,18 @@ pub fn answer_asked(
 ) -> Vec<MessageId> {
     let mut sent = Vec::new();
     for standing in standings {
-        let Ok(message) = client.stored().message(standing.message) else {
+        let Ok(message) = client.stored().message(standing.message).await else {
             continue;
         };
         let Some(given) = automatic(policy, &standing.state, message.mailbox) else {
             continue;
         };
-        let _held = ANSWERING.lock().unwrap_or_else(|held| held.into_inner());
+        let _held = ANSWERING.lock().await;
         // `answer` reads the request's state again and refuses one already answered, here or
         // by an earlier launch, so the lock and the client between them send it once.
-        match client.receipt().answer(standing.message, given, now) {
+        match client.receipt().answer(standing.message, given, now).await {
             Ok(_) => {
-                client.looking(looks).receipt_again(standing.message);
+                client.looking(looks).receipt_again(standing.message).await;
                 sent.push(standing.message);
             }
             Err(why) => log::warn!("read receipt: {why}"),
@@ -185,18 +187,17 @@ pub fn answer_asked(
 
 /// The person's answer to one [`Question`]: queue the receipt, or decline it, through
 /// [`mail_core::receipt::answer`], which refuses a request already answered. Whether it was kept.
-/// Blocking.
-pub fn answer_one(
+pub async fn answer_one(
     looks: &Looks,
     client: &Client,
     message: MessageId,
     given: ReceiptAnswer,
     now: Timestamp,
 ) -> bool {
-    let _held = ANSWERING.lock().unwrap_or_else(|held| held.into_inner());
-    match client.receipt().answer(message, given, now) {
+    let _held = ANSWERING.lock().await;
+    match client.receipt().answer(message, given, now).await {
         Ok(_) => {
-            client.looking(looks).receipt_again(message);
+            client.looking(looks).receipt_again(message).await;
             true
         }
         Err(why) => {
@@ -206,9 +207,9 @@ pub fn answer_one(
     }
 }
 
-/// The standings already found for every message in `key`, else read for each message and remembered. Runs on a blocking thread.
-pub fn lookup(looks: &Looks, client: &Client, key: &Bodies) -> Vec<Standing> {
-    client.looking(looks).receipts(key)
+/// The standings already found for every message in `key`, else read for each message and remembered.
+pub async fn lookup(looks: &Looks, client: &Client, key: &Bodies) -> Vec<Standing> {
+    client.looking(looks).receipts(key).await
 }
 
 /// The requests the open thread's messages put to the person under [`ReadReceipts::Ask`], kept
@@ -257,15 +258,8 @@ pub fn Receipts(bodies: Bodies, settled: bool) -> Element {
             }
             let (looks, client, bodies) = (looks.clone(), client.clone(), bodies.clone());
             spawn(async move {
-                #[expect(
-                    clippy::let_underscore_must_use,
-                    reason = "a lookup that panicked answers nothing"
-                )]
-                let _ = tokio::task::spawn_blocking(move || {
-                    let standings = lookup(&looks, &client, &bodies);
-                    answer_asked(&looks, &client, &standings, policy, Timestamp::now());
-                })
-                .await;
+                let standings = lookup(&looks, &client, &bodies).await;
+                answer_asked(&looks, &client, &standings, policy, Timestamp::now()).await;
             });
         }));
     }
@@ -278,17 +272,14 @@ pub fn Receipts(bodies: Bodies, settled: bool) -> Element {
             let client = client.clone();
             let policy = policy_of(settings);
             async move {
-                let asked = tokio::task::spawn_blocking(move || match policy {
+                match policy {
                     // Always answers when the thread is read, below; Never has nothing to find.
                     ReadReceipts::Never | ReadReceipts::Always => Vec::new(),
                     ReadReceipts::Ask => {
-                        let standings = lookup(&looks, &client, &bodies);
-                        questions(&client, &standings, policy)
+                        let standings = lookup(&looks, &client, &bodies).await;
+                        questions(&client, &standings, policy).await
                     }
-                })
-                .await;
-                // A lookup that panicked asks nothing; the reader goes on without the mark.
-                asked.unwrap_or_default()
+                }
             }
         })
     };
@@ -358,11 +349,7 @@ pub fn give(message: MessageId, answer: ReceiptAnswer) {
     let client = mail_ui_kit::live::client();
     let asks = try_consume_context::<Asks>();
     spawn(async move {
-        let kept = tokio::task::spawn_blocking(move || {
-            answer_one(&looks, &client, message, answer, Timestamp::now())
-        })
-        .await
-        .unwrap_or(false);
+        let kept = answer_one(&looks, &client, message, answer, Timestamp::now()).await;
         if !kept {
             // The mark stays, so the person can answer again, and the failure is said.
             mail_ui_kit::motion::tell(

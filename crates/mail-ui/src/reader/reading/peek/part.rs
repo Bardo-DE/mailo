@@ -3,8 +3,8 @@
 //! anyview's card for any other part (`previewer.rs` says who draws which). An SVG, and every other
 //! part in a build without the feature, says there is no preview.
 //!
-//! The part is read and drawn on a blocking thread from a resource that runs again only when the
-//! part or the page changes. Save writes the same part as the strip's Save; Open writes it to a
+//! The part is read from the client and decoded on a blocking thread, from a resource that runs
+//! again only when the part or the page changes. Save writes the same part as the strip's Save; Open writes it to a
 //! folder of its own and opens it in the app the system gives its kind, recording the copy so
 //! `attachments.remove_unedited` can remove it again (`downloads::unedited`).
 
@@ -38,15 +38,16 @@ pub(super) enum Drawn {
     Said(String),
 }
 
-/// Attachment `index` of `message`, page `page` if it is a PDF. Blocking: reads and decodes.
-pub(super) fn draw(
+/// Attachment `index` of `message`, page `page` if it is a PDF. Reads the client; the decoding is
+/// on a blocking thread.
+pub(super) async fn draw(
     client: &Client,
     message: MessageId,
     index: usize,
     page: u32,
     clock: mail_logic::when::HourCycle,
 ) -> Drawn {
-    let stored = match client.stored().message(message) {
+    let stored = match client.stored().message(message).await {
         Ok(stored) => stored,
         Err(why) => return unreadable(why),
     };
@@ -56,12 +57,13 @@ pub(super) fn draw(
     if !attachment.is_here() {
         return Drawn::Said(copy::status::NOT_DOWNLOADED.to_owned());
     }
-    let blob = match client.stored().attachment_blob(&stored, index) {
+    let blob = match client.stored().attachment_blob(&stored, index).await {
         Ok(blob) => blob,
         Err(why) => return unreadable(why),
     };
-    let head = match client.blobs().head(blob, HEAD) {
-        Ok(head) => head,
+    let bytes = match client.stored().blob(blob).await {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => return unreadable("the part is not kept"),
         Err(why) => return unreadable(why),
     };
     let part = Part {
@@ -70,12 +72,12 @@ pub(super) fn draw(
         index,
         page,
         clock,
-        blob,
+        bytes: &bytes,
     };
     // A part no kind of mailo's claims is tried as a picture, and then left to anyview.
-    match previewer::claimant(&attachment.name, &head) {
-        Some(previewer) => previewer.draw(&part),
-        None => picture(client, message, index, page),
+    match previewer::claimant(&attachment.name, &bytes[..bytes.len().min(HEAD)]) {
+        Some(previewer) => previewer.draw(&part).await,
+        None => picture(client, message, index, page).await,
     }
 }
 
@@ -85,32 +87,38 @@ pub(super) fn unreadable(why: impl std::fmt::Display) -> Drawn {
     Drawn::Said(copy::status::no_preview(copy::status::UNREADABLE))
 }
 
-/// A picture or a PDF page `mail_core::client::attachment_image` decodes; anything else is anyview's.
-pub(super) fn picture(client: &Client, message: MessageId, index: usize, page: u32) -> Drawn {
-    match client.preview().load(message, index) {
-        Ok((Kind::Pdf, bytes)) => {
-            match attachment_image::pdf_page(bytes, page, attachment_image::PDF_PAGE) {
-                Ok(page) => Drawn::Page(page),
-                Err(refusal) => Drawn::Said(refusal.sentence()),
-            }
-        }
-        Ok((kind, bytes)) => match attachment_image::picture(&bytes, kind, attachment_image::LARGE)
-        {
+/// What a picture or a PDF page of `bytes` decodes to.
+fn decoded(kind: Kind, bytes: Vec<u8>, page: u32) -> Drawn {
+    match kind {
+        Kind::Pdf => match attachment_image::pdf_page(bytes, page, attachment_image::PDF_PAGE) {
+            Ok(page) => Drawn::Page(page),
+            Err(refusal) => Drawn::Said(refusal.sentence()),
+        },
+        kind => match attachment_image::picture(&bytes, kind, attachment_image::LARGE) {
             Ok(picture) => Drawn::Picture(picture),
             Err(refusal) => Drawn::Said(refusal.sentence()),
         },
+    }
+}
+
+/// A picture or a PDF page `mail_core::client::attachment_image` decodes; anything else is anyview's.
+pub(super) async fn picture(client: &Client, message: MessageId, index: usize, page: u32) -> Drawn {
+    match client.preview().load(message, index).await {
+        Ok((kind, bytes)) => tokio::task::spawn_blocking(move || decoded(kind, bytes, page))
+            .await
+            .unwrap_or_else(unreadable),
         Err(Unavailable::Refused(refusal)) => Drawn::Said(refusal.sentence()),
         Err(Unavailable::NotHere) => Drawn::Said(copy::status::NOT_DOWNLOADED.to_owned()),
-        Err(Unavailable::NotAPicture) => beyond_mailo(client, message, index),
+        Err(Unavailable::NotAPicture) => beyond_mailo(client, message, index).await,
         Err(Unavailable::Store(why)) => unreadable(why),
     }
 }
 
 /// A part mailo does not draw itself, as anyview draws it.
 #[cfg(feature = "anyview")]
-fn beyond_mailo(client: &Client, message: MessageId, index: usize) -> Drawn {
+async fn beyond_mailo(client: &Client, message: MessageId, index: usize) -> Drawn {
     use super::super::anyview::{Seen, see};
-    match see(client, message, index) {
+    match see(client, message, index).await {
         Seen::Ready(peeked) => Drawn::Peeked(peeked),
         Seen::NotHere => Drawn::Said(copy::status::NOT_DOWNLOADED.to_owned()),
         Seen::Own => Drawn::Said(copy::status::NO_PREVIEW.to_owned()),
@@ -120,15 +128,16 @@ fn beyond_mailo(client: &Client, message: MessageId, index: usize) -> Drawn {
 
 /// Without anyview, a part mailo does not draw itself has no preview.
 #[cfg(not(feature = "anyview"))]
-fn beyond_mailo(_store: &Client, _message: MessageId, _index: usize) -> Drawn {
+async fn beyond_mailo(_store: &Client, _message: MessageId, _index: usize) -> Drawn {
     Drawn::Said(copy::status::NO_PREVIEW.to_owned())
 }
 
 /// The stored attachment `by` places on from `viewing`'s among its message's, held to the ones
 /// there are; `None` when there is none that way. A part still on the server is passed over:
 /// Peek opens only what is here, as the strip does.
-pub(super) fn stepped(client: &Client, viewing: Viewing, by: i32) -> Option<Viewing> {
-    let attachments = client.stored().message(viewing.message).ok()?.attachments;
+pub(super) async fn stepped(client: &Client, viewing: Viewing, by: i32) -> Option<Viewing> {
+    // A message that cannot be read has no attachment to step to.
+    let attachments = client.stored().message(viewing.message).await.ok()?.attachments;
     let here = |index: &usize| attachments.get(*index).is_some_and(|a| a.is_here());
     let next = if by > 0 {
         (viewing.index + 1..attachments.len()).find(here)
@@ -147,10 +156,12 @@ fn viewing_of(shell: &Shell) -> Option<Viewing> {
 }
 
 /// The attachment's name, as it would be written.
-fn name_of(client: &Client, viewing: Viewing) -> String {
+async fn name_of(client: &Client, viewing: Viewing) -> String {
     client
         .stored()
         .message(viewing.message)
+        .await
+        // A message that cannot be read names no part.
         .ok()
         .and_then(|message| {
             message
@@ -158,6 +169,7 @@ fn name_of(client: &Client, viewing: Viewing) -> String {
                 .get(viewing.index)
                 .map(|a| mail_core::client::attach::safe_name(&a.name))
         })
+        // A part that is not there has no name to show.
         .unwrap_or_default()
 }
 
@@ -167,17 +179,23 @@ type Toasts = Option<ui_components::stack::toast_hub::ToastHub>;
 fn save(viewing: Viewing, toasts: Toasts) {
     let client = mail_ui_kit::live::client();
     let dir = mail_ui_kit::files::save_dir();
-    let said = match client.attach().save(viewing.message, viewing.index, &dir) {
-        Ok(path) => {
-            let origin = mail_ui_kit::downloads::origin(&client, viewing.message);
-            mail_ui_kit::downloads::Saving::quick().end(Some(&path), origin);
-            super::super::fetch::saved_toast(&path)
+    spawn(async move {
+        let said = match client
+            .attach()
+            .save(viewing.message, viewing.index, &dir)
+            .await
+        {
+            Ok(path) => {
+                let origin = mail_ui_kit::downloads::origin(&client, viewing.message).await;
+                mail_ui_kit::downloads::Saving::quick().end(Some(&path), origin);
+                super::super::fetch::saved_toast(&path)
+            }
+            Err(why) => attachment_failure(why, copy::errors::ATTACHMENT_NOT_SAVED),
+        };
+        if let Some(toasts) = toasts {
+            toasts.push(said, None);
         }
-        Err(why) => attachment_failure(why, copy::errors::ATTACHMENT_NOT_SAVED),
-    };
-    if let Some(toasts) = toasts {
-        toasts.push(said, None);
-    }
+    });
 }
 
 /// What the window says when an attachment could not be written: core's own sentence when it is
@@ -301,14 +319,15 @@ impl Owner {
 }
 
 /// Write the part into its message's folder under `root` for Open, and record the copy so
-/// `attachments.remove_unedited` can remove it while it is unchanged. Blocking.
-pub fn write_for_open(client: &Client, root: &Path, viewing: Viewing) -> Result<PathBuf, String> {
+/// `attachments.remove_unedited` can remove it while it is unchanged.
+pub async fn write_for_open(client: &Client, root: &Path, viewing: Viewing) -> Result<PathBuf, String> {
     let said = copy::errors::ATTACHMENT_NOT_OPENED;
     let dir = root.join(viewing.message.to_string());
     std::fs::create_dir_all(&dir).map_err(|why| plainly(said, why))?;
     let path = client
         .attach()
         .save(viewing.message, viewing.index, &dir)
+        .await
         .map_err(|why| attachment_failure(why, said))?;
     mail_ui_kit::downloads::unedited::record(root, &path, viewing.message);
     Ok(path)
@@ -321,13 +340,16 @@ pub(super) fn open_in_app(viewing: Viewing) {
     let toasts = try_consume_context::<ui_components::stack::toast_hub::ToastHub>();
     spawn(async move {
         let said = copy::errors::ATTACHMENT_NOT_OPENED;
-        let opened = tokio::task::spawn_blocking(move || {
+        let opened = async {
             let root = open_root().map_err(|why| plainly(said, why))?;
-            let path = write_for_open(&client, &root, viewing)?;
-            mail_ui_kit::downloads::open_file(&path).map_err(|why| why.told(said))
-        })
-        .await
-        .unwrap_or_else(|why| Err(plainly(said, why)));
+            let path = write_for_open(&client, &root, viewing).await?;
+            tokio::task::spawn_blocking(move || {
+                mail_ui_kit::downloads::open_file(&path).map_err(|why| why.told(said))
+            })
+            .await
+            .unwrap_or_else(|why| Err(plainly(said, why)))
+        }
+        .await;
         if let (Err(said), Some(toasts)) = (opened, toasts) {
             toasts.push(said, None);
         }
@@ -337,7 +359,6 @@ pub(super) fn open_in_app(viewing: Viewing) {
 /// Peek on an attachment. Mounted while `shell.preview` is a part.
 #[component]
 pub(super) fn PartPeek(shell: Signal<Shell>) -> Element {
-    let client = mail_ui_kit::live::use_client();
     let toasts = use_hook(try_consume_context::<ui_components::stack::toast_hub::ToastHub>);
     // The part and the page, and nothing else of the shell: the count written back below must
     // not draw the page again.
@@ -345,15 +366,21 @@ pub(super) fn PartPeek(shell: Signal<Shell>) -> Element {
         viewing_of(&shell.read()).map(|viewing| (viewing.message, viewing.index, viewing.page))
     });
     let hours = mail_ui_kit::clock::hours();
+    // The attachment's name, read again with the part.
+    let named = use_resource(move || {
+        let client = mail_ui_kit::live::client();
+        let wanted = wanted();
+        async move {
+            let (message, index, _) = wanted?;
+            Some(name_of(&client, Viewing::of(message, index)).await)
+        }
+    });
     let drawn = use_resource(move || {
         let client = mail_ui_kit::live::client();
         let wanted = wanted();
         async move {
             let (message, index, page) = wanted?;
-            let drawn =
-                tokio::task::spawn_blocking(move || draw(&client, message, index, page, hours))
-                    .await
-                    .unwrap_or_else(unreadable);
+            let drawn = draw(&client, message, index, page, hours).await;
             if let Drawn::Page(page) = &drawn {
                 let mut shell = shell;
                 let known = viewing_of(&shell.peek());
@@ -374,7 +401,8 @@ pub(super) fn PartPeek(shell: Signal<Shell>) -> Element {
     let Some(viewing) = viewing_of(&shell.read()) else {
         return rsx! {};
     };
-    let name = name_of(&client, viewing);
+    // Until the name is read the head says none.
+    let name = named.read().clone().flatten().unwrap_or_default();
     // What was drawn for another part (the arrows moved on) is not shown under this one's name.
     let drawn = drawn
         .read()

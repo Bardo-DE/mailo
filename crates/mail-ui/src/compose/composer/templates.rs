@@ -120,20 +120,32 @@ pub fn pick(page: &mut Page, key: &str) -> bool {
 pub use mail_ui_kit::template_list::{every, named, template_rows};
 
 /// Delete the template `key` names, returning what the toast says.
-pub fn forget(client: &Client, key: &str) -> Result<String, String> {
-    let id = named(&every(client), key).ok_or_else(|| "that template is gone".to_owned())?;
-    let name = client.template().delete(id)?;
+pub async fn forget(client: &Client, key: &str) -> Result<String, String> {
+    let id = named(&every(client).await, key).ok_or_else(|| "that template is gone".to_owned())?;
+    let name = client
+        .template()
+        .delete(id)
+        .await
+        .map_err(mail_ui_kit::remedy::told)?;
     Ok(format!("Deleted template “{name}”"))
 }
 
 /// Keep the page's message as a template under the name typed, returning what the toast says.
 /// A blank name is the subject's, as `mailo template save` has it.
-pub fn save_named(client: &Client, page: &mut Page, now: Timestamp) -> Result<String, String> {
+pub async fn save_named(
+    client: &Client,
+    page: &mut Page,
+    now: Timestamp,
+) -> Result<String, String> {
     let Float::SaveTemplate(name) = page.float.clone() else {
         return Err("there is no name to save it under".to_owned());
     };
-    let draft = life::save(client, page, now)?;
-    let kept = client.template().save(draft.id, &name, now)?;
+    let draft = life::save(client, page, now).await?;
+    let kept = client
+        .template()
+        .save(draft.id, &name, now)
+        .await
+        .map_err(mail_ui_kit::remedy::told)?;
     page.float = Float::Closed;
     Ok(format!("Saved as template “{}”", kept.name))
 }
@@ -141,90 +153,122 @@ pub fn save_named(client: &Client, page: &mut Page, now: Timestamp) -> Result<St
 /// Start a message from `template` in place of this empty page: the new draft goes to whoever
 /// the page is addressed to, or the template's own `To` when it is addressed to nobody, and the
 /// empty draft it replaces is discarded so Today keeps no blank one.
-pub(crate) fn start_from(
+pub(crate) async fn start_from(
     client: &Client,
     page: &Page,
     template: TemplateId,
     now: Timestamp,
 ) -> Result<Draft, String> {
     let to: Vec<_> = page.to.iter().filter_map(address).collect();
-    let started = client.template().start(template, &to, now)?;
-    super::life::discard(client, page.draft)?;
+    let started = client
+        .template()
+        .start(template, &to, now)
+        .await
+        .map_err(mail_ui_kit::remedy::told)?;
+    super::life::discard(client, page.draft)
+        .await
+        .map_err(mail_ui_kit::remedy::told)?;
     Ok(started)
 }
 
 /// Picked from the page's list: the new draft opens as the page.
 fn start_here(mut page: Signal<Page>, mut shell: Signal<Shell>, key: &str) {
-    let client = mail_ui_kit::live::client();
-    let Some(id) = named(&every(&client), key) else {
-        return;
-    };
-    let started = start_from(&client, &page.peek(), id, Timestamp::now());
-    match started {
-        Ok(draft) => {
-            let old = page.peek().draft;
-            page.write().phase = Phase::Closed;
-            if let Some(desk) = try_consume_context::<Desk>() {
-                desk::unpark(desk, old);
+    let key = key.to_owned();
+    spawn(async move {
+        let client = mail_ui_kit::live::client();
+        let Some(id) = named(&every(&client).await, &key) else {
+            return;
+        };
+        let taken = page.peek().clone();
+        let started = start_from(&client, &taken, id, Timestamp::now()).await;
+        match started {
+            Ok(draft) => {
+                let old = page.peek().draft;
+                page.write().phase = Phase::Closed;
+                if let Some(desk) = try_consume_context::<Desk>() {
+                    desk::unpark(desk, old);
+                }
+                shell.write().compose(&draft);
             }
-            shell.write().compose(&draft);
+            Err(why) => page.write().notice = Some(why),
         }
-        Err(why) => page.write().notice = Some(why),
-    }
+    });
 }
 
 /// Delete from the page's list, and say so.
 fn forget_here(mut page: Signal<Page>, key: &str) {
-    let client = mail_ui_kit::live::client();
-    match forget(&client, key) {
-        Ok(said) => tell(said, Follow::Nothing),
-        Err(why) => page.write().notice = Some(why),
-    }
-    // The list is read from the client as it is drawn; this draws it again.
-    let mut write = page.write();
-    if let Float::Templates { active } = &mut write.float {
-        *active = 0;
-    }
+    let key = key.to_owned();
+    spawn(async move {
+        let client = mail_ui_kit::live::client();
+        match forget(&client, &key).await {
+            Ok(said) => tell(said, Follow::Nothing),
+            Err(why) => page.write().notice = Some(why),
+        }
+        // The list is read again as the store moves; this puts the highlight back on the first.
+        let mut write = page.write();
+        if let Float::Templates { active } = &mut write.float {
+            *active = 0;
+        }
+    });
 }
 
 /// Enter or Save in the name field.
 fn save_here(mut page: Signal<Page>) {
-    let client = mail_ui_kit::live::client();
-    let saved = save_named(&client, &mut page.write(), Timestamp::now());
-    match saved {
-        Ok(said) => tell(said, Follow::Nothing),
-        Err(why) => page.write().notice = Some(why),
-    }
+    spawn(async move {
+        let client = mail_ui_kit::live::client();
+        let mut taken = page.peek().clone();
+        let saved = save_named(&client, &mut taken, Timestamp::now()).await;
+        {
+            let mut write = page.write();
+            write.float = taken.float;
+            write.saved = taken.saved;
+        }
+        match saved {
+            Ok(said) => tell(said, Follow::Nothing),
+            Err(why) => page.write().notice = Some(why),
+        }
+    });
 }
 
-/// Keys the page's list takes while it is open: the arrows, Enter and Esc. `true` when taken.
+/// Keys the page's list takes while it is open: the arrows, Enter and Esc. `true` when taken;
+/// what a key does waits for the list, which is read in a task.
 pub fn key(page: Signal<Page>, shell: Signal<Shell>, name: &str) -> bool {
-    let Float::Templates { active } = page.peek().float else {
+    let Float::Templates { .. } = page.peek().float else {
+        return false;
+    };
+    let Some(pressed @ (MenuKey::Down | MenuKey::Up | MenuKey::Enter | MenuKey::Escape)) =
+        menu_key(name)
+    else {
         return false;
     };
     let mut page = page;
-    let client = mail_ui_kit::live::client();
-    let rows = template_rows(&every(&client), "");
-    let count = rows.len().max(1);
-    match menu_key(name) {
-        Some(MenuKey::Down) => {
-            page.write().float = Float::Templates {
-                active: (active + 1) % count,
+    spawn(async move {
+        let client = mail_ui_kit::live::client();
+        let rows = template_rows(&every(&client).await, "");
+        let count = rows.len().max(1);
+        // The highlight as it is now, not as it was when the key was pressed.
+        let Float::Templates { active } = page.peek().float else {
+            return;
+        };
+        match pressed {
+            MenuKey::Down => {
+                page.write().float = Float::Templates {
+                    active: (active + 1) % count,
+                }
             }
-        }
-        Some(MenuKey::Up) => {
-            page.write().float = Float::Templates {
-                active: (active + count - 1) % count,
+            MenuKey::Up => {
+                page.write().float = Float::Templates {
+                    active: (active + count - 1) % count,
+                }
             }
-        }
-        Some(MenuKey::Enter) => {
-            if let Some(row) = rows.get(active) {
-                start_here(page, shell, &row.key);
+            MenuKey::Enter => {
+                if let Some(row) = rows.get(active) {
+                    start_here(page, shell, &row.key);
+                }
             }
+            _ => page.write().float = Float::Closed,
         }
-        Some(MenuKey::Escape) => page.write().float = Float::Closed,
-        _ => return false,
-    }
+    });
     true
 }
 
@@ -288,8 +332,14 @@ pub(crate) fn TemplateFloat(
 #[component]
 fn TemplateList(page: Signal<Page>, shell: Signal<Shell>, active: usize) -> Element {
     let mut query = use_signal(String::new);
-    let client = mail_ui_kit::live::client();
-    let rows = template_rows(&every(&client), &query());
+    // Read again as templates are kept, deleted or started from.
+    let all = use_resource(|| {
+        let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::DRAFTS);
+        let client = mail_ui_kit::live::client();
+        async move { every(&client).await }
+    });
+    // Not read yet is no template to list.
+    let rows = template_rows(all.read().as_deref().unwrap_or(&[]), &query());
     let remove = EventHandler::new(move |key: String| forget_here(page, &key));
     rsx! {
         CommandPalette::<String> {

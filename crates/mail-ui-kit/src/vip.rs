@@ -30,7 +30,7 @@ pub fn markable(shell: &Shell, address: &str) -> bool {
 }
 
 /// Mark `address` a VIP (`name` the name the mail gave) or take the mark off, and say only a
-/// failure. The write runs on a blocking thread; the shell's copy is read again when it has
+/// failure. The write runs off the frame; the shell's copy is read again when it has
 /// landed, and the store moving makes the VIPs place and every other window follow.
 pub fn set(marking: Marking, address: &str, name: Option<&str>, mark: Mark) {
     let Marking { mut shell } = marking;
@@ -38,15 +38,14 @@ pub fn set(marking: Marking, address: &str, name: Option<&str>, mark: Mark) {
     let motion = crate::motion::motion();
     let (address, name) = (address.to_owned(), name.map(str::to_owned));
     spawn(async move {
-        let done = tokio::task::spawn_blocking(move || {
-            client
-                .query()
-                .set_vip(&address, name.as_deref(), mark)
-                .map(|()| client.query().vips())
-                .map_err(crate::remedy::told)
-        })
-        .await
-        .unwrap_or_else(|why| Err(why.to_string()));
+        let done = match client
+            .query()
+            .set_vip(&address, name.as_deref(), mark)
+            .await
+        {
+            Ok(()) => Ok(client.query().vips().await),
+            Err(why) => Err(crate::remedy::told(why)),
+        };
         match done {
             Ok(vips) => shell.write().vips = vips,
             Err(why) => tell_through(motion, why),

@@ -215,6 +215,12 @@ pub(crate) async fn first_identity(reads: &mut impl Reads, emails: &[String]) ->
     None
 }
 
+/// Every key kept, the person's own and others'.
+pub async fn list(store: &Store) -> Result<Vec<PgpKey>, PgpError> {
+    let mut read = store.read().await?;
+    Ok(pgp::list(&mut read).await?)
+}
+
 /// A key named by its fingerprint, or by an address it is for.
 pub async fn find(store: &Store, named: &str) -> Result<PgpKey, PgpError> {
     let mut read = store.read().await?;

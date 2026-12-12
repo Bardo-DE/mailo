@@ -31,16 +31,6 @@ pub enum Kept {
     NotThere,
 }
 
-/// Read the message on a blocking thread: a store read is not for the thread that draws.
-async fn blocking<T: Send + 'static, E: std::fmt::Display + Send + 'static>(
-    work: impl FnOnce() -> Result<T, E> + Send + 'static,
-) -> Result<T, String> {
-    tokio::task::spawn_blocking(work)
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())
-}
-
 /// The calendar to add to: the one `wanted`, else the first that takes events.
 async fn target(calendars: &Calendars, wanted: &str) -> Result<CalendarRef, String> {
     let listed = invite::calendars(calendars).await;
@@ -77,12 +67,11 @@ pub async fn add(
     message: MessageId,
     wanted: &str,
 ) -> Result<Added, String> {
-    let read = client.clone();
-    let event = blocking(move || {
-        read.invite()
-            .event_to_add(message, &jiff::tz::TimeZone::system())
-    })
-    .await?;
+    let event = client
+        .invite()
+        .event_to_add(message, &jiff::tz::TimeZone::system())
+        .await
+        .map_err(|why| why.to_string())?;
     let calendar = target(calendars, wanted).await?;
     invite::add(calendars, &calendar.id, &event)
         .await
@@ -102,12 +91,11 @@ pub async fn follow(
     message: MessageId,
     attendance: Attendance,
 ) -> Result<Kept, String> {
-    let read = client.clone();
-    let event = blocking(move || {
-        read.invite()
-            .event_answered(message, attendance, &jiff::tz::TimeZone::system())
-    })
-    .await?;
+    let event = client
+        .invite()
+        .event_answered(message, attendance, &jiff::tz::TimeZone::system())
+        .await
+        .map_err(|why| why.to_string())?;
     let Some(calendar) = holder(calendars, &event.uid).await else {
         return Ok(Kept::NotThere);
     };
@@ -130,8 +118,11 @@ pub async fn cancel(
     client: &Client,
     message: MessageId,
 ) -> Result<Option<String>, String> {
-    let read = client.clone();
-    let uid = blocking(move || read.invite().cancelled_uid(message)).await?;
+    let uid = client
+        .invite()
+        .cancelled_uid(message)
+        .await
+        .map_err(|why| why.to_string())?;
     let Some(calendar) = holder(calendars, &uid).await else {
         return Ok(None);
     };

@@ -1,10 +1,11 @@
 //! The account, identity, clock and store most tests here start from.
 
 use jiff::Timestamp;
+use mail_core::Store;
 use mail_domain::AccountId;
 use mail_domain::MailboxRef;
 use mail_domain::id::account_id_from_uuid;
-use mail_store::SqliteStore;
+use tempfile::TempDir;
 
 /// The one account a test syncs, unless it says otherwise.
 pub fn acct_account() -> AccountId {
@@ -25,10 +26,9 @@ pub fn now() -> Timestamp {
 }
 
 /// A store in a directory of its own, holding [`acct_account`] as `me@example.test`. The
-/// directory lives as long as the second half does.
-pub fn store() -> (SqliteStore, tempfile::TempDir) {
-    let dir = tempfile::tempdir().unwrap();
-    let store = SqliteStore::in_memory(dir.path()).unwrap();
-    mail_store::testing::seed_account(&store, acct_account(), "me@example.test");
-    (store, dir)
+/// directory lives as long as the first half does.
+pub async fn store() -> (TempDir, Store) {
+    let (dir, store) = mail_core::fixtures::seed::open().await;
+    mail_core::fixtures::seed::add(&store, &acct_account(), "me@example.test").await;
+    (dir, store)
 }

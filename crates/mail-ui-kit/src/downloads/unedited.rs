@@ -171,22 +171,31 @@ pub fn remove_on_quit(setting: RemoveUnedited) {
 }
 
 /// Remove the unedited copies whose message is deleted: in Trash, or no longer stored.
-pub fn remove_for_deleted(client: &Client) -> Vec<PathBuf> {
-    let messages = opened().messages();
-    let deleted: Vec<MessageId> = messages
-        .into_iter()
-        .filter(|message| is_deleted(client, *message))
-        .collect();
+pub async fn remove_for_deleted(client: &Client) -> Vec<PathBuf> {
+    let mut deleted: Vec<MessageId> = Vec::new();
+    for message in opened().messages() {
+        if is_deleted(client, message).await {
+            deleted.push(message);
+        }
+    }
     if deleted.is_empty() {
         return Vec::new();
     }
-    opened().remove_unedited(|written| deleted.contains(&written.message))
+    // Removing files blocks, so it is not done on the task that reads the client.
+    tokio::task::spawn_blocking(move || {
+        opened().remove_unedited(|written| deleted.contains(&written.message))
+    })
+    .await
+    .unwrap_or_else(|why| {
+        log::warn!("removing the unedited copies of deleted mail did not finish: {why}");
+        Vec::new()
+    })
 }
 
 /// Whether `message` is deleted: in Trash, or gone from the client. A client that could not be read
 /// says nothing either way, and the copy stays.
-pub fn is_deleted(client: &Client, message: MessageId) -> bool {
-    match client.stored().message(message) {
+pub async fn is_deleted(client: &Client, message: MessageId) -> bool {
+    match client.stored().message(message).await {
         Ok(stored) => stored.mailbox == MailboxRole::Trash,
         Err(why) => *why.fault() == Fault::NoMessage,
     }
@@ -206,11 +215,7 @@ pub fn use_remove_unedited() {
                 return;
             }
             let client = crate::live::client();
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "the client is read and the files removed off the thread that draws; nothing is said"
-            )]
-            let _ = tokio::task::spawn_blocking(move || remove_for_deleted(&client)).await;
+            remove_for_deleted(&client).await;
         }
     });
 }

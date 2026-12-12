@@ -35,14 +35,29 @@ pub fn further(pressed: Pressed) -> Option<Further> {
 /// One of a conversation's actions picked, from its row (`opened`) or the reader: the op it
 /// names, at once. Label, snooze, move and copy open their menus where they were asked for (picked
 /// while open, they close); a reply opens the composer on its draft.
-pub fn press(mut shell: Signal<Shell>, id: ThreadId, pressed: Pressed, opened: Opened) {
+pub fn press(shell: Signal<Shell>, id: ThreadId, pressed: Pressed, opened: Opened) {
     let client = crate::live::client();
-    // Offered as the way out of a state (Unsnooze, Stop Reminding): at once, with no menu.
-    if let Pressed::Op(kind) = pressed
-        && turn_off(&client, shell, id, kind)
-    {
+    // Offered as the way out of a state (Unsnooze, Stop Reminding): at once, with no menu. Only
+    // these two read the conversation first; the rest is acted on as it is pressed.
+    if let Pressed::Op(kind @ (OpKind::Snooze | OpKind::FollowUp)) = pressed {
+        spawn(async move {
+            if !turn_off(&client, shell, id, kind).await {
+                press_on(&client, shell, id, pressed, opened);
+            }
+        });
         return;
     }
+    press_on(&client, shell, id, pressed, opened);
+}
+
+/// [`press`], once the press is known not to turn a state off.
+fn press_on(
+    client: &Client,
+    mut shell: Signal<Shell>,
+    id: ThreadId,
+    pressed: Pressed,
+    opened: Opened,
+) {
     if let Some(further) = further(pressed) {
         shell.write().toggle_further(FurtherMenu {
             thread: id,
@@ -58,7 +73,7 @@ pub fn press(mut shell: Signal<Shell>, id: ThreadId, pressed: Pressed, opened: O
             .into_iter()
             .map(|thread| (thread, op.clone()))
             .collect();
-        act_all(&client, shell, ops);
+        act_all(client, shell, ops);
         return;
     }
     let Pressed::Op(kind) = pressed else {
@@ -66,7 +81,7 @@ pub fn press(mut shell: Signal<Shell>, id: ThreadId, pressed: Pressed, opened: O
     };
     // Never at once: the sheet names how much and asks, over this row and every one picked.
     if kind == OpKind::Destroy {
-        crate::destroy::ask_chosen(&client, shell, &with_selection(shell, id));
+        crate::destroy::ask_chosen(client, shell, &with_selection(shell, id));
         return;
     }
     // An op may take the row out of the list. Take the keyboard back before it can leave
@@ -74,27 +89,38 @@ pub fn press(mut shell: Signal<Shell>, id: ThreadId, pressed: Pressed, opened: O
     if composes(kind).is_none() {
         crate::host::Host::focus_app();
     }
+    let client = client.clone();
     // Mute takes its direction from the conversations it reaches, so a picked row mutes or
     // unmutes the whole selection as one gesture.
     if kind == OpKind::Mute {
-        mute_all(&client, shell, &with_selection(shell, id));
+        let threads = with_selection(shell, id);
+        spawn(async move {
+            mute_all(&client, shell, &threads).await;
+        });
         return;
     }
     match composes(kind) {
         Some(what) => {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "a refusal is the composer's to say (`open_composer` logs it)"
-            )]
-            let _ = open_composer(&client, shell, Writes::On(id, what));
+            spawn(async move {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "a refusal is the composer's to say (`open_composer` logs it)"
+                )]
+                let _ = open_composer(&client, shell, Writes::On(id, what)).await;
+            });
         }
         // A press on a picked row acts on everything picked, as one gesture. An op that needs
         // more than the button (a pin's rank) stays with its own row.
         None if mail_core::client::conversation::op_for(kind).is_some() => {
-            act_kind_all(&client, shell, &with_selection(shell, id), kind);
+            let threads = with_selection(shell, id);
+            spawn(async move {
+                act_kind_all(&client, shell, &threads, kind).await;
+            });
         }
         None => {
-            act_kind(&client, shell, id, kind);
+            spawn(async move {
+                act_kind(&client, shell, id, kind).await;
+            });
         }
     }
 }
@@ -102,23 +128,31 @@ pub fn press(mut shell: Signal<Shell>, id: ThreadId, pressed: Pressed, opened: O
 /// `kind` picked where the conversation is offered it as the way out of a state it is in
 /// ([`mail_core::client::conversation::turns_off`]): that, for it and for whatever is picked with it and in the
 /// same state, as one gesture. Returns whether it was; when not, `kind` opens its menu of times.
-pub(crate) fn turn_off(client: &Client, shell: Signal<Shell>, id: ThreadId, kind: OpKind) -> bool {
+pub(crate) async fn turn_off(
+    client: &Client,
+    shell: Signal<Shell>,
+    id: ThreadId,
+    kind: OpKind,
+) -> bool {
     // Only these two turn a state off; anything else needs no load to say no.
     if !matches!(kind, OpKind::Snooze | OpKind::FollowUp) {
         return false;
     }
     let now = jiff::Timestamp::now();
-    let off = |thread: ThreadId| {
-        let loaded = client.stored().thread(thread).ok()?;
+    let off = async |thread: ThreadId| {
+        // A conversation that cannot be read turns nothing off.
+        let loaded = client.stored().thread(thread).await.ok()?;
         mail_core::client::conversation::turns_off(kind, &loaded.summary, now)
     };
-    if off(id).is_none() {
+    if off(id).await.is_none() {
         return false;
     }
-    let ops = with_selection(shell, id)
-        .into_iter()
-        .filter_map(|thread| off(thread).map(|op| (thread, op)))
-        .collect();
+    let mut ops = Vec::new();
+    for thread in with_selection(shell, id) {
+        if let Some(op) = off(thread).await {
+            ops.push((thread, op));
+        }
+    }
     act_all(client, shell, ops);
     true
 }

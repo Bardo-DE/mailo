@@ -173,8 +173,20 @@ pub(super) fn ReaderMore(
     let id = summary.id;
     // Whose mail Block Sender would block: the newest sender who is not the user. Nobody, and
     // the item is left out, when every message is the user's own or the client cannot say.
-    let blocking = mail_ui_kit::live::client();
-    let blocking = blocking.blocking().who_to_block(id).ok().flatten();
+    let blocked = use_resource(move || {
+        let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::THREADS);
+        let client = mail_ui_kit::live::client();
+        async move {
+            client
+                .blocking()
+                .who_to_block(id)
+                .await
+                // A conversation that cannot be read has nobody to block.
+                .ok()
+                .flatten()
+        }
+    });
+    let blocking = blocked.read().clone().flatten();
     let sender = blocking
         .clone()
         .map(|email| (summary.account.clone(), email.to_string()));
@@ -299,25 +311,29 @@ fn block_sender(
     email: &str,
 ) {
     let client = mail_ui_kit::live::client();
-    match client.blocking().block(account, email) {
-        Ok(blocked) => {
-            let rule = match blocked {
-                mail_core::client::rules::block::Blocked::Made(rule) => Some(rule),
-                mail_core::client::rules::block::Blocked::Already(_) => None,
-            };
-            mail_ui_kit::motion::spam_and_offer_unblock(
-                &client,
-                shell,
-                thread,
-                rule,
-                copy::toasts::blocked(email),
-            );
+    let email = email.to_owned();
+    spawn(async move {
+        match client.blocking().block(account, &email).await {
+            Ok(blocked) => {
+                let rule = match blocked {
+                    mail_core::client::rules::block::Blocked::Made(rule) => Some(rule),
+                    mail_core::client::rules::block::Blocked::Already(_) => None,
+                };
+                mail_ui_kit::motion::spam_and_offer_unblock(
+                    &client,
+                    shell,
+                    thread,
+                    rule,
+                    copy::toasts::blocked(&email),
+                )
+                .await;
+            }
+            Err(why) => tell(
+                copy::toasts::not_blocked(&email, &mail_ui_kit::remedy::told(why)),
+                Follow::Nothing,
+            ),
         }
-        Err(why) => tell(
-            copy::toasts::not_blocked(email, &mail_ui_kit::remedy::told(why)),
-            Follow::Nothing,
-        ),
-    }
+    });
 }
 
 /// Open the composer on `what` for `thread`, from the ⋯ or ⌘K; a refusal (no list address, no
@@ -326,10 +342,12 @@ pub fn compose_on(shell: Signal<Shell>, thread: ThreadId, what: Composes) {
     let client = mail_ui_kit::live::client();
     // The peek ends before the composer opens: it writes the shell.
     let writes = Writes::answering(&shell.peek(), thread, what);
-    match open_composer(&client, shell, writes) {
-        Ok(()) => {}
-        Err(why) => tell(copy::toasts::not_opened(&why), Follow::Nothing),
-    }
+    spawn(async move {
+        match open_composer(&client, shell, writes).await {
+            Ok(()) => {}
+            Err(why) => tell(copy::toasts::not_opened(&why), Follow::Nothing),
+        }
+    });
 }
 
 /// `items` with the chords of those that have one of mailo's own (Show All Headers, View Source)
@@ -372,11 +390,10 @@ struct Downloaded {
     failed: Option<String>,
 }
 
-/// Write each of `thread`'s messages into `dir`, in the order it holds them. Blocking: off the
-/// thread that draws.
-fn save_thread(client: &Client, thread: ThreadId, dir: &Path) -> Downloaded {
+/// Write each of `thread`'s messages into `dir`, in the order it holds them.
+async fn save_thread(client: &Client, thread: ThreadId, dir: &Path) -> Downloaded {
     let mut done = Downloaded::default();
-    let messages = match client.stored().thread(thread) {
+    let messages = match client.stored().thread(thread).await {
         Ok(loaded) => loaded.messages,
         Err(error) => {
             done.failed = Some(error.to_string());
@@ -384,10 +401,11 @@ fn save_thread(client: &Client, thread: ThreadId, dir: &Path) -> Downloaded {
         }
     };
     for message in messages {
-        match client.export().save_eml(message, dir) {
-            Ok(Some(path)) => done
-                .saved
-                .push((path, mail_ui_kit::downloads::origin(client, message))),
+        match client.export().save_eml(message, dir).await {
+            Ok(Some(path)) => done.saved.push((
+                path,
+                mail_ui_kit::downloads::origin(client, message).await,
+            )),
             Ok(None) => done.absent += 1,
             Err(error) => {
                 done.failed = Some(String::from(error));
@@ -434,12 +452,7 @@ fn download(thread: ThreadId) {
     let toasts = try_consume_context::<ui_components::stack::toast_hub::ToastHub>();
     let dir = mail_ui_kit::files::save_dir();
     spawn(async move {
-        let done = tokio::task::spawn_blocking(move || save_thread(&client, thread, &dir))
-            .await
-            .unwrap_or_else(|error| Downloaded {
-                failed: Some(format!("it stopped early: {error}")),
-                ..Downloaded::default()
-            });
+        let done = save_thread(&client, thread, &dir).await;
         for (path, origin) in &done.saved {
             saving.clone().end(Some(path), origin.clone());
         }

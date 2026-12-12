@@ -3,31 +3,32 @@
 //!
 //! The count is every account's unread conversations (`launcher::unread` over no scope, in the
 //! places `notifications.badge` says), the same question the window asks for the Space it shows.
-//! The window, where there is a watch running, leaves the launcher to this thread
+//! The window, where there is a watch running, leaves the launcher to this task
 //! (`ui::launch::native`), because a dock forgets a count when its sender leaves the bus: a
 //! window that closed would take the badge with it while the mail stayed unread.
 //!
 //! Read when the store is written to. The store is shared by the watch, the window and the command
 //! line, and what changes the count is any of them reading or archiving a message, each of which
-//! is a commit to the database's file or the `-wal` beside it; the system says when one is
-//! written to (`mail_core::client::on_write`, what the client hears another process's commits by), so the count
-//! is read then, at most once every [`EVERY`], and not at all while nothing is written. Without
-//! that word (a store in memory, or a system that will not watch the file) it is read every
-//! [`EVERY`]. The count is read and said again every [`REPEAT`] even when nothing was written,
-//! so a dock that started after mailo, or restarted, learns it within that time.
+//! is a commit; the store says when this process commits one (`Store::subscribe`), so the count
+//! is read then, at most once every [`EVERY`], and not at all while nothing is written. A write
+//! made by another process is not heard: its effect is read at the next [`REPEAT`]. The count is
+//! read and said again every [`REPEAT`] even when nothing was written, so a dock that started
+//! after mailo, or restarted, learns it within that time.
 
 use jiff::Timestamp;
-use mail_core::Store;
+use mail_core::client::query::Counts;
+use mail_core::client::{ClientError, Query as _};
+use mail_core::{Store, Topics};
 use mail_logic::scope::Scope;
 use mail_os::launcher::{Badge, Unread};
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use tokio::sync::broadcast::{self, error::TryRecvError};
 
-/// How often the count is read at most, and always when the store's file cannot be watched.
+/// How often the count is read at most.
 pub const EVERY: Duration = Duration::from_secs(2);
 
-/// How long a count that has not changed goes unsaid.
+/// How long a count that has not changed goes unsaid, and the longest the store is left unread.
 pub const REPEAT: Duration = Duration::from_secs(60);
 
 /// Whether a count read now is worth saying.
@@ -53,107 +54,119 @@ impl Beat {
 
 /// Keep this platform's launcher showing the unread count, for as long as the process runs. `None`
 /// when the platform has no launcher to tell. For `mailo watch`, which has no window of its own.
-/// `file` is the database the store is in, when it is in one.
 ///
 /// `None` on macOS too: the Dock tile is mailo.app's own, which no other process can badge, and
 /// the app keeps its count itself while it runs, with a window open or not (`ui::launch::native`).
-pub fn keep_the_launchers_badge<S>(
-    store: Arc<S>,
-    file: Option<PathBuf>,
-) -> Option<std::io::Result<()>>
-where
-    S: Store + Send + Sync + ?Sized + 'static,
-{
+pub fn keep_the_launchers_badge(store: Arc<Store>) -> Option<tokio::task::JoinHandle<()>> {
     if cfg!(target_os = "macos") {
         return None;
     }
     let launcher = mail_os::launcher::platform()?;
-    Some(keep_the_badge(store, file, launcher.0, EVERY).map(|_| ()))
+    Some(keep_the_badge(store, launcher.0, EVERY))
 }
 
-/// Read the count when `file` (the store's database) has been written to, at most every `every`,
-/// and tell `badge` when it is due, on a thread of its own, for as long as the process runs. With
-/// no file to watch, read it every `every`. A read that fails (the database is busy, or gone) is
-/// skipped: the next one says it.
-pub fn keep_the_badge<S>(
-    store: Arc<S>,
-    file: Option<PathBuf>,
+/// Wait until a commit is heard on `written`, or `within` passes, and take every commit heard by
+/// then as one. A receiver that fell behind has heard of a write too.
+async fn wait_for_write(written: &mut broadcast::Receiver<Topics>, within: Duration) {
+    if let Ok(Err(broadcast::error::RecvError::Closed)) =
+        tokio::time::timeout(within, written.recv()).await
+    {
+        // No sender is left to say anything, so the wait is the whole of `within`.
+        tokio::time::sleep(within).await;
+    }
+    while !matches!(
+        written.try_recv(),
+        Err(TryRecvError::Empty | TryRecvError::Closed)
+    ) {}
+}
+
+/// Read the count when `store` has been written to, by this process or another, at most every
+/// `every`, and tell
+/// `badge` when it is due, on a task of the process's runtime, for as long as the process runs.
+/// With nothing written, read it every [`REPEAT`]. A read that fails (the database is busy, or
+/// gone) is skipped: the next one says it.
+pub fn keep_the_badge(
+    store: Arc<Store>,
     badge: Arc<dyn Badge>,
     every: Duration,
-) -> std::io::Result<std::thread::JoinHandle<()>>
-where
-    S: Store + Send + Sync + ?Sized + 'static,
-{
-    std::thread::Builder::new()
-        .name("mailo-badge".to_owned())
-        .spawn(move || {
-            let (tx, written) = std::sync::mpsc::channel();
-            // Gone only with this thread, which is not a write to say anything about.
-            let watching = file.as_deref().and_then(|file| {
-                mail_core::client::on_write(file, move || {
-                    #[expect(
-                        clippy::let_underscore_must_use,
-                        reason = "the fake server's client may have hung up first"
-                    )]
-                    let _ = tx.send(());
-                })
-            });
-            let mut beat = Beat::default();
-            loop {
-                if let Ok(count) = unread(
-                    store.as_ref(),
-                    &Scope::All,
-                    jiff::Timestamp::now(),
-                    mail_ui_model::settings::badge_places(),
-                ) && beat.due(Instant::now(), count)
-                {
-                    badge.show(count);
-                }
-                std::thread::sleep(every);
-                if watching.is_some() {
-                    // A write heard while sleeping is here already. Writes heard together are
-                    // one read; a watch that has ended answers at once, every `every`.
-                    if written.recv_timeout(REPEAT.saturating_sub(every)).is_ok() {
-                        while written.try_recv().is_ok() {}
-                    }
-                }
+) -> tokio::task::JoinHandle<()> {
+    let mut written = store.subscribe();
+    mail_os::process::runtime().spawn(async move {
+        let _hearing = store.hear_others().await;
+        let mut beat = Beat::default();
+        loop {
+            if let Ok(count) = unread(
+                &store,
+                &Scope::All,
+                jiff::Timestamp::now(),
+                mail_ui_model::settings::badge_places(),
+            )
+            .await
+                && beat.due(Instant::now(), count)
+            {
+                badge.show(count);
             }
-        })
+            tokio::time::sleep(every).await;
+            // A write heard while sleeping is here already. Writes heard together are one read.
+            wait_for_write(&mut written, REPEAT.saturating_sub(every)).await;
+        }
+    })
 }
 
 /// [`keep_the_badge`] for a badge already found, over the store the app opened: what the macOS
 /// app keeps its Dock tile with.
-pub fn keep_the_badge_over(
-    store: Arc<mail_core::SqliteStore>,
-    file: Option<PathBuf>,
-    badge: Arc<dyn Badge>,
-) -> std::io::Result<()> {
-    keep_the_badge(store, file, badge, EVERY).map(|_| ())
+pub fn keep_the_badge_over(store: Arc<Store>, badge: Arc<dyn Badge>) {
+    drop(keep_the_badge(store, badge, EVERY));
 }
 
 /// The filter the launcher counts with: [`mail_os::launcher::filter_over`] over the mailboxes
 /// the accounts' servers list as followed, when `places` counts them.
-pub fn filter<S: Store + ?Sized>(
-    store: &S,
+pub async fn filter(
+    store: &Store,
     scope: &Scope,
+    now: Timestamp,
     places: mail_logic::notify::Places,
-) -> Result<mail_domain::Filter, mail_core::StoreError> {
+) -> Result<mail_domain::Filter, ClientError> {
     let followed = match places {
         mail_logic::notify::Places::Inbox => Vec::new(),
-        mail_logic::notify::Places::Followed => store.followed_folders()?,
+        mail_logic::notify::Places::Followed => followed_folders(store, now).await?,
     };
     Ok(mail_os::launcher::filter_over(&followed, scope, places))
 }
 
-/// Count them, as `places` says. One indexed query (`Store::count`), made off the thread that
-/// draws.
-pub fn unread<S: Store + ?Sized>(
-    store: &S,
+/// The mailboxes the accounts' servers list as followed ([`mail_logic::accounts::followed`]).
+async fn followed_folders(
+    store: &Store,
+    now: Timestamp,
+) -> Result<Vec<mail_domain::MailboxRef>, ClientError> {
+    use mail_core::client::query::{Accounts, Mailboxes};
+    let mut read = store.read().await?;
+    let accounts = Accounts.run(&mut read, now).await?;
+    let folders: Vec<mail_domain::Folder> = accounts
+        .into_iter()
+        .flat_map(|account| match account.mailboxes {
+            Mailboxes::Many { folders, .. } => folders,
+            Mailboxes::One { .. } => Vec::new(),
+        })
+        .collect();
+    Ok(mail_logic::accounts::followed(&folders))
+}
+
+/// Count them, as `places` says. One indexed query, made off the thread that draws.
+pub async fn unread(
+    store: &Store,
     scope: &Scope,
     now: Timestamp,
     places: mail_logic::notify::Places,
-) -> Result<Unread, mail_core::StoreError> {
-    store.count(&filter(store, scope, places)?, now).map(Unread)
+) -> Result<Unread, ClientError> {
+    let wanted = filter(store, scope, now, places).await?;
+    let mut read = store.read().await?;
+    let counted = Counts(vec![wanted.clone()]).run(&mut read, now).await?;
+    Counts::of(&counted, &wanted)
+        .map(Unread)
+        .ok_or_else(|| {
+            ClientError::Store("the unread conversations could not be counted".to_owned())
+        })
 }
 
 #[cfg(test)]

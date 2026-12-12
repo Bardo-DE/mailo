@@ -76,18 +76,31 @@ pub fn use_desk(today: Signal<Today>, spaces: Signal<Spaces>, dirs: Option<Windo
     });
     // What a send queued from elsewhere asks through, to be shown on the pill.
     let queued = use_callback(move |draft| {
-        show_queued(
-            desk,
-            &mail_ui_kit::live::client(),
-            draft,
-            jiff::Timestamp::now(),
-        );
+        spawn(async move {
+            show_queued(
+                desk,
+                &mail_ui_kit::live::client(),
+                draft,
+                jiff::Timestamp::now(),
+            )
+            .await;
+        });
     });
     use_context_provider(|| mail_ui_kit::queued::ShowQueued(queued));
     // What the list's row menu asks of a stored draft.
-    let delete = use_callback(|(shell, draft)| super::delete_stored_draft(shell, draft));
-    let cancel_sending =
-        use_callback(|(shell, draft)| super::cancel_scheduled(shell, draft).is_ok());
+    let delete = use_callback(|(shell, draft)| {
+        spawn(async move { super::delete_stored_draft(shell, draft).await });
+    });
+    let cancel_sending = use_callback(|(shell, draft)| {
+        spawn(async move {
+            // A refusal is said in the toast; the draft stays as it was.
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "`cancel_scheduled` says a refusal in the toast itself"
+            )]
+            let _ = super::cancel_scheduled(shell, draft).await;
+        });
+    });
     use_context_provider(|| mail_ui_kit::queued::DraftActs {
         delete,
         cancel_sending,
@@ -103,17 +116,19 @@ fn save_today(desk: Desk) {
 
 /// Put the open page aside and close it. Esc, the park button, and anything that would redraw
 /// the reader all come here.
-pub fn park(desk: Desk, mut page: Signal<Page>, mut shell: Signal<Shell>) {
-    keep(desk, page);
+pub async fn park(desk: Desk, mut page: Signal<Page>, mut shell: Signal<Shell>) {
+    keep(desk, page).await;
     page.write().phase = Phase::Closed;
     shell.write().close_composer();
 }
 
-/// Park the page on screen, if there is one. The app's Esc uses this.
+/// Park the page on screen, if there is one. The app's Esc uses this, from an event handler.
 pub fn park_current(desk: Desk, shell: Signal<Shell>) {
     let current = *desk.current.peek();
     match current {
-        Some(page) => park(desk, page, shell),
+        Some(page) => {
+            spawn(async move { park(desk, page, shell).await });
+        }
         None => {
             let mut shell = shell;
             shell.write().close_composer();
@@ -122,25 +137,26 @@ pub fn park_current(desk: Desk, shell: Signal<Shell>) {
 }
 
 /// Save the page and list it in Today, without touching what is on screen.
-pub fn keep(desk: Desk, page: Signal<Page>) {
+pub async fn keep(desk: Desk, page: Signal<Page>) {
     let Ok(snapshot) = page.try_peek().map(|page| page.clone()) else {
         return;
     };
-    keep_page(desk, snapshot);
+    keep_page(desk, snapshot).await;
 }
 
 /// Save `snapshot` and list it in Today, kept exactly as it was left.
-pub(crate) fn keep_page(mut desk: Desk, snapshot: Page) {
+pub(crate) async fn keep_page(desk: Desk, snapshot: Page) {
     let client = mail_ui_kit::live::client();
     let space = desk.spaces.peek().current().id;
     let parked = life::park(
         &client,
         snapshot,
-        &mut desk.parked.write(),
-        &mut desk.today.write(),
+        desk.parked,
+        desk.today,
         space,
         Timestamp::now(),
-    );
+    )
+    .await;
     if let Err(why) = parked {
         log::warn!("park: {why}");
     }
@@ -155,9 +171,9 @@ pub(crate) fn unpark(mut desk: Desk, draft: DraftId) {
 
 /// A send queued from somewhere other than a page — an unsubscribe message — on the pill like
 /// any other: waiting in the outbox, with Undo bringing it back as a page.
-pub(crate) fn show_queued(mut desk: Desk, client: &Client, draft: DraftId, now: Timestamp) {
+pub(crate) async fn show_queued(mut desk: Desk, client: &Client, draft: DraftId, now: Timestamp) {
     let compose = mail_ui_kit::prefs::current().compose;
-    let Some(page) = life::load(client, draft, &mut Vec::new(), &compose) else {
+    let Some(page) = life::load(client, draft, &compose).await else {
         return;
     };
     desk.outbox.set(Some(Outgoing {
@@ -173,12 +189,12 @@ pub(crate) fn show_queued(mut desk: Desk, client: &Client, draft: DraftId, now: 
 
 /// Undo or Cancel, with a refusal said in words: on the pill, when it is showing this send, and
 /// in the toast. Nothing changes when it is refused.
-pub(crate) fn take_back_said(
+pub(crate) async fn take_back_said(
     mut desk: Desk,
     shell: Signal<Shell>,
     draft: DraftId,
 ) -> Result<(), String> {
-    take_back(desk, shell, draft).map_err(|why| {
+    take_back(desk, shell, draft).await.map_err(|why| {
         let said = refusal(&why);
         if let Some(out) = desk.outbox.write().as_mut()
             && out.draft == draft
@@ -197,9 +213,13 @@ pub fn refusal(why: &str) -> String {
 
 /// Withdraw a send that has not left, and open its page again: the page as it was sent when the
 /// pill still holds it, else the draft as the client has it.
-pub fn take_back(mut desk: Desk, mut shell: Signal<Shell>, draft: DraftId) -> Result<(), String> {
+pub async fn take_back(
+    mut desk: Desk,
+    mut shell: Signal<Shell>,
+    draft: DraftId,
+) -> Result<(), String> {
     let client = mail_ui_kit::live::client();
-    let draft = life::unsend(&client, draft, Timestamp::now())?;
+    let draft = life::unsend(&client, draft, Timestamp::now()).await?;
     let held = desk
         .outbox
         .peek()
@@ -210,13 +230,15 @@ pub fn take_back(mut desk: Desk, mut shell: Signal<Shell>, draft: DraftId) -> Re
             desk.outbox.set(None);
             out.page
         }
-        None => life::load(
-            &client,
-            draft.id,
-            &mut desk.parked.write(),
-            &mail_ui_kit::prefs::current().compose,
-        )
-        .ok_or_else(|| "that draft is gone".to_owned())?,
+        None => {
+            let parked = life::parked_copy(draft.id, &mut desk.parked.write());
+            match parked {
+                Some(page) => page,
+                None => life::load(&client, draft.id, &mail_ui_kit::prefs::current().compose)
+                    .await
+                    .ok_or_else(|| "that draft is gone".to_owned())?,
+            }
+        }
     };
     page.phase = Phase::Writing;
     // Still folding on screen: it unfolds where it is.
@@ -234,9 +256,9 @@ pub fn take_back(mut desk: Desk, mut shell: Signal<Shell>, draft: DraftId) -> Re
 }
 
 /// Open a parked draft again.
-pub fn reopen(desk: Desk, mut shell: Signal<Shell>, draft: DraftId) {
+pub async fn reopen(desk: Desk, shell: Signal<Shell>, draft: DraftId) {
     let client = mail_ui_kit::live::client();
-    if shell.write().compose_id(&client, draft).is_err() {
+    if Shell::compose_id(shell, &client, draft).await.is_err() {
         unpark(desk, draft);
     }
 }

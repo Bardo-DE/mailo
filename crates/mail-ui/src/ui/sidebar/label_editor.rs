@@ -19,17 +19,19 @@ use mail_ui_kit::motion::{Follow, tell};
 use mail_ui_model::copy;
 
 /// The label `id`, on whichever account holds it.
-pub(super) fn label_of(client: &Client, id: LabelId) -> Option<Label> {
+pub(super) async fn label_of(client: &Client, id: LabelId) -> Option<Label> {
     // No accounts read is no label to edit; the row stays as it is.
-    let accounts = client.stored().list_accounts().unwrap_or_default();
-    accounts.into_iter().find_map(|account| {
-        client
-            .stored()
-            .labels(account.id)
-            .ok()?
-            .into_iter()
-            .find(|label| label.id == id)
-    })
+    let accounts = client.stored().list_accounts().await.unwrap_or_default();
+    for account in accounts {
+        // An account whose labels cannot be read has none to edit.
+        let Ok(labels) = client.stored().labels(account.id).await else {
+            continue;
+        };
+        if let Some(found) = labels.into_iter().find(|label| label.id == id) {
+            return Some(found);
+        }
+    }
+    None
 }
 
 /// The editor's swatches: none, then the seven in Apple Mail's order.
@@ -41,8 +43,8 @@ pub(super) fn choices() -> Vec<Choice<Option<Hue>>> {
         .collect()
 }
 
-/// Keep `hue` as `label`'s colour, saying only a failure. Written off the thread that draws: the
-/// store's writer may be held by a sync.
+/// Keep `hue` as `label`'s colour, saying only a failure. Written off the frame: the store's
+/// writer may be held by a sync.
 fn keep(label: &Label, hue: Option<Hue>) {
     let client = mail_ui_kit::live::client();
     let changed = Label {
@@ -55,18 +57,13 @@ fn keep(label: &Label, hue: Option<Hue>) {
     };
     let account = label.account.clone();
     spawn(async move {
-        let done = tokio::task::spawn_blocking(move || {
-            client
-                .stored()
-                .apply(account, &patch, jiff::Timestamp::now())
-        })
-        .await;
-        let why = match done {
-            Ok(Ok(())) => return,
-            Ok(Err(why)) => why.to_string(),
-            Err(why) => why.to_string(),
-        };
-        tell(why, Follow::Nothing);
+        let done = client
+            .stored()
+            .apply(account, &patch, jiff::Timestamp::now())
+            .await;
+        if let Err(why) = done {
+            tell(why.to_string(), Follow::Nothing);
+        }
     });
 }
 

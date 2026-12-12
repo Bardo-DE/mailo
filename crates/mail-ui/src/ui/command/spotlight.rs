@@ -18,7 +18,7 @@
 use super::items::{Chips, chips, complete_syntax, take_chip};
 use super::keys::{BarKey, Plain, Step, Typed, bar_key, step};
 use super::message;
-use super::panel::{Drawn, Fetch, World, panel_rows};
+use super::panel::{Drawn, Fetch, Reads, World, panel_rows};
 use super::sections::{completion, lights};
 use super::suggest::suggestions;
 use dioxus::prelude::*;
@@ -44,9 +44,9 @@ pub(in crate::ui) fn Spotlight(
     side_hidden: Signal<bool>,
     spaces: Signal<Spaces>,
 ) -> Element {
-    let client = mail_ui_kit::live::use_client();
     let keys = use_keys();
     let drawn = use_signal(Drawn::default);
+    let reads = use_signal(Reads::default);
     let threads = use_signal(Vec::new);
     let desk = try_use_context::<crate::compose::composer::Desk>();
     // What was opened and put aside, for Recent. The window provides it; a test may not.
@@ -59,14 +59,11 @@ pub(in crate::ui) fn Spotlight(
     let sidebar = !side_hidden();
     let rows = open.as_ref().map_or_else(Vec::new, |open| {
         keys.with_keymap(|keymap| {
-            let none = mail_ui_kit::today::Today::default();
-            let today = today.map(|today| today.read().clone());
             let world = World {
                 shell: &shell.read(),
                 spaces: &spaces.read(),
-                client: &client,
                 keymap,
-                today: today.as_ref().unwrap_or(&none),
+                reads: &reads.read(),
                 hours: mail_ui_kit::clock::hours(),
                 threads: &threads.read(),
             };
@@ -155,7 +152,7 @@ pub(in crate::ui) fn Spotlight(
     let items = suggestions(&rows);
     rsx! {
         {line}
-        Fetch { shell, drawn }
+        Fetch { shell, drawn, reads, spaces, today }
         super::person::Threads { shell, threads }
         SearchField::<String> {
             label: label.to_owned(),

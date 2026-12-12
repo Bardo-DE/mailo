@@ -9,9 +9,9 @@ use email_crypto::Coverage;
 use email_crypto::smime::Fingerprint;
 use jiff::Timestamp;
 use mail_core::Environment;
+use mail_core::Store;
 use mail_core::error::CoreError;
 use mail_core::smime::{SmimeError, certs, read};
-use mail_core::{SqliteStore, Store};
 use mail_domain::*;
 use mail_logic::protection::WithSecret;
 use mail_logic::protection::smime::Protected;
@@ -142,29 +142,31 @@ pub fn parse(args: &[String]) -> Result<SmimeCommand, UsageError> {
 
 /// Run a `mailo smime` command, as the CLI reports it. `password` is asked only for a PKCS#12
 /// file.
-pub fn run(
-    store: &SqliteStore,
+pub async fn run(
+    store: &Store,
     secrets: &mail_core::Vault,
     password: &dyn Fn() -> Option<String>,
     command: &SmimeCommand,
     now: Timestamp,
 ) -> Result<String, CoreError> {
-    run_typed(store, secrets, password, command, now).map_err(CoreError::from)
+    run_typed(store, secrets, password, command, now)
+        .await
+        .map_err(CoreError::from)
 }
 
-fn run_typed(
-    store: &SqliteStore,
+async fn run_typed(
+    store: &Store,
     secrets: &mail_core::Vault,
     password: &dyn Fn() -> Option<String>,
     command: &SmimeCommand,
     now: Timestamp,
 ) -> Result<String, SmimeError> {
     match command {
-        SmimeCommand::List => Ok(listing(&store.smime_certs()?)),
+        SmimeCommand::List => Ok(listing(&certs::list(store).await?)),
         SmimeCommand::Import { path } => {
             let bytes = std::fs::read(path)
                 .map_err(|e| SmimeError::NoCert(format!("{}: {e}", path.display())))?;
-            let imported = certs::import(store, secrets, &bytes, password, now)?;
+            let imported = certs::import(store, secrets, &bytes, password, now).await?;
             let mut out = String::new();
             for one in &imported {
                 putln!(
@@ -185,14 +187,14 @@ fn run_typed(
             }
             Ok(out)
         }
-        SmimeCommand::Export { named } => Ok(certs::export(&certs::find(store, named)?)?),
+        SmimeCommand::Export { named } => Ok(certs::export(&certs::find(store, named).await?)?),
         SmimeCommand::Delete { named, with_secret } => {
-            let cert = certs::find(store, named)?;
-            certs::delete(store, secrets, &cert, *with_secret)?;
+            let cert = certs::find(store, named).await?;
+            certs::delete(store, secrets, &cert, *with_secret).await?;
             Ok(format!("deleted {}\n", cert.fingerprint))
         }
         SmimeCommand::Trust { fingerprint, trust } => {
-            certs::trust(store, *fingerprint, *trust)?;
+            certs::trust(store, *fingerprint, *trust).await?;
             Ok(match trust {
                 KeyTrust::Verified => format!(
                     "{fingerprint} is now trusted: signatures by it, and by certificates it \
@@ -202,8 +204,8 @@ fn run_typed(
             })
         }
         SmimeCommand::Show { message } => {
-            let message = store.message(*message)?;
-            match read::open_message(store, secrets, &message, now)? {
+            let message = super::stored_message(store, *message).await?;
+            match read::open_message(store, secrets, &message, now).await? {
                 None => Ok("no S/MIME protection\n".to_owned()),
                 Some(protected) => {
                     let mut out = describe(&protected);

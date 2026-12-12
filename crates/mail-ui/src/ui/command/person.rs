@@ -7,7 +7,6 @@
 use super::items::RECENT;
 use super::recent::{thread_key, thread_of};
 use dioxus::prelude::*;
-use mail_core::client::Client;
 use mail_core::client::search::match_list;
 use mail_domain::{Filter, TextMatch, ThreadSummary};
 use mail_ui_kit::avatar::{avatar_color, sender_color};
@@ -56,16 +55,16 @@ fn with(shell: &Shell, person: &Person) -> Filter {
     shell.scope.over(Filter::Or(any))
 }
 
-/// The panel's rows for `person` opened: their acts under their name, then `threads` under
-/// Conversations, each narrowed to what `typed` names, its matched characters marked.
+/// The panel's rows for `person` opened: their acts under their name (the card's row says Show
+/// when `has_card`), then `threads` under Conversations, each narrowed to what `typed` names, its matched characters marked.
 pub(super) fn rows(
-    client: &Client,
     shell: &Shell,
     person: &Person,
+    has_card: bool,
     typed: &str,
     threads: &[ThreadSummary],
 ) -> Vec<MenuItem> {
-    let acts = mail_ui_kit::person::rows(person, Some(client), Some(shell))
+    let acts = mail_ui_kit::person::rows(person, has_card, Some(shell))
         .into_iter()
         .map(|row| MenuItem {
             group: Some(person.shown().to_owned()),
@@ -89,15 +88,15 @@ pub(super) fn rows(
     narrowed(acts.chain(threads).collect(), typed)
 }
 
-/// New Message to…'s rows: the book's people for `typed`, best first, the top of the book when
-/// nothing is typed.
-pub(super) fn recipients(client: &Client, typed: &str) -> Vec<MenuItem> {
-    mail_ui_kit::book::suggest(client, typed.trim())
-        .into_iter()
+/// New Message to…'s rows: the book's people `found` for `typed` ([`mail_ui_kit::book::suggest`]),
+/// best first, the top of the book when nothing is typed.
+pub(super) fn recipients(found: &[mail_logic::editor::Person], typed: &str) -> Vec<MenuItem> {
+    found
+        .iter()
         .map(|found| {
             let person = Person {
                 address: found.address.to_ascii_lowercase(),
-                name: found.name,
+                name: found.name.clone(),
             };
             recipient_row(&person, typed)
         })
@@ -173,28 +172,31 @@ pub(super) fn write(shell: Signal<Shell>, key: &str) {
     let Some(address) = key.strip_prefix(PERSON) else {
         return;
     };
-    // The name the book gives them, which is what the row showed.
-    let client = mail_ui_kit::live::client();
-    let name = client
-        .stored()
-        .contact(address)
-        .ok()
-        .flatten()
-        .and_then(|contact| contact.name)
-        .unwrap_or_default();
-    let person = Person {
-        address: address.to_owned(),
-        name,
-    };
-    super::close(shell);
-    mail_ui_kit::person::run(Act::Write, &person, Some(shell), None);
+    let address = address.to_owned();
+    spawn(async move {
+        // The name the book gives them, which is what the row showed.
+        let client = mail_ui_kit::live::client();
+        let name = client
+            .stored()
+            .contact(&address)
+            .await
+            // No card, or none that can be read, names no one: the row showed the address.
+            .ok()
+            .flatten()
+            .and_then(|contact| contact.name)
+            // A card with no name is written to by its address, as the row showed it.
+            .unwrap_or_default();
+        let person = Person { address, name };
+        super::close(shell);
+        mail_ui_kit::person::run(Act::Write, &person, Some(shell), None);
+    });
 }
 
 fn initial(name: &str) -> char {
     name.chars().next().unwrap_or('·').to_ascii_uppercase()
 }
 
-/// The conversations of the person open in the panel, read off the thread that draws each time
+/// The conversations of the person open in the panel, read off the frame each time
 /// another person is opened, and dropped when the panel has moved on to someone else.
 #[component]
 pub(super) fn Threads(shell: Signal<Shell>, threads: Signal<Vec<ThreadSummary>>) -> Element {
@@ -217,16 +219,21 @@ pub(super) fn Threads(shell: Signal<Shell>, threads: Signal<Vec<ThreadSummary>>)
                 return;
             };
             threads.set(Vec::new());
-            let found = tokio::task::spawn_blocking(move || {
-                use mail_core::client::search::Source as _;
-                client.source().listed(
-                    &filter,
-                    mail_core::client::search::first(THREADS),
-                    jiff::Timestamp::now(),
-                )
-            })
-            .await
-            .unwrap_or_default();
+            let found = match client.source().read().await {
+                Ok(mut read) => {
+                    mail_core::client::search::Source::listed(
+                        &mut mail_core::search::StoreSource(&mut read),
+                        &filter,
+                        mail_core::client::search::first(THREADS),
+                        jiff::Timestamp::now(),
+                    )
+                    .await
+                }
+                Err(why) => {
+                    log::warn!("the person's conversations were not read: {why}");
+                    Vec::new()
+                }
+            };
             if opened_now(shell) == Some(person) {
                 threads.set(found);
             }

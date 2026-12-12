@@ -8,9 +8,10 @@
 //!
 //! - **At the start**, and whenever the router comes onto the bus (`NameOwnerChanged`): `Reset`
 //!   with a fresh epoch, then everything, in batches of at most [`BATCH`].
-//! - **When the store is written to** (`mail_core::client::on_write`, what the client hears any commit by, its
-//!   own and a watch's): what moved since the last push, upserts and removals, at most one push
-//!   every [`EVERY`], so a sync's burst of commits is one push.
+//! - **When the store is written to** (`Store::subscribe`, which says each commit this process
+//!   makes, a sync's and the window's own): what moved since the last push, upserts and removals,
+//!   at most one push every [`EVERY`], so a sync's burst of commits is one push. A commit by
+//!   another process is not heard.
 //! - **When the router refuses a push as `Malformed`**: it has a new epoch or none (it restarted,
 //!   or marked mail stale), so `Reset` and everything again.
 //! - **With no router on the bus**: nothing is read and nothing pushed; a debug line says so. It
@@ -23,7 +24,7 @@
 use super::ROUTER;
 use super::wire::{IndexBatch, IndexEntry};
 use mail_core::Clock;
-use mail_core::SqliteStore;
+use mail_core::Store;
 use mail_core::findable::{self, Changes, Findables};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -72,7 +73,7 @@ impl Changed {
 
 /// Keep the router's index of `store` for as long as the process runs: the window's, once its
 /// store is open. Returns at once; a session bus that cannot be reached is a debug line.
-pub fn start(store: Arc<SqliteStore>) {
+pub fn start(store: Arc<Store>) {
     // The program's: this is where the loop that runs on it starts.
     let clock = Clock::system();
     let started = std::thread::Builder::new()
@@ -87,11 +88,16 @@ pub fn start(store: Arc<SqliteStore>) {
             };
             let reading = store.clone();
             let reading_at = clock.clone();
+            // This thread is not async: it waits for the one read, on the process's runtime.
             let read = move || {
-                findable::read(&reading, reading_at.now())
+                mail_os::process::block_on(read_all(&reading, reading_at.now()))
                     .map_err(|why| log::debug!("mail could not be read for the launcher: {why}"))
+                    // Said above; that push is skipped and the next change tries again.
                     .ok()
             };
+            let mut written = store.subscribe();
+            // Another process's commits are pushed too, for as long as this thread pushes.
+            let _hearing = mail_os::process::block_on(store.hear_others());
             let changed = match push_on(connection, read, EVERY, clock) {
                 Ok(changed) => changed,
                 Err(why) => {
@@ -99,17 +105,26 @@ pub fn start(store: Arc<SqliteStore>) {
                     return;
                 }
             };
-            // Held for as long as this thread lives, which is as long as the process.
-            let _written = store
-                .file()
-                .and_then(|file| mail_core::client::on_write(file, move || changed.said()));
-            loop {
-                std::thread::park();
-            }
+            // Ends with the process.
+            mail_os::process::runtime().spawn(async move {
+                use tokio::sync::broadcast::error::RecvError;
+                loop {
+                    match written.recv().await {
+                        Ok(_) | Err(RecvError::Lagged(_)) => changed.said(),
+                        Err(RecvError::Closed) => return,
+                    }
+                }
+            });
         });
     if let Err(why) = started {
         log::debug!("the launcher's index of mail is off: {why}");
     }
+}
+
+/// Everything the launcher is told of, in one snapshot of `store`.
+async fn read_all(store: &Store, now: jiff::Timestamp) -> Result<Findables, mail_core::CoreError> {
+    let mut read = store.read().await?;
+    findable::read(&mut read, now).await
 }
 
 /// Push what `read` reads to the router on `connection`, now and whenever [`Changed::said`] or

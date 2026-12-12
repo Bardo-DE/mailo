@@ -48,11 +48,12 @@ struct Editing {
 
 /// The account's identities, its own first; why not, when the client cannot say. Without a client
 /// to ask there are none.
-fn identities(account: &AccountId) -> Result<Vec<Identity>, String> {
+async fn identities(account: &AccountId) -> Result<Vec<Identity>, String> {
     match mail_ui_kit::live::try_client() {
         Some(client) => client
             .identities()
             .of_account(account.clone())
+            .await
             .map_err(mail_ui_kit::remedy::told),
         None => Ok(Vec::new()),
     }
@@ -64,28 +65,31 @@ fn keep_name(account: &AccountId, typed: &str, mut failed: Signal<Option<(&'stat
     let Some(client) = mail_ui_kit::live::try_client() else {
         return;
     };
-    let kept = match identities(account) {
-        Ok(all) => all
-            .into_iter()
-            .find(|one| one.default == IsDefault::Default)
-            .and_then(|own| own.from.name),
-        Err(why) => {
-            failed.set(Some((copy::titles::NOT_READ, why)));
+    let (account, typed) = (account.clone(), typed.to_owned());
+    spawn(async move {
+        let kept = match identities(&account).await {
+            Ok(all) => all
+                .into_iter()
+                .find(|one| one.default == IsDefault::Default)
+                .and_then(|own| own.from.name),
+            Err(why) => {
+                failed.set(Some((copy::titles::NOT_READ, why)));
+                return;
+            }
+        };
+        if kept.as_deref().unwrap_or("") == typed.trim() {
             return;
         }
-    };
-    if kept.as_deref().unwrap_or("") == typed.trim() {
-        return;
-    }
-    match client.identities().set_name(account.clone(), typed) {
-        Ok(_) => {
-            failed.set(None);
+        match client.identities().set_name(account, &typed).await {
+            Ok(_) => {
+                failed.set(None);
+            }
+            Err(why) => failed.set(Some((
+                copy::titles::NOT_SAVED,
+                mail_ui_kit::remedy::told(why),
+            ))),
         }
-        Err(why) => failed.set(Some((
-            copy::titles::NOT_SAVED,
-            mail_ui_kit::remedy::told(why),
-        ))),
-    }
+    });
 }
 
 /// Save the alias being edited: added or changed, then the fields close; refused, they stay
@@ -97,23 +101,27 @@ fn save(account: &AccountId, mut editing: Signal<Option<Editing>>) {
     let Some(open) = editing.peek().clone() else {
         return;
     };
-    let kept = match open.id {
-        Some(id) => client.identities().edit(id, &open.typed).map(|_| ()),
-        None => client
-            .identities()
-            .add_alias(account.clone(), &open.typed)
-            .map(|_| ()),
-    };
-    match kept {
-        Ok(()) => {
-            editing.set(None);
-        }
-        Err(why) => {
-            if let Some(open) = editing.write().as_mut() {
-                open.refused = Some(mail_ui_kit::remedy::told(why));
+    let account = account.clone();
+    spawn(async move {
+        let kept = match open.id {
+            Some(id) => client.identities().edit(id, &open.typed).await.map(|_| ()),
+            None => client
+                .identities()
+                .add_alias(account, &open.typed)
+                .await
+                .map(|_| ()),
+        };
+        match kept {
+            Ok(()) => {
+                editing.set(None);
+            }
+            Err(why) => {
+                if let Some(open) = editing.write().as_mut() {
+                    open.refused = Some(mail_ui_kit::remedy::told(why));
+                }
             }
         }
-    }
+    });
 }
 
 /// Take the alias off its account, and close its fields.
@@ -121,16 +129,18 @@ fn remove(id: IdentityId, mut editing: Signal<Option<Editing>>) {
     let Some(client) = mail_ui_kit::live::try_client() else {
         return;
     };
-    match client.identities().remove_alias(id) {
-        Ok(()) => {
-            editing.set(None);
-        }
-        Err(why) => {
-            if let Some(open) = editing.write().as_mut() {
-                open.refused = Some(mail_ui_kit::remedy::told(why));
+    spawn(async move {
+        match client.identities().remove_alias(id).await {
+            Ok(()) => {
+                editing.set(None);
+            }
+            Err(why) => {
+                if let Some(open) = editing.write().as_mut() {
+                    open.refused = Some(mail_ui_kit::remedy::told(why));
+                }
             }
         }
-    }
+    });
 }
 
 /// One of an alias's fields: `label`, holding what `field` reads of what is typed, writing what
@@ -166,17 +176,23 @@ fn field(
 #[component]
 pub fn SendsAs(account: AccountId) -> Element {
     // Read again when an identity is added, changed or removed.
-    let _ = mail_ui_kit::live::moved_for(
-        mail_core::client::Topics::ACCOUNTS | mail_core::client::Topics::IDENTITIES,
-    );
+    let read = use_resource({
+        let account = account.clone();
+        move || {
+            let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::ACCOUNTS);
+            let account = account.clone();
+            async move { identities(&account).await }
+        }
+    });
     let mut editing = use_signal(|| None::<Editing>);
     let mut failed = use_signal(|| None::<(&'static str, String)>);
     // An unreadable list is said, once, and drawn as an account with no name and no aliases; the
     // page's other groups are still worth showing.
     let mut unread_seen = use_signal(|| false);
-    let (all, unread) = match identities(&account) {
-        Ok(all) => (all, None),
-        Err(why) => (Vec::new(), Some(why)),
+    let (all, unread) = match read.read().clone() {
+        Some(Ok(all)) => (all, None),
+        Some(Err(why)) => (Vec::new(), Some(why)),
+        None => (Vec::new(), None),
     };
     let own = all.iter().find(|one| one.default == IsDefault::Default);
     let kept_name = own

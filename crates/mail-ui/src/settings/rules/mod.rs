@@ -93,6 +93,24 @@ pub fn RulesPage(shell: Signal<Shell>) -> Element {
     // Every save ends here: the account's script goes to its server, off the thread that draws,
     // and only a failure is said. Made here, so a push outlives the rule's page it was saved on.
     let pushed = use_callback(move |row: AccountRow| push(row, unpushed));
+    // The names of the rules, read again with each change, for the titles of their pages.
+    let names = use_resource(move || {
+        let _ = mail_ui_kit::live::moved_for(
+            mail_core::client::Watch::RULES | mail_core::client::Watch::ACCOUNTS,
+        );
+        let accounts: Vec<AccountId> = rows.read().iter().map(|row| row.id.clone()).collect();
+        let client = mail_ui_kit::live::client();
+        async move {
+            let mut names = std::collections::HashMap::new();
+            for account in accounts {
+                // An account whose rules cannot be read names none: its pages are titled by it.
+                if let Ok(rules) = client.stored().rules(account).await {
+                    names.extend(rules.into_iter().map(|rule| (rule.id, rule.name)));
+                }
+            }
+            names
+        }
+    });
     let title = use_callback(move |at: RulesAt| {
         let named = |account: &AccountId| {
             rows.read()
@@ -104,15 +122,11 @@ pub fn RulesPage(shell: Signal<Shell>) -> Element {
             RulesAt::List => copy::titles::RULES.to_owned(),
             RulesAt::Account(account) => named(&account),
             RulesAt::Rule(_, None) => copy::titles::NEW_RULE.to_owned(),
-            RulesAt::Rule(account, Some(id)) => {
-                let client = mail_ui_kit::live::client();
-                client
-                    .stored()
-                    .rules(account.clone())
-                    .ok()
-                    .and_then(|rules| rules.into_iter().find(|rule| rule.id == id))
-                    .map_or_else(|| named(&account), |rule| rule.name)
-            }
+            RulesAt::Rule(account, Some(id)) => names
+                .read()
+                .as_ref()
+                .and_then(|names| names.get(&id).cloned())
+                .unwrap_or_else(|| named(&account)),
         }
     });
     let page = use_callback(move |at: RulesAt| {
@@ -152,7 +166,7 @@ pub fn RulesPage(shell: Signal<Shell>) -> Element {
 #[component]
 fn Accounts(shell: Signal<Shell>) -> Element {
     // Read again when an account comes or goes.
-    let _ = mail_ui_kit::live::moved_for(mail_core::client::Topics::ACCOUNTS);
+    let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::ACCOUNTS);
     let rows = mail_ui_kit::data::use_account_rows()();
     rsx! {
         AccountList {
@@ -168,17 +182,22 @@ fn Accounts(shell: Signal<Shell>) -> Element {
 /// window's lists follow once it ends.
 fn apply(rule: Rule, phase: Signal<Phase>, mut running: Signal<String>) {
     let client = mail_ui_kit::live::client();
-    let of = client
-        .rules_manage()
-        .conversations(rule.account.clone(), jiff::Timestamp::now());
     running.set(rule.name.clone());
-    run(
-        phase,
-        of,
-        move |report| work::run(&client, &rule, jiff::Timestamp::now(), report),
-        // What it wrote draws the window again: nothing more to do after.
-        || {},
-    );
+    spawn(async move {
+        let of = client
+            .rules_manage()
+            .conversations(rule.account.clone(), jiff::Timestamp::now())
+            .await;
+        run(
+            phase,
+            of,
+            move |report| async move {
+                work::run(&client, &rule, jiff::Timestamp::now(), &*report).await
+            },
+            // What it wrote draws the window again: nothing more to do after.
+            || {},
+        );
+    });
 }
 
 /// Put `row`'s rules and vacation reply on its server, when it has one that runs them: on a
@@ -193,13 +212,8 @@ fn push(row: AccountRow, mut said: Said) {
         .unwrap_or_else(Pusher::server)
         .0;
     spawn(async move {
-        let done =
-            tokio::task::spawn_blocking(move || put(&client, &row, &push, jiff::Timestamp::now()))
-                .await;
-        let failed = match done {
-            Ok(Ok(_)) => return,
-            Ok(Err(why)) => why,
-            Err(error) => error.to_string(),
+        let Err(failed) = put(&client, &row, &push, jiff::Timestamp::now()).await else {
+            return;
         };
         said.set(Some(Err(copy::errors::not_on_server(&failed))));
     });
@@ -223,14 +237,8 @@ fn push_away(row: AccountRow, mut said: Said) {
         .unwrap_or_else(AwaySetter::server)
         .0;
     spawn(async move {
-        let done = tokio::task::spawn_blocking(move || {
-            set_away(&client, &row, &set, jiff::Timestamp::now())
-        })
-        .await;
-        let failed = match done {
-            Ok(Ok(())) => return,
-            Ok(Err(why)) => why,
-            Err(error) => error.to_string(),
+        let Err(failed) = set_away(&client, &row, &set, jiff::Timestamp::now()).await else {
+            return;
         };
         said.set(Some(Err(copy::errors::not_on_server(&failed))));
     });

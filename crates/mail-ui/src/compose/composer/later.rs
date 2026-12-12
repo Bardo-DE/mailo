@@ -166,16 +166,15 @@ pub fn PickTime(page: Signal<Page>, anchor: Option<MountedRef>) -> Element {
 
 /// Every draft held for later on the accounts `scope` shows, soonest first: what the Scheduled
 /// place lists, and whether the sidebar draws it.
-pub fn scheduled(client: &Client, scope: &Scope) -> Vec<Draft> {
-    scheduled_in(
-        client
-            .compose()
-            .sending_accounts()
-            .into_iter()
-            .filter(|(_, account)| scope.shows(account.clone()))
-            .flat_map(|(_, account)| client.stored().drafts(account).unwrap_or_default())
-            .collect(),
-    )
+pub async fn scheduled(client: &Client, scope: &Scope) -> Vec<Draft> {
+    let mut held = Vec::new();
+    for (_, account) in client.compose().sending_accounts().await {
+        if scope.shows(account.clone()) {
+            // An account whose drafts cannot be read lists none.
+            held.extend(client.stored().drafts(account).await.unwrap_or_default());
+        }
+    }
+    scheduled_in(held)
 }
 
 /// The accounts of `shell` that send, among those `scope` shows: whose drafts Scheduled lists.
@@ -206,16 +205,17 @@ pub fn scheduled_in(drafts: Vec<Draft>) -> Vec<Draft> {
 /// Cancel Sending, from a scheduled message's menu: it goes back to being a draft, in Drafts,
 /// and the toast offers it back. Refused (it has started to leave), the reason is said in the
 /// toast and nothing changes.
-pub fn cancel_scheduled(shell: Signal<Shell>, draft: DraftId) -> Result<(), String> {
+pub async fn cancel_scheduled(shell: Signal<Shell>, draft: DraftId) -> Result<(), String> {
     let client = mail_ui_kit::live::client();
     let held = client
         .stored()
         .draft(draft)
+        .await
         .map_err(mail_ui_kit::remedy::told)?;
     let SendState::Scheduled { at } = held.state else {
         return Ok(());
     };
-    if let Err(why) = super::life::unsend(&client, draft, Timestamp::now()) {
+    if let Err(why) = super::life::unsend(&client, draft, Timestamp::now()).await {
         let said = refusal(&why);
         tell(said.clone(), Follow::Nothing);
         return Err(said);
@@ -255,7 +255,7 @@ pub fn cancel_scheduled(shell: Signal<Shell>, draft: DraftId) -> Result<(), Stri
 
 /// Undo of Cancel Sending: the draft is queued again for its time, sealed again as it asks.
 /// `false`, and nothing changes, when it cannot be: its time has passed, or its key is locked.
-pub fn send_again(client: &Client, resend: Resend) -> bool {
+pub async fn send_again(client: &Client, resend: Resend) -> bool {
     let secrets = mail_ui_kit::pgp::seams().secrets;
     super::life::queue_reminding(
         client,
@@ -272,5 +272,6 @@ pub fn send_again(client: &Client, resend: Resend) -> bool {
         None,
         Timestamp::now(),
     )
+    .await
     .is_ok()
 }

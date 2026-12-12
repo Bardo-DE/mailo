@@ -48,13 +48,8 @@ pub(super) fn ExportSheet(shell: Signal<Shell>) -> Element {
         async move {
             counted.set(None);
             let text = settled.text.clone();
-            let done = tokio::task::spawn_blocking(move || {
-                work::counted(&client, &text, jiff::Timestamp::now())
-            })
-            .await;
-            if let Ok(done) = done
-                && debounced.is_latest(settled.generation)
-            {
+            let done = work::counted(&client, &text, jiff::Timestamp::now()).await;
+            if debounced.is_latest(settled.generation) {
                 counted.set(Some(done));
             }
         }
@@ -91,7 +86,7 @@ pub(super) fn ExportSheet(shell: Signal<Shell>) -> Element {
             run(
                 phase,
                 of,
-                move |report| {
+                move |report| async move {
                     work::export_now(
                         &client,
                         &query,
@@ -99,6 +94,7 @@ pub(super) fn ExportSheet(shell: Signal<Shell>) -> Element {
                         jiff::Timestamp::now(),
                         &mut |done| report(done.written),
                     )
+                    .await
                     .map(|(_, said)| said)
                 },
                 // The name just used is taken now; the next suggestion is a fresh one.

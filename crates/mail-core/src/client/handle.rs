@@ -218,6 +218,12 @@ impl Client {
         }
         let shared = Arc::new(made);
         shared.task(|shared| shared.hear(heard));
+        // Another process's commits (a `mailo watch` storing mail, the command line filing it)
+        // are told on the same channel as this one's, for as long as the client runs.
+        shared.task(|shared| async move {
+            let _hearing = shared.store.hear_others().await;
+            shared.stop.cancelled().await;
+        });
         let (tx, asked) = mpsc::unbounded_channel::<Asked>();
         *shared.acts.lock() = Some(tx);
         shared.task(|shared| shared.apply_acts(asked));

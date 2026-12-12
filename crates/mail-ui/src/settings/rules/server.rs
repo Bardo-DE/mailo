@@ -2,8 +2,8 @@
 //! `mailo sieve push` does: what every save on the Rules page ends with.
 //!
 //! What pushes is a context, [`Pusher`], so a test can answer for the server; the real one signs
-//! in the way the command line does (`rules::server::pushed`). It runs on a blocking thread. A
-//! server with no ManageSieve is not asked.
+//! in the way the command line does (`rules::server::pushed`). It runs on a blocking thread, as
+//! it waits on the application's runtime. A server with no ManageSieve is not asked.
 //!
 //! A vacation reply kept where a JMAP or Graph server keeps one (`rules::server::away_server`)
 //! is set there instead, through [`AwaySetter`], a context for the same reason.
@@ -105,14 +105,19 @@ pub fn reach_away(plan: &AccountPlan) -> Result<AwayServer, String> {
     mail_core::client::rules::server::away_server(plan).map_err(|why| why.to_string())
 }
 
-/// Set `row`'s kept reply on its JMAP or Graph server through `set`. Blocking.
-pub fn set_away(
+/// Set `row`'s kept reply on its JMAP or Graph server through `set`, which waits on the
+/// application's runtime and so runs on a blocking thread.
+pub async fn set_away(
     client: &Client,
     row: &AccountRow,
     set: &SetAway,
     now: jiff::Timestamp,
 ) -> Result<(), String> {
-    set(client, &configured(client, row, now))
+    let account = configured(client, row, now).await;
+    let (client, set) = (client.clone(), set.clone());
+    tokio::task::spawn_blocking(move || set(&client, &account))
+        .await
+        .map_err(|why| why.to_string())?
 }
 
 /// Whether the account's server can run rules at all, and why not, in a sentence.
@@ -123,12 +128,18 @@ pub fn reach(plan: &AccountPlan) -> Result<(), String> {
 }
 
 /// The account as the command line's push takes it: what the server was last seen to support.
-pub fn configured(client: &Client, row: &AccountRow, now: jiff::Timestamp) -> Configured {
+pub async fn configured(client: &Client, row: &AccountRow, now: jiff::Timestamp) -> Configured {
     Configured {
         id: row.id.clone(),
         address: row.address.clone(),
         plan: row.plan.clone(),
-        caps: client.stored().caps(row.id.clone(), now),
+        // What the server was last seen to support; capabilities that cannot be read are what a
+        // server never seen has.
+        caps: client
+            .stored()
+            .caps(row.id.clone(), now)
+            .await
+            .unwrap_or_else(|_| mail_logic::act::local_caps(now)),
         keep: mail_core::client::offline::Keep::default(),
         every: mail_core::client::offline::Every::default(),
         window: mail_core::client::offline::Window::default(),
@@ -137,15 +148,20 @@ pub fn configured(client: &Client, row: &AccountRow, now: jiff::Timestamp) -> Co
     }
 }
 
-/// Push `row`'s rules and reply through `push`, and say what the server did. Blocking.
-pub fn put(
+/// Push `row`'s rules and reply through `push`, which waits on the application's runtime and so
+/// runs on a blocking thread, and say what the server did.
+pub async fn put(
     client: &Client,
     row: &AccountRow,
     push: &Push,
     now: jiff::Timestamp,
 ) -> Result<String, String> {
     reach(&row.plan)?;
-    let account = configured(client, row, now);
-    let pushed = push(client, &account, now)?;
-    Ok(mail_os::said::rules::said(&account.address, &pushed))
+    let account = configured(client, row, now).await;
+    let address = account.address.clone();
+    let (client, push) = (client.clone(), push.clone());
+    let pushed = tokio::task::spawn_blocking(move || push(&client, &account, now))
+        .await
+        .map_err(|why| why.to_string())??;
+    Ok(mail_os::said::rules::said(&address, &pushed))
 }

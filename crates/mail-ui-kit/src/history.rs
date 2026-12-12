@@ -61,10 +61,12 @@ impl History {
 /// Every sender the client holds mail from, with the addresses your own accounts have written
 /// to. An error reads as an empty history — the cards then say
 /// "first mail", which is the cautious thing for them to say.
-pub fn history(client: &Client) -> History {
+pub async fn history(client: &Client) -> History {
     let by_email = client
         .stored()
         .sender_history()
+        .await
+        // An error reads as an empty history, as the doc says.
         .unwrap_or_default()
         .into_iter()
         .map(|record| {

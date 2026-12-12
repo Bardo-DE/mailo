@@ -521,8 +521,9 @@ fn edit(mut page: Signal<Page>, event: InputEvent) {
         },
         now_ms(),
     );
+    drop(write);
     if let Some(client) = client {
-        suggest_mention(&mut write, &client);
+        spawn(async move { suggest_mention(page, &client).await });
     }
 }
 

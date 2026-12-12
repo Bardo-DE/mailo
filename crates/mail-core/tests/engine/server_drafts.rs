@@ -8,12 +8,13 @@
 
 use crate::fixture::{IDENTITY, acct_account, now};
 use account_core::{Credential, SecretText};
+use mail_core::Store;
 use mail_core::engine::AccountEngine;
+use mail_core::fixtures::{in_write, seed};
 use mail_domain::mime::posting;
 use mail_domain::*;
 use mail_proto::backend::{Authenticate, ImapBackend};
 use mail_proto::{ImapAuth, ImapCommand, ImapSession};
-use mail_store::{SqliteStore, Store};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
@@ -322,7 +323,7 @@ fn draft() -> Draft {
 }
 
 struct Writing {
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
     engine: AccountEngine<ImapBackend>,
     draft: Draft,
     _dir: tempfile::TempDir,
@@ -330,17 +331,16 @@ struct Writing {
 
 /// An IMAP account on the server at `imap`, sending through `smtp`, whose server names a Drafts
 /// folder, with a draft being written.
-fn writing(imap: u16, smtp: u16) -> Writing {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Arc::new(SqliteStore::in_memory(dir.path()).unwrap());
-    mail_store::testing::seed_account(&store, acct_account(), "me@example.test");
-    mail_store::testing::seed_identity_for(
-        &store,
-        IDENTITY,
-        acct_account(),
-        "me@example.test",
-        Some("Me"),
-    );
+async fn writing(imap: u16, smtp: u16) -> Writing {
+    let (dir, store) = seed::open().await;
+    let store = Arc::new(store);
+    seed::add(&store, &acct_account(), "me@example.test").await;
+    in_write!(store, |write| mail_store::account::insert_identity(
+        &mut write,
+        &identity()
+    )
+    .await
+    .unwrap());
     let secrets = mail_core::secrets::Vault::in_memory();
     secrets
         .blocking_set(
@@ -352,7 +352,7 @@ fn writing(imap: u16, smtp: u16) -> Writing {
         )
         .unwrap();
     let draft = draft();
-    save(&store, &draft);
+    save(&store, &draft).await;
 
     let caps = AccountCaps {
         labels: ServerLabels::LocalOnly,
@@ -420,17 +420,18 @@ fn writing(imap: u16, smtp: u16) -> Writing {
     }
 }
 
-fn save(store: &SqliteStore, draft: &Draft) {
-    store
-        .apply(
-            acct_account(),
-            &Patch {
-                id: ChangeId::generate(),
-                changes: vec![Change::DraftUpsert(Box::new(draft.clone()))],
-            },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
+async fn save(store: &Store, draft: &Draft) {
+    in_write!(store, |write| mail_core::write::apply(
+        &mut write,
+        &acct_account(),
+        &Patch {
+            id: ChangeId::generate(),
+            changes: vec![Change::DraftUpsert(Box::new(draft.clone()))],
+        },
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap());
 }
 
 fn drafts() -> MailboxRef {
@@ -441,11 +442,13 @@ fn drafts() -> MailboxRef {
 }
 
 /// Queue the draft's copy as it now stands, as the composer's autosave does.
-fn keep(store: &SqliteStore, draft: &Draft) {
-    assert!(
-        mail_core::runtime::server_drafts::queue_keep(store, draft, drafts(), now()).unwrap(),
-        "the copy was not queued"
-    );
+async fn keep(store: &Store, draft: &Draft) {
+    let queued = in_write!(store, |write| {
+        mail_core::runtime::server_drafts::queue_keep(&mut write, draft, drafts(), now())
+            .await
+            .unwrap()
+    });
+    assert!(queued, "the copy was not queued");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -455,11 +458,12 @@ async fn a_draft_kept_twice_leaves_one_copy_and_sending_it_removes_that_copy() {
     let mut it = writing(
         serve_imap(folder.clone(), true).await,
         serve_smtp(sent.clone()).await,
-    );
+    )
+    .await;
     let cancel = CancellationToken::new();
     let message_id = format!("<{}@example.test>", it.draft.id);
 
-    keep(&it.store, &it.draft);
+    keep(&it.store, &it.draft).await;
     let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
     assert!(report.needs_attention.is_empty(), "{report:?}");
     {
@@ -478,7 +482,7 @@ async fn a_draft_kept_twice_leaves_one_copy_and_sending_it_removes_that_copy() {
     }
     // Nothing of it is kept here as a message: the draft is the document.
     assert_eq!(
-        mail_store::testing::count(&it.store, "messages"),
+        seed::count(&it.store, seed::Table::Message).await,
         0,
         "the uploaded copy became a message"
     );
@@ -487,8 +491,8 @@ async fn a_draft_kept_twice_leaves_one_copy_and_sending_it_removes_that_copy() {
         text: "finished on the train\r\n".to_owned(),
         ..it.draft.clone()
     };
-    save(&it.store, &edited);
-    keep(&it.store, &edited);
+    save(&it.store, &edited).await;
+    keep(&it.store, &edited).await;
     let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
     assert!(report.needs_attention.is_empty(), "{report:?}");
     {
@@ -516,28 +520,34 @@ async fn a_draft_kept_twice_leaves_one_copy_and_sending_it_removes_that_copy() {
     }
 
     let post = posting(&edited, &identity(), None, &[]).unwrap();
-    let raw = it.store.blobs().put(&post.message).unwrap();
-    it.store
-        .enqueue(
-            acct_account(),
-            RemoteIntent::Send {
-                draft: edited.id,
-                raw,
-                mail_from: post.mail_from.clone(),
-                rcpt_to: post.rcpt_to.clone(),
-                delivery: post.delivery,
-            },
-            &Patch {
-                id: ChangeId::generate(),
-                changes: Vec::new(),
-            },
-            now(),
-        )
-        .unwrap()
-        .expect("a submission is always queued");
-    it.store
-        .set_send_state(edited.id, &SendState::Queued, now())
+    let mut write = it.store.write().await.unwrap();
+    let raw = mail_store::blob::put(&mut write, &post.message)
+        .await
         .unwrap();
+    mail_core::write::enqueue(
+        &mut write,
+        &acct_account(),
+        RemoteIntent::Send {
+            draft: edited.id,
+            raw,
+            mail_from: post.mail_from.clone(),
+            rcpt_to: post.rcpt_to.clone(),
+            delivery: post.delivery,
+        },
+        &Patch {
+            id: ChangeId::generate(),
+            changes: Vec::new(),
+        },
+        None,
+        now(),
+    )
+    .await
+    .unwrap()
+    .expect("a submission is always queued");
+    mail_store::draft::set_state(&mut write, edited.id, &SendState::Queued, now())
+        .await
+        .unwrap();
+    write.commit().await.unwrap();
     let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
     assert_eq!(report.submitted, 1, "{report:?}");
     assert!(report.needs_attention.is_empty(), "{report:?}");
@@ -560,12 +570,13 @@ async fn without_uidplus_the_old_copy_is_left_marked_deleted_and_nothing_is_expu
     let mut it = writing(
         serve_imap(folder.clone(), false).await,
         serve_smtp(Arc::default()).await,
-    );
+    )
+    .await;
     let cancel = CancellationToken::new();
 
-    keep(&it.store, &it.draft);
+    keep(&it.store, &it.draft).await;
     it.engine.drain_outbox(&cancel, now()).await.unwrap();
-    keep(&it.store, &it.draft);
+    keep(&it.store, &it.draft).await;
     let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
     assert!(report.needs_attention.is_empty(), "{report:?}");
 

@@ -4,17 +4,18 @@
 //! The incoming side is a stub backend over a socket that never says anything, which is what an
 //! IDLE with no new mail looks like from here: the only way out of the wait is the outbox.
 
-use crate::fixture::{IDENTITY, acct_account};
+use crate::fixture::{IDENTITY, acct_account, seed_identity};
 use account_core::Credential;
 use account_core::SecretText;
 use jiff::{SignedDuration, Timestamp};
 use mail_core::engine::AccountEngine;
 use mail_core::engine::Cadence;
+use mail_core::fixtures::{in_read, seed};
 use mail_core::runtime::Woke;
+use mail_core::{Store, read};
 use mail_domain::mime::posting;
 use mail_domain::*;
 use mail_proto::{Backend, IoNeed, IoReady, Progress, ProtoOutcome};
-use mail_store::{SqliteStore, Store};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -179,7 +180,7 @@ fn identity() -> Identity {
 }
 
 struct Fixture {
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
     engine: AccountEngine<Parked>,
     interrupted: Arc<Mutex<bool>>,
     delivered: Delivered,
@@ -187,18 +188,10 @@ struct Fixture {
 }
 
 async fn fixture(watch: WatchMode) -> Fixture {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Arc::new(SqliteStore::in_memory(dir.path()).unwrap());
-    {
-        mail_store::testing::seed_account(&store, acct_account(), "me@example.test");
-        mail_store::testing::seed_identity_for(
-            &store,
-            IDENTITY,
-            acct_account(),
-            "me@example.test",
-            None,
-        );
-    }
+    let (dir, store) = seed::open().await;
+    let store = Arc::new(store);
+    seed::add(&store, &acct_account(), "me@example.test").await;
+    seed_identity(&store).await;
     let secrets = mail_core::secrets::Vault::in_memory();
     secrets
         .blocking_set(
@@ -254,7 +247,7 @@ async fn fixture(watch: WatchMode) -> Fixture {
 
 /// Write a draft at [`written`], freeze it, and queue it to leave at `at` — what
 /// `compose::queue` does with `Leaves::At`.
-fn schedule(store: &SqliteStore, at: Timestamp) -> Draft {
+async fn schedule(store: &Store, at: Timestamp) -> Draft {
     let draft = Draft {
         id: DraftId::generate(),
         account: acct_account(),
@@ -280,40 +273,61 @@ fn schedule(store: &SqliteStore, at: Timestamp) -> Draft {
         state: SendState::Editing,
         updated: written(),
     };
-    store
-        .apply(
-            acct_account(),
-            &Patch {
-                id: ChangeId::generate(),
-                changes: vec![Change::DraftUpsert(Box::new(draft.clone()))],
-            },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
     let post = posting(&draft, &identity(), None, &[]).unwrap();
-    let raw = store.blobs().put(&post.message).unwrap();
-    store
-        .enqueue(
-            acct_account(),
-            RemoteIntent::Send {
-                draft: draft.id,
-                raw,
-                mail_from: post.mail_from,
-                rcpt_to: post.rcpt_to,
-                delivery: mail_domain::DeliveryReport::Unrequested,
-            },
-            &Patch {
-                id: ChangeId::generate(),
-                changes: Vec::new(),
-            },
-            at,
-        )
-        .unwrap()
+    let mut write = store.write().await.unwrap();
+    mail_core::write::apply(
+        &mut write,
+        &acct_account(),
+        &Patch {
+            id: ChangeId::generate(),
+            changes: vec![Change::DraftUpsert(Box::new(draft.clone()))],
+        },
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap();
+    let raw = mail_store::blob::put(&mut write, &post.message)
+        .await
         .unwrap();
-    store
-        .set_send_state(draft.id, &SendState::Scheduled { at }, written())
-        .unwrap();
+    mail_core::write::enqueue(
+        &mut write,
+        &acct_account(),
+        RemoteIntent::Send {
+            draft: draft.id,
+            raw,
+            mail_from: post.mail_from,
+            rcpt_to: post.rcpt_to,
+            delivery: mail_domain::DeliveryReport::Unrequested,
+        },
+        &Patch {
+            id: ChangeId::generate(),
+            changes: Vec::new(),
+        },
+        None,
+        at,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    mail_store::draft::set_state(
+        &mut write,
+        draft.id,
+        &SendState::Scheduled { at },
+        written(),
+    )
+    .await
+    .unwrap();
+    write.commit().await.unwrap();
     draft
+}
+
+/// Where the draft `id` is in its sending.
+async fn sent_state(store: &Store, id: DraftId) -> SendState {
+    in_read!(store, |reader| read::draft(&mut reader, id)
+        .await
+        .unwrap()
+        .unwrap()
+        .state)
 }
 
 fn date_header(message: &str) -> Option<&str> {
@@ -326,7 +340,7 @@ fn date_header(message: &str) -> Option<&str> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_scheduled_send_waits_for_its_time_and_then_goes() {
     let mut it = fixture(WatchMode::Idle).await;
-    let draft = schedule(&it.store, leaves());
+    let draft = schedule(&it.store, leaves()).await;
     let cancel = CancellationToken::new();
 
     let early = it
@@ -338,7 +352,7 @@ async fn a_scheduled_send_waits_for_its_time_and_then_goes() {
     assert_eq!(early.still_queued, 1, "and must be reported as waiting");
     assert!(it.delivered.lock().unwrap().is_empty());
     assert_eq!(
-        it.store.draft(draft.id).unwrap().state,
+        sent_state(&it.store, draft.id).await,
         SendState::Scheduled { at: leaves() }
     );
 
@@ -346,7 +360,7 @@ async fn a_scheduled_send_waits_for_its_time_and_then_goes() {
     assert_eq!(due.submitted, 1, "{due:?}");
     assert_eq!(it.delivered.lock().unwrap().len(), 1);
     // The fixture's server names no Sent mailbox, so the copy is kept here, as a message.
-    let state = it.store.draft(draft.id).unwrap().state;
+    let state = sent_state(&it.store, draft.id).await;
     assert!(
         matches!(state, SendState::Sent { at, message: Some(_) } if at == leaves()),
         "{state:?}"
@@ -356,7 +370,7 @@ async fn a_scheduled_send_waits_for_its_time_and_then_goes() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_date_it_carries_is_when_it_left_not_when_it_was_written() {
     let mut it = fixture(WatchMode::Idle).await;
-    schedule(&it.store, leaves());
+    schedule(&it.store, leaves()).await;
     let cancel = CancellationToken::new();
     // Later than asked, as after a night with the lid shut.
     let left = leaves() + SignedDuration::from_mins(40);
@@ -396,7 +410,7 @@ async fn woken_for(
     // runner filing it took over 100 ms, and a wake exactly on time then read as early.
     let started = Instant::now();
     let soon = Timestamp::now() + SignedDuration::from_millis(300);
-    schedule(&it.store, soon);
+    schedule(&it.store, soon).await;
     let cancel = CancellationToken::new();
     let inbox = MailboxRef {
         account: acct_account(),
@@ -451,7 +465,7 @@ async fn a_send_scheduled_while_the_watch_waits_is_noticed() {
     };
     let later = tokio::spawn(async move {
         tokio::time::sleep(Duration::from_millis(150)).await;
-        schedule(&store, Timestamp::now() + SignedDuration::from_millis(150));
+        schedule(&store, Timestamp::now() + SignedDuration::from_millis(150)).await;
     });
     let woke = tokio::time::timeout(
         Duration::from_secs(10),
@@ -470,7 +484,7 @@ async fn nothing_due_means_the_watch_waits_out_its_interval() {
     })
     .await;
     // Due long after the interval: the interval ends the wait, not the send.
-    schedule(&it.store, Timestamp::now() + SignedDuration::from_hours(1));
+    schedule(&it.store, Timestamp::now() + SignedDuration::from_hours(1)).await;
     let cancel = CancellationToken::new();
     let inbox = MailboxRef {
         account: acct_account(),

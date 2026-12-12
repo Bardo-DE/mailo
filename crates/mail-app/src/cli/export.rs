@@ -1,15 +1,15 @@
 //! `mailo export`: what it says as it goes and when it is done.
 
-use super::SqliteStore;
+use super::Store;
 use mail_core::error::CoreError;
 use mail_core::export::{self, Target};
 use mail_os::said::export::said;
 
 /// `mailo export QUERY… --mbox FILE | --maildir DIR | --eml DIR`: what matches is counted on
 /// stderr, then progress every hundred, then the answer.
-pub fn run(store: &SqliteStore, query: &str, target: &Target) -> Result<String, CoreError> {
+pub async fn run(store: &Store, query: &str, target: &Target) -> Result<String, CoreError> {
     let now = jiff::Timestamp::now();
-    let chosen = export::select(store, query, now)?;
+    let chosen = export::select(store, query, now).await?;
     eprintln!("{} message(s) match", chosen.len());
     let done = export::export(
         store,
@@ -20,7 +20,8 @@ pub fn run(store: &SqliteStore, query: &str, target: &Target) -> Result<String, 
         &mut |done| {
             eprintln!("  {} written", done.written);
         },
-    )?;
+    )
+    .await?;
     Ok(said(&done, &target.path))
 }
 

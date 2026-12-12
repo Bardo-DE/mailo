@@ -9,7 +9,8 @@ use account_provider::{ClientEntry, Issuer, IssuerEndpoints};
 use mail_accounts::sign_in::SignInError;
 use mail_core::account::direct::Profiles;
 use mail_core::account::{Direct, sign_in_with};
-use mail_core::{Environment, SqliteStore};
+use mail_core::fixtures::{in_read, seed};
+use mail_core::{Environment, Store};
 use mail_domain::AccountId;
 use mail_domain::AuthPlan;
 use mail_logic::account::Mode;
@@ -106,8 +107,11 @@ fn profiles(port: u16) -> Profiles {
     }
 }
 
-fn store() -> SqliteStore {
-    mail_store::testing::in_memory()
+/// Every account of `store`, oldest first.
+async fn accounts_of(store: &Store) -> Vec<mail_store::account::StoredAccount> {
+    in_read!(store, |read| mail_store::account::list(&mut read)
+        .await
+        .unwrap())
 }
 
 /// A query parameter of the sign-in page's address.
@@ -157,7 +161,7 @@ async fn never() {
 #[tokio::test]
 async fn signing_in_with_google_opens_the_page_once_and_adds_the_account_it_names() {
     let (port, asked) = issuer("you@example.test").await;
-    let store = store();
+    let (_dir, store) = seed::open().await;
     let secrets = mail_core::secrets::Vault::in_memory();
     let saved = mail_core::secrets::clients::registry_of(vec![client(Issuer::Google, port)]);
     let opened = Arc::new(Mutex::new(Vec::new()));
@@ -191,12 +195,15 @@ async fn signing_in_with_google_opens_the_page_once_and_adds_the_account_it_name
     assert!(param(&opened[0], "scope").contains("https://mail.google.com/"));
 
     // Kept as a Google account with its sign-in in the store of secrets, under its own id.
-    let stored = store
-        .account_by_address("you@example.test")
-        .unwrap()
-        .expect("the account is stored");
+    let stored = in_read!(store, |read| mail_store::account::by_address(
+        &mut read,
+        "you@example.test"
+    )
+    .await
+    .unwrap())
+    .expect("the account is stored");
     assert!(matches!(
-        stored.plan.unwrap().auth,
+        stored.plan.auth,
         AuthPlan::OAuth {
             issuer: mail_domain::OAuthIssuer::Google,
             ..
@@ -215,7 +222,7 @@ async fn signing_in_with_google_opens_the_page_once_and_adds_the_account_it_name
 #[tokio::test]
 async fn a_microsoft_sign_in_reads_the_address_from_graph_with_a_profile_token() {
     let (port, asked) = issuer("you@example.test").await;
-    let store = store();
+    let (_dir, store) = seed::open().await;
     let secrets = mail_core::secrets::Vault::in_memory();
     let saved = mail_core::secrets::clients::registry_of(vec![client(Issuer::Microsoft, port)]);
     let opened = Arc::new(Mutex::new(Vec::new()));
@@ -243,12 +250,15 @@ async fn a_microsoft_sign_in_reads_the_address_from_graph_with_a_profile_token()
     assert!(scope.contains("User.Read"), "{scope}");
     // An address no person's own Microsoft domain covers, and a token that names no tenant:
     // a work or school account, which reads and sends through Graph (Thunderbird's rule).
-    let stored = store
-        .account_by_address("you@example.test")
-        .unwrap()
-        .expect("the account is stored");
+    let stored = in_read!(store, |read| mail_store::account::by_address(
+        &mut read,
+        "you@example.test"
+    )
+    .await
+    .unwrap())
+    .expect("the account is stored");
     assert_eq!(
-        stored.plan.unwrap().incoming,
+        stored.plan.incoming,
         mail_domain::Incoming::Graph,
         "a work or school account reads through Graph"
     );
@@ -274,7 +284,7 @@ async fn a_microsoft_sign_in_reads_the_address_from_graph_with_a_profile_token()
 #[tokio::test]
 async fn closing_the_page_in_the_browser_is_a_cancelled_sign_in_and_adds_nothing() {
     let (port, asked) = issuer("you@example.test").await;
-    let store = store();
+    let (_dir, store) = seed::open().await;
     let secrets = mail_core::secrets::Vault::in_memory();
     let saved = mail_core::secrets::clients::registry_of(vec![client(Issuer::Google, port)]);
     let browse = browser(Arc::default(), Some("/?error=access_denied&state={state}"));
@@ -296,14 +306,14 @@ async fn closing_the_page_in_the_browser_is_a_cancelled_sign_in_and_adds_nothing
     .await;
     assert_eq!(ended, Err(SignInError::Declined));
     assert_eq!(ended.unwrap_err().to_string(), "Sign-in cancelled");
-    assert!(store.list_accounts().unwrap().is_empty());
+    assert!(accounts_of(&store).await.is_empty());
     assert!(asked.lock().unwrap().is_empty(), "nothing was exchanged");
 }
 
 #[tokio::test]
 async fn no_client_for_the_issuer_opens_no_page() {
     // No client at hand: a registry without one, on purpose.
-    let store = store();
+    let (_dir, store) = seed::open().await;
     let opened = Arc::new(Mutex::new(Vec::new()));
     let browse = browser(opened.clone(), None);
     let ended = sign_in_with(
@@ -326,9 +336,9 @@ async fn no_client_for_the_issuer_opens_no_page() {
     assert!(opened.lock().unwrap().is_empty());
 }
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn nobody_coming_back_ends_at_the_deadline() {
-    let store = store();
+    let (_dir, store) = seed::open_paused().await;
     let saved = mail_core::secrets::clients::registry_of(vec![client(Issuer::Google, 9)]);
     let opened = Arc::new(Mutex::new(Vec::new()));
     let browse = browser(opened.clone(), None);
@@ -354,9 +364,9 @@ async fn nobody_coming_back_ends_at_the_deadline() {
     assert!(started.elapsed() >= WAIT, "{:?}", started.elapsed());
 }
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn cancelling_ends_the_wait_and_frees_the_listener() {
-    let store = store();
+    let (_dir, store) = seed::open_paused().await;
     let saved = mail_core::secrets::clients::registry_of(vec![client(Issuer::Google, 9)]);
     let opened = Arc::new(Mutex::new(Vec::new()));
     let browse = browser(opened.clone(), None);
@@ -403,7 +413,7 @@ async fn cancelling_ends_the_wait_and_frees_the_listener() {
 #[tokio::test]
 async fn signing_in_again_as_someone_else_keeps_nothing() {
     let (port, _) = issuer("someone-else@example.test").await;
-    let store = store();
+    let (_dir, store) = seed::open().await;
     let secrets = mail_core::secrets::Vault::in_memory();
     let saved = mail_core::secrets::clients::registry_of(vec![client(Issuer::Google, port)]);
     // The account being signed in again, added the ordinary way first.
@@ -455,7 +465,7 @@ async fn signing_in_again_as_someone_else_keeps_nothing() {
             signed: "someone-else@example.test".to_owned(),
         })
     );
-    assert_eq!(store.list_accounts().unwrap().len(), 1);
+    assert_eq!(accounts_of(&store).await.len(), 1);
     assert!(signed_in(&secrets, first.account).await);
 }
 

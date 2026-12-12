@@ -7,12 +7,13 @@
 use crate::fixture::{acct_account, now};
 use account_core::Credential;
 use account_core::SecretText;
+use mail_core::Store;
 use mail_core::engine::AccountEngine;
+use mail_core::fixtures::{in_read, seed};
 use mail_domain::folder::{FolderContents, FolderCtx, plan};
 use mail_domain::*;
 use mail_proto::backend::{Authenticate, ImapBackend};
 use mail_proto::{ImapAuth, ImapCommand, ImapSession};
-use mail_store::{SqliteStore, Store};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -121,13 +122,13 @@ fn caps() -> AccountCaps {
 }
 
 /// The store on disk under `dir`, so a second call is the same database after a restart.
-fn open(dir: &tempfile::TempDir) -> Arc<SqliteStore> {
-    let store = Arc::new(SqliteStore::open(dir.path().join("mail.db"), dir.path()).unwrap());
-    mail_store::testing::seed_account(&store, acct_account(), "me@example.test");
+async fn open(dir: &tempfile::TempDir) -> Arc<Store> {
+    let store = Arc::new(Store::open(&dir.path().join("mail.db")).await.unwrap());
+    seed::add(&store, &acct_account(), "me@example.test").await;
     store
 }
 
-fn engine(port: u16, store: Arc<SqliteStore>) -> AccountEngine<ImapBackend> {
+fn engine(port: u16, store: Arc<Store>) -> AccountEngine<ImapBackend> {
     let secrets = mail_core::secrets::Vault::in_memory();
     let password = Credential::Password(SecretText::new("s3cr3t".to_owned()));
     secrets
@@ -166,8 +167,14 @@ fn engine(port: u16, store: Arc<SqliteStore>) -> AccountEngine<ImapBackend> {
 }
 
 /// What `mail_app::folder::change` does: plan, apply here, queue for the server.
-fn request(store: &SqliteStore, port: u16, work: FolderWork) {
-    let folders = store.folders(acct_account()).unwrap();
+async fn request(store: &Store, port: u16, work: FolderWork) {
+    let mut write = store.write().await.unwrap();
+    let folders: Vec<Folder> = mail_store::folder::list(&mut write, &acct_account())
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|stored| stored.folder)
+        .collect();
     let applied = plan(
         &work,
         &FolderCtx {
@@ -180,27 +187,50 @@ fn request(store: &SqliteStore, port: u16, work: FolderWork) {
         },
     )
     .unwrap();
-    store
-        .apply(acct_account(), &applied.forward, jiff::Timestamp::now())
-        .unwrap();
-    store
-        .enqueue(
-            acct_account(),
-            applied.remote.unwrap(),
-            &applied.inverse,
-            now(),
-        )
-        .unwrap()
-        .expect("folder work is always queued");
+    mail_core::write::apply(
+        &mut write,
+        &acct_account(),
+        &applied.forward,
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap();
+    mail_core::write::enqueue(
+        &mut write,
+        &acct_account(),
+        applied.remote.unwrap(),
+        &applied.inverse,
+        None,
+        now(),
+    )
+    .await
+    .unwrap()
+    .expect("folder work is always queued");
+    write.commit().await.unwrap();
 }
 
-fn paths(store: &SqliteStore) -> Vec<String> {
-    store
-        .folders(acct_account())
-        .unwrap()
-        .into_iter()
-        .map(|f| f.path)
-        .collect()
+async fn paths(store: &Store) -> Vec<String> {
+    in_read!(store, |read| mail_store::folder::list(
+        &mut read,
+        &acct_account()
+    )
+    .await
+    .unwrap()
+    .into_iter()
+    .map(|stored| stored.folder.path)
+    .collect())
+}
+
+/// Whether nothing is queued for the account at `now`.
+async fn nothing_due(store: &Store) -> bool {
+    in_read!(store, |read| mail_store::outbox::due(
+        &mut read,
+        &acct_account(),
+        now()
+    )
+    .await
+    .unwrap()
+    .is_empty())
 }
 
 /// Made offline, sent after a restart, in modified UTF-7, and still there once the server's own
@@ -210,23 +240,24 @@ async fn a_folder_made_offline_reaches_the_server_after_a_restart() {
     let (port, heard) = serve("never").await;
     let dir = tempfile::tempdir().unwrap();
     {
-        let store = open(&dir);
+        let store = open(&dir).await;
         request(
             &store,
             port,
             FolderWork::Create {
                 path: "日本語".to_owned(),
             },
-        );
+        )
+        .await;
         assert_eq!(
-            paths(&store),
+            paths(&store).await,
             ["日本語"],
             "there at once, before any server"
         );
     }
 
     // The process ends; a new one opens the same database and drains what was left.
-    let store = open(&dir);
+    let store = open(&dir).await;
     let mut engine = engine(port, store.clone());
     let cancel = CancellationToken::new();
     let report = engine.drain_outbox(&cancel, now()).await.unwrap();
@@ -235,7 +266,7 @@ async fn a_folder_made_offline_reaches_the_server_after_a_restart() {
         heard.lock().unwrap().as_slice(),
         ["CREATE \"&ZeVnLIqe-\"", "SUBSCRIBE \"&ZeVnLIqe-\""]
     );
-    assert!(store.outbox_due(acct_account(), now()).unwrap().is_empty());
+    assert!(nothing_due(&store).await);
 
     let listed = engine.refresh_folders(&cancel, now()).await.unwrap();
     let names: Vec<(&str, Subscription)> = listed
@@ -256,22 +287,23 @@ async fn a_folder_made_offline_reaches_the_server_after_a_restart() {
 async fn a_folder_the_server_refuses_is_taken_back() {
     let (port, heard) = serve("Forbidden").await;
     let dir = tempfile::tempdir().unwrap();
-    let store = open(&dir);
+    let store = open(&dir).await;
     request(
         &store,
         port,
         FolderWork::Create {
             path: "Forbidden".to_owned(),
         },
-    );
-    assert_eq!(paths(&store), ["Forbidden"]);
+    )
+    .await;
+    assert_eq!(paths(&store).await, ["Forbidden"]);
 
     let mut engine = engine(port, store.clone());
     let cancel = CancellationToken::new();
     let report = engine.drain_outbox(&cancel, now()).await.unwrap();
 
-    assert_eq!(paths(&store), Vec::<String>::new(), "the undo ran");
-    assert!(store.outbox_due(acct_account(), now()).unwrap().is_empty());
+    assert_eq!(paths(&store).await, Vec::<String>::new(), "the undo ran");
+    assert!(nothing_due(&store).await);
     assert!(
         report
             .needs_attention

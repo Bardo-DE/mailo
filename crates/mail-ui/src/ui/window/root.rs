@@ -71,8 +71,7 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
     // The conversation and the labels, as the client keeps them read: the window reads no store.
     let every = mail_ui_kit::live::use_live(|| mail_core::client::query::Accounts);
     let read = mail_ui_kit::live::use_live(move || mail_core::client::query::Conversation(thread));
-    let shell = use_signal(|| {
-        let client = mail_ui_kit::live::client();
+    let mut shell = use_signal(|| {
         let mut shell = Shell {
             appearance: try_consume_context::<mail_ui_kit::view::Appearance>().unwrap_or_default(),
             keymap: try_consume_context::<mail_ui_kit::appearance::WindowDirs>()
@@ -83,12 +82,24 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
                 .value()
                 .map(|accounts| crate::ui::sidebar::known_labels(accounts))
                 .unwrap_or_default(),
-            accounts: client.compose().sending_accounts(),
             ..Shell::default()
         };
         // Opened as a click opens it: nothing consented to, nothing found.
         shell.open(thread);
         shell
+    });
+    // The accounts the From row can send from, read again when one comes or goes.
+    let sending = use_resource(move || {
+        let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::ACCOUNTS);
+        let client = mail_ui_kit::live::client();
+        async move { client.compose().sending_accounts().await }
+    });
+    use_effect(move || {
+        if let Some(accounts) = sending.read().clone()
+            && shell.peek().accounts != accounts
+        {
+            shell.write().accounts = accounts;
+        }
     });
     // The Spaces, read and never written: the first window owns the file.
     let spaces = use_signal(|| {
@@ -192,14 +203,18 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
                 on_thread(&client, shell, thread, action);
             }
             Shortcut::ToggleMute => {
-                mail_ui_kit::picks::mute_all(&client, shell, &[thread]);
+                spawn(async move {
+                    mail_ui_kit::picks::mute_all(&client, shell, &[thread]).await;
+                });
             }
             _ => {
                 // The same gesture the first window's keys make, over the one conversation
                 // there is: one undo, one toast.
                 let listed: Vec<ThreadSummary> =
                     conversation_of(&read.peek(), thread).into_iter().collect();
-                mail_ui_kit::picks::act_on_picked(&client, shell, action, &listed);
+                spawn(async move {
+                    mail_ui_kit::picks::act_on_picked(&client, shell, action, &listed).await;
+                });
             }
         }
     };

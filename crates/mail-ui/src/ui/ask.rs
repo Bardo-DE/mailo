@@ -2,8 +2,7 @@
 //! there, and what it does once shown.
 
 use dioxus::prelude::*;
-use mail_core::client::Client;
-use mail_domain::ThreadId;
+use mail_domain::{AccountId, ThreadId};
 use mail_ui_kit::motion::{Follow, tell};
 use mail_ui_kit::space::{Handle, SpaceId, Spaces};
 use mail_ui_kit::view::Shell;
@@ -28,12 +27,13 @@ impl Window {
     /// window was is remembered for the Space it leaves), then what it shows there. No switch
     /// when the window is already in a Space that shows the account, when none does, or while a
     /// Space's part is open (the UI kit refuses one then); it is then shown in the Space on screen.
-    pub fn arrive(self, ask: &dyn Ask) {
+    pub async fn arrive(self, ask: &dyn Ask) {
         let client = mail_ui_kit::live::client();
+        let account = ask.account(&client).await;
         let (chosen, current) = {
             let list = self.spaces.spaces();
             let list = list.peek();
-            (space_for(&list, &client, ask), list.current().id)
+            (space_for(&list, account.as_ref()), list.current().id)
         };
         if let Some(id) = chosen.filter(|id| *id != current) {
             #[expect(
@@ -64,7 +64,7 @@ pub fn show(ask: &dyn Ask, shell: &mut Shell) {
 }
 
 /// What `ask` does once shown: reply, archive, save a draft and compose.
-pub fn run(ask: &dyn Ask, window: Window) {
+pub async fn run(ask: &dyn Ask, window: Window) {
     match ask.kind() {
         // Logged: the one trace of what a click did to a window with no other way to ask it.
         Kind::Thread(thread) => {
@@ -73,16 +73,16 @@ pub fn run(ask: &dyn Ask, window: Window) {
         Kind::Inbox(account) => {
             log::info!(target: mail_ui_kit::TRACE, "opened the inbox of {account}");
         }
-        Kind::Reply(thread) => reply(thread, window),
-        Kind::Archive(thread) => archive(thread, window),
-        Kind::Mailto(link) => compose(link, window),
+        Kind::Reply(thread) => reply(thread, window).await,
+        Kind::Archive(thread) => archive(thread, window).await,
+        Kind::Mailto(link) => compose(link, window).await,
         Kind::Raise => {}
     }
 }
 
 /// From the account the conversation is in, with its newest message answered, as the Reply key
 /// does.
-fn reply(thread: ThreadId, window: Window) {
+async fn reply(thread: ThreadId, window: Window) {
     log::info!(target: mail_ui_kit::TRACE, "asked for a reply to {thread}");
     let client = mail_ui_kit::live::client();
     let writes = mail_ui_kit::ops::Writes::On(
@@ -93,33 +93,37 @@ fn reply(thread: ThreadId, window: Window) {
         clippy::let_underscore_must_use,
         reason = "`open_composer` says why not, in the log, itself"
     )]
-    let _ = mail_ui_kit::ops::open_composer(&client, window.shell, writes);
+    let _ = mail_ui_kit::ops::open_composer(&client, window.shell, writes).await;
 }
 
 /// As the window's own Archive does ([`mail_ui_kit::motion::act_kind`]): the row leaves, a toast
 /// says so and offers Undo, and ⌘Z takes it back. A conversation the client does not have is
 /// said in the same toast.
-fn archive(thread: ThreadId, window: Window) {
+async fn archive(thread: ThreadId, window: Window) {
     log::info!(target: mail_ui_kit::TRACE, "asked to archive {thread}");
     let client = mail_ui_kit::live::client();
-    if client.stored().thread(thread).is_err() {
+    if client.stored().thread(thread).await.is_err() {
         tell(errors::NOT_ARCHIVED.to_owned(), Follow::Nothing);
         return;
     }
-    mail_ui_kit::motion::act_kind(&client, window.shell, thread, mail_domain::OpKind::Archive);
+    mail_ui_kit::motion::act_kind(&client, window.shell, thread, mail_domain::OpKind::Archive).await;
 }
 
-/// The draft is saved first, then the composer opens on it.
-fn compose(link: &mail_ui_model::ask::Mailto, window: Window) {
+/// The draft is saved first, then the composer opens on it. The draft is read before the shell is
+/// written, so no write of the shell is held across the read.
+async fn compose(link: &mail_ui_model::ask::Mailto, window: Window) {
     let client = mail_ui_kit::live::client();
-    match link.draft(&client, jiff::Timestamp::now()) {
-        Ok(id) => {
-            let mut shell = window.shell;
-            if let Err(why) = shell.write().compose_id(&client, id) {
+    match link.draft(&client, jiff::Timestamp::now()).await {
+        Ok(id) => match client.stored().draft(id).await {
+            Ok(draft) => {
+                let mut shell = window.shell;
+                shell.write().compose(&draft);
+            }
+            Err(why) => {
                 log::warn!("compose: {why}");
                 tell(errors::mailto_not_opened(&why.to_string()), Follow::Nothing);
             }
-        }
+        },
         Err(why) => {
             log::warn!("{why}");
             tell(errors::mailto_not_opened(&why), Follow::Nothing);
@@ -154,8 +158,8 @@ fn select_inbox(shell: &mut Shell) {
 /// the first in order that does ([`mail_ui_kit::space::holding`]). `None` keeps the window in the
 /// Space it is in, which is what happens when no Space shows the account: the conversation still
 /// opens in the reader there, over that Space's Inbox, whose list does not have its row.
-pub(in crate::ui) fn space_for(spaces: &Spaces, client: &Client, ask: &dyn Ask) -> Option<SpaceId> {
-    mail_ui_kit::space::holding(spaces, &ask.account(client)?)
+pub(in crate::ui) fn space_for(spaces: &Spaces, account: Option<&AccountId>) -> Option<SpaceId> {
+    mail_ui_kit::space::holding(spaces, account?)
 }
 
 #[cfg(test)]

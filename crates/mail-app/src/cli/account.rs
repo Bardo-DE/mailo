@@ -4,41 +4,55 @@
 //! Without `--yes` nothing is removed and the run fails, so a script that forgot it does not read
 //! a removal into a success. The words are the window's sheet's, said for a terminal.
 
-use super::{Consent, account_named};
+use super::{Consent, account_named, accounts_of};
 use mail_core::account::{Added, Listed, Readiness};
-use mail_core::{Mail, SqliteStore, Store};
+use mail_core::{Mail, Store};
 use mail_domain::presets::PasswordWarning;
 use mail_domain::{AccountPlan, Incoming, LeaveOnServer, OAuthIssuer, SaslMech};
 use mail_logic::account::{ClientRecord, GraphSetup, MicrosoftRoute, Outcome};
 
 /// Remove the account at `address`, or say what removing it would take.
-pub(super) fn remove(mail: &Mail, address: &str, consent: Consent) -> Result<String, String> {
-    let store: &SqliteStore = mail.store();
-    let id = account_named(store, address)?;
+pub(super) async fn remove(
+    mail: &Mail,
+    address: &str,
+    consent: Consent,
+) -> Result<String, String> {
+    let store: &Store = mail.store();
+    let id = account_named(store, address).await?;
     match consent {
         Consent::Ask => {
-            let held = store.offline(id).map_or(0, |offline| offline.messages);
-            let incoming = plan_of(store, address).map(|plan| plan.incoming);
+            let held = held_by(store, id, address).await;
+            let incoming = plan_of(store, address).await.map(|plan| plan.incoming);
             Err(asking(address, held, incoming.as_ref()))
         }
         Consent::Given => {
-            let removed = mail_os::process::block_on(mail.accounts().remove(id.clone()))
+            let removed = mail
+                .accounts()
+                .remove(id.clone())
+                .await
                 .map_err(|e| e.to_string())?;
-            Ok(format!(
-                "removed {} and {} of stored mail\n",
-                removed.address,
-                mail_domain::human_size(removed.freed.bytes)
-            ))
+            Ok(format!("removed {}\n", removed.address))
         }
     }
 }
 
-fn plan_of(store: &SqliteStore, address: &str) -> Option<AccountPlan> {
-    store
-        .account_by_address(&address.to_lowercase())
-        .ok()??
-        .plan
-        .ok()
+/// How many messages the account at `address` holds here; none when that cannot be read.
+async fn held_by(store: &Store, id: mail_domain::AccountId, address: &str) -> u64 {
+    let Ok(mut read) = store.read().await else {
+        return 0;
+    };
+    mail_core::offline::standing(None, &mut read, &[(id, address.to_owned())], Some(address), None)
+        .await
+        .map_or(0, |standing| {
+            standing.first().map_or(0, |one| one.counted.messages)
+        })
+}
+
+async fn plan_of(store: &Store, address: &str) -> Option<AccountPlan> {
+    accounts_of(store)
+        .await
+        .and_then(|accounts| accounts.by_address(&address.to_lowercase()).cloned())
+        .map(|account| account.plan)
 }
 
 /// What removing `address`, which holds `held` messages here, would take, and how to go on.

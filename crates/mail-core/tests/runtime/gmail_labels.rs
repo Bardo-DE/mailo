@@ -4,11 +4,11 @@
 //! rows; neither can prove they meet, because the boundary forbids `mail-proto` from knowing
 //! what a store is. This is the only crate that may hold both.
 
-use crate::fixture::{acct_account, now, store};
+use crate::fixture::{acct_account, inbox, now, store};
+use mail_core::fixtures::{in_read, in_write};
 use mail_domain::*;
 use mail_proto::backend::{Authenticate, ImapBackend};
 use mail_proto::{Backend, ImapAuth, ImapCommand, ImapSession, IoReady, Progress, ProtoOutcome};
-use mail_store::Store;
 
 fn gmail_caps() -> AccountCaps {
     AccountCaps {
@@ -77,12 +77,17 @@ pub(crate) fn survey(responses: &[&str]) -> Ingest {
     }
 }
 
-#[test]
-fn a_label_on_the_wire_becomes_a_label_you_can_search_for() {
-    let (store, _dir) = store();
+#[tokio::test]
+async fn a_label_on_the_wire_becomes_a_label_you_can_search_for() {
+    let (_dir, store) = store().await;
+    mail_core::runtime::pass::hold_folder(&store, &inbox())
+        .await
+        .unwrap();
 
     // A message already held, as the header pass would have left it.
-    let raw = store.blobs().put(b"raw").unwrap();
+    let raw = in_write!(store, |write| mail_store::blob::put(&mut write, b"raw")
+        .await
+        .unwrap());
     let message = Message {
         id: MessageId::generate(),
         thread: ThreadId::generate(),
@@ -110,38 +115,40 @@ fn a_label_on_the_wire_becomes_a_label_you_can_search_for() {
         attachments: vec![],
     };
     let thread = message.thread;
-    store
-        .ingest(
-            acct_account(),
-            Ingest {
-                mailbox: MailboxRef {
-                    account: acct_account(),
-                    path: "INBOX".to_owned(),
-                },
-                validity: UidValidity::Same,
-                cursor: None,
-                messages: vec![Fetched {
-                    remote: RemoteRef::Imap {
-                        mailbox: "INBOX".to_owned(),
-                        uidvalidity: 1,
-                        uid: 42,
-                    },
-                    key: message.key.clone(),
-                    raw,
-                    message,
-                }],
-                flags: vec![],
-                flag_colors: Vec::new(),
-                labels: vec![],
-                label_names: Vec::new(),
-                provider_threads: Vec::new(),
-                gone: vec![],
+    mail_core::write::ingest(
+        &store,
+        &acct_account(),
+        Ingest {
+            mailbox: MailboxRef {
+                account: acct_account(),
+                path: "INBOX".to_owned(),
             },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
+            validity: UidValidity::Same,
+            cursor: None,
+            messages: vec![Fetched {
+                remote: RemoteRef::Imap {
+                    mailbox: "INBOX".to_owned(),
+                    uidvalidity: 1,
+                    uid: 42,
+                },
+                key: message.key.clone(),
+                raw,
+                message,
+            }],
+            flags: vec![],
+            flag_colors: Vec::new(),
+            labels: vec![],
+            label_names: Vec::new(),
+            provider_threads: Vec::new(),
+            gone: vec![],
+        },
+        &[],
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap();
 
-    // Now the survey, speaking Gmail.
+    // The survey, speaking Gmail.
     let ingest = survey(&[
         "* OK Gimap ready\r\n",
         "a001 OK authenticated\r\n",
@@ -155,41 +162,42 @@ fn a_label_on_the_wire_becomes_a_label_you_can_search_for() {
         "the survey carried no labels: {ingest:?}"
     );
 
-    store
-        .ingest(acct_account(), ingest, jiff::Timestamp::now())
+    mail_core::write::ingest(&store, &acct_account(), ingest, &[], jiff::Timestamp::now())
+        .await
         .unwrap();
 
     // And it is findable by the thing the user typed.
-    let travel = store
-        .labels(acct_account())
-        .unwrap()
-        .into_iter()
+    let labels = in_read!(store, |read| mail_store::label::list(
+        &mut read,
+        &acct_account()
+    )
+    .await
+    .unwrap());
+    let travel = labels
+        .iter()
         .find(|l| l.name == "travel")
         .expect("the label reached the store");
-    let found = store
-        .threads(
-            &Query {
-                filter: Filter::HasLabel(travel.id),
-                sort: Sort {
-                    property: Property::Date,
-                    dir: SortDir::Desc,
-                },
-                page: PageReq {
-                    after: None,
-                    limit: 10,
-                },
-            },
-            now(),
-        )
-        .unwrap();
+    let query = Query {
+        filter: Filter::HasLabel(travel.id),
+        sort: Sort {
+            property: Property::Date,
+            dir: SortDir::Desc,
+        },
+        page: PageReq {
+            after: None,
+            limit: 10,
+        },
+    };
+    let found = in_read!(store, |read| mail_core::read::threads(
+        &mut read,
+        &query,
+        now()
+    )
+    .await
+    .unwrap());
     assert_eq!(found.items.len(), 1, "not findable by its label");
     assert_eq!(found.items[0].id, thread);
 
     // And `\Inbox` did not become one.
-    assert_eq!(
-        store.labels(acct_account()).unwrap().len(),
-        1,
-        "a system name became a label: {:?}",
-        store.labels(acct_account()).unwrap()
-    );
+    assert_eq!(labels.len(), 1, "a system name became a label: {labels:?}");
 }

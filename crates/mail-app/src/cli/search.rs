@@ -6,7 +6,7 @@
 
 use super::render_list;
 use jiff::Timestamp;
-use mail_core::SqliteStore;
+use mail_core::Store;
 use mail_domain::ThreadSummary;
 
 /// The column a top result is marked in. Every other line has as many spaces there, so the
@@ -18,26 +18,32 @@ const NOT_TOP: &str = "    ";
 ///
 /// `label` resolves `label:`, which is the one operator that needs the store. An invalid
 /// `re:/pattern/` is the `regex` crate's own message, printed rather than failed on.
-pub(super) fn search(
-    store: &SqliteStore,
+pub(super) async fn search(
+    store: &Store,
     needle: &str,
     limit: u32,
-    label: &dyn mail_logic::query::Names,
+    label: &(dyn mail_logic::query::Names + Sync),
     now: Timestamp,
     clock: mail_logic::when::HourCycle,
 ) -> String {
+    let mut read = match store.read().await {
+        Ok(read) => read,
+        Err(why) => return format!("{why}\n"),
+    };
     let take = usize::try_from(limit).unwrap_or(usize::MAX);
     // Asked for the top results' worth more, so removing them still leaves `limit` rows.
     let page = mail_logic::search::first(take.saturating_add(mail_logic::search::TOP_LIMIT));
     let searched = match mail_logic::search::search_list(
         needle,
-        &mail_core::search::StoreSource(store),
+        &mut mail_core::search::StoreSource(&mut read),
         &mail_logic::search::Affinity::default(),
         &jiff::tz::TimeZone::system(),
         label,
         page,
         now,
-    ) {
+    )
+    .await
+    {
         Ok(searched) => searched,
         Err(message) => return format!("{message}\n"),
     };

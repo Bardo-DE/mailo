@@ -60,9 +60,11 @@ pub(super) fn HeldPage(
                             },
                             // A refusal is said in the toast; the message stays as it was.
                             onclick: on_primary(move || {
-                                if super::cancel_scheduled(shell, id).is_ok() {
-                                    on_cancelled.call(());
-                                }
+                                spawn(async move {
+                                    if super::cancel_scheduled(shell, id).await.is_ok() {
+                                        on_cancelled.call(());
+                                    }
+                                });
                             }),
                         }
                     },

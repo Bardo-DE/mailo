@@ -330,54 +330,62 @@ pub fn LabelMenu(
             oninput: move |value: String| typed.set(value),
             onpick: move |key: String| {
                 let client = crate::live::client();
+                let account = account.clone();
+                let summary = summary.clone();
                 // A label is one account's, so a picked row on another account is left alone.
                 let picked = with_selection(shell, id);
-                let targets: Vec<ThreadId> = picked
-                    .into_iter()
-                    .filter(|thread| {
-                        *thread == id
-                            || crate::move_to::account_of(&client, *thread) == Some(account.clone())
-                    })
-                    .collect();
-                if let Some(name) = key.strip_prefix("create:") {
-                    // Made off the thread that draws, and put on the conversations once it is.
-                    let keep = mail_core::client::act::Keep::Label {
-                        account: account.clone(),
-                        name: name.to_owned(),
-                    };
-                    crate::motion::keep(keep, move |made| {
-                        let Ok(Some(created)) = made else {
-                            crate::motion::tell(
-                                copy::errors::LABEL_NOT_MADE.to_owned(),
-                                crate::motion::Follow::Nothing,
-                            );
-                            return;
-                        };
-                        let ops = targets
-                            .into_iter()
-                            .map(|thread| (thread, Op::Label(created, Membership::In)))
-                            .collect();
-                        act_all(&crate::live::client(), shell, ops);
-                    });
+                if key.starts_with("create:") {
                     done();
-                    return;
                 }
-                let Some(which) = shell
-                    .read()
-                    .labels
-                    .iter()
-                    .find(|(_, id)| id.to_string() == key)
-                    .map(|(_, id)| *id)
-                else {
-                    return;
-                };
-                if targets.len() > 1 {
-                    label_all(&client, shell, &targets, which);
-                    return;
-                }
-                let on = summary.labels.contains(&which);
-                let wanted = if on { Membership::Out } else { Membership::In };
-                act(&client, shell, id, Op::Label(which, wanted));
+                spawn(async move {
+                    let mut targets: Vec<ThreadId> = Vec::with_capacity(picked.len());
+                    for thread in picked {
+                        if thread == id
+                            || crate::move_to::account_of(&client, thread).await
+                                == Some(account.clone())
+                        {
+                            targets.push(thread);
+                        }
+                    }
+                    if let Some(name) = key.strip_prefix("create:") {
+                        // Made off the thread that draws, and put on the conversations once it is.
+                        let keep = mail_core::client::act::Keep::Label {
+                            account: account.clone(),
+                            name: name.to_owned(),
+                        };
+                        crate::motion::keep(keep, move |made| {
+                            let Ok(Some(created)) = made else {
+                                crate::motion::tell(
+                                    copy::errors::LABEL_NOT_MADE.to_owned(),
+                                    crate::motion::Follow::Nothing,
+                                );
+                                return;
+                            };
+                            let ops = targets
+                                .into_iter()
+                                .map(|thread| (thread, Op::Label(created, Membership::In)))
+                                .collect();
+                            act_all(&crate::live::client(), shell, ops);
+                        });
+                        return;
+                    }
+                    let Some(which) = shell
+                        .read()
+                        .labels
+                        .iter()
+                        .find(|(_, id)| id.to_string() == key)
+                        .map(|(_, id)| *id)
+                    else {
+                        return;
+                    };
+                    if targets.len() > 1 {
+                        label_all(&client, shell, &targets, which).await;
+                        return;
+                    }
+                    let on = summary.labels.contains(&which);
+                    let wanted = if on { Membership::Out } else { Membership::In };
+                    act(&client, shell, id, Op::Label(which, wanted));
+                });
             },
             onclose: move |()| done(),
         }

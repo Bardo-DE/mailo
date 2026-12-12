@@ -26,10 +26,12 @@ pub const EXPORT_NAME: &str = "contacts.vcf";
 /// The best [`SUGGESTED`] people for `typed`, best first: the client's autocomplete, which never
 /// offers the user's own addresses or a no-reply sender they have not written to. Empty `typed`
 /// is the top of the book. A client that cannot answer suggests nobody.
-pub fn suggest(client: &Client, typed: &str) -> Vec<Person> {
+pub async fn suggest(client: &Client, typed: &str) -> Vec<Person> {
     client
         .stored()
         .contacts_matching(typed.trim(), SUGGESTED)
+        .await
+        // A client that cannot answer suggests nobody, as the doc says.
         .unwrap_or_default()
         .iter()
         .map(person_of)
@@ -38,20 +40,22 @@ pub fn suggest(client: &Client, typed: &str) -> Vec<Person> {
 
 /// Name `address` by hand, adding it to the book if it was not there. The entry becomes the
 /// user's: mail never renames it again. An empty name keeps whatever name it has.
-pub fn name(client: &Client, address: &str, name: &str) -> Result<Contact, String> {
+pub async fn name(client: &Client, address: &str, name: &str) -> Result<Contact, String> {
     let name = name.trim();
     client
         .stored()
         .put_contact(address, (!name.is_empty()).then_some(name), &Origin::Manual)
+        .await
         .map_err(|e| e.to_string())
 }
 
 /// Read a vCard file's bytes into the book, as `mailo contacts import` does. The answer is a
 /// sentence for the toast.
-pub fn import(client: &Client, bytes: &[u8]) -> Result<String, String> {
+pub async fn import(client: &Client, bytes: &[u8]) -> Result<String, String> {
     client
         .book()
         .import(bytes)
+        .await
         .map(|done| {
             mail_os::said::contacts::imported(&done)
                 .trim()
@@ -62,8 +66,8 @@ pub fn import(client: &Client, bytes: &[u8]) -> Result<String, String> {
 
 /// Write the book as vCard 4.0 into `dir`, beside anything already there, as
 /// `mailo contacts export` writes it. Returns the file written.
-pub fn export(client: &Client, dir: &Path) -> Result<PathBuf, String> {
-    let text = client.book().export()?;
+pub async fn export(client: &Client, dir: &Path) -> Result<PathBuf, String> {
+    let text = client.book().export().await?;
     mail_core::client::attach::write_new(dir, EXPORT_NAME, text.as_bytes()).map_err(String::from)
 }
 
@@ -90,48 +94,50 @@ fn group_error(error: GroupError) -> String {
 
 /// Every card with a word of its name or an address beginning each word of `filter`, by name.
 /// A client that cannot answer lists nobody.
-pub fn cards(client: &Client, filter: &str) -> Vec<PersonCard> {
-    client.people().listed(filter).unwrap_or_else(|why| {
+pub async fn cards(client: &Client, filter: &str) -> Vec<PersonCard> {
+    client.people().listed(filter).await.unwrap_or_else(|why| {
         log::warn!("the cards could not be read: {why}");
         Vec::new()
     })
 }
 
 /// One card, `None` when it is gone.
-pub fn card(client: &Client, id: &CardId) -> Option<PersonCard> {
-    client.stored().card(id).unwrap_or_else(|why| {
+pub async fn card(client: &Client, id: &CardId) -> Option<PersonCard> {
+    client.stored().card(id).await.unwrap_or_else(|why| {
         log::warn!("a card could not be read: {why}");
         None
     })
 }
 
 /// What `id`'s card says, for its page; an empty card's details when it is gone.
-pub fn details(client: &Client, id: &CardId) -> Details {
+pub async fn details(client: &Client, id: &CardId) -> Details {
     card(client, id)
+        .await
         .map(|card| people::details(&card))
+        // A card that is gone has empty details, as the doc says.
         .unwrap_or_default()
 }
 
 /// Keep `details` as `id`'s card, or as a new card when there is no `id`.
-pub fn keep_card(
+pub async fn keep_card(
     client: &Client,
     id: Option<&CardId>,
     details: &Details,
 ) -> Result<PersonCard, String> {
     match id {
-        Some(id) => client.people().save(id, details),
-        None => client.people().create(details),
+        Some(id) => client.people().save(id, details).await,
+        None => client.people().create(details).await,
     }
     .map_err(person_error)
 }
 
 /// Delete a card made here.
-pub fn forget_card(client: &Client, id: &CardId) -> Result<(), String> {
-    client.people().forget(id).map_err(person_error)
+pub async fn forget_card(client: &Client, id: &CardId) -> Result<(), String> {
+    client.people().forget(id).await.map_err(person_error)
 }
 
 /// Add to Contacts: the sender's card, new or already there, and what to say about it.
-pub fn add_sender(
+pub async fn add_sender(
     client: &Client,
     address: &str,
     in_mail: &str,
@@ -139,6 +145,7 @@ pub fn add_sender(
     match client
         .people()
         .add_sender(address, in_mail)
+        .await
         .map_err(person_error)?
     {
         Added::New(card) => Ok((
@@ -150,10 +157,11 @@ pub fn add_sender(
 }
 
 /// The card listing `address`, when one does.
-pub fn card_of(client: &Client, address: &str) -> Option<CardId> {
+pub async fn card_of(client: &Client, address: &str) -> Option<CardId> {
     client
         .stored()
         .card_of(address)
+        .await
         .unwrap_or_else(|why| {
             log::warn!("a sender's card could not be read: {why}");
             None
@@ -162,69 +170,73 @@ pub fn card_of(client: &Client, address: &str) -> Option<CardId> {
 }
 
 /// The photo a card holds for `address`, as a `data:` URL.
-pub fn photo(client: &Client, address: &str) -> Option<String> {
-    client.people().photo_of(address)
+pub async fn photo(client: &Client, address: &str) -> Option<String> {
+    client.people().photo_of(address).await
 }
 
 /// Every group, by name. A client that cannot answer lists none.
-pub fn every_group(client: &Client) -> Vec<Group> {
-    client.contacts_groups().listed("").unwrap_or_else(|why| {
+pub async fn every_group(client: &Client) -> Vec<Group> {
+    client.contacts_groups().listed("").await.unwrap_or_else(|why| {
         log::warn!("the groups could not be read: {why}");
         Vec::new()
     })
 }
 
 /// One group, `None` when it is gone.
-pub fn group(client: &Client, id: &GroupId) -> Option<Group> {
-    client.stored().group(id).unwrap_or_else(|why| {
+pub async fn group(client: &Client, id: &GroupId) -> Option<Group> {
+    client.stored().group(id).await.unwrap_or_else(|why| {
         log::warn!("a group could not be read: {why}");
         None
     })
 }
 
 /// A new group of nobody, called `name`.
-pub fn new_group(client: &Client, name: &str) -> Result<Group, String> {
-    client.contacts_groups().create(name).map_err(group_error)
+pub async fn new_group(client: &Client, name: &str) -> Result<Group, String> {
+    client.contacts_groups().create(name).await.map_err(group_error)
 }
 
 /// Call the group `id` `name`.
-pub fn rename_group(client: &Client, id: &GroupId, name: &str) -> Result<(), String> {
+pub async fn rename_group(client: &Client, id: &GroupId, name: &str) -> Result<(), String> {
     client
         .contacts_groups()
         .rename(id, name)
+        .await
         .map(drop)
         .map_err(group_error)
 }
 
 /// Add `typed`, one address or several, to the group `id`.
-pub fn add_members(client: &Client, id: &GroupId, typed: &str) -> Result<(), String> {
+pub async fn add_members(client: &Client, id: &GroupId, typed: &str) -> Result<(), String> {
     client
         .contacts_groups()
         .add(id, typed)
+        .await
         .map(drop)
         .map_err(group_error)
 }
 
 /// Take the member written `uri` out of the group `id`.
-pub fn remove_member(client: &Client, id: &GroupId, uri: &str) -> Result<(), String> {
+pub async fn remove_member(client: &Client, id: &GroupId, uri: &str) -> Result<(), String> {
     client
         .contacts_groups()
         .remove(id, uri)
+        .await
         .map(drop)
         .map_err(group_error)
 }
 
 /// Delete a group made here.
-pub fn forget_group(client: &Client, id: &GroupId) -> Result<(), String> {
-    client.contacts_groups().forget(id).map_err(group_error)
+pub async fn forget_group(client: &Client, id: &GroupId) -> Result<(), String> {
+    client.contacts_groups().forget(id).await.map_err(group_error)
 }
 
 /// Each member of `group` as written, with what to call it: the person it names, the addresses,
 /// or the member itself when it names nobody known.
-pub fn members(client: &Client, group: &Group) -> Vec<(String, String)> {
+pub async fn members(client: &Client, group: &Group) -> Vec<(String, String)> {
     client
         .contacts_groups()
         .members(group)
+        .await
         .into_iter()
         .map(|(uri, labelled)| {
             let said = match labelled {

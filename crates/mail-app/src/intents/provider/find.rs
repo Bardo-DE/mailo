@@ -1,12 +1,12 @@
 //! Finding and reading: search, a conversation's text, and a conversation's preview.
 
-use super::{Provider, outcome};
+use super::{Provider, failed, outcome};
 use crate::intents::wire::{
     AppRefusal, EntityId, EntityRef, Hit, Invocation, Label, Labelled, Outcome, Output, Preview,
     Snip, Target,
 };
 use jiff::tz::TimeZone;
-use mail_core::{SqliteStore, Store};
+use mail_core::Store;
 use mail_domain::app::DESKTOP_ID;
 use mail_domain::{Address, Message, ThreadId, ThreadSummary};
 use mail_logic::when::{HourCycle, Stamp, stamp};
@@ -60,19 +60,21 @@ fn entity_of(summary: &ThreadSummary, space: &str, hours: HourCycle) -> EntityRe
 impl Provider {
     /// The conversations `text` finds, in mailo's own search language: the top results first,
     /// then the rest, newest first.
-    fn found(&self, text: &str) -> Result<Vec<ThreadSummary>, AppRefusal> {
-        let labels = mail_core::query::known_labels(&self.store);
+    async fn found(&self, text: &str) -> Result<Vec<ThreadSummary>, AppRefusal> {
+        let mut read = self.store.read().await.map_err(failed)?;
+        let labels = mail_core::query::known_labels(&mut read).await;
         let named = mail_logic::query::named(&labels);
         let searched = mail_logic::search::search_list(
             text,
-            &mail_core::search::StoreSource(self.store.as_ref()),
+            &mut mail_core::search::StoreSource(&mut read),
             &mail_logic::search::Affinity::default(),
             &TimeZone::system(),
             &named,
             mail_logic::search::first(LIMIT.saturating_add(mail_logic::search::TOP_LIMIT)),
             self.clock.now(),
         )
-        .map_err(|why| AppRefusal::Failed(why.to_string()))?;
+        .await
+        .map_err(failed)?;
         let top: Vec<ThreadSummary> = searched.top.into_iter().map(|(found, _)| found).collect();
         let rest: Vec<ThreadSummary> = searched
             .rows
@@ -83,8 +85,10 @@ impl Provider {
     }
 
     /// `Search`: the live search of a kind mailo does not index.
-    pub(super) fn search_hits(&self, text: &str) -> Vec<Hit> {
+    pub(super) async fn search_hits(&self, text: &str) -> Vec<Hit> {
         self.found(text)
+            .await
+            // A search that fails answers with no hits, as a search of nothing does.
             .unwrap_or_default()
             .iter()
             .map(|summary| Hit {
@@ -95,13 +99,17 @@ impl Provider {
     }
 
     /// The action: the same search, answered as the ids found.
-    pub(super) fn search_action(&self, invocation: &Invocation) -> Result<Outcome, AppRefusal> {
+    pub(super) async fn search_action(
+        &self,
+        invocation: &Invocation,
+    ) -> Result<Outcome, AppRefusal> {
         let query = invocation.text("query").ok_or(AppRefusal::NeedsParam {
             param: "query".to_owned(),
             options: Vec::new(),
         })?;
         let ids: Vec<EntityId> = self
-            .found(query)?
+            .found(query)
+            .await?
             .iter()
             .map(|summary| thread_id(summary.id))
             .collect();
@@ -118,15 +126,16 @@ impl Provider {
     }
 
     /// A conversation's messages as text, oldest first, as many as fit.
-    pub(super) fn read(&self, invocation: &Invocation) -> Result<Outcome, AppRefusal> {
+    pub(super) async fn read(&self, invocation: &Invocation) -> Result<Outcome, AppRefusal> {
         let Target::Entities(named) = &invocation.target else {
             return Err(AppRefusal::Unsupported);
         };
         let [id] = named.as_slice() else {
             return Err(AppRefusal::Unsupported);
         };
-        let (thread, _) = self.loaded(id)?;
+        let (thread, _) = self.loaded(id).await?;
         let text: String = thread_text(&self.store, &thread, self.hours)
+            .await
             .chars()
             .take(READ)
             .collect();
@@ -139,43 +148,40 @@ impl Provider {
 
     /// `mail.thread.open`: show the conversation in mailo's window. The launcher's Enter on a
     /// mail hit; it answers nothing, the window is the answer.
-    pub(super) fn open(&self, invocation: &Invocation) -> Result<Outcome, AppRefusal> {
+    pub(super) async fn open(&self, invocation: &Invocation) -> Result<Outcome, AppRefusal> {
         let Target::Entities(named) = &invocation.target else {
             return Err(AppRefusal::Unsupported);
         };
         let [id] = named.as_slice() else {
             return Err(AppRefusal::Unsupported);
         };
-        let (_, thread) = self.loaded(id)?;
+        let (_, thread) = self.loaded(id).await?;
         (self.opener.0)(&ask::Thread(thread), invocation.activation.as_deref())
             .map_err(AppRefusal::Failed)?;
         Ok(outcome(None, None, None))
     }
 
     /// The thread an entity names, with its messages, or why not.
-    fn loaded(&self, id: &EntityId) -> Result<(mail_domain::Thread, ThreadId), AppRefusal> {
+    async fn loaded(&self, id: &EntityId) -> Result<(mail_domain::Thread, ThreadId), AppRefusal> {
         let thread = match (id.kind.as_str(), id.key.parse()) {
             ("mail.thread", Ok(key)) => ThreadId::from_uuid(key),
             _ => return Err(AppRefusal::NotFound(id.clone())),
         };
-        self.store
-            .thread(thread)
+        let mut read = self.store.read().await.map_err(failed)?;
+        mail_core::read::thread(&mut read, thread)
+            .await
+            .map_err(failed)?
             .map(|loaded| (loaded, thread))
-            .map_err(|_| AppRefusal::NotFound(id.clone()))
+            .ok_or_else(|| AppRefusal::NotFound(id.clone()))
     }
 
     /// What `Preview` shows for a conversation: its subject and its newest messages.
-    pub(super) fn preview_of(&self, id: &EntityId) -> Preview {
-        let Ok((thread, _)) = self.loaded(id) else {
+    pub(super) async fn preview_of(&self, id: &EntityId) -> Preview {
+        let Ok((thread, _)) = self.loaded(id).await else {
             return Preview::None;
         };
-        let newest: Vec<Message> = thread
-            .messages
-            .iter()
-            .rev()
-            .take(5)
-            .filter_map(|id| self.store.message(*id).ok())
-            .collect();
+        let newest: Vec<Message> =
+            messages_of(&self.store, thread.messages.iter().rev().take(5).copied()).await;
         Preview::Thread {
             subject: third_party(thread.summary.subject.clone(), SPACE),
             messages: newest
@@ -200,26 +206,43 @@ impl Provider {
     }
 }
 
-/// The messages of `thread` as one text: who, when, then the words.
-fn thread_text(store: &SqliteStore, thread: &mail_domain::Thread, hours: HourCycle) -> String {
-    let mut out = format!("{}\n", thread.summary.subject);
-    for id in &thread.messages {
-        let Ok(message) = store.message(*id) else {
-            continue;
-        };
-        let sender = match &message.from {
-            Some(from) => format!("{} <{}>", from.name.as_deref().unwrap_or(""), from.email),
-            None => mail_ui_model::copy::empty::NO_SENDER.to_owned(),
-        };
-        out.push_str(&format!(
-            "\n--- {}  {}\n{}\n",
-            sender,
-            stamp(message.date, &TimeZone::system(), Stamp::Full, hours),
-            message
-                .body
-                .text()
-                .map_or("(body not fetched yet)", str::trim_end),
-        ));
+/// The messages `ids` name, in their order; one that cannot be read is left out.
+async fn messages_of(
+    store: &Store,
+    ids: impl IntoIterator<Item = mail_domain::MessageId>,
+) -> Vec<Message> {
+    let Ok(mut read) = store.read().await else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    for id in ids {
+        if let Ok(Some(message)) = mail_core::read::message(&mut read, id).await {
+            found.push(message);
+        }
     }
-    out
+    found
+}
+
+/// The messages of `thread` as one text: who, when, then the words.
+async fn thread_text(store: &Store, thread: &mail_domain::Thread, hours: HourCycle) -> String {
+    let heading = format!("{}\n", thread.summary.subject);
+    messages_of(store, thread.messages.iter().copied())
+        .await
+        .iter()
+        .fold(heading, |mut out, message| {
+            let sender = match &message.from {
+                Some(from) => format!("{} <{}>", from.name.as_deref().unwrap_or(""), from.email),
+                None => mail_ui_model::copy::empty::NO_SENDER.to_owned(),
+            };
+            out.push_str(&format!(
+                "\n--- {}  {}\n{}\n",
+                sender,
+                stamp(message.date, &TimeZone::system(), Stamp::Full, hours),
+                message
+                    .body
+                    .text()
+                    .map_or("(body not fetched yet)", str::trim_end),
+            ));
+            out
+        })
 }

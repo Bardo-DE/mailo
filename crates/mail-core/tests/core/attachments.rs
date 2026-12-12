@@ -5,15 +5,16 @@
 //! authorized_keys` is a well-formed attachment name. Everything here is about the difference
 //! between what a message claims and what gets written.
 
-use crate::support::{account, store};
-use mail_core::CoreError;
+use crate::support::{account, edit_messages, store};
 use mail_core::attach;
+use mail_core::fixtures::{in_read, in_write, seed};
+use mail_core::{CoreError, Store};
 use mail_domain::*;
-use mail_store::{SqliteStore, Store};
+use mail_store::message as stored;
 
 /// A message carrying one attachment with the name a sender chose.
-fn with_attachment(store: &SqliteStore, claimed: &str, bytes: &[u8]) -> MessageId {
-    ingested(store, claimed, bytes, b"raw", Here::Whole)
+async fn with_attachment(store: &Store, claimed: &str, bytes: &[u8]) -> MessageId {
+    ingested(store, claimed, bytes, b"raw", Here::Whole).await
 }
 
 /// How much of a message the fixture stores.
@@ -25,100 +26,60 @@ enum Here {
 
 /// The fixture's message as first stored: its bytes `sent`, and its body as `here` says. A
 /// stored body is never replaced by an upsert, so a test that needs other bytes starts here.
-fn ingested(
-    store: &SqliteStore,
+async fn ingested(
+    store: &Store,
     claimed: &str,
     bytes: &[u8],
     sent: &[u8],
     here: Here,
 ) -> MessageId {
-    let raw = store.blobs().put(sent).unwrap();
-    let blob = store.blobs().put(bytes).unwrap();
-    let id = MessageId::generate();
-    let message = Message {
-        id,
-        thread: ThreadId::generate(),
-        account: account(),
-        key: MessageKey::Rfc(
-            mail_domain::RfcMessageId::parse(&format!("{}@example.test", uuid::Uuid::new_v4()))
-                .unwrap(),
-        ),
+    let (raw, held) = in_write!(store, |write| (
+        mail_store::blob::put(&mut write, sent).await.unwrap(),
+        mail_store::blob::put(&mut write, bytes).await.unwrap(),
+    ));
+    let thread = seed::bare_thread(store, &account()).await;
+    let rfc = seed::rfc(&format!("{}@example.test", uuid::Uuid::new_v4()));
+    let record = stored::Record {
+        key: MessageKey::Rfc(rfc.clone()),
+        rfc_message_id: Some(rfc),
         date: jiff::Timestamp::now(),
-        from: Some(Address {
-            name: None,
-            email: "sender@example.test".parse().unwrap(),
-        }),
-        reply_to: vec![],
+        from: Some(seed::person("sender@example.test")),
         to: vec![],
-        cc: vec![],
-        bcc: vec![],
         subject: "here you go".to_owned(),
-        in_reply_to: None,
-        references: vec![],
-        rfc_message_id: None,
-        read: ReadState::Unread,
-        star: Star::Unstarred,
-        flag: mail_domain::Hue::Red,
-        mailbox: MailboxRole::Inbox,
-        labels: vec![],
         body: match here {
-            Here::Whole => Body::Present {
+            Here::Whole => stored::Body::Whole {
                 text: Some("see attached".to_owned()),
                 raw,
             },
-            Here::HeadersOnly => Body::Absent,
+            Here::HeadersOnly => stored::Body::Headers,
         },
-        attachments: vec![Attachment {
-            name: claimed.to_owned(),
-            mime: mail_domain::media_type::parse("application/pdf"),
+        parts: vec![stored::Part {
+            name: Some(claimed.to_owned()),
+            mime: "application/pdf".to_owned(),
             size: bytes.len() as u64,
-            content: PartContent::Held(blob),
             inline: Inline::Attached,
+            content: stored::Content::Held(held),
         }],
+        ..seed::record(&account(), thread, 1)
     };
-    store
-        .ingest(
-            account(),
-            Ingest {
-                mailbox: MailboxRef {
-                    account: account(),
-                    path: "INBOX".to_owned(),
-                },
-                validity: UidValidity::Same,
-                cursor: Some(SyncCursor::Pop),
-                messages: vec![Fetched {
-                    remote: RemoteRef::Pop {
-                        uidl: uuid::Uuid::new_v4().to_string(),
-                    },
-                    key: message.key.clone(),
-                    raw,
-                    message,
-                }],
-                flags: vec![],
-                flag_colors: Vec::new(),
-                labels: vec![],
-                label_names: Vec::new(),
-                provider_threads: Vec::new(),
-                gone: vec![],
-            },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
+    let id = record.id;
+    seed::put(store, &[record]).await;
     id
 }
 
 /// A message with nothing attached, which is most of them.
-fn plain_message(store: &SqliteStore) -> MessageId {
-    let id = with_attachment(store, "x.pdf", b"x");
+async fn plain_message(store: &Store) -> MessageId {
+    let id = with_attachment(store, "x.pdf", b"x").await;
     // Rewritten through the store rather than constructed separately, so the only difference
     // from the fixture above is the thing being tested.
-    mail_store::testing::edit_messages(store, |message| {
-        if message.id != id {
-            return false;
+    edit_messages(store, |message| {
+        let ours = message.id == id;
+        if ours {
+            message.parts.clear();
         }
-        message.attachments.clear();
-        true
-    });
+        ours
+    })
+    .await;
     id
 }
 
@@ -258,13 +219,13 @@ mod names {
 mod saving {
     use super::*;
 
-    #[test]
-    fn an_attachment_is_written_where_it_was_asked_for_and_nowhere_else() {
-        let store = store();
-        let id = with_attachment(&store, "../../escape.pdf", b"%PDF-1.7 pretend");
+    #[tokio::test]
+    async fn an_attachment_is_written_where_it_was_asked_for_and_nowhere_else() {
+        let (_db, store) = store().await;
+        let id = with_attachment(&store, "../../escape.pdf", b"%PDF-1.7 pretend").await;
         let out = tempfile::tempdir().unwrap();
 
-        let path = attach::save(&store, id, 0, out.path()).unwrap();
+        let path = attach::save(&store, id, 0, out.path()).await.unwrap();
 
         assert_eq!(path, out.path().join("escape.pdf"));
         assert_eq!(std::fs::read(&path).unwrap(), b"%PDF-1.7 pretend");
@@ -275,17 +236,17 @@ mod saving {
         );
     }
 
-    #[test]
-    fn saving_twice_keeps_both_rather_than_replacing_one() {
+    #[tokio::test]
+    async fn saving_twice_keeps_both_rather_than_replacing_one() {
         // Two messages with the same attachment name is ordinary — "invoice.pdf" from the same
         // supplier every month — and losing last month's to this month's is not acceptable.
-        let store = store();
-        let first = with_attachment(&store, "invoice.pdf", b"january");
-        let second = with_attachment(&store, "invoice.pdf", b"february");
+        let (_db, store) = store().await;
+        let first = with_attachment(&store, "invoice.pdf", b"january").await;
+        let second = with_attachment(&store, "invoice.pdf", b"february").await;
         let out = tempfile::tempdir().unwrap();
 
-        let a = attach::save(&store, first, 0, out.path()).unwrap();
-        let b = attach::save(&store, second, 0, out.path()).unwrap();
+        let a = attach::save(&store, first, 0, out.path()).await.unwrap();
+        let b = attach::save(&store, second, 0, out.path()).await.unwrap();
 
         assert_ne!(a, b, "the second overwrote the first");
         assert_eq!(std::fs::read(&a).unwrap(), b"january");
@@ -293,38 +254,39 @@ mod saving {
         assert_eq!(b.file_name().unwrap(), "invoice (2).pdf");
     }
 
-    #[test]
-    fn asking_for_an_attachment_that_is_not_there_says_how_many_are() {
-        let store = store();
-        let id = with_attachment(&store, "one.pdf", b"x");
+    #[tokio::test]
+    async fn asking_for_an_attachment_that_is_not_there_says_how_many_are() {
+        let (_db, store) = store().await;
+        let id = with_attachment(&store, "one.pdf", b"x").await;
         let out = tempfile::tempdir().unwrap();
 
         let why = attach::save(&store, id, 7, out.path())
+            .await
             .unwrap_err()
             .to_string();
         assert!(why.contains("1 attachment"), "{why}");
         assert!(why.contains("no attachment number 7"), "{why}");
     }
 
-    #[test]
-    fn the_listing_shows_the_name_that_will_be_written() {
+    #[tokio::test]
+    async fn the_listing_shows_the_name_that_will_be_written() {
         // Not the claim. A listing that showed `../../escape.pdf` would be describing something
         // that does not happen.
-        let store = store();
-        let id = with_attachment(&store, "../../escape.pdf", b"x");
-        let out = attach::list(&store, id).unwrap();
+        let (_db, store) = store().await;
+        let id = with_attachment(&store, "../../escape.pdf", b"x").await;
+        let out = attach::list(&store, id).await.unwrap();
         assert_eq!(out.len(), 1, "{out:?}");
         assert_eq!(out[0].name, "escape.pdf", "{out:?}");
         assert_eq!(out[0].mime, ::mime::APPLICATION_PDF, "{out:?}");
     }
 
-    #[test]
-    fn a_message_with_nothing_attached_says_so() {
+    #[tokio::test]
+    async fn a_message_with_nothing_attached_says_so() {
         // The shape of most mail, asked of the stored message itself rather than a copy, and
         // asserted exactly: a disjunction would be true either way.
-        let store = store();
-        let id = plain_message(&store);
-        let out = attach::list(&store, id).unwrap();
+        let (_db, store) = store().await;
+        let id = plain_message(&store).await;
+        let out = attach::list(&store, id).await.unwrap();
         assert!(out.is_empty(), "{out:?}");
     }
 }
@@ -359,9 +321,10 @@ Content-Transfer-Encoding: base64\r\n\
 JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZz4+ZW5kb2JqCg==\r\n\
 --b1--\r\n";
 
-    #[test]
-    fn a_multipart_message_becomes_a_file_on_disk_under_a_name_it_did_not_choose() {
-        let store = store();
+    #[tokio::test]
+    async fn a_multipart_message_becomes_a_file_on_disk_under_a_name_it_did_not_choose() {
+        let (_db, store) = store().await;
+        seed::folders(&store, &account(), &["INBOX"]).await;
         mail_core::runtime::absorb(
             &store,
             account(),
@@ -379,10 +342,12 @@ JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZz4+ZW5kb2JqCg==\r\n\
             false,
             jiff::Timestamp::now(),
         )
+        .await
         .unwrap();
 
-        let threads = store
-            .threads(
+        let message_id = in_read!(store, |read| {
+            let threads = mail_core::read::threads(
+                &mut read,
                 &Query {
                     filter: Filter::All,
                     sort: Sort {
@@ -396,12 +361,18 @@ JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZz4+ZW5kb2JqCg==\r\n\
                 },
                 jiff::Timestamp::now(),
             )
+            .await
             .unwrap();
-        let message_id = store.thread(threads.items[0].id).unwrap().messages[0];
+            mail_core::read::thread(&mut read, threads.items[0].id)
+                .await
+                .unwrap()
+                .expect("the conversation is stored")
+                .messages[0]
+        });
 
         // The parser found it, the runtime stored its bytes, and the listing names what will be
         // written rather than what the sender asked for.
-        let listed = attach::list(&store, message_id).unwrap();
+        let listed = attach::list(&store, message_id).await.unwrap();
         assert_eq!(listed.len(), 1, "{listed:?}");
         assert_eq!(
             listed[0].name, "invoice.pdf",
@@ -410,7 +381,9 @@ JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZz4+ZW5kb2JqCg==\r\n\
         assert_eq!(listed[0].mime, ::mime::APPLICATION_PDF, "{listed:?}");
 
         let out = tempfile::tempdir().unwrap();
-        let path = attach::save(&store, message_id, 0, out.path()).unwrap();
+        let path = attach::save(&store, message_id, 0, out.path())
+            .await
+            .unwrap();
         assert_eq!(path, out.path().join("invoice.pdf"));
         assert!(
             std::fs::read(&path).unwrap().starts_with(b"%PDF-1.4"),
@@ -478,18 +451,18 @@ mod where_it_goes {
         }
     }
 
-    #[test]
-    fn saving_twice_keeps_both_rather_than_overwriting() {
+    #[tokio::test]
+    async fn saving_twice_keeps_both_rather_than_overwriting() {
         // Saving is one request and can be made again. `free_path` already refuses to
         // overwrite; this is the property that a second request depends on. Into a directory
         // not made yet, which saving makes.
-        let store = store();
+        let (_db, store) = store().await;
         let dir = tempfile::tempdir().unwrap();
-        let message = with_attachment(&store, "report.pdf", b"first");
+        let message = with_attachment(&store, "report.pdf", b"first").await;
         let into = dir.path().join("saved");
 
-        let one = attach::save(&store, message, 0, &into).unwrap();
-        let two = attach::save(&store, message, 0, &into).unwrap();
+        let one = attach::save(&store, message, 0, &into).await.unwrap();
+        let two = attach::save(&store, message, 0, &into).await.unwrap();
         assert_ne!(one, two, "the second save replaced the first");
         assert!(one.exists() && two.exists());
     }
@@ -536,39 +509,42 @@ mod left_on_the_server {
     use super::*;
 
     /// The fixture's message, with its one attachment turned into a part still on the server.
-    fn with_remote_part(store: &SqliteStore) -> MessageId {
-        let id = with_attachment(store, "report.pdf", b"unused");
-        mail_store::testing::edit_messages(store, |message| {
-            if message.id != id {
-                return false;
+    async fn with_remote_part(store: &Store) -> MessageId {
+        let id = with_attachment(store, "report.pdf", b"unused").await;
+        edit_messages(store, |message| {
+            let ours = message.id == id;
+            if ours {
+                message.parts = vec![stored::Part {
+                    name: Some("report.pdf".to_owned()),
+                    mime: "application/pdf".to_owned(),
+                    size: 900,
+                    inline: Inline::Attached,
+                    content: stored::Content::Remote("2".parse().unwrap()),
+                }];
             }
-            message.attachments = vec![Attachment {
-                name: "report.pdf".to_owned(),
-                mime: mail_domain::media_type::parse("application/pdf"),
-                size: 900,
-                content: PartContent::Remote {
-                    section: "2".parse().unwrap(),
-                },
-                inline: Inline::Attached,
-            }];
-            true
-        });
+            ours
+        })
+        .await;
         id
     }
 
-    #[test]
-    fn saving_downloads_the_part_first_and_then_writes_it() {
-        let store = store();
-        let id = with_remote_part(&store);
+    #[tokio::test]
+    async fn saving_downloads_the_part_first_and_then_writes_it() {
+        let (_db, store) = store().await;
+        let id = with_remote_part(&store).await;
         let out = tempfile::tempdir().unwrap();
 
         let mut asked = Vec::new();
-        let saved = attach::fetch_and_save(&store, id, 0, out.path(), |section| {
+        let saved = attach::fetch_and_save(&store, id, 0, out.path(), async |section| {
             asked.push(section.to_string());
             // What the network half does: store the bytes, record the part as held.
-            let blob = store.blobs().put(b"%PDF-1.4")?;
-            Ok(store.hold_part(id, section, blob, 8)?)
+            let mut write = store.write().await?;
+            let blob = mail_store::blob::put(&mut write, b"%PDF-1.4").await?;
+            stored::hold_part(&mut write, id, section, blob, 8).await?;
+            write.commit().await?;
+            Ok(())
         })
+        .await
         .unwrap();
 
         assert_eq!(asked, ["2"]);
@@ -577,14 +553,19 @@ mod left_on_the_server {
         assert_eq!(std::fs::read(&path).unwrap(), b"%PDF-1.4");
     }
 
-    #[test]
-    fn a_part_already_here_is_not_downloaded_again() {
-        let store = store();
-        let id = with_attachment(&store, "report.pdf", b"held");
+    #[tokio::test]
+    async fn a_part_already_here_is_not_downloaded_again() {
+        let (_db, store) = store().await;
+        let id = with_attachment(&store, "report.pdf", b"held").await;
         let out = tempfile::tempdir().unwrap();
-        attach::fetch_and_save(&store, id, 0, out.path(), |_| {
-            panic!("a held part must not touch the network")
-        })
+        attach::fetch_and_save(
+            &store,
+            id,
+            0,
+            out.path(),
+            async |_| -> Result<(), CoreError> { panic!("a held part must not touch the network") },
+        )
+        .await
         .unwrap();
         assert_eq!(
             std::fs::read(out.path().join("report.pdf")).unwrap(),
@@ -592,16 +573,17 @@ mod left_on_the_server {
         );
     }
 
-    #[test]
-    fn a_failed_download_writes_nothing_and_says_why() {
-        let store = store();
-        let id = with_remote_part(&store);
+    #[tokio::test]
+    async fn a_failed_download_writes_nothing_and_says_why() {
+        let (_db, store) = store().await;
+        let id = with_remote_part(&store).await;
         let out = tempfile::tempdir().unwrap();
-        let err = attach::fetch_and_save(&store, id, 0, out.path(), |_| {
+        let err = attach::fetch_and_save(&store, id, 0, out.path(), async |_| {
             Err(CoreError::Stream(std::io::Error::other(
                 "connection refused",
             )))
         })
+        .await
         .unwrap_err()
         .to_string();
         assert!(err.contains("connection refused"), "{err}");
@@ -609,12 +591,13 @@ mod left_on_the_server {
     }
 
     /// `save` alone never reaches for the network, so a remote part is a clear refusal from it.
-    #[test]
-    fn plain_save_says_the_part_is_still_on_the_server() {
-        let store = store();
-        let id = with_remote_part(&store);
+    #[tokio::test]
+    async fn plain_save_says_the_part_is_still_on_the_server() {
+        let (_db, store) = store().await;
+        let id = with_remote_part(&store).await;
         let out = tempfile::tempdir().unwrap();
         let err = attach::save(&store, id, 0, out.path())
+            .await
             .unwrap_err()
             .to_string();
         assert!(err.contains("still on the server"), "{err}");
@@ -628,22 +611,28 @@ mod whole_message {
     use mail_core::export;
 
     /// A message whose stored bytes are `raw`, line ends and all.
-    fn sent_as(store: &SqliteStore, raw: &[u8]) -> MessageId {
-        ingested(store, "x.pdf", b"x", raw, Here::Whole)
+    async fn sent_as(store: &Store, raw: &[u8]) -> MessageId {
+        ingested(store, "x.pdf", b"x", raw, Here::Whole).await
     }
 
-    #[test]
-    fn the_bytes_are_the_stored_ones_exactly_and_never_replace_a_file() {
-        let store = store();
+    #[tokio::test]
+    async fn the_bytes_are_the_stored_ones_exactly_and_never_replace_a_file() {
+        let (_db, store) = store().await;
         let sent = b"Subject: here you go\r\n\r\n=E9t\xe9\r\nno newline at the end";
-        let id = sent_as(&store, sent);
+        let id = sent_as(&store, sent).await;
         assert_eq!(
-            export::raw_message(&store, id).unwrap().as_deref(),
+            export::raw_message(&store, id).await.unwrap().as_deref(),
             Some(&sent[..])
         );
         let out = tempfile::tempdir().unwrap();
-        let first = export::save_eml(&store, id, out.path()).unwrap().unwrap();
-        let second = export::save_eml(&store, id, out.path()).unwrap().unwrap();
+        let first = export::save_eml(&store, id, out.path())
+            .await
+            .unwrap()
+            .unwrap();
+        let second = export::save_eml(&store, id, out.path())
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(first, out.path().join("here you go.eml"));
         assert_eq!(second, out.path().join("here you go (2).eml"));
         assert_eq!(std::fs::read(&first).unwrap(), sent);
@@ -652,31 +641,37 @@ mod whole_message {
 
     /// A view of the source takes the first bytes and the size, not the whole of a large
     /// message: a stored one of 40 MB gives the few bytes asked for.
-    #[test]
-    fn the_head_of_a_large_message_is_the_first_bytes_and_its_size() {
-        let store = store();
+    #[tokio::test]
+    async fn the_head_of_a_large_message_is_the_first_bytes_and_its_size() {
+        let (_db, store) = store().await;
         let mut sent = b"Subject: big\r\n\r\n".to_vec();
         sent.resize(40 * 1024 * 1024, b'a');
-        let id = sent_as(&store, &sent);
-        let head = export::raw_head(&store, id, 1000).unwrap().unwrap();
+        let id = sent_as(&store, &sent).await;
+        let head = export::raw_head(&store, id, 1000).await.unwrap().unwrap();
         assert_eq!(head.bytes, &sent[..1000]);
         assert_eq!(head.whole, sent.len() as u64);
         let little = b"Subject: s\r\n\r\nbody";
-        let small = sent_as(&store, little);
-        let head = export::raw_head(&store, small, 1000).unwrap().unwrap();
+        let small = sent_as(&store, little).await;
+        let head = export::raw_head(&store, small, 1000)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(head.bytes, &little[..]);
         assert_eq!(head.whole, little.len() as u64);
-        let bare = ingested(&store, "x.pdf", b"x", b"raw", Here::HeadersOnly);
-        assert_eq!(export::raw_head(&store, bare, 1000).unwrap(), None);
+        let bare = ingested(&store, "x.pdf", b"x", b"raw", Here::HeadersOnly).await;
+        assert_eq!(export::raw_head(&store, bare, 1000).await.unwrap(), None);
     }
 
-    #[test]
-    fn a_message_with_only_its_headers_here_has_none_and_writes_nothing() {
-        let store = store();
-        let id = ingested(&store, "x.pdf", b"x", b"raw", Here::HeadersOnly);
-        assert_eq!(export::raw_message(&store, id).unwrap(), None);
+    #[tokio::test]
+    async fn a_message_with_only_its_headers_here_has_none_and_writes_nothing() {
+        let (_db, store) = store().await;
+        let id = ingested(&store, "x.pdf", b"x", b"raw", Here::HeadersOnly).await;
+        assert_eq!(export::raw_message(&store, id).await.unwrap(), None);
         let out = tempfile::tempdir().unwrap();
-        assert_eq!(export::save_eml(&store, id, out.path()).unwrap(), None);
+        assert_eq!(
+            export::save_eml(&store, id, out.path()).await.unwrap(),
+            None
+        );
         assert_eq!(std::fs::read_dir(out.path()).unwrap().count(), 0);
     }
 }
@@ -703,73 +698,80 @@ mod inside {
     }
 
     /// The fixture's message with its one attachment kept inside `sent` and nowhere else.
-    fn kept_inside(store: &SqliteStore, sent: &[u8], name: &str) -> MessageId {
-        let id = ingested(store, name, PAYLOAD, sent, Here::Whole);
-        mail_store::testing::edit_messages(store, |message| {
-            if message.id != id {
-                return false;
+    async fn kept_inside(store: &Store, sent: &[u8], name: &str) -> MessageId {
+        let id = ingested(store, name, PAYLOAD, sent, Here::Whole).await;
+        edit_messages(store, |message| {
+            let ours = message.id == id;
+            if ours {
+                message.parts[0].content = stored::Content::InRaw(0);
             }
-            message.attachments[0].content = PartContent::Inside { index: 0 };
-            true
-        });
+            ours
+        })
+        .await;
         id
     }
 
-    #[test]
-    fn a_part_inside_its_message_saves_the_same_bytes_as_one_stored_apart() {
-        let (store, dir) = (store(), tempfile::tempdir().unwrap());
+    #[tokio::test]
+    async fn a_part_inside_its_message_saves_the_same_bytes_as_one_stored_apart() {
+        let (_db, store) = store().await;
+        let dir = tempfile::tempdir().unwrap();
         let sent = wire("application/pdf", "doc.pdf");
-        let apart = ingested(&store, "doc.pdf", PAYLOAD, &sent, Here::Whole);
-        let inside = kept_inside(&store, &sent, "doc.pdf");
+        let apart = ingested(&store, "doc.pdf", PAYLOAD, &sent, Here::Whole).await;
+        let inside = kept_inside(&store, &sent, "doc.pdf").await;
 
-        let old = attach::save(&store, apart, 0, dir.path()).unwrap();
-        let new = attach::save(&store, inside, 0, dir.path()).unwrap();
+        let old = attach::save(&store, apart, 0, dir.path()).await.unwrap();
+        let new = attach::save(&store, inside, 0, dir.path()).await.unwrap();
         assert_eq!(std::fs::read(old).unwrap(), PAYLOAD);
         assert_eq!(std::fs::read(new).unwrap(), PAYLOAD);
         // Opened again, from what was remembered.
-        let again = attach::save(&store, inside, 0, dir.path()).unwrap();
+        let again = attach::save(&store, inside, 0, dir.path()).await.unwrap();
         assert_eq!(std::fs::read(again).unwrap(), PAYLOAD);
     }
 
-    #[test]
-    fn a_picture_preview_reads_a_part_inside_its_message() {
-        let store = store();
+    #[tokio::test]
+    async fn a_picture_preview_reads_a_part_inside_its_message() {
+        let (_db, store) = store().await;
         let sent = wire("application/pdf", "doc.pdf");
-        let inside = kept_inside(&store, &sent, "doc.pdf");
-        let (kind, bytes) = mail_core::attachment_image::load(&store, inside, 0).unwrap();
+        let inside = kept_inside(&store, &sent, "doc.pdf").await;
+        let (kind, bytes) = mail_core::attachment_image::load(&store, inside, 0)
+            .await
+            .unwrap();
         assert_eq!(kind, mail_logic::attachment_image::Kind::Pdf);
         assert_eq!(bytes, PAYLOAD);
     }
 
-    #[test]
-    fn a_message_whose_bytes_are_gone_says_so_and_does_not_panic() {
-        let (store, dir) = (store(), tempfile::tempdir().unwrap());
+    #[tokio::test]
+    async fn a_message_whose_bytes_are_gone_says_so_and_does_not_panic() {
+        let (_db, store) = store().await;
+        let dir = tempfile::tempdir().unwrap();
         let sent = wire("application/pdf", "doc.pdf");
 
         // No raw bytes held at all.
-        let headers_only = ingested(&store, "doc.pdf", PAYLOAD, &sent, Here::HeadersOnly);
+        let headers_only = ingested(&store, "doc.pdf", PAYLOAD, &sent, Here::HeadersOnly).await;
         // Raw bytes named, and not in the store.
-        let lost = kept_inside(&store, &sent, "lost.pdf");
-        mail_store::testing::edit_messages(&store, |message| {
-            if message.id != lost {
-                return false;
+        let lost = kept_inside(&store, &sent, "lost.pdf").await;
+        edit_messages(&store, |message| {
+            let ours = message.id == lost;
+            if ours {
+                message.body = stored::Body::Whole {
+                    text: None,
+                    raw: BlobHash::of(b"raw message"),
+                };
             }
-            message.body = Body::Present {
-                text: None,
-                raw: BlobHash::of(b"raw message"),
-            };
-            true
-        });
-        mail_store::testing::edit_messages(&store, |message| {
-            if message.id != headers_only {
-                return false;
+            ours
+        })
+        .await;
+        edit_messages(&store, |message| {
+            let ours = message.id == headers_only;
+            if ours {
+                message.parts[0].content = stored::Content::InRaw(0);
             }
-            message.attachments[0].content = PartContent::Inside { index: 0 };
-            true
-        });
+            ours
+        })
+        .await;
 
         for id in [headers_only, lost] {
-            let error = attach::save(&store, id, 0, dir.path()).unwrap_err();
+            let error = attach::save(&store, id, 0, dir.path()).await.unwrap_err();
             assert!(
                 matches!(
                     error,
@@ -782,19 +784,21 @@ mod inside {
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 
-    #[test]
-    fn a_part_that_is_no_longer_where_it_was_is_not_replaced_by_another() {
-        let (store, dir) = (store(), tempfile::tempdir().unwrap());
+    #[tokio::test]
+    async fn a_part_that_is_no_longer_where_it_was_is_not_replaced_by_another() {
+        let (_db, store) = store().await;
+        let dir = tempfile::tempdir().unwrap();
         // The bytes held are another message's: a part of another name and size at that place.
         let sent = wire("application/pdf", "other.pdf");
-        let id = kept_inside(&store, &sent, "doc.pdf");
-        mail_store::testing::edit_messages(&store, |message| {
+        let id = kept_inside(&store, &sent, "doc.pdf").await;
+        edit_messages(&store, |message| {
             if message.id == id {
-                message.attachments[0].size += 1;
+                message.parts[0].size += 1;
             }
             message.id == id
-        });
-        let error = attach::save(&store, id, 0, dir.path()).unwrap_err();
+        })
+        .await;
+        let error = attach::save(&store, id, 0, dir.path()).await.unwrap_err();
         assert!(
             matches!(
                 error,
@@ -804,11 +808,12 @@ mod inside {
         );
     }
 
-    #[test]
-    fn an_encrypted_message_opens_its_stored_parts_as_it_always_did() {
+    #[tokio::test]
+    async fn an_encrypted_message_opens_its_stored_parts_as_it_always_did() {
         // The stored parts of an encrypted message are its ciphertext, by either route; the
         // decrypted ones are never stored (`opened_attachment`).
-        let (store, dir) = (store(), tempfile::tempdir().unwrap());
+        let (_db, store) = store().await;
+        let dir = tempfile::tempdir().unwrap();
         let armor = b"-----BEGIN PGP MESSAGE-----\r\n\r\nwcBMA0000000000000000\r\n-----END PGP MESSAGE-----";
         let mut sent = b"From: a@b.test\r\nSubject: s\r\nMIME-Version: 1.0\r\n\
             Content-Type: multipart/encrypted; protocol=\"application/pgp-encrypted\"; boundary=\"e\"\r\n\r\n\
@@ -824,14 +829,15 @@ mod inside {
             .first()
             .expect("the ciphertext is a part");
 
-        let id = ingested(&store, &part.name, &part.bytes, &sent, Here::Whole);
-        mail_store::testing::edit_messages(&store, |message| {
+        let id = ingested(&store, &part.name, &part.bytes, &sent, Here::Whole).await;
+        edit_messages(&store, |message| {
             if message.id == id {
-                message.attachments[0].content = PartContent::Inside { index: 0 };
+                message.parts[0].content = stored::Content::InRaw(0);
             }
             message.id == id
-        });
-        let path = attach::save(&store, id, 0, dir.path()).unwrap();
+        })
+        .await;
+        let path = attach::save(&store, id, 0, dir.path()).await.unwrap();
         assert_eq!(std::fs::read(path).unwrap(), part.bytes);
     }
 }

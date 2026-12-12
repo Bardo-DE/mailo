@@ -154,30 +154,29 @@ pub fn start(mut asked: Signal<Vec<Asked>>, input: String, account: AccountId) {
         let line = input.clone();
         // `spawn_blocking`: the search waits on the application's runtime (`Client::net`), which
         // an async task must not.
+        let waiting = client.clone();
         let done = tokio::task::spawn_blocking(move || {
-            let searched = (search.0)(client.clone(), searched_for, &line, jiff::Timestamp::now());
-            searched.map(|searched| match searched {
-                Searched::Unsaid(unsaid) => Answer::Unsaid(unsaid.to_string()),
-                Searched::Found(hits) => {
-                    let mut threads: Vec<ThreadId> = Vec::new();
-                    for message in &hits.messages {
-                        if let Ok(m) = client.stored().message(*message)
-                            && !threads.contains(&m.thread)
-                        {
-                            threads.push(m.thread);
-                        }
-                    }
-                    Answer::Found {
-                        threads,
-                        fetched: hits.fetched,
-                        more: hits.more,
-                    }
-                }
-            })
+            (search.0)(waiting, searched_for, &line, jiff::Timestamp::now())
         })
         .await;
         let answer = match done {
-            Ok(Ok(answer)) => answer,
+            Ok(Ok(Searched::Unsaid(unsaid))) => Answer::Unsaid(unsaid.to_string()),
+            Ok(Ok(Searched::Found(hits))) => {
+                let mut threads: Vec<ThreadId> = Vec::new();
+                for message in &hits.messages {
+                    // A message the client cannot read names no conversation to list.
+                    if let Ok(m) = client.stored().message(*message).await
+                        && !threads.contains(&m.thread)
+                    {
+                        threads.push(m.thread);
+                    }
+                }
+                Answer::Found {
+                    threads,
+                    fetched: hits.fetched,
+                    more: hits.more,
+                }
+            }
             Ok(Err(why)) => Answer::Failed(why),
             Err(e) => Answer::Failed(format!("Server search stopped: {e}")),
         };

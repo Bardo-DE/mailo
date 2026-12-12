@@ -19,35 +19,35 @@ fn now() -> Timestamp {
     Timestamp::from_second(1_790_072_000).unwrap()
 }
 
-fn verdict(held: &[&[u8]]) -> Verification {
-    let (store, _dir) = store();
+async fn verdict(held: &[&[u8]]) -> Verification {
+    let (_dir, store) = store().await;
     let secrets = mail_core::secrets::Vault::in_memory();
     for key in held {
-        pgp::keys::import(&store, &secrets, key, now()).unwrap();
+        pgp::keys::import(&store, &secrets, key, now())
+            .await
+            .unwrap();
     }
     let ask: &dyn Fn(Fingerprint) -> Option<String> = &|_| None;
     pgp::open_bytes(&store, &secrets, SIGNED, ask, now())
+        .await
         .unwrap()
         .expect("a signed message")
         .verification
 }
 
-#[test]
-fn without_the_revokers_key_the_revocation_cannot_be_checked_and_is_said() {
+#[tokio::test]
+async fn without_the_revokers_key_the_revocation_cannot_be_checked_and_is_said() {
+    let found = verdict(&[REVOKED]).await;
     assert!(
-        matches!(
-            verdict(&[REVOKED]),
-            Verification::RevocationUnverified { .. }
-        ),
-        "{:?}",
-        verdict(&[REVOKED])
+        matches!(found, Verification::RevocationUnverified { .. }),
+        "{found:?}"
     );
 }
 
-#[test]
-fn with_the_revokers_key_held_the_revocation_counts() {
+#[tokio::test]
+async fn with_the_revokers_key_held_the_revocation_counts() {
     // The message does not name Rex: the reader finds his key among those held.
-    let found = verdict(&[REVOKED, REVOKER]);
+    let found = verdict(&[REVOKED, REVOKER]).await;
     assert!(
         matches!(
             found,

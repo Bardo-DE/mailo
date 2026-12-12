@@ -103,11 +103,7 @@ pub fn use_checks(
             if known.peek().is_some() {
                 return;
             }
-            let results =
-                tokio::task::spawn_blocking(move || client.looking(&looks).checks(message, raw))
-                    .await
-                    .ok()
-                    .flatten();
+            let results = client.looking(&looks).checks(message, raw).await;
             known.set(Some(results));
         }
     });

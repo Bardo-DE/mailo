@@ -5,16 +5,18 @@
 //! file is what needs a store or a socket: the floor surviving a restart, a first backfill staying
 //! quiet, and a watch's passes fetching new mail from an IMAP server and announcing it.
 
-use crate::support::account;
+use crate::support::{account, now};
 use jiff::Timestamp;
+use mail_core::Store;
 use mail_core::engine::AccountEngine;
+use mail_core::fixtures::{in_read, in_write, seed};
 use mail_core::notify;
 use mail_core::sync;
 use mail_domain::*;
 use mail_logic::notify::{Notification, Notifier, Opens};
 use mail_proto::backend::{Authenticate, ImapBackend};
 use mail_proto::{ImapAuth, ImapCommand, ImapSession};
-use mail_store::{SqliteStore, Store};
+use mail_store::account::{self, NewAccount};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -38,12 +40,24 @@ impl Recorder {
     }
 }
 
-fn open(dir: &std::path::Path) -> SqliteStore {
-    SqliteStore::open(dir.join("mail.db"), dir).unwrap()
+/// The store in `dir`, opened afresh: a second call is a new process on the same database.
+async fn open(dir: &std::path::Path) -> Store {
+    Store::open(&dir.join("mail.db")).await.unwrap()
 }
 
-fn with_account(store: &SqliteStore, plan: &AccountPlan) {
-    mail_store::testing::seed_account_plan(store, account(), ME, plan, None);
+/// `store` with the account, planned as `plan`.
+async fn with_account(store: &Store, plan: &AccountPlan) {
+    in_write!(store, |write| account::put(
+        &mut write,
+        &NewAccount {
+            id: &account(),
+            plan,
+            caps: None,
+            at: now(),
+        },
+    )
+    .await
+    .unwrap());
 }
 
 fn plan(port: u16) -> AccountPlan {
@@ -69,16 +83,16 @@ fn plan(port: u16) -> AccountPlan {
 
 /// A watch asks whose mail it says as each pass ends, so a change of the setting is followed
 /// from the next pass and not only from the next start.
-#[test]
-fn a_watch_asks_whose_mail_is_said_at_the_end_of_every_pass() {
+#[tokio::test]
+async fn a_watch_asks_whose_mail_is_said_at_the_end_of_every_pass() {
     use sync::report::{AccountReport, Counts, PassEnd};
     let dir = tempfile::tempdir().unwrap();
-    let store = open(dir.path());
-    with_account(&store, &plan(1));
+    let store = open(dir.path()).await;
+    with_account(&store, &plan(1)).await;
     let recorder = Recorder::default();
-    let asked = std::cell::Cell::new(0usize);
+    let asked = std::sync::atomic::AtomicUsize::new(0);
     let whom = || {
-        asked.set(asked.get() + 1);
+        asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         mail_logic::notify::Whom::Everyone
     };
     let announce = sync::Announce::To {
@@ -98,13 +112,17 @@ fn a_watch_asks_whose_mail_is_said_at_the_end_of_every_pass() {
         .unwrap()
         .timestamp();
     for pass in 1..=3 {
-        sync::watcher::told(&end, announce, at, &|_| {});
-        assert_eq!(asked.get(), pass, "asked once for each pass");
+        sync::watcher::told(&end, announce, at, &|_| {}).await;
+        assert_eq!(
+            asked.load(std::sync::atomic::Ordering::SeqCst),
+            pass,
+            "asked once for each pass"
+        );
     }
 }
 
-#[test]
-fn the_floor_is_armed_once_and_a_restart_keeps_it() {
+#[tokio::test]
+async fn the_floor_is_armed_once_and_a_restart_keeps_it() {
     let dir = tempfile::tempdir().unwrap();
     let first = jiff::civil::date(2026, 9, 24)
         .at(9, 0, 0, 0)
@@ -117,35 +135,41 @@ fn the_floor_is_armed_once_and_a_restart_keeps_it() {
         .unwrap()
         .timestamp();
     {
-        let store = open(dir.path());
-        with_account(&store, &plan(1));
+        let store = open(dir.path()).await;
+        with_account(&store, &plan(1)).await;
         assert_eq!(
-            notify::floor::armed(&store, account(), first).unwrap(),
+            notify::floor::armed(&store, &account(), first)
+                .await
+                .unwrap(),
             first
         );
         assert_eq!(
-            notify::floor::armed(&store, account(), later).unwrap(),
+            notify::floor::armed(&store, &account(), later)
+                .await
+                .unwrap(),
             first,
             "a later pass does not move it"
         );
     }
     // A new process on the same database: re-arming here would silence everything that arrived
     // while nothing was watching.
-    let store = open(dir.path());
+    let store = open(dir.path()).await;
     assert_eq!(
-        notify::floor::armed(&store, account(), later).unwrap(),
+        notify::floor::armed(&store, &account(), later)
+            .await
+            .unwrap(),
         first
     );
 }
 
 /// A message as a header pass would have stored it.
-fn stored(store: &SqliteStore, n: u128, from: &str, date: Timestamp) -> MessageId {
-    stored_as(store, n, from, date, &format!("message {n}"), Body::Absent)
+async fn stored(store: &Store, n: u128, from: &str, date: Timestamp) -> MessageId {
+    stored_as(store, n, from, date, &format!("message {n}"), Body::Absent).await
 }
 
 /// A message with this `subject` and `body`, as a pass would have stored it.
-fn stored_as(
-    store: &SqliteStore,
+async fn stored_as(
+    store: &Store,
     n: u128,
     from: &str,
     date: Timestamp,
@@ -181,40 +205,43 @@ fn stored_as(
         body,
         attachments: Vec::new(),
     };
-    store
-        .apply(
-            account(),
-            &Patch {
-                id: ChangeId::generate(),
-                changes: vec![Change::MessageUpsert(Box::new(message))],
-            },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
+    in_write!(store, |write| mail_core::write::apply(
+        &mut write,
+        &account(),
+        &Patch {
+            id: ChangeId::generate(),
+            changes: vec![Change::MessageUpsert(Box::new(message))],
+        },
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap());
     id
 }
 
-#[test]
-fn an_accounts_first_backfill_raises_nothing() {
+#[tokio::test]
+async fn an_accounts_first_backfill_raises_nothing() {
     let dir = tempfile::tempdir().unwrap();
-    let store = open(dir.path());
-    with_account(&store, &plan(1));
+    let store = open(dir.path()).await;
+    with_account(&store, &plan(1)).await;
     let watched = jiff::civil::date(2026, 9, 24)
         .at(9, 0, 0, 0)
         .to_zoned(jiff::tz::TimeZone::UTC)
         .unwrap()
         .timestamp();
     // Two hundred messages from the years before, all unread, all stored by this pass.
-    let arrived: Vec<MessageId> = (0..200)
-        .map(|n| {
+    let mut arrived = Vec::new();
+    for n in 0..200 {
+        arrived.push(
             stored(
                 &store,
                 n,
                 "ada@example.test",
                 watched - jiff::SignedDuration::from_hours(24 * (n as i64 + 1)),
             )
-        })
-        .collect();
+            .await,
+        );
+    }
     let recorder = Recorder::default();
     let raised = notify::announce(
         &store,
@@ -225,14 +252,15 @@ fn an_accounts_first_backfill_raises_nothing() {
         mail_logic::notify::Whom::Everyone,
         watched,
     )
+    .await
     .unwrap();
     assert_eq!(raised, 0);
     assert!(recorder.seen().is_empty(), "{:?}", recorder.seen());
 
     // The next pass stores one that is actually new, and one this user sent from elsewhere.
     let later = watched + jiff::SignedDuration::from_mins(5);
-    let new = stored(&store, 500, "bob@example.test", later);
-    let mine = stored(&store, 501, "ME@example.test", later);
+    let new = stored(&store, 500, "bob@example.test", later).await;
+    let mine = stored(&store, 501, "ME@example.test", later).await;
     notify::announce(
         &store,
         account(),
@@ -242,6 +270,7 @@ fn an_accounts_first_backfill_raises_nothing() {
         mail_logic::notify::Whom::Everyone,
         later,
     )
+    .await
     .unwrap();
     let seen = recorder.seen();
     assert_eq!(seen.len(), 1, "{seen:?}");
@@ -257,17 +286,19 @@ fn an_accounts_first_backfill_raises_nothing() {
 /// subject, as Apple Mail, Gmail and Outlook do: the code is never the headline, never offered
 /// to copy and never copied on arrival, whether it is in the subject, in a body not here or in
 /// the HTML of a message that has no plain part.
-#[test]
-fn an_announcement_is_the_ordinary_banner_whatever_code_the_message_carries() {
+#[tokio::test]
+async fn an_announcement_is_the_ordinary_banner_whatever_code_the_message_carries() {
     let dir = tempfile::tempdir().unwrap();
-    let store = open(dir.path());
-    with_account(&store, &plan(1));
+    let store = open(dir.path()).await;
+    with_account(&store, &plan(1)).await;
     let watched = jiff::civil::date(2026, 9, 24)
         .at(9, 0, 0, 0)
         .to_zoned(jiff::tz::TimeZone::UTC)
         .unwrap()
         .timestamp();
-    notify::floor::armed(&store, account(), watched).unwrap();
+    notify::floor::armed(&store, &account(), watched)
+        .await
+        .unwrap();
     let later = watched + jiff::SignedDuration::from_mins(5);
     let headers = stored_as(
         &store,
@@ -276,10 +307,13 @@ fn an_announcement_is_the_ordinary_banner_whatever_code_the_message_carries() {
         later,
         "482913 is your Example code",
         Body::Absent,
-    );
+    )
+    .await;
     let html = b"From: no-reply@bank.example\r\nContent-Type: text/html; charset=utf-8\r\n\r\n\
         <html><body><p>Your verification code is <b>771204</b>.</p></body></html>\r\n";
-    let raw = store.blobs().put(html).unwrap();
+    let raw = in_write!(store, |write| mail_store::blob::put(&mut write, html)
+        .await
+        .unwrap());
     let html_only = stored_as(
         &store,
         601,
@@ -287,8 +321,9 @@ fn an_announcement_is_the_ordinary_banner_whatever_code_the_message_carries() {
         later,
         "Sign in to your bank",
         Body::Present { text: None, raw },
-    );
-    let plain = stored(&store, 602, "ada@example.test", later);
+    )
+    .await;
+    let plain = stored(&store, 602, "ada@example.test", later).await;
 
     let recorder = Recorder::default();
     let raised = notify::announce(
@@ -300,6 +335,7 @@ fn an_announcement_is_the_ordinary_banner_whatever_code_the_message_carries() {
         mail_logic::notify::Whom::Everyone,
         later,
     )
+    .await
     .unwrap();
     assert_eq!(raised, 3);
     let seen = recorder.seen();
@@ -316,23 +352,31 @@ fn an_announcement_is_the_ordinary_banner_whatever_code_the_message_carries() {
 
 /// "Notify for: VIPs only": of one pass's new mail only the VIP's is said, the VIPs read from
 /// the store as the pass ends, so one marked between passes is heard on the next.
-#[test]
-fn vips_only_says_a_vip_s_new_mail_and_holds_back_the_rest() {
+#[tokio::test]
+async fn vips_only_says_a_vip_s_new_mail_and_holds_back_the_rest() {
     let dir = tempfile::tempdir().unwrap();
-    let store = open(dir.path());
-    with_account(&store, &plan(1));
+    let store = open(dir.path()).await;
+    with_account(&store, &plan(1)).await;
     let watched = jiff::civil::date(2026, 9, 24)
         .at(9, 0, 0, 0)
         .to_zoned(jiff::tz::TimeZone::UTC)
         .unwrap()
         .timestamp();
-    notify::floor::armed(&store, account(), watched).unwrap();
+    notify::floor::armed(&store, &account(), watched)
+        .await
+        .unwrap();
     let recorder = Recorder::default();
-    store.put_vip("Dana@Example.test", Some("Dana")).unwrap();
+    in_write!(store, |write| mail_store::contact::put_vip(
+        &mut write,
+        "Dana@Example.test",
+        Some("Dana")
+    )
+    .await
+    .unwrap());
 
     let later = watched + jiff::SignedDuration::from_mins(5);
-    let dana = stored(&store, 600, "dana@example.test", later);
-    let bob = stored(&store, 601, "bob@example.test", later);
+    let dana = stored(&store, 600, "dana@example.test", later).await;
+    let bob = stored(&store, 601, "bob@example.test", later).await;
     let raised = notify::announce(
         &store,
         account(),
@@ -342,16 +386,23 @@ fn vips_only_says_a_vip_s_new_mail_and_holds_back_the_rest() {
         mail_logic::notify::Whom::Vips,
         later,
     )
+    .await
     .unwrap();
     let seen = recorder.seen();
     assert_eq!(raised, 1, "{seen:?}");
     assert_eq!(seen[0].summary, "dana@example.test");
 
     // Bob marked now: his next message is heard, and everyone's again under All new mail.
-    store.put_vip("bob@example.test", None).unwrap();
+    in_write!(store, |write| mail_store::contact::put_vip(
+        &mut write,
+        "bob@example.test",
+        None
+    )
+    .await
+    .unwrap());
     let again = later + jiff::SignedDuration::from_mins(5);
-    let from_bob = stored(&store, 602, "bob@example.test", again);
-    let from_cy = stored(&store, 603, "cy@example.test", again);
+    let from_bob = stored(&store, 602, "bob@example.test", again).await;
+    let from_cy = stored(&store, 603, "cy@example.test", again).await;
     notify::announce(
         &store,
         account(),
@@ -361,8 +412,9 @@ fn vips_only_says_a_vip_s_new_mail_and_holds_back_the_rest() {
         mail_logic::notify::Whom::Vips,
         again,
     )
+    .await
     .unwrap();
-    let from_eve = stored(&store, 604, "eve@example.test", again);
+    let from_eve = stored(&store, 604, "eve@example.test", again).await;
     notify::announce(
         &store,
         account(),
@@ -372,6 +424,7 @@ fn vips_only_says_a_vip_s_new_mail_and_holds_back_the_rest() {
         mail_logic::notify::Whom::Everyone,
         again,
     )
+    .await
     .unwrap();
     let said: Vec<String> = recorder.seen().into_iter().map(|n| n.summary).collect();
     assert_eq!(
@@ -382,28 +435,31 @@ fn vips_only_says_a_vip_s_new_mail_and_holds_back_the_rest() {
 
 /// Under "VIPs only" a rule whose action is Notify is the person's explicit ask, so it is
 /// heard for a sender who is not a VIP; it does not lift the floor or the user's own mail.
-#[test]
-fn a_rule_that_notifies_is_heard_under_vips_only() {
+#[tokio::test]
+async fn a_rule_that_notifies_is_heard_under_vips_only() {
     let dir = tempfile::tempdir().unwrap();
-    let store = open(dir.path());
-    with_account(&store, &plan(1));
+    let store = open(dir.path()).await;
+    with_account(&store, &plan(1)).await;
     let watched = jiff::civil::date(2026, 9, 24)
         .at(9, 0, 0, 0)
         .to_zoned(jiff::tz::TimeZone::UTC)
         .unwrap()
         .timestamp();
-    notify::floor::armed(&store, account(), watched).unwrap();
+    notify::floor::armed(&store, &account(), watched)
+        .await
+        .unwrap();
     let recorder = Recorder::default();
     let later = watched + jiff::SignedDuration::from_mins(5);
-    let asked = stored(&store, 700, "bob@example.test", later);
-    let not_asked = stored(&store, 701, "cy@example.test", later);
+    let asked = stored(&store, 700, "bob@example.test", later).await;
+    let not_asked = stored(&store, 701, "cy@example.test", later).await;
     let before_floor = stored(
         &store,
         702,
         "eve@example.test",
         watched - jiff::SignedDuration::from_hours(24),
-    );
-    let mine = stored(&store, 703, "ME@example.test", later);
+    )
+    .await;
+    let mine = stored(&store, 703, "ME@example.test", later).await;
     let raised = notify::announce(
         &store,
         account(),
@@ -413,6 +469,7 @@ fn a_rule_that_notifies_is_heard_under_vips_only() {
         mail_logic::notify::Whom::Vips,
         later,
     )
+    .await
     .unwrap();
     let seen = recorder.seen();
     assert_eq!(raised, 1, "{seen:?}");
@@ -586,7 +643,7 @@ fn fetch(held: &[(u32, String, Vec<String>)], upper: &str, tag: &str) -> String 
     out
 }
 
-fn engine(port: u16, store: Arc<SqliteStore>) -> AccountEngine<ImapBackend> {
+fn engine(port: u16, store: Arc<Store>) -> AccountEngine<ImapBackend> {
     let auth = ImapAuth {
         username: ME.to_owned(),
         credential: mail_proto::Credential::password("s3cr3t".to_owned()),
@@ -622,7 +679,7 @@ fn engine(port: u16, store: Arc<SqliteStore>) -> AccountEngine<ImapBackend> {
 /// it has seen enough.
 async fn watching<F: std::future::Future<Output = ()>>(
     port: u16,
-    store: &Arc<SqliteStore>,
+    store: &Arc<Store>,
     recorder: &Recorder,
     until: F,
 ) {
@@ -644,7 +701,7 @@ async fn watching<F: std::future::Future<Output = ()>>(
     }];
     let cancel = CancellationToken::new();
     let announce = sync::Announce::To {
-        store,
+        store: store.as_ref(),
         notifier: recorder,
         whom: &|| mail_logic::notify::Whom::Everyone,
     };
@@ -652,7 +709,7 @@ async fn watching<F: std::future::Future<Output = ()>>(
         loop {
             let at = Timestamp::now();
             let end = sync::drive(&mut engine, &account, &inbox, &cancel, at).await;
-            sync::watcher::told(&end, announce, at, &|_| {});
+            sync::watcher::told(&end, announce, at, &|_| {}).await;
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }
     };
@@ -667,8 +724,8 @@ async fn watching<F: std::future::Future<Output = ()>>(
 }
 
 /// Poll `ready` until it holds, yielding to the loop in between.
-async fn eventually(ready: impl Fn() -> bool) {
-    while !ready() {
+async fn eventually(ready: impl AsyncFn() -> bool) {
+    while !ready().await {
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
 }
@@ -695,14 +752,15 @@ async fn a_watch_announces_what_arrives_and_not_what_was_already_there() {
     ]));
     let (port, _idling) = serve(drop.clone()).await;
     let dir = tempfile::tempdir().unwrap();
-    let store = Arc::new(open(dir.path()));
-    with_account(&store, &plan(port));
+    let store = Arc::new(open(dir.path()).await);
+    with_account(&store, &plan(port)).await;
     let recorder = Recorder::default();
 
-    let count = |store: &SqliteStore| store.count(&Filter::All, Timestamp::now()).unwrap();
+    // Every message the account holds, whatever its mailbox.
+    let count = async || seed::message_ids(&store, &account()).await.len();
     watching(port, &store, &recorder, async {
         // The backfill lands, quietly.
-        eventually(|| count(&store) == 2).await;
+        eventually(async || count().await == 2).await;
         // Then mail arrives while the loop is watching: one worth announcing, one already read
         // elsewhere, and one this user sent from another device.
         let now = Timestamp::now() + jiff::SignedDuration::from_mins(1);
@@ -719,7 +777,7 @@ async fn a_watch_announces_what_arrives_and_not_what_was_already_there() {
             ),
             (105, raw(105, ME, "note to self", now), vec![]),
         ]);
-        eventually(|| count(&store) == 5 && !recorder.seen().is_empty()).await;
+        eventually(async || count().await == 5 && !recorder.seen().is_empty()).await;
     })
     .await;
 
@@ -732,14 +790,19 @@ async fn a_watch_announces_what_arrives_and_not_what_was_already_there() {
         panic!("one message opens its conversation: {:?}", seen[0].opens);
     };
     assert_eq!(
-        store.thread(thread).unwrap().summary.subject,
+        in_read!(store, |read| mail_core::read::thread(&mut read, thread)
+            .await
+            .unwrap()
+            .unwrap())
+        .summary
+        .subject,
         "lunch on friday",
         "the thread a click would open is the one announced"
     );
 
     // A restart: a new loop over the same database. What was there before is not said again —
     // not the backfill, and not the message already announced — and what arrives next is.
-    let store = Arc::new(open(dir.path()));
+    let store = Arc::new(open(dir.path()).await);
     let again = Recorder::default();
     watching(port, &store, &again, async {
         // A pass over what is already held, with nothing new.
@@ -751,7 +814,7 @@ async fn a_watch_announces_what_arrives_and_not_what_was_already_there() {
             raw(106, "Eve <eve@example.test>", "after the restart", now),
             vec![],
         ));
-        eventually(|| !again.seen().is_empty()).await;
+        eventually(async || !again.seen().is_empty()).await;
     })
     .await;
     let seen = again.seen();

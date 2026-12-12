@@ -1,11 +1,10 @@
 //! `mailo contacts`: the address book from the command line.
 //!
-//! The window asks the store the same question with `Store::contacts_matching`; this is the
+//! The window asks the store the same question with `mail_core::contacts::find`; this is the
 //! CLI's side of it, plus the things only a command line does: importing and exporting `.vcf`
 //! files and syncing a CardDAV address book. What the book does is [`mail_core::contacts`]'s;
 //! this reads the words and says the result.
 
-use super::SqliteStore;
 use mail_core::Mail;
 use mail_core::contacts::{self, BookSync, How, Synced};
 use mail_core::error::CoreError;
@@ -105,10 +104,11 @@ pub fn parse(args: &[String]) -> Result<Contacts, String> {
 
 /// Run a contacts command over `mail`, returning what to print.
 pub async fn run(mail: &Mail, command: &Contacts) -> Result<String, CoreError> {
-    let store: &SqliteStore = mail.store();
+    let store = mail.store();
     match command {
         Contacts::Find { typed, limit } => {
-            let found = contacts::find(store, typed, *limit)?;
+            let mut read = store.read().await?;
+            let found = contacts::find(&mut read, typed, *limit).await?;
             if found.is_empty() {
                 return Ok("no contacts match\n".to_owned());
             }
@@ -118,22 +118,31 @@ pub async fn run(mail: &Mail, command: &Contacts) -> Result<String, CoreError> {
                 .collect())
         }
         Contacts::Add { address, name } => {
-            let contact = contacts::add(store, address, name.as_deref())?;
+            let mut write = store.write().await?;
+            let contact = contacts::add(&mut write, address, name.as_deref()).await?;
+            write.commit().await?;
             Ok(format!(
                 "added {}\n",
                 shown(contact.name.as_deref(), &contact.address)
             ))
         }
         Contacts::Remove { address } => {
-            contacts::remove(store, address)?;
+            let mut write = store.write().await?;
+            contacts::remove(&mut write, address).await?;
+            write.commit().await?;
             Ok(format!("removed {address}\n"))
         }
         Contacts::Import { path } => {
             let bytes = std::fs::read(path).map_err(CoreError::at(path))?;
-            Ok(imported(&contacts::import(store, &bytes)?))
+            let mut write = store.write().await?;
+            let done = contacts::import(&mut write, &bytes).await?;
+            write.commit().await?;
+            Ok(imported(&done))
         }
         Contacts::Export { path } => {
-            let text = contacts::export(store)?;
+            let mut read = store.read().await?;
+            let text = contacts::export(&mut read).await?;
+            drop(read);
             match path {
                 None => Ok(text),
                 Some(path) => {

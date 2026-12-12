@@ -34,11 +34,7 @@ pub(super) fn CodeLine(message: MessageId, body: Option<BlobHash>) -> Element {
             if known.peek().is_some() {
                 return;
             }
-            let found =
-                tokio::task::spawn_blocking(move || client.looking(&looks).code(message, body))
-                    .await
-                    // A lookup that panicked found nothing to offer.
-                    .unwrap_or_default();
+            let found = client.looking(&looks).code(message, body).await;
             known.set(Some(found));
         }
     });

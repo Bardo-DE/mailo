@@ -102,10 +102,8 @@ fn back(mut shell: Signal<Shell>) {
     shell.write().signatures_pane = back;
 }
 
-/// The accounts that send.
-fn sending(rows: Vec<AccountRow>) -> Vec<AccountRow> {
-    let client = mail_ui_kit::live::client();
-    let sending = client.compose().sending_accounts();
+/// The rows among `rows` of the accounts that `sending` lists.
+fn sending(rows: Vec<AccountRow>, sending: &[(String, AccountId)]) -> Vec<AccountRow> {
     rows.into_iter()
         .filter(|row| sending.iter().any(|(_, id)| *id == row.id))
         .collect()
@@ -118,7 +116,25 @@ pub(super) fn Signatures(shell: Signal<Shell>) -> Element {
     use_context_provider(|| Refusals(Signal::new(Vec::new())));
     let path = shell.read().signatures_pane.clone();
     let rows = use_account_rows();
-    let titled = mail_ui_kit::live::client();
+    // The names of the signatures, read again with each change, for the titles of their pages.
+    let names = use_resource(move || {
+        let _ = mail_ui_kit::live::moved_for(
+            mail_core::client::Watch::ACCOUNTS,
+        );
+        let client = mail_ui_kit::live::client();
+        async move {
+            client
+                .signing()
+                .every()
+                .await
+                // Unreadable is no names: a page is then titled by its account.
+                .unwrap_or_default()
+                .into_iter()
+                .flat_map(|(_, signatures)| signatures)
+                .map(|kept| (kept.id, kept.name))
+                .collect::<std::collections::HashMap<_, _>>()
+        }
+    });
     let title = use_callback(move |at: SignaturesAt| {
         let named = |account: &AccountId| {
             rows.read()
@@ -129,10 +145,11 @@ pub(super) fn Signatures(shell: Signal<Shell>) -> Element {
         match at {
             SignaturesAt::List => copy::titles::SIGNATURES.to_owned(),
             SignaturesAt::Account(account) => named(&account),
-            SignaturesAt::Signature(account, id) => titled
-                .stored()
-                .signature(id)
-                .map_or_else(|_| named(&account), |kept| kept.name),
+            SignaturesAt::Signature(account, id) => names
+                .read()
+                .as_ref()
+                .and_then(|names| names.get(&id).cloned())
+                .unwrap_or_else(|| named(&account)),
         }
     });
     let page = use_callback(move |at: SignaturesAt| match at {
@@ -163,8 +180,17 @@ pub(super) fn Signatures(shell: Signal<Shell>) -> Element {
 #[component]
 fn Accounts(shell: Signal<Shell>) -> Element {
     // Read again when an account comes or goes.
-    let _ = mail_ui_kit::live::moved_for(mail_core::client::Topics::ACCOUNTS);
-    let rows = sending(use_account_rows()());
+    let sending_accounts = use_resource(move || {
+        let _ = mail_ui_kit::live::moved_for(
+            mail_core::client::Watch::ACCOUNTS,
+        );
+        let client = mail_ui_kit::live::client();
+        async move { client.compose().sending_accounts().await }
+    });
+    let rows = sending(
+        use_account_rows()(),
+        sending_accounts.read().as_deref().unwrap_or(&[]),
+    );
     rsx! {
         AccountList {
             pane: STACK,
@@ -196,17 +222,20 @@ fn defaults_of(signature: &Signature) -> String {
 #[component]
 fn SignatureList(shell: Signal<Shell>, account: AccountId) -> Element {
     // Read again with each change: a signature made, renamed, made a default or deleted.
-    let _ = mail_ui_kit::live::moved_for(
-        mail_core::client::Topics::IDENTITIES | mail_core::client::Topics::ACCOUNTS,
-    );
-    let client = mail_ui_kit::live::client();
-    // Unreadable is nothing to list; the next change read again.
-    let every: Vec<_> = client
-        .signing()
-        .every()
-        .unwrap_or_default()
-        .into_iter()
+    let listed = use_resource(move || {
+        let _ = mail_ui_kit::live::moved_for(
+            mail_core::client::Watch::ACCOUNTS,
+        );
+        let client = mail_ui_kit::live::client();
+        // Unreadable is nothing to list; the next change read again.
+        async move { client.signing().every().await.unwrap_or_default() }
+    });
+    let every: Vec<_> = listed
+        .read()
+        .iter()
+        .flatten()
         .filter(|(identity, _)| identity.account == account)
+        .cloned()
         .collect();
     let aliased = every.len() > 1;
     rsx! {
@@ -270,10 +299,13 @@ fn rows(
                 title: copy::controls::NEW_SIGNATURE,
                 size: RowSize::Settings,
                 onclick: move |_| {
-                    let client = mail_ui_kit::live::client();
-                    if let Ok(made) = client.signing().create(whose, "") {
-                        open(made.id);
-                    }
+                    let open = open.clone();
+                    spawn(async move {
+                        let client = mail_ui_kit::live::client();
+                        if let Ok(made) = client.signing().create(whose, "").await {
+                            open(made.id);
+                        }
+                    });
                 },
                 common: Common {
                     id: Some(new_row_id(whose)),
@@ -303,14 +335,27 @@ fn editing(kept: &Signature, identity: &Identity) -> Page {
 #[component]
 fn SignaturePage(shell: Signal<Shell>, id: SignatureId) -> Element {
     // Read again with each change, so the switches say what was kept.
-    let _ = mail_ui_kit::live::moved_for(
-        mail_core::client::Topics::IDENTITIES | mail_core::client::Topics::ACCOUNTS,
-    );
-    let client = mail_ui_kit::live::client();
-    let found = client.stored().signature(id).ok().and_then(|kept| {
-        let identity = client.stored().identity(kept.identity).ok().flatten()?;
-        Some((kept, identity))
+    let read = use_resource(move || {
+        let _ = mail_ui_kit::live::moved_for(
+            mail_core::client::Watch::ACCOUNTS,
+        );
+        let client = mail_ui_kit::live::client();
+        async move {
+            // A signature or identity that cannot be read is gone, as far as the page can say.
+            let kept = client.stored().signature(id).await.ok()?;
+            let identity = client
+                .stored()
+                .identity(kept.identity)
+                .await
+                .ok()
+                .flatten()?;
+            Some((kept, identity))
+        }
     });
+    // Nothing until the first read is in: neither the page nor its being gone.
+    let Some(found) = read.read().clone() else {
+        return rsx! {};
+    };
     let Some((kept, identity)) = found else {
         // Deleted from elsewhere while the page was shown, or its identity with it. A change
         // refused on the way is still said: it was the person's, and it was lost.
@@ -354,13 +399,17 @@ fn SignatureEditor(shell: Signal<Shell>, kept: Signature, identity: Identity) ->
             return;
         }
         kept_at.set(edits);
-        let client = mail_ui_kit::live::client();
-        // Kept, or not: the words stay on the page either way, and the next edit tries again.
-        let kept = client
-            .signing()
-            .write(id, &page.peek().session.doc)
-            .or_log("the signature's words were not kept");
-        unkept.set(kept.is_none());
+        let doc = page.peek().session.doc.clone();
+        spawn(async move {
+            let client = mail_ui_kit::live::client();
+            // Kept, or not: the words stay on the page either way, and the next edit tries again.
+            let kept = client
+                .signing()
+                .write(id, &doc)
+                .await
+                .or_log("the signature's words were not kept");
+            unkept.set(kept.is_none());
+        });
     });
     let default_row = |purpose: SignatureUse, label: &'static str| {
         let on = kept.default_for(purpose) == IsDefault::Default;
@@ -374,11 +423,16 @@ fn SignatureEditor(shell: Signal<Shell>, kept: Signature, identity: Identity) ->
                     accessory: Accessory::Toggle {
                         value: if on { Check::On } else { Check::Off },
                         on_toggle: EventHandler::new(move |_| {
-                            let client = mail_ui_kit::live::client();
                             let next = if on { IsDefault::Alternate } else { IsDefault::Default };
-                            let made = client.signing().make_default(id, purpose, next)
-                                .or_log("the signature's default was not kept");
-                            unkept.set(made.is_none());
+                            spawn(async move {
+                                let client = mail_ui_kit::live::client();
+                                let made = client
+                                    .signing()
+                                    .make_default(id, purpose, next)
+                                    .await
+                                    .or_log("the signature's default was not kept");
+                                unkept.set(made.is_none());
+                            });
                         }),
                     },
                 }
@@ -403,11 +457,16 @@ fn SignatureEditor(shell: Signal<Shell>, kept: Signature, identity: Identity) ->
                         placeholder: mail_domain::UNNAMED_SIGNATURE,
                         oninput: move |now: String| {
                             typed.set(now.clone());
-                            let client = mail_ui_kit::live::client();
                             // As above: the name stays as typed, and the next key tries again.
-                            let kept = client.signing().rename(id, &now)
-                                .or_log("the signature's name was not kept");
-                            unkept.set(kept.is_none());
+                            spawn(async move {
+                                let client = mail_ui_kit::live::client();
+                                let kept = client
+                                    .signing()
+                                    .rename(id, &now)
+                                    .await
+                                    .or_log("the signature's name was not kept");
+                                unkept.set(kept.is_none());
+                            });
                         },
                     }
                 }
@@ -432,16 +491,21 @@ fn SignatureEditor(shell: Signal<Shell>, kept: Signature, identity: Identity) ->
                     destructive: true,
                     common: Common { aria_label: Some(copy::aria::delete_signature(&name)), ..Common::default() },
                     onclick: mail_ui_kit::press::on_primary(move || {
-                        let client = mail_ui_kit::live::client();
-                        let Some(had) = client.signing().delete(id)
-                            .or_log("the signature was not deleted")
-                        else {
-                            unkept.set(true);
-                            return;
-                        };
-                        let said = copy::toasts::signature_deleted(&had.name);
-                        tell(said, Follow::Restore(Restore::Signature(had)));
-                        back(shell);
+                        spawn(async move {
+                            let client = mail_ui_kit::live::client();
+                            let Some(had) = client
+                                .signing()
+                                .delete(id)
+                                .await
+                                .or_log("the signature was not deleted")
+                            else {
+                                unkept.set(true);
+                                return;
+                            };
+                            let said = copy::toasts::signature_deleted(&had.name);
+                            tell(said, Follow::Restore(Restore::Signature(had)));
+                            back(shell);
+                        });
                     }),
                 }
             }

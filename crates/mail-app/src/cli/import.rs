@@ -1,6 +1,6 @@
 //! `mailo import`: what it says as it goes and when it is done.
 
-use super::SqliteStore;
+use super::Store;
 use mail_core::import;
 use mail_logic::transfer::{Destination, Imported};
 use mail_os::said::import::said;
@@ -12,8 +12,8 @@ pub fn progress(so_far: &Imported) -> String {
 }
 
 /// `mailo import`: keep the mail here, or queue it for a mailbox and send it now.
-pub fn run(
-    store: &Arc<SqliteStore>,
+pub async fn run(
+    store: &Arc<Store>,
     path: &std::path::Path,
     into: &Destination,
     config: Option<&std::path::Path>,
@@ -23,20 +23,25 @@ pub fn run(
     let mut tell = |so_far: &Imported| eprintln!("{}", progress(so_far));
     match into {
         Destination::Local => {
-            let total =
-                import::into_local(store, &source, now, &mut tell).map_err(super::remedy::error)?;
+            let total = import::into_local(store, &source, now, &mut tell)
+                .await
+                .map_err(super::remedy::error)?;
             Ok(said(&total, into))
         }
         Destination::Mailbox { account, folder } => {
             let mail = mail_os::process::mail(store, config);
-            let accounts = mail.roster().map_err(super::remedy::error)?;
+            let accounts = mail.roster().await.map_err(super::remedy::error)?;
             let (id, total) =
                 import::queue_uploads(store, &accounts, account, folder, &source, now, &mut tell)
+                    .await
                     .map_err(super::remedy::error)?;
             let mut out = said(&total, into);
             // Sent now, so the user sees it go; whatever fails stays queued for the next sync.
-            let report =
-                mail_os::process::block_on(mail.sync().drain(id)).map_err(super::remedy::error)?;
+            let report = mail
+                .sync()
+                .drain(id)
+                .await
+                .map_err(super::remedy::error)?;
             out.push_str(&format!("{} uploaded\n", report.appended));
             if report.still_queued > 0 {
                 out.push_str(&format!(

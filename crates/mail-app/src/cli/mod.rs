@@ -1,11 +1,11 @@
 //! The command line over the store.
 //!
-//! A CLI can be driven from a test where a window cannot. The window calls the same `Store`
-//! methods.
+//! A CLI can be driven from a test where a window cannot. The window reaches the same core
+//! functions through its client.
 
 use jiff::tz::TimeZone;
 use mail_core::account::Receive;
-use mail_core::{Mail, SqliteStore, Store};
+use mail_core::{Mail, Store};
 use mail_domain::AccountId;
 use mail_domain::*;
 use mail_logic::account::Setup;
@@ -1504,8 +1504,8 @@ pub fn version() -> String {
 /// builds it with [`mail_os::process::mail`], whose clients are the ones `main` installed
 /// ([`mail_core::OAuthClients::here`], this installation's files); a test's handle has the ones the
 /// test hands it, and none when it hands none, so no test opens a real sign-in and waits.
-pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
-    let store: &SqliteStore = mail.store();
+pub async fn run(mail: &Mail, command: &Command) -> Result<String, String> {
+    let store: &Store = mail.store();
     let now = mail.now();
     // What the process was started with: the commands that take a password or a passphrase from
     // the environment read it here, and the library reads nothing itself.
@@ -1519,19 +1519,21 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
             // `mailbox_filter::for_role`, not `Filter::InMailbox`: the shell and the command list the
             // same mailbox, and two spellings of "the inbox" is how one of them keeps showing
             // what the other has put away.
-            let page = store
-                .threads(
-                    &list_query(mail_logic::mailbox_filter::for_role(*mailbox), *limit),
-                    now,
-                )
-                .map_err(|e| e.to_string())?;
+            let page = listed(
+                store,
+                &list_query(mail_logic::mailbox_filter::for_role(*mailbox), *limit),
+                now,
+            )
+            .await?;
             if page.items.is_empty() {
                 return Ok(format!("no threads in {}\n", mailbox));
             }
             Ok(render_list(&page.items, clock))
         }
         Command::Show { thread } => {
-            let loaded = store.thread(*thread).map_err(|e| e.to_string())?;
+            let loaded = stored_thread(store, *thread)
+                .await
+                .map_err(|e| e.to_string())?;
             let mut out = format!("{}\n", loaded.summary.subject);
             putln!(
                 out,
@@ -1544,7 +1546,9 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
                 }
             );
             for id in &loaded.messages {
-                let message = store.message(*id).map_err(|e| e.to_string())?;
+                let message = stored_message(store, *id)
+                    .await
+                    .map_err(|e| e.to_string())?;
                 // The id is here because `reply` needs one and nothing else prints it: the
                 // sequence `list` → `show` → `reply` was unusable without opening the database
                 // by hand. Found by running the three in order rather than each on its own.
@@ -1561,14 +1565,17 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
                     mail_logic::when::stamp(message.date, &TimeZone::system(), Stamp::Full, clock),
                     message.id
                 );
-                // Asked here rather than only in a window, so a request is never answered by
-                // default: whoever reads the message is told it asks and how to answer.
-                if let Ok(state) = mail_core::receipt::state(store, &message) {
-                    out.push_str(&receipt::describe(&state, message.id));
-                }
-                // Likewise an invitation: said, with how to answer, and never answered for them.
-                if let Ok(state) = mail_core::invite::state(store, &message) {
-                    out.push_str(&invite::describe(&state, message.id, clock));
+                {
+                    let mut read = store.read().await.map_err(|e| e.to_string())?;
+                    // Asked here rather than only in a window, so a request is never answered by
+                    // default: whoever reads the message is told it asks and how to answer.
+                    if let Ok(state) = mail_core::receipt::state(&mut read, &message).await {
+                        out.push_str(&receipt::describe(&state, message.id));
+                    }
+                    // Likewise an invitation: said, with how to answer, and never answered for them.
+                    if let Ok(state) = mail_core::invite::state(&mut read, &message).await {
+                        out.push_str(&invite::describe(&state, message.id, clock));
+                    }
                 }
                 // OpenPGP: the signature checked and the encryption opened now, as it is shown,
                 // never before. The decrypted text is printed and kept nowhere.
@@ -1578,7 +1585,8 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
                     &message,
                     &|fingerprint| pgp::terminal_passphrase(&env, fingerprint),
                     now,
-                );
+                )
+                .await;
                 let opened_text = match protected {
                     Ok(Some(protected)) => {
                         out.push_str(&pgp::describe(&protected));
@@ -1593,17 +1601,19 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
                 // S/MIME likewise, when OpenPGP found nothing to open.
                 let opened_text = match opened_text {
                     Some(text) => Some(text),
-                    None => match mail_core::smime::open_message(store, &signing, &message, now) {
-                        Ok(Some(protected)) => {
-                            out.push_str(&smime::describe(&protected));
-                            protected.shown.and_then(|parsed| parsed.text)
+                    None => {
+                        match mail_core::smime::open_message(store, &signing, &message, now).await {
+                            Ok(Some(protected)) => {
+                                out.push_str(&smime::describe(&protected));
+                                protected.shown.and_then(|parsed| parsed.text)
+                            }
+                            Ok(None) => None,
+                            Err(e) => {
+                                putln!(out, "    S/MIME: {e}");
+                                None
+                            }
                         }
-                        Ok(None) => None,
-                        Err(e) => {
-                            putln!(out, "    S/MIME: {e}");
-                            None
-                        }
-                    },
+                    }
                 };
                 if let Some(text) = opened_text {
                     putln!(out, "{}", text.trim_end());
@@ -1624,16 +1634,21 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
         Command::Search { needle, limit } => {
             // Shared with the window's search box, which is the point: the two had separate
             // answers to "which label is called this", and one of them was "none, ever".
-            let labels = mail_core::query::known_labels(store);
-            let accounts = mail_core::query::known_accounts(store);
+            let (labels, accounts) = {
+                let mut read = store.read().await.map_err(|e| e.to_string())?;
+                (
+                    mail_core::query::known_labels(&mut read).await,
+                    mail_core::query::known_accounts(&mut read).await,
+                )
+            };
             let known = mail_logic::query::Known {
                 labels: &labels,
                 accounts: &accounts,
             };
-            Ok(search::search(store, needle, *limit, &known, now, clock))
+            Ok(search::search(store, needle, *limit, &known, now, clock).await)
         }
-        // Dispatched in main: it needs an async runtime and the store by Arc, which would make
-        // this function untestable without one.
+        // Dispatched in `exec`: it needs the network, the store by `Arc` and a place to say what
+        // it did as it goes.
         Command::Sync | Command::SyncFolder { .. } => {
             Err("sync is dispatched before this point".to_owned())
         }
@@ -1645,7 +1660,7 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
         Command::Help | Command::Version => {
             Err("help and version are dispatched before this point".to_owned())
         }
-        // Dispatched in main: it needs the network, an async runtime and a terminal to ask on.
+        // Dispatched in main: it needs the network and a terminal to ask on.
         Command::AccountDiscover { .. } => {
             Err("account discover is dispatched before this point".to_owned())
         }
@@ -1660,9 +1675,15 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
             message,
             scope,
             body,
-        } => mail_core::compose::draft_reply(store, *message, *scope, body, now)
-            .map(|draft| compose::replied(&draft))
-            .map_err(remedy::error),
+        } => {
+            let mut write = store.write().await.map_err(remedy::error)?;
+            let draft =
+                mail_core::compose::draft_reply(&mut write, *message, *scope, body, now)
+                    .await
+                    .map_err(remedy::error)?;
+            write.commit().await.map_err(remedy::error)?;
+            Ok(compose::replied(&draft))
+        }
         // The terminal is asked for a passphrase only if the draft is signed or encrypted with a
         // protected key.
         Command::Send { draft, at: None } => mail_core::compose::send_with(
@@ -1672,6 +1693,7 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
             *draft,
             now,
         )
+        .await
         .map(|(draft, post)| compose::queued(&draft, &post))
         .map_err(remedy::error),
         Command::Send {
@@ -1685,67 +1707,96 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
             when,
             now,
         )
+        .await
         .map(|held| compose::scheduled(&held, now, &TimeZone::system(), clock))
         .map_err(remedy::error),
-        Command::Unsend { draft } => mail_core::compose::unsend(store, *draft, now)
-            .map(|back| compose::unsent(&back))
-            .map_err(remedy::error),
+        Command::Unsend { draft } => {
+            let mut write = store.write().await.map_err(remedy::error)?;
+            let back = mail_core::compose::unsend(&mut write, *draft, now)
+                .await
+                .map_err(remedy::error)?;
+            write.commit().await.map_err(remedy::error)?;
+            Ok(compose::unsent(&back))
+        }
         Command::TemplateSave { draft, name } => {
-            mail_core::template::save(store, *draft, name, now)
-                .map(|kept| template::saved(&kept))
+            let mut write = store.write().await.map_err(remedy::error)?;
+            let kept = mail_core::template::save(&mut write, *draft, name, now)
+                .await
+                .map_err(remedy::error)?;
+            write.commit().await.map_err(remedy::error)?;
+            Ok(template::saved(&kept))
+        }
+        Command::TemplateList => {
+            let mut read = store.read().await.map_err(remedy::error)?;
+            mail_core::template::all(&mut read)
+                .await
+                .map(|all| template::listed(&all))
                 .map_err(remedy::error)
         }
-        Command::TemplateList => mail_core::template::all(store)
-            .map(|all| template::listed(&all))
-            .map_err(remedy::error),
         Command::TemplateUse { template, to } => {
-            mail_core::template::start(store, *template, to, now)
-                .map(|draft| template::started(&draft))
+            let mut write = store.write().await.map_err(remedy::error)?;
+            let draft = mail_core::template::start(&mut write, *template, to, now)
+                .await
+                .map_err(remedy::error)?;
+            write.commit().await.map_err(remedy::error)?;
+            Ok(template::started(&draft))
+        }
+        Command::TemplateDelete { template } => {
+            let mut write = store.write().await.map_err(remedy::error)?;
+            let name = mail_core::template::delete(&mut write, *template)
+                .await
+                .map_err(remedy::error)?;
+            write.commit().await.map_err(remedy::error)?;
+            Ok(format!("deleted template {name:?}\n"))
+        }
+        Command::Drafts => {
+            let mut read = store.read().await.map_err(remedy::error)?;
+            mail_core::compose::drafts(&mut read)
+                .await
+                .map(|all| compose::drafts(&all, now, clock))
                 .map_err(remedy::error)
         }
-        Command::TemplateDelete { template } => mail_core::template::delete(store, *template)
-            .map(|name| format!("deleted template {name:?}\n"))
-            .map_err(remedy::error),
-        Command::Drafts => mail_core::compose::drafts(store)
-            .map(|all| compose::drafts(&all, now, clock))
-            .map_err(remedy::error),
         Command::ListSnoozed { limit } => {
-            let page = store
-                .threads(
-                    &list_query(mail_logic::mailbox_filter::pending_snooze(), *limit),
-                    now,
-                )
-                .map_err(|e| e.to_string())?;
+            let page = listed(
+                store,
+                &list_query(mail_logic::mailbox_filter::pending_snooze(), *limit),
+                now,
+            )
+            .await?;
             if page.items.is_empty() {
                 return Ok("nothing is snoozed\n".to_owned());
             }
             Ok(render_list(&page.items, clock))
         }
         Command::ListPinned { limit } => {
-            let page = store
-                .threads(&list_query(Filter::Pinned, *limit), now)
-                .map_err(|e| e.to_string())?;
+            let page = listed(store, &list_query(Filter::Pinned, *limit), now).await?;
             if page.items.is_empty() {
                 return Ok("nothing is pinned\n".to_owned());
             }
             Ok(render_list(&page.items, clock))
         }
         Command::Pin { thread } => mail_core::snooze::pin(store, *thread, now)
+            .await
             .map(snooze::pinned)
             .map_err(remedy::error),
-        Command::Snooze { thread, when } => mail_core::snooze::snooze(store, *thread, when, now)
-            .map(|at| snooze::snoozed(at, clock))
-            .map_err(remedy::error),
+        Command::Snooze { thread, when } => {
+            mail_core::snooze::snooze(store, *thread, when, now)
+                .await
+                .map(|at| snooze::snoozed(at, clock))
+                .map_err(remedy::error)
+        }
         Command::Archive { thread } => {
-            match mail_core::act::perform(store, *thread, mail_domain::Op::Archive) {
+            match mail_core::act::perform(store, *thread, mail_domain::Op::Archive).await {
                 Some(_) => Ok(snooze::archived()),
                 None => Err("that conversation could not be archived".to_owned()),
             }
         }
         Command::Wake { thread } => mail_core::snooze::wake(store, *thread, now)
+            .await
             .map(|()| snooze::woke())
             .map_err(remedy::error),
         Command::Attachments { message } => mail_core::attach::list(store, *message)
+            .await
             .map(|listed| attach::listing(&listed))
             .map_err(remedy::error),
         Command::Save {
@@ -1753,6 +1804,7 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
             index,
             dir,
         } => mail_core::attach::save(store, *message, *index, dir)
+            .await
             .map(|path| format!("wrote {}\n", path.display()))
             .map_err(remedy::error),
         Command::Forward {
@@ -1760,33 +1812,47 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
             to,
             body,
             carry,
-        } => mail_core::compose::forward(store, *message, to, body, *carry, now)
-            .map(|draft| compose::forwarded(&draft))
-            .map_err(remedy::error),
+        } => {
+            let mut write = store.write().await.map_err(remedy::error)?;
+            let draft =
+                mail_core::compose::forward(&mut write, *message, to, body, *carry, now)
+                    .await
+                    .map_err(remedy::error)?;
+            write.commit().await.map_err(remedy::error)?;
+            Ok(compose::forwarded(&draft))
+        }
         Command::Attach { draft, path } => {
-            mail_core::compose::attach_file(store, *draft, path, now)
-                .map(|draft| {
-                    format!(
-                        "attached {}; {} now carries {} file(s)\n",
-                        path.display(),
-                        draft.id,
-                        draft.attachments.len()
-                    )
-                })
+            let mut write = store.write().await.map_err(remedy::error)?;
+            let draft = mail_core::compose::attach_file(&mut write, *draft, path, now)
+                .await
+                .map_err(remedy::error)?;
+            write.commit().await.map_err(remedy::error)?;
+            Ok(format!(
+                "attached {}; {} now carries {} file(s)\n",
+                path.display(),
+                draft.id,
+                draft.attachments.len()
+            ))
+        }
+        Command::Detach { draft, index } => {
+            let mut write = store.write().await.map_err(remedy::error)?;
+            let draft = mail_core::compose::detach(&mut write, *draft, *index, now)
+                .await
+                .map_err(remedy::error)?;
+            write.commit().await.map_err(remedy::error)?;
+            Ok(format!(
+                "{} now carries {} file(s)\n",
+                draft.id,
+                draft.attachments.len()
+            ))
+        }
+        Command::Attached { draft } => {
+            let mut read = store.read().await.map_err(remedy::error)?;
+            mail_core::compose::attachments_of(&mut read, *draft)
+                .await
+                .map(|files| compose::attached(&files))
                 .map_err(remedy::error)
         }
-        Command::Detach { draft, index } => mail_core::compose::detach(store, *draft, *index, now)
-            .map(|draft| {
-                format!(
-                    "{} now carries {} file(s)\n",
-                    draft.id,
-                    draft.attachments.len()
-                )
-            })
-            .map_err(remedy::error),
-        Command::Attached { draft } => mail_core::compose::attachments_of(store, *draft)
-            .map(|files| compose::attached(&files))
-            .map_err(remedy::error),
         Command::Compose {
             from,
             to,
@@ -1797,17 +1863,22 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
             receipt,
             openpgp,
             smime,
-        } => mail_core::compose::new_sealed_message(
-            store,
-            from.as_deref(),
-            [to, cc, bcc],
-            subject,
-            body,
-            (*receipt, *openpgp, *smime),
-            now,
-        )
-        .map(|made| compose::composed(&made))
-        .map_err(remedy::error),
+        } => {
+            let mut write = store.write().await.map_err(remedy::error)?;
+            let made = mail_core::compose::new_sealed_message(
+                &mut write,
+                from.as_deref(),
+                [to, cc, bcc],
+                subject,
+                body,
+                (*receipt, *openpgp, *smime),
+                now,
+            )
+            .await
+            .map_err(remedy::error)?;
+            write.commit().await.map_err(remedy::error)?;
+            Ok(compose::composed(&made))
+        }
         Command::Smime(command) => smime::run(
             store,
             &signing,
@@ -1815,32 +1886,40 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
             command,
             now,
         )
+        .await
         .map_err(remedy::error),
         Command::Pgp(pgp::PgpCommand::Lookup { .. }) => {
             Err("pgp lookup is dispatched before this point".to_owned())
         }
-        Command::Pgp(command) => pgp::run(store, &signing, command, now).map_err(remedy::error),
+        Command::Pgp(command) => pgp::run(store, &signing, command, now)
+            .await
+            .map_err(remedy::error),
         Command::Receipt { message, answer } => {
-            mail_core::receipt::answer(store, *message, *answer, now)
-                .map(|settled| receipt::answered(&settled))
-                .map_err(remedy::error)
+            let mut write = store.write().await.map_err(remedy::error)?;
+            let settled = mail_core::receipt::answer(&mut write, *message, *answer, now)
+                .await
+                .map_err(remedy::error)?;
+            write.commit().await.map_err(remedy::error)?;
+            Ok(receipt::answered(&settled))
         }
         Command::Unsubscribe { target, step } => {
-            let found = mail_core::unsubscribe::find(store, *target).map_err(remedy::error)?;
+            let found = {
+                let mut read = store.read().await.map_err(remedy::error)?;
+                mail_core::unsubscribe::find(&mut read, *target)
+                    .await
+                    .map_err(remedy::error)?
+            };
             let described = unsubscribe::describe(&found);
             if *step == UnsubscribeStep::Show {
                 return Ok(described);
             }
             let http = mail_core::unsubscribe::client().map_err(|e| e.to_string())?;
-            let outcome = mail_os::process::block_on(mail_core::unsubscribe::perform(
-                store, &found, &http, now,
-            ))
-            .map_err(remedy::error)?;
+            let outcome = mail_core::unsubscribe::perform(store, &found, &http, now)
+                .await
+                .map_err(remedy::error)?;
             Ok(format!("{described}\n{}", unsubscribe::report(&outcome)))
         }
-        Command::Contacts(command) => {
-            mail_os::process::block_on(contacts::run(mail, command)).map_err(remedy::error)
-        }
+        Command::Contacts(command) => contacts::run(mail, command).await.map_err(remedy::error),
         Command::Print { target, out, pages } => {
             let printed = mail_core::html_document::document(
                 store,
@@ -1850,6 +1929,7 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
                 *pages,
                 clock,
             )
+            .await
             .map_err(remedy::error)?;
             match out {
                 PrintTo::Unsaid | PrintTo::Stdout => Ok(printed.html),
@@ -1861,20 +1941,27 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
                     .map_err(remedy::error),
             }
         }
-        Command::Invite(command) => invite::run(store, command, now, clock).map_err(remedy::error),
+        Command::Invite(command) => invite::run(store, command, now, clock)
+            .await
+            .map_err(remedy::error),
         Command::Rules(rules) => {
-            rules::run(store, &mail.roster().map_err(remedy::error)?, rules, now)
+            let accounts = mail.roster().await.map_err(remedy::error)?;
+            rules::run(store, &accounts, rules, now)
+                .await
                 .map_err(remedy::error)
         }
-        Command::Vacation(vacation) => {
-            mail_os::process::block_on(rules::run_vacation(mail, vacation)).map_err(remedy::error)
-        }
-        Command::Sieve(sieve) => {
-            mail_os::process::block_on(rules::run_sieve(mail, sieve)).map_err(remedy::error)
-        }
-        Command::Discard { draft } => mail_core::compose::discard(store, *draft)
-            .map(|subject| format!("discarded {subject:?}\n"))
+        Command::Vacation(vacation) => rules::run_vacation(mail, vacation)
+            .await
             .map_err(remedy::error),
+        Command::Sieve(sieve) => rules::run_sieve(mail, sieve).await.map_err(remedy::error),
+        Command::Discard { draft } => {
+            let mut write = store.write().await.map_err(remedy::error)?;
+            let subject = mail_core::compose::discard(&mut write, *draft)
+                .await
+                .map_err(remedy::error)?;
+            write.commit().await.map_err(remedy::error)?;
+            Ok(format!("discarded {subject:?}\n"))
+        }
         Command::AccountAdd {
             address,
             manual,
@@ -1882,36 +1969,47 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
             graph,
             receive,
             consent: _,
-        } => mail_os::process::block_on(mail.accounts().add(
-            mail_core::account::Requested {
-                address,
-                manual: manual.as_ref(),
-                microsoft: *microsoft,
-                graph: *graph,
-                receive: *receive,
-            },
-            &account::announce_sign_in,
-        ))
-        .map(|added| account::added(&added))
-        .map_err(remedy::error),
-        Command::AccountList => mail_os::process::block_on(mail.accounts().list())
+        } => mail
+            .accounts()
+            .add(
+                mail_core::account::Requested {
+                    address,
+                    manual: manual.as_ref(),
+                    microsoft: *microsoft,
+                    graph: *graph,
+                    receive: *receive,
+                },
+                &account::announce_sign_in,
+            )
+            .await
+            .map(|added| account::added(&added))
+            .map_err(remedy::error),
+        Command::AccountList => mail
+            .accounts()
+            .list()
+            .await
             .map(|accounts| account::listed(&accounts))
             .map_err(remedy::error),
-        Command::AccountRemove { address, consent } => account::remove(mail, address, *consent),
+        Command::AccountRemove { address, consent } => {
+            account::remove(mail, address, *consent).await
+        }
         Command::FolderList { account } => {
-            let id = account
-                .as_deref()
-                .map(|address| account_named(store, address))
-                .transpose()?;
-            let accounts = mail.roster().map_err(remedy::error)?;
-            mail_core::folder::list(store, &accounts, id)
+            let id = match account.as_deref() {
+                Some(address) => Some(account_named(store, address).await?),
+                None => None,
+            };
+            let accounts = mail.roster().await.map_err(remedy::error)?;
+            let mut read = store.read().await.map_err(remedy::error)?;
+            mail_core::folder::list(&mut read, &accounts, id)
+                .await
                 .map(|accounts| folder::listing(&accounts))
                 .map_err(remedy::error)
         }
         Command::Folder { account, work } => {
-            let id = account_named(store, account)?;
-            let accounts = mail.roster().map_err(remedy::error)?;
+            let id = account_named(store, account).await?;
+            let accounts = mail.roster().await.map_err(remedy::error)?;
             mail_core::folder::change(store, &accounts, id, work.clone(), now)
+                .await
                 .map(|_| folder::said(work, account))
                 .map_err(|e| e.to_string())
         }
@@ -1919,15 +2017,17 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
             let Some(root) = mail_core::config::cache_dir() else {
                 return Err("no home directory, so there is nowhere to keep an icon".to_owned());
             };
-            let providers =
-                mail_core::provider::icon::providers_of(store).map_err(remedy::error)?;
+            let providers = {
+                let mut read = store.read().await.map_err(remedy::error)?;
+                mail_core::provider::icon::providers_of(&mut read)
+                    .await
+                    .map_err(remedy::error)?
+            };
             if providers.is_empty() {
                 return Ok("no accounts. Add one with: mailo account add <address>\n".to_owned());
             }
-            let results = mail_os::process::block_on(mail_core::provider::icon::refresh(
-                &root.join("providers"),
-                &providers,
-            ));
+            let results =
+                mail_core::provider::icon::refresh(&root.join("providers"), &providers).await;
             for (provider, result) in &results {
                 if let Err(err) = result
                     && !matches!(err, mail_core::provider::icon::IconError::Unmapped)
@@ -1945,24 +2045,51 @@ pub fn run(mail: &Mail, command: &Command) -> Result<String, String> {
             clear,
             text,
         } => {
-            let account = account_named(store, address)?;
-            mail_core::compose::set_signature(
-                store,
+            let account = account_named(store, address).await?;
+            let mut write = store.write().await.map_err(remedy::error)?;
+            let change = mail_core::compose::set_signature(
+                &mut write,
                 account,
                 if *clear { None } else { Some(text.as_str()) },
             )
-            .map(|change| compose::signature(&change))
-            .map_err(remedy::error)
+            .await
+            .map_err(remedy::error)?;
+            write.commit().await.map_err(remedy::error)?;
+            Ok(compose::signature(&change))
         }
         Command::Status => {
+            use mail_core::client::query::Counts;
+            use mail_core::client::Query as _;
+            // What the window's place lists: Archive is what is not in the inbox too.
+            let places: Vec<(MailboxRole, Filter)> = MailboxRole::ALL
+                .into_iter()
+                .map(|role| (role, mail_logic::mailbox_filter::for_role(role)))
+                .collect();
+            let asked: Vec<Filter> = places
+                .iter()
+                .flat_map(|(_, place)| {
+                    [
+                        place.clone(),
+                        mail_logic::mailbox_filter::unread_in(place.clone()),
+                    ]
+                })
+                .collect();
+            let counted = {
+                let mut read = store.read().await.map_err(|e| e.to_string())?;
+                Counts(asked)
+                    .run(&mut read, now)
+                    .await
+                    .map_err(|e| e.to_string())?
+            };
+            let counting = || "a count could not be made".to_owned();
             let mut out = String::new();
-            for role in MailboxRole::ALL {
-                // What the window's place lists: Archive is what is not in the inbox too.
-                let place = mail_logic::mailbox_filter::for_role(role);
-                let total = store.count(&place, now).map_err(|e| e.to_string())?;
-                let unread = store
-                    .count(&mail_logic::mailbox_filter::unread_in(place), now)
-                    .map_err(|e| e.to_string())?;
+            for (role, place) in &places {
+                let total = Counts::of(&counted, place).ok_or_else(counting)?;
+                let unread = Counts::of(
+                    &counted,
+                    &mail_logic::mailbox_filter::unread_in(place.clone()),
+                )
+                .ok_or_else(counting)?;
                 if total > 0 {
                     putln!(out, "{:<8} {:>5} total  {:>5} unread", role, total, unread);
                 }
@@ -1986,32 +2113,78 @@ fn list_query(filter: Filter, limit: u32) -> Query {
     }
 }
 
-/// The account whose address is `address`.
-///
-/// By address because that is what the user knows: an account id is a uuid nothing prints except
-/// `account list`, and asking someone to copy one to set a signature is asking them not to.
+/// The page of threads `query` lists, read in a snapshot of its own.
+async fn listed(
+    store: &Store,
+    query: &Query,
+    now: jiff::Timestamp,
+) -> Result<Page<ThreadSummary>, String> {
+    let mut read = store.read().await.map_err(|e| e.to_string())?;
+    mail_core::read::threads(&mut read, query, now)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// The message `id`, or the store's `NotFound` when there is none.
+pub(super) async fn stored_message(
+    store: &Store,
+    id: MessageId,
+) -> Result<Message, mail_core::StoreError> {
+    let mut read = store.read().await?;
+    mail_core::read::message(&mut read, id)
+        .await?
+        .ok_or(mail_core::StoreError::NotFound { what: "message" })
+}
+
+/// The conversation `id` with its messages, or the store's `NotFound` when there is none.
+async fn stored_thread(
+    store: &Store,
+    id: ThreadId,
+) -> Result<mail_domain::Thread, mail_core::StoreError> {
+    let mut read = store.read().await?;
+    mail_core::read::thread(&mut read, id)
+        .await?
+        .ok_or(mail_core::StoreError::NotFound { what: "thread" })
+}
+
 /// `mailo sync --folder <account> <path>`: fetch one folder now, by the account's address.
-///
-/// Beside `run` rather than in it, like `sync`: it needs the store by `Arc` and a runtime.
-pub fn sync_folder(
-    store: std::sync::Arc<SqliteStore>,
+pub async fn sync_folder(
+    store: std::sync::Arc<Store>,
     account: &str,
     path: &str,
     config: Option<&std::path::Path>,
 ) -> Result<String, String> {
-    let id = account_named(&store, account)?;
+    let id = account_named(&store, account).await?;
     let mail = mail_os::process::mail(&store, config);
-    let end = mail_os::process::block_on(mail.sync().folder_now(id, path, Default::default()))
+    let end = mail
+        .sync()
+        .folder_now(id, path, Default::default())
+        .await
         .map_err(remedy::error)?;
     sync::folder_text(&end, path)
 }
 
-fn account_named(store: &SqliteStore, address: &str) -> Result<AccountId, String> {
-    store
-        .account_by_address(&address.to_lowercase())
+/// Every account as the store holds it, read now; none when they cannot be read.
+async fn accounts_of(store: &Store) -> Option<mail_logic::accounts::Accounts> {
+    mail_core::gather::accounts(store, &mail_logic::accounts::Settings::default())
+        .await
+        .inspect_err(|why| log::warn!("the accounts could not be read: {why}"))
+        // Said above; an account that cannot be read is one that cannot be named.
         .ok()
-        .flatten()
-        .map(|account| account.id)
+}
+
+/// The account whose address is `address`.
+///
+/// By address because that is what the user knows: an account id is a uuid nothing prints except
+/// `account list`, and asking someone to copy one to set a signature is asking them not to.
+async fn account_named(store: &Store, address: &str) -> Result<AccountId, String> {
+    accounts_of(store)
+        .await
+        .and_then(|accounts| {
+            accounts
+                .by_address(&address.to_lowercase())
+                .map(|account| account.id.clone())
+        })
         .ok_or_else(|| {
             format!("no account for {address:?}. `mailo account list` says which there are.")
         })

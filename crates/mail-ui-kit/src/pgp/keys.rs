@@ -38,12 +38,14 @@ pub fn ordered(keys: Vec<PgpKey>) -> Vec<PgpKey> {
 
 /// The addresses of the user's sending accounts that have no key of their own yet: what
 /// Generate is offered for.
-pub(crate) fn keyless(client: &Client, rows: &[AccountRow]) -> Vec<String> {
-    rows.iter()
-        .filter(|row| !row.is_local())
-        .map(|row| row.address.clone())
-        .filter(|address| matches!(client.pgp().own_key(address), Ok(None)))
-        .collect()
+pub(crate) async fn keyless(client: &Client, rows: &[AccountRow]) -> Vec<String> {
+    let mut keyless = Vec::new();
+    for address in rows.iter().filter(|row| !row.is_local()).map(|row| &row.address) {
+        if matches!(client.pgp().own_key(address).await, Ok(None)) {
+            keyless.push(address.clone());
+        }
+    }
+    keyless
 }
 
 /// Something the page does off the thread that draws.
@@ -70,26 +72,37 @@ pub enum Done {
     Gone(String, Box<crate::motion::Restore>),
 }
 
-/// Do `job`. Blocks — on the keyring, a file dialog, the disk — so the page runs it on a
-/// blocking thread.
-pub fn work(client: &Client, seams: &Seams, job: Job) -> Result<Done, String> {
+/// Run `work`, which blocks (a file dialog, the disk), off the task that awaits it.
+pub(super) async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, String> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|error| format!("Stopped early: {error}"))
+}
+
+/// Do `job`. A file dialog and the disk block, so each runs off the task that awaits it.
+pub async fn work(client: &Client, seams: &Seams, job: Job) -> Result<Done, String> {
     let secrets = &seams.secrets;
     let said = match job {
-        Job::Cert(job) => return super::certs::work(client, seams, job),
-        Job::Generate(address) => generate(client, secrets, &address)?,
+        Job::Cert(job) => return super::certs::work(client, seams, job).await,
+        Job::Generate(address) => generate(client, secrets, &address).await?,
         Job::Import => {
-            let Some(path) = (seams.pick)() else {
+            let pick = seams.pick.clone();
+            let Some(path) = blocking(move || pick()).await? else {
                 return Ok(Done::Said("Nothing was imported.".to_owned()));
             };
-            import(client, secrets, &path)?
+            import(client, secrets, &path).await?
         }
         Job::SavePublic(key) => {
-            let Some(path) = (seams.save)(&file_name(&key, "public")) else {
+            let save = seams.save.clone();
+            let name = file_name(&key, "public");
+            let Some(path) = blocking(move || save(&name)).await? else {
                 return Ok(Done::Said("Nothing was saved.".to_owned()));
             };
             let armored =
                 mail_core::client::pgp::keys::export_public(&key).map_err(|e| e.to_string())?;
-            write(&path, &armored)?;
+            write_later(path.clone(), armored).await?;
             format!(
                 "Saved the public key of {} to {}",
                 who(&key),
@@ -97,14 +110,17 @@ pub fn work(client: &Client, seams: &Seams, job: Job) -> Result<Done, String> {
             )
         }
         Job::SaveSecret(key) => {
-            let Some(path) = (seams.save)(&file_name(&key, "secret")) else {
+            let save = seams.save.clone();
+            let name = file_name(&key, "secret");
+            let Some(path) = blocking(move || save(&name)).await? else {
                 return Ok(Done::Said("Nothing was saved.".to_owned()));
             };
             let armored = client
                 .keys()
                 .export_secret(secrets, &key)
+                .await
                 .map_err(|e| e.to_string())?;
-            write(&path, &armored)?;
+            write_later(path.clone(), armored).await?;
             format!(
                 "Saved the secret key of {} to {}",
                 who(&key),
@@ -115,6 +131,7 @@ pub fn work(client: &Client, seams: &Seams, job: Job) -> Result<Done, String> {
             client
                 .keys()
                 .delete(secrets, &key, with_secret)
+                .await
                 .map_err(|e| e.to_string())?;
             let said = format!("Deleted the key of {}", who(&key));
             if key.secret == SecretHeld::Absent {
@@ -126,6 +143,7 @@ pub fn work(client: &Client, seams: &Seams, job: Job) -> Result<Done, String> {
             client
                 .keys()
                 .verify(fingerprint)
+                .await
                 .map_err(|e| e.to_string())?;
             format!("Marked {} as verified", short(fingerprint))
         }
@@ -133,10 +151,11 @@ pub fn work(client: &Client, seams: &Seams, job: Job) -> Result<Done, String> {
     Ok(Done::Said(said))
 }
 
-fn generate(client: &Client, secrets: &Vault, address: &str) -> Result<String, String> {
+async fn generate(client: &Client, secrets: &Vault, address: &str) -> Result<String, String> {
     let key = client
         .keys()
         .generate(secrets, address, Timestamp::now())
+        .await
         .map_err(|e| e.to_string())?;
     Ok(format!(
         "Made a key for {address}, {}",
@@ -144,11 +163,12 @@ fn generate(client: &Client, secrets: &Vault, address: &str) -> Result<String, S
     ))
 }
 
-fn import(client: &Client, secrets: &Vault, path: &Path) -> Result<String, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+async fn import(client: &Client, secrets: &Vault, path: &Path) -> Result<String, String> {
+    let bytes = read_later(path.to_owned()).await?;
     let imported = client
         .keys()
         .import(secrets, &bytes, Timestamp::now())
+        .await
         .map_err(|e| e.to_string())?;
     let names: Vec<String> = imported.iter().map(|one| who(&one.key)).collect();
     let secret = imported.iter().filter(|one| one.secret.is_some()).count();
@@ -166,6 +186,17 @@ fn import(client: &Client, secrets: &Vault, path: &Path) -> Result<String, Strin
 /// The name a key's file is offered under.
 fn file_name(key: &PgpKey, half: &str) -> String {
     format!("{}-{half}.asc", key.fingerprint.key_id())
+}
+
+/// The bytes of the file at `path`, read off the task that awaits.
+pub(super) async fn read_later(path: PathBuf) -> Result<Vec<u8>, String> {
+    blocking(move || std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display())))
+        .await?
+}
+
+/// [`write`], off the task that awaits.
+pub(super) async fn write_later(path: PathBuf, text: String) -> Result<(), String> {
+    blocking(move || write(&path, &text)).await?
 }
 
 /// Write `text` to `path`. A secret key is readable by its owner only, and so is every file the

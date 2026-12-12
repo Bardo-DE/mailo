@@ -14,16 +14,19 @@
 use crate::support::{account, now};
 use account_core::{Credential, SecretText};
 use base_time::UnixSeconds;
+use mail_core::Store;
 use mail_core::fetch::{Event, Trigger};
+use mail_core::fixtures::{in_read, in_write, seed};
 use mail_core::runtime::graph::push::{client_state, digest, secret_key};
 use mail_core::sync::live::{Heard, Watch};
 use mail_core::sync::{graph_push, live};
 use mail_domain::*;
-use mail_store::{Registered, SqliteStore, Subscribed};
+use mail_store::account::{GraphPush, NewAccount, Registered, Subscribed};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tempfile::TempDir;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
@@ -311,15 +314,59 @@ fn caps() -> AccountCaps {
     }
 }
 
-/// A store holding one Graph account, pushed through `relay` when there is one.
-fn store(relay: Option<&str>) -> Arc<SqliteStore> {
-    let store = Arc::new(mail_store::testing::in_memory());
-    mail_store::testing::seed_account_plan(&store, account(), "me@contoso.example", &plan(), None);
-    mail_store::testing::seed_caps(&store, account(), &caps(), now()).unwrap();
+/// A store holding one Graph account, pushed through `relay` when there is one. Keep the folder
+/// as long as the store.
+async fn store(relay: Option<&str>) -> (TempDir, Arc<Store>) {
+    let (dir, store) = seed::open().await;
+    in_write!(store, |write| mail_store::account::put(
+        &mut write,
+        &NewAccount {
+            id: &account(),
+            plan: &plan(),
+            caps: Some(&caps()),
+            at: now(),
+        },
+    )
+    .await
+    .unwrap());
     if let Some(relay) = relay {
-        graph_push::set_relay(&store, account(), relay).unwrap();
+        graph_push::set_relay(&store, account(), relay)
+            .await
+            .unwrap();
     }
-    store
+    (dir, Arc::new(store))
+}
+
+/// What `store` holds of the account's push.
+async fn pushed(store: &Store) -> GraphPush {
+    in_read!(store, |read| mail_store::account::graph_push(
+        &mut read,
+        &account()
+    )
+    .await
+    .unwrap())
+}
+
+/// The key registered with a relay, as an earlier run left it.
+async fn register(store: &Store, registered: &Registered) {
+    in_write!(store, |write| mail_store::account::push_registered(
+        &mut write,
+        &account(),
+        registered
+    )
+    .await
+    .unwrap());
+}
+
+/// The subscription Graph holds, as an earlier run left it.
+async fn subscribe(store: &Store, subscribed: &Subscribed) {
+    in_write!(store, |write| mail_store::account::push_subscribed(
+        &mut write,
+        &account(),
+        Some(subscribed)
+    )
+    .await
+    .unwrap());
 }
 
 /// A keyring holding a Graph token good for two hours of the wall clock: the watch reads the
@@ -347,18 +394,18 @@ fn secrets() -> mail_core::secrets::Vault {
 struct Watching {
     heard: Arc<Mutex<Vec<Heard>>>,
     stop: CancellationToken,
-    done: std::thread::JoinHandle<Result<(), mail_logic::schedule::Lost>>,
+    done: tokio::task::JoinHandle<Result<(), mail_logic::schedule::Lost>>,
 }
 
-fn watching(store: Arc<SqliteStore>, secrets: mail_core::secrets::Vault, graph: &str) -> Watching {
+async fn watching(store: Arc<Store>, secrets: mail_core::secrets::Vault, graph: &str) -> Watching {
     let heard = Arc::new(Mutex::new(Vec::new()));
     let said = heard.clone();
     let stop = CancellationToken::new();
     let cancel = stop.clone();
     let graph = graph.to_owned();
-    let accounts = configured(&store);
-    let done = std::thread::spawn(move || {
-        crate::blocking::block_on(live::listen_at(
+    let accounts = configured(&store).await;
+    let done = tokio::spawn(async move {
+        live::listen_at(
             store,
             secrets,
             &mail_core::secrets::testing::fake_clients(),
@@ -371,7 +418,8 @@ fn watching(store: Arc<SqliteStore>, secrets: mail_core::secrets::Vault, graph: 
                 clock: mail_core::mail::Clock::system(),
             },
             &|h| said.lock().unwrap().push(h),
-        ))
+        )
+        .await
     });
     Watching { heard, stop, done }
 }
@@ -396,9 +444,9 @@ impl Watching {
         count()
     }
 
-    fn stop(self) -> Result<(), mail_logic::schedule::Lost> {
+    async fn stop(self) -> Result<(), mail_logic::schedule::Lost> {
         self.stop.cancel();
-        self.done.join().unwrap()
+        self.done.await.unwrap()
     }
 }
 
@@ -418,17 +466,17 @@ async fn until(what: impl Fn() -> bool) -> bool {
 async fn an_alert_from_the_relay_is_heard_as_mail_and_starts_a_pass() {
     let (graph_at, graph) = graph().await;
     let (relay_at, relay) = relay().await;
-    let store = store(Some(&relay_at));
+    let (_dir, store) = store(Some(&relay_at)).await;
     let secrets = secrets();
     let started = jiff::Timestamp::now();
-    let watch = watching(store.clone(), secrets.clone(), &graph_at);
+    let watch = watching(store.clone(), secrets.clone(), &graph_at).await;
 
     assert!(
         until(|| relay.lock().unwrap().listens == 1).await,
         "the socket is opened"
     );
     // Registered: the key, and hashes of the secret and the clientState, never either one.
-    let held = store.graph_push(account()).unwrap();
+    let held = pushed(&store).await;
     let Registered {
         relay: registered_at,
         key,
@@ -492,14 +540,14 @@ async fn an_alert_from_the_relay_is_heard_as_mail_and_starts_a_pass() {
     forward(&relay, json!({ "type": "missed" }));
     assert_eq!(watch.heard(Heard::Mail, 3).await, 3);
 
-    assert_eq!(watch.stop(), Ok(()));
+    assert_eq!(watch.stop().await, Ok(()));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_subscription_near_its_end_is_renewed_and_one_graph_removed_is_made_again() {
     let (graph_at, graph) = graph().await;
     let (relay_at, relay) = relay().await;
-    let store = store(Some(&relay_at));
+    let (_dir, store) = store(Some(&relay_at)).await;
     let secrets = secrets();
     // Set up by an earlier run: registered, and subscribed until an hour from now.
     let secret = "kept-secret";
@@ -514,27 +562,25 @@ async fn a_subscription_near_its_end_is_renewed_and_one_graph_removed_is_made_ag
             &Credential::ApiKey(SecretText::new(secret.to_owned())),
         )
         .unwrap();
-    store
-        .push_registered(
-            account(),
-            &Registered {
-                relay: relay_at.clone(),
-                key: "kept-key".to_owned(),
-            },
-        )
-        .unwrap();
+    register(
+        &store,
+        &Registered {
+            relay: relay_at.clone(),
+            key: "kept-key".to_owned(),
+        },
+    )
+    .await;
     let soon = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(1);
-    store
-        .push_subscribed(
-            account(),
-            Some(&Subscribed {
-                id: "sub-old".to_owned(),
-                expires: soon,
-            }),
-        )
-        .unwrap();
+    subscribe(
+        &store,
+        &Subscribed {
+            id: "sub-old".to_owned(),
+            expires: soon,
+        },
+    )
+    .await;
 
-    let watch = watching(store.clone(), secrets.clone(), &graph_at);
+    let watch = watching(store.clone(), secrets.clone(), &graph_at).await;
     assert!(until(|| relay.lock().unwrap().listens == 1).await);
     // Renewed with a PATCH before it ended, and kept: nothing was made again or registered.
     let asked = graph.lock().unwrap().asked.clone();
@@ -543,7 +589,7 @@ async fn a_subscription_near_its_end_is_renewed_and_one_graph_removed_is_made_ag
         (asked[0].method.as_str(), asked[0].path.as_str()),
         ("PATCH", "/v1.0/subscriptions/sub-old")
     );
-    let renewed = store.graph_push(account()).unwrap().subscription.unwrap();
+    let renewed = pushed(&store).await.subscription.unwrap();
     assert_eq!(renewed.id, "sub-old");
     assert!(
         renewed.expires.duration_since(soon) > jiff::SignedDuration::from_hours(24 * 2),
@@ -561,7 +607,7 @@ async fn a_subscription_near_its_end_is_renewed_and_one_graph_removed_is_made_ag
                 "lifecycleEvent": "subscriptionRemoved" }),
     );
     assert_eq!(watch.heard(Heard::Mail, 1).await, 1);
-    let remade = store.graph_push(account()).unwrap().subscription.unwrap();
+    let remade = pushed(&store).await.subscription.unwrap();
     assert_eq!(remade.id, "sub-1");
     let last = graph.lock().unwrap().asked.last().cloned().unwrap();
     assert_eq!(last.method, "POST");
@@ -583,26 +629,18 @@ async fn a_subscription_near_its_end_is_renewed_and_one_graph_removed_is_made_ag
         })
         .await
     );
-    assert_eq!(watch.stop(), Ok(()));
+    assert_eq!(watch.stop().await, Ok(()));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_lifecycle_frame_about_another_subscription_is_not_acted_on() {
     let (graph_at, graph) = graph().await;
     let (relay_at, relay) = relay().await;
-    let store = store(Some(&relay_at));
-    let watch = watching(store.clone(), secrets(), &graph_at);
+    let (_dir, store) = store(Some(&relay_at)).await;
+    let watch = watching(store.clone(), secrets(), &graph_at).await;
     assert!(until(|| relay.lock().unwrap().listens == 1).await);
     assert_eq!(watch.heard(Heard::Mail, 1).await, 1, "set up anew");
-    assert_eq!(
-        store
-            .graph_push(account())
-            .unwrap()
-            .subscription
-            .unwrap()
-            .id,
-        "sub-1"
-    );
+    assert_eq!(pushed(&store).await.subscription.unwrap().id, "sub-1");
 
     // About one let go before: Graph is not asked to make or renew anything.
     for lifecycle_event in ["subscriptionRemoved", "reauthorizationRequired"] {
@@ -626,16 +664,8 @@ async fn a_lifecycle_frame_about_another_subscription_is_not_acted_on() {
         .map(|r| r.method.clone())
         .collect();
     assert_eq!(methods, ["POST"], "only the first subscription was made");
-    assert_eq!(
-        store
-            .graph_push(account())
-            .unwrap()
-            .subscription
-            .unwrap()
-            .id,
-        "sub-1"
-    );
-    assert_eq!(watch.stop(), Ok(()));
+    assert_eq!(pushed(&store).await.subscription.unwrap().id, "sub-1");
+    assert_eq!(watch.stop().await, Ok(()));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -643,15 +673,17 @@ async fn a_relay_changed_while_listening_is_listened_to_afresh() {
     let (graph_at, graph) = graph().await;
     let (first_at, first) = relay().await;
     let (second_at, second) = relay().await;
-    let store = store(Some(&first_at));
+    let (_dir, store) = store(Some(&first_at)).await;
     let secrets = secrets();
-    let watch = watching(store.clone(), secrets.clone(), &graph_at);
+    let watch = watching(store.clone(), secrets.clone(), &graph_at).await;
     assert!(until(|| first.lock().unwrap().listens == 1).await);
     assert_eq!(watch.heard(Heard::Mail, 1).await, 1);
 
     // Changed in Settings while the socket to the first is held: the next wait lets this
     // listener go, to be opened again at once for the second.
-    graph_push::set_relay(&store, account(), &second_at).unwrap();
+    graph_push::set_relay(&store, account(), &second_at)
+        .await
+        .unwrap();
     forward(
         &first,
         json!({ "type": "change", "subscriptionId": "sub-1", "changeType": "created" }),
@@ -659,14 +691,14 @@ async fn a_relay_changed_while_listening_is_listened_to_afresh() {
     let Watching {
         done, stop: _stop, ..
     } = watch;
-    let lost = done.join().unwrap().unwrap_err();
+    let lost = done.await.unwrap().unwrap_err();
     assert_eq!(lost.retry, Retry::Now, "{lost:?}");
 
     // Opened again, as the scheduler does: registered and subscribed at the second, and the
     // subscription to the first let go.
-    let again = watching(store.clone(), secrets, &graph_at);
+    let again = watching(store.clone(), secrets, &graph_at).await;
     assert!(until(|| second.lock().unwrap().listens == 1).await);
-    let held = store.graph_push(account()).unwrap();
+    let held = pushed(&store).await;
     let registered = held.registered.unwrap();
     assert_eq!(registered.relay, second_at);
     assert!(second.lock().unwrap().keys.contains_key(&registered.key));
@@ -675,14 +707,14 @@ async fn a_relay_changed_while_listening_is_listened_to_afresh() {
         !graph.lock().unwrap().held.contains("sub-1"),
         "the subscription to the first relay is let go"
     );
-    assert_eq!(again.stop(), Ok(()));
+    assert_eq!(again.stop().await, Ok(()));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_renewal_graph_no_longer_knows_makes_the_subscription_again() {
     let (graph_at, graph) = graph().await;
     let (relay_at, relay) = relay().await;
-    let store = store(Some(&relay_at));
+    let (_dir, store) = store(Some(&relay_at)).await;
     let secrets = secrets();
     let secret = "kept-secret";
     relay.lock().unwrap().keys.insert(
@@ -695,26 +727,24 @@ async fn a_renewal_graph_no_longer_knows_makes_the_subscription_again() {
             &Credential::ApiKey(SecretText::new(secret.to_owned())),
         )
         .unwrap();
-    store
-        .push_registered(
-            account(),
-            &Registered {
-                relay: relay_at.clone(),
-                key: "kept-key".to_owned(),
-            },
-        )
-        .unwrap();
+    register(
+        &store,
+        &Registered {
+            relay: relay_at.clone(),
+            key: "kept-key".to_owned(),
+        },
+    )
+    .await;
     // Graph has never heard of it.
-    store
-        .push_subscribed(
-            account(),
-            Some(&Subscribed {
-                id: "sub-gone".to_owned(),
-                expires: jiff::Timestamp::now() + jiff::SignedDuration::from_hours(1),
-            }),
-        )
-        .unwrap();
-    let watch = watching(store.clone(), secrets, &graph_at);
+    subscribe(
+        &store,
+        &Subscribed {
+            id: "sub-gone".to_owned(),
+            expires: jiff::Timestamp::now() + jiff::SignedDuration::from_hours(1),
+        },
+    )
+    .await;
+    let watch = watching(store.clone(), secrets, &graph_at).await;
     assert!(until(|| relay.lock().unwrap().listens == 1).await);
     let methods: Vec<String> = graph
         .lock()
@@ -724,28 +754,20 @@ async fn a_renewal_graph_no_longer_knows_makes_the_subscription_again() {
         .map(|r| r.method.clone())
         .collect();
     assert_eq!(methods, ["PATCH", "POST"]);
-    assert_eq!(
-        store
-            .graph_push(account())
-            .unwrap()
-            .subscription
-            .unwrap()
-            .id,
-        "sub-1"
-    );
+    assert_eq!(pushed(&store).await.subscription.unwrap().id, "sub-1");
     assert_eq!(
         watch.heard(Heard::Mail, 1).await,
         1,
         "made again: looked for at once"
     );
-    assert_eq!(watch.stop(), Ok(()));
+    assert_eq!(watch.stop().await, Ok(()));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_relay_that_forgot_the_key_is_registered_with_again() {
     let (graph_at, graph) = graph().await;
     let (relay_at, relay) = relay().await;
-    let store = store(Some(&relay_at));
+    let (_dir, store) = store(Some(&relay_at)).await;
     let secrets = secrets();
     // Registered and subscribed once, and the relay has since lost its storage.
     secrets
@@ -755,27 +777,25 @@ async fn a_relay_that_forgot_the_key_is_registered_with_again() {
         )
         .unwrap();
     graph.lock().unwrap().held.insert("sub-old".to_owned());
-    store
-        .push_registered(
-            account(),
-            &Registered {
-                relay: relay_at.clone(),
-                key: "old-key".to_owned(),
-            },
-        )
-        .unwrap();
-    store
-        .push_subscribed(
-            account(),
-            Some(&Subscribed {
-                id: "sub-old".to_owned(),
-                expires: jiff::Timestamp::now() + jiff::SignedDuration::from_hours(24 * 2),
-            }),
-        )
-        .unwrap();
-    let watch = watching(store.clone(), secrets, &graph_at);
+    register(
+        &store,
+        &Registered {
+            relay: relay_at.clone(),
+            key: "old-key".to_owned(),
+        },
+    )
+    .await;
+    subscribe(
+        &store,
+        &Subscribed {
+            id: "sub-old".to_owned(),
+            expires: jiff::Timestamp::now() + jiff::SignedDuration::from_hours(24 * 2),
+        },
+    )
+    .await;
+    let watch = watching(store.clone(), secrets, &graph_at).await;
     assert_eq!(watch.heard(Heard::Mail, 1).await, 1);
-    let held = store.graph_push(account()).unwrap();
+    let held = pushed(&store).await;
     let key = held.registered.unwrap().key;
     assert_ne!(key, "old-key");
     assert!(relay.lock().unwrap().keys.contains_key(&key));
@@ -785,25 +805,26 @@ async fn a_relay_that_forgot_the_key_is_registered_with_again() {
         "the subscription to the forgotten key is let go"
     );
     assert!(until(|| relay.lock().unwrap().listens == 1).await);
-    assert_eq!(watch.stop(), Ok(()));
+    assert_eq!(watch.stop().await, Ok(()));
 }
 
-#[test]
-fn a_graph_account_without_a_relay_is_polled() {
-    let store = store(None);
-    assert!(live::pushing(&store, &crate::support::accounts(&store)).is_empty());
-    assert_eq!(graph_push::relay(&store, account()), None);
+#[tokio::test]
+async fn a_graph_account_without_a_relay_is_polled() {
+    let (_dir, store) = store(None).await;
+    let accounts = crate::support::accounts(&store).await;
+    assert!(live::pushing(&store, &accounts).await.is_empty());
+    assert_eq!(relay_of(&store).await, None);
     // Polled at its interval, as before.
-    let intervals = mail_core::sync::due::intervals(&crate::support::accounts(&store));
+    let intervals = mail_core::sync::due::intervals(&accounts);
     assert_eq!(intervals, [(account(), Duration::from_secs(60))]);
     // A watch asked of it anyway says there is nothing to wait on, and for good.
     let cancel = CancellationToken::new();
-    let lost = crate::blocking::block_on(live::listen_at(
+    let lost = live::listen_at(
         store.clone(),
         secrets(),
         &mail_core::secrets::testing::fake_clients(),
         "http://127.0.0.1:9/v1.0/subscriptions",
-        &configured(&store),
+        &configured(&store).await,
         Watch {
             cancel,
             hold: None,
@@ -811,25 +832,47 @@ fn a_graph_account_without_a_relay_is_polled() {
             clock: mail_core::mail::Clock::system(),
         },
         &|_| {},
-    ))
+    )
+    .await
     .unwrap_err();
     assert!(matches!(lost.retry, Retry::Fatal), "{lost:?}");
 
     // A relay set makes it pushed to; cleared, polled again.
-    graph_push::set_relay(&store, account(), "https://relay.example.test/").unwrap();
+    graph_push::set_relay(&store, account(), "https://relay.example.test/")
+        .await
+        .unwrap();
     assert_eq!(
-        live::pushing(&store, &crate::support::accounts(&store)),
+        live::pushing(&store, &crate::support::accounts(&store).await).await,
         [account()]
     );
     assert_eq!(
-        graph_push::relay(&store, account()).as_deref(),
+        relay_of(&store).await.as_deref(),
         Some("https://relay.example.test")
     );
-    graph_push::set_relay(&store, account(), "  ").unwrap();
-    assert!(live::pushing(&store, &crate::support::accounts(&store)).is_empty());
+    graph_push::set_relay(&store, account(), "  ")
+        .await
+        .unwrap();
+    assert!(
+        live::pushing(&store, &crate::support::accounts(&store).await)
+            .await
+            .is_empty()
+    );
     // An address that cannot be a relay's is refused, and the setting stays as it was.
-    assert!(graph_push::set_relay(&store, account(), "http://relay.example.test").is_err());
-    assert!(live::pushing(&store, &crate::support::accounts(&store)).is_empty());
+    assert!(
+        graph_push::set_relay(&store, account(), "http://relay.example.test")
+            .await
+            .is_err()
+    );
+    assert!(
+        live::pushing(&store, &crate::support::accounts(&store).await)
+            .await
+            .is_empty()
+    );
+}
+
+/// The relay the account is pushed through, as stored.
+async fn relay_of(store: &Store) -> Option<String> {
+    in_read!(store, |read| graph_push::relay(&mut read, &account()).await)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -840,34 +883,32 @@ async fn an_unreachable_relay_is_a_loss_the_scheduler_waits_out_while_polling() 
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         listener.local_addr().unwrap().port()
     };
-    let store = store(Some(&format!("http://127.0.0.1:{port}")));
+    let (_dir, store) = store(Some(&format!("http://127.0.0.1:{port}"))).await;
     let cancel = CancellationToken::new();
     let secrets = secrets();
-    let accounts = configured(&store);
-    let lost = tokio::task::spawn_blocking(move || {
-        crate::blocking::block_on(live::listen_at(
-            store,
-            secrets,
-            &mail_core::secrets::testing::fake_clients(),
-            &graph_at,
-            &accounts,
-            Watch {
-                cancel,
-                hold: None,
-                grace: Duration::from_millis(100),
-                clock: mail_core::mail::Clock::system(),
-            },
-            &|_| {},
-        ))
-    })
+    let accounts = configured(&store).await;
+    let lost = live::listen_at(
+        store,
+        secrets,
+        &mail_core::secrets::testing::fake_clients(),
+        &graph_at,
+        &accounts,
+        Watch {
+            cancel,
+            hold: None,
+            grace: Duration::from_millis(100),
+            clock: mail_core::mail::Clock::system(),
+        },
+        &|_| {},
+    )
     .await
-    .unwrap()
     .unwrap_err();
     assert!(matches!(lost.retry, Retry::After(_)), "{lost:?}");
 }
 
 /// The one account, as a pass runs it.
-fn configured(store: &SqliteStore) -> mail_logic::accounts::Configured {
-    mail_logic::accounts::Configured::of(crate::support::accounts(store).get(&account()).unwrap())
+async fn configured(store: &Store) -> mail_logic::accounts::Configured {
+    let accounts = crate::support::accounts(store).await;
+    mail_logic::accounts::Configured::of(accounts.get(&account()).unwrap())
         .expect("the account has connected")
 }

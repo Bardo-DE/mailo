@@ -91,15 +91,26 @@ impl Folding {
 
 /// The draft being composed and where its page goes, or `None` when nothing is. A new message
 /// is written in the reader column, as a reply is under its thread.
-pub fn composing(shell: &Shell) -> Option<(DraftId, PageKind)> {
-    let open = shell.composing.as_ref()?;
-    Some((open.draft, kind_of(open.draft)))
+pub fn composing(shell: &Shell) -> Option<DraftId> {
+    shell.composing.as_ref().map(|open| open.draft)
 }
 
 /// The composer's page for the reader's column to set: drawn here, and whether it answers the open
 /// conversation, or `None` when nothing is being composed.
+///
+/// Called as the column is drawn, every time: it keeps the kind of the draft read, which is
+/// nothing until that read is in.
 pub fn beside(shell: Signal<Shell>) -> Option<mail_ui_kit::composing::Composing> {
-    let (draft, kind) = composing(&shell.read())?;
+    let kind = use_resource(move || {
+        let draft = composing(&shell.read());
+        async move {
+            let draft = draft?;
+            Some((draft, kind_of(draft).await))
+        }
+    });
+    let draft = composing(&shell.read())?;
+    // The answer of the last draft is not this draft's.
+    let (_, kind) = kind.read().clone().flatten().filter(|(read, _)| *read == draft)?;
     Some(mail_ui_kit::composing::Composing {
         reply: kind == PageKind::Reply,
         page: rsx! { ComposerPage { key: "{draft}", draft, shell } },
@@ -107,9 +118,9 @@ pub fn beside(shell: Signal<Shell>) -> Option<mail_ui_kit::composing::Composing>
 }
 
 /// Whether `draft` answers a message (a reply, under its thread) or stands alone.
-fn kind_of(draft: DraftId) -> PageKind {
+async fn kind_of(draft: DraftId) -> PageKind {
     let client = mail_ui_kit::live::client();
-    match client.stored().draft(draft) {
+    match client.stored().draft(draft).await {
         Ok(stored) if stored.in_reply_to.is_some() => PageKind::Reply,
         _ => PageKind::New,
     }
@@ -121,24 +132,31 @@ pub fn ComposerPage(draft: DraftId, shell: Signal<Shell>) -> Element {
     // One held to leave at a time when it is opened is read, not written: the outbox has it as
     // it was sealed. Cancel Sending makes it a draft again, and the page then writes it here.
     // Asked once: a page scheduled while it is open folds away as it did.
-    let mut held = use_signal(|| {
+    let mut cancelled = use_signal(|| false);
+    let read = use_resource(move || async move {
         let client = mail_ui_kit::live::client();
         client
             .stored()
             .draft(draft)
+            .await
+            // A draft the client cannot read is not held: the page then says it is gone.
             .ok()
             .and_then(|stored| match stored.state {
                 SendState::Scheduled { at } => Some((stored, at)),
                 _ => None,
             })
     });
-    if let Some((stored, at)) = held() {
+    // Nothing until the first read is in: neither the held page nor the writing one.
+    let Some(held) = read.read().clone() else {
+        return rsx! {};
+    };
+    if let Some((stored, at)) = held.filter(|_| !cancelled()) {
         return rsx! {
             held::HeldPage {
                 draft: stored,
                 at,
                 shell,
-                on_cancelled: move |()| held.set(None),
+                on_cancelled: move |()| cancelled.set(true),
             }
         };
     }
@@ -149,14 +167,24 @@ pub fn ComposerPage(draft: DraftId, shell: Signal<Shell>) -> Element {
 #[component]
 fn Writing(draft: DraftId, shell: Signal<Shell>) -> Element {
     let desk = use_context::<Desk>();
-    let loaded = use_hook(|| {
+    // Asked once: the page is the parked copy, else built from the stored draft.
+    let read = use_resource(move || async move {
         let client = mail_ui_kit::live::client();
         let mut parked = desk.parked;
-        let compose = mail_ui_kit::prefs::current().compose;
-        let page = life::load(&client, draft, &mut parked.write(), &compose);
+        let copy = life::parked_copy(draft, &mut parked.write());
+        let page = match copy {
+            Some(page) => Some(page),
+            None => {
+                life::load(&client, draft, &mail_ui_kit::prefs::current().compose).await
+            }
+        };
         desk::unpark(desk, draft);
         page
     });
+    // Nothing until the read is in.
+    let Some(loaded) = read.read().clone() else {
+        return rsx! {};
+    };
     match loaded {
         Some(initial) => rsx! { PageView { initial, shell } },
         None => rsx! {
@@ -200,7 +228,7 @@ fn PageView(initial: Page, shell: Signal<Shell>) -> Element {
     use_drop(move || {
         let writing = page.try_peek().map(|page| page.phase == Phase::Writing);
         if writing == Ok(true) {
-            desk::keep(desk, page);
+            spawn(async move { desk::keep(desk, page).await });
         }
         if let Ok(mut current) = desk.current.try_write()
             && *current == Some(page)
@@ -222,26 +250,29 @@ fn PageView(initial: Page, shell: Signal<Shell>) -> Element {
                 )
             };
             if dirty && edits == last {
-                // Taken here and written on a blocking thread, so a slow disk never holds a
-                // frame. The next save is not asked for until this one is done, and a save on
+                // Taken here and written as a task, so a slow disk never holds a frame. The next save is not asked for until this one is done, and a save on
                 // close or Send meanwhile is a later page, which this one does not overwrite.
                 let client = mail_ui_kit::live::client();
                 let (taken, stamp) = (page.peek().clone(), life::stamp(&client));
                 let now = jiff::Timestamp::now();
-                let saved = tokio::task::spawn_blocking(move || {
-                    let saved = life::save_stamped(&client, &taken, stamp, now)?;
+                let saved = async {
+                    let saved = life::save_stamped(&client, &taken, stamp, now).await?;
                     // And a copy for the server's Drafts, at most every `KEEP_EVERY`. The save
                     // stands whatever becomes of it.
                     if saved.is_some()
-                        && let Err(why) =
-                            life::keep_on_server(&client, taken.draft, now, life::Keeping::WhenDue)
+                        && let Err(why) = life::keep_on_server(
+                            &client,
+                            taken.draft,
+                            now,
+                            life::Keeping::WhenDue,
+                        )
+                        .await
                     {
                         log::warn!("the draft's copy on the server was not queued: {why}");
                     }
                     Ok(saved)
-                })
-                .await
-                .unwrap_or_else(|why| Err(why.to_string()));
+                }
+                .await;
                 match saved {
                     // Clean only when nothing was typed while it was written.
                     Ok(Some(_)) if page.peek().edits == edits => page.write().saved = Saved::Clean,
@@ -265,7 +296,7 @@ fn PageView(initial: Page, shell: Signal<Shell>) -> Element {
     sizing::use_weight(page);
     // Opening another conversation would redraw the reader: park first.
     if shell.read().open != opened_on && page.peek().phase == Phase::Writing {
-        desk::park(desk, page, shell);
+        spawn(async move { desk::park(desk, page, shell).await });
         return rsx! {};
     }
 
@@ -290,7 +321,9 @@ fn PageView(initial: Page, shell: Signal<Shell>) -> Element {
     };
     drop(read);
 
-    let send = move |anyway: Anyway| send_page(page, desk, folding, anyway, None);
+    let send = move |anyway: Anyway| {
+        spawn(async move { send_page(page, desk, folding, anyway, None).await });
+    };
     // Made here, so a send or a lookup the bar starts belongs to the page and not to the bar,
     // which goes away as it starts.
     let on_seal = use_callback(move |act: BarAct| seal_act(page, desk, folding, act));
@@ -334,8 +367,12 @@ fn PageView(initial: Page, shell: Signal<Shell>) -> Element {
                                 Attach { page, label: mail_ui_model::copy::controls::ATTACH, bezel: Bezel::Toolbar }
                                 MoreButton {
                                     page,
-                                    on_keep: move |()| desk::park(desk, page, shell),
-                                    on_delete: move |()| delete_draft(page, shell, desk),
+                                    on_keep: move |()| {
+                                        spawn(async move { desk::park(desk, page, shell).await });
+                                    },
+                                    on_delete: move |()| {
+                                        spawn(async move { delete_draft(page, shell, desk).await });
+                                    },
                                 }
                                 SendButton { page, on_send: move |()| send(Anyway::No) }
                             }
@@ -396,8 +433,12 @@ fn PageView(initial: Page, shell: Signal<Shell>) -> Element {
                     Attach { page, label: mail_ui_model::copy::controls::ATTACH, bezel: Bezel::Toolbar }
                     MoreButton {
                         page,
-                        on_keep: move |()| desk::park(desk, page, shell),
-                        on_delete: move |()| delete_draft(page, shell, desk),
+                        on_keep: move |()| {
+                                        spawn(async move { desk::park(desk, page, shell).await });
+                                    },
+                        on_delete: move |()| {
+                                        spawn(async move { delete_draft(page, shell, desk).await });
+                                    },
                     }
                     span { class: "grow" }
                     SendButton { page, on_send: move |()| send(Anyway::No) }
@@ -409,10 +450,10 @@ fn PageView(initial: Page, shell: Signal<Shell>) -> Element {
 }
 
 /// Send, through the guards. Queued, the page folds away and the pill takes over. A draft to be
-/// signed or encrypted is sealed off the thread that draws, with `passphrase` for its key when
-/// one was typed; it is dropped once the send is done.
-fn send_page(
-    mut page: Signal<Page>,
+/// signed or encrypted is sealed, awaited off the frame, with `passphrase` for its key when one
+/// was typed; it is dropped once the send is done. Called from a press, in a task.
+async fn send_page(
+    page: Signal<Page>,
     desk: Desk,
     folding: Folding,
     anyway: Anyway,
@@ -423,7 +464,7 @@ fn send_page(
     let sent = life::send(
         &client,
         &secrets,
-        &mut page.write(),
+        page,
         anyway,
         *desk.grace.peek(),
         life::Dated {
@@ -432,30 +473,33 @@ fn send_page(
             zone: &jiff::tz::TimeZone::system(),
             clock: mail_ui_kit::clock::hours(),
         },
-    );
+    )
+    .await;
     match sent {
         Ok(Sent::Sealing { going, remind }) => {
             let draft = page.peek().draft;
-            // Spawned from a press, which is where a task is polled.
-            spawn(async move {
-                match seal_and_queue(client, draft, going, remind, passphrase).await {
-                    Ok(due) => {
-                        let sent = life::folded(&mut page.write(), due, going.grace);
-                        queued(page, desk, folding, sent);
-                    }
-                    Err(Sealed::Locked { key, tried }) => {
-                        page.write().seal_bar = SealBar::Locked { key, tried };
-                    }
-                    Err(Sealed::Refused(why)) => {
-                        let mut write = page.write();
-                        write.seal_bar = SealBar::Clear;
-                        write.notice = Some(why);
-                    }
+            match seal_and_queue(client, draft, going, remind, passphrase).await {
+                Ok(due) => {
+                    let sent = life::folded(&mut page.write(), due, going.grace);
+                    queued(page, desk, folding, sent);
                 }
-            });
+                Err(Sealed::Locked { key, tried }) => {
+                    let mut page = page;
+                    page.write().seal_bar = SealBar::Locked { key, tried };
+                }
+                Err(Sealed::Refused(why)) => {
+                    let mut page = page;
+                    let mut write = page.write();
+                    write.seal_bar = SealBar::Clear;
+                    write.notice = Some(why);
+                }
+            }
         }
         Ok(sent) => queued(page, desk, folding, sent),
-        Err(why) => page.write().notice = Some(why),
+        Err(why) => {
+            let mut page = page;
+            page.write().notice = Some(why);
+        }
     }
 }
 
@@ -472,18 +516,25 @@ fn seal_act(mut page: Signal<Page>, desk: Desk, folding: Folding, act: BarAct) {
             write.seal_bar = SealBar::Clear;
             write.touch();
             drop(write);
-            send_page(page, desk, folding, Anyway::Yes, None);
+            spawn(async move { send_page(page, desk, folding, Anyway::Yes, None).await });
         }
         BarAct::Unlock(passphrase) => {
-            send_page(page, desk, folding, Anyway::Yes, Some(passphrase));
+            spawn(async move {
+                send_page(page, desk, folding, Anyway::Yes, Some(passphrase)).await;
+            });
         }
         // Making a key or importing a certificate is the sending account's page's, in Settings.
         BarAct::OpenKeys => {
-            let client = mail_ui_kit::live::client();
-            match client.stored().draft(page.peek().draft) {
-                Ok(stored) => mail_ui_kit::settings_at::open_account(stored.account),
-                Err(_) => mail_ui_kit::settings_at::open_at(mail_ui_kit::view::PageId::ACCOUNTS),
-            }
+            let draft = page.peek().draft;
+            spawn(async move {
+                let client = mail_ui_kit::live::client();
+                match client.stored().draft(draft).await {
+                    Ok(stored) => mail_ui_kit::settings_at::open_account(stored.account),
+                    Err(_) => {
+                        mail_ui_kit::settings_at::open_at(mail_ui_kit::view::PageId::ACCOUNTS);
+                    }
+                }
+            });
         }
         BarAct::LookUp(addresses) => {
             page.write().seal_bar = SealBar::Looking(addresses.clone());
@@ -491,18 +542,16 @@ fn seal_act(mut page: Signal<Page>, desk: Desk, folding: Folding, act: BarAct) {
             let lookup = mail_ui_kit::pgp::seams().lookup;
             let draft = page.peek().draft;
             spawn(async move {
-                let done = tokio::task::spawn_blocking(move || {
-                    let stored = client.stored().draft(draft).map_err(|e| e.to_string())?;
-                    seal::look_up(
-                        &client,
-                        lookup.as_ref(),
-                        &stored,
-                        &addresses,
-                        jiff::Timestamp::now(),
-                    )
-                })
-                .await
-                .unwrap_or_else(|error| Err(format!("The lookup stopped: {error}")));
+                let done = async {
+                    let stored = client
+                        .stored()
+                        .draft(draft)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    seal::look_up(&client, lookup, &stored, &addresses, jiff::Timestamp::now())
+                        .await
+                }
+                .await;
                 let mut write = page.write();
                 match done {
                     Ok((bar, said)) => {
@@ -554,7 +603,7 @@ fn escape(mut page: Signal<Page>, shell: Signal<Shell>, desk: Desk) {
     if page.peek().float != page::Float::Closed {
         page.write().float = page::Float::Closed;
     } else {
-        desk::park(desk, page, shell);
+        spawn(async move { desk::park(desk, page, shell).await });
     }
 }
 
@@ -573,10 +622,10 @@ fn close(mut page: Signal<Page>, mut shell: Signal<Shell>, _desk: Desk) {
 /// Delete the draft, as ⋯ › Delete Draft does, and offer it back. Saved first, so the undo
 /// brings back what was on the page; the undo is the window's (the toast's tab and ⌘Z), and puts
 /// the draft back in Drafts. A draft already on its way is refused, as before (334b758).
-pub fn delete_draft(mut page: Signal<Page>, shell: Signal<Shell>, desk: Desk) {
+pub async fn delete_draft(mut page: Signal<Page>, shell: Signal<Shell>, desk: Desk) {
     let client = mail_ui_kit::live::client();
     let draft = page.peek().draft;
-    let kept = life::save(&client, &mut page.write(), jiff::Timestamp::now());
+    let kept = life::save_shown(&client, page, jiff::Timestamp::now()).await;
     let stored = match kept {
         Ok(stored) => stored,
         Err(why) => {
@@ -584,7 +633,7 @@ pub fn delete_draft(mut page: Signal<Page>, shell: Signal<Shell>, desk: Desk) {
             return;
         }
     };
-    match deleted(&client, stored) {
+    match deleted(&client, stored).await {
         Ok(undo) => {
             page.write().phase = Phase::Closed;
             forget(shell, desk, draft, undo);
@@ -594,11 +643,11 @@ pub fn delete_draft(mut page: Signal<Page>, shell: Signal<Shell>, desk: Desk) {
 }
 
 /// Discard `stored` and the undo that puts it back in Drafts.
-fn deleted(
+async fn deleted(
     client: &Client,
     stored: Draft,
 ) -> Result<mail_logic::undo::Undo, mail_core::client::CallError> {
-    life::discard(client, stored.id)?;
+    life::discard(client, stored.id).await?;
     Ok(mail_logic::undo::Undo {
         thread: None,
         account: stored.account.clone(),
@@ -636,13 +685,13 @@ fn forget(mut shell: Signal<Shell>, desk: Desk, draft: DraftId, undo: mail_logic
 
 /// Delete the stored draft `draft`, as Drafts' row menu does, and offer it back. Its composer
 /// closes if it is the one open, and Today lists it no more.
-pub fn delete_stored_draft(shell: Signal<Shell>, draft: DraftId) {
+pub async fn delete_stored_draft(shell: Signal<Shell>, draft: DraftId) {
     let client = mail_ui_kit::live::client();
     let desk = consume_context::<Desk>();
-    let outcome = client
-        .stored()
-        .draft(draft)
-        .and_then(|stored| deleted(&client, stored));
+    let outcome = match client.stored().draft(draft).await {
+        Ok(stored) => deleted(&client, stored).await,
+        Err(why) => Err(why),
+    };
     match outcome {
         Ok(undo) => forget(shell, desk, draft, undo),
         Err(why) => mail_ui_kit::motion::tell(

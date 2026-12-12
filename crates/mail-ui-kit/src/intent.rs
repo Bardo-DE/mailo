@@ -109,9 +109,12 @@ pub fn intent(heard: Option<Heard>, scope: Scope) -> Option<Intent> {
 /// `act_kind` like the row's own button, so it has its undo and its toast, and a reply or
 /// forward opens the composer on it.
 pub fn on_thread(client: &Client, shell: Signal<Shell>, thread: ThreadId, action: Shortcut) {
+    let client = client.clone();
     let what = match action {
         Shortcut::TogglePin => {
-            act_kind(client, shell, thread, OpKind::Pin);
+            spawn(async move {
+                act_kind(&client, shell, thread, OpKind::Pin).await;
+            });
             return;
         }
         Shortcut::Reply => Composes::Reply(ReplyScope::Sender),
@@ -120,11 +123,13 @@ pub fn on_thread(client: &Client, shell: Signal<Shell>, thread: ThreadId, action
         _ => return,
     };
     let writes = Writes::answering(&shell.peek(), thread, what);
-    #[expect(
-        clippy::let_underscore_must_use,
-        reason = "a refusal is the composer's to say (`open_composer` logs it)"
-    )]
-    let _ = open_composer(client, shell, writes);
+    spawn(async move {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a refusal is the composer's to say (`open_composer` logs it)"
+        )]
+        let _ = open_composer(&client, shell, writes).await;
+    });
 }
 
 #[cfg(test)]

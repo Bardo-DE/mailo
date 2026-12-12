@@ -10,10 +10,11 @@
 
 use crate::fixture::{acct_account, inbox, now};
 use mail_core::engine::AccountEngine;
+use mail_core::fixtures::{in_read, seed};
 use mail_core::runtime::Arrival;
+use mail_core::{Store, read};
 use mail_domain::*;
 use mail_proto::{Backend, IoReady, Progress, ProtoError, ProtoOutcome};
-use mail_store::{SqliteStore, Store};
 use std::sync::{Arc, Mutex};
 use tokio_util::sync::CancellationToken;
 
@@ -150,15 +151,15 @@ fn somewhere_to_connect() -> u16 {
 
 struct Fixture {
     engine: AccountEngine<Scripted>,
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
     asked: Asked,
     _dir: tempfile::TempDir,
 }
 
-fn fixture(structure_fails: bool) -> Fixture {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Arc::new(SqliteStore::in_memory(dir.path()).unwrap());
-    mail_store::testing::seed_account(&store, acct_account(), "me@example.test");
+async fn fixture(structure_fails: bool) -> Fixture {
+    let (dir, store) = seed::open().await;
+    let store = Arc::new(store);
+    seed::add(&store, &acct_account(), "me@example.test").await;
     // What the header pass left: the message listed, with no body yet.
     mail_core::runtime::absorb(
         &store,
@@ -172,6 +173,7 @@ fn fixture(structure_fails: bool) -> Fixture {
         true,
         now(),
     )
+    .await
     .unwrap();
 
     let caps = AccountCaps {
@@ -227,14 +229,17 @@ fn fixture(structure_fails: bool) -> Fixture {
     }
 }
 
-fn the_message(store: &SqliteStore) -> Message {
-    let id = mail_store::testing::message_ids(store).remove(0);
-    store.message(id).unwrap()
+async fn the_message(store: &Store) -> Message {
+    let id = seed::message_ids(store, &acct_account()).await.remove(0);
+    in_read!(store, |reader| read::message(&mut reader, id)
+        .await
+        .unwrap()
+        .unwrap())
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_large_message_arrives_without_its_attachment() {
-    let mut it = fixture(false);
+    let mut it = fixture(false).await;
     let cancel = CancellationToken::new();
 
     let report = it
@@ -249,7 +254,7 @@ async fn a_large_message_arrives_without_its_attachment() {
         ["structure", "sections HEADER 1.MIME 1 2.MIME"],
         "the attachment's content is the one thing not asked for, and nothing is fetched whole"
     );
-    let message = the_message(&it.store);
+    let message = the_message(&it.store).await;
     assert_eq!(message.body.text(), Some(TEXT));
     assert_eq!(message.attachments.len(), 1);
     assert_eq!(message.attachments[0].name, "report.pdf");
@@ -264,14 +269,14 @@ async fn a_large_message_arrives_without_its_attachment() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn opening_the_attachment_downloads_and_decodes_it() {
-    let mut it = fixture(false);
+    let mut it = fixture(false).await;
     let cancel = CancellationToken::new();
     it.engine
         .fetch_bodies(&inbox(), &cancel, now(), 10)
         .await
         .unwrap();
     it.asked.lock().unwrap().clear();
-    let id = the_message(&it.store).id;
+    let id = the_message(&it.store).await.id;
 
     let blob = it
         .engine
@@ -280,12 +285,15 @@ async fn opening_the_attachment_downloads_and_decodes_it() {
         .unwrap();
 
     assert_eq!(*it.asked.lock().unwrap(), ["sections 2.MIME 2"]);
-    let bytes = it.store.blobs().get(blob).unwrap();
+    let bytes = in_read!(it.store, |reader| mail_store::blob::get(&mut reader, &blob)
+        .await
+        .unwrap()
+        .expect("the part is stored"));
     assert_eq!(
         bytes, b"%PDF-1.4",
         "stored decoded, not as the base64 that was fetched"
     );
-    let message = the_message(&it.store);
+    let message = the_message(&it.store).await;
     assert_eq!(message.attachments[0].content, PartContent::Held(blob));
     assert_eq!(
         message.attachments[0].size, 8,
@@ -296,7 +304,7 @@ async fn opening_the_attachment_downloads_and_decodes_it() {
 /// A server that fails to produce a structure. The message still arrives, whole.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_server_that_cannot_describe_the_message_sends_it_whole() {
-    let mut it = fixture(true);
+    let mut it = fixture(true).await;
     let cancel = CancellationToken::new();
 
     let report = it
@@ -307,7 +315,7 @@ async fn a_server_that_cannot_describe_the_message_sends_it_whole() {
 
     assert_eq!(report.bodies_fetched, 1, "{:?}", report.needs_attention);
     assert_eq!(*it.asked.lock().unwrap(), ["structure", "whole"]);
-    let message = the_message(&it.store);
+    let message = the_message(&it.store).await;
     assert_eq!(message.attachments[0].name, "report.pdf");
     assert!(message.attachments[0].is_here(), "held, as before");
 }

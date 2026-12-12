@@ -5,10 +5,9 @@
 
 use crate::fixture::{acct_account, inbox, now, store};
 use crate::gmail_labels::survey;
+use mail_core::Store;
 use mail_core::runtime::{Arrival, assemble};
 use mail_domain::*;
-use mail_store::SqliteStore;
-use mail_store::Store;
 
 fn remote(uid: u32) -> RemoteRef {
     RemoteRef::Imap {
@@ -16,6 +15,16 @@ fn remote(uid: u32) -> RemoteRef {
         uidvalidity: 1,
         uid,
     }
+}
+
+/// Writes what a survey found, in the inbox of [`acct_account`].
+async fn ingest(store: &Store, found: Ingest) {
+    mail_core::runtime::pass::hold_folder(store, &inbox())
+        .await
+        .unwrap();
+    mail_core::write::ingest(store, &acct_account(), found, &[], jiff::Timestamp::now())
+        .await
+        .unwrap();
 }
 
 /// What the server answers to a survey of `uids`, each with the thread id beside it.
@@ -38,7 +47,7 @@ fn surveyed(rows: &[(u32, &str)]) -> Ingest {
     ])
 }
 
-fn arrive(store: &SqliteStore, uid: u32) -> Fetched {
+async fn arrive(store: &Store, uid: u32) -> Fetched {
     let raw = format!(
         "From: ada@example.test\r\nTo: me@example.test\r\nSubject: topic {uid}\r\n\
          Message-ID: <m{uid}@example.test>\r\nDate: Tue, 14 Nov 2023 22:13:20 +0000\r\n\r\nbody {uid}\r\n"
@@ -55,44 +64,37 @@ fn arrive(store: &SqliteStore, uid: u32) -> Fetched {
         }],
         now(),
     )
+    .await
     .unwrap();
     let fetched = assembly.ingest.messages[0].clone();
-    assembly.write(store, acct_account(), now()).unwrap();
+    assembly.write(store, &acct_account(), now()).await.unwrap();
     fetched
 }
 
-#[test]
-fn messages_gmail_threads_together_are_one_thread_with_nothing_else_to_join_them() {
-    let (store, _dir) = store();
+#[tokio::test]
+async fn messages_gmail_threads_together_are_one_thread_with_nothing_else_to_join_them() {
+    let (_dir, store) = store().await;
 
     let seen = surveyed(&[(10, "111"), (11, "111"), (12, "222")]);
     assert_eq!(seen.provider_threads.len(), 3, "the survey carried no ids");
-    store
-        .ingest(acct_account(), seen, jiff::Timestamp::now())
-        .unwrap();
+    ingest(&store, seen).await;
 
-    let a = arrive(&store, 10);
-    let b = arrive(&store, 11);
-    let c = arrive(&store, 12);
+    let a = arrive(&store, 10).await;
+    let b = arrive(&store, 11).await;
+    let c = arrive(&store, 12).await;
     assert_eq!(a.message.thread, b.message.thread);
     assert_ne!(a.message.thread, c.message.thread);
 
     // A reply in the same Gmail thread, arriving on a later pass, joins what is stored.
-    store
-        .ingest(
-            acct_account(),
-            surveyed(&[(13, "111")]),
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
-    let later = arrive(&store, 13);
+    ingest(&store, surveyed(&[(13, "111")])).await;
+    let later = arrive(&store, 13).await;
     assert_eq!(later.message.thread, a.message.thread);
 }
 
-#[test]
-fn without_a_thread_id_such_messages_stay_apart() {
-    let (store, _dir) = store();
-    let a = arrive(&store, 20);
-    let b = arrive(&store, 21);
+#[tokio::test]
+async fn without_a_thread_id_such_messages_stay_apart() {
+    let (_dir, store) = store().await;
+    let a = arrive(&store, 20).await;
+    let b = arrive(&store, 21).await;
     assert_ne!(a.message.thread, b.message.thread);
 }

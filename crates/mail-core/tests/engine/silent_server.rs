@@ -10,6 +10,7 @@ use crate::fixture::now;
 use account_core::stream::{ByteStream, DuplexEnd};
 use mail_core::engine::AccountEngine;
 use mail_core::engine::Dial;
+use mail_core::fixtures::seed;
 use mail_core::net::NetError;
 use mail_core::net::testing::memory_transport;
 use mail_core::runtime::{IDLE_REARM, RuntimeError, Woke};
@@ -19,7 +20,6 @@ use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_proto::backend::ImapBackend;
 use mail_proto::{ImapAuth, ImapCommand, ImapSession};
-use mail_store::SqliteStore;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -175,10 +175,13 @@ struct Fixture {
 
 /// An IMAP account whose every connection is one of `script`'s. The connection is in memory and
 /// asks for no sign-in, so the session sends none first.
-fn engine(script: Arc<Script>) -> Fixture {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Arc::new(SqliteStore::open(dir.path().join("mail.db"), dir.path()).unwrap());
-    mail_store::testing::seed_account(&store, acct_account(), "me@example.test");
+///
+/// The store is opened on a running clock and the clock paused after, as a store cannot be opened
+/// on a paused one.
+async fn engine(script: Arc<Script>) -> Fixture {
+    let (dir, store) = seed::open_paused().await;
+    let store = Arc::new(store);
+    seed::add(&store, &acct_account(), "me@example.test").await;
     let plan = AccountPlan {
         address: "me@example.test".to_owned(),
         incoming: Incoming::Imap(Endpoint {
@@ -214,11 +217,11 @@ fn engine(script: Arc<Script>) -> Fixture {
 /// RFC 2177: the server may drop a client idle for thirty minutes, and the client re-issues
 /// IDLE within twenty-nine. A wait that nothing interrupts ends the IDLE itself, in protocol,
 /// at [`IDLE_REARM`], and the next wait issues it again on a connection of its own.
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn a_held_idle_is_ended_and_issued_again_before_twenty_nine_minutes() {
     assert!(IDLE_REARM < Duration::from_secs(29 * 60), "RFC 2177");
     let script = Script::serving(&[Server::QuietAfterIdle, Server::QuietAfterIdle]);
-    let mut it = engine(script.clone());
+    let mut it = engine(script.clone()).await;
     let cancel = CancellationToken::new();
     let began = Instant::now();
 
@@ -260,10 +263,10 @@ async fn a_held_idle_is_ended_and_issued_again_before_twenty_nine_minutes() {
 /// A server that greets and then never answers: within [`mail_core::runtime::drive::QUIET`] the pass
 /// ends as [`NetError::Stalled`], a failure that waits a little and connects again, and the
 /// next attempt opens a connection of its own rather than waiting on the dead one.
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn a_dead_read_is_stalled_and_the_next_attempt_connects_again() {
     let script = Script::serving(&[Server::Silent, Server::QuietAfterIdle]);
-    let mut it = engine(script.clone());
+    let mut it = engine(script.clone()).await;
     let cancel = CancellationToken::new();
     let began = Instant::now();
 

@@ -13,12 +13,14 @@
 use crate::fixture::{acct_account, inbox, now};
 use account_core::Credential;
 use account_core::SecretText;
+use mail_core::Store;
 use mail_core::engine::AccountEngine;
+use mail_core::fixtures::{in_read, seed};
+use mail_core::read;
 use mail_core::runtime::wanted::Wanted;
 use mail_domain::*;
 use mail_proto::backend::{Authenticate, Pop3Backend};
 use mail_proto::{Pop3Command, Pop3Session};
-use mail_store::{SqliteStore, Store};
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
@@ -196,6 +198,26 @@ async fn session(
     }
 }
 
+/// The conversations `query` lists, as the window would read them at [`now`].
+async fn threads(store: &Store, query: &Query) -> Page<ThreadSummary> {
+    in_read!(store, |read| read::threads(&mut read, query, now())
+        .await
+        .unwrap())
+}
+
+/// How many messages of the account are held by their headers alone.
+async fn unfetched(store: &Store) -> usize {
+    in_read!(store, |read| mail_store::message::unfetched(
+        &mut read,
+        &acct_account(),
+        None,
+        10
+    )
+    .await
+    .unwrap()
+    .len())
+}
+
 fn plan(port: u16) -> AccountPlan {
     AccountPlan {
         address: "me@example.test".to_owned(),
@@ -243,16 +265,16 @@ fn caps() -> AccountCaps {
 }
 
 struct Fixture {
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
     engine: AccountEngine<Pop3Backend>,
     _dir: tempfile::TempDir,
 }
 
 /// An engine over the maildrop on `port`, with a store of its own.
-fn fixture(port: u16) -> Fixture {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Arc::new(SqliteStore::in_memory(dir.path()).unwrap());
-    mail_store::testing::seed_account(&store, acct_account(), "me@example.test");
+async fn fixture(port: u16) -> Fixture {
+    let (dir, store) = seed::open().await;
+    let store = Arc::new(store);
+    seed::add(&store, &acct_account(), "me@example.test").await;
 
     let secrets = mail_core::secrets::Vault::in_memory();
     secrets
@@ -299,7 +321,7 @@ async fn a_whole_sync_over_a_real_socket_lands_mail_in_the_store() {
         store,
         mut engine,
         _dir,
-    } = fixture(port);
+    } = fixture(port).await;
     let mailbox = inbox();
     let cancel = CancellationToken::new();
 
@@ -322,7 +344,7 @@ async fn a_whole_sync_over_a_real_socket_lands_mail_in_the_store() {
         },
     };
 
-    let listed = store.threads(&query(Filter::All), now()).unwrap();
+    let listed = threads(&store, &query(Filter::All)).await;
     assert_eq!(listed.items.len(), 3, "three messages should be listable");
     assert!(
         listed.items.iter().any(|t| t.subject == "lunch on friday"),
@@ -331,11 +353,7 @@ async fn a_whole_sync_over_a_real_socket_lands_mail_in_the_store() {
     );
 
     // Listable from headers alone, with no body — the reason Body::Absent exists.
-    assert_eq!(
-        store.unfetched(acct_account(), 10).unwrap().len(),
-        3,
-        "all three still need bodies"
-    );
+    assert_eq!(unfetched(&store).await, 3, "all three still need bodies");
 
     // --- the body pass ------------------------------------------------------------------
     let bodies = engine
@@ -344,18 +362,17 @@ async fn a_whole_sync_over_a_real_socket_lands_mail_in_the_store() {
         .expect("fetching bodies should succeed");
     assert_eq!(bodies.bodies_fetched, 3, "{:?}", bodies.needs_attention);
     assert_eq!(
-        store.unfetched(acct_account(), 10).unwrap().len(),
+        unfetched(&store).await,
         0,
         "nothing should still be missing a body"
     );
 
     // --- the body actually survived the wire --------------------------------------------
-    let found = store
-        .threads(
-            &query(Filter::Text(TextMatch::Contains("clock".into()))),
-            now(),
-        )
-        .unwrap();
+    let found = threads(
+        &store,
+        &query(Filter::Text(TextMatch::Contains("clock".into()))),
+    )
+    .await;
     assert_eq!(
         found.items.len(),
         1,
@@ -364,14 +381,19 @@ async fn a_whole_sync_over_a_real_socket_lands_mail_in_the_store() {
 
     // Dot-stuffing: the server sent "..a line...", and the client must have removed exactly one
     // dot. Getting this wrong corrupts any message whose body has a line starting with a dot.
-    let dotted = store
-        .threads(
-            &query(Filter::Subject(TextMatch::Contains("dotted".into()))),
-            now(),
-        )
-        .unwrap();
-    let thread = store.thread(dotted.items[0].id).unwrap();
-    let message = store.message(thread.messages[0]).unwrap();
+    let dotted = threads(
+        &store,
+        &query(Filter::Subject(TextMatch::Contains("dotted".into()))),
+    )
+    .await;
+    let thread = in_read!(store, |read| read::thread(&mut read, dotted.items[0].id)
+        .await
+        .unwrap()
+        .unwrap());
+    let message = in_read!(store, |read| read::message(&mut read, thread.messages[0])
+        .await
+        .unwrap()
+        .unwrap());
     let text = message.body.text().expect("the body was fetched");
     assert!(
         text.contains("\n.a line beginning with a dot"),
@@ -387,15 +409,14 @@ async fn a_whole_sync_over_a_real_socket_lands_mail_in_the_store() {
         .sync(&mailbox, &cancel, now(), 50)
         .await
         .expect("a second pass should succeed");
-    let again = store.threads(&query(Filter::All), now()).unwrap();
+    let again = threads(&store, &query(Filter::All)).await;
     assert_eq!(
         again.items.len(),
         3,
         "re-syncing must re-map, not re-create: {:?}",
         again.items.iter().map(|t| &t.subject).collect::<Vec<_>>()
     );
-    let messages: i64 = mail_store::testing::count(&store, "messages");
-    assert_eq!(messages, 3);
+    assert_eq!(seed::count(&store, seed::Table::Message).await, 3);
 }
 
 /// What a POP3 account does on its *second* pass.
@@ -410,18 +431,19 @@ async fn a_whole_sync_over_a_real_socket_lands_mail_in_the_store() {
 mod repeated_passes {
     use super::*;
 
-    fn messages(store: &SqliteStore) -> u64 {
-        store.count(&Filter::All, now()).unwrap()
+    async fn messages(store: &Store) -> u64 {
+        seed::count(store, seed::Table::Message).await
     }
 
-    fn remote_rows(store: &SqliteStore) -> i64 {
-        mail_store::testing::count(store, "remote_map")
+    /// The rows that say where a message is on the server: one per message in a POP3 maildrop.
+    async fn remote_rows(store: &Store) -> u64 {
+        seed::count(store, seed::Table::RemotePop3).await
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn syncing_three_times_stores_each_message_once() {
         let port = serve().await;
-        let mut it = fixture(port);
+        let mut it = fixture(port).await;
         let cancel = CancellationToken::new();
 
         for _ in 0..3 {
@@ -432,9 +454,13 @@ mod repeated_passes {
                 .unwrap();
         }
 
-        assert_eq!(messages(&it.store), 3, "a repeated sync duplicated mail");
         assert_eq!(
-            remote_rows(&it.store),
+            messages(&it.store).await,
+            3,
+            "a repeated sync duplicated mail"
+        );
+        assert_eq!(
+            remote_rows(&it.store).await,
             3,
             "one message in one maildrop is one row"
         );
@@ -448,7 +474,7 @@ mod repeated_passes {
         // mail already on disk. The earlier repeat-pass test asserted nothing was *duplicated*,
         // which stayed true the whole time.
         let port = serve().await;
-        let mut it = fixture(port);
+        let mut it = fixture(port).await;
         let cancel = CancellationToken::new();
 
         let first = it.engine.sync(&inbox(), &cancel, now(), 50).await.unwrap();
@@ -466,7 +492,7 @@ mod repeated_passes {
         // `unfetched` drives the body pass. If a stored body did not clear it, every sync would
         // redownload the whole maildrop — which on POP3 also means RETR, which sets \Seen.
         let port = serve().await;
-        let mut it = fixture(port);
+        let mut it = fixture(port).await;
         let cancel = CancellationToken::new();
 
         it.engine.sync(&inbox(), &cancel, now(), 50).await.unwrap();
@@ -500,11 +526,11 @@ mod repeated_passes {
     async fn a_sweep_removes_what_webmail_deleted_and_nothing_else() {
         for (left, expected) in [(1, 1), (3, 3)] {
             let (port, present) = serve_full().await;
-            let mut it = fixture(port);
+            let mut it = fixture(port).await;
             let cancel = CancellationToken::new();
 
             it.engine.sync(&inbox(), &cancel, now(), 50).await.unwrap();
-            assert_eq!(messages(&it.store), 3);
+            assert_eq!(messages(&it.store).await, 3);
 
             // What is left in the maildrop: one of the three, or all of them.
             present.store(left, std::sync::atomic::Ordering::SeqCst);
@@ -514,7 +540,7 @@ mod repeated_passes {
             it.engine.sweep(&inbox(), &cancel, later).await.unwrap();
 
             assert_eq!(
-                messages(&it.store),
+                messages(&it.store).await,
                 expected,
                 "a sweep kept deleted mail or deleted live mail, with {left} left on the server"
             );
@@ -552,7 +578,7 @@ async fn the_first_sync_fetches_the_newest_mail_first_within_each_band() {
 
     let Fixture {
         mut engine, _dir, ..
-    } = fixture(port);
+    } = fixture(port).await;
     let mailbox = inbox();
     let cancel = CancellationToken::new();
 
@@ -603,7 +629,7 @@ async fn bodies_fetched_with(
         store,
         engine,
         _dir,
-    } = fixture(port);
+    } = fixture(port).await;
     let mut engine = engine.with_wanted(wanted.clone());
     let mailbox = inbox();
     let cancel = CancellationToken::new();
@@ -611,23 +637,22 @@ async fn bodies_fetched_with(
     let headers = engine.sync(&mailbox, &cancel, now(), 50).await.unwrap();
     assert_eq!(headers.headers_fetched, 4, "{:?}", headers.needs_attention);
 
-    let listed = store
-        .threads(
-            &Query {
-                filter: Filter::All,
-                sort: Sort {
-                    property: Property::Date,
-                    dir: SortDir::Desc,
-                },
-                page: PageReq {
-                    after: None,
-                    limit: 10,
-                },
+    let listed = threads(
+        &store,
+        &Query {
+            filter: Filter::All,
+            sort: Sort {
+                property: Property::Date,
+                dir: SortDir::Desc,
             },
-            now(),
-        )
-        .unwrap()
-        .items;
+            page: PageReq {
+                after: None,
+                limit: 10,
+            },
+        },
+    )
+    .await
+    .items;
     let thread = |subject: &str| {
         listed
             .iter()
@@ -638,8 +663,17 @@ async fn bodies_fetched_with(
     if let Some(subject) = ask {
         wanted.ask_first(&[thread(subject)]);
     }
-    let claim =
-        claimed.map(|subject| wanted.claim(store.thread(thread(subject)).unwrap().messages[0]));
+    let claim = match claimed {
+        Some(subject) => {
+            let id = thread(subject);
+            let held = in_read!(store, |read| read::thread(&mut read, id)
+                .await
+                .unwrap()
+                .unwrap());
+            Some(wanted.claim(held.messages[0]))
+        }
+        None => None,
+    };
     let bodies = engine
         .fetch_bodies(&mailbox, &cancel, now(), 50)
         .await

@@ -13,10 +13,11 @@ use account_core::Credential;
 use account_core::SecretText;
 use jiff::Timestamp;
 use mail_core::engine::AccountEngine;
+use mail_core::fixtures::{in_read, in_write, seed};
+use mail_core::{Store, read};
 use mail_domain::*;
 use mail_proto::backend::{Authenticate, ImapBackend};
 use mail_proto::{ImapAuth, ImapCommand, ImapSession};
-use mail_store::{SqliteStore, Store};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -572,19 +573,19 @@ fn caps_with(condstore: Condstore) -> AccountCaps {
 }
 
 struct Fixture {
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
     engine: AccountEngine<ImapBackend>,
     _dir: tempfile::TempDir,
 }
 
 /// An engine wired to the server on `port`, sharing `dir` so a restart sees the same database.
-fn engine(port: u16, dir: tempfile::TempDir) -> Fixture {
-    engine_with(port, dir, caps())
+async fn engine(port: u16, dir: tempfile::TempDir) -> Fixture {
+    engine_with(port, dir, caps()).await
 }
 
-fn engine_with(port: u16, dir: tempfile::TempDir, caps: AccountCaps) -> Fixture {
-    let store = Arc::new(SqliteStore::open(dir.path().join("mail.db"), dir.path()).unwrap());
-    mail_store::testing::seed_account(&store, acct_account(), "me@example.test");
+async fn engine_with(port: u16, dir: tempfile::TempDir, caps: AccountCaps) -> Fixture {
+    let store = Arc::new(Store::open(&dir.path().join("mail.db")).await.unwrap());
+    seed::add(&store, &acct_account(), "me@example.test").await;
     let engine = engine_over(port, store.clone(), caps);
     Fixture {
         store,
@@ -595,11 +596,7 @@ fn engine_with(port: u16, dir: tempfile::TempDir, caps: AccountCaps) -> Fixture 
 
 /// An engine wired to the server on `port` over a store that already holds the account, as the
 /// next pass's engine is: built afresh, remembering nothing but what the store does.
-fn engine_over(
-    port: u16,
-    store: Arc<SqliteStore>,
-    caps: AccountCaps,
-) -> AccountEngine<ImapBackend> {
+fn engine_over(port: u16, store: Arc<Store>, caps: AccountCaps) -> AccountEngine<ImapBackend> {
     let secrets = mail_core::secrets::Vault::in_memory();
     secrets
         .blocking_set(
@@ -632,15 +629,125 @@ fn engine_over(
     AccountEngine::new(acct_account(), plan(port), backend, store, secrets.clone())
 }
 
-fn count(store: &SqliteStore) -> u64 {
-    store.count(&Filter::All, now()).unwrap()
+/// How many messages the store holds.
+async fn count(store: &Store) -> u64 {
+    seed::count(store, seed::Table::Message).await
+}
+
+/// Every conversation held, newest first, at most `limit`.
+async fn listed(store: &Store, limit: u32) -> Vec<ThreadSummary> {
+    in_read!(store, |reader| read::threads(
+        &mut reader,
+        &Query {
+            filter: Filter::All,
+            sort: Sort {
+                property: Property::Date,
+                dir: SortDir::Desc,
+            },
+            page: PageReq { after: None, limit },
+        },
+        now()
+    )
+    .await
+    .unwrap()
+    .items)
+}
+
+/// The conversation `id`, with the ids of its messages.
+async fn thread_held(store: &Store, id: ThreadId) -> Thread {
+    in_read!(store, |reader| read::thread(&mut reader, id)
+        .await
+        .unwrap()
+        .expect("the conversation is held"))
+}
+
+/// The newest conversation, and its messages.
+async fn thread_of(store: &Store) -> (ThreadId, Vec<Message>) {
+    let id = listed(store, 10).await.first().expect("a thread").id;
+    let loaded = thread_held(store, id).await;
+    let mut messages = Vec::new();
+    for held in &loaded.messages {
+        messages.extend(message_held(store, *held).await);
+    }
+    (id, messages)
+}
+
+/// Apply `op` to the newest thread locally and queue what it asks of the server.
+async fn act(store: &Store, caps: &AccountCaps, op: Op) -> ThreadId {
+    let (id, messages) = thread_of(store).await;
+    let loaded = thread_held(store, id).await;
+    let applied = op.apply(&Target::Threads(vec![id]), &loaded, &messages, caps, now());
+    let mut write = store.write().await.unwrap();
+    mail_core::write::apply(
+        &mut write,
+        &acct_account(),
+        &applied.forward,
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap();
+    if let Some(intent) = applied.remote {
+        mail_core::write::enqueue(
+            &mut write,
+            &acct_account(),
+            intent,
+            &applied.inverse,
+            None,
+            now(),
+        )
+        .await
+        .unwrap();
+    }
+    write.commit().await.unwrap();
+    id
+}
+
+/// The message `id`, if it is held.
+async fn message_held(store: &Store, id: MessageId) -> Option<Message> {
+    in_read!(store, |reader| read::message(&mut reader, id)
+        .await
+        .unwrap())
+}
+
+/// The place kept for the inbox, if one is.
+async fn inbox_cursor(store: &Store) -> Option<SyncCursor> {
+    in_read!(store, |reader| mail_store::sync::cursor(
+        &mut reader,
+        &inbox()
+    )
+    .await
+    .unwrap())
+}
+
+/// The folders the account holds, as the server listed them.
+async fn folders_held(store: &Store) -> Vec<Folder> {
+    in_read!(store, |reader| mail_store::folder::list(
+        &mut reader,
+        &acct_account()
+    )
+    .await
+    .unwrap()
+    .into_iter()
+    .map(|stored| stored.folder)
+    .collect())
+}
+
+/// What is queued for the account and due at [`now`].
+async fn due(store: &Store) -> Vec<mail_store::outbox::Entry> {
+    in_read!(store, |reader| mail_store::outbox::due(
+        &mut reader,
+        &acct_account(),
+        now()
+    )
+    .await
+    .unwrap())
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_whole_sync_over_a_real_socket_lands_mail_in_the_store() {
     let seen: Shared = Arc::new(Mutex::new(Seen::default()));
     let (port, _validity) = serve(seen.clone(), Fault::None).await;
-    let mut it = engine(port, tempfile::tempdir().unwrap());
+    let mut it = engine(port, tempfile::tempdir().unwrap()).await;
     let cancel = CancellationToken::new();
 
     let report = it
@@ -659,7 +766,11 @@ async fn a_whole_sync_over_a_real_socket_lands_mail_in_the_store() {
         .expect("bodies");
     assert_eq!(bodies.bodies_fetched, 2, "{bodies:?}");
 
-    assert_eq!(count(&it.store), 2, "both messages should have landed");
+    assert_eq!(
+        count(&it.store).await,
+        2,
+        "both messages should have landed"
+    );
 
     // It authenticated with LOGIN, which is the whole point of the factory owning the mechanism.
     let seen = seen.lock().unwrap();
@@ -682,7 +793,7 @@ async fn a_whole_sync_over_a_real_socket_lands_mail_in_the_store() {
 async fn a_pass_over_two_mailboxes_signs_in_once_on_one_connection() {
     let seen: Shared = Arc::new(Mutex::new(Seen::default()));
     let (port, _validity) = serve(seen.clone(), Fault::None).await;
-    let mut it = engine(port, tempfile::tempdir().unwrap());
+    let mut it = engine(port, tempfile::tempdir().unwrap()).await;
     let cancel = CancellationToken::new();
     let sent = MailboxRef {
         account: acct_account(),
@@ -726,7 +837,7 @@ async fn a_pass_over_two_mailboxes_signs_in_once_on_one_connection() {
 async fn mailboxes_are_left_between_operations_and_the_connection_logs_out_when_let_go() {
     let seen: Shared = Arc::new(Mutex::new(Seen::default()));
     let (port, _validity) = serve(seen.clone(), Fault::None).await;
-    let mut it = engine(port, tempfile::tempdir().unwrap());
+    let mut it = engine(port, tempfile::tempdir().unwrap()).await;
     let cancel = CancellationToken::new();
 
     it.engine.reachable().await.unwrap();
@@ -771,7 +882,7 @@ async fn mailboxes_are_left_between_operations_and_the_connection_logs_out_when_
 async fn after_a_dropped_connection_the_next_operation_opens_another() {
     let seen: Shared = Arc::new(Mutex::new(Seen::default()));
     let (port, _validity) = serve(seen.clone(), Fault::DropDuringFetch).await;
-    let mut it = engine(port, tempfile::tempdir().unwrap());
+    let mut it = engine(port, tempfile::tempdir().unwrap()).await;
     let cancel = CancellationToken::new();
 
     it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
@@ -802,7 +913,7 @@ async fn headers_are_peeked_so_a_sync_does_not_mark_the_mailbox_read() {
     // user's mailbox read, on every other device, as a side effect of listing them.
     let seen: Shared = Arc::new(Mutex::new(Seen::default()));
     let (port, _validity) = serve(seen.clone(), Fault::None).await;
-    let mut it = engine(port, tempfile::tempdir().unwrap());
+    let mut it = engine(port, tempfile::tempdir().unwrap()).await;
     let cancel = CancellationToken::new();
 
     it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
@@ -841,7 +952,7 @@ async fn a_literal_body_survives_a_line_that_looks_like_a_tagged_response() {
     // response instead of honouring the literal's byte count truncates the message there.
     let seen: Shared = Arc::new(Mutex::new(Seen::default()));
     let (port, _validity) = serve(seen, Fault::None).await;
-    let mut it = engine(port, tempfile::tempdir().unwrap());
+    let mut it = engine(port, tempfile::tempdir().unwrap()).await;
     let cancel = CancellationToken::new();
 
     it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
@@ -850,30 +961,17 @@ async fn a_literal_body_survives_a_line_that_looks_like_a_tagged_response() {
         .await
         .unwrap();
 
-    let page = it
-        .store
-        .threads(
-            &Query {
-                filter: Filter::All,
-                sort: Sort {
-                    property: Property::Date,
-                    dir: SortDir::Desc,
-                },
-                page: PageReq {
-                    after: None,
-                    limit: 50,
-                },
-            },
-            now(),
-        )
-        .unwrap();
+    let page = listed(&it.store, 50).await;
     let mut found = false;
-    for summary in page.items {
-        let thread = it.store.thread(summary.id).unwrap();
+    for summary in page {
+        let thread = thread_held(&it.store, summary.id).await;
         for id in thread.messages {
-            let message = it.store.message(id).unwrap();
+            let message = message_held(&it.store, id).await.unwrap();
             if let Body::Present { raw, .. } = message.body {
-                let bytes = it.store.blobs().get(raw).unwrap();
+                let bytes = in_read!(it.store, |reader| mail_store::blob::get(&mut reader, &raw)
+                    .await
+                    .unwrap()
+                    .expect("the raw message is stored"));
                 let text = String::from_utf8_lossy(&bytes);
                 if text.contains("looks like a tag") {
                     // Exact bytes, not `contains`. This asserted only that the tag-shaped line
@@ -907,7 +1005,7 @@ async fn killing_the_app_mid_sync_and_restarting_produces_no_duplicates() {
     let dir = tempfile::tempdir().unwrap();
 
     let after_crash = {
-        let mut it = engine(port, dir);
+        let mut it = engine(port, dir).await;
         let cancel = CancellationToken::new();
         it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
         #[expect(
@@ -915,7 +1013,7 @@ async fn killing_the_app_mid_sync_and_restarting_produces_no_duplicates() {
             reason = "this one dies partway through. A failure here is the expected outcome, not a problem"
         )]
         let _ = it.engine.fetch_bodies(&inbox(), &cancel, now(), 100).await;
-        let seen_now = count(&it.store);
+        let seen_now = count(&it.store).await;
         // Hand the directory back so the restart opens the same database.
         (seen_now, it._dir)
     };
@@ -923,7 +1021,7 @@ async fn killing_the_app_mid_sync_and_restarting_produces_no_duplicates() {
     assert!(before > 0, "the first pass stored nothing to duplicate");
 
     // Restart: a new engine, a new connection, the same database on disk.
-    let mut it = engine(port, dir);
+    let mut it = engine(port, dir).await;
     let cancel = CancellationToken::new();
     it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
     it.engine
@@ -932,7 +1030,7 @@ async fn killing_the_app_mid_sync_and_restarting_produces_no_duplicates() {
         .expect("the second pass completes");
 
     assert_eq!(
-        count(&it.store),
+        count(&it.store).await,
         2,
         "restarting after a mid-sync death duplicated messages"
     );
@@ -954,14 +1052,14 @@ async fn only_a_condstore_server_gets_a_changedsince_sweep_after_the_first_pass(
     {
         let seen: Shared = Arc::new(Mutex::new(Seen::default()));
         let (port, _validity) = serve(seen.clone(), Fault::None).await;
-        let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps_with(condstore));
+        let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps_with(condstore)).await;
         let cancel = CancellationToken::new();
 
         // First pass: nothing is known, so this must be a full sweep.
         it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
 
         // The cursor carries what the server said, whether or not the capability lets it be used.
-        match it.store.cursor(&inbox()).unwrap() {
+        match inbox_cursor(&it.store).await {
             Some(SyncCursor::Imap {
                 modseq,
                 uidvalidity,
@@ -1016,26 +1114,30 @@ async fn a_mailbox_recreated_on_the_server_invalidates_the_uids_we_stored() {
     let cancel = CancellationToken::new();
 
     let dir = {
-        let mut it = engine(port, dir);
+        let mut it = engine(port, dir).await;
         it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
-        assert_eq!(remote_rows(&it.store), 2, "the first sync mapped both UIDs");
+        assert_eq!(
+            remote_rows(&it.store).await,
+            2,
+            "the first sync mapped both UIDs"
+        );
         it._dir
     };
 
     // The mailbox is recreated on the server.
     validity.store(99, Ordering::SeqCst);
 
-    let mut it = engine(port, dir);
+    let mut it = engine(port, dir).await;
     it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
 
-    match it.store.cursor(&inbox()).unwrap() {
+    match inbox_cursor(&it.store).await {
         Some(SyncCursor::Imap { uidvalidity, .. }) => assert_eq!(uidvalidity, 99),
         other => panic!("{other:?}"),
     }
     // The old rows are gone and the mailbox has been mapped afresh, rather than two generations
     // of UID sitting on top of each other.
     assert_eq!(
-        remote_rows(&it.store),
+        remote_rows(&it.store).await,
         2,
         "stale remote_map rows survived a UIDVALIDITY change"
     );
@@ -1051,7 +1153,7 @@ async fn an_unchanged_uidvalidity_does_not_throw_the_mailbox_away() {
     let cancel = CancellationToken::new();
 
     let dir = {
-        let mut it = engine(port, dir);
+        let mut it = engine(port, dir).await;
         it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
         it.engine
             .fetch_bodies(&inbox(), &cancel, now(), 100)
@@ -1060,15 +1162,19 @@ async fn an_unchanged_uidvalidity_does_not_throw_the_mailbox_away() {
         it._dir
     };
 
-    let mut it = engine(port, dir);
+    let mut it = engine(port, dir).await;
     it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
-    assert_eq!(count(&it.store), 2, "a second sync duplicated the mailbox");
-    assert_eq!(remote_rows(&it.store), 2);
+    assert_eq!(
+        count(&it.store).await,
+        2,
+        "a second sync duplicated the mailbox"
+    );
+    assert_eq!(remote_rows(&it.store).await, 2);
 }
 
 /// How many `remote_map` rows exist, which is what a reset clears.
-fn remote_rows(store: &SqliteStore) -> i64 {
-    mail_store::testing::count(store, "remote_map")
+async fn remote_rows(store: &Store) -> u64 {
+    seed::count(store, seed::Table::RemoteImap).await
 }
 
 /// A sweep removes what was deleted on another device, and nothing that is still there.
@@ -1096,11 +1202,11 @@ async fn a_sweep_removes_what_was_deleted_elsewhere_and_nothing_else() {
         let case = format!("{condstore:?}, deleted: {deleted}");
         let seen: Shared = Arc::new(Mutex::new(Seen::default()));
         let (port, _validity, present) = serve_full(seen.clone(), Fault::None).await;
-        let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps_with(condstore));
+        let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps_with(condstore)).await;
         let cancel = CancellationToken::new();
 
         it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
-        assert_eq!(count(&it.store), 2, "both messages arrived: {case}");
+        assert_eq!(count(&it.store).await, 2, "both messages arrived: {case}");
 
         if deleted {
             // One is deleted on another device.
@@ -1113,7 +1219,7 @@ async fn a_sweep_removes_what_was_deleted_elsewhere_and_nothing_else() {
         it.engine.sweep(&inbox(), &cancel, later).await.unwrap();
 
         assert_eq!(
-            count(&it.store),
+            count(&it.store).await,
             if deleted { 1 } else { 2 },
             "a sweep kept deleted mail or deleted live mail: {case}"
         );
@@ -1148,7 +1254,8 @@ async fn a_sweep_is_not_repeated_by_the_next_pass_before_it_is_due() {
         port,
         tempfile::tempdir().unwrap(),
         caps_with(Condstore::Absent),
-    );
+    )
+    .await;
     let cancel = CancellationToken::new();
     it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
 
@@ -1193,12 +1300,7 @@ async fn a_sweep_is_not_repeated_by_the_next_pass_before_it_is_due() {
 
 /// One pass as the schedule makes it: a fresh engine over `store`, a sync and then the sweep.
 /// What the sync sent the server.
-async fn a_pass(
-    port: u16,
-    store: &Arc<SqliteStore>,
-    seen: &Shared,
-    at: jiff::Timestamp,
-) -> Vec<String> {
+async fn a_pass(port: u16, store: &Arc<Store>, seen: &Shared, at: jiff::Timestamp) -> Vec<String> {
     let mut engine = engine_over(port, store.clone(), caps_with(Condstore::Absent));
     let cancel = CancellationToken::new();
     seen.lock().unwrap().commands.clear();
@@ -1231,15 +1333,20 @@ async fn a_pass_asks_only_for_what_arrived_since_the_last_one() {
         port,
         tempfile::tempdir().unwrap(),
         caps_with(Condstore::Absent),
-    );
+    )
+    .await;
 
     let first = a_pass(port, &it.store, &seen, now()).await;
     assert_eq!(surveys(&first), ["1:*"], "the first pass lists everything");
-    assert_eq!(count(&it.store), 2);
+    assert_eq!(count(&it.store).await, 2);
 
     let second = a_pass(port, &it.store, &seen, later(60)).await;
     assert_eq!(surveys(&second), ["103:*"], "the next asks from UIDNEXT");
-    assert_eq!(count(&it.store), 2, "nothing arrived and nothing was added");
+    assert_eq!(
+        count(&it.store).await,
+        2,
+        "nothing arrived and nothing was added"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1251,14 +1358,15 @@ async fn a_message_delivered_between_passes_arrives_on_the_incremental_one() {
         port,
         tempfile::tempdir().unwrap(),
         caps_with(Condstore::Absent),
-    );
+    )
+    .await;
     a_pass(port, &it.store, &seen, now()).await;
-    assert_eq!(count(&it.store), 1);
+    assert_eq!(count(&it.store).await, 1);
 
     present.store(2, Ordering::SeqCst);
     let second = a_pass(port, &it.store, &seen, later(60)).await;
     assert_eq!(surveys(&second), ["102:*"]);
-    assert_eq!(count(&it.store), 2, "the new message did not arrive");
+    assert_eq!(count(&it.store).await, 2, "the new message did not arrive");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1269,15 +1377,16 @@ async fn a_changed_uidvalidity_forces_a_whole_listing() {
         port,
         tempfile::tempdir().unwrap(),
         caps_with(Condstore::Absent),
-    );
+    )
+    .await;
     a_pass(port, &it.store, &seen, now()).await;
 
     validity.store(99, Ordering::SeqCst);
     let second = a_pass(port, &it.store, &seen, later(60)).await;
     // Asked from where the old numbering ended, found it meant nothing, and listed it all.
     assert_eq!(surveys(&second), ["103:*", "1:*"]);
-    assert_eq!(remote_rows(&it.store), 2);
-    assert_eq!(count(&it.store), 2);
+    assert_eq!(remote_rows(&it.store).await, 2);
+    assert_eq!(count(&it.store).await, 2);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1288,7 +1397,8 @@ async fn a_whole_listing_is_made_again_when_the_deletions_sweep_is_due() {
         port,
         tempfile::tempdir().unwrap(),
         caps_with(Condstore::Absent),
-    );
+    )
+    .await;
     a_pass(port, &it.store, &seen, now()).await;
 
     let within = a_pass(port, &it.store, &seen, later(899)).await;
@@ -1306,12 +1416,13 @@ async fn a_message_that_cannot_be_read_is_not_asked_for_again_until_a_day_has_pa
         port,
         tempfile::tempdir().unwrap(),
         caps_with(Condstore::Absent),
-    );
+    )
+    .await;
     let asked_for_headers = |sent: &[String]| sent.iter().any(|c| c.contains("BODY.PEEK[HEADER]"));
 
     let first = a_pass(port, &it.store, &seen, now()).await;
     assert!(asked_for_headers(&first));
-    assert_eq!(count(&it.store), 2, "the third is not a message");
+    assert_eq!(count(&it.store).await, 2, "the third is not a message");
 
     // A whole listing, and the unreadable one is on it, but it is not asked for.
     let second = a_pass(port, &it.store, &seen, later(901)).await;
@@ -1334,74 +1445,31 @@ async fn a_message_that_cannot_be_read_is_not_asked_for_again_until_a_day_has_pa
 mod round_trip {
     use super::*;
 
-    fn thread_of(store: &SqliteStore) -> (ThreadId, Vec<Message>) {
-        let page = store
-            .threads(
-                &Query {
-                    filter: Filter::All,
-                    sort: Sort {
-                        property: Property::Date,
-                        dir: SortDir::Desc,
-                    },
-                    page: PageReq {
-                        after: None,
-                        limit: 10,
-                    },
-                },
-                now(),
-            )
-            .unwrap();
-        let id = page.items.first().expect("a thread").id;
-        let loaded = store.thread(id).unwrap();
-        let messages = loaded
-            .messages
-            .iter()
-            .filter_map(|m| store.message(*m).ok())
-            .collect();
-        (id, messages)
-    }
-
     /// Star the newest thread locally, exactly as the window does.
-    fn star(store: &SqliteStore, caps: &AccountCaps) -> ThreadId {
-        act(store, caps, Op::SetStar(Star::Starred))
+    async fn star(store: &Store, caps: &AccountCaps) -> ThreadId {
+        act(store, caps, Op::SetStar(Star::Starred)).await
     }
 
-    /// Apply `op` to the newest thread locally and queue what it asks of the server.
-    fn act(store: &SqliteStore, caps: &AccountCaps, op: Op) -> ThreadId {
-        let (id, messages) = thread_of(store);
-        let loaded = store.thread(id).unwrap();
-        let applied = op.apply(&Target::Threads(vec![id]), &loaded, &messages, caps, now());
-        store
-            .apply(acct_account(), &applied.forward, jiff::Timestamp::now())
-            .unwrap();
-        if let Some(intent) = applied.remote {
-            store
-                .enqueue(acct_account(), intent, &applied.inverse, now())
-                .unwrap();
+    async fn is_starred(store: &Store, thread: ThreadId) -> bool {
+        let mut starred = false;
+        for held in thread_held(store, thread).await.messages {
+            starred |= message_held(store, held)
+                .await
+                .is_some_and(|m| m.star == Star::Starred);
         }
-        id
-    }
-
-    fn is_starred(store: &SqliteStore, thread: ThreadId) -> bool {
-        store
-            .thread(thread)
-            .unwrap()
-            .messages
-            .iter()
-            .filter_map(|m| store.message(*m).ok())
-            .any(|m| m.star == Star::Starred)
+        starred
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn starring_reaches_the_server_and_survives_the_next_sync() {
         let seen: Shared = Arc::new(Mutex::new(Seen::default()));
         let (port, _validity, _present, flags) = serve_flags(seen.clone(), Fault::None).await;
-        let mut it = engine(port, tempfile::tempdir().unwrap());
+        let mut it = engine(port, tempfile::tempdir().unwrap()).await;
         let cancel = CancellationToken::new();
 
         it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
-        let thread = star(&it.store, &caps());
-        assert!(is_starred(&it.store, thread), "the optimistic apply");
+        let thread = star(&it.store, &caps()).await;
+        assert!(is_starred(&it.store, thread).await, "the optimistic apply");
 
         // The outbox carries it to the server.
         let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
@@ -1419,7 +1487,7 @@ mod round_trip {
         // And the next sync, which now hears \Flagged back, leaves it starred.
         it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
         assert!(
-            is_starred(&it.store, thread),
+            is_starred(&it.store, thread).await,
             "server truth un-starred what the user starred"
         );
     }
@@ -1434,11 +1502,11 @@ mod round_trip {
             labels: ServerLabels::Keywords,
             ..caps()
         };
-        let mut it = engine_with(port, tempfile::tempdir().unwrap(), keywords.clone());
+        let mut it = engine_with(port, tempfile::tempdir().unwrap(), keywords.clone()).await;
         let cancel = CancellationToken::new();
         it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
 
-        let thread = act(&it.store, &keywords, Op::Flag(Hue::Orange));
+        let thread = act(&it.store, &keywords, Op::Flag(Hue::Orange)).await;
         let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
         assert_eq!(report.outbox_settled, 1, "{report:?}");
         let stores: Vec<String> = seen
@@ -1459,7 +1527,10 @@ mod round_trip {
 
         // The next sync reads the keywords back: still orange, not a red flag.
         it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
-        assert_eq!(it.store.thread(thread).unwrap().summary.flag, Hue::Orange);
+        assert_eq!(
+            thread_held(&it.store, thread).await.summary.flag,
+            Hue::Orange
+        );
 
         // Another client flags the other message blue.
         flags.lock().unwrap().insert(
@@ -1471,24 +1542,8 @@ mod round_trip {
             ],
         );
         it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
-        let blue = it
-            .store
-            .threads(
-                &Query {
-                    filter: Filter::All,
-                    sort: Sort {
-                        property: Property::Date,
-                        dir: SortDir::Desc,
-                    },
-                    page: PageReq {
-                        after: None,
-                        limit: 10,
-                    },
-                },
-                now(),
-            )
-            .unwrap()
-            .items
+        let blue = listed(&it.store, 10)
+            .await
             .into_iter()
             .find(|t| t.id != thread)
             .expect("the other conversation");
@@ -1503,17 +1558,17 @@ mod round_trip {
         // it — the bug the whole pending_changes mechanism exists to prevent.
         let seen: Shared = Arc::new(Mutex::new(Seen::default()));
         let (port, _validity, _present, _flags) = serve_flags(seen, Fault::None).await;
-        let mut it = engine(port, tempfile::tempdir().unwrap());
+        let mut it = engine(port, tempfile::tempdir().unwrap()).await;
         let cancel = CancellationToken::new();
 
         it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
-        let thread = star(&it.store, &caps());
+        let thread = star(&it.store, &caps()).await;
 
         // No drain. The server still says unstarred.
         it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
 
         assert!(
-            is_starred(&it.store, thread),
+            is_starred(&it.store, thread).await,
             "an undelivered local change was overwritten by server truth"
         );
     }
@@ -1525,17 +1580,17 @@ mod round_trip {
         // could never un-star the message again.
         let seen: Shared = Arc::new(Mutex::new(Seen::default()));
         let (port, _validity, _present, _flags) = serve_flags(seen, Fault::None).await;
-        let mut it = engine(port, tempfile::tempdir().unwrap());
+        let mut it = engine(port, tempfile::tempdir().unwrap()).await;
         let cancel = CancellationToken::new();
 
         it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
-        star(&it.store, &caps());
+        star(&it.store, &caps()).await;
         it.engine.drain_outbox(&cancel, now()).await.unwrap();
 
-        let pending: i64 = mail_store::testing::count(&it.store, "pending_changes");
+        let pending = seed::count(&it.store, seed::Table::PendingChange).await;
         assert_eq!(pending, 0, "a confirmed change is still pending");
 
-        let queued = it.store.outbox_due(acct_account(), now()).unwrap();
+        let queued = due(&it.store).await;
         assert!(queued.is_empty(), "a settled operation is still queued");
     }
 }
@@ -1558,40 +1613,7 @@ mod archiving {
 
     /// Archive the newest thread, exactly as the window does.
     async fn archive(it: &mut Fixture, caps: &AccountCaps, cancel: &CancellationToken) {
-        let page = it
-            .store
-            .threads(
-                &Query {
-                    filter: Filter::All,
-                    sort: Sort {
-                        property: Property::Date,
-                        dir: SortDir::Desc,
-                    },
-                    page: PageReq {
-                        after: None,
-                        limit: 10,
-                    },
-                },
-                now(),
-            )
-            .unwrap();
-        let id = page.items.first().expect("a thread").id;
-        let loaded = it.store.thread(id).unwrap();
-        let messages: Vec<Message> = loaded
-            .messages
-            .iter()
-            .filter_map(|m| it.store.message(*m).ok())
-            .collect();
-        let applied =
-            Op::Archive.apply(&Target::Threads(vec![id]), &loaded, &messages, caps, now());
-        it.store
-            .apply(acct_account(), &applied.forward, jiff::Timestamp::now())
-            .unwrap();
-        if let Some(intent) = applied.remote {
-            it.store
-                .enqueue(acct_account(), intent, &applied.inverse, now())
-                .unwrap();
-        }
+        act(&it.store, caps, Op::Archive).await;
         it.engine.drain_outbox(cancel, now()).await.unwrap();
     }
 
@@ -1611,7 +1633,8 @@ mod archiving {
         ] {
             let seen: Shared = Arc::new(Mutex::new(Seen::default()));
             let (port, _v, _p, _f) = serve_flags(seen.clone(), Fault::None).await;
-            let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps_archiving(move_ext));
+            let mut it =
+                engine_with(port, tempfile::tempdir().unwrap(), caps_archiving(move_ext)).await;
             let cancel = CancellationToken::new();
 
             it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
@@ -1642,7 +1665,7 @@ mod archiving {
             let seen: Shared = Arc::new(Mutex::new(Seen::default()));
             let (port, _v, _p, _f) = serve_flags(seen.clone(), Fault::None).await;
             let caps = caps_archiving(move_ext);
-            let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps.clone());
+            let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps.clone()).await;
             let cancel = CancellationToken::new();
 
             it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
@@ -1673,24 +1696,31 @@ mod archiving {
 mod discovery {
     use super::*;
 
-    fn stored_caps(store: &SqliteStore) -> AccountCaps {
-        store
-            .account_caps(acct_account())
-            .expect("stored capabilities decode")
-            .expect("capabilities were written")
+    async fn stored_caps(store: &Store) -> AccountCaps {
+        in_read!(store, |reader| mail_store::account::caps(
+            &mut reader,
+            &acct_account()
+        )
+        .await
+        .expect("stored capabilities decode")
+        .expect("capabilities were written"))
     }
 
     /// An engine whose stored capabilities claim the server supports nothing.
-    fn pessimistic(port: u16) -> Fixture {
+    async fn pessimistic(port: u16) -> Fixture {
         let dir = tempfile::tempdir().unwrap();
-        let it = engine_with(port, dir, caps());
-        it.store
-            .put_caps(
-                acct_account(),
-                &caps(),
-                now() - jiff::SignedDuration::from_hours(24 * 7),
-            )
-            .unwrap();
+        let it = engine_with(port, dir, caps()).await;
+        let observed = AccountCaps {
+            observed_at: now() - jiff::SignedDuration::from_hours(24 * 7),
+            ..caps()
+        };
+        in_write!(it.store, |write| mail_store::account::put_caps(
+            &mut write,
+            &acct_account(),
+            &observed
+        )
+        .await
+        .unwrap());
         it
     }
 
@@ -1700,7 +1730,7 @@ mod discovery {
         // expectation says MOVE is absent, and nothing would ever have corrected it.
         let seen: Shared = Arc::new(Mutex::new(Seen::default()));
         let (port, _v, _p, _f) = serve_flags(seen.clone(), Fault::None).await;
-        let mut it = pessimistic(port);
+        let mut it = pessimistic(port).await;
         let cancel = CancellationToken::new();
 
         assert_eq!(caps().move_ext, MoveExt::Absent, "precondition: the guess");
@@ -1713,7 +1743,7 @@ mod discovery {
             seen.lock().unwrap().commands
         );
         // And written down, so a restart does not go back to guessing.
-        assert_eq!(stored_caps(&it.store).move_ext, MoveExt::Supported);
+        assert_eq!(stored_caps(&it.store).await.move_ext, MoveExt::Supported);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1723,7 +1753,7 @@ mod discovery {
         // later reply.
         let seen: Shared = Arc::new(Mutex::new(Seen::default()));
         let (port, _v, _p, _f) = serve_flags(seen.clone(), Fault::None).await;
-        let mut it = pessimistic(port);
+        let mut it = pessimistic(port).await;
         let cancel = CancellationToken::new();
 
         it.engine.refresh_caps(&cancel, now()).await.unwrap();
@@ -1747,7 +1777,7 @@ mod discovery {
         // empty for every account, so archiving and filing targeted a path nobody confirmed.
         let seen: Shared = Arc::new(Mutex::new(Seen::default()));
         let (port, _v, _p, _f) = serve_flags(seen, Fault::None).await;
-        let mut it = pessimistic(port);
+        let mut it = pessimistic(port).await;
         let cancel = CancellationToken::new();
 
         let found = it.engine.refresh_caps(&cancel, now()).await.unwrap();
@@ -1767,7 +1797,7 @@ mod discovery {
         // Re-reading them on every sync would be a wasted round trip every few minutes.
         let seen: Shared = Arc::new(Mutex::new(Seen::default()));
         let (port, _v, _p, _f) = serve_flags(seen, Fault::None).await;
-        let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps());
+        let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps()).await;
         let cancel = CancellationToken::new();
 
         // `caps()` is observed at `now()`, so nothing is stale.
@@ -1802,7 +1832,7 @@ mod watching {
     async fn a_server_offering_idle_is_waited_on() {
         let seen: Shared = Arc::new(Mutex::new(Seen::default()));
         let (port, _v, _p, _f) = serve_flags(seen.clone(), Fault::None).await;
-        let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps_idle());
+        let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps_idle()).await;
         let cancel = CancellationToken::new();
 
         // Bounded, because the failure this guards is a wait that never ends: with the news
@@ -1830,7 +1860,7 @@ mod watching {
         // Sleeping in here to imitate it would hide that from whoever schedules around it.
         let seen: Shared = Arc::new(Mutex::new(Seen::default()));
         let (port, _v, _p, _f) = serve_flags(seen.clone(), Fault::None).await;
-        let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps());
+        let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps()).await;
         let cancel = CancellationToken::new();
 
         assert!(
@@ -1884,7 +1914,7 @@ mod watching {
             }
         });
 
-        let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps_idle());
+        let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps_idle()).await;
         let cancel = CancellationToken::new();
         let stop = cancel.clone();
         tokio::spawn(async move {
@@ -1914,7 +1944,7 @@ mod appending {
     async fn a_queued_upload_is_sent_and_kept_at_the_address_the_server_gave() {
         let seen: Shared = Arc::new(Mutex::new(Seen::default()));
         let (port, _v, _p, _f, appended) = serve_appending(seen.clone(), Fault::None).await;
-        let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps());
+        let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps()).await;
         let cancel = CancellationToken::new();
 
         const IMPORTED: &[u8] = b"From: old@example.test\r\n\
@@ -1922,28 +1952,34 @@ Message-ID: <imported-1@example.test>\r\n\
 Subject: from the archive\r\n\
 \r\n\
 kept for years\r\n";
-        let raw = it.store.blobs().put(IMPORTED).unwrap();
+        let raw = in_write!(it.store, |write| mail_store::blob::put(
+            &mut write, IMPORTED
+        )
+        .await
+        .unwrap());
         let mailbox = MailboxRef {
             account: acct_account(),
             path: "Archive".to_owned(),
         };
-        it.store
-            .enqueue(
-                acct_account(),
-                RemoteIntent::Append {
-                    mailbox: mailbox.clone(),
-                    flags: vec![SystemFlag::Seen],
-                    date: Some(Timestamp::from_second(1_600_000_000).unwrap()),
-                    raw,
-                },
-                &Patch {
-                    id: ChangeId::generate(),
-                    changes: vec![],
-                },
-                now(),
-            )
-            .unwrap()
-            .expect("queued");
+        in_write!(it.store, |write| mail_core::write::enqueue(
+            &mut write,
+            &acct_account(),
+            RemoteIntent::Append {
+                mailbox: mailbox.clone(),
+                flags: vec![SystemFlag::Seen],
+                date: Some(Timestamp::from_second(1_600_000_000).unwrap()),
+                raw,
+            },
+            &Patch {
+                id: ChangeId::generate(),
+                changes: vec![],
+            },
+            None,
+            now(),
+        )
+        .await
+        .unwrap()
+        .expect("queued"));
 
         let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
         assert_eq!(report.appended, 1, "{report:?}");
@@ -1961,21 +1997,27 @@ kept for years\r\n";
 
         let key =
             MessageKey::Rfc(mail_domain::RfcMessageId::parse("imported-1@example.test").unwrap());
-        assert!(it.store.holds(acct_account(), &key).unwrap());
+        assert!(in_read!(it.store, |reader| mail_store::message::holds(
+            &mut reader,
+            &acct_account(),
+            &key
+        )
+        .await
+        .unwrap()));
         assert_eq!(
-            it.store.remote_refs(&mailbox).unwrap(),
+            in_read!(it.store, |reader| mail_store::remote::held_in(
+                &mut reader,
+                &mailbox
+            )
+            .await
+            .unwrap()),
             vec![RemoteRef::Imap {
                 mailbox: "Archive".to_owned(),
                 uidvalidity: 42,
                 uid: 103,
             }]
         );
-        assert!(
-            it.store
-                .outbox_due(acct_account(), now())
-                .unwrap()
-                .is_empty()
-        );
+        assert!(due(&it.store).await.is_empty());
     }
 }
 
@@ -1989,7 +2031,7 @@ kept for years\r\n";
 async fn an_exchange_listing_finds_every_role_and_the_first_pass_syncs_the_inbox() {
     let seen: Shared = Arc::new(Mutex::new(Seen::default()));
     let (port, _validity) = serve(seen, Fault::Exchange).await;
-    let mut it = engine(port, tempfile::tempdir().unwrap());
+    let mut it = engine(port, tempfile::tempdir().unwrap()).await;
     let cancel = CancellationToken::new();
 
     let caps = it
@@ -2012,7 +2054,7 @@ async fn an_exchange_listing_finds_every_role_and_the_first_pass_syncs_the_inbox
         caps.folders
     );
 
-    let folders = it.store.folders(acct_account()).unwrap();
+    let folders = folders_held(&it.store).await;
     let inbox_row = folders
         .iter()
         .find(|f| f.special == Some(SpecialUse::Inbox))
@@ -2037,7 +2079,7 @@ async fn an_exchange_listing_finds_every_role_and_the_first_pass_syncs_the_inbox
         .await
         .expect("the inbox syncs");
     assert_eq!(report.headers_fetched, 2, "{report:?}");
-    assert_eq!(count(&it.store), 2);
+    assert_eq!(count(&it.store).await, 2);
 }
 
 /// A listing with no inbox in it is said, plainly and typed, and not kept: kept, it read as an
@@ -2047,7 +2089,7 @@ async fn an_exchange_listing_finds_every_role_and_the_first_pass_syncs_the_inbox
 async fn a_listing_with_no_inbox_is_an_error_and_not_an_empty_account() {
     let seen: Shared = Arc::new(Mutex::new(Seen::default()));
     let (port, _validity) = serve(seen, Fault::NoFolders).await;
-    let mut it = engine(port, tempfile::tempdir().unwrap());
+    let mut it = engine(port, tempfile::tempdir().unwrap()).await;
     let cancel = CancellationToken::new();
 
     let e = it
@@ -2062,7 +2104,7 @@ async fn a_listing_with_no_inbox_is_an_error_and_not_an_empty_account() {
     assert!(matches!(e.retry(), Retry::Fatal), "{:?}", e.retry());
     assert!(!e.retry().needs_person(), "{:?}", e.retry());
     assert!(e.to_string().contains("no Inbox"), "{e}");
-    assert!(it.store.folders(acct_account()).unwrap().is_empty());
+    assert!(folders_held(&it.store).await.is_empty());
 
     let e = it
         .engine
@@ -2269,7 +2311,7 @@ mod pushing {
             announce: "* STATUS \"Lists\" (UIDNEXT 9)\r\n",
         })
         .await;
-        let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps_idle());
+        let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps_idle()).await;
         it.engine = it.engine.with_also(vec![lists()]);
         let cancel = CancellationToken::new();
 
@@ -2300,7 +2342,7 @@ mod pushing {
             announce: "* 1 EXISTS\r\n",
         })
         .await;
-        let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps_idle());
+        let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps_idle()).await;
         it.engine = it.engine.with_also(vec![lists()]);
         let cancel = CancellationToken::new();
         assert_eq!(it.engine.notifies(), Notify::Unasked);
@@ -2334,7 +2376,7 @@ mod pushing {
             announce: "* 3 EXISTS\r\n",
         })
         .await;
-        let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps_idle());
+        let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps_idle()).await;
         let cancel = CancellationToken::new();
 
         let woken = tokio::time::timeout(FIVE, it.engine.watch(&inbox(), &cancel))
@@ -2361,7 +2403,7 @@ mod pushing {
             announce: "* 3 EXISTS\r\n",
         })
         .await;
-        let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps_idle());
+        let mut it = engine_with(port, tempfile::tempdir().unwrap(), caps_idle()).await;
         let cancel = CancellationToken::new();
 
         let woken = tokio::time::timeout(FIVE, it.engine.watch(&inbox(), &cancel))

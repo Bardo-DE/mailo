@@ -135,6 +135,12 @@ pub async fn import_identity(
     Ok(Imported { cert: kept })
 }
 
+/// Every certificate kept, the person's own and others'.
+pub async fn list(store: &Store) -> Result<Vec<SmimeCert>, SmimeError> {
+    let mut read = store.read().await?;
+    Ok(certs::list(&mut read).await?)
+}
+
 /// A certificate named by its fingerprint, or by an address it is for.
 pub async fn find(store: &Store, named: &str) -> Result<SmimeCert, SmimeError> {
     let mut read = store.read().await?;

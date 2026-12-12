@@ -27,7 +27,7 @@ pub(super) fn use_eraser(shell: Signal<Shell>) {
         }
     });
     let _sweep = use_resource(move || {
-        let _ = mail_ui_kit::live::moved_for(mail_core::client::Topics::SUMMARIES);
+        let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::THREADS);
         let _ = tick();
         let policy = settings
             .map(|settings| settings.read().mailboxes.erasing())
@@ -38,17 +38,10 @@ pub(super) fn use_eraser(shell: Signal<Shell>) {
             if policy.idle() {
                 return;
             }
-            let erased = tokio::task::spawn_blocking(move || {
-                client.erasing().sweep(&policy, jiff::Timestamp::now())
-            })
-            .await;
-            match erased {
-                Ok(gone) if !gone.is_empty() => {
-                    // An Undo of the Delete that put them there has nothing left to bring back.
-                    shell.write().undo.forget_messages(&gone);
-                }
-                Ok(_) => {}
-                Err(why) => log::warn!("erasing Trash and Spam: {why}"),
+            let gone = client.erasing().sweep(&policy, jiff::Timestamp::now()).await;
+            if !gone.is_empty() {
+                // An Undo of the Delete that put them there has nothing left to bring back.
+                shell.write().undo.forget_messages(&gone);
             }
         }
     });

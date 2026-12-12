@@ -31,28 +31,29 @@ pub(crate) fn ask_chosen(client: &Client, shell: Signal<Shell>, threads: &[Threa
     let shown = bin_shown(&shell.peek());
     let client = client.clone();
     let threads = threads.to_vec();
-    opened(shell, move || chosen_in(&client, shown, &threads));
+    opened(shell, async move { chosen_in(&client, shown, &threads).await });
 }
 
 /// What [`ask_chosen`] asks, once read.
-fn chosen_in(client: &Client, shown: Option<Bin>, threads: &[ThreadId]) -> Option<Destroying> {
-    let bin = shown.or_else(|| {
-        let first = client.stored().thread(*threads.first()?).ok()?;
-        [Bin::Trash, Bin::Spam]
-            .into_iter()
-            .find(|bin| offered(Some(*bin), &first.summary))
-    })?;
-    let chosen: Vec<ThreadId> = threads
-        .iter()
-        .copied()
-        .filter(|thread| {
-            client
-                .stored()
-                .thread(*thread)
-                .is_ok_and(|loaded| offered(Some(bin), &loaded.summary))
-        })
-        .collect();
-    Some(counted(client, bin, Reach::Chosen, chosen))
+async fn chosen_in(client: &Client, shown: Option<Bin>, threads: &[ThreadId]) -> Option<Destroying> {
+    let bin = match shown {
+        Some(bin) => bin,
+        None => {
+            // A conversation that cannot be read has no bin to name.
+            let first = client.stored().thread(*threads.first()?).await.ok()?;
+            [Bin::Trash, Bin::Spam]
+                .into_iter()
+                .find(|bin| offered(Some(*bin), &first.summary))?
+        }
+    };
+    let mut chosen: Vec<ThreadId> = Vec::with_capacity(threads.len());
+    for thread in threads {
+        let loaded = client.stored().thread(*thread).await;
+        if loaded.is_ok_and(|loaded| offered(Some(bin), &loaded.summary)) {
+            chosen.push(*thread);
+        }
+    }
+    Some(counted(client, bin, Reach::Chosen, chosen).await)
 }
 
 /// Ask about everything the bin shown holds, in the accounts in view: Empty Trash.
@@ -65,48 +66,44 @@ pub fn ask_everything(client: &Client, shell: Signal<Shell>) {
     // The whole bin, whatever the quick filter shows of it.
     let query = shell.peek().whole_query(PAGE);
     let client = client.clone();
-    opened(shell, move || everything_in(&client, bin, query));
+    opened(shell, async move { everything_in(&client, bin, query).await });
 }
 
 /// What [`ask_everything`] asks, once read.
-fn everything_in(client: &Client, bin: Bin, mut query: Query) -> Option<Destroying> {
+async fn everything_in(client: &Client, bin: Bin, mut query: Query) -> Option<Destroying> {
     let mut threads = Vec::new();
-    while let Ok(page) = client.stored().threads(&query, jiff::Timestamp::now()) {
+    while let Ok(page) = client.stored().threads(&query, jiff::Timestamp::now()).await {
         threads.extend(page.items.iter().map(|summary| summary.id));
         match page.next {
             Some(next) if !page.items.is_empty() => query.page.after = Some(next),
             _ => break,
         }
     }
-    Some(counted(client, bin, Reach::Everything, threads))
+    Some(counted(client, bin, Reach::Everything, threads).await)
 }
 
-/// Read what `ask` makes of the store on a blocking thread, then open the alert on it. An empty
-/// bin has nothing to ask about, so nothing opens.
-fn opened(mut shell: Signal<Shell>, ask: impl FnOnce() -> Option<Destroying> + Send + 'static) {
+/// Read what `ask` makes of the store, then open the alert on it. An empty bin has nothing to
+/// ask about, so nothing opens.
+fn opened(mut shell: Signal<Shell>, ask: impl Future<Output = Option<Destroying>> + 'static) {
     spawn(async move {
-        match tokio::task::spawn_blocking(ask).await {
-            Ok(Some(asking)) if asking.messages > 0 => shell.write().destroying = Some(asking),
-            Ok(_) => {}
-            Err(why) => log::warn!("deleting: what to ask about was not read: {why}"),
+        if let Some(asking) = ask.await
+            && asking.messages > 0
+        {
+            shell.write().destroying = Some(asking);
         }
     });
 }
 
 /// `threads` with the messages each holds in `bin` counted.
-fn counted(client: &Client, bin: Bin, reach: Reach, threads: Vec<ThreadId>) -> Destroying {
-    let messages = threads
-        .iter()
-        .filter_map(|thread| client.stored().thread(*thread).ok())
-        .map(|loaded| {
-            let messages: Vec<Message> = loaded
-                .messages
-                .iter()
-                .filter_map(|id| client.stored().message(*id).ok())
-                .collect();
-            doomed(&messages, bin)
-        })
-        .sum();
+async fn counted(client: &Client, bin: Bin, reach: Reach, threads: Vec<ThreadId>) -> Destroying {
+    let mut messages = 0;
+    for thread in &threads {
+        // A conversation that cannot be read holds nothing to count.
+        if let Ok(loaded) = client.stored().thread(*thread).await {
+            let held = crate::ops::messages_of(client, &loaded.messages).await;
+            messages += doomed(&held, bin);
+        }
+    }
     Destroying {
         bin,
         reach,

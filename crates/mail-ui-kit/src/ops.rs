@@ -54,14 +54,14 @@ pub fn composes(kind: OpKind) -> Option<Composes> {
 /// and the multi-account case picks a default the user can see and change in the From row.
 /// Empty only before the first `use_effect` has run or before an account exists, and the client
 /// is asked then, because a window that has just been opened should still be able to write.
-pub fn start_new(
+pub async fn start_new(
     client: &Client,
     known: &[(String, AccountId)],
     to: &[Address],
 ) -> Result<Draft, String> {
     let account = match known.first() {
         Some((_, id)) => id.clone(),
-        None => client.compose().account_for(None)?,
+        None => client.compose().account_for(None).await?,
     };
     // No subject, and no recipients but the ones asked for: there is no original to take either
     // from, and a guess is something the sender has to notice and undo. Saved anyway, so closing
@@ -69,6 +69,7 @@ pub fn start_new(
     client
         .compose()
         .draft_new(account, to, "", "", jiff::Timestamp::now())
+        .await
         .map_err(String::from)
 }
 
@@ -101,29 +102,34 @@ impl Writes {
 /// Open the composer on `what`. With no account to send from, a new message says so and offers
 /// Add Account (`no_account`); anything else that stops it goes to the log. The refusal comes
 /// back for a caller that says it somewhere of its own; `Ok` when the composer opened.
-pub fn open_composer(
+pub async fn open_composer(
     client: &Client,
     mut shell: Signal<Shell>,
     what: Writes,
 ) -> Result<(), String> {
     let opened = match what {
-        Writes::New => return write_to(client, shell, &[]),
+        Writes::New => return write_to(client, shell, &[]).await,
         Writes::On(thread, composes) | Writes::OnMessage(thread, _, composes) => {
             let only = match what {
                 Writes::OnMessage(_, message, _) => Some(message),
                 _ => None,
             };
             // Read here, as the press is heard: the selection is the window's, in its frames.
-            let selected = composes
-                .answers()
-                .then(|| client.stored().thread(thread).ok())
-                .flatten()
-                .and_then(|loaded| crate::frame_selection::selected(&loaded.messages));
-            start_composing_on(client, thread, only, composes, selected)
-                .map(|draft| copied(client, draft))
-                .map(|draft| shell.write().compose(&draft))
+            let selected = match composes.answers() {
+                // A conversation that cannot be read has no selection to quote.
+                true => client.stored().thread(thread).await.ok(),
+                false => None,
+            }
+            .and_then(|loaded| crate::frame_selection::selected(&loaded.messages));
+            match start_composing_on(client, thread, only, composes, selected).await {
+                Ok(draft) => {
+                    let draft = copied(client, draft).await;
+                    Ok(shell.write().compose(&draft))
+                }
+                Err(why) => Err(why),
+            }
         }
-        Writes::Draft(id) => shell.write().compose_id(client, id),
+        Writes::Draft(id) => Shell::compose_id(shell, client, id).await,
     };
     if let Err(why) = &opened {
         log::warn!("compose: {why}");
@@ -134,19 +140,23 @@ pub fn open_composer(
 /// Open the composer on a new message to `to`: a person's New Message, or none for the pencil.
 /// With no account to send from it says so and offers Add Account (`no_account`), as
 /// [`open_composer`] does.
-pub fn write_to(client: &Client, mut shell: Signal<Shell>, to: &[Address]) -> Result<(), String> {
+pub async fn write_to(client: &Client, mut shell: Signal<Shell>, to: &[Address]) -> Result<(), String> {
     let known = shell.peek().accounts.clone();
-    let started = start_new(client, &known, to);
+    let started = start_new(client, &known, to).await;
     if let Err(why) = &started
         && known.is_empty()
-        && client.compose().sending_accounts().is_empty()
+        && client.compose().sending_accounts().await.is_empty()
     {
         shell.write().no_account = true;
         return Err(why.clone());
     }
-    let opened = started
-        .map(|draft| copied(client, draft))
-        .map(|draft| shell.write().compose(&draft));
+    let opened = match started {
+        Ok(draft) => {
+            let draft = copied(client, draft).await;
+            Ok(shell.write().compose(&draft))
+        }
+        Err(why) => Err(why),
+    };
     if let Err(why) = &opened {
         log::warn!("compose: {why}");
     }
@@ -156,14 +166,14 @@ pub fn write_to(client: &Client, mut shell: Signal<Shell>, to: &[Address]) -> Re
 /// `draft` with the person's own address on its Cc or Bcc, as `compose.copy_myself` asks; as it
 /// was when the setting is off, or when the copy could not be written (the message is still
 /// worth writing without it, and the composer shows its Cc and Bcc).
-fn copied(client: &Client, draft: Draft) -> Draft {
+async fn copied(client: &Client, draft: Draft) -> Draft {
     use mail_ui_model::settings::CopyMyself;
     let to = match crate::prefs::current().compose.copy_myself {
         CopyMyself::Off => return draft,
         CopyMyself::Cc => mail_core::client::compose::Myself::Cc,
         CopyMyself::Bcc => mail_core::client::compose::Myself::Bcc,
     };
-    match client.compose().copy_myself(draft.id, to) {
+    match client.compose().copy_myself(draft.id, to).await {
         Ok(copied) => copied,
         Err(why) => {
             log::warn!("compose: the copy to myself was not added: {why}");
@@ -176,7 +186,7 @@ fn copied(client: &Client, draft: Draft) -> Draft {
 /// messages, and that message: an answer answers it and quotes only that. `only` is the one
 /// message to answer, forward or write again, when the reader shows one alone; the
 /// conversation's newest otherwise.
-pub(crate) fn start_composing_on(
+pub(crate) async fn start_composing_on(
     client: &Client,
     thread: ThreadId,
     only: Option<MessageId>,
@@ -184,28 +194,29 @@ pub(crate) fn start_composing_on(
     selected: Option<(MessageId, String)>,
 ) -> Result<Draft, String> {
     match what {
-        Composes::Reply(scope) => start_reply(client, thread, only, Answer::Scope(scope), selected),
-        Composes::ReplyList => start_reply(client, thread, only, Answer::List, selected),
+        Composes::Reply(scope) => start_reply(client, thread, only, Answer::Scope(scope), selected).await,
+        Composes::ReplyList => start_reply(client, thread, only, Answer::List, selected).await,
         Composes::Again => {
             let target = match only {
                 Some(message) => message,
-                None => newest(client, thread)?,
+                None => newest(client, thread).await?,
             };
             client
                 .compose()
                 .draft_again(target, jiff::Timestamp::now())
+                .await
                 .map_err(String::from)
         }
         Composes::Forward | Composes::ForwardAttached => {
             let target = match only {
                 Some(message) => message,
                 None => {
-                    let loaded = client.stored().thread(thread).map_err(|e| e.to_string())?;
-                    let messages: Vec<Message> = loaded
-                        .messages
-                        .iter()
-                        .filter_map(|id| client.stored().message(*id).ok())
-                        .collect();
+                    let loaded = client
+                        .stored()
+                        .thread(thread)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    let messages = messages_of(client, &loaded.messages).await;
                     reply_target(&messages)
                         .ok_or_else(|| "that conversation has no message to forward".to_owned())?
                         .id
@@ -218,30 +229,46 @@ pub(crate) fn start_composing_on(
                     client
                         .compose()
                         .draft_forward_attached(target, &[], "", jiff::Timestamp::now())
+                        .await
                 }
-                _ => client
-                    .compose()
-                    .draft_forward(target, &[], "", jiff::Timestamp::now()),
+                _ => {
+                    client
+                        .compose()
+                        .draft_forward(target, &[], "", jiff::Timestamp::now())
+                        .await
+                }
             };
             forwarded.map_err(String::from)
         }
     }
 }
 
+/// The messages `ids` name, in order, leaving out any that cannot be read.
+pub(crate) async fn messages_of(client: &Client, ids: &[MessageId]) -> Vec<Message> {
+    let mut messages = Vec::with_capacity(ids.len());
+    for id in ids {
+        // A message that cannot be read is left out, as the callers want the ones there are.
+        if let Ok(message) = client.stored().message(*id).await {
+            messages.push(message);
+        }
+    }
+    messages
+}
+
 /// The message of `thread` Reply answers ([`reply_target`]).
-pub fn newest(client: &Client, thread: ThreadId) -> Result<MessageId, String> {
-    let loaded = client.stored().thread(thread).map_err(|e| e.to_string())?;
-    let messages: Vec<Message> = loaded
-        .messages
-        .iter()
-        .filter_map(|id| client.stored().message(*id).ok())
-        .collect();
+pub async fn newest(client: &Client, thread: ThreadId) -> Result<MessageId, String> {
+    let loaded = client
+        .stored()
+        .thread(thread)
+        .await
+        .map_err(|e| e.to_string())?;
+    let messages = messages_of(client, &loaded.messages).await;
     reply_target(&messages)
         .map(|target| target.id)
         .ok_or_else(|| "that conversation has no messages".to_owned())
 }
 
-fn start_reply(
+async fn start_reply(
     client: &Client,
     thread: ThreadId,
     only: Option<MessageId>,
@@ -251,7 +278,7 @@ fn start_reply(
     let (target, quote) = match (&selected, only) {
         (Some((message, text)), _) => (*message, Quote::Selection(text)),
         (None, Some(message)) => (message, Quote::Whole),
-        (None, None) => (newest(client, thread)?, Quote::Whole),
+        (None, None) => (newest(client, thread).await?, Quote::Whole),
     };
     // Where the signature goes is the person's setting: under the quoted original unless asked.
     let placement = crate::prefs::current()
@@ -261,6 +288,7 @@ fn start_reply(
     client
         .compose()
         .draft_answer(target, to, quote, jiff::Timestamp::now(), placement)
+        .await
         .map_err(String::from)
 }
 
@@ -269,20 +297,23 @@ fn start_reply(
 /// Separate from `apply_op` because `Op::Label` carries a payload no `OpKind` can supply — which
 /// is exactly why the row's "Label" button opened nothing for as long as it existed.
 #[cfg(any(test, feature = "testing"))]
-pub fn apply_label(
+pub async fn apply_label(
     client: &Client,
     thread: ThreadId,
     label: LabelId,
     membership: Membership,
 ) -> bool {
-    apply(client, thread, Op::Label(label, membership))
+    apply(client, thread, Op::Label(label, membership)).await
 }
 
 /// Apply the op a button means for `thread`, as a test does to set one up: whether anything
 /// changed.
 #[cfg(any(test, feature = "testing"))]
-pub fn apply_op(client: &Client, thread: ThreadId, kind: OpKind) -> bool {
-    resolve(client, thread, kind).is_some_and(|op| apply(client, thread, op))
+pub async fn apply_op(client: &Client, thread: ThreadId, kind: OpKind) -> bool {
+    match resolve(client, thread, kind).await {
+        Some(op) => apply(client, thread, op).await,
+        None => false,
+    }
 }
 
 /// The operation a button means for this conversation now.
@@ -291,17 +322,19 @@ pub fn apply_op(client: &Client, thread: ThreadId, kind: OpKind) -> bool {
 /// current state and the rank from the clock — so it is resolved here, where both are in
 /// reach, and `Mute` likewise takes its direction from the conversation. Label and snooze open
 /// a menu rather than acting, and resolve to nothing.
-pub fn resolve(client: &Client, thread: ThreadId, kind: OpKind) -> Option<Op> {
+pub async fn resolve(client: &Client, thread: ThreadId, kind: OpKind) -> Option<Op> {
     match kind {
         OpKind::Pin => {
-            let loaded = client.stored().thread(thread).ok()?;
+            // A conversation that cannot be read has nothing to pin.
+            let loaded = client.stored().thread(thread).await.ok()?;
             Some(mail_logic::mailbox_filter::pin_op(
                 &loaded.summary,
                 jiff::Timestamp::now(),
             ))
         }
         OpKind::Mute => {
-            let loaded = client.stored().thread(thread).ok()?;
+            // A conversation that cannot be read has nothing to mute.
+            let loaded = client.stored().thread(thread).await.ok()?;
             Some(mute_op(&loaded.summary))
         }
         other => op_for(other),
@@ -309,6 +342,6 @@ pub fn resolve(client: &Client, thread: ThreadId, kind: OpKind) -> Option<Op> {
 }
 
 #[cfg(any(test, feature = "testing"))]
-fn apply(client: &Client, thread: ThreadId, op: Op) -> bool {
-    client.acting().perform(thread, op).is_some()
+async fn apply(client: &Client, thread: ThreadId, op: Op) -> bool {
+    client.acting().perform(thread, op).await.is_some()
 }

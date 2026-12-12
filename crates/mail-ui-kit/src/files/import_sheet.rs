@@ -91,9 +91,18 @@ pub(super) fn ImportSheet(shell: Signal<Shell>) -> Element {
         Dest::Folder { .. } => "Uploaded to the account",
     };
     // Read only while the menu is open: it lists every IMAP account's folders.
-    let items = if menu_open() {
+    let mut listed = use_signal(Vec::<Dest>::new);
+    let _folders = use_resource(move || {
+        let open = menu_open();
         let client = crate::live::client();
-        dest_items(&work::destinations(&client), &chosen)
+        async move {
+            if open {
+                listed.set(work::destinations(&client).await);
+            }
+        }
+    });
+    let items = if menu_open() {
+        dest_items(&listed.read(), &chosen)
     } else {
         Vec::new()
     };
@@ -106,7 +115,7 @@ pub(super) fn ImportSheet(shell: Signal<Shell>) -> Element {
         run(
             phase,
             count,
-            move |report| {
+            move |report| async move {
                 work::import_then_send(
                     &client,
                     &source,
@@ -114,6 +123,7 @@ pub(super) fn ImportSheet(shell: Signal<Shell>) -> Element {
                     jiff::Timestamp::now(),
                     &mut |so_far| report(so_far.read),
                 )
+                .await
             },
             // What it imported draws the window again: nothing more to do after.
             || {},
@@ -190,11 +200,8 @@ pub(super) fn ImportSheet(shell: Signal<Shell>) -> Element {
                                 empty: copy::empty::NO_FOLDER_MATCHES,
                                 oninput: move |text: String| find.set(text),
                                 onpick: move |key: String| {
-                                    let client = crate::live::client();
-                                    if let Some(found) = work::destinations(&client)
-                                        .into_iter()
-                                        .find(|one| one.key() == key)
-                                    {
+                                    let found = listed.read().iter().find(|one| one.key() == key).cloned();
+                                    if let Some(found) = found {
                                         dest.set(found);
                                     }
                                 },

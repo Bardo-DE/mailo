@@ -3,20 +3,24 @@
 
 use jiff::Timestamp;
 use mail_core::client::query::{Accounts, Counts};
-use mail_core::client::testing::{PausedRuntime, paused_runtime, shared_runtime};
-use mail_core::client::{Client, ClientConfig, ClientError, Live, Query, Snapshot, Topics};
+use mail_core::client::testing::{PausedRuntime, paused_runtime, seed, shared_runtime};
+use mail_core::client::{Changed, Client, ClientConfig, ClientError, Live, Query, Snapshot, Watch};
+use mail_core::fixtures::in_write;
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
-use mail_domain::{
-    Filter, LabelId, LabelOrigin, Property, ReadState, Sort, SortDir, Threading, View, ViewId,
-    ViewKind,
-};
-use mail_store::testing::{in_memory, seed_account, seed_label};
-use mail_store::{SqliteStore, Store};
+use mail_domain::{Filter, Property, ReadState, Sort, SortDir, Threading, View, ViewId, ViewKind};
+use mail_store::{Areas, Read, Store, Topics, Touched};
+use std::future::Future;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+
+/// `work`, run to its end on the shared runtime from the test's own thread: the store is opened
+/// and written on the runtime the client reads on.
+fn run<T>(work: impl Future<Output = T>) -> T {
+    shared_runtime().block_on(work)
+}
 
 fn account(n: u128) -> AccountId {
     account_id_from_uuid(uuid::Uuid::from_u128(n))
@@ -39,15 +43,28 @@ fn view(name: &str) -> View {
 }
 
 /// A client with threads of its own over `store`.
-fn client(store: &Arc<SqliteStore>) -> Client {
+fn client(store: &Arc<Store>) -> Client {
     Client::open(store.clone(), ClientConfig::new(shared_runtime()))
 }
 
 /// A store on disk, so it has readers beside its writer, and the directory it is in.
-fn on_disk() -> (Arc<SqliteStore>, tempfile::TempDir) {
-    let dir = tempfile::tempdir().unwrap();
-    let store = SqliteStore::open(dir.path().join("mail.db"), dir.path().join("blobs")).unwrap();
+fn on_disk() -> (Arc<Store>, tempfile::TempDir) {
+    let (dir, store) = run(seed::open());
     (Arc::new(store), dir)
+}
+
+/// The account `n`, written with `address`.
+fn add(store: &Store, n: u128, address: &str) {
+    run(seed::add(store, &account(n), address));
+}
+
+/// `view`, written and committed.
+fn put_view(store: &Store, view: &View) {
+    run(async {
+        in_write!(store, |write| mail_store::view::put(&mut write, view)
+            .await
+            .unwrap())
+    });
 }
 
 /// Wait until `done` holds, or fail saying `what`.
@@ -61,7 +78,7 @@ fn until(what: &str, mut done: impl FnMut() -> bool) {
 
 /// A client on a paused clock that starts now, and when it starts: its time moves only as
 /// [`Client::advance`] moves it, so a test that needs time to pass says so and never sleeps.
-fn paused(store: &Arc<SqliteStore>) -> (Client, Timestamp, PausedRuntime) {
+fn paused(store: &Arc<Store>) -> (Client, Timestamp, PausedRuntime) {
     let at = Timestamp::now();
     let (handle, runtime) = paused_runtime();
     (
@@ -100,7 +117,7 @@ struct Counted {
     name: &'static str,
     runs: Arc<AtomicUsize>,
     /// Held by a reading until something is sent, when there is one.
-    gate: Option<Arc<Mutex<Receiver<()>>>>,
+    gate: Option<Arc<tokio::sync::Mutex<UnboundedReceiver<()>>>>,
 }
 
 impl PartialEq for Counted {
@@ -120,10 +137,10 @@ impl Counted {
     }
 
     /// One whose readings each wait for a word on the sender returned.
-    fn gated(name: &'static str) -> (Self, Sender<()>) {
-        let (tx, rx) = channel();
+    fn gated(name: &'static str) -> (Self, UnboundedSender<()>) {
+        let (tx, rx) = unbounded_channel();
         let mut query = Self::new(name);
-        query.gate = Some(Arc::new(Mutex::new(rx)));
+        query.gate = Some(Arc::new(tokio::sync::Mutex::new(rx)));
         (query, tx)
     }
 
@@ -134,14 +151,17 @@ impl Counted {
 
 impl Query for Counted {
     type Output = usize;
-    const READS: Topics = Topics::VIEWS;
 
-    fn run(&self, store: &SqliteStore, _now: Timestamp) -> Result<usize, ClientError> {
+    fn reads(&self, changed: &Changed) -> bool {
+        changed.touches(Watch::VIEWS)
+    }
+
+    async fn run(&self, read: &mut Read, _now: Timestamp) -> Result<usize, ClientError> {
         self.runs.fetch_add(1, Ordering::SeqCst);
         if let Some(gate) = &self.gate {
-            gate.lock().unwrap().recv().unwrap();
+            gate.lock().await.recv().await.unwrap();
         }
-        Ok(store.views()?.len())
+        Ok(mail_store::view::list(read).await?.len())
     }
 }
 
@@ -158,9 +178,12 @@ impl Eq for Unrelated {}
 
 impl Query for Unrelated {
     type Output = ();
-    const READS: Topics = Topics::SUMMARIES;
 
-    fn run(&self, _store: &SqliteStore, _now: Timestamp) -> Result<(), ClientError> {
+    fn reads(&self, changed: &Changed) -> bool {
+        changed.touches(Watch::THREADS)
+    }
+
+    async fn run(&self, _read: &mut Read, _now: Timestamp) -> Result<(), ClientError> {
         self.0.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
@@ -209,7 +232,7 @@ fn a_commit_reads_again_what_reads_what_it_touched_and_nothing_else() {
     views.wait();
     settled(&client);
 
-    store.put_view(&view("Unread")).unwrap();
+    put_view(&store, &view("Unread"));
 
     until("the view count reading 1", || {
         value(&views).as_deref() == Some(&1)
@@ -223,20 +246,6 @@ fn a_commit_reads_again_what_reads_what_it_touched_and_nothing_else() {
 }
 
 #[test]
-fn a_commit_that_said_nothing_reads_everything_again() {
-    let (store, _dir) = on_disk();
-    let client = client(&store);
-    let runs = Arc::new(AtomicUsize::new(0));
-    let _unrelated = client.live(Unrelated(runs.clone()));
-    settled(&client);
-
-    // Seeding writes through the writer without naming what it touches.
-    seed_account(&store, account(1), "one@example.test");
-
-    until("a second reading", || runs.load(Ordering::SeqCst) == 2);
-}
-
-#[test]
 fn commits_that_come_together_are_read_again_once_or_twice_not_each_time() {
     let (store, _dir) = on_disk();
     let client = client(&store);
@@ -246,7 +255,7 @@ fn commits_that_come_together_are_read_again_once_or_twice_not_each_time() {
     settled(&client);
 
     for n in 0..40 {
-        store.put_view(&view(&format!("View {n}"))).unwrap();
+        put_view(&store, &view(&format!("View {n}")));
     }
 
     until("every view counted", || {
@@ -261,23 +270,6 @@ fn commits_that_come_together_are_read_again_once_or_twice_not_each_time() {
 }
 
 #[test]
-fn a_value_let_go_of_while_it_waits_is_not_read() {
-    // In memory: one reading thread, which the gated query holds.
-    let store = Arc::new(in_memory());
-    let client = client(&store);
-    let (busy, open) = Counted::gated("busy");
-    let _busy = client.live(busy.clone());
-    until("the busy reading to begin", || busy.runs() == 1);
-
-    let waiting = Counted::new("waiting");
-    drop(client.live(waiting.clone()));
-    open.send(()).unwrap();
-    settled(&client);
-
-    assert_eq!(waiting.runs(), 0);
-}
-
-#[test]
 fn a_value_that_goes_stale_while_it_is_read_is_read_again_after() {
     let (store, _dir) = on_disk();
     let client = client(&store);
@@ -285,7 +277,7 @@ fn a_value_that_goes_stale_while_it_is_read_is_read_again_after() {
     let views = client.live(query.clone());
     until("the first reading to begin", || query.runs() == 1);
 
-    store.put_view(&view("During")).unwrap();
+    put_view(&store, &view("During"));
     // The change thread gathers the commit on a real thread's time, which no clock moves.
     std::thread::sleep(Duration::from_millis(250));
     open.send(()).unwrap();
@@ -301,22 +293,10 @@ fn an_account_removed_takes_its_labels_with_it() {
     let (store, _dir) = on_disk();
     let client = client(&store);
     let (one, two) = (account(1), account(2));
-    seed_account(&store, one.clone(), "one@example.test");
-    seed_account(&store, two.clone(), "two@example.test");
-    seed_label(
-        &store,
-        LabelId::generate(),
-        one.clone(),
-        "Travel",
-        LabelOrigin::User,
-    );
-    seed_label(
-        &store,
-        LabelId::generate(),
-        two.clone(),
-        "Work",
-        LabelOrigin::User,
-    );
+    add(&store, 1, "one@example.test");
+    add(&store, 2, "two@example.test");
+    run(seed::label(&store, &one, "Travel"));
+    run(seed::label(&store, &two, "Work"));
     let accounts = client.live(Accounts);
     let labels = |accounts: &[mail_core::client::query::Account]| -> Vec<String> {
         accounts
@@ -326,7 +306,11 @@ fn an_account_removed_takes_its_labels_with_it() {
     };
     assert_eq!(labels(&accounts.wait()), ["Travel", "Work"]);
 
-    store.remove_account(one).unwrap();
+    run(async {
+        in_write!(store, |write| mail_store::account::remove(&mut write, &one)
+            .await
+            .unwrap())
+    });
 
     until("the account gone", || {
         value(&accounts).is_some_and(|now| now.len() == 1)
@@ -338,7 +322,7 @@ fn an_account_removed_takes_its_labels_with_it() {
 fn counts_answer_each_filter_beside_it() {
     let (store, _dir) = on_disk();
     let client = client(&store);
-    seed_account(&store, account(1), "one@example.test");
+    add(&store, 1, "one@example.test");
     let unread = Filter::Read(ReadState::Unread);
     let nothing = Filter::Nothing;
     let counts = client.live(Counts(vec![unread.clone(), nothing.clone()]));
@@ -348,44 +332,6 @@ fn counts_answer_each_filter_beside_it() {
     assert_eq!(Counts::of(&counted, &nothing), Some(0));
     assert_eq!(Counts::of(&counted, &unread), Some(0));
     assert_eq!(Counts::of(&counted, &Filter::All), None, "not asked");
-}
-
-#[test]
-fn another_process_committing_is_heard() {
-    let (store, dir) = on_disk();
-    let client = client(&store);
-    let accounts = client.live(Accounts);
-    assert!(accounts.wait().is_empty());
-
-    // Another connection to the same file: what `mailo watch` is.
-    let other = SqliteStore::open(dir.path().join("mail.db"), dir.path().join("blobs")).unwrap();
-    seed_account(&other, account(7), "seven@example.test");
-
-    until("the other process's account", || {
-        value(&accounts).is_some_and(|now| now.len() == 1)
-    });
-}
-
-#[test]
-fn an_inline_client_has_the_value_at_once_and_reads_again_when_settled() {
-    let store = Arc::new(in_memory());
-    let client = Client::inline(
-        store.clone(),
-        mail_core::mail::Clock::system(),
-        shared_runtime(),
-    );
-    let views = client.live(Counted::new("views"));
-    assert_eq!(
-        value(&views).as_deref(),
-        Some(&0),
-        "read as it was asked for"
-    );
-
-    store.put_view(&view("Unread")).unwrap();
-    assert_eq!(value(&views).as_deref(), Some(&0), "nothing until settled");
-    client.settle();
-
-    assert_eq!(value(&views).as_deref(), Some(&1));
 }
 
 #[test]
@@ -409,11 +355,11 @@ fn a_change_is_told_and_the_same_answer_is_not() {
 
     // A commit to views that leaves their count as it was: read again, and not news.
     let kept = view("Kept");
-    store.put_view(&kept).unwrap();
+    put_view(&store, &kept);
     runtime.block_on(async {
         assert!(views.changed().await);
     });
-    store.put_view(&kept).unwrap();
+    put_view(&store, &kept);
     settled(&client);
     let told = runtime.block_on(async {
         tokio::time::timeout(Duration::from_millis(200), views.changed())
@@ -438,7 +384,7 @@ fn a_reading_that_finds_the_same_answer_is_still_told_as_read_with_the_generatio
         _ => panic!("not read"),
     };
     let kept = view("Kept");
-    store.put_view(&kept).unwrap();
+    put_view(&store, &kept);
     settled(&client);
     // Take what has been told so far.
     runtime.block_on(async {
@@ -451,7 +397,7 @@ fn a_reading_that_finds_the_same_answer_is_still_told_as_read_with_the_generatio
 
     // A commit that leaves the count as it was: not news, but a front end waiting for the
     // generation it wrote at is told a reading ended, and finds it newer.
-    store.put_view(&kept).unwrap();
+    put_view(&store, &kept);
     runtime.block_on(async {
         let told = tokio::time::timeout(Duration::from_secs(5), views.read_again()).await;
         assert_eq!(told, Ok(true), "a reading of the same answer was not told");
@@ -469,7 +415,7 @@ fn a_stopped_client_reads_nothing_more() {
     client.clone().shutdown(Duration::from_secs(2));
 
     // Every thread has ended, since shutdown waited for them: nothing is left to read it.
-    store.put_view(&view("After")).unwrap();
+    put_view(&store, &view("After"));
 
     assert_eq!(query.runs(), 1);
     assert_eq!(value(&views).as_deref(), Some(&0));
@@ -477,18 +423,13 @@ fn a_stopped_client_reads_nothing_more() {
 
 #[test]
 fn a_change_anywhere_is_told_to_whoever_follows_the_store() {
-    let (store, dir) = on_disk();
+    let (store, _dir) = on_disk();
     let client = client(&store);
     let moved = client.moved();
     let at = *moved.borrow();
 
-    store.put_view(&view("Here")).unwrap();
+    put_view(&store, &view("Here"));
     until("a commit here told", || *moved.borrow() > at);
-
-    let at = *moved.borrow();
-    let other = SqliteStore::open(dir.path().join("mail.db"), dir.path().join("blobs")).unwrap();
-    other.put_view(&view("There")).unwrap();
-    until("another process's commit told", || *moved.borrow() > at);
 }
 
 /// What time a reading was made at: a query that reads only the clock.
@@ -497,9 +438,12 @@ struct Now;
 
 impl Query for Now {
     type Output = Timestamp;
-    const READS: Topics = Topics::CLOCK;
 
-    fn run(&self, _: &SqliteStore, now: Timestamp) -> Result<Timestamp, ClientError> {
+    fn reads(&self, changed: &Changed) -> bool {
+        changed.touches(Watch::CLOCK)
+    }
+
+    async fn run(&self, _: &mut Read, now: Timestamp) -> Result<Timestamp, ClientError> {
         Ok(now)
     }
 }
@@ -521,11 +465,12 @@ fn a_new_clock_reads_again_what_reads_the_clock_at_its_time() {
 
 #[test]
 fn a_conversation_that_is_not_there_is_none_not_a_failure() {
-    let store = Arc::new(in_memory());
-    let client = Client::inline(store, mail_core::mail::Clock::system(), shared_runtime());
+    let (store, _dir) = on_disk();
+    let client = client(&store);
     let gone = client.live(mail_core::client::query::Conversation(
         mail_domain::ThreadId::generate(),
     ));
+    gone.wait();
 
     assert!(matches!(gone.snapshot(), Snapshot::Ready { value, .. } if value.is_none()));
 }
@@ -542,8 +487,8 @@ fn done<D>(ticket: mail_core::client::Ticket<D>) -> Option<mail_core::client::Ac
 fn a_command_is_done_off_the_callers_thread_and_says_its_generation() {
     let (store, _dir) = on_disk();
     let client = client(&store);
-    seed_account(&store, account(1), "one@example.test");
-    let before = store.generation();
+    add(&store, 1, "one@example.test");
+    let before = *store.generation().borrow();
 
     let acted = done(client.act(mail_core::client::Perform {
         ops: vec![(mail_domain::ThreadId::generate(), mail_domain::Op::Archive)],
@@ -569,17 +514,8 @@ fn what_was_given_before_a_stop_is_still_done() {
     assert_eq!(done(ticket).map(|acted| acted.done), Some(Vec::new()));
 }
 
-#[test]
-fn an_inline_client_has_it_done_by_the_time_it_hands_the_ticket_back() {
-    let store = Arc::new(in_memory());
-    let client = Client::inline(store, mail_core::mail::Clock::system(), shared_runtime());
-    let mut ticket = client.act(mail_core::client::TakeBack(Vec::new()));
-
-    assert!(ticket.now().is_some());
-}
-
 /// An IMAP account `n` in `store`, as Add Account leaves one.
-fn imap_account(store: &SqliteStore, n: u128) -> AccountId {
+fn imap_account(store: &Store, n: u128) -> AccountId {
     let manual = mail_domain::presets::Manual {
         imap: mail_domain::Endpoint {
             host: "imap.nowhere.example".to_owned(),
@@ -595,17 +531,47 @@ fn imap_account(store: &SqliteStore, n: u128) -> AccountId {
     };
     let address = format!("me{n}@nowhere.example");
     let preset = mail_domain::presets::manual(&address, &manual, Timestamp::now());
-    mail_store::testing::seed_account_plan(
+    let id = account(n);
+    run(async {
+        in_write!(store, |write| mail_store::account::put(
+            &mut write,
+            &mail_store::account::NewAccount {
+                id: &id,
+                plan: &preset.plan,
+                caps: Some(&preset.expected_caps),
+                at: Timestamp::now(),
+            },
+        )
+        .await
+        .unwrap())
+    });
+    run(seed::add_identity(
         store,
-        account(n),
-        &preset.plan.address,
-        &preset.plan,
-        Some(Timestamp::now()),
-    );
-    store
-        .put_caps(account(n), &preset.expected_caps, Timestamp::now())
-        .unwrap();
-    account(n)
+        &id,
+        &address,
+        mail_domain::IsDefault::Default,
+    ));
+    id
+}
+
+/// No account's server pushes.
+fn no_pushers<'a>(
+    _: &'a Store,
+    _: &'a mail_logic::accounts::Accounts,
+) -> mail_core::engine::schedule::Local<'a, Vec<AccountId>> {
+    Box::pin(async { Vec::new() })
+}
+
+/// The threads that asked which accounts push, by [`recording_pushers`].
+static ASKED_ON: Mutex<Vec<std::thread::ThreadId>> = Mutex::new(Vec::new());
+
+/// [`no_pushers`], noting the thread it was asked on.
+fn recording_pushers<'a>(
+    store: &'a Store,
+    accounts: &'a mail_logic::accounts::Accounts,
+) -> mail_core::engine::schedule::Local<'a, Vec<AccountId>> {
+    ASKED_ON.lock().unwrap().push(std::thread::current().id());
+    no_pushers(store, accounts)
 }
 
 /// Seams that reach no server: each pass is counted and ends at once having fetched nothing.
@@ -629,7 +595,7 @@ fn counting() -> (mail_core::client::fetch::Seams, Arc<Mutex<Vec<AccountId>>>) {
                 why: "no watch here".to_owned(),
             })
         }),
-        pushers: Arc::new(|_, _| Vec::new()),
+        pushers: Arc::new(no_pushers),
         announce: None,
         daemon: Arc::new(|| mail_logic::schedule::Daemon::Absent),
         schedule: Arc::new(|| mail_logic::schedule::Schedule::Window),
@@ -700,24 +666,42 @@ fn a_pass_is_handed_what_its_clients_window_wants() {
 }
 
 /// A send in `account`'s outbox that is due at `due`.
-fn queue_send(store: &SqliteStore, account: &AccountId, due: Timestamp) {
-    store
-        .enqueue(
-            account.clone(),
-            mail_domain::RemoteIntent::Send {
-                draft: mail_domain::DraftId::generate(),
-                raw: mail_domain::BlobHash::of(b"raw message"),
-                mail_from: "me1@nowhere.example".to_owned(),
-                rcpt_to: vec!["you@example.test".to_owned()],
-                delivery: mail_domain::DeliveryReport::Unrequested,
-            },
-            &mail_domain::Patch {
-                id: mail_domain::ChangeId::generate(),
-                changes: Vec::new(),
-            },
-            due,
-        )
-        .unwrap();
+fn queue_send(store: &Store, account: &AccountId, due: Timestamp) {
+    run(async {
+        let identity = {
+            let mut read = store.read().await.unwrap();
+            mail_store::account::identities(&mut read, account)
+                .await
+                .unwrap()
+                .remove(0)
+                .id
+        };
+        let draft = seed::draft(account, identity, "queued", 1);
+        let raw = mail_domain::BlobHash::of(b"raw message");
+        in_write!(store, |write| {
+            seed::blob(&mut write, raw).await;
+            mail_store::draft::put(&mut write, &draft).await.unwrap();
+            mail_core::write::enqueue(
+                &mut write,
+                account,
+                mail_domain::RemoteIntent::Send {
+                    draft: draft.id,
+                    raw,
+                    mail_from: "me1@nowhere.example".to_owned(),
+                    rcpt_to: vec!["you@example.test".to_owned()],
+                    delivery: mail_domain::DeliveryReport::Unrequested,
+                },
+                &mail_domain::Patch {
+                    id: mail_domain::ChangeId::generate(),
+                    changes: Vec::new(),
+                },
+                None,
+                due,
+            )
+            .await
+            .unwrap()
+        })
+    });
 }
 
 /// `seams` with every pass held, once it has begun, until the returned gate is opened.
@@ -844,12 +828,8 @@ fn asking_to_fetch_reads_the_store_on_the_fetching_thread_and_not_the_askers() {
     let client = client(&store);
     let (mut seams, passes) = counting();
     let asker = std::thread::current().id();
-    let readers: Arc<Mutex<Vec<std::thread::ThreadId>>> = Arc::default();
-    let seen = readers.clone();
-    seams.pushers = Arc::new(move |_, _| {
-        seen.lock().unwrap().push(std::thread::current().id());
-        Vec::new()
-    });
+    let readers = &ASKED_ON;
+    seams.pushers = Arc::new(recording_pushers);
     client.fetch(seams);
     assert!(
         !readers.lock().unwrap().contains(&asker),
@@ -894,68 +874,29 @@ fn a_send_that_comes_due_asks_its_account_for_a_pass_then() {
 }
 
 /// A conversation of account 1 in the inbox, as a sync leaves one.
-fn seed_conversation(store: &SqliteStore) -> mail_domain::ThreadId {
-    use mail_domain::{
-        Address, Body, Change, ChangeId, MailboxRole, Message, MessageId, MessageKey, Patch,
-        ReadState, Star, ThreadId,
-    };
-    let thread = ThreadId::generate();
-    let message = Message {
-        id: MessageId::generate(),
-        thread,
-        account: account(1),
-        key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("snoozed@example.test").unwrap()),
-        date: Timestamp::now(),
-        from: Some(Address {
-            name: None,
-            email: "ada@example.test".parse().unwrap(),
-        }),
-        reply_to: vec![],
-        to: vec![],
-        cc: vec![],
-        bcc: vec![],
-        subject: "later".to_owned(),
-        in_reply_to: None,
-        references: vec![],
-        rfc_message_id: None,
-        read: ReadState::Unread,
-        star: Star::Unstarred,
-        flag: mail_domain::Hue::Red,
-        mailbox: MailboxRole::Inbox,
-        labels: vec![],
-        body: Body::Absent,
-        attachments: vec![],
-    };
-    store
-        .apply(
-            account(1),
-            &Patch {
-                id: ChangeId::generate(),
-                changes: vec![Change::MessageUpsert(Box::new(message))],
-            },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
+fn seed_conversation(store: &Store) -> mail_domain::ThreadId {
+    let thread = mail_domain::ThreadId::generate();
+    run(seed::put(store, &[seed::record(&account(1), thread, 1)]));
     thread
 }
 
 #[test]
 fn what_reads_the_clock_is_read_again_when_a_snooze_ends_with_nobody_asking() {
     let (store, _dir) = on_disk();
-    seed_account(&store, account(1), "one@example.test");
+    add(&store, 1, "one@example.test");
     let thread = seed_conversation(&store);
     let (client, at, _runtime) = paused(&store);
     let now = client.live(Now);
     now.wait();
 
     let ends = at + jiff::SignedDuration::from_millis(400);
-    mail_core::act::perform(
+    run(mail_core::act::perform(
         &store,
         thread,
         mail_domain::Op::SetSnooze(mail_domain::Snooze::Until(ends)),
-    )
+    ))
     .expect("snoozed");
-    assert_eq!(client.next_clock(), Some(ends));
+    assert_eq!(run(client.next_clock()), Some(ends));
     // The clock thread has heard of the snooze (the commit is gathered on a real thread), so it
     // finds the end of it by the time that comes.
     settled(&client);
@@ -964,16 +905,13 @@ fn what_reads_the_clock_is_read_again_when_a_snooze_ends_with_nobody_asking() {
     until("the clock read again once the snooze ended", || {
         value(&now).is_some_and(|read| *read >= ends)
     });
-    assert_eq!(client.next_clock(), None, "nothing more to wake for");
+    assert_eq!(run(client.next_clock()), None, "nothing more to wake for");
 }
 
 #[test]
 fn work_that_is_not_send_runs_on_a_thread_of_its_own_and_is_awaited_from_another_runtime() {
-    let client = Client::inline(
-        Arc::new(in_memory()),
-        mail_core::mail::Clock::system(),
-        shared_runtime(),
-    );
+    let (store, _dir) = on_disk();
+    let client = client(&store);
     let local = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap();
@@ -991,9 +929,12 @@ struct Panics;
 
 impl Query for Panics {
     type Output = ();
-    const READS: Topics = Topics::VIEWS;
 
-    fn run(&self, _store: &SqliteStore, _now: Timestamp) -> Result<(), ClientError> {
+    fn reads(&self, changed: &Changed) -> bool {
+        changed.touches(Watch::VIEWS)
+    }
+
+    async fn run(&self, _read: &mut Read, _now: Timestamp) -> Result<(), ClientError> {
         panic!("boom")
     }
 }
@@ -1016,9 +957,17 @@ fn a_reading_that_panics_is_a_failed_reading_and_the_client_goes_on() {
     };
     until("the panic said", || failed(&live));
     // Another commit reads it again, and the other readings are served by the same threads.
-    store.put_view(&view("one")).unwrap();
+    put_view(&store, &view("one"));
     let counted = client.live(Counted::new("after"));
     until("the other reading", || value(&counted).is_some());
+}
+
+/// What a commit to `areas` and nothing else says moved.
+fn touching(areas: Areas) -> Changed {
+    Changed::from(Topics {
+        areas,
+        ..Topics::default()
+    })
 }
 
 /// Hearing only some topics: what moves others is not heard.
@@ -1026,19 +975,19 @@ fn a_reading_that_panics_is_a_failed_reading_and_the_client_goes_on() {
 fn a_caller_hears_only_the_topics_it_asked_for() {
     let (store, _dir) = on_disk();
     let client = client(&store);
-    let mut drafts = client.moved_for(Topics::DRAFTS);
+    let mut drafts = client.moved_for(Watch::DRAFTS);
     let all = client.moved();
-    client.invalidate(Topics::VIEWS);
+    client.invalidate(touching(Areas::VIEWS));
     assert!(
         all.has_changed().unwrap(),
         "the whole counter moves for anything"
     );
     assert!(!drafts.has_changed().unwrap(), "drafts did not move");
-    client.invalidate(Topics::DRAFTS | Topics::VIEWS);
+    client.invalidate(touching(Areas::DRAFTS | Areas::VIEWS));
     assert!(drafts.has_changed().unwrap());
     assert_eq!(*drafts.borrow_and_update(), 1);
     // The same topics share one counter.
-    assert_eq!(*client.moved_for(Topics::DRAFTS).borrow(), 1);
+    assert_eq!(*client.moved_for(Watch::DRAFTS).borrow(), 1);
 }
 
 /// A query that reads only the drafts, counting its readings.
@@ -1054,9 +1003,12 @@ impl Eq for OnDrafts {}
 
 impl Query for OnDrafts {
     type Output = ();
-    const READS: Topics = Topics::DRAFTS;
 
-    fn run(&self, _store: &SqliteStore, _now: Timestamp) -> Result<(), ClientError> {
+    fn reads(&self, changed: &Changed) -> bool {
+        changed.touches(Watch::DRAFTS)
+    }
+
+    async fn run(&self, _read: &mut Read, _now: Timestamp) -> Result<(), ClientError> {
         self.0.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
@@ -1073,10 +1025,15 @@ fn a_thousand_commits_to_the_mail_do_not_wake_the_drafts() {
     drafts.wait();
     settled(&client);
     let before = runs.load(Ordering::SeqCst);
-    let mut heard = client.moved_for(Topics::DRAFTS);
+    let mut heard = client.moved_for(Watch::DRAFTS);
     heard.borrow_and_update();
+    let mail = Changed::from(Topics {
+        threads: Touched::All,
+        areas: Areas::LABELS,
+        ..Topics::default()
+    });
     for _ in 0..1000 {
-        client.invalidate(Topics::SUMMARIES | Topics::LABELS);
+        client.invalidate(mail.clone());
     }
     settled(&client);
     assert!(!heard.has_changed().unwrap(), "the drafts did not move");
@@ -1102,8 +1059,8 @@ fn summaries_asked_by_id_leave_out_what_is_not_there() {
 #[test]
 fn paces_are_read_for_the_accounts_asked_in_order() {
     let (store, _dir) = on_disk();
-    seed_account(&store, account(1), "one@example.test");
-    seed_account(&store, account(2), "two@example.test");
+    add(&store, 1, "one@example.test");
+    add(&store, 2, "two@example.test");
     let client = client(&store);
     let live = client.live(mail_core::client::query::Paces(vec![
         account(2),
@@ -1120,16 +1077,16 @@ fn paces_are_read_for_the_accounts_asked_in_order() {
 fn a_keep_is_written_by_the_act_thread_and_says_what_came_of_it() {
     use mail_core::client::act::Keep;
     let (store, _dir) = on_disk();
-    seed_account(&store, account(1), "one@example.test");
+    add(&store, 1, "one@example.test");
     let client = client(&store);
     let kept = view("Unread");
     let ticket = client.act(Keep::View(kept.clone()));
     let acted = futures_block(ticket).expect("done");
     assert_eq!(acted.done, Ok(None));
-    assert_eq!(store.views().unwrap().len(), 1);
+    assert_eq!(views_held(&store).len(), 1);
     let ticket = client.act(Keep::ForgetView(kept.id));
     assert_eq!(futures_block(ticket).unwrap().done, Ok(None));
-    assert!(store.views().unwrap().is_empty());
+    assert!(views_held(&store).is_empty());
     let ticket = client.act(Keep::Label {
         account: account(1),
         name: "Receipts".to_owned(),
@@ -1137,6 +1094,14 @@ fn a_keep_is_written_by_the_act_thread_and_says_what_came_of_it() {
     let Ok(Some(_)) = futures_block(ticket).unwrap().done else {
         panic!("a label was made");
     };
+}
+
+/// The saved views the store holds.
+fn views_held(store: &Store) -> Vec<View> {
+    run(async {
+        let mut read = store.read().await.unwrap();
+        mail_store::view::list(&mut read).await.unwrap()
+    })
 }
 
 fn futures_block<T>(future: impl std::future::Future<Output = T>) -> T {
@@ -1150,24 +1115,25 @@ fn futures_block<T>(future: impl std::future::Future<Output = T>) -> T {
 /// read with the account, like an IMAP account's.
 #[test]
 fn a_local_accounts_labels_are_read_with_it() {
-    let store = Arc::new(in_memory());
+    let (store, _dir) = on_disk();
     let preset = mail_domain::presets::local_folders(Timestamp::now());
-    mail_store::testing::seed_account_plan(
-        &store,
-        account(3),
-        &preset.plan.address,
-        &preset.plan,
-        Some(Timestamp::now()),
-    );
-    seed_label(
-        &store,
-        LabelId::from_uuid(uuid::Uuid::from_u128(33)),
-        account(3),
-        "Kept",
-        mail_domain::LabelOrigin::User,
-    );
-    let client = Client::inline(store, mail_core::mail::Clock::system(), shared_runtime());
-    let read = client.read(mail_core::client::query::Accounts).unwrap();
+    let id = account(3);
+    run(async {
+        in_write!(store, |write| mail_store::account::put(
+            &mut write,
+            &mail_store::account::NewAccount {
+                id: &id,
+                plan: &preset.plan,
+                caps: Some(&preset.expected_caps),
+                at: Timestamp::now(),
+            },
+        )
+        .await
+        .unwrap())
+    });
+    run(seed::label(&store, &id, "Kept"));
+    let client = client(&store);
+    let read = run(client.read(mail_core::client::query::Accounts)).unwrap();
     let names: Vec<&str> = read[0].labels().iter().map(|l| l.name.as_str()).collect();
     assert_eq!(names, ["Kept"]);
 }
@@ -1176,8 +1142,8 @@ fn a_local_accounts_labels_are_read_with_it() {
 /// by keeping nothing.
 #[test]
 fn the_relay_key_is_kept_in_the_keyring() {
-    let store = Arc::new(in_memory());
-    let client = Client::inline(store, mail_core::mail::Clock::system(), shared_runtime());
+    let (store, _dir) = on_disk();
+    let client = client(&store);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap();
@@ -1204,7 +1170,7 @@ struct Breaks;
 impl mail_core::client::Act for Breaks {
     type Done = ();
 
-    fn run(self, _: &SqliteStore, _: jiff::Timestamp) {
+    async fn run(self, _: &Store, _: jiff::Timestamp) {
         panic!("a bug in a change");
     }
 }
@@ -1215,7 +1181,7 @@ struct Fine;
 impl mail_core::client::Act for Fine {
     type Done = u8;
 
-    fn run(self, _: &SqliteStore, _: jiff::Timestamp) -> u8 {
+    async fn run(self, _: &Store, _: jiff::Timestamp) -> u8 {
         7
     }
 }

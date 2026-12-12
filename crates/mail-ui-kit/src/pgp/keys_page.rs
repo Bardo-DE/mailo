@@ -41,17 +41,49 @@ impl Whose {
     }
 }
 
+/// What a page has read of the store: the keys and certificates, why a list could not be read,
+/// and the addresses of the accounts that have no key of their own yet.
+#[derive(Debug, Clone, Default)]
+struct Read {
+    keys: Vec<mail_domain::PgpKey>,
+    failed: Option<String>,
+    certs: Vec<mail_domain::SmimeCert>,
+    certs_failed: Option<String>,
+    keyless: Vec<String>,
+}
+
+impl Read {
+    async fn of(client: &mail_core::client::Client, rows: &[crate::data::AccountRow]) -> Read {
+        let unread = |why| {
+            Some(crate::remedy::plainly(
+                mail_ui_model::copy::errors::NOT_READ_HERE,
+                why,
+            ))
+        };
+        let (keys, failed) = match client.stored().pgp_keys().await {
+            Ok(keys) => (ordered(keys), None),
+            Err(why) => (Vec::new(), unread(why)),
+        };
+        let (certs, certs_failed) = match client.stored().smime_certs().await {
+            Ok(certs) => (super::certs::ordered(certs), None),
+            Err(why) => (Vec::new(), unread(why)),
+        };
+        Read {
+            keys,
+            failed,
+            certs,
+            certs_failed,
+            keyless: keyless(client, rows).await,
+        }
+    }
+}
+
 /// The group: its rows, then what the last act came to under them.
 #[component]
 pub fn KeysPage(whose: Whose) -> Element {
-    // Every change, and a toast's Undo that puts a deleted key back, moves the store.
-    let _ = crate::live::moved_for(
-        mail_core::client::Topics::KEYS | mail_core::client::Topics::ACCOUNTS,
-    );
     let mut said = use_signal(|| None::<Result<String, String>>);
     let mut busy = use_signal(|| Busy::Idle);
     let mut confirm = use_signal(|| Confirm::Nothing);
-    let client = crate::live::client();
     let rows = crate::data::use_account_rows();
     let accounts: Vec<String> = rows
         .read()
@@ -59,26 +91,28 @@ pub fn KeysPage(whose: Whose) -> Element {
         .filter(|row| !row.is_local())
         .map(|row| row.address.to_lowercase())
         .collect();
-    let (keys, failed) = match client.stored().pgp_keys() {
-        Ok(keys) => (ordered(keys), None),
-        Err(why) => (
-            Vec::new(),
-            Some(crate::remedy::plainly(
-                mail_ui_model::copy::errors::NOT_READ_HERE,
-                why,
-            )),
-        ),
-    };
-    let (certs, certs_failed) = match client.stored().smime_certs() {
-        Ok(certs) => (super::certs::ordered(certs), None),
-        Err(why) => (
-            Vec::new(),
-            Some(crate::remedy::plainly(
-                mail_ui_model::copy::errors::NOT_READ_HERE,
-                why,
-            )),
-        ),
-    };
+    // Read off the frame, again whenever the store moves (every change, and a toast's Undo that
+    // puts a deleted key back, moves it) or the accounts change; nothing is
+    // listed until the first read has ended.
+    let mut read = use_signal(|| None::<Read>);
+    let _reading = use_resource(move || {
+        let _ = crate::live::moved_for(
+            mail_core::client::Topics::KEYS | mail_core::client::Topics::ACCOUNTS,
+        );
+        let rows = rows.read().clone();
+        let client = crate::live::client();
+        async move {
+            read.set(Some(Read::of(&client, &rows).await));
+        }
+    });
+    let loaded = read.read().clone();
+    let Read {
+        keys,
+        failed,
+        certs,
+        certs_failed,
+        keyless: make,
+    } = loaded.clone().unwrap_or_default();
     let keys: Vec<_> = keys
         .into_iter()
         .filter(|key| whose.lists(&key.emails, key.secret, &accounts))
@@ -87,8 +121,8 @@ pub fn KeysPage(whose: Whose) -> Element {
         .into_iter()
         .filter(|cert| whose.lists(&cert.emails, cert.secret, &accounts))
         .collect();
-    let make = match &whose {
-        Whose::Account(address) => keyless(&client, &rows.read())
+    let make: Vec<String> = match &whose {
+        Whose::Account(address) => make
             .into_iter()
             .filter(|keyless| keyless.eq_ignore_ascii_case(address))
             .collect(),
@@ -105,10 +139,7 @@ pub fn KeysPage(whose: Whose) -> Element {
         let seams = seams();
         let motion = crate::motion::motion();
         spawn(async move {
-            let done = tokio::task::spawn_blocking(move || work(&client, &seams, job))
-                .await
-                .unwrap_or_else(|error| Err(format!("Stopped early: {error}")));
-            match done {
+            match work(&client, &seams, job).await {
                 Ok(Done::Said(text)) => said.set(Some(Ok(text))),
                 Ok(Done::Password(path)) => confirm.set(Confirm::Password(path)),
                 // Said in the toast with its Undo; on the page only with no window to toast in.
@@ -139,7 +170,7 @@ pub fn KeysPage(whose: Whose) -> Element {
         .collect();
     // Why a list could not be read, or that the others have nothing, is a row of its own.
     let quiet = failed.or(certs_failed).or_else(|| {
-        (nothing && whose == Whose::Others).then(|| copy::empty::NO_OTHER_KEYS.to_owned())
+        (nothing && loaded.is_some() && whose == Whose::Others).then(|| copy::empty::NO_OTHER_KEYS.to_owned())
     });
     if let Some(quiet) = quiet {
         items.push(quiet_item(quiet));

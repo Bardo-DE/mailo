@@ -1,9 +1,11 @@
 //! The account, identity and clock most tests here start from.
 
 use jiff::Timestamp;
+use mail_core::Store;
+use mail_core::fixtures::{in_write, seed};
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
-use mail_domain::{IdentityId, MailboxRef};
+use mail_domain::{Identity, IdentityId, IsDefault, MailboxRef};
 
 /// The one account a test syncs, unless it says otherwise.
 pub fn acct_account() -> AccountId {
@@ -25,4 +27,17 @@ pub const IDENTITY: IdentityId =
 /// A fixed moment, so nothing a test stores depends on when it ran.
 pub fn now() -> Timestamp {
     Timestamp::from_second(1_700_000_000).unwrap()
+}
+
+/// Gives that account the identity [`IDENTITY`], sending as `me@example.test` and the default.
+pub async fn seed_identity(store: &Store) {
+    let identity = Identity {
+        id: IDENTITY,
+        ..seed::identity(&acct_account(), "me@example.test", IsDefault::Default)
+    };
+    in_write!(store, |write| mail_store::account::insert_identity(
+        &mut write, &identity
+    )
+    .await
+    .unwrap());
 }

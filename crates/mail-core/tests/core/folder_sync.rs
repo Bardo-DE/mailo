@@ -8,15 +8,18 @@
 use crate::support::{account, now};
 use account_core::Credential;
 use account_core::SecretText;
+use mail_core::Store;
+use mail_core::fixtures::{in_read, in_write, seed};
 use mail_core::secrets::ClientRegistry;
 use mail_core::sync;
 use mail_core::sync::report::{AccountReport, Hooks, PassEnd};
 use mail_domain::*;
-use mail_store::{SqliteStore, Store};
+use mail_store::thread::{Place, Scope};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
+use tempfile::TempDir;
 
 const PROJECTS: &str = "Projects/2026";
 const REPORTS: &str = "收件匣/報告";
@@ -220,13 +223,15 @@ fn fetch(mailbox: &[(u32, String)], upper: &str, tag: &str) -> String {
     out
 }
 
-/// A store with one IMAP account on `port`, its password held, and `folders` as its listing.
-fn configured(
+/// A store with one IMAP account on `port`, its password held, and `folders` as its listing. Keep
+/// the folder as long as the store.
+async fn configured(
     port: u16,
     caps: AccountCaps,
     folders: Vec<Folder>,
-) -> (Arc<SqliteStore>, mail_core::secrets::Vault) {
-    let store = Arc::new(mail_store::testing::in_memory());
+) -> (TempDir, Arc<Store>, mail_core::secrets::Vault) {
+    let (dir, store) = seed::open().await;
+    let store = Arc::new(store);
     let plan = AccountPlan {
         address: "ada@example.test".to_owned(),
         incoming: Incoming::Imap(Endpoint {
@@ -245,9 +250,24 @@ fn configured(
         },
         identities: Vec::new(),
     };
-    mail_store::testing::seed_account_plan(&store, account(), "ada@example.test", &plan, None);
-    store.put_caps(account(), &caps, now()).unwrap();
-    store.put_folders(account(), folders).unwrap();
+    let mut write = store.write().await.unwrap();
+    mail_store::account::put(
+        &mut write,
+        &mail_store::account::NewAccount {
+            id: &account(),
+            plan: &plan,
+            caps: Some(&caps),
+            at: now(),
+        },
+    )
+    .await
+    .unwrap();
+    for folder in &folders {
+        mail_store::folder::put(&mut write, &account(), folder)
+            .await
+            .unwrap();
+    }
+    write.commit().await.unwrap();
     let secrets = mail_core::secrets::Vault::in_memory();
     secrets
         .blocking_set(
@@ -255,7 +275,7 @@ fn configured(
             &Credential::Password(SecretText::new("s3cr3t".to_owned())),
         )
         .unwrap();
-    (store, secrets)
+    (dir, store, secrets)
 }
 
 fn folder(path: &str, subscription: Subscription) -> Folder {
@@ -279,7 +299,7 @@ fn listing() -> Vec<Folder> {
     ]
 }
 
-fn pass(store: &Arc<SqliteStore>, secrets: &mail_core::secrets::Vault) -> AccountReport {
+async fn pass(store: &Arc<Store>, secrets: &mail_core::secrets::Vault) -> AccountReport {
     let ends = crate::blocking::run_with(
         store.clone(),
         secrets.clone(),
@@ -287,6 +307,7 @@ fn pass(store: &Arc<SqliteStore>, secrets: &mail_core::secrets::Vault) -> Accoun
         now(),
         Hooks::default(),
     )
+    .await
     .expect("a pass against a reachable server runs");
     finished(ends)
 }
@@ -307,32 +328,47 @@ fn at(path: &str) -> MailboxRef {
 }
 
 /// The subjects of the threads a filter lists, sorted.
-fn listed(store: &SqliteStore, filter: Filter) -> Vec<String> {
-    let page = store
-        .threads(
-            &Query {
-                filter,
-                sort: Sort {
-                    property: Property::Date,
-                    dir: SortDir::Desc,
-                },
-                page: PageReq {
-                    after: None,
-                    limit: 1000,
-                },
-            },
-            now(),
-        )
-        .unwrap();
+async fn listed(store: &Store, filter: Filter) -> Vec<String> {
+    let page = in_read!(store, |read| seed::listed(
+        &mut read,
+        &filter,
+        &Scope {
+            account: None,
+            place: Place::Everywhere,
+        },
+        now(),
+        &PageReq {
+            after: None,
+            limit: 1000,
+        },
+    )
+    .await
+    .unwrap());
     let mut subjects: Vec<String> = page.items.into_iter().map(|s| s.subject).collect();
     subjects.sort();
     subjects
 }
 
-fn without_a_body(store: &SqliteStore) -> usize {
-    mail_store::testing::message_ids(store)
-        .into_iter()
-        .filter(|id| store.message(*id).unwrap().body.raw().is_none())
+/// Every stored message, in the order they arrived.
+async fn stored_messages(store: &Store) -> Vec<Message> {
+    let mut read = store.read().await.unwrap();
+    let mut found = Vec::new();
+    for id in seed::message_ids(store, &account()).await {
+        found.push(
+            mail_core::read::message(&mut read, id)
+                .await
+                .unwrap()
+                .expect("a stored message reads"),
+        );
+    }
+    found
+}
+
+async fn without_a_body(store: &Store) -> usize {
+    stored_messages(store)
+        .await
+        .iter()
+        .filter(|message| message.body.raw().is_none())
         .count()
 }
 
@@ -350,17 +386,21 @@ fn selected(seen: &Seen) -> Vec<String> {
         .collect()
 }
 
-#[test]
-fn a_pass_fetches_every_followed_folder_and_lists_each_by_its_path() {
+#[tokio::test]
+async fn a_pass_fetches_every_followed_folder_and_lists_each_by_its_path() {
     let (port, seen) = serve(mailboxes(1));
-    let (store, secrets) = configured(port, caps(ServerLabels::LocalOnly), listing());
+    let (_dir, store, secrets) = configured(port, caps(ServerLabels::LocalOnly), listing()).await;
 
-    let out = pass(&store, &secrets);
+    let out = pass(&store, &secrets).await;
     assert!(out.trouble.is_empty(), "{out:?}");
 
     // Five messages: two only in the inbox, one in the inbox and a folder, one in each folder.
     // Not the one in the folder nobody follows.
-    assert_eq!(mail_store::testing::count(&store, "messages"), 5, "{out:?}");
+    assert_eq!(
+        seed::count(&store, seed::Table::Message).await,
+        5,
+        "{out:?}"
+    );
     let paths = selected(&seen);
     assert!(paths.iter().any(|p| p == PROJECTS), "{paths:?}");
     assert!(paths.iter().any(|p| p == REPORTS), "{paths:?}");
@@ -378,46 +418,51 @@ fn a_pass_fetches_every_followed_folder_and_lists_each_by_its_path() {
     );
 
     assert_eq!(
-        listed(&store, Filter::InFolder(at(PROJECTS))),
+        listed(&store, Filter::InFolder(at(PROJECTS))).await,
         vec!["in both", "project 0"]
     );
     assert_eq!(
-        listed(&store, Filter::InFolder(at(REPORTS))),
+        listed(&store, Filter::InFolder(at(REPORTS))).await,
         vec!["quarterly"]
     );
     assert_eq!(
-        listed(&store, Filter::InFolder(at("INBOX"))),
+        listed(&store, Filter::InFolder(at("INBOX"))).await,
         vec!["first", "in both", "second"]
     );
     // On a settled mailbox the inbox by role and by path are the same list: mail from a folder
     // is not in the inbox, and the copy that is in both is.
     assert_eq!(
-        listed(&store, Filter::InMailbox(MailboxRole::Inbox)),
-        listed(&store, Filter::InFolder(at("INBOX")))
+        listed(&store, Filter::InMailbox(MailboxRole::Inbox)).await,
+        listed(&store, Filter::InFolder(at("INBOX"))).await
     );
     assert_eq!(
-        listed(&store, Filter::InMailbox(MailboxRole::Archive)),
+        listed(&store, Filter::InMailbox(MailboxRole::Archive)).await,
         vec!["project 0", "quarterly"],
         "a folder with no role files its mail as archived"
     );
 
     // And every body arrived, each fetched from the mailbox its UID belongs to.
-    assert_eq!(without_a_body(&store), 0, "{out:?}");
+    assert_eq!(without_a_body(&store).await, 0, "{out:?}");
 }
 
-#[test]
-fn a_message_held_in_two_folders_is_one_message_with_two_addresses() {
+#[tokio::test]
+async fn a_message_held_in_two_folders_is_one_message_with_two_addresses() {
     let (port, _seen) = serve(mailboxes(1));
-    let (store, secrets) = configured(port, caps(ServerLabels::LocalOnly), listing());
-    pass(&store, &secrets);
+    let (_dir, store, secrets) = configured(port, caps(ServerLabels::LocalOnly), listing()).await;
+    pass(&store, &secrets).await;
 
-    let ids: Vec<MessageId> = mail_store::testing::message_ids(&store)
+    let both: Vec<Message> = stored_messages(&store)
+        .await
         .into_iter()
-        .filter(|id| store.message(*id).unwrap().subject == "in both")
+        .filter(|message| message.subject == "in both")
         .collect();
-    assert_eq!(ids.len(), 1, "the copy in the folder was stored again");
-    let id = ids[0];
-    let mut remotes = store.remotes_of(id).unwrap();
+    assert_eq!(both.len(), 1, "the copy in the folder was stored again");
+    let id = both[0].id;
+    let mut remotes = in_read!(store, |read| mail_store::remote::addresses_of(
+        &mut read, id
+    )
+    .await
+    .unwrap());
     remotes.sort_by_key(|r| format!("{r:?}"));
     assert_eq!(
         remotes,
@@ -434,10 +479,10 @@ fn a_message_held_in_two_folders_is_one_message_with_two_addresses() {
             },
         ]
     );
-    assert_eq!(store.message(id).unwrap().mailbox, MailboxRole::Inbox);
+    assert_eq!(both[0].mailbox, MailboxRole::Inbox);
 
     // A second pass fetches nothing again, in any folder.
-    let again = pass(&store, &secrets);
+    let again = pass(&store, &secrets).await;
     assert_eq!(
         (again.counts.headers_fetched, again.counts.bodies_fetched),
         (0, 0),
@@ -445,19 +490,19 @@ fn a_message_held_in_two_folders_is_one_message_with_two_addresses() {
     );
 }
 
-#[test]
-fn the_inbox_is_brought_up_to_date_before_a_large_folder() {
+#[tokio::test]
+async fn the_inbox_is_brought_up_to_date_before_a_large_folder() {
     // More than one pass's worth of headers in the folder, and the inbox is still whole after
     // the first pass — fetched first, and before any of the folder's.
     let (port, seen, server) = serve_held(mailboxes(260));
-    let (store, secrets) = configured(port, caps(ServerLabels::LocalOnly), listing());
+    let (_dir, store, secrets) = configured(port, caps(ServerLabels::LocalOnly), listing()).await;
 
-    pass(&store, &secrets);
+    pass(&store, &secrets).await;
     assert_eq!(
-        listed(&store, Filter::InFolder(at("INBOX"))),
+        listed(&store, Filter::InFolder(at("INBOX"))).await,
         vec!["first", "in both", "second"]
     );
-    let in_projects = listed(&store, Filter::InFolder(at(PROJECTS))).len();
+    let in_projects = listed(&store, Filter::InFolder(at(PROJECTS))).await.len();
     assert!(
         in_projects < 261,
         "the folder took more than one pass's budget: {in_projects}"
@@ -478,18 +523,27 @@ fn the_inbox_is_brought_up_to_date_before_a_large_folder() {
         .get_mut("INBOX")
         .unwrap()
         .push((303, message("third", "third", 59)));
-    pass(&store, &secrets);
-    assert_eq!(listed(&store, Filter::InFolder(at(PROJECTS))).len(), 261);
+    pass(&store, &secrets).await;
+    assert_eq!(
+        listed(&store, Filter::InFolder(at(PROJECTS))).await.len(),
+        261
+    );
 
     // And every address names the message the server holds there. A body batch drawn from the
     // whole account put the new message and the folder's backlog in one fetch, selected the
     // inbox for all of it, and filed the inbox's messages under the folder's addresses.
     let server = server.lock().unwrap().clone();
     let mut rows: Vec<(String, i64, String)> = Vec::new();
-    for message in mail_store::testing::message_ids(&store) {
-        let rfc = store.message(message).unwrap().rfc_message_id;
-        for remote in store.remotes_of(message).unwrap() {
-            if let (RemoteRef::Imap { mailbox, uid, .. }, Some(rfc)) = (remote, rfc.clone()) {
+    for message in stored_messages(&store).await {
+        let remotes = in_read!(store, |read| mail_store::remote::addresses_of(
+            &mut read, message.id
+        )
+        .await
+        .unwrap());
+        for remote in remotes {
+            if let (RemoteRef::Imap { mailbox, uid, .. }, Some(rfc)) =
+                (remote, message.rfc_message_id.clone())
+            {
                 rows.push((mailbox, i64::from(uid), rfc.to_string()));
             }
         }
@@ -512,15 +566,15 @@ fn the_inbox_is_brought_up_to_date_before_a_large_folder() {
         "the inbox, the large folder, and the other one"
     );
     // A hundred bodies per folder per pass: a third pass holds all of them.
-    pass(&store, &secrets);
-    assert_eq!(without_a_body(&store), 0);
+    pass(&store, &secrets).await;
+    assert_eq!(without_a_body(&store).await, 0);
 }
 
-#[test]
-fn a_folder_nobody_follows_is_fetched_when_asked_for() {
+#[tokio::test]
+async fn a_folder_nobody_follows_is_fetched_when_asked_for() {
     let (port, seen) = serve(mailboxes(1));
-    let (store, secrets) = configured(port, caps(ServerLabels::LocalOnly), listing());
-    assert!(listed(&store, Filter::InFolder(at(OLD))).is_empty());
+    let (_dir, store, secrets) = configured(port, caps(ServerLabels::LocalOnly), listing()).await;
+    assert!(listed(&store, Filter::InFolder(at(OLD))).await.is_empty());
 
     let end = crate::blocking::folder_now_with(
         store.clone(),
@@ -530,6 +584,7 @@ fn a_folder_nobody_follows_is_fetched_when_asked_for() {
         OLD,
         now(),
     )
+    .await
     .expect("a folder the server holds can be fetched");
     let ran = finished(vec![end]);
     assert_eq!(
@@ -538,23 +593,19 @@ fn a_folder_nobody_follows_is_fetched_when_asked_for() {
         "{ran:?}"
     );
     assert_eq!(
-        listed(&store, Filter::InFolder(at(OLD))),
+        listed(&store, Filter::InFolder(at(OLD))).await,
         vec!["from before"]
     );
     // Only that folder: the inbox is the next pass's business.
     assert_eq!(selected(&seen).iter().filter(|p| *p != OLD).count(), 0);
-    let message = store.message(first_message(&store)).unwrap();
+    let message = stored_messages(&store).await.remove(0);
     assert_eq!(message.mailbox, MailboxRole::Archive);
 }
 
-fn first_message(store: &SqliteStore) -> MessageId {
-    mail_store::testing::message_ids(store).remove(0)
-}
-
-#[test]
-fn a_folder_the_server_does_not_have_is_said_not_thrown() {
+#[tokio::test]
+async fn a_folder_the_server_does_not_have_is_said_not_thrown() {
     let (port, _seen) = serve(mailboxes(1));
-    let (store, secrets) = configured(port, caps(ServerLabels::LocalOnly), listing());
+    let (_dir, store, secrets) = configured(port, caps(ServerLabels::LocalOnly), listing()).await;
     let end = crate::blocking::folder_now_with(
         store,
         secrets,
@@ -563,15 +614,16 @@ fn a_folder_the_server_does_not_have_is_said_not_thrown() {
         "Nowhere",
         now(),
     )
+    .await
     .expect("reported, not returned as an error");
     let ran = finished(vec![end]);
     assert!(!ran.trouble.is_empty(), "{ran:?}");
 }
 
-#[test]
-fn an_account_whose_folders_are_labels_is_not_fetched_by_folder() {
+#[tokio::test]
+async fn an_account_whose_folders_are_labels_is_not_fetched_by_folder() {
     // Nothing listens on port 1: both refusals come before anything is sent.
-    let (store, secrets) = configured(1, caps(ServerLabels::Supported), listing());
+    let (_dir, store, secrets) = configured(1, caps(ServerLabels::Supported), listing()).await;
     let refused = crate::blocking::folder_now_with(
         store.clone(),
         secrets,
@@ -580,13 +632,18 @@ fn an_account_whose_folders_are_labels_is_not_fetched_by_folder() {
         PROJECTS,
         now(),
     )
+    .await
     .unwrap_err()
     .to_string();
     assert!(refused.contains("labels"), "{refused}");
-    let paths = sync::mailboxes_by_account(&store, &crate::support::accounts(&store))
-        .unwrap()
-        .remove(0)
-        .1;
+    let accounts = crate::support::accounts(&store).await;
+    let paths = in_read!(store, |read| sync::mailboxes_by_account(
+        &mut read, &accounts
+    )
+    .await
+    .unwrap()
+    .remove(0)
+    .1);
     assert_eq!(
         paths,
         vec!["INBOX".to_owned()],
@@ -596,8 +653,8 @@ fn an_account_whose_folders_are_labels_is_not_fetched_by_folder() {
 
 /// Which mailboxes a pass fetches, asked through the same function the pass uses rather than a
 /// copy of its rules, which would agree with itself whatever the pass did.
-#[test]
-fn which_mailboxes_a_pass_fetches() {
+#[tokio::test]
+async fn which_mailboxes_a_pass_fetches() {
     let role = |path: &str, role: MailboxRole| (path.to_owned(), role);
     let special = |path: &str, special: SpecialUse| Folder {
         special: Some(special),
@@ -671,11 +728,15 @@ fn which_mailboxes_a_pass_fetches() {
     for (row, roles, listing, first, rest) in cases {
         let mut caps = caps(ServerLabels::LocalOnly);
         caps.folders = FolderRoles(roles);
-        let (store, _secrets) = configured(1, caps, listing);
-        let paths = sync::mailboxes_by_account(&store, &crate::support::accounts(&store))
-            .unwrap()
-            .remove(0)
-            .1;
+        let (_dir, store, _secrets) = configured(1, caps, listing).await;
+        let accounts = crate::support::accounts(&store).await;
+        let paths = in_read!(store, |read| sync::mailboxes_by_account(
+            &mut read, &accounts
+        )
+        .await
+        .unwrap()
+        .remove(0)
+        .1);
         assert!(paths.len() >= first.len(), "{row}: {paths:?}");
         assert_eq!(&paths[..first.len()], first, "{row}: first, in order");
         let mut tail = paths[first.len()..].to_vec();
@@ -741,8 +802,9 @@ mod sending_apart {
 
     /// A signed-in Microsoft account on `port` that reads over IMAP and sends through Graph,
     /// with a token for IMAP good for the hour and none yet for Graph.
-    fn configured(port: u16) -> (Arc<SqliteStore>, mail_core::secrets::Vault) {
-        let (store, _) = super::configured(port, caps(ServerLabels::LocalOnly), listing());
+    async fn configured(port: u16) -> (TempDir, Arc<Store>, mail_core::secrets::Vault) {
+        let (dir, store, _) =
+            super::configured(port, caps(ServerLabels::LocalOnly), listing()).await;
         let plan = AccountPlan {
             address: "ada@example.test".to_owned(),
             incoming: Incoming::Imap(Endpoint {
@@ -761,7 +823,13 @@ mod sending_apart {
             },
             identities: Vec::new(),
         };
-        store.set_account_plan(account(), &plan).unwrap();
+        in_write!(store, |write| mail_store::account::update_plan(
+            &mut write,
+            &account(),
+            &plan
+        )
+        .await
+        .unwrap());
         let secrets = mail_core::secrets::Vault::in_memory();
         let signed_in = Credential::OAuth {
             access: SecretText::new("imap-token".to_owned()),
@@ -773,96 +841,71 @@ mod sending_apart {
             mail_core::secrets::Slot::IncomingPassword,
             mail_core::secrets::Slot::IncomingPassword,
         ] {
-            crate::blocking::block_on(secrets.set(
-                &mail_core::secrets::Entry::new(&account(), purpose),
-                &signed_in,
-            ))
-            .unwrap();
+            secrets
+                .set(
+                    &mail_core::secrets::Entry::new(&account(), purpose),
+                    &signed_in,
+                )
+                .await
+                .unwrap();
         }
-        (store, secrets)
+        (dir, store, secrets)
     }
 
     /// Pressing send on a message to one person.
-    fn queue_a_message(store: &SqliteStore) -> DraftId {
-        let identity = Identity {
-            id: IdentityId::generate(),
-            account: account(),
-            from: Address {
-                name: None,
-                email: "ada@example.test".parse().unwrap(),
-            },
-            reply_to: None,
-            signature: None,
-            default: IsDefault::Default,
-        };
-        mail_store::testing::seed_identity(store, &identity);
-        let draft = Draft {
-            id: DraftId::generate(),
-            account: account(),
-            identity: identity.id,
-            to: vec![Address {
-                name: None,
-                email: "bea@example.test".parse().unwrap(),
-            }],
-            cc: Vec::new(),
-            bcc: Vec::new(),
-            subject: "lunch on friday".to_owned(),
-            in_reply_to: None,
-            forward_of: None,
-            text: "One o'clock?\r\n".to_owned(),
-            html: None,
-            attachments: Vec::new(),
-            receipt: ReceiptRequest::Unrequested,
-            openpgp: None,
-            smime: None,
-            priority: mail_domain::Priority::Normal,
-            delivery: mail_domain::DeliveryReport::Unrequested,
-            automatic: false,
-            state: SendState::Editing,
-            updated: now(),
-        };
-        store
-            .apply(
-                account(),
-                &Patch {
-                    id: ChangeId::generate(),
-                    changes: vec![Change::DraftUpsert(Box::new(draft.clone()))],
-                },
-                jiff::Timestamp::now(),
-            )
-            .unwrap();
+    async fn queue_a_message(store: &Store) -> DraftId {
+        let identity = seed::identity(&account(), "ada@example.test", IsDefault::Default);
+        let mut record = seed::draft(&account(), identity.id, "lunch on friday", 0);
+        record.to = vec![Address {
+            name: None,
+            email: "bea@example.test".parse().unwrap(),
+        }];
+        record.text = "One o'clock?\r\n".to_owned();
+        record.updated = now();
+        let draft = Draft::from(record.clone());
         let post =
             mail_domain::mime::posting(&draft, &identity, None, &[]).expect("it has a recipient");
-        let raw = store.blobs().put(&post.message).unwrap();
-        store
-            .enqueue(
-                account(),
-                RemoteIntent::Send {
-                    draft: draft.id,
-                    raw,
-                    mail_from: post.mail_from.clone(),
-                    rcpt_to: post.rcpt_to.clone(),
-                    delivery: mail_domain::DeliveryReport::Unrequested,
-                },
-                &Patch {
-                    id: ChangeId::generate(),
-                    changes: Vec::new(),
-                },
-                now(),
-            )
-            .unwrap()
-            .expect("a submission is always queued");
-        store
-            .set_send_state(draft.id, &SendState::Queued, now())
+
+        let mut write = store.write().await.unwrap();
+        mail_store::account::insert_identity(&mut write, &identity)
+            .await
             .unwrap();
+        mail_store::draft::put(&mut write, &record).await.unwrap();
+        let raw = mail_store::blob::put(&mut write, &post.message)
+            .await
+            .unwrap();
+        mail_core::write::enqueue(
+            &mut write,
+            &account(),
+            RemoteIntent::Send {
+                draft: draft.id,
+                raw,
+                mail_from: post.mail_from.clone(),
+                rcpt_to: post.rcpt_to.clone(),
+                delivery: mail_domain::DeliveryReport::Unrequested,
+            },
+            &Patch {
+                id: ChangeId::generate(),
+                changes: Vec::new(),
+            },
+            None,
+            now(),
+        )
+        .await
+        .unwrap()
+        .expect("a submission is always queued");
+        mail_store::draft::set_state(&mut write, draft.id, &SendState::Queued, now())
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
         draft.id
     }
 
-    #[test]
-    fn a_sending_token_that_will_not_renew_leaves_receiving_running() {
+    #[tokio::test]
+    async fn a_sending_token_that_will_not_renew_leaves_receiving_running() {
         let (port, _seen) = serve(mailboxes(1));
-        let (store, secrets) = configured(port);
-        let draft = queue_a_message(&store);
+        let (_dir, store, secrets) = configured(port).await;
+        let draft = queue_a_message(&store).await;
 
         let ends = crate::blocking::run_with(
             store.clone(),
@@ -871,6 +914,7 @@ mod sending_apart {
             now(),
             Hooks::default(),
         )
+        .await
         .expect("a pass runs");
         let [end] = <[PassEnd; 1]>::try_from(ends).expect("one account");
 
@@ -879,7 +923,7 @@ mod sending_apart {
             panic!("the account's pass did not run to its end: {end:?}")
         };
         assert_eq!(
-            listed(&store, Filter::InFolder(at("INBOX"))),
+            listed(&store, Filter::InFolder(at("INBOX"))).await,
             vec!["first", "in both", "second"],
             "{report:?}"
         );
@@ -903,17 +947,18 @@ mod sending_apart {
             "the account reads as needing a sign-in: {end:?}"
         );
         // The message waits in the outbox, saying why, and the draft says it did not go.
-        let errors = mail_store::testing::outbox_errors(&store);
+        let errors = seed::outbox_errors(&store).await;
+        let state = in_read!(store, |read| mail_core::read::draft(&mut read, draft)
+            .await
+            .unwrap()
+            .expect("the draft is kept")
+            .state);
         assert_eq!(errors.len(), 1, "the message is kept: {errors:?}");
         assert!(
             errors[0].as_deref().is_some_and(|why| !why.is_empty()),
             "{errors:?}"
         );
-        assert!(
-            matches!(store.draft(draft).unwrap().state, SendState::Failed { .. }),
-            "{:?}",
-            store.draft(draft).unwrap().state
-        );
+        assert!(matches!(state, SendState::Failed { .. }), "{state:?}");
         assert_eq!(report.counts.still_queued, 1, "{report:?}");
     }
 }

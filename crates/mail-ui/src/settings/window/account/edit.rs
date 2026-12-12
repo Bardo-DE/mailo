@@ -23,23 +23,20 @@ use ui_components::components::menus::pop_up_button::PopUpButton;
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
 
-/// Write one preference with `write`, off the thread that draws (the store's writer may be
-/// held by a sync): what names the account reads it again when the client sees the store move,
+/// Write one preference with `write`, off the frame (the store's writer may be held by a sync): what names the account reads it again when the client sees the store move,
 /// and a write that fails is said in `failed`.
-fn keep(
-    write: impl FnOnce(&mail_core::client::Stored<'_>) -> Result<(), mail_core::client::CallError>
-    + Send
-    + 'static,
+fn keep<Fut>(
+    write: impl FnOnce(mail_core::client::Client) -> Fut + 'static,
     mut failed: Signal<Option<String>>,
-) {
+) where
+    Fut: std::future::Future<Output = Result<(), mail_core::client::CallError>> + 'static,
+{
     let Some(client) = mail_ui_kit::live::try_client() else {
         return;
     };
     spawn(async move {
-        let done = tokio::task::spawn_blocking(move || write(&client.stored())).await;
-        match done {
-            Ok(Ok(())) => failed.set(None),
-            Ok(Err(why)) => failed.set(Some(why.to_string())),
+        match write(client).await {
+            Ok(()) => failed.set(None),
             Err(why) => failed.set(Some(why.to_string())),
         }
     });
@@ -55,7 +52,15 @@ pub fn About(row: AccountRow) -> Element {
         move || had.unwrap_or_default()
     });
     let syncing = row.syncing;
-    let (keeps_offered, keeps) = keeping_labels(&row);
+    let labels = use_resource({
+        let row = row.clone();
+        move || {
+            let row = row.clone();
+            async move { keeping_labels(&row).await }
+        }
+    });
+    // Not offered until the first read is in.
+    let (keeps_offered, keeps) = labels.read().clone().unwrap_or_default();
     let labelled = row.id.clone();
     let id = row.id.clone();
     let described = id.clone();
@@ -71,7 +76,12 @@ pub fn About(row: AccountRow) -> Element {
                     onchange: move |value: String| {
                         let account = described.clone();
                         keep(
-                            move |stored| stored.set_account_description(account, Some(&value)),
+                            move |client| async move {
+                                client
+                                    .stored()
+                                    .set_account_description(account, Some(&value))
+                                    .await
+                            },
                             failed,
                         );
                     },
@@ -86,7 +96,12 @@ pub fn About(row: AccountRow) -> Element {
                     onchange: move |now: Check| {
                         let account = id.clone();
                         let to = if now == Check::On { Syncing::On } else { Syncing::Paused };
-                        keep(move |stored| stored.set_account_syncing(account, to), failed);
+                        keep(
+                            move |client| async move {
+                                client.stored().set_account_syncing(account, to).await
+                            },
+                            failed,
+                        );
                     },
                 }
             }
@@ -118,7 +133,7 @@ pub fn About(row: AccountRow) -> Element {
 
 /// Whether labels can be kept on `row`'s server as keywords, and whether the person said to: an
 /// IMAP account whose server is not Gmail, which has labels of its own.
-fn keeping_labels(row: &AccountRow) -> (bool, bool) {
+async fn keeping_labels(row: &AccountRow) -> (bool, bool) {
     let Some(client) = mail_ui_kit::live::try_client() else {
         return (false, false);
     };
@@ -126,10 +141,12 @@ fn keeping_labels(row: &AccountRow) -> (bool, bool) {
         && client
             .sync()
             .caps_of(row.id.clone())
+            .await
             .is_some_and(|caps| caps.labels != mail_domain::ServerLabels::Supported);
     let keeps = client
         .stored()
         .account_prefs(row.id.clone())
+        .await
         .is_ok_and(|prefs| prefs.keep_labels);
     (offered, keeps)
 }
@@ -148,25 +165,43 @@ const ROLES: [(MailboxRole, &str); 5] = [
 pub fn FolderRoles(row: AccountRow) -> Element {
     let failed = use_signal(|| None::<String>);
     let mut unread_seen = use_signal(|| false);
-    let Some(client) = mail_ui_kit::live::try_client() else {
-        return rsx! {};
-    };
-    if !row.plan.incoming.caps().lists_folders {
-        return rsx! {};
-    }
+    let listed = use_resource({
+        let row = row.clone();
+        move || {
+            let _ = mail_ui_kit::live::moved_for(
+                mail_core::client::Watch::FOLDERS | mail_core::client::Watch::ACCOUNTS,
+            );
+            let row = row.clone();
+            async move {
+                let client = mail_ui_kit::live::try_client()?;
+                if !row.plan.incoming.caps().lists_folders {
+                    return None;
+                }
+                let read = async {
+                    let folders = client.stored().folders(row.id.clone()).await?;
+                    let picks = client.stored().account_prefs(row.id.clone()).await?.folders;
+                    Ok::<_, mail_core::client::CallError>((folders, picks))
+                }
+                .await;
+                let observed = client
+                    .sync()
+                    .caps_of(row.id.clone())
+                    .await
+                    .map(|caps| caps.folders);
+                Some(read.map(|(folders, picks)| (folders, picks, observed)).map_err(|why| why.to_string()))
+            }
+        }
+    });
     // What cannot be read is said, once, and the group is not drawn: a menu drawn from nothing
     // would offer Automatic over a pick the person made.
-    let read = client.stored().folders(row.id.clone()).and_then(|folders| {
-        Ok((
-            folders,
-            client.stored().account_prefs(row.id.clone())?.folders,
-        ))
-    });
-    let (folders, picks) = match read {
+    let Some(Some(read)) = listed.read().clone() else {
+        return rsx! {};
+    };
+    let (folders, picks, observed) = match read {
         Ok(read) => read,
         Err(why) if !unread_seen() => {
             return rsx! {
-                Problem { title: copy::titles::NOT_READ, why: why.to_string(), onclose: move |()| unread_seen.set(true) }
+                Problem { title: copy::titles::NOT_READ, why, onclose: move |()| unread_seen.set(true) }
             };
         }
         Err(_) => return rsx! {},
@@ -175,10 +210,6 @@ pub fn FolderRoles(row: AccountRow) -> Element {
     if folders.is_empty() {
         return rsx! {};
     }
-    let observed = client
-        .sync()
-        .caps_of(row.id.clone())
-        .map(|caps| caps.folders);
     let paths: Vec<String> = folders
         .into_iter()
         .filter(|folder| !folder.path.eq_ignore_ascii_case("INBOX"))
@@ -204,7 +235,12 @@ pub fn FolderRoles(row: AccountRow) -> Element {
                                 common: Common { aria_label: Some(copy::aria::folder_for(label)), ..Common::default() },
                                 onpick: move |path: Option<String>| {
                                     let account = account.clone();
-                                    keep(move |stored| stored.set_folder_role(account, role, path.as_deref()), failed);
+                                    keep(
+                                        move |client| async move {
+                                            client.stored().set_folder_role(account, role, path.as_deref()).await
+                                        },
+                                        failed,
+                                    );
                                 },
                             }
                         }

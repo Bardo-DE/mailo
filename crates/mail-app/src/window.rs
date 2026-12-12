@@ -4,13 +4,13 @@
 //! here, over the store it opened, reaching servers as [`mail_os::process`] says, and hands it over
 //! with whose mail it is. A test's window is handed a client of its own and never comes here.
 
-use mail_core::SqliteStore;
+use mail_core::Store;
 use std::sync::Arc;
 
 /// Open the window over `store`, already wearing `look` and `spaces`, open where `start` says.
 /// Returns when the window closes, or at once when it could not open.
 pub fn open(
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
     look: mail_ui_kit::view::Appearance,
     spaces: mail_ui_kit::space::Spaces,
     dirs: Option<mail_ui_kit::appearance::WindowDirs>,
@@ -26,10 +26,6 @@ pub fn open(
     // the one that does whether a window is open or not (`crate::background`): its scheduler
     // starts here, before the window, so the window finds it.
     let stays = crate::background::stays_open(crate::background::Os::HERE);
-    // This thread is the one the window draws on, and what it reads it reads before it can draw
-    // again: the last reader is kept for it, so it never waits behind a sync pass's reads or a
-    // worker's snapshot.
-    SqliteStore::reserve_reader_for_this_thread();
     // The one client every window reads mail through, reaching the servers as the program does.
     let client = mail_core::client::Client::open(
         store.clone(),
@@ -60,14 +56,7 @@ pub fn open(
         // watches: no other process can badge the tile.
         keep_badge: stays.then(|| {
             std::sync::Arc::new(move |badge| {
-                let kept = crate::cli::session::keep_the_badge_over(
-                    store.clone(),
-                    store.file().map(Into::into),
-                    badge,
-                );
-                if let Err(e) = kept {
-                    eprintln!("the Dock's unread count is off: {e}");
-                }
+                crate::cli::session::keep_the_badge_over(store.clone(), badge);
             })
                 as std::sync::Arc<
                     dyn Fn(std::sync::Arc<dyn mail_os::launcher::Badge>) + Send + Sync,

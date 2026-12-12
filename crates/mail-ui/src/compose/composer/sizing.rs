@@ -2,7 +2,7 @@
 //! as Apple Mail offers it, and the warning, before Send, of a message larger than its account's
 //! server takes.
 //!
-//! The draft's files are weighed off the thread that draws whenever what it carries or the account
+//! The draft's files are weighed off the frame whenever what it carries or the account
 //! it goes from changes (`mail_core::compose::weigh`), at every picture size at once, so choosing
 //! one is only reading a number. The choice is the page's: the draft keeps every picture as it
 //! was attached, and the smaller copies are made as Send freezes the message.
@@ -45,18 +45,12 @@ pub(super) fn use_weight(mut page: Signal<Page>) {
             if attached.is_empty() {
                 return None;
             }
-            tokio::task::spawn_blocking(move || {
-                // A draft that is gone has nothing to weigh, and the page goes with it.
-                let stored = client.stored().draft(draft).ok()?;
-                Some(Measured {
-                    weight: client.compose().weigh(&stored),
-                    limit: client.compose().send_limit(&from),
-                })
+            // A draft that is gone has nothing to weigh, and the page goes with it.
+            let stored = client.stored().draft(draft).await.ok()?;
+            Some(Measured {
+                weight: client.compose().weigh(&stored).await,
+                limit: client.compose().send_limit(&from).await,
             })
-            .await
-            // A weighing that stopped says nothing: the page is as it was before files.
-            .ok()
-            .flatten()
         }
     });
     use_effect(move || {

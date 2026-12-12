@@ -1,8 +1,7 @@
 //! Every integration test of `mail_core::runtime`, in one binary.
 //!
-//! Each `tests/*.rs` used to be a binary of its own, and each of them linked the whole
-//! dependency graph again. A file here is a module, so a test's name gains its file's name
-//! as a prefix: `cargo test -p mail-core --test runtime -- <file>::`.
+//! One binary links the whole dependency graph once. A file here is a module, so a test's name
+//! has its file's name as a prefix: `cargo test -p mail-core --test runtime -- <file>::`.
 
 // The helpers the tests share, declared once.
 mod fixture;
@@ -27,7 +26,6 @@ mod live_smtp;
 mod part_flood_ingest;
 mod pgp_learn;
 mod pgp_revokers;
-mod reparse;
 mod settling;
 mod sieve;
 mod two_accounts;

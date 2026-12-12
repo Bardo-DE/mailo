@@ -1,10 +1,9 @@
 //! Attachments through anyview: the stored bytes read as a file, and the peek of them.
 //!
 //! anyview looks at a file through `anyview_core::ReadAt`, bytes read at an offset. mailo's bytes
-//! are in the client's blobs, which can be read whole or from the front, so [`BlobBytes`] stands
-//! between: the head of a part (what sniffing reads) comes from the client's `head` and costs a few
-//! KiB, and a read past it loads the part once, within the peek's byte budget, and serves every
-//! later read from memory. Nothing is written to a file.
+//! are in the client's blobs, so [`BlobBytes`] stands between: the part is read from the client
+//! once, kept whole within the peek's byte budget (a longer one from its front only), and serves
+//! every read from memory. Nothing is written to a file.
 //!
 //! The peek runs on anyview's worker, one thread that looks at the latest file asked for and
 //! abandons one that overruns. The strip asks for every stored part of a message at once and the
@@ -19,7 +18,7 @@ use std::time::Duration;
 use anyview_core::{ByteLen, FileName, FileStamp, Input, ModTime, PeekBudget, PixelArea, ReadAt};
 use anyview_peek::{AnyPeeked, PeekWorker, Peeking, WorkerConfig};
 use mail_core::client::Client;
-use mail_domain::{BlobHash, MessageId};
+use mail_domain::MessageId;
 
 use super::peek::{HEAD, mailo_draws};
 
@@ -40,65 +39,35 @@ const WAIT: Duration = Duration::from_secs(8);
 const FRONT: u64 = 8 * 1024;
 
 /// A stored part as anyview reads a file.
+///
+/// The bytes are read from the client before the peek starts (anyview's worker is a thread of its
+/// own and cannot wait on the store): a part within the budget is kept whole, a longer one only
+/// from its front.
 pub(super) struct BlobBytes {
-    client: Client,
-    blob: BlobHash,
     len: u64,
-    /// The most that is loaded whole.
-    limit: u64,
-    /// The whole part, once something read past [`FRONT`].
-    whole: Mutex<Option<Arc<[u8]>>>,
+    /// The first [`FRONT`] bytes, or the whole part when it is shorter.
+    front: Arc<[u8]>,
+    /// The whole part, when it is within the limit.
+    whole: Option<Arc<[u8]>>,
 }
 
 impl std::fmt::Debug for BlobBytes {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("BlobBytes")
-            .field("blob", &self.blob)
             .field("len", &self.len)
-            .field("limit", &self.limit)
+            .field("whole", &self.whole.is_some())
             .finish_non_exhaustive()
     }
 }
 
 impl BlobBytes {
-    /// `blob`, `len` bytes long, loaded whole only if it is no longer than `limit`.
-    pub(super) fn new(client: Client, blob: BlobHash, len: u64, limit: u64) -> Self {
-        BlobBytes {
-            client,
-            blob,
-            len,
-            limit,
-            whole: Mutex::new(None),
-        }
-    }
-
-    /// The whole part, loaded on first need.
-    fn loaded(&self) -> Result<Arc<[u8]>> {
-        let mut whole = self.whole.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(bytes) = whole.as_ref() {
-            return Ok(Arc::clone(bytes));
-        }
-        if self.len > self.limit {
-            return Err(Error::new(
-                ErrorKind::FileTooLarge,
-                mail_ui_model::copy::status::TOO_LARGE_TO_PEEK,
-            ));
-        }
-        let bytes: Arc<[u8]> = self
-            .client
-            .blobs()
-            .get(self.blob)
-            .map_err(Error::other)?
-            .into();
-        *whole = Some(Arc::clone(&bytes));
-        Ok(bytes)
-    }
-
-    fn cached(&self) -> Option<Arc<[u8]>> {
-        self.whole
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+    /// The part `bytes`, loaded whole only if it is no longer than `limit`.
+    pub(super) fn new(bytes: Vec<u8>, limit: u64) -> Self {
+        let len = bytes.len() as u64;
+        // `FRONT` is a few KiB: it fits a usize.
+        let front: Arc<[u8]> = bytes.iter().copied().take(FRONT as usize).collect();
+        let whole = (len <= limit).then(|| Arc::from(bytes));
+        BlobBytes { len, front, whole }
     }
 }
 
@@ -111,20 +80,17 @@ impl ReadAt for BlobBytes {
         if buf.is_empty() || offset >= self.len {
             return Ok(0);
         }
-        if let Some(whole) = self.cached() {
-            return Ok(copy_from(&whole, offset, buf));
+        if let Some(whole) = &self.whole {
+            return Ok(copy_from(whole, offset, buf));
         }
         let end = offset.saturating_add(buf.len() as u64);
         if end <= FRONT {
-            // `FRONT` is a few KiB: it fits a usize.
-            let front = self
-                .client
-                .blobs()
-                .head(self.blob, FRONT as usize)
-                .map_err(Error::other)?;
-            return Ok(copy_from(&front, offset, buf));
+            return Ok(copy_from(&self.front, offset, buf));
         }
-        Ok(copy_from(&self.loaded()?, offset, buf))
+        Err(Error::new(
+            ErrorKind::FileTooLarge,
+            mail_ui_model::copy::status::TOO_LARGE_TO_PEEK,
+        ))
     }
 }
 
@@ -187,9 +153,10 @@ pub(super) enum Seen {
     Failed(String),
 }
 
-/// Attachment `index` of `message`, peeked at by anyview. Blocking: reads the client.
-pub(super) fn see(client: &Client, message: MessageId, index: usize) -> Seen {
-    let message = match client.stored().message(message) {
+/// Attachment `index` of `message`, peeked at by anyview: read from the client here, then
+/// peeked at on the worker from a blocking thread.
+pub(super) async fn see(client: &Client, message: MessageId, index: usize) -> Seen {
+    let message = match client.stored().message(message).await {
         Ok(message) => message,
         Err(why) => return unreadable(why),
     };
@@ -199,22 +166,19 @@ pub(super) fn see(client: &Client, message: MessageId, index: usize) -> Seen {
     if !attachment.is_here() {
         return Seen::NotHere;
     }
-    let blob = match client.stored().attachment_blob(&message, index) {
+    let blob = match client.stored().attachment_blob(&message, index).await {
         Ok(blob) => blob,
         Err(why) => return unreadable(why),
     };
-    let blobs = client.blobs();
-    let head = match blobs.head(blob, HEAD) {
-        Ok(head) => head,
+    let bytes = match client.stored().blob(blob).await {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => return unreadable("the part is not kept"),
         Err(why) => return unreadable(why),
     };
-    if mailo_draws(&attachment.name, &head) {
+    if mailo_draws(&attachment.name, &bytes[..bytes.len().min(HEAD)]) {
         return Seen::Own;
     }
-    let len = match blobs.size(blob) {
-        Ok(len) => len,
-        Err(why) => return unreadable(why),
-    };
+    let len = bytes.len() as u64;
     let input = Input::new(
         file_name(&attachment.name),
         FileStamp {
@@ -222,11 +186,11 @@ pub(super) fn see(client: &Client, message: MessageId, index: usize) -> Seen {
             // The message's date stands for the part's: it has no clock of its own.
             modified: ModTime(i64::try_from(message.date.as_nanosecond()).unwrap_or(0)),
         },
-        Arc::new(BlobBytes::new(client.clone(), blob, len, BUDGET.bytes.0)),
+        Arc::new(BlobBytes::new(bytes, BUDGET.bytes.0)),
     );
-    match look(input) {
-        Some(peeked) => Seen::Ready(peeked),
-        None => Seen::Failed(mail_ui_model::copy::status::TOOK_TOO_LONG.to_owned()),
+    match tokio::task::spawn_blocking(move || look(input)).await {
+        Ok(Some(peeked)) => Seen::Ready(peeked),
+        Ok(None) | Err(_) => Seen::Failed(mail_ui_model::copy::status::TOOK_TOO_LONG.to_owned()),
     }
 }
 

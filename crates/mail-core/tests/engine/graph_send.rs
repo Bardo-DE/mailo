@@ -15,12 +15,13 @@ use account_core::SecretText;
 use base_time::UnixSeconds;
 use base64::Engine as _;
 use mail_core::engine::AccountEngine;
+use mail_core::fixtures::{in_read, in_write, seed};
 use mail_core::runtime::graph::{Limits, send_mime_within};
+use mail_core::{Store, read};
 use mail_domain::mime::posting;
 use mail_domain::*;
 use mail_proto::backend::{Authenticate, Pop3Backend};
 use mail_proto::{Pop3Command, Pop3Session};
-use mail_store::{SqliteStore, Store};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -217,31 +218,28 @@ fn token(access: &str) -> Credential {
 }
 
 struct Sending {
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
     engine: AccountEngine<Pop3Backend>,
     draft: Draft,
     _dir: tempfile::TempDir,
 }
 
 /// A draft to three people, one blind, queued for an account that sends through Graph at `port`.
-fn compose(port: u16) -> Sending {
-    compose_as(port, None)
+async fn compose(port: u16) -> Sending {
+    compose_as(port, None).await
 }
 
 /// [`compose`], with `message` frozen in the outbox in place of the draft's own bytes.
-fn compose_as(port: u16, message: Option<Vec<u8>>) -> Sending {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Arc::new(SqliteStore::in_memory(dir.path()).unwrap());
-    {
-        mail_store::testing::seed_account(&store, acct_account(), "me@example.test");
-        mail_store::testing::seed_identity_for(
-            &store,
-            IDENTITY,
-            acct_account(),
-            "me@example.test",
-            Some("Me"),
-        );
-    }
+async fn compose_as(port: u16, message: Option<Vec<u8>>) -> Sending {
+    let (dir, store) = seed::open().await;
+    let store = Arc::new(store);
+    seed::add(&store, &acct_account(), "me@example.test").await;
+    in_write!(store, |write| mail_store::account::insert_identity(
+        &mut write,
+        &identity()
+    )
+    .await
+    .unwrap());
     let secrets = mail_core::secrets::Vault::in_memory();
     for (purpose, access) in [
         (mail_core::secrets::Slot::IncomingPassword, "imap-token"),
@@ -256,42 +254,46 @@ fn compose_as(port: u16, message: Option<Vec<u8>>) -> Sending {
     }
 
     let draft = draft();
-    store
-        .apply(
-            acct_account(),
-            &Patch {
-                id: ChangeId::generate(),
-                changes: vec![Change::DraftUpsert(Box::new(draft.clone()))],
-            },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
     let post = posting(&draft, &identity(), None, &[]).expect("the draft has recipients");
-    let raw = store
-        .blobs()
-        .put(message.as_deref().unwrap_or(&post.message))
+    let mut write = store.write().await.unwrap();
+    mail_core::write::apply(
+        &mut write,
+        &acct_account(),
+        &Patch {
+            id: ChangeId::generate(),
+            changes: vec![Change::DraftUpsert(Box::new(draft.clone()))],
+        },
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap();
+    let raw = mail_store::blob::put(&mut write, message.as_deref().unwrap_or(&post.message))
+        .await
         .unwrap();
-    store
-        .enqueue(
-            acct_account(),
-            RemoteIntent::Send {
-                draft: draft.id,
-                raw,
-                mail_from: post.mail_from.clone(),
-                rcpt_to: post.rcpt_to.clone(),
-                delivery: mail_domain::DeliveryReport::Unrequested,
-            },
-            &Patch {
-                id: ChangeId::generate(),
-                changes: Vec::new(),
-            },
-            now(),
-        )
-        .unwrap()
-        .expect("a submission is always queued");
-    store
-        .set_send_state(draft.id, &SendState::Queued, now())
+    mail_core::write::enqueue(
+        &mut write,
+        &acct_account(),
+        RemoteIntent::Send {
+            draft: draft.id,
+            raw,
+            mail_from: post.mail_from.clone(),
+            rcpt_to: post.rcpt_to.clone(),
+            delivery: mail_domain::DeliveryReport::Unrequested,
+        },
+        &Patch {
+            id: ChangeId::generate(),
+            changes: Vec::new(),
+        },
+        None,
+        now(),
+    )
+    .await
+    .unwrap()
+    .expect("a submission is always queued");
+    mail_store::draft::set_state(&mut write, draft.id, &SendState::Queued, now())
+        .await
         .unwrap();
+    write.commit().await.unwrap();
 
     let backend = Pop3Backend::new(
         acct_account(),
@@ -321,11 +323,20 @@ fn compose_as(port: u16, message: Option<Vec<u8>>) -> Sending {
     }
 }
 
+/// Where the draft `id` is in its sending.
+async fn state_of(store: &Store, id: DraftId) -> SendState {
+    in_read!(store, |reader| read::draft(&mut reader, id)
+        .await
+        .unwrap()
+        .unwrap()
+        .state)
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_queued_message_goes_to_graph_with_the_graph_token() {
     let seen: Seen = Arc::default();
     let port = serve(seen.clone(), "202 Accepted", "").await;
-    let mut it = compose(port);
+    let mut it = compose(port).await;
     let cancel = CancellationToken::new();
 
     let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
@@ -358,17 +369,23 @@ async fn a_queued_message_goes_to_graph_with_the_graph_token() {
     );
     // Graph files its copy in Sent Items, which a POP3 sync never reads, so the copy is the one
     // kept here: the message that went, with the blind recipient named in it (RFC 5322 §3.6.3).
-    match it.store.draft(it.draft.id).unwrap().state {
+    match state_of(&it.store, it.draft.id).await {
         SendState::Sent {
             message: Some(copy),
             ..
         } => {
-            let kept = it.store.message(copy).unwrap();
+            let kept = in_read!(it.store, |reader| read::message(&mut reader, copy)
+                .await
+                .unwrap()
+                .expect("the copy is held"));
             assert_eq!(kept.mailbox, MailboxRole::Sent);
             let Body::Present { raw, .. } = kept.body else {
                 panic!("the copy holds its body: {:?}", kept.body);
             };
-            let bytes = it.store.blobs().get(raw).unwrap();
+            let bytes = in_read!(it.store, |reader| mail_store::blob::get(&mut reader, &raw)
+                .await
+                .unwrap()
+                .expect("the raw message is stored"));
             let bytes = String::from_utf8(bytes).unwrap();
             assert!(bytes.contains("Bcc: dee@example.test\r\n"), "{bytes}");
             assert!(bytes.contains("Subject: lunch on friday"), "{bytes}");
@@ -386,7 +403,7 @@ async fn a_refusal_says_which_permission_is_missing() {
         r#"{"error":{"code":"ErrorAccessDenied","message":"Access is denied."}}"#,
     )
     .await;
-    let mut it = compose(port);
+    let mut it = compose(port).await;
     let cancel = CancellationToken::new();
 
     let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
@@ -394,7 +411,7 @@ async fn a_refusal_says_which_permission_is_missing() {
     assert_eq!(report.submitted, 0);
     let said = report.needs_attention.join("\n");
     assert!(said.contains("ErrorAccessDenied"), "{said}");
-    match it.store.draft(it.draft.id).unwrap().state {
+    match state_of(&it.store, it.draft.id).await {
         SendState::Failed { retry, reason } => {
             assert!(matches!(retry, Retry::Fatal), "{retry:?}");
             assert!(reason.contains("Mail.Send"), "{reason}");
@@ -570,7 +587,7 @@ async fn a_message_past_four_megabytes_goes_as_a_draft_with_its_attachment_uploa
     const TEN_MB: usize = 10 * 1024 * 1024;
     let seen: Seen = Arc::default();
     let port = serve_script(seen.clone(), drafting(take_the_range, None)).await;
-    let mut it = compose_as(port, Some(message_with(&[("photos.zip", TEN_MB)])));
+    let mut it = compose_as(port, Some(message_with(&[("photos.zip", TEN_MB)]))).await;
     let cancel = CancellationToken::new();
 
     let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
@@ -661,7 +678,7 @@ async fn a_message_past_four_megabytes_goes_as_a_draft_with_its_attachment_uploa
             "isInline": false,
         })
     );
-    match it.store.draft(it.draft.id).unwrap().state {
+    match state_of(&it.store, it.draft.id).await {
         SendState::Sent { .. } => {}
         other => panic!("{other:?}"),
     }

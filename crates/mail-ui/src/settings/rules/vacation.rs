@@ -92,18 +92,27 @@ pub fn VacationPage(shell: Signal<Shell>) -> Element {
 /// The root: each account, and whether its reply is on.
 #[component]
 fn VacationList(shell: Signal<Shell>) -> Element {
+    let all = use_account_rows();
     // A reply kept, here or anywhere, moves the store.
-    let _ = mail_ui_kit::live::moved_for(
-        mail_core::client::Topics::RULES | mail_core::client::Topics::ACCOUNTS,
-    );
-    let rows = replying(&use_account_rows().read());
-    let client = mail_ui_kit::live::client();
-    let now = jiff::Timestamp::now();
-    let clock = mail_ui_kit::clock::hours();
-    let statuses: Vec<(AccountId, String)> = rows
-        .iter()
-        .map(|row| (row.id.clone(), status(&client, row, now, clock)))
-        .collect();
+    let read = use_resource(move || {
+        let _ = mail_ui_kit::live::moved_for(
+            mail_core::client::Watch::RULES | mail_core::client::Watch::ACCOUNTS,
+        );
+        let rows = replying(&all.read());
+        let client = mail_ui_kit::live::client();
+        let now = jiff::Timestamp::now();
+        let clock = mail_ui_kit::clock::hours();
+        async move {
+            let mut statuses: Vec<(AccountId, String)> = Vec::new();
+            for row in &rows {
+                statuses.push((row.id.clone(), status(&client, row, now, clock).await));
+            }
+            statuses
+        }
+    });
+    let rows = replying(&all.read());
+    // Said once read: a row is listed meanwhile, with nothing after its name.
+    let statuses: Vec<(AccountId, String)> = read.read().clone().unwrap_or_default();
     rsx! {
         AccountList {
             pane: STACK,
@@ -120,13 +129,18 @@ fn VacationList(shell: Signal<Shell>) -> Element {
 
 /// What an account's row says of its reply: off, on, on until or from a time, ended, or that its
 /// server cannot send one.
-fn status(client: &Client, row: &AccountRow, now: jiff::Timestamp, clock: HourCycle) -> String {
+async fn status(
+    client: &Client,
+    row: &AccountRow,
+    now: jiff::Timestamp,
+    clock: HourCycle,
+) -> String {
     use copy::status::vacation as words;
     if reach_away(&row.plan).is_err() {
         return words::UNAVAILABLE.to_owned();
     }
     // A reply the client cannot read is not known to be off.
-    let kept = match client.stored().vacation(row.id.clone()) {
+    let kept = match client.stored().vacation(row.id.clone()).await {
         Ok(Some(kept)) => kept,
         Ok(None) => return words::OFF.to_owned(),
         Err(_) => return words::UNAVAILABLE.to_owned(),

@@ -283,19 +283,23 @@ impl Reauth {
     /// account is not asked about again while it is being signed in. Call it from an event
     /// handler.
     pub(in crate::ui) fn sign_in(self, address: &str, need: Need) {
-        let client = mail_ui_kit::live::client();
-        let Some(account) = account_rows(&client)
-            .into_iter()
-            .find(|row| row.address == address)
-            .map(|row| row.id)
-        else {
-            return;
-        };
-        self.began(account);
-        match need {
-            Need::SignIn => crate::ui::add_account::again(address.to_owned()),
-            Need::Allow => crate::ui::add_account::allow_again(),
-        }
+        let address = address.to_owned();
+        spawn(async move {
+            let client = mail_ui_kit::live::client();
+            let Some(account) = account_rows(&client)
+                .await
+                .into_iter()
+                .find(|row| row.address == address)
+                .map(|row| row.id)
+            else {
+                return;
+            };
+            self.began(account);
+            match need {
+                Need::SignIn => crate::ui::add_account::again(address),
+                Need::Allow => crate::ui::add_account::allow_again(),
+            }
+        });
     }
 
     /// Ask again about `accounts`, put off with Later: the foot's sync mark pressed while an

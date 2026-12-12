@@ -4,15 +4,19 @@
 //! Each is driven against a store with one account that can send, and messages whose stored bytes
 //! are real messages, since a list's address and a redirect both come out of those bytes.
 
-use crate::support::account;
+use crate::support::{account, now};
 use jiff::Timestamp;
 use mail_core::CoreError;
+use mail_core::Store;
 use mail_core::compose::DraftError;
 use mail_core::compose::{self, Saying};
+use mail_core::fixtures::{in_read, in_write, seed};
 use mail_domain::*;
 use mail_logic::compose::{Answer, Quote};
 use mail_logic::signature::Placement;
-use mail_store::{SqliteStore, Store};
+use mail_store::account::{self, NewAccount};
+use mail_store::message as stored_message;
+use tempfile::TempDir;
 
 const ME: IdentityId = IdentityId::from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000b1"));
 const ALIAS: IdentityId =
@@ -30,9 +34,9 @@ fn addr(name: Option<&str>, email: &str) -> Address {
 }
 
 /// A store whose one account sends through `outgoing`, as `me@example.test` and, second, an
-/// alias.
-fn seeded(outgoing: Outgoing) -> SqliteStore {
-    let store = mail_store::testing::in_memory();
+/// alias. Keep the folder as long as the store.
+async fn seeded(outgoing: Outgoing) -> (TempDir, Store) {
+    let (dir, store) = seed::open().await;
     let mut plan = mail_domain::presets::manual_pop3(
         "me@example.test",
         &mail_domain::presets::ManualPop3 {
@@ -51,10 +55,37 @@ fn seeded(outgoing: Outgoing) -> SqliteStore {
     )
     .plan;
     plan.outgoing = outgoing;
-    mail_store::testing::seed_account_plan(&store, account(), "me@example.test", &plan, None);
-    mail_store::testing::seed_identity_for(&store, ME, account(), "me@example.test", Some("Me"));
-    mail_store::testing::seed_identity_for(&store, ALIAS, account(), "alias@example.test", None);
-    store
+    let identities = [
+        (ME, "me@example.test", Some("Me"), IsDefault::Default),
+        (ALIAS, "alias@example.test", None, IsDefault::Alternate),
+    ]
+    .map(|(id, email, name, default)| Identity {
+        id,
+        from: Address {
+            name: name.map(str::to_owned),
+            email: email.parse().unwrap(),
+        },
+        ..seed::identity(&account(), email, default)
+    });
+    in_write!(store, |write| {
+        account::put(
+            &mut write,
+            &NewAccount {
+                id: &account(),
+                plan: &plan,
+                caps: None,
+                at: now(),
+            },
+        )
+        .await
+        .unwrap();
+        for identity in &identities {
+            account::insert_identity(&mut write, identity)
+                .await
+                .unwrap();
+        }
+    });
+    (dir, store)
 }
 
 fn smtp() -> Outgoing {
@@ -92,7 +123,7 @@ impl Default for Stored<'_> {
 }
 
 /// Store `stored` in the inbox, its bytes a real message carrying its header fields.
-fn message(store: &SqliteStore, stored: Stored<'_>) -> MessageId {
+async fn message(store: &Store, stored: Stored<'_>) -> MessageId {
     let id = MessageId::generate();
     let rfc = format!("{}@example.test", uuid::Uuid::new_v4());
     let bytes = format!(
@@ -104,73 +135,79 @@ fn message(store: &SqliteStore, stored: Stored<'_>) -> MessageId {
         stored.extra,
         stored.text,
     );
-    let raw = store.blobs().put(bytes.as_bytes()).unwrap();
-    let attachments = stored
-        .attachment
-        .map(|bytes| Attachment {
-            name: "plan.pdf".to_owned(),
-            mime: mail_domain::media_type::parse("application/pdf"),
-            size: bytes.len() as u64,
-            content: PartContent::Held(store.blobs().put(bytes).unwrap()),
-            inline: Inline::Attached,
-        })
-        .into_iter()
-        .collect();
-    let message = Message {
-        id,
-        thread: ThreadId::generate(),
-        account: account(),
-        key: MessageKey::Rfc(mail_domain::RfcMessageId::parse(&rfc).unwrap()),
-        date: at(0),
-        from: Some(stored.from),
-        reply_to: vec![],
-        to: stored.to,
-        cc: stored.cc,
-        bcc: stored.bcc,
-        subject: "lunch on friday".to_owned(),
-        in_reply_to: None,
-        references: vec![],
-        rfc_message_id: mail_domain::RfcMessageId::parse(&rfc),
-        read: ReadState::Unread,
-        star: Star::Unstarred,
-        flag: mail_domain::Hue::Red,
-        mailbox: MailboxRole::Inbox,
-        labels: vec![],
-        body: Body::Present {
-            text: Some(stored.text.to_owned()),
-            raw,
-        },
-        attachments,
-    };
-    store
-        .ingest(
-            account(),
-            Ingest {
-                mailbox: MailboxRef {
-                    account: account(),
-                    path: "INBOX".to_owned(),
-                },
-                validity: UidValidity::Same,
-                cursor: Some(SyncCursor::Pop),
-                messages: vec![Fetched {
-                    remote: RemoteRef::Pop {
-                        uidl: uuid::Uuid::new_v4().to_string(),
-                    },
-                    key: message.key.clone(),
-                    raw,
-                    message,
-                }],
-                flags: vec![],
-                labels: vec![],
-                label_names: Vec::new(),
-                flag_colors: vec![],
-                provider_threads: vec![],
-                gone: vec![],
+    in_write!(store, |write| {
+        let raw = mail_store::blob::put(&mut write, bytes.as_bytes())
+            .await
+            .unwrap();
+        let parts = match stored.attachment {
+            Some(bytes) => vec![stored_message::Part {
+                name: Some("plan.pdf".to_owned()),
+                mime: "application/pdf".to_owned(),
+                size: bytes.len() as u64,
+                inline: Inline::Attached,
+                content: stored_message::Content::Held(
+                    mail_store::blob::put(&mut write, bytes).await.unwrap(),
+                ),
+            }],
+            None => Vec::new(),
+        };
+        let record = stored_message::Record {
+            id,
+            thread: ThreadId::generate(),
+            account: account(),
+            key: MessageKey::Rfc(mail_domain::RfcMessageId::parse(&rfc).unwrap()),
+            rfc_message_id: mail_domain::RfcMessageId::parse(&rfc),
+            in_reply_to: None,
+            references: vec![],
+            date: at(0),
+            subject: "lunch on friday".to_owned(),
+            from: Some(stored.from),
+            reply_to: vec![],
+            to: stored.to,
+            cc: stored.cc,
+            bcc: stored.bcc,
+            read: ReadState::Unread,
+            star: Star::Unstarred,
+            flag: mail_domain::Hue::Red,
+            role: MailboxRole::Inbox,
+            labels: vec![],
+            body: stored_message::Body::Whole {
+                raw,
+                text: Some(stored.text.to_owned()),
             },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
+            parts,
+        };
+        stored_message::put_all(&mut write, &[record], at(0))
+            .await
+            .unwrap();
+    });
     id
+}
+
+/// What the account's outbox holds that is due at `at`.
+async fn due(store: &Store, at: Timestamp) -> Vec<mail_store::outbox::Entry> {
+    in_read!(store, |read| mail_store::outbox::due(
+        &mut read,
+        &account(),
+        at
+    )
+    .await
+    .unwrap())
+}
+
+/// The message `id`, as it is stored.
+async fn held(store: &Store, id: MessageId) -> Message {
+    in_read!(store, |read| mail_core::read::message(&mut read, id)
+        .await
+        .unwrap()
+        .expect("the message is stored"))
+}
+
+/// The draft `id`, if it is stored.
+async fn draft_of(store: &Store, id: DraftId) -> Option<Draft> {
+    in_read!(store, |read| mail_core::read::draft(&mut read, id)
+        .await
+        .unwrap())
 }
 
 fn emails(list: &[Address]) -> Vec<&str> {
@@ -184,12 +221,12 @@ fn quoted(text: &str) -> Vec<&str> {
         .collect()
 }
 
-#[test]
-fn a_reply_to_a_selection_quotes_only_what_was_selected() {
-    let store = seeded(smtp());
-    let id = message(&store, Stored::default());
-    let selected = compose::draft_answer_in(
-        &store,
+#[tokio::test]
+async fn a_reply_to_a_selection_quotes_only_what_was_selected() {
+    let (_dir, store) = seeded(smtp()).await;
+    let id = message(&store, Stored::default()).await;
+    let selected = in_write!(store, |write| compose::draft_answer_in(
+        &mut write,
         id,
         Saying {
             to: Answer::Scope(ReplyScope::Sender),
@@ -200,7 +237,8 @@ fn a_reply_to_a_selection_quotes_only_what_was_selected() {
         &jiff::tz::TimeZone::UTC,
         Placement::default(),
     )
-    .unwrap();
+    .await
+    .unwrap());
     assert_eq!(quoted(&selected.text), ["one o'clock"]);
     assert!(
         selected.text.contains(", Ada Lovelace wrote:"),
@@ -211,8 +249,8 @@ fn a_reply_to_a_selection_quotes_only_what_was_selected() {
     assert_eq!(selected.in_reply_to, Some(id));
 
     // Nothing but space selected is no selection: the whole of it is quoted.
-    let whole = compose::draft_answer_in(
-        &store,
+    let whole = in_write!(store, |write| compose::draft_answer_in(
+        &mut write,
         id,
         Saying {
             to: Answer::Scope(ReplyScope::Sender),
@@ -223,17 +261,21 @@ fn a_reply_to_a_selection_quotes_only_what_was_selected() {
         &jiff::tz::TimeZone::UTC,
         Placement::default(),
     )
-    .unwrap();
+    .await
+    .unwrap());
     assert_eq!(
         quoted(&whole.text),
         ["Shall we say one o'clock?", "Or two."]
     );
-    assert_eq!(store.draft(selected.id).unwrap().text, selected.text);
+    assert_eq!(
+        draft_of(&store, selected.id).await.unwrap().text,
+        selected.text
+    );
 }
 
-#[test]
-fn a_reply_to_the_list_goes_to_its_list_post_address_and_nobody_else() {
-    let store = seeded(smtp());
+#[tokio::test]
+async fn a_reply_to_the_list_goes_to_its_list_post_address_and_nobody_else() {
+    let (_dir, store) = seeded(smtp()).await;
     let id = message(
         &store,
         Stored {
@@ -241,16 +283,18 @@ fn a_reply_to_the_list_goes_to_its_list_post_address_and_nobody_else() {
                     List-Post: <mailto:rust@lists.example.test>\r\n",
             ..Stored::default()
         },
-    );
-    let draft = compose::draft_answer(
-        &store,
+    )
+    .await;
+    let draft = in_write!(store, |write| compose::draft_answer(
+        &mut write,
         id,
         Answer::List,
         Quote::Whole,
         at(10),
         Placement::default(),
     )
-    .unwrap();
+    .await
+    .unwrap());
     assert_eq!(emails(&draft.to), ["rust@lists.example.test"]);
     assert!(draft.cc.is_empty() && draft.bcc.is_empty());
     assert_eq!(draft.subject, "Re: lunch on friday");
@@ -260,9 +304,13 @@ fn a_reply_to_the_list_goes_to_its_list_post_address_and_nobody_else() {
         ["Shall we say one o'clock?", "Or two."]
     );
 
-    let original = store.message(id).unwrap();
+    let original = held(&store, id).await;
     assert_eq!(
-        emails(&compose::list_post(&store, &original).unwrap()),
+        emails(&in_read!(store, |read| compose::list_post(
+            &mut read, &original
+        )
+        .await
+        .unwrap())),
         ["rust@lists.example.test"]
     );
 
@@ -273,27 +321,28 @@ fn a_reply_to_the_list_goes_to_its_list_post_address_and_nobody_else() {
                 extra,
                 ..Stored::default()
             },
-        );
+        )
+        .await;
+        let mut write = store.write().await.unwrap();
+        let answered = compose::draft_answer(
+            &mut write,
+            plain,
+            Answer::List,
+            Quote::Whole,
+            at(10),
+            Placement::default(),
+        )
+        .await;
         assert!(
-            matches!(
-                compose::draft_answer(
-                    &store,
-                    plain,
-                    Answer::List,
-                    Quote::Whole,
-                    at(10),
-                    Placement::default()
-                ),
-                Err(CoreError::Draft(DraftError::NoListPost))
-            ),
+            matches!(answered, Err(CoreError::Draft(DraftError::NoListPost))),
             "{extra:?}"
         );
     }
 }
 
-#[test]
-fn edit_as_new_copies_recipients_subject_text_and_files_and_answers_nothing() {
-    let store = seeded(smtp());
+#[tokio::test]
+async fn edit_as_new_copies_recipients_subject_text_and_files_and_answers_nothing() {
+    let (_dir, store) = seeded(smtp()).await;
     // A message of the person's own, from the alias, as Sent keeps it: its blind copy named.
     let sent = message(
         &store,
@@ -306,8 +355,15 @@ fn edit_as_new_copies_recipients_subject_text_and_files_and_answers_nothing() {
             attachment: Some(b"%PDF-1.4 plan"),
             ..Stored::default()
         },
-    );
-    let draft = compose::draft_again(&store, sent, at(10)).unwrap();
+    )
+    .await;
+    let draft = in_write!(store, |write| compose::draft_again(
+        &mut write,
+        sent,
+        at(10)
+    )
+    .await
+    .unwrap());
     assert_eq!(
         draft.identity, ALIAS,
         "it leaves from the address it left from"
@@ -323,41 +379,71 @@ fn edit_as_new_copies_recipients_subject_text_and_files_and_answers_nothing() {
     assert_eq!(draft.attachments.len(), 1);
     assert_eq!(draft.attachments[0].name, "plan.pdf");
     assert_eq!(
-        store.blobs().get(draft.attachments[0].blob).unwrap(),
+        in_read!(store, |read| mail_store::blob::get(
+            &mut read,
+            &draft.attachments[0].blob
+        )
+        .await
+        .unwrap()
+        .unwrap()),
         b"%PDF-1.4 plan"
     );
     assert_eq!((draft.in_reply_to, draft.forward_of), (None, None));
     assert_eq!(draft.state, SendState::Editing);
-    assert_eq!(store.draft(draft.id).unwrap(), draft, "it is saved");
+    assert_eq!(
+        draft_of(&store, draft.id).await.as_ref(),
+        Some(&draft),
+        "it is saved"
+    );
 
     // Someone else's message leaves from the address it reached.
-    let received = message(&store, Stored::default());
+    let received = message(&store, Stored::default()).await;
     assert_eq!(
-        compose::draft_again(&store, received, at(10))
-            .unwrap()
-            .identity,
+        in_write!(store, |write| compose::draft_again(
+            &mut write,
+            received,
+            at(10)
+        )
+        .await
+        .unwrap())
+        .identity,
         ME
     );
 }
 
-#[test]
-fn a_redirect_queues_the_original_unchanged_to_the_new_recipients() {
-    let store = seeded(smtp());
+#[tokio::test]
+async fn a_redirect_queues_the_original_unchanged_to_the_new_recipients() {
+    let (_dir, store) = seeded(smtp()).await;
     let id = message(
         &store,
         Stored {
             to: vec![addr(None, "alias@example.test")],
             ..Stored::default()
         },
-    );
-    let original = store.message(id).unwrap();
-    let before = store.blobs().get(original.body.raw().unwrap()).unwrap();
+    )
+    .await;
+    let original = held(&store, id).await;
+    let before = in_read!(store, |read| mail_store::blob::get(
+        &mut read,
+        &original.body.raw().unwrap()
+    )
+    .await
+    .unwrap()
+    .unwrap());
 
     let to = [addr(Some("Bea"), "bea@example.test")];
-    let went = compose::redirect(&store, id, &to, jiff::SignedDuration::ZERO, at(10)).unwrap();
+    let went = in_write!(store, |write| compose::redirect(
+        &mut write,
+        id,
+        &to,
+        jiff::SignedDuration::ZERO,
+        at(10)
+    )
+    .await
+    .unwrap());
     assert_eq!(went.to, ["bea@example.test"]);
 
-    let due = store.outbox_due(account(), at(20)).unwrap();
+    let due = due(&store, at(20)).await;
     assert_eq!(due.len(), 1, "one submission");
     let ProtoOp::Submit {
         draft,
@@ -374,8 +460,14 @@ fn a_redirect_queues_the_original_unchanged_to_the_new_recipients() {
         "from the address it reached"
     );
     assert_eq!(rcpt_to, &["bea@example.test".to_owned()]);
-    assert!(store.draft(*draft).is_err(), "no draft is made for it");
-    let queued = store.blobs().get(*raw).unwrap();
+    assert!(
+        draft_of(&store, *draft).await.is_none(),
+        "no draft is made for it"
+    );
+    let queued = in_read!(store, |read| mail_store::blob::get(&mut read, raw)
+        .await
+        .unwrap()
+        .unwrap());
     assert!(queued.ends_with(&before), "the original goes as it came");
     let text = String::from_utf8(queued).unwrap();
     assert!(text.starts_with("Resent-Date: "), "{text}");
@@ -392,44 +484,58 @@ fn a_redirect_queues_the_original_unchanged_to_the_new_recipients() {
 
 /// A redirect leaves after the undo-send grace, like any send, and withdrawing it before then
 /// takes it out of the outbox.
-#[test]
-fn a_redirect_waits_out_the_grace_and_can_be_withdrawn_until_then() {
-    let store = seeded(smtp());
-    let id = message(&store, Stored::default());
+#[tokio::test]
+async fn a_redirect_waits_out_the_grace_and_can_be_withdrawn_until_then() {
+    let (_dir, store) = seeded(smtp()).await;
+    let id = message(&store, Stored::default()).await;
     let to = [addr(None, "bea@example.test")];
     let grace = jiff::SignedDuration::from_secs(5);
 
-    let went = compose::redirect(&store, id, &to, grace, at(10)).unwrap();
-    assert!(
-        store.outbox_due(account(), at(14)).unwrap().is_empty(),
-        "held for the grace"
-    );
-    assert_eq!(store.outbox_due(account(), at(15)).unwrap().len(), 1);
+    let went = in_write!(store, |write| compose::redirect(
+        &mut write,
+        id,
+        &to,
+        grace,
+        at(10)
+    )
+    .await
+    .unwrap());
+    assert!(due(&store, at(14)).await.is_empty(), "held for the grace");
+    assert_eq!(due(&store, at(15)).await.len(), 1);
 
-    compose::withdraw_redirect(&store, &went).unwrap();
-    assert!(store.outbox_due(account(), at(60)).unwrap().is_empty());
+    in_write!(store, |write| compose::withdraw_redirect(&mut write, &went)
+        .await
+        .unwrap());
+    assert!(due(&store, at(60)).await.is_empty());
 
     // One that went on its way is not in the outbox, and withdrawing it is not an error.
-    compose::withdraw_redirect(&store, &went).unwrap();
+    in_write!(store, |write| compose::withdraw_redirect(&mut write, &went)
+        .await
+        .unwrap());
 }
 
-#[test]
-fn a_redirect_that_cannot_go_as_it_came_is_refused() {
+#[tokio::test]
+async fn a_redirect_that_cannot_go_as_it_came_is_refused() {
     let to = [addr(None, "bea@example.test")];
 
-    let graph = seeded(Outgoing::Graph);
-    let id = message(&graph, Stored::default());
+    let (_graph_dir, graph) = seeded(Outgoing::Graph).await;
+    let id = message(&graph, Stored::default()).await;
+    let mut write = graph.write().await.unwrap();
+    let redirected =
+        compose::redirect(&mut write, id, &to, jiff::SignedDuration::ZERO, at(10)).await;
+    drop(write);
     assert!(matches!(
-        compose::redirect(&graph, id, &to, jiff::SignedDuration::ZERO, at(10)),
+        redirected,
         Err(CoreError::Draft(DraftError::RedirectThroughGraph { .. }))
     ));
-    assert!(graph.outbox_due(account(), at(20)).unwrap().is_empty());
+    assert!(due(&graph, at(20)).await.is_empty());
 
-    let store = seeded(smtp());
-    let id = message(&store, Stored::default());
-    assert!(matches!(
-        compose::redirect(&store, id, &[], jiff::SignedDuration::ZERO, at(10)),
-        Err(CoreError::Mime(_))
-    ));
-    assert!(store.outbox_due(account(), at(20)).unwrap().is_empty());
+    let (_dir, store) = seeded(smtp()).await;
+    let id = message(&store, Stored::default()).await;
+    let mut write = store.write().await.unwrap();
+    let redirected =
+        compose::redirect(&mut write, id, &[], jiff::SignedDuration::ZERO, at(10)).await;
+    drop(write);
+    assert!(matches!(redirected, Err(CoreError::Mime(_))));
+    assert!(due(&store, at(20)).await.is_empty());
 }

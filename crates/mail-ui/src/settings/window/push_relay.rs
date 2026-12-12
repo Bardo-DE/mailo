@@ -25,32 +25,50 @@ use ui_components::prelude::*;
 pub fn PushRelay(row: AccountRow) -> Element {
     let client = mail_ui_kit::live::try_client();
     let id = row.id.clone();
-    let kept = {
+    // The relay as kept, read once the field is up.
+    let read = use_resource({
         let (client, id) = (client.clone(), id.clone());
         move || {
-            client
-                .as_ref()
-                .and_then(|client| client.graph_pushing().relay(id.clone()))
-                .unwrap_or_default()
+            let (client, id) = (client.clone(), id.clone());
+            async move {
+                match client {
+                    // No relay kept is an empty field.
+                    Some(client) => client.graph_pushing().relay(id).await.unwrap_or_default(),
+                    None => String::new(),
+                }
+            }
         }
-    };
-    let mut typed = use_signal(kept.clone());
+    });
+    let mut kept = use_signal(String::new);
+    let mut typed = use_signal(String::new);
+    use_effect(move || {
+        if let Some(read) = read.read().clone() {
+            kept.set(read.clone());
+            typed.set(read);
+        }
+    });
     let mut failed = use_signal(|| None::<&'static str>);
     let mut keep = move || {
-        let Some(client) = client.as_ref() else {
+        let Some(client) = client.clone() else {
             return;
         };
         let now = typed.peek().trim().to_owned();
-        if now == kept() {
+        if now == *kept.peek() {
             return;
         }
-        match client.graph_pushing().set_relay(id.clone(), &now) {
-            Ok(stored) => {
-                failed.set(None);
-                typed.set(stored.unwrap_or_default());
+        let id = id.clone();
+        spawn(async move {
+            match client.graph_pushing().set_relay(id, &now).await {
+                Ok(stored) => {
+                    failed.set(None);
+                    // No relay stored is an empty field.
+                    let stored = stored.unwrap_or_default();
+                    kept.set(stored.clone());
+                    typed.set(stored);
+                }
+                Err(error) => failed.set(Some(refused(&error))),
             }
-            Err(error) => failed.set(Some(refused(&error))),
-        }
+        });
     };
     rsx! {
         FieldRow {

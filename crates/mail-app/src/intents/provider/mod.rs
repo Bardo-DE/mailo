@@ -16,7 +16,7 @@ use super::wire::{
     Preview, Privacy, SuggestAsk, UndoFault, Undoable, Visible,
 };
 use act::Act;
-use mail_core::SqliteStore;
+use mail_core::Store;
 use mail_domain::app::DESKTOP_ID;
 use mail_logic::undo::UndoStack;
 use mail_ui_model::ask::Ask;
@@ -25,7 +25,7 @@ use token::Token;
 
 /// Mailo's side of the router's calls.
 pub struct Provider {
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
     /// For a message that is signed or encrypted when it is sent: the keys' passphrases and
     /// the credentials the keyring holds.
     secrets: mail_core::Vault,
@@ -118,9 +118,14 @@ fn outcome(said: Option<String>, undo: Option<Token>, value: Option<Labelled<Out
     }
 }
 
+/// A store or core failure, as the words the router is answered with.
+fn failed(why: impl std::fmt::Display) -> AppRefusal {
+    AppRefusal::Failed(why.to_string())
+}
+
 impl Provider {
     /// A provider over `store`, sending with `secrets`, opening conversations with `opener`.
-    pub fn new(store: Arc<SqliteStore>, secrets: mail_core::Vault, opener: Opener) -> Provider {
+    pub fn new(store: Arc<Store>, secrets: mail_core::Vault, opener: Opener) -> Provider {
         Provider {
             store,
             secrets,
@@ -148,48 +153,48 @@ impl Provider {
     }
 
     /// `Perform`: do what the invocation names.
-    pub fn perform(&self, invocation: &Invocation) -> Result<Outcome, AppRefusal> {
+    pub async fn perform(&self, invocation: &Invocation) -> Result<Outcome, AppRefusal> {
         match Act::named(&invocation.action).ok_or(AppRefusal::Unsupported)? {
-            Act::Search => self.search_action(invocation),
-            Act::Read => self.read(invocation),
-            Act::Open => self.open(invocation),
-            Act::Contacts => self.contacts(invocation),
-            Act::OpenContact => self.open_contact(invocation),
-            Act::Thread(kind) => self.on_threads(kind, invocation),
-            Act::CreateDraft => self.create_draft(invocation),
-            Act::Send => self.send(invocation),
-            Act::Forward => self.forward(invocation),
+            Act::Search => self.search_action(invocation).await,
+            Act::Read => self.read(invocation).await,
+            Act::Open => self.open(invocation).await,
+            Act::Contacts => self.contacts(invocation).await,
+            Act::OpenContact => self.open_contact(invocation).await,
+            Act::Thread(kind) => self.on_threads(kind, invocation).await,
+            Act::CreateDraft => self.create_draft(invocation).await,
+            Act::Send => self.send(invocation).await,
+            Act::Forward => self.forward(invocation).await,
         }
     }
 
     /// `DryRun`: what the action would do, for the person to read first. Only what sends mail has
     /// anything to show.
-    pub fn dry_run(&self, invocation: &Invocation) -> Result<Preview, AppRefusal> {
+    pub async fn dry_run(&self, invocation: &Invocation) -> Result<Preview, AppRefusal> {
         match Act::named(&invocation.action).ok_or(AppRefusal::Unsupported)? {
             Act::Send => self.preview_send(invocation),
-            Act::Forward => self.preview_forward(invocation),
+            Act::Forward => self.preview_forward(invocation).await,
             _ => Ok(Preview::None),
         }
     }
 
     /// `Undo`: take back what a token names. A token that is not mailo's, or was used, or came
     /// from a mailo that has stopped, is `Gone`.
-    pub fn undo(&self, token: &str) -> Result<(), UndoFault> {
+    pub async fn undo(&self, token: &str) -> Result<(), UndoFault> {
         match Token::parse(token).ok_or(UndoFault::Gone)? {
-            Token::Stack(handle) => self.take_back_stack(handle),
-            Token::Discard(draft) => self.discard(draft),
-            Token::Unsend(drafts) => self.unsend(&drafts),
+            Token::Stack(handle) => self.take_back_stack(handle).await,
+            Token::Discard(draft) => self.discard(draft).await,
+            Token::Unsend(drafts) => self.unsend(&drafts).await,
         }
     }
 
     /// `Search`: conversations a text finds.
-    pub fn search(&self, text: &str) -> Vec<Hit> {
-        self.search_hits(text)
+    pub async fn search(&self, text: &str) -> Vec<Hit> {
+        self.search_hits(text).await
     }
 
     /// `Preview`: a conversation, at a glance.
-    pub fn preview(&self, entity: &EntityId) -> Preview {
-        self.preview_of(entity)
+    pub async fn preview(&self, entity: &EntityId) -> Preview {
+        self.preview_of(entity).await
     }
 
     /// `Suggest`: options for a parameter. Mailo has none to offer: a label or an address is

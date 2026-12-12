@@ -1,4 +1,4 @@
-use mail_core::SqliteStore;
+use mail_core::Store;
 
 /// The one logger. What the libraries warn of (`log::warn!`) goes to stderr as a line, the way
 /// they printed it before they logged: no level, no target, the text is the whole message. Which
@@ -138,7 +138,8 @@ fn main() {
         std::process::exit(1);
     }
 
-    let store = match SqliteStore::open(&dirs.db, &dirs.blobs) {
+    // Opened once, on the process's runtime, before the handle over it is built.
+    let store = match mail_os::process::block_on(Store::open(&dirs.db)) {
         Ok(store) => store,
         Err(e) => {
             eprintln!("cannot open {}: {e}", dirs.db.display());
@@ -146,18 +147,8 @@ fn main() {
         }
     };
 
-    // Messages an older parser misread are re-read from their stored bytes, once, here — the
-    // one place every command and the window pass through. Usually an empty queue and one
-    // query. A failure is reported and does not stop the command: the mail is still readable.
-    if let Err(e) = mail_core::upkeep::reparse_queued(&store, jiff::Timestamp::now()) {
-        eprintln!("could not re-read stored headers: {e}");
-    }
-    // Plain drafts kept before every draft's text was flowed text are made so, once.
-    if let Err(e) = mail_core::compose::reflow_stored(&store) {
-        eprintln!("could not rewrite stored drafts as flowed text: {e}");
-    }
     // OpenPGP keys kept before their dates were recorded have them read from their bytes, once.
-    if let Err(e) = mail_core::upkeep::date_keys(&store) {
+    if let Err(e) = mail_os::process::block_on(mail_core::upkeep::date_keys(&store)) {
         eprintln!("could not read the dates of stored OpenPGP keys: {e}");
     }
 
@@ -169,7 +160,11 @@ fn main() {
             // The one command that is the intents' and not the cli's: the process is where the
             // two meet.
             mail_app::cli::Command::Intents => mail_app::intents::process::serve(store),
-            command => mail_app::cli::exec::execute(store, command, Some(roots.config.as_path())),
+            command => mail_os::process::block_on(mail_app::cli::exec::execute(
+                store,
+                command,
+                Some(roots.config.as_path()),
+            )),
         };
         if let Err(message) = done {
             eprintln!("{message}");
@@ -199,7 +194,7 @@ fn main() {
         {
             mail_ui_kit::appearance::adopt(from, &to);
         }
-        let ids = account_ids(&store);
+        let ids = mail_os::process::block_on(account_ids(&store));
         let dirs = config.and_then(|config| {
             mail_core::config::state_dir()
                 .map(|state| mail_ui_kit::appearance::WindowDirs { config, state })
@@ -222,13 +217,14 @@ fn main() {
 }
 
 /// Account ids in the order they were added, for the first-run Spaces.
-fn account_ids(store: &SqliteStore) -> Vec<mail_domain::AccountId> {
-    store
-        .list_accounts()
-        .unwrap_or_default()
-        .into_iter()
-        .map(|account| account.id)
-        .collect()
+async fn account_ids(store: &Store) -> Vec<mail_domain::AccountId> {
+    match mail_core::gather::accounts(store, &mail_logic::accounts::Settings::default()).await {
+        Ok(accounts) => accounts.iter().map(|account| account.id.clone()).collect(),
+        Err(why) => {
+            log::warn!("the accounts could not be read for the first-run Spaces: {why}");
+            Vec::new()
+        }
+    }
 }
 
 struct Paths {

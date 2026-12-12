@@ -4,19 +4,22 @@
 
 use crate::support::{account, now};
 use mail_core::compose::DraftError;
+use mail_core::fixtures::{in_read, in_write, seed};
 use mail_core::identity;
-use mail_core::{Arrival, SqliteStore, Store, absorb, compose};
+use mail_core::{Arrival, Store, absorb, compose};
 use mail_domain::account::Typed;
 use mail_domain::presets::{self, Manual};
 use mail_domain::*;
+use mail_store::account::{self, NewAccount};
+use tempfile::TempDir;
 
 const ME: &str = "me@example.test";
 const ALIAS: &str = "press@example.test";
 
 /// A store in a scratch directory holding one IMAP account at [`ME`], its own identity named
 /// "Me", and an alias at [`ALIAS`] added as Settings adds one.
-fn store(dir: &std::path::Path) -> (SqliteStore, Identity) {
-    let store = SqliteStore::open(dir.join("mail.db"), dir.join("blobs")).expect("a store");
+async fn store() -> (TempDir, Store, Identity) {
+    let (dir, store) = seed::open().await;
     let plan = presets::manual(
         ME,
         &Manual {
@@ -35,8 +38,28 @@ fn store(dir: &std::path::Path) -> (SqliteStore, Identity) {
         now(),
     )
     .plan;
-    mail_store::testing::seed_account_plan(&store, account(), ME, &plan, Some(now()));
-    mail_store::testing::seed_default_identity(&store, account(), ME, Some("Me"));
+    let own = Identity {
+        from: Address {
+            name: Some("Me".to_owned()),
+            ..seed::person(ME)
+        },
+        ..seed::identity(&account(), ME, IsDefault::Default)
+    };
+    in_write!(store, |write| {
+        account::put(
+            &mut write,
+            &NewAccount {
+                id: &account(),
+                plan: &plan,
+                caps: None,
+                at: now(),
+            },
+        )
+        .await
+        .unwrap();
+        account::insert_identity(&mut write, &own).await.unwrap()
+    });
+    seed::folders(&store, &account(), &["INBOX"]).await;
     let alias = identity::add_alias(
         &store,
         account(),
@@ -46,12 +69,13 @@ fn store(dir: &std::path::Path) -> (SqliteStore, Identity) {
             reply_to: String::new(),
         },
     )
+    .await
     .expect("the alias is added");
-    (store, alias)
+    (dir, store, alias)
 }
 
 /// Deliver a message from Ada to `to`, Cc Bea, and return its id.
-fn delivered(store: &SqliteStore, uidl: &str, to: &str) -> MessageId {
+async fn delivered(store: &Store, uidl: &str, to: &str) -> MessageId {
     let raw = format!(
         "From: Ada <ada@example.test>\r\nTo: {to}\r\nCc: bea@example.test, {ME}\r\n\
          Subject: The {uidl}\r\nDate: Mon, 5 Oct 2026 09:00:00 +0000\r\n\
@@ -74,27 +98,72 @@ fn delivered(store: &SqliteStore, uidl: &str, to: &str) -> MessageId {
         false,
         now(),
     )
+    .await
     .expect("the message is absorbed");
-    store
-        .message_by_rfc_id(
-            account(),
-            &mail_domain::RfcMessageId::parse(&format!("{uidl}@example.test")).unwrap(),
-        )
-        .expect("the store answers")
-        .expect("the message is stored")
+    in_read!(store, |read| mail_store::message::by_rfc_id(
+        &mut read,
+        &account(),
+        &mail_domain::RfcMessageId::parse(&format!("{uidl}@example.test")).unwrap(),
+    )
+    .await
+    .expect("the store answers")
+    .expect("the message is stored"))
 }
 
-#[test]
-fn a_reply_to_mail_for_an_alias_is_drafted_from_the_alias() {
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let (store, alias) = store(dir.path());
-    let own = compose::identity_of(&store, account(), None).expect("the account's own identity");
+/// The draft `id`, as it is stored.
+async fn draft_of(store: &Store, id: DraftId) -> Draft {
+    in_read!(store, |read| mail_core::read::draft(&mut read, id)
+        .await
+        .unwrap()
+        .unwrap())
+}
 
-    let to_alias = delivered(&store, "alias", &format!("Me at the Press <{ALIAS}>"));
-    let reply = compose::draft_reply(&store, to_alias, ReplyScope::All, "", now()).unwrap();
+/// The identities of the account, as they are stored.
+async fn identities(store: &Store) -> Vec<Identity> {
+    in_read!(store, |read| mail_store::account::identities(
+        &mut read,
+        &account()
+    )
+    .await
+    .unwrap())
+}
+
+/// The plan of the account, as it is stored.
+async fn plan(store: &Store) -> AccountPlan {
+    in_read!(store, |read| mail_store::account::get(
+        &mut read,
+        &account()
+    )
+    .await
+    .unwrap()
+    .unwrap()
+    .plan)
+}
+
+#[tokio::test]
+async fn a_reply_to_mail_for_an_alias_is_drafted_from_the_alias() {
+    let (_dir, store, alias) = store().await;
+    let own = in_read!(store, |read| compose::identity_of(
+        &mut read,
+        account(),
+        None
+    )
+    .await)
+    .expect("the account's own identity");
+
+    let to_alias = delivered(&store, "alias", &format!("Me at the Press <{ALIAS}>")).await;
+    let reply = in_write!(store, |write| compose::draft_reply(
+        &mut write,
+        to_alias,
+        ReplyScope::All,
+        "",
+        now()
+    )
+    .await
+    .unwrap());
     assert_eq!(reply.identity, alias.id, "the reply leaves from the alias");
     assert_eq!(
-        store.draft(reply.id).unwrap().identity,
+        draft_of(&store, reply.id).await.identity,
         alias.id,
         "and is saved so"
     );
@@ -107,34 +176,55 @@ fn a_reply_to_mail_for_an_alias_is_drafted_from_the_alias() {
         .collect();
     assert_eq!(everyone, ["ada@example.test", "bea@example.test"]);
 
-    let forward = compose::draft_forward(&store, to_alias, &[], "", now()).unwrap();
+    let forward = in_write!(store, |write| compose::draft_forward(
+        &mut write,
+        to_alias,
+        &[],
+        "",
+        now()
+    )
+    .await
+    .unwrap());
     assert_eq!(
         forward.identity, alias.id,
         "the forward leaves from the alias"
     );
 
     // Mail to the account's own address is answered from it, alias or not.
-    let to_me = delivered(&store, "own", ME);
-    let reply = compose::draft_reply(&store, to_me, ReplyScope::Sender, "", now()).unwrap();
+    let to_me = delivered(&store, "own", ME).await;
+    let reply = in_write!(store, |write| compose::draft_reply(
+        &mut write,
+        to_me,
+        ReplyScope::Sender,
+        "",
+        now()
+    )
+    .await
+    .unwrap());
     assert_eq!(reply.identity, own.id);
 
     // Once the alias is gone its draft is the account's own, and a new reply is too.
-    identity::remove_alias(&store, alias.id).unwrap();
-    let reply = compose::draft_reply(&store, to_alias, ReplyScope::Sender, "", now()).unwrap();
+    identity::remove_alias(&store, alias.id).await.unwrap();
+    let reply = in_write!(store, |write| compose::draft_reply(
+        &mut write,
+        to_alias,
+        ReplyScope::Sender,
+        "",
+        now()
+    )
+    .await
+    .unwrap());
     assert_eq!(reply.identity, own.id);
 }
 
-#[test]
-fn the_plan_keeps_a_copy_of_every_alias_and_the_own_address_stays() {
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let (store, alias) = store(dir.path());
-    let plan = |store: &SqliteStore| store.account(account()).unwrap().unwrap().plan.unwrap();
-    assert_eq!(
-        plan(&store).identities,
-        store.identities(account()).unwrap()
-    );
+#[tokio::test]
+async fn the_plan_keeps_a_copy_of_every_alias_and_the_own_address_stays() {
+    let (_dir, store, alias) = store().await;
+    assert_eq!(plan(&store).await.identities, identities(&store).await);
 
-    let renamed = identity::set_name(&store, account(), "  Ada Lovelace ").unwrap();
+    let renamed = identity::set_name(&store, account(), "  Ada Lovelace ")
+        .await
+        .unwrap();
     assert_eq!(renamed.from.name.as_deref(), Some("Ada Lovelace"));
     let edited = identity::edit(
         &store,
@@ -145,16 +235,14 @@ fn the_plan_keeps_a_copy_of_every_alias_and_the_own_address_stays() {
             reply_to: "desk@example.test".to_owned(),
         },
     )
+    .await
     .unwrap();
     assert_eq!(edited.from.name, None, "a blank name is no name");
     assert_eq!(
         edited.reply_to.map(|a| a.email).as_deref(),
         Some("desk@example.test")
     );
-    assert_eq!(
-        plan(&store).identities,
-        store.identities(account()).unwrap()
-    );
+    assert_eq!(plan(&store).await.identities, identities(&store).await);
 
     // The own address is the one the account signs in as: it is renamed, never readdressed or
     // removed. A typed address that is not one is refused.
@@ -163,37 +251,68 @@ fn the_plan_keeps_a_copy_of_every_alias_and_the_own_address_stays() {
         ..Typed::of(&renamed)
     };
     assert!(matches!(
-        identity::edit(&store, renamed.id, &moved),
+        identity::edit(&store, renamed.id, &moved).await,
         Err(mail_core::CoreError::Draft(DraftError::OwnAddressStays))
     ));
     assert!(matches!(
-        identity::remove_alias(&store, renamed.id),
+        identity::remove_alias(&store, renamed.id).await,
         Err(mail_core::CoreError::Draft(DraftError::OwnAddressStays))
     ));
     let nowhere = Typed {
         email: "no-at-sign".to_owned(),
         ..Typed::default()
     };
-    assert!(identity::add_alias(&store, account(), &nowhere).is_err());
-    assert_eq!(store.identities(account()).unwrap().len(), 2);
+    assert!(
+        identity::add_alias(&store, account(), &nowhere)
+            .await
+            .is_err()
+    );
+    assert_eq!(identities(&store).await.len(), 2);
 }
 
-#[test]
-fn a_copy_to_myself_is_added_once_and_follows_the_draft_to_another_address() {
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let (store, alias) = store(dir.path());
-    let draft = compose::draft_new(&store, account(), &[], "", "", now()).unwrap();
+#[tokio::test]
+async fn a_copy_to_myself_is_added_once_and_follows_the_draft_to_another_address() {
+    let (_dir, store, alias) = store().await;
+    let draft = in_write!(store, |write| compose::draft_new(
+        &mut write,
+        account(),
+        &[],
+        "",
+        "",
+        now()
+    )
+    .await
+    .unwrap());
 
-    let copied = compose::copy_myself(&store, draft.id, mail_logic::compose::Myself::Bcc).unwrap();
+    let copied = in_write!(store, |write| compose::copy_myself(
+        &mut write,
+        draft.id,
+        mail_logic::compose::Myself::Bcc
+    )
+    .await
+    .unwrap());
     let bcc: Vec<&str> = copied.bcc.iter().map(|a| a.email.as_str()).collect();
     assert_eq!(bcc, [ME]);
-    let again = compose::copy_myself(&store, draft.id, mail_logic::compose::Myself::Cc).unwrap();
+    let again = in_write!(store, |write| compose::copy_myself(
+        &mut write,
+        draft.id,
+        mail_logic::compose::Myself::Cc
+    )
+    .await
+    .unwrap());
     assert!(
         again.cc.is_empty(),
         "the address is already on it: {again:?}"
     );
 
-    let moved = compose::move_draft_to_identity(&store, draft.id, alias.id, now()).unwrap();
+    let moved = in_write!(store, |write| compose::move_draft_to_identity(
+        &mut write,
+        draft.id,
+        alias.id,
+        now()
+    )
+    .await
+    .unwrap());
     assert_eq!(moved.identity, alias.id);
     let bcc: Vec<&str> = moved.bcc.iter().map(|a| a.email.as_str()).collect();
     assert_eq!(
@@ -201,5 +320,5 @@ fn a_copy_to_myself_is_added_once_and_follows_the_draft_to_another_address() {
         [ALIAS],
         "the copy goes to the address it now leaves from"
     );
-    assert_eq!(store.draft(draft.id).unwrap(), moved, "and is saved so");
+    assert_eq!(draft_of(&store, draft.id).await, moved, "and is saved so");
 }

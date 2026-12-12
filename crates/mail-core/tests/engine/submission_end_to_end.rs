@@ -14,11 +14,12 @@ use crate::fixture::{IDENTITY, acct_account, now};
 use account_core::Credential;
 use account_core::SecretText;
 use mail_core::engine::AccountEngine;
+use mail_core::fixtures::{in_read, in_write, seed};
+use mail_core::{Store, read};
 use mail_domain::mime::posting;
 use mail_domain::*;
 use mail_proto::backend::{Authenticate, Pop3Backend};
 use mail_proto::{Pop3Command, Pop3Session};
-use mail_store::{SqliteStore, Store};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
@@ -273,74 +274,117 @@ fn draft() -> Draft {
 }
 
 struct Sending {
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
     engine: AccountEngine<Pop3Backend>,
     draft: Draft,
     _dir: tempfile::TempDir,
 }
 
 /// Everything up to the moment the user presses send.
-fn compose(smtp_port: u16) -> Sending {
+async fn compose(smtp_port: u16) -> Sending {
     // The incoming port is closed: if the engine routes a Submit to POP3, the test fails by
     // connection refused rather than by accident.
-    let it = open(smtp_port, 1);
-    queue(&it.store, &it.draft, None);
+    let it = open(smtp_port, 1).await;
+    queue(&it.store, &it.draft, None).await;
     it
 }
 
 /// Pressing send on `draft`, answering `parent` when it is a reply: build the bytes and the
 /// envelope together, freeze the bytes in the blob store, and queue the submission. Everything
 /// after this point is the outbox's problem, which is what makes sending survive a restart.
-fn queue(store: &SqliteStore, draft: &Draft, parent: Option<&Message>) {
-    store
-        .apply(
-            acct_account(),
-            &Patch {
-                id: ChangeId::generate(),
-                changes: vec![Change::DraftUpsert(Box::new(draft.clone()))],
-            },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
+async fn queue(store: &Store, draft: &Draft, parent: Option<&Message>) {
     let post = posting(draft, &identity(), parent, &[]).expect("the draft has recipients");
-    let raw = store.blobs().put(&post.message).unwrap();
-    store
-        .enqueue(
-            acct_account(),
-            RemoteIntent::Send {
-                draft: draft.id,
-                raw,
-                mail_from: post.mail_from.clone(),
-                rcpt_to: post.rcpt_to.clone(),
-                delivery: post.delivery,
-            },
-            &Patch {
-                id: ChangeId::generate(),
-                changes: Vec::new(),
-            },
-            now(),
-        )
-        .unwrap()
-        .expect("a submission is always queued");
-    store
-        .set_send_state(draft.id, &SendState::Queued, now())
+    let mut write = store.write().await.unwrap();
+    mail_core::write::apply(
+        &mut write,
+        &acct_account(),
+        &Patch {
+            id: ChangeId::generate(),
+            changes: vec![Change::DraftUpsert(Box::new(draft.clone()))],
+        },
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap();
+    let raw = mail_store::blob::put(&mut write, &post.message)
+        .await
         .unwrap();
+    mail_core::write::enqueue(
+        &mut write,
+        &acct_account(),
+        RemoteIntent::Send {
+            draft: draft.id,
+            raw,
+            mail_from: post.mail_from.clone(),
+            rcpt_to: post.rcpt_to.clone(),
+            delivery: post.delivery,
+        },
+        &Patch {
+            id: ChangeId::generate(),
+            changes: Vec::new(),
+        },
+        None,
+        now(),
+    )
+    .await
+    .unwrap()
+    .expect("a submission is always queued");
+    mail_store::draft::set_state(&mut write, draft.id, &SendState::Queued, now())
+        .await
+        .unwrap();
+    write.commit().await.unwrap();
+}
+
+/// Where the draft `id` is in its sending.
+async fn state_of(store: &Store, id: DraftId) -> SendState {
+    in_read!(store, |reader| read::draft(&mut reader, id)
+        .await
+        .unwrap()
+        .unwrap()
+        .state)
+}
+
+/// The message `id`, as held here.
+async fn held(store: &Store, id: MessageId) -> Message {
+    in_read!(store, |reader| read::message(&mut reader, id)
+        .await
+        .unwrap()
+        .unwrap())
+}
+
+/// How many conversations have a message in `role`.
+async fn in_role(store: &Store, role: MailboxRole) -> u64 {
+    in_read!(store, |reader| mail_store::filter::count(
+        &mut reader,
+        &Filter::InMailbox(role),
+        &mail_store::thread::Scope::account(&acct_account()),
+        now()
+    )
+    .await
+    .unwrap())
+}
+
+/// The largest message the sending server said it takes.
+async fn send_limit(store: &Store) -> Option<u64> {
+    in_read!(store, |reader| mail_store::account::send_limit(
+        &mut reader,
+        &acct_account()
+    )
+    .await
+    .unwrap())
 }
 
 /// The account, its store and its engine, with a draft written and nothing queued yet.
-fn open(smtp_port: u16, pop_port: u16) -> Sending {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Arc::new(SqliteStore::in_memory(dir.path()).unwrap());
-    {
-        mail_store::testing::seed_account(&store, acct_account(), "me@example.test");
-        mail_store::testing::seed_identity_for(
-            &store,
-            IDENTITY,
-            acct_account(),
-            "me@example.test",
-            Some("Me"),
-        );
-    }
+async fn open(smtp_port: u16, pop_port: u16) -> Sending {
+    let (dir, store) = seed::open().await;
+    let store = Arc::new(store);
+    seed::add(&store, &acct_account(), "me@example.test").await;
+    in_write!(store, |write| mail_store::account::insert_identity(
+        &mut write,
+        &identity()
+    )
+    .await
+    .unwrap());
 
     let secrets = mail_core::secrets::Vault::in_memory();
     secrets
@@ -391,16 +435,22 @@ fn open(smtp_port: u16, pop_port: u16) -> Sending {
 async fn a_queued_message_is_submitted_whole() {
     let seen: Shared = Arc::new(Mutex::new(Transcript::default()));
     let port = serve(seen.clone()).await;
-    let mut it = compose(port);
+    let mut it = compose(port).await;
     let cancel = CancellationToken::new();
 
     assert_eq!(
-        it.store.draft(it.draft.id).unwrap().state,
+        state_of(&it.store, it.draft.id).await,
         SendState::Queued,
         "precondition: the draft is queued"
     );
-    it.store.put_caps(acct_account(), &caps(), now()).unwrap();
-    assert_eq!(it.store.send_limit(acct_account()).unwrap(), None);
+    in_write!(it.store, |write| mail_store::account::put_caps(
+        &mut write,
+        &acct_account(),
+        &caps()
+    )
+    .await
+    .unwrap());
+    assert_eq!(send_limit(&it.store).await, None);
     let report = it
         .engine
         .drain_outbox(&cancel, now())
@@ -415,7 +465,7 @@ async fn a_queued_message_is_submitted_whole() {
     assert_eq!(report.outbox_settled, 1, "report: settled");
     // The `SIZE` the server's `EHLO` named is kept, for the composer to measure against.
     assert_eq!(
-        it.store.send_limit(acct_account()).unwrap(),
+        send_limit(&it.store).await,
         Some(35_882_577),
         "the server's SIZE"
     );
@@ -501,15 +551,16 @@ async fn a_queued_message_is_submitted_whole() {
     }
 
     // The draft.
-    match it.store.draft(it.draft.id).unwrap().state {
+    match state_of(&it.store, it.draft.id).await {
         SendState::Sent { at, message } => {
             assert_eq!(at, now(), "draft: sent at");
             // SMTP reports acceptance, not where a copy was filed. A POP3 account has nowhere
             // for one to be filed, so the copy is the one kept here.
-            let kept = it
-                .store
-                .message(message.expect("draft: a POP3 send keeps its copy"))
-                .unwrap();
+            let kept = held(
+                &it.store,
+                message.expect("draft: a POP3 send keeps its copy"),
+            )
+            .await;
             assert_eq!(
                 kept.mailbox,
                 MailboxRole::Sent,
@@ -521,15 +572,15 @@ async fn a_queued_message_is_submitted_whole() {
 }
 
 /// The account with three messages queued, subjects `first`, `second` and `third`, in that order.
-fn three_queued(smtp_port: u16) -> Sending {
-    let it = open(smtp_port, 1);
+async fn three_queued(smtp_port: u16) -> Sending {
+    let it = open(smtp_port, 1).await;
     for subject in ["first", "second", "third"] {
         let one = Draft {
             id: DraftId::generate(),
             subject: subject.to_owned(),
             ..draft()
         };
-        queue(&it.store, &one, None);
+        queue(&it.store, &one, None).await;
     }
     it
 }
@@ -561,13 +612,13 @@ async fn a_delivery_receipt_reaches_rcpt_to_where_the_server_offers_dsn() {
             ..Transcript::default()
         }));
         let port = serve(seen.clone()).await;
-        let it = open(port, 1);
+        let it = open(port, 1).await;
         let asking = Draft {
             delivery: DeliveryReport::Requested,
             automatic: false,
             ..it.draft.clone()
         };
-        queue(&it.store, &asking, None);
+        queue(&it.store, &asking, None).await;
         let mut it = it;
         let cancel = CancellationToken::new();
         let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
@@ -596,7 +647,7 @@ async fn a_delivery_receipt_reaches_rcpt_to_where_the_server_offers_dsn() {
 async fn a_drain_sends_every_message_on_one_connection() {
     let seen: Shared = Arc::new(Mutex::new(Transcript::default()));
     let port = serve(seen.clone()).await;
-    let mut it = three_queued(port);
+    let mut it = three_queued(port).await;
     let cancel = CancellationToken::new();
 
     let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
@@ -627,7 +678,7 @@ async fn a_connection_closed_mid_drain_is_opened_again_and_nothing_is_sent_twice
         ..Transcript::default()
     }));
     let port = serve(seen.clone()).await;
-    let mut it = three_queued(port);
+    let mut it = three_queued(port).await;
     let cancel = CancellationToken::new();
 
     let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
@@ -645,7 +696,7 @@ async fn a_connection_closed_mid_drain_is_opened_again_and_nothing_is_sent_twice
 async fn a_submission_that_cannot_connect_is_retried_not_lost() {
     // Port 1 on loopback refuses. A send that failed must stay queued: the user pressed send,
     // and a message that vanishes because the laptop was on a train is the worst outcome here.
-    let mut it = compose(1);
+    let mut it = compose(1).await;
     let cancel = CancellationToken::new();
 
     let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
@@ -659,13 +710,16 @@ async fn a_submission_that_cannot_connect_is_retried_not_lost() {
         "a message that did not go must be counted as still waiting"
     );
 
-    let still_queued = it
-        .store
-        .outbox_due(acct_account(), now() + jiff::SignedDuration::from_hours(1))
-        .unwrap();
+    let still_queued = in_read!(it.store, |reader| mail_store::outbox::due(
+        &mut reader,
+        &acct_account(),
+        now() + jiff::SignedDuration::from_hours(1)
+    )
+    .await
+    .unwrap());
     assert_eq!(still_queued.len(), 1, "the submission was dropped");
 
-    match it.store.draft(it.draft.id).unwrap().state {
+    match state_of(&it.store, it.draft.id).await {
         SendState::Failed { retry, .. } => assert!(
             !matches!(retry, Retry::Fatal),
             "a refused connection must not be fatal: {retry:?}"
@@ -741,7 +795,7 @@ async fn a_pop3_send_is_kept_in_sent_on_its_conversation_and_outlives_the_next_s
             .to_owned(),
     )
     .await;
-    let mut it = open(smtp, pop);
+    let mut it = open(smtp, pop).await;
     let inbox = MailboxRef {
         account: acct_account(),
         path: "INBOX".to_owned(),
@@ -752,27 +806,24 @@ async fn a_pop3_send_is_kept_in_sent_on_its_conversation_and_outlives_the_next_s
         .sync(&inbox, &cancel, now(), 50)
         .await
         .expect("the first sync fetches Bea's question");
-    let in_inbox = it
-        .store
-        .count(&Filter::InMailbox(MailboxRole::Inbox), now())
-        .unwrap();
+    let in_inbox = in_role(&it.store, MailboxRole::Inbox).await;
     assert_eq!(in_inbox, 1, "precondition: her message arrived");
-    let asked = it
-        .store
-        .message_by_rfc_id(
-            acct_account(),
-            &mail_domain::RfcMessageId::parse("ask@example.test").unwrap(),
-        )
-        .unwrap()
-        .expect("her message is stored");
-    let parent = it.store.message(asked).unwrap();
+    let asked = in_read!(it.store, |reader| mail_store::message::by_rfc_id(
+        &mut reader,
+        &acct_account(),
+        &mail_domain::RfcMessageId::parse("ask@example.test").unwrap(),
+    )
+    .await
+    .unwrap())
+    .expect("her message is stored");
+    let parent = held(&it.store, asked).await;
 
     // The answer.
     let answer = Draft {
         in_reply_to: Some(parent.id),
         ..it.draft.clone()
     };
-    queue(&it.store, &answer, Some(&parent));
+    queue(&it.store, &answer, Some(&parent)).await;
     let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
     assert_eq!(report.submitted, 1, "{report:?}");
     assert!(
@@ -784,11 +835,11 @@ async fn a_pop3_send_is_kept_in_sent_on_its_conversation_and_outlives_the_next_s
     let SendState::Sent {
         message: Some(copy),
         ..
-    } = it.store.draft(answer.id).unwrap().state
+    } = state_of(&it.store, answer.id).await
     else {
         panic!("a POP3 send must point at the copy it kept");
     };
-    let kept = it.store.message(copy).unwrap();
+    let kept = held(&it.store, copy).await;
     assert_eq!(kept.mailbox, MailboxRole::Sent);
     assert_eq!(kept.read, ReadState::Read, "the user wrote it");
     assert_eq!(kept.thread, parent.thread, "the answer joins her question");
@@ -798,7 +849,10 @@ async fn a_pop3_send_is_kept_in_sent_on_its_conversation_and_outlives_the_next_s
     let Body::Present { raw, .. } = kept.body else {
         panic!("the copy holds its body: {:?}", kept.body);
     };
-    let bytes = it.store.blobs().get(raw).unwrap();
+    let bytes = in_read!(it.store, |reader| mail_store::blob::get(&mut reader, &raw)
+        .await
+        .unwrap()
+        .expect("the raw message is stored"));
     let bytes = String::from_utf8(bytes).unwrap();
     assert!(
         bytes.contains("Bcc: dee@example.test\r\n"),
@@ -813,10 +867,7 @@ async fn a_pop3_send_is_kept_in_sent_on_its_conversation_and_outlives_the_next_s
         !seen.lock().unwrap().body.to_lowercase().contains("bcc:"),
         "the transmitted message never carries the Bcc"
     );
-    let in_sent = it
-        .store
-        .count(&Filter::InMailbox(MailboxRole::Sent), now())
-        .unwrap();
+    let in_sent = in_role(&it.store, MailboxRole::Sent).await;
     assert_eq!(in_sent, 1, "the Sent place lists it");
 
     // The next sync knows nothing of it, and must not take it away.
@@ -824,15 +875,10 @@ async fn a_pop3_send_is_kept_in_sent_on_its_conversation_and_outlives_the_next_s
         .sync(&inbox, &cancel, now(), 50)
         .await
         .expect("the next sync");
-    let after = it.store.message(copy).expect("the copy outlives the sync");
+    let after = held(&it.store, copy).await;
     assert_eq!(after.mailbox, MailboxRole::Sent);
     assert_eq!(after.thread, parent.thread);
-    assert_eq!(
-        it.store
-            .count(&Filter::InMailbox(MailboxRole::Sent), now())
-            .unwrap(),
-        1
-    );
+    assert_eq!(in_role(&it.store, MailboxRole::Sent).await, 1);
 }
 
 /// What a drain of three queued messages, against a server that answers `verb` with `reply`
@@ -851,34 +897,40 @@ async fn refused_at(verb: &'static str, reply: &'static str) -> Refused {
         ..Transcript::default()
     }));
     let port = serve(seen.clone()).await;
-    let mut it = three_queued(port);
+    let mut it = three_queued(port).await;
     let cancel = CancellationToken::new();
     let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
-    let mut states: Vec<(String, SendState)> = it
-        .store
-        .drafts(acct_account())
-        .unwrap()
-        .into_iter()
-        .map(|d| (d.subject, d.state))
-        .collect();
+    let mut states: Vec<(String, SendState)> = in_read!(it.store, |reader| read::drafts(
+        &mut reader,
+        &acct_account()
+    )
+    .await
+    .unwrap())
+    .into_iter()
+    .map(|d| (d.subject, d.state))
+    .collect();
     states.sort_by_key(|(subject, _)| {
         ["first", "second", "third"]
             .iter()
             .position(|s| s == subject)
     });
-    let waiting = it
-        .store
-        .outbox_due(
-            acct_account(),
-            now() + jiff::SignedDuration::from_hours(24 * 365),
-        )
-        .unwrap()
-        .into_iter()
-        .filter_map(|entry| match entry.op {
-            ProtoOp::Submit { draft, .. } => it.store.draft(draft).ok().map(|d| d.subject),
-            _ => None,
-        })
-        .collect();
+    let due = in_read!(it.store, |reader| mail_store::outbox::due(
+        &mut reader,
+        &acct_account(),
+        now() + jiff::SignedDuration::from_hours(24 * 365)
+    )
+    .await
+    .unwrap());
+    let mut waiting = Vec::new();
+    for entry in due {
+        if let ProtoOp::Submit { draft, .. } = entry.op {
+            // A submission whose draft is gone has no subject to name; it is left out.
+            let found = in_read!(it.store, |reader| read::draft(&mut reader, draft)
+                .await
+                .unwrap());
+            waiting.extend(found.map(|d| d.subject));
+        }
+    }
     let seen = seen.lock().unwrap();
     Refused {
         report,

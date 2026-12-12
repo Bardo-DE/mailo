@@ -288,14 +288,29 @@ pub(in crate::ui) fn complete_syntax(query: &str) -> Option<String> {
 
 /// Run the menu's search. Its People are the contact book's, as [`super::people::from_book`]
 /// puts them.
-pub(in crate::ui) fn search_now(
+pub(in crate::ui) async fn search_now(
     client: &Client,
     query: &str,
     now: jiff::Timestamp,
 ) -> (Results, HashMap<String, String>) {
-    let history = mail_ui_kit::history::history(client);
+    let history = mail_ui_kit::history::history(client).await;
     let (affinity, mut names) = (history.affinity(), history.names());
-    let mut results = search::run(query, &client.source(), &affinity, &commands(), now);
-    super::people::from_book(&mut results, &mut names, client, query, &history);
+    let mut results = match client.source().read().await {
+        Ok(mut read) => {
+            search::run(
+                query,
+                &mut mail_core::search::StoreSource(&mut read),
+                &affinity,
+                &commands(),
+                now,
+            )
+            .await
+        }
+        Err(why) => {
+            log::warn!("search: the store could not be read: {why}");
+            Results::default()
+        }
+    };
+    super::people::from_book(&mut results, &mut names, client, query, &history).await;
     (results, names)
 }

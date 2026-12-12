@@ -741,9 +741,15 @@ fn PlaceTools(
                 title: Some(copy::tooltips::NEW_MESSAGE.to_owned()),
                 title_shortcut: mail_ui_kit::actions::tip_standard(keymap::StandardAction::New),
                 onclick: on_primary(move || {
-                    let client = mail_ui_kit::live::client();
-                    if open_composer(&client, shell, Writes::New).is_ok() {
-                    }
+                    spawn(async move {
+                        let client = mail_ui_kit::live::client();
+                        // A refusal is the composer's to say (`open_composer` logs it).
+                        #[expect(
+                            clippy::let_underscore_must_use,
+                            reason = "a refusal is the composer's to say (`open_composer` logs it)"
+                        )]
+                        let _ = open_composer(&client, shell, Writes::New).await;
+                    });
                 }),
             }
             // The quick filter's row, shown and hidden.

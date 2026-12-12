@@ -57,7 +57,7 @@ pub fn cached(
 /// [`cached`], else read from the client and remembered. `None` when the message carries no
 /// invitation, or only its headers are here. This reads a blob: it runs on a blocking thread,
 /// for a message the reader has open, and nowhere else.
-pub fn lookup(
+pub async fn lookup(
     looks: &Looks,
     client: &Client,
     message: MessageId,
@@ -67,17 +67,17 @@ pub fn lookup(
     client
         .looking(looks)
         .invite(message, body)
+        .await
         .map(|invited| card_from(message, &invited, clock))
 }
 
 /// Answer `message`'s invitation through [`mail_core::client::invite::answer`], and read its card back so
-/// the reader shows what the client now holds. Blocking: the window calls it on a blocking
-/// thread, and only from Send.
+/// the reader shows what the client holds. The window calls it only from Send.
 ///
 /// Returns what the toast says — the first line of the command's answer, which names who the
 /// answer goes to; the rest tells a terminal to run `mailo sync`, which the window does itself —
 /// and the card as it now stands.
-pub fn answer(
+pub async fn answer(
     looks: &Looks,
     client: &Client,
     message: MessageId,
@@ -86,24 +86,33 @@ pub fn answer(
     now: Timestamp,
     clock: HourCycle,
 ) -> Result<(String, Option<Card>), String> {
-    let answered = client.invite().answer(message, attendance, note, now)?;
+    let answered = client
+        .invite()
+        .answer(message, attendance, note, now)
+        .await
+        .map_err(|why| why.to_string())?;
     let said = mail_os::said::invite::said(&answered);
     let card = client
         .looking(looks)
         .invite_again(message)
+        .await
         .map(|invited| card_from(message, &invited, clock));
     Ok((toast_text(&said), card))
 }
 
 /// Write `message`'s calendar object into `dir` as an `.ics` file named for the event, never
 /// over a file already there. Returns what the toast says: where it went.
-pub fn save_ics(
+pub async fn save_ics(
     client: &Client,
     message: MessageId,
     title: &str,
     dir: &Path,
 ) -> Result<std::path::PathBuf, String> {
-    let bytes = client.invite().export(message)?;
+    let bytes = client
+        .invite()
+        .export(message)
+        .await
+        .map_err(|why| why.to_string())?;
     let stem = match title.trim() {
         "" | "(no title)" => "invitation",
         named => named,

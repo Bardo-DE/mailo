@@ -30,7 +30,7 @@ pub(in crate::ui) fn free_words(query: &str) -> String {
 
 /// Put the book's people for `query` in `results`, best first, the top hit first when the
 /// ranker made a person the top hit, and their names in `names`.
-pub(in crate::ui) fn from_book(
+pub(in crate::ui) async fn from_book(
     results: &mut Results,
     names: &mut HashMap<String, String>,
     client: &Client,
@@ -41,7 +41,7 @@ pub(in crate::ui) fn from_book(
     let found = if words.trim().is_empty() {
         Vec::new()
     } else {
-        suggest(client, &words)
+        suggest(client, &words).await
     };
     let mut hits: Vec<PersonHit> = found
         .iter()

@@ -53,11 +53,17 @@ pub enum SealBar {
 
 /// What stands between `draft` and being sent as it asks, as the bar says it; `Clear` when
 /// nothing does. Reads the client only.
-pub(crate) fn sealable(client: &Client, draft: &Draft, now: Timestamp) -> Result<SealBar, String> {
+pub(crate) async fn sealable(
+    client: &Client,
+    draft: &Draft,
+    now: Timestamp,
+) -> Result<SealBar, String> {
     let identity = client
         .compose()
-        .identity_of(draft.account.clone(), Some(draft.identity))?;
-    match client.pgp().check(draft, &identity, now) {
+        .identity_of(draft.account.clone(), Some(draft.identity))
+        .await
+        .map_err(|why| why.to_string())?;
+    match client.pgp().check(draft, &identity, now).await {
         Ok(()) => {}
         Err(PgpError::NoKeyFor(addresses)) => return Ok(SealBar::NoKeyFor(addresses)),
         Err(PgpError::NoOwnKey(address)) => return Ok(SealBar::NoOwnKey(address)),
@@ -66,7 +72,7 @@ pub(crate) fn sealable(client: &Client, draft: &Draft, now: Timestamp) -> Result
         }
         Err(other) => return Err(other.to_string()),
     }
-    Ok(match client.smime().check(draft, &identity, now) {
+    Ok(match client.smime().check(draft, &identity, now).await {
         Ok(()) => SealBar::Clear,
         Err(SmimeError::NoCertFor(addresses)) => SealBar::NoCertFor(addresses),
         Err(SmimeError::NoOwnCert(address)) => SealBar::NoOwnCert(address),
@@ -77,24 +83,30 @@ pub(crate) fn sealable(client: &Client, draft: &Draft, now: Timestamp) -> Result
 }
 
 /// Ask each address's domain for its OpenPGP key, then ask again what stands in the way.
-/// Blocks on the network: run on a blocking thread, from "Look up keys" only. Returns the bar,
-/// and what the lookups found in words.
-pub(crate) fn look_up(
+/// The lookups block on the network, so they run on a blocking thread; only "Look up keys"
+/// asks. Returns the bar, and what the lookups found in words.
+pub(crate) async fn look_up(
     client: &Client,
-    lookup: &mail_ui_kit::pgp::Lookup,
+    lookup: std::sync::Arc<mail_ui_kit::pgp::Lookup>,
     draft: &Draft,
     addresses: &[String],
     now: Timestamp,
 ) -> Result<(SealBar, String), String> {
-    let mut said = Vec::new();
-    for address in addresses {
-        said.push(match lookup(client, address) {
-            Ok(Some(key)) => format!("found {address}'s key {}", short(key.fingerprint)),
-            Ok(None) => format!("{address}'s domain publishes no key"),
-            Err(why) => format!("could not ask about {address}: {why}"),
-        });
-    }
-    let bar = sealable(client, draft, now)?;
+    let asked = (client.clone(), addresses.to_vec());
+    let said = tokio::task::spawn_blocking(move || {
+        let (client, addresses) = asked;
+        addresses
+            .iter()
+            .map(|address| match lookup(&client, address) {
+                Ok(Some(key)) => format!("found {address}'s key {}", short(key.fingerprint)),
+                Ok(None) => format!("{address}'s domain publishes no key"),
+                Err(why) => format!("could not ask about {address}: {why}"),
+            })
+            .collect::<Vec<_>>()
+    })
+    .await
+    .map_err(|error| format!("The lookup stopped: {error}"))?;
+    let bar = sealable(client, draft, now).await?;
     let mut sentence = said.join("; ");
     if let Some(first) = sentence.get(..1) {
         sentence = first.to_uppercase() + &sentence[1..];
@@ -238,7 +250,7 @@ pub(crate) fn SealWarn(bar: SealBar, on_act: EventHandler<BarAct>) -> Element {
     }
 }
 
-/// Seal and queue the saved draft off the thread that draws, with `passphrase` for its OpenPGP
+/// Seal and queue the saved draft, awaited off the frame, with `passphrase` for its OpenPGP
 /// key if one was typed. Answers what the send did: when it may leave, or the bar to show
 /// instead. The passphrase is dropped when the send is done.
 pub(crate) async fn seal_and_queue(
@@ -249,40 +261,41 @@ pub(crate) async fn seal_and_queue(
     passphrase: Option<Password>,
 ) -> Result<Timestamp, Sealed> {
     let secrets = seams().secrets;
-    let done = tokio::task::spawn_blocking(move || {
-        // Whether a passphrase was handed to the key: a key locked after one was is locked for
-        // the wrong one, and a key locked with none given needs one.
-        let given = std::cell::Cell::new(Tried::Nothing);
-        let ask = |_: Fingerprint| {
-            let typed = passphrase.as_ref().map(|typed| typed.expose().to_owned());
-            if typed.is_some() {
-                given.set(Tried::Wrong);
-            }
-            typed
-        };
-        let queued = super::life::queue_reminding(
-            &client,
-            &secrets,
-            &ask,
-            draft,
-            going,
-            remind,
-            Timestamp::now(),
-        );
-        drop(passphrase);
-        match queued {
-            Ok(due) => Ok(due),
-            Err(refused) => match refused.locked() {
-                Some(key) => Err(Sealed::Locked {
-                    key,
-                    tried: given.get(),
-                }),
-                None => Err(Sealed::Refused(refused.to_string())),
-            },
+    // Whether a passphrase was handed to the key: a key locked after one was is locked for the
+    // wrong one, and a key locked with none given needs one.
+    let given = std::sync::atomic::AtomicBool::new(false);
+    let ask = |_: Fingerprint| {
+        let typed = passphrase.as_ref().map(|typed| typed.expose().to_owned());
+        if typed.is_some() {
+            given.store(true, std::sync::atomic::Ordering::Relaxed);
         }
-    })
+        typed
+    };
+    let queued = super::life::queue_reminding(
+        &client,
+        &secrets,
+        &ask,
+        draft,
+        going,
+        remind,
+        Timestamp::now(),
+    )
     .await;
-    done.unwrap_or_else(|error| Err(Sealed::Refused(format!("The send stopped: {error}"))))
+    drop(passphrase);
+    match queued {
+        Ok(due) => Ok(due),
+        Err(refused) => match refused.locked() {
+            Some(key) => Err(Sealed::Locked {
+                key,
+                tried: if given.load(std::sync::atomic::Ordering::Relaxed) {
+                    Tried::Wrong
+                } else {
+                    Tried::Nothing
+                },
+            }),
+            None => Err(Sealed::Refused(refused.to_string())),
+        },
+    }
 }
 
 /// Why sealing did not queue the send.

@@ -47,9 +47,9 @@ pub(in crate::ui) fn use_handoff(shell: Signal<Shell>, spaces: Handle) {
             while let Some(open) = queue.recv().await {
                 let here = Window { shell, spaces };
                 if ask::arrives_first(&*open.ask) {
-                    here.arrive(&*open.ask);
+                    here.arrive(&*open.ask).await;
                 }
-                ask::run(&*open.ask, here);
+                ask::run(&*open.ask, here).await;
                 if let Some(window) = &window {
                     window.focus_with_token(open.token.map(ActivationToken::into_string));
                 }

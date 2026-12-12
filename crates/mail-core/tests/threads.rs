@@ -5,8 +5,8 @@
 //! Threads are read by name from `/proc/self/task`, which only Linux has; CI runs it there.
 #![cfg(target_os = "linux")]
 
+use mail_core::client::testing::{seed, shared_runtime};
 use mail_core::client::{Client, ClientConfig};
-use mail_store::testing::in_memory;
 use std::time::{Duration, Instant};
 
 /// The names of this process's live threads that start with `mailo-`.
@@ -22,10 +22,8 @@ fn mailo_threads() -> Vec<String> {
 #[test]
 fn a_dropped_client_leaves_no_thread_behind() {
     assert_eq!(mailo_threads(), Vec::<String>::new(), "before");
-    let client = Client::open(
-        in_memory().into(),
-        ClientConfig::new(mail_core::client::testing::shared_runtime()),
-    );
+    let (_dir, store) = shared_runtime().block_on(seed::open());
+    let client = Client::open(store.into(), ClientConfig::new(shared_runtime()));
     // A thread takes its name once it runs, so the names show a moment after `open`.
     until(|| !mailo_threads().is_empty());
     assert!(!mailo_threads().is_empty(), "an open client has threads");

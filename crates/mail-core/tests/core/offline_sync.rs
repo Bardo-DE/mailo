@@ -7,15 +7,17 @@
 //! parts the pass asked the server for, in what order, and what the store says is held after.
 
 use crate::support::{account, caps, now};
+use mail_core::Store;
 use mail_core::engine::AccountEngine;
+use mail_core::fixtures::{in_read, seed};
 use mail_core::sync;
 use mail_core::sync::report::{AccountReport, PassEnd};
 use mail_domain::*;
 use mail_logic::accounts::Configured;
 use mail_logic::offline::Keep;
 use mail_proto::{Backend, IoReady, Progress, ProtoOutcome};
-use mail_store::{SqliteStore, Store};
 use std::sync::{Arc, Mutex};
+use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
 
 fn inbox() -> MailboxRef {
@@ -212,13 +214,16 @@ fn somewhere_to_connect() -> u16 {
 struct Passed {
     report: AccountReport,
     parts: Vec<String>,
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
+    /// The folder the store lives in, kept as long as the pass's outcome is.
+    _dir: TempDir,
 }
 
 /// One first-sync pass of the account, kept as `keep`.
 async fn one_pass(keep: Keep) -> Passed {
-    let store = Arc::new(mail_store::testing::in_memory());
-    mail_store::testing::seed_account(&store, account(), "me@example.test");
+    let (dir, store) = seed::open().await;
+    seed::add(&store, &account(), "me@example.test").await;
+    let store = Arc::new(store);
     let port = somewhere_to_connect();
     let plan = AccountPlan {
         address: "me@example.test".to_owned(),
@@ -270,14 +275,31 @@ async fn one_pass(keep: Keep) -> Passed {
         report,
         parts,
         store,
+        _dir: dir,
     }
 }
 
-fn messages(store: &SqliteStore) -> Vec<Message> {
-    mail_store::testing::message_ids(store)
-        .into_iter()
-        .map(|id| store.message(id).unwrap())
-        .collect()
+async fn messages(store: &Store) -> Vec<Message> {
+    let mut read = store.read().await.unwrap();
+    let mut found = Vec::new();
+    for id in seed::message_ids(store, &account()).await {
+        found.push(
+            mail_core::read::message(&mut read, id)
+                .await
+                .unwrap()
+                .expect("a stored message reads"),
+        );
+    }
+    found
+}
+
+async fn offline(store: &Store) -> mail_store::message::Offline {
+    in_read!(store, |read| mail_store::message::offline(
+        &mut read,
+        &account()
+    )
+    .await
+    .unwrap())
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -295,7 +317,7 @@ async fn kept_offline_every_part_is_fetched_largest_last() {
         "every attachment, the 2 MB one first and the 9 MB one last"
     );
     assert_eq!(passed.report.counts.parts_fetched, 3);
-    let offline = passed.store.offline(account()).unwrap();
+    let offline = offline(&passed.store).await;
     assert_eq!(
         (offline.messages, offline.held, offline.parts_remote),
         (2, 2, 0),
@@ -303,9 +325,12 @@ async fn kept_offline_every_part_is_fetched_largest_last() {
     );
     // Only the parts are held: the stored message is still the one rebuilt from its parts,
     // which export and forward tell from the whole one by its bytes.
-    for message in messages(&passed.store) {
+    for message in messages(&passed.store).await {
         let raw = message.body.raw().expect("a body");
-        let bytes = passed.store.blobs().get(raw).unwrap();
+        let bytes = in_read!(passed.store, |read| mail_store::blob::get(&mut read, raw)
+            .await
+            .unwrap()
+            .expect("the blob is held"));
         assert!(
             mail_domain::mime::left_on_server(&bytes),
             "{}",
@@ -330,7 +355,7 @@ async fn not_kept_offline_no_large_part_is_fetched() {
     );
     assert_eq!(passed.parts, Vec::<String>::new());
     assert_eq!(passed.report.counts.parts_fetched, 0);
-    let offline = passed.store.offline(account()).unwrap();
+    let offline = offline(&passed.store).await;
     assert_eq!(
         (offline.messages, offline.held, offline.parts_remote),
         (2, 0, 3),
@@ -339,11 +364,11 @@ async fn not_kept_offline_no_large_part_is_fetched() {
     assert_eq!(offline.remote_bytes, 14_000_000);
 }
 
-#[test]
-fn the_offline_command_sets_one_account_and_says_where_each_stands() {
+#[tokio::test]
+async fn the_offline_command_sets_one_account_and_says_where_each_stands() {
     let config = tempfile::tempdir().unwrap();
-    let data = tempfile::tempdir().unwrap();
-    let store = SqliteStore::in_memory(data.path()).unwrap();
+    let (_dir, store) = seed::open().await;
+    let mut read = store.read().await.unwrap();
     let accounts = [(account(), "me@example.test".to_owned())];
     assert_eq!(
         mail_core::offline::load(config.path()).of(account()),
@@ -351,11 +376,12 @@ fn the_offline_command_sets_one_account_and_says_where_each_stands() {
     );
     let standing = mail_core::offline::standing(
         Some(config.path()),
-        &store,
+        &mut read,
         &accounts,
         Some("ME@example.test"),
         Some(Keep::Everything),
     )
+    .await
     .unwrap();
     assert_eq!(
         standing,
@@ -371,10 +397,11 @@ fn the_offline_command_sets_one_account_and_says_where_each_stands() {
     );
     let nobody = mail_core::offline::standing(
         Some(config.path()),
-        &store,
+        &mut read,
         &accounts,
         Some("nobody@example.test"),
         None,
-    );
+    )
+    .await;
     assert!(nobody.is_err(), "{nobody:?}");
 }

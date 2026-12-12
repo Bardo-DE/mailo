@@ -29,14 +29,6 @@ const ALLOWED: &[(&str, &str)] = &[
         "writes a kept instant back into a field that reads it again",
     ),
     (
-        "mail-store-legacy/src/sqlite/accounts.rs",
-        "reads SQLite's own datetime text",
-    ),
-    (
-        "mail-store-legacy/src/sqlite/write.rs",
-        "writes SQLite's own datetime text, for the caller's clock",
-    ),
-    (
         "mail-proto/src/automatic_replies.rs",
         "Graph's `dateTimeTimeZone`, a wire format",
     ),

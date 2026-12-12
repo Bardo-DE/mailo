@@ -26,6 +26,8 @@ pub enum Drag {
     Idle,
     /// Pressed on a row; not moved far enough yet.
     Armed { thread: ThreadId, from: (f64, f64) },
+    /// Moved far enough: the conversation's subject and sender are being read for the ghost.
+    Reading { thread: ThreadId },
     /// Following the pointer.
     Live {
         thread: ThreadId,
@@ -94,22 +96,33 @@ pub fn moved(at: (f64, f64), held: bool) {
                 return;
             }
             let client = crate::live::client();
-            let Ok(loaded) = client.stored().thread(thread) else {
-                state.drag.set(Drag::Idle);
-                return;
-            };
-            let sender = loaded.summary.from.as_ref().map_or_else(
-                || mail_ui_model::copy::empty::NO_SENDER.to_owned(),
-                |from| from.name.clone().unwrap_or_else(|| from.email.to_string()),
-            );
-            state.drag.set(Drag::Live {
-                thread,
-                subject: loaded.summary.subject,
-                sender,
-                at,
-                target: None,
+            // Read off the frame; the drag goes live when the conversation is in.
+            state.drag.set(Drag::Reading { thread });
+            spawn(async move {
+                let read = client.stored().thread(thread).await;
+                // Let go or cancelled meanwhile: nothing is left to go live.
+                if !matches!(*state.drag.peek(), Drag::Reading { thread: reading } if reading == thread)
+                {
+                    return;
+                }
+                let Ok(loaded) = read else {
+                    state.drag.set(Drag::Idle);
+                    return;
+                };
+                let sender = loaded.summary.from.as_ref().map_or_else(
+                    || mail_ui_model::copy::empty::NO_SENDER.to_owned(),
+                    |from| from.name.clone().unwrap_or_else(|| from.email.to_string()),
+                );
+                state.drag.set(Drag::Live {
+                    thread,
+                    subject: loaded.summary.subject,
+                    sender,
+                    at,
+                    target: None,
+                });
             });
         }
+        Drag::Reading { .. } => {}
         Drag::Live { .. } => {
             if let Drag::Live { at: now, .. } = &mut *state.drag.write() {
                 *now = at;

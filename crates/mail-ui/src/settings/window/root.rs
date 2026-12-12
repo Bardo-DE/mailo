@@ -53,10 +53,9 @@ fn SettingsShell(slots: Slots) -> Element {
     let dirs = try_consume_context::<WindowDirs>();
     let asked = try_consume_context::<SettingsAsked>();
     let first = asked.as_ref().map(SettingsAsked::at).unwrap_or_default();
-    let shell = use_signal({
+    let mut shell = use_signal({
         let dirs = dirs.clone();
         move || {
-            let client = mail_ui_kit::live::client();
             Shell {
                 settings: Some(first.page()),
                 accounts_pane: first.pane(),
@@ -68,10 +67,25 @@ fn SettingsShell(slots: Slots) -> Element {
                     .as_ref()
                     .map(|dirs| mail_ui_kit::keymap::load(&dirs.config))
                     .unwrap_or_default(),
-                labels: client.query().known_labels(),
-                accounts: client.compose().sending_accounts(),
                 ..Shell::default()
             }
+        }
+    });
+    // The labels and the accounts that send, read once the window is up.
+    let held = use_resource(move || {
+        let client = mail_ui_kit::live::client();
+        async move {
+            (
+                client.query().known_labels().await,
+                client.compose().sending_accounts().await,
+            )
+        }
+    });
+    use_effect(move || {
+        if let Some((labels, accounts)) = held.read().clone() {
+            let mut write = shell.write();
+            write.labels = labels;
+            write.accounts = accounts;
         }
     });
     // Each place the main window asks for while this window is open.

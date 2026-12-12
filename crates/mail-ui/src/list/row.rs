@@ -162,8 +162,10 @@ pub fn ListRow(
             (
                 Check::On,
                 EventHandler::new(move |_: Check| {
-                    let client = mail_ui_kit::live::client();
-                    act_kind(&client, shell, id, OpKind::Unstar);
+                    spawn(async move {
+                        let client = mail_ui_kit::live::client();
+                        act_kind(&client, shell, id, OpKind::Unstar).await;
+                    });
                 }),
             )
         });
@@ -231,12 +233,14 @@ pub fn ListRow(
                             }
                         }
                         Opens::Draft(id) => {
-                            let client = mail_ui_kit::live::client();
-                            #[expect(
-                                clippy::let_underscore_must_use,
-                                reason = "a refusal is the composer's to say (`open_composer` logs it)"
-                            )]
-                            let _ = open_composer(&client, shell, Writes::Draft(id));
+                            spawn(async move {
+                                let client = mail_ui_kit::live::client();
+                                #[expect(
+                                    clippy::let_underscore_must_use,
+                                    reason = "a refusal is the composer's to say (`open_composer` logs it)"
+                                )]
+                                let _ = open_composer(&client, shell, Writes::Draft(id)).await;
+                            });
                         }
                     }
                 },
@@ -275,9 +279,10 @@ pub fn ListRow(
                                 }
                             }
                             // A refusal is said in the toast; the message stays as it was.
-                            (Pick::CancelSending, _, Some(draft))
-                                if draft_acts.is_some_and(|acts| acts.cancel_sending(shell, draft)) =>
-                            {
+                            (Pick::CancelSending, _, Some(draft)) => {
+                                if let Some(acts) = draft_acts {
+                                    acts.cancel_sending(shell, draft);
+                                }
                             }
                             // Not offered here: the reader's ⋯ holds them.
                             _ => {}

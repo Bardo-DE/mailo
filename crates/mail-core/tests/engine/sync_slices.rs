@@ -6,10 +6,12 @@
 
 use crate::fixture::{acct_account, inbox, now};
 use mail_core::engine::AccountEngine;
+use mail_core::fixtures::{in_read, seed};
+use mail_core::{Store, Topics};
 use mail_domain::*;
 use mail_proto::{Backend, IoReady, Progress, ProtoOutcome};
-use mail_store::{SqliteStore, Store};
 use std::sync::{Arc, Mutex, OnceLock};
+use tokio::sync::broadcast::{self, error::TryRecvError};
 use tokio_util::sync::CancellationToken;
 
 fn remote(uid: u32) -> RemoteRef {
@@ -34,9 +36,25 @@ struct Scripted {
     caps: AccountCaps,
     count: u32,
     asked: Asked,
-    store: Arc<OnceLock<Arc<SqliteStore>>>,
+    store: Arc<OnceLock<Arc<Store>>>,
     /// Stop the pass once this many slices have been asked for.
     stop_after: Option<(usize, CancellationToken)>,
+}
+
+impl Scripted {
+    /// How many messages the store holds at this instant.
+    ///
+    /// The backend is asked for a slice by a call that cannot wait, and what a person watching the
+    /// list would have seen is what the store holds as the slice is asked for, so the count is
+    /// read there, on a thread given up for it. Every test here runs on the multi-threaded runtime.
+    fn stored(&self) -> usize {
+        let store = self.store.get().unwrap().clone();
+        tokio::task::block_in_place(|| {
+            tokio::runtime::Handle::current()
+                .block_on(seed::message_ids(&store, &acct_account()))
+                .len()
+        })
+    }
 }
 
 impl Backend for Scripted {
@@ -68,7 +86,7 @@ impl Backend for Scripted {
                         other => panic!("{other:?}"),
                     })
                     .collect();
-                let stored = mail_store::testing::message_ids(self.store.get().unwrap()).len();
+                let stored = self.stored();
                 let mut asked = self.asked.lock().unwrap();
                 asked.push((uids.clone(), stored));
                 if let Some((n, tx)) = &self.stop_after
@@ -117,15 +135,15 @@ fn somewhere_to_connect() -> u16 {
 
 struct Fixture {
     engine: AccountEngine<Scripted>,
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
     asked: Asked,
     _dir: tempfile::TempDir,
 }
 
-fn fixture(count: u32, stop_after: Option<(usize, CancellationToken)>) -> Fixture {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Arc::new(SqliteStore::in_memory(dir.path()).unwrap());
-    mail_store::testing::seed_account(&store, acct_account(), "me@example.test");
+async fn fixture(count: u32, stop_after: Option<(usize, CancellationToken)>) -> Fixture {
+    let (dir, store) = seed::open().await;
+    let store = Arc::new(store);
+    seed::add(&store, &acct_account(), "me@example.test").await;
     let caps = AccountCaps {
         labels: ServerLabels::LocalOnly,
         threads: ServerThreads::Jwz,
@@ -187,14 +205,26 @@ fn fixture(count: u32, stop_after: Option<(usize, CancellationToken)>) -> Fixtur
     }
 }
 
-fn commits(heard: &std::sync::mpsc::Receiver<mail_store::Committed>) -> usize {
-    heard.try_iter().count()
+/// How many commits `heard` has been told of since it was last asked, a lapse counting as the
+/// commits it missed.
+fn commits(heard: &mut broadcast::Receiver<Topics>) -> usize {
+    std::iter::from_fn(|| match heard.try_recv() {
+        Ok(_) => Some(1),
+        Err(TryRecvError::Lagged(missed)) => Some(usize::try_from(missed).unwrap_or(usize::MAX)),
+        Err(TryRecvError::Empty | TryRecvError::Closed) => None,
+    })
+    .sum()
+}
+
+/// How many messages the store holds.
+async fn stored(store: &Store) -> usize {
+    seed::message_ids(store, &acct_account()).await.len()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn new_mail_lands_in_slices_newest_first() {
-    let mut it = fixture(120, None);
-    let heard = it.store.subscribe();
+    let mut it = fixture(120, None).await;
+    let mut heard = it.store.subscribe();
     let cancel = CancellationToken::new();
 
     let report = it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
@@ -214,16 +244,16 @@ async fn new_mail_lands_in_slices_newest_first() {
         [0, 25, 75],
         "each slice is kept before the next is asked for"
     );
-    assert_eq!(mail_store::testing::message_ids(&it.store).len(), 120);
+    assert_eq!(stored(&it.store).await, 120);
     assert!(
-        commits(&heard) >= 3,
+        commits(&mut heard) >= 3,
         "the store published a commit per slice, not one at the end"
     );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_few_new_messages_are_still_one_fetch_and_one_commit() {
-    let mut it = fixture(5, None);
+    let mut it = fixture(5, None).await;
     let cancel = CancellationToken::new();
     // The survey's own commit is not what is counted.
     it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
@@ -235,16 +265,21 @@ async fn a_few_new_messages_are_still_one_fetch_and_one_commit() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_stopped_pass_keeps_its_slices_and_the_next_one_finishes_the_rest() {
     let cancel = CancellationToken::new();
-    let mut it = fixture(120, Some((1, cancel.clone())));
+    let mut it = fixture(120, Some((1, cancel.clone()))).await;
 
     it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
-    let kept = mail_store::testing::message_ids(&it.store).len();
+    let kept = stored(&it.store).await;
     assert_eq!(
         kept, 25,
         "the slice asked for before the stop is kept, and no more"
     );
     assert_eq!(
-        it.store.held_through(&inbox()).unwrap(),
+        in_read!(it.store, |read| mail_store::sync::held_through(
+            &mut read,
+            &inbox()
+        )
+        .await
+        .unwrap()),
         None,
         "the mailbox is not marked fully held"
     );
@@ -252,7 +287,7 @@ async fn a_stopped_pass_keeps_its_slices_and_the_next_one_finishes_the_rest() {
     // The next pass fetches only what is missing.
     let cancel = CancellationToken::new();
     it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
-    assert_eq!(mail_store::testing::message_ids(&it.store).len(), 120);
+    assert_eq!(stored(&it.store).await, 120);
     let asked = it.asked.lock().unwrap();
     let again: usize = asked[1..].iter().map(|(uids, _)| uids.len()).sum();
     assert_eq!(again, 95, "nothing already stored is fetched again");

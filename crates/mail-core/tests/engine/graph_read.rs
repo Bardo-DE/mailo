@@ -13,11 +13,12 @@ use account_provider::{ClientEntry, Issuer, IssuerEndpoints};
 use base_time::UnixSeconds;
 use jiff::SignedDuration;
 use mail_core::engine::AccountEngine;
+use mail_core::fixtures::{in_read, in_write, seed};
 use mail_core::runtime::Searched;
 use mail_core::runtime::graph::read::{OverHttp, Reader};
 use mail_core::secrets::{Held, OAuthTokens};
+use mail_core::{Store, read};
 use mail_domain::*;
-use mail_store::{SqliteStore, Store};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -306,20 +307,20 @@ fn key(purpose: mail_core::secrets::Slot) -> mail_core::secrets::Entry {
 
 struct Account {
     engine: AccountEngine<OverHttp>,
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
     secrets: mail_core::secrets::Vault,
     _dir: tempfile::TempDir,
 }
 
-fn account(port: u16) -> Account {
-    account_with(port, caps())
+async fn account(port: u16) -> Account {
+    account_with(port, caps()).await
 }
 
 /// An engine as a pass makes one: a reader that knows nothing yet but `caps`.
 fn engine(
     port: u16,
     caps: AccountCaps,
-    store: &Arc<SqliteStore>,
+    store: &Arc<Store>,
     secrets: &mail_core::secrets::Vault,
 ) -> AccountEngine<OverHttp> {
     let reader = Reader::new(acct_account(), caps.clone())
@@ -335,10 +336,10 @@ fn engine(
     .with_graph_reader(reader)
 }
 
-fn account_with(port: u16, caps: AccountCaps) -> Account {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Arc::new(SqliteStore::in_memory(dir.path()).unwrap());
-    mail_store::testing::seed_account(&store, acct_account(), "me@example.test");
+async fn account_with(port: u16, caps: AccountCaps) -> Account {
+    let (dir, store) = seed::open().await;
+    let store = Arc::new(store);
+    seed::add(&store, &acct_account(), "me@example.test").await;
     let secrets: mail_core::secrets::Vault = mail_core::secrets::Vault::in_memory();
     for purpose in [
         mail_core::secrets::Slot::IncomingPassword,
@@ -364,14 +365,47 @@ fn account_with(port: u16, caps: AccountCaps) -> Account {
 }
 
 /// The message whose `Message-ID` is `<m{n}@example.test>`.
-fn held(store: &SqliteStore, n: u32) -> Option<Message> {
-    let id = store
-        .message_by_rfc_id(
-            acct_account(),
-            &mail_domain::RfcMessageId::parse(&format!("m{n}@example.test")).unwrap(),
-        )
-        .ok()??;
-    store.message(id).ok()
+async fn held(store: &Store, n: u32) -> Option<Message> {
+    let id = in_read!(store, |reader| mail_store::message::by_rfc_id(
+        &mut reader,
+        &acct_account(),
+        &mail_domain::RfcMessageId::parse(&format!("m{n}@example.test")).unwrap(),
+    )
+    .await
+    .unwrap())?;
+    in_read!(store, |reader| read::message(&mut reader, id)
+        .await
+        .unwrap())
+}
+
+/// Where the server holds `message`, as far as this client knows.
+async fn addresses(store: &Store, message: MessageId) -> Vec<RemoteRef> {
+    in_read!(store, |reader| mail_store::remote::addresses_of(
+        &mut reader,
+        message
+    )
+    .await
+    .unwrap())
+}
+
+/// The place kept for `mailbox`, if one is.
+async fn cursor(store: &Store, mailbox: &MailboxRef) -> Option<SyncCursor> {
+    in_read!(store, |reader| mail_store::sync::cursor(
+        &mut reader,
+        mailbox
+    )
+    .await
+    .unwrap())
+}
+
+/// What the store says of the account's server.
+async fn stored_caps(store: &Store) -> Option<AccountCaps> {
+    in_read!(store, |reader| mail_store::account::caps(
+        &mut reader,
+        &acct_account()
+    )
+    .await
+    .unwrap())
 }
 
 fn delta_requests(seen: &Seen) -> Vec<Request> {
@@ -435,7 +469,7 @@ fn inbox_script() -> Script {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn folders_are_listed_with_their_children_and_the_well_known_ones_get_roles() {
     let (port, seen) = serve(inbox_script()).await;
-    let mut it = account(port);
+    let mut it = account(port).await;
     let cancel = CancellationToken::new();
     let folders = it.engine.refresh_folders(&cancel, now()).await.unwrap();
 
@@ -456,10 +490,8 @@ async fn folders_are_listed_with_their_children_and_the_well_known_ones_get_role
     let sent = folders.iter().find(|f| f.path == "Sent Items").unwrap();
     assert_eq!(sent.special, Some(SpecialUse::Sent));
 
-    let caps: AccountCaps = it
-        .store
-        .account_caps(acct_account())
-        .unwrap()
+    let caps: AccountCaps = stored_caps(&it.store)
+        .await
         .expect("capabilities were written");
     assert_eq!(caps.folders.path(MailboxRole::Sent), Some("Sent Items"));
     assert_eq!(caps.folders.path(MailboxRole::Archive), Some("Archive"));
@@ -497,7 +529,7 @@ async fn the_inbox_is_listed_as_inbox_with_its_role_whatever_it_is_called() {
             .unwrap_or_else(|| status("404 Not Found", r#"{"error":{"code":"ErrorItemNotFound"}}"#))
     });
     let (port, _seen) = serve(script).await;
-    let mut it = account(port);
+    let mut it = account(port).await;
     let cancel = CancellationToken::new();
     let folders = it.engine.refresh_folders(&cancel, now()).await.unwrap();
 
@@ -517,10 +549,8 @@ async fn the_inbox_is_listed_as_inbox_with_its_role_whatever_it_is_called() {
         .expect("the sent folder");
     assert_eq!(sent.special, Some(SpecialUse::Sent));
 
-    let caps: AccountCaps = it
-        .store
-        .account_caps(acct_account())
-        .unwrap()
+    let caps: AccountCaps = stored_caps(&it.store)
+        .await
         .expect("capabilities were written");
     assert_eq!(caps.folders.path(MailboxRole::Inbox), Some("INBOX"));
     assert_eq!(
@@ -541,7 +571,7 @@ async fn a_graph_listing_with_no_inbox_is_an_error_and_nothing_is_kept() {
             .unwrap_or_else(|| status("404 Not Found", r#"{"error":{"code":"ErrorItemNotFound"}}"#))
     });
     let (port, _seen) = serve(script).await;
-    let mut it = account(port);
+    let mut it = account(port).await;
     let cancel = CancellationToken::new();
 
     let refused = it.engine.refresh_folders(&cancel, now()).await;
@@ -550,7 +580,13 @@ async fn a_graph_listing_with_no_inbox_is_an_error_and_nothing_is_kept() {
         "{refused:?}"
     );
     assert!(
-        it.store.folders(acct_account()).unwrap().is_empty(),
+        in_read!(it.store, |reader| mail_store::folder::list(
+            &mut reader,
+            &acct_account()
+        )
+        .await
+        .unwrap()
+        .is_empty()),
         "a listing with no inbox was kept"
     );
 }
@@ -568,12 +604,12 @@ async fn an_interval_stored_when_graph_polled_every_minute_is_asked_again_at_onc
         observed_at: now(),
         ..caps()
     };
-    let mut it = account_with(port, minute);
+    let mut it = account_with(port, minute).await;
     assert!(it.engine.caps_are_stale(now()), "a minute, for six folders");
     let cancel = CancellationToken::new();
     it.engine.refresh_caps(&cancel, now()).await.unwrap();
 
-    let stored: AccountCaps = it.store.account_caps(acct_account()).unwrap().unwrap();
+    let stored: AccountCaps = stored_caps(&it.store).await.unwrap();
     assert_eq!(
         stored.watch,
         WatchMode::Poll {
@@ -611,7 +647,7 @@ async fn a_pass_that_resumes_asks_only_its_delta_link() {
         }
     });
     let (port, seen) = serve(script).await;
-    let mut it = account(port);
+    let mut it = account(port).await;
     let cancel = CancellationToken::new();
     let projects = MailboxRef {
         account: acct_account(),
@@ -648,13 +684,13 @@ async fn a_pass_that_resumes_asks_only_its_delta_link() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_first_sync_follows_the_pages_and_keeps_the_delta_link() {
     let (port, seen) = serve(inbox_script()).await;
-    let mut it = account(port);
+    let mut it = account(port).await;
     let cancel = CancellationToken::new();
     let report = it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
 
     assert_eq!(report.headers_fetched, 3);
     assert_eq!(report.arrived.len(), 3);
-    let first = held(&it.store, 1).expect("message 1 is stored");
+    let first = held(&it.store, 1).await.expect("message 1 is stored");
     assert_eq!(first.subject, "message 1");
     assert_eq!(first.read, ReadState::Read, "the delta's isRead is applied");
     assert_eq!(
@@ -663,9 +699,9 @@ async fn a_first_sync_follows_the_pages_and_keeps_the_delta_link() {
         "headers first; bodies behind them"
     );
     assert_eq!(first.mailbox, MailboxRole::Inbox);
-    assert_eq!(held(&it.store, 2).unwrap().read, ReadState::Unread);
+    assert_eq!(held(&it.store, 2).await.unwrap().read, ReadState::Unread);
     assert_eq!(
-        it.store.cursor(&inbox()).unwrap(),
+        cursor(&it.store, &inbox()).await,
         Some(SyncCursor::Graph {
             delta_link: format!(
                 "{}/mailFolders/inbox/messages/delta?$deltatoken=d1",
@@ -701,13 +737,13 @@ async fn a_first_sync_follows_the_pages_and_keeps_the_delta_link() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_later_sync_takes_what_is_new_what_changed_and_what_left() {
     let (port, _seen) = serve(inbox_script()).await;
-    let mut it = account(port);
+    let mut it = account(port).await;
     let cancel = CancellationToken::new();
     it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
     let report = it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
 
     assert_eq!(report.headers_fetched, 1, "only message 4 is new");
-    let answer = held(&it.store, 4).expect("message 4 is stored");
+    let answer = held(&it.store, 4).await.expect("message 4 is stored");
     assert!(
         answer
             .in_reply_to
@@ -717,16 +753,16 @@ async fn a_later_sync_takes_what_is_new_what_changed_and_what_left() {
         answer.in_reply_to
     );
     assert_eq!(
-        held(&it.store, 2).unwrap().read,
+        held(&it.store, 2).await.unwrap().read,
         ReadState::Read,
         "read on another device"
     );
     assert!(
-        held(&it.store, 3).is_none(),
+        held(&it.store, 3).await.is_none(),
         "removed from the only folder that held it"
     );
     assert!(matches!(
-        it.store.cursor(&inbox()).unwrap(),
+        cursor(&it.store, &inbox()).await,
         Some(SyncCursor::Graph { delta_link }) if delta_link.ends_with("d2")
     ));
 
@@ -738,7 +774,7 @@ async fn a_later_sync_takes_what_is_new_what_changed_and_what_left() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn bodies_arrive_as_the_messages_own_mime_smallest_first() {
     let (port, seen) = serve(inbox_script()).await;
-    let mut it = account(port);
+    let mut it = account(port).await;
     let cancel = CancellationToken::new();
     it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
     let report = it
@@ -748,7 +784,7 @@ async fn bodies_arrive_as_the_messages_own_mime_smallest_first() {
         .unwrap();
     assert_eq!(report.bodies_fetched, 3);
 
-    let first = held(&it.store, 1).unwrap();
+    let first = held(&it.store, 1).await.unwrap();
     let Body::Present { text, .. } = &first.body else {
         panic!("{:?}", first.body)
     };
@@ -773,19 +809,21 @@ async fn bodies_arrive_as_the_messages_own_mime_smallest_first() {
 }
 
 /// Queue `intent` as the window would, with an empty undo.
-fn queue(store: &SqliteStore, intent: RemoteIntent) {
-    store
-        .enqueue(
-            acct_account(),
-            intent,
-            &Patch {
-                id: ChangeId::generate(),
-                changes: Vec::new(),
-            },
-            now(),
-        )
-        .unwrap()
-        .expect("queued");
+async fn queue(store: &Store, intent: RemoteIntent) {
+    in_write!(store, |write| mail_core::write::enqueue(
+        &mut write,
+        &acct_account(),
+        intent,
+        &Patch {
+            id: ChangeId::generate(),
+            changes: Vec::new(),
+        },
+        None,
+        now(),
+    )
+    .await
+    .unwrap()
+    .expect("queued"));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -797,10 +835,10 @@ async fn marking_read_here_patches_is_read_there() {
         inbox_script()(request, port)
     }))
     .await;
-    let mut it = account(port);
+    let mut it = account(port).await;
     let cancel = CancellationToken::new();
     it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
-    let message = held(&it.store, 2).unwrap();
+    let message = held(&it.store, 2).await.unwrap();
     queue(
         &it.store,
         RemoteIntent::SetFlags {
@@ -808,7 +846,8 @@ async fn marking_read_here_patches_is_read_there() {
             read: Some(ReadState::Read),
             star: Some(Star::Starred),
         },
-    );
+    )
+    .await;
     let drained = it.engine.drain_outbox(&cancel, now()).await.unwrap();
     assert_eq!(drained.outbox_settled, 1, "{:?}", drained.needs_attention);
 
@@ -843,18 +882,19 @@ async fn a_move_takes_the_new_id_graph_gives_the_message() {
         inbox_script()(request, port)
     }))
     .await;
-    let mut it = account(port);
+    let mut it = account(port).await;
     let cancel = CancellationToken::new();
     it.engine.refresh_folders(&cancel, now()).await.unwrap();
     it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
-    let message = held(&it.store, 2).unwrap();
+    let message = held(&it.store, 2).await.unwrap();
     queue(
         &it.store,
         RemoteIntent::SetMailbox {
             messages: vec![message.id],
             role: MailboxRole::Archive,
         },
-    );
+    )
+    .await;
     it.engine.drain_outbox(&cancel, now()).await.unwrap();
 
     let moved = seen
@@ -867,7 +907,7 @@ async fn a_move_takes_the_new_id_graph_gives_the_message() {
     assert_eq!(moved.path(), "/v1.0/me/messages/G2/move");
     assert_eq!(moved.json(), json!({ "destinationId": "archive" }));
     assert_eq!(
-        it.store.remotes_of(message.id).unwrap(),
+        addresses(&it.store, message.id).await,
         vec![RemoteRef::Graph {
             mailbox: "Archive".to_owned(),
             id: "G2-ARCHIVED".to_owned(),
@@ -883,7 +923,8 @@ async fn a_move_takes_the_new_id_graph_gives_the_message() {
             read: Some(ReadState::Read),
             star: None,
         },
-    );
+    )
+    .await;
     it.engine.drain_outbox(&cancel, now()).await.unwrap();
     let patched = seen
         .lock()
@@ -910,12 +951,12 @@ async fn a_copy_posts_the_copy_and_keeps_the_original_and_the_copy() {
         inbox_script()(request, port)
     }))
     .await;
-    let mut it = account(port);
+    let mut it = account(port).await;
     let cancel = CancellationToken::new();
     it.engine.refresh_folders(&cancel, now()).await.unwrap();
     it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
-    let message = held(&it.store, 2).unwrap();
-    let before = it.store.remotes_of(message.id).unwrap();
+    let message = held(&it.store, 2).await.unwrap();
+    let before = addresses(&it.store, message.id).await;
     let projects = Label {
         id: LabelId::generate(),
         account: acct_account(),
@@ -923,23 +964,25 @@ async fn a_copy_posts_the_copy_and_keeps_the_original_and_the_copy() {
         color: None,
         origin: LabelOrigin::Provider,
     };
-    it.store
-        .apply(
-            acct_account(),
-            &Patch {
-                id: ChangeId::generate(),
-                changes: vec![Change::LabelUpsert(projects.clone())],
-            },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
+    in_write!(it.store, |write| mail_core::write::apply(
+        &mut write,
+        &acct_account(),
+        &Patch {
+            id: ChangeId::generate(),
+            changes: vec![Change::LabelUpsert(projects.clone())],
+        },
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap());
     queue(
         &it.store,
         RemoteIntent::Copy {
             messages: vec![message.id],
             label: projects.id,
         },
-    );
+    )
+    .await;
     let drained = it.engine.drain_outbox(&cancel, now()).await.unwrap();
     assert_eq!(drained.outbox_settled, 1, "{:?}", drained.needs_attention);
 
@@ -958,7 +1001,7 @@ async fn a_copy_posts_the_copy_and_keeps_the_original_and_the_copy() {
         mailbox: "Projects".to_owned(),
         id: "G2-COPY".to_owned(),
     });
-    let mut after = it.store.remotes_of(message.id).unwrap();
+    let mut after = addresses(&it.store, message.id).await;
     after.sort_by_key(|r| format!("{r:?}"));
     want.sort_by_key(|r| format!("{r:?}"));
     assert_eq!(after, want, "the original and its copy, one message");
@@ -992,11 +1035,11 @@ async fn a_second_move_queued_before_the_first_went_uses_the_id_the_first_return
         inbox_script()(request, port)
     }))
     .await;
-    let mut it = account(port);
+    let mut it = account(port).await;
     let cancel = CancellationToken::new();
     it.engine.refresh_folders(&cancel, now()).await.unwrap();
     it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
-    let message = held(&it.store, 2).unwrap();
+    let message = held(&it.store, 2).await.unwrap();
     for role in [MailboxRole::Archive, MailboxRole::Trash] {
         queue(
             &it.store,
@@ -1004,7 +1047,8 @@ async fn a_second_move_queued_before_the_first_went_uses_the_id_the_first_return
                 messages: vec![message.id],
                 role,
             },
-        );
+        )
+        .await;
     }
     let drained = it.engine.drain_outbox(&cancel, now()).await.unwrap();
     assert_eq!(drained.outbox_settled, 2, "{:?}", drained.needs_attention);
@@ -1025,11 +1069,11 @@ async fn a_second_move_queued_before_the_first_went_uses_the_id_the_first_return
     );
     assert!(
         matches!(
-            it.store.remotes_of(message.id).unwrap().as_slice(),
+            addresses(&it.store, message.id).await.as_slice(),
             [RemoteRef::Graph { id, .. }] if id == "G2-TRASHED"
         ),
         "{:?}",
-        it.store.remotes_of(message.id)
+        addresses(&it.store, message.id).await
     );
 }
 
@@ -1047,7 +1091,7 @@ async fn throttling_waits_as_long_as_graph_asks() {
         inbox_script()(request, port)
     }))
     .await;
-    let mut it = account(port);
+    let mut it = account(port).await;
     let cancel = CancellationToken::new();
     let e = it
         .engine
@@ -1056,7 +1100,7 @@ async fn throttling_waits_as_long_as_graph_asks() {
         .expect_err("throttled");
     assert_eq!(e.retry(), Retry::After(std::time::Duration::from_secs(7)));
     assert!(e.to_string().contains("ApplicationThrottled"), "{e}");
-    assert_eq!(it.store.cursor(&inbox()).unwrap(), None, "no place kept");
+    assert_eq!(cursor(&it.store, &inbox()).await, None, "no place kept");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1084,7 +1128,7 @@ async fn a_refused_token_is_renewed_once_with_both_graph_permissions() {
         }),
         ..mail_core::secrets::clients::entry(Issuer::Microsoft, "client-id", None)
     };
-    let it = account(port);
+    let it = account(port).await;
     let renewal = OAuthTokens::new(
         acct_account(),
         &plan(),
@@ -1128,16 +1172,16 @@ async fn a_refused_token_is_renewed_once_with_both_graph_permissions() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn expunging_in_general_is_refused() {
     let (port, seen) = serve(inbox_script()).await;
-    let mut it = account(port);
+    let mut it = account(port).await;
     let cancel = CancellationToken::new();
     it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
-    let message = held(&it.store, 1).unwrap();
+    let message = held(&it.store, 1).await.unwrap();
     // No intent produces an expunge for an account that forbids it; ask the reader directly.
     let mut reader = Reader::new(acct_account(), caps()).unwrap().at(me(port));
     let e = reader
         .run(
             ProtoOp::Expunge {
-                remotes: it.store.remotes_of(message.id).unwrap(),
+                remotes: addresses(&it.store, message.id).await,
             },
             "graph-token",
             None,
@@ -1292,7 +1336,7 @@ fn searches(seen: &Seen) -> Vec<Request> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_search_of_the_server_is_a_search_query_whose_hits_are_kept_as_headers_once() {
     let (port, seen) = serve(search_script()).await;
-    let mut it = account(port);
+    let mut it = account(port).await;
     let words = Filter::And(vec![
         Filter::From(TextMatch::Contains("ada".to_owned())),
         Filter::Text(TextMatch::Contains("message".to_owned())),
@@ -1314,7 +1358,7 @@ async fn a_search_of_the_server_is_a_search_query_whose_hits_are_kept_as_headers
     assert!(query.contains("%24top=50"), "{query}");
     assert_eq!(asked[0].header("authorization"), Some("Bearer graph-token"));
 
-    let seven = held(&it.store, 7).unwrap();
+    let seven = held(&it.store, 7).await.unwrap();
     assert_eq!(
         seven.body,
         Body::Absent,
@@ -1323,16 +1367,21 @@ async fn a_search_of_the_server_is_a_search_query_whose_hits_are_kept_as_headers
     assert_eq!(seven.subject, "message 7");
     assert_eq!(seven.read, ReadState::Read);
     assert_eq!(
-        it.store.remotes_of(seven.id).unwrap(),
+        addresses(&it.store, seven.id).await,
         vec![graph_at("Archive", "S7")],
         "kept under the folder Graph says it is in"
     );
     assert!(
-        held(&it.store, 8).is_none(),
+        held(&it.store, 8).await.is_none(),
         "a hidden folder's message stays there"
     );
     assert_eq!(
-        it.store.found_in(&[seven.thread]).unwrap(),
+        in_read!(it.store, |reader| mail_store::message::found_in(
+            &mut reader,
+            &[seven.thread]
+        )
+        .await
+        .unwrap()),
         vec![seven.thread]
     );
     assert!(
@@ -1348,13 +1397,13 @@ async fn a_search_of_the_server_is_a_search_query_whose_hits_are_kept_as_headers
         panic!("the search was not asked");
     };
     assert_eq!((again.messages, again.fetched), (hits.messages, 0));
-    assert_eq!(it.store.count(&Filter::All, now()).unwrap(), 1);
+    assert_eq!(seed::count(&it.store, seed::Table::Message).await, 1);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn state_alone_is_a_filter_and_state_with_words_is_not_asked() {
     let (port, seen) = serve(search_script()).await;
-    let mut it = account(port);
+    let mut it = account(port).await;
     let unread = Filter::Read(ReadState::Unread);
     assert!(matches!(
         it.engine.search_graph(&unread, now()).await.unwrap(),

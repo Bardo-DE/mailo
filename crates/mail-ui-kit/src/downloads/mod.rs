@@ -131,8 +131,9 @@ impl Saving {
 }
 
 /// The message a saved file came out of, as the list names it; `None` when it is not stored.
-pub fn origin(client: &Client, message: MessageId) -> Option<Origin> {
-    client.stored().message(message).ok().map(|m| Origin {
+pub async fn origin(client: &Client, message: MessageId) -> Option<Origin> {
+    // A message that cannot be read is not stored here, as the doc says.
+    client.stored().message(message).await.ok().map(|m| Origin {
         thread: m.thread,
         subject: m.subject,
     })

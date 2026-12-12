@@ -5,10 +5,10 @@
 
 use super::act::Thread;
 use super::token::Token;
-use super::{Provider, outcome};
+use super::{Provider, failed, outcome};
 use crate::intents::wire::{AppRefusal, EntityId, Invocation, Outcome, Target, UndoFault};
 use jiff::tz::TimeZone;
-use mail_core::{SqliteStore, Store};
+use mail_core::Store;
 use mail_domain::{LabelId, Membership, Op, Snooze, Star, ThreadId};
 use mail_logic::undo::Undo;
 
@@ -27,8 +27,10 @@ pub(super) fn threads_of(invocation: &Invocation) -> Result<Vec<(EntityId, Threa
 }
 
 /// The label called `name`: exactly one, or why not.
-fn label_named(store: &SqliteStore, name: &str) -> Result<LabelId, AppRefusal> {
-    let found = mail_logic::query::named(&mail_core::query::known_labels(store))(name);
+async fn label_named(store: &Store, name: &str) -> Result<LabelId, AppRefusal> {
+    let mut read = store.read().await.map_err(failed)?;
+    let labels = mail_core::query::known_labels(&mut read).await;
+    let found = mail_logic::query::named(&labels)(name);
     match found.as_slice() {
         [one] => Ok(*one),
         [] => Err(AppRefusal::Failed(format!(
@@ -41,7 +43,7 @@ fn label_named(store: &SqliteStore, name: &str) -> Result<LabelId, AppRefusal> {
 }
 
 /// The operation `kind` means, with its argument read from the invocation.
-fn op_of(store: &SqliteStore, kind: Thread, invocation: &Invocation) -> Result<Op, AppRefusal> {
+async fn op_of(store: &Store, kind: Thread, invocation: &Invocation) -> Result<Op, AppRefusal> {
     let missing = |param: &str| AppRefusal::NeedsParam {
         param: param.to_owned(),
         options: Vec::new(),
@@ -56,7 +58,7 @@ fn op_of(store: &SqliteStore, kind: Thread, invocation: &Invocation) -> Result<O
                 Thread::Unlabel => Membership::Out,
                 _ => Membership::In,
             };
-            Ok(Op::Label(label_named(store, name)?, membership))
+            Ok(Op::Label(label_named(store, name).await?, membership))
         }
         Thread::Snooze => {
             let at = invocation
@@ -73,27 +75,32 @@ fn op_of(store: &SqliteStore, kind: Thread, invocation: &Invocation) -> Result<O
 impl Provider {
     /// Do `kind` to every conversation the invocation names, or to none of them: a part that
     /// cannot be done puts back the ones before it. What was done is one entry on the undo stack.
-    pub(super) fn on_threads(
+    pub(super) async fn on_threads(
         &self,
         kind: Thread,
         invocation: &Invocation,
     ) -> Result<Outcome, AppRefusal> {
         let named = threads_of(invocation)?;
-        let op = op_of(&self.store, kind, invocation)?;
+        let op = op_of(&self.store, kind, invocation).await?;
         // Asked of every one first, so that a name that is gone refuses before anything changes.
-        if let Some((id, _)) = named
-            .iter()
-            .find(|(_, thread)| self.store.thread(*thread).is_err())
-        {
-            return Err(AppRefusal::NotFound(id.clone()));
+        let mut read = self.store.read().await.map_err(failed)?;
+        for (id, thread) in &named {
+            if mail_core::read::thread(&mut read, *thread)
+                .await
+                .map_err(failed)?
+                .is_none()
+            {
+                return Err(AppRefusal::NotFound(id.clone()));
+            }
         }
+        drop(read);
         let mut done: Vec<Undo> = Vec::new();
         for (id, thread) in &named {
-            match mail_core::act::perform(&self.store, *thread, op.clone()) {
+            match mail_core::act::perform(&self.store, *thread, op.clone()).await {
                 Some(undo) => done.push(undo),
                 None => {
                     for part in done.iter().rev() {
-                        let _ = mail_core::act::take_back(&self.store, part);
+                        mail_core::act::take_back(&self.store, part).await;
                     }
                     return Err(AppRefusal::Stale(id.clone()));
                 }
@@ -115,23 +122,29 @@ impl Provider {
 
     /// Take back one entry of the stack: every part, newest first. A part that is refused goes
     /// back on the stack as an entry of its own.
-    pub(super) fn take_back_stack(
+    pub(super) async fn take_back_stack(
         &self,
         handle: mail_logic::undo::UndoHandle,
     ) -> Result<(), UndoFault> {
-        let mut stack = self
+        let parts = self
             .stack
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let parts = stack.take(handle).ok_or(UndoFault::Gone)?;
-        let (_, refused): (Vec<Undo>, Vec<Undo>) = parts
-            .into_iter()
-            .rev()
-            .partition(|part| mail_core::act::take_back(&self.store, part));
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take(handle)
+            .ok_or(UndoFault::Gone)?;
+        let mut refused: Vec<Undo> = Vec::new();
+        for part in parts.into_iter().rev() {
+            if !mail_core::act::take_back(&self.store, &part).await {
+                refused.push(part);
+            }
+        }
         if refused.is_empty() {
             return Ok(());
         }
-        stack.push_all(refused.into_iter().rev().collect());
+        self.stack
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push_all(refused.into_iter().rev().collect());
         Err(UndoFault::Conflict)
     }
 }

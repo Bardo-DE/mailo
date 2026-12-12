@@ -142,12 +142,15 @@ impl Command for Compose {
     }
 
     fn run(&self, acts: Acts) {
-        let client = mail_ui_kit::live::client();
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "a refusal is the composer's to say (`open_composer` logs it)"
-        )]
-        let _ = open_composer(&client, acts.shell, Writes::New);
+        let shell = acts.shell;
+        spawn(async move {
+            let client = mail_ui_kit::live::client();
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "a refusal is the composer's to say (`open_composer` logs it)"
+            )]
+            let _ = open_composer(&client, shell, Writes::New).await;
+        });
         close(acts.shell);
     }
 }
@@ -237,11 +240,13 @@ impl Command for ForwardAttached {
             tell(toasts::OPEN_ONE_TO_FORWARD.to_owned(), Follow::Nothing);
             return;
         };
-        let client = mail_ui_kit::live::client();
         let writes = Writes::answering(&shell.peek(), open, Composes::ForwardAttached);
-        if let Err(why) = open_composer(&client, shell, writes) {
-            tell(toasts::not_forwarded_as_attachment(&why), Follow::Nothing);
-        }
+        spawn(async move {
+            let client = mail_ui_kit::live::client();
+            if let Err(why) = open_composer(&client, shell, writes).await {
+                tell(toasts::not_forwarded_as_attachment(&why), Follow::Nothing);
+            }
+        });
     }
 }
 
@@ -352,8 +357,10 @@ impl Command for ApplyRules {
             );
             return;
         }
-        let client = mail_ui_kit::live::client();
-        crate::ui::rules::apply::apply_or_ask(&client, shell, targets);
+        spawn(async move {
+            let client = mail_ui_kit::live::client();
+            crate::ui::rules::apply::apply_or_ask(&client, shell, targets).await;
+        });
     }
 }
 

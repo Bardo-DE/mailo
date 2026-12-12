@@ -12,11 +12,12 @@ use account_core::Credential;
 use account_core::SecretText;
 use jiff::Timestamp;
 use jmap_fake::{Fake, PASSWORD, USER};
+use mail_core::Store;
+use mail_core::fixtures::{in_read, in_write, seed};
 use mail_core::runtime::{JmapEngine, Searched, SyncReport, Woke};
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
-use mail_store::{SqliteStore, Store};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -39,17 +40,27 @@ fn raw(n: u32, subject: &str, body: &str) -> Vec<u8> {
 
 struct Setup {
     fake: Fake,
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
     engine: JmapEngine,
     _dir: tempfile::TempDir,
 }
 
 async fn setup() -> Setup {
     let fake = jmap_fake::start().await;
-    let dir = tempfile::tempdir().unwrap();
-    let store = Arc::new(SqliteStore::in_memory(dir.path()).unwrap());
+    let (dir, store) = seed::open().await;
+    let store = Arc::new(store);
     let preset = presets::jmap(USER, fake.session_url().parse().unwrap(), HttpAuth::Basic);
-    mail_store::testing::seed_account_plan(&store, acct_account(), USER, &preset.plan, Some(now()));
+    in_write!(store, |write| mail_store::account::put(
+        &mut write,
+        &mail_store::account::NewAccount {
+            id: &acct_account(),
+            plan: &preset.plan,
+            caps: None,
+            at: now(),
+        },
+    )
+    .await
+    .unwrap());
     let secrets: mail_core::secrets::Vault = mail_core::secrets::Vault::in_memory();
     for purpose in [
         mail_core::secrets::Slot::IncomingPassword,
@@ -95,13 +106,8 @@ async fn pass_calling_arrivals_junk(setup: &mut Setup) -> SyncReport {
         .unwrap();
     let caps = midway.caps.clone().expect("the mailboxes are known by now");
     for id in &midway.report.arrived {
-        let message = setup.store.message(*id).unwrap();
-        let thread = setup.store.thread(message.thread).unwrap();
-        let messages: Vec<Message> = thread
-            .messages
-            .iter()
-            .map(|id| setup.store.message(*id).unwrap())
-            .collect();
+        let message = message(&setup.store, *id).await;
+        let (thread, messages) = conversation(&setup.store, message.thread).await;
         let applied = Op::Spam.apply(
             &Target::Messages(vec![message.id]),
             &thread,
@@ -109,34 +115,122 @@ async fn pass_calling_arrivals_junk(setup: &mut Setup) -> SyncReport {
             &caps,
             now(),
         );
-        setup
-            .store
-            .commit(&applied.into_commit(message.account.clone(), now(), true))
-            .unwrap();
+        in_write!(setup.store, |write| mail_core::write::commit(
+            &mut write,
+            &applied.into_commit(message.account.clone(), now(), true)
+        )
+        .await
+        .unwrap());
     }
     let report = setup.engine.outbox(&cancel, now(), midway).await;
     assert!(report.needs_attention.is_empty(), "{report:?}");
     report
 }
 
+/// The message `id`, as the store holds it.
+async fn message(store: &Store, id: MessageId) -> Message {
+    in_read!(store, |read| mail_core::read::message(&mut read, id)
+        .await
+        .unwrap()
+        .unwrap())
+}
+
+/// The conversation `thread`: it, and its messages, oldest first.
+async fn conversation(store: &Store, thread: ThreadId) -> (Thread, Vec<Message>) {
+    in_read!(store, |read| {
+        let thread = mail_core::read::thread(&mut read, thread)
+            .await
+            .unwrap()
+            .unwrap();
+        let mut messages = Vec::new();
+        for id in &thread.messages {
+            messages.extend(mail_core::read::message(&mut read, *id).await.unwrap());
+        }
+        (thread, messages)
+    })
+}
+
 /// The seeded message `n`, as the store holds it.
-fn held(store: &SqliteStore, n: u32) -> Option<Message> {
-    by_message_id(store, &format!("m{n}@example.test"))
+async fn held(store: &Store, n: u32) -> Option<Message> {
+    by_message_id(store, &format!("m{n}@example.test")).await
 }
 
 /// The message with this `Message-ID`, as the store holds it.
-fn by_message_id(store: &SqliteStore, rfc_id: &str) -> Option<Message> {
-    let id = store
-        .message_by_rfc_id(
-            acct_account(),
-            &mail_domain::RfcMessageId::parse(rfc_id).unwrap(),
-        )
-        .unwrap()?;
-    Some(store.message(id).unwrap())
+async fn by_message_id(store: &Store, rfc_id: &str) -> Option<Message> {
+    let id = in_read!(store, |read| mail_store::message::by_rfc_id(
+        &mut read,
+        &acct_account(),
+        &mail_domain::RfcMessageId::parse(rfc_id).unwrap(),
+    )
+    .await
+    .unwrap())?;
+    Some(message(store, id).await)
 }
 
-fn label_names(store: &SqliteStore, message: &Message) -> Vec<String> {
-    let known = store.labels(message.account.clone()).unwrap();
+/// How many conversations the store holds, of every account.
+async fn held_count(store: &Store) -> u64 {
+    let everywhere = mail_store::thread::Scope {
+        account: None,
+        place: mail_store::thread::Place::Everywhere,
+    };
+    in_read!(store, |read| mail_store::filter::count(
+        &mut read,
+        &Filter::All,
+        &everywhere,
+        now()
+    )
+    .await
+    .unwrap())
+}
+
+/// `patch`, written.
+async fn apply(store: &Store, patch: &Patch) {
+    in_write!(store, |write| mail_core::write::apply(
+        &mut write,
+        &acct_account(),
+        patch,
+        jiff::Timestamp::now()
+    )
+    .await
+    .unwrap());
+}
+
+/// `intent`, queued with `undo` to put back what it changed.
+async fn enqueue(store: &Store, intent: RemoteIntent, undo: &Patch) -> Option<OutboxId> {
+    in_write!(store, |write| mail_core::write::enqueue(
+        &mut write,
+        &acct_account(),
+        intent,
+        undo,
+        None,
+        now()
+    )
+    .await
+    .unwrap())
+}
+
+/// The blob of `bytes`, stored.
+async fn blob(store: &Store, bytes: &[u8]) -> BlobHash {
+    in_write!(store, |write| mail_store::blob::put(&mut write, bytes)
+        .await
+        .unwrap())
+}
+
+/// No changes: the undo of work that changed nothing here.
+fn nothing() -> Patch {
+    Patch {
+        id: ChangeId::generate(),
+        changes: vec![],
+    }
+}
+
+async fn label_names(store: &Store, message: &Message) -> Vec<String> {
+    let known = in_read!(store, |read| mail_store::label::list(
+        &mut read,
+        &message.account
+    )
+    .await
+    .unwrap());
     message
         .labels
         .iter()
@@ -190,9 +284,9 @@ async fn a_first_sync_fetches_headers_then_bodies_and_files_by_mailbox() {
     // Three followed emails; the draft is not synced, as an IMAP Drafts folder is not.
     assert_eq!((report.headers_fetched, report.bodies_fetched), (3, 3));
     assert_eq!(report.arrived.len(), 3);
-    assert!(held(&s.store, 4).is_none());
+    assert!(held(&s.store, 4).await.is_none());
 
-    let hello = held(&s.store, 1).unwrap();
+    let hello = held(&s.store, 1).await.unwrap();
     assert_eq!(hello.mailbox, MailboxRole::Inbox);
     assert_eq!(
         (hello.read, hello.star),
@@ -200,14 +294,22 @@ async fn a_first_sync_fetches_headers_then_bodies_and_files_by_mailbox() {
     );
     // The body is the message's own text, from the downloaded RFC 5322 bytes.
     assert!(matches!(&hello.body, Body::Present { text: Some(t), .. } if t.contains("pelicans")));
-    let lunch = held(&s.store, 2).unwrap();
+    let lunch = held(&s.store, 2).await.unwrap();
     assert_eq!((lunch.read, lunch.star), (ReadState::Read, Star::Starred));
-    let report_ = held(&s.store, 3).unwrap();
+    let report_ = held(&s.store, 3).await.unwrap();
     assert_eq!(report_.mailbox, MailboxRole::Archive);
-    assert_eq!(label_names(&s.store, &report_), vec!["Work".to_owned()]);
+    assert_eq!(
+        label_names(&s.store, &report_).await,
+        vec!["Work".to_owned()]
+    );
 
     // The mailboxes became folders, the roles capabilities, and push was noticed.
-    let folders = s.store.folders(acct_account()).unwrap();
+    let folders = in_read!(s.store, |read| mail_store::folder::list(
+        &mut read,
+        &acct_account()
+    )
+    .await
+    .unwrap());
     assert!(folders.iter().any(|f| f.path == "Work"));
     assert!(s.engine.pushes());
     // Paged listing (the fake pages by two) and chunked gets (two per get) both happened.
@@ -218,8 +320,14 @@ async fn a_first_sync_fetches_headers_then_bodies_and_files_by_mailbox() {
             .iter()
             .all(|a| a["ids"].as_array().is_none_or(|ids| ids.len() <= 2))
     );
+    let cursor = in_read!(s.store, |read| mail_store::sync::cursor(
+        &mut read,
+        &s.engine.mailbox()
+    )
+    .await
+    .unwrap());
     assert_eq!(
-        s.store.cursor(&s.engine.mailbox()).unwrap(),
+        cursor,
         Some(SyncCursor::Jmap {
             email_state: s.fake.state.lock().unwrap().email_state(),
             mailbox_state: "m1".to_owned()
@@ -239,7 +347,7 @@ async fn what_the_pass_is_told_arrived_can_be_acted_on_before_the_outbox_drains(
     );
     assert_eq!(report.outbox_settled, 3, "the moves left in the same pass");
     for (n, id) in [(1, &ids[0]), (2, &ids[1])] {
-        assert_eq!(held(&s.store, n).unwrap().mailbox, MailboxRole::Spam);
+        assert_eq!(held(&s.store, n).await.unwrap().mailbox, MailboxRole::Spam);
         let in_boxes = s
             .fake
             .state
@@ -275,10 +383,13 @@ async fn a_later_sync_asks_what_changed_and_lists_nothing() {
     }
     let report = pass(&mut s).await;
     assert_eq!((report.headers_fetched, report.bodies_fetched), (1, 1));
-    assert_eq!(held(&s.store, 1).unwrap().read, ReadState::Read);
-    assert_eq!(held(&s.store, 2).unwrap().mailbox, MailboxRole::Archive);
-    assert!(held(&s.store, 3).is_none());
-    assert_eq!(held(&s.store, 5).unwrap().mailbox, MailboxRole::Inbox);
+    assert_eq!(held(&s.store, 1).await.unwrap().read, ReadState::Read);
+    assert_eq!(
+        held(&s.store, 2).await.unwrap().mailbox,
+        MailboxRole::Archive
+    );
+    assert!(held(&s.store, 3).await.is_none());
+    assert_eq!(held(&s.store, 5).await.unwrap().mailbox, MailboxRole::Inbox);
     // `Email/changes` answered it; the only query was the count, which lists no ids.
     assert!(!s.fake.calls("Email/changes").is_empty());
     assert_eq!(listings(&s.fake), listings_before);
@@ -297,32 +408,28 @@ async fn a_flag_changed_here_reaches_the_server_as_a_patch() {
     let mut s = setup().await;
     let ids = seed(&s.fake);
     pass(&mut s).await;
-    let hello = held(&s.store, 1).unwrap();
-    s.store
-        .apply(
-            acct_account(),
-            &Patch {
-                id: ChangeId::generate(),
-                changes: vec![Change::MessageStar(hello.id, Star::Starred)],
-            },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
-    s.store
-        .enqueue(
-            acct_account(),
-            RemoteIntent::SetFlags {
-                messages: vec![hello.id],
-                read: None,
-                star: Some(Star::Starred),
-            },
-            &Patch {
-                id: ChangeId::generate(),
-                changes: vec![Change::MessageStar(hello.id, Star::Unstarred)],
-            },
-            now(),
-        )
-        .unwrap();
+    let hello = held(&s.store, 1).await.unwrap();
+    apply(
+        &s.store,
+        &Patch {
+            id: ChangeId::generate(),
+            changes: vec![Change::MessageStar(hello.id, Star::Starred)],
+        },
+    )
+    .await;
+    enqueue(
+        &s.store,
+        RemoteIntent::SetFlags {
+            messages: vec![hello.id],
+            read: None,
+            star: Some(Star::Starred),
+        },
+        &Patch {
+            id: ChangeId::generate(),
+            changes: vec![Change::MessageStar(hello.id, Star::Unstarred)],
+        },
+    )
+    .await;
     let report = pass(&mut s).await;
     assert_eq!(report.outbox_settled, 1);
     let sets = s.fake.calls("Email/set");
@@ -347,7 +454,7 @@ async fn a_flag_changed_here_reaches_the_server_as_a_patch() {
     assert!(keywords.contains(&"$flagged".to_owned()));
     // And the next pass leaves it starred rather than undoing it.
     pass(&mut s).await;
-    assert_eq!(held(&s.store, 1).unwrap().star, Star::Starred);
+    assert_eq!(held(&s.store, 1).await.unwrap().star, Star::Starred);
 }
 
 /// A copy within one account is the same email in one more mailbox: the target added to its
@@ -357,16 +464,18 @@ async fn a_copy_to_a_folder_adds_the_mailbox_and_keeps_the_rest() {
     let mut s = setup().await;
     let ids = seed(&s.fake);
     pass(&mut s).await;
-    let hello = held(&s.store, 1).unwrap();
-    let work = s
-        .store
-        .labels(acct_account())
-        .unwrap()
-        .into_iter()
-        .find(|l| l.name == "Work")
-        .expect("the Work mailbox, as a label")
-        .id;
-    let thread = s.store.thread(hello.thread).unwrap();
+    let hello = held(&s.store, 1).await.unwrap();
+    let work = in_read!(s.store, |read| mail_store::label::list(
+        &mut read,
+        &acct_account()
+    )
+    .await
+    .unwrap())
+    .into_iter()
+    .find(|l| l.name == "Work")
+    .expect("the Work mailbox, as a label")
+    .id;
+    let (thread, _) = conversation(&s.store, hello.thread).await;
     let caps = AccountCaps {
         archive: ArchiveMeans::DropInbox,
         ..presets::jmap(
@@ -383,18 +492,14 @@ async fn a_copy_to_a_folder_adds_the_mailbox_and_keeps_the_rest() {
         &caps,
         now(),
     );
-    s.store
-        .apply(acct_account(), &applied.forward, jiff::Timestamp::now())
-        .unwrap();
-    s.store
-        .enqueue(
-            acct_account(),
-            applied.remote.expect("a copy the server is told of"),
-            &applied.inverse,
-            now(),
-        )
-        .unwrap();
-    let held_before = s.store.count(&Filter::All, now()).unwrap();
+    apply(&s.store, &applied.forward).await;
+    enqueue(
+        &s.store,
+        applied.remote.expect("a copy the server is told of"),
+        &applied.inverse,
+    )
+    .await;
+    let held_before = held_count(&s.store).await;
 
     let report = pass(&mut s).await;
     assert_eq!(report.outbox_settled, 1);
@@ -420,10 +525,10 @@ async fn a_copy_to_a_folder_adds_the_mailbox_and_keeps_the_rest() {
     assert_eq!(on_server, ["mbI", "mbW"]);
     // The sync after it reads both mailboxes back and holds one message, in the inbox and Work.
     pass(&mut s).await;
-    assert_eq!(s.store.count(&Filter::All, now()).unwrap(), held_before);
-    let hello = held(&s.store, 1).unwrap();
+    assert_eq!(held_count(&s.store).await, held_before);
+    let hello = held(&s.store, 1).await.unwrap();
     assert_eq!(hello.mailbox, MailboxRole::Inbox);
-    assert_eq!(label_names(&s.store, &hello), ["Work"]);
+    assert_eq!(label_names(&s.store, &hello).await, ["Work"]);
 }
 
 #[tokio::test]
@@ -435,27 +540,22 @@ async fn a_send_is_imported_submitted_with_every_recipient_and_filed_in_sent() {
         "From: {USER}\r\nTo: ada@example.test\r\nSubject: Minutes\r\n\
          Message-ID: <sent1@example.test>\r\nDate: Mon, 01 Sep 2026 10:00:00 +0000\r\n\r\nhere\r\n"
     );
-    let blob = s.store.blobs().put(frozen.as_bytes()).unwrap();
-    s.store
-        .enqueue(
-            acct_account(),
-            RemoteIntent::Send {
-                draft: DraftId::generate(),
-                raw: blob,
-                mail_from: USER.to_owned(),
-                rcpt_to: vec![
-                    "ada@example.test".to_owned(),
-                    "blind@example.test".to_owned(),
-                ],
-                delivery: mail_domain::DeliveryReport::Unrequested,
-            },
-            &Patch {
-                id: ChangeId::generate(),
-                changes: vec![],
-            },
-            now(),
-        )
-        .unwrap();
+    let raw = blob(&s.store, frozen.as_bytes()).await;
+    enqueue(
+        &s.store,
+        RemoteIntent::Send {
+            draft: DraftId::generate(),
+            raw,
+            mail_from: USER.to_owned(),
+            rcpt_to: vec![
+                "ada@example.test".to_owned(),
+                "blind@example.test".to_owned(),
+            ],
+            delivery: mail_domain::DeliveryReport::Unrequested,
+        },
+        &nothing(),
+    )
+    .await;
     let report = pass(&mut s).await;
     assert_eq!(report.submitted, 1);
     // What went up is the frozen message — sealed, where compose sealed it — with only its
@@ -499,7 +599,9 @@ async fn a_send_is_imported_submitted_with_every_recipient_and_filed_in_sent() {
     // The next pass brings the sent copy in, filed as Sent.
     pass(&mut s).await;
     assert_eq!(
-        by_message_id(&s.store, "sent1@example.test").map(|m| m.mailbox),
+        by_message_id(&s.store, "sent1@example.test")
+            .await
+            .map(|m| m.mailbox),
         Some(MailboxRole::Sent)
     );
 }
@@ -536,7 +638,7 @@ async fn a_push_with_a_new_state_wakes_the_watch() {
     assert_eq!(woke, Woke::Mail);
     let report = pass(&mut s).await;
     assert_eq!(report.headers_fetched, 1);
-    assert!(held(&s.store, 6).is_some());
+    assert!(held(&s.store, 6).await.is_some());
 }
 
 #[tokio::test]
@@ -561,13 +663,8 @@ async fn a_refused_password_stops_the_pass_and_says_so() {
 
 /// "Delete forever" as the window does it: the deletion queued while the store still knows the
 /// email's id, then the message removed here.
-fn delete_forever(store: &SqliteStore, message: &Message) {
-    let thread = store.thread(message.thread).unwrap();
-    let messages: Vec<Message> = thread
-        .messages
-        .iter()
-        .map(|id| store.message(*id).unwrap())
-        .collect();
+async fn delete_forever(store: &Store, message: &Message) {
+    let (thread, messages) = conversation(store, message.thread).await;
     // Destroying is queued whatever the capabilities say.
     let caps = presets::jmap(
         USER,
@@ -582,18 +679,10 @@ fn delete_forever(store: &SqliteStore, message: &Message) {
         &caps,
         now(),
     );
-    store
-        .enqueue(
-            acct_account(),
-            applied.remote.expect("in Trash"),
-            &applied.inverse,
-            now(),
-        )
-        .unwrap()
+    enqueue(store, applied.remote.expect("in Trash"), &applied.inverse)
+        .await
         .expect("queued");
-    store
-        .apply(acct_account(), &applied.forward, jiff::Timestamp::now())
-        .unwrap();
+    apply(store, &applied.forward).await;
 }
 
 fn all() -> MailboxRef {
@@ -613,11 +702,11 @@ async fn deleting_forever_from_trash_destroys_the_email_on_the_server() {
         "2026-09-01T09:05:00Z",
     );
     pass(&mut s).await;
-    let message = held(&s.store, 5).expect("synced into Trash");
+    let message = held(&s.store, 5).await.expect("synced into Trash");
     assert_eq!(message.mailbox, MailboxRole::Trash);
 
-    delete_forever(&s.store, &message);
-    assert!(held(&s.store, 5).is_none(), "gone here at once");
+    delete_forever(&s.store, &message).await;
+    assert!(held(&s.store, 5).await.is_none(), "gone here at once");
     let report = pass(&mut s).await;
     assert_eq!(report.outbox_settled, 1);
 
@@ -630,15 +719,16 @@ async fn deleting_forever_from_trash_destroys_the_email_on_the_server() {
     assert!(s.fake.state.lock().unwrap().email(&trashed).is_none());
     // And it stays gone: the next pass neither fetches it back nor keeps its id.
     pass(&mut s).await;
-    assert!(held(&s.store, 5).is_none());
-    assert!(
-        !s.store
-            .remote_refs(&all())
-            .unwrap()
-            .contains(&RemoteRef::Jmap {
-                email_id: trashed.into()
-            })
-    );
+    assert!(held(&s.store, 5).await.is_none());
+    let addresses = in_read!(s.store, |read| mail_store::remote::held_in(
+        &mut read,
+        &all()
+    )
+    .await
+    .unwrap());
+    assert!(!addresses.contains(&RemoteRef::Jmap {
+        email_id: trashed.into()
+    }));
 }
 
 #[tokio::test]
@@ -651,8 +741,8 @@ async fn an_email_filed_elsewhere_meanwhile_is_not_destroyed_and_comes_back() {
         "2026-09-01T09:06:00Z",
     );
     pass(&mut s).await;
-    let message = held(&s.store, 6).expect("synced into Trash");
-    delete_forever(&s.store, &message);
+    let message = held(&s.store, 6).await.expect("synced into Trash");
+    delete_forever(&s.store, &message).await;
     // Another client restores it to the inbox before this one's deletion is sent.
     s.fake
         .state
@@ -680,7 +770,7 @@ async fn an_email_filed_elsewhere_meanwhile_is_not_destroyed_and_comes_back() {
     // Refused, the kept id goes, and a sync shows the email where the server has it.
     pass(&mut s).await;
     assert_eq!(
-        held(&s.store, 6).map(|m| m.mailbox),
+        held(&s.store, 6).await.map(|m| m.mailbox),
         Some(MailboxRole::Inbox)
     );
 }
@@ -711,19 +801,24 @@ async fn a_search_of_the_server_is_an_email_query_and_keeps_headers_once() {
         "kept to what a sync follows"
     );
     assert_eq!(query["sort"][0]["property"], "receivedAt");
-    let lunch = held(&s.store, 2).unwrap();
+    let lunch = held(&s.store, 2).await.unwrap();
     assert_eq!(lunch.body, Body::Absent, "a search fetches no body");
     assert_eq!((lunch.read, lunch.star), (ReadState::Read, Star::Starred));
-    assert!(held(&s.store, 5).is_some());
+    assert!(held(&s.store, 5).await.is_some());
     assert!(
-        held(&s.store, 1).is_none(),
+        held(&s.store, 1).await.is_none(),
         "what did not match is not fetched"
     );
-    let threads: Vec<ThreadId> = [2, 5]
-        .iter()
-        .map(|n| held(&s.store, *n).unwrap().thread)
-        .collect();
-    assert_eq!(s.store.found_in(&threads).unwrap(), threads);
+    let mut threads = Vec::new();
+    for n in [2, 5] {
+        threads.push(held(&s.store, n).await.unwrap().thread);
+    }
+    let found = in_read!(s.store, |read| mail_store::message::found_in(
+        &mut read, &threads
+    )
+    .await
+    .unwrap());
+    assert_eq!(found, threads);
 
     // Again: both are held, so nothing is fetched and nothing is kept twice.
     let gets = s.fake.calls("Email/get").len();
@@ -737,7 +832,7 @@ async fn a_search_of_the_server_is_an_email_query_and_keeps_headers_once() {
         gets,
         "no header fetched again"
     );
-    assert_eq!(s.store.count(&Filter::All, now()).unwrap(), 2);
+    assert_eq!(held_count(&s.store).await, 2);
 }
 
 #[tokio::test]
@@ -770,6 +865,40 @@ async fn a_search_the_server_cannot_answer_faithfully_is_not_sent() {
     assert!(s.fake.calls("Email/query").is_empty());
 }
 
+/// The draft `id` of `identity`, as it is being written, with `body` for its text.
+async fn write_draft(store: &Store, id: DraftId, identity: IdentityId, body: &str) {
+    let draft = Draft {
+        id,
+        account: acct_account(),
+        identity,
+        to: vec![],
+        cc: vec![],
+        bcc: vec![],
+        subject: "Unfinished".to_owned(),
+        in_reply_to: None,
+        forward_of: None,
+        text: format!("{body}\r\n"),
+        html: None,
+        attachments: vec![],
+        receipt: ReceiptRequest::Unrequested,
+        openpgp: None,
+        smime: None,
+        priority: Priority::Normal,
+        delivery: DeliveryReport::Unrequested,
+        automatic: false,
+        state: SendState::Editing,
+        updated: now(),
+    };
+    apply(
+        store,
+        &Patch {
+            id: ChangeId::generate(),
+            changes: vec![Change::DraftUpsert(Box::new(draft))],
+        },
+    )
+    .await;
+}
+
 /// A draft's copy kept in Drafts as it changes, one at a time, and gone once it is dropped: the
 /// copies found by their Message-ID, and only those, in Drafts and nowhere else.
 #[tokio::test]
@@ -784,52 +913,13 @@ async fn a_draft_kept_twice_leaves_one_copy_in_drafts_and_dropping_it_leaves_non
         path: "Drafts".to_owned(),
     };
     // The draft being written, whose copy is made from it when the upload runs.
-    let identity = IdentityId::generate();
-    mail_store::testing::seed_identity_for(
+    let identity = seed::add_identity(
         &s.store,
-        identity,
-        acct_account(),
+        &acct_account(),
         "me@example.test",
-        None,
-    );
-    let write = |store: &SqliteStore, body: &str| {
-        let draft = Draft {
-            id: draft,
-            account: acct_account(),
-            identity,
-            to: vec![],
-            cc: vec![],
-            bcc: vec![],
-            subject: "Unfinished".to_owned(),
-            in_reply_to: None,
-            forward_of: None,
-            text: format!("{body}\r\n"),
-            html: None,
-            attachments: vec![],
-            receipt: ReceiptRequest::Unrequested,
-            openpgp: None,
-            smime: None,
-            priority: Priority::Normal,
-            delivery: DeliveryReport::Unrequested,
-            automatic: false,
-            state: SendState::Editing,
-            updated: now(),
-        };
-        store
-            .apply(
-                acct_account(),
-                &Patch {
-                    id: ChangeId::generate(),
-                    changes: vec![Change::DraftUpsert(Box::new(draft))],
-                },
-                jiff::Timestamp::now(),
-            )
-            .unwrap();
-    };
-    let nothing = || Patch {
-        id: ChangeId::generate(),
-        changes: vec![],
-    };
+        IsDefault::Default,
+    )
+    .await;
     // The copies of this draft the server holds, as (mailboxes, keywords, bytes).
     let copies = |fake: &Fake| {
         let state = fake.state.lock().unwrap();
@@ -847,19 +937,17 @@ async fn a_draft_kept_twice_leaves_one_copy_in_drafts_and_dropping_it_leaves_non
     };
 
     for body in ["first thoughts", "second thoughts"] {
-        write(&s.store, body);
-        s.store
-            .enqueue(
-                acct_account(),
-                RemoteIntent::KeepDraft {
-                    draft,
-                    mailbox: drafts.clone(),
-                    message_id: message_id.clone(),
-                },
-                &nothing(),
-                now(),
-            )
-            .unwrap();
+        write_draft(&s.store, draft, identity, body).await;
+        enqueue(
+            &s.store,
+            RemoteIntent::KeepDraft {
+                draft,
+                mailbox: drafts.clone(),
+                message_id: message_id.clone(),
+            },
+            &nothing(),
+        )
+        .await;
         pass(&mut s).await;
     }
     let kept = copies(&s.fake);
@@ -869,7 +957,7 @@ async fn a_draft_kept_twice_leaves_one_copy_in_drafts_and_dropping_it_leaves_non
     assert!(keywords.contains(&"$draft".to_owned()), "{keywords:?}");
     assert!(raw.contains("second thoughts"), "{raw}");
     // Nothing of it is kept here as a message: the draft is the document.
-    assert!(by_message_id(&s.store, &message_id).is_none());
+    assert!(by_message_id(&s.store, &message_id).await.is_none());
 
     // The sent message itself, kept in Drafts by a server with no Sent mailbox, carries the same
     // Message-ID and no `$draft`: it is the only copy of what was sent, and is never destroyed.
@@ -883,18 +971,16 @@ async fn a_draft_kept_twice_leaves_one_copy_in_drafts_and_dropping_it_leaves_non
         &["$seen"],
         "2026-09-01T10:00:00Z",
     );
-    s.store
-        .enqueue(
-            acct_account(),
-            RemoteIntent::DropDraft {
-                draft,
-                mailbox: drafts,
-                message_id: message_id.clone(),
-            },
-            &nothing(),
-            now(),
-        )
-        .unwrap();
+    enqueue(
+        &s.store,
+        RemoteIntent::DropDraft {
+            draft,
+            mailbox: drafts,
+            message_id: message_id.clone(),
+        },
+        &nothing(),
+    )
+    .await;
     pass(&mut s).await;
     let left = copies(&s.fake);
     assert_eq!(left.len(), 1, "{left:?}");
@@ -906,18 +992,19 @@ async fn a_draft_kept_twice_leaves_one_copy_in_drafts_and_dropping_it_leaves_non
 
 /// "Move to…" as the window does it: `Op::File` under the capabilities the last sync saw, queued
 /// while the store still knows where the message is, then applied here.
-fn move_to(store: &SqliteStore, message: &Message, folder: &str) {
-    let thread = store.thread(message.thread).unwrap();
-    let messages: Vec<Message> = thread
-        .messages
-        .iter()
-        .map(|id| store.message(*id).unwrap())
-        .collect();
-    let caps = store.account_caps(acct_account()).unwrap().expect("synced");
+async fn move_to(store: &Store, message: &Message, folder: &str) {
+    let (thread, messages) = conversation(store, message.thread).await;
+    let (caps, labels) = in_read!(store, |read| (
+        mail_store::account::caps(&mut read, &acct_account())
+            .await
+            .unwrap()
+            .expect("synced"),
+        mail_store::label::list(&mut read, &acct_account())
+            .await
+            .unwrap()
+    ));
     // The folder's label, made the first time it is filed into, as the window's Move to… does.
-    let label = match store
-        .labels(acct_account())
-        .unwrap()
+    let label = match labels
         .into_iter()
         .find(|l| l.origin == LabelOrigin::Provider && l.name == folder)
     {
@@ -930,16 +1017,14 @@ fn move_to(store: &SqliteStore, message: &Message, folder: &str) {
                 color: None,
                 origin: LabelOrigin::Provider,
             };
-            store
-                .apply(
-                    acct_account(),
-                    &Patch {
-                        id: ChangeId::generate(),
-                        changes: vec![Change::LabelUpsert(label.clone())],
-                    },
-                    jiff::Timestamp::now(),
-                )
-                .unwrap();
+            apply(
+                store,
+                &Patch {
+                    id: ChangeId::generate(),
+                    changes: vec![Change::LabelUpsert(label.clone())],
+                },
+            )
+            .await;
             label.id
         }
     };
@@ -950,18 +1035,14 @@ fn move_to(store: &SqliteStore, message: &Message, folder: &str) {
         &caps,
         now(),
     );
-    store
-        .enqueue(
-            acct_account(),
-            applied.remote.expect("filing is said to the server"),
-            &applied.inverse,
-            now(),
-        )
-        .unwrap()
-        .expect("queued");
-    store
-        .apply(acct_account(), &applied.forward, jiff::Timestamp::now())
-        .unwrap();
+    enqueue(
+        store,
+        applied.remote.expect("filing is said to the server"),
+        &applied.inverse,
+    )
+    .await
+    .expect("queued");
+    apply(store, &applied.forward).await;
 }
 
 /// A mailbox with no role, added to the fake's list.
@@ -979,8 +1060,8 @@ async fn moving_to_a_folder_takes_the_email_out_of_the_inbox_and_into_it() {
     add_mailbox(&s.fake, "mbP", "Projects");
     let ids = seed(&s.fake);
     pass(&mut s).await;
-    let hello = held(&s.store, 1).unwrap();
-    move_to(&s.store, &hello, "Projects");
+    let hello = held(&s.store, 1).await.unwrap();
+    move_to(&s.store, &hello, "Projects").await;
 
     let report = pass(&mut s).await;
     assert_eq!(report.outbox_settled, 1);
@@ -1012,9 +1093,12 @@ async fn moving_to_a_folder_takes_the_email_out_of_the_inbox_and_into_it() {
     );
     // And the next sync keeps it where it was put: filed, under Projects alone.
     pass(&mut s).await;
-    let hello = held(&s.store, 1).unwrap();
+    let hello = held(&s.store, 1).await.unwrap();
     assert_eq!(hello.mailbox, MailboxRole::Archive);
-    assert_eq!(label_names(&s.store, &hello), vec!["Projects".to_owned()]);
+    assert_eq!(
+        label_names(&s.store, &hello).await,
+        vec!["Projects".to_owned()]
+    );
 }
 
 #[tokio::test]
@@ -1029,8 +1113,8 @@ async fn moving_keeps_the_labels_an_email_already_had() {
     pass(&mut s).await;
     // Made since the list this engine holds, which is looked at again rather than refused.
     add_mailbox(&s.fake, "mbP", "Projects");
-    let message = held(&s.store, 5).unwrap();
-    move_to(&s.store, &message, "Projects");
+    let message = held(&s.store, 5).await.unwrap();
+    move_to(&s.store, &message, "Projects").await;
 
     pass(&mut s).await;
     let mut mailboxes = s
@@ -1045,7 +1129,7 @@ async fn moving_keeps_the_labels_an_email_already_had() {
     mailboxes.sort();
     assert_eq!(mailboxes, vec!["mbP".to_owned(), "mbW".to_owned()]);
     pass(&mut s).await;
-    let mut labels = label_names(&s.store, &held(&s.store, 5).unwrap());
+    let mut labels = label_names(&s.store, &held(&s.store, 5).await.unwrap()).await;
     labels.sort();
     assert_eq!(labels, vec!["Projects".to_owned(), "Work".to_owned()]);
 }
@@ -1055,10 +1139,10 @@ async fn moving_to_a_folder_the_server_does_not_have_is_refused_for_good() {
     let mut s = setup().await;
     let ids = seed(&s.fake);
     pass(&mut s).await;
-    let hello = held(&s.store, 1).unwrap();
+    let hello = held(&s.store, 1).await.unwrap();
     // A folder this client has a label for and the server has no mailbox for: listed again
     // before refusing, in case it was made a moment ago, and still not there.
-    move_to(&s.store, &hello, "Elsewhere");
+    move_to(&s.store, &hello, "Elsewhere").await;
     let lists = s.fake.calls("Mailbox/get").len();
 
     let cancel = CancellationToken::new();
@@ -1091,7 +1175,7 @@ async fn moving_to_a_folder_the_server_does_not_have_is_refused_for_good() {
     );
     // Refused, the move is undone here: back in the inbox.
     assert_eq!(
-        held(&s.store, 1).map(|m| m.mailbox),
+        held(&s.store, 1).await.map(|m| m.mailbox),
         Some(MailboxRole::Inbox)
     );
 }
@@ -1150,7 +1234,7 @@ async fn a_vacation_reply_is_the_account_s_vacation_response_switched_on_and_off
 }
 
 /// `subject`, written as a draft and queued to be sent, as pressing send leaves it.
-fn queued_send(s: &Setup, identity: IdentityId, subject: &str) -> DraftId {
+async fn queued_send(s: &Setup, identity: IdentityId, subject: &str) -> DraftId {
     let draft = Draft {
         id: DraftId::generate(),
         account: acct_account(),
@@ -1173,43 +1257,48 @@ fn queued_send(s: &Setup, identity: IdentityId, subject: &str) -> DraftId {
         state: SendState::Editing,
         updated: now(),
     };
-    s.store
-        .apply(
-            acct_account(),
-            &Patch {
-                id: ChangeId::generate(),
-                changes: vec![Change::DraftUpsert(Box::new(draft.clone()))],
-            },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
+    apply(
+        &s.store,
+        &Patch {
+            id: ChangeId::generate(),
+            changes: vec![Change::DraftUpsert(Box::new(draft.clone()))],
+        },
+    )
+    .await;
     let frozen = format!(
         "From: {USER}\r\nTo: ada@example.test\r\nSubject: {subject}\r\n\
          Message-ID: <{subject}@example.test>\r\nDate: Mon, 01 Sep 2026 10:00:00 +0000\r\n\r\nhere\r\n"
     );
-    let raw = s.store.blobs().put(frozen.as_bytes()).unwrap();
-    s.store
-        .enqueue(
-            acct_account(),
-            RemoteIntent::Send {
-                draft: draft.id,
-                raw,
-                mail_from: USER.to_owned(),
-                rcpt_to: vec!["ada@example.test".to_owned()],
-                delivery: DeliveryReport::Unrequested,
-            },
-            &Patch {
-                id: ChangeId::generate(),
-                changes: vec![],
-            },
-            now(),
-        )
-        .unwrap()
-        .expect("a submission is always queued");
-    s.store
-        .set_send_state(draft.id, &SendState::Queued, now())
-        .unwrap();
+    let raw = blob(&s.store, frozen.as_bytes()).await;
+    enqueue(
+        &s.store,
+        RemoteIntent::Send {
+            draft: draft.id,
+            raw,
+            mail_from: USER.to_owned(),
+            rcpt_to: vec!["ada@example.test".to_owned()],
+            delivery: DeliveryReport::Unrequested,
+        },
+        &nothing(),
+    )
+    .await
+    .expect("a submission is always queued");
+    in_write!(s.store, |write| mail_store::draft::set_state(
+        &mut write,
+        draft.id,
+        &SendState::Queued,
+        now()
+    )
+    .await
+    .unwrap());
     draft.id
+}
+
+/// The draft `id`, if there is one.
+async fn draft_of(store: &Store, id: DraftId) -> Option<Draft> {
+    in_read!(store, |read| mail_core::read::draft(&mut read, id)
+        .await
+        .unwrap())
 }
 
 /// What a pass did to two queued sends when the server answers a submission with `kind`: the
@@ -1217,32 +1306,43 @@ fn queued_send(s: &Setup, identity: IdentityId, subject: &str) -> DraftId {
 async fn refused_sends(kind: &str) -> (SyncReport, SendState, SendState, Vec<String>, usize) {
     let mut s = setup().await;
     pass(&mut s).await;
-    let identity = IdentityId::generate();
-    mail_store::testing::seed_identity_for(&s.store, identity, acct_account(), USER, Some("Me"));
-    let first = queued_send(&s, identity, "first");
-    let second = queued_send(&s, identity, "second");
+    let me = Identity {
+        from: Address {
+            name: Some("Me".to_owned()),
+            ..seed::person(USER)
+        },
+        ..seed::identity(&acct_account(), USER, IsDefault::Default)
+    };
+    let identity = me.id;
+    in_write!(s.store, |write| mail_store::account::insert_identity(
+        &mut write, &me
+    )
+    .await
+    .unwrap());
+    let first = queued_send(&s, identity, "first").await;
+    let second = queued_send(&s, identity, "second").await;
     s.fake.state.lock().unwrap().refuse_submission =
         Some((kind.to_owned(), "the server's reason".to_owned()));
     let cancel = CancellationToken::new();
     let report = whole(&mut s.engine, &cancel).await;
-    let waiting = s
-        .store
-        .outbox_due(
-            acct_account(),
-            now() + jiff::SignedDuration::from_hours(24 * 365),
-        )
-        .unwrap()
-        .into_iter()
-        .filter_map(|entry| match entry.op {
-            ProtoOp::Submit { draft, .. } => s.store.draft(draft).ok().map(|d| d.subject),
-            _ => None,
-        })
-        .collect();
+    let due = in_read!(s.store, |read| mail_store::outbox::due(
+        &mut read,
+        &acct_account(),
+        now() + jiff::SignedDuration::from_hours(24 * 365)
+    )
+    .await
+    .unwrap());
+    let mut waiting = Vec::new();
+    for entry in due {
+        if let ProtoOp::Submit { draft, .. } = entry.op {
+            waiting.extend(draft_of(&s.store, draft).await.map(|d| d.subject));
+        }
+    }
     let tried = s.fake.calls("EmailSubmission/set").len();
     (
         report,
-        s.store.draft(first).unwrap().state,
-        s.store.draft(second).unwrap().state,
+        draft_of(&s.store, first).await.unwrap().state,
+        draft_of(&s.store, second).await.unwrap().state,
         waiting,
         tried,
     )

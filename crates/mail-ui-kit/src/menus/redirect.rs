@@ -35,14 +35,16 @@ pub(super) fn recipients(typed: &str) -> Result<Vec<Address>, String> {
 }
 
 /// Redirect `id`'s newest message to `to`, and say how it went: with an Undo while it waits.
-fn redirect(client: &Client, id: ThreadId, to: &[Address]) -> (String, Follow) {
+async fn redirect(client: &Client, id: ThreadId, to: &[Address]) -> (String, Follow) {
     let grace = crate::prefs::current().compose.undo_send.grace();
-    let went = newest(client, id).and_then(|message| {
-        client
+    let went = match newest(client, id).await {
+        Ok(message) => client
             .compose()
             .redirect(message, to, grace, jiff::Timestamp::now())
-            .map_err(String::from)
-    });
+            .await
+            .map_err(String::from),
+        Err(why) => Err(why),
+    };
     match went {
         Ok(redirected) => (
             copy::toasts::redirected(&redirected.to),
@@ -90,9 +92,12 @@ pub(crate) fn RedirectMenu(
                             match recipients(&typed()) {
                                 Ok(to) => {
                                     let client = crate::live::client();
-                                    let (said, follow) = redirect(&client, id, &to);
-                                    done();
-                                    tell(said, follow);
+                                    spawn(async move {
+                                        let (said, follow) = redirect(&client, id, &to).await;
+                                        let mut done = done;
+                                        done();
+                                        tell(said, follow);
+                                    });
                                 }
                                 Err(why) => refused.set(Some(why)),
                             }

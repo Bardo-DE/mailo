@@ -48,12 +48,7 @@ pub fn Lookout(
         async move {
             let offer = match cached(&looks, thread, &bodies) {
                 Some(offer) => offer,
-                None => {
-                    tokio::task::spawn_blocking(move || lookup(&looks, &client, thread, &bodies))
-                        .await
-                        .ok()
-                        .flatten()
-                }
+                None => lookup(&looks, &client, thread, &bodies).await,
             };
             // Only a way out this client can say something about is offered.
             let offer = offer.filter(|offer| ask(offer).is_some());
@@ -157,7 +152,10 @@ fn landed(offer: &Offer, outcome: &Outcome, queued: Option<ShowQueued>) {
             Follow::Do(Deed::new(
                 mail_ui_model::copy::controls::ARCHIVE_ALL,
                 move |client, shell| {
-                    super::archive_list(client, shell, &sender, &list);
+                    let (client, sender, list) = (client.clone(), sender.clone(), list.clone());
+                    spawn(async move {
+                        super::archive_list(&client, shell, &sender, &list).await;
+                    });
                 },
             ))
         }),

@@ -28,7 +28,7 @@ impl Transfer<'_> {
         now: Timestamp,
         progress: &mut dyn FnMut(&Imported),
     ) -> Result<(Imported, Option<AccountId>), CallError> {
-        let accounts = self.0.net().roster()?;
+        let accounts = self.0.shared_mail().roster().await?;
         crate::transfer::import_into(self.0.store(), &accounts, &source.0, into, now, progress)
             .await
             .map_err(crate::client::CallError::from)

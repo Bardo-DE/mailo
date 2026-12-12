@@ -3,6 +3,7 @@
 //! Every write goes through `mail_core::client::compose`, the module the command line uses, so the window and
 //! `mailo send` cannot disagree about what a draft is.
 
+use dioxus::prelude::*;
 use jiff::{Timestamp, tz::TimeZone};
 use mail_core::client::Client;
 use mail_core::client::Vault;
@@ -29,8 +30,9 @@ struct Ledger {
     /// Counts the pages taken, so each is later than every one before ([`stamp`]).
     stamps: AtomicU64,
     /// The stamp of the page each draft was last written from. Held while a write is made, so
-    /// writes of one draft go one at a time and in the order their pages were taken.
-    written: Mutex<BTreeMap<DraftId, u64>>,
+    /// writes of one draft go one at a time and in the order their pages were taken. Held across
+    /// the awaits of that write, so it waits rather than blocks.
+    written: tokio::sync::Mutex<BTreeMap<DraftId, u64>>,
     /// The picture size each draft was last queued to send at. The draft keeps its pictures as
     /// attached and the size is the page's choice, so a send taken back and queued again
     /// ([`pictures_queued`]) asks here rather than send at full size. Held as long as the client
@@ -41,8 +43,8 @@ struct Ledger {
 }
 
 impl Ledger {
-    fn written(&self) -> MutexGuard<'_, BTreeMap<DraftId, u64>> {
-        self.written.lock().unwrap_or_else(PoisonError::into_inner)
+    async fn written(&self) -> tokio::sync::MutexGuard<'_, BTreeMap<DraftId, u64>> {
+        self.written.lock().await
     }
 
     fn queued_at(&self) -> MutexGuard<'_, BTreeMap<DraftId, PictureSize>> {
@@ -58,31 +60,31 @@ fn ledger(client: &Client) -> Arc<Ledger> {
     client.local()
 }
 
-/// The page for `draft`: the parked copy when there is one, exactly as it was left, else a page
-/// built from the stored draft, written as [`format_of`] says under `compose`.
-pub fn load(
-    client: &Client,
-    draft: DraftId,
-    parked: &mut Vec<Page>,
-    compose: &ComposeSettings,
-) -> Option<Page> {
-    if let Some(at) = parked.iter().position(|page| page.draft == draft) {
-        let mut page = parked.remove(at);
-        page.phase = Phase::Writing;
-        // A new body element numbers the surface's input from zero again.
-        page.wire = Wire {
-            seq: 0,
-            composing: None,
-        };
-        return Some(page);
-    }
-    let stored = client.stored().draft(draft).ok()?;
-    let attached = client.compose().attached_to(&stored);
-    let inline = client.compose().inline_parts(&stored);
+/// The parked copy of the page for `draft`, taken out of `parked` exactly as it was left, ready
+/// to be written on again; `None` when none was parked.
+pub fn parked_copy(draft: DraftId, parked: &mut Vec<Page>) -> Option<Page> {
+    let at = parked.iter().position(|page| page.draft == draft)?;
+    let mut page = parked.remove(at);
+    page.phase = Phase::Writing;
+    // A new body element numbers the surface's input from zero again.
+    page.wire = Wire {
+        seq: 0,
+        composing: None,
+    };
+    Some(page)
+}
+
+/// The page for `draft`, built from the stored draft, written as [`format_of`] says under
+/// `compose`.
+pub async fn load(client: &Client, draft: DraftId, compose: &ComposeSettings) -> Option<Page> {
+    // A draft the client cannot read has no page to open.
+    let stored = client.stored().draft(draft).await.ok()?;
+    let attached = client.compose().attached_to(&stored).await;
+    let inline = client.compose().inline_parts(&stored).await;
     // Nobody is suggested until something is typed: the book is asked then, for that text.
     let mut page = Page::opened(&stored, Vec::new(), attached, &inline);
-    super::signoff::adopt(client, &mut page);
-    page.format = format_of(client, &stored, compose);
+    super::signoff::adopt(client, &mut page).await;
+    page.format = format_of(client, &stored, compose).await;
     Some(page)
 }
 
@@ -90,7 +92,7 @@ pub fn load(
 /// none has not been written by a rich composer: a new one, or one saved as plain text. It is
 /// written as `compose.format` says, or, for a reply while `compose.reply_same_format` is on, as
 /// the message it answers was, when that message's body is here to say.
-pub(crate) fn format_of(
+pub(crate) async fn format_of(
     client: &Client,
     draft: &Draft,
     compose: &ComposeSettings,
@@ -98,27 +100,43 @@ pub(crate) fn format_of(
     if draft.html.is_some() {
         return MessageFormat::Rich;
     }
-    let original = draft
-        .in_reply_to
-        .and_then(|answered| client.compose().written_as(answered))
-        .map(|written| match written {
-            mail_core::client::compose::Written::Rich => MessageFormat::Rich,
-            mail_core::client::compose::Written::Plain => MessageFormat::Plain,
-        });
+    let written = match draft.in_reply_to {
+        Some(answered) => client.compose().written_as(answered).await,
+        None => None,
+    };
+    let original = written.map(|written| match written {
+        mail_core::client::compose::Written::Rich => MessageFormat::Rich,
+        mail_core::client::compose::Written::Plain => MessageFormat::Plain,
+    });
     compose.format_for(original)
 }
 
 /// Write the page to its draft. The dot goes clean only when the client took it.
-pub fn save(client: &Client, page: &mut Page, now: Timestamp) -> Result<Draft, String> {
+pub async fn save(client: &Client, page: &mut Page, now: Timestamp) -> Result<Draft, String> {
     let edited = {
         let ledger = ledger(client);
-        let mut written = ledger.written();
-        let edited = put(client, page, now)?;
+        let mut written = ledger.written().await;
+        let edited = put(client, page, now).await?;
         // This page is the newest there is: nothing was taken after it.
         written.insert(page.draft, ledger.stamp());
         edited
     };
     page.saved = Saved::Clean;
+    Ok(edited)
+}
+
+/// [`save`] for the page on screen: written as it is taken, and the dot goes clean only if
+/// nothing was typed while the client took it. The page is borrowed only between awaits.
+pub async fn save_shown(
+    client: &Client,
+    mut page: Signal<Page>,
+    now: Timestamp,
+) -> Result<Draft, String> {
+    let mut taken = page.peek().clone();
+    let edited = save(client, &mut taken, now).await?;
+    if page.peek().edits == taken.edits {
+        page.write().saved = taken.saved;
+    }
     Ok(edited)
 }
 
@@ -130,18 +148,18 @@ pub fn stamp(client: &Client) -> u64 {
 /// Write `page`, as it was when `stamp` was taken, to its draft, off the thread that draws:
 /// autosave's. `None` when a page taken later was written first, by a save of the page's own,
 /// which a page taken earlier must not undo. The page's dot is the caller's to clear.
-pub fn save_stamped(
+pub async fn save_stamped(
     client: &Client,
     page: &Page,
     stamp: u64,
     now: Timestamp,
 ) -> Result<Option<Draft>, String> {
     let ledger = ledger(client);
-    let mut written = ledger.written();
+    let mut written = ledger.written().await;
     if written.get(&page.draft).is_some_and(|last| *last > stamp) {
         return Ok(None);
     }
-    let edited = put(client, page, now)?;
+    let edited = put(client, page, now).await?;
     written.insert(page.draft, stamp);
     Ok(Some(edited))
 }
@@ -162,10 +180,13 @@ pub(crate) fn pictures_queued(client: &Client, draft: DraftId) -> PictureSize {
 ///
 /// The record stays: dropped, it would let that autosave through. A page taken after it, as
 /// one is after the discard's Undo puts the draft back, is later and writes as ever.
-pub fn discard(client: &Client, draft: DraftId) -> Result<String, mail_core::client::CallError> {
+pub async fn discard(
+    client: &Client,
+    draft: DraftId,
+) -> Result<String, mail_core::client::CallError> {
     let ledger = ledger(client);
-    let mut written = ledger.written();
-    let done = client.compose().discard(draft)?;
+    let mut written = ledger.written().await;
+    let done = client.compose().discard(draft).await?;
     written.insert(draft, ledger.stamp());
     Ok(done)
 }
@@ -210,14 +231,14 @@ impl Kept {
 ///
 /// Under the lock the writes hold, so a copy is made of the draft as the last save left it, and
 /// never of one a discard has just taken away.
-pub fn keep_on_server(
+pub async fn keep_on_server(
     client: &Client,
     draft: DraftId,
     now: Timestamp,
     keeping: Keeping,
 ) -> Result<bool, String> {
     let ledger = ledger(client);
-    let _written = ledger.written();
+    let _written = ledger.written().await;
     let due = ledger
         .kept
         .lock()
@@ -226,7 +247,7 @@ pub fn keep_on_server(
     if !due {
         return Ok(false);
     }
-    match client.compose().keep_on_server(draft, now) {
+    match client.compose().keep_on_server(draft, now).await {
         Ok(queued) => Ok(queued),
         // Discarded or sent from somewhere else meanwhile: there is nothing to keep.
         Err(why) if *why.fault() == mail_core::client::Fault::NoDraft => Ok(false),
@@ -234,38 +255,44 @@ pub fn keep_on_server(
     }
 }
 
-fn put(client: &Client, page: &Page, now: Timestamp) -> Result<Draft, String> {
+async fn put(client: &Client, page: &Page, now: Timestamp) -> Result<Draft, String> {
     let base = client
         .stored()
         .draft(page.draft)
+        .await
         .map_err(|e| e.to_string())?;
     let edited = page.apply_to(&base, now);
-    client.compose().save(&edited)?;
+    client
+        .compose()
+        .save(&edited)
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(edited)
 }
 
 /// Put the draft aside: saved, kept exactly in `parked`, and listed in Today. A draft nothing was
 /// put in ([`Draft::untouched`]) is thrown away instead: closing a composer opened by mistake
-/// leaves no draft behind.
-pub fn park(
+/// leaves no draft behind. `parked` and `today` are written only between awaits.
+pub async fn park(
     client: &Client,
     mut page: Page,
-    parked: &mut Vec<Page>,
-    today: &mut Today,
+    mut parked: Signal<Vec<Page>>,
+    mut today: Signal<Today>,
     space: mail_ui_kit::space::SpaceId,
     now: Timestamp,
 ) -> Result<(), String> {
-    let saved = save(client, &mut page, now);
+    let saved = save(client, &mut page, now).await;
     if saved.as_ref().is_ok_and(Draft::untouched) {
-        parked.retain(|kept| kept.draft != page.draft);
-        today.unpark(&page.draft);
+        parked.write().retain(|kept| kept.draft != page.draft);
+        today.write().unpark(&page.draft);
         return discard(client, page.draft)
+            .await
             .map(|_| ())
             .map_err(|e| e.to_string());
     }
     // Leaving the page keeps a copy on the server now, however recently autosave kept one.
     if saved.is_ok()
-        && let Err(why) = keep_on_server(client, page.draft, now, Keeping::Now)
+        && let Err(why) = keep_on_server(client, page.draft, now, Keeping::Now).await
     {
         log::warn!("the draft's copy on the server was not queued: {why}");
     }
@@ -276,8 +303,11 @@ pub fn park(
     };
     page.float = super::page::Float::Closed;
     page.selection = None;
+    today
+        .write()
+        .park(space, page.draft, &title, mail_ui_kit::today::at(now));
+    let mut parked = parked.write();
     parked.retain(|kept| kept.draft != page.draft);
-    today.park(space, page.draft, &title, mail_ui_kit::today::at(now));
     parked.push(page);
     saved.map(|_| ())
 }
@@ -324,6 +354,7 @@ pub struct Going {
 
 /// When and where a send is made: the moment, the zone its times are shown in, and the clock
 /// they are read on.
+#[derive(Clone, Copy)]
 pub struct Dated<'a> {
     pub now: Timestamp,
     pub zone: &'a TimeZone,
@@ -336,25 +367,26 @@ impl std::fmt::Debug for Dated<'_> {
     }
 }
 
-/// Send, if the guards allow it: no recipients shakes the To row, a mentioned attachment with
-/// nothing attached shows the warning bar once, and a draft OpenPGP or S/MIME cannot sign or
-/// encrypt as it asks says why in the same bar. A plain draft is queued here, with `secrets` as
-/// the keyring; a draft to be sealed comes back as [`Sent::Sealing`]. A send that leaves now waits
-/// `grace` first ([`grace`]).
-pub fn send(
-    client: &Client,
-    secrets: &Vault,
+/// What the guards of a send settled: when it leaves, and its reminder's time, if one was asked
+/// for.
+type Planned = (Leaves, Option<Timestamp>);
+
+/// The guards of a send, on `page`: no recipients shakes the To row, a mentioned attachment with
+/// nothing attached shows the warning bar once, and a draft too large says so. `None` when one
+/// stopped the send; else when it leaves, and its reminder's time. A time or a reminder that has
+/// gone is refused in the page's words.
+fn plan(
     page: &mut Page,
     anyway: Anyway,
     grace: jiff::SignedDuration,
-    dated: Dated<'_>,
-) -> Result<Sent, String> {
-    let Dated { now, zone, clock } = dated;
+    dated: &Dated<'_>,
+) -> Result<Option<Planned>, String> {
+    let Dated { now, zone, clock } = *dated;
     if !commit_typed(page, List::To)
         || !commit_typed(page, List::Cc)
         || !commit_typed(page, List::Bcc)
     {
-        return Ok(Sent::Stopped);
+        return Ok(None);
     }
     if page.to.is_empty() && page.cc.is_empty() && page.bcc.is_empty() {
         let count = match page.guard {
@@ -362,17 +394,17 @@ pub fn send(
             _ => 1,
         };
         page.guard = Guard::NoRecipient(count);
-        return Ok(Sent::Stopped);
+        return Ok(None);
     }
     if anyway == Anyway::No && page.attached.is_empty() && missing_attachment(&page.session.doc) {
         page.guard = Guard::Warn;
-        return Ok(Sent::Stopped);
+        return Ok(None);
     }
     // Larger than its server takes: said before Send, and held once, for Send Anyway or a
     // smaller picture size.
     if anyway == Anyway::No && super::sizing::over(page).is_some() {
         page.guard = Guard::TooLarge;
-        return Ok(Sent::Stopped);
+        return Ok(None);
     }
     page.guard = Guard::Clear;
     // A time that has gone is refused before anything is written, in the page's words.
@@ -383,31 +415,59 @@ pub fn send(
         Leaves::At(at) => at,
     };
     let remind = page.remind.due(leaving, zone, clock)?;
-    let saved = save(client, page, now)?;
-    if page.protection != Protection::None {
-        page.seal_bar = super::seal::sealable(client, &saved, now)?;
-        if page.seal_bar != SealBar::Clear {
+    Ok(Some((leaves, remind)))
+}
+
+/// Send, if the guards allow it ([`plan`]), and a draft OpenPGP or S/MIME cannot sign or encrypt
+/// as it asks says why in the warning bar. A plain draft is queued here, with `secrets` as the
+/// keyring; a draft to be sealed comes back as [`Sent::Sealing`]. A send that leaves now waits
+/// `grace` first ([`grace`]).
+///
+/// The page is borrowed only between awaits, so what is typed while the draft is written is not
+/// lost.
+pub async fn send(
+    client: &Client,
+    secrets: &Vault,
+    mut page: Signal<Page>,
+    anyway: Anyway,
+    grace: jiff::SignedDuration,
+    dated: Dated<'_>,
+) -> Result<Sent, String> {
+    let now = dated.now;
+    let planned = plan(&mut page.write(), anyway, grace, &dated)?;
+    let Some((leaves, remind)) = planned else {
+        return Ok(Sent::Stopped);
+    };
+    let saved = save_shown(client, page, now).await?;
+    let (protection, pictures) = {
+        let page = page.peek();
+        (page.protection, page.pictures)
+    };
+    if protection != Protection::None {
+        let bar = super::seal::sealable(client, &saved, now).await?;
+        page.write().seal_bar = bar.clone();
+        if bar != SealBar::Clear {
             return Ok(Sent::Stopped);
         }
-        page.seal_bar = SealBar::Sealing;
+        page.write().seal_bar = SealBar::Sealing;
         return Ok(Sent::Sealing {
             going: Going {
                 leaves,
                 grace,
-                pictures: page.pictures,
+                pictures,
             },
             remind,
         });
     }
-    page.seal_bar = SealBar::Clear;
+    page.write().seal_bar = SealBar::Clear;
     // Pictures made smaller are decoded and encoded again, which is no work for the thread that
     // draws: queued the way a sealed send is, with nothing to say while it is done.
-    if page.pictures != PictureSize::Actual {
+    if pictures != PictureSize::Actual {
         return Ok(Sent::Sealing {
             going: Going {
                 leaves,
                 grace,
-                pictures: page.pictures,
+                pictures,
             },
             remind,
         });
@@ -416,7 +476,7 @@ pub fn send(
         client,
         secrets,
         &mail_core::client::pgp::no_passphrase,
-        page.draft,
+        saved.id,
         Going {
             leaves,
             grace,
@@ -425,13 +485,14 @@ pub fn send(
         remind,
         now,
     )
+    .await
     .map_err(mail_ui_kit::remedy::told)?;
-    Ok(folded(page, due, grace))
+    Ok(folded(&mut page.write(), due, grace))
 }
 
 /// [`queue_reminding`] with no reminder, as the sealing tests queue.
 #[cfg(any(test, feature = "testing"))]
-pub fn queue(
+pub async fn queue(
     client: &Client,
     secrets: &Vault,
     ask: mail_core::client::pgp::Ask<'_>,
@@ -444,18 +505,18 @@ pub fn queue(
         grace: jiff::SignedDuration::from_secs(5),
         pictures: PictureSize::Actual,
     };
-    queue_reminding(client, secrets, ask, draft, going, None, now)
+    queue_reminding(client, secrets, ask, draft, going, None, now).await
 }
 
 /// Queue the saved draft to leave as `going.leaves` says, after `going.grace` when that is now,
 /// signed and encrypted as it asks, with `ask` for its OpenPGP key's passphrase. Returns when it may leave, or why not, typed: a key that
 /// stayed locked is [`mail_core::client::compose::SendError::locked`]. For a draft to be sealed this reads
-/// the keyring, and the window calls it on a blocking thread.
+/// the keyring, and the window awaits it off the frame.
 ///
 /// `remind` is held as the message's follow-up reminder until it has left (`mail_logic::follow_up`);
 /// with none, a reminder an earlier send of the draft held goes. Its pictures go at `going.pictures`,
 /// made smaller as the bytes are frozen unless that is [`PictureSize::Actual`].
-pub(crate) fn queue_reminding(
+pub(crate) async fn queue_reminding(
     client: &Client,
     secrets: &Vault,
     ask: mail_core::client::pgp::Ask<'_>,
@@ -469,23 +530,15 @@ pub(crate) fn queue_reminding(
     now: Timestamp,
 ) -> Result<Timestamp, mail_core::client::compose::SendError> {
     // The reminder is held in the commit that queues the send, so the two stand or fall together.
-    let queue = |leaves, now| {
-        client
-            .compose()
-            .queue_reminding(secrets, ask, (draft, pictures), (leaves, remind), now)
-    };
-    let due = match leaves {
+    let (leaves, due, at) = match leaves {
         // Right away is the grace period and Undo.
-        Leaves::Now => {
-            let due = now + grace;
-            queue(Leaves::Now, due)?;
-            due
-        }
-        Leaves::At(at) => {
-            queue(Leaves::At(at), now)?;
-            at
-        }
+        Leaves::Now => (Leaves::Now, now + grace, now + grace),
+        Leaves::At(at) => (Leaves::At(at), at, now),
     };
+    client
+        .compose()
+        .queue_reminding(secrets, ask, (draft, pictures), (leaves, remind), at)
+        .await?;
     match pictures {
         PictureSize::Actual => ledger(client).queued_at().remove(&draft),
         size => ledger(client).queued_at().insert(draft, size),
@@ -507,9 +560,10 @@ pub fn folded(page: &mut Page, due: Timestamp, grace: jiff::SignedDuration) -> S
 }
 
 /// Undo a send: the queued submission is withdrawn and the draft is editable again.
-pub(crate) fn unsend(client: &Client, draft: DraftId, now: Timestamp) -> Result<Draft, String> {
+pub(crate) async fn unsend(client: &Client, draft: DraftId, now: Timestamp) -> Result<Draft, String> {
     client
         .compose()
         .unsend(draft, now)
+        .await
         .map_err(mail_ui_kit::remedy::told)
 }

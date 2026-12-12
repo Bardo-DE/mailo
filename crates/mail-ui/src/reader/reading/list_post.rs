@@ -30,13 +30,7 @@ pub(super) fn PostLookout(
         async move {
             let post = match looks.post_cached(thread, &bodies) {
                 Some(post) => post,
-                None => tokio::task::spawn_blocking(move || {
-                    client.looking(&looks).post(thread, &bodies)
-                })
-                .await
-                // A lookup that panicked found nothing, which offers nothing.
-                .ok()
-                .flatten(),
+                None => client.looking(&looks).post(thread, &bodies).await,
             };
             found.set(post.map(|_| tag));
         }

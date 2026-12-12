@@ -14,15 +14,17 @@ use account_core::Credential;
 use account_core::SecretText;
 use account_provider::Issuer;
 use base_time::UnixSeconds;
+use mail_core::Store;
 use mail_core::fetch::{self, Effect, Event, First, Link, Step};
+use mail_core::fixtures::{in_read, in_write, seed};
 use mail_core::secrets::ClientRegistry;
 use mail_core::sync::report::PassEnd;
 use mail_core::{account, sync};
 use mail_domain::AccountId;
 use mail_domain::id::{account_id_from_uuid, new_account_id};
 use mail_domain::*;
-use mail_store::{SqliteStore, Store};
 use std::sync::Arc;
+use tempfile::TempDir;
 
 /// What a run says, as one string to search: each address with its reason or its trouble.
 fn words(ends: &[PassEnd]) -> String {
@@ -77,7 +79,7 @@ fn waiting(failures: u32) -> Link {
 /// `Tls::Implicit` — deliberately, since there is no configuration that sends a password in
 /// clear. A loopback test server has no certificate a public root would sign, so this is the one
 /// place that shape is constructed by hand.
-fn configured(port: u16, caps: AccountCaps) -> Arc<SqliteStore> {
+async fn configured(port: u16, caps: AccountCaps) -> (TempDir, Arc<Store>) {
     configured_with(
         port,
         caps,
@@ -86,11 +88,12 @@ fn configured(port: u16, caps: AccountCaps) -> Arc<SqliteStore> {
             sasl: vec![SaslMech::Plain],
         },
     )
+    .await
 }
 
 /// The same, with the account's authentication spelled out.
-fn configured_with(port: u16, caps: AccountCaps, auth: AuthPlan) -> Arc<SqliteStore> {
-    let store = Arc::new(mail_store::testing::in_memory());
+async fn configured_with(port: u16, caps: AccountCaps, auth: AuthPlan) -> (TempDir, Arc<Store>) {
+    let (dir, store) = seed::open().await;
     let plan = AccountPlan {
         address: "ada@example.test".to_owned(),
         incoming: Incoming::Imap(Endpoint {
@@ -106,19 +109,26 @@ fn configured_with(port: u16, caps: AccountCaps, auth: AuthPlan) -> Arc<SqliteSt
         auth,
         identities: Vec::new(),
     };
-    {
-        mail_store::testing::seed_account_plan(&store, account(), "ada@example.test", &plan, None);
-        mail_store::testing::seed_caps(&store, account(), &caps, now()).unwrap();
-    }
-    store
+    in_write!(store, |write| mail_store::account::put(
+        &mut write,
+        &mail_store::account::NewAccount {
+            id: &account(),
+            plan: &plan,
+            caps: Some(&caps),
+            at: now(),
+        },
+    )
+    .await
+    .unwrap());
+    (dir, Arc::new(store))
 }
 
-#[test]
-fn an_account_with_no_credential_is_skipped_with_a_reason() {
+#[tokio::test]
+async fn an_account_with_no_credential_is_skipped_with_a_reason() {
     // One account needing attention must not stop the others fetching mail, and the reason has
     // to say what is missing — this is the first thing a new user sees. The command that fixes it
     // is the front end's to word (`Remedy::SignIn`).
-    let store = configured(1, caps());
+    let (_dir, store) = configured(1, caps()).await;
     let out = crate::blocking::run_with(
         store,
         mail_core::secrets::Vault::in_memory(),
@@ -126,6 +136,7 @@ fn an_account_with_no_credential_is_skipped_with_a_reason() {
         now(),
         sync::report::Hooks::default(),
     )
+    .await
     .map(|ends| words(&ends))
     .expect("a missing credential is not a failure of the run");
 
@@ -134,10 +145,10 @@ fn an_account_with_no_credential_is_skipped_with_a_reason() {
     assert!(!out.contains("mailo "), "core names no command: {out}");
 }
 
-#[test]
-fn an_unreachable_server_is_reported_per_account_not_thrown() {
+#[tokio::test]
+async fn an_unreachable_server_is_reported_per_account_not_thrown() {
     // Port 1 refuses. The pass should say so against that account and return.
-    let store = configured(1, caps());
+    let (_dir, store) = configured(1, caps()).await;
     let secrets = mail_core::secrets::Vault::in_memory();
     with_password(&secrets, "s3cr3t-pass");
 
@@ -148,6 +159,7 @@ fn an_unreachable_server_is_reported_per_account_not_thrown() {
         now(),
         sync::report::Hooks::default(),
     )
+    .await
     .map(|ends| words(&ends))
     .expect("an unreachable server is reported, not returned as an error");
     assert!(out.contains("ada@example.test"), "{out}");
@@ -157,17 +169,18 @@ fn an_unreachable_server_is_reported_per_account_not_thrown() {
     );
 }
 
-#[test]
-fn no_accounts_is_a_run_with_no_account_in_it() {
+#[tokio::test]
+async fn no_accounts_is_a_run_with_no_account_in_it() {
     // What to say about that is the command line's: see `mail_app::cli::sync`.
-    let store = Arc::new(mail_store::testing::in_memory());
+    let (_dir, store) = seed::open().await;
     let ends = crate::blocking::run_with(
-        store,
+        Arc::new(store),
         mail_core::secrets::Vault::in_memory(),
         &ClientRegistry::default(),
         now(),
         sync::report::Hooks::default(),
     )
+    .await
     .unwrap();
     assert!(ends.is_empty());
 }
@@ -177,22 +190,18 @@ fn no_accounts_is_a_run_with_no_account_in_it() {
 async fn a_whole_pass_against_a_real_server_lands_mail_and_reports_what_it_fetched() {
     // The assembly, end to end: stored plan, stored capabilities, a credential, a real server,
     // and a report of what the pass fetched. How it is worded is the command line's.
-    let store = configured(11143, caps());
+    let (_dir, store) = configured(11143, caps()).await;
     let secrets = mail_core::secrets::Vault::in_memory();
     with_password(&secrets, "s3cr3t-pass");
 
-    let store_for_pass = store.clone();
-    let ends = tokio::task::spawn_blocking(move || {
-        crate::blocking::run_with(
-            store_for_pass,
-            secrets.clone(),
-            &ClientRegistry::default(),
-            now(),
-            sync::report::Hooks::default(),
-        )
-    })
+    let ends = crate::blocking::run_with(
+        store.clone(),
+        secrets.clone(),
+        &ClientRegistry::default(),
+        now(),
+        sync::report::Hooks::default(),
+    )
     .await
-    .expect("the pass did not panic")
     .expect("a reachable server with a good credential syncs");
 
     let [PassEnd::Finished(report)] = ends.as_slice() else {
@@ -210,7 +219,7 @@ async fn a_whole_pass_against_a_real_server_lands_mail_and_reports_what_it_fetch
         report.counts
     );
     // The fixture serves two messages; they must be in the store afterwards.
-    let count: i64 = mail_store::testing::count(&store, "messages");
+    let count = seed::count(&store, seed::Table::Message).await;
     assert_eq!(count, 2, "the pass reported success and stored nothing");
 
     // And the server's flags reached the store.
@@ -221,10 +230,15 @@ async fn a_whole_pass_against_a_real_server_lands_mail_and_reports_what_it_fetch
     // for ever: mail read on a phone stayed bold here, the unread counts were the mailbox size,
     // and on Gmail the labels never appeared either, because they ride the same survey. Found
     // against a real account, where 138 messages the user had *sent* were all marked unread.
-    let unread = mail_store::testing::message_ids(&store)
-        .into_iter()
-        .filter(|id| store.message(*id).unwrap().read == ReadState::Unread)
-        .count();
+    let mut read = store.read().await.unwrap();
+    let mut unread = 0;
+    for id in seed::message_ids(&store, &account()).await {
+        let message = mail_core::read::message(&mut read, id)
+            .await
+            .unwrap()
+            .expect("a stored message reads");
+        unread += usize::from(message.read == ReadState::Unread);
+    }
     assert_eq!(
         unread, 0,
         "the server reports both messages \\Seen; the pass never swept for flags"
@@ -304,10 +318,10 @@ mod renewing_an_expired_sign_in {
     }
 
     /// The same store as above, but an account that signs in with Google rather than a password.
-    fn oauth_account() -> Arc<SqliteStore> {
+    async fn oauth_account() -> (TempDir, Arc<Store>) {
         // Port 1: the connection after the renewal is not the subject here and is expected to
         // fail. What is being tested is what happens before it.
-        let store = configured(1, caps());
+        let (dir, store) = configured(1, caps()).await;
         let plan = AccountPlan {
             address: "ada@example.test".to_owned(),
             incoming: Incoming::Imap(Endpoint {
@@ -326,8 +340,14 @@ mod renewing_an_expired_sign_in {
             },
             identities: Vec::new(),
         };
-        store.set_account_plan(account(), &plan).unwrap();
-        store
+        in_write!(store, |write| mail_store::account::update_plan(
+            &mut write,
+            &account(),
+            &plan
+        )
+        .await
+        .unwrap());
+        (dir, store)
     }
 
     fn key() -> mail_core::secrets::Entry {
@@ -361,9 +381,9 @@ mod renewing_an_expired_sign_in {
         registry_at(Issuer::Google, ends)
     }
 
-    #[test]
-    fn an_expired_access_token_is_renewed_and_the_new_one_stored() {
-        let store = oauth_account();
+    #[tokio::test]
+    async fn an_expired_access_token_is_renewed_and_the_new_one_stored() {
+        let (_dir, store) = oauth_account().await;
         let secrets: mail_core::secrets::Vault = mail_core::secrets::Vault::in_memory();
         // Two hours past expiry, which is where every OAuth account ended up an hour after it
         // was added and stayed forever.
@@ -380,7 +400,8 @@ mod renewing_an_expired_sign_in {
             &registry(ends),
             now(),
             sync::report::Hooks::default(),
-        );
+        )
+        .await;
 
         let asked = seen.lock().unwrap().join("\n");
         assert!(
@@ -417,12 +438,12 @@ mod renewing_an_expired_sign_in {
         }
     }
 
-    #[test]
-    fn the_renewed_token_is_written_under_both_keys() {
+    #[tokio::test]
+    async fn the_renewed_token_is_written_under_both_keys() {
         // `account add` writes the credential twice, under `IncomingPassword` and under
         // `OAuthRefresh`. Renewing only one leaves the other stale, which is the same account
         // failing an hour later by a different route.
-        let store = oauth_account();
+        let (_dir, store) = oauth_account().await;
         let secrets: mail_core::secrets::Vault = mail_core::secrets::Vault::in_memory();
         secrets.blocking_set(&key(), &token(-120)).unwrap();
         let (ends, _seen) = token_endpoint(RENEWED);
@@ -437,7 +458,8 @@ mod renewing_an_expired_sign_in {
             &registry(ends),
             now(),
             sync::report::Hooks::default(),
-        );
+        )
+        .await;
 
         let stored = secrets
             .blocking_get(&mail_core::secrets::Entry::new(
@@ -451,11 +473,11 @@ mod renewing_an_expired_sign_in {
         }
     }
 
-    #[test]
-    fn a_token_that_is_still_good_is_not_sent_to_the_issuer() {
+    #[tokio::test]
+    async fn a_token_that_is_still_good_is_not_sent_to_the_issuer() {
         // Renewing on every pass would turn a five-minute poll into a five-minute round trip to
         // the issuer, and issuers rate-limit that.
-        let store = oauth_account();
+        let (_dir, store) = oauth_account().await;
         let secrets: mail_core::secrets::Vault = mail_core::secrets::Vault::in_memory();
         secrets.blocking_set(&key(), &token(45)).unwrap();
         let (ends, seen) = token_endpoint(RENEWED);
@@ -470,7 +492,8 @@ mod renewing_an_expired_sign_in {
             &registry(ends),
             now(),
             sync::report::Hooks::default(),
-        );
+        )
+        .await;
 
         assert!(
             seen.lock().unwrap().is_empty(),
@@ -489,14 +512,20 @@ mod renewing_an_expired_sign_in {
     /// Microsoft issues each access token for one resource and refuses a request that spans two
     /// (`AADSTS28003`). The renewal named nothing, which asks for what the sign-in was for — and
     /// this sign-in was for two.
-    #[test]
-    fn a_sign_in_for_two_resources_renews_each_by_its_own_scopes() {
-        let store = oauth_account();
+    #[tokio::test]
+    async fn a_sign_in_for_two_resources_renews_each_by_its_own_scopes() {
+        let (_dir, store) = oauth_account().await;
         let plan = mail_domain::presets::send_through_graph(
             mail_domain::presets::microsoft_preset("ada@example.test", now()),
         )
         .plan;
-        store.set_account_plan(account(), &plan).unwrap();
+        in_write!(store, |write| mail_store::account::update_plan(
+            &mut write,
+            &account(),
+            &plan
+        )
+        .await
+        .unwrap());
         let secrets: mail_core::secrets::Vault = mail_core::secrets::Vault::in_memory();
         secrets.blocking_set(&key(), &token(-120)).unwrap();
         secrets
@@ -521,7 +550,8 @@ mod renewing_an_expired_sign_in {
             &registry,
             now(),
             sync::report::Hooks::default(),
-        );
+        )
+        .await;
 
         let asked = seen.lock().unwrap().clone();
         let imap = "IMAP.AccessAsUser.All";
@@ -543,9 +573,9 @@ mod renewing_an_expired_sign_in {
     /// A work Microsoft account on IMAP whose server refuses even the token its issuer has just
     /// renewed: the organisation switched IMAP off. The pass ends on it once, as nothing a new
     /// sign-in would mend, and offers to set the account up over Graph.
-    #[test]
-    fn a_work_account_refused_over_imap_is_offered_graph() {
-        let store = configured_with(
+    #[tokio::test]
+    async fn a_work_account_refused_over_imap_is_offered_graph() {
+        let (_dir, store) = configured_with(
             super::a_refused_sign_in::serve_refusing(),
             caps(),
             AuthPlan::OAuth {
@@ -556,17 +586,20 @@ mod renewing_an_expired_sign_in {
                     "offline_access".to_owned(),
                 ],
             },
-        );
+        )
+        .await;
         let secrets: mail_core::secrets::Vault = mail_core::secrets::Vault::in_memory();
         for purpose in [
             mail_core::secrets::Slot::IncomingPassword,
             mail_core::secrets::Slot::IncomingPassword,
         ] {
-            crate::blocking::block_on(secrets.set(
-                &mail_core::secrets::Entry::new(&account(), purpose),
-                &token(60),
-            ))
-            .unwrap();
+            secrets
+                .set(
+                    &mail_core::secrets::Entry::new(&account(), purpose),
+                    &token(60),
+                )
+                .await
+                .unwrap();
         }
         let (ends, seen) = token_endpoint(RENEWED);
 
@@ -577,6 +610,7 @@ mod renewing_an_expired_sign_in {
             now(),
             sync::report::Hooks::default(),
         )
+        .await
         .unwrap();
         let said = words(&ended);
         let [end] = <[PassEnd; 1]>::try_from(ended).expect("one account");
@@ -595,11 +629,11 @@ mod renewing_an_expired_sign_in {
         assert!(matches!(link, Link::Broken { .. }), "{link:?}");
     }
 
-    #[test]
-    fn a_password_account_never_reaches_the_issuer() {
+    #[tokio::test]
+    async fn a_password_account_never_reaches_the_issuer() {
         // The plan is what decides, not the credential: a password has no expiry and there is
         // nothing to renew it with.
-        let store = configured(1, caps());
+        let (_dir, store) = configured(1, caps()).await;
         let secrets: mail_core::secrets::Vault = mail_core::secrets::Vault::in_memory();
         secrets
             .blocking_set(
@@ -619,17 +653,18 @@ mod renewing_an_expired_sign_in {
             &registry(ends),
             now(),
             sync::report::Hooks::default(),
-        );
+        )
+        .await;
 
         assert!(seen.lock().unwrap().is_empty());
     }
 
-    #[test]
-    fn an_expired_sign_in_with_no_client_id_says_so_instead_of_failing_to_authenticate() {
+    #[tokio::test]
+    async fn an_expired_sign_in_with_no_client_id_says_so_instead_of_failing_to_authenticate() {
         // "authentication failed" points at the password the user does not have. The actual
         // problem is that this installation cannot renew, and the message has to say that. No
         // client at hand is an empty registry, handed in on purpose.
-        let store = oauth_account();
+        let (_dir, store) = oauth_account().await;
         let secrets: mail_core::secrets::Vault = mail_core::secrets::Vault::in_memory();
         secrets.blocking_set(&key(), &token(-120)).unwrap();
 
@@ -640,6 +675,7 @@ mod renewing_an_expired_sign_in {
             now(),
             sync::report::Hooks::default(),
         )
+        .await
         .map(|ends| words(&ends))
         .unwrap();
 
@@ -652,8 +688,8 @@ mod renewing_an_expired_sign_in {
     }
 
     /// An OAuth account that was never signed in asks the keyring once for a pass.
-    #[test]
-    fn an_account_not_signed_in_is_asked_of_the_keyring_once_per_pass() {
+    #[tokio::test]
+    async fn an_account_not_signed_in_is_asked_of_the_keyring_once_per_pass() {
         use std::sync::atomic::{AtomicUsize, Ordering};
         // Reads of the new name, `{account}/incoming` under `mailo`: a miss reads it twice (once, and
         // again under the vault's lock before it looks for an older copy), so one read of a
@@ -665,13 +701,15 @@ mod renewing_an_expired_sign_in {
                 seen.fetch_add(1, Ordering::SeqCst);
             }
         });
+        let (_dir, store) = oauth_account().await;
         let out = crate::blocking::run_with(
-            oauth_account(),
+            store,
             secrets,
             &ClientRegistry::default(),
             now(),
             sync::report::Hooks::default(),
         )
+        .await
         .map(|ends| words(&ends))
         .unwrap();
         assert!(out.contains("not signed in yet"), "{out}");
@@ -687,47 +725,57 @@ mod renewing_an_expired_sign_in {
 mod polling {
     use super::*;
 
-    fn with_watch(store: &Arc<SqliteStore>, watch: WatchMode) {
-        let mut caps = caps();
-        caps.watch = watch;
-        mail_store::testing::seed_caps(store, account(), &caps, jiff::Timestamp::now()).unwrap();
+    async fn with_watch(store: &Store, watch: WatchMode) {
+        let caps = AccountCaps {
+            watch,
+            observed_at: jiff::Timestamp::now(),
+            ..caps()
+        };
+        in_write!(store, |write| mail_store::account::put_caps(
+            &mut write,
+            &account(),
+            &caps
+        )
+        .await
+        .unwrap());
     }
 
-    #[test]
-    fn the_interval_comes_from_the_account_rather_than_a_constant() {
-        let store = configured(1, caps());
+    #[tokio::test]
+    async fn the_interval_comes_from_the_account_rather_than_a_constant() {
+        let (_dir, store) = configured(1, caps()).await;
         with_watch(
             &store,
             WatchMode::Poll {
                 every: std::time::Duration::from_secs(90),
             },
-        );
+        )
+        .await;
         assert_eq!(
-            sync::poll_interval(&crate::support::accounts(&store)),
+            sync::poll_interval(&crate::support::accounts(&store).await),
             std::time::Duration::from_secs(90)
         );
     }
 
-    #[test]
-    fn an_idle_capable_account_is_polled_like_any_other_until_idle_is_held() {
+    #[tokio::test]
+    async fn an_idle_capable_account_is_polled_like_any_other_until_idle_is_held() {
         // `WatchMode::Idle` means the server offers a long-lived connection this loop does not
         // hold. Treating it as "no polling needed" would mean an IMAP account never syncing.
-        let store = configured(1, caps());
-        with_watch(&store, WatchMode::Idle);
+        let (_dir, store) = configured(1, caps()).await;
+        with_watch(&store, WatchMode::Idle).await;
         assert_eq!(
-            sync::poll_interval(&crate::support::accounts(&store)),
+            sync::poll_interval(&crate::support::accounts(&store).await),
             std::time::Duration::from_secs(300),
             "an IDLE account fell through to no polling at all"
         );
     }
 
-    #[test]
-    fn a_database_with_no_accounts_still_answers() {
+    #[tokio::test]
+    async fn a_database_with_no_accounts_still_answers() {
         // The loop starts before anything is configured, and asking an empty store must not be
         // an error it has to handle.
-        let store = Arc::new(mail_store::testing::in_memory());
+        let (_dir, store) = seed::open().await;
         assert_eq!(
-            sync::poll_interval(&crate::support::accounts(&store)),
+            sync::poll_interval(&crate::support::accounts(&store).await),
             std::time::Duration::from_secs(300)
         );
     }
@@ -789,9 +837,9 @@ mod a_refused_sign_in {
         port
     }
 
-    #[test]
-    fn the_pass_says_the_credential_was_rejected() {
-        let store = configured(serve_refusing(), caps());
+    #[tokio::test]
+    async fn the_pass_says_the_credential_was_rejected() {
+        let (_dir, store) = configured(serve_refusing(), caps()).await;
         let secrets = mail_core::secrets::Vault::in_memory();
         with_password(&secrets, "definitely-not-the-password");
 
@@ -802,6 +850,7 @@ mod a_refused_sign_in {
             now(),
             sync::report::Hooks::default(),
         )
+        .await
         .unwrap();
         let said = words(&ends);
         let [end] = <[PassEnd; 1]>::try_from(ends).expect("one account");
@@ -826,9 +875,9 @@ mod a_refused_sign_in {
     /// The control, and the half that matters more: a server that is merely *down* must not be
     /// classified as a refusal. If it were, one flaky minute of network would stop the loop until
     /// the user next noticed, and the stored credential was never the problem.
-    #[test]
-    fn a_server_that_is_simply_down_is_not_a_refusal() {
-        let store = configured(1, caps()); // port 1 refuses the connection
+    #[tokio::test]
+    async fn a_server_that_is_simply_down_is_not_a_refusal() {
+        let (_dir, store) = configured(1, caps()).await; // port 1 refuses the connection
         let secrets = mail_core::secrets::Vault::in_memory();
         with_password(&secrets, "the-right-password");
 
@@ -839,6 +888,7 @@ mod a_refused_sign_in {
             now(),
             sync::report::Hooks::default(),
         )
+        .await
         .unwrap();
         let said = words(&ends);
         let [end] = <[PassEnd; 1]>::try_from(ends).expect("one account");
@@ -872,11 +922,11 @@ mod a_refused_sign_in {
         }
     }
 
-    #[test]
-    fn and_the_loop_stops_rather_than_backing_off() {
+    #[tokio::test]
+    async fn and_the_loop_stops_rather_than_backing_off() {
         // The two halves joined: the classification the pass produces, fed to the decision the
         // loop makes. Either alone proves nothing about what the client does to a mail server.
-        let store = configured(serve_refusing(), caps());
+        let (_dir, store) = configured(serve_refusing(), caps()).await;
         let secrets = mail_core::secrets::Vault::in_memory();
         with_password(&secrets, "wrong");
 
@@ -887,6 +937,7 @@ mod a_refused_sign_in {
             now(),
             sync::report::Hooks::default(),
         )
+        .await
         .unwrap();
         let [end] = <[PassEnd; 1]>::try_from(ends).expect("one account");
 
@@ -950,9 +1001,9 @@ mod a_server_asking_to_be_left_alone {
         port
     }
 
-    #[test]
-    fn the_wait_the_server_asked_for_survives_as_far_as_the_loop() {
-        let store = configured(serve_throttling(), caps());
+    #[tokio::test]
+    async fn the_wait_the_server_asked_for_survives_as_far_as_the_loop() {
+        let (_dir, store) = configured(serve_throttling(), caps()).await;
         let secrets = mail_core::secrets::Vault::in_memory();
         with_password(&secrets, "the-right-password");
 
@@ -963,6 +1014,7 @@ mod a_server_asking_to_be_left_alone {
             now(),
             sync::report::Hooks::default(),
         )
+        .await
         .unwrap();
         let [end] = <[PassEnd; 1]>::try_from(ends).expect("one account");
 
@@ -979,9 +1031,9 @@ mod a_server_asking_to_be_left_alone {
         );
     }
 
-    #[test]
-    fn and_the_loop_waits_that_long_rather_than_the_usual_five_minutes() {
-        let store = configured(serve_throttling(), caps());
+    #[tokio::test]
+    async fn and_the_loop_waits_that_long_rather_than_the_usual_five_minutes() {
+        let (_dir, store) = configured(serve_throttling(), caps()).await;
         let secrets = mail_core::secrets::Vault::in_memory();
         with_password(&secrets, "the-right-password");
 
@@ -992,6 +1044,7 @@ mod a_server_asking_to_be_left_alone {
             now(),
             sync::report::Hooks::default(),
         )
+        .await
         .unwrap();
         let [end] = <[PassEnd; 1]>::try_from(ends).expect("one account");
 
@@ -1025,8 +1078,8 @@ mod a_server_asking_to_be_left_alone {
 mod an_account_with_nothing_stored {
     use super::*;
 
-    fn told(auth: AuthPlan) -> String {
-        let store = configured_with(1, caps(), auth);
+    async fn told(auth: AuthPlan) -> String {
+        let (_dir, store) = configured_with(1, caps(), auth).await;
         crate::blocking::run_with(
             store,
             mail_core::secrets::Vault::in_memory(),
@@ -1034,27 +1087,30 @@ mod an_account_with_nothing_stored {
             now(),
             sync::report::Hooks::default(),
         )
+        .await
         .map(|ends| words(&ends))
         .unwrap()
     }
 
-    #[test]
-    fn a_password_account_is_told_about_the_password() {
+    #[tokio::test]
+    async fn a_password_account_is_told_about_the_password() {
         let out = told(AuthPlan::Password {
             username: Username::SameAsAddress,
             sasl: vec![SaslMech::Plain],
-        });
+        })
+        .await;
         assert!(out.contains("no credential stored"), "{out}");
         assert!(!out.contains("mailo "), "core names no command: {out}");
         assert!(!out.contains("<address>"), "{out}");
     }
 
-    #[test]
-    fn an_oauth_account_is_not_sent_to_find_a_password() {
+    #[tokio::test]
+    async fn an_oauth_account_is_not_sent_to_find_a_password() {
         let out = told(AuthPlan::OAuth {
             issuer: mail_domain::OAuthIssuer::Google,
             scopes: vec!["https://mail.google.com/".to_owned()],
-        });
+        })
+        .await;
         assert!(
             !out.contains("password will work") && !out.contains("MAILO_PASSWORD"),
             "a Google account was told to set a password, which Google has not accepted since \
@@ -1067,13 +1123,13 @@ mod an_account_with_nothing_stored {
 
     /// How the account signs in is what the front end needs to word the command, and it is read
     /// from the stored plan, not guessed from the address.
-    #[test]
-    fn the_remedy_for_a_refused_sign_in_follows_the_stored_plan() {
+    #[tokio::test]
+    async fn the_remedy_for_a_refused_sign_in_follows_the_stored_plan() {
         use mail_logic::remedy::{Remedy, SignInWith};
-        let remedy = |auth: AuthPlan| {
-            let store = configured_with(1, caps(), auth);
-            sync::sign_in_remedy(&crate::support::accounts(&store), "ada@example.test")
-        };
+        async fn remedy(auth: AuthPlan) -> Remedy {
+            let (_dir, store) = configured_with(1, caps(), auth).await;
+            sync::sign_in_remedy(&crate::support::accounts(&store).await, "ada@example.test")
+        }
         let signs_in = |with| Remedy::SignIn {
             address: "ada@example.test".to_owned(),
             with,
@@ -1082,7 +1138,8 @@ mod an_account_with_nothing_stored {
             remedy(AuthPlan::Password {
                 username: Username::SameAsAddress,
                 sasl: vec![SaslMech::Plain],
-            }),
+            })
+            .await,
             signs_in(SignInWith::Password)
         );
         for issuer in [
@@ -1093,13 +1150,17 @@ mod an_account_with_nothing_stored {
                 remedy(AuthPlan::OAuth {
                     issuer,
                     scopes: Vec::new(),
-                }),
+                })
+                .await,
                 signs_in(SignInWith::OAuth { issuer })
             );
         }
-        let store = configured(1, caps());
+        let (_dir, store) = configured(1, caps()).await;
         assert_eq!(
-            sync::sign_in_remedy(&crate::support::accounts(&store), "nobody@example.test"),
+            sync::sign_in_remedy(
+                &crate::support::accounts(&store).await,
+                "nobody@example.test"
+            ),
             Remedy::SignIn {
                 address: "nobody@example.test".to_owned(),
                 with: SignInWith::Unknown
@@ -1111,23 +1172,21 @@ mod an_account_with_nothing_stored {
     ///
     /// It reads the stored credential from the store it is handed, here an empty one in memory:
     /// a test never asks the person's keyring anything, not even for a key that is not there.
-    #[test]
-    fn the_account_listing_says_the_same_thing_in_fewer_words() {
+    #[tokio::test]
+    async fn the_account_listing_says_the_same_thing_in_fewer_words() {
         let secrets = mail_core::secrets::Vault::in_memory();
-        let oauth = configured_with(
+        let (_oauth_dir, oauth) = configured_with(
             1,
             caps(),
             AuthPlan::OAuth {
                 issuer: mail_domain::OAuthIssuer::Google,
                 scopes: vec!["https://mail.google.com/".to_owned()],
             },
-        );
-        let listed = crate::blocking::block_on(account::list(
-            &oauth,
-            &crate::support::accounts(&oauth),
-            &secrets,
-        ))
-        .unwrap();
+        )
+        .await;
+        let listed = account::list(&oauth, &crate::support::accounts(&oauth).await, &secrets)
+            .await
+            .unwrap();
         assert_eq!(
             listed.iter().map(|l| l.state).collect::<Vec<_>>(),
             [account::Readiness::NotSignedIn],
@@ -1135,19 +1194,21 @@ mod an_account_with_nothing_stored {
              password\": {listed:?}"
         );
 
-        let password = configured_with(
+        let (_password_dir, password) = configured_with(
             1,
             caps(),
             AuthPlan::Password {
                 username: Username::SameAsAddress,
                 sasl: vec![SaslMech::Plain],
             },
-        );
-        let listed = crate::blocking::block_on(account::list(
+        )
+        .await;
+        let listed = account::list(
             &password,
-            &crate::support::accounts(&password),
+            &crate::support::accounts(&password).await,
             &secrets,
-        ))
+        )
+        .await
         .unwrap();
         assert_eq!(
             listed.iter().map(|l| l.state).collect::<Vec<_>>(),
@@ -1165,9 +1226,9 @@ mod an_account_with_nothing_stored {
 mod capabilities_the_window_reads {
     use super::*;
 
-    #[test]
-    fn what_was_observed_is_what_comes_back() {
-        let store = configured_with(
+    #[tokio::test]
+    async fn what_was_observed_is_what_comes_back() {
+        let (_dir, store) = configured_with(
             1,
             AccountCaps {
                 archive: ArchiveMeans::DropInbox,
@@ -1178,19 +1239,22 @@ mod capabilities_the_window_reads {
                 username: Username::SameAsAddress,
                 sasl: vec![SaslMech::Plain],
             },
-        );
+        )
+        .await;
 
-        let read = sync::caps_of(&store, account()).expect("the account has capabilities");
+        let read = sync::caps_of(&store, account())
+            .await
+            .expect("the account has capabilities");
         assert_eq!(read.archive, ArchiveMeans::DropInbox);
         assert_eq!(read.labels, ServerLabels::Supported);
     }
 
-    #[test]
-    fn an_account_nothing_has_connected_to_yet_has_none() {
+    #[tokio::test]
+    async fn an_account_nothing_has_connected_to_yet_has_none() {
         // Not an error: the window can be opened before the first sync, and the caller's answer
         // is to assume nothing rather than to refuse to act.
-        let store = configured(1, caps());
-        assert!(sync::caps_of(&store, new_account_id()).is_none());
+        let (_dir, store) = configured(1, caps()).await;
+        assert!(sync::caps_of(&store, new_account_id()).await.is_none());
     }
 }
 
@@ -1235,8 +1299,8 @@ mod both_accounts_at_once {
         account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000a2"))
     }
 
-    fn two_accounts(first: u16, second: u16) -> Arc<SqliteStore> {
-        let store = configured(first, caps());
+    async fn two_accounts(first: u16, second: u16) -> (TempDir, Arc<Store>) {
+        let (dir, store) = configured(first, caps()).await;
         let other = other_account();
         let plan = AccountPlan {
             address: "bee@example.test".to_owned(),
@@ -1256,15 +1320,19 @@ mod both_accounts_at_once {
             },
             identities: Vec::new(),
         };
-        mail_store::testing::seed_account_plan(
-            &store,
-            other.clone(),
-            "bee@example.test",
-            &plan,
-            Some(jiff::Timestamp::now() + jiff::SignedDuration::from_secs(1)),
-        );
-        mail_store::testing::seed_caps(&store, other.clone(), &caps(), now()).unwrap();
-        store
+        // Created a second after the first, which is what orders accounts.
+        in_write!(store, |write| mail_store::account::put(
+            &mut write,
+            &mail_store::account::NewAccount {
+                id: &other,
+                plan: &plan,
+                caps: Some(&caps()),
+                at: now() + jiff::SignedDuration::from_secs(1),
+            },
+        )
+        .await
+        .unwrap());
+        (dir, store)
     }
 
     /// Two intervals that share any instant at all.
@@ -1272,15 +1340,15 @@ mod both_accounts_at_once {
         a.0 < b.1 && b.0 < a.1
     }
 
-    #[test]
-    fn the_two_conversations_happen_at_the_same_time() {
+    #[tokio::test]
+    async fn the_two_conversations_happen_at_the_same_time() {
         // Asserted as an overlap rather than as a duration. A threshold in milliseconds is a
         // test that fails on a loaded machine and then gets deleted; two connections being open
         // at the same instant is the property itself, and it is either true or it is not.
         let hold = std::time::Duration::from_millis(400);
         let (first, one) = slow_server(hold);
         let (second, two) = slow_server(hold);
-        let store = two_accounts(first, second);
+        let (_dir, store) = two_accounts(first, second).await;
 
         // Both accounts need a credential, or the one without it is skipped before it ever
         // opens a socket — and a test of concurrency with one participant proves nothing.
@@ -1305,7 +1373,8 @@ mod both_accounts_at_once {
             &ClientRegistry::default(),
             now(),
             sync::report::Hooks::default(),
-        );
+        )
+        .await;
 
         let one = one.lock().unwrap().clone();
         let two = two.lock().unwrap().clone();
@@ -1324,11 +1393,15 @@ mod both_accounts_at_once {
 }
 
 /// Downloading a part is IMAP's, and a message with no such account says so rather than trying.
-#[test]
-fn fetching_a_part_of_a_pop3_message_is_refused_before_anything_is_sent() {
-    let store = configured(1, caps());
+#[tokio::test]
+async fn fetching_a_part_of_a_pop3_message_is_refused_before_anything_is_sent() {
+    let (_dir, store) = configured(1, caps()).await;
     // Repoint the account at POP3: the one fact under test.
-    let mut plan = store.list_accounts().unwrap().remove(0).plan.unwrap();
+    let mut plan = in_read!(store, |read| mail_store::account::list(&mut read)
+        .await
+        .unwrap()
+        .remove(0)
+        .plan);
     plan.incoming = Incoming::Pop3 {
         endpoint: Endpoint {
             host: "127.0.0.1".to_owned(),
@@ -1337,7 +1410,14 @@ fn fetching_a_part_of_a_pop3_message_is_refused_before_anything_is_sent() {
         },
         leave: LeaveOnServer::Keep,
     };
-    store.set_account_plan(account(), &plan).unwrap();
+    in_write!(store, |write| mail_store::account::update_plan(
+        &mut write,
+        &account(),
+        &plan
+    )
+    .await
+    .unwrap());
+    seed::folders(&store, &account(), &["INBOX"]).await;
     mail_core::runtime::absorb(
         &store,
         account(),
@@ -1355,8 +1435,9 @@ fn fetching_a_part_of_a_pop3_message_is_refused_before_anything_is_sent() {
         false,
         now(),
     )
+    .await
     .unwrap();
-    let id = mail_store::testing::message_ids(&store).remove(0);
+    let id = seed::message_ids(&store, &account()).await.remove(0);
 
     let err = crate::blocking::fetch_part_with(
         &store,
@@ -1366,6 +1447,7 @@ fn fetching_a_part_of_a_pop3_message_is_refused_before_anything_is_sent() {
         &"2".parse().unwrap(),
         now(),
     )
+    .await
     .unwrap_err()
     .to_string();
     assert!(err.contains("only IMAP"), "{err}");

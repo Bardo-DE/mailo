@@ -31,10 +31,11 @@ pub struct Listed {
 }
 
 /// The account's rules in the order they run: by position, then by name.
-pub fn listed(client: &Client, account: AccountId) -> Result<Vec<Listed>, String> {
+pub async fn listed(client: &Client, account: AccountId) -> Result<Vec<Listed>, String> {
     let rules = client
         .rules_manage()
         .listed(account)
+        .await
         .map_err(|why| plainly(copy::errors::NOT_READ_HERE, why))?;
     Ok(rules
         .into_iter()
@@ -48,7 +49,7 @@ pub fn listed(client: &Client, account: AccountId) -> Result<Vec<Listed>, String
 
 /// How many conversations on the account match `filter` now: what applying a rule to the mail
 /// already here would go through. `None` when they could not be counted.
-pub fn matching(
+pub async fn matching(
     client: &Client,
     account: AccountId,
     filter: Filter,
@@ -57,18 +58,20 @@ pub fn matching(
     client
         .rules_manage()
         .matching(account, filter, now)
+        .await
+        // A count that could not be read is no count, as the doc says.
         .ok()
         .and_then(|n| usize::try_from(n).ok())
 }
 
 /// Apply the rules to the messages of `threads`, and say what they did.
-pub fn apply_to(
+pub async fn apply_to(
     client: &Client,
     threads: &[mail_domain::ThreadId],
     sending: mail_core::client::rules::manage::Sending,
     now: jiff::Timestamp,
 ) -> String {
-    match client.rules_manage().apply_to(threads, sending, now) {
+    match client.rules_manage().apply_to(threads, sending, now).await {
         Ok(acted) => copy::status::rules_applied(acted),
         Err(why) => copy::status::rules_not_applied(&why.to_string()),
     }
@@ -119,7 +122,7 @@ fn refusal(why: &ConditionError) -> String {
 }
 
 /// Keep `draft` as a rule on `account`, or say why not.
-pub fn save(
+pub async fn save(
     client: &Client,
     account: AccountId,
     draft: &Draft,
@@ -128,6 +131,7 @@ pub fn save(
     client
         .rules_manage()
         .save(account, draft, zone)
+        .await
         .map_err(|why| match why {
             SaveError::NoName => "A rule needs a name.".to_owned(),
             SaveError::Taken { name } => format!("A rule called “{name}” already exists."),
@@ -138,26 +142,29 @@ pub fn save(
 }
 
 /// Move the rule `id` one place up or down, and number the account's rules 1, 2, 3… again.
-pub fn reorder(client: &Client, account: AccountId, id: RuleId, step: Step) -> Result<(), String> {
+pub async fn reorder(client: &Client, account: AccountId, id: RuleId, step: Step) -> Result<(), String> {
     client
         .rules_manage()
         .reorder(account, id, step)
+        .await
         .map_err(|why| plainly(copy::errors::NOT_KEPT_HERE, why))
 }
 
 /// Turn a rule on or off. Off, it is kept and skipped, here and in the server's script.
-pub fn switch(client: &Client, rule: &Rule, state: RuleState) -> Result<(), String> {
+pub async fn switch(client: &Client, rule: &Rule, state: RuleState) -> Result<(), String> {
     client
         .rules_manage()
         .switch(rule, state)
+        .await
         .map_err(|why| plainly(copy::errors::NOT_KEPT_HERE, why))
 }
 
 /// Forget a rule, returning what the toast says.
-pub fn delete(client: &Client, rule: &Rule) -> Result<String, String> {
+pub async fn delete(client: &Client, rule: &Rule) -> Result<String, String> {
     client
         .rules_manage()
         .delete(rule)
+        .await
         .map_err(|why| plainly(copy::errors::NOT_KEPT_HERE, why))?;
     Ok(format!("Deleted the rule “{}”", rule.name))
 }
@@ -165,9 +172,8 @@ pub fn delete(client: &Client, rule: &Rule) -> Result<String, String> {
 /// Run `rule` over the mail already here, as `mailo rules run` does, reporting how many
 /// conversations it has been through, and say what it did.
 ///
-/// A switched-off rule runs too: asking is the switch. Blocking; the sheet calls it off the
-/// thread that draws.
-pub fn run(
+/// A switched-off rule runs too: asking is the switch.
+pub async fn run(
     client: &Client,
     rule: &Rule,
     now: jiff::Timestamp,
@@ -176,6 +182,7 @@ pub fn run(
     let ran = client
         .rules_manage()
         .run(rule, now, report)
+        .await
         .map_err(|why| plainly(copy::errors::RULE_STOPPED, why))?;
     let mut said = format!(
         "“{}” looked at {} and acted on {}.",

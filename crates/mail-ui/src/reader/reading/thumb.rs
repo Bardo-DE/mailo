@@ -83,9 +83,9 @@ fn remember(key: (MessageId, usize), shown: &Shown) {
 
 /// A part mailo does not decode, as anyview shows it: a picture, or nothing (the paperclip).
 #[cfg(feature = "anyview")]
-fn beyond_mailo(client: &Client, message: MessageId, index: usize) -> Shown {
+async fn beyond_mailo(client: &Client, message: MessageId, index: usize) -> Shown {
     use super::anyview::{Seen, see};
-    match see(client, message, index) {
+    match see(client, message, index).await {
         Seen::Ready(peeked) if peeked.still().is_some() => Shown::Peeked(peeked),
         Seen::Ready(_) | Seen::NotHere | Seen::Own | Seen::Failed(_) => Shown::Nothing,
     }
@@ -93,32 +93,41 @@ fn beyond_mailo(client: &Client, message: MessageId, index: usize) -> Shown {
 
 /// Without anyview, a part mailo does not decode has no thumbnail.
 #[cfg(not(feature = "anyview"))]
-fn beyond_mailo(_store: &Client, _message: MessageId, _index: usize) -> Shown {
+async fn beyond_mailo(_store: &Client, _message: MessageId, _index: usize) -> Shown {
     Shown::Nothing
 }
 
-/// Attachment `index` of `message` as the strip draws it. Blocking: reads and decodes.
-pub(super) fn thumbnail(client: &Client, message: MessageId, index: usize) -> Shown {
-    if let Some(had) = cached((message, index)) {
-        return had;
-    }
-    let shown = match client.preview().load(message, index) {
-        Ok((Kind::Pdf, bytes)) => Shown::Pdf(ui_blitz::pdf_thumb_bytes(
+/// The picture or PDF thumbnail of `bytes`, decoded.
+fn decoded(kind: Kind, bytes: Vec<u8>) -> Shown {
+    match kind {
+        Kind::Pdf => Shown::Pdf(ui_blitz::pdf_thumb_bytes(
             bytes,
             ui_blitz::DeviceBox {
                 width: attachment_image::SMALL.width,
                 height: attachment_image::SMALL.height,
             },
         )),
-        Ok((kind, bytes)) => match attachment_image::picture(&bytes, kind, attachment_image::SMALL)
-        {
+        kind => match attachment_image::picture(&bytes, kind, attachment_image::SMALL) {
             Ok(picture) => Shown::Image(picture),
             Err(refusal) => Shown::Refused(refusal.sentence()),
         },
+    }
+}
+
+/// Attachment `index` of `message` as the strip draws it: read here, decoded on a blocking thread.
+pub(super) async fn thumbnail(client: &Client, message: MessageId, index: usize) -> Shown {
+    if let Some(had) = cached((message, index)) {
+        return had;
+    }
+    let shown = match client.preview().load(message, index).await {
+        Ok((kind, bytes)) => tokio::task::spawn_blocking(move || decoded(kind, bytes))
+            .await
+            // A decode that panicked draws nothing, and is not remembered.
+            .unwrap_or(Shown::Nothing),
         Err(Unavailable::Refused(refusal)) => Shown::Refused(refusal.sentence()),
         // Not remembered: a part downloaded later is drawn when the strip is drawn again.
         Err(Unavailable::NotHere | Unavailable::Store(_)) => return Shown::Nothing,
-        Err(Unavailable::NotAPicture) => beyond_mailo(client, message, index),
+        Err(Unavailable::NotAPicture) => beyond_mailo(client, message, index).await,
     };
     remember((message, index), &shown);
     shown
@@ -142,11 +151,7 @@ pub(super) fn Thumb(
 ) -> Element {
     let shown = use_resource(move || {
         let client = mail_ui_kit::live::client();
-        async move {
-            tokio::task::spawn_blocking(move || thumbnail(&client, message, index))
-                .await
-                .unwrap_or(Shown::Nothing)
-        }
+        async move { thumbnail(&client, message, index).await }
     });
     let shown = shown.read().clone().unwrap_or(Shown::Nothing);
     let room = Size {

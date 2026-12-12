@@ -42,6 +42,7 @@ mod transaction;
 pub mod view;
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use sqlx::SqlitePool;
 use tokio::sync::{broadcast, watch};
@@ -78,6 +79,9 @@ pub struct Store {
     blobs: PathBuf,
     changes: broadcast::Sender<Topics>,
     generation: watch::Sender<Generation>,
+    /// The looking for another process's commits, while anyone holds it: one for the store,
+    /// however many ask.
+    others: tokio::sync::Mutex<std::sync::Weak<others::Others>>,
 }
 
 impl Store {
@@ -99,6 +103,7 @@ impl Store {
             blobs: path.parent().unwrap_or(Path::new("")).join("blobs"),
             changes,
             generation,
+            others: tokio::sync::Mutex::new(std::sync::Weak::new()),
         })
     }
 
@@ -148,18 +153,27 @@ impl Store {
         self.generation.subscribe()
     }
 
-    /// Hear another process commit to this database, for as long as the value returned is kept,
-    /// on the current runtime: each such commit is told to [`Store::subscribe`] as
-    /// [`Topics::everything`] and moves [`Store::generation`]. A process that only writes, or ends
-    /// before anyone else could write, has no need of it.
-    pub async fn hear_others(&self) -> others::Others {
-        others::hear(
-            &self.path,
-            self.writer.clone(),
-            self.changes.clone(),
-            self.generation.clone(),
-        )
-        .await
+    /// Hear another process commit to this database, for as long as any value returned is kept,
+    /// on the current runtime: each such commit is told to [`Store::subscribe`] once, as
+    /// [`Topics::everything`], and moves [`Store::generation`]. Asked again while one is held, the
+    /// same looking is shared. A process that only writes, or ends before anyone else could
+    /// write, has no need of it.
+    pub async fn hear_others(&self) -> Arc<others::Others> {
+        let mut held = self.others.lock().await;
+        if let Some(looking) = held.upgrade() {
+            return looking;
+        }
+        let looking = Arc::new(
+            others::hear(
+                &self.path,
+                self.writer.clone(),
+                self.changes.clone(),
+                self.generation.clone(),
+            )
+            .await,
+        );
+        *held = Arc::downgrade(&looking);
+        looking
     }
 }
 

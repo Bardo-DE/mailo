@@ -3,12 +3,12 @@
 //! The provider and the bus are `mail_app::intents`'; the command is `mail_app::cli`'s word, which names
 //! neither crate's other side, so the process is where the two meet.
 
-use mail_core::SqliteStore;
+use mail_core::Store;
 use std::sync::Arc;
 
 /// Answer the router over `store` until the bus lets go. A second one finds the name taken and ends
 /// quietly (exit 0), so a start that races another is not a failure.
-pub fn serve(store: Arc<SqliteStore>) -> Result<(), String> {
+pub fn serve(store: Arc<Store>) -> Result<(), String> {
     #[cfg(not(any(target_os = "macos", windows)))]
     {
         use super::{Opener, Provider, ServeError};

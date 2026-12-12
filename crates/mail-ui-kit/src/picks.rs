@@ -22,7 +22,7 @@ use ui_components::style::tokens::control_size::ControlSize;
 
 /// What `action` does to the conversations it means among `listed`: the picked ones, or with
 /// none picked the open one. One gesture, one undo. Returns how many it reached.
-pub fn act_on_picked(
+pub async fn act_on_picked(
     client: &Client,
     shell: Signal<Shell>,
     action: Shortcut,
@@ -35,25 +35,27 @@ pub fn act_on_picked(
         .filter(|summary| targets.contains(&summary.id))
         .cloned()
         .collect();
-    op_for_selection(action, &summaries)
-        .map_or(0, |kind| act_kind_all(client, shell, &targets, kind))
+    match op_for_selection(action, &summaries) {
+        Some(kind) => act_kind_all(client, shell, &targets, kind).await,
+        None => 0,
+    }
 }
 
 /// Put `label` on each of `threads`, or take it off: off when every one already wears it, on
 /// otherwise, and only on the ones it changes. One gesture, one undo.
-pub(crate) fn label_all(
+pub(crate) async fn label_all(
     client: &Client,
     shell: Signal<Shell>,
     threads: &[ThreadId],
     label: LabelId,
 ) -> usize {
-    let wearing: Vec<(ThreadId, bool)> = threads
-        .iter()
-        .filter_map(|thread| {
-            let loaded = client.stored().thread(*thread).ok()?;
-            Some((*thread, loaded.summary.labels.contains(&label)))
-        })
-        .collect();
+    let mut wearing: Vec<(ThreadId, bool)> = Vec::with_capacity(threads.len());
+    for thread in threads {
+        // A conversation that cannot be read is left alone.
+        if let Ok(loaded) = client.stored().thread(*thread).await {
+            wearing.push((*thread, loaded.summary.labels.contains(&label)));
+        }
+    }
     let wanted = if wearing.iter().all(|(_, on)| *on) {
         Membership::Out
     } else {
@@ -72,17 +74,14 @@ pub(crate) fn label_all(
 
 /// Mute each of `threads`, or unmute them: unmute when every one is already muted, mute
 /// otherwise, and only the ones it changes. One gesture, one undo.
-pub fn mute_all(client: &Client, shell: Signal<Shell>, threads: &[ThreadId]) -> usize {
-    let summaries: Vec<ThreadSummary> = threads
-        .iter()
-        .filter_map(|thread| {
-            client
-                .stored()
-                .thread(*thread)
-                .ok()
-                .map(|loaded| loaded.summary)
-        })
-        .collect();
+pub async fn mute_all(client: &Client, shell: Signal<Shell>, threads: &[ThreadId]) -> usize {
+    let mut summaries: Vec<ThreadSummary> = Vec::with_capacity(threads.len());
+    for thread in threads {
+        // A conversation that cannot be read is left alone.
+        if let Ok(loaded) = client.stored().thread(*thread).await {
+            summaries.push(loaded.summary);
+        }
+    }
     let wanted = mute_for_all(&summaries);
     let ops = summaries
         .iter()
@@ -94,10 +93,14 @@ pub fn mute_all(client: &Client, shell: Signal<Shell>, threads: &[ThreadId]) -> 
 
 /// [`mute_all`] over what `action`s mean among `listed`: the picked ones, or with none picked
 /// the open one. `m`, and the pick bar's Mute.
-pub fn mute_picked(client: &Client, shell: Signal<Shell>, listed: &[ThreadSummary]) -> usize {
+pub async fn mute_picked(
+    client: &Client,
+    shell: Signal<Shell>,
+    listed: &[ThreadSummary],
+) -> usize {
     let ids: Vec<ThreadId> = listed.iter().map(|summary| summary.id).collect();
     let targets = shell.peek().acted_on(&ids);
-    mute_all(client, shell, &targets)
+    mute_all(client, shell, &targets).await
 }
 
 /// The count and the actions over the list while anything listed is picked.
@@ -163,7 +166,10 @@ pub fn PickBar(shell: Signal<Shell>, threads: Memo<Vec<ThreadSummary>>) -> Eleme
                         // reaches the window.
                         crate::host::Host::focus_app();
                         let client = crate::live::client();
-                        act_on_picked(&client, shell, action, &threads.peek());
+                        let listed = threads.peek().clone();
+                        spawn(async move {
+                            act_on_picked(&client, shell, action, &listed).await;
+                        });
                     }),
                 }
             }
@@ -176,7 +182,9 @@ pub fn PickBar(shell: Signal<Shell>, threads: Memo<Vec<ThreadSummary>>) -> Eleme
                         let client = crate::live::client();
                         let ids: Vec<ThreadId> = threads.peek().iter().map(|summary| summary.id).collect();
                         let targets = shell.peek().acted_on(&ids);
-                        act_kind_all(&client, shell, &targets, OpKind::Restore);
+                        spawn(async move {
+                            act_kind_all(&client, shell, &targets, OpKind::Restore).await;
+                        });
                     }),
                 }
             }
@@ -186,7 +194,10 @@ pub fn PickBar(shell: Signal<Shell>, threads: Memo<Vec<ThreadSummary>>) -> Eleme
                 onclick: on_primary(move || {
                     crate::host::Host::focus_app();
                     let client = crate::live::client();
-                    mute_picked(&client, shell, &threads.peek());
+                    let listed = threads.peek().clone();
+                    spawn(async move {
+                        mute_picked(&client, shell, &listed).await;
+                    });
                 }),
             }
             if destroyable {

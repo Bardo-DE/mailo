@@ -23,7 +23,10 @@ pub fn Toast(shell: Signal<Shell>) -> Element {
     use_hook(move || {
         let client = crate::live::client();
         let on_undo = EventHandler::new(move |token: UndoToken| {
-            undo_by(&client, shell, Some(state), UndoHandle(token.0));
+            let client = client.clone();
+            spawn(async move {
+                undo_by(&client, shell, Some(state), UndoHandle(token.0)).await;
+            });
         });
         let on_deed = EventHandler::new(move |()| {
             let mut said = state.toast;
@@ -40,9 +43,11 @@ pub fn Toast(shell: Signal<Shell>) -> Element {
             said.set(None);
             if let Some(Follow::Restore(restore)) = offered.map(|said| said.follow) {
                 let client = crate::live::client();
-                if let Err(why) = restore.put_back(&client) {
-                    super::tell(why, Follow::Nothing);
-                }
+                spawn(async move {
+                    if let Err(why) = restore.put_back(&client).await {
+                        super::tell(why, Follow::Nothing);
+                    }
+                });
             }
         });
         let on_unblock = EventHandler::new(move |()| {
@@ -51,15 +56,17 @@ pub fn Toast(shell: Signal<Shell>) -> Element {
             said.set(None);
             if let Some(Follow::Unblock { rule, undo }) = offered.map(|said| said.follow) {
                 let client = crate::live::client();
-                if let Some(rule) = rule
-                    && let Err(why) = client.rules_manage().delete(&rule)
-                {
-                    super::tell(super::not_put_back(why), Follow::Nothing);
-                    return;
-                }
-                if let Some(handle) = undo {
-                    undo_by(&client, shell, Some(state), handle);
-                }
+                spawn(async move {
+                    if let Some(rule) = rule
+                        && let Err(why) = client.rules_manage().delete(&rule).await
+                    {
+                        super::tell(super::not_put_back(why), Follow::Nothing);
+                        return;
+                    }
+                    if let Some(handle) = undo {
+                        undo_by(&client, shell, Some(state), handle).await;
+                    }
+                });
             }
         });
         let mut toasts = state.toasts;

@@ -2,26 +2,66 @@
 //! capabilities and its password.
 
 use account_core::{Credential, SecretText};
+use mail_core::Store;
+use mail_core::fixtures::{in_read, in_write, seed};
 use mail_domain::{
     AccountCaps, ArchiveMeans, Condstore, ConnectionBudget, ExpungeMeans, FolderRoles, MoveExt,
     ServerLabels, ServerThreads, Supported, WatchMode,
 };
-use mail_store::SqliteStore;
+use mail_store::account::{self, NewAccount};
+use mail_store::message;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use tempfile::TempDir;
 
 pub use mail_domain::testing::{account, now};
 
-/// A store in memory holding [`account`] at `me@example.test` and nothing else.
-pub fn store() -> SqliteStore {
-    let store = mail_store::testing::in_memory();
-    mail_store::testing::seed_account(&store, account(), "me@example.test");
-    store
+/// A store in a temporary folder holding [`account`] at `me@example.test`, with no identity and no
+/// capabilities, and nothing else. Keep the folder as long as the store.
+pub async fn store() -> (TempDir, Store) {
+    let (dir, store) = seed::open().await;
+    in_write!(store, |write| account::put(
+        &mut write,
+        &NewAccount {
+            id: &account(),
+            plan: &seed::plan("me@example.test"),
+            caps: None,
+            at: now(),
+        },
+    )
+    .await
+    .unwrap());
+    (dir, store)
 }
 
 /// Every account in `store`, with the person's choices at the defaults.
-pub fn accounts(store: &SqliteStore) -> mail_logic::accounts::Accounts {
-    mail_core::gather::accounts(store, &Default::default()).expect("the accounts read")
+pub async fn accounts(store: &Store) -> mail_logic::accounts::Accounts {
+    mail_core::gather::accounts(store, &Default::default())
+        .await
+        .expect("the accounts read")
+}
+
+/// Every message of `store` that `edit` changes and says so of, rewritten as `edit` left it:
+/// headers, addresses, references and parts, and the body when it is whole.
+pub async fn edit_messages(store: &Store, mut edit: impl FnMut(&mut message::Record) -> bool) {
+    for account in seed::account_ids(store).await {
+        for id in seed::message_ids(store, &account).await {
+            let mut record = in_read!(store, |read| message::get(&mut read, id)
+                .await
+                .unwrap()
+                .expect("a stored message reads")
+                .record);
+            if !edit(&mut record) {
+                continue;
+            }
+            in_write!(store, |write| {
+                if let Some(raw) = record.body.raw() {
+                    seed::blob(&mut write, raw).await;
+                }
+                message::rewrite(&mut write, &record).await.unwrap()
+            });
+        }
+    }
 }
 
 /// A plain IMAP server's capabilities: no labels, threads, extensions or pipelining, one

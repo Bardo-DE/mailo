@@ -13,8 +13,9 @@ const FIRST_LINE: usize = 60;
 
 /// Every template with the address it leaves from, in the order the client lists them, or none
 /// when the client cannot say.
-pub fn every(client: &Client) -> Vec<(String, Template)> {
-    client.template().all().unwrap_or_default()
+pub async fn every(client: &Client) -> Vec<(String, Template)> {
+    // A client that cannot say lists none, as the doc says.
+    client.template().all().await.unwrap_or_default()
 }
 
 /// The rows of a list of templates, `(account address, template)`, narrowed to `typed`: the

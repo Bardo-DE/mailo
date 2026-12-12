@@ -92,14 +92,19 @@ pub fn cached(looks: &Looks, thread: ThreadId, key: &Bodies) -> Option<Option<Of
     looks.offer_cached(thread, key)
 }
 
-/// [`cached`], else read from the stored mail and remembered. This reads a blob: it runs on a
-/// blocking thread, for the thread the reader has open, and nowhere else.
-pub fn lookup(looks: &Looks, client: &Client, thread: ThreadId, key: &Bodies) -> Option<Offer> {
-    client.looking(looks).offer(thread, key)
+/// [`cached`], else read from the stored mail and remembered. This reads a blob: it runs off the
+/// frame, for the thread the reader has open, and nowhere else.
+pub async fn lookup(
+    looks: &Looks,
+    client: &Client,
+    thread: ThreadId,
+    key: &Bodies,
+) -> Option<Offer> {
+    client.looking(looks).offer(thread, key).await
 }
 
-/// Take the preferred way out, through [`mail_core::client::unsubscribe::perform`]. Blocking: the window
-/// calls it on a blocking thread.
+/// Take the preferred way out, through [`mail_core::client::unsubscribe::perform`]. Blocking: the net
+/// call waits on the application's runtime, so the window calls it on a blocking thread.
 ///
 /// `http` is asked for a client only when one could be used. A web page returns before it is
 /// called, so leaving by a page cannot make a request: no client is ever built for it.
@@ -131,7 +136,7 @@ pub fn http() -> Result<reqwest::Client, String> {
 /// By sender rather than by `List-Id`: no filter can ask for a list, because the id is not a
 /// column — it is read from the raw message, which is exactly the per-row blob read this avoids.
 /// A list sends from one address, so `from:` it is the same set of conversations in practice.
-fn inbox_from(client: &Client, sender: &str) -> Vec<ThreadId> {
+async fn inbox_from(client: &Client, sender: &str) -> Vec<ThreadId> {
     let query = Query {
         filter: Filter::And(vec![
             Filter::From(TextMatch::Exact(sender.to_owned())),
@@ -146,7 +151,7 @@ fn inbox_from(client: &Client, sender: &str) -> Vec<ThreadId> {
             limit: 500,
         },
     };
-    let Ok(page) = client.stored().threads(&query, Timestamp::now()) else {
+    let Ok(page) = client.stored().threads(&query, Timestamp::now()).await else {
         return Vec::new();
     };
     page.items.iter().map(|thread| thread.id).collect()
@@ -155,17 +160,19 @@ fn inbox_from(client: &Client, sender: &str) -> Vec<ThreadId> {
 /// Archive every conversation in the inbox from `sender`, here, as ordinary ops with their
 /// undos.
 #[cfg(any(test, feature = "testing"))]
-pub fn archive_from(client: &Client, sender: &str) -> Vec<Undo> {
-    inbox_from(client, sender)
-        .into_iter()
-        .filter_map(|thread| client.acting().perform(thread, Op::Archive))
-        .collect()
+pub async fn archive_from(client: &Client, sender: &str) -> Vec<Undo> {
+    let mut undone = Vec::new();
+    for thread in inbox_from(client, sender).await {
+        undone.extend(client.acting().perform(thread, Op::Archive).await);
+    }
+    undone
 }
 
 /// The toast's "Archive all from this list": every conversation in the inbox from `sender`
 /// archived as one gesture, kept as one undo for ⌘Z and the toast, and said.
-pub fn archive_list(client: &Client, shell: Signal<Shell>, sender: &str, list: &str) {
+pub async fn archive_list(client: &Client, shell: Signal<Shell>, sender: &str, list: &str) {
     let ops = inbox_from(client, sender)
+        .await
         .into_iter()
         .map(|thread| (thread, Op::Archive))
         .collect();

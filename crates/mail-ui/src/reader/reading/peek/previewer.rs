@@ -19,7 +19,7 @@ use super::own::{self, Sheet};
 use super::part::{Drawn, picture};
 use mail_core::client::Client;
 use mail_core::client::attachment_image;
-use mail_domain::{BlobHash, MessageId};
+use mail_domain::MessageId;
 use mail_logic::when::HourCycle;
 use mail_ui_model::copy;
 use std::fmt::Debug;
@@ -38,7 +38,8 @@ pub(super) struct Part<'a> {
     /// The page of a PDF.
     pub page: u32,
     pub clock: HourCycle,
-    pub blob: BlobHash,
+    /// The part's bytes, whole.
+    pub bytes: &'a [u8],
 }
 
 /// A kind of part mailo draws itself, or keeps from everyone.
@@ -47,8 +48,11 @@ pub(super) trait Previewer: Debug + Sync {
     fn claims(&self, name: &str, head: &[u8]) -> bool;
 
     /// What Peek draws for `part`.
-    fn draw(&self, part: &Part<'_>) -> Drawn;
+    fn draw<'a>(&'a self, part: &'a Part<'a>) -> Drawing<'a>;
 }
+
+/// A drawing in the making.
+pub(super) type Drawing<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Drawn> + 'a>>;
 
 /// Every kind mailo draws, in the order they are asked: an SVG before a picture, since an SVG
 /// that begins like an image is still no picture.
@@ -77,8 +81,10 @@ impl Previewer for Svg {
         is_svg(name, head)
     }
 
-    fn draw(&self, _part: &Part<'_>) -> Drawn {
-        Drawn::Said(copy::status::NO_PREVIEW.to_owned())
+    fn draw<'a>(&'a self, _part: &'a Part<'a>) -> Drawing<'a> {
+        Box::pin(std::future::ready(Drawn::Said(
+            copy::status::NO_PREVIEW.to_owned(),
+        )))
     }
 }
 
@@ -91,8 +97,8 @@ impl Previewer for Picture {
         attachment_image::sniff(head).is_some()
     }
 
-    fn draw(&self, part: &Part<'_>) -> Drawn {
-        picture(part.client, part.message, part.index, part.page)
+    fn draw<'a>(&'a self, part: &'a Part<'a>) -> Drawing<'a> {
+        Box::pin(picture(part.client, part.message, part.index, part.page))
     }
 }
 
@@ -105,8 +111,10 @@ impl Previewer for Calendar {
         named(name, &["ics", "ical", "ifb"]) || begins(head, b"BEGIN:VCALENDAR")
     }
 
-    fn draw(&self, part: &Part<'_>) -> Drawn {
-        sheet(part, |bytes| own::calendar(part.message, bytes, part.clock))
+    fn draw<'a>(&'a self, part: &'a Part<'a>) -> Drawing<'a> {
+        Box::pin(std::future::ready(sheet(part, |bytes| {
+            own::calendar(part.message, bytes, part.clock)
+        })))
     }
 }
 
@@ -119,8 +127,8 @@ impl Previewer for Contact {
         named(name, &["vcf", "vcard"]) || begins(head, b"BEGIN:VCARD")
     }
 
-    fn draw(&self, part: &Part<'_>) -> Drawn {
-        sheet(part, own::contact)
+    fn draw<'a>(&'a self, part: &'a Part<'a>) -> Drawing<'a> {
+        Box::pin(std::future::ready(sheet(part, own::contact)))
     }
 }
 
@@ -133,26 +141,22 @@ impl Previewer for Message {
         named(name, &["eml"]) || is_message(head)
     }
 
-    fn draw(&self, part: &Part<'_>) -> Drawn {
-        sheet(part, |bytes| own::message(bytes, part.clock))
+    fn draw<'a>(&'a self, part: &'a Part<'a>) -> Drawing<'a> {
+        Box::pin(std::future::ready(sheet(part, |bytes| {
+            own::message(bytes, part.clock)
+        })))
     }
 }
 
-/// `part` read whole, up to [`OWN_LIMIT`], and made a [`Sheet`] by `read`.
+/// `part` as a whole, up to [`OWN_LIMIT`], made a [`Sheet`] by `read`.
 fn sheet(part: &Part<'_>, read: impl FnOnce(&[u8]) -> Option<Sheet>) -> Drawn {
-    let blobs = part.client.blobs();
-    let whole = match blobs.size(part.blob) {
-        Ok(size) if size <= OWN_LIMIT => blobs.get(part.blob),
-        Ok(_) => return Drawn::Said(copy::status::NO_PREVIEW.to_owned()),
-        Err(why) => Err(why),
-    };
-    match whole {
-        Ok(bytes) => read(&bytes).map_or_else(
-            || Drawn::Said(copy::status::NO_PREVIEW.to_owned()),
-            Drawn::Sheet,
-        ),
-        Err(why) => super::part::unreadable(why),
+    if part.bytes.len() as u64 > OWN_LIMIT {
+        return Drawn::Said(copy::status::NO_PREVIEW.to_owned());
     }
+    read(part.bytes).map_or_else(
+        || Drawn::Said(copy::status::NO_PREVIEW.to_owned()),
+        Drawn::Sheet,
+    )
 }
 
 /// Whether `name` ends in one of `extensions`, in any case.

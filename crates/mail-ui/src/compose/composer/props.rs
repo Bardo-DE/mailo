@@ -13,7 +13,6 @@ use ui_components::components::content::avatar::{
 };
 
 use jiff::tz::TimeZone;
-use mail_core::client::Client;
 use mail_ui_kit::press::on_primary;
 use ui_components::components::controls::button_marks::Leading;
 use ui_components::components::controls::button_model::Bezel;
@@ -56,13 +55,20 @@ pub fn Props(page: Signal<Page>, shell: Signal<Shell>) -> Element {
         Guard::NoRecipient(count) => Some(count),
         _ => None,
     };
-    let client = mail_ui_kit::live::client();
+    // Every address that sends, read again when an account or identity is written.
+    let sending = use_resource(|| {
+        let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::ACCOUNTS);
+        let client = mail_ui_kit::live::client();
+        async move { client.compose().sending_identities().await }
+    });
+    // Not read yet is none to offer: there is no choice to draw.
+    let all = sending.read().clone().unwrap_or_default();
     // One address to send from is no choice: the row is drawn only when there is another.
-    let senders = offered(&client, &page.read()).len();
+    let senders = offered(all.clone(), &page.read()).len();
     rsx! {
         div { class: "c-props",
             if senders > 1 {
-                FromRow { page, shell }
+                FromRow { page, shell, all }
             }
             Line {
                 label: list_label(List::To),
@@ -195,8 +201,7 @@ pub(super) fn ChoiceRow(
 /// The addresses the page's From offers: on a new message every address any account sends as,
 /// each account's own first and then its aliases; on a reply only those of the account it
 /// answers from, since the conversation is that account's.
-fn offered(client: &Client, page: &Page) -> Vec<mail_domain::Identity> {
-    let all = client.compose().sending_identities();
+fn offered(all: Vec<mail_domain::Identity>, page: &Page) -> Vec<mail_domain::Identity> {
     match page.kind {
         PageKind::New => all,
         PageKind::Reply => all
@@ -207,11 +212,15 @@ fn offered(client: &Client, page: &Page) -> Vec<mail_domain::Identity> {
 }
 
 #[component]
-fn FromRow(page: Signal<Page>, shell: Signal<Shell>) -> Element {
-    let client = mail_ui_kit::live::client();
+fn FromRow(
+    page: Signal<Page>,
+    shell: Signal<Shell>,
+    /// Every address that sends.
+    all: Vec<mail_domain::Identity>,
+) -> Element {
     let chosen = page.read().identity;
     let open = page.read().float == Float::From;
-    let identities = offered(&client, &page.read());
+    let identities = offered(all, &page.read());
     let rows = mail_ui_kit::data::use_account_rows()();
     let marks = shell.read().appearance.marks;
     let account_of =
@@ -306,36 +315,46 @@ fn close(mut page: Signal<Page>, was: &Float) {
 /// Move the draft to the address `key` names, and to its account. Saved first, so nothing typed
 /// is read back over.
 fn move_to(mut page: Signal<Page>, key: &str) {
-    let client = mail_ui_kit::live::client();
-    let now = jiff::Timestamp::now();
-    let mut write = page.write();
-    write.float = Float::Closed;
-    let Some(identity) = offered(&client, &write)
-        .into_iter()
-        .find(|identity| identity.id.to_string() == key)
-        .map(|identity| identity.id)
-    else {
-        return;
-    };
-    let moved = super::life::save(&client, &mut write, now).and_then(|draft| {
-        client
-            .compose()
-            .move_draft_to_identity(draft.id, identity, now)
-            .map_err(mail_ui_kit::remedy::told)
-    });
-    match moved {
-        Ok(draft) => {
-            // A copy to myself moved with the draft (`move_draft_to_identity`): the page shows
-            // where it now goes, or its next save would put the old address back.
-            write.cc = draft.cc.iter().map(super::page::person).collect();
-            write.bcc = draft.bcc.iter().map(super::page::person).collect();
-            // Before the identity changes: the signature follows it from the one it leaves.
-            super::signoff::follow_from(&client, &mut write, &draft);
-            write.from = draft.account;
-            write.identity = draft.identity;
+    let key = key.to_owned();
+    page.write().float = Float::Closed;
+    spawn(async move {
+        let client = mail_ui_kit::live::client();
+        let now = jiff::Timestamp::now();
+        let all = client.compose().sending_identities().await;
+        let Some(identity) = offered(all, &page.peek())
+            .into_iter()
+            .find(|identity| identity.id.to_string() == key)
+            .map(|identity| identity.id)
+        else {
+            return;
+        };
+        let moved = async {
+            let draft = super::life::save_shown(&client, page, now).await?;
+            client
+                .compose()
+                .move_draft_to_identity(draft.id, identity, now)
+                .await
+                .map_err(mail_ui_kit::remedy::told)
         }
-        Err(why) => write.notice = Some(why),
-    }
+        .await;
+        match moved {
+            Ok(draft) => {
+                // A copy to myself moved with the draft (`move_draft_to_identity`): the page shows
+                // where it now goes, or its next save would put the old address back.
+                {
+                    let mut write = page.write();
+                    write.cc = draft.cc.iter().map(super::page::person).collect();
+                    write.bcc = draft.bcc.iter().map(super::page::person).collect();
+                }
+                // Before the identity changes: the signature follows it from the one it leaves.
+                super::signoff::follow_from(&client, page, &draft).await;
+                let mut write = page.write();
+                write.from = draft.account;
+                write.identity = draft.identity;
+            }
+            Err(why) => page.write().notice = Some(why),
+        }
+    });
 }
 
 /// The Sends row's menu: "Now" first, the way back to the default, then the two named times and
@@ -558,8 +577,10 @@ fn Recipients(page: Signal<Page>, list: List, refused: Option<u32>) -> Element {
                 validity,
                 value,
                 oninput: move |value: String| {
-                    let client = mail_ui_kit::live::client();
-                    typed(&mut page.write(), list, value, &client);
+                    spawn(async move {
+                        let client = mail_ui_kit::live::client();
+                        typed(page, list, value, &client).await;
+                    });
                 },
                 onblur: move |_| {
                     let mut write = page.write();

@@ -9,14 +9,15 @@ use std::path::Path;
 
 /// Run `mailo offline …`. `dir` is `None` when there is no home directory to keep the setting
 /// in; then only a request to change it fails.
-pub fn command(
+pub async fn command(
     dir: Option<&Path>,
-    store: &dyn Store,
+    store: &Store,
     accounts: &[(AccountId, String)],
     address: Option<&str>,
     set: Option<Keep>,
 ) -> Result<String, CoreError> {
-    Ok(render(&standing(dir, store, accounts, address, set)?))
+    let mut read = store.read().await?;
+    Ok(render(&standing(dir, &mut read, accounts, address, set).await?))
 }
 
 /// One line for each account, or how to add one when there are none.

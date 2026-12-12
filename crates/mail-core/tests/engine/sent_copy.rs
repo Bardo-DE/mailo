@@ -10,13 +10,14 @@ use crate::fixture::now;
 use account_core::Credential;
 use account_core::SecretText;
 use mail_core::engine::AccountEngine;
+use mail_core::fixtures::{in_read, in_write, seed};
+use mail_core::{Store, read};
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::mime::posting;
 use mail_domain::*;
 use mail_proto::backend::{Authenticate, ImapBackend};
 use mail_proto::{ImapAuth, ImapCommand, ImapSession};
-use mail_store::{SqliteStore, Store};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -232,7 +233,7 @@ fn draft() -> Draft {
 }
 
 struct Sending {
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
     engine: AccountEngine<ImapBackend>,
     draft: Draft,
     _dir: tempfile::TempDir,
@@ -240,17 +241,16 @@ struct Sending {
 
 /// An IMAP account sending through the SMTP server at `smtp`, with its draft queued. The server
 /// has a Sent mailbox where `sent_folder` is true, as a `SPECIAL-USE` listing would have said.
-fn compose(smtp: u16, imap: u16, sent_folder: bool) -> Sending {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Arc::new(SqliteStore::in_memory(dir.path()).unwrap());
-    mail_store::testing::seed_account(&store, acct_account(), "me@example.test");
-    mail_store::testing::seed_identity_for(
-        &store,
-        IDENTITY,
-        acct_account(),
-        "me@example.test",
-        Some("Me"),
-    );
+async fn compose(smtp: u16, imap: u16, sent_folder: bool) -> Sending {
+    let (dir, store) = seed::open().await;
+    let store = Arc::new(store);
+    seed::add(&store, &acct_account(), "me@example.test").await;
+    in_write!(store, |write| mail_store::account::insert_identity(
+        &mut write,
+        &identity()
+    )
+    .await
+    .unwrap());
     let secrets = mail_core::secrets::Vault::in_memory();
     secrets
         .blocking_set(
@@ -263,39 +263,46 @@ fn compose(smtp: u16, imap: u16, sent_folder: bool) -> Sending {
         .unwrap();
 
     let draft = draft();
-    store
-        .apply(
-            acct_account(),
-            &Patch {
-                id: ChangeId::generate(),
-                changes: vec![Change::DraftUpsert(Box::new(draft.clone()))],
-            },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
     let post = posting(&draft, &identity(), None, &[]).expect("the draft has recipients");
-    let raw = store.blobs().put(&post.message).unwrap();
-    store
-        .enqueue(
-            acct_account(),
-            RemoteIntent::Send {
-                draft: draft.id,
-                raw,
-                mail_from: post.mail_from.clone(),
-                rcpt_to: post.rcpt_to.clone(),
-                delivery: mail_domain::DeliveryReport::Unrequested,
-            },
-            &Patch {
-                id: ChangeId::generate(),
-                changes: Vec::new(),
-            },
-            now(),
-        )
-        .unwrap()
-        .expect("a submission is always queued");
-    store
-        .set_send_state(draft.id, &SendState::Queued, now())
+    let mut write = store.write().await.unwrap();
+    mail_core::write::apply(
+        &mut write,
+        &acct_account(),
+        &Patch {
+            id: ChangeId::generate(),
+            changes: vec![Change::DraftUpsert(Box::new(draft.clone()))],
+        },
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap();
+    let raw = mail_store::blob::put(&mut write, &post.message)
+        .await
         .unwrap();
+    mail_core::write::enqueue(
+        &mut write,
+        &acct_account(),
+        RemoteIntent::Send {
+            draft: draft.id,
+            raw,
+            mail_from: post.mail_from.clone(),
+            rcpt_to: post.rcpt_to.clone(),
+            delivery: mail_domain::DeliveryReport::Unrequested,
+        },
+        &Patch {
+            id: ChangeId::generate(),
+            changes: Vec::new(),
+        },
+        None,
+        now(),
+    )
+    .await
+    .unwrap()
+    .expect("a submission is always queued");
+    mail_store::draft::set_state(&mut write, draft.id, &SendState::Queued, now())
+        .await
+        .unwrap();
+    write.commit().await.unwrap();
 
     let caps = AccountCaps {
         labels: ServerLabels::LocalOnly,
@@ -368,6 +375,15 @@ fn compose(smtp: u16, imap: u16, sent_folder: bool) -> Sending {
     }
 }
 
+/// Where the draft `id` is in its sending.
+async fn sent_state(store: &Store, id: DraftId) -> SendState {
+    in_read!(store, |reader| read::draft(&mut reader, id)
+        .await
+        .unwrap()
+        .unwrap()
+        .state)
+}
+
 fn mail_from_count(seen: &SmtpSeen) -> usize {
     seen.lock()
         .unwrap()
@@ -385,7 +401,8 @@ async fn an_imap_send_on_a_server_that_files_nothing_uploads_a_seen_copy_to_sent
         serve_smtp(smtp.clone()).await,
         serve_imap(stored.clone(), false).await,
         true,
-    );
+    )
+    .await;
     let cancel = CancellationToken::new();
 
     let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
@@ -426,7 +443,7 @@ async fn an_imap_send_on_a_server_that_files_nothing_uploads_a_seen_copy_to_sent
         "the copy is the message that went"
     );
 
-    match it.store.draft(it.draft.id).unwrap().state {
+    match sent_state(&it.store, it.draft.id).await {
         SendState::Sent { message, .. } => {
             assert_eq!(message, None, "a sync finds the uploaded copy in Sent")
         }
@@ -442,7 +459,8 @@ async fn a_copy_that_could_not_be_uploaded_waits_in_the_outbox_and_is_never_sent
         serve_smtp(smtp.clone()).await,
         serve_imap(stored.clone(), true).await,
         true,
-    );
+    )
+    .await;
     let cancel = CancellationToken::new();
 
     let first = it.engine.drain_outbox(&cancel, now()).await.unwrap();
@@ -457,12 +475,14 @@ async fn a_copy_that_could_not_be_uploaded_waits_in_the_outbox_and_is_never_sent
     assert_eq!(second.submitted, 0, "{second:?}");
     assert_eq!(stored.lock().unwrap().len(), 1);
     assert_eq!(mail_from_count(&smtp), 1, "the message was submitted once");
-    assert!(
-        it.store
-            .outbox_due(acct_account(), later)
-            .unwrap()
-            .is_empty()
-    );
+    assert!(in_read!(it.store, |reader| mail_store::outbox::due(
+        &mut reader,
+        &acct_account(),
+        later
+    )
+    .await
+    .unwrap()
+    .is_empty()));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -474,7 +494,8 @@ async fn an_imap_account_whose_server_names_no_sent_mailbox_keeps_its_copy_here(
         serve_smtp(smtp.clone()).await,
         serve_imap(stored.clone(), false).await,
         false,
-    );
+    )
+    .await;
     let cancel = CancellationToken::new();
 
     let report = it.engine.drain_outbox(&cancel, now()).await.unwrap();
@@ -484,16 +505,22 @@ async fn an_imap_account_whose_server_names_no_sent_mailbox_keeps_its_copy_here(
     let SendState::Sent {
         message: Some(copy),
         ..
-    } = it.store.draft(it.draft.id).unwrap().state
+    } = sent_state(&it.store, it.draft.id).await
     else {
         panic!("the copy is kept here");
     };
-    let kept = it.store.message(copy).unwrap();
+    let kept = in_read!(it.store, |reader| read::message(&mut reader, copy)
+        .await
+        .unwrap()
+        .expect("the copy is held"));
     assert_eq!(kept.mailbox, MailboxRole::Sent);
     let Body::Present { raw, .. } = kept.body else {
         panic!("{:?}", kept.body);
     };
-    let bytes = it.store.blobs().get(raw).unwrap();
+    let bytes = in_read!(it.store, |reader| mail_store::blob::get(&mut reader, &raw)
+        .await
+        .unwrap()
+        .expect("the raw message is stored"));
     assert!(
         String::from_utf8(bytes)
             .unwrap()

@@ -231,20 +231,38 @@ pub fn RulePage(
     pushed: Callback<AccountRow>,
     applied: Callback<Rule>,
 ) -> Element {
-    let editing = use_signal(|| {
-        let client = mail_ui_kit::live::client();
-        let kept = id.and_then(|id| {
-            work::listed(&client, row.id.clone())
-                .ok()?
-                .into_iter()
-                .find(|listed| listed.rule.id == id)
-        });
-        Some(kept.map_or_else(Draft::blank, |listed| {
-            Draft::of(&mail_core::client::rules::ListedRule {
-                rule: listed.rule,
-                condition: listed.when,
-            })
-        }))
+    // The rule as kept, read once: the draft starts as it is.
+    let first = use_resource({
+        let account = row.id.clone();
+        move || {
+            let account = account.clone();
+            let client = mail_ui_kit::live::client();
+            async move {
+                let kept = match id {
+                    // A rule that cannot be listed is not found: the page is a blank one.
+                    Some(id) => work::listed(&client, account)
+                        .await
+                        .ok()
+                        .and_then(|rules| rules.into_iter().find(|listed| listed.rule.id == id)),
+                    None => None,
+                };
+                kept.map_or_else(Draft::blank, |listed| {
+                    Draft::of(&mail_core::client::rules::ListedRule {
+                        rule: listed.rule,
+                        condition: listed.when,
+                    })
+                })
+            }
+        }
+    });
+    // The editor draws nothing while there is no draft, and the page's own edits follow it.
+    let mut editing = use_signal(|| None::<Draft>);
+    use_effect(move || {
+        if let Some(read) = first.read().clone()
+            && editing.peek().is_none()
+        {
+            editing.set(Some(read));
+        }
     });
     let account = row.id.clone();
     rsx! {
@@ -289,26 +307,72 @@ fn RuleEditor(
     // The Add button, which the action menu floats against.
     let mut add_at = use_signal(|| None::<MountedRef>);
     let mut refused = use_signal(|| None::<String>);
+    // What the account offers to name in an action, read again as its labels, folders and
+    // templates change.
+    let offered = use_resource({
+        let account = account.clone();
+        move || {
+            let _ = mail_ui_kit::live::moved_for(
+                mail_core::client::Watch::LABELS
+                    | mail_core::client::Watch::FOLDERS
+                    | mail_core::client::Watch::DRAFTS
+                    | mail_core::client::Watch::ACCOUNTS,
+            );
+            let account = account.clone();
+            let client = mail_ui_kit::live::client();
+            async move {
+                let index = client.rules_manage().labels(account.clone()).await;
+                let folders: Vec<String> = destinations(&client, account.clone())
+                    .await
+                    .into_iter()
+                    .map(|d| d.path)
+                    .collect();
+                let templates = client.rules_manage().templates(account).await;
+                (index, folders, templates)
+            }
+        }
+    });
+    // How many conversations the condition as written matches, once it reads.
+    let counted = use_resource({
+        let account = account.clone();
+        move || {
+            let query = editing
+                .read()
+                .as_ref()
+                .map_or_else(String::new, |draft| draft.query.clone());
+            let index = offered
+                .read()
+                .as_ref()
+                .map_or_else(Vec::new, |(index, _, _)| index.clone());
+            let (writing, rows) = (writing(), rows());
+            let account = account.clone();
+            let client = mail_ui_kit::live::client();
+            async move {
+                let filter =
+                    work::read_condition(&query, &index, &jiff::tz::TimeZone::system()).ok();
+                let readable = conditions::ready(writing, &rows, filter.is_some());
+                match filter.filter(|_| readable) {
+                    Some(filter) => {
+                        work::matching(&client, account, filter, jiff::Timestamp::now()).await
+                    }
+                    None => None,
+                }
+            }
+        }
+    });
     let Some(draft) = editing() else {
         return rsx! {};
     };
-    let client = mail_ui_kit::live::client();
-    let index = client.rules_manage().labels(account.clone());
+    // Nothing is offered until the first read is in.
+    let (index, folders, templates) = offered.read().clone().unwrap_or_default();
     let names: Vec<String> = index.iter().map(|(name, _)| name.clone()).collect();
-    let folders: Vec<String> = destinations(&client, account.clone())
-        .into_iter()
-        .map(|d| d.path)
-        .collect();
-    let templates = client.rules_manage().templates(account.clone());
     // Read as it is written: a condition that cannot be read is its field's error, and Save waits
     // for one that can, with every row's value in.
     let filter = work::read_condition(&draft.query, &index, &jiff::tz::TimeZone::system()).ok();
     let readable = conditions::ready(writing(), &rows(), filter.is_some());
     // A size is measured on this computer, which a server may count differently.
     let sized = draft.query.contains("larger:") || draft.query.contains("smaller:");
-    let matching = filter.filter(|_| readable).and_then(|filter| {
-        work::matching(&client, account.clone(), filter, jiff::Timestamp::now())
-    });
+    let matching = counted.read().clone().flatten();
     let mut add = move |action: RuleAction| {
         if let Some(draft) = editing.write().as_mut()
             && !draft.actions.contains(&action)
@@ -491,14 +555,18 @@ fn RuleEditor(
                     availability: available(readable),
                     onclick: on_primary(move || {
                         let Some(draft) = editing.peek().clone() else { return };
-                        let client = mail_ui_kit::live::client();
-                        match work::save(&client, account.clone(), &draft, &jiff::tz::TimeZone::system()) {
-                            Ok(rule) => {
-                                refused.set(None);
-                                on_saved.call((rule, apply()));
+                        let account = account.clone();
+                        let applied = apply();
+                        spawn(async move {
+                            let client = mail_ui_kit::live::client();
+                            match work::save(&client, account, &draft, &jiff::tz::TimeZone::system()).await {
+                                Ok(rule) => {
+                                    refused.set(None);
+                                    on_saved.call((rule, applied));
+                                }
+                                Err(why) => refused.set(Some(why)),
                             }
-                            Err(why) => refused.set(Some(why)),
-                        }
+                        });
                     }),
                     common: Common { aria_label: Some(copy::aria::SAVE_RULE.to_owned()), ..Common::default() },
                 }

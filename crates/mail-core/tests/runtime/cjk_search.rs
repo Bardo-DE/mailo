@@ -4,41 +4,51 @@
 //! run of ideographs one token; the field clauses can, because
 //! they are `LIKE`. Both halves are asserted here so a change to either is noticed.
 use crate::fixture::{acct_account, now};
+use mail_core::Store;
+use mail_core::fixtures::{in_read, seed};
 use mail_core::runtime::{Arrival, absorb};
 use mail_domain::*;
-use mail_store::{SqliteStore, Store};
+use tempfile::TempDir;
 
-fn store() -> (SqliteStore, tempfile::TempDir) {
-    let dir = tempfile::tempdir().unwrap();
-    let store = SqliteStore::in_memory(dir.path()).unwrap();
-    mail_store::testing::seed_account(&store, acct_account(), "me@example.edu");
-    (store, dir)
+async fn store() -> (TempDir, Store) {
+    let (dir, store) = seed::open().await;
+    seed::add(&store, &acct_account(), "me@example.edu").await;
+    (dir, store)
 }
 
-fn found(store: &SqliteStore, needle: &str) -> usize {
-    store
-        .threads(
-            &Query {
-                filter: Filter::Text(TextMatch::Contains(needle.to_owned())),
-                sort: Sort {
-                    property: Property::Date,
-                    dir: SortDir::Desc,
-                },
-                page: PageReq {
-                    after: None,
-                    limit: 50,
-                },
-            },
-            now(),
-        )
-        .unwrap()
-        .items
-        .len()
+/// The conversations `filter` lists, newest first, at most `limit`.
+async fn listed(store: &Store, filter: Filter, limit: u32) -> Page<ThreadSummary> {
+    let query = Query {
+        filter,
+        sort: Sort {
+            property: Property::Date,
+            dir: SortDir::Desc,
+        },
+        page: PageReq { after: None, limit },
+    };
+    in_read!(store, |read| mail_core::read::threads(
+        &mut read,
+        &query,
+        now()
+    )
+    .await
+    .unwrap())
+}
+
+async fn found(store: &Store, needle: &str) -> usize {
+    listed(
+        store,
+        Filter::Text(TextMatch::Contains(needle.to_owned())),
+        50,
+    )
+    .await
+    .items
+    .len()
 }
 
 /// Ingest one Chinese message and return the store it is in.
-fn with_chinese_mail() -> (SqliteStore, tempfile::TempDir) {
-    let (store, dir) = store();
+async fn with_chinese_mail() -> (TempDir, Store) {
+    let (dir, store) = store().await;
     let raw = "From: noreply@example.edu\r\n\
                To: me@example.edu\r\n\
                Subject: =?UTF-8?B?44CQ6YeN6KaB44CR5qCh5ZyS6YO15Lu25L+h566x57O757Wx57at6K23?=\r\n\
@@ -65,30 +75,21 @@ fn with_chinese_mail() -> (SqliteStore, tempfile::TempDir) {
         false,
         now(),
     )
+    .await
     .unwrap();
 
-    (store, dir)
+    (dir, store)
 }
 
-fn subject_hits(store: &SqliteStore, needle: &str) -> usize {
-    store
-        .threads(
-            &Query {
-                filter: Filter::Subject(TextMatch::Contains(needle.to_owned())),
-                sort: Sort {
-                    property: Property::Date,
-                    dir: SortDir::Desc,
-                },
-                page: PageReq {
-                    after: None,
-                    limit: 10,
-                },
-            },
-            now(),
-        )
-        .unwrap()
-        .items
-        .len()
+async fn subject_hits(store: &Store, needle: &str) -> usize {
+    listed(
+        store,
+        Filter::Subject(TextMatch::Contains(needle.to_owned())),
+        10,
+    )
+    .await
+    .items
+    .len()
 }
 
 /// Which clause a row asks through.
@@ -146,28 +147,13 @@ const CASES: &[(&str, By, &str, usize)] = &[
     ),
 ];
 
-#[test]
-fn chinese_mail_is_listed_and_found_by_its_parts() {
-    let (store, _dir) = with_chinese_mail();
+#[tokio::test]
+async fn chinese_mail_is_listed_and_found_by_its_parts() {
+    let (_dir, store) = with_chinese_mail().await;
 
     // RFC 2047. Stored as the characters, not as `=?UTF-8?B?…?=`, or every Chinese subject in
     // the list would be base64.
-    let listed = store
-        .threads(
-            &Query {
-                filter: Filter::All,
-                sort: Sort {
-                    property: Property::Date,
-                    dir: SortDir::Desc,
-                },
-                page: PageReq {
-                    after: None,
-                    limit: 10,
-                },
-            },
-            now(),
-        )
-        .unwrap();
+    let listed = listed(&store, Filter::All, 10).await;
     assert_eq!(
         listed.items[0].subject, "【重要】校園郵件信箱系統維護",
         "the encoded-word subject is decoded on the way in"
@@ -175,8 +161,8 @@ fn chinese_mail_is_listed_and_found_by_its_parts() {
 
     for &(step, by, needle, want) in CASES {
         let got = match by {
-            By::Subject => subject_hits(&store, needle),
-            By::Text => found(&store, needle),
+            By::Subject => subject_hits(&store, needle).await,
+            By::Text => found(&store, needle).await,
         };
         assert_eq!(got, want, "{step}: {needle}");
     }

@@ -10,12 +10,14 @@ use account_core::Credential;
 use account_core::SecretText;
 use jiff::Timestamp;
 use mail_core::engine::AccountEngine;
+use mail_core::fixtures::{in_read, seed};
+use mail_core::{Store, read};
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
+use mail_logic::dispatch::{PASSES_TO_FIND, SYNCS_TO_FIND};
 use mail_proto::backend::{Authenticate, ImapBackend};
 use mail_proto::{ImapAuth, ImapCommand, ImapSession};
-use mail_store::{PASSES_TO_FIND, SYNCS_TO_FIND, SqliteStore, Store};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -297,15 +299,15 @@ fn caps() -> AccountCaps {
 }
 
 struct Fixture {
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
     engine: AccountEngine<ImapBackend>,
     _dir: tempfile::TempDir,
 }
 
-fn engine(port: u16) -> Fixture {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Arc::new(SqliteStore::open(dir.path().join("mail.db"), dir.path()).unwrap());
-    mail_store::testing::seed_account(&store, acct_account(), "me@example.test");
+async fn engine(port: u16) -> Fixture {
+    let (dir, store) = seed::open().await;
+    let store = Arc::new(store);
+    seed::add(&store, &acct_account(), "me@example.test").await;
     let secrets = mail_core::secrets::Vault::in_memory();
     secrets
         .blocking_set(
@@ -372,42 +374,87 @@ fn mailbox(path: &str) -> MailboxRef {
     }
 }
 
-/// The one message, once a sync of the inbox has found it.
-fn the_message(store: &SqliteStore) -> MessageId {
-    let page = store
-        .threads(
-            &Query {
-                filter: Filter::All,
-                sort: Sort {
-                    property: Property::Date,
-                    dir: SortDir::Desc,
-                },
-                page: PageReq {
-                    after: None,
-                    limit: 10,
-                },
+/// Every conversation held, newest first.
+async fn listed(store: &Store) -> Vec<ThreadSummary> {
+    in_read!(store, |reader| read::threads(
+        &mut reader,
+        &Query {
+            filter: Filter::All,
+            sort: Sort {
+                property: Property::Date,
+                dir: SortDir::Desc,
             },
-            now(),
-        )
-        .unwrap();
-    assert_eq!(page.items.len(), 1, "one message held");
-    store.thread(page.items[0].id).unwrap().messages[0]
+            page: PageReq {
+                after: None,
+                limit: 10,
+            },
+        },
+        now()
+    )
+    .await
+    .unwrap()
+    .items)
+}
+
+/// The messages of the conversation `thread`, oldest first.
+async fn members(store: &Store, thread: ThreadId) -> Vec<MessageId> {
+    in_read!(store, |reader| read::thread(&mut reader, thread)
+        .await
+        .unwrap()
+        .unwrap()
+        .messages)
+}
+
+/// The message `id`, as held here.
+async fn message_held(store: &Store, id: MessageId) -> Message {
+    in_read!(store, |reader| read::message(&mut reader, id)
+        .await
+        .unwrap()
+        .unwrap())
+}
+
+/// Where the server holds `message`, as far as this client knows.
+async fn addresses(store: &Store, message: MessageId) -> Vec<RemoteRef> {
+    in_read!(store, |reader| mail_store::remote::addresses_of(
+        &mut reader,
+        message
+    )
+    .await
+    .unwrap())
+}
+
+/// What is queued for the account and due at [`now`].
+async fn due(store: &Store) -> Vec<mail_store::outbox::Entry> {
+    in_read!(store, |reader| mail_store::outbox::due(
+        &mut reader,
+        &acct_account(),
+        now()
+    )
+    .await
+    .unwrap())
+}
+
+/// Every message held, each with where the server holds it.
+async fn held(store: &Store) -> Vec<(MessageId, Vec<RemoteRef>)> {
+    let mut held = Vec::new();
+    for thread in listed(store).await {
+        for id in members(store, thread.id).await {
+            held.push((id, addresses(store, id).await));
+        }
+    }
+    held
+}
+
+/// The one message, once a sync of the inbox has found it.
+async fn the_message(store: &Store) -> MessageId {
+    let page = listed(store).await;
+    assert_eq!(page.len(), 1, "one message held");
+    members(store, page[0].id).await[0]
 }
 
 /// Queue `intent` as the window does, with an empty undo.
-fn queue(store: &SqliteStore, intent: RemoteIntent) {
-    store
-        .enqueue(
-            acct_account(),
-            intent,
-            &Patch {
-                id: ChangeId::generate(),
-                changes: Vec::new(),
-            },
-            now(),
-        )
-        .unwrap()
-        .expect("queued");
+async fn queue(store: &Store, intent: RemoteIntent) {
+    queue_applied(store, intent, Vec::new(), Vec::new()).await;
 }
 
 fn file_into(message: MessageId, role: MailboxRole) -> RemoteIntent {
@@ -454,18 +501,18 @@ fn flagged(server: &Shared, path: &str) -> Vec<u32> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_second_move_in_the_same_drain_goes_to_the_uid_the_first_was_given() {
     let (port, server) = serve(Uidplus::Yes).await;
-    let mut it = engine(port);
+    let mut it = engine(port).await;
     let cancel = CancellationToken::new();
     it.engine
         .sync(&mailbox("INBOX"), &cancel, now(), 200)
         .await
         .unwrap();
-    let message = the_message(&it.store);
+    let message = the_message(&it.store).await;
     server.lock().unwrap().commands.clear();
 
     // Archived, then — before anything reached the server — trashed.
-    queue(&it.store, file_into(message, MailboxRole::Archive));
-    queue(&it.store, file_into(message, MailboxRole::Trash));
+    queue(&it.store, file_into(message, MailboxRole::Archive)).await;
+    queue(&it.store, file_into(message, MailboxRole::Trash)).await;
     let drained = it.engine.drain_outbox(&cancel, now()).await.unwrap();
 
     assert_eq!(drained.outbox_settled, 2, "{:?}", drained.needs_attention);
@@ -483,7 +530,7 @@ async fn a_second_move_in_the_same_drain_goes_to_the_uid_the_first_was_given() {
     assert_eq!(holds(&server, "Trash"), vec![1], "the second move happened");
     assert!(holds(&server, "Archive").is_empty());
     assert_eq!(
-        it.store.remotes_of(message).unwrap(),
+        addresses(&it.store, message).await,
         vec![RemoteRef::Imap {
             mailbox: "Trash".to_owned(),
             uidvalidity: 60,
@@ -495,16 +542,16 @@ async fn a_second_move_in_the_same_drain_goes_to_the_uid_the_first_was_given() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_flag_change_queued_behind_a_move_is_stored_on_the_moved_message() {
     let (port, server) = serve(Uidplus::Yes).await;
-    let mut it = engine(port);
+    let mut it = engine(port).await;
     let cancel = CancellationToken::new();
     it.engine
         .sync(&mailbox("INBOX"), &cancel, now(), 200)
         .await
         .unwrap();
-    let message = the_message(&it.store);
+    let message = the_message(&it.store).await;
     server.lock().unwrap().commands.clear();
 
-    queue(&it.store, file_into(message, MailboxRole::Archive));
+    queue(&it.store, file_into(message, MailboxRole::Archive)).await;
     queue(
         &it.store,
         RemoteIntent::SetFlags {
@@ -512,7 +559,8 @@ async fn a_flag_change_queued_behind_a_move_is_stored_on_the_moved_message() {
             read: None,
             star: Some(Star::Starred),
         },
-    );
+    )
+    .await;
     let drained = it.engine.drain_outbox(&cancel, now()).await.unwrap();
 
     assert_eq!(drained.outbox_settled, 2, "{:?}", drained.needs_attention);
@@ -530,17 +578,17 @@ async fn a_flag_change_queued_behind_a_move_is_stored_on_the_moved_message() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn without_copyuid_the_second_move_waits_for_the_sync_that_finds_the_message() {
     let (port, server) = serve(Uidplus::No).await;
-    let mut it = engine(port);
+    let mut it = engine(port).await;
     let cancel = CancellationToken::new();
     it.engine
         .sync(&mailbox("INBOX"), &cancel, now(), 200)
         .await
         .unwrap();
-    let message = the_message(&it.store);
+    let message = the_message(&it.store).await;
     server.lock().unwrap().commands.clear();
 
-    queue(&it.store, file_into(message, MailboxRole::Archive));
-    queue(&it.store, file_into(message, MailboxRole::Trash));
+    queue(&it.store, file_into(message, MailboxRole::Archive)).await;
+    queue(&it.store, file_into(message, MailboxRole::Trash)).await;
     let drained = it.engine.drain_outbox(&cancel, now()).await.unwrap();
 
     // The first went; the second has nowhere to go yet and is not sent to UID 10 in the inbox,
@@ -559,12 +607,10 @@ async fn without_copyuid_the_second_move_waits_for_the_sync_that_finds_the_messa
             "UID MOVE 10 \"Archive\"".to_owned(),
         ]
     );
-    assert!(it.store.remotes_of(message).unwrap().is_empty());
+    assert!(addresses(&it.store, message).await.is_empty());
     // Waiting cost it nothing: no attempt counted, no backoff.
-    let waiting = it
-        .store
-        .outbox_due(acct_account(), now())
-        .unwrap()
+    let waiting = due(&it.store)
+        .await
         .into_iter()
         .next()
         .expect("still queued");
@@ -579,7 +625,7 @@ async fn without_copyuid_the_second_move_waits_for_the_sync_that_finds_the_messa
             .unwrap();
     }
     assert_eq!(
-        the_message(&it.store),
+        the_message(&it.store).await,
         message,
         "found in Archive as the same message, not a new one"
     );
@@ -599,21 +645,21 @@ async fn without_copyuid_the_second_move_waits_for_the_sync_that_finds_the_messa
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_move_made_before_the_sync_finds_where_the_last_one_went_is_sent_after_it() {
     let (port, server) = serve(Uidplus::No).await;
-    let mut it = engine(port);
+    let mut it = engine(port).await;
     let cancel = CancellationToken::new();
     it.engine
         .sync(&mailbox("INBOX"), &cancel, now(), 200)
         .await
         .unwrap();
-    let message = the_message(&it.store);
-    queue(&it.store, file_into(message, MailboxRole::Archive));
+    let message = the_message(&it.store).await;
+    queue(&it.store, file_into(message, MailboxRole::Archive)).await;
     let drained = it.engine.drain_outbox(&cancel, now()).await.unwrap();
     assert_eq!(drained.outbox_settled, 1, "{:?}", drained.needs_attention);
-    assert!(it.store.remotes_of(message).unwrap().is_empty());
+    assert!(addresses(&it.store, message).await.is_empty());
 
     // The user moves it again between passes. It has no address here now, and it is still mail
     // the server holds: queued, not kept to this client.
-    queue(&it.store, file_into(message, MailboxRole::Trash));
+    queue(&it.store, file_into(message, MailboxRole::Trash)).await;
     server.lock().unwrap().commands.clear();
     let drained = it.engine.drain_outbox(&cancel, now()).await.unwrap();
     assert_eq!(drained.outbox_settled, 0);
@@ -656,7 +702,7 @@ async fn an_operation_on_a_message_in_two_mailboxes_names_each_uid_in_its_own() 
         archive.held.insert(7, RAW.to_owned());
         archive.next = 8;
     }
-    let mut it = engine(port);
+    let mut it = engine(port).await;
     let cancel = CancellationToken::new();
     for path in ["INBOX", "Archive"] {
         it.engine
@@ -664,28 +710,11 @@ async fn an_operation_on_a_message_in_two_mailboxes_names_each_uid_in_its_own() 
             .await
             .unwrap();
     }
-    let page = it
-        .store
-        .threads(
-            &Query {
-                filter: Filter::All,
-                sort: Sort {
-                    property: Property::Date,
-                    dir: SortDir::Desc,
-                },
-                page: PageReq {
-                    after: None,
-                    limit: 10,
-                },
-            },
-            now(),
-        )
-        .unwrap();
-    let message = page
-        .items
-        .iter()
-        .flat_map(|t| it.store.thread(t.id).unwrap().messages)
-        .find(|m| it.store.remotes_of(*m).unwrap().len() == 2)
+    let message = held(&it.store)
+        .await
+        .into_iter()
+        .find(|(_, at)| at.len() == 2)
+        .map(|(id, _)| id)
         .expect("the message held in both mailboxes");
     server.lock().unwrap().commands.clear();
 
@@ -696,7 +725,8 @@ async fn an_operation_on_a_message_in_two_mailboxes_names_each_uid_in_its_own() 
             read: None,
             star: Some(Star::Starred),
         },
-    );
+    )
+    .await;
     let drained = it.engine.drain_outbox(&cancel, now()).await.unwrap();
 
     assert_eq!(drained.outbox_settled, 1, "{:?}", drained.needs_attention);
@@ -740,30 +770,15 @@ async fn archived_then_trashed(it: &mut Fixture, cancel: &CancellationToken) -> 
         .sync(&mailbox("INBOX"), cancel, now(), 200)
         .await
         .unwrap();
-    let message = the_message(&it.store);
-    queue(&it.store, file_into(message, MailboxRole::Archive));
-    it.store
-        .apply(
-            acct_account(),
-            &Patch {
-                id: ChangeId::generate(),
-                changes: vec![Change::MessageMailbox(message, MailboxRole::Trash)],
-            },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
-    it.store
-        .enqueue(
-            acct_account(),
-            file_into(message, MailboxRole::Trash),
-            &Patch {
-                id: ChangeId::generate(),
-                changes: vec![Change::MessageMailbox(message, MailboxRole::Archive)],
-            },
-            now(),
-        )
-        .unwrap()
-        .expect("queued");
+    let message = the_message(&it.store).await;
+    queue(&it.store, file_into(message, MailboxRole::Archive)).await;
+    queue_applied(
+        &it.store,
+        file_into(message, MailboxRole::Trash),
+        vec![Change::MessageMailbox(message, MailboxRole::Trash)],
+        vec![Change::MessageMailbox(message, MailboxRole::Archive)],
+    )
+    .await;
     let drained = it.engine.drain_outbox(cancel, now()).await.unwrap();
     assert_eq!(drained.outbox_settled, 1, "{:?}", drained.needs_attention);
     assert_eq!(drained.still_queued, 1, "the trash waits");
@@ -773,7 +788,7 @@ async fn archived_then_trashed(it: &mut Fixture, cancel: &CancellationToken) -> 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_move_waiting_on_a_message_no_sync_finds_is_refused_and_undone() {
     let (port, server) = serve(Uidplus::No).await;
-    let mut it = engine(port);
+    let mut it = engine(port).await;
     let cancel = CancellationToken::new();
     let message = archived_then_trashed(&mut it, &cancel).await;
     // A star behind it, on the same message.
@@ -784,7 +799,8 @@ async fn a_move_waiting_on_a_message_no_sync_finds_is_refused_and_undone() {
             read: None,
             star: Some(Star::Starred),
         },
-    );
+    )
+    .await;
     // Deleted from Archive by another client before this one ever saw it there.
     server
         .lock()
@@ -824,7 +840,7 @@ async fn a_move_waiting_on_a_message_no_sync_finds_is_refused_and_undone() {
         drained.needs_attention
     );
     assert_eq!(
-        it.store.message(message).unwrap().mailbox,
+        message_held(&it.store, message).await.mailbox,
         MailboxRole::Archive,
         "the trash is undone: Archive is where the server last put it"
     );
@@ -840,7 +856,7 @@ async fn a_move_waiting_on_a_message_no_sync_finds_is_refused_and_undone() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_move_waiting_on_a_message_is_sent_once_a_sync_finds_it_within_the_bound() {
     let (port, server) = serve(Uidplus::No).await;
-    let mut it = engine(port);
+    let mut it = engine(port).await;
     let cancel = CancellationToken::new();
     let message = archived_then_trashed(&mut it, &cancel).await;
     // A server whose Archive shows the message late: not there for the first syncs.
@@ -885,7 +901,7 @@ async fn a_move_waiting_on_a_message_is_sent_once_a_sync_finds_it_within_the_bou
     );
     assert_eq!(holds(&server, "Trash"), vec![1]);
     assert_eq!(
-        it.store.message(message).unwrap().mailbox,
+        message_held(&it.store, message).await.mailbox,
         MailboxRole::Trash
     );
 }
@@ -893,7 +909,7 @@ async fn a_move_waiting_on_a_message_is_sent_once_a_sync_finds_it_within_the_bou
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn passes_that_do_not_sync_the_folder_a_message_was_moved_into_do_not_count() {
     let (port, server) = serve(Uidplus::No).await;
-    let mut it = engine(port);
+    let mut it = engine(port).await;
     let cancel = CancellationToken::new();
     archived_then_trashed(&mut it, &cancel).await;
 
@@ -957,34 +973,14 @@ async fn in_two_mailboxes(
             .await
             .unwrap();
     }
+    let held = held(&it.store).await;
     let at = |path: &str| {
-        let page = it
-            .store
-            .threads(
-                &Query {
-                    filter: Filter::All,
-                    sort: Sort {
-                        property: Property::Date,
-                        dir: SortDir::Desc,
-                    },
-                    page: PageReq {
-                        after: None,
-                        limit: 10,
-                    },
-                },
-                now(),
-            )
-            .unwrap();
-        page.items
-            .iter()
-            .flat_map(|t| it.store.thread(t.id).unwrap().messages)
-            .find(|m| {
-                it.store
-                    .remotes_of(*m)
-                    .unwrap()
-                    .iter()
+        held.iter()
+            .find(|(_, at)| {
+                at.iter()
                     .any(|r| matches!(r, RemoteRef::Imap { mailbox, .. } if mailbox == path))
             })
+            .map(|(id, _)| *id)
             .expect("held")
     };
     (at("INBOX"), at("Work"))
@@ -997,7 +993,7 @@ fn later() -> Timestamp {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_move_retried_after_its_second_mailbox_failed_moves_each_message_once() {
     let (port, server) = serve(Uidplus::Yes).await;
-    let mut it = engine(port);
+    let mut it = engine(port).await;
     let cancel = CancellationToken::new();
     let (inbox, work) = in_two_mailboxes(&mut it, &server, &cancel).await;
     server.lock().unwrap().commands.clear();
@@ -1009,7 +1005,8 @@ async fn a_move_retried_after_its_second_mailbox_failed_moves_each_message_once(
             messages: vec![inbox, work],
             role: MailboxRole::Trash,
         },
-    );
+    )
+    .await;
     let drained = it.engine.drain_outbox(&cancel, now()).await.unwrap();
     assert_eq!(drained.outbox_settled, 0);
     assert_eq!(drained.still_queued, 1, "retried, not given up");
@@ -1034,7 +1031,7 @@ async fn a_move_retried_after_its_second_mailbox_failed_moves_each_message_once(
     assert!(holds(&server, "INBOX").is_empty());
     assert!(holds(&server, "Work").is_empty());
     assert_eq!(
-        it.store.remotes_of(inbox).unwrap(),
+        addresses(&it.store, inbox).await,
         vec![RemoteRef::Imap {
             mailbox: "Trash".to_owned(),
             uidvalidity: 60,
@@ -1046,7 +1043,7 @@ async fn a_move_retried_after_its_second_mailbox_failed_moves_each_message_once(
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn without_copyuid_a_retried_move_waits_for_the_sync_then_moves_only_the_rest() {
     let (port, server) = serve(Uidplus::No).await;
-    let mut it = engine(port);
+    let mut it = engine(port).await;
     let cancel = CancellationToken::new();
     let (inbox, work) = in_two_mailboxes(&mut it, &server, &cancel).await;
     server.lock().unwrap().commands.clear();
@@ -1058,7 +1055,8 @@ async fn without_copyuid_a_retried_move_waits_for_the_sync_then_moves_only_the_r
             messages: vec![inbox, work],
             role: MailboxRole::Trash,
         },
-    );
+    )
+    .await;
     let drained = it.engine.drain_outbox(&cancel, now()).await.unwrap();
     assert_eq!(drained.still_queued, 1);
     // Where the inbox's message went is not known until a sync of Trash finds it.
@@ -1084,7 +1082,7 @@ async fn without_copyuid_a_retried_move_waits_for_the_sync_then_moves_only_the_r
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_star_retried_after_its_second_mailbox_failed_is_set_again_harmlessly() {
     let (port, server) = serve(Uidplus::Yes).await;
-    let mut it = engine(port);
+    let mut it = engine(port).await;
     let cancel = CancellationToken::new();
     let (inbox, work) = in_two_mailboxes(&mut it, &server, &cancel).await;
     server.lock().unwrap().commands.clear();
@@ -1097,7 +1095,8 @@ async fn a_star_retried_after_its_second_mailbox_failed_is_set_again_harmlessly(
             read: None,
             star: Some(Star::Starred),
         },
-    );
+    )
+    .await;
     let drained = it.engine.drain_outbox(&cancel, now()).await.unwrap();
     assert_eq!(drained.still_queued, 1);
     let drained = it.engine.drain_outbox(&cancel, later()).await.unwrap();
@@ -1125,46 +1124,51 @@ async fn a_star_retried_after_its_second_mailbox_failed_is_set_again_harmlessly(
 // ---- a split operation refused after its first part was done ----
 
 /// Queue `intent` as the window does: `forward` applied here at once, `undo` kept to put it back.
-fn queue_applied(
-    store: &SqliteStore,
+async fn queue_applied(
+    store: &Store,
     intent: RemoteIntent,
     forward: Vec<Change>,
     undo: Vec<Change>,
 ) {
-    store
-        .apply(
-            acct_account(),
-            &Patch {
-                id: ChangeId::generate(),
-                changes: forward,
-            },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
-    store
-        .enqueue(
-            acct_account(),
-            intent,
-            &Patch {
-                id: ChangeId::generate(),
-                changes: undo,
-            },
-            now(),
-        )
-        .unwrap()
-        .expect("queued");
+    let mut write = store.write().await.unwrap();
+    mail_core::write::apply(
+        &mut write,
+        &acct_account(),
+        &Patch {
+            id: ChangeId::generate(),
+            changes: forward,
+        },
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap();
+    mail_core::write::enqueue(
+        &mut write,
+        &acct_account(),
+        intent,
+        &Patch {
+            id: ChangeId::generate(),
+            changes: undo,
+        },
+        None,
+        now(),
+    )
+    .await
+    .unwrap()
+    .expect("queued");
+    write.commit().await.unwrap();
 }
 
 /// The inbox's message and Work's trashed together, as the window does it: both shown in
 /// Trash at once, and each put back where it was if the server refuses. Where each was.
-fn trash_both(
-    store: &SqliteStore,
+async fn trash_both(
+    store: &Store,
     inbox: MessageId,
     work: MessageId,
 ) -> (MailboxRole, MailboxRole) {
     let was = (
-        store.message(inbox).unwrap().mailbox,
-        store.message(work).unwrap().mailbox,
+        message_held(store, inbox).await.mailbox,
+        message_held(store, work).await.mailbox,
     );
     assert_ne!(was.0, MailboxRole::Trash);
     assert_ne!(was.1, MailboxRole::Trash);
@@ -1182,7 +1186,8 @@ fn trash_both(
             Change::MessageMailbox(inbox, was.0),
             Change::MessageMailbox(work, was.1),
         ],
-    );
+    )
+    .await;
     was
 }
 
@@ -1197,24 +1202,24 @@ fn refuse(server: &Shared, path: &str, command: &str) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_trash_refused_in_its_second_mailbox_undoes_only_that_mailbox_here() {
     let (port, server) = serve(Uidplus::Yes).await;
-    let mut it = engine(port);
+    let mut it = engine(port).await;
     let cancel = CancellationToken::new();
     let (inbox, work) = in_two_mailboxes(&mut it, &server, &cancel).await;
     refuse(&server, "Work", "UID MOVE");
 
-    let (_, work_was) = trash_both(&it.store, inbox, work);
+    let (_, work_was) = trash_both(&it.store, inbox, work).await;
     let drained = it.engine.drain_outbox(&cancel, now()).await.unwrap();
 
     assert_eq!(drained.still_queued, 0, "refused for good, not retried");
     assert_eq!(holds(&server, "Trash"), vec![1], "the inbox's part went");
     assert_eq!(holds(&server, "Work"), vec![3], "Work's was refused");
     assert_eq!(
-        it.store.message(inbox).unwrap().mailbox,
+        message_held(&it.store, inbox).await.mailbox,
         MailboxRole::Trash,
         "in Trash on the server, so in Trash here"
     );
     assert_eq!(
-        it.store.message(work).unwrap().mailbox,
+        message_held(&it.store, work).await.mailbox,
         work_was,
         "refused, so put back"
     );
@@ -1237,7 +1242,7 @@ async fn a_trash_refused_in_its_second_mailbox_undoes_only_that_mailbox_here() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_star_refused_in_its_second_mailbox_stays_on_the_message_the_server_starred() {
     let (port, server) = serve(Uidplus::Yes).await;
-    let mut it = engine(port);
+    let mut it = engine(port).await;
     let cancel = CancellationToken::new();
     let (inbox, work) = in_two_mailboxes(&mut it, &server, &cancel).await;
     refuse(&server, "Work", "UID STORE");
@@ -1257,14 +1262,15 @@ async fn a_star_refused_in_its_second_mailbox_stays_on_the_message_the_server_st
             Change::MessageStar(inbox, Star::Unstarred),
             Change::MessageStar(work, Star::Unstarred),
         ],
-    );
+    )
+    .await;
     let drained = it.engine.drain_outbox(&cancel, now()).await.unwrap();
 
     assert_eq!(drained.still_queued, 0);
     assert_eq!(flagged(&server, "INBOX"), vec![10]);
     assert!(flagged(&server, "Work").is_empty());
-    assert_eq!(it.store.message(inbox).unwrap().star, Star::Starred);
-    assert_eq!(it.store.message(work).unwrap().star, Star::Unstarred);
+    assert_eq!(message_held(&it.store, inbox).await.star, Star::Starred);
+    assert_eq!(message_held(&it.store, work).await.star, Star::Unstarred);
     assert_eq!(
         drained.needs_attention.len(),
         1,
@@ -1281,12 +1287,12 @@ async fn a_star_refused_in_its_second_mailbox_stays_on_the_message_the_server_st
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_trash_whose_second_mailbox_failed_for_now_stays_whole_and_goes_on_retry() {
     let (port, server) = serve(Uidplus::Yes).await;
-    let mut it = engine(port);
+    let mut it = engine(port).await;
     let cancel = CancellationToken::new();
     let (inbox, work) = in_two_mailboxes(&mut it, &server, &cancel).await;
     server.lock().unwrap().hang_up = Some(("Work".to_owned(), "UID MOVE".to_owned()));
 
-    trash_both(&it.store, inbox, work);
+    trash_both(&it.store, inbox, work).await;
     let drained = it.engine.drain_outbox(&cancel, now()).await.unwrap();
     assert_eq!(drained.still_queued, 1, "retried, not given up");
     assert!(
@@ -1294,33 +1300,45 @@ async fn a_trash_whose_second_mailbox_failed_for_now_stays_whole_and_goes_on_ret
         "{:?}",
         drained.needs_attention
     );
-    assert_eq!(it.store.message(inbox).unwrap().mailbox, MailboxRole::Trash);
-    assert_eq!(it.store.message(work).unwrap().mailbox, MailboxRole::Trash);
+    assert_eq!(
+        message_held(&it.store, inbox).await.mailbox,
+        MailboxRole::Trash
+    );
+    assert_eq!(
+        message_held(&it.store, work).await.mailbox,
+        MailboxRole::Trash
+    );
 
     let drained = it.engine.drain_outbox(&cancel, later()).await.unwrap();
     assert_eq!(drained.outbox_settled, 1, "{:?}", drained.needs_attention);
     assert!(drained.needs_attention.is_empty());
     assert_eq!(holds(&server, "Trash"), vec![1, 2]);
-    assert_eq!(it.store.message(inbox).unwrap().mailbox, MailboxRole::Trash);
-    assert_eq!(it.store.message(work).unwrap().mailbox, MailboxRole::Trash);
+    assert_eq!(
+        message_held(&it.store, inbox).await.mailbox,
+        MailboxRole::Trash
+    );
+    assert_eq!(
+        message_held(&it.store, work).await.mailbox,
+        MailboxRole::Trash
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_trash_refused_in_every_mailbox_is_undone_whole() {
     let (port, server) = serve(Uidplus::Yes).await;
-    let mut it = engine(port);
+    let mut it = engine(port).await;
     let cancel = CancellationToken::new();
     let (inbox, work) = in_two_mailboxes(&mut it, &server, &cancel).await;
     refuse(&server, "INBOX", "UID MOVE");
     refuse(&server, "Work", "UID MOVE");
 
-    let (inbox_was, work_was) = trash_both(&it.store, inbox, work);
+    let (inbox_was, work_was) = trash_both(&it.store, inbox, work).await;
     let drained = it.engine.drain_outbox(&cancel, now()).await.unwrap();
 
     assert_eq!(drained.still_queued, 0);
     assert!(holds(&server, "Trash").is_empty());
-    assert_eq!(it.store.message(inbox).unwrap().mailbox, inbox_was);
-    assert_eq!(it.store.message(work).unwrap().mailbox, work_was);
+    assert_eq!(message_held(&it.store, inbox).await.mailbox, inbox_was);
+    assert_eq!(message_held(&it.store, work).await.mailbox, work_was);
     assert_eq!(
         drained.needs_attention.len(),
         1,
@@ -1340,15 +1358,15 @@ async fn a_trash_refused_in_every_mailbox_is_undone_whole() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_split_trash_given_up_while_waiting_leaves_the_part_that_went_in_trash() {
     let (port, server) = serve(Uidplus::No).await;
-    let mut it = engine(port);
+    let mut it = engine(port).await;
     let cancel = CancellationToken::new();
     let (inbox, work) = in_two_mailboxes(&mut it, &server, &cancel).await;
     server.lock().unwrap().hang_up = Some(("Work".to_owned(), "UID MOVE".to_owned()));
 
-    let (_, work_was) = trash_both(&it.store, inbox, work);
+    let (_, work_was) = trash_both(&it.store, inbox, work).await;
     let drained = it.engine.drain_outbox(&cancel, now()).await.unwrap();
     assert_eq!(drained.still_queued, 1);
-    assert!(it.store.remotes_of(inbox).unwrap().is_empty(), "waiting");
+    assert!(addresses(&it.store, inbox).await.is_empty(), "waiting");
 
     // Passes that never sync Trash, until the wait is given up.
     let mut given_up = None;
@@ -1363,11 +1381,11 @@ async fn a_split_trash_given_up_while_waiting_leaves_the_part_that_went_in_trash
     assert_eq!(drained.still_queued, 0);
     assert_eq!(holds(&server, "Work"), vec![3], "the rest never went");
     assert_eq!(
-        it.store.message(inbox).unwrap().mailbox,
+        message_held(&it.store, inbox).await.mailbox,
         MailboxRole::Trash,
         "in Trash on the server, so left there"
     );
-    assert_eq!(it.store.message(work).unwrap().mailbox, work_was);
+    assert_eq!(message_held(&it.store, work).await.mailbox, work_was);
     assert!(
         drained.needs_attention[0].contains("already in Trash are left there"),
         "{:?}",

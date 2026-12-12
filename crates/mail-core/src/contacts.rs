@@ -50,6 +50,11 @@ impl crate::mail::ContactOps<'_> {
     }
 }
 
+/// The contact at `address`, if the book has one.
+pub async fn get(reads: &mut impl Reads, address: &str) -> Result<Option<Contact>, CoreError> {
+    Ok(contact::get(reads, address).await?)
+}
+
 /// The contacts that best match what was typed, best first, or the top of the book.
 pub async fn find(
     reads: &mut impl Reads,
