@@ -1,7 +1,7 @@
 use mail_domain::{
-    Attachment, Attachments, BlobId, FollowUp, Hue, Inline, LabelId, MailboxRole, Membership,
-    Message, MessageId, Mute, PageReq, PartContent, Pin, ReadState, Snooze, SortDir, SortFacts,
-    Star, ThreadId, ThreadSummary,
+    Attachment, Attachments, BlobId, Filter, FollowUp, Hue, Inline, LabelId, MailboxRole,
+    Membership, Message, MessageId, Mute, PageReq, PartContent, Pin, ReadState, Snooze, SortDir,
+    SortFacts, Star, TextMatch, ThreadId, ThreadSummary,
 };
 use sqlx::{AssertSqlSafe, Row};
 
@@ -22,6 +22,8 @@ async fn account() -> (tempfile::TempDir, Store, AccountId) {
 fn query(scope: Scope, order: ThreadOrder, dir: SortDir, limit: u32) -> ListQuery {
     ListQuery {
         scope,
+        filter: Filter::All,
+        now: at(0),
         order,
         dir,
         unread_only: false,
@@ -402,6 +404,101 @@ async fn pages_follow_one_another_without_gaps_or_repeats_in_every_order_and_dir
                     SortDir::Asc => assert!(before < after, "{order:?} {dir:?}"),
                     SortDir::Desc => assert!(before > after, "{order:?} {dir:?}"),
                 }
+            }
+        }
+    }
+}
+
+/// The ids of every thread a request lists, a page at a time.
+async fn listed_through(store: &Store, mut request: ListQuery) -> Vec<ThreadId> {
+    let mut seen = Vec::new();
+    loop {
+        let mut read = store.read().await.unwrap();
+        let page = page(&mut read, &request).await.unwrap();
+        seen.extend(page.items.iter().map(|row| row.id));
+        match page.next {
+            Some(next) => request.page.after = Some(next),
+            None => return seen,
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_filter_cuts_the_list_in_every_order_and_direction_and_pages_through_what_it_keeps() {
+    let (_dir, store, ada) = account().await;
+    let threads = lined_up(&store, &ada, 25).await;
+    for order in [
+        ThreadOrder::Date,
+        ThreadOrder::Subject,
+        ThreadOrder::Sender,
+        ThreadOrder::Size,
+        ThreadOrder::Unread,
+        ThreadOrder::Starred,
+    ] {
+        for dir in [SortDir::Asc, SortDir::Desc] {
+            let mut cut = query(Scope::account(&ada), order, dir, 5);
+            cut.filter = Filter::Read(ReadState::Unread);
+            let mut unread = query(Scope::account(&ada), order, dir, 5);
+            unread.unread_only = true;
+            let kept = listed_through(&store, cut).await;
+            // Twelve of the twenty-five have an unread message, and the filter keeps the same
+            // threads in the same order as the flag of the list does.
+            assert_eq!(kept.len(), 12, "{order:?} {dir:?}");
+            assert_eq!(
+                kept,
+                listed_through(&store, unread).await,
+                "{order:?} {dir:?}"
+            );
+        }
+    }
+
+    // Every clause the filter has is answered, the text of a body among them.
+    let mut found = query(Scope::account(&ada), ThreadOrder::Date, SortDir::Desc, 10);
+    found.filter = Filter::Text(TextMatch::Contains("zzz".to_owned()));
+    assert_eq!(listed_through(&store, found.clone()).await, [threads[3]]);
+    found.filter = Filter::Not(Box::new(found.filter));
+    assert_eq!(listed_through(&store, found.clone()).await.len(), 24);
+    found.filter = Filter::Nothing;
+    assert!(listed_through(&store, found.clone()).await.is_empty());
+    // A filter and a scope are both held to.
+    found.scope = Scope::role(&ada, MailboxRole::Sent);
+    found.filter = Filter::All;
+    assert!(listed_through(&store, found).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_filtered_list_is_read_through_indexes_whatever_the_filter_asks() {
+    let (_dir, store, ada) = account().await;
+    let travel = label(&store, &ada, "Travel").await;
+    lined_up(&store, &ada, 3).await;
+    const EXPLAIN: &str = "EXPLAIN QUERY PLAN ";
+    for filter in [
+        Filter::Read(ReadState::Unread),
+        Filter::Starred(Star::Starred),
+        Filter::InMailbox(MailboxRole::Inbox),
+        Filter::HasLabel(travel),
+        Filter::Text(TextMatch::Contains("zzz".to_owned())),
+        Filter::And(vec![
+            Filter::Read(ReadState::Unread),
+            Filter::Not(Box::new(Filter::HasAttachment)),
+        ]),
+    ] {
+        for (scope, order, dir) in [
+            (Scope::account(&ada), ThreadOrder::Date, SortDir::Desc),
+            (
+                Scope::role(&ada, MailboxRole::Inbox),
+                ThreadOrder::Date,
+                SortDir::Asc,
+            ),
+            (Scope::label(&ada, travel), ThreadOrder::Date, SortDir::Desc),
+            (Scope::account(&ada), ThreadOrder::Subject, SortDir::Desc),
+            (Scope::account(&ada), ThreadOrder::Size, SortDir::Asc),
+        ] {
+            let mut request = query(scope.clone(), order, dir, 50);
+            request.filter = filter.clone();
+            for few in [false, true] {
+                let steps = plan(&store, &mut page_builder(&request, few, EXPLAIN).unwrap()).await;
+                assert_no_table_scan(&steps);
             }
         }
     }

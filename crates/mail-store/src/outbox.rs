@@ -9,13 +9,13 @@
 //! Where the server holds a message is not this module's: the caller says where each message is
 //! when an entry is dispatched, and `mail_logic::dispatch` decides what to send.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;
 
 use jiff::Timestamp;
 use mail_domain::{
-    AccountId, BlobHash, DraftId, MessageId, OutboxId, Patch, ProtoOp, RemoteIntent, ThreadId,
-    UndoId,
+    AccountId, BlobHash, DraftId, LabelId, MessageId, OutboxId, Patch, ProtoOp, RemoteIntent,
+    RemoteRef, ThreadId, UndoId,
 };
 use mail_logic::dispatch::{self, Dispatch, Place};
 use sqlx::Row;
@@ -23,7 +23,7 @@ use sqlx::sqlite::SqliteRow;
 
 use crate::codec::{self, from_json, to_json, unreadable};
 use crate::transaction::sealed::Sealed;
-use crate::{Areas, Reads, StoreError, Write, folder, message};
+use crate::{Areas, Reads, StoreError, Write, folder, label, message, remote};
 
 mod pending;
 mod settle;
@@ -165,6 +165,113 @@ pub async fn enqueue(write: &mut Write, new: &Queued<'_>) -> Result<OutboxId, St
     }
     touch(write, id).await?;
     Ok(OutboxId::from_i64(id))
+}
+
+/// What the server is asked to do for `intent`, and the messages of it the server holds, which
+/// are what an entry keeps to be addressed again when it is sent
+/// ([`mail_logic::dispatch::addressed`]). `None` when there is nothing to ask: the intent names
+/// messages and none of them is on the server or waiting to be found there (mail composed here
+/// and not yet sent has no address), or it files or copies into a label that does not exist.
+///
+/// An intent that names no message already held (a submission, folder work, an upload, a
+/// draft's copy) is its own operation, as [`mail_logic::dispatch::unaddressed`] has it. One that
+/// names messages is pointed at every address of those the server holds, and a label is
+/// the name the server knows it by: the label's name, which for a filing or a copy is the
+/// folder's path. A label of another account than `account` is no label here.
+pub async fn resolve(
+    reads: &mut impl Reads,
+    account: &AccountId,
+    intent: &RemoteIntent,
+) -> Result<Option<(ProtoOp, Vec<MessageId>)>, StoreError> {
+    if let Some(op) = dispatch::unaddressed(intent) {
+        return Ok(Some((op, Vec::new())));
+    }
+    let named = dispatch::addressed(intent, &|_| Ok::<_, Infallible>(true))
+        .unwrap_or_else(|never| match never {});
+    let addresses = remote::addresses_of_each(reads, &named).await?;
+    let held: HashSet<MessageId> = addresses
+        .iter()
+        .map(|(message, _)| *message)
+        .chain(remote::unplaced::among(reads, &named).await?)
+        .collect();
+    let on_server = dispatch::addressed(intent, &|message| {
+        Ok::<_, Infallible>(held.contains(&message))
+    })
+    .unwrap_or_else(|never| match never {});
+    if on_server.is_empty() {
+        return Ok(None);
+    }
+    let remotes =
+        addresses
+            .into_iter()
+            .map(|(_, remote)| remote)
+            .fold(Vec::new(), |mut remotes, remote| {
+                if !remotes.contains(&remote) {
+                    remotes.push(remote);
+                }
+                remotes
+            });
+    let labels = label::names(reads, account, &labels_of(intent)).await?;
+    Ok(addressed_op(intent, remotes, &labels).map(|op| (op, on_server)))
+}
+
+/// The labels an intent names, those it sets first.
+fn labels_of(intent: &RemoteIntent) -> Vec<LabelId> {
+    match intent {
+        RemoteIntent::SetLabels { add, remove, .. } => add.iter().chain(remove).copied().collect(),
+        RemoteIntent::File { label, .. } | RemoteIntent::Copy { label, .. } => vec![*label],
+        _ => Vec::new(),
+    }
+}
+
+/// The operation of an intent on messages, pointed at `remotes`, with a label as the name it has
+/// in `labels`: `None` for one that names a label with no name, and for one that names no
+/// messages, which [`dispatch::unaddressed`] has the operation of.
+fn addressed_op(
+    intent: &RemoteIntent,
+    remotes: Vec<RemoteRef>,
+    labels: &HashMap<LabelId, String>,
+) -> Option<ProtoOp> {
+    let names = |ids: &[LabelId]| -> Vec<String> {
+        ids.iter()
+            .filter_map(|id| labels.get(id).cloned())
+            .collect()
+    };
+    match intent {
+        RemoteIntent::SetFlags { read, star, .. } => Some(ProtoOp::SetFlags {
+            remotes,
+            read: *read,
+            star: *star,
+        }),
+        RemoteIntent::SetFlag { hue, .. } => Some(ProtoOp::SetFlag { remotes, hue: *hue }),
+        RemoteIntent::SetMailbox { role, .. } => Some(ProtoOp::SetMailbox {
+            remotes,
+            role: *role,
+        }),
+        RemoteIntent::SetLabels { add, remove, .. } => Some(ProtoOp::SetLabels {
+            remotes,
+            add: names(add),
+            remove: names(remove),
+        }),
+        RemoteIntent::AddKeyword { keyword, .. } => Some(ProtoOp::AddKeyword {
+            remotes,
+            keyword: *keyword,
+        }),
+        RemoteIntent::File { label, .. } => labels.get(label).map(|folder| ProtoOp::File {
+            remotes,
+            folder: folder.clone(),
+        }),
+        RemoteIntent::Copy { label, .. } => labels.get(label).map(|folder| ProtoOp::Copy {
+            remotes,
+            folder: folder.clone(),
+        }),
+        RemoteIntent::Destroy { .. } => Some(ProtoOp::Destroy { remotes }),
+        RemoteIntent::Send { .. }
+        | RemoteIntent::Folder(_)
+        | RemoteIntent::Append { .. }
+        | RemoteIntent::KeepDraft { .. }
+        | RemoteIntent::DropDraft { .. } => None,
+    }
 }
 
 /// The entry with this id, if it is queued.

@@ -12,9 +12,8 @@ use mail_domain::{
 use sqlx::{QueryBuilder, Row, Sqlite};
 
 use super::*;
-use crate::fixture::{self, at, committed, hash, id, open, record};
+use crate::fixture::{self, at, committed, hash, id, listed, open, record};
 use crate::message::{Body, Content, Part, Record};
-use crate::search::search;
 use crate::thread::{self, Place};
 use crate::transaction::sealed::Sealed;
 use crate::{Store, folder};
@@ -401,7 +400,7 @@ impl World {
     /// The threads the SQL selects.
     async fn by_sql(&self, filter: &Filter) -> BTreeSet<ThreadId> {
         let mut read = self.store.read().await.unwrap();
-        let page = search(
+        let page = listed(
             &mut read,
             filter,
             &everywhere(),
@@ -630,7 +629,7 @@ async fn a_percent_in_a_needle_does_not_match_every_subject() {
 
     let mut read = store.read().await.unwrap();
     let filter = Filter::Subject(TextMatch::Contains("50%".to_owned()));
-    let found = search(
+    let found = listed(
         &mut read,
         &filter,
         &everywhere(),

@@ -165,3 +165,51 @@ fn a_keyword_made_twice_is_the_same_keyword_however_it_is_spelled() {
         "a name that makes no keyword makes none twice"
     );
 }
+
+#[tokio::test]
+async fn the_messages_of_a_label_are_those_that_carry_it_and_go_with_the_label() {
+    let (_dir, store, ada) = ada().await;
+    let travel = fixture::label(&store, &ada, "Travel").await;
+    let work = fixture::label(&store, &ada, "Work").await;
+    let thread = mail_domain::ThreadId::generate();
+    let mut first = fixture::record(&ada, thread, 1);
+    first.labels = vec![travel];
+    let mut second = fixture::record(&ada, thread, 2);
+    second.labels = vec![travel, work];
+    let third = fixture::record(&ada, thread, 3);
+    fixture::put(&store, &[first.clone(), second.clone(), third]).await;
+
+    let mut carrying = vec![first.id, second.id];
+    carrying.sort_by_key(|id| *id.as_uuid());
+    let mut read = store.read().await.unwrap();
+    assert_eq!(messages(&mut read, travel).await.unwrap(), carrying);
+    assert_eq!(messages(&mut read, work).await.unwrap(), [second.id]);
+    assert!(
+        messages(&mut read, LabelId::generate())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    drop(read);
+
+    committed!(store, w => remove(&mut w, travel).await.unwrap());
+    let mut read = store.read().await.unwrap();
+    assert!(messages(&mut read, travel).await.unwrap().is_empty());
+    assert_eq!(messages(&mut read, work).await.unwrap(), [second.id]);
+}
+
+#[tokio::test]
+async fn the_names_of_labels_are_those_of_the_account_asked() {
+    let (_dir, store, ada) = ada().await;
+    let bob = id("bob");
+    fixture::add(&store, &bob, "bob@example.test").await;
+    let travel = fixture::label(&store, &ada, "Travel").await;
+    let theirs = fixture::label(&store, &bob, "Theirs").await;
+    let mut read = store.read().await.unwrap();
+    let named = names(&mut read, &ada, &[travel, theirs, LabelId::generate()])
+        .await
+        .unwrap();
+    assert_eq!(named.len(), 1);
+    assert_eq!(named[&travel], "Travel");
+    assert!(names(&mut read, &ada, &[]).await.unwrap().is_empty());
+}

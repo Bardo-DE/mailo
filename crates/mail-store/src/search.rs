@@ -12,18 +12,16 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use jiff::Timestamp;
 use mail_domain::filter::search_tokens;
-use mail_domain::{Address, Cursor, Filter, MessageId, Page, PageReq, TextMatch, ThreadId};
-use mail_logic::search::{Hit, hit, message_index};
+use mail_domain::{Address, Filter, MessageId, Term, TextMatch, ThreadId};
+use mail_logic::search::{Hit, hit, is_cjk_bigram, message_index, prefix_range};
 use sqlx::sqlite::SqliteRow;
 use sqlx::{QueryBuilder, Row, Sqlite};
 use uuid::Uuid;
 
-use crate::codec::{self, AddressKind, DecodeError, Word, unreadable};
-use crate::thread::{
-    IN_LIST, INSERT_ROWS, ROW_HEAD, Scope, ThreadRow, push_ids, push_scope, row_of,
-};
+use crate::codec::{self, AddressKind, Word, unreadable};
+use crate::in_list;
+use crate::thread::{INSERT_ROWS, ThreadRow};
 use crate::transaction::sealed::Sealed;
 use crate::{Reads, StoreError, Write};
 
@@ -38,28 +36,19 @@ const INDEX: &str = include_str!("../sql/search/index.sql");
 const FORGET: &str = include_str!("../sql/search/forget.sql");
 const FORGET_ACCOUNT: &str = include_str!("../sql/search/forget_account.sql");
 const BODY: &str = include_str!("../sql/search/body.sql");
+const TERMS_WITH_PREFIX: &str = include_str!("../sql/search/terms_with_prefix.sql");
 
 /// Indexes these messages as they are held now, replacing what was indexed for them. A message
 /// that is not held is skipped.
 ///
-/// What it reads and writes is a few statements for each [`IN_LIST`] of messages, not a few for
-/// each message.
+/// What it reads and writes is a few statements for each [`in_list::IN_LIST`] of messages, not a
+/// few for each message.
 pub(crate) async fn index(write: &mut Write, ids: &[MessageId]) -> Result<(), StoreError> {
     let unique: BTreeSet<Uuid> = ids.iter().map(|id| *id.as_uuid()).collect();
     let keys: Vec<Vec<u8>> = unique.iter().map(codec::id_blob).collect();
-    let mut indexed: Vec<(i64, String)> = Vec::with_capacity(keys.len());
-    for chunk in keys.chunks(IN_LIST) {
-        indexed.extend(texts_of(write, chunk).await?);
-    }
-    for chunk in indexed.chunks(IN_LIST) {
-        let mut query = QueryBuilder::<Sqlite>::new(UNINDEX);
-        let mut list = query.separated(", ");
-        for (rowid, _) in chunk {
-            list.push_bind(*rowid);
-        }
-        list.push_unseparated(")");
-        query.build().execute(write.connection()).await?;
-    }
+    let indexed = texts_of(write, &keys).await?;
+    let rowids: Vec<i64> = indexed.iter().map(|(rowid, _)| *rowid).collect();
+    in_list::execute(write, UNINDEX, &rowids, ")").await?;
     for chunk in indexed.chunks(INSERT_ROWS) {
         let mut query = QueryBuilder::<Sqlite>::new(INDEX);
         query.push_values(chunk, |mut row, (rowid, text)| {
@@ -100,29 +89,22 @@ fn recipients_of(rows: &[SqliteRow]) -> Result<HashMap<Vec<u8>, Recipients>, Sto
 
 /// The row id and the indexed text of each held message of `keys`.
 async fn texts_of(write: &mut Write, keys: &[Vec<u8>]) -> Result<Vec<(i64, String)>, StoreError> {
-    let in_list = |head: &'static str, tail: &str| {
-        let mut query = QueryBuilder::<Sqlite>::new(head);
-        let mut list = query.separated(", ");
-        for key in keys {
-            list.push_bind(key.clone());
-        }
-        list.push_unseparated(tail);
-        query
-    };
-
-    let rows = in_list(
+    let rows = in_list::rows(
+        write,
         SOURCE_ADDRESSES,
+        keys,
         ") ORDER BY message, CASE kind WHEN 'to' THEN 0 ELSE 1 END, position",
     )
-    .build()
-    .fetch_all(write.connection())
     .await?;
     let mut recipients = recipients_of(&rows)?;
 
-    let rows = in_list(SOURCE_ATTACHMENTS, ") ORDER BY message, position")
-        .build()
-        .fetch_all(write.connection())
-        .await?;
+    let rows = in_list::rows(
+        write,
+        SOURCE_ATTACHMENTS,
+        keys,
+        ") ORDER BY message, position",
+    )
+    .await?;
     let names: HashMap<Vec<u8>, Vec<String>> = rows
         .iter()
         .map(|row| Ok((row.try_get("message")?, row.try_get("name")?)))
@@ -133,10 +115,7 @@ async fn texts_of(write: &mut Write, keys: &[Vec<u8>]) -> Result<Vec<(i64, Strin
             named
         });
 
-    let rows = in_list(SOURCE, ")")
-        .build()
-        .fetch_all(write.connection())
-        .await?;
+    let rows = in_list::rows(write, SOURCE, keys, ")").await?;
     rows.iter()
         .map(|row| {
             let key: Vec<u8> = row.try_get("id")?;
@@ -186,88 +165,10 @@ pub(crate) async fn forget_account(
     Ok(())
 }
 
-/// The threads that match `filter` in `scope`, newest first, a page at a time. A saved view's
-/// list and a search are this: the filter says what, and a [`Filter::Text`] in it is answered by
-/// the index. `now` resolves the filter's relative dates and its snooze.
-pub async fn search(
-    reads: &mut impl Reads,
-    filter: &Filter,
-    scope: &Scope,
-    now: Timestamp,
-    page: &PageReq,
-) -> Result<Page<ThreadRow>, StoreError> {
-    let mut builder = page_builder(filter, scope, now, page, "")?;
-    let rows = builder.build().fetch_all(reads.connection()).await?;
-    let mut items = rows.iter().map(row_of).collect::<Result<Vec<_>, _>>()?;
-    let limit = usize::try_from(page.limit).unwrap_or(usize::MAX);
-    let next = if items.len() > limit {
-        items.truncate(limit);
-        items.last().map(cursor_of)
-    } else {
-        None
-    };
-    Ok(Page { items, next })
-}
-
-/// The statement of [`search`], behind `prefix` (empty, or `EXPLAIN QUERY PLAN ` for a test that
-/// asks how it runs).
-pub(crate) fn page_builder(
-    filter: &Filter,
-    scope: &Scope,
-    now: Timestamp,
-    page: &PageReq,
-    prefix: &'static str,
-) -> Result<QueryBuilder<Sqlite>, StoreError> {
-    let mut builder = QueryBuilder::<Sqlite>::new(prefix);
-    builder.push(ROW_HEAD);
-    builder.push(" WHERE 1 = 1");
-    push_scope(&mut builder, scope, false);
-    builder.push(" AND ");
-    crate::filter::push(&mut builder, filter, now);
-    if let Some(after) = &page.after {
-        let (date, id) = after_of(after)?;
-        builder
-            .push(" AND (t.last_date, t.id) < (")
-            .push_bind(date)
-            .push(", ")
-            .push_bind(id)
-            .push(")");
-    }
-    builder.push(" ORDER BY t.last_date DESC, t.id DESC LIMIT ");
-    // One more than the page, which says whether another page follows without a second query.
-    builder.push_bind(i64::from(page.limit) + 1);
-    Ok(builder)
-}
-
-/// Between the values of a cursor.
-const SEPARATOR: char = '\u{1f}';
-
-/// The position after `last`: its date, then its id.
-fn cursor_of(last: &ThreadRow) -> Cursor {
-    Cursor(format!(
-        "{}{SEPARATOR}{}",
-        codec::millis(last.last_date),
-        last.id.as_uuid().simple()
-    ))
-}
-
-fn after_of(cursor: &Cursor) -> Result<(i64, Vec<u8>), StoreError> {
-    let bad = || {
-        unreadable("cursor")(DecodeError::Word {
-            kind: "cursor",
-            word: cursor.0.clone(),
-        })
-    };
-    let (date, id) = cursor.0.split_once(SEPARATOR).ok_or_else(bad)?;
-    let date = date.parse().map_err(|_| bad())?;
-    let id = Uuid::parse_str(id).map_err(|_| bad())?;
-    Ok((date, codec::id_blob(&id)))
-}
-
 /// The best `k` of the threads in `window` by how well they answer the text clauses of
 /// `filter`, best first, each with its score (higher is better).
 ///
-/// `window` is threads a [`search`] already listed: only their messages are scored, so the work
+/// `window` is threads a [`crate::thread::page`] with the filter already listed: only their messages are scored, so the work
 /// is bounded by the window and not by how many messages a common word is in. A thread of the
 /// window that no text clause hits (one a non-text branch of an `Or` kept) has no score and is
 /// not a hit, and a filter with no text clause has no hits at all. A thread of the window that
@@ -283,32 +184,36 @@ pub async fn top_hits(
         return Ok(Vec::new());
     }
     let against = needles.join(" OR ");
-    let mut scores: Vec<(ThreadId, f64)> = Vec::new();
-    for chunk in window.chunks(IN_LIST) {
-        // The match drives, walking the doclists, and the window only filters it. The unary `+`
-        // keeps that filter from the index's planner: offered a row id constraint as well, it
-        // would answer by row id, which is no full-text query and has no score.
+    // The match drives, walking the doclists, and the window only filters it. The unary `+`
+    // keeps that filter from the index's planner: offered a row id constraint as well, it
+    // would answer by row id, which is no full-text query and has no score.
+    let rows = in_list::rows_by(reads, window, |chunk| {
         let mut query = QueryBuilder::<Sqlite>::new(
             "WITH candidates AS MATERIALIZED (\
                SELECT m.rowid AS rowid, m.thread AS thread FROM message m WHERE m.thread IN (",
         );
-        push_ids(&mut query, chunk);
+        in_list::push_keys(&mut query, chunk, ")");
         query
             .push(
-                ")), scored AS MATERIALIZED (\
+                "), scored AS MATERIALIZED (\
                    SELECT candidates.thread AS thread, bm25(message_fts) AS score \
                    FROM message_fts JOIN candidates ON candidates.rowid = +message_fts.rowid \
                    WHERE message_fts MATCH ",
             )
             .push_bind(against.clone())
             .push(") SELECT thread, -MIN(score) AS relevance FROM scored GROUP BY thread");
-        for row in query.build().fetch_all(reads.connection()).await? {
-            scores.push((
+        query
+    })
+    .await?;
+    let scores: Vec<(ThreadId, f64)> = rows
+        .iter()
+        .map(|row| {
+            Ok((
                 crate::thread::thread_id(&row.try_get::<Vec<u8>, _>("thread")?)?,
                 row.try_get("relevance")?,
-            ));
-        }
-    }
+            ))
+        })
+        .collect::<Result<_, StoreError>>()?;
     let ids: Vec<ThreadId> = scores.iter().map(|(id, _)| *id).collect();
     let mut rows: HashMap<ThreadId, ThreadRow> = crate::thread::get_many(reads, &ids)
         .await?
@@ -327,6 +232,42 @@ pub async fn top_hits(
     });
     hits.truncate(k);
     Ok(hits)
+}
+
+/// The terms of the index that begin with `prefix`, most frequent first and, equally frequent,
+/// by their text, at most `limit`, over every account's messages. The prefix is folded as a query
+/// folds its words ([`search_tokens`]); text that folds to no word, or to several, has no terms.
+///
+/// What a search box completes the word being typed from: each term says in how many messages it
+/// occurs, and whether it is one of the two-character tokens the index holds for CJK text, which
+/// a completion does not offer as a word.
+pub async fn terms_with_prefix(
+    reads: &mut impl Reads,
+    prefix: &str,
+    limit: usize,
+) -> Result<Vec<Term>, StoreError> {
+    let Some(range) = prefix_range(prefix).filter(|_| limit > 0) else {
+        return Ok(Vec::new());
+    };
+    let mut query = QueryBuilder::<Sqlite>::new(TERMS_WITH_PREFIX);
+    query.push_bind(range.start);
+    if let Some(end) = range.end {
+        query.push(" AND term < ").push_bind(end);
+    }
+    query
+        .push(" ORDER BY doc DESC, term ASC LIMIT ")
+        .push_bind(i64::try_from(limit).unwrap_or(i64::MAX));
+    let rows = query.build().fetch_all(reads.connection()).await?;
+    rows.iter()
+        .map(|row| {
+            let text: String = row.try_get("term")?;
+            Ok(Term {
+                docs: codec::count_of(row.try_get("doc")?).map_err(unreadable("term count"))?,
+                cjk_bigram: is_cjk_bigram(&text),
+                text,
+            })
+        })
+        .collect()
 }
 
 /// What a result shows of a message: a snippet of its text around the first of `terms` and where

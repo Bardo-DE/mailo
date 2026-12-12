@@ -1,4 +1,4 @@
-use mail_domain::{AccountId, MailboxRef, MailboxRole, MessageId, RemoteRef, SyncCursor};
+use mail_domain::{AccountId, MailboxRef, MailboxRole, MessageId, Placing, RemoteRef, SyncCursor};
 use mail_logic::dispatch::{Answered, Place, SYNCS_TO_FIND, Unplaced};
 use sqlx::Row;
 
@@ -1022,4 +1022,180 @@ async fn a_write_that_changes_nothing_says_nothing() {
         forget(&mut w, &ada, &imap("INBOX", 1)).await.unwrap();
     });
     assert!(topics.is_empty());
+}
+
+#[tokio::test]
+async fn forgetting_an_account_takes_what_its_servers_held_and_keeps_its_messages_and_the_rest() {
+    let (_dir, store, ada) = ada().await;
+    let bob = id("bob");
+    fixture::add(&store, &bob, "bob@example.test").await;
+    fixture::folders(&store, &bob, &["INBOX"]).await;
+    let (one, doomed, waiting) = (
+        message(&store, &ada).await,
+        message(&store, &ada).await,
+        message(&store, &ada).await,
+    );
+    let theirs = message(&store, &bob).await;
+    map(&store, &ada, &imap("INBOX", 1), one).await;
+    map(&store, &ada, &pop("p"), one).await;
+    map(&store, &ada, &jmap("j"), one).await;
+    map(&store, &ada, &graph("INBOX", "g"), one).await;
+    map(&store, &ada, &imap("INBOX", 5), doomed).await;
+    map(&store, &ada, &imap("INBOX", 6), waiting).await;
+    map(&store, &bob, &imap("INBOX", 1), theirs).await;
+    map(&store, &bob, &pop("bp"), theirs).await;
+    let queued = fixture::bare_outbox(&store, &ada).await;
+    committed!(store, w => {
+        // A tombstone, a message waiting to be found, what could not be parsed, and where each
+        // sync had got to.
+        tombstone(&mut w, &ada, &[doomed], queued).await.unwrap();
+        unmap(&mut w, &ada, &imap("INBOX", 6), Some("Archive")).await.unwrap();
+        unreadable::mark(
+            &mut w,
+            &ada,
+            &[imap("INBOX", 9), pop("q"), jmap("j2"), graph("INBOX", "g2")],
+            at(1),
+        )
+        .await
+        .unwrap();
+        unreadable::mark(&mut w, &bob, &[imap("INBOX", 9)], at(1)).await.unwrap();
+        crate::sync::put_cursor(&mut w, &mailbox(&ada, "INBOX"), &SyncCursor::Pop, at(1)).await.unwrap();
+        crate::sync::put_cursor(&mut w, &mailbox(&ada, "Archive"), &SyncCursor::Pop, at(1)).await.unwrap();
+        crate::sync::put_cursor(&mut w, &mailbox(&bob, "INBOX"), &SyncCursor::Pop, at(1)).await.unwrap();
+    });
+    assert_eq!(rows(&store, "unplaced").await, 1);
+    // Hers are the one address and the tombstone; the message that waits has none.
+    assert_eq!(rows(&store, "remote_imap").await, 3);
+    assert_eq!(rows(&store, "sync_state").await, 3);
+
+    let ((), topics) = committed!(store, w => forget_account(&mut w, &ada).await.unwrap());
+    assert!(topics.accounts.contains(&ada));
+    assert!(!topics.accounts.contains(&bob));
+    // Only the other account's rows are left.
+    for (table, left) in [
+        ("remote_imap", 1),
+        ("remote_pop3", 1),
+        ("remote_graph", 0),
+        ("remote_jmap", 0),
+        ("unreadable_imap", 1),
+        ("unreadable_pop3", 0),
+        ("unreadable_graph", 0),
+        ("unreadable_jmap", 0),
+        ("unplaced", 0),
+        ("sync_state", 1),
+        // The messages stay, those of the account that was forgotten among them.
+        ("message", 4),
+    ] {
+        assert_eq!(rows(&store, table).await, left, "{table}");
+    }
+    assert_eq!(addresses(&store, one).await, vec![]);
+    assert_eq!(
+        addresses(&store, theirs).await,
+        vec![imap("INBOX", 1), pop("bp")]
+    );
+    let mut read = store.read().await.unwrap();
+    assert!(!unplaced::is(&mut read, waiting).await.unwrap());
+    drop(read);
+
+    // Forgetting what is not there is no failure.
+    committed!(store, w => forget_account(&mut w, &ada).await.unwrap());
+}
+
+#[tokio::test]
+async fn where_a_message_is_listed_is_decided_by_its_addresses_and_the_work_queued_for_it() {
+    let (_dir, store, ada) = ada().await;
+    let (one, waiting, nowhere) = (
+        message(&store, &ada).await,
+        message(&store, &ada).await,
+        message(&store, &ada).await,
+    );
+    map(&store, &ada, &imap("INBOX", 1), one).await;
+    map(&store, &ada, &imap("Archive", 1), one).await;
+    map(&store, &ada, &imap("INBOX", 2), one).await;
+    map(&store, &ada, &imap("INBOX", 3), waiting).await;
+    committed!(store, w => unmap(&mut w, &ada, &imap("INBOX", 3), Some("Archive")).await.unwrap());
+
+    let mut read = store.read().await.unwrap();
+    assert_eq!(
+        placing(&mut read, one).await.unwrap(),
+        Placing {
+            addresses: vec![mailbox(&ada, "Archive"), mailbox(&ada, "INBOX")],
+            ..Placing::default()
+        },
+        "a mailbox once, however many addresses it holds the message at"
+    );
+    assert_eq!(
+        placing(&mut read, waiting).await.unwrap(),
+        Placing {
+            unplaced: true,
+            ..Placing::default()
+        }
+    );
+    assert_eq!(
+        placing(&mut read, nowhere).await.unwrap(),
+        Placing::default()
+    );
+    assert_eq!(
+        placing(&mut read, MessageId::generate()).await.unwrap(),
+        Placing::default(),
+        "a message that is not held has nothing"
+    );
+    drop(read);
+
+    // Moves and copies queued for it, each taking it to a folder.
+    let file = |folder: &str| mail_domain::ProtoOp::File {
+        remotes: vec![imap("INBOX", 1)],
+        folder: folder.to_owned(),
+    };
+    let copy = |folder: &str| mail_domain::ProtoOp::Copy {
+        remotes: vec![imap("INBOX", 1)],
+        folder: folder.to_owned(),
+    };
+    let label = mail_domain::LabelId::generate();
+    let filing = mail_domain::RemoteIntent::File {
+        messages: vec![one],
+        label,
+    };
+    let copying = mail_domain::RemoteIntent::Copy {
+        messages: vec![one],
+        label,
+    };
+    for (op, intent) in [
+        (file("Archive"), &filing),
+        (copy("Trash"), &copying),
+        (copy("Trash"), &copying),
+        (file("Trash"), &filing),
+        (copy("Archive"), &copying),
+    ] {
+        committed!(store, w => {
+            crate::outbox::enqueue(
+                &mut w,
+                &crate::outbox::Queued {
+                    account: &ada,
+                    op: &op,
+                    intent,
+                    raw: None,
+                    messages: &[one],
+                    undo: &mail_domain::Patch {
+                        id: mail_domain::ChangeId::generate(),
+                        changes: Vec::new(),
+                    },
+                    undo_blobs: &[],
+                    forward: None,
+                    now: at(1),
+                },
+            )
+            .await
+            .unwrap()
+        });
+    }
+    let mut read = store.read().await.unwrap();
+    let placed = placing(&mut read, one).await.unwrap();
+    assert_eq!(placed.moving, ["Archive", "Trash"], "in the order queued");
+    assert_eq!(
+        placed.copying,
+        [mailbox(&ada, "Archive"), mailbox(&ada, "Trash")],
+        "each once, by path"
+    );
+    assert_eq!(placed.addresses.len(), 2);
 }

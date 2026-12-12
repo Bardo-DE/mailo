@@ -190,16 +190,14 @@ async fn filled(count: i64) -> Mailbox {
 fn list(scope: Scope, limit: u32, after: Option<Cursor>) -> ListQuery {
     ListQuery {
         scope,
+        filter: Filter::All,
+        now: at(0),
         order: ThreadOrder::Date,
         dir: SortDir::Desc,
         unread_only: false,
         snoozed_past: None,
         page: PageReq { after, limit },
     }
-}
-
-fn first(limit: u32) -> PageReq {
-    PageReq { after: None, limit }
 }
 
 /// One page of the list, in a snapshot of its own as a caller opens one.
@@ -216,15 +214,9 @@ async fn searched(
     limit: u32,
 ) -> Page<ThreadRow> {
     let mut read = store.read().await.unwrap();
-    search::search(
-        &mut read,
-        filter,
-        &Scope::account(account),
-        at(0),
-        &first(limit),
-    )
-    .await
-    .unwrap()
+    let mut query = list(Scope::account(account), limit, None);
+    query.filter = filter.clone();
+    thread::page(&mut read, &query).await.unwrap()
 }
 
 /// How many threads of the account match, in a snapshot of its own.
@@ -356,11 +348,11 @@ async fn top_hits_of_a_common_word_cost_less_than_listing_it() {
         .await
         .unwrap();
 
-    eprintln!("top_hits over a window of 200 in 10k: {top:?}   search(): {threads:?}");
+    eprintln!("top_hits over a window of 200 in 10k: {top:?}   page(): {threads:?}");
     assert_eq!(found.len(), 5);
     assert!(
         top <= threads + Duration::from_millis(5),
-        "top_hits {top:?} is not bounded by its window: search() took {threads:?}"
+        "top_hits {top:?} is not bounded by its window: page() took {threads:?}"
     );
 }
 

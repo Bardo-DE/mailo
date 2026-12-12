@@ -1,14 +1,17 @@
 //! Finding messages and threads by what they say, and the reads that are about many messages.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use jiff::Timestamp;
-use mail_domain::{AccountId, MailboxRole, MessageId, MessageKey, RfcMessageId, ThreadId};
+use mail_domain::{
+    AccountId, MailboxRef, MailboxRole, MessageId, MessageKey, RfcMessageId, Section, ThreadId,
+};
 use sqlx::{QueryBuilder, Row, Sqlite};
 
 use super::message_id;
 use crate::codec::{self, Word, unreadable};
-use crate::thread::{IN_LIST, push_ids, thread_id};
+use crate::in_list;
+use crate::thread::thread_id;
 use crate::{Reads, StoreError};
 
 const BY_KEY_RFC: &str = include_str!("../../sql/message/by_key_rfc.sql");
@@ -22,6 +25,63 @@ const OFFLINE_PARTS: &str = include_str!("../../sql/message/offline_parts.sql");
 const BINNED: &str = include_str!("../../sql/message/binned.sql");
 const SENDERS: &str = include_str!("../../sql/message/senders.sql");
 const WRITTEN_TO: &str = include_str!("../../sql/message/written_to.sql");
+const IDS_OF_THREAD: &str = include_str!("../../sql/message/ids_of_thread.sql");
+// The mailbox statements start with the same table of what a mailbox holds.
+const REMOTE_PARTS_IN: &str = concat!(
+    include_str!("../../sql/remote/in_mailbox.sql"),
+    include_str!("../../sql/message/remote_parts_in.sql")
+);
+
+/// The ids of the messages of a thread, oldest first, ties by id: [`super::of_thread`]'s order,
+/// without reading the messages.
+pub async fn ids_of_thread(
+    reads: &mut impl Reads,
+    thread: ThreadId,
+) -> Result<Vec<MessageId>, StoreError> {
+    let rows = sqlx::query(IDS_OF_THREAD)
+        .bind(codec::id_blob(thread.as_uuid()))
+        .fetch_all(reads.connection())
+        .await?;
+    rows.iter()
+        .map(|row| message_id(&row.try_get::<Vec<u8>, _>("id")?))
+        .collect()
+}
+
+/// A part of a message that is still on the server: which one, and how large the server says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemotePart {
+    pub message: MessageId,
+    pub section: Section,
+    pub size: u64,
+}
+
+/// The parts still on the server of the messages held in `mailbox`, at most `limit`, message by
+/// message and part by part: what a pass that fetches attachments ahead of being asked works
+/// through. A message held in no address of the mailbox has none listed, nor a message whose
+/// parts are all here.
+pub async fn remote_parts_in(
+    reads: &mut impl Reads,
+    mailbox: &MailboxRef,
+    limit: u32,
+) -> Result<Vec<RemotePart>, StoreError> {
+    let what = "remote part";
+    let rows = sqlx::query(REMOTE_PARTS_IN)
+        .bind(mailbox.account.as_str())
+        .bind(&mailbox.path)
+        .bind(i64::from(limit))
+        .fetch_all(reads.connection())
+        .await?;
+    rows.iter()
+        .map(|row| {
+            Ok(RemotePart {
+                message: message_id(&row.try_get::<Vec<u8>, _>("message")?)?,
+                section: codec::section_from(&row.try_get::<String, _>("section")?)
+                    .map_err(unreadable(what))?,
+                size: codec::count_of(row.try_get("size")?).map_err(unreadable(what))?,
+            })
+        })
+        .collect()
+}
 
 /// A held message found by its key: where it is and how much of it is held.
 pub(super) struct Held {
@@ -125,7 +185,7 @@ pub async fn threads_known(
     provider_ids: &[String],
 ) -> Result<ThreadsKnown, StoreError> {
     let mut known = ThreadsKnown::default();
-    for chunk in rfc_ids.chunks(IN_LIST) {
+    let rows = in_list::rows_by(reads, rfc_ids, |chunk| {
         // A message's own id outranks another's mention of it, so rank 0 is read before rank 1.
         let mut query = QueryBuilder::<Sqlite>::new(
             "SELECT rank, id, thread FROM (\
@@ -134,24 +194,30 @@ pub async fn threads_known(
         );
         query.push_bind(account.as_str().to_owned());
         query.push(" AND m.rfc_message_id IN (");
-        push_texts(&mut query, chunk.iter().map(RfcMessageId::as_str));
+        in_list::push_keys(&mut query, chunk, ")");
         query.push(
-            ") UNION ALL \
+            " UNION ALL \
                SELECT 1 AS rank, r.rfc_id AS id, m.thread AS thread FROM message_ref r \
                  JOIN message m ON m.id = r.message \
                 WHERE m.account = ",
         );
         query.push_bind(account.as_str().to_owned());
         query.push(" AND r.rfc_id IN (");
-        push_texts(&mut query, chunk.iter().map(RfcMessageId::as_str));
-        query.push(")) ORDER BY rank, thread");
-        for row in query.build().fetch_all(reads.connection()).await? {
+        in_list::push_keys(&mut query, chunk, ")");
+        query.push(") ORDER BY rank, thread");
+        query
+    })
+    .await?;
+    known.by_rfc_id = rows.iter().try_fold(
+        HashMap::new(),
+        |mut by_rfc_id, row| -> Result<_, StoreError> {
             let id = codec::rfc_from(&row.try_get::<String, _>("id")?)
                 .map_err(unreadable("message reference"))?;
             let thread = thread_id(&row.try_get::<Vec<u8>, _>("thread")?)?;
-            known.by_rfc_id.entry(id).or_insert(thread);
-        }
-    }
+            by_rfc_id.entry(id).or_insert(thread);
+            Ok(by_rfc_id)
+        },
+    )?;
     for id in provider_ids {
         let row = sqlx::query(THREAD_BY_PROVIDER)
             .bind(id)
@@ -166,13 +232,6 @@ pub async fn threads_known(
         }
     }
     Ok(known)
-}
-
-fn push_texts<'a>(query: &mut QueryBuilder<Sqlite>, texts: impl Iterator<Item = &'a str>) {
-    let mut list = query.separated(", ");
-    for text in texts {
-        list.push_bind(text.to_owned());
-    }
 }
 
 /// The messages of `account` held by their headers only, newest first, at most `limit`, and
@@ -204,26 +263,29 @@ pub async fn unfetched_in_threads(
     threads: &[ThreadId],
     limit: u32,
 ) -> Result<Vec<(ThreadId, MessageId)>, StoreError> {
-    let mut found: Vec<(i64, ThreadId, MessageId)> = Vec::new();
     if threads.is_empty() {
         return Ok(Vec::new());
     }
-    for chunk in threads.chunks(IN_LIST) {
+    let rows = in_list::rows_by(reads, threads, |chunk| {
         let mut query =
             QueryBuilder::<Sqlite>::new("SELECT id, thread, date FROM message WHERE account = ");
         query.push_bind(account.as_str().to_owned());
         query.push(" AND raw IS NULL AND thread IN (");
-        push_ids(&mut query, chunk);
-        query.push(") ORDER BY date DESC, id DESC LIMIT ");
+        in_list::push_keys(&mut query, chunk, ") ORDER BY date DESC, id DESC LIMIT ");
         query.push_bind(i64::from(limit));
-        for row in query.build().fetch_all(reads.connection()).await? {
-            found.push((
+        query
+    })
+    .await?;
+    let mut found: Vec<(i64, ThreadId, MessageId)> = rows
+        .iter()
+        .map(|row| {
+            Ok((
                 row.try_get::<i64, _>("date")?,
                 thread_id(&row.try_get::<Vec<u8>, _>("thread")?)?,
                 message_id(&row.try_get::<Vec<u8>, _>("id")?)?,
-            ));
-        }
-    }
+            ))
+        })
+        .collect::<Result<_, StoreError>>()?;
     // Chunks are each newest first; across them the order is made again, and the cut with it.
     found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.2.as_uuid().cmp(a.2.as_uuid())));
     found.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
@@ -343,22 +405,21 @@ pub async fn found_in(
     reads: &mut impl Reads,
     threads: &[ThreadId],
 ) -> Result<Vec<ThreadId>, StoreError> {
-    let mut found: Vec<ThreadId> = Vec::new();
-    for chunk in threads.chunks(IN_LIST) {
-        let mut query = QueryBuilder::<Sqlite>::new(
-            "SELECT DISTINCT thread FROM message WHERE found_at IS NOT NULL AND thread IN (",
-        );
-        push_ids(&mut query, chunk);
-        query.push(")");
-        for row in query.build().fetch_all(reads.connection()).await? {
-            found.push(thread_id(&row.try_get::<Vec<u8>, _>("thread")?)?);
-        }
-    }
-    let mut out: Vec<ThreadId> = Vec::new();
-    for thread in threads {
-        if found.contains(thread) && !out.contains(thread) {
-            out.push(*thread);
-        }
-    }
-    Ok(out)
+    let rows = in_list::rows(
+        reads,
+        "SELECT DISTINCT thread FROM message WHERE found_at IS NOT NULL AND thread IN (",
+        threads,
+        ")",
+    )
+    .await?;
+    let found: HashSet<ThreadId> = rows
+        .iter()
+        .map(|row| thread_id(&row.try_get::<Vec<u8>, _>("thread")?))
+        .collect::<Result<_, _>>()?;
+    let mut seen = HashSet::new();
+    Ok(threads
+        .iter()
+        .filter(|thread| found.contains(thread) && seen.insert(**thread))
+        .copied()
+        .collect())
 }

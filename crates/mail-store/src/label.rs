@@ -1,10 +1,12 @@
 //! Labels: the table `label`, flat, made by the user or mirrored from the provider.
 
+use std::collections::HashMap;
+
 use mail_domain::{
-    AccountId, Hue, Label, LabelId, LabelOrigin, ServerLabels, ThreadId, label_keyword,
+    AccountId, Hue, Label, LabelId, LabelOrigin, MessageId, ServerLabels, ThreadId, label_keyword,
 };
-use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
+use sqlx::{QueryBuilder, Row, Sqlite};
 
 use crate::codec::{self, Word, unreadable};
 use crate::transaction::sealed::Sealed;
@@ -19,6 +21,8 @@ const BY_NAME: &str = include_str!("../sql/label/by_name.sql");
 const INSERT: &str = include_str!("../sql/label/insert.sql");
 const RENAME: &str = include_str!("../sql/label/rename.sql");
 const SET_HUE: &str = include_str!("../sql/label/set_hue.sql");
+const MESSAGES: &str = include_str!("../sql/label/messages.sql");
+const NAMES: &str = include_str!("../sql/label/names.sql");
 const THREADS_OF: &str = include_str!("../sql/label/threads_of.sql");
 const REMOVE: &str = include_str!("../sql/label/remove.sql");
 
@@ -38,6 +42,47 @@ pub async fn get(reads: &mut impl Reads, id: LabelId) -> Result<Option<Label>, S
         .fetch_optional(reads.connection())
         .await?;
     row.as_ref().map(label_of).transpose()
+}
+
+/// The messages that carry this label, by id: what a folder of the label lists.
+pub async fn messages(reads: &mut impl Reads, id: LabelId) -> Result<Vec<MessageId>, StoreError> {
+    let rows = sqlx::query(MESSAGES)
+        .bind(codec::id_blob(id.as_uuid()))
+        .fetch_all(reads.connection())
+        .await?;
+    rows.iter()
+        .map(|row| crate::message::message_id(&row.try_get::<Vec<u8>, _>("message")?))
+        .collect()
+}
+
+/// The names of those of `ids` that are labels of `account`, by id: what the server is told a
+/// label is. An id that names no label of the account has no entry.
+pub(crate) async fn names(
+    reads: &mut impl Reads,
+    account: &AccountId,
+    ids: &[LabelId],
+) -> Result<HashMap<LabelId, String>, StoreError> {
+    let mut query = QueryBuilder::<Sqlite>::new(NAMES);
+    query
+        .push_bind(account.as_str().to_owned())
+        .push(" AND id IN (");
+    let mut list = query.separated(", ");
+    for id in ids {
+        list.push_bind(codec::id_blob(id.as_uuid()));
+    }
+    list.push_unseparated(")");
+    let rows = query.build().fetch_all(reads.connection()).await?;
+    rows.iter()
+        .map(|row| {
+            Ok((
+                LabelId::from_uuid(
+                    codec::id_from(&row.try_get::<Vec<u8>, _>("id")?)
+                        .map_err(unreadable("label"))?,
+                ),
+                row.try_get("name")?,
+            ))
+        })
+        .collect()
 }
 
 /// The label of `account` with this name, if there is one.

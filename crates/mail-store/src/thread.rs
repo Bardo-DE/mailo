@@ -19,6 +19,7 @@ use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
 
 use crate::codec::{self, Word, unreadable};
+use crate::in_list;
 use crate::message::{self, Stored};
 use crate::transaction::sealed::Sealed;
 use crate::{Reads, StoreError, Write};
@@ -28,10 +29,12 @@ mod refresh;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use list::push_scope;
+#[cfg(test)]
+pub(crate) use list::page_builder;
 pub use list::{
     ListQuery, Place, Scope, ThreadOrder, count, page, unread_by_label, unread_by_role,
 };
+pub(crate) use list::{few_members, push_scope};
 pub(crate) use refresh::ensure_all;
 pub use refresh::refresh;
 
@@ -159,25 +162,14 @@ pub async fn get_many(
     reads: &mut impl Reads,
     ids: &[ThreadId],
 ) -> Result<Vec<ThreadRow>, StoreError> {
-    let mut found: HashMap<ThreadId, ThreadRow> = HashMap::new();
-    for chunk in ids.chunks(IN_LIST) {
-        let mut query = sqlx::QueryBuilder::<sqlx::Sqlite>::new(ROW_HEAD);
-        query.push(" WHERE t.id IN (");
-        let mut list = query.separated(", ");
-        for id in chunk {
-            list.push_bind(codec::id_blob(id.as_uuid()));
-        }
-        list.push_unseparated(")");
-        for row in query.build().fetch_all(reads.connection()).await? {
-            let row = row_of(&row)?;
-            found.insert(row.id, row);
-        }
-    }
+    let mut found: HashMap<ThreadId, ThreadRow> =
+        in_list::rows(reads, &format!("{ROW_HEAD} WHERE t.id IN ("), ids, ")")
+            .await?
+            .iter()
+            .map(|row| row_of(row).map(|row| (row.id, row)))
+            .collect::<Result<_, _>>()?;
     Ok(ids.iter().filter_map(|id| found.remove(id)).collect())
 }
-
-/// How many ids one `IN (...)` list holds.
-pub(crate) const IN_LIST: usize = 500;
 
 /// How many rows one multi-row `INSERT` holds. The widest row, a message's, binds 21 values, so
 /// a statement binds at most 10,500, under SQLite's limit of 32,766 bound parameters.
@@ -246,15 +238,26 @@ pub async fn people(
     reads: &mut impl Reads,
     threads: &[ThreadId],
 ) -> Result<HashMap<ThreadId, People>, StoreError> {
-    let mut out: HashMap<ThreadId, People> = HashMap::new();
-    for chunk in threads.chunks(IN_LIST) {
-        let mut senders = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
-            "SELECT thread, from_name AS name, from_email AS email FROM message \
-             WHERE from_email IS NOT NULL AND thread IN (",
-        );
-        push_ids(&mut senders, chunk);
-        senders.push(") ORDER BY thread, date, id");
-        for row in senders.build().fetch_all(reads.connection()).await? {
+    let senders = in_list::rows(
+        reads,
+        "SELECT thread, from_name AS name, from_email AS email FROM message \
+         WHERE from_email IS NOT NULL AND thread IN (",
+        threads,
+        ") ORDER BY thread, date, id",
+    )
+    .await?;
+    let recipients = in_list::rows(
+        reads,
+        "SELECT m.thread AS thread, a.name AS name, a.email AS email \
+         FROM message m JOIN message_address a ON a.message = m.id \
+         WHERE a.kind IN ('to', 'cc') AND m.thread IN (",
+        threads,
+        ") ORDER BY m.thread, m.date, m.id, CASE a.kind WHEN 'to' THEN 0 ELSE 1 END, a.position",
+    )
+    .await?;
+    let named = senders.iter().try_fold(
+        HashMap::<ThreadId, People>::new(),
+        |mut out, row| -> Result<_, StoreError> {
             let thread = thread_id(&row.try_get::<Vec<u8>, _>("thread")?)?;
             let from =
                 codec::address_from(row.try_get("name")?, &row.try_get::<String, _>("email")?)
@@ -267,17 +270,12 @@ pub async fn people(
             {
                 people.participants.push(from);
             }
-        }
-        let mut recipients = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
-            "SELECT m.thread AS thread, a.name AS name, a.email AS email \
-             FROM message m JOIN message_address a ON a.message = m.id \
-             WHERE a.kind IN ('to', 'cc') AND m.thread IN (",
-        );
-        push_ids(&mut recipients, chunk);
-        recipients.push(
-            ") ORDER BY m.thread, m.date, m.id, CASE a.kind WHEN 'to' THEN 0 ELSE 1 END, a.position",
-        );
-        for row in recipients.build().fetch_all(reads.connection()).await? {
+            Ok(out)
+        },
+    )?;
+    recipients
+        .iter()
+        .try_fold(named, |mut out, row| -> Result<_, StoreError> {
             let thread = thread_id(&row.try_get::<Vec<u8>, _>("thread")?)?;
             let to = codec::address_from(row.try_get("name")?, &row.try_get::<String, _>("email")?)
                 .map_err(unreadable("recipient"))?;
@@ -285,9 +283,8 @@ pub async fn people(
             if !people.recipients.iter().any(|seen| seen.email == to.email) {
                 people.recipients.push(to);
             }
-        }
-    }
-    Ok(out)
+            Ok(out)
+        })
 }
 
 /// Snoozes a thread until a time, or wakes it with [`Snooze::Inactive`].
@@ -360,14 +357,6 @@ pub(crate) fn thread_id(bytes: &[u8]) -> Result<ThreadId, StoreError> {
     codec::id_from(bytes)
         .map(ThreadId::from_uuid)
         .map_err(unreadable("thread id"))
-}
-
-/// Pushes `ids` as the bound items of an open `IN (` list.
-pub(crate) fn push_ids(query: &mut sqlx::QueryBuilder<sqlx::Sqlite>, ids: &[ThreadId]) {
-    let mut list = query.separated(", ");
-    for id in ids {
-        list.push_bind(codec::id_blob(id.as_uuid()));
-    }
 }
 
 /// A row of [`ROW_HEAD`] as a [`ThreadRow`].

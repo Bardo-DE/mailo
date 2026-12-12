@@ -21,7 +21,8 @@ blake3.workspace = true
 # BSD-3-Clause (the C library) and MIT.
 zstd = { version = "0.14", default-features = false }
 hex.workspace = true
-# A large blob's file is written to a temporary file in its folder, then renamed into place.
+# A large blob's file is written to a temporary file in its folder, then renamed into place; and
+# the temporary folder of `testing`'s stores.
 tempfile.workspace = true
 thiserror.workspace = true
 # The opaque columns (an account's endpoints, its capabilities) are serde JSON, through `codec`.
@@ -37,8 +38,15 @@ tokio = { workspace = true, features = ["sync"] }
 # The areas a commit touched (`Topics`). MIT OR Apache-2.0, already in the lock.
 bitflags.workspace = true
 
+[features]
+# What a test of this crate or of one above it starts from (`testing`): a temporary store and rows
+# written through the real write functions. Off in the program.
+testing = []
+
 [dev-dependencies]
 tempfile.workspace = true
+# Its own tests use the support they share with the crates above.
+mail-store = { path = ".", features = ["testing"] }
 # `time` is the pause between the small writes of tests/scale.rs.
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
 

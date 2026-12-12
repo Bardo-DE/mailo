@@ -23,6 +23,7 @@ mod ranking;
 mod regex;
 mod source;
 mod terms;
+mod vocabulary;
 mod within;
 
 use jiff::Timestamp;
@@ -40,6 +41,7 @@ pub use ranking::{Affinity, MAX_BONUS, SenderStats, WEIGHTS, rank};
 pub use regex::{Extracted, compile, extract, hits as regex_hits};
 pub use source::{Source, first};
 pub use terms::{has_term, only_terms, toggle_term, without_operator, without_terms};
+pub use vocabulary::{PrefixRange, is_cjk_bigram, prefix_range};
 pub use within::{Found, MOST_FOUND, find_in, find_terms};
 
 /// A query that has been parsed, expanded and ranked.

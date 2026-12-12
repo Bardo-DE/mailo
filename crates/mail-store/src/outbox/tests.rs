@@ -917,3 +917,183 @@ async fn queued_folder_work_is_listed_in_queue_order() {
         column(&store, "SELECT folder FROM outbox WHERE id = ?", ids[0]).await;
     assert_eq!(missing, None, "a folder not made yet is none");
 }
+
+/// An account with `INBOX` and `Archive`, and three messages: `[0]` addressed in `INBOX` and
+/// `Archive`, `[1]` addressed in `INBOX` only, `[2]` held here alone.
+async fn resolving() -> (tempfile::TempDir, Store, AccountId, Vec<MessageId>) {
+    let (dir, store, ada, _identity) = setup().await;
+    fixture::folders(&store, &ada, &["INBOX", "Archive"]).await;
+    let (_, messages) = thread_of(&store, &ada, 1, 3).await;
+    let at_archive = RemoteRef::Imap {
+        mailbox: "Archive".to_owned(),
+        uidvalidity: 1,
+        uid: 1,
+    };
+    committed!(store, w => {
+        crate::remote::put(&mut w, &ada, &remote(1), messages[0]).await.unwrap();
+        crate::remote::put(&mut w, &ada, &at_archive, messages[0]).await.unwrap();
+        crate::remote::put(&mut w, &ada, &remote(2), messages[1]).await.unwrap();
+    });
+    (dir, store, ada, messages)
+}
+
+async fn resolved(
+    store: &Store,
+    ada: &AccountId,
+    intent: &RemoteIntent,
+) -> Option<(ProtoOp, Vec<MessageId>)> {
+    let mut read = store.read().await.unwrap();
+    resolve(&mut read, ada, intent).await.unwrap()
+}
+
+#[tokio::test]
+async fn an_intent_on_messages_is_pointed_at_the_addresses_of_those_the_server_holds() {
+    let (_dir, store, ada, messages) = resolving().await;
+    let at_archive = RemoteRef::Imap {
+        mailbox: "Archive".to_owned(),
+        uidvalidity: 1,
+        uid: 1,
+    };
+    let intent = RemoteIntent::SetFlags {
+        // One held here alone, one named twice.
+        messages: vec![messages[2], messages[0], messages[1], messages[0]],
+        read: Some(ReadState::Read),
+        star: None,
+    };
+    assert_eq!(
+        resolved(&store, &ada, &intent).await,
+        Some((
+            ProtoOp::SetFlags {
+                // In the order of the folders' paths.
+                remotes: vec![at_archive.clone(), remote(1), remote(2)],
+                read: Some(ReadState::Read),
+                star: None,
+            },
+            vec![messages[0], messages[1]]
+        ))
+    );
+    let destroy = RemoteIntent::Destroy {
+        messages: vec![messages[1]],
+    };
+    assert_eq!(
+        resolved(&store, &ada, &destroy).await,
+        Some((
+            ProtoOp::Destroy {
+                remotes: vec![remote(2)]
+            },
+            vec![messages[1]]
+        ))
+    );
+    // Nothing to ask of a server that holds none of them.
+    for none in [vec![messages[2]], Vec::new()] {
+        let local = RemoteIntent::SetMailbox {
+            messages: none,
+            role: mail_domain::MailboxRole::Archive,
+        };
+        assert_eq!(resolved(&store, &ada, &local).await, None);
+    }
+}
+
+#[tokio::test]
+async fn a_message_waiting_to_be_found_is_the_servers_though_it_has_no_address() {
+    let (_dir, store, ada, messages) = resolving().await;
+    committed!(store, w => crate::remote::unmap(&mut w, &ada, &remote(2), Some("Archive")).await.unwrap());
+    let intent = RemoteIntent::SetFlags {
+        messages: vec![messages[1], messages[2]],
+        read: None,
+        star: Some(Star::Starred),
+    };
+    assert_eq!(
+        resolved(&store, &ada, &intent).await,
+        Some((
+            ProtoOp::SetFlags {
+                remotes: Vec::new(),
+                read: None,
+                star: Some(Star::Starred),
+            },
+            vec![messages[1]]
+        ))
+    );
+}
+
+#[tokio::test]
+async fn a_label_is_the_name_the_server_knows_it_by_and_a_filing_into_none_is_nothing() {
+    let (_dir, store, ada, messages) = resolving().await;
+    let bob = id("bob");
+    fixture::add(&store, &bob, "bob@example.test").await;
+    let (travel, work) = (
+        fixture::label(&store, &ada, "Travel").await,
+        fixture::label(&store, &ada, "Work").await,
+    );
+    let theirs = fixture::label(&store, &bob, "Theirs").await;
+
+    let set = RemoteIntent::SetLabels {
+        messages: vec![messages[1]],
+        // A label of another account, or none, has no name here.
+        add: vec![travel, theirs],
+        remove: vec![work, LabelId::generate()],
+    };
+    assert_eq!(
+        resolved(&store, &ada, &set).await,
+        Some((
+            ProtoOp::SetLabels {
+                remotes: vec![remote(2)],
+                add: vec!["Travel".to_owned()],
+                remove: vec!["Work".to_owned()],
+            },
+            vec![messages[1]]
+        ))
+    );
+    for (intent, op) in [
+        (
+            RemoteIntent::File {
+                messages: vec![messages[1]],
+                label: travel,
+            },
+            ProtoOp::File {
+                remotes: vec![remote(2)],
+                folder: "Travel".to_owned(),
+            },
+        ),
+        (
+            RemoteIntent::Copy {
+                messages: vec![messages[1]],
+                label: work,
+            },
+            ProtoOp::Copy {
+                remotes: vec![remote(2)],
+                folder: "Work".to_owned(),
+            },
+        ),
+    ] {
+        assert_eq!(
+            resolved(&store, &ada, &intent).await,
+            Some((op, vec![messages[1]]))
+        );
+    }
+    // A label deleted since the intent was made leaves nothing to file into.
+    committed!(store, w => crate::label::remove(&mut w, travel).await.unwrap());
+    let filing = RemoteIntent::File {
+        messages: vec![messages[1]],
+        label: travel,
+    };
+    assert_eq!(resolved(&store, &ada, &filing).await, None);
+}
+
+#[tokio::test]
+async fn an_intent_that_names_no_held_message_is_its_own_operation() {
+    let (_dir, store, ada, _messages) = resolving().await;
+    let intent = RemoteIntent::KeepDraft {
+        draft: DraftId::generate(),
+        mailbox: MailboxRef {
+            account: ada.clone(),
+            path: "Drafts".to_owned(),
+        },
+        message_id: "d@example.test".to_owned(),
+    };
+    let expected = mail_logic::dispatch::unaddressed(&intent).unwrap();
+    assert_eq!(
+        resolved(&store, &ada, &intent).await,
+        Some((expected, Vec::new()))
+    );
+}

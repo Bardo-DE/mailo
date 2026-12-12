@@ -10,7 +10,7 @@
 //! after [`put`] and [`put_all`] (for each [`Put::Inserted`] and [`Put::Filled`]) and after
 //! [`set_body`]; forgetting is called by [`delete`] before it removes the messages it says went.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use jiff::Timestamp;
 use mail_domain::{
@@ -21,16 +21,20 @@ use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
 
 use crate::codec::{self, AddressKind, Word, unreadable};
+use crate::in_list;
 use crate::{Reads, StoreError};
 
+mod list;
 mod lookup;
 #[cfg(test)]
 mod tests;
 mod write;
 
+pub use list::{MessageOrder, MessageRow, page};
 pub use lookup::{
-    Binned, Offline, Sender, ThreadsKnown, binned, by_key, by_rfc_id, found_in, holds, offline,
-    senders, thread_by_rfc_id, threads_known, unfetched, unfetched_in_threads,
+    Binned, Offline, RemotePart, Sender, ThreadsKnown, binned, by_key, by_rfc_id, found_in, holds,
+    ids_of_thread, offline, remote_parts_in, senders, thread_by_rfc_id, threads_known, unfetched,
+    unfetched_in_threads,
 };
 pub use write::{
     answer_invite, answer_receipt, change_labels, delete, erase_soon, hold_part, hold_server_sizes,
@@ -38,9 +42,14 @@ pub use write::{
     set_star, sync_flags,
 };
 
-const GET: &str = include_str!("../sql/message/columns_get.sql");
+const COLUMNS: &str = include_str!("../sql/message/columns.sql");
+const GET: &str = concat!(include_str!("../sql/message/columns.sql"), "WHERE id = ?");
 const OF_THREAD: &str = include_str!("../sql/message/of_thread.sql");
 const ADDRESSES_OF: &str = include_str!("../sql/message/addresses_of.sql");
+const ADDRESSES_IN: &str = include_str!("../sql/message/addresses_in.sql");
+const REFS_IN: &str = include_str!("../sql/message/refs_in.sql");
+const LABELS_IN: &str = include_str!("../sql/message/labels_in.sql");
+const ATTACHMENTS_IN: &str = include_str!("../sql/message/attachments_in.sql");
 const ADDRESSES_IN_THREAD: &str = include_str!("../sql/message/addresses_in_thread.sql");
 const REFS_OF: &str = include_str!("../sql/message/refs_of.sql");
 const REFS_IN_THREAD: &str = include_str!("../sql/message/refs_in_thread.sql");
@@ -49,6 +58,7 @@ const LABELS_IN_THREAD: &str = include_str!("../sql/message/labels_in_thread.sql
 const ATTACHMENTS_OF: &str = include_str!("../sql/message/attachments_of.sql");
 const ATTACHMENTS_IN_THREAD: &str = include_str!("../sql/message/attachments_in_thread.sql");
 const THREAD_OF: &str = include_str!("../sql/message/thread_of.sql");
+const ACCOUNT_OF: &str = include_str!("../sql/message/account_of.sql");
 const RECEIPT_GET: &str = include_str!("../sql/message/receipt_get.sql");
 const INVITE_GET: &str = include_str!("../sql/message/invite_get.sql");
 const CONTACTS_COUNTED_GET: &str = include_str!("../sql/message/contacts_counted_get.sql");
@@ -211,6 +221,44 @@ pub async fn get(reads: &mut impl Reads, id: MessageId) -> Result<Option<Stored>
     stored_of(&row, &mut children).map(Some)
 }
 
+/// The messages with these ids, in the order asked; an id that names no message is left out, and
+/// one named twice is read once, at its first place.
+pub async fn get_many(
+    reads: &mut impl Reads,
+    ids: &[MessageId],
+) -> Result<Vec<Stored>, StoreError> {
+    let mut seen = HashSet::new();
+    let unique: Vec<MessageId> = ids.iter().copied().filter(|id| seen.insert(*id)).collect();
+    let rows = in_list::rows(reads, &format!("{COLUMNS} WHERE id IN ("), &unique, ")").await?;
+    let mut children = Children::default();
+    children.addresses(
+        in_list::rows(
+            reads,
+            ADDRESSES_IN,
+            &unique,
+            ") ORDER BY message, kind, position",
+        )
+        .await?,
+    )?;
+    children.refs(in_list::rows(reads, REFS_IN, &unique, ") ORDER BY message, position").await?)?;
+    children
+        .labels(in_list::rows(reads, LABELS_IN, &unique, ") ORDER BY message, label").await?)?;
+    children.parts(
+        in_list::rows(
+            reads,
+            ATTACHMENTS_IN,
+            &unique,
+            ") ORDER BY message, position",
+        )
+        .await?,
+    )?;
+    let mut found: HashMap<MessageId, Stored> = rows
+        .iter()
+        .map(|row| stored_of(row, &mut children).map(|stored| (stored.record.id, stored)))
+        .collect::<Result<_, _>>()?;
+    Ok(ids.iter().filter_map(|id| found.remove(id)).collect())
+}
+
 /// The messages of a thread, oldest first, ties by id: the order a thread is read in and
 /// aggregated in.
 pub async fn of_thread(
@@ -263,6 +311,21 @@ pub async fn thread_of(
         .await?;
     row.map(|row| crate::thread::thread_id(&row.try_get::<Vec<u8>, _>("thread")?))
         .transpose()
+}
+
+/// The account a message is of, if it is held.
+pub(crate) async fn account_of(
+    reads: &mut impl Reads,
+    id: MessageId,
+) -> Result<Option<AccountId>, StoreError> {
+    let row = sqlx::query(ACCOUNT_OF)
+        .bind(codec::id_blob(id.as_uuid()))
+        .fetch_optional(reads.connection())
+        .await?;
+    row.map(|row| {
+        codec::account_from(&row.try_get::<String, _>("account")?).map_err(unreadable("message"))
+    })
+    .transpose()
 }
 
 /// What the person answered a message's read-receipt request, if they have.

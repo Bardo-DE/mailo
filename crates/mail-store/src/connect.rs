@@ -1,4 +1,5 @@
-//! The one way a connection is made: WAL, a busy timeout, foreign keys enforced.
+//! The one way a connection is made: WAL, a busy timeout, foreign keys enforced, and on the
+//! writer a limit to the log it leaves.
 
 use std::path::Path;
 use std::time::Duration;
@@ -10,6 +11,11 @@ use crate::StoreError;
 
 /// How long a statement waits on a lock before it fails with [`StoreError::Busy`].
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// How large the write-ahead log is left on disk once a checkpoint has folded it back: SQLite
+/// truncates it to this when the next write restarts it, so a log a long run grew does not stay
+/// as large as it got.
+const LOG_LEFT: &str = "67108864";
 
 /// How many snapshots may be open at once.
 const READERS: u32 = 4;
@@ -29,7 +35,11 @@ fn options(path: &Path) -> SqliteConnectOptions {
 pub(crate) async fn writer(path: &Path) -> Result<SqlitePool, StoreError> {
     let pool = SqlitePoolOptions::new()
         .max_connections(1)
-        .connect_with(options(path).create_if_missing(true))
+        .connect_with(
+            options(path)
+                .create_if_missing(true)
+                .pragma("journal_size_limit", LOG_LEFT),
+        )
         .await?;
     Ok(pool)
 }

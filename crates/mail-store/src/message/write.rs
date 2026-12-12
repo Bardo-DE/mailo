@@ -9,14 +9,16 @@ use mail_domain::{
     MessageKey, ReadState, ReceiptAnswer, Section, Star, ThreadId,
 };
 use sqlx::query::Query;
+use sqlx::query_builder::Separated;
 use sqlx::sqlite::SqliteArguments;
 use sqlx::{QueryBuilder, Row, Sqlite};
 
 use super::lookup::held_by_key;
 use super::{Body, Content, Part, Put, Record, thread_of};
 use crate::codec::{self, AddressKind, Word, unreadable};
+use crate::in_list;
 use crate::search;
-use crate::thread::{self, IN_LIST, INSERT_ROWS, thread_id};
+use crate::thread::{self, INSERT_ROWS, thread_id};
 use crate::transaction::sealed::Sealed;
 use crate::{Areas, StoreError, Write};
 
@@ -162,8 +164,18 @@ enum Value {
     Bytes(Vec<u8>),
 }
 
+impl in_list::Key for Value {
+    fn bind(&self, list: &mut Separated<'_, Sqlite, &'static str>) {
+        match self {
+            Self::Text(text) => list.push_bind(text.clone()),
+            Self::Int(int) => list.push_bind(*int),
+            Self::Bytes(bytes) => list.push_bind(bytes.clone()),
+        };
+    }
+}
+
 /// The keys of `records` that their account already holds a message under, a query for each
-/// account and kind of key and each [`IN_LIST`] of keys.
+/// account and kind of key and each [`in_list::IN_LIST`] of keys.
 async fn held_keys(
     write: &mut Write,
     records: &[Record],
@@ -179,10 +191,8 @@ async fn held_keys(
     let mut held = HashSet::new();
     for (account, keys) in by_account {
         for column in KeyColumn::ALL {
-            for chunk in column.values(&keys).chunks(IN_LIST) {
-                let rows = held_rows(write, account, column, chunk).await?;
-                held.extend(rows.into_iter().map(|key| (account.clone(), key)));
-            }
+            let rows = held_rows(write, account, column, &column.values(&keys)).await?;
+            held.extend(rows.into_iter().map(|key| (account.clone(), key)));
         }
     }
     Ok(held)
@@ -195,32 +205,24 @@ async fn held_rows(
     column: KeyColumn,
     values: &[Value],
 ) -> Result<Vec<MessageKey>, StoreError> {
-    let mut query = QueryBuilder::<Sqlite>::new(HELD_KEYS);
-    query.push_bind(account.as_str().to_owned());
-    query.push(format!(" AND {} IN (", column.name()));
-    let mut list = query.separated(", ");
-    for value in values {
-        match value {
-            Value::Text(text) => list.push_bind(text.clone()),
-            Value::Int(int) => list.push_bind(*int),
-            Value::Bytes(bytes) => list.push_bind(bytes.clone()),
-        };
-    }
-    list.push_unseparated(")");
-    query
-        .build()
-        .fetch_all(write.connection())
-        .await?
-        .iter()
-        .map(|row| {
-            codec::key_from(
-                row.try_get("key_rfc")?,
-                row.try_get("key_gmail")?,
-                row.try_get("key_synthetic")?,
-            )
-            .map_err(unreadable("message key"))
-        })
-        .collect()
+    in_list::rows_by(write, values, |chunk| {
+        let mut query = QueryBuilder::<Sqlite>::new(HELD_KEYS);
+        query.push_bind(account.as_str().to_owned());
+        query.push(format!(" AND {} IN (", column.name()));
+        in_list::push_keys(&mut query, chunk, ")");
+        query
+    })
+    .await?
+    .iter()
+    .map(|row| {
+        codec::key_from(
+            row.try_get("key_rfc")?,
+            row.try_get("key_gmail")?,
+            row.try_get("key_synthetic")?,
+        )
+        .map_err(unreadable("message key"))
+    })
+    .collect()
 }
 
 async fn put_one(
@@ -721,35 +723,26 @@ pub async fn hold_server_sizes(
 /// were held. A thread left with no message goes too. Each thread is refreshed once. The search
 /// index forgets the messages returned.
 pub async fn delete(write: &mut Write, ids: &[MessageId]) -> Result<Vec<MessageId>, StoreError> {
-    let mut found: Vec<(MessageId, ThreadId)> = Vec::new();
-    for chunk in ids.chunks(IN_LIST) {
-        let mut query = QueryBuilder::<Sqlite>::new("SELECT id, thread FROM message WHERE id IN (");
-        push_message_ids(&mut query, chunk);
-        query.push(")");
-        for row in query.build().fetch_all(write.connection()).await? {
-            found.push((
-                super::message_id(&row.try_get::<Vec<u8>, _>("id")?)?,
-                thread_id(&row.try_get::<Vec<u8>, _>("thread")?)?,
-            ));
-        }
-    }
+    let found: Vec<(MessageId, ThreadId)> = in_list::rows(
+        write,
+        "SELECT id, thread FROM message WHERE id IN (",
+        ids,
+        ")",
+    )
+    .await?
+    .iter()
+    .map(|row| {
+        Ok((
+            super::message_id(&row.try_get::<Vec<u8>, _>("id")?)?,
+            thread_id(&row.try_get::<Vec<u8>, _>("thread")?)?,
+        ))
+    })
+    .collect::<Result<_, StoreError>>()?;
     // Forgotten while they are held: the index is keyed by a row id only the message row knows.
     let held: Vec<MessageId> = found.iter().map(|(id, _)| *id).collect();
     search::forget(write, &held).await?;
-    for chunk in ids.chunks(IN_LIST) {
-        let mut query = QueryBuilder::<Sqlite>::new("DELETE FROM message WHERE id IN (");
-        push_message_ids(&mut query, chunk);
-        query.push(")");
-        query.build().execute(write.connection()).await?;
-    }
+    in_list::execute(write, "DELETE FROM message WHERE id IN (", ids, ")").await?;
     settle(write, found).await
-}
-
-fn push_message_ids(query: &mut QueryBuilder<Sqlite>, ids: &[MessageId]) {
-    let mut list = query.separated(", ");
-    for id in ids {
-        list.push_bind(codec::id_blob(id.as_uuid()));
-    }
 }
 
 /// Records what the person answered a read-receipt request. The first answer stands: a message

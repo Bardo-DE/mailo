@@ -21,8 +21,10 @@ pub mod filter;
 mod fixture;
 pub mod folder;
 pub mod history;
+mod in_list;
 pub mod junk;
 pub mod key;
+mod keyset;
 pub mod label;
 pub mod message;
 mod migrate;
@@ -31,6 +33,8 @@ pub mod remote;
 pub mod rule;
 pub mod search;
 pub mod sync;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 pub mod thread;
 mod topics;
 mod transaction;
@@ -52,9 +56,22 @@ use mail_domain::{AccountId, ThreadId};
 /// (`broadcast::error::RecvError::Lagged`), after which it should treat everything as changed.
 const CHANGES_BUFFERED: usize = 256;
 
+const CHECKPOINT_PASSIVE: &str = include_str!("../sql/store/checkpoint_passive.sql");
+const CHECKPOINT_TRUNCATE: &str = include_str!("../sql/store/checkpoint_truncate.sql");
+
+/// How much of the write-ahead log a checkpoint folds back into the database file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Checkpoint {
+    /// What no reader and no writer is using, without waiting for any of them.
+    Passive,
+    /// All of it, waiting for the readers to finish, and then the log is emptied.
+    Truncate,
+}
+
 /// The open database.
 #[derive(Debug)]
 pub struct Store {
+    path: PathBuf,
     writer: SqlitePool,
     readers: SqlitePool,
     blobs: PathBuf,
@@ -73,6 +90,7 @@ impl Store {
         let (changes, _) = broadcast::channel(CHANGES_BUFFERED);
         let (generation, _) = watch::channel(Generation::default());
         Ok(Store {
+            path: path.to_owned(),
             writer,
             readers,
             // A database path names a file, so it has a parent ("" for a bare file name: the
@@ -81,6 +99,24 @@ impl Store {
             changes,
             generation,
         })
+    }
+
+    /// The database file.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Folds the write-ahead log back into the database file, as `how` says, on the writer's
+    /// connection: it waits behind a [`Write`] that is open, and holds the writer for the one
+    /// pragma only. A checkpoint that a reader kept from finishing is not an error: the
+    /// log stays valid, and the next checkpoint tries again.
+    pub async fn checkpoint(&self, how: Checkpoint) -> Result<(), StoreError> {
+        let sql = match how {
+            Checkpoint::Passive => CHECKPOINT_PASSIVE,
+            Checkpoint::Truncate => CHECKPOINT_TRUNCATE,
+        };
+        sqlx::query(sql).execute(&self.writer).await?;
+        Ok(())
     }
 
     /// A snapshot: everything read through it sees the database as of its first read.

@@ -3,8 +3,9 @@
 use mail_domain::{AccountId, ThreadId};
 use tempfile::TempDir;
 
+use crate::testing::{self, Table};
 use crate::transaction::sealed::Sealed;
-use crate::{Reads, Store, StoreError, migrate};
+use crate::{Checkpoint, Reads, Store, StoreError, migrate};
 
 async fn open() -> (TempDir, Store) {
     let folder = tempfile::tempdir().unwrap();
@@ -166,4 +167,105 @@ async fn a_snapshot_cannot_write() {
         .execute(read.connection())
         .await;
     assert!(written.is_err());
+}
+
+/// The size of the `-wal` file beside the database, zero when there is none.
+fn log_size(store: &Store) -> u64 {
+    let mut log = store.path().as_os_str().to_owned();
+    log.push("-wal");
+    std::fs::metadata(log).map_or(0, |meta| meta.len())
+}
+
+#[tokio::test]
+async fn a_store_knows_its_file_and_a_checkpoint_folds_the_log_back_into_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("mail.db");
+    let store = Store::open(&path).await.unwrap();
+    assert_eq!(store.path(), path);
+
+    add_account(&store, "a").await.unwrap();
+    assert!(
+        log_size(&store) > 0,
+        "a commit is in the log until a checkpoint folds it back"
+    );
+    // Nothing holds a snapshot, so the log is all folded back, and emptied.
+    store.checkpoint(Checkpoint::Passive).await.unwrap();
+    store.checkpoint(Checkpoint::Truncate).await.unwrap();
+    assert_eq!(log_size(&store), 0);
+    // What was folded back is in the file, and a store opened on it reads it.
+    drop(store);
+    let reopened = Store::open(&path).await.unwrap();
+    assert_eq!(accounts(&mut reopened.read().await.unwrap()).await, 1);
+
+    // A checkpoint waits for a write that is open, and a snapshot that is open does not stop one.
+    let mut snapshot = reopened.read().await.unwrap();
+    assert_eq!(accounts(&mut snapshot).await, 1);
+    add_account(&reopened, "b").await.unwrap();
+    reopened.checkpoint(Checkpoint::Passive).await.unwrap();
+    assert_eq!(accounts(&mut snapshot).await, 1);
+}
+
+#[tokio::test]
+async fn the_log_the_writer_leaves_is_capped() {
+    let (_folder, store) = open().await;
+    let mut write = store.write().await.unwrap();
+    let limit: i64 = sqlx::query_scalar("PRAGMA journal_size_limit")
+        .fetch_one(write.connection())
+        .await
+        .unwrap();
+    assert_eq!(limit, 64 * 1024 * 1024);
+}
+
+#[tokio::test]
+async fn the_probes_of_the_testing_support_read_and_refuse_as_they_say() {
+    let (_folder, store) = testing::open().await;
+    let ada = testing::id("ada");
+    testing::add(&store, &ada, "ada@example.test").await;
+    testing::add_identity(
+        &store,
+        &ada,
+        "ada@example.test",
+        mail_domain::IsDefault::Default,
+    )
+    .await;
+    assert_eq!(
+        testing::account_ids(&store).await,
+        std::slice::from_ref(&ada)
+    );
+    assert_eq!(testing::count(&store, Table::Identity).await, 1);
+
+    let thread = ThreadId::generate();
+    let records: Vec<_> = (1..=3).map(|n| testing::record(&ada, thread, n)).collect();
+    testing::put(&store, &records).await;
+    assert_eq!(testing::count(&store, Table::Message).await, 3);
+    assert_eq!(
+        testing::message_ids(&store, &ada).await,
+        records.iter().map(|record| record.id).collect::<Vec<_>>()
+    );
+
+    // Entries the outbox is given are read back by their operation and their last error.
+    testing::bare_outbox(&store, &ada).await;
+    assert_eq!(testing::count(&store, Table::Outbox).await, 1);
+    assert_eq!(testing::outbox_errors(&store).await, [None]);
+    testing::clear_outbox(&store).await;
+    assert_eq!(testing::count(&store, Table::Outbox).await, 0);
+
+    // The database refuses to queue an entry, and the write that tried is lost whole.
+    testing::refuse_outbox_writes(&store).await;
+    let mut write = store.write().await.unwrap();
+    let refused = sqlx::query(include_str!("../sql/fixture/bare_outbox.sql"))
+        .bind(ada.as_str())
+        .fetch_one(write.connection())
+        .await
+        .map_err(StoreError::from);
+    assert!(refused.is_err(), "{refused:?}");
+    drop(write);
+    assert_eq!(testing::count(&store, Table::Outbox).await, 0);
+
+    testing::delete_identities(&store, &ada).await;
+    assert_eq!(testing::count(&store, Table::Identity).await, 0);
+    let bob = testing::id("bob");
+    testing::add(&store, &bob, "bob@example.test").await;
+    testing::delete_account_row(&store, &bob).await;
+    assert_eq!(testing::account_ids(&store).await, [ada]);
 }

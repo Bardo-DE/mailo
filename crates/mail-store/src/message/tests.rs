@@ -1226,3 +1226,542 @@ async fn a_chunk_mixing_new_held_and_filled_records_writes_what_putting_them_one
         "quarterly widgets, \u{e9}t\u{e9}".len() as u64 + 1_110
     );
 }
+
+// ---- lists of messages
+
+/// Thirteen messages in five threads with dates that tie across threads, subjects and senders
+/// that repeat (a few have no sender), and sizes that tie.
+async fn mail(store: &Store, ada: &AccountId) -> Vec<Record> {
+    let threads: Vec<ThreadId> = (0..5).map(|_| ThreadId::generate()).collect();
+    let records: Vec<Record> = (0..13_u32)
+        .map(|i| {
+            let mut m = record(ada, threads[(i % 5) as usize], i);
+            m.date = at(1_000 * i64::from(i % 6));
+            m.subject = ["Apple", "Re: apple", "Banana"][(i % 3) as usize].to_owned();
+            m.from = (i % 4 != 3).then(|| person(&format!("sender{}@example.test", i % 3)));
+            m.body = Body::Whole {
+                raw: hash(1),
+                text: Some("z".repeat(10 * (i % 5) as usize)),
+            };
+            m
+        })
+        .collect();
+    fixture::put(store, &records).await;
+    records
+}
+
+fn everywhere() -> thread::Scope {
+    thread::Scope {
+        account: None,
+        place: thread::Place::Everywhere,
+    }
+}
+
+fn first(limit: u32) -> mail_domain::PageReq {
+    mail_domain::PageReq { after: None, limit }
+}
+
+/// Every row of a list, a page at a time.
+async fn listed_through(
+    store: &Store,
+    filter: &mail_domain::Filter,
+    scope: &thread::Scope,
+    order: MessageOrder,
+    dir: mail_domain::SortDir,
+    limit: u32,
+) -> Vec<MessageRow> {
+    let mut seen = Vec::new();
+    let mut request = first(limit);
+    loop {
+        let mut read = store.read().await.unwrap();
+        let listed = page(&mut read, filter, scope, at(0), order, dir, &request)
+            .await
+            .unwrap();
+        assert!(listed.items.len() <= limit as usize);
+        seen.extend(listed.items);
+        match listed.next {
+            Some(next) => request.after = Some(next),
+            None => return seen,
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_list_has_a_row_for_each_message_in_every_order_and_direction() {
+    use mail_domain::SortDir;
+    let (_dir, store, ada) = account().await;
+    let records = mail(&store, &ada).await;
+    let mut every: Vec<MessageId> = records.iter().map(|record| record.id).collect();
+    every.sort_by_key(|id| *id.as_uuid());
+    for order in [
+        MessageOrder::Date,
+        MessageOrder::Subject,
+        MessageOrder::Sender,
+        MessageOrder::Size,
+    ] {
+        for dir in [SortDir::Asc, SortDir::Desc] {
+            let seen = listed_through(
+                &store,
+                &mail_domain::Filter::All,
+                &thread::Scope::account(&ada),
+                order,
+                dir,
+                4,
+            )
+            .await;
+            let mut ids: Vec<MessageId> = seen.iter().map(|row| row.message.record.id).collect();
+            ids.sort_by_key(|id| *id.as_uuid());
+            assert_eq!(ids, every, "{order:?} {dir:?}: each message once");
+            for row in &seen {
+                // Each row is the message as it is held, with the thread it is in.
+                let held = get(&mut store.read().await.unwrap(), row.message.record.id)
+                    .await
+                    .unwrap();
+                assert_eq!(Some(&row.message), held.as_ref());
+                assert_eq!(row.thread.id, row.message.record.thread);
+            }
+            // The order is the one asked, with the date and then the id breaking ties.
+            let key = |row: &MessageRow| {
+                let stored = &row.message;
+                let lead = match order {
+                    MessageOrder::Date => String::new(),
+                    MessageOrder::Subject => stored.record.subject.clone(),
+                    MessageOrder::Sender => stored
+                        .record
+                        .from
+                        .as_ref()
+                        .map_or_else(String::new, |from| from.email.as_str().to_owned()),
+                    MessageOrder::Size => format!("{:020}", stored.size),
+                };
+                (
+                    lead,
+                    stored.record.date,
+                    stored.record.id.as_uuid().to_owned(),
+                )
+            };
+            for pair in seen.windows(2) {
+                let (before, after) = (key(&pair[0]), key(&pair[1]));
+                match dir {
+                    SortDir::Asc => assert!(before < after, "{order:?} {dir:?}"),
+                    SortDir::Desc => assert!(before > after, "{order:?} {dir:?}"),
+                }
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_page_says_where_it_ends_and_the_next_begins_after_it() {
+    use mail_domain::SortDir;
+    let (_dir, store, ada) = account().await;
+    mail(&store, &ada).await;
+    let mut read = store.read().await.unwrap();
+    let filter = mail_domain::Filter::All;
+    let scope = thread::Scope::account(&ada);
+    let one = page(
+        &mut read,
+        &filter,
+        &scope,
+        at(0),
+        MessageOrder::Date,
+        SortDir::Desc,
+        &first(5),
+    )
+    .await
+    .unwrap();
+    assert_eq!(one.items.len(), 5);
+    assert_eq!(one.next, one.items.last().map(|row| row.at.clone()));
+    let all = page(
+        &mut read,
+        &filter,
+        &scope,
+        at(0),
+        MessageOrder::Date,
+        SortDir::Desc,
+        &first(13),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        (all.items.len(), all.next),
+        (13, None),
+        "a page that holds the rest is the last"
+    );
+    let bad = page(
+        &mut read,
+        &filter,
+        &scope,
+        at(0),
+        MessageOrder::Subject,
+        SortDir::Desc,
+        &mail_domain::PageReq {
+            after: Some(mail_domain::Cursor("not a cursor".to_owned())),
+            limit: 3,
+        },
+    )
+    .await;
+    assert!(matches!(bad, Err(StoreError::Unreadable { .. })), "{bad:?}");
+}
+
+#[tokio::test]
+async fn a_message_is_listed_when_its_thread_is_in_scope_and_satisfies_the_filter() {
+    use mail_domain::{Filter, SortDir};
+    let (_dir, store, ada) = account().await;
+    let bob = id("bob");
+    fixture::add(&store, &bob, "bob@example.test").await;
+    let (busy, quiet, theirs) = (
+        ThreadId::generate(),
+        ThreadId::generate(),
+        ThreadId::generate(),
+    );
+    let mut seen_already = record(&ada, busy, 1);
+    seen_already.read = ReadState::Read;
+    let waiting = record(&ada, busy, 2);
+    let mut sent = record(&ada, busy, 3);
+    sent.role = MailboxRole::Sent;
+    sent.read = ReadState::Read;
+    let mut read_all = record(&ada, quiet, 4);
+    read_all.read = ReadState::Read;
+    let bobs = record(&bob, theirs, 5);
+    fixture::put(
+        &store,
+        &[
+            seen_already.clone(),
+            waiting.clone(),
+            sent.clone(),
+            read_all.clone(),
+            bobs.clone(),
+        ],
+    )
+    .await;
+
+    let ids = |rows: Vec<MessageRow>| {
+        let mut ids: Vec<MessageId> = rows.into_iter().map(|row| row.message.record.id).collect();
+        ids.sort_by_key(|id| *id.as_uuid());
+        ids
+    };
+    let sorted = |mut messages: Vec<&Record>| {
+        messages.sort_by_key(|record| *record.id.as_uuid());
+        messages
+            .into_iter()
+            .map(|record| record.id)
+            .collect::<Vec<_>>()
+    };
+    let list = |filter: Filter, scope: thread::Scope| {
+        let store = &store;
+        async move {
+            ids(listed_through(
+                store,
+                &filter,
+                &scope,
+                MessageOrder::Date,
+                SortDir::Desc,
+                10,
+            )
+            .await)
+        }
+    };
+    // The unread thread is listed whole, the message that was read among them.
+    assert_eq!(
+        list(
+            Filter::Read(ReadState::Unread),
+            thread::Scope::account(&ada)
+        )
+        .await,
+        sorted(vec![&seen_already, &waiting, &sent])
+    );
+    assert_eq!(
+        list(Filter::All, thread::Scope::account(&ada)).await,
+        sorted(vec![&seen_already, &waiting, &sent, &read_all])
+    );
+    // So is a thread that has a message in the place.
+    assert_eq!(
+        list(Filter::All, thread::Scope::role(&ada, MailboxRole::Sent)).await,
+        sorted(vec![&seen_already, &waiting, &sent])
+    );
+    assert_eq!(
+        list(Filter::All, everywhere()).await,
+        sorted(vec![&seen_already, &waiting, &sent, &read_all, &bobs])
+    );
+    assert!(list(Filter::Nothing, everywhere()).await.is_empty());
+    assert_eq!(
+        list(
+            Filter::And(vec![
+                Filter::Account(bob.clone()),
+                Filter::Read(ReadState::Unread)
+            ]),
+            everywhere()
+        )
+        .await,
+        [bobs.id]
+    );
+}
+
+/// How the engine runs a statement built by a list, one line a step.
+async fn plan_of(store: &Store, mut builder: sqlx::QueryBuilder<sqlx::Sqlite>) -> Vec<String> {
+    let mut read = store.read().await.unwrap();
+    builder
+        .build()
+        .fetch_all(read.connection())
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| row.try_get::<String, _>("detail").unwrap())
+        .collect()
+}
+
+#[tokio::test]
+async fn a_list_of_messages_is_read_through_indexes_in_every_order_and_place() {
+    use mail_domain::{Cursor, Filter, SortDir};
+    let (_dir, store, ada) = account().await;
+    let travel = label(&store, &ada, "Travel").await;
+    mail(&store, &ada).await;
+    let after = Cursor(format!(
+        "1000{}{}",
+        '\u{1f}',
+        MessageId::generate().as_uuid().simple()
+    ));
+    for scope in [
+        thread::Scope::account(&ada),
+        thread::Scope::role(&ada, MailboxRole::Inbox),
+        thread::Scope::label(&ada, travel),
+        everywhere(),
+    ] {
+        for order in [
+            MessageOrder::Date,
+            MessageOrder::Subject,
+            MessageOrder::Sender,
+            MessageOrder::Size,
+        ] {
+            for dir in [SortDir::Asc, SortDir::Desc] {
+                for filter in [Filter::All, Filter::Read(ReadState::Unread)] {
+                    // Only a list in date order has a cursor of two values.
+                    let page = mail_domain::PageReq {
+                        after: (order == MessageOrder::Date).then(|| after.clone()),
+                        limit: 50,
+                    };
+                    for few in [false, true] {
+                        let builder = super::list::page_builder(
+                            &filter,
+                            &scope,
+                            at(0),
+                            order,
+                            dir,
+                            &page,
+                            few,
+                            "EXPLAIN QUERY PLAN ",
+                        )
+                        .unwrap();
+                        let steps = plan_of(&store, builder).await;
+                        assert_no_table_scan(&steps);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn messages_are_read_many_at_a_time_as_they_are_one_at_a_time() {
+    let (_dir, store, ada) = account().await;
+    let thread = ThreadId::generate();
+    let mut full = record(&ada, thread, 1);
+    full.to = vec![person("bob@example.test"), person("carol@example.test")];
+    full.cc = vec![person("dan@example.test")];
+    full.bcc = vec![person("eve@example.test")];
+    full.reply_to = vec![person("list@example.test")];
+    full.references = vec![rfc("a@example.test"), rfc("b@example.test")];
+    full.labels = vec![
+        label(&store, &ada, "Travel").await,
+        label(&store, &ada, "Work").await,
+    ];
+    full.labels.sort();
+    full.body = Body::Whole {
+        raw: hash(1),
+        text: Some("hello".to_owned()),
+    };
+    full.parts = vec![
+        part("a.pdf", 10, Content::Held(hash(2))),
+        part("b.zip", 20, Content::Remote("2".parse().unwrap())),
+    ];
+    let plain = record(&ada, thread, 2);
+    let elsewhere = record(&ada, ThreadId::generate(), 3);
+    fixture::put(&store, &[full.clone(), plain.clone(), elsewhere.clone()]).await;
+
+    let mut read = store.read().await.unwrap();
+    // In the order asked, a missing id left out, one named twice read once.
+    let asked = [
+        elsewhere.id,
+        MessageId::generate(),
+        full.id,
+        plain.id,
+        full.id,
+    ];
+    let many = get_many(&mut read, &asked).await.unwrap();
+    assert_eq!(
+        many.iter()
+            .map(|stored| stored.record.id)
+            .collect::<Vec<_>>(),
+        [elsewhere.id, full.id, plain.id]
+    );
+    for stored in &many {
+        assert_eq!(
+            Some(stored),
+            get(&mut read, stored.record.id).await.unwrap().as_ref()
+        );
+    }
+    assert_eq!(many[1].record.references.len(), 2);
+    assert_eq!(many[1].record.bcc.len(), 1);
+    assert_eq!(many[1].record.parts.len(), 2);
+    assert!(get_many(&mut read, &[]).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn the_ids_of_a_thread_are_its_messages_oldest_first_without_reading_them() {
+    let (_dir, store, ada) = account().await;
+    let thread = ThreadId::generate();
+    let mut late = record(&ada, thread, 1);
+    late.date = at(9_000);
+    let mut early = record(&ada, thread, 2);
+    early.date = at(1_000);
+    let mut tied_a = record(&ada, thread, 3);
+    tied_a.date = at(5_000);
+    let mut tied_b = record(&ada, thread, 4);
+    tied_b.date = at(5_000);
+    let other = record(&ada, ThreadId::generate(), 5);
+    fixture::put(
+        &store,
+        &[
+            late.clone(),
+            early.clone(),
+            tied_a.clone(),
+            tied_b.clone(),
+            other,
+        ],
+    )
+    .await;
+    let mut middle = vec![tied_a.id, tied_b.id];
+    middle.sort_by_key(|id| *id.as_uuid());
+
+    let mut read = store.read().await.unwrap();
+    let ids = ids_of_thread(&mut read, thread).await.unwrap();
+    assert_eq!(ids, [vec![early.id], middle, vec![late.id]].concat());
+    assert_eq!(
+        ids,
+        of_thread(&mut read, thread)
+            .await
+            .unwrap()
+            .iter()
+            .map(|stored| stored.record.id)
+            .collect::<Vec<_>>()
+    );
+    assert!(
+        ids_of_thread(&mut read, ThreadId::generate())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn the_parts_still_on_the_server_are_listed_for_the_mailbox_that_holds_their_messages() {
+    use mail_domain::{MailboxRef, RemoteRef, Section};
+    let (_dir, store, ada) = account().await;
+    fixture::folders(&store, &ada, &["INBOX", "Archive"]).await;
+    let thread = ThreadId::generate();
+    let mut two = record(&ada, thread, 1);
+    two.parts = vec![
+        part("a.zip", 300, Content::Remote("2".parse().unwrap())),
+        part("here.txt", 5, Content::Held(hash(2))),
+        part("b.zip", 400, Content::Remote("3".parse().unwrap())),
+    ];
+    let mut one = record(&ada, thread, 2);
+    one.parts = vec![part("c.zip", 500, Content::Remote("2".parse().unwrap()))];
+    let mut filed = record(&ada, thread, 3);
+    filed.parts = vec![part("d.zip", 600, Content::Remote("2".parse().unwrap()))];
+    let whole = record(&ada, thread, 4);
+    fixture::put(
+        &store,
+        &[two.clone(), one.clone(), filed.clone(), whole.clone()],
+    )
+    .await;
+    let at_inbox = |uid| RemoteRef::Imap {
+        mailbox: "INBOX".to_owned(),
+        uidvalidity: 1,
+        uid,
+    };
+    committed!(store, w => {
+        crate::remote::put(&mut w, &ada, &at_inbox(1), two.id).await.unwrap();
+        crate::remote::put(&mut w, &ada, &at_inbox(2), one.id).await.unwrap();
+        crate::remote::put(&mut w, &ada, &at_inbox(4), whole.id).await.unwrap();
+        crate::remote::put(
+            &mut w,
+            &ada,
+            &RemoteRef::Imap { mailbox: "Archive".to_owned(), uidvalidity: 1, uid: 3 },
+            filed.id,
+        )
+        .await
+        .unwrap();
+    });
+    let inbox = MailboxRef {
+        account: ada.clone(),
+        path: "INBOX".to_owned(),
+    };
+    let part_of = |message: MessageId, section: &str, size: u64| RemotePart {
+        message,
+        section: section.parse::<Section>().unwrap(),
+        size,
+    };
+    let mut expected = vec![
+        (
+            two.id,
+            vec![part_of(two.id, "2", 300), part_of(two.id, "3", 400)],
+        ),
+        (one.id, vec![part_of(one.id, "2", 500)]),
+    ];
+    expected.sort_by_key(|(id, _)| *id.as_uuid());
+    let expected: Vec<RemotePart> = expected.into_iter().flat_map(|(_, parts)| parts).collect();
+
+    let mut read = store.read().await.unwrap();
+    assert_eq!(
+        remote_parts_in(&mut read, &inbox, 10).await.unwrap(),
+        expected
+    );
+    assert_eq!(
+        remote_parts_in(&mut read, &inbox, 2).await.unwrap(),
+        expected[..2],
+        "at most the limit"
+    );
+    assert!(
+        remote_parts_in(&mut read, &inbox, 0)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        remote_parts_in(
+            &mut read,
+            &MailboxRef {
+                path: "Archive".to_owned(),
+                ..inbox.clone()
+            },
+            10
+        )
+        .await
+        .unwrap(),
+        [part_of(filed.id, "2", 600)]
+    );
+    assert!(
+        remote_parts_in(
+            &mut read,
+            &MailboxRef {
+                path: "Trash".to_owned(),
+                ..inbox
+            },
+            10
+        )
+        .await
+        .unwrap()
+        .is_empty()
+    );
+}

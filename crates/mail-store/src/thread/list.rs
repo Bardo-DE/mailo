@@ -1,12 +1,15 @@
 //! The list: a page of threads in one of the orders a list offers, and the counts beside it.
 
 use jiff::Timestamp;
-use mail_domain::{AccountId, Cursor, LabelId, MailboxRole, Page, PageReq, Property, SortDir};
+use mail_domain::{
+    AccountId, Cursor, Filter, LabelId, MailboxRole, Page, PageReq, Property, SortDir,
+};
 use sqlx::{QueryBuilder, Row, Sqlite};
 use uuid::Uuid;
 
 use super::{ROW_HEAD, ThreadRow, row_of};
 use crate::codec::{self, DecodeError, Word, unreadable};
+use crate::keyset::{self, Column, Kind};
 use crate::{Reads, StoreError};
 
 const MEMBERS_FEW_ROLE: &str = include_str!("../../sql/thread/members_few_role.sql");
@@ -92,7 +95,7 @@ impl ThreadOrder {
     }
 
     /// The column the order sorts by before the date and the id, and what it holds.
-    fn leading(self) -> Option<(&'static str, Kind)> {
+    fn leading(self) -> Option<Column> {
         match self {
             ThreadOrder::Date => None,
             ThreadOrder::Subject => Some(("t.sort_subject", Kind::Text)),
@@ -108,6 +111,12 @@ impl ThreadOrder {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListQuery {
     pub scope: Scope,
+    /// What a thread must satisfy to be listed: [`Filter::All`] lists every thread of the scope.
+    /// A saved view's list and a search are a filter here, and a [`Filter::Text`] in it is
+    /// answered by the full-text index.
+    pub filter: Filter,
+    /// The time the filter's relative dates and its snooze are resolved against.
+    pub now: Timestamp,
     pub order: ThreadOrder,
     pub dir: SortDir,
     /// Only threads with an unread message.
@@ -115,21 +124,6 @@ pub struct ListQuery {
     /// Leave out the threads snoozed past this time.
     pub snoozed_past: Option<Timestamp>,
     pub page: PageReq,
-}
-
-/// What a column of the keyset holds, so a cursor's text is bound back as the type the column
-/// compares as: SQLite orders every number before every text.
-#[derive(Debug, Clone, Copy)]
-enum Kind {
-    Text,
-    Int,
-    Id,
-}
-
-enum Bound {
-    Text(String),
-    Int(i64),
-    Id(Vec<u8>),
 }
 
 /// One page of threads, in the order asked, resuming after the cursor of the page before.
@@ -141,57 +135,58 @@ pub async fn page(
     reads: &mut impl Reads,
     query: &ListQuery,
 ) -> Result<Page<ThreadRow>, StoreError> {
-    let few = match query.scope.place {
-        Place::Everywhere => false,
-        Place::Role(role) => {
-            let members: i64 = sqlx::query_scalar(MEMBERS_FEW_ROLE)
+    let few = few_members(reads, &query.scope).await?;
+    let mut builder = page_builder(query, few, "")?;
+    let rows: Vec<sqlx::sqlite::SqliteRow> = builder.build().fetch_all(reads.connection()).await?;
+    let items = rows.iter().map(row_of).collect::<Result<Vec<_>, _>>()?;
+    Ok(keyset::page_of(items, &query.page, |last| {
+        encode_cursor(query.order, last)
+    }))
+}
+
+/// Whether the scope's place has few enough threads to be read from its members and sorted, as
+/// [`FEW_TO_LIST`] says: [`push_scope`]'s `from_members` for a page.
+pub(crate) async fn few_members(reads: &mut impl Reads, scope: &Scope) -> Result<bool, StoreError> {
+    let members: Option<i64> = match scope.place {
+        Place::Everywhere => None,
+        Place::Role(role) => Some(
+            sqlx::query_scalar(MEMBERS_FEW_ROLE)
                 .bind(role.word())
                 .bind(FEW_TO_LIST + 1)
                 .fetch_one(reads.connection())
-                .await?;
-            members <= FEW_TO_LIST
-        }
-        Place::Label(label) => {
-            let members: i64 = sqlx::query_scalar(MEMBERS_FEW_LABEL)
+                .await?,
+        ),
+        Place::Label(label) => Some(
+            sqlx::query_scalar(MEMBERS_FEW_LABEL)
                 .bind(codec::id_blob(label.as_uuid()))
                 .bind(FEW_TO_LIST + 1)
                 .fetch_one(reads.connection())
-                .await?;
-            members <= FEW_TO_LIST
-        }
+                .await?,
+        ),
     };
-    let mut builder = page_builder(query, few, "")?;
-    let rows: Vec<sqlx::sqlite::SqliteRow> = builder.build().fetch_all(reads.connection()).await?;
-    let mut items = rows.iter().map(row_of).collect::<Result<Vec<_>, _>>()?;
-    let limit = usize::try_from(query.page.limit).unwrap_or(usize::MAX);
-    let next = if items.len() > limit {
-        items.truncate(limit);
-        items.last().map(|last| encode_cursor(query.order, last))
-    } else {
-        None
-    };
-    Ok(Page { items, next })
+    Ok(members.is_some_and(|members| members <= FEW_TO_LIST))
 }
 
 /// The statement of a page, behind `prefix` (empty, or `EXPLAIN QUERY PLAN ` for a test that
 /// asks how it runs).
-pub(super) fn page_builder(
+pub(crate) fn page_builder(
     query: &ListQuery,
     few: bool,
     prefix: &'static str,
 ) -> Result<QueryBuilder<Sqlite>, StoreError> {
-    let mut columns: Vec<(&'static str, Kind)> = query.order.leading().into_iter().collect();
-    columns.push(("t.last_date", Kind::Int));
-    columns.push(("t.id", Kind::Id));
-    let (dir, past) = match query.dir {
-        SortDir::Asc => (" ASC", ">"),
-        SortDir::Desc => (" DESC", "<"),
-    };
+    let columns: Vec<Column> = query
+        .order
+        .leading()
+        .into_iter()
+        .chain([("t.last_date", Kind::Int), ("t.id", Kind::Id)])
+        .collect();
 
     let mut builder = QueryBuilder::<Sqlite>::new(prefix);
     builder.push(ROW_HEAD);
     builder.push(" WHERE 1 = 1");
     push_scope(&mut builder, &query.scope, few);
+    builder.push(" AND ");
+    crate::filter::push(&mut builder, &query.filter, query.now);
     if query.unread_only {
         builder.push(" AND t.unread_count > 0");
     }
@@ -201,42 +196,8 @@ pub(super) fn page_builder(
             .push_bind(codec::millis(now))
             .push(")");
     }
-    if let Some(after) = &query.page.after {
-        let values = decode_cursor(after, &columns)?;
-        builder.push(" AND (");
-        builder.push(
-            columns
-                .iter()
-                .map(|(name, _)| *name)
-                .collect::<Vec<_>>()
-                .join(", "),
-        );
-        builder.push(") ").push(past).push(" (");
-        for (at, value) in values.into_iter().enumerate() {
-            if at > 0 {
-                builder.push(", ");
-            }
-            match value {
-                Bound::Text(text) => builder.push_bind(text),
-                Bound::Int(number) => builder.push_bind(number),
-                Bound::Id(bytes) => builder.push_bind(bytes),
-            };
-        }
-        builder.push(")");
-    }
-    builder.push(" ORDER BY ");
-    builder.push(
-        columns
-            .iter()
-            .map(|(name, _)| format!("{name}{dir}"))
-            .collect::<Vec<_>>()
-            .join(", "),
-    );
-    // One more than the page, which says whether another page follows without a second query.
-    builder
-        .push(" LIMIT ")
-        .push_bind(i64::from(query.page.limit) + 1);
-
+    keyset::push_after(&mut builder, query.page.after.as_ref(), &columns, query.dir)?;
+    keyset::push_order(&mut builder, &columns, query.dir, &query.page);
     Ok(builder)
 }
 
@@ -396,51 +357,18 @@ pub(crate) fn push_scope(builder: &mut QueryBuilder<Sqlite>, scope: &Scope, from
     }
 }
 
-/// Between the values of a cursor.
-const SEPARATOR: char = '\u{1f}';
-
 /// The position after `last` in `order`: its values for the order's columns.
 fn encode_cursor(order: ThreadOrder, last: &ThreadRow) -> Cursor {
-    let mut values = Vec::new();
-    match order {
-        ThreadOrder::Date => {}
-        ThreadOrder::Subject => values.push(last.sort_subject.clone()),
-        ThreadOrder::Sender => values.push(last.sort_sender.clone()),
-        ThreadOrder::Size => values.push(codec::int_of(last.size).to_string()),
-        ThreadOrder::Unread => values.push(last.unread_count.to_string()),
-        ThreadOrder::Starred => values.push(last.starred_count.to_string()),
-    }
-    values.push(codec::millis(last.last_date).to_string());
-    values.push(last.id.as_uuid().simple().to_string());
-    Cursor(values.join(&SEPARATOR.to_string()))
-}
-
-/// The values of a cursor for `columns`, split from the right so that a subject which holds the
-/// separator is still one value: only the first column is free text.
-fn decode_cursor(
-    cursor: &Cursor,
-    columns: &[(&'static str, Kind)],
-) -> Result<Vec<Bound>, StoreError> {
-    let bad = || {
-        unreadable("cursor")(DecodeError::Word {
-            kind: "cursor",
-            word: cursor.0.clone(),
-        })
+    let leading = match order {
+        ThreadOrder::Date => None,
+        ThreadOrder::Subject => Some(last.sort_subject.clone()),
+        ThreadOrder::Sender => Some(last.sort_sender.clone()),
+        ThreadOrder::Size => Some(codec::int_of(last.size).to_string()),
+        ThreadOrder::Unread => Some(last.unread_count.to_string()),
+        ThreadOrder::Starred => Some(last.starred_count.to_string()),
     };
-    let mut parts: Vec<&str> = cursor.0.rsplitn(columns.len(), SEPARATOR).collect();
-    if parts.len() != columns.len() {
-        return Err(bad());
-    }
-    parts.reverse();
-    parts
-        .into_iter()
-        .zip(columns)
-        .map(|(part, (_, kind))| match kind {
-            Kind::Text => Ok(Bound::Text(part.to_owned())),
-            Kind::Int => part.parse().map(Bound::Int).map_err(|_| bad()),
-            Kind::Id => Uuid::parse_str(part)
-                .map(|id| Bound::Id(codec::id_blob(&id)))
-                .map_err(|_| bad()),
-        })
-        .collect()
+    keyset::cursor(leading.into_iter().chain([
+        codec::millis(last.last_date).to_string(),
+        last.id.as_uuid().simple().to_string(),
+    ]))
 }

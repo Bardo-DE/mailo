@@ -1,13 +1,16 @@
+use jiff::Timestamp;
 use mail_domain::{
-    AccountId, Address, Filter, Inline, MessageId, PageReq, TextMatch, ThreadId, ThreadSummary,
+    AccountId, Address, Filter, Inline, MessageId, Page, PageReq, SortDir, TextMatch, ThreadId,
+    ThreadSummary,
 };
 use sqlx::Row;
 
 use super::*;
 use crate::Store;
-use crate::fixture::{self, at, blob, committed, hash, id, open, person, record};
+use crate::fixture::{self, at, blob, committed, hash, id, listed, open, person, record};
+use crate::in_list::IN_LIST;
 use crate::message::{self, Body, Content, Part, Record};
-use crate::thread::{Place, Scope};
+use crate::thread::{ListQuery, Place, Scope, ThreadOrder, ThreadRow};
 
 async fn account() -> (tempfile::TempDir, Store, AccountId) {
     let (dir, store) = open().await;
@@ -42,7 +45,7 @@ fn first(limit: u32) -> PageReq {
 /// The threads a search finds, newest first.
 async fn found(store: &Store, filter: &Filter) -> Vec<ThreadId> {
     let mut read = store.read().await.unwrap();
-    search(&mut read, filter, &everywhere(), now(), &first(100))
+    listed(&mut read, filter, &everywhere(), now(), &first(100))
         .await
         .unwrap()
         .items
@@ -349,7 +352,7 @@ async fn a_search_pages_newest_first_and_each_thread_is_met_once() {
     let mut after = None;
     loop {
         let mut read = store.read().await.unwrap();
-        let page = search(
+        let page = listed(
             &mut read,
             &filter,
             &everywhere(),
@@ -374,7 +377,7 @@ async fn a_search_pages_newest_first_and_each_thread_is_met_once() {
 async fn a_bad_cursor_is_refused_not_ignored() {
     let (_dir, store, _ada) = account().await;
     let mut read = store.read().await.unwrap();
-    let result = search(
+    let result = listed(
         &mut read,
         &Filter::All,
         &everywhere(),
@@ -401,15 +404,15 @@ async fn a_search_is_scoped_by_account_and_place() {
     let mut read = store.read().await.unwrap();
     let ids = |page: Page<ThreadRow>| page.items.into_iter().map(|row| row.id).collect::<Vec<_>>();
     let filter = contains("zebra");
-    let both = search(&mut read, &filter, &everywhere(), now(), &first(10))
+    let both = listed(&mut read, &filter, &everywhere(), now(), &first(10))
         .await
         .unwrap();
     assert_eq!(ids(both).len(), 2);
-    let one = search(&mut read, &filter, &Scope::account(&ada), now(), &first(10))
+    let one = listed(&mut read, &filter, &Scope::account(&ada), now(), &first(10))
         .await
         .unwrap();
     assert_eq!(ids(one), [mine]);
-    let archived = search(
+    let archived = listed(
         &mut read,
         &filter,
         &Scope::role(&eve, mail_domain::MailboxRole::Archive),
@@ -419,7 +422,7 @@ async fn a_search_is_scoped_by_account_and_place() {
     .await
     .unwrap();
     assert_eq!(ids(archived), [theirs]);
-    let none = search(
+    let none = listed(
         &mut read,
         &filter,
         &Scope::role(&eve, mail_domain::MailboxRole::Inbox),
@@ -599,11 +602,18 @@ async fn a_text_search_is_answered_by_the_index_not_by_reading_every_message() {
     let (_, r) = full(&ada, 1);
     fixture::put(&store, &[r]).await;
 
-    let builder = page_builder(
-        &contains("zebra"),
-        &everywhere(),
-        now(),
-        &first(10),
+    let builder = crate::thread::page_builder(
+        &ListQuery {
+            scope: everywhere(),
+            filter: contains("zebra"),
+            now: now(),
+            order: ThreadOrder::Date,
+            dir: SortDir::Desc,
+            unread_only: false,
+            snoozed_past: None,
+            page: first(10),
+        },
+        false,
         "EXPLAIN QUERY PLAN ",
     )
     .unwrap();
@@ -629,7 +639,7 @@ async fn a_found_row_is_the_row_the_list_shows_and_the_index_holds_one_row_of_it
     let (thread, r) = full(&ada, 1);
     fixture::put(&store, &[r]).await;
     let mut read = store.read().await.unwrap();
-    let page = search(
+    let page = listed(
         &mut read,
         &contains("zebra"),
         &everywhere(),
@@ -644,4 +654,125 @@ async fn a_found_row_is_the_row_the_list_shows_and_the_index_holds_one_row_of_it
     assert_eq!(summary.subject, "Quarterly zebra");
     drop(read);
     assert_eq!(indexed(&store).await, 1);
+}
+
+/// A message in a thread of its own, with `subject` and `body` as the words it is indexed by,
+/// from nobody so that no address adds a word.
+fn saying(account: &AccountId, n: u32, subject: &str, body: &str) -> Record {
+    let mut r = record(account, ThreadId::generate(), n);
+    r.subject = subject.to_owned();
+    r.from = None;
+    r.to = Vec::new();
+    r.body = whole(body);
+    r
+}
+
+async fn terms(store: &Store, prefix: &str, limit: usize) -> Vec<(String, u64)> {
+    let mut read = store.read().await.unwrap();
+    terms_with_prefix(&mut read, prefix, limit)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|term| (term.text, term.docs))
+        .collect()
+}
+
+fn counted(terms: &[(&str, u64)]) -> Vec<(String, u64)> {
+    terms
+        .iter()
+        .map(|(text, docs)| ((*text).to_owned(), *docs))
+        .collect()
+}
+
+#[tokio::test]
+async fn the_terms_of_a_prefix_come_most_frequent_first_over_every_account_and_follow_deletions() {
+    let (_dir, store, ada) = account().await;
+    let eve = id("eve");
+    fixture::add(&store, &eve, "eve@example.test").await;
+    let first = saying(&ada, 1, "Zebra", "zealous zeal");
+    let second = saying(&ada, 2, "Zebra zinc", "zeal");
+    let theirs = saying(&eve, 3, "Zenith", "zeal");
+    fixture::put(&store, &[first.clone(), second, theirs]).await;
+
+    // How many messages hold each, whatever the account; equally many, by the text.
+    assert_eq!(
+        terms(&store, "ze", 10).await,
+        counted(&[("zeal", 3), ("zebra", 2), ("zealous", 1), ("zenith", 1)])
+    );
+    assert_eq!(
+        terms(&store, "ze", 2).await,
+        counted(&[("zeal", 3), ("zebra", 2)])
+    );
+    assert_eq!(
+        terms(&store, "zea", 10).await,
+        counted(&[("zeal", 3), ("zealous", 1)])
+    );
+    assert_eq!(
+        terms(&store, "zeal", 10).await,
+        counted(&[("zeal", 3), ("zealous", 1)])
+    );
+    assert_eq!(terms(&store, "zinc", 10).await, counted(&[("zinc", 1)]));
+    assert!(terms(&store, "ze", 0).await.is_empty());
+    assert!(terms(&store, "nothing", 10).await.is_empty());
+    // The prefix is folded as a query is: case, and no wildcard.
+    assert_eq!(
+        terms(&store, "ZEA", 10).await,
+        terms(&store, "zea", 10).await
+    );
+    for unfolded in ["", "%", "_", "ze zi"] {
+        assert!(terms(&store, unfolded, 10).await.is_empty(), "{unfolded:?}");
+    }
+
+    // A message deleted takes its words, and the count of those it shared.
+    committed!(store, w => message::delete(&mut w, &[first.id]).await.unwrap());
+    assert_eq!(
+        terms(&store, "ze", 10).await,
+        counted(&[("zeal", 2), ("zebra", 1), ("zenith", 1)])
+    );
+    // And an account forgotten, its own.
+    committed!(store, w => forget_account(&mut w, &eve).await.unwrap());
+    assert_eq!(
+        terms(&store, "ze", 10).await,
+        counted(&[("zeal", 1), ("zebra", 1)])
+    );
+}
+
+#[tokio::test]
+async fn a_term_is_the_folded_token_and_a_pair_of_ideographs_says_it_is_one() {
+    let (_dir, store, ada) = account().await;
+    fixture::put(
+        &store,
+        &[
+            saying(&ada, 1, "Résumé", "電子郵件"),
+            saying(&ada, 2, "Resume again", "x"),
+        ],
+    )
+    .await;
+    assert_eq!(terms(&store, "Rés", 10).await, counted(&[("resume", 2)]));
+    let mut read = store.read().await.unwrap();
+    let found = terms_with_prefix(&mut read, "電", 10).await.unwrap();
+    assert!(!found.is_empty());
+    for term in &found {
+        assert_eq!(term.cjk_bigram, term.text.chars().count() == 2, "{term:?}");
+    }
+    assert!(
+        found
+            .iter()
+            .any(|term| term.text == "電子" && term.cjk_bigram)
+    );
+    let word = terms_with_prefix(&mut read, "res", 10).await.unwrap();
+    assert!(word.iter().all(|term| !term.cjk_bigram));
+}
+
+#[tokio::test]
+async fn the_vocabulary_is_a_virtual_table_over_the_index_and_holds_no_rows_of_its_own() {
+    let (_dir, store, _ada) = account().await;
+    let mut read = store.read().await.unwrap();
+    let kind: String = sqlx::query_scalar(
+        "SELECT type FROM pragma_table_list WHERE schema = 'main' AND name = 'message_fts_vocab'",
+    )
+    .fetch_one(read.connection())
+    .await
+    .unwrap();
+    assert_eq!(kind, "virtual");
 }

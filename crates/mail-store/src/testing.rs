@@ -1,0 +1,551 @@
+//! What a test starts from: a temporary store, the smallest valid rows written through the real
+//! write functions, and the few things only a test does to a store, each as a function of its
+//! own and none handing out a connection.
+//!
+//! Behind the `testing` feature, which a crate enables for its tests and the program never does.
+//! Nothing above the store speaks SQL, so what a test needs that no path of the program does (a
+//! row with nothing in it, a count of a table, a refusal of writes) is asked for here.
+
+use std::time::Duration;
+
+use jiff::Timestamp;
+use mail_domain::{
+    AccountCaps, AccountId, AccountPlan, Address, ArchiveMeans, AuthPlan, Condstore,
+    ConnectionBudget, Endpoint, ExpungeMeans, Folder, FolderRoles, Holds, Identity, IdentityId,
+    Incoming, IsDefault, MoveExt, Outgoing, SaslMech, ServerLabels, ServerThreads, SpecialUse,
+    Subscription, Supported, Tls, Username, WatchMode,
+};
+use tempfile::TempDir;
+
+use crate::Store;
+use crate::account::{self, NewAccount};
+
+/// Runs a write on `$store`, binding it as `$w` in `$body`, and commits it: the body's value and
+/// the topics the commit said.
+macro_rules! committed {
+    ($store:expr, $w:ident => $body:expr) => {{
+        let mut $w = $store.write().await.unwrap();
+        let out = $body;
+        (out, $w.commit().await.unwrap())
+    }};
+}
+#[cfg(test)]
+pub(crate) use committed;
+
+/// A store in a temporary folder, which goes when the folder does: keep it as long as the store.
+pub async fn open() -> (TempDir, Store) {
+    let folder = tempfile::tempdir().unwrap();
+    let store = Store::open(&folder.path().join("mail.db")).await.unwrap();
+    (folder, store)
+}
+
+/// The account with this id.
+pub fn id(text: &str) -> AccountId {
+    AccountId::parse(text).unwrap()
+}
+
+/// The instant `ms` milliseconds after the epoch.
+pub fn at(ms: i64) -> Timestamp {
+    Timestamp::from_millisecond(ms).unwrap()
+}
+
+fn endpoint(host: &str, port: u16) -> Endpoint {
+    Endpoint {
+        host: host.to_owned(),
+        port,
+        tls: Tls::Implicit,
+    }
+}
+
+/// A plan for an account at `address`: IMAP in, SMTP out, one password.
+pub fn plan(address: &str) -> AccountPlan {
+    AccountPlan {
+        address: address.to_owned(),
+        incoming: Incoming::Imap(endpoint("imap.example.test", 993)),
+        outgoing: Outgoing::Smtp(endpoint("smtp.example.test", 465)),
+        auth: AuthPlan::Password {
+            username: Username::SameAsAddress,
+            sasl: vec![SaslMech::Plain],
+        },
+        identities: Vec::new(),
+    }
+}
+
+/// What a server that keeps no labels, polls, and cannot move or expunge says of itself.
+pub fn caps() -> AccountCaps {
+    AccountCaps {
+        labels: ServerLabels::LocalOnly,
+        threads: ServerThreads::Jwz,
+        watch: WatchMode::Poll {
+            every: Duration::from_secs(300),
+        },
+        archive: ArchiveMeans::LocalOnly,
+        folders: FolderRoles::default(),
+        condstore: Condstore::Absent,
+        move_ext: MoveExt::Absent,
+        expunge: ExpungeMeans::Forbidden,
+        top: Supported::Absent,
+        pipelining: Supported::Absent,
+        connections: ConnectionBudget::default(),
+        observed_at: at(1_000),
+    }
+}
+
+/// An identity of `account` sending as `email`, under a new id.
+pub fn identity(account: &AccountId, email: &str, default: IsDefault) -> Identity {
+    Identity {
+        id: IdentityId::generate(),
+        account: account.clone(),
+        from: Address::new(email.parse().unwrap()),
+        reply_to: None,
+        signature: None,
+        default,
+    }
+}
+
+/// Writes and commits an account at `address`, with no identity, and its caps.
+pub async fn add(store: &Store, account: &AccountId, address: &str) {
+    let plan = plan(address);
+    let caps = caps();
+    committed!(store, w => account::put(
+        &mut w,
+        &NewAccount { id: account, plan: &plan, caps: Some(&caps), at: at(1) },
+    )
+    .await
+    .unwrap());
+}
+
+/// A folder of `account` at `path`, subscribed, that holds mail, with the special use `special`.
+pub fn folder(account: &AccountId, path: &str, special: Option<SpecialUse>) -> Folder {
+    Folder {
+        account: account.clone(),
+        path: path.to_owned(),
+        delimiter: Some('/'),
+        special,
+        subscription: Subscription::Subscribed,
+        holds: Holds::Mail,
+    }
+}
+
+/// Writes and commits a thread of `account` with nothing in it, for the tables that name a thread.
+pub async fn bare_thread(store: &Store, account: &AccountId) -> mail_domain::ThreadId {
+    use crate::transaction::sealed::Sealed;
+    let thread = mail_domain::ThreadId::generate();
+    committed!(store, w => {
+        sqlx::query(include_str!("../sql/fixture/bare_thread.sql"))
+            .bind(crate::codec::id_blob(thread.as_uuid()))
+            .bind(account.as_str())
+            .execute(w.connection())
+            .await
+            .unwrap();
+    });
+    thread
+}
+
+/// Writes and commits a message of `account` in `thread` with nothing in it, for the tables that
+/// name a message.
+pub async fn bare_message(
+    store: &Store,
+    account: &AccountId,
+    thread: mail_domain::ThreadId,
+) -> mail_domain::MessageId {
+    use crate::transaction::sealed::Sealed;
+    let message = mail_domain::MessageId::generate();
+    committed!(store, w => {
+        sqlx::query(include_str!("../sql/fixture/bare_message.sql"))
+            .bind(crate::codec::id_blob(message.as_uuid()))
+            .bind(account.as_str())
+            .bind(crate::codec::id_blob(thread.as_uuid()))
+            .execute(w.connection())
+            .await
+            .unwrap();
+    });
+    message
+}
+
+// ---- message and thread
+
+/// A blob hash made of one byte, repeated.
+pub fn hash(seed: u8) -> mail_domain::BlobHash {
+    mail_domain::BlobHash::from_bytes([seed; 32])
+}
+
+/// Puts a row in the blob table for `hash`, as the blob module would have when it stored the bytes.
+pub async fn blob(write: &mut crate::Write, hash: mail_domain::BlobHash) {
+    use crate::transaction::sealed::Sealed;
+    sqlx::query("INSERT OR IGNORE INTO blob (hash, size, stored_at) VALUES (?, 1, 0)")
+        .bind(hash.as_bytes().to_vec())
+        .execute(write.connection())
+        .await
+        .unwrap();
+}
+
+/// The `Message-ID` `text`.
+pub fn rfc(text: &str) -> mail_domain::RfcMessageId {
+    mail_domain::RfcMessageId::parse(text).unwrap()
+}
+
+/// A person with no name at `email`.
+pub fn person(email: &str) -> Address {
+    Address::new(email.parse().unwrap())
+}
+
+/// The smallest valid message of `account` in `thread`: headers only, unread, in the inbox, from
+/// ada to bob, dated `n` seconds after the epoch, keyed by an id made of `n`.
+pub fn record(
+    account: &AccountId,
+    thread: mail_domain::ThreadId,
+    n: u32,
+) -> crate::message::Record {
+    let id = format!("m{n}@example.test");
+    crate::message::Record {
+        id: mail_domain::MessageId::generate(),
+        thread,
+        account: account.clone(),
+        key: mail_domain::MessageKey::Rfc(rfc(&id)),
+        rfc_message_id: Some(rfc(&id)),
+        in_reply_to: None,
+        references: Vec::new(),
+        date: at(1_000 * i64::from(n)),
+        subject: format!("Subject {n}"),
+        from: Some(person("ada@example.test")),
+        reply_to: Vec::new(),
+        to: vec![person("bob@example.test")],
+        cc: Vec::new(),
+        bcc: Vec::new(),
+        read: mail_domain::ReadState::Unread,
+        star: mail_domain::Star::Unstarred,
+        flag: mail_domain::Hue::Red,
+        role: mail_domain::MailboxRole::Inbox,
+        labels: Vec::new(),
+        body: crate::message::Body::Headers,
+        parts: Vec::new(),
+    }
+}
+
+/// Writes and commits a label of `account` named `name`.
+pub async fn label(store: &Store, account: &AccountId, name: &str) -> mail_domain::LabelId {
+    let (id, _) =
+        committed!(store, w => crate::label::create(&mut w, account, name).await.unwrap());
+    id
+}
+
+/// Writes and commits `records` at the time `now`.
+pub async fn put(store: &Store, records: &[crate::message::Record]) {
+    committed!(store, w => {
+        for record in records {
+            for part in &record.parts {
+                if let crate::message::Content::Held(hash) = part.content {
+                    blob(&mut w, hash).await;
+                }
+            }
+            if let Some(raw) = record.body.raw() {
+                blob(&mut w, raw).await;
+            }
+        }
+        crate::message::put_all(&mut w, records, at(5_000_000)).await.unwrap()
+    });
+}
+
+// ---- outbox and draft
+
+/// Writes and commits an identity of `account` sending as `email`.
+pub async fn add_identity(
+    store: &Store,
+    account: &AccountId,
+    email: &str,
+    default: mail_domain::IsDefault,
+) -> IdentityId {
+    let identity = identity(account, email, default);
+    committed!(store, w => account::insert_identity(&mut w, &identity).await.unwrap());
+    identity.id
+}
+
+/// The smallest valid draft of `account` from `identity`: to bob, still being written, touched at
+/// `updated` milliseconds.
+pub fn draft(
+    account: &AccountId,
+    identity: IdentityId,
+    subject: &str,
+    updated: i64,
+) -> crate::draft::Record {
+    crate::draft::Record {
+        id: mail_domain::DraftId::generate(),
+        account: account.clone(),
+        identity,
+        to: vec![person("bob@example.test")],
+        cc: Vec::new(),
+        bcc: Vec::new(),
+        reply_to: Vec::new(),
+        subject: subject.to_owned(),
+        in_reply_to: None,
+        forward_of: None,
+        text: "hello".to_owned(),
+        html: None,
+        attachments: Vec::new(),
+        receipt: mail_domain::ReceiptRequest::Unrequested,
+        openpgp: None,
+        smime: None,
+        priority: mail_domain::Priority::Normal,
+        delivery: mail_domain::DeliveryReport::Unrequested,
+        automatic: false,
+        state: mail_domain::SendState::Editing,
+        updated: at(updated),
+    }
+}
+
+/// The smallest valid template of `account` from `identity`, called `name`.
+pub fn template(
+    account: &AccountId,
+    identity: IdentityId,
+    name: &str,
+) -> crate::draft::TemplateRecord {
+    crate::draft::TemplateRecord {
+        id: mail_domain::TemplateId::generate(),
+        account: account.clone(),
+        identity,
+        name: name.to_owned(),
+        to: Vec::new(),
+        cc: Vec::new(),
+        bcc: Vec::new(),
+        reply_to: Vec::new(),
+        subject: "subject".to_owned(),
+        text: "body".to_owned(),
+        html: None,
+        attachments: Vec::new(),
+        receipt: mail_domain::ReceiptRequest::Unrequested,
+        openpgp: None,
+        smime: None,
+        updated: at(1),
+    }
+}
+
+// ---- remote
+
+/// Writes and commits a queued entry of `account` with nothing in it, for the tables that name one.
+pub async fn bare_outbox(store: &Store, account: &AccountId) -> mail_domain::OutboxId {
+    use crate::transaction::sealed::Sealed;
+    let (id, _) = committed!(store, w => {
+        sqlx::query_scalar::<_, i64>(include_str!("../sql/fixture/bare_outbox.sql"))
+            .bind(account.as_str())
+            .fetch_one(w.connection())
+            .await
+            .unwrap()
+    });
+    mail_domain::OutboxId::from_i64(id)
+}
+
+/// Writes and commits the folders at `paths` of `account`.
+pub async fn folders(store: &Store, account: &AccountId, paths: &[&str]) {
+    committed!(store, w => for path in paths {
+        crate::folder::put(&mut w, account, &folder(account, path, None)).await.unwrap();
+    });
+}
+
+// ---- what only a test asks of a store
+
+/// The tables [`count`] counts the rows of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Table {
+    Account,
+    Identity,
+    Folder,
+    Label,
+    Thread,
+    Message,
+    Attachment,
+    Blob,
+    Outbox,
+    OutboxMessage,
+    PendingChange,
+    Draft,
+    Template,
+    Contact,
+    RemoteImap,
+    RemotePop3,
+    RemoteGraph,
+    RemoteJmap,
+    Unplaced,
+    SyncState,
+}
+
+impl Table {
+    /// The table's name.
+    fn name(self) -> &'static str {
+        match self {
+            Table::Account => "account",
+            Table::Identity => "identity",
+            Table::Folder => "folder",
+            Table::Label => "label",
+            Table::Thread => "thread",
+            Table::Message => "message",
+            Table::Attachment => "attachment",
+            Table::Blob => "blob",
+            Table::Outbox => "outbox",
+            Table::OutboxMessage => "outbox_message",
+            Table::PendingChange => "pending_change",
+            Table::Draft => "draft",
+            Table::Template => "template",
+            Table::Contact => "contact",
+            Table::RemoteImap => "remote_imap",
+            Table::RemotePop3 => "remote_pop3",
+            Table::RemoteGraph => "remote_graph",
+            Table::RemoteJmap => "remote_jmap",
+            Table::Unplaced => "unplaced",
+            Table::SyncState => "sync_state",
+        }
+    }
+}
+
+/// How many rows `table` holds.
+pub async fn count(store: &Store, table: Table) -> u64 {
+    use crate::transaction::sealed::Sealed;
+    let mut read = store.read().await.unwrap();
+    let counted: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT count(*) FROM {}",
+        table.name()
+    )))
+    .fetch_one(read.connection())
+    .await
+    .unwrap();
+    u64::try_from(counted).unwrap()
+}
+
+/// The ids of every message of `account`, oldest first.
+pub async fn message_ids(store: &Store, account: &AccountId) -> Vec<mail_domain::MessageId> {
+    use crate::transaction::sealed::Sealed;
+    let mut read = store.read().await.unwrap();
+    sqlx::query_scalar::<_, Vec<u8>>(include_str!("../sql/fixture/message_ids.sql"))
+        .bind(account.as_str())
+        .fetch_all(read.connection())
+        .await
+        .unwrap()
+        .iter()
+        .map(|bytes| crate::message::message_id(bytes).unwrap())
+        .collect()
+}
+
+/// The id of every account, by id.
+pub async fn account_ids(store: &Store) -> Vec<AccountId> {
+    use crate::transaction::sealed::Sealed;
+    let mut read = store.read().await.unwrap();
+    sqlx::query_scalar::<_, String>(include_str!("../sql/fixture/account_ids.sql"))
+        .fetch_all(read.connection())
+        .await
+        .unwrap()
+        .iter()
+        .map(|text| AccountId::parse(text).unwrap())
+        .collect()
+}
+
+/// The operations queued for `account`, in the order they were queued.
+pub async fn outbox_ops(store: &Store, account: &AccountId) -> Vec<mail_domain::ProtoOp> {
+    use crate::transaction::sealed::Sealed;
+    let mut read = store.read().await.unwrap();
+    sqlx::query_scalar::<_, String>(include_str!("../sql/fixture/outbox_ops.sql"))
+        .bind(account.as_str())
+        .fetch_all(read.connection())
+        .await
+        .unwrap()
+        .iter()
+        .map(|text| crate::codec::from_json("outbox operation", text).unwrap())
+        .collect()
+}
+
+/// What the last failure of each queued entry said, in the order they were queued; `None` for an
+/// entry that has not failed.
+pub async fn outbox_errors(store: &Store) -> Vec<Option<String>> {
+    use crate::transaction::sealed::Sealed;
+    let mut read = store.read().await.unwrap();
+    sqlx::query_scalar(include_str!("../sql/fixture/outbox_errors.sql"))
+        .fetch_all(read.connection())
+        .await
+        .unwrap()
+}
+
+/// Empties the outbox.
+pub async fn clear_outbox(store: &Store) {
+    use crate::transaction::sealed::Sealed;
+    committed!(store, w => {
+        sqlx::query(include_str!("../sql/fixture/clear_outbox.sql"))
+            .execute(w.connection())
+            .await
+            .unwrap();
+    });
+}
+
+/// Removes every identity of `account`, which the program never leaves an account without.
+pub async fn delete_identities(store: &Store, account: &AccountId) {
+    use crate::transaction::sealed::Sealed;
+    committed!(store, w => {
+        sqlx::query(include_str!("../sql/fixture/delete_identities.sql"))
+            .bind(account.as_str())
+            .execute(w.connection())
+            .await
+            .unwrap();
+    });
+}
+
+/// Removes the row of `account` and, with it, everything the schema hangs off it.
+pub async fn delete_account_row(store: &Store, account: &AccountId) {
+    use crate::transaction::sealed::Sealed;
+    committed!(store, w => {
+        sqlx::query(include_str!("../sql/fixture/delete_account_row.sql"))
+            .bind(account.as_str())
+            .execute(w.connection())
+            .await
+            .unwrap();
+    });
+}
+
+/// After this the database refuses to queue an entry, as a full disk would, so a write that
+/// queues one fails as a whole.
+pub async fn refuse_outbox_writes(store: &Store) {
+    refuse(
+        store,
+        include_str!("../sql/fixture/refuse_outbox_writes.sql"),
+    )
+    .await;
+}
+
+/// After this the database refuses to add a contact, as a full disk would.
+pub async fn refuse_contact_writes(store: &Store) {
+    refuse(
+        store,
+        include_str!("../sql/fixture/refuse_contact_writes.sql"),
+    )
+    .await;
+}
+
+/// Runs `trigger`, which makes the writing connection abort writes to one table.
+async fn refuse(store: &Store, trigger: &'static str) {
+    use crate::transaction::sealed::Sealed;
+    committed!(store, w => {
+        sqlx::raw_sql(trigger).execute(w.connection()).await.unwrap();
+    });
+}
+
+/// A page of the threads of `scope` that match `filter`, newest first: the list, with a filter.
+/// `now` resolves the filter's relative dates and its snooze.
+pub async fn listed(
+    reads: &mut impl crate::Reads,
+    filter: &mail_domain::Filter,
+    scope: &crate::thread::Scope,
+    now: Timestamp,
+    page: &mail_domain::PageReq,
+) -> Result<mail_domain::Page<crate::thread::ThreadRow>, crate::StoreError> {
+    crate::thread::page(
+        reads,
+        &crate::thread::ListQuery {
+            scope: scope.clone(),
+            filter: filter.clone(),
+            now,
+            order: crate::thread::ThreadOrder::Date,
+            dir: mail_domain::SortDir::Desc,
+            unread_only: false,
+            snoozed_past: None,
+            page: page.clone(),
+        },
+    )
+    .await
+}

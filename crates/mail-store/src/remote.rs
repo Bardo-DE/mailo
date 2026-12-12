@@ -11,8 +11,10 @@
 //! A message is deleted with [`delete_messages`], which deals with its addresses first: they become
 //! tombstones when the server is still to hear of the deletion, and go otherwise.
 
+use std::collections::BTreeSet;
+
 use jiff::Timestamp;
-use mail_domain::{AccountId, JMAP_ALL, MailboxRef, MessageId, OutboxId, RemoteRef};
+use mail_domain::{AccountId, JMAP_ALL, MailboxRef, MessageId, OutboxId, Placing, RemoteRef};
 use mail_logic::dispatch::{Answered, Place};
 use sqlx::Row;
 use sqlx::Sqlite;
@@ -119,6 +121,23 @@ const DROP_UNREADABLE: [&str; 4] = [
     include_str!("../sql/remote/drop_unreadable_graph.sql"),
     include_str!("../sql/remote/drop_unreadable_jmap.sql"),
 ];
+
+/// What an account leaves in the tables of the server's addresses, each statement bound to the
+/// account: the addresses of every protocol, the records of what could not be parsed, the
+/// messages waiting to be found, and the sync cursors.
+const FORGET_ACCOUNT: [&str; 10] = [
+    include_str!("../sql/remote/forget_account_imap.sql"),
+    include_str!("../sql/remote/forget_account_pop3.sql"),
+    include_str!("../sql/remote/forget_account_graph.sql"),
+    include_str!("../sql/remote/forget_account_jmap.sql"),
+    include_str!("../sql/remote/forget_account_unreadable_imap.sql"),
+    include_str!("../sql/remote/forget_account_unreadable_pop3.sql"),
+    include_str!("../sql/remote/forget_account_unreadable_graph.sql"),
+    include_str!("../sql/remote/forget_account_unreadable_jmap.sql"),
+    include_str!("../sql/remote/forget_account_unplaced.sql"),
+    include_str!("../sql/remote/forget_account_sync_state.sql"),
+];
+const PLACING_FOLDERS: &str = include_str!("../sql/remote/placing_folders.sql");
 
 const HOLD_THRID: &str = include_str!("../sql/remote/hold_thrid_imap.sql");
 const IS_ADDRESSED: &str = include_str!("../sql/remote/is_addressed.sql");
@@ -565,6 +584,53 @@ pub async fn place_of(reads: &mut impl Reads, message: MessageId) -> Result<Plac
     Ok(Place::At(found))
 }
 
+/// What decides where `message` is listed: the mailboxes it has a server address in, the folders
+/// the moves and copies still queued for it are taking it to, and whether it is waiting for a
+/// sync to find where a move put it. A message that is not held has none of them.
+pub async fn placing(reads: &mut impl Reads, message: MessageId) -> Result<Placing, StoreError> {
+    let Some(account) = message::account_of(reads, message).await? else {
+        return Ok(Placing::default());
+    };
+    let in_account = |path: String| MailboxRef {
+        account: account.clone(),
+        path,
+    };
+    let addresses: Vec<MailboxRef> = addresses_of(reads, message)
+        .await?
+        .iter()
+        .map(|remote| mailbox_of(remote).to_owned())
+        .collect::<BTreeSet<String>>()
+        .into_iter()
+        .map(in_account)
+        .collect();
+    let queued = sqlx::query(PLACING_FOLDERS)
+        .bind(codec::id_blob(message.as_uuid()))
+        .fetch_all(reads.connection())
+        .await?
+        .iter()
+        .map(|row| {
+            Ok((
+                row.try_get::<String, _>("kind")?,
+                row.try_get::<String, _>("path")?,
+            ))
+        })
+        .collect::<Result<Vec<(String, String)>, StoreError>>()?;
+    let (moves, copies): (Vec<_>, Vec<_>) =
+        queued.into_iter().partition(|(kind, _)| kind == "file");
+    Ok(Placing {
+        addresses,
+        moving: moves.into_iter().map(|(_, path)| path).collect(),
+        copying: copies
+            .into_iter()
+            .map(|(_, path)| path)
+            .collect::<BTreeSet<String>>()
+            .into_iter()
+            .map(in_account)
+            .collect(),
+        unplaced: unplaced::is(reads, message).await?,
+    })
+}
+
 // ---- writing
 
 /// Maps `remote` to `message`. Many addresses to one message is right: it is how one message is in
@@ -822,6 +888,20 @@ pub async fn unmap(
         None => None,
     };
     unplaced::put(write, message, folder).await
+}
+
+/// Forgets what the server held of `account`: the address of every message at every protocol,
+/// tombstones included, the records of what could not be parsed, the messages waiting to be
+/// found, and where each sync had got to. The messages stay.
+pub async fn forget_account(write: &mut Write, account: &AccountId) -> Result<(), StoreError> {
+    for sql in FORGET_ACCOUNT {
+        sqlx::query(sql)
+            .bind(account.as_str())
+            .execute(write.connection())
+            .await?;
+    }
+    write.touch_account(account.clone());
+    Ok(())
 }
 
 /// The server's UIDVALIDITY for the folder at `path` changed: none of its UIDs means what it did.

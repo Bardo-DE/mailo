@@ -10,6 +10,7 @@ use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
 
 use crate::codec::{self, unreadable};
+use crate::in_list;
 use crate::transaction::sealed::Sealed;
 use crate::{Reads, StoreError, Write, message};
 
@@ -17,6 +18,7 @@ const PUT: &str = include_str!("../../sql/remote/unplaced_put.sql");
 const GET: &str = include_str!("../../sql/remote/unplaced_get.sql");
 const OF_ACCOUNT: &str = include_str!("../../sql/remote/unplaced_of_account.sql");
 const COUNTS: &str = include_str!("../../sql/remote/unplaced_counts.sql");
+const AMONG: &str = include_str!("../../sql/remote/unplaced_among.sql");
 const CLEAR: &str = include_str!("../../sql/remote/unplaced_clear.sql");
 
 /// Starts the wait for `message`, afresh, in `folder` (the row id of the folder the move filed
@@ -58,6 +60,18 @@ pub async fn of(
 /// Whether `message` is waiting for a sync to find it.
 pub async fn is(reads: &mut impl Reads, message: MessageId) -> Result<bool, StoreError> {
     Ok(of(reads, message).await?.is_some())
+}
+
+/// Which of `messages` are waiting for a sync to find them.
+pub async fn among(
+    reads: &mut impl Reads,
+    messages: &[MessageId],
+) -> Result<Vec<MessageId>, StoreError> {
+    in_list::rows(reads, AMONG, messages, ")")
+        .await?
+        .iter()
+        .map(|row| message::message_id(&row.try_get::<Vec<u8>, _>("message")?))
+        .collect()
 }
 
 /// The folder `message` was moved into, while it waits and where that is known.

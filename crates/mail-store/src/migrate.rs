@@ -6,7 +6,11 @@ use sqlx::{Connection, SqlitePool};
 use crate::StoreError;
 
 /// Every migration, in order; the n-th brings the schema to version n.
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/0001_baseline.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("../migrations/0001_baseline.sql"),
+    include_str!("../migrations/0002_search_terms.sql"),
+    include_str!("../migrations/0003_message_order.sql"),
+];
 
 /// The schema version this build writes.
 pub(crate) const LATEST: u32 = MIGRATIONS.len() as u32;
