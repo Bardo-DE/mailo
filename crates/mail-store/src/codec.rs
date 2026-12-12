@@ -1,0 +1,273 @@
+//! Every encoding of a value in a column, in one place: ids are 16 bytes, an account is its text,
+//! an instant is unix milliseconds, an enum is a word, a hash is 32 bytes.
+
+use jiff::Timestamp;
+use mail_domain::{
+    Address, EmailAddress, Holds, Hue, IsDefault, LabelOrigin, MailboxRole, SpecialUse,
+    Subscription,
+};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use uuid::Uuid;
+
+use crate::StoreError;
+
+/// Why a stored value could not be read back.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum DecodeError {
+    #[error("an id of {0} bytes, not 16")]
+    IdLength(usize),
+    #[error("an account id that is not one: {0}")]
+    Account(String),
+    #[error("{0} ms is not an instant")]
+    Instant(i64),
+    #[error("{word:?} is not a {kind}")]
+    Word { kind: &'static str, word: String },
+    #[error("an email address that is not one: {0}")]
+    Email(String),
+    #[error("JSON that is not the value: {0}")]
+    Json(String),
+}
+
+/// Makes a [`StoreError::Unreadable`] naming what was being read, for `map_err`.
+pub(crate) fn unreadable(what: &'static str) -> impl Fn(DecodeError) -> StoreError {
+    move |why| StoreError::Unreadable { what, why }
+}
+
+/// An opaque value as the JSON text of its column.
+pub(crate) fn to_json<T: Serialize>(what: &'static str, value: &T) -> Result<String, StoreError> {
+    serde_json::to_string(value).map_err(|error| StoreError::Unreadable {
+        what,
+        why: DecodeError::Json(error.to_string()),
+    })
+}
+
+/// An opaque value read back from the JSON text of its column.
+pub(crate) fn from_json<T: DeserializeOwned>(
+    what: &'static str,
+    text: &str,
+) -> Result<T, StoreError> {
+    serde_json::from_str(text).map_err(|error| StoreError::Unreadable {
+        what,
+        why: DecodeError::Json(error.to_string()),
+    })
+}
+
+/// The bytes a UUID id is bound as: an owned copy, so a statement can hold it.
+pub(crate) fn id_blob(id: &Uuid) -> Vec<u8> {
+    id.as_bytes().to_vec()
+}
+
+/// A UUID id read back from its bytes.
+pub(crate) fn id_from(bytes: &[u8]) -> Result<Uuid, DecodeError> {
+    Uuid::from_slice(bytes).map_err(|_| DecodeError::IdLength(bytes.len()))
+}
+
+/// An account id read back from its text.
+pub(crate) fn account_from(text: &str) -> Result<mail_domain::AccountId, DecodeError> {
+    mail_domain::AccountId::parse(text).map_err(|_| DecodeError::Account(text.to_owned()))
+}
+
+/// An instant as stored: unix milliseconds. Sub-millisecond precision is dropped.
+pub(crate) fn millis(instant: Timestamp) -> i64 {
+    instant.as_millisecond()
+}
+
+/// An instant read back from unix milliseconds.
+pub(crate) fn instant_from(millis: i64) -> Result<Timestamp, DecodeError> {
+    Timestamp::from_millisecond(millis).map_err(|_| DecodeError::Instant(millis))
+}
+
+/// An optional instant read back from unix milliseconds.
+pub(crate) fn instant_opt(millis: Option<i64>) -> Result<Option<Timestamp>, DecodeError> {
+    millis.map(instant_from).transpose()
+}
+
+/// An email address read back from its text.
+pub(crate) fn email_from(text: &str) -> Result<EmailAddress, DecodeError> {
+    text.parse()
+        .map_err(|_| DecodeError::Email(text.to_owned()))
+}
+
+/// An address read back from its name and its email column.
+pub(crate) fn address_from(name: Option<String>, email: &str) -> Result<Address, DecodeError> {
+    Ok(Address {
+        name,
+        email: email_from(email)?,
+    })
+}
+
+/// Whether an identity is the default, as its flag column says it.
+pub(crate) fn default_of(flag: bool) -> IsDefault {
+    if flag {
+        IsDefault::Default
+    } else {
+        IsDefault::Alternate
+    }
+}
+
+/// The flag column of [`IsDefault`].
+pub(crate) fn is_default(default: IsDefault) -> bool {
+    default == IsDefault::Default
+}
+
+/// The subscription a flag column says.
+pub(crate) fn subscription_of(flag: bool) -> Subscription {
+    if flag {
+        Subscription::Subscribed
+    } else {
+        Subscription::Unsubscribed
+    }
+}
+
+/// The flag column of a [`Subscription`].
+pub(crate) fn is_subscribed(subscription: Subscription) -> bool {
+    subscription == Subscription::Subscribed
+}
+
+/// What a mailbox holds, as its flag column says.
+pub(crate) fn holds_of(flag: bool) -> Holds {
+    if flag {
+        Holds::Mail
+    } else {
+        Holds::FoldersOnly
+    }
+}
+
+/// The flag column of [`Holds`].
+pub(crate) fn holds_mail(holds: Holds) -> bool {
+    holds == Holds::Mail
+}
+
+/// An enum stored as a word. The table is the encoding, both ways, and its words are the ones the
+/// column's `CHECK` lists.
+pub(crate) trait Word: Copy + PartialEq + 'static {
+    /// What the column holds, for an error.
+    const KIND: &'static str;
+    /// Each value and its word.
+    const WORDS: &'static [(Self, &'static str)];
+
+    fn word(self) -> &'static str {
+        Self::WORDS
+            .iter()
+            .find(|(value, _)| *value == self)
+            .map(|(_, word)| *word)
+            .expect("WORDS names every value: the codec test checks it")
+    }
+
+    fn from_word(word: &str) -> Result<Self, DecodeError> {
+        Self::WORDS
+            .iter()
+            .find(|(_, known)| *known == word)
+            .map(|(value, _)| *value)
+            .ok_or_else(|| DecodeError::Word {
+                kind: Self::KIND,
+                word: word.to_owned(),
+            })
+    }
+}
+
+impl Word for MailboxRole {
+    const KIND: &'static str = "mailbox role";
+    const WORDS: &'static [(Self, &'static str)] = &[
+        (MailboxRole::Inbox, "inbox"),
+        (MailboxRole::Archive, "archive"),
+        (MailboxRole::Sent, "sent"),
+        (MailboxRole::Drafts, "drafts"),
+        (MailboxRole::Trash, "trash"),
+        (MailboxRole::Spam, "spam"),
+    ];
+}
+
+impl Word for SpecialUse {
+    const KIND: &'static str = "special use";
+    const WORDS: &'static [(Self, &'static str)] = &[
+        (SpecialUse::Inbox, "inbox"),
+        (SpecialUse::All, "all"),
+        (SpecialUse::Archive, "archive"),
+        (SpecialUse::Drafts, "drafts"),
+        (SpecialUse::Flagged, "flagged"),
+        (SpecialUse::Important, "important"),
+        (SpecialUse::Junk, "junk"),
+        (SpecialUse::Sent, "sent"),
+        (SpecialUse::Trash, "trash"),
+    ];
+}
+
+/// The schema's check also lists `teal`, `pink` and `brown`, which no `Hue` is yet.
+impl Word for Hue {
+    const KIND: &'static str = "hue";
+    const WORDS: &'static [(Self, &'static str)] = &[
+        (Hue::Red, "red"),
+        (Hue::Orange, "orange"),
+        (Hue::Yellow, "yellow"),
+        (Hue::Green, "green"),
+        (Hue::Blue, "blue"),
+        (Hue::Purple, "purple"),
+        (Hue::Gray, "gray"),
+    ];
+}
+
+impl Word for LabelOrigin {
+    const KIND: &'static str = "label origin";
+    const WORDS: &'static [(Self, &'static str)] = &[
+        (LabelOrigin::User, "user"),
+        (LabelOrigin::Provider, "provider"),
+    ];
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_instant_round_trips_at_millisecond_precision() {
+        let instant = Timestamp::from_millisecond(1_765_584_000_123).unwrap();
+        assert_eq!(instant_from(millis(instant)), Ok(instant));
+    }
+
+    #[test]
+    fn an_id_of_the_wrong_length_is_refused() {
+        assert_eq!(id_from(&[0; 15]), Err(DecodeError::IdLength(15)));
+        let id = Uuid::new_v4();
+        assert_eq!(id_from(&id_blob(&id)), Ok(id));
+    }
+
+    #[test]
+    fn every_enum_has_a_word_and_reads_it_back() {
+        fn round_trips<T: Word + std::fmt::Debug>(all: &[T]) {
+            for value in all {
+                assert_eq!(T::from_word(value.word()), Ok(*value));
+            }
+            assert!(T::from_word("no such word").is_err());
+        }
+        round_trips(&MailboxRole::ALL);
+        round_trips(&Hue::ALL);
+        round_trips(&[LabelOrigin::User, LabelOrigin::Provider]);
+        round_trips(&[
+            SpecialUse::Inbox,
+            SpecialUse::All,
+            SpecialUse::Archive,
+            SpecialUse::Drafts,
+            SpecialUse::Flagged,
+            SpecialUse::Important,
+            SpecialUse::Junk,
+            SpecialUse::Sent,
+            SpecialUse::Trash,
+        ]);
+    }
+
+    #[test]
+    fn an_enum_word_is_one_of_the_schemas() {
+        let schema = include_str!("../migrations/0001_baseline.sql");
+        let words = |table: &'static [(_, &'static str)]| table.iter().map(|(_, word)| *word);
+        let all = words(<SpecialUse as Word>::WORDS)
+            .chain(<MailboxRole as Word>::WORDS.iter().map(|(_, word)| *word))
+            .chain(<Hue as Word>::WORDS.iter().map(|(_, word)| *word))
+            .chain(<LabelOrigin as Word>::WORDS.iter().map(|(_, word)| *word));
+        for word in all {
+            assert!(schema.contains(&format!("'{word}'")), "{word}");
+        }
+    }
+}

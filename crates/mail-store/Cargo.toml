@@ -6,54 +6,29 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-# Each test binary is named below: a new `tests/*.rs` is not a binary of its own but a module of one.
-autotests = false
 
 [dependencies]
 mail-domain.workspace = true
+# The decisions rows are read into (`accounts::as_chosen`).
 mail-logic.workspace = true
-# The names rows are keyed by (`Fingerprint`, `KeyId`), stored as the text they print as.
-email-crypto.workspace = true
 jiff.workspace = true
-log.workspace = true
 thiserror.workspace = true
+# The opaque columns (an account's endpoints, its capabilities) are serde JSON, through `codec`.
 serde.workspace = true
 serde_json.workspace = true
-uuid = { workspace = true }
-# `hooks`: the writer's commit hook, which is how the store knows a write committed and says so
-# (`changes`).
-rusqlite = { version = "0.43", features = ["bundled", "hooks"] }
-blake3.workspace = true
-parking_lot.workspace = true
-# What a commit touched (`changes::Topics`). Already in the lock through rusqlite, at this major
-# version. MIT OR Apache-2.0.
-bitflags = { version = "2" }
-# `write_atomic`: a file written beside, synced and renamed over the old one. MIT OR Apache-2.0.
-atomic-write-file.workspace = true
-tempfile = { workspace = true, optional = true }
-
-[features]
-# What a test of this crate or of one above it seeds a store with, and the few things only a test
-# does to one (`testing`). Off in the program: nothing above the store speaks SQL.
-testing = ["dep:tempfile"]
+uuid.workspace = true
+# The pools, the transactions and the rows. Our own SQL and our own encodings: no query macros,
+# no sqlx migrator, no sqlx type encodings. `sqlite-bundled` shares rusqlite's libsqlite3-sys
+# (0.40) while the legacy store is still in the tree. MIT OR Apache-2.0.
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite-bundled"] }
+# The change stream (`broadcast`) and the generation (`watch`).
+tokio = { workspace = true, features = ["sync"] }
+# The areas a commit touched (`Topics`). MIT OR Apache-2.0, already in the lock.
+bitflags.workspace = true
 
 [dev-dependencies]
-proptest.workspace = true
 tempfile.workspace = true
-# The checksums of the migrations that have landed (`tests/store/upgrade.rs`). MIT OR Apache-2.0,
-# already in the lock.
-sha2.workspace = true
-hex.workspace = true
-# Its own tests use the seeding they share with the crates above.
-mail-store = { path = ".", features = ["testing"] }
-
-[[test]]
-name = "store"
-path = "tests/store/main.rs"
-
-[[test]]
-name = "scale"
-path = "tests/scale.rs"
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
 [lints]
 workspace = true

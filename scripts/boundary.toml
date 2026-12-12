@@ -44,7 +44,7 @@ reach_none = ["dioxus", "ui-components", "ui-shell", "ui-motion", "ui-blitz", "b
 
 # Below the core, and drawing nothing: anyview is `mail-ui`'s reader's alone.
 [[forbid]]
-crates = ["mail-store"]
+crates = ["mail-store", "mail-store-legacy"]
 reach_none = ["anyview-core", "anyview-peek"]
 
 # The layers inside `mail-core` (the wire and the secrets beside the store, the drivers under the
@@ -62,14 +62,14 @@ reach_none = ["mail-ui", "mail-app"]
 # they name none of mail-core's drivers is scripts/check-source.sh's.
 [[forbid_direct]]
 crates = ["mail-app"]
-names = ["mail-store"]
+names = ["mail-store", "mail-store-legacy"]
 
 # The window's crates, `mail-ui-model` too, name no mail-store (a test seeds through
 # `mail_core::client::testing`). That they name nothing of mail-core but its client is
 # scripts/check-source.sh's.
 [[forbid_direct]]
 crates = ["mail-ui-model", "mail-ui-kit", "mail-ui"]
-names = ["mail-store"]
+names = ["mail-store", "mail-store-legacy"]
 
 # `mail-app` is the process over the front-ends: the window's crates do not name it. That its
 # command line and intents name neither each other nor the window is scripts/check-source.sh's.

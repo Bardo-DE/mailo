@@ -29,11 +29,11 @@ const ALLOWED: &[(&str, &str)] = &[
         "writes a kept instant back into a field that reads it again",
     ),
     (
-        "mail-store/src/sqlite/accounts.rs",
+        "mail-store-legacy/src/sqlite/accounts.rs",
         "reads SQLite's own datetime text",
     ),
     (
-        "mail-store/src/sqlite/write.rs",
+        "mail-store-legacy/src/sqlite/write.rs",
         "writes SQLite's own datetime text, for the caller's clock",
     ),
     (

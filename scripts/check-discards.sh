@@ -19,7 +19,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
 
-CRATES=(mail-logic mail-accounts mail-core mail-proto mail-store)
+CRATES=(mail-logic mail-accounts mail-core mail-proto mail-store mail-store-legacy)
 PATTERN='\.ok\(\)|unwrap_or_default\(\)'
 
 found=$(

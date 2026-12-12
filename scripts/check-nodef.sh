@@ -19,7 +19,7 @@ check() {
   fi
 }
 
-for crate in mail-domain mail-logic mail-store mail-proto mail-core mail-appkit; do
+for crate in mail-domain mail-logic mail-store mail-store-legacy mail-proto mail-core mail-appkit; do
   echo "nodef: $crate"
   check -p "$crate" --no-default-features
 done
@@ -29,7 +29,7 @@ check -p mail-domain --no-default-features --tests
 
 # Each crate's test doubles (`testing`) build with nothing else on: the core's without the
 # platform keyring and the bus, and the others' without whatever the workspace turns on for them.
-for crate in mail-domain mail-store mail-core; do
+for crate in mail-domain mail-store-legacy mail-core; do
   echo "nodef: $crate --features testing"
   check -p "$crate" --no-default-features --features testing
 done
