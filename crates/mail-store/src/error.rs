@@ -64,3 +64,19 @@ impl From<sqlx::Error> for StoreError {
         }
     }
 }
+
+impl mail_domain::Retryable for StoreError {
+    fn retry(&self) -> mail_domain::Retry {
+        match self {
+            // A lock held past the busy timeout, or the disk refusing for now: a short wait.
+            StoreError::Busy | StoreError::Io(_) | StoreError::Database(_) => {
+                mail_domain::Retry::After(std::time::Duration::from_millis(250))
+            }
+            // The caller's request or the stored data: the same call fails the same way again.
+            StoreError::NotFound { .. }
+            | StoreError::Conflict { .. }
+            | StoreError::Unreadable { .. }
+            | StoreError::Migration { .. } => mail_domain::Retry::Fatal,
+        }
+    }
+}

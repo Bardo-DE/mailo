@@ -276,3 +276,13 @@ async fn a_damaged_compressed_blob_is_an_error_not_more_bytes_than_it_had() {
     let mut r = store.read().await.unwrap();
     assert!(get(&mut r, &hash).await.is_err());
 }
+
+#[tokio::test]
+async fn a_daily_sweep_runs_once_in_a_day_and_again_after_it() {
+    let (_dir, store) = open().await;
+    let now = Timestamp::now();
+    let hour = jiff::SignedDuration::from_hours(1);
+    assert!(sweep_daily(&store, now).await.unwrap().is_some());
+    assert!(sweep_daily(&store, now + hour).await.unwrap().is_none());
+    assert!(sweep_daily(&store, now + hour * 25).await.unwrap().is_some());
+}

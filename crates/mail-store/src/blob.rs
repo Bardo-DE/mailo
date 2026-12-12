@@ -231,6 +231,43 @@ fn file_missing(error: std::io::Error) -> StoreError {
     }
 }
 
+/// How often [`sweep_daily`] sweeps.
+const SWEEP_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// The file in the blob folder whose modification time is when a sweep last ran: one answer for
+/// every process that shares the store.
+const SWEPT: &str = ".swept";
+
+/// [`sweep`] in a write of its own, at most once a day whichever process asks: `None` when one
+/// ran within the day before `now`. A sweep stamped later than `now` (a clock set back) counts as
+/// recent too.
+pub async fn sweep_daily(
+    store: &crate::Store,
+    now: Timestamp,
+) -> Result<Option<Swept>, StoreError> {
+    let marker = store.blobs.join(SWEPT);
+    let at = SystemTime::from(now);
+    let ran = blocking({
+        let marker = marker.clone();
+        move || Ok(fs::metadata(&marker).and_then(|meta| meta.modified()))
+    })
+    .await?;
+    // No marker, or one whose time cannot be read, is a sweep never run.
+    if ran.is_ok_and(|ran| ran > at || at.duration_since(ran).is_ok_and(|age| age < SWEEP_EVERY)) {
+        return Ok(None);
+    }
+    let mut write = store.write().await?;
+    let swept = sweep(&mut write, now).await?;
+    write.commit().await?;
+    let root = store.blobs.clone();
+    blocking(move || {
+        fs::create_dir_all(&root).map_err(io)?;
+        fs::write(root.join(SWEPT), now.to_string()).map_err(io)
+    })
+    .await?;
+    Ok(Some(swept))
+}
+
 /// Deletes the blobs that no row names and that were stored more than the grace period before
 /// `now`, then the files in the blob folder that no row names and that are older than that.
 /// Blobs are not shown, so it touches nothing.
