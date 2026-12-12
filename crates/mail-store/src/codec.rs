@@ -4,7 +4,7 @@
 use jiff::Timestamp;
 use mail_domain::{
     Address, Attendance, BlobHash, EmailAddress, FollowUp, Holds, Hue, IsDefault, KeySource,
-    KeyTrust, LabelOrigin, MailboxRole, MessageKey, Mute, Pin, ReadState, ReceiptAnswer,
+    KeyTrust, LabelOrigin, MailboxRole, MessageKey, Mute, Pin, ReadState, ReceiptAnswer, RemoteRef,
     RfcMessageId, SecretHeld, Section, Snooze, SpecialUse, Star, Subscription,
 };
 use serde::Serialize;
@@ -769,6 +769,55 @@ pub(crate) fn state_from(
             });
         }
     })
+}
+
+// ---- remote and sync
+
+/// A UIDVALIDITY or a UID as stored.
+pub(crate) fn uint_of(number: u32) -> i64 {
+    i64::from(number)
+}
+
+/// A UIDVALIDITY or a UID read back; one outside 32 bits is not one.
+pub(crate) fn uint_from(stored: i64) -> Result<u32, DecodeError> {
+    u32::try_from(stored).map_err(|_| DecodeError::Word {
+        kind: "32-bit number",
+        word: stored.to_string(),
+    })
+}
+
+/// A server address read back from the columns every address statement names alike: the
+/// protocol's word (`imap`, `pop`, `graph`, `jmap`), the mailbox path (`INBOX` for POP3, `*` for
+/// JMAP), the IMAP UIDVALIDITY and UID, and the other protocols' own id.
+pub(crate) fn remote_from(
+    protocol: &str,
+    path: String,
+    uidvalidity: Option<i64>,
+    uid: Option<i64>,
+    token: Option<String>,
+) -> Result<RemoteRef, DecodeError> {
+    let broken = || DecodeError::Word {
+        kind: "server address",
+        word: protocol.to_owned(),
+    };
+    match protocol {
+        "imap" => Ok(RemoteRef::Imap {
+            mailbox: path,
+            uidvalidity: uint_from(uidvalidity.ok_or_else(broken)?)?,
+            uid: uint_from(uid.ok_or_else(broken)?)?,
+        }),
+        "pop" => Ok(RemoteRef::Pop {
+            uidl: token.ok_or_else(broken)?,
+        }),
+        "graph" => Ok(RemoteRef::Graph {
+            mailbox: path,
+            id: token.ok_or_else(broken)?,
+        }),
+        "jmap" => Ok(RemoteRef::Jmap {
+            email_id: token.ok_or_else(broken)?.into(),
+        }),
+        _ => Err(broken()),
+    }
 }
 
 #[cfg(test)]

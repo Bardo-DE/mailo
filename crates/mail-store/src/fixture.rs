@@ -304,3 +304,25 @@ pub(crate) fn template(
         updated: at(1),
     }
 }
+
+// ---- remote
+
+/// Writes and commits a queued entry of `account` with nothing in it, for the tables that name one.
+pub(crate) async fn bare_outbox(store: &Store, account: &AccountId) -> mail_domain::OutboxId {
+    use crate::transaction::sealed::Sealed;
+    let (id, _) = committed!(store, w => {
+        sqlx::query_scalar::<_, i64>(include_str!("../sql/fixture/bare_outbox.sql"))
+            .bind(account.as_str())
+            .fetch_one(w.connection())
+            .await
+            .unwrap()
+    });
+    mail_domain::OutboxId::from_i64(id)
+}
+
+/// Writes and commits the folders at `paths` of `account`.
+pub(crate) async fn folders(store: &Store, account: &AccountId, paths: &[&str]) {
+    committed!(store, w => for path in paths {
+        crate::folder::put(&mut w, account, &folder(account, path, None)).await.unwrap();
+    });
+}
