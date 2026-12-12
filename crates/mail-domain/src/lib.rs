@@ -88,7 +88,8 @@ pub use message_id::RfcMessageId;
 pub use op::{Action, Applied, Change, Op, OpKind, OpPreview, Patch, RemoteIntent, Target};
 pub use parts::PartTree;
 pub use pgp::{
-    Encryption, KeySource, KeyTrust, PgpKey, SecretHeld, Verification, parse_fingerprint,
+    Encryption, KeySource, KeyTrust, PgpKey, SecretHeld, SignatureProblem, Verification,
+    parse_fingerprint,
 };
 pub use priority::Priority;
 pub use protect::Mode;

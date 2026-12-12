@@ -45,34 +45,35 @@ pub mod to_domain {
     /// What checking an OpenPGP signature found, with how far the user trusts the signer's key
     /// (`trust`, which only a signature that is good has a use for).
     ///
-    /// A signature that matches its bytes and is still not accepted (`Invalid`: it expired, was
-    /// made in the future, with a weak hash, by a key that could not sign or had been revoked)
-    /// is a bad one. So is a good one by a key that is revoked now, or whose revocation by its
-    /// designated revoker could not be checked: mailo shows no signature as good that the
-    /// signer's own key has since withdrawn. One by a key that has merely expired since stays
-    /// good, but the user's trust in that key is not counted: it is unverified.
+    /// A good signature by a key that is revoked now is [`Revoked`](domain::Verification::Revoked),
+    /// and one whose revocation by its designated revoker could not be checked is
+    /// [`RevocationUnverified`](domain::Verification::RevocationUnverified): neither is shown as
+    /// good. One by a key that has merely expired since stays good, but the user's trust in that
+    /// key is not counted: it is unverified. One that matches its bytes and is still not accepted
+    /// is [`Invalid`](domain::Verification::Invalid), with why.
     ///
-    /// A verdict this does not know is a bad signature over part of the message.
+    /// A verdict or a problem this does not know is a bad signature over part of the message.
     pub fn verification(
         verification: openpgp::Verification,
         trust: domain::KeyTrust,
     ) -> domain::Verification {
+        let unknown = domain::Verification::Bad {
+            coverage: Coverage::Part,
+        };
         match verification {
             openpgp::Verification::NoSignature => domain::Verification::NoSignature,
             openpgp::Verification::Good {
-                key_now: openpgp::KeyStatus { revoked: true, .. },
+                signer,
                 coverage,
-                ..
+                key_now,
+            } if key_now.revoked => domain::Verification::Revoked { signer, coverage },
+            openpgp::Verification::Good {
+                signer,
+                coverage,
+                key_now,
+            } if key_now.revocation_unverified => {
+                domain::Verification::RevocationUnverified { signer, coverage }
             }
-            | openpgp::Verification::Good {
-                key_now:
-                    openpgp::KeyStatus {
-                        revocation_unverified: true,
-                        ..
-                    },
-                coverage,
-                ..
-            } => domain::Verification::Bad { coverage },
             openpgp::Verification::Good {
                 signer,
                 coverage,
@@ -86,15 +87,41 @@ pub mod to_domain {
                 },
                 coverage,
             },
-            openpgp::Verification::Invalid { coverage, .. }
-            | openpgp::Verification::Bad { coverage } => domain::Verification::Bad { coverage },
+            openpgp::Verification::Invalid {
+                signer,
+                problem,
+                coverage,
+            } => signature_problem(problem).map_or(unknown, |problem| {
+                domain::Verification::Invalid {
+                    signer,
+                    problem,
+                    coverage,
+                }
+            }),
+            openpgp::Verification::Bad { coverage } => domain::Verification::Bad { coverage },
             openpgp::Verification::UnknownKey { issuer, coverage } => {
                 domain::Verification::UnknownKey { issuer, coverage }
             }
-            _ => domain::Verification::Bad {
-                coverage: Coverage::Part,
-            },
+            _ => unknown,
         }
+    }
+
+    /// Why a signature that matches its bytes is not accepted. `None` for a problem this does
+    /// not know.
+    fn signature_problem(problem: openpgp::SignatureProblem) -> Option<domain::SignatureProblem> {
+        use domain::SignatureProblem as Problem;
+        Some(match problem {
+            openpgp::SignatureProblem::WrongType => Problem::WrongType,
+            openpgp::SignatureProblem::NoCreationTime => Problem::NoCreationTime,
+            openpgp::SignatureProblem::MadeInTheFuture => Problem::MadeInTheFuture,
+            openpgp::SignatureProblem::Expired => Problem::Expired,
+            openpgp::SignatureProblem::KeyCannotSign => Problem::KeyCannotSign,
+            openpgp::SignatureProblem::KeyNotYetValid => Problem::KeyNotYetValid,
+            openpgp::SignatureProblem::KeyExpired => Problem::KeyExpired,
+            openpgp::SignatureProblem::KeyRevoked => Problem::KeyRevoked,
+            openpgp::SignatureProblem::WeakHash => Problem::WeakHash,
+            _ => return None,
+        })
     }
 
     /// What opening an OpenPGP message's encryption found. One this does not know is unreadable.
@@ -164,7 +191,11 @@ pub mod to_domain {
             }
             smime::CertificateProblem::NotForEmail => domain::CertProblem::NotForEmail,
             smime::CertificateProblem::NotFrom { from } => domain::CertProblem::NotFrom { from },
-            smime::CertificateProblem::CriticalExtension { .. } => domain::CertProblem::Untrusted,
+            smime::CertificateProblem::CriticalExtension { extension } => {
+                domain::CertProblem::CriticalExtension {
+                    extension: extension.as_dotted().to_owned(),
+                }
+            }
             _ => domain::CertProblem::Untrusted,
         }
     }
@@ -269,6 +300,107 @@ pub mod to_domain {
             last_seen: now,
             trust: domain::KeyTrust::Unverified,
             secret: domain::SecretHeld::Absent,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::to_domain;
+    use email_crypto::openpgp::Fingerprint;
+    use email_crypto::{Coverage, openpgp};
+    use mail_domain as domain;
+
+    const SIGNER: Fingerprint = Fingerprint::V4([0xAB; 20]);
+
+    fn good(key_now: openpgp::KeyStatus) -> openpgp::Verification {
+        openpgp::Verification::Good {
+            signer: SIGNER,
+            coverage: Coverage::Whole,
+            key_now,
+        }
+    }
+
+    fn status(set: impl FnOnce(&mut openpgp::KeyStatus)) -> openpgp::KeyStatus {
+        let mut status = openpgp::KeyStatus::default();
+        set(&mut status);
+        status
+    }
+
+    #[test]
+    fn each_verdict_keeps_what_it_is() {
+        let verified = domain::KeyTrust::Verified;
+        let cases = [
+            (
+                "good, key current: the user's trust counts",
+                good(openpgp::KeyStatus::default()),
+                domain::Verification::Good {
+                    signer: SIGNER,
+                    trust: verified,
+                    coverage: Coverage::Whole,
+                },
+            ),
+            (
+                "good, key expired since: good, trust not counted",
+                good(status(|s| s.expired = true)),
+                domain::Verification::Good {
+                    signer: SIGNER,
+                    trust: domain::KeyTrust::Unverified,
+                    coverage: Coverage::Whole,
+                },
+            ),
+            (
+                "good, key revoked since",
+                good(status(|s| s.revoked = true)),
+                domain::Verification::Revoked {
+                    signer: SIGNER,
+                    coverage: Coverage::Whole,
+                },
+            ),
+            (
+                "good, a designated revoker's revocation not checked",
+                good(status(|s| s.revocation_unverified = true)),
+                domain::Verification::RevocationUnverified {
+                    signer: SIGNER,
+                    coverage: Coverage::Whole,
+                },
+            ),
+            (
+                "revoked and unchecked: revoked is the stronger fact",
+                good(status(|s| {
+                    s.revoked = true;
+                    s.revocation_unverified = true;
+                })),
+                domain::Verification::Revoked {
+                    signer: SIGNER,
+                    coverage: Coverage::Whole,
+                },
+            ),
+            (
+                "invalid keeps its signer and why",
+                openpgp::Verification::Invalid {
+                    signer: SIGNER,
+                    problem: openpgp::SignatureProblem::WeakHash,
+                    coverage: Coverage::Part,
+                },
+                domain::Verification::Invalid {
+                    signer: SIGNER,
+                    problem: domain::SignatureProblem::WeakHash,
+                    coverage: Coverage::Part,
+                },
+            ),
+            (
+                "bad stays bad",
+                openpgp::Verification::Bad {
+                    coverage: Coverage::Whole,
+                },
+                domain::Verification::Bad {
+                    coverage: Coverage::Whole,
+                },
+            ),
+        ];
+        for (case, given, want) in cases {
+            assert_eq!(to_domain::verification(given, verified), want, "{case}");
         }
     }
 }

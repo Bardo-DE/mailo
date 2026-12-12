@@ -1,0 +1,30 @@
+From: Ann <ann@example.test>
+To: bea@example.test
+Subject: Hi
+Date: Thu, 24 Sep 2026 17:00:00 +0000
+Message-ID: <built@example.test>
+MIME-Version: 1.0
+Content-Type: multipart/signed; micalg=pgp-sha256;
+ protocol="application/pgp-signature"; boundary="pgp-7a19fb2d099a9557f7c10c2efbb8b101"
+
+This is an OpenPGP/MIME signed message (RFC 4880 and 3156)
+--pgp-7a19fb2d099a9557f7c10c2efbb8b101
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 7bit
+
+Hello
+
+--pgp-7a19fb2d099a9557f7c10c2efbb8b101
+Content-Type: application/pgp-signature; name="signature.asc"
+Content-Description: OpenPGP digital signature
+Content-Disposition: attachment; filename="signature.asc"
+
+-----BEGIN PGP SIGNATURE-----
+
+wnUEABYIAB0WIQSgMwfd4Tms6BwoeumobdlQD9Q/EQUCarGB0AAKCRCobdlQD9Q/
+EThJAQCPiZHgMBtlMfaKf2NH0V/h7qngySnRYzgjCd1mhM1siQD/VJXfDbMjK4gl
+ZWCtQ0XRPQqhgeB3y8+UxBLR9bnXww4=
+=S3t1
+-----END PGP SIGNATURE-----
+
+--pgp-7a19fb2d099a9557f7c10c2efbb8b101--

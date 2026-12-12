@@ -26,6 +26,7 @@ mod live_probe;
 mod live_smtp;
 mod part_flood_ingest;
 mod pgp_learn;
+mod pgp_revokers;
 mod reparse;
 mod settling;
 mod sieve;

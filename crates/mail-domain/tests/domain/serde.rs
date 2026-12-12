@@ -1709,6 +1709,57 @@ fixtures! {
         Verification::Bad { coverage: Coverage::Part },
         Verification::UnknownKey { issuer: KeyId::from([0xAB; 8]), coverage: Coverage::Whole },
     ],
+    // The verdicts a good-looking signature can fall short with (2026-12-12): revoked since,
+    // a revocation not checked, and not accepted, with each reason.
+    "verifications_withdrawn.json" => Vec<Verification> = vec![
+        Verification::Revoked { signer: fingerprint(), coverage: Coverage::Whole },
+        Verification::RevocationUnverified { signer: fingerprint(), coverage: Coverage::Part },
+        Verification::Invalid {
+            signer: fingerprint(),
+            problem: SignatureProblem::WrongType,
+            coverage: Coverage::Whole,
+        },
+        Verification::Invalid {
+            signer: fingerprint(),
+            problem: SignatureProblem::NoCreationTime,
+            coverage: Coverage::Whole,
+        },
+        Verification::Invalid {
+            signer: fingerprint(),
+            problem: SignatureProblem::MadeInTheFuture,
+            coverage: Coverage::Whole,
+        },
+        Verification::Invalid {
+            signer: fingerprint(),
+            problem: SignatureProblem::Expired,
+            coverage: Coverage::Whole,
+        },
+        Verification::Invalid {
+            signer: fingerprint(),
+            problem: SignatureProblem::KeyCannotSign,
+            coverage: Coverage::Whole,
+        },
+        Verification::Invalid {
+            signer: fingerprint(),
+            problem: SignatureProblem::KeyNotYetValid,
+            coverage: Coverage::Whole,
+        },
+        Verification::Invalid {
+            signer: fingerprint(),
+            problem: SignatureProblem::KeyExpired,
+            coverage: Coverage::Whole,
+        },
+        Verification::Invalid {
+            signer: fingerprint(),
+            problem: SignatureProblem::KeyRevoked,
+            coverage: Coverage::Whole,
+        },
+        Verification::Invalid {
+            signer: fingerprint(),
+            problem: SignatureProblem::WeakHash,
+            coverage: Coverage::Part,
+        },
+    ],
     "encryptions.json" => Vec<Encryption> = vec![
         Encryption::NotEncrypted,
         Encryption::Decrypted,
@@ -1733,6 +1784,10 @@ fixtures! {
         expires: Some(at(30)),
         ..pgp_key()
     },
+    // A certificate with an extension marked critical that is not processed (2026-12-12).
+    "smime_cert_problem_critical.json" => Vec<CertProblem> = vec![
+        CertProblem::CriticalExtension { extension: "2.5.29.30".to_owned() },
+    ],
     "smime_verifications.json" => Vec<SmimeVerification> = vec![
         SmimeVerification::NoSignature,
         SmimeVerification::Good { signer: cert_fingerprint(), coverage: Coverage::Whole },

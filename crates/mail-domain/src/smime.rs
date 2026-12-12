@@ -179,6 +179,10 @@ pub enum CertProblem {
     NotForEmail,
     /// It does not name the address the message is from.
     NotFrom { from: String },
+    /// It, or an issuer in its chain, has an extension marked critical that this client does not
+    /// process, which RFC 5280 section 4.2 says to reject it for. `extension` is its object
+    /// identifier, dotted.
+    CriticalExtension { extension: String },
 }
 
 /// Why a signature does not hold at all.

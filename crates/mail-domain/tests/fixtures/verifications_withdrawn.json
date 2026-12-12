@@ -1,0 +1,88 @@
+[
+  {
+    "kind": "revoked",
+    "v": {
+      "signer": "0123456789ABCDEF0123456789ABCDEF01234567",
+      "coverage": "whole"
+    }
+  },
+  {
+    "kind": "revocation_unverified",
+    "v": {
+      "signer": "0123456789ABCDEF0123456789ABCDEF01234567",
+      "coverage": "part"
+    }
+  },
+  {
+    "kind": "invalid",
+    "v": {
+      "signer": "0123456789ABCDEF0123456789ABCDEF01234567",
+      "problem": "wrong_type",
+      "coverage": "whole"
+    }
+  },
+  {
+    "kind": "invalid",
+    "v": {
+      "signer": "0123456789ABCDEF0123456789ABCDEF01234567",
+      "problem": "no_creation_time",
+      "coverage": "whole"
+    }
+  },
+  {
+    "kind": "invalid",
+    "v": {
+      "signer": "0123456789ABCDEF0123456789ABCDEF01234567",
+      "problem": "made_in_the_future",
+      "coverage": "whole"
+    }
+  },
+  {
+    "kind": "invalid",
+    "v": {
+      "signer": "0123456789ABCDEF0123456789ABCDEF01234567",
+      "problem": "expired",
+      "coverage": "whole"
+    }
+  },
+  {
+    "kind": "invalid",
+    "v": {
+      "signer": "0123456789ABCDEF0123456789ABCDEF01234567",
+      "problem": "key_cannot_sign",
+      "coverage": "whole"
+    }
+  },
+  {
+    "kind": "invalid",
+    "v": {
+      "signer": "0123456789ABCDEF0123456789ABCDEF01234567",
+      "problem": "key_not_yet_valid",
+      "coverage": "whole"
+    }
+  },
+  {
+    "kind": "invalid",
+    "v": {
+      "signer": "0123456789ABCDEF0123456789ABCDEF01234567",
+      "problem": "key_expired",
+      "coverage": "whole"
+    }
+  },
+  {
+    "kind": "invalid",
+    "v": {
+      "signer": "0123456789ABCDEF0123456789ABCDEF01234567",
+      "problem": "key_revoked",
+      "coverage": "whole"
+    }
+  },
+  {
+    "kind": "invalid",
+    "v": {
+      "signer": "0123456789ABCDEF0123456789ABCDEF01234567",
+      "problem": "weak_hash",
+      "coverage": "part"
+    }
+  }
+]

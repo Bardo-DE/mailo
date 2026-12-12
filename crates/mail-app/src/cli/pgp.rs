@@ -310,11 +310,7 @@ pub fn describe(protected: &Protected) -> String {
             trust,
             coverage,
         } => {
-            let who = protected
-                .signer
-                .as_ref()
-                .and_then(|k| k.emails.first().cloned())
-                .unwrap_or_default();
+            let who = who(protected);
             let trust = match trust {
                 KeyTrust::Verified => "verified",
                 KeyTrust::Unverified => "not verified by you",
@@ -324,6 +320,28 @@ pub fn describe(protected: &Protected) -> String {
                 part(coverage)
             ));
         }
+        Verification::Revoked { signer, coverage } => out.push_str(&format!(
+            "    REVOKED KEY: signed by {} ({signer}), whose key has since been revoked; whoever \
+             holds it now may have signed this{}\n",
+            who(protected),
+            part(coverage)
+        )),
+        Verification::RevocationUnverified { signer, coverage } => out.push_str(&format!(
+            "    signed by {} ({signer}), whose key may be revoked: its designated revoker \
+             revoked it, and that key is not here to check{}\n",
+            who(protected),
+            part(coverage)
+        )),
+        Verification::Invalid {
+            signer,
+            problem,
+            coverage,
+        } => out.push_str(&format!(
+            "    signature by {} ({signer}) not accepted: {}{}\n",
+            who(protected),
+            not_accepted(*problem),
+            part(coverage)
+        )),
         Verification::Bad { coverage } => out.push_str(&format!(
             "    BAD SIGNATURE: the message was changed after it was signed, or the signature is \
              forged{}\n",
@@ -336,6 +354,30 @@ pub fn describe(protected: &Protected) -> String {
         )),
     }
     out
+}
+
+/// Who signed, as the key held for the signer names them: its first address, or nothing.
+fn who(protected: &Protected) -> String {
+    protected
+        .signer
+        .as_ref()
+        .and_then(|k| k.emails.first().cloned())
+        .unwrap_or_default()
+}
+
+/// Why a signature that matches the message is not accepted.
+fn not_accepted(problem: SignatureProblem) -> &'static str {
+    match problem {
+        SignatureProblem::WrongType => "it is not a signature over a message",
+        SignatureProblem::NoCreationTime => "it states no time it was made",
+        SignatureProblem::MadeInTheFuture => "it says it was made in the future",
+        SignatureProblem::Expired => "the signature has expired",
+        SignatureProblem::KeyCannotSign => "the key is not one for signing",
+        SignatureProblem::KeyNotYetValid => "the key did not exist yet when it was made",
+        SignatureProblem::KeyExpired => "the key had expired when it was made",
+        SignatureProblem::KeyRevoked => "the key had been revoked when it was made",
+        SignatureProblem::WeakHash => "it uses a hash too weak to trust",
+    }
 }
 
 /// What `mailo pgp lookup` says about the answer from `address`'s domain.

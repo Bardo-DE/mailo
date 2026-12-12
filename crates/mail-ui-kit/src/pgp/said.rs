@@ -50,6 +50,29 @@ fn partly(coverage: Option<Coverage>, out: &mut Vec<Said>) {
     }
 }
 
+/// Who made an OpenPGP signature, as the key held for it names them.
+fn signer_name(protected: &mail_core::client::pgp::Protected) -> String {
+    protected
+        .signer
+        .as_ref()
+        .map_or_else(|| words::A_KEY_YOU_HOLD.to_owned(), who)
+}
+
+/// Why a signature that matches the message is not accepted, in words.
+fn not_accepted(problem: SignatureProblem) -> &'static str {
+    match problem {
+        SignatureProblem::WrongType => words::WRONG_TYPE,
+        SignatureProblem::NoCreationTime => words::NO_CREATION_TIME,
+        SignatureProblem::MadeInTheFuture => words::MADE_IN_THE_FUTURE,
+        SignatureProblem::Expired => words::SIGNATURE_EXPIRED,
+        SignatureProblem::KeyCannotSign => words::KEY_CANNOT_SIGN,
+        SignatureProblem::KeyNotYetValid => words::KEY_NOT_YET_VALID,
+        SignatureProblem::KeyExpired => words::KEY_EXPIRED,
+        SignatureProblem::KeyRevoked => words::KEY_REVOKED,
+        SignatureProblem::WeakHash => words::WEAK_HASH,
+    }
+}
+
 /// What the reader says about an OpenPGP message.
 pub fn said(protected: &mail_core::client::pgp::Protected) -> Vec<Said> {
     let mut out = Vec::new();
@@ -73,10 +96,7 @@ pub fn said(protected: &mail_core::client::pgp::Protected) -> Vec<Said> {
             trust,
             coverage,
         } => {
-            let name = protected
-                .signer
-                .as_ref()
-                .map_or_else(|| words::A_KEY_YOU_HOLD.to_owned(), who);
+            let name = signer_name(protected);
             let trust = match trust {
                 KeyTrust::Verified => words::VERIFIED_BY_YOU,
                 KeyTrust::Unverified => words::NOT_VERIFIED_BY_YOU,
@@ -84,6 +104,41 @@ pub fn said(protected: &mail_core::client::pgp::Protected) -> Vec<Said> {
             out.push(line(
                 Tone::Good,
                 words::good_signature(&name, &short(*signer), trust),
+            ));
+            Some(*coverage)
+        }
+        Verification::Revoked { signer, coverage } => {
+            out.push(line(
+                Tone::Bad,
+                words::revoked_signature(&signer_name(protected), &short(*signer)),
+            ));
+            Some(*coverage)
+        }
+        Verification::RevocationUnverified { signer, coverage } => {
+            out.push(line(
+                Tone::Warn,
+                words::revocation_unverified(&signer_name(protected), &short(*signer)),
+            ));
+            Some(*coverage)
+        }
+        Verification::Invalid {
+            signer,
+            problem,
+            coverage,
+        } => {
+            // A key revoked before it signed is the one a thief would use: as loud as a forgery.
+            let tone = if *problem == SignatureProblem::KeyRevoked {
+                Tone::Bad
+            } else {
+                Tone::Warn
+            };
+            out.push(line(
+                tone,
+                words::invalid_signature(
+                    &signer_name(protected),
+                    &short(*signer),
+                    not_accepted(*problem),
+                ),
             ));
             Some(*coverage)
         }
@@ -190,6 +245,7 @@ pub fn doubt(problem: &CertProblem) -> String {
         CertProblem::NotForEmail => words::NOT_FOR_EMAIL.to_owned(),
         CertProblem::NotFrom { from } if from.is_empty() => words::NO_SENDER.to_owned(),
         CertProblem::NotFrom { from } => words::for_someone_else(from),
+        CertProblem::CriticalExtension { extension } => words::critical_extension(extension),
     }
 }
 

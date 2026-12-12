@@ -354,6 +354,10 @@ fn problem(problem: &CertProblem) -> String {
             not_before.strftime("%Y-%m-%d")
         ),
         CertProblem::NotForEmail => "its certificate isn't for signing mail".to_owned(),
+        CertProblem::CriticalExtension { extension } => format!(
+            "a certificate in it has an extension marked critical that mailo does not check \
+             ({extension}), so it is not believed"
+        ),
         CertProblem::NotFrom { from } if from.is_empty() => {
             "the message names no sender to check the certificate against".to_owned()
         }

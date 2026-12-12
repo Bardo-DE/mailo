@@ -222,10 +222,56 @@ pub enum Verification {
         trust: KeyTrust,
         coverage: Coverage,
     },
+    /// Signed by the key named, the signed bytes are the bytes here, and the signer's key has
+    /// been revoked since: a key is revoked when it is lost or stolen, so whoever holds it now
+    /// may have made this.
+    Revoked {
+        signer: Fingerprint,
+        coverage: Coverage,
+    },
+    /// Signed by the key named, the signed bytes are the bytes here, and a revocation of the key
+    /// by the key it names as its designated revoker is there, which could not be checked: the
+    /// revoker's key is not held. The key may be revoked.
+    RevocationUnverified {
+        signer: Fingerprint,
+        coverage: Coverage,
+    },
+    /// The signature matches the bytes and the key named, and is still not accepted.
+    Invalid {
+        signer: Fingerprint,
+        problem: SignatureProblem,
+        coverage: Coverage,
+    },
     /// A signature is there, and it does not match the bytes — or the key it claims.
     Bad { coverage: Coverage },
     /// Signed by a key this client does not hold, so nothing can be said either way.
     UnknownKey { issuer: KeyId, coverage: Coverage },
+}
+
+/// Why a signature that matches its bytes is not accepted: something about the signature,
+/// checked at the reader's clock, or about the key that made it, checked at the moment the
+/// signature says it was made (RFC 9580 section 5.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SignatureProblem {
+    /// It is not a signature over a document (its type is not binary or text).
+    WrongType,
+    /// It states no creation time, so no time can be checked.
+    NoCreationTime,
+    /// It says it was made more than a day after now.
+    MadeInTheFuture,
+    /// The signature's own expiration time has passed.
+    Expired,
+    /// The key that made it is not one for signing.
+    KeyCannotSign,
+    /// The key that made it did not exist yet at the signature's time.
+    KeyNotYetValid,
+    /// The key that made it had expired by the signature's time.
+    KeyExpired,
+    /// The key that made it was revoked by the signature's time.
+    KeyRevoked,
+    /// Made with a hash too weak to mean anything: MD5, RIPEMD-160, or SHA-1 after 2020.
+    WeakHash,
 }
 
 /// What opening a message's encryption found.

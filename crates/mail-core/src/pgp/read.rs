@@ -141,8 +141,25 @@ fn opened(
             }
         }
     }
+    // A revocation by the signer's designated revoker is checked with the revoker's key, which
+    // the message does not name; when one is waiting, the message is checked again with every
+    // key held, so a revoker the user has is used. Rare, so the whole keyring is fine.
+    if let openpgp::Verification::Good { key_now, .. } = &opened.verification
+        && key_now.revocation_unverified
+    {
+        let issuer_certs = std::mem::take(&mut keys.public);
+        keys.public = every_cert(store)?;
+        keys.public.extend(issuer_certs);
+        if let Some(again) = openpgp::open(message, &keys, &limits)
+            .or_log("a message's OpenPGP could not be read again with the keys held")
+            .flatten()
+        {
+            opened = again;
+        }
+    }
     let signer = match &opened.verification {
-        openpgp::Verification::Good { signer, .. } => store.pgp_key(*signer)?,
+        openpgp::Verification::Good { signer, .. }
+        | openpgp::Verification::Invalid { signer, .. } => store.pgp_key(*signer)?,
         _ => None,
     };
     let readable = matches!(
@@ -209,6 +226,16 @@ fn secrets_for(
     held.iter()
         .map(|key| unlocking(store, secrets, key, ask))
         .collect()
+}
+
+/// Every public key held.
+fn every_cert(store: &SqliteStore) -> Result<Vec<PublicKey>, PgpError> {
+    Ok(store
+        .pgp_keys()?
+        .into_iter()
+        // a key that does not parse revokes nothing
+        .filter_map(|key| PublicKey::from_bytes(&key.key, &reading::crypto()).ok())
+        .collect())
 }
 
 fn certs_for(store: &SqliteStore, issuer: KeyId) -> Result<Vec<PublicKey>, PgpError> {

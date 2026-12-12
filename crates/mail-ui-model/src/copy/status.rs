@@ -262,6 +262,31 @@ pub mod protection {
     }
     pub const BAD_SIGNATURE: &str =
         "Bad signature: the message changed after signing, or the signature is forged";
+    /// A signature that matches the message, by a key whose owner has since revoked it.
+    pub fn revoked_signature(name: &str, key: &str) -> String {
+        format!(
+            "Signature by {name} · {key}, whose key has since been revoked: the message is unchanged, but whoever holds that key now may have signed it"
+        )
+    }
+    /// A signature that matches the message, by a key that may be revoked.
+    pub fn revocation_unverified(name: &str, key: &str) -> String {
+        format!(
+            "Signature by {name} · {key}, whose key may have been revoked: the key it names to revoke it has done so, and you don’t have that key to check"
+        )
+    }
+    /// A signature that matches the message and is not accepted; `why` is one of the reasons below.
+    pub fn invalid_signature(name: &str, key: &str, why: &str) -> String {
+        format!("Signature by {name} · {key} isn’t accepted: {why}")
+    }
+    pub const WRONG_TYPE: &str = "it isn’t a signature over a message";
+    pub const NO_CREATION_TIME: &str = "it doesn’t say when it was made";
+    pub const MADE_IN_THE_FUTURE: &str = "it says it was made in the future";
+    pub const SIGNATURE_EXPIRED: &str = "the signature has expired";
+    pub const KEY_CANNOT_SIGN: &str = "the key isn’t one for signing";
+    pub const KEY_NOT_YET_VALID: &str = "the key didn’t exist yet when it was made";
+    pub const KEY_EXPIRED: &str = "the key had expired when it was made";
+    pub const KEY_REVOKED: &str = "the key had been revoked when it was made";
+    pub const WEAK_HASH: &str = "it uses a hash too weak to trust";
     pub fn signed_by_key_not_held(key: &str) -> String {
         format!("Signed by key {key}, which you don’t have")
     }
@@ -306,6 +331,12 @@ pub mod protection {
     // One thing wrong with the certificate behind a signature that matches.
     pub const UNTRUSTED: &str = "Untrusted: no authority you trust issued its certificate, so anyone could have made it. \
                                  Trust it in Other Keys (Settings › Accounts) only after checking with its owner";
+    /// `extension` is the extension's object identifier, dotted.
+    pub fn critical_extension(extension: &str) -> String {
+        format!(
+            "Its certificate has an extension marked critical that Mail doesn’t check ({extension}), so it isn’t believed"
+        )
+    }
     pub fn expired(on: &str) -> String {
         format!(
             "Expired: a certificate in its chain stopped being valid on {on}, before the message was signed"

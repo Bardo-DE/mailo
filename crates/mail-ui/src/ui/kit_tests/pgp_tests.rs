@@ -449,6 +449,76 @@ fn every_verdict_is_said_in_words_and_a_bad_one_is_unmissable() {
             ],
         ),
         (
+            "revoked since",
+            protected(
+                Encryption::NotEncrypted,
+                Verification::Revoked {
+                    signer: signer.fingerprint,
+                    coverage: Coverage::Whole,
+                },
+            ),
+            vec![
+                line(Tone::Plain, "Not encrypted"),
+                line(
+                    Tone::Bad,
+                    "Signature by Bea <bea@example.test> · ABAB ABAB ABAB ABAB, whose key has since been revoked: the message is unchanged, but whoever holds that key now may have signed it",
+                ),
+            ],
+        ),
+        (
+            "revocation not checked",
+            protected(
+                Encryption::NotEncrypted,
+                Verification::RevocationUnverified {
+                    signer: signer.fingerprint,
+                    coverage: Coverage::Whole,
+                },
+            ),
+            vec![
+                line(Tone::Plain, "Not encrypted"),
+                line(
+                    Tone::Warn,
+                    "Signature by Bea <bea@example.test> · ABAB ABAB ABAB ABAB, whose key may have been revoked: the key it names to revoke it has done so, and you don’t have that key to check",
+                ),
+            ],
+        ),
+        (
+            "not accepted: weak hash",
+            protected(
+                Encryption::NotEncrypted,
+                Verification::Invalid {
+                    signer: signer.fingerprint,
+                    problem: SignatureProblem::WeakHash,
+                    coverage: Coverage::Whole,
+                },
+            ),
+            vec![
+                line(Tone::Plain, "Not encrypted"),
+                line(
+                    Tone::Warn,
+                    "Signature by Bea <bea@example.test> · ABAB ABAB ABAB ABAB isn’t accepted: it uses a hash too weak to trust",
+                ),
+            ],
+        ),
+        (
+            "not accepted: key revoked before it signed",
+            protected(
+                Encryption::NotEncrypted,
+                Verification::Invalid {
+                    signer: signer.fingerprint,
+                    problem: SignatureProblem::KeyRevoked,
+                    coverage: Coverage::Whole,
+                },
+            ),
+            vec![
+                line(Tone::Plain, "Not encrypted"),
+                line(
+                    Tone::Bad,
+                    "Signature by Bea <bea@example.test> · ABAB ABAB ABAB ABAB isn’t accepted: the key had been revoked when it was made",
+                ),
+            ],
+        ),
+        (
             "unknown key, part signed",
             protected(
                 Encryption::NotEncrypted,
