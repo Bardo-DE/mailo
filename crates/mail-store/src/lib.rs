@@ -7,10 +7,8 @@ pub mod binned;
 mod blob;
 pub mod changes;
 pub mod contact;
-mod dispatch;
 pub mod error;
 mod file;
-mod filing;
 mod follow_up;
 mod graph_push;
 mod history;
@@ -26,9 +24,7 @@ pub mod migrate;
 #[cfg(not(feature = "testing"))]
 mod migrate;
 mod offline;
-mod opened;
 mod passes;
-mod pending;
 mod pgp;
 mod prefix;
 mod remote_row;
@@ -40,22 +36,23 @@ mod term;
 #[cfg(feature = "testing")]
 pub mod testing;
 
-pub use account::{AccountPrefs, NewAccount, StoredAccount, Syncing, with_picks};
+pub use account::{AccountPrefs, NewAccount, StoredAccount, Syncing};
 pub use blob::Blobs;
 pub use changes::{Committed, Generation, Topics, Wake};
 pub use contact::{
     AddressBook, BookCard, CardId, Contact, Edit, Group, GroupHome, GroupId, Kind, Origin,
     PersonCard, Tally, Vip,
 };
-pub use dispatch::{PASSES_TO_FIND, SYNCS_TO_FIND};
 pub use file::write_atomic;
 pub use follow_up::FollowUpHold;
 pub use graph_push::{GraphPush, Registered, Subscribed};
 pub use history::SenderRecord;
+pub use mail_logic::accounts::with_picks;
+pub use mail_logic::dispatch::{Dispatch, PASSES_TO_FIND, SYNCS_TO_FIND};
+pub use mail_logic::history::KEPT as OPENED_KEPT;
 #[cfg(any(test, feature = "testing"))]
 pub use memory::MemoryStore;
 pub use offline::{Offline, RemotePart};
-pub use opened::OPENED_KEPT;
 pub use passes::{PassFailed, Passes};
 pub use sql::{SqlFilter, SqlValue, compile};
 pub use sqlite::{BlobsSwept, Checkpoint, SqliteStore};
@@ -98,31 +95,6 @@ pub struct OutboxEntry {
     pub forward: Option<mail_domain::UndoId>,
     pub attempts: u32,
     pub next_attempt: Timestamp,
-}
-
-/// What a queued operation asks of the server at the moment it is sent.
-///
-/// Its messages' server addresses are looked up then, not when it was queued: an earlier
-/// operation may have moved a message since, and the address it was queued with names where the
-/// message was.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Dispatch {
-    /// Send this: the queued operation, pointed at where its messages are now.
-    Send(ProtoOp),
-    /// Not yet. A message it names is held here at no server address — moved by a server that
-    /// did not say where to — or an earlier queued operation on one of its messages is waiting.
-    /// Left queued as it is, its attempts and its next attempt untouched, so the pass after the
-    /// sync that finds the message sends it; it is not a failure and costs no backoff. Also the
-    /// answer for an entry no longer queued, for which there is equally nothing to send.
-    Wait,
-    /// Nothing to send: every message it named has gone from this client. Settle it
-    /// [`Settle::Ok`], which drops it.
-    Moot,
-    /// Given up: a message it names has waited as [`Dispatch::Wait`] through the syncs that
-    /// should have found it ([`SYNCS_TO_FIND`], [`PASSES_TO_FIND`]). Settle it
-    /// [`Settle::Failed`] with [`Retry::Fatal`] and this reason, in words for the user: its undo
-    /// puts back what the server has, and the rest of the queue is no longer held behind it.
-    Lost(String),
 }
 
 /// How a queued operation finished.

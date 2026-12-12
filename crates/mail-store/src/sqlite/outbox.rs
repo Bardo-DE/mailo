@@ -8,29 +8,16 @@
 use super::SqliteStore;
 use super::row::{from_time, json, to_json};
 use crate::changes::Topics;
-use crate::dispatch::{Answered, Place};
 use crate::{Dispatch, OutboxEntry, Settle, StoreError};
-use jiff::{SignedDuration, Timestamp};
+use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::{
     FolderWork, MessageId, OutboxId, Patch, ProtoOp, RemoteIntent, RemoteRef, Retry,
 };
+use mail_logic::dispatch::{Answered, Place};
+use mail_logic::outbox;
 use rusqlite::{OptionalExtension, params};
-
-/// The wait before retrying an operation that has failed `attempts` times before this failure:
-/// 1s, 2s, 4s … capped at an hour.
-///
-/// Capped rather than unbounded because the common cause is a laptop lid, and a user who opens
-/// it after a long flight should not wait a day for their mail. The memory store uses it too.
-pub(crate) fn backoff(attempts: u32) -> SignedDuration {
-    let wait = mail_domain::retry::backoff(
-        attempts.saturating_add(1),
-        std::time::Duration::from_secs(1),
-        std::time::Duration::from_secs(3600),
-    );
-    SignedDuration::try_from(wait).unwrap_or(SignedDuration::MAX)
-}
 
 impl SqliteStore {
     /// Every way the server can address these messages.
@@ -123,7 +110,7 @@ impl SqliteStore {
         // `remote_map` lookup and must not be dropped by the "no remote address" rule below.
         // Nor does folder work, which names mailboxes rather than messages, nor an upload, whose
         // bytes are the new message, nor a draft's copy, found on the server by its Message-ID.
-        if let Some(op) = crate::dispatch::unaddressed(intent) {
+        if let Some(op) = mail_logic::dispatch::unaddressed(intent) {
             return Ok(Some(op));
         }
         let messages = match intent {
@@ -221,7 +208,7 @@ impl SqliteStore {
         let Some(op) = self.resolve_intent(account.clone(), &intent)? else {
             return Ok(None);
         };
-        let messages = crate::dispatch::addressed(&intent, &|m: MessageId| {
+        let messages = mail_logic::dispatch::addressed::<StoreError>(&intent, &|m: MessageId| {
             Ok(!self.refs_for(account.clone(), &[m])?.is_empty()
                 || self.is_unplaced(account.clone(), m)?)
         })?;
@@ -237,7 +224,7 @@ impl SqliteStore {
         // A new upload takes over the place of the one it replaces in the backoff too: a server
         // that refuses them is not asked again at every autosave.
         let (mut attempts, mut next_attempt) = (0_u32, now);
-        if let Some(draft) = crate::dispatch::draft_copy_of(&intent) {
+        if let Some(draft) = mail_logic::dispatch::draft_copy_of(&intent) {
             let stale: Vec<(i64, u32, String)> = {
                 let db = self.connection();
                 let mut stmt = db.prepare(
@@ -287,7 +274,7 @@ impl SqliteStore {
                 }
             }
         }
-        for (message, changes) in crate::pending::pending_of(&intent) {
+        for (message, changes) in mail_logic::pending::pending_of(&intent) {
             if changes.is_empty() {
                 continue;
             }
@@ -335,8 +322,11 @@ impl SqliteStore {
         for (id, op, undo, attempts, next, messages, forward) in rows {
             let queued: ProtoOp = json("ProtoOp", &op)?;
             // Where it would go now. One that would wait is listed as it was queued.
-            let op = match crate::dispatch::own(queued.clone(), &messages_from(messages)?, &lookup)?
-            {
+            let op = match mail_logic::dispatch::own(
+                queued.clone(),
+                &messages_from(messages)?,
+                &lookup,
+            )? {
                 Dispatch::Send(op) => op,
                 Dispatch::Wait | Dispatch::Moot | Dispatch::Lost(_) => queued,
             };
@@ -387,7 +377,7 @@ impl SqliteStore {
             earlier
         };
         let lookup = |m: MessageId| self.addresses_now(account.clone(), m);
-        crate::dispatch::in_queue(
+        mail_logic::dispatch::in_queue(
             &earlier,
             json("ProtoOp", &op)?,
             &messages_from(messages)?,
@@ -485,13 +475,7 @@ impl SqliteStore {
                         params![id.as_i64()],
                         |r| r.get(0),
                     )?;
-                    let floor = match retry {
-                        Retry::After(d) => {
-                            SignedDuration::try_from(d).unwrap_or(SignedDuration::ZERO)
-                        }
-                        _ => SignedDuration::ZERO,
-                    };
-                    let wait = backoff(attempts as u32).max(floor);
+                    let wait = outbox::retry_wait(&retry, attempts as u32);
                     self.connection().execute(
                         "UPDATE outbox SET attempts = attempts + 1, next_attempt = ?2,
                              last_error = ?3 WHERE id = ?1",
@@ -504,11 +488,7 @@ impl SqliteStore {
                     // and let the runtime surface the reauth prompt.
                     self.connection().execute(
                         "UPDATE outbox SET next_attempt = ?2, last_error = ?3 WHERE id = ?1",
-                        params![
-                            id.as_i64(),
-                            from_time(now + SignedDuration::from_hours(24)),
-                            reason
-                        ],
+                        params![id.as_i64(), from_time(now + outbox::park()), reason],
                     )?;
                 }
                 // The server will refuse this forever. Undo the optimistic local change, or the

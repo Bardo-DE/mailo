@@ -1,16 +1,16 @@
-//! The address book in SQLite. The rules are `crate::contact::learn`'s; this is rows.
+//! The address book in SQLite. The rules are `mail_logic::contact::learn`'s; this is rows.
 
 use super::SqliteStore;
 use super::row::{from_time, json, time, to_json, uuid};
 use crate::StoreError;
 use crate::changes::Topics;
-use crate::contact::learn::{self, Event, NameRank, Needle, Row, Seen};
 use crate::contact::ledger::{self, Ledger};
 use crate::contact::{AddressBook, Contact, Origin, Tally};
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::{Address, BlobId, DraftId, MailboxRole, Message, MessageId, SendState};
+use mail_logic::contact::learn::{self, Event, NameRank, Needle, Row, Seen};
 use rusqlite::{Connection, OptionalExtension, params};
 
 const COLUMNS: &str = "address, name, name_rank, name_at, written_count, written_last, \

@@ -233,7 +233,7 @@ impl SqliteStore {
         while let Some(row) = rows.next()? {
             out.push(self.read_summary(row)?);
         }
-        Ok(crate::follow_up::in_due_order(out))
+        Ok(mail_logic::follow_up::in_due_order(out))
     }
 
     pub(super) fn load_thread(&self, id: ThreadId) -> Result<Thread, StoreError> {

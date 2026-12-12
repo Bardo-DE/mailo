@@ -11,7 +11,7 @@ impl Inner {
             let last = self.opened.entry(thread).or_insert(at);
             *last = (*last).max(at);
         }
-        let cutoff = crate::opened::cutoff(at);
+        let cutoff = mail_logic::history::cutoff(at);
         self.opened.retain(|_, opened| *opened >= cutoff);
     }
 

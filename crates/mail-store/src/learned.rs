@@ -1,14 +1,14 @@
 //! What arriving mail taught about keys, kept under the rules for keeping it.
 //!
-//! The decision is made against what is held at the moment of writing, so it is made inside the
-//! transaction the message is written in, by the one function here, over whichever store holds
-//! the rows ([`Held`]).
+//! The decision ([`mail_logic::keys`]) is made against what is held at the moment of writing, so
+//! it is read and written inside the transaction the message is written in, by the one function
+//! here, over whichever store holds the rows ([`Held`]).
 
 use crate::StoreError;
 use email_crypto::openpgp::Fingerprint;
 use email_crypto::smime;
-use mail_domain::autocrypt;
 use mail_domain::{AutocryptPeer, PgpKey, SmimeCert, Taught};
+use mail_logic::keys;
 
 /// The key rows a lesson reads and writes.
 pub(crate) trait Held {
@@ -23,31 +23,20 @@ pub(crate) trait Held {
     fn put_smime_cert(&mut self, cert: SmimeCert) -> Result<SmimeCert, StoreError>;
 }
 
-/// Keep what `taught` says, and whether that changed the keys or certificates held: a key not
-/// held before, or one held with other bytes or addresses. Seeing a key again that is already
-/// held, byte for byte, changes nothing.
+/// Keep what `taught` says, and whether that changed the keys or certificates held. What is
+/// written is [`mail_logic::keys`]'s decision.
 pub(crate) fn learn(held: &mut impl Held, taught: &Taught) -> Result<bool, StoreError> {
     match taught {
         Taught::Autocrypt { sighting, key } => {
             let before = held.autocrypt_peer(&sighting.address)?;
-            // A stranger who sent no header leaves no state.
-            if before.is_none() && sighting.header.is_none() {
-                return Ok(false);
-            }
-            let after = autocrypt::update(before.clone(), sighting);
+            let lesson = keys::autocrypt(before.as_ref(), sighting, key.as_ref());
             let mut changed = false;
-            // The key is kept only when the rules took this header as the newest.
-            if let (Some(key), Some(peer), Some((fingerprint, _))) = (key, &after, &sighting.header)
-                && peer.autocrypt_timestamp == Some(sighting.at)
-                && peer.key == Some(*fingerprint)
-            {
+            if let Some(key) = lesson.key {
                 let was = held.pgp_key(key.fingerprint)?;
-                let now = held.put_pgp_key(key.clone())?;
-                changed = was.is_none_or(|was| was.key != now.key || was.emails != now.emails);
+                let now = held.put_pgp_key(key)?;
+                changed = keys::key_changed(was.as_ref(), &now);
             }
-            if let Some(peer) = after
-                && Some(&peer) != before.as_ref()
-            {
+            if let Some(peer) = lesson.peer {
                 held.put_autocrypt_peer(&peer)?;
             }
             Ok(changed)
@@ -55,7 +44,7 @@ pub(crate) fn learn(held: &mut impl Held, taught: &Taught) -> Result<bool, Store
         Taught::Signer(cert) => {
             let was = held.smime_cert(cert.fingerprint)?;
             let now = held.put_smime_cert(cert.clone())?;
-            Ok(was.is_none_or(|was| was.chain != now.chain || was.emails != now.emails))
+            Ok(keys::cert_changed(was.as_ref(), &now))
         }
     }
 }

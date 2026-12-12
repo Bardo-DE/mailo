@@ -3,8 +3,8 @@
 
 use super::Inner;
 use crate::StoreError;
-use crate::contact::learn;
 use crate::contact::vip::{Vip, listed};
+use mail_logic::contact::learn;
 
 impl Inner {
     pub(super) fn every_vip(&self) -> Vec<Vip> {

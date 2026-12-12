@@ -4,8 +4,8 @@
 use super::SqliteStore;
 use crate::StoreError;
 use crate::changes::Topics;
-use crate::contact::learn;
 use crate::contact::vip::{Vip, listed};
+use mail_logic::contact::learn;
 use rusqlite::params;
 
 impl SqliteStore {

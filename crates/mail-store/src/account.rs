@@ -6,9 +6,7 @@
 use crate::StoreError;
 use jiff::Timestamp;
 use mail_domain::AccountId;
-use mail_domain::{
-    AccountCaps, AccountPlan, ArchiveMeans, FolderRoles, Identity, MailboxRole, ServerLabels,
-};
+use mail_domain::{AccountCaps, AccountPlan, Identity, MailboxRole};
 
 /// One account as it is stored.
 ///
@@ -65,29 +63,9 @@ pub struct AccountPrefs {
 }
 
 impl AccountPrefs {
-    /// `caps` as the person has them: the folders they picked laid over the roles the server
-    /// was observed to give ([`with_picks`]), and labels kept as keywords only if they said to.
+    /// `caps` as the person has them: their folder picks laid over the roles the server was
+    /// observed to give, and labels kept as keywords only if they said to.
     pub fn over(&self, caps: AccountCaps) -> AccountCaps {
-        let mut caps = with_picks(caps, &self.folders);
-        if caps.labels == ServerLabels::Keywords && !self.keep_labels {
-            caps.labels = ServerLabels::LocalOnly;
-        }
-        caps
+        mail_logic::accounts::as_chosen(caps, &self.folders, self.keep_labels)
     }
-}
-
-/// `caps` with the folders the person picked laid over the roles the server was observed to
-/// give: each picked role is that folder's alone, and the folder plays no other. An archive
-/// folder picked is also where archiving moves mail, on a server that archives by moving it.
-pub fn with_picks(mut caps: AccountCaps, picks: &[(MailboxRole, String)]) -> AccountCaps {
-    let mut roles = caps.folders.0;
-    for (role, path) in picks {
-        roles.retain(|(had, played)| had != path && played != role);
-        roles.push((path.clone(), *role));
-        if *role == MailboxRole::Archive && matches!(caps.archive, ArchiveMeans::MoveToFolder(_)) {
-            caps.archive = ArchiveMeans::MoveToFolder(path.clone());
-        }
-    }
-    caps.folders = FolderRoles(roles);
-    caps
 }

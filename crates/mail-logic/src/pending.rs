@@ -1,4 +1,4 @@
-//! The local changes a [`RemoteIntent`] stands for, shared by both stores.
+//! The local changes a [`RemoteIntent`] stands for.
 
 use mail_domain::{Change, Membership, MessageId, RemoteIntent};
 
@@ -7,7 +7,7 @@ use mail_domain::{Change, Membership, MessageId, RemoteIntent};
 /// Derived from the intent rather than taken from the caller's forward patch, because the
 /// intent is exactly "what the server is being asked to do" — which is precisely what has
 /// to be re-layered on top of server truth until the server agrees.
-pub(crate) fn pending_of(intent: &RemoteIntent) -> Vec<(MessageId, Vec<Change>)> {
+pub fn pending_of(intent: &RemoteIntent) -> Vec<(MessageId, Vec<Change>)> {
     match intent {
         RemoteIntent::SetFlags {
             messages,

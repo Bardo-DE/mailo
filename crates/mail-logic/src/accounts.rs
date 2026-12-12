@@ -8,8 +8,41 @@
 
 use crate::{junk, offline};
 use mail_domain::AccountId;
-use mail_domain::{AccountCaps, AccountPlan, AuthPlan, WatchMode};
+use mail_domain::{
+    AccountCaps, AccountPlan, ArchiveMeans, AuthPlan, FolderRoles, MailboxRole, ServerLabels,
+    WatchMode,
+};
 use std::time::Duration;
+
+/// `caps` with the folders the person picked laid over the roles the server was observed to
+/// give: each picked role is that folder's alone, and the folder plays no other. An archive
+/// folder picked is also where archiving moves mail, on a server that archives by moving it.
+pub fn with_picks(mut caps: AccountCaps, picks: &[(MailboxRole, String)]) -> AccountCaps {
+    let mut roles = caps.folders.0;
+    for (role, path) in picks {
+        roles.retain(|(had, played)| had != path && played != role);
+        roles.push((path.clone(), *role));
+        if *role == MailboxRole::Archive && matches!(caps.archive, ArchiveMeans::MoveToFolder(_)) {
+            caps.archive = ArchiveMeans::MoveToFolder(path.clone());
+        }
+    }
+    caps.folders = FolderRoles(roles);
+    caps
+}
+
+/// `caps` as the person has them: their folder `picks` laid over the roles the server was
+/// observed to give ([`with_picks`]), and labels kept as keywords only if they said to.
+pub fn as_chosen(
+    caps: AccountCaps,
+    picks: &[(MailboxRole, String)],
+    keep_labels: bool,
+) -> AccountCaps {
+    let mut caps = with_picks(caps, picks);
+    if caps.labels == ServerLabels::Keywords && !keep_labels {
+        caps.labels = ServerLabels::LocalOnly;
+    }
+    caps
+}
 
 /// What an account that offers IDLE is polled at, since no connection is held open for it.
 pub const IDLE: Duration = Duration::from_secs(300);

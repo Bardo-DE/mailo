@@ -78,6 +78,23 @@ pub fn on_top(top: Vec<ThreadSummary>, rows: Vec<ThreadSummary>) -> Vec<ThreadSu
         .collect()
 }
 
+/// Conversations with a reminder, soonest due first, ties by thread id. A summary with no
+/// reminder is dropped: it is waiting on nothing.
+pub fn in_due_order(summaries: impl IntoIterator<Item = ThreadSummary>) -> Vec<ThreadSummary> {
+    let mut out: Vec<ThreadSummary> = summaries
+        .into_iter()
+        .filter(|summary| summary.follow_up != FollowUp::Inactive)
+        .collect();
+    out.sort_by_key(|summary| {
+        let due = match summary.follow_up {
+            FollowUp::Until { at, .. } | FollowUp::Returned { at, .. } => Some(at),
+            FollowUp::Inactive => None,
+        };
+        (due, summary.id)
+    });
+    out
+}
+
 /// What a row says about its reminder, when it says anything: the one words a returned
 /// conversation shows, beside nothing for a reminder still waiting.
 pub fn returned_words(follow_up: &FollowUp) -> Option<&'static str> {
@@ -232,5 +249,32 @@ mod tests {
         for (name, messages, want) in cases {
             assert_eq!(replied(&messages, &own, set), want, "{name}");
         }
+    }
+
+    #[test]
+    fn the_waiting_list_is_soonest_due_first_ties_by_thread_and_drops_the_unreminded() {
+        let waiting = |n: u128, follow_up| ThreadSummary {
+            id: mail_domain::ThreadId::from_uuid(uuid::Uuid::from_u128(n)),
+            follow_up,
+            ..mail_domain::testing::summary()
+        };
+        let until = |d| FollowUp::Until {
+            at: day(d),
+            set: day(-1),
+        };
+        let listed = in_due_order([
+            waiting(4, until(3)),
+            waiting(3, FollowUp::Inactive),
+            waiting(2, until(1)),
+            waiting(
+                1,
+                FollowUp::Returned {
+                    at: day(3),
+                    set: day(-1),
+                },
+            ),
+        ]);
+        let ids: Vec<u128> = listed.iter().map(|s| s.id.as_uuid().as_u128()).collect();
+        assert_eq!(ids, [2, 1, 4]);
     }
 }

@@ -36,94 +36,7 @@ fn remote_key(
     (account.to_string(), mailbox, uidvalidity, uid, uidl)
 }
 
-/// How many entries of an [`Ingest`] one transaction writes: messages, flags, label lists and
-/// removals, counted alike.
-///
-/// A few hundred, the size of the fetch batches the scale tests time in milliseconds, so a
-/// write queued behind an ingest waits that long and not for the mailbox.
-pub(crate) const INGEST_CHUNK: usize = 200;
-
-/// `ingest` as a run of ingests of at most `size` entries, each written in its own transaction.
-///
-/// The entries keep their order — messages, then flags, then label lists, then removals — so a
-/// flag still lands after the message it sits on, and a removal after the arrival it removes.
-/// What may be split is what the batch was already made of: every entry is about one message,
-/// and writing one is idempotent (a message is found by its key, an address is an upsert, the
-/// address book counts a message once), so a crash between chunks leaves mail that the next pass
-/// writes again rather than mail half-written. Each chunk refreshes the summaries and re-layers
-/// the pending changes of the threads it touched before it commits, so a reader between chunks
-/// sees whole threads with the user's changes on top, as it would between two ingests.
-///
-/// What is about the mailbox rather than a message goes where it has to:
-/// - the `UIDVALIDITY` reset and the label definitions in the first chunk, before anything that
-///   is addressed by a uid or names a label;
-/// - the cursor in the last, so the place the next pass resumes from is never ahead of what is
-///   stored. A pass that stops halfway resumes from the old cursor and refetches the rest.
-fn chunks(ingest: Ingest, size: usize) -> Vec<Ingest> {
-    let Ingest {
-        mailbox,
-        validity,
-        cursor,
-        messages,
-        flags,
-        labels,
-        label_names,
-        flag_colors,
-        provider_threads,
-        gone,
-    } = ingest;
-    let size = size.max(1);
-    let entries = messages.len()
-        + flags.len()
-        + label_names.len()
-        + flag_colors.len()
-        + provider_threads.len()
-        + gone.len();
-    let count = entries.div_ceil(size).max(1);
-    let mut out: Vec<Ingest> = (0..count)
-        .map(|_| Ingest {
-            mailbox: mailbox.clone(),
-            validity: UidValidity::Same,
-            cursor: None,
-            messages: Vec::new(),
-            flags: Vec::new(),
-            labels: Vec::new(),
-            label_names: Vec::new(),
-            flag_colors: Vec::new(),
-            provider_threads: Vec::new(),
-            gone: Vec::new(),
-        })
-        .collect();
-    // The n-th entry of the batch, across all four lists in order, goes in chunk n / size.
-    let mut n = 0;
-    let mut next = || {
-        let at = n / size;
-        n += 1;
-        at
-    };
-    for message in messages {
-        out[next()].messages.push(message);
-    }
-    for flag in flags {
-        out[next()].flags.push(flag);
-    }
-    for named in label_names {
-        out[next()].label_names.push(named);
-    }
-    for colour in flag_colors {
-        out[next()].flag_colors.push(colour);
-    }
-    for thread in provider_threads {
-        out[next()].provider_threads.push(thread);
-    }
-    for remote in gone {
-        out[next()].gone.push(remote);
-    }
-    out[0].validity = validity;
-    out[0].labels = labels;
-    out[count - 1].cursor = cursor;
-    out
-}
+pub(crate) use mail_logic::ingest::CHUNK as INGEST_CHUNK;
 
 /// What one change touches, for whoever reads again after it.
 fn touched_by(change: &Change) -> Topics {
@@ -606,7 +519,7 @@ impl SqliteStore {
         let pieces = if ingest.validity == UidValidity::Reset {
             vec![ingest]
         } else {
-            chunks(ingest, INGEST_CHUNK)
+            mail_logic::ingest::chunks(ingest, INGEST_CHUNK)
         };
         for chunk in pieces {
             match self.write_ingest_chunk(account.clone(), chunk, rows.take().unwrap_or(&[]), now) {
@@ -694,7 +607,7 @@ impl SqliteStore {
                     // A copy in the inbox, of a message first found in a folder.
                     if let Some(held) = self.role_of(id)?
                         && let Some(role) =
-                            crate::filing::after_arrival(held, fetched.message.mailbox)
+                            mail_logic::filing::after_arrival(held, fetched.message.mailbox)
                     {
                         let change = Change::MessageMailbox(id, role);
                         self.write_change(&change, now)?;
@@ -851,7 +764,7 @@ impl SqliteStore {
                     self.write_change(&Change::MessageDelete(id), now)?;
                     changes.push(Change::MessageDelete(id));
                 } else if let Some(held) = self.role_of(id)?
-                    && let Some(role) = crate::filing::after_leaving(
+                    && let Some(role) = mail_logic::filing::after_leaving(
                         held,
                         &mailbox,
                         &self.mailboxes_of(id)?,
@@ -1364,14 +1277,14 @@ impl SqliteStore {
         &self,
         account: AccountId,
         message: MessageId,
-    ) -> Result<Option<crate::dispatch::Unplaced>, StoreError> {
+    ) -> Result<Option<mail_logic::dispatch::Unplaced>, StoreError> {
         Ok(self
             .reader()
             .prepare_cached(
                 "SELECT mailbox, syncs, passes FROM unplaced WHERE account = ?1 AND message = ?2",
             )?
             .query_row(params![account.to_string(), message.to_string()], |r| {
-                Ok(crate::dispatch::Unplaced {
+                Ok(mail_logic::dispatch::Unplaced {
                     mailbox: r.get(0)?,
                     syncs: r.get(1)?,
                     passes: r.get(2)?,
@@ -1404,7 +1317,7 @@ impl SqliteStore {
             stmt.query_map(params![account.to_string()], |r| {
                 Ok((
                     r.get::<_, String>(0)?,
-                    crate::dispatch::Unplaced {
+                    mail_logic::dispatch::Unplaced {
                         mailbox: r.get(1)?,
                         syncs: r.get(2)?,
                         passes: r.get(3)?,

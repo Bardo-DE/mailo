@@ -7,7 +7,7 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use jiff::{SignedDuration, Timestamp};
+use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::{
     AccountCaps, Change, ChangeId, Cursor, Draft, DraftId, Filter, FollowUp, Ingest, Label,
@@ -63,7 +63,7 @@ struct Inner {
     found: BTreeMap<MessageId, (AccountId, Timestamp)>,
     /// Messages the server moved to where it did not say, until a sync finds them: the
     /// `unplaced` table, with how long each has been looked for.
-    unplaced: BTreeMap<(AccountId, MessageId), crate::dispatch::Unplaced>,
+    unplaced: BTreeMap<(AccountId, MessageId), mail_logic::dispatch::Unplaced>,
     labels: BTreeMap<LabelId, Label>,
     drafts: BTreeMap<DraftId, Draft>,
     /// A composer's reminder for each draft until its message has left, as `follow_up_held` holds.
@@ -99,7 +99,7 @@ struct Inner {
     /// What the user last answered each message's calendar invitation. Dropped with the message.
     invites: BTreeMap<MessageId, mail_domain::InviteAnswer>,
     /// The address book, by normalised address.
-    contacts: BTreeMap<String, crate::contact::learn::Row>,
+    contacts: BTreeMap<String, mail_logic::contact::learn::Row>,
     /// Messages the address book has already counted.
     counted: BTreeSet<MessageId>,
     /// Confirmed submissions whose Sent copy has not arrived yet, by fingerprint.
@@ -524,7 +524,7 @@ impl Store for MemoryStore {
         {
             inner.unplaced.insert(
                 (account, message),
-                crate::dispatch::Unplaced {
+                mail_logic::dispatch::Unplaced {
                     mailbox: into.map(str::to_owned),
                     syncs: 0,
                     passes: 0,
@@ -705,9 +705,10 @@ impl Store for MemoryStore {
     fn follow_ups(&self) -> Result<Vec<ThreadSummary>, StoreError> {
         let inner = self.inner.borrow();
         let ids: Vec<ThreadId> = inner.threads.keys().copied().collect();
-        Ok(crate::follow_up::in_due_order(ids.into_iter().filter_map(
-            |id| inner.view(id).map(|(summary, _)| summary),
-        )))
+        Ok(mail_logic::follow_up::in_due_order(
+            ids.into_iter()
+                .filter_map(|id| inner.view(id).map(|(summary, _)| summary)),
+        ))
     }
 
     fn record_opened(&self, thread: ThreadId, at: Timestamp) -> Result<(), StoreError> {
@@ -1518,7 +1519,7 @@ impl Inner {
             let id = if let Some(id) = self.message_by_key(account.clone(), &fetched.key) {
                 // A copy in the inbox, of a message first found in a folder.
                 if let Some(role) = self.messages.get(&id).and_then(|held| {
-                    crate::filing::after_arrival(held.mailbox, fetched.message.mailbox)
+                    mail_logic::filing::after_arrival(held.mailbox, fetched.message.mailbox)
                 }) {
                     let change = Change::MessageMailbox(id, role);
                     self.write_change(&change)?;
@@ -1730,7 +1731,7 @@ impl Inner {
         id
     }
 
-    /// [`crate::filing::after_leaving`], over what this store holds.
+    /// [`mail_logic::filing::after_leaving`], over what this store holds.
     fn after_leaving(
         &self,
         account: AccountId,
@@ -1751,7 +1752,7 @@ impl Inner {
             .map(|caps| caps.folders.clone())
             // an account with no stored capabilities has no folders
             .unwrap_or_default();
-        crate::filing::after_leaving(held, &left, &remaining, &roles)
+        mail_logic::filing::after_leaving(held, &left, &remaining, &roles)
     }
 
     fn message_by_key(&self, account: AccountId, key: &MessageKey) -> Option<MessageId> {
@@ -1825,14 +1826,14 @@ impl Inner {
         if !self.accounts.contains(&account) {
             return Err(StoreError::NoAccount(account));
         }
-        let messages = crate::dispatch::addressed(intent, &|m: MessageId| {
+        let messages = mail_logic::dispatch::addressed::<StoreError>(intent, &|m: MessageId| {
             Ok(!self.refs_for(account.clone(), &[m])?.is_empty()
                 || self.unplaced.contains_key(&(account.clone(), m)))
         })?;
         // As `SqliteStore::queue`: a draft's upload still waiting is stale, and goes; a new
         // upload takes over its backoff.
         let (mut attempts, mut next_attempt) = (0_u32, now);
-        if let Some(draft) = crate::dispatch::draft_copy_of(intent) {
+        if let Some(draft) = mail_logic::dispatch::draft_copy_of(intent) {
             let stale: Vec<OutboxId> = self
                 .outbox
                 .iter()
@@ -1873,7 +1874,7 @@ impl Inner {
                 next_attempt,
             },
         );
-        for (message, changes) in crate::pending::pending_of(intent) {
+        for (message, changes) in mail_logic::pending::pending_of(intent) {
             if changes.is_empty() {
                 continue;
             }
@@ -2109,7 +2110,7 @@ impl Inner {
         intent: &RemoteIntent,
     ) -> Result<Option<ProtoOp>, StoreError> {
         // Mirrors SqliteStore::resolve_intent: a submission addresses no existing message.
-        if let Some(op) = crate::dispatch::unaddressed(intent) {
+        if let Some(op) = mail_logic::dispatch::unaddressed(intent) {
             return Ok(Some(op));
         }
         let messages = match intent {
@@ -2207,8 +2208,8 @@ impl Inner {
         &self,
         account: AccountId,
         message: MessageId,
-    ) -> Result<crate::dispatch::Place, StoreError> {
-        use crate::dispatch::Place;
+    ) -> Result<mail_logic::dispatch::Place, StoreError> {
+        use mail_logic::dispatch::Place;
         if !self.messages.contains_key(&message) {
             // As `SqliteStore::addresses_now`: destroyed here, and still there until answered.
             let kept = self.destroyed_of(account, message)?;
@@ -2239,7 +2240,7 @@ impl Inner {
                 continue;
             }
             // As `sqlite::outbox`: where it would go now, or as queued if it would wait.
-            let op = match crate::dispatch::own(row.op.clone(), &row.messages, &lookup)? {
+            let op = match mail_logic::dispatch::own(row.op.clone(), &row.messages, &lookup)? {
                 Dispatch::Send(op) => op,
                 Dispatch::Wait | Dispatch::Moot | Dispatch::Lost(_) => row.op.clone(),
             };
@@ -2268,7 +2269,7 @@ impl Inner {
             .collect();
         let account = row.account.clone();
         let lookup = |m: MessageId| self.addresses_now(account.clone(), m);
-        crate::dispatch::in_queue(&earlier, row.op.clone(), &row.messages, &lookup)
+        mail_logic::dispatch::in_queue(&earlier, row.op.clone(), &row.messages, &lookup)
     }
 
     fn outbox_settle(
@@ -2288,7 +2289,7 @@ impl Inner {
         }
         match settle {
             Settle::Ok => {
-                self.settle_destroyed(id, crate::dispatch::Answered::Done);
+                self.settle_destroyed(id, mail_logic::dispatch::Answered::Done);
                 // As the SQLite store does: a deleted mailbox is let go of once confirmed.
                 let account = self.outbox[&id].account.clone();
                 match self.outbox[&id].op.clone() {
@@ -2308,14 +2309,8 @@ impl Inner {
             Settle::Failed { reason: _, retry } => match &retry {
                 Retry::Now | Retry::After(_) => {
                     let attempts = self.outbox[&id].attempts;
-                    let floor = match &retry {
-                        Retry::After(delay) => {
-                            SignedDuration::try_from(*delay).unwrap_or(SignedDuration::ZERO)
-                        }
-                        _ => SignedDuration::ZERO,
-                    };
-                    // `attempts` is the count before this failure, matching `sqlite::outbox`.
-                    let wait = crate::sqlite::outbox::backoff(attempts).max(floor);
+                    // `attempts` is the count before this failure.
+                    let wait = mail_logic::outbox::retry_wait(&retry, attempts);
                     let when = now.checked_add(wait).map_err(|e| {
                         StoreError::db(format!("next_attempt overflowed Timestamp: {e}"))
                     })?;
@@ -2327,7 +2322,7 @@ impl Inner {
                     row.next_attempt = when;
                 }
                 Retry::NeedsReauth | Retry::NeedsGrant => {
-                    let when = now.checked_add(reauth_delay()).map_err(|e| {
+                    let when = now.checked_add(mail_logic::outbox::park()).map_err(|e| {
                         StoreError::db(format!("next_attempt overflowed Timestamp: {e}"))
                     })?;
                     self.outbox
@@ -2336,7 +2331,7 @@ impl Inner {
                         .next_attempt = when;
                 }
                 Retry::Fatal => {
-                    self.settle_destroyed(id, crate::dispatch::Answered::Refused);
+                    self.settle_destroyed(id, mail_logic::dispatch::Answered::Refused);
                     let undo = self.outbox[&id].undo.clone();
                     self.drop_entry(id);
                     for change in &undo.changes {
@@ -2345,7 +2340,7 @@ impl Inner {
                 }
             },
             Settle::InPart { done } => {
-                self.settle_destroyed(id, crate::dispatch::Answered::Refused);
+                self.settle_destroyed(id, mail_logic::dispatch::Answered::Refused);
                 let undo = self.outbox[&id].undo.clone();
                 self.drop_entry(id);
                 for change in crate::undo_rest(&undo, &done) {
@@ -2514,10 +2509,6 @@ fn row_to_remote(row: &RemoteRow) -> Result<RemoteRef, StoreError> {
         row.uid,
         row.uidl.clone(),
     ))
-}
-
-fn reauth_delay() -> SignedDuration {
-    SignedDuration::from_hours(24)
 }
 
 impl crate::learned::Held for Inner {

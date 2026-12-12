@@ -1,8 +1,8 @@
-//! The order the waiting list is read in, shared by both stores so they cannot disagree.
+//! The reminder a composer holds for a message that has not left.
 
 use jiff::Timestamp;
 use mail_domain::AccountId;
-use mail_domain::{DraftId, FollowUp, RfcMessageId, ThreadId, ThreadSummary};
+use mail_domain::{DraftId, RfcMessageId, ThreadId};
 
 /// A composer's reminder, waiting for its message to leave (migration 0027).
 ///
@@ -19,23 +19,4 @@ pub struct FollowUpHold {
     pub at: Timestamp,
     /// When the message leaves.
     pub set: Timestamp,
-}
-
-/// Conversations with a reminder, soonest due first, ties by thread id. A summary with no
-/// reminder is dropped: it is waiting on nothing.
-pub(crate) fn in_due_order(
-    summaries: impl IntoIterator<Item = ThreadSummary>,
-) -> Vec<ThreadSummary> {
-    let mut out: Vec<ThreadSummary> = summaries
-        .into_iter()
-        .filter(|summary| summary.follow_up != FollowUp::Inactive)
-        .collect();
-    out.sort_by_key(|summary| {
-        let due = match summary.follow_up {
-            FollowUp::Until { at, .. } | FollowUp::Returned { at, .. } => Some(at),
-            FollowUp::Inactive => None,
-        };
-        (due, summary.id)
-    });
-    out
 }

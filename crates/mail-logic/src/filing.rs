@@ -5,7 +5,7 @@
 //! is, a message can be held from two at once — a server copy in `INBOX` and in
 //! `Projects/2026` is one message with two addresses — and which folder a first sync happens to
 //! reach first would decide for ever whether it is listed in the inbox. These two rules keep the
-//! role following the server instead. Both stores call them, so they cannot drift apart.
+//! role following the server instead.
 //!
 //! Neither overrides the user: an ingest writes server truth and then puts every pending local
 //! change back on top, so a message archived here and not yet moved there stays archived.
@@ -18,7 +18,7 @@ use mail_domain::{FolderRoles, MailboxRole};
 /// saying the message is in the inbox now, and `Archive` is what a copy found first in a user
 /// folder was filed as. Arriving anywhere else says nothing about leaving the inbox — a copy in
 /// a folder does not take it out — so nothing else changes here.
-pub(crate) fn after_arrival(held: MailboxRole, arrived_as: MailboxRole) -> Option<MailboxRole> {
+pub fn after_arrival(held: MailboxRole, arrived_as: MailboxRole) -> Option<MailboxRole> {
     (held == MailboxRole::Archive && arrived_as == MailboxRole::Inbox).then_some(MailboxRole::Inbox)
 }
 
@@ -31,7 +31,7 @@ pub(crate) fn after_arrival(held: MailboxRole, arrived_as: MailboxRole) -> Optio
 /// elsewhere stayed in the inbox here for as long as the folder copy existed.
 ///
 /// With nothing remaining the message is deleted instead, as before, and this is not asked.
-pub(crate) fn after_leaving(
+pub fn after_leaving(
     held: MailboxRole,
     left: &str,
     remaining: &[String],

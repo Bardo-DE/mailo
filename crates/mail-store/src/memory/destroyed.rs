@@ -4,9 +4,9 @@
 
 use super::{Inner, RemoteRow, remote_parts, row_to_remote, same_remote};
 use crate::StoreError;
-use crate::dispatch::Answered;
 use mail_domain::AccountId;
 use mail_domain::{MailboxRef, MessageId, OutboxId, RemoteRef};
+use mail_logic::dispatch::Answered;
 
 /// One kept address: where the destroyed message was, and the entry deleting it there.
 #[derive(Debug, Clone)]

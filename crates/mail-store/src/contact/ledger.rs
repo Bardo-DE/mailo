@@ -6,11 +6,11 @@
 //! those rules read and write as a [`Ledger`], and nothing here knows which kind it is.
 
 use super::Kind;
-use super::learn::{self, Event, Seen};
 use crate::StoreError;
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::{Address, BlobId, Draft, MailboxRole, Message, MessageId};
+use mail_logic::contact::learn::{self, Event, Seen};
 
 /// The rows the learning policy reads and writes.
 pub(crate) trait Ledger {
@@ -41,7 +41,7 @@ pub(crate) fn first_sighting(
     id: MessageId,
     mailbox: MailboxRole,
 ) -> Result<bool, StoreError> {
-    if matches!(mailbox, MailboxRole::Spam | MailboxRole::Drafts) {
+    if !learn::counts(mailbox) {
         return Ok(false);
     }
     ledger.first_count(id)
@@ -50,11 +50,10 @@ pub(crate) fn first_sighting(
 /// Whether a received message's raw bytes, where held, say it came through a list. Bytes that
 /// are not held say nothing, rather than stopping an ingest over a hint.
 pub(crate) fn sender_of(ledger: &impl Ledger, mailbox: MailboxRole, raw: Option<BlobId>) -> Kind {
-    let received = matches!(
-        mailbox,
-        MailboxRole::Inbox | MailboxRole::Archive | MailboxRole::Trash
-    );
-    match raw.filter(|_| received).and_then(|raw| ledger.head(raw)) {
+    let head = raw
+        .filter(|_| learn::received(mailbox))
+        .and_then(|raw| ledger.head(raw));
+    match head {
         Some(head) if learn::listed(&head) => Kind::Bulk,
         _ => Kind::Person,
     }

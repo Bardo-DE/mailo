@@ -25,7 +25,7 @@ impl SqliteStore {
         )?;
         db.execute(
             "DELETE FROM opened WHERE opened_at < ?1",
-            params![from_time(crate::opened::cutoff(at))],
+            params![from_time(mail_logic::history::cutoff(at))],
         )?;
         Ok(())
     }

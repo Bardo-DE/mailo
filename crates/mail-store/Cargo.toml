@@ -11,6 +11,7 @@ autotests = false
 
 [dependencies]
 mail-domain.workspace = true
+mail-logic.workspace = true
 # The names rows are keyed by (`Fingerprint`, `KeyId`), stored as the text they print as.
 email-crypto.workspace = true
 jiff.workspace = true

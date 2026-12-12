@@ -1,13 +1,12 @@
-//! The rules both stores run: what a message says about whom, how an entry changes when it
-//! hears it, how entries rank and which ones a typed prefix finds. Pure, so the two stores
-//! cannot disagree about any of it — they differ only in where the rows live.
+//! What a message says about whom, how an address book entry changes when it hears it, how
+//! entries rank and which ones a typed prefix finds. Pure: a store differs only in where the
+//! rows live.
 
 use super::{Contact, Kind, Origin, Tally};
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::filter::search_tokens;
 use mail_domain::{Address, MailboxRole};
-#[cfg(any(test, feature = "testing"))]
 use std::cmp::Ordering;
 
 /// How much writing to someone counts against receiving from them.
@@ -97,6 +96,19 @@ pub enum Event {
     },
     /// The address is one the user sends as.
     Own,
+}
+
+/// Whether a message in `mailbox` is counted by the book at all: spam and drafts are not.
+pub fn counts(mailbox: MailboxRole) -> bool {
+    !matches!(mailbox, MailboxRole::Spam | MailboxRole::Drafts)
+}
+
+/// Whether mail in `mailbox` was received from its sender, as opposed to sent or never sent.
+pub fn received(mailbox: MailboxRole) -> bool {
+    matches!(
+        mailbox,
+        MailboxRole::Inbox | MailboxRole::Archive | MailboxRole::Trash
+    )
 }
 
 /// What a message in the store says, address by address. Spam and drafts say nothing: one is
@@ -296,7 +308,6 @@ pub fn bump(score: Option<f64>, weight: f64, at: Timestamp) -> f64 {
 }
 
 /// Best first: higher score, entries never heard from last, then by address.
-#[cfg(any(test, feature = "testing"))]
 pub fn rank(a: &Row, b: &Row) -> Ordering {
     match (a.score, b.score) {
         (Some(x), Some(y)) => y.total_cmp(&x),

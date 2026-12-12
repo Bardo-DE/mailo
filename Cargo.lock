@@ -5645,6 +5645,7 @@ dependencies = [
  "jiff",
  "log",
  "mail-domain",
+ "mail-logic",
  "mail-store",
  "parking_lot",
  "proptest",
