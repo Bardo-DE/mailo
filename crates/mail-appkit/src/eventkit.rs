@@ -271,7 +271,7 @@ impl CalendarStore for EventKit {
                     let home = calendar_in(store, &calendar)
                         .or_else(|| store.defaultCalendarForNewEvents())
                         .ok_or_else(|| {
-                            CalendarError::Bus("there is no calendar to add to".to_owned())
+                            CalendarError::service_failed("there is no calendar to add to")
                         })?;
                     target.setCalendar(Some(&home));
                 }
@@ -322,7 +322,7 @@ impl CalendarStore for EventKit {
 }
 
 fn date_error() -> CalendarError {
-    CalendarError::Malformed("an all-day event on a day that does not exist".to_owned())
+    CalendarError::malformed("an all-day event on a day that does not exist")
 }
 
 #[cfg(test)]
