@@ -106,6 +106,7 @@ pub mod fixtures {
     pub use crate::runtime::bimi;
     pub use crate::runtime::pgp::secret_key;
     pub use mail_store::testing as seed;
+    pub use mail_store::{in_read, in_write};
 }
 
 #[cfg(test)]

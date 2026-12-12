@@ -24,7 +24,7 @@
 //!   client id" instead of opening a real issuer's page.
 //! - [`mail`] builds the handle over a store from those.
 
-use mail_core::{Environment, Mail, OAuthClients, SqliteStore};
+use mail_core::{Environment, Mail, OAuthClients, Store};
 use mail_logic::profile::Profile;
 use std::future::Future;
 use std::sync::{Arc, OnceLock};
@@ -99,7 +99,7 @@ pub fn vault() -> mail_core::Vault {
 ///
 /// `config` is the config directory `main` resolved, where the person's syncing choices are kept;
 /// `None`, as a test passes, means every account at the defaults and no file of the machine's read.
-pub fn mail(store: &Arc<SqliteStore>, config: Option<&std::path::Path>) -> Mail {
+pub fn mail(store: &Arc<Store>, config: Option<&std::path::Path>) -> Mail {
     Mail::new(store.clone(), runtime().handle().clone())
         .with_config(config.map(std::path::Path::to_path_buf))
         .with_environment(environment())
@@ -139,7 +139,8 @@ mod tests {
     #[test]
     fn a_handle_made_from_the_edge_carries_the_edges_pieces() {
         let dir = tempfile::tempdir().unwrap();
-        let store = Arc::new(SqliteStore::in_memory(dir.path()).unwrap());
+        // Opened on the process's runtime, the one the handle's work runs on.
+        let store = Arc::new(block_on(Store::open(&dir.path().join("mail.db"))).unwrap());
         let handle = mail(&store, None);
         assert!(Arc::ptr_eq(handle.store(), &store));
     }
