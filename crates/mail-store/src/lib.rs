@@ -17,10 +17,14 @@ mod error;
 #[cfg(test)]
 mod fixture;
 pub mod folder;
+pub mod history;
+pub mod junk;
 pub mod label;
 mod migrate;
+pub mod rule;
 mod topics;
 mod transaction;
+pub mod view;
 
 use std::path::{Path, PathBuf};
 

@@ -15,7 +15,7 @@
 //! The counts are kept per account by the store, and reading the contacts that [`spared`] asks
 //! about, learning, and acting on a verdict are `mail_core::junk`'s.
 
-use mail_domain::{Body, JunkCounts, Message};
+use mail_domain::{Body, Judged, JunkCounts, Message};
 use std::collections::BTreeSet;
 
 /// Whether the filter judges new mail at all.
@@ -211,10 +211,49 @@ pub fn server_says_spam(raw: &[u8]) -> bool {
     flag || status
 }
 
+/// What learning a message as `judged` does, given what it was learned as before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Learned {
+    /// It was not learned before.
+    New,
+    /// It was learned as this already: nothing changes.
+    Unchanged,
+    /// It was learned the other way, which is taken back first.
+    Turned,
+}
+
+/// What learning a message as `judged` does, given `prior`: what it was learned as, if it was.
+pub fn learning(prior: Option<Judged>, judged: Judged) -> Learned {
+    match prior {
+        None => Learned::New,
+        Some(prior) if prior == judged => Learned::Unchanged,
+        Some(_) => Learned::Turned,
+    }
+}
+
+/// The verdict a message learned as `judged` takes back when it turns.
+pub fn opposite(judged: Judged) -> Judged {
+    match judged {
+        Judged::Spam => Judged::Ham,
+        Judged::Ham => Judged::Spam,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use mail_domain::testing::message;
+
+    #[test]
+    fn learning_a_message_is_new_unchanged_or_a_changed_mind() {
+        use Judged::{Ham, Spam};
+        assert_eq!(learning(None, Spam), Learned::New);
+        assert_eq!(learning(Some(Spam), Spam), Learned::Unchanged);
+        assert_eq!(learning(Some(Ham), Ham), Learned::Unchanged);
+        assert_eq!(learning(Some(Spam), Ham), Learned::Turned);
+        assert_eq!(opposite(Spam), Ham);
+        assert_eq!(opposite(Ham), Spam);
+    }
 
     #[test]
     fn a_messages_words_are_its_subjects_its_texts_and_its_senders_domain() {

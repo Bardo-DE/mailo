@@ -180,9 +180,38 @@ pub fn timely(
     Ok(())
 }
 
+/// The key a sender is remembered by once answered: trimmed, in lower case.
+pub fn replied_key(sender: &str) -> String {
+    sender.trim().to_ascii_lowercase()
+}
+
+/// Whether a Reply may answer a sender now, given when it last did: at most once in `within`.
+pub fn reply_allowed(last: Option<Timestamp>, now: Timestamp, within: SignedDuration) -> bool {
+    last.is_none_or(|last| now >= last + within)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sender_is_answered_once_in_the_window_and_again_at_its_edge() {
+        let within = SignedDuration::from_hours(24 * 4);
+        let first = Timestamp::from_second(1_000_000).unwrap();
+        assert!(reply_allowed(None, first, within));
+        assert!(!reply_allowed(Some(first), first, within));
+        assert!(!reply_allowed(
+            Some(first),
+            first + SignedDuration::from_hours(95),
+            within
+        ));
+        assert!(reply_allowed(Some(first), first + within, within));
+    }
+
+    #[test]
+    fn senders_are_remembered_trimmed_and_in_lower_case() {
+        assert_eq!(replied_key("  Ada@Example.TEST "), "ada@example.test");
+    }
 
     fn own() -> Own {
         Own::new(["me@example.test".parse().unwrap()])

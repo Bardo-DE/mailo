@@ -113,3 +113,39 @@ pub(crate) fn folder(account: &AccountId, path: &str, special: Option<SpecialUse
         holds: Holds::Mail,
     }
 }
+
+/// Writes and commits a thread of `account` with nothing in it, for the tables that name a thread.
+pub(crate) async fn bare_thread(store: &Store, account: &AccountId) -> mail_domain::ThreadId {
+    use crate::transaction::sealed::Sealed;
+    let thread = mail_domain::ThreadId::generate();
+    committed!(store, w => {
+        sqlx::query(include_str!("../sql/fixture/bare_thread.sql"))
+            .bind(crate::codec::id_blob(thread.as_uuid()))
+            .bind(account.as_str())
+            .execute(w.connection())
+            .await
+            .unwrap();
+    });
+    thread
+}
+
+/// Writes and commits a message of `account` in `thread` with nothing in it, for the tables that
+/// name a message.
+pub(crate) async fn bare_message(
+    store: &Store,
+    account: &AccountId,
+    thread: mail_domain::ThreadId,
+) -> mail_domain::MessageId {
+    use crate::transaction::sealed::Sealed;
+    let message = mail_domain::MessageId::generate();
+    committed!(store, w => {
+        sqlx::query(include_str!("../sql/fixture/bare_message.sql"))
+            .bind(crate::codec::id_blob(message.as_uuid()))
+            .bind(account.as_str())
+            .bind(crate::codec::id_blob(thread.as_uuid()))
+            .execute(w.connection())
+            .await
+            .unwrap();
+    });
+    message
+}

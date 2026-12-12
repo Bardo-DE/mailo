@@ -231,6 +231,32 @@ impl Word for LabelOrigin {
     ];
 }
 
+// rule, junk
+
+impl Word for mail_domain::RuleState {
+    const KIND: &'static str = "rule state";
+    const WORDS: &'static [(Self, &'static str)] = &[
+        (mail_domain::RuleState::Enabled, "enabled"),
+        (mail_domain::RuleState::Disabled, "disabled"),
+    ];
+}
+
+impl Word for mail_domain::AfterMatch {
+    const KIND: &'static str = "after-match";
+    const WORDS: &'static [(Self, &'static str)] = &[
+        (mail_domain::AfterMatch::Continue, "continue"),
+        (mail_domain::AfterMatch::Stop, "stop"),
+    ];
+}
+
+impl Word for mail_domain::Judged {
+    const KIND: &'static str = "junk verdict";
+    const WORDS: &'static [(Self, &'static str)] = &[
+        (mail_domain::Judged::Spam, "spam"),
+        (mail_domain::Judged::Ham, "ham"),
+    ];
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -267,6 +293,15 @@ mod tests {
         round_trips(&Hue::ALL);
         round_trips(&[LabelOrigin::User, LabelOrigin::Provider]);
         round_trips(&[
+            mail_domain::RuleState::Enabled,
+            mail_domain::RuleState::Disabled,
+        ]);
+        round_trips(&[
+            mail_domain::AfterMatch::Continue,
+            mail_domain::AfterMatch::Stop,
+        ]);
+        round_trips(&[mail_domain::Judged::Spam, mail_domain::Judged::Ham]);
+        round_trips(&[
             SpecialUse::Inbox,
             SpecialUse::All,
             SpecialUse::Archive,
@@ -286,7 +321,22 @@ mod tests {
         let all = words(<SpecialUse as Word>::WORDS)
             .chain(<MailboxRole as Word>::WORDS.iter().map(|(_, word)| *word))
             .chain(<Hue as Word>::WORDS.iter().map(|(_, word)| *word))
-            .chain(<LabelOrigin as Word>::WORDS.iter().map(|(_, word)| *word));
+            .chain(<LabelOrigin as Word>::WORDS.iter().map(|(_, word)| *word))
+            .chain(
+                <mail_domain::RuleState as Word>::WORDS
+                    .iter()
+                    .map(|(_, word)| *word),
+            )
+            .chain(
+                <mail_domain::AfterMatch as Word>::WORDS
+                    .iter()
+                    .map(|(_, word)| *word),
+            )
+            .chain(
+                <mail_domain::Judged as Word>::WORDS
+                    .iter()
+                    .map(|(_, word)| *word),
+            );
         for word in all {
             assert!(schema.contains(&format!("'{word}'")), "{word}");
         }
