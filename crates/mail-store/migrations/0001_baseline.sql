@@ -793,9 +793,10 @@ CREATE INDEX opened_by_time ON opened(opened_at);
 -- ============================================================================
 
 -- Content-addressed bytes; those over the inline limit live in a file named by the hash.
+-- Every blob's bytes are kept zstd-compressed (in blob_inline or the file named by the hash).
 CREATE TABLE blob (
-  hash      BLOB PRIMARY KEY CHECK (length(hash) = 32),
-  size      INTEGER NOT NULL CHECK (size >= 0),
+  hash      BLOB PRIMARY KEY CHECK (length(hash) = 32),  -- of the bytes as put, not as stored
+  size      INTEGER NOT NULL CHECK (size >= 0),          -- of the bytes as put
   stored_at INTEGER NOT NULL
 ) STRICT;
 

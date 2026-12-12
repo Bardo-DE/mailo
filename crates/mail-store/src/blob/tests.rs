@@ -7,8 +7,69 @@ use crate::{Store, Write};
 
 const HOUR_MS: i64 = 60 * 60 * 1000;
 
+/// Bytes past the inline limit that do not compress, as an image or an archive would not: they are
+/// kept as they are, in a file.
 fn large() -> Vec<u8> {
-    (0..INLINE_MAX + 1).map(|i| (i % 251) as u8).collect()
+    noise(INLINE_MAX + 1)
+}
+
+/// `n` bytes from a fixed xorshift, so a test is the same every run.
+fn noise(n: usize) -> Vec<u8> {
+    let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+    (0..n)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state.to_le_bytes()[0]
+        })
+        .collect()
+}
+
+/// `n` bytes of text made of words, which compresses as mail does.
+fn prose(n: usize) -> Vec<u8> {
+    const WORDS: [&str; 12] = [
+        "the", "meeting", "moved", "to", "thursday", "please", "find", "attached", "report",
+        "regards", "budget", "quarter",
+    ];
+    let picks = noise(n);
+    let mut text = Vec::with_capacity(n + 16);
+    for pick in picks {
+        if text.len() >= n {
+            break;
+        }
+        text.extend_from_slice(WORDS[usize::from(pick) % WORDS.len()].as_bytes());
+        text.push(if pick % 9 == 0 { b'\n' } else { b' ' });
+    }
+    text.truncate(n);
+    text
+}
+
+/// How many bytes the blob is kept in, and whether in a file.
+async fn kept(store: &Store, hash: &BlobHash) -> (i64, bool) {
+    let mut r = store.read().await.unwrap();
+    let inline: Option<i64> =
+        sqlx::query_scalar("SELECT length(bytes) FROM blob_inline WHERE hash = ?")
+            .bind(codec::hash_blob(hash))
+            .fetch_optional(r.connection())
+            .await
+            .unwrap();
+    match inline {
+        Some(length) => (length, false),
+        None => {
+            let file = file_of(r.blobs(), hash);
+            (
+                i64::try_from(fs::metadata(file).unwrap().len()).unwrap(),
+                true,
+            )
+        }
+    }
+}
+
+/// The file the blob `hash` is kept in.
+async fn file(store: &Store, hash: &BlobHash) -> std::path::PathBuf {
+    let r = store.read().await.unwrap();
+    file_of(r.blobs(), hash)
 }
 
 async fn put_committed(store: &Store, bytes: &[u8]) -> BlobHash {
@@ -61,10 +122,9 @@ async fn small_bytes_live_in_the_row_and_large_ones_in_a_file() {
 
     let mut r = store.read().await.unwrap();
     assert_eq!(get(&mut r, &small).await.unwrap(), Some(b"hello".to_vec()));
-    assert_eq!(path(&mut r, &small).await.unwrap(), None);
     assert_eq!(get(&mut r, &big).await.unwrap(), Some(big_bytes.clone()));
-    let file = path(&mut r, &big).await.unwrap().unwrap();
-    assert_eq!(fs::read(&file).unwrap(), big_bytes);
+    assert!(!kept(&store, &small).await.1);
+    assert!(kept(&store, &big).await.1);
     assert_eq!(
         size(&mut r, &big).await.unwrap(),
         Some(big_bytes.len() as u64)
@@ -108,10 +168,7 @@ async fn an_unnamed_blob_past_the_grace_goes_with_its_file_and_a_young_one_stays
     let old_big = put_committed(&store, &big_bytes).await;
     let old_small = put_committed(&store, b"old").await;
     let young = put_committed(&store, b"young").await;
-    let file = {
-        let mut r = store.read().await.unwrap();
-        path(&mut r, &old_big).await.unwrap().unwrap()
-    };
+    let file = file(&store, &old_big).await;
     old_file(&file);
     age(&store, &old_big, 0).await;
     age(&store, &old_small, 0).await;
@@ -154,10 +211,7 @@ async fn a_file_that_a_row_names_stays_however_old() {
     fixture::add(&store, &id("ada"), "ada@example.test").await;
     let hash = put_committed(&store, &large()).await;
     committed!(store, w => name_by_outbox(&mut w, &hash).await);
-    let file = {
-        let mut r = store.read().await.unwrap();
-        path(&mut r, &hash).await.unwrap().unwrap()
-    };
+    let file = file(&store, &hash).await;
     old_file(&file);
     age(&store, &hash, 0).await;
     assert_eq!(sweep_at(&store, Timestamp::now()).await, Swept::default());
@@ -169,4 +223,56 @@ async fn a_put_says_nothing_to_subscribers() {
     let (_dir, store) = open().await;
     let (_, topics) = committed!(store, w => put(&mut w, b"quiet").await.unwrap());
     assert!(topics.is_empty());
+}
+
+#[tokio::test]
+async fn text_is_kept_compressed_and_read_back_as_it_was_put() {
+    let (_dir, store) = open().await;
+    // Small enough compressed to live in its row, and large enough compressed to need a file.
+    for n in [20_000, 400_000] {
+        let bytes = prose(n);
+        let hash = put_committed(&store, &bytes).await;
+        let (kept, _) = kept(&store, &hash).await;
+        assert!(
+            kept * 2 < i64::try_from(n).unwrap(),
+            "{n} bytes kept as {kept}"
+        );
+        let mut r = store.read().await.unwrap();
+        assert_eq!(get(&mut r, &hash).await.unwrap(), Some(bytes.clone()));
+        assert_eq!(
+            head(&mut r, &hash, 100).await.unwrap(),
+            Some(bytes[..100].to_vec())
+        );
+        assert_eq!(size(&mut r, &hash).await.unwrap(), Some(n as u64));
+        assert_eq!(hash, BlobHash::from_bytes(*blake3::hash(&bytes).as_bytes()));
+    }
+}
+
+#[tokio::test]
+async fn bytes_that_do_not_compress_cost_only_a_few_bytes_more() {
+    let (_dir, store) = open().await;
+    let bytes = noise(100_000);
+    let hash = put_committed(&store, &bytes).await;
+    let (kept, in_file) = kept(&store, &hash).await;
+    assert!(in_file);
+    assert!((100_000..100_100).contains(&kept), "kept as {kept}");
+    let mut r = store.read().await.unwrap();
+    assert_eq!(get(&mut r, &hash).await.unwrap(), Some(bytes));
+}
+
+#[tokio::test]
+async fn a_damaged_compressed_blob_is_an_error_not_more_bytes_than_it_had() {
+    let (_dir, store) = open().await;
+    let bytes = prose(20_000);
+    let hash = put_committed(&store, &bytes).await;
+    // The row says the blob is shorter than its bytes decompress to.
+    let ((), _) = committed!(store, w => {
+        sqlx::query("UPDATE blob SET size = 10 WHERE hash = ?")
+            .bind(codec::hash_blob(&hash))
+            .execute(w.connection())
+            .await
+            .unwrap();
+    });
+    let mut r = store.read().await.unwrap();
+    assert!(get(&mut r, &hash).await.is_err());
 }
