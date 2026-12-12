@@ -795,7 +795,7 @@ CREATE INDEX opened_by_time ON opened(opened_at);
 -- Content-addressed bytes; those over the inline limit live in a file named by the hash.
 CREATE TABLE blob (
   hash      BLOB PRIMARY KEY CHECK (length(hash) = 32),
-  size      INTEGER NOT NULL,
+  size      INTEGER NOT NULL CHECK (size >= 0),
   stored_at INTEGER NOT NULL
 ) STRICT;
 

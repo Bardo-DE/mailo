@@ -10,6 +10,7 @@
 //! `codec`'s. No sqlx type leaves the crate.
 
 pub mod account;
+pub mod blob;
 mod codec;
 mod connect;
 mod error;
@@ -21,7 +22,7 @@ mod migrate;
 mod topics;
 mod transaction;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use sqlx::SqlitePool;
 use tokio::sync::{broadcast, watch};
@@ -42,13 +43,15 @@ const CHANGES_BUFFERED: usize = 256;
 pub struct Store {
     writer: SqlitePool,
     readers: SqlitePool,
+    blobs: PathBuf,
     changes: broadcast::Sender<Topics>,
     generation: watch::Sender<Generation>,
 }
 
 impl Store {
     /// Opens the database at `path`, creating it if there is none, and brings its schema up to
-    /// this build's. It does nothing else.
+    /// this build's. It does nothing else. The files of large blobs are kept in `blobs/` beside
+    /// the database file, made when the first one is written.
     pub async fn open(path: &Path) -> Result<Store, StoreError> {
         let writer = connect::writer(path).await?;
         migrate::run(&writer).await?;
@@ -58,6 +61,9 @@ impl Store {
         Ok(Store {
             writer,
             readers,
+            // A database path names a file, so it has a parent ("" for a bare file name: the
+            // current folder).
+            blobs: path.parent().unwrap_or(Path::new("")).join("blobs"),
             changes,
             generation,
         })
@@ -65,7 +71,7 @@ impl Store {
 
     /// A snapshot: everything read through it sees the database as of its first read.
     pub async fn read(&self) -> Result<Read, StoreError> {
-        Ok(Read::new(self.readers.begin().await?))
+        Ok(Read::new(self.readers.begin().await?, self.blobs.clone()))
     }
 
     /// The writer, inside `BEGIN IMMEDIATE`: no other write runs until this one commits or is
@@ -74,6 +80,7 @@ impl Store {
         let transaction = self.writer.begin_with("BEGIN IMMEDIATE").await?;
         Ok(Write::new(
             transaction,
+            self.blobs.clone(),
             self.changes.clone(),
             self.generation.clone(),
         ))

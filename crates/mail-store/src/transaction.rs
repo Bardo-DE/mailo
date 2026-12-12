@@ -1,5 +1,7 @@
 //! The two kinds of transaction a caller holds.
 
+use std::path::{Path, PathBuf};
+
 use sqlx::{Sqlite, SqliteConnection, Transaction};
 use tokio::sync::{broadcast, watch};
 
@@ -12,6 +14,8 @@ pub(crate) mod sealed {
     /// neither can its method: no sqlx type leaves the store.
     pub trait Sealed {
         fn connection(&mut self) -> &mut SqliteConnection;
+        /// The folder the files of large blobs are in.
+        fn blobs(&self) -> &std::path::Path;
     }
 }
 
@@ -22,17 +26,22 @@ pub trait Reads: sealed::Sealed + Send {}
 #[derive(Debug)]
 pub struct Read {
     transaction: Transaction<'static, Sqlite>,
+    blobs: PathBuf,
 }
 
 impl Read {
-    pub(crate) fn new(transaction: Transaction<'static, Sqlite>) -> Read {
-        Read { transaction }
+    pub(crate) fn new(transaction: Transaction<'static, Sqlite>, blobs: PathBuf) -> Read {
+        Read { transaction, blobs }
     }
 }
 
 impl sealed::Sealed for Read {
     fn connection(&mut self) -> &mut SqliteConnection {
         &mut self.transaction
+    }
+
+    fn blobs(&self) -> &Path {
+        &self.blobs
     }
 }
 
@@ -43,6 +52,7 @@ impl Reads for Read {}
 pub struct Write {
     transaction: Transaction<'static, Sqlite>,
     topics: Topics,
+    blobs: PathBuf,
     changes: broadcast::Sender<Topics>,
     generation: watch::Sender<Generation>,
 }
@@ -50,12 +60,14 @@ pub struct Write {
 impl Write {
     pub(crate) fn new(
         transaction: Transaction<'static, Sqlite>,
+        blobs: PathBuf,
         changes: broadcast::Sender<Topics>,
         generation: watch::Sender<Generation>,
     ) -> Write {
         Write {
             transaction,
             topics: Topics::default(),
+            blobs,
             changes,
             generation,
         }
@@ -67,6 +79,7 @@ impl Write {
         let Write {
             transaction,
             topics,
+            blobs: _,
             changes,
             generation,
         } = self;
@@ -102,6 +115,10 @@ impl Write {
 impl sealed::Sealed for Write {
     fn connection(&mut self) -> &mut SqliteConnection {
         &mut self.transaction
+    }
+
+    fn blobs(&self) -> &Path {
+        &self.blobs
     }
 }
 

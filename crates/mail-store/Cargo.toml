@@ -12,6 +12,11 @@ mail-domain.workspace = true
 # The decisions rows are read into (`accounts::as_chosen`).
 mail-logic.workspace = true
 jiff.workspace = true
+# A blob is named by its hash; a file of it is named by the hash in hex.
+blake3.workspace = true
+hex.workspace = true
+# A large blob's file is written to a temporary file in its folder, then renamed into place.
+tempfile.workspace = true
 thiserror.workspace = true
 # The opaque columns (an account's endpoints, its capabilities) are serde JSON, through `codec`.
 serde.workspace = true

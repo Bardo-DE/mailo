@@ -3,7 +3,7 @@
 
 use jiff::Timestamp;
 use mail_domain::{
-    Address, EmailAddress, Holds, Hue, IsDefault, LabelOrigin, MailboxRole, SpecialUse,
+    Address, BlobHash, EmailAddress, Holds, Hue, IsDefault, LabelOrigin, MailboxRole, SpecialUse,
     Subscription,
 };
 use serde::Serialize;
@@ -18,6 +18,8 @@ use crate::StoreError;
 pub enum DecodeError {
     #[error("an id of {0} bytes, not 16")]
     IdLength(usize),
+    #[error("a hash of {0} bytes, not 32")]
+    HashLength(usize),
     #[error("an account id that is not one: {0}")]
     Account(String),
     #[error("{0} ms is not an instant")]
@@ -62,6 +64,18 @@ pub(crate) fn id_blob(id: &Uuid) -> Vec<u8> {
 /// A UUID id read back from its bytes.
 pub(crate) fn id_from(bytes: &[u8]) -> Result<Uuid, DecodeError> {
     Uuid::from_slice(bytes).map_err(|_| DecodeError::IdLength(bytes.len()))
+}
+
+/// A blob's hash read back from its 32 bytes.
+pub(crate) fn hash_from(bytes: &[u8]) -> Result<BlobHash, DecodeError> {
+    <[u8; 32]>::try_from(bytes)
+        .map(BlobHash::from_bytes)
+        .map_err(|_| DecodeError::HashLength(bytes.len()))
+}
+
+/// The bytes a blob's hash is bound as: an owned copy, so a statement can hold it.
+pub(crate) fn hash_blob(hash: &BlobHash) -> Vec<u8> {
+    hash.as_bytes().to_vec()
 }
 
 /// An account id read back from its text.
@@ -220,6 +234,13 @@ impl Word for LabelOrigin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hash_of_the_wrong_length_is_refused() {
+        assert_eq!(hash_from(&[0; 31]), Err(DecodeError::HashLength(31)));
+        let hash = BlobHash::from_bytes([7; 32]);
+        assert_eq!(hash_from(&hash_blob(&hash)), Ok(hash));
+    }
 
     #[test]
     fn an_instant_round_trips_at_millisecond_precision() {

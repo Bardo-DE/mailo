@@ -13,6 +13,7 @@ pub mod address;
 pub mod app;
 pub mod archive;
 pub mod autocrypt;
+pub mod blob_hash;
 pub mod commit;
 pub mod content;
 pub mod content_id;
@@ -64,6 +65,7 @@ pub use account::{
 };
 pub use address::{Address, EmailAddress};
 pub use autocrypt::{AutocryptPeer, Sighting};
+pub use blob_hash::BlobHash;
 // `Written` is `commit::Written`: another `Written` is exported below, and callers glob this crate.
 pub use commit::{Commit, Expect, Queue, Resolve, Row, Taught, UndoId, Unplaced};
 pub use content::{Attachment, Body, Inline, Label, PartContent, embeddable};
