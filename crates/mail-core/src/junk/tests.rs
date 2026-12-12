@@ -100,7 +100,7 @@ async fn trained_as(name: Option<&str>) -> (tempfile::TempDir, Store) {
     let (dir, store) = mail_store::testing::open().await;
     mail_store::testing::add(&store, &account(), "ada@example.test").await;
     let mut identity =
-        mail_store::testing::identity(&account(), "ada@example.test", IsDefault::Yes);
+        mail_store::testing::identity(&account(), "ada@example.test", IsDefault::Default);
     identity.from.name = name.map(str::to_owned);
     let mut write = store.write().await.unwrap();
     mail_store::account::insert_identity(&mut write, &identity)

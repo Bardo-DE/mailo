@@ -326,9 +326,10 @@ mod tests {
         );
     }
 
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn the_clock_is_the_handles_own() {
         let (mail, _folder) = handle().await;
+        tokio::time::pause();
         let noon = jiff::civil::date(2026, 1, 2)
             .at(12, 0, 0, 0)
             .to_zoned(jiff::tz::TimeZone::UTC)

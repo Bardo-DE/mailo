@@ -39,6 +39,15 @@ pub async fn open() -> (TempDir, Store) {
     (folder, store)
 }
 
+/// [`open`], then the runtime's clock paused, for a test that steps time itself. The store is
+/// opened on a running clock: the pool waits for its connections with a timer, which a paused
+/// clock with nothing else to do would fire at once.
+pub async fn open_paused() -> (TempDir, Store) {
+    let opened = open().await;
+    tokio::time::pause();
+    opened
+}
+
 /// The account with this id.
 pub fn id(text: &str) -> AccountId {
     AccountId::parse(text).unwrap()
@@ -411,6 +420,31 @@ pub async fn count(store: &Store, table: Table) -> u64 {
     u64::try_from(counted).unwrap()
 }
 
+/// `$call` in a write of its own, committed after it, as an entry point would: `$write` names
+/// the transaction inside `$call`. A test's shorthand; it unwraps, so a failure fails the test.
+///
+/// ```ignore
+/// let draft = mail_store::in_write!(store, |write| draft_new(&mut write, ..).await.unwrap());
+/// ```
+#[macro_export]
+macro_rules! in_write {
+    ($store:expr, |$write:ident| $call:expr) => {{
+        let mut $write = $store.write().await.unwrap();
+        let done = $call;
+        $write.commit().await.unwrap();
+        done
+    }};
+}
+
+/// `$call` in a read of its own: `$read` names the snapshot inside `$call`.
+#[macro_export]
+macro_rules! in_read {
+    ($store:expr, |$read:ident| $call:expr) => {{
+        let mut $read = $store.read().await.unwrap();
+        $call
+    }};
+}
+
 /// Every text value the database holds, one a line: what a test searches for a value that must
 /// never be stored, such as a password.
 pub async fn all_text(store: &Store) -> String {
@@ -463,7 +497,8 @@ pub async fn account_ids(store: &Store) -> Vec<AccountId> {
         .collect()
 }
 
-/// The operations queued for `account`, in the order they were queued.
+/// The operations queued for `account` and still offered, in the order they were queued: one a
+/// later entry replaced is not.
 pub async fn outbox_ops(store: &Store, account: &AccountId) -> Vec<mail_domain::ProtoOp> {
     use crate::transaction::sealed::Sealed;
     let mut read = store.read().await.unwrap();

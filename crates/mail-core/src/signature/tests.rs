@@ -83,9 +83,16 @@ async fn stored_draft(store: &Store, id: mail_domain::DraftId) -> Draft {
 #[tokio::test]
 async fn a_new_message_is_signed_with_the_default_and_signed_again_when_from_changes() {
     let (_dir, store, _, here, there) = two_accounts().await;
-    let draft = draft_new(&store, account(), &[], "Plans", "See you at noon", at(1))
-        .await
-        .unwrap();
+    let draft = mail_store::in_write!(store, |write| draft_new(
+        &mut write,
+        account(),
+        &[],
+        "Plans",
+        "See you at noon",
+        at(1)
+    )
+    .await
+    .unwrap());
     assert_eq!(draft.identity, here);
     assert!(
         draft
@@ -104,9 +111,14 @@ async fn a_new_message_is_signed_with_the_default_and_signed_again_when_from_cha
     );
     assert_eq!(draft.written(), "See you at noon");
 
-    let moved = move_draft_to(&store, draft.id, other_account(), at(2))
-        .await
-        .unwrap();
+    let moved = mail_store::in_write!(store, |write| move_draft_to(
+        &mut write,
+        draft.id,
+        other_account(),
+        at(2)
+    )
+    .await
+    .unwrap());
     assert_eq!(
         (moved.account.clone(), moved.identity),
         (other_account(), there)
@@ -121,9 +133,14 @@ async fn a_new_message_is_signed_with_the_default_and_signed_again_when_from_cha
     );
 
     // And back: the first identity's own again.
-    let back = move_draft_to(&store, draft.id, account(), at(3))
-        .await
-        .unwrap();
+    let back = mail_store::in_write!(store, |write| move_draft_to(
+        &mut write,
+        draft.id,
+        account(),
+        at(3)
+    )
+    .await
+    .unwrap());
     assert!(back.text.contains("Ada at Work"), "{:?}", back.text);
     assert!(!back.text.contains("Ada at Home"), "{:?}", back.text);
 }
@@ -136,18 +153,30 @@ async fn an_edited_signature_is_replaced_whole_and_no_default_leaves_none() {
     for signature in signatures_of(&store, there).await {
         delete(&store, signature.id).await.unwrap();
     }
-    let mut draft = draft_new(&store, account(), &[], "", "Hi", at(1))
-        .await
-        .unwrap();
+    let mut draft = mail_store::in_write!(store, |write| draft_new(
+        &mut write,
+        account(),
+        &[],
+        "",
+        "Hi",
+        at(1)
+    )
+    .await
+    .unwrap());
     draft.text = draft.text.replace("Ada at Work", "Ada, at work today");
     draft.html = None;
     let mut write = store.write().await.unwrap();
     crate::compose::save(&mut write, &draft).await.unwrap();
     write.commit().await.unwrap();
 
-    let moved = move_draft_to(&store, draft.id, other_account(), at(2))
-        .await
-        .unwrap();
+    let moved = mail_store::in_write!(store, |write| move_draft_to(
+        &mut write,
+        draft.id,
+        other_account(),
+        at(2)
+    )
+    .await
+    .unwrap());
     assert!(!moved.text.contains("-- "), "{:?}", moved.text);
     assert!(!moved.text.contains("at work"), "{:?}", moved.text);
     assert_eq!(moved.written(), "Hi");
@@ -172,8 +201,8 @@ async fn a_reply_takes_the_default_for_replies_where_it_is_placed() {
         (Placement::BelowQuote, false),
         (Placement::AboveQuote, true),
     ] {
-        let draft = draft_reply_placed(
-            &store,
+        let draft = mail_store::in_write!(store, |write| draft_reply_placed(
+            &mut write,
             first_message,
             ReplyScope::Sender,
             "Yes please",
@@ -181,7 +210,7 @@ async fn a_reply_takes_the_default_for_replies_where_it_is_placed() {
             placement,
         )
         .await
-        .unwrap();
+        .unwrap());
         let text = &draft.text;
         let separator = text.find("\r\n-- \r\nA.\r\n").expect(text);
         let quote = text.find("wrote:").expect(text);

@@ -38,8 +38,9 @@ bitflags.workspace = true
 
 [features]
 # What a test of this crate or of one above it starts from (`testing`): a temporary store and rows
-# written through the real write functions. Off in the program.
-testing = []
+# written through the real write functions, and a store opened before the clock is paused. Off in
+# the program.
+testing = ["tokio/test-util"]
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -239,12 +239,21 @@ mod tests {
         .await
         .unwrap();
         write.commit().await.unwrap();
-        let kept = crate::compose::draft_new(&store, account(), &[], "", "Back soon.", now)
-            .await
-            .unwrap();
-        crate::template::save(&store, kept.id, "Away", now)
-            .await
-            .unwrap();
+        let kept = mail_store::in_write!(store, |write| crate::compose::draft_new(
+            &mut write,
+            account(),
+            &[],
+            "",
+            "Back soon.",
+            now
+        )
+        .await
+        .unwrap());
+        mail_store::in_write!(store, |write| crate::template::save(
+            &mut write, kept.id, "Away", now
+        )
+        .await
+        .unwrap());
         let message =
             crate::support_tests::message(0, "Lunch", mail, 10, ReadState::Unread, Star::Unstarred);
         (dir, store, message)

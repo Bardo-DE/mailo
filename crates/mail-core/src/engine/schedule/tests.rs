@@ -683,15 +683,14 @@ async fn the_scheduler_runs_as_a_spawned_task_could() {
     spawnable(scheduler.run(rx, End::Never));
 }
 
-/// Poll `holds` until it does, or fail after a few seconds on the test's clock.
+/// Poll `holds` until it does, or fail after five seconds of real time. Not of the test's clock:
+/// the store answers on a thread of its own, and a paused clock runs on while it is waited for.
 async fn eventually(what: &str, holds: impl Fn() -> bool) {
-    for _ in 0..500 {
-        if holds() {
-            return;
-        }
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while !holds() {
+        assert!(std::time::Instant::now() < deadline, "never saw: {what}");
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    panic!("never saw: {what}");
 }
 
 fn one_account(link: Link) -> BTreeMap<AccountId, Link> {
@@ -700,12 +699,12 @@ fn one_account(link: Link) -> BTreeMap<AccountId, Link> {
 
 /// A pass is handed what its host's window wants, the same lists the window writes to, and a
 /// host with none hands it nothing.
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn a_pass_is_handed_what_its_hosts_window_wants() {
     let host = Arc::new(Scripted::ending(finished()));
     let thread = mail_domain::ThreadId::from_uuid(uuid::Uuid::from_u128(7));
     host.wanted.ask_first(&[thread]);
-    let (_dir, store) = mail_store::testing::open().await;
+    let (_dir, store) = mail_store::testing::open_paused().await;
     let store = Arc::new(store);
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let scheduler = Scheduler::new(
@@ -727,10 +726,10 @@ async fn a_pass_is_handed_what_its_hosts_window_wants() {
     assert_eq!(*host.told.lock().unwrap(), [vec![thread]]);
 }
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn a_press_runs_one_pass_that_reports_and_ends() {
     let host = Arc::new(Scripted::ending(finished()));
-    let (_dir, store) = mail_store::testing::open().await;
+    let (_dir, store) = mail_store::testing::open_paused().await;
     let store = Arc::new(store);
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let scheduler = Scheduler::new(
@@ -759,10 +758,10 @@ async fn a_press_runs_one_pass_that_reports_and_ends() {
     assert!(began.is_some(), "the pass was never seen running: {seen:?}");
 }
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn a_start_while_a_pass_runs_is_not_a_second_pass() {
     let host = Arc::new(Scripted::ending(finished()));
-    let (_dir, store) = mail_store::testing::open().await;
+    let (_dir, store) = mail_store::testing::open_paused().await;
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let scheduler = Scheduler::new(
         host.clone(),
@@ -790,13 +789,13 @@ async fn a_start_while_a_pass_runs_is_not_a_second_pass() {
     assert_eq!(host.runs(), 1);
 }
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn beside_a_watch_only_a_person_starts_a_pass() {
     let host = Arc::new(Scripted {
         schedule: Schedule::Watch,
         ..Scripted::ending(finished())
     });
-    let (_dir, store) = mail_store::testing::open().await;
+    let (_dir, store) = mail_store::testing::open_paused().await;
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let scheduler = Scheduler::new(
         host.clone(),
@@ -824,10 +823,10 @@ async fn beside_a_watch_only_a_person_starts_a_pass() {
 
 /// An account checked manually: the first pass every account is given, and any timer, start
 /// nothing; a person's Sync does.
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn an_account_checked_manually_passes_only_when_asked() {
     let host = Arc::new(Scripted::ending(finished()));
-    let (_dir, store) = mail_store::testing::open().await;
+    let (_dir, store) = mail_store::testing::open_paused().await;
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let scheduler = Scheduler::new(
         host.clone(),
@@ -856,10 +855,10 @@ async fn an_account_checked_manually_passes_only_when_asked() {
     }
 }
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn the_accounts_that_come_and_go_get_and_lose_their_link() {
     let host = Arc::new(Scripted::ending(finished()));
-    let (_dir, store) = mail_store::testing::open().await;
+    let (_dir, store) = mail_store::testing::open_paused().await;
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let scheduler = Scheduler::new(
         host.clone(),
@@ -887,7 +886,7 @@ async fn the_accounts_that_come_and_go_get_and_lose_their_link() {
     assert_eq!(*host.passes.lock().unwrap(), [acct_new()]);
 }
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn a_refused_sign_in_ends_a_run_that_waits_for_that() {
     let refused = Event::Failed {
         retry: Retry::NeedsReauth,
@@ -919,7 +918,7 @@ async fn a_refused_sign_in_ends_a_run_that_waits_for_that() {
     assert_eq!(host.runs(), 1, "a refused sign-in is not tried again");
 }
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn a_run_that_never_ends_idles_once_every_account_is_refused() {
     // The watch a service runs: nothing to fetch is not an exit (which would be started again),
     // and the refused account is asked of once, not on every turn.
@@ -945,10 +944,10 @@ async fn a_run_that_never_ends_idles_once_every_account_is_refused() {
     assert_eq!(host.runs(), 1, "a refused account is not tried again");
 }
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn a_run_over_no_accounts_has_nothing_to_wait_for() {
     let host = Arc::new(Scripted::ending(finished()));
-    let (_dir, store) = mail_store::testing::open().await;
+    let (_dir, store) = mail_store::testing::open_paused().await;
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let scheduler = Scheduler::new(
         host.clone(),

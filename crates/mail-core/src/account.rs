@@ -872,10 +872,7 @@ mod tests {
     }
 
     async fn list(store: &Store) -> Result<Vec<Listed>, CoreError> {
-        let accounts = {
-            let mut read = store.read().await?;
-            crate::gather::accounts(&mut read, &Default::default()).await?
-        };
+        let accounts = crate::gather::accounts(store, &Default::default()).await?;
         super::list(store, &accounts, &crate::secrets::Vault::in_memory()).await
     }
 

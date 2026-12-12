@@ -331,7 +331,7 @@ mod tests {
 
     /// An account whose protocol is whatever the test hands in, so nothing is connected to.
     async fn configured_account() -> (tempfile::TempDir, Arc<Store>, Configured) {
-        let (dir, store) = mail_store::testing::open().await;
+        let (dir, store) = mail_store::testing::open_paused().await;
         let store = Arc::new(store);
         let plan = AccountPlan {
             address: "ada@example.test".to_owned(),
@@ -404,7 +404,7 @@ mod tests {
         (ended, seen.into_inner().unwrap())
     }
 
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn a_server_announcing_mail_is_heard_once_the_wait_is_held() {
         let fake = Fake::waiting([Step::After(Duration::from_millis(60), Woke::Mail)]);
         let (ended, heard) =
@@ -413,7 +413,7 @@ mod tests {
         assert_eq!(ended, Ok(()), "cancelling is not a loss");
     }
 
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn a_quiet_wait_is_held_and_released_on_cancel() {
         let fake = Fake::waiting([]);
         let (ended, heard) =
@@ -423,7 +423,7 @@ mod tests {
     }
 
     /// A protocol that overrides nothing it cannot do is refused before anything is waited on.
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn a_protocol_that_cannot_be_waited_on_is_a_loss_that_is_never_established() {
         struct Deaf;
         impl Access for Deaf {

@@ -390,6 +390,10 @@ async fn as_keywords_a_name_finds_its_label_by_keyword_and_a_local_label_is_left
     mail_store::account::put_caps(&mut write, &ada, &caps)
         .await
         .unwrap();
+    // The person keeps their labels on the server, which is what makes keywords of them.
+    mail_store::account::set_keep_labels(&mut write, &ada, true)
+        .await
+        .unwrap();
     write.commit().await.unwrap();
     let project = seed::label(&store, &ada, "Project X").await;
     let local = seed::label(&store, &ada, "!!!").await;

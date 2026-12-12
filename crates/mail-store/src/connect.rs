@@ -34,7 +34,10 @@ fn options(path: &Path) -> SqliteConnectOptions {
 /// The one connection that writes, creating the file if there is none.
 pub(crate) async fn writer(path: &Path) -> Result<SqlitePool, StoreError> {
     let pool = SqlitePoolOptions::new()
+        .min_connections(1)
         .max_connections(1)
+        // A connection to a file does not drop as a network one does: there is nothing to test.
+        .test_before_acquire(false)
         .connect_with(
             options(path)
                 .create_if_missing(true)
@@ -44,10 +47,13 @@ pub(crate) async fn writer(path: &Path) -> Result<SqlitePool, StoreError> {
     Ok(pool)
 }
 
-/// The connections that read. They cannot write, whatever SQL they are handed.
+/// The connections that read. They cannot write, whatever SQL they are handed. All are opened
+/// here, so a read never waits for one to be made and a file that cannot be read fails the open.
 pub(crate) async fn readers(path: &Path) -> Result<SqlitePool, StoreError> {
     let pool = SqlitePoolOptions::new()
+        .min_connections(READERS)
         .max_connections(READERS)
+        .test_before_acquire(false)
         .connect_with(options(path).read_only(true))
         .await?;
     Ok(pool)

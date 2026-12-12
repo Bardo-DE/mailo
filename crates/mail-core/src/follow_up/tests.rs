@@ -4,7 +4,7 @@ use mail_domain::id::account_id_from_uuid;
 use mail_domain::{
     Address, Body, Change, ChangeId, MailboxRole, MessageId, MessageKey, Patch, ReadState, Star,
 };
-use mail_domain::{Draft, SendState};
+use mail_domain::{Draft, Message, SendState};
 use mail_logic::follow_up::{on_top, returned_words};
 use std::sync::Mutex;
 
@@ -261,16 +261,24 @@ async fn a_returned_conversation_leaves_the_top_when_archived_or_snoozed() {
 
 /// A draft queued to leave, as `crate::compose` leaves it.
 async fn queued(store: &Store, in_reply_to: Option<MessageId>) -> Draft {
-    let draft =
-        crate::compose::draft_new(store, account(), &[], "Checking in", "Any news?", day(0))
-            .await
-            .unwrap();
+    let draft = mail_store::in_write!(store, |write| crate::compose::draft_new(
+        &mut write,
+        account(),
+        &[],
+        "Checking in",
+        "Any news?",
+        day(0)
+    )
+    .await
+    .unwrap());
     let draft = Draft {
         in_reply_to,
         state: SendState::Queued,
         ..draft
     };
-    crate::compose::save(store, &draft).await.unwrap();
+    mail_store::in_write!(store, |write| crate::compose::save(&mut write, &draft)
+        .await
+        .unwrap());
     draft
 }
 
@@ -346,9 +354,13 @@ async fn a_new_message_s_reminder_joins_the_conversation_its_sent_copy_lands_in(
     )
     .await
     .unwrap();
-    crate::compose::unsend(&store, again.id, day(0))
-        .await
-        .unwrap();
+    mail_store::in_write!(store, |write| crate::compose::unsend(
+        &mut write,
+        again.id,
+        day(0)
+    )
+    .await
+    .unwrap());
     assert_eq!(
         held_now(&store).await,
         Vec::new(),

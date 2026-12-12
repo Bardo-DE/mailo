@@ -263,13 +263,15 @@ pub async fn follow(accounts: Option<Asked>, mail: &Mail, tx: UnboundedSender<No
     if let Some(mut accounts) = accounts {
         let mut seen = finished(mail).await;
         while accounts.changed().await.is_ok() {
+            // Both are read before either is told, so what is told of one look is of one moment.
+            let listed = intervals(mail).await;
+            let now = finished(mail).await;
             // The send fails only once the scheduler has stopped, and then nobody is left to tell.
             #[expect(
                 clippy::let_underscore_must_use,
                 reason = "the send fails only once the scheduler has stopped, and then nobody is left to tell"
             )]
-            let _ = tx.send(Note::Accounts(intervals(mail).await));
-            let now = finished(mail).await;
+            let _ = tx.send(Note::Accounts(listed));
             for (account, at) in &now {
                 if at.is_some() && seen.get(account) != Some(at) {
                     #[expect(

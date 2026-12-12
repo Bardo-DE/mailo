@@ -1687,13 +1687,21 @@ mod server_copy_tests {
         )
         .await
         .unwrap();
-        for special in roles {
-            let path = format!("{special:?}");
-            let folder = mail_store::testing::folder(&account, &path, Some(*special));
-            mail_store::folder::put(&mut write, &account, &folder)
-                .await
-                .unwrap();
-        }
+        // Listed as a server lists them, which is what gives a folder its role.
+        let listing: Vec<mail_store::folder::Listed> = roles
+            .iter()
+            .map(|special| mail_store::folder::Listed {
+                folder: mail_store::testing::folder(
+                    &account,
+                    &format!("{special:?}"),
+                    Some(*special),
+                ),
+                role: special.role(),
+            })
+            .collect();
+        mail_store::folder::replace_listing(&mut write, &account, &listing)
+            .await
+            .unwrap();
         let identity =
             mail_store::testing::identity(&account, "me@example.test", IsDefault::Default);
         mail_store::account::insert_identity(&mut write, &identity)
