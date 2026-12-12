@@ -7,38 +7,50 @@
 
 use crate::account::AccountError;
 use mail_domain::folder::Refusal;
-
-use crate::error::{CoreError, Logged};
+use crate::error::CoreError;
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::folder::{FolderContents, FolderCtx, plan};
-use mail_domain::{Applied, Folder, FolderWork, Incoming, MailboxRef};
+use mail_domain::{Applied, Folder, FolderWork, Incoming, LabelOrigin, MailboxRef};
 use mail_logic::accounts::Accounts;
-use mail_store::{SqliteStore, Store};
+use mail_store::{Reads, Store, StoreError, folder, label, remote};
 
 /// Make a folder change: here at once, on the server when the outbox next drains.
 ///
 /// Returns what was applied, so a caller can say what happened and, like any other op, undo it
-/// with `inverse`. A refusal changes nothing.
-pub fn change(
-    store: &SqliteStore,
+/// with `inverse`. A refusal changes nothing, and neither does a change that cannot be queued:
+/// a folder that exists only here is a folder the server will contradict at the next listing, so
+/// the change and its queued work are one transaction.
+pub async fn change(
+    store: &Store,
     accounts: &Accounts,
     account: AccountId,
     work: FolderWork,
     now: Timestamp,
 ) -> Result<Applied, Refusal> {
     let configured = crate::sync::connected_one(accounts, &account).ok_or(Refusal::NoAccount)?;
-    let failed = |e: mail_store::StoreError| Refusal::Store(e.to_string());
-    let folders = store.folders(account.clone()).map_err(failed)?;
-    let labels = store.labels(account.clone()).map_err(failed)?;
+    let failed = |e: StoreError| Refusal::Store(e.to_string());
+    let mut write = store.write().await.map_err(failed)?;
+    let folders = folder::list(&mut write, &account)
+        .await
+        .map_err(failed)?
+        .into_iter()
+        .map(|stored| stored.folder)
+        .collect::<Vec<_>>();
+    let labels = label::list(&mut write, &account).await.map_err(failed)?;
     let contents = match &work {
         // Only a delete reads it, and only a delete needs the cost of asking.
-        FolderWork::Delete { path, .. } => store
-            .folder_contents(&MailboxRef {
-                account: account.clone(),
-                path: path.clone(),
-            })
-            .map_err(failed)?,
+        FolderWork::Delete { path, .. } => {
+            contents(
+                &mut write,
+                &MailboxRef {
+                    account: account.clone(),
+                    path: path.clone(),
+                },
+            )
+            .await
+            .map_err(failed)?
+        }
         _ => FolderContents::default(),
     };
     let applied = plan(
@@ -52,20 +64,32 @@ pub fn change(
             contents: &contents,
         },
     )?;
-    store
-        .apply(account.clone(), &applied.forward, now)
+    crate::write::apply(&mut write, &account, &applied.forward, now)
+        .await
         .map_err(failed)?;
     if let Some(intent) = applied.remote.clone() {
-        // Unlike a flag change, a folder that exists only here is a folder the server will
-        // contradict at the next listing. If it cannot be queued, it is not made at all.
-        if let Err(e) = store.enqueue(account.clone(), intent, &applied.inverse, now) {
-            store
-                .apply(account, &applied.inverse, now)
-                .or_log("a folder change could not be undone after it failed to queue");
-            return Err(failed(e));
-        }
+        crate::write::enqueue(&mut write, &account, intent, &applied.inverse, None, now)
+            .await
+            .map_err(failed)?;
     }
+    write.commit().await.map_err(failed)?;
     Ok(applied)
+}
+
+/// What the store holds in `mailbox`: the messages addressed there, and those carrying the
+/// provider's label of the same name.
+async fn contents(
+    reads: &mut impl Reads,
+    mailbox: &MailboxRef,
+) -> Result<FolderContents, StoreError> {
+    let mapped = remote::messages_in(reads, mailbox).await?;
+    let labelled = match label::by_name(reads, &mailbox.account, &mailbox.path).await? {
+        Some(named) if named.origin == LabelOrigin::Provider => {
+            label::messages(reads, named.id).await?
+        }
+        _ => Vec::new(),
+    };
+    Ok(FolderContents { mapped, labelled })
 }
 
 /// What one account's folder listing has to show.
@@ -89,8 +113,8 @@ pub struct AccountFolders {
 }
 
 /// Every folder, per account; `account` narrows it to one.
-pub fn list(
-    store: &SqliteStore,
+pub async fn list(
+    reads: &mut impl Reads,
     accounts: &Accounts,
     account: Option<AccountId>,
 ) -> Result<Vec<AccountFolders>, CoreError> {
@@ -98,27 +122,28 @@ pub fn list(
     if accounts.is_empty() {
         return Err(CoreError::from(AccountError::NoAccounts));
     }
-    let mut out = Vec::new();
-    for configured in accounts
+    let wanted: Vec<_> = accounts
         .iter()
-        .filter(|c| account.clone().is_none_or(|a| a == c.id))
-    {
+        .filter(|c| account.as_ref().is_none_or(|a| *a == c.id))
+        .collect();
+    let listed = crate::read::each(wanted, async |configured| {
         let listing = match configured.plan.incoming {
             Incoming::Pop3 { .. } => Listing::Pop3,
             Incoming::Local => Listing::Local,
             Incoming::Imap(_) | Incoming::Graph | Incoming::Jmap { .. } => {
-                let folders = store.folders(configured.id.clone())?;
+                let folders = folder::list(reads, &configured.id).await?;
                 if folders.is_empty() {
                     Listing::Unlisted
                 } else {
-                    Listing::Folders(folders)
+                    Listing::Folders(folders.into_iter().map(|stored| stored.folder).collect())
                 }
             }
         };
-        out.push(AccountFolders {
+        Ok::<_, CoreError>(AccountFolders {
             address: configured.address.clone(),
             listing,
-        });
-    }
-    Ok(out)
+        })
+    })
+    .await;
+    listed.into_iter().collect()
 }

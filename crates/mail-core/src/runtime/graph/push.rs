@@ -40,7 +40,8 @@ use futures_util::{SinkExt, StreamExt};
 use jiff::{SignedDuration, Timestamp};
 use mail_domain::AccountId;
 use mail_domain::AccountPlan;
-use mail_store::{GraphPush, Registered, SqliteStore, Subscribed};
+use mail_store::account::{GraphPush, Registered, Subscribed};
+use mail_store::{Store, StoreError};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
@@ -656,7 +657,7 @@ enum Step {
 /// [`Listener::wait`] as an engine is.
 pub struct Listener {
     account: AccountId,
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
     secrets: crate::secrets::Vault,
     client: ClientEntry,
     reach: GraphReach,
@@ -699,6 +700,12 @@ fn relay_of(held: &GraphPush) -> Result<Relay, RuntimeError> {
     })?)
 }
 
+/// What the store holds of `account`'s push.
+async fn push_held(store: &Store, account: &AccountId) -> Result<GraphPush, StoreError> {
+    let mut read = store.read().await?;
+    mail_store::account::graph_push(&mut read, account).await
+}
+
 impl Listener {
     /// Set `account`'s push up as far as it is not already: registered at its relay, subscribed
     /// at `subscriptions` (normally [`subscriptions`]), and the subscription not near its end.
@@ -706,13 +713,13 @@ impl Listener {
     pub async fn open(
         account: AccountId,
         plan: &AccountPlan,
-        store: Arc<SqliteStore>,
+        store: Arc<Store>,
         secrets: crate::secrets::Vault,
         client: ClientEntry,
         subscriptions: &str,
         clock: Clock,
     ) -> Result<Self, RuntimeError> {
-        let held = store.graph_push(account.clone())?;
+        let held = push_held(&store, &account).await?;
         let relay = relay_of(&held)?;
         let mut this = Listener {
             account,
@@ -809,8 +816,9 @@ impl Listener {
             relay: self.relay.as_str().to_owned(),
             key,
         };
-        self.store
-            .push_registered(self.account.clone(), &registered)?;
+        let mut write = self.store.write().await?;
+        mail_store::account::push_registered(&mut write, &self.account, &registered).await?;
+        write.commit().await?;
         self.key = registered.key;
         self.secret = secret;
         self.subscription = None;
@@ -839,8 +847,7 @@ impl Listener {
                             id: held.id.clone(),
                             expires,
                         };
-                        self.store
-                            .push_subscribed(self.account.clone(), Some(&renewed))?;
+                        self.keep_subscription(Some(&renewed)).await?;
                         self.subscription = Some(renewed);
                         return Ok(());
                     }
@@ -854,7 +861,7 @@ impl Listener {
     /// Make a new subscription, the one before it (if any) being gone.
     async fn subscribe_again(&mut self, now: Timestamp) -> Result<(), RuntimeError> {
         self.subscription = None;
-        self.store.push_subscribed(self.account.clone(), None)?;
+        self.keep_subscription(None).await?;
         let access = self.access().await?;
         let made = subscribe(
             &self.http,
@@ -866,11 +873,17 @@ impl Listener {
             now,
         )
         .await?;
-        self.store
-            .push_subscribed(self.account.clone(), Some(&made))?;
+        self.keep_subscription(Some(&made)).await?;
         self.subscription = Some(made);
         self.owed = true;
         Ok(())
+    }
+
+    /// Keep `subscription` as the account's, or none.
+    async fn keep_subscription(&self, subscription: Option<&Subscribed>) -> Result<(), StoreError> {
+        let mut write = self.store.write().await?;
+        mail_store::account::push_subscribed(&mut write, &self.account, subscription).await?;
+        write.commit().await.map(drop)
     }
 
     /// The subscription as it stands: Graph's id, and when it ends.
@@ -892,7 +905,7 @@ impl Listener {
     ) -> Result<Woke, RuntimeError> {
         // The relay set now. One changed while this listened is listened to afresh, by a listener
         // opened for it: this one's key, subscription and socket are all the old relay's.
-        let set = relay_of(&self.store.graph_push(self.account.clone())?)?;
+        let set = relay_of(&push_held(&self.store, &self.account).await?)?;
         if set != self.relay {
             self.socket = None;
             return Err(GraphError::RelayChanged.into());

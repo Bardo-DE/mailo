@@ -7,6 +7,7 @@
 use crate::error::Logged;
 use mail_domain::AccountId;
 use mail_domain::LabelId;
+use mail_store::{Reads, account, label};
 
 /// Every label name in the store, with the label that bears it.
 ///
@@ -17,32 +18,32 @@ use mail_domain::LabelId;
 ///
 /// A name can appear more than once: `UNIQUE (account, name)` is per account, so the same word
 /// on two accounts is two labels, and someone typing it means both.
-pub fn known_labels(store: &mail_store::SqliteStore) -> Vec<(String, LabelId)> {
-    let accounts: Vec<mail_domain::AccountId> = store
-        .list_accounts()
+pub async fn known_labels(reads: &mut impl Reads) -> Vec<(String, LabelId)> {
+    let accounts: Vec<AccountId> = account::list(reads)
+        .await
         .or_log_default("the accounts could not be read for their labels")
         .into_iter()
         .map(|account| account.id)
         .collect();
-    accounts
-        .into_iter()
-        .filter_map(|account| {
-            store
-                .labels(account)
-                .or_log("an account's labels could not be read")
-        })
-        .flatten()
-        .map(|l| (l.name, l.id))
-        .collect()
+    crate::read::each(accounts, async |account| {
+        label::list(reads, &account)
+            .await
+            .or_log_default("an account's labels could not be read")
+    })
+    .await
+    .into_iter()
+    .flatten()
+    .map(|l| (l.name, l.id))
+    .collect()
 }
 
 /// Every account in the store, by its address: the other half of `account:`.
-pub fn known_accounts(store: &mail_store::SqliteStore) -> Vec<(String, AccountId)> {
-    store
-        .list_accounts()
+pub async fn known_accounts(reads: &mut impl Reads) -> Vec<(String, AccountId)> {
+    account::list(reads)
+        .await
         .or_log_default("the accounts could not be read for their addresses")
         .into_iter()
-        .map(|account| (account.address, account.id))
+        .map(|account| (account.plan.address, account.id))
         .collect()
 }
 

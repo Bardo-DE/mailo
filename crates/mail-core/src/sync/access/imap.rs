@@ -115,12 +115,9 @@ impl Access for Imap {
                 return Err(unsupported("this account has no push to wait on"));
             }
             let Signed { held, renewal } = signed_in(run, Mode::Watch).await?;
-            let folders = {
-                use mail_store::Store as _;
-                run.store
-                    .folders(account.id.clone())
-                    .or_log_default("the folders could not be read to watch them")
-            };
+            let folders = crate::sync::folders_of(run.store, &account.id)
+                .await
+                .or_log_default("the folders could not be read to watch them");
             let others = pushed_folders(account, &folders);
             let build = |held: crate::secrets::Held| {
                 let engine = imap_engine(run.store, account, held, run.secrets.clone())

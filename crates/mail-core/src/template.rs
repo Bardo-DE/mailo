@@ -2,22 +2,44 @@
 //!
 //! Local only, and deliberately so: a template never goes to the server's Drafts folder, where
 //! another client would list it as a message waiting to be sent. See `mail_domain::template`.
+//!
+//! The store keeps a Reply-To on a draft and on a template that [`Draft`] and [`Template`] have no
+//! place for: it goes from a draft to the template made of it, and from a template to the draft
+//! started from it, by the records.
 
+use crate::compose::{draft_of, save as save_draft};
 use crate::error::CoreError;
 use jiff::Timestamp;
 use mail_domain::*;
-use mail_store::{SqliteStore, Store};
+use mail_store::draft::{self, TemplateRecord};
+use mail_store::{Reads, StoreError, Write};
+
+/// The template `id` as it is stored, or the [`StoreError::NotFound`] that says there is none.
+async fn kept(reads: &mut impl Reads, id: TemplateId) -> Result<TemplateRecord, StoreError> {
+    draft::template(reads, id)
+        .await?
+        .ok_or(StoreError::NotFound { what: "template" })
+}
 
 /// Keep `draft` as a template called `name`, returning it. The draft is left where it was.
-pub fn save(
-    store: &SqliteStore,
+pub async fn save(
+    write: &mut Write,
     draft: DraftId,
     name: &str,
     now: Timestamp,
 ) -> Result<Template, CoreError> {
-    let draft = store.draft(draft)?;
-    let template = Template::from_draft(&draft, name, now);
-    store.put_template(&template)?;
+    let stored = draft_of(write, draft).await?;
+    let template = Template::from_draft(&stored, name, now);
+    let reply_to = draft::get(write, draft)
+        .await?
+        .map(|record| record.reply_to)
+        // A draft that is not stored has none, and `draft_of` found it.
+        .unwrap_or_default();
+    let record = TemplateRecord {
+        reply_to,
+        ..TemplateRecord::from(&template)
+    };
+    draft::put_template(write, &record).await?;
     Ok(template)
 }
 
@@ -25,35 +47,51 @@ pub fn save(
 ///
 /// `to`, when not empty, replaces the template's `To`: the usual reason to start from a
 /// template is the same words to someone else. `Cc` and `Bcc` come from the template as kept.
-pub fn start(
-    store: &SqliteStore,
+pub async fn start(
+    write: &mut Write,
     template: TemplateId,
     to: &[Address],
     now: Timestamp,
 ) -> Result<Draft, CoreError> {
-    let template = store.template(template)?;
-    let mut draft = template.draft(now);
+    let record = kept(write, template).await?;
+    let reply_to = record.reply_to.clone();
+    let mut draft = Template::from(record).draft(now);
     if !to.is_empty() {
         draft.to = to.to_vec();
     }
-    crate::compose::save(store, &draft)?;
+    save_draft(write, &draft).await?;
+    if !reply_to.is_empty() {
+        let started = draft::get(write, draft.id)
+            .await?
+            .ok_or(StoreError::NotFound { what: "draft" })?;
+        draft::put(write, &draft::Record { reply_to, ..started }).await?;
+    }
     Ok(draft)
 }
 
 /// Delete a template, returning the name it had.
-pub fn delete(store: &SqliteStore, template: TemplateId) -> Result<String, CoreError> {
-    let kept = store.template(template)?;
-    store.delete_template(template)?;
-    Ok(kept.name)
+pub async fn delete(write: &mut Write, template: TemplateId) -> Result<String, CoreError> {
+    let record = kept(write, template).await?;
+    draft::remove_template(write, template).await?;
+    Ok(record.name)
 }
 
 /// Every template on every account, as `(account address, template)`, accounts oldest first.
-pub fn all(store: &SqliteStore) -> Result<Vec<(String, Template)>, CoreError> {
-    let mut out = Vec::new();
-    for (address, account) in crate::compose::sending_accounts(store) {
-        for template in store.templates(account)? {
-            out.push((address.clone(), template));
-        }
-    }
-    Ok(out)
+pub async fn all(reads: &mut impl Reads) -> Result<Vec<(String, Template)>, CoreError> {
+    let accounts = crate::compose::sending_accounts(reads).await;
+    let lists = crate::read::each(accounts, async |(address, account)| {
+        draft::templates(reads, &account).await.map(|records| {
+            records
+                .into_iter()
+                .map(|record| (address.clone(), Template::from(record)))
+                .collect::<Vec<_>>()
+        })
+    })
+    .await;
+    Ok(lists
+        .into_iter()
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .flatten()
+        .collect())
 }

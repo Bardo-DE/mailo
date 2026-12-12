@@ -167,47 +167,51 @@ pub struct Looking<'a> {
 
 impl Looking<'_> {
     /// [`core::Looks::checks`].
-    pub fn checks(&self, message: MessageId, raw: BlobHash) -> Option<AuthenticationResults> {
-        self.of.checks(self.client.store(), message, raw)
+    pub async fn checks(
+        &self,
+        message: MessageId,
+        raw: BlobHash,
+    ) -> Option<AuthenticationResults> {
+        self.of.checks(self.client.store(), message, raw).await
     }
 
     /// [`core::Looks::invite`].
-    pub fn invite(&self, message: MessageId, body: Option<BlobHash>) -> Option<Invited> {
-        self.of.invite(self.client.store(), message, body)
+    pub async fn invite(&self, message: MessageId, body: Option<BlobHash>) -> Option<Invited> {
+        self.of.invite(self.client.store(), message, body).await
     }
 
     /// [`core::Looks::invite_again`].
-    pub fn invite_again(&self, message: MessageId) -> Option<Invited> {
-        self.of.invite_again(self.client.store(), message)
+    pub async fn invite_again(&self, message: MessageId) -> Option<Invited> {
+        self.of.invite_again(self.client.store(), message).await
     }
 
     /// [`core::Looks::receipts`].
-    pub fn receipts(&self, key: &[(MessageId, Option<BlobHash>)]) -> Vec<Receipt> {
-        self.of.receipts(self.client.store(), key)
+    pub async fn receipts(&self, key: &[(MessageId, Option<BlobHash>)]) -> Vec<Receipt> {
+        self.of.receipts(self.client.store(), key).await
     }
 
     /// [`core::Looks::code`].
-    pub fn code(&self, message: MessageId, body: Option<BlobHash>) -> Option<String> {
-        self.of.code(self.client.store(), message, body)
+    pub async fn code(&self, message: MessageId, body: Option<BlobHash>) -> Option<String> {
+        self.of.code(self.client.store(), message, body).await
     }
 
     /// [`core::Looks::post`].
-    pub fn post(&self, thread: ThreadId, key: &Bodies) -> Option<MessageId> {
-        self.of.post(self.client.store(), thread, key)
+    pub async fn post(&self, thread: ThreadId, key: &Bodies) -> Option<MessageId> {
+        self.of.post(self.client.store(), thread, key).await
     }
 
     /// [`core::Looks::receipt_again`].
-    pub fn receipt_again(&self, message: MessageId) {
-        self.of.receipt_again(self.client.store(), message)
+    pub async fn receipt_again(&self, message: MessageId) {
+        self.of.receipt_again(self.client.store(), message).await
     }
 
     /// [`core::Looks::offer`].
-    pub fn offer(&self, thread: ThreadId, key: &Bodies) -> Option<Offer> {
-        self.of.offer(self.client.store(), thread, key)
+    pub async fn offer(&self, thread: ThreadId, key: &Bodies) -> Option<Offer> {
+        self.of.offer(self.client.store(), thread, key).await
     }
 
     /// [`core::Looks::sealed`].
-    pub fn sealed(
+    pub async fn sealed(
         &self,
         secrets: &crate::secrets::Vault,
         message: MessageId,
@@ -216,10 +220,11 @@ impl Looking<'_> {
     ) -> Opening {
         self.of
             .sealed(self.client.store(), secrets, message, body, now)
+            .await
     }
 
     /// [`core::Looks::unlocked`].
-    pub fn unlocked(
+    pub async fn unlocked(
         &self,
         secrets: &crate::secrets::Vault,
         message: MessageId,
@@ -229,6 +234,7 @@ impl Looking<'_> {
     ) -> Opening {
         self.of
             .unlocked(self.client.store(), secrets, message, body, passphrase, now)
+            .await
     }
 }
 
@@ -241,17 +247,17 @@ pub struct Framing<'a> {
 
 impl Framing<'_> {
     /// [`core::Frames::uncached`].
-    pub fn uncached(&self, message: &Message, policy: SanitizePolicy) -> FrameBody {
-        self.of.uncached(self.client.store(), message, policy)
+    pub async fn uncached(&self, message: &Message, policy: SanitizePolicy) -> FrameBody {
+        self.of.uncached(self.client.store(), message, policy).await
     }
 
     /// [`core::Frames::rendered`].
-    pub fn rendered(&self, message: &Message, policy: SanitizePolicy) -> Arc<FrameBody> {
-        self.of.rendered(self.client.store(), message, policy)
+    pub async fn rendered(&self, message: &Message, policy: SanitizePolicy) -> Arc<FrameBody> {
+        self.of.rendered(self.client.store(), message, policy).await
     }
 
     /// [`core::Frames::render_inline`].
-    pub fn render_inline(
+    pub async fn render_inline(
         &self,
         message: &Message,
         policy: SanitizePolicy,
@@ -261,15 +267,17 @@ impl Framing<'_> {
     ) -> Option<Arc<FrameBody>> {
         self.of
             .render_inline(self.client.store(), message, policy, room, sent, later)
+            .await
     }
 
     /// [`core::Frames::warm`].
     pub fn warm(&self, threads: Vec<ThreadId>, policy: SanitizePolicy) {
-        self.of.warm(self.client.store_arc(), threads, policy)
+        self.of
+            .warm(self.client.runtime(), self.client.store_arc(), threads, policy)
     }
 
     /// [`core::Frames::warm_now`].
-    pub fn warm_now(
+    pub async fn warm_now(
         &self,
         threads: &[ThreadId],
         policy: SanitizePolicy,
@@ -277,5 +285,6 @@ impl Framing<'_> {
     ) {
         self.of
             .warm_now(self.client.store(), threads, policy, still_wanted)
+            .await
     }
 }

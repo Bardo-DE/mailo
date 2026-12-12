@@ -12,7 +12,7 @@
 
 use mail_domain::AccountId;
 use mail_domain::{AccountPlan, Draft};
-use mail_store::SqliteStore;
+use mail_store::Reads;
 
 use mail_logic::compose::weight::{Picture, SendLimit, Weight};
 
@@ -21,22 +21,22 @@ use super::submit;
 use crate::error::Logged;
 
 /// The plan `account` sends by, if there is one and it reads.
-fn plan_of(store: &SqliteStore, account: &AccountId) -> Option<AccountPlan> {
-    store
-        .account(account.clone())
+async fn plan_of(reads: &mut impl Reads, account: &AccountId) -> Option<AccountPlan> {
+    mail_store::account::get(reads, account)
+        .await
         .or_log("the sending account could not be read")
         .flatten()
-        // A plan that does not read says nothing of how it sends: the callers take it for SMTP's.
-        .and_then(|stored| stored.plan.ok())
+        .map(|stored| stored.plan)
 }
 
 /// The largest message `account` sends: what its server said, where it said one.
-pub fn send_limit(store: &SqliteStore, account: &AccountId) -> SendLimit {
-    // A plan that does not read still sends through the server that said what it takes.
-    let way =
-        plan_of(store, account).map_or_else(submit::unread, |plan| submit::of(&plan.outgoing));
-    let stored = store
-        .send_limit(account.clone())
+pub async fn send_limit(reads: &mut impl Reads, account: &AccountId) -> SendLimit {
+    // An account that is not there still sends through the server that said what it takes.
+    let way = plan_of(reads, account)
+        .await
+        .map_or_else(submit::unread, |plan| submit::of(&plan.outgoing));
+    let stored = mail_store::account::send_limit(reads, account)
+        .await
         .or_log("the sending server's size limit could not be read")
         .flatten();
     way.limit(stored)
@@ -44,9 +44,10 @@ pub fn send_limit(store: &SqliteStore, account: &AccountId) -> SendLimit {
 
 /// Whether `account` can ask for delivery reports (RFC 3461). Graph's `sendMail` has no way to,
 /// so the composer does not offer the choice there; every other way of sending takes it, and a
-/// plan that does not read leaves the choice offered.
-pub fn can_ask_delivery_report(store: &SqliteStore, account: &AccountId) -> bool {
-    plan_of(store, account)
+/// account that is not there leaves the choice offered.
+pub async fn can_ask_delivery_report(reads: &mut impl Reads, account: &AccountId) -> bool {
+    plan_of(reads, account)
+        .await
         .map_or_else(submit::unread, |plan| submit::of(&plan.outgoing))
         .asks_delivery_reports()
 }
@@ -55,17 +56,17 @@ pub fn can_ask_delivery_report(store: &SqliteStore, account: &AccountId) -> bool
 /// and decodes every picture, so it is for a thread that does not draw.
 ///
 /// A file the store no longer has counts as nothing: it cannot be sent either, and Send says so.
-pub fn weigh(store: &SqliteStore, draft: &Draft) -> Weight {
+pub async fn weigh(reads: &mut impl Reads, draft: &Draft) -> Weight {
     let body = draft.text.len() + draft.html.as_ref().map_or(0, String::len);
-    let files: Vec<([u64; 4], Picture)> = draft
-        .attachments
-        .iter()
-        .filter_map(|attachment| {
-            store
-                .blobs()
-                .get(attachment.blob)
-                .or_log("an attachment could not be read to weigh it")
-        })
+    let held = crate::read::each(draft.attachments.iter().map(|a| a.blob), async |blob| {
+        super::bytes_of(reads, &blob)
+            .await
+            .or_log("an attachment could not be read to weigh it")
+    })
+    .await;
+    let files: Vec<([u64; 4], Picture)> = held
+        .into_iter()
+        .flatten()
         .map(|bytes| {
             let picture = if pictures::resizable(&bytes) {
                 Picture::Yes

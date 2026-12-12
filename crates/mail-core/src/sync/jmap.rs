@@ -37,7 +37,8 @@ pub(super) async fn drive(
             &midway.report.arrived,
             now,
             &mut acted,
-        );
+        )
+        .await;
     }
     let report = engine.outbox(cancel, now, midway).await;
     let mut done = Done::from_report(report);

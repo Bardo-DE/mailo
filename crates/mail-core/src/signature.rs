@@ -18,31 +18,33 @@ use mail_domain::{
 };
 use mail_logic::compose::doc::doc_of;
 use mail_logic::editor::{Doc, Node, Object, apply, to_flowed, to_html};
-use mail_store::{SqliteStore, Store};
+use mail_store::{Reads, Store, StoreError, Write, account};
 
 /// The identity's signatures, oldest first.
-pub fn of_identity(store: &SqliteStore, identity: IdentityId) -> Result<Vec<Signature>, CoreError> {
-    Ok(store.signatures(identity)?)
+pub async fn of_identity(store: &Store, identity: IdentityId) -> Result<Vec<Signature>, CoreError> {
+    let mut read = store.read().await?;
+    Ok(account::signatures(&mut read, identity).await?)
 }
 
 /// The identity's default for `purpose`, if it has one that says something.
-pub fn default_for(
-    store: &SqliteStore,
+pub async fn default_for(
+    reads: &mut impl Reads,
     identity: IdentityId,
     purpose: SignatureUse,
 ) -> Result<Option<Signature>, CoreError> {
-    Ok(store
-        .default_signature(identity, purpose)?
+    Ok(account::default_signature(reads, identity, purpose)
+        .await?
         .filter(|signature| !signature.is_blank()))
 }
 
 /// Every identity of every account that sends, by account oldest first, with its signatures:
 /// what Settings lists.
-pub fn every(store: &SqliteStore) -> Result<Vec<(Identity, Vec<Signature>)>, CoreError> {
+pub async fn every(reads: &mut impl Reads) -> Result<Vec<(Identity, Vec<Signature>)>, CoreError> {
+    let accounts = crate::compose::sending_accounts(reads).await;
     let mut out = Vec::new();
-    for (_, account) in crate::compose::sending_accounts(store) {
-        for identity in store.identities(account)? {
-            let signatures = store.signatures(identity.id)?;
+    for (_, owner) in accounts {
+        for identity in account::identities(reads, &owner).await? {
+            let signatures = account::signatures(reads, identity.id).await?;
             out.push((identity, signatures));
         }
     }
@@ -52,12 +54,13 @@ pub fn every(store: &SqliteStore) -> Result<Vec<(Identity, Vec<Signature>)>, Cor
 /// A new, empty signature for `identity` called `name`, or [`UNNAMED_SIGNATURE`] when the name
 /// is blank. The identity's first is its default for new mail and for replies, as the one
 /// signature an identity had always was.
-pub fn create(
-    store: &SqliteStore,
+pub async fn create(
+    store: &Store,
     identity: IdentityId,
     name: &str,
 ) -> Result<Signature, CoreError> {
-    let first = store.signatures(identity)?.is_empty();
+    let mut write = store.write().await?;
+    let first = account::signatures(&mut write, identity).await?.is_empty();
     let default = if first {
         IsDefault::Default
     } else {
@@ -72,7 +75,8 @@ pub fn create(
         new_mail: default,
         replies: default,
     };
-    store.put_signature(&signature)?;
+    account::put_signature(&mut write, &signature).await?;
+    write.commit().await?;
     Ok(signature)
 }
 
@@ -81,7 +85,7 @@ pub fn create(
 ///
 /// A picture is left out: the editor names one by a `cid:` that only the draft it was put in
 /// carries, so in a signature it would be a broken image in every message signed with it.
-pub fn write(store: &SqliteStore, id: SignatureId, doc: &Doc) -> Result<Signature, CoreError> {
+pub async fn write(store: &Store, id: SignatureId, doc: &Doc) -> Result<Signature, CoreError> {
     let doc = Doc {
         nodes: doc
             .nodes
@@ -92,35 +96,27 @@ pub fn write(store: &SqliteStore, id: SignatureId, doc: &Doc) -> Result<Signatur
     };
     let text = plain_of(&doc.nodes);
     let html = (!text.trim().is_empty()).then(|| to_html(&doc));
-    let signature = Signature {
-        html,
-        text,
-        ..store.signature(id)?
-    };
-    store.put_signature(&signature)?;
-    Ok(signature)
+    changed(store, id, |had| Signature { html, text, ..had }).await
 }
 
 /// Call the signature `name`, or [`UNNAMED_SIGNATURE`] when the name is blank.
-pub fn rename(store: &SqliteStore, id: SignatureId, name: &str) -> Result<Signature, CoreError> {
-    let signature = Signature {
+pub async fn rename(store: &Store, id: SignatureId, name: &str) -> Result<Signature, CoreError> {
+    changed(store, id, |had| Signature {
         name: named(name),
-        ..store.signature(id)?
-    };
-    store.put_signature(&signature)?;
-    Ok(signature)
+        ..had
+    })
+    .await
 }
 
 /// Make the signature its identity's default for `purpose`, or stop it being, with
 /// [`IsDefault::Alternate`]. The default it replaces stops being one.
-pub fn make_default(
-    store: &SqliteStore,
+pub async fn make_default(
+    store: &Store,
     id: SignatureId,
     purpose: SignatureUse,
     default: IsDefault,
 ) -> Result<Signature, CoreError> {
-    let had = store.signature(id)?;
-    let signature = match purpose {
+    changed(store, id, |had| match purpose {
         SignatureUse::NewMail => Signature {
             new_mail: default,
             ..had
@@ -129,22 +125,47 @@ pub fn make_default(
             replies: default,
             ..had
         },
-    };
-    store.put_signature(&signature)?;
-    Ok(signature)
+    })
+    .await
 }
 
 /// Delete the signature, returning it as it was, for [`restore`] to put back.
-pub fn delete(store: &SqliteStore, id: SignatureId) -> Result<Signature, CoreError> {
-    let had = store.signature(id)?;
-    store.delete_signature(id)?;
+pub async fn delete(store: &Store, id: SignatureId) -> Result<Signature, CoreError> {
+    let mut write = store.write().await?;
+    let had = held(&mut write, id).await?;
+    account::remove_signature(&mut write, id).await?;
+    write.commit().await?;
     Ok(had)
 }
 
 /// Put back a signature [`delete`] took: its id, name, words and defaults as they were. A default
 /// it was takes that flag back from whichever signature was given it since.
-pub fn restore(store: &SqliteStore, had: &Signature) -> Result<(), CoreError> {
-    Ok(store.put_signature(had)?)
+pub async fn restore(store: &Store, had: &Signature) -> Result<(), CoreError> {
+    let mut write = store.write().await?;
+    account::put_signature(&mut write, had).await?;
+    write.commit().await?;
+    Ok(())
+}
+
+/// The signature `id`, which must be there.
+async fn held(reads: &mut impl Reads, id: SignatureId) -> Result<Signature, CoreError> {
+    account::signature(reads, id)
+        .await?
+        .ok_or(StoreError::NotFound { what: "signature" })
+        .map_err(CoreError::from)
+}
+
+/// The signature `id` as `edit` makes it from what it was, written and returned.
+async fn changed(
+    store: &Store,
+    id: SignatureId,
+    edit: impl FnOnce(Signature) -> Signature,
+) -> Result<Signature, CoreError> {
+    let mut write = store.write().await?;
+    let signature = edit(held(&mut write, id).await?);
+    account::put_signature(&mut write, &signature).await?;
+    write.commit().await?;
+    Ok(signature)
 }
 
 /// The name a signature is kept under: what was typed, trimmed, or [`UNNAMED_SIGNATURE`].
@@ -188,21 +209,24 @@ pub fn resigned(
 ///
 /// `identity` may be on another account, which the draft then moves to: both columns move
 /// together, for the reason [`crate::compose::move_draft_to`] gives.
-pub fn send_as(
-    store: &SqliteStore,
+pub async fn send_as(
+    write: &mut Write,
     draft: DraftId,
     account: AccountId,
     identity: Option<IdentityId>,
     now: Timestamp,
 ) -> Result<Draft, CoreError> {
-    let had = store.draft(draft)?;
-    let next = identity_of(store, account.clone(), identity)?;
+    let had = crate::read::draft(write, draft)
+        .await?
+        .ok_or(StoreError::NotFound { what: "draft" })?;
+    let next = identity_of(write, &account, identity).await?;
     if had.identity == next.id {
         return Ok(had);
     }
     let purpose = purpose_of(&had);
-    let known = store.signatures(had.identity)?;
-    let signature = default_for(store, next.id, purpose)?;
+    let known = mail_store::account::signatures(write, had.identity).await?;
+    let signature = default_for(write, next.id, purpose).await?;
+    let inline = crate::compose::inline_parts(write, &had).await;
     let moved = Draft {
         account,
         identity: next.id,
@@ -212,10 +236,10 @@ pub fn send_as(
             &known,
             signature.as_ref(),
             Placement::default(),
-            &crate::compose::inline_parts(store, &had),
+            &inline,
         )
     };
-    save(store, &moved)?;
+    save(write, &moved).await?;
     Ok(moved)
 }
 

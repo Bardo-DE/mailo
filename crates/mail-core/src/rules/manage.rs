@@ -13,7 +13,7 @@ use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::{AfterMatch, Filter, LabelId, Rule, RuleAction, RuleId, RuleState};
 use mail_logic::rules::condition::{ConditionError, read_condition};
-use mail_store::{SqliteStore, Store};
+use mail_store::{Reads, Store, StoreError};
 
 /// How many conversations "Run on existing mail" takes at a time: `mailo rules run`'s batch.
 pub const BATCH: u32 = 200;
@@ -39,86 +39,130 @@ impl From<CoreError> for SaveError {
 }
 
 /// The account's labels by name, which `label:` in a condition resolves against.
-pub fn labels(store: &SqliteStore, account: AccountId) -> Vec<(String, LabelId)> {
-    store
-        .labels(account)
+pub async fn labels(store: &Store, account: AccountId) -> Vec<(String, LabelId)> {
+    let read = async {
+        let mut read = store.read().await?;
+        labels_in(&mut read, &account).await
+    };
+    read.await
         .or_log_default("the account's labels could not be read")
+}
+
+/// [`labels`], in the transaction the caller holds.
+async fn labels_in(
+    reads: &mut impl Reads,
+    account: &AccountId,
+) -> Result<Vec<(String, LabelId)>, StoreError> {
+    Ok(mail_store::label::list(reads, account)
+        .await?
         .into_iter()
         .map(|label| (label.name, label.id))
-        .collect()
+        .collect())
 }
 
 /// Whether applying the rules to `threads` could send mail: an enabled rule on one of their
 /// accounts replies or forwards. What a front end asks about before it applies them.
-pub fn would_send(store: &SqliteStore, threads: &[mail_domain::ThreadId]) -> bool {
-    let mut seen: Vec<AccountId> = Vec::new();
-    for thread in threads {
-        let Ok(thread) = store.thread(*thread) else {
-            continue;
-        };
-        let account = thread.summary.account;
-        if seen.contains(&account) {
-            continue;
-        }
-        let rules = store
-            .rules(account.clone())
-            .or_log_default("the account's rules could not be read");
-        if mail_domain::rule::ordered(&rules).iter().any(|rule| {
-            rule.actions
-                .iter()
-                .any(|a| matches!(a, RuleAction::Reply(_) | RuleAction::Forward(_)))
-        }) {
-            return true;
-        }
-        seen.push(account);
-    }
-    false
+pub async fn would_send(store: &Store, threads: &[mail_domain::ThreadId]) -> bool {
+    let read = async {
+        let mut read = store.read().await?;
+        let accounts: Vec<AccountId> = crate::read::each(threads, async |thread| {
+            crate::read::summary(&mut read, *thread).await
+        })
+        .await
+        .into_iter()
+        // A conversation that cannot be read, said in the log, has no account to ask about.
+        .filter_map(|summary| summary.or_log("a conversation could not be read").flatten())
+        .map(|summary| summary.account)
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
+        let sending = crate::read::each(accounts, async |account| {
+            mail_store::rule::list(&mut read, &account).await
+        })
+        .await
+        .into_iter()
+        .collect::<Result<Vec<_>, _>>()?;
+        Ok::<_, StoreError>(sending.iter().any(|rules| {
+            mail_domain::rule::ordered(rules).iter().any(|rule| {
+                rule.actions
+                    .iter()
+                    .any(|a| matches!(a, RuleAction::Reply(_) | RuleAction::Forward(_)))
+            })
+        }))
+    };
+    read.await
+        .or_log_default("the account's rules could not be read")
 }
 
 /// Run each account's rules over the messages of `threads`, as if they had just arrived: Mail's
 /// Apply Rules. Forwards and replies are queued, unless `sending` is [`Sending::No`]; a notification is not raised, the person
 /// being there. Returns how many messages a rule acted on.
-pub fn apply_to(
-    store: &SqliteStore,
+pub async fn apply_to(
+    store: &Store,
     threads: &[mail_domain::ThreadId],
     sending: Sending,
     now: Timestamp,
 ) -> Result<usize, CoreError> {
-    let mut by_account: Vec<(AccountId, Vec<mail_domain::MessageId>)> = Vec::new();
-    for thread in threads {
-        let thread = store.thread(*thread)?;
-        let account = thread.summary.account.clone();
-        match by_account.iter_mut().find(|(seen, _)| *seen == account) {
-            Some((_, ids)) => ids.extend(thread.messages.iter().copied()),
-            None => by_account.push((account, thread.messages.clone())),
-        }
-    }
-    let accounts = crate::gather::acting_accounts(store);
+    let mut read = store.read().await?;
+    let by_account: Vec<(AccountId, Vec<mail_domain::MessageId>)> =
+        crate::read::each(threads, async |thread| {
+            crate::read::thread(&mut read, *thread).await
+        })
+        .await
+        .into_iter()
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .flatten()
+        .fold(Vec::new(), |mut by_account, thread| {
+            let account = thread.summary.account.clone();
+            match by_account.iter_mut().find(|(seen, _)| *seen == account) {
+                Some((_, ids)) => ids.extend(thread.messages.iter().copied()),
+                None => by_account.push((account, thread.messages.clone())),
+            }
+            by_account
+        });
+    let accounts = crate::gather::acting_accounts(&mut read).await;
+    drop(read);
+    let speaking = match sending {
+        Sending::Yes => mail_logic::arrival::Speaking::Yes,
+        Sending::No => mail_logic::arrival::Speaking::No,
+    };
     let mut acted = 0;
     for (account, ids) in by_account {
-        let caps = crate::act::caps_here(store, account.clone(), now);
-        let speaking = match sending {
-            Sending::Yes => mail_logic::arrival::Speaking::Yes,
-            Sending::No => mail_logic::arrival::Speaking::No,
-        };
-        let has_server = accounts.has_server(&account);
-        let ran =
-            crate::arrival::apply_to(store, &account, has_server, &caps, &ids, speaking, now)?;
+        // The rules are applied and committed before what they ask of the client is carried out,
+        // which writes drafts of its own.
+        let mut write = store.write().await?;
+        let caps = crate::act::caps_here(&mut write, &account, now).await;
+        let ran = crate::arrival::apply_to(
+            &mut write,
+            &account,
+            accounts.has_server(&account),
+            &caps,
+            &ids,
+            speaking,
+            now,
+        )
+        .await?;
+        write.commit().await?;
         acted += ran.acted.len();
         super::speak::carry_out(
             store,
             &ran.effects,
             mail_logic::rules::guard::Occasion::Asked,
             now,
-        );
+        )
+        .await;
     }
     Ok(acted)
 }
 
 /// The names of the account's templates, which a rule's reply names.
-pub fn templates(store: &SqliteStore, account: AccountId) -> Vec<String> {
-    store
-        .templates(account)
+pub async fn templates(store: &Store, account: AccountId) -> Vec<String> {
+    let read = async {
+        let mut read = store.read().await?;
+        mail_store::draft::templates(&mut read, &account).await
+    };
+    read.await
         .or_log_default("the account's templates could not be read")
         .into_iter()
         .map(|template| template.name)
@@ -137,16 +181,21 @@ fn name_of(index: &[(String, LabelId)]) -> impl Fn(LabelId) -> String + '_ {
 }
 
 /// The account's rules in the order they run: by position, then by name.
-pub fn listed(store: &SqliteStore, account: AccountId) -> Result<Vec<ListedRule>, CoreError> {
-    let index = labels(store, account.clone());
+pub async fn listed(store: &Store, account: AccountId) -> Result<Vec<ListedRule>, CoreError> {
+    let mut read = store.read().await?;
+    Ok(listed_in(&mut read, &account).await?)
+}
+
+/// [`listed`], in the transaction the caller holds.
+async fn listed_in(
+    reads: &mut impl Reads,
+    account: &AccountId,
+) -> Result<Vec<ListedRule>, StoreError> {
+    let index = labels_in(reads, account).await?;
     let name = name_of(&index);
-    let mut rules = store.rules(account)?;
-    rules.sort_by(|a, b| {
-        a.position
-            .cmp(&b.position)
-            .then_with(|| a.name.cmp(&b.name))
-    });
-    Ok(rules
+    // The store lists them by position, then by name.
+    Ok(mail_store::rule::list(reads, account)
+        .await?
         .into_iter()
         .map(|rule| ListedRule {
             condition: mail_logic::query::condition(&rule.filter, &name),
@@ -156,19 +205,39 @@ pub fn listed(store: &SqliteStore, account: AccountId) -> Result<Vec<ListedRule>
 }
 
 /// How many conversations on the account match `filter` now.
-pub fn matching(
-    store: &SqliteStore,
+pub async fn matching(
+    store: &Store,
     account: AccountId,
     filter: Filter,
     now: Timestamp,
 ) -> Result<u64, CoreError> {
-    Ok(store.count(&Filter::And(vec![Filter::Account(account), filter]), now)?)
+    let mut read = store.read().await?;
+    Ok(count(
+        &mut read,
+        &Filter::And(vec![Filter::Account(account), filter]),
+        now,
+    )
+    .await?)
+}
+
+/// How many conversations `filter` fits anywhere.
+async fn count(reads: &mut impl Reads, filter: &Filter, now: Timestamp) -> Result<u64, StoreError> {
+    mail_store::filter::count(
+        reads,
+        filter,
+        &mail_store::thread::Scope {
+            account: None,
+            place: mail_store::thread::Place::Everywhere,
+        },
+        now,
+    )
+    .await
 }
 
 /// Keep `draft` as a rule on `account`, or say why not. A new rule goes last and starts on; an
 /// edited one keeps its place and its switch.
-pub fn save(
-    store: &SqliteStore,
+pub async fn save(
+    store: &Store,
     account: AccountId,
     draft: &Draft,
     zone: &jiff::tz::TimeZone,
@@ -177,7 +246,10 @@ pub fn save(
     if name.is_empty() {
         return Err(SaveError::NoName);
     }
-    let existing = store.rules(account.clone()).map_err(CoreError::from)?;
+    let mut write = store.write().await.map_err(CoreError::from)?;
+    let existing = mail_store::rule::list(&mut write, &account)
+        .await
+        .map_err(CoreError::from)?;
     if existing
         .iter()
         .any(|rule| rule.name == name && Some(rule.id) != draft.id)
@@ -186,8 +258,10 @@ pub fn save(
             name: name.to_owned(),
         });
     }
-    let filter = read_condition(&draft.query, &labels(store, account.clone()), zone)
-        .map_err(SaveError::Condition)?;
+    let index = labels_in(&mut write, &account)
+        .await
+        .map_err(CoreError::from)?;
+    let filter = read_condition(&draft.query, &index, zone).map_err(SaveError::Condition)?;
     if draft.actions.is_empty() && draft.after == AfterMatch::Continue {
         return Err(SaveError::NoAction);
     }
@@ -233,64 +307,75 @@ pub fn save(
         made,
         reply_days: draft.reply_days.max(1),
     };
-    store.put_rule(&rule).map_err(CoreError::from)?;
+    mail_store::rule::put(&mut write, &rule)
+        .await
+        .map_err(CoreError::from)?;
+    write.commit().await.map_err(CoreError::from)?;
     Ok(rule)
 }
 
 /// Move the rule `id` one place up or down, and number the account's rules 1, 2, 3… again.
-pub fn reorder(
-    store: &SqliteStore,
+pub async fn reorder(
+    store: &Store,
     account: AccountId,
     id: RuleId,
     step: Step,
 ) -> Result<(), CoreError> {
-    let mut rules: Vec<Rule> = listed(store, account)?
+    let mut write = store.write().await?;
+    let mut order: Vec<RuleId> = mail_store::rule::list(&mut write, &account)
+        .await?
         .into_iter()
-        .map(|l| l.rule)
+        .map(|rule| rule.id)
         .collect();
-    let Some(at) = rules.iter().position(|rule| rule.id == id) else {
+    let Some(at) = order.iter().position(|rule| *rule == id) else {
         return Ok(());
     };
     let to = match step {
         Step::Up => at.checked_sub(1),
-        Step::Down => Some(at + 1).filter(|to| *to < rules.len()),
+        Step::Down => Some(at + 1).filter(|to| *to < order.len()),
     };
     let Some(to) = to else {
         return Ok(());
     };
-    rules.swap(at, to);
-    for (index, rule) in rules.into_iter().enumerate() {
-        let position = u32::try_from(index + 1).unwrap_or(u32::MAX);
-        if rule.position != position {
-            store.put_rule(&Rule { position, ..rule })?;
-        }
-    }
+    order.swap(at, to);
+    mail_store::rule::reorder(&mut write, &account, &order).await?;
+    write.commit().await?;
     Ok(())
 }
 
 /// Turn a rule on or off. Off, it is kept and skipped, here and in the server's script.
-pub fn switch(store: &SqliteStore, rule: &Rule, state: RuleState) -> Result<(), CoreError> {
-    Ok(store.put_rule(&Rule {
-        state,
-        ..rule.clone()
-    })?)
+pub async fn switch(store: &Store, rule: &Rule, state: RuleState) -> Result<(), CoreError> {
+    let mut write = store.write().await?;
+    mail_store::rule::set_state(&mut write, rule.id, state).await?;
+    write.commit().await?;
+    Ok(())
 }
 
 /// Forget a rule.
-pub fn delete(store: &SqliteStore, rule: &Rule) -> Result<(), CoreError> {
-    Ok(store.delete_rule(rule.id)?)
+pub async fn delete(store: &Store, rule: &Rule) -> Result<(), CoreError> {
+    let mut write = store.write().await?;
+    mail_store::rule::remove(&mut write, rule.id).await?;
+    write.commit().await?;
+    Ok(())
 }
 
 /// Put back a rule [`delete`] forgot, as it was: its id, its place and its switch. The undo of a
 /// delete.
-pub fn restore(store: &SqliteStore, rule: &Rule) -> Result<(), CoreError> {
-    Ok(store.put_rule(rule)?)
+pub async fn restore(store: &Store, rule: &Rule) -> Result<(), CoreError> {
+    let mut write = store.write().await?;
+    mail_store::rule::put(&mut write, rule).await?;
+    write.commit().await?;
+    Ok(())
 }
 
 /// The conversations "Run on existing mail" goes through: every one on the account.
-pub fn conversations(store: &SqliteStore, account: AccountId, now: Timestamp) -> usize {
-    store
-        .count(&Filter::Account(account), now)
+pub async fn conversations(store: &Store, account: AccountId, now: Timestamp) -> usize {
+    let counted = async {
+        let mut read = store.read().await?;
+        count(&mut read, &Filter::Account(account), now).await
+    };
+    counted
+        .await
         .or_log("the account's conversations could not be counted")
         // a count too large for a `usize` is not a count
         .and_then(|n| usize::try_from(n).ok())
@@ -300,17 +385,23 @@ pub fn conversations(store: &SqliteStore, account: AccountId, now: Timestamp) ->
 /// Run `rule` over the mail already here, as `mailo rules run` does, reporting how many
 /// conversations it has been through.
 ///
-/// A switched-off rule runs too: asking is the switch. Blocking; the window calls it off the thread
-/// that draws.
-pub fn run(
-    store: &SqliteStore,
+/// A switched-off rule runs too: asking is the switch. It takes as long as the mail it goes
+/// over, so the window calls it off the thread that draws.
+pub async fn run(
+    store: &Store,
     rule: &Rule,
     now: Timestamp,
     report: &(dyn Fn(usize) + Sync),
 ) -> Result<crate::arrival::Arrived, CoreError> {
-    let caps = crate::act::caps_here(store, rule.account.clone(), now);
-    let has_server = crate::gather::acting_accounts(store).has_server(&rule.account);
-    let total = conversations(store, rule.account.clone(), now);
+    let (caps, accounts) = {
+        let mut read = store.read().await?;
+        (
+            crate::act::caps_here(&mut read, &rule.account, now).await,
+            crate::gather::acting_accounts(&mut read).await,
+        )
+    };
+    let has_server = accounts.has_server(&rule.account);
+    let total = conversations(store, rule.account.clone(), now).await;
     let mut pages = 0usize;
     crate::arrival::run_now(
         store,
@@ -325,6 +416,7 @@ pub fn run(
             report((pages * BATCH as usize).min(total));
         },
     )
+    .await
 }
 
 #[cfg(test)]
@@ -333,10 +425,16 @@ mod tests {
     use crate::support_tests::account;
 
     /// A store with the one account the rules belong to.
-    fn seeded() -> SqliteStore {
-        let store = mail_store::testing::in_memory();
-        mail_store::testing::seed_account(&store, account(), "me@example.test");
-        store
+    async fn seeded() -> (tempfile::TempDir, Store) {
+        let (dir, store) = mail_store::testing::open().await;
+        mail_store::testing::add(&store, &account(), "me@example.test").await;
+        (dir, store)
+    }
+
+    /// The rules the store keeps for `account`.
+    async fn kept(store: &Store, account: &AccountId) -> Vec<Rule> {
+        let mut read = store.read().await.unwrap();
+        mail_store::rule::list(&mut read, account).await.unwrap()
     }
 
     fn draft(name: &str, query: &str, actions: Vec<RuleAction>) -> Draft {
@@ -348,26 +446,28 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_draft_is_refused_for_its_name_its_condition_or_its_idleness_and_nothing_is_kept() {
-        let store = seeded();
+    #[tokio::test]
+    async fn a_draft_is_refused_for_its_name_its_condition_or_its_idleness_and_nothing_is_kept() {
+        let (_dir, store) = seeded().await;
         let account = account();
-        let refused = |draft: &Draft| {
-            save(&store, account.clone(), draft, &jiff::tz::TimeZone::UTC).unwrap_err()
+        let refused = async |draft: &Draft| {
+            save(&store, account.clone(), draft, &jiff::tz::TimeZone::UTC)
+                .await
+                .unwrap_err()
         };
         assert!(matches!(
-            refused(&draft(" ", "from:a", vec![RuleAction::Star])),
+            refused(&draft(" ", "from:a", vec![RuleAction::Star])).await,
             SaveError::NoName
         ));
         assert!(matches!(
-            refused(&draft("Idle", "from:a", Vec::new())),
+            refused(&draft("Idle", "from:a", Vec::new())).await,
             SaveError::NoAction
         ));
         assert!(matches!(
-            refused(&draft("Bad", "frm:a", vec![RuleAction::Star])),
+            refused(&draft("Bad", "frm:a", vec![RuleAction::Star])).await,
             SaveError::Condition(ConditionError::UnknownField { .. })
         ));
-        assert!(store.rules(account.clone()).unwrap().is_empty());
+        assert!(kept(&store, &account).await.is_empty());
 
         save(
             &store,
@@ -375,65 +475,73 @@ mod tests {
             &draft("Twice", "from:a", vec![RuleAction::Star]),
             &jiff::tz::TimeZone::UTC,
         )
+        .await
         .unwrap();
         assert!(matches!(
-            refused(&draft("Twice", "from:b", vec![RuleAction::Star])),
+            refused(&draft("Twice", "from:b", vec![RuleAction::Star])).await,
             SaveError::Taken { name } if name == "Twice"
         ));
-        assert_eq!(store.rules(account).unwrap().len(), 1);
+        assert_eq!(kept(&store, &account).await.len(), 1);
     }
 
-    #[test]
-    fn rules_are_listed_in_order_moved_edited_switched_and_forgotten() {
-        let store = seeded();
+    #[tokio::test]
+    async fn rules_are_listed_in_order_moved_edited_switched_and_forgotten() {
+        let (_dir, store) = seeded().await;
         let account = account();
-        let make = |name: &str, query: &str| {
+        let make = async |name: &str, query: &str| {
             save(
                 &store,
                 account.clone(),
                 &draft(name, query, vec![RuleAction::Archive]),
                 &jiff::tz::TimeZone::UTC,
             )
+            .await
             .unwrap()
         };
-        let names = || -> Vec<String> {
+        let names = async || -> Vec<String> {
             listed(&store, account.clone())
+                .await
                 .unwrap()
                 .into_iter()
                 .map(|l| l.rule.name)
                 .collect()
         };
-        let bills = make(" Bills ", "  from:bank.example   subject:statement ");
-        let news = make("News", "from:news@example.com");
-        assert_eq!(names(), ["Bills", "News"]);
+        let bills = make(" Bills ", "  from:bank.example   subject:statement ").await;
+        let news = make("News", "from:news@example.com").await;
+        assert_eq!(names().await, ["Bills", "News"]);
         assert!(
             bills.position < news.position,
             "a new rule does not go last"
         );
 
-        reorder(&store, account.clone(), news.id, Step::Up).unwrap();
-        assert_eq!(names(), ["News", "Bills"]);
-        reorder(&store, account.clone(), news.id, Step::Up).unwrap();
-        assert_eq!(names(), ["News", "Bills"], "at the top already");
+        reorder(&store, account.clone(), news.id, Step::Up)
+            .await
+            .unwrap();
+        assert_eq!(names().await, ["News", "Bills"]);
+        reorder(&store, account.clone(), news.id, Step::Up)
+            .await
+            .unwrap();
+        assert_eq!(names().await, ["News", "Bills"], "at the top already");
 
         // Edited, it keeps its place and its id, and reads back as the search language writes it.
-        let listed_now = listed(&store, account.clone()).unwrap();
+        let listed_now = listed(&store, account.clone()).await.unwrap();
         let mut edit = Draft::of(&listed_now[1]);
         assert_eq!(edit.query, "from:bank.example subject:statement");
         edit.query = "from:bank.example".to_owned();
-        let edited = save(&store, account.clone(), &edit, &jiff::tz::TimeZone::UTC).unwrap();
+        let edited = save(&store, account.clone(), &edit, &jiff::tz::TimeZone::UTC)
+            .await
+            .unwrap();
         assert_eq!((edited.id, edited.position), (bills.id, 2));
 
-        switch(&store, &edited, RuleState::Disabled).unwrap();
-        let off = store
-            .rules(account.clone())
-            .unwrap()
+        switch(&store, &edited, RuleState::Disabled).await.unwrap();
+        let off = kept(&store, &account)
+            .await
             .into_iter()
             .find(|r| r.id == bills.id)
             .unwrap();
         assert_eq!(off.state, RuleState::Disabled);
 
-        delete(&store, &news).unwrap();
-        assert_eq!(names(), ["Bills"]);
+        delete(&store, &news).await.unwrap();
+        assert_eq!(names().await, ["Bills"]);
     }
 }

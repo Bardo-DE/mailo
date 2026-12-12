@@ -15,10 +15,14 @@
 //! the user added by hand keeps their entry; an address a card no longer lists is handed back to
 //! the mail history that knew it, or forgotten if that history is empty.
 //!
-//! A `KIND:group` card also becomes a [`Group`], and any other card a person's card kept whole,
-//! each known by the card's URL and gone when the card goes. Last, every group and every
-//! person's card of the book edited here is written back (`group::write_back`,
-//! `person::write_back`).
+//! A `KIND:group` card becomes a [`mail_store::contact::Group`], and any other card a person's [`mail_store::contact::Card`] kept whole,
+//! each known by the card's URL and gone when the card goes. A person's card and a group
+//! each keep the etag they were fetched under and the text they came as, so one the server lists
+//! under the etag held is not fetched again. Last, every group and every person's card of the book edited here is written back
+//! (`group::write_back`, `person::write_back`).
+//!
+//! The store is not held across a request: each batch of cards is fetched, then written in one
+//! transaction.
 
 use super::group::{self, Unwritten, put_group};
 use super::person::{self, put_person};
@@ -29,7 +33,9 @@ use dav_proto::{
     Depth, Multiget, PropertyName, Propfind, ResourceType, SyncChange, SyncCollection, SyncEnd,
     SyncLevel, SyncReport,
 };
-use mail_store::{AddressBook, BookCard, CardId, GroupId, Origin, Store};
+use mail_store::contact::{self, AddressBook, CardId, GroupId, Origin};
+use mail_store::{Store, Write};
+use std::collections::{BTreeMap, BTreeSet};
 use url::Url;
 
 /// How many cards one `addressbook-multiget` asks for.
@@ -78,108 +84,66 @@ struct Listing {
 }
 
 /// Sync `book` — its `url` the collection's — and store where it got to.
-pub async fn sync<S: Store + ?Sized>(
-    dav: &Dav,
-    store: &S,
-    mut book: AddressBook,
-) -> Result<Synced, RuntimeError> {
+pub async fn sync(dav: &Dav, store: &Store, book: AddressBook) -> Result<Synced, RuntimeError> {
     let collection = Url::parse(&book.url)
         .map_err(|e| CardDavFailure::Malformed(format!("{}: {e}", book.url)))?;
     let source = format!("carddav:{}", book.url);
+    let etags = held_etags(&mut store.read().await?, &book.url).await?;
     let listing = listing(dav, &collection, book.token.as_deref()).await?;
 
     // An unreadable member is still there, so a complete listing does not drop it.
-    let listed: Vec<String> = listing
+    let listed: BTreeSet<&str> = listing
         .members
         .iter()
-        .map(|(u, _)| u.as_str().to_owned())
-        .chain(listing.unreadable.iter().map(|u| u.as_str().to_owned()))
+        .map(|(u, _)| u.as_str())
+        .chain(listing.unreadable.iter().map(Url::as_str))
         .collect();
-    let mut removed: Vec<String> = listing
+    let removed: Vec<String> = listing
         .removed
         .iter()
         .map(|u| u.as_str().to_owned())
-        .collect();
-    if listing.complete {
-        removed.extend(
-            book.cards
+        .chain(
+            etags
                 .keys()
-                .filter(|href| !listed.contains(href))
+                .filter(|href| listing.complete && !listed.contains(href.as_str()))
                 .cloned(),
-        );
-    }
+        )
+        .collect();
     let changed: Vec<Url> = listing
         .members
-        .into_iter()
-        .filter(|(url, etag)| match (book.cards.get(url.as_str()), etag) {
-            (Some(held), Some(etag)) => held.etag != *etag,
+        .iter()
+        .filter(|(url, etag)| match (etags.get(url.as_str()), etag) {
+            (Some(Some(held)), Some(etag)) => held != etag,
             _ => true,
         })
-        .map(|(url, _)| url)
+        .map(|(url, _)| url.clone())
         .collect();
 
-    let mut gone = 0;
-    for href in &removed {
-        if let Some(card) = book.cards.remove(href) {
-            for address in &card.addresses {
-                release(store, &book, &source, address)?;
-            }
-            store.delete_group(&GroupId(href.clone()))?;
-            store.delete_card(&CardId(href.clone()))?;
-            gone += 1;
-        }
-    }
+    let mut write = store.write().await?;
+    contact::put_book(&mut write, &book).await?;
+    let mut gone = drop_cards(&mut write, &book.url, &source, &removed).await?;
+    write.commit().await?;
 
     let mut fetched = 0;
     for batch in changed.chunks(BATCH) {
-        for (href, etag, data) in multiget(dav, &collection, batch).await? {
-            match data {
-                Some(data) => {
-                    put_card(store, &mut book, &source, href.as_str(), etag, data)?;
-                    fetched += 1;
-                }
-                // Gone between the listing and the fetch.
-                None => {
-                    if let Some(card) = book.cards.remove(href.as_str()) {
-                        for address in &card.addresses {
-                            release(store, &book, &source, address)?;
-                        }
-                        store.delete_group(&GroupId(href.as_str().to_owned()))?;
-                        store.delete_card(&CardId(href.as_str().to_owned()))?;
-                        gone += 1;
-                    }
-                }
-            }
-        }
-    }
-
-    // A book synced before cards were kept whole lists its cards and the store has none of them:
-    // each is read from the text the book holds, once, rather than waiting for the server to
-    // change it.
-    let kept: std::collections::HashSet<String> = store
-        .cards()?
-        .into_iter()
-        .map(|person| person.id.0)
-        .collect();
-    for (href, held) in &book.cards {
-        if !kept.contains(href) {
-            let card = mail_domain::pim::vcard::parse(&held.vcard)
-                .into_iter()
-                .next();
-            put_person(store, &book.url, href, card.as_ref(), &held.vcard)?;
-        }
+        let cards = multiget(dav, &collection, batch).await?;
+        let mut write = store.write().await?;
+        let (kept, went) = put_cards(&mut write, &book.url, &source, cards).await?;
+        write.commit().await?;
+        fetched += kept;
+        gone += went;
     }
 
     // A token past an unreadable member would never ask about it again.
     if listing.unreadable.is_empty() {
-        book.token = listing.token;
+        let mut write = store.write().await?;
+        contact::set_book_token(&mut write, &book.url, listing.token.as_deref()).await?;
+        write.commit().await?;
     }
-    store.put_address_book(&book)?;
-    let (mut written, mut unwritten) = group::write_back(dav, store, &mut book).await?;
-    let (people, unsent) = person::write_back(dav, store, &mut book).await?;
+    let (mut written, mut unwritten) = group::write_back(dav, store, &collection, &book.url).await?;
+    let (people, unsent) = person::write_back(dav, store, &collection, &book.url).await?;
     written += people;
     unwritten.extend(unsent);
-    store.put_address_book(&book)?;
     Ok(Synced {
         changed: fetched,
         removed: gone,
@@ -187,6 +151,44 @@ pub async fn sync<S: Store + ?Sized>(
         written,
         unwritten,
     })
+}
+
+/// The etag each card or group of the book at `url` was fetched under, by its URL: none for one
+/// held without.
+async fn held_etags(
+    reads: &mut impl mail_store::Reads,
+    url: &str,
+) -> Result<BTreeMap<String, Option<String>>, RuntimeError> {
+    let groups = contact::groups(reads)
+        .await?
+        .into_iter()
+        .filter(|group| group.home.book() == Some(url))
+        .map(|group| (group.id.0, group.etag));
+    Ok(contact::cards_in_book(reads, url)
+        .await?
+        .into_iter()
+        .map(|card| (card.id.0, card.etag))
+        .chain(groups)
+        .collect())
+}
+
+/// The card at `at` as the server has it now.
+pub(super) struct ServerCopy {
+    pub(super) etag: String,
+    pub(super) text: String,
+}
+
+/// The card at `at` in the collection, as the server has it now, or `None` where the server says
+/// it is not there.
+pub(super) async fn server_copy(
+    dav: &Dav,
+    collection: &Url,
+    at: &Url,
+) -> Result<Option<ServerCopy>, RuntimeError> {
+    Ok(multiget(dav, collection, std::slice::from_ref(at))
+        .await?
+        .into_iter()
+        .find_map(|(_, etag, text)| text.map(|text| ServerCopy { etag, text })))
 }
 
 async fn listing(
@@ -361,75 +363,118 @@ async fn multiget(
     Ok(out)
 }
 
-/// Store one card: its addresses become contacts with its name, and addresses it used to list
-/// and no longer does are let go of.
-fn put_card<S: Store + ?Sized>(
-    store: &S,
-    book: &mut AddressBook,
+/// Forget the cards at `hrefs`, whatever they were, and let go of the addresses they listed. How
+/// many were there.
+async fn drop_cards(
+    write: &mut Write,
+    url: &str,
     source: &str,
-    href: &str,
-    etag: String,
-    data: String,
-) -> Result<(), RuntimeError> {
-    let card = mail_domain::pim::vcard::parse(&data).into_iter().next();
-    let name = card.as_ref().and_then(|c| c.display_name());
-    put_group(store, &book.url, href, card.as_ref(), name.as_deref())?;
-    put_person(store, &book.url, href, card.as_ref(), &data)?;
-    // A card that does not parse lists nobody.
-    let addresses = card
-        .as_ref()
-        .map_or_else(Default::default, mail_domain::pim::Card::addresses);
-    let before = book.cards.remove(href);
-    for address in before.iter().flat_map(|c| &c.addresses) {
-        if !addresses.contains(address) {
-            release(store, book, source, address)?;
+    hrefs: &[String],
+) -> Result<usize, RuntimeError> {
+    let mut gone = 0;
+    let mut lost: Vec<String> = Vec::new();
+    for href in hrefs {
+        let id = CardId(href.clone());
+        let listed = contact::card(write, &id).await?.map(|card| card.addresses);
+        let group = contact::remove_group(write, &GroupId(href.clone())).await?;
+        let person = contact::remove_card(write, &id).await?;
+        if group || person {
+            gone += 1;
+        }
+        lost.extend(listed.into_iter().flatten());
+    }
+    release(write, url, source, &lost).await?;
+    Ok(gone)
+}
+
+/// Store the cards a multiget brought: each as a group or a person's card, its addresses as
+/// contacts with its name, and the addresses it used to list and no longer does are let go of.
+/// How many were stored, and how many were gone from the server by then.
+async fn put_cards(
+    write: &mut Write,
+    url: &str,
+    source: &str,
+    cards: Vec<(Url, String, Option<String>)>,
+) -> Result<(usize, usize), RuntimeError> {
+    let mut kept = 0;
+    let mut lost: Vec<String> = Vec::new();
+    let mut gone: Vec<String> = Vec::new();
+    for (href, etag, data) in cards {
+        match data {
+            Some(data) => {
+                lost.extend(put_card(write, url, source, href.as_str(), &etag, &data).await?);
+                kept += 1;
+            }
+            // Gone between the listing and the fetch.
+            None => gone.push(href.as_str().to_owned()),
         }
     }
+    let went = drop_cards(write, url, source, &gone).await?;
+    release(write, url, source, &lost).await?;
+    Ok((kept, went))
+}
+
+/// Store one card: a group, or a person's card whose addresses become contacts with its name.
+/// The addresses it listed before and no longer does.
+async fn put_card(
+    write: &mut Write,
+    url: &str,
+    source: &str,
+    href: &str,
+    etag: &str,
+    data: &str,
+) -> Result<Vec<String>, RuntimeError> {
+    let card = mail_domain::pim::vcard::parse(data).into_iter().next();
+    let name = card.as_ref().and_then(|c| c.display_name());
+    put_group(write, url, href, etag, card.as_ref(), name.as_deref(), data).await?;
+    let before = put_person(write, url, href, etag, card.as_ref(), data).await?;
+    // A card that does not parse lists nobody, and a group lists no one of its own.
+    let addresses = card
+        .as_ref()
+        .filter(|c| !c.is_group())
+        .map_or_else(Default::default, mail_domain::pim::Card::addresses);
     for address in &addresses {
-        let theirs = store.contact(address)?;
+        let theirs = contact::get(write, address).await?;
         // Typed by the user: theirs to keep, whatever an address book says.
         if theirs.is_some_and(|c| c.origin == Origin::Manual) {
             continue;
         }
-        store.put_contact(address, name.as_deref(), &Origin::Book(source.to_owned()))?;
+        contact::put(write, address, name.as_deref(), &Origin::Book(source.to_owned())).await?;
     }
-    book.cards.insert(
-        href.to_owned(),
-        BookCard {
-            uid: card.and_then(|c| c.uid),
-            etag,
-            addresses,
-            vcard: data,
-        },
-    );
-    Ok(())
+    Ok(before
+        .into_iter()
+        .filter(|address| !addresses.contains(address))
+        .collect())
 }
 
-/// Let go of `address`, which a card of this book no longer lists: unless another card still
-/// does, an entry this book owns goes back to its mail history, or away if it has none.
-fn release<S: Store + ?Sized>(
-    store: &S,
-    book: &AddressBook,
+/// Let go of `lost`, which cards of this book no longer list: unless another card of the book
+/// still does, an entry this book owns goes back to its mail history, or away if it has none.
+async fn release(
+    write: &mut Write,
+    url: &str,
     source: &str,
-    address: &str,
+    lost: &[String],
 ) -> Result<(), RuntimeError> {
-    if book
-        .cards
-        .values()
-        .any(|c| c.addresses.iter().any(|a| a == address))
-    {
+    if lost.is_empty() {
         return Ok(());
     }
-    let Some(contact) = store.contact(address)? else {
-        return Ok(());
-    };
-    if contact.origin != Origin::Book(source.to_owned()) {
-        return Ok(());
-    }
-    if contact.written.count == 0 && contact.received.count == 0 {
-        store.delete_contact(address)?;
-    } else {
-        store.put_contact(address, None, &Origin::History)?;
+    let listed: BTreeSet<String> = contact::cards_in_book(write, url)
+        .await?
+        .into_iter()
+        .flat_map(|card| card.addresses)
+        .collect();
+    for address in lost.iter().filter(|address| !listed.contains(*address)) {
+        let Some(held) = contact::get(write, address).await? else {
+            continue;
+        };
+        if held.origin != Origin::Book(source.to_owned()) {
+            continue;
+        }
+        if held.written.count == 0 && held.received.count == 0 {
+            contact::remove(write, address).await?;
+        } else {
+            contact::put(write, address, None, &Origin::History).await?;
+        }
     }
     Ok(())
 }

@@ -15,7 +15,8 @@ use mail_domain::AccountId;
 use mail_domain::KeySource;
 use mail_domain::autocrypt::{self, effective_date};
 use mail_domain::signing::{SigningKeyId, SigningKeyRef, SigningSecret};
-use mail_store::Store;
+use mail_store::key::pgp;
+use mail_store::{Store, Write};
 
 fn entry(account: AccountId, fingerprint: Fingerprint) -> SigningKeyRef {
     SigningKeyRef {
@@ -67,65 +68,74 @@ pub fn forget_secret_key(
 
 /// Keep what an encrypted message's `Autocrypt-Gossip` headers said, for the addresses it was
 /// sent to. Gossip about anyone else is ignored: a sender may only vouch for its own recipients.
-pub fn learn_gossip(
-    store: &dyn Store,
+pub async fn learn_gossip(
+    store: &Store,
     gossip: &[email_crypto::openpgp::autocrypt::Header],
     recipients: &[String],
     date: Option<Timestamp>,
     arrived: Timestamp,
 ) -> Result<(), RuntimeError> {
     let at = effective_date(date, arrived);
-    for header in gossip {
-        if !recipients
+    let mut write = store.write().await?;
+    let mut changed = false;
+    for header in gossip.iter().filter(|header| {
+        recipients
             .iter()
             .any(|r| r.trim().eq_ignore_ascii_case(&header.addr))
-        {
-            continue;
-        }
-        let before = store.autocrypt_peer(&header.addr)?;
+    }) {
+        let before = mail_store::key::autocrypt::get(&mut write, &header.addr).await?;
         let fingerprint = header.key.fingerprint();
         let after = autocrypt::gossip(before.clone(), &header.addr, fingerprint, at);
         if Some(&after) != before.as_ref() {
-            keep(
-                store,
+            changed |= keep(
+                &mut write,
                 to_domain::pgp_key(&header.key, KeySource::Gossip, at, &[&header.addr])?,
-            )?;
-            store.put_autocrypt_peer(&after)?;
+            )
+            .await?;
+            mail_store::key::autocrypt::put(&mut write, &after).await?;
         }
     }
-    Ok(())
-}
-
-/// Keep `record`, and count it as a change to the keys held ([`crate::runtime::epoch`]) when it is a key
-/// not held before, or its bytes or addresses are new.
-fn keep(store: &dyn Store, record: mail_domain::PgpKey) -> Result<(), RuntimeError> {
-    let before = store.pgp_key(record.fingerprint)?;
-    let after = store.put_pgp_key(record)?;
-    if before.is_none_or(|b| b.key != after.key || b.emails != after.emails) {
+    write.commit().await?;
+    if changed {
         crate::runtime::epoch::keys_changed();
     }
     Ok(())
 }
 
+/// Keep `record`. Whether it is a change to the keys held ([`crate::runtime::epoch`]): a key not
+/// held before, or one whose bytes or addresses are new.
+async fn keep(write: &mut Write, record: mail_domain::PgpKey) -> Result<bool, RuntimeError> {
+    let before = pgp::get(write, record.fingerprint).await?;
+    let after = pgp::put(write, record).await?;
+    Ok(before.is_none_or(|b| b.key != after.key || b.emails != after.emails))
+}
+
 /// Read the dates of every kept key that has none recorded — those kept before they were — from
 /// the key's own bytes, and keep them. How many were dated. Once per key: after it, the query
 /// finds nothing to do. A key whose bytes no longer parse is left as it is.
-pub fn date_keys(store: &dyn Store) -> Result<usize, RuntimeError> {
+pub async fn date_keys(store: &Store) -> Result<usize, RuntimeError> {
+    let mut write = store.write().await?;
+    let undated = pgp::list(&mut write)
+        .await?
+        .into_iter()
+        .filter(|key| key.created.is_none());
     let mut dated = 0;
-    for key in store.pgp_keys()? {
-        if key.created.is_some() {
-            continue;
-        }
+    for key in undated {
         let Ok(cert) = email_crypto::openpgp::PublicKey::from_bytes(&key.key, &reading::crypto())
         else {
             continue;
         };
-        store.put_pgp_key(mail_domain::PgpKey {
-            created: Some(timestamp(cert.created_at())),
-            expires: cert.expires_at().map(timestamp),
-            ..key
-        })?;
+        pgp::put(
+            &mut write,
+            mail_domain::PgpKey {
+                created: Some(timestamp(cert.created_at())),
+                expires: cert.expires_at().map(timestamp),
+                ..key
+            },
+        )
+        .await?;
         dated += 1;
     }
+    write.commit().await?;
     Ok(dated)
 }

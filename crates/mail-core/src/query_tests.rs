@@ -1,15 +1,11 @@
 //! The search language against the store: what the names a typed line stands for come from, and
 //! the store listing what a typed `is:vip` asks for. Reading the line is `mail_logic::query`'s.
 
-use crate::support_tests::{account as in_store, at, message};
 use mail_domain::AccountId;
-use mail_domain::{
-    Address, Change, ChangeId, Filter, PageReq, Patch, Property, Query, ReadState, Sort, SortDir,
-    Star, TextMatch,
-};
+use mail_domain::{Address, Filter, PageReq, Property, Query, Sort, SortDir, TextMatch};
 use mail_logic::query::{Known, parse_with};
 use mail_logic::search::parse as split;
-use mail_store::{MemoryStore, Store};
+use mail_store::testing;
 
 fn account(n: u128) -> AccountId {
     mail_domain::id::account_id_from_uuid(uuid::Uuid::from_u128(n))
@@ -59,9 +55,11 @@ fn the_search_box_keeps_an_either_or_whole() {
 
 /// The other half: the store lists what `is:vip` asks for as the list is when it is asked,
 /// by the address alone, and the same filter finds a different set once the list changes.
-#[test]
-fn the_store_lists_the_vips_conversations() {
-    let store = MemoryStore::new();
+#[tokio::test]
+async fn the_store_lists_the_vips_conversations() {
+    let (_dir, store) = testing::open().await;
+    let owner = testing::id("a");
+    testing::add(&store, &owner, "me@example.test").await;
     // (sender's address, the display name it is written with)
     let senders = [
         (1, "dana@example.test", None),
@@ -72,30 +70,15 @@ fn the_store_lists_the_vips_conversations() {
         (5, "mallory@example.test", Some("dana@example.test")),
     ];
     for (n, email, name) in senders {
-        let mut mail = message(
-            n,
-            &format!("from {email}"),
-            "",
-            n as i64,
-            ReadState::Unread,
-            Star::Unstarred,
-        );
-        mail.from = Some(Address {
+        let thread = testing::bare_thread(&store, &owner).await;
+        let mut record = testing::record(&owner, thread, n);
+        record.from = Some(Address {
             name: name.map(str::to_owned),
             email: email.parse().unwrap(),
         });
-        store
-            .apply(
-                in_store(),
-                &Patch {
-                    id: ChangeId::generate(),
-                    changes: vec![Change::MessageUpsert(Box::new(mail))],
-                },
-                jiff::Timestamp::now(),
-            )
-            .unwrap();
+        testing::put(&store, &[record]).await;
     }
-    let listed = |typed: &str| -> Vec<String> {
+    let listed = async |typed: &str| -> Vec<String> {
         let query = Query {
             filter: parse(typed),
             sort: Sort {
@@ -107,33 +90,44 @@ fn the_store_lists_the_vips_conversations() {
                 limit: 10,
             },
         };
-        store
-            .threads(&query, at(100))
+        let mut read = store.read().await.unwrap();
+        crate::read::threads(&mut read, &query, testing::at(100_000))
+            .await
             .unwrap()
             .items
             .into_iter()
             .map(|summary| summary.from.unwrap().email.to_string())
             .collect()
     };
-    assert_eq!(listed("is:vip"), Vec::<String>::new(), "nobody yet");
-    store.put_vip("DANA@example.test", None).unwrap();
-    store.put_vip("bob@example.test", None).unwrap();
+    assert_eq!(listed("is:vip").await, Vec::<String>::new(), "nobody yet");
+    let mut write = store.write().await.unwrap();
+    mail_store::contact::put_vip(&mut write, "DANA@example.test", None)
+        .await
+        .unwrap();
+    mail_store::contact::put_vip(&mut write, "bob@example.test", None)
+        .await
+        .unwrap();
+    write.commit().await.unwrap();
     assert_eq!(
-        listed("is:vip"),
+        listed("is:vip").await,
         ["bob@example.test", "dana@example.test"],
         "the address alone, not a name that spells it"
     );
     assert_eq!(
-        listed("-is:vip"),
+        listed("-is:vip").await,
         [
             "mallory@example.test",
             "notdana@example.test",
             "ada@example.test"
         ]
     );
-    store.delete_vip("bob@example.test").unwrap();
+    let mut write = store.write().await.unwrap();
+    mail_store::contact::remove_vip(&mut write, "bob@example.test")
+        .await
+        .unwrap();
+    write.commit().await.unwrap();
     assert_eq!(
-        listed("is:vip"),
+        listed("is:vip").await,
         ["dana@example.test"],
         "the same filter follows the list"
     );

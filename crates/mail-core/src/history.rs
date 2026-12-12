@@ -9,23 +9,37 @@ use crate::error::Logged;
 use jiff::Timestamp;
 use mail_domain::{Filter, ThreadId, ThreadSummary};
 use mail_logic::follow_up::in_scope;
-use mail_store::{SqliteStore, Store};
+use mail_store::{Reads, Store, StoreError};
 
 /// How long a conversation stays in History after it was last opened.
-pub const KEPT: jiff::SignedDuration = mail_store::OPENED_KEPT;
+pub const KEPT: jiff::SignedDuration = mail_logic::history::KEPT;
 
 /// Note that `thread` was opened at `now`. A store that cannot write it is logged and the open
 /// goes ahead: History is a convenience, and failing to keep it must not stop anyone reading.
-pub fn record(store: &SqliteStore, thread: ThreadId, now: Timestamp) {
-    store
-        .record_opened(thread, now)
-        .or_log_default("the open could not be added to History");
+pub async fn record(store: &Store, thread: ThreadId, now: Timestamp) {
+    crate::act::written(store, "the open could not be added to History", async |write| {
+        mail_store::history::record(write, thread, now).await
+    })
+    .await;
 }
 
 /// Every conversation opened, newest first, each once, narrowed to `scope`: the History place.
-pub fn listed(store: &SqliteStore, scope: Option<&Filter>, now: Timestamp) -> Vec<ThreadSummary> {
-    store
-        .opened()
+/// What cannot be read is logged and lists nothing.
+pub async fn listed(
+    reads: &mut impl Reads,
+    scope: Option<&Filter>,
+    now: Timestamp,
+) -> Vec<ThreadSummary> {
+    let opened = async {
+        let ids: Vec<ThreadId> = mail_store::history::recent(reads)
+            .await?
+            .into_iter()
+            .map(|opened| opened.thread)
+            .collect();
+        crate::read::summaries_of(reads, &ids).await
+    };
+    let opened: Result<Vec<ThreadSummary>, StoreError> = opened.await;
+    opened
         .or_log_default("History could not be read")
         .into_iter()
         .filter(|summary| in_scope(summary, scope, now))
@@ -60,7 +74,7 @@ mod tests {
     }
 
     /// One conversation of one message in `owner`'s account.
-    fn put(store: &SqliteStore, n: u128, owner: AccountId) {
+    async fn put(store: &Store, n: u128, owner: AccountId) {
         let message = Message {
             id: MessageId::from_uuid(uuid::Uuid::from_u128(0x9000 + n)),
             thread: thread(n),
@@ -89,16 +103,19 @@ mod tests {
             body: Body::Absent,
             attachments: vec![],
         };
-        store
-            .apply(
-                owner,
-                &Patch {
-                    id: ChangeId::generate(),
-                    changes: vec![Change::MessageUpsert(Box::new(message))],
-                },
-                jiff::Timestamp::now(),
-            )
-            .unwrap();
+        let mut write = store.write().await.unwrap();
+        crate::write::apply(
+            &mut write,
+            &owner,
+            &Patch {
+                id: ChangeId::generate(),
+                changes: vec![Change::MessageUpsert(Box::new(message))],
+            },
+            jiff::Timestamp::now(),
+        )
+        .await
+        .unwrap();
+        write.commit().await.unwrap();
     }
 
     fn numbers(list: &[ThreadSummary]) -> Vec<u128> {
@@ -107,24 +124,26 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn history_lists_the_newest_open_first_and_narrows_to_a_spaces_accounts() {
-        let dir = tempfile::tempdir().unwrap();
-        let store =
-            SqliteStore::open(dir.path().join("mail.db"), dir.path().join("blobs")).unwrap();
-        mail_store::testing::seed_account(&store, account(1), "one@example.test");
-        mail_store::testing::seed_account(&store, account(2), "two@example.test");
-        put(&store, 1, account(1));
-        put(&store, 2, account(2));
-        put(&store, 3, account(1));
-        record(&store, thread(1), day(1));
-        record(&store, thread(2), day(2));
-        record(&store, thread(3), day(3));
-        record(&store, thread(1), day(4));
+    #[tokio::test]
+    async fn history_lists_the_newest_open_first_and_narrows_to_a_spaces_accounts() {
+        let (_dir, store) = mail_store::testing::open().await;
+        mail_store::testing::add(&store, &account(1), "one@example.test").await;
+        mail_store::testing::add(&store, &account(2), "two@example.test").await;
+        put(&store, 1, account(1)).await;
+        put(&store, 2, account(2)).await;
+        put(&store, 3, account(1)).await;
+        record(&store, thread(1), day(1)).await;
+        record(&store, thread(2), day(2)).await;
+        record(&store, thread(3), day(3)).await;
+        record(&store, thread(1), day(4)).await;
 
-        assert_eq!(numbers(&listed(&store, None, day(5))), [1, 3, 2]);
+        let mut read = store.read().await.unwrap();
+        assert_eq!(numbers(&listed(&mut read, None, day(5)).await), [1, 3, 2]);
         let first = Filter::Account(account(1));
-        assert_eq!(numbers(&listed(&store, Some(&first), day(5))), [1, 3]);
+        assert_eq!(
+            numbers(&listed(&mut read, Some(&first), day(5)).await),
+            [1, 3]
+        );
     }
 
     #[test]

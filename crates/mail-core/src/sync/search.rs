@@ -9,7 +9,7 @@ use crate::error::CoreError;
 use crate::runtime::Searched;
 use mail_domain::AccountId;
 use mail_domain::{Filter, LabelId};
-use mail_store::SqliteStore;
+use mail_store::Store;
 use std::sync::Arc;
 
 impl crate::mail::SyncOps<'_> {
@@ -24,8 +24,9 @@ impl crate::mail::SyncOps<'_> {
     ) -> Result<Searched, CoreError> {
         let mail = self.0;
         let registry = mail.clients()?;
-        let account = connected_one(&mail.roster()?, &account)
-            .ok_or_else(|| gone(mail.store(), &account, CoreError::from(AccountError::Gone)))?;
+        let Some(account) = connected_one(&mail.roster().await?, &account) else {
+            return Err(gone(mail.store(), &account, CoreError::from(AccountError::Gone)).await);
+        };
         search_server_with(
             mail.store(),
             mail.vault(),
@@ -41,7 +42,7 @@ impl crate::mail::SyncOps<'_> {
 
 /// [`SyncOps::search_server`](crate::SyncOps), with the secret store named, so a test can run it.
 pub async fn search_server_with(
-    store: &Arc<SqliteStore>,
+    store: &Arc<Store>,
     secrets: crate::secrets::Vault,
     registry: &ClientRegistry,
     account: &Configured,

@@ -13,7 +13,7 @@ use jiff::Timestamp;
 use mail_domain::MessageId;
 use mail_domain::pim::When;
 use mail_domain::pim::ical::{self, Proposing};
-use mail_store::SqliteStore;
+use mail_store::Write;
 
 /// A proposal that is queued: who it goes to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,8 +52,8 @@ fn length(when: &When) -> jiff::SignedDuration {
 ///
 /// Only an invitation to the reader that asks for an answer can be countered: not a
 /// cancellation, an answer, an event the reader organised, or one that names no organiser.
-pub fn propose(
-    store: &SqliteStore,
+pub async fn propose(
+    write: &mut Write,
     message: MessageId,
     start: Timestamp,
     comment: Option<&str>,
@@ -67,7 +67,7 @@ pub fn propose(
         address,
         organiser,
         identity,
-    } = asked(store, message)?;
+    } = asked(write, message).await?;
     let event = calendar
         .main_event()
         .ok_or(CoreError::from(InviteError::NoInvitation))?;
@@ -114,13 +114,14 @@ pub fn propose(
         calendar: &calendar_text,
     };
     let to = queue(
-        store,
+        write,
         &original,
         &bytes,
         &identity.from,
         &organiser,
         &sent,
         now,
-    )?;
+    )
+    .await?;
     Ok(Proposed { to })
 }

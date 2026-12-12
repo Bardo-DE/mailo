@@ -19,7 +19,8 @@
 //! lock held for the length of a copy is all they need.
 
 use mail_domain::{MailboxRef, MessageId, RemoteRef, ThreadId};
-use mail_store::{Store, StoreError};
+use mail_store::{Reads, StoreError, message, remote};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// How many conversations the window may ask for. More than a screen and its neighbours is a
@@ -98,30 +99,36 @@ impl Drop for Claim {
 /// The backlog holds only messages dated at `since` or later, where it is given: an account
 /// downloaded only so far back. The conversations on the screen are wanted whatever their age,
 /// as one opened is: the window is how far back a pass reaches by itself, not what may be read.
-pub fn backlog(
+pub async fn backlog(
     wanted: &Wanted,
-    store: &dyn Store,
+    reads: &mut impl Reads,
     mailbox: &MailboxRef,
     since: Option<jiff::Timestamp>,
     limit: u32,
 ) -> Result<(Vec<RemoteRef>, usize), StoreError> {
     let asked = wanted.first();
-    let hinted = store.unfetched_in_threads(mailbox, &asked, limit)?;
-    let rest = store.unfetched_in(mailbox, since, limit)?;
+    let found = message::unfetched_in_threads(reads, &mailbox.account, &asked, limit).await?;
+    let ids: Vec<MessageId> = found.iter().map(|(_, message)| *message).collect();
+    let at: HashMap<MessageId, RemoteRef> = remote::addresses_in(reads, mailbox, &ids)
+        .await?
+        .into_iter()
+        .collect();
+    // A wanted message with no address in this mailbox is not this pass's to fetch.
+    let hinted = found
+        .into_iter()
+        .filter_map(|(thread, message)| at.get(&message).map(|remote| (thread, remote.clone())))
+        .collect();
+    let rest = remote::unfetched_in(reads, mailbox, since, limit).await?;
     let (mut order, mut first) = ahead(&asked, hinted, rest, limit as usize);
     let claimed = wanted.claimed();
     if !claimed.is_empty() {
-        let mut taken = Vec::new();
-        for message in claimed {
-            // A claim is the window's, made in whatever store it reads: one this store does not
-            // hold — gone since, or never here — is not this pass's to leave out, and must not
-            // fail it.
-            match store.remotes_of(message) {
-                Ok(remotes) => taken.extend(remotes),
-                Err(StoreError::NoMessage(_)) => {}
-                Err(e) => return Err(e),
-            }
-        }
+        // A claim is the window's, made in whatever store it reads: one this store does not
+        // hold — gone since, or never here — has no address, and is not this pass's to leave out.
+        let taken: Vec<RemoteRef> = remote::addresses_of_each(reads, &claimed)
+            .await?
+            .into_iter()
+            .map(|(_, remote)| remote)
+            .collect();
         first -= order[..first].iter().filter(|r| taken.contains(r)).count();
         order.retain(|remote| !taken.contains(remote));
     }
@@ -133,7 +140,7 @@ pub fn backlog(
 /// once, and no more than `limit` in all.
 ///
 /// `hinted` is each wanted message beside its conversation, newest first within one, as
-/// `Store::unfetched_in_threads` answers; `rest` is `Store::unfetched_in`'s answer. Returns the
+/// [`message::unfetched_in_threads`] answers; `rest` is [`remote::unfetched_in`]'s answer. Returns the
 /// order and how many at its front came from `hinted`, which the caller keeps in front.
 pub fn ahead<R: PartialEq + Clone>(
     asked: &[ThreadId],

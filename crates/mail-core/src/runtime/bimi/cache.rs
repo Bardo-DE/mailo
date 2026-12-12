@@ -81,14 +81,14 @@ pub fn remember(
         .and_then(|index| index.logo);
     let hash = png.map(digest);
     if let (Some(png), Some(hash)) = (png, &hash) {
-        mail_store::write_atomic(&png_path(dir, &domain, hash), png, None)?;
+        crate::file::write_atomic(&png_path(dir, &domain, hash), png, None)?;
     }
     let index = Index {
         checked: now,
         logo: hash.clone(),
     };
     let json = serde_json::to_vec(&index).map_err(std::io::Error::other)?;
-    mail_store::write_atomic(&index_path(dir, &domain), &json, None)?;
+    crate::file::write_atomic(&index_path(dir, &domain), &json, None)?;
     if let Some(old) = before
         && Some(&old) != hash.as_ref()
         && is_hex(&old)

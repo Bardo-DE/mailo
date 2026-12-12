@@ -17,11 +17,11 @@ use crate::transfer::TransferError;
 use jiff::Timestamp;
 use mail_domain::archive::{maildir, mbox};
 use mail_domain::{
-    Body, Filter, LabelId, MailboxRole, MatchCtx, Message, MessageId, Mute, PageReq, Pin, Property,
+    BlobHash, Body, Filter, LabelId, MailboxRole, MatchCtx, Message, MessageId, Mute, PageReq, Pin, Property,
     Query, Snooze, Sort, SortDir, SystemFlag, ThreadSummary,
 };
 use mail_logic::transfer::{Exported, RawHead};
-use mail_store::{SqliteStore, Store};
+use mail_store::{Reads, Store, contact};
 use std::io::Write;
 
 use std::path::{Path, PathBuf};
@@ -54,26 +54,28 @@ const PAGE: u32 = 200;
 /// it finds contributes the messages that match it on their own; where none does, because the
 /// terms were met by different messages of the thread, the whole thread is taken, since that
 /// is what the search found.
-pub fn select(
-    store: &SqliteStore,
+pub async fn select(
+    store: &Store,
     query: &str,
     now: Timestamp,
 ) -> Result<Vec<MessageId>, CoreError> {
     let words = query.trim();
     let place = place_named(words);
+    let mut read = store.read().await?;
     let (filter, regex) = match (place, words) {
         (Some(Chosen::Role(role)), _) => (Filter::InMailbox(role), None),
         (Some(Chosen::All), _) => (Filter::All, None),
         (None, "") => return Err(CoreError::from(TransferError::NoSelection)),
         (None, _) => {
-            let index = crate::query::known_labels(store);
+            let index = crate::query::known_labels(&mut read).await;
             let label = mail_logic::query::named(&index);
             let prepared = mail_logic::search::prepare(
                 words,
-                &crate::search::StoreSource(store),
+                &mut crate::search::StoreSource(&mut read),
                 &jiff::tz::TimeZone::system(),
                 &label,
-            )?;
+            )
+            .await?;
             (prepared.filter, prepared.regex)
         }
     };
@@ -81,7 +83,8 @@ pub fn select(
     let mut chosen: Vec<(Timestamp, MessageId)> = Vec::new();
     let mut after = None;
     loop {
-        let page = store.threads(
+        let page = crate::read::threads(
+            &mut read,
             &Query {
                 filter: filter.clone(),
                 sort: Sort {
@@ -94,26 +97,39 @@ pub fn select(
                 },
             },
             now,
-        )?;
+        )
+        .await?;
         for summary in &page.items {
             if let Some(regex) = &regex
                 && !mail_logic::search::regex_hits(regex, &summary.subject, &summary.snippet)
             {
                 continue;
             }
-            let thread = store.thread(summary.id)?;
-            let messages: Vec<Message> = thread
-                .messages
-                .iter()
-                .filter_map(|id| store.message(*id).or_log("a message could not be read"))
-                .collect();
+            let thread = crate::read::thread(&mut read, summary.id)
+                .await?
+                .ok_or(mail_store::StoreError::NotFound { what: "thread" })?;
+            let messages: Vec<Message> = crate::read::each(thread.messages, async |id| {
+                crate::read::message(&mut read, id)
+                    .await
+                    .or_log("a message could not be read")
+                    .flatten()
+            })
+            .await
+            .into_iter()
+            .flatten()
+            .collect();
             let fits: Vec<&Message> = match place {
                 Some(Chosen::Role(role)) => messages.iter().filter(|m| m.mailbox == role).collect(),
                 Some(Chosen::All) => messages.iter().collect(),
                 None => {
+                    let fitting = crate::read::each(&messages, async |m| {
+                        fits_alone(&mut read, &filter, m, now).await
+                    })
+                    .await;
                     let alone: Vec<&Message> = messages
                         .iter()
-                        .filter(|m| fits_alone(store, &filter, m, now))
+                        .zip(fitting)
+                        .filter_map(|(m, fits)| fits.then_some(m))
                         .collect();
                     if alone.is_empty() {
                         messages.iter().collect()
@@ -153,9 +169,14 @@ fn place_named(words: &str) -> Option<Chosen> {
 ///
 /// Its own server addresses, for `Filter::InFolder`: a copy of the thread elsewhere does not
 /// put this message in that folder.
-fn fits_alone(store: &SqliteStore, filter: &Filter, message: &Message, now: Timestamp) -> bool {
-    let folders = store
-        .placed(message.id)
+async fn fits_alone(
+    reads: &mut impl Reads,
+    filter: &Filter,
+    message: &Message,
+    now: Timestamp,
+) -> bool {
+    let folders = crate::read::placed(reads, message.id)
+        .await
         .or_log_default("the folders a message is in could not be read");
     let summary = ThreadSummary::derive(
         message.thread,
@@ -170,8 +191,8 @@ fn fits_alone(store: &SqliteStore, filter: &Filter, message: &Message, now: Time
         Body::Absent => None,
     };
     let sizes = [mail_domain::filter::message_size(message)];
-    let vips: Vec<mail_domain::EmailAddress> = store
-        .vips()
+    let vips: Vec<mail_domain::EmailAddress> = contact::vips(reads)
+        .await
         .or_log_default("the VIPs could not be read")
         .iter()
         // Text that is no address names no mailbox: it can match or reach nobody, so it is left out.
@@ -189,24 +210,34 @@ fn fits_alone(store: &SqliteStore, filter: &Filter, message: &Message, now: Time
 }
 
 /// Write `messages` to `target`, calling `progress` every hundred.
-pub fn export(
-    store: &SqliteStore,
+pub async fn export(
+    store: &Store,
     env: &Environment,
     messages: &[MessageId],
     target: &Target,
     now: Timestamp,
     progress: &mut dyn FnMut(&Exported),
 ) -> Result<Exported, CoreError> {
-    let ctx = Ctx { store, env, now };
+    let labels = crate::query::known_labels(&mut store.read().await?).await;
+    let ctx = Ctx {
+        labels: &labels,
+        env,
+        now,
+    };
     let mut sink = target.writer.open(&target.path, &ctx)?;
     let mut done = Exported::default();
     for id in messages {
-        let message = store.message(*id)?;
-        let Body::Present { raw, .. } = &message.body else {
-            done.absent += 1;
-            continue;
+        // One snapshot for each message, so a long export holds none while it writes.
+        let (message, bytes) = {
+            let mut read = store.read().await?;
+            let message = crate::attach::held(&mut read, *id).await?;
+            let Body::Present { raw, .. } = &message.body else {
+                done.absent += 1;
+                continue;
+            };
+            let bytes = blob_bytes(&mut read, raw).await?;
+            (message, bytes)
         };
-        let bytes = store.blobs().get(*raw)?;
         // Read from the bytes as well as the attachments: a part fetched since leaves the
         // attachment held and the stored message as rebuilt, its part still empty in it.
         if crate::compose::rebuilt(&message, &bytes) {
@@ -223,53 +254,72 @@ pub fn export(
     Ok(done)
 }
 
+/// The bytes of the blob `hash`. [`mail_store::StoreError::NotFound`] when the store holds none.
+async fn blob_bytes(reads: &mut impl Reads, hash: &BlobHash) -> Result<Vec<u8>, CoreError> {
+    Ok(mail_store::blob::get(reads, hash)
+        .await?
+        .ok_or(mail_store::StoreError::NotFound { what: "blob" })?)
+}
+
 /// `id`'s stored bytes: the message as the server sent it, never a rendering. `None` while only
 /// its headers are here.
 ///
 /// A message rebuilt from its parts ([`crate::compose::rebuilt`]) gives the rebuilt bytes, which
 /// are what the reader draws it from.
-pub fn raw_message(store: &SqliteStore, id: MessageId) -> Result<Option<Vec<u8>>, CoreError> {
-    let message = store.message(id)?;
-    raw_of(store, &message)
+pub async fn raw_message(store: &Store, id: MessageId) -> Result<Option<Vec<u8>>, CoreError> {
+    let mut read = store.read().await?;
+    let message = crate::attach::held(&mut read, id).await?;
+    raw_of(&mut read, &message).await
 }
 
 /// At most the first `limit` bytes of `id`'s [`raw_message`], and its whole size: what a view of
 /// a message's source needs, without reading a large attachment in full. `None` while only its
 /// headers are here.
-pub fn raw_head(
-    store: &SqliteStore,
+pub async fn raw_head(
+    store: &Store,
     id: MessageId,
     limit: usize,
 ) -> Result<Option<RawHead>, CoreError> {
-    let message = store.message(id)?;
+    let mut read = store.read().await?;
+    let message = crate::attach::held(&mut read, id).await?;
     let Body::Present { raw, .. } = &message.body else {
         return Ok(None);
     };
+    let missing = || mail_store::StoreError::NotFound { what: "blob" };
     Ok(Some(RawHead {
-        bytes: store.blobs().head(*raw, limit)?,
-        whole: store.blobs().size(*raw)?,
+        bytes: mail_store::blob::head(&mut read, raw, limit)
+            .await?
+            .ok_or_else(missing)?,
+        whole: mail_store::blob::size(&mut read, raw)
+            .await?
+            .ok_or_else(missing)?,
     }))
 }
 
 /// Write `id`'s [`raw_message`] into `dir` as one `.eml` named from its subject, never over a
 /// file already there, returning the path written. `None`, and nothing written, while only its
 /// headers are here.
-pub fn save_eml(
-    store: &SqliteStore,
+pub async fn save_eml(
+    store: &Store,
     id: MessageId,
     dir: &Path,
 ) -> Result<Option<PathBuf>, CoreError> {
-    let message = store.message(id)?;
-    let Some(bytes) = raw_of(store, &message)? else {
+    let (message, bytes) = {
+        let mut read = store.read().await?;
+        let message = crate::attach::held(&mut read, id).await?;
+        let bytes = raw_of(&mut read, &message).await?;
+        (message, bytes)
+    };
+    let Some(bytes) = bytes else {
         return Ok(None);
     };
     let name = crate::compose::eml_name(&message.subject);
     crate::attach::write_new(dir, &name, &bytes).map(Some)
 }
 
-fn raw_of(store: &SqliteStore, message: &Message) -> Result<Option<Vec<u8>>, CoreError> {
+async fn raw_of(reads: &mut impl Reads, message: &Message) -> Result<Option<Vec<u8>>, CoreError> {
     match &message.body {
-        Body::Present { raw, .. } => Ok(Some(store.blobs().get(*raw)?)),
+        Body::Present { raw, .. } => Ok(Some(blob_bytes(reads, raw).await?)),
         Body::Absent => Ok(None),
     }
 }
@@ -342,7 +392,7 @@ impl Writer for MaildirWriter {
         make_maildir(path)?;
         Ok(Box::new(MaildirSink {
             root: path.to_owned(),
-            labels: crate::query::known_labels(ctx.store),
+            labels: ctx.labels.to_vec(),
             now: ctx.now,
             count: 0,
             host: host(ctx.env),

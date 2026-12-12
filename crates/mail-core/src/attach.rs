@@ -17,7 +17,7 @@ use crate::Logged;
 use crate::error::CoreError;
 
 use mail_domain::{Attachment, BlobHash, Message, MessageId, PartContent};
-use mail_store::{SqliteStore, Store};
+use mail_store::{Store, Write};
 use std::path::{Path, PathBuf};
 
 /// One attachment of a received message, as [`list`] shows it.
@@ -32,8 +32,9 @@ pub struct Listed {
 }
 
 /// The attachments on a message, in the order [`save`] numbers them.
-pub fn list(store: &SqliteStore, message: MessageId) -> Result<Vec<Listed>, CoreError> {
-    let message = store.message(message)?;
+pub async fn list(store: &Store, message: MessageId) -> Result<Vec<Listed>, CoreError> {
+    let mut read = store.read().await?;
+    let message = held(&mut read, message).await?;
     Ok(message
         .attachments
         .iter()
@@ -88,24 +89,40 @@ pub fn downloads_from(named: Option<&std::ffi::OsStr>, home: Option<&std::ffi::O
 /// Never overwrites. A message that arrives twice, or two messages with the same attachment
 /// name, must not silently replace a file the user already has — so an existing name becomes
 /// `report (2).pdf` rather than a lost file.
-pub fn save(
-    store: &SqliteStore,
+pub async fn save(
+    store: &Store,
     message: MessageId,
     index: usize,
     dir: &Path,
 ) -> Result<PathBuf, CoreError> {
-    let message = store.message(message)?;
-    let attachment: &Attachment = message.attachments.get(index).ok_or_else(|| {
-        CoreError::from(AttachError::NoAttachment {
-            have: message.attachments.len(),
-            index,
-        })
-    })?;
+    // The transaction is held for the reading only: the file is written after it is let go.
+    let (name, bytes) = {
+        let mut write = store.write().await?;
+        let message = held(&mut write, message).await?;
+        let attachment: &Attachment = message.attachments.get(index).ok_or_else(|| {
+            CoreError::from(AttachError::NoAttachment {
+                have: message.attachments.len(),
+                index,
+            })
+        })?;
+        let blob = blob_of(&mut write, &message, index).await?;
+        let bytes = mail_store::blob::get(&mut write, &blob)
+            .await?
+            .ok_or(mail_store::StoreError::NotFound { what: "blob" })?;
+        write.commit().await?;
+        (attachment.name.clone(), bytes)
+    };
+    write_new(dir, &name, &bytes)
+}
 
-    let blob = blob_of(store, &message, index)?;
-    let bytes = store.blobs().get(blob)?;
-
-    write_new(dir, &attachment.name, &bytes)
+/// The message `id`. [`mail_store::StoreError::NotFound`] when there is none.
+pub(crate) async fn held(
+    reads: &mut impl mail_store::Reads,
+    id: MessageId,
+) -> Result<Message, CoreError> {
+    crate::read::message(reads, id)
+        .await?
+        .ok_or_else(|| mail_store::StoreError::NotFound { what: "message" }.into())
 }
 
 /// How many decoded parts [`blob_of`] remembers the blob of.
@@ -122,13 +139,13 @@ static REMEMBERED_PARTS: std::sync::Mutex<Vec<((MessageId, usize), BlobHash)>> =
 ///
 /// A part kept only inside the raw message is the cost of the message and nothing more on disk;
 /// the copy this puts is for whoever is reading it now, and nothing names it, so a sweep of the
-/// blobs takes it back once it has gone unused. Blocking: reads and parses the raw message.
+/// blobs takes it back once it has gone unused. Reads and parses the raw message.
 ///
 /// A part still on the server is [`AttachError::OnServer`]. One whose message has lost its
 /// raw bytes, or no longer holds a part of that name and size at that place, is
 /// [`AttachError::Unreadable`], never a panic and never another part's bytes.
-pub fn blob_of(
-    store: &SqliteStore,
+pub async fn blob_of(
+    write: &mut Write,
     message: &Message,
     index: usize,
 ) -> Result<BlobHash, CoreError> {
@@ -161,7 +178,7 @@ pub fn blob_of(
         Err(_) => None,
     };
     if let Some(blob) = remembered
-        && store.blobs().size(blob).is_ok()
+        && matches!(mail_store::blob::size(write, &blob).await, Ok(Some(_)))
     {
         return Ok(blob);
     }
@@ -170,10 +187,10 @@ pub fn blob_of(
         .body
         .raw()
         .ok_or_else(|| unreadable(Unreadable::NotKept))?;
-    let bytes = store
-        .blobs()
-        .get(raw)
-        .map_err(|_| unreadable(Unreadable::Missing))?;
+    let bytes = match mail_store::blob::get(write, &raw).await {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) | Err(_) => return Err(unreadable(Unreadable::Missing)),
+    };
     let parsed =
         mail_domain::mime::parse(&bytes).map_err(|why| unreadable(Unreadable::Mime(why)))?;
     // The place it was kept at, if a part of its name and size is still there: a reader that
@@ -187,7 +204,7 @@ pub fn blob_of(
         .filter(same)
         .or_else(|| parsed.attachments.iter().find(same))
         .ok_or_else(|| unreadable(Unreadable::NoSuchPart))?;
-    let blob = store.blobs().put(&part.bytes)?;
+    let blob = mail_store::blob::put(write, &part.bytes).await?;
     if let Ok(mut parts) = REMEMBERED_PARTS.lock() {
         parts.retain(|(k, _)| *k != key);
         if parts.len() >= REMEMBERED {
@@ -284,26 +301,32 @@ fn candidates(name: &str) -> impl Iterator<Item = String> + '_ {
 /// [`crate::SyncOps::fetch_part`]. Taken as a parameter so a test can check "remote, then saved"
 /// without a server.
 ///
-/// Blocking and network-bound for a part that is still remote, so the UI calls it off the
-/// render thread. Returns the path written.
-pub fn fetch_and_save(
-    store: &SqliteStore,
+/// Network-bound for a part that is still remote. Returns the path written.
+pub async fn fetch_and_save(
+    store: &Store,
     message: MessageId,
     index: usize,
     dir: &Path,
-    download: impl FnOnce(&mail_domain::Section) -> Result<(), CoreError>,
+    download: impl AsyncFnOnce(&mail_domain::Section) -> Result<(), CoreError>,
 ) -> Result<PathBuf, CoreError> {
-    let stored = store.message(message)?;
-    let attachment = stored.attachments.get(index).ok_or_else(|| {
-        CoreError::from(AttachError::NoAttachment {
-            have: stored.attachments.len(),
-            index,
-        })
-    })?;
-    if let mail_domain::PartContent::Remote { section } = &attachment.content {
-        download(section)?;
+    let section = {
+        let mut read = store.read().await?;
+        let found = held(&mut read, message).await?;
+        let attachment = found.attachments.get(index).ok_or_else(|| {
+            CoreError::from(AttachError::NoAttachment {
+                have: found.attachments.len(),
+                index,
+            })
+        })?;
+        match &attachment.content {
+            mail_domain::PartContent::Remote { section } => Some(section.clone()),
+            _ => None,
+        }
+    };
+    if let Some(section) = section {
+        download(&section).await?;
     }
-    save(store, message, index, dir)
+    save(store, message, index, dir).await
 }
 
 /// A name in `dir` that nothing is using yet, to suggest: `name`, or `name (2)` and so on. A file

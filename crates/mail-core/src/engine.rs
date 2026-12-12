@@ -9,8 +9,8 @@
 //! One account's worth of work: sync passes, and draining the outbox.
 //!
 //! One generic parameter, not five. `Store` and `Secrets` are process-wide singletons — one
-//! SQLite file with one WAL connection, one keyring — so making them type parameters would
-//! misrepresent ownership, and `Box<dyn Store>` per account would be worse. Time is an argument
+//! SQLite file with one writer, one keyring — so making them type parameters would
+//! misrepresent ownership. Time is an argument
 //! rather than a `Clock` trait (`CONTRIBUTING.md`, "Time").
 
 use account_core::Credential;
@@ -21,7 +21,10 @@ use crate::net::Transport;
 use crate::net::time::Clock;
 use crate::runtime::error::Logged;
 use crate::runtime::error::{UnusableCredential, refused_fresh};
-use crate::runtime::pass::{OUTBOX_LOOK, first_stored, given_up};
+use crate::runtime::pass::{
+    OUTBOX_LOOK, dispatched, first_stored, given_up, hold_folder, note_state, reading, settle,
+    writing,
+};
 use crate::runtime::sending::{self, Login, Outcome, SentCopy, Then};
 use crate::runtime::{RuntimeError, SyncReport, drive, drive_within};
 use crate::secrets::tokens::{AfterRefusal, Token, TokenSource};
@@ -35,7 +38,9 @@ use mail_domain::{
 };
 use mail_proto::backend::SmtpBackend;
 use mail_proto::{Authentication, Backend, Moved, ProtoOutcome, SignIn, Submission};
-use mail_store::{Dispatch, OutboxEntry, Settle, SqliteStore, Store};
+use mail_logic::dispatch::Dispatch;
+use mail_store::outbox::{Entry as OutboxEntry, Settle};
+use mail_store::{Store, StoreError, account, draft, folder, message, outbox, remote, sync};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -108,7 +113,7 @@ pub struct PartBudget {
 
 impl PartBudget {
     /// The prefix of `wanted`, in its order, that fits.
-    pub fn take(self, wanted: Vec<mail_store::RemotePart>) -> Vec<mail_store::RemotePart> {
+    pub fn take(self, wanted: Vec<message::RemotePart>) -> Vec<message::RemotePart> {
         let mut spent: u64 = 0;
         let mut out = Vec::new();
         for part in wanted.into_iter().take(self.parts as usize) {
@@ -171,7 +176,7 @@ pub struct AccountEngine<B: Backend> {
     plan: AccountPlan,
     account: AccountId,
     backend: B,
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
     secrets: crate::secrets::Vault,
     cadence: Cadence,
     /// Where [`Outgoing::Graph`] posts. Graph's own address, except under test.
@@ -185,7 +190,7 @@ pub struct AccountEngine<B: Backend> {
     graph: Option<crate::runtime::graph::read::Reader>,
     /// The mailboxes synced in full since the last drain: the folders a message the server moved
     /// without saying where has been looked for, counted when the drain begins
-    /// ([`Store::unplaced_pass`]).
+    /// ([`remote::unplaced::pass`](mail_store::remote::unplaced::pass)).
     synced: Vec<String>,
     /// Where connections to the incoming server come from in place of a socket: a test's server
     /// in memory ([`AccountEngine::with_dial`]). `None` in the program.
@@ -204,7 +209,7 @@ pub struct AccountEngine<B: Backend> {
     /// around ([`AccountEngine::with_wanted`]). Nothing, for an engine nobody gave any.
     wanted: crate::runtime::wanted::Wanted,
     /// What the server was last observed to support with what the person chose laid over it
-    /// ([`mail_store::AccountPrefs::over`]): folders picked for roles, and labels kept on the
+    /// ([`mail_store::account::caps`]): folders picked for roles, and labels kept on the
     /// server or not. Read back from the store after each refresh. `None` while they chose
     /// nothing that changes it, and the backend's own belief stands.
     picked: Option<AccountCaps>,
@@ -311,7 +316,7 @@ impl<B: Backend> AccountEngine<B> {
         account: AccountId,
         plan: AccountPlan,
         backend: B,
-        store: Arc<SqliteStore>,
+        store: Arc<Store>,
         secrets: crate::secrets::Vault,
     ) -> Self {
         Self {
@@ -352,8 +357,43 @@ impl<B: Backend> AccountEngine<B> {
     }
 
     /// The store this engine keeps the account in.
-    pub fn store(&self) -> &SqliteStore {
+    pub fn store(&self) -> &Store {
         &self.store
+    }
+
+    /// Reads in a snapshot of its own.
+    async fn read<T>(
+        &self,
+        read: impl AsyncFnOnce(&mut mail_store::Read) -> Result<T, StoreError>,
+    ) -> Result<T, StoreError> {
+        reading(&self.store, read).await
+    }
+
+    /// Writes in a transaction of its own, committed when `write` succeeds: never held across a
+    /// wait on a server.
+    async fn write<T>(
+        &self,
+        write: impl AsyncFnOnce(&mut mail_store::Write) -> Result<T, StoreError>,
+    ) -> Result<T, StoreError> {
+        writing(&self.store, write).await
+    }
+
+    /// Writes what a server said of a mailbox ([`crate::write::ingest`]), a chunk to a
+    /// transaction. The mailbox's folder is held already.
+    async fn ingest(
+        &self,
+        ingest: mail_domain::Ingest,
+        now: Timestamp,
+    ) -> Result<crate::write::Ingested, RuntimeError> {
+        hold_folder(&self.store, &ingest.mailbox).await?;
+        Ok(crate::write::ingest(&self.store, &self.account, ingest, &[], now).await?)
+    }
+
+    /// The bytes of the blob `hash`.
+    async fn blob(&self, hash: BlobHash) -> Result<Vec<u8>, StoreError> {
+        self.read(async |read| mail_store::blob::get(read, &hash).await)
+            .await?
+            .ok_or(StoreError::NotFound { what: "blob" })
     }
 
     /// What the server is believed to support: the Graph reader's, where there is one.
@@ -610,13 +650,14 @@ impl<B: Backend> AccountEngine<B> {
         // attempt, rather than by the caller: a retry after a renewed sign-in runs this again,
         // and bytes staged once would already have been spent by the first attempt.
         if let ProtoOp::Append { raw, .. } = &op {
-            let bytes = self.store.blobs().get(*raw)?;
+            let bytes = self.blob(*raw).await?;
             self.backend.stage_append(bytes);
         }
         // A draft's copy is made from the draft as it stands now, so what waited sends the
         // latest; one with nothing to put there any more is done with.
         if let ProtoOp::KeepDraft { draft, .. } = &op {
-            match crate::runtime::server_drafts::copy(&self.store, *draft)? {
+            // L5: `server_drafts::copy` is asked as `async fn copy(&Store, DraftId)`.
+            match crate::runtime::server_drafts::copy(&self.store, *draft).await? {
                 Some(bytes) => self.backend.stage_append(bytes),
                 None => return Ok(ProtoOutcome::Applied),
             }
@@ -672,7 +713,7 @@ impl<B: Backend> AccountEngine<B> {
             }
         };
         let staged = match &op {
-            ProtoOp::Append { raw, .. } => Some(self.store.blobs().get(*raw)?),
+            ProtoOp::Append { raw, .. } => Some(self.blob(*raw).await?),
             _ => None,
         };
         let Some(reader) = self.graph.as_mut() else {
@@ -684,13 +725,18 @@ impl<B: Backend> AccountEngine<B> {
             outcome = reader.run(op, access.expose(), staged) => outcome,
             () = cancel.cancelled() => Err(RuntimeError::Cancelled),
         };
-        let moves = reader.take_moves();
-        for (from, to) in moves {
-            self.store.remap(self.account.clone(), &from, &to)?;
-        }
-        for (from, to) in reader.take_copies() {
-            self.store.copied(self.account.clone(), &from, &to)?;
-        }
+        let (moves, copies) = (reader.take_moves(), reader.take_copies());
+        let account = self.account.clone();
+        self.write(async |write| {
+            for (from, to) in &moves {
+                remote::remap(write, &account, from, to).await?;
+            }
+            for (from, to) in &copies {
+                remote::copied(write, &account, from, to).await?;
+            }
+            Ok(())
+        })
+        .await?;
         outcome
     }
 
@@ -807,12 +853,12 @@ impl<B: Backend> AccountEngine<B> {
                 )));
             }
             Outgoing::Graph => {
-                let message = self.leaving_bytes(raw, leaving)?;
+                let message = self.leaving_bytes(raw, leaving).await?;
                 return self.submit_to_graph(&message, rcpt_to).await;
             }
             Outgoing::Smtp(Endpoint { host, port, tls }) => (host.to_owned(), *port, *tls),
         };
-        let message = self.leaving_bytes(raw, leaving)?;
+        let message = self.leaving_bytes(raw, leaving).await?;
         let resent = email_headers::date::is_resent(&message);
         let posting = Posting {
             mail_from: mail_from.clone(),
@@ -873,7 +919,7 @@ impl<B: Backend> AccountEngine<B> {
         let outcome = drive(&mut step, &mut transport, cancel).await;
         // Before the outcome is looked at, so a message the server refused for its size still
         // leaves the size it takes written down for the next one composed.
-        self.heard_size(backend.size_limit());
+        self.heard_size(backend.size_limit()).await;
         let outcome = outcome?;
         if let Some(on) = backend.left_open().filter(|_| !cancel.is_cancelled()) {
             self.sending = Some((Kept::now(transport, true, self.clock.now()), on));
@@ -884,15 +930,15 @@ impl<B: Backend> AccountEngine<B> {
     /// Write down the largest message the submission server said it takes, for the composer to
     /// measure the next message against. `SIZE` with no number, or zero, states no limit (RFC
     /// 1870 §4); a server that said nothing of it, or was never heard, leaves what was known.
-    fn heard_size(&self, size: &mail_proto::SizeLimit) {
+    async fn heard_size(&self, size: &mail_proto::SizeLimit) {
         let octets = match size {
             mail_proto::SizeLimit::Absent => return,
             mail_proto::SizeLimit::Limited(octets) if *octets > 0 => Some(*octets),
             mail_proto::SizeLimit::Limited(_) | mail_proto::SizeLimit::Unlimited => None,
         };
         // Only a measure for the composer: a store that cannot keep it costs the send nothing.
-        self.store
-            .put_send_limit(self.account.clone(), octets)
+        self.write(async |write| account::put_send_limit(write, &self.account, octets).await)
+            .await
             .or_log("the submission server's size limit could not be kept");
     }
 
@@ -944,12 +990,12 @@ impl<B: Backend> AccountEngine<B> {
     /// The bytes a submission hands the server: frozen when the user pressed send, so a draft
     /// edited while the outbox was backed off does not change what goes out, and dated `leaving`.
     /// One place, so the copy [`Self::keep_sent`] keeps is the message that went.
-    fn leaving_bytes(
+    async fn leaving_bytes(
         &self,
         raw: BlobHash,
         leaving: Option<Timestamp>,
     ) -> Result<Vec<u8>, RuntimeError> {
-        let frozen = self.store.blobs().get(raw)?;
+        let frozen = self.blob(raw).await?;
         Ok(match leaving {
             Some(at) => email_headers::date::replace(&frozen, crate::runtime::crypto::instant(at)),
             None => frozen,
@@ -968,40 +1014,46 @@ impl<B: Backend> AccountEngine<B> {
     /// The copy is the message that went, with the blind recipients named in a `Bcc` field
     /// (RFC 5322 §3.6.3): the transmitted bytes never had one, and the sender's copy should.
     /// The stored message when kept here; `None` for an upload, which a sync finds in Sent.
-    fn keep_sent(
+    async fn keep_sent(
         &self,
         how: &SentCopy,
         raw: BlobHash,
         rcpt_to: &[String],
         at: Timestamp,
     ) -> Result<Option<MessageId>, RuntimeError> {
-        let sent = self.leaving_bytes(raw, Some(at))?;
+        let sent = self.leaving_bytes(raw, Some(at)).await?;
         let copy = mail_domain::mime::with_blind(&sent, rcpt_to);
         match how {
             SentCopy::Server => Ok(None),
             SentCopy::Here => {
-                crate::runtime::assemble::sent(&self.store, self.account.clone(), copy, at)
+                crate::runtime::assemble::sent(&self.store, self.account.clone(), copy, at).await
             }
             SentCopy::Upload(path) => {
-                let raw = self.store.blobs().put(&copy)?;
-                self.store.enqueue(
-                    self.account.clone(),
-                    mail_domain::RemoteIntent::Append {
-                        mailbox: MailboxRef {
-                            account: self.account.clone(),
-                            path: path.clone(),
+                self.write(async |write| {
+                    let raw = mail_store::blob::put(write, &copy).await?;
+                    crate::write::enqueue(
+                        write,
+                        &self.account,
+                        mail_domain::RemoteIntent::Append {
+                            mailbox: MailboxRef {
+                                account: self.account.clone(),
+                                path: path.clone(),
+                            },
+                            flags: vec![SystemFlag::Seen],
+                            date: Some(at),
+                            raw,
                         },
-                        flags: vec![SystemFlag::Seen],
-                        date: Some(at),
-                        raw,
-                    },
-                    // Nothing to undo: an upload changes nothing here until it has happened.
-                    &mail_domain::Patch {
-                        id: mail_domain::ChangeId::generate(),
-                        changes: Vec::new(),
-                    },
-                    at,
-                )?;
+                        // Nothing to undo: an upload changes nothing here until it has happened.
+                        &mail_domain::Patch {
+                            id: mail_domain::ChangeId::generate(),
+                            changes: Vec::new(),
+                        },
+                        None,
+                        at,
+                    )
+                    .await
+                })
+                .await?;
                 Ok(None)
             }
         }
@@ -1085,11 +1137,17 @@ impl<B: Backend> AccountEngine<B> {
         let mut halted = false;
         let synced = std::mem::take(&mut self.synced);
         if !synced.is_empty() {
-            self.store.unplaced_pass(self.account.clone(), &synced)?;
+            self.write(async |write| {
+                remote::unplaced::pass(write, &self.account, &synced).await
+            })
+            .await?;
         }
-        for entry in self.store.outbox_due(self.account.clone(), now)? {
+        let due = self
+            .read(async |read| outbox::due(read, &self.account, now).await)
+            .await?;
+        for entry in due {
             let id = entry.id;
-            let Some(entry) = self.addressed(entry, now, &mut report)? else {
+            let Some(entry) = self.addressed(entry, now, &mut report).await? else {
                 continue;
             };
             // Where a move files its messages, for a server that does not say where they went.
@@ -1123,12 +1181,13 @@ impl<B: Backend> AccountEngine<B> {
                 // From here it is on its way and can no longer be taken back: `unsend` refuses a
                 // draft that says so. Nothing set this before, so a send could be "cancelled"
                 // while the server was already accepting it.
-                self.mark_draft(draft, SendState::Sending, now);
+                self.mark_draft(draft, SendState::Sending, now).await;
             }
             // Whose each address is before anything goes, for an operation sent in parts: a
             // refusal after a part that moved its messages must still tell whose they were.
             let held = if split::per_mailbox(entry.op.clone()).len() > 1 {
-                partial::held(&*self.store, &entry.undo)?
+                self.read(async |read| partial::held(read, &entry.messages).await)
+                    .await?
             } else {
                 Vec::new()
             };
@@ -1143,10 +1202,10 @@ impl<B: Backend> AccountEngine<B> {
                     // Before the settle, so the next entry, addressed as it is reached, finds
                     // the message where the move put it.
                     match &outcome {
-                        ProtoOutcome::Moved(moved) => self.moved(moved, into.as_deref())?,
+                        ProtoOutcome::Moved(moved) => self.moved(moved, into.as_deref()).await?,
                         // Before the settle too: the copy stops being listed by the queued entry
                         // as it settles, and from then on by the address the server gave it.
-                        ProtoOutcome::Copied(copied) => self.copied(copied)?,
+                        ProtoOutcome::Copied(copied) => self.copied(copied).await?,
                         _ => {}
                     }
                     accepted = Some(outcome);
@@ -1176,7 +1235,9 @@ impl<B: Backend> AccountEngine<B> {
             let mut kept = None;
             for step in &settled.then {
                 match step {
-                    Then::SettleRow(row) => self.store.outbox_settle(id, row.clone(), now)?,
+                    Then::SettleRow(row) => {
+                        settle(&self.store, &self.account, id, row.clone(), now).await?;
+                    }
                     Then::KeepUpload => {
                         if let (Some(upload), Some(ProtoOutcome::Appended { remote })) =
                             (upload.take(), accepted.take())
@@ -1184,7 +1245,7 @@ impl<B: Backend> AccountEngine<B> {
                             report.appended += 1;
                             // The upload happened whatever this says. Failing the drain over the
                             // local copy would report as lost a message the server now holds.
-                            if let Err(e) = self.keep_appended(upload, remote, now) {
+                            if let Err(e) = self.keep_appended(upload, remote, now).await {
                                 report.needs_attention.push(format!(
                                     "uploaded, but not kept here until the next sync: {e}"
                                 ));
@@ -1198,7 +1259,9 @@ impl<B: Backend> AccountEngine<B> {
                         // A POP3 account has no Sent folder at all: the copy is kept here,
                         // now, or nowhere.
                         kept = match submitted.take() {
-                            Some((raw, rcpt_to)) => match self.keep_sent(&copy, raw, &rcpt_to, now)
+                            Some((raw, rcpt_to)) => match self
+                                .keep_sent(&copy, raw, &rcpt_to, now)
+                                .await
                             {
                                 Ok(kept) => kept,
                                 // Sent whatever this says: failing the drain over the copy
@@ -1215,12 +1278,12 @@ impl<B: Backend> AccountEngine<B> {
                         copy_queued |= matches!(copy, SentCopy::Upload(_));
                     }
                     Then::Mark(draft, mark) => {
-                        self.mark_draft(*draft, mark.clone().state(kept), now);
+                        self.mark_draft(*draft, mark.clone().state(kept), now).await;
                     }
                     Then::DropDraftCopies(draft) => {
                         // Sent, so its copy in Drafts on the server goes, in this drain as the
                         // Sent copy does. Sent whatever becomes of that, as above.
-                        match self.drop_draft_copies(*draft, now) {
+                        match self.drop_draft_copies(*draft, now).await {
                             Ok(queued) => copy_queued |= queued,
                             Err(e) => report.needs_attention.push(format!(
                                 "sent, but its draft may still be in Drafts on the server: {e}"
@@ -1242,13 +1305,17 @@ impl<B: Backend> AccountEngine<B> {
         // turn had not come. Counted after the loop rather than inside it, so a `break` on the
         // first failure does not undercount the rest.
         report.still_queued = self
-            .store
-            .outbox_due(
-                self.account.clone(),
-                now + jiff::SignedDuration::from_hours(24 * 365),
-            )
+            .read(async |read| {
+                outbox::due(
+                    read,
+                    &self.account,
+                    now + jiff::SignedDuration::from_hours(24 * 365),
+                )
+                .await
+            })
+            .await
             .map(|due| due.len())
-            .unwrap_or(0);
+            .or_log_default("the entries still queued could not be counted");
         Ok((report, copy_queued && !halted))
     }
 
@@ -1256,29 +1323,32 @@ impl<B: Backend> AccountEngine<B> {
     /// yet: it is waiting for a sync to find a message, and stays queued as it is, or there was
     /// nothing left for it to say and it has been settled, or it has waited through the syncs
     /// that should have found its message and has been refused, and `report` says why.
-    fn addressed(
+    async fn addressed(
         &self,
         entry: OutboxEntry,
         now: Timestamp,
         report: &mut SyncReport,
     ) -> Result<Option<OutboxEntry>, RuntimeError> {
-        match self.store.outbox_dispatch(entry.id)? {
+        let dispatched = self
+            .read(async |read| dispatched(read, entry.id).await)
+            .await?;
+        match dispatched {
             Dispatch::Send(op) => Ok(Some(OutboxEntry { op, ..entry })),
             Dispatch::Wait => Ok(None),
             Dispatch::Moot => {
-                self.store.outbox_settle(entry.id, Settle::Ok, now)?;
+                settle(&self.store, &self.account, entry.id, Settle::Ok, now).await?;
                 Ok(None)
             }
             Dispatch::Lost(reason) => {
                 // A move leaves alone what is already where it was taking it.
                 let target = mail_proto::backend::imap::move_target(self.caps(), &entry.op);
                 let done = match &target {
-                    Some(folder) => partial::already_there(
-                        &*self.store,
-                        self.account.clone(),
-                        &entry.undo,
-                        folder,
-                    )?,
+                    Some(folder) => {
+                        self.read(async |read| {
+                            partial::already_there(read, &entry.messages, folder).await
+                        })
+                        .await?
+                    }
                     None => Vec::new(),
                 };
                 match target.filter(|_| !done.is_empty()) {
@@ -1289,10 +1359,18 @@ impl<B: Backend> AccountEngine<B> {
                             "{reason} Of its messages, {} already in {folder} are left there.",
                             done.len()
                         ));
-                        self.store
-                            .outbox_settle(entry.id, Settle::InPart { done }, now)?;
+                        settle(
+                            &self.store,
+                            &self.account,
+                            entry.id,
+                            Settle::InPart { done },
+                            now,
+                        )
+                        .await?;
                     }
-                    None => given_up(&*self.store, entry.id, reason, now, report)?,
+                    None => {
+                        given_up(&self.store, &self.account, entry.id, reason, now, report).await?;
+                    }
                 }
                 Ok(None)
             }
@@ -1302,24 +1380,34 @@ impl<B: Backend> AccountEngine<B> {
     /// Record where a move put each message: its new address where the server said, and none
     /// where it did not, so what follows it waits for the sync rather than go to the old one.
     /// `into` is the folder it was moved into, whose syncs are the ones to find it.
-    fn moved(&self, moved: &[Moved], into: Option<&str>) -> Result<(), RuntimeError> {
-        for one in moved {
-            match &one.to {
-                Some(to) => self.store.remap(self.account.clone(), &one.from, to)?,
-                None => self.store.unmap(self.account.clone(), &one.from, into)?,
+    async fn moved(&self, moved: &[Moved], into: Option<&str>) -> Result<(), RuntimeError> {
+        self.write(async |write| {
+            for one in moved {
+                match &one.to {
+                    Some(to) => {
+                        remote::remap(write, &self.account, &one.from, to).await?;
+                    }
+                    None => remote::unmap(write, &self.account, &one.from, into).await?,
+                }
             }
-        }
+            Ok(())
+        })
+        .await?;
         Ok(())
     }
 
     /// Keep the address each copy was given, beside the message it is a copy of. A copy whose
     /// address the server did not say is found by the next sync of its folder, by identity.
-    fn copied(&self, copied: &[Moved]) -> Result<(), RuntimeError> {
-        for one in copied {
-            if let Some(to) = &one.to {
-                self.store.copied(self.account.clone(), &one.from, to)?;
+    async fn copied(&self, copied: &[Moved]) -> Result<(), RuntimeError> {
+        self.write(async |write| {
+            for one in copied {
+                if let Some(to) = &one.to {
+                    remote::copied(write, &self.account, &one.from, to).await?;
+                }
             }
-        }
+            Ok(())
+        })
+        .await?;
         Ok(())
     }
 
@@ -1330,13 +1418,13 @@ impl<B: Backend> AccountEngine<B> {
     /// with no address, by identity, and the sync that finds it on the server maps it rather
     /// than storing it twice. Either way re-importing the same file finds it already held and
     /// uploads nothing.
-    fn keep_appended(
+    async fn keep_appended(
         &self,
         (mailbox, flags, raw): (MailboxRef, Vec<SystemFlag>, mail_domain::BlobHash),
         remote: Option<RemoteRef>,
         now: Timestamp,
     ) -> Result<(), RuntimeError> {
-        let bytes = self.store.blobs().get(raw)?;
+        let bytes = self.blob(raw).await?;
         let role = self.role_of(&mailbox);
         match remote {
             Some(remote) => {
@@ -1348,19 +1436,23 @@ impl<B: Backend> AccountEngine<B> {
                     bytes,
                     &flags,
                     now,
-                )?;
+                )
+                .await?;
             }
             None => {
                 let placement = mail_domain::archive::Placement::new(role, flags, Vec::new());
+                let mut write = self.store.write().await?;
                 crate::runtime::assemble::keep(
-                    &self.store,
+                    &mut write,
                     self.account.clone(),
                     vec![crate::runtime::assemble::Keep {
                         raw: bytes,
                         placement,
                     }],
                     now,
-                )?;
+                )
+                .await?;
+                write.commit().await?;
             }
         }
         Ok(())
@@ -1372,8 +1464,11 @@ impl<B: Backend> AccountEngine<B> {
     /// the outbox was backed off, and the message either was or was not accepted regardless.
     /// Failing here would leave the outbox entry settled and the pass reporting an error about
     /// something nobody is waiting on.
-    fn mark_draft(&self, draft: mail_domain::DraftId, state: SendState, now: Timestamp) {
-        sending::mark_draft(&*self.store, draft, state, now);
+    async fn mark_draft(&self, draft: mail_domain::DraftId, state: SendState, now: Timestamp) {
+        note_state(
+            self.write(async |write| draft::set_state(write, draft, &state, now).await)
+                .await,
+        );
     }
 
     /// Ask the server what it supports, and write down the answer.
@@ -1394,7 +1489,8 @@ impl<B: Backend> AccountEngine<B> {
         now: Timestamp,
     ) -> Result<AccountCaps, RuntimeError> {
         if let ProtoOutcome::Caps(caps) = self.run(ProtoOp::FetchCaps, cancel).await? {
-            self.store.put_caps(self.account.clone(), &caps, now)?;
+            self.write(async |write| account::put_caps(write, &self.account, &caps).await)
+                .await?;
         }
         // Folder roles, where the protocol has folders at all. A backend without them answers
         // something other than `Caps`, and this falls back to what the backend already believes
@@ -1403,32 +1499,81 @@ impl<B: Backend> AccountEngine<B> {
         let caps = match outcome {
             ProtoOutcome::Folders { caps, listed } => {
                 self.listed_inbox(&listed)?;
-                self.store.put_folders(self.account.clone(), listed)?;
+                self.keep_listing(listed, &caps.folders).await?;
                 *caps
             }
             ProtoOutcome::Caps(caps) => *caps,
             _ => self.caps().clone(),
         };
-        let caps = match self.graph.as_mut() {
-            Some(reader) => reader.observed(now, self.store.folders(self.account.clone())?.len()),
+        let caps = match self.graph.as_ref() {
+            Some(_) => {
+                let held = self.folders_held().await?;
+                self.graph.as_mut().map_or(caps, |reader| reader.observed(now, held))
+            }
             None => caps,
         };
-        self.store.put_caps(self.account.clone(), &caps, now)?;
-        self.repick()?;
+        self.write(async |write| account::put_caps(write, &self.account, &caps).await)
+            .await?;
+        self.repick().await?;
         Ok(self.caps().clone())
     }
 
     /// Read back what was just written, with the person's picked folders over it, for the
     /// rest of this engine's life to file by.
-    fn repick(&mut self) -> Result<(), RuntimeError> {
-        let prefs = self.store.account_prefs(self.account.clone())?;
+    async fn repick(&mut self) -> Result<(), RuntimeError> {
+        let (picked, keep_labels) = self
+            .read(async |read| {
+                let picked = folder::list(read, &self.account)
+                    .await?
+                    .iter()
+                    .any(|stored| stored.picked);
+                let keep_labels = account::get(read, &self.account)
+                    .await?
+                    .is_none_or(|stored| stored.keep_labels);
+                Ok((picked, keep_labels))
+            })
+            .await?;
         // Nothing the person said changes what the backend believes only when they picked no
         // folder and chose to keep their labels on the server.
-        self.picked = match prefs.folders.is_empty() && prefs.keep_labels {
+        self.picked = match !picked && keep_labels {
             true => None,
-            false => self.store.account_caps(self.account.clone())?,
+            false => {
+                self.read(async |read| account::caps(read, &self.account).await)
+                    .await?
+            }
         };
         Ok(())
+    }
+
+    /// How many folders the store holds for this account.
+    async fn folders_held(&self) -> Result<usize, StoreError> {
+        Ok(self
+            .read(async |read| folder::list(read, &self.account).await)
+            .await?
+            .len())
+    }
+
+    /// Keeps `listed` as the account's folders, the folder work still queued laid over it, each
+    /// with the role `roles` gives it. A mailbox's folder is held before anything is written
+    /// into it.
+    async fn keep_listing(
+        &self,
+        listed: Vec<mail_domain::Folder>,
+        roles: &mail_domain::FolderRoles,
+    ) -> Result<(), StoreError> {
+        self.write(async |write| {
+            let work = outbox::folder_work(write, &self.account).await?;
+            let listing: Vec<folder::Listed> =
+                mail_domain::folder::layered(self.account.clone(), listed, &work)
+                    .into_iter()
+                    .map(|folder| folder::Listed {
+                        role: roles.role(&folder.path),
+                        folder,
+                    })
+                    .collect();
+            folder::replace_listing(write, &self.account, &listing).await
+        })
+        .await
     }
 
     /// Ask the server for its folders, and write down the answer.
@@ -1445,17 +1590,26 @@ impl<B: Backend> AccountEngine<B> {
             self.run(ProtoOp::ListFolders, cancel).await?
         {
             self.listed_inbox(&listed)?;
-            self.store.put_folders(self.account.clone(), listed)?;
-            let caps = match self.graph.as_mut() {
-                Some(reader) => {
-                    reader.observed(now, self.store.folders(self.account.clone())?.len())
+            self.keep_listing(listed, &caps.folders).await?;
+            let caps = match self.graph.as_ref() {
+                Some(_) => {
+                    let held = self.folders_held().await?;
+                    self.graph
+                        .as_mut()
+                        .map_or(*caps, |reader| reader.observed(now, held))
                 }
                 None => *caps,
             };
-            self.store.put_caps(self.account.clone(), &caps, now)?;
-            self.repick()?;
+            self.write(async |write| account::put_caps(write, &self.account, &caps).await)
+                .await?;
+            self.repick().await?;
         }
-        Ok(self.store.folders(self.account.clone())?)
+        Ok(self
+            .read(async |read| folder::list(read, &self.account).await)
+            .await?
+            .into_iter()
+            .map(|stored| stored.folder)
+            .collect())
     }
 
     /// Refuse an IMAP or Graph listing with no inbox in it.
@@ -1480,19 +1634,20 @@ impl<B: Backend> AccountEngine<B> {
     /// Capabilities are re-read daily, and the folder list with them. An account added this
     /// morning would otherwise show no folders until tomorrow, and refuse to rename or delete
     /// any, so a sync pass asks as soon as it finds the list empty.
-    pub fn folders_unlisted(&self) -> bool {
+    pub async fn folders_unlisted(&self) -> bool {
         self.plan.incoming.caps().folder_tree
             && self
-                .store
-                .folders(self.account.clone())
-                .map(|f| f.is_empty())
+                .folders_held()
+                .await
+                .map(|held| held == 0)
+                // folders that cannot be counted are not taken for none: a pass reads them again
                 .unwrap_or(false)
     }
 
     /// Queue the removal of a sent draft's copies from the server's Drafts folder
     /// ([`crate::runtime::server_drafts`]), where this account keeps them: an IMAP account whose server
     /// names a Drafts folder. Whether anything was queued.
-    fn drop_draft_copies(
+    async fn drop_draft_copies(
         &self,
         draft: mail_domain::DraftId,
         now: Timestamp,
@@ -1503,17 +1658,19 @@ impl<B: Backend> AccountEngine<B> {
         else {
             return Ok(false);
         };
-        let draft = match self.store.draft(draft) {
-            Ok(draft) => draft,
+        let Some(draft) = self
+            .read(async |read| draft::get(read, draft).await)
+            .await?
+        else {
             // Deleted while it was on its way: nothing here names its copies any more.
-            Err(mail_store::StoreError::NoDraft(_)) => return Ok(false),
-            Err(e) => return Err(e.into()),
+            return Ok(false);
         };
         let mailbox = MailboxRef {
             account: self.account.clone(),
             path,
         };
-        crate::runtime::server_drafts::queue_drop(&self.store, &draft, mailbox, now)
+        // L5: `server_drafts::queue_drop` is asked as `async fn(&Store, &draft::Record, MailboxRef, Timestamp)`.
+        crate::runtime::server_drafts::queue_drop(&self.store, &draft, mailbox, now).await
     }
 
     /// The server's path for a role, where it told us one.
@@ -1551,8 +1708,9 @@ impl<B: Backend> AccountEngine<B> {
         }
         // What this client has already synced, so mail that landed between the last pass and
         // this `IDLE` wakes the watch at once instead of waiting for the next, unrelated push.
-        let uidnext = match self.store.cursor(mailbox) {
+        let uidnext = match self.read(async |read| sync::cursor(read, mailbox).await).await {
             Ok(Some(SyncCursor::Imap { uidnext, .. })) => Some(uidnext),
+            // a cursor that cannot be read is no cursor: the watch then waits for the next push
             _ => None,
         };
         let also: Vec<String> = match self.notify {
@@ -1603,16 +1761,19 @@ impl<B: Backend> AccountEngine<B> {
     /// when Graph was polled every minute, and would otherwise keep that for up to a day. The
     /// folders are counted as the store holds them, as [`AccountEngine::refresh_caps`] counts
     /// them, so a refresh settles it and the next pass does not ask again.
-    pub fn caps_are_stale(&self, now: Timestamp) -> bool {
+    pub async fn caps_are_stale(&self, now: Timestamp) -> bool {
         let dated =
             now.duration_since(self.caps().observed_at) > jiff::SignedDuration::from_hours(24);
-        dated
-            || self.graph.as_ref().is_some_and(|reader| {
-                self.store
-                    .folders(self.account.clone())
-                    .or_log("the folders could not be counted")
-                    .is_some_and(|folders| reader.polls_behind(folders.len()))
-            })
+        if dated {
+            return true;
+        }
+        let Some(reader) = self.graph.as_ref() else {
+            return false;
+        };
+        self.folders_held()
+            .await
+            .or_log("the folders could not be counted")
+            .is_some_and(|held| reader.polls_behind(held))
     }
 
     /// A first or incremental sync: survey, then headers, then bodies smallest band first.
@@ -1635,7 +1796,7 @@ impl<B: Backend> AccountEngine<B> {
         // Ask only for what arrived since everything listed was last held, unless a whole
         // listing is due. A whole one on every pass was the mailbox's every UID and flag, every
         // few minutes, for every followed mailbox, however large and however quiet.
-        let state = self.mailbox_state(mailbox)?;
+        let state = self.mailbox_state(mailbox).await?;
         let mut survey = survey_kind(&state, self.cadence.expunges, now);
         let mut surveyed = self.survey(mailbox, &survey, cancel).await?;
         if survey.redo(
@@ -1665,13 +1826,16 @@ impl<B: Backend> AccountEngine<B> {
             // nothing to write.
             let mut nothing = false;
             if may_have_found_nothing(&survey, &fresh, &state.cursor) {
-                let refs: std::collections::HashSet<RemoteRef> =
-                    self.store.remote_refs(mailbox)?.into_iter().collect();
+                let refs: std::collections::HashSet<RemoteRef> = self
+                    .read(async |read| remote::held_in(read, mailbox).await)
+                    .await?
+                    .into_iter()
+                    .collect();
                 nothing = all_held(&listed, &refs);
                 held = Some(refs);
             }
             if !nothing {
-                self.store.ingest(self.account.clone(), *ingest, now)?;
+                self.ingest(*ingest, now).await?;
             }
         }
 
@@ -1686,7 +1850,7 @@ impl<B: Backend> AccountEngine<B> {
             // A protocol that cannot enumerate up front: fall back to what we already hold,
             // which the store hands back newest first.
             let first;
-            (wanted, first) = self.unfetched(mailbox, budget as u32, now)?;
+            (wanted, first) = self.unfetched(mailbox, budget as u32, now).await?;
             by_band(&mut wanted[first..]);
         } else {
             // Minus what is already mapped: re-downloading every header in the mailbox on every
@@ -1697,13 +1861,19 @@ impl<B: Backend> AccountEngine<B> {
             // `fetch_bodies` asks `unfetched` for those, which is the question it answers.
             let held = match held {
                 Some(held) => held,
-                None => self.store.remote_refs(mailbox)?.into_iter().collect(),
+                None => self
+                    .read(async |read| remote::held_in(read, mailbox).await)
+                    .await?
+                    .into_iter()
+                    .collect(),
             };
             // And minus what could not be read when it was last asked for, which would be asked
             // for again now, and fail the same way.
             let resting: std::collections::HashSet<RemoteRef> = self
-                .store
-                .unreadable_since(mailbox, resting_since(now))?
+                .read(async |read| {
+                    remote::unreadable::since(read, mailbox, resting_since(now)).await
+                })
+                .await?
                 .into_iter()
                 .collect();
             wanted = headers_wanted(wanted, &held, &resting);
@@ -1752,15 +1922,19 @@ impl<B: Backend> AccountEngine<B> {
                             flag_colors,
                             label_names,
                         };
-                        let stored = match self.absorb_headers(mailbox, items, said, now) {
+                        let stored = match self.absorb_headers(mailbox, items, said, now).await {
                             Ok(stored) => stored,
                             Err(e) if report.stopped_by(&e) => return Ok(report),
                             Err(e) => return Err(e),
                         };
                         report.unreadable(mailbox, stored.unreadable);
-                        self.store.mark_unreadable(mailbox, &stored.skipped, now)?;
+                        self.write(async |write| {
+                            remote::unreadable::mark(write, &self.account, &stored.skipped, now)
+                                .await
+                        })
+                        .await?;
                         report.arrived.extend(first_stored(&stored.patch));
-                        self.keep_server_sizes(sizes)?;
+                        self.keep_server_sizes(sizes).await?;
                     }
                     Ok(_) => {}
                     Err(RuntimeError::Cancelled) => return Ok(report),
@@ -1778,18 +1952,22 @@ impl<B: Backend> AccountEngine<B> {
         // not counted: the message may be among the rest.
         if wanted.is_empty() {
             self.synced.push(mailbox.path.clone());
-            self.mark_held(mailbox)?;
+            self.mark_held(mailbox).await?;
         }
         Ok(report)
     }
 
     /// What the store holds of `mailbox` that a survey of it is decided over.
-    fn mailbox_state(&self, mailbox: &MailboxRef) -> Result<MailboxState, RuntimeError> {
-        Ok(MailboxState {
-            held_through: self.store.held_through(mailbox)?,
-            cursor: self.store.cursor(mailbox)?,
-            expunges_swept: self.store.swept(mailbox)?.expunges,
-        })
+    async fn mailbox_state(&self, mailbox: &MailboxRef) -> Result<MailboxState, RuntimeError> {
+        Ok(self
+            .read(async |read| {
+                Ok(MailboxState {
+                    held_through: sync::held_through(read, mailbox).await?,
+                    cursor: sync::cursor(read, mailbox).await?,
+                    expunges_swept: sync::swept(read, mailbox).await?.expunges,
+                })
+            })
+            .await?)
     }
 
     /// Ask `mailbox` what it holds, the way `survey` says, and take what the backend listed.
@@ -1819,14 +1997,18 @@ impl<B: Backend> AccountEngine<B> {
 
     /// Everything the last survey listed is held now: the next one need only ask for what comes
     /// after it. Only where the server numbers messages the way an IMAP server does.
-    fn mark_held(&self, mailbox: &MailboxRef) -> Result<(), RuntimeError> {
+    async fn mark_held(&self, mailbox: &MailboxRef) -> Result<(), RuntimeError> {
         // The cursor here is the one the survey just wrote, or the one a pass that found nothing
         // new left alone; neither has moved on since, so what it names is what was listed.
-        let cursor = self.store.cursor(mailbox)?;
-        let held = self.store.held_through(mailbox)?;
-        if let Some(through) = held_mark(&cursor, &held) {
-            self.store.mark_held_through(mailbox, &through)?;
-        }
+        self.write(async |write| {
+            let cursor = sync::cursor(write, mailbox).await?;
+            let held = sync::held_through(write, mailbox).await?;
+            match held_mark(&cursor, &held) {
+                Some(through) => sync::mark_held_through(write, mailbox, &through).await,
+                None => Ok(()),
+            }
+        })
+        .await?;
         Ok(())
     }
 
@@ -1834,7 +2016,7 @@ impl<B: Backend> AccountEngine<B> {
     /// `smaller:` find a message by the size the server says before its body is fetched. A size
     /// of 0 is the survey not knowing (POP3 without `LIST`, a server that left it out), not an
     /// empty message, and is not kept.
-    fn keep_server_sizes(&self, sizes: Vec<(RemoteRef, u64)>) -> Result<(), RuntimeError> {
+    async fn keep_server_sizes(&self, sizes: Vec<(RemoteRef, u64)>) -> Result<(), RuntimeError> {
         let known: std::collections::HashMap<RemoteRef, u64> = sizes
             .into_iter()
             .filter(|(_, size)| *size > 0 && *size != u64::MAX)
@@ -1843,12 +2025,18 @@ impl<B: Backend> AccountEngine<B> {
             return Ok(());
         }
         let remotes: Vec<RemoteRef> = known.keys().cloned().collect();
-        let held = self.store.held_at(self.account.clone(), &remotes)?;
-        let sized: Vec<(mail_domain::MessageId, u64)> = held
-            .into_iter()
-            .filter_map(|(remote, message)| known.get(&remote).map(|size| (message, *size)))
-            .collect();
-        self.store.hold_server_sizes(&sized)?;
+        self.write(async |write| {
+            let sized: Vec<(mail_domain::MessageId, u64)> =
+                remote::held_at(write, &self.account, &remotes)
+                    .await?
+                    .into_iter()
+                    .filter_map(|(remote, message)| {
+                        known.get(&remote).map(|size| (message, *size))
+                    })
+                    .collect();
+            message::hold_server_sizes(write, &sized).await
+        })
+        .await?;
         Ok(())
     }
 
@@ -1857,7 +2045,7 @@ impl<B: Backend> AccountEngine<B> {
     /// beside it, how many of the headers were not a message at all.
     ///
     /// The one way headers are kept, whether a sync or a search of the server fetched them.
-    pub(crate) fn absorb_headers(
+    pub(crate) async fn absorb_headers(
         &self,
         mailbox: &MailboxRef,
         items: Vec<(RemoteRef, Vec<u8>)>,
@@ -1883,7 +2071,8 @@ impl<B: Backend> AccountEngine<B> {
             arrivals,
             true,
             now,
-        )?;
+        )
+        .await?;
         // The server's own view of these messages, which arrived on the same FETCH. Applied
         // after absorbing, because a flag needs a message to sit on, and through `Ingest`
         // because that is the path the sweep already uses. Without it every message is built
@@ -1892,34 +2081,35 @@ impl<B: Backend> AccountEngine<B> {
         //
         // The colours and the keyword labels came on the same FETCH, for the same reason.
         if !said.flags.is_empty() || !said.flag_colors.is_empty() || !said.label_names.is_empty() {
-            let flags = self.store.ingest(
-                self.account.clone(),
-                mail_domain::Ingest {
-                    mailbox: mailbox.clone(),
-                    validity: mail_domain::UidValidity::Same,
-                    cursor: None,
-                    messages: Vec::new(),
-                    flags: said.flags,
-                    flag_colors: said.flag_colors,
-                    labels: Vec::new(),
-                    label_names: said.label_names,
-                    provider_threads: Vec::new(),
-                    gone: Vec::new(),
-                },
-                now,
-            );
-            if let Err(cause) = flags {
+            let flags = self
+                .ingest(
+                    mail_domain::Ingest {
+                        mailbox: mailbox.clone(),
+                        validity: mail_domain::UidValidity::Same,
+                        cursor: None,
+                        messages: Vec::new(),
+                        flags: said.flags,
+                        flag_colors: said.flag_colors,
+                        labels: Vec::new(),
+                        label_names: said.label_names,
+                        provider_threads: Vec::new(),
+                        gone: Vec::new(),
+                    },
+                    now,
+                )
+                .await;
+            if let Err(RuntimeError::Ingest(mut error)) = flags {
                 // The messages are stored; only their flags are not. Say so, so they are
                 // not lost to the pass that reports what arrived.
-                let cause = match cause {
-                    mail_store::StoreError::Partial { cause, .. } => *cause,
-                    other => other,
-                };
-                return Err(RuntimeError::Store(mail_store::StoreError::Partial {
-                    written: Box::new(stored.patch),
-                    cause: Box::new(cause),
-                }));
+                error.written.patch.changes = stored
+                    .patch
+                    .changes
+                    .into_iter()
+                    .chain(error.written.patch.changes)
+                    .collect();
+                return Err(RuntimeError::Ingest(error));
             }
+            flags?;
         }
         Ok(stored)
     }
@@ -1939,7 +2129,10 @@ impl<B: Backend> AccountEngine<B> {
         budget: usize,
     ) -> Result<SyncReport, RuntimeError> {
         let mut report = SyncReport::default();
-        let since = match self.store.cursor(mailbox)? {
+        let since = match self
+            .read(async |read| sync::cursor(read, mailbox).await)
+            .await?
+        {
             Some(cursor @ SyncCursor::Graph { .. }) => FetchSince::After { cursor },
             _ => FetchSince::Beginning,
         };
@@ -1967,8 +2160,7 @@ impl<B: Backend> AccountEngine<B> {
             .unwrap_or_default();
 
         if ingest.validity == UidValidity::Reset {
-            self.store.ingest(
-                self.account.clone(),
+            self.ingest(
                 mail_domain::Ingest {
                     mailbox: mailbox.clone(),
                     validity: UidValidity::Reset,
@@ -1982,14 +2174,18 @@ impl<B: Backend> AccountEngine<B> {
                     gone: Vec::new(),
                 },
                 now,
-            )?;
+            )
+            .await?;
             ingest.validity = UidValidity::Same;
         }
 
         // A message already mapped here arrived again because something about it changed: its
         // flags, which the ingest below applies. Only the rest are new to this folder.
-        let held: std::collections::HashSet<RemoteRef> =
-            self.store.remote_refs(mailbox)?.into_iter().collect();
+        let held: std::collections::HashSet<RemoteRef> = self
+            .read(async |read| remote::held_in(read, mailbox).await)
+            .await?
+            .into_iter()
+            .collect();
         let new: Vec<crate::runtime::assemble::Arrival> = arrivals
             .into_iter()
             .filter(|(remote, _)| !held.contains(remote))
@@ -2008,7 +2204,9 @@ impl<B: Backend> AccountEngine<B> {
                 new,
                 true,
                 now,
-            ) {
+            )
+            .await
+            {
                 Ok(stored) => stored,
                 Err(e) if report.stopped_by(&e) => return Ok(report),
                 Err(e) => return Err(e),
@@ -2024,9 +2222,12 @@ impl<B: Backend> AccountEngine<B> {
             && ingest.label_names.is_empty()
             && ingest.provider_threads.is_empty()
             && ingest.gone.is_empty()
-            && ingest.cursor == self.store.cursor(mailbox)?;
+            && ingest.cursor
+                == self
+                    .read(async |read| sync::cursor(read, mailbox).await)
+                    .await?;
         if !nothing {
-            self.store.ingest(self.account.clone(), ingest, now)?;
+            self.ingest(ingest, now).await?;
         }
         Ok(report)
     }
@@ -2044,7 +2245,7 @@ impl<B: Backend> AccountEngine<B> {
         budget: usize,
     ) -> Result<SyncReport, RuntimeError> {
         let mut report = SyncReport::default();
-        let (mut wanted, first) = self.unfetched(mailbox, budget as u32, now)?;
+        let (mut wanted, first) = self.unfetched(mailbox, budget as u32, now).await?;
         by_band(&mut wanted[first..]);
         wanted.truncate(budget);
         // What the window is showing, all of it, before the rest: within one group a large
@@ -2126,10 +2327,13 @@ impl<B: Backend> AccountEngine<B> {
             // Bodies carry flags too, but the header fetch has already recorded them and a
             // body batch is a subset; ignored rather than applied twice.
             Ok(ProtoOutcome::Fetched { items, .. }) => {
-                let (stored, skipped) = self.store_bodies(items, mailbox, now)?;
+                let (stored, skipped) = self.store_bodies(items, mailbox, now).await?;
                 report.bodies_fetched += stored;
                 report.unreadable(mailbox, skipped.len());
-                self.store.mark_unreadable(mailbox, &skipped, now)?;
+                self.write(async |write| {
+                    remote::unreadable::mark(write, &self.account, &skipped, now).await
+                })
+                .await?;
             }
             Ok(_) => {}
             Err(RuntimeError::Cancelled) => return Ok(false),
@@ -2144,7 +2348,7 @@ impl<B: Backend> AccountEngine<B> {
 
     /// Store whole messages fetched from `mailbox`. How many, and which of them could not be
     /// read as messages.
-    fn store_bodies(
+    async fn store_bodies(
         &self,
         items: Vec<(RemoteRef, Vec<u8>)>,
         mailbox: &MailboxRef,
@@ -2166,7 +2370,8 @@ impl<B: Backend> AccountEngine<B> {
             arrivals,
             false,
             now,
-        )?;
+        )
+        .await?;
         Ok((count, stored.skipped))
     }
 
@@ -2185,8 +2390,8 @@ impl<B: Backend> AccountEngine<B> {
     ) -> Result<(), RuntimeError> {
         let graph = self.graph.is_some();
         let (remote, path) = self
-            .store
-            .remotes_of(message)?
+            .read(async |read| remote::addresses_of(read, message).await)
+            .await?
             .into_iter()
             .find_map(|remote| match &remote {
                 RemoteRef::Graph { mailbox, .. } if graph => {
@@ -2221,7 +2426,7 @@ impl<B: Backend> AccountEngine<B> {
         };
         // One message asked for: unreadable bytes are logged where they were skipped, and the window that
         // asked shows the message as it was.
-        if self.store_bodies(items, &mailbox, now)?.0 == 0 {
+        if self.store_bodies(items, &mailbox, now).await?.0 == 0 {
             return Err(RuntimeError::Proto(mail_proto::ProtoError::Refused {
                 kind: mail_proto::machine::Refusal::Permanent,
                 text: "the server no longer has that message".to_owned(),
@@ -2297,7 +2502,8 @@ impl<B: Backend> AccountEngine<B> {
                 },
                 vec![crate::runtime::assemble::Arrival { remote, raw }],
                 now,
-            )?;
+            )
+            .await?;
             report.bodies_fetched += 1;
         }
         Ok(whole)
@@ -2318,7 +2524,9 @@ impl<B: Backend> AccountEngine<B> {
         budget: PartBudget,
     ) -> Result<SyncReport, RuntimeError> {
         let mut report = SyncReport::default();
-        let wanted = self.store.remote_parts_in(mailbox, budget.parts)?;
+        let wanted = self
+            .read(async |read| message::remote_parts_in(read, mailbox, budget.parts).await)
+            .await?;
         for part in budget.take(wanted) {
             match self.fetch_part(part.message, &part.section, cancel).await {
                 Ok(_) => report.parts_fetched += 1,
@@ -2350,8 +2558,8 @@ impl<B: Backend> AccountEngine<B> {
         cancel: &CancellationToken,
     ) -> Result<BlobHash, RuntimeError> {
         let remote = self
-            .store
-            .remotes_of(message)?
+            .read(async |read| remote::addresses_of(read, message).await)
+            .await?
             .into_iter()
             .find(|r| matches!(r, RemoteRef::Imap { .. }))
             .ok_or_else(|| {
@@ -2394,12 +2602,12 @@ impl<B: Backend> AccountEngine<B> {
         };
         let bytes = crate::runtime::reading::decode_part(mime, content);
         let blob = self
-            .store
-            .blobs()
-            .put(&bytes)
-            .map_err(RuntimeError::Store)?;
-        self.store
-            .hold_part(message, section, blob, bytes.len() as u64)?;
+            .write(async |write| {
+                let blob = mail_store::blob::put(write, &bytes).await?;
+                message::hold_part(write, message, section, blob, bytes.len() as u64).await?;
+                Ok(blob)
+            })
+            .await?;
         Ok(blob)
     }
 
@@ -2434,13 +2642,15 @@ impl<B: Backend> AccountEngine<B> {
 
         // From the store and not from this engine: an engine lives for one pass, and what it
         // remembered was always nothing, so every pass swept everything.
-        let swept = self.store.swept(mailbox)?;
+        let swept = self
+            .read(async |read| sync::swept(read, mailbox).await)
+            .await?;
 
         if due(swept.flags, self.cadence.flags, now) {
             // No modseq means a full flag fetch: either the server has no CONDSTORE, or its
             // HIGHESTMODSEQ was seen not to advance, which Dovecot 2.0.18 did while EXISTS
             // climbed. Trusting a frozen modseq would mean never seeing another flag change.
-            let since_modseq = self.trusted_modseq(mailbox);
+            let since_modseq = self.trusted_modseq(mailbox).await;
             match self
                 .run(
                     ProtoOp::FetchFlags {
@@ -2452,17 +2662,21 @@ impl<B: Backend> AccountEngine<B> {
                 .await
             {
                 Ok(ProtoOutcome::Ingested(ingest)) => {
-                    self.store.ingest(self.account.clone(), *ingest, now)?;
-                    self.store.mark_flags_swept(mailbox, now)?;
+                    self.ingest(*ingest, now).await?;
+                    self.write(async |write| sync::mark_flags_swept(write, mailbox, now).await)
+                        .await?;
                 }
-                Ok(_) => self.store.mark_flags_swept(mailbox, now)?,
+                Ok(_) => {
+                    self.write(async |write| sync::mark_flags_swept(write, mailbox, now).await)
+                        .await?;
+                }
                 Err(RuntimeError::Cancelled) => return Ok(report),
                 Err(e) => report.needs_attention.push(e.to_string()),
             }
         }
 
         if due(swept.expunges, self.cadence.expunges, now) {
-            let since = self.resync_from(mailbox);
+            let since = self.resync_from(mailbox).await;
             match self
                 .run(
                     ProtoOp::ListRemote {
@@ -2482,8 +2696,8 @@ impl<B: Backend> AccountEngine<B> {
                     // lists none. Only UIDs held here can be gone; the ranges are as wide as the
                     // server cared to make them.
                     ingest.gone = self
-                        .store
-                        .remote_refs(mailbox)?
+                        .read(async |read| remote::held_in(read, mailbox).await)
+                        .await?
                         .into_iter()
                         .filter(|held| match (held, since) {
                             (
@@ -2498,18 +2712,23 @@ impl<B: Backend> AccountEngine<B> {
                             _ => false,
                         })
                         .collect();
-                    self.store.ingest(self.account.clone(), *ingest, now)?;
-                    self.store.mark_expunges_swept(mailbox, now)?;
+                    self.ingest(*ingest, now).await?;
+                    self.write(async |write| sync::mark_expunges_swept(write, mailbox, now).await)
+                        .await?;
                 }
                 Ok(ProtoOutcome::Ingested(mut ingest)) => {
                     // The backend can only say what still exists. What we *hold* is the store's
                     // knowledge, so the diff happens here — and without it `gone` was always
                     // empty and a message deleted on another device never disappeared.
-                    ingest.gone = self.vanished(mailbox)?;
-                    self.store.ingest(self.account.clone(), *ingest, now)?;
-                    self.store.mark_expunges_swept(mailbox, now)?;
+                    ingest.gone = self.vanished(mailbox).await?;
+                    self.ingest(*ingest, now).await?;
+                    self.write(async |write| sync::mark_expunges_swept(write, mailbox, now).await)
+                        .await?;
                 }
-                Ok(_) => self.store.mark_expunges_swept(mailbox, now)?,
+                Ok(_) => {
+                    self.write(async |write| sync::mark_expunges_swept(write, mailbox, now).await)
+                        .await?;
+                }
                 Err(RuntimeError::Cancelled) => return Ok(report),
                 Err(e) => report.needs_attention.push(e.to_string()),
             }
@@ -2527,7 +2746,7 @@ impl<B: Backend> AccountEngine<B> {
     /// An empty listing is a real answer — an emptied mailbox — and not a failure to parse, so
     /// it is allowed to expunge everything. That is the one case worth being sure about, since
     /// the alternative reading would delete a user's mail on a malformed response.
-    fn vanished(&self, mailbox: &MailboxRef) -> Result<Vec<RemoteRef>, RuntimeError> {
+    async fn vanished(&self, mailbox: &MailboxRef) -> Result<Vec<RemoteRef>, RuntimeError> {
         let still_there: std::collections::HashSet<RemoteRef> = self
             .backend
             .surveyed()
@@ -2535,8 +2754,8 @@ impl<B: Backend> AccountEngine<B> {
             .map(|(remote, _)| remote)
             .collect();
         Ok(self
-            .store
-            .remote_refs(mailbox)?
+            .read(async |read| remote::held_in(read, mailbox).await)
+            .await?
             .into_iter()
             .filter(|held| !still_there.contains(held))
             .collect())
@@ -2546,12 +2765,12 @@ impl<B: Backend> AccountEngine<B> {
     ///
     /// The same trust as [`Self::trusted_modseq`] — a modseq the server gave us and nobody has
     /// withdrawn — plus the server offering `QRESYNC`, and the UIDVALIDITY the modseq belongs to.
-    fn resync_from(&self, mailbox: &MailboxRef) -> Option<Resync> {
+    async fn resync_from(&self, mailbox: &MailboxRef) -> Option<Resync> {
         if self.caps().condstore != Condstore::Qresync {
             return None;
         }
-        let modseq = self.trusted_modseq(mailbox)?;
-        match self.store.cursor(mailbox) {
+        let modseq = self.trusted_modseq(mailbox).await?;
+        match self.read(async |read| sync::cursor(read, mailbox).await).await {
             Ok(Some(SyncCursor::Imap { uidvalidity, .. })) => Some(Resync {
                 uidvalidity,
                 modseq,
@@ -2575,11 +2794,11 @@ impl<B: Backend> AccountEngine<B> {
     /// froze `HIGHESTMODSEQ` at 1 while `EXISTS` climbed, and the defence against that belongs
     /// where it already is — withdrawing `CONDSTORE` from the account's capabilities — not in a
     /// second, quieter rule here that would make the two disagree.
-    fn trusted_modseq(&self, mailbox: &MailboxRef) -> Option<u64> {
+    async fn trusted_modseq(&self, mailbox: &MailboxRef) -> Option<u64> {
         if !self.caps().condstore.changedsince() {
             return None;
         }
-        match self.store.cursor(mailbox) {
+        match self.read(async |read| sync::cursor(read, mailbox).await).await {
             Ok(Some(SyncCursor::Imap { modseq, .. })) => modseq.filter(|m| *m > 0),
             // A POP cursor has no modseq, and a mailbox never synced has no cursor. Neither is
             // an error: both mean "fetch every flag", which is what `None` says.
@@ -2604,26 +2823,44 @@ impl<B: Backend> AccountEngine<B> {
     /// the front is returned beside the list: the caller bands only what follows them, since
     /// what the person is looking at is wanted whatever its size. A message the window is
     /// fetching for itself is left out, so the two do not fetch one body twice.
-    fn unfetched(
+    async fn unfetched(
         &self,
         mailbox: &MailboxRef,
         limit: u32,
         now: Timestamp,
     ) -> Result<(Vec<(RemoteRef, u64)>, usize), RuntimeError> {
-        // Those that could not be read when last asked for.
-        let resting: std::collections::HashSet<RemoteRef> = self
-            .store
-            .unreadable_since(mailbox, resting_since(now))?
-            .into_iter()
-            .collect();
-        let wanted = self.wanted()?;
-        let asked = decide::backlog_asked(limit, &resting);
-        let backlog = Backlog {
-            hinted: self
-                .store
-                .unfetched_in_threads(mailbox, &wanted.asked, asked)?,
-            rest: self.store.unfetched_in(mailbox, self.since, asked)?,
-        };
+        let (resting, wanted, backlog) = self
+            .read(async |read| {
+                // Those that could not be read when last asked for.
+                let resting: std::collections::HashSet<RemoteRef> =
+                    remote::unreadable::since(read, mailbox, resting_since(now))
+                        .await?
+                        .into_iter()
+                        .collect();
+                let wanted = self.wanted(read).await?;
+                let asked = decide::backlog_asked(limit, &resting);
+                let found =
+                    message::unfetched_in_threads(read, &mailbox.account, &wanted.asked, asked)
+                        .await?;
+                let ids: Vec<MessageId> = found.iter().map(|(_, message)| *message).collect();
+                let at: std::collections::HashMap<MessageId, RemoteRef> =
+                    remote::addresses_in(read, mailbox, &ids)
+                        .await?
+                        .into_iter()
+                        .collect();
+                let backlog = Backlog {
+                    // A wanted message with no address in this mailbox is not this pass's to fetch.
+                    hinted: found
+                        .into_iter()
+                        .filter_map(|(thread, message)| {
+                            at.get(&message).map(|remote| (thread, remote.clone()))
+                        })
+                        .collect(),
+                    rest: remote::unfetched_in(read, mailbox, self.since, asked).await?,
+                };
+                Ok((resting, wanted, backlog))
+            })
+            .await?;
         let (order, first) = bodies_wanted(backlog, &wanted, &resting, limit);
         // Sizes from this session's survey. A message it did not cover — no survey yet, or a
         // protocol that cannot take one — is "size unknown" and sorts into the last band. A
@@ -2637,25 +2874,24 @@ impl<B: Backend> AccountEngine<B> {
             .cloned()
             .collect();
         sizes.extend(
-            self.store
-                .server_sizes_at(self.account.clone(), &unlisted)?,
+            self.read(async |read| {
+                remote::server_sizes_at(read, &self.account, &unlisted).await
+            })
+            .await?,
         );
         Ok((sized(order, &sizes), first))
     }
 
     /// What the window is showing and fetching for itself: the one read of what it asked.
-    fn wanted(&self) -> Result<Wanted, RuntimeError> {
-        let mut taken = Vec::new();
-        for message in self.wanted.claimed() {
-            // A claim is the window's, made in whatever store it reads: one this store does not
-            // hold — gone since, or never here — is not this pass's to leave out, and must not
-            // fail it.
-            match self.store.remotes_of(message) {
-                Ok(remotes) => taken.extend(remotes),
-                Err(mail_store::StoreError::NoMessage(_)) => {}
-                Err(e) => return Err(e.into()),
-            }
-        }
+    async fn wanted(&self, reads: &mut impl mail_store::Reads) -> Result<Wanted, StoreError> {
+        // A claim is the window's, made in whatever store it reads: one this store does not
+        // hold — gone since, or never here — has no address, and is not this pass's to leave out,
+        // and must not fail it.
+        let taken = remote::addresses_of_each(reads, &self.wanted.claimed())
+            .await?
+            .into_iter()
+            .map(|(_, remote)| remote)
+            .collect();
         Ok(Wanted {
             asked: self.wanted.first(),
             taken,
@@ -2669,7 +2905,7 @@ impl AccountEngine<mail_proto::backend::Pop3Backend> {
     /// ([`mail_proto::backend::ServerCopies::Removable`]). How many went.
     ///
     /// Only what the last survey listed: a copy it did not list is gone already. Each is let go
-    /// of here first ([`SqliteStore::let_go_of`]), so the message stays held here alone, and the
+    /// of here first ([`remote::let_go_of`]), so the message stays held here alone, and the
     /// next survey, which will not list it, does not read it as deleted elsewhere. Should the
     /// server refuse, the next sync lists it again and finds the message it is by its identity.
     pub async fn remove_copies(
@@ -2689,7 +2925,8 @@ impl AccountEngine<mail_proto::backend::Pop3Backend> {
         if going.is_empty() {
             return Ok(0);
         }
-        self.store.let_go_of(self.account.clone(), &going)?;
+        self.write(async |write| remote::let_go_of(write, &self.account, &going).await)
+            .await?;
         let count = going.len();
         self.run(ProtoOp::Destroy { remotes: going }, cancel)
             .await?;
@@ -2779,14 +3016,18 @@ mod tests {
     #[test]
     fn a_pass_stopped_part_way_ends_with_what_it_had_and_says_so() {
         let mut report = SyncReport::default();
-        assert!(!report.stopped_by(&RuntimeError::Store(mail_store::StoreError::BadCursor)));
+        assert!(!report.stopped_by(&RuntimeError::Store(StoreError::Busy)));
         assert!(report.needs_attention.is_empty());
-        let partial = RuntimeError::Store(mail_store::StoreError::Partial {
-            written: Box::new(mail_domain::Patch {
-                id: mail_domain::ChangeId::generate(),
-                changes: Vec::new(),
-            }),
-            cause: Box::new(mail_store::StoreError::BadCursor),
+        let partial = RuntimeError::Ingest(crate::write::ChunkError {
+            chunk: 1,
+            written: crate::write::Ingested {
+                patch: mail_domain::Patch {
+                    id: mail_domain::ChangeId::generate(),
+                    changes: Vec::new(),
+                },
+                keys_changed: false,
+            },
+            source: StoreError::Busy,
         });
         assert!(report.stopped_by(&partial));
         assert_eq!(report.needs_attention.len(), 1);
@@ -2853,12 +3094,12 @@ mod tests {
 
     #[test]
     fn a_part_budget_stops_at_its_count_or_its_bytes_and_always_takes_one() {
-        let part = |n: u128, size: u64| mail_store::RemotePart {
+        let part = |n: u128, size: u64| message::RemotePart {
             message: MessageId::from_uuid(uuid::Uuid::from_u128(n)),
             section: "2".parse().unwrap(),
             size,
         };
-        let sizes = |parts: Vec<mail_store::RemotePart>| -> Vec<u64> {
+        let sizes = |parts: Vec<message::RemotePart>| -> Vec<u64> {
             parts.into_iter().map(|p| p.size).collect()
         };
         let wanted = vec![part(1, 10), part(2, 20), part(3, 30), part(4, 40)];

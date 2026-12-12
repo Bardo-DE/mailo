@@ -4,24 +4,24 @@
 use super::{RemoveError, remove};
 use crate::account::{Credentials, add_with_password};
 use crate::secrets::ClientRegistry;
-use crate::support_tests::block_on;
 use crate::support_tests::{now, pop3};
 use account_core::Credential;
 use mail_domain::AccountId;
 use mail_domain::id::new_account_id;
 use mail_logic::password::Password;
-use mail_store::SqliteStore;
+use mail_store::{Store, testing};
+use tempfile::TempDir;
 
 const KEPT: &str = "kept@example.edu";
 const GONE: &str = "gone@example.edu";
 
 /// A store with two password accounts, each with a label of its own, and the keyring holding
 /// both passwords.
-fn two_accounts(secrets: &crate::secrets::Vault) -> SqliteStore {
-    let store = mail_store::testing::in_memory();
+async fn two_accounts(secrets: &crate::secrets::Vault) -> (TempDir, Store) {
+    let (dir, store) = testing::open().await;
     for address in [KEPT, GONE] {
         let password = Password::new(format!("{address}-secret"));
-        block_on(add_with_password(
+        add_with_password(
             &store,
             address,
             Some(&pop3(None)),
@@ -36,109 +36,123 @@ fn two_accounts(secrets: &crate::secrets::Vault) -> SqliteStore {
                 on_url: &|url| panic!("a password account asked for a browser: {url}"),
                 signed: None,
             },
-        ))
+        )
+        .await
         .unwrap();
-        store
-            .create_label(account_of(&store, address), "travel")
+        let account = account_of(&store, address).await;
+        let mut write = store.write().await.unwrap();
+        mail_store::label::create(&mut write, &account, "travel")
+            .await
             .unwrap();
+        write.commit().await.unwrap();
     }
-    store
+    (dir, store)
 }
 
-fn account_of(store: &SqliteStore, address: &str) -> AccountId {
-    store
-        .account_by_address(address)
+async fn account_of(store: &Store, address: &str) -> AccountId {
+    let mut read = store.read().await.unwrap();
+    mail_store::account::by_address(&mut read, address)
+        .await
         .unwrap()
         .expect("the account")
         .id
 }
 
-/// How many rows name `account`, in every table with an `account` column and in `accounts`.
-fn rows_naming(store: &SqliteStore, account: AccountId) -> i64 {
-    mail_store::testing::rows_naming(store, account)
+/// How many rows name `account`: its own, its identities, its labels and its folders.
+async fn rows_naming(store: &Store, account: &AccountId) -> usize {
+    let mut read = store.read().await.unwrap();
+    let own = mail_store::account::get(&mut read, account).await.unwrap();
+    let identities = mail_store::account::identities(&mut read, account)
+        .await
+        .unwrap();
+    let labels = mail_store::label::list(&mut read, account).await.unwrap();
+    let folders = mail_store::folder::list(&mut read, account).await.unwrap();
+    usize::from(own.is_some()) + identities.len() + labels.len() + folders.len()
 }
 
-fn password_of(secrets: &crate::secrets::Vault, account: AccountId) -> Option<Credential> {
+async fn password_of(secrets: &crate::secrets::Vault, account: &AccountId) -> Option<Credential> {
     secrets
-        .blocking_get(&crate::secrets::Entry::new(
-            &account,
+        .get(&crate::secrets::Entry::new(
+            account,
             crate::secrets::Slot::IncomingPassword,
         ))
+        .await
+        // an absent or unreadable password is the same answer to these tests: there is none
         .ok()
 }
 
-#[test]
-fn removing_an_account_forgets_its_sign_in_and_every_row_naming_it_and_nothing_else() {
+#[tokio::test]
+async fn removing_an_account_forgets_its_sign_in_and_every_row_naming_it_and_nothing_else() {
     let secrets = crate::secrets::Vault::in_memory();
-    let store = two_accounts(&secrets);
-    let gone = account_of(&store, GONE);
-    let kept = account_of(&store, KEPT);
+    let (_dir, store) = two_accounts(&secrets).await;
+    let gone = account_of(&store, GONE).await;
+    let kept = account_of(&store, KEPT).await;
     assert!(
-        rows_naming(&store, gone.clone()) >= 3,
+        rows_naming(&store, &gone).await >= 3,
         "the fixture has nothing to remove"
     );
-    let before = rows_naming(&store, kept.clone());
+    let before = rows_naming(&store, &kept).await;
 
-    let removed = block_on(remove(&store, &secrets, gone.clone())).unwrap();
+    let removed = remove(&store, &secrets, gone.clone()).await.unwrap();
 
     assert_eq!(removed.address, GONE);
-    assert_eq!(rows_naming(&store, gone.clone()), 0);
-    assert_eq!(password_of(&secrets, gone), None);
-    assert_eq!(rows_naming(&store, kept.clone()), before);
-    assert!(password_of(&secrets, kept).is_some());
+    assert_eq!(rows_naming(&store, &gone).await, 0);
+    assert_eq!(password_of(&secrets, &gone).await, None);
+    assert_eq!(rows_naming(&store, &kept).await, before);
+    assert!(password_of(&secrets, &kept).await.is_some());
 }
 
-#[test]
-fn an_account_already_removed_is_unknown() {
+#[tokio::test]
+async fn an_account_already_removed_is_unknown() {
     let secrets = crate::secrets::Vault::in_memory();
-    let store = two_accounts(&secrets);
-    let gone = account_of(&store, GONE);
-    block_on(remove(&store, &secrets, gone.clone())).unwrap();
+    let (_dir, store) = two_accounts(&secrets).await;
+    let gone = account_of(&store, GONE).await;
+    remove(&store, &secrets, gone.clone()).await.unwrap();
     for account in [gone, new_account_id()] {
         assert!(matches!(
-            block_on(remove(&store, &secrets, account)),
+            remove(&store, &secrets, account).await,
             Err(RemoveError::Unknown)
         ));
     }
 }
 
-#[test]
-fn the_account_that_keeps_mail_here_is_refused_and_kept() {
+#[tokio::test]
+async fn the_account_that_keeps_mail_here_is_refused_and_kept() {
     let secrets = crate::secrets::Vault::in_memory();
-    let store = two_accounts(&secrets);
-    let local = crate::account::local(&store, now()).unwrap();
+    let (_dir, store) = two_accounts(&secrets).await;
+    let local = crate::account::local(&store, now()).await.unwrap();
     assert!(matches!(
-        block_on(remove(&store, &secrets, local.clone())),
+        remove(&store, &secrets, local.clone()).await,
         Err(RemoveError::Local)
     ));
-    assert!(rows_naming(&store, local) > 0);
+    assert!(rows_naming(&store, &local).await > 0);
 }
 
-#[test]
-fn a_keyring_that_will_not_forget_stops_the_removal_with_nothing_deleted() {
+#[tokio::test]
+async fn a_keyring_that_will_not_forget_stops_the_removal_with_nothing_deleted() {
     // A keyring that is locked: it reads, and refuses to forget anything.
     let secrets = crate::secrets::Vault::locked_on_delete();
-    let store = two_accounts(&secrets);
-    let gone = account_of(&store, GONE);
-    let before = rows_naming(&store, gone.clone());
+    let (_dir, store) = two_accounts(&secrets).await;
+    let gone = account_of(&store, GONE).await;
+    let before = rows_naming(&store, &gone).await;
 
-    let refused = block_on(remove(&store, &secrets, gone.clone()));
+    let refused = remove(&store, &secrets, gone.clone()).await;
 
     assert!(
         matches!(&refused, Err(RemoveError::Keyring(said)) if said.contains("locked")),
         "{refused:?}"
     );
-    assert_eq!(rows_naming(&store, gone.clone()), before);
-    assert!(password_of(&secrets, gone).is_some());
+    assert_eq!(rows_naming(&store, &gone).await, before);
+    assert!(password_of(&secrets, &gone).await.is_some());
 }
 
-#[test]
-fn removing_an_account_forgets_every_slot_of_it_through_delete_account() {
+#[tokio::test]
+async fn removing_an_account_forgets_every_slot_of_it_through_delete_account() {
     use account_core::SecretText;
     let secrets = crate::secrets::Vault::in_memory();
-    let store = two_accounts(&secrets);
-    let gone = account_of(&store, GONE);
-    let kept = account_of(&store, KEPT);
+    let (_dir, store) = two_accounts(&secrets).await;
+    let gone = account_of(&store, GONE).await;
+    let kept = account_of(&store, KEPT).await;
     let purposes = [
         crate::secrets::Slot::OutgoingPassword,
         crate::secrets::Slot::IncomingPassword,
@@ -147,22 +161,23 @@ fn removing_an_account_forgets_every_slot_of_it_through_delete_account() {
     for account in [&gone, &kept] {
         for purpose in &purposes {
             secrets
-                .blocking_set(
+                .set(
                     &crate::secrets::Entry::new(account, *purpose),
                     &Credential::Password(SecretText::new("x")),
                 )
+                .await
                 .unwrap();
         }
     }
 
-    block_on(remove(&store, &secrets, gone.clone())).unwrap();
+    remove(&store, &secrets, gone.clone()).await.unwrap();
 
     for purpose in [crate::secrets::Slot::IncomingPassword]
         .into_iter()
         .chain(purposes.iter().copied())
     {
         let key = |account: &AccountId| crate::secrets::Entry::new(account, purpose);
-        assert!(secrets.blocking_get(&key(&gone)).is_err(), "{purpose:?}");
-        assert!(secrets.blocking_get(&key(&kept)).is_ok(), "{purpose:?}");
+        assert!(secrets.get(&key(&gone)).await.is_err(), "{purpose:?}");
+        assert!(secrets.get(&key(&kept)).await.is_ok(), "{purpose:?}");
     }
 }

@@ -5,7 +5,7 @@
 //! marked "No reply yet", and a notification says so. If someone did write, the reminder goes
 //! quietly.
 //!
-//! Nothing here runs on a timer of its own. [`sweep`] is a pure-enough pass over the store — the
+//! Nothing here runs on a timer of its own. [`sweep`] is a pass over the store — the
 //! reminders, their conversations' messages and the user's own addresses — and whoever is
 //! running calls it: the window at launch and again when the next reminder comes due, and
 //! `mailo watch` after each pass. A reminder that came due while mailo was closed is caught up
@@ -24,10 +24,10 @@
 
 use crate::error::{CoreError, Logged};
 use jiff::Timestamp;
-use mail_domain::{Filter, FollowUp, MailboxRole, Message, Op, Snooze, ThreadId, ThreadSummary};
+use mail_domain::{Filter, FollowUp, MailboxRole, Op, Snooze, ThreadId, ThreadSummary};
 use mail_logic::follow_up::{in_scope, remind, replied};
 use mail_logic::notify::{Notification, Notifier, Opens};
-use mail_store::{SqliteStore, Store};
+use mail_store::{Reads, Store, StoreError, Write};
 
 use held::landed;
 pub use held::{Held, after_queue, held, hold, release};
@@ -35,15 +35,25 @@ pub use held::{Held, after_queue, held, hold, release};
 /// How long after it was due a composer's reminder still waits for its message to be found.
 const STALE: jiff::SignedDuration = jiff::SignedDuration::from_hours(24 * 7);
 
+/// Every conversation with a reminder, soonest due first.
+async fn reminders(reads: &mut impl Reads) -> Result<Vec<ThreadSummary>, StoreError> {
+    let rows = mail_store::thread::follow_ups(reads).await?;
+    crate::read::summaries(reads, rows).await
+}
+
 /// The conversations whose reminder came back with no reply, most recently returned first, for
-/// the top of the inbox.
+/// the top of the inbox. What cannot be read is logged and lists nothing.
 ///
 /// Only while the conversation is still somewhere a person looks: in the inbox or in Sent, and
 /// not snoozed away. Archiving it, trashing it or snoozing it is the user's answer to the
 /// reminder, so the row leaves the way any other row would.
-pub fn returned(store: &SqliteStore, scope: Option<&Filter>, now: Timestamp) -> Vec<ThreadSummary> {
-    let mut back: Vec<ThreadSummary> = store
-        .follow_ups()
+pub async fn returned(
+    reads: &mut impl Reads,
+    scope: Option<&Filter>,
+    now: Timestamp,
+) -> Vec<ThreadSummary> {
+    let mut back: Vec<ThreadSummary> = reminders(reads)
+        .await
         .or_log_default("the reminders could not be read")
         .into_iter()
         .filter(|summary| matches!(summary.follow_up, FollowUp::Returned { .. }))
@@ -59,10 +69,15 @@ pub fn returned(store: &SqliteStore, scope: Option<&Filter>, now: Timestamp) -> 
     back
 }
 
-/// Every conversation with a reminder, soonest due first: the Waiting place.
-pub fn waiting(store: &SqliteStore, scope: Option<&Filter>, now: Timestamp) -> Vec<ThreadSummary> {
-    store
-        .follow_ups()
+/// Every conversation with a reminder, soonest due first: the Waiting place. What cannot be read
+/// is logged and lists nothing.
+pub async fn waiting(
+    reads: &mut impl Reads,
+    scope: Option<&Filter>,
+    now: Timestamp,
+) -> Vec<ThreadSummary> {
+    reminders(reads)
+        .await
         .or_log_default("the reminders could not be read")
         .into_iter()
         .filter(|summary| in_scope(summary, scope, now))
@@ -87,36 +102,42 @@ impl Swept {
     }
 }
 
+/// Move every reminder on to where `now` puts it, in one transaction of its own: see
+/// [`sweep_in`].
+pub async fn sweep(store: &Store, now: Timestamp) -> Result<Swept, CoreError> {
+    let mut write = store.write().await?;
+    let swept = sweep_in(&mut write, now).await?;
+    write.commit().await?;
+    Ok(swept)
+}
+
 /// Move every reminder on to where `now` puts it: a held one onto its conversation once its
 /// message has left, a reply's arrival clears one, and one due with no reply comes back.
 ///
-/// Each change goes through [`Op::apply`] and [`Store::apply`] like the user's own, local by
-/// construction, and none is put on anyone's undo stack: the user did not do them.
-pub fn sweep(store: &SqliteStore, now: Timestamp) -> Result<Swept, CoreError> {
+/// Each change is decided like the user's own ([`mail_logic::act::act`]), local by construction,
+/// and none is put on anyone's undo stack: the user did not do them. The caller commits.
+pub async fn sweep_in(write: &mut Write, now: Timestamp) -> Result<Swept, CoreError> {
     let mut swept = Swept::default();
-    for held in held(store) {
-        match landed(store, &held) {
+    for held in held(write).await {
+        match landed(write, &held).await? {
             Some(thread) => {
-                crate::snooze::apply(store, thread, remind(held.at, held.set), now)?;
-                release(store, held.draft)?;
+                crate::snooze::apply(write, thread, remind(held.at, held.set), now).await?;
+                release(write, held.draft).await?;
                 swept.attached.push(thread);
             }
-            None if held.at + STALE <= now => release(store, held.draft)?,
+            None if held.at + STALE <= now => release(write, held.draft).await?,
             None => {}
         }
     }
-    let own = crate::notify::own_addresses(store)?;
-    for summary in store.follow_ups()? {
+    let own = crate::notify::own_addresses(write).await?;
+    for summary in reminders(write).await? {
         let set = match summary.follow_up {
             FollowUp::Until { set, .. } | FollowUp::Returned { set, .. } => set,
             FollowUp::Inactive => continue,
         };
-        let loaded = store.thread(summary.id)?;
-        let messages: Vec<Message> = loaded
-            .messages
-            .iter()
-            .filter_map(|id| store.message(*id).or_log("a message could not be read"))
-            .collect();
+        let Some((_, messages)) = crate::read::conversation(write, summary.id).await? else {
+            continue;
+        };
         let next = match summary.follow_up {
             _ if replied(&messages, &own, set) => FollowUp::Inactive,
             FollowUp::Until { at, set } if at <= now => FollowUp::Returned { at, set },
@@ -125,7 +146,7 @@ pub fn sweep(store: &SqliteStore, now: Timestamp) -> Result<Swept, CoreError> {
         if next == summary.follow_up {
             continue;
         }
-        crate::snooze::apply(store, summary.id, Op::SetFollowUp(next), now)?;
+        crate::snooze::apply(write, summary.id, Op::SetFollowUp(next), now).await?;
         match next {
             FollowUp::Inactive => swept.cleared.push(summary.id),
             FollowUp::Returned { .. } => swept.returned.push(ThreadSummary {
@@ -139,13 +160,16 @@ pub fn sweep(store: &SqliteStore, now: Timestamp) -> Result<Swept, CoreError> {
 }
 
 /// When the next sweep has something to do on its own: the soonest reminder still waiting.
-/// `None` when nothing waits.
+/// `None` when nothing waits or the reminders cannot be read, which is logged.
 ///
 /// A held reminder is not counted. It joins its conversation when its message is found, which a
 /// sync or a send brings about, and whoever runs the sweep sweeps again after those.
-pub fn next_due(store: &SqliteStore) -> Option<Timestamp> {
-    store
-        .follow_ups()
+pub async fn next_due(store: &Store) -> Option<Timestamp> {
+    let read = async {
+        let mut read = store.read().await?;
+        reminders(&mut read).await
+    };
+    read.await
         .or_log_default("the reminders could not be read")
         .into_iter()
         .filter_map(|summary| match summary.follow_up {
@@ -170,12 +194,12 @@ pub fn notifications(returned: &[ThreadSummary]) -> Vec<Notification> {
 }
 
 /// Sweep, and say what came back through `notifier`. Returns what the sweep did.
-pub fn sweep_and_announce(
-    store: &SqliteStore,
+pub async fn sweep_and_announce(
+    store: &Store,
     notifier: Option<&dyn Notifier>,
     now: Timestamp,
 ) -> Result<Swept, CoreError> {
-    let swept = sweep(store, now)?;
+    let swept = sweep(store, now).await?;
     if let Some(notifier) = notifier {
         for notification in notifications(&swept.returned) {
             notifier.show(&notification);

@@ -17,6 +17,6 @@ impl Client {
 impl Sync<'_> {
     /// `crate::sync::local_accounts`.
     pub async fn local_accounts(&self) -> Vec<AccountId> {
-        crate::sync::local_accounts(self.0.store())
+        crate::sync::local_accounts(self.0.store()).await
     }
 }

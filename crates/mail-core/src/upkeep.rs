@@ -1,18 +1,11 @@
 //! The repairs the program makes once, after it opens the store and before anything reads it:
-//! each finds what an older build left unfinished and finishes it, and finds nothing after.
+//! each finds what an earlier build left unfinished and finishes it, and finds nothing after.
 
 use crate::CoreError;
-use jiff::Timestamp;
-use mail_store::{SqliteStore, Store};
-
-/// Messages an older parser misread are read again from their stored bytes. How many were
-/// rewritten. Usually an empty queue and one query.
-pub fn reparse_queued(store: &SqliteStore, now: Timestamp) -> Result<usize, CoreError> {
-    Ok(crate::runtime::reparse_queued(store, now)?)
-}
+use mail_store::Store;
 
 /// OpenPGP keys kept before their dates were recorded have them read from their bytes. How many
 /// were dated.
-pub fn date_keys(store: &dyn Store) -> Result<usize, CoreError> {
-    Ok(crate::runtime::pgp::date_keys(store)?)
+pub async fn date_keys(store: &Store) -> Result<usize, CoreError> {
+    Ok(crate::runtime::pgp::date_keys(store).await?)
 }

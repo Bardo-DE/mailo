@@ -12,9 +12,9 @@
 //! 2. **Resolve** ([`resolve`]): a batch of parses, the answers the store gave about the
 //!    conversations it names ([`resolve::ThreadIndex`]) and the ids it is handed
 //!    ([`resolve::Ids`]) to an [`Ingest`] and the rows that go with it. Pure.
-//! 3. **Commit** ([`commit`]): the blobs are put first (idempotent), then the ingest is written
-//!    in one transaction with the rows, so what a message taught about its sender's keys is kept
-//!    or lost with the message.
+//! 3. **Commit** ([`commit`], [`Assembly::write`]): the blobs are put first (idempotent), then
+//!    the ingest is written a chunk to a transaction with the rows in the first, so what a
+//!    message taught about its sender's keys is kept or lost with the message.
 //!
 //! The batch is whatever the caller hands in (a fetch band of a few hundred), and its threads
 //! are resolved together: what the store is asked is bounded by the batch, never the mailbox.
@@ -24,12 +24,12 @@ mod parse;
 mod resolve;
 
 use crate::runtime::RuntimeError;
-use crate::runtime::error::Logged;
+use crate::runtime::pass::hold_folder;
 use commit::Gather;
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::*;
-use mail_store::{SqliteStore, Store};
+use mail_store::{Store, Write, message};
 use parse::{Provenance, Reading, learns_from};
 use resolve::{Entry, Frame, Ids, Tiebreak, message_key};
 
@@ -51,13 +51,32 @@ pub struct Assembly {
 
 impl Assembly {
     /// Write it: the commit stage. `now` stamps what the store records itself.
-    pub fn write(
+    ///
+    /// The mailbox's folder is held first when no listing has made it, because an address or a
+    /// cursor in a folder the store does not hold is refused. If the keys held changed, it says
+    /// so ([`crate::runtime::epoch`]), and so it does when only some of the batch was written.
+    pub async fn write(
         self,
-        store: &dyn Store,
-        account: AccountId,
+        store: &Store,
+        account: &AccountId,
         now: Timestamp,
     ) -> Result<Patch, RuntimeError> {
-        commit::write(store, account, self.ingest, &self.rows, now).map_err(RuntimeError::Store)
+        hold_folder(store, &self.ingest.mailbox).await?;
+        match crate::write::ingest(store, account, self.ingest, &self.rows, now).await {
+            Ok(ingested) => {
+                if ingested.keys_changed {
+                    crate::runtime::epoch::keys_changed();
+                }
+                Ok(ingested.patch)
+            }
+            Err(error) => {
+                // Some of it was written, and with it perhaps a key.
+                if error.written.keys_changed {
+                    crate::runtime::epoch::keys_changed();
+                }
+                Err(RuntimeError::Ingest(error))
+            }
+        }
     }
 }
 
@@ -66,8 +85,8 @@ impl Assembly {
 /// `fallback_date` is the server's own idea of when a message arrived, used when the `Date`
 /// header is missing or unparseable. That is common enough in real mail that treating it as an
 /// error would reject ordinary messages; it is a fact to record, not a failure.
-pub fn assemble(
-    store: &SqliteStore,
+pub async fn assemble(
+    store: &Store,
     account: AccountId,
     mailbox: MailboxRef,
     role: MailboxRole,
@@ -84,6 +103,7 @@ pub fn assemble(
         Provenance::Wire,
         fallback_date,
     )
+    .await
     .map(|assembled| assembled.assembly)
 }
 
@@ -94,8 +114,8 @@ struct Assembled {
     unreadable: Vec<RemoteRef>,
 }
 
-fn assemble_as(
-    store: &SqliteStore,
+async fn assemble_as(
+    store: &Store,
     account: AccountId,
     into: Destination,
     cursor: Option<SyncCursor>,
@@ -135,7 +155,12 @@ fn assemble_as(
             remote: Some(&arrival.remote),
         })
         .collect();
-    let (blobs, index) = commit::gather(store, &account, &gathered)?;
+    let index = {
+        let mut write = store.write().await?;
+        let index = commit::gather(&mut write, &account, &gathered).await?;
+        write.commit().await?;
+        index
+    };
     // 2. Resolve.
     let frame = Frame {
         account: &account,
@@ -154,7 +179,7 @@ fn assemble_as(
         &mut Ids {
             message: &mut MessageId::generate,
             thread: &mut ThreadId::generate,
-            blob: &|digest| blobs[digest],
+            blob: &|digest| BlobHash::from_bytes(*digest.as_bytes()),
         },
     );
     Ok(Assembled {
@@ -189,17 +214,18 @@ pub struct Kept {
 ///
 /// The identity of a message with no `Message-ID` is a digest of its fields and its bytes, so
 /// importing the same file again finds the same identity and keeps nothing twice.
-pub fn keep(
-    store: &SqliteStore,
+///
+/// Written in `write`, which the caller commits.
+pub async fn keep(
+    write: &mut Write,
     account: AccountId,
     batch: Vec<Keep>,
     fallback_date: Timestamp,
 ) -> Result<Kept, RuntimeError> {
-    let (kept, unreadable) = prepare(store, account.clone(), batch, fallback_date)?;
+    let (kept, unreadable) = prepare(write, &account, batch, fallback_date).await?;
     let offered = kept.len();
-    let patch = store
-        .import(account, Import { messages: kept }, fallback_date)
-        .map_err(RuntimeError::Store)?;
+    let patch =
+        crate::write::import(write, &account, Import { messages: kept }, fallback_date).await?;
     let added = patch
         .changes
         .iter()
@@ -221,44 +247,42 @@ pub fn keep(
 ///
 /// The stored message, or `None` for bytes that do not parse as a message, which a submission
 /// this client built never is.
-pub fn sent(
-    store: &SqliteStore,
+pub async fn sent(
+    store: &Store,
     account: AccountId,
     raw: Vec<u8>,
     at: Timestamp,
 ) -> Result<Option<MessageId>, RuntimeError> {
     let placement =
         mail_domain::archive::Placement::new(MailboxRole::Sent, vec![SystemFlag::Seen], Vec::new());
-    let (kept, _) = prepare(store, account.clone(), vec![Keep { raw, placement }], at)?;
+    let mut write = store.write().await?;
+    let (kept, _) = prepare(&mut write, &account, vec![Keep { raw, placement }], at).await?;
     let Some(first) = kept.first() else {
         return Ok(None);
     };
     let (fresh, key) = (first.message.id, first.key.clone());
-    let patch = store
-        .import(account.clone(), Import { messages: kept }, at)
-        .map_err(RuntimeError::Store)?;
+    let patch = crate::write::import(&mut write, &account, Import { messages: kept }, at).await?;
     let added = patch
         .changes
         .iter()
         .any(|c| matches!(c, Change::MessageUpsert(m) if m.id == fresh));
-    if added {
-        return Ok(Some(fresh));
-    }
-    // Already held: the same submission settled twice, or a copy of it already fetched.
-    let MessageKey::Rfc(rfc_id) = key else {
-        return Ok(None);
+    let held = match (added, key) {
+        (true, _) => Some(fresh),
+        // Already held: the same submission settled twice, or a copy of it already fetched.
+        (false, MessageKey::Rfc(rfc_id)) => {
+            message::by_rfc_id(&mut write, &account, &rfc_id).await?
+        }
+        (false, _) => None,
     };
-    Ok(store
-        .message_by_rfc_id(account, &rfc_id)
-        .or_log("a message could not be looked up by its Message-ID")
-        .flatten())
+    write.commit().await?;
+    Ok(held)
 }
 
 /// Parse, store and thread a batch for [`keep`]: what to import, and how many were not
 /// messages at all.
-fn prepare(
-    store: &SqliteStore,
-    account: AccountId,
+async fn prepare(
+    write: &mut Write,
+    account: &AccountId,
     batch: Vec<Keep>,
     fallback_date: Timestamp,
 ) -> Result<(Vec<mail_domain::Kept>, usize), RuntimeError> {
@@ -285,9 +309,9 @@ fn prepare(
             remote: None,
         })
         .collect();
-    let (blobs, index) = commit::gather(store, &account, &gathered)?;
+    let index = commit::gather(write, account, &gathered).await?;
     let frame = Frame {
-        account: &account,
+        account,
         fallback: fallback_date,
     };
     let entries: Vec<Entry<'_>> = read
@@ -306,7 +330,7 @@ fn prepare(
         &mut Ids {
             message: &mut MessageId::generate,
             thread: &mut ThreadId::generate,
-            blob: &|digest| blobs[digest],
+            blob: &|digest| BlobHash::from_bytes(*digest.as_bytes()),
         },
     )
     .into_iter()
@@ -317,7 +341,7 @@ fn prepare(
         message.star = placement.star();
         mail_domain::Kept {
             key: message.key.clone(),
-            raw: blobs[&parsed.digest],
+            raw: BlobHash::from_bytes(*parsed.digest.as_bytes()),
             message,
             labels: placement.labels,
         }
@@ -331,8 +355,8 @@ fn prepare(
 /// Recorded now rather than left for the next sync to find, so that importing the same file
 /// again sees the message as already there and uploads nothing — and so the next sync, finding
 /// this UID already mapped, does not fetch it back.
-pub fn appended(
-    store: &SqliteStore,
+pub async fn appended(
+    store: &Store,
     account: AccountId,
     into: Destination,
     remote: RemoteRef,
@@ -348,7 +372,8 @@ pub fn appended(
         vec![Arrival { remote, raw }],
         Provenance::Wire,
         fallback_date,
-    )?
+    )
+    .await?
     .assembly;
     for fetched in &mut ingest.messages {
         if flags.contains(&SystemFlag::Seen) {
@@ -358,15 +383,17 @@ pub fn appended(
             fetched.message.star = Star::Starred;
         }
     }
-    Assembly { ingest, rows }.write(store, account, fallback_date)
+    Assembly { ingest, rows }
+        .write(store, &account, fallback_date)
+        .await
 }
 
 /// Headers only, for the pass that must not mark anything read.
 ///
 /// Identical to [`assemble`] except the body is [`Body::Absent`] — which is why that variant
 /// exists. A message listed from its headers is a real message, not a broken one.
-pub fn assemble_headers(
-    store: &SqliteStore,
+pub async fn assemble_headers(
+    store: &Store,
     account: AccountId,
     mailbox: MailboxRef,
     role: MailboxRole,
@@ -382,12 +409,13 @@ pub fn assemble_headers(
         arrivals,
         fallback_date,
     )
+    .await
     .map(|assembled| assembled.assembly)
 }
 
 /// [`assemble_headers`], counting what was not a message.
-fn assemble_headers_counted(
-    store: &SqliteStore,
+async fn assemble_headers_counted(
+    store: &Store,
     account: AccountId,
     into: Destination,
     cursor: Option<SyncCursor>,
@@ -402,7 +430,8 @@ fn assemble_headers_counted(
         arrivals,
         Provenance::Wire,
         fallback_date,
-    )?;
+    )
+    .await?;
     for fetched in &mut assembled.assembly.ingest.messages {
         fetched.message.body = Body::Absent;
     }
@@ -416,8 +445,8 @@ pub fn identity(fields: &mail_domain::mime::Parsed, raw: &[u8]) -> MessageKey {
 }
 
 /// Absorb fetched bytes into the store, returning what changed.
-pub fn absorb(
-    store: &SqliteStore,
+pub async fn absorb(
+    store: &Store,
     account: AccountId,
     mailbox: MailboxRef,
     cursor: Option<SyncCursor>,
@@ -437,6 +466,7 @@ pub fn absorb(
         headers_only,
         fallback_date,
     )
+    .await
 }
 
 /// Where a batch of mail is being absorbed: the mailbox, and what that mailbox is *for*.
@@ -455,8 +485,8 @@ pub struct Destination {
 /// was invisible while only `INBOX` was ever synced. The moment a second folder is fetched it
 /// stops being invisible: mail from Sent would be listed in the inbox and archiving it would be
 /// the only way to make it go away.
-pub fn absorb_into(
-    store: &SqliteStore,
+pub async fn absorb_into(
+    store: &Store,
     account: AccountId,
     into: Destination,
     cursor: Option<SyncCursor>,
@@ -473,6 +503,7 @@ pub fn absorb_into(
         headers_only,
         fallback_date,
     )
+    .await
     .map(|absorbed| absorbed.patch)
 }
 
@@ -491,8 +522,8 @@ pub struct Absorbed {
 
 /// [`absorb_into`], saying how many arrivals were not messages: what a pass absorbs through,
 /// so the count reaches the person and not only the log.
-pub fn absorb_counted(
-    store: &SqliteStore,
+pub async fn absorb_counted(
+    store: &Store,
     account: AccountId,
     into: Destination,
     cursor: Option<SyncCursor>,
@@ -511,7 +542,8 @@ pub fn absorb_counted(
             cursor,
             arrivals,
             fallback_date,
-        )?
+        )
+        .await?
     } else {
         assemble_as(
             store,
@@ -521,9 +553,10 @@ pub fn absorb_counted(
             arrivals,
             Provenance::Wire,
             fallback_date,
-        )?
+        )
+        .await?
     };
-    let patch = assembly.write(store, account, fallback_date)?;
+    let patch = assembly.write(store, &account, fallback_date).await?;
     Ok(Absorbed {
         patch,
         unreadable: unreadable.len(),
@@ -535,8 +568,8 @@ pub fn absorb_counted(
 ///
 /// A separate entry point rather than a flag on [`Arrival`], so that a caller holding bytes off
 /// the wire has no way to ask for them to be believed.
-pub fn absorb_rebuilt_into(
-    store: &SqliteStore,
+pub async fn absorb_rebuilt_into(
+    store: &Store,
     account: AccountId,
     into: Destination,
     arrivals: Vec<Arrival>,
@@ -550,7 +583,9 @@ pub fn absorb_rebuilt_into(
         arrivals,
         Provenance::Rebuilt,
         fallback_date,
-    )?
+    )
+    .await?
     .assembly
-    .write(store, account, fallback_date)
+    .write(store, &account, fallback_date)
+    .await
 }

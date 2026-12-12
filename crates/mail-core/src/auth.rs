@@ -15,7 +15,7 @@ use crate::runtime::reading;
 use email_headers::{AuthenticationResults, Trusted};
 use mail_domain::AccountId;
 use mail_domain::{AccountPlan, Message};
-use mail_store::SqliteStore;
+use mail_store::Reads;
 
 /// Whose `Authentication-Results` to believe for mail that came to an account with `plan`.
 pub fn receiver(plan: &AccountPlan) -> Trusted {
@@ -34,24 +34,26 @@ pub fn receiver(plan: &AccountPlan) -> Trusted {
 }
 
 /// The account's plan, when the store has one that reads.
-fn plan_of(store: &SqliteStore, account: AccountId) -> Option<AccountPlan> {
-    store
-        .account(account)
-        .or_log("an account could not be read")??
-        .plan
-        .or_log("an account's plan could not be read")
+async fn plan_of(reads: &mut impl Reads, account: &AccountId) -> Option<AccountPlan> {
+    mail_store::account::get(reads, account)
+        .await
+        .or_log("an account could not be read")?
+        .map(|stored| stored.plan)
 }
 
 /// What the receiving server said about `message`'s sender, read from its stored bytes. `None`
 /// when the body is not here (fetching it would be a POP3 `RETR`, which marks it read), or when
 /// no field is believed. Reads a blob: call it off the thread that draws.
-pub fn results_of(store: &SqliteStore, message: &Message) -> Option<AuthenticationResults> {
+pub async fn results_of(
+    reads: &mut impl Reads,
+    message: &Message,
+) -> Option<AuthenticationResults> {
     let raw = message.body.raw()?;
-    let bytes = store
-        .blobs()
-        .get(raw)
-        .or_log("a message's bytes could not be read")?;
-    let receiver = plan_of(store, message.account.clone())
+    let bytes = mail_store::blob::get(reads, &raw)
+        .await
+        .or_log("a message's bytes could not be read")??;
+    let receiver = plan_of(reads, &message.account)
+        .await
         .as_ref()
         .map_or(Trusted::Unverified, receiver);
     reading::with_headers(&bytes, |root| {

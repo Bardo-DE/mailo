@@ -18,7 +18,7 @@
 //! recipient ids would hide who but still show how many. Refusing is the only choice that
 //! cannot leak; the user can send the blind copy as a message of its own.
 
-use super::keys::{key_for, own_key, unlocking, with_revokers};
+use super::keys::{key_for, own_key_of, unlocking, with_revokers};
 use super::{PgpError, open_message};
 use crate::protect::Seal;
 use crate::runtime::crypto::instant;
@@ -31,7 +31,7 @@ use mail_domain::*;
 use mail_logic::protection::Ask;
 use mail_logic::protection::pgp::Protected;
 use mail_logic::protection::{Protection, Scheme};
-use mail_store::SqliteStore;
+use mail_store::{Reads, Store};
 
 /// OpenPGP, as a way of protecting a message.
 #[derive(Debug, Clone, Copy)]
@@ -60,37 +60,36 @@ impl Seal for OpenPgp {
         draft.openpgp
     }
 
-    fn own(
-        store: &SqliteStore,
+    async fn own(
+        reads: &mut impl Reads,
         address: &str,
         _now: Timestamp,
     ) -> Result<Option<OwnKey>, PgpError> {
-        own_key(store, address)?
-            .map(|record| {
-                let cert = PublicKey::from_bytes(&record.key, &reading::crypto())?;
-                Ok(OwnKey {
-                    cert: with_revokers(store, cert)?,
-                    record,
-                })
-            })
-            .transpose()
+        let Some(record) = own_key_of(reads, address).await? else {
+            return Ok(None);
+        };
+        let cert = PublicKey::from_bytes(&record.key, &reading::crypto())?;
+        Ok(Some(OwnKey {
+            cert: with_revokers(reads, cert).await?,
+            record,
+        }))
     }
 
-    fn recipient(
-        store: &SqliteStore,
+    async fn recipient(
+        reads: &mut impl Reads,
         address: &str,
         now: Timestamp,
     ) -> Result<Option<PublicKey>, PgpError> {
-        Ok(key_for(store, address, now)?.map(|(_, cert)| cert))
+        Ok(key_for(reads, address, now).await?.map(|(_, cert)| cert))
     }
 
-    fn signer(
-        store: &SqliteStore,
+    async fn signer(
+        reads: &mut impl Reads,
         secrets: &crate::secrets::Vault,
         own: &OwnKey,
         ask: Ask<'_>,
     ) -> Result<Unlocking, PgpError> {
-        unlocking(store, secrets, &own.record, ask)
+        unlocking(reads, secrets, &own.record, ask).await
     }
 
     /// With the recipients' keys gossiped inside the encrypted part, so a reply-all can be
@@ -142,14 +141,14 @@ impl Seal for OpenPgp {
         .map_err(PgpError::from)
     }
 
-    fn open(
-        store: &SqliteStore,
+    async fn open(
+        store: &Store,
         secrets: &crate::secrets::Vault,
         message: &Message,
         ask: Ask<'_>,
         now: Timestamp,
     ) -> Result<Option<Protected>, PgpError> {
-        open_message(store, secrets, message, ask, now)
+        open_message(store, secrets, message, ask, now).await
     }
 
     fn wrap(protected: Protected) -> Protection {
@@ -184,8 +183,11 @@ impl Seal for OpenPgp {
     }
 
     /// The sender's Autocrypt header added when the identity has a key, whatever the draft asks.
-    fn header(store: &SqliteStore, identity: &Identity) -> Result<Option<Vec<u8>>, PgpError> {
-        let Some(own) = own_key(store, &identity.from.email)? else {
+    async fn header(
+        reads: &mut impl Reads,
+        identity: &Identity,
+    ) -> Result<Option<Vec<u8>>, PgpError> {
+        let Some(own) = own_key_of(reads, &identity.from.email).await? else {
             return Ok(None);
         };
         let cert = PublicKey::from_bytes(&own.key, &reading::crypto())?;

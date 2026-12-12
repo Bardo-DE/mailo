@@ -15,7 +15,10 @@ use mail_store::*;
 impl super::signature::SignatureCalls<'_> {
     /// `crate::signature::every`.
     pub async fn every(&self) -> Result<Vec<(Identity, Vec<Signature>)>, CallError> {
-        crate::signature::every(self.0.store()).map_err(crate::client::CallError::from)
+        let mut read = self.0.store().read().await?;
+        crate::signature::every(&mut read)
+            .await
+            .map_err(crate::client::CallError::from)
     }
 
     /// `crate::signature::create`.

@@ -19,7 +19,7 @@ use mail_domain::{
     ThreadSummary, subject_or_none,
 };
 use mail_logic::own::Own;
-use mail_store::{SqliteStore, Store, StoreError};
+use mail_store::{Reads, StoreError, contact};
 use std::collections::{BTreeMap, HashMap};
 
 /// The most conversations handed on, newest first.
@@ -109,10 +109,10 @@ pub fn changes(before: &Findables, after: &Findables) -> Changes {
 
 /// Everything to hand on: the [`CONVERSATIONS`] newest conversations and the [`CONTACTS`] first
 /// people. `now` decides which snoozes are due, as it does for any listing.
-pub fn read(store: &SqliteStore, now: Timestamp) -> Result<Findables, CoreError> {
-    let own = own_addresses(store)?;
-    let mut all = conversations(store, &own, CONVERSATIONS, now)?;
-    all.extend(contacts(store, CONTACTS)?);
+pub async fn read(reads: &mut impl Reads, now: Timestamp) -> Result<Findables, CoreError> {
+    let own = own_addresses(reads).await?;
+    let mut all = conversations(reads, &own, CONVERSATIONS, now).await?;
+    all.extend(contacts(reads, CONTACTS).await?);
     Ok(all.into_iter().map(|found| (found.id(), found)).collect())
 }
 
@@ -132,25 +132,28 @@ fn kept() -> Filter {
 }
 
 /// The `limit` newest conversations [`kept`] keeps, newest first.
-pub fn conversations(
-    store: &SqliteStore,
+pub async fn conversations(
+    reads: &mut impl Reads,
     own: &Own,
     limit: usize,
     now: Timestamp,
 ) -> Result<Vec<Findable>, StoreError> {
-    let labels: HashMap<LabelId, String> = store
-        .list_accounts()?
-        .into_iter()
-        .map(|account| store.labels(account.id))
-        .collect::<Result<Vec<_>, _>>()?
-        .into_iter()
-        .flatten()
-        .map(|label| (label.id, label.name))
-        .collect();
+    let accounts = mail_store::account::list(reads).await?;
+    let labels: HashMap<LabelId, String> = crate::read::each(&accounts, async |account| {
+        mail_store::label::list(reads, &account.id).await
+    })
+    .await
+    .into_iter()
+    .collect::<Result<Vec<_>, _>>()?
+    .into_iter()
+    .flatten()
+    .map(|label| (label.id, label.name))
+    .collect();
     let mut found = Vec::new();
     let mut after = None;
     while found.len() < limit {
-        let page = store.threads(
+        let page = crate::read::threads(
+            reads,
             &Query {
                 filter: kept(),
                 sort: Sort {
@@ -160,7 +163,8 @@ pub fn conversations(
                 page: PageReq { after, limit: PAGE },
             },
             now,
-        )?;
+        )
+        .await?;
         let room = limit - found.len();
         found.extend(
             page.items
@@ -240,29 +244,31 @@ fn conversation(summary: &ThreadSummary, own: &Own, labels: &HashMap<LabelId, St
 
 /// The first `limit` people the composer offers, in the address book's order. A person an address
 /// book's card names has that card's other addresses and its organisation as words that find them.
-pub fn contacts(store: &SqliteStore, limit: usize) -> Result<Vec<Findable>, StoreError> {
+pub async fn contacts(reads: &mut impl Reads, limit: usize) -> Result<Vec<Findable>, StoreError> {
     let mut cards: HashMap<String, (Vec<String>, Option<String>)> = HashMap::new();
-    for book in store.address_books()? {
-        for card in book.cards.values() {
-            let org = mail_domain::pim::vcard::parse(&card.vcard)
-                .into_iter()
-                .next()
-                .and_then(|read| read.org.into_iter().next())
-                .filter(|org| !org.trim().is_empty());
-            for address in &card.addresses {
-                let others = card.addresses.iter().filter(|a| *a != address).cloned();
-                let entry = cards.entry(address.clone()).or_default();
-                entry.0.extend(others);
-                if entry.1.is_none() {
-                    entry.1.clone_from(&org);
-                }
+    for card in contact::cards(reads)
+        .await?
+        .iter()
+        .filter(|card| card.home.book().is_some())
+    {
+        let org = mail_domain::pim::vcard::parse(&card.vcard)
+            .into_iter()
+            .next()
+            .and_then(|read| read.org.into_iter().next())
+            .filter(|org| !org.trim().is_empty());
+        for address in &card.addresses {
+            let others = card.addresses.iter().filter(|a| *a != address).cloned();
+            let entry = cards.entry(address.clone()).or_default();
+            entry.0.extend(others);
+            if entry.1.is_none() {
+                entry.1.clone_from(&org);
             }
         }
     }
-    Ok(store
-        .contacts()?
+    Ok(contact::list(reads)
+        .await?
         .into_iter()
-        .filter(mail_store::Contact::offered)
+        .filter(contact::Contact::offered)
         .take(limit)
         .map(|contact| {
             let name = contact

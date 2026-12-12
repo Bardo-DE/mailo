@@ -13,7 +13,7 @@
 //! envelopes, and one inside the other opens for nobody. [`Seal::check`] refuses it before anything is
 //! built.
 
-use super::certs::{cert_for, identity_of, own_cert};
+use super::certs::{cert_for, identity_of, own_cert_of};
 use super::{SmimeError, open_message};
 use crate::protect::Seal;
 use crate::runtime::crypto::instant;
@@ -25,7 +25,7 @@ use mail_domain::*;
 use mail_logic::protection::Ask;
 use mail_logic::protection::smime::Protected;
 use mail_logic::protection::{Protection, Scheme};
-use mail_store::SqliteStore;
+use mail_store::{Reads, Store};
 
 /// S/MIME, as a way of protecting a message.
 #[derive(Debug, Clone, Copy)]
@@ -45,30 +45,30 @@ impl Seal for Smime {
         draft.smime
     }
 
-    fn own(
-        store: &SqliteStore,
+    async fn own(
+        reads: &mut impl Reads,
         address: &str,
         now: Timestamp,
     ) -> Result<Option<SmimeCert>, SmimeError> {
-        own_cert(store, address, now)
+        Ok(own_cert_of(reads, address, now).await?)
     }
 
-    fn recipient(
-        store: &SqliteStore,
+    async fn recipient(
+        reads: &mut impl Reads,
         address: &str,
         now: Timestamp,
     ) -> Result<Option<Certificate>, SmimeError> {
-        Ok(cert_for(store, address, now)?.map(|(_, cert)| cert))
+        Ok(cert_for(reads, address, now).await?.map(|(_, cert)| cert))
     }
 
     /// Nothing is asked: the identity's secret has no passphrase of its own here.
-    fn signer(
-        store: &SqliteStore,
+    async fn signer(
+        reads: &mut impl Reads,
         secrets: &crate::secrets::Vault,
         own: &SmimeCert,
         _ask: Ask<'_>,
     ) -> Result<Signer, SmimeError> {
-        identity_of(store, secrets, own)
+        identity_of(reads, secrets, own).await
     }
 
     fn seal(
@@ -103,14 +103,14 @@ impl Seal for Smime {
     }
 
     /// Nothing is asked: an identity's secret has no passphrase of its own here.
-    fn open(
-        store: &SqliteStore,
+    async fn open(
+        store: &Store,
         secrets: &crate::secrets::Vault,
         message: &Message,
         _ask: Ask<'_>,
         now: Timestamp,
     ) -> Result<Option<Protected>, SmimeError> {
-        open_message(store, secrets, message, now)
+        open_message(store, secrets, message, now).await
     }
 
     fn wrap(protected: Protected) -> Protection {

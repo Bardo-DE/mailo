@@ -15,7 +15,7 @@
 //!   (the email's own header fields, raw), bodies behind — so search, threading, receipts and
 //!   invitations read them exactly as they read IMAP mail;
 //! - flags and labels arrive as an [`mail_domain::Ingest`], filing through
-//!   [`mail_store::Store::refile`], deletions as `gone`;
+//!   [`crate::write::refile`], deletions as `gone`;
 //! - the cursor is a [`SyncCursor::Jmap`] under the account's one mailbox, [`JMAP_ALL`];
 //! - the outbox drains the same `ProtoOp`s, in order, with the same settle and undo rules;
 //! - the wait between passes is push where the server offers it, raced against the outbox.
@@ -51,7 +51,7 @@ use mail_domain::{
     ServerLabels, ServerThreads, Supported, SyncCursor, WatchMode,
 };
 use mail_proto::jmap::{Identity, Mailboxes};
-use mail_store::{SqliteStore, Store};
+use mail_store::Store;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
@@ -74,7 +74,7 @@ pub const BODIES_PER_PASS: usize = 100;
 pub struct JmapEngine {
     account: AccountId,
     plan: AccountPlan,
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
     secrets: crate::secrets::Vault,
     http: reqwest::Client,
     /// The session, once fetched. Dropped when the server refuses the credential or says the
@@ -104,7 +104,7 @@ impl JmapEngine {
     pub fn new(
         account: AccountId,
         plan: AccountPlan,
-        store: Arc<SqliteStore>,
+        store: Arc<Store>,
         secrets: crate::secrets::Vault,
     ) -> Result<Self, RuntimeError> {
         Ok(Self {
@@ -251,8 +251,13 @@ impl JmapEngine {
     }
 
     /// The stored cursor, if this account has one.
-    fn cursor(&self) -> Result<Option<(String, String)>, RuntimeError> {
-        Ok(match self.store.cursor(&self.mailbox())? {
+    async fn cursor(&self) -> Result<Option<(String, String)>, RuntimeError> {
+        let mailbox = self.mailbox();
+        let held = crate::runtime::pass::reading(&self.store, async |read| {
+            mail_store::sync::cursor(read, &mailbox).await
+        })
+        .await?;
+        Ok(match held {
             Some(SyncCursor::Jmap {
                 email_state,
                 mailbox_state,
@@ -262,7 +267,7 @@ impl JmapEngine {
     }
 
     /// The store the account's mail is kept in.
-    pub fn store(&self) -> &SqliteStore {
+    pub fn store(&self) -> &Arc<Store> {
         &self.store
     }
 

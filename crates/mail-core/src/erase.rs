@@ -10,41 +10,54 @@
 //! message would come back.
 //!
 //! How long a message has been there is counted from when a sweep first found it there, not from
-//! its date ([`mail_store::binned`]): a message from years ago deleted today has been in Trash for
+//! its date ([`mail_store::message::binned`]): a message from years ago deleted today has been in Trash for
 //! no time at all. A message restored and deleted again starts again.
 
 use mail_logic::erase::{Delete, Policy};
 
 use crate::error::Logged;
+use futures_util::StreamExt as _;
 use jiff::Timestamp;
-use mail_domain::AccountId;
 use mail_domain::{Change, MailboxRole, MessageId, ThreadId};
 use mail_logic::undo::Undo;
-use mail_store::SqliteStore;
-use mail_store::binned::{Binned, Settled, Soon};
-use std::collections::BTreeMap;
+use mail_store::message::Binned;
+use mail_store::{Reads, Store, StoreError, Write};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 /// How long a message Delete sent to Trash to be erased at once is kept first, so Undo can still
 /// bring it back.
 pub const UNDO_GRACE: jiff::SignedDuration = jiff::SignedDuration::from_secs(30);
+
+/// Whether a binned message is where the server says it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Settled {
+    /// No change to it is waiting to be sent, and its address on the server is known.
+    Yes,
+    /// A move to it, or some other change, is still on its way: erasing now would be sent to
+    /// where it was.
+    Pending,
+    /// No change to it is waiting, and the store holds no address for it: the server has not
+    /// said where it put it yet, or its account has no server at all (local folders).
+    Unplaced,
+}
 
 /// Whether `binned` is erased now under `policy`. Pure, so the whole table is a test.
 ///
 /// Only a message whose place the server has confirmed is erased, or one wholly here
 /// (`local`: its account has no server). A message marked by Delete is erased at once only
 /// while Delete still means "now" and only from Trash; otherwise it waits like any other.
-pub fn due(policy: &Policy, binned: &Binned, local: bool, now: Timestamp) -> bool {
-    let settled = match binned.settled {
+pub fn due(policy: &Policy, binned: &Binned, settled: Settled, local: bool, now: Timestamp) -> bool {
+    let confirmed = match settled {
         Settled::Yes => true,
         Settled::Unplaced => local,
         Settled::Pending => false,
     };
-    if !settled {
+    if !confirmed {
         return false;
     }
-    let keep = match binned.mailbox {
+    let keep = match binned.role {
         MailboxRole::Trash => {
-            if binned.soon == Soon::Asked && policy.delete == Delete::Now {
+            if binned.soon && policy.delete == Delete::Now {
                 // Not before the Undo the Delete offered has run out: erased at once, it would
                 // leave Undo nothing to bring back.
                 return now.duration_since(binned.since) >= UNDO_GRACE;
@@ -58,11 +71,65 @@ pub fn due(policy: &Policy, binned: &Binned, local: bool, now: Timestamp) -> boo
         .is_some_and(|span| now.duration_since(binned.since) >= span)
 }
 
+/// Whether each of `binned` is where the server says it is: a change still waiting to be sent for
+/// it, or an address on the server.
+async fn settled(reads: &mut impl Reads, binned: &[Binned]) -> Result<Vec<Settled>, StoreError> {
+    let threads: BTreeSet<ThreadId> = binned.iter().map(|one| one.thread).collect();
+    let waiting: HashSet<MessageId> = crate::read::each(threads, async |thread| {
+        mail_store::outbox::pending_for_thread(reads, thread).await
+    })
+    .await
+    .into_iter()
+    .collect::<Result<Vec<_>, _>>()?
+    .into_iter()
+    .flatten()
+    .map(|pending| pending.message)
+    .collect();
+    let addressed = crate::read::each(binned, async |one| {
+        mail_store::remote::is_addressed(reads, one.message).await
+    })
+    .await
+    .into_iter()
+    .collect::<Result<Vec<_>, _>>()?;
+    Ok(binned
+        .iter()
+        .zip(addressed)
+        .map(|(one, addressed)| match (waiting.contains(&one.message), addressed) {
+            (true, _) => Settled::Pending,
+            (false, true) => Settled::Yes,
+            (false, false) => Settled::Unplaced,
+        })
+        .collect())
+}
+
+/// The messages `policy` says are due, by conversation, read in a snapshot of their own.
+async fn due_by_thread(
+    store: &Store,
+    local: &[mail_domain::AccountId],
+    policy: &Policy,
+    now: Timestamp,
+) -> Result<BTreeMap<ThreadId, Vec<MessageId>>, StoreError> {
+    let mut read = store.read().await?;
+    let binned = mail_store::message::binned(&mut read).await?;
+    let states = settled(&mut read, &binned).await?;
+    Ok(binned
+        .iter()
+        .zip(states)
+        .filter(|(one, settled)| due(policy, one, *settled, local.contains(&one.account), now))
+        .fold(BTreeMap::new(), |mut by_thread, (one, _)| {
+            by_thread
+                .entry(one.thread)
+                .or_insert_with(Vec::new)
+                .push(one.message);
+            by_thread
+        }))
+}
+
 /// Erase what `policy` says is due, here and on the server (the deletion leaves with the next
 /// pass). Returns the messages erased. Nothing is read or written when the policy is
-/// [`Policy::idle`].
-pub fn sweep(
-    store: &SqliteStore,
+/// [`Policy::idle`]. Each conversation's messages are erased in a write of their own.
+pub async fn sweep(
+    store: &Store,
     accounts: &mail_logic::accounts::Accounts,
     policy: &Policy,
     now: Timestamp,
@@ -70,30 +137,35 @@ pub fn sweep(
     if policy.idle() {
         return Vec::new();
     }
-    let Some(binned) = store
-        .binned(now)
+    let Some(by_thread) = due_by_thread(store, &accounts.local(), policy, now)
+        .await
         .or_log("what is in Trash and Spam could not be read")
     else {
         return Vec::new();
     };
-    let local: Vec<AccountId> = accounts.local();
-    let mut by_thread: BTreeMap<ThreadId, Vec<MessageId>> = BTreeMap::new();
-    for one in binned
-        .iter()
-        .filter(|one| due(policy, one, local.contains(&one.account), now))
-    {
-        by_thread.entry(one.thread).or_default().push(one.message);
-    }
-    by_thread
+    futures_util::stream::iter(by_thread)
+        .then(|(thread, messages)| async move {
+            crate::act::written(store, "a deletion could not be applied", async |write| {
+                crate::act::destroy_messages(write, thread, messages).await
+            })
+            .await
+            .flatten()
+        })
+        .collect::<Vec<Option<Vec<MessageId>>>>()
+        .await
         .into_iter()
-        .filter_map(|(thread, messages)| crate::act::destroy_messages(store, thread, messages))
+        .flatten()
         .flatten()
         .collect()
 }
 
 /// Mark what `undos` moved to Trash to be erased as soon as the server holds it there: Delete,
 /// under [`Delete::Now`]. Anything else they did is left alone.
-pub fn mark_deleted(store: &SqliteStore, undos: &[Undo], now: Timestamp) {
+pub async fn mark_deleted(
+    write: &mut Write,
+    undos: &[Undo],
+    now: Timestamp,
+) -> Result<(), StoreError> {
     let trashed: Vec<MessageId> = undos
         .iter()
         .flat_map(|undo| &undo.forward.changes)
@@ -103,11 +175,9 @@ pub fn mark_deleted(store: &SqliteStore, undos: &[Undo], now: Timestamp) {
         })
         .collect();
     if trashed.is_empty() {
-        return;
+        return Ok(());
     }
-    store
-        .erase_soon(&trashed, now)
-        .or_log("what Delete moved could not be marked to erase");
+    mail_store::message::erase_soon(write, &trashed, now).await
 }
 
 #[cfg(test)]

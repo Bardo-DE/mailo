@@ -16,7 +16,8 @@ use mail_domain::AccountId;
 use mail_domain::pim::ical::{self, Answering};
 use mail_domain::pim::{Invite, Kind, Me};
 use mail_domain::*;
-use mail_store::{SqliteStore, Store};
+use crate::compose::{bytes_of, committed, identity_of, message_of};
+use mail_store::{Reads, Write};
 
 /// What `PRODID` says of a calendar object mailo wrote.
 fn product() -> String {
@@ -59,15 +60,15 @@ pub enum InviteState {
 }
 
 /// Where `message` stands, read from its stored raw bytes and the account's identities.
-pub fn state(store: &SqliteStore, message: &Message) -> Result<InviteState, CoreError> {
-    let Some(bytes) = raw_of(store, message)? else {
+pub async fn state(reads: &mut impl Reads, message: &Message) -> Result<InviteState, CoreError> {
+    let Some(bytes) = raw_of(reads, message).await? else {
         return Ok(InviteState::Unknown);
     };
-    let me = own(store, message.account.clone());
+    let me = own(reads, message.account.clone()).await;
     let Some(invite) = invite_of(&bytes, &me) else {
         return Ok(InviteState::NotInvite);
     };
-    let answered = store.invite_answer(message.id)?;
+    let answered = mail_store::message::invite_answer(reads, message.id).await?;
     Ok(InviteState::Shown {
         invite: Box::new(invite),
         answered,
@@ -89,13 +90,15 @@ struct Asked {
 
 /// The invitation in `message`, when it is one the reader can reply to: not a cancellation, an
 /// answer, an event the reader organised or is not invited to, or one that names no organiser.
-fn asked(store: &SqliteStore, message: MessageId) -> Result<Asked, CoreError> {
-    let original = store.message(message)?;
-    let bytes = raw_of(store, &original)?.ok_or(CoreError::from(MessageError::NotDownloaded))?;
+async fn asked(reads: &mut impl Reads, message: MessageId) -> Result<Asked, CoreError> {
+    let original = message_of(reads, message).await?;
+    let bytes = raw_of(reads, &original)
+        .await?
+        .ok_or(CoreError::from(MessageError::NotDownloaded))?;
     let part =
         mail_domain::mime::calendar_part(&bytes).ok_or(CoreError::from(InviteError::NoCalendar))?;
     let calendar = ical::parse(&part.text)?;
-    let mine = addresses(store, original.account.clone());
+    let mine = addresses(reads, original.account.clone()).await;
     let me: Vec<EmailAddress> = mine.iter().map(|(_, address)| address.clone()).collect();
     let invite = mail_domain::pim::summarise(&calendar, &me)
         .ok_or(CoreError::from(InviteError::NoInvitation))?;
@@ -124,7 +127,7 @@ fn asked(store: &SqliteStore, message: MessageId) -> Result<Asked, CoreError> {
         .iter()
         .find(|(_, mail)| *mail == address)
         .map(|(id, _)| *id);
-    let identity = crate::compose::identity_of(store, original.account.clone(), identity_id)?;
+    let identity = identity_of(reads, original.account.clone(), identity_id).await?;
     Ok(Asked {
         original,
         bytes,
@@ -142,8 +145,8 @@ fn asked(store: &SqliteStore, message: MessageId) -> Result<Asked, CoreError> {
 /// The reply leaves from the account the invitation came to, as the identity whose address the
 /// invitation lists — the one the organiser's calendar will match the answer to — through the
 /// outbox, so nothing here touches the network; the next sync delivers it.
-pub fn answer(
-    store: &SqliteStore,
+pub async fn answer(
+    write: &mut Write,
     message: MessageId,
     attendance: Attendance,
     comment: Option<&str>,
@@ -157,7 +160,7 @@ pub fn answer(
         address,
         organiser,
         identity,
-    } = asked(store, message)?;
+    } = asked(write, message).await?;
     let event = calendar
         .main_event()
         .ok_or(CoreError::from(InviteError::NoInvitation))?;
@@ -184,21 +187,26 @@ pub fn answer(
         calendar: &calendar_text,
     };
     let rcpt_to = queue(
-        store,
+        write,
         &original,
         &bytes,
         &identity.from,
         &organiser,
         &sent,
         now,
-    )?;
-    store.answer_invite(&InviteAnswer {
-        message,
-        attendance,
-        sequence: invite.sequence,
-        comment: comment.map(str::to_owned),
-        answered_at: now,
-    })?;
+    )
+    .await?;
+    mail_store::message::answer_invite(
+        write,
+        &InviteAnswer {
+            message,
+            attendance,
+            sequence: invite.sequence,
+            comment: comment.map(str::to_owned),
+            answered_at: now,
+        },
+    )
+    .await?;
     Ok(Answered {
         attendance,
         to: rcpt_to,
@@ -215,8 +223,8 @@ struct Itip<'a> {
 }
 
 /// Queue `itip` from `from` to `to`, in reply to `original`, and return the envelope recipients.
-fn queue(
-    store: &SqliteStore,
+async fn queue(
+    write: &mut Write,
     original: &Message,
     bytes: &[u8],
     from: &Address,
@@ -238,7 +246,7 @@ fn queue(
             at: now,
         },
     )?;
-    let frozen = store.blobs().put(&post.message)?;
+    let frozen = mail_store::blob::put(write, &post.message).await?;
     // Named like a draft because the outbox keys a submission by one; no draft row exists, which
     // the drain already treats as "nothing to mark", as for a receipt. A reply that left cannot
     // be taken back by a patch; answering again is how.
@@ -249,21 +257,23 @@ fn queue(
         now,
         crate::compose::freeze::Ids::generate(),
     );
-    match store.commit(&commit) {
+    match crate::write::commit(write, &commit).await {
         Ok(_) => {}
-        Err(mail_store::StoreError::NotQueued) => {
+        Err(crate::write::CommitError::NotQueued) => {
             return Err(CoreError::from(InviteError::NotQueued));
         }
-        Err(other) => return Err(other.into()),
+        Err(other) => return Err(committed(other)),
     }
     Ok(post.rcpt_to)
 }
 
 /// The calendar object in `message`, as it arrived, for saving as an `.ics` file any calendar
 /// can import.
-pub fn export(store: &SqliteStore, message: MessageId) -> Result<Vec<u8>, CoreError> {
-    let original = store.message(message)?;
-    let bytes = raw_of(store, &original)?.ok_or(CoreError::from(MessageError::NotDownloaded))?;
+pub async fn export(reads: &mut impl Reads, message: MessageId) -> Result<Vec<u8>, CoreError> {
+    let original = message_of(reads, message).await?;
+    let bytes = raw_of(reads, &original)
+        .await?
+        .ok_or(CoreError::from(MessageError::NotDownloaded))?;
     let part =
         mail_domain::mime::calendar_part(&bytes).ok_or(CoreError::from(InviteError::NoCalendar))?;
     let mut text = part.text;
@@ -276,32 +286,36 @@ pub fn export(store: &SqliteStore, message: MessageId) -> Result<Vec<u8>, CoreEr
 }
 
 /// The message's stored raw bytes, or `None` when only its headers are here.
-fn raw_of(store: &SqliteStore, message: &Message) -> Result<Option<Vec<u8>>, CoreError> {
+async fn raw_of(reads: &mut impl Reads, message: &Message) -> Result<Option<Vec<u8>>, CoreError> {
     let Some(raw) = message.body.raw() else {
         return Ok(None);
     };
-    Ok(store.blobs().get(raw).map(Some)?)
+    Ok(Some(bytes_of(reads, &raw).await?))
 }
 
 /// Every address this account answers to — each identity's own and its reply-to — with the
 /// identity it belongs to. An invitation sent to any of them is to the user.
-pub fn addresses(store: &SqliteStore, account: AccountId) -> Vec<(IdentityId, EmailAddress)> {
-    let mut out = Vec::new();
-    for identity in store
-        .identities(account)
+pub async fn addresses(
+    reads: &mut impl Reads,
+    account: AccountId,
+) -> Vec<(IdentityId, EmailAddress)> {
+    mail_store::account::identities(reads, &account)
+        .await
         .or_log_default("the account's identities could not be read")
-    {
-        out.push((identity.id, identity.from.email));
-        if let Some(reply_to) = identity.reply_to {
-            out.push((identity.id, reply_to.email));
-        }
-    }
-    out
+        .into_iter()
+        .flat_map(|identity| {
+            [Some(identity.from), identity.reply_to]
+                .into_iter()
+                .flatten()
+                .map(move |address| (identity.id, address.email))
+        })
+        .collect()
 }
 
 /// The reader's addresses on `account`, every identity's From and Reply-To.
-pub fn own(store: &SqliteStore, account: AccountId) -> Vec<EmailAddress> {
-    addresses(store, account)
+pub async fn own(reads: &mut impl Reads, account: AccountId) -> Vec<EmailAddress> {
+    addresses(reads, account)
+        .await
         .into_iter()
         .map(|(_, address)| address)
         .collect()

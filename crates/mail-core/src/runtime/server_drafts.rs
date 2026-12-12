@@ -7,12 +7,13 @@
 //! document. Every copy carries the draft's `Message-ID` ([`mail_domain::mime::draft_message_id`]), which
 //! is how each operation finds the ones before it.
 
+use crate::error::Logged;
 use crate::runtime::RuntimeError;
 use jiff::Timestamp;
 use mail_domain::{
     AccountCaps, ArchiveMeans, ChangeId, Draft, DraftId, MailboxRef, Patch, RemoteIntent, SendState,
 };
-use mail_store::{SqliteStore, Store, StoreError};
+use mail_store::{Reads, Write};
 
 /// Whether an account with these capabilities has its drafts kept on its server at all.
 ///
@@ -43,9 +44,12 @@ pub fn drafts_folder(incoming: &mail_domain::Incoming, caps: &AccountCaps) -> Op
 
 /// The `Message-ID` every copy of `draft` carries, without angle brackets; `None` when the
 /// identity it is written from is gone, and with it the domain the id was made with.
-pub fn message_id(store: &SqliteStore, draft: &Draft) -> Result<Option<String>, RuntimeError> {
-    Ok(store
-        .identity(draft.identity)?
+pub async fn message_id(
+    reads: &mut impl Reads,
+    draft: &Draft,
+) -> Result<Option<String>, RuntimeError> {
+    Ok(mail_store::account::identity(reads, draft.identity)
+        .await?
         .map(|identity| mail_domain::mime::draft_message_id(draft, &identity)))
 }
 
@@ -57,11 +61,9 @@ pub fn message_id(store: &SqliteStore, draft: &Draft) -> Result<Option<String>, 
 /// (its copy goes when it is sent), or now asks to be encrypted, which is never put on a server
 /// in the clear, or its identity is gone. The upload then does nothing; whatever was queued
 /// beside it (a removal) takes the copy away.
-pub fn copy(store: &SqliteStore, draft: DraftId) -> Result<Option<Vec<u8>>, RuntimeError> {
-    let draft = match store.draft(draft) {
-        Ok(draft) => draft,
-        Err(StoreError::NoDraft(_)) => return Ok(None),
-        Err(e) => return Err(e.into()),
+pub async fn copy(reads: &mut impl Reads, draft: DraftId) -> Result<Option<Vec<u8>>, RuntimeError> {
+    let Some(draft) = crate::read::draft(reads, draft).await? else {
+        return Ok(None);
     };
     if draft.state != SendState::Editing
         || draft.openpgp.is_some_and(mail_domain::Mode::encrypts)
@@ -69,21 +71,24 @@ pub fn copy(store: &SqliteStore, draft: DraftId) -> Result<Option<Vec<u8>>, Runt
     {
         return Ok(None);
     }
-    let Some(identity) = store.identity(draft.identity)? else {
+    let Some(identity) = mail_store::account::identity(reads, draft.identity).await? else {
         return Ok(None);
     };
     // The message it answers, for its threading headers; a copy without them is still a copy.
-    let parent = match draft.in_reply_to.map(|id| store.message(id)).transpose() {
-        Ok(parent) => parent,
-        Err(e) => {
-            log::warn!("the message a draft answers could not be read: {e}");
-            None
-        }
+    let parent = match draft.in_reply_to {
+        Some(id) => crate::read::message(reads, id)
+            .await
+            .or_log("the message a draft answers could not be read")
+            .flatten(),
+        None => None,
     };
-    let mut parts = Vec::with_capacity(draft.attachments.len());
-    for attachment in &draft.attachments {
-        parts.push((attachment.blob, store.blobs().get(attachment.blob)?));
-    }
+    let held = crate::read::each(draft.attachments.iter().map(|a| a.blob), async |blob| {
+        crate::compose::bytes_of(reads, &blob)
+            .await
+            .map(|bytes| (blob, bytes))
+    })
+    .await;
+    let parts = held.into_iter().collect::<Result<Vec<_>, _>>()?;
     Ok(Some(mail_domain::mime::draft_copy(
         &draft,
         &identity,
@@ -93,18 +98,18 @@ pub fn copy(store: &SqliteStore, draft: DraftId) -> Result<Option<Vec<u8>>, Runt
 }
 
 /// Queue the replacement of `draft`'s copy in the Drafts mailbox at `mailbox` with one made from
-/// it when the upload runs ([`copy`]). An upload of it still waiting goes (`Store::enqueue`).
-pub fn queue_keep(
-    store: &SqliteStore,
+/// it when the upload runs ([`copy`]). An upload of it still waiting goes ([`crate::write::enqueue`]).
+pub async fn queue_keep(
+    write: &mut Write,
     draft: &Draft,
     mailbox: MailboxRef,
     now: Timestamp,
 ) -> Result<bool, RuntimeError> {
-    let Some(message_id) = message_id(store, draft)? else {
+    let Some(message_id) = message_id(write, draft).await? else {
         return Ok(false);
     };
     queue(
-        store,
+        write,
         draft,
         RemoteIntent::KeepDraft {
             draft: draft.id,
@@ -113,21 +118,22 @@ pub fn queue_keep(
         },
         now,
     )
+    .await
 }
 
 /// Queue the removal of every copy of `draft` from the Drafts mailbox at `mailbox`: it was sent,
 /// or discarded. An upload of it still waiting goes too.
-pub fn queue_drop(
-    store: &SqliteStore,
+pub async fn queue_drop(
+    write: &mut Write,
     draft: &Draft,
     mailbox: MailboxRef,
     now: Timestamp,
 ) -> Result<bool, RuntimeError> {
-    let Some(message_id) = message_id(store, draft)? else {
+    let Some(message_id) = message_id(write, draft).await? else {
         return Ok(false);
     };
     queue(
-        store,
+        write,
         draft,
         RemoteIntent::DropDraft {
             draft: draft.id,
@@ -136,24 +142,28 @@ pub fn queue_drop(
         },
         now,
     )
+    .await
 }
 
-fn queue(
-    store: &SqliteStore,
+async fn queue(
+    write: &mut Write,
     draft: &Draft,
     intent: RemoteIntent,
     now: Timestamp,
 ) -> Result<bool, RuntimeError> {
-    let queued = store.enqueue(
-        draft.account.clone(),
+    let queued = crate::write::enqueue(
+        write,
+        &draft.account,
         intent,
         // Nothing to undo: the copy changes nothing here, before or after it is made.
         &Patch {
             id: ChangeId::generate(),
             changes: Vec::new(),
         },
+        None,
         now,
-    )?;
+    )
+    .await?;
     Ok(queued.is_some())
 }
 

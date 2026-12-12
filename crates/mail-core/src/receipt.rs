@@ -16,7 +16,8 @@ use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::mime::{Human, OriginalHeaders, Reporting, Words};
 use mail_domain::*;
-use mail_store::{SqliteStore, Store};
+use crate::compose::{bytes_of, committed, identity_of, message_of};
+use mail_store::{Reads, Write};
 
 /// What [`answer`] did.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,11 +65,12 @@ fn words() -> Words {
 
 /// Where `message` stands. Reads the stored raw message, because the request is a header the
 /// domain message does not carry.
-pub fn state(store: &SqliteStore, message: &Message) -> Result<ReceiptState, CoreError> {
-    if let Some(answered) = store.receipt_answer(message.id)? {
+pub async fn state(reads: &mut impl Reads, message: &Message) -> Result<ReceiptState, CoreError> {
+    if let Some(answered) = mail_store::message::receipt_answer(reads, message.id).await? {
         return Ok(ReceiptState::Answered(answered));
     }
-    if matches!(message.mailbox, MailboxRole::Sent | MailboxRole::Drafts) || is_ours(store, message)
+    if matches!(message.mailbox, MailboxRole::Sent | MailboxRole::Drafts)
+        || is_ours(reads, message).await
     {
         // A copy of our own message carries our own request, which is not for us to answer.
         return Ok(ReceiptState::NotAsked);
@@ -76,7 +78,7 @@ pub fn state(store: &SqliteStore, message: &Message) -> Result<ReceiptState, Cor
     let Some(raw) = message.body.raw() else {
         return Ok(ReceiptState::Unknown);
     };
-    let bytes = store.blobs().get(raw)?;
+    let bytes = bytes_of(reads, &raw).await?;
     // Bytes the parser finds no message in ask for nothing.
     let ask = reading::with_headers(&bytes, |root| {
         email_headers::ReceiptRequest::from_message(root, &reading::headers())
@@ -95,14 +97,14 @@ pub fn state(store: &SqliteStore, message: &Message) -> Result<ReceiptState, Cor
 /// The receipt leaves from the account that received the original, as the identity it was
 /// addressed to when there is one, and through the outbox like any other message: nothing here
 /// touches the network, and the next sync delivers it.
-pub fn answer(
-    store: &SqliteStore,
+pub async fn answer(
+    write: &mut Write,
     message: MessageId,
     answer: ReceiptAnswer,
     now: Timestamp,
 ) -> Result<Settled, CoreError> {
-    let original = store.message(message)?;
-    let ask = match state(store, &original)? {
+    let original = message_of(write, message).await?;
+    let ask = match state(write, &original).await? {
         ReceiptState::Pending(ask) => ask,
         ReceiptState::Answered(ReceiptAnswer::Sent) => {
             return Err(CoreError::from(ReceiptError::Sent));
@@ -123,12 +125,9 @@ pub fn answer(
             .body
             .raw()
             .ok_or(CoreError::from(MessageError::NotDownloaded))?;
-        let bytes = store.blobs().get(raw)?;
-        let identity = crate::compose::identity_of(
-            store,
-            original.account.clone(),
-            addressed_identity(store, &original),
-        )?;
+        let bytes = bytes_of(write, &raw).await?;
+        let addressed = addressed_identity(write, &original).await;
+        let identity = identity_of(write, original.account.clone(), addressed).await?;
         // Named like a draft because the outbox's submission is keyed by one; no draft row
         // exists, which the drain already treats as "nothing to mark".
         let id = DraftId::generate();
@@ -143,7 +142,7 @@ pub fn answer(
                 words: words(),
             },
         )?;
-        let frozen = store.blobs().put(&post.message)?;
+        let frozen = mail_store::blob::put(write, &post.message).await?;
         let commit = crate::compose::freeze::unattached(
             original.account.clone(),
             id,
@@ -151,12 +150,12 @@ pub fn answer(
             now,
             crate::compose::freeze::Ids::generate(),
         );
-        match store.commit(&commit) {
+        match crate::write::commit(write, &commit).await {
             Ok(_) => {}
-            Err(mail_store::StoreError::NotQueued) => {
+            Err(crate::write::CommitError::NotQueued) => {
                 return Err(CoreError::from(ReceiptError::NotQueued));
             }
-            Err(other) => return Err(other.into()),
+            Err(other) => return Err(committed(other)),
         }
         Settled::Sent { to: post.rcpt_to }
     } else {
@@ -165,17 +164,20 @@ pub fn answer(
         }
     };
 
-    store.answer_receipt(message, answer, now)?;
-    // `None` is normal: a POP3 message has no server flags to set.
-    store.enqueue(
-        original.account,
+    mail_store::message::answer_receipt(write, message, answer, now).await?;
+    // Nothing is queued for a POP3 message, which has no server flags to set.
+    crate::write::enqueue(
+        write,
+        &original.account,
         RemoteIntent::AddKeyword {
             messages: vec![message],
             keyword: Keyword::MdnSent,
         },
         &nothing_to_undo(),
+        None,
         now,
-    )?;
+    )
+    .await?;
     Ok(settled)
 }
 
@@ -188,8 +190,9 @@ fn nothing_to_undo() -> Patch {
 }
 
 /// Whether `message` was written by this account: its sender is one of the account's identities.
-fn is_ours(store: &SqliteStore, message: &Message) -> bool {
-    identities(store, message.account.clone())
+async fn is_ours(reads: &mut impl Reads, message: &Message) -> bool {
+    identities(reads, &message.account)
+        .await
         .iter()
         .any(|(_, email)| {
             message
@@ -201,8 +204,9 @@ fn is_ours(store: &SqliteStore, message: &Message) -> bool {
 
 /// The identity the original was addressed to, when one of the account's is among its
 /// recipients. `None` sends from the account's default.
-fn addressed_identity(store: &SqliteStore, message: &Message) -> Option<IdentityId> {
-    identities(store, message.account.clone())
+async fn addressed_identity(reads: &mut impl Reads, message: &Message) -> Option<IdentityId> {
+    identities(reads, &message.account)
+        .await
         .into_iter()
         .find(|(_, email)| {
             message
@@ -214,9 +218,12 @@ fn addressed_identity(store: &SqliteStore, message: &Message) -> Option<Identity
         .map(|(id, _)| id)
 }
 
-fn identities(store: &SqliteStore, account: AccountId) -> Vec<(IdentityId, EmailAddress)> {
-    store
-        .identities(account)
+async fn identities(
+    reads: &mut impl Reads,
+    account: &AccountId,
+) -> Vec<(IdentityId, EmailAddress)> {
+    mail_store::account::identities(reads, account)
+        .await
         .or_log_default("the account's identities could not be read")
         .into_iter()
         .map(|identity| (identity.id, identity.from.email))

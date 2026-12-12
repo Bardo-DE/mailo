@@ -3,10 +3,11 @@
 
 use super::*;
 use crate::support_tests::account;
+use mail_store::Store;
 use mail_domain::{
     Body, Change, ChangeId, Message, MessageId, MessageKey, Patch, ReadState, Star, ThreadId,
 };
-use mail_store::Origin;
+use mail_store::contact::{self, Origin};
 
 fn at(minute: i64) -> Timestamp {
     Timestamp::from_second(1_700_000_000 + minute * 60).expect("a time")
@@ -48,25 +49,27 @@ fn message(n: u128, thread: u128, subject: &str, from: Address, mailbox: Mailbox
     }
 }
 
-fn store_of(messages: Vec<Message>) -> (SqliteStore, tempfile::TempDir) {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let store = SqliteStore::in_memory(dir.path()).expect("a store");
-    mail_store::testing::seed_account(&store, account(), "me@example.test");
+async fn store_of(messages: Vec<Message>) -> (tempfile::TempDir, Store) {
+    let (dir, store) = mail_store::testing::open().await;
+    mail_store::testing::add(&store, &account(), "me@example.test").await;
     let changes = messages
         .into_iter()
         .map(|m| Change::MessageUpsert(Box::new(m)))
         .collect();
-    store
-        .apply(
-            account(),
-            &Patch {
-                id: ChangeId::generate(),
-                changes,
-            },
-            jiff::Timestamp::now(),
-        )
-        .expect("the messages");
-    (store, dir)
+    let mut write = store.write().await.expect("a write");
+    crate::write::apply(
+        &mut write,
+        &account(),
+        &Patch {
+            id: ChangeId::generate(),
+            changes,
+        },
+        jiff::Timestamp::now(),
+    )
+    .await
+    .expect("the messages");
+    write.commit().await.expect("commit");
+    (dir, store)
 }
 
 fn ada() -> Address {
@@ -77,9 +80,9 @@ fn titles(found: &[Findable]) -> Vec<&str> {
     found.iter().map(|f| f.title.as_str()).collect()
 }
 
-#[test]
-fn a_conversation_only_in_trash_or_spam_is_left_out() {
-    let (store, _dir) = store_of(vec![
+#[tokio::test]
+async fn a_conversation_only_in_trash_or_spam_is_left_out() {
+    let (_dir, store) = store_of(vec![
         message(1, 1, "In the inbox", ada(), MailboxRole::Inbox),
         message(2, 2, "Only in the trash", ada(), MailboxRole::Trash),
         message(3, 3, "Only in spam", ada(), MailboxRole::Spam),
@@ -88,32 +91,41 @@ fn a_conversation_only_in_trash_or_spam_is_left_out() {
         message(6, 5, "Trash and the inbox", ada(), MailboxRole::Trash),
         message(7, 5, "Trash and the inbox", ada(), MailboxRole::Inbox),
         message(8, 6, "Archived", ada(), MailboxRole::Archive),
-    ]);
-    let own = own_addresses(&store).expect("own");
-    let found = conversations(&store, &own, CONVERSATIONS, at(100)).expect("read");
+    ])
+    .await;
+    let mut read = store.read().await.expect("a read");
+    let own = own_addresses(&mut read).await.expect("own");
+    let found = conversations(&mut read, &own, CONVERSATIONS, at(100))
+        .await
+        .expect("read");
     assert_eq!(
         titles(&found),
         ["Archived", "Trash and the inbox", "In the inbox"]
     );
 }
 
-#[test]
-fn the_bound_keeps_the_newest_across_pages() {
+#[tokio::test]
+async fn the_bound_keeps_the_newest_across_pages() {
     let all = (1..=1_203)
         .map(|n| message(n, n, &format!("Note {n}"), ada(), MailboxRole::Inbox))
         .collect();
-    let (store, _dir) = store_of(all);
-    let own = own_addresses(&store).expect("own");
-    let found = conversations(&store, &own, 1_001, at(2_000)).expect("read");
+    let (_dir, store) = store_of(all).await;
+    let mut read = store.read().await.expect("a read");
+    let own = own_addresses(&mut read).await.expect("own");
+    let found = conversations(&mut read, &own, 1_001, at(2_000))
+        .await
+        .expect("read");
     assert_eq!(found.len(), 1_001);
     assert_eq!(found[0].title, "Note 1203");
     assert_eq!(found[1_000].title, "Note 203");
-    let few = conversations(&store, &own, 3, at(2_000)).expect("read");
+    let few = conversations(&mut read, &own, 3, at(2_000))
+        .await
+        .expect("read");
     assert_eq!(titles(&few), ["Note 1203", "Note 1202", "Note 1201"]);
 }
 
-#[test]
-fn a_conversation_is_its_subject_its_other_people_and_their_words() {
+#[tokio::test]
+async fn a_conversation_is_its_subject_its_other_people_and_their_words() {
     let mut first = message(1, 1, "", ada(), MailboxRole::Inbox);
     first.cc = vec![person("Grace Hopper", "grace@example.test")];
     let reply = message(
@@ -123,8 +135,9 @@ fn a_conversation_is_its_subject_its_other_people_and_their_words() {
         person("", "linus@example.test"),
         MailboxRole::Inbox,
     );
-    let (store, _dir) = store_of(vec![first, reply]);
-    let found = read(&store, at(100)).expect("read");
+    let (_dir, store) = store_of(vec![first, reply]).await;
+    let mut snapshot = store.read().await.expect("a read");
+    let found = read(&mut snapshot, at(100)).await.expect("read");
     let thread = ThreadId::from_uuid(uuid::Uuid::from_u128(0x7001));
     let conversation = &found[&(Kind::Conversation, thread.to_string())];
     // The subject of the oldest message, which had none.
@@ -153,25 +166,32 @@ fn a_conversation_is_its_subject_its_other_people_and_their_words() {
     );
 }
 
-#[test]
-fn a_contact_is_its_name_or_address_and_the_book_adds_its_other_words() {
-    let (store, _dir) = store_of(Vec::new());
-    store
-        .put_contact("ada@example.test", Some("Ada Lovelace"), &Origin::Manual)
-        .expect("ada");
-    store
-        .put_contact("grace@example.test", None, &Origin::Manual)
-        .expect("grace");
+#[tokio::test]
+async fn a_contact_is_its_name_or_address_and_the_book_adds_its_other_words() {
+    let (_dir, store) = store_of(Vec::new()).await;
     let url = "https://dav.example.test/book/";
-    let mut book = mail_store::AddressBook {
-        url: url.to_owned(),
-        ..Default::default()
-    };
-    book.cards.insert(
-        format!("{url}ada.vcf"),
-        mail_store::BookCard {
-            uid: None,
-            etag: "1".to_owned(),
+    let href = format!("{url}ada.vcf");
+    let mut write = store.write().await.expect("a write");
+    contact::put(&mut write, "ada@example.test", Some("Ada Lovelace"), &Origin::Manual)
+        .await
+        .expect("ada");
+    contact::put(&mut write, "grace@example.test", None, &Origin::Manual)
+        .await
+        .expect("grace");
+    contact::put_book(
+        &mut write,
+        &contact::AddressBook {
+            url: url.to_owned(),
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("the book");
+    contact::put_card(
+        &mut write,
+        &contact::Card {
+            id: contact::CardId(href.clone()),
+            name: "Ada Lovelace".to_owned(),
             addresses: vec![
                 "ada@example.test".to_owned(),
                 "ada@work.example.test".to_owned(),
@@ -179,10 +199,20 @@ fn a_contact_is_its_name_or_address_and_the_book_adds_its_other_words() {
             vcard: "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Ada Lovelace\r\nEMAIL:ada@example.test\r\n\
                     EMAIL:ada@work.example.test\r\nORG:Analytical Engines\r\nEND:VCARD\r\n"
                 .to_owned(),
+            uid: None,
+            etag: Some("1".to_owned()),
+            home: contact::Home::Book {
+                url: url.to_owned(),
+                href,
+                edit: contact::Edit::Synced,
+            },
         },
-    );
-    store.put_address_book(&book).expect("the book");
-    let found = contacts(&store, CONTACTS).expect("read");
+    )
+    .await
+    .expect("the card");
+    write.commit().await.expect("commit");
+    let mut read = store.read().await.expect("a read");
+    let found = contacts(&mut read, CONTACTS).await.expect("read");
     let ada = found
         .iter()
         .find(|c| c.key == "ada@example.test")
@@ -201,16 +231,18 @@ fn a_contact_is_its_name_or_address_and_the_book_adds_its_other_words() {
         .expect("grace");
     assert_eq!(grace.title, "grace@example.test");
     assert!(grace.keywords.is_empty());
-    assert_eq!(contacts(&store, 1).expect("read").len(), 1);
+    assert_eq!(contacts(&mut read, 1).await.expect("read").len(), 1);
 }
 
-#[test]
-fn changes_are_what_is_new_or_different_and_what_is_gone() {
-    let (store, _dir) = store_of(vec![
+#[tokio::test]
+async fn changes_are_what_is_new_or_different_and_what_is_gone() {
+    let (_dir, store) = store_of(vec![
         message(1, 1, "Lunch", ada(), MailboxRole::Inbox),
         message(2, 2, "Report", ada(), MailboxRole::Inbox),
-    ]);
-    let before = read(&store, at(100)).expect("read");
+    ])
+    .await;
+    let mut snapshot = store.read().await.expect("a read");
+    let before = read(&mut snapshot, at(100)).await.expect("read");
     assert_eq!(changes(&before, &before), Changes::default());
     let mut after = before.clone();
     let lunch = (

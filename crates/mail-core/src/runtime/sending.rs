@@ -81,8 +81,20 @@ pub fn sent_copy(plan: &AccountPlan, sent_folder: Option<String>) -> SentCopy {
 /// outbox was backed off, and the message either was or was not accepted regardless. Failing
 /// here would leave the outbox entry settled and the pass reporting an error about something
 /// nobody is waiting on.
-pub fn mark_draft(store: &dyn mail_store::Store, draft: DraftId, state: SendState, now: Timestamp) {
-    crate::runtime::pass::note_state(store.set_send_state(draft, &state, now));
+pub async fn mark_draft(
+    store: &mail_store::Store,
+    draft: DraftId,
+    state: SendState,
+    now: Timestamp,
+) {
+    let written = async {
+        let mut write = store.write().await?;
+        mail_store::draft::set_state(&mut write, draft, &state, now).await?;
+        write.commit().await?;
+        Ok::<(), mail_store::StoreError>(())
+    }
+    .await;
+    crate::runtime::pass::note_state(written);
 }
 
 /// How a submission's failure settles its outbox row.

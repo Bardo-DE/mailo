@@ -6,7 +6,7 @@
 //! be lost by removing it is safe to keep. The address, the account's id (its keyring key), its
 //! identity and signature, its rules and its mail are what they were; only the plan, and where
 //! each message is on the server, change. The messages are found again by their `Message-ID` on
-//! the first Graph sync ([`mail_store::SqliteStore::forget_addresses`]), as a message a server
+//! the first Graph sync ([`mail_store::remote::forget_account`]), as a message a server
 //! moved is. Nothing is done unasked: a pass that Microsoft refuses says so and offers this
 //! ([`graph_offer`]), and the person chooses it.
 
@@ -17,7 +17,7 @@ use mail_domain::AccountId;
 use mail_domain::presets::MicrosoftAccount;
 use mail_domain::{AccountPlan, AuthPlan, Outgoing};
 use mail_logic::remedy::Offer;
-use mail_store::SqliteStore;
+use mail_store::Store;
 
 /// What the window offers beside a pass that ended with the protocol refused: Graph, for a
 /// work or school Microsoft account that reads over IMAP, and nothing for any other.
@@ -48,21 +48,26 @@ pub fn graph_offer(plan: &AccountPlan) -> Option<Offer> {
 ///
 /// Refused, with nothing changed, for an account [`graph_offer`] would not offer it to.
 pub async fn switch_to_graph(
-    store: &SqliteStore,
+    store: &Store,
     account: AccountId,
     now: jiff::Timestamp,
     credentials: Credentials<'_>,
 ) -> Result<Added, CoreError> {
-    let stored = store
-        .account(account.clone())?
-        .ok_or(CoreError::from(AccountError::Gone))?;
-    let plan = stored.plan?;
+    let stored = {
+        let mut read = store.read().await?;
+        mail_store::account::get(&mut read, &account)
+            .await?
+            .ok_or(CoreError::from(AccountError::Gone))?
+    };
+    let plan = stored.plan;
     if graph_offer(&plan).is_none() {
         return Err(CoreError::from(AccountError::NotMicrosoftImap {
-            address: stored.address,
+            address: plan.address,
         }));
     }
-    store.forget_addresses(account.clone())?;
+    let mut write = store.write().await?;
+    mail_store::remote::forget_account(&mut write, &account).await?;
+    write.commit().await?;
     if plan.outgoing == Outgoing::Graph {
         credentials
             .secrets
@@ -76,7 +81,7 @@ pub async fn switch_to_graph(
     add_receiving(
         store,
         Requested {
-            address: &stored.address,
+            address: &plan.address,
             manual: None,
             microsoft: true,
             graph: false,
@@ -92,15 +97,15 @@ pub async fn switch_to_graph(
 mod tests {
     use super::*;
     use crate::environment::Environment;
-    use crate::runtime::Arrival;
     use crate::secrets::ClientRegistry;
     use crate::support_tests::now;
     use account_core::{Credential, SecretText};
     use base_time::UnixSeconds;
-    use mail_domain::{Incoming, MailboxRef, RemoteRef, SyncCursor};
+    use mail_domain::{
+        Body, Fetched, Incoming, Ingest, MailboxRef, Message, RemoteRef, SyncCursor, UidValidity,
+    };
     use mail_logic::account::Outcome;
-
-    use mail_store::Store;
+    use mail_store::testing;
 
     const ADDRESS: &str = "someone@contoso.onmicrosoft.com";
 
@@ -113,13 +118,20 @@ mod tests {
         }
     }
 
+    fn inbox(account: &AccountId) -> MailboxRef {
+        MailboxRef {
+            account: account.clone(),
+            path: "INBOX".to_owned(),
+        }
+    }
+
     /// An account reading `ADDRESS` over IMAP and sending through Graph, as a work account is
     /// added for a tenant with SMTP off, with one message in its inbox and a cursor there.
-    fn on_imap(
-        store: &SqliteStore,
+    async fn on_imap(
+        store: &Store,
         secrets: &crate::secrets::Vault,
     ) -> (AccountId, mail_domain::MessageId) {
-        let added = crate::support_tests::block_on(super::super::add_receiving(
+        let added = super::super::add_receiving(
             store,
             Requested {
                 address: ADDRESS,
@@ -137,54 +149,68 @@ mod tests {
                 on_url: &|url| panic!("a sign-in asked for a browser: {url}"),
                 signed: None,
             },
-        ))
+        )
+        .await
         .unwrap();
         let account = added.account;
-        let inbox = MailboxRef {
-            account: account.clone(),
-            path: "INBOX".to_owned(),
-        };
+        testing::folders(store, &account, &["INBOX"]).await;
         let raw = "From: ada@example.test\r\nTo: someone@contoso.onmicrosoft.com\r\n\
                    Subject: the plan\r\nDate: Tue, 22 Sep 2026 09:00:00 +0800\r\n\
                    Message-ID: <plan@example.test>\r\n\r\nthe body\r\n";
-        crate::runtime::absorb(
+        let mut write = store.write().await.unwrap();
+        let raw = mail_store::blob::put(&mut write, raw.as_bytes())
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        let message = Message {
+            account: account.clone(),
+            body: Body::Present {
+                text: Some("the body".to_owned()),
+                raw,
+            },
+            ..mail_domain::testing::message(1, "ada@example.test", "the plan", "")
+        };
+        let remote = RemoteRef::Imap {
+            mailbox: "INBOX".to_owned(),
+            uidvalidity: 1,
+            uid: 7,
+        };
+        crate::write::ingest(
             store,
-            account.clone(),
-            inbox.clone(),
-            Some(SyncCursor::Imap {
-                uidvalidity: 1,
-                uidnext: 8,
-                modseq: None,
-            }),
-            vec![Arrival {
-                remote: RemoteRef::Imap {
-                    mailbox: "INBOX".to_owned(),
+            &account,
+            Ingest {
+                mailbox: inbox(&account),
+                validity: UidValidity::Same,
+                cursor: Some(SyncCursor::Imap {
                     uidvalidity: 1,
-                    uid: 7,
-                },
-                raw: raw.as_bytes().to_vec(),
-            }],
-            false,
+                    uidnext: 8,
+                    modseq: None,
+                }),
+                messages: vec![Fetched {
+                    remote,
+                    key: message.key.clone(),
+                    raw,
+                    message,
+                }],
+                flags: Vec::new(),
+                labels: Vec::new(),
+                label_names: Vec::new(),
+                flag_colors: Vec::new(),
+                provider_threads: Vec::new(),
+                gone: Vec::new(),
+            },
+            &[],
             now(),
         )
+        .await
         .unwrap();
-        mail_store::testing::seed_sync_state(
-            store,
-            account.clone(),
-            "INBOX",
-            &SyncCursor::Imap {
-                uidvalidity: 1,
-                uidnext: 8,
-                modseq: None,
-            },
-            None,
-        );
-        let message = mail_store::testing::message_ids(store)[0];
+        let message = testing::message_ids(store, &account).await[0];
         secrets
-            .blocking_set(
+            .set(
                 &crate::secrets::Entry::new(&account, crate::secrets::Slot::OutgoingPassword),
                 &token("graph-send-only"),
             )
+            .await
             .unwrap();
         (account, message)
     }
@@ -192,28 +218,41 @@ mod tests {
     /// Switching keeps the account and its mail, rewrites its plan to Graph's, lets go of its
     /// IMAP addresses and cursors and of the send-only Graph token, and asks for a sign-in for
     /// Graph's scopes.
-    #[test]
-    fn switching_to_graph_keeps_the_account_and_its_mail_and_asks_for_a_sign_in() {
-        let store = mail_store::testing::in_memory();
+    #[tokio::test]
+    async fn switching_to_graph_keeps_the_account_and_its_mail_and_asks_for_a_sign_in() {
+        let (_dir, store) = testing::open().await;
         let secrets = crate::secrets::Vault::in_memory();
-        let (account, message) = on_imap(&store, &secrets);
-        let inbox = MailboxRef {
-            account: account.clone(),
-            path: "INBOX".to_owned(),
-        };
-        assert!(store.cursor(&inbox).unwrap().is_some(), "precondition");
-        assert_eq!(store.remote_refs(&inbox).unwrap().len(), 1, "precondition");
-        let before = store
-            .account(account.clone())
-            .unwrap()
-            .expect("the account");
-        assert_eq!(
-            graph_offer(&before.plan.unwrap()),
-            Some(Offer::UseGraph),
-            "a work account on IMAP is offered Graph"
-        );
+        let (account, message) = on_imap(&store, &secrets).await;
+        let inbox = inbox(&account);
+        {
+            let mut read = store.read().await.unwrap();
+            assert!(
+                mail_store::sync::cursor(&mut read, &inbox)
+                    .await
+                    .unwrap()
+                    .is_some(),
+                "precondition"
+            );
+            assert_eq!(
+                mail_store::remote::held_in(&mut read, &inbox)
+                    .await
+                    .unwrap()
+                    .len(),
+                1,
+                "precondition"
+            );
+            let before = mail_store::account::get(&mut read, &account)
+                .await
+                .unwrap()
+                .expect("the account");
+            assert_eq!(
+                graph_offer(&before.plan),
+                Some(Offer::UseGraph),
+                "a work account on IMAP is offered Graph"
+            );
+        }
 
-        let switched = crate::support_tests::block_on(switch_to_graph(
+        let switched = switch_to_graph(
             &store,
             account.clone(),
             now(),
@@ -225,17 +264,18 @@ mod tests {
                 on_url: &|url| panic!("a sign-in asked for a browser: {url}"),
                 signed: None,
             },
-        ))
+        )
+        .await
         .unwrap();
 
         assert_eq!(switched.account, account, "the same account");
         assert!(switched.updated);
-        let plan = store
-            .account(account.clone())
+        let mut read = store.read().await.unwrap();
+        let plan = mail_store::account::get(&mut read, &account)
+            .await
             .unwrap()
             .expect("the account")
-            .plan
-            .unwrap();
+            .plan;
         assert_eq!(plan.incoming, Incoming::Graph);
         assert_eq!(plan.outgoing, Outgoing::Graph);
         assert_eq!(plan.address, ADDRESS);
@@ -243,25 +283,31 @@ mod tests {
         assert_eq!(graph_offer(&plan), None, "nothing more to offer");
 
         assert_eq!(
-            store.cursor(&inbox).unwrap(),
+            mail_store::sync::cursor(&mut read, &inbox).await.unwrap(),
             None,
             "the IMAP cursor is gone"
         );
         assert!(
-            store.remote_refs(&inbox).unwrap().is_empty(),
+            mail_store::remote::held_in(&mut read, &inbox)
+                .await
+                .unwrap()
+                .is_empty(),
             "the IMAP addresses are gone"
         );
-        assert_eq!(
-            store.message(message).unwrap().id,
-            message,
+        assert!(
+            mail_store::message::get(&mut read, message)
+                .await
+                .unwrap()
+                .is_some(),
             "the mail is kept, to be found again by its Message-ID"
         );
         assert!(
             secrets
-                .blocking_get(&crate::secrets::Entry::new(
+                .get(&crate::secrets::Entry::new(
                     &account,
                     crate::secrets::Slot::OutgoingPassword
                 ))
+                .await
                 .is_err(),
             "the send-only Graph token is forgotten"
         );
@@ -285,8 +331,8 @@ mod tests {
 
     /// Only a work or school Microsoft account on IMAP is moved; anything else is refused and
     /// left as it was.
-    #[test]
-    fn only_a_work_account_on_imap_is_offered_graph_or_switched() {
+    #[tokio::test]
+    async fn only_a_work_account_on_imap_is_offered_graph_or_switched() {
         let microsoft = |address: &str| mail_domain::presets::microsoft_preset(address, now()).plan;
         assert_eq!(
             graph_offer(&microsoft("me@contoso.example")),
@@ -304,16 +350,22 @@ mod tests {
         );
         assert_eq!(graph_offer(&gmail.plan), None, "not Microsoft");
 
-        let store = mail_store::testing::in_memory();
+        let (_dir, store) = testing::open().await;
         let id = mail_domain::id::new_account_id();
-        mail_store::testing::seed_account_plan(
-            &store,
-            id.clone(),
-            "me@gmail.com",
-            &gmail.plan,
-            None,
-        );
-        let refused = crate::support_tests::block_on(switch_to_graph(
+        let mut write = store.write().await.unwrap();
+        mail_store::account::put(
+            &mut write,
+            &mail_store::account::NewAccount {
+                id: &id,
+                plan: &gmail.plan,
+                caps: None,
+                at: now(),
+            },
+        )
+        .await
+        .unwrap();
+        write.commit().await.unwrap();
+        let refused = switch_to_graph(
             &store,
             id.clone(),
             now(),
@@ -325,7 +377,8 @@ mod tests {
                 on_url: &|url| panic!("a sign-in asked for a browser: {url}"),
                 signed: None,
             },
-        ));
+        )
+        .await;
         assert!(
             matches!(
                 refused,
@@ -333,12 +386,12 @@ mod tests {
             ),
             "{refused:?}"
         );
-        let kept = store
-            .account(id)
+        let mut read = store.read().await.unwrap();
+        let kept = mail_store::account::get(&mut read, &id)
+            .await
             .unwrap()
             .expect("the account")
-            .plan
-            .unwrap();
+            .plan;
         assert_eq!(kept, gmail.plan, "nothing changed");
     }
 }

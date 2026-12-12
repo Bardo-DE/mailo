@@ -19,13 +19,16 @@ impl Client {
 impl Templates<'_> {
     /// `crate::template::all`.
     pub async fn all(&self) -> Result<Vec<(String, Template)>, CallError> {
-        crate::template::all(self.0.store()).map_err(crate::client::CallError::from)
+        let mut read = self.0.store().read().await?;
+        Ok(crate::template::all(&mut read).await?)
     }
 
     /// `crate::template::delete`.
     pub async fn delete(&self, template: TemplateId) -> Result<String, CallError> {
-        crate::template::delete(self.0.store(), template).await
-            .map_err(crate::client::CallError::from)
+        let mut write = self.0.store().write().await?;
+        let name = crate::template::delete(&mut write, template).await?;
+        write.commit().await?;
+        Ok(name)
     }
 
     /// `crate::template::save`.
@@ -35,8 +38,10 @@ impl Templates<'_> {
         name: &str,
         now: Timestamp,
     ) -> Result<Template, CallError> {
-        crate::template::save(self.0.store(), draft, name, now).await
-            .map_err(crate::client::CallError::from)
+        let mut write = self.0.store().write().await?;
+        let kept = crate::template::save(&mut write, draft, name, now).await?;
+        write.commit().await?;
+        Ok(kept)
     }
 
     /// `crate::template::start`.
@@ -46,7 +51,9 @@ impl Templates<'_> {
         to: &[Address],
         now: Timestamp,
     ) -> Result<Draft, CallError> {
-        crate::template::start(self.0.store(), template, to, now).await
-            .map_err(crate::client::CallError::from)
+        let mut write = self.0.store().write().await?;
+        let started = crate::template::start(&mut write, template, to, now).await?;
+        write.commit().await?;
+        Ok(started)
     }
 }

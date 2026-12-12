@@ -18,7 +18,7 @@ use crate::runtime::crypto::to_domain;
 use email_crypto::openpgp::Fingerprint;
 use jiff::Timestamp;
 use mail_domain::{KeySource, PgpKey};
-use mail_store::{SqliteStore, Store, StoreError};
+use mail_store::{Store, StoreError};
 
 /// Why an OpenPGP step could not be done, named so the caller can say what to do about it.
 #[derive(Debug, thiserror::Error)]
@@ -133,7 +133,7 @@ impl crate::mail::CryptoOps<'_> {
 /// Ask `address`'s domain for its key, and keep it when there is one: the key, or `None`. Needs
 /// the network.
 pub async fn lookup_address(
-    store: &SqliteStore,
+    store: &Store,
     address: &str,
     now: Timestamp,
 ) -> Result<Option<PgpKey>, PgpError> {
@@ -145,7 +145,13 @@ pub async fn lookup_address(
     else {
         return Ok(None);
     };
-    let kept = store.put_pgp_key(to_domain::pgp_key(&cert, KeySource::Wkd, now, &[address])?)?;
+    let mut write = store.write().await?;
+    let kept = mail_store::key::pgp::put(
+        &mut write,
+        to_domain::pgp_key(&cert, KeySource::Wkd, now, &[address])?,
+    )
+    .await?;
+    write.commit().await?;
     epoch_changed();
     Ok(Some(kept))
 }
@@ -171,25 +177,32 @@ pub enum Discovery {
 /// The To and Cc addresses of an encrypted draft that have no key yet, each asked of its
 /// domain's Web Key Directory. An address that already has a key is not asked about and is
 /// absent from the answer.
-pub async fn discover(
-    store: &SqliteStore,
-    addresses: &[String],
-    now: Timestamp,
-) -> Vec<Discovered> {
-    let mut out = Vec::new();
-    for address in addresses {
-        if matches!(keys::key_for(store, address, now), Ok(Some(_))) {
-            continue;
+pub async fn discover(store: &Store, addresses: &[String], now: Timestamp) -> Vec<Discovered> {
+    crate::read::each(addresses, async |address| {
+        if has_key(store, address, now).await {
+            return None;
         }
         let outcome = match lookup_address(store, address, now).await {
             Ok(Some(key)) => Discovery::Found(key),
             Ok(None) => Discovery::NoKey,
             Err(e) => Discovery::Failed(e),
         };
-        out.push(Discovered {
+        Some(Discovered {
             address: address.clone(),
             outcome,
-        });
-    }
-    out
+        })
+    })
+    .await
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// Whether a key to encrypt to is held for `address`. A store that cannot say holds none that is
+/// known of, so the address is asked about.
+async fn has_key(store: &Store, address: &str, now: Timestamp) -> bool {
+    let Ok(mut read) = store.read().await else {
+        return false;
+    };
+    matches!(keys::key_for(&mut read, address, now).await, Ok(Some(_)))
 }

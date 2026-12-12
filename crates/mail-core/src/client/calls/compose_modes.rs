@@ -23,7 +23,9 @@ impl super::compose::Compose<'_> {
         grace: jiff::SignedDuration,
         now: Timestamp,
     ) -> Result<Redirected, CallError> {
-        crate::compose::redirect(self.0.store(), message, to, grace, now).await
-            .map_err(crate::client::CallError::from)
+        self.write(async |write| {
+            crate::compose::redirect(write, message, to, grace, now).await
+        })
+        .await
     }
 }

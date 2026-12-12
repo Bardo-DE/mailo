@@ -21,8 +21,9 @@ impl crate::mail::SyncOps<'_> {
         let mail = self.0;
         let (store, secrets, now) = (mail.store(), mail.vault(), mail.now());
         let registry = mail.clients()?;
-        let account = connected_one(&mail.roster()?, &account)
-            .ok_or_else(|| gone(store, &account, CoreError::from(AccountError::Gone)))?;
+        let Some(account) = connected_one(&mail.roster().await?, &account) else {
+            return Err(gone(store, &account, CoreError::from(AccountError::Gone)).await);
+        };
         let run = Run {
             store,
             secrets,

@@ -987,6 +987,42 @@ async fn a_group_changed_on_the_server_too_keeps_the_edit_and_goes_onto_the_newe
 }
 
 #[tokio::test]
+async fn a_group_listed_under_the_etag_held_is_not_fetched_again() {
+    let server: Shared = Arc::default();
+    server.lock().unwrap().no_sync = true;
+    let (addr, store, dav, id) = one_group(&server, &["mailto:bob@example.test"]).await;
+    assert!(
+        store.group(&id).unwrap().unwrap().etag.is_some(),
+        "the group keeps the etag it was fetched under"
+    );
+
+    let next = carddav::sync(&dav, &store, book_at(addr, &store).await)
+        .await
+        .unwrap();
+    assert_eq!((next.changed, next.how), (0, How::Etags));
+}
+
+#[tokio::test]
+async fn an_exported_synced_group_keeps_what_mailo_does_not_read() {
+    let server: Shared = Arc::default();
+    server.lock().unwrap().put(
+        "team",
+        &group_card("Team", "team-1", &["mailto:bob@example.test"])
+            .replace("X-KEPT:yes", "X-ODDITY:1"),
+    );
+    let addr = serve(server.clone()).await;
+    let store = MemoryStore::new();
+    let dav = dav(addr, ada());
+    carddav::sync(&dav, &store, book_at(addr, &store).await)
+        .await
+        .unwrap();
+    let group = store.groups().unwrap().remove(0);
+    let exported = carddav::group_card(&group);
+    assert!(exported.contains("\r\nX-ODDITY:1\r\n"), "{exported}");
+    assert!(exported.contains("\r\nKIND:group\r\n"), "{exported}");
+}
+
+#[tokio::test]
 async fn a_write_refused_as_stale_leaves_the_edit_for_the_next_sync() {
     let server: Shared = Arc::default();
     let (addr, store, dav, id) = one_group(&server, &["mailto:bob@example.test"]).await;

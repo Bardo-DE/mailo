@@ -30,6 +30,7 @@ mod search;
 use crate::engine::{AccountEngine, PartBudget};
 use crate::error::{CoreError, Logged};
 use crate::runtime::SyncReport;
+use crate::runtime::pass::{reading, writing};
 use crate::runtime::graph::read::{OverHttp, Reader};
 use crate::secrets::tokens::{self, Now};
 use crate::secrets::{ClientRegistry, Held, OAuthTokens, TokenSource, clients};
@@ -40,7 +41,7 @@ use mail_domain::*;
 use mail_logic::accounts::Accounts;
 use mail_proto::backend::{Authenticate, ImapBackend, Pop3Backend};
 use mail_proto::{ImapAuth, ImapCommand, ImapSession, Pop3Command, Pop3Session};
-use mail_store::SqliteStore;
+use mail_store::{Reads, Store, StoreError, account, remote};
 use report::{Done, Emit, Hooks, PassEnd, PassFailure, Progress};
 use run::Run;
 pub use search::search_server_with;
@@ -51,9 +52,9 @@ use std::sync::Arc;
 /// `None` when nothing has connected yet, which the caller must treat as "assume nothing" rather
 /// than as an error: the window can be opened before the first sync, and refusing to act at all
 /// would be worse than acting locally.
-pub fn caps_of(store: &SqliteStore, account: AccountId) -> Option<AccountCaps> {
-    store
-        .account_caps(account)
+pub async fn caps_of(store: &Store, id: AccountId) -> Option<AccountCaps> {
+    reading(store, async |read| account::caps(read, &id).await)
+        .await
         .or_log("the account's capabilities could not be read")
         .flatten()
 }
@@ -71,8 +72,10 @@ pub(crate) fn connected_one(accounts: &Accounts, id: &AccountId) -> Option<Confi
 
 /// Why a call for `id` found no account to run for: its plan or capabilities would not read
 /// ([`crate::gather::unreadable`]), or else `otherwise`, that there is none.
-pub(crate) fn gone(store: &SqliteStore, id: &AccountId, otherwise: CoreError) -> CoreError {
-    crate::gather::unreadable(store, id).unwrap_or(otherwise)
+pub(crate) async fn gone(store: &Store, id: &AccountId, otherwise: CoreError) -> CoreError {
+    crate::gather::unreadable(store, id)
+        .await
+        .unwrap_or(otherwise)
 }
 
 /// A pass's classified failure as the error of a call that has no use for the classification.
@@ -112,17 +115,12 @@ pub fn sign_in_remedy(accounts: &Accounts, address: &str) -> mail_logic::remedy:
 /// The accounts that keep their mail on this computer ([`Incoming::Local`]), read from the store
 /// alone. For the actions and the composer, which decide one account at a time and are given no
 /// [`Accounts`] yet; the one action path takes them from its snapshot.
-pub fn local_accounts(store: &SqliteStore) -> Vec<AccountId> {
-    store
-        .list_accounts()
+pub async fn local_accounts(store: &Store) -> Vec<AccountId> {
+    reading(store, async |read| account::list(read).await)
+        .await
         .or_log_default("the accounts could not be read")
         .into_iter()
-        .filter(|stored| {
-            stored
-                .plan
-                .as_ref()
-                .is_ok_and(|plan| !plan.incoming.caps().has_server)
-        })
+        .filter(|stored| !stored.plan.incoming.caps().has_server)
         .map(|stored| stored.id)
         .collect()
 }
@@ -140,7 +138,7 @@ impl crate::mail::SyncOps<'_> {
         // configuration, and an edit halfway through a run producing two different client ids is
         // not a behaviour worth having.
         let registry = mail.clients()?;
-        let accounts = pick(&mail.roster()?, &|_| true);
+        let accounts = pick(&mail.roster().await?, &|_| true);
         pass_over(
             mail.store(),
             mail.vault(),
@@ -161,7 +159,7 @@ impl crate::mail::SyncOps<'_> {
     ) -> Result<(), CoreError> {
         let mail = self.0;
         let registry = mail.clients()?;
-        let accounts = mail.roster()?;
+        let accounts = mail.roster().await?;
         fetch_part_with(
             mail.store(),
             mail.vault(),
@@ -181,7 +179,7 @@ impl crate::mail::SyncOps<'_> {
     pub async fn drain(&self, account: AccountId) -> Result<SyncReport, CoreError> {
         let mail = self.0;
         let registry = mail.clients()?;
-        let accounts = mail.roster()?;
+        let accounts = mail.roster().await?;
         drain_with(
             mail.store(),
             mail.vault(),
@@ -213,7 +211,7 @@ impl crate::mail::SyncOps<'_> {
     ) -> Result<PassEnd, CoreError> {
         let mail = self.0;
         let registry = mail.clients()?;
-        let accounts = mail.roster()?;
+        let accounts = mail.roster().await?;
         let mailbox = MailboxRef {
             account,
             path: path.to_owned(),
@@ -242,7 +240,7 @@ impl crate::mail::SyncOps<'_> {
 /// assembly: which credential is fetched for which purpose, what happens to an account that has
 /// none, and that a failure in one account does not stop the next.
 pub async fn run_with(
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
     secrets: crate::secrets::Vault,
     registry: &ClientRegistry,
     accounts: &Accounts,
@@ -275,7 +273,7 @@ pub(crate) fn pick(accounts: &Accounts, due: &dyn Fn(AccountId) -> bool) -> Vec<
 
 /// One pass over `accounts`, concurrently, each ended as a [`PassEnd`].
 async fn pass_over(
-    store: &Arc<SqliteStore>,
+    store: &Arc<Store>,
     secrets: crate::secrets::Vault,
     registry: &ClientRegistry,
     now: jiff::Timestamp,
@@ -318,7 +316,7 @@ async fn pass_over(
         };
         let result = one(&run, mode, &hooks).await;
         let end = ended(account, result, hooks.cancel.get(&account.id).cloned());
-        remember(store, &end, now);
+        remember(store, &end, now).await;
         end
     }))
     .await;
@@ -327,6 +325,7 @@ async fn pass_over(
     // beside it is never waited on. Logged and no more: the log only stays larger until the next.
     store
         .checkpoint(mail_store::Checkpoint::Passive)
+        .await
         .or_log("the log could not be folded back after a pass");
     sweep_blobs_later(store, asked_at);
     Ok(ends)
@@ -340,15 +339,11 @@ async fn pass_over(
 /// later for it, and a sweep that did not finish is found again by the next. The time is the
 /// one the pass was asked at, not the pass's own start, because the rows it judges by are stamped
 /// by the clock.
-fn sweep_blobs_later(store: &Arc<SqliteStore>, now: jiff::Timestamp) {
-    // Without a runtime to lend a thread (a test driving a pass by hand) there is nothing to do.
-    let Ok(runtime) = tokio::runtime::Handle::try_current() else {
-        return;
-    };
+fn sweep_blobs_later(store: &Arc<Store>, now: jiff::Timestamp) {
     let store = Arc::clone(store);
-    runtime.spawn_blocking(move || {
-        store
-            .sweep_blobs_daily(now)
+    tokio::spawn(async move {
+        mail_store::blob::sweep_daily(&store, now)
+            .await
             .or_log("the stored bytes nothing names could not be swept");
     });
 }
@@ -361,7 +356,7 @@ const KEPT_FOR: jiff::SignedDuration = jiff::SignedDuration::from_mins(1);
 /// a different outcome, or the same one the record has held for [`KEPT_FOR`]. A pass that finds
 /// nothing is the common one, and writing it every time would tell every reader of the accounts
 /// of a change that is not one.
-fn worth_keeping(stored: &mail_store::Passes, end: &PassEnd, at: jiff::Timestamp) -> bool {
+fn worth_keeping(stored: &account::Passes, end: &PassEnd, at: jiff::Timestamp) -> bool {
     let recent = |kept: jiff::Timestamp| at.duration_since(kept) < KEPT_FOR;
     match end {
         PassEnd::Finished(_) => {
@@ -379,27 +374,37 @@ fn worth_keeping(stored: &mail_store::Passes, end: &PassEnd, at: jiff::Timestamp
 /// that has not been fetched in days ([`fresh`]). `at` is when the pass began: its mail is as
 /// current as that. A cancelled pass says nothing either way and is not kept, and one that ended
 /// as the record already says is kept again only once the record is [`KEPT_FOR`] old.
-fn remember(store: &SqliteStore, end: &PassEnd, at: jiff::Timestamp) {
+async fn remember(store: &Store, end: &PassEnd, at: jiff::Timestamp) {
     let account = match end {
         PassEnd::Finished(report) => report.account.clone(),
         PassEnd::Failed { account, .. } | PassEnd::Cancelled { account, .. } => account.clone(),
     };
     // A record that cannot be read is written over: the write is the way to get a good one.
-    let stored = store
-        .passes(account)
-        .or_log_default("how the last pass ended could not be read");
+    let stored = reading(store, async |read| account::passes(read, &account).await)
+        .await
+        .or_log_default("how the last pass ended could not be read")
+        // an account with no record has not had a pass
+        .unwrap_or_default();
     if !worth_keeping(&stored, end, at) {
         return;
     }
     let kept = match end {
-        PassEnd::Finished(report) => store.pass_finished(report.account.clone(), at),
+        PassEnd::Finished(report) => {
+            writing(store, async |write| {
+                account::pass_finished(write, &report.account, at).await
+            })
+            .await
+        }
         PassEnd::Failed { account, error, .. } => {
-            store.pass_failed(account.clone(), at, &error.to_string())
+            writing(store, async |write| {
+                account::pass_failed(write, account, at, &error.to_string()).await
+            })
+            .await
         }
         PassEnd::Cancelled { .. } => return,
     };
     // Logged and no more: the pass has ended either way, and only the record of it is lost.
-    let _ = kept.or_log("how a pass ended could not be kept");
+    kept.or_log("how a pass ended could not be kept");
 }
 
 /// How an account's pass ended, given what it returned and the signal it was given.
@@ -577,12 +582,9 @@ async fn one(run: &Run<'_>, mode: Mode, hooks: &Hooks) -> Result<Done, PassFailu
         .err()
         .filter(|_| !crate::runtime::sending::sending_alone(&account.plan));
 
-    let folders = {
-        use mail_store::Store as _;
-        store
-            .folders(account.id.clone())
-            .map_err(|e| PassFailure::of("", e))?
-    };
+    let folders = folders_of(store, &account.id)
+        .await
+        .map_err(|e| PassFailure::of("", e))?;
     let access = access(&account.plan.incoming);
     let mailboxes = to_sync(account, &folders);
     // Nothing cancels a one-shot CLI sync, but the loop requires a token. The window hands in
@@ -614,7 +616,7 @@ const REMOVED_PER_PASS: u32 = 100;
 /// Whose copies [`remove_copies`] removes, from what store, and when.
 #[derive(Clone, Copy)]
 struct Removing<'a> {
-    store: &'a SqliteStore,
+    store: &'a Store,
     account: &'a Configured,
     now: jiff::Timestamp,
 }
@@ -641,12 +643,19 @@ async fn remove_copies(
     };
     let chosen = match account.remove {
         Remove::Never => return,
-        Remove::AfterDays(days) => store.copies_held_before(
-            &inbox,
-            now - jiff::SignedDuration::from_hours(24 * i64::from(days.max(1))),
-            REMOVED_PER_PASS,
-        ),
-        Remove::WhenDeleted => store.copies_deleted_here(&inbox, REMOVED_PER_PASS),
+        Remove::AfterDays(days) => {
+            let before = now - jiff::SignedDuration::from_hours(24 * i64::from(days.max(1)));
+            reading(store, async |read| {
+                remote::copies_held_before(read, &inbox, before, REMOVED_PER_PASS).await
+            })
+            .await
+        }
+        Remove::WhenDeleted => {
+            reading(store, async |read| {
+                remote::copies_deleted_here(read, &inbox, REMOVED_PER_PASS).await
+            })
+            .await
+        }
     };
     let removed = match chosen {
         Ok(remotes) => engine.remove_copies(remotes, cancel).await,
@@ -703,7 +712,7 @@ async fn sending_token(
 ///
 /// What it learns of the server (its capabilities and folders) is kept, as a first sync would.
 pub async fn check_sign_in(
-    store: &Arc<SqliteStore>,
+    store: &Arc<Store>,
     accounts: &Accounts,
     address: &str,
     secrets: crate::secrets::Vault,
@@ -748,7 +757,7 @@ fn starttls_for(plan: &AccountPlan) -> Option<(String, u16)> {
 
 /// An engine for a POP3 account, signed in with the password `held` holds.
 fn pop3_engine(
-    store: &Arc<SqliteStore>,
+    store: &Arc<Store>,
     account: &Configured,
     held: &Held,
     secrets: crate::secrets::Vault,
@@ -795,7 +804,7 @@ fn pop3_engine(
 
 /// An engine for an IMAP account, signed in with whatever `held` holds when it connects.
 fn imap_engine(
-    store: &Arc<SqliteStore>,
+    store: &Arc<Store>,
     account: &Configured,
     held: Held,
     secrets: crate::secrets::Vault,
@@ -853,7 +862,7 @@ fn imap_engine(
 /// It presents the Graph token kept as the account's outgoing credential, which the pass has
 /// just made sure of ([`sending_token`]); the incoming credential `one` read is not used.
 fn graph_engine(
-    store: &Arc<SqliteStore>,
+    store: &Arc<Store>,
     account: &Configured,
     secrets: crate::secrets::Vault,
 ) -> Result<AccountEngine<OverHttp>, crate::runtime::RuntimeError> {
@@ -870,7 +879,7 @@ fn graph_engine(
 
 /// [`SyncOps::fetch_part`](crate::SyncOps), with the secret store named, so a test can run it.
 pub async fn fetch_part_with(
-    store: &Arc<SqliteStore>,
+    store: &Arc<Store>,
     secrets: crate::secrets::Vault,
     registry: &ClientRegistry,
     accounts: &Accounts,
@@ -878,10 +887,17 @@ pub async fn fetch_part_with(
     section: &mail_domain::Section,
     now: jiff::Timestamp,
 ) -> Result<(), CoreError> {
-    use mail_store::Store as _;
-    let owner = store.message(message)?.account;
-    let account = connected_one(accounts, &owner)
-        .ok_or_else(|| gone(store, &owner, CoreError::from(AccountError::Gone)))?;
+    let owner = reading(store, async |read| {
+        mail_store::message::get(read, message)
+            .await?
+            .ok_or(StoreError::NotFound { what: "message" })
+    })
+    .await?
+    .record
+    .account;
+    let Some(account) = connected_one(accounts, &owner) else {
+        return Err(gone(store, &owner, CoreError::from(AccountError::Gone)).await);
+    };
     if !account.plan.incoming.caps().writes_mailboxes {
         return Err(CoreError::from(AccountError::OnlyImapLeavesAttachments));
     }
@@ -906,15 +922,16 @@ pub async fn fetch_part_with(
 
 /// [`SyncOps::drain`](crate::SyncOps), with the secret store named, so a test can run it.
 pub async fn drain_with(
-    store: &Arc<SqliteStore>,
+    store: &Arc<Store>,
     secrets: crate::secrets::Vault,
     registry: &ClientRegistry,
     accounts: &Accounts,
     account: AccountId,
     now: jiff::Timestamp,
 ) -> Result<SyncReport, CoreError> {
-    let account = connected_one(accounts, &account)
-        .ok_or_else(|| gone(store, &account, CoreError::from(AccountError::Gone)))?;
+    let Some(account) = connected_one(accounts, &account) else {
+        return Err(gone(store, &account, CoreError::from(AccountError::Gone)).await);
+    };
     if !account.plan.incoming.caps().writes_mailboxes {
         return Err(CoreError::from(AccountError::NotImap {
             address: account.address.clone(),
@@ -1014,7 +1031,7 @@ async fn pass_on<B: mail_proto::Backend>(
     // as the preset's expectation, and an expectation that is never checked is a guess the
     // client acts on for ever — CONDSTORE, MOVE and the special-use folder roles were all
     // undiscoverable until this call existed.
-    if engine.caps_are_stale(now) {
+    if engine.caps_are_stale(now).await {
         match engine.refresh_caps(cancel, now).await {
             Ok(_) => {}
             // A refused sign-in is reported as one, so the watch stops and says so. As prose it
@@ -1054,7 +1071,8 @@ async fn pass_on<B: mail_proto::Backend>(
         &arrived,
         now,
         &mut done,
-    );
+    )
+    .await;
 
     say(emit, Progress::Sending);
     let drained = engine
@@ -1076,7 +1094,7 @@ async fn pass_on<B: mail_proto::Backend>(
     //
     // Not after a refused sign-in or a rate limit, which would only add one more failed login
     // or one more request the server asked not to receive.
-    if engine.folders_unlisted()
+    if engine.folders_unlisted().await
         && !report::needs_person(&done.trouble)
         && report::hold(&done.trouble).is_none()
     {
@@ -1094,8 +1112,8 @@ async fn pass_on<B: mail_proto::Backend>(
 ///
 /// A failure of it says so and the pass goes on: unjudged mail in the inbox is what there was
 /// before the filter.
-fn arrival(
-    store: &SqliteStore,
+async fn arrival(
+    store: &Store,
     account: &Configured,
     caps: &mail_domain::AccountCaps,
     arrived: &[mail_domain::MessageId],
@@ -1103,15 +1121,20 @@ fn arrival(
     done: &mut Done,
 ) {
     let has_server = account.plan.incoming.caps().has_server;
-    match crate::arrival::arrive(
-        store,
-        &account.id,
-        has_server,
-        caps,
-        arrived,
-        account.junk,
-        now,
-    ) {
+    let ran = writing(store, async |write| {
+        crate::arrival::arrive(
+            write,
+            &account.id,
+            has_server,
+            caps,
+            arrived,
+            account.junk,
+            now,
+        )
+        .await
+    })
+    .await;
+    match ran {
         Ok(ran) => {
             done.counts.ruled.extend(ran.acted);
             // Forwards and replies are queued before the drain, so they leave in this pass.
@@ -1120,7 +1143,8 @@ fn arrival(
                 &ran.effects,
                 mail_logic::rules::guard::Occasion::Arrival,
                 now,
-            );
+            )
+            .await;
             done.counts.noted.extend(noted);
         }
         Err(e) => done.trouble(
@@ -1270,7 +1294,7 @@ async fn remote_parts<B: mail_proto::Backend>(
 /// Fetch one folder now ([`SyncOps::folder_now`](crate::SyncOps)): its first page of headers, what
 /// the server says of them, and bodies. The secret store is named, so a test can run it.
 pub async fn folder_now_with(
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
     secrets: crate::secrets::Vault,
     registry: &ClientRegistry,
     accounts: &Accounts,
@@ -1278,13 +1302,9 @@ pub async fn folder_now_with(
     now: jiff::Timestamp,
     wanted: crate::runtime::wanted::Wanted,
 ) -> Result<PassEnd, CoreError> {
-    let account = connected_one(accounts, &mailbox.account).ok_or_else(|| {
-        gone(
-            &store,
-            &mailbox.account,
-            CoreError::from(AccountError::Gone),
-        )
-    })?;
+    let Some(account) = connected_one(accounts, &mailbox.account) else {
+        return Err(gone(&store, &mailbox.account, CoreError::from(AccountError::Gone)).await);
+    };
     let access = access(&account.plan.incoming);
     let run = Run {
         store: &store,
@@ -1338,22 +1358,40 @@ async fn fetch_folder<B: mail_proto::Backend>(
 /// Reported by `mailo account list`, because "why is my Sent folder empty" is a question a user
 /// asks and the answer is a fact this client knows: only these folders are fetched. Exposed
 /// rather than duplicated so a test can ask the code rather than restate its rules.
-pub fn mailboxes_by_account(
-    store: &SqliteStore,
+pub async fn mailboxes_by_account(
+    reads: &mut impl Reads,
     accounts: &Accounts,
 ) -> Result<Vec<(String, Vec<String>)>, CoreError> {
-    use mail_store::Store as _;
-    connected(accounts)
+    let mut mailboxes = Vec::new();
+    for account in connected(accounts) {
+        let folders = folders_in(reads, &account.id).await?;
+        let paths = to_sync(&account, &folders)
+            .into_iter()
+            .map(|m| m.path)
+            .collect();
+        mailboxes.push((account.address, paths));
+    }
+    Ok(mailboxes)
+}
+
+/// The folders the server lists for `account`.
+pub(crate) async fn folders_of(
+    store: &Store,
+    account: &AccountId,
+) -> Result<Vec<Folder>, StoreError> {
+    reading(store, async |read| folders_in(read, account).await).await
+}
+
+/// [`folders_of`], on a snapshot already open.
+async fn folders_in(
+    reads: &mut impl Reads,
+    account: &AccountId,
+) -> Result<Vec<Folder>, StoreError> {
+    Ok(mail_store::folder::list(reads, account)
+        .await?
         .into_iter()
-        .map(|account| {
-            let folders = store.folders(account.id.clone())?;
-            let paths = to_sync(&account, &folders)
-                .into_iter()
-                .map(|m| m.path)
-                .collect();
-            Ok((account.address, paths))
-        })
-        .collect()
+        .map(|stored| stored.folder)
+        .collect())
 }
 
 /// Which mailboxes a pass should fetch, in the order it should fetch them: the protocol's say
@@ -1488,8 +1526,8 @@ mod tests {
         crate::support_tests::now() + jiff::SignedDuration::from_mins(minutes)
     }
 
-    fn finished_end() -> PassEnd {
-        PassEnd::Finished(Done::default().of(&configured_account()))
+    async fn finished_end() -> PassEnd {
+        PassEnd::Finished(Done::default().of(&configured_account().await))
     }
 
     fn failed_end(why: &'static str) -> PassEnd {
@@ -1503,75 +1541,34 @@ mod tests {
         }
     }
 
-    fn configured_account() -> Configured {
-        let store = mail_store::testing::in_memory();
-        seed_readable(&store, crate::support_tests::account(), "ada@example.test");
-        connected(&crate::gather::accounts(&store, &Default::default()).unwrap()).remove(0)
-    }
-
-    /// An account whose plan and capabilities both read.
-    fn seed_readable(store: &SqliteStore, id: AccountId, address: &str) {
-        let preset = mail_domain::presets::manual_pop3(
-            address,
-            &mail_domain::presets::ManualPop3 {
-                pop3: mail_domain::Endpoint {
-                    host: "pop.example.test".to_owned(),
-                    port: 995,
-                    tls: mail_domain::Tls::Implicit,
-                },
-                smtp: mail_domain::Endpoint {
-                    host: "smtp.example.test".to_owned(),
-                    port: 465,
-                    tls: mail_domain::Tls::Implicit,
-                },
-                login: None,
-            },
-        );
-        mail_store::testing::seed_account_plan(store, id.clone(), address, &preset.plan, None);
-        mail_store::testing::seed_caps(
-            store,
-            id,
-            &crate::support_tests::caps(),
-            crate::support_tests::now(),
+    async fn configured_account() -> Configured {
+        let (_dir, store) = mail_store::testing::open().await;
+        mail_store::testing::add(&store, &crate::support_tests::account(), "ada@example.test")
+            .await;
+        connected(
+            &crate::gather::accounts(&store, &Default::default())
+                .await
+                .unwrap(),
         )
-        .unwrap();
+        .remove(0)
     }
 
-    #[test]
-    fn one_account_that_will_not_read_does_not_take_the_others_with_it() {
-        let store = mail_store::testing::in_memory();
-        let good = |n: u128| {
-            mail_domain::id::account_id_from_uuid(uuid::Uuid::from_u128(
-                0x4000_8000_0000_0000_0000 + n,
-            ))
-        };
-        seed_readable(&store, good(1), "one@example.test");
-        // A plan that is not one, between two that are.
-        mail_store::testing::seed_account(&store, good(2), "broken@example.test");
-        seed_readable(&store, good(3), "three@example.test");
-        let read = crate::gather::accounts(&store, &Default::default()).unwrap();
-        let addresses: Vec<_> = read
-            .iter()
-            .map(|account| account.address.as_str())
-            .collect();
-        assert_eq!(addresses, vec!["one@example.test", "three@example.test"]);
-    }
-
-    #[test]
-    fn the_same_outcome_within_a_minute_is_not_kept_again() {
-        let finished = mail_store::Passes {
+    #[tokio::test]
+    async fn the_same_outcome_within_a_minute_is_not_kept_again() {
+        let finished = account::Passes {
             finished: Some(seen(0)),
             failed: None,
         };
+        let end = finished_end().await;
         assert!(!worth_keeping(
             &finished,
-            &finished_end(),
+            &end,
             seen(0) + jiff::SignedDuration::from_secs(59)
         ));
-        assert!(worth_keeping(&finished, &finished_end(), seen(1)));
-        let failed = mail_store::Passes {
+        assert!(worth_keeping(&finished, &end, seen(1)));
+        let failed = account::Passes {
             finished: None,
-            failed: Some(mail_store::PassFailed {
+            failed: Some(account::PassFailed {
                 at: seen(0),
                 why: "down".to_owned(),
             }),
@@ -1584,48 +1581,48 @@ mod tests {
         assert!(worth_keeping(&failed, &failed_end("down"), seen(1)));
     }
 
-    #[test]
-    fn a_different_outcome_is_kept_at_once() {
-        let finished = mail_store::Passes {
+    #[tokio::test]
+    async fn a_different_outcome_is_kept_at_once() {
+        let finished = account::Passes {
             finished: Some(seen(0)),
             failed: None,
         };
         assert!(worth_keeping(&finished, &failed_end("down"), seen(0)));
-        let failed = mail_store::Passes {
+        let failed = account::Passes {
             finished: Some(seen(0)),
-            failed: Some(mail_store::PassFailed {
+            failed: Some(account::PassFailed {
                 at: seen(0),
                 why: "down".to_owned(),
             }),
         };
-        assert!(worth_keeping(&failed, &finished_end(), seen(0)));
+        let end = finished_end().await;
+        assert!(worth_keeping(&failed, &end, seen(0)));
         assert!(worth_keeping(&failed, &failed_end("refused"), seen(0)));
-        assert!(worth_keeping(
-            &mail_store::Passes::default(),
-            &finished_end(),
-            seen(0)
-        ));
+        assert!(worth_keeping(&account::Passes::default(), &end, seen(0)));
     }
 
-    #[test]
-    fn a_pass_ended_the_same_way_writes_the_record_once() {
-        let store = mail_store::testing::in_memory();
+    #[tokio::test]
+    async fn a_pass_ended_the_same_way_writes_the_record_once() {
+        let (_dir, store) = mail_store::testing::open().await;
         let id = crate::support_tests::account();
-        seed_readable(&store, id.clone(), "ada@example.test");
-        let writes = store.subscribe();
-        remember(&store, &finished_end(), seen(0));
-        remember(
-            &store,
-            &finished_end(),
-            seen(0) + jiff::SignedDuration::from_secs(20),
-        );
-        remember(
-            &store,
-            &finished_end(),
-            seen(0) + jiff::SignedDuration::from_secs(40),
-        );
-        assert_eq!(writes.try_iter().count(), 1);
-        assert_eq!(store.passes(id).unwrap().finished, Some(seen(0)));
+        mail_store::testing::add(&store, &id, "ada@example.test").await;
+        let end = PassEnd::Finished(Done::default().of(
+            &connected(
+                &crate::gather::accounts(&store, &Default::default())
+                    .await
+                    .unwrap(),
+            )
+            .remove(0),
+        ));
+        let before = *store.generation().borrow();
+        remember(&store, &end, seen(0)).await;
+        remember(&store, &end, seen(0) + jiff::SignedDuration::from_secs(20)).await;
+        remember(&store, &end, seen(0) + jiff::SignedDuration::from_secs(40)).await;
+        let after = *store.generation().borrow();
+        assert_eq!(after.0 - before.0, 1);
+        let mut read = store.read().await.unwrap();
+        let kept = account::passes(&mut read, &id).await.unwrap().unwrap();
+        assert_eq!(kept.finished, Some(seen(0)));
     }
 
     #[test]

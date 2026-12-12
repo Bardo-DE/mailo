@@ -11,9 +11,20 @@ use mail_domain::{Filter, LabelId, RemoteRef};
 use mail_proto::jmap::{CORE, MAIL, QueryPage};
 use mail_proto::search::Asked;
 use mail_proto::search::jmap::{JmapCtx, query, translate};
-use mail_store::Store;
+use mail_store::{message, remote};
 
 impl JmapEngine {
+    /// Which of `found` are held here, and the message each is.
+    async fn held_at(
+        &self,
+        found: &[RemoteRef],
+    ) -> Result<Vec<(RemoteRef, mail_domain::MessageId)>, RuntimeError> {
+        Ok(crate::runtime::pass::reading(&self.store, async |read| {
+            remote::held_at(read, &self.account, found).await
+        })
+        .await?)
+    }
+
     /// Search the server for `filter`, and keep what it finds here.
     ///
     /// `labels` is every label this client knows on the account, by name: on JMAP a label is a
@@ -69,7 +80,7 @@ impl JmapEngine {
                 email_id: id.clone(),
             })
             .collect();
-        let held = self.store.held_at(self.account.clone(), &found)?;
+        let held = self.held_at(&found).await?;
         let wanted: Vec<RemoteRef> = found
             .iter()
             .filter(|r| !held.iter().any(|(h, _)| h == *r))
@@ -85,8 +96,10 @@ impl JmapEngine {
             Whole::Never,
         )
         .await?;
-        self.store
-            .mark_found(self.account.clone(), &report.arrived, now)?;
+        crate::runtime::pass::writing(&self.store, async |write| {
+            message::mark_found(write, &self.account, &report.arrived, now).await
+        })
+        .await?;
         let mut hits = ServerHits {
             fetched: report.arrived.len(),
             more: page
@@ -95,8 +108,8 @@ impl JmapEngine {
             ..ServerHits::default()
         };
         hits.hold(
-            self.store
-                .held_at(self.account.clone(), &found)?
+            self.held_at(&found)
+                .await?
                 .into_iter()
                 .map(|(_, id)| id),
         );

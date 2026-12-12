@@ -10,7 +10,7 @@
 //! the body as opening any headers-only message does.
 //!
 //! What was held already is not fetched again, and a message new to this computer is marked
-//! ([`mail_store::Store::mark_found`]) so the list can say where it came from.
+//! ([`mail_store::message::mark_found`]) so the list can say where it came from.
 
 pub use mail_proto::search::{Searched, ServerHits, Unsaid};
 

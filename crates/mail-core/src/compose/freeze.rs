@@ -29,7 +29,7 @@ use mail_domain::{
     RemoteIntent, Resolve, Row, SendState, ThreadId, Unplaced,
 };
 use mail_logic::protection::Ask;
-use mail_store::SqliteStore;
+use mail_store::Reads;
 
 /// What a send is decided over.
 #[derive(Debug)]
@@ -105,8 +105,8 @@ impl Keys {
 ///
 /// Every refusal is here, before the draft is touched: both schemes asked at once, no key of the
 /// sender's own, a recipient with nothing to be encrypted to, blind recipients under encryption.
-pub fn keys(
-    store: &SqliteStore,
+pub async fn keys(
+    reads: &mut impl Reads,
     secrets: &crate::secrets::Vault,
     ask: Ask<'_>,
     snapshot: &Snapshot,
@@ -116,8 +116,8 @@ pub fn keys(
         draft, identity, ..
     } = snapshot;
     // S/MIME first, as asking both is refused by it before OpenPGP seals anything.
-    let smime = Smime::keyed(store, secrets, ask, draft, identity, now)?;
-    let pgp = OpenPgp::keyed(store, secrets, ask, draft, identity, now)?;
+    let smime = Smime::keyed(reads, secrets, ask, draft, identity, now).await?;
+    let pgp = OpenPgp::keyed(reads, secrets, ask, draft, identity, now).await?;
     Ok(Keys { pgp, smime })
 }
 

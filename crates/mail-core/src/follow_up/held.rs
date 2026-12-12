@@ -1,74 +1,93 @@
-//! A composer's reminder, held in `follow_up_held` (migration 0027) until its message has left.
+//! A composer's reminder, held until its message has left.
 
 use crate::error::{CoreError, Logged};
 use crate::message::MessageError;
 use jiff::Timestamp;
 use mail_domain::{Draft, DraftId, SendState, ThreadId};
-use mail_store::{SqliteStore, Store};
+use mail_store::{Reads, Store, StoreError, Write};
 
 /// A composer's reminder, waiting for its message to leave.
-pub use mail_store::FollowUpHold as Held;
+pub use mail_store::draft::Held;
 
 /// Hold a reminder for `draft`, which has just been queued as `raw` to leave at `set`, replacing
-/// whatever it held before. A draft that asked for none lets any earlier one go.
-pub fn after_queue(
-    store: &SqliteStore,
+/// whatever it held before. A draft that asked for none lets any earlier one go. One transaction
+/// of its own.
+pub async fn after_queue(
+    store: &Store,
     draft: &Draft,
     raw: &[u8],
     at: Option<Timestamp>,
     set: Timestamp,
 ) -> Result<(), CoreError> {
-    release(store, draft.id)?;
-    let Some(at) = at else {
-        return Ok(());
+    let held = match at {
+        Some(at) => {
+            let parsed = mail_domain::mime::parse(raw)?;
+            let message_id = parsed
+                .rfc_message_id
+                .ok_or(CoreError::from(MessageError::NoMessageId))?;
+            Some((at, message_id))
+        }
+        None => None,
     };
-    let parsed = mail_domain::mime::parse(raw)?;
-    let message_id = parsed
-        .rfc_message_id
-        .ok_or(CoreError::from(MessageError::NoMessageId))?;
-    let thread = draft
-        .in_reply_to
-        .and_then(|parent| store.message(parent).or_log("a message could not be read"))
-        .map(|parent| parent.thread);
-    hold(
-        store,
-        &Held {
-            draft: draft.id,
-            account: draft.account.clone(),
-            message_id,
-            thread,
-            at,
-            set,
-        },
-    )
+    let mut write = store.write().await?;
+    release(&mut write, draft.id).await?;
+    if let Some((at, message_id)) = held {
+        let thread = match draft.in_reply_to {
+            Some(parent) => crate::read::message(&mut write, parent)
+                .await
+                .or_log("a message could not be read")
+                .flatten()
+                .map(|parent| parent.thread),
+            None => None,
+        };
+        hold(
+            &mut write,
+            &Held {
+                draft: draft.id,
+                account: draft.account.clone(),
+                message_id,
+                thread,
+                at,
+                set,
+            },
+        )
+        .await?;
+    }
+    write.commit().await?;
+    Ok(())
 }
 
 /// Keep `held` until its message has left.
-pub fn hold(store: &SqliteStore, held: &Held) -> Result<(), CoreError> {
-    store.hold_follow_up(held).map_err(CoreError::from)
+pub async fn hold(write: &mut Write, held: &Held) -> Result<(), StoreError> {
+    mail_store::draft::hold(write, held).await
 }
 
 /// Let a draft's held reminder go: its send was taken back, or sent again without one.
-pub fn release(store: &SqliteStore, draft: DraftId) -> Result<(), CoreError> {
-    store.release_follow_up(draft).map_err(CoreError::from)
+pub async fn release(write: &mut Write, draft: DraftId) -> Result<(), StoreError> {
+    mail_store::draft::release(write, draft).await.map(|_| ())
 }
 
-/// Every held reminder. A row that does not read back is skipped: it is a reminder, not mail.
-pub fn held(store: &SqliteStore) -> Vec<Held> {
-    store
-        .follow_up_holds()
+/// Every held reminder. What cannot be read is logged and lists nothing.
+pub async fn held(reads: &mut impl Reads) -> Vec<Held> {
+    mail_store::draft::held(reads)
+        .await
         .or_log_default("the held reminders could not be read")
 }
 
 /// The conversation a held reminder now belongs on, once its message has left: the one its sent
 /// copy landed in, or for a reply, the one it answers once the outbox has sent it.
-pub(super) fn landed(store: &SqliteStore, held: &Held) -> Option<ThreadId> {
-    if let Ok(Some(thread)) = store.thread_by_rfc_id(held.account.clone(), &held.message_id) {
-        return Some(thread);
+pub(super) async fn landed(
+    reads: &mut impl Reads,
+    held: &Held,
+) -> Result<Option<ThreadId>, StoreError> {
+    if let Some(thread) =
+        mail_store::message::thread_by_rfc_id(reads, &held.account, &held.message_id).await?
+    {
+        return Ok(Some(thread));
     }
     let sent = matches!(
-        store.draft(held.draft).map(|draft| draft.state),
-        Ok(SendState::Sent { .. })
+        crate::read::draft(reads, held.draft).await?.map(|draft| draft.state),
+        Some(SendState::Sent { .. })
     );
-    held.thread.filter(|_| sent)
+    Ok(held.thread.filter(|_| sent))
 }

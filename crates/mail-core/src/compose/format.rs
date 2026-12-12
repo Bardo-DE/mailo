@@ -3,7 +3,7 @@
 use crate::error::Logged;
 use mail_domain::MessageId;
 use mail_logic::compose::Written;
-use mail_store::{SqliteStore, Store};
+use mail_store::Reads;
 
 /// What `message` was written as, read from its stored bytes. `None` when that cannot be said
 /// here: the message is gone, its body has not been fetched, or its bytes do not parse. A caller
@@ -11,14 +11,13 @@ use mail_store::{SqliteStore, Store};
 ///
 /// The bytes rather than the text stored beside them, because the stored text is there for every
 /// message, rich or plain, and only the parse says whether there was an HTML part.
-pub fn written_as(store: &SqliteStore, message: MessageId) -> Option<Written> {
-    let original = store
-        .message(message)
+pub async fn written_as(reads: &mut impl Reads, message: MessageId) -> Option<Written> {
+    let original = super::message_of(reads, message)
+        .await
         .or_log("the message a reply answers could not be read")?;
     let raw = original.body.raw()?;
-    let bytes = store
-        .blobs()
-        .get(raw)
+    let bytes = super::bytes_of(reads, &raw)
+        .await
         .or_log("the message a reply answers has no bytes here")?;
     // Bytes that do not parse say nothing about their format, and the reply is written as a new
     // message would be.

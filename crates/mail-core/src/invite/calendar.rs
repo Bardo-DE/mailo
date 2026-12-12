@@ -21,22 +21,25 @@ use mail_accounts::calendar::Followed;
 use mail_domain::pim::ical::{self, PartStat, Standing};
 use mail_domain::pim::{Me, When};
 use mail_domain::{Attendance, EmailAddress, MessageId};
-use mail_store::{SqliteStore, Store};
+use crate::compose::message_of;
+use mail_store::Reads;
 
 /// The event `message` holds, as a store takes it. With `attendance`, the reader's own line in
 /// it says that answer; without, the invitation is as it was sent.
 ///
 /// A time written without a zone is placed in `zone`, the reader's: a store keeps instants.
 /// [`InviteError::NoTimeToKeep`] when the event has no time at all.
-pub fn event_of(
-    store: &SqliteStore,
+pub async fn event_of(
+    reads: &mut impl Reads,
     message: MessageId,
     attendance: Option<Attendance>,
     zone: &TimeZone,
 ) -> Result<Event, CoreError> {
-    let original = store.message(message)?;
-    let bytes = raw_of(store, &original)?.ok_or(CoreError::from(MessageError::NotDownloaded))?;
-    let me = super::own(store, original.account);
+    let original = message_of(reads, message).await?;
+    let bytes = raw_of(reads, &original)
+        .await?
+        .ok_or(CoreError::from(MessageError::NotDownloaded))?;
+    let me = super::own(reads, original.account).await;
     event_in(&bytes, &me, attendance, zone)
 }
 

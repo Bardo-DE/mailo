@@ -8,13 +8,42 @@
 //! same undo.
 
 use crate::error::Logged;
+use crate::write::CommitError;
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::*;
 use mail_logic::accounts::Accounts;
 use mail_logic::act::{Act, ActSnapshot, TakeBackSnapshot, Waiting};
 use mail_logic::undo::Undo;
-use mail_store::{SqliteStore, Store};
+use mail_store::{Reads, Store, StoreError, Write};
+
+/// What a refused commit leaves of it for the caller's transaction: the store's own error, or, for
+/// a commit that names nothing the server holds or was decided over what has changed, a refusal
+/// that makes the caller drop its transaction rather than commit what was written before it.
+pub(crate) fn refused(error: CommitError) -> StoreError {
+    match error {
+        CommitError::Store(error) => error,
+        other => StoreError::Conflict {
+            why: other.to_string(),
+        },
+    }
+}
+
+/// Make `change` in a write of its own, which is committed when `change` succeeds. `None`, with
+/// the reason logged, when the write could not be made or kept.
+pub(crate) async fn written<T>(
+    store: &Store,
+    what: &str,
+    change: impl AsyncFnOnce(&mut Write) -> Result<T, StoreError>,
+) -> Option<T> {
+    let made = async {
+        let mut write = store.write().await?;
+        let made = change(&mut write).await?;
+        write.commit().await?;
+        Ok::<_, StoreError>(made)
+    };
+    made.await.or_log(what)
+}
 
 /// Take back one operation: its inverse, written like any other patch, and the reverse queued
 /// for the server when the operation had told it anything.
@@ -31,115 +60,126 @@ use mail_store::{SqliteStore, Store};
 /// close for a move a sync is already sending, the window's own or `mailo watch`'s: it still
 /// reaches the server, and its confirmation then settles an entry that is no longer here. The
 /// message is back here and filed there, and the next sync shows it filed.
-pub fn take_back(store: &SqliteStore, entry: &Undo) -> bool {
-    take_back_with(store, &crate::gather::acting_accounts(store), entry)
+pub async fn take_back(store: &Store, entry: &Undo) -> bool {
+    let accounts = crate::gather::acting_accounts_of(store).await;
+    written(store, "an undo could not be applied", async |write| {
+        take_back_with(write, &accounts, entry).await
+    })
+    .await
+    // an undo that could not be written (said above) is not taken back
+    .unwrap_or_default()
 }
 
-/// [`take_back`], over accounts already read.
-pub fn take_back_with(store: &SqliteStore, accounts: &Accounts, entry: &Undo) -> bool {
-    store
-        .within(|| {
-            // The whole queue, not only what is due: a later operation waiting out a retry or a
-            // credential is later all the same. One that cannot be read counts as none waiting.
-            let waiting: Vec<Waiting> = store
-                .outbox_due(entry.account.clone(), queue_horizon())
-                .or_log("the outbox could not be read to take an operation back")
-                // An outbox that cannot be read (said above) counts as nothing waiting.
-                .unwrap_or_default()
-                .into_iter()
-                .map(|queued| Waiting {
-                    id: queued.id,
-                    op: queued.op,
-                    undo: queued.undo,
-                    forward: queued.forward,
-                    attempts: queued.attempts,
-                })
-                .collect();
-            let snapshot = TakeBackSnapshot {
-                accounts,
-                waiting: &waiting,
-                junk_label: crate::gather::junk_label(store, &entry.account),
-            };
-            let commit = mail_logic::act::take_back(&snapshot, entry, Timestamp::now())?;
-            store
-                .commit(&commit)
-                .or_log("an undo could not be applied")
-                .map(|_| ())
-        })
-        .or_log("an undo could not be applied")
-        .flatten()
-        .is_some()
+/// [`take_back`], over accounts already read, in the transaction the caller holds. The caller
+/// commits it, or drops it to write nothing.
+pub async fn take_back_with(
+    write: &mut Write,
+    accounts: &Accounts,
+    entry: &Undo,
+) -> Result<bool, StoreError> {
+    // The whole queue, not only what is due: a later operation waiting out a retry or a
+    // credential is later all the same.
+    let waiting: Vec<Waiting> =
+        mail_store::outbox::due(write, &entry.account, queue_horizon())
+            .await?
+            .into_iter()
+            .map(|queued| Waiting {
+                id: queued.id,
+                op: queued.op,
+                undo: queued.undo,
+                forward: queued.forward,
+                attempts: queued.attempts,
+            })
+            .collect();
+    let snapshot = TakeBackSnapshot {
+        accounts,
+        waiting: &waiting,
+        junk_label: crate::gather::junk_label(write, &entry.account).await?,
+    };
+    let Some(commit) = mail_logic::act::take_back(&snapshot, entry, Timestamp::now()) else {
+        return Ok(false);
+    };
+    crate::write::commit(write, &commit).await.map_err(refused)?;
+    Ok(true)
 }
 
-/// A moment after every queued entry's next attempt, so that `outbox_due` lists the whole queue.
+/// A moment after every queued entry's next attempt, so that `outbox::due` lists the whole queue.
 ///
 /// `Timestamp::MAX` is in year 9999 (four digits), so as the fixed-width text the store compares
 /// it still sorts after every real time.
-fn queue_horizon() -> jiff::Timestamp {
-    jiff::Timestamp::MAX
+fn queue_horizon() -> Timestamp {
+    Timestamp::MAX
 }
 
 /// What the server was last seen to support, or, before the first sync, nothing: a change is
-/// then made here alone and the server hears nothing, rather than hearing a guess.
-pub fn caps_here(store: &SqliteStore, account: AccountId, now: jiff::Timestamp) -> AccountCaps {
-    crate::sync::caps_of(store, account).unwrap_or_else(|| mail_logic::act::local_caps(now))
+/// then made here alone and the server hears nothing, rather than hearing a guess. A
+/// capability that cannot be read is the same.
+pub async fn caps_here(reads: &mut impl Reads, account: &AccountId, now: Timestamp) -> AccountCaps {
+    mail_store::account::caps(reads, account)
+        .await
+        .or_log("the account's capabilities could not be read")
+        .flatten()
+        .unwrap_or_else(|| mail_logic::act::local_caps(now))
 }
 
 /// Apply one resolved operation: locally, and to the server when it has a server half.
 ///
 /// Returns what it takes to undo it, which the caller keeps to take it back.
-pub fn perform(store: &SqliteStore, thread: ThreadId, op: Op) -> Option<Undo> {
-    perform_on(store, thread, Target::Threads(vec![thread]), op)
+pub async fn perform(store: &Store, thread: ThreadId, op: Op) -> Option<Undo> {
+    perform_on(store, thread, Target::Threads(vec![thread]), op).await
 }
 
 /// [`perform`], on `target` within `thread`: the conversation whole, or some of its messages,
 /// as opening one message of a list of single messages reads that message and not the rest.
-pub fn perform_on(store: &SqliteStore, thread: ThreadId, target: Target, op: Op) -> Option<Undo> {
-    perform_with(
-        store,
-        &crate::gather::acting_accounts(store),
-        thread,
-        target,
-        op,
-    )
+pub async fn perform_on(store: &Store, thread: ThreadId, target: Target, op: Op) -> Option<Undo> {
+    let accounts = crate::gather::acting_accounts_of(store).await;
+    written(store, "an operation could not be applied", async |write| {
+        perform_with(write, &accounts, thread, target, op).await
+    })
+    .await
+    .flatten()
 }
 
-/// [`perform_on`], over accounts already read: for many operations in a row.
+/// [`perform_on`], over accounts already read, in the transaction the caller holds: for many
+/// operations in a row. The caller commits it, or drops it to write nothing.
 ///
 /// The conversation is read, the operation decided ([`mail_logic::act::act`]) and written in one
 /// go, so a message that arrives meanwhile is not missed. The server's half is queued with it:
 /// an operation the server cannot be told is not done here either, and nothing is left half
-/// written, as a folder that cannot be queued is not made (`folder::apply`).
-pub fn perform_with(
-    store: &SqliteStore,
+/// written, as a folder that cannot be queued is not made (`folder::apply`). That refusal is a
+/// [`StoreError::Conflict`], and the caller drops the transaction on it.
+pub async fn perform_with(
+    write: &mut Write,
     accounts: &Accounts,
     thread: ThreadId,
     target: Target,
     op: Op,
-) -> Option<Undo> {
-    store
-        .within(|| {
-            let acted = decide(store, accounts, thread, target, op)?;
-            store
-                .commit(&acted.commit)
-                .or_log("an operation could not be applied")?;
-            Some(acted.undo)
-        })
-        .or_log("an operation could not be applied")
-        .flatten()
+) -> Result<Option<Undo>, StoreError> {
+    let Some(acted) = decide(write, accounts, thread, target, op).await? else {
+        return Ok(None);
+    };
+    crate::write::commit(write, &acted.commit)
+        .await
+        .map_err(refused)?;
+    Ok(Some(acted.undo))
 }
 
-/// One operation on `thread`, decided over the store as it is now.
-fn decide(
-    store: &SqliteStore,
+/// One operation on `thread`, decided over the store as it stands in the caller's transaction.
+async fn decide(
+    reads: &mut impl Reads,
     accounts: &Accounts,
     thread: ThreadId,
     target: Target,
     op: Op,
-) -> Option<mail_logic::act::Acted> {
-    let view = crate::gather::thread_view(store, thread)?;
-    let account = view.messages.first().map(|m| m.account.clone())?;
-    let junk_labels: Vec<_> = crate::gather::junk_label(store, &account)
+) -> Result<Option<mail_logic::act::Acted>, StoreError> {
+    let Some(view) = crate::gather::thread_view(reads, thread).await? else {
+        return Ok(None);
+    };
+    let Some(account) = view.messages.first().map(|m| m.account.clone()) else {
+        return Ok(None);
+    };
+    let junk_labels: Vec<_> = crate::gather::junk_label(reads, &account)
+        .await?
         .map(|label| (account, label))
         .into_iter()
         .collect();
@@ -149,7 +189,10 @@ fn decide(
         accounts,
         junk_labels: &junk_labels,
     };
-    mail_logic::act::act(&snapshot, &[Act { thread, target, op }], Timestamp::now()).pop()
+    Ok(
+        mail_logic::act::act(&snapshot, &[Act { thread, target, op }], Timestamp::now())
+            .pop(),
+    )
 }
 
 /// Delete forever what `thread` holds in Trash or Spam, here and on the server. Returns the
@@ -157,49 +200,53 @@ fn decide(
 ///
 /// The deletion is queued while the store still knows where each message is, and the messages
 /// removed in the same commit (`Resolve::BeforeForward`); nothing is returned to undo it.
-pub fn destroy(store: &SqliteStore, thread: ThreadId) -> Option<Vec<MessageId>> {
-    destroy_target(store, thread, Target::Threads(vec![thread]))
+pub async fn destroy(
+    write: &mut Write,
+    thread: ThreadId,
+) -> Result<Option<Vec<MessageId>>, StoreError> {
+    destroy_target(write, thread, Target::Threads(vec![thread])).await
 }
 
 /// [`destroy`], for `messages` of `thread` alone: those of them in Trash or Spam are deleted
 /// forever, and the rest of the conversation stays. What erasing Trash and Spam by themselves
 /// uses ([`crate::erase`]), which picks messages by how long each has been there.
-pub fn destroy_messages(
-    store: &SqliteStore,
+pub async fn destroy_messages(
+    write: &mut Write,
     thread: ThreadId,
     messages: Vec<MessageId>,
-) -> Option<Vec<MessageId>> {
-    destroy_target(store, thread, Target::Messages(messages))
+) -> Result<Option<Vec<MessageId>>, StoreError> {
+    destroy_target(write, thread, Target::Messages(messages)).await
 }
 
 /// [`destroy`] and [`destroy_messages`]: Delete forever on `target` within `thread`.
-fn destroy_target(store: &SqliteStore, thread: ThreadId, target: Target) -> Option<Vec<MessageId>> {
-    let accounts = crate::gather::acting_accounts(store);
-    store
-        .within(|| {
-            let acted = decide(store, &accounts, thread, target, Op::Destroy)?;
-            let gone: Vec<MessageId> = acted
-                .commit
-                .forward
-                .changes
-                .iter()
-                .filter_map(|change| match change {
-                    Change::MessageDelete(m) => Some(*m),
-                    _ => None,
-                })
-                .collect();
-            if gone.is_empty() {
-                return None;
-            }
-            // Not removed here either when the server cannot be told: a message gone here and
-            // left there comes back with the next sync, and meanwhile says it was deleted.
-            store
-                .commit(&acted.commit)
-                .or_log("a deletion could not be applied")?;
-            Some(gone)
+async fn destroy_target(
+    write: &mut Write,
+    thread: ThreadId,
+    target: Target,
+) -> Result<Option<Vec<MessageId>>, StoreError> {
+    let accounts = crate::gather::acting_accounts(write).await;
+    let Some(acted) = decide(write, &accounts, thread, target, Op::Destroy).await? else {
+        return Ok(None);
+    };
+    let gone: Vec<MessageId> = acted
+        .commit
+        .forward
+        .changes
+        .iter()
+        .filter_map(|change| match change {
+            Change::MessageDelete(m) => Some(*m),
+            _ => None,
         })
-        .or_log("a deletion could not be applied")
-        .flatten()
+        .collect();
+    if gone.is_empty() {
+        return Ok(None);
+    }
+    // Not removed here either when the server cannot be told: a message gone here and left there
+    // comes back with the next sync, and meanwhile says it was deleted.
+    crate::write::commit(write, &acted.commit)
+        .await
+        .map_err(refused)?;
+    Ok(Some(gone))
 }
 
 #[cfg(test)]

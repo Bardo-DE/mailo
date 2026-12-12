@@ -19,7 +19,7 @@ use crate::error::CoreError;
 use jiff::Timestamp;
 use mail_domain::{AfterMatch, Filter, LabelId, Rule, RuleAction, RuleId, RuleState};
 use mail_logic::accounts::Accounts;
-use mail_store::{SqliteStore, Store};
+use mail_store::{Reads, Store, StoreError};
 
 /// What `mailo rules …` asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -123,12 +123,12 @@ pub enum RulesDone {
 }
 
 /// Run a rules command. `progress` hears of each batch a `Run` looks at, as it goes.
-pub fn run(
-    store: &SqliteStore,
+pub async fn run(
+    store: &Store,
     accounts: &Accounts,
     command: &RulesCmd,
     now: Timestamp,
-    progress: &mut dyn FnMut(RunProgress),
+    progress: &mut (dyn FnMut(RunProgress) + Send),
 ) -> Result<RulesDone, CoreError> {
     match command {
         RulesCmd::List { account } => {
@@ -136,13 +136,13 @@ pub fn run(
                 Some(_) => vec![pick(accounts, account.as_deref())?],
                 None => crate::sync::connected(accounts),
             };
-            let mut listed = Vec::new();
-            for account in accounts {
-                let rules = store.rules(account.id.clone())?;
+            let mut read = store.read().await?;
+            let listed = crate::read::each(accounts, async |account| {
+                let rules = mail_store::rule::list(&mut read, &account.id).await?;
                 if rules.is_empty() {
-                    continue;
+                    return Ok(None);
                 }
-                let labels = store.labels(account.id)?;
+                let labels = mail_store::label::list(&mut read, &account.id).await?;
                 let label = |id: LabelId| {
                     labels
                         .iter()
@@ -150,7 +150,7 @@ pub fn run(
                         .map(|l| l.name.clone())
                         .unwrap_or_else(|| "(deleted)".to_owned())
                 };
-                listed.push(AccountRules {
+                Ok::<_, StoreError>(Some(AccountRules {
                     address: account.address,
                     rules: rules
                         .into_iter()
@@ -159,8 +159,14 @@ pub fn run(
                             rule,
                         })
                         .collect(),
-                });
-            }
+                }))
+            })
+            .await
+            .into_iter()
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter()
+            .flatten()
+            .collect();
             Ok(RulesDone::Listed(listed))
         }
         RulesCmd::Add {
@@ -171,16 +177,17 @@ pub fn run(
             after,
         } => {
             let account = pick(accounts, account.as_deref())?;
-            let index: Vec<(String, LabelId)> = store
-                .labels(account.id.clone())?
+            let mut write = store.write().await?;
+            let index: Vec<(String, LabelId)> = mail_store::label::list(&mut write, &account.id)
+                .await?
                 .into_iter()
                 .map(|l| (l.name, l.id))
                 .collect();
             let named = mail_logic::query::named(&index);
             let filter =
                 mail_logic::query::parse_with(query, &jiff::tz::TimeZone::system(), &named);
-            let position = store
-                .rules(account.id.clone())?
+            let position = mail_store::rule::list(&mut write, &account.id)
+                .await?
                 .iter()
                 .map(|r| r.position + 1)
                 .max()
@@ -197,7 +204,8 @@ pub fn run(
                 made: Timestamp::now(),
                 reply_days: mail_domain::rule::DEFAULT_REPLY_DAYS,
             };
-            store.put_rule(&rule)?;
+            mail_store::rule::put(&mut write, &rule).await?;
+            write.commit().await?;
             Ok(RulesDone::Added {
                 name: name.clone(),
                 server_can_run: mail_proto::sieve::endpoint(&account.plan).is_ok(),
@@ -205,8 +213,11 @@ pub fn run(
             })
         }
         RulesCmd::Remove { name, account } => {
-            let (account, rule) = named_rule(store, accounts, name, account.as_deref())?;
-            store.delete_rule(rule.id)?;
+            let mut write = store.write().await?;
+            let (account, rule) =
+                named_rule(&mut write, accounts, name, account.as_deref()).await?;
+            mail_store::rule::remove(&mut write, rule.id).await?;
+            write.commit().await?;
             Ok(RulesDone::Removed {
                 name: name.clone(),
                 address: account.address,
@@ -217,11 +228,10 @@ pub fn run(
             account,
             state,
         } => {
-            let (_, rule) = named_rule(store, accounts, name, account.as_deref())?;
-            store.put_rule(&Rule {
-                state: *state,
-                ..rule
-            })?;
+            let mut write = store.write().await?;
+            let (_, rule) = named_rule(&mut write, accounts, name, account.as_deref()).await?;
+            mail_store::rule::set_state(&mut write, rule.id, *state).await?;
+            write.commit().await?;
             Ok(RulesDone::Set {
                 name: name.clone(),
                 state: *state,
@@ -233,14 +243,17 @@ pub fn run(
             folder,
             batch,
         } => {
-            let (account, rule) = named_rule(store, accounts, name, account.as_deref())?;
+            let mut read = store.read().await?;
+            let (account, rule) = named_rule(&mut read, accounts, name, account.as_deref()).await?;
+            let caps = crate::act::caps_here(&mut read, &account.id, now).await;
+            // Each batch of the run is a transaction of its own: none is held meanwhile.
+            drop(read);
             let within = folder.as_ref().map_or(Filter::All, |path| {
                 Filter::InFolder(mail_domain::MailboxRef {
                     account: account.id.clone(),
                     path: path.clone(),
                 })
             });
-            let caps = crate::act::caps_here(store, account.id.clone(), now);
             let ran = crate::arrival::run_now(
                 store,
                 accounts.has_server(&account.id),
@@ -255,7 +268,8 @@ pub fn run(
                         matched: b.acted.len(),
                     });
                 },
-            )?;
+            )
+            .await?;
             Ok(RulesDone::Ran {
                 name: name.clone(),
                 examined: ran.examined,
@@ -266,15 +280,15 @@ pub fn run(
     }
 }
 
-fn named_rule(
-    store: &SqliteStore,
+async fn named_rule(
+    reads: &mut impl Reads,
     accounts: &Accounts,
     name: &str,
     account: Option<&str>,
 ) -> Result<(mail_logic::accounts::Configured, Rule), CoreError> {
     let account = pick(accounts, account)?;
-    let rule = store
-        .rules(account.id.clone())?
+    let rule = mail_store::rule::list(reads, &account.id)
+        .await?
         .into_iter()
         .find(|r| r.name == name)
         .ok_or_else(|| {

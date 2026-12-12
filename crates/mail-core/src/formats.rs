@@ -10,8 +10,7 @@ use crate::error::CoreError;
 use crate::import::{AppleMail, Eml, Emlx, Items, Maildir, Mbox, Thunderbird};
 use crate::transfer::TransferError;
 use jiff::Timestamp;
-use mail_domain::Message;
-use mail_store::SqliteStore;
+use mail_domain::{LabelId, Message};
 use std::fmt::Debug;
 use std::path::Path;
 
@@ -63,7 +62,9 @@ pub trait Sink {
 /// What a [`Writer`] may need to open its destination.
 #[derive(Debug)]
 pub struct Ctx<'a> {
-    pub store: &'a SqliteStore,
+    /// Every label in the store by name ([`crate::query::known_labels`]), for a format that
+    /// writes them.
+    pub labels: &'a [(String, LabelId)],
     pub env: &'a Environment,
     pub now: Timestamp,
 }

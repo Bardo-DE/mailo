@@ -3,14 +3,14 @@
 use super::report::PassFailure;
 use super::{Configured, Mode, clock_for, renewal_for, renewed_typed, stored_credential};
 use crate::secrets::{ClientRegistry, Held, TokenSource};
-use mail_store::SqliteStore;
+use mail_store::Store;
 use std::sync::Arc;
 
 /// The five things every operation on an account's server is handed: where its state is kept,
 /// where its credentials are, which client ids sign it in, what time it is, and the account.
 #[derive(Clone)]
 pub(crate) struct Run<'a> {
-    pub store: &'a Arc<SqliteStore>,
+    pub store: &'a Arc<Store>,
     pub secrets: crate::secrets::Vault,
     pub registry: &'a ClientRegistry,
     pub now: jiff::Timestamp,

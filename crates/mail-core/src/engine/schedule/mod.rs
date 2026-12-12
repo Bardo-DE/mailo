@@ -37,7 +37,7 @@ use crate::runtime::wanted::Wanted;
 use jiff::{SignedDuration, Timestamp};
 use live::{Keeping, Lives, keep};
 use mail_domain::AccountId;
-use mail_store::SqliteStore;
+use mail_store::Store;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -118,7 +118,7 @@ pub trait Host: Send + Sync {
     fn daemon(&self) -> Daemon;
 
     /// Every account that can be pushed to, as the store describes them now.
-    fn pushers(&self) -> Vec<AccountId>;
+    fn pushers(&self) -> Local<'_, Vec<AccountId>>;
 
     /// Whether a folder of `account` is being fetched on demand, which a pass waits out because
     /// the two write the same rows.
@@ -179,7 +179,7 @@ enum Known {
 /// The effect runner: the one loop that moves every account's [`Link`].
 pub struct Scheduler {
     host: Arc<dyn Host>,
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
     links: BTreeMap<AccountId, Link>,
     every: BTreeMap<AccountId, Duration>,
     tx: UnboundedSender<Note>,
@@ -210,7 +210,7 @@ impl Scheduler {
     /// will receive from, which the scheduler's own timers and watches send to as well.
     pub fn new(
         host: Arc<dyn Host>,
-        store: Arc<SqliteStore>,
+        store: Arc<Store>,
         links: BTreeMap<AccountId, Link>,
         every: BTreeMap<AccountId, Duration>,
         tx: UnboundedSender<Note>,
@@ -264,7 +264,7 @@ impl Scheduler {
                 () = tasks.finished() => None,
             };
             match heard {
-                Some(Some(note)) => self.note(note),
+                Some(Some(note)) => self.note(note).await,
                 Some(None) => break,
                 None => {}
             }
@@ -272,10 +272,10 @@ impl Scheduler {
         self.links.into_iter().collect()
     }
 
-    fn note(&mut self, note: Note) {
+    async fn note(&mut self, note: Note) {
         match note {
             Note::Event(account, event) => self.handle(account, event),
-            Note::Accounts(wanted) => self.follow(wanted),
+            Note::Accounts(wanted) => self.follow(wanted).await,
         }
     }
 
@@ -432,7 +432,7 @@ impl Scheduler {
 
     /// The accounts changed: give new ones a link, drop gone ones with their pass, and keep each
     /// one's interval. Then see which can be pushed to, which a pass may have just learned.
-    fn follow(&mut self, wanted: Vec<(AccountId, Duration)>) {
+    async fn follow(&mut self, wanted: Vec<(AccountId, Duration)>) {
         self.known = Known::Yes;
         self.every = wanted.iter().cloned().collect();
         let known = self.links.keys().cloned().collect();
@@ -448,9 +448,9 @@ impl Scheduler {
             self.links.remove(&account);
             self.host.changed(Change::Gone(account));
         }
-        self.held.lives.pushers = self.host.pushers().into_iter().collect();
+        self.held.lives.pushers = self.host.pushers().await.into_iter().collect();
         for account in changes.added {
-            let link = probe(&self.store, account.clone(), now);
+            let link = probe(&self.store, &account, now).await;
             self.links.insert(account.clone(), link.clone());
             self.host.changed(Change::Link(account.clone(), link));
             self.handle(account, Event::Start(Trigger::Poll));

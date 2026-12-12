@@ -10,8 +10,11 @@ use crate::runtime::RuntimeError;
 use crate::runtime::error::Logged;
 use jiff::Timestamp;
 use mail_domain::AccountId;
-use mail_domain::{MailboxRef, MessageId, Retry};
-use mail_store::{Settle, SqliteStore, Store};
+use mail_domain::{FolderWork, MailboxRef, MessageId, OutboxId, Patch, ProtoOp, Retry};
+use mail_logic::contact::learn::Submission;
+use mail_logic::dispatch::{Answered, Dispatch};
+use mail_store::outbox::{Settle, Settled};
+use mail_store::{Store, StoreError, contact, draft, folder, message, outbox, remote};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -144,21 +147,167 @@ pub struct SyncReport {
     pub appended: usize,
 }
 
+/// Reads in a snapshot of its own.
+pub async fn reading<T>(
+    store: &Store,
+    read: impl AsyncFnOnce(&mut mail_store::Read) -> Result<T, StoreError>,
+) -> Result<T, StoreError> {
+    let mut snapshot = store.read().await?;
+    read(&mut snapshot).await
+}
+
+/// Writes in a transaction of its own, committed when `write` succeeds. It is held for the
+/// call alone, so a caller does not hold it across a network wait.
+pub async fn writing<T>(
+    store: &Store,
+    write: impl AsyncFnOnce(&mut mail_store::Write) -> Result<T, StoreError>,
+) -> Result<T, StoreError> {
+    let mut transaction = store.write().await?;
+    let done = write(&mut transaction).await?;
+    transaction.commit().await?;
+    Ok(done)
+}
+
+/// What entry `id` asks of the server now: its operation pointed at where its messages are, or
+/// that it waits, is moot or is given up. The places of the messages it and the entries before it
+/// act on are read in one snapshot.
+pub async fn dispatched(
+    reads: &mut impl mail_store::Reads,
+    id: OutboxId,
+) -> Result<Dispatch, StoreError> {
+    let scope = outbox::dispatch_scope(reads, id).await?;
+    let places = crate::read::each(scope, async |message| {
+        remote::place_of(reads, message)
+            .await
+            .map(|place| (message, place))
+    })
+    .await
+    .into_iter()
+    .collect::<Result<std::collections::HashMap<_, _>, StoreError>>()?;
+    outbox::dispatch(reads, id, &outbox::places_of(&places)).await
+}
+
+/// Holds the folder `mailbox` is in, as a listing would have made it, when none has: addresses
+/// and cursors in a mailbox need its folder first. A listing that comes later replaces it.
+/// [`mail_domain::JMAP_ALL`], the one mailbox a JMAP account is held under, is the account
+/// itself and has no folder.
+pub async fn hold_folder(store: &Store, mailbox: &MailboxRef) -> Result<(), StoreError> {
+    if mailbox.path == mail_domain::JMAP_ALL {
+        return Ok(());
+    }
+    let held = reading(store, async |read| {
+        folder::get(read, &mailbox.account, &mailbox.path).await
+    })
+    .await?
+    .is_some();
+    if held {
+        return Ok(());
+    }
+    let special = mailbox
+        .path
+        .eq_ignore_ascii_case("INBOX")
+        .then_some(mail_domain::SpecialUse::Inbox);
+    writing(store, async |write| {
+        let plain = mail_domain::Folder {
+            account: mailbox.account.clone(),
+            path: mailbox.path.clone(),
+            delimiter: None,
+            special,
+            subscription: mail_domain::Subscription::Subscribed,
+            holds: mail_domain::Holds::Mail,
+        };
+        folder::put(write, &mailbox.account, &plain).await
+    })
+    .await
+}
+
 /// A draft's new send state, written down without letting the write fail the drain. A draft
 /// deleted while its send was queued is nobody's concern; anything else the store says is logged.
-pub fn note_state(written: Result<(), mail_store::StoreError>) {
+pub fn note_state(written: Result<(), StoreError>) {
     match written {
-        Ok(()) | Err(mail_store::StoreError::NoDraft(_)) => {}
+        Ok(()) | Err(StoreError::NotFound { what: "draft" }) => {}
         Err(why) => log::warn!("a draft's send state was not recorded: {why}"),
     }
 }
 
+/// Records how an attempt of entry `id` ended, and does what its end also does: a confirmed
+/// entry's deletions are answered, its submission taught to the address book and a deleted
+/// mailbox let go of; a refused one's undo is put back, whole messages and drafts included. One
+/// transaction, so the entry and what follows from it go together.
+pub async fn settle(
+    store: &Store,
+    account: &AccountId,
+    id: OutboxId,
+    how: Settle,
+    now: Timestamp,
+) -> Result<Settled, StoreError> {
+    let mut write = store.write().await?;
+    let settled = outbox::settle(&mut write, id, how, now).await?;
+    match &settled {
+        Settled::Done(op) => {
+            remote::settle(&mut write, account, id, Answered::Done).await?;
+            confirmed(&mut write, account, op, now).await?;
+        }
+        Settled::Undone(undone) => {
+            let restore = Patch {
+                id: mail_domain::ChangeId::generate(),
+                changes: undone.left.clone(),
+            };
+            crate::write::apply(&mut write, account, &restore, now).await?;
+        }
+        Settled::Gone
+        | Settled::Superseded
+        | Settled::Retrying { .. }
+        | Settled::Parked { .. } => {}
+    }
+    write.commit().await?;
+    Ok(settled)
+}
+
+/// What the server's confirmation of `op` also does here.
+async fn confirmed(
+    write: &mut mail_store::Write,
+    account: &AccountId,
+    op: &ProtoOp,
+    now: Timestamp,
+) -> Result<(), StoreError> {
+    match op {
+        // A deleted mailbox's addresses are let go of only once the server agrees.
+        ProtoOp::Folder(FolderWork::Delete { path, .. }) => {
+            let orphans = remote::drop_folder(write, account, path).await?;
+            message::delete(write, &orphans).await?;
+            folder::remove(write, account, path).await?;
+        }
+        // Sent: its recipients were written to, whatever else happens to the copy. A draft gone
+        // since it was sent has nothing more to teach.
+        ProtoOp::Submit {
+            draft,
+            mail_from,
+            rcpt_to,
+            ..
+        } => {
+            let held = draft::get(write, *draft).await?;
+            let submission = held.as_ref().map(|held| Submission {
+                to: &held.to,
+                cc: &held.cc,
+                bcc: &held.bcc,
+                subject: &held.subject,
+            });
+            contact::learn_submission(write, account, submission, mail_from, rcpt_to, now).await?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 /// Refuse queued entry `id`, given up because a message it names was never found
-/// ([`Dispatch::Lost`]): settled as [`Retry::Fatal`], so its undo puts back what
-/// the server has, and said, so the person whose change it was is told it did not happen.
-pub fn given_up(
-    store: &dyn Store,
-    id: mail_domain::OutboxId,
+/// ([`Dispatch::Lost`]): settled as [`Retry::Fatal`], so
+/// its undo puts back what the server has, and said, so the person whose change it was is told it
+/// did not happen.
+pub async fn given_up(
+    store: &Store,
+    account: &AccountId,
+    id: OutboxId,
     reason: String,
     now: Timestamp,
     report: &mut SyncReport,
@@ -166,7 +315,7 @@ pub fn given_up(
     let retry = Retry::Fatal;
     report.saw(&retry);
     report.needs_attention.push(reason.clone());
-    store.outbox_settle(id, Settle::Failed { reason, retry }, now)?;
+    settle(store, account, id, Settle::Failed { reason, retry }, now).await?;
     Ok(())
 }
 
@@ -183,18 +332,15 @@ pub fn first_stored(patch: &mail_domain::Patch) -> impl Iterator<Item = MessageI
 }
 
 impl SyncReport {
-    /// Keep what a write that stopped part-way had already committed, and say the rest did not
+    /// Keep what an ingest that stopped part-way had already committed, and say the rest did not
     /// follow. True when `error` was such a stop: the pass then ends with what it has, so the
     /// messages that did arrive still meet the rules and the notifications, and the next pass
     /// writes the rest.
     pub fn stopped_by(&mut self, error: &RuntimeError) -> bool {
-        let RuntimeError::Store(error) = error else {
+        let RuntimeError::Ingest(error) = error else {
             return false;
         };
-        let Some(written) = error.written() else {
-            return false;
-        };
-        self.arrived.extend(first_stored(written));
+        self.arrived.extend(first_stored(&error.written.patch));
         self.needs_attention.push(error.to_string());
         true
     }
@@ -235,15 +381,15 @@ impl SyncReport {
 /// sleeps until the earliest time it knows of, so a known one is not late by the interval.
 pub async fn due_alarm(
     clock: Clock,
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
     account: AccountId,
     after: Timestamp,
     every: Duration,
 ) {
     loop {
         let now = clock.now();
-        let next = store
-            .outbox_next(account.clone(), after)
+        let next = next_attempt(&store, &account, after)
+            .await
             .or_log("the outbox's next attempt could not be read")
             .flatten();
         if next.is_some_and(|at| at <= now) {
@@ -255,4 +401,14 @@ pub async fn due_alarm(
             .map_or(every, |left| left.min(every));
         clock.sleep(until).await;
     }
+}
+
+/// When the first never-tried entry of `account` that was not due at `after` comes due.
+async fn next_attempt(
+    store: &Store,
+    account: &AccountId,
+    after: Timestamp,
+) -> Result<Option<Timestamp>, StoreError> {
+    let mut read = store.read().await?;
+    outbox::next_fresh(&mut read, account, after).await
 }

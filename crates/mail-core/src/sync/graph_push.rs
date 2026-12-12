@@ -13,12 +13,12 @@ use crate::error::{CoreError, Logged};
 use crate::runtime::graph::push::Relay;
 use mail_domain::AccountId;
 use mail_domain::Incoming;
-use mail_store::SqliteStore;
+use mail_store::{Reads, Store};
 
 /// The relay `account` is pushed through, as it was set. `None` when it is polled.
-pub fn relay(store: &SqliteStore, account: AccountId) -> Option<String> {
-    store
-        .graph_push(account)
+pub async fn relay(reads: &mut impl Reads, account: &AccountId) -> Option<String> {
+    mail_store::account::graph_push(reads, account)
+        .await
         .or_log("the account's push relay could not be read")
         .and_then(|held| held.relay)
 }
@@ -27,22 +27,21 @@ pub fn relay(store: &SqliteStore, account: AccountId) -> Option<String> {
 /// checked first (`https://`, or `http://` on this computer's loopback) and stored as it will
 /// be used; what was registered with an earlier relay is let go by the next watch. Returns what
 /// was stored.
-pub fn set_relay(
-    store: &SqliteStore,
+pub async fn set_relay(
+    store: &Store,
     account: AccountId,
     text: &str,
 ) -> Result<Option<String>, CoreError> {
     let text = text.trim();
-    if text.is_empty() {
-        store.set_push_relay(account, None)?;
-        return Ok(None);
-    }
-    let relay = Relay::parse(text)?;
-    store.set_push_relay(account, Some(relay.as_str()))?;
-    Ok(Some(relay.as_str().to_owned()))
+    let relay = (!text.is_empty()).then(|| Relay::parse(text)).transpose()?;
+    let mut write = store.write().await?;
+    mail_store::account::set_push_relay(&mut write, &account, relay.as_ref().map(Relay::as_str))
+        .await?;
+    write.commit().await?;
+    Ok(relay.map(|relay| relay.as_str().to_owned()))
 }
 
 /// Whether `account` reads through Graph and names a relay to be pushed through.
-pub fn relayed(store: &SqliteStore, account: &Configured) -> bool {
-    account.plan.incoming == Incoming::Graph && relay(store, account.id.clone()).is_some()
+pub async fn relayed(reads: &mut impl Reads, account: &Configured) -> bool {
+    account.plan.incoming == Incoming::Graph && relay(reads, &account.id).await.is_some()
 }

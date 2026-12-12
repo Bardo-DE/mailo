@@ -18,11 +18,19 @@ impl Client {
 impl Contacts<'_> {
     /// `crate::contacts::export`.
     pub async fn export(&self) -> Result<String, CallError> {
-        crate::contacts::export(self.0.store()).map_err(crate::client::CallError::from)
+        let mut read = self.0.store().read().await?;
+        crate::contacts::export(&mut read)
+            .await
+            .map_err(crate::client::CallError::from)
     }
 
     /// `crate::contacts::import`.
     pub async fn import(&self, bytes: &[u8]) -> Result<Imported, CallError> {
-        crate::contacts::import(self.0.store(), bytes).await.map_err(crate::client::CallError::from)
+        let mut write = self.0.store().write().await?;
+        let imported = crate::contacts::import(&mut write, bytes)
+            .await
+            .map_err(crate::client::CallError::from)?;
+        write.commit().await?;
+        Ok(imported)
     }
 }

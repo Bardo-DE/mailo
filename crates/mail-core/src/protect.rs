@@ -9,6 +9,10 @@
 //!
 //! Generic, not `dyn`: the caller names the scheme, and [`check_both`] is the one place that
 //! names both.
+//!
+//! What reads the keyring is `async`: the futures of the steps that do not ask for a passphrase
+//! are `Send`, so a check runs in a task. The ones that ask for one ([`Seal::signer`],
+//! [`Seal::open`], [`Seal::keyed`]) hold the prompt, which is not `Sync`, across their awaits.
 
 use crate::error::CoreError;
 use crate::pgp::OpenPgp;
@@ -19,18 +23,19 @@ use mail_domain::mime::Parsed;
 use mail_domain::*;
 use mail_logic::protection::Ask;
 use mail_logic::protection::{Protection, Scheme};
-use mail_store::SqliteStore;
+use mail_store::Reads;
+use std::future::Future;
 
 /// One way of protecting a message: OpenPGP, or S/MIME.
 pub trait Seal {
     /// Why a step could not be done, typed so the caller can say what to do about it.
-    type Error: std::error::Error;
+    type Error: std::error::Error + Send;
     /// The other scheme: a draft asks this one or that one, never both.
     type Other: Seal;
     /// What the sender signs with and is encrypted to as well: their key or certificate record.
-    type Own;
+    type Own: Send + Sync;
     /// What a recipient is encrypted to.
-    type Cert;
+    type Cert: Send;
     /// The unlocked secret that signs.
     type Signer;
     /// What opening a message of this scheme found.
@@ -44,26 +49,26 @@ pub trait Seal {
 
     /// The sender's own key or certificate for `address`, when they have one to use at `now`.
     fn own(
-        store: &SqliteStore,
+        reads: &mut impl Reads,
         address: &str,
         now: Timestamp,
-    ) -> Result<Option<Self::Own>, Self::Error>;
+    ) -> impl Future<Output = Result<Option<Self::Own>, Self::Error>> + Send;
 
     /// What to encrypt to for `address` at `now`, when there is something.
     fn recipient(
-        store: &SqliteStore,
+        reads: &mut impl Reads,
         address: &str,
         now: Timestamp,
-    ) -> Result<Option<Self::Cert>, Self::Error>;
+    ) -> impl Future<Output = Result<Option<Self::Cert>, Self::Error>> + Send;
 
     /// The secret that signs for `own`, unlocked: `ask` is asked for the passphrase of one that
     /// has it.
     fn signer(
-        store: &SqliteStore,
+        reads: &mut impl Reads,
         secrets: &crate::secrets::Vault,
         own: &Self::Own,
         ask: Ask<'_>,
-    ) -> Result<Self::Signer, Self::Error>;
+    ) -> impl Future<Output = Result<Self::Signer, Self::Error>>;
 
     /// `frozen` made what `mode` says. `to` is every `To` and `Cc` recipient with what to
     /// encrypt to; the sender's own is added by this, so the copy filed in Sent can be read.
@@ -79,12 +84,12 @@ pub trait Seal {
     /// `message` opened: its signature checked and its encryption decrypted. `None` when it
     /// carries nothing of this scheme. `ask` is asked for a passphrase if the scheme has any.
     fn open(
-        store: &SqliteStore,
+        reads: &mut impl Reads,
         secrets: &crate::secrets::Vault,
         message: &Message,
         ask: Ask<'_>,
         now: Timestamp,
-    ) -> Result<Option<Self::Protected>, Self::Error>;
+    ) -> impl Future<Output = Result<Option<Self::Protected>, Self::Error>>;
 
     /// What was found, in the form the reader keeps it.
     fn wrap(protected: Self::Protected) -> Protection;
@@ -116,8 +121,11 @@ pub trait Seal {
 
     /// A header field every message gets before it is protected, whatever the draft asks, as
     /// whole lines. Defaults to none: only OpenPGP adds one (the sender's Autocrypt key).
-    fn header(_store: &SqliteStore, _identity: &Identity) -> Result<Option<Vec<u8>>, Self::Error> {
-        Ok(None)
+    fn header(
+        _reads: &mut impl Reads,
+        _identity: &Identity,
+    ) -> impl Future<Output = Result<Option<Vec<u8>>, Self::Error>> + Send {
+        std::future::ready(Ok(None))
     }
 
     /// `draft` asked of this scheme, and everything sending it needs, or `None` when it asks
@@ -126,96 +134,101 @@ pub trait Seal {
     /// too, a sender with nothing of their own, blind recipients under encryption, and every
     /// recipient with nothing to encrypt to, named together.
     fn ready(
-        store: &SqliteStore,
+        reads: &mut impl Reads,
         draft: &Draft,
         identity: &Identity,
         now: Timestamp,
-    ) -> Result<Option<Ready<Self>>, Self::Error>
+    ) -> impl Future<Output = Result<Option<Ready<Self>>, Self::Error>> + Send
     where
         Self: Sized,
     {
-        let Some(mode) = Self::asked(draft) else {
-            return Ok(None);
-        };
-        if Self::Other::asked(draft).is_some() {
-            return Err(Self::both());
-        }
-        let address = &identity.from.email;
-        let Some(own) = Self::own(store, address, now)? else {
-            return Err(Self::no_own(address.to_string()));
-        };
-        let mut to = Vec::new();
-        if mode.encrypts() {
-            if !draft.bcc.is_empty() {
-                return Err(Self::blind(
-                    draft.bcc.iter().map(|a| a.email.to_string()).collect(),
-                ));
+        async move {
+            let Some(mode) = Self::asked(draft) else {
+                return Ok(None);
+            };
+            if Self::Other::asked(draft).is_some() {
+                return Err(Self::both());
             }
-            Self::own_encrypts(&own, address)?;
-            let mut missing = Vec::new();
-            for address in recipients(draft) {
-                match Self::recipient(store, &address, now)? {
-                    Some(cert) => to.push((address, cert)),
-                    None => missing.push(address),
+            let address = &identity.from.email;
+            let Some(own) = Self::own(reads, address, now).await? else {
+                return Err(Self::no_own(address.to_string()));
+            };
+            let mut to = Vec::new();
+            if mode.encrypts() {
+                if !draft.bcc.is_empty() {
+                    return Err(Self::blind(
+                        draft.bcc.iter().map(|a| a.email.to_string()).collect(),
+                    ));
+                }
+                Self::own_encrypts(&own, address)?;
+                let mut missing = Vec::new();
+                for address in recipients(draft) {
+                    match Self::recipient(reads, &address, now).await? {
+                        Some(cert) => to.push((address, cert)),
+                        None => missing.push(address),
+                    }
+                }
+                if !missing.is_empty() {
+                    return Err(Self::missing(missing));
                 }
             }
-            if !missing.is_empty() {
-                return Err(Self::missing(missing));
-            }
+            Ok(Some(Ready { mode, own, to }))
         }
-        Ok(Some(Ready { mode, own, to }))
     }
 
     /// What stands between `draft` and sending it as it asks, without touching the keyring: the
     /// composer asks this to warn before Send, and [`Seal::outgoing`] asks it again as the send
     /// happens.
     fn check(
-        store: &SqliteStore,
+        reads: &mut impl Reads,
         draft: &Draft,
         identity: &Identity,
         now: Timestamp,
-    ) -> Result<(), Self::Error>
+    ) -> impl Future<Output = Result<(), Self::Error>> + Send
     where
         Self: Sized,
     {
-        Self::ready(store, draft, identity, now).map(drop)
+        async move { Self::ready(reads, draft, identity, now).await.map(drop) }
     }
 
     /// What `draft` needs of this scheme to be protected as it asks, with its keys found and
     /// the signing secret unlocked: the keyring and the passphrase prompt are used here, and
     /// only here. [`Keyed::seal`] then protects bytes with no store and no prompt.
     fn keyed(
-        store: &SqliteStore,
+        reads: &mut impl Reads,
         secrets: &crate::secrets::Vault,
         ask: Ask<'_>,
         draft: &Draft,
         identity: &Identity,
         now: Timestamp,
-    ) -> Result<Keyed<Self>, Self::Error>
+    ) -> impl Future<Output = Result<Keyed<Self>, Self::Error>>
     where
         Self: Sized,
     {
-        let header = Self::header(store, identity)?;
-        let Some(Ready { mode, own, to }) = Self::ready(store, draft, identity, now)? else {
-            return Ok(Keyed {
+        async move {
+            let header = Self::header(reads, identity).await?;
+            let Some(Ready { mode, own, to }) = Self::ready(reads, draft, identity, now).await?
+            else {
+                return Ok(Keyed {
+                    header,
+                    asked: None,
+                });
+            };
+            let signer = if mode.signs() {
+                Some(Self::signer(reads, secrets, &own, ask).await?)
+            } else {
+                None
+            };
+            Ok(Keyed {
                 header,
-                asked: None,
-            });
-        };
-        let signer = if mode.signs() {
-            Some(Self::signer(store, secrets, &own, ask)?)
-        } else {
-            None
-        };
-        Ok(Keyed {
-            header,
-            asked: Some(Asked {
-                mode,
-                signer,
-                to,
-                own,
-            }),
-        })
+                asked: Some(Asked {
+                    mode,
+                    signer,
+                    to,
+                    own,
+                }),
+            })
+        }
     }
 }
 
@@ -287,14 +300,14 @@ pub struct Ready<S: Seal> {
 /// What stands between `draft` and sending it, whichever scheme it asks.
 ///
 /// S/MIME is checked first, so a draft asking both is refused before OpenPGP seals anything.
-pub fn check_both(
-    store: &SqliteStore,
+pub async fn check_both(
+    reads: &mut impl Reads,
     draft: &Draft,
     identity: &Identity,
     now: Timestamp,
 ) -> Result<(), CoreError> {
-    Smime::check(store, draft, identity, now)?;
-    OpenPgp::check(store, draft, identity, now)?;
+    Smime::check(reads, draft, identity, now).await?;
+    OpenPgp::check(reads, draft, identity, now).await?;
     Ok(())
 }
 

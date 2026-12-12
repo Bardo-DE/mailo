@@ -24,17 +24,13 @@ fn thread(n: u128) -> ThreadId {
     ThreadId::from_uuid(uuid::Uuid::from_u128(0x7000 + n))
 }
 
-fn store(dir: &std::path::Path) -> SqliteStore {
-    let store = SqliteStore::open(dir.join("mail.db"), dir.join("blobs")).unwrap();
-    mail_store::testing::seed_account(&store, account(), ME);
-    mail_store::testing::seed_identity_for(
-        &store,
-        mail_domain::IdentityId::generate(),
-        account(),
-        ME,
-        None,
-    );
-    store
+/// A store with the one account and the identity it sends as.
+async fn store() -> (tempfile::TempDir, Store) {
+    let (dir, store) = mail_store::testing::open().await;
+    mail_store::testing::add(&store, &account(), ME).await;
+    mail_store::testing::add_identity(&store, &account(), ME, mail_domain::IsDefault::Default)
+        .await;
+    (dir, store)
 }
 
 /// A message in thread `t`, from `from`, at `at`, filed as `role`.
@@ -69,21 +65,52 @@ fn message(n: u128, t: ThreadId, from: &str, at: Timestamp, role: MailboxRole) -
     }
 }
 
-fn put(store: &SqliteStore, message: Message) {
-    store
-        .apply(
-            account(),
-            &Patch {
-                id: ChangeId::generate(),
-                changes: vec![Change::MessageUpsert(Box::new(message))],
-            },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
+async fn put(store: &Store, message: Message) {
+    let mut write = store.write().await.unwrap();
+    crate::write::apply(
+        &mut write,
+        &account(),
+        &Patch {
+            id: ChangeId::generate(),
+            changes: vec![Change::MessageUpsert(Box::new(message))],
+        },
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap();
+    write.commit().await.unwrap();
 }
 
-fn state(store: &SqliteStore, t: ThreadId) -> FollowUp {
-    store.thread(t).unwrap().summary.follow_up
+async fn summary(store: &Store, t: ThreadId) -> ThreadSummary {
+    let mut read = store.read().await.unwrap();
+    crate::read::summary(&mut read, t).await.unwrap().unwrap()
+}
+
+async fn state(store: &Store, t: ThreadId) -> FollowUp {
+    summary(store, t).await.follow_up
+}
+
+/// The conversations with a reminder, as [`reminders`] lists them.
+async fn reminded(store: &Store) -> Vec<ThreadSummary> {
+    let mut read = store.read().await.unwrap();
+    reminders(&mut read).await.unwrap()
+}
+
+async fn returned_at(store: &Store, now: Timestamp) -> Vec<ThreadSummary> {
+    let mut read = store.read().await.unwrap();
+    returned(&mut read, None, now).await
+}
+
+async fn held_now(store: &Store) -> Vec<Held> {
+    let mut read = store.read().await.unwrap();
+    held(&mut read).await
+}
+
+/// A reminder set on `t` the way a composer's does once its message has left.
+async fn remind_on(store: &Store, t: ThreadId, op: Op, now: Timestamp) {
+    let mut write = store.write().await.unwrap();
+    crate::snooze::apply(&mut write, t, op, now).await.unwrap();
+    write.commit().await.unwrap();
 }
 
 /// Records what it was asked to show.
@@ -96,16 +123,15 @@ impl Notifier for Recorder {
     }
 }
 
-#[test]
-fn no_reply_brings_it_back_at_its_time_once_and_a_reply_clears_it_quietly() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = store(dir.path());
+#[tokio::test]
+async fn no_reply_brings_it_back_at_its_time_once_and_a_reply_clears_it_quietly() {
+    let (_dir, store) = store().await;
     let quiet = thread(1);
     let answered = thread(2);
-    put(&store, message(1, quiet, ME, day(0), MailboxRole::Sent));
-    put(&store, message(2, answered, ME, day(0), MailboxRole::Sent));
+    put(&store, message(1, quiet, ME, day(0), MailboxRole::Sent)).await;
+    put(&store, message(2, answered, ME, day(0), MailboxRole::Sent)).await;
     for t in [quiet, answered] {
-        crate::snooze::apply(&store, t, remind(day(3), day(0)), day(0)).unwrap();
+        remind_on(&store, t, remind(day(3), day(0)), day(0)).await;
     }
     let recorder = Recorder::default();
     let shown = || recorder.0.lock().unwrap().len();
@@ -114,30 +140,35 @@ fn no_reply_brings_it_back_at_its_time_once_and_a_reply_clears_it_quietly() {
     put(
         &store,
         message(3, answered, "ada@example.test", day(1), MailboxRole::Inbox),
-    );
-    let swept = sweep_and_announce(&store, Some(&recorder), day(1)).unwrap();
+    )
+    .await;
+    let swept = sweep_and_announce(&store, Some(&recorder), day(1))
+        .await
+        .unwrap();
     assert_eq!(
         swept.cleared,
         vec![answered],
         "the answer clears it at once"
     );
-    assert_eq!(state(&store, answered), FollowUp::Inactive);
-    assert_eq!(state(&store, quiet), remind_state(day(3), day(0)));
+    assert_eq!(state(&store, answered).await, FollowUp::Inactive);
+    assert_eq!(state(&store, quiet).await, remind_state(day(3), day(0)));
     assert!(swept.returned.is_empty());
     assert_eq!(shown(), 0, "clearing is quiet");
 
     // A second before its time: still waiting, and not in the inbox.
     let before = day(3) - jiff::SignedDuration::from_secs(1);
-    assert!(!sweep(&store, before).unwrap().changed());
-    assert_eq!(returned(&store, None, before), Vec::new());
+    assert!(!sweep(&store, before).await.unwrap().changed());
+    assert_eq!(returned_at(&store, before).await, Vec::new());
 
     // At its time, nobody has answered the first: back, announced once.
-    let swept = sweep_and_announce(&store, Some(&recorder), day(3)).unwrap();
+    let swept = sweep_and_announce(&store, Some(&recorder), day(3))
+        .await
+        .unwrap();
     let back = FollowUp::Returned {
         at: day(3),
         set: day(0),
     };
-    assert_eq!(state(&store, quiet), back);
+    assert_eq!(state(&store, quiet).await, back);
     assert_eq!(
         swept.returned.iter().map(|s| s.id).collect::<Vec<_>>(),
         vec![quiet]
@@ -148,9 +179,9 @@ fn no_reply_brings_it_back_at_its_time_once_and_a_reply_clears_it_quietly() {
     assert_eq!(said.body, "subject 1");
     assert_eq!(said.opens, Opens::Thread(quiet));
     // On top of the inbox, though it holds only what the user sent.
-    let top = returned(&store, None, day(3));
+    let top = returned_at(&store, day(3)).await;
     assert_eq!(top.iter().map(|s| s.id).collect::<Vec<_>>(), vec![quiet]);
-    let listed = on_top(top, vec![store.thread(answered).unwrap().summary]);
+    let listed = on_top(top, vec![summary(&store, answered).await]);
     assert_eq!(
         listed.iter().map(|s| s.id).collect::<Vec<_>>(),
         vec![quiet, answered]
@@ -158,7 +189,9 @@ fn no_reply_brings_it_back_at_its_time_once_and_a_reply_clears_it_quietly() {
     assert_eq!(returned_words(&listed[0].follow_up), Some("No reply yet"));
 
     // The next sweep, or the next launch's, says nothing again.
-    let again = sweep_and_announce(&store, Some(&recorder), day(4)).unwrap();
+    let again = sweep_and_announce(&store, Some(&recorder), day(4))
+        .await
+        .unwrap();
     assert!(!again.changed(), "{again:?}");
     assert_eq!(shown(), 1, "announced once");
 
@@ -166,73 +199,86 @@ fn no_reply_brings_it_back_at_its_time_once_and_a_reply_clears_it_quietly() {
     put(
         &store,
         message(4, quiet, "grace@example.test", day(5), MailboxRole::Inbox),
-    );
-    let swept = sweep(&store, day(5)).unwrap();
+    )
+    .await;
+    let swept = sweep(&store, day(5)).await.unwrap();
     assert_eq!(swept.cleared, vec![quiet]);
-    assert_eq!(returned(&store, None, day(5)), Vec::new());
-    assert_eq!(store.follow_ups().unwrap(), Vec::new());
+    assert_eq!(returned_at(&store, day(5)).await, Vec::new());
+    assert_eq!(reminded(&store).await, Vec::new());
 }
 
 fn remind_state(at: Timestamp, set: Timestamp) -> FollowUp {
     FollowUp::Until { at, set }
 }
 
-#[test]
-fn a_reminder_that_came_due_while_mailo_was_closed_comes_back_at_the_first_sweep() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = store(dir.path());
+#[tokio::test]
+async fn a_reminder_that_came_due_while_mailo_was_closed_comes_back_at_the_first_sweep() {
+    let (_dir, store) = store().await;
     let t = thread(1);
-    put(&store, message(1, t, ME, day(0), MailboxRole::Sent));
-    crate::snooze::apply(&store, t, remind(day(1), day(0)), day(0)).unwrap();
-    assert_eq!(next_due(&store), Some(day(1)));
+    put(&store, message(1, t, ME, day(0), MailboxRole::Sent)).await;
+    remind_on(&store, t, remind(day(1), day(0)), day(0)).await;
+    assert_eq!(next_due(&store).await, Some(day(1)));
     // Nothing ran on day 1. The first sweep after is a week later.
-    let swept = sweep(&store, day(8)).unwrap();
+    let swept = sweep(&store, day(8)).await.unwrap();
     assert_eq!(swept.returned.len(), 1);
     assert_eq!(
-        state(&store, t),
+        state(&store, t).await,
         FollowUp::Returned {
             at: day(1),
             set: day(0)
         },
         "it keeps the time it was due"
     );
-    assert_eq!(next_due(&store), None, "nothing is waiting any more");
+    assert_eq!(
+        next_due(&store).await,
+        None,
+        "nothing is waiting any more"
+    );
 }
 
-#[test]
-fn a_returned_conversation_leaves_the_top_when_archived_or_snoozed() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = store(dir.path());
+#[tokio::test]
+async fn a_returned_conversation_leaves_the_top_when_archived_or_snoozed() {
+    let (_dir, store) = store().await;
     let t = thread(1);
-    put(&store, message(1, t, ME, day(0), MailboxRole::Sent));
-    crate::snooze::apply(&store, t, remind(day(1), day(0)), day(0)).unwrap();
-    sweep(&store, day(1)).unwrap();
-    assert_eq!(returned(&store, None, day(1)).len(), 1);
+    put(&store, message(1, t, ME, day(0), MailboxRole::Sent)).await;
+    remind_on(&store, t, remind(day(1), day(0)), day(0)).await;
+    sweep(&store, day(1)).await.unwrap();
+    assert_eq!(returned_at(&store, day(1)).await.len(), 1);
 
-    crate::snooze::apply(&store, t, Op::SetSnooze(Snooze::Until(day(2))), day(1)).unwrap();
-    assert_eq!(returned(&store, None, day(1)).len(), 0, "snoozed away");
-    assert_eq!(returned(&store, None, day(2)).len(), 1, "and back with it");
+    remind_on(&store, t, Op::SetSnooze(Snooze::Until(day(2))), day(1)).await;
+    assert_eq!(
+        returned_at(&store, day(1)).await.len(),
+        0,
+        "snoozed away"
+    );
+    assert_eq!(
+        returned_at(&store, day(2)).await.len(),
+        1,
+        "and back with it"
+    );
 
-    crate::snooze::apply(&store, t, Op::Archive, day(2)).unwrap();
-    assert_eq!(returned(&store, None, day(2)).len(), 0, "archived");
+    remind_on(&store, t, Op::Archive, day(2)).await;
+    assert_eq!(returned_at(&store, day(2)).await.len(), 0, "archived");
     // Still waiting in the Waiting place, which lists every reminder.
-    assert_eq!(waiting(&store, None, day(2)).len(), 1);
+    let mut read = store.read().await.unwrap();
+    assert_eq!(waiting(&mut read, None, day(2)).await.len(), 1);
     // And not on another account's list.
     let elsewhere = Filter::Account(account_id_from_uuid(uuid::Uuid::from_u128(0xa2)));
-    assert_eq!(waiting(&store, Some(&elsewhere), day(2)).len(), 0);
+    assert_eq!(waiting(&mut read, Some(&elsewhere), day(2)).await.len(), 0);
 }
 
 /// A draft queued to leave, as `crate::compose` leaves it.
-fn queued(store: &SqliteStore, in_reply_to: Option<MessageId>) -> Draft {
+async fn queued(store: &Store, in_reply_to: Option<MessageId>) -> Draft {
     let draft =
         crate::compose::draft_new(store, account(), &[], "Checking in", "Any news?", day(0))
+            .await
             .unwrap();
     let draft = Draft {
         in_reply_to,
         state: SendState::Queued,
         ..draft
     };
-    crate::compose::save(store, &draft).unwrap();
+    crate::compose::save(store, &draft).await.unwrap();
     draft
 }
 
@@ -244,11 +290,10 @@ fn raw_with_id(id: &str) -> Vec<u8> {
     .into_bytes()
 }
 
-#[test]
-fn a_new_message_s_reminder_joins_the_conversation_its_sent_copy_lands_in() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = store(dir.path());
-    let draft = queued(&store, None);
+#[tokio::test]
+async fn a_new_message_s_reminder_joins_the_conversation_its_sent_copy_lands_in() {
+    let (_dir, store) = store().await;
+    let draft = queued(&store, None).await;
     after_queue(
         &store,
         &draft,
@@ -256,29 +301,30 @@ fn a_new_message_s_reminder_joins_the_conversation_its_sent_copy_lands_in() {
         Some(day(3)),
         day(0),
     )
+    .await
     .unwrap();
-    assert_eq!(held(&store).len(), 1);
+    assert_eq!(held_now(&store).await.len(), 1);
     assert_eq!(
-        next_due(&store),
+        next_due(&store).await,
         None,
         "held, not yet waiting on a conversation"
     );
 
     // Not found yet: nothing moves.
-    assert!(!sweep(&store, day(0)).unwrap().changed());
+    assert!(!sweep(&store, day(0)).await.unwrap().changed());
 
     // The Sent folder's copy arrives, under the id it was sent with.
     let t = thread(9);
     let mut copy = message(9, t, ME, day(0), MailboxRole::Sent);
     copy.rfc_message_id = mail_domain::RfcMessageId::parse("out.1@example.test");
-    put(&store, copy);
-    let swept = sweep(&store, day(0)).unwrap();
+    put(&store, copy).await;
+    let swept = sweep(&store, day(0)).await.unwrap();
     assert_eq!(swept.attached, vec![t]);
-    assert_eq!(state(&store, t), remind_state(day(3), day(0)));
-    assert_eq!(held(&store), Vec::new(), "held no longer");
+    assert_eq!(state(&store, t).await, remind_state(day(3), day(0)));
+    assert_eq!(held_now(&store).await, Vec::new(), "held no longer");
 
     // Sending it again without a reminder, or taking it back, lets a held one go.
-    let again = queued(&store, None);
+    let again = queued(&store, None).await;
     after_queue(
         &store,
         &again,
@@ -286,8 +332,9 @@ fn a_new_message_s_reminder_joins_the_conversation_its_sent_copy_lands_in() {
         Some(day(3)),
         day(0),
     )
+    .await
     .unwrap();
-    assert_eq!(held(&store).len(), 1);
+    assert_eq!(held_now(&store).await.len(), 1);
     after_queue(
         &store,
         &again,
@@ -295,8 +342,9 @@ fn a_new_message_s_reminder_joins_the_conversation_its_sent_copy_lands_in() {
         None,
         day(0),
     )
+    .await
     .unwrap();
-    assert_eq!(held(&store), Vec::new());
+    assert_eq!(held_now(&store).await, Vec::new());
     after_queue(
         &store,
         &again,
@@ -304,23 +352,25 @@ fn a_new_message_s_reminder_joins_the_conversation_its_sent_copy_lands_in() {
         Some(day(3)),
         day(0),
     )
+    .await
     .unwrap();
-    crate::compose::unsend(&store, again.id, day(0)).unwrap();
+    crate::compose::unsend(&store, again.id, day(0))
+        .await
+        .unwrap();
     assert_eq!(
-        held(&store),
+        held_now(&store).await,
         Vec::new(),
         "Undo send takes the reminder back too"
     );
 }
 
-#[test]
-fn a_reply_s_reminder_joins_its_conversation_once_the_outbox_has_sent_it() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = store(dir.path());
+#[tokio::test]
+async fn a_reply_s_reminder_joins_its_conversation_once_the_outbox_has_sent_it() {
+    let (_dir, store) = store().await;
     let t = thread(1);
     let theirs = message(1, t, "ada@example.test", day(-1), MailboxRole::Inbox);
-    put(&store, theirs.clone());
-    let draft = queued(&store, Some(theirs.id));
+    put(&store, theirs.clone()).await;
+    let draft = queued(&store, Some(theirs.id)).await;
     after_queue(
         &store,
         &draft,
@@ -328,35 +378,38 @@ fn a_reply_s_reminder_joins_its_conversation_once_the_outbox_has_sent_it() {
         Some(day(3)),
         day(0),
     )
+    .await
     .unwrap();
-    assert_eq!(held(&store)[0].thread, Some(t));
+    assert_eq!(held_now(&store).await[0].thread, Some(t));
 
     assert!(
-        !sweep(&store, day(0)).unwrap().changed(),
+        !sweep(&store, day(0)).await.unwrap().changed(),
         "still in the outbox, where Undo can take it back"
     );
-    store
-        .set_send_state(
-            draft.id,
-            &SendState::Sent {
-                at: day(0),
-                message: None,
-            },
-            day(0),
-        )
-        .unwrap();
-    let swept = sweep(&store, day(0)).unwrap();
+    let mut write = store.write().await.unwrap();
+    mail_store::draft::set_state(
+        &mut write,
+        draft.id,
+        &SendState::Sent {
+            at: day(0),
+            message: None,
+        },
+        day(0),
+    )
+    .await
+    .unwrap();
+    write.commit().await.unwrap();
+    let swept = sweep(&store, day(0)).await.unwrap();
     assert_eq!(swept.attached, vec![t]);
-    assert_eq!(state(&store, t), remind_state(day(3), day(0)));
+    assert_eq!(state(&store, t).await, remind_state(day(3), day(0)));
     // Their earlier mail is what the user answered: it is not a reply to the reminder.
     assert!(swept.cleared.is_empty());
 }
 
-#[test]
-fn a_held_reminder_whose_message_never_comes_back_is_let_go_a_week_after_its_time() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = store(dir.path());
-    let draft = queued(&store, None);
+#[tokio::test]
+async fn a_held_reminder_whose_message_never_comes_back_is_let_go_a_week_after_its_time() {
+    let (_dir, store) = store().await;
+    let draft = queued(&store, None).await;
     after_queue(
         &store,
         &draft,
@@ -364,30 +417,44 @@ fn a_held_reminder_whose_message_never_comes_back_is_let_go_a_week_after_its_tim
         Some(day(1)),
         day(0),
     )
+    .await
     .unwrap();
-    sweep(&store, day(7)).unwrap();
-    assert_eq!(held(&store).len(), 1, "six days late, still looked for");
-    sweep(&store, day(8)).unwrap();
-    assert_eq!(held(&store), Vec::new());
+    sweep(&store, day(7)).await.unwrap();
+    assert_eq!(
+        held_now(&store).await.len(),
+        1,
+        "six days late, still looked for"
+    );
+    sweep(&store, day(8)).await.unwrap();
+    assert_eq!(held_now(&store).await, Vec::new());
 }
 
-#[test]
-fn a_pop3_message_s_reminder_joins_the_copy_kept_when_it_was_sent() {
+#[tokio::test]
+async fn a_pop3_message_s_reminder_joins_the_copy_kept_when_it_was_sent() {
     // POP3 has no Sent folder for the copy to come back from. The outbox keeps one as it sends
     // (`crate::runtime::assemble::sent`), and that copy is what the held reminder finds: the
     // reminder goes on at once rather than waiting a week to be let go.
-    let dir = tempfile::tempdir().unwrap();
-    let store = store(dir.path());
-    let draft = queued(&store, None);
+    let (_dir, store) = store().await;
+    let draft = queued(&store, None).await;
     let raw = raw_with_id("pop.1@example.test");
-    after_queue(&store, &draft, &raw, Some(day(3)), day(0)).unwrap();
+    after_queue(&store, &draft, &raw, Some(day(3)), day(0))
+        .await
+        .unwrap();
 
     let copy = crate::runtime::assemble::sent(&store, account(), raw, day(0))
+        .await
         .unwrap()
         .expect("the copy is kept");
-    let t = store.message(copy).unwrap().thread;
-    let swept = sweep(&store, day(0)).unwrap();
+    let t = {
+        let mut read = store.read().await.unwrap();
+        crate::read::message(&mut read, copy)
+            .await
+            .unwrap()
+            .unwrap()
+            .thread
+    };
+    let swept = sweep(&store, day(0)).await.unwrap();
     assert_eq!(swept.attached, vec![t]);
-    assert_eq!(state(&store, t), remind_state(day(3), day(0)));
-    assert_eq!(held(&store), Vec::new(), "held no longer");
+    assert_eq!(state(&store, t).await, remind_state(day(3), day(0)));
+    assert_eq!(held_now(&store).await, Vec::new(), "held no longer");
 }

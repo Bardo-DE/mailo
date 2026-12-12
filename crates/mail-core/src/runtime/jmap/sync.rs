@@ -19,7 +19,7 @@ use mail_proto::ProtoError;
 use mail_proto::jmap::{
     self, CORE, Changes, EmailSummary, Filing, Ids, MAIL, Mailboxes, MethodError, More, QueryPage,
 };
-use mail_store::Store;
+use mail_store::{account, folder, outbox, remote};
 use std::collections::HashSet;
 
 /// Most changes asked for in one call. The server may cap it lower.
@@ -91,14 +91,25 @@ impl JmapEngine {
             .call(&[CORE, MAIL], &[jmap::mailbox_get(&account, "m")])
             .await?;
         let mailboxes = Mailboxes::parse(responses.answer("m", "Mailbox/get")?)?;
-        self.store.put_folders(
-            self.account.clone(),
-            mailboxes.folders(self.account.clone()),
-        )?;
-        self.store
-            .put_caps(self.account.clone(), &self.caps(&mailboxes, now), now)?;
-        self.store
-            .put_send_limit(self.account.clone(), send_limit(&client.session.limits))?;
+        let caps = self.caps(&mailboxes, now);
+        let listed = mailboxes.folders(self.account.clone());
+        let limit = send_limit(&client.session.limits);
+        crate::runtime::pass::writing(&self.store, async |write| {
+            // The listing as the server gave it, with the folder work still queued laid over it.
+            let work = outbox::folder_work(write, &self.account).await?;
+            let listing: Vec<folder::Listed> =
+                mail_domain::folder::layered(self.account.clone(), listed, &work)
+                    .into_iter()
+                    .map(|folder| folder::Listed {
+                        role: caps.folders.role(&folder.path),
+                        folder,
+                    })
+                    .collect();
+            folder::replace_listing(write, &self.account, &listing).await?;
+            account::put_caps(write, &self.account, &caps).await?;
+            account::put_send_limit(write, &self.account, limit).await
+        })
+        .await?;
         self.mailboxes = Some(mailboxes.clone());
         Ok(mailboxes)
     }
@@ -117,7 +128,7 @@ impl JmapEngine {
         let mut wanted: Vec<JmapEmailId> = Vec::new();
         let mut state = None;
         let mut survey = true;
-        if let Some((since, _)) = self.cursor()?
+        if let Some((since, _)) = self.cursor().await?
             && let Some((reached, created)) = self.changes(&client, &mailboxes, since, now).await?
         {
             state = Some(reached);
@@ -125,9 +136,15 @@ impl JmapEngine {
             survey = false;
         }
 
-        let held: HashSet<JmapEmailId> = email_ids(&self.store.remote_refs(&self.mailbox())?)
-            .into_iter()
-            .collect();
+        let mailbox = self.mailbox();
+        let held: HashSet<JmapEmailId> = email_ids(
+            &crate::runtime::pass::reading(&self.store, async |read| {
+                remote::held_in(read, &mailbox).await
+            })
+            .await?,
+        )
+        .into_iter()
+        .collect();
         // Caught up only if the server holds exactly what is held here plus what the changes
         // just named. Anything else — a backfill cut short by the budget, a message that would
         // not parse — is settled by a listing, which costs a few kilobytes of ids per thousand
@@ -154,7 +171,8 @@ impl JmapEngine {
                     ..Truth::default()
                 },
                 now,
-            )?;
+            )
+            .await?;
             wanted.extend(listed);
             state = state.or(listed_at);
         }
@@ -166,8 +184,9 @@ impl JmapEngine {
             .await?;
 
         if let Some(email_state) = state {
-            self.store.ingest(
-                self.account.clone(),
+            crate::write::ingest(
+                &self.store,
+                &self.account,
                 Ingest {
                     mailbox: self.mailbox(),
                     validity: UidValidity::Same,
@@ -183,8 +202,10 @@ impl JmapEngine {
                     provider_threads: Vec::new(),
                     gone: Vec::new(),
                 },
+                &[],
                 now,
-            )?;
+            )
+            .await?;
         }
         Ok(())
     }
@@ -236,7 +257,7 @@ impl JmapEngine {
                 .extend(changes.destroyed.iter().map(|id| RemoteRef::Jmap {
                     email_id: id.clone(),
                 }));
-            self.write(truth, now)?;
+            self.write(truth, now).await?;
             wanted.extend(changes.created);
             since = changes.new_state;
             if changes.more == More::No {
@@ -373,6 +394,7 @@ impl JmapEngine {
                     headers_only,
                     now,
                 )
+                .await
                 .inspect_err(|e| {
                     report.stopped_by(e);
                 })?;
@@ -383,7 +405,7 @@ impl JmapEngine {
             }
             // Flags and labels after the messages they sit on exist.
             truth.gone.clear();
-            self.write(truth, now)?;
+            self.write(truth, now).await?;
         }
         Ok(())
     }
@@ -397,13 +419,11 @@ impl JmapEngine {
     ) -> Result<(), RuntimeError> {
         // What the window is showing first, and nothing it is fetching for itself. However old:
         // a JMAP pass is not cut by the account's window, which only the other protocols read.
-        let (backlog, _) = crate::runtime::wanted::backlog(
-            &self.wanted,
-            self.store.as_ref(),
-            &self.mailbox(),
-            None,
-            budget as u32,
-        )?;
+        let mailbox = self.mailbox();
+        let (backlog, _) = crate::runtime::pass::reading(&self.store, async |read| {
+            crate::runtime::wanted::backlog(&self.wanted, read, &mailbox, None, budget as u32).await
+        })
+        .await?;
         let wanted = email_ids(&backlog);
         if wanted.is_empty() {
             return Ok(());
@@ -441,14 +461,15 @@ impl JmapEngine {
                 arrivals,
                 false,
                 now,
-            )?;
+            )
+            .await?;
             report.unreadable(&self.mailbox(), stored.unreadable);
         }
         Ok(())
     }
 
     /// Write what the server said about emails already held.
-    fn write(&self, truth: Truth, now: Timestamp) -> Result<(), RuntimeError> {
+    async fn write(&self, truth: Truth, now: Timestamp) -> Result<(), RuntimeError> {
         let Truth {
             flags,
             flag_colors,
@@ -459,8 +480,9 @@ impl JmapEngine {
         if flags.is_empty() && labels.is_empty() && gone.is_empty() && filed.is_empty() {
             return Ok(());
         }
-        self.store.ingest(
-            self.account.clone(),
+        crate::write::ingest(
+            &self.store,
+            &self.account,
             Ingest {
                 mailbox: self.mailbox(),
                 validity: UidValidity::Same,
@@ -473,9 +495,14 @@ impl JmapEngine {
                 provider_threads: Vec::new(),
                 gone,
             },
+            &[],
             now,
-        )?;
-        self.store.refile(self.account.clone(), &filed, now)?;
+        )
+        .await?;
+        crate::runtime::pass::writing(&self.store, async |write| {
+            crate::write::refile(write, &self.account, &filed, now).await
+        })
+        .await?;
         Ok(())
     }
 }

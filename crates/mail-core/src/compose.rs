@@ -16,7 +16,8 @@ use mail_domain::*;
 use mail_logic::editor::{FORWARDED, plain_to_flowed};
 use mail_logic::picture::PictureSize;
 use mail_logic::snooze::TimeError;
-use mail_store::{SqliteStore, Store};
+use crate::write::CommitError;
+use mail_store::{Reads, Store, StoreError, Write};
 
 /// The recipient box's two directions: [`mail_logic::compose::addresses`], with the error a
 /// caller of the core shows.
@@ -50,6 +51,38 @@ pub use weight::{can_ask_delivery_report, send_limit, weigh};
 use crate::signature;
 use mail_logic::signature::Placement;
 
+/// The message `id`, or the [`StoreError::NotFound`] that says there is none.
+pub(crate) async fn message_of(reads: &mut impl Reads, id: MessageId) -> Result<Message, StoreError> {
+    crate::read::message(reads, id)
+        .await?
+        .ok_or(StoreError::NotFound { what: "message" })
+}
+
+/// The draft `id`, or the [`StoreError::NotFound`] that says there is none.
+pub(crate) async fn draft_of(reads: &mut impl Reads, id: DraftId) -> Result<Draft, StoreError> {
+    crate::read::draft(reads, id)
+        .await?
+        .ok_or(StoreError::NotFound { what: "draft" })
+}
+
+/// The bytes of the blob `hash`, or the [`StoreError::NotFound`] that says there are none.
+pub(crate) async fn bytes_of(reads: &mut impl Reads, hash: &BlobHash) -> Result<Vec<u8>, StoreError> {
+    mail_store::blob::get(reads, hash)
+        .await?
+        .ok_or(StoreError::NotFound { what: "blob" })
+}
+
+/// What a refused commit means to a caller that made its decision in one transaction, over
+/// what that transaction read: nothing can have changed it, so [`CommitError::Stale`] says the
+/// draft is changing under it, and a commit that placed nothing says the same of the queue.
+pub(crate) fn committed(error: CommitError) -> CoreError {
+    match error {
+        CommitError::Stale => CoreError::from(DraftError::Changing),
+        CommitError::NotQueued => CoreError::from(DraftError::NotQueued),
+        CommitError::Store(error) => CoreError::from(error),
+    }
+}
+
 /// Read one identity, or the account's default, out of the `identities` table.
 ///
 /// The table rather than `AccountPlan.identities`, and that choice matters: a draft's
@@ -58,27 +91,24 @@ use mail_logic::signature::Placement;
 /// before identities were created at setup has neither, but one restored from a plan alone
 /// would have a list the table does not back. Reading the side the constraint enforces means
 /// the lookup cannot disagree with the row that let the draft be saved.
-pub fn identity_of(
-    store: &SqliteStore,
+pub async fn identity_of(
+    reads: &mut impl Reads,
     account: AccountId,
     wanted: Option<IdentityId>,
 ) -> Result<Identity, CoreError> {
     // The default first, and the id breaks the tie so an account with two alternates picks the
     // same one every time.
     let found = match wanted {
-        Some(id) => store.identity(id),
-        None => store
-            .identities(account)
-            .map(|identities| identities.into_iter().next()),
+        Some(id) => mail_store::account::identity(reads, id).await?,
+        None => mail_store::account::identities(reads, &account)
+            .await?
+            .into_iter()
+            .next(),
     };
-    match found {
-        Ok(Some(identity)) => Ok(identity),
-        Ok(None) => Err(match wanted {
-            Some(id) => CoreError::from(DraftError::IdentityGone { id }),
-            None => CoreError::from(DraftError::NoIdentityToSendAs),
-        }),
-        Err(e) => Err(e.into()),
-    }
+    found.ok_or_else(|| match wanted {
+        Some(id) => CoreError::from(DraftError::IdentityGone { id }),
+        None => CoreError::from(DraftError::NoIdentityToSendAs),
+    })
 }
 
 /// Create and persist a reply to `message`, returning the draft.
@@ -87,27 +117,28 @@ pub fn identity_of(
 /// composer on it. Both go through here, so the draft a window produces and the draft a command
 /// produces are the same draft — including the quoting, which is the part most easily done two
 /// different ways.
-pub fn draft_reply(
-    store: &SqliteStore,
+pub async fn draft_reply(
+    write: &mut Write,
     message: MessageId,
     scope: ReplyScope,
     body: &str,
     now: Timestamp,
 ) -> Result<Draft, CoreError> {
     draft_reply_in(
-        store,
+        write,
         message,
         scope,
         body,
         now,
         &jiff::tz::TimeZone::system(),
     )
+    .await
 }
 
 /// [`draft_reply`], its signature where `placement` puts it: the window's, which follows the
 /// setting that moves it above the quoted original.
-pub fn draft_reply_placed(
-    store: &SqliteStore,
+pub async fn draft_reply_placed(
+    write: &mut Write,
     message: MessageId,
     scope: ReplyScope,
     body: &str,
@@ -115,7 +146,7 @@ pub fn draft_reply_placed(
     placement: Placement,
 ) -> Result<Draft, CoreError> {
     reply_in(
-        store,
+        write,
         message,
         scope,
         body,
@@ -123,6 +154,7 @@ pub fn draft_reply_placed(
         &jiff::tz::TimeZone::system(),
         placement,
     )
+    .await
 }
 
 /// The same, with the zone the attribution line is written in named.
@@ -130,23 +162,23 @@ pub fn draft_reply_placed(
 /// Named rather than read from the machine, because the attribution line leaves this machine:
 /// a test that let `Local` decide would assert whatever zone the test runner happens to be in,
 /// and on a runner set to UTC that is the bug passing.
-pub fn draft_reply_in(
-    store: &SqliteStore,
+pub async fn draft_reply_in(
+    write: &mut Write,
     message: MessageId,
     scope: ReplyScope,
     body: &str,
     now: Timestamp,
     zone: &jiff::tz::TimeZone,
 ) -> Result<Draft, CoreError> {
-    reply_in(store, message, scope, body, now, zone, Placement::default())
+    reply_in(write, message, scope, body, now, zone, Placement::default()).await
 }
 
 /// A reply, its attribution written in `zone` and its signature where `placement` puts it.
 ///
 /// The signature is the identity's default for replies, as text: the composer that opens the
 /// draft puts the signature's own formatting back (`mail_logic::signature::recognise`).
-fn reply_in(
-    store: &SqliteStore,
+async fn reply_in(
+    write: &mut Write,
     message: MessageId,
     scope: ReplyScope,
     body: &str,
@@ -155,7 +187,7 @@ fn reply_in(
     placement: Placement,
 ) -> Result<Draft, CoreError> {
     draft_answer_in(
-        store,
+        write,
         message,
         Saying {
             to: Answer::Scope(scope),
@@ -166,6 +198,7 @@ fn reply_in(
         zone,
         placement,
     )
+    .await
 }
 
 /// Create and persist a forward of `message`, addressed to `to`.
@@ -176,48 +209,49 @@ fn reply_in(
 /// Recipients are a parameter rather than derived: a forward is *to* someone, and there is no
 /// answer in the original that is not a guess. `Draft::forward_of` leaves them empty for that
 /// reason and this fills them in from what the user said.
-pub fn draft_forward(
-    store: &SqliteStore,
+pub async fn draft_forward(
+    write: &mut Write,
     message: MessageId,
     to: &[Address],
     body: &str,
     now: Timestamp,
 ) -> Result<Draft, CoreError> {
-    draft_forward_in(store, message, to, body, now, &jiff::tz::TimeZone::system())
+    draft_forward_in(write, message, to, body, now, &jiff::tz::TimeZone::system()).await
 }
 
 /// The same, with the zone the forwarded header block is written in named.
 ///
 /// Named for the reason [`draft_reply_in`] names it: the block leaves this machine, and a
 /// function that reads the machine's zone can only be tested against whatever that machine is.
-pub fn draft_forward_in(
-    store: &SqliteStore,
+pub async fn draft_forward_in(
+    write: &mut Write,
     message: MessageId,
     to: &[Address],
     body: &str,
     now: Timestamp,
     zone: &jiff::tz::TimeZone,
 ) -> Result<Draft, CoreError> {
-    let draft = forward_unsaved_in(store, message, to, body, now, zone)?;
-    save(store, &draft)?;
+    let draft = forward_unsaved_in(write, message, to, body, now, zone).await?;
+    save(write, &draft).await?;
     Ok(draft)
 }
 
 /// The forward [`draft_forward_in`] makes, not saved: what a preview shows of one before it
-/// exists.
-pub fn forward_unsaved_in(
-    store: &SqliteStore,
+/// exists. The files it carries are kept as blobs in `write`, which a preview drops.
+pub async fn forward_unsaved_in(
+    write: &mut Write,
     message: MessageId,
     to: &[Address],
     body: &str,
     now: Timestamp,
     zone: &jiff::tz::TimeZone,
 ) -> Result<Draft, CoreError> {
-    let original = store.message(message)?;
-    let identity = identity_of(store, original.account.clone(), answering(store, &original))?;
+    let original = message_of(write, message).await?;
+    let answered = answering(write, &original).await;
+    let identity = identity_of(write, original.account.clone(), answered).await?;
     // A forward is signed as a reply is, and above the forwarded block whatever a reply does:
     // the block is the message passed on, not a quotation under it.
-    let signature = signature::default_for(store, identity.id, SignatureUse::Replies)?;
+    let signature = signature::default_for(write, identity.id, SignatureUse::Replies).await?;
 
     let mut draft = Draft::forward_of(&original, &identity, now);
     draft.to = to.to_vec();
@@ -226,7 +260,7 @@ pub fn forward_unsaved_in(
         &original,
         zone,
     ));
-    draft.attachments = carried(store, &original);
+    draft.attachments = carried(write, &original).await;
     Ok(draft)
 }
 
@@ -239,28 +273,36 @@ pub fn forward_unsaved_in(
 ///
 /// Only a part kept counts against the budget: one left behind takes nothing of it, so a smaller
 /// part after it still goes.
-fn carried(store: &SqliteStore, original: &Message) -> Vec<PendingAttachment> {
-    let mut total = 0u64;
-    original
+async fn carried(write: &mut Write, original: &Message) -> Vec<PendingAttachment> {
+    let held: Vec<(usize, &Attachment)> = original
         .attachments
         .iter()
         .enumerate()
         .filter(|(_, a)| a.inline == Inline::Attached)
         .filter(|(_, a)| a.is_here())
-        .filter_map(|(index, a)| {
-            let blob = crate::attach::blob_of(store, original, index)
-                .or_log("a part to forward could not be read")?;
+        .collect();
+    let blobs = crate::read::each(held.iter().map(|(index, _)| *index), async |index| {
+        crate::attach::blob_of(write, original, index)
+            .await
+            .or_log("a part to forward could not be read")
+    })
+    .await;
+    held.into_iter()
+        .zip(blobs)
+        .filter_map(|((_, a), blob)| Some((a, blob?)))
+        .scan(0u64, |total, (a, blob)| {
             let with = total.saturating_add(a.size);
-            (with <= ATTACHMENT_BUDGET).then(|| {
-                total = with;
+            Some((with <= ATTACHMENT_BUDGET).then(|| {
+                *total = with;
                 PendingAttachment {
                     name: a.name.clone(),
                     mime: a.mime.clone(),
                     blob,
                     cid: None,
                 }
-            })
+            }))
         })
+        .flatten()
         .collect()
 }
 
@@ -271,24 +313,18 @@ fn carried(store: &SqliteStore, original: &Message) -> Vec<PendingAttachment> {
 ///
 /// Local folders are not one: they have no server to send through, so they are never offered
 /// as a From, and a new message never starts on them.
-pub fn sending_accounts(store: &SqliteStore) -> Vec<(String, AccountId)> {
-    let Some(accounts) = store
-        .list_accounts()
+pub async fn sending_accounts(reads: &mut impl Reads) -> Vec<(String, AccountId)> {
+    let Some(accounts) = mail_store::account::list(reads)
+        .await
         .or_log("the accounts to send from could not be read")
     else {
         return Vec::new();
     };
-    // Read row by row rather than through `gather::accounts`, which gives up on the whole list
-    // when one plan does not parse: an account whose plan cannot be read is still offered, as it
-    // always was, and only a plan that says Local is left out.
-    let keeps_locally = |plan: &Result<AccountPlan, mail_store::StoreError>| {
-        plan.as_ref()
-            .is_ok_and(|plan| !plan.incoming.caps().has_server)
-    };
+    // Only a plan that says Local is left out.
     accounts
         .into_iter()
-        .filter(|account| !keeps_locally(&account.plan))
-        .map(|account| (account.address, account.id))
+        .filter(|account| account.plan.incoming.caps().has_server)
+        .map(|account| (account.plan.address, account.id))
         .collect()
 }
 
@@ -301,8 +337,11 @@ pub fn sending_accounts(store: &SqliteStore) -> Vec<(String, AccountId)> {
 /// the only place in the application where the sending address is a free choice — and a silent
 /// default is a message that goes out from the wrong address, which is not a failure the sender
 /// sees until someone replies to it.
-pub fn account_for(store: &SqliteStore, wanted: Option<&str>) -> Result<AccountId, CoreError> {
-    let accounts = sending_accounts(store);
+pub async fn account_for(
+    reads: &mut impl Reads,
+    wanted: Option<&str>,
+) -> Result<AccountId, CoreError> {
+    let accounts = sending_accounts(reads).await;
     if accounts.is_empty() {
         return Err(CoreError::from(AccountError::NoAccounts));
     }
@@ -331,24 +370,24 @@ pub fn account_for(store: &SqliteStore, wanted: Option<&str>) -> Result<AccountI
 ///
 /// Shaped like [`draft_reply`] deliberately — persisted immediately, returned whole — so the
 /// composer opens on a draft that already exists and Discard has something to delete.
-pub fn draft_new(
-    store: &SqliteStore,
+pub async fn draft_new(
+    write: &mut Write,
     account: AccountId,
     to: &[Address],
     subject: &str,
     body: &str,
     now: Timestamp,
 ) -> Result<Draft, CoreError> {
-    let identity = identity_of(store, account, None)?;
+    let identity = identity_of(write, account, None).await?;
     let mut draft = Draft::blank(&identity, now);
     draft.to = to.to_vec();
     draft.subject = subject.to_owned();
     // The signature, and nothing else. There is no original to quote and no header block to
     // write, which is the whole difference between this and the other two.
-    let (text, html) = signed_new(store, &identity, body)?;
+    let (text, html) = signed_new(write, &identity, body).await?;
     draft.text = plain_to_flowed(&text);
     draft.html = html;
-    save(store, &draft)?;
+    save(write, &draft).await?;
     Ok(draft)
 }
 
@@ -358,22 +397,22 @@ pub fn draft_new(
 /// person clicked a link to write to someone, and writes the rest themselves. It is only a
 /// draft. Nothing a link says sends it, and it is opened in the composer for the person to read
 /// before anything goes anywhere, which is where a `bcc` the link added is seen.
-pub fn draft_mailto(
-    store: &SqliteStore,
+pub async fn draft_mailto(
+    write: &mut Write,
     account: AccountId,
     link: &email_headers::MailtoUri,
     now: Timestamp,
 ) -> Result<Draft, CoreError> {
-    let identity = identity_of(store, account, None)?;
+    let identity = identity_of(write, account, None).await?;
     let mut draft = Draft::blank(&identity, now);
     draft.to = Address::all_in(&link.to);
     draft.cc = Address::all_in(&link.cc);
     draft.bcc = Address::all_in(&link.bcc);
     draft.subject = link.subject.clone();
-    let (text, html) = signed_new(store, &identity, &link.body)?;
+    let (text, html) = signed_new(write, &identity, &link.body).await?;
     draft.text = plain_to_flowed(&text);
     draft.html = html;
-    save(store, &draft)?;
+    save(write, &draft).await?;
     Ok(draft)
 }
 
@@ -383,8 +422,8 @@ pub fn draft_mailto(
 /// as the one a list's software takes as an unsubscribe, where a signature is noise in a body
 /// that may be parsed as commands. `identity` picks the address it leaves from; `None` is the
 /// account's default.
-pub fn draft_exact(
-    store: &SqliteStore,
+pub async fn draft_exact(
+    write: &mut Write,
     account: AccountId,
     identity: Option<IdentityId>,
     to: &[Address],
@@ -392,29 +431,27 @@ pub fn draft_exact(
     body: &str,
     now: Timestamp,
 ) -> Result<Draft, CoreError> {
-    let identity = identity_of(store, account, identity)?;
+    let identity = identity_of(write, account, identity).await?;
     let mut draft = Draft::blank(&identity, now);
     draft.to = to.to_vec();
     draft.subject = subject.to_owned();
     draft.text = plain_to_flowed(body);
-    save(store, &draft)?;
+    save(write, &draft).await?;
     Ok(draft)
 }
 
 /// The address a message answering mail to `addressed` leaves from: the identity it reached,
 /// else the account's default. What a `mailto:` unsubscribe is sent as, so the window can say it
 /// before anything is sent.
-pub fn address_addressed(
-    store: &SqliteStore,
+pub async fn address_addressed(
+    reads: &mut impl Reads,
     account: AccountId,
     addressed: &[Address],
 ) -> Result<Address, CoreError> {
-    identity_of(
-        store,
-        account.clone(),
-        identity_addressed(store, account, addressed),
-    )
-    .map(|identity| identity.from)
+    let wanted = identity_addressed(reads, account.clone(), addressed).await;
+    identity_of(reads, account, wanted)
+        .await
+        .map(|identity| identity.from)
 }
 
 /// The identity of `account` that one of `addressed` names, if any.
@@ -422,13 +459,13 @@ pub fn address_addressed(
 /// Which address a message reached is which address is on the list, and a list's software
 /// takes off the address that writes to it — so an unsubscribe sent from the default identity,
 /// for mail that came to an alias, would leave the alias subscribed.
-pub fn identity_addressed(
-    store: &SqliteStore,
+pub async fn identity_addressed(
+    reads: &mut impl Reads,
     account: AccountId,
     addressed: &[Address],
 ) -> Option<IdentityId> {
-    store
-        .identities(account)
+    mail_store::account::identities(reads, &account)
+        .await
         .or_log("the account's identities could not be read")?
         .into_iter()
         .find(|identity| addressed.iter().any(|a| a.email == identity.from.email))
@@ -443,9 +480,9 @@ pub fn identity_addressed(
 /// it: the person gave that address out, and an answer from another tells the correspondent an
 /// address they were not given and puts the next message in a folder the alias's rules do not
 /// see. The sender is asked first so that answering one's own sent message keeps its address.
-pub(crate) fn answering(store: &SqliteStore, original: &Message) -> Option<IdentityId> {
-    let own = store
-        .identities(original.account.clone())
+pub(crate) async fn answering(reads: &mut impl Reads, original: &Message) -> Option<IdentityId> {
+    let own = mail_store::account::identities(reads, &original.account)
+        .await
         .or_log("the account's identities could not be read")?;
     // In the order the original names them, so mail To an alias and Cc the account's own
     // address is answered from the alias it was written to.
@@ -467,37 +504,39 @@ pub(crate) fn answering(store: &SqliteStore, original: &Message) -> Option<Ident
 ///
 /// Accounts as [`sending_accounts`] has them, so local folders are never one. An account whose
 /// identities cannot be read offers none rather than hiding every other account's.
-pub fn sending_identities(store: &SqliteStore) -> Vec<Identity> {
-    sending_accounts(store)
-        .into_iter()
-        .flat_map(|(_, account)| {
-            store
-                .identities(account)
-                .or_log_default("an account's identities could not be read")
-        })
-        .collect()
+pub async fn sending_identities(reads: &mut impl Reads) -> Vec<Identity> {
+    let accounts = sending_accounts(reads).await;
+    crate::read::each(accounts, async |(_, account)| {
+        mail_store::account::identities(reads, &account)
+            .await
+            .or_log_default("an account's identities could not be read")
+    })
+    .await
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 /// Move a draft to `identity`, and to its account: what picking an address in From does.
 ///
 /// [`move_draft_to`]'s rule holds: the identity is read before anything is written, so one that
 /// is gone leaves the draft where it was. A draft already from it is returned as it is.
-pub fn move_draft_to_identity(
-    store: &SqliteStore,
+pub async fn move_draft_to_identity(
+    write: &mut Write,
     draft: DraftId,
     identity: IdentityId,
     now: Timestamp,
 ) -> Result<Draft, CoreError> {
-    let mut draft = store.draft(draft)?;
+    let mut draft = draft_of(write, draft).await?;
     if draft.identity == identity {
         return Ok(draft);
     }
-    let Some(chosen) = store.identity(identity)? else {
+    let Some(chosen) = mail_store::account::identity(write, identity).await? else {
         return Err(CoreError::from(DraftError::IdentityGone { id: identity }));
     };
     // A copy to the address it was from ([`copy_myself`]) follows it to the new one: the person
     // wanted a copy, not a copy at the address they moved away from.
-    if let Some(was) = store.identity(draft.identity)? {
+    if let Some(was) = mail_store::account::identity(write, draft.identity).await? {
         for list in [&mut draft.cc, &mut draft.bcc] {
             for address in list.iter_mut() {
                 if address.email == was.from.email {
@@ -509,15 +548,19 @@ pub fn move_draft_to_identity(
     draft.account = chosen.account;
     draft.identity = chosen.id;
     draft.updated = now;
-    save(store, &draft)?;
+    save(write, &draft).await?;
     Ok(draft)
 }
 
 /// Put the address `draft` leaves from on its Cc or Bcc, so a copy of the message comes back to
 /// the person who sent it, and save it. Nothing changes when the address is already on it.
-pub fn copy_myself(store: &SqliteStore, draft: DraftId, to: Myself) -> Result<Draft, CoreError> {
-    let mut draft = store.draft(draft)?;
-    let identity = identity_of(store, draft.account.clone(), Some(draft.identity))?;
+pub async fn copy_myself(
+    write: &mut Write,
+    draft: DraftId,
+    to: Myself,
+) -> Result<Draft, CoreError> {
+    let mut draft = draft_of(write, draft).await?;
+    let identity = identity_of(write, draft.account.clone(), Some(draft.identity)).await?;
     let already = draft
         .to
         .iter()
@@ -531,7 +574,7 @@ pub fn copy_myself(store: &SqliteStore, draft: DraftId, to: Myself) -> Result<Dr
         Myself::Cc => draft.cc.push(identity.from),
         Myself::Bcc => draft.bcc.push(identity.from),
     }
-    save(store, &draft)?;
+    save(write, &draft).await?;
     Ok(draft)
 }
 
@@ -539,14 +582,14 @@ pub fn copy_myself(store: &SqliteStore, draft: DraftId, to: Myself) -> Result<Dr
 ///
 /// Bytes rather than a path, because the window has a file chooser that hands over contents and
 /// the command line has a path, and only one of those is I/O this function should be doing.
-pub fn attach_bytes(
-    store: &SqliteStore,
+pub async fn attach_bytes(
+    write: &mut Write,
     draft: DraftId,
     name: &str,
     bytes: &[u8],
     now: Timestamp,
 ) -> Result<Draft, CoreError> {
-    let mut draft = store.draft(draft)?;
+    let mut draft = draft_of(write, draft).await?;
     if on_its_way(&draft.state) {
         return Err(CoreError::from(DraftError::OnItsWay));
     }
@@ -555,7 +598,7 @@ pub fn attach_bytes(
     // be written, so a `../` or a newline is refused in both directions by one rule.
     let name = mail_logic::attach::safe_name(name);
 
-    let carried: u64 = attached_size(store, &draft);
+    let carried: u64 = attached_size(write, &draft).await;
     let total = carried.saturating_add(bytes.len() as u64);
     if total > ATTACHMENT_BUDGET {
         return Err(CoreError::from(DraftError::AttachmentsTooBig {
@@ -564,7 +607,7 @@ pub fn attach_bytes(
         }));
     }
 
-    let blob = store.blobs().put(bytes)?;
+    let blob = mail_store::blob::put(write, bytes).await?;
     draft.attachments.push(PendingAttachment {
         mime: media_type_of(&name),
         name,
@@ -572,7 +615,7 @@ pub fn attach_bytes(
         cid: None,
     });
     draft.updated = now;
-    save(store, &draft)?;
+    save(write, &draft).await?;
     Ok(draft)
 }
 
@@ -584,14 +627,14 @@ pub fn attach_bytes(
 /// Only the types a reader draws inline are taken (`mail_domain::embeddable`: PNG, JPEG, GIF and
 /// WebP, never SVG), and the pictures in one body together stay within what a draft reopens with
 /// (`mail_domain::mime::INLINE_BUDGET`), so one put in is never missing when the draft comes back.
-pub fn attach_inline(
-    store: &SqliteStore,
+pub async fn attach_inline(
+    write: &mut Write,
     draft: DraftId,
     name: &str,
     bytes: &[u8],
     now: Timestamp,
 ) -> Result<(Draft, mail_domain::ContentId), CoreError> {
-    let mut draft = store.draft(draft)?;
+    let mut draft = draft_of(write, draft).await?;
     if on_its_way(&draft.state) {
         return Err(CoreError::from(DraftError::OnItsWay));
     }
@@ -600,7 +643,7 @@ pub fn attach_inline(
         return Err(CoreError::from(DraftError::NotAnInlineImage { name }));
     };
 
-    let carried: u64 = attached_size(store, &draft);
+    let carried: u64 = attached_size(write, &draft).await;
     let total = carried.saturating_add(bytes.len() as u64);
     if total > ATTACHMENT_BUDGET {
         return Err(CoreError::from(DraftError::AttachmentsTooBig {
@@ -609,16 +652,10 @@ pub fn attach_inline(
         }));
     }
     // Measured as the reopened draft spends it: as base64.
-    let shown: u64 = draft
-        .attachments
-        .iter()
-        .filter(|a| a.cid.is_some())
-        .filter_map(|a| {
-            store
-                .blobs()
-                .size(a.blob)
-                .or_log("an inline image's size could not be read")
-        })
+    let sizes = sizes_of(write, draft.attachments.iter().filter(|a| a.cid.is_some())).await;
+    let shown: u64 = sizes
+        .into_iter()
+        .flatten()
         .chain([bytes.len() as u64])
         .map(|size| size.div_ceil(3) * 4)
         .sum();
@@ -628,7 +665,7 @@ pub fn attach_inline(
         }));
     }
 
-    let blob = store.blobs().put(bytes)?;
+    let blob = mail_store::blob::put(write, bytes).await?;
     let cid = (1u32..)
         .find_map(|n| {
             let cid = mail_domain::ContentId::parse(&format!("img{n}.{}@mailo", draft.id))?;
@@ -647,26 +684,35 @@ pub fn attach_inline(
         cid: Some(cid.clone()),
     });
     draft.updated = now;
-    save(store, &draft)?;
+    save(write, &draft).await?;
     Ok((draft, cid))
 }
 
 /// The images `draft` shows in its body, as the parts its stored HTML names them by: what the
 /// composer reopens the body with. One the store no longer has is left out, and the body drops it.
-pub fn inline_parts(store: &SqliteStore, draft: &Draft) -> Vec<mail_domain::mime::ParsedPart> {
-    draft
+pub async fn inline_parts(
+    reads: &mut impl Reads,
+    draft: &Draft,
+) -> Vec<mail_domain::mime::ParsedPart> {
+    let inline: Vec<(&PendingAttachment, mail_domain::ContentId)> = draft
         .attachments
         .iter()
-        .filter_map(|a| {
-            let cid = a.cid.clone()?;
-            let bytes = store
-                .blobs()
-                .get(a.blob)
-                .or_log("an inline image could not be read")?;
+        .filter_map(|a| Some((a, a.cid.clone()?)))
+        .collect();
+    let bytes = crate::read::each(inline.iter().map(|(a, _)| a.blob), async |blob| {
+        bytes_of(reads, &blob)
+            .await
+            .or_log("an inline image could not be read")
+    })
+    .await;
+    inline
+        .into_iter()
+        .zip(bytes)
+        .filter_map(|((a, cid), bytes)| {
             Some(mail_domain::mime::ParsedPart {
                 name: a.name.clone(),
                 mime: a.mime.clone(),
-                bytes,
+                bytes: bytes?,
                 inline: mail_domain::Inline::Embedded { cid },
                 remote: None,
             })
@@ -675,8 +721,8 @@ pub fn inline_parts(store: &SqliteStore, draft: &Draft) -> Vec<mail_domain::mime
 }
 
 /// Read `path` and attach it.
-pub fn attach_file(
-    store: &SqliteStore,
+pub async fn attach_file(
+    write: &mut Write,
     draft: DraftId,
     path: &std::path::Path,
     now: Timestamp,
@@ -695,20 +741,20 @@ pub fn attach_file(
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| "attachment".to_owned());
-    attach_bytes(store, draft, &name, &bytes, now)
+    attach_bytes(write, draft, &name, &bytes, now).await
 }
 
 /// Take attachment `index` back off a draft.
 ///
 /// The blob stays. It is content-addressed and shared — the same bytes may be an attachment on
 /// a message that already went out — so removing the reference is the whole of the operation.
-pub fn detach(
-    store: &SqliteStore,
+pub async fn detach(
+    write: &mut Write,
     draft: DraftId,
     index: usize,
     now: Timestamp,
 ) -> Result<Draft, CoreError> {
-    let mut draft = store.draft(draft)?;
+    let mut draft = draft_of(write, draft).await?;
     if index >= draft.attachments.len() {
         return Err(CoreError::from(AttachError::NoAttachment {
             have: draft.attachments.len(),
@@ -717,7 +763,7 @@ pub fn detach(
     }
     draft.attachments.remove(index);
     draft.updated = now;
-    save(store, &draft)?;
+    save(write, &draft).await?;
     Ok(draft)
 }
 
@@ -726,35 +772,45 @@ pub fn detach(
 /// `size` rather than `get`: measuring by reading would load every file already attached each
 /// time another one is added, which on a message with three large files is three reads to
 /// answer a question one column already holds.
-fn attached_size(store: &SqliteStore, draft: &Draft) -> u64 {
-    draft
-        .attachments
-        .iter()
-        .filter_map(|a| {
-            store
-                .blobs()
-                .size(a.blob)
-                .or_log("an attachment's size could not be read")
-        })
+async fn attached_size(reads: &mut impl Reads, draft: &Draft) -> u64 {
+    sizes_of(reads, draft.attachments.iter())
+        .await
+        .into_iter()
+        .flatten()
         .sum()
+}
+
+/// The size of each of `attachments`' blobs, `None` for one that cannot be read.
+async fn sizes_of<'a>(
+    reads: &mut impl Reads,
+    attachments: impl Iterator<Item = &'a PendingAttachment>,
+) -> Vec<Option<u64>> {
+    crate::read::each(attachments.map(|a| a.blob), async |blob| {
+        mail_store::blob::size(reads, &blob)
+            .await
+            .or_log("an attachment's size could not be read")
+            .flatten()
+    })
+    .await
 }
 
 /// What a draft carries, as `(name, size)` ready to show.
 ///
 /// The sizes come from the store rather than from whatever was just handed over, so a file that
 /// failed to store cannot appear in the list as though it had.
-pub fn attached_to(store: &SqliteStore, draft: &Draft) -> Vec<(String, String)> {
+pub async fn attached_to(reads: &mut impl Reads, draft: &Draft) -> Vec<(String, String)> {
     // An image shown in the body is in the body, not in the list of files.
-    draft
+    let files: Vec<&PendingAttachment> = draft
         .attachments
         .iter()
         .filter(|a| a.cid.is_none())
-        .map(|a| {
-            let size = store
-                .blobs()
-                .size(a.blob)
-                .map(mail_domain::human_size)
-                .unwrap_or_else(|_| "missing".to_owned());
+        .collect();
+    let sizes = sizes_of(reads, files.iter().copied()).await;
+    files
+        .into_iter()
+        .zip(sizes)
+        .map(|(a, size)| {
+            let size = size.map_or_else(|| "missing".to_owned(), mail_domain::human_size);
             (a.name.clone(), size)
         })
         .collect()
@@ -770,18 +826,20 @@ pub struct AttachedFile {
 }
 
 /// What a draft is carrying, in the order they are numbered for [`detach`].
-pub fn attachments_of(store: &SqliteStore, draft: DraftId) -> Result<Vec<AttachedFile>, CoreError> {
-    let draft = store.draft(draft)?;
+pub async fn attachments_of(
+    reads: &mut impl Reads,
+    draft: DraftId,
+) -> Result<Vec<AttachedFile>, CoreError> {
+    let draft = draft_of(reads, draft).await?;
+    let sizes = sizes_of(reads, draft.attachments.iter()).await;
     Ok(draft
         .attachments
         .iter()
-        .map(|attachment| AttachedFile {
+        .zip(sizes)
+        .map(|(attachment, size)| AttachedFile {
             name: attachment.name.clone(),
             mime: attachment.mime.clone(),
-            size: store
-                .blobs()
-                .size(attachment.blob)
-                .or_log("an attachment's size could not be read"),
+            size,
         })
         .collect())
 }
@@ -794,17 +852,17 @@ pub fn attachments_of(store: &SqliteStore, draft: DraftId) -> Result<Vec<Attache
 /// is therefore looked up before anything is written, so an account that has none leaves the
 /// draft exactly where it was. It goes as the account's default identity, signed with that
 /// identity's default in place of the signature it had ([`crate::signature::send_as`]).
-pub fn move_draft_to(
-    store: &SqliteStore,
+pub async fn move_draft_to(
+    write: &mut Write,
     draft: DraftId,
     account: AccountId,
     now: Timestamp,
 ) -> Result<Draft, CoreError> {
-    let draft = store.draft(draft)?;
+    let draft = draft_of(write, draft).await?;
     if draft.account == account {
         return Ok(draft);
     }
-    crate::signature::send_as(store, draft.id, account, None, now)
+    crate::signature::send_as(write, draft.id, account, None, now).await
 }
 
 /// A message just started with [`new_sealed_message`]: the draft, and what would stop it going.
@@ -820,8 +878,8 @@ pub struct Composed {
 /// Start a new message to `[to, cc, bcc]`.
 ///
 /// `receipt` is whether it asks its recipients for a read receipt.
-pub fn new_message(
-    store: &SqliteStore,
+pub async fn new_message(
+    write: &mut Write,
     from: Option<&str>,
     recipients: [&[Address]; 3],
     subject: &str,
@@ -830,7 +888,7 @@ pub fn new_message(
     now: Timestamp,
 ) -> Result<Composed, CoreError> {
     new_sealed_message(
-        store,
+        write,
         from,
         recipients,
         subject,
@@ -838,14 +896,15 @@ pub fn new_message(
         (receipt, None, None),
         now,
     )
+    .await
 }
 
 /// [`new_message`], asking OpenPGP or S/MIME to sign, encrypt, or both when it is sent.
 ///
 /// Says straight away what would stop an OpenPGP or S/MIME send, in [`Composed::refused`],
 /// rather than leaving it to be found at Send.
-pub fn new_sealed_message(
-    store: &SqliteStore,
+pub async fn new_sealed_message(
+    write: &mut Write,
     from: Option<&str>,
     [to, cc, bcc]: [&[Address]; 3],
     subject: &str,
@@ -853,8 +912,8 @@ pub fn new_sealed_message(
     (receipt, openpgp, smime): (ReceiptRequest, Option<Mode>, Option<Mode>),
     now: Timestamp,
 ) -> Result<Composed, CoreError> {
-    let account = account_for(store, from)?;
-    let mut draft = draft_new(store, account, to, subject, body, now)?;
+    let account = account_for(write, from).await?;
+    let mut draft = draft_new(write, account, to, subject, body, now).await?;
     if !cc.is_empty()
         || !bcc.is_empty()
         || receipt != draft.receipt
@@ -866,12 +925,14 @@ pub fn new_sealed_message(
         draft.receipt = receipt;
         draft.openpgp = openpgp;
         draft.smime = smime;
-        save(store, &draft)?;
+        save(write, &draft).await?;
     }
     let mut refused = None;
     if draft.openpgp.is_some() || draft.smime.is_some() {
-        let identity = identity_of(store, draft.account.clone(), Some(draft.identity))?;
-        refused = crate::protect::check_both(store, &draft, &identity, now).err();
+        let identity = identity_of(write, draft.account.clone(), Some(draft.identity)).await?;
+        refused = crate::protect::check_both(write, &draft, &identity, now)
+            .await
+            .err();
     }
     Ok(Composed { draft, refused })
 }
@@ -928,8 +989,8 @@ fn forwarded(body: &str, original: &Message, zone: &jiff::tz::TimeZone) -> Strin
 }
 
 /// Forward a message, carrying it `carry`-wise, and return the draft.
-pub fn forward(
-    store: &SqliteStore,
+pub async fn forward(
+    write: &mut Write,
     message: MessageId,
     to: &[Address],
     body: &str,
@@ -937,37 +998,28 @@ pub fn forward(
     now: Timestamp,
 ) -> Result<Draft, CoreError> {
     match carry {
-        Carry::Inline => draft_forward(store, message, to, body, now),
-        Carry::Attached => draft_forward_attached(store, message, to, body, now),
+        Carry::Inline => draft_forward(write, message, to, body, now).await,
+        Carry::Attached => draft_forward_attached(write, message, to, body, now).await,
     }
 }
 
 /// Write a draft back to the store.
 ///
-/// Used by the composer on every save. `INSERT OR REPLACE` underneath, so this is also what an
+/// Used by the composer on every save. A replacement underneath, so this is also what an
 /// autosave calls: the draft row is the document, and the widgets are only a view of it.
-pub fn save(store: &SqliteStore, draft: &Draft) -> Result<(), CoreError> {
-    store.apply(
-        draft.account.clone(),
+pub async fn save(write: &mut Write, draft: &Draft) -> Result<(), CoreError> {
+    // The Reply-To the stored draft has is kept: the draft here has no place for one.
+    crate::write::apply(
+        write,
+        &draft.account,
         &Patch {
             id: ChangeId::generate(),
             changes: vec![Change::DraftUpsert(Box::new(draft.clone()))],
         },
         draft.updated,
-    )?;
+    )
+    .await?;
     Ok(())
-}
-
-/// The plain drafts and templates an older build stored, their text written as flowed text with
-/// every line hard, so a line ending in a space is not joined to the next once it goes out
-/// labelled `format=flowed`. Migration 0038 queues them; each is rewritten once. Returns how
-/// many.
-pub fn reflow_stored(store: &SqliteStore) -> Result<usize, CoreError> {
-    let queued = store.reflow_queue()?;
-    for (kept, text) in &queued {
-        store.reflowed(*kept, &plain_to_flowed(text))?;
-    }
-    Ok(queued.len())
 }
 
 /// Delete a draft.
@@ -979,26 +1031,29 @@ pub fn reflow_stored(store: &SqliteStore) -> Result<usize, CoreError> {
 /// could be made and never unmade.
 ///
 /// Returns the subject, so the caller can say what went.
-pub fn discard(store: &SqliteStore, draft: DraftId) -> Result<String, CoreError> {
-    let draft = store.draft(draft)?;
+pub async fn discard(write: &mut Write, draft: DraftId) -> Result<String, CoreError> {
+    let draft = draft_of(write, draft).await?;
     // Mid-flight. Deleting the row would leave the outbox draining something that is no longer
     // there — and `Sending` in particular may already be on the wire, where nothing here can
     // recall it.
     if on_its_way(&draft.state) {
         return Err(CoreError::from(DraftError::Queued));
     }
-    store.apply(
-        draft.account.clone(),
+    crate::write::apply(
+        write,
+        &draft.account,
         &Patch {
             id: ChangeId::generate(),
             changes: vec![Change::DraftDelete(draft.id)],
         },
         draft.updated,
-    )?;
+    )
+    .await?;
     // And off the server, where its copy was kept ([`keep_on_server`]). Discarded whatever
     // becomes of that: the draft is gone here, and a copy left there is only a copy.
-    if let Some(mailbox) = drafts_on_server(store, &draft.account) {
-        crate::runtime::server_drafts::queue_drop(store, &draft, mailbox, Timestamp::now())
+    if let Some(mailbox) = drafts_on_server(write, &draft.account).await {
+        crate::runtime::server_drafts::queue_drop(write, &draft, mailbox, Timestamp::now())
+            .await
             .or_log("the discarded draft's copy on the server was not queued to go");
     }
     Ok(draft.subject)
@@ -1019,43 +1074,36 @@ pub fn discard(store: &SqliteStore, draft: DraftId) -> Result<String, CoreError>
 ///
 /// The copy names every addressee, `Bcc` included, as only the sender reads it, and carries the
 /// draft's own `Message-ID`, which is how the next upload finds it.
-pub fn keep_on_server(
-    store: &SqliteStore,
+pub async fn keep_on_server(
+    write: &mut Write,
     draft: DraftId,
     now: Timestamp,
 ) -> Result<bool, CoreError> {
-    let draft = store.draft(draft)?;
+    let draft = draft_of(write, draft).await?;
     if draft.state != SendState::Editing {
         return Ok(false);
     }
-    let Some(mailbox) = drafts_on_server(store, &draft.account) else {
+    let Some(mailbox) = drafts_on_server(write, &draft.account).await else {
         return Ok(false);
     };
     if draft.openpgp.is_some_and(Mode::encrypts) || draft.smime.is_some_and(Mode::encrypts) {
         // Asked to be encrypted after a copy was kept: the copy in the clear goes, and the
         // upload still waiting with it, which would have put the plaintext there.
-        crate::runtime::server_drafts::queue_drop(store, &draft, mailbox, now)?;
+        crate::runtime::server_drafts::queue_drop(write, &draft, mailbox, now).await?;
         return Ok(false);
     }
-    Ok(crate::runtime::server_drafts::queue_keep(
-        store, &draft, mailbox, now,
-    )?)
+    Ok(crate::runtime::server_drafts::queue_keep(write, &draft, mailbox, now).await?)
 }
 
 /// The Drafts mailbox `account` keeps copies of drafts in on its server: the one its server
 /// named, on an IMAP or JMAP account that is not Gmail's
 /// ([`crate::runtime::server_drafts::keeps_copies`]). See [`keep_on_server`] for why no other.
-fn drafts_on_server(store: &SqliteStore, account: &AccountId) -> Option<MailboxRef> {
-    let stored = store
-        .account(account.clone())
+async fn drafts_on_server(reads: &mut impl Reads, account: &AccountId) -> Option<MailboxRef> {
+    let stored = mail_store::account::get(reads, account)
+        .await
         .or_log("the account a draft is on could not be read")??;
-    let plan = stored
-        .plan
-        .or_log("the plan of the account a draft is on could not be read")?;
-    let caps = stored
-        .caps?
-        .or_log("the capabilities of the account a draft is on could not be read")?;
-    let path = crate::runtime::server_drafts::drafts_folder(&plan.incoming, &caps)?;
+    let path =
+        crate::runtime::server_drafts::drafts_folder(&stored.plan.incoming, &stored.caps?)?;
     Some(MailboxRef {
         account: account.clone(),
         path,
@@ -1068,12 +1116,12 @@ fn drafts_on_server(store: &SqliteStore, account: &AccountId) -> Option<MailboxR
 /// the body's paragraphs, the separator and the signature's own, as the composer would write it,
 /// so the formatting goes out in the HTML part. A signature that is only text leaves the draft
 /// text only, as it always was.
-fn signed_new(
-    store: &SqliteStore,
+async fn signed_new(
+    reads: &mut impl Reads,
     identity: &Identity,
     body: &str,
 ) -> Result<(String, Option<String>), CoreError> {
-    let signature = signature::default_for(store, identity.id, SignatureUse::NewMail)?;
+    let signature = signature::default_for(reads, identity.id, SignatureUse::NewMail).await?;
     let text = signed(body, signature.as_ref());
     let html = signature
         .as_ref()
@@ -1135,16 +1183,16 @@ pub struct SignatureChange {
 }
 
 /// Set or clear the signature on an account's default identity.
-pub fn set_signature(
-    store: &SqliteStore,
+pub async fn set_signature(
+    write: &mut Write,
     account: AccountId,
     signature: Option<&str>,
 ) -> Result<SignatureChange, CoreError> {
-    let identity = identity_of(store, account, None)?;
+    let identity = identity_of(write, account, None).await?;
     // An empty string is not a signature: stored as NULL, so "has one" is a single question
     // rather than two that can disagree.
     let trimmed = signature.map(str::trim_end).filter(|s| !s.is_empty());
-    store.set_signature(identity.id, trimmed)?;
+    mail_store::account::set_signature(write, identity.id, trimmed).await?;
     Ok(SignatureChange {
         email: identity.from.email.to_string(),
         set: trimmed.is_some(),
@@ -1224,8 +1272,8 @@ fn on_its_way(state: &SendState) -> bool {
 /// For a draft that is neither signed nor encrypted: a draft that asks to be has no keys here
 /// and is refused (see [`send_with`], over the [`Mail::vault`](crate::Mail::vault),
 /// for one that may be).
-pub fn send(
-    store: &SqliteStore,
+pub async fn send(
+    store: &Store,
     draft: DraftId,
     now: Timestamp,
 ) -> Result<(Draft, mail_domain::mime::Posting), CoreError> {
@@ -1235,7 +1283,8 @@ pub fn send(
         &mail_logic::protection::no_passphrase,
         draft,
         now,
-    )?)
+    )
+    .await?)
 }
 
 /// Why a send was refused, typed so a caller can act on it: an OpenPGP key that needs its
@@ -1298,14 +1347,14 @@ impl SendError {
 
 /// [`send`], with the keyring an OpenPGP draft's secret key is read from and whoever is asked
 /// for its passphrase named.
-pub fn send_with(
-    store: &SqliteStore,
+pub async fn send_with(
+    store: &Store,
     secrets: &crate::secrets::Vault,
     ask: mail_logic::protection::Ask<'_>,
     draft: DraftId,
     now: Timestamp,
 ) -> Result<(Draft, mail_domain::mime::Posting), SendError> {
-    queue_with(store, secrets, ask, draft, Leaves::Now, now)
+    queue_with(store, secrets, ask, draft, Leaves::Now, now).await
 }
 
 /// A send held for later: what was queued, and when it may leave.
@@ -1318,18 +1367,18 @@ pub struct Scheduled {
 
 /// Queue a draft to leave at `phrase`, in the words [`mail_logic::snooze::snooze_until`] takes:
 /// `tomorrow`, `tonight`, `+2h`, `2026-09-25 09:00`.
-pub fn send_later(
-    store: &SqliteStore,
+pub async fn send_later(
+    store: &Store,
     draft: DraftId,
     phrase: &str,
     now: Timestamp,
 ) -> Result<Scheduled, CoreError> {
-    send_later_in(store, draft, phrase, now, &jiff::tz::TimeZone::system())
+    send_later_in(store, draft, phrase, now, &jiff::tz::TimeZone::system()).await
 }
 
 /// [`send_later`], with the keyring and the passphrase prompt named, as [`send_with`] has them.
-pub fn send_later_with(
-    store: &SqliteStore,
+pub async fn send_later_with(
+    store: &Store,
     secrets: &crate::secrets::Vault,
     ask: mail_logic::protection::Ask<'_>,
     draft: DraftId,
@@ -1337,20 +1386,20 @@ pub fn send_later_with(
     now: Timestamp,
 ) -> Result<Scheduled, SendError> {
     let at = mail_logic::snooze::snooze_until(phrase, now, &jiff::tz::TimeZone::system())?;
-    let (draft, post) = queue_with(store, secrets, ask, draft, Leaves::At(at), now)?;
+    let (draft, post) = queue_with(store, secrets, ask, draft, Leaves::At(at), now).await?;
     Ok(Scheduled { draft, post, at })
 }
 
 /// The same, with the zone `phrase` is read in named.
-pub fn send_later_in(
-    store: &SqliteStore,
+pub async fn send_later_in(
+    store: &Store,
     draft: DraftId,
     phrase: &str,
     now: Timestamp,
     zone: &jiff::tz::TimeZone,
 ) -> Result<Scheduled, CoreError> {
     let at = mail_logic::snooze::snooze_until(phrase, now, zone)?;
-    let (draft, post) = queue(store, draft, Leaves::At(at), now)?;
+    let (draft, post) = queue(store, draft, Leaves::At(at), now).await?;
     Ok(Scheduled { draft, post, at })
 }
 
@@ -1361,8 +1410,8 @@ pub fn send_later_in(
 /// taken back first and queued afresh, so pressing Send twice — or changing the time of a
 /// scheduled one — leaves one submission in the outbox rather than two, which the recipient
 /// would have received twice.
-pub fn queue(
-    store: &SqliteStore,
+pub async fn queue(
+    store: &Store,
     draft: DraftId,
     leaves: Leaves,
     now: Timestamp,
@@ -1375,6 +1424,7 @@ pub fn queue(
         (leaves, None),
         now,
     )
+    .await
 }
 
 /// [`queue`], with the keyring and the passphrase prompt named.
@@ -1382,23 +1432,23 @@ pub fn queue(
 /// The keyring is read only for a draft that asks to be signed or encrypted; `ask` is asked only
 /// when that key is passphrase-protected. The OpenPGP work happens here, as the bytes are
 /// frozen, so what the outbox holds is already signed and encrypted — see `protect::Seal`.
-pub fn queue_with(
-    store: &SqliteStore,
+pub async fn queue_with(
+    store: &Store,
     secrets: &crate::secrets::Vault,
     ask: mail_logic::protection::Ask<'_>,
     draft: DraftId,
     leaves: Leaves,
     now: Timestamp,
 ) -> Result<(Draft, mail_domain::mime::Posting), SendError> {
-    queue_sized(store, secrets, ask, draft, leaves, PictureSize::Actual, now)
+    queue_sized(store, secrets, ask, draft, leaves, PictureSize::Actual, now).await
 }
 
 /// [`queue_with`], its pictures sent at `pictures`: each JPEG or PNG it carries made smaller as
 /// the bytes are frozen (`pictures::sized`). The draft keeps the originals, so the choice can be
 /// made again; only what goes is smaller. Decodes every picture, so it is for a thread that does
 /// not draw, unless `pictures` is [`PictureSize::Actual`].
-pub fn queue_sized(
-    store: &SqliteStore,
+pub async fn queue_sized(
+    store: &Store,
     secrets: &crate::secrets::Vault,
     ask: mail_logic::protection::Ask<'_>,
     draft: DraftId,
@@ -1406,14 +1456,14 @@ pub fn queue_sized(
     pictures: PictureSize,
     now: Timestamp,
 ) -> Result<(Draft, mail_domain::mime::Posting), SendError> {
-    queue_reminding(store, secrets, ask, (draft, pictures), (leaves, None), now)
+    queue_reminding(store, secrets, ask, (draft, pictures), (leaves, None), now).await
 }
 
 /// [`queue_sized`], with a reminder held for the message until it has left: due at `remind`, and
 /// with none, one an earlier send of the draft held goes. Held in the commit that queues the
 /// send, so a send is never queued without the reminder the person asked for or the reverse.
-pub fn queue_reminding(
-    store: &SqliteStore,
+pub async fn queue_reminding(
+    store: &Store,
     secrets: &crate::secrets::Vault,
     ask: mail_logic::protection::Ask<'_>,
     (draft, pictures): (DraftId, PictureSize),
@@ -1428,6 +1478,7 @@ pub fn queue_reminding(
         (leaves, remind),
         now,
     )
+    .await
     .map_err(SendError::from)
 }
 
@@ -1435,8 +1486,11 @@ pub fn queue_reminding(
 /// it gives up and says so.
 const DECISIONS: usize = 3;
 
-fn queue_inner(
-    store: &SqliteStore,
+/// The decision of a send is made over a snapshot, so the writer is not held while a passphrase
+/// is asked for or a picture is made smaller; what it queues is written in a transaction of its
+/// own, which refuses it when the draft changed meanwhile.
+async fn queue_inner(
+    store: &Store,
     secrets: &crate::secrets::Vault,
     ask: mail_logic::protection::Ask<'_>,
     (draft, pictures): (DraftId, PictureSize),
@@ -1459,30 +1513,34 @@ fn queue_inner(
         }));
     }
     for _ in 0..DECISIONS {
-        let snapshot = crate::gather::sending(store, draft, pictures)?;
-        // Before anything is queued, so a send OpenPGP or S/MIME refuses (no key for a
-        // recipient, no passphrase, both asked at once) leaves the draft, and a submission it
-        // already has, as they were.
-        let keys = freeze::keys(store, secrets, ask, &snapshot, now)?;
-        let frozen = freeze::freeze(
-            &snapshot,
-            keys,
-            leaves,
-            remind,
-            now,
-            freeze::Ids::generate(),
-        )?;
+        let frozen = {
+            let mut read = store.read().await?;
+            let snapshot = crate::gather::sending(&mut read, draft, pictures).await?;
+            // Before anything is queued, so a send OpenPGP or S/MIME refuses (no key for a
+            // recipient, no passphrase, both asked at once) leaves the draft, and a submission it
+            // already has, as they were.
+            let keys = freeze::keys(&mut read, secrets, ask, &snapshot, now).await?;
+            freeze::freeze(
+                &snapshot,
+                keys,
+                leaves,
+                remind,
+                now,
+                freeze::Ids::generate(),
+            )?
+        };
+        let mut write = store.write().await?;
         // Content-addressed: the same bytes put again are the same blob, and one that is put and
         // then not referenced is swept.
-        let raw = store.blobs().put(&frozen.post.message)?;
-        match store.commit(&frozen.commit(raw)) {
-            Ok(_) => return Ok((frozen.draft, frozen.post)),
-            // Edited, queued or settled since it was read: decide again over what is there.
-            Err(mail_store::StoreError::Stale) => continue,
-            Err(mail_store::StoreError::NotQueued) => {
-                return Err(CoreError::from(DraftError::NotQueued));
+        let raw = mail_store::blob::put(&mut write, &frozen.post.message).await?;
+        match crate::write::commit(&mut write, &frozen.commit(raw)).await {
+            Ok(_) => {
+                write.commit().await?;
+                return Ok((frozen.draft, frozen.post));
             }
-            Err(other) => return Err(other.into()),
+            // Edited, queued or settled since it was read: decide again over what is there.
+            Err(CommitError::Stale) => continue,
+            Err(other) => return Err(committed(other)),
         }
     }
     Err(CoreError::from(DraftError::Changing))
@@ -1494,60 +1552,60 @@ fn queue_inner(
 /// entry (334b758), and the upsert puts the same draft back as `Editing`, so what comes back is
 /// exactly what was sent.
 /// A draft already `Sending` is on the wire and cannot be recalled; `Sent` is history.
-pub fn unsend(store: &SqliteStore, draft: DraftId, now: Timestamp) -> Result<Draft, CoreError> {
-    for _ in 0..DECISIONS {
-        let stored = store.draft(draft)?;
-        match stored.state {
-            SendState::Sending => return Err(CoreError::from(DraftError::AlreadySending)),
-            SendState::Sent { .. } => return Err(CoreError::from(DraftError::AlreadySent)),
-            SendState::Editing
-            | SendState::Queued
-            | SendState::Scheduled { .. }
-            | SendState::Failed { .. } => {}
-        }
-        let seen = Expect::Draft {
-            draft: stored.id,
-            updated: stored.updated,
-            state: stored.state.clone(),
-        };
-        let back = Draft {
-            state: SendState::Editing,
-            updated: now,
-            ..stored
-        };
-        let commit = Commit {
-            account: back.account.clone(),
-            at: now,
-            forward: Patch {
-                id: ChangeId::generate(),
-                changes: vec![
-                    Change::DraftDelete(back.id),
-                    Change::DraftUpsert(Box::new(back.clone())),
-                ],
-            },
-            queue: Vec::new(),
-            rows: vec![
-                Row::Expect(seen),
-                // A reminder was for this send, and this send is not happening.
-                Row::FollowUpReleased { draft: back.id },
-            ],
-        };
-        match store.commit(&commit) {
-            Ok(_) => return Ok(back),
-            Err(mail_store::StoreError::Stale) => continue,
-            Err(other) => return Err(other.into()),
-        }
+pub async fn unsend(write: &mut Write, draft: DraftId, now: Timestamp) -> Result<Draft, CoreError> {
+    let stored = draft_of(write, draft).await?;
+    match stored.state {
+        SendState::Sending => return Err(CoreError::from(DraftError::AlreadySending)),
+        SendState::Sent { .. } => return Err(CoreError::from(DraftError::AlreadySent)),
+        SendState::Editing
+        | SendState::Queued
+        | SendState::Scheduled { .. }
+        | SendState::Failed { .. } => {}
     }
-    Err(CoreError::from(DraftError::Changing))
+    let seen = Expect::Draft {
+        draft: stored.id,
+        updated: stored.updated,
+        state: stored.state.clone(),
+    };
+    let back = Draft {
+        state: SendState::Editing,
+        updated: now,
+        ..stored
+    };
+    let commit = Commit {
+        account: back.account.clone(),
+        at: now,
+        forward: Patch {
+            id: ChangeId::generate(),
+            changes: vec![
+                Change::DraftDelete(back.id),
+                Change::DraftUpsert(Box::new(back.clone())),
+            ],
+        },
+        queue: Vec::new(),
+        rows: vec![
+            Row::Expect(seen),
+            // A reminder was for this send, and this send is not happening.
+            Row::FollowUpReleased { draft: back.id },
+        ],
+    };
+    crate::write::commit(write, &commit).await.map_err(committed)?;
+    Ok(back)
 }
 
 /// Every draft of every account, oldest account first, each with the state it got to.
-pub fn drafts(store: &SqliteStore) -> Result<Vec<Draft>, CoreError> {
-    let mut all = Vec::new();
-    for account in store.list_accounts()? {
-        all.extend(store.drafts(account.id)?);
-    }
-    Ok(all)
+pub async fn drafts(reads: &mut impl Reads) -> Result<Vec<Draft>, CoreError> {
+    let accounts = mail_store::account::list(reads).await?;
+    let lists = crate::read::each(accounts, async |account| {
+        crate::read::drafts(reads, &account.id).await
+    })
+    .await;
+    Ok(lists
+        .into_iter()
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .flatten()
+        .collect())
 }
 
 fn addresses(list: &[Address]) -> String {
@@ -1570,8 +1628,8 @@ mod carried_tests {
 
     /// A part too large for what is left of the budget is left behind and takes none of it: a
     /// smaller one after it still goes.
-    #[test]
-    fn a_part_left_behind_does_not_count_against_the_ones_after_it() {
+    #[tokio::test]
+    async fn a_part_left_behind_does_not_count_against_the_ones_after_it() {
         let parts = [
             part("small.bin", ATTACHMENT_BUDGET / 4),
             part("huge.bin", ATTACHMENT_BUDGET),
@@ -1580,8 +1638,10 @@ mod carried_tests {
         let mut original =
             crate::support_tests::message(1, "s", "b", 0, ReadState::Read, Star::Unstarred);
         original.attachments = parts.to_vec();
-        let store = mail_store::testing::in_memory();
-        let kept: Vec<String> = carried(&store, &original)
+        let (_dir, store) = mail_store::testing::open().await;
+        let mut write = store.write().await.unwrap();
+        let kept: Vec<String> = carried(&mut write, &original)
+            .await
             .into_iter()
             .map(|p| p.name)
             .collect();
@@ -1592,44 +1652,52 @@ mod carried_tests {
 #[cfg(test)]
 mod server_copy_tests {
     use super::*;
-    use crate::support_tests::{account, at, caps};
+    use mail_store::testing::{at, id};
 
     /// An account on `incoming` whose server lists the folders `roles`, with a draft begun on it.
-    fn writing(incoming: Incoming, roles: Vec<(String, MailboxRole)>) -> (SqliteStore, Draft) {
-        let store = mail_store::testing::in_memory();
+    async fn writing(
+        incoming: Incoming,
+        roles: &[SpecialUse],
+    ) -> (tempfile::TempDir, Store, Draft) {
+        let (dir, store) = mail_store::testing::open().await;
+        let account = id("acct-a");
         let plan = AccountPlan {
-            address: "me@example.test".to_owned(),
             incoming,
-            outgoing: Outgoing::Smtp(Endpoint {
-                host: "smtp.example.test".to_owned(),
-                port: 465,
-                tls: Tls::Implicit,
-            }),
-            auth: AuthPlan::Password {
-                username: Username::SameAsAddress,
-                sasl: vec![SaslMech::Plain],
+            ..mail_store::testing::plan("me@example.test")
+        };
+        let caps = mail_store::testing::caps();
+        let mut write = store.write().await.unwrap();
+        mail_store::account::put(
+            &mut write,
+            &mail_store::account::NewAccount {
+                id: &account,
+                plan: &plan,
+                caps: Some(&caps),
+                at: at(1),
             },
-            identities: Vec::new(),
-        };
-        mail_store::testing::seed_account_plan(&store, account(), "me@example.test", &plan, None);
-        mail_store::testing::seed_identity_for(
-            &store,
-            IdentityId::generate(),
-            account(),
-            "me@example.test",
-            None,
-        );
-        let caps = AccountCaps {
-            folders: FolderRoles(roles),
-            ..caps()
-        };
-        mail_store::testing::seed_caps(&store, account(), &caps, at(0)).unwrap();
+        )
+        .await
+        .unwrap();
+        for special in roles {
+            let path = format!("{special:?}");
+            let folder = mail_store::testing::folder(&account, &path, Some(*special));
+            mail_store::folder::put(&mut write, &account, &folder)
+                .await
+                .unwrap();
+        }
+        let identity = mail_store::testing::identity(&account, "me@example.test", IsDefault::Default);
+        mail_store::account::insert_identity(&mut write, &identity)
+            .await
+            .unwrap();
         let to = [Address {
             name: None,
             email: "bea@example.test".parse().unwrap(),
         }];
-        let draft = draft_new(&store, account(), &to, "half a thought", "", at(1)).unwrap();
-        (store, draft)
+        let draft = draft_new(&mut write, account, &to, "half a thought", "", at(2))
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        (dir, store, draft)
     }
 
     fn imap() -> Incoming {
@@ -1640,31 +1708,39 @@ mod server_copy_tests {
         })
     }
 
-    fn with_drafts() -> Vec<(String, MailboxRole)> {
-        vec![("Drafts".to_owned(), MailboxRole::Drafts)]
+    /// Whether anything was queued by keeping the draft on the server at `now`.
+    async fn kept(store: &Store, draft: DraftId, now: i64) -> bool {
+        let mut write = store.write().await.unwrap();
+        let kept = keep_on_server(&mut write, draft, at(now)).await.unwrap();
+        write.commit().await.unwrap();
+        kept
+    }
+
+    async fn discarded(store: &Store, draft: DraftId) {
+        let mut write = store.write().await.unwrap();
+        discard(&mut write, draft).await.unwrap();
+        write.commit().await.unwrap();
+    }
+
+    async fn saved(store: &Store, draft: &Draft) {
+        let mut write = store.write().await.unwrap();
+        save(&mut write, draft).await.unwrap();
+        write.commit().await.unwrap();
     }
 
     /// Everything queued, whenever it is due: a discard queues at the clock's now.
-    fn queued(store: &SqliteStore) -> Vec<ProtoOp> {
-        store
-            .outbox_due(
-                account(),
-                Timestamp::now() + jiff::SignedDuration::from_hours(24),
-            )
-            .unwrap()
-            .into_iter()
-            .map(|entry| entry.op)
-            .collect()
+    async fn queued(store: &Store) -> Vec<ProtoOp> {
+        mail_store::testing::outbox_ops(store, &id("acct-a")).await
     }
 
-    #[test]
-    fn a_draft_on_an_imap_account_with_a_drafts_folder_is_queued_for_it_by_its_message_id() {
-        let (store, draft) = writing(imap(), with_drafts());
-        assert!(keep_on_server(&store, draft.id, at(2)).unwrap());
-        let ops = queued(&store);
+    #[tokio::test]
+    async fn a_draft_on_an_imap_account_with_a_drafts_folder_is_queued_for_it_by_its_message_id() {
+        let (_dir, store, draft) = writing(imap(), &[SpecialUse::Drafts]).await;
+        assert!(kept(&store, draft.id, 3).await);
+        let ops = queued(&store).await;
         let [
             ProtoOp::KeepDraft {
-                draft: kept,
+                draft: held,
                 mailbox,
                 message_id,
             },
@@ -1672,12 +1748,14 @@ mod server_copy_tests {
         else {
             panic!("{ops:?}");
         };
-        assert_eq!(*kept, draft.id);
+        assert_eq!(*held, draft.id);
         assert_eq!(mailbox.path, "Drafts");
         assert_eq!(*message_id, format!("{}@example.test", draft.id));
         // Nothing is stored for the upload: its bytes are made from the draft when it runs.
+        let mut read = store.read().await.unwrap();
         let bytes = String::from_utf8(
-            crate::runtime::server_drafts::copy(&store, draft.id)
+            crate::runtime::server_drafts::copy(&mut read, draft.id)
+                .await
                 .unwrap()
                 .expect("a draft being written has a copy"),
         )
@@ -1686,26 +1764,27 @@ mod server_copy_tests {
             bytes.contains(&format!("Message-ID: <{message_id}>\r\n")),
             "{bytes}"
         );
+        drop(read);
 
         // A second copy takes the first one's place in the outbox.
-        assert!(keep_on_server(&store, draft.id, at(3)).unwrap());
-        assert_eq!(queued(&store).len(), 1, "{:?}", queued(&store));
+        assert!(kept(&store, draft.id, 4).await);
+        assert_eq!(queued(&store).await.len(), 1, "{:?}", queued(&store).await);
     }
 
-    #[test]
-    fn discarding_the_draft_queues_its_copy_s_removal_in_place_of_the_upload() {
-        let (store, draft) = writing(imap(), with_drafts());
-        keep_on_server(&store, draft.id, at(2)).unwrap();
-        discard(&store, draft.id).unwrap();
-        let ops = queued(&store);
+    #[tokio::test]
+    async fn discarding_the_draft_queues_its_copy_s_removal_in_place_of_the_upload() {
+        let (_dir, store, draft) = writing(imap(), &[SpecialUse::Drafts]).await;
+        kept(&store, draft.id, 3).await;
+        discarded(&store, draft.id).await;
+        let ops = queued(&store).await;
         assert!(
             matches!(&ops[..], [ProtoOp::DropDraft { draft: gone, .. }] if *gone == draft.id),
             "{ops:?}"
         );
     }
 
-    #[test]
-    fn nothing_is_queued_where_there_is_no_drafts_folder_to_keep_a_copy_in() {
+    #[tokio::test]
+    async fn nothing_is_queued_where_there_is_no_drafts_folder_to_keep_a_copy_in() {
         let pop3 = Incoming::Pop3 {
             endpoint: Endpoint {
                 host: "pop.example.test".to_owned(),
@@ -1717,29 +1796,33 @@ mod server_copy_tests {
         // (incoming, the folders its server lists, why nothing goes)
         let cases = [
             (imap(), Vec::new(), "the server named no Drafts folder"),
-            (pop3, with_drafts(), "a maildrop has no folders"),
+            (pop3, vec![SpecialUse::Drafts], "a maildrop has no folders"),
             (
                 Incoming::Graph,
-                with_drafts(),
+                vec![SpecialUse::Drafts],
                 "Graph keeps no copy to replace",
             ),
         ];
         for (incoming, roles, why) in cases {
-            let (store, draft) = writing(incoming, roles);
-            assert!(!keep_on_server(&store, draft.id, at(2)).unwrap(), "{why}");
-            discard(&store, draft.id).unwrap();
-            assert!(queued(&store).is_empty(), "{why}: {:?}", queued(&store));
+            let (_dir, store, draft) = writing(incoming, &roles).await;
+            assert!(!kept(&store, draft.id, 3).await, "{why}");
+            discarded(&store, draft.id).await;
+            assert!(
+                queued(&store).await.is_empty(),
+                "{why}: {:?}",
+                queued(&store).await
+            );
         }
     }
 
-    #[test]
-    fn a_draft_that_asks_to_be_encrypted_is_not_put_on_the_server_in_the_clear() {
-        let (store, draft) = writing(imap(), with_drafts());
+    #[tokio::test]
+    async fn a_draft_that_asks_to_be_encrypted_is_not_put_on_the_server_in_the_clear() {
+        let (_dir, store, draft) = writing(imap(), &[SpecialUse::Drafts]).await;
         for (openpgp, smime) in [
             (Some(Mode::Encrypt), None),
             (None, Some(Mode::SignAndEncrypt)),
         ] {
-            save(
+            saved(
                 &store,
                 &Draft {
                     openpgp,
@@ -1747,11 +1830,11 @@ mod server_copy_tests {
                     ..draft.clone()
                 },
             )
-            .unwrap();
-            assert!(!keep_on_server(&store, draft.id, at(2)).unwrap());
+            .await;
+            assert!(!kept(&store, draft.id, 3).await);
             // Only a removal may be queued, for a copy an earlier session may have kept in the
             // clear; never an upload.
-            let ops = queued(&store);
+            let ops = queued(&store).await;
             assert!(
                 ops.iter().all(
                     |op| matches!(op, ProtoOp::DropDraft { draft: gone, .. } if *gone == draft.id)
@@ -1761,88 +1844,40 @@ mod server_copy_tests {
         }
     }
 
-    #[test]
-    fn a_draft_that_asks_to_be_encrypted_takes_the_copy_kept_before_and_its_waiting_upload_away() {
-        let (store, draft) = writing(imap(), with_drafts());
-        assert!(keep_on_server(&store, draft.id, at(2)).unwrap());
-        save(
+    #[tokio::test]
+    async fn a_draft_that_asks_to_be_encrypted_takes_the_copy_kept_before_and_its_waiting_upload_away()
+     {
+        let (_dir, store, draft) = writing(imap(), &[SpecialUse::Drafts]).await;
+        assert!(kept(&store, draft.id, 3).await);
+        saved(
             &store,
             &Draft {
                 openpgp: Some(Mode::Encrypt),
                 ..draft.clone()
             },
         )
-        .unwrap();
-        assert!(!keep_on_server(&store, draft.id, at(3)).unwrap());
-        let ops = queued(&store);
+        .await;
+        assert!(!kept(&store, draft.id, 4).await);
+        let ops = queued(&store).await;
         assert!(
             matches!(&ops[..], [ProtoOp::DropDraft { draft: gone, .. }] if *gone == draft.id),
             "{ops:?}"
         );
     }
 
-    #[test]
-    fn gmail_keeps_no_copy_of_a_draft_on_its_server() {
-        let (store, draft) = writing(imap(), with_drafts());
+    #[tokio::test]
+    async fn gmail_keeps_no_copy_of_a_draft_on_its_server() {
+        let (_dir, store, draft) = writing(imap(), &[SpecialUse::Drafts]).await;
         let gmail = AccountCaps {
             archive: mail_domain::ArchiveMeans::DropInbox,
-            folders: FolderRoles(with_drafts()),
-            ..caps()
+            ..mail_store::testing::caps()
         };
-        mail_store::testing::seed_caps(&store, account(), &gmail, at(0)).unwrap();
-        assert!(!keep_on_server(&store, draft.id, at(2)).unwrap());
-        assert!(queued(&store).is_empty(), "{:?}", queued(&store));
-    }
-}
-
-#[cfg(test)]
-mod reflow_tests {
-    use super::*;
-    use crate::support_tests::{account, at};
-
-    /// A plain draft an older build kept, with its text as it was written, and queued as
-    /// migration 0038 queues it.
-    fn kept_plain(store: &SqliteStore, text: &str) -> DraftId {
-        let identity = Identity {
-            id: IdentityId::generate(),
-            account: account(),
-            from: Address {
-                name: None,
-                email: "me@example.test".parse().unwrap(),
-            },
-            reply_to: None,
-            signature: None,
-            default: IsDefault::Default,
-        };
-        mail_store::testing::seed_account(store, account(), "me@example.test");
-        mail_store::testing::seed_identity(store, &identity);
-        let draft = Draft::blank(&identity, at(1));
-        save(store, &draft).unwrap();
-        mail_store::testing::keep_unflowed_plain_draft(store, draft.id, text);
-        draft.id
-    }
-
-    /// Sent as `format=flowed` as it was kept, a line ending in a space would join the next
-    /// and a leading space would be taken for stuffing.
-    #[test]
-    fn a_plain_draft_kept_before_flowed_text_is_rewritten_once() {
-        let store = mail_store::testing::in_memory();
-        let id = kept_plain(
-            &store,
-            "Dear Ada, \nthe numbers:\n  12\nFrom here on\n> quoted \n-- \nBea",
-        );
-        assert_eq!(reflow_stored(&store).unwrap(), 1);
-        let text = store.draft(id).unwrap().text;
-        assert_eq!(
-            text,
-            "Dear Ada,\nthe numbers:\n   12\n From here on\n> quoted\n-- \nBea"
-        );
-        assert_eq!(
-            mail_domain::mime::unflow(&text, mail_domain::mime::Delsp::No),
-            "Dear Ada,\nthe numbers:\n  12\nFrom here on\n> quoted\n-- \nBea",
-            "and reads back as it was written"
-        );
-        assert_eq!(reflow_stored(&store).unwrap(), 0, "once");
-        assert_eq!(store.draft(id).unwrap().text, text);
+        let mut write = store.write().await.unwrap();
+        mail_store::account::put_caps(&mut write, &id("acct-a"), &gmail)
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        assert!(!kept(&store, draft.id, 3).await);
+        assert!(queued(&store).await.is_empty(), "{:?}", queued(&store).await);
     }
 }

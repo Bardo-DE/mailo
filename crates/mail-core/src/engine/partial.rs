@@ -4,7 +4,7 @@
 //! ([`super::split::per_mailbox`]). When an early part is carried out and a later one refused
 //! for good, undoing the whole entry would show the first part's messages back where the server
 //! no longer has them. So only the messages the server did not act on are put back
-//! ([`mail_store::Settle::InPart`]), and the person is told which part went.
+//! ([`mail_store::outbox::Settle::InPart`]), and the person is told which part went.
 //!
 //! Which messages those are is read from the parts as they were sent, against who each address
 //! was before anything went: a move gives its messages new addresses, and a refusal after it must
@@ -14,9 +14,8 @@
 //! says what the server holds either way.
 
 use crate::runtime::RuntimeError;
-use mail_domain::AccountId;
-use mail_domain::{MessageId, Patch, ProtoOp, RemoteRef};
-use mail_store::{Store, StoreError};
+use mail_domain::{MessageId, ProtoOp, RemoteRef};
+use mail_store::{Reads, StoreError, remote};
 
 /// How far a split operation got: the parts the server answered, in order, and the parts it did
 /// not, the first of them the one that failed.
@@ -26,27 +25,28 @@ pub(crate) struct Progress {
     pub(crate) left: Vec<ProtoOp>,
 }
 
-/// The messages an undo would put back, each with every address it has now.
+/// Each of `messages`, once, with every address it has now.
 ///
 /// Taken before an operation split per mailbox is sent. A message already gone from this client
 /// has none.
-pub(crate) fn held(
-    store: &dyn Store,
-    undo: &Patch,
-) -> Result<Vec<(MessageId, Vec<RemoteRef>)>, RuntimeError> {
-    let mut out: Vec<(MessageId, Vec<RemoteRef>)> = Vec::new();
-    for message in undo.changes.iter().filter_map(mail_store::message_of) {
-        if out.iter().any(|(m, _)| *m == message) {
-            continue;
-        }
-        let remotes = match store.remotes_of(message) {
-            Ok(remotes) => remotes,
-            Err(StoreError::NoMessage(_)) => Vec::new(),
-            Err(e) => return Err(e.into()),
-        };
-        out.push((message, remotes));
-    }
-    Ok(out)
+pub(crate) async fn held(
+    reads: &mut impl Reads,
+    messages: &[MessageId],
+) -> Result<Vec<(MessageId, Vec<RemoteRef>)>, StoreError> {
+    let addresses = remote::addresses_of_each(reads, messages).await?;
+    Ok(messages
+        .iter()
+        .enumerate()
+        .filter(|(at, message)| !messages[..*at].contains(message))
+        .map(|(_, message)| {
+            let there = addresses
+                .iter()
+                .filter(|(of, _)| of == message)
+                .map(|(_, remote)| remote.clone())
+                .collect();
+            (*message, there)
+        })
+        .collect())
 }
 
 /// The addresses an operation on messages names; none for any other.
@@ -107,21 +107,20 @@ pub(crate) fn done(
         .collect()
 }
 
-/// Of the messages `undo` would put back, those already where a move into `target` puts them,
-/// by the addresses they have now or by where a move filed them without saying where: an entry
-/// given up before it was sent ([`mail_store::Dispatch::Lost`]) is not to take them out of it.
-pub(crate) fn already_there(
-    store: &dyn Store,
-    account: AccountId,
-    undo: &Patch,
+/// Of `messages`, those already where a move into `target` puts them, by the addresses they
+/// have now or by where a move filed them without saying where: an entry given up before it was
+/// sent ([`mail_logic::dispatch::Dispatch::Lost`]) is not to take them out of it.
+pub(crate) async fn already_there(
+    reads: &mut impl Reads,
+    messages: &[MessageId],
     target: &str,
-) -> Result<Vec<MessageId>, RuntimeError> {
+) -> Result<Vec<MessageId>, StoreError> {
     let mut out = Vec::new();
-    for (message, at) in held(store, undo)? {
+    for (message, at) in held(reads, messages).await? {
         let there = all_in(&at, target)
             || (at.is_empty()
-                && store
-                    .unplaced_into(account.clone(), message)?
+                && remote::unplaced::into(reads, message)
+                    .await?
                     .is_some_and(|folder| same_folder(&folder, target)));
         if there {
             out.push(message);

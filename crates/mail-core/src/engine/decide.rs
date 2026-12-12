@@ -14,9 +14,9 @@ use std::time::Duration;
 /// What the store holds of one mailbox, and what a pass decides its survey from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct MailboxState {
-    /// The state up to which everything the server listed is held (`Store::held_through`).
+    /// The state up to which everything the server listed is held ([`mail_store::sync::held_through`]).
     pub held_through: Option<SyncCursor>,
-    /// The cursor the last write left (`Store::cursor`).
+    /// The cursor the last write left ([`mail_store::sync::cursor`]).
     pub cursor: Option<SyncCursor>,
     /// When the whole listing for deletions was last made (`Swept::expunges`).
     pub expunges_swept: Option<Timestamp>,
@@ -190,9 +190,9 @@ pub(super) fn held_mark(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Backlog {
     /// Each message of the conversations asked for first, beside its conversation, newest first
-    /// within one (`Store::unfetched_in_threads`).
+    /// within one ([`mail_store::message::unfetched_in_threads`]).
     pub hinted: Vec<(ThreadId, RemoteRef)>,
-    /// The rest of what lacks a body (`Store::unfetched_in`).
+    /// The rest of what lacks a body ([`mail_store::remote::unfetched_in`]).
     pub rest: Vec<RemoteRef>,
 }
 

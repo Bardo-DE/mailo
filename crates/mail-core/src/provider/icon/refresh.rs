@@ -34,23 +34,19 @@ pub async fn refresh(
     out
 }
 
-/// The providers of the configured accounts, in the order the accounts were added.
-///
-/// A plan that does not parse is logged and skipped. The same provider twice is
-/// one fetch.
-pub fn providers_of(store: &mail_store::SqliteStore) -> Result<Vec<Provider>, CoreError> {
-    let mut out = Vec::new();
-    for account in store.list_accounts()? {
-        let Ok(plan) = account.plan else {
-            log::warn!("provider icon: an account plan could not be read");
-            continue;
-        };
-        let which = mail_accounts::provider::provider(&plan);
-        if !out.contains(&which) {
-            out.push(which);
-        }
-    }
-    Ok(out)
+/// The providers of the configured accounts, in the order the accounts were added. The same
+/// provider twice is one fetch.
+pub async fn providers_of(reads: &mut impl mail_store::Reads) -> Result<Vec<Provider>, CoreError> {
+    let accounts = mail_store::account::list(reads).await?;
+    Ok(accounts
+        .iter()
+        .map(|account| mail_accounts::provider::provider(&account.plan))
+        .fold(Vec::new(), |mut out, which| {
+            if !out.contains(&which) {
+                out.push(which);
+            }
+            out
+        }))
 }
 
 /// The known providers whose icon is not cached yet, when the installed program is the one running.

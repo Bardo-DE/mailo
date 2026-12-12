@@ -16,7 +16,7 @@ use mail_domain::mime::Parsed;
 use mail_domain::{Message, MessageId, ThreadId};
 use mail_logic::reader::{Options, Pages, Printable, Remote};
 use mail_logic::when::HourCycle;
-use mail_store::{SqliteStore, Store};
+use mail_store::{Reads, Store};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -24,18 +24,23 @@ use std::path::{Path, PathBuf};
 ///
 /// `id` is tried as a message first and then as a thread, because both print as a uuid and
 /// the person should not have to say which one they copied — as `mailo unsubscribe` does.
-pub fn messages(store: &SqliteStore, id: uuid::Uuid) -> Result<Vec<Message>, CoreError> {
-    if let Ok(message) = store.message(MessageId::from_uuid(id)) {
+pub async fn messages(reads: &mut impl Reads, id: uuid::Uuid) -> Result<Vec<Message>, CoreError> {
+    if let Some(message) = crate::read::message(reads, MessageId::from_uuid(id)).await? {
         return Ok(vec![message]);
     }
-    let thread = store
-        .thread(ThreadId::from_uuid(id))
-        .map_err(|_| CoreError::from(MessageError::NeitherMessageNorThread(id)))?;
-    let mut messages = thread
-        .messages
-        .iter()
-        .filter_map(|id| store.message(*id).or_log("a message could not be read"))
-        .collect::<Vec<_>>();
+    let thread = crate::read::thread(reads, ThreadId::from_uuid(id))
+        .await?
+        .ok_or_else(|| CoreError::from(MessageError::NeitherMessageNorThread(id)))?;
+    let mut messages: Vec<Message> = crate::read::each(thread.messages, async |id| {
+        crate::read::message(reads, id)
+            .await
+            .or_log("a message could not be read")
+            .flatten()
+    })
+    .await
+    .into_iter()
+    .flatten()
+    .collect();
     // A conversation reads in the order it was written.
     messages.sort_by_key(|message| message.date);
     if messages.is_empty() {
@@ -46,16 +51,16 @@ pub fn messages(store: &SqliteStore, id: uuid::Uuid) -> Result<Vec<Message>, Cor
 
 /// The printable document for a message or thread, dates in `zone` and hours as `clock` writes
 /// them.
-pub fn document(
-    store: &SqliteStore,
+pub async fn document(
+    store: &Store,
     id: uuid::Uuid,
     zone: &jiff::tz::TimeZone,
     now: Timestamp,
     pages: Pages,
     clock: HourCycle,
 ) -> Result<Printed, CoreError> {
-    let messages = messages(store, id)?;
-    Ok(of_messages(store, &messages, zone, now, pages, clock))
+    let messages = messages(&mut store.read().await?, id).await?;
+    Ok(of_messages(store, &messages, zone, now, pages, clock).await)
 }
 
 /// The document's options for `pages`, with the hours as `clock` writes them: the rest as
@@ -70,32 +75,39 @@ pub fn options(pages: Pages, clock: HourCycle) -> Options<'static> {
 /// [`document`] for messages already in hand, in the order given.
 ///
 /// For the window, which holds the open thread's messages already.
-pub fn of_messages(
-    store: &SqliteStore,
+pub async fn of_messages(
+    store: &Store,
     messages: &[Message],
     zone: &jiff::tz::TimeZone,
     now: Timestamp,
     pages: Pages,
     clock: HourCycle,
 ) -> Printed {
-    of_messages_with(store, messages, zone, now, &options(pages, clock), None)
+    of_messages_with(store, messages, zone, now, &options(pages, clock), None).await
 }
 
 /// [`of_messages`], made as `options` say, with the consented messages' remote images drawn
 /// when `pictures` fetches them. Without `pictures` nothing is fetched and every remote image
-/// is named, as [`of_messages`] does. Blocking: it reads the stored mail, and fetches.
-pub fn of_messages_with(
-    store: &SqliteStore,
+/// is named, as [`of_messages`] does. Reads the stored mail, and fetches.
+pub async fn of_messages_with(
+    store: &Store,
     messages: &[Message],
     zone: &jiff::tz::TimeZone,
     now: Timestamp,
     options: &Options<'_>,
     pictures: Option<&Pictures<'_>>,
 ) -> Printed {
-    let parsed: Vec<Option<Parsed>> = messages
-        .iter()
-        .map(|message| parse_body(store, message))
-        .collect();
+    let parsed: Vec<Option<Parsed>> = match store
+        .read()
+        .await
+        .or_log("the stored mail could not be read to print")
+    {
+        Some(mut read) => {
+            crate::read::each(messages, async |message| parse_body(&mut read, message).await).await
+        }
+        // Without the stored bytes every message prints from its own fields.
+        None => messages.iter().map(|_| None).collect(),
+    };
     let consented: Vec<bool> = messages
         .iter()
         .map(|message| pictures.is_some_and(|pictures| (pictures.consented)(message.id)))
@@ -153,27 +165,24 @@ fn documents<'a>(
 }
 
 /// [`document`], made as [`of_messages_with`] makes it.
-pub fn document_with(
-    store: &SqliteStore,
+pub async fn document_with(
+    store: &Store,
     id: uuid::Uuid,
     zone: &jiff::tz::TimeZone,
     now: Timestamp,
     options: &Options<'_>,
     pictures: Option<&Pictures<'_>>,
 ) -> Result<Printed, CoreError> {
-    let messages = messages(store, id)?;
-    Ok(of_messages_with(
-        store, &messages, zone, now, options, pictures,
-    ))
+    let messages = messages(&mut store.read().await?, id).await?;
+    Ok(of_messages_with(store, &messages, zone, now, options, pictures).await)
 }
 
 /// The message's stored bytes, parsed; `None` for the cases the reader also falls back on.
-fn parse_body(store: &SqliteStore, message: &Message) -> Option<Parsed> {
+async fn parse_body(reads: &mut impl Reads, message: &Message) -> Option<Parsed> {
     let raw = message.body.raw()?;
-    let bytes = store
-        .blobs()
-        .get(raw)
-        .or_log("a message's bytes could not be read")?;
+    let bytes = mail_store::blob::get(reads, &raw)
+        .await
+        .or_log("a message's bytes could not be read")??;
     // a message that does not parse has nothing to print
     mail_domain::mime::parse(&bytes).ok()
 }

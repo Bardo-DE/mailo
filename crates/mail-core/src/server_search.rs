@@ -43,19 +43,17 @@ pub async fn search(
     account: AccountId,
     input: &str,
 ) -> Result<Searched, CoreError> {
-    let named: Vec<(String, LabelId)> = mail
-        .store()
-        .labels(account.clone())?
-        .into_iter()
-        .map(|l| (l.name, l.id))
-        .collect();
-    let accounts = crate::query::known_accounts(mail.store());
-    let filter = match filter_of(
-        input,
-        &named,
-        &accounts,
-        &crate::vip::read(mail.store().as_ref()),
-    ) {
+    let (named, accounts, vips) = {
+        let mut read = mail.store().read().await?;
+        let named: Vec<(String, LabelId)> = mail_store::label::list(&mut read, &account)
+            .await?
+            .into_iter()
+            .map(|l| (l.name, l.id))
+            .collect();
+        let accounts = crate::query::known_accounts(&mut read).await;
+        (named, accounts, crate::vip::read(&mut read).await)
+    };
+    let filter = match filter_of(input, &named, &accounts, &vips) {
         Ok(filter) => filter,
         Err(unsaid) => return Ok(Searched::Unsaid(unsaid)),
     };

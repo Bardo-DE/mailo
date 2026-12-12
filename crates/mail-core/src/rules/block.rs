@@ -16,37 +16,41 @@ use mail_domain::EmailAddress;
 use mail_domain::{AfterMatch, Rule, RuleAction, RuleId, RuleState, ThreadId};
 use mail_logic::rules::block::Blocked;
 use mail_logic::rules::block::{blocks, condition, newest_outside};
-use mail_store::{SqliteStore, Store};
+use mail_store::{Store, StoreError};
 
 /// The address to block for a conversation: the sender of its newest message that is not one of
 /// the user's own addresses (an account's, or an identity's), since a conversation's last word is
 /// often their own and blocking that would send their own mail to Spam. `None` when every
 /// message is theirs, and then there is no one to block.
-pub fn who_to_block(
-    store: &SqliteStore,
+pub async fn who_to_block(
+    store: &Store,
     thread: ThreadId,
 ) -> Result<Option<EmailAddress>, CoreError> {
-    let own = own_addresses(store)?;
-    let mut senders = Vec::new();
-    for id in store.thread(thread)?.messages {
-        let message = store.message(id)?;
+    let mut read = store.read().await?;
+    let own = own_addresses(&mut read).await?;
+    let (_, messages) = crate::read::conversation(&mut read, thread)
+        .await?
+        .ok_or(StoreError::NotFound { what: "thread" })?;
+    let senders: Vec<_> = messages
+        .into_iter()
         // A message with no sender has no one to block.
-        senders.extend(message.from.map(|from| (message.date, from.email)));
-    }
+        .filter_map(|message| message.from.map(|from| (message.date, from.email)))
+        .collect();
     Ok(newest_outside(senders, &own))
 }
 
 /// Block `email` on `account`: one rule, first in the order so no earlier rule files the mail
 /// somewhere else or stops the rules before it is reached. Blocking an address already blocked
 /// writes nothing.
-pub fn block(store: &SqliteStore, account: AccountId, email: &str) -> Result<Blocked, CoreError> {
+pub async fn block(store: &Store, account: AccountId, email: &str) -> Result<Blocked, CoreError> {
     let email = email.trim();
     if email.is_empty() || !email.contains('@') {
         return Err(CoreError::from(RuleError::NotAnAddressToBlock(
             email.to_owned(),
         )));
     }
-    let existing = store.rules(account.clone())?;
+    let mut write = store.write().await?;
+    let existing = mail_store::rule::list(&mut write, &account).await?;
     if let Some(rule) = existing.iter().find(|rule| blocks(rule, email)) {
         return Ok(Blocked::Already(rule.clone()));
     }
@@ -75,6 +79,7 @@ pub fn block(store: &SqliteStore, account: AccountId, email: &str) -> Result<Blo
         made: Timestamp::now(),
         reply_days: mail_domain::rule::DEFAULT_REPLY_DAYS,
     };
-    store.put_rule(&rule)?;
+    mail_store::rule::put(&mut write, &rule).await?;
+    write.commit().await?;
     Ok(Blocked::Made(rule))
 }

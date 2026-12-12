@@ -16,7 +16,8 @@ use account_provider::Issuer;
 use mail_domain::AccountId;
 use mail_domain::id::new_account_id;
 use mail_domain::*;
-use mail_store::{NewAccount, SqliteStore};
+use mail_store::account::NewAccount;
+use mail_store::{Reads, Store};
 
 mod advice;
 pub mod direct;
@@ -122,8 +123,8 @@ impl crate::mail::AccountOps<'_> {
     }
 
     /// The local-only account, created the first time something is kept in it.
-    pub fn local(&self) -> Result<AccountId, CoreError> {
-        local(self.0.store(), self.0.now())
+    pub async fn local(&self) -> Result<AccountId, CoreError> {
+        local(self.0.store(), self.0.now()).await
     }
 }
 
@@ -147,7 +148,7 @@ pub struct Requested<'a> {
 /// environment (`env`) and goes straight to `secrets`, the keyring. Nothing about a password is
 /// persisted in SQLite, which is the whole reason `Credential` exists as a separate type.
 pub async fn add(
-    store: &SqliteStore,
+    store: &Store,
     account: Requested<'_>,
     env: &Environment,
     secrets: &crate::secrets::Vault,
@@ -226,7 +227,7 @@ impl std::fmt::Debug for Credentials<'_> {
 /// The password goes to `secrets` and nowhere else — not SQLite, not a file, not the value this
 /// returns. (Minting a Graph token for `--send graph` goes through the same `secrets`.)
 pub async fn add_with_password(
-    store: &SqliteStore,
+    store: &Store,
     address: &str,
     manual: Option<&mail_logic::account::Setup>,
     microsoft: bool,
@@ -252,7 +253,7 @@ pub async fn add_with_password(
 /// [`add_with_password`], with how mail is read named: `--receive graph` for a Microsoft tenant
 /// that has switched IMAP off.
 pub async fn add_receiving(
-    store: &SqliteStore,
+    store: &Store,
     account: Requested<'_>,
     now: jiff::Timestamp,
     credentials: Credentials<'_>,
@@ -359,13 +360,16 @@ pub async fn add_receiving(
     // particular must be the *existing* one: it is the keyring key, so minting a fresh one
     // would orphan a credential already stored and a working account would quietly stop working.
     // So a store that cannot say is a failure, not an account that is not here.
-    let stored = store.account_by_address(&address)?;
+    // The lookups and the write are one transaction, so what is reused is what is replaced; it is
+    // committed before the credential is asked of the keyring.
+    let mut write = store.write().await?;
+    let stored = mail_store::account::by_address(&mut write, &address).await?;
     let existing: Option<AccountId> = stored.as_ref().map(|stored| stored.id.clone());
     let account = existing
         .clone()
         .unwrap_or_else(mail_domain::id::new_account_id);
     // Signing an IMAP account in again is not a reason to move it to Graph.
-    let preset = match stored.and_then(|stored| stored.plan.ok()) {
+    let preset = match stored.map(|stored| stored.plan) {
         Some(plan) => kept_on_imap(plan, preset, receive),
         None => preset,
     };
@@ -381,7 +385,7 @@ pub async fn add_receiving(
     // loss nobody notices until it has gone out on a week of mail.
     // A store that cannot read it fails the add rather than overwrite what it could not read.
     let established: Option<Identity> = match &existing {
-        Some(account) => default_identity(store, account.clone())?,
+        Some(account) => default_identity(&mut write, account).await?,
         None => None,
     };
     let from_email: EmailAddress = address.parse()?;
@@ -400,14 +404,17 @@ pub async fn add_receiving(
     });
     plan.identities = vec![identity.clone()];
 
-    store.upsert_account(&NewAccount {
-        id: &account,
-        address: &address,
-        plan: &plan,
-        caps: &unobserved(&preset.expected_caps),
-        identities: &plan.identities,
-        at: now,
-    })?;
+    mail_store::account::put(
+        &mut write,
+        &NewAccount {
+            id: &account,
+            plan: &plan,
+            caps: Some(&unobserved(&preset.expected_caps)),
+            at: now,
+        },
+    )
+    .await?;
+    write.commit().await?;
 
     let updated = existing.is_some();
     // A JMAP bearer token is kept where a password would be.
@@ -545,22 +552,25 @@ pub async fn add_receiving(
 ///
 /// No identity and no credential: it sends nothing and signs in nowhere. Its capabilities are
 /// stored like any account's, because everything that lists accounts reads them.
-pub fn local(store: &SqliteStore, now: jiff::Timestamp) -> Result<AccountId, CoreError> {
+pub async fn local(store: &Store, now: jiff::Timestamp) -> Result<AccountId, CoreError> {
     let address = mail_domain::presets::LOCAL_FOLDERS;
-    let existing = store.account_by_address(address)?;
-    if let Some(account) = existing {
+    let mut write = store.write().await?;
+    if let Some(account) = mail_store::account::by_address(&mut write, address).await? {
         return Ok(account.id);
     }
     let account = new_account_id();
     let preset = mail_domain::presets::local_folders(now);
-    store.upsert_account(&NewAccount {
-        id: &account,
-        address,
-        plan: &preset.plan,
-        caps: &preset.expected_caps,
-        identities: &[],
-        at: now,
-    })?;
+    mail_store::account::put(
+        &mut write,
+        &NewAccount {
+            id: &account,
+            plan: &preset.plan,
+            caps: Some(&preset.expected_caps),
+            at: now,
+        },
+    )
+    .await?;
+    write.commit().await?;
     Ok(account)
 }
 
@@ -732,22 +742,26 @@ pub async fn authorize(
 
 /// Accounts, with what each one still needs.
 pub async fn list(
-    store: &SqliteStore,
+    store: &Store,
     accounts: &mail_logic::accounts::Accounts,
     secrets: &crate::secrets::Vault,
 ) -> Result<Vec<Listed>, CoreError> {
-    let stored_accounts = store.list_accounts()?;
+    let mut read = store.read().await?;
+    let stored_accounts = mail_store::account::list(&mut read).await?;
 
     // Which folders each account fetches, so a listing can answer "why is my Sent folder
     // empty" without the user having to guess. A store that cannot answer is not an error here:
     // this command's job is to list accounts.
-    let folders = crate::sync::mailboxes_by_account(store, accounts)
+    let folders = crate::sync::mailboxes_by_account(&mut read, accounts)
+        .await
         .or_log_default("account list: the folders each account fetches could not be read");
+    // The snapshot is let go before the keyring is asked, which may take as long as a person.
+    drop(read);
     let local = accounts.local();
 
     let mut out = Vec::new();
     for stored in stored_accounts {
-        let (account, address) = (stored.id, stored.address);
+        let (account, address) = (stored.id, stored.plan.address);
         // Asked of the keyring for no reason otherwise: there is no credential to have.
         if local.contains(&account) {
             out.push(Listed {
@@ -794,11 +808,14 @@ pub async fn list(
 ///
 /// Read back rather than rebuilt so that re-running `account add` keeps whatever the user has
 /// since put on it — a signature, a display name — instead of resetting it to the bare address.
-fn default_identity(
-    store: &SqliteStore,
-    account: AccountId,
+async fn default_identity(
+    reads: &mut impl Reads,
+    account: &AccountId,
 ) -> Result<Option<Identity>, mail_store::StoreError> {
-    Ok(store.identities(account)?.into_iter().next())
+    Ok(mail_store::account::identities(reads, account)
+        .await?
+        .into_iter()
+        .next())
 }
 
 /// The host mail arrives from, whichever protocol that is.
@@ -812,21 +829,18 @@ fn incoming_host(plan: &AccountPlan) -> Option<&str> {
 mod tests {
     use super::*;
     use crate::support_tests::{now, pop3};
-
-    fn store() -> SqliteStore {
-        mail_store::testing::in_memory()
-    }
+    use mail_store::testing::{self, Table};
 
     /// [`super::add`] with nothing in the environment and a store of secrets that is a test's.
-    fn add(
-        store: &SqliteStore,
+    async fn add(
+        store: &Store,
         address: &str,
         manual: Option<&mail_logic::account::Setup>,
         microsoft: bool,
         graph: bool,
         receive: crate::account::Receive,
     ) -> Result<Added, CoreError> {
-        crate::support_tests::block_on(super::add(
+        super::add(
             store,
             Requested {
                 address,
@@ -840,11 +854,12 @@ mod tests {
             &ClientRegistry::default(),
             &|url| panic!("a sign-in asked for a browser: {url}"),
             now(),
-        ))
+        )
+        .await
     }
 
     /// [`add`] of an address alone, over IMAP, with no client recorded.
-    fn add_address(store: &SqliteStore, address: &str) -> Result<Added, CoreError> {
+    async fn add_address(store: &Store, address: &str) -> Result<Added, CoreError> {
         add(
             store,
             address,
@@ -853,15 +868,24 @@ mod tests {
             false,
             crate::account::Receive::Imap,
         )
+        .await
     }
 
-    fn list(store: &SqliteStore) -> Result<Vec<Listed>, CoreError> {
-        let accounts = crate::gather::accounts(store, &Default::default())?;
-        crate::support_tests::block_on(super::list(
-            store,
-            &accounts,
-            &crate::secrets::Vault::in_memory(),
-        ))
+    async fn list(store: &Store) -> Result<Vec<Listed>, CoreError> {
+        let accounts = {
+            let mut read = store.read().await?;
+            crate::gather::accounts(&mut read, &Default::default()).await?
+        };
+        super::list(store, &accounts, &crate::secrets::Vault::in_memory()).await
+    }
+
+    /// The account at `address`, as stored.
+    async fn stored(store: &Store, address: &str) -> mail_store::account::StoredAccount {
+        let mut read = store.read().await.unwrap();
+        mail_store::account::by_address(&mut read, address)
+            .await
+            .unwrap()
+            .expect("the account")
     }
 
     /// Re-running `account add` is the documented way to supply a client id or a password —
@@ -872,52 +896,74 @@ mod tests {
     mod adding_an_account_that_is_already_here {
         use super::*;
 
-        fn id_of(store: &SqliteStore, address: &str) -> String {
-            store
-                .account_by_address(address)
-                .unwrap()
-                .expect("the account")
-                .id
-                .to_string()
+        async fn id_of(store: &Store, address: &str) -> String {
+            stored(store, address).await.id.to_string()
         }
 
         /// The account id is the keyring key. Minting a fresh one would orphan a credential the
         /// user had already stored, so a working account would silently stop working. And there
         /// is still exactly one of everything.
-        #[test]
-        fn it_succeeds_says_so_and_keeps_the_one_account() {
-            let store = store();
-            add_address(&store, "someone@gmail.com").unwrap();
-            let first = id_of(&store, "someone@gmail.com");
+        #[tokio::test]
+        async fn it_succeeds_says_so_and_keeps_the_one_account() {
+            let (_dir, store) = testing::open().await;
+            add_address(&store, "someone@gmail.com").await.unwrap();
+            let first = id_of(&store, "someone@gmail.com").await;
             for _ in 0..2 {
                 let out = add_address(&store, "someone@gmail.com")
+                    .await
                     .expect("re-running is what every message tells the user to do");
                 assert!(out.updated, "{out:?}");
                 assert_eq!(out.address, "someone@gmail.com");
             }
-            assert_eq!(first, id_of(&store, "someone@gmail.com"));
-            let accounts: i64 = mail_store::testing::count(&store, "accounts");
-            let identities: i64 = mail_store::testing::count(&store, "identities");
-            let caps: i64 = mail_store::testing::count(&store, "account_caps");
-            assert_eq!((accounts, identities, caps), (1, 1, 1));
+            assert_eq!(first, id_of(&store, "someone@gmail.com").await);
+            let accounts = testing::count(&store, Table::Account).await;
+            let identities = testing::count(&store, Table::Identity).await;
+            assert_eq!((accounts, identities), (1, 1));
         }
 
         /// A signature is set on the identity by a separate command, and re-running `account
         /// add` must not be the thing that quietly deletes it.
-        #[test]
-        fn a_signature_already_set_survives() {
-            let store = store();
-            add_address(&store, "someone@gmail.com").unwrap();
-            let account = store.list_accounts().unwrap().remove(0).id;
-            let mut mine = store.identities(account).unwrap().remove(0);
-            mine.signature = Some("Ada, sent from mailo".to_owned());
-            mine.from.name = Some("Ada".to_owned());
-            mail_store::testing::seed_identity(&store, &mine);
+        #[tokio::test]
+        async fn a_signature_already_set_survives() {
+            let (_dir, store) = testing::open().await;
+            add_address(&store, "someone@gmail.com").await.unwrap();
+            let account = stored(&store, "someone@gmail.com").await.id;
+            let mine = {
+                let mut read = store.read().await.unwrap();
+                mail_store::account::identities(&mut read, &account)
+                    .await
+                    .unwrap()
+                    .remove(0)
+            };
+            let name = Address {
+                name: Some("Ada".to_owned()),
+                ..mine.from.clone()
+            };
+            let signature = Signature {
+                id: SignatureId::generate(),
+                identity: mine.id,
+                name: "Work".to_owned(),
+                html: None,
+                text: "Ada, sent from mailo".to_owned(),
+                new_mail: IsDefault::Default,
+                replies: IsDefault::Default,
+            };
+            let mut write = store.write().await.unwrap();
+            mail_store::account::update_identity(&mut write, mine.id, &name, None)
+                .await
+                .unwrap();
+            mail_store::account::put_signature(&mut write, &signature)
+                .await
+                .unwrap();
+            write.commit().await.unwrap();
 
-            add_address(&store, "someone@gmail.com").unwrap();
+            add_address(&store, "someone@gmail.com").await.unwrap();
 
-            let account = store.list_accounts().unwrap().remove(0).id;
-            let kept = store.identities(account).unwrap().remove(0);
+            let kept = stored(&store, "someone@gmail.com")
+                .await
+                .plan
+                .identities
+                .remove(0);
             assert_eq!(kept.signature.as_deref(), Some("Ada, sent from mailo"));
             assert_eq!(kept.from.name.as_deref(), Some("Ada"));
         }
@@ -959,10 +1005,12 @@ mod tests {
         assert!(oauth_client(Issuer::Google, &typed, &ClientRegistry::default()).is_some());
     }
 
-    #[test]
-    fn an_unknown_domain_says_which_are_known() {
-        let store = store();
-        let err = add_address(&store, "someone@example.test").unwrap_err();
+    #[tokio::test]
+    async fn an_unknown_domain_says_which_are_known() {
+        let (_dir, store) = testing::open().await;
+        let err = add_address(&store, "someone@example.test")
+            .await
+            .unwrap_err();
         assert!(err.to_string().contains("gmail.com"), "{err}");
         assert!(
             matches!(
@@ -973,14 +1021,14 @@ mod tests {
         );
     }
 
-    #[test]
-    fn with_no_client_at_hand_an_oauth_account_says_how_to_supply_one() {
+    #[tokio::test]
+    async fn with_no_client_at_hand_an_oauth_account_says_how_to_supply_one() {
         // Rather than appearing configured and failing at first connect with something less
         // obvious. No client at hand is a registry without one, handed in on purpose here, and
         // no MAILO_OAUTH_CLIENT_ID: the useful thing then is the
         // exact command to run once they have one.
-        let store = store();
-        let out = add_address(&store, "someone@gmail.com").unwrap();
+        let (_dir, store) = testing::open().await;
+        let out = add_address(&store, "someone@gmail.com").await.unwrap();
         assert!(
             matches!(
                 &out.outcome,
@@ -995,12 +1043,12 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_password_account_names_the_login_it_resolved() {
+    #[tokio::test]
+    async fn a_password_account_names_the_login_it_resolved() {
         // Some servers log in with a student or staff number, not the address. Getting that
         // wrong is a failed authentication with no explanation, so the CLI says which name it
         // will use.
-        let store = store();
+        let (_dir, store) = testing::open().await;
         let out = add(
             &store,
             "s1234567@example.edu",
@@ -1009,6 +1057,7 @@ mod tests {
             false,
             crate::account::Receive::Imap,
         )
+        .await
         .unwrap();
         assert!(
             matches!(
@@ -1019,9 +1068,9 @@ mod tests {
         );
     }
 
-    #[test]
-    fn adding_an_account_persists_its_plan_and_capabilities() {
-        let store = store();
+    #[tokio::test]
+    async fn adding_an_account_persists_its_plan_and_capabilities() {
+        let (_dir, store) = testing::open().await;
         add(
             &store,
             "s1234567@example.edu",
@@ -1030,16 +1079,24 @@ mod tests {
             false,
             crate::account::Receive::Imap,
         )
+        .await
         .unwrap();
-        let accounts: i64 = mail_store::testing::count(&store, "accounts");
-        let caps: i64 = mail_store::testing::count(&store, "account_caps");
-        assert_eq!((accounts, caps), (1, 1));
+        assert_eq!(testing::count(&store, Table::Account).await, 1);
+        let mut read = store.read().await.unwrap();
+        let id = mail_store::account::list(&mut read).await.unwrap().remove(0).id;
+        assert!(
+            mail_store::account::caps(&mut read, &id)
+                .await
+                .unwrap()
+                .is_some(),
+            "the capabilities are stored with the account"
+        );
     }
 
-    #[test]
-    fn listing_nothing_is_an_empty_list() {
-        let store = store();
-        assert!(list(&store).unwrap().is_empty());
+    #[tokio::test]
+    async fn listing_nothing_is_an_empty_list() {
+        let (_dir, store) = testing::open().await;
+        assert!(list(&store).await.unwrap().is_empty());
     }
 
     /// What a preset expects of a server is stored as never observed, so the first pass asks.
@@ -1047,17 +1104,15 @@ mod tests {
     /// Stamped with the moment of adding, a Microsoft 365 account kept the preset's empty folder
     /// roles for its first day — no Sent, no Drafts — and one added again lost the roles its
     /// server had already given.
-    #[test]
-    fn an_added_accounts_capabilities_are_asked_for_on_the_first_pass() {
-        let store = store();
+    #[tokio::test]
+    async fn an_added_accounts_capabilities_are_asked_for_on_the_first_pass() {
+        let (_dir, store) = testing::open().await;
         let address = "someone@contoso.onmicrosoft.com";
-        add_address(&store, address).unwrap();
-        let id = store
-            .account_by_address(address)
-            .unwrap()
-            .expect("the account")
-            .id;
-        let caps = crate::sync::caps_of(&store, id).expect("capabilities stored");
+        add_address(&store, address).await.unwrap();
+        let id = stored(&store, address).await.id;
+        let caps = crate::sync::caps_of(&store, id)
+            .await
+            .expect("capabilities stored");
         assert_eq!(caps.observed_at, jiff::Timestamp::UNIX_EPOCH);
         let expected = microsoft_preset_for(address, None, now()).expected_caps;
         assert_eq!(caps, super::unobserved(&expected), "nothing else changed");
@@ -1065,17 +1120,12 @@ mod tests {
 
     /// A work or school Microsoft account is added reading and sending through Graph, signed in
     /// for Thunderbird's five Graph permissions; the address alone proves a tenant's.
-    #[test]
-    fn an_organisations_microsoft_account_is_added_over_graph() {
-        let store = store();
+    #[tokio::test]
+    async fn an_organisations_microsoft_account_is_added_over_graph() {
+        let (_dir, store) = testing::open().await;
         let address = "someone@contoso.onmicrosoft.com";
-        let added = add_address(&store, address).unwrap();
-        let plan = store
-            .account_by_address(address)
-            .unwrap()
-            .expect("the account")
-            .plan
-            .unwrap();
+        let added = add_address(&store, address).await.unwrap();
+        let plan = stored(&store, address).await.plan;
         assert_eq!(plan.incoming, Incoming::Graph);
         assert_eq!(plan.outgoing, Outgoing::Graph);
         let AuthPlan::OAuth { issuer, scopes } = &plan.auth else {
@@ -1104,20 +1154,16 @@ mod tests {
 
     /// An account already reading a Microsoft mailbox over IMAP keeps doing so when it is added
     /// again to sign in, though discovery now offers Graph: only asking for Graph moves it.
-    #[test]
-    fn signing_an_imap_account_in_again_does_not_move_it_to_graph() {
-        let store = store();
+    #[tokio::test]
+    async fn signing_an_imap_account_in_again_does_not_move_it_to_graph() {
+        let (_dir, store) = testing::open().await;
         let address = "someone@contoso.onmicrosoft.com";
-        let incoming = |store: &SqliteStore| {
-            store
-                .account_by_address(address)
+        let incoming = async || stored(&store, address).await.plan.incoming;
+        let again = async |receive| {
+            add(&store, address, None, false, false, receive)
+                .await
                 .unwrap()
-                .expect("the account")
-                .plan
-                .unwrap()
-                .incoming
         };
-        let again = |receive| add(&store, address, None, false, false, receive).unwrap();
         add(
             &store,
             address,
@@ -1126,17 +1172,18 @@ mod tests {
             false,
             crate::account::Receive::Imap,
         )
+        .await
         .unwrap();
-        assert!(matches!(incoming(&store), Incoming::Imap(_)));
+        assert!(matches!(incoming().await, Incoming::Imap(_)));
 
-        let id = again(crate::account::Receive::Usual).account;
+        let id = again(crate::account::Receive::Usual).await.account;
         assert!(
-            matches!(incoming(&store), Incoming::Imap(_)),
+            matches!(incoming().await, Incoming::Imap(_)),
             "moved unasked"
         );
-        again(crate::account::Receive::Imap);
+        again(crate::account::Receive::Imap).await;
         assert!(
-            matches!(incoming(&store), Incoming::Imap(_)),
+            matches!(incoming().await, Incoming::Imap(_)),
             "moved unasked"
         );
 
@@ -1148,8 +1195,9 @@ mod tests {
             false,
             crate::account::Receive::Graph,
         )
+        .await
         .unwrap();
-        assert_eq!(incoming(&store), Incoming::Graph, "asked for by name");
+        assert_eq!(incoming().await, Incoming::Graph, "asked for by name");
         assert_eq!(moved.account, id, "the same account");
     }
 

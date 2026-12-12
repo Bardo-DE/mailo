@@ -9,29 +9,30 @@ use account_core::SecretText;
 use mail_domain::AccountId;
 use mail_logic::account::Outcome;
 use mail_logic::password::Password;
-use mail_store::SqliteStore;
+use mail_store::Store;
 
 const SECRET: &str = "hunter2-correct-horse";
 
-fn account_of(store: &SqliteStore, address: &str) -> AccountId {
-    store
-        .account_by_address(address)
+async fn account_of(store: &Store, address: &str) -> AccountId {
+    let mut read = store.read().await.unwrap();
+    mail_store::account::by_address(&mut read, address)
+        .await
         .unwrap()
         .expect("the account")
         .id
 }
 
 /// Every text column of every table, joined: where a password written to SQLite would be.
-fn everything_in(store: &SqliteStore) -> String {
-    mail_store::testing::all_text(store)
+async fn everything_in(store: &Store) -> String {
+    mail_store::testing::all_text(store).await
 }
 
-#[test]
-fn add_with_password_keeps_the_password_in_the_store_it_is_handed_and_nowhere_else() {
-    let store = mail_store::testing::in_memory();
+#[tokio::test]
+async fn add_with_password_keeps_the_password_in_the_store_it_is_handed_and_nowhere_else() {
+    let (_dir, store) = mail_store::testing::open().await;
     let secrets = crate::secrets::Vault::in_memory();
     let password = Password::new(SECRET.to_owned());
-    let said = crate::support_tests::block_on(add_with_password(
+    let said = add_with_password(
         &store,
         "s1234567@example.edu",
         Some(&pop3(Some("s1234567"))),
@@ -46,7 +47,8 @@ fn add_with_password_keeps_the_password_in_the_store_it_is_handed_and_nowhere_el
             on_url: &|url| panic!("a password account asked for a browser: {url}"),
             signed: None,
         },
-    ))
+    )
+    .await
     .unwrap();
     assert!(
         matches!(
@@ -60,13 +62,14 @@ fn add_with_password_keeps_the_password_in_the_store_it_is_handed_and_nowhere_el
         "the password was in what add said"
     );
 
-    let account = account_of(&store, "s1234567@example.edu");
+    let account = account_of(&store, "s1234567@example.edu").await;
     for purpose in [
         crate::secrets::Slot::IncomingPassword,
         crate::secrets::Slot::OutgoingPassword,
     ] {
         let kept = secrets
-            .blocking_get(&crate::secrets::Entry::new(&account, purpose))
+            .get(&crate::secrets::Entry::new(&account, purpose))
+            .await
             .unwrap();
         assert_eq!(
             kept,
@@ -75,18 +78,18 @@ fn add_with_password_keeps_the_password_in_the_store_it_is_handed_and_nowhere_el
         );
     }
     assert!(
-        !everything_in(&store).contains(SECRET),
+        !everything_in(&store).await.contains(SECRET),
         "the password reached SQLite"
     );
 }
 
-#[test]
-fn no_password_stores_nothing_and_says_so() {
-    let store = mail_store::testing::in_memory();
+#[tokio::test]
+async fn no_password_stores_nothing_and_says_so() {
+    let (_dir, store) = mail_store::testing::open().await;
     let secrets = crate::secrets::Vault::in_memory();
     let empty = Password::default();
     for password in [None, Some(&empty)] {
-        let said = crate::support_tests::block_on(add_with_password(
+        let said = add_with_password(
             &store,
             "s1234567@example.edu",
             Some(&pop3(Some("s1234567"))),
@@ -101,32 +104,34 @@ fn no_password_stores_nothing_and_says_so() {
                 on_url: &|url| panic!("a password account asked for a browser: {url}"),
                 signed: None,
             },
-        ))
+        )
+        .await
         .unwrap();
         assert!(
             matches!(&said.outcome, Outcome::PasswordMissing { .. }),
             "{said:?}"
         );
     }
-    let account = account_of(&store, "s1234567@example.edu");
+    let account = account_of(&store, "s1234567@example.edu").await;
     assert!(
         secrets
-            .blocking_get(&crate::secrets::Entry::new(
+            .get(&crate::secrets::Entry::new(
                 &account,
                 crate::secrets::Slot::IncomingPassword
             ))
+            .await
             .is_err()
     );
 }
 
-#[test]
-fn a_jmap_bearer_token_goes_where_a_password_would_and_the_plan_says_bearer() {
+#[tokio::test]
+async fn a_jmap_bearer_token_goes_where_a_password_would_and_the_plan_says_bearer() {
     // The window's path: the token handed over in `Credentials`, `HttpAuth::Bearer` named in
     // the setup, and no environment variable read.
-    let store = mail_store::testing::in_memory();
+    let (_dir, store) = mail_store::testing::open().await;
     let secrets = crate::secrets::Vault::in_memory();
     let token = Password::new(SECRET.to_owned());
-    let said = crate::support_tests::block_on(add_with_password(
+    let said = add_with_password(
         &store,
         "me@example.test",
         Some(&mail_logic::account::Setup::Jmap {
@@ -145,30 +150,34 @@ fn a_jmap_bearer_token_goes_where_a_password_would_and_the_plan_says_bearer() {
             on_url: &|url| panic!("a JMAP account asked for a browser: {url}"),
             signed: None,
         },
-    ))
+    )
+    .await
     .unwrap();
     assert!(
         matches!(&said.outcome, Outcome::PasswordStored { bearer: true, .. }),
         "{said:?}"
     );
     assert!(!format!("{said:?}").contains(SECRET));
-    let account = account_of(&store, "me@example.test");
+    let account = account_of(&store, "me@example.test").await;
     let kept = secrets
-        .blocking_get(&crate::secrets::Entry::new(
+        .get(&crate::secrets::Entry::new(
             &account,
             crate::secrets::Slot::IncomingPassword,
         ))
+        .await
         .unwrap();
     assert_eq!(
         kept,
         Credential::Password(SecretText::new(SECRET.to_owned()))
     );
-    let plan: mail_domain::AccountPlan = store
-        .account(account.clone())
-        .unwrap()
-        .expect("the account")
-        .plan
-        .unwrap();
+    let plan: mail_domain::AccountPlan = {
+        let mut read = store.read().await.unwrap();
+        mail_store::account::get(&mut read, &account)
+            .await
+            .unwrap()
+            .expect("the account")
+            .plan
+    };
     assert!(matches!(
         plan.incoming,
         mail_domain::Incoming::Jmap {
@@ -177,14 +186,14 @@ fn a_jmap_bearer_token_goes_where_a_password_would_and_the_plan_says_bearer() {
         }
     ));
     assert!(
-        !everything_in(&store).contains(SECRET),
+        !everything_in(&store).await.contains(SECRET),
         "the token reached SQLite"
     );
 }
 
-#[test]
-fn a_credential_a_sign_in_already_made_is_filed_without_asking_for_a_browser_again() {
-    let store = mail_store::testing::in_memory();
+#[tokio::test]
+async fn a_credential_a_sign_in_already_made_is_filed_without_asking_for_a_browser_again() {
+    let (_dir, store) = mail_store::testing::open().await;
     let secrets = crate::secrets::Vault::in_memory();
     let saved = crate::secrets::clients::registry_of(vec![crate::secrets::clients::entry(
         account_provider::Issuer::Google,
@@ -192,7 +201,7 @@ fn a_credential_a_sign_in_already_made_is_filed_without_asking_for_a_browser_aga
         Some("client-secret"),
     )]);
     let signed = Credential::Password(SecretText::new("refresh-token"));
-    let said = crate::support_tests::block_on(add_with_password(
+    let said = add_with_password(
         &store,
         "ada@gmail.com",
         None,
@@ -207,18 +216,20 @@ fn a_credential_a_sign_in_already_made_is_filed_without_asking_for_a_browser_aga
             on_url: &|url| panic!("the sign-in was made already, and asked for a browser: {url}"),
             signed: Some(&signed),
         },
-    ))
+    )
+    .await
     .unwrap();
     assert!(
         matches!(&said.outcome, Outcome::SignedIn { .. }),
         "{said:?}"
     );
-    let account = account_of(&store, "ada@gmail.com");
+    let account = account_of(&store, "ada@gmail.com").await;
     let kept = secrets
-        .blocking_get(&crate::secrets::Entry::new(
+        .get(&crate::secrets::Entry::new(
             &account,
             crate::secrets::Slot::IncomingPassword,
         ))
+        .await
         .unwrap();
     assert_eq!(kept, signed);
 }

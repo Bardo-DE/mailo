@@ -16,7 +16,7 @@
 use crate::runtime::RuntimeError;
 use jiff::Timestamp;
 use mail_domain::{DraftId, MessageId, ProtoOp, Retry, Retryable, SendState};
-use mail_store::Settle;
+use mail_store::outbox::Settle;
 
 /// How a submission signs in.
 ///

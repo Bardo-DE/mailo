@@ -5,13 +5,14 @@ use crate::support_tests::{account, caps, now, with_password};
 use crate::sync::error::PassError;
 use crate::sync::run_with;
 use mail_domain::*;
-use mail_store::SqliteStore;
+use mail_store::Store;
 use std::sync::Arc;
 
 /// A store with one IMAP account at `port` over plaintext, with capabilities fresh enough that a
 /// pass does not ask the server for them.
-fn store_at(port: u16) -> Arc<SqliteStore> {
-    let store = Arc::new(mail_store::testing::in_memory());
+async fn store_at(port: u16) -> (tempfile::TempDir, Arc<Store>) {
+    let (dir, store) = mail_store::testing::open().await;
+    let store = Arc::new(store);
     let plan = AccountPlan {
         address: "ada@example.test".to_owned(),
         incoming: Incoming::Imap(Endpoint {
@@ -30,19 +31,32 @@ fn store_at(port: u16) -> Arc<SqliteStore> {
         },
         identities: Vec::new(),
     };
-    mail_store::testing::seed_account_plan(&store, account(), "ada@example.test", &plan, None);
-    mail_store::testing::seed_caps(&store, account(), &caps(), now()).unwrap();
-    store
+    let mut write = store.write().await.unwrap();
+    mail_store::account::put(
+        &mut write,
+        &mail_store::account::NewAccount {
+            id: &account(),
+            plan: &plan,
+            caps: Some(&caps()),
+            at: now(),
+        },
+    )
+    .await
+    .unwrap();
+    write.commit().await.unwrap();
+    (dir, store)
 }
 
 #[tokio::test]
 async fn a_missing_credential_fails_the_account_as_needing_a_sign_in() {
-    let store = store_at(1);
+    let (_dir, store) = store_at(1).await;
     let ends = run_with(
         store.clone(),
         crate::secrets::Vault::in_memory(),
         &ClientRegistry::default(),
-        &crate::gather::accounts(&store, &Default::default()).unwrap(),
+        &crate::gather::accounts(&store, &Default::default())
+            .await
+            .unwrap(),
         now(),
         Hooks::default(),
     )
@@ -57,14 +71,16 @@ async fn a_missing_credential_fails_the_account_as_needing_a_sign_in() {
 
 #[tokio::test]
 async fn an_unreachable_server_fails_the_account_with_a_wait() {
-    let store = store_at(1);
+    let (_dir, store) = store_at(1).await;
     let secrets = crate::secrets::Vault::in_memory();
     with_password(&secrets, "s3cr3t-pass");
     let ends = run_with(
         store.clone(),
         secrets.clone(),
         &ClientRegistry::default(),
-        &crate::gather::accounts(&store, &Default::default()).unwrap(),
+        &crate::gather::accounts(&store, &Default::default())
+            .await
+            .unwrap(),
         now(),
         Hooks::default(),
     )
@@ -85,16 +101,22 @@ async fn an_unreachable_server_fails_the_account_with_a_wait() {
 /// been fetched: a failure is recorded without forgetting the last finish, and a finish clears it.
 #[tokio::test]
 async fn how_a_pass_ended_is_kept_in_the_store() {
-    let store = store_at(1);
+    let (_dir, store) = store_at(1).await;
     let secrets = crate::secrets::Vault::in_memory();
     with_password(&secrets, "s3cr3t-pass");
-    store.pass_finished(account(), now()).unwrap();
+    let mut write = store.write().await.unwrap();
+    mail_store::account::pass_finished(&mut write, &account(), now())
+        .await
+        .unwrap();
+    write.commit().await.unwrap();
     let later = now() + jiff::SignedDuration::from_mins(40);
     let ends = run_with(
         store.clone(),
         secrets,
         &ClientRegistry::default(),
-        &crate::gather::accounts(&store, &Default::default()).unwrap(),
+        &crate::gather::accounts(&store, &Default::default())
+            .await
+            .unwrap(),
         later,
         Hooks::default(),
     )
@@ -104,7 +126,11 @@ async fn how_a_pass_ended_is_kept_in_the_store() {
         matches!(ends.as_slice(), [PassEnd::Failed { .. }]),
         "{ends:?}"
     );
-    let passes = store.passes(account()).unwrap();
+    let mut read = store.read().await.unwrap();
+    let passes = mail_store::account::passes(&mut read, &account())
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(passes.finished, Some(now()), "the last finish is kept");
     assert_eq!(passes.failed.map(|failed| failed.at), Some(later));
 }
@@ -120,14 +146,16 @@ async fn a_mailbox_that_fails_lands_in_trouble_with_its_decision() {
             drop(sock);
         }
     });
-    let store = store_at(port);
+    let (_dir, store) = store_at(port).await;
     let secrets = crate::secrets::Vault::in_memory();
     with_password(&secrets, "s3cr3t-pass");
     let ends = run_with(
         store.clone(),
         secrets.clone(),
         &ClientRegistry::default(),
-        &crate::gather::accounts(&store, &Default::default()).unwrap(),
+        &crate::gather::accounts(&store, &Default::default())
+            .await
+            .unwrap(),
         now(),
         Hooks::default(),
     )

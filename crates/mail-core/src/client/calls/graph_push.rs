@@ -6,6 +6,7 @@
 
 use crate::client::CallError;
 use crate::client::Client;
+use crate::error::Logged;
 use crate::sync::graph_push::*;
 use mail_domain::AccountId;
 use mail_domain::*;
@@ -27,7 +28,13 @@ impl Client {
 impl GraphPushCalls<'_> {
     /// `crate::sync::graph_push::relay`.
     pub async fn relay(&self, account: AccountId) -> Option<String> {
-        crate::sync::graph_push::relay(self.0.store(), account).await
+        let mut read = self
+            .0
+            .store()
+            .read()
+            .await
+            .or_log("the store could not be read for the push relay")?;
+        crate::sync::graph_push::relay(&mut read, &account).await
     }
 
     /// `crate::sync::graph_push::set_relay`.
@@ -36,12 +43,22 @@ impl GraphPushCalls<'_> {
         account: AccountId,
         text: &str,
     ) -> Result<Option<String>, CallError> {
-        crate::sync::graph_push::set_relay(self.0.store(), account, text).await
+        crate::sync::graph_push::set_relay(self.0.store(), account, text)
+            .await
             .map_err(crate::client::CallError::from)
     }
 
     /// `crate::sync::graph_push::relayed`.
     pub async fn relayed(&self, account: &Configured) -> bool {
-        crate::sync::graph_push::relayed(self.0.store(), account).await
+        let Some(mut read) = self
+            .0
+            .store()
+            .read()
+            .await
+            .or_log("the store could not be read for the push relay")
+        else {
+            return false;
+        };
+        crate::sync::graph_push::relayed(&mut read, account).await
     }
 }

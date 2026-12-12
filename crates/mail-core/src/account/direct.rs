@@ -20,7 +20,7 @@ use crate::secrets::ClientRegistry;
 /// Where the issuer is asked whose account signed in; the real endpoints by default.
 pub use crate::secrets::authorize::Profiles;
 use account_provider::Issuer;
-use mail_store::SqliteStore;
+use mail_store::Store;
 
 use mail_accounts::sign_in::SignInError;
 use mail_logic::account::Mode;
@@ -30,7 +30,7 @@ use crate::environment::Environment;
 
 /// What [`sign_in_with`] reaches the world with.
 pub struct Direct<'a> {
-    pub store: &'a SqliteStore,
+    pub store: &'a Store,
     /// Where the sign-in's token is kept.
     pub secrets: &'a crate::secrets::Vault,
     /// The OAuth clients earlier sign-ins recorded.
@@ -85,7 +85,7 @@ pub async fn sign_in_with(
     // signed in again (a Microsoft account that reads through Graph keeps doing so).
     let kept = match &mode {
         Mode::Add => None,
-        Mode::Again { address } => Some(stored(store, address, issuer, now)?),
+        Mode::Again { address } => Some(stored(store, address, issuer, now).await?),
     };
     let scopes = match &kept {
         Some(preset) => scopes_of(&preset.plan.auth),
@@ -168,20 +168,22 @@ pub async fn sign_in_with(
 
 /// The account at `address` as stored, as the preset it was added from: its plan, and what its
 /// server was last seen to support (or the issuer's expectation, before it ever connected).
-fn stored(
-    store: &SqliteStore,
+async fn stored(
+    store: &Store,
     address: &str,
     issuer: Issuer,
     now: Timestamp,
 ) -> Result<Preset, SignInError> {
     let address = address.to_lowercase();
-    let account = store
-        .account_by_address(&address)
-        .map_err(|why| SignInError::Store(why.to_string()))?
-        .ok_or(SignInError::NotMail(issuer))?;
-    let plan = account
-        .plan
-        .map_err(|why| SignInError::Store(why.to_string()))?;
+    let failed = |why: mail_store::StoreError| SignInError::Store(why.to_string());
+    let account = {
+        let mut read = store.read().await.map_err(failed)?;
+        mail_store::account::by_address(&mut read, &address)
+            .await
+            .map_err(failed)?
+            .ok_or(SignInError::NotMail(issuer))?
+    };
+    let plan = account.plan;
     let issuer_of_plan = match &plan.auth {
         AuthPlan::OAuth { issuer: theirs, .. } => Some(*theirs),
         AuthPlan::Password { .. } => None,
@@ -191,7 +193,7 @@ fn stored(
         return Err(SignInError::NotMail(issuer));
     }
     let expected = presets::preset_for_issuer(mail, &address, now).expected_caps;
-    let expected_caps = account.caps.and_then(Result::ok).unwrap_or(expected);
+    let expected_caps = account.caps.unwrap_or(expected);
     Ok(Preset {
         plan,
         expected_caps,

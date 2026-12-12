@@ -18,7 +18,8 @@ use jiff::Timestamp;
 use mail_domain::*;
 use mail_logic::protection::Ask;
 use mail_parser::MessageRef;
-use mail_store::{SqliteStore, Store};
+use mail_store::key::pgp;
+use mail_store::{Reads, Store, StoreError};
 use std::sync::Mutex;
 
 /// How many opened messages to keep in memory.
@@ -52,8 +53,8 @@ fn keep(raw: BlobHash, protected: &Protected) {
 /// Decrypts with the user's secret keys the message is encrypted to, asking `ask` for a
 /// passphrase only if one of those is protected, and checks the signature against every key the
 /// store holds for its issuer. Gossip found inside is recorded for the message's recipients.
-pub fn open_message(
-    store: &SqliteStore,
+pub async fn open_message(
+    store: &Store,
     secrets: &crate::secrets::Vault,
     message: &Message,
     ask: Ask<'_>,
@@ -65,8 +66,14 @@ pub fn open_message(
     if let Some(hit) = cached(raw_id) {
         return Ok(Some(hit));
     }
-    let raw = store.blobs().get(raw_id)?;
-    let Some((protected, gossip)) = opened(store, secrets, &raw, ask, now)? else {
+    let found = {
+        let mut read = store.read().await?;
+        let raw = mail_store::blob::get(&mut read, &raw_id)
+            .await?
+            .ok_or(StoreError::NotFound { what: "blob" })?;
+        opened(&mut read, secrets, &raw, ask, now).await?
+    };
+    let Some((protected, gossip)) = found else {
         return Ok(None);
     };
     if !gossip.is_empty() {
@@ -79,6 +86,7 @@ pub fn open_message(
         // What gossip teaches is a convenience; failing to record it is no reason not to show
         // the message.
         crate::runtime::pgp::learn_gossip(store, &gossip, &recipients, Some(message.date), now)
+            .await
             .or_log("recording the keys the message's gossip taught");
     }
     if matches!(
@@ -91,14 +99,17 @@ pub fn open_message(
 }
 
 /// The same, on bytes the caller already holds. Nothing is cached and no gossip is recorded.
-pub fn open_bytes(
-    store: &SqliteStore,
+pub async fn open_bytes(
+    store: &Store,
     secrets: &crate::secrets::Vault,
     raw: &[u8],
     ask: Ask<'_>,
     now: Timestamp,
 ) -> Result<Option<Protected>, PgpError> {
-    Ok(opened(store, secrets, raw, ask, now)?.map(|(protected, _)| protected))
+    let mut read = store.read().await?;
+    Ok(opened(&mut read, secrets, raw, ask, now)
+        .await?
+        .map(|(protected, _)| protected))
 }
 
 /// The message opened, and the gossip found inside it. The message is parsed once, and the parse
@@ -107,8 +118,8 @@ pub fn open_bytes(
 /// A message the parser finds no message in, or that `email_crypto` refuses (past a limit, or
 /// with a structure that could be read two ways), is shown as one with no OpenPGP in it, after
 /// saying why in the log.
-fn opened(
-    store: &SqliteStore,
+async fn opened(
+    reads: &mut impl Reads,
     secrets: &crate::secrets::Vault,
     raw: &[u8],
     ask: Ask<'_>,
@@ -119,7 +130,7 @@ fn opened(
     };
     let message = parsed.root();
     let limits = reading::crypto();
-    let secrets_for = secrets_for(store, secrets, message, ask)?;
+    let secrets_for = secrets_for(reads, secrets, message, ask).await?;
     let mut keys = Keys::new(Vec::new(), secrets_for, instant(now));
     let Some(mut opened) = openpgp::open(message, &keys, &limits)
         .or_log("a message's OpenPGP could not be read")
@@ -130,7 +141,7 @@ fn opened(
     // The signer is only known once the message is open, so the certificates are fetched then:
     // by the issuer's key id, from the store, and the message checked again against them.
     if let openpgp::Verification::UnknownKey { issuer, .. } = &opened.verification {
-        let certs = certs_for(store, *issuer)?;
+        let certs = certs_for(reads, *issuer).await?;
         if !certs.is_empty() {
             keys.public = certs;
             if let Some(again) = openpgp::open(message, &keys, &limits)
@@ -148,7 +159,7 @@ fn opened(
         && key_now.revocation_unverified
     {
         let issuer_certs = std::mem::take(&mut keys.public);
-        keys.public = every_cert(store)?;
+        keys.public = every_cert(reads).await?;
         keys.public.extend(issuer_certs);
         if let Some(again) = openpgp::open(message, &keys, &limits)
             .or_log("a message's OpenPGP could not be read again with the keys held")
@@ -159,7 +170,7 @@ fn opened(
     }
     let signer = match &opened.verification {
         openpgp::Verification::Good { signer, .. }
-        | openpgp::Verification::Invalid { signer, .. } => store.pgp_key(*signer)?,
+        | openpgp::Verification::Invalid { signer, .. } => pgp::get(reads, *signer).await?,
         _ => None,
     };
     let readable = matches!(
@@ -191,8 +202,8 @@ fn opened(
 }
 
 /// The user's secret keys that `message` is encrypted to, unlocked as far as `ask` allows.
-fn secrets_for(
-    store: &SqliteStore,
+async fn secrets_for(
+    reads: &mut impl Reads,
     secrets: &crate::secrets::Vault,
     message: MessageRef<'_>,
     ask: Ask<'_>,
@@ -203,44 +214,46 @@ fn secrets_for(
     else {
         return Ok(Vec::new());
     };
-    let mut held: Vec<PgpKey> = Vec::new();
-    for id in &to {
-        for key in store.pgp_keys_by_id(*id)? {
-            if key.secret == SecretHeld::Held
-                && !held.iter().any(|k| k.fingerprint == key.fingerprint)
-            {
-                held.push(key);
-            }
-        }
-    }
+    let named = crate::read::each(&to, async |id| pgp::for_key_id(reads, *id).await)
+        .await
+        .into_iter()
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .flatten();
     // A message to an anonymous recipient names no key; every key of the user's is a candidate.
-    if to.iter().any(KeyId::is_wildcard) {
-        for key in store.pgp_keys()? {
-            if key.secret == SecretHeld::Held
-                && !held.iter().any(|k| k.fingerprint == key.fingerprint)
-            {
-                held.push(key);
-            }
-        }
-    }
-    held.iter()
-        .map(|key| unlocking(store, secrets, key, ask))
+    let every = if to.iter().any(KeyId::is_wildcard) {
+        pgp::list(reads).await?
+    } else {
+        Vec::new()
+    };
+    let held = held_once(named.chain(every));
+    crate::read::each(&held, async |key| unlocking(reads, secrets, key, ask).await)
+        .await
+        .into_iter()
+        .collect()
+}
+
+/// The keys of `keys` whose secret half is held, each once.
+fn held_once(keys: impl IntoIterator<Item = PgpKey>) -> Vec<PgpKey> {
+    let mut seen = std::collections::HashSet::new();
+    keys.into_iter()
+        .filter(|key| key.secret == SecretHeld::Held && seen.insert(key.fingerprint.to_string()))
         .collect()
 }
 
 /// Every public key held.
-fn every_cert(store: &SqliteStore) -> Result<Vec<PublicKey>, PgpError> {
-    Ok(store
-        .pgp_keys()?
+async fn every_cert(reads: &mut impl Reads) -> Result<Vec<PublicKey>, PgpError> {
+    Ok(pgp::list(reads)
+        .await?
         .into_iter()
         // a key that does not parse revokes nothing
         .filter_map(|key| PublicKey::from_bytes(&key.key, &reading::crypto()).ok())
         .collect())
 }
 
-fn certs_for(store: &SqliteStore, issuer: KeyId) -> Result<Vec<PublicKey>, PgpError> {
-    Ok(store
-        .pgp_keys_by_id(issuer)?
+async fn certs_for(reads: &mut impl Reads, issuer: KeyId) -> Result<Vec<PublicKey>, PgpError> {
+    Ok(pgp::for_key_id(reads, issuer)
+        .await?
         .into_iter()
         // a key that does not parse cannot have signed anything
         .filter_map(|key| PublicKey::from_bytes(&key.key, &reading::crypto()).ok())

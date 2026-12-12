@@ -32,14 +32,16 @@ use super::access::{Access, Wait, access};
 use super::report::PassFailure;
 use super::run::Run;
 use super::{Configured, connected_one};
+use crate::error::Logged;
 use crate::net::time::Clock;
+use crate::runtime::pass::reading;
 use crate::runtime::graph::push::subscriptions;
 use crate::runtime::{RuntimeError, Woke};
 use crate::secrets::ClientRegistry;
 use mail_domain::AccountId;
 use mail_domain::*;
 use mail_logic::accounts::Accounts;
-use mail_store::SqliteStore;
+use mail_store::Store;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
@@ -114,17 +116,25 @@ pub fn pushes(account: &Configured) -> bool {
 
 /// Every account that can be waited on, as `accounts` describe them: the ones that push, and the
 /// Graph accounts the person set a relay for, that are not paused.
-pub fn pushing(store: &SqliteStore, accounts: &Accounts) -> Vec<AccountId> {
-    accounts
-        .syncing()
-        .filter_map(super::Configured::of)
-        .filter(|account| {
-            pushes(account)
-                || (account.every == mail_logic::offline::Every::Automatic
-                    && super::graph_push::relayed(store, account))
-        })
-        .map(|account| account.id)
-        .collect()
+pub async fn pushing(store: &Store, accounts: &Accounts) -> Vec<AccountId> {
+    futures_util::future::join_all(
+        accounts
+            .syncing()
+            .filter_map(super::Configured::of)
+            .map(async |account| {
+                let relayed = account.every == mail_logic::offline::Every::Automatic
+                    && reading(store, async |read| {
+                        Ok(super::graph_push::relayed(read, &account).await)
+                    })
+                    .await
+                    .or_log_default("whether Graph is pushed to could not be read");
+                (pushes(&account) || relayed).then_some(account.id)
+            }),
+    )
+    .await
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 impl crate::mail::SyncOps<'_> {
@@ -141,7 +151,10 @@ impl crate::mail::SyncOps<'_> {
     ) -> Result<(), Lost> {
         let mail = self.0;
         let registry = mail.clients().map_err(|e| unsupported(&e.to_string()))?;
-        let accounts = mail.roster().map_err(|e| unsupported(&e.to_string()))?;
+        let accounts = mail
+            .roster()
+            .await
+            .map_err(|e| unsupported(&e.to_string()))?;
         listen_with(
             mail.store().clone(),
             mail.vault(),
@@ -173,7 +186,7 @@ pub struct Watch {
 
 /// [`SyncOps::listen`](crate::SyncOps), with the secret store named, so a test can run it.
 pub async fn listen_with(
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
     secrets: crate::secrets::Vault,
     registry: &ClientRegistry,
     accounts: &Accounts,
@@ -198,7 +211,7 @@ pub async fn listen_with(
 /// [`listen_with`], with Graph's subscriptions at `subscriptions` rather than Microsoft's: a
 /// test's own listener.
 pub async fn listen_at(
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
     secrets: crate::secrets::Vault,
     registry: &ClientRegistry,
     subscriptions: &str,
@@ -314,8 +327,9 @@ mod tests {
     }
 
     /// An account whose protocol is whatever the test hands in, so nothing is connected to.
-    fn configured_account() -> (Arc<SqliteStore>, Configured) {
-        let store = Arc::new(mail_store::testing::in_memory());
+    async fn configured_account() -> (tempfile::TempDir, Arc<Store>, Configured) {
+        let (dir, store) = mail_store::testing::open().await;
+        let store = Arc::new(store);
         let plan = AccountPlan {
             address: "ada@example.test".to_owned(),
             incoming: Incoming::Local,
@@ -327,11 +341,24 @@ mod tests {
             identities: Vec::new(),
         };
         let caps = caps();
-        mail_store::testing::seed_account_plan(&store, account(), "ada@example.test", &plan, None);
-        mail_store::testing::seed_caps(&store, account(), &caps, caps.observed_at).unwrap();
-        let accounts = crate::gather::accounts(&store, &Default::default()).unwrap();
+        let mut write = store.write().await.unwrap();
+        mail_store::account::put(
+            &mut write,
+            &mail_store::account::NewAccount {
+                id: &account(),
+                plan: &plan,
+                caps: Some(&caps),
+                at: caps.observed_at,
+            },
+        )
+        .await
+        .unwrap();
+        write.commit().await.unwrap();
+        let accounts = crate::gather::accounts(&store, &Default::default())
+            .await
+            .unwrap();
         let one = connected_one(&accounts, &account()).unwrap();
-        (store, one)
+        (dir, store, one)
     }
 
     /// Listen on `access` for `lasting`, then cancel; returns how it ended and what it heard.
@@ -340,7 +367,7 @@ mod tests {
         grace: Duration,
         lasting: Duration,
     ) -> (Result<(), Lost>, Vec<Heard>) {
-        let (store, account) = configured_account();
+        let (_dir, store, account) = configured_account().await;
         let clock = Clock::paused();
         let run = Run {
             store: &store,

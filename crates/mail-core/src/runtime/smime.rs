@@ -109,8 +109,8 @@ pub fn signer_of(
 }
 
 /// Keep what an opened message's signature taught, under the rule [`signer_of`] states.
-pub fn keep_signer(
-    store: &dyn Store,
+pub async fn keep_signer(
+    store: &Store,
     opened: &smime::Opened,
     from: &str,
     seen: Timestamp,
@@ -119,8 +119,10 @@ pub fn keep_signer(
         return Ok(());
     };
     let fingerprint = cert.fingerprint;
-    let before = store.smime_cert(fingerprint)?;
-    let after = store.put_smime_cert(cert)?;
+    let mut write = store.write().await?;
+    let before = mail_store::key::smime::get(&mut write, fingerprint).await?;
+    let after = mail_store::key::smime::put(&mut write, cert).await?;
+    write.commit().await?;
     if before.is_none_or(|b| b.chain != after.chain || b.emails != after.emails) {
         crate::runtime::epoch::keys_changed();
     }

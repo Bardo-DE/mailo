@@ -1,50 +1,60 @@
 //! Where each account's link begins, and how the set of links follows the set of accounts.
 
 use crate::runtime::Logged;
+use crate::runtime::pass::reading;
 use crate::runtime::fetch::{Link, Live};
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::{Filter, JMAP_ALL, MailboxRef};
-use mail_store::{SqliteStore, Store};
+use mail_store::thread::{Place, Scope};
+use mail_store::{Store, account, sync};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 /// When the last pass of `account` finished, as the store recorded it: the pass's own record
-/// (`SqliteStore::passes`), or where there is none yet the newest mailbox stamp, which is all a
+/// ([`account::passes`]), or where there is none yet the newest mailbox stamp, which is all a
 /// store from before that record has. The stamp moves as a pass ingests, so it says progress
 /// rather than a pass that ran to its end, and is only the fallback.
-pub fn last_synced(store: &SqliteStore, account: AccountId) -> Option<Timestamp> {
-    let finished = store
-        .passes(account.clone())
+pub async fn last_synced(store: &Store, account: &AccountId) -> Option<Timestamp> {
+    let finished = reading(store, async |read| account::passes(read, account).await)
+        .await
         .or_log("how the account's last pass ended could not be read")
+        .flatten()
         .and_then(|passes| passes.finished);
-    finished.or_else(|| {
-        store
-            .last_synced(account)
+    match finished {
+        Some(finished) => Some(finished),
+        None => reading(store, async |read| sync::last_synced(read, account).await)
+            .await
             .or_log("when the account last synced could not be read")
-            .flatten()
-    })
+            .flatten(),
+    }
 }
 
 /// Whether the store holds anything of `account`'s: a cursor, or mail that an import left
 /// without one.
-fn has_mail(store: &SqliteStore, account: AccountId, now: Timestamp) -> bool {
-    let cursor = |path: &str| {
-        store
-            .cursor(&MailboxRef {
+async fn has_mail(store: &Store, account: &AccountId, now: Timestamp) -> bool {
+    let counted = reading(store, async |read| {
+        let mut found = false;
+        for path in ["INBOX", JMAP_ALL] {
+            let mailbox = MailboxRef {
                 account: account.clone(),
                 path: path.to_owned(),
-            })
-            .or_log("a mailbox's sync cursor could not be read")
-            .flatten()
-            .is_some()
-    };
-    cursor("INBOX")
-        || cursor(JMAP_ALL)
-        || store
-            .count(&Filter::Account(account), now)
-            .or_log("the account's mail could not be counted")
-            .is_some_and(|threads| threads > 0)
+            };
+            found = found || sync::cursor(read, &mailbox).await?.is_some();
+        }
+        if found {
+            return Ok(true);
+        }
+        let scope = Scope {
+            account: Some(account.clone()),
+            place: Place::Everywhere,
+        };
+        Ok(mail_store::filter::count(read, &Filter::All, &scope, now).await? > 0)
+    })
+    .await;
+    counted
+        .or_log("the account's mail could not be read")
+        .unwrap_or(false)
 }
 
 /// The link an account begins at: knowing nothing, or resting after an earlier window's pass.
@@ -65,24 +75,26 @@ pub fn link_for(last: Option<Timestamp>, mail: bool, now: Timestamp) -> Link {
 }
 
 /// [`link_for`], asking the store.
-pub fn probe(store: &SqliteStore, account: AccountId, now: Timestamp) -> Link {
+pub async fn probe(store: &Store, account: &AccountId, now: Timestamp) -> Link {
     link_for(
-        last_synced(store, account.clone()),
-        has_mail(store, account, now),
+        last_synced(store, account).await,
+        has_mail(store, account, now).await,
         now,
     )
 }
 
 /// Every account that has a server, with the link it begins at.
-pub fn initial(
-    store: &SqliteStore,
+pub async fn initial(
+    store: &Store,
     accounts: &[(AccountId, Duration)],
     now: Timestamp,
 ) -> BTreeMap<AccountId, Link> {
-    accounts
-        .iter()
-        .map(|(id, _)| (id.clone(), probe(store, id.clone(), now)))
-        .collect()
+    futures_util::future::join_all(accounts.iter().map(async |(id, _)| {
+        (id.clone(), probe(store, id, now).await)
+    }))
+    .await
+    .into_iter()
+    .collect()
 }
 
 /// What changed between the accounts that have links and the accounts that exist.

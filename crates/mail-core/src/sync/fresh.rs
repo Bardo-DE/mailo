@@ -5,17 +5,18 @@ use crate::error::Logged;
 use mail_domain::AccountId;
 use mail_domain::WatchMode;
 use mail_logic::fetch::fresh::Pace;
-use mail_store::SqliteStore;
+use mail_store::Reads;
 
 /// `account`'s pace as the store has it: its recorded finish, and the allowance its stored
 /// capabilities give. An account with none yet is taken to poll at the default interval.
-pub fn pace_of(store: &SqliteStore, account: AccountId) -> Pace {
-    let recorded = store
-        .passes(account.clone())
+pub async fn pace_of(reads: &mut impl Reads, account: &AccountId) -> Pace {
+    let recorded = mail_store::account::passes(reads, account)
+        .await
         .or_log("how the account's last pass ended could not be read")
+        .flatten()
         .and_then(|passes| passes.finished);
-    let watch = store
-        .account_caps(account)
+    let watch = mail_store::account::caps(reads, account)
+        .await
         .or_log("what the account's server can do could not be read")
         .flatten()
         .map_or(

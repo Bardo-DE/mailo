@@ -1,11 +1,12 @@
 //! CardDAV (RFC 6352): finding a user's address books and reading them into the contacts table.
 //!
 //! The requests are built and the replies read by `dav_proto`; this module sends them.
-//! Cards come down and become contacts under [`mail_store::Origin::Book`]; a `KIND:group` card
-//! becomes a [`mail_store::Group`] and any other a [`mail_store::PersonCard`]. What is written
-//! back is a group or a person's card edited here ([`mail_store::Edit::Edited`]): the next sync
-//! of its book sends it with `PUT`, conditional on the etag last seen (RFC 6352 §6.3.2, RFC 9110
-//! §13.1.1).
+//! Cards come down and become contacts under [`mail_store::contact::Origin::Book`]; a `KIND:group`
+//! card becomes a [`mail_store::contact::Group`] and any other a [`mail_store::contact::Card`].
+//! What is written back is a group or a person's card edited here
+//! ([`mail_store::contact::Edit::Edited`]): the next sync of its book sends it with `PUT`,
+//! conditional on the etag the server gives for the card as it stands then (RFC 6352 §6.3.2,
+//! RFC 9110 §13.1.1).
 //!
 //! HTTPS only, whatever URL is given: every request carries a password or a bearer token.
 //! Redirects are followed by hand rather than by the client, because the one CardDAV depends on

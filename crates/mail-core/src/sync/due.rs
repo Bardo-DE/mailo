@@ -58,7 +58,7 @@ impl crate::mail::SyncOps<'_> {
     ) -> Result<Vec<super::report::PassEnd>, CoreError> {
         let mail = self.0;
         let registry = mail.clients()?;
-        let accounts = super::pick(&mail.roster()?, &|account| due.contains(&account));
+        let accounts = super::pick(&mail.roster().await?, &|account| due.contains(&account));
         super::pass_over(
             mail.store(),
             mail.vault(),
@@ -76,6 +76,7 @@ impl crate::mail::SyncOps<'_> {
 mod tests {
     use super::*;
     use mail_domain::id::account_id_from_uuid;
+    use mail_store::Store;
     use mail_logic::accounts::IDLE;
 
     fn acct_imap() -> AccountId {
@@ -110,49 +111,38 @@ mod tests {
         assert_eq!(every(&WatchMode::Idle), secs(300));
     }
 
-    #[test]
-    fn a_paused_account_is_never_due() {
-        let store = mail_store::testing::in_memory();
-        let now = jiff::Timestamp::UNIX_EPOCH;
+    #[tokio::test]
+    async fn a_paused_account_is_never_due() {
+        let (_dir, store) = mail_store::testing::open().await;
         for (id, address) in [
             (acct_imap(), "ada@example.test"),
             (acct_new(), "bo@example.test"),
         ] {
-            let preset = mail_domain::presets::manual_pop3(
-                address,
-                &mail_domain::presets::ManualPop3 {
-                    pop3: mail_domain::Endpoint {
-                        host: "pop.example.test".to_owned(),
-                        port: 995,
-                        tls: mail_domain::Tls::Implicit,
-                    },
-                    smtp: mail_domain::Endpoint {
-                        host: "smtp.example.test".to_owned(),
-                        port: 465,
-                        tls: mail_domain::Tls::Implicit,
-                    },
-                    login: None,
-                },
-            );
-            mail_store::testing::seed_account_plan(&store, id.clone(), address, &preset.plan, None);
-            mail_store::testing::seed_caps(&store, id, &preset.expected_caps, now).unwrap();
+            mail_store::testing::add(&store, &id, address).await;
         }
-        store
-            .set_account_syncing(acct_imap(), mail_store::Syncing::Paused)
-            .unwrap();
-        let at = |store: &mail_store::SqliteStore| {
-            intervals(&crate::gather::accounts(store, &Default::default()).unwrap())
+        let at = async |store: &Store| {
+            intervals(
+                &crate::gather::accounts(store, &Default::default())
+                    .await
+                    .unwrap(),
+            )
         };
-        let listed: Vec<AccountId> = at(&store).into_iter().map(|(id, _)| id).collect();
+        let set = async |syncing| {
+            let mut write = store.write().await.unwrap();
+            mail_store::account::set_syncing(&mut write, &acct_imap(), syncing)
+                .await
+                .unwrap();
+            write.commit().await.unwrap();
+        };
+        set(mail_store::account::Syncing::Paused).await;
+        let listed: Vec<AccountId> = at(&store).await.into_iter().map(|(id, _)| id).collect();
         assert_eq!(
             listed,
             [acct_new()],
             "the paused account is not on the timetable"
         );
-        store
-            .set_account_syncing(acct_imap(), mail_store::Syncing::On)
-            .unwrap();
-        assert_eq!(at(&store).len(), 2, "and is again once it syncs");
+        set(mail_store::account::Syncing::On).await;
+        assert_eq!(at(&store).await.len(), 2, "and is again once it syncs");
     }
 
     fn secs(n: u64) -> Duration {

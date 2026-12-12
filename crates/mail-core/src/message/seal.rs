@@ -23,7 +23,7 @@ use mail_domain::*;
 use mail_logic::looks::Read;
 use mail_logic::password::Password;
 use mail_logic::protection::Ask;
-use mail_store::{SqliteStore, Store};
+use mail_store::Store;
 
 /// One message's opening, and the count of key changes it was found under.
 #[derive(Debug)]
@@ -56,11 +56,11 @@ impl Looks {
     }
 
     /// [`sealed_cached`](Self::sealed_cached), else the message opened with no passphrase, and
-    /// remembered. This decrypts and may read the keyring: run it on a blocking thread, for a
-    /// message the reader has open, and nowhere else.
-    pub fn sealed(
+    /// remembered. This decrypts and may read the keyring, for a message the reader has open,
+    /// and nowhere else.
+    pub async fn sealed(
         &self,
-        store: &SqliteStore,
+        store: &Store,
         secrets: &crate::secrets::Vault,
         message: MessageId,
         body: Option<BlobHash>,
@@ -69,24 +69,25 @@ impl Looks {
         if let Some(had) = self.sealed_cached(message, body) {
             return had;
         }
-        let found = self.open(
-            store,
-            secrets,
-            message,
-            &mail_logic::protection::no_passphrase,
-            Tried::Nothing,
-            now,
-        );
+        let found = self
+            .open(
+                store,
+                secrets,
+                message,
+                &mail_logic::protection::no_passphrase,
+                Tried::Nothing,
+                now,
+            )
+            .await;
         self.keep_sealed(message, body, &found);
         found
     }
 
     /// Open `message` again with the passphrase typed for it, and keep what that found. The
-    /// passphrase is dropped when this returns. Run it on a blocking thread, and only for an
-    /// Unlock the person pressed.
-    pub fn unlocked(
+    /// passphrase is dropped when this returns. Only for an Unlock the person pressed.
+    pub async fn unlocked(
         &self,
-        store: &SqliteStore,
+        store: &Store,
         secrets: &crate::secrets::Vault,
         message: MessageId,
         body: Option<BlobHash>,
@@ -94,7 +95,9 @@ impl Looks {
         now: Timestamp,
     ) -> Opening {
         let ask = |_: Fingerprint| Some(passphrase.expose().to_owned());
-        let found = self.open(store, secrets, message, &ask, Tried::Wrong, now);
+        let found = self
+            .open(store, secrets, message, &ask, Tried::Wrong, now)
+            .await;
         drop(passphrase);
         self.keep_sealed(message, body, &found);
         found
@@ -137,9 +140,9 @@ impl Looks {
             .filter(|subject| !subject.trim().is_empty() && *subject != message.subject)
     }
 
-    fn open(
+    async fn open(
         &self,
-        store: &SqliteStore,
+        store: &Store,
         secrets: &crate::secrets::Vault,
         message: MessageId,
         ask: Ask<'_>,
@@ -147,12 +150,20 @@ impl Looks {
         now: Timestamp,
     ) -> Opening {
         self.count(Read::Seal);
-        let Ok(stored) = store.message(message) else {
+        let stored = match store.read().await {
+            Ok(mut read) => crate::read::message(&mut read, message).await,
+            Err(why) => Err(why),
+        };
+        // A message that cannot be read has nothing to open.
+        let Ok(Some(stored)) = stored else {
             return Opening::Plain;
         };
-        try_open::<OpenPgp>(store, secrets, &stored, ask, tried, now)
-            .or_else(|| try_open::<Smime>(store, secrets, &stored, ask, tried, now))
-            .unwrap_or(Opening::Plain)
+        match try_open::<OpenPgp>(store, secrets, &stored, ask, tried, now).await {
+            Some(opening) => opening,
+            None => try_open::<Smime>(store, secrets, &stored, ask, tried, now)
+                .await
+                .unwrap_or(Opening::Plain),
+        }
     }
 
     /// Keep `opening`, under the count as it stands once the opening is done: opening a signed
@@ -173,15 +184,15 @@ impl Looks {
 /// What opening `message` as scheme `S` found, or `None` when it carries nothing of `S` and the
 /// next scheme should be tried. The opened body is taken out of what was found and the bytes it
 /// was parsed from dropped, so the reader keeps the one and never the other.
-fn try_open<S: Seal>(
-    store: &SqliteStore,
+async fn try_open<S: Seal>(
+    store: &Store,
     secrets: &crate::secrets::Vault,
     message: &Message,
     ask: Ask<'_>,
     tried: Tried,
     now: Timestamp,
 ) -> Option<Opening> {
-    Some(match S::open(store, secrets, message, ask, now) {
+    Some(match S::open(store, secrets, message, ask, now).await {
         Ok(None) => return None,
         Ok(Some(mut protected)) => match S::locked(&protected) {
             Some(key) => Opening::Locked { key, tried },

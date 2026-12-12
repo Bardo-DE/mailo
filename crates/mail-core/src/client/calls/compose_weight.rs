@@ -14,18 +14,30 @@ use mail_logic::editor::Doc;
 use mail_store::*;
 
 impl super::compose::Compose<'_> {
-    /// `crate::compose::send_limit`.
+    /// `crate::compose::send_limit`: the usual limit when the store cannot be read.
     pub async fn send_limit(&self, account: &AccountId) -> SendLimit {
-        crate::compose::send_limit(self.0.store(), account).await
+        match self.snapshot().await {
+            Some(mut read) => crate::compose::send_limit(&mut read, account).await,
+            None => SendLimit::USUAL,
+        }
     }
 
-    /// `crate::compose::can_ask_delivery_report`.
+    /// `crate::compose::can_ask_delivery_report`: offered when the store cannot be read.
     pub async fn can_ask_delivery_report(&self, account: &AccountId) -> bool {
-        crate::compose::can_ask_delivery_report(self.0.store(), account).await
+        match self.snapshot().await {
+            Some(mut read) => crate::compose::can_ask_delivery_report(&mut read, account).await,
+            None => true,
+        }
     }
 
-    /// `crate::compose::weigh`.
+    /// `crate::compose::weigh`: nothing attached when the store cannot be read.
     pub async fn weigh(&self, draft: &Draft) -> Weight {
-        crate::compose::weigh(self.0.store(), draft).await
+        match self.snapshot().await {
+            Some(mut read) => crate::compose::weigh(&mut read, draft).await,
+            None => Weight::of(
+                (draft.text.len() + draft.html.as_ref().map_or(0, String::len)) as u64,
+                &[],
+            ),
+        }
     }
 }

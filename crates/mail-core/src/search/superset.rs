@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use jiff::Timestamp;
 use mail_domain::filter::search_tokens;
 use mail_domain::*;
-use mail_store::{MemoryStore, Store};
+use mail_store::Read;
 use proptest::prelude::*;
 
 use mail_logic::search::{Source, expand, parse};
@@ -20,11 +20,11 @@ const WORDS: &[&str] = &[
 
 struct Indexed<'a> {
     terms: Vec<Term>,
-    store: &'a MemoryStore,
+    read: &'a mut Read,
 }
 
 impl Source for Indexed<'_> {
-    fn terms_with_prefix(&self, prefix: &str, limit: usize) -> Vec<Term> {
+    async fn terms_with_prefix(&mut self, prefix: &str, limit: usize) -> Vec<Term> {
         let mut terms: Vec<Term> = self
             .terms
             .iter()
@@ -36,44 +36,57 @@ impl Source for Indexed<'_> {
         terms
     }
 
-    fn listed(&self, filter: &Filter, page: PageReq, now: Timestamp) -> Vec<ThreadSummary> {
-        Source::listed(&StoreSource(self.store), filter, page, now)
+    async fn listed(&mut self, filter: &Filter, page: PageReq, now: Timestamp) -> Vec<ThreadSummary> {
+        Source::listed(&mut StoreSource(&mut *self.read), filter, page, now).await
     }
 
-    fn top(
-        &self,
+    async fn top(
+        &mut self,
         filter: &Filter,
         k: usize,
         window: &[ThreadId],
         now: Timestamp,
     ) -> Vec<(ThreadSummary, f64)> {
-        Source::top(&StoreSource(self.store), filter, k, window, now)
+        Source::top(&mut StoreSource(&mut *self.read), filter, k, window, now).await
     }
 }
 
-fn vocabulary(store: &MemoryStore, now: Timestamp) -> Vec<Term> {
-    let page = store
-        .threads(
-            &Query {
-                filter: Filter::All,
-                sort: Sort {
-                    property: Property::Date,
-                    dir: SortDir::Desc,
-                },
-                page: PageReq {
-                    after: None,
-                    limit: 1000,
-                },
+/// The first thousand threads `filter` fits, newest first.
+async fn listed(read: &mut Read, filter: &Filter, now: Timestamp) -> Vec<ThreadSummary> {
+    crate::read::threads(
+        read,
+        &Query {
+            filter: filter.clone(),
+            sort: Sort {
+                property: Property::Date,
+                dir: SortDir::Desc,
             },
-            now,
-        )
-        .expect("list");
+            page: PageReq {
+                after: None,
+                limit: 1000,
+            },
+        },
+        now,
+    )
+    .await
+    .expect("list")
+    .items
+}
+
+/// Each token of the index, with how many threads hold it.
+async fn vocabulary(read: &mut Read, now: Timestamp) -> Vec<Term> {
     let mut docs: BTreeMap<String, u64> = BTreeMap::new();
-    for summary in page.items {
-        let thread = store.thread(summary.id).expect("thread");
+    for summary in listed(read, &Filter::All, now).await {
+        let thread = crate::read::thread(read, summary.id)
+            .await
+            .expect("thread")
+            .expect("a listed thread is held");
         let mut tokens = BTreeSet::new();
         for id in thread.messages {
-            let message = store.message(id).expect("message");
+            let message = crate::read::message(read, id)
+                .await
+                .expect("message")
+                .expect("a listed message is held");
             tokens.extend(search_tokens(&message.subject));
             if let Some(text) = message.body.text() {
                 tokens.extend(search_tokens(text));
@@ -95,24 +108,10 @@ fn vocabulary(store: &MemoryStore, now: Timestamp) -> Vec<Term> {
         .collect()
 }
 
-fn matching(store: &MemoryStore, filter: &Filter, now: Timestamp) -> BTreeSet<ThreadId> {
-    store
-        .threads(
-            &Query {
-                filter: filter.clone(),
-                sort: Sort {
-                    property: Property::Date,
-                    dir: SortDir::Desc,
-                },
-                page: PageReq {
-                    after: None,
-                    limit: 1000,
-                },
-            },
-            now,
-        )
-        .expect("query")
-        .items
+/// The threads `filter` fits.
+async fn matching(read: &mut Read, filter: &Filter, now: Timestamp) -> BTreeSet<ThreadId> {
+    listed(read, filter, now)
+        .await
         .into_iter()
         .map(|summary| summary.id)
         .collect()
@@ -135,28 +134,30 @@ proptest! {
         prefix_len in 1usize..9,
     ) {
         let now = at(5_000);
-        let store = MemoryStore::new();
-        for (i, (subject, body)) in rows.iter().enumerate() {
-            let subject = subject.iter().map(|n| WORDS[*n]).collect::<Vec<_>>().join(" ");
-            let body = body.iter().map(|n| WORDS[*n]).collect::<Vec<_>>().join(" ");
-            support::remember(&store, i as u128, &subject, &body, i as i64);
-        }
-        let indexed = Indexed {
-            terms: vocabulary(&store, now),
-            store: &store,
-        };
         let full = WORDS[word];
         let take = prefix_len.clamp(1, full.chars().count());
         let query: String = full.chars().take(take).collect();
-        let parsed = parse(&query, &jiff::tz::TimeZone::UTC, &mail_logic::query::unnamed);
-        let expansion = expand(&parsed, &indexed);
-        let plain = Filter::Text(TextMatch::Contains(query.clone()));
-        let expanded_ids = matching(&store, &expansion.filter, now);
-        let plain_ids = matching(&store, &plain, now);
+        let (filter, plain_ids, expanded_ids) = support::block_on(async {
+            let (_dir, store) = support::sqlite_with(&[]).await;
+            for (i, (subject, body)) in rows.iter().enumerate() {
+                let subject = subject.iter().map(|n| WORDS[*n]).collect::<Vec<_>>().join(" ");
+                let body = body.iter().map(|n| WORDS[*n]).collect::<Vec<_>>().join(" ");
+                support::remember(&store, i as u128, &subject, &body, i as i64).await;
+            }
+            let mut read = store.read().await.expect("a read");
+            let terms = vocabulary(&mut read, now).await;
+            let parsed = parse(&query, &jiff::tz::TimeZone::UTC, &mail_logic::query::unnamed);
+            let mut indexed = Indexed { terms, read: &mut read };
+            let expansion = expand(&parsed, &mut indexed).await;
+            let plain = Filter::Text(TextMatch::Contains(query.clone()));
+            let expanded_ids = matching(&mut read, &expansion.filter, now).await;
+            let plain_ids = matching(&mut read, &plain, now).await;
+            (expansion.filter, plain_ids, expanded_ids)
+        });
         prop_assert!(
             plain_ids.is_subset(&expanded_ids),
             "query {query:?}\nplain {plain_ids:?}\nexpanded {expanded_ids:?}\nfilter {:?}",
-            expansion.filter
+            filter
         );
     }
 }

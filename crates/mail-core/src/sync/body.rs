@@ -22,7 +22,10 @@ impl crate::mail::SyncOps<'_> {
     pub async fn fetch_body(&self, message: mail_domain::MessageId) -> Result<(), (Retry, String)> {
         let mail = self.0;
         let registry = mail.clients().map_err(|e| (Retry::Fatal, e.to_string()))?;
-        let accounts = mail.roster().map_err(|e| (Retry::Fatal, e.to_string()))?;
+        let accounts = mail
+            .roster()
+            .await
+            .map_err(|e| (Retry::Fatal, e.to_string()))?;
         fetch_body_with(
             mail.store().clone(),
             mail.vault(),
@@ -37,25 +40,29 @@ impl crate::mail::SyncOps<'_> {
 
 /// [`SyncOps::fetch_body`](crate::SyncOps), with the secret store named, so a test can run it.
 pub async fn fetch_body_with(
-    store: Arc<SqliteStore>,
+    store: Arc<Store>,
     secrets: crate::secrets::Vault,
     registry: &ClientRegistry,
     accounts: &Accounts,
     message: mail_domain::MessageId,
     now: jiff::Timestamp,
 ) -> Result<(), (Retry, String)> {
-    use mail_store::Store as _;
     let fatal = |why: String| (Retry::Fatal, why);
-    let owner = store
-        .message(message)
-        .map_err(|e| fatal(e.to_string()))?
-        .account;
-    let account = connected_one(accounts, &owner).ok_or_else(|| {
-        fatal(match crate::gather::unreadable(&store, &owner) {
+    let owner = reading(&store, async |read| {
+        mail_store::message::get(read, message)
+            .await?
+            .ok_or(StoreError::NotFound { what: "message" })
+    })
+    .await
+    .map_err(|e| fatal(e.to_string()))?
+    .record
+    .account;
+    let Some(account) = connected_one(accounts, &owner) else {
+        return Err(fatal(match crate::gather::unreadable(&store, &owner).await {
             Some(why) => why.to_string(),
             None => "the account this message belongs to is no longer configured".to_owned(),
-        })
-    })?;
+        }));
+    };
     let run = Run {
         store: &store,
         secrets,

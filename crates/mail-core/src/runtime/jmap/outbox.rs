@@ -11,19 +11,22 @@
 use super::{Client, JmapEngine, email_ids};
 use crate::net::NetError;
 use crate::runtime::sending::{self, Login, Outcome, Then};
-use crate::runtime::{RuntimeError, SyncReport};
+use crate::runtime::{Logged, RuntimeError, SyncReport};
 use jiff::Timestamp;
 use mail_domain::{
-    BlobHash, DeliveryReport, JmapEmailId, JmapMailboxId, MailboxRef, MailboxRole, ProtoOp,
-    RemoteRef, SendState, SystemFlag,
+    BlobHash, DeliveryReport, JmapEmailId, JmapMailboxId, MailboxRef, MailboxRole, OutboxId,
+    ProtoOp, RemoteRef, SendState, SystemFlag,
 };
 use mail_proto::jmap::{
     self, CORE, Dsn, EmailSummary, Filed, Identity, Ids, MAIL, Mailboxes, SUBMISSION, SetResult,
     Submission,
 };
 use mail_proto::{ProtoError, ProtoOutcome, Refusal};
-use mail_store::{Dispatch, Settle, Store};
+use mail_logic::dispatch::Dispatch;
+use mail_store::outbox::{self, Settle};
+use mail_store::remote;
 use serde_json::{Map, Value};
+use std::collections::HashMap;
 
 /// One message to submit: the frozen bytes, the envelope, whether a delivery report is asked
 /// for, and when it leaves (stamped into its `Date`).
@@ -42,26 +45,39 @@ impl JmapEngine {
         now: Timestamp,
         report: &mut SyncReport,
     ) -> Result<(), RuntimeError> {
-        for entry in self.store.outbox_due(self.account.clone(), now)? {
+        let due = {
+            let mut read = self.store.read().await?;
+            outbox::due(&mut read, &self.account, now).await?
+        };
+        for entry in due {
             let id = entry.id;
             // Addressed as it is reached, as `AccountEngine::drain_outbox` does. A JMAP id does
             // not change when an email moves, so this finds the same one; it matters only for a
             // message this client no longer holds, or holds at no address.
-            let op = match self.store.outbox_dispatch(id)? {
+            let op = match self.addressed(id).await? {
                 Dispatch::Send(op) => op,
                 Dispatch::Wait => continue,
                 Dispatch::Moot => {
-                    self.store.outbox_settle(id, Settle::Ok, now)?;
+                    crate::runtime::pass::settle(&self.store, &self.account, id, Settle::Ok, now)
+                        .await?;
                     continue;
                 }
                 // Not reached: only an IMAP move leaves a message with no address. Refused all
                 // the same, as `AccountEngine::drain_outbox` refuses it, rather than kept for good.
                 Dispatch::Lost(reason) => {
-                    crate::runtime::pass::given_up(&*self.store, id, reason, now, report)?;
+                    crate::runtime::pass::given_up(
+                        &self.store,
+                        &self.account,
+                        id,
+                        reason,
+                        now,
+                        report,
+                    )
+                    .await?;
                     continue;
                 }
             };
-            let entry = mail_store::OutboxEntry { op, ..entry };
+            let entry = outbox::Entry { op, ..entry };
             let draft = match &entry.op {
                 ProtoOp::Submit { draft, .. } => Some(*draft),
                 _ => None,
@@ -76,7 +92,7 @@ impl JmapEngine {
                 _ => None,
             };
             if let Some(draft) = draft {
-                self.mark_draft(draft, SendState::Sending, now);
+                self.mark_draft(draft, SendState::Sending, now).await;
             }
             let attempted = entry.op.clone();
             let mut accepted = None;
@@ -106,7 +122,16 @@ impl JmapEngine {
             report.needs_attention.extend(settled.notes.iter().cloned());
             for step in &settled.then {
                 match step {
-                    Then::SettleRow(row) => self.store.outbox_settle(id, row.clone(), now)?,
+                    Then::SettleRow(row) => {
+                        crate::runtime::pass::settle(
+                            &self.store,
+                            &self.account,
+                            id,
+                            row.clone(),
+                            now,
+                        )
+                        .await?;
+                    }
                     Then::KeepUpload => {
                         if let (
                             Some(upload),
@@ -116,7 +141,7 @@ impl JmapEngine {
                         ) = (upload.take(), accepted.take())
                         {
                             report.appended += 1;
-                            if let Err(e) = self.keep_appended(upload, remote, now) {
+                            if let Err(e) = self.keep_appended(upload, remote, now).await {
                                 report.needs_attention.push(format!(
                                     "uploaded, but not kept here until the next sync: {e}"
                                 ));
@@ -126,11 +151,11 @@ impl JmapEngine {
                     // The server files the copy of what it sends, and a sync reads it back.
                     Then::KeepSentCopy => {}
                     Then::Mark(draft, mark) => {
-                        self.mark_draft(*draft, mark.clone().state(None), now);
+                        self.mark_draft(*draft, mark.clone().state(None), now).await;
                     }
                     Then::DropDraftCopies(draft) => {
                         // Its copy in Drafts goes, at the next drain. Sent whatever becomes of it.
-                        if let Err(e) = self.drop_draft_copies(*draft, now) {
+                        if let Err(e) = self.drop_draft_copies(*draft, now).await {
                             report.needs_attention.push(format!(
                                 "sent, but its draft may still be in Drafts on the server: {e}"
                             ));
@@ -144,24 +169,46 @@ impl JmapEngine {
                 break;
             }
         }
-        report.still_queued = self
-            .store
-            .outbox_due(
-                self.account.clone(),
-                now + jiff::SignedDuration::from_hours(24 * 365),
-            )
-            .map(|due| due.len())
-            .unwrap_or(0);
+        let mut read = self.store.read().await?;
+        report.still_queued = outbox::due(
+            &mut read,
+            &self.account,
+            now + jiff::SignedDuration::from_hours(24 * 365),
+        )
+        .await
+        .or_log("the entries still queued could not be counted")
+        .map_or(0, |due| due.len());
         Ok(())
     }
 
-    fn mark_draft(&self, draft: mail_domain::DraftId, state: SendState, now: Timestamp) {
-        crate::runtime::sending::mark_draft(&*self.store, draft, state, now);
+    /// What entry `id` asks of the server now, pointed at where its messages are.
+    async fn addressed(&self, id: OutboxId) -> Result<Dispatch, RuntimeError> {
+        let mut read = self.store.read().await?;
+        let scope = outbox::dispatch_scope(&mut read, id).await?;
+        let places = crate::read::each(scope, async |message| {
+            remote::place_of(&mut read, message)
+                .await
+                .map(|place| (message, place))
+        })
+        .await
+        .into_iter()
+        .collect::<Result<HashMap<_, _>, _>>()?;
+        Ok(outbox::dispatch(&mut read, id, &outbox::places_of(&places)).await?)
+    }
+
+    async fn mark_draft(&self, draft: mail_domain::DraftId, state: SendState, now: Timestamp) {
+        crate::runtime::sending::mark_draft(&self.store, draft, state, now).await;
+    }
+
+    /// The bytes of the blob `raw`, from a snapshot of their own.
+    async fn bytes_of(&self, raw: BlobHash) -> Result<Vec<u8>, RuntimeError> {
+        let mut read = self.store.read().await?;
+        Ok(crate::compose::bytes_of(&mut read, &raw).await?)
     }
 
     /// Queue the removal of a sent draft's copies from the server's Drafts mailbox
     /// ([`crate::runtime::server_drafts`]), where the server has one.
-    fn drop_draft_copies(
+    async fn drop_draft_copies(
         &self,
         draft: mail_domain::DraftId,
         now: Timestamp,
@@ -172,28 +219,28 @@ impl JmapEngine {
         }) else {
             return Ok(());
         };
-        let draft = match self.store.draft(draft) {
-            Ok(draft) => draft,
+        let mut write = self.store.write().await?;
+        let Some(draft) = crate::read::draft(&mut write, draft).await? else {
             // Deleted while it was on its way: nothing here names its copies any more.
-            Err(mail_store::StoreError::NoDraft(_)) => return Ok(()),
-            Err(e) => return Err(e.into()),
+            return Ok(());
         };
         let mailbox = MailboxRef {
             account: self.account.clone(),
             path,
         };
-        crate::runtime::server_drafts::queue_drop(&self.store, &draft, mailbox, now)?;
+        crate::runtime::server_drafts::queue_drop(&mut write, &draft, mailbox, now).await?;
+        write.commit().await?;
         Ok(())
     }
 
     /// Keep a message this client just uploaded, at the id the server gave it.
-    fn keep_appended(
+    async fn keep_appended(
         &self,
         (mailbox, flags, raw): (MailboxRef, Vec<SystemFlag>, BlobHash),
         remote: RemoteRef,
         now: Timestamp,
     ) -> Result<(), RuntimeError> {
-        let bytes = self.store.blobs().get(raw)?;
+        let bytes = self.bytes_of(raw).await?;
         let role = self
             .mailboxes
             .as_ref()
@@ -209,7 +256,8 @@ impl JmapEngine {
             bytes,
             &flags,
             now,
-        )?;
+        )
+        .await?;
         Ok(())
     }
 
@@ -318,7 +366,7 @@ impl JmapEngine {
                         )));
                     }
                 };
-                let bytes = self.store.blobs().get(raw)?;
+                let bytes = self.bytes_of(raw).await?;
                 let blob = client.upload(bytes).await?;
                 let keywords: Vec<&str> = flags.iter().map(keyword_of).collect();
                 let call = jmap::email_import(&account, &blob, &target, &keywords, date, "i");
@@ -358,7 +406,11 @@ impl JmapEngine {
                 message_id,
             } => {
                 // Made from the draft as it stands now; nothing to put there, nothing done.
-                let Some(raw) = crate::runtime::server_drafts::copy(&self.store, draft)? else {
+                let copy = {
+                    let mut read = self.store.read().await?;
+                    crate::runtime::server_drafts::copy(&mut read, draft).await?
+                };
+                let Some(raw) = copy else {
                     return Ok(ProtoOutcome::Applied);
                 };
                 self.draft_copy(&client, &mailboxes, &mailbox, &message_id, Some(raw))
@@ -567,7 +619,7 @@ impl JmapEngine {
                 "the server lists no identity for {mail_from}, so it would refuse to send as it"
             ))
         })?;
-        let frozen = self.store.blobs().get(raw)?;
+        let frozen = self.bytes_of(raw).await?;
         let message = match leaving {
             Some(at) => email_headers::date::replace(&frozen, crate::runtime::crypto::instant(at)),
             None => frozen,

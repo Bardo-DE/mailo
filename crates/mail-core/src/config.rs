@@ -67,7 +67,7 @@ pub fn write_json(
 pub fn write_text(dir: &Path, file_name: &str, body: &str) -> Result<(), CoreError> {
     std::fs::create_dir_all(dir).map_err(CoreError::at(dir))?;
     let path = dir.join(file_name);
-    mail_store::write_atomic(&path, body.as_bytes(), Some(0o600)).map_err(CoreError::at(&path))
+    crate::file::write_atomic(&path, body.as_bytes(), Some(0o600)).map_err(CoreError::at(&path))
 }
 
 /// Make `dir`, its owner's alone: [`places::make_private`].

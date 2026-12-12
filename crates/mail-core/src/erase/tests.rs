@@ -2,13 +2,14 @@ use super::*;
 use crate::support_tests::account;
 use mail_domain::{Address, Body, ChangeId, Message, MessageKey, Patch, ReadState, Star, ThreadId};
 use mail_logic::erase::Keep;
-use mail_store::Store;
 
-/// Noon, 2026-09-28, and whole days from it.
-fn accounts_of(store: &SqliteStore) -> mail_logic::accounts::Accounts {
-    crate::gather::accounts(store, &Default::default()).unwrap()
+async fn accounts_of(store: &Store) -> mail_logic::accounts::Accounts {
+    crate::gather::accounts(store, &Default::default())
+        .await
+        .unwrap()
 }
 
+/// Noon, 2026-09-28, and whole days from it.
 fn day(n: i64) -> Timestamp {
     jiff::civil::date(2026, 9, 28)
         .at(12, 0, 0, 0)
@@ -26,15 +27,14 @@ fn thread(n: u128) -> ThreadId {
     ThreadId::from_uuid(uuid::Uuid::from_u128(0x7000 + n))
 }
 
-fn binned(mailbox: MailboxRole, since: i64, soon: Soon, settled: Settled) -> Binned {
+fn binned(role: MailboxRole, since: i64, soon: bool) -> Binned {
     Binned {
         message: id(1),
         thread: thread(1),
         account: account(),
-        mailbox,
+        role,
         since: day(since),
         soon,
-        settled,
     }
 }
 
@@ -52,110 +52,123 @@ fn what_is_erased_and_what_waits() {
     };
     use MailboxRole::{Inbox, Spam, Trash};
     use Settled::{Pending, Unplaced, Yes};
-    use Soon::{Asked, Waits};
-    // (case, policy, binned, local, due)
-    let cases: Vec<(&str, Policy, Binned, bool, bool)> = vec![
+    // (case, policy, binned, settled, local, due)
+    let cases: Vec<(&str, Policy, Binned, Settled, bool, bool)> = vec![
         (
             "in Trash a week",
             week,
-            binned(Trash, -7, Waits, Yes),
+            binned(Trash, -7, false),
+            Yes,
             false,
             true,
         ),
         (
             "in Trash six days",
             week,
-            binned(Trash, -6, Waits, Yes),
+            binned(Trash, -6, false),
+            Yes,
             false,
             false,
         ),
         (
             "in Spam a day",
             week,
-            binned(Spam, -1, Waits, Yes),
+            binned(Spam, -1, false),
+            Yes,
             false,
             true,
         ),
         (
             "in Spam an hour",
             week,
-            binned(Spam, 0, Waits, Yes),
+            binned(Spam, 0, false),
+            Yes,
             false,
             false,
         ),
         (
             "a move still on its way",
             week,
-            binned(Trash, -30, Waits, Pending),
+            binned(Trash, -30, false),
+            Pending,
             false,
             false,
         ),
         (
             "not yet found on the server",
             week,
-            binned(Trash, -30, Waits, Unplaced),
+            binned(Trash, -30, false),
+            Unplaced,
             false,
             false,
         ),
         (
             "local folders hold it wholly",
             week,
-            binned(Trash, -30, Waits, Unplaced),
+            binned(Trash, -30, false),
+            Unplaced,
             true,
             true,
         ),
         (
             "kept always",
             Policy::default(),
-            binned(Trash, -300, Waits, Yes),
+            binned(Trash, -300, false),
+            Yes,
             false,
             false,
         ),
         (
             "deleted now, reached Trash, past the Undo",
             now_mode,
-            binned(Trash, -1, Asked, Yes),
+            binned(Trash, -1, true),
+            Yes,
             false,
             true,
         ),
         (
             "deleted now, reached Trash, Undo still on offer",
             now_mode,
-            binned(Trash, 0, Asked, Yes),
+            binned(Trash, 0, true),
+            Yes,
             false,
             false,
         ),
         (
             "deleted now, still moving",
             now_mode,
-            binned(Trash, 0, Asked, Pending),
+            binned(Trash, 0, true),
+            Pending,
             false,
             false,
         ),
         (
             "deleted now, then the setting went back",
             week,
-            binned(Trash, 0, Asked, Yes),
+            binned(Trash, 0, true),
+            Yes,
             false,
             false,
         ),
         (
             "marked, but in Spam",
             now_mode,
-            binned(Spam, 0, Asked, Yes),
+            binned(Spam, 0, true),
+            Yes,
             false,
             false,
         ),
         (
             "not a bin",
             week,
-            binned(Inbox, -30, Waits, Yes),
+            binned(Inbox, -30, false),
+            Yes,
             false,
             false,
         ),
     ];
-    for (case, policy, one, local, want) in cases {
-        assert_eq!(due(&policy, &one, local, day(0)), want, "{case}");
+    for (case, policy, one, settled, local, want) in cases {
+        assert_eq!(due(&policy, &one, settled, local, day(0)), want, "{case}");
     }
 }
 
@@ -191,58 +204,86 @@ fn message(n: u128, mailbox: MailboxRole) -> Message {
 }
 
 /// A store holding message 1 in Trash and message 2 in Spam, each at an address on the server,
-/// and message 3 in the inbox.
-fn store(dir: &std::path::Path) -> SqliteStore {
-    let store = SqliteStore::open(dir.join("mail.db"), dir.join("blobs")).unwrap();
-    mail_store::testing::seed_account(&store, account(), "me@example.test");
+/// and message 3 in the inbox, all put there at the start of day 0.
+async fn store() -> (tempfile::TempDir, Store) {
+    let (dir, store) = mail_store::testing::open().await;
+    mail_store::testing::add(&store, &account(), "me@example.test").await;
+    mail_store::testing::folders(&store, &account(), &["Trash", "Junk", "INBOX"]).await;
+    let mut write = store.write().await.unwrap();
     for (n, mailbox, folder) in [
         (1, MailboxRole::Trash, "Trash"),
         (2, MailboxRole::Spam, "Junk"),
         (3, MailboxRole::Inbox, "INBOX"),
     ] {
-        store
-            .apply(
-                account(),
-                &Patch {
-                    id: ChangeId::generate(),
-                    changes: vec![Change::MessageUpsert(Box::new(message(n, mailbox)))],
-                },
-                jiff::Timestamp::now(),
-            )
-            .unwrap();
-        mail_store::testing::seed_remote_uid(&store, account(), folder, n as u32, id(n));
+        crate::write::apply(
+            &mut write,
+            &account(),
+            &Patch {
+                id: ChangeId::generate(),
+                changes: vec![Change::MessageUpsert(Box::new(message(n, mailbox)))],
+            },
+            day(0),
+        )
+        .await
+        .unwrap();
+        mail_store::remote::put(
+            &mut write,
+            &account(),
+            &mail_domain::RemoteRef::Imap {
+                mailbox: folder.to_owned(),
+                uidvalidity: 1,
+                uid: n as u32,
+            },
+            id(n),
+        )
+        .await
+        .unwrap();
     }
-    store
+    write.commit().await.unwrap();
+    (dir, store)
 }
 
-/// Time in Trash counts from when a sweep first found the message there, not from its date:
-/// a year-old message is not erased by the first sweep, and is a week later. Spam keeps its own
-/// time, and the inbox is never touched.
-#[test]
-fn a_week_in_trash_is_counted_from_when_it_was_found_there() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = store(dir.path());
+/// Whether the store holds message `n`.
+async fn holds(store: &Store, n: u128) -> bool {
+    let mut read = store.read().await.unwrap();
+    crate::read::message(&mut read, id(n))
+        .await
+        .unwrap()
+        .is_some()
+}
+
+/// Time in Trash counts from when the message went there, not from its date: a year-old message
+/// is not erased on sight, and is a week later. Spam keeps its own time, and the inbox is never
+/// touched.
+#[tokio::test]
+async fn a_week_in_trash_is_counted_from_when_it_went_there() {
+    let (_dir, store) = store().await;
     let policy = Policy {
         delete: Delete::ToTrash,
         trash: Keep::Week,
         spam: Keep::Always,
     };
     assert!(
-        sweep(&store, &accounts_of(&store), &policy, day(0)).is_empty(),
+        sweep(&store, &accounts_of(&store).await, &policy, day(0))
+            .await
+            .is_empty(),
         "erased on sight"
     );
     assert!(
-        sweep(&store, &accounts_of(&store), &policy, day(6)).is_empty(),
+        sweep(&store, &accounts_of(&store).await, &policy, day(6))
+            .await
+            .is_empty(),
         "erased early"
     );
     assert_eq!(
-        sweep(&store, &accounts_of(&store), &policy, day(7)),
+        sweep(&store, &accounts_of(&store).await, &policy, day(7)).await,
         vec![id(1)]
     );
-    assert!(store.message(id(1)).is_err(), "still here");
-    assert!(store.message(id(2)).is_ok(), "Spam was erased");
-    assert!(store.message(id(3)).is_ok(), "the inbox was erased");
-    let destroys = mail_store::testing::outbox_ops(&store)
+    assert!(!holds(&store, 1).await, "still here");
+    assert!(holds(&store, 2).await, "Spam was erased");
+    assert!(holds(&store, 3).await, "the inbox was erased");
+    let destroys = mail_store::testing::outbox_ops(&store, &account())
+        .await
         .into_iter()
         .filter(|op| matches!(op, mail_domain::ProtoOp::Destroy { .. }))
         .count();
@@ -251,87 +292,118 @@ fn a_week_in_trash_is_counted_from_when_it_was_found_there() {
 
 /// Under "Delete deletes it now", what Delete moved is erased by the next sweep once the move
 /// has reached the server, and not before; what was in Trash already keeps its time.
-#[test]
-fn deleting_now_erases_once_the_move_has_landed() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = store(dir.path());
+#[tokio::test]
+async fn deleting_now_erases_once_the_move_has_landed() {
+    let (_dir, store) = store().await;
     let policy = Policy {
         delete: Delete::Now,
         ..Policy::default()
     };
+    // Delete's move is stamped by the clock of the act, so the sweeps are timed from it.
+    let start = Timestamp::now();
+    let later = |days: i64| start + jiff::SignedDuration::from_hours(24 * days);
     // A server that files mail in named folders, so Delete's move is queued for it.
     let caps = mail_domain::AccountCaps {
         archive: mail_domain::ArchiveMeans::MoveToFolder("Archive".to_owned()),
-        folders: mail_domain::FolderRoles(vec![
-            ("Trash".to_owned(), MailboxRole::Trash),
-            ("Junk".to_owned(), MailboxRole::Spam),
-        ]),
         ..crate::support_tests::caps()
     };
-    mail_store::testing::seed_caps(&store, account(), &caps, jiff::Timestamp::now()).unwrap();
+    let mut write = store.write().await.unwrap();
+    mail_store::account::put_caps(&mut write, &account(), &caps)
+        .await
+        .unwrap();
+    mail_store::folder::pick_role(&mut write, &account(), MailboxRole::Trash, Some("Trash"))
+        .await
+        .unwrap();
+    mail_store::folder::pick_role(&mut write, &account(), MailboxRole::Spam, Some("Junk"))
+        .await
+        .unwrap();
+    write.commit().await.unwrap();
     // Message 1 was in Trash already; Delete moves message 3 there now.
-    assert!(sweep(&store, &accounts_of(&store), &policy, day(0)).is_empty());
-    let undo =
-        crate::act::perform(&store, thread(3), mail_domain::Op::Trash).expect("moved to Trash");
-    mark_deleted(&store, &[undo], day(0));
     assert!(
-        sweep(&store, &accounts_of(&store), &policy, day(0)).is_empty(),
+        sweep(&store, &accounts_of(&store).await, &policy, later(0))
+            .await
+            .is_empty()
+    );
+    let undo = crate::act::perform(&store, thread(3), mail_domain::Op::Trash)
+        .await
+        .expect("moved to Trash");
+    let mut write = store.write().await.unwrap();
+    mark_deleted(&mut write, &[undo], later(0)).await.unwrap();
+    write.commit().await.unwrap();
+    assert!(
+        sweep(&store, &accounts_of(&store).await, &policy, later(0))
+            .await
+            .is_empty(),
         "erased before the move reached the server"
     );
     // The server took the move: nothing waits, and it holds the message in Trash.
-    mail_store::testing::clear_outbox(&store);
+    mail_store::testing::clear_outbox(&store).await;
     let at = |mailbox: &str| mail_domain::RemoteRef::Imap {
         mailbox: mailbox.to_owned(),
         uidvalidity: 1,
         uid: 3,
     };
-    store.remap(account(), &at("INBOX"), &at("Trash")).unwrap();
+    let mut write = store.write().await.unwrap();
+    mail_store::remote::remap(&mut write, &account(), &at("INBOX"), &at("Trash"))
+        .await
+        .unwrap();
+    write.commit().await.unwrap();
     assert!(
-        sweep(&store, &accounts_of(&store), &policy, day(0)).is_empty(),
+        sweep(&store, &accounts_of(&store).await, &policy, later(0))
+            .await
+            .is_empty(),
         "erased inside the Undo the Delete offered"
     );
     assert_eq!(
-        sweep(&store, &accounts_of(&store), &policy, day(1)),
+        sweep(&store, &accounts_of(&store).await, &policy, later(1)).await,
         vec![id(3)]
     );
     assert!(
-        store.message(id(1)).is_ok(),
+        holds(&store, 1).await,
         "what was there already went too"
     );
 }
 
 /// A message trashed, restored and trashed again between two sweeps starts its time again: the
-/// store forgets when it left, not only at the next sweep.
-#[test]
-fn a_message_that_leaves_trash_and_returns_between_sweeps_starts_again() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = store(dir.path());
+/// store counts from when it last went there.
+#[tokio::test]
+async fn a_message_that_leaves_trash_and_returns_between_sweeps_starts_again() {
+    let (_dir, store) = store().await;
     let policy = Policy {
         delete: Delete::ToTrash,
         trash: Keep::Week,
         spam: Keep::Always,
     };
-    assert!(sweep(&store, &accounts_of(&store), &policy, day(0)).is_empty());
-    let move_to = |role| {
-        store
-            .apply(
-                account(),
-                &Patch {
-                    id: ChangeId::generate(),
-                    changes: vec![mail_domain::Change::MessageMailbox(id(1), role)],
-                },
-                jiff::Timestamp::now(),
-            )
-            .unwrap();
-    };
-    move_to(MailboxRole::Inbox);
-    move_to(MailboxRole::Trash);
     assert!(
-        sweep(&store, &accounts_of(&store), &policy, day(7)).is_empty(),
+        sweep(&store, &accounts_of(&store).await, &policy, day(0))
+            .await
+            .is_empty()
+    );
+    let move_to = async |role| {
+        let mut write = store.write().await.unwrap();
+        crate::write::apply(
+            &mut write,
+            &account(),
+            &Patch {
+                id: ChangeId::generate(),
+                changes: vec![mail_domain::Change::MessageMailbox(id(1), role)],
+            },
+            day(7),
+        )
+        .await
+        .unwrap();
+        write.commit().await.unwrap();
+    };
+    move_to(MailboxRole::Inbox).await;
+    move_to(MailboxRole::Trash).await;
+    assert!(
+        sweep(&store, &accounts_of(&store).await, &policy, day(7))
+            .await
+            .is_empty(),
         "it kept the time from before it left"
     );
     assert_eq!(
-        sweep(&store, &accounts_of(&store), &policy, day(14)),
+        sweep(&store, &accounts_of(&store).await, &policy, day(14)).await,
         vec![id(1)]
     );
 }

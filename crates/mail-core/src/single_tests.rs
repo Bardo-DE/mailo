@@ -65,9 +65,9 @@ fn message(
 
 /// Conversation 1: Ada wrote to the inbox, I answered, Bob answered unread. Conversation 2: one
 /// message, archived.
-fn store(dir: &std::path::Path) -> SqliteStore {
-    let store = SqliteStore::open(dir.join("mail.db"), dir.join("blobs")).unwrap();
-    mail_store::testing::seed_account(&store, account(), "me@example.test");
+async fn store() -> (tempfile::TempDir, mail_store::Store) {
+    let (dir, store) = mail_store::testing::open().await;
+    mail_store::testing::add(&store, &account(), "me@example.test").await;
     let changes = [
         message(
             1,
@@ -105,17 +105,20 @@ fn store(dir: &std::path::Path) -> SqliteStore {
     .into_iter()
     .map(|m| Change::MessageUpsert(Box::new(m)))
     .collect();
-    store
-        .apply(
-            account(),
-            &Patch {
-                id: ChangeId::generate(),
-                changes,
-            },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
-    store
+    let mut write = store.write().await.unwrap();
+    crate::write::apply(
+        &mut write,
+        &account(),
+        &Patch {
+            id: ChangeId::generate(),
+            changes,
+        },
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap();
+    write.commit().await.unwrap();
+    (dir, store)
 }
 
 fn query(filter: Filter, limit: u32) -> Query {
@@ -183,10 +186,9 @@ fn a_message_alone_is_its_own_row_under_its_conversation() {
 
 /// The place's filter is asked of each message alone: the inbox lists what is in the inbox and
 /// not the reply sent from it, an unread search the unread message and not its read neighbours.
-#[test]
-fn a_place_lists_the_messages_its_filter_fits_on_their_own() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = store(dir.path());
+#[tokio::test]
+async fn a_place_lists_the_messages_its_filter_fits_on_their_own() {
+    let (_dir, store) = store().await;
     let now = day(1);
     let cases: [(&str, Filter, &[u128]); 4] = [
         (
@@ -199,7 +201,8 @@ fn a_place_lists_the_messages_its_filter_fits_on_their_own() {
         ("everything", Filter::All, &[4, 3, 2, 1]),
     ];
     for (name, filter, want) in cases {
-        let page = listed(&store, &query(filter, 50), now).unwrap();
+        let mut read = store.read().await.unwrap();
+        let page = listed(&mut read, &query(filter, 50), now).await.unwrap();
         let want: Vec<MessageId> = want.iter().map(|n| id(*n)).collect();
         assert_eq!(listed_ids(&page), want, "{name}");
         assert_eq!(page.next, None, "{name}");
@@ -208,16 +211,16 @@ fn a_place_lists_the_messages_its_filter_fits_on_their_own() {
 
 /// A page holds `limit` messages the filter fits, however many it passed over, and the next
 /// page starts after it.
-#[test]
-fn a_page_is_full_of_messages_that_fit_and_resumes_after_them() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = store(dir.path());
+#[tokio::test]
+async fn a_page_is_full_of_messages_that_fit_and_resumes_after_them() {
+    let (_dir, store) = store().await;
+    let mut read = store.read().await.unwrap();
     let mut asked = query(mail_logic::mailbox_filter::for_role(MailboxRole::Inbox), 1);
-    let first = listed(&store, &asked, day(1)).unwrap();
+    let first = listed(&mut read, &asked, day(1)).await.unwrap();
     assert_eq!(listed_ids(&first), [id(3)]);
     assert!(first.next.is_some(), "Ada's message is still to come");
     asked.page.after = first.next;
-    let second = listed(&store, &asked, day(1)).unwrap();
+    let second = listed(&mut read, &asked, day(1)).await.unwrap();
     assert_eq!(
         listed_ids(&second),
         [id(1)],

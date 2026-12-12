@@ -87,7 +87,7 @@ pub(crate) fn store(dir: &Path, provider: Provider, png: &[u8]) -> Result<(), Ic
         .map_err(|err| IconError::Store(format!("{}: {err}", dir.display())))?;
     let name = format!("{}.png", file_stem(provider));
     let dest = dir.join(&name);
-    mail_store::write_atomic(&dest, png, None)
+    crate::file::write_atomic(&dest, png, None)
         .map_err(|err| IconError::Store(format!("{}: {err}", dest.display())))
 }
 

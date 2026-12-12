@@ -16,9 +16,9 @@ use crate::message::MessageError;
 use jiff::Timestamp;
 use mail_domain::*;
 use mail_logic::editor::plain_to_flowed;
-use mail_store::{SqliteStore, Store};
+use mail_store::{Reads, Write};
 
-use super::{ATTACHMENT_BUDGET, identity_of, save, signed};
+use super::{ATTACHMENT_BUDGET, bytes_of, identity_of, message_of, save, signed};
 
 /// How a forward carries the message it passes on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,25 +50,23 @@ pub fn rebuilt(message: &Message, raw: &[u8]) -> bool {
 /// The draft is what [`super::draft_forward`] makes, subject and `forward_of` included, with
 /// the note (signed) as its text and the message as its one attachment. Refused, with the reason
 /// in words, when the stored bytes are not the message as it was sent.
-pub fn draft_forward_attached(
-    store: &SqliteStore,
+pub async fn draft_forward_attached(
+    write: &mut Write,
     message: MessageId,
     to: &[Address],
     body: &str,
     now: Timestamp,
 ) -> Result<Draft, CoreError> {
-    let original = store.message(message)?;
-    let raw = sent_bytes(store, &original)?;
-    let identity = identity_of(
-        store,
-        original.account.clone(),
-        super::answering(store, &original),
-    )?;
+    let original = message_of(write, message).await?;
+    let raw = sent_bytes(write, &original).await?;
+    let answered = super::answering(write, &original).await;
+    let identity = identity_of(write, original.account.clone(), answered).await?;
 
     let mut draft = Draft::forward_of(&original, &identity, now);
     draft.to = to.to_vec();
     let signature =
-        crate::signature::default_for(store, identity.id, mail_domain::SignatureUse::Replies)?;
+        crate::signature::default_for(write, identity.id, mail_domain::SignatureUse::Replies)
+            .await?;
     draft.text = plain_to_flowed(&signed(body, signature.as_ref()));
     draft.attachments.push(PendingAttachment {
         name: eml_name(&original.subject),
@@ -76,16 +74,16 @@ pub fn draft_forward_attached(
         blob: raw,
         cid: None,
     });
-    save(store, &draft)?;
+    save(write, &draft).await?;
     Ok(draft)
 }
 
 /// The blob holding `message` as it was sent, or why there is none.
-fn sent_bytes(store: &SqliteStore, message: &Message) -> Result<BlobHash, CoreError> {
+async fn sent_bytes(reads: &mut impl Reads, message: &Message) -> Result<BlobHash, CoreError> {
     let Body::Present { raw, .. } = message.body else {
         return Err(CoreError::from(MessageError::NotDownloaded));
     };
-    let bytes = sent_bytes_of(store, message)?;
+    let bytes = sent_bytes_of(reads, message).await?;
     let size = bytes.len() as u64;
     if size > ATTACHMENT_BUDGET {
         return Err(CoreError::from(DraftError::MessageTooBig {
@@ -98,11 +96,14 @@ fn sent_bytes(store: &SqliteStore, message: &Message) -> Result<BlobHash, CoreEr
 
 /// `message` as it was sent, byte for byte: refused as [`MessageError::NotDownloaded`] when only
 /// its headers are here, and as [`DraftError::RebuiltFromParts`] when what is here was rebuilt.
-pub(super) fn sent_bytes_of(store: &SqliteStore, message: &Message) -> Result<Vec<u8>, CoreError> {
+pub(super) async fn sent_bytes_of(
+    reads: &mut impl Reads,
+    message: &Message,
+) -> Result<Vec<u8>, CoreError> {
     let Body::Present { raw, .. } = message.body else {
         return Err(CoreError::from(MessageError::NotDownloaded));
     };
-    let bytes = store.blobs().get(raw)?;
+    let bytes = bytes_of(reads, &raw).await?;
     if rebuilt(message, &bytes) {
         return Err(CoreError::from(DraftError::RebuiltFromParts));
     }

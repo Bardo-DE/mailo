@@ -3,7 +3,8 @@
 //!
 //! One small function per use-case: [`arrive`] reads what the decision is made over
 //! ([`crate::gather::arrival_input`]), decides ([`mail_logic::arrival::on_arrival`]) and writes
-//! the commit, all in one transaction so that a message that arrives meanwhile is not missed.
+//! the commit, all in the transaction its caller holds so that a message that arrives meanwhile
+//! is not missed. The caller commits it.
 //! What a rule asks that only a running client can do comes back as the arrival's effects, for
 //! [`crate::rules::speak::carry_out`] to carry out once the commit is written.
 //!
@@ -16,7 +17,7 @@ use mail_domain::AccountId;
 use mail_domain::{AccountCaps, ChangeId, Filter, LabelId, MailboxRole, MessageId, Rule};
 use mail_logic::arrival::{Arrival, ArrivalEffect, Fresh, Speaking};
 use mail_logic::junk::Policy;
-use mail_store::{SqliteStore, Store};
+use mail_store::{Store, StoreError, Write};
 
 /// What an arrival came to, once written.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -53,51 +54,46 @@ impl Fresh for Generated {
 ///
 /// `caps` is what the server was seen to support in the pass that brought the mail. The server's
 /// half of every operation is queued with it, so what is queued leaves in the same pass.
-pub fn arrive(
-    store: &SqliteStore,
+pub async fn arrive(
+    write: &mut Write,
     account: &AccountId,
     has_server: bool,
     caps: &AccountCaps,
     arrived: &[MessageId],
     policy: Policy,
     now: Timestamp,
-) -> Result<Arrived, CoreError> {
+) -> Result<Arrived, StoreError> {
     if arrived.is_empty() {
         return Ok(Arrived::default());
     }
-    store.within(|| {
-        let rules = store.rules(account.clone())?;
-        let input = crate::gather::arrival_input(store, account, arrived, rules, &policy)?;
-        let snapshot = input.snapshot(account, has_server, caps, policy);
-        let arrival = mail_logic::arrival::on_arrival(&snapshot, arrived, now, &mut Generated);
-        write(store, arrival)
-    })?
+    let rules = mail_store::rule::list(write, account).await?;
+    let input = crate::gather::arrival_input(write, account, arrived, rules, &policy).await?;
+    let snapshot = input.snapshot(account, has_server, caps, policy);
+    let arrival = mail_logic::arrival::on_arrival(&snapshot, arrived, now, &mut Generated);
+    written(write, arrival).await
 }
 
 /// Run the account's enabled rules over messages the user picked, as if they had just arrived:
 /// Mail's Apply Rules. Every action is carried out, those that send or notify included unless
 /// `speaking` is [`Speaking::No`]. Messages on another account, or gone, are skipped.
-pub fn apply_to(
-    store: &SqliteStore,
+pub async fn apply_to(
+    write: &mut Write,
     account: &AccountId,
     has_server: bool,
     caps: &AccountCaps,
     picked: &[MessageId],
     speaking: Speaking,
     now: Timestamp,
-) -> Result<Arrived, CoreError> {
-    store.within(|| {
-        let rules = store.rules(account.clone())?;
-        if rules.is_empty() {
-            return Ok(Arrived::default());
-        }
-        let input =
-            crate::gather::arrival_input(store, account, picked, rules, &Policy::default())?;
-        let snapshot = input.snapshot(account, has_server, caps, Policy::default());
-        let arrival =
-            mail_logic::arrival::apply_rules(&snapshot, picked, speaking, now, &mut Generated);
-        write(store, arrival)
-    })?
+) -> Result<Arrived, StoreError> {
+    let rules = mail_store::rule::list(write, account).await?;
+    if rules.is_empty() {
+        return Ok(Arrived::default());
+    }
+    let input =
+        crate::gather::arrival_input(write, account, picked, rules, &Policy::default()).await?;
+    let snapshot = input.snapshot(account, has_server, caps, Policy::default());
+    let arrival = mail_logic::arrival::apply_rules(&snapshot, picked, speaking, now, &mut Generated);
+    written(write, arrival).await
 }
 
 /// Run `chosen` over the mail already on its account and within `within` (everything is
@@ -112,15 +108,15 @@ pub fn apply_to(
     clippy::too_many_arguments,
     reason = "the store, the account's capabilities, the rule, its scope, the batch size, the clock and the progress callback are each the caller's own"
 )]
-pub fn run_now(
-    store: &SqliteStore,
+pub async fn run_now(
+    store: &Store,
     has_server: bool,
     caps: &AccountCaps,
     chosen: &Rule,
     within: &Filter,
     batch: u32,
     now: Timestamp,
-    progress: &mut dyn FnMut(&Arrived),
+    progress: &mut (dyn FnMut(&Arrived) + Send),
 ) -> Result<Arrived, CoreError> {
     use mail_domain::{AfterMatch, PageReq, Property, Query, RuleState, Sort, SortDir};
     let enabled = Rule {
@@ -131,7 +127,10 @@ pub fn run_now(
     let mut total = Arrived::default();
     let mut after = None;
     loop {
-        let page = store.threads(
+        // One batch is one transaction, so a rule over a mailbox does not hold the writer for it.
+        let mut write = store.write().await?;
+        let page = crate::read::threads(
+            &mut write,
             &Query {
                 filter: Filter::And(vec![
                     Filter::Account(chosen.account.clone()),
@@ -147,40 +146,46 @@ pub fn run_now(
                 },
             },
             now,
-        )?;
-        let ran = store.within(|| {
-            let mut picked = Vec::new();
-            for summary in &page.items {
-                for id in &store.thread(summary.id)?.messages {
-                    let message = store.message(*id)?;
-                    if !matches!(
-                        message.mailbox,
-                        MailboxRole::Sent
-                            | MailboxRole::Drafts
-                            | MailboxRole::Trash
-                            | MailboxRole::Spam
-                    ) {
-                        picked.push(*id);
-                    }
-                }
-            }
-            let input = crate::gather::arrival_input(
-                store,
-                &chosen.account,
-                &picked,
-                vec![enabled.clone()],
-                &Policy::default(),
-            )?;
-            let snapshot = input.snapshot(&chosen.account, has_server, caps, Policy::default());
-            let arrival = mail_logic::arrival::apply_rules(
-                &snapshot,
-                &picked,
-                Speaking::No,
-                now,
-                &mut Generated,
-            );
-            write(store, arrival)
-        })??;
+        )
+        .await?;
+        let picked: Vec<MessageId> =
+            crate::read::each(&page.items, async |summary| {
+                crate::read::conversation(&mut write, summary.id).await
+            })
+            .await
+            .into_iter()
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter()
+            .flatten()
+            .flat_map(|(_, messages)| messages)
+            // The user's own mail, and mail already thrown away, is not what "file what matches"
+            // means.
+            .filter(|message| {
+                !matches!(
+                    message.mailbox,
+                    MailboxRole::Sent | MailboxRole::Drafts | MailboxRole::Trash | MailboxRole::Spam
+                )
+            })
+            .map(|message| message.id)
+            .collect();
+        let input = crate::gather::arrival_input(
+            &mut write,
+            &chosen.account,
+            &picked,
+            vec![enabled.clone()],
+            &Policy::default(),
+        )
+        .await?;
+        let snapshot = input.snapshot(&chosen.account, has_server, caps, Policy::default());
+        let arrival = mail_logic::arrival::apply_rules(
+            &snapshot,
+            &picked,
+            Speaking::No,
+            now,
+            &mut Generated,
+        );
+        let ran = written(&mut write, arrival).await?;
+        write.commit().await?;
         progress(&ran);
         total.absorb(ran);
         match page.next {
@@ -191,10 +196,11 @@ pub fn run_now(
 }
 
 /// Write the arrival's commit, if it holds anything.
-fn write(store: &SqliteStore, arrival: Arrival) -> Result<Arrived, CoreError> {
+async fn written(write: &mut Write, arrival: Arrival) -> Result<Arrived, StoreError> {
     let queued = if arrival.writes() {
-        store
-            .commit(&arrival.commit)?
+        crate::write::commit(write, &arrival.commit)
+            .await
+            .map_err(crate::act::refused)?
             .queued
             .iter()
             .flatten()

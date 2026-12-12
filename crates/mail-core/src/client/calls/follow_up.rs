@@ -33,7 +33,7 @@ impl FollowUp<'_> {
 
     /// `crate::follow_up::next_due`.
     pub async fn next_due(&self) -> Option<Timestamp> {
-        crate::follow_up::next_due(self.0.store())
+        crate::follow_up::next_due(self.0.store()).await
     }
 
     /// `crate::follow_up::sweep_and_announce`.

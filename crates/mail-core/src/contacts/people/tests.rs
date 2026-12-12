@@ -3,17 +3,18 @@
 
 use super::*;
 use mail_domain::pim::vcard::Postal;
-use mail_store::{Edit, SqliteStore};
+use mail_store::contact::AddressBook;
+use mail_store::{Store, Write};
 
 const BOOK: &str = "https://dav.example.test/book/";
 const PHOTO: &str = "data:image/png;base64,iVBORw0KGgo=";
 
-fn store() -> SqliteStore {
-    mail_store::testing::in_memory()
+async fn open() -> (tempfile::TempDir, Store) {
+    mail_store::testing::open().await
 }
 
 /// A synced card, as a sync keeps it, with a type on its address and a property nothing reads.
-fn synced(store: &dyn Store) -> PersonCard {
+async fn synced(write: &mut Write) -> Card {
     let text = "BEGIN:VCARD\r\nVERSION:4.0\r\nUID:grace-1\r\nFN:Grace Hopper\r\n\
                 N:Hopper;Grace;;;\r\nEMAIL;TYPE=work;PREF=1:grace@example.test\r\n\
                 TEL;TYPE=cell:+1 555\r\nBDAY:19061209\r\nEND:VCARD\r\n";
@@ -23,33 +24,44 @@ fn synced(store: &dyn Store) -> PersonCard {
         &card,
         text.to_owned(),
         CardId(href.clone()),
-        GroupHome::Book {
+        Home::Book {
             url: BOOK.to_owned(),
             href,
             edit: Edit::Synced,
         },
     );
-    store.put_card(&person).unwrap();
-    store
-        .put_contact(
-            "grace@example.test",
-            Some("Grace Hopper"),
-            &Origin::Book(format!("carddav:{BOOK}")),
-        )
-        .unwrap();
+    contact::put_book(
+        write,
+        &AddressBook {
+            url: BOOK.to_owned(),
+            ..AddressBook::default()
+        },
+    )
+    .await
+    .unwrap();
+    contact::put_card(write, &person).await.unwrap();
+    contact::put(
+        write,
+        "grace@example.test",
+        Some("Grace Hopper"),
+        &Origin::Book(format!("carddav:{BOOK}")),
+    )
+    .await
+    .unwrap();
     person
 }
 
-fn origin(store: &dyn Store, address: &str) -> Option<(Option<String>, Origin)> {
-    store
-        .contact(address)
+async fn origin(write: &mut Write, address: &str) -> Option<(Option<String>, Origin)> {
+    contact::get(write, address)
+        .await
         .unwrap()
         .map(|contact| (contact.name, contact.origin))
 }
 
-#[test]
-fn a_new_card_is_listed_says_what_it_was_given_and_names_its_addresses() {
-    let store = store();
+#[tokio::test]
+async fn a_new_card_is_listed_says_what_it_was_given_and_names_its_addresses() {
+    let (_dir, store) = open().await;
+    let mut write = store.write().await.unwrap();
     let given = Details {
         name: "Ada Lovelace".to_owned(),
         emails: vec!["Ada@Example.test".to_owned(), " ".to_owned()],
@@ -63,15 +75,15 @@ fn a_new_card_is_listed_says_what_it_was_given_and_names_its_addresses() {
         note: "Wrote the first program.".to_owned(),
         photo: Some(PHOTO.to_owned()),
     };
-    let made = create(&store, &given).unwrap();
-    assert_eq!(made.home, GroupHome::Local);
+    let made = create(&mut write, &given).await.unwrap();
+    assert_eq!(made.home, Home::Local);
     assert_eq!(made.addresses, ["ada@example.test"]);
-    assert_eq!(listed(&store, "lov").unwrap(), std::slice::from_ref(&made));
+    assert_eq!(listed(&mut write, "lov").await.unwrap(), std::slice::from_ref(&made));
     assert_eq!(
-        listed(&store, "example").unwrap(),
+        listed(&mut write, "example").await.unwrap(),
         std::slice::from_ref(&made)
     );
-    assert!(listed(&store, "grace").unwrap().is_empty());
+    assert!(listed(&mut write, "grace").await.unwrap().is_empty());
     let back = details(&made);
     assert_eq!(
         back,
@@ -82,23 +94,24 @@ fn a_new_card_is_listed_says_what_it_was_given_and_names_its_addresses() {
         "the blank address is left out"
     );
     assert_eq!(
-        origin(&store, "ada@example.test"),
+        origin(&mut write, "ada@example.test").await,
         Some((Some("Ada Lovelace".to_owned()), Origin::Manual))
     );
-    assert_eq!(photo_of(&store, "ADA@example.test").as_deref(), Some(PHOTO));
+    assert_eq!(photo_of(&mut write, "ADA@example.test").await.as_deref(), Some(PHOTO));
 }
 
-#[test]
-fn an_edit_is_made_onto_the_card_and_a_synced_one_is_marked_for_writing_back() {
-    let store = store();
-    let held = synced(&store);
+#[tokio::test]
+async fn an_edit_is_made_onto_the_card_and_a_synced_one_is_marked_for_writing_back() {
+    let (_dir, store) = open().await;
+    let mut write = store.write().await.unwrap();
+    let held = synced(&mut write).await;
     let mut edit = details(&held);
     edit.emails.push("amazing.grace@example.test".to_owned());
     edit.note = "Rear admiral.".to_owned();
-    let saved = save(&store, &held.id, &edit).unwrap();
+    let saved = save(&mut write, &held.id, &edit).await.unwrap();
     assert!(matches!(
         saved.home,
-        GroupHome::Book {
+        Home::Book {
             edit: Edit::Edited,
             ..
         }
@@ -118,7 +131,7 @@ fn an_edit_is_made_onto_the_card_and_a_synced_one_is_marked_for_writing_back() {
     );
     assert_eq!(card.note.as_deref(), Some("Rear admiral."));
     assert_eq!(
-        origin(&store, "amazing.grace@example.test"),
+        origin(&mut write, "amazing.grace@example.test").await,
         Some((
             Some("Grace Hopper".to_owned()),
             Origin::Book(format!("carddav:{BOOK}"))
@@ -128,24 +141,25 @@ fn an_edit_is_made_onto_the_card_and_a_synced_one_is_marked_for_writing_back() {
 
     edit.name = "Admiral Hopper".to_owned();
     edit.emails = vec!["amazing.grace@example.test".to_owned()];
-    let saved = save(&store, &held.id, &edit).unwrap();
+    let saved = save(&mut write, &held.id, &edit).await.unwrap();
     let card = vcard::parse(&saved.vcard).remove(0);
     assert_eq!(card.name, None, "N no longer says the name");
     assert_eq!(saved.name, "Admiral Hopper");
     assert_eq!(
-        origin(&store, "grace@example.test"),
+        origin(&mut write, "grace@example.test").await,
         None,
         "an address taken off, that no mail knew, goes"
     );
     assert!(matches!(
-        forget(&store, &held.id),
+        forget(&mut write, &held.id).await,
         Err(PersonError::InBook { name }) if name == "Admiral Hopper"
     ));
 }
 
-#[test]
-fn edits_that_cannot_be_made_say_why() {
-    let store = store();
+#[tokio::test]
+async fn edits_that_cannot_be_made_say_why() {
+    let (_dir, store) = open().await;
+    let mut write = store.write().await.unwrap();
     let cases: Vec<(&str, Details, &str)> = vec![
         ("nothing to call it", Details::default(), "empty"),
         (
@@ -159,7 +173,7 @@ fn edits_that_cannot_be_made_say_why() {
         ),
     ];
     for (name, given, want) in cases {
-        let got = match create(&store, &given) {
+        let got = match create(&mut write, &given).await {
             Err(PersonError::Empty) => "empty",
             Err(PersonError::BadAddress(_)) => "bad",
             other => panic!("{name}: {other:?}"),
@@ -168,48 +182,70 @@ fn edits_that_cannot_be_made_say_why() {
     }
     assert!(matches!(
         save(
-            &store,
+            &mut write,
             &CardId::local("nobody"),
             &Details::of("A", "a@example.test")
-        ),
+        )
+        .await,
         Err(PersonError::Gone)
     ));
-    assert!(store.cards().unwrap().is_empty(), "nothing was kept");
+    assert!(
+        contact::cards(&mut write).await.unwrap().is_empty(),
+        "nothing was kept"
+    );
 }
 
-#[test]
-fn a_card_forgotten_hands_its_addresses_back_to_the_mail_that_knew_them() {
-    let store = store();
-    let made = create(&store, &Details::of("Bob", "bob@example.test")).unwrap();
-    store
-        .put_contact("bob@example.test", None, &Origin::Manual)
+#[tokio::test]
+async fn a_card_forgotten_hands_its_addresses_back_to_the_mail_that_knew_them() {
+    let (_dir, store) = open().await;
+    let mut write = store.write().await.unwrap();
+    let made = create(&mut write, &Details::of("Bob", "bob@example.test"))
+        .await
         .unwrap();
-    forget(&store, &made.id).unwrap();
-    assert_eq!(store.card(&made.id).unwrap(), None);
-    assert_eq!(origin(&store, "bob@example.test"), None);
-    assert!(matches!(forget(&store, &made.id), Err(PersonError::Gone)));
+    contact::put(&mut write, "bob@example.test", None, &Origin::Manual)
+        .await
+        .unwrap();
+    forget(&mut write, &made.id).await.unwrap();
+    assert_eq!(contact::card(&mut write, &made.id).await.unwrap(), None);
+    assert_eq!(origin(&mut write, "bob@example.test").await, None);
+    assert!(matches!(
+        forget(&mut write, &made.id).await,
+        Err(PersonError::Gone)
+    ));
 }
 
-#[test]
-fn a_sender_is_added_once_named_as_the_book_names_them() {
-    let store = store();
-    store
-        .put_contact("cy@example.test", Some("Cy Twombly"), &Origin::History)
-        .unwrap();
-    let Added::New(made) = add_sender(&store, "Cy@example.test", "cy").unwrap() else {
+#[tokio::test]
+async fn a_sender_is_added_once_named_as_the_book_names_them() {
+    let (_dir, store) = open().await;
+    let mut write = store.write().await.unwrap();
+    contact::put(
+        &mut write,
+        "cy@example.test",
+        Some("Cy Twombly"),
+        &Origin::History,
+    )
+    .await
+    .unwrap();
+    let Added::New(made) = add_sender(&mut write, "Cy@example.test", "cy")
+        .await
+        .unwrap()
+    else {
         panic!("a new card");
     };
     assert_eq!(made.name, "Cy Twombly");
     assert!(matches!(
-        add_sender(&store, "cy@example.test", "Someone").unwrap(),
+        add_sender(&mut write, "cy@example.test", "Someone")
+            .await
+            .unwrap(),
         Added::Already(held) if held.id == made.id
     ));
-    assert_eq!(store.cards().unwrap().len(), 1);
+    assert_eq!(contact::cards(&mut write).await.unwrap().len(), 1);
 }
 
-#[test]
-fn only_a_photo_written_into_the_card_is_shown() {
-    let store = store();
+#[tokio::test]
+async fn only_a_photo_written_into_the_card_is_shown() {
+    let (_dir, store) = open().await;
+    let mut write = store.write().await.unwrap();
     let cases = [
         (Some(PHOTO), Some(PHOTO)),
         (Some("https://tracker.example/p.png"), None),
@@ -218,14 +254,19 @@ fn only_a_photo_written_into_the_card_is_shown() {
     for (n, (photo, want)) in cases.into_iter().enumerate() {
         let address = format!("p{n}@example.test");
         create(
-            &store,
+            &mut write,
             &Details {
                 photo: photo.map(str::to_owned),
                 ..Details::of("P", &address)
             },
         )
+        .await
         .unwrap();
-        assert_eq!(photo_of(&store, &address).as_deref(), want, "{photo:?}");
+        assert_eq!(
+            photo_of(&mut write, &address).await.as_deref(),
+            want,
+            "{photo:?}"
+        );
     }
-    assert_eq!(photo_of(&store, "nobody@example.test"), None);
+    assert_eq!(photo_of(&mut write, "nobody@example.test").await, None);
 }

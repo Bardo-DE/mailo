@@ -24,7 +24,9 @@ impl Pgp<'_> {
         identity: &Identity,
         now: Timestamp,
     ) -> Result<(), crate::client::protect::PgpError> {
-        crate::pgp::OpenPgp::check(self.0.store(), draft, identity, now).await
+        let mut read = self.0.store().read().await.map_err(crate::pgp::PgpError::from)?;
+        crate::pgp::OpenPgp::check(&mut read, draft, identity, now)
+            .await
             .map_err(crate::client::protect::PgpError::from)
     }
 

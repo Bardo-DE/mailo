@@ -26,7 +26,7 @@ use mail_domain::AccountId;
 use mail_domain::archive::{self as archive, Placement, Sniffed, emlx, maildir, mbox, thunderbird};
 use mail_domain::{ChangeId, MailboxRef, Patch, ProtoOp, RemoteIntent};
 use mail_logic::transfer::Imported;
-use mail_store::{SqliteStore, Store};
+use mail_store::Store;
 use std::io::{BufReader, Read};
 
 use std::path::{Path, PathBuf};
@@ -658,14 +658,20 @@ fn delivered_at(unique: &str) -> Option<Timestamp> {
 
 /// Import `source` into the local-only account, creating the account on first use.
 ///
-/// `progress` is called after every batch with the running totals.
-pub fn into_local(
-    store: &SqliteStore,
+/// `progress` is called after every batch with the running totals. Each batch is a transaction of
+/// its own, so what is kept stays kept when a later one fails.
+pub async fn into_local(
+    store: &Store,
     source: &Source,
     now: Timestamp,
     progress: &mut dyn FnMut(&Imported),
 ) -> Result<Imported, CoreError> {
-    let account = crate::account::local(store, now)?;
+    let account = {
+        let mut write = store.write().await?;
+        let account = crate::account::local(&mut write, now).await?;
+        write.commit().await?;
+        account
+    };
     let mut total = Imported::default();
     let mut batch: Vec<Keep> = Vec::with_capacity(BATCH);
     for item in source.items()? {
@@ -684,25 +690,28 @@ pub fn into_local(
                 std::mem::take(&mut batch),
                 now,
                 &mut total,
-            )?;
+            )
+            .await?;
             progress(&total);
         }
     }
     if !batch.is_empty() {
-        keep(store, account, batch, now, &mut total)?;
+        keep(store, account, batch, now, &mut total).await?;
         progress(&total);
     }
     Ok(total)
 }
 
-fn keep(
-    store: &SqliteStore,
+async fn keep(
+    store: &Store,
     account: AccountId,
     batch: Vec<Keep>,
     now: Timestamp,
     total: &mut Imported,
 ) -> Result<(), CoreError> {
-    let kept = assemble::keep(store, account, batch, now)?;
+    let mut write = store.write().await?;
+    let kept = assemble::keep(&mut write, account, batch, now).await?;
+    write.commit().await?;
     total.added += kept.added;
     total.already += kept.already;
     total.unreadable += kept.unreadable;
@@ -716,8 +725,8 @@ fn keep(
 /// folder: that is what makes running the same import twice upload each message once.
 ///
 /// Returns the account, so the caller can drain its outbox, and what was queued.
-pub fn queue_uploads(
-    store: &SqliteStore,
+pub async fn queue_uploads(
+    store: &Store,
     accounts: &mail_logic::accounts::Accounts,
     address: &str,
     folder: &str,
@@ -738,8 +747,9 @@ pub fn queue_uploads(
     if !account.plan.incoming.caps().writes_mailboxes {
         return Err(CoreError::from(AccountError::NotImap { address }));
     }
-    let listed = store.folders(account.id.clone())?;
-    if !listed.is_empty() && !listed.iter().any(|f| f.path == folder) {
+    let mut write = store.write().await?;
+    let listed = mail_store::folder::list(&mut write, &account.id).await?;
+    if !listed.is_empty() && !listed.iter().any(|f| f.folder.path == folder) {
         return Err(CoreError::from(TransferError::NoFolder {
             address,
             folder: folder.to_owned(),
@@ -750,21 +760,22 @@ pub fn queue_uploads(
         path: folder.to_owned(),
     };
     // Uploads already waiting, from an import whose drain did not finish.
-    let mut waiting: Vec<mail_domain::BlobHash> = store
-        .outbox_due(
-            account.id.clone(),
-            now + jiff::SignedDuration::from_hours(24 * 3650),
-        )?
-        .into_iter()
-        .filter_map(|entry| match entry.op {
-            ProtoOp::Append {
-                mailbox: queued,
-                raw,
-                ..
-            } if queued == mailbox => Some(raw),
-            _ => None,
-        })
-        .collect();
+    let mut waiting: Vec<mail_domain::BlobHash> = mail_store::outbox::due(
+        &mut write,
+        &account.id,
+        now + jiff::SignedDuration::from_hours(24 * 3650),
+    )
+    .await?
+    .into_iter()
+    .filter_map(|entry| match entry.op {
+        ProtoOp::Append {
+            mailbox: queued,
+            raw,
+            ..
+        } if queued == mailbox => Some(raw),
+        _ => None,
+    })
+    .collect();
 
     let mut total = Imported::default();
     for item in source.items()? {
@@ -777,17 +788,18 @@ pub fn queue_uploads(
             continue;
         };
         let key = assemble::identity(&fields, &item.raw);
-        if store.holds(account.id.clone(), &key)? {
+        if mail_store::message::holds(&mut write, &account.id, &key).await? {
             total.already += 1;
             continue;
         }
-        let raw = store.blobs().put(&item.raw)?;
+        let raw = mail_store::blob::put(&mut write, &item.raw).await?;
         if waiting.contains(&raw) {
             total.already += 1;
             continue;
         }
-        store.enqueue(
-            account.id.clone(),
+        crate::write::enqueue(
+            &mut write,
+            &account.id,
             RemoteIntent::Append {
                 mailbox: mailbox.clone(),
                 flags: item.placement.flags.clone(),
@@ -799,14 +811,20 @@ pub fn queue_uploads(
                 id: ChangeId::generate(),
                 changes: Vec::new(),
             },
+            None,
             now,
-        )?;
+        )
+        .await?;
         waiting.push(raw);
         total.added += 1;
         if total.read % BATCH == 0 {
+            // A batch is a transaction of its own, so a long import is not one the writer waits on.
+            write.commit().await?;
+            write = store.write().await?;
             progress(&total);
         }
     }
+    write.commit().await?;
     progress(&total);
     Ok((account.id, total))
 }

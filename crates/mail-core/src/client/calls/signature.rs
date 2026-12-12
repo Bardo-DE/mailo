@@ -37,7 +37,9 @@ impl SignatureCalls<'_> {
         identity: IdentityId,
         purpose: SignatureUse,
     ) -> Result<Option<Signature>, CallError> {
-        crate::signature::default_for(self.0.store(), identity, purpose).await
+        let mut read = self.0.store().read().await?;
+        crate::signature::default_for(&mut read, identity, purpose)
+            .await
             .map_err(crate::client::CallError::from)
     }
 

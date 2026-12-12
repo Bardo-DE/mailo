@@ -6,18 +6,20 @@
 //! answered already. Reply and Forward both ask [`guard`] before they make a draft; nothing else
 //! decides.
 
-use crate::error::CoreError;
+use crate::error::Logged;
 use jiff::Timestamp;
-use mail_domain::Message;
+use mail_domain::{Message, RuleId};
 use mail_logic::arrival::DraftRequest;
 use mail_logic::own::Own;
-use mail_logic::rules::guard::{Occasion, Refusal, Sends, headers_allow, timely};
-use mail_store::SqliteStore;
+use mail_logic::rules::guard::{
+    Occasion, Refusal, Sends, headers_allow, reply_allowed, timely,
+};
+use mail_store::{Store, StoreError};
 
 /// Whether the rule behind `left` may send for `message`, and, for a Reply, that it has now
 /// answered the sender. The one function every automatic send goes through.
-pub fn guard(
-    store: &SqliteStore,
+pub async fn guard(
+    store: &Store,
     left: &DraftRequest,
     message: &Message,
     own: &Own,
@@ -34,13 +36,16 @@ pub fn guard(
         return Err(Refusal::NoSender);
     };
     let raw = crate::export::raw_message(store, message.id)
-        .or_else_none("a rule could not read a message");
+        .await
+        .or_log("a rule could not read a message")
+        .flatten();
     headers_allow(raw.as_deref(), &from.email, own, sends)?;
     if sends == Sends::Reply {
         let within = jiff::SignedDuration::from_hours(24 * i64::from(left.reply_days));
-        let free = store
-            .claim_reply(left.rule, &from.email, now, within)
-            .unwrap_or(false);
+        // A claim that cannot be made (said in the log) is a sender not free to be answered.
+        let free = claim_reply(store, left.rule, from.email.as_str(), now, within)
+            .await
+            .or_log_default("a reply could not be claimed");
         if !free {
             return Err(Refusal::Recently);
         }
@@ -48,20 +53,22 @@ pub fn guard(
     Ok(())
 }
 
-trait OrElseNone {
-    fn or_else_none(self, what: &str) -> Option<Vec<u8>>;
-}
-
-impl OrElseNone for Result<Option<Vec<u8>>, CoreError> {
-    fn or_else_none(self, what: &str) -> Option<Vec<u8>> {
-        match self {
-            Ok(raw) => raw,
-            Err(why) => {
-                log::warn!("{what}: {why}");
-                None
-            }
-        }
+/// Whether `rule` may answer `sender` now, at most once in `within`, and if so, that it has.
+async fn claim_reply(
+    store: &Store,
+    rule: RuleId,
+    sender: &str,
+    now: Timestamp,
+    within: jiff::SignedDuration,
+) -> Result<bool, StoreError> {
+    let mut write = store.write().await?;
+    let last = mail_store::rule::last_reply(&mut write, rule, sender).await?;
+    if !reply_allowed(last, now, within) {
+        return Ok(false);
     }
+    mail_store::rule::record_reply(&mut write, rule, sender, now).await?;
+    write.commit().await?;
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -69,11 +76,11 @@ mod tests {
     use super::*;
     use mail_domain::{ReadState, RuleAction};
 
-    #[test]
-    fn mail_a_rule_may_send_for_but_whose_bytes_are_not_here_is_not_sent_for() {
+    #[tokio::test]
+    async fn mail_a_rule_may_send_for_but_whose_bytes_are_not_here_is_not_sent_for() {
         use crate::support_tests::{at, message};
         use mail_domain::Star;
-        let store = mail_store::testing::in_memory();
+        let (_dir, store) = mail_store::testing::open().await;
         let now = at(10 * 86_400);
         let left = DraftRequest {
             message: mail_domain::MessageId::generate(),
@@ -93,7 +100,8 @@ mod tests {
                 &Own::default(),
                 Occasion::Asked,
                 now
-            ),
+            )
+            .await,
             Err(Refusal::NotHere)
         );
     }

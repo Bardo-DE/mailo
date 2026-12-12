@@ -32,10 +32,7 @@ impl EraseCalls<'_> {
         if policy.idle() {
             return Vec::new();
         }
-        let accounts = crate::Logged::or_log_default(
-            self.0.net().roster(),
-            "the accounts could not be read",
-        );
+        let accounts = crate::gather::acting_accounts_of(self.0.store()).await;
         crate::erase::sweep(self.0.store(), &accounts, policy, now).await
     }
 }

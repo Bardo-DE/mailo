@@ -7,7 +7,7 @@
 
 use crate::client::CallError;
 use mail_logic::editor::Person;
-use mail_store::{GroupId, PersonCard};
+use mail_store::contact::{Card, GroupId};
 
 /// Who a group stands for now.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -118,9 +118,9 @@ impl From<crate::contacts::people::PersonError> for PersonError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Added {
     /// A new card, for a sender nobody's card listed.
-    New(PersonCard),
+    New(Card),
     /// The card that already lists the sender, left as it was.
-    Already(PersonCard),
+    Already(Card),
 }
 
 impl From<crate::contacts::people::Added> for Added {

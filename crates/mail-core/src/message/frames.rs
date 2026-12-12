@@ -7,7 +7,7 @@
 //! which for `RemoteImages` is a read receipt nobody granted.
 //!
 //! Bounded by the size of the html it holds, least recently used out first. It is a `Mutex`, not
-//! a signal, so [`Frames::warm`] can fill it from an ordinary thread that nothing has to poll
+//! a signal, so [`Frames::warm`] can fill it from a task that nothing has to poll
 //! (a future spawned from a render is never polled). The cache is a value the front-end owns
 //! and hands to whoever renders, not a process global: two of them share nothing.
 
@@ -18,7 +18,7 @@ use mail_domain::mime::Parsed;
 use mail_domain::{Message, ThreadId};
 use mail_logic::frames::FRAME_WORDS;
 use mail_logic::reader::{FrameBody, Prefer, SanitizePolicy, Source, frame_of};
-use mail_store::{SqliteStore, Store};
+use mail_store::Store;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -28,30 +28,44 @@ use std::sync::{Arc, Mutex};
 /// or S/MIME opened the message to, when it has been opened). [`Frames::rendered`] remembers the
 /// answer; this is the work itself, for the cache to call and for a measurement that must not
 /// hit it.
-pub fn render(
-    store: &SqliteStore,
+pub async fn render(
+    store: &Store,
     message: &Message,
     policy: SanitizePolicy,
     prefer: Prefer,
     unsealed: &dyn Fn(&Message) -> Option<Parsed>,
 ) -> (FrameBody, Source) {
+    // The stored bytes are read only when nothing was opened and there are bytes to read.
+    let stored = if unsealed(message).is_none() {
+        parsed_body(store, message).await
+    } else {
+        None
+    };
+    let stored = std::cell::Cell::new(stored);
     frame_of(
         message,
         policy,
         prefer,
         &FRAME_WORDS,
         unsealed,
-        &|message| {
-            let raw = message.body.raw()?;
-            // A reader, not the writer: a sync's ingest holds the writer for a whole batch.
-            let bytes = store
-                .blobs()
-                .get(raw)
-                .or_log("a message's bytes could not be read")?;
-            // a message that does not parse has no frames
-            mail_domain::mime::parse(&bytes).ok()
-        },
+        &|_| stored.take(),
     )
+}
+
+/// The message's stored bytes, parsed; `None` when there are none or they do not parse.
+async fn parsed_body(store: &Store, message: &Message) -> Option<Parsed> {
+    let raw = message.body.raw()?;
+    // A reader, not the writer: a sync's ingest holds the writer for a whole batch.
+    let mut read = store
+        .read()
+        .await
+        .or_log("a message's bytes could not be read")?;
+    let bytes = mail_store::blob::get(&mut read, &raw)
+        .await
+        .or_log("a message's bytes could not be read")
+        .flatten()?;
+    // a message that does not parse has no frames
+    mail_domain::mime::parse(&bytes).ok()
 }
 
 /// How much rendered html to keep, in bytes. A long newsletter is a few hundred kilobytes.
@@ -189,13 +203,15 @@ impl Frames {
 
     /// What `message` renders to under `policy`, every time, past the cache. For a measurement
     /// that must not hit it.
-    pub fn uncached(
+    pub async fn uncached(
         &self,
-        store: &SqliteStore,
+        store: &Store,
         message: &Message,
         policy: SanitizePolicy,
     ) -> FrameBody {
-        render(store, message, policy, self.preferred(), &*self.unsealed).0
+        render(store, message, policy, self.preferred(), &*self.unsealed)
+            .await
+            .0
     }
 
     /// What `message` renders to under `policy`, from the cache when it has been rendered before.
@@ -203,14 +219,14 @@ impl Frames {
     /// A message with no body yet, or one opened to a body of its own by OpenPGP or S/MIME, is
     /// not cached: the first has nothing to key on and the second is a function of more than the
     /// blob.
-    pub fn rendered(
+    pub async fn rendered(
         &self,
-        store: &SqliteStore,
+        store: &Store,
         message: &Message,
         policy: SanitizePolicy,
     ) -> Arc<FrameBody> {
         let Some(key) = self.keyed(message, policy) else {
-            return Arc::new(self.uncached(store, message, policy));
+            return Arc::new(self.uncached(store, message, policy).await);
         };
         if let Some(had) = self.lock().get(key) {
             return had;
@@ -218,7 +234,7 @@ impl Frames {
         // Rendered outside the lock: a parse and a sanitize must not hold up a lookup. Kept only
         // when it was rendered from the blob: a seal opened since `keyed` looked would otherwise
         // leave plaintext under the blob's key, served once the key is locked again.
-        let (body, source) = render(store, message, policy, key.2, &*self.unsealed);
+        let (body, source) = render(store, message, policy, key.2, &*self.unsealed).await;
         let body = Arc::new(body);
         if source == Source::Stored {
             self.lock().put(key, Arc::clone(&body));
@@ -242,9 +258,9 @@ impl Frames {
     /// What `message` renders to under `policy`, if it can be had on this frame: from the cache,
     /// or rendered here while `room` still holds its raw size. `None` when it is to be rendered
     /// off the thread; it is then in `later`, unless it is already being rendered.
-    pub fn render_inline(
+    pub async fn render_inline(
         &self,
-        store: &SqliteStore,
+        store: &Store,
         message: &Message,
         policy: SanitizePolicy,
         room: &mut u64,
@@ -252,7 +268,7 @@ impl Frames {
         later: &mut Vec<(Message, SanitizePolicy)>,
     ) -> Option<Arc<FrameBody>> {
         let Some(key) = self.keyed(message, policy) else {
-            return Some(self.rendered(store, message, policy));
+            return Some(self.rendered(store, message, policy).await);
         };
         if let Some(had) = self.lock().get(key) {
             return Some(had);
@@ -260,13 +276,10 @@ impl Frames {
         if sent.is_going(&key) {
             return None;
         }
-        let size = store
-            .blobs()
-            .size(key.0)
-            .or_log_default("a picture's size could not be read");
+        let size = blob_size(store, &key.0).await;
         if size <= *room || sent.has_landed(&key) {
             *room = room.saturating_sub(size);
-            return Some(self.rendered(store, message, policy));
+            return Some(self.rendered(store, message, policy).await);
         }
         if !later
             .iter()
@@ -277,64 +290,97 @@ impl Frames {
         None
     }
 
-    /// Render the messages of `threads` into the cache on a thread of its own, in order, so that
+    /// Render the messages of `threads` into the cache on a task of its own, in order, so that
     /// opening any of them is a lookup.
     ///
-    /// A plain `std::thread`, not a task: it writes into a `Mutex` and needs nothing to poll it
-    /// and nothing to notice when it finishes, which is why it works whatever the window's event
-    /// loop is doing. Each call supersedes the one before: a selection that has moved on
-    /// abandons what it was warming between messages rather than finishing it. The store is read
-    /// on that thread too, so asking costs the caller nothing.
+    /// A task on `runtime` that writes into a `Mutex` and needs nothing to poll it and nothing
+    /// to notice when it finishes, which is why it works whatever the window's event loop is
+    /// doing. Each call supersedes the one before: a selection that has moved on abandons what
+    /// it was warming between messages rather than finishing it. The store is read on that task
+    /// too, so asking costs the caller nothing.
     pub fn warm(
         self: &Arc<Self>,
-        store: Arc<SqliteStore>,
+        runtime: &tokio::runtime::Handle,
+        store: Arc<Store>,
         threads: Vec<ThreadId>,
         policy: SanitizePolicy,
     ) {
         let generation = self.warming.fetch_add(1, Ordering::Relaxed) + 1;
         let frames = Arc::clone(self);
-        let current = move || frames.warming.load(Ordering::Relaxed) == generation;
-        let frames = Arc::clone(self);
-        // Warming is ahead of need: without the thread, a conversation is drawn when opened.
-        std::thread::Builder::new()
-            .name("reader-warm".to_owned())
-            .spawn(move || frames.warm_now(&store, &threads, policy, current))
-            .or_log("the reader could not start warming conversations");
+        let current = {
+            let frames = Arc::clone(self);
+            move || frames.warming.load(Ordering::Relaxed) == generation
+        };
+        // Warming is ahead of need: without the task, a conversation is drawn when opened.
+        runtime.spawn(async move { frames.warm_now(&store, &threads, policy, current).await });
     }
 
-    /// [`Frames::warm`]'s work, on the calling thread. `still_wanted` is asked before each
+    /// [`Frames::warm`]'s work, in the calling task. `still_wanted` is asked before each
     /// message.
-    pub fn warm_now(
+    pub async fn warm_now(
         &self,
-        store: &SqliteStore,
+        store: &Store,
         threads: &[ThreadId],
         policy: SanitizePolicy,
         still_wanted: impl Fn() -> bool,
     ) {
         for thread in threads {
-            let Some(loaded) = store
-                .thread(*thread)
-                .or_log("a conversation could not be read to warm it")
-            else {
+            let Some(loaded) = messages_of(store, *thread).await else {
                 continue;
             };
-            for id in &loaded.messages {
+            for message in loaded {
                 if !still_wanted() {
                     return;
                 }
-                let Some(message) = store
-                    .message(*id)
-                    .or_log("a message could not be read to warm it")
-                else {
-                    continue;
-                };
                 if self.peek(&message, policy).is_none() {
                     // Not a result: rendering is what fills the cache, and the frame is kept there.
-                    let _ = self.rendered(store, &message, policy);
+                    drop(self.rendered(store, &message, policy).await);
                 }
             }
         }
     }
+}
+
+/// How many bytes the blob `hash` is; none when that cannot be said.
+async fn blob_size(store: &Store, hash: &mail_domain::BlobHash) -> u64 {
+    // Read through a snapshot of its own: it is asked when a frame is drawn, and holds nothing.
+    let Some(mut read) = store
+        .read()
+        .await
+        .or_log("a picture's size could not be read")
+    else {
+        return 0;
+    };
+    mail_store::blob::size(&mut read, hash)
+        .await
+        .or_log("a picture's size could not be read")
+        .flatten()
+        // a blob that cannot be sized takes no room
+        .unwrap_or_default()
+}
+
+/// The messages of `thread`, oldest first, for warming; `None` when they cannot be read.
+async fn messages_of(store: &Store, thread: ThreadId) -> Option<Vec<Message>> {
+    let mut read = store
+        .read()
+        .await
+        .or_log("a conversation could not be read to warm it")?;
+    let loaded = crate::read::thread(&mut read, thread)
+        .await
+        .or_log("a conversation could not be read to warm it")
+        .flatten()?;
+    Some(
+        crate::read::each(loaded.messages, async |id| {
+            crate::read::message(&mut read, id)
+                .await
+                .or_log("a message could not be read to warm it")
+                .flatten()
+        })
+        .await
+        .into_iter()
+        .flatten()
+        .collect(),
+    )
 }
 
 #[cfg(test)]

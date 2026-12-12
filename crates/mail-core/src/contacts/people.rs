@@ -2,7 +2,7 @@
 //! it, and the edits a person makes — a new card, a card changed, a card forgotten, a sender
 //! added from their mail — and the photo the reader shows for a sender.
 //!
-//! A card is kept as vCard ([`PersonCard::vcard`]), and an edit is made onto the card as it is:
+//! A card is kept as vCard ([`Card::vcard`]), and an edit is made onto the card as it is:
 //! the fields the editor shows are replaced, and everything else on the card — a birthday, a
 //! property nothing here reads, an address's type — stays as it came. A synced card is marked
 //! edited, and the next sync of its book writes it back over the etag it came with; a synced card
@@ -15,13 +15,22 @@
 use crate::error::{CoreError, Logged};
 use mail_domain::filter::search_tokens;
 use mail_domain::pim::vcard::Details;
-use mail_domain::pim::vcard::{self, Card, apply, details_of};
-use mail_store::{CardId, Contact, GroupHome, Origin, PersonCard, Store, StoreError};
+use mail_domain::pim::vcard::{self, apply, details_of};
+use mail_store::contact::{self, Card, CardId, Contact, Edit, Home, Origin};
+use mail_store::{Reads, StoreError, Write};
 
-/// `card`, whose text is `vcard`, as the store keeps a person's card: listed by its display
-/// name, else its first address.
-pub(crate) fn person_card(card: &Card, vcard: String, id: CardId, home: GroupHome) -> PersonCard {
-    PersonCard::new(id, card.list_name(), card.addresses(), vcard, home)
+/// `card`, whose text is `vcard`, as the store keeps a person's card made here: listed by its
+/// display name, else its first address, and named by the `UID` its text gives.
+pub(crate) fn person_card(card: &vcard::Card, vcard: String, id: CardId, home: Home) -> Card {
+    Card {
+        id,
+        name: card.list_name(),
+        addresses: card.addresses(),
+        vcard,
+        uid: card.uid.clone(),
+        etag: None,
+        home,
+    }
 }
 
 /// Why a change to a card was not made.
@@ -53,7 +62,7 @@ impl From<StoreError> for PersonError {
 }
 
 /// The card's text, read.
-fn parsed(card: &PersonCard) -> Card {
+fn parsed(card: &Card) -> vcard::Card {
     vcard::parse(&card.vcard)
         .into_iter()
         .next()
@@ -62,14 +71,16 @@ fn parsed(card: &PersonCard) -> Card {
 }
 
 /// What `card` says, for the editor.
-pub fn details(card: &PersonCard) -> Details {
+pub fn details(card: &Card) -> Details {
     details_of(&parsed(card))
 }
 
 /// Every address of `details` checked, or the first that is not one.
 fn check(details: &Details) -> Result<(), PersonError> {
     for typed in &details.emails {
-        if !typed.trim().is_empty() && mail_store::contact::normalise(typed).is_none() {
+        if !typed.trim().is_empty()
+            && mail_logic::contact::learn::normalise(typed).is_none()
+        {
             return Err(PersonError::BadAddress(typed.trim().to_owned()));
         }
     }
@@ -82,57 +93,57 @@ fn check(details: &Details) -> Result<(), PersonError> {
 
 /// The origin a card's addresses have in the book: the user's for one made here, its book's for
 /// a synced one.
-fn origin_of(home: &GroupHome) -> Origin {
+fn origin_of(home: &Home) -> Origin {
     match home {
-        GroupHome::Local => Origin::Manual,
-        GroupHome::Book { url, .. } => Origin::Book(format!("carddav:{url}")),
+        Home::Local => Origin::Manual,
+        Home::Book { url, .. } => Origin::Book(format!("carddav:{url}")),
     }
 }
 
 /// Bring the book autocomplete ranks in step with `card`, which listed `before`: its addresses
 /// named as it is, and those it no longer lists let go of.
-fn follow(store: &dyn Store, card: &PersonCard, before: &[String]) -> Result<(), StoreError> {
+async fn follow(write: &mut Write, card: &Card, before: &[String]) -> Result<(), StoreError> {
     let origin = origin_of(&card.home);
     let name = parsed(card).display_name();
     for address in &card.addresses {
-        let theirs = store.contact(address)?;
+        let theirs = contact::get(write, address).await?;
         // Typed by the user: a synced card does not take the entry over.
         if origin != Origin::Manual && theirs.is_some_and(|c| c.origin == Origin::Manual) {
             continue;
         }
-        store.put_contact(address, name.as_deref(), &origin)?;
+        contact::put(write, address, name.as_deref(), &origin).await?;
     }
     for address in before.iter().filter(|a| !card.addresses.contains(a)) {
-        let_go(store, address)?;
+        let_go(write, address).await?;
     }
     Ok(())
 }
 
 /// Let go of `address`, which a card no longer lists: unless another card does, its entry goes
 /// back to the mail history that knew it, or away when nothing did.
-fn let_go(store: &dyn Store, address: &str) -> Result<(), StoreError> {
-    if store.card_of(address)?.is_some() {
+async fn let_go(write: &mut Write, address: &str) -> Result<(), StoreError> {
+    if contact::card_of(write, address).await?.is_some() {
         return Ok(());
     }
-    let Some(contact) = store.contact(address)? else {
+    let Some(held) = contact::get(write, address).await? else {
         return Ok(());
     };
-    if contact.origin == Origin::History {
+    if held.origin == Origin::History {
         return Ok(());
     }
-    if contact.written.count == 0 && contact.received.count == 0 {
-        store.delete_contact(address)?;
+    if held.written.count == 0 && held.received.count == 0 {
+        contact::remove(write, address).await?;
     } else {
-        store.put_contact(address, None, &Origin::History)?;
+        contact::put(write, address, None, &Origin::History).await?;
     }
     Ok(())
 }
 
 /// Every card, with a word of its name or an address beginning each word of `filter`, by name.
-pub fn listed(store: &dyn Store, filter: &str) -> Result<Vec<PersonCard>, CoreError> {
+pub async fn listed(reads: &mut impl Reads, filter: &str) -> Result<Vec<Card>, CoreError> {
     let wanted = search_tokens(filter);
-    Ok(store
-        .cards()?
+    Ok(contact::cards(reads)
+        .await?
         .into_iter()
         .filter(|card| {
             let words: Vec<String> = search_tokens(&card.name)
@@ -147,54 +158,53 @@ pub fn listed(store: &dyn Store, filter: &str) -> Result<Vec<PersonCard>, CoreEr
 }
 
 /// A new card made here, saying `details`.
-pub fn create(store: &dyn Store, details: &Details) -> Result<PersonCard, PersonError> {
+pub async fn create(write: &mut Write, details: &Details) -> Result<Card, PersonError> {
     check(details)?;
     let uid = format!("urn:uuid:{}", uuid::Uuid::new_v4());
     let card = apply(
-        Card {
+        vcard::Card {
             uid: Some(uid.clone()),
-            ..Card::new()
+            ..vcard::Card::new()
         },
         details,
     );
-    let person = person_card(
-        &card,
-        vcard::write(&card),
-        CardId::local(&uid),
-        GroupHome::Local,
-    );
-    store.put_card(&person)?;
-    follow(store, &person, &[])?;
+    let person = person_card(&card, vcard::write(&card), CardId::local(&uid), Home::Local);
+    contact::put_card(write, &person).await?;
+    follow(write, &person, &[]).await?;
     Ok(person)
 }
 
 /// The card `id`, changed to say `details`. A synced one is marked edited, so the next sync of
 /// its book writes it back.
-pub fn save(store: &dyn Store, id: &CardId, details: &Details) -> Result<PersonCard, PersonError> {
+pub async fn save(write: &mut Write, id: &CardId, details: &Details) -> Result<Card, PersonError> {
     check(details)?;
-    let held = store.card(id)?.ok_or(PersonError::Gone)?;
+    let held = contact::card(write, id).await?.ok_or(PersonError::Gone)?;
     let card = apply(parsed(&held), details);
-    let person = person_card(
-        &card,
-        vcard::write(&card),
-        id.clone(),
-        held.home.clone().edited(),
-    );
-    store.put_card(&person)?;
-    follow(store, &person, &held.addresses)?;
+    let person = Card {
+        // What the server last said of the card stays: the edit is sent over it.
+        etag: held.etag.clone(),
+        ..person_card(
+            &card,
+            vcard::write(&card),
+            id.clone(),
+            held.home.clone().marked(Edit::Edited),
+        )
+    };
+    contact::put_card(write, &person).await?;
+    follow(write, &person, &held.addresses).await?;
     Ok(person)
 }
 
 /// Forget a card made here, and let go of its addresses. A synced card is its address book's to
 /// delete.
-pub fn forget(store: &dyn Store, id: &CardId) -> Result<(), PersonError> {
-    let held = store.card(id)?.ok_or(PersonError::Gone)?;
-    if held.home != GroupHome::Local {
+pub async fn forget(write: &mut Write, id: &CardId) -> Result<(), PersonError> {
+    let held = contact::card(write, id).await?.ok_or(PersonError::Gone)?;
+    if held.home != Home::Local {
         return Err(PersonError::InBook { name: held.name });
     }
-    store.delete_card(id)?;
+    contact::remove_card(write, id).await?;
     for address in &held.addresses {
-        let_go(store, address)?;
+        let_go(write, address).await?;
     }
     Ok(())
 }
@@ -203,29 +213,33 @@ pub fn forget(store: &dyn Store, id: &CardId) -> Result<(), PersonError> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Added {
     /// A new card, for a sender nobody's card listed.
-    New(PersonCard),
+    New(Card),
     /// The card that already lists the sender, left as it was.
-    Already(PersonCard),
+    Already(Card),
 }
 
 /// A card for the sender of a message, `name` at `address`, unless a card lists them already.
 /// The name is the book's when the book has one, else the mail's.
-pub fn add_sender(store: &dyn Store, address: &str, name: &str) -> Result<Added, PersonError> {
-    if let Some(held) = store.card_of(address)? {
+pub async fn add_sender(
+    write: &mut Write,
+    address: &str,
+    name: &str,
+) -> Result<Added, PersonError> {
+    if let Some(held) = contact::card_of(write, address).await? {
         return Ok(Added::Already(held));
     }
-    let known = store
-        .contact(address)?
+    let known = contact::get(write, address)
+        .await?
         .and_then(|contact: Contact| contact.name);
     let name = known.as_deref().unwrap_or(name);
-    create(store, &Details::of(name, address)).map(Added::New)
+    create(write, &Details::of(name, address)).await.map(Added::New)
 }
 
 /// The photo to show for `address`: its card's, when it has one written into the card. A
 /// photo the card only links to is not fetched: that would tell its host the mail was read.
-pub fn photo_of(store: &dyn Store, address: &str) -> Option<String> {
-    let card = store
-        .card_of(address)
+pub async fn photo_of(reads: &mut impl Reads, address: &str) -> Option<String> {
+    let card = contact::card_of(reads, address)
+        .await
         .or_log("a sender's card could not be read")
         .flatten()?;
     parsed(&card)
@@ -236,7 +250,10 @@ pub fn photo_of(store: &dyn Store, address: &str) -> Option<String> {
 /// `card` as a person's card made here, for an import: its `UID` kept, or one given it, and a
 /// card imported before with that `UID` replaced. A card that says nothing — no name, no
 /// address — is not kept.
-pub(crate) fn import_card(store: &dyn Store, card: &Card) -> Result<bool, StoreError> {
+pub(crate) async fn import_card(
+    write: &mut Write,
+    card: &vcard::Card,
+) -> Result<bool, StoreError> {
     if card.display_name().is_none() && card.addresses().is_empty() {
         return Ok(false);
     }
@@ -247,15 +264,15 @@ pub(crate) fn import_card(store: &dyn Store, card: &Card) -> Result<bool, StoreE
         .clone();
     let id = CardId::local(&uid);
     // A re-import replaces its own card; the addresses it no longer lists are let go of.
-    let before = store
-        .card(&id)?
+    let before = contact::card(write, &id)
+        .await?
         .map(|held| held.addresses)
         // A card gone from the store lists no addresses.
         .unwrap_or_default();
-    let person = person_card(&card, vcard::write(&card), id, GroupHome::Local);
-    store.put_card(&person)?;
+    let person = person_card(&card, vcard::write(&card), id, Home::Local);
+    contact::put_card(write, &person).await?;
     for address in before.iter().filter(|a| !person.addresses.contains(a)) {
-        let_go(store, address)?;
+        let_go(write, address).await?;
     }
     Ok(true)
 }

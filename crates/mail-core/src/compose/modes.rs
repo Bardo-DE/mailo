@@ -8,7 +8,10 @@
 //! is no draft at all: the original goes again as it is, so there is nothing to edit.
 
 use super::enclosed::sent_bytes_of;
-use super::{answering, carried, identity_addressed, identity_of, quoted, quoting, save, signed};
+use super::{
+    answering, carried, committed, identity_addressed, identity_of, message_of, quoted, quoting,
+    save, signed,
+};
 use crate::compose::DraftError;
 use crate::error::{CoreError, Logged};
 use crate::message::MessageError;
@@ -18,7 +21,7 @@ use mail_domain::*;
 use mail_logic::compose::{Answer, Quote, Redirected};
 use mail_logic::editor::plain_to_flowed;
 use mail_logic::signature::Placement;
-use mail_store::{SqliteStore, Store};
+use mail_store::{Reads, Write};
 
 /// What an answer says: who it goes to, what it quotes of the original, and the `body` written
 /// above (or below) the quote.
@@ -30,8 +33,8 @@ pub struct Saying<'a> {
 }
 
 /// [`draft_answer_in`], with the attribution line written in this machine's zone.
-pub fn draft_answer(
-    store: &SqliteStore,
+pub async fn draft_answer(
+    write: &mut Write,
     message: MessageId,
     to: Answer,
     quote: Quote<'_>,
@@ -44,13 +47,14 @@ pub fn draft_answer(
         body: "",
     };
     draft_answer_in(
-        store,
+        write,
         message,
         saying,
         now,
         &jiff::tz::TimeZone::system(),
         placement,
     )
+    .await
 }
 
 /// Create and persist an answer to `message`: addressed `to`, `body` above the quote, `quote` of
@@ -63,8 +67,8 @@ pub fn draft_answer(
 /// [`super::draft_reply_in`] is this with [`Quote::Whole`]. A reply to the list is refused, with
 /// [`DraftError::NoListPost`], for a message that names no list address; one whose body has not
 /// been fetched cannot say, and is refused as not fetched.
-pub fn draft_answer_in(
-    store: &SqliteStore,
+pub async fn draft_answer_in(
+    write: &mut Write,
     message: MessageId,
     saying: Saying<'_>,
     now: Timestamp,
@@ -72,14 +76,15 @@ pub fn draft_answer_in(
     placement: Placement,
 ) -> Result<Draft, CoreError> {
     let Saying { to, quote, body } = saying;
-    let original = store.message(message)?;
-    let identity = identity_of(store, original.account.clone(), answering(store, &original))?;
-    let signature = signature::default_for(store, identity.id, SignatureUse::Replies)?;
+    let original = message_of(write, message).await?;
+    let answered = answering(write, &original).await;
+    let identity = identity_of(write, original.account.clone(), answered).await?;
+    let signature = signature::default_for(write, identity.id, SignatureUse::Replies).await?;
 
     let mut draft = match to {
         Answer::Scope(scope) => Draft::reply_to(&original, &identity, scope, now),
         Answer::List => {
-            let post = list_post(store, &original)?;
+            let post = list_post(write, &original).await?;
             // A reply in every other respect, its subject and threading among them: only who
             // reads it changes.
             let mut draft = Draft::reply_to(&original, &identity, ReplyScope::Sender, now);
@@ -91,8 +96,8 @@ pub fn draft_answer_in(
     };
     // `Draft::reply_to` drops the address it answers from; the account's other addresses are the
     // person too, and a reply-all from an alias would otherwise copy their own address on it.
-    let own = store
-        .identities(original.account.clone())
+    let own = mail_store::account::identities(write, &original.account)
+        .await
         .or_log_default("the account's identities could not be read");
     let mine = |a: &Address| own.iter().any(|i| i.from.email == a.email);
     draft.to.retain(|a| !mine(a));
@@ -109,7 +114,7 @@ pub fn draft_answer_in(
         Placement::AboveQuote => quote_under(&signed(body, signature.as_ref())),
         Placement::BelowQuote => signed(&quote_under(body), signature.as_ref()),
     });
-    save(store, &draft)?;
+    save(write, &draft).await?;
     Ok(draft)
 }
 
@@ -118,10 +123,14 @@ pub fn draft_answer_in(
 ///
 /// Reads the stored message's header block, which is where the field is: nothing keeps it in a
 /// column, for the reason [`crate::unsubscribe`] gives for its own list headers.
-pub fn list_post(store: &SqliteStore, message: &Message) -> Result<Vec<Address>, CoreError> {
+pub async fn list_post(
+    reads: &mut impl Reads,
+    message: &Message,
+) -> Result<Vec<Address>, CoreError> {
     // A `List-Post` that is no address is no way to post.
     let post = Address::all_in(
-        &crate::unsubscribe::list_of(store, message)?
+        &crate::unsubscribe::list_of(reads, message)
+            .await?
             .post_to
             .into_iter()
             .collect::<Vec<_>>(),
@@ -142,19 +151,19 @@ pub fn list_post(store: &SqliteStore, message: &Message) -> Result<Vec<Address>,
 ///
 /// It leaves from the address the original was from, when that is one of the account's own (Send
 /// Again of something sent), else from the one it reached, else the default.
-pub fn draft_again(
-    store: &SqliteStore,
+pub async fn draft_again(
+    write: &mut Write,
     message: MessageId,
     now: Timestamp,
 ) -> Result<Draft, CoreError> {
-    let original = store.message(message)?;
+    let original = message_of(write, message).await?;
     let account = original.account.clone();
-    let wanted =
-        identity_addressed(store, account.clone(), original.from.as_slice()).or_else(|| {
-            let reached: Vec<Address> = original.to.iter().chain(&original.cc).cloned().collect();
-            identity_addressed(store, account.clone(), &reached)
-        });
-    let identity = identity_of(store, account, wanted)?;
+    let reached: Vec<Address> = original.to.iter().chain(&original.cc).cloned().collect();
+    let wanted = match identity_addressed(write, account.clone(), original.from.as_slice()).await {
+        Some(sender) => Some(sender),
+        None => identity_addressed(write, account.clone(), &reached).await,
+    };
+    let identity = identity_of(write, account, wanted).await?;
 
     let mut draft = Draft::blank(&identity, now);
     draft.to = original.to.clone();
@@ -168,8 +177,8 @@ pub fn draft_again(
         // `Draft.text` is flowed text, however it was written.
         draft.text = plain_to_flowed(text);
     }
-    draft.attachments = carried(store, &original);
-    save(store, &draft)?;
+    draft.attachments = carried(write, &original).await;
+    save(write, &draft).await?;
     Ok(draft)
 }
 
@@ -185,35 +194,28 @@ pub fn draft_again(
 /// Refused, each with what to do instead, where it cannot go as it came: a body not downloaded,
 /// one rebuilt from its parts, and an account that sends through Microsoft Graph, which delivers
 /// to the people a message's headers name rather than to the envelope.
-pub fn redirect(
-    store: &SqliteStore,
+pub async fn redirect(
+    write: &mut Write,
     message: MessageId,
     to: &[Address],
     grace: jiff::SignedDuration,
     now: Timestamp,
 ) -> Result<Redirected, CoreError> {
-    let original = store.message(message)?;
+    let original = message_of(write, message).await?;
     let account = original.account.clone();
-    if crate::sync::local_accounts(store).contains(&account) {
+    let stored = mail_store::account::get(write, &account).await?;
+    if stored
+        .as_ref()
+        .is_some_and(|stored| !stored.plan.incoming.caps().has_server)
+    {
         return Err(crate::runtime::RuntimeError::NoServer("send from").into());
     }
-    // This account's plan alone: another's that will not read is no reason to refuse this.
-    let graph = store.list_accounts()?.into_iter().find(|stored| {
-        stored.id == account
-            && matches!(
-                &stored.plan,
-                Ok(AccountPlan {
-                    outgoing: Outgoing::Graph,
-                    ..
-                })
-            )
-    });
-    if let Some(stored) = graph {
+    if let Some(stored) = stored.filter(|stored| stored.plan.outgoing == Outgoing::Graph) {
         return Err(CoreError::from(DraftError::RedirectThroughGraph {
-            address: stored.address,
+            address: stored.plan.address,
         }));
     }
-    let bytes = sent_bytes_of(store, &original).map_err(|why| match why {
+    let bytes = sent_bytes_of(write, &original).await.map_err(|why| match why {
         CoreError::Message(MessageError::NotDownloaded) => {
             CoreError::from(MessageError::NotDownloaded)
         }
@@ -223,11 +225,8 @@ pub fn redirect(
         other => other,
     })?;
     let reached: Vec<Address> = original.to.iter().chain(&original.cc).cloned().collect();
-    let identity = identity_of(
-        store,
-        account.clone(),
-        identity_addressed(store, account.clone(), &reached),
-    )?;
+    let addressed = identity_addressed(write, account.clone(), &reached).await;
+    let identity = identity_of(write, account.clone(), addressed).await?;
     let id = DraftId::generate();
     let post = mail_domain::mime::resent(
         &bytes,
@@ -238,7 +237,7 @@ pub fn redirect(
             id,
         },
     )?;
-    let raw = store.blobs().put(&post.message)?;
+    let raw = mail_store::blob::put(write, &post.message).await?;
     // The entry's `next_attempt`: the outbox hands nothing out before it, so until then the
     // redirect can be withdrawn.
     let commit = super::freeze::unattached(
@@ -248,13 +247,7 @@ pub fn redirect(
         now + grace,
         super::freeze::Ids::generate(),
     );
-    match store.commit(&commit) {
-        Ok(_) => {}
-        Err(mail_store::StoreError::NotQueued) => {
-            return Err(CoreError::from(DraftError::NotQueued));
-        }
-        Err(other) => return Err(other.into()),
-    }
+    crate::write::commit(write, &commit).await.map_err(committed)?;
     Ok(Redirected {
         to: post.rcpt_to,
         account,
@@ -267,14 +260,19 @@ pub fn redirect(
 ///
 /// There is no draft behind it, and deleting a draft that is not there withdraws the entry keyed
 /// by that id all the same. One that was already sent is gone from the outbox and this does nothing.
-pub fn withdraw_redirect(store: &SqliteStore, redirected: &Redirected) -> Result<(), CoreError> {
-    store.apply(
-        redirected.account.clone(),
+pub async fn withdraw_redirect(
+    write: &mut Write,
+    redirected: &Redirected,
+) -> Result<(), CoreError> {
+    crate::write::apply(
+        write,
+        &redirected.account,
         &Patch {
             id: ChangeId::generate(),
             changes: vec![Change::DraftDelete(redirected.draft)],
         },
         redirected.at,
-    )?;
+    )
+    .await?;
     Ok(())
 }

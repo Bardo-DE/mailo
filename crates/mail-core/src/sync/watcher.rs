@@ -13,6 +13,7 @@ use crate::engine::schedule::{Change, End, Host, ListenCall, Local, Note, PassCa
 use crate::error::{CoreError, Logged};
 use crate::fetch::{Event, Trigger};
 use crate::mail::{Clock, Mail, SyncOps};
+use crate::runtime::pass::reading;
 use crate::runtime::wanted::Wanted;
 use jiff::Timestamp;
 use mail_domain::AccountId;
@@ -37,7 +38,7 @@ pub type Asked = watch::Receiver<u64>;
 /// the Sent copy a composer's reminder was waiting to join, and one may simply have come due.
 /// Only a watch that announces sweeps, so that a reminder coming back is said by whoever brings
 /// it back: a quiet watch leaves it to the window.
-pub fn told(end: &PassEnd, announce: Announce<'_>, at: Timestamp, tell: &dyn Fn(Watched)) {
+pub async fn told(end: &PassEnd, announce: Announce<'_>, at: Timestamp, tell: &dyn Fn(Watched)) {
     tell(Watched::Pass(end.clone()));
     let PassEnd::Finished(report) = end else {
         return;
@@ -58,13 +59,15 @@ pub fn told(end: &PassEnd, announce: Announce<'_>, at: Timestamp, tell: &dyn Fn(
         notifier,
         whom(),
         at,
-    ) {
+    )
+    .await
+    {
         tell(Watched::AnnounceFailed {
             address: report.address.clone(),
             why: why.to_string(),
         });
     }
-    if let Err(why) = crate::follow_up::sweep_and_announce(store, Some(notifier), at) {
+    if let Err(why) = crate::follow_up::sweep_and_announce(store, Some(notifier), at).await {
         tell(Watched::RemindersFailed {
             why: why.to_string(),
         });
@@ -181,7 +184,7 @@ impl SyncOps<'_> {
             clippy::let_underscore_must_use,
             reason = "the send fails only once the scheduler has stopped, and then nobody is left to tell"
         )]
-        let _ = tx.send(Note::Accounts(intervals(mail)));
+        let _ = tx.send(Note::Accounts(intervals(mail).await));
         tokio::select! {
             _ = scheduler.run(inbox, end) => {}
             () = answer(asked, mail, tx.clone()) => {}
@@ -190,7 +193,8 @@ impl SyncOps<'_> {
         let mut ends = std::mem::take(&mut *host.ends());
         // In the order the accounts are configured.
         Ok(mail
-            .roster()?
+            .roster()
+            .await?
             .iter()
             .filter_map(|account| ends.remove(&account.id))
             .collect())
@@ -199,9 +203,10 @@ impl SyncOps<'_> {
 
 /// Each account with a server and how often it wants a pass, as they are now. Accounts that
 /// cannot be read are none, and logged.
-fn intervals(mail: &Mail) -> Vec<(AccountId, std::time::Duration)> {
+async fn intervals(mail: &Mail) -> Vec<(AccountId, std::time::Duration)> {
     let accounts = mail
         .roster()
+        .await
         .or_log_default("the accounts could not be read");
     super::due::intervals(&accounts)
 }
@@ -213,7 +218,7 @@ fn intervals(mail: &Mail) -> Vec<(AccountId, std::time::Duration)> {
 pub async fn answer(asked: Option<Asked>, mail: &Mail, tx: UnboundedSender<Note>) {
     if let Some(mut asked) = asked {
         while asked.changed().await.is_ok() {
-            for (account, _) in intervals(mail) {
+            for (account, _) in intervals(mail).await {
                 #[expect(
                     clippy::let_underscore_must_use,
                     reason = "the send fails only once the scheduler has stopped, and then nobody is left to ask"
@@ -227,18 +232,19 @@ pub async fn answer(asked: Option<Asked>, mail: &Mail, tx: UnboundedSender<Note>
 
 /// When each account with a server last finished a pass, as the store has it, whichever process
 /// ran the pass. Accounts that cannot be read are none, and logged.
-pub fn finished(mail: &Mail) -> BTreeMap<AccountId, Option<Timestamp>> {
-    intervals(mail)
-        .into_iter()
-        .map(|(account, _)| {
-            let at = mail
-                .store()
-                .passes(account.clone())
-                .or_log_default("an account's last pass could not be read")
-                .finished;
-            (account, at)
+pub async fn finished(mail: &Mail) -> BTreeMap<AccountId, Option<Timestamp>> {
+    let mut finished = BTreeMap::new();
+    for (account, _) in intervals(mail).await {
+        let passes = reading(mail.store(), async |read| {
+            mail_store::account::passes(read, &account).await
         })
-        .collect()
+        .await
+        .or_log_default("an account's last pass could not be read")
+        // an account with no record has not finished a pass
+        .unwrap_or_default();
+        finished.insert(account, passes.finished);
+    }
+    finished
 }
 
 /// Tell the scheduler the accounts as they are now each time `accounts` moves. Never returns, as
@@ -249,15 +255,15 @@ pub fn finished(mail: &Mail) -> BTreeMap<AccountId, Option<Timestamp>> {
 /// again, and any other link takes no notice.
 pub async fn follow(accounts: Option<Asked>, mail: &Mail, tx: UnboundedSender<Note>) {
     if let Some(mut accounts) = accounts {
-        let mut seen = finished(mail);
+        let mut seen = finished(mail).await;
         while accounts.changed().await.is_ok() {
             // The send fails only once the scheduler has stopped, and then nobody is left to tell.
             #[expect(
                 clippy::let_underscore_must_use,
                 reason = "the send fails only once the scheduler has stopped, and then nobody is left to tell"
             )]
-            let _ = tx.send(Note::Accounts(intervals(mail)));
-            let now = finished(mail);
+            let _ = tx.send(Note::Accounts(intervals(mail).await));
+            let now = finished(mail).await;
             for (account, at) in &now {
                 if at.is_some() && seen.get(account) != Some(at) {
                     #[expect(
@@ -348,12 +354,15 @@ impl Host for Watching {
         Daemon::Absent
     }
 
-    fn pushers(&self) -> Vec<AccountId> {
-        let accounts = self
-            .mail
-            .roster()
-            .or_log_default("the accounts could not be read");
-        live::pushing(self.mail.store(), &accounts)
+    fn pushers(&self) -> Local<'_, Vec<AccountId>> {
+        Box::pin(async move {
+            let accounts = self
+                .mail
+                .roster()
+                .await
+                .or_log_default("the accounts could not be read");
+            live::pushing(self.mail.store(), &accounts).await
+        })
     }
 
     fn folder_in_flight(&self, _: &AccountId) -> bool {
@@ -399,7 +408,7 @@ impl Host for Watching {
                             },
                             None => Announce::Quietly,
                         };
-                        told(end, announce, started, &*self.tell);
+                        told(end, announce, started, &*self.tell).await;
                         self.ends().insert(end.account(), end.clone());
                     }
                 }
@@ -433,14 +442,14 @@ impl Host for Watching {
 mod tests {
     use super::*;
     use crate::support_tests::{account, caps};
-    use mail_store::SqliteStore;
+    use mail_store::Store;
     use tokio_util::sync::CancellationToken;
 
     use mail_domain::*;
 
     /// A store with one IMAP account, which is what a pass can be asked of.
-    fn store() -> SqliteStore {
-        let store = mail_store::testing::in_memory();
+    async fn store() -> (tempfile::TempDir, Store) {
+        let (dir, store) = mail_store::testing::open().await;
         let plan = AccountPlan {
             address: "ada@example.test".to_owned(),
             incoming: Incoming::Imap(Endpoint {
@@ -459,9 +468,20 @@ mod tests {
             watch: WatchMode::Idle,
             ..caps()
         };
-        mail_store::testing::seed_account_plan(&store, account(), "ada@example.test", &plan, None);
-        mail_store::testing::seed_caps(&store, account(), &caps, caps.observed_at).unwrap();
-        store
+        let mut write = store.write().await.unwrap();
+        mail_store::account::put(
+            &mut write,
+            &mail_store::account::NewAccount {
+                id: &account(),
+                plan: &plan,
+                caps: Some(&caps),
+                at: caps.observed_at,
+            },
+        )
+        .await
+        .unwrap();
+        write.commit().await.unwrap();
+        (dir, store)
     }
 
     /// A pass that panics is a failed pass the scheduler backs off from, not the end of the watch.
@@ -478,17 +498,11 @@ mod tests {
     }
 
     /// A watch that runs for days follows the junk filter's setting from its next pass.
-    #[test]
-    fn each_pass_runs_over_the_junk_policy_as_it_is_set_then() {
+    #[tokio::test]
+    async fn each_pass_runs_over_the_junk_policy_as_it_is_set_then() {
         use mail_logic::junk::Filtering;
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
-        let mail = Mail::new(
-            std::sync::Arc::new(mail_store::testing::in_memory()),
-            runtime.handle().clone(),
-        );
+        let (_dir, store) = mail_store::testing::open().await;
+        let mail = Mail::new(std::sync::Arc::new(store), tokio::runtime::Handle::current());
         let now = Arc::new(Mutex::new(Policy::default()));
         let junk = {
             let now = now.clone();
@@ -518,17 +532,11 @@ mod tests {
 
     /// A pass is a future that can be spawned: `Send`, so that a scheduler holding it can be a
     /// task. Never polled; the check is that it compiles.
-    #[test]
-    fn a_pass_can_be_sent_to_another_thread() {
+    #[tokio::test]
+    async fn a_pass_can_be_sent_to_another_thread() {
         fn sendable<T: Send>(_: T) {}
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
-        let mail = Mail::new(
-            std::sync::Arc::new(mail_store::testing::in_memory()),
-            runtime.handle().clone(),
-        );
+        let (_dir, store) = mail_store::testing::open().await;
+        let mail = Mail::new(std::sync::Arc::new(store), tokio::runtime::Handle::current());
         let ops = mail.sync();
         sendable(ops.run(Hooks::default()));
         let host = Watching {
@@ -555,8 +563,9 @@ mod tests {
     /// the watch's own scheduler.
     #[tokio::test]
     async fn an_ask_at_the_door_starts_a_pass_of_every_account() {
+        let (_dir, store) = store().await;
         let mail = Mail::new(
-            std::sync::Arc::new(store()),
+            std::sync::Arc::new(store),
             tokio::runtime::Handle::current(),
         );
         let (asks, asked) = tokio::sync::watch::channel(0u64);
@@ -589,7 +598,8 @@ mod tests {
     /// in: the pass that window finished is in the store, and the watch's link is told so.
     #[tokio::test]
     async fn a_pass_finished_elsewhere_is_a_sign_in_here() {
-        let store = std::sync::Arc::new(store());
+        let (_dir, store) = store().await;
+        let store = std::sync::Arc::new(store);
         let mail = Mail::new(store.clone(), tokio::runtime::Handle::current());
         let (moves, accounts) = tokio::sync::watch::channel(0u64);
         let (tx, mut notes) = tokio::sync::mpsc::unbounded_channel();
@@ -609,9 +619,11 @@ mod tests {
         assert!(matches!(next!(), Some(Note::Accounts(_))));
         assert!(notes.try_recv().is_err(), "a sign-in nobody made");
 
-        store
-            .pass_finished(account(), crate::support_tests::now())
+        let mut write = store.write().await.unwrap();
+        mail_store::account::pass_finished(&mut write, &account(), crate::support_tests::now())
+            .await
             .unwrap();
+        write.commit().await.unwrap();
         moves.send_modify(|n| *n += 1);
         assert!(matches!(next!(), Some(Note::Accounts(_))));
         match next!() {
@@ -627,16 +639,10 @@ mod tests {
 
     /// The window's `Wanted` is the watch's: what the window asks first, and claims, is seen by
     /// the passes the watch runs, which a default would not show them.
-    #[test]
-    fn the_watch_hands_its_passes_the_windows_wanted() {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
-        let mail = Mail::new(
-            std::sync::Arc::new(mail_store::testing::in_memory()),
-            runtime.handle().clone(),
-        );
+    #[tokio::test]
+    async fn the_watch_hands_its_passes_the_windows_wanted() {
+        let (_dir, store) = mail_store::testing::open().await;
+        let mail = Mail::new(std::sync::Arc::new(store), tokio::runtime::Handle::current());
         let window = Wanted::default();
         let host = Watching {
             mail: mail.clone(),

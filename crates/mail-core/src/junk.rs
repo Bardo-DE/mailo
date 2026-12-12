@@ -7,27 +7,27 @@
 //! window's Spam and Not Spam call ([`crate::act::perform`]).
 
 use crate::error::CoreError;
-use mail_domain::Message;
-use mail_logic::junk::words;
-use mail_store::SqliteStore;
-use mail_store::junk::{Judged, Learned};
+use mail_domain::{Judged, Message};
+use mail_logic::junk::{Learned, words};
+use mail_store::Write;
 
 /// Learn `messages` as junk or not: the window's Spam and Not Spam. Each is counted once, and
 /// one learned the other way before is taken back first.
-pub fn learn(
-    store: &SqliteStore,
+pub async fn learn(
+    write: &mut Write,
     messages: &[Message],
     judged: Judged,
 ) -> Result<usize, CoreError> {
-    let mut learned = 0;
-    for message in messages {
-        let said =
-            store.junk_learn(message.account.clone(), message.id, &words(message), judged)?;
-        if said != Learned::Unchanged {
-            learned += 1;
-        }
-    }
-    Ok(learned)
+    let said = crate::read::each(messages, async |message| {
+        mail_store::junk::learn(write, &message.account, message.id, &words(message), judged).await
+    })
+    .await;
+    Ok(said
+        .into_iter()
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .filter(|said| *said != Learned::Unchanged)
+        .count())
 }
 
 #[cfg(test)]

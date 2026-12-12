@@ -30,7 +30,7 @@ use mail_logic::accounts::Accounts;
 use mail_proto::sieve::{
     Active, Places, SieveJob, SieveOutcome, Takeover, Unmappable, compile, endpoint,
 };
-use mail_store::{SqliteStore, Store};
+use mail_store::{Reads, Store, StoreError};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -181,7 +181,7 @@ impl crate::mail::RuleOps<'_> {
         let mail = self.0;
         run_vacation(
             mail.store(),
-            &mail.roster()?,
+            &mail.roster().await?,
             mail.vault(),
             command,
             &mail.saved_clients(),
@@ -195,7 +195,7 @@ impl crate::mail::RuleOps<'_> {
         let mail = self.0;
         run_sieve(
             mail.store(),
-            &mail.roster()?,
+            &mail.roster().await?,
             &mail.vault(),
             command,
             &mail.saved_clients(),
@@ -219,9 +219,31 @@ impl crate::mail::RuleOps<'_> {
     }
 }
 
+/// The reply kept for the account, read in a snapshot of its own.
+async fn vacation_of(
+    store: &Store,
+    account: &mail_domain::AccountId,
+) -> Result<Option<Vacation>, StoreError> {
+    let mut read = store.read().await?;
+    mail_store::rule::vacation(&mut read, account).await
+}
+
+/// The reply the account keeps, or none, written in a transaction of its own.
+async fn keep_vacation(
+    store: &Store,
+    account: &mail_domain::AccountId,
+    vacation: Option<&Vacation>,
+    now: Timestamp,
+) -> Result<(), StoreError> {
+    let mut write = store.write().await?;
+    mail_store::rule::put_vacation(&mut write, account, vacation, now).await?;
+    write.commit().await?;
+    Ok(())
+}
+
 /// A vacation command over `store`, signing in through `secrets`.
 pub async fn run_vacation(
-    store: &Arc<SqliteStore>,
+    store: &Arc<Store>,
     accounts: &Accounts,
     secrets: crate::secrets::Vault,
     command: &VacationCmd,
@@ -232,8 +254,8 @@ pub async fn run_vacation(
         VacationCmd::Show { account } => {
             let account = super::pick(accounts, account.as_deref())?;
             Ok(VacationDone::Show {
-                vacation: store
-                    .vacation(account.id)?
+                vacation: vacation_of(store, &account.id)
+                    .await?
                     .map(|v| kept(&account.address, v, now)),
                 address: account.address,
             })
@@ -272,15 +294,15 @@ pub async fn run_vacation(
                 return Err(CoreError::from(RuleError::EndBeforeStart));
             }
             let vacation = vacation_for(&account, subject, &body, *days, during);
-            store.put_vacation(account.id.clone(), Some(&vacation), now)?;
+            keep_vacation(store, &account.id, Some(&vacation), now).await?;
             let kept = kept(&account.address, vacation, now);
             let pushed = put_away(store, secrets, &account, saved, now).await;
             Ok(VacationDone::On { kept, pushed })
         }
         VacationCmd::Off { account } => {
             let account = super::pick(accounts, account.as_deref())?;
-            let had = store.vacation(account.id.clone())?.is_some();
-            store.put_vacation(account.id.clone(), None, now)?;
+            let had = vacation_of(store, &account.id).await?.is_some();
+            keep_vacation(store, &account.id, None, now).await?;
             // Off says nothing to a server that was never told: a reply set elsewhere stays.
             let pushed = if off_reaches_server(had, away_server(&account.plan).is_ok()) {
                 Some(put_away(store, secrets, &account, saved, now).await)
@@ -298,7 +320,7 @@ pub async fn run_vacation(
 /// Put the account's kept reply where its server keeps one, saying so either way: in its Sieve
 /// script with the rules, or set where a JMAP or Graph server keeps it ([`set_away`]).
 pub async fn put_away(
-    store: &Arc<SqliteStore>,
+    store: &Arc<Store>,
     secrets: crate::secrets::Vault,
     account: &mail_logic::accounts::Configured,
     saved: &ClientRegistry,
@@ -355,11 +377,11 @@ fn not_set(e: RuntimeError) -> CoreError {
 
 /// Make the account's `VacationResponse` the reply kept here, or switch it off when none is.
 async fn set_jmap(
-    store: &Arc<SqliteStore>,
+    store: &Arc<Store>,
     secrets: crate::secrets::Vault,
     account: &mail_logic::accounts::Configured,
 ) -> Result<(), CoreError> {
-    let vacation = store.vacation(account.id.clone())?;
+    let vacation = vacation_of(store, &account.id).await?;
     let mut engine = crate::runtime::JmapEngine::new(
         account.id.clone(),
         account.plan.clone(),
@@ -374,13 +396,13 @@ async fn set_jmap(
 
 /// Make the mailbox's automatic replies the reply kept here, or switch them off when none is.
 async fn set_graph(
-    store: &SqliteStore,
+    store: &Store,
     secrets: &crate::secrets::Vault,
     account: &mail_logic::accounts::Configured,
     saved: &ClientRegistry,
     now: Timestamp,
 ) -> Result<(), CoreError> {
-    let vacation = store.vacation(account.id.clone())?;
+    let vacation = vacation_of(store, &account.id).await?;
     crate::runtime::graph::replies::set(
         account.id.clone(),
         &account.plan,
@@ -395,7 +417,7 @@ async fn set_graph(
 
 /// Push after a change, saying so either way: kept here is not the same as running there.
 async fn push_now(
-    store: &SqliteStore,
+    store: &Store,
     secrets: &crate::secrets::Vault,
     account: &mail_logic::accounts::Configured,
     takeover: Takeover,
@@ -421,7 +443,7 @@ fn kept(address: &str, vacation: Vacation, now: Timestamp) -> KeptVacation {
 
 /// A sieve command over `store`, signing in through `secrets`.
 pub async fn run_sieve(
-    store: &SqliteStore,
+    store: &Store,
     accounts: &Accounts,
     secrets: &crate::secrets::Vault,
     command: &SieveCmd,
@@ -483,7 +505,7 @@ async fn auth(
 /// sign-in, returning what the server did rather than words about it: the window says it its
 /// own way. What a sieve push runs, over the secret store it is given.
 pub async fn pushed(
-    store: &SqliteStore,
+    store: &Store,
     secrets: &crate::secrets::Vault,
     account: &mail_logic::accounts::Configured,
     takeover: Takeover,
@@ -496,8 +518,13 @@ pub async fn pushed(
             why,
         })
     })?;
-    let rules = store.rules(account.id.clone())?;
-    let vacation = scripted_vacation(store, account)?;
+    let (rules, vacation) = {
+        let mut read = store.read().await?;
+        (
+            mail_store::rule::list(&mut read, &account.id).await?,
+            scripted_vacation(&mut read, account).await?,
+        )
+    };
     let places = Places::from_caps(&account.caps);
     let auth = auth(account, secrets, saved, now).await?;
     let cancel = CancellationToken::new();
@@ -519,18 +546,18 @@ pub async fn pushed(
 
 /// The reply the account's Sieve script carries: the kept one, unless the server keeps the reply
 /// elsewhere ([`away_server`]), where a second copy in the script would answer twice.
-fn scripted_vacation(
-    store: &SqliteStore,
+async fn scripted_vacation(
+    reads: &mut impl Reads,
     account: &mail_logic::accounts::Configured,
-) -> Result<Option<Vacation>, CoreError> {
+) -> Result<Option<Vacation>, StoreError> {
     if away_server(&account.plan) != Ok(AwayServer::Sieve) {
         return Ok(None);
     }
-    Ok(store.vacation(account.id.clone())?)
+    mail_store::rule::vacation(reads, &account.id).await
 }
 
 async fn status(
-    store: &SqliteStore,
+    store: &Store,
     secrets: &crate::secrets::Vault,
     account: &mail_logic::accounts::Configured,
     saved: &ClientRegistry,
@@ -560,8 +587,13 @@ async fn status(
             active: script.active == Active::Yes,
         })
         .collect();
-    let rules = store.rules(account.id.clone())?;
-    let vacation = scripted_vacation(store, account)?;
+    let (rules, vacation) = {
+        let mut read = store.read().await?;
+        (
+            mail_store::rule::list(&mut read, &account.id).await?,
+            scripted_vacation(&mut read, account).await?,
+        )
+    };
     let compiled = compile(
         &rules,
         vacation.as_ref(),

@@ -6,7 +6,7 @@
 //! it and kept nowhere.
 
 use super::{SmimeError, epoch_changed};
-use crate::pgp::keys::identity_for;
+use crate::pgp::keys::first_identity;
 use crate::runtime::crypto::to_domain;
 use crate::runtime::reading;
 use email_crypto::smime::{self, Certificate, Identity};
@@ -15,37 +15,45 @@ use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::*;
 use mail_logic::protection::WithSecret;
-use mail_store::{SqliteStore, Store};
+use mail_store::key::smime as certs;
+use mail_store::{Reads, Store, StoreError, Write};
 
 /// The user's own current certificate for `address`: one whose private key the keyring holds and
 /// that is valid at `now`, best first.
-pub fn own_cert(
-    store: &SqliteStore,
+pub async fn own_cert(
+    store: &Store,
     address: &str,
     now: Timestamp,
 ) -> Result<Option<SmimeCert>, SmimeError> {
-    Ok(store
-        .smime_certs_for(address)?
+    Ok(own_cert_of(&mut store.read().await?, address, now).await?)
+}
+
+/// [`own_cert`], read in the transaction the caller holds.
+pub(crate) async fn own_cert_of(
+    reads: &mut impl Reads,
+    address: &str,
+    now: Timestamp,
+) -> Result<Option<SmimeCert>, StoreError> {
+    Ok(certs::for_address(reads, address)
+        .await?
         .into_iter()
         .find(|c| c.secret == SecretHeld::Held && c.current_at(now)))
 }
 
 /// The certificate to encrypt to for `address` at `now`: the best of its certificates that is
 /// current and that mail can be encrypted to.
-pub fn cert_for(
-    store: &SqliteStore,
+pub async fn cert_for(
+    reads: &mut impl Reads,
     address: &str,
     now: Timestamp,
 ) -> Result<Option<(SmimeCert, Certificate)>, SmimeError> {
-    for record in store.smime_certs_for(address)? {
-        let Ok(cert) = Certificate::from_der(&record.der, &reading::crypto()) else {
-            continue;
-        };
-        if record.current_at(now) && cert.can_encrypt() {
-            return Ok(Some((record, cert)));
-        }
-    }
-    Ok(None)
+    Ok(certs::for_address(reads, address)
+        .await?
+        .into_iter()
+        .find_map(|record| {
+            let cert = Certificate::from_der(&record.der, &reading::crypto()).ok()?;
+            (record.current_at(now) && cert.can_encrypt()).then_some((record, cert))
+        }))
 }
 
 /// What importing a file kept.
@@ -60,45 +68,52 @@ pub struct Imported {
 ///
 /// An identity whose certificate names none of the user's addresses is refused rather than
 /// kept: there is no identity it could sign for.
-pub fn import(
-    store: &SqliteStore,
+pub async fn import(
+    store: &Store,
     secrets: &crate::secrets::Vault,
     bytes: &[u8],
     password: &dyn Fn() -> Option<String>,
     now: Timestamp,
 ) -> Result<Vec<Imported>, SmimeError> {
-    if let Ok(certs) = smime::read_certs(bytes, &reading::crypto())
-        && !certs.is_empty()
-    {
-        let mut out = Vec::new();
-        for cert in &certs {
-            let kept = store.put_smime_cert(to_domain::smime_cert(
-                cert,
-                &[],
-                CertSource::Imported,
-                now,
-            ))?;
-            out.push(Imported { cert: kept });
+    let mut write = store.write().await?;
+    let read = smime::read_certs(bytes, &reading::crypto())
+        .ok()
+        // Bytes that are no certificates may be a PKCS#12 identity, tried below.
+        .filter(|certs| !certs.is_empty());
+    let imported = match read {
+        Some(read) => {
+            crate::read::each(&read, async |cert| {
+                let record = to_domain::smime_cert(cert, &[], CertSource::Imported, now);
+                Ok::<_, SmimeError>(Imported {
+                    cert: certs::put(&mut write, record).await?,
+                })
+            })
+            .await
+            .into_iter()
+            .collect::<Result<Vec<_>, _>>()?
         }
-        epoch_changed();
-        return Ok(out);
-    }
-    let password = zeroize::Zeroizing::new(password().ok_or(SmimeError::NoPassword)?);
-    let identity = smime::Identity::from_pkcs12(bytes, password.as_str(), &reading::crypto())?;
-    Ok(vec![import_identity(store, secrets, &identity, now)?])
+        None => {
+            let password = zeroize::Zeroizing::new(password().ok_or(SmimeError::NoPassword)?);
+            let identity =
+                smime::Identity::from_pkcs12(bytes, password.as_str(), &reading::crypto())?;
+            vec![import_identity(&mut write, secrets, &identity, now).await?]
+        }
+    };
+    write.commit().await?;
+    epoch_changed();
+    Ok(imported)
 }
 
 /// Keep `identity`: its private key in the keyring, its certificate and chain in the store.
-pub fn import_identity(
-    store: &SqliteStore,
+pub async fn import_identity(
+    write: &mut Write,
     secrets: &crate::secrets::Vault,
     identity: &Identity,
     now: Timestamp,
 ) -> Result<Imported, SmimeError> {
     let emails = identity.cert().emails();
-    let owner = emails
-        .iter()
-        .find_map(|email| identity_for(store, email))
+    let owner = first_identity(write, &emails)
+        .await
         .ok_or_else(|| SmimeError::NotYours {
             fingerprint: identity.cert().fingerprint(),
             addresses: emails.clone(),
@@ -108,30 +123,32 @@ pub fn import_identity(
     let mut record =
         to_domain::smime_cert(identity.cert(), identity.chain(), CertSource::Identity, now);
     record.secret = SecretHeld::Held;
-    let kept = store.put_smime_cert(record)?;
+    let kept = certs::put(write, record).await?;
     // The issuers are certificates too, and a later message signed under them needs them to
     // build its chain even when it does not carry them.
-    for issuer in identity.chain() {
-        store.put_smime_cert(to_domain::smime_cert(
-            issuer,
-            &[],
-            CertSource::Imported,
-            now,
-        ))?;
-    }
-    epoch_changed();
+    crate::read::each(identity.chain(), async |issuer| {
+        certs::put(
+            write,
+            to_domain::smime_cert(issuer, &[], CertSource::Imported, now),
+        )
+        .await
+    })
+    .await
+    .into_iter()
+    .collect::<Result<Vec<_>, _>>()?;
     Ok(Imported { cert: kept })
 }
 
 /// A certificate named by its fingerprint, or by an address it is for.
-pub fn find(store: &SqliteStore, named: &str) -> Result<SmimeCert, SmimeError> {
+pub async fn find(store: &Store, named: &str) -> Result<SmimeCert, SmimeError> {
+    let mut read = store.read().await?;
     if let Ok(fingerprint) = parse_cert_fingerprint(named) {
-        return store
-            .smime_cert(fingerprint)?
+        return certs::get(&mut read, fingerprint)
+            .await?
             .ok_or_else(|| SmimeError::NoCert(named.to_owned()));
     }
-    store
-        .smime_certs_for(named)?
+    certs::for_address(&mut read, named)
+        .await?
         .into_iter()
         .next()
         .ok_or_else(|| SmimeError::NoCert(named.to_owned()))
@@ -143,67 +160,73 @@ pub fn export(cert: &SmimeCert) -> Result<String, SmimeError> {
 }
 
 /// Trust a certificate as an anchor of the user's own, or take that back.
-pub fn trust(
-    store: &SqliteStore,
+pub async fn trust(
+    store: &Store,
     fingerprint: smime::Fingerprint,
     trust: KeyTrust,
 ) -> Result<(), SmimeError> {
-    store.set_smime_trust(fingerprint, trust)?;
+    let mut write = store.write().await?;
+    certs::set_trust(&mut write, fingerprint, trust).await?;
+    write.commit().await?;
     epoch_changed();
     Ok(())
 }
 
 /// Forget a certificate: its row, and — when confirmed — its private key in the keyring.
-pub fn delete(
-    store: &SqliteStore,
+pub async fn delete(
+    store: &Store,
     secrets: &crate::secrets::Vault,
     cert: &SmimeCert,
     with_secret: WithSecret,
 ) -> Result<(), SmimeError> {
+    let mut write = store.write().await?;
     if cert.secret == SecretHeld::Held {
         if with_secret == WithSecret::Refuse {
             return Err(SmimeError::SecretWouldBeLost(cert.fingerprint));
         }
-        crate::runtime::smime::forget_private_key(
-            secrets,
-            account_of(store, cert),
-            cert.fingerprint,
-        )?;
+        let account = account_of(&mut write, cert).await;
+        crate::runtime::smime::forget_private_key(secrets, account, cert.fingerprint)?;
     }
-    store.delete_smime_cert(cert.fingerprint)?;
+    certs::remove(&mut write, cert.fingerprint).await?;
+    write.commit().await?;
     epoch_changed();
     Ok(())
 }
 
 /// Put back a certificate [`delete`] forgot, as it was: its trust and where it came from kept.
 /// The undo of deleting one with no private key; a private key, once forgotten, is gone.
-pub fn restore(store: &SqliteStore, cert: &SmimeCert) -> Result<(), SmimeError> {
-    store.put_smime_cert(SmimeCert {
-        secret: SecretHeld::Absent,
-        ..cert.clone()
-    })?;
+pub async fn restore(store: &Store, cert: &SmimeCert) -> Result<(), SmimeError> {
+    let mut write = store.write().await?;
+    certs::put(
+        &mut write,
+        SmimeCert {
+            secret: SecretHeld::Absent,
+            ..cert.clone()
+        },
+    )
+    .await?;
+    write.commit().await?;
     epoch_changed();
     Ok(())
 }
 
 /// The account a private key was kept for: that of an identity with an address on the
 /// certificate. Only a label — the keyring entry is named by the fingerprint alone.
-fn account_of(store: &SqliteStore, cert: &SmimeCert) -> AccountId {
-    cert.emails
-        .iter()
-        .find_map(|email| identity_for(store, email))
+async fn account_of(reads: &mut impl Reads, cert: &SmimeCert) -> AccountId {
+    first_identity(reads, &cert.emails)
+        .await
         .map_or(account_id_from_uuid(uuid::Uuid::nil()), |i| i.account)
 }
 
 /// The user's identity for `record`: its private key from the keyring, its certificate and its
 /// chain.
-pub(crate) fn identity_of(
-    store: &SqliteStore,
+pub(crate) async fn identity_of(
+    reads: &mut impl Reads,
     secrets: &crate::secrets::Vault,
     record: &SmimeCert,
 ) -> Result<Identity, SmimeError> {
-    let key =
-        crate::runtime::smime::private_key(secrets, account_of(store, record), record.fingerprint)?;
+    let account = account_of(reads, record).await;
+    let key = crate::runtime::smime::private_key(secrets, account, record.fingerprint)?;
     let cert = Certificate::from_der(&record.der, &reading::crypto())?;
     let chain = record
         .chain

@@ -2,7 +2,7 @@
 //! named as a test file so the checks over the program's source pass it by.
 
 use mail_domain::*;
-use mail_store::{MemoryStore, SqliteStore, Store};
+use mail_store::{Store, Write};
 
 pub use mail_domain::testing::{account, at, listed as summary, now};
 
@@ -55,18 +55,33 @@ pub fn with_password(secrets: &crate::secrets::Vault, password: &str) {
         .unwrap();
 }
 
-pub fn remember(store: &MemoryStore, n: u128, subject: &str, body: &str, secs: i64) {
-    let message = message(n, subject, body, secs, ReadState::Read, Star::Unstarred);
-    store
-        .apply(
-            account(),
-            &Patch {
-                id: ChangeId::generate(),
-                changes: vec![Change::MessageUpsert(Box::new(message))],
-            },
-            jiff::Timestamp::now(),
-        )
-        .expect("memory apply");
+/// Message `n` in `store`, with `body` kept as its raw bytes, committed.
+pub async fn remember(store: &Store, n: u128, subject: &str, body: &str, secs: i64) {
+    let mut write = store.write().await.expect("a write");
+    remember_in(&mut write, n, subject, body, secs).await;
+    write.commit().await.expect("commit");
+}
+
+/// Message `n` in the transaction `write`, with `body` kept as its raw bytes.
+async fn remember_in(write: &mut Write, n: u128, subject: &str, body: &str, secs: i64) {
+    let raw = mail_store::blob::put(write, body.as_bytes())
+        .await
+        .expect("blob");
+    let mut message = message(n, subject, body, secs, ReadState::Read, Star::Unstarred);
+    if let Body::Present { raw: slot, .. } = &mut message.body {
+        *slot = raw;
+    }
+    crate::write::apply(
+        write,
+        &account(),
+        &Patch {
+            id: ChangeId::generate(),
+            changes: vec![Change::MessageUpsert(Box::new(message))],
+        },
+        jiff::Timestamp::now(),
+    )
+    .await
+    .expect("apply");
 }
 
 pub fn message(
@@ -108,36 +123,17 @@ pub fn message(
     }
 }
 
-/// A sqlite store with one account, so `mailo search` and [`crate::search::run`] see the same
-/// rows.
-pub fn sqlite_with(rows: &[(&str, &str, i64)]) -> SqliteStore {
-    let store = mail_store::testing::in_memory();
-    mail_store::testing::seed_account(&store, account(), "me@example.test");
+/// A store with one account and a message for each of `rows` (subject, body, seconds), so
+/// `mailo search` and `mail_logic::search::run` see the same rows. Keep the directory alive.
+pub async fn sqlite_with(rows: &[(&str, &str, i64)]) -> (tempfile::TempDir, Store) {
+    let (dir, store) = mail_store::testing::open().await;
+    mail_store::testing::add(&store, &account(), "me@example.test").await;
+    let mut write = store.write().await.expect("a write");
     for (i, (subject, body, secs)) in rows.iter().enumerate() {
-        let raw = store.blobs().put(body.as_bytes()).expect("blob");
-        let mut message = message(
-            i as u128,
-            subject,
-            body,
-            *secs,
-            ReadState::Read,
-            Star::Unstarred,
-        );
-        if let Body::Present { raw: slot, .. } = &mut message.body {
-            *slot = raw;
-        }
-        store
-            .apply(
-                account(),
-                &Patch {
-                    id: ChangeId::generate(),
-                    changes: vec![Change::MessageUpsert(Box::new(message))],
-                },
-                jiff::Timestamp::now(),
-            )
-            .expect("sqlite apply");
+        remember_in(&mut write, i as u128, subject, body, *secs).await;
     }
-    store
+    write.commit().await.expect("commit");
+    (dir, store)
 }
 
 /// Wait for `work` on a current-thread runtime of its own.

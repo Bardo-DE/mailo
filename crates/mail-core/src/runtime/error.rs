@@ -18,6 +18,9 @@ pub enum RuntimeError {
     Proto(#[from] mail_proto::ProtoError),
     #[error("store: {0}")]
     Store(#[from] mail_store::StoreError),
+    /// An ingest was written in part: what it did write is kept ([`crate::write::ChunkError`]).
+    #[error("store: {0}")]
+    Ingest(#[from] crate::write::ChunkError),
     #[error("composing: {0}")]
     Compose(#[from] mail_domain::mime::MimeError),
     #[error("cryptography: {0}")]
@@ -150,6 +153,7 @@ impl Retryable for RuntimeError {
             // limiting.
             RuntimeError::Proto(e) => proto_retry(e),
             RuntimeError::Store(e) => e.retry(),
+            RuntimeError::Ingest(e) => e.source.retry(),
             // Missing is a sign-in to ask for; a locked keyring is a wait (`SecretTrouble`).
             RuntimeError::Credential(e) => e.retry(),
             RuntimeError::Unusable(_) => Retry::NeedsReauth,

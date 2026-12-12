@@ -2,6 +2,7 @@
 
 use crate::client::CallError;
 use crate::client::Client;
+use crate::error::Logged;
 use crate::client::files::Source;
 use jiff::Timestamp;
 use mail_domain::AccountId;
@@ -40,6 +41,15 @@ impl Transfer<'_> {
 
     /// `crate::transfer::upload_folders`.
     pub async fn upload_folders(&self) -> Vec<Upload> {
-        crate::transfer::upload_folders(self.0.store())
+        let Some(mut read) = self
+            .0
+            .store()
+            .read()
+            .await
+            .or_log("the store could not be read for the folders to upload into")
+        else {
+            return Vec::new();
+        };
+        crate::transfer::upload_folders(&mut read).await
     }
 }

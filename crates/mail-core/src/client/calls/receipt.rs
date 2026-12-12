@@ -25,7 +25,9 @@ impl Receipt<'_> {
         answer: ReceiptAnswer,
         now: Timestamp,
     ) -> Result<Settled, CallError> {
-        crate::receipt::answer(self.0.store(), message, answer, now).await
-            .map_err(crate::client::CallError::from)
+        let mut write = self.0.store().write().await?;
+        let settled = crate::receipt::answer(&mut write, message, answer, now).await?;
+        write.commit().await?;
+        Ok(settled)
     }
 }

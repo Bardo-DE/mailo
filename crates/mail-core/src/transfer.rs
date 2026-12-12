@@ -16,7 +16,7 @@ use crate::import::{self, Source};
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_logic::transfer::{Destination, Imported};
-use mail_store::{SqliteStore, Store};
+use mail_store::{Reads, Store, account, folder};
 use std::ffi::OsStr;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -95,41 +95,42 @@ pub fn look(path: &Path) -> Seen {
 /// them, accounts oldest first. POP3 has no folders to upload into, and local folders are a place
 /// to import into, not an account to upload to. A plan that does not read is taken for IMAP, as
 /// the window takes it, so its tile still has folders to name.
-pub fn upload_folders(store: &SqliteStore) -> Vec<Upload> {
-    let mut out = Vec::new();
-    for account in store
-        .list_accounts()
+pub async fn upload_folders(reads: &mut impl Reads) -> Vec<Upload> {
+    let accounts: Vec<_> = account::list(reads)
+        .await
         .or_log_default("the accounts could not be read")
-    {
-        let imap = match &account.plan {
-            Ok(plan) => plan.incoming.caps().writes_mailboxes,
-            Err(_) => true,
-        };
-        if !imap {
-            continue;
-        }
-        let mut folders: Vec<String> = store
-            .folders(account.id.clone())
+        .into_iter()
+        .filter(|account| account.plan.incoming.caps().writes_mailboxes)
+        .collect();
+    crate::read::each(accounts, async |account| {
+        let mut folders: Vec<String> = folder::list(reads, &account.id)
+            .await
             .or_log_default("an account's folders could not be read")
             .into_iter()
-            .map(|folder| folder.path)
+            .map(|stored| stored.folder.path)
             .collect();
         folders.sort();
-        out.extend(folders.into_iter().map(|folder| Upload {
-            account: account.id.clone(),
-            address: account.address.clone(),
-            folder,
-        }));
-    }
-    out
+        folders
+            .into_iter()
+            .map(|folder| Upload {
+                account: account.id.clone(),
+                address: account.plan.address.clone(),
+                folder,
+            })
+            .collect::<Vec<_>>()
+    })
+    .await
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 /// Import `source` into `into`: kept in local folders, or queued for a folder's upload. Returns
 /// what was imported, and the account whose outbox now holds uploads, if any.
 ///
 /// Nothing leaves here; sending the uploads is a sync's.
-pub fn import_into(
-    store: &SqliteStore,
+pub async fn import_into(
+    store: &Store,
     accounts: &mail_logic::accounts::Accounts,
     source: &Source,
     into: &Destination,
@@ -137,10 +138,14 @@ pub fn import_into(
     progress: &mut dyn FnMut(&Imported),
 ) -> Result<(Imported, Option<AccountId>), CoreError> {
     match into {
-        Destination::Local => Ok((import::into_local(store, source, now, progress)?, None)),
+        Destination::Local => Ok((
+            import::into_local(store, source, now, progress).await?,
+            None,
+        )),
         Destination::Mailbox { account, folder } => {
             let (queued, total) =
-                import::queue_uploads(store, accounts, account, folder, source, now, progress)?;
+                import::queue_uploads(store, accounts, account, folder, source, now, progress)
+                    .await?;
             Ok((total, Some(queued)))
         }
     }
@@ -174,12 +179,12 @@ fn slug(query: &str) -> String {
 }
 
 /// How many messages `query` means, or why it means none.
-pub fn selection_size(
-    store: &SqliteStore,
+pub async fn selection_size(
+    store: &Store,
     query: &str,
     now: Timestamp,
 ) -> Result<usize, CoreError> {
-    Ok(export::select(store, query, now)?.len())
+    Ok(export::select(store, query, now).await?.len())
 }
 
 /// Why mail could not be exported or imported as asked.
@@ -245,7 +250,7 @@ mod tests {
     use crate::import::Maildir;
     use crate::support_tests::now;
     use mail_domain::id::new_account_id;
-    use mail_domain::{AccountPlan, Folder, Holds, Subscription, presets};
+    use mail_domain::{AccountPlan, presets};
 
     #[test]
     fn a_typed_path_starts_at_home_with_a_tilde() {
@@ -339,12 +344,23 @@ mod tests {
         );
     }
 
-    #[test]
-    fn imported_mail_can_go_to_an_imap_accounts_folders_and_not_a_pop3_accounts() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = SqliteStore::in_memory(dir.path().join("blobs")).unwrap();
-        let add = |id: AccountId, plan: &AccountPlan| {
-            mail_store::testing::seed_account_plan(&store, id, &plan.address, plan, Some(now()));
+    #[tokio::test]
+    async fn imported_mail_can_go_to_an_imap_accounts_folders_and_not_a_pop3_accounts() {
+        let (_dir, store) = mail_store::testing::open().await;
+        let add = async |id: &AccountId, plan: &AccountPlan| {
+            let mut write = store.write().await.unwrap();
+            mail_store::account::put(
+                &mut write,
+                &mail_store::account::NewAccount {
+                    id,
+                    plan,
+                    caps: None,
+                    at: now(),
+                },
+            )
+            .await
+            .unwrap();
+            write.commit().await.unwrap();
         };
         let imap = new_account_id();
         let manual = presets::Manual {
@@ -361,9 +377,10 @@ mod tests {
             login: None,
         };
         add(
-            imap.clone(),
+            &imap,
             &presets::manual("me@nowhere.example", &manual, now()).plan,
-        );
+        )
+        .await;
         let pop = presets::ManualPop3 {
             pop3: mail_domain::Endpoint {
                 host: "pop.nowhere.example".to_owned(),
@@ -378,29 +395,24 @@ mod tests {
             login: None,
         };
         add(
-            new_account_id(),
+            &new_account_id(),
             &presets::manual_pop3("pop@nowhere.example", &pop).plan,
-        );
-        let folder = |path: &str| Folder {
-            account: imap.clone(),
-            path: path.to_owned(),
-            delimiter: Some('/'),
-            special: None,
-            subscription: Subscription::Subscribed,
-            holds: Holds::Mail,
-        };
-        store
-            .put_folders(imap.clone(), vec![folder("INBOX"), folder("Archive/2023")])
-            .unwrap();
+        )
+        .await;
+        mail_store::testing::folders(&store, &imap, &["INBOX", "Archive/2023"]).await;
         let upload = |path: &str| Upload {
             account: imap.clone(),
             address: "me@nowhere.example".to_owned(),
             folder: path.to_owned(),
         };
         let wanted = vec![upload("Archive/2023"), upload("INBOX")];
-        assert_eq!(upload_folders(&store), wanted);
+        let uploads = async || {
+            let mut read = store.read().await.unwrap();
+            upload_folders(&mut read).await
+        };
+        assert_eq!(uploads().await, wanted);
         // Local folders are somewhere to import into, never an account to upload to.
-        crate::account::local(&store, now()).unwrap();
-        assert_eq!(upload_folders(&store), wanted);
+        crate::account::local(&store, now()).await.unwrap();
+        assert_eq!(uploads().await, wanted);
     }
 }

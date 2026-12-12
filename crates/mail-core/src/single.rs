@@ -3,7 +3,7 @@
 //!
 //! Each message is a row of its own, with its own sender, subject and date. Which messages a
 //! place lists this way is one rule, decided here and not in the window: the messages of the
-//! conversations the place lists ([`mail_store::SqliteStore::messages_listed`]) that the place's
+//! conversations the place lists ([`mail_store::message::page`]) that the place's
 //! filter also fits on their own ([`alone`], [`fits`]). So the inbox lists the messages in the
 //! inbox and not the replies sent from it, and an unread view the unread messages and not the
 //! read ones beside them, by the same filter, compiled the same way, as the conversations it
@@ -19,7 +19,10 @@ use jiff::Timestamp;
 use mail_domain::{
     Filter, MatchCtx, Message, MessageId, Page, PageReq, Placed, Query, ThreadSummary,
 };
-use mail_store::{MessageRow, SqliteStore, Store};
+use mail_domain::Property;
+use mail_store::message::{self, MessageOrder};
+use mail_store::thread::{Place, Scope};
+use mail_store::{Reads, contact};
 
 /// One message, as a list of single messages shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,46 +83,54 @@ fn names_folder(filter: &Filter) -> bool {
 /// A page of the messages `query` lists one to a row, ordered by `query.sort` read off each
 /// message. The store reads the messages of the listed conversations; those the filter does not
 /// fit on their own are passed over, and the store asked again past them, until the page is
-/// full or nothing is left.
-pub fn listed(
-    store: &SqliteStore,
+/// full or nothing is left. One snapshot serves every ask.
+pub async fn listed(
+    reads: &mut impl Reads,
     query: &Query,
     now: Timestamp,
 ) -> Result<Page<Single>, CoreError> {
     let limit = query.page.limit;
     let folders = names_folder(&query.filter);
-    let vips: Vec<mail_domain::EmailAddress> = store
-        .vips()?
+    let vips: Vec<mail_domain::EmailAddress> = contact::vips(reads)
+        .await?
         .iter()
         // Text that is no address names no mailbox: it can match or reach nobody, so it is left out.
         .filter_map(|vip| vip.address.parse().ok())
         .collect();
+    let scope = scope_of(&query.filter);
+    let order = order_of(query.sort.property);
     let mut after = query.page.after.clone();
     let mut items: Vec<Single> = Vec::new();
     loop {
-        let asked = Query {
-            filter: query.filter.clone(),
-            sort: query.sort,
-            page: PageReq {
-                after: after.clone(),
-                limit: limit.saturating_add(1),
-            },
+        let asked = PageReq {
+            after: after.clone(),
+            limit: limit.saturating_add(1),
         };
-        let page = store.messages_listed(&asked, now)?;
-        for MessageRow {
-            message,
-            conversation,
-            at,
-        } in page.items
-        {
+        let page = message::page(
+            reads,
+            &query.filter,
+            &scope,
+            now,
+            order,
+            query.sort.dir,
+            &asked,
+        )
+        .await?;
+        let conversations = crate::read::summaries(
+            reads,
+            page.items.iter().map(|row| row.thread.clone()).collect(),
+        )
+        .await?;
+        for (row, conversation) in page.items.into_iter().zip(conversations) {
+            let message = Message::from(row.message);
             let summary = alone(&message, &conversation);
             let placed = if folders {
-                store.placed(message.id)?
+                crate::read::placed(reads, message.id).await?
             } else {
                 Vec::new()
             };
             if !fits(&query.filter, &summary, &message, &placed, &vips, now) {
-                after = Some(at);
+                after = Some(row.at);
                 continue;
             }
             if items.len() == limit as usize {
@@ -130,11 +141,35 @@ pub fn listed(
                 message: message.id,
                 summary,
             });
-            after = Some(at);
+            after = Some(row.at);
         }
         if page.next.is_none() {
             return Ok(Page { items, next: None });
         }
+    }
+}
+
+/// The place `filter` starts in: the conversations a list of messages is drawn from.
+fn scope_of(filter: &Filter) -> Scope {
+    let start = mail_logic::query::start_of(filter);
+    Scope {
+        account: start.account.cloned(),
+        place: match start.place {
+            mail_logic::query::Place::Everywhere => Place::Everywhere,
+            mail_logic::query::Place::Role(role) => Place::Role(role),
+            mail_logic::query::Place::Label(label) => Place::Label(label),
+        },
+    }
+}
+
+/// The order that sorts by `property`, for those a list of messages offers; the others list by
+/// date.
+fn order_of(property: Property) -> MessageOrder {
+    match property {
+        Property::Subject => MessageOrder::Subject,
+        Property::From | Property::Sender => MessageOrder::Sender,
+        Property::Size => MessageOrder::Size,
+        _ => MessageOrder::Date,
     }
 }
 

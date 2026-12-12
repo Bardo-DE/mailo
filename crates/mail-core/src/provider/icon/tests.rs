@@ -344,11 +344,9 @@ fn names(dir: &Path) -> Vec<String> {
     got
 }
 
-#[test]
-fn configured_accounts_contribute_their_provider_once() {
-    let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
-    let store =
-        mail_store::SqliteStore::in_memory(dir.path()).unwrap_or_else(|err| panic!("{err}"));
+#[tokio::test]
+async fn configured_accounts_contribute_their_provider_once() {
+    let (_dir, store) = mail_store::testing::open().await;
     for (n, (address, host)) in [
         ("a@gmail.com", "imap.gmail.com"),
         ("b@gmail.com", "imap.gmail.com"),
@@ -375,22 +373,31 @@ fn configured_accounts_contribute_their_provider_once() {
             },
             identities: Vec::new(),
         };
-        mail_store::testing::seed_account_plan(
-            &store,
-            mail_domain::id::new_account_id(),
-            address,
-            &plan,
-            Some(
-                jiff::civil::date(2026, 1, n as i8 + 1)
-                    .at(0, 0, 0, 0)
-                    .to_zoned(jiff::tz::TimeZone::UTC)
-                    .unwrap()
-                    .timestamp(),
-            ),
-        );
+        let id = mail_domain::id::new_account_id();
+        let created = jiff::civil::date(2026, 1, n as i8 + 1)
+            .at(0, 0, 0, 0)
+            .to_zoned(jiff::tz::TimeZone::UTC)
+            .unwrap()
+            .timestamp();
+        let mut write = store.write().await.unwrap();
+        mail_store::account::put(
+            &mut write,
+            &mail_store::account::NewAccount {
+                id: &id,
+                plan: &plan,
+                caps: None,
+                at: created,
+            },
+        )
+        .await
+        .unwrap();
+        write.commit().await.unwrap();
     }
+    let mut read = store.read().await.unwrap();
     assert_eq!(
-        providers_of(&store).unwrap_or_else(|err| panic!("{err}")),
+        providers_of(&mut read)
+            .await
+            .unwrap_or_else(|err| panic!("{err}")),
         vec![Provider::Google, Provider::Fastmail]
     );
 }

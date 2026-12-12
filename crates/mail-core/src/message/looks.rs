@@ -5,8 +5,8 @@
 //! S/MIME made of it ([`seal`](super::seal)).
 //!
 //! Each of these is in the stored raw message, so finding it out reads a blob, and sometimes
-//! decrypts. They run on a blocking thread, for a message the reader has open and nowhere else,
-//! and the answer is kept per message and body, so a body arriving asks again and one message's
+//! decrypts. They are asked for a message the reader has open and nowhere else, off the frame
+//! that draws, and the answer is kept per message and body, so a body arriving asks again and one message's
 //! answer is never given for another. A message whose body is not here has no answer: fetching
 //! it to find out would be a POP3 `RETR`, which marks it read.
 //!
@@ -23,7 +23,7 @@ use mail_domain::*;
 use mail_logic::looks::{Bodies, Invited, Read, Receipt};
 use mail_logic::recent::Recent;
 use mail_logic::unsubscribe::{Offer, offer_of};
-use mail_store::{SqliteStore, Store};
+use mail_store::{Reads, Store};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -60,13 +60,13 @@ pub struct Looks {
 /// The code in `message` as the store holds it: its subject, and its plain text or the text of
 /// its HTML. A message whose body is not here is read by its subject alone; one whose stored
 /// bytes cannot be read, likewise.
-fn code_of_message(store: &SqliteStore, message: &Message) -> Option<String> {
+async fn code_of_message(reads: &mut impl Reads, message: &Message) -> Option<String> {
     let body = match (message.body.text(), message.body.raw()) {
         (Some(text), _) => Some(text.to_owned()),
-        (None, Some(raw)) => store
-            .blobs()
-            .get(raw)
+        (None, Some(raw)) => mail_store::blob::get(reads, &raw)
+            .await
             .or_log("a message's text could not be read for its code")
+            .flatten()
             .and_then(|bytes| mail_domain::mime::parse::readable_text(&bytes)),
         (None, None) => None,
     };
@@ -78,6 +78,20 @@ fn code_of_message(store: &SqliteStore, message: &Message) -> Option<String> {
 /// ever a whole answer.
 pub(super) fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
     lock.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A snapshot to look through, or `None` after saying why there is none: an answer that could
+/// not be looked for is not kept.
+async fn snapshot(store: &Store) -> Option<mail_store::Read> {
+    store
+        .read()
+        .await
+        .or_log("the stored mail could not be read to look at a message")
+}
+
+/// The message `id`, or `None` after saying why there is none.
+async fn message_of(reads: &mut impl Reads, id: MessageId, doing: &str) -> Option<Message> {
+    crate::read::message(reads, id).await.or_log(doing).flatten()
 }
 
 impl std::fmt::Debug for Looks {
@@ -131,10 +145,9 @@ impl Looks {
     }
 
     /// [`checks_cached`](Self::checks_cached), else read from the stored bytes and remembered.
-    /// Blocking: run it on a blocking thread.
-    pub fn checks(
+    pub async fn checks(
         &self,
-        store: &SqliteStore,
+        store: &Store,
         message: MessageId,
         raw: BlobHash,
     ) -> Option<AuthenticationResults> {
@@ -142,10 +155,17 @@ impl Looks {
             return had;
         }
         self.count(Read::Checks);
-        let results = store
-            .message(message)
-            .or_log("a message could not be read for its sender's checks")
-            .and_then(|message| crate::auth::results_of(store, &message));
+        let mut read = snapshot(store).await?;
+        let results = match message_of(
+            &mut read,
+            message,
+            "a message could not be read for its sender's checks",
+        )
+        .await
+        {
+            Some(message) => crate::auth::results_of(&mut read, &message).await,
+            None => None,
+        };
         held(&self.checks).put(message, (raw, results.clone()));
         results
     }
@@ -164,38 +184,41 @@ impl Looks {
     }
 
     /// [`invite_cached`](Self::invite_cached), else read from the store and remembered. `None`
-    /// when the message carries no invitation, or only its headers are here. This reads a blob:
-    /// run it on a blocking thread, for a message the reader has open.
-    pub fn invite(
+    /// when the message carries no invitation, or only its headers are here. This reads a blob,
+    /// for a message the reader has open.
+    pub async fn invite(
         &self,
-        store: &SqliteStore,
+        store: &Store,
         message: MessageId,
         body: Option<BlobHash>,
     ) -> Option<Invited> {
         if let Some(had) = self.invite_cached(message, body) {
             return had;
         }
-        let invited = self.read_invite(store, message);
+        let mut read = snapshot(store).await?;
+        let invited = self.read_invite(&mut read, message).await;
         held(&self.invites).put(message, (body, invited.clone()));
         invited
     }
 
     /// The invitation as the store holds it now, kept under the body the message has: for after
     /// an answer, so the reader shows what the store now holds.
-    pub fn invite_again(&self, store: &SqliteStore, message: MessageId) -> Option<Invited> {
-        let invited = self.read_invite(store, message);
-        if let Ok(stored) = store.message(message) {
+    pub async fn invite_again(&self, store: &Store, message: MessageId) -> Option<Invited> {
+        let mut read = snapshot(store).await?;
+        let invited = self.read_invite(&mut read, message).await;
+        if let Some(stored) = message_of(&mut read, message, "a message could not be read").await {
             held(&self.invites).put(message, (stored.body.raw(), invited.clone()));
         }
         invited
     }
 
-    fn read_invite(&self, store: &SqliteStore, message: MessageId) -> Option<Invited> {
+    async fn read_invite(&self, reads: &mut impl Reads, message: MessageId) -> Option<Invited> {
         self.count(Read::Invite);
-        let stored = store
-            .message(message)
-            .or_log("a message could not be read")?;
-        match crate::invite::state(store, &stored).or_log("an invitation could not be read")? {
+        let stored = message_of(reads, message, "a message could not be read").await?;
+        match crate::invite::state(reads, &stored)
+            .await
+            .or_log("an invitation could not be read")?
+        {
             InviteState::Shown { invite, answered } => Some(Invited { invite, answered }),
             InviteState::NotInvite | InviteState::Unknown => None,
         }
@@ -216,11 +239,10 @@ impl Looks {
 
     /// [`code_cached`](Self::code_cached), else read from the store and remembered. A message
     /// whose body is not here is read by its subject alone, and asked again when its body
-    /// arrives. This may read a blob: run it on a blocking thread, for a message the reader has
-    /// open.
-    pub fn code(
+    /// arrives. This may read a blob, for a message the reader has open.
+    pub async fn code(
         &self,
-        store: &SqliteStore,
+        store: &Store,
         message: MessageId,
         body: Option<BlobHash>,
     ) -> Option<String> {
@@ -228,10 +250,17 @@ impl Looks {
             return had;
         }
         self.count(Read::Code);
-        let code = store
-            .message(message)
-            .or_log("a message could not be read for its code")
-            .and_then(|stored| code_of_message(store, &stored));
+        let mut read = snapshot(store).await?;
+        let code = match message_of(
+            &mut read,
+            message,
+            "a message could not be read for its code",
+        )
+        .await
+        {
+            Some(stored) => code_of_message(&mut read, &stored).await,
+            None => None,
+        };
         held(&self.codes).put(message, (body, code.clone()));
         code
     }
@@ -251,40 +280,46 @@ impl Looks {
     }
 
     /// [`receipts_cached`](Self::receipts_cached), else read for each message and remembered.
-    /// Blocking: run it on a blocking thread.
-    pub fn receipts(
+    pub async fn receipts(
         &self,
-        store: &SqliteStore,
+        store: &Store,
         key: &[(MessageId, Option<BlobHash>)],
     ) -> Vec<Receipt> {
         if let Some(had) = self.receipts_cached(key) {
             return had;
         }
-        key.iter()
-            .filter_map(|(message, body)| {
-                let standing = self.read_receipt(store, *message);
-                held(&self.receipts).put(*message, (*body, standing.clone()));
-                standing
-            })
-            .collect()
+        let Some(mut read) = snapshot(store).await else {
+            return Vec::new();
+        };
+        crate::read::each(key, async |(message, body)| {
+            let standing = self.read_receipt(&mut read, *message).await;
+            held(&self.receipts).put(*message, (*body, standing.clone()));
+            standing
+        })
+        .await
+        .into_iter()
+        .flatten()
+        .collect()
     }
 
     /// The standing as the store holds it now, kept under the body the message has: for after an
     /// answer, so the bar settles without reading the store again.
-    pub fn receipt_again(&self, store: &SqliteStore, message: MessageId) {
-        if let Ok(stored) = store.message(message) {
-            let standing = self.read_receipt(store, message);
+    pub async fn receipt_again(&self, store: &Store, message: MessageId) {
+        let Some(mut read) = snapshot(store).await else {
+            return;
+        };
+        if let Some(stored) = message_of(&mut read, message, "a message could not be read").await {
+            let standing = self.read_receipt(&mut read, message).await;
             held(&self.receipts).put(message, (stored.body.raw(), standing));
         }
     }
 
-    fn read_receipt(&self, store: &SqliteStore, message: MessageId) -> Option<Receipt> {
+    async fn read_receipt(&self, reads: &mut impl Reads, message: MessageId) -> Option<Receipt> {
         self.count(Read::Receipt);
-        let stored = store
-            .message(message)
-            .or_log("a message could not be read")?;
-        let state =
-            crate::receipt::state(store, &stored).or_log("a read receipt could not be read")?;
+        let stored = message_of(reads, message, "a message could not be read").await?;
+        let state = crate::receipt::state(reads, &stored)
+            .await
+            .or_log("a read receipt could not be read")?;
         let sender = stored
             .from
             .as_ref()
@@ -313,13 +348,13 @@ impl Looks {
     }
 
     /// [`offer_cached`](Self::offer_cached), else read from the stored mail and remembered. This
-    /// reads a blob: run it on a blocking thread, for the thread the reader has open, and never
-    /// from the list's rows.
-    pub fn offer(&self, store: &SqliteStore, thread: ThreadId, key: &Bodies) -> Option<Offer> {
+    /// reads a blob, for the thread the reader has open, and never from the list's rows.
+    pub async fn offer(&self, store: &Store, thread: ThreadId, key: &Bodies) -> Option<Offer> {
         if let Some(had) = self.offer_cached(thread, key) {
             return had;
         }
-        let offer = self.read_offer(store, thread);
+        let mut read = snapshot(store).await?;
+        let offer = self.read_offer(&mut read, thread).await;
         held(&self.lists).put(thread, (key.clone(), offer.clone()));
         offer
     }
@@ -335,43 +370,54 @@ impl Looks {
 
     /// [`post_cached`](Self::post_cached), else read and remembered: the thread's newest message
     /// ([`mail_logic::conversation::reply_target`], the one Reply answers), when its stored bytes name an
-    /// address to write to its list (`List-Post`). This reads a blob: run it on a blocking
-    /// thread, for the thread the reader has open.
-    pub fn post(&self, store: &SqliteStore, thread: ThreadId, key: &Bodies) -> Option<MessageId> {
+    /// address to write to its list (`List-Post`). This reads a blob, for the thread the reader
+    /// has open.
+    pub async fn post(&self, store: &Store, thread: ThreadId, key: &Bodies) -> Option<MessageId> {
         if let Some(had) = self.post_cached(thread, key) {
             return had;
         }
         self.count(Read::Post);
-        let post = store
-            .thread(thread)
+        let mut read = snapshot(store).await?;
+        let loaded = crate::read::thread(&mut read, thread)
+            .await
             .or_log("a conversation could not be read")
-            .and_then(|loaded| {
-                let messages: Vec<Message> = loaded
-                    .messages
-                    .iter()
-                    .filter_map(|id| store.message(*id).or_log("a message could not be read"))
-                    .collect();
-                let target = mail_logic::conversation::reply_target(&messages)?;
-                // Only stored bytes are read: a message whose body is not here names nothing.
-                crate::compose::list_post(store, target)
-                    .is_ok()
-                    .then_some(target.id)
-            });
+            .flatten();
+        let post = match loaded {
+            Some(loaded) => {
+                let messages: Vec<Message> = crate::read::each(loaded.messages, async |id| {
+                    message_of(&mut read, id, "a message could not be read").await
+                })
+                .await
+                .into_iter()
+                .flatten()
+                .collect();
+                match mail_logic::conversation::reply_target(&messages) {
+                    // Only stored bytes are read: a message whose body is not here names nothing.
+                    Some(target) => crate::compose::list_post(&mut read, target)
+                        .await
+                        .is_ok()
+                        .then_some(target.id),
+                    None => None,
+                }
+            }
+            None => None,
+        };
         held(&self.posts).put(thread, (key.clone(), post));
         post
     }
 
-    fn read_offer(&self, store: &SqliteStore, thread: ThreadId) -> Option<Offer> {
+    async fn read_offer(&self, reads: &mut impl Reads, thread: ThreadId) -> Option<Offer> {
         self.count(Read::List);
         // Only stored bytes are read: a message whose body is not here is skipped, never fetched.
-        let found = crate::unsubscribe::find(store, *thread.as_uuid()).ok()?;
+        // A thread with no message to find offers nothing.
+        let found = crate::unsubscribe::find(reads, *thread.as_uuid()).await.ok()?;
         // A message with no sender is no mailing list's: there is no one to name the list by.
-        let sender = store
-            .message(found.message)
-            .or_log("a message could not be read")?
+        let sender = message_of(reads, found.message, "a message could not be read")
+            .await?
             .from?;
         let from =
-            crate::compose::address_addressed(store, found.account.clone(), &found.addressed)
+            crate::compose::address_addressed(reads, found.account.clone(), &found.addressed)
+                .await
                 // a sender that cannot be addressed has no look
                 .ok()?;
         offer_of(found, sender, from)
@@ -389,22 +435,22 @@ mod tests {
         )
     }
 
-    #[test]
-    fn an_answer_found_is_kept_and_the_second_ask_does_not_read() {
-        let store = mail_store::testing::in_memory();
+    #[tokio::test]
+    async fn an_answer_found_is_kept_and_the_second_ask_does_not_read() {
+        let (_dir, store) = mail_store::testing::open().await;
         let looks = Looks::new();
         let (message, raw) = unknown();
         assert_eq!(looks.checks_cached(message, raw), None);
-        assert_eq!(looks.checks(&store, message, raw), None);
+        assert_eq!(looks.checks(&store, message, raw).await, None);
         assert_eq!(looks.checks_cached(message, raw), Some(None));
-        assert_eq!(looks.checks(&store, message, raw), None);
+        assert_eq!(looks.checks(&store, message, raw).await, None);
         assert_eq!(looks.reads(Read::Checks), 1);
         assert_eq!(looks.reads(Read::Invite), 0);
     }
 
-    #[test]
-    fn a_threads_list_address_is_read_once_per_key() {
-        let store = mail_store::testing::in_memory();
+    #[tokio::test]
+    async fn a_threads_list_address_is_read_once_per_key() {
+        let (_dir, store) = mail_store::testing::open().await;
         let looks = Looks::new();
         let thread = ThreadId::from_uuid(uuid::Uuid::from_u128(9));
         let key: Bodies = vec![unknown()]
@@ -412,9 +458,9 @@ mod tests {
             .map(|(m, b)| (m, Some(b)))
             .collect();
         assert_eq!(looks.post_cached(thread, &key), None);
-        assert_eq!(looks.post(&store, thread, &key), None);
+        assert_eq!(looks.post(&store, thread, &key).await, None);
         assert_eq!(looks.post_cached(thread, &key), Some(None));
-        assert_eq!(looks.post(&store, thread, &key), None);
+        assert_eq!(looks.post(&store, thread, &key).await, None);
         assert_eq!(looks.reads(Read::Post), 1);
         assert_eq!(
             looks.post_cached(thread, &Vec::new()),
@@ -423,25 +469,25 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_body_that_arrives_is_asked_again() {
-        let store = mail_store::testing::in_memory();
+    #[tokio::test]
+    async fn a_body_that_arrives_is_asked_again() {
+        let (_dir, store) = mail_store::testing::open().await;
         let looks = Looks::new();
         let (message, _) = unknown();
-        assert_eq!(looks.invite(&store, message, None), None);
+        assert_eq!(looks.invite(&store, message, None).await, None);
         assert_eq!(looks.invite_cached(message, None), Some(None));
         let body = Some(BlobHash::of(b"blob 3"));
         assert_eq!(looks.invite_cached(message, body), None);
-        assert_eq!(looks.invite(&store, message, body), None);
+        assert_eq!(looks.invite(&store, message, body).await, None);
         assert_eq!(looks.reads(Read::Invite), 2);
     }
 
-    #[test]
-    fn two_looks_share_nothing() {
-        let store = mail_store::testing::in_memory();
+    #[tokio::test]
+    async fn two_looks_share_nothing() {
+        let (_dir, store) = mail_store::testing::open().await;
         let (one, other) = (Looks::new(), Looks::new());
         let (message, raw) = unknown();
-        one.checks(&store, message, raw);
+        one.checks(&store, message, raw).await;
         assert_eq!(other.checks_cached(message, raw), None);
         assert_eq!(other.reads(Read::Checks), 0);
     }

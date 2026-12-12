@@ -22,7 +22,8 @@ use crate::config::ConfigError;
 use crate::config::{json_damage, read_json, write_json};
 use crate::error::CoreError;
 use mail_domain::AccountId;
-use mail_store::{Offline, Store};
+use mail_store::Reads;
+use mail_store::message::Offline;
 use std::path::Path;
 
 use mail_logic::offline::{FILE_NAME, Keep, Kept};
@@ -105,9 +106,9 @@ pub struct Standing {
 ///
 /// `dir` is `None` when there is no home directory to keep the setting in; then only a request
 /// to change it fails.
-pub fn standing(
+pub async fn standing(
     dir: Option<&Path>,
-    store: &dyn Store,
+    reads: &mut impl Reads,
     accounts: &[(AccountId, String)],
     address: Option<&str>,
     set: Option<Keep>,
@@ -138,15 +139,17 @@ pub fn standing(
     }
     // no directory keeps the defaults
     let kept = dir.map(load).unwrap_or_default();
-    let mut out = Vec::new();
-    for (id, address) in chosen {
-        out.push(Standing {
+    crate::read::each(chosen, async |(id, address)| {
+        Ok(Standing {
             address: address.clone(),
             keep: kept.of(id.clone()),
-            counted: store.offline(id.clone())?,
-        });
-    }
-    Ok(out)
+            counted: mail_store::message::offline(reads, id).await?,
+        })
+    })
+    .await
+    .into_iter()
+    .collect::<Result<_, mail_store::StoreError>>()
+    .map_err(CoreError::from)
 }
 
 #[cfg(test)]

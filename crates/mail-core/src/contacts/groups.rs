@@ -9,10 +9,13 @@
 
 use crate::error::CoreError;
 use crate::error::Logged;
+use crate::runtime::carddav::group_card;
 use mail_domain::filter::search_tokens;
 use mail_domain::pim::vcard::{self, Member};
+use mail_logic::contact::learn::normalise;
 use mail_logic::editor::Person;
-use mail_store::{Contact, Group, GroupHome, GroupId, Store};
+use mail_store::contact::{self, Contact, Edit, Group, GroupId, Home};
+use mail_store::{Reads, Write};
 use std::collections::BTreeSet;
 
 /// How many groups the To and Cc menus offer above the people.
@@ -77,97 +80,99 @@ impl From<mail_store::StoreError> for GroupError {
     }
 }
 
-/// A card of a synced book that a member may name: its `UID` as [`vcard::uid_key`] folds it,
-/// its name, and its preferred address.
+/// A card that a member may name: its `UID` as [`vcard::uid_key`] folds it, its name, and its
+/// preferred address.
 struct Named {
     key: String,
     name: Option<String>,
     address: String,
 }
 
-/// What members are resolved against: every synced card and every card made here with a `UID`
-/// and an address, and every group.
+/// What members are resolved against: every card with a `UID` and an address, and every group.
 struct Index {
     cards: Vec<Named>,
     groups: Vec<Group>,
 }
 
 impl Index {
-    fn of(store: &dyn Store) -> Self {
-        let mut cards = Vec::new();
-        for book in store
-            .address_books()
-            .or_log_default("the address books could not be read")
-        {
-            for held in book.cards.values() {
-                // A card stored before its `UID` was kept still says it in its text.
-                let parsed = || vcard::parse(&held.vcard).into_iter().next();
-                let uid = held
-                    .uid
-                    .clone()
-                    .or_else(|| parsed().and_then(|card| card.uid));
-                let (Some(uid), Some(address)) = (uid, held.addresses.first()) else {
-                    continue;
-                };
-                cards.push(Named {
-                    key: vcard::uid_key(&uid),
-                    name: parsed().and_then(|card| card.display_name()),
-                    address: address.clone(),
-                });
-            }
-        }
-        // A card made or imported here, which a group's `MEMBER` may name by its `UID` as well.
-        for person in store
-            .cards()
+    async fn of(reads: &mut impl Reads) -> Self {
+        let cards = contact::cards(reads)
+            .await
             .or_log_default("the people's cards could not be read")
             .into_iter()
-            .filter(|person| person.home == GroupHome::Local)
-        {
-            let parsed = vcard::parse(&person.vcard).into_iter().next();
-            let (Some(uid), Some(address)) = (
-                parsed.as_ref().and_then(|card| card.uid.clone()),
-                person.addresses.first(),
-            ) else {
-                continue;
-            };
-            cards.push(Named {
-                key: vcard::uid_key(&uid),
-                name: Some(person.name.clone()),
-                address: address.clone(),
-            });
-        }
+            .filter_map(|card| {
+                let parsed = vcard::parse(&card.vcard).into_iter().next();
+                let uid = card
+                    .uid
+                    .clone()
+                    .or_else(|| parsed.as_ref().and_then(|parsed| parsed.uid.clone()))?;
+                let address = card.addresses.first()?.clone();
+                // A card made here is named as it is listed, a synced one as its text says.
+                let name = match card.home {
+                    Home::Local => Some(card.name),
+                    Home::Book { .. } => parsed.and_then(|parsed| parsed.display_name()),
+                };
+                Some(Named {
+                    key: vcard::uid_key(&uid),
+                    name,
+                    address,
+                })
+            })
+            .collect();
         Self {
             cards,
-            groups: store
-                .groups()
+            groups: contact::groups(reads)
+                .await
                 .or_log_default("the groups could not be read"),
         }
     }
 }
 
-/// Who `group` stands for, nested groups opened and each address once.
-pub fn expand(store: &dyn Store, group: &Group) -> Expanded {
-    let index = Index::of(store);
-    let mut out = Expanded::default();
-    let mut opened = BTreeSet::from([group.id.clone()]);
-    walk(store, &index, group, &mut opened, &mut out);
-    out
+/// What a member of a group names, before the book is asked who the person is.
+enum Step {
+    /// A person, at an address normalised, named by the card that named them.
+    Person {
+        address: String,
+        card_name: Option<String>,
+    },
+    /// A member that names nobody known, as written.
+    Unresolved(String),
 }
 
-fn walk(
-    store: &dyn Store,
-    index: &Index,
-    group: &Group,
-    opened: &mut BTreeSet<GroupId>,
-    out: &mut Expanded,
-) {
+/// Who `group` stands for, nested groups opened and each address once.
+pub async fn expand(reads: &mut impl Reads, group: &Group) -> Expanded {
+    let index = Index::of(reads).await;
+    expand_with(reads, &index, group).await
+}
+
+async fn expand_with(reads: &mut impl Reads, index: &Index, group: &Group) -> Expanded {
+    let mut steps = Vec::new();
+    walk(
+        index,
+        group,
+        &mut BTreeSet::from([group.id.clone()]),
+        &mut steps,
+    );
+    resolve(reads, steps).await
+}
+
+/// What the members of `group` name, nested groups opened, in order. Pure: the book is not asked.
+fn walk(index: &Index, group: &Group, opened: &mut BTreeSet<GroupId>, out: &mut Vec<Step>) {
     for uri in &group.members {
         let found = match Member::of(uri) {
-            Member::Mailto(addresses) => addresses
-                .iter()
-                .filter_map(|address| person(store, address, None))
-                .map(|person| join(out, person))
-                .count(),
+            Member::Mailto(addresses) => {
+                let people: Vec<Step> = addresses
+                    .iter()
+                    .filter_map(|address| normalise(address))
+                    .map(|address| Step::Person {
+                        address,
+                        card_name: None,
+                    })
+                    .collect();
+                let found = people.len();
+                out.extend(people);
+                found
+            }
             Member::Card(key) => {
                 let nested = index
                     .groups
@@ -177,24 +182,49 @@ fn walk(
                     // Named again inside itself: its members are already on the way in.
                     Some(nested) if !opened.insert(nested.id.clone()) => 1,
                     Some(nested) => {
-                        walk(store, index, nested, opened, out);
+                        walk(index, nested, opened, out);
                         1
                     }
-                    None => index
-                        .cards
-                        .iter()
-                        .find(|card| card.key == key)
-                        .and_then(|card| person(store, &card.address, card.name.as_deref()))
-                        .map(|person| join(out, person))
-                        .into_iter()
-                        .count(),
+                    None => {
+                        let card = index
+                            .cards
+                            .iter()
+                            .find(|card| card.key == key)
+                            .and_then(|card| {
+                                normalise(&card.address).map(|address| Step::Person {
+                                    address,
+                                    card_name: card.name.clone(),
+                                })
+                            });
+                        let found = usize::from(card.is_some());
+                        out.extend(card);
+                        found
+                    }
                 }
             }
         };
         if found == 0 {
-            out.unresolved.push(uri.clone());
+            out.push(Step::Unresolved(uri.clone()));
         }
     }
+}
+
+/// `steps` as the people they name, each address once, and the members that named nobody.
+async fn resolve(reads: &mut impl Reads, steps: Vec<Step>) -> Expanded {
+    let resolved = crate::read::each(steps, async |step| match step {
+        Step::Person { address, card_name } => Ok(person(reads, &address, card_name.as_deref()).await),
+        Step::Unresolved(uri) => Err(uri),
+    })
+    .await;
+    resolved
+        .into_iter()
+        .fold(Expanded::default(), |mut out, step| {
+            match step {
+                Ok(person) => join(&mut out, person),
+                Err(uri) => out.unresolved.push(uri),
+            }
+            out
+        })
 }
 
 fn join(out: &mut Expanded, person: Person) {
@@ -207,25 +237,22 @@ fn join(out: &mut Expanded, person: Person) {
     }
 }
 
-/// The person at `address`, named as the book names them, else as the card does. `None` for
-/// something that is not an address.
-fn person(store: &dyn Store, address: &str, card_name: Option<&str>) -> Option<Person> {
-    let address = mail_store::contact::normalise(address)?;
-    Some(
-        match store
-            .contact(&address)
-            .or_log("a contact could not be read")
-            .flatten()
-        {
-            Some(contact) if contact.name.is_some() || card_name.is_none() => person_of(&contact),
-            _ => Person {
-                name: card_name
-                    .map(str::to_owned)
-                    .unwrap_or_else(|| address.split('@').next().unwrap_or(&address).to_owned()),
-                address,
-            },
+/// The person at `address`, which is normalised, named as the book names them, else as the card
+/// does.
+async fn person(reads: &mut impl Reads, address: &str, card_name: Option<&str>) -> Person {
+    match contact::get(reads, address)
+        .await
+        .or_log("a contact could not be read")
+        .flatten()
+    {
+        Some(contact) if contact.name.is_some() || card_name.is_none() => person_of(&contact),
+        _ => Person {
+            name: card_name
+                .map(str::to_owned)
+                .unwrap_or_else(|| address.split('@').next().unwrap_or(address).to_owned()),
+            address: address.to_owned(),
         },
-    )
+    }
 }
 
 /// Whether every word of `wanted` begins a word of `name`, the way the book matches people.
@@ -239,90 +266,110 @@ fn named_by(name: &str, wanted: &[String]) -> bool {
 /// The groups to offer for `typed` in To or Cc: those with a word of their name beginning each
 /// word typed, the way the book matches people, up to [`OFFERED`], each expanded. A group that
 /// expands to nobody would add nobody, so it is not offered.
-pub fn offers(store: &dyn Store, typed: &str) -> Vec<Offer> {
+pub async fn offers(reads: &mut impl Reads, typed: &str) -> Vec<Offer> {
     let wanted = search_tokens(typed);
     if wanted.is_empty() {
         return Vec::new();
     }
-    let Some(groups) = store.groups().or_log("the groups could not be read") else {
+    let Some(groups) = contact::groups(reads)
+        .await
+        .or_log("the groups could not be read")
+    else {
         return Vec::new();
     };
-    groups
+    let index = Index::of(reads).await;
+    let named: Vec<&Group> = groups
         .iter()
         .filter(|group| named_by(&group.name, &wanted))
-        .map(|group| Offer {
-            id: group.id.clone(),
-            name: group.name.clone(),
-            expanded: expand(store, group),
-        })
-        .filter(|offer| !offer.expanded.people.is_empty())
-        .take(OFFERED)
-        .collect()
+        .collect();
+    crate::read::each(named, async |group| Offer {
+        id: group.id.clone(),
+        name: group.name.clone(),
+        expanded: expand_with(reads, &index, group).await,
+    })
+    .await
+    .into_iter()
+    .filter(|offer| !offer.expanded.people.is_empty())
+    .take(OFFERED)
+    .collect()
 }
 
 /// Every group, with a word of its name beginning each word of `filter`.
-pub fn listed(store: &dyn Store, filter: &str) -> Result<Vec<Group>, CoreError> {
+pub async fn listed(reads: &mut impl Reads, filter: &str) -> Result<Vec<Group>, CoreError> {
     let wanted = search_tokens(filter);
-    Ok(store
-        .groups()?
+    Ok(contact::groups(reads)
+        .await?
         .into_iter()
         .filter(|group| named_by(&group.name, &wanted))
         .collect())
 }
 
 /// A new group of nobody, made here, called `name`.
-pub fn create(store: &dyn Store, name: &str) -> Result<Group, GroupError> {
+pub async fn create(write: &mut Write, name: &str) -> Result<Group, GroupError> {
     let name = name.trim();
     if name.is_empty() {
         return Err(GroupError::NoName);
     }
     let uid = format!("urn:uuid:{}", uuid::Uuid::new_v4());
-    let group = Group {
+    let group = with_card(Group {
         id: GroupId::local(&uid),
         uid: Some(uid),
         name: name.to_owned(),
         members: Vec::new(),
-        home: GroupHome::Local,
-    };
-    store.put_group(&group)?;
+        vcard: String::new(),
+        etag: None,
+        home: Home::Local,
+    });
+    contact::put_group(write, &group).await?;
     Ok(group)
+}
+
+/// `group` with its card text made to say what the group says, over the text it has, so that
+/// what the group does not decide stays as it was.
+fn with_card(group: Group) -> Group {
+    Group {
+        vcard: group_card(&group),
+        ..group
+    }
 }
 
 /// Store `group` as the user changed it. A synced one is marked edited, so the next sync of its
 /// book writes it back as a `KIND:group` card.
-fn keep(store: &dyn Store, mut group: Group) -> Result<Group, GroupError> {
-    group.home = group.home.edited();
-    store.put_group(&group)?;
+async fn keep(write: &mut Write, mut group: Group) -> Result<Group, GroupError> {
+    group.home = group.home.marked(Edit::Edited);
+    let group = with_card(group);
+    contact::put_group(write, &group).await?;
     Ok(group)
 }
 
-fn load(store: &dyn Store, id: &GroupId) -> Result<Group, GroupError> {
-    store.group(id)?.ok_or(GroupError::Gone)
+async fn load(reads: &mut impl Reads, id: &GroupId) -> Result<Group, GroupError> {
+    contact::group(reads, id).await?.ok_or(GroupError::Gone)
 }
 
 /// Call the group `id` `name`.
-pub fn rename(store: &dyn Store, id: &GroupId, name: &str) -> Result<Group, GroupError> {
+pub async fn rename(write: &mut Write, id: &GroupId, name: &str) -> Result<Group, GroupError> {
     let name = name.trim();
     if name.is_empty() {
         return Err(GroupError::NoName);
     }
-    let group = load(store, id)?;
+    let group = load(write, id).await?;
     keep(
-        store,
+        write,
         Group {
             name: name.to_owned(),
             ..group
         },
     )
+    .await
 }
 
 /// Add `typed`, one address or several, to the group `id`, each as a `mailto:` member. An
 /// address already in it is not added twice.
-pub fn add(store: &dyn Store, id: &GroupId, typed: &str) -> Result<Group, GroupError> {
+pub async fn add(write: &mut Write, id: &GroupId, typed: &str) -> Result<Group, GroupError> {
     let addresses = crate::compose::addresses::parse_addresses(typed)?;
-    let mut group = load(store, id)?;
+    let mut group = load(write, id).await?;
     for address in addresses {
-        let Some(address) = mail_store::contact::normalise(&address.email) else {
+        let Some(address) = normalise(&address.email) else {
             continue;
         };
         let already = group.members.iter().any(|uri| {
@@ -333,23 +380,23 @@ pub fn add(store: &dyn Store, id: &GroupId, typed: &str) -> Result<Group, GroupE
             group.members.push(format!("mailto:{address}"));
         }
     }
-    keep(store, group)
+    keep(write, group).await
 }
 
 /// Take the member written `uri` out of the group `id`.
-pub fn remove(store: &dyn Store, id: &GroupId, uri: &str) -> Result<Group, GroupError> {
-    let mut group = load(store, id)?;
+pub async fn remove(write: &mut Write, id: &GroupId, uri: &str) -> Result<Group, GroupError> {
+    let mut group = load(write, id).await?;
     group.members.retain(|member| member != uri);
-    keep(store, group)
+    keep(write, group).await
 }
 
 /// Forget a group made here. A synced group is its address book's to delete.
-pub fn forget(store: &dyn Store, id: &GroupId) -> Result<(), GroupError> {
-    let group = load(store, id)?;
-    if group.home != GroupHome::Local {
+pub async fn forget(write: &mut Write, id: &GroupId) -> Result<(), GroupError> {
+    let group = load(write, id).await?;
+    if group.home != Home::Local {
         return Err(GroupError::InBook { name: group.name });
     }
-    store.delete_group(id)?;
+    contact::remove_group(write, id).await?;
     Ok(())
 }
 
@@ -365,32 +412,28 @@ pub enum Labelled {
 }
 
 /// Each member of `group` as written, with who it names.
-pub fn members(store: &dyn Store, group: &Group) -> Vec<(String, Labelled)> {
-    let index = Index::of(store);
-    group
-        .members
-        .iter()
-        .map(|uri| {
-            let one = Group {
+pub async fn members(reads: &mut impl Reads, group: &Group) -> Vec<(String, Labelled)> {
+    let index = Index::of(reads).await;
+    crate::read::each(&group.members, async |uri| {
+        let mut steps = Vec::new();
+        walk(
+            &index,
+            &Group {
                 members: vec![uri.clone()],
                 ..group.clone()
-            };
-            let mut out = Expanded::default();
-            walk(
-                store,
-                &index,
-                &one,
-                &mut BTreeSet::from([group.id.clone()]),
-                &mut out,
-            );
-            let labelled = match out.people.as_slice() {
-                [] => Labelled::NotFound,
-                [person] if person.name != person.address => Labelled::Named(person.clone()),
-                people => Labelled::Addresses(people.iter().map(|p| p.address.clone()).collect()),
-            };
-            (uri.clone(), labelled)
-        })
-        .collect()
+            },
+            &mut BTreeSet::from([group.id.clone()]),
+            &mut steps,
+        );
+        let out = resolve(reads, steps).await;
+        let labelled = match out.people.as_slice() {
+            [] => Labelled::NotFound,
+            [person] if person.name != person.address => Labelled::Named(person.clone()),
+            people => Labelled::Addresses(people.iter().map(|p| p.address.clone()).collect()),
+        };
+        (uri.clone(), labelled)
+    })
+    .await
 }
 
 #[cfg(test)]

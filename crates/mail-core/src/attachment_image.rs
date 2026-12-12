@@ -22,7 +22,7 @@ use mail_logic::attachment_image::{Fit, Kind, Page, Picture, Refusal, Unavailabl
 
 use image::{ImageFormat, ImageReader, Limits};
 use mail_domain::MessageId;
-use mail_store::{SqliteStore, Store};
+use mail_store::{Store, blob};
 
 /// The most bytes of an image read to preview it. A photograph from a phone is a few MB.
 pub const MAX_IMAGE_BYTES: u64 = 32 << 20;
@@ -62,33 +62,42 @@ fn max_bytes_of(kind: Kind) -> u64 {
 }
 
 /// Attachment `index` of `message`'s stored bytes, if it is a kind that is drawn and not too
-/// large to read. Blocking: reads the store.
-pub fn load(
-    store: &SqliteStore,
+/// large to read.
+pub async fn load(
+    store: &Store,
     message: MessageId,
     index: usize,
 ) -> Result<(Kind, Vec<u8>), Unavailable> {
-    let message = store
-        .message(message)
-        .map_err(|e| Unavailable::Store(e.to_string()))?;
-    let blob = crate::attach::blob_of(store, &message, index).map_err(|e| match e {
-        crate::CoreError::Attachment(AttachError::OnServer { .. }) => Unavailable::NotHere,
-        other => Unavailable::Store(other.to_string()),
-    })?;
-    let blobs = store.blobs();
-    let head = blobs
-        .head(blob, SNIFF)
-        .map_err(|e| Unavailable::Store(e.to_string()))?;
+    let unavailable = |e: &dyn std::fmt::Display| Unavailable::Store(e.to_string());
+    let mut write = store.write().await.map_err(|e| unavailable(&e))?;
+    let message = crate::read::message(&mut write, message)
+        .await
+        .map_err(|e| unavailable(&e))?
+        .ok_or(Unavailable::Store("no such message".to_owned()))?;
+    let blob = crate::attach::blob_of(&mut write, &message, index)
+        .await
+        .map_err(|e| match e {
+            crate::CoreError::Attachment(AttachError::OnServer { .. }) => Unavailable::NotHere,
+            other => Unavailable::Store(other.to_string()),
+        })?;
+    let head = blob::head(&mut write, &blob, SNIFF)
+        .await
+        .map_err(|e| unavailable(&e))?
+        .ok_or(Unavailable::NotAPicture)?;
     let kind = sniff(&head).ok_or(Unavailable::NotAPicture)?;
-    let size = blobs
-        .size(blob)
-        .map_err(|e| Unavailable::Store(e.to_string()))?;
+    let size = blob::size(&mut write, &blob)
+        .await
+        .map_err(|e| unavailable(&e))?
+        .ok_or(Unavailable::NotAPicture)?;
     if size > max_bytes_of(kind) {
         return Err(Unavailable::Refused(Refusal::TooManyBytes(size)));
     }
-    let bytes = blobs
-        .get(blob)
-        .map_err(|e| Unavailable::Store(e.to_string()))?;
+    let bytes = blob::get(&mut write, &blob)
+        .await
+        .map_err(|e| unavailable(&e))?
+        .ok_or(Unavailable::NotAPicture)?;
+    // The copy of a part decoded out of its message is kept for the next look.
+    write.commit().await.map_err(|e| unavailable(&e))?;
     Ok((kind, bytes))
 }
 

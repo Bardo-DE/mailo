@@ -5,29 +5,31 @@ use mail_logic::search::{Affinity, QUICK_LIMIT, rank_query};
 use super::StoreSource;
 use crate::support_tests::{at, sqlite_with};
 use mail_domain::{Filter, PageReq, Property, Query, Sort, SortDir, TextMatch};
-use mail_store::Store;
 
-fn subjects(input: &str, store: &mail_store::SqliteStore) -> Vec<String> {
+async fn subjects(input: &str, store: &mail_store::Store) -> Vec<String> {
+    let mut read = store.read().await.unwrap();
     let ranked = rank_query(
         input,
-        &StoreSource(store),
+        &mut StoreSource(&mut read),
         &Affinity::default(),
         &jiff::tz::TimeZone::UTC,
         &mail_logic::query::unnamed,
         QUICK_LIMIT,
         at(900),
     )
+    .await
     .unwrap_or_else(|why| panic!("{input:?} is not a regex: {why}"));
     ranked.hits.into_iter().map(|(t, _)| t.subject).collect()
 }
 
-#[test]
-fn half_a_word_finds_its_thread_through_the_index() {
-    let store = sqlite_with(&[
+#[tokio::test]
+async fn half_a_word_finds_its_thread_through_the_index() {
+    let (_dir, store) = sqlite_with(&[
         ("UIDVALIDITY changed overnight", "the server reset it", 100),
         ("Lunch on Friday", "sandwiches again", 200),
         ("校園郵件通知", "請查收", 300),
-    ]);
+    ])
+    .await;
     // Whole-word matching alone does not find it: that is what expansion adds.
     let whole = Query {
         filter: Filter::Text(TextMatch::Contains("uidval".to_owned())),
@@ -40,10 +42,13 @@ fn half_a_word_finds_its_thread_through_the_index() {
             limit: 10,
         },
     };
-    let plain = store
-        .threads(&whole, at(900))
-        .map(|page| page.items.len())
-        .unwrap_or(usize::MAX);
+    let plain = {
+        let mut read = store.read().await.unwrap();
+        crate::read::threads(&mut read, &whole, at(900))
+            .await
+            .map(|page| page.items.len())
+            .unwrap_or(usize::MAX)
+    };
     assert_eq!(
         plain, 0,
         "the frozen whole-word filter must not match a prefix"
@@ -57,6 +62,6 @@ fn half_a_word_finds_its_thread_through_the_index() {
         ("uidval ", &[]),
     ];
     for (input, want) in cases {
-        assert_eq!(subjects(input, &store), *want, "typed {input:?}");
+        assert_eq!(subjects(input, &store).await, *want, "typed {input:?}");
     }
 }

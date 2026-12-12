@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::runtime::fetch::{First, Pause, Step};
-use mail_domain::Retry;
+use mail_domain::{MailboxRef, Retry};
 use mail_domain::SyncCursor;
 use mail_domain::id::account_id_from_uuid;
 use std::collections::BTreeSet;
@@ -411,39 +411,51 @@ fn every() -> Duration {
     Duration::from_secs(300)
 }
 
-fn empty_store() -> (SqliteStore, tempfile::TempDir) {
-    let dir = tempfile::tempdir().unwrap();
-    (SqliteStore::in_memory(dir.path()).unwrap(), dir)
+/// The account `account` with a pass's stamp in each of `mailboxes`, as of the time beside it.
+async fn stamped(store: &Store, account: &AccountId, mailboxes: &[(&str, Timestamp)]) {
+    // The stamp belongs to an account the store has, and a mailbox it has a folder for.
+    mail_store::testing::add(store, account, "x@example.test").await;
+    let paths: Vec<&str> = mailboxes.iter().map(|(path, _)| *path).collect();
+    mail_store::testing::folders(store, account, &paths).await;
+    let mut write = store.write().await.unwrap();
+    for (path, stamp) in mailboxes {
+        let mailbox = MailboxRef {
+            account: account.clone(),
+            path: (*path).to_owned(),
+        };
+        mail_store::sync::put_cursor(&mut write, &mailbox, &SyncCursor::Pop, *stamp)
+            .await
+            .unwrap();
+    }
+    write.commit().await.unwrap();
 }
 
-fn stamped(store: &SqliteStore, account: AccountId, path: &str, at: &str) {
-    // The stamp belongs to an account the store has.
-    mail_store::testing::seed_account(store, account.clone(), "x@example.test");
-    mail_store::testing::seed_sync_state(store, account.clone(), path, &SyncCursor::Pop, Some(at));
-}
-
-#[test]
-fn an_account_the_store_knows_nothing_of_begins_fresh() {
-    let (store, _dir) = empty_store();
-    assert_eq!(last_synced(&store, acct_new()), None);
-    assert_eq!(probe(&store, acct_new(), at(0)), Link::Fresh);
+#[tokio::test]
+async fn an_account_the_store_knows_nothing_of_begins_fresh() {
+    let (_dir, store) = mail_store::testing::open().await;
+    assert_eq!(last_synced(&store, &acct_new()).await, None);
+    assert_eq!(probe(&store, &acct_new(), at(0)).await, Link::Fresh);
     assert_eq!(Link::Fresh.first(), First::Yes);
 }
 
-#[test]
-fn an_account_with_a_recorded_pass_begins_current_as_of_it() {
-    let (store, _dir) = empty_store();
-    stamped(&store, acct_known(), "INBOX", "2026-10-01 11:55:30");
-    // The newest of its mailboxes' stamps, not the first.
-    stamped(&store, acct_known(), "Sent", "2026-10-01 11:58:00");
+#[tokio::test]
+async fn an_account_with_a_recorded_pass_begins_current_as_of_it() {
+    let (_dir, store) = mail_store::testing::open().await;
     let stamp = jiff::civil::date(2026, 10, 1)
         .at(11, 58, 0, 0)
         .to_zoned(jiff::tz::TimeZone::UTC)
         .unwrap()
         .timestamp();
-    assert_eq!(last_synced(&store, acct_known()), Some(stamp));
+    let earlier = jiff::civil::date(2026, 10, 1)
+        .at(11, 55, 30, 0)
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp();
+    // The newest of its mailboxes' stamps, not the first.
+    stamped(&store, &acct_known(), &[("INBOX", earlier), ("Sent", stamp)]).await;
+    assert_eq!(last_synced(&store, &acct_known()).await, Some(stamp));
     assert_eq!(
-        probe(&store, acct_known(), at(0)),
+        probe(&store, &acct_known(), at(0)).await,
         Link::Current {
             at: stamp,
             trouble: vec![],
@@ -451,7 +463,7 @@ fn an_account_with_a_recorded_pass_begins_current_as_of_it() {
         }
     );
     // Another account's stamp is not this one's.
-    assert_eq!(probe(&store, acct_new(), at(0)), Link::Fresh);
+    assert_eq!(probe(&store, &acct_new(), at(0)).await, Link::Fresh);
 }
 
 #[test]
@@ -476,17 +488,18 @@ fn the_table_of_what_a_link_begins_as() {
     }
 }
 
-#[test]
-fn each_account_it_is_given_gets_one_link() {
+#[tokio::test]
+async fn each_account_it_is_given_gets_one_link() {
     // `initial` makes a link for each account it is given, and it is given the ones with a
     // server (`sync::due::intervals` leaves out the ones that keep mail here), so a local-only
     // account has none.
-    let (store, _dir) = empty_store();
+    let (_dir, store) = mail_store::testing::open().await;
     let links = initial(
         &store,
         &[(acct_new(), every()), (acct_known(), every())],
         at(0),
-    );
+    )
+    .await;
     assert_eq!(
         links.keys().cloned().collect::<Vec<_>>(),
         [acct_new(), acct_known()]
@@ -606,8 +619,8 @@ impl Host for Scripted {
         Daemon::Absent
     }
 
-    fn pushers(&self) -> Vec<AccountId> {
-        Vec::new()
+    fn pushers(&self) -> Local<'_, Vec<AccountId>> {
+        Box::pin(async { Vec::new() })
     }
 
     fn folder_in_flight(&self, _: &AccountId) -> bool {
@@ -655,11 +668,11 @@ impl Host for Scripted {
 
 /// The scheduler's run is a future that can be spawned: `Send` and owning all it uses. Never
 /// polled; the check is that it compiles.
-#[test]
-fn the_scheduler_runs_as_a_spawned_task_could() {
+#[tokio::test]
+async fn the_scheduler_runs_as_a_spawned_task_could() {
     fn spawnable<T: Send + 'static>(_: T) {}
     let host = Arc::new(Scripted::ending(finished()));
-    let (store, _dir) = empty_store();
+    let (_dir, store) = mail_store::testing::open().await;
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let scheduler = Scheduler::new(host, Arc::new(store), BTreeMap::new(), BTreeMap::new(), tx);
     spawnable(scheduler.run(rx, End::Never));
@@ -687,10 +700,8 @@ async fn a_pass_is_handed_what_its_hosts_window_wants() {
     let host = Arc::new(Scripted::ending(finished()));
     let thread = mail_domain::ThreadId::from_uuid(uuid::Uuid::from_u128(7));
     host.wanted.ask_first(&[thread]);
-    let (_dir, store) = {
-        let (store, dir) = empty_store();
-        (dir, Arc::new(store))
-    };
+    let (_dir, store) = mail_store::testing::open().await;
+    let store = Arc::new(store);
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let scheduler = Scheduler::new(
         host.clone(),
@@ -714,10 +725,8 @@ async fn a_pass_is_handed_what_its_hosts_window_wants() {
 #[tokio::test(start_paused = true)]
 async fn a_press_runs_one_pass_that_reports_and_ends() {
     let host = Arc::new(Scripted::ending(finished()));
-    let (_dir, store) = {
-        let (store, dir) = empty_store();
-        (dir, Arc::new(store))
-    };
+    let (_dir, store) = mail_store::testing::open().await;
+    let store = Arc::new(store);
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let scheduler = Scheduler::new(
         host.clone(),
@@ -748,7 +757,7 @@ async fn a_press_runs_one_pass_that_reports_and_ends() {
 #[tokio::test(start_paused = true)]
 async fn a_start_while_a_pass_runs_is_not_a_second_pass() {
     let host = Arc::new(Scripted::ending(finished()));
-    let (store, _dir) = empty_store();
+    let (_dir, store) = mail_store::testing::open().await;
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let scheduler = Scheduler::new(
         host.clone(),
@@ -782,7 +791,7 @@ async fn beside_a_watch_only_a_person_starts_a_pass() {
         schedule: Schedule::Watch,
         ..Scripted::ending(finished())
     });
-    let (store, _dir) = empty_store();
+    let (_dir, store) = mail_store::testing::open().await;
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let scheduler = Scheduler::new(
         host.clone(),
@@ -813,7 +822,7 @@ async fn beside_a_watch_only_a_person_starts_a_pass() {
 #[tokio::test(start_paused = true)]
 async fn an_account_checked_manually_passes_only_when_asked() {
     let host = Arc::new(Scripted::ending(finished()));
-    let (store, _dir) = empty_store();
+    let (_dir, store) = mail_store::testing::open().await;
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let scheduler = Scheduler::new(
         host.clone(),
@@ -845,7 +854,7 @@ async fn an_account_checked_manually_passes_only_when_asked() {
 #[tokio::test(start_paused = true)]
 async fn the_accounts_that_come_and_go_get_and_lose_their_link() {
     let host = Arc::new(Scripted::ending(finished()));
-    let (store, _dir) = empty_store();
+    let (_dir, store) = mail_store::testing::open().await;
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let scheduler = Scheduler::new(
         host.clone(),
@@ -881,7 +890,7 @@ async fn a_refused_sign_in_ends_a_run_that_waits_for_that() {
         pause: Pause::ServerBusy,
     };
     let host = Arc::new(Scripted::ending(refused));
-    let (store, _dir) = empty_store();
+    let (_dir, store) = mail_store::testing::open().await;
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     // No account yet: the run starts from what it is told, as a watch does.
     let scheduler = Scheduler::new(
@@ -915,7 +924,7 @@ async fn a_run_that_never_ends_idles_once_every_account_is_refused() {
         pause: Pause::ServerBusy,
     };
     let host = Arc::new(Scripted::ending(refused));
-    let (store, _dir) = empty_store();
+    let (_dir, store) = mail_store::testing::open().await;
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let scheduler = Scheduler::new(
         host.clone(),
@@ -934,7 +943,7 @@ async fn a_run_that_never_ends_idles_once_every_account_is_refused() {
 #[tokio::test(start_paused = true)]
 async fn a_run_over_no_accounts_has_nothing_to_wait_for() {
     let host = Arc::new(Scripted::ending(finished()));
-    let (store, _dir) = empty_store();
+    let (_dir, store) = mail_store::testing::open().await;
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let scheduler = Scheduler::new(
         host.clone(),

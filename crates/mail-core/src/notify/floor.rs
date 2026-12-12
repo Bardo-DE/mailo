@@ -14,15 +14,16 @@
 use crate::error::CoreError;
 use jiff::Timestamp;
 use mail_domain::AccountId;
-use mail_store::SqliteStore;
+use mail_store::Store;
 
 /// The account's floor, arming it at `now` if nothing has watched it before.
-pub fn armed(
-    store: &SqliteStore,
-    account: AccountId,
+pub async fn armed(
+    store: &Store,
+    account: &AccountId,
     now: Timestamp,
 ) -> Result<Timestamp, CoreError> {
-    store
-        .arm_notify_floor(account, now)
-        .map_err(CoreError::from)
+    let mut write = store.write().await?;
+    let floor = mail_store::account::arm_notify_floor(&mut write, account, now).await?;
+    write.commit().await?;
+    Ok(floor)
 }

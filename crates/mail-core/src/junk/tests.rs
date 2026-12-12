@@ -4,7 +4,8 @@ use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::testing::message;
 use mail_domain::{
-    AccountCaps, Address, Body, Change, ChangeId, MailboxRole, Membership, MessageId, Op, Patch,
+    AccountCaps, Address, Body, Change, ChangeId, IsDefault, MailboxRole, Membership, MessageId,
+    Op, Patch,
 };
 use mail_logic::junk::{ENOUGH, Filtering, Heed, JUNK_LABEL, Policy, Treat};
 use mail_store::Store;
@@ -15,16 +16,46 @@ struct Sifted {
 }
 
 /// Judge `arrived` as `policy` says, with the account's rules, as a pass does.
-fn sift(
-    store: &SqliteStore,
+async fn sift(
+    store: &Store,
     account: AccountId,
     caps: &AccountCaps,
     arrived: &[MessageId],
     policy: &Policy,
     now: Timestamp,
 ) -> Result<Sifted, CoreError> {
-    let ran = crate::arrival::arrive(store, &account, true, caps, arrived, *policy, now)?;
+    let mut write = store.write().await?;
+    let ran =
+        crate::arrival::arrive(&mut write, &account, true, caps, arrived, *policy, now).await?;
+    write.commit().await?;
     Ok(Sifted { junk: ran.junk })
+}
+
+/// [`learn`], committed.
+async fn teach(store: &Store, messages: &[Message], judged: Judged) -> usize {
+    let mut write = store.write().await.unwrap();
+    let learned = learn(&mut write, messages, judged).await.unwrap();
+    write.commit().await.unwrap();
+    learned
+}
+
+/// What the account's filter has learned, as spam and as ham.
+async fn counts(store: &Store) -> (u64, u64) {
+    let mut read = store.read().await.unwrap();
+    let counts = mail_store::junk::counts(&mut read, &account(), &[])
+        .await
+        .unwrap();
+    (counts.spam, counts.ham)
+}
+
+/// The message `id` as the store holds it.
+async fn held(store: &Store, id: MessageId) -> mail_store::message::Record {
+    let mut read = store.read().await.unwrap();
+    mail_store::message::get(&mut read, id)
+        .await
+        .unwrap()
+        .unwrap()
+        .record
 }
 
 /// The policy the person's settings give by default: the filter switched on.
@@ -35,21 +66,24 @@ fn on() -> Policy {
     }
 }
 
-fn stored(store: &SqliteStore, mut message: Message, raw: &[u8]) -> Message {
-    let blob = store.blobs().put(raw).unwrap();
+async fn stored(store: &Store, mut message: Message, raw: &[u8]) -> Message {
+    let mut write = store.write().await.unwrap();
+    let blob = mail_store::blob::put(&mut write, raw).await.unwrap();
     if let Body::Present { raw, .. } = &mut message.body {
         *raw = blob;
     }
-    store
-        .apply(
-            account(),
-            &Patch {
-                id: ChangeId::generate(),
-                changes: vec![Change::MessageUpsert(Box::new(message.clone()))],
-            },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
+    crate::write::apply(
+        &mut write,
+        &account(),
+        &Patch {
+            id: ChangeId::generate(),
+            changes: vec![Change::MessageUpsert(Box::new(message.clone()))],
+        },
+        Timestamp::now(),
+    )
+    .await
+    .unwrap();
+    write.commit().await.unwrap();
     message
 }
 
@@ -57,53 +91,61 @@ const SPAMMY: &str = "winner claim your free prize now lottery cash bonus";
 const HAMMY: &str = "minutes from the meeting about the quarterly budget review";
 
 /// A store whose filter has learned enough: spam about prizes, good mail about meetings.
-fn trained() -> SqliteStore {
-    trained_as(Some("Ada Lovelace"))
+async fn trained() -> (tempfile::TempDir, Store) {
+    trained_as(Some("Ada Lovelace")).await
 }
 
 /// [`trained`], for a user whose identity has `name`.
-fn trained_as(name: Option<&str>) -> SqliteStore {
-    let store = mail_store::testing::in_memory();
-    mail_store::testing::seed_account(&store, account(), "ada@example.test");
-    mail_store::testing::seed_default_identity(&store, account(), "ada@example.test", name);
+async fn trained_as(name: Option<&str>) -> (tempfile::TempDir, Store) {
+    let (dir, store) = mail_store::testing::open().await;
+    mail_store::testing::add(&store, &account(), "ada@example.test").await;
+    let mut identity =
+        mail_store::testing::identity(&account(), "ada@example.test", IsDefault::Yes);
+    identity.from.name = name.map(str::to_owned);
+    let mut write = store.write().await.unwrap();
+    mail_store::account::insert_identity(&mut write, &identity)
+        .await
+        .unwrap();
+    write.commit().await.unwrap();
     for n in 0..ENOUGH as u128 {
         let spam = stored(
             &store,
             message(n, "promo@prizes.example", "You won", SPAMMY),
             b"",
-        );
+        )
+        .await;
         let ham = stored(
             &store,
             message(100 + n, "bob@work.example", "Minutes", HAMMY),
             b"",
-        );
-        learn(&store, &[spam], Judged::Spam).unwrap();
-        learn(&store, &[ham], Judged::Ham).unwrap();
+        )
+        .await;
+        teach(&store, &[spam], Judged::Spam).await;
+        teach(&store, &[ham], Judged::Ham).await;
     }
-    store
+    (dir, store)
 }
 
-#[test]
-fn learning_a_message_twice_counts_it_once_and_changing_ones_mind_moves_it() {
-    let store = trained();
-    let counts = |store: &SqliteStore| store.junk_counts(account(), &[]).unwrap();
-    let before = counts(&store);
+#[tokio::test]
+async fn learning_a_message_twice_counts_it_once_and_changing_ones_mind_moves_it() {
+    let (_dir, store) = trained().await;
+    let before = counts(&store).await;
     let again = message(0, "promo@prizes.example", "You won", SPAMMY);
     assert_eq!(
-        learn(&store, std::slice::from_ref(&again), Judged::Spam).unwrap(),
+        teach(&store, std::slice::from_ref(&again), Judged::Spam).await,
         0
     );
-    assert_eq!(counts(&store), before);
-    learn(&store, &[again], Judged::Ham).unwrap();
-    let after = counts(&store);
-    assert_eq!((after.spam, after.ham), (before.spam - 1, before.ham + 1));
+    assert_eq!(counts(&store).await, before);
+    teach(&store, &[again], Judged::Ham).await;
+    let after = counts(&store).await;
+    assert_eq!(after, (before.0 - 1, before.1 + 1));
 }
 
 /// New mail in the inbox: junk moves to Spam, or is marked; a sender in Contacts, one written
 /// to, and mail to the user's full name are spared; the server's own word is taken; mail the
 /// server filed in Junk is learned from; nothing is judged with the filter off.
-#[test]
-fn new_mail_is_judged_as_the_policy_says() {
+#[tokio::test]
+async fn new_mail_is_judged_as_the_policy_says() {
     struct Case {
         name: &'static str,
         policy: Policy,
@@ -112,7 +154,7 @@ fn new_mail_is_judged_as_the_policy_says() {
         text: &'static str,
         raw: &'static [u8],
         arrives_in: MailboxRole,
-        contact: Option<mail_store::Origin>,
+        contact: Option<mail_store::contact::Origin>,
         want_junk: bool,
         want_mailbox: MailboxRole,
         want_label: bool,
@@ -155,7 +197,7 @@ fn new_mail_is_judged_as_the_policy_says() {
         },
         Case {
             name: "a sender in Contacts is spared",
-            contact: Some(mail_store::Origin::Manual),
+            contact: Some(mail_store::contact::Origin::Manual),
             want_junk: false,
             want_mailbox: MailboxRole::Inbox,
             ..base()
@@ -166,7 +208,7 @@ fn new_mail_is_judged_as_the_policy_says() {
                 contacts: Heed::No,
                 ..on()
             },
-            contact: Some(mail_store::Origin::Manual),
+            contact: Some(mail_store::contact::Origin::Manual),
             ..base()
         },
         Case {
@@ -215,9 +257,13 @@ fn new_mail_is_judged_as_the_policy_says() {
         },
     ];
     for case in cases {
-        let store = trained();
+        let (_dir, store) = trained().await;
         if let Some(origin) = &case.contact {
-            store.put_contact(case.from, None, origin).unwrap();
+            let mut write = store.write().await.unwrap();
+            mail_store::contact::put(&mut write, case.from, None, origin)
+                .await
+                .unwrap();
+            write.commit().await.unwrap();
         }
         let mut arriving = message(500, case.from, "Hello", case.text);
         arriving.mailbox = case.arrives_in;
@@ -226,7 +272,7 @@ fn new_mail_is_judged_as_the_policy_says() {
         } else {
             arriving.to = vec![Address::new("ada@example.test".parse().unwrap())];
         }
-        let arriving = stored(&store, arriving, case.raw);
+        let arriving = stored(&store, arriving, case.raw).await;
         let sifted = sift(
             &store,
             account(),
@@ -235,6 +281,7 @@ fn new_mail_is_judged_as_the_policy_says() {
             &case.policy,
             at(1000),
         )
+        .await
         .unwrap();
         assert_eq!(
             sifted.junk.contains(&arriving.id),
@@ -242,10 +289,11 @@ fn new_mail_is_judged_as_the_policy_says() {
             "{}",
             case.name
         );
-        let now = store.message(arriving.id).unwrap();
-        assert_eq!(now.mailbox, case.want_mailbox, "{}", case.name);
-        let junk_label = store
-            .labels(account())
+        let now = held(&store, arriving.id).await;
+        assert_eq!(now.role, case.want_mailbox, "{}", case.name);
+        let mut read = store.read().await.unwrap();
+        let junk_label = mail_store::label::list(&mut read, &account())
+            .await
             .unwrap()
             .into_iter()
             .find(|label| label.name == JUNK_LABEL)
@@ -259,15 +307,16 @@ fn new_mail_is_judged_as_the_policy_says() {
     }
 }
 
-#[test]
-fn a_handle_nobody_set_up_does_not_judge() {
+#[tokio::test]
+async fn a_handle_nobody_set_up_does_not_judge() {
     assert_eq!(Policy::default().filtering, Filtering::Off);
-    let store = trained();
+    let (_dir, store) = trained().await;
     let arriving = stored(
         &store,
         message(500, "promo@prizes.example", "Hello", SPAMMY),
         b"",
-    );
+    )
+    .await;
     let sifted = sift(
         &store,
         account(),
@@ -276,86 +325,93 @@ fn a_handle_nobody_set_up_does_not_judge() {
         &Policy::default(),
         at(1000),
     )
+    .await
     .unwrap();
     assert!(sifted.junk.is_empty());
-    assert_eq!(
-        store.message(arriving.id).unwrap().mailbox,
-        MailboxRole::Inbox
-    );
+    assert_eq!(held(&store, arriving.id).await.role, MailboxRole::Inbox);
 }
 
-#[test]
-fn an_identity_with_an_empty_name_spares_nobody() {
-    let store = trained_as(Some(""));
+#[tokio::test]
+async fn an_identity_with_an_empty_name_spares_nobody() {
+    let (_dir, store) = trained_as(Some("")).await;
     let mut arriving = message(500, "promo@prizes.example", "Hello", SPAMMY);
     arriving.to = vec![Address::named("", "ada@example.test".parse().unwrap())];
-    let arriving = stored(&store, arriving, b"");
-    let sifted = sift(&store, account(), &caps(), &[arriving.id], &on(), at(1000)).unwrap();
+    let arriving = stored(&store, arriving, b"").await;
+    let sifted = sift(&store, account(), &caps(), &[arriving.id], &on(), at(1000))
+        .await
+        .unwrap();
     assert!(
         sifted.junk.contains(&arriving.id),
         "spared by an empty name"
     );
 }
 
-#[test]
-fn mail_whose_body_has_not_come_is_not_judged() {
-    let store = trained();
+#[tokio::test]
+async fn mail_whose_body_has_not_come_is_not_judged() {
+    let (_dir, store) = trained().await;
     let mut arriving = message(500, "promo@prizes.example", "winner claim prize", SPAMMY);
     arriving.body = Body::Absent;
-    store
-        .apply(
-            account(),
-            &Patch {
-                id: ChangeId::generate(),
-                changes: vec![Change::MessageUpsert(Box::new(arriving.clone()))],
-            },
-            jiff::Timestamp::now(),
-        )
+    let mut write = store.write().await.unwrap();
+    crate::write::apply(
+        &mut write,
+        &account(),
+        &Patch {
+            id: ChangeId::generate(),
+            changes: vec![Change::MessageUpsert(Box::new(arriving.clone()))],
+        },
+        Timestamp::now(),
+    )
+    .await
+    .unwrap();
+    write.commit().await.unwrap();
+    let sifted = sift(&store, account(), &caps(), &[arriving.id], &on(), at(1000))
+        .await
         .unwrap();
-    let sifted = sift(&store, account(), &caps(), &[arriving.id], &on(), at(1000)).unwrap();
     assert!(sifted.junk.is_empty());
 }
 
-#[test]
-fn undoing_spam_and_not_spam_leaves_the_counts_as_they_were() {
-    let store = trained();
-    let counts = || {
-        let c = store.junk_counts(account(), &[]).unwrap();
-        (c.spam, c.ham)
-    };
-    let before = counts();
+#[tokio::test]
+async fn undoing_spam_and_not_spam_leaves_the_counts_as_they_were() {
+    let (_dir, store) = trained().await;
+    let before = counts(&store).await;
     let arriving = stored(
         &store,
         message(500, "promo@prizes.example", "Hello", SPAMMY),
         b"",
-    );
-    let spam = crate::act::perform(&store, arriving.thread, Op::Spam).unwrap();
-    assert_eq!(counts(), (before.0 + 1, before.1));
-    assert!(crate::act::take_back(&store, &spam));
-    assert_eq!(counts(), before, "Spam, undone");
+    )
+    .await;
+    let spam = crate::act::perform(&store, arriving.thread, Op::Spam)
+        .await
+        .unwrap();
+    assert_eq!(counts(&store).await, (before.0 + 1, before.1));
+    assert!(crate::act::take_back(&store, &spam).await);
+    assert_eq!(counts(&store).await, before, "Spam, undone");
 
     // Not Spam: from the Spam folder back out.
-    crate::act::perform(&store, arriving.thread, Op::Spam).unwrap();
-    let restored = crate::act::perform(&store, arriving.thread, Op::Restore).unwrap();
+    crate::act::perform(&store, arriving.thread, Op::Spam).await.unwrap();
+    let restored = crate::act::perform(&store, arriving.thread, Op::Restore)
+        .await
+        .unwrap();
     // Spam taught spam, then Not Spam turned it to ham.
-    assert_eq!(counts(), (before.0, before.1 + 1));
-    assert!(crate::act::take_back(&store, &restored));
+    assert_eq!(counts(&store).await, (before.0, before.1 + 1));
+    assert!(crate::act::take_back(&store, &restored).await);
     assert_eq!(
-        counts(),
+        counts(&store).await,
         (before.0, before.1),
         "ham forgotten, the spam it turned stays gone"
     );
 }
 
-#[test]
-fn taking_the_junk_label_off_teaches_not_spam() {
-    let store = trained();
-    let counts = || store.junk_counts(account(), &[]).unwrap().ham;
+#[tokio::test]
+async fn taking_the_junk_label_off_teaches_not_spam() {
+    let (_dir, store) = trained().await;
+    let ham = || async { counts(&store).await.1 };
     let arriving = stored(
         &store,
         message(500, "promo@prizes.example", "Hello", SPAMMY),
         b"",
-    );
+    )
+    .await;
     let label = mail_domain::Label {
         id: mail_domain::LabelId::generate(),
         account: account(),
@@ -363,22 +419,28 @@ fn taking_the_junk_label_off_teaches_not_spam() {
         color: None,
         origin: mail_domain::LabelOrigin::User,
     };
-    store
-        .apply(
-            account(),
-            &Patch {
-                id: ChangeId::generate(),
-                changes: vec![Change::LabelUpsert(label.clone())],
-            },
-            jiff::Timestamp::now(),
-        )
-        .unwrap();
+    let mut write = store.write().await.unwrap();
+    crate::write::apply(
+        &mut write,
+        &account(),
+        &Patch {
+            id: ChangeId::generate(),
+            changes: vec![Change::LabelUpsert(label.clone())],
+        },
+        Timestamp::now(),
+    )
+    .await
+    .unwrap();
+    write.commit().await.unwrap();
     let label = label.id;
-    crate::act::perform(&store, arriving.thread, Op::Label(label, Membership::In)).unwrap();
-    let before = counts();
-    let off =
-        crate::act::perform(&store, arriving.thread, Op::Label(label, Membership::Out)).unwrap();
-    assert_eq!(counts(), before + 1);
-    assert!(crate::act::take_back(&store, &off));
-    assert_eq!(counts(), before);
+    crate::act::perform(&store, arriving.thread, Op::Label(label, Membership::In))
+        .await
+        .unwrap();
+    let before = ham().await;
+    let off = crate::act::perform(&store, arriving.thread, Op::Label(label, Membership::Out))
+        .await
+        .unwrap();
+    assert_eq!(ham().await, before + 1);
+    assert!(crate::act::take_back(&store, &off).await);
+    assert_eq!(ham().await, before);
 }

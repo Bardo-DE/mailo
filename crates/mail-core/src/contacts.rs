@@ -1,4 +1,4 @@
-//! The address book beyond what the window asks of the store with `Store::contacts_matching`:
+//! The address book beyond what the window asks of the store with [`mail_store::contact::suggest`]:
 //! importing and exporting `.vcf` files, and syncing a CardDAV address book.
 
 use crate::account::AccountError;
@@ -10,8 +10,9 @@ use crate::runtime::carddav::{self, Dav, DavAuth};
 use crate::secrets::ClientRegistry;
 use account_core::{Credential, SecretText};
 use jiff::Timestamp;
-use mail_domain::pim::vcard::{self, Card, Email};
-use mail_store::{SqliteStore, Store};
+use mail_domain::pim::vcard::{self, Email};
+use mail_store::contact;
+use mail_store::{Reads, Store, StoreError, Write};
 use std::collections::BTreeSet;
 
 pub mod groups;
@@ -19,9 +20,8 @@ pub mod people;
 
 pub use crate::runtime::carddav::How;
 /// The address book's own types, which a front end names to read and edit it.
-pub use mail_store::{
-    AddressBook, BookCard, CardId, Contact, Edit, Group, GroupHome, GroupId, Kind, Origin,
-    PersonCard,
+pub use mail_store::contact::{
+    AddressBook, Card, CardId, Contact, Edit, Group, GroupId, Home, Kind, Origin,
 };
 
 impl crate::mail::ContactOps<'_> {
@@ -51,26 +51,26 @@ impl crate::mail::ContactOps<'_> {
 }
 
 /// The contacts that best match what was typed, best first, or the top of the book.
-pub fn find(
-    store: &dyn Store,
+pub async fn find(
+    reads: &mut impl Reads,
     typed: &str,
     limit: usize,
-) -> Result<Vec<mail_store::Contact>, CoreError> {
-    Ok(store.contacts_matching(typed, limit)?)
+) -> Result<Vec<Contact>, CoreError> {
+    Ok(contact::suggest(reads, typed, limit).await?)
 }
 
 /// Add a contact by hand, or give an address already in the book this name.
-pub fn add(
-    store: &dyn Store,
+pub async fn add(
+    write: &mut Write,
     address: &str,
     name: Option<&str>,
-) -> Result<mail_store::Contact, CoreError> {
-    Ok(store.put_contact(address, name, &Origin::Manual)?)
+) -> Result<Contact, CoreError> {
+    Ok(contact::put(write, address, name, &Origin::Manual).await?)
 }
 
 /// Take `address` out of the book.
-pub fn remove(store: &dyn Store, address: &str) -> Result<(), CoreError> {
-    if store.delete_contact(address)? {
+pub async fn remove(write: &mut Write, address: &str) -> Result<(), CoreError> {
+    if contact::remove(write, address).await? {
         Ok(())
     } else {
         Err(CoreError::from(ContactError::NoContact(address.to_owned())))
@@ -80,14 +80,14 @@ pub fn remove(store: &dyn Store, address: &str) -> Result<(), CoreError> {
 /// Every address on every card in `bytes`, added by hand under the card's name, every
 /// `KIND:group` card as a group of this book ([`import_group`]), and every other card kept whole
 /// as a person's card of this book ([`people::import_card`]).
-pub fn import(store: &dyn Store, bytes: &[u8]) -> Result<Imported, CoreError> {
+pub async fn import(write: &mut Write, bytes: &[u8]) -> Result<Imported, CoreError> {
     let cards = vcard::parse_bytes(bytes);
     let (mut added, mut empty, mut groups, mut people) = (0, 0, 0, 0);
     for card in &cards {
         if card.is_group() {
-            import_group(store, card, &cards)?;
+            import_group(write, card, &cards).await?;
             groups += 1;
-        } else if people::import_card(store, card)? {
+        } else if people::import_card(write, card).await? {
             people += 1;
         }
         let addresses = card.addresses_by_preference();
@@ -102,9 +102,9 @@ pub fn import(store: &dyn Store, bytes: &[u8]) -> Result<Imported, CoreError> {
             // One malformed address on a card does not stop the rest of the file. A store that
             // will not write does: counting it as a bad address would report an import that
             // saved nothing as one that worked.
-            match store.put_contact(address, name.as_deref(), &Origin::Manual) {
+            match contact::put(write, address, name.as_deref(), &Origin::Manual).await {
                 Ok(_) => added += 1,
-                Err(mail_store::StoreError::BadAddress(_)) => {}
+                Err(StoreError::Conflict { .. }) => {}
                 Err(error) => return Err(error.into()),
             }
         }
@@ -124,11 +124,11 @@ pub fn import(store: &dyn Store, bytes: &[u8]) -> Result<Imported, CoreError> {
 /// same file becomes that card's `mailto:`. Its addresses are imported by hand, and a hand-added
 /// contact has no `UID` for the member to find it by afterwards. A member naming nothing in the
 /// file stays as it was, to be found in a synced book or kept unresolved.
-fn import_group(
-    store: &dyn Store,
-    card: &Card,
-    file: &[Card],
-) -> Result<(), mail_store::StoreError> {
+async fn import_group(
+    write: &mut Write,
+    card: &vcard::Card,
+    file: &[vcard::Card],
+) -> Result<(), StoreError> {
     let uid = card
         .uid
         .clone()
@@ -147,69 +147,60 @@ fn import_group(
             vcard::Member::Mailto(_) => uri.clone(),
         })
         .collect();
-    store.put_group(&Group {
+    let group = Group {
         id: GroupId::local(&uid),
         uid: Some(uid),
         // a card with no display name makes a group with an empty name
         name: card.display_name().unwrap_or_default(),
         members,
-        home: GroupHome::Local,
-    })
+        vcard: String::new(),
+        etag: None,
+        home: Home::Local,
+    };
+    let vcard = carddav::group_card(&group);
+    contact::put_group(write, &Group { vcard, ..group }).await
 }
 
-/// The book as vCard 4.0: every synced card as the address book holds it — a group or a
-/// person's card edited here as edited — then every group made here, then every person's card
-/// made here, then one card per address the user added or has written to that no card covers.
-/// Addresses only ever heard from are not the user's contacts and are left out, as are the
-/// user's own.
-pub fn export(store: &dyn Store) -> Result<String, CoreError> {
-    let mut cards: Vec<Card> = Vec::new();
-    let mut covered: BTreeSet<String> = BTreeSet::new();
-    let groups = store.groups()?;
-    let people = store.cards()?;
-    for book in store.address_books()? {
-        for (href, held) in &book.cards {
-            let edited = groups
+/// The book as vCard 4.0: every synced person's card as the address book holds it, every group
+/// as a `KIND:group` card, every person's card made here, then one card per address the user
+/// added or has written to that no card covers. Addresses only ever heard from are not the user's
+/// contacts and are left out, as are the user's own.
+pub async fn export(reads: &mut impl Reads) -> Result<String, CoreError> {
+    let groups = contact::groups(reads).await?;
+    let people = contact::cards(reads).await?;
+    let covered: BTreeSet<&String> = people.iter().flat_map(|p| &p.addresses).collect();
+    let held = people
+        .iter()
+        .filter(|p| p.home.book().is_some())
+        .map(|p| p.vcard.clone())
+        .chain(groups.iter().map(carddav::group_card))
+        .chain(
+            people
                 .iter()
-                .find(|g| g.id.0 == *href && g.home.is_edited());
-            let person = people
-                .iter()
-                .find(|p| p.id.0 == *href && p.home.is_edited());
-            let text = match (edited, person) {
-                (Some(group), _) => carddav::group_card(group, Some(&held.vcard)),
-                (None, Some(person)) => person.vcard.clone(),
-                (None, None) => held.vcard.clone(),
-            };
-            cards.extend(vcard::parse(&text).into_iter().take(1));
-            covered.extend(held.addresses.iter().cloned());
-        }
-    }
-    for group in groups.iter().filter(|g| g.home == GroupHome::Local) {
-        cards.extend(
-            vcard::parse(&carddav::group_card(group, None))
-                .into_iter()
-                .take(1),
+                .filter(|p| p.home == Home::Local)
+                .map(|p| p.vcard.clone()),
         );
-    }
-    for person in people.iter().filter(|p| p.home == GroupHome::Local) {
-        cards.extend(vcard::parse(&person.vcard).into_iter().take(1));
-        covered.extend(person.addresses.iter().cloned());
-    }
-    for contact in store.contacts()? {
-        let theirs = contact.origin != Origin::History || contact.written.count > 0;
-        if !theirs || contact.kind == Kind::Own || covered.contains(&contact.address) {
-            continue;
-        }
-        cards.push(Card {
-            formatted_name: contact.name.clone(),
-            emails: vec![Email {
-                address: contact.address.clone(),
-                kinds: Vec::new(),
-                pref: None,
-            }],
-            ..Card::new()
-        });
-    }
+    let mut cards: Vec<vcard::Card> = held
+        .flat_map(|text| vcard::parse(&text).into_iter().take(1))
+        .collect();
+    cards.extend(
+        contact::list(reads)
+            .await?
+            .into_iter()
+            .filter(|contact| {
+                let theirs = contact.origin != Origin::History || contact.written.count > 0;
+                theirs && contact.kind != Kind::Own && !covered.contains(&contact.address)
+            })
+            .map(|contact| vcard::Card {
+                formatted_name: contact.name.clone(),
+                emails: vec![Email {
+                    address: contact.address.clone(),
+                    kinds: Vec::new(),
+                    pref: None,
+                }],
+                ..vcard::Card::new()
+            }),
+    );
     Ok(vcard::write_all(&cards))
 }
 
@@ -243,7 +234,7 @@ struct SignIn<'a> {
 /// Sync the address book at `url`, or every one synced before when there is none, over the
 /// secrets it is given: the handle's, or a test's.
 async fn sync(
-    store: &SqliteStore,
+    store: &Store,
     accounts: &mail_logic::accounts::Accounts,
     url: Option<&str>,
     account: Option<&str>,
@@ -255,7 +246,7 @@ async fn sync(
     let mut synced = Vec::new();
 
     if url.is_none() {
-        let books = store.address_books()?;
+        let books = contact::books(&mut store.read().await?).await?;
         if !books.is_empty() {
             for book in books {
                 let owner = accounts
@@ -279,10 +270,12 @@ async fn sync(
     let found = carddav::discover(&dav, &start).await?;
     for collection in found {
         let key = collection.url.to_string();
-        let mut book = store.address_book(&key)?.unwrap_or(AddressBook {
-            url: key,
-            ..AddressBook::default()
-        });
+        let mut book = contact::book(&mut store.read().await?, &key)
+            .await?
+            .unwrap_or(AddressBook {
+                url: key,
+                ..AddressBook::default()
+            });
         book.account = Some(owner.id.clone());
         book.login = user.map(str::to_owned);
         synced.push(sync_one(&dav, store, book, collection.name).await?);
@@ -330,7 +323,7 @@ async fn open_dav(
 
 async fn sync_one(
     dav: &Dav,
-    store: &SqliteStore,
+    store: &Store,
     book: AddressBook,
     name: Option<String>,
 ) -> Result<BookSync, CoreError> {
@@ -458,32 +451,35 @@ pub enum ContactError {
 mod tests {
     use super::*;
 
-    /// A store that will not write used to be counted as a malformed address, and the import
-    /// reported success with nothing saved.
-    #[test]
-    fn an_import_the_store_refuses_fails_and_a_malformed_address_does_not() {
+    /// A store that will not write is not a malformed address: the import fails, rather than
+    /// report success with nothing saved.
+    #[tokio::test]
+    async fn an_import_the_store_refuses_fails_and_a_malformed_address_does_not() {
         let card =
             "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Ren\r\nEMAIL:ren@example.test\r\nEND:VCARD\r\n";
-        let refusing = mail_store::testing::in_memory();
-        mail_store::testing::refuse_contact_writes(&refusing);
-        let failed = import(&refusing, card.as_bytes());
+        let (_dir, refusing) = mail_store::testing::open().await;
+        mail_store::testing::refuse_contact_writes(&refusing).await;
+        let mut write = refusing.write().await.unwrap();
+        let failed = import(&mut write, card.as_bytes()).await;
         assert!(matches!(failed, Err(CoreError::Store(_))), "{failed:?}");
 
         let malformed =
             "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Nobody\r\nEMAIL:not an address\r\nEND:VCARD\r\n";
-        let store = mail_store::testing::in_memory();
-        let imported = import(&store, malformed.as_bytes()).unwrap();
+        let (_dir, store) = mail_store::testing::open().await;
+        let mut write = store.write().await.unwrap();
+        let imported = import(&mut write, malformed.as_bytes()).await.unwrap();
         assert_eq!(imported.addresses, 0);
         assert_eq!(imported.cards, 1);
     }
 
-    #[test]
-    fn an_imported_file_is_offered_and_exported_back_as_4_0() {
-        let store = mail_store::MemoryStore::new();
+    #[tokio::test]
+    async fn an_imported_file_is_offered_and_exported_back_as_4_0() {
+        let (_dir, store) = mail_store::testing::open().await;
+        let mut write = store.write().await.unwrap();
         let file = "BEGIN:VCARD\r\nVERSION:2.1\r\nFN;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:Ren=C3=A9e\r\n\
                     EMAIL;INTERNET:Renee@example.test\r\nEND:VCARD\r\n\
                     BEGIN:VCARD\r\nVERSION:3.0\r\nFN:No Mail\r\nTEL:1\r\nEND:VCARD\r\n";
-        let imported = import(&store, file.as_bytes()).unwrap();
+        let imported = import(&mut write, file.as_bytes()).await.unwrap();
         assert_eq!(
             imported,
             Imported {
@@ -494,11 +490,11 @@ mod tests {
                 empty: 1,
             }
         );
-        let found = find(&store, "ren", 5).unwrap();
+        let found = find(&mut write, "ren", 5).await.unwrap();
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].name.as_deref(), Some("Renée"));
         assert_eq!(found[0].address, "renee@example.test");
-        let exported = export(&store).unwrap();
+        let exported = export(&mut write).await.unwrap();
         let back = vcard::parse(&exported);
         assert_eq!(
             back.len(),
@@ -513,7 +509,7 @@ mod tests {
             "as the card wrote it"
         );
         assert!(exported.contains("VERSION:4.0"));
-        assert!(find(&store, "zzz", 5).unwrap().is_empty());
+        assert!(find(&mut write, "zzz", 5).await.unwrap().is_empty());
     }
 
     #[test]
@@ -524,19 +520,20 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_group_in_a_file_is_imported_as_a_group_and_exported_as_one() {
+    #[tokio::test]
+    async fn a_group_in_a_file_is_imported_as_a_group_and_exported_as_one() {
         let file = "BEGIN:VCARD\r\nVERSION:4.0\r\nUID:urn:uuid:4fbe8971-0bc3-424c-9c26-36c3e1eff6b1\r\n\
                     FN:Grace\r\nEMAIL:grace@example.test\r\nEND:VCARD\r\n\
                     BEGIN:VCARD\r\nVERSION:4.0\r\nKIND:group\r\nUID:team-1\r\nFN:Team\r\n\
                     MEMBER:URN:UUID:4FBE8971-0BC3-424C-9C26-36C3E1EFF6B1\r\n\
                     MEMBER:mailto:ada@example.test\r\n\
                     MEMBER:urn:uuid:ffffffff-0000-4000-8000-000000000000\r\nEND:VCARD\r\n";
-        let store = mail_store::MemoryStore::new();
-        let before = store.groups().unwrap().len();
-        let imported = import(&store, file.as_bytes()).unwrap();
+        let (_dir, store) = mail_store::testing::open().await;
+        let mut write = store.write().await.unwrap();
+        let before = contact::groups(&mut write).await.unwrap().len();
+        let imported = import(&mut write, file.as_bytes()).await.unwrap();
         assert_eq!((imported.groups, imported.cards), (1, 2));
-        let groups = store.groups().unwrap();
+        let groups = contact::groups(&mut write).await.unwrap();
         assert_eq!(groups.len(), before + 1);
         assert_eq!(groups[0].id, GroupId::local("team-1"));
         assert_eq!(
@@ -549,10 +546,10 @@ mod tests {
             "a card of the same file becomes its address; a card of none is kept as written"
         );
         // Importing the same file again replaces the group rather than adding a second.
-        import(&store, file.as_bytes()).unwrap();
-        assert_eq!(store.groups().unwrap().len(), before + 1);
+        import(&mut write, file.as_bytes()).await.unwrap();
+        assert_eq!(contact::groups(&mut write).await.unwrap().len(), before + 1);
 
-        let out = export(&store).unwrap();
+        let out = export(&mut write).await.unwrap();
         let team = vcard::parse(&out)
             .into_iter()
             .find(|card| card.is_group())

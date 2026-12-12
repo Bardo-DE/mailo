@@ -2,6 +2,7 @@
 
 use super::{Access, Answer, Pass, Wait, refuse};
 use crate::engine::AccountEngine;
+use crate::error::Logged;
 use crate::net::time::Clock;
 use crate::runtime::graph::push::Listener;
 use crate::runtime::graph::read::OverHttp;
@@ -99,10 +100,15 @@ impl Access for Graph {
         subscriptions: &'a str,
         clock: &'a Clock,
     ) -> Answer<'a, Box<dyn Wait>, Lost> {
-        if !relayed(run.store, run.account) {
-            return refuse(run, "be waited on without a push relay");
-        }
         Box::pin(async move {
+            let relay = crate::runtime::pass::reading(run.store, async |read| {
+                Ok(relayed(read, run.account).await)
+            })
+            .await
+            .or_log_default("whether Graph is pushed to could not be read");
+            if !relay {
+                return refuse(run, "be waited on without a push relay").await;
+            }
             let AuthPlan::OAuth { issuer, .. } = &run.account.plan.auth else {
                 return Err(unsupported("a Graph account signs in with Microsoft"));
             };

@@ -1,5 +1,4 @@
 use mail_domain::ThreadId;
-use mail_store::MemoryStore;
 
 use mail_logic::search::{Affinity, Command, MailHit, SenderStats, Top, run};
 
@@ -19,11 +18,11 @@ fn shown(top: &Option<Top>, mail: &[MailHit]) -> Vec<ThreadId> {
     ids
 }
 
-#[test]
-fn empty_query_is_actions_and_five_recent_threads() {
-    let store = MemoryStore::new();
+#[tokio::test]
+async fn empty_query_is_actions_and_five_recent_threads() {
+    let (_dir, store) = support::sqlite_with(&[]).await;
     for n in 0..7 {
-        support::remember(&store, n, &format!("note {n}"), "body", n as i64 * 100);
+        support::remember(&store, n, &format!("note {n}"), "body", n as i64 * 100).await;
     }
     let commands = vec![
         Command {
@@ -33,13 +32,15 @@ fn empty_query_is_actions_and_five_recent_threads() {
             label: "archive".to_owned(),
         },
     ];
+    let mut read = store.read().await.unwrap();
     let results = run(
         "",
-        &StoreSource(&store),
+        &mut StoreSource(&mut read),
         &Affinity::default(),
         &commands,
         at(10_000),
-    );
+    )
+    .await;
     assert_eq!(results.actions.len(), commands.len());
     assert!(results.people.is_empty());
     let ids = shown(&results.top, &results.mail);
@@ -55,11 +56,11 @@ fn empty_query_is_actions_and_five_recent_threads() {
     assert!(results.mail.iter().all(|hit| hit.summary.id != top));
 }
 
-#[test]
-fn caps_hold() {
-    let store = MemoryStore::new();
+#[tokio::test]
+async fn caps_hold() {
+    let (_dir, store) = support::sqlite_with(&[]).await;
     for n in 0..10 {
-        support::remember(&store, n, &format!("note {n}"), "alpha is here", n as i64);
+        support::remember(&store, n, &format!("note {n}"), "alpha is here", n as i64).await;
     }
     let mut affinity = Affinity::default();
     for n in 0..5 {
@@ -77,27 +78,37 @@ fn caps_hold() {
             label: label.to_owned(),
         })
         .collect::<Vec<_>>();
-    let results = run("alpha", &StoreSource(&store), &affinity, &commands, at(100));
+    let mut read = store.read().await.unwrap();
+    let results = run(
+        "alpha",
+        &mut StoreSource(&mut read),
+        &affinity,
+        &commands,
+        at(100),
+    )
+    .await;
     assert_eq!(results.mail.len(), 6, "mail cap");
     assert_eq!(results.people.len(), 3, "people cap");
 }
 
-#[test]
-fn top_hit_is_not_duplicated_in_mail() {
-    let store = MemoryStore::new();
-    support::remember(&store, 1, "invoice", "invoice details", 0);
-    support::remember(&store, 2, "other", "see the invoice", 0);
-    support::remember(&store, 3, "notes", "invoice attached", 0);
+#[tokio::test]
+async fn top_hit_is_not_duplicated_in_mail() {
+    let (_dir, store) = support::sqlite_with(&[]).await;
+    support::remember(&store, 1, "invoice", "invoice details", 0).await;
+    support::remember(&store, 2, "other", "see the invoice", 0).await;
+    support::remember(&store, 3, "notes", "invoice attached", 0).await;
     let commands = vec![Command {
         label: "compose".to_owned(),
     }];
+    let mut read = store.read().await.unwrap();
     let results = run(
         "invoice",
-        &StoreSource(&store),
+        &mut StoreSource(&mut read),
         &Affinity::default(),
         &commands,
         at(10),
-    );
+    )
+    .await;
     let Some(Top::Mail(top)) = &results.top else {
         panic!("the subject hit should be the top, got {:?}", results.top);
     };
@@ -120,22 +131,25 @@ fn top_hit_is_not_duplicated_in_mail() {
     );
 }
 
-#[test]
-fn a_query_that_is_a_command_opens_the_command() {
-    let store = support::sqlite_with(&[
+#[tokio::test]
+async fn a_query_that_is_a_command_opens_the_command() {
+    let (_dir, store) = support::sqlite_with(&[
         ("alpha", "please compose this", 10),
         ("bravo", "compose the note", 20),
-    ]);
+    ])
+    .await;
     let commands = vec![Command {
         label: "compose".to_owned(),
     }];
+    let mut read = store.read().await.unwrap();
     let results = run(
         "compose",
-        &StoreSource(&store),
+        &mut StoreSource(&mut read),
         &Affinity::default(),
         &commands,
         at(10_000),
-    );
+    )
+    .await;
     assert!(
         matches!(results.top, Some(Top::Action(_))),
         "compose should open the command, got {:?}",

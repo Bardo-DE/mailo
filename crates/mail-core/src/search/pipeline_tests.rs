@@ -1,7 +1,5 @@
 //! A search's two answers: the matches in date order, and the few top results above them.
 
-use std::cell::RefCell;
-
 use jiff::Timestamp;
 use mail_domain::{Filter, PageReq, ReadState, Star, ThreadId, ThreadSummary};
 
@@ -11,16 +9,18 @@ use mail_logic::search::{Affinity, Searched, Source, TOP_LIMIT, first, search_li
 use super::StoreSource;
 use crate::support_tests::{at, sqlite_with, summary};
 
-fn searched(input: &str, store: &mail_store::SqliteStore) -> Searched {
+async fn searched(input: &str, store: &mail_store::Store) -> Searched {
+    let mut read = store.read().await.unwrap();
     search_list(
         input,
-        &StoreSource(store),
+        &mut StoreSource(&mut read),
         &Affinity::default(),
         &jiff::tz::TimeZone::UTC,
         &mail_logic::query::unnamed,
         first(100),
         at(10_000),
     )
+    .await
     .unwrap_or_else(|why| panic!("{input:?} is not a regex: {why}"))
 }
 
@@ -28,15 +28,16 @@ fn subjects(rows: &[ThreadSummary]) -> Vec<&str> {
     rows.iter().map(|row| row.subject.as_str()).collect()
 }
 
-#[test]
-fn the_list_is_newest_first_and_the_strip_is_best_first() {
-    let store = sqlite_with(&[
+#[tokio::test]
+async fn the_list_is_newest_first_and_the_strip_is_best_first() {
+    let (_dir, store) = sqlite_with(&[
         ("Invoice for March", "the invoice is attached", 100),
         ("Lunch", "and the invoice, again", 200),
         ("Weekly notes", "nothing about money", 300),
         ("Parking", "an invoice was mentioned once", 400),
-    ]);
-    let found = searched("invoice", &store);
+    ])
+    .await;
+    let found = searched("invoice", &store).await;
     assert_eq!(
         subjects(&found.rows),
         vec!["Parking", "Lunch", "Invoice for March"],
@@ -52,25 +53,27 @@ fn the_list_is_newest_first_and_the_strip_is_best_first() {
     assert!(strip.len() <= TOP_LIMIT, "{:?}", subjects(&strip));
 }
 
-#[test]
-fn operators_alone_list_without_a_strip() {
-    let store = sqlite_with(&[
+#[tokio::test]
+async fn operators_alone_list_without_a_strip() {
+    let (_dir, store) = sqlite_with(&[
         ("Invoice for March", "the invoice is attached", 100),
         ("Lunch", "sandwiches", 200),
-    ]);
-    let found = searched("from:a@b.c", &store);
+    ])
+    .await;
+    let found = searched("from:a@b.c", &store).await;
     assert_eq!(subjects(&found.rows), vec!["Lunch", "Invoice for March"]);
     assert!(found.top.is_empty(), "nothing to rank by: {:?}", found.top);
     assert!(found.top_results().is_empty());
 }
 
-#[test]
-fn a_strip_that_repeats_the_first_rows_is_not_shown() {
-    let store = sqlite_with(&[
+#[tokio::test]
+async fn a_strip_that_repeats_the_first_rows_is_not_shown() {
+    let (_dir, store) = sqlite_with(&[
         ("Keyset cursors", "not offsets", 100),
         ("Lunch", "sandwiches", 200),
-    ]);
-    let found = searched("cursors", &store);
+    ])
+    .await;
+    let found = searched("cursors", &store).await;
     assert_eq!(subjects(&found.rows), vec!["Keyset cursors"]);
     assert_eq!(
         found
@@ -90,31 +93,31 @@ fn a_strip_that_repeats_the_first_rows_is_not_shown() {
 /// A source that writes down what it was asked.
 #[derive(Default)]
 struct Asked {
-    listed: RefCell<Vec<u32>>,
-    top: RefCell<Vec<(usize, usize)>>,
+    listed: Vec<u32>,
+    top: Vec<(usize, usize)>,
 }
 
 impl Source for Asked {
-    fn terms_with_prefix(&self, _: &str, _: usize) -> Vec<Term> {
+    async fn terms_with_prefix(&mut self, _: &str, _: usize) -> Vec<Term> {
         Vec::new()
     }
 
-    fn listed(&self, _: &Filter, page: PageReq, _: Timestamp) -> Vec<ThreadSummary> {
-        self.listed.borrow_mut().push(page.limit);
+    async fn listed(&mut self, _: &Filter, page: PageReq, _: Timestamp) -> Vec<ThreadSummary> {
+        self.listed.push(page.limit);
         // A full page, so the window the strip is handed can be told apart from none at all.
         (0..u128::from(page.limit))
             .map(|n| summary(n, "s", "", "a@b.c", 0, ReadState::Unread, Star::Unstarred))
             .collect()
     }
 
-    fn top(
-        &self,
+    async fn top(
+        &mut self,
         _: &Filter,
         k: usize,
         window: &[ThreadId],
         _: Timestamp,
     ) -> Vec<(ThreadSummary, f64)> {
-        self.top.borrow_mut().push((k, window.len()));
+        self.top.push((k, window.len()));
         Vec::new()
     }
 }
@@ -123,8 +126,8 @@ impl Source for Asked {
 /// `top`. The window is the page just listed, never a second search.
 type AskedFor = (&'static str, &'static [u32], &'static [(usize, usize)]);
 
-#[test]
-fn a_search_asks_for_one_page_and_a_bounded_window_never_every_match() {
+#[tokio::test]
+async fn a_search_asks_for_one_page_and_a_bounded_window_never_every_match() {
     let cases: &[AskedFor] = &[
         ("the ", &[100], &[(TOP_LIMIT, 100)]),
         ("invoice from:a@b.c", &[100], &[(TOP_LIMIT, 100)]),
@@ -132,18 +135,19 @@ fn a_search_asks_for_one_page_and_a_bounded_window_never_every_match() {
         ("from:a@b.c is:unread", &[100], &[]),
     ];
     for (input, listed, top) in cases {
-        let asked = Asked::default();
+        let mut asked = Asked::default();
         search_list(
             input,
-            &asked,
+            &mut asked,
             &Affinity::default(),
             &jiff::tz::TimeZone::UTC,
             &mail_logic::query::unnamed,
             first(100),
             at(0),
         )
+        .await
         .unwrap_or_else(|why| panic!("{input:?}: {why}"));
-        assert_eq!(*asked.listed.borrow(), *listed, "{input:?}: listed");
-        assert_eq!(*asked.top.borrow(), *top, "{input:?}: top");
+        assert_eq!(asked.listed, *listed, "{input:?}: listed");
+        assert_eq!(asked.top, *top, "{input:?}: top");
     }
 }

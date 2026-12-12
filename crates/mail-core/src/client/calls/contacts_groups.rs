@@ -3,7 +3,9 @@
 use crate::client::CallError;
 use crate::client::Client;
 use crate::client::book::{GroupError, Labelled, Offer};
-use mail_store::{Group, GroupId};
+use crate::error::Logged;
+use mail_store::contact::{Group, GroupId};
+use mail_store::Write;
 
 /// What the client calls in `crate::contacts::groups`.
 #[derive(Clone, Copy, Debug)]
@@ -19,7 +21,17 @@ impl Client {
 impl ContactsGroups<'_> {
     /// `crate::contacts::groups::offers`.
     pub async fn offers(&self, typed: &str) -> Vec<Offer> {
-        crate::contacts::groups::offers(self.0.store(), typed).await
+        let Some(mut read) = self
+            .0
+            .store()
+            .read()
+            .await
+            .or_log("the store could not be read for the groups to offer")
+        else {
+            return Vec::new();
+        };
+        crate::contacts::groups::offers(&mut read, typed)
+            .await
             .into_iter()
             .map(Offer::from)
             .collect()
@@ -27,28 +39,43 @@ impl ContactsGroups<'_> {
 
     /// `crate::contacts::groups::add`.
     pub async fn add(&self, id: &GroupId, typed: &str) -> Result<Group, GroupError> {
-        crate::contacts::groups::add(self.0.store(), id, typed).await.map_err(GroupError::from)
+        self.write(async |write| crate::contacts::groups::add(write, id, typed).await)
+            .await
     }
 
     /// `crate::contacts::groups::create`.
     pub async fn create(&self, name: &str) -> Result<Group, GroupError> {
-        crate::contacts::groups::create(self.0.store(), name).await.map_err(GroupError::from)
+        self.write(async |write| crate::contacts::groups::create(write, name).await)
+            .await
     }
 
     /// `crate::contacts::groups::forget`.
     pub async fn forget(&self, id: &GroupId) -> Result<(), GroupError> {
-        crate::contacts::groups::forget(self.0.store(), id).await.map_err(GroupError::from)
+        self.write(async |write| crate::contacts::groups::forget(write, id).await)
+            .await
     }
 
     /// `crate::contacts::groups::listed`.
     pub async fn listed(&self, filter: &str) -> Result<Vec<Group>, CallError> {
-        crate::contacts::groups::listed(self.0.store(), filter).await
+        let mut read = self.0.store().read().await?;
+        crate::contacts::groups::listed(&mut read, filter)
+            .await
             .map_err(crate::client::CallError::from)
     }
 
     /// `crate::contacts::groups::members`.
     pub async fn members(&self, group: &Group) -> Vec<(String, Labelled)> {
-        crate::contacts::groups::members(self.0.store(), group).await
+        let Some(mut read) = self
+            .0
+            .store()
+            .read()
+            .await
+            .or_log("the store could not be read for the members of a group")
+        else {
+            return Vec::new();
+        };
+        crate::contacts::groups::members(&mut read, group)
+            .await
             .into_iter()
             .map(|(uri, labelled)| (uri, Labelled::from(labelled)))
             .collect()
@@ -56,11 +83,28 @@ impl ContactsGroups<'_> {
 
     /// `crate::contacts::groups::remove`.
     pub async fn remove(&self, id: &GroupId, uri: &str) -> Result<Group, GroupError> {
-        crate::contacts::groups::remove(self.0.store(), id, uri).await.map_err(GroupError::from)
+        self.write(async |write| crate::contacts::groups::remove(write, id, uri).await)
+            .await
     }
 
     /// `crate::contacts::groups::rename`.
     pub async fn rename(&self, id: &GroupId, name: &str) -> Result<Group, GroupError> {
-        crate::contacts::groups::rename(self.0.store(), id, name).await.map_err(GroupError::from)
+        self.write(async |write| crate::contacts::groups::rename(write, id, name).await)
+            .await
+    }
+
+    /// A change to a group, in a transaction of its own, committed when it is made.
+    async fn write<T>(
+        &self,
+        change: impl AsyncFnOnce(&mut Write) -> Result<T, crate::contacts::groups::GroupError>,
+    ) -> Result<T, GroupError> {
+        let done = async {
+            let mut write = self.0.store().write().await?;
+            let done = change(&mut write).await?;
+            write.commit().await?;
+            Ok::<_, crate::contacts::groups::GroupError>(done)
+        }
+        .await;
+        done.map_err(GroupError::from)
     }
 }

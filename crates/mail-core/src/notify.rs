@@ -26,7 +26,7 @@ use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::{EmailAddress, Message, MessageId};
 use mail_logic::own::Own;
-use mail_store::{SqliteStore, Store as _};
+use mail_store::{Reads, Store, StoreError};
 use std::collections::HashSet;
 use std::path::Path;
 
@@ -49,7 +49,7 @@ pub enum Announce<'a> {
     /// `mailo sync`, `mailo watch --no-notify`, or notifications turned off.
     Quietly,
     To {
-        store: &'a SqliteStore,
+        store: &'a Store,
         notifier: &'a dyn Notifier,
         /// Whose mail is said, asked as each pass ends: the person's setting changed meanwhile
         /// is followed from the next pass.
@@ -66,11 +66,11 @@ impl std::fmt::Debug for Announce<'_> {
     }
 }
 
-/// Who `whom` means in `store` now: everyone, or the VIPs it holds.
-pub fn heard_of(whom: Whom, store: &dyn mail_store::Store) -> Heard {
+/// Who `whom` means in the store now: everyone, or the VIPs it holds.
+pub async fn heard_of(whom: Whom, reads: &mut impl Reads) -> Heard {
     match whom {
         Whom::Everyone => Heard::Everyone,
-        Whom::Vips => Heard::Only(crate::vip::read(store)),
+        Whom::Vips => Heard::Only(crate::vip::read(reads).await),
     }
 }
 
@@ -86,8 +86,8 @@ pub fn heard_of(whom: Whom, store: &dyn mail_store::Store) -> Heard {
 /// VIPs read from the store as the pass ends, so one marked a moment ago is heard at once.
 ///
 /// [`RuleAction::Notify`]: mail_domain::RuleAction::Notify
-pub fn announce(
-    store: &SqliteStore,
+pub async fn announce(
+    store: &Store,
     account: AccountId,
     arrived: &[MessageId],
     noted: &[MessageId],
@@ -95,32 +95,42 @@ pub fn announce(
     whom: Whom,
     now: Timestamp,
 ) -> Result<usize, CoreError> {
-    let floor = floor::armed(store, account.clone(), now)?;
+    let floor = floor::armed(store, &account, now).await?;
     if arrived.is_empty() {
         return Ok(0);
     }
     let interest = notifier.interest();
-    if !account_heard(store, &account, &interest)? {
+    // What is said is decided over one snapshot, read after the floor is armed.
+    let mut read = store.read().await?;
+    if !account_heard(&mut read, &account, &interest).await? {
         return Ok(0);
     }
-    let own = own_addresses(store)?;
-    let heard = heard_of(whom, store);
+    let own = own_addresses(&mut read).await?;
+    let heard = heard_of(whom, &mut read).await;
     let followed = match interest.places {
         Places::Inbox => HashSet::new(),
-        Places::Followed => followed_messages(store, &account, arrived)?,
+        Places::Followed => followed_messages(&mut read, &account, arrived).await?,
     };
-    let mut held = Vec::with_capacity(arrived.len());
-    for id in arrived {
-        // Gone again already — expunged by the sweep of the same pass. Nothing to announce.
-        let Ok(message) = store.message(*id) else {
-            continue;
-        };
-        let snooze = store
-            .thread(message.thread)
-            .map(|t| t.summary.snooze)
-            .or_log_default("a conversation's snooze could not be read");
-        held.push((message, snooze));
-    }
+    // A message gone again already, expunged by the sweep of the same pass, has nothing to
+    // announce.
+    let held: Vec<(Message, mail_domain::Snooze)> = crate::read::each(arrived, async |id| {
+        let message = crate::read::message(&mut read, *id)
+            .await
+            .or_log("an arrived message could not be read")
+            .flatten()?;
+        let snooze = crate::read::summary(&mut read, message.thread)
+            .await
+            .or_log("a conversation's snooze could not be read")
+            .flatten()
+            .map(|summary| summary.snooze)
+            // A conversation that is gone is not snoozed.
+            .unwrap_or_default();
+        Some((message, snooze))
+    })
+    .await
+    .into_iter()
+    .flatten()
+    .collect();
     let announced: Vec<&Message> = held
         .iter()
         .filter(|(message, snooze)| {
@@ -153,57 +163,70 @@ pub fn announce(
 }
 
 /// Whether `interest` wants to hear about `account`'s mail.
-fn account_heard(
-    store: &SqliteStore,
+async fn account_heard(
+    reads: &mut impl Reads,
     account: &AccountId,
     interest: &Interest,
-) -> Result<bool, CoreError> {
+) -> Result<bool, StoreError> {
     if interest.muted.is_empty() {
         return Ok(true);
     }
-    Ok(store
-        .list_accounts()?
-        .iter()
-        .find(|stored| stored.id == *account)
-        .is_none_or(|stored| interest.hears(&stored.address)))
+    Ok(mail_store::account::get(reads, account)
+        .await?
+        .is_none_or(|stored| interest.hears(&stored.plan.address)))
 }
 
 /// Which of `arrived`, a pass's new messages, are held in a mailbox of `account` that its server
 /// lists as followed and that is not the Inbox or a place nobody is waiting on: a folder the
 /// person made, or the server's own without a special use. Asked of the arrivals alone, so a
 /// pass costs what it brought and not what the followed folders hold.
-fn followed_messages(
-    store: &SqliteStore,
+async fn followed_messages(
+    reads: &mut impl Reads,
     account: &AccountId,
     arrived: &[MessageId],
-) -> Result<HashSet<MessageId>, CoreError> {
-    let mut held = HashSet::new();
-    for mailbox in store.followed_folders()? {
-        if mailbox.account == *account {
-            held.extend(store.addressed_in(&mailbox, arrived)?);
-        }
-    }
-    Ok(held)
+) -> Result<HashSet<MessageId>, StoreError> {
+    let folders: Vec<mail_domain::Folder> = mail_store::folder::list(reads, account)
+        .await?
+        .into_iter()
+        .map(|stored| stored.folder)
+        .collect();
+    let held = crate::read::each(mail_logic::accounts::followed(&folders), async |mailbox| {
+        mail_store::remote::addresses_in(reads, &mailbox, arrived).await
+    })
+    .await
+    .into_iter()
+    .collect::<Result<Vec<_>, _>>()?;
+    Ok(held
+        .into_iter()
+        .flatten()
+        .map(|(message, _)| message)
+        .collect())
 }
 
 /// Every address the user sends from: each account's own, and each identity's.
-pub fn own_addresses(store: &SqliteStore) -> Result<Own, CoreError> {
-    let mut addresses: Vec<EmailAddress> = Vec::new();
-    for account in store.list_accounts()? {
-        // An address the store holds that is no address is not one the user writes from.
-        addresses.extend(account.address.parse());
-        // An unreadable plan still has its address; the identities are a bonus.
-        if let Ok(plan) = account.plan {
-            addresses.extend(plan.identities.into_iter().map(|i| i.from.email));
-        }
-    }
-    addresses.extend(
-        store
-            .identity_addresses()?
-            .iter()
-            // Text that is no address names no mailbox: it can match or reach nobody, so it is left out.
-            .filter_map(|address| address.parse().ok()),
-    );
+pub async fn own_addresses(reads: &mut impl Reads) -> Result<Own, StoreError> {
+    let accounts = mail_store::account::list(reads).await?;
+    let identities = mail_store::account::identity_addresses(reads).await?;
+    let addresses: Vec<EmailAddress> = accounts
+        .into_iter()
+        .flat_map(|account| {
+            // An address the store holds that is no address is not one the user writes from.
+            let own = account.plan.address.parse::<EmailAddress>().into_iter();
+            own.chain(
+                account
+                    .plan
+                    .identities
+                    .into_iter()
+                    .map(|identity| identity.from.email),
+            )
+        })
+        .chain(
+            identities
+                .iter()
+                // Text that is no address names no mailbox: it can match or reach nobody, so it is left out.
+                .filter_map(|address| address.parse().ok()),
+        )
+        .collect();
     Ok(Own::new(addresses))
 }
 
@@ -328,10 +351,12 @@ mod tests {
         }
     }
 
-    #[test]
-    fn vips_only_hears_the_vips_the_store_holds() {
+    #[tokio::test]
+    async fn vips_only_hears_the_vips_the_store_holds() {
+        let (_dir, store) = mail_store::testing::open().await;
+        let mut read = store.read().await.unwrap();
         assert_eq!(
-            heard_of(Whom::Vips, &mail_store::MemoryStore::new()),
+            heard_of(Whom::Vips, &mut read).await,
             Heard::Only(Vips::default()),
             "VIPs only with nobody marked hears nobody"
         );

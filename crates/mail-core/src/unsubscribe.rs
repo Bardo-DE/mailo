@@ -22,7 +22,8 @@ use crate::runtime::reading;
 use email_headers::{ListHeaders, ListMailto, Unsubscribe};
 use jiff::Timestamp;
 use mail_domain::*;
-use mail_store::{SqliteStore, Store};
+use crate::compose::{bytes_of, draft_of};
+use mail_store::{Reads, Store};
 
 /// The HTTP client a one-click unsubscribe is made with: HTTPS only, and no redirect off it.
 pub use crate::runtime::unsubscribe::client;
@@ -31,12 +32,12 @@ pub use crate::runtime::unsubscribe::client;
 ///
 /// An error only when there is nothing to read them from: the body has not been fetched yet
 /// (only its headers were, and those were not kept), or the stored bytes are gone.
-pub fn list_of(store: &SqliteStore, message: &Message) -> Result<ListHeaders, CoreError> {
+pub async fn list_of(reads: &mut impl Reads, message: &Message) -> Result<ListHeaders, CoreError> {
     let raw = message
         .body
         .raw()
         .ok_or(CoreError::from(MessageError::NotDownloaded))?;
-    let bytes = store.blobs().get(raw)?;
+    let bytes = bytes_of(reads, &raw).await?;
     Ok(reading::with_headers(&bytes, |root| {
         ListHeaders::from_headers(root.headers(), &reading::headers())
     })
@@ -48,39 +49,54 @@ pub fn list_of(store: &SqliteStore, message: &Message) -> Result<ListHeaders, Co
 ///
 /// `id` is tried as a message first and then as a thread, because both print as a uuid and the
 /// person should not have to say which one they copied.
-pub fn find(store: &SqliteStore, id: uuid::Uuid) -> Result<Found, CoreError> {
-    if let Ok(message) = store.message(MessageId::from_uuid(id)) {
-        return found(store, &message);
+pub async fn find(reads: &mut impl Reads, id: uuid::Uuid) -> Result<Found, CoreError> {
+    if let Some(message) = crate::read::message(reads, MessageId::from_uuid(id))
+        .await
+        .or_log("a message could not be read")
+        .flatten()
+    {
+        return found(reads, &message).await;
     }
-    let thread = store
-        .thread(ThreadId::from_uuid(id))
-        .map_err(|_| CoreError::from(MessageError::NeitherMessageNorThread(id)))?;
-    let mut messages = thread
-        .messages
-        .iter()
-        .filter_map(|id| store.message(*id).or_log("a message could not be read"))
-        .collect::<Vec<_>>();
+    let thread = crate::read::thread(reads, ThreadId::from_uuid(id))
+        .await
+        .or_log("a conversation could not be read")
+        .flatten()
+        .ok_or(CoreError::from(MessageError::NeitherMessageNorThread(id)))?;
+    let mut messages = crate::read::each(thread.messages, async |id| {
+        crate::read::message(reads, id)
+            .await
+            .or_log("a message could not be read")
+            .flatten()
+    })
+    .await
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>();
     // Newest first: a list that moved its unsubscribe address says so in its latest mail.
     messages.sort_by_key(|message| std::cmp::Reverse(message.date));
-    let mut first = None;
-    for message in &messages {
-        let Ok(had) = found(store, message) else {
-            continue;
-        };
-        if !had.list.unsubscribe.is_empty() {
-            return Ok(had);
-        }
-        first.get_or_insert(had);
-    }
-    first.ok_or(CoreError::from(MessageError::ThreadNotDownloaded))
+    // A message whose bytes are not here offers nothing, and the next newest is asked.
+    let offered: Vec<Found> =
+        crate::read::each(&messages, async |message| found(reads, message).await.ok())
+            .await
+            .into_iter()
+            .flatten()
+            .collect();
+    let way = offered
+        .iter()
+        .position(|had| !had.list.unsubscribe.is_empty())
+        .unwrap_or(0);
+    offered
+        .into_iter()
+        .nth(way)
+        .ok_or(CoreError::from(MessageError::ThreadNotDownloaded))
 }
 
-fn found(store: &SqliteStore, message: &Message) -> Result<Found, CoreError> {
+async fn found(reads: &mut impl Reads, message: &Message) -> Result<Found, CoreError> {
     Ok(Found {
         message: message.id,
         account: message.account.clone(),
         addressed: message.to.iter().chain(&message.cc).cloned().collect(),
-        list: list_of(store, message)?,
+        list: list_of(reads, message).await?,
     })
 }
 
@@ -89,38 +105,50 @@ fn found(store: &SqliteStore, message: &Message) -> Result<Found, CoreError> {
 /// Through [`crate::compose::send`], the same path every message takes: the bytes are frozen
 /// and the outbox delivers them on the next sync. A URI with no subject gets `unsubscribe`,
 /// which is what list software that reads subjects looks for and harmless to the rest.
-pub fn queue_mailto(
-    store: &SqliteStore,
+pub async fn queue_mailto(
+    store: &Store,
     found: &Found,
     mailto: &ListMailto,
     now: Timestamp,
 ) -> Result<Draft, CoreError> {
-    let identity =
-        crate::compose::identity_addressed(store, found.account.clone(), &found.addressed);
     let subject = if mailto.subject.trim().is_empty() {
         "unsubscribe"
     } else {
         mailto.subject.as_str()
     };
     let to = Address::all_in(std::slice::from_ref(&mailto.address));
-    let draft = crate::compose::draft_exact(
-        store,
-        found.account.clone(),
-        identity,
-        &to,
-        subject,
-        &mailto.body,
-        now,
-    )?;
-    crate::compose::send(store, draft.id, now)?;
-    Ok(store.draft(draft.id)?)
+    // The draft is kept whether or not the send is refused: it is the person's to see and mend.
+    let draft = {
+        let mut write = store.write().await?;
+        let identity = crate::compose::identity_addressed(
+            &mut write,
+            found.account.clone(),
+            &found.addressed,
+        )
+        .await;
+        let draft = crate::compose::draft_exact(
+            &mut write,
+            found.account.clone(),
+            identity,
+            &to,
+            subject,
+            &mailto.body,
+            now,
+        )
+        .await?;
+        write.commit().await?;
+        draft
+    };
+    crate::compose::send(store, draft.id, now).await?;
+    let mut read = store.read().await?;
+    Ok(draft_of(&mut read, draft.id).await?)
 }
 
 /// Take the preferred way out of the list.
 ///
 /// `http` is a client from [`crate::runtime::unsubscribe::client`]; it is only used for one-click.
 pub async fn perform(
-    store: &SqliteStore,
+    store: &Store,
     found: &Found,
     http: &reqwest::Client,
     now: Timestamp,
@@ -134,7 +162,7 @@ pub async fn perform(
             })
         }
         Some(Unsubscribe::Mailto(mailto)) => {
-            let draft = queue_mailto(store, found, mailto, now)?;
+            let draft = queue_mailto(store, found, mailto, now).await?;
             Ok(Outcome::Queued { draft: draft.id })
         }
         Some(Unsubscribe::Web { url }) => Ok(Outcome::Page { url: url.clone() }),

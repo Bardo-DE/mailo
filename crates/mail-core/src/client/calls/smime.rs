@@ -24,7 +24,9 @@ impl Smime<'_> {
         identity: &Identity,
         now: Timestamp,
     ) -> Result<(), crate::client::protect::SmimeError> {
-        crate::smime::Smime::check(self.0.store(), draft, identity, now).await
+        let mut read = self.0.store().read().await.map_err(crate::smime::SmimeError::from)?;
+        crate::smime::Smime::check(&mut read, draft, identity, now)
+            .await
             .map_err(crate::client::protect::SmimeError::from)
     }
 
