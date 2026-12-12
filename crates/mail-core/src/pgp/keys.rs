@@ -57,7 +57,7 @@ pub fn key_for(
 /// then refused; it is dropped when it does not verify. With the revoker's key not held, the
 /// revocation stays unchecked and `email_crypto` refuses to encrypt to the key. The keys are
 /// read only for a key that needs them.
-fn with_revokers(store: &SqliteStore, cert: PublicKey) -> Result<PublicKey, PgpError> {
+pub(crate) fn with_revokers(store: &SqliteStore, cert: PublicKey) -> Result<PublicKey, PgpError> {
     if !cert.revocation_unverified() {
         return Ok(cert);
     }

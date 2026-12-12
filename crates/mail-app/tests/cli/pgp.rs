@@ -672,6 +672,46 @@ mod sending {
             "{said}"
         );
     }
+
+    /// The user's own key naming a designated revoker and carrying a revocation that claims to be
+    /// the revoker's (email-crypto's test keys; the revocation is dated before `now`). The copy
+    /// filed in Sent is encrypted to the user's own key, so it is checked as a recipient's is.
+    mod own_key_and_its_revoker {
+        use super::*;
+
+        const SECRET: &[u8] = include_bytes!("fixtures/designated-revoker/me-secret.asc");
+        const REVOKED: &[u8] =
+            include_bytes!("fixtures/designated-revoker/me-revoked-by-revoker.pgp");
+        const FORGED: &[u8] =
+            include_bytes!("fixtures/designated-revoker/me-forged-revocation.pgp");
+        const REVOKER: &[u8] = include_bytes!("fixtures/designated-revoker/revoker.pgp");
+
+        /// An encrypted send to Bea from a user whose own key is `own`, with the revoker's key held.
+        fn encrypted_send(own: &[u8]) -> Result<String, String> {
+            let (store, _dir) = seeded();
+            let secrets = mail_core::Vault::in_memory();
+            for key in [SECRET, own, REVOKER] {
+                pgp::keys::import(&store, &secrets, key, now()).unwrap();
+            }
+            import_public(&store, &secrets, &someone_elses(BEA, 6));
+            let draft = draft(&store, Some(Mode::Encrypt), &[BEA], &[]);
+            send(&store, &secrets, draft.id)
+        }
+
+        #[test]
+        fn a_forged_revocation_of_the_users_key_is_dropped_and_the_send_goes() {
+            assert!(
+                encrypted_send(FORGED).is_ok(),
+                "{:?}",
+                encrypted_send(FORGED)
+            );
+        }
+
+        #[test]
+        fn a_revocation_the_revoker_made_stops_the_send() {
+            assert!(encrypted_send(REVOKED).is_err());
+        }
+    }
 }
 
 mod reading {

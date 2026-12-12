@@ -18,7 +18,7 @@
 //! recipient ids would hide who but still show how many. Refusing is the only choice that
 //! cannot leak; the user can send the blind copy as a message of its own.
 
-use super::keys::{key_for, own_key, unlocking};
+use super::keys::{key_for, own_key, unlocking, with_revokers};
 use super::{PgpError, open_message};
 use crate::protect::Seal;
 use crate::runtime::crypto::instant;
@@ -37,10 +37,19 @@ use mail_store::SqliteStore;
 #[derive(Debug, Clone, Copy)]
 pub struct OpenPgp;
 
+/// The sender's own key: what the store keeps of it, and the key itself with its designated
+/// revokers' revocations checked against the keys held, as a recipient's is
+/// ([`key_for`]), so the copy filed in Sent is encrypted to the key as it stands.
+#[derive(Debug, Clone)]
+pub struct OwnKey {
+    pub record: PgpKey,
+    pub cert: PublicKey,
+}
+
 impl Seal for OpenPgp {
     type Error = PgpError;
     type Other = crate::smime::Smime;
-    type Own = PgpKey;
+    type Own = OwnKey;
     type Cert = PublicKey;
     type Signer = Unlocking;
     type Protected = Protected;
@@ -55,8 +64,16 @@ impl Seal for OpenPgp {
         store: &SqliteStore,
         address: &str,
         _now: Timestamp,
-    ) -> Result<Option<PgpKey>, PgpError> {
-        own_key(store, address)
+    ) -> Result<Option<OwnKey>, PgpError> {
+        own_key(store, address)?
+            .map(|record| {
+                let cert = PublicKey::from_bytes(&record.key, &reading::crypto())?;
+                Ok(OwnKey {
+                    cert: with_revokers(store, cert)?,
+                    record,
+                })
+            })
+            .transpose()
     }
 
     fn recipient(
@@ -70,10 +87,10 @@ impl Seal for OpenPgp {
     fn signer(
         store: &SqliteStore,
         secrets: &crate::secrets::Vault,
-        own: &PgpKey,
+        own: &OwnKey,
         ask: Ask<'_>,
     ) -> Result<Unlocking, PgpError> {
-        unlocking(store, secrets, own, ask)
+        unlocking(store, secrets, &own.record, ask)
     }
 
     /// With the recipients' keys gossiped inside the encrypted part, so a reply-all can be
@@ -83,7 +100,7 @@ impl Seal for OpenPgp {
         mode: Mode,
         signer: Option<&Unlocking>,
         to: Vec<(String, PublicKey)>,
-        own: &PgpKey,
+        own: &OwnKey,
         now: Timestamp,
     ) -> Result<Vec<u8>, PgpError> {
         let mut recipients: Vec<PublicKey> = Vec::new();
@@ -93,7 +110,7 @@ impl Seal for OpenPgp {
                 recipients.push(cert.clone());
                 gossip.push(Header::new(address, PreferEncrypt::NoPreference, cert));
             }
-            recipients.push(PublicKey::from_bytes(&own.key, &reading::crypto())?);
+            recipients.push(own.cert.clone());
         }
         if gossip.len() < 2 {
             gossip.clear();
@@ -106,7 +123,13 @@ impl Seal for OpenPgp {
         // Signing is only asked for with a signer found for it (`Seal::keyed`).
         let signer = || {
             signer.ok_or_else(|| {
-                PgpError::NoOwnKey(own.emails.first().cloned().unwrap_or_else(String::new))
+                PgpError::NoOwnKey(
+                    own.record
+                        .emails
+                        .first()
+                        .cloned()
+                        .unwrap_or_else(String::new),
+                )
             })
         };
         match mode {
