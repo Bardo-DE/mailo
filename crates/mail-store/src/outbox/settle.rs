@@ -20,12 +20,6 @@ const PARK: &str = include_str!("../../sql/outbox/park.sql");
 const UNDO_GET: &str = include_str!("../../sql/outbox/undo_get.sql");
 const WITHDRAWABLE: &str = include_str!("../../sql/outbox/withdrawable.sql");
 const SUPERSEDED: &str = include_str!("../../sql/outbox/superseded.sql");
-const REFUSE: [&str; 4] = [
-    include_str!("../../sql/outbox/refuse_imap.sql"),
-    include_str!("../../sql/outbox/refuse_pop3.sql"),
-    include_str!("../../sql/outbox/refuse_graph.sql"),
-    include_str!("../../sql/outbox/refuse_jmap.sql"),
-];
 
 /// How a queued operation finished.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -219,7 +213,7 @@ async fn give_up(
         return Ok(Undone::default());
     };
     let patch: Patch = from_json("outbox undo", &text)?;
-    refused(write, id).await?;
+    crate::remote::refused(write, id).await?;
     remove(write, id).await?;
     let changes = patch
         .changes
@@ -436,17 +430,4 @@ fn passed_over(done: Result<(), StoreError>) -> Result<(), StoreError> {
         Err(StoreError::NotFound { .. }) => Ok(()),
         other => other,
     }
-}
-
-/// Lets go of the addresses kept for a deletion the server refused, so the next sync finds the
-/// message where the server still has it.
-// moves to remote::refused when the lanes merge
-async fn refused(write: &mut Write, id: OutboxId) -> Result<(), StoreError> {
-    for statement in REFUSE {
-        sqlx::query(statement)
-            .bind(id.as_i64())
-            .execute(write.connection())
-            .await?;
-    }
-    Ok(())
 }
