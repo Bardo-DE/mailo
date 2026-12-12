@@ -28,11 +28,15 @@ serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
 # The pools, the transactions and the rows. Our own SQL and our own encodings: no query macros,
-# no sqlx migrator, no sqlx type encodings. `sqlite-bundled` shares rusqlite's libsqlite3-sys
-# (0.40) while the legacy store is still in the tree. MIT OR Apache-2.0.
+# no sqlx migrator, no sqlx type encodings. `sqlite-bundled` builds SQLite in. MIT OR Apache-2.0.
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite-bundled"] }
-# The change stream (`broadcast`) and the generation (`watch`).
-tokio = { workspace = true, features = ["sync"] }
+# The change stream (`broadcast`) and the generation (`watch`); the task and timers that hear
+# another process commit.
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
+# The folder of the database watched for another process's writes (`others`). CC0 / MIT OR Apache-2.0.
+notify.workspace = true
+# Says why another process's writes cannot be heard, the one thing the store logs.
+log.workspace = true
 # The areas a commit touched (`Topics`). MIT OR Apache-2.0, already in the lock.
 bitflags.workspace = true
 

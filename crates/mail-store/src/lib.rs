@@ -28,6 +28,7 @@ mod keyset;
 pub mod label;
 pub mod message;
 mod migrate;
+pub mod others;
 pub mod outbox;
 pub mod remote;
 pub mod rule;
@@ -145,6 +146,20 @@ impl Store {
     /// its view is stale.
     pub fn generation(&self) -> watch::Receiver<Generation> {
         self.generation.subscribe()
+    }
+
+    /// Hear another process commit to this database, for as long as the value returned is kept,
+    /// on the current runtime: each such commit is told to [`Store::subscribe`] as
+    /// [`Topics::everything`] and moves [`Store::generation`]. A process that only writes, or ends
+    /// before anyone else could write, has no need of it.
+    pub async fn hear_others(&self) -> others::Others {
+        others::hear(
+            &self.path,
+            self.writer.clone(),
+            self.changes.clone(),
+            self.generation.clone(),
+        )
+        .await
     }
 }
 

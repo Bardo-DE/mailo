@@ -279,3 +279,31 @@ async fn every_text_value_is_in_the_text_a_test_searches() {
     assert!(text.contains("ada.lovelace@example.test"), "{text}");
     assert!(!text.contains("hunter2"));
 }
+
+/// Another process is a second store on the same file: its commit is heard here as anything at
+/// all, and this store's own commit is told once, as what it touched, not again as another's.
+#[tokio::test]
+async fn another_process_committing_is_heard_and_this_ones_own_commit_is_not_heard_twice() {
+    let (folder, here) = open().await;
+    let elsewhere = Store::open(&folder.path().join("mail.db")).await.unwrap();
+    let _hearing = here.hear_others().await;
+    let mut told = here.subscribe();
+
+    add_account(&elsewhere, "ada").await.unwrap();
+    let heard = tokio::time::timeout(std::time::Duration::from_secs(20), told.recv())
+        .await
+        .expect("another process's commit was never heard")
+        .unwrap();
+    assert_eq!(heard, crate::Topics::everything());
+
+    add_account(&here, "bea").await.unwrap();
+    let own = told.recv().await.unwrap();
+    assert!(own.accounts.contains(&AccountId::parse("bea").unwrap()));
+    assert_ne!(own, crate::Topics::everything());
+    // A look at the file after this store's own commit finds nothing moved.
+    let again = tokio::time::timeout(std::time::Duration::from_millis(500), told.recv()).await;
+    assert!(
+        again.is_err(),
+        "this store's own commit was heard as another's: {again:?}"
+    );
+}

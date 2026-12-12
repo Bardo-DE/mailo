@@ -74,6 +74,16 @@ pub struct Topics {
 }
 
 impl Topics {
+    /// Anything at all: what another process's commit is told as, since what it touched cannot
+    /// be named here.
+    pub fn everything() -> Topics {
+        Topics {
+            threads: Touched::All,
+            accounts: Touched::All,
+            areas: Areas::all(),
+        }
+    }
+
     /// Whether the commit changed nothing a listener could see.
     pub fn is_empty(&self) -> bool {
         self.threads.is_empty() && self.accounts.is_empty() && self.areas.is_empty()
