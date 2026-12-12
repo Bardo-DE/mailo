@@ -1765,3 +1765,93 @@ async fn the_parts_still_on_the_server_are_listed_for_the_mailbox_that_holds_the
         .is_empty()
     );
 }
+
+#[tokio::test]
+async fn a_rewritten_message_reads_back_with_its_new_headers_and_keeps_what_the_person_decided() {
+    let (_dir, store, ada) = account().await;
+    let thread = ThreadId::generate();
+    let receipts = label(&store, &ada, "Receipts").await;
+    let mut held = record(&ada, thread, 1);
+    held.read = ReadState::Read;
+    held.star = Star::Starred;
+    held.flag = mail_domain::Hue::Blue;
+    held.role = MailboxRole::Archive;
+    held.labels = vec![receipts];
+    held.references = vec![rfc("old@example.test")];
+    held.parts = vec![part("old.pdf", 100, Content::Remote("2".parse().unwrap()))];
+    fixture::put(&store, std::slice::from_ref(&held)).await;
+    committed!(store, w => hold_server_sizes(&mut w, &[(held.id, 50)]).await.unwrap());
+
+    let mut new = record(&ada, ThreadId::generate(), 1);
+    new.id = held.id;
+    new.key = held.key.clone();
+    new.subject = "Fresh heading".to_owned();
+    new.from = Some(person("eve@example.test"));
+    new.to = vec![person("fay@example.test")];
+    new.cc = vec![person("gus@example.test")];
+    new.references = vec![rfc("new@example.test")];
+    new.in_reply_to = Some(rfc("new@example.test"));
+    new.body = Body::Whole {
+        raw: hash(1),
+        text: Some("new text".to_owned()),
+    };
+    new.parts = vec![part("new.pdf", 400, Content::Held(hash(2)))];
+    // What a rewrite leaves alone is not read from the record.
+    new.read = ReadState::Unread;
+    new.star = Star::Unstarred;
+    new.role = MailboxRole::Trash;
+    new.labels = Vec::new();
+    committed!(store, w => {
+        blob(&mut w, hash(1)).await;
+        blob(&mut w, hash(2)).await;
+        rewrite(&mut w, &new).await.unwrap();
+    });
+
+    let mut read = store.read().await.unwrap();
+    let stored = get(&mut read, held.id).await.unwrap().unwrap();
+    let expected = Record {
+        thread,
+        read: ReadState::Read,
+        star: Star::Starred,
+        flag: mail_domain::Hue::Blue,
+        role: MailboxRole::Archive,
+        labels: vec![receipts],
+        ..new.clone()
+    };
+    assert_eq!(stored.record, expected);
+    assert_eq!(stored.server_size, Some(50));
+    assert_eq!(stored.size, "new text".len() as u64 + 400);
+    drop(read);
+    let row = thread_row(&store, thread).await;
+    assert_eq!(row.subject, "Fresh heading");
+    assert_eq!(row.from, new.from);
+    assert_eq!(row.preview.as_deref(), Some("new text"));
+    assert_eq!((row.starred_count, row.unread_count), (1, 0));
+    assert_eq!(row.labels, vec![receipts]);
+}
+
+#[tokio::test]
+async fn a_rewritten_message_is_found_by_its_new_subject_and_not_its_old() {
+    let (_dir, store, ada) = account().await;
+    let mut held = record(&ada, ThreadId::generate(), 1);
+    held.subject = "zebra".to_owned();
+    fixture::put(&store, std::slice::from_ref(&held)).await;
+    assert_eq!(hits(&store, "zebra").await.len(), 1);
+
+    held.subject = "giraffe".to_owned();
+    committed!(store, w => rewrite(&mut w, &held).await.unwrap());
+    assert_eq!(hits(&store, "giraffe").await.len(), 1);
+    assert!(hits(&store, "zebra").await.is_empty());
+}
+
+#[tokio::test]
+async fn rewriting_a_message_that_is_not_held_is_not_found() {
+    let (_dir, store, ada) = account().await;
+    let mut missing = record(&ada, ThreadId::generate(), 1);
+    missing.id = MessageId::generate();
+    let mut write = store.write().await.unwrap();
+    assert!(matches!(
+        rewrite(&mut write, &missing).await,
+        Err(StoreError::NotFound { what: "message" })
+    ));
+}

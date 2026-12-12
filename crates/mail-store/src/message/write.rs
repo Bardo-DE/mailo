@@ -30,6 +30,9 @@ const REF_INSERT: &str = include_str!("../../sql/message/ref_insert.sql");
 const LABEL_ADD: &str = include_str!("../../sql/message/label_add.sql");
 const LABEL_REMOVE: &str = include_str!("../../sql/message/label_remove.sql");
 const ATTACHMENT_INSERT: &str = include_str!("../../sql/message/attachment_insert.sql");
+const REWRITE: &str = include_str!("../../sql/message/rewrite.sql");
+const ADDRESSES_DELETE: &str = include_str!("../../sql/message/addresses_delete.sql");
+const REFS_DELETE: &str = include_str!("../../sql/message/refs_delete.sql");
 const ATTACHMENTS_DELETE: &str = include_str!("../../sql/message/attachments_delete.sql");
 const RECOMPUTE_SIZE: &str = include_str!("../../sql/message/recompute_size.sql");
 const SET_READ: &str = include_str!("../../sql/message/set_read.sql");
@@ -350,7 +353,60 @@ async fn insert_all(
         .iter()
         .map(|record| (codec::id_blob(record.id.as_uuid()), *record))
         .collect();
+    let labels: Vec<(Vec<u8>, Vec<u8>)> = keyed
+        .iter()
+        .flat_map(|(id, record)| {
+            record
+                .labels
+                .iter()
+                .map(|label| (id.clone(), codec::id_blob(label.as_uuid())))
+        })
+        .collect();
+    insert_addresses(write, &keyed).await?;
+    insert_references(write, &keyed).await?;
+    for rows in labels.chunks(INSERT_ROWS) {
+        let mut query = QueryBuilder::<Sqlite>::new(LABEL_INSERT);
+        query.push_values(rows, |mut row, (id, label)| {
+            row.push_bind(id.clone()).push_bind(label.clone());
+        });
+        query.build().execute(write.connection()).await?;
+    }
+    let parts: Vec<(&[u8], &[Part])> = keyed
+        .iter()
+        .map(|(id, record)| (id.as_slice(), record.parts.as_slice()))
+        .collect();
+    insert_parts(write, &parts).await?;
+    for record in records {
+        write.touch_thread(record.thread);
+    }
+    Ok(())
+}
+
+/// Writes the address rows of messages, each beside the key of the message it is of.
+async fn insert_addresses(
+    write: &mut Write,
+    keyed: &[(Vec<u8>, &Record)],
+) -> Result<(), StoreError> {
     let addresses: Vec<AddressRow> = keyed.iter().flat_map(address_rows).collect();
+    for rows in addresses.chunks(INSERT_ROWS) {
+        let mut query = QueryBuilder::<Sqlite>::new(ADDRESS_INSERT);
+        query.push_values(rows, |mut row, (id, kind, position, name, email)| {
+            row.push_bind(id.clone())
+                .push_bind(*kind)
+                .push_bind(*position)
+                .push_bind(name.clone())
+                .push_bind(email.clone());
+        });
+        query.build().execute(write.connection()).await?;
+    }
+    Ok(())
+}
+
+/// Writes the `References` rows of messages, each beside the key of the message it is of.
+async fn insert_references(
+    write: &mut Write,
+    keyed: &[(Vec<u8>, &Record)],
+) -> Result<(), StoreError> {
     let references: Vec<(Vec<u8>, i64, String)> = keyed
         .iter()
         .flat_map(|(id, record)| {
@@ -367,26 +423,6 @@ async fn insert_all(
                 })
         })
         .collect();
-    let labels: Vec<(Vec<u8>, Vec<u8>)> = keyed
-        .iter()
-        .flat_map(|(id, record)| {
-            record
-                .labels
-                .iter()
-                .map(|label| (id.clone(), codec::id_blob(label.as_uuid())))
-        })
-        .collect();
-    for rows in addresses.chunks(INSERT_ROWS) {
-        let mut query = QueryBuilder::<Sqlite>::new(ADDRESS_INSERT);
-        query.push_values(rows, |mut row, (id, kind, position, name, email)| {
-            row.push_bind(id.clone())
-                .push_bind(*kind)
-                .push_bind(*position)
-                .push_bind(name.clone())
-                .push_bind(email.clone());
-        });
-        query.build().execute(write.connection()).await?;
-    }
     for rows in references.chunks(INSERT_ROWS) {
         let mut query = QueryBuilder::<Sqlite>::new(REF_INSERT);
         query.push_values(rows, |mut row, (id, position, reference)| {
@@ -395,21 +431,6 @@ async fn insert_all(
                 .push_bind(reference.clone());
         });
         query.build().execute(write.connection()).await?;
-    }
-    for rows in labels.chunks(INSERT_ROWS) {
-        let mut query = QueryBuilder::<Sqlite>::new(LABEL_INSERT);
-        query.push_values(rows, |mut row, (id, label)| {
-            row.push_bind(id.clone()).push_bind(label.clone());
-        });
-        query.build().execute(write.connection()).await?;
-    }
-    let parts: Vec<(&[u8], &[Part])> = keyed
-        .iter()
-        .map(|(id, record)| (id.as_slice(), record.parts.as_slice()))
-        .collect();
-    insert_parts(write, &parts).await?;
-    for record in records {
-        write.touch_thread(record.thread);
     }
     Ok(())
 }
@@ -667,6 +688,58 @@ async fn fill(
         .execute(write.connection())
         .await?;
     thread_id(&row.try_get::<Vec<u8>, _>("thread")?)
+}
+
+/// Rewrites a held message's headers, addresses, references and parts from `record`, which is
+/// found by its id: its subject, sender, `Message-ID`, `In-Reply-To`, date, recipients and
+/// parts, and its text and bytes when the record carries them whole. Its size is made again,
+/// its thread refreshed and its search index made again.
+///
+/// What the person decided stays as it is: the message's read state, star, flag colour, labels,
+/// role and thread, and the addresses it has on the server. [`StoreError::NotFound`] when there
+/// is no such message.
+pub async fn rewrite(write: &mut Write, record: &Record) -> Result<(), StoreError> {
+    let key = codec::id_blob(record.id.as_uuid());
+    let (from_name, from_email) = codec::sender_columns(record.from.as_ref());
+    let (raw, text) = match &record.body {
+        Body::Headers => (None, None),
+        Body::Whole { raw, text } => (Some(codec::hash_blob(raw)), text.clone()),
+    };
+    let row = sqlx::query(REWRITE)
+        .bind(&key)
+        .bind(
+            record
+                .rfc_message_id
+                .as_ref()
+                .map(|id| id.as_str().to_owned()),
+        )
+        .bind(record.in_reply_to.as_ref().map(|id| id.as_str().to_owned()))
+        .bind(codec::millis(record.date))
+        .bind(record.subject.clone())
+        .bind(from_name)
+        .bind(from_email)
+        .bind(raw)
+        .bind(text)
+        .fetch_optional(write.connection())
+        .await?
+        .ok_or(StoreError::NotFound { what: "message" })?;
+    for delete in [ADDRESSES_DELETE, REFS_DELETE, ATTACHMENTS_DELETE] {
+        sqlx::query(delete)
+            .bind(&key)
+            .execute(write.connection())
+            .await?;
+    }
+    let keyed = [(key.clone(), record)];
+    insert_addresses(write, &keyed).await?;
+    insert_references(write, &keyed).await?;
+    insert_parts(write, &[(key.as_slice(), record.parts.as_slice())]).await?;
+    sqlx::query(RECOMPUTE_SIZE)
+        .bind(&key)
+        .execute(write.connection())
+        .await?;
+    let thread = thread_id(&row.try_get::<Vec<u8>, _>("thread")?)?;
+    thread::refresh(write, &[thread]).await?;
+    search::index(write, &[record.id]).await
 }
 
 /// The part of a message that was left on the server as `section` has arrived: it is `blob`, and

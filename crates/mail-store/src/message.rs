@@ -41,8 +41,8 @@ pub use lookup::{
 };
 pub use write::{
     answer_invite, answer_receipt, change_labels, delete, erase_soon, hold_part, hold_server_sizes,
-    mark_contacts_counted, mark_found, put, put_all, set_body, set_flag, set_read, set_role,
-    set_star, sync_flags,
+    mark_contacts_counted, mark_found, put, put_all, rewrite, set_body, set_flag, set_read,
+    set_role, set_star, sync_flags,
 };
 
 const COLUMNS: &str = include_str!("../sql/message/columns.sql");
