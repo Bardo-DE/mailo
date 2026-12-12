@@ -1,0 +1,418 @@
+//! The outbox: the tables `outbox`, `outbox_message`, `outbox_blob` and `pending_change`.
+//!
+//! An entry is remote work queued in the order the person made it. What a query needs of its
+//! operation is a column (its kind, its draft, its raw bytes, its folder); the operation itself
+//! and the undo that puts back what it changed are opaque JSON. The messages an entry acts on are
+//! rows, so are the blobs its undo would restore, and so are the changes it has made to a message
+//! that the server has not confirmed yet.
+//!
+//! Where the server holds a message is not this module's: the caller says where each message is
+//! when an entry is dispatched, and `mail_logic::dispatch` decides what to send.
+
+use std::collections::HashMap;
+use std::convert::Infallible;
+
+use jiff::Timestamp;
+use mail_domain::{
+    AccountId, BlobHash, DraftId, MessageId, OutboxId, Patch, ProtoOp, RemoteIntent, ThreadId,
+    UndoId,
+};
+use mail_logic::dispatch::{self, Dispatch, Place};
+use sqlx::Row;
+use sqlx::sqlite::SqliteRow;
+
+use crate::codec::{self, from_json, to_json, unreadable};
+use crate::transaction::sealed::Sealed;
+use crate::{Areas, Reads, StoreError, Write, folder, message};
+
+mod pending;
+mod settle;
+#[cfg(test)]
+pub(crate) mod tests;
+
+pub use pending::{Pending, pending_for_thread};
+pub use settle::{Settle, Settled, Undone, drop_superseded, settle, superseded, withdraw};
+
+const INSERT: &str = include_str!("../sql/outbox/insert.sql");
+const GET: &str = include_str!("../sql/outbox/get.sql");
+const DUE: &str = include_str!("../sql/outbox/due.sql");
+const NEXT_FRESH: &str = include_str!("../sql/outbox/next_fresh.sql");
+const MESSAGES: &str = include_str!("../sql/outbox/messages.sql");
+const EARLIER_MESSAGES: &str = include_str!("../sql/outbox/earlier_messages.sql");
+const MESSAGE_INSERT: &str = include_str!("../sql/outbox/message_insert.sql");
+const BLOB_INSERT: &str = include_str!("../sql/outbox/blob_insert.sql");
+const BLOBS: &str = include_str!("../sql/outbox/blobs.sql");
+const PENDING_INSERT: &str = include_str!("../sql/outbox/pending_insert.sql");
+const STALE_UPLOADS: &str = include_str!("../sql/outbox/stale_uploads.sql");
+const SUPERSEDE: &str = include_str!("../sql/outbox/supersede.sql");
+const THREADS: &str = include_str!("../sql/outbox/threads.sql");
+const FOLDER_WORK: &str = include_str!("../sql/outbox/folder_work.sql");
+
+/// One queued unit of remote work.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entry {
+    pub id: OutboxId,
+    pub account: AccountId,
+    /// The operation as it was queued, before its messages are addressed again at dispatch.
+    pub op: ProtoOp,
+    /// The act that queued it, named by the id of the patch it applied.
+    pub forward: Option<UndoId>,
+    /// The local messages it acts on, in the order they were named.
+    pub messages: Vec<MessageId>,
+    /// How many times the server has been tried with it and failed.
+    pub attempts: u32,
+    /// When it is next to be tried.
+    pub next_attempt: Timestamp,
+    /// What the last failure said.
+    pub last_error: Option<String>,
+    pub created: Timestamp,
+    /// Whether a later entry has taken its place: it is not offered again, and whatever it did
+    /// is the later one's to correct.
+    pub superseded: bool,
+}
+
+/// What a caller says to queue one entry.
+#[derive(Debug, Clone, Copy)]
+pub struct Queued<'a> {
+    pub account: &'a AccountId,
+    /// The operation, addressed as it is to be sent.
+    pub op: &'a ProtoOp,
+    /// What the person asked, which says what is pending on each message and whose uploaded draft
+    /// this takes the place of.
+    pub intent: &'a RemoteIntent,
+    /// The blob of the bytes the operation sends or uploads, if it does.
+    pub raw: Option<BlobHash>,
+    /// The messages the operation acts on that the server holds
+    /// (`mail_logic::dispatch::addressed`), addressed again when it is sent.
+    pub messages: &'a [MessageId],
+    /// What puts back the local changes, if the server refuses them.
+    pub undo: &'a Patch,
+    /// The blobs the undo would restore, kept as long as the entry is.
+    pub undo_blobs: &'a [BlobHash],
+    pub forward: Option<UndoId>,
+    pub now: Timestamp,
+}
+
+/// Queues an entry, due at once, with the messages it acts on and the changes it makes pending on
+/// them. A new upload of a draft takes the place of those of it still queued, and inherits their
+/// backoff, so a server that refuses uploads is not asked again at every autosave.
+/// [`StoreError::Conflict`] when a draft, message, blob or account it names is not stored.
+pub async fn enqueue(write: &mut Write, new: &Queued<'_>) -> Result<OutboxId, StoreError> {
+    let (mut attempts, mut next_attempt) = (0_u32, new.now);
+    if let Some(draft) = dispatch::draft_copy_of(new.intent) {
+        let stale = sqlx::query(STALE_UPLOADS)
+            .bind(new.account.as_str())
+            .bind(codec::id_blob(draft.as_uuid()))
+            .fetch_all(write.connection())
+            .await?;
+        for row in &stale {
+            if matches!(new.intent, RemoteIntent::KeepDraft { .. }) {
+                attempts = attempts.max(count_of(row.try_get("attempts")?)?);
+                next_attempt = next_attempt.max(
+                    codec::instant_from(row.try_get("next_attempt")?)
+                        .map_err(unreadable("outbox next attempt"))?,
+                );
+            }
+            sqlx::query(SUPERSEDE)
+                .bind(row.try_get::<i64, _>("id")?)
+                .execute(write.connection())
+                .await?;
+        }
+    }
+    let folder = match folder_path(new.op) {
+        Some(path) => folder::id_of(write, new.account, path).await?,
+        None => None,
+    };
+    let done = sqlx::query(INSERT)
+        .bind(new.account.as_str())
+        .bind(codec::op_kind(new.op))
+        .bind(to_json("outbox operation", new.op)?)
+        .bind(draft_of(new.op).map(|draft| codec::id_blob(draft.as_uuid())))
+        .bind(new.raw.as_ref().map(codec::hash_blob))
+        .bind(folder)
+        .bind(new.forward.map(|id| codec::id_blob(id.as_uuid())))
+        .bind(i64::from(attempts))
+        .bind(codec::millis(next_attempt))
+        .bind(codec::millis(new.now))
+        .bind(to_json("outbox undo", new.undo)?)
+        .execute(write.connection())
+        .await?;
+    let id = done.last_insert_rowid();
+    for message in new.messages {
+        sqlx::query(MESSAGE_INSERT)
+            .bind(id)
+            .bind(codec::id_blob(message.as_uuid()))
+            .execute(write.connection())
+            .await?;
+    }
+    for blob in new.undo_blobs {
+        sqlx::query(BLOB_INSERT)
+            .bind(id)
+            .bind(codec::hash_blob(blob))
+            .execute(write.connection())
+            .await?;
+    }
+    for (message, changes) in mail_logic::pending::pending_of(new.intent) {
+        if changes.is_empty() {
+            continue;
+        }
+        sqlx::query(PENDING_INSERT)
+            .bind(codec::id_blob(message.as_uuid()))
+            .bind(id)
+            .bind(to_json("pending changes", &changes)?)
+            .execute(write.connection())
+            .await?;
+    }
+    touch(write, id).await?;
+    Ok(OutboxId::from_i64(id))
+}
+
+/// The entry with this id, if it is queued.
+pub async fn get(reads: &mut impl Reads, id: OutboxId) -> Result<Option<Entry>, StoreError> {
+    let row = sqlx::query(GET)
+        .bind(id.as_i64())
+        .fetch_optional(reads.connection())
+        .await?;
+    match row {
+        Some(row) => Ok(Some(entry_of(reads, &row).await?)),
+        None => Ok(None),
+    }
+}
+
+/// The entries of `account` due at `now`, in the order they were queued: two operations on one
+/// conversation reach the server in the order the person made them. An entry another has taken
+/// the place of is not among them.
+pub async fn due(
+    reads: &mut impl Reads,
+    account: &AccountId,
+    now: Timestamp,
+) -> Result<Vec<Entry>, StoreError> {
+    let rows = sqlx::query(DUE)
+        .bind(account.as_str())
+        .bind(codec::millis(now))
+        .fetch_all(reads.connection())
+        .await?;
+    let mut entries = Vec::with_capacity(rows.len());
+    for row in &rows {
+        entries.push(entry_of(reads, row).await?);
+    }
+    Ok(entries)
+}
+
+/// When the next entry never yet tried is due after `after`, for a watch to wake at.
+pub async fn next_fresh(
+    reads: &mut impl Reads,
+    account: &AccountId,
+    after: Timestamp,
+) -> Result<Option<Timestamp>, StoreError> {
+    let next: Option<i64> = sqlx::query_scalar(NEXT_FRESH)
+        .bind(account.as_str())
+        .bind(codec::millis(after))
+        .fetch_one(reads.connection())
+        .await?;
+    next.map(codec::instant_from)
+        .transpose()
+        .map_err(unreadable("outbox next attempt"))
+}
+
+/// The messages `dispatch` needs the places of: those of the entry and of every entry queued
+/// before it on its account. Nothing for an entry that is not queued.
+pub async fn dispatch_scope(
+    reads: &mut impl Reads,
+    id: OutboxId,
+) -> Result<Vec<MessageId>, StoreError> {
+    let Some(account) = account_of(reads, id).await? else {
+        return Ok(Vec::new());
+    };
+    let mut scope = messages_of(reads, id).await?;
+    for before in earlier(reads, &account, id).await? {
+        for message in before {
+            if !scope.contains(&message) {
+                scope.push(message);
+            }
+        }
+    }
+    Ok(scope)
+}
+
+/// What an entry asks of the server now: the operation pointed at where its messages are
+/// (`places` says, for each of [`dispatch_scope`]; one it does not know is gone), or that it is
+/// to wait, is moot or is given up. An entry that is not queued waits.
+pub async fn dispatch(
+    reads: &mut impl Reads,
+    id: OutboxId,
+    places: &dyn Fn(MessageId) -> Place,
+) -> Result<Dispatch, StoreError> {
+    let Some(entry) = get(reads, id).await? else {
+        return Ok(Dispatch::Wait);
+    };
+    let earlier = earlier(reads, &entry.account, id).await?;
+    let lookup = |message: MessageId| -> Result<Place, Infallible> { Ok(places(message)) };
+    match dispatch::in_queue(&earlier, entry.op, &entry.messages, &lookup) {
+        Ok(decided) => Ok(decided),
+        Err(never) => match never {},
+    }
+}
+
+/// The folder work queued for `account`, in the order it was queued, for a listing older than it
+/// to be laid under.
+pub async fn folder_work(
+    reads: &mut impl Reads,
+    account: &AccountId,
+) -> Result<Vec<mail_domain::FolderWork>, StoreError> {
+    let rows = sqlx::query(FOLDER_WORK)
+        .bind(account.as_str())
+        .fetch_all(reads.connection())
+        .await?;
+    rows.iter()
+        .map(|row| {
+            match from_json::<ProtoOp>("outbox operation", &row.try_get::<String, _>("op")?)? {
+                ProtoOp::Folder(work) => Ok(work),
+                other => Err(StoreError::Unreadable {
+                    what: "outbox operation",
+                    why: codec::DecodeError::Word {
+                        kind: "folder work",
+                        word: codec::op_kind(&other).to_owned(),
+                    },
+                }),
+            }
+        })
+        .collect()
+}
+
+/// The blobs an entry's undo would restore.
+pub async fn undo_blobs(reads: &mut impl Reads, id: OutboxId) -> Result<Vec<BlobHash>, StoreError> {
+    let rows = sqlx::query(BLOBS)
+        .bind(id.as_i64())
+        .fetch_all(reads.connection())
+        .await?;
+    rows.iter()
+        .map(|row| {
+            codec::hash_from(&row.try_get::<Vec<u8>, _>("blob")?).map_err(unreadable("outbox blob"))
+        })
+        .collect()
+}
+
+/// The draft an operation belongs to, for the entries that go with it when it is removed: its
+/// submission and its upload. Not its removal from the server, which is sent after it is gone.
+fn draft_of(op: &ProtoOp) -> Option<DraftId> {
+    match op {
+        ProtoOp::Submit { draft, .. } | ProtoOp::KeepDraft { draft, .. } => Some(*draft),
+        _ => None,
+    }
+}
+
+/// The path of the folder an operation is about, first.
+fn folder_path(op: &ProtoOp) -> Option<&str> {
+    match op {
+        ProtoOp::Folder(work) => Some(work.path()),
+        ProtoOp::Append { mailbox, .. }
+        | ProtoOp::KeepDraft { mailbox, .. }
+        | ProtoOp::DropDraft { mailbox, .. } => Some(&mailbox.path),
+        ProtoOp::File { folder, .. } | ProtoOp::Copy { folder, .. } => Some(folder),
+        _ => None,
+    }
+}
+
+fn count_of(stored: i64) -> Result<u32, StoreError> {
+    u32::try_from(stored).map_err(|_| StoreError::Unreadable {
+        what: "outbox attempts",
+        why: codec::DecodeError::Word {
+            kind: "count",
+            word: stored.to_string(),
+        },
+    })
+}
+
+async fn entry_of(reads: &mut impl Reads, row: &SqliteRow) -> Result<Entry, StoreError> {
+    let what = "outbox entry";
+    let id = OutboxId::from_i64(row.try_get("id")?);
+    Ok(Entry {
+        id,
+        account: codec::account_from(&row.try_get::<String, _>("account")?)
+            .map_err(unreadable(what))?,
+        op: from_json("outbox operation", &row.try_get::<String, _>("op")?)?,
+        forward: row
+            .try_get::<Option<Vec<u8>>, _>("forward_id")?
+            .map(|bytes| codec::id_from(&bytes).map(UndoId::from_uuid))
+            .transpose()
+            .map_err(unreadable(what))?,
+        messages: messages_of(reads, id).await?,
+        attempts: count_of(row.try_get("attempts")?)?,
+        next_attempt: codec::instant_from(row.try_get("next_attempt")?)
+            .map_err(unreadable(what))?,
+        last_error: row.try_get("last_error")?,
+        created: codec::instant_from(row.try_get("created_at")?).map_err(unreadable(what))?,
+        superseded: row.try_get("superseded")?,
+    })
+}
+
+async fn messages_of(reads: &mut impl Reads, id: OutboxId) -> Result<Vec<MessageId>, StoreError> {
+    let rows = sqlx::query(MESSAGES)
+        .bind(id.as_i64())
+        .fetch_all(reads.connection())
+        .await?;
+    rows.iter()
+        .map(|row| message::message_id(&row.try_get::<Vec<u8>, _>("message")?))
+        .collect()
+}
+
+/// The messages of each entry queued before `id` on `account`, an entry at a time in queue order.
+async fn earlier(
+    reads: &mut impl Reads,
+    account: &AccountId,
+    id: OutboxId,
+) -> Result<Vec<Vec<MessageId>>, StoreError> {
+    let rows = sqlx::query(EARLIER_MESSAGES)
+        .bind(account.as_str())
+        .bind(id.as_i64())
+        .fetch_all(reads.connection())
+        .await?;
+    let mut by_entry: Vec<(i64, Vec<MessageId>)> = Vec::new();
+    for row in &rows {
+        let entry: i64 = row.try_get("outbox")?;
+        let message = message::message_id(&row.try_get::<Vec<u8>, _>("message")?)?;
+        match by_entry.last_mut() {
+            Some((last, messages)) if *last == entry => messages.push(message),
+            _ => by_entry.push((entry, vec![message])),
+        }
+    }
+    Ok(by_entry.into_iter().map(|(_, messages)| messages).collect())
+}
+
+async fn account_of(reads: &mut impl Reads, id: OutboxId) -> Result<Option<AccountId>, StoreError> {
+    let row = sqlx::query(GET)
+        .bind(id.as_i64())
+        .fetch_optional(reads.connection())
+        .await?;
+    row.map(|row| {
+        codec::account_from(&row.try_get::<String, _>("account")?)
+            .map_err(unreadable("outbox entry"))
+    })
+    .transpose()
+}
+
+/// Says the outbox changed, and the threads of the messages an entry acts on or has made changes
+/// to, which show those changes.
+async fn touch(write: &mut Write, id: i64) -> Result<(), StoreError> {
+    write.touch(Areas::OUTBOX);
+    for thread in threads_of(write, id).await? {
+        write.touch_thread(thread);
+    }
+    Ok(())
+}
+
+async fn threads_of(reads: &mut impl Reads, id: i64) -> Result<Vec<ThreadId>, StoreError> {
+    let rows = sqlx::query(THREADS)
+        .bind(id)
+        .fetch_all(reads.connection())
+        .await?;
+    rows.iter()
+        .map(|row| crate::thread::thread_id(&row.try_get::<Vec<u8>, _>("thread")?))
+        .collect()
+}
+
+/// The places of messages as a lookup: a message not named is gone.
+pub fn places_of(places: &HashMap<MessageId, Place>) -> impl Fn(MessageId) -> Place + '_ {
+    move |message| places.get(&message).cloned().unwrap_or(Place::Gone)
+}

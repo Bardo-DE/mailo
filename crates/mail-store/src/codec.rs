@@ -608,6 +608,169 @@ impl Word for Attendance {
     ];
 }
 
+// ---- outbox and draft
+
+/// The word a queued operation is filed under in `outbox.kind`: the tag its JSON carries.
+pub(crate) fn op_kind(op: &mail_domain::ProtoOp) -> &'static str {
+    use mail_domain::ProtoOp;
+    match op {
+        ProtoOp::FetchCaps => "fetch_caps",
+        ProtoOp::ListFolders => "list_folders",
+        ProtoOp::FetchEnvelopes { .. } => "fetch_envelopes",
+        ProtoOp::FetchHeaders { .. } => "fetch_headers",
+        ProtoOp::FetchBody { .. } => "fetch_body",
+        ProtoOp::SetFlags { .. } => "set_flags",
+        ProtoOp::SetMailbox { .. } => "set_mailbox",
+        ProtoOp::SetLabels { .. } => "set_labels",
+        ProtoOp::File { .. } => "file",
+        ProtoOp::AddKeyword { .. } => "add_keyword",
+        ProtoOp::Append { .. } => "append",
+        ProtoOp::Submit { .. } => "submit",
+        ProtoOp::FetchFlags { .. } => "fetch_flags",
+        ProtoOp::ListRemote { .. } => "list_remote",
+        ProtoOp::Expunge { .. } => "expunge",
+        ProtoOp::Destroy { .. } => "destroy",
+        ProtoOp::FetchStructure { .. } => "fetch_structure",
+        ProtoOp::FetchSections { .. } => "fetch_sections",
+        ProtoOp::Watch { .. } => "watch",
+        ProtoOp::Folder(_) => "folder",
+        ProtoOp::KeepDraft { .. } => "keep_draft",
+        ProtoOp::DropDraft { .. } => "drop_draft",
+        ProtoOp::Copy { .. } => "copy",
+        ProtoOp::SetFlag { .. } => "set_flag",
+    }
+}
+
+impl Word for mail_domain::ReceiptRequest {
+    const KIND: &'static str = "receipt request";
+    const WORDS: &'static [(Self, &'static str)] = &[
+        (mail_domain::ReceiptRequest::Unrequested, "unrequested"),
+        (mail_domain::ReceiptRequest::Requested, "requested"),
+    ];
+}
+
+impl Word for mail_domain::DeliveryReport {
+    const KIND: &'static str = "delivery report";
+    const WORDS: &'static [(Self, &'static str)] = &[
+        (mail_domain::DeliveryReport::Unrequested, "unrequested"),
+        (mail_domain::DeliveryReport::Requested, "requested"),
+    ];
+}
+
+impl Word for mail_domain::Priority {
+    const KIND: &'static str = "priority";
+    const WORDS: &'static [(Self, &'static str)] = &[
+        (mail_domain::Priority::High, "high"),
+        (mail_domain::Priority::Normal, "normal"),
+        (mail_domain::Priority::Low, "low"),
+    ];
+}
+
+impl Word for mail_domain::Mode {
+    const KIND: &'static str = "protection mode";
+    const WORDS: &'static [(Self, &'static str)] = &[
+        (mail_domain::Mode::Sign, "sign"),
+        (mail_domain::Mode::Encrypt, "encrypt"),
+        (mail_domain::Mode::SignAndEncrypt, "sign_and_encrypt"),
+    ];
+}
+
+/// An optional protection mode read back from its word; no word is not asked.
+pub(crate) fn mode_from(word: Option<String>) -> Result<Option<mail_domain::Mode>, DecodeError> {
+    word.map(|word| mail_domain::Mode::from_word(&word))
+        .transpose()
+}
+
+/// The columns a draft's send state is written as.
+pub(crate) struct StateColumns {
+    pub word: &'static str,
+    pub at: Option<i64>,
+    pub reason: Option<String>,
+    pub retry: Option<String>,
+    pub message: Option<Vec<u8>>,
+}
+
+/// A draft's send state as its columns: the word, `state_at` (when it leaves, or when it left),
+/// and what a failure says.
+pub(crate) fn state_columns(state: &mail_domain::SendState) -> Result<StateColumns, StoreError> {
+    use mail_domain::SendState;
+    let plain = |word| StateColumns {
+        word,
+        at: None,
+        reason: None,
+        retry: None,
+        message: None,
+    };
+    Ok(match state {
+        SendState::Editing => plain("editing"),
+        SendState::Queued => plain("queued"),
+        SendState::Sending => plain("sending"),
+        SendState::Scheduled { at } => StateColumns {
+            at: Some(millis(*at)),
+            ..plain("scheduled")
+        },
+        SendState::Failed { reason, retry } => StateColumns {
+            reason: Some(reason.clone()),
+            retry: Some(to_json("draft failure", retry)?),
+            ..plain("failed")
+        },
+        SendState::Sent { at, message } => StateColumns {
+            at: Some(millis(*at)),
+            message: message.map(|message| id_blob(message.as_uuid())),
+            ..plain("sent")
+        },
+    })
+}
+
+/// A draft's send state read back from its columns, of which the schema's checks keep the
+/// instant for the two states that have one and the failure for the one that has it.
+pub(crate) fn state_from(
+    word: &str,
+    at: Option<i64>,
+    reason: Option<String>,
+    retry: Option<&str>,
+    message: Option<&[u8]>,
+) -> Result<mail_domain::SendState, StoreError> {
+    use mail_domain::SendState;
+    let what = "draft state";
+    let missing = |part: &str| StoreError::Unreadable {
+        what,
+        why: DecodeError::Word {
+            kind: "draft state",
+            word: format!("{word} without {part}"),
+        },
+    };
+    let at = || -> Result<Timestamp, StoreError> {
+        instant_from(at.ok_or_else(|| missing("an instant"))?).map_err(unreadable(what))
+    };
+    Ok(match word {
+        "editing" => SendState::Editing,
+        "queued" => SendState::Queued,
+        "sending" => SendState::Sending,
+        "scheduled" => SendState::Scheduled { at: at()? },
+        "failed" => SendState::Failed {
+            reason: reason.ok_or_else(|| missing("a reason"))?,
+            retry: from_json(what, retry.ok_or_else(|| missing("a retry"))?)?,
+        },
+        "sent" => SendState::Sent {
+            at: at()?,
+            message: message
+                .map(|bytes| id_from(bytes).map(mail_domain::MessageId::from_uuid))
+                .transpose()
+                .map_err(unreadable(what))?,
+        },
+        other => {
+            return Err(StoreError::Unreadable {
+                what,
+                why: DecodeError::Word {
+                    kind: "draft state",
+                    word: other.to_owned(),
+                },
+            });
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -652,6 +815,24 @@ mod tests {
             mail_domain::AfterMatch::Stop,
         ]);
         round_trips(&[mail_domain::Judged::Spam, mail_domain::Judged::Ham]);
+        round_trips(&[
+            mail_domain::ReceiptRequest::Unrequested,
+            mail_domain::ReceiptRequest::Requested,
+        ]);
+        round_trips(&[
+            mail_domain::DeliveryReport::Unrequested,
+            mail_domain::DeliveryReport::Requested,
+        ]);
+        round_trips(&[
+            mail_domain::Priority::High,
+            mail_domain::Priority::Normal,
+            mail_domain::Priority::Low,
+        ]);
+        round_trips(&[
+            mail_domain::Mode::Sign,
+            mail_domain::Mode::Encrypt,
+            mail_domain::Mode::SignAndEncrypt,
+        ]);
         round_trips(&[
             SpecialUse::Inbox,
             SpecialUse::All,

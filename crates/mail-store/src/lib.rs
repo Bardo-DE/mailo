@@ -14,6 +14,7 @@ pub mod blob;
 mod codec;
 mod connect;
 pub mod contact;
+pub mod draft;
 mod error;
 #[cfg(test)]
 mod fixture;
@@ -24,6 +25,7 @@ pub mod key;
 pub mod label;
 pub mod message;
 mod migrate;
+pub mod outbox;
 pub mod rule;
 pub mod thread;
 mod topics;

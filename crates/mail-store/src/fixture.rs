@@ -231,3 +231,76 @@ pub(crate) async fn put(store: &Store, records: &[crate::message::Record]) {
         crate::message::put_all(&mut w, records, at(5_000_000)).await.unwrap()
     });
 }
+
+// ---- outbox and draft
+
+/// Writes and commits an identity of `account` sending as `email`.
+pub(crate) async fn add_identity(
+    store: &Store,
+    account: &AccountId,
+    email: &str,
+    default: mail_domain::IsDefault,
+) -> IdentityId {
+    let identity = identity(account, email, default);
+    committed!(store, w => account::insert_identity(&mut w, &identity).await.unwrap());
+    identity.id
+}
+
+/// The smallest valid draft of `account` from `identity`: to bob, still being written, touched at
+/// `updated` milliseconds.
+pub(crate) fn draft(
+    account: &AccountId,
+    identity: IdentityId,
+    subject: &str,
+    updated: i64,
+) -> crate::draft::Record {
+    crate::draft::Record {
+        id: mail_domain::DraftId::generate(),
+        account: account.clone(),
+        identity,
+        to: vec![person("bob@example.test")],
+        cc: Vec::new(),
+        bcc: Vec::new(),
+        reply_to: Vec::new(),
+        subject: subject.to_owned(),
+        in_reply_to: None,
+        forward_of: None,
+        text: "hello".to_owned(),
+        html: None,
+        attachments: Vec::new(),
+        receipt: mail_domain::ReceiptRequest::Unrequested,
+        openpgp: None,
+        smime: None,
+        priority: mail_domain::Priority::Normal,
+        delivery: mail_domain::DeliveryReport::Unrequested,
+        automatic: false,
+        state: mail_domain::SendState::Editing,
+        updated: at(updated),
+    }
+}
+
+/// The smallest valid template of `account` from `identity`, called `name`.
+pub(crate) fn template(
+    account: &AccountId,
+    identity: IdentityId,
+    name: &str,
+) -> crate::draft::TemplateRecord {
+    crate::draft::TemplateRecord {
+        id: mail_domain::TemplateId::generate(),
+        account: account.clone(),
+        identity,
+        name: name.to_owned(),
+        to: Vec::new(),
+        cc: Vec::new(),
+        bcc: Vec::new(),
+        reply_to: Vec::new(),
+        subject: "subject".to_owned(),
+        text: "body".to_owned(),
+        html: None,
+        attachments: Vec::new(),
+        receipt: mail_domain::ReceiptRequest::Unrequested,
+        openpgp: None,
+        smime: None,
+        updated: at(1),
+    }
+}
