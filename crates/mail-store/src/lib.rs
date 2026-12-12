@@ -13,6 +13,7 @@ pub mod account;
 pub mod blob;
 mod codec;
 mod connect;
+pub mod contact;
 mod error;
 #[cfg(test)]
 mod fixture;

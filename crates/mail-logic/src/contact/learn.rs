@@ -18,6 +18,10 @@ pub const WRITTEN_WEIGHT: f64 = 10.0;
 pub const RECEIVED_WEIGHT: f64 = 1.0;
 /// Days after which an event counts half as much.
 pub const HALF_LIFE_DAYS: f64 = 90.0;
+/// How many confirmed submissions are remembered while they wait for their Sent copy: the oldest
+/// past this many are forgotten, since a Sent copy that has not come by then is not coming (a
+/// server that files no copy).
+pub const SENT_KEPT: usize = 1000;
 
 pub use mail_domain::address::normalise;
 
@@ -155,6 +159,64 @@ pub fn sent(from: &Address, lists: [&[Address]; 3], at: Timestamp) -> Vec<(Strin
         ));
     }
     out
+}
+
+/// Whether the mail of a sender reached the user through a list, from the start of its raw bytes
+/// where they are held: [`Kind::Bulk`] when the header section says so and the message was
+/// received, else [`Kind::Person`]. Bytes that are not held say nothing.
+pub fn sender_kind(mailbox: MailboxRole, head: Option<&[u8]>) -> Kind {
+    match head {
+        Some(head) if received(mailbox) && listed(head) => Kind::Bulk,
+        _ => Kind::Person,
+    }
+}
+
+/// The recipients and subject of a draft whose submission the outbox confirmed.
+#[derive(Debug, Clone, Copy)]
+pub struct Submission<'a> {
+    pub to: &'a [Address],
+    pub cc: &'a [Address],
+    pub bcc: &'a [Address],
+    pub subject: &'a str,
+}
+
+/// What a confirmed submission teaches: its fingerprint, to be kept until its Sent copy arrives,
+/// and what it says of each address. The draft's recipients and the names the user typed for
+/// them where the draft still exists, else the envelope's recipients with no names and no
+/// subject. A `mail_from` that is no address says nothing of anyone.
+pub fn submitted(
+    draft: Option<Submission<'_>>,
+    mail_from: &str,
+    rcpt_to: &[String],
+    at: Timestamp,
+) -> (String, Vec<(String, Event)>) {
+    let envelope: Vec<Address> = rcpt_to
+        .iter()
+        .filter_map(|email| {
+            Some(Address {
+                name: None,
+                // Text that is no address names no mailbox: it can match or reach nobody, so it is left out.
+                email: email.parse().ok()?,
+            })
+        })
+        .collect();
+    let Submission {
+        to,
+        cc,
+        bcc,
+        subject,
+    } = draft.unwrap_or(Submission {
+        to: &envelope,
+        cc: &[],
+        bcc: &[],
+        subject: "",
+    });
+    let print = fingerprint([to, cc], subject);
+    let events = match mail_from.parse() {
+        Ok(email) => sent(&Address { name: None, email }, [to, cc, bcc], at),
+        Err(_) => Vec::new(),
+    };
+    (print, events)
 }
 
 /// What identifies one sent message across its two sightings — the submission the outbox
@@ -318,10 +380,9 @@ pub fn rank(a: &Row, b: &Row) -> Ordering {
     .then_with(|| a.contact.address.cmp(&b.contact.address))
 }
 
-/// The words a prefix may match, space-separated with a space at each end so a match at the
-/// start of any word is `instr(keys, ' ' || word)`: the whole address, its local part and its
-/// domain as written, and the folded words of the local part and the name.
-pub fn keys(contact: &Contact) -> String {
+/// The words a prefix may match: the whole address, its local part and its domain as written,
+/// and the folded words of the local part and the name, each once.
+pub fn key_words(contact: &Contact) -> Vec<String> {
     let (local, domain) = contact
         .address
         .rsplit_once('@')
@@ -329,13 +390,19 @@ pub fn keys(contact: &Contact) -> String {
     let mut words = vec![contact.address.clone(), local.to_owned(), domain.to_owned()];
     words.extend(search_tokens(local));
     words.extend(contact.name.iter().flat_map(|n| search_tokens(n)));
-    let mut seen = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
     for word in words {
         if !word.is_empty() && !seen.contains(&word) {
             seen.push(word);
         }
     }
-    format!(" {} ", seen.join(" "))
+    seen
+}
+
+/// [`key_words`], space-separated with a space at each end so a match at the start of any word
+/// is `instr(keys, ' ' || word)`.
+pub fn keys(contact: &Contact) -> String {
+    format!(" {} ", key_words(contact).join(" "))
 }
 
 /// What someone typed into a recipient field, ready to match against [`keys`].
@@ -638,6 +705,66 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn key_words_are_the_words_of_keys() {
+        let contact = Contact {
+            name: Some("Renée Müller".into()),
+            ..Row::new("renee@example.test").contact
+        };
+        let words = key_words(&contact);
+        assert!(words.contains(&"renee@example.test".to_owned()));
+        assert!(words.contains(&"example.test".to_owned()));
+        assert!(words.contains(&"muller".to_owned()));
+        assert_eq!(keys(&contact), format!(" {} ", words.join(" ")));
+        let mut once = words.clone();
+        once.sort();
+        once.dedup();
+        assert_eq!(once.len(), words.len(), "each word once");
+    }
+
+    #[test]
+    fn a_list_header_makes_a_received_sender_bulk_and_nothing_else_does() {
+        let listed = b"List-Id: Talk <talk.example.test>\r\n\r\nhi";
+        assert_eq!(sender_kind(MailboxRole::Inbox, Some(listed)), Kind::Bulk);
+        assert_eq!(sender_kind(MailboxRole::Sent, Some(listed)), Kind::Person);
+        assert_eq!(sender_kind(MailboxRole::Inbox, None), Kind::Person);
+        assert_eq!(
+            sender_kind(MailboxRole::Inbox, Some(b"Subject: hi\r\n\r\n")),
+            Kind::Person
+        );
+    }
+
+    #[test]
+    fn a_submission_is_learned_from_its_draft_else_from_its_envelope() {
+        let to = [addr(Some("Bob Typed"), "Bob@x.test")];
+        let bcc = [addr(None, "hidden@x.test")];
+        let draft = Submission {
+            to: &to,
+            cc: &[],
+            bcc: &bcc,
+            subject: "Plans",
+        };
+        let rcpt = vec!["bob@x.test".to_owned(), "hidden@x.test".to_owned()];
+        let (print, events) = submitted(Some(draft), "me@x.test", &rcpt, at(1));
+        assert_eq!(print, fingerprint([&to, &[]], "Plans"));
+        assert_eq!(events.len(), 3, "the sender and two recipients: {events:?}");
+        assert!(events.contains(&(
+            "bob@x.test".to_owned(),
+            Event::Written {
+                at: at(1),
+                name: Some("Bob Typed".to_owned())
+            }
+        )));
+
+        let rcpt = vec!["bob@x.test".to_owned(), "not an address".to_owned()];
+        let (print, events) = submitted(None, "me@x.test", &rcpt, at(1));
+        assert_eq!(print, fingerprint([&[addr(None, "bob@x.test")], &[]], ""));
+        assert_eq!(events.len(), 2);
+
+        let (_, none) = submitted(None, "nobody", &rcpt, at(1));
+        assert_eq!(none, vec![], "a sender that is no address teaches nothing");
     }
 
     #[test]

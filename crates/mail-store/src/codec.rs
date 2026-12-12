@@ -355,6 +355,63 @@ pub(crate) fn address_key(address: &str) -> String {
     address.trim().to_ascii_lowercase()
 }
 
+// ---- contact
+
+impl Word for mail_logic::contact::Kind {
+    const KIND: &'static str = "contact kind";
+    const WORDS: &'static [(Self, &'static str)] = &[
+        (mail_logic::contact::Kind::Person, "person"),
+        (mail_logic::contact::Kind::Bulk, "bulk"),
+        (mail_logic::contact::Kind::Own, "own"),
+    ];
+}
+
+impl Word for mail_logic::contact::learn::NameRank {
+    const KIND: &'static str = "name rank";
+    const WORDS: &'static [(Self, &'static str)] = &[
+        (mail_logic::contact::learn::NameRank::Unnamed, "unnamed"),
+        (mail_logic::contact::learn::NameRank::Received, "received"),
+        (mail_logic::contact::learn::NameRank::Written, "written"),
+        (mail_logic::contact::learn::NameRank::Given, "given"),
+    ];
+}
+
+impl Word for crate::contact::Edit {
+    const KIND: &'static str = "card edit state";
+    const WORDS: &'static [(Self, &'static str)] = &[
+        (crate::contact::Edit::Synced, "synced"),
+        (crate::contact::Edit::Edited, "edited"),
+        (crate::contact::Edit::Refused, "refused"),
+    ];
+}
+
+/// A contact's origin as its two columns: the word, and the source a book's entry names.
+pub(crate) fn origin_columns(origin: &mail_logic::contact::Origin) -> (&'static str, Option<&str>) {
+    use mail_logic::contact::Origin;
+    match origin {
+        Origin::History => ("history", None),
+        Origin::Manual => ("manual", None),
+        Origin::Book(source) => ("book", Some(source.as_str())),
+    }
+}
+
+/// A contact's origin read back from its two columns.
+pub(crate) fn origin_from(
+    word: &str,
+    source: Option<String>,
+) -> Result<mail_logic::contact::Origin, DecodeError> {
+    use mail_logic::contact::Origin;
+    match (word, source) {
+        ("history", None) => Ok(Origin::History),
+        ("manual", None) => Ok(Origin::Manual),
+        ("book", Some(source)) => Ok(Origin::Book(source)),
+        (word, _) => Err(DecodeError::Word {
+            kind: "contact origin",
+            word: word.to_owned(),
+        }),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
