@@ -57,6 +57,8 @@ pub struct Entry {
     pub op: ProtoOp,
     /// The act that queued it, named by the id of the patch it applied.
     pub forward: Option<UndoId>,
+    /// What putting its act back would write: the patch that undoes it.
+    pub undo: Patch,
     /// The local messages it acts on, in the order they were named.
     pub messages: Vec<MessageId>,
     /// How many times the server has been tried with it and failed.
@@ -444,6 +446,7 @@ async fn entry_of(reads: &mut impl Reads, row: &SqliteRow) -> Result<Entry, Stor
             .map(|bytes| codec::id_from(&bytes).map(UndoId::from_uuid))
             .transpose()
             .map_err(unreadable(what))?,
+        undo: from_json("outbox undo", &row.try_get::<String, _>("undo")?)?,
         messages: messages_of(reads, id).await?,
         attempts: count_of(row.try_get("attempts")?)?,
         next_attempt: codec::instant_from(row.try_get("next_attempt")?)
