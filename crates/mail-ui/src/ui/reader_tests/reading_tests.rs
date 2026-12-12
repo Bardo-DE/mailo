@@ -864,3 +864,34 @@ async fn a_message_has_one_header_its_avatar_name_date_and_whom_it_went_to() {
     assert_eq!(count(&markup, ">GitHub<"), 1, "{markup}");
     assert!(!markup.contains("class=\"reader-head\"><div class=\"reader-meta"));
 }
+
+#[tokio::test]
+async fn a_message_too_large_to_read_whole_says_so_under_its_body() {
+    // Nested past what the parser reads: what is shown stops short of the end, and the person is
+    // told, where silence would let a missing attachment pass for one never sent.
+    let mut deep =
+        b"From: ada@example.test\r\nSubject: nested figures\r\nMIME-Version: 1.0\r\n".to_vec();
+    for level in 0..200 {
+        deep.extend_from_slice(
+            format!("Content-Type: multipart/mixed; boundary=\"b{level}\"\r\n\r\n--b{level}\r\n")
+                .as_bytes(),
+        );
+    }
+    deep.extend_from_slice(b"Content-Type: text/plain\r\n\r\nthe bottom\r\n");
+    let (store, _dir) = crate::ui::fixtures::holding(&deep, "nested");
+    let thread = thread_like(&store, "nested");
+    assert!(
+        reader_markup(store, thread).contains(mail_ui_model::copy::status::CUT_SHORT),
+        "a message read only in part did not say so"
+    );
+
+    let (store, _dir) = crate::ui::fixtures::holding(
+        b"From: ada@example.test\r\nSubject: whole figures\r\n\r\nall of it\r\n",
+        "whole",
+    );
+    let thread = thread_like(&store, "whole");
+    assert!(
+        !reader_markup(store, thread).contains(mail_ui_model::copy::status::CUT_SHORT),
+        "a whole message said it was cut short"
+    );
+}

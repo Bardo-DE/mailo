@@ -709,6 +709,11 @@ pub fn Reader(
                     if fold != fold::Fold::Folded && blocked.as_ref().is_some_and(|blocked| blocked.id == message.id) {
                             ImagesHidden { shell, offer: offer.clone(), problem: route_problem }
                     }
+                    if fold != fold::Fold::Folded && body.as_deref().is_some_and(FrameBody::cut_short) {
+                        p { class: "cut-short", role: "status",
+                            Label { text: mail_ui_model::copy::status::CUT_SHORT, role: ui_components::components::content::label::LabelRole::Tertiary, style: LabelStyle::Footnote }
+                        }
+                    }
                     if fold != fold::Fold::Folded {
                         mail_ui_kit::pgp::Seal {
                             key: "{message.id}-{message.body.raw():?}",

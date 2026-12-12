@@ -335,37 +335,12 @@ pub(in crate::ui) fn empty() -> (Arc<SqliteStore>, tempfile::TempDir) {
 /// Save and Download are different actions, and a mailbox of held parts cannot show that.
 pub(in crate::ui) fn held_and_remote() -> (Arc<SqliteStore>, tempfile::TempDir) {
     let (store, dir) = seeded();
-    let bytes = b"From: ada@example.test\r\nSubject: quarterly figures\r\n\r\nsee attached\r\n";
-    let raw = store.blobs().put(bytes).unwrap();
     let notes = store.blobs().put(b"notes").unwrap();
-    let message = Message {
-        id: MessageId::generate(),
-        thread: ThreadId::generate(),
-        account: acct_account(),
-        key: MessageKey::Rfc(mail_domain::RfcMessageId::parse("quarterly@example.test").unwrap()),
-        date: jiff::Timestamp::now(),
-        from: Some(Address {
-            name: Some("Ada".to_owned()),
-            email: "ada@example.test".parse().unwrap(),
-        }),
-        reply_to: vec![],
-        to: vec![],
-        cc: vec![],
-        bcc: vec![],
-        subject: "quarterly figures".to_owned(),
-        in_reply_to: None,
-        references: vec![],
-        rfc_message_id: mail_domain::RfcMessageId::parse("quarterly@example.test"),
-        read: ReadState::Unread,
-        star: Star::Unstarred,
-        flag: mail_domain::Hue::Red,
-        mailbox: MailboxRole::Inbox,
-        labels: vec![],
-        body: Body::Present {
-            text: Some("see attached".to_owned()),
-            raw,
-        },
-        attachments: vec![
+    filed(
+        &store,
+        b"From: ada@example.test\r\nSubject: quarterly figures\r\n\r\nsee attached\r\n",
+        "quarterly",
+        vec![
             Attachment {
                 name: "notes.txt".to_owned(),
                 mime: mail_domain::media_type::parse("text/plain"),
@@ -383,6 +358,50 @@ pub(in crate::ui) fn held_and_remote() -> (Arc<SqliteStore>, tempfile::TempDir) 
                 inline: Inline::Attached,
             },
         ],
+    );
+    (store, dir)
+}
+
+/// A store holding one message from Ada, `bytes`, whose subject and `Message-ID` are `name`'s.
+pub(in crate::ui) fn holding(bytes: &[u8], name: &str) -> (Arc<SqliteStore>, tempfile::TempDir) {
+    let (store, dir) = seeded();
+    filed(&store, bytes, name, Vec::new());
+    (store, dir)
+}
+
+/// `bytes` filed in the inbox as a message from Ada with `attachments`, its subject `name`'s
+/// figures and its `Message-ID` `name@example.test`.
+fn filed(store: &SqliteStore, bytes: &[u8], name: &str, attachments: Vec<Attachment>) {
+    let raw = store.blobs().put(bytes).unwrap();
+    let id = format!("{name}@example.test");
+    let message = Message {
+        id: MessageId::generate(),
+        thread: ThreadId::generate(),
+        account: acct_account(),
+        key: MessageKey::Rfc(mail_domain::RfcMessageId::parse(&id).unwrap()),
+        date: jiff::Timestamp::now(),
+        from: Some(Address {
+            name: Some("Ada".to_owned()),
+            email: "ada@example.test".parse().unwrap(),
+        }),
+        reply_to: vec![],
+        to: vec![],
+        cc: vec![],
+        bcc: vec![],
+        subject: format!("{name} figures"),
+        in_reply_to: None,
+        references: vec![],
+        rfc_message_id: mail_domain::RfcMessageId::parse(&id),
+        read: ReadState::Unread,
+        star: Star::Unstarred,
+        flag: mail_domain::Hue::Red,
+        mailbox: MailboxRole::Inbox,
+        labels: vec![],
+        body: Body::Present {
+            text: Some("see attached".to_owned()),
+            raw,
+        },
+        attachments,
     };
     store
         .ingest(
@@ -396,7 +415,7 @@ pub(in crate::ui) fn held_and_remote() -> (Arc<SqliteStore>, tempfile::TempDir) 
                 cursor: Some(SyncCursor::Pop),
                 messages: vec![Fetched {
                     remote: RemoteRef::Pop {
-                        uidl: "quarterly".to_owned(),
+                        uidl: name.to_owned(),
                     },
                     key: message.key.clone(),
                     raw,
@@ -412,7 +431,6 @@ pub(in crate::ui) fn held_and_remote() -> (Arc<SqliteStore>, tempfile::TempDir) 
             jiff::Timestamp::now(),
         )
         .unwrap();
-    (store, dir)
 }
 
 pub(in crate::ui) fn inbox_query() -> Query {

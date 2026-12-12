@@ -350,6 +350,7 @@ mod tests {
             fetches: Vec::new(),
             plain: false,
             inline: Vec::new(),
+            cut_short: false,
         })
     }
 

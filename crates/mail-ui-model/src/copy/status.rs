@@ -147,6 +147,9 @@ pub fn one_time_code(code: &str) -> String {
 
 /// The quiet line over a message whose remote images are held back; its actions follow it.
 pub const IMAGES_HIDDEN: &str = "Images hidden";
+/// Under a message mailo read only part of: it has more parts, or deeper nesting, than mailo reads,
+/// so what is shown, its attachments included, stops short of the end.
+pub const CUT_SHORT: &str = "This message is too large to show all of: only its first parts are shown, and attachments after them are not listed";
 
 /// The same line when the relay or proxy chosen in Privacy settings cannot be used: images wait
 /// for it rather than load straight from the sender, and the line says what to mend.

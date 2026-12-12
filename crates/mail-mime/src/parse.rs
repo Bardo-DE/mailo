@@ -73,6 +73,10 @@ pub struct Parsed {
     /// body was decoded to [`Self::text`] or [`Self::html`]. A hint for `mail_logic::reader`'s `script`: Big5
     /// and Shift_JIS say more about a text's script than its code points do.
     pub charset: Option<String>,
+    /// Whether the message has more than was read: past the most parts, or the deepest nesting,
+    /// the parser reads (`mail_parser`'s limits), it stops and keeps what it had, so what is shown
+    /// is not the whole message and the person must be told.
+    pub cut_short: bool,
 }
 
 /// Parse a whole RFC 5322 message.
@@ -141,7 +145,10 @@ fn parse_as(raw: &[u8], markers: Markers) -> Result<Parsed, MimeError> {
     let message = MessageParser::default()
         .parse(&raw)
         .ok_or_else(not_a_message)?;
-    Ok(assemble(message.root(), markers))
+    let cut_short = message
+        .parts()
+        .any(|part| part.flags().contains(mail_parser::PartFlags::LIMIT_REACHED));
+    Ok(assemble(message.root(), markers, cut_short))
 }
 
 /// The bounds `email_headers` reads under: its own defaults, in one place for this crate.
@@ -160,7 +167,7 @@ pub(crate) fn not_a_message() -> MimeError {
     MimeError::Unparseable("no RFC 5322 header was found".to_owned())
 }
 
-fn assemble(message: MessageRef<'_>, markers: Markers) -> Parsed {
+fn assemble(message: MessageRef<'_>, markers: Markers, cut_short: bool) -> Parsed {
     let headers = message.headers();
     let (text, html, attachments, flowed) = bodies(message, markers);
     let (content_language, charset) = language_hints(message);
@@ -183,6 +190,7 @@ fn assemble(message: MessageRef<'_>, markers: Markers) -> Parsed {
         flowed,
         html,
         attachments,
+        cut_short,
     }
 }
 

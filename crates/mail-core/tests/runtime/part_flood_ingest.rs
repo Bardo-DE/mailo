@@ -118,3 +118,32 @@ fn the_most_identical_parts_cost_one_blob_and_each_is_reachable() {
         "reachable: each part is its place in the message"
     );
 }
+
+#[test]
+fn the_most_parts_are_all_read_and_one_more_is_said() {
+    // Past the most parts the parser reads it stops and keeps what it had, so the message is
+    // shown short of its end; that is said to the person, never left for them to notice.
+    assert!(!mail_mime::parse(&flood(MOST, false)).unwrap().cut_short);
+    let over = mail_mime::parse(&flood(MOST + 1, false)).unwrap();
+    assert!(over.cut_short, "one part past the most is not all read");
+    assert!(over.attachments.len() < MOST + 1);
+}
+
+#[test]
+fn a_message_nested_deeper_than_is_read_is_said_to_be_cut_short() {
+    let nested = |depth: usize| {
+        let mut m = b"From: a@b.test\r\nSubject: s\r\nMIME-Version: 1.0\r\n".to_vec();
+        for level in 0..depth {
+            m.extend_from_slice(
+                format!(
+                    "Content-Type: multipart/mixed; boundary=\"b{level}\"\r\n\r\n--b{level}\r\n"
+                )
+                .as_bytes(),
+            );
+        }
+        m.extend_from_slice(b"Content-Type: text/plain\r\n\r\nthe bottom\r\n");
+        m
+    };
+    assert!(!mail_mime::parse(&nested(3)).unwrap().cut_short);
+    assert!(mail_mime::parse(&nested(200)).unwrap().cut_short);
+}

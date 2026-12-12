@@ -25,6 +25,9 @@ pub enum FrameBody {
         plain: bool,
         /// The message's own parts the html embeds as `data:` URIs, for [`FrameBody::inline_part`].
         inline: Vec<mail_mime::EmbeddedImage>,
+        /// The message has more than was read ([`mail_mime::Parsed::cut_short`]), so the frame
+        /// is not all of it.
+        cut_short: bool,
     },
 }
 
@@ -39,6 +42,14 @@ impl FrameBody {
     pub fn blocked_remote(&self) -> bool {
         match self {
             FrameBody::Present { blocked_remote, .. } => *blocked_remote,
+            FrameBody::NotFetched => false,
+        }
+    }
+
+    /// Whether the message has more than was read, so what the frame shows is not all of it.
+    pub fn cut_short(&self) -> bool {
+        match self {
+            FrameBody::Present { cut_short, .. } => *cut_short,
             FrameBody::NotFetched => false,
         }
     }
@@ -154,13 +165,17 @@ fn chosen_frame(
         .as_deref()
         .filter(|text| !text.trim().is_empty());
     let plain = || plain_frame(parsed.text.as_deref().or(stored).unwrap_or(""), words);
-    match (parsed.html.as_deref(), prefer, text) {
+    let mut frame = match (parsed.html.as_deref(), prefer, text) {
         (Some(_), Prefer::Plain, Some(text)) => plain_frame(text, words),
         // HTML too large or too deep to sanitize is shown as the message's text, as a message
         // with no HTML is.
         (Some(html), ..) => html_frame(html, parsed, policy, words).unwrap_or_else(plain),
         (None, ..) => plain(),
+    };
+    if let FrameBody::Present { cut_short, .. } = &mut frame {
+        *cut_short = parsed.cut_short;
     }
+    frame
 }
 
 /// The frame for `html`, or `None` when it cannot be sanitized (past the sanitizer's limits).
@@ -183,6 +198,7 @@ fn html_frame(
         fetches,
         plain: false,
         inline,
+        cut_short: false,
     })
 }
 
@@ -320,6 +336,7 @@ fn plain_frame(text: &str, words: &FrameWords<'_>) -> FrameBody {
         fetches: Vec::new(),
         plain: true,
         inline: Vec::new(),
+        cut_short: false,
     }
 }
 
