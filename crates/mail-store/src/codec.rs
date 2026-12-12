@@ -3,8 +3,9 @@
 
 use jiff::Timestamp;
 use mail_domain::{
-    Address, BlobHash, EmailAddress, Holds, Hue, IsDefault, KeySource, KeyTrust, LabelOrigin,
-    MailboxRole, SecretHeld, SpecialUse, Subscription,
+    Address, Attendance, BlobHash, EmailAddress, FollowUp, Holds, Hue, IsDefault, KeySource,
+    KeyTrust, LabelOrigin, MailboxRole, MessageKey, Mute, Pin, ReadState, ReceiptAnswer,
+    RfcMessageId, SecretHeld, Section, Snooze, SpecialUse, Star, Subscription,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -410,6 +411,201 @@ pub(crate) fn origin_from(
             word: word.to_owned(),
         }),
     }
+}
+
+// ---- message and thread
+
+/// A `Message-ID`, `In-Reply-To` or `References` entry read back from its text.
+pub(crate) fn rfc_from(text: &str) -> Result<RfcMessageId, DecodeError> {
+    RfcMessageId::parse(text).ok_or_else(|| DecodeError::Word {
+        kind: "Message-ID",
+        word: text.to_owned(),
+    })
+}
+
+/// An IMAP section read back from its text.
+pub(crate) fn section_from(text: &str) -> Result<Section, DecodeError> {
+    text.parse().map_err(|_| DecodeError::Word {
+        kind: "section",
+        word: text.to_owned(),
+    })
+}
+
+/// A byte count or a number of rows as stored. Nothing is past `i64::MAX`, so the cap loses
+/// nothing a message can be.
+pub(crate) fn int_of(count: u64) -> i64 {
+    i64::try_from(count).unwrap_or(i64::MAX)
+}
+
+/// A byte count or a number of rows read back; a negative one is not one.
+pub(crate) fn count_of(stored: i64) -> Result<u64, DecodeError> {
+    u64::try_from(stored).map_err(|_| DecodeError::Word {
+        kind: "count",
+        word: stored.to_string(),
+    })
+}
+
+/// The columns of a message's dedup key: `key_rfc`, `key_gmail` and `key_synthetic`, one set. A
+/// Gmail id is a 64-bit number whose bits are kept as they are, so it reads back whole.
+pub(crate) fn key_columns(key: &MessageKey) -> (Option<String>, Option<i64>, Option<Vec<u8>>) {
+    match key {
+        MessageKey::Rfc(id) => (Some(id.as_str().to_owned()), None, None),
+        MessageKey::Gmail(id) => (None, Some(i64::from_ne_bytes(id.to_ne_bytes())), None),
+        MessageKey::Synthetic(digest) => (None, None, Some(digest.to_vec())),
+    }
+}
+
+/// A dedup key read back from its three columns, of which the schema's check keeps exactly one.
+pub(crate) fn key_from(
+    rfc: Option<String>,
+    gmail: Option<i64>,
+    synthetic: Option<Vec<u8>>,
+) -> Result<MessageKey, DecodeError> {
+    match (rfc, gmail, synthetic) {
+        (Some(text), None, None) => rfc_from(&text).map(MessageKey::Rfc),
+        (None, Some(id), None) => Ok(MessageKey::Gmail(u64::from_ne_bytes(id.to_ne_bytes()))),
+        (None, None, Some(bytes)) => <[u8; 32]>::try_from(bytes.as_slice())
+            .map(MessageKey::Synthetic)
+            .map_err(|_| DecodeError::HashLength(bytes.len())),
+        _ => Err(DecodeError::Word {
+            kind: "message key",
+            word: "not exactly one of the three".to_owned(),
+        }),
+    }
+}
+
+/// Whether a message is read, as its flag column says.
+pub(crate) fn read_of(flag: bool) -> ReadState {
+    if flag {
+        ReadState::Read
+    } else {
+        ReadState::Unread
+    }
+}
+
+/// The flag column of a [`ReadState`].
+pub(crate) fn is_read(state: ReadState) -> bool {
+    state == ReadState::Read
+}
+
+/// Whether a message is starred, as its flag column says.
+pub(crate) fn star_of(flag: bool) -> Star {
+    if flag { Star::Starred } else { Star::Unstarred }
+}
+
+/// The flag column of a [`Star`].
+pub(crate) fn is_starred(star: Star) -> bool {
+    star == Star::Starred
+}
+
+/// Whether a thread is muted, as its flag column says.
+pub(crate) fn mute_of(flag: bool) -> Mute {
+    if flag { Mute::Muted } else { Mute::Unmuted }
+}
+
+/// The flag column of a [`Mute`].
+pub(crate) fn is_muted(mute: Mute) -> bool {
+    mute == Mute::Muted
+}
+
+/// A snooze read back from `snoozed_until`.
+pub(crate) fn snooze_of(until: Option<i64>) -> Result<Snooze, DecodeError> {
+    Ok(instant_opt(until)?.map_or(Snooze::Inactive, Snooze::Until))
+}
+
+/// The `snoozed_until` column of a [`Snooze`].
+pub(crate) fn snoozed_until(snooze: Snooze) -> Option<i64> {
+    match snooze {
+        Snooze::Inactive => None,
+        Snooze::Until(at) => Some(millis(at)),
+    }
+}
+
+/// A pin read back from `pin_rank`.
+pub(crate) fn pin_of(rank: Option<i64>) -> Pin {
+    rank.map_or(Pin::Unpinned, Pin::Rank)
+}
+
+/// The `pin_rank` column of a [`Pin`].
+pub(crate) fn pin_rank(pin: Pin) -> Option<i64> {
+    match pin {
+        Pin::Unpinned => None,
+        Pin::Rank(rank) => Some(rank),
+    }
+}
+
+/// A reminder read back from `follow_up_at`, `follow_up_set` and `follow_up_returned`, of which
+/// the schema's check keeps the first two together.
+pub(crate) fn follow_up_of(
+    at: Option<i64>,
+    set: Option<i64>,
+    returned: bool,
+) -> Result<FollowUp, DecodeError> {
+    Ok(match (instant_opt(at)?, instant_opt(set)?) {
+        (Some(at), Some(set)) if returned => FollowUp::Returned { at, set },
+        (Some(at), Some(set)) => FollowUp::Until { at, set },
+        _ => FollowUp::Inactive,
+    })
+}
+
+/// The `follow_up_at`, `follow_up_set` and `follow_up_returned` columns of a [`FollowUp`].
+pub(crate) fn follow_up_columns(follow_up: FollowUp) -> (Option<i64>, Option<i64>, bool) {
+    match follow_up {
+        FollowUp::Inactive => (None, None, false),
+        FollowUp::Until { at, set } => (Some(millis(at)), Some(millis(set)), false),
+        FollowUp::Returned { at, set } => (Some(millis(at)), Some(millis(set)), true),
+    }
+}
+
+/// The sender of a message read back from its two columns; no email is no sender.
+pub(crate) fn sender_from(
+    name: Option<String>,
+    email: Option<String>,
+) -> Result<Option<Address>, DecodeError> {
+    email.map(|email| address_from(name, &email)).transpose()
+}
+
+/// The two columns a message's sender is written as.
+pub(crate) fn sender_columns(from: Option<&Address>) -> (Option<String>, Option<String>) {
+    from.map_or((None, None), |from| {
+        (from.name.clone(), Some(from.email.as_str().to_owned()))
+    })
+}
+
+/// Which header of a message an address in `message_address` is on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AddressKind {
+    To,
+    Cc,
+    Bcc,
+    ReplyTo,
+}
+
+impl Word for AddressKind {
+    const KIND: &'static str = "address kind";
+    const WORDS: &'static [(Self, &'static str)] = &[
+        (AddressKind::To, "to"),
+        (AddressKind::Cc, "cc"),
+        (AddressKind::Bcc, "bcc"),
+        (AddressKind::ReplyTo, "reply_to"),
+    ];
+}
+
+impl Word for ReceiptAnswer {
+    const KIND: &'static str = "receipt answer";
+    const WORDS: &'static [(Self, &'static str)] = &[
+        (ReceiptAnswer::Sent, "sent"),
+        (ReceiptAnswer::Declined, "declined"),
+    ];
+}
+
+impl Word for Attendance {
+    const KIND: &'static str = "attendance";
+    const WORDS: &'static [(Self, &'static str)] = &[
+        (Attendance::Accepted, "accepted"),
+        (Attendance::Declined, "declined"),
+        (Attendance::Tentative, "tentative"),
+    ];
 }
 
 #[cfg(test)]

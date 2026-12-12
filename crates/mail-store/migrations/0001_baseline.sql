@@ -85,7 +85,7 @@ CREATE TABLE label (
   id      BLOB PRIMARY KEY CHECK (length(id) = 16),
   account TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
   name    TEXT NOT NULL,
-  hue     TEXT CHECK (hue IN ('red','orange','yellow','green','teal','blue','purple','pink','brown','gray')),
+  hue     TEXT CHECK (hue IN ('red','orange','yellow','green','blue','purple','gray')),
   origin  TEXT NOT NULL CHECK (origin IN ('user','provider')),
   UNIQUE (account, name)
 ) STRICT;
@@ -115,7 +115,7 @@ CREATE TABLE thread (
   sort_subject   TEXT NOT NULL,
   sort_sender    TEXT NOT NULL,
   size           INTEGER NOT NULL,
-  flag_hue       TEXT CHECK (flag_hue IN ('red','orange','yellow','green','teal','blue','purple','pink','brown','gray')),
+  flag_hue       TEXT CHECK (flag_hue IN ('red','orange','yellow','green','blue','purple','gray')),
   CHECK ((follow_up_at IS NULL) = (follow_up_set IS NULL))
 ) STRICT;
 CREATE INDEX thread_by_date   ON thread(account, last_date DESC, id DESC);
@@ -166,7 +166,7 @@ CREATE TABLE message (
   from_email TEXT,
   read    INTEGER NOT NULL CHECK (read IN (0,1)),
   starred INTEGER NOT NULL CHECK (starred IN (0,1)),
-  flag_hue TEXT NOT NULL DEFAULT 'red' CHECK (flag_hue IN ('red','orange','yellow','green','teal','blue','purple','pink','brown','gray')),
+  flag_hue TEXT NOT NULL DEFAULT 'red' CHECK (flag_hue IN ('red','orange','yellow','green','blue','purple','gray')),
   role    TEXT NOT NULL CHECK (role IN ('inbox','archive','sent','drafts','trash','spam')),
   raw     BLOB REFERENCES blob(hash) ON DELETE RESTRICT,
   body_text TEXT,

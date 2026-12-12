@@ -1,0 +1,1 @@
+SELECT count(*) FROM thread_label l JOIN thread t ON t.id = l.thread WHERE l.label = 

@@ -1,0 +1,1 @@
+SELECT count(*) FROM thread_role r JOIN thread t ON t.id = r.thread WHERE r.role = 

@@ -149,3 +149,85 @@ pub(crate) async fn bare_message(
     });
     message
 }
+
+// ---- message and thread
+
+/// A blob hash made of one byte, repeated.
+pub(crate) fn hash(seed: u8) -> mail_domain::BlobHash {
+    mail_domain::BlobHash::from_bytes([seed; 32])
+}
+
+/// Puts a row in the blob table for `hash`, as the blob module would have when it stored the bytes.
+pub(crate) async fn blob(write: &mut crate::Write, hash: mail_domain::BlobHash) {
+    use crate::transaction::sealed::Sealed;
+    sqlx::query("INSERT OR IGNORE INTO blob (hash, size, stored_at) VALUES (?, 1, 0)")
+        .bind(hash.as_bytes().to_vec())
+        .execute(write.connection())
+        .await
+        .unwrap();
+}
+
+pub(crate) fn rfc(text: &str) -> mail_domain::RfcMessageId {
+    mail_domain::RfcMessageId::parse(text).unwrap()
+}
+
+pub(crate) fn person(email: &str) -> Address {
+    Address::new(email.parse().unwrap())
+}
+
+/// The smallest valid message of `account` in `thread`: headers only, unread, in the inbox, from
+/// ada to bob, dated `n` seconds after the epoch, keyed by an id made of `n`.
+pub(crate) fn record(
+    account: &AccountId,
+    thread: mail_domain::ThreadId,
+    n: u32,
+) -> crate::message::Record {
+    let id = format!("m{n}@example.test");
+    crate::message::Record {
+        id: mail_domain::MessageId::generate(),
+        thread,
+        account: account.clone(),
+        key: mail_domain::MessageKey::Rfc(rfc(&id)),
+        rfc_message_id: Some(rfc(&id)),
+        in_reply_to: None,
+        references: Vec::new(),
+        date: at(1_000 * i64::from(n)),
+        subject: format!("Subject {n}"),
+        from: Some(person("ada@example.test")),
+        reply_to: Vec::new(),
+        to: vec![person("bob@example.test")],
+        cc: Vec::new(),
+        bcc: Vec::new(),
+        read: mail_domain::ReadState::Unread,
+        star: mail_domain::Star::Unstarred,
+        flag: mail_domain::Hue::Red,
+        role: mail_domain::MailboxRole::Inbox,
+        labels: Vec::new(),
+        body: crate::message::Body::Headers,
+        parts: Vec::new(),
+    }
+}
+
+/// Writes and commits a label of `account` named `name`.
+pub(crate) async fn label(store: &Store, account: &AccountId, name: &str) -> mail_domain::LabelId {
+    let (id, _) =
+        committed!(store, w => crate::label::create(&mut w, account, name).await.unwrap());
+    id
+}
+
+/// Writes and commits `records` at the time `now`.
+pub(crate) async fn put(store: &Store, records: &[crate::message::Record]) {
+    committed!(store, w => {
+        for record in records {
+            for part in &record.parts {
+                if let crate::message::Content::Held(hash) = part.content {
+                    blob(&mut w, hash).await;
+                }
+            }
+            if let Some(raw) = record.body.raw() {
+                blob(&mut w, raw).await;
+            }
+        }
+        crate::message::put_all(&mut w, records, at(5_000_000)).await.unwrap()
+    });
+}
