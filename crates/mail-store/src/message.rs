@@ -8,7 +8,7 @@
 //!
 //! Search: `message_fts` is the search module's, and it is not written here. Indexing is called
 //! after [`put`] and [`put_all`] (for each [`Put::Inserted`] and [`Put::Filled`]) and after
-//! [`set_body`]; forgetting is called after [`delete`], which says which messages went.
+//! [`set_body`]; forgetting is called by [`delete`] before it removes the messages it says went.
 
 use std::collections::HashMap;
 

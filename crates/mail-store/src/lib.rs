@@ -16,6 +16,7 @@ mod connect;
 pub mod contact;
 pub mod draft;
 mod error;
+pub mod filter;
 #[cfg(test)]
 mod fixture;
 pub mod folder;
@@ -28,6 +29,7 @@ mod migrate;
 pub mod outbox;
 pub mod remote;
 pub mod rule;
+pub mod search;
 pub mod sync;
 pub mod thread;
 mod topics;

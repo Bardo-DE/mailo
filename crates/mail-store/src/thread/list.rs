@@ -359,7 +359,7 @@ pub async fn unread_by_label(
 
 /// The `WHERE` of the account and the place. A place of few threads is read from its members; a
 /// place of many is probed from each thread of the list's own order.
-fn push_scope(builder: &mut QueryBuilder<Sqlite>, scope: &Scope, few: bool) {
+pub(crate) fn push_scope(builder: &mut QueryBuilder<Sqlite>, scope: &Scope, few: bool) {
     if let Some(account) = &scope.account {
         builder
             .push(" AND t.account = ")

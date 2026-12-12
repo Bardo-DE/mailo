@@ -86,6 +86,27 @@ pub fn snippet(text: &str, first_match: Range<usize>) -> String {
     out
 }
 
+/// What a search shows of one message's text: a snippet around the first of the terms, and where
+/// each term falls in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hit {
+    pub snippet: String,
+    /// Byte ranges into [`Hit::snippet`], on char boundaries, overlaps merged.
+    pub marks: Vec<Range<usize>>,
+}
+
+/// The [`Hit`] of `terms` in `text`, or `None` when none of them occurs. For the text of a message
+/// whose search index holds tokens and no text to cut a snippet from.
+pub fn hit(text: &str, terms: &[String]) -> Option<Hit> {
+    let first = marks(text, terms).into_iter().next()?;
+    let cut = snippet(text, first);
+    let inside = marks(&cut, terms);
+    Some(Hit {
+        snippet: cut,
+        marks: inside,
+    })
+}
+
 fn automaton(patterns: &[&str]) -> Option<AhoCorasick> {
     if patterns.is_empty() {
         return None;
@@ -200,7 +221,7 @@ fn merge(mut ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{marks, snippet};
+    use super::{hit, marks, snippet};
 
     fn terms(words: &[&str]) -> Vec<String> {
         words.iter().map(|word| (*word).to_owned()).collect()
@@ -293,5 +314,37 @@ mod tests {
         assert!(preview.starts_with('😀'), "{preview}");
         assert!(preview.contains("MATCH"), "{preview}");
         assert!(preview.is_char_boundary(0));
+    }
+
+    #[test]
+    fn a_hit_is_the_snippet_around_the_first_term_with_the_marks_in_it() {
+        let text = format!(
+            "{} Résumé of Ada, and Ada again {}",
+            "x".repeat(80),
+            "y".repeat(80)
+        );
+        let found = hit(&text, &terms(&["resume", "ada"])).unwrap();
+        assert!(found.snippet.starts_with('…') && found.snippet.ends_with('…'));
+        let shown: Vec<&str> = found
+            .marks
+            .iter()
+            .map(|r| &found.snippet[r.clone()])
+            .collect();
+        assert_eq!(shown, ["Résumé", "Ada", "Ada"]);
+    }
+
+    #[test]
+    fn no_hit_when_no_term_occurs() {
+        assert_eq!(hit("nothing here", &terms(&["ada"])), None);
+        assert_eq!(hit("", &terms(&["ada"])), None);
+        assert_eq!(hit("ada", &[]), None);
+    }
+
+    #[test]
+    fn a_match_at_the_edges_grows_no_ellipsis() {
+        let found = hit("ada wrote", &terms(&["ada"])).unwrap();
+        assert_eq!(found.snippet, "ada wrote");
+        assert_eq!(found.marks.len(), 1);
+        assert_eq!(found.marks[0], 0..3);
     }
 }

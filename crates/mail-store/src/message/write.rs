@@ -15,6 +15,7 @@ use sqlx::{QueryBuilder, Row, Sqlite};
 use super::lookup::held_by_key;
 use super::{Body, Content, Part, Put, Record, thread_of};
 use crate::codec::{self, AddressKind, Word};
+use crate::search;
 use crate::thread::{self, IN_LIST, thread_id};
 use crate::transaction::sealed::Sealed;
 use crate::{Areas, StoreError, Write};
@@ -52,7 +53,7 @@ type Statement = Query<'static, Sqlite, SqliteArguments>;
 /// its flags and its labels included. `now` is when a message first stored here is stamped.
 ///
 /// The record's labels must exist, and its raw blob, and its held parts' blobs, must be in the
-/// blob table. Nothing is indexed for search here.
+/// blob table. A message written, or filled in, is indexed for search.
 pub async fn put(write: &mut Write, record: &Record, now: Timestamp) -> Result<Put, StoreError> {
     put_all(write, std::slice::from_ref(record), now)
         .await?
@@ -75,6 +76,14 @@ pub async fn put_all(
     }
     let touched: Vec<ThreadId> = touched.into_iter().collect();
     thread::refresh(write, &touched).await?;
+    let written: Vec<MessageId> = puts
+        .iter()
+        .filter_map(|put| match put {
+            Put::Inserted(id) | Put::Filled(id) => Some(*id),
+            Put::Held(_) => None,
+        })
+        .collect();
+    search::index(write, &written).await?;
     Ok(puts)
 }
 
@@ -388,7 +397,8 @@ pub async fn change_labels(
 
 /// Sets what a message was fetched as: its bytes and the plain text made of them, and its parts
 /// as the whole message shows them, which replace those the headers showed. Its size is made
-/// again and its thread refreshed. [`StoreError::NotFound`] when there is no such message.
+/// again, its thread refreshed and its search index made again. [`StoreError::NotFound`] when
+/// there is no such message.
 pub async fn set_body(
     write: &mut Write,
     id: MessageId,
@@ -397,7 +407,8 @@ pub async fn set_body(
     parts: &[Part],
 ) -> Result<(), StoreError> {
     let thread = fill(write, id, raw, text, parts).await?;
-    thread::refresh(write, &[thread]).await
+    thread::refresh(write, &[thread]).await?;
+    search::index(write, &[id]).await
 }
 
 /// [`set_body`] without the refresh, for the writes that refresh once at the end.
@@ -494,6 +505,9 @@ pub async fn delete(write: &mut Write, ids: &[MessageId]) -> Result<Vec<MessageI
             ));
         }
     }
+    // Forgotten while they are held: the index is keyed by a row id only the message row knows.
+    let held: Vec<MessageId> = found.iter().map(|(id, _)| *id).collect();
+    search::forget(write, &held).await?;
     for chunk in ids.chunks(IN_LIST) {
         let mut query = QueryBuilder::<Sqlite>::new("DELETE FROM message WHERE id IN (");
         push_message_ids(&mut query, chunk);

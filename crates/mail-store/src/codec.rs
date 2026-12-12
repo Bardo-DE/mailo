@@ -820,6 +820,25 @@ pub(crate) fn remote_from(
     }
 }
 
+// ---- search and filter
+
+/// The least whole millisecond that is not before `instant`: what `stored >= instant` and
+/// `stored < instant` compare a stored millisecond with, so that they agree with the instants
+/// themselves.
+pub(crate) fn millis_ceil(instant: Timestamp) -> i64 {
+    let nanos = instant.as_nanosecond();
+    let whole = nanos.div_euclid(1_000_000) + i128::from(nanos.rem_euclid(1_000_000) != 0);
+    // An instant is within a few hundred thousand years of the epoch: its milliseconds fit.
+    i64::try_from(whole).unwrap_or(i64::MAX)
+}
+
+/// The greatest whole millisecond that is not after `instant`: what `stored <= instant` compares
+/// a stored millisecond with.
+pub(crate) fn millis_floor(instant: Timestamp) -> i64 {
+    // As above: the milliseconds of an instant fit.
+    i64::try_from(instant.as_nanosecond().div_euclid(1_000_000)).unwrap_or(i64::MAX)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

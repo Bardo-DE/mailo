@@ -28,13 +28,14 @@ mod refresh;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use list::push_scope;
 pub use list::{
     ListQuery, Place, Scope, ThreadOrder, count, page, unread_by_label, unread_by_role,
 };
 pub(crate) use refresh::ensure;
 pub use refresh::refresh;
 
-const ROW_HEAD: &str = include_str!("../sql/thread/row_head.sql");
+pub(crate) const ROW_HEAD: &str = include_str!("../sql/thread/row_head.sql");
 const EXISTS: &str = include_str!("../sql/thread/exists.sql");
 const SET_SNOOZE: &str = include_str!("../sql/thread/set_snooze.sql");
 const SET_PIN: &str = include_str!("../sql/thread/set_pin.sql");

@@ -214,6 +214,8 @@ pub async fn update_plan(
 /// Removes the account and, with it, everything of its that the schema keeps under it: its
 /// identities, folders, labels, threads, messages and the rest. Whether there was one.
 pub async fn remove(write: &mut Write, id: &AccountId) -> Result<bool, StoreError> {
+    // The search index is keyed by the messages' row ids, which go with them.
+    crate::search::forget_account(write, id).await?;
     let done = sqlx::query(REMOVE)
         .bind(id.as_str())
         .execute(write.connection())
