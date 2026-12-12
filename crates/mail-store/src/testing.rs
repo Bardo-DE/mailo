@@ -411,6 +411,31 @@ pub async fn count(store: &Store, table: Table) -> u64 {
     u64::try_from(counted).unwrap()
 }
 
+/// Every text value the database holds, one a line: what a test searches for a value that must
+/// never be stored, such as a password.
+pub async fn all_text(store: &Store) -> String {
+    use crate::transaction::sealed::Sealed;
+    let mut read = store.read().await.unwrap();
+    let columns: Vec<(String, String)> =
+        sqlx::query_as(include_str!("../sql/fixture/text_columns.sql"))
+            .fetch_all(read.connection())
+            .await
+            .unwrap();
+    let every = columns
+        .iter()
+        .map(|(table, column)| {
+            format!("SELECT \"{column}\" FROM \"{table}\" WHERE \"{column}\" IS NOT NULL")
+        })
+        .collect::<Vec<_>>()
+        .join(" UNION ALL ");
+    // The names are the schema's own, read from it above.
+    sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(every))
+        .fetch_all(read.connection())
+        .await
+        .unwrap()
+        .join("\n")
+}
+
 /// The ids of every message of `account`, oldest first.
 pub async fn message_ids(store: &Store, account: &AccountId) -> Vec<mail_domain::MessageId> {
     use crate::transaction::sealed::Sealed;

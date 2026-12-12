@@ -269,3 +269,13 @@ async fn the_probes_of_the_testing_support_read_and_refuse_as_they_say() {
     testing::delete_account_row(&store, &bob).await;
     assert_eq!(testing::account_ids(&store).await, [ada]);
 }
+
+#[tokio::test]
+async fn every_text_value_is_in_the_text_a_test_searches() {
+    let (_dir, store) = testing::open().await;
+    let ada = testing::id("ada");
+    testing::add(&store, &ada, "ada.lovelace@example.test").await;
+    let text = testing::all_text(&store).await;
+    assert!(text.contains("ada.lovelace@example.test"), "{text}");
+    assert!(!text.contains("hunter2"));
+}
