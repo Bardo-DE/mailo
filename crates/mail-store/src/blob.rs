@@ -118,7 +118,7 @@ fn write_file(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
 /// bytes put twice are one blob. A file is in place before its row is written, so a crash leaves
 /// at worst a file no row names, which the sweep removes.
 pub async fn put(write: &mut Write, bytes: &[u8]) -> Result<BlobHash, StoreError> {
-    let hash = BlobHash::from_bytes(*blake3::hash(bytes).as_bytes());
+    let hash = BlobHash::of(bytes);
     let key = codec::hash_blob(&hash);
     let known = sqlx::query(EXISTS)
         .bind(&key)

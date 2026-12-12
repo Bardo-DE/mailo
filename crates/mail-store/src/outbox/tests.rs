@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use mail_domain::{
-    BlobId, Change, ChangeId, DeliveryReport, DraftId, IdentityId, IsDefault, MailboxRef,
+    BlobHash, Change, ChangeId, DeliveryReport, DraftId, IdentityId, IsDefault, MailboxRef,
     MessageId, ReadState, RemoteRef, Retry, Star, ThreadId,
 };
 use mail_logic::dispatch::{Dispatch, Place};
@@ -88,7 +88,7 @@ async fn queue_read(
 }
 
 pub(crate) async fn enqueue_submit(store: &Store, ada: &AccountId, draft: DraftId) -> OutboxId {
-    let raw = BlobId::generate();
+    let raw = BlobHash::of(b"the message as sent");
     let intent = RemoteIntent::Send {
         draft,
         raw,
@@ -304,7 +304,7 @@ async fn a_submission_of_a_draft_that_is_not_stored_is_refused() {
     let (_dir, store, ada, _identity) = setup().await;
     let intent = RemoteIntent::Send {
         draft: DraftId::generate(),
-        raw: BlobId::generate(),
+        raw: BlobHash::of(b"another message as sent"),
         mail_from: "ada@example.test".to_owned(),
         rcpt_to: Vec::new(),
         delivery: DeliveryReport::Unrequested,

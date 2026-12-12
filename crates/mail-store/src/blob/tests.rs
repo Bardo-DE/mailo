@@ -244,7 +244,7 @@ async fn text_is_kept_compressed_and_read_back_as_it_was_put() {
             Some(bytes[..100].to_vec())
         );
         assert_eq!(size(&mut r, &hash).await.unwrap(), Some(n as u64));
-        assert_eq!(hash, BlobHash::from_bytes(*blake3::hash(&bytes).as_bytes()));
+        assert_eq!(hash, BlobHash::of(&bytes));
     }
 }
 

@@ -1,7 +1,7 @@
 use mail_domain::{
-    Attachment, Attachments, BlobId, Filter, FollowUp, Hue, Inline, LabelId, MailboxRole,
-    Membership, Message, MessageId, Mute, PageReq, PartContent, Pin, ReadState, Snooze, SortDir,
-    SortFacts, Star, TextMatch, ThreadId, ThreadSummary,
+    Attachment, Attachments, Filter, FollowUp, Hue, Inline, LabelId, MailboxRole, Membership,
+    Message, MessageId, Mute, PageReq, PartContent, Pin, ReadState, Snooze, SortDir, SortFacts,
+    Star, TextMatch, ThreadId, ThreadSummary,
 };
 use sqlx::{AssertSqlSafe, Row};
 
@@ -81,9 +81,9 @@ fn domain(stored: &message::Stored) -> Message {
         labels: r.labels.clone(),
         body: match &r.body {
             Body::Headers => mail_domain::Body::Absent,
-            Body::Whole { text, .. } => mail_domain::Body::Present {
+            Body::Whole { text, raw } => mail_domain::Body::Present {
                 text: text.clone(),
-                raw: BlobId::generate(),
+                raw: *raw,
             },
         },
         attachments: r
@@ -94,7 +94,7 @@ fn domain(stored: &message::Stored) -> Message {
                 mime: part.mime.parse().unwrap(),
                 size: part.size,
                 content: match &part.content {
-                    Content::Held(_) => PartContent::Held(BlobId::generate()),
+                    Content::Held(hash) => PartContent::Held(*hash),
                     Content::InRaw(index) => PartContent::Inside { index: *index },
                     Content::Remote(section) => PartContent::Remote {
                         section: section.clone(),
